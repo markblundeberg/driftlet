@@ -1214,3 +1214,53 @@ test('demos/saturation.html: the cell against the steady current and the ohmic b
     sim.forEach((I, k) => assert.ok(Math.abs(I - theory[k]) < 1e-3 * top, `V_G ${Vg} V, V_D ${VDs[k]} V: ${I} against ${theory[k]} µA/µm`));
   }
 });
+
+test('demos/bistable.html: its folds are where the load line is tangent, and the marks are as the page says', async () => {
+  const { electrode, traceJob, tangents, E0, E1, U1 } = await pageTheory(text('bistable.html'), ['electrode', 'traceJob', 'tangents', 'E0', 'E1', 'U1']);
+  // "under a potentiostat (R → 0) none is [unstable]": every state traced is certified stable.
+  const held = traceJob(electrode, 0, E0, E1);
+  assert.ok(held.end.startsWith('reached') && held.points.length > 10, held.end);
+  assert.deepEqual([...new Set(held.points.map((p) => p.mark))], ['stable']);
+  // "Between −0.2 and −0.7 V … the current falls by a factor of eighty"
+  const bare = traceJob(electrode, 0, E0, E1, { step: 0.003, stability: false }), is = bare.points.map((p) => p.i);
+  assert.equal(Math.round(Math.max(...is) / Math.min(...bare.points.filter((p) => p.E > -0.9).map((p) => p.i)) / 10), 8);
+  // Behind R: an S with two folds at the load line's tangents, unstable between them, and a Hopf
+  // point on the busy branch just before its fold.
+  for (const R of [0.05, 0.1]) {
+    const t = traceJob(electrode, R, E0, U1);
+    const folds = t.events.filter((e) => e.kind === 'fold'), hopf = t.events.filter((e) => e.kind === 'hopf');
+    const want = tangents(bare, R);
+    assert.equal(folds.length, 2, `R ${R}: ${t.events.map((e) => e.kind).join(' ')}`);
+    assert.equal(want.length, 2);
+    for (const [k, f] of folds.entries()) assert.ok(Math.abs(f.U - want[k].U) < 2e-5, `R ${R}: fold at ${f.U}, tangent at ${want[k].U}`);
+    const [hi, lo] = [folds[0].U, folds[1].U];
+    // (within two points of a fold, where the real mode crosses zero, 2.0 can say undecided)
+    const between = t.points.slice(folds[0].between[1] + 2, folds[1].between[0] - 1);
+    assert.ok(between.length > 3 && between.every((p) => p.mark === 'unstable' && !(p.im > 0)), `R ${R}: the middle branch, ${between.map((p) => p.mark).join(' ')}`);
+    // Outside the S and its Hopf stretch, nothing grows (2.0 certifies these 'stable' under a
+    // potentiostat, and behind R so far says 'undecided': the todo test below).
+    const last = Math.max(...t.events.map((e) => e.between[1]));
+    const outside = t.points.filter((p, k) => (k < hopf[0].between[0] && p.U > hopf[0].U + 1e-3) || k > last);
+    assert.ok(outside.length > 20 && outside.every((p) => p.mark !== 'unstable'), `R ${R}: outside the S`);
+    // "The double layer charges through R (RC is 17 ms at 0.1 Ω·m²)"
+    if (R === 0.1) assert.equal(Math.round(R * 0.17 * 1000), 17);
+    // One Hopf on the busy branch just before its fold; at the smaller R, a second on the idle
+    // branch a fraction of a millivolt before its own, "about 9 rad/s at 0.05 Ω·m²".
+    const busy = hopf.filter((e) => e.i > 8), idle = hopf.filter((e) => !(e.i > 8));
+    assert.equal(busy.length, 1, `R ${R}: one Hopf on the busy branch`);
+    assert.ok(busy[0].U > hi && busy[0].U - hi < 0.03, `R ${R}: Hopf at ${busy[0].U} V, ${busy[0].i} A/m²`);
+    assert.equal(idle.length, R === 0.05 ? 1 : 0, `R ${R}: Hopf on the idle branch`);
+    for (const e of idle) assert.ok(e.U < lo && lo - e.U < 1e-3 && e.i < 2 && Math.round(e.omega) === 9, `R ${R}: idle Hopf at ${e.U} V, ${e.i} A/m², ω ${e.omega}`);
+  }
+});
+
+// 1.x marked the outer branches behind R 'no growing mode found' (2.0's 'stable'). 2.0's stability()
+// finds their modes all decaying but certifies neither a complete count nor the dissipation form (the
+// drive behind R isn't passive), so it says 'undecided', and the page draws them thin and grey. This
+// passes once 2.0 can certify them.
+test('demos/bistable.html: behind R the outer branches are certified stable', { todo: '2.0 says undecided there (ok: true, no reason)' }, async () => {
+  const { electrode, traceJob, E0, U1 } = await pageTheory(text('bistable.html'), ['electrode', 'traceJob', 'E0', 'U1']);
+  const t = traceJob(electrode, 0.1, E0, U1), first = t.events.find((e) => e.kind === 'hopf');
+  const busy = t.points.filter((p) => p.U > first.U + 1e-3);
+  assert.deepEqual([...new Set(busy.map((p) => p.mark))], ['stable']);
+});

@@ -93,17 +93,17 @@
   <p>Stability depends on what is held. With the source held (here), states on the falling stretch can be
     stable or not depending on R; with the current held instead (R very large), every state on it is
     unstable; and under a potentiostat (R → 0) none is. The marks are always for the device as driven.</p>
-  <p>The model: strictly neutral solution with the double layer below the grid (a Gouy–Chapman layer on a
-    lattice of 0.1 nm sites, behind a 0.17 F/m² inner layer), Butler–Volmer kinetics at the plane of closest
+  <p>The model: strictly neutral solution with the double layer below the grid (a Gouy–Chapman layer of
+    ideal ions, behind a 0.17 F/m² inner layer), Butler–Volmer kinetics at the plane of closest
     approach (α = 0.125), the stagnant layer as on a rotating disk. The resistance is in series with the
     source, in Ω·m² of electrode: 0.1 Ω·m² is 10 kΩ on a 1 mm² drop.</p>
   </section>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
-import { build, layer, ohmic, bath, half, WATER_EPSR } from '../src/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { ohmic, bath, half, WATER_EPSR } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { profiles, showCode, fromQuery, pauser, sliceNotation } from './common.js';
+import { profiles, showCode, fromQuery, pauser, sliceNotation } from './common2.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T;
 // The ions, with table μ° (J/mol), so potentials read against SHE (as on the Frumkin page).
@@ -114,43 +114,67 @@ const ions = {
   'SO42-': { z: -2, D: 1.065e-9, mu0: -744530 },
 };
 const names = Object.keys(ions);
-const cMax = 1 / (AVOGADRO * 1e-30); // sites 0.1 nm across
 const C = 0.17, pzc = -0.19, k0 = 2.5e-9, alpha = 0.125, L = 20e-6, salt = 1, reactant = 1; // F/m², V vs SHE, mol/(m²·s), m, mol/m³
 const bulk = { 'Na+': salt + 2 * reactant + 4e-5, 'F-': salt, 'S2O82-': reactant, 'SO42-': 2e-5 };
-// The bath's terminal on the SHE scale: F⁻'s species voltage, less its μ° and activity (on the lattice).
-const she = -(ions['F-'].mu0 + RT * Math.log(bulk['F-'] / 1000 / (1 - Object.values(bulk).reduce((s, c) => s + c, 0) / cMax))) / FARADAY;
-// The mercury's terminal, from a source U behind a resistance R (Ω·m²), or held at U itself.
-const electrode = (U, R) => build({
+// The bath's terminal on the SHE scale: F⁻'s species voltage, less its μ° and activity.
+const she = -(ions['F-'].mu0 + RT * Math.log(bulk['F-'] / 1000)) / FARADAY;
+// The mercury's terminal, its source U behind a resistance R (Ω·m²; R = 0 holds the electrode at U
+// itself): both are drives of the call, so the device is one.
+const electrode = {
   T,
   library: [{
     species: [{ name: 'e-', z: -1 }, ...names.map((name) => ({ name, z: ions[name].z, cRef: 1000 }))],
     materials: {
       Hg: { conductor: { species: 'e-', conductivity: 1.04e6 } },
-      water: { epsr: 0, species: Object.fromEntries(names.map((n) => [n, { D: ions[n].D, mu0: ions[n].mu0 }])), statistics: [{ type: 'lattice', species: names, cMax }] },
+      water: { epsr: 0, species: Object.fromEntries(names.map((n) => [n, { D: ions[n].D, mu0: ions[n].mu0 }])) },
     },
   }],
-  stack: [
-    { ...ohmic(U, ['e-']), ...(R > 0 ? { R } : {}) },
-    layer('Hg', 1e-6),
-    { phi: { type: 'capacitive', C }, zeroCharge: pzc, diffuse: { epsr: WATER_EPSR }, reactions: [{ ...half('S2O82- + 2 e- = 2 SO42-'), k0, alpha }] },
-    layer('water', L, { name: 'stagnant layer', c0: bulk }),
-    bath(bulk, 'F-', 0, { offset: she }),
+  regions: [
+    { name: 'Hg', material: 'Hg', length: 1e-6 },
+    { name: 'stagnant layer', material: 'water', length: L, c0: bulk },
   ],
+  interfaces: {
+    'Hg|stagnant layer': { capacitance: { C, zeroCharge: pzc }, diffuse: { epsr: WATER_EPSR }, reactions: [{ ...half('S2O82- + 2 e- = 2 SO42-'), k0, alpha }] },
+  },
+  contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath(bulk, { reference: 'F-', V: 0, offset: she }) },
   // (cells at the face no narrower than 100 nm: narrower ones, with the sub-grid double layer this
   // charged, have modes of their own growing at ~1e6 /s that the resolved layer doesn't)
   grid: { hmin: 100e-9, hmax: L / 30, ratio: 1.2 },
-});
+};
 
 const E0 = 0.3, E1 = -1.4, U1 = -1.6; // the range traced, V vs SHE (the electrode's, and the source's)
 
-// A trace by branch() from the top of the range down: each point's source U, electrode E,
-// reduction current i and mark (with its growth rate and frequency), and the folds and Hopf points.
-const traceJob = (def, to, opts) => {
-  const d = new Device(def);
-  d.solve();
-  const br = d.branch({ terminal: 'left', to, maxSteps: 800, ...opts });
-  const pt = (p) => ({ U: p.drive, E: p.terminals.left.V, i: -p.terminals.left.current });
-  return { points: br.points.map((p) => ({ ...pt(p), mark: p.stability?.verdict, re: p.stability?.rate, im: p.stability?.im })), events: br.events.map((e) => ({ ...pt(e), kind: e.kind, omega: e.omega, between: e.between, located: e.located !== false })), end: br.end };
+// A steady state at source U behind R: from another, or from the top of the range. A cold start far
+// from 0.3 V, or one solve from there straight to U behind R, can refuse, so it's walked: held at
+// 0.3 V (cold), then at U, and R put in there; failing that (on the busy branch, where R moves the
+// electrode far from U), R put in at 0.3 V and the source moved to U behind it.
+const settle = (dev, from, U, R) => {
+  if (from) return dev.solve({ from, V: { left: U }, R: { left: R } });
+  const top = dev.solve({ V: { left: E0 }, R: { left: 0 } });
+  if (!top.ok) return top;
+  const held = dev.solve({ from: top, V: { left: U }, R: { left: 0 } });
+  const s = held.ok ? dev.solve({ from: held, V: { left: U }, R: { left: R } }) : held;
+  if (s.ok || !(R > 0)) return s;
+  const behind = dev.solve({ from: top, V: { left: E0 }, R: { left: R } });
+  return behind.ok ? dev.solve({ from: behind, V: { left: U }, R: { left: R } }) : behind;
+};
+// A trace by branch() from source U0 down to U1, behind R: each point's source U, electrode E,
+// reduction current i and mark (with its leading mode's growth rate and frequency), and the folds and
+// Hopf points. (step: a finer one, in V of the source; stability: false, no marks.) It's
+// self-contained, so that a worker can run it from its source.
+const traceJob = (def, R, U0, U1, opts = {}) => {
+  const d = compile(def);
+  let start = d.solve({ V: { left: U0 }, R: { left: 0 } });
+  if (start.ok && R > 0) start = d.solve({ from: start, V: { left: U0 }, R: { left: R } });
+  if (!start.ok) return { points: [], events: [], end: `failed: the start, ${start.reason}` };
+  const br = d.branch({ from: start, terminal: 'left', to: U1, ...(opts.stability === false && { stability: false }), numerics: { maxSteps: 800, ...(opts.step && { step: opts.step }) } });
+  const pt = (p) => ({ U: p.source ?? p.V, E: p.terminals.left.V, i: -p.terminals.left.current });
+  const lead = (st) => st?.modes?.reduce((a, m) => (m.re > a.re ? m : a), { re: -Infinity, im: 0 });
+  return {
+    points: br.points.map((p) => ({ ...pt(p), mark: p.stability?.verdict, re: lead(p.stability)?.re, im: Math.abs(lead(p.stability)?.im ?? 0) })),
+    events: br.events.filter((e) => e.kind === 'fold' || e.kind === 'hopf').map((e) => ({ ...pt(e.point), kind: e.kind, omega: e.omega, between: e.between, located: e.located !== false })),
+    end: br.end,
+  };
 };
 
 // The folds the load line predicts: along the electrode's own curve (traced finely, R = 0),
@@ -167,21 +191,26 @@ function tangents(bare, R) {
   }
   return out;
 }
-// (All above runs without a page: test/demos.test.js checks the folds against the load line.)
+// (All above runs without a page: test2/demos.test.js checks the folds against the load line.)
 
 const Us = document.getElementById('U'), Rs = document.getElementById('R'), pace = document.getElementById('pace');
 fromQuery(Us);
 fromQuery(Rs);
 const Rof = () => (+Rs.value <= -2.5 ? 0 : 10 ** +Rs.value); // the slider's left end: no resistor
 const U = () => +Us.value;
+const status = document.getElementById('status');
+const say = (e) => {
+  status.textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+};
 
 // Traces run in a worker where there is one (a few seconds each), else here.
 const tracer = (() => {
   // (a screenshot runs on virtual time, which a worker's real seconds would fall behind)
-  if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || new URLSearchParams(location.search).has('shot')) return (def, to, opts) => Promise.resolve(traceJob(def, to, opts));
-  const src = `import { Device } from ${JSON.stringify(new URL('../src/index.js', import.meta.url).href)};
+  if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || new URLSearchParams(location.search).has('shot')) return (R, U0, U1, opts) => Promise.resolve(traceJob(electrode, R, U0, U1, opts));
+  const src = `import { compile } from ${JSON.stringify(new URL('../src2/index.js', import.meta.url).href)};
     const job = ${traceJob.toString()};
-    onmessage = (e) => { try { postMessage({ id: e.data.id, out: job(e.data.def, e.data.to, e.data.opts) }); } catch (err) { postMessage({ id: e.data.id, error: String(err?.stack ?? err) }); } };`;
+    onmessage = (e) => { try { postMessage({ id: e.data.id, out: job(e.data.def, e.data.R, e.data.U0, e.data.U1, e.data.opts) }); } catch (err) { postMessage({ id: e.data.id, error: String(err?.stack ?? err) }); } };`;
   const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), { type: 'module' });
   const waiting = new Map();
   let next = 0;
@@ -191,12 +220,12 @@ const tracer = (() => {
     waiting.delete(e.data.id);
   };
   w.onerror = (e) => console.error('the tracing worker:', e.message);
-  return (def, to, opts = {}) => new Promise((resolve) => { const id = next++; waiting.set(id, resolve); w.postMessage({ id, def: JSON.parse(JSON.stringify(def)), to, opts }); });
+  return (R, U0, U1, opts = {}) => new Promise((resolve) => { const id = next++; waiting.set(id, resolve); w.postMessage({ id, def: electrode, R, U0, U1, opts }); });
 })();
 
 let bare = null, held = null, traced = null, tracedR = NaN;
 // The electrode alone (R = 0), finely: the curve the load line crosses, and where it's tangent.
-const bareReady = tracer(electrode(E0, 0), E1, { step: 0.005, stability: false }).then((t) => (bare = t));
+const bareReady = tracer(0, E0, E1, { step: 0.003, stability: false }).then((t) => (bare = t));
 async function retrace() {
   const R = Rof();
   tracedR = NaN;
@@ -204,7 +233,7 @@ async function retrace() {
   info();
   await bareReady;
   // (with no resistor, the same curve again with its marks)
-  const t = R > 0 ? await tracer(electrode(E0, R), U1) : (held ??= await tracer(electrode(E0, 0), E1));
+  const t = R > 0 ? await tracer(R, E0, U1) : (held ??= await tracer(0, E0, E1));
   if (Rof() !== R) return; // (moved on meanwhile)
   traced = t;
   tracedR = R;
@@ -214,6 +243,7 @@ async function retrace() {
 function info() {
   const el = document.getElementById('traceInfo');
   if (!traced) return (el.textContent = 'tracing the steady states…');
+  if (traced.end.startsWith('failed')) console.error(`the trace: ${traced.end}`);
   const folds = traced.events.filter((e) => e.kind === 'fold'), hopf = traced.events.filter((e) => e.kind === 'hopf');
   const pred = tangents(bare, tracedR);
   const f = (v) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(4)}`;
@@ -221,22 +251,44 @@ function info() {
     ? `Traced: ${traced.points.length} steady states; ${folds.length ? `folds at U = ${folds.map((e) => f(e.U)).join(' and ')} V` : 'no fold'}` +
       `${pred.length ? ` (load line tangent at ${pred.map((p) => f(p.U)).join(' and ')} V)` : ''}` +
       `${hopf.length ? `; a Hopf point at ${hopf.map((e) => `${f(e.U)} V, ω = ${e.omega.toFixed(0)} rad/s`).join(', ')}` : ''}.`
-    : `Traced: ${traced.points.length} steady states under a potentiostat, all ${traced.points.every((p) => p.mark === 'no growing mode found') ? 'stable' : 'checked'}.`;
+    : `Traced: ${traced.points.length} steady states under a potentiostat, all ${traced.points.every((p) => p.mark === 'stable') ? 'stable' : 'checked'}.`;
 }
 
-// ── The live cell: the source set by the slider, the state run on in time.
-let dev, rec;
+// ── The live cell: the source set by the slider, the state run on in time (one device, its source
+// and resistor drives of each call).
+const cell = compile(electrode);
+let state, rec;
 function start() {
-  dev = new Device(electrode(U(), Rof()));
-  dev.solve();
+  state = settle(cell, null, U(), Rof());
+  if (!state.ok) return say(new Error(state.reason));
   rec = { t: [], i: [], E: [] };
-  record(dev.solution());
+  record(state);
   retrace();
 }
 function record(s) {
   rec.t.push(s.time);
   rec.i.push(-s.terminals.left.current);
   rec.E.push(s.terminals.left.V);
+}
+// A stretch of the run to t at source u: per-step control as an animation runs (promise: false),
+// recorded each millisecond of model time.
+const DT = 1e-3;
+function run(from, t, u, budgetMs) {
+  const times = [];
+  for (let k = Math.floor(from.time / DT) + 1; k * DT < t; k++) times.push(k * DT);
+  const s = cell.advance({ from, to: t, V: { left: u }, R: { left: Rof() }, rtol: 1e-4, promise: false, ...(budgetMs !== undefined && { budgetMs }), ...(times.length && { record: { times } }) });
+  return { s, recorded: times.length > 0 };
+}
+function keep({ s, recorded }) {
+  if (!s.ok) throw new Error(s.reason);
+  if (recorded) s.trace.t.forEach((t, k) => {
+    if (k === 0) return; // (the stretch's start, recorded already)
+    rec.t.push(t);
+    rec.i.push(-s.trace.terminals.left.current[k]);
+    rec.E.push(s.trace.terminals.left.V[k]);
+  });
+  state = s;
+  return s;
 }
 
 let sweeping = null, lastFrame, running = false;
@@ -248,25 +300,22 @@ function frame(now = performance.now()) {
     // beside the reactant's diffusion time (L²/D ≈ 0.35 s), so the state keeps to its branch.
     // By the model time actually run (where the cell can't keep up with the clock, the source
     // waits for it).
-    const step = 0.2 * (dev.solver.time - sweeping.t) * sweeping.dir;
-    sweeping.t = dev.solver.time;
+    const step = 0.2 * (state.time - sweeping.t) * sweeping.dir;
+    sweeping.t = state.time;
     let u = U() + step;
     if (u <= sweeping.low) [u, sweeping.dir] = [sweeping.low, 1];
     if (sweeping.dir > 0 && u >= sweeping.high) [u, sweeping] = [sweeping.high, null];
     if (!sweeping) sweepButton.textContent = 'sweep down and back';
     Us.value = u;
-    setSource();
   }
-  const s = dev.advance(dev.solver.time + wall * +pace.value, { budgetMs: 12, tol: 1e-4 });
-  s.trace.t.forEach((t, k) => {
-    rec.t.push(t);
-    rec.i.push(-s.trace.current[k]);
-    rec.E.push(s.trace.voltage[k]);
-  });
-  const keep = rec.t.findIndex((t) => t > s.time - 4);
-  if (keep > 0) for (const key of ['t', 'i', 'E']) rec[key].splice(0, keep);
-  draw(s);
-  if (s.converged && !pause.paused) requestAnimationFrame(frame);
+  try {
+    if (wall > 0) keep(run(state, state.time + wall * +pace.value, U(), 12));
+    draw(state);
+  } catch (e) {
+    running = false;
+    return say(e);
+  }
+  if (!pause.paused) requestAnimationFrame(frame);
   else running = false;
 }
 const pause = pauser(document.getElementById('controls'), () => {
@@ -282,7 +331,7 @@ const ink = 'var(--ink)', grey = 'var(--muted)', hot = 'var(--accent)';
 function runs(points, x) {
   const out = [];
   let run = null;
-  const style = (p) => (p.mark === 'unstable' ? (p.im > 0 ? 'ring' : 'grow') : p.mark === 'no growing mode found' ? 'hold' : 'open');
+  const style = (p) => (p.mark === 'unstable' ? (p.im > 0 ? 'ring' : 'grow') : p.mark === 'stable' ? 'hold' : 'open');
   for (const [k, p] of points.entries()) {
     const st = style(p);
     if (!run || run.st !== st) {
@@ -304,6 +353,8 @@ function runs(points, x) {
 
 function draw(s) {
   const R = Rof(), u = U(), iNow = -s.terminals.left.current, ENow = s.terminals.left.V;
+  const keepFrom = rec.t.findIndex((t) => t > s.time - 4);
+  if (keepFrom > 0) for (const key of ['t', 'i', 'E']) rec[key].splice(0, keepFrom);
   const folds = traced?.events.filter((e) => e.kind === 'fold') ?? [], hopf = traced?.events.filter((e) => e.kind === 'hopf') ?? [];
   chart(document.getElementById('iv'), {
     xlabel: R > 0 ? 'source voltage U (V vs SHE)' : 'electrode potential E (V vs SHE)', ylabel: 'reduction current (A/m²)', xlim: [R > 0 ? U1 : E1, E0], ylim: [0, 10],
@@ -321,60 +372,50 @@ function draw(s) {
     series: [
       ...(bare ? [{ x: bare.points.map((p) => p.E), y: bare.points.map((p) => p.i), color: grey, width: 2, label: 'electrode alone (held at E)' }] : []),
       ...(R > 0 ? [{ x: [E1, E0], y: line, color: colors[0], dash: [6, 4], width: 1.5, label: 'load line, (E − U)/R' }] : []),
-      { x: rec.E, y: rec.i, color: colors[2], width: 1.2, label: 'the last 4 s' },
+      { x: [...rec.E, ENow], y: [...rec.i, iNow], color: colors[2], width: 1.2, label: 'the last 4 s' },
       { x: [ENow], y: [iNow], color: colors[0], width: 0, marker: true, label: 'now' },
     ],
   });
   chart(document.getElementById('time'), {
     xlabel: 'time (s)', ylabel: 'reduction current (A/m²)', xlim: [Math.max(0, s.time - 4), Math.max(4, s.time)], ylim: [0, 10],
-    series: [{ x: rec.t, y: rec.i, color: colors[2], label: 'current' }],
+    series: [{ x: [...rec.t, s.time], y: [...rec.i, iNow], color: colors[2], label: 'current' }],
   });
   profiles(document.getElementById('conc'), s, {
     species: ['S2O82-'], title: 'peroxodisulfate across the stagnant layer', ylabel: 'concentration (mM)', range: [0, 1.1],
   });
   const f = (v, d = 3) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}`;
-  document.getElementById('status').textContent = `E = ${f(ENow)} V · i = ${iNow.toFixed(2)} A/m² · t = ${s.time.toFixed(2)} s`;
+  status.textContent = `E = ${f(ENow)} V · i = ${iNow.toFixed(2)} A/m² · t = ${s.time.toFixed(2)} s`;
   document.getElementById('Uout').textContent = `${f(u)} V`;
   document.getElementById('Rout').textContent = R > 0 ? `${R < 0.1 ? R.toPrecision(2) : R.toFixed(2)} Ω·m²` : 'none';
 }
 
-function setSource() {
-  dev.set({ contacts: { left: { V: U() } } });
-}
 const sweepButton = document.getElementById('sweep');
 Us.addEventListener('input', () => {
   sweeping = null;
   sweepButton.textContent = 'sweep down and back';
-  setSource();
 });
 Rs.addEventListener('input', () => (document.getElementById('Rout').textContent = Rof() > 0 ? `${Rof().toPrecision(2)} Ω·m²` : 'none'));
-Rs.addEventListener('change', () => {
-  // A new resistor: the same source, settled again from where the cell is (R has no state of its own).
-  dev.set({ contacts: { left: Rof() > 0 ? { V: U(), R: Rof() } : { V: U(), R: undefined } } });
-  retrace();
-});
+// A new resistor: the same source, run on from where the cell is (R has no state of its own: each
+// stretch of the run names it).
+Rs.addEventListener('change', retrace);
 document.getElementById('sweep').addEventListener('click', () => {
   // Across the S and back: from 0.1 V above its upper end (one steady state, the busy one) to
   // 0.1 V below its lower (the idle one). Without folds (no resistor, or one too small), the
   // whole range.
   const folds = traced?.events.filter((e) => e.kind === 'fold').map((e) => e.U) ?? [];
   const [low, high] = folds.length ? [Math.min(...folds) - 0.1, Math.max(...folds) + 0.1] : [-1.2, 0.1];
-  sweeping = { dir: -1, low: Math.max(U1, low), high: Math.min(E0, high), t: dev.solver.time };
+  sweeping = { dir: -1, low: Math.max(U1, low), high: Math.min(E0, high), t: state.time };
   Us.value = sweeping.high;
-  setSource();
   sweepButton.textContent = 'sweeping…';
 });
 document.getElementById('kick').addEventListener('click', () => {
   // 20 mV more source for a millisecond: a small push to see whether the state comes back
-  dev.set({ contacts: { left: { V: U() - 0.02 } } });
-  const s = dev.advance(dev.solver.time + 1e-3, { tol: 1e-4 });
-  record(s);
-  setSource();
+  try { keep(run(state, state.time + 1e-3, U() - 0.02)); } catch (e) { say(e); }
 });
 start();
 running = true;
 requestAnimationFrame(frame);
-document.getElementById('slice').textContent = sliceNotation(electrode(0, 0), { Hg: 'Hg', water: 'NaF, S₂O₈²⁻' });
+document.getElementById('slice').textContent = sliceNotation(electrode, { Hg: 'Hg', 'stagnant layer': 'NaF, S₂O₈²⁻' });
 showCode();
 </script>
 </body>
