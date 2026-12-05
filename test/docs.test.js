@@ -140,7 +140,10 @@ test('the agent guide pins the CDN version being released', { skip: !oneXPage('l
 
 // The starter page (demos/starter.html) is the agent guide's slider template, shown and running:
 // its listing is the template word for word, and its live script is the template's, imports aside.
-test("the starter page is the agent guide's slider template", { skip: !oneXPage('llms.txt') && "llms.txt is 2.0's" }, () => {
+// (Once the page runs on 2.0 and the guide is still 1.x's, test2/docs.test.js holds the page's
+// listing to its script, and the guide's template follows the page when the guide is ported.)
+const starter2 = pageTreeOf(readFileSync(join(root, 'demos/starter.html'), 'utf8')) === 'src2';
+test("the starter page is the agent guide's slider template", { skip: (!oneXPage('llms.txt') && "llms.txt is 2.0's") || (starter2 && "demos/starter.html is 2.0's, llms.txt still 1.x's") }, () => {
   const llms = readFileSync(join(root, 'llms.txt'), 'utf8');
   const block = /## Template: a live page with a slider[\s\S]*?```html\n([\s\S]*?)```/.exec(llms)[1];
   const page = readFileSync(join(root, 'demos/starter.html'), 'utf8');

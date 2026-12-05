@@ -338,21 +338,4 @@ test('the sitemap lists every demo page', () => {
 
 // (demos/charging-starter.html runs on 2.0: its theory test is test2/demos.test.js's)
 
-test('demos/solar-starter.html: its checks hold, as the page says', async () => {
-  const html = readFileSync(join(demos, 'solar-starter.html'), 'utf8');
-  const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)[1];
-  const at = (path) => pathToFileURL(join(root, path)).href;
-  const head = script.slice(0, script.indexOf('// The page:')).replaceAll("'../src/", `'${at('src/')}`);
-  assert.ok(head.length > 1000 && !/document\./.test(head), 'the page-free part of its script');
-  const { curve, openCircuit, dark, volts } = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { curve, openCircuit, dark, volts };`).toString('base64')}`);
-  // "At G = 50 ... J_sc = 18.47 mA/cm² and V_oc = 0.5613 V ... superposition ... 0.5617 V, 0.3 mV away"
-  const light = curve(50), Jsc = light[0], Voc = openCircuit(50), superposed = openCircuit(0, Jsc * 10);
-  assert.equal(Jsc.toFixed(2), '18.47');
-  assert.equal(Voc.toFixed(4), '0.5613');
-  assert.equal(superposed.toFixed(4), '0.5617');
-  // "the curves part by a few tenths of a percent near the maximum-power point"
-  const k = volts.findIndex((V) => Math.abs(V - 0.5) < 1e-9);
-  assert.ok(Math.abs((dark[k] + Jsc) / light[k] - 1) < 6e-3);
-  // "J_sc is 38% of the F·G·(101 µm) the light makes"
-  assert.equal(Math.round((Jsc * 10) / (96485.33212 * 50 * 101e-6) * 100), 38);
-});
+// (demos/solar-starter.html runs on 2.0: its theory test is test2/demos.test.js's)

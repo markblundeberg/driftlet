@@ -971,3 +971,127 @@ test('demos/insertion.html: the cycle against the regular solution, its diffusiv
     assert.ok(Math.min(...p.current.map(Math.abs)) > (10 * Q) / 3600, `x ${x}: ${p.current} A/m² at ±0.2 mV`);
   }
 });
+
+// The silicon pages. Their numbers moved from 1.x's by silicon's band data alone (docs/migration.md,
+// change 5): with 1.x's N_c, N_v and E_g put back, every number pn.html and solar.html draw is 1.x's
+// to 1e-6 (the 2.0 port's states, 5 Dec 2026). n_i is now Green's 1.07e10 cm⁻³, where 1.x's was 6.7e9.
+const siliconNi = (Si) => {
+  const { 'e-': el, 'h+': ho } = Si.materials.Si.species;
+  return Math.sqrt(el.cRef * ho.cRef * Math.exp(-(ho.mu0 + el.mu0) / (8.314462618 * 300))) * 6.02214076e23 * 1e-6; // cm⁻³
+};
+
+test("demos/pn.html: the I–V curve is Shockley's to a few percent, short diode to long, and the carriers' drift is what the page says", async () => {
+  const { ivCurve, diode, compile, Si, el, NA, W, FARADAY } = await pageTheory(text('pn.html'), ['ivCurve', 'diode', 'compile', 'Si', 'el', 'NA', 'W', 'FARADAY']);
+  assert.equal(siliconNi(Si).toPrecision(3), '1.07e+10');
+  // The lifetime slider's ends: "L far exceeds the 1.5 µm layers" (a short diode) and "L shrinks below
+  // the layer thickness" (a long one); "It holds to a few percent until the current is large, where
+  // series resistance and rising injection bend the curve below it."
+  for (const tau of [-6.2, -10.2]) {
+    const kf = 1 / (10 ** tau * NA), Ln = Math.sqrt(el.D / (kf * NA));
+    assert.ok(tau > -8 ? Ln > 20 * W : Ln < W, `τ 10^${tau} s: Lₙ ${Ln} m`);
+    const iv = ivCurve(kf);
+    iv.V.forEach((V, k) => V <= 0.501 && assert.ok(Math.abs(iv.J[k] / iv.theory[k] - 1) < 0.05, `τ 10^${tau} s, ${V.toFixed(2)} V: ${iv.J[k]} against Shockley's ${iv.theory[k]} A/cm²`));
+    assert.ok(iv.J.at(-1) < 0.85 * iv.theory.at(-1), `τ 10^${tau} s at 0.7 V: ${iv.J.at(-1)} against ${iv.theory.at(-1)}`);
+  }
+  // "J/qN in the p layer, against √(3kT/m) = 1.2×10⁵ m/s, is 3×10⁻⁹ of it at the default bias and still
+  // only 1% at 0.7 V"
+  const vth = Math.sqrt((3 * 1.380649e-23 * 300) / 9.1093837015e-31), dev = compile(diode(1 / (10 ** -6.2 * NA)));
+  assert.equal(vth.toPrecision(2), '1.2e+5');
+  const at = (V) => Math.abs(dev.solve({ V: { right: V } }).terminals.right.current) / (FARADAY * NA) / vth;
+  assert.equal(at(0.3).toPrecision(1), '3e-9');
+  assert.equal(at(0.7).toFixed(2), '0.01');
+});
+
+test('demos/starter.html: its checks hold, as the page says, and its slider ends solve', async () => {
+  const script = /<script type="module">\n([\s\S]*?)<\/script>/.exec(text('starter.html').split('</main>')[1])[1];
+  const head = script.slice(0, script.indexOf('const slider')).replaceAll("'../src2/", `'${pathToFileURL(join(root, 'src2')).href}/`);
+  assert.ok(head.length > 400 && !/document\./.test(head), 'the page-free part of its script');
+  const { def, live, compile } = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nimport { compile } from '${pathToFileURL(join(root, 'src2')).href}/index.js';\nexport { def, live, compile };`).toString('base64')}`);
+  // "At 0 V the potential step across the junction, r.phi[0] - r.phi.at(-1), is 0.770 V. That is the
+  // textbook (kT/q)·ln(N_A N_D/n_i²), with n_i = 1.07×10¹⁰ cm⁻³ from the same band data"
+  const rest = compile(def).solve(), step = rest.phi[0] - rest.phi.at(-1), ni = siliconNi(def.library[0]);
+  const textbook = ((8.314462618 * 300) / 96485.33212) * Math.log((1e17 * 1e16) / ni ** 2);
+  assert.equal(step.toFixed(3), '0.770');
+  assert.equal(textbook.toFixed(3), '0.770');
+  assert.equal(ni.toPrecision(3), '1.07e+10');
+  // The recipe's own path, live() at the slider's ends: "forward current, p to n, is positive"
+  const dev = live(def);
+  await dev.ready;
+  for (const [V, sign] of [[0.7, 1], [-0.5, -1]]) {
+    const { result, info } = await dev.set({ V: { right: V } });
+    assert.ok(!info.failed, `${V} V: ${info.reason}`);
+    assert.equal(Math.sign(result.terminals.right.current), sign, `${V} V`);
+  }
+  dev.close();
+});
+
+test('demos/solar.html: the cell against collection theory, V_T ln(J_sc/J₀ + 1) and the spectral response at the sliders\' corners, as the page says', async () => {
+  const { curve, operating, spectral, NA, PHI1, FARADAY } = await pageTheory(text('solar.html'), ['curve', 'operating', 'spectral', 'NA', 'PHI1', 'FARADAY']);
+  // "1× light is 1.8 × 10¹⁷ photons per cm² per second, 29 mA/cm² if every one were collected"
+  assert.equal(((PHI1 * 6.02214076e23) / 1e4).toPrecision(2), '1.8e+17');
+  assert.equal(((FARADAY * PHI1) / 10).toFixed(0), '29');
+  // The readout's checks, at the lifetime's ends and the page's own values, and at the wavelength's and
+  // light's ends (measured 5 Dec 2026: J_sc within 1.9e-3 of collection theory, V_oc within 0.3 mV, the
+  // EQE within 0.0012)
+  for (const tau of [-8.2, -6.2, -4.2]) {
+    const kf = 1 / (10 ** tau * NA), dark = curve(400, 0, kf).J;
+    const corners = tau === -6.2 ? [[600, 1], [400, 1], [1100, 1], [600, 0.1], [600, 3]] : [[600, 1]];
+    for (const [nm, light] of corners) {
+      const op = operating(nm, light, kf, dark), at = `τ 10^${tau} s, ${nm} nm, ${light}×`;
+      assert.ok(Math.abs(op.Jsc / op.theory - 1) < 3e-3, `${at}: J_sc ${op.Jsc} against collection theory's ${op.theory}`);
+      assert.ok(Math.abs(op.Voc - op.ideal) < 5e-4, `${at}: V_oc ${op.Voc} against V_T ln(J_sc/J₀ + 1) = ${op.ideal}`);
+    }
+    if (tau === -6.2) {
+      const sp = spectral(1, kf);
+      sp.nm.forEach((nm, j) => assert.ok(Math.abs(sp.sim[j] - sp.theory[sp.fine.indexOf(nm)]) < 2e-3, `EQE at ${nm} nm: ${sp.sim[j]} against ${sp.theory[sp.fine.indexOf(nm)]}`));
+    }
+  }
+});
+
+test("demos/solar.html: check() at open circuit books every pair and the light's power, and warns of the emitter's statistics, as the page says", async () => {
+  const { curve, operating, NA } = await pageTheory(text('solar.html'), ['curve', 'operating', 'NA']);
+  const { check } = await import('../src2/kit.js');
+  const kf = 1 / (10 ** -6.2 * NA), op = operating(600, 1, kf, curve(400, 0, kf).J), report = check(op.oc);
+  const item = (name) => report.items.find((i) => i.name === name);
+  assert.equal(item('balance').ok, true, item('balance').summary);
+  assert.equal(item('power').ok, true, item('power').summary);
+  // "the emitter's electrons, at 10¹⁹ cm⁻³, are a third of the way to the conduction band's effective
+  // density of states ... (there they overstate the density by 12% against Fermi–Dirac's)"
+  assert.equal(item('warnings').ok, null);
+  assert.match(report.text, /region 'n⁺': e- reaches 0\.3\d\d of its cRef .* 1\.12 times Fermi–Dirac's/);
+});
+
+// "the same cell on a grid twice as fine, whose currents and charges must agree to 1%": at open
+// circuit the finer grid's state is solved from the coarse one carried there, and carry() loses the
+// terminal's current drive (it holds the carried V), so the left current comes out ~8e-3 A/m² where
+// it is 0 (repro: a state held at I, carried to dev.regrid() or dev.edit() and solved with no controls,
+// is held at its V). Reported 5 Dec 2026 with the solar port; a todo until carry keeps the drive.
+test('demos/solar.html: check() at open circuit passes its grid item', { todo: 'carry() drops a current drive (the solar port\'s report)' }, async () => {
+  const { curve, operating, NA } = await pageTheory(text('solar.html'), ['curve', 'operating', 'NA']);
+  const { check } = await import('../src2/kit.js');
+  const kf = 1 / (10 ** -6.2 * NA), report = check(operating(600, 1, kf, curve(400, 0, kf).J).oc);
+  const grid = report.items.find((i) => i.name === 'grid');
+  assert.equal(grid.ok, true, grid.summary);
+});
+
+test('demos/solar-starter.html: its checks hold, as the page says', async () => {
+  const script = /<script type="module">\n([\s\S]*?)<\/script>/.exec(text('solar-starter.html').split('</main>')[1])[1];
+  const head = script.slice(0, script.indexOf('// The page:')).replaceAll("'../src2/", `'${pathToFileURL(join(root, 'src2')).href}/`);
+  assert.ok(head.length > 1000 && !/document\./.test(head), 'the page-free part of its script');
+  const { cell, curve, voltageAt, darkCell, dark, volts } = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { cell, curve, voltageAt, darkCell, dark, volts };`).toString('base64')}`);
+  // "At G = 50 ... J_sc = 18.47 mA/cm² and V_oc = 0.5368 V ... superposition ... 0.5371 V, 0.3 mV away"
+  const lit = cell(50), light = curve(lit), Jsc = light[0], Voc = voltageAt(lit, 0), superposed = voltageAt(darkCell, Jsc * 10);
+  assert.equal(Jsc.toFixed(2), '18.47');
+  assert.equal(Voc.toFixed(4), '0.5368');
+  assert.equal(superposed.toFixed(4), '0.5371');
+  // "the curves part by a few tenths of a percent near the maximum-power point" (0.46 V here: 3.3e-3)
+  const P = volts.map((V, k) => V * light[k]), k = P.indexOf(Math.max(...P));
+  assert.ok(Math.abs((dark[k] + Jsc) / light[k] - 1) < 5e-3, `at ${volts[k]} V: ${(dark[k] + Jsc) / light[k] - 1}`);
+  // "J_sc is 38% of the F·G·(101 µm) the light makes"
+  assert.equal(Math.round(((Jsc * 10) / (96485.33212 * 50 * 101e-6)) * 100), 38);
+  // the slider's ends solve, the readout's numbers each a number
+  for (const G of [5, 100]) {
+    const c = cell(G), J = curve(c);
+    assert.ok(J.every(Number.isFinite) && J[0] > 0 && Number.isFinite(voltageAt(c, 0)), `G ${G}`);
+  }
+});
