@@ -1847,8 +1847,14 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   `'materials/Si/species/e-/D'`), each value replacing what is there whole (`undefined` drops
   it). What isn't hardware is refused, naming its verb: a drive is a control of the call, a grid
   is `regrid`, and a new `c0` is a cold start's (compile the new definition).
-- **`newDev.carry(state)`**: the state (or a result's) of the device `newDev` was made from,
-  mapped onto it. It returns a result whose `state` has status `'carried'`: a start, to solve or
+- **`newDev.carry(state)`**: the state (or a result's) of a device of `newDev`'s lineage, mapped
+  onto it: the `compile()` it came from and every regrid and edit of that, at any depth and either
+  way (the device it was made from, one made from it, a sibling: a sweep of edits of one device
+  carries each state onto the next, and a fine grid's state carries back to the coarse one). A
+  device of another `compile()` is refused, though its names match. A state a device returned keeps
+  that device's model, so it carries as long as you hold it; no device holds the ones it came from,
+  so a chain `dev = dev.edit(…)` keeps one model. A copy of a state (spread, cloned or posted) keeps
+  none, and carries only onto its own device. It returns a result whose `state` has status `'carried'`: a start, to solve or
   advance from, not yet a solution (its readouts show the mapped state). What's carried is
   physical, each value by what it means: a region by its name, a species by its name, a face by
   the regions on its two sides, a gate or a surface species by its name, a terminal by its name;

@@ -11,7 +11,7 @@
 // advance, impedance, stability, branch, carry (arg as the verb's, from given as a state), release
 // (forget the device). Out: { id, ok: true, value } or { id, ok: false, error: { name, message } }; a
 // device's value is { device: id, definition, terminals, x, gating }, a result's { result, armor, call }.
-import { compile, ownerOf, armorOf } from './api.js';
+import { compile, ownerOf, armorOf, claimState } from './api.js';
 
 const VERBS = new Set(['solve', 'advance', 'impedance', 'stability', 'branch', 'carry']);
 
@@ -34,6 +34,9 @@ export function serve(port) {
     if (!dev) throw new Error(`driftlet/worker: no device ${device} in the worker (released or never compiled)`);
     if (op === 'regrid' || op === 'edit') return describe(dev[op](arg));
     if (!VERBS.has(op)) throw new Error(`driftlet/worker: no such request '${op}'`);
+    // (a state posted here is a copy, which keeps no device: carry finds its device among those held here,
+    // by its key, in dev's lineage)
+    if (op === 'carry') claimState(dev, arg, devices.values());
     const r = op === 'carry' ? dev.carry(arg) : arg === undefined ? dev[op]() : dev[op](arg);
     const { controls, waves, t0, t1 } = ownerOf(r) ?? {};
     return { result: r, armor: armorOf(r), call: { ...(controls !== undefined && { controls }), ...(waves !== undefined && { waves }), ...(t0 !== undefined && { t0 }), ...(t1 !== undefined && { t1 }) } };

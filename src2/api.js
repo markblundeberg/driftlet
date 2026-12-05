@@ -29,8 +29,12 @@
 //   branch({ from, terminal = 'right', to, stability = true, budgetMs?, numerics? })  points (each with its state), events, end, done,
 //                                                                  state (its last point's, so from: br is where it ended)
 //   regrid(grid) → Device (same physics); edit(patch) → Device ('/'-paths by name, D8);
-//   carry(state) → a result whose state is the state on this device (D9), from the device this one
-//   was made from by regrid or edit (or any before it), by src2's carry rules (carry.js).
+//   carry(state) → a result whose state is the state on this device (D9), from any device of its
+//   lineage (the compile() it came from and every regrid and edit of it or of them, either way: a
+//   parent's, a child's, a sibling's), by src2's carry rules (carry.js), which match by name. A state
+//   the device returned keeps that device's model alive, so it carries as long as it is held; no device
+//   holds the models it came from. A copy of a state (spread, cloned, posted) keeps nothing, so only
+//   this device's own carries (a Worker's device finds its siblings among those it holds).
 // retime(state, t) (exported beside compile) → the same state on a clock that reads t now: every time it
 // carries, its BDF2 history's and impulses' too, moved together, so the next advance continues it as on
 // the old clock; a waveform's knots and record times are the caller's to shift (the kit's shift).
@@ -122,7 +126,7 @@ import { stability as stability2, STABILITY_KEYS } from './stability.js';
 import { modeShapes } from './mode-shapes.js';
 import { branch as branch2, BRANCH_KEYS } from './branch.js';
 import { solutionParts as solutionParts2 } from './readout.js';
-import { carry as carry2, stateModel } from './carry.js';
+import { carry as carry2, stateModel, familyHas } from './carry.js';
 import { named } from './names.js';
 import { nearest, RENAMES } from './options.js';
 import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
@@ -369,6 +373,31 @@ export const ownerOf = (r) => owners.get(r) ?? null;
 // each device's compiled model and translation, for the kit's describe(def) (internal, as ownerOf)
 const internals = new WeakMap();
 export const internalsOf = (dev) => internals.get(dev) ?? null;
+// Each state a device returned → that device's compiled model, for carry: a state keeps its own model
+// alive and no other (a WeakMap's value lives as long as its key). And each model → its lineage, a
+// token shared by a compile() and every device its regrids and edits made, at any depth, in any
+// direction. Nothing holds a list of a lineage's models: a chain dev = dev.edit(…) (live's every slider
+// tick) kept each model it ever compiled, 3.7 MiB apiece for test2's diode, when every device held
+// those it came from. (Not WeakRefs to the models: a WeakRef holds its target until the job that made
+// or read it ends, so a synchronous sweep of edits would hold every model until it returned.)
+const stateOwners = new WeakMap();
+const lineages = new WeakMap();
+const own = (state, model) => { if (state && typeof state === 'object' && !stateOwners.has(state)) stateOwners.set(state, model); };
+/**
+ * (internal, for worker-thread.js: a state posted to a Worker is a copy, which no device returned) The
+ * state is taken as returned by the first of candidates (devices) in dev's lineage whose model, or a
+ * drive variant of it compiled already, has the state's key: so dev.carry takes it while that device
+ * is held.
+ * @param {CompiledDevice} dev @param {any} state @param {Iterable<CompiledDevice>} candidates
+ */
+export function claimState(dev, state, candidates) {
+  const mine = lineages.get(internalsOf(dev)?.model);
+  if (!isObj(state) || state.modelKey === undefined || stateOwners.has(state) || !mine) return;
+  for (const c of candidates) {
+    const m = internalsOf(c)?.model;
+    if (m && lineages.get(m) === mine && familyHas(m, state.modelKey)) return void stateOwners.set(state, m);
+  }
+}
 const RETIRED_READS = {
   current: "r.current (1.x: the right contact's current toward +x) became r.terminals.right.current, into the device: its negative",
   terminalVoltage: 'r.terminalVoltage became r.terminals.right.V − r.terminals.left.V',
@@ -574,6 +603,8 @@ export function retime(from, t) {
   }
   if (s.stepRetry?.open) out.stepRetry = { ...s.stepRetry, open: { ...s.stepRetry.open, from: t } };
   if (Array.isArray(s.impulses)) out.impulses = s.impulses.map((p) => ({ ...p, time: p.time === was ? t : by(p.time) }));
+  // (the same state on another clock: its device's, for carry)
+  if (stateOwners.has(s)) stateOwners.set(out, stateOwners.get(s));
   return out;
 }
 
@@ -634,12 +665,12 @@ export const devicePrototype = new Proxy(Object.freeze({}), {
  * returns ok: false with its reason. Made by compile(def), never by new.
  */
 export class CompiledDevice {
-  #model; #def; #meta; #ancestors;
+  #model; #def; #meta; #lineage;
   /**
    * @param {Definition} def
-   * @param {object[]} [ancestors] (internal: the models a regrid or an edit came from, for carry)
+   * @param {object} [lineage] (internal: the lineage token of the device a regrid or an edit came from, for carry)
    */
-  constructor(def, ancestors = []) {
+  constructor(def, lineage = {}) {
     const meta = translate(def);
     try {
       this.#model = compile2(meta.def1);
@@ -651,7 +682,8 @@ export class CompiledDevice {
     // (the definition's warnings src2 finds, μ° at another temperature, on every result beside the facade's)
     if (this.#model.warnings?.length) meta.warnings = [...meta.warnings, ...this.#model.warnings.map((w) => ({ ...w, message: respell(w.message, meta), where: respell(w.where, meta) }))];
     this.#meta = meta;
-    this.#ancestors = ancestors;
+    this.#lineage = lineage;
+    lineages.set(this.#model, lineage);
     internals.set(this, { model: this.#model, meta });
     Object.freeze(this);
   }
@@ -693,6 +725,12 @@ export class CompiledDevice {
     // postMessage, and a page typesets a name and reads its charge from it, not from a trace's label)
     const r = envelope(kind, raw, this.#meta, { species: this.#model.spec.species.map(({ name, z }) => ({ name, z })), ...extra });
     owners.set(r, { device: this, model: this.#model, meta: this.#meta, ...call });
+    // (each state it holds is this device's, for carry: its own, and a branch's points' and events')
+    // (read as values: a failed result's state is a getter that throws its reason)
+    for (const key of ['state', 'points', 'events']) {
+      const v = Object.getOwnPropertyDescriptor(r, key)?.value;
+      if (key === 'state') own(v, this.#model); else if (Array.isArray(v)) for (const p of v) own(p?.state, this.#model);
+    }
     return r;
   }
 
@@ -914,7 +952,7 @@ export class CompiledDevice {
     need(arguments.length === 1, 'regrid takes one grid object: dev.regrid({ hmin, hmax, ratio, minCells, hLeft, hRight, regions: { name: options } })');
     let def;
     try { def = regridDefinition(this.#def, grid); } catch (error) { throw new CallError(error.message); }
-    return new CompiledDevice(def, [this.#model, ...this.#ancestors]);
+    return new CompiledDevice(def, this.#lineage);
   }
 
   /**
@@ -930,19 +968,20 @@ export class CompiledDevice {
     need(arguments.length === 1, "edit takes one patch: dev.edit({ 'regions/n/length': 2e-6 }) ('/'-paths by name, each value replacing what is there whole)");
     let def;
     try { def = editDefinition(this.#def, patch); } catch (error) { throw new CallError(error.message); }
-    return new CompiledDevice(def, [this.#model, ...this.#ancestors]);
+    return new CompiledDevice(def, this.#lineage);
   }
 
   /**
-   * A state (or a result's) of the device this one was made from by regrid or edit, mapped onto
-   * this one by its rule (status 'carried': a start, to solve or advance from).
+   * A state (or a result's) of a device of this one's lineage (the compile() it came from, and the
+   * regrids and edits of it, at any depth and either way), mapped onto this one by its rule (status
+   * 'carried': a start, to solve or advance from).
    * @overload
    * @param {From} state
    * @returns {CarryResult}
    */
   /** @param {any} state */
   carry(state) {
-    need(arguments.length === 1 && state !== undefined && state !== null, 'carry takes one state: dev.carry(r.state) (or a result r), a state of the device this one was made from by regrid or edit');
+    need(arguments.length === 1 && state !== undefined && state !== null, 'carry takes one state: dev.carry(r.state) (or a result r), a state of a device this one was made from by regrid or edit, or made with it from one');
     let s = state;
     if (isResult(state)) {
       if (!state.ok) throw new ResultError(`carry: the result is a failed ${state.kind}, which has no state: ${state.reason}`);
@@ -955,8 +994,15 @@ export class CompiledDevice {
     const own = stateModel(this.#model, s);
     if (own) raw = calling('carry', this.#meta, () => carry2(own, s));
     else {
-      const from = this.#ancestors.find((m) => stateModel(m, s));
-      need(from, "carry: the state is of a device this one wasn't made from (carry maps a state onto a regrid or an edit of its own device, keeping its physical quantities): compile this device's definition and solve it cold");
+      let from = stateOwners.get(s);
+      // (a Worker's result adopted here (adoptResult): its state is a copy, of the device its owner
+      // compiles on this thread, owner.local, whose regrids check(r) carries it onto)
+      if (!from && isResult(state)) {
+        const local = owners.get(state)?.local, m = local && internalsOf(local)?.model;
+        if (m && familyHas(m, s.modelKey)) from = m;
+      }
+      need(from, "carry: the state is a copy (spread, cloned or posted from a Worker) of another device's, and only a state a device returned keeps its device: pass that state itself (r.state, or the result r); a Worker's device carries onto its own regrids and edits");
+      need(lineages.get(from) === this.#lineage, "carry: the state is of a device from another compile(), and carry maps a state between the devices one compile() and its regrids and edits made, keeping its physical quantities: compile this device's definition and solve it cold");
       raw = calling('carry', this.#meta, () => carry2(this.#model, s, { from }));
     }
     const r = this.#result('carry', raw, raw.ok ? { state: raw.state, ...(raw.carried && { carried: raw.carried }) } : {});

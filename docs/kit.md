@@ -702,8 +702,8 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
 - Each returns a promise of `{ result, info }`. `result` is always the last good one (`null`
   before any), so a failure leaves the page showing what it showed. `info` is
   `{ ms, failed, start, reason?, error?, warnings? }`: how long it took, where it started
-  (`'from'` warm, `'carried'`, `'cold'`, `'stepped'`), the call's reason when it failed, and
-  `error` for a wrong change, which is refused alone. `ready` is the first solve's promise, and
+  (`'from'` warm, `'carried'`, `'cold'`, `'stepped'`), the reason whenever it failed, and
+  `error` too for a wrong change, which is refused alone, or a closed device. `ready` is the first solve's promise, and
   `onresult(result, info)` is called after every step: with each new result, and on a failure with
   the last good one and `info.failed` and `info.reason`, so a page that listens only there sees a
   failure (one that ignores `info.failed` redraws what it had; `result` is `null` before any).
@@ -715,7 +715,8 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
 - **`worker: true`** runs the device in a Web Worker (a module worker), keeping the page
   responsive however long a solve takes. It works with the library loaded from a CDN too.
   `close()` stops the worker, and every promise still owed resolves failed, as does any call after
-  it. Without `live`, `compileInWorker(def)` in `driftlet/worker` is the same device as
+  it. A device an edit replaced is released in the worker at once (`live.device` is the current
+  one; an old one's calls reject), so a slider holds one device's worth there, as on the page. Without `live`, `compileInWorker(def)` in `driftlet/worker` is the same device as
   `compile(def)`'s with each verb a promise, and its results take every helper here.
 
 ```js
