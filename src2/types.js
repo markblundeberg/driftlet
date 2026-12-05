@@ -431,7 +431,8 @@
  * terminals, interfaces and ports by name; bulkReactions; light by source name, each { rate (per node,
  * mol/(m³·s): its events, NaN outside its material), total (mol/(m²·s)) }; amounts, what the device
  * conserves at its drive, each { label (in the definition's words), amount (mol/m²), closed (false
- * where a held current moves it) }; the indicators (electrodes by face name 'A|B'); time (s).
+ * where a held current moves it), [] where the drive conserves nothing (every stretch open to a terminal
+ * held at a voltage), a solve's and an advance's alike at one drive }; the indicators (electrodes by face name 'A|B'); time (s).
  * @typedef {{ x: number[], phi: number[], mu: Record<string, number[]>, c: Record<string, number[]>, V: Record<string, number[]>,
  *   Vstd: Record<string, number[]>, muStd: Record<string, number[]>, flux: Record<string, number[]>, region: number[],
  *   terminals: Record<string, TerminalReadout>, interfaces: Record<string, InterfaceReadout>, ports: Record<string, PortReadout>,
