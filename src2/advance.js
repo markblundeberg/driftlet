@@ -603,6 +603,7 @@ const OPTIONS = {
   maxStep: Infinity, minStep: 0, maxAttempts: 100000, maxIterations: 24,
   rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, balanceTol: 1e-8,
 };
+const RETRY_OPTIONS = Object.keys(OPTIONS).filter((key) => key !== 'maxAttempts');
 // A potential held to (rtol + atol) RT until it has moved this many thermal units from where the
 // promise began (about 1 V at 298 K), then to (rtol + atol) of its excursion over it (the head).
 const EXCURSION = 40;
@@ -2223,7 +2224,17 @@ function attemptRun(model, state, drive, options, control, leases) {
   // nears to, and its own span/32 took steps that shrank with it, 1,354 frames of the axon's 15 ms pulse
   // to the clock's resolution short of to, refused there as a history whose times don't match)
   // (also across a breakpoint the frame stopped on, as the straight run's control carries on through it)
-  const capIn = !fixed && typeof drive === 'function' && state?.history?.cap > 0 && Number.isFinite(state.history.cap) ? state.history.cap : 0;
+  // A frame can end on a rejected attempt. Resume its proposal ahead of the original initialStep
+  // while the start and step settings still match. Clone the opening's list before appending to it.
+  const retrySettings = () => [...RETRY_OPTIONS.map((key) => opts[key]), opts.initialStep];
+  const savedRetry = state?.stepRetry;
+  const settings = savedRetry && retrySettings();
+  const retry = !fixed && !switched && (edges[0] !== t0 || state?.atBreakpoint) &&
+    savedRetry?.next > 0 && Number.isFinite(savedRetry.next) &&
+    Array.isArray(savedRetry.settings) && savedRetry.settings.length === settings.length &&
+    savedRetry.settings.every((value, index) => value === settings[index]) ? savedRetry : null;
+  const carriedCap = retry?.cap ?? state?.history?.cap;
+  const capIn = !fixed && typeof drive === 'function' && carriedCap > 0 && Number.isFinite(carriedCap) ? carriedCap : 0;
   // (none for a drive linear between its breakpoints, options.linearDrive: no sample can miss a feature)
   const maxStep = !fixed && typeof drive === 'function' && opts.linearDrive !== true ? Math.min(opts.maxStep, Math.max(opts.minStep, span / 32, capIn)) : opts.maxStep;
   // (history.next is the controller's proposal. At a newly encountered knot start afresh, as before.
@@ -2231,7 +2242,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // projection below limits the proposal by a starting step on the new drive.)
   const next = state?.history?.next;
   const nextIn = (edges[0] !== t0 || state?.atBreakpoint) && next > 0 && Number.isFinite(next) ? next : null;
-  let step = Math.min(opts.step ?? opts.initialStep ?? nextIn ?? (dtLast && !switched ? dtLast : startingStep(L, old, span, noScale)), maxStep);
+  let step = Math.min(opts.step ?? retry?.next ?? opts.initialStep ?? nextIn ?? (dtLast && !switched ? dtLast : startingStep(L, old, span, noScale)), maxStep);
   if (!fixed) step = Math.max(opts.minStep, step);
   const lastRejection = () => diagnostics.lastRejection ? `: ${diagnostics.lastRejection}` : '';
   // When a held current has no steady state, its terminal's V can run away until the
@@ -2549,6 +2560,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       passageReset();
       if (ahead > 0 && !fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, ahead, noScale)));
       opened();
+      jumpedOnly = true;
       return null;
     } catch (error) {
       return fail(`the voltage jump at t=${time}: ${error.message}${JUMP_HINT}`);
@@ -2563,6 +2575,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   // { from, tried: [{ h, r, problem }], growing, spent, top, bottom, cap, trigger }
   function opened() { open = fixed ? null : { from: time, tried: [], growing: false, spent: false, top: 0, bottom: Infinity, cap: 0, trigger: null }; opening = null; }
   if (!(dtLast > 0)) opened();
+  if (retry?.open) open = { ...retry.open, tried: retry.open.tried.slice() };
+  let rejecting = retry?.rejected ?? 0;
+  if (retry) { diagnostics.lastRejection = retry.problem; anchorMissed = retry.anchorMissed; }
   // → the next step to try, or 0 to halve as ever. r: the rejection's ratio, Infinity for a solver's.
   function openingNext(h, r, problem) {
     const o = open, grew = h > o.top;
@@ -2628,23 +2643,24 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (switched && !(time < t1)) {
     const failed = jumpHere(0);
     if (failed) return failed;
-    jumpedOnly = true;
   }
   // (the trace's row at t0⁺: here where no step follows, else after the first pass's jump, below)
   if (trace && !(time < t1)) recordStart();
   for (let attempts = 0; time < t1; attempts++) {
-    if (control.budget && (diagnostics.accepted > 0 || (attempts > 0 && control.budget.ms > 0))) {
+    if (retry && rejecting >= opts.maxAttempts) {
+      return stepFail(`step budget exhausted at t=${time} after ${rejecting} consecutive rejected attempts across frames${lastRejection()}`);
+    }
+    if (control.budget && attempts > 0) {
       const { ms, start } = control.budget, elapsed = wallClock() - start;
       if (elapsed > ms) {
-        if (diagnostics.accepted > 0) {
-          if (!(older.time < time)) {
-            return underflowFail(`step size underflows at t=${time}: the accepted step of ${dtLast.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}. Shift the state and drive to a clock near zero with retime`);
-          }
-          budgetStop = { elapsed, time };
-          break;
+        if (diagnostics.accepted > 0 && dtLast > 0 && !(older.time < time)) {
+          return underflowFail(`step size underflows at t=${time}: the accepted step of ${dtLast.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}. Shift the state and drive to a clock near zero with retime`);
         }
-        diagnostics.budget = { budgetMs: ms, elapsed, spent: true };
-        return stepFail(`budget spent at t=${time} before a step was accepted (budgetMs ${ms}, ${diagnostics.rejected} rejected, last step ${lastTried.toPrecision(3)} s${lastRejection()}); a larger budgetMs allows more attempts`);
+        if (rejecting && time + step === time) {
+          return underflowFail(underflow(`step size underflows at t=${time}: the next trial of ${step.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}`));
+        }
+        budgetStop = { elapsed, time };
+        break;
       }
     }
     if (attempts === budgetHalf) halfway = { time, accepted: diagnostics.accepted, step: dtLast };
@@ -2731,6 +2747,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     diagnostics.lastError = fixed ? null : error;
     if (why || !(error <= 1)) {
       diagnostics.rejected++;
+      rejecting++;
       const problem = why ?? `local error ratio ${error.toPrecision(3)}`;
       diagnostics.lastRejection = problem;
       if (why) {
@@ -2770,6 +2787,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     const stalled = recordStall(attempts, false, h);
     if (stalled) return stalled;
     diagnostics.accepted++;
+    rejecting = 0;
+    jumpedOnly = false;
     if (open?.trigger) diagnostics.opening = { from: open.from, tried: open.tried.length, step: h, grown: h > open.trigger[0].h };
     // (a first step taken below where the opening began keeps its account until the steps grow back past it,
     // or for ten steps: past them the steps pass on their own, and a failure later is the run's, not its start's.
@@ -3082,7 +3101,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   }
 
   const terminals = {};
-  const accepted = diagnostics.accepted !== 0;
+  const accepted = diagnostics.accepted !== 0 && !jumpedOnly;
   const reading = accepted && promised ? finalReading() : null;
   const controls = model.controlsOf(old.V);
   // (a call of no duration that jumped: the state's reading just after the jump, with no step's ledger or
@@ -3175,7 +3194,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (runaway) warnings.push(runaway);
   const unstable = accepted && !budgetStop && restCheck();
   if (unstable) warnings.push(unstable);
-  if (budgetStop) diagnostics.budget = { budgetMs: control.budget.ms, elapsed: budgetStop.elapsed, time, to: t1, stopped: true };
+  if (budgetStop) diagnostics.budget = { budgetMs: control.budget.ms, elapsed: budgetStop.elapsed, time, to: t1, stopped: true,
+    ...(rejecting > 0 && { nextStep: step }) };
   // (each sample's ws is its evaluation: the next call from this state qualifies it, and its readouts
   // read it, by copy)
   if (accepted) { rememberEvaluation(model, old.u, old.uLo, old.V, old.ws); if (dtLast > 0) rememberEvaluation(model, older.u, older.uLo, older.V, older.ws); }
@@ -3191,6 +3211,8 @@ function attemptRun(model, state, drive, options, control, leases) {
       }),
       ...(coarseTies.length && (accepted ? { ties: Float64Array.from(coarseTies) } : !jumpedOnly && state?.ties && { ties: Float64Array.from(state.ties) })),
       ...(impulses.length && { impulses }),
+      ...(budgetStop && rejecting > 0 && { stepRetry: { next: step, cap: maxStep, rejected: rejecting,
+        problem: diagnostics.lastRejection, open, anchorMissed, settings: retrySettings() } }),
       carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, excursion: { from: Float64Array.from(potFrom), refs: Float64Array.from(refFrom), most: Float64Array.from(potMostT) }, ...(floored.includes(1) && { floored: Uint8Array.from(floored) }), ...(control.cap && { capped: true }) },
       // (a call of no duration that jumped: no step behind its state, and the steps after it take Gauss's
       // stable form, as a call's own steps from its jump would. Without it the next call's first steps met
@@ -3200,7 +3222,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // own time) then 10 ps came out 6.92e-7 RT off, 6.3× the promise at rtol 1e-8, and refused at 1e-10,
       // 2.0/review-dec3d's finding 1. A solve's state, no history, keeps none: its next call's steps begin in
       // the form by the start's own rule, "A start no step produced")
-      ...(dtLast === 0 && preferAnchor && (jumpedOnly || state?.history?.gaussFirst === true) && { history: { gaussFirst: true } }),
+      ...(dtLast === 0 && preferAnchor && (budgetStop || jumpedOnly || state?.history?.gaussFirst === true) && { history: { gaussFirst: true } }),
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
         // (a budget stop or a completed per-step frame carries the proposal separately from the
         // accepted step. A completed frame ending on a breakpoint leaves a fresh start.)
@@ -3223,13 +3245,13 @@ export const stepWatch = { ends: null };
 export const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step', 'initialStep', 'breakpoints', 'record', 'chordFinish', 'budgetMs', 'linearDrive']);
 // budgetMs (the call's wall-time budget, an animation frame's): one clock for the call and its reruns,
 // read only where a finite budget is given (none, or Infinity: never read, the call as without it).
-// A positive budget is checked between attempts, including rejected ones. The first attempt is whole;
-// 0 asks for the first accepted step, so a caller can drive one step at a time. On expiry a frame
-// returns the state reached only if its last accepted step advanced the absolute clock. An accepted
-// step that rounded to the same timestamp has no resumable history there: refuse with clock
-// underflow. If the budget ran out before a step passed, say so with the last rejection and its step.
-// Neither case returns a state. A stopped frame returns its trace to the state reached, and no
-// rerun starts after it, since a rerun repeats the whole call. Its promise is judged as at a call's end
+// A finite budget is checked between attempts, including rejected ones. The first attempt runs whole.
+// At expiry, return the state reached. If the last attempt was rejected, its proposal and the opening's
+// trials travel with the state, even when no step passed and the clock is unchanged. A projected drive
+// jump and its impulse travel once. If the clock cannot express the last accepted interval or the
+// next trial after a rejection, refuse for clock underflow, naming the numerical cause where available.
+// A stopped frame returns its trace to the state reached and no rerun starts after it. Its promise is
+// judged as at a call's end
 // (diagnostics.currentPromise), and where it is over 3× the warning says so instead of a rerun or a
 // refusal: the frame is the chain's, whose end, the call that reaches to, is judged as ever. (The axon's
 // 15 ms pulse at rtol 1e-4, frames of 10 ms: 35 of 126 frames over, its V on the upstroke at up to 9×
@@ -3252,6 +3274,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
     ...(p?.state?.ratio > 3 ? [says({ ...p.state, what: 'state' }, true).replace(/ at t=\S+ was /, ' is ')] : []),
   ];
   const message = `budget spent, not refused: the call stopped at t=${b.time} s of to=${b.to} s after ${Number(b.elapsed.toPrecision(3))} ms (budgetMs ${b.budgetMs}); the state reached is returned (done: false): continue with advance({ from: r, to, budgetMs })` +
+    (r.diagnostics.accepted === 0 ? `. No step was accepted at t=${b.time}, the next trial is ${b.nextStep.toPrecision(3)} s (last rejection: ${r.diagnostics.lastRejection})` : '') +
     (over.length ? `. At t=${b.time}, ${over.join(', and ')}, over the promised 3×: a frame can't rerun (a rerun is the whole call again, past the budget), so the frames after it carry the error on, and the call that reaches to is judged as ever. Within the promise: a tighter rtol, or a budget the whole call fits in; promise: false checks none (a page's animation)` : '');
   return { ...r, warnings: [...(r.warnings ?? []), { code: 'advance.budget', time: b.time, to: b.to, budgetMs: b.budgetMs, elapsed: b.elapsed, ...(over.length && { promise: over }), message }] };
 }

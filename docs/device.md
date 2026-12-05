@@ -1607,13 +1607,13 @@ Notes:
 - **`promise: false`** is per-step control at `rtol`, with no error estimate and no claim beyond
   each step's own: fewer steps, for a page's animation. A record time inside a step is read from
   the step's interpolant rather than landed on.
-- **`budgetMs`, for a frame.** A positive budget is checked between attempts, including rejected
-  steps. The first attempt runs whole. Use `0` to request one accepted step. When the budget is
-  spent after a step moves the clock, the call returns `ok: true`, `done: false`, the state and trace
-  to there, and warning `advance.budget`. Resume with `advance({ from: r, to, budgetMs })` with the
-  same `to`. If no step passed, the refusal gives the last rejection. If the last accepted step is
-  below the resolution of the absolute clock and leaves its timestamp unchanged, the refusal gives
-  the step size and time.
+- **`budgetMs`, for a frame.** A finite budget is checked between attempts, including rejected
+  steps. The first attempt runs whole, even at `budgetMs: 0`. When the budget is spent, the call
+  returns `ok: true, done: false`, the state and trace to there, and warning `advance.budget`.
+  If no step passed, the clock stays put and the next trial travels with the state. Resume with
+  `advance({ from: r, to, budgetMs })`. If an accepted step or the next trial after a rejection
+  falls below the absolute clock's resolution and leaves its timestamp unchanged, the call
+  refuses with the step size, time and the last rejection where available.
 - **A trace's row 0 is the call's start**, always (as 1.x's recorder kept the start frame): t0,
   the state just after a jump there (V the new drive's, `passed[0]` the jump's impulse whole), its
   current that state's reading, with no resolution (no step yet) and not judged against the promise
