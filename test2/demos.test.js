@@ -1262,13 +1262,19 @@ test('demos/bistable.html: its folds are where the load line is tangent, and the
   }
 });
 
-// 1.x marked the outer branches behind R 'no growing mode found' (2.0's 'stable'). 2.0's stability()
-// finds their modes all decaying but certifies neither a complete count nor the dissipation form (the
-// drive behind R isn't passive), so it says 'undecided', and the page draws them thin and grey. This
-// passes once 2.0 can certify them.
-test('demos/bistable.html: behind R the outer branches are certified stable', { todo: '2.0 says undecided there (ok: true, no reason)' }, async () => {
+// 1.x marked the outer branches behind R 'no growing mode found'. 2.0's stability() finds their modes all
+// decaying but certifies neither a complete count (its bound is 174 rows with storage, its basis at most
+// 128; the finite modes number 130) nor the dissipation form (the drive behind R isn't passive), so it
+// says 'undecided', with that reason, and the page draws them thin and grey and shows why
+// (test2/stability-reason.test.js; 2.0/bistable-src2's report).
+test('demos/bistable.html: behind R the outer branches are undecided, every mode found decaying, and the page says why', async () => {
   const { electrode, traceJob, E0, U1 } = await pageTheory(text('bistable.html'), ['electrode', 'traceJob', 'E0', 'U1']);
   const t = traceJob(electrode, 0.1, E0, U1), first = t.events.find((e) => e.kind === 'hopf');
-  const busy = t.points.filter((p) => p.U > first.U + 1e-3);
-  assert.deepEqual([...new Set(busy.map((p) => p.mark))], ['stable']);
+  // (the busy branch before its Hopf point: the trace's first stretch, from E0 down; the middle branch
+  // comes back up through the same U, unstable)
+  const busy = t.points.filter((p, k) => k < first.between[0] && p.U > first.U + 1e-3);
+  assert.ok(busy.length > 5);
+  assert.deepEqual([...new Set(busy.map((p) => p.mark))], ['undecided']);
+  assert.ok(busy.every((p) => p.re < 0), 'every leading mode decays');
+  assert.match(t.undecided ?? '', /Not decided: the mode count is incomplete .*; the dissipation certificate failed/);
 });

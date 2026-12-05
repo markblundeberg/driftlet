@@ -41,7 +41,7 @@
     with a third between them that can't last. Sweep the source down and back and the current jumps at different
     voltages each way. Near the upper jump, the busy state starts to ring before it falls. Each traced state is
     marked by driftlet's <code>stability()</code>: solid where every small disturbance dies away, dashed where one
-    grows. (More about the model below.)</p>
+    grows, and thin grey where it can't decide (the readout below the charts says why). (More about the model below.)</p>
   <section>
   <div class="controls" id="controls">
     <label>source U <input id="U" type="range" min="-1.6" max="0.3" step="0.001" value="0.1"><output id="Uout"></output></label>
@@ -145,10 +145,10 @@ const electrode = {
 const E0 = 0.3, E1 = -1.4, U1 = -1.6; // the range traced, V vs SHE (the electrode's, and the source's)
 
 // A steady state at source U behind R: from another, or from the top of the range, where the
-// electrode is busy. A cold start far from 0.3 V, or one solve from there straight across the S, can
-// refuse, so it's walked: held at 0.3 V (cold), R put in there and the source moved to U behind it
-// (on the busy branch, as far as it goes); failing that (below the busy branch's fold), held at U
-// and R put in there (the idle branch).
+// electrode is busy. Behind R one source voltage can hold two stable states, and a solve lands on
+// whichever its start is nearer, so the busy one is reached from the top: held at 0.3 V, R put in
+// there and the source moved to U behind it (on the busy branch, as far as it goes); failing that
+// (below the busy branch's fold), held at U (a cold solve: one state there) and R put in.
 const settle = (dev, from, U, R) => {
   if (from) return dev.solve({ from, V: { left: U }, R: { left: R } });
   const top = dev.solve({ V: { left: E0 }, R: { left: 0 } });
@@ -156,7 +156,7 @@ const settle = (dev, from, U, R) => {
   const behind = dev.solve({ from: top, V: { left: E0 }, R: { left: R } });
   const busy = behind.ok ? dev.solve({ from: behind, V: { left: U }, R: { left: R } }) : behind;
   if (busy.ok && -busy.terminals.left.current > 4) return busy;
-  const held = dev.solve({ from: top, V: { left: U }, R: { left: 0 } });
+  const held = dev.solve({ V: { left: U }, R: { left: 0 } });
   return held.ok ? dev.solve({ from: held, V: { left: U }, R: { left: R } }) : held;
 };
 // A trace by branch() from source U0 down to U1, behind R: each point's source U, electrode E,
@@ -173,6 +173,8 @@ const traceJob = (def, R, U0, U1, opts = {}) => {
   const lead = (st) => st?.modes?.reduce((a, m) => (m.re > a.re ? m : a), { re: -Infinity, im: 0 });
   return {
     points: br.points.map((p) => ({ ...pt(p), mark: p.stability?.verdict, re: lead(p.stability)?.re, im: Math.abs(lead(p.stability)?.im ?? 0) })),
+    // (why stability() left a mark undecided: the first such reason, which the readout shows)
+    undecided: br.points.find((p) => p.stability?.verdict === 'undecided' && p.stability.reason)?.stability.reason ?? null,
     events: br.events.filter((e) => e.kind === 'fold' || e.kind === 'hopf').map((e) => ({ ...pt(e.point), kind: e.kind, omega: e.omega, between: e.between, located: e.located !== false })),
     end: br.end,
   };
@@ -251,7 +253,8 @@ function info() {
   el.textContent = tracedR > 0
     ? `Traced: ${traced.points.length} steady states; ${folds.length ? `folds at U = ${folds.map((e) => f(e.U)).join(' and ')} V` : 'no fold'}` +
       `${pred.length ? ` (load line tangent at ${pred.map((p) => f(p.U)).join(' and ')} V)` : ''}` +
-      `${hopf.length ? `; a Hopf point at ${hopf.map((e) => `${f(e.U)} V, ω = ${e.omega.toFixed(0)} rad/s`).join(', ')}` : ''}.`
+      `${hopf.length ? `; a Hopf point at ${hopf.map((e) => `${f(e.U)} V, ω = ${e.omega.toFixed(0)} rad/s`).join(', ')}` : ''}.` +
+      (traced.undecided ? ` Thin grey: undecided. ${traced.undecided.includes('Not decided: ') ? `Every mode stability() found dies away, but it can't rule out one it didn't find. ${traced.undecided.slice(traced.undecided.indexOf('Not decided: '))}` : traced.undecided}` : '')
     : `Traced: ${traced.points.length} steady states under a potentiostat, all ${traced.points.every((p) => p.mark === 'stable') ? 'stable' : 'checked'}.`;
 }
 
@@ -277,12 +280,11 @@ const DT = 1e-3;
 function run(from, t, u, budgetMs) {
   const times = [];
   for (let k = Math.floor(from.time / DT) + 1; k * DT < t; k++) times.push(k * DT);
-  const s = cell.advance({ from, to: t, V: { left: u }, R: { left: Rof() }, rtol: 1e-4, promise: false, ...(budgetMs !== undefined && { budgetMs }), ...(times.length && { record: { times } }) });
-  return { s, recorded: times.length > 0 };
+  return cell.advance({ from, to: t, V: { left: u }, R: { left: Rof() }, rtol: 1e-4, promise: false, ...(budgetMs !== undefined && { budgetMs }), record: { times } });
 }
-function keep({ s, recorded }) {
+function keep(s) {
   if (!s.ok) throw new Error(s.reason);
-  if (recorded) s.trace.t.forEach((t, k) => {
+  s.trace.t.forEach((t, k) => {
     if (k === 0) return; // (the stretch's start, recorded already)
     rec.t.push(t);
     rec.i.push(-s.trace.terminals.left.current[k]);
