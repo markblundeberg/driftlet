@@ -107,10 +107,10 @@
     here.</p>
 </main>
 <script type="module">
-import { Device, units, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
-import { build, layer, alloy, ohmic, semiconductor, live } from '../src/kit.js';
+import { compile, units, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src2/index.js';
+import { ohmic, semiconductor, live } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
 
 // The alloy's ends: GaAs from the library, and Al₀.₃GaAs from it (docs/data.md's estimates). The
 // electrons in the p-type base move at a minority carrier's mobility, 2000 cm²/(V·s), given to
@@ -123,41 +123,58 @@ m.species['h+'] = { ...m.species['h+'], mu0: units.eV(1.424 + 1.247 * X) };
 m.species['e-'] = { ...m.species['e-'], cRef: m.species['e-'].cRef * Math.pow(mass(X) / mass(0), 1.5) };
 m.epsr = 13.1 - 3 * X;
 for (const lib of [gaas, al]) lib.materials[Object.keys(lib.materials)[0]].species['e-'].D = Dn;
-// how the two line up: the conduction band 62% of the gap's change higher in Al₀.₃GaAs
-const step = { species: 'e-', value: units.eV(0.62 * 1.247 * X) };
+// How the two line up: the conduction band 62% of the gap's change higher in Al₀.₃GaAs. The
+// alignment is folded into Al₀.₃GaAs's μ°, so that φ is continuous through the alloy (the
+// convention with no built-in displacement inside a region: docs/device.md, "Graded regions"):
+// E_c up by the step, and E_v down by the rest of the gap's change.
+const A = gaas.materials.GaAs, step = units.eV(0.62 * 1.247 * X);
+const B = { epsr: m.epsr, 'e-': { mu0: A.species['e-'].mu0 + step, cRef: m.species['e-'].cRef }, 'h+': { mu0: m.species['h+'].mu0 + m.species['e-'].mu0 - A.species['e-'].mu0 - step } };
+// An alloy layer from x0 to x1, its aluminium fraction going linearly from fa·X to fb·X: each value
+// that differs between the two ends goes linearly with the composition (a graded region).
+const alloy = (x0, x1, [fa, fb]) => {
+  const p = (a, b) => ({ x: [x0, x1], values: [a + (b - a) * fa, a + (b - a) * fb] });
+  return {
+    species: {
+      'e-': { mu0: p(A.species['e-'].mu0, B['e-'].mu0), cRef: p(A.species['e-'].cRef, B['e-'].cRef) },
+      'h+': { mu0: p(A.species['h+'].mu0, B['h+'].mu0) },
+    },
+    epsr: p(A.epsr, B.epsr),
+  };
+};
 const WB = units.nm(100), NA = units.perCm3(1e18), tauN = 0.5e-9;
 
 // The device, as it's drawn. The grading g (eV) is the gap's drop across the base: positive,
 // the aluminium is at the emitter side (x_E = g/1.247); negative, at the collector side.
 const ends = (g) => (g >= 0 ? [g / 1.247, 0] : [0, -g / 1.247]);
+const layers = [['emitter', units.nm(150)], ['emitter grade', units.nm(30)], ['base', WB], ['collector grade', units.nm(10)], ['collector', units.nm(390)], ['subcollector', units.nm(100)]];
+const at = Object.fromEntries(layers.map(([name], k) => [name, layers.slice(0, k).reduce((x, l) => x + l[1], 0)])); // each layer's start
+const grades = (g) => {
+  const [xE, xC] = ends(g), on = (name, f) => alloy(at[name], at[name] + layers.find((l) => l[0] === name)[1], f);
+  return { emitter: on('emitter', [1, 1]), 'emitter grade': on('emitter grade', [1, xE / X]), base: on('base', [xE / X, xC / X]), 'collector grade': on('collector grade', [xC / X, 0]) };
+};
 const hbt = (g, VBE) => {
-  const [xE, xC] = ends(g);
-  return build({
+  const graded = grades(g);
+  const doped = { emitter: { donors: units.perCm3(5e17) }, 'emitter grade': { donors: units.perCm3(5e17) }, base: { acceptors: NA }, 'collector grade': { donors: units.perCm3(1e16) }, collector: { donors: units.perCm3(1e16) }, subcollector: { donors: units.perCm3(3e17) } };
+  return {
     T,
-    library: [gaas, al],
-    stack: [
-      ohmic(0), // the emitter
-      alloy('GaAs', 'AlGaAs', units.nm(150), { name: 'emitter', fraction: [1, 1], step, donors: units.perCm3(5e17) }),
-      alloy('GaAs', 'AlGaAs', units.nm(30), { name: 'emitter grade', fraction: [1, xE / X], step, donors: units.perCm3(5e17) }),
-      alloy('GaAs', 'AlGaAs', WB, { name: 'base', fraction: [xE / X, xC / X], step, acceptors: NA }),
-      alloy('GaAs', 'AlGaAs', units.nm(10), { name: 'collector grade', fraction: [xC / X, 0], step, donors: units.perCm3(1e16) }),
-      layer('GaAs', units.nm(390), { name: 'collector', donors: units.perCm3(1e16) }),
-      layer('GaAs', units.nm(100), { name: 'subcollector', donors: units.perCm3(3e17) }),
-      ohmic(2), // the collector, at V_CE = 2 V
-    ],
+    library: [gaas],
+    // every layer is GaAs, the alloy ones graded toward Al₀.₃GaAs
+    regions: layers.map(([name, length]) => ({ name, material: 'GaAs', length, ...doped[name], ...(graded[name] && { grade: graded[name] }) })),
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 2 }) }, // the emitter, and the collector at V_CE = 2 V
     // the base contact: the holes held at V_BE across the base
-    ports: [{ name: 'base', region: 'base', terminal: 'h+', species: { 'h+': 'equilibrium' }, V: VBE }],
-    bulkReactions: [{ equation: 'e- + h+ = 0', kf: { GaAs: 1 / (tauN * NA) } }], // (every layer is GaAs, graded)
+    ports: { base: { region: 'base', terminal: 'h+', species: { 'h+': 'equilibrium' }, V: VBE } },
+    bulkReactions: [{ equation: 'e- + h+ = 0', kf: { GaAs: 1 / (tauN * NA) } }],
     grid: { hmin: units.nm(0.2), hmax: units.nm(5) },
-  });
+  };
 };
 
 // The base transit time τ_B = Q_n / J_C, Q_n the electrons in the neutral base (where p > N_A/2,
 // its edges interpolated between nodes), and the neutral base's width.
+const BASE = layers.findIndex((l) => l[0] === 'base');
 function transit(sol) {
-  const p = sol.c['h+'], n = sol.c['e-'], x = sol.x, half = 0.5 * NA, base = sol.regions.findIndex((r) => r.name === 'base');
+  const p = sol.c['h+'], n = sol.c['e-'], x = sol.x, half = 0.5 * NA;
   const gs = [];
-  x.forEach((_, g) => sol.region[g] === base && p[g] > half && gs.push(g));
+  x.forEach((_, g) => sol.region[g] === BASE && p[g] > half && gs.push(g));
   const g0 = gs[0], g1 = gs[gs.length - 1];
   const cross = (a, b) => {
     const t = Math.log(half / p[a]) / Math.log(p[b] / p[a]);
@@ -173,15 +190,21 @@ function transit(sol) {
 const kroemer = (W, eta) => (Math.abs(eta) < 1e-6 ? (W * W) / (2 * Dn) : ((W * W) / Dn) * (1 / eta - (1 - Math.exp(-eta)) / (eta * eta)));
 // η for a grading g over a width W of the base: the conduction band's drop (the whole gap's, with
 // E_v flat) less the change in ln N_c, both linear across the base's 100 nm.
-const Nc = (x) => gaas.materials.GaAs.species['e-'].cRef * (1 - x / X) + m.species['e-'].cRef * (x / X);
+const Nc = (x) => A.species['e-'].cRef * (1 - x / X) + B['e-'].cRef * (x / X);
 const eta = (g, W) => {
   const [xE, xC] = ends(g);
   return (g / VT - Math.log(Nc(xE) / Nc(xC))) * (W / WB);
 };
+// A steady state of the transistor, solved cold: it says why where it can't.
+const solved = (g, VBE) => {
+  const r = compile(hbt(g, VBE)).solve();
+  if (!r.ok) throw new Error(`grading ${g} eV at V_BE ${VBE} V: ${r.reason}`);
+  return r;
+};
 // The theory at V_BE: the width fitted on the ungraded transistor (τ₀ = W²/2D), then for each
 // grading scaled with its own neutral width.
-function theory(VBE, gs) {
-  const flat = transit(new Device(hbt(0, VBE)).solve());
+function theory(VBE) {
+  const flat = transit(solved(0, VBE));
   const W0 = Math.sqrt(2 * Dn * flat.tau);
   return (g, width) => {
     const W = W0 * ((width ?? flat.width) / flat.width);
@@ -192,7 +215,7 @@ const gradings = Array.from({ length: 13 }, (_, k) => -0.12 + 0.02 * k);
 function sweep(VBE) {
   const th = theory(VBE);
   return gradings.map((g) => {
-    const sol = new Device(hbt(g, VBE)).solve(), t = transit(sol);
+    const sol = solved(g, VBE), t = transit(sol);
     return { g, tau: t.tau, theory: th(g, t.width), beta: sol.terminals.right.current / sol.terminals.base.current };
   });
 }
@@ -201,20 +224,36 @@ function sweep(VBE) {
 const grade = document.getElementById('grade'), vbe = document.getElementById('vbe');
 fromQuery(grade);
 fromQuery(vbe);
+const readout = document.getElementById('readout');
+const say = (e) => {
+  readout.textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+};
 let points, th;
 function resweep() {
-  points = sweep(+vbe.value);
-  th = theory(+vbe.value);
+  try {
+    points = sweep(+vbe.value);
+    th = theory(+vbe.value);
+  } catch (e) { say(e); }
 }
 resweep();
 
-const dev = live(hbt(+grade.value, +vbe.value), { onsolution: draw });
-const rebuild = () => dev.set(hbt(+grade.value, +vbe.value));
-grade.addEventListener('input', rebuild);
-vbe.addEventListener('input', rebuild);
+// live() solves each change warm from the last: V_BE is the base's drive, and a grading is new
+// hardware (the alloy layers' grades), the last state carried to it. A change it can't answer
+// keeps the last good result, and says why.
+const dev = live(hbt(+grade.value, +vbe.value), {
+  onresult(r, info) {
+    if (!r) return say(new Error(info.reason ?? info.error));
+    try { draw(r, info); } catch (e) { say(e); }
+  },
+});
+const regrade = () => dev.edit(Object.fromEntries(Object.entries(grades(+grade.value)).map(([name, g]) => [`regions/${name}/grade`, g])));
+const drive = () => dev.set({ V: { base: +vbe.value } });
+grade.addEventListener('input', regrade);
+vbe.addEventListener('input', drive);
 vbe.addEventListener('change', () => {
   resweep();
-  rebuild();
+  drive();
 });
 
 const ps = (t) => `${(t * 1e12).toFixed(3)} ps`;
@@ -225,7 +264,7 @@ function draw(sol, info) {
   const t = transit(sol), want = th(g, t.width), JC = sol.terminals.right.current, JB = sol.terminals.base.current;
   document.getElementById('readout').textContent =
     `base transit time ${ps(t.tau)}, Kroemer ${ps(want)} · collector current ${(JC / 1e4).toExponential(2)} A/cm² · gain β ${(JC / JB).toFixed(0)} · solved in ${info.ms.toFixed(1)} ms` +
-    (info.failed ? ' · (no solution here)' : '');
+    (info.failed ? ` · no answer at this state (${info.reason ?? info.error}): the last one shown` : '');
   const fine = Array.from({ length: 121 }, (_, k) => -0.12 + 0.002 * k);
   chart(document.getElementById('tau'), {
     xlabel: 'base grading, the gap’s drop across it (meV)', ylabel: 'base transit time τ_B (ps)', xlim: [-120, 120],
@@ -236,7 +275,7 @@ function draw(sol, info) {
     ],
   });
   // the window around the base: the end of the emitter's grade to the start of the collector's depletion
-  const base = sol.regions.find((r) => r.name === 'base'), xlim = [base.x0 - units.nm(25), base.x1 + units.nm(25)];
+  const xlim = [at.base - units.nm(25), at.base + WB + units.nm(25)];
   levels(document.getElementById('levels'), sol, { energy: true, xlim, title: `bands and quasi-Fermi levels at V_BE = ${VBE.toFixed(2)} V` });
   // (in units of a power of ten per cm³, so the axis reads 0 to a few)
   const inBase = sol.c['e-'].filter((c, k) => sol.x[k] >= t.from && sol.x[k] <= t.to), top = Math.max(...inBase) * AVOGADRO * 1e-6;

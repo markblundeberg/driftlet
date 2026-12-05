@@ -119,126 +119,63 @@
   </section>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
-import { build, layer, aqueous, traces, IONS } from '../src/kit.js';
-import { levelChart } from '../src/plot.js';
+import { compile, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src2/index.js';
+import { aqueous, traces, square, IONS } from '../src2/kit.js';
+import { levelChart } from '../src2/plot.js';
 import { chart, colors } from './plot.js';
-import { profiles, showCode, fromQuery, pauser, jumpTo, fitted, sliceNotation } from './common.js';
+import { profiles, showCode, fromQuery, pauser, jumpTo, fitted, sliceNotation } from './common2.js';
 
 // A reversible silver electrode: a contact whose terminal species is the Ag⁺ it exchanges, so its
 // voltage is the electrode potential. NO₃⁻ can't cross it.
+const T = 298.15; // 25 °C, the ions' table
 const silver = (V) => ({ V, terminal: 'Ag+', species: { 'Ag+': 'equilibrium', 'NO3-': 'blocked' }, phi: 'bulk' });
 const L = 20e-6, c0 = 10; // m, mol/m³
-const def = build({
+const def = {
+  T,
   library: [aqueous(['Ag+', 'NO3-'], { epsr: 0 })], // strictly neutral: no double layers
-  stack: [silver(0), layer('water', L, { c0: { 'NO3-': c0 } }), silver(0)], // Ag⁺ follows the electrodes
+  regions: [{ name: 'water', material: 'water', length: L, c0: { 'Ag+': c0, 'NO3-': c0 } }],
+  contacts: { left: silver(0), right: silver(0) },
   grid: { hmin: 10e-9, hmax: 0.5e-6 }, // graded: fine at the electrodes, where Ag⁺ depletes
-});
+};
 
 // Theory for a binary salt between electrodes reversible to its cation: the bulk resistance and
 // the steady current.
-const RT = GAS_CONSTANT * 298.15, F = FARADAY, Dp = IONS['Ag+'].D, Dm = IONS['NO3-'].D;
+const RT = GAS_CONSTANT * T, F = FARADAY, Dp = IONS['Ag+'].D, Dm = IONS['NO3-'].D;
 const Rb = (RT * L) / (F * F * (Dp + Dm) * c0); // Ω·m²
 const steady = (V) => ((4 * F * Dp * c0) / L) * Math.tanh((F * V) / (4 * RT)); // A/m²
 
-const amp = document.getElementById('V'), halfS = document.getElementById('half');
-fromQuery(amp);
-fromQuery(halfS);
-const half = () => 10 ** +halfS.value; // s
-
-let dev, trace, running = false;
-function start() {
-  // From rest, a square wave: +V for a half-period, then −V, and so on.
-  const V = +amp.value, h = half();
-  dev = new Device(def);
-  dev.solve();
-  dev.set({ contacts: { right: { V: { t: [0, h, h, 2 * h], values: [V, V, -V, -V], repeat: true } } } });
-  // It runs on, cycle after cycle (?t=… stops it there, for a screenshot), keeping the last three.
-  trace = { t: [], I: [], range: [Infinity, -Infinity], shift: Math.round((-0.35 + 1.5 * V) * 20) / 20, period: 2 * h, stop: jumpTo() || Infinity };
-  labels();
-  lastFrame = undefined;
-  if (!running) requestAnimationFrame(frame);
-  running = true;
+// The cell, compiled once, and its rest; the drive a square wave from t = 0: +V for a half-period h,
+// then −V, and so on. The current is recorded on a grid of each half-period's own (each reversal's
+// burst finely, a sample at the reversal itself the current just before it), and t1: times in (t0, t1].
+const cell = compile(def);
+const wave = (V, h) => square({ high: V, low: -V, period: 2 * h });
+const grid = Array.from({ length: 100 }, (_, j) => (j / 100) ** 2);
+function times(h, t0, t1) {
+  const out = [];
+  for (let k = Math.floor(t0 / h); k * h < t1; k++) for (const u of grid) if ((k + u) * h > t0 && (k + u) * h < t1) out.push((k + u) * h);
+  return [...out, t1];
 }
-
-// Playback: each cycle over a chosen wall-clock time; "as fast as it solves" advances as far as
-// 12 ms of computing allows each frame.
-const pace = document.getElementById('pace');
-let lastFrame;
-function frame(now = performance.now()) {
-  const wall = Math.min(0.1, (now - (lastFrame ?? now)) / 1000);
-  lastFrame = now;
-  const { period, stop } = trace, perCycle = +pace.value;
-  const target = stop < Infinity ? stop : dev.solver.time + (perCycle > 0 ? (wall * period) / perCycle : period);
-  // With ?t, straight there in one go: the same steps however fast the machine.
-  const s = dev.advance(target, { budgetMs: stop < Infinity ? Infinity : 12, tol: 1e-3 });
-  s.trace.t.forEach((t, k) => {
-    trace.t.push(t);
-    trace.I.push(-s.trace.current[k] / 10); // from the right electrode to the left: mA/cm², positive for +V
-  });
-  const keep = trace.t.findIndex((t) => t > s.time - 3 * period);
-  if (keep > 0) for (const key of ['t', 'I']) trace[key].splice(0, keep);
-  // Time within the cycle, the cycle under way drawn over the two before it.
-  const split = trace.t.findIndex((t) => t > s.time - period);
-  const base = Math.max(0, Math.floor(s.time / period) - 2) * period, phase = (t) => t - base;
-  const V = +amp.value, ms = 1000 * period;
-  const Iss = steady(V) / 10, Iohm = V / Rb / 10;
-  chart(document.getElementById('current'), {
-    xlabel: 'time (ms), the last three cycles', ylabel: 'current (mA/cm²)', xlim: [0, 3 * ms], ylim: [-1.1 * 2 * Iohm, 1.1 * 2 * Iohm],
-    series: [
-      { x: [0, 3 * ms, NaN, 0, 3 * ms], y: [Iss, Iss, NaN, -Iss, -Iss], color: colors[0], dash: [6, 4], width: 1.2, label: 'steady current (theory)' },
-      { x: trace.t.slice(0, split + 1).map((t) => 1000 * phase(t)), y: trace.I.slice(0, split + 1), color: colors[6], width: 1.2, label: 'earlier' },
-      { x: trace.t.slice(split).map((t) => 1000 * phase(t)), y: trace.I.slice(split), color: colors[2], label: 'cell current' },
-      { x: [1000 * phase(s.time)], y: [trace.I.at(-1) ?? 0], color: colors[3], marker: true, width: 0, label: 'now' },
-    ],
-  });
-  document.getElementById('status').textContent =
-    `cycle ${Math.floor(s.time / period) + 1} · V = ${s.terminals.right.V >= 0 ? '+' : '−'}${Math.abs(s.terminals.right.V).toFixed(2)} V · I = ${(trace.I.at(-1) ?? 0).toFixed(1)} mA/cm²`;
-  // The ionic view. NO₃⁻ is drawn shifted (⌇) to sit just above Ag⁺, and the y range grows
-  // to hold what the run has shown, so it settles rather than jumping each frame.
-  const tr = traces(s, { shifts: { 'NO3-': trace.shift } });
-  for (const line of tr.series) for (const y of line.y) if (Number.isFinite(y)) trace.range = [Math.min(trace.range[0], y), Math.max(trace.range[1], y)];
-  const pad = 0.06 * (trace.range[1] - trace.range[0]);
-  document.getElementById('levels').innerHTML = levelChart(tr, {
-    width: fitted(document.getElementById('levels')), height: 380, range: [trace.range[0] - pad, trace.range[1] + pad],
-    title: `species voltages and standard levels, t = ${(1000 * s.time).toFixed(0)} ms`,
-  });
-  profiles(document.getElementById('conc'), s, {
-    species: ['Ag+'], labels: { 'Ag+': 'c_{Ag⁺} = c_{NO₃⁻} (neutral)' }, title: 'salt concentration', ylabel: 'concentration (mM)', range: [0, 20],
-  });
-  if (s.time < stop && s.converged && !pause.paused) requestAnimationFrame(frame);
-  else running = false;
+// One stretch of the run, from a state to t1, recording the last span (s) of it: the cell's current
+// from the right electrode to the left (A/m², positive for +V), at each time recorded.
+function stretch(from, V, h, t1, { budgetMs, span = Infinity } = {}) {
+  const at = times(h, Math.max(from.time, t1 - span), t1);
+  return cell.advance({ from, to: t1, V: { right: wave(V, h) }, rtol: 1e-3, promise: false, ...(budgetMs !== undefined && { budgetMs }), ...(at.length && { record: { times: at } }) });
 }
-// Paused by hand, or scrolled away: the cycle stops where it is, and picks up from there.
-const pause = pauser(document.getElementById('cellControls'), () => {
-  if (running || !(dev.solver.time < trace.stop)) return;
-  lastFrame = undefined;
-  running = true;
-  requestAnimationFrame(frame);
-});
-for (const el of [amp, halfS]) el.addEventListener('change', start);
-for (const el of [amp, halfS]) el.addEventListener('input', labels); // (readouts while dragging; the run on release)
-function labels() {
-  const h = half();
-  document.getElementById('Vout').textContent = `${(+amp.value).toFixed(2)} V`;
-  document.getElementById('halfOut').textContent = h < 0.1 ? `${(h * 1000).toPrecision(2)} ms` : `${h.toPrecision(2)} s`;
-}
-document.getElementById('run').addEventListener('click', start);
-start();
 
 // ── The transistor: a 10 nm film, its electrons from source (left) and drain (right) contacts,
 // the gate a capacitance spread along it (a port with `capacitance`, area 1/t per volume).
 const tf = 10e-9, Lch = 10e-6, Cg = 1e-3, mu = 1e-2, VFB = 0.3; // m, m, F/m², m²/(V·s), V
 const VT = RT / F;
-const electrode = (V) => ({ V, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'neutral' });
-const fet = (Vg, Vd) => ({
+const electrode = (V) => ({ V, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'uncharged' });
+const fet = {
+  T,
   species: [{ name: 'e-', z: -1, cRef: 46 }], // N_c = 2.8e19 cm⁻³, Boltzmann
   materials: { film: { epsr: 0, species: { 'e-': { D: mu * VT, mu0: 0 } } } }, // strictly neutral across its section
   regions: [{ name: 'channel', material: 'film', length: Lch }],
-  contacts: { left: electrode(0), right: electrode(Vd) },
-  ports: [{ name: 'gate', region: 'channel', V: Vg, area: 1 / tf, capacitance: { C: Cg, zeroCharge: VFB } }],
+  contacts: { left: electrode(0), right: electrode(0) },
+  ports: { gate: { region: 'channel', V: 0, area: 1 / tf, capacitance: { C: Cg, zeroCharge: VFB } } },
   grid: { hmin: Lch / 4000, hmax: Lch / 200, ratio: 1.05 },
-});
+};
 // The charge-sheet model: σ at an end held at electron level V, where the film's electrons
 // F n t = σ balance the gate, n = N_c e^((φ − V)/V_T); then the current per width (A/m = µA/µm).
 const sigmaAt = (Vg, V) => {
@@ -254,35 +191,157 @@ const chargeSheet = (Vg, Vd) => {
   const ss = sigmaAt(Vg, 0), sd = sigmaAt(Vg, Vd);
   return (mu / Lch) * ((ss * ss - sd * sd) / (2 * Cg) + VT * (ss - sd));
 };
-const vg = document.getElementById('Vg'), vd = document.getElementById('Vd');
+// The transistor compiled once: the gate and the drain are its drives. A steady state, warm from
+// another, and its drain current per width (A/m = µA/µm: the current into the drain, along the film).
+const transistor = compile(fet);
+const fetAt = (from, Vg, Vd) => {
+  const r = transistor.solve({ ...(from && { from }), V: { gate: Vg, right: Vd } });
+  if (!r.ok) throw new Error(`the transistor at V_G ${Vg} V, V_D ${Vd} V: ${r.reason}`);
+  return r;
+};
+const drain = (r) => r.terminals.right.current * tf;
+// The output characteristic at a gate: steady states from V_D = 0 up, each from the last.
+const VDs = Array.from({ length: 31 }, (_, j) => j * 0.1);
+function outputCurve(Vg) {
+  let r = null;
+  return VDs.map((Vd) => drain((r = fetAt(r, Vg, Vd))));
+}
+// (All above runs without a page: test2/demos.test.js checks it against what the page says.)
+
+const amp = document.getElementById('V'), halfS = document.getElementById('half');
+fromQuery(amp);
+fromQuery(halfS);
+const half = () => 10 ** +halfS.value; // s
+const status = document.getElementById('status');
+const say = (where, e) => {
+  where.textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+};
+
+let rest = null, run, running = false;
+function start() {
+  // From rest, the square wave.
+  const V = +amp.value, h = half();
+  if (!rest) {
+    rest = cell.solve();
+    if (!rest.ok) return say(status, new Error(`the cell at rest: ${rest.reason}`));
+  }
+  // It runs on, cycle after cycle (?t=… stops it there, for a screenshot), keeping the last three.
+  run = { state: rest, V, h, t: [], I: [], range: [Infinity, -Infinity], shift: Math.round((-0.35 + 1.5 * V) * 20) / 20, period: 2 * h, stop: jumpTo() || Infinity };
+  labels();
+  lastFrame = undefined;
+  if (!running) requestAnimationFrame(frame);
+  running = true;
+}
+
+// Playback: each cycle over a chosen wall-clock time; "as fast as it solves" advances as far as
+// 12 ms of computing allows each frame.
+const pace = document.getElementById('pace');
+let lastFrame;
+function frame(now = performance.now()) {
+  const wall = Math.min(0.1, (now - (lastFrame ?? now)) / 1000);
+  lastFrame = now;
+  const { period, stop, V, h } = run, perCycle = +pace.value, from = run.state;
+  const target = stop < Infinity ? stop : from.time + (perCycle > 0 ? (wall * period) / perCycle : period);
+  if (!(target > from.time)) { // (no time has passed, or ?t's is reached: nothing to run)
+    if (from.time < stop && !pause.paused) requestAnimationFrame(frame);
+    else running = false;
+    return;
+  }
+  // With ?t, straight there in one go: the same steps however fast the machine.
+  const s = stretch(from, V, h, target, { budgetMs: stop < Infinity ? undefined : 12, span: 3 * period });
+  if (!s.ok) {
+    running = false;
+    return say(status, new Error(s.reason));
+  }
+  run.state = s;
+  if (s.trace) s.trace.t.forEach((t, k) => {
+    if (k === 0 && run.t.length && t <= run.t.at(-1)) return; // (row 0 is the stretch's start, drawn already)
+    run.t.push(t);
+    run.I.push(s.trace.terminals.right.current[k] / 10); // mA/cm²
+  });
+  try { draw(s); } catch (e) {
+    running = false;
+    return say(status, e);
+  }
+  if (s.time < stop && !pause.paused) requestAnimationFrame(frame);
+  else running = false;
+}
+function draw(s) {
+  const { period, V } = run;
+  const keep = run.t.findIndex((t) => t > s.time - 3 * period);
+  if (keep > 0) for (const key of ['t', 'I']) run[key].splice(0, keep);
+  // Time within the cycle, the cycle under way drawn over the two before it.
+  const split = run.t.findIndex((t) => t > s.time - period);
+  const base = Math.max(0, Math.floor(s.time / period) - 2) * period, phase = (t) => t - base;
+  const ms = 1000 * period;
+  const Iss = steady(V) / 10, Iohm = V / Rb / 10;
+  chart(document.getElementById('current'), {
+    xlabel: 'time (ms), the last three cycles', ylabel: 'current (mA/cm²)', xlim: [0, 3 * ms], ylim: [-1.1 * 2 * Iohm, 1.1 * 2 * Iohm],
+    series: [
+      { x: [0, 3 * ms, NaN, 0, 3 * ms], y: [Iss, Iss, NaN, -Iss, -Iss], color: colors[0], dash: [6, 4], width: 1.2, label: 'steady current (theory)' },
+      { x: run.t.slice(0, split + 1).map((t) => 1000 * phase(t)), y: run.I.slice(0, split + 1), color: colors[6], width: 1.2, label: 'earlier' },
+      { x: run.t.slice(split).map((t) => 1000 * phase(t)), y: run.I.slice(split), color: colors[2], label: 'cell current' },
+      { x: [1000 * phase(s.time)], y: [run.I.at(-1) ?? 0], color: colors[3], marker: true, width: 0, label: 'now' },
+    ],
+  });
+  const Vnow = s.terminals.right.V;
+  status.textContent = `cycle ${Math.floor(s.time / period) + 1} · V = ${Vnow >= 0 ? '+' : '−'}${Math.abs(Vnow).toFixed(2)} V · I = ${(run.I.at(-1) ?? 0).toFixed(1)} mA/cm²`;
+  // The ionic view. NO₃⁻ is drawn shifted (⌇) to sit just above Ag⁺, and the y range grows
+  // to hold what the run has shown, so it settles rather than jumping each frame.
+  const tr = traces(s, { shifts: { 'NO3-': run.shift } });
+  for (const line of tr.series) for (const y of line.y) if (Number.isFinite(y)) run.range = [Math.min(run.range[0], y), Math.max(run.range[1], y)];
+  const pad = 0.06 * (run.range[1] - run.range[0]);
+  document.getElementById('levels').innerHTML = levelChart(tr, {
+    width: fitted(document.getElementById('levels')), height: 380, range: [run.range[0] - pad, run.range[1] + pad],
+    title: `species voltages and standard levels, t = ${(1000 * s.time).toFixed(0)} ms`,
+  });
+  profiles(document.getElementById('conc'), s, {
+    species: ['Ag+'], labels: { 'Ag+': 'c_{Ag⁺} = c_{NO₃⁻} (neutral)' }, title: 'salt concentration', ylabel: 'concentration (mM)', range: [0, 20],
+  });
+}
+// Paused by hand, or scrolled away: the cycle stops where it is, and picks up from there.
+const pause = pauser(document.getElementById('cellControls'), () => {
+  if (running || !(run.state.time < run.stop)) return;
+  lastFrame = undefined;
+  running = true;
+  requestAnimationFrame(frame);
+});
+for (const el of [amp, halfS]) el.addEventListener('change', start);
+for (const el of [amp, halfS]) el.addEventListener('input', labels); // (readouts while dragging; the run on release)
+function labels() {
+  const h = half();
+  document.getElementById('Vout').textContent = `${(+amp.value).toFixed(2)} V`;
+  document.getElementById('halfOut').textContent = h < 0.1 ? `${(h * 1000).toPrecision(2)} ms` : `${h.toPrecision(2)} s`;
+}
+document.getElementById('run').addEventListener('click', start);
+start();
+
+// The transistor's page.
+const vg = document.getElementById('Vg'), vd = document.getElementById('Vd'), fetStatus = document.getElementById('fetStatus');
 fromQuery(vg);
 fromQuery(vd);
-const VDs = Array.from({ length: 31 }, (_, j) => j * 0.1);
-let curve = null;
+let curve = null, now = null;
 function sweep() {
-  // The output characteristic at this gate: steady states from V_D = 0 up, each from the last.
-  const dev = new Device(fet(+vg.value, 0));
-  curve = VDs.map((Vd) => {
-    dev.set({ contacts: { right: { V: Vd } } });
-    return -dev.solve().current * tf; // A/m of width = µA/µm
-  });
+  try { curve = outputCurve(+vg.value); } catch (e) { curve = null; say(fetStatus, e); }
 }
 function drawFet() {
   const Vg = +vg.value, Vd = +vd.value;
   document.getElementById('VgOut').textContent = `${Vg.toFixed(2)} V`;
   document.getElementById('VdOut').textContent = `${Vd.toFixed(2)} V`;
-  const sol = new Device(fet(Vg, Vd)).solve();
-  const I = -sol.current * tf; // A/m of width = µA/µm
+  let sol;
+  try { sol = now = fetAt(now, Vg, Vd); } catch (e) { return say(fetStatus, e); }
+  const I = drain(sol);
   const theory = VDs.map((v) => chargeSheet(Vg, v));
   chart(document.getElementById('iv'), {
     xlabel: 'drain voltage V_D (V)', ylabel: 'drain current (µA/µm of width)', xlim: [0, 3], ylim: [0, 1.1 * Math.max(...theory, 1e-9)],
     series: [
-      { x: VDs, y: curve, color: colors[2], label: 'simulated' },
+      ...(curve ? [{ x: VDs, y: curve, color: colors[2], label: 'simulated' }] : []),
       { x: VDs, y: theory, color: colors[0], dash: [6, 4], width: 1.5, label: 'charge-sheet model' },
       { x: [Vd], y: [I], color: colors[3], marker: true, width: 0, label: 'now' },
     ],
   });
-  document.getElementById('fetStatus').textContent = `drain current ${I.toPrecision(3)} µA/µm`;
+  if (curve) fetStatus.textContent = `drain current ${I.toPrecision(3)} µA/µm`;
   // Energy up: E_c and E_Fn along the channel, and the gate's Fermi level, flat at −V_G.
   const tr = traces(sol, { energy: true, labels: { 'V:e-': 'E_{Fn}' } });
   tr.series.push({ id: 'gate', label: 'E_F of the gate', kind: 'level', role: 'redox', slot: 0, y: Array.from(sol.x, () => -Vg) });

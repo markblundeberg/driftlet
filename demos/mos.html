@@ -95,7 +95,7 @@
   <p>The capacitance is the small-signal response to a sinusoid on the gate at the chosen frequency
     (driftlet's impedance, C = −1/(ωZ″)), at each gate voltage, solved for every half decade and interpolated
     between. Slow enough, it follows the ideal low-frequency C–V curve (dashed: the oxide in series with the
-    silicon's dQ/dψ, from the closed-form surface charge), to 5 × 10⁻⁴ of C<sub>ox</sub> at the slowest: accumulation near C<sub>ox</sub>, a
+    silicon's dQ/dψ, from the closed-form surface charge), to 6 × 10⁻⁴ of C<sub>ox</sub> at the slowest: accumulation near C<sub>ox</sub>, a
     depletion dip, and inversion back up, as the inversion layer's electrons come and go with the gate. Fast,
     only the holes and the depletion edge respond, and in inversion the capacitance stays at its minimum:
     the high-frequency curve. Its ideal form (dotted) freezes the minority charge in place; here the
@@ -104,7 +104,7 @@
     you're at: in inversion, a step from one curve to the other, at the frequency where generation can just
     keep the layer filled. Shorter lifetimes move it up, about tenfold per decade of τ; with no generation at
     all (the slider's top end), the electrons can only diffuse in from the back contact, and it falls to a
-    millihertz.</p>
+    few millihertz.</p>
   <p>The third chart says where the silicon answers the gate's AC charge: the in-phase part of
     −F(δp − δn), gathered from the oxide inward (on a log scale of depth) and divided by C<sub>ox</sub>δV, so
     that deep in the bulk it reaches the capacitance itself. In inversion at low frequency the electrons
@@ -114,10 +114,10 @@
     drawn) that is the loss as generation drags behind the gate. The step's frequency also depends on
     the gate voltage: just past threshold the inversion layer is thin and takes little charge per volt,
     so generation keeps it filled to a slightly higher frequency than in strong inversion (at τ = 1 µs,
-    ~0.01 Hz just past threshold against ~0.008 Hz at 1 V; the readout gives it at each gate voltage).
+    ~0.02 Hz just past threshold against ~0.016 Hz at 1 V; the readout gives it at each gate voltage).
     That's why, near that knee, the C–V curve rises a little just past threshold before settling to the
     high-frequency one.</p>
-  <p>Flat band is at the work-function difference between gate and silicon, V<sub>FB</sub> = −0.90 V at
+  <p>Flat band is at the work-function difference between gate and silicon, V<sub>FB</sub> = −0.88 V at
     10¹⁷ cm⁻³ (with silicon's electron affinity, 4.05 eV, a gate of work function near 4.15 eV, about
     aluminium's), whatever the anchoring of φ: the gate's zeroCharge, the step into the oxide and φ in the
     bulk each depend on it, but their sum, V<sub>FB</sub>, doesn't.
@@ -129,10 +129,10 @@
     no inversion layer beyond the gate's edge to feed it electrons from the side.</p>
 </main>
 <script type="module">
-import { Device, EPS0, AVOGADRO, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
-import { build, layer, ohmic, semiconductor, metal, live } from '../src/kit.js';
+import { compile, EPS0, AVOGADRO, FARADAY, GAS_CONSTANT, units } from '../src2/index.js';
+import { ohmic, semiconductor, metal, live } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
 
 const Lsi = units.um(0.5), tox = units.nm(5);
 // φ is bookkeeping, and this page anchors it arbitrarily to show so. In the silicon it sits 0.3 V
@@ -144,33 +144,27 @@ const anchor = 0.3, dipole = -0.3, zeroCharge = 0.7;
 const silicon = semiconductor('Si');
 silicon.materials.Si.species['e-'].mu0 -= FARADAY * anchor;
 silicon.materials.Si.species['h+'].mu0 += FARADAY * anchor;
-const mos = (NA, tau) =>
-  build({
-    T: 300,
-    library: [silicon, metal('Al')],
-    materials: { SiO2: { epsr: 3.9, species: {} } }, // an insulator: no mobile species
-    stack: [
-      ohmic(0), // the back contact
-      layer('Si', Lsi, { name: 'p-Si', acceptors: NA }),
-      { dipole }, // Si | SiO2: any step will do, since the oxide has no levels of its own to align
-      layer('SiO2', tox, { grid: { hmin: units.nm(0.5), hmax: units.nm(1) } }),
-      // Oxide | gate metal. Its zeroCharge, the gate's Fermi level minus φ there when it's uncharged,
-      // is a property of this interface (a work-function difference): it sets the flat-band voltage.
-      { phi: { type: 'capacitive', C: 100 }, zeroCharge },
-      layer('Al', units.nm(50)),
-      ohmic(0, ['e-']), // the gate's terminal
-    ],
-    // Generation and recombination through midgap traps (SRH), lifetime τ for both carriers; none at
-    // all leaves the inversion layer only the bulk's minority electrons, diffusing in.
-    bulkReactions: tau ? [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }] : [],
-    grid: { hmin: units.nm(0.1), hmax: units.nm(10), ratio: 1.1 },
-  });
-
-const gate = document.getElementById('V'), doping = document.getElementById('NA'), freq = document.getElementById('f'), life = document.getElementById('tau');
-for (const el of [gate, doping, freq, life]) fromQuery(el);
-const NA = () => units.perCm3(10 ** +doping.value); // from 1e16: below, depletion would reach the back contact
-const tau = () => (+life.value >= -2 ? 0 : 10 ** +life.value); // the top end: no generation
-const f = () => 10 ** +freq.value;
+const mos = (NA, tau) => ({
+  T: 300, // the library's silicon data (Green 1990) are for 300 K
+  library: [silicon, metal('Al')],
+  materials: { SiO2: { epsr: 3.9, species: {} } }, // an insulator: no mobile species
+  regions: [
+    { name: 'p-Si', material: 'Si', length: Lsi, acceptors: NA },
+    { name: 'SiO2', material: 'SiO2', length: tox, grid: { hmin: units.nm(0.5), hmax: units.nm(1) } },
+    { name: 'Al', material: 'Al', length: units.nm(50) },
+  ],
+  interfaces: {
+    'p-Si|SiO2': { dipole }, // any step will do, since the oxide has no levels of its own to align
+    // Oxide | gate metal. Its zeroCharge, the gate's Fermi level minus φ there when it's uncharged,
+    // is a property of this interface (a work-function difference): it sets the flat-band voltage.
+    'SiO2|Al': { capacitance: { C: 100, zeroCharge } },
+  },
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ carriers: ['e-'], V: 0 }) }, // the back contact, and the gate's terminal
+  // Generation and recombination through midgap traps (SRH), lifetime τ for both carriers; none at
+  // all leaves the inversion layer only the bulk's minority electrons, diffusing in.
+  bulkReactions: tau ? [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }] : [],
+  grid: { hmin: units.nm(0.1), hmax: units.nm(10), ratio: 1.1 },
+});
 
 // The ideal C–V curves from the surface charge Q_s(ψ_s) in closed form (p₀, n₀ the bulk's densities):
 // the gate voltage V_FB + ψ_s − Q_s/C_ox, and C_ox in series with the silicon's small-signal dQ/dψ_s:
@@ -197,21 +191,28 @@ const at = (xs, ys, x) => {
   const w = Math.min(1, Math.max(0, (x - xs[k]) / (xs[k + 1] - xs[k])));
   return ys[k] + w * (ys[k + 1] - ys[k]);
 };
+// A call that can't answer says why (and the page shows it).
+const answered = (r, what) => {
+  if (!r.ok) throw new Error(`${what}: ${r.reason}`);
+  return r;
+};
 
 // The capacitance at every gate voltage (each 0.1 V) and every half decade of frequency, from the
-// small-signal impedance about each steady state; the frequency slider interpolates in log f.
+// small-signal impedance about each steady state, each solved warm from the last; the frequency
+// slider interpolates in log f.
 const VS = Array.from({ length: 51 }, (_, k) => -3 + 0.1 * k);
 const FS = Array.from({ length: 23 }, (_, k) => 10 ** (-5 + 0.5 * k));
-let table;
-function sweep() {
-  const dev = new Device(mos(NA(), tau())), rest = dev.solve(), bulk = Math.floor(rest.x.length / 5);
-  table = { C: [], theory: ideal({ p0: rest.c['h+'][bulk], n0: rest.c['e-'][bulk], VFB: zeroCharge + dipole + rest.phi[bulk] }) };
+function sweep(NA, tau) {
+  const dev = compile(mos(NA, tau));
+  let s = answered(dev.solve(), 'the rest');
+  const bulk = Math.floor(s.x.length / 5);
+  const table = { C: [], theory: ideal({ p0: s.c['h+'][bulk], n0: s.c['e-'][bulk], VFB: zeroCharge + dipole + s.phi[bulk] }) };
   for (const V of VS) {
-    dev.set({ contacts: { right: { V } } });
-    dev.solve();
-    const Z = dev.impedance(FS).Z;
+    s = answered(dev.solve({ from: s, V: { right: V } }), `the gate at ${V.toFixed(1)} V`);
+    const Z = answered(dev.impedance({ from: s, f: FS }), `the impedance at ${V.toFixed(1)} V`).Z;
     table.C.push(FS.map((fk, k) => -1 / (2 * Math.PI * fk * Z.im[k]) / Cox));
   }
+  return table;
 }
 // C/C_ox at gate voltage V and frequency f, from the table: linear in V, and in log f a monotone
 // cubic (Fritsch–Carlson), smooth through the step without overshooting it.
@@ -231,25 +232,57 @@ function pchip(xs, ys, x) {
   const m0 = tangent(k) * h, m1 = tangent(k + 1) * h, t2 = t * t, t3 = t2 * t;
   return (2 * t3 - 3 * t2 + 1) * ys[k] + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * ys[k + 1] + (t3 - t2) * m1;
 }
-const C = (V, fq) => at(VS, VS.map((_, j) => pchip(lf, table.C[j], Math.log10(fq))), V);
-const FF = Array.from({ length: 221 }, (_, k) => 10 ** (-5 + 0.05 * k)); // for drawing
-sweep();
+const capacitance = (table, V, fq) => at(VS, VS.map((_, j) => pchip(lf, table.C[j], Math.log10(fq))), V);
+// Where the inversion layer stops keeping up, at gate voltage V: the frequency, on a grid of twenty a
+// decade, where the capacitance has fallen halfway from its low- to its high-frequency value (only
+// once it has inverted; null before).
+const FF = Array.from({ length: 221 }, (_, k) => 10 ** (-5 + 0.05 * k));
+function corner(table, V) {
+  const cf = FF.map((fk) => capacitance(table, V, fk)), lo = cf[0], hi = cf.at(-1);
+  if (!(V > table.theory.Vth && lo - hi > 0.1)) return null;
+  const k = cf.findIndex((c) => c < (lo + hi) / 2);
+  return k > 0 ? FF[k] : null;
+}
+// (All above runs without a page: test2/demos.test.js checks it against what the page says.)
 
-// The small-signal response at the present gate voltage and frequency, on a device of its own.
-let ac = new Device(mos(NA(), tau())), acAt = null;
-function response(V, fq) {
-  if (acAt?.V !== V || acAt?.fq !== fq) {
-    ac.set({ contacts: { right: { V } } });
-    const sol = ac.solve();
-    acAt = { V, fq, sol, p: ac.impedance([fq], { profiles: true }).profiles[0] };
-  }
+const gate = document.getElementById('V'), doping = document.getElementById('NA'), freq = document.getElementById('f'), life = document.getElementById('tau');
+for (const el of [gate, doping, freq, life]) fromQuery(el);
+const NA = () => units.perCm3(10 ** +doping.value); // from 1e16: below, depletion would reach the back contact
+const tau = () => (+life.value >= -2 ? 0 : 10 ** +life.value); // the top end: no generation
+const f = () => 10 ** +freq.value;
+const status = document.getElementById('Q');
+const say = (e) => {
+  status.textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+};
+let table = null;
+const resweep = () => {
+  try { table = sweep(NA(), tau()); } catch (e) { table = null; say(e); }
+};
+resweep();
+const C = (V, fq) => capacitance(table, V, fq);
+
+// The live device: the gate's voltage a drive, the doping and lifetime new hardware (the state
+// carried to it). A change it can't answer keeps the last good result, and says why.
+const dev = live(mos(NA(), tau()), {
+  onresult(r, info) {
+    if (info.failed) say(new Error(info.reason ?? info.error));
+    if (r && !info.failed) {
+      try { draw(r); } catch (e) { say(e); }
+    }
+  },
+});
+// The small-signal response at the present gate voltage and frequency, about the live state.
+let acAt = null;
+function response(sol, fq) {
+  if (acAt?.sol !== sol || acAt?.fq !== fq) acAt = { sol, fq, p: answered(dev.device.impedance({ from: sol, f: [fq], profiles: true }), `the response at ${fq} Hz`).points[0].profile };
   return acAt;
 }
-
-const dev = live(mos(NA(), tau()), { onsolution: draw });
-const update = () => dev.set({ contacts: { right: { V: +gate.value } } });
+const update = () => dev.set({ V: { right: +gate.value } });
 gate.addEventListener('input', update);
-freq.addEventListener('input', () => draw(dev.solution));
+freq.addEventListener('input', () => {
+  try { draw(dev.result); } catch (e) { say(e); }
+});
 const labels = () => {
   document.getElementById('NAout').textContent = `${(10 ** +doping.value).toExponential(1)} cm⁻³`;
   const t = tau();
@@ -260,11 +293,9 @@ const labels = () => {
 for (const el of [doping, life]) {
   el.addEventListener('input', labels);
   el.addEventListener('change', () => {
-    sweep();
-    ac = new Device(mos(NA(), tau()));
-    acAt = null;
-    dev.set(mos(NA(), tau()));
-    update();
+    resweep();
+    const t = tau();
+    dev.edit({ 'regions/p-Si/acceptors': NA(), bulkReactions: t ? [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: t, tauP: t } } }] : [] });
   });
 }
 update();
@@ -276,16 +307,10 @@ function draw(sol) {
   document.getElementById('Vout').textContent = `${V.toFixed(2)} V`;
   const surface = sol.x.findLastIndex((x, g) => sol.region[g] === 0);
   const perCm3 = (c) => (c * AVOGADRO * 1e-6).toExponential(1);
-  // Where the inversion layer stops keeping up, at this gate voltage: halfway from its low- to its
-  // high-frequency capacitance (only once it has inverted).
-  const cf = FF.map((fk) => C(V, fk)), lo = cf[0], hi = cf.at(-1);
-  let corner = '';
-  if (V > Vth && lo - hi > 0.1) {
-    const k = cf.findIndex((c) => c < (lo + hi) / 2);
-    if (k > 0) corner = ` · the inversion layer keeps up below ~${(FF[k] < 1 ? FF[k].toPrecision(1) : Math.round(FF[k]).toPrecision(1))} Hz`;
-  }
+  const cf = FF.map((fk) => C(V, fk)), fc = corner(table, V);
+  const keeps = fc ? ` · the inversion layer keeps up below ~${fc < 1 ? fc.toPrecision(1) : Math.round(fc).toPrecision(1)} Hz` : '';
   document.getElementById('Q').textContent =
-    `V_FB = ${VFB.toFixed(2)} V · V_th = ${Vth.toFixed(2)} V · at the silicon surface: n = ${perCm3(sol.c['e-'][surface])} cm⁻³, p = ${perCm3(sol.c['h+'][surface])} cm⁻³${corner}`;
+    `V_FB = ${VFB.toFixed(2)} V · V_th = ${Vth.toFixed(2)} V · at the silicon surface: n = ${perCm3(sol.c['e-'][surface])} cm⁻³, p = ${perCm3(sol.c['h+'][surface])} cm⁻³${keeps}`;
   chart(document.getElementById('cv'), {
     xlabel: 'gate V (V)', ylabel: 'C / C_ox', xlim: [-3, 2], ylim: [0, 1.05],
     series: [
@@ -309,7 +334,7 @@ function draw(sol) {
   // from the oxide inward, −∫ F(δp − δn) dx, the electrons' share and the holes'. In the bulk it's
   // C/C_ox: at low frequency mostly electrons at the surface, at high frequency holes at the
   // depletion edge.
-  const r = response(V, fq), sx = r.sol.x, inSi = sx.map((_, g) => r.sol.region[g] === 0), top = sx.findLastIndex((_, g) => inSi[g]);
+  const r = response(sol, fq), sx = r.sol.x, inSi = sx.map((_, g) => r.sol.region[g] === 0), top = sx.findLastIndex((_, g) => inSi[g]);
   const depth = [], e = [], h = [];
   let qe = 0, qh = 0;
   for (let g = top; g >= 0 && inSi[g]; g--) {
