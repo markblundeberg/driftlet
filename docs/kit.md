@@ -203,7 +203,11 @@ and a space (`2 e-`); names may start with digits (`3He`).
   its kinetics: `{ ...half('Fe3+ + e- = Fe2+'), k0, alpha }`.
 - **`level(r, half)`** is the electronic level the couple implies at each node, as an electron
   voltage: where an electrode exchanging electrons by that couple would sit in equilibrium with
-  the local composition. It's the couple's redox level (`NaN` where a participant is absent; see
+  the local composition. It's the couple's redox level (`NaN` where a participant is absent, and
+  refused, naming it, where one is absent at every node: inside an insertion host Li⁰ is the species
+  and Li⁺ none, so `half('Li+ + e- = Li')` has no electron level there, and the refusal writes out
+  Li⁺'s own level in equilibrium with the host's lithium and electrons,
+  $`V_{\mathrm{Li}^+} = (\mu_\mathrm{Li} - \bar\mu_{e^-})/F`$, with its code; see
   [reading level diagrams](visualization.md)). With `{ standard: true }` every species is at its
   reference concentration instead, at its standard level $`\mu^\circ + zF\phi`$ (`r.muStd`; a
   neutral species' $`\mu^\circ`$ alone).
