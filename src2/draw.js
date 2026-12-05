@@ -17,9 +17,19 @@
 // the law is dissipative (r·a > 0 off a = 0), exactly. Where the layer gathers a participant, K < 0
 // (bounded by about its width, −2/κ_D for a z:z salt's counter-ion), a negative resistance: the
 // factor 1 + νκr can then fall through zero and the dissipation turn negative, so a gathered
-// participant is read undrawn (κ = 0): an error in its plane activity of |N·K/(D·c)| ≤ 2λ_D·N/(D·c),
-// of the order of the layer's own thickness, which the analytic layer leaves out (its bulk resistor
-// spans the cell, ~3λ_D/L in Y: test2/electrode-diffuse.test.js).
+// participant is read undrawn (κ = 0): the layer no resistance to it. That is its physics, to the
+// layer's width: across a gathering layer ĉ (c e^{zψ}, whose log is the level) moves as dĉ/dx =
+// −N·e^{zψ}/D with e^{zψ} ≪ 1, so the level is nearly flat there, and the face node shows the plane's
+// level. What K < 0 measures is the bulk's span the layer short-cuts: the bulk outside it is high by
+// N·|K|/D in concentration (the same at every distance, relative ≤ |K|/x at x from the face), and the
+// rate and the current are off by about |K|/L, L the cell (~3λ_D/L in Y: test2/electrode-diffuse.test.js).
+// θ = N·K/(D·c), c the face node's, is that offset against the face's own concentration: large where a
+// drained reactant's face concentration is under it, which moves neither the face's level nor the
+// current. steps.html's Fe³⁺ at η = −0.5 V, θ = −25, against a resolved layer: the face's level the
+// plane's to 0.004 RT, the current to 6e-6, the bulk 5.7e-6 mol/m³ high (0.33 RT at 2 nm, 0.03 at 16
+// nm: test2/gathered-draw.test.js). 1.x's bounded row (src/boundaries.js, w = −X/√(1 + X²)) put the
+// face's level up to 1 RT under the plane's, below every level the resolved profile has; the linear
+// draw itself (κ < 0) has no steady state there, its face concentration a bulk extrapolation under 0.
 // Under Maxwell–Stefan (stefan.js) D_i is the participant's Đ with the solvent (definition.js
 // maxwellStefanOf): the draw is the dilute limit of the mixture's transport across the layer, as the
 // layer's isotherm is dilute Poisson–Boltzmann, exact as c_S → ∞ (a Fe³⁺/Fe²⁺ cell against Nernst–
@@ -32,7 +42,7 @@
 //
 // What it leaves out, as an indicator at a state (drawReport, readout.js electrodes' draw): each
 // electrolyte participant's θ = N·K/(D·c), its plane activity's deficit (1 − d; a gathered one's
-// N·K/(D·c) too, its error read undrawn), and the shift of the layer's drop its draw would make
+// N·K/(D·c) too, the bulk's offset beside the face against the face's concentration, above), and the shift of the layer's drop its draw would make
 // were the layer's charge to feel it: its content falls by θ·c·J/K (diffuse.js layerDraw), a charge
 // δq = −z·F·θ·c·J/K, the drop moving by −δq/(∂q/∂s) (thermal units, the plane's charge held: an
 // upper bound, the Stern gap in series taking part). A repelled participant's J/K goes as e^{−u}

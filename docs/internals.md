@@ -362,12 +362,22 @@ series with the reaction. Mass action puts the forward rate on the reactants' pl
 and the backward one on the products', each drawn by 1 − N·K/(D·c), so the rate is the root of one
 equation in r, which rises strictly where K ≥ 0: the root is unique and has the affinity's sign
 (dissipative). Where the layer gathers a participant, K < 0 (bounded by its width), is a negative
-resistance whose factor can fall through zero. That participant is read undrawn, an error of
-N·|K|/(D·c), the order of the layer's thickness the analytic model leaves out. The draw is exact
+resistance whose factor can fall through zero. That participant is read undrawn: the layer no
+resistance to it, which is its physics to the layer's width. Across a gathering layer the level moves
+as dĉ/dx = −N·e^{zψ}/D (ĉ = c·e^{zψ}) with e^{zψ} ≪ 1, nearly flat, so the face node shows the plane's
+level. K < 0 is the bulk's span the layer short-cuts: the bulk beside the face is high by N·|K|/D in
+concentration, the same at every distance, and the current is off by about |K|/L. Its θ = N·K/(D·c) is
+that offset against the face's own concentration, so it can be large (−25 for steps.html's Fe³⁺ at
+η = −0.5 V, a reactant nearly exhausted at the face) while the face's level and the current are right:
+against a resolved layer there, the face's level is the plane's to 0.004 RT, the current agrees to 6e-6,
+and the bulk is 0.33 RT of level high at 2 nm, 0.03 at 16 nm (test2/gathered-draw.test.js). (1.x bounded
+the row instead, and put that face's level 1 RT under the plane's, below every level the resolved
+profile has.) The draw is exact
 for a trace species. It is what sets Frumkin's dip's current maximum (ferricyanide, 2.3× there
 undrawn) and the Fe³⁺/Fe²⁺ cell's fold.
 `solution().electrodes` marks such a face `diffuse: true`, resolution 0, and lists its `draw`: each
-electrolyte participant's θ = N·K/(D·c) (its plane activity's deficit, 1 − d) and `shift`, the change
+electrolyte participant's θ = N·K/(D·c) (a drawn one's plane activity's deficit, 1 − d; a gathered
+one's, the bulk's offset beside the face against the face's concentration) and `shift`, the change
 in the layer's drop (V_T) its draw would make if the layer's charge felt it. To first order the flux
 depletes the layer's content by θ·c·J/K, J = ∫(c(x)/c)·K(x)dx (`diffuse.js` layerDraw). For a
 repelled participant J/K goes as e^{−|zs|/2}, so the feedback is small wherever θ is large: 1e-6
