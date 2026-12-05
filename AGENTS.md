@@ -37,8 +37,8 @@ fork of driftlet for its own use.
   by an AI, cold and in one shot, often without a console in view, and it's watched by a learner
   who can't check it. Honest thermodynamics is what lets that learner trust a surprise: when a
   curve dips or rings, it's the physics, not the solver. So the worst failure is a curve that
-  looks right and isn't; next come an API an agent misreads on first contact, a refusal the page
-  never shows, and a slider that lags. Research numerics isn't the job (that isn't done in JS, and
+  looks plausible and teaches the wrong physics; next come an API an agent misreads on first
+  contact, a failure that never reaches the page, and a slider that lags. Research numerics isn't the job (that isn't done in JS, and
   1D isn't enough for it). A corner case matters when it would mislead a learner, not when it
   would bother a referee, and a release that teaches well today beats a perfect one next month.
 - **Background:** driftlet spins off the owner's ESBD web book (https://marklundeberg.com/esbd/,
