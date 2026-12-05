@@ -2494,8 +2494,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // scale's units), give z ≤ f·√(72·rtol)/(E + 8), f² = (3 − carriedIn)·(E₀ + 8)/24 at most 1
   if (control.cap) capFactor = (control.tighten ?? 1) * Math.sqrt(Math.min(1, (Math.max(0.3, 3 - carriedIn) * (efolds + 8)) / 24));
   const efoldsIn = efolds;
-  // (budgetMs, control.budget: the wall clock, read only where a budget is given, stops the call
-  // between steps once one is accepted, so a chain of frames always moves)
+  // Read the wall clock only for a finite budget, between complete attempts.
   let budgetStop = null;
   // No-progress stall stop (adaptive stepping; head contract): refuses when the step solver rejects
   // >= STALL_REJECTS of the last STALL_WINDOW attempts while advancing t by < STALL_PROGRESS of the
@@ -2634,9 +2633,19 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (the trace's row at t0⁺: here where no step follows, else after the first pass's jump, below)
   if (trace && !(time < t1)) recordStart();
   for (let attempts = 0; time < t1; attempts++) {
-    if (control.budget && diagnostics.accepted > 0) {
-      const elapsed = wallClock() - control.budget.start;
-      if (elapsed > control.budget.ms) { budgetStop = { elapsed, time }; break; }
+    if (control.budget && (diagnostics.accepted > 0 || (attempts > 0 && control.budget.ms > 0))) {
+      const { ms, start } = control.budget, elapsed = wallClock() - start;
+      if (elapsed > ms) {
+        if (diagnostics.accepted > 0) {
+          if (!(older.time < time)) {
+            return underflowFail(`step size underflows at t=${time}: the accepted step of ${dtLast.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}. Shift the state and drive to a clock near zero with retime`);
+          }
+          budgetStop = { elapsed, time };
+          break;
+        }
+        diagnostics.budget = { budgetMs: ms, elapsed, spent: true };
+        return stepFail(`budget spent at t=${time} before a step was accepted (budgetMs ${ms}, ${diagnostics.rejected} rejected, last step ${lastTried.toPrecision(3)} s${lastRejection()}); a larger budgetMs allows more attempts`);
+      }
     }
     if (attempts === budgetHalf) halfway = { time, accepted: diagnostics.accepted, step: dtLast };
     if (attempts >= opts.maxAttempts) {
@@ -3214,9 +3223,13 @@ export const stepWatch = { ends: null };
 export const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step', 'initialStep', 'breakpoints', 'record', 'chordFinish', 'budgetMs', 'linearDrive']);
 // budgetMs (the call's wall-time budget, an animation frame's): one clock for the call and its reruns,
 // read only where a finite budget is given (none, or Infinity: never read, the call as without it).
-// Once the budget is spent after an accepted step, the attempt stops there and returns the state it
-// reached (ok, diagnostics.budget.stopped), its trace to there, and no run starts after it: a rerun is
-// the whole call again, past the budget. Its promise is judged at the state reached as at a call's end
+// A positive budget is checked between attempts, including rejected ones. The first attempt is whole;
+// 0 asks for the first accepted step, so a caller can drive one step at a time. On expiry a frame
+// returns the state reached only if its last accepted step advanced the absolute clock. An accepted
+// step that rounded to the same timestamp has no resumable history there: refuse with clock
+// underflow. If the budget ran out before a step passed, say so with the last rejection and its step.
+// Neither case returns a state. A stopped frame returns its trace to the state reached, and no
+// rerun starts after it, since a rerun repeats the whole call. Its promise is judged as at a call's end
 // (diagnostics.currentPromise), and where it is over 3× the warning says so instead of a rerun or a
 // refusal: the frame is the chain's, whose end, the call that reaches to, is judged as ever. (The axon's
 // 15 ms pulse at rtol 1e-4, frames of 10 ms: 35 of 126 frames over, its V on the upstroke at up to 9×

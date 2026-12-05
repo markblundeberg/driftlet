@@ -1656,10 +1656,12 @@ there is the next call's). Options that collide are named apart: the call's accu
 checked against the verb's own option list (each src2 verb exports it).
 
 `budgetMs`, a call's wall-time budget (an animation frame's), reads the clock (`performance.now()`)
-only when finite: without one a call is as it was, fought to the end. advance checks it between steps,
-once one is accepted, so a chain of frames always moves; spent, the call returns `ok: true`,
-`done: false`, the state it reached and its trace to there, and the warning `advance.budget`, "budget
-spent, not refused", with the time reached. No rerun starts after a budget's stop (a rerun is the whole
+only when finite. Advance checks a positive budget between attempts, including rejections. A
+zero budget requests one accepted step. On expiry, an accepted step that moved the clock yields
+`ok: true, done: false`, the state and trace to there, and the warning `advance.budget`. Before any
+step passes, a spent budget gives the last rejection. If the last accepted step left the clock
+unchanged, the call refuses with clock underflow, since its last two states would have the same
+timestamp. No rerun starts after a budget's stop (a rerun is the whole
 call again), so a frame's promise is judged at the state reached and, over 3×, said in that warning
 instead of rerun or refused; the call that reaches `to` is judged as ever. The stopped state carries
 the step its control proposed next and its call's step cap (`history.next`, `history.cap`: a drive

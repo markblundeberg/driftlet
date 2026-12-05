@@ -335,7 +335,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | advance `dtMax` | `maxStep` | `CallError: advance: dtMax became maxStep in 2.0` |
 | advance `dt0` | `numerics: { initialStep }` | `CallError: advance: dt0 became numerics.initialStep in 2.0` |
 | advance `maxSteps` | `numerics: { maxAttempts }` | `CallError: advance: maxSteps became numerics.maxAttempts in 2.0` |
-| advance `budgetMs` (a page's frame) | the same: spent → `ok: true, done: false`, the state reached, warning `advance.budget`; the next frame is `advance({ from: r, to, budgetMs })`. In a chain, `record.every` counts from each frame's start; `record.times` gives one grid across frames | — |
+| advance `budgetMs` (a page's frame) | spent after a step moves the clock → `ok: true, done: false`, the state reached, warning `advance.budget`. A spent positive budget before a step passes gives the last rejection. An accepted step whose timestamp stayed the same refuses with clock underflow; the next frame is `advance({ from: r, to, budgetMs })`. In a chain, `record.every` counts from each frame's start; `record.times` gives one grid across frames | — |
 | advance `probes` | `record: { every \| times, probes }`, read at each time landed on, `r.trace.probes[j]` | `CallError: advance: probes moved into record in 2.0: record: { every: Δt, probes: [{ x, species }, { interface: 'A|B', gate }] }…` |
 | probe `{ interface: 0, species }` / `{ interface: 0, gate }`; `region: 1` | `{ interface: 'A|B', flux }` / `{ interface: 'A|B', gate }`; `region: 'name'` | a `CallError` naming the 2.0 form |
 | advance's automatic trace, `done`, `rejected`, `steps` | `record`; `done`; `r.diagnostics.accepted`, `.rejected` | change 4; readouts below |

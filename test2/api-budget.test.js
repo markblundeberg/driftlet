@@ -1,6 +1,6 @@
 // budgetMs, a call's wall-time budget (1.x's #73 and #77): an animation frame's work, or a cap on a
-// call a page can't wait for. advance: once the budget is spent (after at least one accepted step, so
-// a chain of frames always moves), it returns ok: true, done: false, the state it reached and its
+// call a page can't wait for. Advance checks positive budgets after each attempt. Where a step
+// advanced the clock, a spent budget returns ok: true, done: false, the state it reached and its
 // trace to there, and a warning 'advance.budget' that says so: budget spent, not refused. The next
 // frame is advance({ from: r, to, budgetMs }), and a chain of them follows the straight run's steps
 // (the stop state carries the step the control proposed next). solve: a solve's work before it
@@ -189,4 +189,33 @@ test('solve budgetMs: one Newton round at least; a spent budget is ok: false, do
   const warm = dev.solve({ from: plain, budgetMs: 0 });
   assert.equal(warm.ok, true, warm.reason);
   for (const bad of [-1, NaN, '12']) assert.throws(() => dev.solve({ budgetMs: bad }), (e) => e.name === 'CallError' && /^solve: budgetMs is a wall-time budget in ms, a number ≥ 0 \(Infinity for none\)/.test(e.message), String(bad));
+});
+
+test('advance checks a spent positive wall budget after a rejected attempt', (t) => {
+  const dev = compile(saltDef()), to = tau;
+  const clock = ticking(t);
+  const opts = { to, rtol: 1e-5, promise: false, numerics: { initialStep: to } };
+  const spent = dev.advance({ ...opts, budgetMs: 0.5 });
+  assert.equal(spent.ok, false);
+  assert.match(spent.reason, /budget spent at t=0 before a step was accepted .*1 rejected, last step .*local error ratio/);
+  assert.equal(spent.diagnostics.rejected, 1);
+  assert.equal(spent.diagnostics.accepted, 0);
+  assert.equal(clock.reads, 2);
+  assert.throws(() => spent.state, /budget spent/);
+  const full = dev.advance(opts);
+  assert.ok(full.ok && full.time === to, full.reason);
+});
+
+test('advance refuses a budget stop whose step is below the absolute clock resolution', (t) => {
+  const dev = compile(saltDef()), late = 1e6, step = 1e-12;
+  const rest = dev.solve();
+  assert.ok(rest.ok, rest.reason);
+  const from = { ...rest.state, time: late };
+  ticking(t);
+  const r = dev.advance({ from, to: late + 1, step, promise: false, budgetMs: 0 });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^step size underflows at t=1000000: the accepted step of 1.00e-12 s leaves the clock unchanged .*retime/);
+  assert.equal(r.diagnostics.lastTime, late);
+  const moved = dev.advance({ from: rest, to: 1, step, promise: false, budgetMs: 0 });
+  assert.ok(moved.ok && moved.time === step, moved.reason);
 });

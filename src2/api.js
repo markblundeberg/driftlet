@@ -76,10 +76,11 @@
 // named apart: the call's accuracy knobs at the top (advance's rtol, maxStep, method, step), solver
 // internals under numerics, checked by name.
 // budgetMs (solve and advance; ms ≥ 0, Infinity or none for no budget, the clock then never read):
-// advance stops between steps once the budget is spent after an accepted step, and returns ok: true,
-// done: false, the state reached and its trace to there, with the warning 'advance.budget' ("budget
-// spent, not refused"); the next frame is advance({ from: r, to, budgetMs }), and a chain of them steps
-// as the straight call does. solve's first Newton round is whole; a budget spent after it returns ok:
+// advance checks a positive budget between attempts, including rejections; 0 asks for one accepted
+// step. A spent frame with a step that moved the clock returns ok: true, done: false, its state and
+// trace, and warning 'advance.budget'. Resume with advance({ from: r, to, budgetMs }). If no step
+// passed by the deadline, or the last accepted step underflowed the absolute clock, the frame
+// refuses with the reason and no state. solve's first Newton round is whole; a budget spent after it returns ok:
 // false, done: false, its reason "budget spent, not refused" and no state (a solve's work before it
 // converges is no state). branch stops between steps, at a point a continuation can start from (its
 // stability mark decided, certified at fixed drive): ok: true, done: false, its points so far, the
