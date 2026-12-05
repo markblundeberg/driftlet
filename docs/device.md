@@ -1853,8 +1853,9 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   carries each state onto the next, and a fine grid's state carries back to the coarse one). A
   device of another `compile()` is refused, though its names match. A state a device returned keeps
   that device's model, so it carries as long as you hold it; no device holds the ones it came from,
-  so a chain `dev = dev.edit(…)` keeps one model. A copy of a state (spread, cloned or posted) keeps
-  none, and carries only onto its own device. It returns a result whose `state` has status `'carried'`: a start, to solve or
+  so a chain `dev = dev.edit(…)` keeps one model. A spread copy (`{ ...r.state, uLo }`) shares the
+  state's arrays and carries as it does; a clone or a posted copy keeps no device, and carries only
+  onto its own. It returns a result whose `state` has status `'carried'`: a start, to solve or
   advance from, not yet a solution (its readouts show the mapped state). What's carried is
   physical, each value by what it means: a region by its name, a species by its name, a face by
   the regions on its two sides, a gate or a surface species by its name, a terminal by its name;

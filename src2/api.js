@@ -33,8 +33,9 @@
 //   lineage (the compile() it came from and every regrid and edit of it or of them, either way: a
 //   parent's, a child's, a sibling's), by src2's carry rules (carry.js), which match by name. A state
 //   the device returned keeps that device's model alive, so it carries as long as it is held; no device
-//   holds the models it came from. A copy of a state (spread, cloned, posted) keeps nothing, so only
-//   this device's own carries (a Worker's device finds its siblings among those it holds).
+//   holds the models it came from. A copy of a state that shares none of its arrays (cloned, posted)
+//   keeps nothing, so only this device's own carries (a Worker's device finds its siblings among those
+//   it holds); a spread copy shares them, and carries as the state does.
 // retime(state, t) (exported beside compile) → the same state on a clock that reads t now: every time it
 // carries, its BDF2 history's and impulses' too, moved together, so the next advance continues it as on
 // the old clock; a waveform's knots and record times are the caller's to shift (the kit's shift).
@@ -382,7 +383,20 @@ export const internalsOf = (dev) => internals.get(dev) ?? null;
 // or read it ends, so a synchronous sweep of edits would hold every model until it returned.)
 const stateOwners = new WeakMap();
 const lineages = new WeakMap();
-const own = (state, model) => { if (state && typeof state === 'object' && !stateOwners.has(state)) stateOwners.set(state, model); };
+// (its arrays too: a copy made by spreading it, { ...r.state, uLo }, shares its u or its uLo, so it
+// is the state still held, as advance-gauss-floor's twins are; a structured clone shares neither)
+const own = (state, model) => {
+  if (!state || typeof state !== 'object') return;
+  for (const x of [state, state.u, state.uLo]) if (x && typeof x === 'object' && !stateOwners.has(x)) stateOwners.set(x, model);
+};
+// the model of the device that returned the state, or a state sharing its arrays, of its key
+const ownerOfState = (s) => {
+  for (const x of [s, s.u, s.uLo]) {
+    const m = x && typeof x === 'object' ? stateOwners.get(x) : undefined;
+    if (m && familyHas(m, s.modelKey)) return m;
+  }
+  return undefined;
+};
 /**
  * (internal, for worker-thread.js: a state posted to a Worker is a copy, which no device returned) The
  * state is taken as returned by the first of candidates (devices) in dev's lineage whose model, or a
@@ -604,7 +618,8 @@ export function retime(from, t) {
   if (s.stepRetry?.open) out.stepRetry = { ...s.stepRetry, open: { ...s.stepRetry.open, from: t } };
   if (Array.isArray(s.impulses)) out.impulses = s.impulses.map((p) => ({ ...p, time: p.time === was ? t : by(p.time) }));
   // (the same state on another clock: its device's, for carry)
-  if (stateOwners.has(s)) stateOwners.set(out, stateOwners.get(s));
+  const owner = ownerOfState(s);
+  if (owner) stateOwners.set(out, owner);
   return out;
 }
 
@@ -994,14 +1009,14 @@ export class CompiledDevice {
     const own = stateModel(this.#model, s);
     if (own) raw = calling('carry', this.#meta, () => carry2(own, s));
     else {
-      let from = stateOwners.get(s);
+      let from = ownerOfState(s);
       // (a Worker's result adopted here (adoptResult): its state is a copy, of the device its owner
       // compiles on this thread, owner.local, whose regrids check(r) carries it onto)
       if (!from && isResult(state)) {
         const local = owners.get(state)?.local, m = local && internalsOf(local)?.model;
         if (m && familyHas(m, s.modelKey)) from = m;
       }
-      need(from, "carry: the state is a copy (spread, cloned or posted from a Worker) of another device's, and only a state a device returned keeps its device: pass that state itself (r.state, or the result r); a Worker's device carries onto its own regrids and edits");
+      need(from, "carry: the state is a copy (cloned, posted from a Worker, or built from new arrays) of another device's, and only a state a device returned, or one sharing its arrays, keeps its device: pass that state itself (r.state, or the result r); a Worker's device carries onto its own regrids and edits");
       need(lineages.get(from) === this.#lineage, "carry: the state is of a device from another compile(), and carry maps a state between the devices one compile() and its regrids and edits made, keeping its physical quantities: compile this device's definition and solve it cold");
       raw = calling('carry', this.#meta, () => carry2(this.#model, s, { from }));
     }

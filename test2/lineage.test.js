@@ -151,9 +151,13 @@ test("carry within a lineage goes either way: a sibling's state, and a regrid's 
   const other = compile(diode());
   assert.throws(() => other.edit({ 'regions/n/length': 1.6e-6 }).carry(r1), { name: 'CallError', message: /^carry: the state is of a device from another compile\(\)/ });
   assert.equal(other.edit({ 'regions/n/length': 1.5e-6 }).carry(r1).carried.same, true);
-  // a copy keeps no device: refused where it isn't this device's own state, saying why
-  assert.throws(() => d2.carry({ ...r1.state }), { name: 'CallError', message: /^carry: the state is a copy \(spread, cloned or posted from a Worker\) of another device's/ });
-  assert.equal(d1.carry({ ...r1.state }).ok, true, "a copy of this device's own state carries, by its key");
+  // a clone keeps no device: refused where it isn't this device's own state, saying why; a spread copy
+  // shares the state's arrays, and carries as it does (twins made by perturbing one word, as
+  // advance-gauss-floor's are)
+  assert.throws(() => d2.carry(structuredClone(r1.state)), { name: 'CallError', message: /^carry: the state is a copy \(cloned, posted from a Worker, or built from new arrays\) of another device's/ });
+  assert.equal(d1.carry(structuredClone(r1.state)).ok, true, "a clone of this device's own state carries, by its key");
+  const twin = { ...r1.state, uLo: Float64Array.from(r1.state.uLo, (v) => v + 1e-20) }, t = d2.carry(twin);
+  assert.equal(t.ok, true, t.reason);
 });
 
 test("src2's own edit (carry.js) chains no model either: each holds its parent weakly, and a parent still held carries", { skip: !gc }, async () => {

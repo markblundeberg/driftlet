@@ -1601,7 +1601,8 @@ as other verbs' jobs (regrid; a control of the call; a cold start).
 and the variants' lineage, or `{ from }`). That lineage is weak: each model holds its parent through a
 `WeakRef`, so a chain of edits keeps no model it came from once the job that made it ends (a state
 holds only its model's key). The facade's `dev.carry` passes `{ from }` always: each state a device
-returns keeps that device's model (a `WeakMap` from state to model, live while the state is), and
+returns keeps that device's model (a `WeakMap` from the state, and from its `u` and `uLo`, so a spread
+copy counts, to the model, live while the state is), and
 each model knows its lineage, a token one `compile()` shares with every regrid and edit of it, so a
 state carries between any two devices of one lineage, either way, and is refused from another. (Not
 `WeakRef`s there: a `WeakRef` keeps its target until the job that made or read it ends, so a
