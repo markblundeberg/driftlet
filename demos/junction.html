@@ -122,10 +122,10 @@
     by LJPcalc; the patch solutions are Figl and Lewis's (2003).</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { recorder, henderson, planck, check, typeset } from '../src/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { bath, henderson, planck, check, typeset } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common.js';
+import { profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common2.js';
 
 // Charge, equivalent conductivity (10⁻⁴ m² S/mol), as LJPcalc tabulates them; D = λRT/(|z|F²).
 const LAMBDA = { 'K+': [1, 73.5], 'Na+': [1, 50.11], 'Mg2+': [2, 53.06], 'Ca2+': [2, 59.5], 'Zn2+': [2, 52.8], 'Cl-': [-1, 76.31], 'gluconate-': [-1, 0.33 * 73.5], 'HEPES-': [-1, 0.3 * 73.5] };
@@ -149,10 +149,6 @@ const PRESETS = {
   },
 };
 
-const el = (id) => document.getElementById(id);
-const preset = el('preset'), cs = el('cs'), Xf = el('Xf');
-for (const i of [preset, cs, Xf, el('view')]) fromQuery(i);
-
 // A solution for the simulation: ions absent on one side present as a 1 nM trace, balanced on
 // the most concentrated ion of the other sign.
 function withTraces(s, names, ions) {
@@ -170,7 +166,7 @@ const library = (names, ions, epsr = 0) => ({
 });
 
 // The free junction: 1 mm of neutral water, the two solutions meeting mid-way over 4 µm, held
-// beyond each end by a bath. Recorded as it grows.
+// beyond each end by a bath. Recorded as it grows (a cold advance starts at each node's c0).
 const L = 1e-3, END = 1000; // s
 function freeJunction({ T, left, right }) {
   const ions = ionsAt(T), names = [...new Set([...Object.keys(left), ...Object.keys(right)])];
@@ -180,7 +176,7 @@ function freeJunction({ T, left, right }) {
   return {
     T, species: lib.species, materials: { water: lib.water },
     regions: [{ name: 'junction', material: 'water', length: L, c0 }],
-    contacts: { left: { bath: { c: cl, reference: ref } }, right: { bath: { c: cr, reference: ref }, I: 0 } },
+    contacts: { left: bath(cl, { reference: ref }), right: bath(cr, { reference: ref, I: 0 }) },
     grid: { hmin: 2e-6, hmax: 2e-6 },
   };
 }
@@ -199,14 +195,23 @@ function bridgeCell(c, X) {
       { name: 'frit', material: 'frit', length: 1e-3, fixedCharge: -X * FARADAY },
       { name: 'sample', material: 'water', length: 0.1e-3, mixing: 1e-5 }, // stirred (eddy mixing carries no current)
     ],
-    contacts: { left: { bath: { c: cl, reference: 'Cl-' } }, right: { bath: { c: cr, reference: 'Cl-' }, I: 0 } },
+    contacts: { left: bath(cl, { reference: 'Cl-' }), right: bath(cr, { reference: 'Cl-', I: 0 }) },
     grid: { hmin: 0.5e-6, hmax: 20e-6, ratio: 1.15 },
   };
 }
 const bridgeE = (c, X) => {
-  const s = new Device(bridgeCell(c, X)).solve();
-  return s.converged ? s : null;
+  const s = compile(bridgeCell(c, X)).solve();
+  return s.ok ? s : null;
 };
+// The free junction's record: 25 times a decade from 1 ms, and φ at its two ends (the baths').
+const TIMES = Array.from({ length: 151 }, (_, k) => 10 ** (-3 + k / 25));
+const PROBES = [{ x: 0, quantity: 'phi' }, { x: L, quantity: 'phi' }];
+
+// (All above runs without a page: test2/demos.test.js checks the junctions against the numbers the page gives.)
+
+const el = (id) => document.getElementById(id);
+const preset = el('preset'), cs = el('cs'), Xf = el('Xf');
+for (const i of [preset, cs, Xf, el('view')]) fromQuery(i);
 
 let run = null;
 const mV = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(1000 * v).toFixed(2)} mV`;
@@ -222,15 +227,20 @@ function start() {
       ? sliceNotation(bridgeCell(10, 0), { left: '3 M KCl', right: 'stirred sample' })
       : sliceNotation(freeJunction(PRESETS[p]), { left: PRESETS[p].names[0], right: PRESETS[p].names[1] });
   if (p === 'bridge') return bridge();
-  const set = PRESETS[p], ions = ionsAt(set.T), dev = new Device(freeJunction(set));
+  const set = PRESETS[p], ions = ionsAt(set.T);
   run = {
-    set, dev, rec: recorder(dev, { probes: [{ x: 0, quantity: 'phi' }, { x: L, quantity: 'phi' }] }), last: undefined, wall: 0,
+    set, dev: compile(freeJunction(set)), state: null, trace: { t: [], probes: [[], []] }, last: undefined, wall: 0,
     H: henderson(set.left, set.right, ions, { T: set.T }), P: planck(set.left, set.right, ions, { T: set.T }),
   };
   const stopAt = jumpTo();
   if (stopAt) {
-    run.rec.advance(stopAt, { tol: 1e-4 });
-    return drawFree();
+    try {
+      grow(stopAt);
+      drawFree();
+    } catch (e) {
+      noAnswer(e);
+    }
+    return;
   }
   more = true;
   if (!looping && !pause.paused) {
@@ -238,15 +248,44 @@ function start() {
     requestAnimationFrame(frame);
   }
 }
+// The junction grown on to time `to` from its last state (at first from contact: a cold advance,
+// from each node's c0), per-step control as an animation runs (promise: false), and its record kept.
+function grow(to, budgetMs) {
+  const from = run.state, t0 = from ? from.time : 0;
+  const times = TIMES.filter((t) => t > t0 * (1 + 1e-12) && t <= to);
+  const s = run.dev.advance({ ...(from && { from }), to, promise: false, ...(budgetMs && { budgetMs }), ...(times.length && { record: { times, probes: PROBES } }) });
+  if (!s.ok) throw new Error(s.reason);
+  if (times.length) {
+    // (row 0 is the call's start, the last call's end: the record's own rows are the grid's)
+    const { t, probes: [a, b] } = s.trace;
+    for (let j = 1; j < t.length; j++) {
+      run.trace.t.push(t[j]);
+      run.trace.probes[0].push(a[j]);
+      run.trace.probes[1].push(b[j]);
+    }
+  }
+  run.state = s;
+  return s;
+}
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+function noAnswer(e) {
+  el('status').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+  more = false;
+}
 // Played on a log clock: from a millisecond to 1000 s in about twelve seconds.
 function frame(now) {
   if (!run) return (looping = false);
   run.wall += Math.min(0.1, (now - (run.last ?? now)) / 1000);
   run.last = now;
   const target = Math.min(END, 1e-3 * 10 ** (run.wall * 0.5));
-  const s = run.rec.advance(target, { budgetMs: 15, tol: 1e-4 });
-  drawFree();
-  more = s.converged && run.dev.solver.time < END;
+  try {
+    grow(target, 15);
+    drawFree();
+    more = run.state.time < END;
+  } catch (e) {
+    noAnswer(e);
+  }
   if (more && !pause.paused) requestAnimationFrame(frame);
   else looping = false;
 }
@@ -259,7 +298,7 @@ const pause = pauser(document.getElementById('controls'), () => {
   requestAnimationFrame(frame);
 });
 function drawFree() {
-  const { set, rec, H, P } = run, sol = run.dev.solution(), t = sol.time, E = sol.phi.at(-1) - sol.phi[0];
+  const { set, H, P } = run, sol = run.state, t = sol.time, E = sol.phi.at(-1) - sol.phi[0];
   const pub = set.published.map(([w, v]) => `${w} ${v.toFixed(2)}`).join(', ');
   el('status').textContent = `t = ${t < 1 ? `${(1000 * t).toPrecision(2)} ms` : `${t.toPrecision(2)} s`} · junction potential ${mV(E)} · Henderson ${mV(H)}, Planck ${mV(P)} · published: ${pub} mV`;
   const xlim = [0, L]; // the whole zone between the baths, so the spreading shows
@@ -279,7 +318,7 @@ function drawFree() {
     title: 'potential across the junction', ylabel: 'mV', xlim,
   });
   // The junction potential at every step, from φ probes at the two ends.
-  const { t: ts, probes: [a, b] } = rec.trace, lt = [], le = [];
+  const { t: ts, probes: [a, b] } = run.trace, lt = [], le = [];
   ts.forEach((tk, k) => tk > 0 && (lt.push(Math.log10(tk)), le.push(1000 * (b[k] - a[k]))));
   const xs = [-3, Math.log10(END)];
   chart(el('chart'), {
@@ -300,8 +339,11 @@ function bridge() {
   const c = 10 ** +cs.value, X = 10 ** +Xf.value - 1; // mM, 0 … 99 mM of charge
   el('csOut').textContent = c >= 1 ? `${c.toPrecision(2)} mM` : `${(1000 * c).toPrecision(2)} µM`;
   el('XfOut').textContent = X < 0.05 ? 'none' : `${X.toPrecision(2)} mM`;
-  const d = new Device(bridgeCell(c, X)), solved = d.solve(), s = solved.converged ? solved : null, ions = ionsAt(T0);
-  if (!s) return (el('status').textContent = 'no steady state at these settings');
+  const s = compile(bridgeCell(c, X)).solve(), ions = ionsAt(T0);
+  if (!s.ok) {
+    el('status').textContent = `no steady state at these settings: ${s.reason}`;
+    return console.error(s.reason);
+  }
   const E = s.phi.at(-1) - s.phi[0], H = henderson({ 'K+': BRIDGE, 'Cl-': BRIDGE }, { 'Na+': c, 'Cl-': c }, ions);
   el('status').textContent = `junction potential ${mV(E)} · Henderson's formula ${mV(H)} · sample ${c.toPrecision(2)} mM NaCl against 3 M KCl`;
   const xlim = [0, s.x.at(-1)];
@@ -333,12 +375,12 @@ function bridge() {
       { x: [+cs.value], y: [1000 * E], color: colors[3], marker: true, width: 0, label: 'now' },
     ],
   });
-  audit(d, s);
+  audit(s);
 }
 
 // The kit's checks on the bridge's steady state.
-function audit(d, s) {
-  const report = check(d, s, { refine: false }), box = el('checks');
+function audit(s) {
+  const report = check(s, { refine: false }), box = el('checks');
   box.querySelector('summary').textContent = `checks on the bridge's steady state: ${report.ok ? 'all pass' : 'something to look at'}`;
   box.querySelector('pre').textContent = report.text;
 }

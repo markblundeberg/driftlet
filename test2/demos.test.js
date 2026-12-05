@@ -405,6 +405,53 @@ test("demos/steps.html: Cottrell's and Sand's theory is the simulation's, as the
   }
 });
 
+test('demos/junction.html: the junctions against the numbers the page gives', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { freeJunction, bridgeE, PRESETS, PROBES, ionsAt, henderson, planck, BRIDGE } = await pageTheory(text('junction.html'), ['freeJunction', 'bridgeE', 'PRESETS', 'PROBES', 'ionsAt', 'henderson', 'planck', 'BRIDGE']);
+  const mV = (v) => 1000 * v, junction = (r) => mV(r.phi.at(-1) - r.phi[0]);
+  const { patch, zinc } = PRESETS, at = (set) => [set.left, set.right, ionsAt(set.T), { T: set.T }];
+  // "driftlet gets 15.61 and 16.05" (Henderson, Planck: published 15.6 and 16.05); the zinc junction's
+  // Planck against the published -20.796 (LJPcalc, JLJP), which the chart marks: driftlet's is -20.814
+  assert.ok(Math.abs(mV(henderson(...at(patch))) - 15.61) < 0.005 && Math.abs(mV(planck(...at(patch))) - 16.05) < 0.005, `${mV(henderson(...at(patch)))}, ${mV(planck(...at(patch)))}`);
+  assert.ok(Math.abs(mV(planck(...at(zinc))) + 20.796) < 0.03, `${mV(planck(...at(zinc)))}`);
+  // "driftlet's steady state between two baths is it" (Planck's)
+  for (const set of [patch, zinc]) {
+    const steady = compile(freeJunction(set)).solve();
+    assert.ok(steady.ok && Math.abs(junction(steady) - mV(planck(...at(set)))) < 2e-3, `steady ${junction(steady)} mV, Planck ${mV(planck(...at(set)))}`);
+  }
+  // the free junction: "15.74 for the free junction", the same as it grows (its shape is, once it's
+  // wider than the 4 µm it starts from: 15.755 at 1 ms, 15.746 at 10); in ZnCl₂ | KCl,
+  // "a bulge of [K⁺], above its own 3 mM, rides the front"
+  {
+    const dev = compile(freeJunction(patch)), r = dev.advance({ to: 0.3, promise: false, record: { times: [0.1, 0.3], probes: PROBES } });
+    const E = r.trace.probes[1].map((b, k) => mV(b - r.trace.probes[0][k])).slice(1);
+    assert.ok(E.every((e) => Math.abs(e - 15.74) < 0.005), `the free junction at 0.1 and 0.3 s: ${E} mV`);
+    const z = compile(freeJunction(zinc)).advance({ to: 0.1, promise: false });
+    assert.ok(Math.max(...z.c['K+']) > 1.02 * zinc.right['K+'], `K+ at most ${Math.max(...z.c['K+'])} mM`);
+  }
+  // "As a free junction's zone reaches ... the baths ... it turns into Planck's ... On the way it
+  // overshoots": on a grid five times as coarse (the page's at 2 µm takes 15 s), past Planck's by
+  // 0.1 mV, and Planck's by 1000 s
+  {
+    const P = mV(planck(...at(patch))), dev = compile(freeJunction(patch)).regrid({ hmin: 10e-6, hmax: 10e-6 });
+    const times = Array.from({ length: 61 }, (_, k) => 10 ** (-1 + k / 15));
+    const r = dev.advance({ to: 1000, promise: false, record: { times, probes: PROBES } });
+    const E = r.trace.probes[1].map((b, k) => mV(b - r.trace.probes[0][k])).slice(1);
+    assert.ok(Math.max(...E) - P > 0.08 && Math.abs(E.at(-1) - P) < 0.01, `the overshoot to ${Math.max(...E)}, at 1000 s ${E.at(-1)}, Planck ${P} mV`);
+  }
+  // the salt bridge: an uncharged frit keeps its junction to a few mV against 0.1 to 300 mM NaCl; against
+  // 0.1 mM, "a frit with 0.1 M of charge ... falls by nearly 59 mV for each tenfold dilution" (the
+  // slider's most is 99 mM)
+  {
+    const free = [-1, 2.5].map((e) => junction(bridgeE(10 ** e, 0)));
+    assert.ok(free.every((e) => Math.abs(e) < 6), `uncharged: ${free} mV`);
+    const [a, b] = [-1, 0].map((e) => junction(bridgeE(10 ** e, 99)));
+    assert.ok(a - b > 55 && a - b < 59.2, `99 mM of charge, 0.1 → 1 mM NaCl: ${a} → ${b} mV`);
+    const H = (c) => mV(henderson({ 'K+': BRIDGE, 'Cl-': BRIDGE }, { 'Na+': c, 'Cl-': c }, ionsAt(298.15)));
+    assert.ok(Math.abs(H(0.1)) < 6 && Math.abs(H(316)) < 6, `Henderson: ${H(0.1)}, ${H(316)} mV`);
+  }
+});
+
 test('demos/double-layer.html: both layers against Gouy–Chapman and Kilic–Bazant–Ajdari, as the page says', async () => {
   const { layers, at, sites, gouyChapman, kba } = await pageTheory(text('double-layer.html'), ['layers', 'at', 'sites', 'gouyChapman', 'kba']);
   // the slider's corners (salt 1 mM to 0.32 M, ions 0.2 to 1.2 nm) and its start
