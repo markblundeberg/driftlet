@@ -1,4 +1,5 @@
-// A demo page's latency in headless Chrome, its 1.x and 2.0 versions side by side: the cold load
+// A demo page's latency in headless Chrome, two versions side by side (the page on a base tree and
+// here, with --base; else its 1.x and 2.0 versions): the cold load
 // (cache off, a fresh tab: fetching its modules, running its script and its first solve, to the
 // load event), a slider drag on each control (a few 'input' events on the way, then 'change' at
 // the end, as a hand on a slider makes them, each handler timed, and the time to the next frame),
@@ -6,10 +7,12 @@
 // frame loop's work stretches past the display's 16.7 ms). Rounds alternate the two versions, so
 // a busy machine slows both alike; the load average is printed with the numbers.
 //
-//   node tools/latency.js <page> [--old rev|file] [--new file] [--runs 3] [--frames 3000] [--json file] [--md file]
+//   node tools/latency.js <page> [--base dir|ref] [--old rev|file] [--new file] [--runs 3] [--frames 3000] [--json file] [--md file]
 //
-// The versions are tools/states.js's (tools/demo-page.js versionsOf). The work a page hands to a
-// Worker after a move shows in its frames, not in its handlers.
+// The versions are tools/states.js's (tools/demo-page.js versionsOf): --base <dir | ref> is the page
+// on another tree, served from that tree (its src2/ and helpers), beside the page here, in columns
+// 'base' and 'work': a speed change's before and after. The work a page hands to a Worker after a
+// move shows in its frames, not in its handlers.
 
 import { writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -25,11 +28,11 @@ const opt = (name, fallback) => {
 };
 const page = args.find((a, k) => !a.startsWith('--') && !args[k - 1]?.startsWith('--'));
 if (!page) {
-  console.error('usage: node tools/latency.js <page> [--old rev|file] [--new file] [--runs 3] [--frames 3000] [--json file] [--md file]');
+  console.error('usage: node tools/latency.js <page> [--base dir|ref] [--old rev|file] [--new file] [--runs 3] [--frames 3000] [--json file] [--md file]');
   process.exit(2);
 }
 const runs = +opt('runs', 3), frameMs = +opt('frames', 3000);
-const { name, versions } = versionsOf(page, { old: opt('old'), new: opt('new') });
+const { name, versions } = versionsOf(page, { old: opt('old'), new: opt('new'), base: opt('base') });
 const pathOf = (v) => `/demos/${name}@${v.tree}.html`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -78,7 +81,8 @@ const framesScript = (ms) => `(async () => {
 // Before any of the page's scripts: collect long tasks (the main thread busy 50 ms or more).
 const observe = `window.__long = []; try { new PerformanceObserver((l) => window.__long.push(...l.getEntries().map((e) => ({ t: e.startTime, d: e.duration })))).observe({ type: 'longtask', buffered: true }); } catch {}`;
 
-async function measure(cdp, base, v) {
+async function measure(cdp, v) {
+  const base = origins.get(v.root);
   const problems = [];
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
@@ -121,19 +125,24 @@ const quantile = (xs, q) => {
 const med = (xs) => quantile(xs, 0.5);
 const ms = (x) => (Number.isFinite(x) ? `${x < 10 ? x.toFixed(1) : x.toFixed(0)}` : '—');
 
-const server = await serve(undefined, { pages: Object.fromEntries(versions.map((v) => [pathOf(v), v.html])) });
-const base = `http://127.0.0.1:${server.address().port}`;
+// (one server per tree, each serving its page beside its own src2/ and helpers)
+const servers = [], origins = new Map();
+for (const dir of new Set(versions.map((v) => v.root))) {
+  const server = await serve(dir, { pages: Object.fromEntries(versions.filter((v) => v.root === dir).map((v) => [pathOf(v), v.html])) });
+  servers.push(server);
+  origins.set(dir, `http://127.0.0.1:${server.address().port}`);
+}
 const profile = await mkdtemp(join(tmpdir(), 'driftlet-latency-'));
 const { chrome, url } = await launch(profile);
 const results = Object.fromEntries(versions.map((v) => [v.tree, []]));
 const load0 = loadavg()[0];
 try {
   const cdp = await connect(url);
-  for (let k = 0; k < runs; k++) for (const v of versions) results[v.tree].push(await measure(cdp, base, v));
+  for (let k = 0; k < runs; k++) for (const v of versions) results[v.tree].push(await measure(cdp, v));
   cdp.close();
 } finally {
   chrome.kill();
-  server.close();
+  for (const server of servers) server.close();
   await sleep(200);
   await rm(profile, { recursive: true, force: true });
 }

@@ -85,8 +85,11 @@ export function chart(canvas, { series, xlabel = '', ylabel = '', xlim, ylim, lo
   const fx = logx ? (v) => (v > 0 ? Math.log10(v * xscale) : NaN) : (v) => v * xscale;
   let [x0, x1] = xlim ? (logx ? xlim.map(Math.log10) : xlim) : extent(series.flatMap((s) => Array.from(s.x, fx)));
   let [y0, y1] = ylim ? ylim.map(fy) : extent(series.flatMap((s) => Array.from(s.y, fy)));
-  if (!(x1 > x0)) [x0, x1] = [x0 - 1, x0 + 1];
-  if (!(y1 > y0)) [y0, y1] = [y0 - 1, y0 + 1];
+  // (a span within roundoff of the values, 1e-9 of their scale, is flat: a volt about it, as at
+  // exactly flat, not an axis 1e-16 wide)
+  const flat = (a, b) => !(b - a > 1e-9 * Math.max(Math.abs(a), Math.abs(b)));
+  if (flat(x0, x1)) [x0, x1] = [x0 - 1, x0 + 1];
+  if (flat(y0, y1)) [y0, y1] = [y0 - 1, y0 + 1];
   if (!ylim) {
     const m = 0.05 * (y1 - y0);
     y0 -= m;

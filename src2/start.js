@@ -44,7 +44,8 @@
 // seeded neutral store's level is the one its seed fixes, by its law's inverse, in place of tier 1's.
 // With { voltages } (steady's retry: a terminal's V where it is an unknown, thermal units, by terminal;
 // undefined where not given) a current- or resistance-driven terminal starts at the V given, so the
-// levels tier 3 chains from its electrode start from it.
+// levels tier 3 chains from its electrode start from it. A current-driven terminal with no V given
+// takes the one floatingVoltages (below) finds, where it finds one, unless { floating: false }.
 // Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
 // screened-bulk guess) is the start's own; every number it reads is a record's.
 import { affine } from './assemble.js';
@@ -186,7 +187,96 @@ function sites(model, u, uLo, Vhat, known, seeded, X, slope) {
   }
 }
 
-export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, mixed = false, neutral = false, voltages = null } = {}) {
+// A floating terminal's voltage (one held at a current, its V an unknown) where the cold start can say
+// it, from a first pass of the start with the terminal's own levels withheld: its holds' stretches (fed
+// by its holds alone: a contact metal, a contact's ion) left out of tier 1, and no channel chaining from
+// its voltage or holds. Through tier 4 that pass places what the held levels reach through reactions at
+// zero affinity (tier 3), and what's sealed from its inventory, the seeds' total, which is what a held
+// current conserves (tier 4: a withheld stretch the chain didn't reach is one). Each withheld stretch's
+// level at its hold's node, read back through the hold, is a voltage; where there's none, each reaction
+// joining the terminal's held level to levels the pass knows gives the voltage at its zero affinity (a
+// port's electrode, which has no stretch). Where they agree (to 1e-6 RT) it's the terminal's start, by
+// terminal (undefined where not). Before, it started at the held terminal's voltage: a stack of n Li
+// cells at I = 0 put the far contact's face 130·n RT from its couple's equilibrium (its Butler–Volmer
+// rate e^{65n} of its exchange current), and two cells or more refused; bench2's react 84 put its port
+// 33 RT from its sealed M⁺, and refused (2.0/dec6-fixes). A start from an inventory can be a worse one
+// than the held terminal's (two of react's first 100 cells stalled from 2–3 RT off and converge from
+// 30), so steady retries without it (coldStart's floating: false).
+function floatingVoltages(model, Vhat, options) {
+  const L = model.layout, D = model.facts, kinds = model.drive().terminalKinds, given = options.voltages;
+  const floating = new Set();
+  L.terminalSlot.forEach((s, t) => { if (s >= 0 && kinds[t] === 'I' && !Number.isFinite(given?.[t])) floating.add(t); });
+  if (!floating.size || kinds.every((k) => k === 'I')) return null;
+  // (a stretch fed by holds of one floating terminal alone)
+  const by = new Map();
+  for (const { hold, stretches } of D.fed) for (const s of stretches) { if (!by.has(s)) by.set(s, new Set()); by.get(s).add(hold.terminal); }
+  const withheld = new Set();
+  for (const [s, ts] of by) if (ts.size === 1 && floating.has([...ts][0])) withheld.add(s);
+  let pre;
+  try {
+    pre = coldStartOnce(model, Vhat, { ...options, chain: { withheld, slots: new Set([...floating].map((t) => L.terminalSlot[t])), terminals: floating } });
+  } catch (error) {
+    if (error.name !== 'StartError') throw error;
+    return null; // (the start proper says why)
+  }
+  const { u, uLo, known } = pre;
+  const acc = new Float64Array(2), x = model.x, out = given ? Array.from(given) : [], channels = L.channels;
+  let any = false;
+  for (const t of floating) {
+    const slot = L.terminalSlot[t], found = [];
+    for (const { hold, stretches, nodes } of D.fed) {
+      if (hold.terminal !== t) continue;
+      const j = Array.from(hold.level.form.slots).indexOf(slot);
+      if (j < 0) continue;
+      stretches.forEach((s, k) => {
+        if (!withheld.has(s)) return;
+        // (its member nearest the hold's node: tier 1 spreads a held level constant beyond its nodes)
+        let r;
+        for (const q of D.stretches.lists[s]) if (r === undefined || Math.abs(x[L.node[q]] - x[nodes[k]]) < Math.abs(x[L.node[r]] - x[nodes[k]])) r = q;
+        if (r === undefined || !known[r]) return;
+        const keep = u[slot], keepLo = uLo[slot];
+        u[slot] = 0; uLo[slot] = 0;
+        const rest = affine(hold.level, u, uLo, Vhat, acc);
+        u[slot] = keep; uLo[slot] = keepLo;
+        found.push((u[r] + uLo[r] - rest) / hold.level.form.weights[j]);
+      });
+    }
+    // (no stretch of its own that the chain reached, a port's electrode: the voltage at which each
+    // reaction joining its held level to levels the start knows (a sealed ion's, from its inventory,
+    // tier 4) is at zero affinity. bench2's react 84: M⁺ + e⁻ = M(s) at a port held at I = 0, M⁺ sealed
+    // with its c0; chained from the port at the other terminal's 0 V, M⁺ started 28 RT from the level
+    // its inventory holds, and the first linear solve lost every digit)
+    if (!found.length) {
+      for (const c of channels) {
+        if (c.carries !== 'species' || !c.law || !(c.readback.some(({ h }) => L.readbacks[h].terminal === t) || Array.from(c.A.form.slots).includes(slot))) continue;
+        if (!Array.from(c.rows).every((r) => known[r])) continue;
+        const keep = u[slot], keepLo = uLo[slot];
+        uLo[slot] = 0;
+        u[slot] = 0;
+        const a0 = affine(c.A, u, uLo, Vhat, acc);
+        u[slot] = 1;
+        const a1 = affine(c.A, u, uLo, Vhat, acc);
+        u[slot] = keep; uLo[slot] = keepLo;
+        if (a1 !== a0) found.push(-a0 / (a1 - a0));
+      }
+    }
+    // (and only where it moves the terminal from the held one's voltage, its start without: else the
+    // start is the same, and steady's retry without it would run Newton from it twice, a diode held at
+    // a current, whose contacts' levels both feed its carriers: bench2's 61 iterations came to 87)
+    const held = Vhat[kinds.findIndex((k) => k !== 'I')];
+    if (found.length && found.every((v) => Number.isFinite(v) && Math.abs(v - found[0]) <= 1e-6) && Math.abs(found[0] - held) > 1e-6) { out[t] = found[0]; any = true; }
+  }
+  return any ? out : null;
+}
+
+// { floating: false } leaves a floating terminal at the held terminal's voltage (steady's retry where
+// Newton from floatingVoltages' start fails); a start that took any is marked floated.
+export function coldStart(model, Vhat, { floating = true, ...options } = {}) {
+  const voltages = floating ? floatingVoltages(model, Vhat, options) : null;
+  return voltages ? { ...coldStartOnce(model, Vhat, { ...options, voltages }), floated: true } : coldStartOnce(model, Vhat, options);
+}
+
+function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixed = false, neutral = false, voltages = null, chain = null } = {}) {
   const L = model.layout, D = model.facts, x = model.x;
   const { n, stores, holds, channels, chargeBox } = L;
   const u = new Float64Array(n), uLo = new Float64Array(n), known = new Uint8Array(n);
@@ -237,6 +327,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
   for (const { hold, stretches, nodes } of D.fed) {
     const value = affine(hold.level, u, uLo, Vhat, acc);
     stretches.forEach((s, k) => {
+      if (chain?.withheld.has(s)) return; // (floatingVoltages: left to tier 3's chain)
       if (!points.has(s)) points.set(s, []);
       points.get(s).push([x[nodes[k]], value, n + hold.readback]);
     });
@@ -292,8 +383,9 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     u[g] = mobile.length && both ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
     known[g] = 1;
     fellBack.add(g);
+    if (!levelled.length) blind.add(g); else blind.delete(g);
   };
-  const fellBack = new Set();
+  const fellBack = new Set(), blind = new Set(); // (blind: placed knowing no level in its box, which tier 3a revisits)
   for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && !known[g]) phiAt(g);
   // 2b. a face plane (a φ̂ slot whose box holds no species of its own, only its face's charge) that tier
   // 2 couldn't place by neutrality took the anchors' mean or Laplace's line, 0 where nothing pins φ̂:
@@ -413,10 +505,17 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
   // and Y at 4e10 for a steady state at 1 and 1.5, Newton stalled at iteration 36), and its c0 is the
   // user's own guess. (Not first: as the first start it moved an HER port's surface and two barrier
   // cells off the starts their tests were written against.) Returned: seedable, the species set at
-  // zero affinity that had seeds; guessed, those that hadn't, which a stalled cold solve names
+  // zero affinity that had seeds; guessed, those that hadn't but would take one (a neutral store whose
+  // law reads its own level alone, where a seed is its level), which a stalled cold solve names with
+  // c0; unseedable, those no seed would move (a charged species, a metal's e⁻, a neutral one whose law
+  // reads others too), which it names without (review: dec6-fixes, where 'give it c0' was said of a
+  // stack's Li⁺, which had one, and its plates' e⁻)
   // (the species whose levels a zero affinity set, unseeded: a stalled cold solve names them, steady.js)
-  const guessed = new Set(), seedable = new Set(), seedOf = new Map(), reacted = new Set();
+  const guessed = new Set(), seedable = new Set(), unseedable = new Set(), seedOf = new Map(), reacted = new Set();
+  // (takes: a row whose stores would each take a seed as its level, whether it has one or not)
+  const takes = new Set(), refuses = new Set();
   for (const st of stores) if (st.row >= 0 && st.row < n && st.seed > 0 && st.law.inverse && st.inputs.length === 1 && st.charge === 0) seedOf.set(st.row, st);
+  for (const st of stores) if (st.row >= 0 && st.row < n && !st.isotherm) (st.law.inverse && st.inputs.length === 1 && st.charge === 0 ? takes : refuses).add(st.row);
   const seedLevel = (r) => {
     const st = seedOf.get(r), f = st.inputs[0].form, j = Array.from(f.slots).indexOf(r);
     if (j < 0) return false;
@@ -462,6 +561,8 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     changed = false;
     for (const c of channels) {
       if (c.carries !== 'species' || c.ends.length < 2) continue;
+      // (floatingVoltages: nothing chains from a floating terminal's own voltage or holds)
+      if (chain && (Array.from(c.A.form.slots).some((q) => chain.slots.has(q)) || c.readback.some(({ h }) => chain.terminals.has(L.readbacks[h].terminal)))) continue;
       const open = Array.from(c.rows).filter((r) => !known[r]);
       if (open.length !== 1) continue;
       const r = open[0], j = c.rows.indexOf(r), members = D.stretches.lists[D.stretches.id[r]];
@@ -477,7 +578,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
       u[r] = 0;
       const rest = affine(c.A, u, uLo, Vhat, acc);
       for (const m of members) { u[m] = rest / c.stoich[j]; known[m] = 1; } // (its affinity's ν, the declared one, not the scattered)
-      if (L.species?.[r] >= 0) (members.every((m) => seedOf.has(m)) ? seedable : guessed).add(L.species[r]);
+      if (L.species?.[r] >= 0) (members.every((m) => seedOf.has(m)) ? seedable : members.every((m) => takes.has(m) && !refuses.has(m)) ? guessed : unseedable).add(L.species[r]);
       for (const m of members) reacted.add(m);
       changed = true;
     }
@@ -488,13 +589,22 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
   // tier 2 left at 0, no level there known yet: A⁺ started at 2e11 mol/m³ against F⁻'s 469, and
   // Newton's linear solve failed, 15 digits lost. Counted with the diffuse excess, the edge box put
   // all of F⁻ in two edge nodes at φ̂ 51 against the bulk's 19.9, its plane left at 0.)
+  // Without { neutral }, the boxes tier 2 placed blind (no level in them known yet: the anchors' mean,
+  // a guess that knew nothing of the box) are revisited on the first start, the others only on the
+  // retry. A stack of Li cells' electrolytes sit blind at the anchors' 0 while tier 3 chains Li⁺ up
+  // ~130 RT a cell through the plates, and cell 2's Li⁺ started at e^126 of its c_ref: Newton stalled
+  // at the first electrolyte's φ row (2.0/dec6-fixes). A box tier 2 did place by neutrality, its
+  // levels known, keeps that start, which every converging cold solve was written against.
   const recharged = new Set();
   for (const st of stores) if (st.row >= 0 && st.row < n && st.charge !== 0 && reacted.has(st.row) && st.gauss >= 0) recharged.add(st.gauss);
-  if (neutral && recharged.size) {
-    // (a face plane: a φ̂ slot whose box holds no species of its own, only its face's charge)
-    const plane = (q) => q < n && L.kind[q] === 'phi' && !(chargeBox.get(q) ?? []).some((st) => st.row >= 0 && st.row < n && st.of === 'species');
+  if (recharged.size && (neutral || blind.size)) {
+    // (a face plane: a φ̂ slot whose box holds no species of its own, only its face's charge, which a
+    // metal's face holds as its electrons' excess, a store straddling the face: counted as the box's
+    // own, a metal face's planes stayed at tier 2's 0 while its electrolyte's φ̂ moved 28 RT, and
+    // Newton took 32 iterations where from φ̂ all at 0 it took 11, bench2's echem 5: dec6-fixes)
+    const plane = (q) => q < n && L.kind[q] === 'phi' && !(chargeBox.get(q) ?? []).some((st) => st.row >= 0 && st.row < n && st.of === 'species' && !st.straddles);
     for (let g = 0; g < n; g++) {
-      if (L.kind[g] !== 'phi' || !recharged.has(neutralBox.get(g) ?? g)) continue;
+      if (L.kind[g] !== 'phi' || !recharged.has(neutralBox.get(g) ?? g) || !(neutral || blind.has(g))) continue;
       const box = chargeBox.get(neutralBox.get(g) ?? g) ?? [], bulk = box.filter((st) => !st.isotherm);
       const f = (phi) => {
         u[g] = phi;
@@ -542,11 +652,11 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     // (a diffuse layer's excess, an isotherm's store, is no inventory of its own: nearly 0 at the start)
     const own = stores.filter((st) => st.row >= 0 && st.row < n && members.includes(st.row) && !st.isotherm);
     // (a signed store, a floating conductor's face charge, seeds any finite amount: 0, uncharged)
-    for (const st of own) {
-      if (!(st.seed > 0 || (st.law.signed && Number.isFinite(st.seed)))) {
-        const i = /^amount@\d+:(\d+)$/.exec(st.id)?.[1], c0 = i === undefined ? 'c0' : `c0['${model.spec.species[i].name}']`;
-        throw new StartError(`${st.record}: ${st.id} is sealed in (nothing reaches its stretch), so its starting amount must be given (the region's ${c0})`);
-      }
+    const unseeded = own.find((st) => !(st.seed > 0 || (st.law.signed && Number.isFinite(st.seed))));
+    if ((unseeded || !own.length) && chain) continue; // (floatingVoltages: a withheld stretch with no store of its own, a collector's, says nothing) // (floatingVoltages reads what it can; the start proper refuses)
+    if (unseeded) {
+      const st = unseeded, i = /^amount@\d+:(\d+)$/.exec(st.id)?.[1], c0 = i === undefined ? 'c0' : `c0['${model.spec.species[i].name}']`;
+      throw new StartError(`${st.record}: ${st.id} is sealed in (nothing reaches its stretch), so its starting amount must be given (the region's ${c0})`);
     }
     const total = own.reduce((t, st) => t + st.seed, 0);
     seeded[s] = total;
@@ -560,6 +670,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     f(0);
     const first = own[0], rest = affine(first.inputs[0], u, uLo, Vhat, acc);
     const level = bisect(f, first.law.inverse ? first.law.inverse(first.params, first.seed) - rest : 0);
+    if (!Number.isFinite(level) && chain) continue;
     if (!Number.isFinite(level)) {
       // (a sealed ion inside a statistics model whose composition reads its partners too: at the start's
       // φ̂ no level of its own gives one, Debye–Hückel's HCl + KCl with K⁺ sealed, where a start carried
@@ -569,6 +680,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     }
     for (const r of members) { u[r] = level; known[r] = 1; }
   }
+  if (chain) return { u, uLo, known };
   // 5. states (a gate's fraction): its modulating channel's zero at the levels above, r(lo)/(r(lo) −
   // r(hi)) (exact where the rate is affine in the state, a gate's α(1 − x) − βx), within its bounds
   for (const c of channels) {
@@ -640,5 +752,5 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
       throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`);
     }
   }
-  return { u, uLo, seeded, guessed: [...guessed], seedable: [...seedable], mixable, recharged: recharged.size };
+  return { u, uLo, seeded, guessed: [...guessed], seedable: [...seedable], unseedable: [...unseedable], mixable, recharged: recharged.size };
 }

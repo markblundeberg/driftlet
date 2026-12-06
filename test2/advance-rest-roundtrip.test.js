@@ -4,20 +4,27 @@ import { families, hash, rng } from '../bench2/families.js';
 import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
 
 test('a voltage copied from a floating rest keeps the drive through its rounding', () => {
-  // Promise echem 4 on its coarse grid, with a 10 µF/m² right face. Multiplying the
-  // rest's thermal voltage by VT, then dividing back, changes it by one bit.
-  const { def, params } = families.echem(rng(hash('echem') + 4));
-  def.grid = { hmin: params.L / 60, hmax: params.L / 10, ratio: 1.5 };
-  def.interfaces['cell|counter'].capacitance.C = 1e-5;
-  const dev = compile(def);
-  const rest = dev.solve({ I: { right: 0 } });
-  assert.ok(rest.ok, rest.reason);
-  const V = rest.terminals.right.V;
-  const held = dev.advance({ from: rest, by: 0, V: { right: V } });
-  assert.ok(held.ok, held.reason);
+  // A Promise echem cell on its coarse grid, with a 10 µF/m² right face, whose rest's thermal
+  // voltage, multiplied by VT and divided back, changes by one bit: the first such of cells 0–63
+  // (cell 4 was, until the cold start that finds the rest moved its last bits, dec6-fixes).
+  let def, dev, rest, V, held;
+  for (let k = 0; k < 64 && !held; k++) {
+    const fam = families.echem(rng(hash('echem') + k));
+    if (!fam.def.interfaces['cell|counter']?.capacitance) continue;
+    def = fam.def;
+    def.grid = { hmin: fam.params.L / 60, hmax: fam.params.L / 10, ratio: 1.5 };
+    def.interfaces['cell|counter'].capacitance.C = 1e-5;
+    dev = compile(def);
+    rest = dev.solve({ I: { right: 0 } });
+    assert.ok(rest.ok, `echem ${k}: ${rest.reason}`);
+    V = rest.terminals.right.V;
+    const h = dev.advance({ from: rest, by: 0, V: { right: V } });
+    assert.ok(h.ok, `echem ${k}: ${h.reason}`);
+    if (h.state.driveSample[1] !== V / (GAS_CONSTANT * def.T / FARADAY)) held = h;
+  }
+  assert.ok(held, 'a cell whose rest voltage the round trip moves by a bit');
   assert.equal(held.state.status, 'steady');
   assert.equal(held.terminals.right.V, V);
-  assert.notEqual(held.state.driveSample[1], V / (GAS_CONSTANT * def.T / FARADAY));
   assert.equal(held.impulses, undefined);
 
   // One representable volt step away must still go through jump handling.

@@ -17,7 +17,8 @@
 // V°_i thin solid ones, in the species' colour; redox levels are thick dashed lines and their
 // standard levels thin dashed ones; φ is thin, dotted and grey. Electrons are steel blue, cations
 // (holes too) warm colours, anions cool ones, redox levels blue-violets; each colour follows its
-// species. A species drawn with a display offset carries a ⌇ mark. A solid line lying on another
+// species; a role's members past its colours repeat them, solid lines dashed. A species drawn with a
+// display offset carries a ⌇ mark. A solid line lying on another
 // of its weight everywhere in view (E_Fn and E_Fp at equilibrium) is dashed over it, so that
 // both colours show. The colours are CSS custom properties (--driftlet-electron,
 // --driftlet-cation-1 …, --driftlet-anion-1 …, --driftlet-redox-1 …, --driftlet-ink, …) with light
@@ -28,7 +29,10 @@ import { powi } from './pow.js';
 import { need, isObj, options } from './kit-error.js';
 
 // Colours by role, light and dark (validated together for colour-vision deficiency; line weight,
-// dash and the legend carry identity too). A role with more members than colours cycles.
+// dash and the legend carry identity too). A role with more members than colours cycles, each cycle
+// past the first a solid line dashed in turn (CYCLE_DASH), so two members of one colour still differ
+// in the legend: electrons have one colour, and a cell's two electrodes' Fermi levels drawn as
+// slots 0 and 1 showed two identical swatches (demos/stack.html's close-up, dec6-fixes).
 export const THEME = Object.freeze({
   light: { electron: ['#3a74b4'], cation: ['#d1362f', '#c8650f', '#b8417a', '#8a5a12'], anion: ['#11968a', '#0a9bbd', '#2e8b57'], redox: ['#5a4bc6', '#9a3fae', '#3f5fa8'] },
   dark: { electron: ['#5b95d6'], cation: ['#e8584f', '#d0772a', '#d65d95', '#b88a3e'], anion: ['#219c8f', '#2aa5bb', '#3aa874'], redox: ['#8b7ff0', '#a86bc9', '#7a9ae0'] },
@@ -58,6 +62,7 @@ export function themeColor(role, slot, { dark = false } = {}) {
   return list[slot % list.length];
 }
 
+const CYCLE_DASH = ['10 4', '3 3', '10 3 3 3'];
 // Line weight and dash by kind (thick: what carriers feel; thin: standard levels).
 const STROKE = {
   level: { width: 2.8, dash: '' },
@@ -290,10 +295,12 @@ export function levelChart(tr, opts) {
     if (s.role === 'electron') return 'var(--driftlet-electron)';
     return `var(--driftlet-${s.role}-${(s.slot % THEME.light[s.role].length) + 1})`;
   };
-  const stroke = (s) => {
-    const st = STROKE[s.kind] ?? STROKE.level;
-    return `stroke="${colour(s)}" stroke-width="${st.width}"${st.dash ? ` stroke-dasharray="${st.dash}"` : ''}`;
+  // (its kind's dash, else, past its role's colours, its cycle's)
+  const dashOf = (s) => {
+    const n = THEME.light[s.role]?.length, cycle = n && Number.isInteger(s.slot) ? Math.floor(s.slot / n) : 0;
+    return (STROKE[s.kind] ?? STROKE.level).dash || (cycle > 0 ? CYCLE_DASH[(cycle - 1) % CYCLE_DASH.length] : '');
   };
+  const stroke = (s, dash = dashOf(s)) => `stroke="${colour(s)}" stroke-width="${(STROKE[s.kind] ?? STROKE.level).width}"${dash ? ` stroke-dasharray="${dash}"` : ''}`;
   // Thin lines first, so the thick ones the carriers feel sit on top.
   const order = [...series].sort((a, b) => (STROKE[a.kind]?.width ?? 2) - (STROKE[b.kind]?.width ?? 2));
   // A solid line lying within a pixel of one already drawn (same weight, another colour)
@@ -311,7 +318,7 @@ export function levelChart(tr, opts) {
     }
     return n > 0;
   };
-  const solid = (s) => !(STROKE[s.kind] ?? STROKE.level).dash;
+  const solid = (s) => !dashOf(s);
   const drawn = [];
   const marks = [];
   for (const s of order) {
@@ -328,7 +335,7 @@ export function levelChart(tr, opts) {
     const width = (STROKE[s.kind] ?? STROKE.level).width;
     const over = solid(s) && drawn.some((e) => solid(e) && (STROKE[e.kind] ?? STROKE.level).width === width && colour(e) !== colour(s) && covers(s, e));
     if (d) {
-      out.push(`<path d="${d}" ${stroke(s)}${over ? ' stroke-dasharray="7 7"' : ''}><title>${esc(plain(s.label))}</title></path>`);
+      out.push(`<path d="${d}" ${stroke(s, over ? '7 7' : dashOf(s))}><title>${esc(plain(s.label))}</title></path>`);
       drawn.push(s);
     }
     // A species drawn with a display offset: a small zigzag across its V_i, near the left.

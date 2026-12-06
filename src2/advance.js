@@ -2432,9 +2432,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     for (let t = 0; t < heldI.length; t++) {
       if (!heldI[t]) continue;
       const d = run.slice(1).map((p, k) => (p.V[t] - run[k].V[t]) / (p.time - run[k].time));
-      // (one way: no sample moves back; at the collapsing steps two in a row can read the same V)
-      const way = Math.sign(run.at(-1).V[t] - run[0].V[t]);
-      if (way === 0 || !d.every((x) => Number.isFinite(x) && Math.sign(x) !== -way)) continue;
+      // (one way: no sample moves back; at the collapsing steps two in a row can read the same V, or
+      // one step back by roundoff: past Sand's τ an exchanger's last two samples, 2.7e-16 s apart, moved
+      // back 1.3e-11 V of a 0.5 V run, and the diagnosis was dropped for the bare underflow, from a rest
+      // 3e-16 off the one where it held: dec6-fixes. A step back under 1e-6 of the run's motion is that)
+      const way = Math.sign(run.at(-1).V[t] - run[0].V[t]), jitter = 1e-6 * Math.abs(run.at(-1).V[t] - run[0].V[t]);
+      if (way === 0 || !d.every((x, k) => Number.isFinite(x) && (Math.sign(x) !== -way || Math.abs(run[k + 1].V[t] - run[k].V[t]) <= jitter))) continue;
       // (not settling: a state approaching a steady one slows, its dV/dt decaying; here the mean rate
       // over the trail's later half in time is at least half its earlier half's)
       const firstTime = run[0].time, tm = (firstTime + run.at(-1).time) / 2, k = run.findIndex((p) => p.time >= tm);

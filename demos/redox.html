@@ -345,8 +345,10 @@ function step(now) {
   lastFrame = now;
   const perCycle = +pace.value, period = (4 * 0.5) / scan();
   const target = cv.stop < Infinity ? cv.stop : state.time + (perCycle > 0 ? (wall * period) / perCycle : period);
-  // (each frame's row 0 is the last one's end, already drawn; the first's is the rest)
-  const sol = target > state.time ? dev.advance({ from: state, to: target, V: drive, budgetMs: 12, promise: false, record: { every: 0.002 / scan() } }) : state;
+  // (each frame's row 0 is the last one's end, already drawn; the first's is the rest. A ?t= jump runs
+  // unbudgeted: a 12 ms budget is cut by the wall clock even on headless Chrome's virtual time, so the
+  // screenshot's steps split differently run to run, and its image alternated between two)
+  const sol = target > state.time ? dev.advance({ from: state, to: target, V: drive, ...(cv.stop < Infinity ? {} : { budgetMs: 12 }), promise: false, record: { every: 0.002 / scan() } }) : state;
   if (sol !== state) {
     const { t: ts, terminals: { left } } = sol.trace;
     ts.forEach((t, j) => {

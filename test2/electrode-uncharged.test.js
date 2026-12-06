@@ -30,7 +30,11 @@ test('the uncharged face at rest: the metal at the couple\'s Nernst level exactl
     assert.ok(rest.ok);
     // (V_F = (μ̄_Ag⁺ − μ_Ag)/F, μ̄_Ag⁺ = RT·ln(c_b/c_ref) at φ_bath = 0: −0.13386510385… V)
     assert.ok(Math.abs(rest.terminals[s.t].V - nernst()) <= 1e-13, `ε ${epsr}${mirrored ? ', mirrored' : ''}: ${rest.terminals[s.t].V} vs Nernst ${nernst()}`);
-    assert.equal(rest.interfaces[s.face].rates[0].rate, 0, 'no reaction at rest');
+    // (no reaction at rest, to the levels' double-double roundoff: the cold start puts the metal at
+    // the couple's zero affinity, start.js floatingVoltages, and Newton has nothing left to do; its
+    // rate, 1.6e-36 mol/(m²·s), is 2.5e-32 of the exchange rate k0·(c_b/c_ref)^{1−α})
+    const r0 = AG.k0 * Math.pow(AG.cb / 1000, 1 - AG.alpha);
+    assert.ok(Math.abs(rest.interfaces[s.face].rates[0].rate) <= 1e-24 * r0, `no reaction at rest: ${rest.interfaces[s.face].rates[0].rate}`);
     assert.equal(rest.electrodes[s.face].charge, 0, 'no charge on the face');
   }
   // the records: second law per kind (the reaction's r·A ≥ 0 its only dissipation), slopes, both gauges
