@@ -206,7 +206,7 @@ function outputCurve(Vg) {
   let r = null;
   return VDs.map((Vd) => drain((r = fetAt(r, Vg, Vd))));
 }
-// (All above runs without a page: test2/demos.test.js checks it against what the page says.)
+// (All above runs without a page: test2/demos-cells.test.js checks it against what the page says.)
 
 const amp = document.getElementById('V'), halfS = document.getElementById('half');
 fromQuery(amp);

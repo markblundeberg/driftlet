@@ -160,7 +160,7 @@ const rundown = (run, to, budgetMs) => {
   return run.dev.advance({ from: run.state, to, budgetMs, promise: false, rtol: 1e-4, ...(times.length && { record: { times, probes: run.probes } }) });
 };
 
-// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
+// (All above runs without a page: test2/demos-neuro.test.js checks this theory against the simulation.)
 
 const Ko = document.getElementById('Ko'), rNa = document.getElementById('rNa'), dG = document.getElementById('dG'), pace = document.getElementById('pace');
 for (const el of [Ko, rNa, dG, pace]) fromQuery(el);

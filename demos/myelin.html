@@ -241,7 +241,7 @@ function velocity(p, { bare = false, dt = 1e-7 } = {}) {
   return (n * sxx - sx * sx) / (n * sxt - sx * st); // 1/slope of t against x
 }
 
-// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
+// (All above runs without a page: test2/demos-neuro.test.js checks this theory against the simulation.)
 
 const els = Object.fromEntries(['wraps', 'Lint', 'gNode', 'pace'].map((id) => [id, document.getElementById(id)]));
 for (const el of Object.values(els)) fromQuery(el);

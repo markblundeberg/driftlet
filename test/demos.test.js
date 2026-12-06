@@ -9,7 +9,7 @@ import { pageTreeOf } from '../tools/trees.js';
 // against a stand-in DOM (inputs take the values written in the page; canvases accept anything),
 // through a few animation frames, and must not throw. Pages with level diagrams must draw them.
 // These are the pages on 1.x (src/); a page ported to 2.0 (its script imports '../src2/',
-// tools/trees.js) runs in test2/demos.test.js, with its theory test.
+// tools/trees.js) runs in test2/demos.test.js, with its theory test in test2/demos-*.test.js.
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const demos = join(root, 'demos');
@@ -111,7 +111,7 @@ for (const page of pages) {
 // script, up to where it needs a page, is run against the claims its text makes.
 async function pageTheory(page, names) {
   const html = readFileSync(join(demos, page), 'utf8');
-  assert.equal(pageTreeOf(html), 'src', `demos/${page} runs on 2.0 now: its theory test belongs in test2/demos.test.js`);
+  assert.equal(pageTreeOf(html), 'src', `demos/${page} runs on 2.0 now: its theory test belongs in test2/demos-*.test.js`);
   const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)[1];
   const at = (path) => pathToFileURL(join(root, path)).href;
   const head = script
@@ -122,24 +122,24 @@ async function pageTheory(page, names) {
   return import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { ${names.join(', ')} };`).toString('base64')}`);
 }
 
-// (demos/bistable.html runs on 2.0: its theory test is test2/demos.test.js's)
-// (demos/frumkin.html runs on 2.0: its theory test is test2/demos.test.js's)
-// (demos/steps.html runs on 2.0: its theory test is test2/demos.test.js's)
+// (demos/bistable.html runs on 2.0: its theory test is test2/demos-kinetics.test.js's)
+// (demos/frumkin.html runs on 2.0: its theory test is test2/demos-kinetics.test.js's)
+// (demos/steps.html runs on 2.0: its theory test is test2/demos-electrodes.test.js's)
 
-// (demos/rde.html runs on 2.0: its theory test is test2/demos.test.js's)
-// (demos/randles.html runs on 2.0: its theory test is test2/demos.test.js's)
-// (demos/corrosion.html runs on 2.0: its theory test is test2/demos.test.js's)
-// (demos/lithium.html runs on 2.0: its theory test is test2/demos.test.js's)
-// (demos/chidsey.html runs on 2.0: its theory test is test2/demos.test.js's)
-// (demos/hydrogen.html runs on 2.0: its theory test is test2/demos.test.js's)
-// (demos/mott-schottky.html runs on 2.0: its theory test is test2/demos.test.js's)
+// (demos/rde.html runs on 2.0: its theory test is test2/demos-electrodes.test.js's)
+// (demos/randles.html runs on 2.0: its theory test is test2/demos-electrodes.test.js's)
+// (demos/corrosion.html runs on 2.0: its theory test is test2/demos-kinetics.test.js's)
+// (demos/lithium.html runs on 2.0: its theory test is test2/demos-kinetics.test.js's)
+// (demos/chidsey.html runs on 2.0: its theory test is test2/demos-kinetics.test.js's)
+// (demos/hydrogen.html runs on 2.0: its theory test is test2/demos-kinetics.test.js's)
+// (demos/mott-schottky.html runs on 2.0: its theory test is test2/demos-electrodes.test.js's)
 
-// (demos/myelin.html runs on 2.0: its theory test is test2/demos.test.js's)
+// (demos/myelin.html runs on 2.0: its theory test is test2/demos-neuro.test.js's)
 
-// (demos/axon.html runs on 2.0: its theory test is test2/demos.test.js's)
+// (demos/axon.html runs on 2.0: its theory test is test2/demos-neuro.test.js's)
 
-// (demos/hbt.html runs on 2.0: its theory test is test2/demos.test.js's)
-// (demos/mos.html and demos/saturation.html run on 2.0: their theory tests are test2/demos.test.js's)
+// (demos/hbt.html runs on 2.0: its theory test is test2/demos-semis.test.js's)
+// (demos/mos.html and demos/saturation.html run on 2.0: their theory tests are in test2/demos-semis.test.js and test2/demos-cells.test.js)
 
 // The site's sitemap (sitemap.xml, served at marklundeberg.com/driftlet/) lists every demo page.
 test('the sitemap lists every demo page', () => {
@@ -148,6 +148,6 @@ test('the sitemap lists every demo page', () => {
   assert.deepEqual(listed.sort(), readdirSync(demos).filter((f) => f.endsWith('.html')).sort());
 });
 
-// (demos/charging-starter.html runs on 2.0: its theory test is test2/demos.test.js's)
+// (demos/charging-starter.html runs on 2.0: its theory test is test2/demos-cells.test.js's)
 
-// (demos/solar-starter.html runs on 2.0: its theory test is test2/demos.test.js's)
+// (demos/solar-starter.html runs on 2.0: its theory test is test2/demos-semis.test.js's)
