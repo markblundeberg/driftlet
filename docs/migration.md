@@ -225,8 +225,8 @@ since removed). The 1.x run took 55 (measured at f295f98, where the two end curr
 on 1.x's silicon).
 `promise: false` is per-step control at rtol, as 1.x's pages ran, with no error estimate and no claim
 on the error beyond each step's own, for a page's animation: 225 steps here, recorded or not, since a
-record time inside a step is read from the step's interpolant (BDF2's quadratic, the current its slope)
-rather than cutting a step to land on it. What that measures: the Fe CV recorded every mV within 1.0e-3
+record time inside a step is read from the step's interpolant (BDF2's quadratic, the current its slope;
+`record.probes` from the state it interpolates) rather than cutting a step to land on it. What that measures: the Fe CV recorded every mV within 1.0e-3
 of the peak of the promised trace, the axon's V_m within 2.5 mV at rtol 1e-3
 (test2/advance-promise-off.test.js); 1.x's pages, read at their own steps, ran within 4.3e-3 of that
 CV's peak.

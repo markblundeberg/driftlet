@@ -1577,8 +1577,10 @@ breakpoint: the history and the step control carry on through it; a fixed step l
 grid at the clock's resolution. Under `promise: false` a time inside a step is read from that step's
 interpolant instead (`denseRecord`: a BDF2 step's passed charge the quadratic through the last three
 step ends and its current that quadratic's slope, which at the step's end is the step's own current; a V
-that is an unknown the quadratic through the three states; a BE step's the line and its mean), so the
-steps are the unrecorded call's to the bit and recording costs none (the Fe CV every mV: 493 steps, where
+that is an unknown the quadratic through the three states; a BE step's the line and its mean; a probe
+reads the state interpolated so, its drive the time's and a face tie's flux on the line from the step
+before's to the step's own: before, a probe landed on every record time, a frame loop recording φ on a
+10 µs grid stepping at the grid), so the steps are the unrecorded call's to the bit and recording costs none (the Fe CV every mV: 493 steps, where
 landing on each took 1,292). Its `trace` gives each terminal's V, current (the state's reading,
 refreshed at each landing with its `currentError`, one factorization a landing, its error read as
 $`\nabla I\cdot E`$ there, on a reader of its own so the steps never follow the record; two before, the

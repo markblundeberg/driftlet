@@ -1007,6 +1007,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   const nextV = new Float64Array(model.terminals.length), coarseI = new Float64Array(nextV.length);
   const coarseD = new Float64Array(nextV.length), coarseSupply = new Float64Array(nextV.length);
   const coarseTies = new Float64Array(sharedEntries(L).length);
+  // (the last accepted step's ties, at the step's start for the next: a probe of a tie's flux read inside a
+  // step, denseRecord; carried in from a stepped state this call's BDF2 history continues)
+  const tiesBefore = new Float64Array(coarseTies.length);
+  let tiesBeforeOk = false;
   const impulses = [];
   const project = stepNewton(model, opts, diagnostics);
   // (the first-form mode, preferAnchor (solveStep, below), comes in with the state's history: a chain of calls
@@ -2088,9 +2092,11 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
   }
   if (trace && stepChargeValid) { trace.prev.set(stepCharge); trace.havePrev = true; }
-  // (record times inside a step read from its interpolant, denseRecord: promise: false's trace of
-  // terminals under adaptive steps; a probe reads a state, and is landed on)
-  const denseTrace = !!trace && !promised && !fixed && !trace.probe;
+  // (record times inside a step read from its interpolant, denseRecord: promise: false's trace under
+  // adaptive steps, its terminals and its probes, which read the step's interpolated state)
+  const denseTrace = !!trace && !promised && !fixed;
+  if (denseTrace && coarseTies.length && dtLast > 0 && state?.ties instanceof Float64Array && state.ties.length === coarseTies.length && state.ties.every(Number.isFinite)) { tiesBefore.set(state.ties); tiesBeforeOk = true; }
+  const denseState = denseTrace && trace.probe ? { u: new Float64Array(L.n), uLo: new Float64Array(L.n), ties: new Float64Array(coarseTies.length) } : null;
   // each accepted step's charge by its time formula (below), every step: the next call's ΔQ_prev
   function bookCharge(h, q) {
     const a = (1 + 2 * q) / (1 + q), b = (q * q) / (1 + q);
@@ -2247,6 +2253,17 @@ function attemptRun(model, state, drive, options, control, leases) {
       trace.V[k].push(ts >= 0 ? ((w0 ? w0 * (candidate.u[ts] + candidate.uLo[ts]) : 0) + w1 * (older.u[ts] + older.uLo[ts]) + w2 * (old.u[ts] + old.uLo[ts])) * model.VT : unscaled(trace.denseV[k], model.VT));
       trace.current[k].push(q > 0 ? -dqPrev * ((2 * s - h) / (hp * (hp + h))) + dq * ((2 * s + hp) / (h * (h + hp))) : dq / h);
       trace.passed[k].push(trace.passedBefore[k] + (q > 0 ? -dqPrev * w0 + dq * w2 : (dq * s) / h));
+    }
+    if (denseState) {
+      // (a probe reads the step's interpolated state: its unknowns on the same weights, the drive at the
+      // time, and each face tie's flux, a step's rate as the current is, on the line from the step before's
+      // to the step's own (its own alone at a BE step, or where none came before: constant over it, as a
+      // BE step's current))
+      const { u, uLo, ties } = denseState;
+      for (let r = 0; r < L.n; r++) u[r] = (w0 ? w0 * (candidate.u[r] + candidate.uLo[r]) : 0) + w1 * (older.u[r] + older.uLo[r]) + w2 * (old.u[r] + old.uLo[r]);
+      uLo.fill(0);
+      for (let j = 0; j < ties.length; j++) ties[j] = q > 0 && tiesBeforeOk ? tiesBefore[j] + ((coarseTies[j] - tiesBefore[j]) * s) / h : coarseTies[j];
+      trace.samples.push(trace.probe({ modelKey: model.key, u, uLo, driveSample: Float64Array.from(trace.denseV), time: at, status: 'stepped', ...(ties.length && { ties }) }));
     }
     diagnostics.denseRecords = (diagnostics.denseRecords ?? 0) + 1;
   }
@@ -2993,6 +3010,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (stepWatch.ends) stepWatch.ends.push(end);
     const readsBefore = diagnostics.landingReadings ?? 0;
     if (recorded) record(h, qStep, denseTrace, hBefore);
+    if (denseState) { tiesBefore.set(coarseTies); tiesBeforeOk = true; }
     bookCharge(h, qStep);
     // (a breakpoint a hair before the call's end or a landing: the reading there follows a sliver step, and
     // its resolution, which the promise counts in the scale, is that sliver's, far coarser than a step's

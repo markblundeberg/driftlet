@@ -1609,7 +1609,10 @@ Notes:
   measured of it.)
 - **`promise: false`** is per-step control at `rtol`, with no error estimate and no claim beyond
   each step's own: fewer steps, for a page's animation. A record time inside a step is read from
-  the step's interpolant rather than landed on.
+  the step's interpolant rather than landed on, its probes too: they read the step's interpolated
+  state (its unknowns on BDF2's quadratic through the last three states, a BE step's line; the drive
+  at the time; a face tie's flux, a rate as the current is, on the line between the step before's and
+  the step's own).
 - **`budgetMs`, for a frame.** A finite budget is checked between attempts, including rejected
   steps. The first attempt runs whole, even at `budgetMs: 0`. When the budget is spent, the call
   returns `ok: true, done: false`, the state and trace to there, and warning `advance.budget`.

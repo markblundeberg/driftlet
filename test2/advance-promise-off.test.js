@@ -206,6 +206,79 @@ test('promise: false on the axon: a V that is an unknown is read from the quadra
   assert.ok(worst <= 1e-12, `V ${worst} V from the interpolant`);
 });
 
+// record.probes under promise: false read the step's interpolated state, as the terminals' V does (before,
+// a probe landed on every record time: a diffusion cell recorded 1000 times took 1023 steps with one probe
+// against 78 without, demo-f8's finding 3). The axon of the test above, probed at a node inside it: its φ
+// and a gate's fraction, unknowns both, are the quadratic through the three states (the line at a BE
+// step), and its K⁺ concentration the exponential of its level's, c = e^ζ; and the steps are the
+// unprobed call's. (The steps after each of the pulse's jumps are left out, as above.)
+test('promise: false reads record.probes from the step\'s interpolated state: its φ, c and a gate between the steps, and the steps the unprobed call\'s', () => {
+  const dev = compileFacade(axonDef({ mirrored: false })), rest = dev.solve(), jumps = [1e-3, 2e-3];
+  const g = rest.region.lastIndexOf(rest.region.at(-1)) - 5, x = rest.x[g];
+  const probes = [{ x, quantity: 'phi' }, { x, species: 'K+' }, { interface: 'out|in', gate: 'n' }];
+  const call = (o) => dev.advance({ from: rest, by: 15e-3, I: { right: pulse({ start: 1e-3, width: 1e-3, amplitude: units.uAperCm2(20) }) }, promise: false, ...o });
+  const [bare, ends] = watched(() => call({})), [off, offEnds] = watched(() => call({ record: { every: 0.05e-3, probes } }));
+  const [atEnds] = watched(() => call({ record: { times: ends, probes } }));
+  for (const r of [bare, off, atEnds]) assert.ok(r.ok, r.reason);
+  assert.ok(same(offEnds, ends), `${offEnds.length} steps against ${ends.length}`);
+  assert.ok(off.diagnostics.denseRecords > 250, `${off.diagnostics.denseRecords} record times read inside a step`);
+  const bdf2 = bdf2Where(ends, 0, jumps), [phiE, cE, nE] = atEnds.trace.probes, [phiD, cD, nD] = off.trace.probes;
+  // (y(j): the value at step end j; y(−1) the start's, each trace's row 0)
+  const at = (arr, f = (v) => v) => (j) => f(arr[j + 1]);
+  let checked = 0, worst = [0, 0, 0];
+  off.trace.t.forEach((t, k) => {
+    if (k === 0) return;
+    const j = stepOf(ends, t), a = j > 0 ? ends[j - 1] : 0, p = j > 1 ? ends[j - 2] : 0;
+    if (ends[j] === t) { assert.ok(Object.is(phiD[k], phiE[j + 1]) && Object.is(cD[k], cE[j + 1]) && Object.is(nD[k], nE[j + 1]), `t = ${t}: the step end's readings`); return; }
+    if (j < 1 || jumps.includes(a) || (bdf2(j) && (j < 2 || jumps.includes(p)))) return;
+    checked++;
+    const f = interpolant(ends, 0, j, bdf2);
+    worst = [Math.abs(phiD[k] - f(t, at(phiE)).value), Math.abs(cD[k] / Math.exp(f(t, at(cE, Math.log)).value) - 1), Math.abs(nD[k] - f(t, at(nE)).value)].map((d, q) => Math.max(d, worst[q]));
+  });
+  assert.ok(checked > 250, `${checked} record times checked`);
+  assert.ok(worst[0] <= 1e-12 && worst[1] <= 1e-12 && worst[2] <= 1e-12, `φ ${worst[0]} V, c ${worst[1]} relative, n ${worst[2]} from the interpolant`);
+});
+
+// A face tie's flux read inside a step (a probe { interface, flux } of a species tied across a Donnan face):
+// a step's rate, as the current is, read on the line from the step before's to the step's own (its own alone
+// at a BE step). Two strictly neutral NaCl solutions of different materials and a 10 mV ramp at the right
+// (donnan.test's Ohm's-law device): the probe inside each step against that line through the same call's
+// readings at its step ends, a held level the drive's at its time; and the steps the unprobed call's.
+test('promise: false reads a face tie\'s flux inside a step on the line between the steps\' own, and a held level at the drive\'s time', () => {
+  const T = 298.15, salt = [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }];
+  const nacl = (c) => ({ bath: { c: { 'Na+': c, 'Cl-': c }, reference: 'Cl-' }, V: 0 });
+  const dev = compileFacade({
+    T, species: salt,
+    materials: { w1: { epsr: 0, species: { 'Na+': { D: 1.33e-9, mu0: 0 }, 'Cl-': { D: 2.03e-9, mu0: 0 } } }, w2: { epsr: 0, species: { 'Na+': { D: 0.5e-9, mu0: 3000 }, 'Cl-': { D: 2.03e-9, mu0: 0 } } } },
+    regions: [{ name: 'one', material: 'w1', length: 1e-6 }, { name: 'two', material: 'w2', length: 1e-6 }],
+    contacts: { left: nacl(10), right: nacl(10 * Math.exp(-3000 / (2 * 8.314462618 * T))) },
+    grid: { hmin: 2e-9, hmax: 50e-9 },
+  });
+  const rest = dev.solve();
+  assert.equal(rest.ok, true, rest.reason);
+  const probes = [{ interface: 'one|two', flux: 'Na+' }, { x: 2e-6, species: 'Cl-', quantity: 'V' }], ramp = { t: [0, 2e-4], values: [0, 0.01] };
+  const call = (o) => dev.advance({ from: rest, by: 2e-4, V: { right: ramp }, promise: false, ...o });
+  const [bare, ends] = watched(() => call({})), [off, offEnds] = watched(() => call({ record: { every: 2e-6, probes } }));
+  const [atEnds] = watched(() => call({ record: { times: ends, probes } }));
+  for (const r of [bare, off, atEnds]) assert.ok(r.ok, r.reason);
+  assert.ok(same(offEnds, ends), `${offEnds.length} steps against ${ends.length}`);
+  const bdf2 = bdf2Where(ends, 0, [0]), J = atEnds.trace.probes[0], D = off.trace.probes[0], scale = Math.max(...J.map(Math.abs));
+  let checked = 0, worst = 0, held = 0;
+  off.trace.t.forEach((t, k) => {
+    if (k === 0) return;
+    // (the right bath's Cl⁻, its reference: its voltage the drive's at the time)
+    held = Math.max(held, Math.abs(off.trace.probes[1][k] - (0.01 * t) / 2e-4));
+    const j = stepOf(ends, t);
+    if (ends[j] === t || j < 1) return;
+    const a = ends[j - 1], h = ends[j] - a, line = bdf2(j) ? J[j] + ((J[j + 1] - J[j]) * (t - a)) / h : J[j + 1];
+    checked++;
+    worst = Math.max(worst, Math.abs(D[k] - line));
+  });
+  assert.ok(checked > 50 && scale > 0, `${checked} record times checked`);
+  assert.ok(worst <= 1e-12 * scale, `the tie's flux ${worst} from the line, ${scale} at most`);
+  assert.ok(held <= 1e-15, `the held Cl⁻ voltage ${held} V from the drive`);
+});
+
 test('promise: false\'s tier on the Fe CV: per-step control at rtol, read between its steps, within 1.0e-3 of the peak of the promised trace', () => {
   // What it measures (not a bar the record spacing holds up: the steps are the unrecorded call's, 493 for the
   // cycle at rtol 1e-3): the trace recorded every mV within 2.34e-2 A/m² of the promised one, 1.03e-3 of the
