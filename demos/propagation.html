@@ -298,6 +298,8 @@ function draw() {
 let last, looping = false;
 function frame(now = performance.now()) {
   try {
+    if (edited) applyEdit();
+    if (stopped) return void (looping = false);
     const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
     last = now;
     const t = state.time, perSecond = +els.pace.value;
@@ -334,18 +336,26 @@ try {
 }
 
 // The stimulus is a control of each frame's call; the axon itself is new hardware, an edit of the
-// device, the state carried over to it.
+// device, the state carried over to it: once a frame however many input events a drag makes
+// (an edit and a carry take some 150 ms here), or at once when the animation is paused.
+let edited = false;
+function applyEdit() {
+  edited = false;
+  try {
+    const p = params();
+    dev = dev.edit({ T: p.T, 'ports/membrane': membrane(p), 'ports/stim': pipette(p) });
+    state = dev.carry(state);
+  } catch (e) {
+    noAnswer(e);
+    stopped = true;
+  }
+}
 els.period.addEventListener('input', showControls);
 for (const id of ['radius', 'temp', 'na']) {
   els[id].addEventListener('input', () => {
-    try {
-      const p = showControls();
-      dev = dev.edit({ T: p.T, 'ports/membrane': membrane(p), 'ports/stim': pipette(p) });
-      state = dev.carry(state);
-    } catch (e) {
-      noAnswer(e);
-      stopped = true;
-    }
+    showControls();
+    edited = true;
+    if (!looping) applyEdit();
   });
 }
 showCode();
