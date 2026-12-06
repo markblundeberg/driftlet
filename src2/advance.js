@@ -571,6 +571,7 @@
 // moves a state's clock near zero, its history with it, where a short duration is represented. For
 // to and record's explicit times the caller passes absolute numbers, already rounded by JavaScript.
 // Each interval owns its work arrays.
+import { excursions } from './excursion.js';
 import { told, namedError, named, nodeWords } from './names.js';
 import { optionsProblem as unknownOption } from './options.js';
 import { atCall, fillControls } from './carry.js';
@@ -620,6 +621,29 @@ const AMOUNT_FLOOR = 1e-30;
 // terminal's V̂, which tracks the source to I·R and moves with the device through a jump), and the ground,
 // last, where none is.
 // → Uint8Array(terminals + 1), 1 where it counts.
+// chargeNoise's worst terminal (advance's Milne floor, below): over the Gauss and neutrality rows, in row
+// order (chargeRows), each row's rounding of its charge, weighted by the terminal's λ where it has a
+// reading (lambdaOf(t), else null: every row unweighted). The unweighted sum is the same for every terminal
+// without a reading, so it's made once. (A sweep of every row per terminal was O(rows × terminals) a step,
+// myelin's 162 ports: 2.0/speed-b; the same sums, test2/excursion.test.js.)
+export function chargeWorst(nT, chargeRows, lambdaOf, cs, os, F, a, b) {
+  let worst = 0, plain = NaN;
+  for (let t = 0; t < nT; t++) {
+    const lam = lambdaOf(t);
+    if (!lam && !Number.isNaN(plain)) { worst = Math.max(worst, plain); continue; }
+    let v = 0;
+    for (let q = 0; q < chargeRows.length; q++) {
+      const r = chargeRows[q], w = lam ? Math.abs(lam[r]) : 1;
+      if (w) v += w * (16 * Number.EPSILON * (a * (cs[r] + os[r]) + 2 * b * os[r]) + 2 * (a + b) * Math.abs(F[r]));
+    }
+    if (!lam) plain = v;
+    worst = Math.max(worst, v);
+  }
+  return worst;
+}
+// The Gauss and neutrality rows, in order (chargeWorst's)
+export const chargeRowsOf = (L) => Int32Array.from(L.rowKind.flatMap((kind, r) => (kind === 'gauss' || kind === 'neutrality' ? [r] : [])));
+
 export function excursionRefs(model) {
   const L = model.layout, kinds = model.drive().terminalKinds ?? [];
   const nT = L.terminalSlot.length, source = (t) => kinds[t] === 'V' || kinds[t] === 'R', none = !L.terminalSlot.some((_, t) => source(t));
@@ -1253,26 +1277,10 @@ function attemptRun(model, state, drive, options, control, leases) {
     for (let r = 0; r < L.n; r++) potFrom[r] = old.u[r] + old.uLo[r];
     for (let t = 0; t < nRef; t++) refFrom[t] = termV(old, t);
   }
-  const moved = (p, r, t) => Math.abs((p.u[r] + p.uLo[r] - potFrom[r]) - L.gauge[r] * (termV(p, t) - refFrom[t]));
-  const excursionTo = (p) => {
-    for (let r = 0; r < L.n; r++) {
-      if (!potRow[r]) continue;
-      let least = Infinity;
-      for (let t = 0; t < nRef; t++) {
-        const k = r * nRef + t;
-        if (!(t < nT && unknownV(t) && L.terminalSlot[t] === r)) potMostT[k] = Math.max(potMostT[k], moved(p, r, t));
-        if (counts[t]) least = Math.min(least, potMostT[k]);
-      }
-      potMost[r] = least;
-    }
-  };
+  // (each sample's largest motions, by class of reference: excursion.js)
+  const tracker = excursions({ n: L.n, nT, gauge: L.gauge, potRow, counts, slotOf: (t) => L.terminalSlot[t], termV, potFrom, refFrom, potMostT, potMost, carried: !!ex });
+  const excursionTo = tracker.to, mostWith = tracker.mostWith, mostAt = tracker.prepare, columnsOut = tracker.columnsOut;
   excursionTo(old);
-  // (with a trial b's own motion: a step's check)
-  const mostWith = (r, b) => {
-    let least = Infinity;
-    for (let t = 0; t < nRef; t++) if (counts[t]) least = Math.min(least, Math.max(potMostT[r * nRef + t], moved(b, r, t)));
-    return least;
-  };
   // each potential's weight now, and with a trial b's own excursion (a step's check)
   const weightOf = (r, b) => Math.max(levelW[r], (b ? mostWith(r, b) : potMost[r]) / EXCURSION);
   const potTol = (r) => (opts.rtol + opts.atol) * weightOf(r);
@@ -1758,6 +1766,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   function statesError(a, b, c, e = null) {
     errorWhere = '';
     floorLimited = false;
+    mostAt(b); // (b's motions read afresh: a trial sample is reused)
     if (e) linearChanges(b, e, dStore); else changes(a, b, dStore, dPlate);
     let error = 0;
     for (let r = 0; r < L.n; r++) {
@@ -1953,21 +1962,11 @@ function attemptRun(model, state, drive, options, control, leases) {
   // rows where the weighted is ~1e-16: at rtol 1e-5 it set every step and the error stopped falling with
   // rtol, its zero crossing 8.8× its scale; the terminal's own terms alone, 1e-23, and the steps collapsed
   // on a reverse diode's first femtoseconds and a step's picoseconds: 2.0/milne-cv5)
+  const chargeRows = chargeRowsOf(L);
   function chargeNoise(h, useOlder) {
     const q = useOlder ? h / dtLast : 0, a = 1 + q / (1 + q), b = q * (q / (1 + q));
-    const cs = candidate.ws.scale, os = old.ws.scale, F = candidate.ws.F;
-    let worst = 0;
-    for (let t = 0; t < nT; t++) {
-      const lam = sc.state.ok && sc.held[t] ? sc.lambda[t] : null;
-      let v = 0;
-      for (let r = 0; r < L.n; r++) {
-        if (L.rowKind[r] !== 'gauss' && L.rowKind[r] !== 'neutrality') continue;
-        const w = lam ? Math.abs(lam[r]) : 1;
-        if (w) v += w * (16 * Number.EPSILON * (a * (cs[r] + os[r]) + 2 * b * os[r]) + 2 * (a + b) * Math.abs(F[r]));
-      }
-      worst = Math.max(worst, v);
-    }
-    return eqn.chargeNoise + worst;
+    const lambdaOf = (t) => (sc.state.ok && sc.held[t] ? sc.lambda[t] : null);
+    return eqn.chargeNoise + chargeWorst(nT, chargeRows, lambdaOf, candidate.ws.scale, old.ws.scale, candidate.ws.F, a, b);
   }
   // BDF2's committed coefficient for a step of h after h1: Δ = c·S‴, c = L(q)·h³ + (b/a)·c₋₁ (below)
   function committedNext(h, h1) {
@@ -3351,7 +3350,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       ...(impulses.length && { impulses }),
       ...(budgetStop && rejecting > 0 && { stepRetry: { next: step, cap: maxStep, rejected: rejecting,
         problem: diagnostics.lastRejection, open, anchorMissed, settings: retrySettings() } }),
-      carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, excursion: { from: Float64Array.from(potFrom), refs: Float64Array.from(refFrom), most: Float64Array.from(potMostT) }, ...(floored.includes(1) && { floored: Uint8Array.from(floored) }), ...(control.cap && { capped: true }) },
+      carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, excursion: { from: Float64Array.from(potFrom), refs: Float64Array.from(refFrom), most: Float64Array.from(columnsOut()) }, ...(floored.includes(1) && { floored: Uint8Array.from(floored) }), ...(control.cap && { capped: true }) },
       // (a call of no duration that jumped: no step behind its state, and the steps after it take Gauss's
       // stable form, as a call's own steps from its jump would. Without it the next call's first steps met
       // the ordinary rows' rounding: cell 8 at rtol 1e-10 by 0 then to 10 ps, its first step's error ratio
