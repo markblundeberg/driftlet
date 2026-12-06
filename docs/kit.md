@@ -802,7 +802,9 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   fails, a cold solve at the whole drive.
 - **`edit(patch)`** is a hardware change, as `dev.edit(patch)` takes it ('/'-paths by name,
   `{ 'regions/n/length': 2e-6 }`): the edited device, the last good state carried to it and solved
-  at the drive.
+  at the drive. Between transient frames (the last result an `advance()` frame's, not steady) with no
+  `set()` alongside, the carried state itself, its clock kept, so the next frame continues the
+  transient on the edited device (a battery mid-discharge keeps its lithium).
 - **`define(def)`** is a new definition, compiled and solved cold at its own drive.
 - **`advance(opts)`** is one frame of a transient from the last result, with the live device's
   `budgetMs` and `promise` unless `opts` gives its own. Where the budget stopped it the result has

@@ -87,6 +87,9 @@ the field, a tunnelling estimate) is a model on top of it: label it as one.
 - **One uniform temperature**, and no optics beyond Beer–Lambert absorption.
 - **Heavy doping**: dopants are fully ionised fixed charge, with no band-gap narrowing (give a
   heavily doped layer's band data yourself; Fermi–Dirac statistics are there).
+- **Ideal solutions have no ceiling**: no solubility, salt film or passivation, and ideal activities
+  unless a material says otherwise (`debye-huckel`, `lattice`). Past 5 mol/L of solutes a result
+  warns (`statistics.concentrated`); a slider that drives a surface there needs a smaller range.
 - **No fitting**: it solves forward problems.
 
 **Not built in 2.0.0, and refused by name if asked for**: a face between two conductors (for a

@@ -80,7 +80,9 @@
 // model's or region's worst node, in the warnings' one form ({ code, message, where }, the verbs'
 // channel, names.js naming them): Debye–Hückel past its range (code 'statistics.debye-huckel':
 // lnGamma, kappaA, ionic (mol/m³); severity max(|ln γ|, κa)), ideal electrons or holes past
-// DEGENERATE ('statistics.degenerate': species, ratio c/c_ref = severity), each face side whose
+// DEGENERATE ('statistics.degenerate': species, ratio c/c_ref = severity), each solution region whose
+// ideal solutes sum past CONCENTRATED at some node ('statistics.concentrated': total (mol/m³), species
+// { name: c } at that node; severity total/CONCENTRATED), each face side whose
 // layer the grid doesn't resolve ('grid.debye': face, side, edgeCell, debye, resolution = severity),
 // and each Maxwell–Stefan region whose compression has moved ('mixture.compression': compression =
 // ε, severity |ε|; compressed, below).
@@ -250,6 +252,59 @@ function idealCarriers(model) {
   return carrierCache.get(model);
 }
 
+// An ideal solution past where it means anything (fable-landing F2: copper held at 0.6 V in KCl came
+// back at 82 mol/L of Cu²⁺ at its surface, every check ok). Ideal statistics, c = c_ref·e^ζ, has no
+// ceiling; a real solution has one. Each node of a solution (a material with no band carrier, no
+// conductor and no Maxwell–Stefan closure, whose own Σv̄c = 1 bounds it) whose ideal solutes sum past
+// CONCENTRATED, 5 mol/L: there hydrated ions about 0.7 nm across fill the space (Bikerman's packing,
+// 1/(N_A a³) = 4.8 mol/L), each solute has about 11 waters (55.5 mol/L of them), fewer than its first
+// two hydration shells, and the common salts have saturated (KCl 4.6, NaCl 6.1 mol/L at 25 °C, from
+// handbook memory). It is a ceiling, not an accuracy bar: an ideal ion's activity is off by tens of
+// mV from about 0.1 mol/L (Debye–Hückel, conditions' debye-huckel caution, measures that). A resolved
+// double layer past the packing is the same failure (Gouy–Chapman's crowding; a lattice gas has the
+// ceiling). Warned, in region words, at each region's worst node ('statistics.concentrated': total
+// (mol/m³), the species at that node, severity total/CONCENTRATED).
+export const CONCENTRATED = 5000;
+const soluteCache = new WeakMap();
+function idealSolutes(model) {
+  if (!soluteCache.has(model)) {
+    const { regions, materials, grid } = model.spec, byNode = new Map();
+    for (const st of model.layout.stores) {
+      if (!(st.law.name === 'ideal' && st.of === 'species' && st.species >= 0 && st.box >= 0 && st.measure > 0 && !st.isotherm)) continue;
+      const mat = materials[regions[grid.nodeRegion[st.box]].material];
+      if (mat.conductor || mat.ms || (mat.band && Object.values(mat.band).some(Boolean))) continue;
+      if (!byNode.has(st.box)) byNode.set(st.box, []);
+      byNode.get(st.box).push(st);
+    }
+    soluteCache.set(model, byNode.size ? { byNode, ws: null } : null);
+  }
+  return soluteCache.get(model);
+}
+function concentrated(model, u, uLo, Vhat) {
+  const at = idealSolutes(model);
+  if (!at) return [];
+  at.ws ??= workspace(model);
+  evaluateState(model, u, uLo, Vhat, at.ws);
+  const { grid, species } = model.spec, worst = new Map();
+  for (const [g, stores] of at.byNode) {
+    let total = 0;
+    for (const st of stores) total += at.ws.amount[st.index] / st.measure;
+    if (!(total > CONCENTRATED)) continue;
+    const r = grid.nodeRegion[g], prev = worst.get(r);
+    if (!prev || total > prev.total) worst.set(r, { g, total, stores });
+  }
+  const out = [];
+  for (const [r, { g, total, stores }] of worst) {
+    const each = stores.map((st) => [species[st.species].name, at.ws.amount[st.index] / st.measure]).sort((a, b) => b[1] - a[1]);
+    const M = (c) => (c / 1000).toPrecision(3);
+    out.push({
+      code: 'statistics.concentrated', where: nodeWords(model.spec, g), record: `region:${r}`, node: g, x: grid.x[g], total, species: Object.fromEntries(each), severity: total / CONCENTRATED,
+      message: `region:${r}: its ideal solutes sum to ${M(total)} mol/L at x = ${grid.x[g].toExponential(4)} m (${each.filter(([, c]) => c > 0.01 * total).map(([n, c]) => `${n} ${M(c)}`).join(', ')}), past ${CONCENTRATED / 1000} mol/L, where an ideal solution means nothing: hydrated ions about 0.7 nm across fill the space there (1/(N_A a³) = 4.8 mol/L), each solute has about 11 waters, and the common salts have saturated. A real solution would form a salt film or passivate, or its activities move far from ideal; the state solves the model, but the model no longer describes the solution: a smaller drive, or ask whether this state is physical`,
+    });
+  }
+  return out;
+}
+
 export function cautions(model, u, uLo, Vhat) {
   const out = [], acc = new Float64Array(2), worst = new Map(); // record → its worst node's
   const { grid, regions, species } = model.spec, deg = new Map();
@@ -280,6 +335,7 @@ export function cautions(model, u, uLo, Vhat) {
       message: `${where(model, d)}: Debye–Hückel past its range at an ionic strength of ${(at.ionic / 1000).toPrecision(4)} M (the worst node of its model): |ln γ| up to ${at.lnGamma.toPrecision(3)} and κa ${at.kappaA.toPrecision(3)}, where the law asks both ≤ 1 (a first-order theory, its cloud outside a: conditions.js). The state solves the law, but the law no longer describes the solution`,
     });
   }
+  for (const w of concentrated(model, u, uLo, Vhat)) out.push(w);
   for (const w of compressed(model, u, uLo)) out.push(w);
   for (const w of unresolved(model, u, uLo, Vhat)) out.push(w);
   // (in the definition's names, as every verb's are: names.js)
