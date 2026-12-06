@@ -41,9 +41,26 @@ export function terminalCuts(model, replaced = new Set()) {
   if (left < 0) return [];
   const lo = span[left][1], hi = span[1 - left][0];
   const out = [];
+  // (each terminal's ends, weights and cut candidates are the layout's: kept on it, with what a cut
+  // reads, below, for every call that reads a cut there, whichever rows its laws take)
+  let kept = layoutCuts.get(L);
+  if (!kept) layoutCuts.set(L, (kept = new Map()));
   model.terminals.forEach((_, t) => {
     const ts = L.terminalSlot[t];
     if (ts < 0 || replaced.has(ts) || hi - lo < 2) return;
+    if (!kept.has(t)) kept.set(t, layoutCut(t, ts));
+    const { ends, weight, all, byCut, atCut } = kept.get(t);
+    // A conservation law has removed its original balance. Adding that balance
+    // to the terminal row can cancel the only independent current equation.
+    // If no conserved combination involves this terminal, the missing balances
+    // already follow from the other balances alone and cannot cancel its row.
+    const involved = replaced.size && model.drive().conserved.some((law) => law.some(([s]) => s === model.facts.ns + t));
+    const removed = involved ? [...replaced] : [];
+    const cuts = all.filter((cut) => !removed.some((r) => weight(r, nodeOf(r), cut) !== 0));
+    if (cuts.length) out.push({ t, ts, cuts, ends, weight, nodeOf, byCut, atCut });
+  });
+  return out;
+  function layoutCut(t, ts) {
     // each channel's ends as (row, ν, node), the side test per cut g: t's side is node ≤ g (t at the
     // left end) or node > g (the right)
     const ends = L.channels.map((c) => c.ends.map((e) => ({ row: e.row, nu: e.nu, node: e.row === ts ? -1 : nodeOf(e.row) })));
@@ -57,18 +74,13 @@ export function terminalCuts(model, replaced = new Set()) {
       if (folded.has(row)) return residual ? folded.get(row) : 0;
       return L.rowKind[row] === 'balance' && onSide(node, g) ? L.gauge[row] : 0;
     };
-    // A conservation law has removed its original balance. Adding that balance
-    // to the terminal row can cancel the only independent current equation.
-    // If no conserved combination involves this terminal, the missing balances
-    // already follow from the other balances alone and cannot cancel its row.
-    const involved = replaced.size && model.drive().conserved.some((law) => law.some(([s]) => s === model.facts.ns + t));
-    const removed = involved ? [...replaced] : [];
-    const cuts = Array.from({ length: hi - lo - 1 }, (_, k) => lo + 1 + k)
-      .filter((cut) => !removed.some((r) => weight(r, nodeOf(r), cut) !== 0));
-    if (cuts.length) out.push({ t, ts, cuts, ends, weight, nodeOf });
-  });
-  return out;
+    // (byCut: each candidate's crossing channels, made at a first choice, crossingsOf; atCut: what a
+    // chosen cut reads, chooseCuts)
+    const all = Array.from({ length: hi - lo - 1 }, (_, k) => lo + 1 + k);
+    return { ends, weight, all, byCut: { all, lists: null }, atCut: new Map() };
+  }
 }
+const layoutCuts = new WeakMap();
 
 // The conductance of each channel to the levels and φ̂ it reads (its rate's rounding scale per RT):
 // Σ |slope·w| over its inputs' terms on a level, φ̂ or V slot, in the inputs' order. The terms are the
@@ -100,16 +112,17 @@ function conductances(L, ws) {
   return g;
 }
 
-// Each candidate cut's crossing channels, those with a net weight there: per cut (info.cuts' order) the
+// Each candidate cut's crossing channels, those with a net weight there: per cut (cuts' order, ascending) the
 // channel indices, ascending, and their weights. A channel's net weight changes with the cut only where
 // the cut passes one of its ends' nodes (a balance row's side test, node ≤ g or node > g, flips between
 // g = node − 1 and g = node; every other row's weight is the cut's alone), so it is evaluated once per
 // stretch of cuts between its ends' nodes, by the same sum: each cut's list is the one a sweep of every
 // channel at that cut would make, entry for entry, in O(channels + crossings) where the sweep took
 // O(cuts × channels), the most of a one-step advance call on a 501-node device (2.0/speed-a). It depends
-// on the layout alone, so it is kept on the terminal's info (the model's, in step-equation's symbolic part).
-function crossingsOf(L, info) {
-  const n = L.n, cuts = info.cuts, nc = cuts.length;
+// on the layout alone, so it is made over every candidate the terminal has and kept per layout
+// (terminalCuts' layoutCut): each steady run and each step equation reads a cut there.
+function crossingsOf(L, info, cuts) {
+  const n = L.n, nc = cuts.length;
   const js = cuts.map(() => []), ws = cuts.map(() => []);
   const firstAtLeast = (g) => { let lo = 0, hi = nc; while (lo < hi) { const m = (lo + hi) >> 1; if (cuts[m] < g) lo = m + 1; else hi = m; } return lo; };
   const net = (ends, cut) => { let w = 0; for (const e of ends) w -= e.nu * info.weight(e.row, e.node, cut); return w; };
@@ -135,7 +148,11 @@ export function chooseCuts(model, terminals, ws, rowBase) {
   if (!terminals.length) return [];
   const g = conductances(L, ws);
   return terminals.map((info, k) => {
-    const crossing = (info.crossing ??= crossingsOf(L, info));
+    // (each candidate's list, made over every candidate the terminal has, once per layout, and read at
+    // this call's)
+    const kept = info.byCut;
+    if (!kept.lists) kept.lists = new Map(crossingsOf(L, info, kept.all).map((list, i) => [kept.all[i], list]));
+    const crossing = (info.crossing ??= info.cuts.map((cut) => kept.lists.get(cut)));
     let best = -1, bestAt = -1, bestScale = Infinity;
     for (let i = 0; i < info.cuts.length; i++) {
       const { js, ws: w } = crossing[i];
@@ -144,7 +161,7 @@ export function chooseCuts(model, terminals, ws, rowBase) {
       if (scale < bestScale) { bestScale = scale; best = info.cuts[i]; bestAt = i; }
     }
     // (what a cut reads, its rows' weights and its channels, is the layout's at that cut: kept per cut)
-    const atCut = (info.atCut ??= new Map());
+    const atCut = info.atCut;
     let read = atCut.get(best);
     if (!read) {
       const nodeOfRow = (r) => (r === info.ts ? -1 : info.nodeOf(r));
