@@ -91,6 +91,13 @@ for live demos.
 - Particle cartoons consistent with the model (`particles()` in the kit): dots drawn as a
   sample of a solution's concentrations, hopping at its one-way rates, so their density and net
   crossings agree with the fields at any step.
+- Where the power goes (2.0's kit, `dissipation(r)`): the second law's book of a steady state,
+  check()'s power item, split by mechanism (each species' transport, each reaction, each face's
+  transfer) and place, and along x as W/m³ beside the band diagram, the parts summing to the total;
+  validated against I²R in four resistors (a spherical shell's box by box), i·η at a Butler–Volmer
+  face, a supported couple's concentration overpotential and an ideal-diode solar cell
+  (test2/dissipation.test.js), and drawn on the solar cell demo. Not yet: a transient's book (each
+  store's dF/dt and the time scheme's remainder).
 
 ## Next
 
