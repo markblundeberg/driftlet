@@ -108,9 +108,11 @@ export const resetAssemblyWork = () => { assemblyWork.evaluations = 0; assemblyW
 // channel's and store's inputs (their drive and slot terms), each channel's ends, each store's rows,
 // and the J and Jr stencils' scatters. The arithmetic is the records' own, term for term and in the
 // same order (addTerm's, inlined as term below), so an evaluation is the same to the bit; what goes
-// is the walk through objects. An input's constant is read from its record at each evaluation
-// (steady's charge homotopy scales it in place; the light homotopy scales a channel's params, read by
-// reference).
+// is the walk through objects. An input's constant is the kernel's copy, K.constant (read from 17,508
+// input objects at every evaluation it was half of evaluateLaws' time on junction: 2.0/speed-b); the one
+// writer in place, steady's charge homotopy, calls inputConstantsChanged after each change, which copies
+// them again, and test2/guards.test.js holds every write of an input's constant to that. (The light
+// homotopy scales a channel's params, read by reference.)
 const kernels = new WeakMap();
 function kernelOf(L) {
   let K = kernels.get(L);
@@ -126,7 +128,7 @@ function kernelOf(L) {
   K = {
     records: records.length, law: records.map((r) => r.law), params: records.map((r) => r.params),
     store: Uint8Array.from(records, (_, k) => Number(k >= lawful.length)), index: Int32Array.from(records, (r) => r.index),
-    offset: Int32Array.from(records, (r) => r.offset), inStart: starts(records.map((r) => r.inputs)), input: inputs,
+    offset: Int32Array.from(records, (r) => r.offset), inStart: starts(records.map((r) => r.inputs)), input: inputs, constant: Float64Array.from(inputs, (x) => x.constant),
     dStart: starts(drives), dT: flat(drives, ([t]) => t, Int32Array), dW: flat(drives, ([, w]) => w, Float64Array),
     sStart: starts(slots), sS: flat(slots, ([q]) => q, Int32Array), sW: flat(slots, ([, w]) => w, Float64Array),
     channels: L.channels.length, cSlot: Int32Array.from(L.channels, (c) => c.slot), cIndex: Int32Array.from(L.channels, (c) => c.index),
@@ -138,6 +140,13 @@ function kernelOf(L) {
   };
   kernels.set(L, K);
   return K;
+}
+
+// An input's constant written in place (steady.js chargeHomotopy): the kernel's copy follows, whole.
+export function inputConstantsChanged(model) {
+  const K = kernels.get(model.layout);
+  if (!K) return;
+  for (let i = 0; i < K.input.length; i++) K.constant[i] = K.input[i].constant;
 }
 
 // The running two-word sum HE[0] + HE[1] of an input or a row, and addTerm (kernels/sum.js) on it,
@@ -163,12 +172,12 @@ function term(nu, x, xLo) {
 export function evaluateLaws(model, u, uLo, Vhat, ws) {
   assemblyWork.laws++;
   const K = kernelOf(model.layout), { slopes, slope, rate, amount, xs } = ws;
-  const { law, params, store, index, offset, inStart, input, dStart, dT, dW, sStart, sS, sW } = K;
+  const { law, params, store, index, offset, inStart, constant, dStart, dT, dW, sStart, sS, sW } = K;
   for (let r = 0; r < K.records; r++) {
     const i0 = inStart[r], m = inStart[r + 1] - i0, x = xs[m];
     for (let k = 0; k < m; k++) {
       const i = i0 + k;
-      HE[0] = input[i].constant; HE[1] = 0;
+      HE[0] = constant[i]; HE[1] = 0;
       for (let d = dStart[i]; d < dStart[i + 1]; d++) term(dW[d], Vhat[dT[d]], 0);
       for (let j = sStart[i]; j < sStart[i + 1]; j++) { const q = sS[j]; term(sW[j], u[q], uLo ? uLo[q] : 0); }
       x[k] = HE[0] + HE[1];

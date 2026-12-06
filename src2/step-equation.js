@@ -111,6 +111,34 @@ function storesOn(L, rows) {
   return out.sort((x, y) => x.index - y.index);
 }
 
+// Each store's row, index and sensitivity terms flat, per layout (a function of it alone, as assemble.js's
+// kernel): the residual's loops over L.stores walked each store's inputs and forms per evaluation, three-
+// quarters of residual's time on junction (2.0/speed-b). sRow, sIndex per store in L.stores' order; for the
+// stores booked on a solved row (0 ≤ row < n), in the same order, `on` their positions and each one's terms
+// (tStart), each term its slope index (offset + k) and its form's weight, input by input, slot by slot:
+// residual's own order, so its sums are the same to the bit.
+const storeTables = new WeakMap();
+function storeTable(L) {
+  let T = storeTables.get(L);
+  if (T) return T;
+  const on = [], slope = [], weight = [], tStart = [0];
+  L.stores.forEach((st, q) => {
+    if (st.row < 0 || st.row >= L.n) return;
+    on.push(q);
+    for (let k = 0; k < st.inputs.length; k++) {
+      const f = st.inputs[k].form;
+      for (let i = 0; i < f.slots.length; i++) { slope.push(st.offset + k); weight.push(f.weights[i]); }
+    }
+    tStart.push(slope.length);
+  });
+  T = {
+    sRow: Int32Array.from(L.stores, (st) => st.row), sIndex: Int32Array.from(L.stores, (st) => st.index),
+    on: Int32Array.from(on), tStart: Int32Array.from(tStart), tSlope: Int32Array.from(slope), tW: Float64Array.from(weight),
+  };
+  storeTables.set(L, T);
+  return T;
+}
+
 // The step equation's symbolic part, a function of the model alone: row kinds, the terminals' rows,
 // the closed clusters, and each form of the step's J with its compiled operator plan.
 // (each symbolic part built: a work counter, as assemble.js's and operator.js's are)
@@ -482,10 +510,11 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     compensation.fill(0);
     rowStorage.fill(0);
     storageGross.fill(0);
-    for (const st of L.stores) {
-      const row = st.row;
+    const { sRow, sIndex, on, tStart, tSlope, tW } = storeTable(L);
+    for (let q = 0; q < sRow.length; q++) {
+      const row = sRow[q];
       if (row < 0) continue;
-      const j = st.index, next = a * amount[j], past = b * previousAmount[j];
+      const j = sIndex[q], next = a * amount[j], past = b * previousAmount[j];
       rowStorage[row] += next - past;
       storageGross[row] += Math.abs(next) + Math.abs(past);
       amount[j] = next - past;
@@ -507,20 +536,14 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     }
     if (gaussIncrement) incrementGauss(gaussIncrement, x);
     if (anchoredGauss) incrementGauss(anchoredGauss, x);
-    for (const st of L.stores) {
-      if (st.row < 0 || st.row >= n) continue;
-      const r = st.row;
+    const slopes = ws.slopes;
+    for (let k = 0; k < on.length; k++) {
+      const q = on[k], r = sRow[q];
       acc[0] = F[r]; acc[1] = compensation[r];
-      const j = st.index;
       // Keep the storage increment's cancellation with F. The identities use it too.
-      addTerm(acc, 1, amount[j], 0);
+      addTerm(acc, 1, amount[sIndex[q]], 0);
       F[r] = acc[0]; compensation[r] = acc[1];
-      for (let k = 0; k < st.inputs.length; k++) {
-        const f = st.inputs[k].form;
-        for (let i = 0; i < f.slots.length; i++) {
-          sensitivity[r] += a * Math.abs(ws.slopes[st.offset + k] * f.weights[i]);
-        }
-      }
+      for (let t = tStart[k]; t < tStart[k + 1]; t++) sensitivity[r] += a * Math.abs(slopes[tSlope[t]] * tW[t]);
     }
     for (const { ts, storing } of terminalRows) {
       acc[0] = F[ts]; acc[1] = compensation[ts];
