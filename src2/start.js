@@ -260,7 +260,11 @@ function floatingVoltages(model, Vhat, options) {
         if (a1 !== a0) found.push(-a0 / (a1 - a0));
       }
     }
-    if (found.length && found.every((v) => Number.isFinite(v) && Math.abs(v - found[0]) <= 1e-6)) { out[t] = found[0]; any = true; }
+    // (and only where it moves the terminal from the held one's voltage, its start without: else the
+    // start is the same, and steady's retry without it would run Newton from it twice, a diode held at
+    // a current, whose contacts' levels both feed its carriers: bench2's 61 iterations came to 87)
+    const held = Vhat[kinds.findIndex((k) => k !== 'I')];
+    if (found.length && found.every((v) => Number.isFinite(v) && Math.abs(v - found[0]) <= 1e-6) && Math.abs(found[0] - held) > 1e-6) { out[t] = found[0]; any = true; }
   }
   return any ? out : null;
 }
