@@ -337,7 +337,8 @@ dissipative one, $`(\hat V_{\mathrm{src}} - \hat V)\,V_T/(RF)`$). Read at the co
 is the majority carriers' drift and diffusion cancelling (5e10 A/m² on a diode's default grid
 against a reverse current of 1e-6). So Newton reads that row **at a cut** (src2/terminal-cuts.js): it
 adds $`z`$ times every balance row on the terminal's side of the cut of least conductance (across a
-junction's depletion region), a row operation whose internal transfers cancel exactly in the
+junction's depletion region; or every balance row, or none, where nothing passes at a steady state
+and the row then reads the resistor alone), a row operation whose internal transfers cancel exactly in the
 stencils' integer weights, and the terminal's voltage becomes a border unknown. A conductor behind
 a driven contact has its rows folded into the terminal's, so the row reads the current at the face
 rather than through the metal's conductance.
