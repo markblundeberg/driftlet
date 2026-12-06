@@ -749,7 +749,10 @@ electrons flat beneath it: test2/haynes-shockley.test.js, 1.x's start). A charge
 projection keeps at its seed (its compartment unheld, its box free of a diffuse layer's excess)
 starts at its seed's level where a reaction would set it at zero affinity, and a row two such
 stores share (the half-boxes at a face between regions) where they hold their seeds' total: a
-trace of Fe²⁺ beside an iron port had started 21 RT above its seed. The projection's pins (a
+trace of Fe²⁺ beside an iron port had started 21 RT above its seed. So does such a store sealed in a
+stretch no reaction or hold reaches, in place of tier 4's one flat level at its seeds' total: a salt
+bridge's 1e-6 mol/m³ trace of K⁺ in HCl beside 3.5 M KCl had started 21 RT above its seed, and the
+projection's Newton ran out of iterations walking it down. The projection's pins (a
 held current's terminals at their V at rest) are the cold guess's terminal voltages too, so the
 levels a port's hold feeds start from the V̂ the projection holds. Each closed cluster's net
 charge is checked after it converges, and a seed charged in a strictly neutral region is refused,
@@ -1166,6 +1169,15 @@ displacement readouts have first-order accuracy there.
 ### Steady solve on the slice
 
 `solve` tries the supplied state, then a cold start, then a voltage ramp from equilibrium.
+A terminal whose V is an unknown (held at a current, or behind a resistance where another terminal
+holds a voltage) starts where the cold start can read it from the levels it reaches without that
+terminal (start.js floatingVoltages: a first pass with the terminal's own holds left out, its
+withheld stretches placed by the reactions that chain to them, at zero affinity, and by sealed
+inventories, a second chain after those; behind R a reaction's open circuit is read before an
+inventory's, which only a held current conserves). Behind R that is the large-R end, the open
+circuit (a Li stack's far face had started n·130 RT from its couple at its source's voltage, and
+bistable's mercury refused cold at every source); where Newton fails from it, the start without it,
+the held terminal's V or the source's, is tried once.
 At a floating, single-ion contact a failed cold solve can retry from the voltage that matches its ion's
 held electrochemical potential at another reservoir. Distinct reference ions give different terminal
 voltages even in equilibrium. Newton still solves the requested current and every conserved amount.
@@ -1559,7 +1571,10 @@ own, on every result (compile finds them: the model's `warnings`): a profile tab
 its region (`definition.profile`), and a material whose μ° are for another temperature than the
 device's (`mu0T`) where something reads them, a reaction whose net μ° in it isn't zero or a face passing a
 species into another material whose μ° for it differ (`definition.mu0T`: `material`, `mu0T`, `T`, `reads`,
-the paths; definition.js mu0Warnings, 1.x's warning). Never a refusal.
+the paths; definition.js mu0Warnings, 1.x's warning), and an insertion host's OCV table whose μ at half
+full sits 20 RT or more below the species' mu0 (`definition.host-mu0`: `material`, `species`, `zeta`,
+ζ(½); definition.js hostWarnings), whose reaction's exchange rate is then e^{α·ζ(½)} of its own on the
+curve; advance's jump and cold-start refusals name it in place of their ramp hints. Never a refusal.
 
 `solution()` reads, beside φ and μ̄: c, V = μ̄/(zF) and Vstd = μ°/(zF) + φ per species and node (c
 its store's amount over its volume, under any statistics model; NaN where absent, V and Vstd for a

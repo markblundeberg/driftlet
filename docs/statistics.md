@@ -214,7 +214,13 @@ a = 0.1 at points 0.01 apart, less with points closer together near the ends, pa
 reads inside each interval and beyond the ends, a nearly flat stretch whose few close points step
 the residual too steeply between them, or an end point whose slope turns the curve back beyond
 it, is refused even where every point's $`E`$ is in order. With a table, the species' `mu0` shapes
-nothing but the activity its reaction's rate reads.
+nothing but the activity its reaction's rate reads, and so the rate: with
+$`\zeta(\tfrac12) = (\mu(\tfrac12) - \mu^\circ)/RT`$ on the curve at half full, a reaction making the species has an
+exchange rate $`e^{\alpha\zeta(1/2)}`$ of the one it would have with `mu0` on the curve (measured:
+$`\ln i_0`$ falls 0.50 per $`RT`$ at $`\alpha = \tfrac12`$). `mu0` left at 0 beside a 4 V curve gives
+$`e^{-78}`$, and nothing passes; where `mu0` sits 20 $`RT`$ (0.51 V) or more above the curve, every
+result says so (`definition.host-mu0`), with the `mu0` that puts it on the curve, and a refusal it
+causes names it.
 
 The host meets its electrolyte through a [port](device.md#internal-ports) on its surface layer:
 the port's outside phase is the electrolyte with its Li reference (its terminal Li⁺), and its
@@ -226,6 +232,15 @@ collector). **How the port's voltage reads:** its terminal is Li⁺, so the port
 collector's is $`V_{\mathrm{Li^+}} - V_{\mathrm{e^-}} = +\mu_{\mathrm{Li}}/F`$, which rises as the host
 fills: the opposite sign to an OCV against Li/Li⁺. To hold the host at $`E`$ vs Li, with `muRef` 0,
 hold the port at $`-E`$ against the collector.
+
+A held current fills (or empties) the surface faster than diffusion spreads it, at high rates, and
+once the surface sites run out the current has no continuation: the voltage runs away, Sand's time
+for a host. `advance()` refuses there in those words, with the most a surface at its limit carries
+steadily at the host's mean fill $`\bar\theta`$: a constant flux into a slab, cylinder or sphere
+of depth $`R`$, sealed at its centre, makes the quasi-steady parabola
+$`c_s - \bar c = qR/((d+2)D)`$ ($`d`$ = 1, 2, 3), so $`q_{\max} = (d+2)Dc_{\max}(1-\bar\theta)/R`$
+(an ideal host's $`D`$; a table's chemical diffusivity differs). A smaller current, or a cutoff
+voltage tested between short calls, as in the example below.
 
 Inside, the Li⁰ hops between neighbouring sites, a mean-field lattice-gas flux with mobility
 $`D c_{\mathrm{max}}\theta(1-\theta)/RT`$: Fick's law exactly for a lattice gas, and in general a

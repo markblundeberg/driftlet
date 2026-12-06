@@ -47,7 +47,7 @@ import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
 import { KIND, rkConvex, excessAt, dhCompositionAdmissible } from './statistics.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { buildGrid, applyGeometry, crossSection, defaultSpacing, gridGiven } from './grid.js';
-import { ocvTable } from './ocv.js';
+import { ocvTable, tableZeta } from './ocv.js';
 import { mhcIntegral } from './kernels/marcus.js';
 
 export class SliceError extends Error {
@@ -2093,7 +2093,7 @@ export function normalize(def) {
   bulkContacts(bulkEnds, { species, reactions, light, ports, grid });
   neutralContacts(neutralEnds, { species, reactions, ports, grid });
   mixtureEnds({ species, materials, regions, faces, contacts, ports, reactions, grid, RT });
-  const warnings = mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths: named.map((x) => x.path) });
+  const warnings = [...mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths: named.map((x) => x.path) }), ...hostWarnings({ RT, materials, regions, species })];
   return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light, warnings };
 }
 
@@ -2327,6 +2327,35 @@ function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths
         `an equilibrium constant there is e^(−ΔG°/RT) with ${m.mu0T} K's ΔG° at ${T} K (as if ΔS° were 0), neither ${m.mu0T} K's constant nor ${T} K's (Kw's own moves ~5× between 6 and 25 °C), and an electrode potential is off by its temperature coefficient, often tenths of a mV per kelvin. ` +
         `Give the material μ° for ${T} K and mu0T: ${T}, or leave them where that doesn't matter`,
     });
+  });
+  return out;
+}
+
+// An insertion host's OCV table whose μ at half full sits far below its mu0 (definition.host-mu0): μ°
+// shapes nothing in a table (ocv.js), it is the reference a reaction reads the species' activity e^ζ
+// against, so with ζ(½) = (μ(½) − μ°)/RT ≪ 0 every activity on the curve is tiny, and a reaction making
+// the species has an exchange rate e^{α·ζ(½)} of the one it would have with mu0 on the curve (measured on
+// a 4 V ideal table: ln i₀ falls 0.50 per RT at α = ½, 0.30 at α = 0.3; with mu0 below the curve it
+// rises instead, a fast reaction, not warned). llms.txt's battery particle with mu0 left at 0, 4 V above
+// its curve (ζ(½) = −155.7, an exchange rate e^−78 of k0's), refused its first advance in solver words,
+// "Newton stalled at the voltage of contact 'right' … ramp the drive" (front-docs' finding 2). Said
+// from ζ(½) ≤ −20 (0.51 V at 298 K: an exchange rate under e^−10 at α = ½), where a region holds it.
+function hostWarnings({ RT, materials, regions, species }) {
+  const out = [];
+  materials.forEach((m, k) => {
+    if (!m.inserted || !regions.some((reg) => reg.material === k)) return;
+    for (const [j, { table }] of m.inserted) {
+      if (!table) continue;
+      const zeta = tableZeta(table, 0, 0.5)[0];
+      if (!(zeta <= -20)) continue;
+      const name = species[j].name, where = `materials.${m.name}.inserted.${name}`, VT = RT / FARADAY;
+      out.push({
+        code: 'definition.host-mu0', where, material: m.name, species: name, zeta,
+        message: `${where}: its mu0 (${m.mu0[j]} J/mol) sits ${(-zeta * VT).toPrecision(3)} V (${(-zeta).toPrecision(4)} RT) above μ on its ocv curve at half full, μ(½) = ${(m.mu0[j] + zeta * RT).toPrecision(6)} J/mol. ` +
+          `A reaction reads ${name}'s activity e^ζ against mu0, e^${zeta.toFixed(1)} at half full, so an electrode reaction making ${name} has an exchange rate about e^(α·${zeta.toFixed(1)}) of what it would have with mu0 on the curve (e^${(zeta / 2).toFixed(1)} at α = ½): it passes almost no current, and a held current asks a voltage far past the curve or finds none. ` +
+          `If k0 was meant at the curve's own activities, give mu0 near μ(½) (for E against Li/Li⁺ with muRef 0, −F·E(½)): mu0: ${Math.round(m.mu0[j] + zeta * RT)}`,
+      });
+    }
   });
   return out;
 }

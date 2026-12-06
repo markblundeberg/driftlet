@@ -848,6 +848,13 @@ const STEPS_HINT = {
 };
 const COLD_STEPS = 100;
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
+// (in place of the jump's and the cold start's hints, where the definition's warning says why a held
+// current finds no voltage: a host's mu0 far above its OCV curve, its reaction's exchange rate e^−78 of
+// k0's at llms.txt's battery with mu0 left at 0, where ramping changes nothing: front-docs' finding 2)
+const hostHint = (model) => {
+  const w = (model.spec.warnings ?? []).find((x) => x.code === 'definition.host-mu0');
+  return w ? ` (likely not the step: ${w.where}'s mu0 sits ${(-w.zeta * model.VT).toPrecision(3)} V above its ocv curve, so a reaction making ${w.species} has an exchange rate about e^${(w.zeta / 2).toFixed(1)} (at α = ½) of what it would have with mu0 on the curve, and passes almost no current, and a held current asks a voltage far past the curve: give mu0 near μ on the curve, mu0: ${Math.round(model.spec.materials.find((m) => m.name === w.material).mu0[model.spec.speciesIndex.get(w.species)] + w.zeta * model.spec.RT)} (the warning definition.host-mu0))` : '';
+};
 
 // (its refusals, warnings and throws in the definition's names: names.js)
 // A carried rest check's outcome (state.history.wobble.checked, restCheck in advance): where it was
@@ -1095,7 +1102,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (from the cold guess it is a solve of its own, no continuation in it: a plate at −1 V on a
       // slab, its depletion to set, exceeded 24 iterations, past −1 V it stalls; steady's policy
       // takes it, and advance continues from its state)
-      if (reason) return fail(`the Gauss-consistent start: ${reason}${/^the c0 written is charged/.test(reason) ? '' : COLD_HINT}`);
+      if (reason) return fail(`the Gauss-consistent start: ${reason}${/^the c0 written is charged/.test(reason) ? '' : hostHint(model) || COLD_HINT}`);
       // (a diffuse layer's mesh condition at the start it projected: conditions.js)
       const coldInadmissible = admissible(model, old.u, old.uLo, old.V);
       if (coldInadmissible) return fail(`the Gauss-consistent start: ${coldInadmissible}`);
@@ -2334,18 +2341,46 @@ function attemptRun(model, state, drive, options, control, leases) {
   // 1e-11 s at −97 V)
   const heldI = model.terminals.map((_, t) => kinds[t] === 'I' && L.terminalSlot[t] >= 0);
   // the store on a lattice nearest its limit at a state, if within 1e-4 of full or empty: a coverage
-  // (an adsorbate's, a host's Frumkin sites, p[0] its sites) or a lattice or Redlich–Kister model's
+  // (an adsorbate's, a host's Frumkin sites or OCV table, p[0] its sites) or a lattice or Redlich–Kister model's
   // (statistics.js: p = [measure, a, kind, m, c_max, …])
   function saturated(point) {
     let best = null;
     for (const st of L.stores) {
       const p = st.params, a = point.ws.amount[st.index];
-      const theta = st.law.name === 'coverage' ? a / p[0] : st.law.name === 'statistics' && (p[2] === 3 || p[2] === 4) ? a / (p[0] * p[4]) : NaN;
+      // (an OCV table's host, ocv-coverage, its sites p[0] as coverage's)
+      const theta = st.law.name === 'coverage' || st.law.name === 'ocv-coverage' ? a / p[0] : st.law.name === 'statistics' && (p[2] === 3 || p[2] === 4) ? a / (p[0] * p[4]) : NaN;
       if (!Number.isFinite(theta)) continue;
       const room = Math.min(theta, 1 - theta);
       if (room < 1e-4 && (!best || room < best.room)) best = { id: st.id, theta, full: theta > 0.5, room };
     }
     return best;
+  }
+  // A lattice full (or empty) where a held current enters it, at a state (the stall's words, below):
+  // saturated()'s { id, theta, full }, and for an insertion host's species (a slab, or a solid sphere or
+  // cylinder, the centre sealed) the most a surface at its limit carries in steadily at the host's mean
+  // fill c̄: a constant flux q into it makes the quasi-steady parabola, c_s − c̄ = q·R/((d + 2)·D) (d
+  // = 1, 2, 3 for a slab, a cylinder, a sphere; R its depth), so with c_s at c_max (or 0) q_max =
+  // (d + 2)·D·(c_max − c̄)/R (or c̄), an ideal host's (D its own, no thermodynamic factor), and as a
+  // current F·q_max·A at the surface. null where nothing is within 1e-4 of its limit. (llms.txt's
+  // battery particle at 20C in one 90 s call: its surface filled, θ = 1 − 2e-6, and the call stalled
+  // "at t=71.5 … Newton stalled at the level of Li at x = 5 µm", solver words for a physical limit:
+  // front-docs' finding 3)
+  function fullSurface(point) {
+    const st = saturated(point);
+    if (!st) return null;
+    const { spec } = model, grid = spec.grid, store = L.stores.find((q) => q.id === st.id), r = store?.row;
+    if (!(r >= 0 && r < L.n)) return st;
+    const i = L.species[r], g = L.node[r], k = grid.nodeRegion[g], mat = spec.materials[spec.regions[k].material], ins = mat.inserted?.get(i);
+    const geo = spec.geometry, d = !geo || geo.type === 'planar' ? 1 : geo.r0 === 0 && grid.x[grid.regionStart[k]] === 0 ? { cylindrical: 2, spherical: 3 }[geo.type] : undefined;
+    if (!ins || !d || !(mat.D[i] > 0)) return st;
+    let held = 0, sites = 0;
+    for (const q of L.stores) {
+      if (q.row < 0 || q.row >= L.n || L.species[q.row] !== i || grid.nodeRegion[L.node[q.row]] !== k || !(q.law.name === 'coverage' || q.law.name === 'ocv-coverage')) continue;
+      held += point.ws.amount[q.index]; sites += q.params[0];
+    }
+    const mean = held / sites, depth = grid.x[grid.regionEnd[k]] - grid.x[grid.regionStart[k]];
+    const qMax = ((d + 2) * mat.D[i] * ins.cMax * (st.full ? 1 - mean : mean)) / depth;
+    return { ...st, mean, qMax, IMax: FARADAY * qMax * (d === 1 ? 1 : grid.area[g]), shape: ['slab', 'cylinder', 'sphere'][d - 1] };
   }
   // Gather the call's initial concentrations once. A contact passing a single charged species
   // can lose its supply even if the concentration falls everywhere by the same factor.
@@ -2640,9 +2675,18 @@ function attemptRun(model, state, drive, options, control, leases) {
       else if (stallDt[j] < 0) badDts.push(-stallDt[j]);
     }
     const dtBad = median(badDts).toPrecision(3);
-    return stepFail(okDts.length
+    const stalled = okDts.length
       ? `stalled at t=${time}: steps of dt ≈ ${median(okDts).toPrecision(3)} s converge, dt ≈ ${dtBad} s don't (${lastWhy})`
-      : `stalled at t=${time}: steps down to dt ≈ ${dtBad} s don't converge (${lastWhy})`);
+      : `stalled at t=${time}: steps down to dt ≈ ${dtBad} s don't converge (${lastWhy})`;
+    // (a held current into a lattice at its limit: the physics first, the steps after)
+    const held = heldI.findIndex(Boolean), full = held >= 0 ? fullSurface(old) : null;
+    if (full) {
+      const I = model.controlsOf(old.V).I?.[model.terminals[held].name], u = model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²';
+      return stepFail(`the held current has ${full.full ? 'filled' : 'emptied'} ${full.id} (θ = ${full.theta.toPrecision(6)}) where it enters, faster than transport carries it ${full.full ? 'away' : 'in'}: a host's lattice ${full.full ? 'full at its surface takes no more' : 'empty at its surface gives no more'}, so past t=${time.toPrecision(4)} this current has no continuation (its V runs away). ` +
+        (full.qMax !== undefined ? `At the host's mean fill now, θ̄ = ${full.mean.toPrecision(3)}, the most its surface carries ${full.full ? 'in' : 'out'} steadily ${full.full ? 'full' : 'empty'} is (d + 2)·D·c_max·(${full.full ? '1 − θ̄' : 'θ̄'})/R = ${full.qMax.toPrecision(3)} mol/(m²·s) (a ${full.shape}'s quasi-steady profile, an ideal host's D)${Number.isFinite(I) ? `, a current of ${full.IMax.toPrecision(3)} ${u} against the ${Math.abs(I).toPrecision(3)} held` : ''}. ` : '') +
+        `A smaller current, or a cutoff voltage before the surface ${full.full ? 'fills' : 'empties'} (advance in short calls, testing V) (the steps: ${stalled})`);
+    }
+    return stepFail(stalled);
   };
   // The jump at the call's start (switched): projected at fixed inventories (projectJump), the carried
   // error through it, the reading after it. → a refusal, or null. ahead: the time the steps have before
@@ -2651,7 +2695,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     try {
       const reason = projectJump();
       // ('the jump …' refusals are the jump's own, its balances; any other is its Newton's)
-      if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : JUMP_HINT}`);
+      if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : hostHint(model) || JUMP_HINT}`);
       // (the carried error through it, and the reading after it; the cap counts e-folds from here)
       if (promised) carryJump(candidate, old);
       efolds = 0; depth = 0; turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0; checked = null;
@@ -2663,7 +2707,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       jumpedOnly = true;
       return null;
     } catch (error) {
-      return fail(`the voltage jump at t=${time}: ${error.message}${JUMP_HINT}`);
+      return fail(`the voltage jump at t=${time}: ${error.message}${hostHint(model) || JUMP_HINT}`);
     }
   }
   // A call of no duration (by: 0 or to the state's own time) with a new drive returns the state

@@ -28,7 +28,14 @@ const fail = (message) => {
 // neutral solute carries no current and feels no field, so it has no part in the potential: it's
 // dropped. (Kept, listed last in planck's, its concentration was the one neutrality fixes, and the
 // shooting "did not converge"; Astra's fifth pass.)
+// (its arguments' shapes first: called with one missing, henderson() threw a raw TypeError from
+// Object.keys, front-docs' finding 4, and a cold agent probed its signature through them)
+const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const shown = (v) => (v === undefined ? 'undefined' : Array.isArray(v) ? 'an array' : typeof v === 'object' ? JSON.stringify(v) : `${typeof v} ${String(v)}`);
 function prepare(left, right, ions, what, T) {
+  const form = `${what}(left, right, ions, { T })`;
+  for (const [name, v] of [['left', left], ['right', right]]) if (!isMap(v)) fail(`${form}: ${name} is a solution's composition, { ion: mol/m³ } (an ion it lacks is 0, or left out); got ${shown(v)}`);
+  if (!isMap(ions)) fail(`${form}: ions is a table of each ion's { z, D (m²/s) }, the kit's IONS for the common ones; got ${shown(ions)}`);
   if (!(T > 0 && T < Infinity)) fail(`${what}: T is the temperature in K, a positive number; got ${T}`);
   const names = [...new Set([...Object.keys(left), ...Object.keys(right)])];
   return names.flatMap((name) => {

@@ -802,8 +802,8 @@ those:
   Arrhenius slope is E_g − T dE_g/dT + (4−γ)kT (≈ 1.24 eV for Si), not E_g.
 - **A steady solve of a closed cell where every ion can cross**: its steady state is complete
   mixing. To watch a junction or a salt bridge form, `advance()` from the unmixed `c0` (cold).
-  There, a species one solution holds none of is given a trace, but not too small a one: 1e-6 mol/m³
-  beside 1 M made a cold start refuse where 1e-2 ran (four times faster, the voltage 0.03 mV off).
+  There, a species one solution holds none of is given a trace: 1e-6 mol/m³ beside 1 M runs, and
+  1e-2 runs about twice as fast, the voltage a few hundredths of a mV off.
   A new `c0` is a new definition (`edit` refuses it): to rerun such a chain on a slider, compile it
   and advance it in budgeted frames.
 
