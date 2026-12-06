@@ -101,9 +101,11 @@
     and the interface taking excitons at the velocity v its splitting reaction gives; so
     J<sub>sc</sub> = qΦ∫αe<sup>−αx</sup>η(x)dx, which the thickness plot draws against simulated points.
     That counts every exciton that splits as collected; at short circuit a few of the split pairs recombine
-    at the interface again, more as holes crowd it in a thick donor under bright light, so from about
-    80 nm the points fall under the curve (at 150 nm and three times the light, 4.98 mA/cm² against
-    5.45).
+    at the interface again, with carriers the contacts put there. The built-in 0.8 V divides between the
+    layers by their thickness: a thin donor gets little of it, and the anode's holes reach the interface;
+    beside a thick one the acceptor gets little, and the cathode's electrons do. So at 5 nm, and from
+    about 100 nm, the points fall a few percent under the curve, whatever the light (at 150 nm, a 50 nm diffusion length and three times the light,
+    where the split holes add to it, 4.98 mA/cm² against 5.45).
     At open circuit no current flows in either layer, the quasi-Fermi levels are flat out to the interface, and
     there the charge-transfer recombination balances the splitting:
     V<sub>oc</sub> = V<sub>T</sub> ln(J<sub>ph</sub>/J₀ + 1), with J₀ = F k₀ e<sup>−(1−α)E<sub>CT</sub>/kT</sup>
@@ -112,16 +114,17 @@
     are not.</p>
 </main>
 <script type="module">
-import { Device, units, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
-import { photogeneration, live } from '../src/kit.js';
+import { compile, units, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src2/index.js';
+import { live } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
 
 const T = 300, VT = (GAS_CONSTANT * T) / FARADAY, N = units.perCm3(1e21), eV = units.eV;
 const EX = 1.7, HOMO = 5.2, LUMO = 4.0, tauX = 1e-9, alpha = 1e7, PHI1 = 1e-3, kSplit = 1e3, kCT = 1e-2, La = units.nm(40);
 
-// The cell as a plain definition: three species, two layers, two reactions at the interface.
-const cell = ({ V, d, LX, light }) => ({
+// The cell as a plain definition: three species, two layers, two reactions at the interface, at
+// bias V (the cathode's V is −V; a call changes it as a control, solve({ from, V: { right } })).
+const cell = ({ d, LX, light }, V = 0) => ({
   T,
   species: [
     { name: 'e-', z: -1, cRef: N },
@@ -137,30 +140,31 @@ const cell = ({ V, d, LX, light }) => ({
     { name: 'donor', material: 'donor', length: d, c0: { X: 1e-12 } },
     { name: 'acceptor', material: 'acceptor', length: La },
   ],
-  interfaces: [
-    {
+  interfaces: {
+    'donor|acceptor': {
       dipole: 0, // vacuum-level alignment (an estimate)
       reactions: [
         { equation: 'X = h+ + e-', k0: kSplit }, // excitons split, downhill by E_X − E_CT
         { equation: 'e- + h+ = 0', k0: kCT }, // charge-transfer recombination
       ],
     },
-  ],
+  },
   contacts: {
     // Each contact holds its carrier at the metal's Fermi level, pinned at its work function.
-    left: { V: 0, terminal: 'h+', species: { 'h+': 'equilibrium' }, phi: 'pinned', zeroCharge: 5.0 },
-    right: { ...(typeof V === 'number' ? { V: -V } : V), terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'pinned', zeroCharge: 4.2 },
+    left: { V: 0, terminal: 'h+', species: { 'h+': 'equilibrium' }, phi: { type: 'pinned', zeroCharge: 5.0 } },
+    right: { V: -V, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: { type: 'pinned', zeroCharge: 4.2 } },
   },
-  bulkReactions: [
-    { equation: 'X = 0', kf: { donor: 1 / tauX } }, // excitons decay
-    ...(light > 0 ? [photogeneration({ material: 'donor', flux: PHI1 * light, alpha, mu: eV(2.0), to: d, makes: 'X' })] : []),
-  ],
+  bulkReactions: [{ equation: 'X = 0', kf: { donor: 1 / tauX } }], // excitons decay
+  // Light through the anode, absorbed by the donor alone (Beer–Lambert), each photon an exciton.
+  light: { sun: { material: 'donor', flux: PHI1 * light, alpha, makes: 'X' } },
   grid: { hmin: units.nm(0.05), hmax: units.nm(1) },
 });
-
-const V = document.getElementById('V'), dIn = document.getElementById('d'), LXin = document.getElementById('LX'), light = document.getElementById('G');
-for (const el of [V, dIn, LXin, light]) fromQuery(el);
-const params = () => ({ d: units.nm(+dIn.value), LX: units.nm(+LXin.value), light: +light.value });
+// The photocurrent, mA/cm²: holes leave by the anode, so it's the current out of the left contact.
+const delivered = (r) => -r.terminals.left.current / 10;
+const answer = (r, what) => {
+  if (!r.ok) throw new Error(`${what}: ${r.reason}`);
+  return r;
+};
 
 // Theory: the fraction of photons whose excitons split, and V_oc by detailed balance.
 const v = (kSplit * Math.exp((0.5 * (EX - (HOMO - LUMO))) / VT)) / N; // the interface's velocity for excitons
@@ -171,64 +175,101 @@ function collected(d, LX) {
 }
 const J0 = FARADAY * kCT * Math.exp((-0.5 * (HOMO - LUMO)) / VT); // A/m²
 
-// The J–V curves, lit and dark (V is the anode above the cathode, J the photocurrent positive), the
-// open-circuit voltage, and J_sc against the donor's thickness.
-let jv, thick;
-function sweep() {
-  const p = params();
-  const curve = (lightLevel) => {
-    const dev = new Device(cell({ V: 0, ...p, light: lightLevel })), J = [];
-    for (let k = 0; k <= 30; k++) {
-      dev.set({ contacts: { right: { V: -0.02 * k } } });
-      J.push(-dev.solve().current / 10); // mA/cm²
-    }
-    return J;
-  };
-  const oc = new Device(cell({ V: { I: 0 }, ...p })).solve();
-  const lit = curve(p.light), Voc = oc.terminals.left.V - oc.terminals.right.V;
+// The J–V curves, lit and dark (V is the anode above the cathode, J the photocurrent positive), each
+// swept warm from 0 to 0.6 V; the open circuit, warm from the end of the lit sweep; and the theory.
+function curve(dev, what) {
+  let r = answer(dev.solve(), `${what} at 0 V`);
+  const J = [];
+  for (let k = 0; k <= 30; k++) {
+    r = answer(dev.solve({ from: r, V: { right: -0.02 * k } }), `${what} at ${(0.02 * k).toFixed(2)} V`);
+    J.push(delivered(r));
+  }
+  return { J, r };
+}
+function operating(p) {
+  const lit = compile(cell(p)), { J, r } = curve(lit, 'the lit curve');
+  const dark = curve(lit.edit({ 'light/sun/flux': 0 }), 'the dark curve').J; // (a light of flux 0 is dark)
+  const oc = answer(lit.solve({ from: r, I: { right: 0 } }), 'open circuit');
   // (J_ph from the exciton theory, not the splitting rate the solve gives at open circuit: that
   // inverts the interface's own rate law and checks nothing else)
   const Jph = FARADAY * PHI1 * p.light * collected(p.d, p.LX);
-  jv = {
-    V: lit.map((_, k) => 0.02 * k), lit, dark: curve(0), Jsc: lit[0],
-    stats: `J_sc = ${lit[0].toFixed(3)} mA/cm² (exciton theory ${(Jph / 10).toFixed(3)}) · V_oc = ${Voc.toFixed(4)} V (detailed balance ${(VT * Math.log(Jph / J0 + 1)).toFixed(4)})`,
+  return {
+    V: J.map((_, k) => 0.02 * k), lit: J, dark, Jsc: J[0], Voc: oc.terminals.left.V - oc.terminals.right.V,
+    theory: Jph / 10, detailed: VT * Math.log(Jph / J0 + 1),
   };
 }
-function thickness() {
-  const { LX } = params(), ds = [5, 10, 20, 30, 45, 60, 80, 100, 150];
-  thick = {
+// J_sc against the donor's thickness, at 1× light: the simulated EQE at nine thicknesses, the theory's
+// and the absorbed fraction every nanometre.
+function thickness(LX) {
+  const ds = [5, 10, 20, 30, 45, 60, 80, 100, 150], fine = Array.from({ length: 151 }, (_, k) => k);
+  return {
     d: ds,
-    sim: ds.map((d) => -new Device(cell({ V: 0, d: units.nm(d), LX, light: 1 })).solve().current / (FARADAY * PHI1)),
-    fine: Array.from({ length: 151 }, (_, k) => k),
+    sim: ds.map((d) => (delivered(answer(compile(cell({ d: units.nm(d), LX, light: 1 })).solve(), `short circuit at ${d} nm`)) * 10) / (FARADAY * PHI1)),
+    fine,
+    theory: fine.map((d) => collected(units.nm(d), LX)),
+    absorbed: fine.map((d) => -Math.expm1(-alpha * units.nm(d))),
   };
-  thick.theory = thick.fine.map((d) => collected(units.nm(d), LX));
-  thick.absorbed = thick.fine.map((d) => -Math.expm1(-alpha * units.nm(d)));
 }
-sweep();
-thickness();
+// (All above runs without a page: test2/demos.test.js checks it against the theory.)
 
-const dev = live(cell({ V: +V.value, ...params() }), { onsolution: draw });
-const update = () => dev.set(cell({ V: +V.value, ...params() }));
-V.addEventListener('input', () => dev.set({ contacts: { right: { V: -V.value } } }));
-dIn.addEventListener('change', () => {
+const V = document.getElementById('V'), dIn = document.getElementById('d'), LXin = document.getElementById('LX'), light = document.getElementById('G');
+for (const el of [V, dIn, LXin, light]) fromQuery(el);
+const params = () => ({ d: units.nm(+dIn.value), LX: units.nm(+LXin.value), light: +light.value });
+const say = (e) => {
+  document.getElementById('stats').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+};
+
+let jv, thick;
+function sweep() {
+  jv = operating(params());
+  jv.stats = `J_sc = ${jv.Jsc.toFixed(3)} mA/cm² (exciton theory ${jv.theory.toFixed(3)}) · V_oc = ${jv.Voc.toFixed(4)} V (detailed balance ${jv.detailed.toFixed(4)})`;
+}
+const attempt = (f) => {
+  try { f(); } catch (e) { say(e); }
+};
+attempt(() => {
   sweep();
-  update();
+  thick = thickness(params().LX);
+});
+
+// live() solves each change warm from the last; a change it can't answer keeps the last good result,
+// and says why.
+const dev = live(cell(params(), +V.value), {
+  onresult(r, info) {
+    if (!r) return say(new Error(info.reason ?? info.error)); // (a failure before any result)
+    attempt(() => draw(r));
+    if (info.failed) say(new Error(info.reason ?? info.error?.message));
+  },
+});
+// The donor's thickness, the excitons' diffusivity and the light are hardware: an edit, the last state
+// carried over and solved at the same bias.
+const hardware = () => {
+  const { d, LX, light: g } = params();
+  return dev.edit({ 'regions/donor/length': d, 'materials/donor/species/X/D': (LX * LX) / tauX, 'light/sun/flux': PHI1 * g });
+};
+V.addEventListener('input', () => dev.set({ V: { right: -V.value } }));
+dIn.addEventListener('change', () => {
+  attempt(sweep);
+  hardware();
 });
 LXin.addEventListener('change', () => {
-  sweep();
-  thickness();
-  update();
+  attempt(() => {
+    sweep();
+    thick = thickness(params().LX);
+  });
+  hardware();
 });
 light.addEventListener('change', () => {
-  sweep();
-  update();
+  attempt(sweep);
+  hardware();
 });
 for (const el of [dIn, LXin, light]) el.addEventListener('input', labels); // (readouts while dragging; the solves on release)
 function labels() {
   document.getElementById('dOut').textContent = `${dIn.value} nm`;
   document.getElementById('LXout').textContent = `${LXin.value} nm`;
   document.getElementById('Gout').textContent = `${(+light.value).toFixed(1)}×`;
-  document.getElementById('slice').textContent = sliceNotation(cell({ V: 0, ...params() }), { left: 'anode', right: 'cathode' });
+  document.getElementById('slice').textContent = sliceNotation(cell(params()), { left: 'anode', right: 'cathode' });
 }
 
 function draw(sol) {
@@ -241,7 +282,7 @@ function draw(sol) {
     series: [
       { x: jv.V, y: jv.lit, color: colors[2], label: 'under light' },
       { x: jv.V, y: jv.dark, color: colors[6], width: 1.2, label: 'dark' },
-      { x: [bias], y: [-sol.current / 10], color: colors[3], marker: true, width: 0, label: 'now' },
+      { x: [bias], y: [delivered(sol)], color: colors[3], marker: true, width: 0, label: 'now' },
     ],
   });
   chart(document.getElementById('thick'), {
