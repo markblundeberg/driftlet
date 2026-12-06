@@ -693,6 +693,16 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
   sites(model, u, uLo, Vhat, known, seeded, X, slope);
   for (const [s, members] of D.stretches.lists.entries()) {
     if (members.every((r) => known[r])) continue;
+    // (seeds: a sealed charged species the projection keeps node by node at its seeds starts at each
+    // node's own, as tier 3's chargedLevel does where a reaction would set it: flat at its seeds' total
+    // instead, a salt bridge's 1e-6 mol/m³ trace of K⁺ in 0.1 M HCl beside 3.5 M KCl started ~1,750
+    // mol/m³, 21 RT above its seed, and the projection's Newton walked down the exponential past its 24
+    // iterations; 1e-4 (17 RT) and 1e-2 ran: front-docs' cold agent)
+    if (seeds && members.every((m) => chargedSeed.has(m)) && members.every(chargedLevel)) {
+      for (const m of members) known[m] = 1;
+      seeded[s] = members.reduce((t, m) => t + chargedSeed.get(m).reduce((q, o) => q + o.seed, 0), 0);
+      continue;
+    }
     // (a diffuse layer's excess, an isotherm's store, is no inventory of its own: nearly 0 at the start)
     const own = stores.filter((st) => st.row >= 0 && st.row < n && members.includes(st.row) && !st.isotherm);
     // (a signed store, a floating conductor's face charge, seeds any finite amount: 0, uncharged)
