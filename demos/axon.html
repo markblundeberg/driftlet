@@ -116,7 +116,7 @@
     residual is this page's time steps (finer ones halve it); the rest we haven't pinned down, and it isn't
     the concentrations at the membrane, which barely move. Behind the Schwann cells the gap is the point:
     it's the K⁺ piling up in the space, which the equations hold at the sea's (fed the space's K⁺ as the
-    simulation has it, they agree again, peaks within 0.5 mV).</p>
+    simulation has it at each pulse, they agree again, peaks within 0.8 mV).</p>
   <p>The level diagram draws each ion's <a href="https://github.com/markblundeberg/driftlet/blob/master/docs/visualization.md">species voltage</a>
     V<sub>i</sub> = μ̄<sub>i</sub>/(z<sub>i</sub>F), its electrochemical potential in volts, against its value
     outside, and φ the same way. Each line is flat through each solution and steps at the membrane by
@@ -130,7 +130,7 @@
     Schwann cells wrapped around it, which ions cross only slowly; K⁺ piles up there with every spike and
     clears over tens of milliseconds. Choose that outside, and the space is a 30 nm layer behind a barrier
     that every ion crosses with one permeability, set to clear it in 50 ms (θ/P, as they estimated). Here
-    each spike adds about 3.5 mM (some 13 pmol/cm² of K⁺ leaves per spike in this model; they put it at
+    each spike adds 3 to 4 mM (10 to 12 pmol/cm² of K⁺ leaves per spike in this model; they put it at
     about 1.6 mM a spike, at a temperature we haven't checked: a spike here moves three times the ions at
     6.3 °C that it does at 18.5), and between spikes in the default train K⁺ just outside the membrane
     climbs from 24 to 27 mM (at true rest it's 21, where K⁺ leaks out steadily). E<sub>K</sub>, which counts
@@ -156,90 +156,117 @@
   </section>
 </main>
 <script type="module">
-import { Device } from '../src/index.js';
-import { build, layer, bath, aqueous, injector, hodgkinHuxley, traces, speciesRole, particles } from '../src/kit.js';
-import { levelChart, themeColor } from '../src/plot.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { bath, aqueous, hodgkinHuxley, ghkCurrent, traces, speciesRole, particles } from '../src2/kit.js';
+import { levelChart, themeColor } from '../src2/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, onScreen, fitted, sliceNotation } from './common.js';
+import { showCode, fromQuery, pauser, onScreen, fitted, sliceNotation } from './common2.js';
 
-const IONS = ['Na+', 'K+', 'Cl-'];
+const IONS = ['Na+', 'K+', 'Cl-'], Z = { 'Na+': 1, 'K+': 1, 'Cl-': -1 };
 const OUT = { 'Na+': 440, 'K+': 20, 'Cl-': 450, 'A-': 10 }, IN = { 'Na+': 50, 'K+': 400, 'Cl-': 52, 'A-': 398 }; // squid, mM
 const WIDTH = 1e-3, WINDOW = 60e-3; // the stimulus's length; the time shown
 const THETA = 30e-9, TAU = 50e-3; // the periaxonal space's thickness, and how fast it clears (θ/P)
-// Where the membrane is, and what's just outside it, for each kind of outside.
-const SPACES = { open: { x: 5e-6, outside: 'outside', face: 0, settle: 30e-3 }, fh: { x: 1e-6 + THETA, outside: 'space', face: 1, settle: 300e-3 } };
+// Where the membrane is, what's just outside it, and its face, for each kind of outside.
+const SPACES = { open: { x: 5e-6, outside: 'outside', face: 'outside|axoplasm', settle: 30e-3 }, fh: { x: 1e-6 + THETA, outside: 'space', face: 'space|axoplasm', settle: 300e-3 } };
 
-// Strictly neutral sea water and axoplasm, with the anions that don't cross.
-const water = aqueous(IONS, { epsr: 0 });
-water.species.push({ name: 'A-', z: -1, cRef: 1000 });
-water.materials.water.species['A-'] = { D: 0.5e-9, mu0: 0 };
-
-// the micropipette's port, its conductance sized once for the slider's largest current (1 A/m²) so
-// that set() changes only its I (sized from I = 0 it put the port at 20 kV)
-const stim = (I) => ({ ...injector({ name: 'stim', region: 'axoplasm', from: 15e-6, to: 20e-6, species: 'K+', I: 1 }), I });
-// Pulses of WIDTH every period from the end of the settling (SETTLE), each period's start shifted
-// to land on it: the pulse at o = SETTLE mod period, wrapping round the period's end if it must.
-const stimulus = ({ I, period }) => {
+// Strictly neutral sea water and axoplasm, with the anions that don't cross; each ion's D at the
+// temperature (water's viscosity: at 6.3 °C 0.57 times 25 °C's), and water's ε there for the
+// diffuse layers either side of the membrane.
+const water = (T) => {
+  const w = aqueous(IONS, { epsr: 0, T });
+  w.species.push({ name: 'A-', z: -1, cRef: 1000 });
+  w.materials.water.species['A-'] = { D: 0.5e-9, mu0: 0 };
+  return w;
+};
+const epsWater = (T) => aqueous(IONS, { T }).materials.water.epsr;
+// Hodgkin and Huxley's channels as GHK permeabilities: each P the one that, fully open at rest
+// (−65 mV), gives their maximum conductance with the bulk concentrations either side. Tetrodotoxin
+// blocks Na⁺ channels, tetraethylammonium K⁺. (Fully blocked, a millionth stay open, as on 1.x.)
+const channels = (p) => {
+  const hh = hodgkinHuxley({ T: p.T }), P = {};
+  for (const [ion, { G }] of Object.entries(hh.species)) {
+    const E = ((GAS_CONSTANT * p.T) / (Z[ion] * FARADAY)) * Math.log(OUT[ion] / IN[ion]);
+    P[ion] = (G * (-0.065 - E)) / ghkCurrent(Z[ion], IN[ion], OUT[ion], -0.065, p.T);
+  }
+  P['Na+'] *= Math.max(p.na, 1e-6);
+  P['K+'] *= Math.max(p.k, 1e-6);
+  return { gates: hh.gates, gating: hh.gating, P };
+};
+// The membrane: a capacitor (1 µF/cm²) between the two solutions' diffuse layers, the channels' gates
+// reading the voltage between the solutions, as Hodgkin and Huxley fitted them.
+const membrane = (p) => {
+  const { gates, gating, P } = channels(p);
+  return {
+    capacitance: { C: 0.01 }, diffuse: { epsr: epsWater(p.T) }, gates, gating: { ...gating, inside: 'axoplasm' },
+    species: { 'Na+': { type: 'permeability', P: P['Na+'], gates: { m: 3, h: 1 } }, 'K+': { type: 'permeability', P: P['K+'], gates: { n: 4 } }, 'Cl-': { type: 'permeability', P: P['Cl-'] }, 'A-': 'blocked' },
+  };
+};
+// Pulses of WIDTH every period from the end of the settling (its time, settled, for the outside
+// chosen), each period's start shifted to land on it: the pulse at o = settled mod period, wrapping
+// round the period's end if it must.
+const settled = (p) => SPACES[p.space].settle;
+const stimulus = (p) => {
+  const { I, period } = p;
   if (!(I > 0)) return 0;
-  const o = SETTLE % period, e = o + WIDTH;
+  const o = settled(p) % period, e = o + WIDTH;
   return e <= period
     ? { t: [0, o, o, e, e, period], values: [0, 0, I, I, 0, 0], repeat: true }
     : { t: [0, e - period, e - period, o, o, period], values: [I, I, 0, 0, I, I], repeat: true };
 };
 // Whether the stimulus is on at time t (as it's set now).
-const stimOn = (t, { I, period }) => I > 0 && ((((t - SETTLE) % period) + period) % period) < WIDTH;
+const stimOn = (t, p) => p.I > 0 && ((((t - settled(p)) % p.period) + p.period) % p.period) < WIDTH;
 const axon = (p) => {
-  const hh = hodgkinHuxley({ inside: IN, outside: OUT, T: p.T }); // (outside on the left)
-  // Tetrodotoxin blocks Na⁺ channels, tetraethylammonium K⁺. (Fully blocked, a millionth stay
-  // open: blocked outright, the link would change the solver's layout, and the state wouldn't
-  // carry over.)
-  hh.species['Na+'].P *= Math.max(p.na, 1e-6);
-  hh.species['K+'].P *= Math.max(p.k, 1e-6);
-  const membrane = { phi: { type: 'capacitive', C: 0.01 }, gates: hh.gates, species: { ...hh.species, 'A-': 'blocked' } };
+  const space = SPACES[p.space];
   // Open: 5 µm of unstirred sea water, then the bath. Or Frankenhaeuser and Hodgkin's picture: a
   // space 30 nm thick between the membrane and the Schwann cells, which ions cross slowly (a
   // permeability P = θ/τ, clearing it in τ).
   const P = THETA / TAU;
-  const outside =
-    p.space === 'fh'
-      ? [layer('water', 1e-6, { name: 'sea', c0: OUT }), { phi: 'neutral', species: { 'Na+': { type: 'permeability', P }, 'K+': { type: 'permeability', P }, 'Cl-': { type: 'permeability', P }, 'A-': 'blocked' } }, layer('water', THETA, { name: 'space', c0: OUT })]
-      : [layer('water', 5e-6, { name: 'outside', c0: OUT })];
-  return build({
+  const outside = p.space === 'fh'
+    ? [{ name: 'sea', material: 'water', length: 1e-6, c0: OUT }, { name: 'space', material: 'water', length: THETA, c0: OUT }]
+    : [{ name: 'outside', material: 'water', length: 5e-6, c0: OUT }];
+  return {
     T: p.T,
-    // (the water's 25 °C data taken as this temperature's: only the D count, and scaled to 6.3 °C,
-    // D ∝ T/η, 0.57×, they move the spike by 0.01 mV and the K⁺ outside by 0.02 mM)
-    library: [{ ...water, materials: { water: { ...water.materials.water, T: p.T } } }],
-    stack: [
-      bath(OUT, 'Cl-'),
-      ...outside,
-      membrane,
-      layer('water', 20e-6, { name: 'axoplasm', c0: IN }),
-      { species: { 'Na+': 'blocked', 'K+': 'blocked', 'Cl-': 'blocked', 'A-': 'blocked' }, phi: 'neutral' },
-    ],
-    // the micropipette: K⁺ into the axoplasm, 15–20 µm in
-    ports: [stim(p.started ? stimulus(p) : 0)],
+    library: [water(p.T)],
+    regions: [...outside, { name: 'axoplasm', material: 'water', length: 20e-6, c0: IN }],
+    interfaces: {
+      ...(p.space === 'fh' && { 'sea|space': { phi: 'uncharged', species: { 'Na+': { type: 'permeability', P }, 'K+': { type: 'permeability', P }, 'Cl-': { type: 'permeability', P }, 'A-': 'blocked' } } }),
+      [space.face]: membrane(p),
+    },
+    contacts: { left: bath(OUT, { reference: 'phi', V: 0 }) }, // (the axoplasm's far end closed)
+    // the micropipette: K⁺ into the axoplasm, 15–20 µm in, at a current (the stimulus, a control),
+    // its conductance sized for the slider's largest current, 1 A/m², over 2.5 V
+    ports: { stim: { region: 'axoplasm', window: [space.x + 15e-6, space.x + 20e-6], terminal: 'K+', species: { 'K+': { type: 'conductance', G: 1 / (5e-6 * 2.5) } }, I: 0 } },
     grid: { hmin: p.space === 'fh' ? THETA / 4 : 50e-9, hmax: 1e-6 },
-  });
+  };
+};
+// From the concentrations given, to rest (the space fills, too): no pump, so no steady state to solve for.
+const settle = (dev, p) => dev.advance({ to: settled(p), rtol: 1e-4, promise: false, I: { stim: 0 } });
+// One stretch of the run, on per-step control as an animation runs (promise: false), recorded every
+// 20 µs (on one grid of times) at the probes.
+const DT = 20e-6;
+const run = (dev, from, to, p, probes, budgetMs) => {
+  const times = [];
+  for (let k = Math.floor(from.time / DT + 1e-9) + 1; k * DT <= to * (1 + 1e-12); k++) times.push(k * DT);
+  return dev.advance({ from, to, I: { stim: stimulus(p) }, rtol: 1e-4, maxStep: 5e-5, promise: false, ...(budgetMs !== undefined && { budgetMs }), ...(times.length && { record: { times, probes } }) });
 };
 
 // The membrane worked out apart from the solver: Hodgkin and Huxley's equations, space-clamped, their
 // channels' currents by Goldman–Hodgkin–Katz at the bulk concentrations either side (fixed: no ions
 // piling up anywhere), the same gates and blocks, by RK4 from a given V and gates, with the stimulus's
-// current (A/m², on where stimOn says) charging C = 1 µF/cm². Its V every 10 µs.
+// current (A/m², on where stimOn says) charging C = 1 µF/cm². Its V every 10 µs. (outside: the
+// composition outside the membrane, the bulk's unless given)
 const rateOf = (r, V) => {
   const y = (V - r.midpoint) / r.scale;
   return r.type === 'exp' ? r.rate * Math.exp(y) : r.type === 'sigmoid' ? r.rate / (1 + Math.exp(-y)) : (r.rate * y) / -Math.expm1(-y);
 };
-function hhODE(p, { t0, V, m, h, n }, tEnd, dt = 2e-6) {
-  const hh = hodgkinHuxley({ inside: IN, outside: OUT, T: p.T }), RT = 8.314462618 * p.T, F = 96485.33212;
-  const P = { 'Na+': hh.species['Na+'].P * Math.max(p.na, 1e-6), 'K+': hh.species['K+'].P * Math.max(p.k, 1e-6), 'Cl-': hh.species['Cl-'].P };
-  const z = { 'Na+': 1, 'K+': 1, 'Cl-': -1 };
+function hhODE(p, { t0, V, m, h, n }, tEnd, dt = 2e-6, outside = OUT) {
+  const { gates, P } = channels(p), RT = GAS_CONSTANT * p.T, F = FARADAY;
   // each ion's outward current (A/m²) at V
   const ghk = (s, v) => {
-    const u = (z[s] * F * v) / RT, w = Math.abs(u) < 1e-9 ? 1 : u / -Math.expm1(-u);
-    return z[s] * F * P[s] * w * (IN[s] - OUT[s] * Math.exp(-u));
+    const u = (Z[s] * F * v) / RT, w = Math.abs(u) < 1e-9 ? 1 : u / -Math.expm1(-u);
+    return Z[s] * F * P[s] * w * (IN[s] - outside[s] * Math.exp(-u));
   };
-  const x = (g, v, q) => rateOf(hh.gates[g].alpha, v) * (1 - q) - rateOf(hh.gates[g].beta, v) * q;
+  const x = (g, v, q) => rateOf(gates[g].alpha, v) * (1 - q) - rateOf(gates[g].beta, v) * q;
   const f = (t, [v, mm, hh_, nn]) => {
     const I = mm * mm * mm * hh_ * ghk('Na+', v) + nn * nn * nn * nn * ghk('K+', v) + ghk('Cl-', v);
     return [((stimOn(t, p) ? p.I : 0) - I) / 0.01, x('m', v, mm), x('h', v, hh_), x('n', v, nn)];
@@ -258,11 +285,11 @@ function hhODE(p, { t0, V, m, h, n }, tEnd, dt = 2e-6) {
 // the settling before the first pulse: the outside chosen's (start() sets it)
 let SETTLE = SPACES.open.settle;
 
-// (All above runs without a page: test/demos.test.js checks this theory against the simulation.)
+// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
 
 const els = Object.fromEntries(['I', 'period', 'temp', 'na', 'k', 'space', 'pace'].map((id) => [id, document.getElementById(id)]));
 for (const el of Object.values(els)) fromQuery(el);
-const params = () => ({ I: +els.I.value / 100, period: +els.period.value / 1000, T: 273.15 + +els.temp.value, na: +els.na.value / 100, k: +els.k.value / 100, space: els.space.value });
+const params = () => ({ I: +els.I.value / 100, period: +els.period.value / 1000, T: 273.15 + +els.temp.value, na: +els.na.value / 100, k: +els.k.value / 100, space: els.space.value in SPACES ? els.space.value : 'open' });
 function showControls() {
   const p = params();
   document.getElementById('IOut').textContent = `${els.I.value} µA/cm² for 1 ms`;
@@ -272,45 +299,59 @@ function showControls() {
   document.getElementById('kOut').textContent = `${els.k.value}%`;
   return p;
 }
+const status = document.getElementById('status');
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+function noAnswer(e) {
+  status.textContent = `no answer at this state: ${e.message ?? e}`;
+  console.error(e);
+}
 
-// Readings at each accepted step: φ either side of the membrane, the currents through it, its gates,
+// Readings at each recorded time: φ either side of the membrane, the currents through it, its gates,
 // and K⁺ just outside it.
-const F = 96485.33212;
-let d, rec, probes, space, swarm = null;
+const F = FARADAY;
+let dev, state, rec, probes, space, swarm = null, stopped = false;
 function start() {
   const p = showControls();
-  space = SPACES[p.space] ?? SPACES.open;
+  space = SPACES[p.space];
   SETTLE = space.settle;
   probes = [
     { x: space.x, quantity: 'phi', region: space.outside },
     { x: space.x, quantity: 'phi', region: 'axoplasm' },
-    ...IONS.map((s) => ({ interface: space.face, species: s })),
+    ...IONS.map((s) => ({ interface: space.face, flux: s })),
     ...['m', 'h', 'n'].map((g) => ({ interface: space.face, gate: g })),
     { x: space.x, species: 'K+', region: space.outside },
   ];
   const def = axon(p);
-  d = new Device(def);
   for (const g of document.querySelectorAll('.sketch [data-space]')) g.style.display = g.dataset.space === p.space ? '' : 'none';
-  document.getElementById('slice').textContent = sliceNotation(def, { bath: 'bulk sea water', outside: 'sea water', sea: 'sea water', space: 'space' }, (f) => (f.gates ? 'membrane' : f.phi === 'neutral' ? 'Schwann cells' : undefined));
+  document.getElementById('slice').textContent = sliceNotation(def, { bath: 'bulk sea water', outside: 'sea water', sea: 'sea water', space: 'space' }, (f) => (f.gates ? 'membrane' : f.phi === 'uncharged' ? 'Schwann cells' : undefined));
   swarm = null;
-  d.advance(SETTLE, { tol: 1e-4 }); // from the concentrations given, to rest (the space fills, too)
-  d.set({ ports: { stim: { I: stimulus(p) } } });
   rec = { t: [], V: [], stim: [], I: { 'Na+': [], 'K+': [], 'Cl-': [] }, g: { m: [], h: [], n: [] }, K: [], peak: NaN, spikeMax: -1, odes: [] };
+  stopped = false;
+  dev = compile(def);
+  state = settle(dev, p);
+  if (!state.ok) throw new Error(state.reason);
 }
 function keep(sol) {
-  const { t, probes: pr } = sol.trace; // (this call's steps, every one)
+  if (!sol.ok) throw new Error(sol.reason);
+  state = sol;
+  let t, pr;
+  try {
+    ({ t, probes: pr } = sol.trace); // (row 0 is the call's start, the last call's end: dropped)
+  } catch {
+    return; // (nothing recorded: a call shorter than the grid's step)
+  }
   const p = params();
-  for (let k = 0; k < t.length; k++) {
+  for (let k = 1; k < t.length; k++) {
     rec.t.push(t[k]);
     rec.stim.push(stimOn(t[k], p)); // (as it was then: a change of period moves only what follows)
     const V = pr[1][k] - pr[0][k];
     rec.V.push(V);
     // Each ion's current outward (as electrophysiologists draw it), µA/cm²: flux toward +x is inward.
-    IONS.forEach((s, j) => rec.I[s].push(-100 * (s === 'Cl-' ? -1 : 1) * F * pr[2 + j][k]));
+    IONS.forEach((s, j) => rec.I[s].push(-100 * Z[s] * F * pr[2 + j][k]));
     ['m', 'h', 'n'].forEach((g, j) => rec.g[g].push(pr[5 + j][k]));
     rec.K.push(pr[8][k]);
     // at each pulse's start, the space-clamped equations restarted from the membrane's state, to the next
-    if (stimOn(t[k], p) && !(k > 0 ? stimOn(t[k - 1], p) : rec.stimWas)) {
+    if (stimOn(t[k], p) && !(k > 1 ? stimOn(t[k - 1], p) : rec.stimWas)) {
       rec.odes.push(hhODE(p, { t0: t[k], V, m: pr[5][k], h: pr[6][k], n: pr[7][k] }, t[k] + Math.min(p.period, WINDOW)));
     }
     // the last spike's peak
@@ -318,29 +359,35 @@ function keep(sol) {
     if (V > -0.03) rec.spikeMax = Math.max(rec.spikeMax, V);
     else if (rec.spikeMax > -0.03 && V < -0.05) [rec.peak, rec.spikeMax] = [rec.spikeMax, -1];
   }
-  if (t.length) rec.stimWas = stimOn(t.at(-1), p);
-  if (t.length) rec.odes = rec.odes.filter((o) => o.t.at(-1) >= t.at(-1) - 1.2 * WINDOW);
-  // only the window shown (and a little)
-  const cut = rec.t.findIndex((x) => x >= t.at(-1) - 1.2 * WINDOW);
-  if (cut > 0) {
-    rec.t.splice(0, cut);
-    rec.V.splice(0, cut);
-    rec.stim.splice(0, cut);
-    rec.K.splice(0, cut);
-    for (const a of [...Object.values(rec.I), ...Object.values(rec.g)]) a.splice(0, cut);
+  if (t.length > 1) {
+    rec.stimWas = stimOn(t.at(-1), p);
+    rec.odes = rec.odes.filter((o) => o.t.at(-1) >= t.at(-1) - 1.2 * WINDOW);
+    // only the window shown (and a little)
+    const cut = rec.t.findIndex((x) => x >= t.at(-1) - 1.2 * WINDOW);
+    if (cut > 0) {
+      rec.t.splice(0, cut);
+      rec.V.splice(0, cut);
+      rec.stim.splice(0, cut);
+      rec.K.splice(0, cut);
+      for (const a of [...Object.values(rec.I), ...Object.values(rec.g)]) a.splice(0, cut);
+    }
   }
 }
 
 const mV = (v) => `${(1000 * v).toFixed(1)} mV`;
 function draw() {
-  const sol = d.solution(), p = params(), t = sol.time, VT = (8.314462618 * p.T) / F;
+  const sol = state, p = params(), t = sol.time, VT = (GAS_CONSTANT * p.T) / F;
   ions(sol);
-  // Each ion's Nernst potential across the membrane now, from the concentrations either side of it.
-  const at = sol.x.findIndex((x, g) => g > 0 && x === sol.x[g - 1]); // (in the space: the membrane's the second face)
-  const edge = space.face === 0 ? at - 1 : sol.x.findIndex((x, g) => g > at && x === sol.x[g - 1]) - 1;
-  const E = Object.fromEntries(IONS.map((s) => [s, (s === 'Cl-' ? -1 : 1) * VT * Math.log(sol.c[s][edge] / sol.c[s][edge + 1])]));
-  const Vm = sol.interfaces[space.face].V;
-  document.getElementById('status').textContent =
+  // Each ion's Nernst potential across the membrane now, from the concentrations either side of it
+  // (the membrane's two nodes, at one x).
+  let edge = -1;
+  for (let g = 1; g < sol.x.length; g++) if (sol.x[g] === sol.x[g - 1] && (edge < 0 || Math.abs(sol.x[g] - space.x) < Math.abs(sol.x[edge] - space.x))) edge = g - 1;
+  const E = Object.fromEntries(IONS.map((s) => [s, (VT / Z[s]) * Math.log(sol.c[s][edge] / sol.c[s][edge + 1])]));
+  // V_m: the step in φ between the two solutions across the membrane, as electrodes either side read
+  // it and the gates follow it (the membrane's own drop, sol.interfaces[face].V, is 1% smaller: the
+  // diffuse layers either side take the rest)
+  const Vm = sol.phi[edge + 1] - sol.phi[edge];
+  status.textContent =
     `t ${(1000 * (t - SETTLE)).toFixed(1)} ms · V_m ${mV(Vm)} · last spike's peak ${Number.isFinite(rec.peak) ? mV(rec.peak) : '—'} · E_Na ${mV(E['Na+'])}, E_K ${mV(E['K+'])}, E_Cl ${mV(E['Cl-'])}`;
   const dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
   const col = (s) => {
@@ -388,7 +435,7 @@ function draw() {
     s.y = s.y.map((v) => (v - y0) * 1000);
   }
   // (with the space, zoomed onto it: the Schwann cells' barrier at 1 µm, the space, the membrane)
-  const zoom = space.face === 1 ? [0.97e-6, 1.06e-6] : undefined;
+  const zoom = p.space === 'fh' ? [0.97e-6, 1.06e-6] : undefined;
   document.getElementById('levels').innerHTML = levelChart(tr, { width: fitted(document.getElementById('levels')), height: 340, xlim: zoom, title: `species voltages across the membrane: V_m = ${mV(Vm)}`, ylabel: 'against the sea water (mV)', range: [-140, 90] });
 }
 
@@ -408,9 +455,9 @@ function ions(sol) {
   swarm.update(sol);
   if (sol.time > lastT) swarm.step(sol.time - lastT);
   lastT = sol.time;
-  const at = sol.regions[space.face + 1].x0, now = performance.now();
+  const now = performance.now();
   for (const ev of swarm.events) {
-    if (ev.kind !== 'cross' || Math.abs(ev.x - at) > 1e-12) continue;
+    if (ev.kind !== 'cross' || Math.abs(ev.x - space.x) > 1e-12) continue;
     crossing.push({ species: ev.species, dir: ev.dir, y: 0.1 + 0.8 * Math.random(), t0: now });
     tallies.push({ species: ev.species, dir: ev.dir, t: sol.time });
   }
@@ -468,37 +515,76 @@ requestAnimationFrame(paintIons);
 // Played back at a pace, on and on; each frame advances in a time budget.
 let last, looping = false;
 function frame(now = performance.now()) {
-  const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
-  last = now;
-  const t = d.solver.time, perSecond = +els.pace.value;
-  const sol = d.advance(perSecond > 0 ? t + wall * perSecond : t + 0.2, { budgetMs: 12, tol: 1e-4, dtMax: 5e-5, probes });
-  keep(sol);
-  draw();
-  if (sol.converged && !pause.paused) requestAnimationFrame(frame);
+  try {
+    if (edited) rebuild();
+    if (stopped) return void (looping = false);
+    const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
+    last = now;
+    const t = state.time, perSecond = +els.pace.value;
+    keep(run(dev, state, perSecond > 0 ? t + wall * perSecond : t + 0.2, params(), probes, 12));
+    draw();
+  } catch (e) {
+    noAnswer(e);
+    stopped = true;
+  }
+  if (!stopped && !pause.paused) requestAnimationFrame(frame);
   else looping = false;
 }
 const pause = pauser(document.getElementById('controls'), () => {
-  if (looping) return;
+  if (looping || stopped) return;
   last = undefined;
   looping = true;
   requestAnimationFrame(frame);
 });
 
-start();
-// ?t=… ms: straight there, and held (for screenshots).
-const jump = +new URLSearchParams(location.search).get('t') / 1000 || 0;
-if (jump > 0) keep(d.advance(SETTLE + jump, { tol: 1e-4, dtMax: 5e-5, probes }));
-draw();
-// (held there, for a screenshot; otherwise on)
-if (!jump) {
-  looping = true;
-  requestAnimationFrame(frame);
+try {
+  start();
+  // ?t=… ms: straight there, and held (for screenshots).
+  const jump = +new URLSearchParams(location.search).get('t') / 1000 || 0;
+  if (jump > 0) keep(run(dev, state, SETTLE + jump, params(), probes));
+  draw();
+  // (held there, for a screenshot; otherwise on)
+  if (!jump) {
+    looping = true;
+    requestAnimationFrame(frame);
+  }
+} catch (e) {
+  noAnswer(e);
+  stopped = true;
 }
 
-// The stimulus changes in place; the channels, by rebuilding (the state carries over).
-for (const id of ['I', 'period']) els[id].addEventListener('input', () => d.set({ ports: { stim: { I: stimulus(showControls()) } } }));
-for (const id of ['temp', 'na', 'k']) els[id].addEventListener('input', () => d.set(axon({ ...showControls(), started: true })));
-els.space.addEventListener('change', () => (start(), draw())); // (a different layout: from rest again)
+// The stimulus is a control of each frame's call; the channels and the temperature are new hardware,
+// an edit of the device, the state carried over to it: once a frame however many input events a
+// drag makes, or at once when the animation is paused.
+let edited = false;
+const rebuild = () => {
+  edited = false;
+  try {
+    const p = showControls();
+    dev = dev.edit({ T: p.T, 'materials/water': water(p.T).materials.water, [`interfaces/${space.face}`]: membrane(p) });
+    state = dev.carry(state);
+  } catch (e) {
+    noAnswer(e);
+    stopped = true;
+  }
+};
+for (const id of ['I', 'period']) els[id].addEventListener('input', showControls);
+for (const id of ['temp', 'na', 'k']) els[id].addEventListener('input', () => { showControls(); edited = true; if (!looping) rebuild(); });
+els.space.addEventListener('change', () => {
+  // (a different layout: from rest again)
+  try {
+    start();
+    draw();
+  } catch (e) {
+    noAnswer(e);
+    stopped = true;
+  }
+  if (!looping && !stopped && !pause.paused) {
+    last = undefined;
+    looping = true;
+    requestAnimationFrame(frame);
+  }
+});
 showCode();
 </script>
 </body>
