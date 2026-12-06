@@ -901,7 +901,21 @@ test('demos/myelin.html: the spikes against the compartmental cables in its scri
 });
 
 test('demos/axon.html: the spike against the space-clamped Hodgkin–Huxley equations in its script, and the K⁺ piling up behind the Schwann cells, as the page says', async () => {
-  const { compile, axon, settle, run, hhODE, stimOn, SPACES, OUT } = await pageTheory(text('axon.html'), ['compile', 'axon', 'settle', 'run', 'hhODE', 'stimOn', 'SPACES', 'OUT']);
+  const { compile, axon, settle, run, hhODE, stimOn, stimulus, SPACES, OUT } = await pageTheory(text('axon.html'), ['compile', 'axon', 'settle', 'run', 'hhODE', 'stimOn', 'stimulus', 'SPACES', 'OUT']);
+  // (every period on the slider, under each outside: a waveform the call takes, at most two points at a
+  // time, its pulse where stimOn says. A settling a whole number of periods long put three points at
+  // t = 0, refused, in both trees: latency's drag found it)
+  for (const space of ['open', 'fh']) {
+    for (let ms = 4; ms <= 50; ms++) {
+      const p = { I: 0.1, period: ms * 1e-3, space }, w = stimulus(p), S = SPACES[space].settle;
+      assert.ok(w.t.every((x, k) => k < 2 || !(x === w.t[k - 1] && x === w.t[k - 2])) && w.t.at(-1) === p.period, `${space}, ${ms} ms: ${JSON.stringify(w.t)}`);
+      for (let j = 1; j < w.t.length; j++) {
+        if (w.t[j] === w.t[j - 1]) continue;
+        const mid = 0.5 * (w.t[j - 1] + w.t[j]), t = Math.ceil(S / p.period) * p.period + mid; // (the waveform's clock is the state's)
+        assert.equal(w.values[j] > 0, stimOn(t, p), `${space}, ${ms} ms: on at ${mid} s into the period`);
+      }
+    }
+  }
   const up = (ts, Vs) => {
     for (let i = 1; i < ts.length; i++) if (Vs[i - 1] < -0.03 && Vs[i] >= -0.03) return ts[i - 1] + ((ts[i] - ts[i - 1]) * (-0.03 - Vs[i - 1])) / (Vs[i] - Vs[i - 1]);
     return NaN;

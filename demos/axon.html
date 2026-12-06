@@ -205,16 +205,19 @@ const membrane = (p) => {
 // chosen), each period's start shifted to land on it: the pulse at o = settled mod period, wrapping
 // round the period's end if it must.
 const settled = (p) => SPACES[p.space].settle;
+// (a settling that is a whole number of periods, 300 ms at 4 or 50 ms, puts the pulse at the period's
+// start, its phase within rounding of 0 or of the period: snapped to 0, where it starts the period)
 const stimulus = (p) => {
   const { I, period } = p;
   if (!(I > 0)) return 0;
-  const o = settled(p) % period, e = o + WIDTH;
-  return e <= period
-    ? { t: [0, o, o, e, e, period], values: [0, 0, I, I, 0, 0], repeat: true }
-    : { t: [0, e - period, e - period, o, o, period], values: [I, I, 0, 0, I, I], repeat: true };
+  const o0 = settled(p) % period, o = o0 < 1e-9 * period || period - o0 < 1e-9 * period ? 0 : o0, e = o + WIDTH;
+  if (o === 0) return { t: [0, WIDTH, WIDTH, period], values: [I, I, 0, 0], repeat: true };
+  if (e < period) return { t: [0, o, o, e, e, period], values: [0, 0, I, I, 0, 0], repeat: true };
+  if (e === period) return { t: [0, o, o, period], values: [0, 0, I, I], repeat: true };
+  return { t: [0, e - period, e - period, o, o, period], values: [I, I, 0, 0, I, I], repeat: true };
 };
 // Whether the stimulus is on at time t (as it's set now).
-const stimOn = (t, p) => p.I > 0 && ((((t - settled(p)) % p.period) + p.period) % p.period) < WIDTH;
+const stimOn = (t, p) => { if (!(p.I > 0)) return false; const q = (((t - settled(p)) % p.period) + p.period) % p.period; return q < WIDTH || p.period - q < 1e-9 * p.period; };
 const axon = (p) => {
   const space = SPACES[p.space];
   // Open: 5 µm of unstirred sea water, then the bath. Or Frankenhaeuser and Hodgkin's picture: a
