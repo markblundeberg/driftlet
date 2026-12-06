@@ -324,7 +324,7 @@ for live demos.
      - `advance()` at a `tol` its error estimate can't reach now stops where a step can't move
        the clock, `converged: false` (it stalled at a standstill, `converged: true`). The floor is
        the φ̂/η split's round-off at ε > 0 on steps far below the dielectric relaxation (~1e-7,
-       measured, docs/numerics.md); the charge rows remove that mode at ε = 0, and the same
+       measured, 1.x's docs/numerics.md, at 2f7691b); the charge rows remove that mode at ε = 0, and the same
        transform at ε > 0 nodes on short steps might lift it. A run with a small `maxSteps` can
        still end crawling above the clock's resolution (a sphere at tol 1e-7, 4000 steps:
        `converged: true`, current 3× off); a stop on an error that won't shrink was tried and
@@ -410,7 +410,7 @@ for live demos.
      noise), against 1e-15 to 1e-9 on the floating bases that were wrong. So since 3 Nov a steady
      solution whose terminal currents miss Kirchhoff says so (since 4 Nov, by more than 1e-15
      A/m², 1e-6 of the largest, the floating terminals' gaps and 1e-12 of what the species carry:
-     numerics.md); and since 5 Nov the round is also asked for by each island's own balance, and
+     1.x's numerics.md, at 2f7691b); and since 5 Nov the round is also asked for by each island's own balance, and
      a piece the round couldn't sum out, left unbalanced, is warned of.
      Open: warned, not solved, a base whose end piece has a port (a collector contact carrying
      1 mA/m²: 0.135 V off). And a floating base with the species listed holes first, below
@@ -426,11 +426,11 @@ for live demos.
      0.16 to 0.26 V off, and the three-layer base at 150 K, 0.1 V off under the imbalance's
      floor: the sum reaches through the layers between, a layer it passes isn't summed itself,
      each sum's row is its middle node's, and the imbalance is read against the cuts' fluxes;
-     numerics.md. A survey of 360 such solves, ~/.cache/driftlet-claude/base4/survey.mjs, had
+     1.x's numerics.md (at 2f7691b). A survey of 360 such solves, ~/.cache/driftlet-claude/base4/survey.mjs, had
      61 silently off and has none.) (Fixed 7 Nov: a floating base whose
      piece has a bulk reaction, hunt A, GaAs at 250 K with band-to-band recombination, which
      converged silently at −4e-10 V where it's −0.1477: each node's rate is in the sum now, and
-     a cut passes an end piece's reactions; numerics.md. Not covered: separateRates takes face
+     a cut passes an end piece's reactions; 1.x's numerics.md (at 2f7691b). Not covered: separateRates takes face
      rates only, so a fast bulk reaction shared by two islands could leave the bordered system
      nearly singular, as F5's fast couple did; hunt A's base has two such islands, e⁻ and h⁺,
      sharing a slow one, and solves.)
@@ -446,7 +446,7 @@ for live demos.
      1e-18 to 1.6e-21 mol/(m²·s) within 1 ms), drifts ~20 mV a decade from 1e9 s, and settles by
      1e15 s at 0.195442 V, unmoved to 1e18 s; a cold advance() ends there too. Fixed (2 Nov):
      the Pt's electron balance and the B⁻ pool's, summed over their nodes to their rates alone,
-     are pinned like islands', each rate in one sum only (numerics.md), and the solve lands on
+     are pinned like islands', each rate in one sum only (1.x's numerics.md, at 2f7691b), and the solve lands on
      0.195442 V to 1e-9 in either listing, and driven at ±2e-16 or 1e-14 A/m² too. Not covered:
      a time step so long that storage falls below the same round-off (here dt ~1e20 s, from
      1e18) lands on the old state, islands being steady-only; and such a pool or metal fed by a
@@ -460,7 +460,7 @@ for live demos.
      the junctions. An independent leak integral over each state's φ put the warm state's leaks
      in balance to 3e-7, while the cold one's base, at the emitter's level, drained 8.6e-13 A/m²,
      which was the gap between its terminal currents. Its islands round, summed at the faces,
-     diverged. Summed out to the n layers' bottlenecks (numerics.md), it now lands on the warm
+     diverged. Summed out to the n layers' bottlenecks (1.x's numerics.md, at 2f7691b), it now lands on the warm
      answer from cold. The same round was cut off at its dozen updates while still converging,
      walking the base down a thermal unit at a time; those updates no longer count (test:
      test/newton.test.js, a floating base checked against its leaks' balance at four biases).
