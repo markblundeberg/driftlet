@@ -798,7 +798,10 @@ those:
   ['e-'] })` on silicon with holes, an electrode's spectator ion): give the plate it names,
   `ohmic({ V, phi: { type: 'pinned', zeroCharge: 'neutral' } })`, or `phi: 'uncharged'` where the
   material continues past the contact.
-- **Unit slips.** D in cm²/s, μ° in eV, µF/cm², mS/cm², T in °C. `describe(def)` flags them.
+- **Unit slips.** `describe(def)` flags the gross ones, a number orders of magnitude off: D in
+  cm²/s, μ° in eV or kJ/mol, doping per cm³, T in °C, a membrane's C in µF/cm², a length in µm. A
+  slip of 10× or 100× that lands on a plausible value it can't tell from a real one (G in mS/cm², P
+  in cm/s, concentrations in M, α in cm⁻¹): write each through `units` (`units.mSperCm2(36)`).
 - **A couple's μ° with the wrong sign** solves happily at −E° for +E°: μ°_red − μ°_ox = −F·E°.
   Check the rest potential against E°, as the stirred-solution template does.
 - **Temperature.** The library's data are for 25 °C (its semiconductors for 300 K: give `T: 300`).
