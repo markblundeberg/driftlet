@@ -106,3 +106,26 @@ test('junction.html\'s salt bridge, bridge | charged frit | stirred sample: the 
 
 // the page's ions: D from the limiting molar conductivities, λ° (S cm² mol⁻¹), D = λ° RT / (z² F²)
 const DL = Object.fromEntries(Object.entries({ 'K+': 73.5, 'Na+': 50.11, 'Cl-': 76.31 }).map(([n, l]) => [n, (l * 1e-4 * GAS_CONSTANT * T) / (FARADAY * FARADAY)]));
+
+test('the salt bridge\'s cold solve starts from the mixed concentrations, its stretches spanning nine decades: one Newton run, where the plain start stalled first', () => {
+  // (the plain start, tier 1's levels, stalled at 11 of the page's frit sweep's 15 cells, 16–26
+  // iterations before the mixed start's 16–17 converged: about a third of each cell. steady.js starts
+  // mixed where a stretch's holds span three decades or more, the plain start after it; 2.0/speed-a)
+  for (const [X, c] of [[9, 10], [0, 10], [99, 100]]) {
+    const [left, right] = baths(c, 1e-6);
+    const r = compile({
+      T, species: names.map((n, i) => ({ name: n, z: z[i], cRef: 1000 })),
+      materials: { water: { epsr: 0, species: Object.fromEntries(names.map((n) => [n, { D: DL[n], mu0: 0 }])) }, frit: { epsr: 0, species: Object.fromEntries(names.map((n) => [n, { D: DL[n] / 10, mu0: 0 }])) } },
+      regions: [
+        { name: 'bridge', material: 'water', length: 0.2e-3 },
+        { name: 'frit', material: 'frit', length: 1e-3, fixedCharge: -X * FARADAY },
+        { name: 'sample', material: 'water', length: 0.1e-3, mixing: 1e-5 },
+      ],
+      contacts: { left: bath(left, { reference: 'Cl-' }), right: bath(right, { reference: 'Cl-', I: 0 }) },
+      grid: { hmin: 0.5e-6, hmax: 20e-6, ratio: 1.15 },
+    }).solve();
+    assert.ok(r.ok, `X ${X} mM, ${c} mM NaCl: ${r.reason}`);
+    assert.equal(r.diagnostics.mixedStart, true, `X ${X} mM, ${c} mM NaCl: the mixed start`);
+    assert.equal(r.diagnostics.runs, 1, `X ${X} mM, ${c} mM NaCl: ${r.diagnostics.runs} Newton runs, ${r.diagnostics.iterations} iterations`);
+  }
+});
