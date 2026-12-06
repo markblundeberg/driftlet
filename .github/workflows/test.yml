@@ -164,7 +164,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm run smoke
+      # four pages at once (a window each), for ubuntu-latest's four vCPUs: most of smoke's wall time is settle sleeps
+      - run: npm run smoke -- --jobs 4
 
   stress:
     # Random devices against bench/stress.json: fails on any scenario the summary has passing
