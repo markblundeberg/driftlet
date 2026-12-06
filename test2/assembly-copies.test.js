@@ -91,3 +91,41 @@ test('the assembly kernel, filled by counting loops, is the arrays the pairs and
     }
   }
 });
+
+import { stepEquation } from '../src2/step-equation.js';
+import { storagePlan } from '../src2/storage.js';
+import { sample } from '../src2/step-newton.js';
+test('the step residual\'s balance-row sensitivity, its store terms read flat, is the walk through each store\'s inputs, to the bit', async () => {
+  const J = await pageTheory(readFileSync(new URL('../demos/junction.html', import.meta.url), 'utf8'), ['freeJunction', 'PRESETS']);
+  const dev = compileDevice(J.freeJunction(J.PRESETS.zinc)), model = internalsOf(dev).model, L = model.layout;
+  const r1 = dev.advance({ to: 1e-6, promise: false }), r2 = dev.advance({ from: r1, to: 2.5e-6, promise: false });
+  assert.ok(r1.ok && r2.ok, r1.reason ?? r2.reason);
+  const at = (st) => { const p = sample(model); p.u.set(st.u); p.uLo.set(st.uLo); p.V.set(st.driveSample); evaluate(model, p.u, p.uLo, p.V, p.ws); return p; };
+  const older = at(r1.state), old = at(r2.state), x = at(r2.state);
+  // (a trial off the state: each potential moved a little, as Newton's would be)
+  for (let k = 0; k < L.n; k++) x.u[k] += 1e-3 * Math.sin(k);
+  evaluate(model, x.u, x.uLo, x.V, x.ws);
+  const opts = { maxIterations: 24, stepTol: 1e-9, levelTol: 2e-14, rowTol: 2e-13, balanceTol: 1e-8 };
+  const eqn = stepEquation(model, model.drive(), storagePlan(model), opts, { iterations: 0, factorizations: 0 });
+  const dt = 1.5e-6, last = 1.5e-6, q = dt / last, a = 1 + q / (1 + q);
+  try {
+    eqn.use(old, older, dt, last);
+    eqn.residual(x);
+    // (the walk as residual had it: the row's h·rowJ, then each store booked on it, input by input, slot by slot)
+    const ref = Float64Array.from(L.rowKind, (kind, r) => (kind === 'balance' ? dt * x.ws.rowJ[r] : NaN));
+    for (const st of L.stores) {
+      if (st.row < 0 || st.row >= L.n || L.rowKind[st.row] !== 'balance') continue;
+      for (let k = 0; k < st.inputs.length; k++) {
+        const f = st.inputs[k].form;
+        for (let i = 0; i < f.slots.length; i++) ref[st.row] += a * Math.abs(x.ws.slopes[st.offset + k] * f.weights[i]);
+      }
+    }
+    let rows = 0;
+    for (let r = 0; r < L.n; r++) {
+      if (L.rowKind[r] !== 'balance') continue;
+      rows++;
+      if (!Object.is(eqn.sensitivity[r], ref[r])) assert.fail(`${L.keys[r]}: ${eqn.sensitivity[r]} against the walk's ${ref[r]}`);
+    }
+    assert.ok(rows > 1000, `junction's balance rows (${rows})`);
+  } finally { eqn.release(); }
+});
