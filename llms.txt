@@ -88,7 +88,7 @@ the field, a tunnelling estimate) is a model on top of it: label it as one.
 - **Heavy doping**: dopants are fully ionised fixed charge, with no band-gap narrowing (give a
   heavily doped layer's band data yourself; Fermi–Dirac statistics are there).
 - **Ideal solutions have no ceiling**: no solubility, salt film or passivation, and ideal activities
-  unless a material says otherwise (`debye-huckel`, `lattice`). Past 5 mol/L of solutes a result
+  unless a material says otherwise (`debye-huckel`, `lattice`). Past 10 mol/L of solutes a result
   warns (`statistics.concentrated`); a slider that drives a surface there needs a smaller range.
 - **No fitting**: it solves forward problems.
 

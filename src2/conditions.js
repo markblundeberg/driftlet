@@ -256,15 +256,19 @@ function idealCarriers(model) {
 // back at 82 mol/L of Cu²⁺ at its surface, every check ok). Ideal statistics, c = c_ref·e^ζ, has no
 // ceiling; a real solution has one. Each node of a solution (a material with no band carrier, no
 // conductor and no Maxwell–Stefan closure, whose own Σv̄c = 1 bounds it) whose ideal solutes sum past
-// CONCENTRATED, 5 mol/L: there hydrated ions about 0.7 nm across fill the space (Bikerman's packing,
-// 1/(N_A a³) = 4.8 mol/L), each solute has about 11 waters (55.5 mol/L of them), fewer than its first
-// two hydration shells, and the common salts have saturated (KCl 4.6, NaCl 6.1 mol/L at 25 °C, from
-// handbook memory). It is a ceiling, not an accuracy bar: an ideal ion's activity is off by tens of
-// mV from about 0.1 mol/L (Debye–Hückel, conditions' debye-huckel caution, measures that). A resolved
-// double layer past the packing is the same failure (Gouy–Chapman's crowding; a lattice gas has the
-// ceiling). Warned, in region words, at each region's worst node ('statistics.concentrated': total
+// CONCENTRATED, 10 mol/L of solute particles: there each has about 5 waters (55.5 mol/L of them, fewer as
+// the solution densifies), less than one hydration shell (about 6 for the common ions, from memory), so
+// the ions share their water, and the common salts have saturated (KCl at 4.6 mol/L of salt, 9.2 of
+// ions, at 25 °C; NaCl's 6.1, 12.2 of ions, near it; from handbook memory). Only hydrate melts (LiCl,
+// water-in-salt LiTFSI) go further, and nothing about them is ideal. 5 mol/L, first chosen from a
+// hydrated ion's packing (1/(N_A a³) = 4.8 mol/L at a = 0.7 nm), warned on a 3 M KCl salt bridge, a
+// standard reference electrode's fill, in the suite's audit: real solutions share their shells. It is a
+// ceiling, not an accuracy bar: an ideal ion's activity is off by tens of mV from about 0.1 mol/L
+// (Debye–Hückel, conditions' debye-huckel caution, measures that). A resolved double layer past it is
+// the same failure (Gouy–Chapman's crowding, 13 to 4,350 mol/L of Cl⁻ at the suite's electrodes; a
+// lattice gas has the ceiling). Warned, in region words, at each region's worst node ('statistics.concentrated': total
 // (mol/m³), the species at that node, severity total/CONCENTRATED).
-export const CONCENTRATED = 5000;
+export const CONCENTRATED = 10000;
 const soluteCache = new WeakMap();
 function idealSolutes(model) {
   if (!soluteCache.has(model)) {
@@ -299,7 +303,7 @@ function concentrated(model, u, uLo, Vhat) {
     const M = (c) => (c / 1000).toPrecision(3);
     out.push({
       code: 'statistics.concentrated', where: nodeWords(model.spec, g), record: `region:${r}`, node: g, x: grid.x[g], total, species: Object.fromEntries(each), severity: total / CONCENTRATED,
-      message: `region:${r}: its ideal solutes sum to ${M(total)} mol/L at x = ${grid.x[g].toExponential(4)} m (${each.filter(([, c]) => c > 0.01 * total).map(([n, c]) => `${n} ${M(c)}`).join(', ')}), past ${CONCENTRATED / 1000} mol/L, where an ideal solution means nothing: hydrated ions about 0.7 nm across fill the space there (1/(N_A a³) = 4.8 mol/L), each solute has about 11 waters, and the common salts have saturated. A real solution would form a salt film or passivate, or its activities move far from ideal; the state solves the model, but the model no longer describes the solution: a smaller drive, or ask whether this state is physical`,
+      message: `region:${r}: its ideal solutes sum to ${M(total)} mol/L at x = ${grid.x[g].toExponential(4)} m (${each.filter(([, c]) => c > 0.01 * total).map(([n, c]) => `${n} ${M(c)}`).join(', ')}), past ${CONCENTRATED / 1000} mol/L, where an ideal solution means nothing: each solute has about 5 waters there, less than one hydration shell, and the common salts have saturated (KCl at 9.2 mol/L of ions). A real solution would form a salt film or passivate, or its activities move far from ideal; the state solves the model, but the model no longer describes the solution: a smaller drive, or ask whether this state is physical`,
     });
   }
   return out;

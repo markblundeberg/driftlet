@@ -1537,7 +1537,7 @@ Every verb's result carries `warnings`, an array ([] where there are none, ok or
 `{ code, message, where?, …its numbers }`: conditions.js cautions at the state it reads
 (`statistics.debye-huckel`; `statistics.degenerate`, a band carrier, a species its material marks
 `band: 'conduction' | 'valence'` as semiconductor() does, past a quarter of its c_ref;
-`statistics.concentrated`, a solution's ideal solutes summing past 5 mol/L at a node, the ceiling a
+`statistics.concentrated`, a solution's ideal solutes summing past 10 mol/L at a node, the ceiling a
 real solution has and an ideal one doesn't; and `grid.debye`, a layer the grid doesn't resolve: every non-neutral
 run of nodes, a contact's plate, a face's side, a junction or a depletion edge, read at its wall
 or its worst node, its cell over its local Debye length, warned of where its kind's measured error

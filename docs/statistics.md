@@ -73,11 +73,11 @@ console.log(`Fermi–Dirac: E_F − E_c = ${level(fermi)} eV, ${fermi.warnings.l
 | `debye-huckel` | charged | $`c_{\mathrm{ref}} e^\zeta / \gamma`$, $`\ln\gamma_i = -z_i^2 \ell_B \kappa / (2(1 + \kappa a))`$ | `epsr` (solvent, for the theory); `a`, m |
 
 An ideal solution has no ceiling, and a real one does. Where a solution's ideal solutes (a material
-with no band carrier, not a conductor or a Maxwell–Stefan mixture) sum past 5 mol/L at some node,
-every result warns (`statistics.concentrated`, with the sum, each species there and the place): by
-then hydrated ions about 0.7 nm across fill the space (Bikerman's packing, $`1/(N_A a^3)`$ = 4.8
-mol/L), each solute has about 11 waters, and the common salts have saturated (KCl near 4.6 mol/L,
-NaCl 6.1). A real electrode there forms a salt film or passivates; the model keeps going. It's a
+with no band carrier, not a conductor or a Maxwell–Stefan mixture) sum past 10 mol/L at some node,
+counting each ion, every result warns (`statistics.concentrated`, with the sum, each species there and
+the place): by then each solute has about 5 waters, less than one hydration shell, and the common
+salts have saturated (KCl at 4.6 mol/L, 9.2 of ions; NaCl's 6.1 is near it). A 3 M KCl salt bridge is
+below it. A real electrode there forms a salt film or passivates; the model keeps going. It's a
 ceiling, not an accuracy bar: an ideal ion's activity is already off by tens of mV from about 0.1
 mol/L, which `debye-huckel` measures, and a crowded double layer wants `lattice`.
 

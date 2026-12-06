@@ -365,13 +365,14 @@ test('a conductor face\'s zero charge against a reference couple reads the coupl
   assert.throws(() => compile(d), /an adsorbate's zero charge is solved in the named solution with ideal ions \(Gouy–Chapman's triple layer\), and '.*' has debye-huckel statistics: planned/);
 });
 
-test('an ideal solution past 5 mol/L of solutes is warned (statistics.concentrated), at its region\'s worst node with the sum and its species; just under, not; a semiconductor\'s carriers are not solutes', async () => {
+test('an ideal solution past 10 mol/L of solutes is warned (statistics.concentrated), at its region\'s worst node with the sum and its species; just under, not; a semiconductor\'s carriers are not solutes', async () => {
   // (fable-landing F2: copper held at 0.6 V against Ag/AgCl in KCl came back at 82 mol/L of Cu²⁺ at its
   // surface, every check ok. Ideal statistics has no ceiling; a real solution saturates near there)
   const { aqueous, metal: metalOf, half, ohmic, bath, AgAgCl, semiconductor: semi } = await import('../src2/kit.js');
   const ofCode = (r) => r.warnings.filter((w) => w.code === 'statistics.concentrated');
   // 1. the threshold, by a closed form: a uniform KCl solution between two like baths holds c0 at every node
-  for (const [c, n] of [[2450, 0], [2550, 1]]) {
+  // (3 M, a salt bridge's fill, and 4.9 M; then 5.1 M, 10.2 mol/L of ions)
+  for (const [c, n] of [[3000, 0], [4900, 0], [5100, 1]]) {
     const salt = { 'K+': c, 'Cl-': c };
     const r = compileDevice({
       T: 298.15, library: [aqueous(['K+', 'Cl-'], { epsr: 0 })],
@@ -384,7 +385,7 @@ test('an ideal solution past 5 mol/L of solutes is warned (statistics.concentrat
     if (n) {
       assert.ok(Math.abs(w[0].total - 2 * c) <= 1e-9 * c, `the sum ${w[0].total} against ${2 * c}`);
       assert.ok(Math.abs(w[0].severity - (2 * c) / K.CONCENTRATED) <= 1e-9, `severity ${w[0].severity}`);
-      assert.match(w[0].message, /^region 'cell': its ideal solutes sum to 5\.10 mol\/L at x = .* \((K\+|Cl-) 2\.55, (K\+|Cl-) 2\.55\), past 5 mol\/L, where an ideal solution means nothing/);
+      assert.match(w[0].message, /^region 'cell': its ideal solutes sum to 10\.2 mol\/L at x = .* \((K\+|Cl-) 5\.10, (K\+|Cl-) 5\.10\), past 10 mol\/L, where an ideal solution means nothing/);
     }
   }
   // 2. the review's case: dissolving copper in KCl, its surface CuCl₂ past saturation at 0.6 V
@@ -399,7 +400,10 @@ test('an ideal solution past 5 mol/L of solutes is warned (statistics.concentrat
   let r = dev.solve();
   assert.ok(r.ok, r.reason);
   assert.equal(ofCode(r).length, 0, 'at 0.2 V, 10 mM of Cu²⁺ at the surface');
-  for (const V of [0.4, 0.5, 0.6]) r = dev.solve({ from: r, V: { left: V } });
+  for (const V of [0.4, 0.5, 0.6]) {
+    r = dev.solve({ from: r, V: { left: V } });
+    if (V === 0.4) assert.equal(ofCode(r).length, 0, 'at 0.4 V, 1.8 M of CuCl₂ at the surface (5.6 M of ions): under its solubility');
+  }
   assert.ok(r.ok, r.reason);
   const [w] = ofCode(r), g = w.node;
   const sum = r.c['K+'][g] + r.c['Cl-'][g] + r.c['Cu2+'][g];
@@ -411,8 +415,8 @@ test('an ideal solution past 5 mol/L of solutes is warned (statistics.concentrat
   // 3. a semiconductor's electrons aren't solutes (their caution is statistics.degenerate's)
   const si = compileDevice({
     T: 300, library: [semi('Si')],
-    regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: 1e4 }], // (mol/m³: 6e21 cm⁻³, past any solution's ceiling)
+    regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: 2e4 }], // (mol/m³: 1.2e22 cm⁻³, past any solution's ceiling)
     contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
   }).solve();
-  assert.ok(si.ok && si.c['e-'][5] > 5000 && ofCode(si).length === 0, `${si.c?.['e-']?.[5]} mol/m³ of electrons: ${JSON.stringify(ofCode(si))}`);
+  assert.ok(si.ok && si.c['e-'][5] > 1e4 && ofCode(si).length === 0, `${si.c?.['e-']?.[5]} mol/m³ of electrons: ${JSON.stringify(ofCode(si))}`);
 });
