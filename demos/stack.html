@@ -289,7 +289,7 @@ function powerOf(p, r) {
 // Li⁺'s +V_Li⁺ (from traces' species voltages).
 const asEnergies = (series) => series.map((s) => ({ ...s, label: s.id === 'V:e-' ? 'μ̄_{e⁻}' : 'μ̄_{Li⁺}', y: s.id === 'V:e-' ? s.y.map((v) => -v) : s.y }));
 
-// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
+// (All above runs without a page: test2/demos-cells.test.js checks this theory against the simulation.)
 
 const inputs = Object.fromEntries(['I', 'n', 'weak', 'offset', 'pace'].map((id) => [id, document.getElementById(id)]));
 for (const el of Object.values(inputs)) fromQuery(el);

@@ -261,7 +261,7 @@ function fit(points, lo, hi) {
   return { slope, icept, N: 2 / (FARADAY * m.epsr * EPS0 * slope), Vfb: -icept / slope - VT };
 }
 
-// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
+// (All above runs without a page: test2/demos-electrodes.test.js checks this theory against the simulation.)
 
 const inputs = ['nd', 'salt', 'f', 'circuit', 'holes', 'lo', 'hi', 'E'].map((id) => document.getElementById(id));
 const [ndIn, saltIn, fIn, circuitIn, holesIn, loIn, hiIn, EIn] = inputs;

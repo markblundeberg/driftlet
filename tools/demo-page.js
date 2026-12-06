@@ -2,7 +2,7 @@
 // made a tool): its inputs take the values written in the page (or the ones given), canvases
 // accept anything, animation frames run a set number of times, and what the page writes is kept:
 // each element's text, each SVG it draws, and each chart() it draws (demos/plot.js's), by element id.
-// test2/demos.test.js runs every 2.0 page through it; tools/states.js runs a page's two versions.
+// test2/demos.test.js runs every 2.0 page through it (and test2/demos-*.test.js run their theory tests); tools/states.js runs a page's two versions.
 //
 //   runPage(html, { values, query, frames, moves, plot, root, clock, settle }) → { texts, svgs, charts, errors, ms, moved }
 //   pageTheory(html, names) → the named bindings of the page-free head of its script
