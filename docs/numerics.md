@@ -677,8 +677,8 @@ evaluates the same response at complex Laplace rates.
 `stability()` freezes the drives at a certified steady state and asks for the modes of the pencil
 $`-Jv = \lambda Mv`$, with each conserved amount's row and the island transformation as above
 (src2/stability.js; internals, [linear stability](internals.md#linear-stability-on-the-slice)). The
-modes come from shift-invert Arnoldi on the storage action $`M(J + sM)^{-1}`$, at shifts chosen from
-the continuity rows' rate scales, each candidate verified on the pencil from both sides with an
+modes come from shift-invert Arnoldi on the storage action $`M(J + sM)^{-1}`$, by default at DC and
+at two shifts from the continuity rows' rate scales, each candidate verified on the pencil from both sides with an
 error bar (iteration, entry round-off, and the state's own sensitivity at Newton's tolerance). A
 mode list can miss a mode, so the verdict needs more:
 
@@ -735,9 +735,10 @@ the same carry, exactly.
   (with a light's or a pump's work beside it). So input = dissipation + what leaves at the
   terminals is an identity of the discrete equations, closing to the rows' residuals, with each
   channel's term $`r\,A \ge 0`$ by its law (src2/probe.js `ledger`; the kit's `dissipation(r)` splits it
-  by mechanism and place, [kit](kit.md)). Without external work, backward Euler dissipates the
-  convex free energy (the field's and the plates' included) on every step; BDF2 can raise it on a
-  step.
+  by mechanism and place, [kit](kit.md)). Without external work, backward Euler lowers the convex
+  free energy (the field's and the plates' included) on every step: by convexity its change is at
+  most the new levels times the step's change of amounts, which is $`-h`$ times the dissipation. BDF2
+  can raise it on a step.
 
 ## Strictly neutral materials
 
