@@ -1,0 +1,273 @@
+// dissipation(r): where the power goes in a steady state, for the kit. The second law's book that
+// probe.js ledger keeps for check()'s power item, split by mechanism, by place and along x.
+//
+// CONTRACT
+//
+// - r: a steady result a device's call returned (a solve's, or an advance's, a branch's or a carry's
+//   whose state Newton certified steady). A transient is refused, with ledger's reason: its book needs
+//   each store's rate of change (Σ μ̄·dn/dt, the free energy the stores take up) and, for a stepped
+//   state, the scheme's own remainder, neither of which a state carries (that would be a transient
+//   dissipation(r): the step's stores before and after, and the scheme's numerical dissipation, which
+//   for BDF2 is not sign-definite). Refused too: a failed result, a copy (spread, cloned or posted: it
+//   no longer knows its device), an impedance's or a stability's (they hold no state).
+// - The book is ledger's, term by term: ledger(model, state, visit) hands each species channel's
+//   terms to visit, and the parts here are those terms grouped, so Σ parts = ledger's dissipation to
+//   rounding (one sum, regrouped). input, out, ties and residual are ledger's as it names them:
+//   input = total + ties + Σ out + residual, the residual round-off at a steady state.
+// - Each channel is one part's, by what it is (its record and its kind):
+//   transport (a region's segment channels: drift–diffusion, a conductor's ohmic carrier, a host's
+//     hopping species), by species and region; a coupled group (a Maxwell–Stefan mixture, eddy
+//     mixing) is one part per region, its members' shares in `members` (each share may be negative:
+//     a dragged flux can run uphill in its own affinity; only the group's sum is the second law's);
+//   reaction (a bulk reaction, by its equation and region; a face's, by equation and interface; a
+//     port's, by equation and port);
+//   transfer (a face's link of one species, a contact's rate link, a port's link), by species and place;
+//   adsorption (a face's adsorbate filling), by species and interface;
+//   a channel of a kind not listed here is its own part, mechanism 'other', named by its record,
+//   so nothing is dropped (test2/dissipation.test.js holds the list to features.js).
+//   A driven channel's work is input, never a part: a light's, a pump's; a flow's channel (advection
+//   with diffusion) is both, its r·A + carried power dissipated (transport) and the pump's power in.
+// - Every part is ≥ 0, its channels' r·A·RT each ≥ 0 (a dissipative channel's law; a flow's channel,
+//   flowSplit's) or a coupled group's sum ≥ 0, to rounding: nothing is clamped.
+// - profile: per node of r.x, W/m³: each channel's power spread over its support (probe.js's
+//   records: a segment's over the segment as a uniform conductor's would be at a constant current,
+//   each half in proportion to its ∫dx/A, so half to each node's box in planar geometry; a bulk
+//   reaction's, a light's or a port's in its node's box), divided by the box's
+//   volume (`volume`: per m² of device in planar geometry, so its width in m; m² per metre of length
+//   in a cylinder, m³ in a sphere). A face's or a contact's channels have no width: each is a sheet at
+//   its x (W/m², or W, as the total). So Σ density·volume + Σ sheets = total, to rounding.
+// - Units: the total and every power in W/m² of device (planar), W per metre of length (cylindrical),
+//   W (spherical, or a cross-section profile); `unit` says which.
+// - What the book is: the free energy dissipated, T times the entropy produced (each channel's flux
+//   times the drop in μ̄ it runs down), not the heat a thermometer would see where it is released:
+//   that differs locally by the reversible (Peltier, Thomson) heats where carriers change their
+//   entropy, at a junction or a contact, which integrate to nothing over a device between like
+//   contacts. A light's input is the free energy it makes its pairs with (each pair at its species'
+//   levels: μ̄_e + μ̄_h), not the photons' energy: ħω less that split heats the lattice at once as the
+//   pairs thermalise, and isn't in this book.
+import { ownerOf } from './api.js';
+import { stateModel } from './carry.js';
+import { ledger } from './probe.js';
+import { crossSection } from './grid.js';
+import { typeset } from './traces.js';
+import { need, isObj } from './kit-error.js';
+
+const STATE_KINDS = ['solve', 'advance', 'branch', 'carry'];
+// The species channels each record kind compiles (features.js), by their id's prefix: each is one
+// part's below, or input (a driven channel's work), or a tie's (no dissipation). A prefix not here is
+// its own part, 'other'; test2/dissipation.test.js holds this list to features.js's ids.
+export const CHANNEL_KINDS = Object.freeze({
+  segments: ['sg', 'ohm', 'hop', 'ms', 'mix', 'adv'], reaction: ['rx'], face: ['bv', 'link', 'adsorb', 'faceN'],
+  contact: ['clink'], port: ['plink', 'pbv'], light: ['light'],
+});
+
+/**
+ * One part of the dissipation: a mechanism at a place.
+ * @typedef {{ label: string, mechanism: 'transport' | 'reaction' | 'transfer' | 'adsorption' | 'other', power: number,
+ *   species?: string | string[], equation?: string, coupled?: 'Maxwell–Stefan' | 'mixing', members?: { species: string, power: number }[],
+ *   region?: string, interface?: string, contact?: 'left' | 'right', port?: string, record?: string }} DissipationPart
+ */
+/**
+ * Where the power goes in a steady state (dissipation(r)).
+ * @typedef {{ total: number, unit: 'W/m²' | 'W/m' | 'W',
+ *   input: { work: string, power: number }[], out: { terminal: string, power: number }[], ties: number, residual: number, scale: number,
+ *   parts: DissipationPart[],
+ *   byMechanism: { label: string, mechanism: string, species?: string | string[], equation?: string, at: 'region' | 'interface' | 'contact' | 'port', power: number }[],
+ *   byPlace: { label: string, kind: 'region' | 'interface' | 'contact' | 'port', power: number }[],
+ *   profile: { x: number[], volume: number[], density: number[], byMechanism: Record<string, number[]>,
+ *     sheets: { x: number, label: string, mechanism: string, place: string, power: number }[] } }} Dissipation
+ */
+/**
+ * Where the power goes in a steady state: the second law's book (check()'s power item) split by
+ * mechanism, by place and along x.
+ * @param {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult} r
+ *   a steady result a device's call returned (it must know its device)
+ * @returns {Dissipation}
+ */
+export function dissipation(r) {
+  need(arguments.length === 1, 'dissipation(r) takes the result alone');
+  need(isObj(r) && typeof r.kind === 'string', 'dissipation takes a result: dissipation(r), r = dev.solve(…) (or a steady advance\'s, branch\'s or carry\'s)');
+  need(!['impedance', 'stability'].includes(r.kind), `dissipation: a${r.kind === 'impedance' ? 'n' : ''} ${r.kind} result reads the state it was given and holds none: pass that state's result (the solve it came from)`);
+  need(STATE_KINDS.includes(r.kind), `dissipation: a '${r.kind}' result: it reads a solve's, an advance's, a branch's or a carry's`);
+  need(r.ok, `dissipation: the ${r.kind} failed, so it has no state to read: ${r.reason}`);
+  const owner = ownerOf(r);
+  need(owner, `dissipation: this ${r.kind} result is a copy (spread, cloned or posted), which no longer knows its device: pass the result the call returned`);
+  const state = r.state, model = stateModel(owner.model, state) ?? owner.model;
+  if (state?.status !== 'steady') {
+    need(false, `dissipation: ${state?.status === 'carried' || state?.status === 'initial' ? `a${state.status === 'initial' ? 'n' : ''} ${state.status} state is a start, not a solution: solve from it (dev.solve({ from: r })), then read that` : `the state is a transient (status ${JSON.stringify(state?.status)}), and its book needs each store's rate of change, the free energy the stores take up, which a stepped state doesn't carry: read a steady state (dev.solve({ from: r }) holds the drive where it is and finds one)`}`);
+  }
+  return split(model, state);
+}
+
+// The book of a compiled model at its steady state, split (internal: dissipation(r) checks r first;
+// the tests call it on the compiled fixtures).
+export function split(model, state) {
+  const { spec, layout: L } = model, { grid, species } = spec;
+  const A = spec.geometry && spec.geometry.type !== 'planar' ? crossSection(spec.geometry) : null;
+  const unit = !spec.geometry || spec.geometry.type === 'planar' ? 'W/m²' : spec.geometry.type === 'cylindrical' ? 'W/m' : 'W';
+  const nameOf = (i) => species[i].name, pretty = (i) => typeset(species[i].name, species[i].z);
+  const speciesOfRow = (row) => (row < L.n ? L.species[row] : L.readbacks[row - L.n].species);
+  const regionName = (k) => spec.regions[k].name ?? `region ${k}`;
+
+  const parts = new Map(), N = grid.nNodes, at = new Float64Array(N);
+  const series = new Map(), sheets = new Map();
+  // a part (keyed by mechanism, what and where), and the byMechanism group it sums into
+  const partOf = (c) => {
+    const [kind, ...rest] = c.record.split(':'), tail = rest.join(':'), prefix = /^[A-Za-z]+/.exec(c.id)?.[0] ?? c.id;
+    const s = c.ends.length ? speciesOfRow(c.ends[0].row) : -1;
+    const sp = s >= 0 && s < species.length ? s : -1;
+    if (!CHANNEL_KINDS[kind]?.includes(prefix)) {
+      // (nothing dropped: a kind of channel this doesn't know is its own part, named by its record)
+    } else if (kind === 'segments') {
+      const reg = +tail, region = regionName(reg);
+      if (c.group) {
+        const coupled = prefix === 'mix' ? 'mixing' : 'Maxwell–Stefan', key = `group|${prefix}|${reg}`;
+        return { key, mechanism: 'transport', coupled, region, at: 'region', what: coupled === 'mixing' ? 'eddy mixing' : 'transport (Maxwell–Stefan)', group: true };
+      }
+      if (sp >= 0) return { key: `transport|${sp}|${reg}`, mechanism: 'transport', species: nameOf(sp), region, at: 'region', what: `${pretty(sp)} transport` };
+    } else if (kind === 'reaction') {
+      const [k, reg] = tail.split('@').map(Number), rx = spec.reactions[k];
+      const equation = rx.equation ?? rx.path;
+      return { key: `reaction|${k}|${reg}`, mechanism: 'reaction', equation, region: regionName(reg), at: 'region', what: equation };
+    } else if (kind === 'face') {
+      const fc = spec.faces[+tail], name = fc.name;
+      if (prefix === 'bv') {
+        const k = +/^bv(\d+)@/.exec(c.id)[1], rx = fc.reactions[k], equation = rx.equation ?? `interfaces['${name}'].reactions[${k}]`;
+        return { key: `face-reaction|${k}|${name}`, mechanism: 'reaction', equation, interface: name, at: 'interface', what: equation };
+      }
+      if (sp >= 0 && (prefix === 'link' || prefix === 'adsorb')) {
+        const mechanism = prefix === 'link' ? 'transfer' : 'adsorption';
+        return { key: `${mechanism}|${sp}|${name}`, mechanism, species: nameOf(sp), interface: name, at: 'interface', what: `${pretty(sp)} ${mechanism}` };
+      }
+    } else if (kind === 'contact') {
+      if (prefix === 'clink' && sp >= 0) return { key: `transfer|${sp}|contact ${tail}`, mechanism: 'transfer', species: nameOf(sp), contact: tail, at: 'contact', what: `${pretty(sp)} transfer` };
+    } else if (kind === 'port') {
+      const p = spec.ports.find((q) => q.name === tail);
+      if (prefix === 'pbv' && p) {
+        const q = +/^pbv(\d+)@/.exec(c.id)[1], rx = p.reactions[q], equation = rx?.equation ?? `ports['${tail}'].reactions[${q}]`;
+        return { key: `port-reaction|${q}|${tail}`, mechanism: 'reaction', equation, port: tail, at: 'port', what: equation };
+      }
+      if (prefix === 'plink' && sp >= 0) return { key: `transfer|${sp}|port ${tail}`, mechanism: 'transfer', species: nameOf(sp), port: tail, at: 'port', what: `${pretty(sp)} transfer` };
+    }
+    return { key: `other|${c.record}|${prefix}`, mechanism: 'other', record: c.record, at: kind === 'face' ? 'interface' : kind === 'contact' ? 'contact' : kind === 'port' ? 'port' : 'region',
+      ...(kind === 'face' && { interface: spec.faces[+tail].name }), ...(kind === 'contact' && { contact: tail }), ...(kind === 'port' && { port: tail }),
+      ...((kind === 'segments' || kind === 'region') && { region: regionName(+tail) }), ...(kind === 'reaction' && { region: regionName(+tail.split('@')[1]) }), what: `${c.record} › ${prefix}` };
+  };
+  const placeOf = (p) => (p.region !== undefined ? `'${p.region}'` : p.interface !== undefined ? `'${p.interface}'` : p.contact !== undefined ? `the ${p.contact} contact` : `port '${p.port}'`);
+  const placeLabel = (p) => (p.region !== undefined ? `in ${placeOf(p)}` : p.interface !== undefined ? `at ${placeOf(p)}` : p.contact !== undefined ? `at ${placeOf(p)}` : `in ${placeOf(p)}`);
+  const mechLabel = (p) => (p.at === 'region' ? p.what : `${p.what} (${p.at === 'interface' ? 'interfaces' : `${p.at}s`})`);
+  // the x of a channel with no width: its face's, or its contact's end
+  const xOfSheet = (c) => {
+    const [kind, ...rest] = c.record.split(':');
+    if (kind === 'face') return grid.x[grid.regionEnd[+rest[0]]];
+    if (kind === 'contact') return rest[0] === 'left' ? grid.x[0] : grid.x[N - 1];
+    // (anything else without support: at its first end's node)
+    const row = c.ends[0]?.row;
+    const node = row === undefined ? -1 : row < L.n ? L.node?.[row] ?? -1 : L.readbacks[row - L.n].node ?? -1;
+    return node >= 0 ? grid.x[node] : NaN;
+  };
+  // the share of segment s's power in the half at its `side` end: as a uniform conductor's, whose
+  // power per unit length goes as 1/A at a constant current, each half's ∫dx/A (h/2 each, planar);
+  // where a half has none finite (A → 0 at a sphere's centre), its volume
+  const half = (s, side) => {
+    const h = grid.segLength[s];
+    if (!A) return h / 2;
+    const [a, b] = side === 0 ? [grid.x[s], grid.x[s] + h / 2] : [grid.x[s + 1] - h / 2, grid.x[s + 1]];
+    const w = A.at(a) > 0 && A.at(b) > 0 ? A.resistance(a, b) : NaN;
+    return w;
+  };
+  const shares = (s) => {
+    let a = half(s, 0), b = half(s, 1);
+    if (!(Number.isFinite(a) && Number.isFinite(b) && a + b > 0)) {
+      const h = grid.segLength[s];
+      a = A.integral(grid.x[s], grid.x[s] + h / 2);
+      b = A.integral(grid.x[s + 1] - h / 2, grid.x[s + 1]);
+    }
+    return a / (a + b);
+  };
+  const addSeries = (label, g, p) => {
+    let a = series.get(label);
+    if (!a) series.set(label, (a = new Float64Array(N)));
+    a[g] += p;
+  };
+
+  const book = ledger(model, state, (c, terms) => {
+    if (!terms.dissipated) return;
+    const p = terms.dissipated, info = partOf(c);
+    let part = parts.get(info.key);
+    if (!part) parts.set(info.key, (part = { info, power: 0, members: info.group ? new Map() : null }));
+    part.power += p;
+    if (part.members) {
+      const s = speciesOfRow(c.ends[0].row), name = s >= 0 && s < species.length ? nameOf(s) : c.id;
+      part.members.set(name, (part.members.get(name) ?? 0) + p);
+    }
+    // along x: over its support
+    const label = mechLabel(info), sup = c.support;
+    if (!sup.length) {
+      const x = xOfSheet(c), k = `${x}|${info.key}`;
+      const sh = sheets.get(k) ?? { x, label: `${info.what} ${placeLabel(info)}`, mechanism: label, place: placeOf(info), power: 0 };
+      sh.power += p;
+      sheets.set(k, sh);
+      return;
+    }
+    if (sup.length === 2 && sup[1][0] === sup[0][0] + 1 && grid.segLength[sup[0][0]] > 0) {
+      const s = sup[0][0], pa = p * shares(s), pb = p - pa;
+      at[s] += pa; at[s + 1] += pb;
+      addSeries(label, s, pa); addSeries(label, s + 1, pb);
+      return;
+    }
+    let wsum = 0;
+    for (const [, w] of sup) wsum += w;
+    let left = p;
+    sup.forEach(([g, w], k) => {
+      const q = k === sup.length - 1 ? left : (p * w) / wsum;
+      left -= q;
+      at[g] += q;
+      addSeries(label, g, q);
+    });
+  });
+  need(book.ok, `dissipation: ${book.reason?.replace(/^ledger: /, '')}`);
+
+  // a box with no volume (a doubled node's, at a face) holds nothing a support puts there; any power
+  // it did get would be a sheet at its x
+  const volume = Array.from(grid.vol), density = new Array(N).fill(0);
+  for (let g = 0; g < N; g++) {
+    if (volume[g] > 0) density[g] = at[g] / volume[g];
+    else if (at[g] !== 0) {
+      const k = `${grid.x[g]}|node ${g}`;
+      sheets.set(k, { x: grid.x[g], label: `at x = ${grid.x[g]} m`, mechanism: 'other', place: `node ${g}`, power: at[g] });
+    }
+  }
+  const byMechanism = new Map(), byPlace = new Map();
+  const partList = [...parts.values()].map(({ info, power, members }) => {
+    const { key, what, at: where, group, ...fields } = info;
+    const label = `${what} ${placeLabel(info)}`;
+    const mk = mechLabel(info);
+    const m = byMechanism.get(mk) ?? { label: mk, mechanism: info.mechanism, ...(info.species !== undefined && { species: info.species }), ...(info.equation !== undefined && { equation: info.equation }), at: where, power: 0 };
+    m.power += power;
+    byMechanism.set(mk, m);
+    const pk = placeOf(info), kind = info.region !== undefined ? 'region' : info.interface !== undefined ? 'interface' : info.contact !== undefined ? 'contact' : 'port';
+    const pl = byPlace.get(pk) ?? { label: info.region ?? info.interface ?? (info.contact !== undefined ? `${info.contact} contact` : `port ${info.port}`), kind, power: 0 };
+    pl.power += power;
+    byPlace.set(pk, pl);
+    return {
+      label, ...fields, power,
+      ...(members && { species: [...members.keys()], members: [...members].map(([s, q]) => ({ species: s, power: q })) }),
+    };
+  });
+  return {
+    total: book.dissipation, unit,
+    input: book.input, out: book.out, ties: book.ties, residual: book.residual, scale: book.scale,
+    parts: partList,
+    byMechanism: [...byMechanism.values()],
+    byPlace: [...byPlace.values()],
+    profile: {
+      x: Array.from(grid.x), volume, density,
+      byMechanism: Object.fromEntries([...series].map(([k, a]) => [k, Array.from(a, (v, g) => (volume[g] > 0 ? v / volume[g] : 0))])),
+      sheets: [...sheets.values()],
+    },
+  };
+}
+
+
+

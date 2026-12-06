@@ -104,6 +104,10 @@
 // - polarization(r, { interface: 'A|B' } | { port, x }, V, { surface }) (polarization.js) → an
 //   electrode's curves at levels V with the solution beside it held: each reaction's compiled law with
 //   the metal's level moved, r's own rate to the bit at its level; the surface held or in equilibrium.
+// - dissipation(r) (dissipation.js, its contract there) → where the power goes in a steady state: the
+//   second law's book (probe.js ledger, check()'s power item) split by mechanism (each species'
+//   transport, each reaction, each face's transfer) and place, and along x (W/m³ per node, a face's
+//   part a sheet at its x), the parts summing to the book's total; a transient refused, saying why.
 // - particles(r, { species, dots, weight, cap, cells, random }) (particles.js) → a swarm of dots that
 //   samples r's concentrations, fluxes and reactions' one-way rates; .step(dt), .update(r).
 //   Both read the result's compiled device (they solve nothing), so a copy of a result is refused (a
@@ -135,6 +139,7 @@ export { describe } from './describe.js';
 export { traces, speciesRole, typeset } from './traces.js';
 export { particles } from './particles.js';
 export { polarization } from './polarization.js';
+export { dissipation } from './dissipation.js';
 export { live } from './live.js';
 export { perovskiteCell, PEROVSKITE_SCANS, hysteresis } from './perovskite.js';
 
@@ -159,6 +164,8 @@ export { KitError };
 /** @typedef {import('./check.js').CheckReport} CheckReport */
 /** @typedef {import('./particles.js').Swarm} Swarm */
 /** @typedef {import('./polarization.js').Polarization} Polarization */
+/** @typedef {import('./dissipation.js').Dissipation} Dissipation */
+/** @typedef {import('./dissipation.js').DissipationPart} DissipationPart */
 /** @typedef {import('./live.js').Live} Live */
 /** @typedef {import('./live.js').LiveInfo} LiveInfo */
 /** @typedef {import('./live.js').LiveAnswer} LiveAnswer */
