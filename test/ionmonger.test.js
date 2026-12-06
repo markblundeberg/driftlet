@@ -7,7 +7,8 @@ import { perovskiteCell, PEROVSKITE_SCANS, hysteresis, recorder } from '../src/k
 // A benchmark against an independent code: J–V hysteresis in a planar perovskite solar cell,
 // computed by IonMonger (finite elements in MATLAB/Octave, Courtier et al. 2019) and by
 // driftlet, scan by scan from 1 mV/s to 1 kV/s. The reference scans and how they were made are
-// in test/fixtures/ionmonger; the cell is the kit's perovskiteCell().
+// in test2/fixtures/ionmonger (shared with 2.0's test2/perovskite.test.js, which keeps them past the
+// cutover); the cell is the kit's perovskiteCell().
 //
 // TiO₂ | MAPbI₃ with mobile iodide vacancies | spiro-OMeTAD, IonMonger's default parameters,
 // with bulk SRH on and off. Three species: electrons, holes, vacancies (over an equal immobile
@@ -37,7 +38,7 @@ function scan(rate, bulkSRH) {
 }
 
 const reference = (set, rate) =>
-  readFileSync(new URL(`fixtures/ionmonger/${set}_${rate}.csv`, import.meta.url), 'utf8').trim().split('\n').map((line) => line.split(',').map(Number));
+  readFileSync(new URL(`../test2/fixtures/ionmonger/${set}_${rate}.csv`, import.meta.url), 'utf8').trim().split('\n').map((line) => line.split(',').map(Number));
 const asTrace = (rows) => ({ t: rows.map((r) => r[0]), voltage: rows.map((r) => r[1]), current: rows.map((r) => r[2] * 10) });
 const RATES = ['0.001', '0.01', '0.1', '1', '10', '100', '1000'];
 

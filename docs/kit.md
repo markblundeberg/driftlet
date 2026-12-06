@@ -5,7 +5,8 @@
 of a definition that are tedious by hand (a contact, a library piece, a waveform), and it reads a
 result back (a redox level, a diagram's lines, a check that the answer holds up). It never makes a
 physical choice. Alignments, offsets, rate constants and every other physical input stay yours to
-give.
+give. The one exception is a [curated cell](#a-curated-cell-ionmongers-perovskite): a whole device
+from a published parameter set, with that code's own results to check a run against.
 
 Every helper returns plain data (JSON-able, so it can be printed, edited and posted to a Worker),
 or a number or array read from a result, and refuses a bad argument with a `KitError` that names
@@ -820,6 +821,60 @@ carriers this way at the bottom, on the band diagram, and the
 [axon demo](https://marklundeberg.com/driftlet/demos/axon.html) the ions crossing its
 membrane in each direction, both sides seas (`cap: 0`).
 
+## A curated cell: IonMonger's perovskite
+
+**`perovskiteCell({ V, light, bulkSRH })`** is IonMonger's default planar perovskite solar cell
+(its `parameters_template.m`; Courtier, Cave, Walker, Richardson & Foster, J. Comput. Electron. 18,
+1435 (2019)) as a plain definition, every parameter as IonMonger states it (print it to see them,
+edit it to change one). Regions `'TiO₂'` (100 nm) | `'MAPbI₃'` (400 nm, mobile iodide vacancies
+`'V+'` over an equal immobile background) | `'spiro-OMeTAD'` (200 nm), 298 K, Boltzmann statistics,
+band edges on the vacuum scale with no dipole at either face. Each face passes its majority carrier
+and recombines through interface SRH, which is IonMonger's interface law written out
+($`n_1 = (d_E/n_0)\,n_i`$ at the TiO₂ face, $`n_i`$ at the spiro face); `bulkSRH` (true by default)
+adds midgap SRH in the perovskite ($`\tau_n`$ = 3 ns, $`\tau_p`$ = 300 ns). The light, 1.4e21 photons/(m²·s) times `light` (suns), enters
+through the TiO₂ and is absorbed in the perovskite at $`\alpha`$ = 1.3e7 /m. The TiO₂'s contact is held at
+0 V and the spiro's at `V` (1.2 V by default), so a lit cell's photocurrent leaves by the spiro side:
+its current into the device there, `r.terminals.right.current`, is negative. `V` is a number, the
+definition's default drive; a scan is a waveform, given to a call as its control.
+
+**`PEROVSKITE_SCANS`** holds IonMonger's own J–V scans of this cell: steady at 1.2 V under light,
+then 1.2 → 0 → 1.2 V at seven rates from 1 mV/s to 1 kV/s, with bulk SRH (`full`) and without
+(`noBulkSRH`). Per scan, `J0` (A/m², the current out at 0 V), each sweep's `Pmax` (W/m²) and `Voc`
+(V), and the hysteresis index `hi`. driftlet's test suite runs every scan and holds it to IonMonger's
+within 6e-4 in `hi`, 0.2 W/m² in `Pmax`, 1 mV in `Voc`, and the whole loop to 0.02 mA/cm² where the
+curve is gentle and 0.5 mV where it is steep (about twice what it measures).
+
+**`hysteresis(trace, turn, { terminal })`** reads the same figures from a run's trace: `r.trace` of an
+advance with `record`, or one gathered across calls in the same shape. `terminal` is the driven one,
+by default the terminal whose V moves; the cell's voltage is its V less the other terminal's, and the
+current out is −`current` (a trace's current is into the device), so power out V·I is positive where
+the cell generates, whichever end is driven. `turn` (s) splits the loop, by default at the voltage's
+extreme; each sweep is named by its direction, `rev` where the voltage falls and `fwd` where it
+rises, whichever runs first. Per sweep, `Pmax` is the largest V·I among the trace's points and `Voc`
+the voltage where the current out first falls through zero (interpolated; `NaN` if it never does).
+It returns `{ rev, fwd, hi, turn }`, `hi` = $`(P_\text{max,rev} - P_\text{max,fwd})/P_\text{max,rev}`$. It refuses a sweep that
+turns back, two sweeps the same way, and a sweep that delivers no power where a lit cell does (its
+current out ≤ 0 at its lowest voltage: dark, or the current's sign taken the wrong way).
+
+```js
+import { compile } from 'driftlet';
+import { perovskiteCell, PEROVSKITE_SCANS, hysteresis } from 'driftlet/kit';
+
+const rate = 10, half = 1.2 / rate; // V/s, s
+const dev = compile(perovskiteCell()); // the spiro's contact held at 1.2 V
+const held = dev.solve(); // preconditioned: the steady state at 1.2 V, lit
+const scan = { t: [0, half, 2 * half], values: [1.2, 0, 1.2] };
+const loop = dev.advance({ from: held, to: 2 * half, V: { right: scan }, maxStep: half / 240, record: { every: half / 240 } });
+const ours = hysteresis(loop.trace), theirs = PEROVSKITE_SCANS.full.find((s) => s.rate === rate);
+console.log(ours.turn); // => 0.12
+console.log(ours.rev.Pmax.toFixed(1), theirs.rev.Pmax); // => 217.1 217.04
+console.log(ours.fwd.Voc.toFixed(4), theirs.fwd.Voc); // => 1.1154 1.11509
+console.log(ours.hi.toFixed(4), theirs.hi); // => 0.0023 0.00225
+```
+
+The [perovskite demo](https://marklundeberg.com/driftlet/demos/perovskite.html) runs this loop at
+any rate as it animates, with the vacancies' layers beside it.
+
 ## Alignment from vacuum levels
 
 `vacuumLevel`, `vacuumDipole` and `vacuumZeroCharge` turn vacuum-level estimates (electron
@@ -839,6 +894,3 @@ Each of these still imports, and throws a `KitError` naming its 2.0 form
 | `recombination({ material, tau, majority })` | `bulkReactions: [{ equation: 'e- + h+ = 0', kf: { [material]: 1 / (tau * majority) } }]` |
 | `photogeneration(…)` | `light: { name: { material, flux, alpha, from, to, toward, makes } }` |
 | `recorder(dev, { every, times, probes })` | `advance({ from, by, record: { every \| times, probes } })` → `r.trace` |
-
-`perovskiteCell`, `PEROVSKITE_SCANS` and `hysteresis` are planned for 2.0.0 and not built yet:
-each imports, and calling it (or reading the table) throws a `KitError` saying so.

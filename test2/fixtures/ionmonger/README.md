@@ -3,12 +3,13 @@
 J–V hysteresis scans of a planar perovskite solar cell computed with
 [IonMonger](https://github.com/PerovskiteSCModelling/IonMonger) 2.0 (Courtier, Cave, Walker,
 Richardson & Foster, J. Comput. Electron. 18, 1435 (2019); commit `1ae4f9e`), for
-[`test/ionmonger.test.js`](../../ionmonger.test.js), which runs the same cell in driftlet.
+[`test2/perovskite.test.js`](../../perovskite.test.js), which runs the same cell in driftlet (the
+kit's `perovskiteCell()`; 1.x's `test/ionmonger.test.js` reads them here too until the cutover).
 
 Each `scan_<rate>.csv` (bulk SRH off) and `full_<rate>.csv` (IonMonger's full defaults, bulk SRH
 on) has columns t (s), V (V), J (mA/cm², photocurrent positive); the first row's J is NaN. Rates
-are in V/s. The `full_` set is also what the [perovskite demo](../../../demos/perovskite.html)
-draws as IonMonger's.
+are in V/s. The `full_` set is also what the [perovskite demo](../../../demos/perovskite.html)'s
+theory test (test2/demos.test.js) holds its loop to.
 
 **The cell.** IonMonger's default parameters (`parameters_template.m`): TiO₂ (100 nm) | MAPbI₃
 (400 nm) with mobile iodide vacancies over an equal immobile background | spiro-OMeTAD (200 nm),

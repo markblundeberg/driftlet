@@ -87,7 +87,7 @@
     immobile negative background, moving with D = 1.0 × 10⁻¹⁷ m²/s; they can't leave it. That's three
     species, electrons, holes and vacancies, each moving down its own electrochemical potential. The same
     device runs in driftlet's test suite against IonMonger's own results at seven scan rates, agreeing to a
-    few parts in 10⁴ in the hysteresis index and within a third of a millivolt along the whole loop; the
+    few parts in 10⁴ in the hysteresis index and within half a millivolt along the whole loop; the
     rings on the right are IonMonger's.</p>
   <p>The level diagram uses the <a
     href="https://github.com/markblundeberg/driftlet/blob/master/docs/visualization.md">species voltage</a>
@@ -117,31 +117,50 @@
     <a href="https://github.com/PerovskiteSCModelling/IonMonger">github.com/PerovskiteSCModelling/IonMonger</a>.</p>
 </main>
 <script type="module">
-import { Device, AVOGADRO } from '../src/index.js';
-import { perovskiteCell, PEROVSKITE_SCANS, hysteresis, recorder } from '../src/kit.js';
+import { compile, AVOGADRO } from '../src2/index.js';
+import { perovskiteCell, PEROVSKITE_SCANS, hysteresis } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common2.js';
 
 // The cell, as plain definition data: IonMonger's default device, from the kit (print it to see
 // every parameter). V is the spiro side's (the anode's) voltage. Frozen, the vacancies stay where
-// they are (D → 0).
-const cell = (V, frozen) => {
-  const def = perovskiteCell({ V });
-  if (frozen) def.materials['MAPbI₃'].species['V+'].D = 1e-40;
-  return def;
+// they are (D → 0): the same device, edited.
+const cell = perovskiteCell({ V: 1.2 });
+const [bE, bP] = cell.regions.map((r) => r.length), N0 = cell.regions[1].c0['V+']; // N₀ in mol/m³
+const answer = (r, what) => {
+  if (!r.ok) throw new Error(`${what}: ${r.reason}`);
+  return r;
 };
-const [bE, bP] = cell(0).regions.map((r) => r.length), N0 = cell(0).regions[1].c0['V+']; // N₀ in mol/m³
+const dev = compile(cell), frozenDev = dev.edit({ 'materials/MAPbI₃/species/V+/D': 1e-40 });
+// Preconditioned: the steady state at 1.2 V, light on.
+const held = answer(dev.solve(), 'the cell held at 1.2 V');
 
-// A loop: preconditioned at 1.2 V (steady state, light on), then 1.2 → 0 → 1.2 V.
-function loopDevice(rate, frozen) {
-  const dev = new Device(cell(1.2, frozen));
-  dev.solve();
+// A loop, 1.2 → 0 → 1.2 V from the preconditioned state, its trace gathered frame by frame (each
+// call's row 0 is the last one's end). Stepped as an animation runs: per-step control (promise: false),
+// every step at most 1/480 of the loop, the trace read every 1/480 (the turn among those times).
+function loopRun(rate, frozen) {
   const half = 1.2 / rate;
-  dev.set({ contacts: { right: { V: { t: [0, half, 2 * half], values: [1.2, 0, 1.2] } } } });
-  return { dev, half, rec: recorder(dev, { times: [half] }) }; // the trace from the start, and a frame at the turn
+  return {
+    half, device: frozen ? frozenDev : dev, state: frozen ? frozenDev.carry(held) : held,
+    drive: { right: { t: [0, half, 2 * half], values: [1.2, 0, 1.2] } },
+    trace: { t: [], terminals: { right: { V: [], current: [] } } },
+  };
 }
-const opts = (half, budgetMs) => ({ budgetMs, tol: 1e-4, dtMax: (2 * half) / 480 });
-const rows = (run) => run.rec.trace.t.map((t, k) => [t, run.rec.trace.voltage[k], run.rec.trace.current[k] / 10]); // mA/cm², photocurrent +
+function advance(run, to, budgetMs) {
+  if (to <= run.state.time) return run.state;
+  const r = answer(run.device.advance({ from: run.state, to, V: run.drive, budgetMs, promise: false, maxStep: (2 * run.half) / 480, record: { every: (2 * run.half) / 480 } }), `the loop at ${+(1.2 / run.half).toPrecision(2)} V/s`);
+  const { t, terminals: { right } } = r.trace, out = run.trace;
+  t.forEach((tk, j) => {
+    if (j === 0 && out.t.length > 0) return;
+    out.t.push(tk);
+    out.terminals.right.V.push(right.V[j]);
+    out.terminals.right.current.push(right.current[j]);
+  });
+  run.state = r;
+  return r;
+}
+// (mA/cm², photocurrent +: the current out of the spiro side)
+const rows = (run) => run.trace.t.map((t, k) => [t, run.trace.terminals.right.V[k], -run.trace.terminals.right.current[k] / 10]);
 
 // Work done a little each frame: the steady-state and frozen-vacancy curves, then the
 // hysteresis index from 1 mV/s to 1 kV/s.
@@ -149,12 +168,11 @@ const RATES = Array.from({ length: 13 }, (_, k) => 10 ** (k / 2 - 3));
 const refs = { steady: { V: [], J: [] }, frozen: null, hi: [] };
 const jobs = [];
 {
-  const dev = new Device(cell(1.2));
-  let V = 1.2;
+  let V = 1.2, state = held;
   jobs.push(() => {
-    dev.set({ contacts: { right: { V } } });
+    state = answer(dev.solve({ from: state, V: { right: V } }), `the steady state at ${V} V`);
     refs.steady.V.push(V);
-    refs.steady.J.push(dev.solve().current / 10);
+    refs.steady.J.push(-state.terminals.right.current / 10);
     V = Math.round((V - 0.025) * 1000) / 1000;
     return V < 0;
   });
@@ -162,9 +180,9 @@ const jobs = [];
 {
   let run;
   jobs.push((budget) => {
-    run ??= loopDevice(1, true); // vacancies frozen where 1.2 V left them
-    run.rec.advance(run.half, opts(run.half, budget));
-    if (run.dev.solver.time < run.half) return false;
+    run ??= loopRun(1, true); // vacancies frozen where 1.2 V left them
+    advance(run, run.half, budget);
+    if (run.state.time < run.half) return false;
     refs.frozen = { V: rows(run).map((r) => r[1]), J: rows(run).map((r) => r[2]) };
     return true;
   });
@@ -172,10 +190,10 @@ const jobs = [];
 for (const rate of RATES) {
   let run;
   jobs.push((budget) => {
-    run ??= loopDevice(rate);
-    run.rec.advance(2 * run.half, opts(run.half, budget));
-    if (run.dev.solver.time < 2 * run.half) return false;
-    refs.hi.push({ rate, hi: hysteresis(run.rec.trace, run.half).hi });
+    run ??= loopRun(rate);
+    advance(run, 2 * run.half, budget);
+    if (run.state.time < 2 * run.half) return false;
+    refs.hi.push({ rate, hi: hysteresis(run.trace, run.half).hi });
     return true;
   });
 }
@@ -186,24 +204,33 @@ const work = (budget) => {
 
 // IonMonger's own runs of the same cell (shipped with the kit): its hysteresis index.
 const ionmonger = PEROVSKITE_SCANS.full;
+// (All above runs without a page: test2/demos.test.js checks it against IonMonger's runs.)
 
 const rate = document.getElementById('rate'), pace = document.getElementById('pace');
 fromQuery(rate);
 fromQuery(pace);
 const scanRate = () => 10 ** +rate.value; // V/s
 const fmt = (r) => (r >= 1 ? `${+r.toPrecision(2)} V/s` : `${+(r * 1000).toPrecision(2)} mV/s`);
+const say = (e) => {
+  document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+  more = false;
+  running = false;
+};
 
 // ?t=… (a fraction of the loop) runs straight there and stops, with every reference curve done.
 let run, running = false, lastFrame;
 function start() {
   const stopAt = jumpTo() || Infinity;
-  run = loopDevice(scanRate());
+  run = loopRun(scanRate());
   document.getElementById('rateOut').textContent = fmt(scanRate());
   lastFrame = undefined;
+  more = true;
   if (stopAt < Infinity) {
-    work(Infinity);
-    run.rec.advance(stopAt * 2 * run.half, opts(run.half, Infinity));
-    draw(run.dev.solution());
+    try {
+      work(Infinity);
+      draw(advance(run, stopAt * 2 * run.half, Infinity));
+    } catch (e) { say(e); }
     return;
   }
   if (!running) requestAnimationFrame(frame);
@@ -211,14 +238,16 @@ function start() {
 }
 
 function frame(now = performance.now()) {
-  const wall = Math.min(0.1, (now - (lastFrame ?? now)) / 1000);
-  lastFrame = now;
-  const perLoop = +pace.value, end = 2 * run.half;
-  const target = Math.min(end, perLoop > 0 ? run.dev.solver.time + (wall * end) / perLoop : end);
-  const sol = run.rec.advance(target, opts(run.half, 10));
-  work(6);
-  draw(sol);
-  more = sol.converged && (run.dev.solver.time < end || jobs.length > 0);
+  try {
+    const wall = Math.min(0.1, (now - (lastFrame ?? now)) / 1000);
+    lastFrame = now;
+    const perLoop = +pace.value, end = 2 * run.half;
+    const target = Math.min(end, perLoop > 0 ? run.state.time + (wall * end) / perLoop : end);
+    const sol = advance(run, target, 10);
+    work(6);
+    draw(sol);
+    more = run.state.time < end || jobs.length > 0;
+  } catch (e) { return say(e); }
   if (more && !pause.paused) requestAnimationFrame(frame);
   else running = false;
 }
@@ -232,10 +261,10 @@ const pause = pauser(document.getElementById('controls'), () => {
 });
 
 function draw(sol) {
-  const V = sol.terminals.right.V, t = run.dev.solver.time, sweeping = t <= run.half ? 'down' : 'up';
+  const V = sol.terminals.right.V, t = sol.time, sweeping = t <= run.half ? 'down' : 'up';
   const loop = rows(run), done = t >= 2 * run.half;
-  const status = done ? (() => { const m = hysteresis(run.rec.trace, run.half); return `loop done · P_max ${(m.rev.Pmax / 10).toFixed(1)} going down, ${(m.fwd.Pmax / 10).toFixed(1)} coming up (mW/cm²) · hysteresis index ${m.hi.toFixed(3)}`; })()
-    : `sweeping ${sweeping} · V = ${V.toFixed(3)} V · J = ${(sol.current / 10).toFixed(1)} mA/cm² · t = ${t < 10 ? t.toPrecision(2) : t.toFixed(0)} s of ${(2 * run.half).toPrecision(2)} s`;
+  const status = done ? (() => { const m = hysteresis(run.trace, run.half); return `loop done · P_max ${(m.rev.Pmax / 10).toFixed(1)} going down, ${(m.fwd.Pmax / 10).toFixed(1)} coming up (mW/cm²) · hysteresis index ${m.hi.toFixed(3)}`; })()
+    : `sweeping ${sweeping} · V = ${V.toFixed(3)} V · J = ${(-sol.terminals.right.current / 10).toFixed(1)} mA/cm² · t = ${t < 10 ? t.toPrecision(2) : t.toFixed(0)} s of ${(2 * run.half).toPrecision(2)} s`;
   document.getElementById('status').textContent = status;
 
   const down = loop.filter((r) => r[0] <= run.half), up = loop.filter((r) => r[0] >= run.half);
@@ -246,7 +275,7 @@ function draw(sol) {
       ...(refs.frozen ? [{ x: refs.frozen.V, y: refs.frozen.J, color: colors[6], dash: [2, 3], width: 1.2, label: 'frozen' }] : []),
       { x: down.map((r) => r[1]), y: down.map((r) => r[2]), color: colors[0], label: 'down' },
       { x: up.map((r) => r[1]), y: up.map((r) => r[2]), color: colors[2], label: 'up' },
-      { x: [V], y: [sol.current / 10], color: colors[3], marker: true, width: 0, label: 'now' },
+      { x: [V], y: [-sol.terminals.right.current / 10], color: colors[3], marker: true, width: 0, label: 'now' },
     ],
   });
   const done_ = refs.hi.slice().sort((a, b) => a.rate - b.rate), im = ionmonger.slice().sort((a, b) => a.rate - b.rate);
@@ -255,7 +284,7 @@ function draw(sol) {
     series: [
       { x: done_.map((d) => Math.log10(d.rate)), y: done_.map((d) => d.hi), color: colors[0], marker: true, label: 'driftlet' },
       { x: im.map((d) => Math.log10(d.rate)), y: im.map((d) => d.hi), color: colors[6], marker: true, width: 0, label: 'IonMonger' },
-      { x: [Math.log10(scanRate())], y: [done ? hysteresis(run.rec.trace, run.half).hi : NaN], color: colors[3], marker: true, width: 0, label: 'this loop' },
+      { x: [Math.log10(scanRate())], y: [done ? hysteresis(run.trace, run.half).hi : NaN], color: colors[3], marker: true, width: 0, label: 'this loop' },
     ],
   });
   // The carriers' levels, and the vacancies' shifted up beside them (in the bulk it's φ).
@@ -279,7 +308,7 @@ rate.addEventListener('change', start);
 rate.addEventListener('input', () => (document.getElementById('rateOut').textContent = fmt(scanRate()))); // (while dragging)
 document.getElementById('run').addEventListener('click', start);
 start();
-document.getElementById('slice').textContent = sliceNotation(cell(0), { left: 'FTO', right: 'gold' });
+document.getElementById('slice').textContent = sliceNotation(cell, { left: 'FTO', right: 'gold' });
 showCode();
 </script>
 </body>

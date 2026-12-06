@@ -1,10 +1,11 @@
 {
+  "test2/demos.test.js": 611000,
   "test2/electrode.test.js": 190907,
   "test2/thyristor.test.js": 79687,
-  "test2/demos.test.js": 580000,
   "test2/recombination.test.js": 70163,
   "test2/stefan.test.js": 64072,
   "test2/surface.test.js": 60021,
+  "test2/perovskite.test.js": 40844,
   "test2/advance-milne.test.js": 36419,
   "test2/advance-promise.test.js": 35428,
   "test2/axon.test.js": 35142,
