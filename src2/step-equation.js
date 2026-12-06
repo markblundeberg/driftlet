@@ -629,6 +629,18 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       if (!shape) rowShapes.set(key, (shape = rowShape(islands, cuts)));
     }
     const { bordered, terms } = shape, { src: srcJ, isCopy } = active, nb = islands.length + cuts.length;
+    // (each cut's terms flat, in their lists' order: its stores, rows, channels, J and M pairs read at every
+    // residual, typed arrays rather than [record, weight] pairs; the same products and sums in the same order)
+    const flat = cuts.map((cut, k) => {
+      const t = terms[islands.length + k];
+      return {
+        stI: Int32Array.from(t.stores, (p) => p[0].index), stW: Float64Array.from(t.stores, (p) => p[1]),
+        rR: Int32Array.from(t.rows, (p) => p[0]), rW: Float64Array.from(t.rows, (p) => p[1]),
+        cSlot: Int32Array.from(t.channels, (p) => p[0].slot), cIndex: Int32Array.from(t.channels, (p) => p[0].index), cW: Float64Array.from(t.channels, (p) => p[1]),
+        jSrc: Int32Array.from(t.J, (p) => srcJ(p[0])), jCopy: Uint8Array.from(t.J, (p) => (isCopy(p[0]) ? 1 : 0)), jW: Float64Array.from(t.J, (p) => p[1]),
+        mJ: Int32Array.from(t.M, (p) => p[0]), mW: Float64Array.from(t.M, (p) => p[1]),
+      };
+    });
     const finalF = new Float64Array(bordered.size), finalScale = new Float64Array(bordered.size);
     const finalSensitivity = new Float64Array(bordered.size);
     return {
@@ -688,26 +700,28 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
           finalF[pin] = finalScale[pin] = 0; finalSensitivity[pin] = 1;
           finalF[row] = acc[0] + acc[1]; finalScale[row] = gross; finalSensitivity[row] = response;
         });
-        cuts.forEach((cut, k) => {
-          const t = terms[islands.length + k], row = cut.row;
+        const { rate: rateOf, coefJ, coefM } = x.ws, xu = x.u, xLo = x.uLo;
+        for (let k = 0; k < cuts.length; k++) {
+          const cut = cuts[k], f = flat[k], row = cut.row;
           let gross = 0, response = 0;
           acc.fill(0);
-          for (const pair of t.stores) { const st = pair[0], w = pair[1]; addTerm(acc, w, amount[st.index], 0); }
-          for (const pair of t.rows) { const r = pair[0], w = pair[1]; gross += Math.abs(w) * storageGross[r]; }
+          for (let q = 0; q < f.stI.length; q++) addTerm(acc, f.stW[q], amount[f.stI[q]], 0);
+          for (let q = 0; q < f.rR.length; q++) gross += Math.abs(f.rW[q]) * storageGross[f.rR[q]];
           const dq = a * plate[cut.t] - b * previousPlate[cut.t];
           addTerm(acc, 1, dq, 0);
           gross += Math.abs(a * plate[cut.t]) + Math.abs(b * previousPlate[cut.t]);
-          for (const pair of t.channels) { const c = pair[0], w = pair[1];
-            const rate = c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot];
-            const low = c.slot < 0 ? 0 : x.uLo[c.slot];
+          for (let q = 0; q < f.cW.length; q++) {
+            const slot = f.cSlot[q], w = f.cW[q];
+            const rate = slot < 0 ? rateOf[f.cIndex[q]] : xu[slot];
+            const low = slot < 0 ? 0 : xLo[slot];
             addTerm(acc, h * w, rate, low);
             gross += h * Math.abs(w * rate);
           }
-          for (const pair of t.J) { const j = pair[0], w = pair[1]; response += (isCopy(j) ? 1 : h) * w * Math.abs(x.ws.coefJ[srcJ(j)]); }
-          for (const pair of t.M) { const j = pair[0], w = pair[1]; response += a * w * Math.abs(x.ws.coefM[j]); }
+          for (let q = 0; q < f.jW.length; q++) response += (f.jCopy[q] ? 1 : h) * f.jW[q] * Math.abs(coefJ[f.jSrc[q]]);
+          for (let q = 0; q < f.mW.length; q++) response += a * f.mW[q] * Math.abs(coefM[f.mJ[q]]);
           finalF[cut.ts] = finalScale[cut.ts] = 0; finalSensitivity[cut.ts] = 1;
           finalF[row] = acc[0] + acc[1]; finalScale[row] = gross; finalSensitivity[row] = response;
-        });
+        }
       },
     };
   }
