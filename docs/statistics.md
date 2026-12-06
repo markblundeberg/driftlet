@@ -214,8 +214,8 @@ a = 0.1 at points 0.01 apart, less with points closer together near the ends, pa
 reads inside each interval and beyond the ends, a nearly flat stretch whose few close points step
 the residual too steeply between them, or an end point whose slope turns the curve back beyond
 it, is refused even where every point's $`E`$ is in order. With a table, the species' `mu0` shapes
-nothing but the activity its reaction's rate reads, and so the rate: with $`\zeta(\tfrac12) =
-(\mu(\tfrac12) - \mu^\circ)/RT`$ on the curve at half full, a reaction making the species has an
+nothing but the activity its reaction's rate reads, and so the rate: with
+$`\zeta(\tfrac12) = (\mu(\tfrac12) - \mu^\circ)/RT`$ on the curve at half full, a reaction making the species has an
 exchange rate $`e^{\alpha\zeta(1/2)}`$ of the one it would have with `mu0` on the curve (measured:
 $`\ln i_0`$ falls 0.50 per $`RT`$ at $`\alpha = \tfrac12`$). `mu0` left at 0 beside a 4 V curve gives
 $`e^{-78}`$, and nothing passes; where `mu0` sits 20 $`RT`$ (0.51 V) or more above the curve, every

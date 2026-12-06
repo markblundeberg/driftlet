@@ -295,7 +295,7 @@ function voltagesFrom(model, Vhat, options, floating, by) {
         if (a1 !== a0) found.push(-a0 / (a1 - a0));
       }
     }
-    if (!found.length) found.push(...held2);
+    if (!found.length) for (const v of held2) found.push(v);
     // (and only where it moves the terminal from its start without, the held one's voltage (its
     // source's behind R): else the start is the same, and steady's retry without it would run Newton
     // from it twice, a diode held at a current, whose contacts' levels both feed its carriers: bench2's
