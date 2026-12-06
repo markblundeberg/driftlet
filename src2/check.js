@@ -434,9 +434,16 @@ function fineGrid(def, spec) {
   return out;
 }
 
-const controlsOfState = (state) => {
+// (the state's drive, as a call names it: each terminal but one that passes nothing, a sealed end or a
+// port of neutral species, which a call refuses to drive and the state holds at 0 by structure; named,
+// the order item on the membrane template, sealed at its far end, read '?': front-docs' finding 1)
+const controlsOfState = (state, model) => {
   const c = state.controls ?? {}, out = {};
-  for (const k of ['V', 'I', 'R']) if (c[k] && Object.keys(c[k]).length) out[k] = { ...c[k] };
+  const dead = new Set((model?.terminals ?? []).filter((t) => t.passes === false).map((t) => t.name));
+  for (const k of ['V', 'I', 'R']) {
+    const kept = Object.entries(c[k] ?? {}).filter(([name]) => !dead.has(name));
+    if (kept.length) out[k] = Object.fromEntries(kept);
+  }
   return out;
 };
 
@@ -465,11 +472,11 @@ function charges(model, ws) {
 // at r's drive (an advance of no duration, as conservation's) holds the same, each to 1e-12 of itself. A
 // steady solve from cold keeps the cold start's (the Stefan cell's closed salt: review-dec3c F7, where
 // the carry onto the finer grid stalled at 1e-55 of the bulk, and the grid went unjudged)
-function coldHolds(device, state) {
+function coldHolds(device, state, model) {
   const held = state.targets;
   if (!(held?.length > 0)) return true;
   let s0;
-  try { s0 = device.advance({ by: 0, ...controlsOfState(state) }); } catch { return false; }
+  try { s0 = device.advance({ by: 0, ...controlsOfState(state, model) }); } catch { return false; }
   const cold = s0.ok ? s0.state.targets : null;
   return !!cold && cold.length === held.length && held.every((a, k) => Math.abs(a - cold[k]) <= 1e-12 * Math.max(Math.abs(a), Math.abs(cold[k])));
 }
@@ -502,8 +509,8 @@ function gridCheck(owner, r, sol, book, tol) {
     const carried = fine.carry(r);
     if (carried.ok) other = first = fine.solve({ from: carried });
     if (!other?.ok) {
-      if (!coldHolds(device, state)) return refusedFine(first, tol) ?? { name: 'grid', ok: null, summary: `couldn't solve from this state on a grid twice as fine (${other?.reason ?? carried.reason}), and from cold it would hold the definition's amounts, not this state's: check resolution by hand` };
-      other = fine.solve(controlsOfState(state));
+      if (!coldHolds(device, state, model)) return refusedFine(first, tol) ?? { name: 'grid', ok: null, summary: `couldn't solve from this state on a grid twice as fine (${other?.reason ?? carried.reason}), and from cold it would hold the definition's amounts, not this state's: check resolution by hand` };
+      other = fine.solve(controlsOfState(state, model));
     }
   } catch (error) {
     return { name: 'grid', ok: null, summary: `couldn't solve the device on a grid twice as fine (${error.message})` };
@@ -581,7 +588,7 @@ function amountsOf(model, sol) {
 }
 
 function orderCheck(owner, r, sol, book) {
-  const device = owner.local ?? owner.device, def = device.definition, state = r.state, model = variantOf(owner.model, state), ctl = controlsOfState(state), u = units(model);
+  const device = owner.local ?? owner.device, def = device.definition, state = r.state, model = variantOf(owner.model, state), ctl = controlsOfState(state, model), u = units(model);
   let reversed, b, a = null, via;
   try {
     reversed = device.edit({ species: [...def.species].reverse() });
@@ -715,10 +722,13 @@ function describeCombination(model, w, D) {
   for (const [s, x] of pairsOf(w)) {
     if (!x) continue;
     if (s >= D.ns) { parts.push(`${coef(x)}the ${model.terminals[s - D.ns].name} terminal's charge`); continue; }
-    const row = D.stretches.lists?.[s]?.[0];
-    const i = row !== undefined ? L.species[row] : -1, g = row !== undefined ? L.node[row] : -1;
-    const name = spec.species[i]?.name ?? `stretch ${s}`, where = g >= 0 ? spec.regions[spec.grid.nodeRegion[g]]?.name : null;
-    parts.push(`${coef(x)}${name}${where ? ` in ${where}` : ''}`);
+    // (every region the stretch runs through: named by its first node's alone, an amount over three
+    // regions read "K+ in left", front-docs' finding 6)
+    const rows = D.stretches.lists?.[s] ?? [], row = rows[0];
+    const i = row !== undefined ? L.species[row] : -1, name = spec.species[i]?.name ?? `stretch ${s}`;
+    const regions = [...new Set(rows.map((r) => L.node[r]).filter((g) => g >= 0).map((g) => spec.regions[spec.grid.nodeRegion[g]]?.name).filter(Boolean))];
+    const where = regions.length === 0 ? '' : regions.length === 1 ? ` in ${regions[0]}` : regions.length === spec.regions.length ? ' (the device\'s)' : ` in ${regions.slice(0, -1).join(', ')} and ${regions.at(-1)}`;
+    parts.push(`${coef(x)}${name}${where}`);
   }
   return parts.slice(0, 4).join(' + ') + (parts.length > 4 ? ' + …' : '');
 }
