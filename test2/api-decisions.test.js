@@ -184,9 +184,10 @@ test('K3: a trace\'s row 0 is the call\'s start t0⁺, always: after a jump V th
   assert.ok(loose.ok && tight.ok, `${loose.reason} ${tight.reason}`);
   const R = tight.trace.terminals.right;
   assert.ok(Math.abs(R.currentError[0]) > 100 * R.currentScale[0] && tight.diagnostics.rerun === undefined && tight.diagnostics.currentPromise.ratio < 1, `row 0 ${R.currentError[0]} against ${R.currentScale[0]}; ${JSON.stringify(tight.diagnostics.currentPromise)}`);
-  // record.times still takes times after t0 only (t0 is row 0 anyway); from: undefined still refused
+  // record.times records only times after t0 (t0 is row 0 anyway), skipping the rest; from: undefined still refused
   const at0 = dev.advance({ from: rest, by: 1e-9, record: { times: [0] } });
-  assert.ok(!at0.ok && /record\.times: each time is after the call's start/.test(at0.reason), at0.reason);
+  assert.ok(at0.ok, at0.reason);
+  assert.deepEqual(at0.trace.t, [0, 1e-9]);
   assert.throws(() => dev.advance({ from: undefined, by: 1e-9 }), (e) => e.name === 'CallError');
 });
 

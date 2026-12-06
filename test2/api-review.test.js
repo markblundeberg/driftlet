@@ -189,7 +189,7 @@ test('F9–F11: src2\'s errors as CallErrors and KitErrors, values checked with 
   throwsAs('CallError', () => dev.advance({ from: s, by: 1e-9, method: 'euler' }), /^advance: method is 'bdf2' \(BDF2, the default\) or 'be' \(backward Euler\), got "euler"/);
   throwsAs('CallError', () => dev.advance({ from: s, by: 1e-9, rtol: 0 }), /^advance: rtol is a relative accuracy between 0 and 1/);
   throwsAs('CallError', () => dev.advance({ from: s, by: 1e-9, step: 'x' }), /^advance: step is a fixed step, a time > 0/);
-  const late = dev.advance({ from: s, by: 1e-9, record: { times: [2e-9] } });
+  const late = dev.advance({ from: s, by: 1e-9, record: { times: [NaN] } }); // (a time outside the call is skipped; a non-time refused)
   assert.equal(late.ok, false);
   assert.match(late.reason, /record\.times/);
   assert.doesNotMatch(late.reason, /record\.at/);

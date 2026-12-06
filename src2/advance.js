@@ -752,7 +752,8 @@ export function clockSpanProblem(t0, t1, by) {
 // The times options.record asks a trace at: { every: Δt } (t0 + kΔt for k = 1, 2, … to t1, t1 itself
 // where the last falls within rounding of it) or { at: [t, …] } (those in (t0, t1], sorted, each once;
 // the rest skipped, so a page passes its whole grid every frame; one within the clock's rounding of an
-// end, 4ε·max(|t0|, |t1|), is that end: t1, or t0's row 0. Refused before, a grid point 3e-20 past to,
+// end, that end's 4ε·|t| but at most 1e-9 of the span, is that end: past t1, t1; after t0, t0's row 0.
+// Inside the span otherwise, each time as given. Refused before, a grid point 3e-20 past to,
 // 1e-5·1e5^(40/200) against to: 1e-4, failed the call, and skipped it would have come back in the next
 // frame as a landing 2 ulps after its start: demo-f7's finding 6).
 // → null (no trace), the times, or a reason. (A cap of 1e7 times: each holds a sample per terminal.)
@@ -782,12 +783,15 @@ function recordTimes(record, t0, t1, edges) {
   } else {
     if (!(Array.isArray(record.at) || ArrayBuffer.isView(record.at))) return 'record.at must be a list of times (s, on the state\'s clock)';
     if (record.at.length > 1e7) return `record.at: ${record.at.length} times (at most 1e7)`;
-    const near = 4 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1));
+    // (each end's own rounding, 4ε·|t|, but never past 1e-9 of the span, which at a late clock is ulps
+    // the steps resolve: at t = 1e6 s, 4ε·|t| is 7.7 ulps, and a call stepped by single ulps lands on each;
+    // and from t0 = 0 none, the Fe CV's first step ending at 5e-15 s)
+    const cap = 1e-9 * (t1 - t0), near0 = Math.min(4 * Number.EPSILON * Math.abs(t0), cap), near1 = Math.min(4 * Number.EPSILON * Math.abs(t1), cap);
     times = [];
     for (const t of record.at) {
       if (!(typeof t === 'number' && Number.isFinite(t))) return `record.at: each time is a finite number (s, on the state's clock), got ${t}`;
-      if (Math.abs(t - t1) <= near) times.push(t1);
-      else if (t > t0 + near && t < t1) times.push(t);
+      if (t > t0 + near0 && t <= t1) times.push(t);
+      else if (t > t1 && t - t1 <= near1) times.push(t1);
     }
   }
   // Land near an interior breakpoint on its left (600 × 0.01 s and a sweep's turn at 12/2 s differ in
