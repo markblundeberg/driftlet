@@ -1617,7 +1617,9 @@ Notes:
   steps. The first attempt runs whole, even at `budgetMs: 0`. When the budget is spent, the call
   returns `ok: true, done: false`, the state and trace to there, and warning `advance.budget`.
   If no step passed, the clock stays put and the next trial travels with the state. Resume with
-  `advance({ from: r, to, budgetMs })`. If an accepted step or the next trial after a rejection
+  the same call, its drive named again (`advance({ from: r, to, V: { right: wave }, budgetMs })`): a
+  waveform the next call doesn't name is held at its value where the frame stopped, as after any
+  waveform, and said (warning `advance.waveform-dropped`, once, naming the terminal and the value). If an accepted step or the next trial after a rejection
   falls below the absolute clock's resolution and leaves its timestamp unchanged, the call
   refuses with the step size, time and the last rejection where available. The solves a call
   takes after its steps (`advance.runaway`'s limiting current, a divergence's diagnosis in a
@@ -1630,14 +1632,19 @@ Notes:
   with no jump at t0 takes that current from the state, the last row of the call that returned it, so a
   frame loop pays nothing for a row it drops (a kink in the drive at the joint then shows from the next
   row on); a start from a solve, a cold start or a jump at t0 still reads it. The times asked follow
-  it. So a chain of calls repeats each joint's time: one call's last row and the next call's row 0,
-  the same state unless the joint jumps, where the two rows draw the jump. Joining traces into one
+  it. So a chain of calls that each end at their `to` repeats each joint's time: one call's last row
+  and the next call's row 0, the same state unless the joint jumps, where the two rows draw the jump.
+  A call a budget stopped ends between its rows (no row at its stop), so there the next call's row 0
+  is the joint's only row, and the charge passed in the cut call's tail is in its `total`, not in its
+  last `passed`. Joining traces into one
   curve, drop each later call's row 0 (or keep it where the joint jumps, a vertical step).
 - **A trace's charge is `passed`, not a sum of its currents.** Each `passed` is a running total
   of what the terminal has passed into the device since the call began, integrated as the steps
   integrate a stored charge; the difference between two times is what passed between them. A
-  point's `current` is the rate at that time, not a step's mean, and a jump's charge is in
-  `impulses`, apart from both. (A terminal's *stored* charge is `r.terminals[name].charge`.)
+  point's `current` is the rate at that time, not a step's mean. A jump's charge is in `passed`
+  from row 0 on (`passed[0]` holds it whole) and itemised in `impulses`: don't add the two. Across a
+  chain of calls, `total[name]` is what each call passed over its whole span, to wherever a budget
+  stopped it, so their sum is the charge passed over the chain. (A terminal's *stored* charge is `r.terminals[name].charge`.)
 - **`record.probes`** read inside the device at each recorded time, as `trace.probes[j]`:
   `{ x, species, quantity }` a species' concentration (`'c'`, mol/m³), $`\bar\mu`$ (`'mu'`) or
   species voltage (`'V'`) at x, linearly between the nodes around it (at a face, `region` names

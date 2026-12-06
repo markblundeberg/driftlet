@@ -1564,7 +1564,10 @@ terminal whose conduction and displacement aren't read beside its current (`adva
 terminal and the time; its ledger's split is the last step's), a waveform that
 ends no later than its call's start, held at its last value throughout (`advance.past-waveform`, at
 `V.name` or `I.name`: the clock is absolute, so it's said, not moved; once along a chain of calls, and
-a wave ending at the call's start only where the state already holds its last value), a branch event
+a wave ending at the call's start only where the state already holds its last value), a state its
+call left inside a waveform continued by a call that names none of its terminals, held at the wave's
+value there (`advance.waveform-dropped`, at `V.name` or `I.name`, once: kept per returned state in
+api.js, so a Worker's states, posted back as copies, don't carry it), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`), and a stability
 verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression

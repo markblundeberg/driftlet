@@ -654,16 +654,19 @@ node by node: a state it didn't simulate reaching (a packet already injected, a 
   `{ x, quantity: 'phi' }`; `{ interface: 'A|B', flux: 'K+' }`; `{ interface: 'A|B', gate: 'm' }`),
   gives `r.trace`: `t`, `terminals[name].{ V, current, passed }`, `probes[j]`. Row 0 is the call's
   start (just after a jump there): joining the traces of a chain, drop each later call's row 0.
-  `passed` is the charge each terminal has passed since the call began: don't sum the currents
-  (each is the rate at its instant; a jump's charge is in `r.trace.impulses`).
+  `passed` is the charge each terminal has passed since the call began, a jump's included (`passed[0]`
+  holds it whole; `r.trace.impulses` itemises it, so don't add the two): don't sum the currents (each
+  is the rate at its instant). Across calls, add each call's `r.trace.total[name]`, what it passed
+  over the whole call: a call a budget stopped ends between rows, so its `passed.at(-1)` falls short.
 - **The accuracy promise.** By default `rtol` (1e-3) is promised at the time a call returns: each
   terminal current within rtol of itself, each stored amount too, carried through a chain of calls.
   `promise: false` is per-step control at `rtol`, no error estimate, fewer steps: for a page's
   animation (a record time inside a step is then read from the step's interpolant).
 - **A frame at a time.** `budgetMs` stops a call between steps when the wall time is spent:
   `ok: true`, `done: false`, the state and trace so far, warning `advance.budget`. Continue with
-  `advance({ from: r, to, budgetMs })`. Pass the same `record.times` every frame: each call
-  records those in its span and skips the rest. A cold `solve()` can't be cut by a budget: start
+  the same call, its drive named again: `advance({ from: r, to, V: { left: wave }, budgetMs })`. A
+  waveform left out is held at its value where the frame stopped (warning `advance.waveform-dropped`).
+  Pass the same `record.times` every frame: each call records those in its span and skips the rest. A cold `solve()` can't be cut by a budget: start
   the animation from a solved state.
 - **The clock is the state's.** A waveform's `t` are absolute, so a second `advance` handed the
   same `pulse` finds it in the past (warning `advance.past-waveform`): `shift(wave, r)` starts it at

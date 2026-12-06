@@ -163,6 +163,35 @@ test('an advance handed a waveform wholly in its past warns advance.past-wavefor
   }
 });
 
+test('a call from a state its call left inside a waveform, naming none of its terminals, warns advance.waveform-dropped, naming the held value and how to continue; one that passes the wave, or names a value, or follows a finished wave, does not', async () => {
+  // (the fable-landing F5: a frame loop written from "continue with advance({ from: r, to, budgetMs })"
+  // held a triangle at its first frame's 0.513 V for the rest of the sweep, warnings [])
+  const { compile, units } = await import('../src2/index.js');
+  const { ohmic, semiconductor, pulse } = kit;
+  const dev = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: 4e-9, hmax: 80e-9 } });
+  const rest = dev.solve(), p = pulse({ start: 1e-9, width: 1e-9, amplitude: 0.3, rise: 0.2e-9 });
+  const dropped = (r) => r.warnings.filter((w) => w.code === 'advance.waveform-dropped');
+  // stopped inside the pulse (a to there: a budget's stop is the same state, budgetMs 0 stops after a step)
+  const mid = dev.advance({ from: rest, to: 1.5e-9, V: { right: p } });
+  assert.ok(mid.ok, mid.reason);
+  assert.equal(dropped(mid).length, 0);
+  const held = dev.advance({ from: mid, to: 3e-9 });
+  const [w] = dropped(held);
+  assert.equal(w?.where, 'V.right', JSON.stringify(held.warnings));
+  assert.match(w.message, /^V\.right: the call this state came from drove it by a waveform that goes on to t=2\.20*3?e-9 s past where that call stopped, t=1\.5e-9 s, and this call doesn't name right, so it holds the wave's value there, 0\.3, throughout: to continue the wave, pass it again \(advance\(\{ from: r, to, V: \{ right: wave \}, budgetMs \}\), as each frame of a loop does\); to hold it, name the value \(V: \{ right: 0\.3 \}\)$/);
+  assert.ok(Math.abs(held.terminals.right.V - 0.3) < 1e-12, 'held, as it says');
+  // the same from a budget's stop
+  const cut = dev.advance({ from: rest, to: 3e-9, V: { right: p }, budgetMs: 0 });
+  assert.ok(cut.ok && cut.done === false, JSON.stringify(cut.warnings));
+  assert.equal(dropped(dev.advance({ from: cut, to: 3e-9, budgetMs: 0 })).length, 1, 'a frame that drops the wave');
+  // what says nothing: the wave passed again, a value named, a call after a finished wave, and the next call along
+  for (const opts of [{ V: { right: p } }, { V: { right: 0.3 } }, { I: { right: 0 } }]) assert.equal(dropped(dev.advance({ from: mid, to: 3e-9, ...opts })).length, 0, JSON.stringify(opts));
+  const done = dev.advance({ from: rest, to: 3e-9, V: { right: p } });
+  assert.equal(dropped(dev.advance({ from: done, by: 1e-9 })).length, 0, 'the wave over');
+  assert.equal(dropped(dev.advance({ from: held, by: 1e-9 })).length, 0, 'said once');
+});
+
 test('a verb\'s "not an option" list leaves out what it refuses as planned (light, until), and the planned ones say "planned, not built yet", not the draft\'s or src2\'s', async () => {
   const { compile, units } = await import('../src2/index.js');
   const { ohmic, semiconductor } = kit;
