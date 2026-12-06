@@ -1588,7 +1588,16 @@ notes), ranked by how much each trips an agent writing its first device:
     (Langmuir, smooth, bounded by its own statistics) stands in for a passive film.
   - **Phase separation (Cahn–Hilliard)**: a non-convex free energy (LFP's miscibility gap) with a
     gradient-energy term, which is still local and block-tridiagonal. A regular-solution OCV
-    through the gap is the stand-in.
+    through the gap is the stand-in. A many-particle electrode comes first (planned with the
+    owner and Neon, 5 Dec): each particle a local double-well store (θ, not μ, its unknown, since
+    μ(θ) isn't monotone), with no gradient term, joined through the electrolyte. From memory of
+    Dreyer et al. (Nat. Mater. 2010) and Bai, Cogswell & Bazant (Nano Lett. 2011), a cell's flat
+    plateau and its charge/discharge gap come from particles filling one after another, which a
+    single slab's moving front doesn't show (it has no quasi-static gap). Neon's implicit toy
+    (identical particles, a resistive electrolyte) filled one by one from the separator at a slow
+    rate and all together at a fast one. The catch: the particles must be a population of their
+    own (per volume, with a spread of sizes or rates), not one per grid cell, or a graded grid's
+    cells become particles of different sizes and regridding moves the steps.
 
 ## Out of scope, for good
 
