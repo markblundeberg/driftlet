@@ -141,8 +141,9 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   the amount it conserves; one a contact feeds starts at that contact's level. `c0` and doping may
   be profiles, `{ x: [...], values: [...] }` against the device's x (kit `tabulate(f, { x0, x1 })`
   makes one from a function). Two regions of one material need no face between them.
-- **Faces.** Between two different materials, give the alignment: `{ dipole }` (the φ jump, V) or
-  `{ step: { species: 'e-', value } }` (the conduction-band offset, J/mol). There is no default;
+- **Faces.** Between two different materials, give the alignment: `{ dipole }` (the φ jump, right
+  minus left, V, each side's levels on its own μ°) or `{ step: { species: 'e-', value } }` (the
+  conduction-band offset, right minus left, J/mol). There is no default;
   `vacuumDipole(def, { material, anchor: 'e-', offset: χ }, …)` estimates one from electron
   affinities (docs/alignment.md). Between two strictly neutral solutions the default is a Donnan
   face (`phi: 'uncharged'`). A membrane is `capacitance: { C }` with `species` crossing it
@@ -200,8 +201,13 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   account for.
 - **Electrode kinetics.** A face reaction's `k0` (mol/(m²·s)) is its rate with every participant
   at cRef: i₀ = nF·k0 there, and k0 = k°·cRef for a textbook k° in m/s (1 cm/s at 1 M is `k0: 10`).
-  Butler–Volmer by default (`alpha` 0.5); `lambda: units.eV(0.5)` makes it Marcus–Hush–Chidsey;
-  a pump's saturating kinetics are `saturating: { vmax, K }`.
+  Butler–Volmer by default (`alpha` 0.5); `lambda: units.eV(0.5)` makes it Marcus–Hush–Chidsey.
+  Inserting into a host, the transition state takes a vacant site: i₀ = F·k0·θ^α(1−θ)^(1−α) at a
+  filling θ, so half of F·k0 at θ = ½. A pump's or a transporter's saturating kinetics are
+  `saturating: { vmax, K }` (in place of `k0`): r = (vmax·X − vmaxReverse·Y)/(1 + X + Y), with X the
+  product over the reactants of (c/K)^|ν| (`K` per reactant, mol/m³; a fixed one like ATP takes
+  none) and Y fixed by vmax·X/(vmaxReverse·Y) = e^(affinity/RT), so the rate stays below `vmax`
+  (mol/(m²·s)) and stops where the free energy it spends runs out.
 - **Grids** grade geometrically from `hmin` at each region's ends up to `hmax`, neighbours differing
   by at most `ratio` (1.2): put `hmin` below the shortest length that matters (a Debye length, a
   depletion edge, a diffusion length at the fastest time you read), and lower `ratio` (1.05–1.1)
