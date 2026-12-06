@@ -4,14 +4,24 @@
 // each element's text, each SVG it draws, and each chart() it draws (demos/plot.js's), by element id.
 // test2/demos.test.js runs every 2.0 page through it; tools/states.js runs a page's two versions.
 //
-//   runPage(html, { values, query, frames, moves, plot }) → { texts, svgs, charts, errors, ms, moved }
+//   runPage(html, { values, query, frames, moves, plot, root, clock, settle }) → { texts, svgs, charts, errors, ms, moved }
 //   pageTheory(html, names) → the named bindings of the page-free head of its script
 //   controls(html) → the page's inputs and selects: [{ id, type, min, max, step, value, options }]
-//   versionsOf(page, { old, new }) → the page's 1.x and 2.0 versions, [{ tree, html, from }]
+//   versionsOf(page, { old, new, base }) → the page's two versions, [{ tree, html, from, root }]:
+//     1.x's and 2.0's, or with base the page in another tree (a directory, or a git ref) and here
+//   treeAt(spec) → a directory holding a tree: spec itself if it's one, else the git ref's files
+//
+// root (a directory) runs the page against that tree's src2/, src/ and demos/ helpers instead of
+// this one's: a page on a base tree beside the same page here. clock: 'virtual' reads performance.now()
+// and Date.now() off a counter for the run, each read 0.01 ms on from the last (from 0 every run), so
+// a frame budget (budgetMs) and a "solved in" readout are a function of the code's own reads, not
+// the machine's load: two runs of one tree draw the same numbers, and two trees differ only where
+// their code does. The page's ms is then that clock's too.
 
 import { pathToFileURL } from 'node:url';
-import { join, basename } from 'node:path';
-import { readFileSync, existsSync } from 'node:fs';
+import { join, basename, resolve } from 'node:path';
+import { readFileSync, existsSync, statSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { root, pageTreeOf } from './trees.js';
 
@@ -24,10 +34,11 @@ export function scriptOf(html) {
   return m[1];
 }
 
-const at = (path) => pathToFileURL(join(root, path)).href;
+const at = (path, dir = root) => pathToFileURL(join(dir, path)).href;
 
-/** The script with its imports pointed at the repo's files (a page's own imports are relative to demos/). */
-export function resolved(script, { plot } = {}) {
+/** The script with its imports pointed at the repo's files (a page's own imports are relative to demos/), or another tree's (dir). */
+export function resolved(script, { plot, root: dir = root } = {}) {
+  const at = (path) => pathToFileURL(join(dir, path)).href;
   return script
     .replaceAll("'../src/", `'${at('src/')}`)
     .replaceAll("'../src2/", `'${at('src2/')}`)
@@ -88,7 +99,8 @@ let runs = 0;
  * SVG), svgs, charts (each chart() call's spec, the last per canvas), errors (thrown, or written
  * to console.error), the load's ms and each move's ms.
  */
-export async function runPage(html, { values = {}, query = '', frames = 4, moves = [], plot, settle = 50 } = {}) {
+export async function runPage(html, { values = {}, query = '', frames = 4, moves = [], plot, settle = 50, root: dir = root, clock = 'real' } = {}) {
+  if (clock !== 'real' && clock !== 'virtual') throw new Error(`runPage: clock is 'real' or 'virtual', got ${clock}`);
   const script = scriptOf(html);
   const texts = {}, svgs = {}, charts = {}, errors = [];
   const ctls = new Map(controls(html).map((c) => [c.id, c]));
@@ -156,11 +168,18 @@ export async function runPage(html, { values = {}, query = '', frames = 4, moves
     saved[k] = Object.getOwnPropertyDescriptor(globalThis, k);
     Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
   }
+  // (the virtual clock: an own property on the performance object over its prototype's now, and Date.now)
+  const realNow = Object.getOwnPropertyDescriptor(performance, 'now'), realDate = Date.now;
+  if (clock === 'virtual') {
+    let t = 0;
+    Object.defineProperty(performance, 'now', { value: () => (t += 0.01), configurable: true, writable: true });
+    Date.now = () => 1.7e12 + Math.floor(t);
+  }
   let ms = NaN;
   const moved = [];
   try {
     // (a comment unique to the run, so each run evaluates the script afresh)
-    const src = `${resolved(script, { plot })}\n// run ${++runs}`;
+    const src = `${resolved(script, { plot, root: dir })}\n// run ${++runs}`;
     const t0 = performance.now();
     try {
       await import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
@@ -188,6 +207,11 @@ export async function runPage(html, { values = {}, query = '', frames = 4, moves
     }
   } finally {
     console.error = consoleError;
+    if (clock === 'virtual') {
+      if (realNow) Object.defineProperty(performance, 'now', realNow);
+      else delete performance.now;
+      Date.now = realDate;
+    }
     for (const [k, d] of Object.entries(saved)) {
       if (d) Object.defineProperty(globalThis, k, d);
       else delete globalThis[k];
@@ -196,10 +220,11 @@ export async function runPage(html, { values = {}, query = '', frames = 4, moves
   return { texts, svgs, charts, errors, ms, moved };
 }
 
-/** A stand-in for demos/plot.js that hands each chart() to the run (runPage's charts), then draws it. */
-export const recordingPlot = `data:text/javascript;base64,${Buffer.from(
-  `export * from '${at('demos/plot.js')}';\nimport { chart as draw } from '${at('demos/plot.js')}';\nexport function chart(canvas, spec) { globalThis.__demoChart?.(canvas, spec); return draw(canvas, spec); }\n`,
+/** A stand-in for demos/plot.js that hands each chart() to the run (runPage's charts), then draws it (a tree's own plot.js: dir). */
+export const recordingPlotAt = (dir = root) => `data:text/javascript;base64,${Buffer.from(
+  `export * from '${at('demos/plot.js', dir)}';\nimport { chart as draw } from '${at('demos/plot.js', dir)}';\nexport function chart(canvas, spec) { globalThis.__demoChart?.(canvas, spec); return draw(canvas, spec); }\n`,
 ).toString('base64')}`;
+export const recordingPlot = recordingPlotAt(root);
 
 /**
  * The page's script up to `// (All above runs without a page`, its helpers' imports dropped,
@@ -220,10 +245,20 @@ export async function pageTheory(html, names) {
  * page while it still does) and 2.0's (`new`: a file; by default the working tree's page once it
  * imports '../src2/'). Each { tree: '1.x' | '2.0', html, from }; one of them may be missing.
  */
-export function versionsOf(page, { old: o, new: n } = {}) {
+export function versionsOf(page, { old: o, new: n, base } = {}) {
   const name = basename(page).replace(/\.html$/, ''), path = `demos/${name}.html`;
   const git = (...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', maxBuffer: 64 << 20 });
   const working = existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null;
+  if (base !== undefined) {
+    // (the page on a base tree, its own src2/ and helpers, against the page here: a speed or solver
+    // change's before and after, every page being 2.0's)
+    if (o !== undefined) throw new Error('versionsOf: base compares a tree with this one; old is the 1.x page, not both');
+    const dir = treeAt(base), file = join(dir, path);
+    if (!existsSync(file)) throw new Error(`no ${path} in ${base}${dir === resolve(base) ? '' : ` (${dir})`}`);
+    const here = n ? { html: readFileSync(n, 'utf8'), from: n } : working !== null ? { html: working, from: `${path} (working tree)` } : null;
+    if (!here) throw new Error(`no ${path} in the working tree to compare with ${base}`);
+    return { name, versions: [{ tree: 'base', html: readFileSync(file, 'utf8'), from: `${path} in ${dir === resolve(base) ? dir : `${base} (${dir})`}`, root: dir }, { tree: 'work', ...here, root }] };
+  }
   let old = null;
   if (o && existsSync(o)) old = { html: readFileSync(o, 'utf8'), from: o };
   else if (o) old = { html: git('show', `${o}:${path}`), from: `${path} at ${o}` };
@@ -243,8 +278,33 @@ export function versionsOf(page, { old: o, new: n } = {}) {
     }
   }
   const neu = n ? { html: readFileSync(n, 'utf8'), from: n } : working && pageTreeOf(working) === 'src2' ? { html: working, from: `${path} (working tree)` } : null;
-  const versions = [old && { tree: '1.x', ...old }, neu && { tree: '2.0', ...neu }].filter(Boolean);
+  const versions = [old && { tree: '1.x', ...old, root }, neu && { tree: '2.0', ...neu, root }].filter(Boolean);
   if (versions.length === 0) throw new Error(`no version of ${path} to run`);
   for (const v of versions) if (pageTreeOf(v.html) !== (v.tree === '2.0' ? 'src2' : 'src')) throw new Error(`${v.from} isn't a ${v.tree} page (by its imports, tools/trees.js)`);
   return { name, versions };
+}
+
+/**
+ * A tree to run pages from: spec itself where it's a directory (a worktree, a snapshot), else a git
+ * ref of this repo, its files extracted once into the system's temporary directory (driftlet-tree-<sha>,
+ * reused while it's there).
+ */
+export function treeAt(spec) {
+  if (existsSync(spec) && statSync(spec).isDirectory()) return resolve(spec);
+  let sha;
+  try {
+    sha = execFileSync('git', ['-C', root, 'rev-parse', '--verify', `${spec}^{commit}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    throw new Error(`${spec} is neither a directory nor a git ref of ${root}`);
+  }
+  const dir = join(tmpdir(), `driftlet-tree-${sha}`);
+  if (existsSync(join(dir, 'package.json'))) return dir;
+  // (extracted beside it, then renamed: a run killed halfway leaves no half tree to reuse)
+  const part = `${dir}.part-${process.pid}`;
+  rmSync(part, { recursive: true, force: true });
+  mkdirSync(part, { recursive: true });
+  const tar = execFileSync('git', ['-C', root, 'archive', '--format=tar', sha], { maxBuffer: 1 << 30 });
+  execFileSync('tar', ['-x', '-C', part], { input: tar });
+  renameSync(part, dir);
+  return dir;
 }
