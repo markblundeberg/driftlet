@@ -160,3 +160,103 @@ test('a floating port starts at zero affinity with its sealed ion\'s inventory: 
   const V0 = start.u[model.layout.terminalSlot[t]] * model.VT;
   assert.ok(Math.abs(V0 - r.terminals.el.V) < 0.2, `the port starts at ${V0} V, steady at ${r.terminals.el.V}`);
 });
+
+// Behind a resistance the terminal's voltage is an unknown too, and the cold start took it at its
+// source's: a stack from a 0 V source put its far LiFePO₄ face n·130 RT from its couple (260 RT at
+// n = 2, a residual of 1e53 at its first row), and Newton took 73–806 iterations through R = 1e-3–1e9
+// Ω·m² (ramps of 4 stages from n = 2). Now it starts at its open circuit (floatingVoltages, the faces'
+// chain), the large-R end, every face at zero affinity, and takes 0–38. Checked against the circuit:
+// V = V_source − I·R exactly, the same stack driven cold at the current it found gives the same V,
+// and at R = 1e9 Ω·m² (8 nA/m²) V is n·OCV.
+test('the stack behind a resistance solves cold from its open circuit: V on the load line, the same as at the current it found', () => {
+  for (const n of [2, 3]) {
+    const dev = compile(stack(n));
+    for (const R of [1e-3, 1, 1e3, 1e9]) {
+      const r = ran(dev.solve({ V: { right: 0 }, R: { right: R } }), `n ${n} behind ${R} Ω·m²`);
+      const I = r.terminals.right.current, V = volts(r);
+      assert.ok(Math.abs(V - (0 - I * R)) <= 1e-9 * Math.max(1, Math.abs(V)), `n ${n}, R ${R}: V ${V} against the source less I·R, ${-I * R}`);
+      const atI = ran(dev.solve({ I: { right: I } }), `n ${n} at ${I} A/m²`);
+      assert.ok(Math.abs(volts(atI) - V) <= 1e-8 * n, `n ${n}, R ${R}: ${V} V behind R, ${volts(atI)} V at its current`);
+      if (R === 1e9) assert.ok(Math.abs(V - n * OCV) <= 1e-6, `n ${n}: ${V} V against n·OCV ${n * OCV}`);
+      // (measured 0–3 for R ≥ 1, 25 and 38 at 1e-3; base 196–806)
+      assert.ok(r.diagnostics.iterations <= (R >= 1 ? 4 : 45), `n ${n}, R ${R}: ${r.diagnostics.iterations} iterations`);
+    }
+  }
+});
+
+// bistable's mercury electrode (test2/bistable-fixtures.js, peroxodisulfate reduced at a mercury drop
+// in its stagnant layer) behind a series resistance, cold: base refused every source voltage (worst
+// row φ at the face's plane, residual 1e-6, or "stopped making progress", 9.9e10 times its tolerance),
+// where 1.x converged by its continuation, held at the source, then behind R. Now the electrode starts
+// at its couple's open circuit. Checked against that continuation and against a jump from the
+// definition's own state (both warm, the same answer to 1e-9); the values are bistable-src2's 1.x
+// comparison's (7.543 against 1.x's 7.545 A/m² at 0.3 V, 0.262 at −1.5 V).
+test('bistable\'s electrode behind a resistance solves cold, as 1.x\'s continuation through the held source does', async () => {
+  const { electrode } = await import('./bistable-fixtures.js');
+  const dev = electrode(), base = ran(dev.solve({}), 'the definition\'s drive');
+  for (const [U, R, expected] of [[0.3, 0.1, 7.543], [-1.5, 0.1, 0.2622], [-0.8, 0.05, 0.1130]]) {
+    const cold = ran(dev.solve({ V: { left: U }, R: { left: R } }), `cold at ${U} V behind ${R} Ω·m²`);
+    const held = ran(dev.solve({ from: base, V: { left: U }, R: { left: 0 } }), `held at ${U} V`);
+    const via = ran(dev.solve({ from: held, V: { left: U }, R: { left: R } }), `${U} V, then behind ${R}`);
+    const i = (r) => -r.terminals.left.current;
+    assert.ok(Math.abs(i(cold) - i(via)) <= 1e-9 * Math.abs(i(via)), `(${U}, ${R}): cold ${i(cold)}, via the held source ${i(via)} A/m²`);
+    assert.ok(Math.abs(i(cold) / expected - 1) < 1e-3, `(${U}, ${R}): ${i(cold)} A/m² against ${expected}`);
+    assert.ok(cold.diagnostics.iterations <= 25, `(${U}, ${R}): ${cold.diagnostics.iterations} iterations (13–20 measured)`);
+  }
+});
+
+// A port held at I = 0 beside a sealed bath behind R (bench2's react 25: the bath passes no current, so
+// it sits at its source): the bath finds no open-circuit voltage of its own, keeps its source's, and the
+// pass that reads the port's runs again with the bath's levels in it. Read in one pass with the bath's
+// levels left out, the port started at 0.60 V against its −0.857, and took 46 iterations (base, whose
+// start never floated a terminal behind R, took 5, as now).
+test('a terminal behind R that finds no open circuit keeps its source, and the others\' voltages are read with its levels: react 25', async () => {
+  const { families, hash, rng } = await import('../bench2/families.js');
+  const { internalsOf } = await import('../src2/api.js');
+  const { atCall } = await import('../src2/carry.js');
+  const { coldStart } = await import('../src2/start.js');
+  const dev = compile(families.react(rng(hash('react') + 25)).def), controls = { V: { left: 0 }, R: { left: 1 } };
+  const at = atCall(internalsOf(dev).model, null, controls), model = at.model, slot = (name) => model.layout.terminalSlot[model.terminals.findIndex((q) => q.name === name)];
+  const start = coldStart(model, model.driveSample(at.controls));
+  const r = ran(dev.solve(controls), 'react 25 behind R');
+  assert.equal(start.u[slot('left')], 0, 'the bath starts at its source');
+  assert.ok(Math.abs(start.u[slot('el')] * model.VT - r.terminals.el.V) < 0.01, `the port starts at ${start.u[slot('el')] * model.VT} V, steady at ${r.terminals.el.V}`);
+  assert.ok(Math.abs(r.terminals.left.V) < 1e-12 && r.diagnostics.iterations <= 8, `V ${r.terminals.left.V}, ${r.diagnostics.iterations} iterations`);
+});
+
+// Where both contacts feed a carrier (bench2's semi 10, a p-type bar between a capacitive and an ohmic
+// contact), the pass that reads a floating voltage takes no level from that terminal's own holds: from
+// them, tier 1's interpolation put the contact link's zero affinity 2 mV from the source (−1.4576 V
+// against −1.4596), a start no different, from which Newton failed and ran again (208 iterations to
+// 408; the family behind 1 Ω·m², 1,210 to 1,705). Without them its links read the other contact's
+// levels, its open circuit: −0.00018 V is where it ends, behind 1 Ω·m² at 1.46 A/m² (the family now
+// takes 639).
+test('a floating voltage isn\'t read back from the terminal\'s own holds: semi 10 behind R starts at its open circuit, not 2 mV off its source', async () => {
+  const { families, hash, rng } = await import('../bench2/families.js');
+  const { internalsOf } = await import('../src2/api.js');
+  const { atCall } = await import('../src2/carry.js');
+  const { coldStart } = await import('../src2/start.js');
+  const made = families.semi(rng(hash('semi') + 10)), controls = { V: { right: made.plan.V }, R: { right: 1 } };
+  const dev = compile(made.def), at = atCall(internalsOf(dev).model, null, controls), model = at.model;
+  const start = coldStart(model, model.driveSample(at.controls)), V0 = start.u[model.layout.terminalSlot[1]] * model.VT;
+  const r = ran(dev.solve(controls), 'semi 10 behind 1 Ω·m²');
+  assert.ok(Math.abs(V0 - r.terminals.right.V) < 1e-3, `starts at ${V0} V, ends at ${r.terminals.right.V} (the source ${made.plan.V})`);
+  assert.ok(r.diagnostics.iterations <= 30, `${r.diagnostics.iterations} iterations (208 from the source, 408 from 2 mV off it)`);
+});
+
+// Behind R, a level a reaction gives first and a sealed inventory's last: bench2's echem 14 (Ag⁺ between
+// two silver faces, the right behind R) read its metal's sealed electrons first, at its source (0.08 V),
+// and refused as base did; its face's couple, at zero affinity, says 3.61 V, its open circuit, where it
+// ends behind 1 and 1e3 Ω·m², at the current the same cell held at that V passes.
+test('behind R a reaction\'s open circuit comes before a sealed inventory\'s: echem 14 solves cold behind R', async () => {
+  const { families, hash, rng } = await import('../bench2/families.js');
+  const made = families.echem(rng(hash('echem') + 14)), dev = compile(made.def), Vs = made.plan.V;
+  for (const R of [1, 1e3]) {
+    const r = ran(dev.solve({ V: { right: Vs }, R: { right: R } }), `echem 14 behind ${R} Ω·m²`);
+    const I = r.terminals.right.current, V = r.terminals.right.V;
+    assert.ok(Math.abs(V - (Vs - I * R)) <= 1e-9, `R ${R}: V ${V} against ${Vs - I * R}`);
+    const held = ran(dev.solve({ V: { right: V } }), `held at ${V} V`);
+    assert.ok(Math.abs(held.terminals.right.current - I) <= 1e-6 * Math.abs(I), `R ${R}: ${I} A/m² behind R, ${held.terminals.right.current} held at its V`);
+    assert.ok(r.diagnostics.iterations <= 10, `R ${R}: ${r.diagnostics.iterations} iterations`);
+  }
+});

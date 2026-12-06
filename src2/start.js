@@ -45,7 +45,8 @@
 // With { voltages } (steady's retry: a terminal's V where it is an unknown, thermal units, by terminal;
 // undefined where not given) a current- or resistance-driven terminal starts at the V given, so the
 // levels tier 3 chains from its electrode start from it. A current-driven terminal with no V given
-// takes the one floatingVoltages (below) finds, where it finds one, unless { floating: false }.
+// takes the one floatingVoltages (below) finds, where it finds one, unless { floating: false }; so
+// does one behind a resistance, where another terminal holds a voltage (its open circuit's).
 // Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
 // screened-bulk guess) is the start's own; every number it reads is a record's.
 import { affine } from './assemble.js';
@@ -202,14 +203,43 @@ function sites(model, u, uLo, Vhat, known, seeded, X, slope) {
 // 33 RT from its sealed M⁺, and refused (2.0/dec6-fixes). A start from an inventory can be a worse one
 // than the held terminal's (two of react's first 100 cells stalled from 2–3 RT off and converge from
 // 30), so steady retries without it (coldStart's floating: false).
+// Behind a resistance the same: its open circuit's voltage, where it finds one, in place of its
+// source's. Started at its source, a stack of n Li cells behind R put its far face n·130 RT from its
+// couple (a residual of 1e53 at n = 2): 73–806 iterations through R = 1e-3–1e9 Ω·m², where from its
+// open circuit it takes 0–38; bistable's mercury behind 0.1 Ω·m² refused cold at every source
+// voltage, as 1.x's continuation through the held source didn't. The open circuit is the large-R
+// end (every face at zero affinity); toward small R the answer goes to the source, which is
+// steady's retry (2.0/refusals-c). Read from a reaction's chain or a reaction at the terminal first, a
+// sealed inventory's level (tier 4) last: it holds an amount which only a held current conserves.
 function floatingVoltages(model, Vhat, options) {
   const L = model.layout, D = model.facts, kinds = model.drive().terminalKinds, given = options.voltages;
   const floating = new Set();
-  L.terminalSlot.forEach((s, t) => { if (s >= 0 && kinds[t] === 'I' && !Number.isFinite(given?.[t])) floating.add(t); });
+  // (behind a resistance too, where a terminal holds a voltage to read the others from: the gauge)
+  const gauged = kinds.includes('V');
+  L.terminalSlot.forEach((s, t) => { if (s >= 0 && (kinds[t] === 'I' || (gauged && kinds[t] === 'R')) && !Number.isFinite(given?.[t])) floating.add(t); });
   if (!floating.size || kinds.every((k) => k === 'I')) return null;
   // (a stretch fed by holds of one floating terminal alone)
   const by = new Map();
   for (const { hold, stretches } of D.fed) for (const s of stretches) { if (!by.has(s)) by.set(s, new Set()); by.get(s).add(hold.terminal); }
+  // (a terminal that finds no voltage keeps its start without, the held one's or its source's, and the
+  // pass runs again with its holds feeding tier 1 from there, so the others' voltages read the levels
+  // its holds give: bench2's react 25, a sealed bath behind R beside a port at I = 0, the bath's
+  // levels left out of the pass put the port at 0.60 V against its −0.857, 5 iterations to 46)
+  for (let pass = 0; pass <= kinds.length; pass++) {
+    const read = voltagesFrom(model, Vhat, options, floating, by);
+    if (!read) return null;
+    const { out, none } = read;
+    if (!none.size) return out;
+    if (none.size === floating.size) return null;
+    for (const t of none) floating.delete(t);
+  }
+  return null;
+}
+
+// floatingVoltages' pass, for the terminals floating: { out (by terminal, undefined where not), none
+// (those that found none, or none that moves them) }, or null where the pass can't be made.
+function voltagesFrom(model, Vhat, options, floating, by) {
+  const L = model.layout, D = model.facts, kinds = model.drive().terminalKinds, given = options.voltages;
   const withheld = new Set();
   for (const [s, ts] of by) if (ts.size === 1 && floating.has([...ts][0])) withheld.add(s);
   let pre;
@@ -219,11 +249,10 @@ function floatingVoltages(model, Vhat, options) {
     if (error.name !== 'StartError') throw error;
     return null; // (the start proper says why)
   }
-  const { u, uLo, known } = pre;
-  const acc = new Float64Array(2), x = model.x, out = given ? Array.from(given) : [], channels = L.channels;
-  let any = false;
+  const { u, uLo, known, reacted } = pre;
+  const acc = new Float64Array(2), x = model.x, out = given ? Array.from(given) : [], channels = L.channels, none = new Set();
   for (const t of floating) {
-    const slot = L.terminalSlot[t], found = [];
+    const slot = L.terminalSlot[t], found = [], held2 = [];
     for (const { hold, stretches, nodes } of D.fed) {
       if (hold.terminal !== t) continue;
       const j = Array.from(hold.level.form.slots).indexOf(slot);
@@ -238,7 +267,13 @@ function floatingVoltages(model, Vhat, options) {
         u[slot] = 0; uLo[slot] = 0;
         const rest = affine(hold.level, u, uLo, Vhat, acc);
         u[slot] = keep; uLo[slot] = keepLo;
-        found.push((u[r] + uLo[r] - rest) / hold.level.form.weights[j]);
+        // (behind a resistance, a level a reaction chained to it first, and one an inventory holds (tier
+        // 4) only where no reaction says more, below: that level holds an amount which only a held
+        // current conserves. bench2's echem 14 behind R: its metal's sealed electrons put it at its
+        // source, 0.08 V, and its face's couple, at zero affinity, at 3.6 V, its open circuit, where it
+        // solves; read from the inventory, it refused as base did. Its react 9: a K⁺ contact whose sealed
+        // K⁺ alone says its open circuit, −4.50 V, and solves from there)
+        (kinds[t] === 'R' && !reacted.has(r) ? held2 : found).push((u[r] + uLo[r] - rest) / hold.level.form.weights[j]);
       });
     }
     // (no stretch of its own that the chain reached, a port's electrode: the voltage at which each
@@ -260,16 +295,19 @@ function floatingVoltages(model, Vhat, options) {
         if (a1 !== a0) found.push(-a0 / (a1 - a0));
       }
     }
-    // (and only where it moves the terminal from the held one's voltage, its start without: else the
-    // start is the same, and steady's retry without it would run Newton from it twice, a diode held at
-    // a current, whose contacts' levels both feed its carriers: bench2's 61 iterations came to 87)
-    const held = Vhat[kinds.findIndex((k) => k !== 'I')];
-    if (found.length && found.every((v) => Number.isFinite(v) && Math.abs(v - found[0]) <= 1e-6) && Math.abs(found[0] - held) > 1e-6) { out[t] = found[0]; any = true; }
+    if (!found.length) found.push(...held2);
+    // (and only where it moves the terminal from its start without, the held one's voltage (its
+    // source's behind R): else the start is the same, and steady's retry without it would run Newton
+    // from it twice, a diode held at a current, whose contacts' levels both feed its carriers: bench2's
+    // 61 iterations came to 87)
+    const held = kinds[t] === 'R' ? Vhat[t] : Vhat[kinds.findIndex((k) => k !== 'I')];
+    if (found.length && found.every((v) => Number.isFinite(v) && Math.abs(v - found[0]) <= 1e-6) && Math.abs(found[0] - held) > 1e-6) out[t] = found[0];
+    else none.add(t);
   }
-  return any ? out : null;
+  return { out, none };
 }
 
-// { floating: false } leaves a floating terminal at the held terminal's voltage (steady's retry where
+// { floating: false } leaves a floating terminal at the held terminal's voltage, or its source's behind R (steady's retry where
 // Newton from floatingVoltages' start fails); a start that took any is marked floated.
 export function coldStart(model, Vhat, { floating = true, ...options } = {}) {
   const voltages = floating ? floatingVoltages(model, Vhat, options) : null;
@@ -327,7 +365,12 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
   for (const { hold, stretches, nodes } of D.fed) {
     const value = affine(hold.level, u, uLo, Vhat, acc);
     stretches.forEach((s, k) => {
-      if (chain?.withheld.has(s)) return; // (floatingVoltages: left to tier 3's chain)
+      // (floatingVoltages: a withheld stretch is left to tier 3's chain, and no stretch takes a level
+      // from a floating terminal's hold, which reads its voltage, the held one's or its source's: a
+      // contact link's zero affinity read back from there is that voltage again, off by tier 1's
+      // interpolation alone. bench2's semi family behind R, every carrier fed by both contacts,
+      // floated 1e-4–0.06 RT from the source, and Newton ran twice from what was one start)
+      if (chain && (chain.withheld.has(s) || chain.terminals.has(hold.terminal))) return;
       if (!points.has(s)) points.set(s, []);
       points.get(s).push([x[nodes[k]], value, n + hold.readback]);
     });
@@ -680,7 +723,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     }
     for (const r of members) { u[r] = level; known[r] = 1; }
   }
-  if (chain) return { u, uLo, known };
+  if (chain) return { u, uLo, known, reacted };
   // 5. states (a gate's fraction): its modulating channel's zero at the levels above, r(lo)/(r(lo) −
   // r(hi)) (exact where the rate is affine in the state, a gate's α(1 − x) − βx), within its bounds
   for (const c of channels) {
