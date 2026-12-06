@@ -31,15 +31,17 @@
 //   { name: { V, current } } }, one or two terminals). terminal: the one driven, by default the only
 //   terminal whose V moves. The cell's voltage is its V less the other terminal's (where the trace has
 //   one), its current out −current (2.0's current is into the device), so power out V·I is positive
-//   where the cell generates, whichever end it is driven from. The trace splits at the time turn (by
-//   default the time of the voltage's extreme farthest from its start) into two sweeps, each holding
-//   the points on its side (the turn's in both), and each sweep is named by its direction: rev where
-//   the voltage falls, fwd where it rises, whichever runs first. Per sweep, the largest V·I among its
-//   points and Voc, where the current out first falls through zero as V rises (linear between points;
-//   NaN if it never does). Refused, naming why: 1.x's { t, voltage, current }, a result (give r.trace),
+//   where the cell generates, whichever end it is driven from; and where it is driven from its negative
+//   terminal (V < 0 at the loop's largest V·I), V and the current out are both flipped, so the cell's
+//   voltage is read from its positive terminal and V_oc comes out positive from either end. The trace
+//   splits at the time turn (by default the time of the voltage's extreme farthest from its start) into
+//   two sweeps, each holding the points on its side (the turn's in both), and each sweep is named by
+//   its direction: rev where the voltage falls, fwd where it rises, whichever runs first. Per sweep,
+//   the largest V·I among its points and Voc, where the current out first falls through zero as V
+//   rises (linear between points; NaN if it never does). Refused, naming why: 1.x's { t, voltage, current }, a result (give r.trace),
 //   a turn outside the trace, a sweep whose voltage turns back, two sweeps the same way, and a sweep
 //   that delivers no power where a lit cell does (V·I ≤ 0 at every point, or the current out ≤ 0 at the
-//   sweep's lowest voltage, its short-circuit side: the cell dark, the terminal not its positive one,
+//   sweep's lowest voltage as read from the positive terminal, its short-circuit side: the cell dark,
 //   or a gathered trace's current taken as the current out), where the index would be noise.
 import { AVOGADRO, FARADAY, GAS_CONSTANT } from './constants.js';
 import { need, isObj, num, options } from './kit-error.js';
@@ -183,12 +185,21 @@ export function hysteresis(trace, turn, opts) {
     turn = trace.t[far];
   }
   need(num(turn) && turn > trace.t[0] && turn < trace.t[n - 1], `hysteresis: turn is the time the scan turns, inside the trace (${trace.t[0]} to ${trace.t[n - 1]} s), got ${shown(turn)}`);
+  // The cell's polarity, from the loop as a whole: a lit cell generates (V·I > 0) with V and I the same
+  // sign, both positive read at its positive terminal and both negative at its negative one, so the sign
+  // of V at the loop's largest V·I says which end was driven; read from the negative end, V and I flip
+  // together (power out unchanged), and the cell's voltage is its positive terminal's against its negative.
+  let best = -Infinity, sign = 1;
+  for (let j = 0; j < n; j++) {
+    const p = -V[j] * tr.current[j];
+    if (num(p) && p > best) { best = p; sign = V[j] < 0 ? -1 : 1; }
+  }
   const sweeps = [[], []];
   for (let j = 0; j < n; j++) {
-    const I = -tr.current[j]; // the current out, at the cell's voltage
-    if (!num(I) || !num(V[j])) continue;
-    if (trace.t[j] <= turn) sweeps[0].push([V[j], I, trace.t[j]]);
-    if (trace.t[j] >= turn) sweeps[1].push([V[j], I, trace.t[j]]);
+    const I = -sign * tr.current[j], v = sign * V[j]; // the current out, at the cell's voltage
+    if (!num(I) || !num(v)) continue;
+    if (trace.t[j] <= turn) sweeps[0].push([v, I, trace.t[j]]);
+    if (trace.t[j] >= turn) sweeps[1].push([v, I, trace.t[j]]);
   }
   const out = {};
   for (const [s, pts] of sweeps.entries()) {
@@ -205,7 +216,7 @@ export function hysteresis(trace, turn, opts) {
     // (a loop, not a spread: a trace's rows can pass the arguments' stack limit, test2/guards.test.js)
     let Pmax = -Infinity, low = pts[0];
     for (const p of pts) { Pmax = Math.max(Pmax, p[0] * p[1]); if (p[0] < low[0]) low = p; }
-    need(Pmax > 0 && low[1] > 0, `hysteresis: the ${name} sweep delivers no power where a lit cell does (the current out, −current at '${terminal}', is ${low[1]} A/m² at its lowest voltage, ${low[0]} V; the most V·I ${Pmax} W/m²): is the cell lit, and is '${terminal}' its positive terminal?`);
+    need(Pmax > 0 && low[1] > 0, `hysteresis: the ${name} sweep delivers no power where a lit cell does (the current out, ${sign < 0 ? 'read at the positive terminal' : `−current at '${terminal}'`}, is ${low[1]} A/m² at the cell's lowest voltage, ${low[0]} V, its short-circuit side; the most V·I ${Pmax} W/m²): is the cell lit, and is the trace's current the current into the device (2.0's sign)?`);
     const up = pts.map(([v, I]) => [v, I]).sort((a, b) => a[0] - b[0]);
     const k = up.findIndex(([, I], j) => j > 0 && up[j - 1][1] > 0 && I <= 0);
     const Voc = k > 0 ? up[k - 1][0] + (up[k - 1][1] * (up[k][0] - up[k - 1][0])) / (up[k - 1][1] - up[k][1]) : NaN;

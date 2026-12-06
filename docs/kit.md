@@ -955,13 +955,16 @@ curve is gentle and 0.5 mV where it is steep (about twice what it measures).
 advance with `record`, or one gathered across calls in the same shape. `terminal` is the driven one,
 by default the terminal whose V moves; the cell's voltage is its V less the other terminal's, and the
 current out is −`current` (a trace's current is into the device), so power out V·I is positive where
-the cell generates, whichever end is driven. `turn` (s) splits the loop, by default at the voltage's
+the cell generates, whichever end is driven. Driven from its negative terminal, the cell generates
+where its V and current out are both negative: read so (V < 0 at the loop's largest V·I), both are
+flipped, so the voltage is the positive terminal's and `Voc` comes out positive from either end. `turn` (s) splits the loop, by default at the voltage's
 extreme; each sweep is named by its direction, `rev` where the voltage falls and `fwd` where it
 rises, whichever runs first. Per sweep, `Pmax` is the largest V·I among the trace's points and `Voc`
 the voltage where the current out first falls through zero (interpolated; `NaN` if it never does).
 It returns `{ rev, fwd, hi, turn }`, `hi` = $`(P_\text{max,rev} - P_\text{max,fwd})/P_\text{max,rev}`$. It refuses a sweep that
 turns back, two sweeps the same way, and a sweep that delivers no power where a lit cell does (its
-current out ≤ 0 at its lowest voltage: dark, or the current's sign taken the wrong way).
+current out ≤ 0 at its short-circuit side, its lowest voltage read from the positive terminal: dark,
+or the current's sign taken the wrong way).
 
 ```js
 import { compile } from 'driftlet';
