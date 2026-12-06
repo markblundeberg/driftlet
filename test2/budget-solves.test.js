@@ -59,6 +59,31 @@ test('a budgeted advance that fails past Sand\'s τ: its diagnosis\'s solve take
   assert.match(r.reason, /whether any steady state holds this current, which a steady solve from there tells, is unchecked: the call's budget \(budgetMs 1800\) was spent first/);
 });
 
+// (the budget read on a counting clock, each read of performance.now one ms later than the last, so
+// where it cuts the steps is fixed. Past Sand's τ the steps collapse, and attempts 98 to 110 follow an
+// accepted step that left the clock unchanged (t = 0.17694301336974977, steps of 1.1e-17 to 1.7e-18 s,
+// under its resolution of 2.8e-17): a budget of 97 to 109 reads ran out on one of them (95 and under,
+// before the failure: the frame held), and the reason was "step size underflows … the accepted step of 5.64e-18 s leaves the clock unchanged … singular
+// Schur complement", no reactant named, where 96 and 110 named Fe³⁺ exhausted. CI's node 26 and node 24
+// runners met it on the wall clock, once each, with steps of 5.64e-18 and 1.73e-18 s: refusals-d)
+test('a budgeted advance past Sand\'s τ, cut wherever its steps collapse: every reason names the reactant exhausted (a counting clock: deterministic)', (t) => {
+  const dev = cell({ phi: 'uncharged' });
+  const s = dev.advance({ from: dev.solve({ I: { left: 0 } }), to: 0.98 * tau, I: { left: -i }, promise: false });
+  let reads = 0, clockUnchanged = 0;
+  t.mock.method(globalThis.performance, 'now', () => reads++);
+  for (const budgetMs of [96, 99, 103, 107, 112]) {
+    reads = 0;
+    const r = dev.advance({ from: s, to: 1.3 * tau, I: { left: -i }, promise: false, budgetMs });
+    assert.equal(r.ok, false, `budgetMs ${budgetMs}: ok at t = ${r.diagnostics?.lastTime}`);
+    assert.match(r.reason, /^left's V diverges under its held current: Fe3\+ at face 'Pt\|still solution' is \d\.\d\de-\d+ of its most in the device, exhausted by the reaction there, the mark of a held current past a transition time \(Sand's/, `budgetMs ${budgetMs}`);
+    assert.match(r.reason, new RegExp(`is unchecked: the call's budget \\(budgetMs ${budgetMs}\\) was spent first`), `budgetMs ${budgetMs}`);
+    if (/the accepted step of [\d.e-]+ s leaves the clock unchanged/.test(r.reason)) clockUnchanged++;
+  }
+  // (the cuts reached the exit that went undiagnosed: should the reads per attempt change, the window moves,
+  // and this says so rather than passing on budgets that miss it)
+  assert.ok(clockUnchanged >= 2, `${clockUnchanged} of the budgets cut on an accepted step that left the clock unchanged`);
+});
+
 test('steady\'s strict budget, advance\'s for its solves: no Newton round runs whole, where a page\'s solve keeps its first', async () => {
   // (budgetMs 0: a page's budgeted solve still makes progress, its first round whole; advance's solves after
   // its steps are optional findings, so theirs stops at the first iteration's clock read)

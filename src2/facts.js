@@ -256,6 +256,44 @@ export function weightOf(w, s) {
   return 0;
 }
 
+// a conserved combination in words: its stretches' species and regions, and any terminal's charge
+export function describeCombination(model, w, D = model.facts) {
+  const { spec } = model, L = model.layout, parts = [], coef = (x) => (x === 1 ? '' : `${x}·`);
+  for (const [s, x] of w) { // (pairs in index order, driveFacts')
+    if (!x) continue;
+    if (s >= D.ns) { parts.push(`${coef(x)}the ${model.terminals[s - D.ns].name} terminal's charge`); continue; }
+    // (every region the stretch runs through: named by its first node's alone, an amount over three
+    // regions read "K+ in left", front-docs' finding 6)
+    const rows = D.stretches.lists?.[s] ?? [], row = rows[0];
+    const i = row !== undefined ? L.species[row] : -1, name = spec.species[i]?.name ?? `stretch ${s}`;
+    const regions = [...new Set(rows.map((r) => L.node[r]).filter((g) => g >= 0).map((g) => spec.regions[spec.grid.nodeRegion[g]]?.name).filter(Boolean))];
+    const where = regions.length === 0 ? '' : regions.length === 1 ? ` in ${regions[0]}` : regions.length === spec.regions.length ? ' (the device\'s)' : ` in ${regions.slice(0, -1).join(', ')} and ${regions.at(-1)}`;
+    parts.push(`${coef(x)}${name}${where}`);
+  }
+  return parts.slice(0, 4).join(' + ') + (parts.length > 4 ? ' + …' : '');
+}
+
+// A terminal whose steady current a conserved amount fixes: with its current taken as held (the others
+// at their drive's kind, a series resistance's as a held voltage's), the conserved combination its
+// charge enters, w, or null where none does. At a steady state w's total stands still, so Σ_t w[Q_t]·I_t
+// = 0 over the held currents in it; with no other held current in w, this terminal passes none: what it
+// would put in has no way out (a blocking plate at the far end, its own plate, a species it exchanges
+// blocked inside). Behind a resistance its V is then its source's, nothing dropping across R (bench2's
+// cell 13, 26 and 28, react 5, 10, 17, 19, 23 and 35: refusals-d). (kinds: each terminal's 'V' or 'I',
+// the drive's; kept per layout)
+const forcedKept = new WeakMap();
+export function forcedCurrent(L, D, kinds, t) {
+  let kept = forcedKept.get(L);
+  if (!kept) forcedKept.set(L, (kept = new Map()));
+  const key = `${t} ${kinds.join(',')}`;
+  if (!kept.has(key)) {
+    const asked = Object.fromEntries(L.terminals.map((term, j) => [term.name, j === t ? 'I' : kinds[j] === 'I' ? 'I' : 'V']));
+    const w = driveFacts(L, D, { kind: asked }).conserved.find((c) => weightOf(c, D.ns + t) !== 0 && !c.some(([s]) => s >= D.ns && s !== D.ns + t && asked[L.terminals[s - D.ns].name] === 'I'));
+    kept.set(key, w ?? null);
+  }
+  return kept.get(key);
+}
+
 export function driveFacts(L, D, drive) {
   const { ns, nt } = D;
   const kinds = L.terminals.map((t) => drive.kind?.[t.name] ?? 'V');
