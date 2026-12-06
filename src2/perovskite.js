@@ -202,7 +202,9 @@ export function hysteresis(trace, turn, opts) {
     need(out[name] === undefined, `hysteresis: both sweeps ${rising ? 'rise' : 'fall'} in voltage: is turn (${turn} s) the time the scan turns?`);
     // (a lit cell's current out is positive at a sweep's low end, its short-circuit side, and V·I peaks
     // between there and V_oc; the current's sign taken wrongly leaves a V·I > 0 only past V_oc)
-    const Pmax = Math.max(...pts.map(([v, I]) => v * I)), low = pts.reduce((a, b) => (b[0] < a[0] ? b : a));
+    // (a loop, not a spread: a trace's rows can pass the arguments' stack limit, test2/guards.test.js)
+    let Pmax = -Infinity, low = pts[0];
+    for (const p of pts) { Pmax = Math.max(Pmax, p[0] * p[1]); if (p[0] < low[0]) low = p; }
     need(Pmax > 0 && low[1] > 0, `hysteresis: the ${name} sweep delivers no power where a lit cell does (the current out, −current at '${terminal}', is ${low[1]} A/m² at its lowest voltage, ${low[0]} V; the most V·I ${Pmax} W/m²): is the cell lit, and is '${terminal}' its positive terminal?`);
     const up = pts.map(([v, I]) => [v, I]).sort((a, b) => a[0] - b[0]);
     const k = up.findIndex(([, I], j) => j > 0 && up[j - 1][1] > 0 && I <= 0);
