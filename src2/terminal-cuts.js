@@ -70,11 +70,33 @@ export function terminalCuts(model, replaced = new Set()) {
   return out;
 }
 
-// The conductance of a channel to the levels and φ̂ it reads (its rate's rounding scale per RT).
-function conductanceOf(L, c, ws) {
-  if (c.slot >= 0 || !c.law) return 0;
-  let g = 0;
-  c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi' || L.kind[x.form.slots[q]] === 'V') g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
+// The conductance of each channel to the levels and φ̂ it reads (its rate's rounding scale per RT):
+// Σ |slope·w| over its inputs' terms on a level, φ̂ or V slot, in the inputs' order. The terms are the
+// layout's, flattened once (each channel's from start[c] to start[c + 1]: its slope's index and w), so a
+// choice reads the slopes alone; the same products summed in the same order.
+const conductanceTerms = new WeakMap();
+function conductances(L, ws) {
+  let T = conductanceTerms.get(L);
+  if (!T) {
+    const start = new Int32Array(L.channels.length + 1), slope = [], weight = [];
+    L.channels.forEach((c, k) => {
+      if (!(c.slot >= 0 || !c.law)) c.inputs.forEach((x, j) => {
+        for (let q = 0; q < x.form.slots.length; q++) {
+          const kind = L.kind[x.form.slots[q]];
+          if (kind === 'level' || kind === 'phi' || kind === 'V') { slope.push(c.offset + j); weight.push(x.form.weights[q]); }
+        }
+      });
+      start[k + 1] = slope.length;
+    });
+    T = { start, slope: Int32Array.from(slope), weight: Float64Array.from(weight) };
+    conductanceTerms.set(L, T);
+  }
+  const { start, slope, weight } = T, slopes = ws.slopes, g = new Float64Array(L.channels.length);
+  for (let k = 0; k < g.length; k++) {
+    let s = 0;
+    for (let q = start[k]; q < start[k + 1]; q++) s += Math.abs(slopes[slope[q]] * weight[q]);
+    g[k] = s;
+  }
   return g;
 }
 
@@ -111,7 +133,7 @@ function crossingsOf(L, info) {
 export function chooseCuts(model, terminals, ws, rowBase) {
   const L = model.layout, n = L.n;
   if (!terminals.length) return [];
-  const g = Float64Array.from(L.channels, (c) => conductanceOf(L, c, ws));
+  const g = conductances(L, ws);
   return terminals.map((info, k) => {
     const crossing = (info.crossing ??= crossingsOf(L, info));
     let best = -1, bestAt = -1, bestScale = Infinity;
