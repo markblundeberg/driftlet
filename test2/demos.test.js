@@ -1376,6 +1376,59 @@ test("demos/solar.html: check() at open circuit books every pair and the light's
   assert.match(report.text, /region 'n⁺': e- reaches 0\.3\d\d of its cRef .* 1\.12 times Fermi–Dirac's/);
 });
 
+// "Where the light's power goes ... 45.1 of the 59.8 mW/cm² absorbed at the page's start (600 nm, 0.5 V).
+// What the pairs keep, 14.7 mW/cm², is delivered (I·V, 10.2) or lost: electrons and holes running down
+// their quasi-Fermi levels (1.6 each) ... recombination, 1.2 in the base and 0.09 in the emitter." Each
+// number the page draws from dissipation(r), and each on a second route: the photons' ħω·Φ(1 − e^{−αW})
+// from the definition, I·V from the terminal, the pairs' free energy as ∫G(x)(μ̄_e + μ̄_h)dx and the
+// base's recombination as ∫k_f(np − n_i²)(μ̄_e + μ̄_h)dx over the result's own levels and densities.
+test("demos/solar.html: where the light's power goes, as the page says, each part on a second route", async () => {
+  const { cell, budget, NA, PHI1, alphaAt, FARADAY, AVOGADRO } = await pageTheory(text('solar.html'), ['cell', 'budget', 'NA', 'PHI1', 'alphaAt', 'FARADAY', 'AVOGADRO']);
+  const { compile } = await import('../src2/index.js');
+  const kf = 1 / (10 ** -6.2 * NA), r = compile(cell(0.5, 600, 1, kf)).solve(), b = budget(r, 600, 1), mW = (p, d = 1) => (p / 10).toFixed(d);
+  assert.deepEqual([mW(b.thermalised), mW(b.absorbed), mW(b.pairs), mW(b.delivered), mW(b.electrons), mW(b.holes), mW(b.base), mW(b.emitter, 2)],
+    ['45.1', '59.8', '14.7', '10.2', '1.6', '1.6', '1.2', '0.09']);
+  // the page's prose quotes them so
+  const page = text('solar.html').replace(/\s+/g, ' ');
+  for (const quote of [`${mW(b.thermalised)} of the ${mW(b.absorbed)} mW/cm²`, `What the pairs keep, ${mW(b.pairs)} mW/cm²`, `(I·V, ${mW(b.delivered)})`,
+    `quasi-Fermi levels (${mW(b.electrons)} each)`, `${mW(b.base)} in the base and ${mW(b.emitter, 2)} in the emitter`]) assert.ok(page.includes(quote), `the page says "${quote}"`);
+  // the parts add up: the pairs' free energy = delivered + every loss
+  assert.ok(Math.abs(b.pairs - b.delivered - b.electrons - b.holes - b.base - b.emitter) < 1e-9 * b.pairs, 'the bars add up');
+  // second routes
+  const W = 60.5e-6, alpha = alphaAt(600), hw = ((6.62607015e-34 * 2.99792458e8) / 600e-9) * AVOGADRO;
+  assert.ok(Math.abs(b.absorbed / (PHI1 * (1 - Math.exp(-alpha * W)) * hw) - 1) < 1e-12, 'the photons absorbed');
+  assert.ok(Math.abs(b.delivered / (-r.terminals.right.current * 0.5) - 1) < 1e-12, 'I·V');
+  // each carrier's loss, Σ flux·Δμ̄ over the segments from the result's own fluxes and levels
+  // (r.flux, per segment toward +x): 6e-16 apart, 6 Dec
+  for (const [sp, loss] of [['e-', b.electrons], ['h+', b.holes]]) {
+    const own = r.x.slice(1).reduce((a, x, k) => (x > r.x[k] ? a + r.flux[sp][k] * (r.mu[sp][k] - r.mu[sp][k + 1]) : a), 0);
+    assert.ok(Math.abs(loss / own - 1) < 1e-9, `${sp}: Σ flux·Δμ̄ ${own} against ${loss}`);
+  }
+  const trap = (f) => r.x.slice(1).reduce((a, x, k) => a + ((f(k) + f(k + 1)) / 2) * (x - r.x[k]), 0);
+  const split = (k) => r.mu['e-'][k] + r.mu['h+'][k];
+  // (G integrated exactly on each segment, Δμ linear between its nodes: a trapezoid on G·Δμ was
+  // 2.9e-3 off on the 1 µm cells, e^{−αx} curving over 0.4 of its length)
+  const light = r.x.slice(1).reduce((a, x, k) => {
+    const h = x - r.x[k], Ea = Math.exp(-alpha * r.x[k]), Eb = Math.exp(-alpha * x);
+    return h > 0 ? a + PHI1 * (split(k) * (Ea - Eb) + ((split(k + 1) - split(k)) / h) * ((Ea - Eb) / alpha - h * Eb)) : a;
+  }, 0);
+  assert.ok(Math.abs(b.pairs / light - 1) < 1e-5, `∫G·Δμ: ${light} against ${b.pairs}`); // (9e-7, 6 Dec)
+  const ni2 = r.c['e-'][r.x.length - 1] * r.c['h+'][r.x.length - 1]; // (at the back contact, held in equilibrium: n·p = n_i²)
+  const rec = trap((k) => (r.region[k] === 1 ? kf * (r.c['e-'][k] * r.c['h+'][k] - ni2) * split(k) : 0));
+  // (a trapezoid's weights are the boxes' volumes, so this one agrees to rounding: 4e-16, 6 Dec; it
+  // reads the result's densities and levels, not the channels' rates)
+  assert.ok(Math.abs(b.base / rec - 1) < 1e-9, `∫k_f(np − n_i²)Δμ in the base: ${rec} against ${b.base}`);
+  // and at each slider's ends (past V_oc at 0.65 V the terminal brings power in): the bars add up, no
+  // loss is negative, and the pairs keep less than the photons carried
+  for (const [V, nm, light, tau] of [[0, 600, 1, -6.2], [0.65, 600, 1, -6.2], [0.5, 400, 1, -6.2], [0.5, 1100, 1, -6.2], [0.5, 600, 0.1, -6.2], [0.5, 600, 3, -6.2], [0.5, 600, 1, -8.2], [0.5, 600, 1, -4.2]]) {
+    const at = `${V} V, ${nm} nm, ${light}×, τ 10^${tau} s`, q = budget(compile(cell(V, nm, light, 1 / (10 ** tau * NA))).solve(), nm, light);
+    const losses = [q.electrons, q.holes, q.base, q.emitter];
+    assert.ok(losses.every((x) => x >= 0), `${at}: a loss < 0: ${losses}`);
+    assert.ok(Math.abs(q.pairs - q.delivered - losses.reduce((a, x) => a + x, 0)) < 1e-9 * (q.pairs + Math.abs(q.delivered)), `${at}: the bars add up`);
+    assert.ok(q.absorbed > q.pairs && q.pairs > 0, `${at}: absorbed ${q.absorbed}, kept ${q.pairs}`);
+  }
+});
+
 // "the same cell on a grid twice as fine, whose currents and charges must agree to 1%": at open
 // circuit the finer grid's state is solved from the coarse one carried there, held at I = 0 as the
 // coarse one is. (Until 5 Dec 2026 carry() lost the current drive and held the carried V, so the left
