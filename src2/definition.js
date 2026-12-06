@@ -16,8 +16,8 @@
 // is that key) with the default links ('equilibrium' or
 // 'blocked' per species, or a conductance { G } or an ungated permeability { P }, as a membrane's;
 // φ 'pinned' with a dipole or step), or a Donnan face (phi: 'neutral' or planes: [], k = 0: no
-// charge, φ free across it; the default between two strictly neutral sides and beside a φ-free one:
-// donnanFace), or capacitive between two regions of
+// charge, φ free across it, the same links; the default between two strictly neutral sides and
+// beside a φ-free one: donnanFace), or capacitive between two regions of
 // ε > 0, or with a diffuse layer ({ diffuse: { epsr } }) on each strictly neutral side (a membrane:
 // { phi: { type: 'capacitive', C } }, its links 'equilibrium', 'blocked',
 // conductances { G } or GHK permeabilities { P }, each optionally gated by the face's gates,
@@ -263,7 +263,9 @@ function faceStack(idef, path, dipole) {
 
 // A pinned or Donnan face's links: 'equilibrium' (a tie of the two edges' levels) where the species
 // is present on both sides and moves on one, else 'blocked'; species: { name: link } overrides, and
-// at a pinned face a rate (a conductance or an ungated permeability; planned at a Donnan face).
+// a rate (a conductance or an ungated permeability). At a Donnan face a rate's drop is the free jump,
+// each side's φ̂ its own (GHK across a barrier between two solutions: Frankenhaeuser–Hodgkin's
+// periaxonal space); at a pinned face it is the dipole.
 function tieLinks(idef, path, matL, matR, species, speciesIndex, structure) {
   const moves = (mat, i) => mat.D[i] > 0;
   const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) ? 'equilibrium' : 'blocked'));
@@ -281,17 +283,20 @@ function tieLinks(idef, path, matL, matR, species, speciesIndex, structure) {
         links[i] = type;
         continue;
       }
-      need(structure === 'pinned', `${lpath}: a ${type} across a Donnan face (phi: 'neutral') is planned, not built; across a pinned face (an alignment, dipole or step) or a membrane it is`);
       // a rate across the face, as a membrane's (membraneFace): a conductance's current
       // G·(V_i,L − V_i,R), or GHK's flux through the face's step, Scharfetter–Gummel with D/h → P
+      // (the step a pinned face's dipole, a Donnan face's free jump)
+      const which = structure === 'pinned' ? 'a pinned face' : 'a Donnan face';
       need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
       need(species[i].z !== 0 || type === 'permeability', `${lpath}: a conductance carries charge; '${sname}' is neutral (give it a permeability)`);
-      need(raw.gates === undefined, `${lpath}.gates: a pinned face's drop is its dipole, fixed, so a gate there never moves; gates are a membrane's (a capacitive face's, capacitance: { C, zeroCharge })`);
+      need(raw.gates === undefined, structure === 'pinned'
+        ? `${lpath}.gates: a pinned face's drop is its dipole, fixed, so a gate there never moves; gates are a membrane's (a capacitive face's, capacitance: { C, zeroCharge })`
+        : `${lpath}.gates: a Donnan face (phi: 'neutral') holds no charge, so no membrane voltage for a gate to read; gates are a membrane's (a capacitive face's, capacitance: { C, zeroCharge })`);
       fields(raw, lpath, type === 'conductance' ? ['type', 'G'] : ['type', 'P']);
       need(!matL.ms && !matR.ms, `${lpath}: a ${type} beside a Maxwell–Stefan mixture is planned`);
       if (type === 'permeability') {
         need(matL.cRef[i] === matR.cRef[i], `${lpath}: a permeability between two cRef of '${sname}' is planned, not built yet: give its two sides one cRef`);
-        need(!((matL.modelOf?.[i] ?? -1) >= 0 || (matR.modelOf?.[i] ?? -1) >= 0), `${lpath}: a permeability at a pinned face under a statistics model is planned (as 1.x, ideal on both sides; a membrane's takes one)`);
+        need(!((matL.modelOf?.[i] ?? -1) >= 0 || (matR.modelOf?.[i] ?? -1) >= 0), `${lpath}: a permeability at ${which} under a statistics model is planned (as 1.x, ideal on both sides; a membrane's takes one)`);
       }
       links[i] = type === 'conductance' ? { type, G: positive(raw.G, `${lpath}.G (S/m²)`), gates: [] } : { type, P: positive(raw.P, `${lpath}.P (m/s)`), gates: [] };
     }

@@ -900,6 +900,82 @@ test('demos/myelin.html: the spikes against the compartmental cables in its scri
   near(x / th.t[th.x.findIndex((xx) => Math.abs(xx - x) < 1e-12)], 35, 0.3);
 });
 
+test('demos/axon.html: the spike against the space-clamped Hodgkin–Huxley equations in its script, and the K⁺ piling up behind the Schwann cells, as the page says', async () => {
+  const { compile, axon, settle, run, hhODE, stimOn, stimulus, SPACES, OUT } = await pageTheory(text('axon.html'), ['compile', 'axon', 'settle', 'run', 'hhODE', 'stimOn', 'stimulus', 'SPACES', 'OUT']);
+  // (every period on the slider, under each outside: a waveform the call takes, at most two points at a
+  // time, its pulse where stimOn says. A settling a whole number of periods long put three points at
+  // t = 0, refused, in both trees: latency's drag found it)
+  for (const space of ['open', 'fh']) {
+    for (let ms = 4; ms <= 50; ms++) {
+      const p = { I: 0.1, period: ms * 1e-3, space }, w = stimulus(p), S = SPACES[space].settle;
+      assert.ok(w.t.every((x, k) => k < 2 || !(x === w.t[k - 1] && x === w.t[k - 2])) && w.t.at(-1) === p.period, `${space}, ${ms} ms: ${JSON.stringify(w.t)}`);
+      for (let j = 1; j < w.t.length; j++) {
+        if (w.t[j] === w.t[j - 1]) continue;
+        const mid = 0.5 * (w.t[j - 1] + w.t[j]), t = Math.ceil(S / p.period) * p.period + mid; // (the waveform's clock is the state's)
+        assert.equal(w.values[j] > 0, stimOn(t, p), `${space}, ${ms} ms: on at ${mid} s into the period`);
+      }
+    }
+  }
+  const up = (ts, Vs) => {
+    for (let i = 1; i < ts.length; i++) if (Vs[i - 1] < -0.03 && Vs[i] >= -0.03) return ts[i - 1] + ((ts[i] - ts[i - 1]) * (-0.03 - Vs[i - 1])) / (Vs[i] - Vs[i - 1]);
+    return NaN;
+  };
+  // The page's run from its settle, recorded at its probes: V_m (φ in − φ out at the membrane), the
+  // gates, K⁺ just outside, and the membrane's K⁺ flux.
+  const train = (p, pulses) => {
+    const s = SPACES[p.space], dev = compile(axon(p)), rest = settle(dev, p);
+    assert.ok(rest.ok, rest.reason);
+    const probes = [{ x: s.x, quantity: 'phi', region: s.outside }, { x: s.x, quantity: 'phi', region: 'axoplasm' }, ...['m', 'h', 'n'].map((g) => ({ interface: s.face, gate: g })), { x: s.x, species: 'K+', region: s.outside }, { interface: s.face, flux: 'K+' }];
+    const r = run(dev, rest, s.settle + pulses * p.period - 1e-3, p, probes);
+    assert.ok(r.ok, r.reason);
+    const { t, probes: pr } = r.trace, V = t.map((_, k) => pr[1][k] - pr[0][k]);
+    // (each pulse's first record: the first lands on the settle's end, row 0)
+    const starts = t.flatMap((x, k) => (stimOn(x, p) && (k === 0 || !stimOn(t[k - 1], p)) ? [k] : []));
+    // (each pulse's period: its V, its peak, and the HH equations from the membrane's state at its start)
+    const period = (j, outside) => {
+      const k0 = starts[j], ks = t.map((_, k) => k).filter((k) => k >= k0 && t[k] < t[k0] + p.period - 1e-9);
+      const ode = hhODE(p, { t0: t[k0], V: V[k0], m: pr[2][k0], h: pr[3][k0], n: pr[4][k0] }, t[k0] + 0.9 * p.period, 2e-6, outside?.(k0));
+      return { k0, ks, ts: ks.map((k) => t[k]), vs: ks.map((k) => V[k]), peak: Math.max(...ks.map((k) => V[k])), ode };
+    };
+    return { t, V, K: pr[5], JK: pr[6], starts, period };
+  };
+  // the open sea water: from each pulse, the peak within 1 mV and the upstroke (−30 mV) within 40 µs
+  // (1.x's test, moved: its three states, the second pulse)
+  for (const p of [{ I: 0.1, period: 25e-3, T: 279.45, na: 1, k: 1, space: 'open' }, { I: 0.1, period: 25e-3, T: 293.15, na: 1, k: 1, space: 'open' }, { I: 1, period: 25e-3, T: 279.45, na: 1, k: 0.2, space: 'open' }]) {
+    const { ts, vs, peak, ode } = train(p, 2).period(1);
+    const odePeak = Math.max(...ode.V);
+    assert.ok(peak > -0.02 && Math.abs(peak - odePeak) < 1e-3, `${JSON.stringify(p)}: peak ${peak} vs ${odePeak}`); // (fired; at 20 °C it barely reaches −9 mV)
+    assert.ok(Math.abs(up(ts, vs) - up(ode.t, ode.V)) < 40e-6, `${JSON.stringify(p)}: upstroke ${up(ts, vs)} vs ${up(ode.t, ode.V)}`);
+  }
+  // Behind the Schwann cells (a permeability across the Donnan face between the sea and the 30 nm
+  // space), the default train: "at true rest it's 21" mM, "the space's K⁺ at true rest moves that rest
+  // only half a millivolt"; "each spike adds 3 to 4 mM (10 to 12 pmol/cm² of K⁺ leaves per spike)";
+  // "between spikes ... K⁺ just outside the membrane climbs from 24 to 27 mM"; "between spikes the
+  // membrane climbs to 3 mV above its rest (−59 against −62 mV)"; "each spike's undershoot is
+  // shallower than the last"; and the HH equations "fed the space's K⁺ as the simulation has it at
+  // each pulse, they agree again, peaks within 0.8 mV" (measured 0.70 at worst; at the sea's they don't fire past the first).
+  const p = { I: 0.1, period: 25e-3, T: 279.45, na: 1, k: 1, space: 'fh' }, fh = train(p, 8), open = train({ ...p, space: 'open' }, 1);
+  assert.ok(Math.abs(fh.K[0] - 21) < 0.3, `K⁺ at rest ${fh.K[0]} mM`);
+  assert.ok(Math.abs(fh.V[0] + 0.062) < 5e-4 && Math.abs(fh.V[0] - open.V[0] - 5e-4) < 2e-4, `rest ${fh.V[0]} V behind the space, ${open.V[0]} in the open`);
+  assert.equal(fh.starts.length, 8);
+  const periods = fh.starts.map((_, j) => fh.period(j, (k0) => ({ ...OUT, 'K+': fh.K[k0] })));
+  periods.forEach(({ k0, ks, peak, ode }, j) => {
+    const added = Math.max(...ks.map((k) => fh.K[k])) - fh.K[k0];
+    let Q = 0;
+    for (let q = 1; q < ks.length; q++) Q -= 0.5 * (fh.JK[ks[q - 1]] + fh.JK[ks[q]] - 2 * fh.JK[0]) * (fh.t[ks[q]] - fh.t[ks[q - 1]]);
+    if (j < 4) assert.ok(added > 2.8 && added < 4.1 && Q * 1e8 > 10 && Q * 1e8 < 12.5, `pulse ${j}: +${added} mM, ${Q * 1e8} pmol/cm² of K⁺ out beyond the resting leak`);
+    assert.ok(Math.abs(peak - Math.max(...ode.V)) < 8e-4, `pulse ${j}: peak ${peak} V, the HH equations fed the space's K⁺ ${Math.max(...ode.V)}`);
+  });
+  const ends = periods.map(({ ks }) => fh.K[ks.at(-1)]), late = periods.map(({ ks }) => Math.max(...ks.filter((k) => fh.t[k] > fh.t[ks[0]] + 0.6 * p.period).map((k) => fh.V[k])));
+  const under = periods.map(({ ks }) => Math.min(...ks.map((k) => fh.V[k])));
+  assert.ok(Math.abs(ends[0] - 24) < 0.5 && Math.abs(ends.at(-1) - 27) < 0.5, `K⁺ at each period's end ${ends}`);
+  assert.ok(late.slice(3).every((v) => Math.abs(v + 0.059) < 5e-4), `V_m late in each period ${late}`);
+  assert.ok(under.slice(0, 5).every((v, j) => j === 0 || v > under[j - 1]), `undershoots ${under}`);
+  // (at the sea's K⁺ the equations fire once and not again: the gap is the point)
+  const atSea = [0, 1].map((j) => Math.max(...fh.period(j).ode.V));
+  assert.ok(atSea[0] > 0 && atSea[1] < -0.05, `the HH equations at the sea's K⁺: peaks ${atSea}`);
+});
+
 test('demos/propagation.html: the spike\'s speed, cable theory\'s √a, its peak, heat block and the Na⁺ it lets in, as the page says', async () => {
   const { compile, axon, settle, run, SETTLE, SITES, Dof, IN } = await pageTheory(text('propagation.html'), ['compile', 'axon', 'settle', 'run', 'SETTLE', 'SITES', 'Dof', 'IN']);
   // From rest, one pulse at SETTLE (a period that divides it), the page's own run: when the spike

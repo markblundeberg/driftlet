@@ -459,12 +459,13 @@ const cell = compile({
 const stimulus = pulse({ start: 20e-3, width: 1e-3, amplitude: 0.1 }); // 10 µA/cm² of K⁺ for 1 ms at 20 ms
 const run = cell.advance({ by: 30e-3, I: { pipette: stimulus }, promise: false, record: { every: 0.05e-3, probes: [{ x: 15e-6, quantity: 'phi' }] } });
 const V = run.trace.probes[0]; // V_m: φ in the cytoplasm, the bath's at 0
-console.log(`before the stimulus ${(1e3 * V[399]).toFixed(1)} mV, peak ${(1e3 * Math.max(...V)).toFixed(1)} mV`); // => -61.9, 12.8
+console.log(`before the stimulus ${(1e3 * V[399]).toFixed(1)} mV, peak ${(1e3 * Math.max(...V)).toFixed(1)} mV`); // => -61.8, 12.7
 ```
 
-With `hh.species` in place of `ghk` (the linear channels) the same cell rests at −61.5 mV and peaks
-at 38.4 mV. `promise: false` (as in the axon below) runs this in a fifth of the factorizations; with
-the promise the GHK cell reads the same to the 0.1 mV printed (the linear peak 38.3 mV).
+With `hh.species` in place of `ghk` (the linear channels) the same cell rests at −61.4 mV and peaks
+at 38.2 mV. `promise: false` (as in the axon below) runs this in a fifth of the factorizations, at
+its per-step accuracy: with the promise at rtol 1e-6 the GHK cell rests at −61.9 mV and peaks at
+12.7 (the linear peak 38.3 mV).
 
 ## an action potential travelling along an axon
 
@@ -517,10 +518,10 @@ const speeds = [2e-3, 0.5e-3].map((h) => {
   const { t } = run.trace, at = (v) => { const k = v.findIndex((x) => x > 0); return t[k - 1] - ((t[k] - t[k - 1]) * v[k - 1]) / (v[k] - v[k - 1]); };
   return 0.02 / (at(run.trace.probes[1]) - at(run.trace.probes[0]));
 });
-console.log(`${speeds[0].toFixed(2)} m/s on 2 mm cells, ${speeds[1].toFixed(2)} m/s on 0.5 mm`); // => 18.18 m/s, 18.70 m/s (HH computed 18.8)
+console.log(`${speeds[0].toFixed(2)} m/s on 2 mm cells, ${speeds[1].toFixed(2)} m/s on 0.5 mm`); // => 18.19 m/s, 18.71 m/s (HH computed 18.8)
 ```
 
 `promise: false` is per-step error control at `rtol`, without the accuracy promise on the terminal
-currents ([advance](device.md#advance)): the speed is read from φ, which no terminal reports. On
-0.2 mm cells the promised run gave the same speed (18.69 m/s, each crossing read at the 5 µs
-record nearest it), in 2.4 times the steps.
+currents ([advance](device.md#advance)): the speed is read from φ, which no terminal reports. With
+the promise at rtol 1e-6 the same runs give 18.17 and 18.70 m/s (6 Dec 2026): the per-step tier is
+within 1e-3 here.

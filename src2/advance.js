@@ -826,6 +826,16 @@ const COLD_STEPS = 100;
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
 
 // (its refusals, warnings and throws in the definition's names: names.js)
+// A carried rest check's outcome (state.history.wobble.checked, restCheck in advance): where it was
+// made, how far the state has moved since, and when it is due again (need, or cut: a budget's)
+function checkedValid(c) {
+  const fin = (x) => typeof x === 'number' && Number.isFinite(x);
+  if (!(c && typeof c === 'object' && fin(c.at) && fin(c.drift) && c.drift >= 0 && c.found && typeof c.found === 'object')) return false;
+  if (c.cut === true ? !(fin(c.had) && c.had >= 0) : !(fin(c.need) && c.need >= 0)) return false;
+  const w = c.warning;
+  return w === undefined || (w && fin(w.growth) && w.growth > 0 && (w.period === null || fin(w.period)) && fin(w.off) && fin(w.at));
+}
+
 export function advance(model, state, drive, options) {
   try {
     // (the state's own drive variant, switched where the drive at t0 names another kind; each terminal
@@ -997,6 +1007,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   const nextV = new Float64Array(model.terminals.length), coarseI = new Float64Array(nextV.length);
   const coarseD = new Float64Array(nextV.length), coarseSupply = new Float64Array(nextV.length);
   const coarseTies = new Float64Array(sharedEntries(L).length);
+  // (the last accepted step's ties, at the step's start for the next: a probe of a tie's flux read inside a
+  // step, denseRecord; carried in from a stepped state this call's BDF2 history continues)
+  const tiesBefore = new Float64Array(coarseTies.length);
+  let tiesBeforeOk = false;
   const impulses = [];
   const project = stepNewton(model, opts, diagnostics);
   // (the first-form mode, preferAnchor (solveStep, below), comes in with the state's history: a chain of calls
@@ -2078,9 +2092,11 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
   }
   if (trace && stepChargeValid) { trace.prev.set(stepCharge); trace.havePrev = true; }
-  // (record times inside a step read from its interpolant, denseRecord: promise: false's trace of
-  // terminals under adaptive steps; a probe reads a state, and is landed on)
-  const denseTrace = !!trace && !promised && !fixed && !trace.probe;
+  // (record times inside a step read from its interpolant, denseRecord: promise: false's trace under
+  // adaptive steps, its terminals and its probes, which read the step's interpolated state)
+  const denseTrace = !!trace && !promised && !fixed;
+  if (denseTrace && coarseTies.length && dtLast > 0 && state?.ties instanceof Float64Array && state.ties.length === coarseTies.length && state.ties.every(Number.isFinite)) { tiesBefore.set(state.ties); tiesBeforeOk = true; }
+  const denseState = denseTrace && trace.probe ? { u: new Float64Array(L.n), uLo: new Float64Array(L.n), ties: new Float64Array(coarseTies.length) } : null;
   // each accepted step's charge by its time formula (below), every step: the next call's ΔQ_prev
   function bookCharge(h, q) {
     const a = (1 + 2 * q) / (1 + q), b = (q * q) / (1 + q);
@@ -2238,6 +2254,17 @@ function attemptRun(model, state, drive, options, control, leases) {
       trace.current[k].push(q > 0 ? -dqPrev * ((2 * s - h) / (hp * (hp + h))) + dq * ((2 * s + hp) / (h * (h + hp))) : dq / h);
       trace.passed[k].push(trace.passedBefore[k] + (q > 0 ? -dqPrev * w0 + dq * w2 : (dq * s) / h));
     }
+    if (denseState) {
+      // (a probe reads the step's interpolated state: its unknowns on the same weights, the drive at the
+      // time, and each face tie's flux, a step's rate as the current is, on the line from the step before's
+      // to the step's own (its own alone at a BE step, or where none came before: constant over it, as a
+      // BE step's current))
+      const { u, uLo, ties } = denseState;
+      for (let r = 0; r < L.n; r++) u[r] = (w0 ? w0 * (candidate.u[r] + candidate.uLo[r]) : 0) + w1 * (older.u[r] + older.uLo[r]) + w2 * (old.u[r] + old.uLo[r]);
+      uLo.fill(0);
+      for (let j = 0; j < ties.length; j++) ties[j] = q > 0 && tiesBeforeOk ? tiesBefore[j] + ((coarseTies[j] - tiesBefore[j]) * s) / h : coarseTies[j];
+      trace.samples.push(trace.probe({ modelKey: model.key, u, uLo, driveSample: Float64Array.from(trace.denseV), time: at, status: 'stepped', ...(ties.length && { ties }) }));
+    }
     diagnostics.denseRecords = (diagnostics.denseRecords ?? 0) + 1;
   }
 
@@ -2348,6 +2375,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   let wobbleSum = 0;
   for (let r = 0; r < L.n; r++) if (L.kind[r] === 'phi' || L.kind[r] === 'level' || L.kind[r] === 'V') { wobbleW[r] = Math.sin(1 + 2.399963 * r); wobbleSum += Math.abs(wobbleW[r]); }
   let turns = [], turnSign = 0, sinceTurn = 0, lastMove = Infinity, lastFlip = -Infinity, period = 0;
+  // (the rest check's outcome for this record, carried by a chain: restCheck, below)
+  let checked = null;
   // (a passage through zero carried in by a state whose history this call continues: history.passage,
   // { L, post, until } per terminal, so a call split at a crossing judges it as the straight one)
   const passIn = dtLast > 0 ? state.history.passage : undefined;
@@ -2360,8 +2389,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (wobbleIn !== undefined) {
     if (!(wobbleIn && Array.isArray(wobbleIn.turns) && wobbleIn.turns.length <= 3 && wobbleIn.turns.every((t) => Number.isFinite(t) && t <= t0) &&
       [-1, 0, 1].includes(wobbleIn.sign) && Number.isFinite(wobbleIn.since) && wobbleIn.since >= 0 && typeof wobbleIn.flip === 'number' && !(wobbleIn.flip > t0) &&
-      Number.isFinite(wobbleIn.period) && wobbleIn.period >= 0)) return fail('invalid transient history (its oscillation record, state.history.wobble)');
+      Number.isFinite(wobbleIn.period) && wobbleIn.period >= 0 && (wobbleIn.checked === undefined || checkedValid(wobbleIn.checked)))) return fail('invalid transient history (its oscillation record, state.history.wobble)');
     turns = [...wobbleIn.turns]; turnSign = wobbleIn.sign; sinceTurn = wobbleIn.since; lastFlip = wobbleIn.flip; period = wobbleIn.period;
+    if (wobbleIn.checked) checked = { ...wobbleIn.checked, ...(wobbleIn.checked.warning && { warning: { ...wobbleIn.checked.warning } }), found: { ...wobbleIn.checked.found } };
   }
   function wobble(h, end) {
     let m = 0, big = 0;
@@ -2371,6 +2401,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       m += wobbleW[r] * d; big = Math.max(big, Math.abs(d));
     }
     lastMove = big;
+    if (checked) checked.drift += big;
     const sign = Math.abs(m) > 1e-12 * wobbleSum ? Math.sign(m) : 0;
     // (a half period the steps resolve: a sign change more than two steps from the last. At steps long
     // against the oscillation each step's motion alternates in sign, its remnant aliased: on the
@@ -2383,7 +2414,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (at - lastFlip > 2 * h) {
         turns.push(at); if (turns.length > 3) turns.shift();
         const p1 = turns[1] - turns[0], p2 = turns[2] - turns[1];
-        if (turns.length === 3 && p2 > 0.5 * p1 && p2 < 2 * p1) { period = p1 + p2; sinceTurn = 0; }
+        if (turns.length === 3 && p2 > 0.5 * p1 && p2 < 2 * p1) { period = p1 + p2; sinceTurn = 0; checked = null; }
       }
       lastFlip = at;
     }
@@ -2621,7 +2652,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : JUMP_HINT}`);
       // (the carried error through it, and the reading after it; the cap counts e-folds from here)
       if (promised) carryJump(candidate, old);
-      efolds = 0; depth = 0; turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0;
+      efolds = 0; depth = 0; turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0; checked = null;
       if (promised && refreshReading(old)) { sc.read(old, readLast, rateAfter(time)); rebase(); }
       // (a jump is no passage: the current's sign across it says nothing of a zero's timing)
       passageReset();
@@ -2979,6 +3010,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (stepWatch.ends) stepWatch.ends.push(end);
     const readsBefore = diagnostics.landingReadings ?? 0;
     if (recorded) record(h, qStep, denseTrace, hBefore);
+    if (denseState) { tiesBefore.set(coarseTies); tiesBeforeOk = true; }
     bookCharge(h, qStep);
     // (a breakpoint a hair before the call's end or a landing: the reading there follows a sliver step, and
     // its resolution, which the promise counts in the scale, is that sliver's, far coarser than a step's
@@ -3008,7 +3040,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     if (hitEdge) {
       edge++;
-      turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0;
+      turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0; checked = null;
       stepIndex = 1;
       segmentStart = 0;
       origin = time;
@@ -3141,32 +3173,57 @@ function attemptRun(model, state, drive, options, control, leases) {
   // at the steady state it finds within 10·(rtol + atol) (its certificates first, its Arnoldi search
   // after), and a warning where the verdict is unstable. Nothing on a run that doesn't end so: its cost is
   // a projection a step. It doesn't see a start at the steady state itself (no motion, no turns) nor a
-  // real growing mode (no oscillation to follow), and a chain of calls carries its tracker
-  // (state.history.wobble), not a check per call. diagnostics.restCheck says what the check found.
+  // real growing mode (no oscillation to follow).
+  // A chain of calls carries its tracker (state.history.wobble), and with it the check's outcome
+  // (wobble.checked), so a chain checks as the straight call would, once, not once a call: a pump-less
+  // axon after its settle (its damped ringing three turns, its run-down steady state 4.6 RT away) solved
+  // for that state in every one-step frame call, ~120 ms each, or spent each 12 ms frame's budget on it
+  // after one step (demo-f8's finding 2). A carried outcome stands while the state, after it, has moved
+  // (Σ over its steps of the largest change in a potential or level, an upper bound on how far it is
+  // from where it was checked) less than the outcome could be changed by: off − 10·(rtol + atol), where
+  // it was off the steady state by off (closer it can't have come), and 10·(rtol + atol) where it was at
+  // one (the neighbourhood the verdict was read in) or the solve failed. A new oscillation (a regular
+  // three of turns), a jump or a breakpoint clears it, with the tracker. A check a budget cut short is
+  // carried too, and run again only by a call with more than twice the budget it had (or none): a frame
+  // loop pays for it once, not every frame. An unstable verdict carried is said again, as found.
+  // diagnostics.restCheck says what the check found, and carried: { at, moved } where it was carried.
   function restCheck() {
     if (fixed || !(period > 0) || !((2 * Math.PI * sinceTurn) / period > 0.25 && lastMove <= opts.rtol + opts.atol)) return null;
+    const tol = opts.rtol + opts.atol;
+    if (checked && (checked.cut ? control.budget && !(budgetLeft() > 2 * checked.had) : checked.drift < checked.need)) {
+      diagnostics.restCheck = { ...checked.found, period, step: sinceTurn, carried: { at: checked.at, moved: checked.drift } };
+      return checked.warning ? unstableRest(checked.warning, sinceTurn) : null;
+    }
     const controls = model.controlsOf(old.V), check = diagnostics.restCheck = { period, step: sinceTurn };
     const here = { modelKey: model.key, u: Float64Array.from(old.u), uLo: Float64Array.from(old.uLo), time, controls, driveSample: Float64Array.from(old.V) };
+    const had = budgetLeft(), keep = (need, warning) => { checked = { at: time, drift: 0, need, found: { ...check }, ...(warning && { warning }) }; };
+    const cut = (why) => { check.why = why; checked = { at: time, drift: 0, cut: true, had, found: { ...check } }; return null; };
     let rest, st;
-    if (!(budgetLeft() > 0)) { check.why = `unchecked: ${spentWords()}`; return null; }
+    if (!(had > 0)) return cut(`unchecked: ${spentWords()}`);
     try { rest = solve(model, here, controls, budgeted()); } catch (error) { rest = { ok: false, reason: error.message }; }
-    if (!rest.ok) { check.why = rest.diagnostics?.budget?.spent ? `unchecked: ${spentWords()}, its solve cut short` : `solve: ${rest.reason}`; return null; }
+    if (!rest.ok && rest.diagnostics?.budget?.spent) return cut(`unchecked: ${spentWords()}, its solve cut short`);
+    if (!rest.ok) { check.why = `solve: ${rest.reason}`; keep(10 * tol); return null; }
     // (stability() takes no budget: it starts only with some left, and its Arnoldi search is the check's)
-    if (!(budgetLeft() > 0)) { check.why = `unchecked: ${spentWords()}, before its stability()`; return null; }
+    if (!(budgetLeft() > 0)) return cut(`unchecked: ${spentWords()}, before its stability()`);
     let off = 0;
     for (let r = 0; r < L.n; r++) if (wobbleW[r]) off = Math.max(off, Math.abs((rest.state.u[r] - old.u[r]) + (rest.state.uLo[r] - old.uLo[r])));
     check.off = off;
-    if (!(off <= 10 * (opts.rtol + opts.atol))) { check.why = 'not at the steady state solve finds'; return null; }
+    if (!(off <= 10 * tol)) { check.why = 'not at the steady state solve finds'; keep(Math.max(off - 10 * tol, 10 * tol)); return null; }
     try { st = stability(model, rest.state, { modes: 2 }); } catch (error) { st = { ok: false, verdict: 'undecided', modes: [], reason: error.message }; }
     check.verdict = st.verdict;
     const mode = st.modes.reduce((best, m) => (!best || m.lambda.re > best.lambda.re ? m : best), null);
-    if (st.verdict !== 'unstable' || !mode || !(mode.lambda.re > 0)) { if (st.reason) check.why = st.reason; return null; }
+    if (st.verdict !== 'unstable' || !mode || !(mode.lambda.re > 0)) { if (st.reason) check.why = st.reason; keep(10 * tol); return null; }
     const growth = mode.lambda.re, im = Math.abs(mode.lambda.im), T = im > 0 ? (2 * Math.PI) / im : null;
     Object.assign(check, { growth, modePeriod: T });
+    const found = { growth, period: T, off, at: time };
+    keep(10 * tol, found);
+    return unstableRest(found, sinceTurn);
+  }
+  function unstableRest({ growth, period: T, off, at }, since) {
     return {
-      code: 'advance.unstable-rest', growth, period: T, step: sinceTurn, time,
-      message: `the state at t=${time} sits at a steady state (within ${off.toPrecision(2)} RT of the one solve finds there) that stability() finds unstable: a mode growing at ${growth.toPrecision(3)} s⁻¹${T ? ` with period ${T.toPrecision(3)} s` : ''}. ` +
-        `The steps since the oscillation it followed last turned reached ${sinceTurn.toPrecision(3)} s, long against its period (${period.toPrecision(3)} s), and BDF2 at such steps damps a growing mode as it damps a decaying one, so the trajectory, which leaves the state, was held at it. ` +
+      code: 'advance.unstable-rest', growth, period: T, step: since, time,
+      message: `the state at t=${time} sits at a steady state (within ${off.toPrecision(2)} RT of the one solve finds there${at !== time ? `, checked at t=${at} in this chain of calls, the state moved under ${(checked.drift + 1e-300).toPrecision(2)} RT since` : ''}) that stability() finds unstable: a mode growing at ${growth.toPrecision(3)} s⁻¹${T ? ` with period ${T.toPrecision(3)} s` : ''}. ` +
+        `The steps since the oscillation it followed last turned reached ${since.toPrecision(3)} s, long against its period (${period.toPrecision(3)} s), and BDF2 at such steps damps a growing mode as it damps a decaying one, so the trajectory, which leaves the state, was held at it. ` +
         `To follow it: a maxStep under the period (BDF2 damps an oscillation at ω by ~ω⁴h³/4 a second, so this growth survives at ω·h < (4σ/ω)^(1/3)${T ? `, h < ${((T / (2 * Math.PI)) * Math.cbrt((4 * growth * T) / (2 * Math.PI))).toPrecision(2)} s` : ''}), or a tighter rtol, from a state off the steady state`,
     };
   }
@@ -3309,7 +3366,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         // accepted step. A completed frame ending on a breakpoint leaves a fresh start.)
         ...(!fixed && (budgetStop || (!promised && accepted && !atBreakpoint)) && { next: step }),
         ...(budgetStop && !fixed && typeof drive === 'function' && opts.linearDrive !== true && { cap: maxStep }),
-        wobble: { turns: [...turns], sign: turnSign, since: sinceTurn, flip: lastFlip, period },
+        wobble: { turns: [...turns], sign: turnSign, since: sinceTurn, flip: lastFlip, period, ...(checked && { checked }) },
         ...(preferAnchor && { gaussFirst: true }),
         ...((passL.some((x) => x > 0) || postUntil.some((x) => x >= time)) && { passage: { L: Array.from(passL), post: Array.from(postL), until: Array.from(postUntil) } }),
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over

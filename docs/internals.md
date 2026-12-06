@@ -990,7 +990,14 @@ at any step ratio, rather than on the currents, whose differencing bias changes 
 from call to call in `state.history.milne`. A call that ends near a steady state, after steps long
 against an oscillation they followed, asks `stability()` there and warns where a mode grows
 (`advance.unstable-rest`): local error control holds each step, and a growing mode stepped over at
-long steps is damped, not seen (advance.js's head says what the control covers). The first three steps after a call's start (or its
+long steps is damped, not seen (advance.js's head says what the control covers). A chain of calls
+carries the check's outcome with its tracker (`state.history.wobble.checked`), so it checks once, as
+the straight call would: later calls carry it (`diagnostics.restCheck.carried`, an unstable verdict
+said again) until the state has moved, summed over its steps, as far as could change it (to within
+reach of the steady state the check measured, or out of the neighbourhood it judged), or a new
+oscillation, a jump or a breakpoint starts a new record; a check a budget cut short is run again only
+with more than twice the budget it had. (Per call, a pump-less axon's frames each solved again for its
+run-down steady state, 4.6 RT away, ~120 ms a call.) The first three steps after a call's start (or its
 carried chain's), a breakpoint or a jump, a BE step, and every step under `errorEstimate: 'halves'`,
 compare the trial to two half steps instead, using the state and terminal currents; that current
 comparison counts the two solves' round-off floors from differentiating the charge balance in its
@@ -1570,8 +1577,10 @@ breakpoint: the history and the step control carry on through it; a fixed step l
 grid at the clock's resolution. Under `promise: false` a time inside a step is read from that step's
 interpolant instead (`denseRecord`: a BDF2 step's passed charge the quadratic through the last three
 step ends and its current that quadratic's slope, which at the step's end is the step's own current; a V
-that is an unknown the quadratic through the three states; a BE step's the line and its mean), so the
-steps are the unrecorded call's to the bit and recording costs none (the Fe CV every mV: 493 steps, where
+that is an unknown the quadratic through the three states; a BE step's the line and its mean; a probe
+reads the state interpolated so, its drive the time's and a face tie's flux on the line from the step
+before's to the step's own: before, a probe landed on every record time, a frame loop recording φ on a
+10 µs grid stepping at the grid), so the steps are the unrecorded call's to the bit and recording costs none (the Fe CV every mV: 493 steps, where
 landing on each took 1,292). Its `trace` gives each terminal's V, current (the state's reading,
 refreshed at each landing with its `currentError`, one factorization a landing, its error read as
 $`\nabla I\cdot E`$ there, on a reader of its own so the steps never follow the record; two before, the
@@ -1611,7 +1620,11 @@ each value replacing what's there whole; the grid, a terminal's drive and a regi
 as other verbs' jobs (regrid; a control of the call; a cold start).
 
 `carry(model, state)` maps a state of the device model was made from (found through regrid's, edit's
-and the variants' lineage, or `{ from }`). That lineage is weak: each model holds its parent through a
+and the variants' lineage, or `{ from }`). Across an edit of T it first puts the old state in the new
+T's units by what it means (rule 1a: each node's composition kept, φ within a region and a held V in
+volts, a Donnan face's tied jump scaled with T): copied as unknowns, 100 mM of KCl beside its bath came
+out 0.018 mM carried from 280 to 310 K, silently, and axon.html's temperature slider then crawled
+through a diffusion from its bath (neuro-src2). That lineage is weak: each model holds its parent through a
 `WeakRef`, so a chain of edits keeps no model it came from once the job that made it ends (a state
 holds only its model's key). The facade's `dev.carry` passes `{ from }` always: each state a device
 returns keeps that device's model (a `WeakMap` from the state, and from its `u` and `uLo`, so a spread

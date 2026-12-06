@@ -341,7 +341,9 @@ A face beside a conductor takes neither: a conductor has no $`\phi`$, and its ca
 - `phi: 'uncharged'`: no charge at the face and no displacement through it, $`\phi`$ jumping
   freely, set by neutrality on each side (a Donnan face). The alignment drops out. This is the
   default between two strictly neutral ($`\varepsilon = 0`$) materials, and beside a material with
-  no $`\phi`$.
+  no $`\phi`$. Its links are a pinned face's: a permeability or a conductance crosses the free jump
+  (a barrier between two solutions, every ion through it at its own P: GHK's flux, and at zero
+  current GHK's potential), gates and reactions excepted.
 - `capacitance: { C }`: a capacitor between the two sides, $`D = -C \cdot (\Delta\phi - \mathtt{dipole})`$,
   C in F/m²: a membrane, or a Helmholtz layer between two phases. Each side holds its share of the
   charge in its own diffuse layer: on the grid where $`\varepsilon > 0`$, and in an analytic one
@@ -1607,7 +1609,10 @@ Notes:
   measured of it.)
 - **`promise: false`** is per-step control at `rtol`, with no error estimate and no claim beyond
   each step's own: fewer steps, for a page's animation. A record time inside a step is read from
-  the step's interpolant rather than landed on.
+  the step's interpolant rather than landed on, its probes too: they read the step's interpolated
+  state (its unknowns on BDF2's quadratic through the last three states, a BE step's line; the drive
+  at the time; a face tie's flux, a rate as the current is, on the line between the step before's and
+  the step's own).
 - **`budgetMs`, for a frame.** A finite budget is checked between attempts, including rejected
   steps. The first attempt runs whole, even at `budgetMs: 0`. When the budget is spent, the call
   returns `ok: true, done: false`, the state and trace to there, and warning `advance.budget`.
@@ -1862,7 +1867,10 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   advance from, not yet a solution (its readouts show the mapped state). What's carried is
   physical, each value by what it means: a region by its name, a species by its name, a face by
   the regions on its two sides, a gate or a surface species by its name, a terminal by its name;
-  closed amounts are kept in moles. What has no match starts cold, said in the warning
+  closed amounts are kept in moles. Across a change of `T` the composition is kept at every node
+  and the potentials in volts (a held terminal's V, φ within a region), a Donnan face's jump
+  scaling with T as Donnan's does at a fixed composition; a species under a statistics model (whose
+  excess moves with T) is refused there, as planned. What has no match starts cold, said in the warning
   `carry.restart` (`r.restarted`); a held voltage's stored charge that the carry moved is said in
   `carry.charge`. The state keeps its drive and its clock: each terminal its kind and value (held at
   a voltage, at a current, or at a source behind R), so a solve from it that names nothing solves

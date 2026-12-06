@@ -99,3 +99,122 @@ test('the Brusselator below its Hopf, the same start: it decays to its steady st
   // (the check it asked, with the period its steps timed, is stability()'s)
   assert.ok(r.diagnostics.restCheck.period > 0, JSON.stringify(r.diagnostics.restCheck));
 });
+
+// A chain of calls carries the check's outcome with its tracker (state.history.wobble.checked), so it
+// checks as the straight call would, once: an unstable verdict carried is said again, citing where it
+// was found, and a state moved past what could change the outcome is checked afresh (planted here: the
+// motion summed since the check set to its need), as is a record whose outcome is malformed, refused.
+test('the Brusselator\'s unstable rest, carried along a chain: said again without a second check, checked afresh once the state has moved enough', () => {
+  const { m, s0 } = started(2.1, 1e-4);
+  const r = ran(advance(m, s0, {}, { t1: 500 }), 'to 500 s');
+  assert.equal(r.diagnostics.restCheck.carried, undefined, 'the first check is the call\'s own');
+  const c = r.state.history.wobble.checked;
+  assert.ok(c && c.at === 500 && c.drift === 0 && c.warning?.growth > 0 && c.need > 0, JSON.stringify(c));
+  const next = ran(advance(m, r.state, {}, { t1: 600 }), 'on to 600 s');
+  assert.deepEqual(next.diagnostics.restCheck.carried?.at, 500, JSON.stringify(next.diagnostics.restCheck));
+  const w = next.warnings.find((x) => x.code === 'advance.unstable-rest');
+  assert.ok(w && w.growth === c.warning.growth, `said again: ${JSON.stringify(next.warnings.map((x) => x.code))}`);
+  assert.match(w.message, /^the state at t=600 sits at a steady state \(within .* RT of the one solve finds there, checked at t=500 in this chain of calls, the state moved under .* RT since\) that stability\(\) finds unstable/);
+  // (moved as far as the outcome's need: checked afresh, and found again)
+  const moved = structuredClone(next.state);
+  moved.history.wobble.checked.drift = moved.history.wobble.checked.need;
+  const again = ran(advance(m, moved, {}, { t1: 700 }), 'on to 700 s, moved');
+  assert.equal(again.diagnostics.restCheck.carried, undefined, JSON.stringify(again.diagnostics.restCheck));
+  assert.ok(again.warnings.some((x) => x.code === 'advance.unstable-rest'));
+  assert.equal(again.state.history.wobble.checked.at, 700);
+  const bad = structuredClone(next.state);
+  bad.history.wobble.checked = { at: 500, drift: -1, need: 1, found: {} };
+  const refused = advance(m, bad, {}, { t1: 700 });
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /invalid transient history \(its oscillation record, state\.history\.wobble\)/);
+});
+
+// A pump-less axon (HH's, 4 mm of propagation.html's device): its settle's damped ringing turns the
+// tracker three times, and its steps then outgrow the ringing's period at rest, so the call that ends
+// there checks, and finds its steady state, the run-down (Donnan) one, 4.6 RT away. Before, every
+// one-step frame call after it solved for that state again (~120 ms each on the 6 cm device), or spent
+// each frame's budget on that solve: demo-f8's finding 2. Now the chain carries the outcome: each later
+// call says so (carried: where, and how far the state has moved since) and solves nothing. A check a
+// budget cut short is carried too, run again only with more budget than it had: at budgetMs 0, never,
+// until an unbudgeted call.
+test('a pump-less axon after its settle: the rest check runs once and is carried by every later call, a budget\'s cut check too', async () => {
+  const { compile, retime, FARADAY: F, GAS_CONSTANT } = await import('../src2/index.js');
+  const { hodgkinHuxley } = await import('../src2/kit.js');
+  const T = 291.65, VT = (GAS_CONSTANT * T) / F, am = 2 / 238e-6, D = 1.5e-9, sp = (d) => ({ D: d, mu0: 0, cRef: 1000 });
+  const OUT = { 'Na+': 50 * Math.exp(0.05 / VT), 'K+': 400 * Math.exp(-0.077 / VT), 'Cl-': 52.5 * Math.exp(0.054387 / VT) };
+  const dev = compile({
+    T, species: [{ name: 'Na+', z: 1 }, { name: 'K+', z: 1 }, { name: 'Cl-', z: -1 }, { name: 'A-', z: -1 }],
+    materials: { axoplasm: { epsr: 0, species: { 'Na+': sp(D), 'K+': sp(D), 'Cl-': sp(D), 'A-': sp(D / 2) } } },
+    regions: [{ name: 'axon', material: 'axoplasm', length: 4e-3, c0: { 'Na+': 50, 'K+': 400, 'Cl-': 52.5, 'A-': 397.5 } }],
+    ports: {
+      membrane: { region: 'axon', V: 0, area: am, capacitance: { C: 0.01, zeroCharge: 0 }, bath: { c: OUT, reference: 'phi' }, ...hodgkinHuxley({ T, area: am }) },
+      stim: { region: 'axon', window: [0, 1e-3], terminal: 'K+', species: { 'K+': { type: 'conductance', G: 30 / 2.5e-3 } }, I: 0 },
+    },
+    grid: { hmin: 2e-4, hmax: 2e-4 },
+  });
+  const frame = (from, opts = {}) => { const r = dev.advance({ from, by: 1e-5, rtol: 1e-4, promise: false, ...opts }); assert.equal(r.ok, true, r.reason); return r; };
+  const runDown = (rc, what) => { assert.ok(rc && rc.why === 'not at the steady state solve finds' && Math.abs(rc.off - 4.58) < 0.01, `${what}: ${JSON.stringify(rc)}`); };
+  // the settle checks at its end, as the straight call would; then each frame carries it
+  let s = dev.advance({ to: 30e-3, rtol: 1e-4, promise: false });
+  assert.equal(s.ok, true, s.reason);
+  runDown(s.diagnostics.restCheck, 'the settle');
+  assert.equal(s.diagnostics.restCheck.carried, undefined);
+  let moved = 0;
+  for (let k = 0; k < 3; k++) {
+    s = frame(s);
+    runDown(s.diagnostics.restCheck, `frame ${k}`);
+    const { carried } = s.diagnostics.restCheck;
+    assert.ok(carried && carried.at === 30e-3 && carried.moved > moved && carried.moved < 1e-5, `frame ${k}: ${JSON.stringify(carried)}`);
+    moved = carried.moved;
+  }
+  // a settle whose steps stay short against the ringing checks nothing; at budgetMs 0 a frame's check is
+  // cut (no budget left), carried by the next budget-0 frame, and run again only by an unbudgeted one
+  s = dev.advance({ to: 30e-3, rtol: 1e-4, promise: false, maxStep: 2e-4 });
+  assert.equal(s.diagnostics.restCheck, undefined, JSON.stringify(s.diagnostics.restCheck));
+  s = dev.advance({ from: s, by: 1e-3, rtol: 1e-4, promise: false, budgetMs: 0, numerics: { initialStep: 1e-3 } });
+  s = frame(s, { budgetMs: 0 });
+  assert.ok(/^unchecked: the call's budget \(budgetMs 0\) was spent first/.test(s.diagnostics.restCheck?.why) && !s.diagnostics.restCheck.carried, JSON.stringify(s.diagnostics.restCheck));
+  const cutAt = s.time;
+  s = frame(s, { budgetMs: 0 });
+  assert.ok(s.diagnostics.restCheck.carried?.at === cutAt && /^unchecked/.test(s.diagnostics.restCheck.why), JSON.stringify(s.diagnostics.restCheck));
+  s = frame(s);
+  runDown(s.diagnostics.restCheck, 'the unbudgeted frame after the cut');
+  assert.equal(s.diagnostics.restCheck.carried, undefined);
+  const at = s.time;
+  s = frame(s, { budgetMs: 0 });
+  assert.equal(s.diagnostics.restCheck.carried?.at, at, JSON.stringify(s.diagnostics.restCheck));
+  // a sub-threshold pulse (its ringing a new oscillation, a new record; moving the state far less than
+  // the 4.6 RT that would bring the run-down state into reach) is checked afresh where it rests
+  const before = s.diagnostics.restCheck.period;
+  s = dev.advance({ from: s, by: 2e-4, I: { stim: 3 }, rtol: 1e-4, promise: false });
+  s = dev.advance({ from: s, by: 40e-3, I: { stim: 0 }, rtol: 1e-4, promise: false });
+  assert.equal(s.ok, true, s.reason);
+  runDown(s.diagnostics.restCheck, 'at rest after the spike');
+  assert.equal(s.diagnostics.restCheck.carried, undefined, JSON.stringify(s.diagnostics.restCheck));
+  assert.ok(Math.abs(s.diagnostics.restCheck.period / before - 1) > 0.1, `a new record: period ${s.diagnostics.restCheck.period} s against ${before}`);
+  const after = s.time;
+  s = frame(s);
+  assert.equal(s.diagnostics.restCheck.carried?.at, after, JSON.stringify(s.diagnostics.restCheck));
+  // (retime moves it with the clock)
+  const shift = -s.time;
+  s = frame(retime(s, 0));
+  assert.ok(Math.abs(s.diagnostics.restCheck.carried?.at - (after + shift)) < 1e-15, JSON.stringify(s.diagnostics.restCheck));
+});
+
+// Below the Hopf (b = 1.9) the check's verdict at rest is carried too; a new oscillation is a new record,
+// checked afresh where it rests however little the state moved (planted: the carried need out of reach,
+// and every X level raised 1e-2 at the rest, its history's previous sample with it, so its ringing is
+// followed and dies away again).
+test('the Brusselator below its Hopf: its verdict at rest carried, and a new ringing checked afresh where it rests', () => {
+  const { m, s0 } = started(1.9, 1e-4), base = started(1.9, 0).s0.u, kick = started(1.9, 1e-2).s0.u;
+  const r = ran(advance(m, s0, {}, { t1: 500 }), 'to 500 s');
+  assert.ok(r.diagnostics.restCheck && !r.diagnostics.restCheck.carried, JSON.stringify(r.diagnostics.restCheck));
+  const next = ran(advance(m, r.state, {}, { t1: 600 }), 'on to 600 s');
+  assert.equal(next.diagnostics.restCheck?.carried?.at, 500, JSON.stringify(next.diagnostics.restCheck));
+  const kicked = structuredClone(next.state);
+  kicked.history.wobble.checked.need = 1e300;
+  for (let q = 0; q < kicked.u.length; q++) { const d = kick[q] - base[q]; kicked.u[q] += d; kicked.history.previous.u[q] += d; }
+  const rung = ran(advance(m, kicked, {}, { t1: 1200 }), 'kicked, on to 1200 s');
+  assert.ok(rung.diagnostics.restCheck && !rung.diagnostics.restCheck.carried, `checked afresh: ${JSON.stringify(rung.diagnostics.restCheck)}`);
+  assert.equal(rung.state.history.wobble.checked.at, 1200);
+});

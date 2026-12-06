@@ -224,7 +224,7 @@ const run = dev.advance({ from: rest, by: 4e-3, I: { left: stim }, promise: fals
 const { t, probes: [at2, at4] } = run.trace;
 const cross = (v) => { for (let i = 1; i < t.length; i++) if (v[i - 1] < 0 && v[i] >= 0) return t[i - 1] + ((t[i] - t[i - 1]) * -v[i - 1]) / (v[i] - v[i - 1]); };
 const v = 0.02 / (cross(at4) - cross(at2)); // between 2 and 4 cm, where φ crosses 0 on the upstroke
-console.log(`${v.toFixed(1)} m/s: ${(v / 18.8).toFixed(3)} of their computed 18.8, ${(v / 21.2).toFixed(3)} of the measured 21.2`); // => 18.7, 0.996, 0.883
+console.log(`${v.toFixed(1)} m/s: ${(v / 18.8).toFixed(3)} of their computed 18.8, ${(v / 21.2).toFixed(3)} of the measured 21.2`); // => 18.7, 0.996, 0.884
 ```
 
 **driftlet lands on their model, 0.4% below its 18.8 m/s, and 12% below the measurement.** The
@@ -232,7 +232,9 @@ first is a check of driftlet: the cable equation comes out of ions drifting alon
 second is Hodgkin and Huxley's model against their own fibre, a gap they reported beside the
 computed value. The runs are under `promise: false`, per-step control at the default rtol, so the
 page runs in seconds. With the promise on (the second call without `promise: false`) the velocity
-is 18.727 m/s against 18.729, in 2,107 steps against 859 (measured 4 Dec 2026). 1.x held this
+is 18.727 m/s against 18.734, in 2,107 steps against 541 (measured 4 Dec 2026, and the
+unpromised run again on 6 Dec, once its probes were read between steps rather than landed on: 18.729
+in 859 steps before). 1.x held this
 axon's velocity to an independent integration of the cable equation, to 0.2%. 2.0's suite holds
 the cable below threshold to cable theory (test2/cable.test.js) and a myelinated axon's spike to a
 compartmental cable, node by node (test2/saltatory.test.js), but not yet this velocity: this page

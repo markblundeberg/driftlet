@@ -611,7 +611,12 @@ export function retime(from, t) {
       }
     }
     // (its step control's memory: an oscillation's half-period turns, the last sign flip, a passage's window)
-    if (isObj(h.wobble) && Array.isArray(h.wobble.turns)) history.wobble = { ...h.wobble, turns: h.wobble.turns.map((x) => Math.min(by(x), t)), flip: Math.min(by(h.wobble.flip), t) };
+    if (isObj(h.wobble) && Array.isArray(h.wobble.turns)) {
+      history.wobble = { ...h.wobble, turns: h.wobble.turns.map((x) => Math.min(by(x), t)), flip: Math.min(by(h.wobble.flip), t) };
+      // (and the rest check it carries: where it was made, and its unstable verdict's)
+      const c = h.wobble.checked;
+      if (isObj(c) && Number.isFinite(c.at)) history.wobble.checked = { ...c, at: Math.min(by(c.at), t), ...(isObj(c.warning) && { warning: { ...c.warning, at: Math.min(by(c.warning.at), t) } }) };
+    }
     if (isObj(h.passage) && Array.isArray(h.passage.until)) history.passage = { ...h.passage, until: h.passage.until.map(by) };
     out.history = history;
   }

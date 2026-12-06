@@ -192,6 +192,7 @@ const SPELLINGS = [
   ["a contact's phi: 'neutral'", () => compile(salt({ contacts: { left: { phi: 'neutral' } } }))],
   ["a metal's face with phi: 'neutral'", () => compile(electrode({ capacitance: undefined, diffuse: undefined, phi: 'neutral' }))],
   ["a face's phi: 'neutral'", () => compile(salt({ regions: [{ name: 'a', material: 'water', length: 1e-6 }, { name: 'b', material: 'water', length: 1e-6 }], interfaces: { 'a|b': { phi: 'neutral' } } }))],
+  ['a reaction across a Donnan face', () => donnanReaction()], ['a face between two conductors', () => twoMetals()],
   // (since the equilibrium claim's piece: a 'bulk' end beside ε > 0 holding every charged species there)
   ["a 'bulk' contact beside an ion it doesn't hold", () => compile(salt({ contacts: { left: { V: 0, terminal: 'Na+', species: { 'Na+': 'equilibrium', 'Cl-': 'blocked' }, phi: 'bulk' }, right: bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-', V: 0 }) } }))],
   ['a bath sealing an ion beside ε > 0', () => compile(salt({ library: [aqueous(['Na+', 'K+', 'Cl-'])], regions: [{ name: 'cell', material: 'water', length: 1e-6, c0: { 'Na+': 1, 'K+': 1, 'Cl-': 2 } }],
@@ -271,11 +272,20 @@ const electrode = (face = {}) => ({
   contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath({ 'K+': 100, 'Cl-': 105, 'Fe3+': 1, 'Fe2+': 1 }, { reference: 'Cl-', V: 0 }) }, grid: { hmin: 10e-9, hmax: 2e-6 },
 });
 const NOT_YET = '**2.0.0, not yet**', LATER = '**2.x**';
+// (what stays refused at a Donnan face once its rate links landed, neuro-src2)
+function donnanReaction() {
+  compile(salt({ regions: [{ name: 'a', material: 'water', length: 1e-6 }, { name: 'b', material: 'water', length: 1e-6 }], interfaces: { 'a|b': { phi: 'uncharged', reactions: [{ equation: 'Na+(left) = Na+(right)', k0: 1 }] } } }));
+}
+function twoMetals() {
+  compile({ T: 298.15, library: [metal('Pt'), metal('Au')], regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'Au', material: 'Au', length: 1e-6 }], interfaces: { 'Pt|Au': { phi: 'uncharged' } }, contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0 }) } });
+}
 const PENDING = [
   ['interface SRH', LATER, () => { const a = axonDef(); compile({ ...a, interfaces: { 'out|in': { ...a.interfaces['out|in'], reactions: [{ equation: 'K+(left) + Cl-(right) = 0', srh: { vn: 1, vp: 1 } }] } } }); }, /srh at a capacitive face is planned, 2\.x/],
   ["a bulk reaction's `kf` as a profile", LATER, () => compile({ ...def(), bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: { x: [0, 2e-6], values: [1e8, 1e8] } } }] }), /profile/],
   ["a port's window of no width", LATER, () => compile(salt({ ports: { p: { region: 'cell', window: [5e-7, 5e-7], capacitance: { C: 0.2, zeroCharge: 0 }, V: 0 } } })), /window|width/],
   ["a port's `area` as a profile", LATER, () => compile(salt({ ports: { p: { region: 'cell', window: [2e-7, 8e-7], area: { x: [0, 1e-6], values: [1e6, 1e6] }, capacitance: { C: 0.2, zeroCharge: 0 }, V: 0 } } })), /area|profile/],
+  ['a reaction across a Donnan face', LATER, donnanReaction, /a reaction across a Donnan face \(phi: 'uncharged'\) is not built yet/],
+  ['a face between two conductors', LATER, twoMetals, /a face between two conductors \(phi: 'uncharged'\) is planned, not built/],
   ['custom statistics', LATER, () => { const s = salt(); compile({ ...s, library: undefined, species: s.library[0].species, materials: { water: { ...s.library[0].materials.water, statistics: [{ type: 'custom', evaluate: () => 0 }] } } }); }, /extensions/],
   // (each a stub that throws, as the retired kit pieces are, so that the import works and the call says why)
   ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', NOT_YET, () => { for (const f of [() => kit.perovskiteCell(), () => kit.hysteresis(), () => kit.PEROVSKITE_SCANS.full]) assert.throws(f, /planned for driftlet 2\.0\.0 and not built yet/); kit.perovskiteCell(); }, /planned for driftlet 2\.0\.0 and not built yet/],

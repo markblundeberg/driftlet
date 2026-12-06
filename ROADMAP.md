@@ -1218,8 +1218,15 @@ one when this list is worth it.
   a bath at a graded end read the material's μ°, not the grade's there (fixed). Under multiplier
   ties (`ties: 'multipliers'` or `'grouped'`), a strictly neutral Donnan face linking two ions is
   refused by name: two level ties fix its one free jump once the amounts are kept (a singular jump).
-  Not yet: a reaction or a rate link (conductance, permeability) across a Donnan face, and a Donnan
-  face beside a conductor (between two conductors, or a metal's 'neutral' face), each refused by name.
+  Rate links across it (5 Dec, neuro-src2): a conductance or a permeability, GHK's flux through the
+  free jump, each side's φ its own (Frankenhaeuser–Hodgkin's periaxonal space, axon.html's 30 nm
+  space): with no tie across the face each strictly neutral edge is its own closed cluster and the
+  jump the zero-current one; beside an equilibrium link, the tied species' partition of the amounts
+  at each instant (test2/donnan.test.js: GHK's flux and potential to 1e-10, the chord-conductance
+  potential, a sealed space's two-compartment relaxation to 2e-5 of its step, Gibbs–Donnan by four
+  link mixes to 1e-12 with each one's jump at t = 0⁺). Not yet (**2.x**): a reaction across a Donnan
+  face, and a face between two conductors (a metal's bare face, 'uncharged', landed 4 Dec), each
+  refused by name (docs/migration.md's rows).
 
 - **The facade (30 Nov), done on src2:** `compile(def)` → an immutable device, six verbs and regrid,
   edit, carry, one envelope (src2/api.js, src2/api-definition.js, src2/kit.js, src2/index.js;
