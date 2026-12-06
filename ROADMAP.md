@@ -1228,6 +1228,20 @@ one when this list is worth it.
   face, and a face between two conductors (a metal's bare face, 'uncharged', landed 4 Dec), each
   refused by name (docs/migration.md's rows).
 
+- **The perovskite cell (6 Dec, Stage 4's C6), done on src2:** the kit's `perovskiteCell`,
+  `PEROVSKITE_SCANS` and `hysteresis` (src2/perovskite.js), and demos/perovskite.html on 2.0, the last
+  page. The cell is 1.x's to the parameter (steady currents within 3e-9 of 1.x's from 0 to 1.2 V), its
+  `V` a number (a scan is a call's control). `hysteresis` reads a 2.0 trace (current into the device,
+  the cell's voltage against the other terminal), names each sweep by its direction (1.x called the
+  sweep before the turn `rev`, wrong for a forward-first scan) and refuses a sweep with no power where
+  a lit cell has it (a gathered trace's current taken with the wrong sign). test2/perovskite.test.js
+  reads every parameter back against IonMonger's parameters_template.m (a loop can't see some: n₁ at
+  the TiO₂ face moved by 7e5 leaves every scan within its bounds, since the face's electrons swamp it)
+  and holds all 14 of IonMonger's scans, under the promise, within 6e-4 in the index, 1 mV in V_oc and
+  0.5 mV along the loop (measured 2.9e-4, 0.66 mV, 0.31 mV). Not yet: speed. A loop is 4–5× 1.x's
+  (~800 accepted steps at ~1.8 ms against 1.x's ~520 at ~0.6 ms, promise: false at rtol 1e-3; 2.9–3.1 s
+  under the promise), so the page's index plot fills about 4× slower; the speed piece's. The page's
+  frozen vacancies are still the D → 1e-40 idiom (above: a named switch).
 - **The facade (30 Nov), done on src2:** `compile(def)` → an immutable device, six verbs and regrid,
   edit, carry, one envelope (src2/api.js, src2/api-definition.js, src2/kit.js, src2/index.js;
   docs/internals.md, "The public API on the slice"): `from` as a value (undefined refused), failed

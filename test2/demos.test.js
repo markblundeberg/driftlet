@@ -1640,3 +1640,76 @@ test("demos/organic.html: J_sc against exciton diffusion, V_oc against detailed 
     assert.ok(d === 5 ? donorDrop < 0.15 && dark.c['h+'][face - 1] > 1e3 * dark.c['e-'][face] : acceptorDrop < 0.25 && dark.c['e-'][face] > 1e3 * dark.c['h+'][face - 1], `${d} nm: drops ${donorDrop}, ${acceptorDrop}`);
   }
 });
+
+
+test("demos/perovskite.html: its loop against IonMonger's at the seven scan rates (the hysteresis index, P_max, V_oc and the whole loop, tighter than 1.x's test), and the frozen and steady curves, as the page says", async () => {
+  const { loopRun, advance, rows, hysteresis, ionmonger, jobs, work, refs, held, cell, N0 } = await pageTheory(text('perovskite.html'), ['loopRun', 'advance', 'rows', 'hysteresis', 'ionmonger', 'jobs', 'work', 'refs', 'held', 'cell', 'N0']);
+  // "vacancies, 1.6 × 10¹⁹ cm⁻³ ... moving with D = 1.0 × 10⁻¹⁷ m²/s"; "Held at 1.2 V, past the open-circuit
+  // voltage" (the current runs in: J < 0); "layers a nanometre or two thick (the Debye length at this
+  // density) ... a few times the background at most" (measured: 3.19 N₀ held, 3.0–3.2 over a loop at any rate)
+  assert.ok(Math.abs((N0 * 6.02214076e23) / 1e6 / 1.6e19 - 1) < 1e-12, `N₀ ${N0} mol/m³`);
+  assert.ok(Math.abs(cell.materials['MAPbI₃'].species['V+'].D / 1.0e-17 - 1) < 0.01, `D ${cell.materials['MAPbI₃'].species['V+'].D}`);
+  assert.ok(held.terminals.right.current > 0, `held at 1.2 V: ${held.terminals.right.current} A/m² into the device`);
+  const debye = Math.sqrt((24.1 * 8.8541878128e-12 * 8.314462618 * 298) / (96485.33212 * 96485.33212 * N0));
+  assert.ok(debye > 1e-9 && debye < 2e-9, `the Debye length ${debye} m`);
+  const peak = (r) => Math.max(...Array.from(r.c['V+']).filter(Number.isFinite)) / N0;
+  assert.ok(peak(held) > 2 && peak(held) < 4, `held: the vacancies' layer peaks at ${peak(held)} N₀`);
+  const reference = (rate) => readFileSync(join(root, 'test2', 'fixtures', 'ionmonger', `full_${rate}.csv`), 'utf8').trim().split('\n').map((l) => l.split(',').map(Number));
+  // "agreeing to a few parts in 10⁴ in the hysteresis index and within half a millivolt along the whole
+  // loop" (the suite's, test2/perovskite.test.js, under advance's promise: 2.9e-4 and 0.31 mV; here the
+  // page's loop as it steps it, promise: false, measured 6 Dec 2026: the index within 6.8e-4 (at 1 V/s;
+  // 1.x's page 2.8e-4), P_max 0.08 W/m², V_oc 0.66 mV, the loop 0.017 mA/cm² where gentle and 0.36 mV
+  // where steep)
+  assert.equal(ionmonger.length, 7);
+  for (const ref of ionmonger) {
+    const run = loopRun(ref.rate);
+    advance(run, 2 * run.half, Infinity);
+    const m = hysteresis(run.trace, run.half), ours = rows(run), theirs = reference(ref.rate), at = `${ref.rate} V/s`;
+    assert.ok(Math.abs(m.hi - ref.hi) < 1e-3, `${at}: hysteresis index ${m.hi} against IonMonger's ${ref.hi}`);
+    for (const s of ['rev', 'fwd']) {
+      assert.ok(Math.abs(m[s].Pmax - ref[s].Pmax) < 0.5, `${at} ${s}: P_max ${m[s].Pmax} against ${ref[s].Pmax} W/m²`);
+      assert.ok(Math.abs(m[s].Voc - ref[s].Voc) < 1e-3, `${at} ${s}: V_oc ${m[s].Voc} against ${ref[s].Voc} V`);
+    }
+    let gentle = 0, steep = 0;
+    for (let q = 1; q < theirs.length - 1; q++) {
+      const [t, V, J] = theirs[q];
+      if (!Number.isFinite(J) || V > 1.15 || t <= 0) continue;
+      const k = ours.findIndex(([tk]) => tk >= t);
+      if (k <= 0) continue;
+      const [[t0, , J0], [t1, , J1]] = [ours[k - 1], ours[k]];
+      const gap = Math.abs(J0 + ((J1 - J0) * (t - t0)) / (t1 - t0) - J);
+      const slope = Math.abs((theirs[q + 1][2] - theirs[q - 1][2]) / (theirs[q + 1][1] - theirs[q - 1][1])); // mA/cm² per V
+      if (slope < 50) gentle = Math.max(gentle, gap);
+      else steep = Math.max(steep, gap / slope);
+    }
+    assert.ok(gentle < 0.03, `${at}: J differs by up to ${gentle} mA/cm² where the curve is gentle`);
+    assert.ok(steep < 0.5e-3, `${at}: the steep part is offset by up to ${steep * 1000} mV`);
+  }
+  // The background jobs: the steady curve every 25 mV from 1.2 V down, the frozen loop's down sweep,
+  // then the index at 13 rates. "too fast, and the vacancies never move at all: both sweeps see the same
+  // frozen layers and agree again": the frozen curve is the fastest loop's down sweep.
+  work(Infinity);
+  assert.equal(jobs.length, 0);
+  assert.equal(refs.steady.V.length, 49);
+  assert.equal(refs.steady.J[0], -held.terminals.right.current / 10);
+  assert.equal(refs.hi.length, 13);
+  // "the dotted one has them frozen where 1.2 V left them": after the frozen loop's down sweep, the
+  // vacancies are the held state's, everywhere (measured: exactly; free to move, by 1.2 times their local density, in the layers)
+  const frozenRun = loopRun(1, true);
+  advance(frozenRun, frozenRun.half, Infinity);
+  const moved = Math.max(...Array.from(frozenRun.state.c['V+'], (c, g) => (Number.isFinite(c) ? Math.abs(c - held.c['V+'][g]) / held.c['V+'][g] : 0)));
+  assert.ok(moved < 1e-9, `the frozen vacancies moved by ${moved} of their density`);
+  const fast = loopRun(1000);
+  advance(fast, fast.half, Infinity);
+  const down = rows(fast);
+  // (on the gentle part, below 1 V, the 1 kV/s sweep read at each frozen point's V)
+  refs.frozen.V.forEach((V, k) => {
+    const j = down.findIndex((r) => r[1] <= V);
+    if (j <= 0 || V > 1) return;
+    const [[, Va, Ja], [, Vb, Jb]] = [down[j - 1], down[j]], J = Ja + ((Jb - Ja) * (V - Va)) / (Vb - Va);
+    assert.ok(Math.abs(refs.frozen.J[k] - J) < 0.1, `frozen at ${V} V: ${refs.frozen.J[k]} against the 1 kV/s sweep's ${J}`);
+  });
+  // "It peaks where one sweep lasts about as long as the vacancies take to rearrange, a few seconds"
+  const top = refs.hi.reduce((a, b) => (b.hi > a.hi ? b : a));
+  assert.ok(top.rate >= 0.1 && top.rate <= 0.4 && 1.2 / top.rate > 2 && 1.2 / top.rate < 15, `the index peaks at ${top.rate} V/s (${top.hi})`);
+});
