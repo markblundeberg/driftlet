@@ -389,7 +389,8 @@ function frame(now = performance.now()) {
     const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
     last = now;
     const t0 = axons.myelinated.state.time, t = t0 + wall * +els.pace.value;
-    for (const ax of Object.values(axons)) keep(ax, run(ax.dev, ax.state, t, ax.kind, ax.probes, 6));
+    // (each on to the same time: one whose budget ran out last frame catches up, the other waits)
+    for (const ax of Object.values(axons)) if (t > ax.state.time) keep(ax, run(ax.dev, ax.state, t, ax.kind, ax.probes, 6));
     if (wall > 0) rate = 0.9 * rate + (0.1 * (axons.myelinated.state.time - t0)) / wall;
     draw();
   } catch (e) {
