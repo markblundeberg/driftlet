@@ -104,11 +104,11 @@
     myelin is a capacitance alone, without its own leak or the space beneath it.</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { hodgkinHuxley, injector, square, traces } from '../src/kit.js';
-import { levelChart } from '../src/plot.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { hodgkinHuxley, square, traces } from '../src2/kit.js';
+import { levelChart } from '../src2/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common.js';
+import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common2.js';
 
 const mV = 1e-3, z = { 'Na+': 1, 'K+': 1, 'Cl-': -1, 'A-': -1 };
 const T = 273.15 + 18.5, VT = (GAS_CONSTANT * T) / FARADAY, a = 5e-6, am = 2 / a, L = 0.02, Ln = 1e-6;
@@ -130,30 +130,42 @@ const base = (regions, ports, grid) => ({
   T,
   species: Object.entries(z).map(([name, zz]) => ({ name, z: zz })),
   materials: { axoplasm: { epsr: 0, species: Object.fromEntries(Object.keys(z).map((s) => [s, { D: s === 'A-' ? DA : D, mu0: 0, cRef: 1000 }])) } },
-  regions,
-  contacts: Object.fromEntries(['left', 'right'].map((side) => [side, { species: { 'Na+': 'blocked', 'K+': 'blocked', 'Cl-': 'blocked', 'A-': 'blocked' }, phi: 'neutral' }])),
+  regions, // (no contacts: both ends sealed)
   ports,
   grid,
 });
-// The stimulus: K⁺ at the left end, 0.1 ms every 10 ms. The bare axon takes more: it spreads the
+// The stimulus: K⁺ at the left end, 0.1 ms every 10 ms, a control of each call through the port
+// stim (its conductance sized for the pulse, over 2.5 V). The bare axon takes more: it spreads the
 // charge over a millimetre or so of membrane (its length constant), the myelinated one into one node.
-const stim = (region, to, on, I) => injector({ name: 'stim', region, from: 0, to, species: 'K+', I: on ? square({ high: I, low: 0, period: PERIOD, duty: 0.1e-3 / PERIOD }) : 0 });
-const bare = (on) =>
-  base([{ name: 'axon', material: 'axoplasm', length: L, c0: IN }], [
-    { name: 'membrane', region: 'axon', V: 0, area: am, capacitance: { C: 0.01, zeroCharge: 0 }, bath: { c: OUT }, gates, species: channels(1).species },
-    stim('axon', 20e-6, on, 600),
-  ], { hmin: 10e-6, hmax: 50e-6, ratio: 1.3 });
-const myelinated = (p, on) => {
-  const regions = [], ports = [], n = Math.floor(L / (Ln + p.Lint)) + 1;
+const STIM = { bare: { to: 20e-6, I: 600 }, myelinated: { to: Ln, I: 100 } };
+const pipette = (region, { to, I }) => ({ region, window: [0, to], terminal: 'K+', species: { 'K+': { type: 'conductance', G: I / (to * 2.5) } }, I: 0 });
+const stimulus = ({ I }) => square({ high: I, low: 0, period: PERIOD, duty: 0.1e-3 / PERIOD });
+// Each node's membrane, to the sea water outside: a port held at φ = 0, its composition setting each
+// ion's level there.
+const membrane = (region, g) => ({ region, V: 0, area: am, capacitance: { C: 0.01, zeroCharge: 0 }, bath: { c: OUT, reference: 'phi' }, gates, species: channels(g).species });
+const bare = () =>
+  base([{ name: 'axon', material: 'axoplasm', length: L, c0: IN }], { membrane: membrane('axon', 1), stim: pipette('axon', STIM.bare) }, { hmin: 10e-6, hmax: 50e-6, ratio: 1.3 });
+const myelinated = (p) => {
+  const regions = [], ports = {}, n = Math.floor(L / (Ln + p.Lint)) + 1;
   for (let k = 0; k < n; k++) {
     regions.push({ name: `node${k}`, material: 'axoplasm', length: Ln, c0: IN });
-    ports.push({ name: `node${k}`, region: `node${k}`, V: 0, area: am, capacitance: { C: 0.01, zeroCharge: 0 }, bath: { c: OUT }, gates, species: channels(p.gNode).species });
+    ports[`node${k}`] = membrane(`node${k}`, p.gNode);
     if (k === n - 1) break;
     regions.push({ name: `internode${k}`, material: 'axoplasm', length: p.Lint, c0: IN });
-    ports.push({ name: `myelin${k}`, region: `internode${k}`, V: 0, area: am, capacitance: { C: 0.01 / p.wraps, zeroCharge: 0 } });
+    ports[`myelin${k}`] = { region: `internode${k}`, V: 0, area: am, capacitance: { C: 0.01 / p.wraps, zeroCharge: 0 } };
   }
-  ports.push(stim('node0', Ln, on, 100));
+  ports.stim = pipette('node0', STIM.myelinated);
   return base(regions, ports, { hmin: 0.5e-6, hmax: 50e-6, ratio: 1.5 });
+};
+// From the concentrations given, to rest (no pump: no steady state to solve for).
+const settle = (dev) => dev.advance({ to: SETTLE, rtol: 1e-4, promise: false, I: { stim: 0 } });
+// One stretch of the run, per-step control as an animation runs (promise: false), recorded at the
+// probes every 5 µs (on one grid of times).
+const DT = 5e-6;
+const run = (dev, from, to, kind, probes, budgetMs) => {
+  const times = [];
+  for (let k = Math.floor(from.time / DT + 1e-9) + 1; k * DT <= to * (1 + 1e-12); k++) times.push(k * DT);
+  return dev.advance({ from, to, I: { stim: stimulus(STIM[kind]) }, rtol: 1e-4, maxStep: 5e-6, promise: false, ...(budgetMs !== undefined && { budgetMs }), ...(times.length && { record: { times, probes } }) });
 };
 
 // The same axon worked out apart from the solver, as a compartmental cable: each node isopotential with
@@ -229,7 +241,7 @@ function velocity(p, { bare = false, dt = 1e-7 } = {}) {
   return (n * sxx - sx * sx) / (n * sxt - sx * st); // 1/slope of t against x
 }
 
-// (All above runs without a page: test/demos.test.js checks this theory against the simulation.)
+// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
 
 const els = Object.fromEntries(['wraps', 'Lint', 'gNode', 'pace'].map((id) => [id, document.getElementById(id)]));
 for (const el of Object.values(els)) fromQuery(el);
@@ -245,25 +257,32 @@ function showControls() {
 // Each axon: a device, settled to rest, then stimulated; φ (V_m) read at every step at the site 1 cm
 // along, and at points along it for when the spike arrives (the bare one's every half millimetre, the
 // myelinated one's at its nodes and between them).
-let axons, theory;
+const status = document.getElementById('status');
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+function noAnswer(e) {
+  status.textContent = `no answer at this state: ${e.message ?? e}`;
+  console.error(e);
+}
+let axons, theory, stopped = false;
 function start() {
   const p = showControls();
-  const nodes = myelinated(p, false).regions.filter((r) => r.name.startsWith('node')).length;
-  document.getElementById('slice').textContent = `${sliceNotation(bare(false), { axon: 'axoplasm', closed: 'sealed' })}, its membrane all along; or myelinated, ${nodes} nodes 1 µm wide every ${+(p.Lint * 1e3).toPrecision(2)} mm`;
-  const make = (def, on) => {
-    const d = new Device(def(false));
-    d.advance(SETTLE, { tol: 1e-4 });
-    d.set(def(true));
-    return { d, t: [], V: [], ups: [], last: null }; // (last: the step before the latest call's)
+  const nodes = myelinated(p).regions.filter((r) => r.name.startsWith('node')).length;
+  document.getElementById('slice').textContent = `${sliceNotation(bare(), { axon: 'axoplasm', closed: 'sealed' })}, its membrane all along; or myelinated, ${nodes} nodes 1 µm wide every ${+(p.Lint * 1e3).toPrecision(2)} mm`;
+  const make = (def, kind) => {
+    const dev = compile(def);
+    const state = settle(dev);
+    if (!state.ok) throw new Error(`${kind}: ${state.reason}`);
+    return { dev, state, kind, t: [], V: [], ups: [], last: null }; // (last: the record before the latest call's)
   };
   // (the myelinated site is the middle of the node nearest 1 cm)
   const k = Math.round(SITE / (Ln + p.Lint)), step = Ln + p.Lint;
-  axons = { bare: make(bare), myelinated: make((on) => myelinated(p, on)) };
+  stopped = false;
+  axons = { bare: make(bare(), 'bare'), myelinated: make(myelinated(p), 'myelinated') };
   theory = { bare: theory?.bare ?? cable(p, { bare: true }), myelinated: cable(p) }; // (the bare one's doesn't change with the controls)
   axons.myelinated.site = k * step + Ln / 2;
   axons.bare.site = SITE;
   // (the myelinated axon ends at its last node, a little short of 2 cm)
-  const end = (ax) => ax.d.solution().x.at(-1), along = (xs, ax) => xs.filter((x) => x <= end(ax)).map((x) => ({ x, quantity: 'phi' }));
+  const end = (ax) => ax.state.x.at(-1), along = (xs, ax) => xs.filter((x) => x <= end(ax)).map((x) => ({ x, quantity: 'phi' }));
   axons.bare.points = along(Array.from({ length: 41 }, (_, i) => i * 0.5e-3), axons.bare);
   axons.myelinated.points = along(Array.from({ length: Math.floor(L / step) + 1 }, (_, i) => i * step + Ln / 2).flatMap((x) => [x, x + step / 2]), axons.myelinated);
   for (const ax of Object.values(axons)) {
@@ -272,9 +291,17 @@ function start() {
   }
 }
 function keep(ax, sol) {
-  const { t, probes: pr } = sol.trace; // (this call's steps, every one: the one before is ax.last)
-  for (let i = 0; i < t.length; i++) {
-    const t0 = i > 0 ? t[i - 1] : ax.last?.t, v0 = (q) => (i > 0 ? pr[q][i - 1] : ax.last?.v[q]);
+  if (!sol.ok) throw new Error(`${ax.kind}: ${sol.reason}`);
+  ax.state = sol;
+  let t, pr;
+  try {
+    ({ t, probes: pr } = sol.trace); // (row 0 is the call's start, the last call's end: ax.last)
+  } catch {
+    return; // (nothing recorded: a call shorter than the grid's step)
+  }
+  if (t.length < 2) return;
+  for (let i = 1; i < t.length; i++) {
+    const t0 = i > 1 ? t[i - 1] : ax.last?.t, v0 = (q) => (i > 1 ? pr[q][i - 1] : ax.last?.v[q]);
     const up = (q) => (v0(q) < -0.03 && pr[q][i] >= -0.03 ? t0 + ((t[i] - t0) * (-0.03 - v0(q))) / (pr[q][i] - v0(q)) : NaN);
     ax.t.push(t[i]);
     ax.V.push(pr[0][i]);
@@ -300,9 +327,9 @@ const speed = (ax) => {
 };
 
 function draw() {
-  const sb = axons.bare.d.solution(), sm = axons.myelinated.d.solution(), t = sm.time;
+  const sb = axons.bare.state, sm = axons.myelinated.state, t = sm.time;
   const f = (v) => (Number.isFinite(v) ? `${v.toFixed(1)} m/s` : '—');
-  document.getElementById('status').textContent =
+  status.textContent =
     `t ${(1000 * (t - SETTLE)).toFixed(3)} ms · 1 cm over the time from the pulse (the stimulus's reach included): bare ${f(speed(axons.bare))}, myelinated ${f(speed(axons.myelinated))}`;
   const cm = (s) => Array.from(s.x, (x) => 100 * x), Vm = (s) => Array.from(s.phi, (v) => 1000 * v);
   // node positions, as faint ticks along the bottom
@@ -358,38 +385,62 @@ function draw() {
 
 let last, looping = false;
 function frame(now = performance.now()) {
-  const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
-  last = now;
-  const t0 = axons.myelinated.d.solver.time, t = t0 + wall * +els.pace.value;
-  let ok = true;
-  for (const ax of Object.values(axons)) {
-    const sol = ax.d.advance(t, { budgetMs: 6, tol: 1e-4, dtMax: 5e-6, probes: ax.probes });
-    keep(ax, sol);
-    ok &&= sol.converged;
+  try {
+    const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
+    last = now;
+    const t0 = axons.myelinated.state.time, t = t0 + wall * +els.pace.value;
+    for (const ax of Object.values(axons)) keep(ax, run(ax.dev, ax.state, t, ax.kind, ax.probes, 6));
+    if (wall > 0) rate = 0.9 * rate + (0.1 * (axons.myelinated.state.time - t0)) / wall;
+    draw();
+  } catch (e) {
+    noAnswer(e);
+    stopped = true;
   }
-  if (wall > 0) rate = 0.9 * rate + (0.1 * (axons.myelinated.d.solver.time - t0)) / wall;
-  draw();
-  if (ok && !pause.paused) requestAnimationFrame(frame);
+  if (!stopped && !pause.paused) requestAnimationFrame(frame);
   else looping = false;
 }
 const pause = pauser(document.getElementById('controls'), () => {
-  if (looping) return;
+  if (looping || stopped) return;
   last = undefined;
   looping = true;
   requestAnimationFrame(frame);
 });
 
-start();
-// ?t=… ms: straight there, and held (for screenshots).
-const jump = +new URLSearchParams(location.search).get('t') / 1000 || 0;
-if (jump > 0) for (const ax of Object.values(axons)) keep(ax, ax.d.advance(SETTLE + jump, { tol: 1e-4, dtMax: 5e-6, probes: ax.probes }));
-draw();
-if (!jump) {
+const begin = () => {
+  try {
+    start();
+    // ?t=… ms: straight there, and held (for screenshots).
+    const jump = +new URLSearchParams(location.search).get('t') / 1000 || 0;
+    if (jump > 0) for (const ax of Object.values(axons)) keep(ax, run(ax.dev, ax.state, SETTLE + jump, ax.kind, ax.probes));
+    draw();
+    return !jump;
+  } catch (e) {
+    noAnswer(e);
+    stopped = true;
+    return false;
+  }
+};
+if (begin()) {
   looping = true;
   requestAnimationFrame(frame);
 }
 // A change of the myelinated axon starts both again (its layout changes with the node spacing).
-for (const id of ['wraps', 'Lint', 'gNode']) els[id].addEventListener('change', () => (start(), draw()));
+for (const id of ['wraps', 'Lint', 'gNode']) {
+  els[id].addEventListener('change', () => {
+    try {
+      start();
+      draw();
+    } catch (e) {
+      noAnswer(e);
+      stopped = true;
+    }
+    if (!looping && !stopped && !pause.paused) {
+      last = undefined;
+      looping = true;
+      requestAnimationFrame(frame);
+    }
+  });
+}
 for (const id of ['wraps', 'Lint', 'gNode']) els[id].addEventListener('input', showControls);
 showCode();
 </script>

@@ -857,6 +857,91 @@ test('demos/cell.html: Mullins–Noda and Cl⁻ at Nernst at the sliders\' corne
   assert.ok(Math.abs(Vm - dn.Vm) < 1e-5 && ['Na+', 'K+', 'Cl-'].every((s) => Math.abs(i[s] / dn.i[s] - 1) < 1e-4) && Math.abs(-VT * Math.log(dn.r) - dn.Vm) < 1e-15, `${Vm} V against ${dn.Vm}; ${JSON.stringify(i)} against ${JSON.stringify(dn.i)}`);
 });
 
+test('demos/myelin.html: the spikes against the compartmental cables in its script, as the page says', async () => {
+  const { compile, cable, myelinated, bare, settle, stimulus, STIM, SETTLE, velocity } = await pageTheory(text('myelin.html'), ['compile', 'cable', 'myelinated', 'bare', 'settle', 'stimulus', 'STIM', 'SETTLE', 'velocity']);
+  // when the spike crosses −30 mV at the cable's points, simulated from rest (as the page settles it),
+  // recorded every microsecond, against the cable
+  const arrivals = (def, kind, th) => {
+    const dev = compile(def), rest = settle(dev);
+    assert.ok(rest.ok, rest.reason);
+    const end = rest.x.at(-1), probes = th.x.filter((x) => x <= end).map((x) => ({ x, quantity: 'phi' }));
+    const r = dev.advance({ from: rest, to: SETTLE + 2e-3, rtol: 1e-5, maxStep: 5e-6, promise: false, I: { stim: stimulus(STIM[kind]) }, record: { every: 1e-6, probes } });
+    assert.ok(r.ok, r.reason);
+    const { t, probes: pr } = r.trace;
+    return probes.map((_, j) => {
+      for (let i = 1; i < t.length; i++) if (pr[j][i - 1] < -0.03 && pr[j][i] >= -0.03) return t[i - 1] + ((t[i] - t[i - 1]) * (-0.03 - pr[j][i - 1])) / (pr[j][i] - pr[j][i - 1]) - SETTLE;
+      return NaN;
+    });
+  };
+  const last = (a, th) => {
+    const k = a.findLastIndex(Number.isFinite);
+    return { sim: a[k], cable: th.t[k] };
+  };
+  // within 1.5 µs at every point (0.477 ms to 1.9 cm at the defaults; 50 wraps, settling slowest), the bare axon within 4 µs
+  const worst = (a, th) => Math.max(...a.map((v, j) => (Number.isFinite(v) ? Math.abs(v - th.t[j]) : 0)));
+  for (const p of [{ wraps: 200, Lint: 1e-3, gNode: 5 }, { wraps: 50, Lint: 1e-3, gNode: 5 }]) {
+    const th = cable(p), a = arrivals(myelinated(p), 'myelinated', th);
+    assert.ok(worst(a, th) < 1.5e-6 && a.filter(Number.isFinite).length > 30, `${p.wraps} wraps: ${worst(a, th)} s`);
+    if (p.wraps === 200) assert.ok(Math.abs(last(a, th).sim - 0.477e-3) < 1e-6, `${last(a, th).sim} s to the last point`);
+  }
+  const tb = cable({}, { bare: true }), b = arrivals(bare(), 'bare', tb);
+  assert.ok(worst(b, tb) < 4e-6, `bare: ${worst(b, tb)} s`);
+  // the speeds the text quotes: conduction velocities on the cable three times as long (the simulation
+  // follows the cable), and the readout's 1 cm over the time from the pulse at the defaults
+  const near = (got, want, tol) => assert.ok(Math.abs(got - want) < tol, `${got} m/s for ${want}`);
+  const v = (wraps, Lint, gNode) => velocity({ wraps, Lint: Lint * 1e-3, gNode }, { dt: 1e-6 });
+  near(v(200, 1, 5), 34.2, 0.2);
+  near(v(200, 1, 1), 15.8, 0.2);
+  near(v(794, 1, 5), 68.7, 0.4);
+  assert.ok(Number.isNaN(v(28.2, 1, 5)) && Math.abs(v(31.6, 1, 5) - 7.1) < 0.3);
+  near(v(200, 0.5, 5), 35.9, 0.3);
+  near(v(200, 3, 5), 26.9, 0.3);
+  const th = cable({ wraps: 200, Lint: 1e-3, gNode: 5 }), x = 10 * 1.001e-3 + 0.5e-6;
+  near(x / th.t[th.x.findIndex((xx) => Math.abs(xx - x) < 1e-12)], 35, 0.3);
+});
+
+test('demos/propagation.html: the spike\'s speed, cable theory\'s √a, its peak, heat block and the Na⁺ it lets in, as the page says', async () => {
+  const { compile, axon, settle, run, SETTLE, SITES, Dof, IN } = await pageTheory(text('propagation.html'), ['compile', 'axon', 'settle', 'run', 'SETTLE', 'SITES', 'Dof', 'IN']);
+  // From rest, one pulse at SETTLE (a period that divides it), the page's own run: when the spike
+  // crosses −30 mV at each site, its peaks there, and Na⁺ at 3 cm against rest.
+  const spike = (c, by = 4e-3) => {
+    const p = { a: 238.2e-6, T: 291.65, na: 1, period: 10e-3, ...c };
+    const dev = compile(axon(p)), rest = settle(dev), r = run(dev, rest, SETTLE + by, p);
+    assert.ok(rest.ok && r.ok, rest.reason ?? r.reason);
+    const { t, probes } = r.trace;
+    const up = (v) => {
+      for (let i = 1; i < t.length; i++) if (v[i - 1] < -0.03 && v[i] >= -0.03) return t[i - 1] + ((t[i] - t[i - 1]) * (-0.03 - v[i - 1])) / (v[i] - v[i - 1]);
+      return NaN;
+    };
+    const u = probes.map(up), g = rest.x.findIndex((x) => x >= 0.03);
+    return { u, speed: (j) => (SITES[j] - SITES[0]) / (u[j] - u[0]), peaks: probes.map((v) => Math.max(...v)), dNa: r.c['Na+'][g] / rest.c['Na+'][g] - 1 };
+  };
+  // "the spike runs down the axon at 18.7 m/s, within half a percent of the 18.8 m/s Hodgkin and
+  // Huxley computed"; "matches the cable equation, solved separately, to 2e-3 (18.73 m/s)"; the peak
+  // "about +25 mV"; Na⁺ "by a few parts per million per spike in the giant axon"
+  const hh = spike({});
+  assert.ok(Math.abs(hh.speed(2) / 18.73 - 1) < 2e-3 && Math.abs(hh.speed(2) / 18.8 - 1) < 5e-3, `${hh.speed(2)} m/s`);
+  assert.ok(hh.peaks.every((v) => Math.abs(v - 0.025) < 1.5e-3), `peaks ${hh.peaks}`);
+  assert.ok(hh.dNa > 1e-6 && hh.dNa < 1e-5, `Na⁺ +${hh.dNa}`);
+  // "goes as the square root of the radius": 10 µm, from 1 to 3 cm, against 18.73 √(a/238 µm), and
+  // Na⁺ "about two in ten thousand" there
+  const thin = spike({ a: 10e-6 }, 9e-3), cable = 18.73 * Math.sqrt(10 / 238.2);
+  assert.ok(Math.abs(thin.speed(1) / cable - 1) < 0.015 && Math.abs(thin.dNa - 2e-4) < 0.4e-4, `${thin.speed(1)} m/s against ${cable}; Na⁺ +${thin.dNa}`);
+  // "With 60% of the Na⁺ channels it slows to 15 m/s; with 40% it can't propagate at all"
+  const sixty = spike({ na: 0.6 });
+  assert.ok(Math.abs(sixty.speed(2) - 15) < 0.5, `${sixty.speed(2)} m/s`);
+  assert.ok(spike({ na: 0.4 }).u.every(Number.isNaN));
+  // "at 34.5 °C it still travels, peaking at −20 mV, and at 35 °C it dies out within a few centimetres"
+  const warm = spike({ T: 273.15 + 34.5 });
+  assert.ok(Number.isFinite(warm.u[2]) && warm.peaks.every((v) => Math.abs(v + 0.02) < 1e-3), `peaks ${warm.peaks}`);
+  const hot = spike({ T: 273.15 + 35 });
+  assert.ok(Number.isFinite(hot.u[0]) && Number.isNaN(hot.u[1]) && Number.isNaN(hot.u[2]), `crossings ${hot.u}`);
+  // the current along the axoplasm "more than half (57%) by K⁺ ... 28% by the large anions ... (Na⁺
+  // and Cl⁻ ...) 7% each": each ion's share of the conductivity, z²Dc
+  const k = (s) => Dof[s] * IN[s], all = ['Na+', 'K+', 'Cl-', 'A-'].reduce((a, s) => a + k(s), 0);
+  assert.deepEqual(['K+', 'A-', 'Na+', 'Cl-'].map((s) => Math.round((100 * k(s)) / all)), [57, 28, 7, 7]);
+});
+
 test('demos/daniell.html: the bridged cell against the numbers the page gives', async () => {
   const { compile, FARADAY } = await import('../src2/index.js');
   const { henderson, IONS } = await import('../src2/kit.js');

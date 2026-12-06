@@ -96,11 +96,11 @@
     its own, ready to pull the membrane back.</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { hodgkinHuxley, injector, square, traces, speciesRole } from '../src/kit.js';
-import { levelChart, themeColor } from '../src/plot.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { hodgkinHuxley, square, traces, speciesRole } from '../src2/kit.js';
+import { levelChart, themeColor } from '../src2/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common.js';
+import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common2.js';
 
 const mV = 1e-3, z = { 'Na+': 1, 'K+': 1, 'Cl-': -1, 'A-': -1 };
 const L = 0.06, H = 2e-4, SETTLE = 30e-3, WINDOW = 12e-3, SITES = [0.01, 0.03, 0.05];
@@ -114,29 +114,47 @@ const G = { 'Na+': 1200, 'K+': 360, 'Cl-': 3 }; // S/m² of membrane
 // aspartate) move at about half their mobility.
 const RA = 0.5, D = 1 / 0.354 / ((FARADAY * FARADAY) / (GAS_CONSTANT * T0)) / (IN['Na+'] + IN['K+'] + IN['Cl-'] + RA * IN['A-']), DA = RA * D;
 const Dof = { 'Na+': D, 'K+': D, 'Cl-': D, 'A-': DA };
+// Recordings at three sites (V_m there: φ outside is 0).
+const probes = SITES.map((x) => ({ x, quantity: 'phi' }));
 
-const axon = (p) => {
-  const am = 2 / p.a, hh = hodgkinHuxley({ T: p.T, area: am }); // their channels, per volume of axoplasm
-  // (Na⁺ channels fully blocked keep a millionth open: blocked outright, the state wouldn't carry over)
+// The membrane, to the sea water outside: its port, held at φ = 0, its composition setting each
+// ion's level there, with Hodgkin and Huxley's channels per volume of axoplasm (a cylinder of radius
+// a has 2/a of membrane per volume).
+const membrane = (p) => {
+  const am = 2 / p.a, hh = hodgkinHuxley({ T: p.T, area: am });
+  // (Na⁺ channels fully blocked keep a millionth open, as on 1.x)
   hh.species['Na+'].G *= Math.max(p.na, 1e-6);
+  return { region: 'axon', V: 0, area: am, capacitance: { C: 0.01, zeroCharge: 0 }, bath: { c: OUT, reference: 'phi' }, gates: hh.gates, species: hh.species };
+};
+// K⁺ into the first millimetre, 0.2 ms at a time (the stimulus, a control of each call): the same
+// charge per area of membrane at any radius. The pipette's conductance is sized for the pulse,
+// over 2.5 V.
+const peak = (p) => 30 * (238e-6 / p.a);
+const pipette = (p) => ({ region: 'axon', window: [0, 1e-3], terminal: 'K+', species: { 'K+': { type: 'conductance', G: peak(p) / (1e-3 * 2.5) } }, I: 0 });
+const axon = (p) => {
   const sp = (Dv) => ({ D: Dv, mu0: 0, cRef: 1000 });
-  const sealed = { species: { 'Na+': 'blocked', 'K+': 'blocked', 'Cl-': 'blocked', 'A-': 'blocked' }, phi: 'neutral' };
   return {
     T: p.T,
     species: Object.entries(z).map(([name, zz]) => ({ name, z: zz })),
     materials: { axoplasm: { epsr: 0, species: Object.fromEntries(Object.keys(z).map((s) => [s, sp(Dof[s])])) } },
-    regions: [{ name: 'axon', material: 'axoplasm', length: L, c0: IN }],
-    contacts: { left: sealed, right: sealed },
-    ports: [
-      // the membrane, to the sea water outside (held at φ = 0, its composition setting each ion's level there)
-      { name: 'membrane', region: 'axon', V: 0, area: am, capacitance: { C: 0.01, zeroCharge: 0 }, bath: { c: OUT }, gates: hh.gates, species: hh.species },
-      // K⁺ into the first millimetre, 0.2 ms at a time: the same charge per area of membrane at any radius
-      injector({ name: 'stim', region: 'axon', from: 0, to: 1e-3, species: 'K+', I: p.started ? stimulus(p) : 0 }),
-    ],
+    regions: [{ name: 'axon', material: 'axoplasm', length: L, c0: IN }], // (no contacts: both ends sealed)
+    ports: { membrane: membrane(p), stim: pipette(p) },
     grid: { hmin: H, hmax: H },
   };
 };
-const stimulus = (p) => square({ high: 30 * (238e-6 / p.a), low: 0, period: p.period, duty: 0.2e-3 / p.period });
+const stimulus = (p) => square({ high: peak(p), low: 0, period: p.period, duty: 0.2e-3 / p.period });
+// From the concentrations given, to rest (no pump: no steady state to solve for).
+const settle = (dev) => dev.advance({ to: SETTLE, rtol: 1e-4, promise: false, I: { stim: 0 } });
+// One stretch of the run, per-step control as an animation runs (promise: false), V_m recorded at the
+// sites every 10 µs (on one grid of times).
+const DT = 10e-6;
+const run = (dev, from, to, p, budgetMs) => {
+  const times = [];
+  for (let k = Math.floor(from.time / DT + 1e-9) + 1; k * DT <= to * (1 + 1e-12); k++) times.push(k * DT);
+  return dev.advance({ from, to, I: { stim: stimulus(p) }, rtol: 1e-4, maxStep: 1e-5, promise: false, ...(budgetMs !== undefined && { budgetMs }), ...(times.length && { record: { times, probes } }) });
+};
+
+// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
 
 const els = Object.fromEntries(['radius', 'temp', 'na', 'period', 'pace'].map((id) => [id, document.getElementById(id)]));
 for (const el of Object.values(els)) fromQuery(el);
@@ -150,27 +168,39 @@ function showControls() {
   return p;
 }
 
-// Recordings at three sites (V_m there: φ outside is 0), at every step.
-const probes = SITES.map((x) => ({ x, quantity: 'phi' }));
-let d, rec, speed = NaN;
+const status = document.getElementById('status');
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+function noAnswer(e) {
+  status.textContent = `no answer at this state: ${e.message ?? e}`;
+  console.error(e);
+}
+let dev, state, rec, speed = NaN, stopped = false;
 function start() {
   const p = showControls();
-  d = new Device(axon(p));
+  dev = compile(axon(p));
   document.getElementById('slice').textContent = `${sliceNotation(axon(p), { axon: 'axoplasm', closed: 'sealed' })}, its membrane all along it, to the sea water`;
-  d.advance(SETTLE, { tol: 1e-4 }); // from the concentrations given, to rest (no pump: no steady state)
-  d.set(axon({ ...p, started: true }));
-  // (ups: when the spikes crossed −30 mV going up at each site; last: the step before this call's)
+  state = settle(dev);
+  if (!state.ok) throw new Error(state.reason);
+  // (ups: when the spikes crossed −30 mV going up at each site; last: the record before this call's)
   rec = { t: [], V: SITES.map(() => []), ups: SITES.map(() => []), last: null };
 }
 // The latest spike's speed, from when it crossed −30 mV going up at the first and last sites (a warm
 // axon's spike can peak below 0 mV and still travel).
 function keep(sol) {
-  const { t, probes: pr } = sol.trace; // (this call's steps, every one: the one before is rec.last)
-  for (let k = 0; k < t.length; k++) {
-    const t0 = k > 0 ? t[k - 1] : rec.last?.t;
+  if (!sol.ok) throw new Error(sol.reason);
+  state = sol;
+  let t, pr;
+  try {
+    ({ t, probes: pr } = sol.trace); // (row 0 is the call's start, the last call's end: rec.last)
+  } catch {
+    return; // (nothing recorded: a call shorter than the grid's step)
+  }
+  if (t.length < 2) return;
+  for (let k = 1; k < t.length; k++) {
+    const t0 = k > 1 ? t[k - 1] : rec.last?.t;
     rec.t.push(t[k]);
     SITES.forEach((_, j) => {
-      const v0 = k > 0 ? pr[j][k - 1] : rec.last?.V[j], v1 = pr[j][k];
+      const v0 = k > 1 ? pr[j][k - 1] : rec.last?.V[j], v1 = pr[j][k];
       rec.V[j].push(v1);
       if (v0 < -0.03 && v1 >= -0.03) rec.ups[j].push(t0 + ((t[k] - t0) * (-0.03 - v0)) / (v1 - v0));
     });
@@ -190,15 +220,15 @@ function keep(sol) {
 
 const dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
 function draw() {
-  const sol = d.solution(), p = params(), t = sol.time, VT = (GAS_CONSTANT * p.T) / FARADAY, am = 2 / p.a;
+  const sol = state, p = params(), t = sol.time, VT = (GAS_CONSTANT * p.T) / FARADAY, am = 2 / p.a;
   const col = (s) => {
     const { role, slot } = speciesRole(sol, s);
     return themeColor(role, slot, { dark });
   };
-  const mem = sol.ports[0], xcm = Array.from(sol.x, (x) => 100 * x), Vm = Array.from(mem.Vm);
+  const mem = sol.ports.membrane, xcm = Array.from(sol.x, (x) => 100 * x), Vm = Array.from(mem.Vm);
   const E = (s, g) => (VT / z[s]) * Math.log(OUT[s] / sol.c[s][g]);
   const fresh = Number.isFinite(speed) && rec.ups[2].at(-1) > t - 3 * p.period;
-  document.getElementById('status').textContent =
+  status.textContent =
     `t ${(1000 * (t - SETTLE)).toFixed(2)} ms · speed ${fresh ? `${speed.toFixed(2)} m/s` : '— (no spike reaching 5 cm)'} · cable theory's √a scaling from Hodgkin and Huxley's axon: ${(18.73 * Math.sqrt(p.a / 238e-6)).toFixed(2)} m/s at 18.5 °C`;
   const sites = SITES.map((x) => ({ x: [100 * x, 100 * x], y: [-100, 60], color: 'var(--muted)', width: 0.8, dash: [2, 4] }));
   chart(document.getElementById('vx'), {
@@ -267,36 +297,57 @@ function draw() {
 // Played back at a pace, on and on; each frame advances in a time budget.
 let last, looping = false;
 function frame(now = performance.now()) {
-  const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
-  last = now;
-  const t = d.solver.time, perSecond = +els.pace.value;
-  const sol = d.advance(perSecond > 0 ? t + wall * perSecond : t + 0.05, { budgetMs: 12, tol: 1e-4, dtMax: 1e-5, probes });
-  keep(sol);
-  draw();
-  if (sol.converged && !pause.paused) requestAnimationFrame(frame);
+  try {
+    const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
+    last = now;
+    const t = state.time, perSecond = +els.pace.value;
+    keep(run(dev, state, perSecond > 0 ? t + wall * perSecond : t + 0.05, params(), 12));
+    draw();
+  } catch (e) {
+    noAnswer(e);
+    stopped = true;
+  }
+  if (!stopped && !pause.paused) requestAnimationFrame(frame);
   else looping = false;
 }
 const pause = pauser(document.getElementById('controls'), () => {
-  if (looping) return;
+  if (looping || stopped) return;
   last = undefined;
   looping = true;
   requestAnimationFrame(frame);
 });
 
-start();
-// ?t=… ms: straight there, and held (for screenshots).
-const jump = +new URLSearchParams(location.search).get('t') / 1000 || 0;
-if (jump > 0) keep(d.advance(SETTLE + jump, { tol: 1e-4, dtMax: 1e-5, probes }));
-draw();
-// (held there, for a screenshot; otherwise on)
-if (!jump) {
-  looping = true;
-  requestAnimationFrame(frame);
+try {
+  start();
+  // ?t=… ms: straight there, and held (for screenshots).
+  const jump = +new URLSearchParams(location.search).get('t') / 1000 || 0;
+  if (jump > 0) keep(run(dev, state, SETTLE + jump, params()));
+  draw();
+  // (held there, for a screenshot; otherwise on)
+  if (!jump) {
+    looping = true;
+    requestAnimationFrame(frame);
+  }
+} catch (e) {
+  noAnswer(e);
+  stopped = true;
 }
 
-// The stimulus's interval changes in place; the axon itself, by rebuilding (the state carries over).
-els.period.addEventListener('input', () => d.set({ ports: { stim: { I: stimulus(showControls()) } } }));
-for (const id of ['radius', 'temp', 'na']) els[id].addEventListener('input', () => d.set(axon({ ...showControls(), started: true })));
+// The stimulus is a control of each frame's call; the axon itself is new hardware, an edit of the
+// device, the state carried over to it.
+els.period.addEventListener('input', showControls);
+for (const id of ['radius', 'temp', 'na']) {
+  els[id].addEventListener('input', () => {
+    try {
+      const p = showControls();
+      dev = dev.edit({ T: p.T, 'ports/membrane': membrane(p), 'ports/stim': pipette(p) });
+      state = dev.carry(state);
+    } catch (e) {
+      noAnswer(e);
+      stopped = true;
+    }
+  });
+}
 showCode();
 </script>
 </body>
