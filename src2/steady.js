@@ -1210,7 +1210,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       continue;
     }
     if (directionRefused) {
-      return { ok: false, reason: `the Newton system could not be solved at iteration ${it}: ${borderWords(model, laws, op, solved)}`, diagnostics: { ...diagnostics, operator: op.diagnostics } };
+      return { ok: false, reason: `the Newton system could not be solved at iteration ${it}: ${borderWords(model, laws, op, solved, cold && it === 0)}`, diagnostics: { ...diagnostics, operator: op.diagnostics } };
     }
     diagnostics.loosestSolve = Math.max(diagnostics.loosestSolve ?? 0, solved);
     const size = norm(delta);
@@ -1481,7 +1481,12 @@ export function bounded(model, result, controls, options = {}) {
 // voltage at a held current or behind a resistance; the slots exchanged into it). A bare "operator:
 // singular Schur complement" (the blocking cell at 60 V) named nothing a user could act on: the
 // groundwork review's finding 9.
-function borderWords(model, laws, op, solved) {
+// (a route from another drive's state: what a refusal of a cold start's guess can offer, said once)
+const FROM_ELSEWHERE = 'Where the device solves at another drive (its terminals held at voltages, say), a state from there may start this one: dev.solve({ from: r, … })';
+// (atStart: at a cold start's first iteration, where no drive was stepped: what's far is the start's
+// guess, and neither a smaller step nor a larger c0 is the remedy. Said of bench2's react 320 at rest,
+// whose c0 held every amount it named: dec6-fixes)
+function borderWords(model, laws, op, solved, atStart = false) {
   if (!/singular Schur complement/.test(solved)) return solved;
   const L = model.layout, { species, regions, grid } = model.spec, parts = [];
   const amounts = (laws ?? []).filter((law) => !law.local).map((law) => {
@@ -1493,7 +1498,9 @@ function borderWords(model, laws, op, solved) {
   if (volts.length) parts.push(`the voltage of ${volts.join(' and ')} (its current held, or behind a resistance)`);
   const exchanged = [...new Set(op.diagnostics?.exchanges ?? [])].map((slot) => L.keys[slot]).filter(Boolean);
   if (exchanged.length) parts.push(`${exchanged.join(', ')} (exchanged into it for its pivots)`);
-  return `the operator's border, the unknowns solved together after the blocks, is singular${parts.length ? `: ${parts.join('; ')}` : ''}. At this drive no correction moves them consistently; a drive that far past the last solved state can ask more of a conserved amount than it holds (a smaller step of the drive, or the amounts' c0)`;
+  return `the operator's border, the unknowns solved together after the blocks, is singular${parts.length ? `: ${parts.join('; ')}` : ''}. ${atStart
+    ? `At the cold start's guess no correction moves them consistently: no drive was stepped, so it's the guess that's far from a steady state. ${FROM_ELSEWHERE}`
+    : "At this drive no correction moves them consistently; a drive that far past the last solved state can ask more of a conserved amount than it holds (a smaller step of the drive, or the amounts' c0)"}`;
 }
 
 function noSteadyState(model, drive, Vhat) {
@@ -1811,9 +1818,23 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       const again = neutralStart(model, V, c, o, state, probeIslands);
       if (again?.ok) return again;
     }
-    if (!r.ok && start.guessed?.length && !r.diagnostics?.identities) {
-      const names = start.guessed.map((i) => `'${speciesLabel(model.spec, i)}'`).join(', ');
-      return { ...r, reason: `${r.reason}. The cold start put ${names} at a reaction's zero affinity with the held levels (no c0 for ${start.guessed.length > 1 ? 'them' : 'it'}), which a network driven away from equilibrium can be far from: give ${start.guessed.length > 1 ? 'them' : 'it'} c0, a guess at the steady state, which the cold start then takes` };
+    // (the species named with c0 are those the reactionSeeds retry would start at a c0 given, start.js
+    // tier 3: a neutral species whose law reads its own level alone, with none given. The others, a
+    // charged species (one with a c0 too), a metal's e⁻, are named without it: no c0 moves their start.
+    // 'Give it c0' was said of a Li stack's Li⁺, which had one, and its plates' e⁻, which can't take one;
+    // and of bench2's react 249's M⁺, sealed with its c0: dec6-fixes)
+    if (!r.ok && (start.guessed?.length || start.unseedable?.length) && !r.diagnostics?.identities) {
+      const list = (is) => is.map((i) => `'${speciesLabel(model.spec, i)}'`).join(', '), them = (is) => (is.length > 1 ? 'them' : 'it');
+      const said = [];
+      if (start.guessed?.length) said.push(`The cold start put ${list(start.guessed)} at a reaction's zero affinity with the held levels (no c0 for ${them(start.guessed)}), which a network driven away from equilibrium can be far from: give ${them(start.guessed)} c0, a guess at the steady state, which the cold start then takes`);
+      const fixed = start.unseedable ?? [];
+      if (fixed.length) {
+        const z = (i) => model.spec.species[i]?.z ?? 0, charged = fixed.filter(z), others = fixed.filter((i) => !z(i));
+        const electrons = charged.some((i) => model.spec.species[i]?.name === 'e-');
+        const why = [charged.length && `a charged species' level there follows its reactions and the bulk's neutrality${electrons ? ", and a metal's e⁻ its metal's" : ''}`, others.length && `${list(others)} ${others.length > 1 ? 'have laws that read' : 'has a law that reads'} the other species' levels too`].filter(Boolean).join('; ');
+        said.push(`The cold start ${said.length ? 'also ' : ''}put ${list(fixed)} at a reaction's zero affinity with the held levels, which can be far from the steady state, and a c0 doesn't move that start (${why})${r.reason.includes(FROM_ELSEWHERE) ? '' : `. ${FROM_ELSEWHERE}`}`);
+      }
+      return { ...r, reason: `${r.reason}. ${said.join('. ')}` };
     }
     return r;
   };

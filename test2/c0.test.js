@@ -137,6 +137,28 @@ test('a level only reactions reach starts at its c0: the Brusselator\'s cold sol
   assert.ok(ms < 2000, `refused in ${ms.toFixed(0)} ms`);
 });
 
+// The same refusal names a species no c0 would move without asking for one: bench2's react 249 (a port
+// M⁺ + e⁻ = M(s) and a contact held at I = 0, M⁺ sealed with its c0 in every region) stalls cold, and
+// said 'give it c0' of M⁺, which had one, and which, charged, the retry from seeds never takes (start.js
+// tier 3 takes a neutral store's alone). Nor would it of a stack's Li⁺ or its plates' e⁻ (dec6-fixes).
+test('a refusal names a charged species the cold start chained without asking for its c0: react 249\'s M⁺', async () => {
+  const { families, hash, rng } = await import('../bench2/families.js');
+  const made = families.react(rng(hash('react') + 249));
+  assert.ok(made.def.regions.every((g) => g.c0['M+'] > 0), 'M⁺ has a c0 in every region');
+  const r = compileDevice(made.def).solve({ I: { right: 0 } });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /The cold start put 'M\+' at a reaction's zero affinity with the held levels, which can be far from the steady state, and a c0 doesn't move that start \(a charged species' level there follows its reactions and the bulk's neutrality\)\. Where the device solves at another drive/);
+  assert.doesNotMatch(r.reason, /give (it|them) c0/);
+  // (react 320's cold start meets a singular border at its first iteration: no drive was stepped, so
+  // the refusal says the guess is far, not 'a smaller step of the drive, or the amounts' c0', which
+  // every amount it names has; and the route from another drive's state is said once)
+  const r320 = compileDevice(families.react(rng(hash('react') + 320)).def).solve({ I: { right: 0 } });
+  assert.equal(r320.ok, false);
+  assert.match(r320.reason, /^the Newton system could not be solved at iteration 0: the operator's border.*At the cold start's guess no correction moves them consistently: no drive was stepped, so it's the guess that's far from a steady state\./s);
+  assert.doesNotMatch(r320.reason, /a smaller step of the drive|give (it|them) c0/);
+  assert.equal(r320.reason.split('Where the device solves at another drive').length, 2);
+});
+
 test('a junction\'s 1 nM trace between two baths: the cold solve stalled from levels spread linearly between them, and converges from concentrations mixed linearly (Henderson\'s profile), to the staged route\'s state', () => {
   // C1's CaCl₂ 50 + MgCl₂ 50 | LiCl 100 mM (Ng and Barry), each bath's absent ions a trace. Tier 1's
   // levels, linear in x, mixed the baths' concentrations geometrically: Li⁺ near its 1 nM bath came

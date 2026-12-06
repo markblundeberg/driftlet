@@ -501,10 +501,17 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
   // and Y at 4e10 for a steady state at 1 and 1.5, Newton stalled at iteration 36), and its c0 is the
   // user's own guess. (Not first: as the first start it moved an HER port's surface and two barrier
   // cells off the starts their tests were written against.) Returned: seedable, the species set at
-  // zero affinity that had seeds; guessed, those that hadn't, which a stalled cold solve names
+  // zero affinity that had seeds; guessed, those that hadn't but would take one (a neutral store whose
+  // law reads its own level alone, where a seed is its level), which a stalled cold solve names with
+  // c0; unseedable, those no seed would move (a charged species, a metal's e⁻, a neutral one whose law
+  // reads others too), which it names without (review: dec6-fixes, where 'give it c0' was said of a
+  // stack's Li⁺, which had one, and its plates' e⁻)
   // (the species whose levels a zero affinity set, unseeded: a stalled cold solve names them, steady.js)
-  const guessed = new Set(), seedable = new Set(), seedOf = new Map(), reacted = new Set();
+  const guessed = new Set(), seedable = new Set(), unseedable = new Set(), seedOf = new Map(), reacted = new Set();
+  // (takes: a row whose stores would each take a seed as its level, whether it has one or not)
+  const takes = new Set(), refuses = new Set();
   for (const st of stores) if (st.row >= 0 && st.row < n && st.seed > 0 && st.law.inverse && st.inputs.length === 1 && st.charge === 0) seedOf.set(st.row, st);
+  for (const st of stores) if (st.row >= 0 && st.row < n && !st.isotherm) (st.law.inverse && st.inputs.length === 1 && st.charge === 0 ? takes : refuses).add(st.row);
   const seedLevel = (r) => {
     const st = seedOf.get(r), f = st.inputs[0].form, j = Array.from(f.slots).indexOf(r);
     if (j < 0) return false;
@@ -567,7 +574,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
       u[r] = 0;
       const rest = affine(c.A, u, uLo, Vhat, acc);
       for (const m of members) { u[m] = rest / c.stoich[j]; known[m] = 1; } // (its affinity's ν, the declared one, not the scattered)
-      if (L.species?.[r] >= 0) (members.every((m) => seedOf.has(m)) ? seedable : guessed).add(L.species[r]);
+      if (L.species?.[r] >= 0) (members.every((m) => seedOf.has(m)) ? seedable : members.every((m) => takes.has(m) && !refuses.has(m)) ? guessed : unseedable).add(L.species[r]);
       for (const m of members) reacted.add(m);
       changed = true;
     }
@@ -741,5 +748,5 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
       throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`);
     }
   }
-  return { u, uLo, seeded, guessed: [...guessed], seedable: [...seedable], mixable, recharged: recharged.size };
+  return { u, uLo, seeded, guessed: [...guessed], seedable: [...seedable], unseedable: [...unseedable], mixable, recharged: recharged.size };
 }
