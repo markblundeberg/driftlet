@@ -35,6 +35,13 @@
 //      names. A terminal voltage the old device held as a drive is that drive's value. Anything else
 //      with no counterpart is refused, naming what carry would have had to invent; so are a species,
 //      a region or a port added or removed, and regions reordered.
+//   1a. Across a change of T the unknowns' thermal units change (η = μ̄/RT, φ̂ = φ/V_T), so the old
+//      state is first put in the new T's units by what it means (atTemperature): each node's
+//      composition (a level keeps its store's ζ = η − zφ̂ − μ°/RT), φ within a region and a terminal's
+//      V in volts, a Donnan face's jump between tied ions scaled with T (Donnan's at a fixed
+//      composition), a conductor's carrier its μ̄; gates and multipliers copied. A species under a
+//      statistics model and a Maxwell–Stefan mixture's unknowns are refused there (planned). The
+//      carried error is dropped (a lost estimate).
 //   2. Each stretch the new device conserves (a weight in one of its drive's conserved
 //      combinations) gets back its amount in the old state: the old stores' amounts summed by what
 //      their rows mean (a region and species, a face's adsorbate, a port's surface species), over
@@ -102,7 +109,10 @@
 // naming carry. Every verb starts here (steady.js, advance.js, impedance.js, stability.js, branch.js,
 // readout.js).
 import { compile, copyDefinition } from './compile.js';
-import { evaluate } from './assemble.js';
+import { evaluate, affine } from './assemble.js';
+import { ideal } from './constitutive.js';
+import { coverageStore } from './adsorption.js';
+import { tableStore } from './host.js';
 import { stateFacts } from './facts.js';
 import { sample, stepNewton } from './step-newton.js';
 import { projectStart } from './step-start.js';
@@ -421,6 +431,68 @@ function carryBetween(model, old, state) {
   }
 }
 
+// Across a temperature change (an edit of T), what a state means is its composition and its
+// potentials in volts, not its unknowns, which are in thermal units: a level η = μ̄/RT, φ̂ = φ/V_T.
+// Copied as they were (rule 1 by itself), 100 mM of KCl beside its bath came out 0.018 mM at φ −84 mV
+// carried from 280 to 310 K, silently; axon.html's temperature slider, every frame after the edit then a
+// diffusion from the bath's 440 mM into the sea's 1 mM. So the old state is put in the new T's units
+// first: φ̂, a plane's φ and a terminal's V scaled by s = T_old/T_new (volts kept); each level whose store
+// reads ζ = η − zφ̂ − μ°/RT (an ideal species, an inserted one or an adsorbate: its concentration or
+// coverage) keeps that ζ, so η_new = ζ + s·(η − ζ), the rest of η being zφ̂ + μ°/RT (μ° in J/mol kept);
+// a conductor's carrier keeps its μ̄ (its level times s). Gates and the faces' multipliers are
+// fractions and rates, copied. What it can't put so is refused by name: a species under a statistics
+// model (its excess moves with T, so its ζ is not its composition) and a Maxwell–Stefan mixture's
+// unknowns. The rest of the edit is then carried by rules 1–3 as any other.
+function atTemperature(old, state, oldDrive, s) {
+  const OL = old.layout, u = new Float64Array(OL.n), acc = new Float64Array(2), cannot = [];
+  const sp = old.spec, { grid } = sp;
+  // (each region's φ offset past the Donnan faces left of it: a face whose ions are tied (equilibrium
+  // links) holds them at one level, so at a fixed composition its jump is Donnan's, (ζ_L − ζ_R)/z of a
+  // tied ion, and scales with T: kept in volts, the far side's levels would meet the near side's
+  // nowhere, every tied ion's partition off (a cell of 30 mM behind 100 mM of KCl, Cl⁻ tied: its edge
+  // 1.3% off and its interior's φ the old jump's, −29.05 mV, where 310 K's is −32.16). So each region's
+  // φ is the old one's in volts plus δ = (1 − s)·(ζ_L − ζ_R)/z summed over those faces left of it)
+  const zetaAt = (g, i) => {
+    const st = OL.stores.find((q) => q.box === g && q.species === i && !q.isotherm && q.law === ideal);
+    return st ? affine(st.inputs[0], state.u, state.uLo, oldDrive, acc) : NaN;
+  };
+  const offset = new Float64Array(sp.regions.length);
+  sp.faces.forEach((fc, f) => {
+    offset[f + 1] = offset[f];
+    if (fc.structure !== 'donnan') return;
+    const i = fc.links.findIndex((l, q) => l === 'equilibrium' && sp.species[q].z !== 0);
+    if (i < 0) return;
+    const d = ((1 - s) * (zetaAt(grid.regionEnd[f], i) - zetaAt(grid.regionStart[f + 1], i))) / sp.species[i].z;
+    if (Number.isFinite(d)) offset[f + 1] += d;
+  });
+  const regionOfSlot = (r) => { const node = OL.node?.[r]; return node >= 0 ? grid.nodeRegion[node] : -1; };
+  // (a level's own store: a diffuse layer's excess on the same row is its isotherm's, an equilibrium
+  // of the state at either T, and follows)
+  const storesOf = new Map();
+  for (const st of OL.stores) if (st.row >= 0 && st.row < OL.n && !st.isotherm) { if (!storesOf.has(st.row)) storesOf.set(st.row, []); storesOf.get(st.row).push(st); }
+  const conductorNode = (key) => { const m = /^eta@(\d+):/.exec(key); return m && old.spec.materials[old.spec.regions[old.spec.grid.nodeRegion[+m[1]]].material].conductor; };
+  for (let r = 0; r < OL.n; r++) {
+    const v = state.u[r] + state.uLo[r], kind = OL.kind[r];
+    if (kind === 'V') { u[r] = v * s; continue; }
+    if (kind === 'phi') { const g = regionOfSlot(r); u[r] = v * s + (g >= 0 ? offset[g] : 0); continue; }
+    if (kind !== 'level') {
+      if (kind === 'velocity' || kind === 'compression' || kind === 'pressure') cannot.push(r);
+      u[r] = v;
+      continue;
+    }
+    const list = storesOf.get(r);
+    if (!list) { if (conductorNode(OL.keys[r])) u[r] = v * s; else cannot.push(r); continue; }
+    const plain = (st) => [ideal, coverageStore, tableStore].includes(st.law) && st.inputs.length === 1 && !st.inputs[0].drive.length && st.inputs[0].form.slots.every((q) => q === r || OL.kind[q] === 'phi');
+    // (a level two edges share, a shared tie's across a face, is either side's: with the jump's offset
+    // their two readings agree)
+    if (!list.every(plain)) { cannot.push(r); continue; }
+    const st = list[0], zeta = affine(st.inputs[0], state.u, state.uLo, oldDrive, acc), z = sp.species[OL.species[r]]?.z ?? 0;
+    u[r] = zeta + s * (v - zeta) + z * offset[grid.nodeRegion[st.box]];
+  }
+  need(!cannot.length, `a carry across a temperature change (${old.spec.T} K to ${old.spec.T / s} K) keeps each node's composition and its potentials in volts, and can't for ${cannot.slice(0, 3).map((r) => named(old.spec, OL.keys[r])).join('; ')}${cannot.length > 3 ? ` and ${cannot.length - 3} more` : ''} (under a statistics model, whose excess moves with T, or a Maxwell–Stefan mixture's: planned): solve the edited device afresh`);
+  return u;
+}
+
 function carryRun(model, old, state) {
   const L = model.layout, OL = old.layout, warnings = [];
   need(state.u instanceof Float64Array && state.uLo instanceof Float64Array && state.u.length === OL.n && state.uLo.length === OL.n, 'the state\'s unknowns don\'t match its own device');
@@ -428,6 +500,13 @@ function carryRun(model, old, state) {
   if (!switchOnly) compareDevices(old, model);
   const oldDrive = state.driveSample instanceof Float64Array ? state.driveSample : old.driveSample(state.controls ?? {});
   const from = meanings(old), to = meanings(model);
+  // (across a temperature change, the old state in the new T's units: atTemperature, above; its
+  // carried error, a measure in the old units, is dropped, as a lost estimate. The old device's own
+  // readings below (its amounts, its charges) read the state as it was)
+  const sT = switchOnly ? 1 : old.spec.T / model.spec.T;
+  const src = sT === 1 ? state : { u: atTemperature(old, state, oldDrive, sT), uLo: new Float64Array(OL.n) };
+  const scaledDrive = (j) => (sT !== 1 && old.terminals[j].drive !== 'I' ? oldDrive[j] * sT : oldDrive[j]);
+  if (sT !== 1) state = { ...state, carried: undefined };
   const u = new Float64Array(L.n), uLo = new Float64Array(L.n), two = new Float64Array(2);
   // (advance's carried error, mapped as the unknowns are: rule 6)
   const was = state.carried, E = was?.E instanceof Float64Array && was.E.length === OL.n ? new Float64Array(L.n) : null;
@@ -452,17 +531,17 @@ function carryRun(model, old, state) {
     if (m.region !== undefined) {
       const list = from.nodes.get(groupOf(m));
       if (!list) { invented.push(L.keys[s]); continue; }
-      if (!along(list, m.w, state.u, state.uLo, two)) exact = false;
+      if (!along(list, m.w, src.u, src.uLo, two)) exact = false;
       u[s] = two[0]; uLo[s] = two[1];
       if (E) { along(list, m.w, was.E, noLo, twoE); E[s] = twoE[0]; }
       if (was2) { along(list, m.w, was2.from, noLo, twoE); exFrom[s] = twoE[0]; cols.forEach((c, t) => { if (c) { along(list, m.w, c, noLo, twoE); exMost[s * nRef + t] = twoE[0]; } }); }
       continue;
     }
     const o = from.named.get(m.name);
-    if (o !== undefined) { u[s] = state.u[o]; uLo[s] = state.uLo[o]; if (E) E[s] = was.E[o]; if (was2) { exFrom[s] = was2.from[o]; cols.forEach((c, t) => { if (c) exMost[s * nRef + t] = c[o]; }); } continue; }
+    if (o !== undefined) { u[s] = src.u[o]; uLo[s] = src.uLo[o]; if (E) E[s] = was.E[o]; if (was2) { exFrom[s] = was2.from[o]; cols.forEach((c, t) => { if (c) exMost[s * nRef + t] = c[o]; }); } continue; }
     const tv = /^V@(.+)$/.exec(L.keys[s]);
     const t = tv ? old.terminals.findIndex((q) => q.name === tv[1]) : -1;
-    if (t >= 0) { u[s] = oldDrive[t]; uLo[s] = 0; if (was2) exFrom[s] = oldDrive[t]; continue; } // (a terminal the old device held at V: its drive)
+    if (t >= 0) { u[s] = scaledDrive(t); uLo[s] = 0; if (was2) exFrom[s] = scaledDrive(t); continue; } // (a terminal the old device held at V: its drive)
     invented.push(L.keys[s]);
   }
   need(!invented.length, `the new device has ${invented.slice(0, 4).map((k) => named(model.spec, k)).join('; ')}${invented.length > 4 ? ` and ${invented.length - 4} more` : ''}, which the state has nothing to say about: carry would have to invent ${invented.length > 1 ? 'them' : 'it'}`);
@@ -477,10 +556,10 @@ function carryRun(model, old, state) {
   const drive = Float64Array.from(model.terminals, (t, k) => {
     const j = old.terminals.findIndex((q) => q.name === t.name), ot = old.terminals[j];
     if (j < 0) return model.driveSample({})[k];
-    const kind = t.drive, was = ot.drive, here = oldDrive[j];
+    const kind = t.drive, was = ot.drive, here = scaledDrive(j);
     if (kind === was && (kind !== 'R' || t.R === ot.R)) return here;
     // a terminal switched: the state's own drive in the new kind
-    const VT = model.VT, Vhat = was === 'V' ? here : state.u[OL.slotOf.get(`V@${t.name}`)] + state.uLo[OL.slotOf.get(`V@${t.name}`)];
+    const VT = model.VT, Vhat = was === 'V' ? here : src.u[OL.slotOf.get(`V@${t.name}`)] + src.uLo[OL.slotOf.get(`V@${t.name}`)];
     const I = currentOf(old, state, t.name); // A/m² into the device (a total, through a cross-section)
     if (kind === 'I') return I / FARADAY;
     if (kind === 'V') return Vhat;

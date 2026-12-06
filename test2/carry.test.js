@@ -472,3 +472,48 @@ test('F8: a kind switch keeps a steady state steady but not its error bound, whi
   const r = solve(m, c.state, { I: { left: I0 } });
   assert.ok(r.ok && r.state.errorBound > 0, r.reason);
 });
+
+// An edit of T: a state's unknowns are in thermal units (η = μ̄/RT, φ̂ = φ/V_T), so copied by rule 1
+// alone they meant another state: 100 mM of KCl beside its bath came out 0.018 mM at φ −84 mV, carried
+// from 280 to 310 K, silently (axon.html's temperature slider; neuro-src2). What a state means across a
+// temperature change is its composition and its potentials in volts: each node's concentration kept, a
+// held terminal's V kept, φ's differences within a region kept, and a Donnan face's jump, which at a
+// fixed composition is (RT/zF)·ln(c_L/c_R), scaled with T. An open stretch between two baths at 20 mV
+// (its steady profile), and a cell behind a Donnan face that blocks its K⁺ (its amount closed) and ties
+// its Cl⁻: each node's c to 1e-12, the terminal's V, φ across the open stretch to 1e-12 V, the cell's
+// jump scaled (a solve at 310 K's, to 1e-12 V); and a species under a statistics model, whose excess
+// moves with T, refused by name.
+test('an edit of T carries the composition: each node\'s c, a held V, φ within a region, a Donnan jump scaled with T; under a statistics model refused', async () => {
+  const { compile: compileFacade } = await import('../src2/index.js');
+  const { bath, aqueous } = await import('../src2/kit.js');
+  const water = (T, statistics) => { const w = aqueous(['K+', 'Cl-'], { epsr: 0, T }).materials.water; return statistics ? { ...w, statistics } : w; };
+  const def = (T, statistics) => ({
+    T, species: aqueous(['K+', 'Cl-'], { epsr: 0, T }).species, materials: { water: water(T, statistics), cellwater: water(T) },
+    regions: [{ name: 'open', material: 'water', length: 1e-5, c0: { 'K+': 100, 'Cl-': 100 } }, { name: 'cell', material: 'cellwater', length: 2e-6, c0: { 'K+': 30, 'Cl-': 30 } }],
+    interfaces: { 'open|cell': { phi: 'uncharged', species: { 'K+': 'blocked', 'Cl-': 'equilibrium' } } },
+    contacts: { left: bath({ 'K+': 100, 'Cl-': 100 }, { reference: 'phi', V: 0 }), right: undefined },
+    grid: { hmin: 1e-7, hmax: 5e-7 },
+  });
+  // (the open stretch between two baths: its own device, the right bath at 20 mV)
+  const between = (T) => ({ ...def(T), regions: [def(T).regions[0]], interfaces: undefined, contacts: { left: bath({ 'K+': 100, 'Cl-': 100 }, { reference: 'phi', V: 0 }), right: bath({ 'K+': 50, 'Cl-': 50 }, { reference: 'phi', V: 0.02 }) } });
+  for (const [what, d280] of [['two baths at 20 mV', between(280)], ['beside a bath, a cell whose K⁺ is sealed', def(280)]]) {
+    const dev = compileFacade(d280), s = dev.solve();
+    assert.equal(s.ok, true, s.reason);
+    const c = dev.edit({ T: 310, 'materials/water': water(310), 'materials/cellwater': water(310) }).carry(s);
+    for (const k of ['K+', 'Cl-']) s.c[k].forEach((v, g) => assert.ok(Math.abs(c.c[k][g] / v - 1) < 1e-12, `${what}: ${k} at node ${g}, ${c.c[k][g]} against ${v}`));
+    s.phi.forEach((v, g) => { if (s.region[g] === s.region[0]) assert.ok(Math.abs((c.phi[g] - c.phi[0]) - (v - s.phi[0])) < 1e-12, `${what}: φ at node ${g}`); });
+    if (what === 'two baths at 20 mV') assert.ok(Math.abs(c.terminals.right.V - 0.02) < 1e-15, `${what}: V ${c.terminals.right.V}`);
+    else {
+      // (the cell's Donnan jump at its composition scales with T, as a solve at 310 K has it)
+      // (at every node of the cell: each of its levels then meets the bath's through the tie)
+      const s310 = compileFacade(def(310)).solve();
+      for (let g = s.region.indexOf(s.region.at(-1)); g < s.x.length; g++) assert.ok(Math.abs((c.phi[g] - c.phi[0]) - ((s.phi[g] - s.phi[0]) * 310) / 280) < 1e-12 && Math.abs(c.phi[g] - s310.phi[g]) < 1e-12, `${what}: node ${g}, the jump ${c.phi[g] - c.phi[0]} V, at 310 K ${s310.phi[g]}`);
+    }
+  }
+  const dh = [{ type: 'debye-huckel', species: ['K+', 'Cl-'], epsr: 78.4, a: 0 }];
+  const devDH = compileFacade({ ...between(280), materials: { water: water(280, dh), cellwater: water(280) }, contacts: { left: bath({ 'K+': 100, 'Cl-': 100 }, { reference: 'Cl-', V: 0 }), right: bath({ 'K+': 50, 'Cl-': 50 }, { reference: 'Cl-', V: 0.02 }) } }), sDH = devDH.solve();
+  assert.equal(sDH.ok, true, sDH.reason);
+  const refused = devDH.edit({ T: 310, 'materials/water': water(310, dh), 'materials/cellwater': water(310) }).carry(sDH);
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /a carry across a temperature change \(280 K to 310 K\) keeps each node's composition and its potentials in volts, and can't for the level of K\+ at x = 98\.43 nm .*under a statistics model, whose excess moves with T/);
+});
