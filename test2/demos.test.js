@@ -1593,3 +1593,50 @@ test('demos/bistable.html: behind R the outer branches are undecided, every mode
   assert.ok(busy.every((p) => p.re < 0), 'every leading mode decays');
   assert.match(t.undecided ?? '', /Not decided: the mode count is incomplete .*; the dissipation certificate failed/);
 });
+
+test("demos/organic.html: J_sc against exciton diffusion, V_oc against detailed balance at the sliders' corners, and the shortfall the page explains, as the page says", async () => {
+  const { operating, thickness, collected, cell, compile, units, FARADAY, PHI1 } = await pageTheory(text('organic.html'), ['operating', 'thickness', 'collected', 'cell', 'compile', 'units', 'FARADAY', 'PHI1']);
+  const P = (d, LX, light) => ({ d: units.nm(d), LX: units.nm(LX), light });
+  // The readout's two checks, at the page's values and the sliders' corners (measured 6 Dec 2026: V_oc
+  // within 5.8e-5 V of V_T ln(J_ph/J₀ + 1); J_sc within 3e-4 of the exciton theory at the page's values,
+  // 5–9% under it at 5 nm and 150 nm, which the next part explains)
+  for (const [d, LX, light] of [[20, 10, 1], [5, 3, 0.1], [5, 50, 3], [150, 3, 1], [150, 50, 3], [150, 50, 0.1], [20, 10, 3]]) {
+    const op = operating(P(d, LX, light)), at = `${d} nm, L ${LX} nm, ${light}×`;
+    assert.ok(Math.abs(op.Voc - op.detailed) < 1e-4, `${at}: V_oc ${op.Voc} against detailed balance's ${op.detailed}`);
+    assert.ok(op.Jsc < op.theory * (d === 20 ? 1.001 : 1) && op.Jsc > op.theory * 0.9, `${at}: J_sc ${op.Jsc} against the exciton theory's ${op.theory}`);
+    if (d === 20) assert.ok(Math.abs(op.Jsc / op.theory - 1) < 1e-3, `${at}: J_sc ${op.Jsc} on the exciton theory's ${op.theory}`);
+    assert.ok(Math.abs(op.dark[0]) < 1e-9 * op.Jsc, `${at}: no current in the dark at 0 V (${op.dark[0]})`);
+  }
+  // "at 150 nm, a 50 nm diffusion length and three times the light ..., 4.98 mA/cm² against 5.45"
+  const quoted = operating(P(150, 50, 3));
+  assert.equal(quoted.Jsc.toFixed(2), '4.98');
+  assert.equal(quoted.theory.toFixed(2), '5.45');
+  // The thickness plot: on the curve from 10 to 80 nm (within 0.45%), "at 5 nm, and from about 100 nm,
+  // the points fall a few percent under the curve" (4.8–6.4% at 5 and 150 nm, 0.4–1% at 100).
+  for (const LX of [3, 10, 50]) {
+    const t = thickness(units.nm(LX));
+    t.d.forEach((d, k) => {
+      const ratio = t.sim[k] / collected(units.nm(d), units.nm(LX)), at = `L ${LX} nm, ${d} nm: EQE ${t.sim[k]} over theory ${ratio}`;
+      if (d >= 10 && d <= 80) assert.ok(Math.abs(ratio - 1) < 5e-3, at);
+      else if (d === 100) assert.ok(ratio < 0.997 && ratio > 0.98, at);
+      else assert.ok(ratio < 0.97 && ratio > 0.92, at);
+    });
+  }
+  // Why: every exciton the theory counts splits (to 1e-3), and the charge-transfer recombination at the
+  // face takes back the same fraction at a tenth of the light ("whatever the light"), with carriers the
+  // contacts put there: in the dark, the anode's holes at the face through 5 nm, the cathode's electrons
+  // beside 150 nm, the built-in 0.8 V divided by thickness.
+  for (const d of [5, 150]) {
+    const ratios = [1, 0.1].map((light) => {
+      const r = compile(cell(P(d, 10, light))).solve(), [split, ct] = r.interfaces['donor|acceptor'].rates.map((x) => x.rate);
+      assert.ok(Math.abs(split / (PHI1 * light * collected(units.nm(d), units.nm(10))) - 1) < 1e-3, `${d} nm, ${light}×: the splitting is the theory's`);
+      assert.ok(Math.abs(-r.terminals.left.current - FARADAY * (split - ct)) < 1e-9 * FARADAY * split, `${d} nm: J = F(r_split − r_CT)`);
+      return ct / split;
+    });
+    assert.ok(ratios[0] > 0.04 && Math.abs(ratios[1] / ratios[0] - 1) < 0.05, `${d} nm: recombined fraction ${ratios}`);
+    const dark = compile(cell(P(d, 10, 0))).solve(), face = Array.from(dark.c['e-']).findIndex(Number.isFinite), n = dark.x.length;
+    const donorDrop = dark.phi[face - 1] - dark.phi[0], acceptorDrop = dark.phi[n - 1] - dark.phi[face];
+    assert.ok(Math.abs(donorDrop + acceptorDrop - 0.8) < 1e-3, `the built-in voltage, 0.8 V: ${donorDrop + acceptorDrop}`);
+    assert.ok(d === 5 ? donorDrop < 0.15 && dark.c['h+'][face - 1] > 1e3 * dark.c['e-'][face] : acceptorDrop < 0.25 && dark.c['e-'][face] > 1e3 * dark.c['h+'][face - 1], `${d} nm: drops ${donorDrop}, ${acceptorDrop}`);
+  }
+});
