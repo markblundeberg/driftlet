@@ -154,7 +154,7 @@ const run = (dev, from, to, p, budgetMs) => {
   return dev.advance({ from, to, I: { stim: stimulus(p) }, rtol: 1e-4, maxStep: 1e-5, promise: false, ...(budgetMs !== undefined && { budgetMs }), ...(times.length && { record: { times, probes } }) });
 };
 
-// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
+// (All above runs without a page: test2/demos-neuro.test.js checks this theory against the simulation.)
 
 const els = Object.fromEntries(['radius', 'temp', 'na', 'period', 'pace'].map((id) => [id, document.getElementById(id)]));
 for (const el of Object.values(els)) fromQuery(el);

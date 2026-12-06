@@ -243,7 +243,7 @@ function corner(table, V) {
   const k = cf.findIndex((c) => c < (lo + hi) / 2);
   return k > 0 ? FF[k] : null;
 }
-// (All above runs without a page: test2/demos.test.js checks it against what the page says.)
+// (All above runs without a page: test2/demos-semis.test.js checks it against what the page says.)
 
 const gate = document.getElementById('V'), doping = document.getElementById('NA'), freq = document.getElementById('f'), life = document.getElementById('tau');
 for (const el of [gate, doping, freq, life]) fromQuery(el);
