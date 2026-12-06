@@ -12,7 +12,9 @@
 //   device at the whole drive; if that fails too, the last good result stays (info.failed, its reason).
 // - edit(patch): a hardware change, as dev.edit(patch) ('/'-paths by name): the edited device, the last
 //   good state carried to it and solved at the drive; failing that, a cold solve of the edited device;
-//   failing that, the device as it was and its last good result.
+//   failing that, the device as it was and its last good result. Where the last good result is a
+//   transient frame's (an advance's, its state not steady) and no set() comes with the edit, the
+//   carried result itself (start 'carried', its clock kept, no solve): the next frame continues it.
 // - define(def): a new definition: compiled, and solved cold at its own drive (the drive set() made is
 //   dropped).
 // - advance(opts): one frame of a transient, dev.advance({ from: the last result, ...opts }) with the
@@ -282,7 +284,14 @@ export function live(def, opts) {
             from = null;
           }
         }
-        if (from) {
+        // (a transient frame's state, edited and carried, is the transient's: returned as carried, the
+        // clock kept, so the next frame continues from it. Solved, a battery particle mid-discharge had
+        // no steady state at its held current, and the cold fallback sent its filling from 0.54 back to
+        // c0's 0.10: the fable-landing F7)
+        if (from && edited && from !== good && nextDrive === drive && good.kind === 'advance' && good.state?.status !== 'steady') {
+          r = from;
+          start = 'carried';
+        } else if (from) {
           r = await next.solve({ from, ...ctl });
           start = edited ? 'carried' : 'from';
         }

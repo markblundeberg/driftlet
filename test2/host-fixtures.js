@@ -63,3 +63,22 @@ export function warburg(omega, { L = 1e-5, D = 1e-14, cMax = 3e4, theta = 0.5, g
   const RD = (RT * L) / (F * F * Dm), s = csqrt([0, (omega * L * L * cm) / Dm]);
   return mul([RD, 0], div(held ? tanh(s) : coth(s), s));
 }
+
+// The battery template's particle (llms.txt's "a battery particle discharging"), on a coarser grid: a
+// sphere of host 5 µm across its radius, Li at x = 0.1 of cMax = 5e4 mol/m³ against an OCV of
+// 4 V − V_T ln(x/(1 − x)), its electrons out at the right contact (I: 0 by default), Li⁺ in through a
+// port's 10 nm skin at k0 = 1. I is the 0.88C discharge current (A: a sphere's totals); the amount it
+// conserves reads −Li + Q/F (mol), so lithium(r) is the lithium the state holds, with what has passed.
+export function batteryParticle() {
+  const R = 5e-6, cMax = 50000, xs = Array.from({ length: 99 }, (_, k) => (k + 1) / 100), volume = (4 / 3) * Math.PI * R * R * R;
+  const def = {
+    T, species: [{ name: 'Li', z: 0 }, { name: 'e-', z: -1 }, { name: 'Li+', z: 1 }],
+    materials: { host: { conductor: { species: 'e-', conductivity: 100 }, inserted: { Li: { D: 1e-14, mu0: -4 * F, cMax, ocv: { x: xs, E: xs.map((x) => 4 - VT * Math.log(x / (1 - x))) } } } } },
+    geometry: { type: 'spherical', r0: 0 },
+    regions: [{ name: 'particle', material: 'host', length: R, c0: { Li: 0.1 * cMax } }],
+    contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, I: 0 } },
+    ports: { electrolyte: { region: 'particle', window: [R - 10e-9, R], terminal: 'Li+', area: 1 / 10e-9, V: 0, reactions: [{ equation: 'Li+ + e- = Li', k0: 1 }] } },
+    grid: { hmin: R / 100, hmax: R / 10 },
+  };
+  return { def, R, I: -(0.88 * F * cMax * volume) / 3600, Li0: 0.1 * cMax * volume, lithium: (r) => -r.amounts[0].amount };
+}
