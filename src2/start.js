@@ -653,7 +653,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     const own = stores.filter((st) => st.row >= 0 && st.row < n && members.includes(st.row) && !st.isotherm);
     // (a signed store, a floating conductor's face charge, seeds any finite amount: 0, uncharged)
     const unseeded = own.find((st) => !(st.seed > 0 || (st.law.signed && Number.isFinite(st.seed))));
-    if (unseeded && chain) continue; // (floatingVoltages reads what it can; the start proper refuses)
+    if ((unseeded || !own.length) && chain) continue; // (floatingVoltages: a withheld stretch with no store of its own, a collector's, says nothing) // (floatingVoltages reads what it can; the start proper refuses)
     if (unseeded) {
       const st = unseeded, i = /^amount@\d+:(\d+)$/.exec(st.id)?.[1], c0 = i === undefined ? 'c0' : `c0['${model.spec.species[i].name}']`;
       throw new StartError(`${st.record}: ${st.id} is sealed in (nothing reaches its stretch), so its starting amount must be given (the region's ${c0})`);
