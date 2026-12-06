@@ -375,9 +375,20 @@ export function usage({ driftlet, kit, plot }) {
   throws(() => compile({ T: 300, regions: [{ name: 'x', material: 'nope', length: 1e-6 }] }), 'DefinitionError', 'compile of a definition with no such material');
   for (const E of [driftlet.CallError, driftlet.ResultError, driftlet.DefinitionError, kit.KitError]) need(new E('m').message === 'm', `new ${E.name}(message)`);
   for (const f of [kit.build, kit.layer, kit.combine, kit.alloy, kit.recorder, kit.injector, kit.photogeneration, kit.recombination]) throws(() => f(), 'KitError', `${f.name}()`);
-  // (1.x's perovskite cell, planned and not built: each throws, the table at a named read)
-  for (const f of [kit.perovskiteCell, kit.hysteresis]) throws(() => f(), 'KitError', `${f.name}()`);
-  throws(() => kit.PEROVSKITE_SCANS.full, 'KitError', 'PEROVSKITE_SCANS.full');
+  // (1.x's curated perovskite cell: a definition, IonMonger's own scans of it, and a loop's figures read
+  // from a 2.0 trace, the current into the device)
+  /** @type {Definition} */
+  const pvCell = kit.perovskiteCell({ V: 1.2, light: 1, bulkSRH: true });
+  strs(Object.keys(pvCell.contacts ?? {}), 'perovskiteCell().contacts');
+  str(kit.PEROVSKITE_SCANS.source, 'PEROVSKITE_SCANS.source');
+  for (const scan of [kit.PEROVSKITE_SCANS.full[0], kit.PEROVSKITE_SCANS.noBulkSRH[6]]) {
+    keys(scan, { rate: 1, J0: 1, rev: 1, fwd: 1, hi: 1 }, 'PEROVSKITE_SCANS.full[k]');
+    keys(scan.rev, { Pmax: 1, Voc: 1 }, 'PEROVSKITE_SCANS.full[k].rev');
+  }
+  const loop = kit.hysteresis({ t: [0, 1, 2, 3, 4], terminals: { right: { V: [1.2, 0.6, 0, 0.6, 1.2], current: [10, -200, -220, -190, 10] } } }, 2, { terminal: 'right' });
+  keys(loop, { rev: 1, fwd: 1, hi: 1, turn: 1 }, 'hysteresis()');
+  keys(loop.fwd, { Pmax: 1, Voc: 1 }, 'hysteresis().fwd');
+  num(kit.hysteresis({ t: [0, 1, 2, 3, 4], terminals: { right: { V: [1.2, 0.6, 0, 0.6, 1.2], current: [10, -200, -220, -190, 10] } } }).hi, 'hysteresis(trace).hi');
   for (const f of [driftlet.build, driftlet.layer, driftlet.combine, driftlet.alloy, driftlet.recorder, driftlet.injector, driftlet.photogeneration, driftlet.recombination]) throws(() => f({}), 'KitError', `${f.name}({})`);
 
   // --- the Fe³⁺/Fe²⁺ cell: a metal's face, a bath, a CV

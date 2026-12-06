@@ -178,6 +178,9 @@ const SPELLINGS = [
   ['kit build()', () => build()], ['kit ohmic(0.5)', () => ohmic(0.5)], ["kit ohmic({ V: 0 }, ['e-'])", () => ohmic({ V: 0 }, ['e-'])],
   ["kit bath(c, 'Cl-')", () => bath({ 'Na+': 1, 'Cl-': 1 }, 'Cl-')], ['kit combine()', () => combine()], ['kit alloy()', () => alloy()],
   ['kit recorder()', () => recorder()], ['kit injector()', () => injector()], ['kit photogeneration()', () => photogeneration()], ['kit recombination()', () => recombination()],
+  // (1.x's perovskite cell took a waveform for V; its hysteresis read 1.x's trace)
+  ['kit perovskiteCell({ V: waveform })', () => kit.perovskiteCell({ V: { t: [0, 1, 2], values: [1.2, 0, 1.2] } })],
+  ["kit hysteresis(1.x's trace, turn)", () => kit.hysteresis({ t: [0, 1, 2], voltage: [1.2, 0, 1.2], current: [-10, 220, -10] }, 1)],
   ['kit hodgkinHuxley({ inside })', () => hodgkinHuxley({ T: 300, inside: {}, outside: {} })],
   ['kit check(dev, sol)', (dev) => kit.check(dev, dev.solve())],
   ['kit polarization(dev, sol, { face }, V)', (dev) => kit.polarization(dev, dev.solve(), { face: 0 }, 0)],
@@ -287,8 +290,6 @@ const PENDING = [
   ['a reaction across a Donnan face', LATER, donnanReaction, /a reaction across a Donnan face \(phi: 'uncharged'\) is not built yet/],
   ['a face between two conductors', LATER, twoMetals, /a face between two conductors \(phi: 'uncharged'\) is planned, not built/],
   ['custom statistics', LATER, () => { const s = salt(); compile({ ...s, library: undefined, species: s.library[0].species, materials: { water: { ...s.library[0].materials.water, statistics: [{ type: 'custom', evaluate: () => 0 }] } } }); }, /extensions/],
-  // (each a stub that throws, as the retired kit pieces are, so that the import works and the call says why)
-  ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', NOT_YET, () => { for (const f of [() => kit.perovskiteCell(), () => kit.hysteresis(), () => kit.PEROVSKITE_SCANS.full]) assert.throws(f, /planned for driftlet 2\.0\.0 and not built yet/); kit.perovskiteCell(); }, /planned for driftlet 2\.0\.0 and not built yet/],
 ];
 const rows = page.split('\n').filter((l) => l.startsWith('| '));
 for (const [row, status, call, names] of PENDING) {

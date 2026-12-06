@@ -7,16 +7,6 @@ import * as kit from '../src2/kit.js';
 
 const kitError = (fn, re) => assert.throws(fn, (e) => { assert.equal(e.name, 'KitError', e.message); assert.match(e.message, re); return true; });
 
-test('the kit\'s 1.x perovskite cell imports, and each name throws a KitError saying it is planned, not built (an import of a missing name was a module SyntaxError)', async () => {
-  const { perovskiteCell, hysteresis, PEROVSKITE_SCANS } = await import('../src2/kit.js');
-  kitError(() => perovskiteCell({ V: 1.2 }), /^perovskiteCell\(\) is planned for driftlet 2\.0\.0 and not built yet/);
-  kitError(() => hysteresis([], 0), /^hysteresis\(\) is planned for driftlet 2\.0\.0 and not built yet/);
-  kitError(() => PEROVSKITE_SCANS.full, /^PEROVSKITE_SCANS is planned for driftlet 2\.0\.0 and not built yet/);
-  // (inspecting the kit's namespace doesn't trip it: only a named read throws)
-  assert.doesNotThrow(() => String(Object.keys(kit)));
-  assert.equal(typeof (await import('node:util')).inspect(kit), 'string');
-});
-
 test('the kit\'s electrodes are in the device\'s grammar with their solids\' and gas\'s μ: half(SHE.equation, SHE.fixed) is SHE, and a zero charge reads vs: { ...AgAgCl, at } as the hand-written couple', async () => {
   const { compile } = await import('../src2/index.js');
   const { aqueous, metal, ohmic, bath, half, level, AgAgCl, SHE } = kit;
