@@ -95,9 +95,28 @@ export function channelChange(c, before, x, acc, dxs) {
   return c.law.change(c.params, dx, before.ws.rate[c.index], x.ws.rate[c.index]);
 }
 
+// The stores booked on any of rows, in L.stores' order (each row's, indexed once per layout): a sweep of
+// every store per closed cluster was O(n²) where each node is one, a strictly neutral electrolyte's
+// (membrane's carry, 2.0/speed-a)
+const storesByRow = new WeakMap();
+function storesOn(L, rows) {
+  let byRow = storesByRow.get(L);
+  if (!byRow) {
+    byRow = new Map();
+    for (const st of L.stores) { if (!byRow.has(st.row)) byRow.set(st.row, []); byRow.get(st.row).push(st); }
+    storesByRow.set(L, byRow);
+  }
+  const out = [];
+  for (const r of new Set(rows)) for (const st of byRow.get(r) ?? []) out.push(st);
+  return out.sort((x, y) => x.index - y.index);
+}
+
 // The step equation's symbolic part, a function of the model alone: row kinds, the terminals' rows,
 // the closed clusters, and each form of the step's J with its compiled operator plan.
+// (each symbolic part built: a work counter, as assemble.js's and operator.js's are)
+export const symbolicWork = { built: 0 };
 function symbolicPart(model) {
+  symbolicWork.built++;
   const L = model.layout, { n, stencils: S } = L;
   // (a terminal's row, where its voltage is an unknown, is a rate row with storage, as a balance; so
   // is a state's, a gate's)
@@ -152,12 +171,12 @@ function symbolicPart(model) {
     frees,
     counts,
   }).filter(({ charge, sources }) => {
-    const inside = new Set(charge), rows = new Set(sources.map(([r]) => r));
-    return L.stores.every((st) => !rows.has(st.row) || st.charge === 0 || inside.has(st.gauss));
+    const inside = new Set(charge);
+    return storesOn(L, sources.map(([r]) => r)).every((st) => st.charge === 0 || inside.has(st.gauss));
   }).map((c) => {
     const plates = [...plateSlots].filter(([, ts]) => c.sources.some(([r]) => r === ts)).map(([t]) => t);
     return { ...c, row: plates.length ? plateSlots.get(plates[0]) : c.row, plates,
-      stores: L.stores.filter((st) => c.sources.some(([r]) => r === st.row) && st.charge !== 0) };
+      stores: storesOn(L, c.sources.map(([r]) => r)).filter((st) => st.charge !== 0) };
   });
   // each form of the step's J: its stencils, which compiled stencil each copies (and whether a
   // continuity copy, read without h), whether each is continuity's (h), its plan and its bounds
@@ -184,11 +203,11 @@ function symbolicPart(model) {
   const gaussForm = stencilForm(S.J, null, null);
   let continuityForm = null;
   if (clusters.length) {
-    const list = [], source = [], copy = [], into = new Map();
+    const list = [], source = [], copy = [], into = new Map(), clusterRows = new Set(clusters.map((c) => c.row));
     for (const c of clusters) for (const [r, z] of c.sources) { if (!into.has(r)) into.set(r, []); into.get(r).push([c.row, z]); }
     S.J.forEach((term, j) => {
       const { slots, weights } = term.scatter, keep = [];
-      for (let k = 0; k < slots.length; k++) if (!clusters.some((c) => c.row === slots[k])) keep.push(k);
+      for (let k = 0; k < slots.length; k++) if (!clusterRows.has(slots[k])) keep.push(k);
       if (keep.length) {
         list.push(keep.length === slots.length ? term : { ...term, scatter: form(keep.map((k) => slots[k]), keep.map((k) => weights[k])) });
         source.push(j); copy.push(0);
@@ -255,8 +274,8 @@ function symbolicPart(model) {
       frees: (st) => st.terminal >= 0 || ((st.row < 0 || st.row >= n) && st.inputs.length > 0),
       counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < n,
     }).filter(({ charge, sources }) => {
-      const inside = new Set(charge), rs = new Set(sources.map(([r]) => r));
-      return L.stores.every((st) => !rs.has(st.row) || st.charge === 0 || inside.has(st.gauss));
+      const inside = new Set(charge);
+      return storesOn(L, sources.map(([r]) => r)).every((st) => st.charge === 0 || inside.has(st.gauss));
     });
     // (a cluster whose continuity row would read a node beyond its row's neighbours is left out, and
     // named: the Fe cell's electrolyte between its two metals, whose continuity is the current through
@@ -264,14 +283,22 @@ function symbolicPart(model) {
     // block-tridiagonal frame; its K at h = 0 stays singular there, and the reading says so where a
     // weight needs it)
     // (each J stencil's copy onto its row, as below: an internal flux's cancels, z·w − z·w, and is none)
+    // (a stencil whose scatter misses every source copies nothing: only those that meet one are read,
+    // each found by its scatter's rows, once per reading; a sweep of every stencil per cluster was O(n²))
+    const termsOn = new Map();
+    S.J.forEach((term, j) => { for (const r of term.scatter.slots) { if (!termsOn.has(r)) termsOn.set(r, []); termsOn.get(r).push(j); } });
     const reaches = (g, sources) => {
       const bg = L.block[g], z = new Map(sources);
       if (bg < 0) return true;
-      return S.J.every((term) => {
+      const meet = new Set();
+      for (const [r] of sources) for (const j of termsOn.get(r) ?? []) meet.add(j);
+      for (const j of meet) {
+        const term = S.J[j];
         let w = 0;
         term.scatter.slots.forEach((r, k) => { if (z.has(r)) w += z.get(r) * term.scatter.weights[k]; });
-        return w === 0 || term.form.slots.every((q) => L.block[q] < 0 || Math.abs(L.block[q] - bg) <= 1);
-      });
+        if (!(w === 0 || term.form.slots.every((q) => L.block[q] < 0 || Math.abs(L.block[q] - bg) <= 1))) return false;
+      }
+      return true;
     };
     // (its continuity on the first of its Gauss rows, its last first, whose copies stay in the frame:
     // a gate's window ends where the ungated electrolyte's flux enters, at its first node)
