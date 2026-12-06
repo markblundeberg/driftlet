@@ -218,7 +218,7 @@ const times = [...[1e-5, 1e-4, 1e-3, 0.01, 0.1, 1, 10].map((t) => 1e-6 + t), ...
 const discharge = (dev, from, t, R, budgetMs) =>
   dev.advance({ from, to: t, V: { right: zincV }, R: { right: R }, promise: false, budgetMs, record: { times: times.filter((tk) => tk > from.time && tk <= t) } });
 
-// (All above runs without a page: test2/demos.test.js checks the numbers the page gives.)
+// (All above runs without a page: test2/demos-cells.test.js checks the numbers the page gives.)
 
 const sep = document.getElementById('sep');
 fromQuery(sep);

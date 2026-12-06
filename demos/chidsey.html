@@ -220,7 +220,7 @@ function states(eta, lam, T, E) {
   return { EF, f, filled, empty, oxidation: filled.map((v, k) => v * (1 - f[k])), reduction: empty.map((v, k) => v * f[k]) };
 }
 
-// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
+// (All above runs without a page: test2/demos-kinetics.test.js checks this theory against the simulation.)
 
 const etaIn = document.getElementById('eta'), TIn = document.getElementById('T'), lamIn = document.getElementById('lam');
 for (const el of [etaIn, TIn, lamIn]) fromQuery(el);

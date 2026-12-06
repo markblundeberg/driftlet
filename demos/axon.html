@@ -288,7 +288,7 @@ function hhODE(p, { t0, V, m, h, n }, tEnd, dt = 2e-6, outside = OUT) {
 // the settling before the first pulse: the outside chosen's (start() sets it)
 let SETTLE = SPACES.open.settle;
 
-// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
+// (All above runs without a page: test2/demos-neuro.test.js checks this theory against the simulation.)
 
 const els = Object.fromEntries(['I', 'period', 'temp', 'na', 'k', 'space', 'pace'].map((id) => [id, document.getElementById(id)]));
 for (const el of Object.values(els)) fromQuery(el);

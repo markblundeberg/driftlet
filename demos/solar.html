@@ -235,7 +235,7 @@ function budget(r, nm, light) {
     density: { electrons: transport('e-')?.density ?? zero, holes: transport('h+')?.density ?? zero, recombination: recombination?.density ?? zero },
   };
 }
-// (All above runs without a page: test2/demos.test.js checks it against the theory.)
+// (All above runs without a page: test2/demos-semis.test.js checks it against the theory.)
 
 const V = document.getElementById('V'), lambda = document.getElementById('lambda'), light = document.getElementById('G'), life = document.getElementById('tau');
 const zoom = document.getElementById('zoom');
