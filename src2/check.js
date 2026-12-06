@@ -422,8 +422,11 @@ function power(model, state) {
 function fineGrid(def, spec) {
   const out = {};
   def.regions.forEach((reg, r) => {
-    const sr = spec.regions[r];
-    if (spec.materials[sr.material]?.conductor) return;
+    // (a wire, one cell, has no grid to refine; a host's inserted species diffuse on its grid, which
+    // was skipped with the wires: '58 → 58 nodes … ok' on the battery template, a grid compared with
+    // itself, the fable-landing F8)
+    const sr = spec.regions[r], mat = spec.materials[sr.material];
+    if (mat?.conductor && !mat.inserted) return;
     const defined = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined));
     const g = { ...defined(def.grid), ...defined(reg.grid) };
     if (!gridGiven(def.grid) && !gridGiven(reg.grid)) Object.assign(g, defaultSpacing(reg.length));
@@ -563,6 +566,8 @@ function gridCheck(owner, r, sol, book, tol) {
   }
   const worst = diffs.reduce((w, d) => (d.rel > (w?.rel ?? -1) ? d : w), null);
   const nodes = [sol.x.length, fineSol.x.length];
+  // (a grid no finer than this one checks nothing: said, not passed)
+  if (!(nodes[1] > nodes[0])) return { name: 'grid', ok: null, summary: `the grid twice as fine has no more nodes than this one (${nodes[0]} → ${nodes[1]}): the grid is unchecked`, details: { diffs, nodes, grids: regions } };
   if (!worst) return { name: 'grid', ok: null, summary: 'nothing to compare (no current, flux, charge or floating voltage above round-off): the grid is unchecked', details: { diffs, nodes, grids: regions } };
   const ok = worst.rel <= tol;
   return {
