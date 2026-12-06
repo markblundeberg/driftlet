@@ -749,7 +749,7 @@ const dev = compile({
   grid: { hmin: units.nm(1), hmax: units.um(1) },
 });
 const d = dissipation(dev.solve()), W = (p) => p.toFixed(1);
-console.log(d.input.map((x) => `${x.work} ${W(x.power)}`).join(', ')); // => light: light 'sun' 145.9
+console.log(d.input.map((x) => `${x.work} ${W(x.power)}`).join(', ')); // => light 'sun' 145.9
 console.log(d.out.map((x) => `${x.terminal} ${W(x.power)}`).join(', ')); // => left 0.0, right 89.8
 console.log(`${W(d.total)} ${d.unit}`); // => 56.1 W/m²
 console.log(d.parts.map((p) => `${p.label} ${W(p.power)}`).join(' · ')); // => h⁺ transport in 'emitter' 4.1, e⁻ transport in 'base' 31.2, e- + h+ = 0 in 'base' 20.5

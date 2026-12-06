@@ -173,41 +173,55 @@ plausible devices in six families, case k the same draws as 1.x's stress case k:
 
 Each device goes through what a user would do with it: a cold solve at no bias and at a bias; the
 same device on a grid twice as fine and with its species listed in reverse; a warm sweep to that
-bias; open circuit where it's lit or its electrodes differ, a current drive (a fraction of what
-passes at 1 V), a MOS capacitor's back contact moved under its biased gate; a transient after a
-step; and the impedance about equilibrium, from 1 µHz to 1 GHz. Every result is judged by a second
-route, never by its own say-so: `check(r)`; levels flat with no current at equilibrium; warm and
-cold solves agreeing; the current driven being the one passed; the impedance passive (to 1e-3 of
+bias; a cold solve behind a series resistance, from the same source, at 1e-3, 1 and 1e3 times the
+device's own resistance there (and, across a cell biased from its open circuit, a load to 0 V at
+1e3 times it); open circuit where it's lit or its electrodes differ, a current drive (a fraction
+of what passes at 1 V), a MOS capacitor's back contact moved under its biased gate; a transient
+after a step; and the impedance about equilibrium, from 1 µHz to 1 GHz. Every result is judged by
+a second route, never by its own say-so: `check(r)`; levels flat with no current at equilibrium;
+warm and cold solves agreeing; Ohm's law on the resistor, and the device held at the voltage it
+reached behind it passing the same currents; the current driven being the one passed; the
+impedance passive (to 1e-3 of
 |Z|) and a MOS capacitance never above its oxide's; and the four drivers against each other at
 the biased state (below). Each case is seeded from its family and index, so any failure reruns
 alone (`npm run stress2 -- semi 4`).
 
-At CI's 40 cases a family (bench2/stress.json, saved on 3 December on Node 22; the run takes
-about 4½ minutes on two workers), 1,942 of 1,997 scenarios pass:
+At CI's 40 cases a family (bench2/stress.json, saved on 6 December on Node 24 and checked on Node
+22; the run takes about 4 minutes on two workers), 2,615 of 2,662 scenarios pass:
 
-| Family | Cold at 0 V | Cold at bias | Grid (1%) | Species reversed | Warm sweep | Open circuit, current or back contact | Transient | Impedance | Drivers agree |
-|---|---|---|---|---|---|---|---|---|---|
-| Semiconductor stacks | 40/40 | 40/40 | 37/40 | 40/40 | 40/40 | 11/11 | 40/40 | 29/29 | 80/80 |
-| MOS capacitors | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 80/80 |
-| Electrolyte cells | 39/39 | 39/39 | 38/39 | 39/39 | 39/39 | 7/8 | 39/39 | 29/29 | 86/86 |
-| Electrodes | 28/33 | 28/33 | 18/28 | 28/28 | 28/33 | 28/43 | 28/33 | 28/33 | 81/81 |
-| Reacting solutions | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 15/15 | 40/40 |  | 120/120 |
-| Liquid junctions | 40/40 |  |  |  |  |  | 40/40 |  | 80/80 |
+| Family | Cold at 0 V | Cold at bias | Grid (1%) | Species reversed | Warm sweep | Behind R | Open circuit, current or back contact | Transient | Impedance | Drivers agree |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Semiconductor stacks | 40/40 | 40/40 | 37/40 | 40/40 | 40/40 | 120/120 | 11/11 | 40/40 | 29/29 | 80/80 |
+| MOS capacitors | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 120/120 | 40/40 | 40/40 | 40/40 | 80/80 |
+| Electrolyte cells | 40/40 | 40/40 | 39/40 | 40/40 | 40/40 | 124/128 | 8/8 | 40/40 | 30/30 | 88/88 |
+| Electrodes | 37/37 | 37/37 | 24/37 | 37/37 | 37/37 | 117/118 | 36/47 | 37/37 | 37/37 | 104/104 |
+| Reacting solutions | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 91/105 | 15/15 | 40/40 |  | 120/120 |
+| Liquid junctions | 40/40 |  |  |  |  |  |  | 40/40 |  | 80/80 |
 
 (A case whose open circuit fails goes no further, so a family can count under 40; impedance only
-where there's an equilibrium to linearise about. 167 of the passes are unsure, a check with nothing
-to decide: a mode the terminal can't see, a grid change under its floor.) Every failure is a
+where there's an equilibrium to linearise about; no resistance where the far end is sealed, the
+left then the only terminal anything passes. 151 of the passes are unsure, a check with nothing to
+decide: a mode the terminal can't see, a grid change under its floor.) Every failure but one is a
 refusal that says why, or the grid check finding a result off by more than 1%:
 
-- **14 grid checks**: on a grid twice as fine, a current or a charge moves by 1–32% (3 stacks, 1
-  cell, 10 electrodes). The result was right for its grid, and its grid too coarse; `check(r)` is
+- **17 grid checks**: on a grid twice as fine, a current or a charge moves by 1–32% (3 stacks, 1
+  cell, 13 electrodes). The result was right for its grid, and its grid too coarse; `check(r)` is
   how you find that.
-- **10 electrode devices** are refused somewhere because a face's analytic diffuse layer needs an
-  edge cell wider than its exclusion at the state reached (5 from cold, 3 at a biased state, 2 at
-  open circuit): 2.0 states that mesh condition and refuses a grid that breaks it, where 1.x
-  answered on these grids. The refusal names the face, the width it has and the width it needs.
-- **6 open circuits**: a Newton stall in a cell and in four electrode devices, and a singular
-  system in one.
+- **8 electrode devices** are refused on the sweep to ±1 V that finds a current drive's limit: in 6
+  a face's analytic diffuse layer needs an edge cell wider than its exclusion at the state reached
+  (2.0 states that mesh condition and refuses a grid that breaks it, where 1.x answered on these
+  grids; the refusal names the face, the width it has and the width it needs), in 2 the layer
+  reaches across the bulk left at a depleted edge.
+- **3 open circuits**: a Newton stall in three electrode devices.
+- **18 solves behind a resistance**: a Newton stall in 3 cells (13 at 1 and 1e3 times its own
+  resistance, 26 and 28 at 1e3), and 14 of the 15 loads to 0 V across a reacting solution's K⁺
+  electrode, whose open circuit is near −4.5 V (a lost-digits or singular linear solve at the cold
+  start, or a Newton stall), where the device held at that open circuit solves cold and so does the
+  open circuit itself: the cold start behind R from a source volts away.
+- **One ledger**: electrode 13 behind 1e3 times its resistance reports ok with its species' ledgers
+  closing to 1.1e-4 of a current of 1e-10 A/m², under `check(r)`'s bar; its current is the one
+  the device held at the same voltage passes, to 2e-11, and the same drive solved warm closes to
+  2e-10.
 
 1.x's stress test ran 500 cases a family (16,379 of 16,381 passing); 2.0's hasn't been run at that
 size. Its CI runs `npm run stress2 -- --check`: any scenario failing that passes in the summary
@@ -230,7 +244,7 @@ record broken on purpose.
 state: the DC admittance from `impedance` against fresh solves and against `branch`'s slope; the
 leading mode's rate from `stability` against `advance` carrying a kick along it, projected with
 the mode's left vector; and the conserved amounts held along `branch` and `advance`. It runs on
-the suite's devices (test2/consistency.test.js) and, in stress2, at every biased state: 527 of 527
+the suite's devices (test2/consistency.test.js) and, in stress2, at every biased state: 552 of 552
 scenarios agree.
 
 ## Measured cost: bench2
@@ -250,15 +264,15 @@ These are measured on 2.0, each with how.
 
 - **A grid too coarse for an analytic diffuse layer is refused.** The edge cell beside a face's
   layer must be wider than the layer's exclusion, about λ_D(1 − sech(zs/2)) at a drop s in thermal
-  units; at 10 mM and 135 mV a 5 nm edge cell is refused. In stress2 it refuses 10 of 40 electrode
-  devices somewhere. The message names the face and the width needed: give the region a larger
+  units; at 10 mM and 135 mV a 5 nm edge cell is refused. In stress2 it refuses 6 of 37 electrode
+  devices on the way to a current drive's limit. The message names the face and the width needed: give the region a larger
   `hmin` there.
 - **A grid too coarse elsewhere** gives a result right for its grid. A resolved double layer on
   cells wider than its 1% law is warned (`grid.debye`), a pn junction on 100 nm cells too (its
   current 2–4% off: test2/grid-layers.test.js); `check(r)`'s grid item measures the rest. 14 of
-  stress2's 187 grid checks move by more than 1%.
-- **A cold solve can stall where a warm start converges.** In stress2, 6 of 44 open circuits fail
-  cold, by a Newton stall or a singular system. What to try: a warm start from an easier device
+  stress2's 197 grid checks move by more than 1%.
+- **A cold solve can stall where a warm start converges.** In stress2, 3 of 44 open circuits fail
+  cold, by a Newton stall. What to try: a warm start from an easier device
   (solve it, `dev.edit` the change, `carry` the state). (The squid membrane of [against
   experiment](experiments.md#the-resting-potential-of-the-squid-axon) read by Cl⁻ stalled where
   read by φ it converged, its face's planes started at 0 against a bulk at −57.5 RT; the cold start
@@ -281,8 +295,9 @@ These are measured on 2.0, each with how.
   couldn't be bounded warns (`solve.unbounded`); a transient state past its promise warns
   (`advance.state-error`); `stability` answers `undecided` where it can't decide; each impedance
   point carries its own `ok` and `roundoff`. In stress2 at CI's size, every result reported ok
-  passed `check(r)`'s ledgers and second law and the invariants above; the 14 grid checks are the
-  only failures among them.
+  passed `check(r)`'s second law and the invariants above, and all but one its ledgers (an
+  electrode behind a resistance, closing to 1.1e-4 of a 1e-10 A/m² current, its answer the held
+  device's); the 17 grid checks are the other failures among them.
 - What driftlet doesn't model at all (more than one dimension, cross-diffusion, heat, optics,
   field-dependent mobility, impact ionisation, tunnelling, ballistic transport) is in the
   [README](../README.md#what-it-doesnt-do), and open numerical work in the [roadmap](../ROADMAP.md).

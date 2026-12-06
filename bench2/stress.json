@@ -36,6 +36,21 @@
       "of": 40,
       "unsure": 0
     },
+    "semi: behind R ×1e-3": {
+      "ok": 40,
+      "of": 40,
+      "unsure": 0
+    },
+    "semi: behind R ×1": {
+      "ok": 40,
+      "of": 40,
+      "unsure": 0
+    },
+    "semi: behind R ×1e3": {
+      "ok": 40,
+      "of": 40,
+      "unsure": 0
+    },
     "semi: transient": {
       "ok": 40,
       "of": 40,
@@ -82,6 +97,21 @@
       "unsure": 27
     },
     "mos: warm sweep": {
+      "ok": 40,
+      "of": 40,
+      "unsure": 0
+    },
+    "mos: behind R ×1e-3": {
+      "ok": 40,
+      "of": 40,
+      "unsure": 0
+    },
+    "mos: behind R ×1": {
+      "ok": 40,
+      "of": 40,
+      "unsure": 0
+    },
+    "mos: behind R ×1e3": {
       "ok": 40,
       "of": 40,
       "unsure": 0
@@ -141,6 +171,26 @@
       "of": 40,
       "unsure": 0
     },
+    "cell: behind R ×1e-3": {
+      "ok": 40,
+      "of": 40,
+      "unsure": 0
+    },
+    "cell: behind R ×1": {
+      "ok": 39,
+      "of": 40,
+      "unsure": 0
+    },
+    "cell: behind R ×1e3": {
+      "ok": 37,
+      "of": 40,
+      "unsure": 0
+    },
+    "cell: behind R load to 0 V ×1e3": {
+      "ok": 8,
+      "of": 8,
+      "unsure": 0
+    },
     "cell: transient": {
       "ok": 40,
       "of": 40,
@@ -196,6 +246,21 @@
       "of": 37,
       "unsure": 0
     },
+    "echem: behind R ×1e-3": {
+      "ok": 37,
+      "of": 37,
+      "unsure": 0
+    },
+    "echem: behind R ×1": {
+      "ok": 37,
+      "of": 37,
+      "unsure": 0
+    },
+    "echem: behind R ×1e3": {
+      "ok": 36,
+      "of": 37,
+      "unsure": 0
+    },
     "echem: current-driven": {
       "ok": 29,
       "of": 37,
@@ -214,6 +279,11 @@
     "echem: open circuit": {
       "ok": 7,
       "of": 10,
+      "unsure": 0
+    },
+    "echem: behind R load to 0 V ×1e3": {
+      "ok": 7,
+      "of": 7,
       "unsure": 0
     },
     "react: open circuit": {
@@ -261,6 +331,26 @@
       "of": 40,
       "unsure": 0
     },
+    "react: behind R ×1e-3": {
+      "ok": 30,
+      "of": 30,
+      "unsure": 0
+    },
+    "react: behind R ×1": {
+      "ok": 30,
+      "of": 30,
+      "unsure": 0
+    },
+    "react: behind R ×1e3": {
+      "ok": 30,
+      "of": 30,
+      "unsure": 0
+    },
+    "react: behind R load to 0 V ×1e3": {
+      "ok": 1,
+      "of": 15,
+      "unsure": 0
+    },
     "react: transient": {
       "ok": 40,
       "of": 40,
@@ -292,6 +382,10 @@
     "semi 6 · grid: on a grid twice as fine (243 → 479 nodes), the largest change is region 'L1' charge, 1.3592e-5 → 1.4145e-5 C/m² (0.039, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "semi 23 · grid: on a grid twice as fine (138 → 273 nodes), the largest change is the left contact's charge, -0.029409 → -0.02787 C/m² (0.052, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "cell 3 · grid: on a grid twice as fine (81 → 159 nodes), the largest change is region 'cell' charge, 1.6897e-3 → 1.7144e-3 C/m² (0.014, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
+    "cell 13 · behind R ×1: not ok: Newton stalled at iteration 7: no step down to 9.8e-4 of the full one shrinks the correction (θ 1.00); worst row φ at x = 0 m (node 0, the left end of region 'cell'), residual 1.6487683219279686e-16; ",
+    "cell 13 · behind R ×1e3: not ok: Newton did not converge in 200 iterations: worst row φ at x = 0 m (node 0, the left end of region 'cell'), residual 9.668722692667296e-19 at 9.16e-1 times its tolerance; and from equilibrium: Newton d",
+    "cell 26 · behind R ×1e3: not ok: Newton stalled at iteration 16: no step down to 9.8e-4 of the full one shrinks the correction (θ 1.00); worst row the voltage of contact 'right', residual 2.1959982667350113e-16; and from equilibrium:",
+    "cell 28 · behind R ×1e3: not ok: Newton stalled at iteration 10: no step down to 9.8e-4 of the full one shrinks the correction (θ 1.00); worst row φ at x = 0.7375 nm (node 1, region 'cell'), residual 1.3963461654384079e-8; and from e",
     "echem 1 · grid: on a grid twice as fine (175 → 344 nodes), the largest change is right current, -68.36 → -76.144 A/m² (0.1, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "echem 3 · grid: on a grid twice as fine (233 → 460 nodes), the largest change is left current, -2.0686e-4 → -1.7118e-4 A/m² (0.17, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "echem 6 · grid: on a grid twice as fine (171 → 335 nodes), the largest change is e- in metal: left contact, 5.0090e-5 → 4.7602e-5 mol/(m²·s) (0.05, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
@@ -299,6 +393,7 @@
     "echem 9 · grid: on a grid twice as fine (157 → 308 nodes), the largest change is e- in metal: left contact, 1.6948e-4 → 1.4592e-4 mol/(m²·s) (0.14, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "echem 11 · grid: on a grid twice as fine (149 → 293 nodes), the largest change is face 'metal|cell' charge, 0.016469 → 0.015928 C/m² (0.033, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "echem 12 · current-driven: no steady state at 0.4 V to find the limit: face metal|cell's diffuse layer on its right side is not a stable store at this state: its edge half-cell is 9.138e-9 m, and at a diffuse drop of -158.84 mV (λ_D 3.120e-8 m) it needs more than 1.967e-",
+    "echem 13 · behind R ×1e3: balance: 4 ledgers sum to zero only to 1.1e-4: not a steady state: each species' sources and sinks, mol/(m²·s), + in or made",
     "echem 14 · open circuit: not ok: Newton stalled at iteration 17: no step down to 1.5e-20 of the full one shrinks the correction (θ 0.463); worst row the level of e- at x = 1 µm (node 1, the right end of region 'metal'), residual -1.0",
     "echem 15 · grid: on a grid twice as fine (119 → 232 nodes), the largest change is left current, -0.59751 → -0.53464 A/m² (0.11, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "echem 16 · grid: on a grid twice as fine (173 → 340 nodes), the largest change is Cu2+: Cu2+ + 2 e- = Cu(s) at face 'cell|counter', -2.9433e-5 → -2.9124e-5 mol/(m²·s) (0.01, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
@@ -315,6 +410,20 @@
     "echem 30 · current-driven: no steady state at 1.0 V to find the limit: face metal|cell's diffuse layer on its right side reaches across its bulk: λ_D 1.825e-6 m (its edge's ions at 0.0000279 mol/m³ of charge each way) against 1.887e-6 m of bulk to its region's end or the",
     "echem 33 · current-driven: no steady state at -0.8 V to find the limit: face cell|counter's diffuse layer on its left side is not a stable store at this state: its edge half-cell is 1.044e-7 m, and at a diffuse drop of -30.33 mV (λ_D 5.335e-7 m) it needs more than 1.230e-",
     "echem 36 · grid: on a grid twice as fine (178 → 349 nodes), the largest change is right current, -0.087266 → -0.083315 A/m² (0.045, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
-    "echem 39 · open circuit: not ok: Newton stalled at iteration 17: no step down to 1.1e-36 of the full one shrinks the correction (θ 1.77); worst row the level of e- at x = 1 µm (node 1, the right end of region 'metal'), residual -1.59"
+    "echem 39 · open circuit: not ok: Newton stalled at iteration 17: no step down to 1.1e-36 of the full one shrinks the correction (θ 1.77); worst row the level of e- at x = 1 µm (node 1, the right end of region 'metal'), residual -1.59",
+    "react 0 · behind R load to 0 V ×1e3: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 2 steps, backward error 1.00e+0, 218.0 digits lost)",
+    "react 3 · behind R load to 0 V ×1e3: not ok: the Newton system could not be solved at iteration 0: the operator's border, the unknowns solved together after the blocks, is singular: 4 conserved amounts (the amount of M+ held in region 'r0' and w",
+    "react 5 · behind R load to 0 V ×1e3: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 0 steps, backward error 1.00e+0, 69.9 digits lost)",
+    "react 9 · behind R load to 0 V ×1e3: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 2 steps, backward error 1.00e+0, Infinity digits lost)",
+    "react 10 · behind R load to 0 V ×1e3: not ok: Newton stalled at iteration 8: no step down to 4.7e-20 of the full one shrinks the correction (θ 1.00); worst row law 3 (stretch of the level of A- at x = 57.97 µm (node 54, region 'r2')), residual -0",
+    "react 17 · behind R load to 0 V ×1e3: not ok: Newton stalled at iteration 7: no step down to 4.8e-26 of the full one shrinks the correction (θ 1.00); worst row law 2 (stretch of the level of M+ at x = 35.04 µm (node 32, region 'r1')), residual -0",
+    "react 19 · behind R load to 0 V ×1e3: not ok: Newton stalled at iteration 7: no step down to 1.4e-41 of the full one shrinks the correction (θ 1.00); worst row the level of A- at x = 47.05 µm (node 34, region 'r1'), residual 2.9623670652524474e+3",
+    "react 22 · behind R load to 0 V ×1e3: not ok: the Newton system could not be solved at iteration 1: the linear solve did not converge at rtol 1e-8 (stalled after 3 steps, backward error 5.91e-1, Infinity digits lost). The cold start put 'M+' at a",
+    "react 23 · behind R load to 0 V ×1e3: not ok: Newton stalled at iteration 20: no step down to 3.8e-22 of the full one shrinks the correction (θ 1.00); worst row the level of A- at x = 0 m (node 0, the left end of region 'r0'), residual -1.2957007",
+    "react 24 · behind R load to 0 V ×1e3: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 3 steps, backward error 1.00e+0, 77.0 digits lost). The cold start put 'M+' at a rea",
+    "react 27 · behind R load to 0 V ×1e3: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 4 steps, backward error 1.00e+0, 189.3 digits lost)",
+    "react 31 · behind R load to 0 V ×1e3: not ok: the Newton system could not be solved at iteration 1: the linear solve did not converge at rtol 1e-8 (stalled after 3 steps, backward error 3.09e-1, 289.3 digits lost)",
+    "react 33 · behind R load to 0 V ×1e3: not ok: the Newton system could not be solved at iteration 0: the operator's border, the unknowns solved together after the blocks, is singular: 4 conserved amounts (the amount of Na+ held in region 'r1' and ",
+    "react 35 · behind R load to 0 V ×1e3: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 7 steps, backward error 1.00e+0, 164.8 digits lost). The cold start put 'M+' at a re"
   ]
 }
