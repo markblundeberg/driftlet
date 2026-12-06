@@ -694,13 +694,19 @@ It returns, in W/m² of device (W per metre for a cylinder, W for a sphere or a 
 profile; `unit` says which):
 
 - `total`: the power dissipated, the same number as check's.
-- `input` (`{ work, power }`: a light's, a pump's, a chemostat's) and `out` (`{ terminal, power }`),
-  `ties` and `residual`, as the power item names them. `input = total + ties + Σ out + residual`, and
-  in a steady state the residual is round-off. `out` is the power *leaving* at each terminal, −I·V
-  with I into the device: positive where a solar cell delivers, negative where a terminal drives the
-  device. So an electrical drive (a diode, a battery charging, an electrolysis) appears as negative
-  `out`, never in `input`, which is empty there: the power it brings in is −Σ out. Each terminal's
-  `out` depends on where 0 V is; their sum doesn't.
+- `input` (`{ work, power }`: a light's, a pump's, a chemostat's) and `out` (`{ terminal, power,
+  electrical, chemical }`), `ties` and `residual`, as the power item names them. `input = total +
+  ties + Σ out + residual`, and in a steady state the residual is round-off. `out` is the free energy
+  *leaving* at each terminal, what its species carry out at their levels: positive where a solar
+  cell delivers, negative where a terminal drives the device. It is two parts. `electrical` is −I·V,
+  with I into the device and V the terminal's reading (a metal's electrons, a bath's reference
+  electrode or φ): what a source between the wires supplies or takes. `chemical` is the rest, the
+  free energy a bath's ions bring in or take away beyond that (0, to rounding, at a contact that
+  holds electrons and holes). So an electrical drive (a diode, a battery charging, an electrolysis)
+  appears as negative `electrical`, never in `input`, which is empty there: the power it brings in
+  is −Σ electrical. Each terminal's `electrical` depends on where 0 V is, and each `chemical` on the
+  μ° table; their sums don't. Between two baths a membrane clamped at −70 mV with no pump dissipates
+  2.46 mW/m²: the clamp supplies 0.28 (−Σ electrical) and the baths' mixing the rest (−Σ chemical).
 - `parts`: one per mechanism and place, `{ label, mechanism, power, … }`. A `transport` part is one
   species' drift and diffusion in a region (`species`, `region`), a metal's conduction included; a
   `reaction` part is a reaction by its `equation`, in a region, at an `interface` or in a `port`;

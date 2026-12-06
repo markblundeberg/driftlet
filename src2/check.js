@@ -64,6 +64,7 @@ import { stateModel } from './carry.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { solution } from './readout.js';
 import { ledger as powerLedger } from './probe.js';
+import { terminalWork } from './dissipation.js';
 import { stateFacts } from './facts.js';
 import { unitWarnings } from './unit-warnings.js';
 import { FARADAY } from './constants.js';
@@ -408,7 +409,10 @@ function power(model, state) {
   const rel = Math.abs(b.residual) / Math.max(size, floor);
   const ok = rel <= 1e-6 && b.dissipation >= -floor;
   const named = (work) => work.replace(/^light: (light '.*')$/, '$1');
-  const parts = [...b.input.map((x) => [named(x.work), x.power]), ...b.out.map((x) => [`the ${x.terminal} terminal`, -x.power])].filter(([, p]) => Math.abs(p) > 1e-9 * size).map(([w, p]) => `${w} ${sig(p)}`).join(', ');
+  // (a terminal whose species carry free energy beyond −I·V, a bath's ions, says both: the electrical
+  // part is what a source between the wires supplies, the fable-landing F6)
+  const work = terminalWork(model, state, b.out), split = (x) => (Math.abs(x.chemical) > 1e-9 * size && Number.isFinite(x.electrical) ? ` (electrical ${sig(-x.electrical)}, its species' ${sig(-x.chemical)})` : '');
+  const parts = [...b.input.map((x) => [named(x.work), x.power, '']), ...work.map((x) => [`the ${x.terminal} terminal`, -x.power, split(x)])].filter(([, p]) => Math.abs(p) > 1e-9 * size).map(([w, p, more]) => `${w} ${sig(p)}${more}`).join(', ');
   return {
     name: 'power', ok,
     summary: b.dissipation < -floor

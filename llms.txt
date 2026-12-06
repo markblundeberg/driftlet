@@ -334,8 +334,11 @@ const driven = dark.solve({ from: dark.carry(oc), I: { right: Jsc } }); // a sta
 console.log(`J_sc ${Jsc.toFixed(2)} A/m², V_oc ${oc.terminals.right.V.toFixed(4)} V, dark at J_sc ${driven.terminals.right.V.toFixed(4)} V`); // => 184.71, 0.5368, 0.5371
 ```
 
-`dissipation(r)` (kit) splits where the light's power goes: delivered, lost to recombination, lost
-to carriers running down their quasi-Fermi levels. Organic cells: excitons (`makes: 'X'`) split at
+`dissipation(r)` (kit) splits where the pairs' free energy goes: delivered, lost to recombination,
+lost to carriers running down their quasi-Fermi levels. Its `input` is the free energy the light
+makes its pairs with (μ̄_e + μ̄_h each, the quasi-Fermi levels' split, which moves with the load), not
+the photons' energy: ħω − Δμ is lost as the pairs form and isn't in the book. For an efficiency,
+divide the power delivered by the light's own, P = flux·h·c·N_A/λ, never by `input`. Organic cells: excitons (`makes: 'X'`) split at
 the donor/acceptor face by `'X = h+(left) + e-(right)'`. Perovskite: `perovskiteCell()` is
 IonMonger's default cell, its J–V scans in `PEROVSKITE_SCANS`, and `hysteresis(trace)` reads yours.
 
@@ -626,7 +629,8 @@ to Donnan equilibrium, with no steady rest: start its transient cold from `c0`. 
   total }`: read `.rate`), `diffuse`, `gates`, `theta`; a metal's charge `r.electrodes['A|B'].charge`;
   a port along its window `r.ports[name]` (`nodeCurrent`, `Vm`, `gates`). `check(r).text` prints
   each species' whole ledger, usually the answer to "where does it go?", and `dissipation(r)` the
-  power's.
+  power's (each terminal's `out` is `electrical`, −I·V, plus `chemical`, what a bath's ions carry
+  beyond it: what a clamp or a supply puts in is −Σ electrical, not −Σ out).
 - **Profiles** on `r.x`: `r.c[name]`, `r.V[name]`, `r.mu[name]`, `r.phi`, `r.flux[name]` (a face's
   two sides are two nodes at one x: don't difference across it; the field is −dφ/dx within one
   material). `r.species` is `[{ name, z }]`; `r.amounts` what's conserved, `{ label, amount }`.

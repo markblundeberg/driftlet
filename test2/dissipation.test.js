@@ -336,3 +336,53 @@ test('refused, saying why: a transient, a carried state, a copy, a failed result
   const d = dissipation(r), power = check(r, { refine: false }).items.find((it) => it.name === 'power');
   assert.equal(power.details.dissipation, d.total);
 });
+
+test("each terminal's out is electrical, −I·V at its reading, plus chemical, its species' free energy beyond it: at a bath the second is no rounding, at a metal it is; their sums are μ°-free, the terms not", () => {
+  // (out at a bath is Σ −supply·μ̄ over its ions: a membrane clamped at −70 mV with no pump read
+  // 2.46 mW/m² out of the clamp where it supplies 0.28, the baths' mixing the rest; and each
+  // terminal's share moved with the μ° table: the fable-landing F6)
+  const T = 310.15, outside = { 'Na+': 145, 'K+': 5, 'Cl-': 110, 'A-': 40 }, inside = { 'Na+': 12, 'K+': 140, 'Cl-': 10, 'A-': 142 };
+  const cell = (shiftK) => {
+    const water = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T });
+    water.species.push({ name: 'A-', z: -1, cRef: 1000 });
+    water.materials.water.species['A-'] = { D: 0.5e-9, mu0: 0 };
+    water.materials.water.species['K+'].mu0 += shiftK; // (on both sides: no physics moves)
+    return compile({
+      T, library: [water],
+      regions: [{ name: 'outside', material: 'water', length: 1e-6, c0: outside }, { name: 'cytoplasm', material: 'water', length: 1e-6, c0: inside }],
+      interfaces: { 'outside|cytoplasm': { capacitance: { C: 0.01 }, diffuse: { epsr: 74 }, species: { 'K+': { type: 'permeability', P: 1e-8 }, 'Na+': { type: 'permeability', P: 0.04e-8 }, 'Cl-': { type: 'permeability', P: 0.45e-8 }, 'A-': 'blocked' } } },
+      contacts: { left: bath(outside, { reference: 'phi', V: 0 }), right: bath(inside, { reference: 'phi', V: -0.07 }) },
+      grid: { hmin: 50e-9, hmax: 200e-9 },
+    }).solve();
+  };
+  const sums = (d) => ({ electrical: d.out.reduce((a, o) => a + o.electrical, 0), chemical: d.out.reduce((a, o) => a + o.chemical, 0) });
+  const r = cell(0), d = dissipation(r), r2 = cell(1e4), d2 = dissipation(r2);
+  assert.ok(r.ok && r2.ok);
+  for (const o of d.out) {
+    const t = r.terminals[o.terminal];
+    close(o.electrical, -t.current * t.V, 1e-14, `${o.terminal}: −I·V`);
+    close(o.electrical + o.chemical, o.power, 1e-14, `${o.terminal}: the parts sum to out`);
+    // (by hand: out is Σ −supply·μ̄ over its ions at the bath's node)
+    const g = o.terminal === 'left' ? 0 : r.x.length - 1;
+    close(o.power, Object.entries(t.supply).reduce((p, [s, q]) => p - q * r.mu[s][g], 0), 1e-12, `${o.terminal}: Σ −supply·μ̄`);
+  }
+  const s = sums(d), s2 = sums(d2);
+  // the clamp supplies −Σ I·V; the baths the rest of what's dissipated
+  close(-s.electrical, r.terminals.left.current * r.terminals.left.V + r.terminals.right.current * r.terminals.right.V, 1e-14, 'the clamp');
+  assert.ok(-s.electrical > 0 && -s.chemical > 5 * -s.electrical, `the clamp ${-s.electrical} W/m², the baths ${-s.chemical}`);
+  close(-(s.electrical + s.chemical), d.total, 1e-12, 'what comes in is dissipated (no input)');
+  close(s2.electrical, s.electrical, 1e-12, 'Σ electrical across a μ° shift');
+  close(s2.chemical, s.chemical, 1e-9, 'Σ chemical across a μ° shift');
+  const right = (x) => x.out.find((o) => o.terminal === 'right');
+  assert.ok(rel(right(d2).chemical, right(d).chemical) > 1e-3, `a terminal's chemical share moves with μ°: ${right(d).chemical} → ${right(d2).chemical}`);
+  assert.match(check(r).text, /the right terminal [-0-9.e+]+ \(electrical [-0-9.e+]+, its species' [-0-9.e+]+\)/);
+  // a pn diode forward between metals' contacts: all electrical, its chemical rounding
+  const diode = compile({
+    T: 300, library: [semiconductor('Si')],
+    regions: [{ name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e17) }, { name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }],
+    contacts: { left: ohmic({ V: 0.5 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  }).solve();
+  const dd = dissipation(diode);
+  for (const o of dd.out) assert.ok(Math.abs(o.chemical) <= 1e-9 * Math.abs(dd.total), `${o.terminal}: chemical ${o.chemical} of ${dd.total}`);
+  assert.doesNotMatch(check(diode).text, /electrical/);
+});
