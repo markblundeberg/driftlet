@@ -108,3 +108,20 @@ test('no list a device\'s size spreads into a call\'s arguments (Math.max/min/hy
   assert.deepEqual(found, [], 'a spread into a call\'s arguments over a list that can grow with the grid: write it as a loop (or list it here, with its bound)');
   assert.deepEqual(bounded.filter((e) => !seen.has(e)).map(([file, snippet]) => `${file}: ${snippet}`), [], 'listed as bounded but no longer there: drop it from the list');
 });
+
+test('an input\'s constant written in place after compile tells the assembly, whose copy it reads (inputConstantsChanged)', async () => {
+  // (assemble.js keeps the inputs' constants in a typed array per layout, read at every evaluation:
+  // a write to x.constant that doesn't call inputConstantsChanged leaves every evaluation after it on
+  // the old value, silently. layout.js builds the inputs, before any kernel; steady.js's charge
+  // homotopy is the one writer after compile. A new writer goes through inputConstantsChanged, on the
+  // same line, or this fails.)
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../src2/', import.meta.url), found = [];
+  for (const f of [...readdirSync(dir).filter((f) => f.endsWith('.js')), ...readdirSync(new URL('kernels/', dir)).map((f) => `kernels/${f}`)]) {
+    if (f === 'layout.js') continue;
+    readFileSync(new URL(f, dir), 'utf8').split('\n').forEach((line, k) => {
+      if (/\.constant\s*([-+*/]?=)(?!=)/.test(line) && !/inputConstantsChanged\(/.test(line) && !/K\.constant\[i\] = K\.input\[i\]\.constant/.test(line)) found.push(`${f}:${k + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(found, [], 'an input\'s constant written without inputConstantsChanged(model) on the same line');
+});

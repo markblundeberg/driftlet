@@ -115,7 +115,7 @@ import { optionsProblem } from './options.js';
 import { atCall } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
-import { evaluate, workspace, EVALUATED, affine, forgetEvaluations, rememberEvaluation } from './assemble.js';
+import { evaluate, workspace, EVALUATED, affine, forgetEvaluations, rememberEvaluation, inputConstantsChanged } from './assemble.js';
 import { isDrawn, drawReport } from './draw.js';
 import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
@@ -1637,8 +1637,9 @@ function chargeHomotopy(model, state, controls, options) {
     for (const x of st.inputs) if (x.constant !== 0) offsets.push([x, x.constant]);
   }
   if (!offsets.length) return null;
-  // (an evaluation remembered at one λ is no other's: assemble.js rememberEvaluation)
-  const set = (lambda) => { forgetEvaluations(model); for (const [x, c] of offsets) x.constant = lambda === 1 ? c : lambda * c; };
+  // (an evaluation remembered at one λ is no other's: assemble.js rememberEvaluation; and the assembly's
+  // copy of the inputs' constants follows them, inputConstantsChanged)
+  const set = (lambda) => { forgetEvaluations(model); for (const [x, c] of offsets) x.constant = lambda === 1 ? c : lambda * c; inputConstantsChanged(model); };
   let stages = 0;
   try {
     set(0);

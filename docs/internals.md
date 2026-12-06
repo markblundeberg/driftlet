@@ -1061,7 +1061,9 @@ past 40 RT of motion since the promise began to $`1/40`$ of its largest excursio
 carried in `state.carried.excursion` (and mapped by `carry()` as the error is). A motion is measured
 against the terminals driven by a voltage, held or a source behind a series R (that one against its terminal's $`\hat V`$, which tracks the source to $`IR`$ and moves with the device through a jump; a level's against $`z`$ times their $`\hat V`$, as the electrical
 gauge moves them), the least over them, so which end is grounded doesn't decide which potentials are
-loose; and the largest excursion is a peak hold, which only a new start (a solve's state) brings down,
+loose (kept by class of reference, `src2/excursion.js`: terminals whose voltage moved alike at every sample
+since the promise began share one column, so a device with many ports held at one voltage pays rows × classes
+a step, not rows × terminals, for the same numbers); and the largest excursion is a peak hold, which only a new start (a solve's state) brings down,
 since the error taken while loose is still carried. (A first try at $`\kappa = 1`$, kept where
 everything read within twice its scale, was removed: on the fifteen devices it saved 2% at rtol 1e-3 and
 7% at 1e-4 and cost 16% at 1e-6, and they came out less accurate under it; bench2's adaptive advances,

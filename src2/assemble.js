@@ -108,36 +108,58 @@ export const resetAssemblyWork = () => { assemblyWork.evaluations = 0; assemblyW
 // channel's and store's inputs (their drive and slot terms), each channel's ends, each store's rows,
 // and the J and Jr stencils' scatters. The arithmetic is the records' own, term for term and in the
 // same order (addTerm's, inlined as term below), so an evaluation is the same to the bit; what goes
-// is the walk through objects. An input's constant is read from its record at each evaluation
-// (steady's charge homotopy scales it in place; the light homotopy scales a channel's params, read by
-// reference).
+// is the walk through objects. An input's constant is the kernel's copy, K.constant (read from 17,508
+// input objects at every evaluation it was half of evaluateLaws' time on junction: 2.0/speed-b); the one
+// writer in place, steady's charge homotopy, calls inputConstantsChanged after each change, which copies
+// them again, and test2/guards.test.js holds every write of an input's constant to that. (The light
+// homotopy scales a channel's params, read by reference.)
 const kernels = new WeakMap();
 function kernelOf(L) {
   let K = kernels.get(L);
   if (K) return K;
   const lawful = L.channels.filter((c) => c.law), records = [...lawful, ...L.stores];
   const inputs = records.flatMap((r) => r.inputs);
-  const starts = (lists) => { const out = new Int32Array(lists.length + 1); lists.forEach((l, k) => { out[k + 1] = out[k] + l.length; }); return out; };
-  const flat = (lists, f, Type) => Type.from(lists.flat(), f);
-  const drives = inputs.map((x) => x.drive), slots = inputs.map((x) => Array.from(x.form.slots, (s, j) => [s, x.form.weights[j]]));
-  const ends = L.channels.map((c) => c.ends);
-  const scatterOf = (list) => list.map((st) => Array.from(st.scatter.slots, (r, k) => [r, Math.abs(st.scatter.weights[k])]));
-  const J = scatterOf(L.stencils.J), Jr = scatterOf(L.stencils.Jr);
+  // (each list's starts and its entries flat, filled by counting loops: the same arrays the pairs and
+  // flat() made, without them; a compile and its first solve made them at every point of membrane's sweep)
+  const starts = (lists, size) => { const out = new Int32Array(lists.length + 1); for (let k = 0; k < lists.length; k++) out[k + 1] = out[k] + size(lists[k]); return out; };
+  const dStart = starts(inputs, (x) => x.drive.length), sStart = starts(inputs, (x) => x.form.slots.length);
+  const dT = new Int32Array(dStart[inputs.length]), dW = new Float64Array(dT.length), sS = new Int32Array(sStart[inputs.length]), sW = new Float64Array(sS.length);
+  for (let i = 0; i < inputs.length; i++) {
+    const { drive, form } = inputs[i];
+    for (let d = 0; d < drive.length; d++) { dT[dStart[i] + d] = drive[d][0]; dW[dStart[i] + d] = drive[d][1]; }
+    for (let j = 0; j < form.slots.length; j++) { sS[sStart[i] + j] = form.slots[j]; sW[sStart[i] + j] = form.weights[j]; }
+  }
+  const eStart = starts(L.channels, (c) => c.ends.length), eRow = new Int32Array(eStart[L.channels.length]), eW = new Float64Array(eRow.length);
+  L.channels.forEach((c, k) => c.ends.forEach((e, q) => { eRow[eStart[k] + q] = e.row; eW[eStart[k] + q] = -e.nu; }));
+  const scatterOf = (list) => {
+    const at = starts(list, (st) => st.scatter.slots.length), row = new Int32Array(at[list.length]), w = new Float64Array(row.length);
+    list.forEach((st, j) => { const { slots, weights } = st.scatter; for (let k = 0; k < slots.length; k++) { row[at[j] + k] = slots[k]; w[at[j] + k] = Math.abs(weights[k]); } });
+    return [at, row, w];
+  };
+  const [jStart, jRow, jW] = scatterOf(L.stencils.J), [jrStart, jrRow, jrW] = scatterOf(L.stencils.Jr);
   K = {
     records: records.length, law: records.map((r) => r.law), params: records.map((r) => r.params),
     store: Uint8Array.from(records, (_, k) => Number(k >= lawful.length)), index: Int32Array.from(records, (r) => r.index),
-    offset: Int32Array.from(records, (r) => r.offset), inStart: starts(records.map((r) => r.inputs)), input: inputs,
-    dStart: starts(drives), dT: flat(drives, ([t]) => t, Int32Array), dW: flat(drives, ([, w]) => w, Float64Array),
-    sStart: starts(slots), sS: flat(slots, ([q]) => q, Int32Array), sW: flat(slots, ([, w]) => w, Float64Array),
+    offset: Int32Array.from(records, (r) => r.offset), inStart: starts(records, (r) => r.inputs.length), input: inputs, constant: Float64Array.from(inputs, (x) => x.constant),
+    dStart, dT, dW, sStart, sS, sW,
     channels: L.channels.length, cSlot: Int32Array.from(L.channels, (c) => c.slot), cIndex: Int32Array.from(L.channels, (c) => c.index),
-    cLaw: Uint8Array.from(L.channels, (c) => Number(!!c.law)), eStart: starts(ends), eRow: flat(ends, (e) => e.row, Int32Array), eW: flat(ends, (e) => -e.nu, Float64Array),
+    cLaw: Uint8Array.from(L.channels, (c) => Number(!!c.law)), eStart, eRow, eW,
     stores: L.stores.length, stIndex: Int32Array.from(L.stores, (st) => st.index), stRow: Int32Array.from(L.stores, (st) => st.row),
     stGauss: Int32Array.from(L.stores, (st) => st.gauss), stCharge: Float64Array.from(L.stores, (st) => st.charge), stTerminal: Int32Array.from(L.stores, (st) => st.terminal),
-    jStart: starts(J), jRow: flat(J, ([r]) => r, Int32Array), jW: flat(J, ([, w]) => w, Float64Array),
-    jrStart: starts(Jr), jrRow: flat(Jr, ([r]) => r, Int32Array), jrW: flat(Jr, ([, w]) => w, Float64Array),
+    jStart, jRow, jW, jrStart, jrRow, jrW,
   };
   kernels.set(L, K);
   return K;
+}
+
+// (a layout's kernel, for tests: test2/assembly-copies.test.js)
+export const assemblyKernel = kernelOf;
+
+// An input's constant written in place (steady.js chargeHomotopy): the kernel's copy follows, whole.
+export function inputConstantsChanged(model) {
+  const K = kernels.get(model.layout);
+  if (!K) return;
+  for (let i = 0; i < K.input.length; i++) K.constant[i] = K.input[i].constant;
 }
 
 // The running two-word sum HE[0] + HE[1] of an input or a row, and addTerm (kernels/sum.js) on it,
@@ -163,12 +185,12 @@ function term(nu, x, xLo) {
 export function evaluateLaws(model, u, uLo, Vhat, ws) {
   assemblyWork.laws++;
   const K = kernelOf(model.layout), { slopes, slope, rate, amount, xs } = ws;
-  const { law, params, store, index, offset, inStart, input, dStart, dT, dW, sStart, sS, sW } = K;
+  const { law, params, store, index, offset, inStart, constant, dStart, dT, dW, sStart, sS, sW } = K;
   for (let r = 0; r < K.records; r++) {
     const i0 = inStart[r], m = inStart[r + 1] - i0, x = xs[m];
     for (let k = 0; k < m; k++) {
       const i = i0 + k;
-      HE[0] = input[i].constant; HE[1] = 0;
+      HE[0] = constant[i]; HE[1] = 0;
       for (let d = dStart[i]; d < dStart[i + 1]; d++) term(dW[d], Vhat[dT[d]], 0);
       for (let j = sStart[i]; j < sStart[i + 1]; j++) { const q = sS[j]; term(sW[j], u[q], uLo ? uLo[q] : 0); }
       x[k] = HE[0] + HE[1];

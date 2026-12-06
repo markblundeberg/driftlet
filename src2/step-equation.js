@@ -111,6 +111,34 @@ function storesOn(L, rows) {
   return out.sort((x, y) => x.index - y.index);
 }
 
+// Each store's row, index and sensitivity terms flat, per layout (a function of it alone, as assemble.js's
+// kernel): the residual's loops over L.stores walked each store's inputs and forms per evaluation, three-
+// quarters of residual's time on junction (2.0/speed-b). sRow, sIndex per store in L.stores' order; for the
+// stores booked on a solved row (0 ≤ row < n), in the same order, `on` their positions and each one's terms
+// (tStart), each term its slope index (offset + k) and its form's weight, input by input, slot by slot:
+// residual's own order, so its sums are the same to the bit.
+const storeTables = new WeakMap();
+function storeTable(L) {
+  let T = storeTables.get(L);
+  if (T) return T;
+  const on = [], slope = [], weight = [], tStart = [0];
+  L.stores.forEach((st, q) => {
+    if (st.row < 0 || st.row >= L.n) return;
+    on.push(q);
+    for (let k = 0; k < st.inputs.length; k++) {
+      const f = st.inputs[k].form;
+      for (let i = 0; i < f.slots.length; i++) { slope.push(st.offset + k); weight.push(f.weights[i]); }
+    }
+    tStart.push(slope.length);
+  });
+  T = {
+    sRow: Int32Array.from(L.stores, (st) => st.row), sIndex: Int32Array.from(L.stores, (st) => st.index),
+    on: Int32Array.from(on), tStart: Int32Array.from(tStart), tSlope: Int32Array.from(slope), tW: Float64Array.from(weight),
+  };
+  storeTables.set(L, T);
+  return T;
+}
+
 // The step equation's symbolic part, a function of the model alone: row kinds, the terminals' rows,
 // the closed clusters, and each form of the step's J with its compiled operator plan.
 // (each symbolic part built: a work counter, as assemble.js's and operator.js's are)
@@ -482,10 +510,11 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     compensation.fill(0);
     rowStorage.fill(0);
     storageGross.fill(0);
-    for (const st of L.stores) {
-      const row = st.row;
+    const { sRow, sIndex, on, tStart, tSlope, tW } = storeTable(L);
+    for (let q = 0; q < sRow.length; q++) {
+      const row = sRow[q];
       if (row < 0) continue;
-      const j = st.index, next = a * amount[j], past = b * previousAmount[j];
+      const j = sIndex[q], next = a * amount[j], past = b * previousAmount[j];
       rowStorage[row] += next - past;
       storageGross[row] += Math.abs(next) + Math.abs(past);
       amount[j] = next - past;
@@ -507,20 +536,14 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     }
     if (gaussIncrement) incrementGauss(gaussIncrement, x);
     if (anchoredGauss) incrementGauss(anchoredGauss, x);
-    for (const st of L.stores) {
-      if (st.row < 0 || st.row >= n) continue;
-      const r = st.row;
+    const slopes = ws.slopes;
+    for (let k = 0; k < on.length; k++) {
+      const q = on[k], r = sRow[q];
       acc[0] = F[r]; acc[1] = compensation[r];
-      const j = st.index;
       // Keep the storage increment's cancellation with F. The identities use it too.
-      addTerm(acc, 1, amount[j], 0);
+      addTerm(acc, 1, amount[sIndex[q]], 0);
       F[r] = acc[0]; compensation[r] = acc[1];
-      for (let k = 0; k < st.inputs.length; k++) {
-        const f = st.inputs[k].form;
-        for (let i = 0; i < f.slots.length; i++) {
-          sensitivity[r] += a * Math.abs(ws.slopes[st.offset + k] * f.weights[i]);
-        }
-      }
+      for (let t = tStart[k]; t < tStart[k + 1]; t++) sensitivity[r] += a * Math.abs(slopes[tSlope[t]] * tW[t]);
     }
     for (const { ts, storing } of terminalRows) {
       acc[0] = F[ts]; acc[1] = compensation[ts];
@@ -606,6 +629,18 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       if (!shape) rowShapes.set(key, (shape = rowShape(islands, cuts)));
     }
     const { bordered, terms } = shape, { src: srcJ, isCopy } = active, nb = islands.length + cuts.length;
+    // (each cut's terms flat, in their lists' order: its stores, rows, channels, J and M pairs read at every
+    // residual, typed arrays rather than [record, weight] pairs; the same products and sums in the same order)
+    const flat = cuts.map((cut, k) => {
+      const t = terms[islands.length + k];
+      return {
+        stI: Int32Array.from(t.stores, (p) => p[0].index), stW: Float64Array.from(t.stores, (p) => p[1]),
+        rR: Int32Array.from(t.rows, (p) => p[0]), rW: Float64Array.from(t.rows, (p) => p[1]),
+        cSlot: Int32Array.from(t.channels, (p) => p[0].slot), cIndex: Int32Array.from(t.channels, (p) => p[0].index), cW: Float64Array.from(t.channels, (p) => p[1]),
+        jSrc: Int32Array.from(t.J, (p) => srcJ(p[0])), jCopy: Uint8Array.from(t.J, (p) => (isCopy(p[0]) ? 1 : 0)), jW: Float64Array.from(t.J, (p) => p[1]),
+        mJ: Int32Array.from(t.M, (p) => p[0]), mW: Float64Array.from(t.M, (p) => p[1]),
+      };
+    });
     const finalF = new Float64Array(bordered.size), finalScale = new Float64Array(bordered.size);
     const finalSensitivity = new Float64Array(bordered.size);
     return {
@@ -665,26 +700,28 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
           finalF[pin] = finalScale[pin] = 0; finalSensitivity[pin] = 1;
           finalF[row] = acc[0] + acc[1]; finalScale[row] = gross; finalSensitivity[row] = response;
         });
-        cuts.forEach((cut, k) => {
-          const t = terms[islands.length + k], row = cut.row;
+        const { rate: rateOf, coefJ, coefM } = x.ws, xu = x.u, xLo = x.uLo;
+        for (let k = 0; k < cuts.length; k++) {
+          const cut = cuts[k], f = flat[k], row = cut.row;
           let gross = 0, response = 0;
           acc.fill(0);
-          for (const pair of t.stores) { const st = pair[0], w = pair[1]; addTerm(acc, w, amount[st.index], 0); }
-          for (const pair of t.rows) { const r = pair[0], w = pair[1]; gross += Math.abs(w) * storageGross[r]; }
+          for (let q = 0; q < f.stI.length; q++) addTerm(acc, f.stW[q], amount[f.stI[q]], 0);
+          for (let q = 0; q < f.rR.length; q++) gross += Math.abs(f.rW[q]) * storageGross[f.rR[q]];
           const dq = a * plate[cut.t] - b * previousPlate[cut.t];
           addTerm(acc, 1, dq, 0);
           gross += Math.abs(a * plate[cut.t]) + Math.abs(b * previousPlate[cut.t]);
-          for (const pair of t.channels) { const c = pair[0], w = pair[1];
-            const rate = c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot];
-            const low = c.slot < 0 ? 0 : x.uLo[c.slot];
+          for (let q = 0; q < f.cW.length; q++) {
+            const slot = f.cSlot[q], w = f.cW[q];
+            const rate = slot < 0 ? rateOf[f.cIndex[q]] : xu[slot];
+            const low = slot < 0 ? 0 : xLo[slot];
             addTerm(acc, h * w, rate, low);
             gross += h * Math.abs(w * rate);
           }
-          for (const pair of t.J) { const j = pair[0], w = pair[1]; response += (isCopy(j) ? 1 : h) * w * Math.abs(x.ws.coefJ[srcJ(j)]); }
-          for (const pair of t.M) { const j = pair[0], w = pair[1]; response += a * w * Math.abs(x.ws.coefM[j]); }
+          for (let q = 0; q < f.jW.length; q++) response += (f.jCopy[q] ? 1 : h) * f.jW[q] * Math.abs(coefJ[f.jSrc[q]]);
+          for (let q = 0; q < f.mW.length; q++) response += a * f.mW[q] * Math.abs(coefM[f.mJ[q]]);
           finalF[cut.ts] = finalScale[cut.ts] = 0; finalSensitivity[cut.ts] = 1;
           finalF[row] = acc[0] + acc[1]; finalScale[row] = gross; finalSensitivity[row] = response;
-        });
+        }
       },
     };
   }
