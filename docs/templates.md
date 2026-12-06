@@ -96,7 +96,7 @@ let s = tft.solve({ V: { gate: 2 } });
 for (const Vd of [0.1, 0.5, 1, 1.5, 2, 3]) {
   s = tft.solve({ from: s, V: { right: Vd } });
   const I = s.terminals.right.current * t * W; // per m² of the film's section, into the device at the drain
-  console.log(`V_D ${Vd.toFixed(1)} V: I_D ${(I * 1e6).toFixed(2)} µA, gradual channel ${(gradual(2, Vd) * 1e6).toFixed(2)}`); // => 1.75, 7.77, 13.10, 16.01, 16.69, 16.68
+  console.log(`V_D ${Vd.toFixed(1)} V: I_D ${(I * 1e6).toFixed(2)} µA, gradual channel ${(gradual(2, Vd) * 1e6).toFixed(2)}`); // => 1.75 µA, channel 1.75, 7.77 µA, channel 7.77, 13.10 µA, channel 13.10, 16.01 µA, channel 16.00, 16.69 µA, channel 16.68, 16.69 µA, channel 16.68
 }
 ```
 
@@ -146,7 +146,7 @@ for (const V of [1, 3, 10]) {
   // Immobile traps in a steady state sit at their reaction's equilibrium at every node: T+/Nt = p/(p + p1).
   const off = Math.max(...s.c['h+'].map((p, g) => Math.abs(s.c['T+'][g] / Nt - p / (p + p1))));
   const J = s.terminals.left.current, mid = s.x.length >> 1;
-  console.log(`${V} V: J ${J.toExponential(3)} A/m², ${(J / f.terminals.left.current).toFixed(3)} of the trap-free; traps ${(100 * s.c['T+'][mid] / Nt).toFixed(1)}% full mid-layer; occupancy off p/(p + p1) by ${off.toExponential(1)}`); // => 0.050 of, 0.260 of, 0.796 of, 57.5% full, 99.7% full, 100.0% full
+  console.log(`${V} V: J ${J.toExponential(3)} A/m², ${(J / f.terminals.left.current).toFixed(3)} of the trap-free; traps ${(100 * s.c['T+'][mid] / Nt).toFixed(1)}% full mid-layer; occupancy off p/(p + p1) by ${off.toExponential(1)}`); // => 0.050 of, 57.5% full, 0.260 of, 99.7% full, 0.796 of, 100.0% full
 }
 ```
 

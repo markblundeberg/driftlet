@@ -11,6 +11,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { axonDef } from './api-fixtures.js';
+import { checkClaim } from './docs-run.js';
 
 const { compile, Device } = driftlet;
 const def = () => ({
@@ -144,10 +145,7 @@ async function runBlock(code, tree) {
   lines.forEach((l, i) => {
     const claim = /\/\/ => ?(.*)$/.exec(l)?.[1];
     if (claim === undefined) return;
-    const items = claim.replace(/\([^)]*\)/g, '').split(/[:;]/)[0].split(',').map((x) => x.trim().replaceAll('−', '-')).filter(Boolean);
-    assert.ok(items.length > 0, `"// =>" with nothing to check: ${l.trim()}`);
-    const out = (printed.get(i) ?? '').replaceAll('−', '-');
-    for (const item of items) assert.ok(out.includes(item), `the comment says ${item}, the line printed ${JSON.stringify(out.trim())}: ${l.trim()}`);
+    checkClaim(claim, printed.get(i) ?? '', 'docs/migration.md', l);
   });
 }
 

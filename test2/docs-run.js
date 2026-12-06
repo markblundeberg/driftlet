@@ -5,9 +5,10 @@
 //   … and of the CDN copy pointed at the tree. Other fences are skipped: ```js nocheck (sketches,
 //   fragments), and docs/migration.md's ```js 1.x and ```js 2.0, which test2/api-migration.test.js
 //   runs against their own versions.
-// - a logging line's comment that starts `// =>` is a claim about what it prints: each item listed
+// - a logging line's comment that starts `// =>` is a claim about what it prints: the items listed
 //   (commas between; a bracketed remark, or anything after a colon or a semicolon, is commentary)
-//   must appear in that line's output, and every number logged must be finite.
+//   must stand in that line's output whole, in order, each once (claimMiss below), and every
+//   number logged must be finite.
 // - an ```html page's module script runs against a stub document: it must draw an SVG, and redraw
 //   when its first range control moves.
 // Run on its own (node --test reads every file under test/ once this is test/docs-run.js), it does
@@ -30,6 +31,60 @@ let runs = 0;
 const run = (src) => import(`data:text/javascript;base64,${Buffer.from(`${src}\n// run ${++runs}`).toString('base64')}`);
 
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
+
+/**
+ * A `// =>` claim's items: split at commas, up to its first colon or semicolon (what follows is
+ * prose), with an aside in parentheses dropped and − read as -.
+ */
+// (an aside in parentheses, after a space or at the start, is prose; parentheses on a word are
+// what the line prints, I(0.5 V) = 2198.3, and stay: dropping them failed that claim, the
+// docs-kit port's item 12)
+export const claimItems = (claim) =>
+  claim.replace(/(^|\s)\([^)]*\)/g, '$1').split(/[:;]/)[0].split(',').map((x) => x.trim().replaceAll('−', '-')).filter(Boolean);
+
+const wordChar = /[\p{L}\p{N}_]/u;
+// Does `item` stand whole at out[k]: not glued to a letter or digit on either side, and, where it
+// starts or ends with a digit, not the tail of a longer number (a sign, a decimal point or digits
+// before it) nor its head (more decimals or an exponent after it)? A + before a number is allowed,
+// unless it's an exponent's (2.5e+7).
+function standsAt(out, k, item) {
+  const before = out[k - 1] ?? '', after = out[k + item.length] ?? '';
+  const first = item[0], last = item[item.length - 1];
+  if (wordChar.test(first)) {
+    if (wordChar.test(before)) return false;
+    if (/\d/.test(first) && (before === '-' || before === '.' || (before === '+' && wordChar.test(out[k - 2] ?? '')))) return false;
+  }
+  if (wordChar.test(last)) {
+    if (wordChar.test(after)) return false;
+    if (/\d/.test(last) && after === '.' && /\d/.test(out[k + item.length + 1] ?? '')) return false;
+  }
+  return true;
+}
+
+/**
+ * The first of a claim's `items` that doesn't stand in `out` whole, in order, each once, or
+ * undefined if they all do. So `true, true` fails against `false true`, `1.5` against `11.52` or
+ * `1.50`, `2.5` against `2.5e+7`, `0.27` against `-0.27`, and `3, 1` against `1 3`.
+ */
+export function claimMiss(items, out) {
+  let from = 0;
+  for (const item of items) {
+    let k = out.indexOf(item, from);
+    while (k >= 0 && !standsAt(out, k, item)) k = out.indexOf(item, k + 1);
+    if (k < 0) return item;
+    from = k + item.length;
+  }
+  return undefined;
+}
+
+/** Hold one `// =>` line's claim to what it printed (assert, naming `where` and the line). */
+export function checkClaim(claim, printed, where, line) {
+  const items = claimItems(claim);
+  assert.ok(items.length > 0, `${where}: "// =>" with nothing to check: ${line.trim()}`);
+  const out = printed.replaceAll('−', '-');
+  const miss = claimMiss(items, out);
+  assert.ok(miss === undefined, `${where}: the comment says ${miss}, the line printed ${JSON.stringify(out.trim())} (each item whole, in order, once): ${line.trim()}`);
+}
 
 /** A page's examples `{ code, line }` and its html pages `{ page, line }`, in order. */
 export function blocksOf(text) {
@@ -54,13 +109,7 @@ export async function runExample(code, tree, where = 'the example') {
       const claim = /\/\/ => ?(.*)$/.exec(l)?.[1];
       if (claim === undefined) return;
       assert.ok(l.includes('console.log('), `${where}: a "// =>" comment belongs on the line that logs: ${l.trim()}`);
-      // (an aside in parentheses, after a space or at the start, is prose; parentheses on a word are
-      // what the line prints, I(0.5 V) = 2198.3, and stay: dropping them failed that claim, the
-      // docs-kit port's item 12)
-      const items = claim.replace(/(^|\s)\([^)]*\)/g, '$1').split(/[:;]/)[0].split(',').map((x) => x.trim().replaceAll('−', '-')).filter(Boolean);
-      assert.ok(items.length > 0, `${where}: "// =>" with nothing to check: ${l.trim()}`);
-      const out = (printed.get(i) ?? '').replaceAll('−', '-');
-      for (const item of items) assert.ok(out.includes(item), `${where}: the comment says ${item}, the line printed ${JSON.stringify(out.trim())}: ${l.trim()}`);
+      checkClaim(claim, printed.get(i) ?? '', where, l);
     });
   } finally {
     delete globalThis.__docsLog;
