@@ -38,10 +38,11 @@ export function serve(dir = root, { pages = {} } = {}) {
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(server)));
 }
 
-// Chrome with a debugging port; resolves to its browser-wide WebSocket URL.
-export async function launch(profile) {
+// Chrome with a debugging port; resolves to its browser-wide WebSocket URL. `extraArgs` are more
+// Chrome flags, placed before the page (the defaults are the same without them).
+export async function launch(profile, { extraArgs = [] } = {}) {
   const chrome = spawn(findChrome(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
-    '--no-default-browser-check', '--disable-gpu', '--disable-extensions', '--no-sandbox', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    '--no-default-browser-check', '--disable-gpu', '--disable-extensions', '--no-sandbox', ...extraArgs, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const url = await new Promise((ok, fail) => {
     let err = '';
     chrome.stderr.on('data', (d) => {

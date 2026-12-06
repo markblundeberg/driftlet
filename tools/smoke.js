@@ -10,7 +10,14 @@
 //
 //   npm run smoke [-- pages…]       (CHROME=/path/to/chrome to choose the browser; the page
 //                                    name `worker` runs the Worker check alone; --tree 2.0 or
-//                                    --tree 1.x the pages on that tree)
+//                                    --tree 1.x the pages on that tree; --jobs N pages at a
+//                                    time, each in its own window of the one Chrome, default 4:
+//                                    most of the time is settle sleeps, so windows overlap well.
+//                                    With N > 1 the slowest pages start first and Chrome is
+//                                    told not to throttle background tabs, and each page
+//                                    gets a window of its own so that it stays visible;
+//                                    --jobs 1 is the pages one by one, in alphabetical order,
+//                                    in plain Chrome)
 
 import { readdir, readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -144,7 +151,14 @@ const argv = process.argv.slice(2);
 const treeArg = argv.includes('--tree') ? argv[argv.indexOf('--tree') + 1] : undefined;
 const wantTree = treeArg === undefined ? undefined : { '2.0': 'src2', '2': 'src2', '1.x': 'src', '1': 'src' }[treeArg];
 if (treeArg !== undefined && !wantTree) throw new Error(`--tree is 2.0 or 1.x, got ${treeArg}`);
-const args = argv.filter((a, k) => a !== '--tree' && argv[k - 1] !== '--tree');
+const jobsAt = argv.indexOf('--jobs');
+const jobsArg = jobsAt < 0 ? undefined : argv[jobsAt + 1] ?? '';
+if (jobsArg !== undefined && !/^[1-9]\d*$/.test(jobsArg)) {
+  console.error(`--jobs is a positive whole number (pages at a time), got ${jobsArg === '' ? 'nothing' : JSON.stringify(jobsArg)}`);
+  process.exit(2);
+}
+const jobs = jobsArg === undefined ? 4 : Number(jobsArg);
+const args = argv.filter((a, k) => a !== '--tree' && argv[k - 1] !== '--tree' && a !== '--jobs' && argv[k - 1] !== '--jobs');
 const worker = args.length === 0 ? treeArg === undefined : args.includes('worker');
 const named = args.filter((a) => a !== 'worker');
 let pages = named.length > 0 || (args.length > 0 && treeArg === undefined) ? named : (await readdir(join(root, 'demos'))).filter((f) => f.endsWith('.html')).sort();
@@ -153,13 +167,24 @@ if (wantTree) pages = pages.filter((p) => trees[p] === wantTree);
 const server = await serve();
 const base = `http://127.0.0.1:${server.address().port}`;
 const profile = await mkdtemp(join(tmpdir(), 'driftlet-smoke-'));
-const { chrome, url } = await launch(profile);
+// Pages side by side must each be *visible*: in one window only the newest tab is, and the others
+// get document.hidden, no animation frames at all (measured, with or without the flags below), and
+// the demos' pauser stops their animation, so a frame loop would go unexercised without a word.
+// So with more than one job each page opens in a window of its own (check() itself is as before;
+// this is the one place it's handed a differently-opening connection). The flags are belt and braces.
+const { chrome, url } = await launch(profile, {
+  extraArgs: jobs > 1 ? ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] : [],
+});
+// The pages that take longest go first, so none is left running alone at the tail.
+const HEAVY = ['myelin.html', 'mott-schottky.html', 'channel.html', 'axon.html'];
+const queue = jobs > 1 ? [...HEAVY.filter((p) => pages.includes(p)), ...pages.filter((p) => !HEAVY.includes(p))] : [...pages];
 let failed = 0, passed = 0;
 try {
   const cdp = await connect(url);
-  for (const page of pages) {
+  const pageCdp = jobs > 1 ? { ...cdp, send: (method, params, sessionId) => cdp.send(method, method === 'Target.createTarget' ? { ...params, newWindow: true } : params, sessionId) } : cdp;
+  const runPage = async (page) => {
     const t0 = Date.now();
-    const { problems, moves, plots } = await check(cdp, base, page, trees[page]);
+    const { problems, moves, plots } = await check(pageCdp, base, page, trees[page]);
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
     const on = trees[page] && oneX ? ` [${TREE_NAMES[trees[page]]}]` : '';
     if (problems.length === 0) {
@@ -170,7 +195,11 @@ try {
       console.log(`FAIL ${page}${on} (${secs} s)`);
       for (const p of [...new Set(problems)]) console.log(`       ${p}`);
     }
-  }
+  };
+  // `jobs` workers take the next page off the queue until it's empty (one worker: the pages in order).
+  await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => {
+    for (let page; (page = queue.shift()) !== undefined;) await runPage(page);
+  }));
   if (worker) {
     const { problems, ms, current } = await workerCheck(cdp, base);
     if (problems.length === 0) console.log(`ok   2.0 in a module Web Worker (${WORKER_PAGE}: the whole result back to the last bit, by hand, by compileInWorker and by live, I = ${current} A/m², ${ms} ms)`);
