@@ -17,8 +17,10 @@
 // - Each channel is one part's, by what it is (its record and its kind):
 //   transport (a region's segment channels: drift–diffusion, a conductor's ohmic carrier, a host's
 //     hopping species), by species and region; a coupled group (a Maxwell–Stefan mixture, eddy
-//     mixing) is one part per region, its members' shares in `members` (each share may be negative:
-//     a dragged flux can run uphill in its own affinity; only the group's sum is the second law's);
+//     mixing: coupled 'maxwell-stefan' or 'mixing') is one part per region, its members' shares in
+//     `members` (each may be negative: a dragged flux can run uphill in its own affinity; only the
+//     group's sum is the second law's). Every field a page selects by is plain ASCII (species and
+//     equations as the definition writes them); only `label` is typeset, for display;
 //   reaction (a bulk reaction, by its equation and region; a face's, by equation and interface; a
 //     port's, by equation and port);
 //   transfer (a face's link of one species, a contact's rate link, a port's link), by species and place;
@@ -35,7 +37,10 @@
 //   reaction's, a light's or a port's in its node's box), divided by the box's
 //   volume (`volume`: per m² of device in planar geometry, so its width in m; m² per metre of length
 //   in a cylinder, m³ in a sphere). A face's or a contact's channels have no width: each is a sheet at
-//   its x (W/m², or W, as the total). So Σ density·volume + Σ sheets = total, to rounding.
+//   its x (W/m², or W, as the total), with its part's fields (mechanism, species or equation, place).
+//   Each byMechanism entry carries its own `density`, the same per node (0 where it is all sheets): a
+//   mechanism's profile is found by its fields, as a part is, never by a typeset label. So
+//   Σ density·volume + Σ sheets = total, to rounding.
 // - Units: the total and every power in W/m² of device (planar), W per metre of length (cylindrical),
 //   W (spherical, or a cross-section profile); `unit` says which.
 // - What the book is: the free energy dissipated, T times the entropy produced (each channel's flux
@@ -64,7 +69,7 @@ export const CHANNEL_KINDS = Object.freeze({
 /**
  * One part of the dissipation: a mechanism at a place.
  * @typedef {{ label: string, mechanism: 'transport' | 'reaction' | 'transfer' | 'adsorption' | 'other', power: number,
- *   species?: string | string[], equation?: string, coupled?: 'Maxwell–Stefan' | 'mixing', members?: { species: string, power: number }[],
+ *   species?: string | string[], equation?: string, coupled?: 'maxwell-stefan' | 'mixing', members?: { species: string, power: number }[],
  *   region?: string, interface?: string, contact?: 'left' | 'right', port?: string, record?: string }} DissipationPart
  */
 /**
@@ -72,10 +77,11 @@ export const CHANNEL_KINDS = Object.freeze({
  * @typedef {{ total: number, unit: 'W/m²' | 'W/m' | 'W',
  *   input: { work: string, power: number }[], out: { terminal: string, power: number }[], ties: number, residual: number, scale: number,
  *   parts: DissipationPart[],
- *   byMechanism: { label: string, mechanism: string, species?: string | string[], equation?: string, at: 'region' | 'interface' | 'contact' | 'port', power: number }[],
+ *   byMechanism: { label: string, mechanism: string, species?: string | string[], equation?: string, coupled?: 'maxwell-stefan' | 'mixing',
+ *     at: 'region' | 'interface' | 'contact' | 'port', power: number, density: number[] }[],
  *   byPlace: { label: string, kind: 'region' | 'interface' | 'contact' | 'port', power: number }[],
- *   profile: { x: number[], volume: number[], density: number[], byMechanism: Record<string, number[]>,
- *     sheets: { x: number, label: string, mechanism: string, place: string, power: number }[] } }} Dissipation
+ *   profile: { x: number[], volume: number[], density: number[],
+ *     sheets: ({ x: number, place: string } & DissipationPart)[] } }} Dissipation
  */
 /**
  * Where the power goes in a steady state: the second law's book (check()'s power item) split by
@@ -121,7 +127,7 @@ export function split(model, state) {
     } else if (kind === 'segments') {
       const reg = +tail, region = regionName(reg);
       if (c.group) {
-        const coupled = prefix === 'mix' ? 'mixing' : 'Maxwell–Stefan', key = `group|${prefix}|${reg}`;
+        const coupled = prefix === 'mix' ? 'mixing' : 'maxwell-stefan', key = `group|${prefix}|${reg}`;
         return { key, mechanism: 'transport', coupled, region, at: 'region', what: coupled === 'mixing' ? 'eddy mixing' : 'transport (Maxwell–Stefan)', group: true };
       }
       if (sp >= 0) return { key: `transport|${sp}|${reg}`, mechanism: 'transport', species: nameOf(sp), region, at: 'region', what: `${pretty(sp)} transport` };
@@ -205,7 +211,7 @@ export function split(model, state) {
     const label = mechLabel(info), sup = c.support;
     if (!sup.length) {
       const x = xOfSheet(c), k = `${x}|${info.key}`;
-      const sh = sheets.get(k) ?? { x, label: `${info.what} ${placeLabel(info)}`, mechanism: label, place: placeOf(info), power: 0 };
+      const sh = sheets.get(k) ?? { x, info, power: 0 };
       sh.power += p;
       sheets.set(k, sh);
       return;
@@ -235,7 +241,7 @@ export function split(model, state) {
     if (volume[g] > 0) density[g] = at[g] / volume[g];
     else if (at[g] !== 0) {
       const k = `${grid.x[g]}|node ${g}`;
-      sheets.set(k, { x: grid.x[g], label: `at x = ${grid.x[g]} m`, mechanism: 'other', place: `node ${g}`, power: at[g] });
+      sheets.set(k, { x: grid.x[g], info: { what: `at x = ${grid.x[g]} m`, mechanism: 'other', record: `node ${g}`, region: regionName(grid.nodeRegion[g]), at: 'region' }, power: at[g] });
     }
   }
   const byMechanism = new Map(), byPlace = new Map();
@@ -243,7 +249,9 @@ export function split(model, state) {
     const { key, what, at: where, group, ...fields } = info;
     const label = `${what} ${placeLabel(info)}`;
     const mk = mechLabel(info);
-    const m = byMechanism.get(mk) ?? { label: mk, mechanism: info.mechanism, ...(info.species !== undefined && { species: info.species }), ...(info.equation !== undefined && { equation: info.equation }), at: where, power: 0 };
+    const m = byMechanism.get(mk) ?? { label: mk, mechanism: info.mechanism, ...(info.species !== undefined && { species: info.species }), ...(info.equation !== undefined && { equation: info.equation }),
+      ...(info.coupled !== undefined && { coupled: info.coupled }), at: where, power: 0,
+      density: Array.from(series.get(mk) ?? new Float64Array(N), (v, g) => (volume[g] > 0 ? v / volume[g] : 0)) };
     m.power += power;
     byMechanism.set(mk, m);
     const pk = placeOf(info), kind = info.region !== undefined ? 'region' : info.interface !== undefined ? 'interface' : info.contact !== undefined ? 'contact' : 'port';
@@ -263,8 +271,11 @@ export function split(model, state) {
     byPlace: [...byPlace.values()],
     profile: {
       x: Array.from(grid.x), volume, density,
-      byMechanism: Object.fromEntries([...series].map(([k, a]) => [k, Array.from(a, (v, g) => (volume[g] > 0 ? v / volume[g] : 0))])),
-      sheets: [...sheets.values()],
+      // (a sheet: a part's power at a point, with the part's own fields, so it's found as a part is)
+      sheets: [...sheets.values()].map(({ x, info, power }) => {
+        const { key, what, at: where, group, ...fields } = info;
+        return { x, label: `${what} ${placeLabel(info)}`, ...fields, place: placeOf(info), power };
+      }),
     },
   };
 }

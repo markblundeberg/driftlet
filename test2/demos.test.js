@@ -1376,27 +1376,32 @@ test("demos/solar.html: check() at open circuit books every pair and the light's
   assert.match(report.text, /region 'n⁺': e- reaches 0\.3\d\d of its cRef .* 1\.12 times Fermi–Dirac's/);
 });
 
-// "Where the light's power goes ... 45.1 of the 59.8 mW/cm² absorbed at the page's start (600 nm, 0.5 V).
-// What the pairs keep, 14.7 mW/cm², is delivered (I·V, 10.2) or lost: electrons and holes running down
-// their quasi-Fermi levels (1.6 each) ... recombination, 1.2 in the base and 0.09 in the emitter." Each
-// number the page draws from dissipation(r), and each on a second route: the photons' ħω·Φ(1 − e^{−αW})
-// from the definition, I·V from the terminal, the pairs' free energy as ∫G(x)(μ̄_e + μ̄_h)dx and the
+// "Where the light's power goes ... each photon absorbed carries ħω, 59.8 mW/cm² at the page's start
+// (600 nm, 0.5 V), in three shares. ħω − E_g, 27.3 ... E_g − Δμ, 17.8 ... What the pairs keep, Δμ ...
+// 14.7 mW/cm², is delivered (I·V, 10.2) or lost: electrons and holes running down their quasi-Fermi
+// levels (1.6 each) ... recombination, 1.2 in the base and 0.09 in the emitter." Each number the page
+// draws from dissipation(r), and each on a second route: the photons' ħω·Φ(1 − e^{−αW}) and
+// (ħω − E_g)·Φ(1 − e^{−αW}) from the definition, I·V from the terminal, the pairs' free energy as ∫G(x)(μ̄_e + μ̄_h)dx and the
 // base's recombination as ∫k_f(np − n_i²)(μ̄_e + μ̄_h)dx over the result's own levels and densities.
 test("demos/solar.html: where the light's power goes, as the page says, each part on a second route", async () => {
   const { cell, budget, NA, PHI1, alphaAt, FARADAY, AVOGADRO } = await pageTheory(text('solar.html'), ['cell', 'budget', 'NA', 'PHI1', 'alphaAt', 'FARADAY', 'AVOGADRO']);
   const { compile } = await import('../src2/index.js');
   const kf = 1 / (10 ** -6.2 * NA), r = compile(cell(0.5, 600, 1, kf)).solve(), b = budget(r, 600, 1), mW = (p, d = 1) => (p / 10).toFixed(d);
-  assert.deepEqual([mW(b.thermalised), mW(b.absorbed), mW(b.pairs), mW(b.delivered), mW(b.electrons), mW(b.holes), mW(b.base), mW(b.emitter, 2)],
-    ['45.1', '59.8', '14.7', '10.2', '1.6', '1.6', '1.2', '0.09']);
+  assert.deepEqual([mW(b.absorbed), mW(b.thermalised), mW(b.entropy), mW(b.pairs), mW(b.delivered), mW(b.electrons), mW(b.holes), mW(b.base), mW(b.emitter, 2)],
+    ['59.8', '27.3', '17.8', '14.7', '10.2', '1.6', '1.6', '1.2', '0.09']);
   // the page's prose quotes them so
   const page = text('solar.html').replace(/\s+/g, ' ');
-  for (const quote of [`${mW(b.thermalised)} of the ${mW(b.absorbed)} mW/cm²`, `What the pairs keep, ${mW(b.pairs)} mW/cm²`, `(I·V, ${mW(b.delivered)})`,
+  for (const quote of [`ħω, ${mW(b.absorbed)} mW/cm²`, `ħω − E<sub>g</sub>, ${mW(b.thermalised)},`, `E<sub>g</sub> − Δμ, ${mW(b.entropy)},`, `made, ${mW(b.pairs)} mW/cm²`, `(I·V, ${mW(b.delivered)})`,
     `quasi-Fermi levels (${mW(b.electrons)} each)`, `${mW(b.base)} in the base and ${mW(b.emitter, 2)} in the emitter`]) assert.ok(page.includes(quote), `the page says "${quote}"`);
   // the parts add up: the pairs' free energy = delivered + every loss
   assert.ok(Math.abs(b.pairs - b.delivered - b.electrons - b.holes - b.base - b.emitter) < 1e-9 * b.pairs, 'the bars add up');
   // second routes
   const W = 60.5e-6, alpha = alphaAt(600), hw = ((6.62607015e-34 * 2.99792458e8) / 600e-9) * AVOGADRO;
   assert.ok(Math.abs(b.absorbed / (PHI1 * (1 - Math.exp(-alpha * W)) * hw) - 1) < 1e-12, 'the photons absorbed');
+  // E_g = 1.1242 eV, silicon's at 300 K in the data (Green's): ħω − E_g per photon absorbed, and the
+  // three shares add up to ħω
+  assert.ok(Math.abs(b.thermalised / (PHI1 * (1 - Math.exp(-alpha * W)) * (hw - 1.1242 * FARADAY)) - 1) < 1e-9, 'ħω − E_g');
+  assert.ok(Math.abs(b.thermalised + b.entropy + b.pairs - b.absorbed) < 1e-12 * b.absorbed, 'the three shares');
   assert.ok(Math.abs(b.delivered / (-r.terminals.right.current * 0.5) - 1) < 1e-12, 'I·V');
   // each carrier's loss, Σ flux·Δμ̄ over the segments from the result's own fluxes and levels
   // (r.flux, per segment toward +x): 6e-16 apart, 6 Dec
@@ -1425,7 +1430,7 @@ test("demos/solar.html: where the light's power goes, as the page says, each par
     const losses = [q.electrons, q.holes, q.base, q.emitter];
     assert.ok(losses.every((x) => x >= 0), `${at}: a loss < 0: ${losses}`);
     assert.ok(Math.abs(q.pairs - q.delivered - losses.reduce((a, x) => a + x, 0)) < 1e-9 * (q.pairs + Math.abs(q.delivered)), `${at}: the bars add up`);
-    assert.ok(q.absorbed > q.pairs && q.pairs > 0, `${at}: absorbed ${q.absorbed}, kept ${q.pairs}`);
+    assert.ok(q.absorbed > q.pairs && q.pairs > 0 && q.thermalised > 0 && q.entropy > 0, `${at}: absorbed ${q.absorbed}: ħω − E_g ${q.thermalised}, E_g − Δμ ${q.entropy}, kept ${q.pairs}`);
   }
 });
 

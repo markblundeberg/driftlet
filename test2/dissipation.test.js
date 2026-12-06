@@ -56,7 +56,15 @@ test('a uniform n-type silicon bar: its I²R is all electron transport, spread e
   assert.ok(partOf(d, "h⁺ transport in 'bar'") < 1e-9 * d.total, "the holes' share is the minority's");
   assert.equal(d.unit, 'W/m²');
   for (let g = 0; g < r.x.length; g++) close(d.profile.density[g], (j * j) / sigma, 1e-9, `j²/σ at node ${g}`);
-  close(d.profile.byMechanism['e⁻ transport'][7], (j * j) / sigma, 1e-9, "the electrons' series");
+  // a mechanism's profile is found by its fields, not by a typeset label (no keyed profile to misspell)
+  const electrons = d.byMechanism.find((m) => m.mechanism === 'transport' && m.species === 'e-');
+  close(electrons.density[7], (j * j) / sigma, 1e-9, "the electrons' series");
+  assert.equal(d.profile.byMechanism, undefined);
+  // what leaves at a terminal is −I·V (I into the device): negative where the terminal drives it, and
+  // an electrical drive is never input
+  assert.deepEqual(d.input, []);
+  close(d.out.find((o) => o.terminal === 'right').power, -r.terminals.right.current * V, 1e-12, 'out = −I·V');
+  assert.ok(d.out.find((o) => o.terminal === 'right').power < 0, 'a driving terminal: out < 0');
   assert.deepEqual(d.profile.sheets, []);
 });
 
@@ -151,7 +159,7 @@ test('a Butler–Volmer face: its part is i·η, η from level() (to rounding) a
     const { cO, cR } = surface(rho), a = 2 * Math.asinh(rho / ((2 * k0 * Math.sqrt(cO * cR)) / cRef));
     close(face, rho * a * RT25, 2e-3, 'i·η (Butler–Volmer, closed-form surface)');
     const sheet = d.profile.sheets.find((s) => s.label === "Fe3+ + e- = Fe2+ at 'Pt|layer'");
-    assert.ok(sheet && sheet.x === r.x[edge] && sheet.power === face, "the face's part is a sheet at the face");
+    assert.ok(sheet && sheet.x === r.x[edge] && sheet.power === face && sheet.mechanism === 'reaction' && sheet.equation === 'Fe3+ + e- = Fe2+' && sheet.interface === 'Pt|layer', "the face's part is a sheet at the face, with its fields");
   }
 });
 
@@ -228,7 +236,7 @@ test("an ideal-diode solar cell: the light's input F·G·W·V is bulk recombinat
       // the split between bulk and face: W·k_f·(np − n_i²)/(S·n·(1 − e^{−v})), here (N_A + n)·k_f·W/S
       close(partOf(d, "e- + h+ = 0 in 'absorber'") / partOf(d, 'e⁻ transfer at the right contact'), ((NA + n) * kf * W) / S, 1e-6, `${name}: bulk : surface`);
       const sheet = d.profile.sheets[0];
-      assert.ok(sheet.x === W && sheet.place === 'the right contact' && sheet.mechanism === 'e⁻ transfer (contacts)', `${name}: the surface's sheet at the contact`);
+      assert.ok(sheet.x === W && sheet.place === 'the right contact' && sheet.mechanism === 'transfer' && sheet.species === 'e-' && sheet.contact === 'right', `${name}: the surface's sheet at the contact`);
     }
   }
 });
@@ -254,7 +262,7 @@ test("the book on the equilibrium claim's fixtures, biased 20 mV off rest at eac
     }
   }
   assert.ok(n >= 40, `${n} states`);
-  for (const k of ['transport', 'reaction', 'transfer', 'adsorption', 'Maxwell–Stefan', 'mixing']) assert.ok(seen.has(k), `a ${k} part among the fixtures`);
+  for (const k of ['transport', 'reaction', 'transfer', 'adsorption', 'maxwell-stefan', 'mixing']) assert.ok(seen.has(k), `a ${k} part among the fixtures`);
 });
 
 test('the book on the stress families, 5 devices each, biased 50 mV: parts ≥ 0 sum to the total', () => {

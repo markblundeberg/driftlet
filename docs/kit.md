@@ -694,10 +694,13 @@ It returns, in W/m² of device (W per metre for a cylinder, W for a sphere or a 
 profile; `unit` says which):
 
 - `total`: the power dissipated, the same number as check's.
-- `input` (`{ work, power }`: a light's, a pump's, a chemostat's) and `out` (`{ terminal, power }`,
-  each terminal's current times its voltage, so each depends on where 0 V is and their sum doesn't),
+- `input` (`{ work, power }`: a light's, a pump's, a chemostat's) and `out` (`{ terminal, power }`),
   `ties` and `residual`, as the power item names them. `input = total + ties + Σ out + residual`, and
-  in a steady state the residual is round-off.
+  in a steady state the residual is round-off. `out` is the power *leaving* at each terminal, −I·V
+  with I into the device: positive where a solar cell delivers, negative where a terminal drives the
+  device. So an electrical drive (a diode, a battery charging, an electrolysis) appears as negative
+  `out`, never in `input`, which is empty there: the power it brings in is −Σ out. Each terminal's
+  `out` depends on where 0 V is; their sum doesn't.
 - `parts`: one per mechanism and place, `{ label, mechanism, power, … }`. A `transport` part is one
   species' drift and diffusion in a region (`species`, `region`), a metal's conduction included; a
   `reaction` part is a reaction by its `equation`, in a region, at an `interface` or in a `port`;
@@ -706,14 +709,17 @@ profile; `unit` says which):
   Maxwell–Stefan mixture or eddy mixing couples its species, so it's one part per region, `coupled`,
   with each species' share in `members`: a dragged species can run uphill in its own potential,
   so a share can be negative, though the part can't be.
-- `byMechanism` and `byPlace`: the parts summed over places, or over mechanisms.
-- `profile`: `x` (the result's nodes), and per node the power density in W/m³ (`density`, and
-  `byMechanism` for each bulk mechanism) with the volume of the node's box (`volume`: its width in
-  planar geometry). A reaction, a light or a port lives in its node's box. Transport lives on a
+- `byMechanism` and `byPlace`: the parts summed over places, or over mechanisms. Each `byMechanism`
+  entry also carries its own `density`, per node (below; zeros for one that lives only at faces).
+  Select by the fields, which are plain ASCII as the definition writes them
+  (`d.byMechanism.find((m) => m.mechanism === 'transport' && m.species === 'e-')`); the `label` is
+  typeset for display (`e⁻ transport`), not for matching.
+- `profile`: `x` (the result's nodes), and per node the total power density in W/m³ (`density`)
+  with the volume of the node's box (`volume`: its width in planar geometry). A reaction, a light or a port lives in its node's box. Transport lives on a
   segment between two nodes, and its power is split between their boxes as a uniform conductor's
   would be at a constant current: half each in planar geometry, by each half's $`\int dx/A`$ in a
   curved one. What a face or a contact dissipates has no width, so it's a sheet at its x
-  (`sheets`, `{ x, label, mechanism, place, power }`). So $`\sum \mathtt{density}\cdot\mathtt{volume}
+  (`sheets`, `{ x, power, label, place }` with its part's fields). So $`\sum \mathtt{density}\cdot\mathtt{volume}
   + \sum \mathtt{sheets} = \mathtt{total}`$, and so do the parts, to round-off.
 
 ```js
@@ -741,9 +747,10 @@ console.log(d.parts.map((p) => `${p.label} ${W(p.power)}`).join(' · ')); // => 
 // (and e⁻ transport in the emitter 0.0, h⁺ in the base 0.0, recombination in the emitter 0.3)
 
 // Where along the cell: the power in the base's last micron, by the back contact.
-const { x, density, volume, byMechanism } = d.profile, back = units.um(59.5);
+const { x, density, volume } = d.profile, back = units.um(59.5);
+const electrons = d.byMechanism.find((m) => m.mechanism === 'transport' && m.species === 'e-');
 const near = (rho) => rho.reduce((a, v, k) => a + (x[k] >= back ? v * volume[k] : 0), 0);
-console.log(W(near(density)), W(near(byMechanism['e⁻ transport']))); // => 24.7, 24.7
+console.log(W(near(density)), W(near(electrons.density))); // => 24.7, 24.7
 ```
 
 Of the 146 W/m² the light gives the pairs, 90 is delivered and 56 is lost, and the largest loss
@@ -758,13 +765,16 @@ What the book counts:
 
 - **Free energy, not heat where it's released.** Each part is T times the entropy its channel
   produces. The heat a thermometer would see differs locally by the reversible (Peltier and
-  Thomson) heats where carriers change their entropy, at a junction or a contact. Those integrate to
-  nothing over a device between like contacts, so the totals agree, but the profile is the lost
-  work's, not the heat's.
+  Thomson) heats where carriers change their entropy, at a junction or a contact. In a device driven
+  electrically between like contacts those integrate to nothing, so the totals agree, but the
+  profile is the lost work's, not the heat's.
 - **The light's input is the pairs' free energy.** A light brings in what it makes its pairs with,
-  at their levels ($`\bar\mu_{e^-} + \bar\mu_{h^+}`$, the quasi-Fermi levels' split), not the photons'
-  energy. The rest of each photon's ħω heats the lattice as the pair thermalises, before anything
-  here sees it.
+  at their levels ($`\bar\mu_{e^-} + \bar\mu_{h^+} = \Delta\mu`$, the quasi-Fermi levels' split), not
+  the photons' energy ħω, and that gap has two parts. ħω − E_g heats the lattice at once, as the hot
+  carriers cool to the band edges. E_g − Δμ is free energy lost to the entropy of making dilute
+  pairs, but no heat yet: the pairs still carry their enthalpy, about E_g each, and it's released as
+  heat where they recombine (or as Peltier heat at the contacts). So where recombination happens,
+  the heat is about R·E_g, while this book's part there is R·Δμ.
 - **"Recombination" is the reaction's own channel.** Minority carriers that reach an ohmic contact
   recombine there in a device physicist's words, but an equilibrium contact holds their level, so
   what they lose shows up as their transport just inside it (as above). A contact passed at a
