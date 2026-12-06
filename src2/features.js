@@ -532,8 +532,13 @@ function segments(spec, r) {
 // A face between regions f and f+1, built by its structure (definition.js faceStack). A 'pinned'
 // one (one plane, thin gaps, no charge on the plane): its displacement and each linked species' flux are
 // unknowns of the face block, their rows the face's ties (a φ̂ jump, equal levels). A 'donnan' one
-// (k = 0, definition.js donnanFace): its links' ties alone, no displacement and no φ̂ tie, so each
-// side's φ̂ is its own Gauss row's (at ε = 0 its edge's neutrality). (Each tie is
+// (k = 0, definition.js donnanFace): its links alone, no displacement and no φ̂ tie, so each side's
+// φ̂ is its own Gauss row's (at ε = 0 its edge's neutrality); a rate link's drift reads the two, so
+// GHK's flux crosses the free jump. (Where no tie joins the two edges, each strictly neutral edge is
+// a closed cluster of its own, its Gauss row its charge continuity, which the rate links' currents
+// make depend on the jump: the jump is then the zero-current one, index 1 as at any strictly
+// neutral node. Where a tie does, the jump at each instant is the tied species' partition of the
+// amounts there, and the rate links move the amounts: src2/clusters.js.) (Each tie is
 // a multiplier whose constraint doesn't contain it: index 1 for φ̂, which stores nothing, but
 // index 2 for a level, whose balances store. See the report on what an index-1 face needs.)
 function face(spec, f) {
@@ -628,10 +633,10 @@ function faceReactions(spec, f, planes) {
   });
   return out;
 }
-// A pinned face's link passed at a rate (1.x's, at any face), as a membrane's ungated: a
+// A pinned or Donnan face's link passed at a rate (1.x's, at any face), as a membrane's ungated: a
 // conductance's flux G·RT/(z²F²)·(η_L − η_R) toward +x, or a permeability's Scharfetter–Gummel flux
-// between the edge nodes (GHK, D/h → P), its drift d = z(φ̂_R − φ̂_L) + Δ(μ°/RT), the face's step
-// (ideal on both sides of one c_ref: definition.js). Between two φ-free sides (neutral species, no
+// between the edge nodes (GHK, D/h → P), its drift d = z(φ̂_R − φ̂_L) + Δ(μ°/RT), the face's step (a
+// pinned face's dipole, a Donnan face's free jump) (ideal on both sides of one c_ref: definition.js). Between two φ-free sides (neutral species, no
 // φ̂) the drift is μ°'s alone.
 function pinnedLink(spec, f, i, link, L, R, Af) {
   const { species, materials, regions, RT } = spec, z = species[i].z;

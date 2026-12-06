@@ -11,6 +11,7 @@ import { bath } from '../src2/kit.js';
 import { FARADAY, GAS_CONSTANT } from '../src2/constants.js';
 import { compile as compileSlice } from '../src2/compile.js';
 import * as P from '../src2/probe.js';
+import { translate } from '../src2/api-definition.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b), `${what}: ${a} against ${b} (${(a / b - 1).toExponential(2)})`);
@@ -273,7 +274,7 @@ test('an insulator between two Donnan faces: its φ floats, refused naming the f
 // once a jump's projection keeps the amounts: the step matrix was singular there, "singular Schur
 // complement". It is refused by name, naming the default that takes it. And a reaction across a
 // Donnan face is refused as not built.
-test('a strictly neutral Donnan face linking two ions under multiplier ties, and a reaction across one, refused by name', () => {
+test('a strictly neutral Donnan face linking two ions under multiplier ties, a reaction across one, and a gate on one, refused by name', () => {
   const def = sliceOf(0);
   def.materials = { ...def.materials, w2: { ...def.materials.water } };
   def.regions = [{ name: 'a', material: 'water', length: 1e-6 }, { name: 'b', material: 'w2', length: 1e-6 }];
@@ -281,7 +282,161 @@ test('a strictly neutral Donnan face linking two ions under multiplier ties, and
   for (const ties of ['multipliers', 'grouped']) assert.throws(() => compileSlice(def, { ties }), /face a\|b: a Donnan face between two strictly neutral sides linking Na\+, Cl- needs its ties shared/);
   assert.equal(compileSlice(def).spec.faces[0].structure, 'donnan');
   assert.throws(() => compileSlice({ ...def, interfaces: [{ reactions: [{ equation: 'Na+(left) = Na+(right)', k0: 1 }] }] }), /interfaces\[0\]\.reactions: a reaction across a Donnan face \(phi: 'neutral'\) is not built yet/);
-  // a rate link across it (pinned faces have them) is planned; a charge on it is not a Donnan face's
-  assert.throws(() => compileSlice({ ...def, interfaces: [{ phi: 'neutral', species: { 'Na+': { type: 'conductance', G: 1 } } }] }), /interfaces\[0\]\.species\.Na\+: a conductance across a Donnan face \(phi: 'neutral'\) is planned/);
+  // a rate link across it is built (below); a gate on one has no membrane voltage to read, and a
+  // charge on it is not a Donnan face's
+  assert.equal(compileSlice({ ...def, interfaces: [{ phi: 'neutral', species: { 'Na+': { type: 'conductance', G: 1 } } }] }).spec.faces[0].links[0].type, 'conductance');
+  assert.throws(() => compileSlice({ ...def, interfaces: [{ phi: 'neutral', species: { 'Na+': { type: 'conductance', G: 1, gates: { m: 3 } } } }] }), /interfaces\[0\]\.species\.Na\+\.gates: a Donnan face \(phi: 'neutral'\) holds no charge, so no membrane voltage for a gate to read/);
   assert.throws(() => compileSlice({ ...def, interfaces: [{ phi: 'neutral', sheetCharge: 1e-3 }] }), /interfaces\[0\]\.sheetCharge: a Donnan face \(phi: 'neutral'\) holds no charge/);
+});
+
+// ── Rate links across a Donnan face (the periaxonal space, neuro-src2) ─────────────────────────────
+// A barrier between two solutions that every ion crosses at its own permeability (1.x's axon page's
+// Schwann cells: Frankenhaeuser–Hodgkin's periaxonal space), its drop the face's free jump. Each
+// against a closed form that shares no code with driftlet: GHK's flux and zero-current potential,
+// the chord-conductance potential, a two-compartment relaxation, and Gibbs–Donnan's equilibrium.
+const ions3 = [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }];
+const Dw = 1e-9, zOf = { 'Na+': 1, 'K+': 1, 'Cl-': -1, 'A-': -1 };
+const plainWater = (names, epsr = 0) => ({ epsr, species: Object.fromEntries(names.map((n) => [n, { D: n === 'A-' ? Dw / 2 : Dw, mu0: 0 }])) });
+const permeable = (P) => Object.fromEntries(Object.entries(P).map(([k, v]) => [k, { type: 'permeability', P: v }]));
+// (the face's two edge nodes: the first region's last, the second's first)
+const edgesOf = (r) => { const g = r.region.lastIndexOf(r.region[0]); return [g, g + 1]; };
+// GHK's flux toward +x, u = (φ_L − φ_R)/V_T
+const ghkFlux = (P, z, cL, cR, u) => (P * z * u * (cL - cR * Math.exp(-z * u))) / -Math.expm1(-z * u);
+
+// Two baths (100 mM Na⁺ | 140 mM K⁺, Cl⁻ between) across a Donnan face whose ions all permeate, the
+// right one held at zero current. At the steady state each species' flux through the face is GHK's
+// at its edge concentrations and the jump φ_L − φ_R, and the jump is GHK's zero-current potential at
+// them, V_T·ln((Σ P₊c₊,R + Σ P₋c₋,L)/(Σ P₊c₊,L + Σ P₋c₋,R)); against the baths' compositions it is
+// that to P·L/D (2e-4 here: the solutions' own resistance in series). At ε > 0 no displacement
+// passes the face, so at zero current each side is neutral up to it: the same jump. With
+// conductances in place of permeabilities, the jump is the chord-conductance one,
+// φ_L − φ_R = −Σ G_i·E_i/Σ G_i, E_i = (V_T/z_i)·ln(c_i,L/c_i,R), and each flux G_i·(V_i,L − V_i,R)/(z_i F).
+test('a permeability across a Donnan face: GHK\'s flux through the free jump, its zero-current potential, and the chord-conductance one', () => {
+  const a = { 'Na+': 100, 'K+': 5, 'Cl-': 105 }, b = { 'Na+': 10, 'K+': 140, 'Cl-': 150 }, P = { 'Na+': 2e-7, 'K+': 1e-6, 'Cl-': 4e-7 };
+  const def = (epsr, species) => ({
+    T, species: ions3, materials: { w: plainWater(['Na+', 'K+', 'Cl-'], epsr) },
+    regions: [{ name: 'L', material: 'w', length: 1e-7 }, { name: 'R', material: 'w', length: 1e-7 }],
+    interfaces: { 'L|R': { phi: 'uncharged', species } },
+    contacts: { left: bath(a, { reference: 'phi', V: 0 }), right: bath(b, { reference: 'phi', I: 0 }) },
+    grid: { hmin: 0.2e-9, hmax: 2e-9, ratio: 1.1 },
+  });
+  const sum = (c, side, sign) => Object.keys(P).reduce((s, k) => s + (zOf[k] === sign ? P[k] * c[k][side] : 0), 0);
+  const bulk = VT * Math.log((P['Na+'] * b['Na+'] + P['K+'] * b['K+'] + P['Cl-'] * a['Cl-']) / (P['Na+'] * a['Na+'] + P['K+'] * a['K+'] + P['Cl-'] * b['Cl-']));
+  for (const epsr of [0, 78.5]) {
+    const r = compile(def(epsr, permeable(P))).solve();
+    assert.equal(r.ok, true, r.reason);
+    const [gL, gR] = edgesOf(r), c = (k) => [r.c[k][gL], r.c[k][gR]], jump = r.phi[gL] - r.phi[gR];
+    const cs = { 'Na+': c('Na+'), 'K+': c('K+'), 'Cl-': c('Cl-') };
+    const ghk = VT * Math.log((sum(cs, 1, 1) + sum(cs, 0, -1)) / (sum(cs, 0, 1) + sum(cs, 1, -1)));
+    near(jump, ghk, 1e-10, `ε ${epsr}: the jump against GHK's at its edges`);
+    near(jump, bulk, 3e-4, `ε ${epsr}: the jump against GHK's at the baths' compositions`);
+    assert.ok(Math.abs(jump / bulk - 1) > 3e-5, 'the solutions\' own resistance shows');
+    for (const k of Object.keys(P)) near(r.interfaces['L|R'].flux[k], ghkFlux(P[k], zOf[k], ...cs[k], jump / VT), 1e-10, `ε ${epsr}: ${k}'s flux`);
+    assert.ok(Math.abs(r.terminals.right.current) < 1e-12);
+  }
+  // conductances (Na⁺, K⁺, Cl⁻ at 1, 3, 2 S/m²): the chord-conductance potential at the edges
+  const G = { 'Na+': 1, 'K+': 3, 'Cl-': 2 };
+  const r = compile(def(0, Object.fromEntries(Object.entries(G).map(([k, v]) => [k, { type: 'conductance', G: v }])))).solve();
+  assert.equal(r.ok, true, r.reason);
+  const [gL, gR] = edgesOf(r), jump = r.phi[gL] - r.phi[gR], E = (k) => (VT / zOf[k]) * Math.log(r.c[k][gL] / r.c[k][gR]);
+  near(jump, -Object.keys(G).reduce((s, k) => s + G[k] * E(k), 0) / (G['Na+'] + G['K+'] + G['Cl-']), 1e-10, 'the chord-conductance potential');
+  for (const k of Object.keys(G)) near(r.interfaces['L|R'].flux[k], (G[k] * (E(k) + jump)) / (zOf[k] * FARADAY), 1e-10, `${k}'s flux, G·(V_L − V_R)/(zF)`);
+});
+
+// A sealed space w = 30 nm behind a barrier from a 100 nm sea held at its bath, KCl in the space a
+// step above the sea's. The space is strictly neutral and sealed, so no current crosses the face and
+// its jump is GHK's zero-current one at every instant; the salt crosses at P_eff = 2·P_K·P_Cl/(P_K +
+// P_Cl) (GHK's linearised; exactly P where they are equal, at any step), in series with the sea's
+// diffusion, L/D. So the space's excess relaxes as e^{−t/τ}, τ = w·(1/P_eff + L/D), the two-compartment
+// model (its own diffusion, w/3D, is 1e-5 of 1/P). A half step at equal P (linear at any size), and a
+// 1e-4 step at P_Cl = 0.3·P_K, whose jump, while it relaxes, is the diffusion potential
+// V_T·(P_K − P_Cl)/(P_K + P_Cl)·δ to first order in δ (space negative: K⁺ leaves first).
+test('salt in a sealed space behind a Donnan face relaxes as the two-compartment model, its jump GHK\'s zero-current one at every instant', () => {
+  const c = 100, Ls = 100e-9, w = 30e-9, sea = { 'K+': c, 'Cl-': c };
+  for (const [PK, PCl, step] of [[1e-6, 1e-6, 0.5], [1e-6, 3e-7, 1e-4]]) {
+    const dev = compile({
+      T, species: ions3.slice(1), materials: { w: plainWater(['K+', 'Cl-']) },
+      regions: [{ name: 'sea', material: 'w', length: Ls, c0: sea }, { name: 'space', material: 'w', length: w, c0: { 'K+': c * (1 + step), 'Cl-': c * (1 + step) } }],
+      interfaces: { 'sea|space': { phi: 'uncharged', species: permeable({ 'K+': PK, 'Cl-': PCl }) } },
+      contacts: { left: bath(sea, { reference: 'phi', V: 0 }) }, grid: { hmin: 1e-9, hmax: 2e-9 },
+    });
+    const Peff = (2 * PK * PCl) / (PK + PCl), tau = w * (1 / Peff + Ls / Dw);
+    let from;
+    for (const k of [0.5, 1, 2, 4]) {
+      const r = dev.advance({ ...(from && { from }), to: k * tau, rtol: 1e-7 });
+      assert.equal(r.ok, true, r.reason);
+      const [gL, gR] = edgesOf(r);
+      let s = 0;
+      for (let g = gR; g < r.x.length - 1; g++) s += 0.5 * (r.c['K+'][g] + r.c['K+'][g + 1]) * (r.x[g + 1] - r.x[g]);
+      const excess = s / w - c, model = c * step * Math.exp(-k);
+      // (within 2e-5 of the step: measured 3e-6 to 6e-6, the promise's rtol on the amounts, 100 mM)
+      assert.ok(Math.abs(excess - model) <= 2e-5 * c * step, `P_Cl/P_K ${PCl / PK}, step ${step}: the space's excess at t = ${k}τ, ${excess} against ${model} (${((excess - model) / (c * step)).toExponential(2)} of the step)`);
+      const jump = r.phi[gR] - r.phi[gL], cK = [r.c['K+'][gL], r.c['K+'][gR]], cCl = [r.c['Cl-'][gL], r.c['Cl-'][gR]];
+      const ghk = -VT * Math.log((PK * cK[1] + PCl * cCl[0]) / (PK * cK[0] + PCl * cCl[1]));
+      if (PK === PCl) assert.ok(Math.abs(jump) < 1e-12, `equal P: no jump (${jump} V)`);
+      else {
+        near(jump, ghk, 1e-6, `t = ${k}τ: the jump against GHK's zero-current one at the edges`);
+        near(jump, (-VT * (PK - PCl) * (excess / c)) / (PK + PCl), 1e-3, `t = ${k}τ: the diffusion potential to first order`);
+      }
+      from = r;
+    }
+  }
+});
+
+// A sea held at 100 mM KCl and a sealed space holding 60 mM of an anion A⁻ no link passes (its material
+// another, A⁻ absent from the sea's), started at its own neutral composition (K⁺ 160, Cl⁻ 100). Its
+// equilibrium is Gibbs–Donnan's, c_K·c_Cl = c², c_K = c_Cl + c_A, φ_space − φ_sea = −V_T·ln(c_K/c),
+// whatever crosses and at whatever rate: permeabilities, conductances, or one ion tied (equilibrium)
+// and the other at a rate. What differs is the jump at t = 0⁺, the amounts as started: with a tie, the
+// tied species' partition of them (Cl⁻ tied: c_Cl equal, no jump; K⁺ tied: −V_T·ln(160/100)); with rates
+// alone, zero current through the face (GHK's potential, or the chord conductances'); then the jump
+// moves to Donnan's as ions cross.
+test('a sealed space behind a Donnan face holding an impermeant anion: Gibbs–Donnan\'s equilibrium by any links, and the jump at t = 0⁺ by which', () => {
+  const c = 100, cA = 60, sea = { 'K+': c, 'Cl-': c }, cCl = (-cA + Math.sqrt(cA * cA + 4 * c * c)) / 2, cK = cCl + cA;
+  const G = (P) => (P * FARADAY * FARADAY * c) / RT, PK = 1e-6, PCl = 5e-7;
+  const start = {
+    'K+ and Cl- by permeability': [permeable({ 'K+': PK, 'Cl-': PCl }), -VT * Math.log((PK * (c + cA) + PCl * c) / (PK * c + PCl * c))],
+    'K+ and Cl- by conductance': [{ 'K+': { type: 'conductance', G: G(PK) }, 'Cl-': { type: 'conductance', G: G(PCl) } }, (PK / (PK + PCl)) * -VT * Math.log((c + cA) / c)],
+    'Cl- tied, K+ by permeability': [{ 'K+': { type: 'permeability', P: PK }, 'Cl-': 'equilibrium' }, 0],
+    'K+ tied, Cl- by conductance': [{ 'K+': 'equilibrium', 'Cl-': { type: 'conductance', G: G(PCl) } }, -VT * Math.log((c + cA) / c)],
+  };
+  for (const [what, [links, jump0]] of Object.entries(start)) {
+    const dev = compile({
+      T, species: [...ions3.slice(1), { name: 'A-', z: -1, cRef: 1000 }],
+      materials: { s: plainWater(['K+', 'Cl-']), ax: plainWater(['K+', 'Cl-', 'A-']) },
+      regions: [{ name: 'sea', material: 's', length: 100e-9, c0: sea }, { name: 'space', material: 'ax', length: 30e-9, c0: { 'K+': c + cA, 'Cl-': c, 'A-': cA } }],
+      interfaces: { 'sea|space': { phi: 'uncharged', species: links } },
+      contacts: { left: bath(sea, { reference: 'phi', V: 0 }) }, grid: { hmin: 1e-9, hmax: 2e-9 },
+    });
+    const s = dev.solve();
+    assert.equal(s.ok, true, s.reason);
+    const [gL, gR] = edgesOf(s);
+    near(s.c['K+'].at(-1), cK, 1e-12, `${what}: K⁺ in the space at equilibrium`);
+    near(s.c['Cl-'].at(-1), cCl, 1e-12, `${what}: Cl⁻`);
+    near(s.c['A-'].at(-1), cA, 1e-12, `${what}: A⁻ kept`);
+    near(s.phi[gR] - s.phi[gL], -VT * Math.log(cK / c), 1e-12, `${what}: Donnan's jump`);
+    const probes = [{ x: 100e-9, region: 'sea', quantity: 'phi' }, { x: 100e-9, region: 'space', quantity: 'phi' }];
+    const r = dev.advance({ to: 1, rtol: 1e-6, record: { times: [1e-9, 1], probes } });
+    assert.equal(r.ok, true, r.reason);
+    const [L, R] = r.trace.probes;
+    assert.ok(Math.abs(R[0] - L[0] - jump0) <= 1e-9 * VT, `${what}: the jump at t = 0⁺, ${R[0] - L[0]} against ${jump0} V`);
+    near(R.at(-1) - L.at(-1), -VT * Math.log(cK / c), 1e-6, `${what}: the jump after 1 s, Donnan's`);
+  }
+});
+
+test('a Donnan face with rate links through the probes: its derivatives, both gauges, the second law per kind', () => {
+  for (const epsr of [0, 78.5]) {
+    for (const species of [permeable({ 'Na+': 2e-7, 'K+': 1e-6, 'Cl-': 4e-7 }), { 'Na+': { type: 'conductance', G: 1 }, 'K+': { type: 'permeability', P: 1e-6 }, 'Cl-': 'equilibrium' }]) {
+      const m = compileSlice(translate({
+        T, species: ions3, materials: { w: plainWater(['Na+', 'K+', 'Cl-'], epsr) },
+        regions: [{ name: 'L', material: 'w', length: 1e-7 }, { name: 'R', material: 'w', length: 1e-7 }],
+        interfaces: { 'L|R': { phi: 'uncharged', species } },
+        contacts: { left: bath({ 'Na+': 100, 'K+': 5, 'Cl-': 105 }, { reference: 'phi', V: 0 }), right: bath({ 'Na+': 10, 'K+': 140, 'Cl-': 150 }, { reference: 'phi', V: 0.01 }) },
+        grid: { hmin: 2e-9, hmax: 20e-9, ratio: 1.1 },
+      }).def1);
+      assert.deepEqual(P.derivatives(m), [], `ε ${epsr}`);
+      assert.deepEqual(P.electricalGauge(m), [], `ε ${epsr}`);
+      for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) assert.deepEqual(v.violations, [], `ε ${epsr}: ${kind}`);
+    }
+  }
 });

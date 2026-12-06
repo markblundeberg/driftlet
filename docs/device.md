@@ -341,7 +341,9 @@ A face beside a conductor takes neither: a conductor has no $`\phi`$, and its ca
 - `phi: 'uncharged'`: no charge at the face and no displacement through it, $`\phi`$ jumping
   freely, set by neutrality on each side (a Donnan face). The alignment drops out. This is the
   default between two strictly neutral ($`\varepsilon = 0`$) materials, and beside a material with
-  no $`\phi`$.
+  no $`\phi`$. Its links are a pinned face's: a permeability or a conductance crosses the free jump
+  (a barrier between two solutions, every ion through it at its own P: GHK's flux, and at zero
+  current GHK's potential), gates and reactions excepted.
 - `capacitance: { C }`: a capacitor between the two sides, $`D = -C \cdot (\Delta\phi - \mathtt{dipole})`$,
   C in F/m²: a membrane, or a Helmholtz layer between two phases. Each side holds its share of the
   charge in its own diffuse layer: on the grid where $`\varepsilon > 0`$, and in an analytic one
