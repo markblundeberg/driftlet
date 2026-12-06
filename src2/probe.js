@@ -72,10 +72,14 @@
 //                           in is dissipated, r·A + carriedPower ≥ 0 at random states, half of them
 //                           near rest, to 16ε of the terms summed (the fitted profile's (D/h)∫c·η′²,
 //                           constitutive.js sgFlow); byKind's driven check runs it.
-//   ledger(model, state)    at a steady state, the second law's ledger in W (per m² planar): what the
+//   ledger(model, state, visit)
+//                           at a steady state, the second law's ledger in W (per m² planar): what the
 //                           driven channels bring in (a light, a flow), what is dissipated, and what
 //                           leaves at each terminal, input = dissipation + ties + out to rounding;
-//                           any other state refused by name ({ ok: false, reason }).
+//                           any other state refused by name ({ ok: false, reason }). visit(c, terms),
+//                           if given, is called once per species channel with the terms it adds to
+//                           the book, { dissipated, input, tie } in W (the kit's dissipation(r) splits
+//                           the book by them, so its parts and the ledger's total are one sum's).
 //
 // Static checks moved into compile (layout.js), where a record can't get past them at all: the
 // conjugacy of a tie with its multiplier's affinity, a law's affinity input against its own
@@ -678,7 +682,7 @@ export function flowSplit(model, { samples = 64, seed = 1, span = 20 } = {}) {
 // that the supplies are their rows' completed balances. It is a tautology for how a flow's r·A splits
 // between pump and dissipation (flowSplit checks the dissipation's sign, test2/flow.test.js its value
 // against the closed form), for a light's rate and for which kind a channel is booked under.
-export function ledger(model, state) {
+export function ledger(model, state, visit) {
   // (a transient's book needs each store's rate of change too, which a stepped state doesn't carry
   // whole: its formula's history is the step's. Booked without it, a Stefan tube mid-filling read a
   // residual of 459 in a scale of 5308 and no word: the review's finding 8)
@@ -692,27 +696,31 @@ export function ledger(model, state) {
     if (c.carries !== 'species') continue;
     const r = (c.slot >= 0 ? u[c.slot] + uLo[c.slot] : ws.rate[c.index]) * c.scale, A = affine(c.A, u, uLo, Vhat, acc), p = r * A * RT;
     scale += Math.abs(p);
+    let dissipated = 0, power = 0, key = null, tie = 0;
     if (c.secondLaw === 'driven') {
       // (a flow's r·A splits exactly: the pump's v·I in, r·A + v·I dissipated; a light's all input)
-      let power = -p;
+      power = -p;
       if (c.work.by === 'flow' && c.law?.carriedPower) {
         c.inputs.forEach((q, k) => { x[k] = affine(q, u, uLo, Vhat, acc); });
         power = c.law.carriedPower(c.params, x) * c.scale * RT;
-        dissipation += p + power;
+        dissipated = p + power;
       }
-      const key = `${c.work.by}: ${c.work.name}`;
-      input.set(key, (input.get(key) ?? 0) + power);
-    } else if (c.secondLaw === 'tie') ties += p;
+      key = `${c.work.by}: ${c.work.name}`;
+    } else if (c.secondLaw === 'tie') tie = p;
     else {
-      dissipation += p;
+      dissipated = p;
       // (a reaction's fixed participants, a chemostat: their share of its affinity, r·fixedA·RT, comes
       // in from outside the device, at no level of its own, so the telescoping sum doesn't see it)
       if (c.fixed) {
-        const key = `fixed: ${c.fixed.name}`, q = r * c.fixed.a * RT;
-        input.set(key, (input.get(key) ?? 0) + q);
-        scale += Math.abs(q);
+        key = `fixed: ${c.fixed.name}`;
+        power = r * c.fixed.a * RT;
+        scale += Math.abs(power);
       }
     }
+    dissipation += dissipated;
+    ties += tie;
+    if (key !== null) input.set(key, (input.get(key) ?? 0) + power);
+    if (visit) visit(c, { dissipated, input: key === null ? null : { work: key, power }, tie });
   }
   for (const h of L.holds) {
     if (h.neutral) continue;

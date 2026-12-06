@@ -45,8 +45,8 @@
     <figcaption><b>Simulated along the red line</b> (not to scale): <span id="slice"></span></figcaption>
   </figure>
   <p>A silicon solar cell, a thin n⁺ emitter on a 60 µm p base, lit by one colour at a time: its
-    current–voltage curve and its spectral response, both checked against textbook theory, and where the light
-    makes electron–hole pairs and the quasi-Fermi levels split. Blue light is absorbed within a fraction of a
+    current–voltage curve and its spectral response, both checked against textbook theory, where the light
+    makes electron–hole pairs and the quasi-Fermi levels split, and where its power goes. Blue light is absorbed within a fraction of a
     micron, in the emitter; infrared goes deep into the base, or straight through. Vary the bias, the
     wavelength, the light and the base's lifetime (1× light is 1.8 × 10¹⁷ photons per cm² per second, 29 mA/cm²
     if every one were collected). (More about the model below.)</p>
@@ -62,6 +62,8 @@
     <canvas id="jv"></canvas>
     <canvas id="eqe"></canvas>
     <div class="levels wide" id="levels"></div>
+    <div class="levels wide" id="heat"></div>
+    <div class="levels wide" id="power"></div>
     <div class="levels wide" id="gen"></div>
     <div class="levels wide" id="conc"></div>
   </div>
@@ -103,10 +105,28 @@
     electrons, at 10¹⁹ cm⁻³, are a third of the way to the conduction band's effective density of states,
     past where the Boltzmann statistics this model uses hold well (there they overstate the density by 12%
     against Fermi–Dirac's).</p>
+  <p>Where the light's power goes (the bars, and under the band diagram where along the cell it is
+    lost): each photon absorbed carries ħω, 59.8 mW/cm² at the page's start (600 nm, 0.5 V), in three
+    shares. ħω − E<sub>g</sub>, 27.3, is heat at once, as the hot carriers cool to the band edges: it
+    shrinks to nothing as the wavelength nears silicon's gap at 1100 nm. E<sub>g</sub> − Δμ, 17.8, is free
+    energy lost to the entropy of making dilute pairs, but not heat yet: the pairs still carry their
+    enthalpy, about E<sub>g</sub> each, and give it up as heat where they recombine. What the pairs keep,
+    Δμ, the quasi-Fermi levels' split where they're made, 14.7 mW/cm², is delivered (I·V, 10.2) or lost:
+    electrons and holes running down their quasi-Fermi levels (1.6 each), the slopes that drive their
+    currents, steepest where minority carriers fall into a contact; and recombination, 1.2 in the base
+    and 0.09 in the emitter. The losses come from the kit's <code>dissipation()</code>, the second law's
+    book of the steady state split by mechanism: each is a flux times the drop in electrochemical
+    potential it runs down, never negative, and they add up to what the pairs keep less what is
+    delivered, to rounding. That's free energy lost, T times the entropy made, not heat where it's
+    released: recombination's heat is about E<sub>g</sub> per pair, its book entry Δμ, and carriers
+    crossing the junction or entering a contact also carry reversible (Peltier) heat. At short circuit
+    nothing is delivered, and the electrons' fall to the contacts takes most of what the pairs keep;
+    under blue light the holes made in the emitter run down to the front contact; past
+    V<sub>oc</sub> the terminal drives the cell, and the bars show what it brings in.</p>
 </main>
 <script type="module">
 import { compile, units, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src2/index.js';
-import { ohmic, semiconductor, live, check } from '../src2/kit.js';
+import { ohmic, semiconductor, live, check, dissipation } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
 import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
 
@@ -192,6 +212,29 @@ function spectral(light, kf) {
     absorbed: fine.map((nm) => -Math.expm1(-alphaAt(nm) * W)),
   };
 }
+// Where the light's power goes in a steady state r, W/m²: what the absorbed photons carry (ħω each)
+// and its three shares: ħω − E_g, heat at once as the hot carriers cool to the band edges; E_g − Δμ,
+// free energy lost to the entropy of making dilute pairs (no heat yet: the pairs carry their
+// enthalpy, ~E_g, until they recombine); and Δμ, what the pairs keep at the quasi-Fermi levels' split
+// where they're made, the light's input to the second law's book. That splits into what is delivered
+// (I·V) and each loss the kit's dissipation(r) books: carriers running down their quasi-Fermi
+// levels, and recombination in each region. Each is selected by its fields, not its label.
+function budget(r, nm, light) {
+  const d = dissipation(r);
+  const hw = ((6.62607015e-34 * 2.99792458e8) / (nm * 1e-9)) * AVOGADRO, Eg = el.mu0 + ho.mu0; // J/mol of photons, of pairs
+  const photons = PHI1 * light * -Math.expm1(-alphaAt(nm) * W); // absorbed, mol/(m²·s): every one makes a pair
+  const pairs = d.input.reduce((a, x) => a + x.power, 0), delivered = d.out.reduce((a, x) => a + x.power, 0);
+  const transport = (sp) => d.byMechanism.find((m) => m.mechanism === 'transport' && m.species === sp);
+  const recombination = d.byMechanism.find((m) => m.mechanism === 'reaction' && m.equation === 'e- + h+ = 0');
+  const inRegion = (region) => d.parts.find((p) => p.mechanism === 'reaction' && p.region === region)?.power ?? 0;
+  const zero = r.x.map(() => 0);
+  return {
+    absorbed: photons * hw, thermalised: photons * (hw - Eg), entropy: photons * Eg - pairs, pairs, delivered,
+    electrons: transport('e-')?.power ?? 0, holes: transport('h+')?.power ?? 0, emitter: inRegion('n⁺'), base: inRegion('p'),
+    total: d.total, residual: d.residual, profile: d.profile,
+    density: { electrons: transport('e-')?.density ?? zero, holes: transport('h+')?.density ?? zero, recombination: recombination?.density ?? zero },
+  };
+}
 // (All above runs without a page: test2/demos.test.js checks it against the theory.)
 
 const V = document.getElementById('V'), lambda = document.getElementById('lambda'), light = document.getElementById('G'), life = document.getElementById('tau');
@@ -265,6 +308,25 @@ function labels() {
 }
 // A wavelength's colour, roughly, for the readout.
 const hue = (nm) => (nm < 440 ? 270 : nm < 490 ? 270 - ((nm - 440) * 90) / 50 : nm < 580 ? 180 - ((nm - 490) * 120) / 90 : nm < 645 ? 60 - ((nm - 580) * 60) / 65 : 0);
+// The budget as bars, each against what the absorbed light carries, in mW/cm².
+function drawBudget(el, b, v) {
+  const mW = (p) => (p / 10).toFixed(2), full = Math.max(b.absorbed, Math.abs(b.delivered) + b.total);
+  const row = (label, p, color, indent = 0) => `<div style="display:grid;grid-template-columns:minmax(12em,30em) 1fr 5.5em;gap:8px;align-items:center;margin:2px 0">
+    <span style="padding-left:${indent * 1.2}em">${label}</span>
+    <span style="display:block;height:0.9em;width:${Math.max(0, (100 * Math.abs(p)) / full).toFixed(2)}%;background:${color};border-radius:2px"></span>
+    <span style="text-align:right;font-variant-numeric:tabular-nums">${mW(p)}</span></div>`;
+  const out = b.delivered >= 0 ? row('delivered, I·V', b.delivered, 'var(--c6)', 2) : row('brought in by the terminal, −I·V (past V_oc)', -b.delivered, 'var(--muted)', 2);
+  el.innerHTML = `<div style="padding:4px 8px"><b>where the light's power goes at V = ${v.toFixed(3)} V</b> (mW/cm², a steady state)
+    ${row('light absorbed, ħω per photon', b.absorbed, 'color-mix(in srgb, var(--c4) 70%, var(--panel))')}
+    ${row('heat at once, hot carriers cooling (ħω − E<sub>g</sub>)', b.thermalised, 'color-mix(in srgb, var(--c2) 45%, var(--panel))', 1)}
+    ${row('entropy of dilute pairs (E<sub>g</sub> − Δμ), heat where they recombine', b.entropy, 'color-mix(in srgb, var(--muted) 45%, var(--panel))', 1)}
+    ${row("the pairs keep: their quasi-Fermi split, Δμ", b.pairs, 'var(--c4)', 1)}
+    ${out}
+    ${row('e⁻ running down E<sub>Fn</sub>', b.electrons, 'var(--driftlet-electron, #3a74b4)', 2)}
+    ${row('h⁺ running down E<sub>Fp</sub>', b.holes, 'var(--driftlet-cation-1, #d1362f)', 2)}
+    ${row('recombination in the n⁺ emitter', b.emitter, 'var(--driftlet-redox-1, #5a4bc6)', 2)}
+    ${row('recombination in the p base', b.base, 'var(--driftlet-redox-1, #5a4bc6)', 2)}</div>`;
+}
 let last;
 function draw(sol) {
   last = sol;
@@ -293,6 +355,20 @@ function draw(sol) {
   });
   const xlim = zoom.checked ? [0, units.um(3)] : undefined;
   levels(document.getElementById('levels'), sol, { energy: true, xlim, title: `bands and quasi-Fermi levels at V = ${v.toFixed(3)} V` });
+  // Where the light's power goes at this bias (a steady state: the second law's book, split), and
+  // where along the cell it is lost, in W/cm³.
+  const b = budget(sol, nm, +light.value);
+  const peak = b.profile.density.reduce((m, p) => Math.max(m, p), 0) * 1e-6;
+  profiles(document.getElementById('heat'), sol, {
+    species: [
+      { name: 'e-', c: b.density.electrons, label: 'e⁻ running down E_Fn' },
+      { name: 'h+', c: b.density.holes, label: 'h⁺ running down E_Fp' },
+      { c: b.density.recombination, label: 'recombination', role: 'redox' },
+    ],
+    title: `where the pairs' power is lost along the cell, at V = ${v.toFixed(3)} V`, ylabel: 'power lost (W/cm³)', scale: 1e-6, log: true, xlim,
+    range: [Math.floor(Math.log10(peak)) - 6, Math.ceil(Math.log10(peak) + 0.3)],
+  });
+  drawBudget(document.getElementById('power'), b, v);
   // Generation where the light is absorbed, and the part of it collected, in cm⁻³s⁻¹.
   const G = sol.x.map((x) => PHI1 * +light.value * alpha * Math.exp(-alpha * x));
   profiles(document.getElementById('gen'), sol, {

@@ -680,6 +680,113 @@ console.log(report.text); // => ok   result, ok   balance, ok   power, FAIL grid
 The currents are fine on this grid; it's the base's depletion charge that is 2% off. At
 `hmin: units.nm(0.5)` the same check passes, its largest change 8.5e-3.
 
+## Where the power goes
+
+`dissipation(r)` splits the book that `check()`'s power item keeps: in a steady state, what the
+terminals and any light bring in is what the channels dissipate. Each channel's share is its flux
+times the drop in electrochemical potential it runs down, $`r\,A`$, never negative. A learner can
+ask where a solar cell's light goes (recombination in the bulk, at a contact, carriers running
+down their quasi-Fermi levels, the power delivered), or why a battery heats (the electrolyte's
+resistance, each electrode's overpotential, concentration polarization), and draw the answer as a
+bar chart or as a profile beside the band diagram.
+
+It returns, in W/m² of device (W per metre for a cylinder, W for a sphere or a cross-section
+profile; `unit` says which):
+
+- `total`: the power dissipated, the same number as check's.
+- `input` (`{ work, power }`: a light's, a pump's, a chemostat's) and `out` (`{ terminal, power }`),
+  `ties` and `residual`, as the power item names them. `input = total + ties + Σ out + residual`, and
+  in a steady state the residual is round-off. `out` is the power *leaving* at each terminal, −I·V
+  with I into the device: positive where a solar cell delivers, negative where a terminal drives the
+  device. So an electrical drive (a diode, a battery charging, an electrolysis) appears as negative
+  `out`, never in `input`, which is empty there: the power it brings in is −Σ out. Each terminal's
+  `out` depends on where 0 V is; their sum doesn't.
+- `parts`: one per mechanism and place, `{ label, mechanism, power, … }`. A `transport` part is one
+  species' drift and diffusion in a region (`species`, `region`), a metal's conduction included; a
+  `reaction` part is a reaction by its `equation`, in a region, at an `interface` or in a `port`;
+  a `transfer` part is a species crossing a face by a law, a contact's rate link (a surface
+  recombination velocity) or a port's link; an `adsorption` part is a face's adsorbate filling. A
+  Maxwell–Stefan mixture or eddy mixing couples its species, so it's one part per region, `coupled`,
+  with each species' share in `members`: a dragged species can run uphill in its own potential,
+  so a share can be negative, though the part can't be.
+- `byMechanism` and `byPlace`: the parts summed over places, or over mechanisms. Each `byMechanism`
+  entry also carries its own `density`, per node (below; zeros for one that lives only at faces).
+  Select by the fields, which are plain ASCII as the definition writes them
+  (`d.byMechanism.find((m) => m.mechanism === 'transport' && m.species === 'e-')`); the `label` is
+  typeset for display (`e⁻ transport`), not for matching.
+- `profile`: `x` (the result's nodes), and per node the total power density in W/m³ (`density`)
+  with the volume of the node's box (`volume`: its width in planar geometry). A reaction, a light or a port lives in its node's box. Transport lives on a
+  segment between two nodes, and its power is split between their boxes as a uniform conductor's
+  would be at a constant current: half each in planar geometry, by each half's $`\int dx/A`$ in a
+  curved one. What a face or a contact dissipates has no width, so it's a sheet at its x
+  (`sheets`, `{ x, power, label, place }` with its part's fields). So
+  $`\sum \mathtt{density}\cdot\mathtt{volume} + \sum \mathtt{sheets} = \mathtt{total}`$, and so do
+  the parts, to round-off.
+
+```js
+import { compile, units } from 'driftlet';
+import { ohmic, semiconductor, dissipation } from 'driftlet/kit';
+
+// The n⁺p silicon cell above, under blue-green light, at 0.5 V.
+const dev = compile({
+  T: 300,
+  library: [semiconductor('Si')],
+  regions: [
+    { name: 'emitter', material: 'Si', length: units.um(0.5), donors: units.perCm3(1e19) },
+    { name: 'base', material: 'Si', length: units.um(60), acceptors: units.perCm3(1e16) },
+  ],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0.5 }) },
+  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  light: { sun: { material: 'Si', flux: 3e-3, alpha: 1e5 } },
+  grid: { hmin: units.nm(1), hmax: units.um(1) },
+});
+const d = dissipation(dev.solve()), W = (p) => p.toFixed(1);
+console.log(d.input.map((x) => `${x.work} ${W(x.power)}`).join(', ')); // => light: light 'sun' 145.9
+console.log(d.out.map((x) => `${x.terminal} ${W(x.power)}`).join(', ')); // => left 0.0, right 89.8
+console.log(`${W(d.total)} ${d.unit}`); // => 56.1 W/m²
+console.log(d.parts.map((p) => `${p.label} ${W(p.power)}`).join(' · ')); // => h⁺ transport in 'emitter' 4.1, e⁻ transport in 'base' 31.2, e- + h+ = 0 in 'base' 20.5
+// (and e⁻ transport in the emitter 0.0, h⁺ in the base 0.0, recombination in the emitter 0.3)
+
+// Where along the cell: the power in the base's last micron, by the back contact.
+const { x, density, volume } = d.profile, back = units.um(59.5);
+const electrons = d.byMechanism.find((m) => m.mechanism === 'transport' && m.species === 'e-');
+const near = (rho) => rho.reduce((a, v, k) => a + (x[k] >= back ? v * volume[k] : 0), 0);
+console.log(W(near(density)), W(near(electrons.density))); // => 24.7, 24.7
+```
+
+Of the 146 W/m² the light gives the pairs, 90 is delivered and 56 is lost, and the largest loss
+isn't recombination in the base (20.5) but electrons running down their quasi-Fermi level (31.2),
+most of it (24.7) in the last micron before the back contact. That contact holds both carriers at
+the metal's level, a sink, so the electrons made deep in the base that diffuse there instead of to
+the junction fall the whole way from their quasi-Fermi level to the metal's. A back-surface field
+or a passivated contact is what keeps that power. The holes do the same at the front, through the
+emitter (4.1).
+
+What the book counts:
+
+- **Free energy, not heat where it's released.** Each part is T times the entropy its channel
+  produces. The heat a thermometer would see differs locally by the reversible (Peltier and
+  Thomson) heats where carriers change their entropy, at a junction or a contact. In a device driven
+  electrically between like contacts those integrate to nothing, so the totals agree, but the
+  profile is the lost work's, not the heat's.
+- **The light's input is the pairs' free energy.** A light brings in what it makes its pairs with,
+  at their levels ($`\bar\mu_{e^-} + \bar\mu_{h^+} = \Delta\mu`$, the quasi-Fermi levels' split), not
+  the photons' energy ħω, and that gap has two parts. ħω − E_g heats the lattice at once, as the hot
+  carriers cool to the band edges. E_g − Δμ is free energy lost to the entropy of making dilute
+  pairs, but no heat yet: the pairs still carry their enthalpy, about E_g each, and it's released as
+  heat where they recombine (or as Peltier heat at the contacts). So where recombination happens,
+  the heat is about R·E_g, while this book's part there is R·Δμ.
+- **"Recombination" is the reaction's own channel.** Minority carriers that reach an ohmic contact
+  recombine there in a device physicist's words, but an equilibrium contact holds their level, so
+  what they lose shows up as their transport just inside it (as above). A contact passed at a
+  surface velocity is a `transfer` part, a sheet at the contact.
+- **The device's edge.** What leaves at a terminal is counted at the device's edge, inside a
+  drive's series resistance `R`, whose I²R is outside the book.
+- **Steady states only.** A transient's book also needs the free energy each store is taking up
+  (Σ μ̄·dn/dt) and, for a stepped state, the time scheme's own remainder, which a state doesn't
+  carry, so a transient is refused, saying so; `dev.solve({ from: r })` finds a steady state at the
+  same drive. The result must be the one the call returned: a copy no longer knows its device.
+
 ## Live demos
 
 `live(def, opts)` wraps a device for sliders. Call `set(controls)` as often as a control moves,

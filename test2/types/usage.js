@@ -432,6 +432,25 @@ export function usage({ driftlet, kit, plot }) {
     arr(rx.rate, 'polarization.reactions[].rate');
     num(rx.level, 'polarization.reactions[].level');
   }
+  // where the power goes in that steady state: every part and sheet found by its plain fields
+  const book = kit.dissipation(rest);
+  keys(book, { total: 1, unit: 1, input: 1, out: 1, ties: 1, residual: 1, scale: 1, parts: 1, byMechanism: 1, byPlace: 1, profile: 1 }, 'dissipation');
+  oneOf(book.unit, ['W/m²', 'W/m', 'W'], 'dissipation.unit');
+  num(book.total, 'dissipation.total');
+  for (const x of book.input) { keys(x, { work: 1, power: 1 }, 'dissipation.input[]'); num(x.power, 'dissipation.input[].power'); }
+  for (const x of book.out) { keys(x, { terminal: 1, power: 1 }, 'dissipation.out[]'); num(x.power, 'dissipation.out[].power'); }
+  const partPlan = /** @type {const} */ ({ label: 1, mechanism: 1, power: 1, species: 0, equation: 0, coupled: 0, members: 0, region: 0, interface: 0, contact: 0, port: 0, record: 0 });
+  for (const p of book.parts) { keys(p, partPlan, 'dissipation.parts[]'); num(p.power, 'dissipation.parts[].power'); str(p.label, 'dissipation.parts[].label'); }
+  for (const m of book.byMechanism) {
+    keys(m, { label: 1, mechanism: 1, species: 0, equation: 0, coupled: 0, at: 1, power: 1, density: 1 }, 'dissipation.byMechanism[]');
+    arr(m.density, 'dissipation.byMechanism[].density');
+  }
+  for (const p of book.byPlace) keys(p, { label: 1, kind: 1, power: 1 }, 'dissipation.byPlace[]');
+  keys(book.profile, { x: 1, volume: 1, density: 1, sheets: 1 }, 'dissipation.profile');
+  arr(book.profile.density, 'dissipation.profile.density');
+  arr(book.profile.volume, 'dissipation.profile.volume');
+  for (const sh of book.profile.sheets) { keys(sh, { x: 1, place: 1, ...partPlan }, 'dissipation.profile.sheets[]'); num(sh.x, 'dissipation.profile.sheets[].x'); }
+  need(book.parts.some((p) => p.mechanism === 'reaction' && p.interface === 'Pt|water' && p.equation === couple.equation), "the face's reaction is a part, by its fields");
 
   // --- a gated membrane (Hodgkin and Huxley's axon) and a permeable one: gates, V, dipole, oneWay
   const hh = hodgkinHuxley({ T: 279.45 });
