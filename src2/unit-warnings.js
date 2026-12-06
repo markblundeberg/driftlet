@@ -14,7 +14,9 @@
 // or > 5000 K; a concentration (cRef, c0, a bath's, donors, acceptors, SRH's n₁) over 1e6 mol/m³
 // (1000 M: a per-cm³ number typed in); D > 1 m²/s, an ion's (charged, not e⁻ or h⁺) > 1e-7; μ° ≠ 0
 // under 2000 J/mol (eV or kJ/mol typed in) or over 1e7; ε_r in (0, 1); a conductivity over 1e9 S/m;
-// a length over 1 m or under 1e-10 m; a fixed charge over 1e10 C/m³; a capacitance over 10 F/m²; an
+// a length of 1 m or more (1.x's was over 1 m: 1 typed for 1 µm went by) or under 1e-10 m; a fixed
+// charge over 1e10 C/m³; a capacitance over 10 F/m², a membrane's (with species crossing it by G or P,
+// or gates) over 0.1 F/m² (µF/cm² typed in; new in 2.0); an
 // electrode reaction's k0 over 10 mol/(m²·s) (only where e⁻ takes part, at a face with a conductor
 // on a side or sides unknown: a splitting exciton's k0 is a velocity times cRef); λ in (0, 1000)
 // J/mol (eV typed in); a port's area in (0, 100) m²/m³ (cm²/cm³ typed in); a terminal's V over 50 V.
@@ -79,7 +81,7 @@ export function unitWarnings(def) {
   regions.forEach((reg, r) => {
     if (!isObj(reg)) return;
     const path = `regions[${r}]`;
-    if (reg.length > 1) warn('length', `${path}.length`, `${fmt(reg.length)} m is over a metre; lengths are m (units.um, units.nm)`);
+    if (reg.length >= 1) warn('length', `${path}.length`, `${fmt(reg.length)} m is a metre or more; lengths are m (units.um, units.nm)`);
     if (reg.length > 0 && reg.length < 1e-10) warn('length', `${path}.length`, `${fmt(reg.length)} m is less than an atom; lengths are m`);
     const q = largest(reg.fixedCharge);
     if (q > 1e10) warn('charge', `${path}.fixedCharge`, `${fmt(q)} C/m³ is over 6e22 cm⁻³ of charge; fixedCharge is C/m³ (units.perCm3(N) * FARADAY)`);
@@ -87,8 +89,13 @@ export function unitWarnings(def) {
     for (const k of ['donors', 'acceptors']) if (reg[k] !== undefined) conc(`${path}.${k}`, largest(reg[k]));
     for (const [sname, c] of Object.entries(isObj(reg.c0) ? reg.c0 : {})) conc(`${path}.c0${key(sname)}${isTable(c) ? '.values' : ''}`, largest(c));
   });
-  const capacitance = (where, C) => {
+  // (a membrane, a capacitance with species crossing it or gates, is a lipid bilayer's 0.5–1 µF/cm²,
+  // 0.005–0.01 F/m²: past 0.1 F/m² it is 1 µF/cm² typed as 1, which the 10 F/m² bar for a double layer
+  // or a gate let by, the fable-landing F9)
+  const membraneLike = (o) => isObj(o) && (Array.isArray(o.gates) ? o.gates.length > 0 : isObj(o.gates)) || (isObj(o?.species) && Object.values(o.species).some((l) => isObj(l) && (l.G !== undefined || l.P !== undefined || l.type === 'conductance' || l.type === 'permeability')));
+  const capacitance = (where, C, membrane = false) => {
     if (C > 10) warn('capacitance', where, `${fmt(C)} F/m² is over 1000 µF/cm²; C is F/m² (units.uFperCm2)`);
+    else if (membrane && C > 0.1) warn('capacitance', where, `${fmt(C)} F/m² is ${fmt(C * 100)} µF/cm² for a membrane (a lipid bilayer's is about 1 µF/cm², 0.01 F/m²); C is F/m² (units.uFperCm2(1) is 0.01)`);
   };
   const kinetics = (path, reactions) => {
     (Array.isArray(reactions) ? reactions : []).forEach((rx, k) => {
@@ -107,7 +114,7 @@ export function unitWarnings(def) {
     : Object.entries(isObj(def.interfaces) ? def.interfaces : {}).map(([name, f]) => ({ f, path: `interfaces[${JSON.stringify(name)}]`, sides: name.split('|').map(regionMaterial) }));
   for (const { f, path, sides } of faces) {
     if (!isObj(f)) continue;
-    capacitance(`${path}.capacitance.C`, f.capacitance?.C);
+    capacitance(`${path}.capacitance.C`, f.capacitance?.C, membraneLike(f));
     // (an exchange current is an electrode's: a metal on one side, or sides not known)
     if (sides.length !== 2 || sides.some((m) => m === undefined || isObj(m?.conductor))) kinetics(path, f.reactions);
   }
@@ -122,7 +129,7 @@ export function unitWarnings(def) {
   for (const [name, p] of Object.entries(isObj(def.ports) ? def.ports : {})) {
     if (!isObj(p)) continue;
     const path = `ports${key(name)}`;
-    capacitance(`${path}.capacitance.C`, p.capacitance?.C);
+    capacitance(`${path}.capacitance.C`, p.capacitance?.C, membraneLike(p));
     kinetics(path, p.reactions);
     // (an area per volume typed in cm²/cm³ is 100 times too small: a mesh at 10 cm²/cm³ went by)
     if (isNum(p.area) && p.area > 0 && p.area < 100) warn('area', `${path}.area`, `${fmt(p.area)} m²/m³ is under 1 cm² of electrode per cm³; area is m²/m³ (1 cm²/cm³ = 100 m²/m³)`);

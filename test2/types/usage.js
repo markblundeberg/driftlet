@@ -438,7 +438,7 @@ export function usage({ driftlet, kit, plot }) {
   oneOf(book.unit, ['W/m²', 'W/m', 'W'], 'dissipation.unit');
   num(book.total, 'dissipation.total');
   for (const x of book.input) { keys(x, { work: 1, power: 1 }, 'dissipation.input[]'); num(x.power, 'dissipation.input[].power'); }
-  for (const x of book.out) { keys(x, { terminal: 1, power: 1 }, 'dissipation.out[]'); num(x.power, 'dissipation.out[].power'); }
+  for (const x of book.out) { keys(x, { terminal: 1, power: 1, electrical: 1, chemical: 1 }, 'dissipation.out[]'); num(x.power, 'dissipation.out[].power'); num(x.electrical, 'dissipation.out[].electrical'); num(x.chemical, 'dissipation.out[].chemical'); }
   const partPlan = /** @type {const} */ ({ label: 1, mechanism: 1, power: 1, species: 0, equation: 0, coupled: 0, members: 0, region: 0, interface: 0, contact: 0, port: 0, record: 0 });
   for (const p of book.parts) { keys(p, partPlan, 'dissipation.parts[]'); num(p.power, 'dissipation.parts[].power'); str(p.label, 'dissipation.parts[].label'); }
   for (const m of book.byMechanism) {

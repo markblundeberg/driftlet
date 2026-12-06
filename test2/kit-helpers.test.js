@@ -124,6 +124,27 @@ const pn = (lib) => ({
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
 });
 
+test("unitWarnings: a membrane's capacitance in µF/cm² (1 typed for 0.01 F/m²), at a face or a port, which a double layer's bar let by; a region of a metre or more", async () => {
+  // (the fable-landing F9: describe caught 9 of 19 slips, and llms.txt promised µF/cm² among them)
+  const { hodgkinHuxley } = await import('../src2/kit.js');
+  const P = { 'K+': { type: 'permeability', P: 1e-8 } }, regions = [{ name: 'out', material: 'water', length: 1e-6 }, { name: 'in', material: 'water', length: 1e-6 }];
+  const face = (C, species) => unitWarnings({ regions, interfaces: { 'out|in': { capacitance: { C }, ...(species && { species }) } } });
+  assert.deepEqual(face(0.01, P), [], 'a bilayer, 1 µF/cm²');
+  const [w] = face(1, P);
+  assert.equal(w?.code, 'units.capacitance');
+  assert.match(w.message, /^interfaces\["out\|in"\]\.capacitance\.C: 1 F\/m² is 100 µF\/cm² for a membrane .*units\.uFperCm2\(1\) is 0\.01/);
+  assert.equal(face(1, { 'K+': { G: 3.6 } }).length, 1, 'by its conductance');
+  assert.deepEqual(face(1), [], 'a capacitive face nothing crosses: a double layer, 100 µF/cm², is no slip');
+  assert.deepEqual(face(1, { 'K+': 'blocked' }), [], 'nor one whose species are blocked');
+  // a port with gates (an axon's membrane)
+  const hh = hodgkinHuxley({ T: 279.45 }), port = (C) => unitWarnings({ ports: { membrane: { region: 'axon', V: 0, capacitance: { C, zeroCharge: 0 }, gates: hh.gates, species: hh.species } } });
+  assert.deepEqual(port(0.01), []);
+  assert.deepEqual(port(1).map((x) => x.where), ['ports.membrane.capacitance.C']);
+  // a length: 1 typed for 1 µm was 'over a metre' only past it
+  assert.deepEqual(unitWarnings({ regions: [{ name: 'Si', material: 'Si', length: 0.5 }] }), []);
+  assert.match(unitWarnings({ regions: [{ name: 'Si', material: 'Si', length: 1 }] })[0]?.message ?? '', /^regions\[0\]\.length: 1 m is a metre or more; lengths are m/);
+});
+
 test('unitWarnings: numbers that look like unit slips, as 2.0 warnings { code, message, where } at their paths as written', () => {
   assert.deepEqual(unitWarnings(pn(silicon())), [], 'a clean diode');
   const slips = unitWarnings(pn(silicon({ D: 36, mu0: 4.05 })));

@@ -416,3 +416,24 @@ test('check(): a transient at a held current keeps its amounts less what the cur
   const c = item(check(bad), 'conservation');
   assert.equal(c.ok, false, c.summary);
 });
+
+test("the grid item refines an insertion host's grid (a wire has none): a steady Li flux through a host on a grid twice as fine", async () => {
+  // (the host was skipped with the wires: '58 → 58 nodes … ok' on the battery template, a grid compared
+  // with itself, the fable-landing F8). Li in through a port at x = 0, out at the right contact, which
+  // holds it at x = 0.1: a steady flux down the host
+  const { batteryParticle, T } = await import('./host-fixtures.js');
+  const { GAS_CONSTANT } = await import('../src2/constants.js');
+  const { def } = batteryParticle();
+  const dev = compile({
+    ...def, geometry: undefined, grid: { hmin: 5e-8, hmax: 5e-7 },
+    contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium', Li: { type: 'equilibrium', mu: -4 * FARADAY + GAS_CONSTANT * T * Math.log(0.1 / 0.9) } }, V: 0 } },
+    ports: { electrolyte: { ...def.ports.electrolyte, window: [0, 10e-9] } },
+  });
+  const r = dev.solve({ V: { electrolyte: -3.95 } });
+  assert.ok(r.ok, r.reason);
+  assert.ok(r.c.Li[0] > 8 * r.c.Li.at(-1), `a flux down the host: Li ${r.c.Li[0]} → ${r.c.Li.at(-1)} mol/m³`);
+  const grid = check(r).items.find((i) => i.name === 'grid');
+  assert.equal(grid.ok, true, grid.summary);
+  const [coarse, fine] = grid.details.nodes;
+  assert.ok(fine >= 2 * coarse - 3, `the host refined: ${coarse} → ${fine} nodes (${grid.summary})`);
+});

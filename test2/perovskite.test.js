@@ -150,6 +150,22 @@ test('hysteresis on loops with a known answer: power out is −V·I, the cell\'s
   expect(hysteresis({ t, terminals: { left: { V: V.map(() => 0.3), current: Iout }, right: { V: V.map((v) => v + 0.3), current: Iout.map((i) => -i) } } }, 6), 'both terminals');
   // the same cell turned around, driven at the left: the terminal that moves, its current out −current
   expect(hysteresis({ t, terminals: { left: { V, current: Iout.map((i) => -i) }, right: { V: V.map(() => 0), current: Iout } } }, 6), 'driven at the left');
+  // driven at its negative terminal (F1, fable-landing): the left moves through −V with the right at 0, so
+  // the cell's voltage against the other terminal is −V, and the current into the left is the current out
+  // of the cell (+Iout). Read from either end it is one loop: the polarity flipped, the same figures (a
+  // reading of this trace as V < 0 swapped the sweeps and gave V_oc −1.0 V and an index of −0.495 on
+  // IonMonger's own loop)
+  const negative = { t, terminals: { left: { V: V.map((v) => -v), current: Iout }, right: { V: V.map(() => 0), current: Iout.map((i) => -i) } } };
+  expect(hysteresis(negative, 6), 'driven at the negative terminal');
+  expect(hysteresis(negative), 'driven at the negative terminal, its turn read');
+  expect(hysteresis({ t, terminals: { left: negative.terminals.left } }, 6), 'the negative terminal alone');
+  // …and one that stays below V_oc from that end (0.9 → 0 → 0.9 V): read, not refused; V_oc never reached
+  const short = (tr) => ({ t: t.slice(30, 211), terminals: Object.fromEntries(Object.entries(tr.terminals).map(([k, v]) => [k, { V: v.V.slice(30, 211), current: v.current.slice(30, 211) }])) });
+  for (const [what, tr] of [['positive', right], ['negative', negative]]) {
+    const m = hysteresis(short(tr));
+    assert.ok(Math.abs(m.rev.Pmax / ((400 * 1.1 * 1.1) / 4) - 1) < 1e-12 && Math.abs(m.fwd.Pmax / ((380 * 1.0 * 1.0) / 4) - 1) < 1e-12, `below V_oc from the ${what} end: ${JSON.stringify(m)}`);
+    assert.ok(Number.isNaN(m.rev.Voc) && Number.isNaN(m.fwd.Voc), `below V_oc from the ${what} end: V_oc ${m.rev.Voc}, ${m.fwd.Voc}`);
+  }
   // the forward sweep first, 0 → 1.2 → 0: rev is still the sweep where the voltage falls
   const fwdFirst = { t, terminals: { right: { V: [...V.slice(120), ...V.slice(1, 121)], current: [...Iout.slice(120), ...Iout.slice(1, 121)].map((i) => -i) } } };
   expect(hysteresis(fwdFirst, 6), 'the forward sweep first');

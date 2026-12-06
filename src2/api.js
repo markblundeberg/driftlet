@@ -58,7 +58,8 @@
 // takes no drive, Z or branch; nor does the only terminal anything passes beside sealed ends (its
 // current 0 by charge conservation, its V a gauge), which holds V = 0. Warnings carry a code to filter on: 'grid.debye' (a layer the grid
 // doesn't resolve past its kind's measured 1% error), 'cold.sealed', 'statistics.debye-huckel',
-// 'statistics.degenerate', 'solve.unbounded', 'advance.change-floor', 'advance.runaway' (a held current
+// 'statistics.degenerate', 'statistics.concentrated' (an ideal solution's solutes past 10 mol/L at a node:
+// conditions.js), 'solve.unbounded', 'advance.change-floor', 'advance.runaway' (a held current
 // past an electrode's limiting current: its exhausted species, the limit, V's rate), 'advance.unstable-rest'
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
 // 'advance.budget' (a call budgetMs stopped short of to: the time reached, and a promise over 3× there),
@@ -71,6 +72,8 @@
 // charge's Ramo weight not found, its conduction not its supplies' rates alone),
 // 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
 // 'advance.past-waveform' (a waveform that ends no later than the call's start, held at its last value),
+// 'advance.waveform-dropped' (a state whose call drove a terminal by a waveform that goes on past where it
+// stopped, continued by a call that doesn't name that terminal: held at the wave's value there),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
 // covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
@@ -370,6 +373,11 @@ export { isResult as isResultValue };
 const owners = new WeakMap();
 // (each advance's returned state → the past waveforms said along its chain, advance.past-waveform: once a chain)
 const pastSaid = new WeakMap();
+// (each advance's returned state → the waveforms its call drove that go on past where it stopped (a budget's
+// stop, or a to inside the wave), for advance.waveform-dropped: the next call from it naming none of their
+// terminals holds each at its value there. A frame loop written "continue with advance({ from: r, to,
+// budgetMs })" froze a triangle at 0.513 V for the rest of its sweep, silent: the fable-landing F5)
+const wavesOn = new WeakMap();
 export const ownerOf = (r) => owners.get(r) ?? null;
 // each device's compiled model and translation, for the kit's describe(def) (internal, as ownerOf)
 const internals = new WeakMap();
@@ -850,6 +858,13 @@ export class CompiledDevice {
     const fresh = past.filter((p) => !said?.has(keyOf(p)));
     if (raw.ok && past.length) pastSaid.set(raw.state, new Set([...(said ?? []), ...past.map(keyOf)]));
     if (raw.ok && fresh.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...fresh.map(({ k, name, w }) => ({ code: 'advance.past-waveform', message: `${k}.${name}: the waveform ends at t=${w.t.at(-1)} s, no later than this call's start at t=${t0} s on the state's clock, so it holds its last value, ${w.values.at(-1)}, throughout: the clock is absolute, so if you meant it to start now, shift(wave, r) starts a wave at r's time (said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing)`, where: `${k}.${name}` }))] };
+    if (raw.ok) {
+      const on = waves.filter(({ w }) => w.repeat || w.t.at(-1) > raw.state.time);
+      if (on.length) wavesOn.set(raw.state, on);
+      const named = (name) => ['V', 'I', 'R'].some((k) => ctl[k]?.[name] !== undefined) || waves.some((x) => x.name === name);
+      const dropped = (from && wavesOn.get(from) || []).filter(({ name }) => !named(name));
+      if (dropped.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...dropped.map(({ k, name, w }) => ({ code: 'advance.waveform-dropped', message: `${k}.${name}: the call this state came from drove it by a waveform that goes on ${w.repeat ? '(it repeats)' : `to t=${w.t.at(-1)} s`} past where that call stopped, t=${t0} s, and this call doesn't name ${name}, so it holds the wave's value there, ${from.controls?.[k]?.[name]}, throughout: to continue the wave, pass it again (advance({ from: r, to, ${k}: { ${name}: wave }, budgetMs }), as each frame of a loop does); to hold it, name the value (${k}: { ${name}: ${from.controls?.[k]?.[name]} })`, where: `${k}.${name}` }))] };
+    }
     const extra = { start: from ? 'from' : 'cold', ...(raw.trace && { trace: traceOf(raw.trace, opts.record?.probes?.length) }) };
     if (raw.ok) extra.state = raw.state;
     const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to').replace(/\brecord\.at\b/g, 'record.times'), this.#meta) }, extra, { from, controls: ctl, waves, t0, t1 });

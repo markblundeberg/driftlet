@@ -87,6 +87,9 @@ the field, a tunnelling estimate) is a model on top of it: label it as one.
 - **One uniform temperature**, and no optics beyond Beer–Lambert absorption.
 - **Heavy doping**: dopants are fully ionised fixed charge, with no band-gap narrowing (give a
   heavily doped layer's band data yourself; Fermi–Dirac statistics are there).
+- **Ideal solutions have no ceiling**: no solubility, salt film or passivation, and ideal activities
+  unless a material says otherwise (`debye-huckel`, `lattice`). Past 10 mol/L of solutes a result
+  warns (`statistics.concentrated`); a slider that drives a surface there needs a smaller range.
 - **No fitting**: it solves forward problems.
 
 **Not built in 2.0.0, and refused by name if asked for**: a face between two conductors (for a
@@ -138,8 +141,9 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   the amount it conserves; one a contact feeds starts at that contact's level. `c0` and doping may
   be profiles, `{ x: [...], values: [...] }` against the device's x (kit `tabulate(f, { x0, x1 })`
   makes one from a function). Two regions of one material need no face between them.
-- **Faces.** Between two different materials, give the alignment: `{ dipole }` (the φ jump, V) or
-  `{ step: { species: 'e-', value } }` (the conduction-band offset, J/mol). There is no default;
+- **Faces.** Between two different materials, give the alignment: `{ dipole }` (the φ jump, right
+  minus left, V, each side's levels on its own μ°) or `{ step: { species: 'e-', value } }` (the
+  conduction-band offset, right minus left, J/mol). There is no default;
   `vacuumDipole(def, { material, anchor: 'e-', offset: χ }, …)` estimates one from electron
   affinities (docs/alignment.md). Between two strictly neutral solutions the default is a Donnan
   face (`phi: 'uncharged'`). A membrane is `capacitance: { C }` with `species` crossing it
@@ -197,8 +201,13 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   account for.
 - **Electrode kinetics.** A face reaction's `k0` (mol/(m²·s)) is its rate with every participant
   at cRef: i₀ = nF·k0 there, and k0 = k°·cRef for a textbook k° in m/s (1 cm/s at 1 M is `k0: 10`).
-  Butler–Volmer by default (`alpha` 0.5); `lambda: units.eV(0.5)` makes it Marcus–Hush–Chidsey;
-  a pump's saturating kinetics are `saturating: { vmax, K }`.
+  Butler–Volmer by default (`alpha` 0.5); `lambda: units.eV(0.5)` makes it Marcus–Hush–Chidsey.
+  Inserting into a host, the transition state takes a vacant site: i₀ = F·k0·θ^α(1−θ)^(1−α) at a
+  filling θ, so half of F·k0 at θ = ½. A pump's or a transporter's saturating kinetics are
+  `saturating: { vmax, K }` (in place of `k0`): r = (vmax·X − vmaxReverse·Y)/(1 + X + Y), with X the
+  product over the reactants of (c/K)^|ν| (`K` per reactant, mol/m³; a fixed one like ATP takes
+  none) and Y fixed by vmax·X/(vmaxReverse·Y) = e^(affinity/RT), so the rate stays below `vmax`
+  (mol/(m²·s)) and stops where the free energy it spends runs out.
 - **Grids** grade geometrically from `hmin` at each region's ends up to `hmax`, neighbours differing
   by at most `ratio` (1.2): put `hmin` below the shortest length that matters (a Debye length, a
   depletion edge, a diffusion length at the fastest time you read), and lower `ratio` (1.05–1.1)
@@ -331,8 +340,11 @@ const driven = dark.solve({ from: dark.carry(oc), I: { right: Jsc } }); // a sta
 console.log(`J_sc ${Jsc.toFixed(2)} A/m², V_oc ${oc.terminals.right.V.toFixed(4)} V, dark at J_sc ${driven.terminals.right.V.toFixed(4)} V`); // => 184.71, 0.5368, 0.5371
 ```
 
-`dissipation(r)` (kit) splits where the light's power goes: delivered, lost to recombination, lost
-to carriers running down their quasi-Fermi levels. Organic cells: excitons (`makes: 'X'`) split at
+`dissipation(r)` (kit) splits where the pairs' free energy goes: delivered, lost to recombination,
+lost to carriers running down their quasi-Fermi levels. Its `input` is the free energy the light
+makes its pairs with (μ̄_e + μ̄_h each, the quasi-Fermi levels' split, which moves with the load), not
+the photons' energy: ħω − Δμ is lost as the pairs form and isn't in the book. For an efficiency,
+divide the power delivered by the light's own, P = flux·h·c·N_A/λ, never by `input`. Organic cells: excitons (`makes: 'X'`) split at
 the donor/acceptor face by `'X = h+(left) + e-(right)'`. Perovskite: `perovskiteCell()` is
 IonMonger's default cell, its J–V scans in `PEROVSKITE_SCANS`, and `hysteresis(trace)` reads yours.
 
@@ -623,7 +635,8 @@ to Donnan equilibrium, with no steady rest: start its transient cold from `c0`. 
   total }`: read `.rate`), `diffuse`, `gates`, `theta`; a metal's charge `r.electrodes['A|B'].charge`;
   a port along its window `r.ports[name]` (`nodeCurrent`, `Vm`, `gates`). `check(r).text` prints
   each species' whole ledger, usually the answer to "where does it go?", and `dissipation(r)` the
-  power's.
+  power's (each terminal's `out` is `electrical`, −I·V, plus `chemical`, what a bath's ions carry
+  beyond it: what a clamp or a supply puts in is −Σ electrical, not −Σ out).
 - **Profiles** on `r.x`: `r.c[name]`, `r.V[name]`, `r.mu[name]`, `r.phi`, `r.flux[name]` (a face's
   two sides are two nodes at one x: don't difference across it; the field is −dφ/dx within one
   material). `r.species` is `[{ name, z }]`; `r.amounts` what's conserved, `{ label, amount }`.
@@ -647,16 +660,19 @@ node by node: a state it didn't simulate reaching (a packet already injected, a 
   `{ x, quantity: 'phi' }`; `{ interface: 'A|B', flux: 'K+' }`; `{ interface: 'A|B', gate: 'm' }`),
   gives `r.trace`: `t`, `terminals[name].{ V, current, passed }`, `probes[j]`. Row 0 is the call's
   start (just after a jump there): joining the traces of a chain, drop each later call's row 0.
-  `passed` is the charge each terminal has passed since the call began: don't sum the currents
-  (each is the rate at its instant; a jump's charge is in `r.trace.impulses`).
+  `passed` is the charge each terminal has passed since the call began, a jump's included (`passed[0]`
+  holds it whole; `r.trace.impulses` itemises it, so don't add the two): don't sum the currents (each
+  is the rate at its instant). Across calls, add each call's `r.trace.total[name]`, what it passed
+  over the whole call: a call a budget stopped ends between rows, so its `passed.at(-1)` falls short.
 - **The accuracy promise.** By default `rtol` (1e-3) is promised at the time a call returns: each
   terminal current within rtol of itself, each stored amount too, carried through a chain of calls.
   `promise: false` is per-step control at `rtol`, no error estimate, fewer steps: for a page's
   animation (a record time inside a step is then read from the step's interpolant).
 - **A frame at a time.** `budgetMs` stops a call between steps when the wall time is spent:
   `ok: true`, `done: false`, the state and trace so far, warning `advance.budget`. Continue with
-  `advance({ from: r, to, budgetMs })`. Pass the same `record.times` every frame: each call
-  records those in its span and skips the rest. A cold `solve()` can't be cut by a budget: start
+  the same call, its drive named again: `advance({ from: r, to, V: { left: wave }, budgetMs })`. A
+  waveform left out is held at its value where the frame stopped (warning `advance.waveform-dropped`).
+  Pass the same `record.times` every frame: each call records those in its span and skips the rest. A cold `solve()` can't be cut by a budget: start
   the animation from a solved state.
 - **The clock is the state's.** A waveform's `t` are absolute, so a second `advance` handed the
   same `pulse` finds it in the past (warning `advance.past-waveform`): `shift(wave, r)` starts it at
@@ -791,7 +807,10 @@ those:
   ['e-'] })` on silicon with holes, an electrode's spectator ion): give the plate it names,
   `ohmic({ V, phi: { type: 'pinned', zeroCharge: 'neutral' } })`, or `phi: 'uncharged'` where the
   material continues past the contact.
-- **Unit slips.** D in cm²/s, μ° in eV, µF/cm², mS/cm², T in °C. `describe(def)` flags them.
+- **Unit slips.** `describe(def)` flags the gross ones, a number orders of magnitude off: D in
+  cm²/s, μ° in eV or kJ/mol, doping per cm³, T in °C, a membrane's C in µF/cm², a length in µm. A
+  slip of 10× or 100× that lands on a plausible value it can't tell from a real one (G in mS/cm², P
+  in cm/s, concentrations in M, α in cm⁻¹): write each through `units` (`units.mSperCm2(36)`).
 - **A couple's μ° with the wrong sign** solves happily at −E° for +E°: μ°_red − μ°_ox = −F·E°.
   Check the rest potential against E°, as the stirred-solution template does.
 - **Temperature.** The library's data are for 25 °C (its semiconductors for 300 K: give `T: 300`).

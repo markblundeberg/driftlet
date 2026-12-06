@@ -364,3 +364,59 @@ test('a conductor face\'s zero charge against a reference couple reads the coupl
   d.materials[water].statistics = [{ type: 'debye-huckel', species: ['Na+', 'Cl-', 'Fe3+', 'Fe2+'], a }];
   assert.throws(() => compile(d), /an adsorbate's zero charge is solved in the named solution with ideal ions \(Gouy–Chapman's triple layer\), and '.*' has debye-huckel statistics: planned/);
 });
+
+test('an ideal solution past 10 mol/L of solutes is warned (statistics.concentrated), at its region\'s worst node with the sum and its species; just under, not; a semiconductor\'s carriers are not solutes', async () => {
+  // (fable-landing F2: copper held at 0.6 V against Ag/AgCl in KCl came back at 82 mol/L of Cu²⁺ at its
+  // surface, every check ok. Ideal statistics has no ceiling; a real solution saturates near there)
+  const { aqueous, metal: metalOf, half, ohmic, bath, AgAgCl, semiconductor: semi } = await import('../src2/kit.js');
+  const ofCode = (r) => r.warnings.filter((w) => w.code === 'statistics.concentrated');
+  // 1. the threshold, by a closed form: a uniform KCl solution between two like baths holds c0 at every node
+  // (3 M, a salt bridge's fill, and 4.9 M; then 5.1 M, 10.2 mol/L of ions)
+  for (const [c, n] of [[3000, 0], [4900, 0], [5100, 1]]) {
+    const salt = { 'K+': c, 'Cl-': c };
+    const r = compileDevice({
+      T: 298.15, library: [aqueous(['K+', 'Cl-'], { epsr: 0 })],
+      regions: [{ name: 'cell', material: 'water', length: 1e-5, c0: salt }],
+      contacts: { left: bath(salt, { reference: 'phi', V: 0 }), right: bath(salt, { reference: 'phi', V: 0 }) },
+    }).solve();
+    assert.ok(r.ok, r.reason);
+    const w = ofCode(r);
+    assert.equal(w.length, n, `KCl at ${c / 1000} mol/L each ion: ${JSON.stringify(w)}`);
+    if (n) {
+      assert.ok(Math.abs(w[0].total - 2 * c) <= 1e-9 * c, `the sum ${w[0].total} against ${2 * c}`);
+      assert.ok(Math.abs(w[0].severity - (2 * c) / K.CONCENTRATED) <= 1e-9, `severity ${w[0].severity}`);
+      assert.match(w[0].message, /^region 'cell': its ideal solutes sum to 10\.2 mol\/L at x = .* \((K\+|Cl-) 5\.10, (K\+|Cl-) 5\.10\), past 10 mol\/L, where an ideal solution means nothing/);
+    }
+  }
+  // 2. the review's case: dissolving copper in KCl, its surface CuCl₂ past saturation at 0.6 V
+  const bulk = { 'K+': 500, 'Cl-': 502, 'Cu2+': 1 };
+  const dev = compileDevice({
+    T: 298.15, library: [aqueous(['K+', 'Cl-', 'Cu2+'], { epsr: 0 }), metalOf('Cu')],
+    regions: [{ name: 'Cu', material: 'Cu', length: 1e-6 }, { name: 'layer', material: 'water', length: 20e-6, c0: bulk }],
+    interfaces: { 'Cu|layer': { phi: 'uncharged', reactions: [{ ...half('Cu2+ + 2 e- = Cu(s)', { 'Cu(s)': 0 }), k0: 1e-5 }] } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0.2 }), right: bath(bulk, { reference: AgAgCl, V: 0 }) },
+    grid: { hmin: 20e-9, hmax: 1e-6 },
+  });
+  let r = dev.solve();
+  assert.ok(r.ok, r.reason);
+  assert.equal(ofCode(r).length, 0, 'at 0.2 V, 10 mM of Cu²⁺ at the surface');
+  for (const V of [0.4, 0.5, 0.6]) {
+    r = dev.solve({ from: r, V: { left: V } });
+    if (V === 0.4) assert.equal(ofCode(r).length, 0, 'at 0.4 V, 1.8 M of CuCl₂ at the surface (5.6 M of ions): under its solubility');
+  }
+  assert.ok(r.ok, r.reason);
+  const [w] = ofCode(r), g = w.node;
+  const sum = r.c['K+'][g] + r.c['Cl-'][g] + r.c['Cu2+'][g];
+  assert.ok(Math.abs(w.total / sum - 1) < 1e-12, `the sum ${w.total} against the result's ${sum}`);
+  assert.equal(g, r.region.indexOf(r.region.find((x) => x !== r.region[0])), 'at the dissolving surface');
+  // (by hand: the surface all CuCl₂, its Cl⁻ twice its Cu²⁺, the K⁺ pushed out, so ~3·c_Cu)
+  assert.ok(Math.abs(r.c['Cl-'][g] / (2 * r.c['Cu2+'][g]) - 1) < 0.01 && w.total > 5e4, `${JSON.stringify(w.species)}`);
+  assert.match(w.where, /layer/);
+  // 3. a semiconductor's electrons aren't solutes (their caution is statistics.degenerate's)
+  const si = compileDevice({
+    T: 300, library: [semi('Si')],
+    regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: 2e4 }], // (mol/m³: 1.2e22 cm⁻³, past any solution's ceiling)
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+  }).solve();
+  assert.ok(si.ok && si.c['e-'][5] > 1e4 && ofCode(si).length === 0, `${si.c?.['e-']?.[5]} mol/m³ of electrons: ${JSON.stringify(ofCode(si))}`);
+});

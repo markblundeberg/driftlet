@@ -64,6 +64,7 @@ import { stateModel } from './carry.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { solution } from './readout.js';
 import { ledger as powerLedger } from './probe.js';
+import { terminalWork } from './dissipation.js';
 import { stateFacts } from './facts.js';
 import { unitWarnings } from './unit-warnings.js';
 import { FARADAY } from './constants.js';
@@ -408,7 +409,10 @@ function power(model, state) {
   const rel = Math.abs(b.residual) / Math.max(size, floor);
   const ok = rel <= 1e-6 && b.dissipation >= -floor;
   const named = (work) => work.replace(/^light: (light '.*')$/, '$1');
-  const parts = [...b.input.map((x) => [named(x.work), x.power]), ...b.out.map((x) => [`the ${x.terminal} terminal`, -x.power])].filter(([, p]) => Math.abs(p) > 1e-9 * size).map(([w, p]) => `${w} ${sig(p)}`).join(', ');
+  // (a terminal whose species carry free energy beyond −I·V, a bath's ions, says both: the electrical
+  // part is what a source between the wires supplies, the fable-landing F6)
+  const work = terminalWork(model, state, b.out), split = (x) => (Math.abs(x.chemical) > 1e-9 * size && Number.isFinite(x.electrical) ? ` (electrical ${sig(-x.electrical)}, its species' ${sig(-x.chemical)})` : '');
+  const parts = [...b.input.map((x) => [named(x.work), x.power, '']), ...work.map((x) => [`the ${x.terminal} terminal`, -x.power, split(x)])].filter(([, p]) => Math.abs(p) > 1e-9 * size).map(([w, p, more]) => `${w} ${sig(p)}${more}`).join(', ');
   return {
     name: 'power', ok,
     summary: b.dissipation < -floor
@@ -422,8 +426,11 @@ function power(model, state) {
 function fineGrid(def, spec) {
   const out = {};
   def.regions.forEach((reg, r) => {
-    const sr = spec.regions[r];
-    if (spec.materials[sr.material]?.conductor) return;
+    // (a wire, one cell, has no grid to refine; a host's inserted species diffuse on its grid, which
+    // was skipped with the wires: '58 → 58 nodes … ok' on the battery template, a grid compared with
+    // itself, the fable-landing F8)
+    const sr = spec.regions[r], mat = spec.materials[sr.material];
+    if (mat?.conductor && !mat.inserted) return;
     const defined = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined));
     const g = { ...defined(def.grid), ...defined(reg.grid) };
     if (!gridGiven(def.grid) && !gridGiven(reg.grid)) Object.assign(g, defaultSpacing(reg.length));
@@ -563,6 +570,8 @@ function gridCheck(owner, r, sol, book, tol) {
   }
   const worst = diffs.reduce((w, d) => (d.rel > (w?.rel ?? -1) ? d : w), null);
   const nodes = [sol.x.length, fineSol.x.length];
+  // (a grid no finer than this one checks nothing: said, not passed)
+  if (!(nodes[1] > nodes[0])) return { name: 'grid', ok: null, summary: `the grid twice as fine has no more nodes than this one (${nodes[0]} → ${nodes[1]}): the grid is unchecked`, details: { diffs, nodes, grids: regions } };
   if (!worst) return { name: 'grid', ok: null, summary: 'nothing to compare (no current, flux, charge or floating voltage above round-off): the grid is unchecked', details: { diffs, nodes, grids: regions } };
   const ok = worst.rel <= tol;
   return {

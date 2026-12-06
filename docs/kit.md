@@ -382,7 +382,9 @@ terminal's `V` or `I` in `advance()`'s controls. A step is two points at one tim
   carries it, so a second `advance` handed the same `pulse` finds it in the past, and reads its
   last value throughout (with the warning `advance.past-waveform`, said once along a chain of calls,
   so a paced loop that hands every frame the whole wave hears it once); `shift` is the spelling for
-  "from now". Late on the clock a short
+  "from now". The other way round, a frame that stops inside a wave and a next call that doesn't
+  name it hold the wave at its value there (warning `advance.waveform-dropped`): hand every frame
+  the wave. Late on the clock a short
   segment can't be placed: at $`t = 10^9`$ s the clock's resolution is 0.12 µs, so a 10 ns ramp
   would round to a step, and `shift` refuses any segment it would move by more than $`10^{-3}`$ of
   its length (run such a transient on a clock near zero).
@@ -694,13 +696,19 @@ It returns, in W/m² of device (W per metre for a cylinder, W for a sphere or a 
 profile; `unit` says which):
 
 - `total`: the power dissipated, the same number as check's.
-- `input` (`{ work, power }`: a light's, a pump's, a chemostat's) and `out` (`{ terminal, power }`),
-  `ties` and `residual`, as the power item names them. `input = total + ties + Σ out + residual`, and
-  in a steady state the residual is round-off. `out` is the power *leaving* at each terminal, −I·V
-  with I into the device: positive where a solar cell delivers, negative where a terminal drives the
-  device. So an electrical drive (a diode, a battery charging, an electrolysis) appears as negative
-  `out`, never in `input`, which is empty there: the power it brings in is −Σ out. Each terminal's
-  `out` depends on where 0 V is; their sum doesn't.
+- `input` (`{ work, power }`: a light's, a pump's, a chemostat's) and `out` (`{ terminal, power,
+  electrical, chemical }`), `ties` and `residual`, as the power item names them. `input = total +
+  ties + Σ out + residual`, and in a steady state the residual is round-off. `out` is the free energy
+  *leaving* at each terminal, what its species carry out at their levels: positive where a solar
+  cell delivers, negative where a terminal drives the device. It is two parts. `electrical` is −I·V,
+  with I into the device and V the terminal's reading (a metal's electrons, a bath's reference
+  electrode or φ): what a source between the wires supplies or takes. `chemical` is the rest, the
+  free energy a bath's ions bring in or take away beyond that (0, to rounding, at a contact that
+  holds electrons and holes). So an electrical drive (a diode, a battery charging, an electrolysis)
+  appears as negative `electrical`, never in `input`, which is empty there: the power it brings in
+  is −Σ electrical. Each terminal's `electrical` depends on where 0 V is, and each `chemical` on the
+  μ° table; their sums don't. Between two baths a membrane clamped at −70 mV with no pump dissipates
+  2.46 mW/m²: the clamp supplies 0.28 (−Σ electrical) and the baths' mixing the rest (−Σ chemical).
 - `parts`: one per mechanism and place, `{ label, mechanism, power, … }`. A `transport` part is one
   species' drift and diffusion in a region (`species`, `region`), a metal's conduction included; a
   `reaction` part is a reaction by its `equation`, in a region, at an `interface` or in a `port`;
@@ -802,7 +810,9 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   fails, a cold solve at the whole drive.
 - **`edit(patch)`** is a hardware change, as `dev.edit(patch)` takes it ('/'-paths by name,
   `{ 'regions/n/length': 2e-6 }`): the edited device, the last good state carried to it and solved
-  at the drive.
+  at the drive. Between transient frames (the last result an `advance()` frame's, not steady) with no
+  `set()` alongside, the carried state itself, its clock kept, so the next frame continues the
+  transient on the edited device (a battery mid-discharge keeps its lithium).
 - **`define(def)`** is a new definition, compiled and solved cold at its own drive.
 - **`advance(opts)`** is one frame of a transient from the last result, with the live device's
   `budgetMs` and `promise` unless `opts` gives its own. Where the budget stopped it the result has
@@ -955,13 +965,16 @@ curve is gentle and 0.5 mV where it is steep (about twice what it measures).
 advance with `record`, or one gathered across calls in the same shape. `terminal` is the driven one,
 by default the terminal whose V moves; the cell's voltage is its V less the other terminal's, and the
 current out is −`current` (a trace's current is into the device), so power out V·I is positive where
-the cell generates, whichever end is driven. `turn` (s) splits the loop, by default at the voltage's
+the cell generates, whichever end is driven. Driven from its negative terminal, the cell generates
+where its V and current out are both negative: read so (V < 0 at the loop's largest V·I), both are
+flipped, so the voltage is the positive terminal's and `Voc` comes out positive from either end. `turn` (s) splits the loop, by default at the voltage's
 extreme; each sweep is named by its direction, `rev` where the voltage falls and `fwd` where it
 rises, whichever runs first. Per sweep, `Pmax` is the largest V·I among the trace's points and `Voc`
 the voltage where the current out first falls through zero (interpolated; `NaN` if it never does).
 It returns `{ rev, fwd, hi, turn }`, `hi` = $`(P_\text{max,rev} - P_\text{max,fwd})/P_\text{max,rev}`$. It refuses a sweep that
 turns back, two sweeps the same way, and a sweep that delivers no power where a lit cell does (its
-current out ≤ 0 at its lowest voltage: dark, or the current's sign taken the wrong way).
+current out ≤ 0 at its short-circuit side, its lowest voltage read from the positive terminal: dark,
+or the current's sign taken the wrong way).
 
 ```js
 import { compile } from 'driftlet';

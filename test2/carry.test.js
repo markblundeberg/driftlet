@@ -19,6 +19,8 @@ import { RAW } from '../src2/names.js';
 import * as fx from './slice-fixtures.js';
 import { pore } from './port-fixtures.js';
 import { axon } from './hh-fixtures.js';
+import { compile as compileFacade, FARADAY } from '../src2/index.js';
+import { batteryParticle } from './host-fixtures.js';
 
 const EPS = Number.EPSILON;
 const amountsOf = (m, s) => stateFacts(m.layout, m.facts, evaluate(m, s.u, s.uLo, s.driveSample, workspace(m))).amounts;
@@ -516,4 +518,33 @@ test('an edit of T carries the composition: each node\'s c, a held V, φ within 
   const refused = devDH.edit({ T: 310, 'materials/water': water(310, dh), 'materials/cellwater': water(310) }).carry(sDH);
   assert.equal(refused.ok, false);
   assert.match(refused.reason, /a carry across a temperature change \(280 K to 310 K\) keeps each node's composition and its potentials in volts, and can't for the level of K\+ at x = 98\.43 nm .*under a statistics model, whose excess moves with T/);
+});
+
+// The battery template's particle (host-fixtures.js batteryParticle): a conductor host under a held
+// current, whose conserved amount is −e⁻ − Li + Q/F. Its stretch lists the conductor's electrons, which
+// store nothing, and carry refused every edit and regrid of it, "eta:e-@particle is sealed in the new
+// device, and the state holds no amount of it to keep" (the fable-landing F7).
+test('F7: a battery particle carries through an edit or a regrid at rest, mid-discharge and with its current off, its lithium kept; continued, it gains −I·t/F, as the unedited device does', () => {
+  const { def, R, I, Li0, lithium } = batteryParticle(), dev = compileFacade(def);
+  const rest = dev.solve(), mid = dev.advance({ from: rest, by: 900, I: { right: I } }), off = dev.advance({ from: mid, by: 1e-3, I: { right: 0 } });
+  assert.ok(rest.ok && mid.ok && off.ok);
+  assert.ok(Math.abs(lithium(mid) / (Li0 - (I * 900) / FARADAY) - 1) < 1e-9, `mid-discharge: ${lithium(mid)}`);
+  const edits = {
+    k0: dev.edit({ 'ports/electrolyte/reactions/0/k0': 0.5 }), conductivity: dev.edit({ 'materials/host/conductor/conductivity': 50 }),
+    D: dev.edit({ 'materials/host/inserted/Li/D': 2e-14 }), regrid: dev.regrid({ hmin: R / 200, hmax: R / 20 }),
+  };
+  for (const [what, d2] of Object.entries(edits)) {
+    for (const [at, s] of [['at rest', rest], ['mid-discharge', mid], ['its current off', off]]) {
+      const c = d2.carry(s);
+      assert.ok(c.ok, `${what}, ${at}: ${c.reason}`);
+      assert.ok(Math.abs(lithium(c) / lithium(s) - 1) < 1e-12, `${what}, ${at}: lithium ${lithium(c)} against ${lithium(s)}`);
+    }
+    // continued at the current: the lithium gained is the charge passed, whatever the edit
+    const b = d2.advance({ from: d2.carry(mid), by: 900, I: { right: I } });
+    assert.ok(b.ok, `${what}: ${b.reason}`);
+    assert.ok(Math.abs(lithium(b) / (Li0 - (I * 1800) / FARADAY) - 1) < 1e-9, `${what}, continued: ${lithium(b)} against ${Li0 - (I * 1800) / FARADAY}`);
+  }
+  // an edit that changes nothing continues as the unedited device does
+  const same = dev.edit({ 'ports/electrolyte/reactions/0/k0': 1 }), b1 = same.advance({ from: same.carry(mid), by: 300, I: { right: I } }), b0 = dev.advance({ from: mid, by: 300, I: { right: I } });
+  assert.ok(Math.abs(b1.terminals.right.V - b0.terminals.right.V) < 1e-6, `${b1.terminals.right.V} against ${b0.terminals.right.V}`);
 });

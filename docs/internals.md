@@ -1536,7 +1536,9 @@ single supplied carrier's amount at the contact against its amount at the start 
 Every verb's result carries `warnings`, an array ([] where there are none, ok or refused) of
 `{ code, message, where?, …its numbers }`: conditions.js cautions at the state it reads
 (`statistics.debye-huckel`; `statistics.degenerate`, a band carrier, a species its material marks
-`band: 'conduction' | 'valence'` as semiconductor() does, past a quarter of its c_ref; and `grid.debye`, a layer the grid doesn't resolve: every non-neutral
+`band: 'conduction' | 'valence'` as semiconductor() does, past a quarter of its c_ref;
+`statistics.concentrated`, a solution's ideal solutes summing past 10 mol/L at a node, the ceiling a
+real solution has and an ideal one doesn't; and `grid.debye`, a layer the grid doesn't resolve: every non-neutral
 run of nodes, a contact's plate, a face's side, a junction or a depletion edge, read at its wall
 or its worst node, its cell over its local Debye length, warned of where its kind's measured error
 law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at a junction, passes 1%;
@@ -1562,7 +1564,10 @@ terminal whose conduction and displacement aren't read beside its current (`adva
 terminal and the time; its ledger's split is the last step's), a waveform that
 ends no later than its call's start, held at its last value throughout (`advance.past-waveform`, at
 `V.name` or `I.name`: the clock is absolute, so it's said, not moved; once along a chain of calls, and
-a wave ending at the call's start only where the state already holds its last value), a branch event
+a wave ending at the call's start only where the state already holds its last value), a state its
+call left inside a waveform continued by a call that names none of its terminals, held at the wave's
+value there (`advance.waveform-dropped`, at `V.name` or `I.name`, once: kept per returned state in
+api.js, so a Worker's states, posted back as copies, don't carry it), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`), and a stability
 verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression

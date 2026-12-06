@@ -13,7 +13,9 @@
 // - The book is ledger's, term by term: ledger(model, state, visit) hands each species channel's
 //   terms to visit, and the parts here are those terms grouped, so Σ parts = ledger's dissipation to
 //   rounding (one sum, regrouped). input, out, ties and residual are ledger's as it names them:
-//   input = total + ties + Σ out + residual, the residual round-off at a steady state.
+//   input = total + ties + Σ out + residual, the residual round-off at a steady state. Each out entry
+//   { terminal, power } also carries electrical (−I·V at the terminal's reading) and chemical (power −
+//   electrical: a bath's ions' free energy beyond it): terminalWork, below.
 // - Each channel is one part's, by what it is (its record and its kind):
 //   transport (a region's segment channels: drift–diffusion, a conductor's ohmic carrier, a host's
 //     hopping species), by species and region; a coupled group (a Maxwell–Stefan mixture, eddy
@@ -53,6 +55,7 @@
 import { ownerOf } from './api.js';
 import { stateModel } from './carry.js';
 import { ledger } from './probe.js';
+import { solution } from './readout.js';
 import { crossSection } from './grid.js';
 import { typeset } from './traces.js';
 import { need, isObj } from './kit-error.js';
@@ -75,7 +78,7 @@ export const CHANNEL_KINDS = Object.freeze({
 /**
  * Where the power goes in a steady state (dissipation(r)).
  * @typedef {{ total: number, unit: 'W/m²' | 'W/m' | 'W',
- *   input: { work: string, power: number }[], out: { terminal: string, power: number }[], ties: number, residual: number, scale: number,
+ *   input: { work: string, power: number }[], out: { terminal: string, power: number, electrical: number, chemical: number }[], ties: number, residual: number, scale: number,
  *   parts: DissipationPart[],
  *   byMechanism: { label: string, mechanism: string, species?: string | string[], equation?: string, coupled?: 'maxwell-stefan' | 'mixing',
  *     at: 'region' | 'interface' | 'contact' | 'port', power: number, density: number[] }[],
@@ -103,6 +106,22 @@ export function dissipation(r) {
     need(false, `dissipation: ${state?.status === 'carried' || state?.status === 'initial' ? `a${state.status === 'initial' ? 'n' : ''} ${state.status} state is a start, not a solution: solve from it (dev.solve({ from: r })), then read that` : `the state is a transient (status ${JSON.stringify(state?.status)}), and its book needs each store's rate of change, the free energy the stores take up, which a stepped state doesn't carry: read a steady state (dev.solve({ from: r }) holds the drive where it is and finds one)`}`);
   }
   return split(model, state);
+}
+
+// Each terminal's out, split: electrical, −I·V (its current into the device, its voltage as the
+// terminal reads it: a metal's electrons, a bath's reference electrode or φ), and chemical, the rest,
+// the free energy its species carry at their levels beyond that (a bath's ions; 0 to rounding at a
+// contact holding electrons and holes, whose levels are ∓FV). At a bath, out is Σ −supply·μ̄ over its
+// ions, which isn't −I·V and moves with the μ° table term by term; its electrical part is what a source
+// between the wires supplies (fable-landing F6). Σ electrical is the electrical drive's power out (gauge
+// free, Σ I = 0 at a steady state); Σ chemical the baths' (μ°-free where each species passes between
+// baths alone). NaN where the terminal's V or current can't be read.
+export function terminalWork(model, state, out) {
+  const t = out.length ? solution(model, state).terminals : {};
+  return out.map(({ terminal, power }) => {
+    const I = t[terminal]?.current, V = t[terminal]?.V, electrical = Number.isFinite(I) && Number.isFinite(V) ? -I * V : NaN;
+    return { terminal, power, electrical, chemical: power - electrical };
+  });
 }
 
 // The book of a compiled model at its steady state, split (internal: dissipation(r) checks r first;
@@ -265,7 +284,7 @@ export function split(model, state) {
   });
   return {
     total: book.dissipation, unit,
-    input: book.input, out: book.out, ties: book.ties, residual: book.residual, scale: book.scale,
+    input: book.input, out: terminalWork(model, state, book.out), ties: book.ties, residual: book.residual, scale: book.scale,
     parts: partList,
     byMechanism: [...byMechanism.values()],
     byPlace: [...byPlace.values()],

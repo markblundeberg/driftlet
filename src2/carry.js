@@ -705,10 +705,21 @@ function restoreAmounts(model, old, state, oldDrive, u, uLo, drive, from, to) {
   }
   const conserved = new Uint8Array(D.ns);
   for (const w of model.drive().conserved) for (const [s, x] of w) if (s < D.ns && x !== 0) conserved[s] = 1;
+  // (the stretches that store anything in the new device: a conductor's carrier stores none, its
+  // electrons' amount the terminal's charge, so a conserved stretch of it alone, as under a held
+  // current, has no amount to restore and no level that moves one. Refused before, every edit and
+  // regrid of the battery template, "eta:e-@particle is sealed … no amount of it to keep": the
+  // fable-landing F7)
+  const storing = new Uint8Array(D.ns);
+  for (const st of L.stores) if (st.row >= 0 && st.row < L.n) storing[D.stretches.id[st.row]] = 1;
   const closed = [];
   for (let s = 0; s < D.ns; s++) {
     if (!conserved[s]) continue;
     const groups = new Set(D.stretches.lists[s].map((r) => groupOf(to.of[r])));
+    if (!storing[s]) {
+      for (const g of groups) need(!byGroup.has(g), `${named(model.spec, JSON.stringify(g))} held an amount in the state that the new device stores nowhere: carry would have to destroy it`);
+      continue;
+    }
     const two = new Float64Array(2);
     for (const g of groups) {
       need(byGroup.has(g), `${JSON.stringify(g)} is sealed in the new device, and the state holds no amount of it to keep: carry would have to invent it`);

@@ -16,6 +16,8 @@ import { CompiledDevice } from '../src2/api.js';
 import { live, aqueous, bath, AgAgCl, units, KitError } from '../src2/kit.js';
 import { nodeWorker, diode } from './worker-fixtures.js';
 import { saltDef, saltTau } from './api-fixtures.js';
+import { batteryParticle } from './host-fixtures.js';
+import { FARADAY } from '../src2/constants.js';
 
 // (a promise that never settles fails the test, its timer cleared when it does settle)
 const within = (p, ms = 60000) => {
@@ -288,6 +290,36 @@ test('advance frames under a budget continue from the last, promise: false as as
       assert.ok(r.result.warnings.every((w) => w.code !== 'advance.promise'), 'promise: false');
       const ownFrom = await within(dev.advance({ from: rest, by: 1 }));
       assert.ok(ownFrom.info.failed && /leave from out/.test(ownFrom.info.error));
+    } finally {
+      dev.close();
+    }
+  }
+});
+
+test('an edit between transient frames carries the frame\'s state and continues it, the clock and the lithium kept (here and in a worker); with a set(), solved as before', async () => {
+  // (a battery particle mid-discharge has no steady state at its held current: solved, the edit fell
+  // back to a cold solve, its filling from 0.54 back to c0's 0.10, warned only by cold.sealed: the
+  // fable-landing F7)
+  const { def, I, Li0, lithium } = batteryParticle();
+  for (const worker of [false, nodeWorker]) {
+    const dev = live(def, { worker });
+    try {
+      await within(dev.ready);
+      const mid = await within(dev.advance({ by: 900, I: { right: I } }));
+      assert.equal(mid.info.start, 'stepped');
+      const e = await within(dev.edit({ 'materials/host/inserted/Li/D': 2e-14 }));
+      assert.equal(e.info.start, 'carried', JSON.stringify(e.info));
+      assert.equal(e.result.time, mid.result.time);
+      assert.ok(Math.abs(lithium(e.result) / lithium(mid.result) - 1) < 1e-12, `the lithium carried: ${lithium(e.result)} against ${lithium(mid.result)}`);
+      const on = await within(dev.advance({ by: 900, I: { right: I } }));
+      assert.ok(Math.abs(lithium(on.result) / (Li0 - (I * 1800) / FARADAY) - 1) < 1e-9, `continued: ${lithium(on.result)}`);
+      // an edit queued with a set() (both made while a frame runs) is a change of drive too: solved, at
+      // I = 0 a sealed particle at rest, its lithium kept
+      const s = await within(Promise.all([dev.advance({ by: 1e-3, I: { right: 0 } }), dev.edit({ 'materials/host/inserted/Li/D': 1e-14 }), dev.set({ I: { right: 0 } })]));
+      assert.equal(s[1].result, s[2].result, 'taken together');
+      assert.equal(s[2].info.start, 'carried', JSON.stringify(s[2].info));
+      assert.equal(s[2].result.kind, 'solve');
+      assert.ok(Math.abs(lithium(s[2].result) / lithium(on.result) - 1) < 1e-9, `solved at rest: ${lithium(s[2].result)} against ${lithium(on.result)}`);
     } finally {
       dev.close();
     }
