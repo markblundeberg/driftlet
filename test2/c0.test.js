@@ -176,13 +176,16 @@ test('a junction\'s 1 nM trace between two baths: the cold solve stalled from le
 // digits lost). From φ̂ by the bulk's neutrality it converged, and the slow couple (k₀ 4e-15, its rate
 // 8e-32 mol/(m²·s), under every row's floor) kept the inventory the start had chained from the left
 // electrode's V at the right's, 1.39 RT off: slowGroups refused it. From the V Newton found, every
-// couple at rest. (Loose-ends 3, item 4.)
-test('a cold start\'s charged levels set by reactions take φ̂ from neutrality, and a floating electrode its V from Newton: 1.x\'s fuzzer cell at equilibrium, in any listing', () => {
+// couple at rest (Loose-ends 3, item 4: steady's neutralStart retry, 93–110 iterations over 5–6 runs).
+// Since dec6-fixes the first start has both: φ̂ by neutrality in the water, which tier 2 placed blind
+// (start.js 3a), and the left electrode's V from the couples' chain (floatingVoltages): 15 iterations, 2 runs.
+test('a cold start\'s charged levels set by reactions take φ̂ from neutrality, and a floating electrode its V from the couples\' chain: 1.x\'s fuzzer cell at equilibrium, in any listing, from the first start', () => {
   const VL = (22363 - 25802) / FARADAY;
   for (const order of ['as written', 'species reversed', 'reactions reversed']) {
     const m = compile(fuzzerCell(order)), r = solve(m, null);
     assert.ok(r.ok, `${order}: ${r.reason}`);
-    assert.equal(r.diagnostics.neutralStart, 'voltages', order);
+    assert.equal(r.diagnostics.neutralStart, undefined, order);
+    assert.ok(r.diagnostics.iterations <= 30, `${order}: ${r.diagnostics.iterations} iterations`);
     const sol = solution(m, r.state);
     assert.ok(Math.abs(sol.terminals.left.V - VL) < 1e-9, `${order}: V_L ${sol.terminals.left.V} for ${VL}`);
     // the water at the couples' equilibrium: A⁺ holds F⁻'s charge, G³⁺ and AG⁴⁺ crowded out

@@ -186,7 +186,60 @@ function sites(model, u, uLo, Vhat, known, seeded, X, slope) {
   }
 }
 
-export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, mixed = false, neutral = false, voltages = null } = {}) {
+// A floating terminal's voltage (one held at a current, its V an unknown) where the cold start can say
+// it: the level that its holds' own stretches (fed by its holds alone: a contact metal) take from the
+// rest of the device through reactions at zero affinity, the chain tier 3 builds from the held levels
+// with those stretches withheld. Each such stretch's level at its hold's node, read back through the
+// hold, is a voltage; where they agree (to 1e-6 RT) it's the terminal's start, by terminal (undefined
+// where not). Before, it started at the held terminal's voltage: a stack of n Li cells at I = 0 put
+// the far contact's face 130·n RT from its couple's equilibrium (its Butler–Volmer rate e^{65n} of its
+// exchange current), and two cells or more refused (2.0/dec6-fixes). A floating stretch the chain
+// doesn't reach (a semiconductor's carriers, fed at both contacts, aren't floating at all) keeps the
+// held terminal's voltage, as before.
+function floatingVoltages(model, Vhat, options) {
+  const L = model.layout, D = model.facts, kinds = model.drive().terminalKinds, given = options.voltages;
+  const floating = new Set();
+  L.terminalSlot.forEach((s, t) => { if (s >= 0 && kinds[t] === 'I' && !Number.isFinite(given?.[t])) floating.add(t); });
+  if (!floating.size || kinds.every((k) => k === 'I')) return null;
+  // (a stretch fed by holds of one floating terminal alone)
+  const by = new Map();
+  for (const { hold, stretches } of D.fed) for (const s of stretches) { if (!by.has(s)) by.set(s, new Set()); by.get(s).add(hold.terminal); }
+  const withheld = new Set();
+  for (const [s, ts] of by) if (ts.size === 1 && floating.has([...ts][0])) withheld.add(s);
+  if (!withheld.size) return null;
+  const { u, uLo, known } = coldStartOnce(model, Vhat, { ...options, chain: { withheld, slots: new Set([...floating].map((t) => L.terminalSlot[t])), terminals: floating } });
+  const acc = new Float64Array(2), x = model.x, out = given ? Array.from(given) : [];
+  let any = false;
+  for (const t of floating) {
+    const slot = L.terminalSlot[t], found = [];
+    for (const { hold, stretches, nodes } of D.fed) {
+      if (hold.terminal !== t) continue;
+      const j = Array.from(hold.level.form.slots).indexOf(slot);
+      if (j < 0) continue;
+      stretches.forEach((s, k) => {
+        if (!withheld.has(s)) return;
+        // (its member nearest the hold's node: tier 1 spreads a held level constant beyond its nodes)
+        let r;
+        for (const q of D.stretches.lists[s]) if (r === undefined || Math.abs(x[L.node[q]] - x[nodes[k]]) < Math.abs(x[L.node[r]] - x[nodes[k]])) r = q;
+        if (r === undefined || !known[r]) return;
+        const keep = u[slot], keepLo = uLo[slot];
+        u[slot] = 0; uLo[slot] = 0;
+        const rest = affine(hold.level, u, uLo, Vhat, acc);
+        u[slot] = keep; uLo[slot] = keepLo;
+        found.push((u[r] + uLo[r] - rest) / hold.level.form.weights[j]);
+      });
+    }
+    if (found.length && found.every((v) => Number.isFinite(v) && Math.abs(v - found[0]) <= 1e-6)) { out[t] = found[0]; any = true; }
+  }
+  return any ? out : null;
+}
+
+export function coldStart(model, Vhat, options = {}) {
+  const voltages = floatingVoltages(model, Vhat, options);
+  return coldStartOnce(model, Vhat, voltages ? { ...options, voltages } : options);
+}
+
+function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixed = false, neutral = false, voltages = null, chain = null } = {}) {
   const L = model.layout, D = model.facts, x = model.x;
   const { n, stores, holds, channels, chargeBox } = L;
   const u = new Float64Array(n), uLo = new Float64Array(n), known = new Uint8Array(n);
@@ -237,6 +290,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
   for (const { hold, stretches, nodes } of D.fed) {
     const value = affine(hold.level, u, uLo, Vhat, acc);
     stretches.forEach((s, k) => {
+      if (chain?.withheld.has(s)) return; // (floatingVoltages: left to tier 3's chain)
       if (!points.has(s)) points.set(s, []);
       points.get(s).push([x[nodes[k]], value, n + hold.readback]);
     });
@@ -292,8 +346,9 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     u[g] = mobile.length && both ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
     known[g] = 1;
     fellBack.add(g);
+    if (!levelled.length) blind.add(g); else blind.delete(g);
   };
-  const fellBack = new Set();
+  const fellBack = new Set(), blind = new Set(); // (blind: placed knowing no level in its box, which tier 3a revisits)
   for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && !known[g]) phiAt(g);
   // 2b. a face plane (a φ̂ slot whose box holds no species of its own, only its face's charge) that tier
   // 2 couldn't place by neutrality took the anchors' mean or Laplace's line, 0 where nothing pins φ̂:
@@ -462,6 +517,8 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     changed = false;
     for (const c of channels) {
       if (c.carries !== 'species' || c.ends.length < 2) continue;
+      // (floatingVoltages: nothing chains from a floating terminal's own voltage or holds)
+      if (chain && (Array.from(c.A.form.slots).some((q) => chain.slots.has(q)) || c.readback.some(({ h }) => chain.terminals.has(L.readbacks[h].terminal)))) continue;
       const open = Array.from(c.rows).filter((r) => !known[r]);
       if (open.length !== 1) continue;
       const r = open[0], j = c.rows.indexOf(r), members = D.stretches.lists[D.stretches.id[r]];
@@ -482,19 +539,29 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
       changed = true;
     }
   }
+  if (chain) return { u, uLo, known };
   // 3a. φ̂ again where tier 3 set a charged level, by the bulk's neutrality, each face plane beside the
   // box at its φ̂. (The fuzzer's cell, 1.x's steady test: two solid couples set A⁺ at both electrodes,
   // and A⁺ + G³⁺ = AG⁴⁺ and AG⁴⁺ + 3e⁻ = A⁺ chain G³⁺ and AG⁴⁺ from it, in water at ε = 0 whose φ̂
   // tier 2 left at 0, no level there known yet: A⁺ started at 2e11 mol/m³ against F⁻'s 469, and
   // Newton's linear solve failed, 15 digits lost. Counted with the diffuse excess, the edge box put
   // all of F⁻ in two edge nodes at φ̂ 51 against the bulk's 19.9, its plane left at 0.)
+  // Without { neutral }, the boxes tier 2 placed blind (no level in them known yet: the anchors' mean,
+  // a guess that knew nothing of the box) are revisited on the first start, the others only on the
+  // retry. A stack of Li cells' electrolytes sit blind at the anchors' 0 while tier 3 chains Li⁺ up
+  // ~130 RT a cell through the plates, and cell 2's Li⁺ started at e^126 of its c_ref: Newton stalled
+  // at the first electrolyte's φ row (2.0/dec6-fixes). A box tier 2 did place by neutrality, its
+  // levels known, keeps that start, which every converging cold solve was written against.
   const recharged = new Set();
   for (const st of stores) if (st.row >= 0 && st.row < n && st.charge !== 0 && reacted.has(st.row) && st.gauss >= 0) recharged.add(st.gauss);
-  if (neutral && recharged.size) {
-    // (a face plane: a φ̂ slot whose box holds no species of its own, only its face's charge)
-    const plane = (q) => q < n && L.kind[q] === 'phi' && !(chargeBox.get(q) ?? []).some((st) => st.row >= 0 && st.row < n && st.of === 'species');
+  if (recharged.size && (neutral || blind.size)) {
+    // (a face plane: a φ̂ slot whose box holds no species of its own, only its face's charge, which a
+    // metal's face holds as its electrons' excess, a store straddling the face: counted as the box's
+    // own, a metal face's planes stayed at tier 2's 0 while its electrolyte's φ̂ moved 28 RT, and
+    // Newton took 32 iterations where from φ̂ all at 0 it took 11, bench2's echem 5: dec6-fixes)
+    const plane = (q) => q < n && L.kind[q] === 'phi' && !(chargeBox.get(q) ?? []).some((st) => st.row >= 0 && st.row < n && st.of === 'species' && !st.straddles);
     for (let g = 0; g < n; g++) {
-      if (L.kind[g] !== 'phi' || !recharged.has(neutralBox.get(g) ?? g)) continue;
+      if (L.kind[g] !== 'phi' || !recharged.has(neutralBox.get(g) ?? g) || !(neutral || blind.has(g))) continue;
       const box = chargeBox.get(neutralBox.get(g) ?? g) ?? [], bulk = box.filter((st) => !st.isotherm);
       const f = (phi) => {
         u[g] = phi;
