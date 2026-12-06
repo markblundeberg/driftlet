@@ -136,7 +136,7 @@ const OPTIONS = {
   maxIterations: 200, maxStep: 10, rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, kirchhoffTol: 1e-6, minDamping: 1 / 1024, maxStalls: 8,
   solveTolerances: [1e-12, 1e-8], trace: null, // trace({ it, lambda, theta, worst }) on each trial step
 };
-export const SOLVE_KEYS = new Set([...Object.keys(OPTIONS), 'identities', 'traceCuts', 'budgetMs']);
+export const SOLVE_KEYS = new Set([...Object.keys(OPTIONS), 'identities', 'traceCuts', 'budgetMs', 'budgetStrict']);
 
 // budgetMs (solve's wall-time budget, ms; Infinity or none: the clock never read): one clock for the
 // whole policy. Its first Newton round is whole; after it, any round's iteration can stop the solve,
@@ -144,12 +144,16 @@ export const SOLVE_KEYS = new Set([...Object.keys(OPTIONS), 'identities', 'trace
 // ok: false, its reason "budget spent, not refused" and diagnostics.budget: a solve's work before it
 // converges is no state (a ramp's is at another drive, a homotopy's of another device), so there is
 // none to return. The refinement of a converged state (bounded()) cut short keeps that state, unbounded.
+// budgetStrict (internal: advance's solves after its steps, whose findings are optional and said unread
+// when cut): no round is whole, the clock read from the first iteration, so the solve runs past its
+// budget by one iteration at most (a runaway's limit inside a 60 ms frame ran 80 ms past it in its first
+// round, bridge-src2).
 const BUDGET_SPENT = Symbol('solve budget spent');
 const wallClock = () => globalThis.performance.now();
-function solveBudget(ms) {
+function solveBudget(ms, strict = false) {
   const start = wallClock();
   const budget = { ms, rounds: 0, elapsed: 0,
-    check() { if (budget.rounds > 0 && (budget.elapsed = wallClock() - start) > ms) throw BUDGET_SPENT; } };
+    check() { if ((strict || budget.rounds > 0) && (budget.elapsed = wallClock() - start) > ms) throw BUDGET_SPENT; } };
   return budget;
 }
 const FAILED_PROBE = 'singular to working precision for a generic forcing (its first factor\'s probe): a converged state rests on the identity checks';
@@ -1375,7 +1379,7 @@ function solveRun(model, state, controls = {}, options = {}) {
   if (ms !== undefined && !(typeof ms === 'number' && ms >= 0)) return { ok: false, reason: `budgetMs is a wall-time budget in ms, a number ≥ 0 (Infinity for none), got ${ms}`, diagnostics: {} };
   const tally = { runs: 0, iterations: 0, factorizations: 0 };
   if (!Number.isFinite(ms ?? Infinity)) return counted(policy(model, state, controls, { ...options, tally }), tally);
-  const budget = solveBudget(ms);
+  const budget = solveBudget(ms, options.budgetStrict === true);
   try {
     return counted(policy(model, state, controls, { ...options, budget, tally }), tally);
   } catch (error) {

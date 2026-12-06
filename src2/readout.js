@@ -42,7 +42,7 @@
 // (the local Debye length at the electrolyte's edge node, from its stored concentrations, m),
 // resolution: edgeCell/debye; on an analytic layer, an ε = 0 electrolyte's, debye at the layer's ε,
 // resolution 0 and diffuse: true: no cell resolves it, and draw: each reaction's electrolyte
-// participants, { reaction (its index on the face), equation, species, theta (N·K/(D·c), the draw's deficit at the plane), drawn (K > 0),
+// participants, { reaction (its index on the face), equation, species, theta (N·K/(D·c), the draw's deficit at the plane; where drawn is false, the layer gathers it, and theta is the bulk's offset beside the face, N·|K|/D, against the face's concentration: the face shows the plane's level, test2/gathered-draw.test.js), drawn (K > 0),
 // shift (the layer drop's change, V_T, its draw would make: draw.js drawReport) } }. layers, each
 // analytic diffuse layer: { face, name, side, debye (m), span (its bulk d, m), reach (2e^{−2d/λ_D}:
 // conditions.js) }. A charged face's reaction current goes as a Frumkin factor of its

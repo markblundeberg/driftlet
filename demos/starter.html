@@ -66,7 +66,8 @@ const def = {
 };
 const slider = document.getElementById('V'), readout = document.getElementById('readout');
 const dev = live(def, {
-  onresult(r) {
+  onresult(r, info) {
+    if (!r) return void (readout.textContent = `no solution: ${info.reason}`); // (the first solve failed)
     document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
     readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
   },
@@ -101,7 +102,8 @@ const def = {
 };
 const slider = document.getElementById('V'), readout = document.getElementById('readout');
 const dev = live(def, {
-  onresult(r) {
+  onresult(r, info) {
+    if (!r) return void (readout.textContent = `no solution: ${info.reason}`); // (the first solve failed)
     document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
     readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
   },

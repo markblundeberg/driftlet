@@ -362,12 +362,22 @@ series with the reaction. Mass action puts the forward rate on the reactants' pl
 and the backward one on the products', each drawn by 1 − N·K/(D·c), so the rate is the root of one
 equation in r, which rises strictly where K ≥ 0: the root is unique and has the affinity's sign
 (dissipative). Where the layer gathers a participant, K < 0 (bounded by its width), is a negative
-resistance whose factor can fall through zero. That participant is read undrawn, an error of
-N·|K|/(D·c), the order of the layer's thickness the analytic model leaves out. The draw is exact
+resistance whose factor can fall through zero. That participant is read undrawn: the layer no
+resistance to it, which is its physics to the layer's width. Across a gathering layer the level moves
+as dĉ/dx = −N·e^{zψ}/D (ĉ = c·e^{zψ}) with e^{zψ} ≪ 1, nearly flat, so the face node shows the plane's
+level. K < 0 is the bulk's span the layer short-cuts: the bulk beside the face is high by N·|K|/D in
+concentration, the same at every distance, and the current is off by about |K|/L. Its θ = N·K/(D·c) is
+that offset against the face's own concentration, so it can be large (−25 for steps.html's Fe³⁺ at
+η = −0.5 V, a reactant nearly exhausted at the face) while the face's level and the current are right:
+against a resolved layer there, the face's level is the plane's to 0.004 RT, the current agrees to 6e-6,
+and the bulk is 0.33 RT of level high at 2 nm, 0.03 at 16 nm (test2/gathered-draw.test.js). (1.x bounded
+the row instead, and put that face's level 1 RT under the plane's, below every level the resolved
+profile has.) The draw is exact
 for a trace species. It is what sets Frumkin's dip's current maximum (ferricyanide, 2.3× there
 undrawn) and the Fe³⁺/Fe²⁺ cell's fold.
 `solution().electrodes` marks such a face `diffuse: true`, resolution 0, and lists its `draw`: each
-electrolyte participant's θ = N·K/(D·c) (its plane activity's deficit, 1 − d) and `shift`, the change
+electrolyte participant's θ = N·K/(D·c) (a drawn one's plane activity's deficit, 1 − d; a gathered
+one's, the bulk's offset beside the face against the face's concentration) and `shift`, the change
 in the layer's drop (V_T) its draw would make if the layer's charge felt it. To first order the flux
 depletes the layer's content by θ·c·J/K, J = ∫(c(x)/c)·K(x)dx (`diffuse.js` layerDraw). For a
 repelled participant J/K goes as e^{−|zs|/2}, so the feedback is small wherever θ is large: 1e-6
@@ -1512,7 +1522,8 @@ a held current, to 0 (`cold.sealed`; a sealed stretch's amount is the c0 it gave
 (`solve.unbounded`), steps on errorScale 'change''s floor (`advance.change-floor`), a held current
 past what an electrode's reaction can be supplied with, its reactant under 1% of its most at the
 reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the grid's
-limiting current where steady's ramp stalls, which moves with the grid, V's rate; the run-away is the model's transient and is returned), a call
+limiting current where steady's ramp stalls, which moves with the grid, or `limitUnread: 'budget'` where a
+budgeted call's leftover didn't reach it, V's rate; the run-away is the model's transient and is returned), a call
 that ends at a steady state stability() finds unstable after steps long against an oscillation it
 followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a call
 `budgetMs` stopped short of its end (`advance.budget`: the time reached, and where it is, a promise over
@@ -1691,7 +1702,10 @@ first attempt runs whole. At expiry the call returns `ok: true, done: false`, th
 to there, and the warning `advance.budget`. A rejection's next trial and opening search travel
 with the state, even when the clock has stayed put. A projected jump and its impulse are returned
 once. At a frame boundary, an accepted interval or a proposed retry after a rejection whose
-timestamp would be unchanged refuses with clock underflow. No rerun starts after a budget's stop (a rerun is the whole
+timestamp would be unchanged refuses with clock underflow. The solves a call takes after its steps (the
+runaway's limit, the rest check's state, a refusal's divergence diagnosis) take what's left, through
+steady's `budgetStrict` (no Newton round whole: past the budget by one iteration at most), and none
+starts with nothing left; a finding cut short is said unread. No rerun starts after a budget's stop (a rerun is the whole
 call again), so a frame's promise is judged at the state reached and, over 3×, said in that warning
 instead of rerun or refused; the call that reaches `to` is judged as ever. The stopped state carries
 the step its control proposed next and its call's step cap (`history.next`, `history.cap`: a drive

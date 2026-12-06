@@ -241,7 +241,9 @@ for (const i of inputs) i.addEventListener('input', () => (i.id === 'V' || i.id 
 for (const i of inputs) i.addEventListener('change', () => (i.id === 'V' || i.id === 'open' ? null : (sweep(), redefine())));
 sweep();
 
-function draw(sol) {
+function draw(sol, info) {
+  // (null on a failure before any result: live's onresult says so in info; then there's nothing to draw)
+  if (!sol) return say(info?.reason ?? 'no result');
   const p = params(), [X1, X2] = halves(p.X, p.pattern);
   el('clOut').textContent = mM(p.cl);
   el('crOut').textContent = mM(p.cr);

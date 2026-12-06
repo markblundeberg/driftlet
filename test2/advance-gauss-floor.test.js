@@ -107,9 +107,11 @@ test('clock trace: absolute to and record times can only distinguish representab
   assert.ok(absoluteZero.ok, absoluteZero.reason);
   assert.equal(absoluteZero.state.time, lateTime);
   assert.deepEqual(absoluteZero.impulses, intendedZero.impulses);
+  // (a record time that rounds to the call's start is its row 0's: skipped, as every time outside the
+  // call's span is, so a frame loop passes one grid; refused before)
   const sameTime = dev.advance({ from, to: next, record: { times: [to] } });
-  assert.equal(sameTime.ok, false);
-  assert.match(sameTime.reason, /record\.times.*after the call's start/);
+  assert.ok(sameTime.ok, sameTime.reason);
+  assert.deepEqual(sameTime.trace.t, [lateTime, next]);
   const nextTime = dev.advance({ from, to: next, record: { times: [next] } });
   assert.ok(nextTime.ok, nextTime.reason);
   assert.deepEqual(nextTime.trace.t, [lateTime, next]); // (row 0, the call's start)

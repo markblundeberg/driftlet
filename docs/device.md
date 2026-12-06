@@ -1571,7 +1571,7 @@ promise?, numerics? })`: adaptive, variable-step BDF2 from the state given (cold
 |---|---|---|
 | `by` or `to` | required, one of them | a duration (s), or a time on the state's clock (s) |
 | `V`, `I`, `R` | the state's drive | controls; a `V` or `I` may be a [waveform](#terminals) on the state's clock |
-| `record` | none | `{ every: Δt }` or `{ times: [t, …] }`, with `probes` beside either: what `trace` holds |
+| `record` | none | `{ every: Δt }` or `{ times: [t, …] }`, with `probes` beside either: what `trace` holds. `times` records those in the call's span, after its start to its end (one within the clock's rounding of the end is the end), and skips the rest, so a frame loop passes one grid every frame |
 | `rtol` | 1e-3 | the accuracy promised at the time reported (below) |
 | `maxStep` | none | the longest step, s |
 | `method` | `'bdf2'` | or `'be'`, backward Euler |
@@ -1614,7 +1614,10 @@ Notes:
   If no step passed, the clock stays put and the next trial travels with the state. Resume with
   `advance({ from: r, to, budgetMs })`. If an accepted step or the next trial after a rejection
   falls below the absolute clock's resolution and leaves its timestamp unchanged, the call
-  refuses with the step size, time and the last rejection where available.
+  refuses with the step size, time and the last rejection where available. The solves a call
+  takes after its steps (`advance.runaway`'s limiting current, a divergence's diagnosis in a
+  refusal) take what's left of the budget and stop with it; a finding cut short is said unread
+  (`advance.runaway` without its limit, `limitUnread: 'budget'`), never guessed.
 - **A trace's row 0 is the call's start**, always (as 1.x's recorder kept the start frame): t0,
   the state just after a jump there (V the new drive's, `passed[0]` the jump's impulse whole), its
   current that state's reading, with no resolution (no step yet) and not judged against the promise

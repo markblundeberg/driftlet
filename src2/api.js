@@ -261,7 +261,7 @@ function checkOptions(verb, opts, known, spec) {
 
 // numerics: a verb's solver internals, by name (src2's options less what the call sets itself)
 const RESERVED = {
-  solve: ['identities', 'traceCuts', 'trace', 'budgetMs'], advance: ['t0', 't1', 'breakpoints', 'record', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'linearDrive'],
+  solve: ['identities', 'traceCuts', 'trace', 'budgetMs', 'budgetStrict'], advance: ['t0', 't1', 'breakpoints', 'record', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'linearDrive'],
   impedance: ['terminals', 'omegas', 'rates', 'trace', 'response', 'profiles'], stability: ['modes', 'shifts', 'contour', 'traceArnoldi'], branch: ['terminal', 'to', 'trace', 'budgetMs', 'stability'],
 };
 const SRC2_KEYS = { solve: SOLVE_KEYS, advance: ADVANCE_KEYS, impedance: IMPEDANCE_KEYS, stability: STABILITY_KEYS, branch: BRANCH_KEYS };

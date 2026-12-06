@@ -476,7 +476,7 @@
 // can show roundoff amplified by a metal contact: dropping the floating V's low word on I → V gave 5.43 µA/m² on the Fe/Pt rest. It
 // isn't judged as a landing: its error is the state's, carried in, and
 // a call continuing a carried-in state doesn't refuse at t0 before it steps (the end and the landings
-// are judged as ever). record.at still takes times after t0 only (t0 is row 0 anyway). A chain of calls
+// are judged as ever). record.at records only its times after t0 (t0 is row 0 anyway), skipping the rest. A chain of calls
 // therefore repeats each joint's time: the last row of one call (t_k, its end, its current read from
 // the left) and the first of the next (t_k⁺, the same state where no jump is there, the same reading
 // but for a kink in the drive, whose displacement C·ΔV̇ it shows under the promise). To join traces into one curve,
@@ -750,7 +750,12 @@ export function clockSpanProblem(t0, t1, by) {
 }
 
 // The times options.record asks a trace at: { every: Δt } (t0 + kΔt for k = 1, 2, … to t1, t1 itself
-// where the last falls within rounding of it) or { at: [t, …] } (each in (t0, t1], sorted, each once).
+// where the last falls within rounding of it) or { at: [t, …] } (those in (t0, t1], sorted, each once;
+// the rest skipped, so a page passes its whole grid every frame; one within the clock's rounding of an
+// end, that end's 4ε·|t| but at most 1e-9 of the span, is that end: past t1, t1; after t0, t0's row 0.
+// Inside the span otherwise, each time as given. Refused before, a grid point 3e-20 past to,
+// 1e-5·1e5^(40/200) against to: 1e-4, failed the call, and skipped it would have come back in the next
+// frame as a landing 2 ulps after its start: demo-f7's finding 6).
 // → null (no trace), the times, or a reason. (A cap of 1e7 times: each holds a sample per terminal.)
 function recordTimes(record, t0, t1, edges) {
   if (record === undefined) return null;
@@ -778,8 +783,16 @@ function recordTimes(record, t0, t1, edges) {
   } else {
     if (!(Array.isArray(record.at) || ArrayBuffer.isView(record.at))) return 'record.at must be a list of times (s, on the state\'s clock)';
     if (record.at.length > 1e7) return `record.at: ${record.at.length} times (at most 1e7)`;
-    for (const t of record.at) if (!(typeof t === 'number' && t > t0 && t <= t1)) return `record.at: each time is after the call's start and no later than its end (${t0} < t ≤ ${t1} s), got ${t}`;
-    times = Array.from(record.at);
+    // (each end's own rounding, 4ε·|t|, but never past 1e-9 of the span, which at a late clock is ulps
+    // the steps resolve: at t = 1e6 s, 4ε·|t| is 7.7 ulps, and a call stepped by single ulps lands on each;
+    // and from t0 = 0 none, the Fe CV's first step ending at 5e-15 s)
+    const cap = 1e-9 * (t1 - t0), near0 = Math.min(4 * Number.EPSILON * Math.abs(t0), cap), near1 = Math.min(4 * Number.EPSILON * Math.abs(t1), cap);
+    times = [];
+    for (const t of record.at) {
+      if (!(typeof t === 'number' && Number.isFinite(t))) return `record.at: each time is a finite number (s, on the state's clock), got ${t}`;
+      if (t > t0 + near0 && t <= t1) times.push(t);
+      else if (t > t1 && t - t1 <= near1) times.push(t1);
+    }
   }
   // Land near an interior breakpoint on its left (600 × 0.01 s and a sweep's turn at 12/2 s differ in
   // the last bit, and the sliver step between them underflowed). Keep the nearest one if their rounding
@@ -856,6 +869,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     accepted: 0, rejected: 0, be: 0, bdf2: 0, iterations: 0, factorizations: 0, conservationError: 0,
     lastError: null, lastTime: t0, lastRejection: null, ratioFallbacks: 0, maxFallbackRatio: 0,
   };
+  // (the solves a call takes after its steps, a runaway's limit, a rest check's state and a divergence's
+  // diagnosis, take what's left of a finite budget: a frame's promise holds past the steps too. Nothing
+  // left, none starts; a solve cut short says so where its finding would have gone)
+  const budgetLeft = () => (control.budget ? Math.max(0, control.budget.ms - (wallClock() - control.budget.start)) : Infinity);
+  const budgeted = () => (control.budget ? { budgetMs: budgetLeft(), budgetStrict: true } : undefined);
+  const spentWords = () => `the call's budget (budgetMs ${control.budget.ms}) was spent first`;
   // (a refused call returns the trace it recorded before its refusal, its points to where it stopped)
   let partial = () => null;
   const fail = (reason) => { const trace = partial(); return { ok: false, reason, diagnostics, ...(trace && { trace }) }; };
@@ -2392,10 +2411,24 @@ function attemptRun(model, state, drive, options, control, leases) {
       const early = Math.abs(run[k].V[t] - run[0].V[t]) / (run[k].time - firstTime), late = Math.abs(run.at(-1).V[t] - run[k].V[t]) / (run.at(-1).time - run[k].time);
       if (!(k > 0 && k < run.length - 1 && late >= early / 2 && Math.sign(run.at(-1).V[t]) === way)) continue;
       const here = { modelKey: model.key, u: Float64Array.from(old.u), uLo: Float64Array.from(old.uLo), time, controls: model.controlsOf(old.V), driveSample: Float64Array.from(old.V) };
-      let steady;
-      try { steady = solve(model, here, here.controls); } catch (error) { steady = { ok: false, reason: error.message }; }
-      if (steady.ok) return reason;
       const name = model.terminals[t].name, V0 = run[0].V[t], V1 = run.at(-1).V[t];
+      // (a budget spent before the solve, or during it: what the steps show without it, V running one way
+      // and not settling and a reactant exhausted where its reaction reads it (exhaustedReactant, as
+      // advance.runaway reads it), and the solve's finding said unchecked. The steps cell past Sand's τ in
+      // a 1.2 s budget: the diagnosis's solve took 2.5 s more, the frame 3 s, bridge-src2)
+      const unchecked = (cut) => {
+        const site = exhaustedReactant(model, { u: old.u, uLo: old.uLo, driveSample: old.V });
+        const motion = `${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before)`;
+        const why = `whether any steady state holds this current, which a steady solve from there tells, is unchecked: ${spentWords()}${cut ? ', the solve cut short' : ''}`;
+        return site
+          ? `${name}'s V diverges under its held current: ${site.species} at ${site.plane ? `the reaction plane of ${site.where}` : site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the mark of a held current past a transition time (Sand's, where diffusion supplies it): ${motion}; ${why} (the step then underflowed: ${reason})`
+          : `${reason} (${name}'s V ran ${motion}; ${why})`;
+      };
+      if (!(budgetLeft() > 0)) return unchecked(false);
+      let steady;
+      try { steady = solve(model, here, here.controls, budgeted()); } catch (error) { steady = { ok: false, reason: error.message }; }
+      if (steady.ok) return reason;
+      if (steady.diagnostics?.budget?.spent) return unchecked(true);
       // (a lattice at its limit, a host's or an adsorbate's sites full or empty where the current
       // enters, is the cause rather than a fold of I(V): the ports review's overcharged host)
       const filled = saturated(old);
@@ -2454,14 +2487,17 @@ function attemptRun(model, state, drive, options, control, leases) {
       // 2.0/dec3c-steady's F7. Not always past it: api-review's F4 cell, 13.75 against F·D·c/L = 13.87. A
       // finer grid's solve to say more costs another 2–3× the one above.)
       const name = model.terminals[t].name, I = terminals[name]?.current, V0 = trail[0].V[t], V1 = trail.at(-1).V[t];
-      let limit = null;
-      try {
-        const steady = solve(model, { modelKey: model.key, ...here, time, controls: model.controlsOf(old.V) }, model.controlsOf(old.V));
-        if (!steady.ok && steady.diagnostics?.rampStalled > 0) limit = steady.diagnostics.rampStalled * I;
-      } catch { /* (no limit said) */ }
+      let limit = null, cut = false;
+      if (budgetLeft() > 0) {
+        try {
+          const steady = solve(model, { modelKey: model.key, ...here, time, controls: model.controlsOf(old.V) }, model.controlsOf(old.V), budgeted());
+          if (!steady.ok && steady.diagnostics?.rampStalled > 0) limit = steady.diagnostics.rampStalled * I;
+          cut = !!steady.diagnostics?.budget?.spent;
+        } catch { /* (no limit said) */ }
+      } else cut = true;
       return {
-        code: 'advance.runaway', terminal: name, species: site.species, where: site.where, held: I, limit, rate: (trail.at(-1).V[t] - trail[k].V[t]) / (t1 - trail[k].time),
-        message: `${name}'s held current, ${I?.toPrecision(4)} A/m², is past what the electrode can be supplied with` + (limit !== null ? `, past this grid's limiting current, about ${limit.toPrecision(4)} A/m² (where steady's ramp in the held current stalls on this grid: the continuum's moves with the grid and can lie well away from it${unresolved ? '; this grid doesn\'t resolve a double layer, grid.debye' : ''}; a finer grid, dev.regrid, shows where it lies)` : '') +
+        code: 'advance.runaway', terminal: name, species: site.species, where: site.where, held: I, limit, ...(cut && { limitUnread: 'budget' }), rate: (trail.at(-1).V[t] - trail[k].V[t]) / (t1 - trail[k].time),
+        message: `${name}'s held current, ${I?.toPrecision(4)} A/m², is past what the electrode can be supplied with` + (limit !== null ? `, past this grid's limiting current, about ${limit.toPrecision(4)} A/m² (where steady's ramp in the held current stalls on this grid: the continuum's moves with the grid and can lie well away from it${unresolved ? '; this grid doesn\'t resolve a double layer, grid.debye' : ''}; a finer grid, dev.regrid, shows where it lies)` : cut ? ` (its limiting current unestimated: ${spentWords()} on the steady ramp that finds it; a call without budgetMs says it)` : '') +
           `: ${site.species} at ${site.plane ? `the reaction plane of ${site.where} (its node refilled, the diffuse layer repelling it)` : site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the rest of the current charging the double layers, and ${name}'s V runs away: ` +
           `${V0.toPrecision(5)} V at t=${t0.toPrecision(3)} → ${V1.toPrecision(5)} V at t=${t1.toPrecision(4)}, its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before (the model's own transient: a held current below the limit settles)`,
       };
@@ -3112,8 +3148,11 @@ function attemptRun(model, state, drive, options, control, leases) {
     const controls = model.controlsOf(old.V), check = diagnostics.restCheck = { period, step: sinceTurn };
     const here = { modelKey: model.key, u: Float64Array.from(old.u), uLo: Float64Array.from(old.uLo), time, controls, driveSample: Float64Array.from(old.V) };
     let rest, st;
-    try { rest = solve(model, here, controls); } catch (error) { rest = { ok: false, reason: error.message }; }
-    if (!rest.ok) { check.why = `solve: ${rest.reason}`; return null; }
+    if (!(budgetLeft() > 0)) { check.why = `unchecked: ${spentWords()}`; return null; }
+    try { rest = solve(model, here, controls, budgeted()); } catch (error) { rest = { ok: false, reason: error.message }; }
+    if (!rest.ok) { check.why = rest.diagnostics?.budget?.spent ? `unchecked: ${spentWords()}, its solve cut short` : `solve: ${rest.reason}`; return null; }
+    // (stability() takes no budget: it starts only with some left, and its Arnoldi search is the check's)
+    if (!(budgetLeft() > 0)) { check.why = `unchecked: ${spentWords()}, before its stability()`; return null; }
     let off = 0;
     for (let r = 0; r < L.n; r++) if (wobbleW[r]) off = Math.max(off, Math.abs((rest.state.u[r] - old.u[r]) + (rest.state.uLo[r] - old.uLo[r])));
     check.off = off;
@@ -3287,7 +3326,12 @@ export const stepWatch = { ends: null };
 export const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step', 'initialStep', 'breakpoints', 'record', 'chordFinish', 'budgetMs', 'linearDrive']);
 // budgetMs (the call's wall-time budget, an animation frame's): one clock for the call and its reruns,
 // read only where a finite budget is given (none, or Infinity: never read, the call as without it).
-// A finite budget is checked between attempts, including rejected ones. The first attempt runs whole.
+// A finite budget is checked between attempts, including rejected ones. The first attempt runs whole
+// (with a null start at a held current, the rest solve it starts from too). The solves a call takes after
+// its steps (advance.runaway's limiting current, the rest check's state, a divergence's diagnosis in a
+// refusal) take what's left of it, strictly (steady's budgetStrict: past it by one Newton iteration at
+// most), and none starts with nothing left; a finding cut short is said unread (the runaway's limitUnread
+// 'budget', diagnostics.restCheck.why, the refusal naming what the steps show and the check unread).
 // At expiry, return the state reached. If the last attempt was rejected, its proposal and the opening's
 // trials travel with the state, even when no step passed and the clock is unchanged. A projected drive
 // jump and its impulse travel once. If the clock cannot express the last accepted interval or the

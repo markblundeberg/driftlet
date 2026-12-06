@@ -338,6 +338,160 @@ test('demos/redox.html: each cycle against the same experiment worked out apart 
   assert.equal(still.th.shape, 'peaks');
 });
 
+test("demos/steps.html: Cottrell's and Sand's theory is the simulation's, as the page says", async () => {
+  const { compile } = await import('../src2/index.js');
+  const { electrode, atRest, stepE, stepI, rates, E0, Do, Dr, c } = await pageTheory(text('steps.html'), ['electrode', 'atRest', 'stepE', 'stepI', 'rates', 'E0', 'Do', 'Dr', 'c']);
+  // at rest, E°; with a double layer, it holds no charge there ("uncharged at rest")
+  const bare = compile(electrode()), plain = atRest(bare);
+  assert.ok(Math.abs(plain.rest.terminals.left.V - E0) < 1e-9, `at rest ${plain.rest.terminals.left.V} V, E° ${E0}`);
+  const layered = compile(electrode(true)), dlRest = atRest(layered);
+  const q = dlRest.rest.electrodes['Pt|still solution'].charge;
+  assert.ok(Math.abs(q) < 1e-12 && Math.abs(dlRest.rest.terminals.left.V - E0) < 1e-9, `with a double layer at rest: ${q} C/m² at ${dlRest.rest.terminals.left.V} V`);
+  // "after about 1/H² ... (2 µs at −0.3 V, 5 ms at −0.1 V)"
+  const settle = (eta) => {
+    const { kf, kb } = rates(eta), H = kf / Math.sqrt(Do) + kb / Math.sqrt(Dr);
+    return 1 / (H * H);
+  };
+  assert.ok(Math.abs(settle(-0.3) / 2e-6 - 1) < 0.05 && Math.abs(settle(-0.1) / 5e-3 - 1) < 0.06, `${settle(-0.3)}, ${settle(-0.1)} s`);
+  // "within 5% of the line only after about ten times that"
+  for (const eta of [-0.3, -0.1]) {
+    const { kf, kb } = rates(eta), H = kf / Math.sqrt(Do) + kb / Math.sqrt(Dr), th = stepE(eta), t = 10 / (H * H);
+    assert.ok(Math.abs(th.current(t) / th.cottrell(t) - 0.95) < 0.01, `${eta} V: ${th.current(t) / th.cottrell(t)} at 10/H²`);
+  }
+  // with a double layer, at η = −0.1 V: "1.8 times at 0.1 ms and 1.1 at 10 ms"
+  {
+    const th = stepE(-0.1), r = layered.advance({ from: dlRest.held, to: 1e-2, V: { left: E0 - 0.1 }, record: { times: [1e-4, 1e-2] } });
+    const [r1, r2] = [1, 2].map((k) => -r.trace.terminals.left.current[k] / th.current(r.trace.t[k]));
+    assert.ok(Math.abs(r1 - 1.8) < 0.08 && Math.abs(r2 - 1.12) < 0.04, `${r1}, ${r2}`);
+  }
+  // A potential step: the current, with kinetics, from 10 µs to 1 s ("up to 1.2%" at first, the solution's
+  // resistance; "0.2% from 1 ms on"), and the profiles
+  for (const eta of [-0.5, -0.35, -0.2, -0.1, -0.05, -0.02]) {
+    const th = stepE(eta);
+    let worst = 0, profile = 0, s = plain.held;
+    for (const t of [1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1]) {
+      s = bare.advance({ from: s, to: t, V: { left: E0 + eta } });
+      assert.ok(s.ok, s.reason);
+      const bound = t < 1e-4 ? 1.3e-2 : t < 1e-3 ? 6e-3 : 2e-3;
+      worst = Math.max(worst, Math.abs(-s.terminals.left.current / th.current(t) - 1) / bound);
+      // (the profiles until 0.1 s: by 1 s the semi-infinite theory is 0.4% from the bath's at its edge, 100 µm out)
+      const x0 = s.x[s.region.indexOf(1)];
+      s.x.forEach((x, g) => {
+        if (s.region[g] !== 1 || t > 0.1) return;
+        const off = Math.max(Math.abs(s.c['Fe3+'][g] - th.profile(x - x0, t, Do, -1)), Math.abs(s.c['Fe2+'][g] - th.profile(x - x0, t, Dr, 1)));
+        profile = Math.max(profile, off / (2 * bound * c)); // (the same shift as the current's, near the surface)
+      });
+    }
+    assert.ok(worst < 1 && profile < 1, `η ${eta}: the current at ${worst} of its bound, the profiles at ${profile} of theirs`);
+  }
+  // A current step: the potential until τ, and the transition at τ, where driftlet says why it stops;
+  // with a double layer, read late ("crossing E° − 0.25 V at 1.10τ at 0.2 mA/cm², 1.19τ at 0.5 mA/cm²,
+  // and not by 1.3τ at 2 mA/cm²")
+  for (const [i, late] of [[2, 1.1], [5, 1.19], [20, Infinity]]) {
+    const th = stepI(i), fs = [0.1, 0.3, 0.5, 0.7, 0.9];
+    const run = bare.advance({ from: plain.rest, to: 0.95 * th.tau, I: { left: -i }, record: { times: fs.map((f) => f * th.tau) } });
+    const worst = Math.max(...fs.map((f, k) => Math.abs(run.trace.terminals.left.V[k + 1] - th.potential(f * th.tau))));
+    assert.ok(worst < 1e-3, `${i} A/m²: E within ${worst} V`);
+    const end = bare.advance({ from: run, to: 1.2 * th.tau, promise: false });
+    // (the reason names Fe³⁺ run out at the face; its words vary, a transition time or a fold of I(V))
+    assert.ok(!end.ok && /Fe3\+/.test(end.reason) && Math.abs(end.diagnostics.lastTime / th.tau - 1) < 5e-3, `${i} A/m²: the transition at ${end.diagnostics.lastTime} s, τ ${th.tau}: ${end.reason}`);
+    let s = dlRest.rest, cross = Infinity;
+    for (let k = 1; k <= 520 && cross === Infinity; k++) {
+      s = layered.advance({ from: s, to: (k * 1.3 * th.tau) / 520, I: { left: -i }, promise: false });
+      assert.ok(s.ok, `${i} A/m² with a double layer, at step ${k}: ${s.reason}`);
+      if (s.terminals.left.V < E0 - 0.25) cross = s.time / th.tau;
+    }
+    assert.ok(late === Infinity ? cross === Infinity : Math.abs(cross - late) < 0.01, `${i} A/m² with a double layer: past E° − 0.25 V at ${cross}τ`);
+  }
+});
+
+test('demos/junction.html: the junctions against the numbers the page gives', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { freeJunction, bridgeE, PRESETS, PROBES, ionsAt, henderson, planck, BRIDGE } = await pageTheory(text('junction.html'), ['freeJunction', 'bridgeE', 'PRESETS', 'PROBES', 'ionsAt', 'henderson', 'planck', 'BRIDGE']);
+  const mV = (v) => 1000 * v, junction = (r) => mV(r.phi.at(-1) - r.phi[0]);
+  const { patch, zinc } = PRESETS, at = (set) => [set.left, set.right, ionsAt(set.T), { T: set.T }];
+  // "driftlet gets 15.61 and 16.05" (Henderson, Planck: published 15.6 and 16.05); the zinc junction's
+  // Planck against the published -20.796 (LJPcalc, JLJP), which the chart marks: driftlet's is -20.814
+  assert.ok(Math.abs(mV(henderson(...at(patch))) - 15.61) < 0.005 && Math.abs(mV(planck(...at(patch))) - 16.05) < 0.005, `${mV(henderson(...at(patch)))}, ${mV(planck(...at(patch)))}`);
+  assert.ok(Math.abs(mV(planck(...at(zinc))) + 20.796) < 0.03, `${mV(planck(...at(zinc)))}`);
+  // "driftlet's steady state between two baths is it" (Planck's)
+  for (const set of [patch, zinc]) {
+    const steady = compile(freeJunction(set)).solve();
+    assert.ok(steady.ok && Math.abs(junction(steady) - mV(planck(...at(set)))) < 2e-3, `steady ${junction(steady)} mV, Planck ${mV(planck(...at(set)))}`);
+  }
+  // the free junction: "15.74 for the free junction", the same as it grows (its shape is, once it's
+  // wider than the 4 µm it starts from: 15.755 at 1 ms, 15.746 at 10); in ZnCl₂ | KCl,
+  // "a bulge of [K⁺], above its own 3 mM, rides the front"
+  {
+    const dev = compile(freeJunction(patch)), r = dev.advance({ to: 0.3, promise: false, record: { times: [0.1, 0.3], probes: PROBES } });
+    const E = r.trace.probes[1].map((b, k) => mV(b - r.trace.probes[0][k])).slice(1);
+    assert.ok(E.every((e) => Math.abs(e - 15.74) < 0.005), `the free junction at 0.1 and 0.3 s: ${E} mV`);
+    const z = compile(freeJunction(zinc)).advance({ to: 0.1, promise: false });
+    assert.ok(Math.max(...z.c['K+']) > 1.02 * zinc.right['K+'], `K+ at most ${Math.max(...z.c['K+'])} mM`);
+  }
+  // "As a free junction's zone reaches ... the baths ... it turns into Planck's ... On the way it
+  // overshoots": on a grid five times as coarse (the page's at 2 µm takes 15 s), past Planck's by
+  // 0.1 mV, and Planck's by 1000 s
+  {
+    const P = mV(planck(...at(patch))), dev = compile(freeJunction(patch)).regrid({ hmin: 10e-6, hmax: 10e-6 });
+    const times = Array.from({ length: 61 }, (_, k) => 10 ** (-1 + k / 15));
+    const r = dev.advance({ to: 1000, promise: false, record: { times, probes: PROBES } });
+    const E = r.trace.probes[1].map((b, k) => mV(b - r.trace.probes[0][k])).slice(1);
+    assert.ok(Math.max(...E) - P > 0.08 && Math.abs(E.at(-1) - P) < 0.01, `the overshoot to ${Math.max(...E)}, at 1000 s ${E.at(-1)}, Planck ${P} mV`);
+  }
+  // the salt bridge: an uncharged frit keeps its junction to a few mV against 0.1 to 300 mM NaCl; against
+  // 0.1 mM, "a frit with 0.1 M of charge ... falls by nearly 59 mV for each tenfold dilution" (the
+  // slider's most is 99 mM)
+  {
+    const free = [-1, 2.5].map((e) => junction(bridgeE(10 ** e, 0)));
+    assert.ok(free.every((e) => Math.abs(e) < 6), `uncharged: ${free} mV`);
+    const [a, b] = [-1, 0].map((e) => junction(bridgeE(10 ** e, 99)));
+    assert.ok(a - b > 55 && a - b < 59.2, `99 mM of charge, 0.1 → 1 mM NaCl: ${a} → ${b} mV`);
+    const H = (c) => mV(henderson({ 'K+': BRIDGE, 'Cl-': BRIDGE }, { 'Na+': c, 'Cl-': c }, ionsAt(298.15)));
+    assert.ok(Math.abs(H(0.1)) < 6 && Math.abs(H(316)) < 6, `Henderson: ${H(0.1)}, ${H(316)} mV`);
+  }
+});
+
+test('demos/membrane.html: the cell against Teorell–Meyer–Sievers at the sliders\' corners, and the numbers the page gives', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { cell, sweepOf, tms, c1, VT, Dp, Dm } = await pageTheory(text('membrane.html'), ['cell', 'sweepOf', 'tms', 'c1', 'VT', 'Dp', 'Dm']);
+  // "its free-solution value, D₊/(D₊ + D₋) = 0.40"
+  assert.equal((Dp / (Dp + Dm)).toFixed(2), '0.40');
+  const tPlus = (E, c2) => E / (2 * VT * Math.log(c1 / c2));
+  const at = (c2, X, Lw) => {
+    const r = compile(cell(c2, X, Lw)).solve();
+    assert.ok(r.ok, r.reason);
+    return r;
+  };
+  const E = (r) => r.terminals.right.V - r.terminals.left.V;
+  // TMS is "the limit of thin unstirred layers": at the thinnest the slider gives (1 µm), the strongest
+  // fixed charge within 1% of it at every dilution; the weakest, whose salt leaks through faster and
+  // polarises the layers more, 3.4% below it at c₂ 1 mM, and within 0.1% at 10 nm
+  const off = (s) => s.E.map((e, k) => (s.r[k] > 0.05 ? e / s.tms[k] - 1 : 0)); // (not at equal solutions, where both are 0)
+  {
+    const strong = off(sweepOf(10 ** 0.5 * 1000, 1e-6)), weak = off(sweepOf(10, 1e-6)), limit = off(sweepOf(10, 1e-8));
+    assert.ok(Math.max(...strong.map(Math.abs)) < 0.01, `3.2 M of charge, 1 µm layers: ${strong}`);
+    assert.ok(weak.every((d) => d <= 1e-9) && Math.min(...weak) < -0.03, `10 mM of charge, 1 µm layers: ${weak}`);
+    assert.ok(Math.max(...limit.map(Math.abs)) < 1e-3, `10 mM of charge, 10 nm layers: ${limit}`);
+  }
+  // "t₊ → 1 for an ideal membrane"; "With less fixed charge, chloride gets in and t₊ falls toward its
+  // free-solution value": 0.999 at 3.2 M of charge, 0.42 at 10 mM (c₂ 79 mM)
+  const strong = tPlus(E(at(79, 10 ** 0.5 * 1000, 1e-6)), 79), weak = tPlus(E(at(79, 10, 1e-6)), 79);
+  assert.ok(strong > 0.995 && weak > 0.4 && weak < 0.45, `t₊ ${strong} at 3.2 M of charge, ${weak} at 10 mM, c₂ 79 mM`);
+  // "Thicker ones polarise ... so the membrane sees less of the difference": at 100 µm, below TMS
+  {
+    const thick = E(at(10, 1000, 1e-4)), thin = E(at(10, 1000, 1e-6)), th = tms(10, 1000);
+    assert.ok(thick < 0.95 * th && thin > 0.99 * th, `c₂ 10 mM, 1 M of charge: ${thick} V at 100 µm, ${thin} at 1 µm, TMS ${th}`);
+  }
+  // the dots: "A strongly charged membrane keeps [Cl⁻] out, far thinner inside than in either solution
+  // and thinnest at the dilute side"
+  {
+    const r = at(10, 10 ** 0.5 * 1000, 10 ** 1.25 * 1e-6), inside = r.region.map((g, k) => (g === 1 ? k : -1)).filter((k) => k >= 0);
+    const cl = inside.map((k) => r.c['Cl-'][k]);
+    assert.ok(Math.max(...cl) < 0.5 * 10 && cl.at(-1) === Math.min(...cl), `Cl⁻ inside from ${cl[0]} to ${cl.at(-1)} mol/m³`);
+  }
+});
+
 test('demos/double-layer.html: both layers against Gouy–Chapman and Kilic–Bazant–Ajdari, as the page says', async () => {
   const { layers, at, sites, gouyChapman, kba } = await pageTheory(text('double-layer.html'), ['layers', 'at', 'sites', 'gouyChapman', 'kba']);
   // the slider's corners (salt 1 mM to 0.32 M, ions 0.2 to 1.2 nm) and its start

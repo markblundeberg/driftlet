@@ -270,7 +270,9 @@
 
 /**
  * advance() takes by (a duration, s) or to (a time on the state's clock, s), one of them. record
- * gives a trace at every Δt or at the listed times, with probes. A positive duration by that
+ * gives a trace at every Δt or at the listed times, with probes: times records those in the call's span
+ * (after its start, to its end; one within the clock's rounding of the end is the end) and skips the
+ * rest, so a page passes its whole grid every frame. A positive duration by that
  * cannot advance the clock or is rounded by more than 0.1% of itself is refused (a pulse's length;
  * retime(state, 0) moves a state near zero, where a short duration is represented). rtol is the
  * integration accuracy at the reported time (1e-3): each current within rtol of itself, each stored
