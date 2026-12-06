@@ -268,7 +268,9 @@ export const families = {
     return {
       def,
       params: { names, reactions: rxs.map(([e]) => e), far, port: port && (ports.el.capacitance ? 'capacitance' : 'bare'), blocked: Object.values(interfaces).map((f) => Object.keys(f.species)) },
-      plan: { side, V: far === 'closed' ? 0 : r.u(-0.05, 0.05), equilibrium: false, step: r.u(0.005, 0.03), t: r.log(-2, 1), relax: far === 'closed' && !port, relative: far === 'K+' },
+      // (sealed at the far end, the left is the only terminal anything passes: no series resistance there,
+      // which 2.0 refuses as meaningless, its current 0 at any drive)
+      plan: { side, V: far === 'closed' ? 0 : r.u(-0.05, 0.05), equilibrium: false, step: r.u(0.005, 0.03), t: r.log(-2, 1), relax: far === 'closed' && !port, relative: far === 'K+', noSeriesR: far === 'closed' },
     };
   },
 

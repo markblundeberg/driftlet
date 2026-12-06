@@ -1,6 +1,7 @@
 // stress2: random but plausible devices (bench2/families.js: bench/stress.js's six families as 2.0
 // definitions), each put through what a user would do with it, through the public API (compile and
-// its six verbs): a cold solve, a bias sweep, a held current, a transient after a step, an impedance.
+// its six verbs): a cold solve, a bias sweep, a solve behind a resistance, a held current, a transient
+// after a step, an impedance.
 // Every result is judged by a second route, never by its own say-so: the kit's check(r) (each
 // species' ledger and the second law's from the compiled channels; a stepped state's conserved
 // amounts), the same device twice as fine and with its species reversed (check's grid and order),
@@ -32,7 +33,7 @@ import { ownerOf } from '../src2/api.js';
 import { stateModel } from '../src2/carry.js';
 import { checkConsistency } from '../test2/consistency.js';
 import { families, rng, hash, T } from './families.js';
-import { GAS_CONSTANT } from '../src2/constants.js';
+import { GAS_CONSTANT, FARADAY } from '../src2/constants.js';
 
 const argv = process.argv.slice(2);
 const flag = (name, dflt) => {
@@ -49,6 +50,8 @@ const RT = GAS_CONSTANT * T;
 // budget made 'too slow' a property of the runner. 5000 attempts: at 20000 the same 40 cases a family
 // passed and failed alike, in twice the time, the failing transients spending minutes each)
 const ADVANCE = { numerics: { maxAttempts: 5000 } };
+// a series resistance as a multiple of the device's own at its bias, and where the source is (scenario 3a)
+const R_DRIVES = [['×1e-3', 1e-3, 'bias'], ['×1', 1, 'bias'], ['×1e3', 1e3, 'bias'], ['load to 0 V ×1e3', 1e3, 'ground']];
 
 // --- how a result is judged
 const first = (e) => String(e?.message ?? e).split('\n')[0].slice(0, 200);
@@ -210,6 +213,37 @@ function runCase(family, k) {
     if (plan.cap && Math.abs(D(s) - D(cold)) > 1e-6 * plan.cap) return `gate charge warm ${D(s)} vs cold ${D(cold)} C/m²`;
     return '';
   });
+  // 3a. Behind a resistance, cold: the source at the bias, R at 1e-3, 1 and 1e3 times the device's
+  // own resistance there (its chord from rest to the bias: nearly held, the load line through the
+  // middle, nearly open). Judged three ways: check(r); Ohm's law on the resistor, I = (V_s − V)/R;
+  // and the same device held, cold, at the terminal's V found, which must pass the same currents. A
+  // device that passes nothing at its bias (a capacitor, a closed cell) is taken at 1e6 Ω·m², so its
+  // three are large against any wire. A cell biased from its open circuit V0 has a fourth: a load to
+  // 0 V across it at 1e3 times its resistance, the terminal near V0 and the source volts from it (a
+  // battery run down through a resistor; refusals-c's three, react 9, 24 and 66, refused there with
+  // the open circuit at -4.5 V solving).
+  const drives = plan.noSeriesR ? [] : R_DRIVES.filter(([, , at]) => at === 'bias' || plan.relative);
+  if (drives.length && cold?.ok && rest?.ok) {
+    const dI = Math.abs(cold.terminals[side].current - rest.terminals[side].current);
+    const Rc = plan.V !== 0 && dI > 1e-12 ? Math.min(Math.max(Math.abs(plan.V) / dI, 1e-9), 1e6) : 1e6;
+    out.Rc = Rc;
+    for (const [label, f, at] of drives) {
+      attempt(`behind R ${label}`, () => {
+        const Vs = at === 'ground' ? 0 : V0 + plan.V, R = f * Rc;
+        const s = dev.solve({ V: { [side]: Vs }, R: { [side]: R } });
+        const bad = judged(s);
+        if (bad) return bad;
+        const { V, current: I } = s.terminals[side];
+        // (to 1e-9 of the volts: the terminal row is Ohm's law itself, so this reads the result's
+        // bookkeeping, not the solve; the held twin below is the second route)
+        const ohm = I * R - (Vs - V);
+        if (Math.abs(ohm) > 1e-9 * Math.max(Math.abs(Vs), Math.abs(V), RT / FARADAY)) return `Ohm: I·R = ${I * R} V, V_s − V = ${Vs - V} V (R ${R.toExponential(2)} Ω·m²)`;
+        const h = dev.solve({ V: { [side]: V } });
+        if (!h.ok) return new Unsure(`held cold at its ${V} V: not ok, nothing to compare: ${first(h.reason)}`);
+        return sameTerminals(s, h, [`behind ${R.toExponential(2)} Ω·m²`, 'held at its V']);
+      });
+    }
+  } else for (const [label] of drives) note(`behind R ${label}`, new Unsure('no cold solve at rest and at the bias to set its scale'));
   // 3b. Open circuit (a solar cell's V_oc), from cold.
   if (plan.openCircuit) attempt('open circuit', () => judged(dev.solve({ I: { [side]: 0 } })));
   // 3c. Driven by a current: a fraction of what passes at ±1 V (kinetics or transport can hold that to
