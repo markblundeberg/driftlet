@@ -44,3 +44,50 @@ test('an input constant changed in place reaches the next evaluation, as a model
   evaluate(C, s.state.u, s.state.uLo, V, fresh);
   same(wa, fresh, 'restored');
 });
+
+import { assemblyKernel } from '../src2/assemble.js';
+import { compile as compileDevice } from '../src2/index.js';
+import { internalsOf } from '../src2/api.js';
+import { readFileSync } from 'node:fs';
+import { pageTheory } from '../tools/demo-page.js';
+test('the assembly kernel, filled by counting loops, is the arrays the pairs and flat() made, on three pages\' devices', async () => {
+  // (assemble.js kernelOf as it was, word for word: the reference)
+  const before = (L) => {
+    const lawful = L.channels.filter((c) => c.law), records = [...lawful, ...L.stores];
+    const inputs = records.flatMap((r) => r.inputs);
+    const starts = (lists) => { const out = new Int32Array(lists.length + 1); lists.forEach((l, k) => { out[k + 1] = out[k] + l.length; }); return out; };
+    const flat = (lists, f, Type) => Type.from(lists.flat(), f);
+    const drives = inputs.map((x) => x.drive), slots = inputs.map((x) => Array.from(x.form.slots, (s, j) => [s, x.form.weights[j]]));
+    const ends = L.channels.map((c) => c.ends);
+    const scatterOf = (list) => list.map((st) => Array.from(st.scatter.slots, (r, k) => [r, Math.abs(st.scatter.weights[k])]));
+    const J = scatterOf(L.stencils.J), Jr = scatterOf(L.stencils.Jr);
+    return {
+      records: records.length, law: records.map((r) => r.law), params: records.map((r) => r.params),
+      store: Uint8Array.from(records, (_, k) => Number(k >= lawful.length)), index: Int32Array.from(records, (r) => r.index),
+      offset: Int32Array.from(records, (r) => r.offset), inStart: starts(records.map((r) => r.inputs)), input: inputs, constant: Float64Array.from(inputs, (x) => x.constant),
+      dStart: starts(drives), dT: flat(drives, ([t]) => t, Int32Array), dW: flat(drives, ([, w]) => w, Float64Array),
+      sStart: starts(slots), sS: flat(slots, ([q]) => q, Int32Array), sW: flat(slots, ([, w]) => w, Float64Array),
+      channels: L.channels.length, cSlot: Int32Array.from(L.channels, (c) => c.slot), cIndex: Int32Array.from(L.channels, (c) => c.index),
+      cLaw: Uint8Array.from(L.channels, (c) => Number(!!c.law)), eStart: starts(ends), eRow: flat(ends, (e) => e.row, Int32Array), eW: flat(ends, (e) => -e.nu, Float64Array),
+      stores: L.stores.length, stIndex: Int32Array.from(L.stores, (st) => st.index), stRow: Int32Array.from(L.stores, (st) => st.row),
+      stGauss: Int32Array.from(L.stores, (st) => st.gauss), stCharge: Float64Array.from(L.stores, (st) => st.charge), stTerminal: Int32Array.from(L.stores, (st) => st.terminal),
+      jStart: starts(J), jRow: flat(J, ([r]) => r, Int32Array), jW: flat(J, ([, w]) => w, Float64Array),
+      jrStart: starts(Jr), jrRow: flat(Jr, ([r]) => r, Int32Array), jrW: flat(Jr, ([, w]) => w, Float64Array),
+    };
+  };
+  const page = (name, names) => pageTheory(readFileSync(new URL(`../demos/${name}.html`, import.meta.url), 'utf8'), names);
+  const J = await page('junction', ['freeJunction', 'PRESETS']), M = await page('membrane', ['cell']);
+  const devices = { 'junction (zinc)': J.freeJunction(J.PRESETS.zinc), membrane: M.cell(10, 1000, 1e-5), 'thin cell': thinCell(0.05, { zc: 0.2, grid: { hmin: 2e-10, hmax: 5e-9, ratio: 1.2 } }) };
+  for (const [what, def] of Object.entries(devices)) {
+    const L = what === 'thin cell' ? compile(def).layout : internalsOf(compileDevice(def)).model.layout, K = assemblyKernel(L), R = before(L);
+    for (const [k, v] of Object.entries(R)) {
+      const w = K[k];
+      if (ArrayBuffer.isView(v)) {
+        assert.equal(w?.constructor, v.constructor, `${what}: ${k}'s type`);
+        assert.equal(w.length, v.length, `${what}: ${k}'s length`);
+        for (let i = 0; i < v.length; i++) if (!Object.is(w[i], v[i])) assert.fail(`${what}: ${k}[${i}] ${w[i]} against ${v[i]}`);
+      } else if (Array.isArray(v)) assert.ok(v.length === w.length && v.every((x, i) => x === w[i]), `${what}: ${k}`);
+      else assert.equal(w, v, `${what}: ${k}`);
+    }
+  }
+});
