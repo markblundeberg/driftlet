@@ -83,10 +83,9 @@ last column names the file in test2/.
 | Non-ideal statistics | the generalised Einstein relation, N = (D/L)∫c dζ: the lattice gas exact, the others second order; Debye–Hückel's concentration-cell EMF | 1e-13; 1e-6 | statistics |
 | Intercalation host | a host slab's finite-space Warburg against its exact form; a galvanostatic charge adding I·t/F, the OCV at μ(θ), its slope | 2e-4; 1e-10, 1e-8 V, 1e-4 | host |
 | MOS oxide charge | every state shifted by −Q/C_ox in gate voltage, exactly | 1e-12 | sheet-charge |
+| An independent code | IonMonger's J–V scans of its default perovskite cell (mobile iodide vacancies), 1 mV/s to 1 kV/s, bulk SRH on and off: the hysteresis index, P_max, V_oc and the whole loop where gentle and where steep; the same cell's steady ledger, J = F(G − R) | 6e-4; 0.2 W/m²; 1 mV; 0.02 mA/cm², 0.5 mV; 1e-6 | perovskite |
 
-1.x's table had four rows 2.0's suite doesn't have yet: perovskite J–V hysteresis against
-IonMonger (the kit's `perovskiteCell` is planned for 2.0.0, [migration](migration.md)), a silicon
-cell's dV_oc/dT against Green's formula, the Kilic–Bazant–Ajdari crowded double layer (2.0
+1.x's table had three rows 2.0's suite doesn't have yet: a silicon cell's dV_oc/dT against Green's formula, the Kilic–Bazant–Ajdari crowded double layer (2.0
 refuses statistics in an analytic diffuse layer, and no test resolves a crowded one), and an
 unmyelinated axon's conduction velocity against the cable equation, which
 [against experiment](experiments.md#the-conduction-velocity-of-the-squid-axon) measures instead,
