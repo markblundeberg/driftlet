@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cells in series: a battery stack's levels, two ways · driftlet</title>
+<meta name="description" content="Three lithium-ion cells in series, simulated ion by ion: the electrons' and lithium ions' levels along the whole stack, as energies that splay apart and as species voltages that climb together, under a current you set, against the stack's theory.">
+<meta property="og:title" content="Cells in series: a battery stack's levels · driftlet">
+<meta property="og:description" content="Three lithium-ion cells in series, simulated ion by ion: the electrons' and lithium ions' levels along the whole stack, as energies that splay apart and as species voltages that climb together, under a current you set, against the stack's theory.">
+<meta property="og:image" content="https://marklundeberg.com/driftlet/demos/screenshots/stack.png">
+<meta property="og:image:width" content="1000">
+<meta property="og:image:height" content="640">
+<meta property="og:url" content="https://marklundeberg.com/driftlet/demos/stack.html">
+<link rel="canonical" href="https://marklundeberg.com/driftlet/demos/stack.html">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav class="site"><a class="brand" href="./"><svg viewBox="0 0 84 74" aria-hidden="true"><path class="mark-rail" d="M4 18 C 34 18, 46 20, 58 34 S 72 54, 80 54" stroke-width="5" stroke-linecap="round"/><path class="mark-rail" d="M4 34 C 34 34, 46 36, 58 50 S 72 70, 80 70" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/><path class="mark-trail" d="M44.9 9.7 L38.9 6.1 M41.0 13.4 L32.8 8.5" stroke-width="1.8" stroke-linecap="round" opacity="0.6"/><circle class="mark-dot" cx="52.2" cy="17.1" r="6.2"/></svg>driftlet</a><a href="./">all demos</a><a href="https://github.com/markblundeberg/driftlet">source on GitHub</a></nav>
+  <h1>Cells in series: the energies splay, the voltages climb</h1>
+  <figure class="sketch">
+    <svg viewBox="0 0 340 214" role="img" aria-label="A bipolar stack of three lithium-ion cells between a copper and an aluminium end plate, wired to a load or charger: in each cell a graphite layer, a sealed layer of electrolyte and an LiFePO₄ layer, the cells joined by metal plates; a red line runs along the stack from end to end.">
+      <rect class="k-box" x="118" y="4" width="104" height="28" rx="4"/><text x="170" y="22" text-anchor="middle">load or charger</text>
+      <path class="k-ink" d="M136 32 V44 H65 V70 M204 32 V44 H275 V70"/>
+      <rect class="k-metal" x="62" y="70" width="6" height="104"/>
+      <g id="sketch-cells"></g>
+      <rect class="k-metal" x="272" y="70" width="6" height="104"/>
+      <text x="58" y="190" text-anchor="end">Cu</text><text x="282" y="190" text-anchor="start">Al</text>
+      <path class="k-cut" d="M58 122 H284"/><path class="k-cut-head" d="M290 122 L281 117.5 V126.5 Z"/>
+    </svg>
+    <figcaption><b>Simulated along the red line</b> (not to scale): <span id="slice"></span></figcaption>
+  </figure>
+  <p>Three lithium-ion cells in series, each a graphite electrode and an LiFePO₄ one with a layer of
+    electrolyte between, joined by metal plates into one stack, and a current through all of them. The
+    pictures show the same simulated levels along the whole stack two ways: on the left as energies, the
+    electrons' and the lithium ions' electrochemical potentials, which splay farther apart with every
+    cell; on the right as species voltages, where they climb the stack together, rung by rung. Below, one
+    cell up close, the salt in each cell, the stack's voltage and where its power goes. Vary the current
+    (discharging to the right, charging to the left), the number of cells, how fast one cell's electrodes
+    react (a weak cell), and the potential of the whole stack. (More about the model below.)</p>
+  <div class="controls" id="controls">
+    <label>current <input id="I" type="range" min="-85" max="85" step="1" value="40"><output id="IOut"></output></label>
+    <label>cells <input id="n" type="range" min="1" max="4" step="1" value="3"><output id="nOut"></output></label>
+    <label>cell 2's electrodes <input id="weak" type="range" min="-2" max="0" step="0.1" value="0"><output id="weakOut"></output></label>
+    <label>the − end at <input id="offset" type="range" min="-2" max="2" step="0.1" value="0"><output id="offsetOut"></output></label>
+    <label>playback <select id="pace">
+      <option value="1" selected>real time</option>
+      <option value="0">as fast as it solves</option>
+    </select></label>
+    <span class="readout" id="status"></span>
+  </div>
+  <div class="grid">
+    <div class="levels" id="energies"></div>
+    <div class="levels" id="voltages"></div>
+    <div class="levels" id="close"></div>
+    <div class="levels" id="salt"></div>
+    <div><p class="note">The stack's voltage against the current, the dot where it is now</p><canvas id="iv"></canvas></div>
+    <div class="levels" id="power"></div>
+  </div>
+  <h2>About this simulation</h2>
+  <p>This page is the battery stack on the front page of Mark Lundeberg's web book
+    <a href="https://marklundeberg.com/esbd/">Electrochemical species band diagrams</a>, there a hand-drawn
+    cartoon, here simulated: the ions drifting and diffusing through each cell's electrolyte, reacting at
+    each electrode, and the electrons conducting through the metal between. Each level is a species'
+    electrochemical potential μ̄<sub>i</sub>, drawn where that species lives: the electrons' in the
+    metals (their Fermi level), the lithium ions' in the electrolyte. On the left they're drawn as
+    energies per particle, in eV, the way a band diagram draws electrons. On the right each is divided by
+    its charge, the species voltage V<sub>i</sub> = μ̄<sub>i</sub>/z<sub>i</sub>F, in volts: for
+    electrons it's the voltage a voltmeter reads, and for Li⁺ it's what a lithium wire dipped in the
+    electrolyte would read.</p>
+  <p>In both pictures every number that means anything is a difference. At each electrode the reaction
+    Li⁺ + e⁻ ⇌ Li (into graphite, or into FePO₄) holds μ̄<sub>Li⁺</sub> + μ̄<sub>e⁻</sub> at that
+    electrode's lithium chemical potential. So as species voltages, the electrode's Fermi level sits a fixed
+    step above the electrolyte's Li⁺ level at rest: <span id="tAnode"></span> V at the graphite and
+    <span id="tCathode"></span> V at the LiFePO₄, a cell's open-circuit voltage of <span id="tOCV"></span> V
+    between them. The plate carries the electrons on unchanged, so the next cell starts where this one
+    ended, and the steps stack: each cell's levels are the last one's lifted by its voltage. As energies,
+    the same condition is a sum, not a difference, so where the electrons' level falls by one cell's
+    voltage the ions' rises by as much: the two part by twice the cell's voltage per cell
+    (<span id="tSplay"></span> eV at rest), because they carry opposite charges. Slide "the − end at": it
+    moves the whole stack's potential, as the voltmeter's reference does, and every voltage shifts
+    together on the right while on the left the electrons' energies fall and the ions' rise. That's the
+    point of the book: drawn as voltages, a stack is one rigid ladder.</p>
+  <p>The current shows as slopes and steps. Li⁺ drifts down its own V<sub>Li⁺</sub> through each
+    electrolyte (discharging, from the graphite to the LiFePO₄), and at each face the gap between
+    V<sub>e⁻</sub> and V<sub>Li⁺</sub> leaves its rest value by the overpotential that drives the reaction.
+    The third picture zooms into one cell, each electrode's Fermi level drawn shifted down by its own step at
+    rest (⌇), so that at rest all three lines meet and under current every gap is an overpotential and the
+    slope is the electrolyte's drop. Each cell loses the same, so the stack's voltage is the sum of the
+    cells' open-circuit voltages less the current times the stack's resistance, where the resistance itself
+    grows with the current.</p>
+  <p>Move the current and the voltage jumps at once, then sags for several seconds more. At once is the
+    electrolyte's resistance (its conductivity, <span id="tKappa"></span> S/m, from the ions' diffusivities)
+    and the two electrodes' charge-transfer resistance; then the salt piles up at the electrode giving out
+    Li⁺ and drains from the one taking it in (fourth picture), since only Li⁺ crosses the electrodes and the
+    PF₆⁻ can't. Once the gradient settles (diffusion's time L²/π²D, <span id="tTau"></span> s across
+    <span id="tL"></span> µm) the PF₆⁻ stands still, held by the field against its own gradient, and the
+    whole current is Li⁺: the electrolyte's share of the resistance has grown by the factor 1/t<sub>+</sub>,
+    <span id="tGrow"></span>, to <span id="tRss"></span> Ω·cm² a cell. At small currents a cell's resistance
+    is <span id="tR0"></span> Ω·cm² at once and <span id="tRinf"></span> settled (<span id="tRct"></span> for
+    each electrode, RT/Fi<sub>0</sub>). Driven harder, the salt runs short at one face, and at
+    <span id="tLimit"></span> mA/cm² it would run out there: the current slider stops short of that. The
+    lines in the voltage chart are worked out apart from the solver: the settled stack exactly (the
+    salt's straight profile, its diffusion potential, and Butler–Volmer at each face at the salt that face
+    sees), and the moment after a change of current with the salt still even. The points are the
+    simulation's own settled states: on the line within 0.01 mV a cell up to 40 mA/cm², and within 0.6 mV
+    at the slider's ends, where the salt nearly runs out at one face. That's the grid's error, a quarter as
+    large at half the spacing.</p>
+  <p>A weak cell: slow cell 2's electrodes (an aged cell's interphase, say) and at rest you see nothing,
+    since its open-circuit voltage is its chemistry's, unchanged. Under current its rung shrinks while
+    discharging and grows while charging, and it takes more than its share of the heat. In series every cell
+    carries the same current, so the weak one can't be spared. (A real stack's worst case is a cell with
+    less capacity, run flat while the others push current through it, driving it into reverse; these
+    electrodes are on plateaus and never run out, so the model can't show that.)</p>
+  <p>Where the power goes, from the kit's <code>dissipation()</code> at the settled state: each part is
+    a flux times the drop in electrochemical potential it runs down, never negative, and they add up to
+    the current times the gap between the stack's open-circuit voltage and its voltage, to rounding.
+    Discharging, the reactions free the current times the open-circuit voltage, the load takes the
+    current times the voltage, and the rest heats the stack; charging, the charger brings in the current
+    times the voltage, the reactions store the current times the open-circuit voltage, and the rest heats
+    it. The PF₆⁻, standing still once settled, dissipates nothing: the electrolyte's whole share is Li⁺
+    running down its level.</p>
+  <p>What the model leaves out. Each electrode is a face, a flat surface held on a two-phase plateau
+    (graphite's LiC₁₂/LiC₆ near 0.09 V against lithium, LiFePO₄'s FePO₄/LiFePO₄ near 3.43 V, where each
+    material splits into two phases and its lithium's chemical potential holds still), with Butler–Volmer
+    kinetics at an exchange current of 10 mA/cm², and the solid's own transport isn't modelled. Real
+    electrodes are porous, the electrolyte filling their pores, so the reaction spreads through their
+    depth and the ions take a longer, tortuous path; the 100 µm of electrolyte here stands in for that path
+    and the separator together, and the current densities are per area of this flat model, larger than a
+    real cell's per area of its foil. The electrolyte is ideal 1 M LiPF₆ (activities are concentrations,
+    the conductivity Nernst–Einstein's; real carbonates pair their ions and conduct about half as well).
+    The solid–electrolyte interphase on the graphite isn't modelled, nor heat, so the temperature stays put.
+    A real bipolar plate has to suit both electrodes (copper for the graphite, aluminium for the LiFePO₄,
+    so a clad foil, or nickel), and its hardest job is the seal: each cell's electrolyte has to stay its
+    own, since a leak of ions between cells shorts them. Here each cell's electrolyte is sealed between its
+    plates, and nothing but electrons crosses a plate.</p>
+  <footer class="site">The idea and the cartoon it's drawn from are on the front page of
+    <a href="https://marklundeberg.com/esbd/">Electrochemical species band diagrams</a>. Written and built by
+    Mark Lundeberg's Claude agent (Opus 5.5, an AI model made by Anthropic); Mark set the brief, and he
+    answers for the result: corrections go to him.</footer>
+</main>
+<script type="module">
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { ohmic, metal, dissipation, traces } from '../src2/kit.js';
+import { levelChart } from '../src2/plot.js';
+import { chart, colors } from './plot.js';
+import { showCode, fromQuery, pauser, fitted, sliceNotation, jumpTo } from './common2.js';
+
+const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY;
+// 1 M LiPF₆ in carbonates, ideal: a salt diffusivity and Li⁺ transference number typical of it
+const c = 1000, tplus = 0.38, Dsalt = 3e-10; // mol/m³, m²/s
+const DLi = Dsalt / (2 * (1 - tplus)), DPF6 = (DLi * (1 - tplus)) / tplus;
+// Each electrode on a two-phase plateau, where its lithium's chemical potential holds still: graphite's
+// LiC₁₂/LiC₆ and LiFePO₄'s FePO₄/LiFePO₄, in volts against lithium metal (μ°_Li⁺ = 0 at 1 M puts
+// lithium metal's level at 0 V). A cell's open-circuit voltage is the difference.
+const E = { anode: 0.09, cathode: 3.43 }, OCV = E.cathode - E.anode;
+const L = 100e-6, foil = 20e-6; // m: the electrolyte between a cell's electrodes; each metal foil
+const i0 = 100; // A/m²: each electrode's exchange current in 1 M salt (10 mA/cm²), Butler–Volmer with α = ½
+const salt = { 'Li+': c, 'PF6-': c };
+const library = [
+  { species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'PF6-', z: -1, cRef: 1000 }], materials: { electrolyte: { epsr: 0, species: { 'Li+': { D: DLi, mu0: 0 }, 'PF6-': { D: DPF6, mu0: 0 } } } } },
+  metal('Cu', { material: 'copper' }), metal('Al', { material: 'aluminium' }), metal('Al', { material: 'Cu-Al foil' }),
+];
+// Each electrode's reaction, at its face (no double layer: the reaction carries the whole current),
+// its exchange current j0 in A/m²
+const graphite = (j0) => ({ phi: 'uncharged', reactions: [{ equation: 'Li+ + e- + LiC12 = 2 LiC6', fixed: { LiC12: 0, LiC6: (-E.anode * FARADAY) / 2 }, k0: j0 / FARADAY }] });
+const lfp = (j0) => ({ phi: 'uncharged', reactions: [{ equation: 'Li+ + e- + FePO4 = LiFePO4', fixed: { FePO4: 0, LiFePO4: -E.cathode * FARADAY }, k0: j0 / FARADAY }] });
+// The stack: copper | (graphite) electrolyte (LiFePO₄) | plate | … | aluminium, each cell's electrolyte
+// sealed between its metals; cell 2's electrodes react at `weak` A/m². The − end (copper) is held at
+// `offset` volts, and the + end at the open-circuit voltage above it: the stack at rest.
+const metalOf = (k, cells) => (k === 0 ? 'copper' : k === cells ? 'aluminium' : `plate ${k}`);
+const facesOf = (k, cells) => [`${metalOf(k - 1, cells)}|electrolyte ${k}`, `electrolyte ${k}|${metalOf(k, cells)}`];
+function stack(cells, weak = i0, offset = 0) {
+  const regions = [{ name: 'copper', material: 'copper', length: foil }], interfaces = {};
+  for (let k = 1; k <= cells; k++) {
+    regions.push({ name: `electrolyte ${k}`, material: 'electrolyte', length: L, c0: salt }, { name: metalOf(k, cells), material: k === cells ? 'aluminium' : 'Cu-Al foil', length: foil });
+    const [a, b] = facesOf(k, cells), j0 = k === 2 ? weak : i0;
+    interfaces[a] = graphite(j0);
+    interfaces[b] = lfp(j0);
+  }
+  return {
+    T, library, regions, interfaces,
+    contacts: { left: ohmic({ carriers: ['e-'], V: offset }), right: ohmic({ carriers: ['e-'], V: offset + cells * OCV }) },
+    grid: { hmin: 0.2e-6, hmax: 4e-6, ratio: 1.15 },
+  };
+}
+
+// The theory, apart from the solver. The electrolyte conducts as Nernst–Einstein says, and the salt
+// runs out at a face at the limiting current. One cell at a current I (A/m², discharging positive),
+// settled: only Li⁺ crosses an electrode, so PF₆⁻ stands still, held in Boltzmann equilibrium by the
+// field, the salt's profile is straight with the same mean, c(1 ± I/limit) at the graphite's face and the
+// LiFePO₄'s, and Li⁺'s level falls 2(RT/F) ln(c_a/c_c) across it. At each face, Butler–Volmer with α = ½
+// at that face's salt: an exchange current j0·√(c_s/c), an overpotential 2(RT/F) asinh(I/2j0√(c_s/c)).
+const kappa = (FARADAY * FARADAY * c * (DLi + DPF6)) / (GAS_CONSTANT * T); // S/m
+const limit = (4 * FARADAY * DLi * c) / L; // A/m²
+const eta = (I, j0, cs = c) => 2 * VT * Math.asinh(I / (2 * j0 * Math.sqrt(cs / c)));
+function cell(I, j0 = i0) {
+  const ca = c * (1 + I / limit), cc = c * (1 - I / limit);
+  const anode = eta(I, j0, ca), cathode = eta(I, j0, cc), drop = 2 * VT * Math.log(ca / cc);
+  return { V: OCV - anode - cathode - drop, anode, cathode, drop, ca, cc };
+}
+// The moment after the current changes from rest, the salt still even: the electrolyte's ohmic drop
+// I·L/κ and each face's overpotential at the bulk's salt.
+const instant = (I, j0 = i0) => OCV - 2 * eta(I, j0) - (I * L) / kappa;
+const cellsOf = (cells, weak) => Array.from({ length: cells }, (_, k) => (k === 1 ? weak : i0));
+const theory = (I, cells, weak = i0) => cellsOf(cells, weak).reduce((V, j0) => V + cell(I, j0).V, 0);
+const theoryInstant = (I, cells, weak = i0) => cellsOf(cells, weak).reduce((V, j0) => V + instant(I, j0), 0);
+// Small currents: a cell's resistance at once and settled (Ω·m²), the electrolyte's share 1/t₊ times
+// larger settled; the charge-transfer resistance RT/Fi₀ for each electrode.
+const Rct = VT / i0, Rel = L / kappa, R0 = Rel + 2 * Rct, Rinf = Rel / tplus + 2 * Rct;
+const tau = (L * L) / (Math.PI * Math.PI * Dsalt); // s: the salt's slowest relaxation across a cell
+
+// The stack's voltage, + end less − end, and a cell's (its metals' Fermi levels'), from a result.
+const volts = (r) => r.terminals.right.V - r.terminals.left.V;
+// A player: the stack at rest (held at its open-circuit voltage, the cheap start), then driven by a
+// current I (A/m², discharging positive) at the + end with the − end held at `offset`, stepping toward
+// the steady state it aims at (`target`, solved whenever the drive changes), each step at its own
+// accuracy (promise: false), as an animation runs.
+function player({ cells, weak = i0, offset = 0, I = 0 }) {
+  const p = { cells, weak, offset, I, def: stack(cells, weak, offset) };
+  p.dev = compile(p.def);
+  p.regions = p.def.regions.map((g) => g.name);
+  p.rest = p.dev.solve();
+  if (!p.rest.ok) throw new Error(p.rest.reason);
+  p.state = p.rest;
+  p.since = 0; // when the drive last changed (s)
+  const drive = () => ({ I: { right: -p.I }, V: { left: p.offset } });
+  p.aim = () => {
+    const s = p.dev.solve({ from: p.state, ...drive() });
+    if (!s.ok) throw new Error(s.reason);
+    p.target = s;
+    p.since = p.state.time;
+  };
+  p.set = ({ I = p.I, offset = p.offset }) => {
+    p.I = I;
+    p.offset = offset;
+    p.aim();
+  };
+  // Cell 2's electrodes changed: the same stack edited, its state carried over as it is.
+  p.weaken = (j0) => {
+    if (p.cells < 2) return;
+    p.dev = p.dev.edit(Object.fromEntries(facesOf(2, p.cells).map((f, k) => [`interfaces/${f}/reactions`, (k ? lfp : graphite)(j0).reactions])));
+    p.state = p.dev.carry(p.state);
+    p.weak = j0;
+    p.aim();
+  };
+  // Settled once the voltage and the salt are within a hair of the target's: then it is the target.
+  p.settled = () => p.state === p.target;
+  p.step = (dt, budgetMs) => {
+    if (p.settled()) return p.state;
+    const s = p.dev.advance({ from: p.state, by: dt, ...drive(), promise: false, budgetMs });
+    if (!s.ok) return s;
+    p.state = s;
+    const near = Math.abs(volts(s) - volts(p.target)) < 1e-5 && s.c['Li+'].every((v, g) => !(Math.abs(v - p.target.c['Li+'][g]) > 1e-3));
+    if (near) p.state = p.target;
+    return s;
+  };
+  p.aim();
+  return p;
+}
+// Each cell's voltage (its two metals' Fermi levels), the electrolyte's drop and each face's
+// overpotential (the gap V_e⁻ − V_Li⁺ there, less its rest value), from a result of a player's device.
+function cellsAt(p, r) {
+  const level = (name, species, end) => {
+    const k = p.regions.indexOf(name), at = [];
+    r.region.forEach((g, j) => g === k && at.push(j));
+    return r.V[species][end === 'first' ? at[0] : end === 'last' ? at.at(-1) : at[0]];
+  };
+  return Array.from({ length: p.cells }, (_, j) => {
+    const k = j + 1, left = level(metalOf(j, p.cells), 'e-'), right = level(metalOf(k, p.cells), 'e-');
+    const la = level(`electrolyte ${k}`, 'Li+', 'first'), lc = level(`electrolyte ${k}`, 'Li+', 'last');
+    return { V: right - left, drop: la - lc, anode: left - la - E.anode, cathode: E.cathode - (right - lc) };
+  });
+}
+// Where the power goes in a settled state, W/m², each cell's split into its graphite's face, its
+// electrolyte (Li⁺ and PF₆⁻ running down their levels) and its LiFePO₄'s face.
+function powerOf(p, r) {
+  const d = dissipation(r);
+  const sum = (pred) => d.parts.filter(pred).reduce((a, q) => a + q.power, 0);
+  const cells = Array.from({ length: p.cells }, (_, j) => {
+    const [a, b] = facesOf(j + 1, p.cells);
+    return { anode: sum((q) => q.interface === a), electrolyte: sum((q) => q.region === `electrolyte ${j + 1}`), cathode: sum((q) => q.interface === b) };
+  });
+  return { total: d.total, out: d.out.reduce((a, q) => a + q.power, 0), metals: sum((q) => q.mechanism === 'transport' && q.species === 'e-'), cells, residual: d.residual };
+}
+
+// The energy picture's lines: each level as μ̄ per particle in eV, μ̄/F = zV, so e⁻'s is −V_e⁻ and
+// Li⁺'s +V_Li⁺ (from traces' species voltages).
+const asEnergies = (series) => series.map((s) => ({ ...s, label: s.id === 'V:e-' ? 'μ̄_{e⁻}' : 'μ̄_{Li⁺}', y: s.id === 'V:e-' ? s.y.map((v) => -v) : s.y }));
+
+// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
+
+const inputs = Object.fromEntries(['I', 'n', 'weak', 'offset', 'pace'].map((id) => [id, document.getElementById(id)]));
+for (const el of Object.values(inputs)) fromQuery(el);
+const current = () => 10 * +inputs.I.value; // A/m² (the slider's mA/cm²)
+const cellCount = () => +inputs.n.value, weakOf = () => i0 * 10 ** +inputs.weak.value, offsetOf = () => +inputs.offset.value;
+const status = document.getElementById('status');
+const mAcm2 = (I) => I / 10;
+const signed = (v, d = 2) => `${v < 0 ? '−' : v > 0 ? '+' : ''}${Math.abs(v).toFixed(d)}`;
+function labels() {
+  const I = +inputs.I.value;
+  document.getElementById('IOut').textContent = I === 0 ? 'none: at rest' : `${Math.abs(I)} mA/cm² ${I > 0 ? 'discharging ⇨' : '⇦ charging'}`;
+  document.getElementById('nOut').textContent = String(cellCount());
+  const w = weakOf();
+  document.getElementById('weakOut').textContent = cellCount() < 2 ? 'no cell 2' : w === i0 ? 'as the rest' : `i₀ ${(w / 10).toPrecision(2)} mA/cm²`;
+  document.getElementById('offsetOut').textContent = `${signed(offsetOf(), 1)} V`;
+  inputs.weak.disabled = cellCount() < 2;
+}
+
+// The numbers the text quotes, from the theory above.
+const say = (id, s) => (document.getElementById(id).textContent = s);
+say('tAnode', E.anode.toFixed(2));
+say('tCathode', E.cathode.toFixed(2));
+say('tOCV', OCV.toFixed(2));
+say('tSplay', (2 * OCV).toFixed(2));
+say('tKappa', kappa.toFixed(2));
+say('tTau', tau.toFixed(1));
+say('tL', String(L * 1e6));
+say('tGrow', (1 / tplus).toFixed(2));
+say('tRss', ((Rel / tplus) * 1e4).toFixed(2));
+say('tR0', (R0 * 1e4).toFixed(2));
+say('tRinf', (Rinf * 1e4).toFixed(2));
+say('tRct', (Rct * 1e4).toFixed(2));
+say('tLimit', mAcm2(limit).toFixed(1));
+
+// The sketch's cells, as many as there are, the first one's parts named.
+function sketch(cells) {
+  const w = (272 - 68 - (cells - 1) * 6) / cells, coat = w * 0.26, parts = [];
+  const label = (x, y, s, anchor = 'middle', small = true) => `<text x="${x.toFixed(1)}" y="${y}" text-anchor="${anchor}"${small ? ' class="k-small"' : ''}>${s}</text>`;
+  for (let k = 0; k < cells; k++) {
+    const x = 68 + k * (w + 6);
+    parts.push(`<rect x="${x}" y="72" width="${coat}" height="100" fill="color-mix(in srgb, var(--ink) 62%, var(--panel))" stroke="var(--ink)" stroke-width="0.8"/>`);
+    parts.push(`<rect x="${x + coat}" y="72" width="${w - 2 * coat}" height="100" class="k-liquid"/>`);
+    parts.push(`<rect x="${x + w - coat}" y="72" width="${coat}" height="100" fill="color-mix(in srgb, var(--c3) 30%, var(--panel))" stroke="var(--ink)" stroke-width="0.8"/>`);
+    parts.push(`<rect class="k-insulator" x="${x}" y="66" width="${w}" height="6"/><rect class="k-insulator" x="${x}" y="172" width="${w}" height="6"/>`);
+    if (k < cells - 1) parts.push(`<rect class="k-metal" x="${x + w}" y="66" width="6" height="112"/>`);
+    parts.push(label(x + w / 2, 60, `cell ${k + 1}`, 'middle', false));
+  }
+  // the first cell's parts named along them, its seals and the plate below
+  const along = (x, s, fill) => `<text transform="translate(${(x + 3.5).toFixed(1)} 95) rotate(-90)" text-anchor="middle" class="k-small" style="fill:${fill}">${s}</text>`;
+  parts.push(along(68 + coat / 2, 'graphite', 'var(--panel)'), along(68 + w / 2, 'electrolyte', 'var(--ink)'), along(68 + w - coat / 2, 'LiFePO₄', 'var(--ink)'));
+  parts.push(label(68 + w / 2, 191, 'seal'), `<path d="M${(68 + w / 2).toFixed(1)} 183 V179" stroke="var(--muted)" stroke-width="0.8"/>`);
+  if (cells > 1) parts.push(label(68 + w + 3, 203, 'plate'), `<path d="M${(68 + w + 3).toFixed(1)} 195 V179" stroke="var(--muted)" stroke-width="0.8"/>`);
+  document.getElementById('sketch-cells').innerHTML = parts.join('');
+}
+
+// The level pictures. Each level is drawn where its species lives (e⁻ in the metals, Li⁺ in the
+// electrolyte); the regions are named as a reader sees them.
+const shortName = (name) => (name.startsWith('electrolyte') ? name.replace('electrolyte', 'cell') : name.startsWith('plate') ? '' : name === 'copper' ? 'Cu' : 'Al');
+function base(r, extra = {}) {
+  const tr = traces(r, { species: ['e-', 'Li+'], standard: false, ...extra });
+  return { ...tr, regions: tr.regions.map((g) => ({ ...g, name: shortName(g.name), material: undefined })) };
+}
+function pictures(p, r) {
+  const n = p.cells, span = n * OCV, w = fitted(document.getElementById('voltages'), 520), h = 360;
+  // the energies: μ̄ per particle in eV, e⁻'s −V_e⁻ and Li⁺'s +V_Li⁺
+  const en = base(r);
+  en.series = asEnergies(en.series);
+  document.getElementById('energies').innerHTML = levelChart(en, { width: w, height: h, range: [-span - 2.6, span + 2.6], ylabel: 'energy per particle, μ̄ (eV)', title: 'as energies: they splay apart' });
+  const vs = base(r);
+  document.getElementById('voltages').innerHTML = levelChart(vs, { width: w, height: h, range: [-2.6, span + 2.6], ylabel: 'species voltage, μ̄/zF (V)', title: 'as species voltages: they climb together' });
+}
+// One cell up close: its Li⁺ level, and each electrode's Fermi level shifted down by its own step at
+// rest (⌇), so the gaps are overpotentials and the slope is the electrolyte's drop.
+function closeUp(p, r) {
+  const k = p.cells >= 2 ? 2 : 1, x = r.x, regionOf = (name) => p.regions.indexOf(name);
+  const inside = (name) => Array.from(x, (_, g) => r.region[g] === regionOf(name));
+  const [left, el, right] = [metalOf(k - 1, p.cells), `electrolyte ${k}`, metalOf(k, p.cells)].map(inside);
+  const tr = base(r);
+  const li = tr.series.find((s) => s.id === 'V:Li+'), e = tr.series.find((s) => s.id === 'V:e-');
+  const series = [
+    { ...e, id: 'V:e-:anode', label: `V_{e⁻}, graphite ⌇−${E.anode.toFixed(2)} V`, shift: -E.anode, y: e.y.map((v, g) => (left[g] ? v - E.anode : NaN)) },
+    { ...li, y: li.y.map((v, g) => (el[g] ? v : NaN)) },
+    { ...e, id: 'V:e-:cathode', label: `V_{e⁻}, LiFePO₄ ⌇−${E.cathode.toFixed(2)} V`, shift: -E.cathode, y: e.y.map((v, g) => (right[g] ? v - E.cathode : NaN)) },
+  ];
+  const ys = series.flatMap((s) => s.y.filter(Number.isFinite)), lo = Math.min(...ys), hi = Math.max(...ys), mid = (lo + hi) / 2, half = Math.max(0.45, (hi - lo) / 2 + 0.12);
+  const g0 = x[left.indexOf(true)], g1 = x[right.lastIndexOf(true)];
+  document.getElementById('close').innerHTML = levelChart({ ...tr, series }, {
+    width: fitted(document.getElementById('close'), 520), height: 320, range: [mid - half, mid + half], xlim: [g0 + foil / 2, g1 - foil / 2],
+    title: `cell ${k} up close: the gaps are overpotentials`, ylabel: 'species voltage (V)',
+  });
+}
+// The salt in each cell.
+function saltOf(p, r) {
+  const tr = base(r);
+  const series = [{ id: 'c:salt', label: 'c_{LiPF₆}', kind: 'level', role: 'cation', slot: 0, y: Array.from(r.c['Li+'], (v) => v / 1000) }];
+  document.getElementById('salt').innerHTML = levelChart({ ...tr, series }, { width: fitted(document.getElementById('salt'), 520), height: 320, range: [0, 2.05], ylabel: 'salt (M)', title: 'the salt in each cell' });
+}
+// The stack's voltage against the current: the theory (settled, and the moment after a change from
+// rest), the simulation's settled states (points), and now.
+const Is = Array.from({ length: 171 }, (_, k) => -850 + 10 * k);
+const Ipts = [-800, -600, -400, -200, -50, 0, 50, 200, 400, 600, 800];
+let points = [];
+function settledPoints(p) {
+  const rest = p.dev.carry(p.rest);
+  points = Ipts.map((I) => {
+    const s = p.dev.solve({ from: rest, I: { right: -I }, V: { left: p.offset } });
+    if (!s.ok) throw new Error(`${mAcm2(I)} mA/cm²: ${s.reason}`);
+    return volts(s);
+  });
+}
+function ivChart(p, r) {
+  const n = p.cells, I = p.I, x = Is.map(mAcm2);
+  chart(document.getElementById('iv'), {
+    xlabel: 'current (mA/cm², discharging +)', ylabel: 'stack voltage (V)', xlim: [-85, 85],
+    series: [
+      { x: [-85, 85], y: [n * OCV, n * OCV], color: 'var(--muted)', width: 1, dash: [2, 3], label: 'open-circuit, n × ' + OCV.toFixed(2) + ' V' },
+      { x, y: Is.map((i) => theoryInstant(i, n, p.weak)), color: colors[1], width: 1.2, dash: [5, 4], label: 'at once, from rest (theory)' },
+      { x, y: Is.map((i) => theory(i, n, p.weak)), color: colors[0], width: 1.6, label: 'settled (theory)' },
+      { x: Ipts.map(mAcm2), y: points, color: 'var(--ink)', marker: true, width: 0, label: 'simulated, settled' },
+      { x: [mAcm2(I)], y: [volts(r)], color: 'var(--mark)', marker: true, width: 0, label: 'now' },
+    ],
+  });
+}
+// Where the power goes, at the settled state: one bar per cell, split by place.
+function powerBars(p) {
+  const el = document.getElementById('power'), b = powerOf(p, p.target), mW = (v) => (v / 10).toFixed(2);
+  const I = p.I, full = Math.max(...b.cells.map((q) => q.anode + q.electrolyte + q.cathode), 1e-12);
+  const head = I > 0
+    ? `discharging: the reactions free ${mW(I * p.cells * OCV)} mW/cm², the load takes ${mW(b.out)}, and ${mW(b.total)} heats the stack`
+    : I < 0
+      ? `charging: the charger brings in ${mW(-b.out)} mW/cm², the reactions store ${mW(-I * p.cells * OCV)}, and ${mW(b.total)} heats the stack`
+      : 'at rest: nothing moves, and nothing is lost';
+  const bar = (q) => [['anode', 'var(--c7)'], ['electrolyte', 'var(--driftlet-cation-1, #d1362f)'], ['cathode', 'var(--c3)']]
+    .map(([k, color]) => `<span title="${k}: ${mW(q[k])} mW/cm²" style="display:inline-block;height:0.95em;width:${((100 * q[k]) / full).toFixed(2)}%;background:${color}"></span>`).join('');
+  const rows = b.cells.map((q, j) => `<div style="display:grid;grid-template-columns:4.2em 1fr 4.6em;gap:8px;align-items:center;margin:3px 0">
+    <span>cell ${j + 1}</span><span style="display:flex;white-space:nowrap">${bar(q)}</span><span style="text-align:right;font-variant-numeric:tabular-nums">${mW(q.anode + q.electrolyte + q.cathode)}</span></div>`).join('');
+  const key = [['graphite face', 'var(--c7)'], ['electrolyte', 'var(--driftlet-cation-1, #d1362f)'], ['LiFePO₄ face', 'var(--c3)']]
+    .map(([k, color]) => `<span style="white-space:nowrap"><span style="display:inline-block;width:0.9em;height:0.9em;background:${color};vertical-align:-0.1em"></span> ${k}</span>`).join(' ');
+  el.innerHTML = `<div style="padding:4px 8px"><b>where the power goes, settled</b> (mW/cm²)<p class="note" style="margin:4px 0">${head}</p>
+    <div class="note" style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:4px">${key}</div>${rows}</div>`;
+}
+
+let p, more = false, running = false, lastFrame, queued = null;
+function draw() {
+  const r = p.state, n = p.cells, cs = cellsAt(p, r);
+  const t = r.time - p.since;
+  status.textContent = `${p.settled() ? 'settled' : `settling, ${t.toFixed(1)} s on`} · stack ${volts(r).toFixed(3)} V = ${cs.map((q) => q.V.toFixed(3)).join(' + ')} (at rest ${n} × ${OCV.toFixed(2)} = ${(n * OCV).toFixed(2)} V)`;
+  pictures(p, r);
+  closeUp(p, r);
+  saltOf(p, r);
+  ivChart(p, r);
+}
+// (a call that can't answer says why, on the page and on the console)
+const failed = (e) => {
+  more = false;
+  status.textContent = `no answer at this state: ${e.message ?? e}`;
+  console.error(e);
+};
+function rebuild() {
+  labels();
+  sketch(cellCount());
+  try {
+    p = player({ cells: cellCount(), weak: weakOf(), offset: offsetOf(), I: current() });
+    document.getElementById('slice').textContent = sliceNotation(p.def, { left: 'load', right: 'charger', copper: 'Cu', aluminium: 'Al', ...Object.fromEntries(p.regions.filter((g) => g.startsWith('electrolyte') || g.startsWith('plate')).map((g) => [g, g.startsWith('plate') ? 'plate' : 'electrolyte'])) }, (f) => (f.reactions?.[0]?.equation.includes('LiC') ? 'graphite' : f.reactions ? 'LiFePO₄' : undefined));
+    settledPoints(p);
+    powerBars(p);
+  } catch (e) {
+    p = undefined;
+    return failed(e);
+  }
+  // ?t=… runs to that time and stops there (for sharing a state, or a screenshot).
+  const ahead = jumpTo();
+  if (ahead > 0) {
+    let s;
+    while (!p.settled() && ahead > p.state.time && (s = p.step(ahead - p.state.time, Infinity)).ok);
+    if (s && !s.ok) return failed(s.reason);
+    draw();
+    return;
+  }
+  go();
+}
+function go() {
+  more = true;
+  lastFrame = undefined;
+  if (!running && !pause.paused) {
+    running = true;
+    requestAnimationFrame(frame);
+  }
+}
+// A drive's change is taken once a frame, the latest one (a slider's input comes faster than solves).
+function frame(now = performance.now()) {
+  if (!p) return void (running = false);
+  try {
+    if (queued) {
+      const q = queued;
+      queued = null;
+      if (q.weak !== undefined) {
+        p.weaken(q.weak);
+        settledPoints(p);
+      }
+      if (q.I !== undefined || q.offset !== undefined) p.set(q);
+      powerBars(p);
+    }
+    const wall = Math.min(0.1, (now - (lastFrame ?? now)) / 1000);
+    lastFrame = now;
+    // Real time: as far as the frame's wall time; or as far as 12 ms of computing goes.
+    const s = p.step(+inputs.pace.value > 0 ? Math.max(wall, 1e-3) : 1e3, 12);
+    if (!s.ok) return failed(s.reason);
+  } catch (e) {
+    return failed(e);
+  }
+  draw();
+  more = !p.settled() || queued !== null;
+  if (more && !pause.paused) requestAnimationFrame(frame);
+  else running = false;
+}
+// Paused by hand, or scrolled away: it stops where it is, and picks up from there.
+const pause = pauser(document.getElementById('controls'), () => go());
+const queue = (q) => {
+  queued = { ...queued, ...q };
+  labels();
+  if (p) go();
+};
+inputs.I.addEventListener('input', () => queue({ I: current() }));
+inputs.offset.addEventListener('input', () => queue({ offset: offsetOf() }));
+inputs.weak.addEventListener('input', labels);
+inputs.weak.addEventListener('change', () => queue({ weak: weakOf() }));
+inputs.n.addEventListener('input', labels);
+inputs.n.addEventListener('change', rebuild);
+addEventListener('resize', () => p && draw());
+rebuild();
+showCode();
+</script>
+</body>
+</html>

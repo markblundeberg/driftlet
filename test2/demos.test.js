@@ -1771,3 +1771,135 @@ test("demos/perovskite.html: its loop against IonMonger's at the seven scan rate
   const top = refs.hi.reduce((a, b) => (b.hi > a.hi ? b : a));
   assert.ok(top.rate >= 0.1 && top.rate <= 0.4 && 1.2 / top.rate > 2 && 1.2 / top.rate < 15, `the index peaks at ${top.rate} V/s (${top.hi})`);
 });
+
+test('demos/stack.html: the stack against its theory, the rungs, the splay and where the power goes, as the page says', async () => {
+  const h = text('stack.html');
+  const T = await pageTheory(h, ['player', 'theory', 'theoryInstant', 'cell', 'i0', 'OCV', 'E', 'volts', 'cellsAt', 'powerOf', 'limit', 'kappa', 'tau', 'Rel', 'Rct', 'R0', 'Rinf', 'tplus', 'L', 'c', 'asEnergies']);
+  const { player, theory, cell, i0, OCV, volts, cellsAt, powerOf } = T;
+  const nodes = (p, r, name) => r.region.flatMap((g, j) => (g === p.regions.indexOf(name) ? [j] : []));
+  const settle = (p, I, opts = {}) => {
+    const s = p.dev.solve({ from: p.rest, I: { right: -I }, ...opts });
+    assert.ok(s.ok, `${p.cells} cells at ${I} A/m²: ${s.reason}`);
+    return s;
+  };
+  // "a cell's open-circuit voltage of 3.34 V": at open circuit the stack is the sum of its cells', a
+  // weak cell, the whole stack's potential and all
+  assert.equal(OCV.toFixed(2), '3.34');
+  for (const cells of [1, 2, 3, 4]) {
+    for (const [weak, offset] of [[i0, 0], [i0 / 100, -2], [i0 / 100, 2]]) {
+      const p = player({ cells, weak, offset }), open = settle(p, 0, { V: { left: offset } });
+      assert.ok(Math.abs(p.rest.terminals.right.current) < 1e-9, `the rest held at n·OCV carries ${p.rest.terminals.right.current} A/m²`);
+      assert.ok(Math.abs(volts(open) - cells * OCV) < 1e-9, `${cells} cells (cell 2 at ${weak} A/m², the − end at ${offset} V): ${volts(open)} V at open circuit`);
+      // the settled stack against the closed form (the salt's straight profile, its diffusion potential,
+      // Butler–Volmer at each face): "within 0.01 mV a cell up to 40 mA/cm², and within 0.6 mV at the
+      // slider's ends"
+      for (const I of [-850, -400, -100, 100, 400, 850]) {
+        const d = Math.abs(volts(settle(p, I)) - theory(I, cells, weak)) / cells;
+        assert.ok(d < (Math.abs(I) <= 400 ? 1e-5 : 6e-4), `${cells} cells, cell 2 at ${weak} A/m², ${I} A/m²: ${d} V a cell off the theory`);
+      }
+    }
+  }
+  const p = player({ cells: 3 });
+  // Each cell's pieces against the theory's: the electrolyte's drop, each face's overpotential (its
+  // V_e⁻ − V_Li⁺ less its rest value), at 40 mA/cm²; and each cell is one of the stack's three
+  const at400 = settle(p, 400), parts = cellsAt(p, at400), th = cell(400);
+  for (const q of parts) for (const k of ['V', 'drop', 'anode', 'cathode']) assert.ok(Math.abs(q[k] - th[k]) < 1e-5, `${k}: ${q[k]} against ${th[k]}`);
+  assert.ok(Math.abs(parts.reduce((a, q) => a + q.V, 0) - volts(at400)) < 1e-9, 'the cells add up to the stack (less the metals’ ohmic drops, 1e-10 V)');
+  // "each cell's levels are the last one's lifted by its voltage": where the cells are identical, node
+  // by node, settled and on the way there (1 s after the current starts from rest)
+  const moving = p.dev.advance({ from: p.rest, to: 1, I: { right: -400 } });
+  assert.ok(moving.ok, moving.reason);
+  for (const r of [at400, moving]) {
+    const Vc = volts(r) / 3, one = nodes(p, r, 'electrolyte 1');
+    for (const k of [2, 3]) {
+      const these = nodes(p, r, `electrolyte ${k}`);
+      assert.equal(these.length, one.length);
+      const off = Math.max(...these.map((j, m) => Math.abs(r.V['Li+'][j] - r.V['Li+'][one[m]] - (k - 1) * Vc)));
+      assert.ok(off < 1e-9, `cell ${k}'s V_Li⁺ is cell 1's lifted by ${k - 1} × ${Vc} V, to ${off} V`);
+      const plate = r.V['e-'][nodes(p, r, k === 3 ? 'aluminium' : `plate ${k}`)[0]] - r.V['e-'][nodes(p, r, 'plate 1')[0]];
+      assert.ok(Math.abs(plate - (k - 1) * Vc) < 1e-9, `metal ${k}'s Fermi level ${plate} V above plate 1's`);
+    }
+  }
+  // "the two part by twice the cell's voltage per cell (6.68 eV at rest), because they carry opposite
+  // charges": μ̄_Li⁺/F − μ̄_e⁻/F (eV) between cell k's ions and the metal below them, at rest and at
+  // 40 mA/cm²; the whole stack's potential moved by Δ moves that gap by 2Δ, and no V_i difference
+  assert.equal((2 * OCV).toFixed(2), '6.68');
+  const { traces } = await import('../src2/kit.js');
+  const gaps = (q, r) => {
+    const en = Object.fromEntries(T.asEnergies(traces(r, { species: ['e-', 'Li+'], standard: false }).series).map((l) => [l.id, l.y])); // (the page's lines)
+    return Array.from({ length: q.cells }, (_, j) => en['V:Li+'][nodes(q, r, `electrolyte ${j + 1}`)[0]] - en['V:e-'][nodes(q, r, j === 0 ? 'copper' : `plate ${j}`)[0]]);
+  };
+  for (const r of [p.rest, at400]) {
+    const g = gaps(p, r);
+    for (let j = 1; j < 3; j++) assert.ok(Math.abs(g[j] - g[j - 1] - (2 * volts(r)) / 3) < 1e-9, `the gap grows ${g[j] - g[j - 1]} eV a cell, the cell ${volts(r) / 3} V`);
+  }
+  const moved = player({ cells: 3, offset: 1.5 }), m400 = settle(moved, 400, { V: { left: 1.5 } });
+  gaps(moved, m400).forEach((g, j) => assert.ok(Math.abs(g - gaps(p, at400)[j] - 3) < 1e-9, `moved 1.5 V, gap ${j + 1} moved ${g - gaps(p, at400)[j]} eV`));
+  for (const k of ['V-e-', 'Li+']) {
+    const sp = k === 'V-e-' ? 'e-' : 'Li+';
+    const d = m400.V[sp].map((v, g) => v - at400.V[sp][g]).filter(Number.isFinite);
+    assert.ok(d.every((v) => Math.abs(v - 1.5) < 1e-9), `every ${sp} level moves 1.5 V together`);
+  }
+  // Small currents: "a cell's resistance is 5.56 Ω·cm² at once and 6.24 settled (2.57 for each
+  // electrode, RT/Fi₀)", the electrolyte's share grown by 1/t₊ = 2.63 to 1.10 Ω·cm²; by a second route,
+  // the stack's impedance about open circuit at 10⁻⁵ Hz and 10⁵ Hz (its faces hold no double layer, so
+  // nothing shunts them), and the settled drop at ±0.1 mA/cm²
+  const cm2 = (R) => (R * 1e4).toFixed(2);
+  assert.deepEqual([cm2(T.R0), cm2(T.Rinf), cm2(T.Rct), (1 / T.tplus).toFixed(2), cm2(T.Rel / T.tplus)], ['5.56', '6.24', '2.57', '2.63', '1.10']);
+  const z = p.dev.impedance({ from: settle(p, 0), terminal: 'right', f: [1e-5, 1e5] });
+  assert.ok(z.ok, z.reason);
+  assert.ok(Math.abs(z.Z.re[0] / (3 * T.Rinf) - 1) < 1e-4 && Math.abs(z.Z.re[1] / (3 * T.R0) - 1) < 1e-4, `Z ${z.Z.re[0] * 1e4 / 3}, ${z.Z.re[1] * 1e4 / 3} Ω·cm² a cell`);
+  for (const I of [1, -1]) assert.ok(Math.abs((3 * OCV - volts(settle(p, I))) / (3 * I * T.Rinf) - 1) < 1e-4, `the drop at ${I} A/m²`);
+  // "its conductivity, 2.39 S/m": the high-frequency resistance less the faces', per length
+  assert.equal(T.kappa.toFixed(2), '2.39');
+  assert.ok(Math.abs(T.L / (z.Z.re[1] / 3 - 2 * T.Rct) / T.kappa - 1) < 1e-3, 'κ from the impedance');
+  // "the moment after a change of current with the salt still even": a microsecond after the current
+  // starts from rest
+  for (const I of [400, -850]) {
+    const a = p.dev.advance({ from: p.rest, by: 1e-6, I: { right: -I }, promise: false });
+    assert.ok(Math.abs(volts(a) - T.theoryInstant(I, 3)) < 1e-4, `${I} A/m², 1 µs on: ${volts(a)} against ${T.theoryInstant(I, 3)}`);
+  }
+  // "diffusion's time L²/π²D, 3.4 s across 100 µm": at a small current, the last of the settling
+  // falls by e each τ
+  assert.equal(T.tau.toFixed(1), '3.4');
+  const target = volts(settle(p, 10)), late = [];
+  let s = p.rest;
+  for (const t of [5, 5 + T.tau, 5 + 2 * T.tau]) {
+    s = p.dev.advance({ from: s, to: t, I: { right: -10 } });
+    late.push(volts(s) - target);
+  }
+  for (const k of [1, 2]) assert.ok(Math.abs(Math.log(late[k - 1] / late[k]) - 1) < 0.02, `the gap falls ${Math.log(late[k - 1] / late[k])} e-folds a τ`);
+  // "at 93.4 mA/cm² it would run out there": the settled salt at the LiFePO₄'s face, extrapolated
+  assert.equal((T.limit / 10).toFixed(1), '93.4');
+  const cc = at400.c['Li+'][nodes(p, at400, 'electrolyte 1').at(-1)];
+  assert.ok(Math.abs(400 / (1 - cc / T.c) / T.limit - 1) < 1e-3, `the limit from the salt: ${400 / (1 - cc / T.c)} A/m²`);
+  // Where the power goes: the parts add to I × (n·OCV − V), each face's is I·η and the electrolyte's
+  // I·drop (from the theory), and PF₆⁻, standing still, dissipates nothing; charging as discharging
+  for (const I of [400, -600]) {
+    const r = settle(p, I), b = powerOf(p, r), th = cell(I);
+    assert.ok(Math.abs(b.total - I * (3 * OCV - volts(r))) < 1e-9 * Math.abs(I), `total ${b.total} W/m²`);
+    assert.ok(Math.abs(b.out - I * volts(r)) < 1e-9 * Math.abs(I) && Math.abs(b.residual) < 1e-9 * Math.abs(I) && b.metals < 1e-6, 'the book');
+    for (const q of b.cells) for (const [k, v] of [['anode', I * th.anode], ['electrolyte', I * th.drop], ['cathode', I * th.cathode]]) assert.ok(Math.abs(q[k] - v) < 5e-5 * Math.abs(I), `${I} A/m², ${k}: ${q[k]} against ${v} W/m²`);
+    const d = (await import('../src2/kit.js')).dissipation(r);
+    assert.ok(d.parts.filter((q) => q.species === 'PF6-').every((q) => q.power < 1e-9), 'PF₆⁻ dissipates nothing');
+  }
+  // A weak cell: "at rest you see nothing ... Under current its rung shrinks while discharging and grows
+  // while charging, and it takes more than its share of the heat"; the slider edits the stack and
+  // carries its state on, and where that settles is where a fresh stack with that cell settles
+  const w = player({ cells: 3, I: 400 });
+  w.state = w.target;
+  w.weaken(i0 / 100);
+  const fresh = player({ cells: 3, weak: i0 / 100, I: 400 }).target;
+  assert.ok(Math.abs(volts(w.target) - volts(fresh)) < 1e-9, `carried ${volts(w.target)}, fresh ${volts(fresh)}`);
+  for (let k = 0; k < 400 && !w.settled(); k++) assert.ok(w.step(0.05, Infinity).ok);
+  assert.ok(w.settled(), 'the carried stack settles');
+  const [c1, c2] = cellsAt(w, w.target);
+  assert.ok(c2.V < c1.V - 0.2, `discharging, cell 2 gives ${c2.V} V, cell 1 ${c1.V}`);
+  const chg = player({ cells: 3, weak: i0 / 100, I: -400 }), [d1, d2] = cellsAt(chg, chg.target);
+  assert.ok(d2.V > d1.V + 0.2, `charging, cell 2 takes ${d2.V} V, cell 1 ${d1.V}`);
+  const heat = powerOf(w, w.target).cells.map((q) => q.anode + q.electrolyte + q.cathode);
+  assert.ok(heat[1] > 2 * heat[0], `heat ${heat}`);
+  // The page's defaults: three cells, 40 mA/cm² discharging, cell 2 as the rest, playing in real time
+  const value = (id) => h.match(new RegExp(`id="${id}"[^>]*value="([^"]*)"`))[1];
+  assert.deepEqual(['I', 'n', 'weak', 'offset'].map(value), ['40', '3', '0', '0']);
+});
