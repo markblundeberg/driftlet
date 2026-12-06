@@ -53,8 +53,12 @@ export function drawings({ bandDiagram, levelChart, layout }) {
       const [xs, xe] = xlim ?? [sol.x[0], sol.x.at(-1)];
       const shown = series.flatMap((s) => s.y.filter((v, g) => Number.isFinite(v) && sol.x[g] >= xs && sol.x[g] <= xe));
       const lo = Math.min(...shown), hi = Math.max(...shown);
-      // (from 0, padded on the far side: below for data all negative, where 1.08 × hi clipped its top)
-      const a = Math.min(0, lo), b = Math.max(0, hi), pad = 0.08 * (b - a);
+      // (from 0, padded on the far side: below for data all negative, where 1.08 × hi clipped its top.
+      // An end within roundoff of 0, 1e-9 of the data's scale, is 0: junction's zinc preset's
+      // φ − φ_left tops out at exactly 0 on one tree and 1.6e-13 mV on another, and the padding
+      // jumped to the top, the curve 16 px lower with a −20 mV tick added: 2.0/speed-a, dec6-fixes)
+      const tiny = 1e-9 * Math.max(Math.abs(lo), Math.abs(hi));
+      const a = lo < -tiny ? lo : 0, b = hi > tiny ? hi : 0, pad = 0.08 * (b - a);
       range = log ? [Math.floor(lo - 0.2), Math.ceil(hi + 0.2)] : b > a ? [b > 0 ? a : a - pad, b > 0 ? b + pad : b] : [0, 1];
     }
     const tr = { x: sol.x, series, regions: lay.regions, faces: lay.faces, range };
