@@ -990,7 +990,14 @@ at any step ratio, rather than on the currents, whose differencing bias changes 
 from call to call in `state.history.milne`. A call that ends near a steady state, after steps long
 against an oscillation they followed, asks `stability()` there and warns where a mode grows
 (`advance.unstable-rest`): local error control holds each step, and a growing mode stepped over at
-long steps is damped, not seen (advance.js's head says what the control covers). The first three steps after a call's start (or its
+long steps is damped, not seen (advance.js's head says what the control covers). A chain of calls
+carries the check's outcome with its tracker (`state.history.wobble.checked`), so it checks once, as
+the straight call would: later calls carry it (`diagnostics.restCheck.carried`, an unstable verdict
+said again) until the state has moved, summed over its steps, as far as could change it (to within
+reach of the steady state the check measured, or out of the neighbourhood it judged), or a new
+oscillation, a jump or a breakpoint starts a new record; a check a budget cut short is run again only
+with more than twice the budget it had. (Per call, a pump-less axon's frames each solved again for its
+run-down steady state, 4.6 RT away, ~120 ms a call.) The first three steps after a call's start (or its
 carried chain's), a breakpoint or a jump, a BE step, and every step under `errorEstimate: 'halves'`,
 compare the trial to two half steps instead, using the state and terminal currents; that current
 comparison counts the two solves' round-off floors from differentiating the charge balance in its
