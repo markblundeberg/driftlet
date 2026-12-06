@@ -113,14 +113,21 @@ export function closedClusters(L, { eligible, frees, counts, bulk = false, joins
     e.rows.push(g);
     if (open.has(g)) e.open = true;
   }
+  // (each Gauss row's stores, and each slot's aliases, in their lists' order: a cluster reads its own
+  // rows' alone, where a sweep of every store per cluster was O(n²) with a cluster at every node, a
+  // strictly neutral electrolyte's: membrane's carry, 2.0/speed-a)
+  const storesOf = new Map(), aliasesOf = new Map();
+  for (const st of L.stores) { const g = gaussOf(st); if (!storesOf.has(g)) storesOf.set(g, []); storesOf.get(g).push(st); }
+  [...alias].forEach(([rb, s], k) => { if (!aliasesOf.has(s)) aliasesOf.set(s, []); aliasesOf.get(s).push([k, rb]); });
   const out = [];
   for (const { rows, open: isOpen } of roots.values()) {
     if (isOpen) continue;
     const inCluster = new Set(rows), weights = new Map();
-    for (const st of L.stores) if (inCluster.has(gaussOf(st)) && joins(st) === null && counts(st)) weights.set(st.row, L.gauge[st.row]);
+    const own = rows.flatMap((g) => storesOf.get(g) ?? []).sort((x, y) => x.index - y.index);
+    for (const st of own) if (joins(st) === null && counts(st)) weights.set(st.row, L.gauge[st.row]);
     for (const [ts, g] of joined) if (inCluster.has(g)) weights.set(ts, L.gauge[ts]);
     if (!weights.size) continue;
-    const charge = [...rows, ...[...alias].filter(([, s]) => inCluster.has(s)).map(([rb]) => rb)];
+    const charge = [...rows, ...rows.flatMap((g) => aliasesOf.get(g) ?? []).sort((x, y) => x[0] - y[0]).map(([, rb]) => rb)];
     out.push({ gauss: rows, row: rows[rows.length - 1], sources: [...weights], charge, neutral: rows.some((r) => L.rowKind[r] === 'neutrality') });
   }
   return out;

@@ -5,6 +5,13 @@ import { addTerm } from './kernels/sum.js';
 
 export function form(slots, weights) {
   if (slots.length !== weights.length) throw new RangeError('form: unmatched slots and weights');
+  // (typed arrays, a form's own, copy by slice, an Int32Array's slots integers already: Int32Array.from
+  // takes the iterator's path, and copying forms was a tenth of a carry onto a new device, 2.0/speed-a)
+  if (slots instanceof Int32Array && weights instanceof Float64Array) {
+    for (let j = 0; j < slots.length; j++) if (slots[j] < 0) throw new RangeError('form: invalid slot');
+    for (let j = 0; j < weights.length; j++) if (!Number.isFinite(weights[j])) throw new RangeError('form: invalid weight');
+    return { slots: slots.slice(), weights: weights.slice() };
+  }
   for (const k of slots) {
     if (!Number.isInteger(k) || k < 0 || k > 0x7fffffff) throw new RangeError('form: invalid slot');
   }

@@ -41,9 +41,26 @@ export function terminalCuts(model, replaced = new Set()) {
   if (left < 0) return [];
   const lo = span[left][1], hi = span[1 - left][0];
   const out = [];
+  // (each terminal's ends, weights and cut candidates are the layout's: kept on it, with what a cut
+  // reads, below, for every call that reads a cut there, whichever rows its laws take)
+  let kept = layoutCuts.get(L);
+  if (!kept) layoutCuts.set(L, (kept = new Map()));
   model.terminals.forEach((_, t) => {
     const ts = L.terminalSlot[t];
     if (ts < 0 || replaced.has(ts) || hi - lo < 2) return;
+    if (!kept.has(t)) kept.set(t, layoutCut(t, ts));
+    const { ends, weight, all, byCut, atCut } = kept.get(t);
+    // A conservation law has removed its original balance. Adding that balance
+    // to the terminal row can cancel the only independent current equation.
+    // If no conserved combination involves this terminal, the missing balances
+    // already follow from the other balances alone and cannot cancel its row.
+    const involved = replaced.size && model.drive().conserved.some((law) => law.some(([s]) => s === model.facts.ns + t));
+    const removed = involved ? [...replaced] : [];
+    const cuts = all.filter((cut) => !removed.some((r) => weight(r, nodeOf(r), cut) !== 0));
+    if (cuts.length) out.push({ t, ts, cuts, ends, weight, nodeOf, byCut, atCut });
+  });
+  return out;
+  function layoutCut(t, ts) {
     // each channel's ends as (row, ν, node), the side test per cut g: t's side is node ≤ g (t at the
     // left end) or node > g (the right)
     const ends = L.channels.map((c) => c.ends.map((e) => ({ row: e.row, nu: e.nu, node: e.row === ts ? -1 : nodeOf(e.row) })));
@@ -57,46 +74,110 @@ export function terminalCuts(model, replaced = new Set()) {
       if (folded.has(row)) return residual ? folded.get(row) : 0;
       return L.rowKind[row] === 'balance' && onSide(node, g) ? L.gauge[row] : 0;
     };
-    // A conservation law has removed its original balance. Adding that balance
-    // to the terminal row can cancel the only independent current equation.
-    // If no conserved combination involves this terminal, the missing balances
-    // already follow from the other balances alone and cannot cancel its row.
-    const involved = replaced.size && model.drive().conserved.some((law) => law.some(([s]) => s === model.facts.ns + t));
-    const removed = involved ? [...replaced] : [];
-    const cuts = Array.from({ length: hi - lo - 1 }, (_, k) => lo + 1 + k)
-      .filter((cut) => !removed.some((r) => weight(r, nodeOf(r), cut) !== 0));
-    if (cuts.length) out.push({ t, ts, cuts, ends, weight, nodeOf });
-  });
-  return out;
+    // (byCut: each candidate's crossing channels, made at a first choice, crossingsOf; atCut: what a
+    // chosen cut reads, chooseCuts)
+    const all = Array.from({ length: hi - lo - 1 }, (_, k) => lo + 1 + k);
+    return { ends, weight, all, byCut: { all, lists: null }, atCut: new Map() };
+  }
+}
+const layoutCuts = new WeakMap();
+
+// The conductance of each channel to the levels and φ̂ it reads (its rate's rounding scale per RT):
+// Σ |slope·w| over its inputs' terms on a level, φ̂ or V slot, in the inputs' order. The terms are the
+// layout's, flattened once (each channel's from start[c] to start[c + 1]: its slope's index and w), so a
+// choice reads the slopes alone; the same products summed in the same order.
+const conductanceTerms = new WeakMap();
+function conductances(L, ws) {
+  let T = conductanceTerms.get(L);
+  if (!T) {
+    const start = new Int32Array(L.channels.length + 1), slope = [], weight = [];
+    L.channels.forEach((c, k) => {
+      if (!(c.slot >= 0 || !c.law)) c.inputs.forEach((x, j) => {
+        for (let q = 0; q < x.form.slots.length; q++) {
+          const kind = L.kind[x.form.slots[q]];
+          if (kind === 'level' || kind === 'phi' || kind === 'V') { slope.push(c.offset + j); weight.push(x.form.weights[q]); }
+        }
+      });
+      start[k + 1] = slope.length;
+    });
+    T = { start, slope: Int32Array.from(slope), weight: Float64Array.from(weight) };
+    conductanceTerms.set(L, T);
+  }
+  const { start, slope, weight } = T, slopes = ws.slopes, g = new Float64Array(L.channels.length);
+  for (let k = 0; k < g.length; k++) {
+    let s = 0;
+    for (let q = start[k]; q < start[k + 1]; q++) s += Math.abs(slopes[slope[q]] * weight[q]);
+    g[k] = s;
+  }
+  return g;
 }
 
-// The conductance of a channel to the levels and φ̂ it reads (its rate's rounding scale per RT).
-function conductanceOf(L, c, ws) {
-  if (c.slot >= 0 || !c.law) return 0;
-  let g = 0;
-  c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi' || L.kind[x.form.slots[q]] === 'V') g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
-  return g;
+// Each candidate cut's crossing channels, those with a net weight there: per cut (cuts' order, ascending) the
+// channel indices, ascending, and their weights. A channel's net weight changes with the cut only where
+// the cut passes one of its ends' nodes (a balance row's side test, node ≤ g or node > g, flips between
+// g = node − 1 and g = node; every other row's weight is the cut's alone), so it is evaluated once per
+// stretch of cuts between its ends' nodes, by the same sum: each cut's list is the one a sweep of every
+// channel at that cut would make, entry for entry, in O(channels + crossings) where the sweep took
+// O(cuts × channels), the most of a one-step advance call on a 501-node device (2.0/speed-a). It depends
+// on the layout alone, so it is made over every candidate the terminal has and kept per layout
+// (terminalCuts' layoutCut): each steady run and each step equation reads a cut there.
+function crossingsOf(L, info, cuts) {
+  const n = L.n, nc = cuts.length;
+  const js = cuts.map(() => []), ws = cuts.map(() => []);
+  const firstAtLeast = (g) => { let lo = 0, hi = nc; while (lo < hi) { const m = (lo + hi) >> 1; if (cuts[m] < g) lo = m + 1; else hi = m; } return lo; };
+  const net = (ends, cut) => { let w = 0; for (const e of ends) w -= e.nu * info.weight(e.row, e.node, cut); return w; };
+  for (let j = 0; j < L.channels.length; j++) {
+    const ends = info.ends[j], breaks = [];
+    for (const e of ends) if (e.row !== info.ts && e.row < n) breaks.push(e.node);
+    breaks.sort((p, q) => p - q);
+    // the stretches of cuts g in [breaks[s − 1], breaks[s] − 1], open at each end
+    for (let s = 0, from = 0; s <= breaks.length; s++) {
+      const to = s < breaks.length ? firstAtLeast(breaks[s]) : nc;
+      if (from < to) {
+        const w = net(ends, cuts[from]);
+        if (w !== 0) for (let i = from; i < to; i++) { js[i].push(j); ws[i].push(w); }
+      }
+      from = to;
+    }
+  }
+  return cuts.map((_, i) => ({ js: Int32Array.from(js[i]), ws: Float64Array.from(ws[i]) }));
 }
 
 export function chooseCuts(model, terminals, ws, rowBase) {
   const L = model.layout, n = L.n;
   if (!terminals.length) return [];
-  const g = Float64Array.from(L.channels, (c) => conductanceOf(L, c, ws));
+  const g = conductances(L, ws);
   return terminals.map((info, k) => {
-    const net = (j, cut) => { let w = 0; for (const e of info.ends[j]) w -= e.nu * info.weight(e.row, e.node, cut); return w; };
-    let best = -1, bestScale = Infinity;
-    for (const cut of info.cuts) {
+    // (each candidate's list, made over every candidate the terminal has, once per layout, and read at
+    // this call's)
+    const kept = info.byCut;
+    if (!kept.lists) kept.lists = new Map(crossingsOf(L, info, kept.all).map((list, i) => [kept.all[i], list]));
+    const crossing = (info.crossing ??= info.cuts.map((cut) => kept.lists.get(cut)));
+    let best = -1, bestAt = -1, bestScale = Infinity;
+    for (let i = 0; i < info.cuts.length; i++) {
+      const { js, ws: w } = crossing[i];
       let scale = 0;
-      for (let j = 0; j < L.channels.length; j++) { const w = net(j, cut); if (w !== 0) scale += Math.abs(w) * g[j]; }
-      if (scale < bestScale) { bestScale = scale; best = cut; }
+      for (let q = 0; q < js.length; q++) scale += Math.abs(w[q]) * g[js[q]];
+      if (scale < bestScale) { bestScale = scale; best = info.cuts[i]; bestAt = i; }
     }
-    const nodeOfRow = (r) => (r === info.ts ? -1 : info.nodeOf(r));
-    const weights = new Map();
-    for (let r = 0; r < n; r++) { const w = info.weight(r, nodeOfRow(r), best, false); if (w !== 0) weights.set(r, w); }
-    const channels = [];
-    L.channels.forEach((c, j) => { const w = net(j, best); if (w !== 0) channels.push([c, w]); });
-    return { t: info.t, ts: info.ts, terminal: model.terminals[info.t].name, at: best, row: rowBase + k, weights, channels,
-      residualWeight: (r) => info.weight(r, nodeOfRow(r), best, true) };
+    // (what a cut reads, its rows' weights and its channels, is the layout's at that cut: kept per cut)
+    const atCut = info.atCut;
+    let read = atCut.get(best);
+    if (!read) {
+      const nodeOfRow = (r) => (r === info.ts ? -1 : info.nodeOf(r));
+      const weights = new Map();
+      for (let r = 0; r < n; r++) { const w = info.weight(r, nodeOfRow(r), best, false); if (w !== 0) weights.set(r, w); }
+      const channels = [];
+      if (bestAt >= 0) { const { js, ws: w } = crossing[bestAt]; for (let q = 0; q < js.length; q++) channels.push([L.channels[js[q]], w[q]]); }
+      else L.channels.forEach((c, j) => { // (no cut scored, every scale NaN: the sweep's own reading at cut −1)
+        let w = 0; for (const e of info.ends[j]) w -= e.nu * info.weight(e.row, e.node, best);
+        if (w !== 0) channels.push([c, w]);
+      });
+      read = { weights, channels, residualWeight: (r) => info.weight(r, nodeOfRow(r), best, true) };
+      atCut.set(best, read);
+    }
+    const { weights, channels, residualWeight } = read;
+    return { t: info.t, ts: info.ts, terminal: model.terminals[info.t].name, at: best, row: rowBase + k, weights, channels, residualWeight };
   });
 }
 

@@ -565,17 +565,25 @@ function currentsAt(model, u, uLo, drive) {
   x.u.set(u); x.uLo.set(uLo); x.V.set(drive);
   evaluate(model, x.u, x.uLo, x.V, x.ws);
   const into = new Float64Array(nt).fill(NaN), parts = { conduction: new Float64Array(nt).fill(NaN), displacement: new Float64Array(nt).fill(NaN) };
-  let why = null, sc = null;
+  let why = null, sc = null, eqn = null;
+  // (the equation leases the model's symbolic part, released however this returns: held, every
+  // equation after it on the model rebuilt the part and its reading's form, 26 ms of a 42 ms carry,
+  // and so did each advance call on a carried device: 2.0/speed-a)
   try {
-    sc = stateCurrent(model, stepEquation(model, model.drive(), storagePlan(model), READ, { iterations: 0, factorizations: 0 }));
-    const r = sc.refresh(x);
-    if (!r.usable) why = r.why ?? 'its reading is unusable here';
-    else sc.read(x, into, null, parts);
-  } catch (error) {
-    why = error.message;
+    try {
+      eqn = stepEquation(model, model.drive(), storagePlan(model), READ, { iterations: 0, factorizations: 0 });
+      sc = stateCurrent(model, eqn);
+      const r = sc.refresh(x);
+      if (!r.usable) why = r.why ?? 'its reading is unusable here';
+      else sc.read(x, into, null, parts);
+    } catch (error) {
+      why = error.message;
+    }
+    const terminals = Object.fromEntries(model.terminals.map((t, k) => [t.name, { current: into[k], conduction: parts.conduction[k], displacement: parts.displacement[k], ...(sc && !why && { currentResolution: sc.rounding(x, k) }) }]));
+    return { terminals, ...(why && { why }) };
+  } finally {
+    eqn?.release();
   }
-  const terminals = Object.fromEntries(model.terminals.map((t, k) => [t.name, { current: into[k], conduction: parts.conduction[k], displacement: parts.displacement[k], ...(sc && !why && { currentResolution: sc.rounding(x, k) }) }]));
-  return { terminals, ...(why && { why }) };
 }
 
 // each region's fixed charge (C/m², by name): its stores with no inputs ('fixed@g'), as evaluated

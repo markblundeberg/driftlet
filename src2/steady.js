@@ -1710,6 +1710,9 @@ function matchingVoltages(model, start, V) {
   return voltages.length ? voltages : null;
 }
 
+// (a stretch whose holds' concentrations span this many decades or more starts mixed, and is named
+// with the staged start where that stalls too: solveSteady)
+const MIXED_FIRST = 3;
 function solveSteady(model, state, controls, options, probeIslands = false) {
   if (state && state.modelKey !== model.key) throw new RangeError(`solve: the state is another model's (${state.modelKey}, not ${model.key})`);
   const charging = noSteadyState(model, model.drive(controls), model.driveSample(controls));
@@ -1728,6 +1731,27 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     } catch (error) {
       if (error.name !== 'StartError') throw error;
       return { ok: false, reason: `the cold start: ${error.message}`, diagnostics: {} };
+    }
+    // (mixed first where a stretch's holds span three decades or more, the span past which the staged
+    // start below is named: there the plain start, tier 1's levels mixing the holds' concentrations
+    // geometrically, stalls before the mixed one converges, a junction's trace or a salt bridge's frit
+    // (junction.html: 11 of its frit sweep's 15 cells stalled, 16–26 iterations, about a third of each
+    // cell, before the mixed start converged in 16–17: 2.0/speed-a). Stalled, the plain start follows,
+    // and every retry after it as before, the mixed one's run kept for its own turn below)
+    let mixedRun = null;
+    const mix = () => {
+      if (mixedRun) return mixedRun;
+      let again, r2;
+      try { again = { ...coldStart(model, V, { mixed: true }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
+      if (again) {
+        r2 = runNewton(model, again, c, o, { probeIslands });
+        if (r2.ok) r2 = { ...r2, diagnostics: { ...r2.diagnostics, mixedStart: true } };
+      }
+      return (mixedRun = { r2 });
+    };
+    if (start.mixable?.some((m) => m.decades >= MIXED_FIRST)) {
+      const { r2 } = mix();
+      if (r2?.ok) return r2;
     }
     let r = runNewton(model, start, c, o, { probeIslands });
     if (!r.ok) {
@@ -1755,14 +1779,9 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     // CaCl₂ + MgCl₂ | LiCl junction, its 1 nM Li⁺, start.js tier 2c). Once more from those stretches'
     // concentrations mixed linearly between their holds; stalled again, name them and the staged start)
     if (!r.ok && start.mixable?.length && !r.diagnostics?.identities) {
-      let again;
-      try { again = { ...coldStart(model, V, { mixed: true }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
-      let r2;
-      if (again) {
-        r2 = runNewton(model, again, c, o, { probeIslands });
-        if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, mixedStart: true } };
-      }
-      const wide = start.mixable.filter((m) => m.decades >= 3).sort((a, b) => b.decades - a.decades);
+      const { r2 } = mix();
+      if (r2?.ok) return r2;
+      const wide = start.mixable.filter((m) => m.decades >= MIXED_FIRST).sort((a, b) => b.decades - a.decades);
       if (wide.length) {
         const names = wide.map((m) => `'${model.spec.species[m.species].name}' (${m.decades.toFixed(1)} decades)`).join(', ');
         return { ...r, reason: `${r.reason}. ${names} span${wide.length > 1 ? '' : 's'} that much between the holds that feed ${wide.length > 1 ? 'them' : 'it'}, and the cold start failed from levels spread linearly between the holds and again from concentrations mixed linearly, Henderson's profile (${r2 ? r2.reason : 'no such start'}). Stage it: solve the device with the small concentration raised (its bath's trace two or three decades up), then edit that device back toward this one's baths a few decades at a time, each solve from the last state carried over (staged.edit(patch) → next; next.solve({ from: next.carry(last.state) }))` };

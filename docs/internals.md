@@ -1163,9 +1163,11 @@ voltages even in equilibrium. Newton still solves the requested current and ever
 A cold start whose Newton fails is retried once from the definition's seeds where it set levels at a
 reaction's zero affinity, and once from concentrations mixed linearly between the holds where a
 stretch is held at two places at different concentrations with no reaction on it and no fixed charge in its
-boxes (a junction's ions between two baths: tier 1's linear levels mix their concentrations
-geometrically, and a 1 nM trace's level there asked Newton for a 9e5 RT correction; start.js tier 2c);
-where that fails too, the refusal names the species, their span in decades and the staged route
+boxes, unless they are a strictly neutral region's (a junction's ions between two baths, a salt bridge's
+charged frit: tier 1's linear levels mix their concentrations geometrically, and a 1 nM trace's level
+there asked Newton for a 9e5 RT correction; start.js tier 2c). Where such a stretch's holds span three
+decades or more, the mixed start goes first and the plain one after it (the frit stalled from the plain
+start at 11 of junction.html's 15 cells, a third of each cell's time); where that fails too, the refusal names the species, their span in decades and the staged route
 (edit + carry from a larger trace). Where the start set a charged level at a reaction's zero
 affinity in a box whose φ̂ tier 2 chose without it, it is retried with φ̂ by that box's bulk
 neutrality (start.js tier 3a: 1.x's fuzzer cell put A⁺ at 2e11 mol/m³ against F⁻'s 469 in strictly
