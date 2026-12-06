@@ -197,3 +197,26 @@ test('a neutral species has no line: it is left out by default and refused by na
   assert.match(svg, /<path [^>]*stroke="var\(--driftlet-muted\)"/, 'drawn in the muted ink');
   assert.throws(() => traces(r, { species: ['Glc'] }), (e) => e instanceof KitError && /no charged species 'Glc'/.test(e.message));
 });
+
+// A role's members past its colours repeat them, each cycle past the first dashed: electrons have one
+// colour, so a second electron line (a cell's two electrodes, demos/stack.html's close-up) is dashed,
+// in the plot and in its legend swatch; a kind's own dash (a redox level's) stays its own (dec6-fixes).
+test('levelChart: a member past its role\'s colours is dashed, line and swatch; slot 0 and a kind\'s dash unchanged', async () => {
+  const { levelChart } = await import('../src2/plot.js');
+  const x = [0, 1, 2, 3], at = (v) => x.map(() => v);
+  const tr = { x, regions: [{ name: 'm', x0: 0, x1: 3 }], faces: [], series: [
+    { id: 'a', label: 'E_a', kind: 'level', role: 'electron', slot: 0, y: at(0) },
+    { id: 'b', label: 'E_b', kind: 'level', role: 'electron', slot: 1, y: at(1) },
+    { id: 'c', label: 'c5', kind: 'level', role: 'cation', slot: 4, y: at(2) },
+    { id: 'r', label: 'r', kind: 'redox', role: 'redox', slot: 3, y: at(3) },
+  ] };
+  const svg = levelChart(tr, { range: [-1, 4] });
+  const strokes = (label) => [...svg.matchAll(/<(?:path|line) [^>]*?(stroke="var\(--driftlet-[^"]*\)" stroke-width="[\d.]+"(?: stroke-dasharray="[^"]*")?)[^>]*>(?:<title>([^<]*)<\/title>)?/g)].filter((m) => m[2] === label).map((m) => m[1]);
+  assert.deepEqual(strokes('E_a'), ['stroke="var(--driftlet-electron)" stroke-width="2.8"']);
+  assert.deepEqual(strokes('E_b'), ['stroke="var(--driftlet-electron)" stroke-width="2.8" stroke-dasharray="10 4"']);
+  assert.deepEqual(strokes('c5'), ['stroke="var(--driftlet-cation-1)" stroke-width="2.8" stroke-dasharray="10 4"']);
+  assert.deepEqual(strokes('r'), ['stroke="var(--driftlet-redox-1)" stroke-width="2.8" stroke-dasharray="8 5"']);
+  // (the legend's swatches: one line each, the same stroke as the trace's)
+  const swatches = [...svg.matchAll(/<line x1="[\d.]+" x2="[\d.]+" y1="[\d.]+" y2="[\d.]+" (stroke="[^"]*" stroke-width="[\d.]+"(?: stroke-dasharray="[^"]*")?)\/>/g)].map((m) => m[1]);
+  assert.deepEqual(swatches, ['stroke="var(--driftlet-electron)" stroke-width="2.8"', 'stroke="var(--driftlet-electron)" stroke-width="2.8" stroke-dasharray="10 4"', 'stroke="var(--driftlet-cation-1)" stroke-width="2.8" stroke-dasharray="10 4"', 'stroke="var(--driftlet-redox-1)" stroke-width="2.8" stroke-dasharray="8 5"']);
+});

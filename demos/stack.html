@@ -372,7 +372,8 @@ function closeUp(p, r) {
   const series = [
     { ...e, id: 'V:e-:anode', label: `V_{e⁻}, graphite ⌇−${E.anode.toFixed(2)} V`, shift: -E.anode, y: e.y.map((v, g) => (left[g] ? v - E.anode : NaN)) },
     { ...li, y: li.y.map((v, g) => (el[g] ? v : NaN)) },
-    { ...e, id: 'V:e-:cathode', label: `V_{e⁻}, LiFePO₄ ⌇−${E.cathode.toFixed(2)} V`, shift: -E.cathode, y: e.y.map((v, g) => (right[g] ? v - E.cathode : NaN)) },
+    // (slot 1: electrons have one colour, so the plot dashes the second, and the legend tells them apart)
+    { ...e, id: 'V:e-:cathode', slot: 1, label: `V_{e⁻}, LiFePO₄ ⌇−${E.cathode.toFixed(2)} V`, shift: -E.cathode, y: e.y.map((v, g) => (right[g] ? v - E.cathode : NaN)) },
   ];
   const ys = series.flatMap((s) => s.y.filter(Number.isFinite)), lo = Math.min(...ys), hi = Math.max(...ys), mid = (lo + hi) / 2, half = Math.max(0.45, (hi - lo) / 2 + 0.12);
   const g0 = x[left.indexOf(true)], g1 = x[right.lastIndexOf(true)];
