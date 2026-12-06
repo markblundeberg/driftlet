@@ -719,8 +719,9 @@ profile; `unit` says which):
   segment between two nodes, and its power is split between their boxes as a uniform conductor's
   would be at a constant current: half each in planar geometry, by each half's $`\int dx/A`$ in a
   curved one. What a face or a contact dissipates has no width, so it's a sheet at its x
-  (`sheets`, `{ x, power, label, place }` with its part's fields). So $`\sum \mathtt{density}\cdot\mathtt{volume}
-  + \sum \mathtt{sheets} = \mathtt{total}`$, and so do the parts, to round-off.
+  (`sheets`, `{ x, power, label, place }` with its part's fields). So
+  $`\sum \mathtt{density}\cdot\mathtt{volume} + \sum \mathtt{sheets} = \mathtt{total}`$, and so do
+  the parts, to round-off.
 
 ```js
 import { compile, units } from 'driftlet';
