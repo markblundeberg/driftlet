@@ -44,7 +44,8 @@
 // seeded neutral store's level is the one its seed fixes, by its law's inverse, in place of tier 1's.
 // With { voltages } (steady's retry: a terminal's V where it is an unknown, thermal units, by terminal;
 // undefined where not given) a current- or resistance-driven terminal starts at the V given, so the
-// levels tier 3 chains from its electrode start from it.
+// levels tier 3 chains from its electrode start from it. A current-driven terminal with no V given
+// takes the one floatingVoltages (below) finds, where it finds one, unless { floating: false }.
 // Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
 // screened-bulk guess) is the start's own; every number it reads is a record's.
 import { affine } from './assemble.js';
@@ -187,15 +188,20 @@ function sites(model, u, uLo, Vhat, known, seeded, X, slope) {
 }
 
 // A floating terminal's voltage (one held at a current, its V an unknown) where the cold start can say
-// it: the level that its holds' own stretches (fed by its holds alone: a contact metal) take from the
-// rest of the device through reactions at zero affinity, the chain tier 3 builds from the held levels
-// with those stretches withheld. Each such stretch's level at its hold's node, read back through the
-// hold, is a voltage; where they agree (to 1e-6 RT) it's the terminal's start, by terminal (undefined
-// where not). Before, it started at the held terminal's voltage: a stack of n Li cells at I = 0 put
-// the far contact's face 130·n RT from its couple's equilibrium (its Butler–Volmer rate e^{65n} of its
-// exchange current), and two cells or more refused (2.0/dec6-fixes). A floating stretch the chain
-// doesn't reach (a semiconductor's carriers, fed at both contacts, aren't floating at all) keeps the
-// held terminal's voltage, as before.
+// it, from a first pass of the start with the terminal's own levels withheld: its holds' stretches (fed
+// by its holds alone: a contact metal, a contact's ion) left out of tier 1, and no channel chaining from
+// its voltage or holds. Through tier 4 that pass places what the held levels reach through reactions at
+// zero affinity (tier 3), and what's sealed from its inventory, the seeds' total, which is what a held
+// current conserves (tier 4: a withheld stretch the chain didn't reach is one). Each withheld stretch's
+// level at its hold's node, read back through the hold, is a voltage; where there's none, each reaction
+// joining the terminal's held level to levels the pass knows gives the voltage at its zero affinity (a
+// port's electrode, which has no stretch). Where they agree (to 1e-6 RT) it's the terminal's start, by
+// terminal (undefined where not). Before, it started at the held terminal's voltage: a stack of n Li
+// cells at I = 0 put the far contact's face 130·n RT from its couple's equilibrium (its Butler–Volmer
+// rate e^{65n} of its exchange current), and two cells or more refused; bench2's react 84 put its port
+// 33 RT from its sealed M⁺, and refused (2.0/dec6-fixes). A start from an inventory can be a worse one
+// than the held terminal's (two of react's first 100 cells stalled from 2–3 RT off and converge from
+// 30), so steady retries without it (coldStart's floating: false).
 function floatingVoltages(model, Vhat, options) {
   const L = model.layout, D = model.facts, kinds = model.drive().terminalKinds, given = options.voltages;
   const floating = new Set();
@@ -206,9 +212,15 @@ function floatingVoltages(model, Vhat, options) {
   for (const { hold, stretches } of D.fed) for (const s of stretches) { if (!by.has(s)) by.set(s, new Set()); by.get(s).add(hold.terminal); }
   const withheld = new Set();
   for (const [s, ts] of by) if (ts.size === 1 && floating.has([...ts][0])) withheld.add(s);
-  if (!withheld.size) return null;
-  const { u, uLo, known } = coldStartOnce(model, Vhat, { ...options, chain: { withheld, slots: new Set([...floating].map((t) => L.terminalSlot[t])), terminals: floating } });
-  const acc = new Float64Array(2), x = model.x, out = given ? Array.from(given) : [];
+  let pre;
+  try {
+    pre = coldStartOnce(model, Vhat, { ...options, chain: { withheld, slots: new Set([...floating].map((t) => L.terminalSlot[t])), terminals: floating } });
+  } catch (error) {
+    if (error.name !== 'StartError') throw error;
+    return null; // (the start proper says why)
+  }
+  const { u, uLo, known } = pre;
+  const acc = new Float64Array(2), x = model.x, out = given ? Array.from(given) : [], channels = L.channels;
   let any = false;
   for (const t of floating) {
     const slot = L.terminalSlot[t], found = [];
@@ -229,14 +241,35 @@ function floatingVoltages(model, Vhat, options) {
         found.push((u[r] + uLo[r] - rest) / hold.level.form.weights[j]);
       });
     }
+    // (no stretch of its own that the chain reached, a port's electrode: the voltage at which each
+    // reaction joining its held level to levels the start knows (a sealed ion's, from its inventory,
+    // tier 4) is at zero affinity. bench2's react 84: M⁺ + e⁻ = M(s) at a port held at I = 0, M⁺ sealed
+    // with its c0; chained from the port at the other terminal's 0 V, M⁺ started 28 RT from the level
+    // its inventory holds, and the first linear solve lost every digit)
+    if (!found.length) {
+      for (const c of channels) {
+        if (c.carries !== 'species' || !c.law || !(c.readback.some(({ h }) => L.readbacks[h].terminal === t) || Array.from(c.A.form.slots).includes(slot))) continue;
+        if (!Array.from(c.rows).every((r) => known[r])) continue;
+        const keep = u[slot], keepLo = uLo[slot];
+        uLo[slot] = 0;
+        u[slot] = 0;
+        const a0 = affine(c.A, u, uLo, Vhat, acc);
+        u[slot] = 1;
+        const a1 = affine(c.A, u, uLo, Vhat, acc);
+        u[slot] = keep; uLo[slot] = keepLo;
+        if (a1 !== a0) found.push(-a0 / (a1 - a0));
+      }
+    }
     if (found.length && found.every((v) => Number.isFinite(v) && Math.abs(v - found[0]) <= 1e-6)) { out[t] = found[0]; any = true; }
   }
   return any ? out : null;
 }
 
-export function coldStart(model, Vhat, options = {}) {
-  const voltages = floatingVoltages(model, Vhat, options);
-  return coldStartOnce(model, Vhat, voltages ? { ...options, voltages } : options);
+// { floating: false } leaves a floating terminal at the held terminal's voltage (steady's retry where
+// Newton from floatingVoltages' start fails); a start that took any is marked floated.
+export function coldStart(model, Vhat, { floating = true, ...options } = {}) {
+  const voltages = floating ? floatingVoltages(model, Vhat, options) : null;
+  return voltages ? { ...coldStartOnce(model, Vhat, { ...options, voltages }), floated: true } : coldStartOnce(model, Vhat, options);
 }
 
 function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixed = false, neutral = false, voltages = null, chain = null } = {}) {
@@ -539,7 +572,6 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
       changed = true;
     }
   }
-  if (chain) return { u, uLo, known };
   // 3a. φ̂ again where tier 3 set a charged level, by the bulk's neutrality, each face plane beside the
   // box at its φ̂. (The fuzzer's cell, 1.x's steady test: two solid couples set A⁺ at both electrodes,
   // and A⁺ + G³⁺ = AG⁴⁺ and AG⁴⁺ + 3e⁻ = A⁺ chain G³⁺ and AG⁴⁺ from it, in water at ε = 0 whose φ̂
@@ -609,11 +641,11 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     // (a diffuse layer's excess, an isotherm's store, is no inventory of its own: nearly 0 at the start)
     const own = stores.filter((st) => st.row >= 0 && st.row < n && members.includes(st.row) && !st.isotherm);
     // (a signed store, a floating conductor's face charge, seeds any finite amount: 0, uncharged)
-    for (const st of own) {
-      if (!(st.seed > 0 || (st.law.signed && Number.isFinite(st.seed)))) {
-        const i = /^amount@\d+:(\d+)$/.exec(st.id)?.[1], c0 = i === undefined ? 'c0' : `c0['${model.spec.species[i].name}']`;
-        throw new StartError(`${st.record}: ${st.id} is sealed in (nothing reaches its stretch), so its starting amount must be given (the region's ${c0})`);
-      }
+    const unseeded = own.find((st) => !(st.seed > 0 || (st.law.signed && Number.isFinite(st.seed))));
+    if (unseeded && chain) continue; // (floatingVoltages reads what it can; the start proper refuses)
+    if (unseeded) {
+      const st = unseeded, i = /^amount@\d+:(\d+)$/.exec(st.id)?.[1], c0 = i === undefined ? 'c0' : `c0['${model.spec.species[i].name}']`;
+      throw new StartError(`${st.record}: ${st.id} is sealed in (nothing reaches its stretch), so its starting amount must be given (the region's ${c0})`);
     }
     const total = own.reduce((t, st) => t + st.seed, 0);
     seeded[s] = total;
@@ -627,6 +659,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     f(0);
     const first = own[0], rest = affine(first.inputs[0], u, uLo, Vhat, acc);
     const level = bisect(f, first.law.inverse ? first.law.inverse(first.params, first.seed) - rest : 0);
+    if (!Number.isFinite(level) && chain) continue;
     if (!Number.isFinite(level)) {
       // (a sealed ion inside a statistics model whose composition reads its partners too: at the start's
       // φ̂ no level of its own gives one, Debye–Hückel's HCl + KCl with K⁺ sealed, where a start carried
@@ -636,6 +669,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     }
     for (const r of members) { u[r] = level; known[r] = 1; }
   }
+  if (chain) return { u, uLo, known };
   // 5. states (a gate's fraction): its modulating channel's zero at the levels above, r(lo)/(r(lo) −
   // r(hi)) (exact where the rate is affine in the state, a gate's α(1 − x) − βx), within its bounds
   for (const c of channels) {

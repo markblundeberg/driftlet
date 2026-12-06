@@ -1755,6 +1755,17 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       if (r2?.ok) return r2;
     }
     let r = runNewton(model, start, c, o, { probeIslands });
+    // (a floating terminal started where the start's chain or a sealed inventory puts it, start.js
+    // floatingVoltages: where Newton fails from there, once more from the held terminal's voltage, the
+    // start before it. Of bench2's react family's first 100 cells at I = 0, the floating start took 69
+    // in 767 iterations where the held one took 70 in 1,838; two of those 70 stalled from it, at 2–3 RT
+    // from their steady V, and converge from the held terminal's, 30 RT off: dec6-fixes)
+    if (!r.ok && start.floated) {
+      let plain;
+      try { plain = { ...coldStart(model, V, { floating: false }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
+      const r2 = plain && runNewton(model, plain, c, o, { probeIslands });
+      if (r2?.ok) return { ...r2, diagnostics: { ...r2.diagnostics, floatingStart: false } };
+    }
     if (!r.ok) {
       const voltages = matchingVoltages(model, start, V);
       if (voltages) {

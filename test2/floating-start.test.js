@@ -113,3 +113,50 @@ test('a metal face\'s planes follow its electrolyte\'s φ̂ when the cold start 
   const rest = ran(dev.solve({ I: { right: 0 } }), 'echem 5 at rest');
   assert.ok(rest.diagnostics.iterations <= 8, `${rest.diagnostics.iterations} iterations (32 before the planes followed, 11 from φ̂ all at 0)`);
 });
+
+// A floating terminal that no reaction chain reaches from the held levels: bench2's react 84, a port
+// (M⁺ + e⁻ = M(s)) and a K⁺-reversible contact both held at I = 0 beside a bath held at V, M⁺ sealed
+// with its c0. At I = 0 the inventories are what's conserved, so the start places M⁺ and the contact's
+// K⁺ from their seeds (tier 4) and takes each floating voltage at zero affinity with them. Before, both
+// started at the bath's 0 V, M⁺ chained from there 28 RT from its inventory's level, and the first
+// linear solve lost every digit; the refusal said to give M⁺ a c0, which it had. Checked against the
+// transient from c0 at I = 0 (advanced to 1e8 s, every relaxation done: −4.429780 V and −0.797526 V,
+// measured, dec6-fixes) and against the inventory itself.
+test('a floating port and contact start from the sealed inventories: react 84 solves cold at I = 0, its M⁺ total its c0\'s', async () => {
+  const { families, hash, rng } = await import('../bench2/families.js');
+  const made = families.react(rng(hash('react') + 84));
+  const r = ran(compile(made.def).solve({ I: { right: 0 } }), 'react 84 at I = 0');
+  assert.ok(Math.abs(r.terminals.right.V + 4.429780) < 2e-6 && Math.abs(r.terminals.el.V + 0.797526) < 2e-6, `V ${r.terminals.right.V}, port ${r.terminals.el.V}`);
+  assert.ok(Math.abs(r.terminals.right.current) < 1e-12 && Math.abs(r.terminals.el.current) < 1e-12, 'no current');
+  const total = (name) => { let q = 0; for (let g = 1; g < r.x.length; g++) q += 0.5 * (r.c[name][g] + r.c[name][g - 1]) * (r.x[g] - r.x[g - 1]); return q; };
+  const c0 = made.def.regions.reduce((q, g) => q + g.c0['M+'] * g.length, 0);
+  assert.ok(Math.abs(total('M+') / c0 - 1) < 1e-9, `M⁺: ${total('M+')} against c0's ${c0} mol/m²`);
+});
+
+// Where Newton fails from the floating start, steady retries from the held terminal's voltage, the start
+// before it: react 34's bath contact at I = 0 started 2.8 RT from its steady V by its sealed stretch's
+// inventory, and stalled; from the held bath's 0 V, 0.5 RT off, it converges, to base's V.
+test('a floating start that stalls falls back to the held terminal\'s voltage: react 34 at I = 0', async () => {
+  const { families, hash, rng } = await import('../bench2/families.js');
+  const r = ran(compile(families.react(rng(hash('react') + 34)).def).solve({ I: { right: 0 } }), 'react 34 at I = 0');
+  assert.equal(r.diagnostics.floatingStart, false);
+  // (base's cold solve, 8 iterations: −0.012777781536211048 V)
+  assert.ok(Math.abs(r.terminals.right.V + 0.012777781536211048) < 1e-12, `${r.terminals.right.V}`);
+});
+
+// The port's own start, read off the cold start itself: in react 63, an ordinary case, the port's V at
+// zero affinity with M⁺ at its inventory's level is 0.11 V (4.3 RT) from where the solve ends, M⁺'s
+// profile and the bulk reactions doing the rest (5 iterations; 38 with the port left at the bath's V,
+// 0.85 V off; the family's first 100 cells, 908 iterations against 1,763 then and 1,838 on base).
+test('a floating port starts at zero affinity with its sealed ion\'s inventory: react 63\'s start is 0.11 V from the steady V, not 0.85', async () => {
+  const { families, hash, rng } = await import('../bench2/families.js');
+  const { internalsOf } = await import('../src2/api.js');
+  const { atCall } = await import('../src2/carry.js');
+  const { coldStart } = await import('../src2/start.js');
+  const dev = compile(families.react(rng(hash('react') + 63)).def);
+  const at = atCall(internalsOf(dev).model, null, { I: { right: 0 } }), model = at.model;
+  const start = coldStart(model, model.driveSample(at.controls)), t = model.terminals.findIndex((q) => q.name === 'el');
+  const r = ran(dev.solve({ I: { right: 0 } }), 'react 63');
+  const V0 = start.u[model.layout.terminalSlot[t]] * model.VT;
+  assert.ok(Math.abs(V0 - r.terminals.el.V) < 0.2, `the port starts at ${V0} V, steady at ${r.terminals.el.V}`);
+});

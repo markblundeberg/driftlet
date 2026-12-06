@@ -5,10 +5,10 @@ import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
 
 test('a voltage copied from a floating rest keeps the drive through its rounding', () => {
   // A Promise echem cell on its coarse grid, with a 10 µF/m² right face, whose rest's thermal
-  // voltage, multiplied by VT and divided back, changes by one bit: the first such of cells 0–15
-  // (cell 4 was, until the cold start that finds the rest moved its last bits: 3 is, dec6-fixes).
+  // voltage, multiplied by VT and divided back, changes by one bit: the first such of cells 0–63
+  // (cell 4 was, until the cold start that finds the rest moved its last bits, dec6-fixes).
   let def, dev, rest, V, held;
-  for (let k = 0; k < 16 && !held; k++) {
+  for (let k = 0; k < 64 && !held; k++) {
     const fam = families.echem(rng(hash('echem') + k));
     if (!fam.def.interfaces['cell|counter']?.capacitance) continue;
     def = fam.def;
