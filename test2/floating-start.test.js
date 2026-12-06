@@ -260,3 +260,28 @@ test('behind R a reaction\'s open circuit comes before a sealed inventory\'s: ec
     assert.ok(r.diagnostics.iterations <= 10, `R ${R}: ${r.diagnostics.iterations} iterations`);
   }
 });
+
+// An insertion host's collector held at I = 0, cold (dec5-fixes' finding): Li⁰ on a lattice of cMax
+// sites (Frumkin g = 0, an ideal lattice gas) at c0 = x0·cMax, Li⁺ in through a port's Li⁺ + e⁻ = Li
+// at 0 V. The collector's e⁻ is joined to the sealed Li only through that reaction, which has two
+// unknowns until tier 4 places Li from its c0, so the floating pass read nothing and the start took the
+// port's 0 V; tier 3 then chained Li from e⁻ there, the host full (θ ≈ 1 against 3%; the law's
+// residual cMax·L·(1 − x0) = 0.0388 mol/m², the stall's), and Newton stalled at iteration 7. The pass
+// now chains once more after the inventories. The answer is the lattice gas's own:
+// E = −(μ° + RT ln(x0/(1 − x0)))/F against the port, 3.12915 V.
+test('an insertion host solves cold at open circuit: its collector at the lattice gas\'s E(x0), its Li its c0', () => {
+  const T = 298.15, RT = GAS_CONSTANT * T, cMax = 20000, L = 2e-6, mu0 = -293.3e3, x0 = 0.03, skin = 5e-9;
+  const E = -(mu0 + RT * Math.log(x0 / (1 - x0))) / FARADAY;
+  const dev = compile({
+    T, species: [{ name: 'Li', z: 0 }, { name: 'e-', z: -1 }, { name: 'Li+', z: 1 }],
+    materials: { host: { conductor: { species: 'e-', conductivity: 100 }, inserted: { Li: { D: 1e-15, mu0, cMax, g: 0 } } } },
+    regions: [{ name: 'host', material: 'host', length: L, c0: { Li: x0 * cMax } }],
+    contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, I: 0 } },
+    ports: { electrolyte: { region: 'host', window: [0, skin], terminal: 'Li+', area: 1 / skin, V: 0, reactions: [{ equation: 'Li+ + e- = Li', k0: 1 }] } },
+    grid: { hmin: 5e-9, hmax: 40e-9, ratio: 1.1 },
+  });
+  const r = ran(dev.solve({ I: { right: 0 } }), 'the host cold at I = 0');
+  assert.ok(Math.abs(r.terminals.right.V - r.terminals.electrolyte.V - E) <= 1e-9, `${r.terminals.right.V - r.terminals.electrolyte.V} V against E(x0) ${E}`);
+  for (let g = 0; g < r.x.length; g++) assert.ok(Math.abs(r.c.Li[g] / (x0 * cMax) - 1) <= 1e-9, `Li at node ${g}: ${r.c.Li[g]} against ${x0 * cMax}`);
+  assert.ok(r.diagnostics.iterations <= 3, `${r.diagnostics.iterations} iterations`);
+});

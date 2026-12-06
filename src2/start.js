@@ -600,7 +600,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     }
     return Number.isFinite(u[r]);
   };
-  for (let changed = true; changed;) {
+  const chainReactions = () => { for (let changed = true; changed;) {
     changed = false;
     for (const c of channels) {
       if (c.carries !== 'species' || c.ends.length < 2) continue;
@@ -625,7 +625,8 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
       for (const m of members) reacted.add(m);
       changed = true;
     }
-  }
+  } };
+  chainReactions();
   // 3a. φ̂ again where tier 3 set a charged level, by the bulk's neutrality, each face plane beside the
   // box at its φ̂. (The fuzzer's cell, 1.x's steady test: two solid couples set A⁺ at both electrodes,
   // and A⁺ + G³⁺ = AG⁴⁺ and AG⁴⁺ + 3e⁻ = A⁺ chain G³⁺ and AG⁴⁺ from it, in water at ε = 0 whose φ̂
@@ -723,7 +724,15 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     }
     for (const r of members) { u[r] = level; known[r] = 1; }
   }
-  if (chain) return { u, uLo, known, reacted };
+  // (floatingVoltages: and once more after the inventories, so a withheld stretch a reaction joins to a
+  // sealed one takes its level at zero affinity with that inventory: an insertion host's collector held
+  // at I = 0, its e⁻ joined by Li⁺ + e⁻ = Li to the Li its c0 holds, read nothing in the pass, started at
+  // the port's 0 V, and the proper start chained Li from there, the host full (θ ≈ 1, its c0's 3%: the
+  // law's residual cMax·L·(1 − x0) = 0.0388 mol/m²), and Newton stalled: dec5-fixes)
+  if (chain) {
+    chainReactions();
+    return { u, uLo, known, reacted };
+  }
   // 5. states (a gate's fraction): its modulating channel's zero at the levels above, r(lo)/(r(lo) −
   // r(hi)) (exact where the rate is affine in the state, a gate's α(1 − x) − βx), within its bounds
   for (const c of channels) {
