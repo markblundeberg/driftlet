@@ -1,4 +1,4 @@
-// stress: random but plausible devices (bench/families.js: bench/stress.js's six families as 2.0
+// stress: random but plausible devices (bench/families.js: 1.x's bench/stress.js's six families as 2.0
 // definitions), each put through what a user would do with it, through the public API (compile and
 // its six verbs): a cold solve, a bias sweep, a solve behind a resistance, a held current, a transient
 // after a step, an impedance.

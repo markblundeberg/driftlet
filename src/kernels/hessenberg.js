@@ -1,6 +1,6 @@
 // Eigensystem of a small dense upper Hessenberg projection, leaving its input intact.
 // Returns the converged Ritz values and right vectors, and whether the QR sweep finished.
-// The real double-shift and complex single-shift kernels are carried over from src/stability.js.
+// The real double-shift and complex single-shift kernels are carried over from 1.x's src/stability.js.
 const EPS = Number.EPSILON;
 function cdiv(a, b, c, d) {
   if (Math.abs(c) >= Math.abs(d)) {

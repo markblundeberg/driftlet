@@ -175,7 +175,7 @@ export class BlockTridiagonal {
    * minPivotRatio, perturbedPivots, lostColumns and singularBlock are then the kept one's (its
    * blocks numbered as here). A pivot that's small but formed from small entries (a population
    * held weakly, which no direction holds better) leaves the left one standing, its perturbed
-   * pivots turning on the refined solves (src/newton.js) such a population needs: kept by pivot
+   * pivots turning on the refined solves (1.x's src/newton.js) such a population needs: kept by pivot
    * ratio alone, the right one had a floating MOS gate's inversion layer drift 9e-8 V from rest
    * over 1e7 s.
    */

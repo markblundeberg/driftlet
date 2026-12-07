@@ -1,4 +1,4 @@
-// Work counters for driftlet 2.0's five drivers (src), as bench/bench.js is for 1.x.
+// Work counters for driftlet 2.0's five drivers (src), as 1.x's bench/bench.js was for 1.x.
 //
 //   npm run bench               run, and compare with bench/baseline.json
 //   npm run bench -- --save     run, and write the results as the new baseline

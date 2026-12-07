@@ -1,8 +1,8 @@
-// stress's devices: bench/stress.js's six families (semiconductor stacks, MOS capacitors, electrolyte
+// stress's devices: 1.x's bench/stress.js's six families (semiconductor stacks, MOS capacitors, electrolyte
 // cells, electrodes with face reactions, complexing solutions, liquid junctions), written as 2.0
 // definitions. Each family draws from the seeded generator in 1.x's order, draw for draw, so case k of
-// a family here is case k of 1.x's: the same device, spelled for 2.0 (tools that compare the two trees
-// rely on it). Where 2.0 writes a thing otherwise (light as a source, a capacitive face's capacitance,
+// a family here is case k of 1.x's: the same device, spelled for 2.0 (tools that compare the two
+// versions rely on it). Where 2.0 writes a thing otherwise (light as a source, a capacitive face's capacitance,
 // a contact's options object) the draw that set it in 1.x sets it here. An electrode's analytic
 // diffuse layer can require a wider edge cell than the draw gave it.
 //
