@@ -1409,10 +1409,10 @@ same pairing. At a finite mode $`(J + \lambda M)v = 0`$ the algebraic rows give 
 pairing each storing row with its own slot gives $`v^*Jv + \lambda\, v^*Mv = 0`$ over those rows.
 On $`A`$'s null space $`v^*Mv = Q(v)`$ is real (the store is a free energy's Hessian, and a Gauss
 row books the charges its stores do, so the electrostatic part is $`\varepsilon|\nabla\delta\phi|^2`$),
-and so $`\operatorname{Re}\lambda = -H(v)/Q(v)`$ with $`H`$ the symmetric part of the pairing of
+and so $`\mathrm{Re}\lambda = -H(v)/Q(v)`$ with $`H`$ the symmetric part of the pairing of
 $`J`$. With $`Q`$ convex and $`H - \tau Q`$ positive definite on that space (and on the conserved
 amounts' constraints $`w^\mathsf{T}Mv = 0`$, which a finite nonzero mode keeps), every finite mode
-has $`\operatorname{Re}\lambda \le -\tau`$: no growing or neutral mode can hide from it however
+has $`\mathrm{Re}\lambda \le -\tau`$: no growing or neutral mode can hide from it however
 incomplete the search. It proves more than that: along the linearised flow $`dQ/dt = -2H \le -2\tau Q`$
 for every perturbation the algebraic rows allow, so $`Q`$ decays monotonically at $`2\tau`$, with no
 transient growth (H − τQ > 0 bounds the numerical range of the reduced operator in Q's norm).
@@ -1452,7 +1452,7 @@ rate, so it doesn't move with the mode list: on the lit cell 1.923e6 s⁻¹ agai
 `model.native` (a record's store or rate law has no pairing known to be symmetric); the premise
 that the storage pairing's skew part vanishes on the constraint space is tested against dense
 null spaces, scale-free: $`\kappa = \lVert Q^{-1/2} S Q^{-1/2}\rVert_2`$ on Q's range, the error a
-complex mode's $`\operatorname{Re}\lambda = -H/Q`$ makes being about $`\kappa\,|\operatorname{Im}\lambda|`$
+complex mode's $`\mathrm{Re}\lambda = -H/Q`$ makes being about $`\kappa\,|\mathrm{Im}\lambda|`$
 (test/stability-dissipation.test.js: at most 2.3e-7 on the cells, the sphere, a diode's face, the
 thyristor; a terminal's row paired folded gave 2.2e-4, where the entrywise max|S|/max|Q| read below
 1e-6). Nothing measures it at run time. The LDLᵀ is unpivoted: each count is exact for its computed

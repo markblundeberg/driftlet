@@ -356,7 +356,7 @@ concentrations $`c_i`$ across a drop $`\psi = \phi_{\mathrm{plane}} - \phi_{\mat
 ($`s = F\psi/RT`$), and it holds that side's share of the face's charge,
 
 ```math
-q_d = -\operatorname{sign}(s)\sqrt{2\varepsilon RT \sum_i c_i \left(e^{-z_i s} - 1 + z_i s\right)}, \qquad
+q_d = -\mathrm{sign}(s)\sqrt{2\varepsilon RT \sum_i c_i \left(e^{-z_i s} - 1 + z_i s\right)}, \qquad
 \Gamma_i = \int (c_i(x) - c_i)\,dx,\quad F \sum_i z_i \Gamma_i = q_d
 ```
 
@@ -377,7 +377,7 @@ there), and what a reaction draws across it in `electrodes['A|B'].draw`.
 What it asks of the grid, and refuses by name otherwise:
 - **An edge cell wider than the layer's exclusion.** The layer is a store at the edge node's box,
   and it is a stable one only while that box is wide against what the layer excludes: for a z:z
-  salt, an edge half-cell above $`\lambda_D(1 - \operatorname{sech}(zs/2))`$. Below it the call
+  salt, an edge half-cell above $`\lambda_D(1 - \mathrm{sech}(zs/2))`$. Below it the call
   returns `ok: false` naming the edge cell the state needs (10 mM salt at a 135 mV drop refuses a
   5 nm edge cell): give that region a larger `hmin`.
 - **Bulk enough behind it.** The isotherm is a semi-infinite layer: a region under 2.65 Debye

@@ -16,7 +16,7 @@ is out of scope.
 
 | Claim | Status |
 |---|---|
-| At equilibrium every μ̄ is flat, and every rate is exactly zero there | exact for the discrete equations: each rate law carries a factor $`\operatorname{expm1}`$ of its affinity ([fluxes](#fluxes), [reactions](#reactions-and-storage)) |
+| At equilibrium every μ̄ is flat, and every rate is exactly zero there | exact for the discrete equations: each rate law carries a factor $`\mathrm{expm1}`$ of its affinity ([fluxes](#fluxes), [reactions](#reactions-and-storage)) |
 | Every channel's rate goes onto each of its rows by its stoichiometry, so balances telescope, and a closed amount's change over a step obeys the step's own homogeneous recurrence | exact to Newton's tolerance ([conservation](#conservation-and-the-second-laws-book)) |
 | Scharfetter–Gummel's flux is the exact constant flux between two nodes for a potential linear between them (with a flow, steady convection–diffusion on any grid) | exact for that two-point problem; second order for the PDE ([fluxes](#fluxes)) |
 | At a steady state, the power the terminals and any light bring in equals what the channels dissipate | an identity of the discrete equations, closing to the rows' residuals ([the second law's book](#conservation-and-the-second-laws-book)) |
@@ -177,13 +177,13 @@ With $`c_R = c_L\,e^{e - d}`$, $`e = \eta_R - \eta_L`$, it is written as one pro
 flux comes from (src/constitutive.js `sg`):
 
 ```math
-N = -\frac{D}{h}\, c_L\, B(d)\, \operatorname{expm1}(e) \quad (e \le 0), \qquad
-N = \frac{D}{h}\, c_R\, B(-d)\, \operatorname{expm1}(-e) \quad (e > 0).
+N = -\frac{D}{h}\, c_L\, B(d)\, \mathrm{expm1}(e) \quad (e \le 0), \qquad
+N = \frac{D}{h}\, c_R\, B(-d)\, \mathrm{expm1}(-e) \quad (e > 0).
 ```
 
 It is exactly zero at $`e = 0`$ (flat $`\bar\mu`$), and precise relative to the level difference
 rather than a cancellation of two large terms. Anchored upstream, each slope is one term and the
-$`\operatorname{expm1}`$ factor stays in $`[-1, 0]`$; anchored downstream, the slope in the upstream
+$`\mathrm{expm1}`$ factor stays in $`[-1, 0]`$; anchored downstream, the slope in the upstream
 level would be a difference of two terms of size $`g\,c\,B\,e^{|e|}`$, cancelling to zero by
 $`|e| \approx 37`$. $`B`$ and $`B'`$ come from Taylor series near 0 and `expm1` elsewhere
 (src/kernels/bernoulli.js); $`B`$ underflows gracefully against a barrier, so no far-drift branch
@@ -238,7 +238,7 @@ for ideal statistics; under a statistics model they're refused by name.
 **Non-ideal statistics** enter as an excess potential, $`\mathrm{ex} = \zeta - \ln(c/c_{\mathrm{ref}})`$
 (zero when ideal), taken linear along the segment as $`\phi`$ is, so the same flux holds with
 $`d' = d + \mathrm{ex}_R - \mathrm{ex}_L`$ (src/statistics.js `sgStat`). It is still exactly zero at
-equilibrium (the $`\operatorname{expm1}(e)`$ factor is untouched), and in the continuum it is
+equilibrium (the $`\mathrm{expm1}(e)`$ factor is untouched), and in the continuum it is
 $`-(Dc/RT)\,\partial\bar\mu/\partial x`$, the generalised Einstein relation, by construction. It is
 exact where the excess is itself linear across the cell: a single lattice species with no field
 along it (its excess, $`\ln(1 + w)`$, is then linear in $`x`$ at steady state). Elsewhere it is second
@@ -267,8 +267,8 @@ $`-\sum\nu\eta`$ in their affinity, so detailed balance is the ideal law's
 ## Reactions and storage
 
 A reaction's net rate is written from its larger one-way rate: from the forward rate as
-$`r_f\,(-\operatorname{expm1}(-a))`$ for $`a > 0`$, and from the backward one as
-$`r_b\,\operatorname{expm1}(a)`$ for $`a < 0`$ ($`a = A/RT`$), so each factor stays in $`(-1, 1)`$ and neither
+$`r_f\,(-\mathrm{expm1}(-a))`$ for $`a > 0`$, and from the backward one as
+$`r_b\,\mathrm{expm1}(a)`$ for $`a < 0`$ ($`a = A/RT`$), so each factor stays in $`(-1, 1)`$ and neither
 one-way rate underflows against the other's overflow (src/constitutive.js `massAction`, `srh`,
 `auger`; Butler–Volmer and Marcus–Hush–Chidsey alike, which fall back to a sum of logarithms where
 the product isn't finite). Each is exactly zero at $`a = 0`$, free of cancellation near it, and
@@ -279,7 +279,7 @@ surface sites, gates and analytic double layers are laws of the same kind at a f
 
 A store's change over a step is computed as a stable finite difference, not as the difference of
 two amounts (src/storage.js): an ideal species' change is its old amount times
-$`\operatorname{expm1}(\Delta\zeta)`$, with $`\Delta\zeta`$ formed from the inputs' difference before either
+$`\mathrm{expm1}(\Delta\zeta)`$, with $`\Delta\zeta`$ formed from the inputs' difference before either
 end is rounded, so a small change in a large amount keeps its digits. Only the Jacobian uses the
 storage derivative $`M = \partial S/\partial x`$.
 
@@ -709,7 +709,7 @@ mode list can miss a mode, so the verdict needs more:
   group's conductance matrix symmetric and positive semidefinite) with a convex store; or the
   **dissipation certificate**, Glansdorff and Prigogine's: with $`Q = \delta^2 F`$ the free energy's
   second variation (convex) and $`H`$ the excess dissipation, both on the states the algebraic rows
-  allow, $`H - \tau Q`$ positive definite gives $`\operatorname{Re}\lambda \le -\tau`$ for every finite mode,
+  allow, $`H - \tau Q`$ positive definite gives $`\mathrm{Re}\lambda \le -\tau`$ for every finite mode,
   however incomplete the search. It is sufficient and never necessary: near a fold, or with
   autocatalysis or a regenerative loop, $`H`$ is indefinite while every mode still decays. The
   inertias come from an unpivoted block $`LDL^\mathsf{T}`$ in the node blocks (src/storage-inertia.js):
@@ -786,7 +786,7 @@ name:
   state exists); a ramp past a limiting current.
 - **A diffuse layer the grid can't hold** (src/conditions.js): the edge half-cell plus the layer must
   stay a positive-definite store on neutral changes of composition (for a z:z salt,
-  $`h/2 > \lambda_D(1 - \operatorname{sech}(zs/2))`$); below it a storage coefficient crosses zero and a mode
+  $`h/2 > \lambda_D(1 - \mathrm{sech}(zs/2))`$); below it a storage coefficient crosses zero and a mode
   grows that the device doesn't have. And a layer's bulk must reach well past it ($`d \ge 2.65\,\lambda_D`$,
   where the semi-infinite isotherm's charge is off by about 1%). Each is checked at every state, and
   the refusal names the width the state needs.

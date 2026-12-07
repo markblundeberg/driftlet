@@ -83,6 +83,16 @@ test("the docs' inline math is $`…`$, which markdown's emphasis rules can't br
   }
 });
 
+// GitHub's math renderer refuses \operatorname ("The following macros are not allowed"), and shows the
+// whole display as source: write \mathrm{expm1}, \mathrm{Re} and the like instead.
+test('the docs use no macro GitHub refuses to render (\\operatorname)', () => {
+  for (const file of [...docFiles().filter((f) => existsSync(join(root, f))), 'README.md', 'ROADMAP.md', 'CHANGELOG.md', 'AGENTS.md']) {
+    // the math only: ```math displays and $`…`$ spans (a code span may name the macro)
+    const math = [...text(file).matchAll(/```math\n([\s\S]*?)```|\$`([^`]*)`\$/g)].map((m) => m[1] ?? m[2]);
+    for (const tex of math) assert.ok(!tex.includes('\\operatorname'), `${file}: \\operatorname, which GitHub won't render (write \\mathrm{…}): ${tex.trim().slice(0, 120)}`);
+  }
+});
+
 test('the docs hold no control characters (a \\b or \\v written through an unescaped string)', () => {
   for (const file of [...docFiles().filter((f) => existsSync(join(root, f))), 'ROADMAP.md', 'CHANGELOG.md', 'AGENTS.md']) {
     text(file)
