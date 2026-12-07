@@ -39,15 +39,45 @@ import { gaussIncrements, channelChange } from './step-equation.js';
 import { addTerm } from './kernels/sum.js';
 
 // A conductor's face node's link into the contact box that holds its conductor: a species channel
-// with a law on that one solved row and a readback (the held box), its input reading the terminal's
-// drive (held at a voltage). Returns its input and the row's weight in it, or null.
+// with a law on that one solved row and a readback, the held box (a node of the device: the metal's
+// own ohmic cell into its contact's end), its input reading the terminal's drive (held at a voltage).
+// Returns its input and the row's weight in it, or null. (A port's link holds no box, its outside
+// level has no node: a conductance from the outside, an external resistance whose RC is the
+// device's, 30 µs on a 5 nm oxide's gate behind 566 S/m², not the metal's 1e-14 s. Taken for the
+// metal's own, the gate moved rigidly with its port's drive, its whole C·ΔV passed through the
+// conductance as an impulse, and the RC never happened: the oracle's F1, 2.0/oracle-fixes-a.)
 export function conductorLink(L, row) {
   for (const c of L.channels) {
     if (c.carries !== 'species' || !c.law || c.rows.length !== 1 || c.rows[0] !== row || !c.readback.length || c.inputs.length !== 1) continue;
+    const rb = L.readbacks[c.readback[0].h];
+    if (!(rb.node >= 0)) continue;
     const input = c.inputs[0], j = input.form.slots.indexOf(row);
-    if (j >= 0 && input.drive.length) return { input, weight: input.form.weights[j], terminal: L.readbacks[c.readback[0].h].terminal };
+    if (j >= 0 && input.drive.length) return { input, weight: input.form.weights[j], terminal: rb.terminal };
   }
   return null;
+}
+
+// At a jump, the conductors no contact holds at a voltage through the metal's own cell: behind a
+// port's conductance, behind its contact's resistance, or with no contact at all. Each is one cell
+// (a conductor region's two nodes, joined by its ohmic channel), and its face nodes' compartments,
+// each of straddling stores alone, are one island: its charge, their stores' sum, is kept (no finite
+// resistance passes an impulse, and a floating metal has nowhere to send one), its face nodes' levels
+// moved together, the cell's ohmic drop carried across as a held conductor's is (its current
+// changes by ΔI, its drop by ΔI·h/σ, nanovolts: the step relaxes that at the metal's own RC).
+// conductorOf(j) → whether compartment j is such a conductor's; → arrays of compartment indices.
+function conductorIslands(L, lists, id, conductorOf) {
+  const parent = new Map();
+  for (let j = 0; j < lists.length; j++) if (conductorOf(j)) parent.set(j, j);
+  const root = (j) => { while (parent.get(j) !== j) j = parent.get(j); return j; };
+  for (const c of L.channels) {
+    if (c.carries !== 'species' || c.rows.length !== 2 || c.readback.length) continue;
+    const a = id[c.rows[0]], b = id[c.rows[1]];
+    if (a === b || !parent.has(a) || !parent.has(b)) continue;
+    parent.set(root(a), root(b));
+  }
+  const islands = new Map();
+  for (const j of parent.keys()) { const r = root(j); if (!islands.has(r)) islands.set(r, []); islands.get(r).push(j); }
+  return [...islands.values()];
 }
 
 // The jump's Newton starts from the sample before it, but where a store's input reads a held
@@ -155,6 +185,13 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
   const keep = new Uint8Array(L.n).fill(1), owner = new Int32Array(L.n).fill(-1);
   const Drows = [], Prows = [], terms = [], merge = new Uint8Array(L.sizes.length);
   const closedRows = new Set((L.closures ?? []).filter((cl) => cl.free >= 0).map((cl) => cl.free));
+  // (at a jump, each conductor no contact holds through the metal's own cell: conductorIslands)
+  const islandOf = new Map(), Lrows = [], islanded = new Set();
+  if (before) {
+    const conductorOf = (j) => groups[j].length > 0 && groups[j].every((st) => st.straddles) && lists[j].every((r) => r < L.n && !closedRows.has(r))
+      && !(levels && lists[j].some((r) => levels[r])) && !conductorLink(L, lists[j][0]);
+    for (const island of conductorIslands(L, lists, id, conductorOf)) for (const j of island) islandOf.set(j, island);
+  }
   for (let j = 0; j < groups.length; j++) {
     const stores = groups[j];
     if (!stores.length) continue;
@@ -179,6 +216,35 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     // keeps its amount. Read from the slots' nodes, those had been pinned too, and the traps'
     // inventory at a pn junction's face came out 479 times its seed.)
     if (stores.every((st) => st.straddles)) {
+      const island = islandOf.get(j);
+      if (island) {
+        // (its charge kept, the sum over its face nodes, on its first; each other face node's level
+        // moved with the first's, their difference before kept)
+        if (j !== island[0]) continue;
+        const all = island.flatMap((k) => groups[k]), targets = Float64Array.from(all, (st) => before.ws.amount[st.index]);
+        Drows.push({ row, stores: all, targets, target: targets.reduce((total, a) => total + a, 0) });
+        let lo = L.block[row], hi = lo;
+        const span = (s) => { if (L.block[s] < 0) return; lo = Math.min(lo, L.block[s]); hi = Math.max(hi, L.block[s]); };
+        for (const st of all) {
+          islanded.add(st.index);
+          for (let k = 0; k < st.inputs.length; k++) {
+            const f = st.inputs[k].form;
+            if (!f.slots.length) continue;
+            terms.push({ stencil: { scatter: one, form: f }, slope: st.offset + k });
+            for (const s of f.slots) span(s);
+          }
+        }
+        for (const k of island.slice(1)) {
+          const other = lists[k][0];
+          for (const r of lists[k]) keep[r] = 0;
+          Lrows.push({ row: other, ref: row });
+          terms.push({ stencil: { scatter: form([other], [1]), form: form([other, row], [1, -1]) }, unit: true });
+          span(other);
+        }
+        for (let b = lo; b < hi; b++) merge[b] = 1;
+        owner[row] = j;
+        continue;
+      }
       let level = before ? before.u[row] + before.uLo[row] : x.u[row] + x.uLo[row];
       // (at a jump: by its contact's held level's change, the drive part of its ohmic link into the
       // held contact box, read as the link's input reads it)
@@ -262,7 +328,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     // was open, its Gauss row kept beside amounts that already fix its charge, and every jump and cold
     // start of an ε = 0 semiconductor was refused, "singular Schur complement", as the step's rule
     // (step-equation.js) already knew)
-    const kept = new Set(Drows.map((d) => d.row).flatMap((row) => lists[id[row]]));
+    const kept = new Set([...Drows.map((d) => d.row), ...Lrows.map((d) => d.row)].flatMap((row) => lists[id[row]]));
     // A floating plate passes no impulse. If its charge and all mobile amounts
     // under it are kept, summed Gauss already fixes its total charge. Use charge
     // continuity to determine its instantaneous voltage. Its border row can
@@ -276,7 +342,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     const clusters = closedClusters(L, {
       joins: (st) => storedTerminals.has(st.terminal) ? floating.get(st.terminal) ?? null : null,
       eligible: (g) => keep[g] === 1,
-      frees: (st) => st.terminal >= 0 || st.straddles || (st.inputs.length > 0 && !(st.row >= 0 && st.row < L.n && kept.has(st.row))),
+      frees: (st) => st.terminal >= 0 || (st.straddles && !islanded.has(st.index)) || (st.inputs.length > 0 && !(st.row >= 0 && st.row < L.n && kept.has(st.row))),
       counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < L.n && !keep[st.row],
     });
     for (const { row, sources, gauss } of clusters) {
@@ -396,6 +462,11 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
       for (const { row, level } of Prows) {
         F[row] = (u[row] - level) + uLo[row];
         scale[row] = Math.abs(level) + 1;
+        sensitivity[row] = 1;
+      }
+      for (const { row, ref } of Lrows) {
+        F[row] = ((u[row] - before.u[row]) - (u[ref] - before.u[ref])) + ((uLo[row] - before.uLo[row]) - (uLo[ref] - before.uLo[ref]));
+        scale[row] = Math.abs(u[row]) + Math.abs(u[ref]) + 1;
         sensitivity[row] = 1;
       }
       for (const { row, slot, level } of Vpins) {
