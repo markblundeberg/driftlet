@@ -1691,7 +1691,12 @@ makes of the carried state: a regrid moves a plate's by its grid error (the salt
 charge leaves the difference as the region's net charge, held against the plates (an n slab made
 twice as long, its electrons kept: −8.0e-4 C/m² on each plate, 3.9 V across it, where a cold start
 of the new device is flat). Each that moves past 1e-9 of its own and the device's charge is
-recorded (`carried.charges`) and said (warning `carry.charge`). The clock is kept; the BDF2 history
+recorded (`carried.charges`) and said (warning `carry.charge`). Where an edit moves it beside a
+stretch open to a reservoir, whose levels the carry keeps, the reservoir supplies the counterpart at
+once, and the warning names each species' supply: a V-held gate over 600 nm of a 1 µm cell of
+100 mM NaCl at ε = 0, narrowed to 300 nm, takes Na⁺ +4.624e-7 and Cl⁻ −4.692e-7 mol/m² from the bath, F(ΔNa − ΔCl) the
+gate's lost 0.0899 C/m², where the device itself would take ~1 µs to charge through the solution and
+~L²/D for the salt to settle (the public oracle's 002530; test/carry.test.js). The clock is kept; the BDF2 history
 isn't (warning `carry.restart`), but Gauss's stable form is, where the state's steps were in it
 (`history: { gaussFirst: true }`): dropped, a cell's twins carried 10 ps past a jump came out 95–260×
 the promise apart at rtol 1e-8, the next steps taking the ordinary rows to their rounding. The terminal currents are the carried state's own, the step's
