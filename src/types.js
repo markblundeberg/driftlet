@@ -68,9 +68,9 @@
  * ohmic), with neutral species inserted in it as a host.
  * @typedef {{ epsr: number, species: Record<string, MaterialSpeciesDef>, T?: number, mu0T?: number,
  *   data?: Record<string, unknown>, statistics?: StatisticsDef[],
- *   maxwellStefan?: { closure: { total?: number, volumes?: Record<string, number>, solvent?: string }, D: Record<string, number>, M?: Record<string, number>, frame?: string, solvent?: string } }
+ *   maxwellStefan?: { closure: { total?: number, volumes?: Record<string, number>, solvent?: string }, D: Record<string, number>, frame?: 'volume' } }
  *   | { conductor: { species: string, conductivity: number }, T?: number,
- *   inserted?: Record<string, { D?: number, mu0?: number, cMax?: number, g?: number, ocv?: { x: number[], E: number[], muRef?: number, z?: number } }> }} MaterialDef
+ *   inserted?: Record<string, { D: number, mu0: number, cMax: number, g?: number, ocv?: { x: number[], E: number[], muRef?: number, z?: number } }> }} MaterialDef
  */
 
 /**
@@ -150,7 +150,7 @@
  * how each crosses; reactions; surface, species that sit on a metal's face; planes and gaps, the
  * general form the shorthands write; sheetCharge, a fixed charge on its plane (C/m²; a membrane's on
  * its right plate), not at a metal's face.
- * @typedef {{ capacitance?: Capacitance, diffuse?: { epsr: number }, inner?: Record<string, { C: number, adsorbates?: Record<string, { mu0: number, sites?: number, g?: number, k?: number, theta0?: number }> }>,
+ * @typedef {{ capacitance?: Capacitance, diffuse?: { epsr: number }, inner?: Record<string, { C: number, adsorbates: Record<string, { mu0: number, sites: number, g?: number, k: number, theta0?: number }> }>,
  *   gates?: Record<string, { alpha: GateRate, beta: GateRate }>, gating?: { inside: string, voltage: 'membrane' | 'bath-to-bath' },
  *   species?: Record<string, FaceLink>, reactions?: FaceReactionDef[], phi?: 'pinned' | 'uncharged',
  *   dipole?: number, step?: { species: string, value: number }, planes?: { name: string, fixedCharge?: number }[], gaps?: { dipole?: number, C?: number }[],
@@ -555,7 +555,7 @@
  * ok result has a reason too where its verdict is 'undecided' (each certificate tried and why it
  * failed) or where a certificate decided it while the mode list stayed unresolved.
  * @typedef {Envelope<'stability'> & { verdict: 'stable' | 'unstable' | 'undecided', modes: StabilityMode[],
- *   window: { complete: boolean, [detail: string]: unknown } | null }} StabilityResult
+ *   window: { complete: boolean, modesResolved: boolean, modeReason?: string, [detail: string]: unknown } | null }} StabilityResult
  */
 
 /**
