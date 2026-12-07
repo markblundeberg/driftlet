@@ -9,7 +9,7 @@ fork of driftlet for its own use.
   [docs/visualization.md](docs/visualization.md), [docs/data.md](docs/data.md),
   [docs/reliability.md](docs/reliability.md), [docs/experiments.md](docs/experiments.md), [docs/templates.md](docs/templates.md) and [ROADMAP.md](ROADMAP.md). Keep them true as the code changes, since they're the reference.
   For the source itself, [docs/internals.md](docs/internals.md): a module that states a contract at its
-  head (src/laws.js) is changed with its contract and a test in the same commit. Math
+  head (under `// CONTRACT`: src/carry.js, src/api.js) is changed with its contract and a test in the same commit. Math
   in the docs is LaTeX for GitHub: inline as $`…`$ (the backticks keep markdown's emphasis rules
   out of it; a bare $…$ breaks wherever a `_` or `*` pairs up), displays in ```math blocks; the
   README stays Unicode, for npm.
@@ -25,12 +25,11 @@ fork of driftlet for its own use.
 - **Contributing:** work on a branch and open a pull request against `master`; the owner reviews
   it and cuts releases. Keep commits small and logically scoped. Before you open it, run
   `npm test`, and `npm run smoke` if you touched a demo or anything one imports. CI also runs
-  `npm run bench -- --check` (its deterministic counters, matrix factorisations and the like,
-  against bench/baseline.json), `npm run bench2 -- --check` where 2.0's src2 is (the five drivers'
-  work counters against bench2/baseline.json: one more than 2% over its baseline fails; a change
-  that moves one re-saves it with `--save` in the same commit), `npm run types` with a strict check of the declarations (and `npm run types2`, 2.0's, where src2 is),
-  `npm run stress -- --check`, and `npm run combos -- --n 8` (bench/combos: random devices whose
-  features combine, through properties that compare two routes to one answer). A CDN pin in the README and llms.txt follows `version` in
+  `npm run bench -- --check` (the five drivers' deterministic work counters, matrix factorisations
+  and the like, against bench/baseline.json: one more than 2% over its baseline fails; a change
+  that moves one re-saves it with `--save` in the same commit), `npm run types` with a strict check
+  of the declarations, `npm run stress -- --check` (random devices, every result judged) and
+  `npm run promise -- --check` (random transients, each held to advance's promise). A CDN pin in the README and llms.txt follows `version` in
   package.json, and a test checks it: leave both to the release.
 - **Why driftlet exists:** someone asks their AI to explain a device (a solar cell, a battery, a
   nerve), and the AI answers with a live simulator that works the first time. The code is written
