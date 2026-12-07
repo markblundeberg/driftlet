@@ -149,14 +149,24 @@ test('a refusal names a charged species the cold start chained without asking fo
   assert.equal(r.ok, false);
   assert.match(r.reason, /The cold start put 'M\+' at a reaction's zero affinity with the held levels, which can be far from the steady state, and a c0 doesn't move that start \(a charged species' level there follows its reactions and the bulk's neutrality\)\. Where the device solves at another drive/);
   assert.doesNotMatch(r.reason, /give (it|them) c0/);
-  // (react 320's cold start meets a singular border at its first iteration: no drive was stepped, so
-  // the refusal says the guess is far, not 'a smaller step of the drive, or the amounts' c0', which
-  // every amount it names has; and the route from another drive's state is said once)
-  const r320 = compileDevice(families.react(rng(hash('react') + 320)).def).solve({ I: { right: 0 } });
+  // (react 320's plain cold start, the solve's retry without the floated voltage, meets a singular
+  // border at its first iteration: no drive was stepped, so the refusal says the guess is far, not 'a
+  // smaller step of the drive, or the amounts' c0', which every amount it names has; and the route from
+  // another drive's state is said once. Its floated start led the solve's refusal with that until the
+  // floating pass read its port from K⁺'s transport first; it now stalls at iteration 20: refusals-d)
+  const dev320 = compileDevice(families.react(rng(hash('react') + 320)).def), r320 = dev320.solve({ I: { right: 0 } });
   assert.equal(r320.ok, false);
-  assert.match(r320.reason, /^the Newton system could not be solved at iteration 0: the operator's border.*At the cold start's guess no correction moves them consistently: no drive was stepped, so it's the guess that's far from a steady state\./s);
   assert.doesNotMatch(r320.reason, /a smaller step of the drive|give (it|them) c0/);
   assert.equal(r320.reason.split('Where the device solves at another drive').length, 2);
+  const { internalsOf } = await import('../src2/api.js');
+  const { atCall } = await import('../src2/carry.js');
+  const { coldStart } = await import('../src2/start.js');
+  const { newton } = await import('../src2/steady.js');
+  const at = atCall(internalsOf(dev320).model, null, { I: { right: 0 } });
+  const plain = newton(at.model, coldStart(at.model, at.model.driveSample(at.controls), { floating: false }), at.controls);
+  assert.equal(plain.ok, false);
+  assert.match(plain.reason, /^the Newton system could not be solved at iteration 0: the operator's border.*At the cold start's guess no correction moves them consistently: no drive was stepped, so it's the guess that's far from a steady state\./s);
+  assert.doesNotMatch(plain.reason, /a smaller step of the drive/);
 });
 
 test('a junction\'s 1 nM trace between two baths: the cold solve stalled from levels spread linearly between them, and converges from concentrations mixed linearly (Henderson\'s profile), to the staged route\'s state', () => {
