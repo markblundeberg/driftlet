@@ -1,8 +1,7 @@
-<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 # Internals
 
-A map of the source for anyone reading or reviewing it: what each module is for, the layout of
-the solver's state that the rest assumes, and which modules state a contract. The user-facing
+A map of the source for anyone reading or reviewing it: what each module is for, what it
+assumes, and the rule that a module states its contract. The user-facing
 reference is the other docs; this one is about the code.
 
 ## The rule: a module states its contract
@@ -12,34 +11,12 @@ what it returns or writes, and what must hold of the result, so that it can be c
 own, without the rest of the library in mind. Where the contract and the code disagree, one of
 them is wrong: fix both, with a test, in the same commit.
 
-| Module | Contract |
-| --- | --- |
-| `src/laws.js` | yes: the steady system's conservation laws |
-| `src/lawRows.js` | yes: the laws written into the Newton system, and the bordered solve |
-| `src/timeSteps.js` | yes: one step (backward Euler, BDF2), advance's halving, integrate's error control |
-| `src/start.js` | yes: the cold start, from each region's c0 and the contacts' and ports' levels |
-| `src/neutral.js` | yes: strictly neutral charge, one owner: each node's Gauss row read from an assembly, and the projections onto it |
-| `src/newton.js` | yes: Newton's iteration, its scaled rows, GMRES-refined solves and the islands' round |
-| `src/assemble.js` | yes: the equations assembled, the conventions of every row, and the order of the terms |
-| `src/regions.js` | yes: statistics, storage, fluxes along segments, bulk reactions, the neutral nodes' charge rows |
-| `src/boundaries.js` | yes: faces (φ laws, links, reactions, gates, diffuse layers), ports, contacts, circuit rows |
-| `src/diffuse.js` | yes: a Gouy–Chapman layer's charge, surface excesses, resistances and their derivatives |
-| `src/steady.js` | yes: steady solves, their stages and continuations, the pseudo-transient ramp |
-| `src/homotopy.js` | yes: unified pseudo-arclength homotopy continuation for direct steady solves |
-| `src/impedance.js` | yes: the small-signal impedance, its readouts and profiles |
-| `src/stability.js` | yes: linear stability of a converged steady state on the dynamic DAE pencil |
-| `src/branch.js` | yes: pseudo-arclength branch continuation with stability marking and bifurcation location |
-| `src/difference.js` | header: the dilute kernels in difference form |
-| `src/blockTridiagonal.js` | header: the block Thomas solver |
-| `src/statistics.js` | header: each model's `evaluate` / `invert` |
-| `src/dense.js` | header: small dense solves (partial pivoting), for statistics, junction and polarization |
-| `src/sum.js` | header: an affinity's compensated sum, for every reaction's rate (bulk, face, port) |
-| `src/solver.js` | no: setup, bookkeeping and drivers, described below |
+The sections below walk through the modules, from the arithmetic up to the public API. (1.x's,
+the `Device` and its `Solver`, `laws.js` and the rest, are mapped in this page as it stood at
+v1.26.0.)
 
 ## The 2.0 numerical foundation
 
-The development tree in `src/` has its own kernel copies and structural tests in `test/`.
-The package entry points still load `src/`.
 
 - `forms.js` evaluates indexed sums from high and low words. Each constitutive input can carry
   a difference or an affinity as one form. `dual.js` differentiates scalar expressions in a
@@ -1810,166 +1787,16 @@ the migration table row by row, the definition's translations against src's own 
 envelope; twenty targeted mutations of the facade, nineteen failing one of them
 (~/.cache/driftlet-claude/2.0/facade/mut).
 
-## From a definition to a solution
-
-- `src/device.js`: `normalizeDevice(def)` validates a plain definition and returns the
-  normalised `model` (species, materials, regions, interfaces, contacts, ports, terminals, the
-  grid from `src/grid.js`). Every later stage reads the model and never the definition.
-- `src/index.js`: `Device`, the public object. It holds the model, builds a `Solver` on first
-  use, and turns solver states into `Solution`s (`src/solution.js`). `set()` rebuilds through
-  `src/carry.js`, which carries a solved state onto the new solver by what each value means (its
-  contract at its head: a region by name, a node by its place in its region, values through
-  physical quantities, closed amounts held).
-- `src/solver.js`: `Solver`, the numerical core (below).
-- The kit (`src/kit.js` and what it re-exports: stack, data, sources, channels, checks,
-  describe, traces, live, recorder, particles, polarization, junction, devices) works on
-  definitions and solutions, but for three that reach into a device's solver: `check()`
-  (src/checks.js: its state flags, `carryState`, the floating terminals, and it sets `time`),
-  `polarization()` (the model's normalised reactions, `cRef`, `nodeConductor`, and of the present
-  state `u`, `uLo`, `blockOfNode`, `M`, `VT`) and `recorder()` (`_probes`). Both of the first two
-  ask `Device._stateOf(sol)` which state a solution is of: each solution carries a mark (a
-  non-enumerable symbol) of its device, definition and state, which `set()`, a solve or a step
-  that moves the state, and `_rollback` change (src/index.js). A change to those internals is checked by their tests too. `src/plot.js` draws
-  solutions.
-
-## The model
-
-What `normalizeDevice` returns, which every later stage reads (listed from real models, 13 Nov
-2026; species, materials and regions are by index from here on):
-
-- **Top level**: `T`, `RT`, `species` ({ name, z }), `materials`, `regions`, `interfaces` (one per
-  face, `interfaces[f]` between `regions[f]` and `regions[f + 1]`), `reactions` (the bulk ones),
-  `contacts` ({ left, right }), `ports`, `terminals` (the two contacts, then the ports), `surfaces`,
-  `grid`, `geometry`, `warnings`, `anchoring` (the parts of the device only ports anchor, each
-  { region, ports }, for the drives' check: one of those ports held at a voltage). (`F`,
-  `speciesIndex` and `materialIndex` are there and read nowhere.)
-- **materials[m]**: `name`, `epsr`, and per species index `present`, `D`, `mu0`, `cRef`; `dataT`,
-  `mu0T`; the statistics' `models` and `modelOf` (each species' model index, −1 for ideal),
-  `ideal`, `phiFree`. A position in a graded region reads it through `gradedAt(mat, reg, x)`.
-- **regions[r]**: `name`, `material` (an index), `length`, `fixedCharge` (NaN where
-  `fixedProfile` is given: read it through `fixedAt(reg, x)`), `c0` and `c0Profile` per species,
-  `grade` (per species { mu0, cRef, D } profiles or null) and `gradeEpsr`, `background`,
-  `velocity`, `mixing`, `grid`, `cells`.
-- **interfaces[f]**: `phi` ({ type, … }), `dipole`, `zeroCharge`, `sheetCharge`, `links` (per
-  species { type, … }), `reactions`, `gates`, `conductor`, `diffuse`, `surface`, `surfaceSide`,
-  `surfaceOf`.
-- **Reactions come in three layouts.** A bulk reaction: `reactants` and `products`, each ν > 0,
-  with `fixedA`, `kf` per material (1 stands for "runs here" under SRH or Auger), `kfProfile`,
-  `generation`. A face reaction: `part` [{ i, nu, side }] with ν > 0 made, and its surface species
-  apart as `surf` [{ s, nu }]. A port reaction: `part` too, but its surface species are entries of
-  `part` with `side: 2` and no `i`. Which keys a reaction has says its kinetics (`srh`, `vmax`
-  and `K`, `mhc`, sites as `sites`/`bare`/`m`/`fills`). A consumer of face and port reactions
-  both reconciles them by hand (polarization.js does).
-- **contacts.left/right**: `drive`, `species` (per species link { type, offset, … }), `phi`,
-  `terminal`, `passes`. **ports[k]**: `name`, `region`, `from`, `to`, `drive`, `terminal`,
-  `species`, `passes`, `reactions`, `area`, `surface`, `capacitance`, `gates`, and from the grid
-  `nodes`, `fill`, `inside`, `lo`, `hi`, `active` (per window node: its electrode has area there),
-  `held` (per species, the nodes whose level the port holds: what boundaries.js, the solver and
-  laws.js all read), `surfaceOf`. **terminals[k]**: `name`, `kind`
-  ('contact' or 'port'), `side` or `index`, `drive` ({ kind: 'V' or 'I', src, R }).
-- **Set after the records are built**: `passes` on contacts and ports (a port's again once its
-  window is known: what acts there), a port's window (`nodes` … `held`) and `surfaceOf`, once
-  the grid exists; and the drives, rewritten in place by
-  `Device.set()` when only they change.
-
-## The solver's state
-
-- **Blocks.** One per grid node and one per face between regions: node g is block
-  `blockOfNode[g]`, face f's flux block is `blockOfFace[f]`, in order along x.
-- **Slots.** Each block has `M = 1 + n + extra` slots: slot 0 is φ̂ (at a face its
-  displacement D, at a metal's node its carriers' segment flux J), slots `1 … n` the species'
-  η = μ̄/RT, then a face's reaction rates, gates' fractions, diffuse layers' drops (`diffList`,
-  each layer's excesses in `gam`) and the levels at their planes of the species its reactions
-  take or make there (each layer's `drawSlot`, as η), or at an electrode port's nodes
-  its surface's coverages (as η) and a membrane port's gates. Row and unknown `o = b·M + slot`.
-- **Compact indices.** Only active slots enter the linear system: `loc[o]` is a slot's place in
-  its block (−1: inactive), `rix[o]` its index in compact vectors, with `rix = N` (the sink) for
-  inactive ones. `res`, `delta` and the Jacobian (`sys`, a `BlockTridiagonal`) are compact.
-- **Unknowns** are `u + uLo`, a double-double, so that differences of η keep their digits; the
-  Jacobian and solves are plain doubles. (η is read as `u + uLo` wherever a difference of levels
-  is taken; φ̂ in the statistics and the displacement, a face's own slots and the gates as `u`
-  alone.) Concentrations `c[g·n + i]` and coverages
-  `th[g·nSurf + q]` follow from `u` (`computeConcentrations`).
-- **Terminals:** 0 the left contact, 1 the right, `2 + k` port k. A floating terminal (driven by
-  a current, or behind a resistance) has its voltage as an extra unknown and its circuit row
-  beside the block system, solved by bordering (`solveBordered` in `src/lawRows.js`: `termB`
-  its column, `termC` its row, `termDI` and `termDX` its own and other terminals' ∂/∂V).
-- **Stretches:** each connected run of regions where a species is present
-  (`_findStretches`), the unit that conservation counts in.
-
-## The solver's sections
-
-By method, in file order:
-
-- **Setup:** the constructor (layout, per-node data, φ-undefined regions, terminals),
-  `_activeSlots`, `_findStretches` (stretches, flat stretches), `_laws` and `_structure` (the
-  laws, from `src/laws.js`).
-- **Applying the laws** is `src/lawRows.js` (`captureLaws`, `captureLocal`, `snapFlat`,
-  `applyLaws`, `solveBordered`), called from `assemble`, Newton and the steady solves.
-- **Starting state** is `src/start.js` (`initFromComposition`, which the Solver's own calls);
-  `_surfaceStart`, which the API uses too, stays in the solver.
-- **Strictly neutral charge** is `src/neutral.js`: what a strictly neutral node's Gauss row says,
-  read from one assembly at the state (`gaussRows`), and the solve that brings a state onto it
-  (`solveNeutral`: each node's φ̂ at its levels or at its concentrations, with each closed amount and
-  each floating capacitor's charge, in one Newton solve), which the transient's cold start
-  (`equilibrateFaces`) and the carry (`src/carry.js`) call. The groups of strictly neutral boxes that
-  capacitors join (a port's window, a capacitive contact's box, a face) are `_gateGroupsOf` in
-  `src/regions.js`, whose `_gatedStartCheck` reads each group's start at every step. The cold start's own sums (`neutralPhi`, `equilibrateFaces`) are only its
-  first guess, corrected by it before a transient's first step; a steady solve meets the row itself.
-- **Assembly** is `src/assemble.js` (`assemble`, `_assembleSplit`, `_assembleDifference` and
-  `_assembleSplitDifference` with `src/difference.js`, `_assembleBookkeeping`, and `_j`, `_jS`
-  and `_replaceRow`, which write the steady and storage Jacobians), with its kernels
-  in `src/regions.js` (`computeConcentrations` and the statistics, nodes, segments, bulk
-  reactions and their rates, `_chargeRows` and `_untransform`) and `src/boundaries.js` (faces,
-  `_terminals`: ports, contacts, circuit rows). Their methods are the Solver's own (installed on
-  its prototype), since every term reads and writes its arrays.
-- **Newton** is `src/newton.js` (the iteration, its row scaling, the GMRES-refined solves, the
-  islands' second round), which the Solver's own `newton` calls; `_factor` stays in the solver.
-- **Time steps** are `src/timeSteps.js` (`step`, `advance`, `integrate`, the predictor and the
-  error norm), which the Solver's own `step`, `advance` and `integrate` call. The public names
-  cross the internal ones: `Device.step(dt)` is `Solver.advance(dt)` (one step, halved until it
-  converges), and `Device.advance(tEnd)` is `Solver.integrate(tEnd)` (adaptive steps to tEnd);
-  `Solver.step` is a single backward-Euler or BDF2 step, which both call; `_snapshot` /
-  `_restore` and `_probes`, which the API uses too, stay in the solver.
-- **Small signal** is `src/impedance.js` (`impedance` and its helpers: the current cuts, the
-  regions' uniform shift, the profiles; the complex GMRES and small dense solve), methods of the
-  Solver like the assembly's.
-- **Bookkeeping:** `segmentFluxes`, `faceOneWay`, `_assembleBookkeeping`, the contacts' intake.
-- **Steady solves** are `src/steady.js` (`solveSteady`, `_steadyFromHere`, the continuations:
-  floating, generation, a contact's voltage; `_steadySteps`, the pseudo-transient ramp, and
-  `_renormalizeSpectators`; `_directSteady`, `slowestTime`, `fastestTime`, `stuckReactions`),
-  methods of the Solver like the assembly's, backed by `src/homotopy.js` (`homotopyContinue`,
-  `computeHomotopyDs`, `solveBorderedArclength`) for unified pseudo-arclength continuation on
-  direct steady devices.
-
-What stays in `src/solver.js` is the setup, the bookkeeping, the probes and snapshots, and the thin
-drivers that call the modules: about a thousand lines, with no contract of its own beyond this
-section and one list. `STATE`, at its head, names the solver's state between calls: every field a
-later call reads that an earlier one wrote (the unknowns, the start of the next step, the clock and
-the time steps' memory, whether the state is steady or stepped and where it was solved, what closed
-stretches conserve, whether its floating pieces balance). `_snapshot()` and `_restore()` copy exactly these, for a failed solve, a
-rejected step and the live wrapper's rollback alike; every other field is structure, built with the
-solver, scratch, written before it's read within a call, or `LEARNED`: what Newton learns about the
-device (that it loses a mode in a time step), kept across calls and through a rollback on purpose.
-`Device.solve({ budgetMs })` also restores `LEARNED` when the budget ends a solve, so a retry
-starts with the same Newton choices. The budget itself lives in that call's options.
-`test/state.test.js` holds every field a run writes to one of the four, and holds a failed or
-refused call, a read and a rollback to leave a device doing exactly what a twin that never made the
-call does, but for what it learned: a twin that learned it too. A new field that lives between calls
-goes in `STATE`, and in `CARRY`, which names what `Device.set()` does with each field when it
-rebuilds the solver (kept, rebased, restarted, or set by it): the test holds both. (Listed by hand at each place that needed them instead, a rollback
-kept whether the state was stepped, and its drives, from the attempt it undid.)
-
 ## Reviewing one module
 
 A review of one module reads its contract, its code and its tests, and nothing else unless the
 contract points there. Each claim cites `file:line` with the line quoted, so it can be checked
 mechanically, and a finding comes with the device or script that shows it. A claim about code
-not in view is a question, not a finding. Two instruments check a change to the core beyond the tests'
-answers: `test/jacobian.test.js` (every row's derivatives against finite differences of its
-residual) and, for a move or refactor meant to change nothing, `tools/fingerprint.js`: a hash of
-the solver's state after every solve in the suite (on a fixed clock, so runs stopped by a time
-budget repeat), recorded before and after and compared. `tools/check-hook.js`, loaded into any run (`node --import
-./tools/check-hook.js …`: the tests, the law sweep, a fuzzer), checks the laws' cheap invariants
-as the solver goes: no row taken twice, none inactive, no stray ∂/∂V in a law's row, findLaws'
-structure unwritten.
+not in view is a question, not a finding. Beyond the tests' answers, a change to the core is
+checked by `bench/bench.js --check` (the drivers' deterministic work counters: factorisations,
+solves, iterations, against `bench/baseline.json`), `bench/stress.js` and `bench/promise.js`
+(random devices, every result judged by `check(r)` and `test/consistency.js`, and advance's promise
+against finer references, each against its saved summary), and, against 1.x itself,
+`tools/oracle` (1.26.0's suite replayed through `oracle-adapter.js`). A move or refactor meant to
+change nothing changes none of their numbers, and `npm run shots` retakes the demos' screenshots
+byte for byte.
