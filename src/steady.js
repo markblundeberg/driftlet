@@ -110,7 +110,7 @@
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
 import { leastOfMost, ranDown, rampDepletion } from './depletion.js';
-import { told, namedError, speciesLabel } from './names.js';
+import { told, namedError, speciesLabel, named } from './names.js';
 import { optionsProblem } from './options.js';
 import { atCall, variant } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
@@ -1538,9 +1538,66 @@ export function chargedAtRest(model, controls = {}) {
 }
 export const coldCharge = (held) => ({ code: 'cold.sealed', terminals: held, message: `a cold start: the charge of ${held.map((n) => `'${n}'`).join(' and ')}, conserved under ${held.length > 1 ? 'their' : 'its'} held current, starts at 0 (uncharged), which the definition doesn't say: start from a state to keep its own` });
 
+// A steady state is a root of its balances to what the solve resolves. Each stretch's reactions and
+// exchanges must cancel (stretchBalance), against their own sum and against a floor: what a level
+// change of atolRT across each rate moves it. Beside a metal that floor is large (its conductance's),
+// and a stretch whose every rate a throttle has taken below it passes on the floor alone, its
+// rates not cancelling at all. A reaction far from equilibrium there isn't balanced, it's frozen:
+// the state moves, too slowly for anything to show (an advance from it doesn't), and isn't the rest.
+// Where a terminal floats, its V then isn't set by any couple but by where the start left its charge
+// (the public oracle's N1: a floating Pt, its sites under a full chloride layer, 2.5e-59 bare, its
+// iron couple 135 RT from equilibrium at 9e-44 mol/(m²·s); the same Newton run first stopped at
+// +2.298 V, then +2.824, either "steady"). Said, not refused: a passivated electrode is real, and a
+// page may want the arrested state (whose real open circuit, a corrosion potential, is the mixed
+// potential its residual currents set, which here are nothing). Far: FROZEN_RT from equilibrium
+// (e^10 of forward over backward; at rest the affinities are rounding's, ~1e-10 RT). A stretch
+// that cancels, a held voltage's supply matching the reaction it feeds, isn't frozen however slow.
+const FROZEN_RT = 10;
+function frozenReactions(model, state) {
+  const L = model.layout, D = model.facts, ns = D.stretches.lists.length, Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
+  const ws = workspace(model), acc = new Float64Array(2);
+  evaluate(model, state.u, state.uLo, Vhat, ws);
+  const sum = new Float64Array(ns), size = new Float64Array(ns);
+  for (const { channel: c, col } of D.columns) {
+    const r = rateOf(c, state.u, ws) * c.scale;
+    for (const [s, v] of col) if (s < ns) { sum[s] += v * r; size[s] += Math.abs(v * r); }
+  }
+  // (only a stretch nothing supplies freely: one a held level feeds through a terminal held at a
+  // voltage or behind R, or a bath, takes up whatever rate its reactions leave, so a slow reaction there
+  // is balanced however slow, a metal at a held voltage passing 1e-43 mol/(m²·s) of a throttled couple,
+  // the link's rounding, 3e-26, the larger; one fed only at a held current, I/F, or sealed, must make
+  // its own reactions cancel)
+  const kinds = model.drive(state.controls ?? {}).terminalKinds, free = new Uint8Array(ns);
+  for (const { channel: c, col } of D.columns) {
+    if (!c.readback.some(({ h }) => { const t = L.readbacks[h].terminal; return !(t >= 0) || kinds[t] !== 'I'; })) continue;
+    for (const [s] of col) if (s < ns) free[s] = 1;
+  }
+  const found = [];
+  for (const { channel: c, col } of D.columns) {
+    if (c.slot >= 0 || !c.law || !c.A) continue;
+    const A = affine(c.A, state.u, state.uLo, Vhat, acc);
+    if (!(Math.abs(A) >= FROZEN_RT)) continue;
+    const open = [...col].find(([s]) => s < ns && !free[s] && size[s] > 0 && !(Math.abs(sum[s]) <= OPTIONS.kirchhoffTol * size[s]));
+    if (!open) continue;
+    found.push({ c, A, rate: rateOf(c, state.u, ws) * c.scale, s: open[0] });
+  }
+  if (!found.length) return null;
+  found.sort((a, b) => Math.abs(b.A) - Math.abs(a.A));
+  const f = found[0], spec = model.spec, at = (x) => Number(x.toPrecision(3)).toExponential();
+  // (its equation where it is a face's reaction; the terminals held at a current that feed its stretch)
+  const m = /^bv(\d+)@(\d+)$/.exec(f.c.id), equation = m && spec.faces[+m[2]]?.reactions?.[+m[1]]?.equation;
+  const floats = model.terminals.filter((t, k) => kinds[k] === 'I' && D.columns.some(({ channel: c, col }) => col.has(f.s) && c.readback.some(({ h }) => L.readbacks[h].terminal === k))).map((t) => `'${t.name}'`);
+  return {
+    code: 'steady.frozen', where: named(spec, f.c.id), affinity: f.A, rate: f.rate,
+    message: `steady only to what the solve resolves: ${named(spec, f.c.id)}${equation ? ` (${equation})` : ''} sits ${Math.abs(f.A).toPrecision(3)} RT from equilibrium at a net rate of ${at(f.rate)} ${U(model).flux}${found.length > 1 ? ` (and ${found.length - 1} more reaction${found.length > 2 ? 's' : ''} so)` : ''} that nothing balances: the rates into ${named(spec, L.keys[D.stretches.lists[f.s][0]])} and its stretch add to ${at(sum[f.s])} of ${at(size[f.s])}, where a steady state cancels them. Its rate is throttled below what the solve resolves (its sites covered, or its rate constant): a frozen state, not the rest${floats.length ? `, and the voltage of ${floats.join(' and ')}, at a held current, is where the start left its charge, not one a reaction sets` : ''}. Solved from another start (held at the voltage of that reaction's equilibrium, then released) it may find the rest`,
+  };
+}
+
 export function steadyWarnings(model, out, { cold = false, controls = {} } = {}) {
   if (!out.ok) return [];
   const st = out.state, warnings = cautions(model, st.u, st.uLo, st.driveSample ?? model.driveSample(st.controls ?? {}));
+  const still = frozenReactions(model, st);
+  if (still) warnings.push(still);
   if (out.diagnostics?.unbounded) warnings.push({ code: 'solve.unbounded', message: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
   const held = cold ? chargedAtRest(model, controls) : [];
   if (held.length) warnings.push(coldCharge(held));
@@ -1848,7 +1905,21 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   // inventory must not fall back to its c0 because a warm start failed)
   // (a start the slice can't make is a reason, not a throw)
   const cold = (V, voltages) => ({ ...coldStart(model, V, { voltages }), ...(state && { targets: state.targets, time: state.time }) });
+  // (a cold answer that is frozen, a reaction far from equilibrium that nothing balances at a rate
+  // the solve can't resolve (frozenReactions), isn't the rest: once more from the start with each face
+  // plane balanced (start.js balancePlanes), kept where it converges to a state that isn't. A floating
+  // Pt in Fe³⁺/Fe²⁺ with Cl⁻ adsorbing went from its rest, −0.649 V, to +2.824 V under a full
+  // chloride layer, its plane started 1e11 times its tolerance off: the public oracle's N1. A warm
+  // solve's frozen answer stays, said: from a passivated state, that is where its transient stays)
   const attempt = (V, c, o) => {
+    const r = attemptCold(V, c, o);
+    if (!r.ok || !frozenReactions(model, r.state)) return r;
+    let again;
+    try { again = { ...coldStart(model, V, { planes: true }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; return r; }
+    const r2 = runNewton(model, again, c, o, { probeIslands });
+    return r2.ok && !frozenReactions(model, r2.state) ? { ...r2, diagnostics: { ...r2.diagnostics, balancedPlanes: true } } : r;
+  };
+  const attemptCold = (V, c, o) => {
     let start;
     try {
       start = cold(V);
