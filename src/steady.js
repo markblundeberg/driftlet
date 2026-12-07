@@ -1614,7 +1614,7 @@ function frozenReactions(model, state) {
   const m = /^bv(\d+)@(\d+)$/.exec(f.c.id), equation = m && spec.faces[+m[2]]?.reactions?.[+m[1]]?.equation;
   const floats = model.terminals.filter((t, k) => kinds[k] === 'I' && D.columns.some(({ channel: c, col }) => col.has(f.s) && c.readback.some(({ h }) => L.readbacks[h].terminal === k))).map((t) => `'${t.name}'`);
   return {
-    code: 'steady.frozen', where: named(spec, f.c.id), affinity: f.A, rate: f.rate,
+    code: 'solve.frozen', where: named(spec, f.c.id), affinity: f.A, rate: f.rate,
     message: `steady only to what the solve resolves: ${named(spec, f.c.id)}${equation ? ` (${equation})` : ''} sits ${Math.abs(f.A).toPrecision(3)} RT from equilibrium at a net rate of ${at(f.rate)} ${U(model).flux}${found.length > 1 ? ` (and ${found.length - 1} more reaction${found.length > 2 ? 's' : ''} so)` : ''} that nothing balances: the rates into ${named(spec, L.keys[D.stretches.lists[f.s][0]])} and its stretch add to ${at(sum[f.s])} of ${at(size[f.s])}, where a steady state cancels them. Its rate is throttled below what the solve resolves (its sites covered, or its rate constant): a frozen state, not the rest${floats.length ? `, and the voltage of ${floats.join(' and ')}, at a held current, is where the start left its charge, not one a reaction sets` : ''}. Solved from another start (held at the voltage of that reaction's equilibrium, then released) it may find the rest`,
   };
 }

@@ -1548,7 +1548,7 @@ law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at 
 a held current, to 0 (`cold.sealed`; a sealed stretch's amount is the c0 it gave, no news), a converged state with no error bound
 (`solve.unbounded`), a steady state frozen rather than at rest, a reaction 10 RT or more from
 equilibrium whose stretch nothing supplies freely and whose rates don't cancel, passing on the rows'
-floors alone (`steady.frozen`, steady.js frozenReactions), steps on errorScale 'change''s floor (`advance.change-floor`), a held current
+floors alone (`solve.frozen`, steady.js frozenReactions), steps on errorScale 'change''s floor (`advance.change-floor`), a held current
 past what an electrode's reaction can be supplied with, its reactant under 1% of its most at the
 reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the grid's
 limiting current where steady's ramp stalls, which moves with the grid, or `limitUnread: 'budget'` where a

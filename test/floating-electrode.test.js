@@ -7,7 +7,7 @@
 // at its bulk's φ (ψ = 0) beside a metal its floated voltage had set, the plane's row 1e11 times its
 // tolerance, and Newton carried the floating V up to a full chloride layer that throttles the couple to
 // 9e-44 mol/(m²·s), 135 RT from equilibrium (start.js balancePlanes). Such a frozen state is now said
-// (steady.js frozenReactions, 'steady.frozen'). Second routes: the closed form, and 2.0 held at the
+// (steady.js frozenReactions, 'solve.frozen'). Second routes: the closed form, and 2.0 held at the
 // couple's voltage then released.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -51,7 +51,7 @@ test('N1: a floating Pt in Fe³⁺/Fe²⁺ with Cl⁻ adsorbing solves cold to i
   assert.ok(later.ok && Math.abs(later.terminals.left.V - r.terminals.left.V) <= 1e-6, later.reason ?? `after 1e4 s: ${later.terminals.left.V} V`);
 });
 
-test('N1: a steady state that holds a reaction far from equilibrium because nothing resolves its rate is said frozen (steady.frozen); a held voltage, which supplies any rate, and the rest are not', () => {
+test('N1: a steady state that holds a reaction far from equilibrium because nothing resolves its rate is said frozen (solve.frozen); a held voltage, which supplies any rate, and the rest are not', () => {
   // the frozen state 1.x's start reached: the Pt held at +2.8243 V (a full chloride layer, its sites
   // 2.5e-59 bare), switched to I = 0 as it stands (a switch keeps a steady state's status, carry rule 5).
   // Held, the contact supplies whatever the throttled couple draws: steady, unsaid. Floating, nothing
@@ -64,7 +64,7 @@ test('N1: a steady state that holds a reaction far from equilibrium because noth
   const floating = dev.advance({ from: held, by: 0, I: { left: 0 } });
   assert.ok(floating.ok, floating.reason);
   const said = (r) => steadyWarnings(stateModel(root, r.state), { ok: true, state: r.state, diagnostics: {} });
-  const w = said(floating).find((x) => x.code === 'steady.frozen');
+  const w = said(floating).find((x) => x.code === 'solve.frozen');
   assert.ok(w, `unsaid: ${JSON.stringify(said(floating))}`);
   assert.ok(Math.abs(w.affinity) > 130 && Math.abs(w.affinity) < 140, `its affinity ${w.affinity} RT`);
   assert.ok(Math.abs(w.rate) < 1e-40, `its rate ${w.rate}`);

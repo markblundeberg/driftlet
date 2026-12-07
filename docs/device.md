@@ -1575,7 +1575,7 @@ Notes:
 - **Steady only to what the solve resolves.** Where a reaction sits far from equilibrium (10 RT or
   more) at a rate nothing balances, too small for the solve to see (its sites all covered, its rate
   constant tiny), and nothing supplies it freely (a metal at a held current, a sealed species), the
-  state is frozen, not at rest: it is returned with the warning `steady.frozen`, naming the reaction,
+  state is frozen, not at rest: it is returned with the warning `solve.frozen`, naming the reaction,
   its affinity and rate, and any floating terminal whose voltage is then the start's, not one a
   reaction sets. A held voltage supplies whatever such a reaction draws, and isn't warned of.
 
