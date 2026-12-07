@@ -187,15 +187,15 @@ the biased state (below). Each case is seeded from its family and index, so any 
 alone (`npm run stress2 -- semi 4`).
 
 At CI's 40 cases a family (bench2/stress.json, saved on 6 December on Node 24 and checked on Node
-22; the run takes about 4 minutes on two workers), 2,615 of 2,662 scenarios pass:
+22; the run takes about 4 minutes on two workers), 2,627 of 2,662 scenarios pass:
 
 | Family | Cold at 0 V | Cold at bias | Grid (1%) | Species reversed | Warm sweep | Behind R | Open circuit, current or back contact | Transient | Impedance | Drivers agree |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Semiconductor stacks | 40/40 | 40/40 | 37/40 | 40/40 | 40/40 | 120/120 | 11/11 | 40/40 | 29/29 | 80/80 |
 | MOS capacitors | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 120/120 | 40/40 | 40/40 | 40/40 | 80/80 |
-| Electrolyte cells | 40/40 | 40/40 | 39/40 | 40/40 | 40/40 | 124/128 | 8/8 | 40/40 | 30/30 | 88/88 |
+| Electrolyte cells | 40/40 | 40/40 | 39/40 | 40/40 | 40/40 | 128/128 | 8/8 | 40/40 | 30/30 | 88/88 |
 | Electrodes | 37/37 | 37/37 | 24/37 | 37/37 | 37/37 | 117/118 | 36/47 | 37/37 | 37/37 | 104/104 |
-| Reacting solutions | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 91/105 | 15/15 | 40/40 |  | 120/120 |
+| Reacting solutions | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 99/105 | 15/15 | 40/40 |  | 120/120 |
 | Liquid junctions | 40/40 |  |  |  |  |  |  | 40/40 |  | 80/80 |
 
 (A case whose open circuit fails goes no further, so a family can count under 40; impedance only
@@ -213,11 +213,13 @@ refusal that says why, or the grid check finding a result off by more than 1%:
   grids; the refusal names the face, the width it has and the width it needs), in 2 the layer
   reaches across the bulk left at a depleted edge.
 - **3 open circuits**: a Newton stall in three electrode devices.
-- **18 solves behind a resistance**: a Newton stall in 3 cells (13 at 1 and 1e3 times its own
-  resistance, 26 and 28 at 1e3), and 14 of the 15 loads to 0 V across a reacting solution's K⁺
-  electrode, whose open circuit is near −4.5 V (a lost-digits or singular linear solve at the cold
-  start, or a Newton stall), where the device held at that open circuit solves cold and so does the
-  open circuit itself: the cold start behind R from a source volts away.
+- **6 loads to 0 V behind a resistance**, of a reacting solution's K⁺ electrode whose open circuit
+  is near −4.5 V and through which no steady current can pass (its K⁺ blocked inside, or its
+  inventory sealed): at a steady state nothing drops across R, so its V is the source's, 4.5 V from
+  where it rests, and the refusal says so. Held there, the ideal-solution steady state puts K⁺Cl⁻
+  in the region behind the block near 1e39 mol/m³ ($`e^{\Delta V/2V_T}`$ of its open circuit's), which the
+  held device refuses too, or answers with `statistics.concentrated`. The 9 loads that pass current
+  solve, at the current the resistor allows.
 - **One ledger**: electrode 13 behind 1e3 times its resistance reports ok with its species' ledgers
   closing to 1.1e-4 of a current of 1e-10 A/m², under `check(r)`'s bar; its current is the one
   the device held at the same voltage passes, to 2e-11, and the same drive solved warm closes to
