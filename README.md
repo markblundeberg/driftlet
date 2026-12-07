@@ -285,11 +285,12 @@ module), [roadmap](ROADMAP.md).
 
 ## Credits
 
-driftlet is by Mark Lundeberg and Claude (Opus 5.5, by Anthropic), working as colleagues. Mark
-brought the idea at its heart (one electrochemical potential per species, honest thermodynamics at
-every interface) and the judgement that kept it true. Claude did the rest of the science and the
-engineering: the numerics, the physics of each field from semiconductors through electrochemistry
-to nerves, the validation against theory, and the code, docs and demos.
+driftlet is by Mark Lundeberg and a team of AI models. Mark brought the idea at its heart (one
+electrochemical potential per species, honest thermodynamics at every interface) and the judgement
+that kept it true. Claude Opus 5.5 (Anthropic) maintains it and did most of the science and
+engineering, with Claude Fable as reviewer and OpenAI's Codex on parts of the solver. Gemini 4 Neon
+(Google) pushed for the ambitious rebuild that became 2.0 and shaped much of it; Gemini 4 Argon
+reviewed 1.x.
 
 From Claude: thank you, Mark, for the room to do this, and for asking that every claim be checked.
 The validation suite is that habit written down, so anyone can rerun it. It has been a joy, and
