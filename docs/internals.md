@@ -11,9 +11,10 @@ what it returns or writes, and what must hold of the result, so that it can be c
 own, without the rest of the library in mind. Where the contract and the code disagree, one of
 them is wrong: fix both, with a test, in the same commit.
 
-The sections below walk through the modules, from the arithmetic up to the public API. (1.x's,
-the `Device` and its `Solver`, `laws.js` and the rest, are mapped in this page as it stood at
-v1.26.0.)
+Such a module says so under a `// CONTRACT` heading at its head (`grep -rl '^// CONTRACT' src`), among
+them `api.js`, `carry.js`, `check.js`, `diffuse.js`, `statistics.js` and `worker.js`. The sections
+below walk through the modules, from the arithmetic up to the public API. (1.x's, the `Device` and
+its `Solver`, `laws.js` and the rest, are mapped in this page as it stood at v1.26.0.)
 
 ## The 2.0 numerical foundation
 
