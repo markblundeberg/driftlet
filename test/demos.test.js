@@ -141,12 +141,7 @@ async function pageTheory(page, names) {
 // (demos/hbt.html runs on 2.0: its theory test is test2/demos-semis.test.js's)
 // (demos/mos.html and demos/saturation.html run on 2.0: their theory tests are in test2/demos-semis.test.js and test2/demos-cells.test.js)
 
-// The site's sitemap (sitemap.xml, served at marklundeberg.com/driftlet/) lists every demo page.
-test('the sitemap lists every demo page', () => {
-  const map = readFileSync(join(root, 'sitemap.xml'), 'utf8');
-  const listed = [...map.matchAll(/<loc>https:\/\/marklundeberg\.com\/driftlet\/demos\/([^<]*)<\/loc>/g)].map((m) => m[1] || 'index.html');
-  assert.deepEqual(listed.sort(), readdirSync(demos).filter((f) => f.endsWith('.html')).sort());
-});
+// (the sitemap's test is test2/demos.test.js's)
 
 // (demos/charging-starter.html runs on 2.0: its theory test is test2/demos-cells.test.js's)
 

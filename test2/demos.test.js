@@ -107,3 +107,10 @@ test("common2.js's level diagram and profiles draw a 2.0 result", async () => {
   }
 });
 
+
+// The site's sitemap (sitemap.xml, served at marklundeberg.com/driftlet/) lists every demo page.
+test('the sitemap lists every demo page', () => {
+  const map = readFileSync(join(root, 'sitemap.xml'), 'utf8');
+  const listed = [...map.matchAll(/<loc>https:\/\/marklundeberg\.com\/driftlet\/demos\/([^<]*)<\/loc>/g)].map((m) => m[1] || 'index.html');
+  assert.deepEqual(listed.sort(), readdirSync(demos).filter((f) => f.endsWith('.html')).sort());
+});
