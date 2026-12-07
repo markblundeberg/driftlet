@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-export function discoverTest2(root = repoRoot) {
+export function discoverTests(root = repoRoot) {
   const dir = join(root, 'test');
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
@@ -61,7 +61,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const sep = argv.indexOf('--');
   const own = sep >= 0 ? argv.slice(0, sep) : argv;
   const extra = sep >= 0 ? argv.slice(sep + 1) : [];
-  const files = discoverTest2();
+  const files = discoverTests();
   const weights = loadWeights();
   if (own[0] === '--list') {
     const { index, total } = parseSpec(own[1] ?? '1/1');

@@ -2,10 +2,10 @@
 // shards stay balanced and longest-first (tools/shard-test.js, used by CI's test matrix).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { discoverTest2, loadWeights, shardFiles } from '../tools/shard-test.js';
+import { discoverTests, loadWeights, shardFiles } from '../tools/shard-test.js';
 
 test('every test/*.test.js lands in exactly one shard for N = 1, 2, 4, 8', () => {
-  const files = discoverTest2();
+  const files = discoverTests();
   const weights = loadWeights();
   assert.ok(files.length >= 140, `expected >= 140 test files, got ${files.length}`);
   assert.ok(files.includes('test/shard-test.test.js'), 'includes itself');
@@ -27,7 +27,7 @@ test('every test/*.test.js lands in exactly one shard for N = 1, 2, 4, 8', () =>
 });
 
 test('a file absent from test/weights.json weighs the mean of known weights, and 4 shards stay balanced', () => {
-  const files = discoverTest2();
+  const files = discoverTests();
   const weights = loadWeights();
   const extra = 'test/__unlisted_hypothetical__.test.js';
   const { shards, totals, mean, weightOf } = shardFiles([...files, extra], 4, weights);
