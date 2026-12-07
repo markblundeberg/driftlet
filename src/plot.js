@@ -182,6 +182,8 @@ function lengthUnit(L) {
   return { scale: 1e9, name: 'nm' };
 }
 
+// The dark rule matches inside a page (its :root's data-theme wins) and on the SVG's own, as a
+// standalone file or an <img> (GitHub's README), where the svg is the :root.
 const style = (id) => {
   const vars = (mode) => ROLES.flatMap((role) => THEME[mode][role].map((c, k) => `--driftlet-${role}${role === 'electron' ? '' : `-${k + 1}`}:${c};`)).join('');
   const light = `${vars('light')}--driftlet-ink:#0b0b0b;--driftlet-muted:${MUTED.light};--driftlet-grid:#e4e3df;--driftlet-band:#f1f0ec;--driftlet-face:#a8a7a1`;
@@ -189,7 +191,7 @@ const style = (id) => {
   return (
     `<style>` +
     `:where(#${id}){${light}}` +
-    `@media (prefers-color-scheme: dark){:where(:root:not([data-theme="light"]) #${id}){${dark}}}` +
+    `@media (prefers-color-scheme: dark){:where(:root:not([data-theme="light"]) #${id},#${id}:root){${dark}}}` +
     `:where(:root[data-theme="dark"] #${id}){${dark}}` +
     `</style>`
   );

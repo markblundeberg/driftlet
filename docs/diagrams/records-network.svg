@@ -6,7 +6,7 @@
     --electron:#3a74b4; --cation:#d1362f; --neutral:#11968a; --phi:#5a4bc6; --rxn:#c8650f;
   }
   @media (prefers-color-scheme: dark){
-    :where(:root:not([data-theme="light"]) #driftlet-diagram-records){
+    :where(:root:not([data-theme="light"]) #driftlet-diagram-records, #driftlet-diagram-records:root){
       --bg:#181817; --card:#222220; --band:#242422; --face-bg:#2a2722;
       --ink:#f2f2ee; --muted:#b8b7ad; --grid:#3c3c38; --face:#6b6a64;
       --electron:#5b95d6; --cation:#e8584f; --neutral:#219c8f; --phi:#8b7ff0; --rxn:#d0772a;
@@ -197,7 +197,7 @@
 <rect x="357" y="162" width="74" height="42" rx="4" fill="var(--card)" stroke="var(--rxn)" stroke-width="1.6"/>
 <text x="394" y="176" text-anchor="middle" class="mono" font-size="8.8" font-weight="600" fill="var(--rxn)">reaction</text>
 <text x="394" y="188" text-anchor="middle" font-size="8.2" fill="var(--muted)">r(A), A = −Σν·μ̄</text>
-<text x="394" y="199" text-anchor="middle" font-size="8" fill="var(--rxn)">μ̄₀ ⇌ μ̄₊ + μ̄₋</text>
+<text x="394" y="199" text-anchor="middle" font-size="8" fill="var(--rxn)">= μ̄₀ − μ̄₊ − μ̄₋</text>
 
 <!-- ============ UNKNOWN 0-JUNCTION NODES (drawn crisp on top) ============ -->
 <g fill="var(--card)" stroke-width="2">
@@ -225,22 +225,24 @@
   <circle cx="462" cy="298" r="5" stroke="var(--electron)"/>
 </g>
 
-<!-- ============ LEGEND STRIP (all 5 record kinds) ============ -->
+<!-- ============ LEGEND STRIP (all 5 record kinds): ink, told apart by shape; colour is the rail ============ -->
 <line x1="16" y1="344" x2="684" y2="344" stroke="var(--grid)" stroke-width="1"/>
 <g transform="translate(18, 366)" font-size="9.6" fill="var(--muted)">
   <circle cx="6" cy="-3" r="4.5" fill="var(--card)" stroke="var(--ink)" stroke-width="1.8"/>
   <text x="16" y="0"><tspan font-weight="600" fill="var(--ink)">unknown</tspan> (μ̄, φ)</text>
 
-  <rect x="114" y="-8.5" width="16" height="11" rx="2.5" fill="var(--card)" stroke="var(--rxn)" stroke-width="1.5"/>
+  <rect x="114" y="-8.5" width="16" height="11" rx="2.5" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
   <text x="136" y="0"><tspan font-weight="600" fill="var(--ink)">channel</tspan> (r·A ≥ 0, or driven)</text>
 
-  <rect x="268" y="-8.5" width="16" height="11" rx="2.5" fill="var(--card)" stroke="var(--cation)" stroke-width="1.5"/>
-  <text x="290" y="0"><tspan font-weight="600" fill="var(--ink)">store</tspan> (amount + zF)</text>
+  <rect x="276" y="-8.5" width="16" height="11" rx="2.5" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
+  <text x="284" y="-0.4" text-anchor="middle" class="mono" font-size="7.5" font-weight="700" fill="var(--ink)">S</text>
+  <text x="298" y="0"><tspan font-weight="600" fill="var(--ink)">store</tspan> (amount + zF)</text>
 
-  <rect x="414" y="-8.5" width="16" height="11" rx="3" fill="var(--card)" stroke="var(--electron)" stroke-width="1.5"/>
-  <text x="436" y="0"><tspan font-weight="600" fill="var(--ink)">hold</tspan> (drive + readback)</text>
+  <rect x="422" y="-8.5" width="16" height="11" rx="3" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
+  <text x="430" y="-0.4" text-anchor="middle" class="mono" font-size="7.5" font-weight="700" fill="var(--ink)">V</text>
+  <text x="444" y="0"><tspan font-weight="600" fill="var(--ink)">hold</tspan> (drive + readback)</text>
 
-  <rect x="572" y="-8.5" width="18" height="11" rx="5.5" fill="var(--card)" stroke="var(--neutral)" stroke-width="1.5"/>
-  <text x="596" y="0"><tspan font-weight="600" fill="var(--ink)">tie</tspan> (ideal link)</text>
+  <rect x="580" y="-8.5" width="18" height="11" rx="5.5" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
+  <text x="604" y="0"><tspan font-weight="600" fill="var(--ink)">tie</tspan> (ideal link)</text>
 </g>
 </svg>
