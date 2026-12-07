@@ -105,14 +105,17 @@
 // (dcReach: its dc current charges a closed region, 0 in any state; its readings must sit within
 // ten times their round-off of 0, or it is refused as a misread structure), and at any ω from a
 // reading with no terms at all (nothing charged reaches the terminal) or from a response that is
-// exactly zero (a terminal whose voltage nothing reads); anywhere else it is underflow, refused.
+// exactly zero (a terminal whose voltage nothing reads); and at any ω at a terminal held at a current
+// other than the one driven (its row holds δI = 0: a reference electrode's open circuit; its readings
+// must sit within ten times their round-off of 0, as dcReach's); anywhere else it is underflow, refused.
 // At DC an entry no dc path carries, between terminals that each share their conduction with
 // another, is the field's alone (across a blocking face, a capacitor): 0 at an equilibrium but not
 // by structure, so where it is the state's rounding it is refused naming that. An ω > 0 whose product with the device's
 // smallest storage coefficient is below 2^-1022/ε (~1e-292) is refused: products there lose their
 // digits to the subnormal range (1e-315 rad/s read the salt cell's C·ω 30% off). A Z = 1/Y beyond
 // the double range is refused too (Y is kept). Otherwise points[q] says why, and its Y, Z, currents
-// and readbacks are NaN: never a silent number.
+// and readbacks are NaN: never a silent number. The call is then not ok, its reason the first refused
+// point's, with how many were.
 //
 // What ok doesn't promise. It is the current to currentTol (1e-6) of |I|, in |I|'s scale: a part of
 // Z far smaller than |Z| (the loss of a nearly ideal capacitor, Re Z at 1e-13 of |Z|) carries no
@@ -781,10 +784,19 @@ function impedanceRun(model, state, options = {}) {
           why = `the current at ${at} (terminal ${model.terminals[a].name}, driven at ${model.terminals[b].name}) is 0 by structure (no dc path joins ${model.terminals[a].name} to another terminal), but ${readings[best].at} reads ${re.toExponential(4)} + ${im.toExponential(4)}i A/(V·m²), beyond ten times its round-off ${res.toExponential(2)}`;
           break;
         }
-        if (dcZero) { re = 0; im = 0; }
+        // A terminal held at a current, not the one driven, carries δI = 0 by its own row, at every ω: an
+        // open circuit at AC, a reference electrode's (its V moving). Its readings hold δx's error, which must
+        // be within ten times its round-off of 0, as dcZero's. (Read as any other, its exact 0 was refused as
+        // underflow, and so was every impedance beside a reference port: the oracle's F5.)
+        const heldZero = a !== b && kinds[a] === 'I';
+        if (heldZero && !(size <= 10 * res)) {
+          why = `the current at ${at} (terminal ${model.terminals[a].name}, held at a current) is 0 by its own row, but ${readings[best].at} reads ${re.toExponential(4)} + ${im.toExponential(4)}i A/(V·m²) driven at ${model.terminals[b].name}, beyond ten times its round-off ${res.toExponential(2)}`;
+          break;
+        }
+        if (dcZero || heldZero) { re = 0; im = 0; }
         // (at DC a reading with no conduction terms, a blocking terminal's iω·δQ, is exactly 0 by its
         // structure, whatever δx: the other readings' disagreement is then δx's error, not the current's)
-        const structural = dcZero || (sAbs === 0 && conductionFree[best] && !noTerms[best]);
+        const structural = dcZero || heldZero || (sAbs === 0 && conductionFree[best] && !noTerms[best]);
         for (let r = 0; r < nr && !structural; r++) {
           const R = readings[r];
           if (r === best || !(R.terminal === a || (ends && R.of === a))) continue;
@@ -805,7 +817,7 @@ function impedanceRun(model, state, options = {}) {
         if (why) break;
         // an exact zero is an answer only at DC (a blocking port's readback is iω·δQ alone) or from a
         // reading with no terms at all (nothing charged reaches the terminal); elsewhere it is underflow
-        const exactZero = dcZero || (res === 0 && size === 0 && (sAbs === 0 || noTerms[best] || silent));
+        const exactZero = dcZero || heldZero || (res === 0 && size === 0 && (sAbs === 0 || noTerms[best] || silent));
         if (!(res <= opts.currentTol * size && size > 0) && !exactZero) {
           // (at DC between terminals no dc path joins, the field alone couples them: across a blocking
           // face or a capacitor, a change of φ that moves a current only off equilibrium, through rates
@@ -888,6 +900,10 @@ function impedanceRun(model, state, options = {}) {
     }
   }
   const out = { ok: points.every((p) => p.ok), omega, terminals: driven.map((t) => model.terminals[t].name), Y, currents, points, diagnostics };
+  // (why, where a point failed: the first's reason, and how many; without it the public result said only
+  // "impedance: refused")
+  const failed = points.filter((p) => !p.ok);
+  if (failed.length) out.reason = `impedance: ${failed.length === 1 ? (m > 1 ? `1 of ${m} frequencies refused: ` : '') : `${failed.length} of ${m} frequencies refused, the first: `}${failed[0].reason}`;
   if (Z) out.Z = Z;
   if (rateRe) out.s = { re: rateRe, im: omega };
   return out;

@@ -1675,9 +1675,12 @@ state given, $`Z = \delta V/\delta I`$ at one terminal, with I into the device.
 
 Notes:
 
-- **The other terminals keep their drives**: held ones at AC ground, driven ones open. A
+- **The other terminals keep their drives**: held ones at AC ground, driven ones open (a
+  reference electrode, a port held at `I: 0`, is open: its $`\delta I = 0`$, its V moving). A
   terminal held at a voltage where every other holds a current is refused (its Y is zero by
   Kirchhoff): measure at a driven one.
+- **A refused frequency refuses the call**: `ok` is false, and `reason` says how many were
+  refused and why the first was.
 - **A terminal driven by a current is measured about the state its drive holds**:
   `dev.impedance({ from: dev.solve({ from, I: { right: 0 } }), f })` is the open-circuit
   impedance. Behind a resistance, `Y` is per volt of the source: the resistance is in series.
