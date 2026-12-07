@@ -4,7 +4,10 @@
 // (the declarations themselves checked too, skipLibCheck off), then runs usage() on the real modules,
 // where every key a result carries must be declared and every key declared required must be there
 // (usage.js says how). And usage() reads every export of 'driftlet', 'driftlet/kit' and
-// 'driftlet/plot', so a new export lands with its type checked.
+// 'driftlet/plot', and workerUsage() every export of 'driftlet/worker' (in a Node worker), so a new
+// export lands with its type checked. optionKeys() holds every options object's type to the list
+// its helper or verb refuses an unknown option with, and variants() compiles every variant a
+// definition's union types offer, each written with only the keys its type requires.
 //
 // tsc comes from npx (typescript@5, as the types script and CI take it); where it can't be had (no
 // network and no npx cache) the test says so and skips, and CI runs it.
@@ -18,8 +21,10 @@ import { fileURLToPath } from 'node:url';
 import * as driftlet from '../src/index.js';
 import * as kit from '../src/kit.js';
 import * as plot from '../src/plot.js';
+import * as worker from '../src/worker.js';
+import { nodeWorker } from './worker-fixtures.js';
 import { DEFINITION_KEYS } from '../src/api-definition.js';
-import { usage, definitionKeys } from './types/usage.js';
+import { usage, definitionKeys, optionKeys, variants, workerUsage } from './types/usage.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -43,7 +48,7 @@ test('the declarations compile a typed use of every verb\'s result and every kit
     writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({
       compilerOptions: {
         strict: true, noEmit: true, allowJs: true, checkJs: true, skipLibCheck: false, target: 'es2022', module: 'nodenext', moduleResolution: 'nodenext', types: [],
-        paths: { driftlet: ['./decl/index.d.ts'], 'driftlet/kit': ['./decl/kit.d.ts'], 'driftlet/plot': ['./decl/plot.d.ts'] },
+        paths: { driftlet: ['./decl/index.d.ts'], 'driftlet/kit': ['./decl/kit.d.ts'], 'driftlet/plot': ['./decl/plot.d.ts'], 'driftlet/worker': ['./decl/worker.d.ts'] },
       },
       files: ['usage.js'],
     }));
@@ -66,4 +71,20 @@ test('the declarations hold on real results: each key a result carries is declar
 
 test('the definition\'s types take the keys compile takes, level by level, and each key they require compile requires', () => {
   definitionKeys(DEFINITION_KEYS, { driftlet, kit });
+});
+
+test('every options object\'s type lists the options its helper or verb takes, and requires what it requires', () => {
+  optionKeys({ driftlet, kit, plot });
+});
+
+test('every variant a definition\'s union types offer compiles, written with only the keys its type requires, and each of those is needed', () => {
+  variants({ driftlet, kit });
+});
+
+test('driftlet/worker: a WorkerDevice reads and runs as its declarations say, release() included, and every export is used', async () => {
+  const used = new Set();
+  const watched = new Proxy(worker, { get(target, key) { if (typeof key === 'string') used.add(key); return target[key]; } });
+  await workerUsage({ worker: watched, kit }, nodeWorker);
+  const missed = Object.keys(worker).filter((k) => !used.has(k));
+  assert.deepEqual(missed, [], `test/types/usage.js doesn't use ${missed.join(', ')} of driftlet/worker: give each a typed use there (or keep it out of the entry)`);
 });

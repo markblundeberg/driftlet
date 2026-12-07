@@ -17,6 +17,15 @@ export { ELEMENTARY_CHARGE, AVOGADRO, BOLTZMANN, FARADAY, GAS_CONSTANT, EPS0 } f
 /** @typedef {import('./types.js').ContactDef} ContactDef */
 /** @typedef {import('./types.js').PortDef} PortDef */
 /** @typedef {import('./types.js').BathDef} BathDef */
+/** @typedef {import('./types.js').PortBathDef} PortBathDef */
+/** @typedef {import('./types.js').MaterialSpeciesDef} MaterialSpeciesDef */
+/** @typedef {import('./types.js').StatisticsDef} StatisticsDef */
+/** @typedef {import('./types.js').ContactLink} ContactLink */
+/** @typedef {import('./types.js').FaceLink} FaceLink */
+/** @typedef {import('./types.js').GateRate} GateRate */
+/** @typedef {import('./types.js').Capacitance} Capacitance */
+/** @typedef {import('./types.js').ZeroCharge} ZeroCharge */
+/** @typedef {import('./types.js').Numerics} Numerics */
 /** @typedef {import('./types.js').BulkReactionDef} BulkReactionDef */
 /** @typedef {import('./types.js').FaceReactionDef} FaceReactionDef */
 /** @typedef {import('./types.js').LightDef} LightDef */

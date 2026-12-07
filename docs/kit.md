@@ -276,7 +276,7 @@ a copy (spread, cloned or posted) no longer knows its device, and is refused.
 
 An electrode's surface (a face's or a port's) is held too by default. With
 `{ surface: 'equilibrium' }` its coverages are re-equilibrated at each V instead: the steady-state
-curve, where a passive film's active–passive peak shows (`curve.bare` and `curve.coverage` give the
+curve, where a passive film's active–passive peak shows (`curve.bare` and `curve.theta` give the
 bare fraction and each species' coverage along it). Each reaction with surface species is at
 equilibrium there, as far as they're independent (where two would set one species, the faster
 does: the one with the larger exchange rate, with the surface as the result has it), and what they
@@ -730,7 +730,9 @@ profile; `unit` says which):
   segment between two nodes, and its power is split between their boxes as a uniform conductor's
   would be at a constant current: half each in planar geometry, by each half's $`\int dx/A`$ in a
   curved one. What a face or a contact dissipates has no width, so it's a sheet at its x
-  (`sheets`, `{ x, power, label, place }` with its part's fields). So
+  (`sheets`, `{ x, power, label, place }` with its part's fields, `place` its `byPlace` entry's
+  `label`; each `byPlace` entry says what its place is, `at`: `'region'`, `'interface'`, `'contact'` or
+  `'port'`, as each `byMechanism` entry does). So
   $`\sum \mathtt{density}\cdot\mathtt{volume} + \sum \mathtt{sheets} = \mathtt{total}`$, and so do
   the parts, to round-off.
 
@@ -838,7 +840,9 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   `close()` stops the worker, and every promise still owed resolves failed, as does any call after
   it. A device an edit replaced is released in the worker at once (`live.device` is the current
   one; an old one's calls reject), so a slider holds one device's worth there, as on the page. Without `live`, `compileInWorker(def)` in `driftlet/worker` is the same device as
-  `compile(def)`'s with each verb a promise, and its results take every helper here.
+  `compile(def)`'s with each verb a promise, and its results take every helper here; a page that
+  edits it as a slider moves frees each replaced device with `old.release()` (its calls then reject),
+  as `live` does.
 
 ```js
 import { units } from 'driftlet';
@@ -964,8 +968,9 @@ then 1.2 → 0 → 1.2 V at seven rates from 1 mV/s to 1 kV/s, with bulk SRH (`f
 within 6e-4 in `hi`, 0.2 W/m² in `Pmax`, 1 mV in `Voc`, and the whole loop to 0.02 mA/cm² where the
 curve is gentle and 0.5 mV where it is steep (about twice what it measures).
 
-**`hysteresis(trace, turn, { terminal })`** reads the same figures from a run's trace: `r.trace` of an
-advance with `record`, or one gathered across calls in the same shape. `terminal` is the driven one,
+**`hysteresis(trace, { turn, terminal })`** reads the same figures from a run's trace: `r.trace` of an
+advance with `record`, or one gathered across calls in the same shape. Either option may be left
+out, and a number in their place is the turn (`hysteresis(trace, turn)`, as 1.x wrote it). `terminal` is the driven one,
 by default the terminal whose V moves; the cell's voltage is its V less the other terminal's, and the
 current out is −`current` (a trace's current is into the device), so power out V·I is positive where
 the cell generates, whichever end is driven. Driven from its negative terminal, the cell generates

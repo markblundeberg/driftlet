@@ -495,7 +495,9 @@ solve](internals.md#steady-solve-on-the-slice)):
    reaches a junction whose conductance at rest is under the rows' rounding (a silicon diode at 150 K,
    $`J_s \sim 10^{-27}`$ A/m²), where the held current's equations can't move its voltage. At a held
    current of 0 where that rest is an equilibrium (every reaction and flux at zero affinity, nothing
-   driven), the rest is the answer: an equilibrium carries no current.
+   driven), the rest is the answer: an equilibrium carries no current. The result says which:
+   `diagnostics.march` (`{ terminal, steps, runs, crossed }`, the voltage where it crossed) or
+   `diagnostics.equilibrium` (`{ terminal, V }`, the rest's voltage).
 
 Each stage ends in the same Newton and the same identities; none returns a state at another drive or
 of another device. A `budgetMs` stops the policy at an iteration after its first Newton round, with
