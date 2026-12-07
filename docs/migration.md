@@ -15,13 +15,13 @@ those are change 5, so read it even if your script runs.
 runs on 2.0; a number after `// =>` is what that line prints. Each block starts with the setup
 block of its version above it (the device and the imports). A message quoted as
 `CallError: …` is the one 2.0 throws at the 1.x spelling, verbatim up to the `…`. All of it runs in
-test/api-migration.test.js: the 2.0 blocks against 2.0, the 1.x blocks against 1.26 while it is in
-the tree, and each quoted message against what 2.0 throws.
+test/api-migration.test.js: the 2.0 blocks against 2.x, and each quoted message against what 2.x
+throws. The 1.x blocks stand as 1.26.0 printed them (they ran against it until 2.0 replaced it in
+the tree).
 
-**Status words**, in the tables: **2.0.0, not yet** means a 1.x feature planned for the 2.0.0
-release and not built yet (2.0 refuses it by name meanwhile, and its row changes when it lands);
-**2.x** means planned after 2.0.0 (an entry in ROADMAP.md); **dropped** means 2.0 won't carry it,
-with the reason and what to write instead.
+**Status words**, in the tables: **not built** means a 1.x feature 2.x doesn't have yet: it is
+refused by name meanwhile, and its row changes when it lands (where ROADMAP.md's Next has it, the
+row says so); **dropped** means 2.x won't carry it, with the reason and what to write instead.
 
 ---
 
@@ -357,7 +357,7 @@ settled near full (x̄ 0.62 to 0.98), and 2.0's is symmetric about half full.
 | stability `kBar`, `debug`; results `drift`, `deflated`, `rejectedSpurious`, `residual` | `modes: [{ re, im, error }]`, `window`, `diagnostics` | dropped (internals) |
 | branch `maxSteps` (1.x returned the trace's points so far) | `budgetMs` stops a trace partway with its points (`ok: true, done: false`), or a nearer `to`. `numerics: { maxSteps }` caps the trace's steps and refuses past them (`maxSteps (N) reached at … V`) | `CallError: branch: branch has no maxSteps in 2.0: 1.x's returned the trace's points so far; 2.0 stops a trace partway by budgetMs …` |
 | branch `budgetMs` | the same: spent → `ok: true, done: false`, its points so far (each with its state), warning `branch.budget`; continue from the last point along the same parameter, `branch({ from: br, terminal, to, budgetMs })`, which picks up the trace's tangent and step (a chain retraces the uninterrupted trace's points) | — |
-| branch `voltageBound` | — | **2.x**; meets `"… is not an option"` meanwhile |
+| branch `voltageBound` | — | **not built**; meets `"… is not an option"` meanwhile |
 | branch `stability` | the same: `stability: false` traces the curve with no marks and no Hopf points (a three-terminal BJT's base from 0.6 to 0.7 V, 24 points either way: 136–212 ms against 1.24–1.89 s marked, about 9×); `true`, each point marked, by default | — |
 | branch `solutions` | each point carries its state: `br.points[k].state` | dropped; meets `"… is not an option"` |
 | branch events `'fold'`, `'hopf'` | the same | — |
@@ -379,7 +379,7 @@ settled near full (x̄ 0.62 to 0.98), and 2.0's is symmetric about half full.
 | `species` | the same, `[{ name, z }]` in the definition's order, on every result | — |
 | `charge`, `conservation` | `amounts`, what the device conserves at its drive, each `{ label, amount, closed }` (`label` in the definition's words, `amount` mol/m², `closed` false where a held current moves it; a trap's per-node states summed by region) | `ResultError: r.conservation became r.amounts in 2.0 (what the device conserves, each { label, amount, closed }; 1.x's drift ledger is not kept: compare r.amounts between two results, or check(r)'s conservation)` |
 | `flux[name]`, along x | the same: each segment's flux toward +x, a total through the cross-section (mol/(m²·s) planar), a face's segment its links' and ties' | — |
-| `D[name]`, per node | the definition's `D` | **2.x**: `ResultError: r.D[name] (1.x: each node's diffusivity) is not in 2.0.0 (2.x)…` |
+| `D[name]`, per node | the definition's `D` | **not built**: `ResultError: r.D[name] (1.x: each node's diffusivity) is not in 2.0.0 (2.x)…` |
 | `muStd[name]` | the same: μ° + zFφ (J/mol), μ° alone for a neutral species | — |
 | `interfaces[f]`, by index | `interfaces['A\|B']`, by the regions' names | — |
 | `interfaces[f].{ D, N }` | `interfaces['A\|B'].{ displacement, flux }`, per m² of the face: a membrane's displacement too, and a conductance's or permeability's flux | — |
@@ -423,23 +423,23 @@ settled near full (x̄ 0.62 to 0.98), and 2.0's is symmetric about half full.
 | a bath that seals a charged species (`sealed`) beside ε > 0 | `{ ...bath(c, { … }), phi: 'uncharged' }` (the solution continuing past the contact), or the species at a trace in `c`; where what it leaves out is immobile (binding sites, a trap's states), a plate at its neutral end's alignment, `{ ...bath(c, { … }), phi: { type: 'pinned', zeroCharge: 'neutral' } }` | `DefinitionError: contacts.left.bath: it seals 'K+', a charged species of 'cell' (ε > 0), so the bath's neutral end…` |
 | a face's `phi: 'neutral'` (a Donnan face) | `phi: 'uncharged'`, or `planes: []`; still the default between two strictly neutral (ε = 0) sides and beside a φ-free one | `DefinitionError: interfaces["a\|b"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the default)` |
 | a rate link across a Donnan face (`{ type: 'permeability', P }`, `{ type: 'conductance', G }` at a `phi: 'neutral'` face between two solutions: a barrier every ion crosses, Frankenhaeuser–Hodgkin's periaxonal space) | the same, at `phi: 'uncharged'`: GHK's flux (or $`G\,(V_{i,L} - V_{i,R})`$) through the face's free jump, each side's φ its own; with no tie across it the jump is the zero-current one, with an equilibrium link beside it the tied species' partition of the amounts at each instant. Gated links stay a membrane's (`capacitance`) | — |
-| a reaction across a Donnan face (between two solutions, neither a conductor) | — | **2.x**: `DefinitionError: interfaces["a\|b"].reactions: a reaction across a Donnan face (phi: 'uncharged') is not built yet; across a pinned face (an alignment, dipole or step) it is` |
-| a face between two conductors (1.x's `phi: 'neutral'` there) | — | **2.x**: `DefinitionError: interfaces["Pt\|Au"]: a face between two conductors (phi: 'uncharged') is planned, not built` |
+| a reaction across a Donnan face (between two solutions, neither a conductor) | — | **not built**: `DefinitionError: interfaces["a\|b"].reactions: a reaction across a Donnan face (phi: 'uncharged') is not built yet; across a pinned face (an alignment, dipole or step) it is` |
+| a face between two conductors (1.x's `phi: 'neutral'` there) | — | **not built**: `DefinitionError: interfaces["Pt\|Au"]: a face between two conductors (phi: 'uncharged') is planned, not built` |
 | a metal region against a semiconductor (1.x passed the metal's e⁻ across the face, into the semiconductor's) | a contact on the semiconductor's end, `ohmic({ carriers, V })` or a Schottky barrier (a pinned `phi` with its carriers at their emission velocities); a metal region there blocks the e⁻, written `species: { 'e-': 'blocked' }` (a gate, an insulator's capacitance) | `DefinitionError: interfaces["Au\|Si"].species: 'Au' is a conductor whose carrier e- is also a species of 'Si', and nothing crosses a conductor's face but by a reaction, so this face blocks it: say so, species: { 'e-': 'blocked' }…` |
 | a metal's face with `phi: 'neutral'` (1.x's bare face, its default beside a strictly neutral electrolyte) | `phi: 'uncharged'`: no double layer, no charge on the face and no displacement through it, V_F − φ at the edge free, its reactions carrying the whole current (Nernst exact at rest, no charging current, no C_dl in its impedance); at least one reaction (with none the metal is disconnected, refused), and no `capacitance`, `diffuse`, `inner` or `surface` beside it. Never the default: an omitted `phi` beside a metal is refused, naming it and a double layer, `capacitance: { C, zeroCharge }` (1.x defaulted to the bare face beside ε = 0, and asked beside ε > 0) | `DefinitionError: interfaces["Pt\|water"].phi: 'neutral' became 'uncharged' in 2.0 (beside a metal, 1.x's bare face: no double layer, no charge on it and no displacement through it, its reactions carrying the whole current)` |
 | a face's `sheetCharge` | the same (C/m²): at a pinned face on its plane (in the general form, its plane's `fixedCharge`), at a membrane on its right plate, at that side's plane, as 1.x's; a metal's face holds its own charge, so it is refused there, as in 1.x | — |
-| a face's `surface` (a tethered couple, Langmuir adsorbates, `bare`) | the same, at a face beside a conductor with a double layer (`capacitance: { C, zeroCharge }`; on an uncharged face, planned), its reactions Butler–Volmer or Marcus–Hush–Chidsey and drawn across an analytic layer as the face's others are. A chemical step on the sites (Tafel's `2 Hads = H2`) takes no `alpha`, as at a port (1.x took one). 1.x's warning of a surface covered to a bare fraction under 1e-10 is gone: θ₀ keeps its digits | — |
+| a face's `surface` (a tethered couple, Langmuir adsorbates, `bare`) | the same, at a face beside a conductor with a double layer (`capacitance: { C, zeroCharge }`; on an uncharged face, not built), its reactions Butler–Volmer or Marcus–Hush–Chidsey and drawn across an analytic layer as the face's others are. A chemical step on the sites (Tafel's `2 Hads = H2`) takes no `alpha`, as at a port (1.x took one). 1.x's warning of a surface covered to a bare fraction under 1e-10 is gone: θ₀ keeps its digits | — |
 | face gates (rates read in φ_R − φ_L) | `gates` with `gating: { inside, voltage }` | `DefinitionError: interfaces["out\|in"].gating: gates read the membrane's voltage, inside less outside: give gating: { inside: 'in' or 'out', voltage: 'bath-to-bath' (the rates' fit, Hodgkin and Huxley's) or 'membrane' }` |
 | `conductance`, `permeability` links at a pinned face | the same, ungated (a pinned face's drop is its dipole, fixed: gates are a membrane's, a capacitive face's) | `DefinitionError: interfaces["n\|p"].species.e-.gates: a pinned face's drop is its dipole, fixed, so a gate there never moves…` |
 | a face reaction at a non-conductor face, `(left)`/`(right)` labels (ion transfer, a pump) | the same; a label may also be the side's region's name, `'Li+(cathode)'` | — (a species on both sides needs its link given, as in 1.x) |
 | a face reaction by sides, `{ left: { 'Li+': -1 }, right: { 'Li+': 1 }, k0 }` | an equation (or `nu`) with labels, `'Li+(left) = Li+(right)'` | `DefinitionError: interfaces["n\|p"].reactions[0].left: 1.x's { left, right } spelling is an equation (or nu) in 2.0, …` |
-| interface SRH, `srh: { vn, vp, n1 }` at a face; exciton splitting | the same, at a pinned face (its $`p_1 = n p\,e^{-a}/n_1`$ as 1.x's, the face's dipole in it) | — (at a capacitive face, whose drop would move p₁: **2.x**) |
+| interface SRH, `srh: { vn, vp, n1 }` at a face; exciton splitting | the same, at a pinned face (its $`p_1 = n p\,e^{-a}/n_1`$ as 1.x's, the face's dipole in it) | — (at a capacitive face, whose drop would move p₁: **not built**) |
 | a face or port reaction's `lambda` (Marcus–Hush–Chidsey) | the same | — |
 | a reaction's `vmax`, `K` (saturating kinetics) | `saturating: { vmax, K, vmaxReverse }`, a reversible two-state law, its `K` refit (below); at a face, a membrane, an electrode's face (its layer resolved) and a port | `DefinitionError: interfaces["Pt\|water"].reactions[0].vmax: 1.x's vmax and K became saturating: { vmax, K, vmaxReverse } in 2.0, a reversible two-state law (Haldane's), bounded on reverse drive (at −vmaxReverse) where 1.x's grew without bound…` |
 | a reaction's `fixed` participants (`'Ag(s)'`, H₂O, H₂, ATP) in `bulkReactions`, at a face, at a port | the same | — |
 | `fixed: { photon: μ }` generating from a photon reservoir | the same (a reversible chemostat at μ, as 1.x's); for light as a constant rate, `light: { name: { material, rate } }` | — |
 | (new) a zero charge against a couple with a solid | `zeroCharge: { E, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: μ, Ag: 0 }, at: { 'Cl-': c } } }` | — |
-| a bulk reaction's `kf` as a profile | — | **2.x** |
+| a bulk reaction's `kf` as a profile | — | **not built** |
 | a contact's `bath: { c }` with no reference | `bath: { c, reference }`; `reference: 'phi'` where it is exact (every bath an ideal solution of one material, each read so: kit.md) | `DefinitionError: contacts.left.bath.reference: give the bath's reference…` |
 | a contact's `bath` of another material than its end's (a Donnan step there) | the same, `bath(c, { reference, material, V })` (a reference, as every bath) | — |
 | a contact's `bath` under a statistics model | `bath(c, { reference, V })` includes the bath material's excess chemical potentials at `c`, also with `material` at a Donnan step | use a species or kit electrode as the reference, since `reference: 'phi'` is reserved for ideal baths |
@@ -447,13 +447,13 @@ settled near full (x̄ 0.62 to 0.98), and 2.0's is symmetric about half full.
 | a terminal's `V: { t, values }` (or `pulse(…)`) | a control of `advance` | change 4 |
 | `ports: [{ name, … }]` | `ports: { name: { … } }` | `DefinitionError: ports: in 2.0 ports are an object keyed by name, like contacts…` |
 | a port's `from`, `to` (m from its region's left end) | `window: [x0, x1]`, in device x | `DefinitionError: ports.p.from: a port's window is window: [x0, x1] in device x in 2.0 (1.x's from/to were metres from its region's left end)` |
-| a port's window of no width (`to === from`) | — | **2.x** |
-| a port's `area` as a profile | — | **2.x** |
+| a port's window of no width (`to === from`) | — | **not built** (ROADMAP, Next) |
+| a port's `area` as a profile | — | **not built** (ROADMAP, Next) |
 | `photogeneration(…)` in `bulkReactions` | `light: { name: { material, flux, alpha } }` | kit row below |
-| one light through several materials | one source per material | **2.x** |
+| one light through several materials | one source per material | **not built** (ROADMAP, Next) |
 | statistics `{ type: 'insertion', species: ['Li+', 'e-'], cMax, A }` (an insertion host: the ion and its carrier, each with its own `D`) | a conductor's `inserted: { Li: { D, mu0, cMax, g } }`, the neutral Li⁰ on a lattice, met by a port's reaction (docs/statistics.md); 1.x's regular-solution `A: [Ω]` is Frumkin's `g = −2Ω/RT`. Its chemical diffusivity is $`(1-x)`$ times 1.x's at the same `D` (change 5): scale `D` to keep a measured one | refused, naming `inserted` |
 | statistics `ocv: { x, E, muRef }` (an insertion host) | a conductor's `inserted` species with `ocv: { x, E, muRef, z }` in place of Frumkin's `g`: E against a reference where its μ is `muRef` (default 0), μ = muRef − zFE, z the ion's charge (default 1); 1.x's interpolant, so 1.x's compositions on one table to 1e-13. Its `mu0` is the reference a reaction's rate reads its activity against | — |
-| custom statistics (`evaluate`, a function) | named by a string through `compile(def, { extensions })` | **2.x** |
+| custom statistics (`evaluate`, a function) | named by a string through `compile(def, { extensions })` | **not built** (ROADMAP, Next) |
 | statistics (a lattice, Debye–Hückel) in a face's analytic diffuse layer | resolve the layer on the grid, or ideal ions there | **dropped**: Gouy–Chapman's isotherm is of ideal ions, and the excesses under statistics have no closed form |
 | a material given twice, identically, in a library | once | refused |
 | everything else (`species`, `materials`, `fixedCharge`, `donors`, `acceptors`, `velocity`, `mixing`, `dipole`, `step`, `diffuse`, `capacitance` at a port, `geometry`, `grid`, the other statistics) | the same | — |
@@ -508,7 +508,7 @@ Mass action (`k0` in place of `saturating`) still works, but it grows as $`\math
 where a pump saturates: matched to 1.x at 12 mM, it runs 3.69, 20.3 and 125 times 1.x's rate at 24, 50
 and 100 mM. Each participant is read at its side of the membrane (beside an analytic diffuse layer,
 at the layer's plane, as the permeabilities are). Beside an electrode's analytic diffuse layer, and
-on a face's or a port's sites, a two-state law is **2.x**. (The blocks aren't run: `dG` is the reader's.
+on a face's or a port's sites, a two-state law is **not built**. (The blocks aren't run: `dG` is the reader's.
 test/saturating.test.js runs this pump against Mullins–Noda's pump–leak potential and its static
 head, and a uniporter against the closed form in series with diffusion.)
 

@@ -38,3 +38,31 @@ test('no file names a tree from before the cutover (src2, test2, bench2, …), i
   }
   assert.deepEqual(named, []);
 });
+
+// docs/internals.md's "Where things live" names every module of src/ and src/kernels/, and only
+// modules that exist, so a contributor looking for a file finds where it sits.
+test('internals.md maps every module of src/, and names none that is gone', () => {
+  const page = readFileSync(join(root, 'docs/internals.md'), 'utf8');
+  const map = page.split('\n## Where things live\n')[1]?.split('\n## ')[0] ?? '';
+  const named = new Set([...map.matchAll(/`((?:kernels\/)?[\w-]+\.js)`/g)].map((m) => m[1]));
+  const have = [...readdirSync(join(root, 'src')).filter((f) => f.endsWith('.js')),
+    ...readdirSync(join(root, 'src/kernels')).filter((f) => f.endsWith('.js')).map((f) => `kernels/${f}`)];
+  assert.deepEqual(have.filter((f) => !named.has(f)), [], 'modules of src/ the map leaves out');
+  assert.deepEqual([...named].filter((f) => !have.includes(f)), [], 'modules the map names that src/ lacks');
+});
+
+// The docs are the reference for 2.x as it is: none points at a planning file or a scratch folder
+// outside the repo (a contributor can't open one), and internals.md's headings don't name the build
+// ("on the slice"). ROADMAP.md and CHANGELOG.md are records and may; migration.md is about 1.x.
+test('the docs name no file outside the repo, and internals.md no build stage', () => {
+  const pages = ['README.md', 'llms.txt', 'AGENTS.md', ...readdirSync(join(root, 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)];
+  const OUTSIDE = /~\/\.cache|driftlet-claude|a0-face-design|api-draft|\b2\.0\/(stage|refusals|promise|milne|carry|facade)/;
+  const found = [];
+  for (const f of pages) readFileSync(join(root, f), 'utf8').split('\n').forEach((line, k) => {
+    if (OUTSIDE.test(line)) found.push(`${f}:${k + 1}: ${line.trim().slice(0, 100)}`);
+  });
+  readFileSync(join(root, 'docs/internals.md'), 'utf8').split('\n').forEach((line, k) => {
+    if (/^#.*\bon the slice\b|\bStage \d\b|\bD\d{1,2}\b.*decision|\(D\d{1,2}[;)]/.test(line)) found.push(`docs/internals.md:${k + 1}: ${line.trim().slice(0, 100)}`);
+  });
+  assert.deepEqual(found, []);
+});

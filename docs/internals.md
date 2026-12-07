@@ -33,8 +33,30 @@ Some tests compare against driftlet 1.26.0, as a second implementation of the sa
 say so, and `tools/oracle` replays 1.26.0's own suite (see [reviewing one
 module](#reviewing-one-module)). 1.26.0's source is at the tag `v1.26.0`.
 
-## The numerical foundation
+## Where things live
 
+Every module in src/, in the order a definition meets them (test/repo.test.js holds the table to
+src/'s files). The sections after this one go into each; a module's own head comment is its fuller
+reference.
+
+| Stage | Modules |
+| --- | --- |
+| the public face | `index.js` (the entry), `api.js` (`compile` and the verbs), `api-definition.js` (public definition → src's), `options.js` (each verb's options, by name), `types.js` (JSDoc for `npm run types`), `worker.js`, `worker-device.js` and `worker-thread.js` (driftlet/worker) |
+| definition → records | `definition.js` (normalise; refuse by name), `features.js` (each feature instance a record), `grid.js`, `data.js` (band data) |
+| the physics a record uses | `constitutive.js` (rate and store laws), `statistics.js`, `fermi.js`, `adsorption.js`, `diffuse.js` (an analytic layer), `draw.js` (a reaction drawn across one), `host.js`, `ocv.js`, `stefan.js`, `kernels/marcus.js`, `kernels/bernoulli.js` |
+| records → model | `compile.js`, `layout.js` (slots, rows, blocks, second-law kinds), `ties.js` (face ties), `alignment.js` (a neutral plate's alignment), `facts.js` (conserved combinations, by `integer.js`'s exact algebra), `probe.js` (the records' self-checks and the second law's ledger), `names.js` (internal keys → the definition's names) |
+| arithmetic | `constants.js` (physical constants, SI), `forms.js`, `dual.js`, `storage.js`, `row-floor.js`, `pow.js`, `kernels/sum.js`, `kernels/state.js`, `kernels/path.js`, `kernels/dense.js` |
+| the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `terminal-cuts.js`, `clusters.js` |
+| steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js` |
+| time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js` |
+| small signal and stability | `impedance.js`, `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
+| continuation | `branch.js` |
+| reading a state | `readout.js` (`solution()`), `probes.js` (`record.probes`), `unscale.js` |
+| across devices | `carry.js` (drive variants, `regrid`, `edit`, `carry`) |
+| the kit (driftlet/kit, driftlet/plot) | `kit.js`, `kit-error.js`, `check.js`, `describe.js`, `unit-warnings.js`, `dissipation.js`, `junction.js`, `level.js`, `polarization.js`, `particles.js`, `perovskite.js`, `traces.js`, `plot.js`, `live.js` |
+| measurement only | `ladders.js` (retry counters; nothing reads them to decide anything) |
+
+## The numerical foundation
 
 - `forms.js` evaluates indexed sums from high and low words. Each constitutive input can carry
   a difference or an affinity as one form. `dual.js` differentiates scalar expressions in a

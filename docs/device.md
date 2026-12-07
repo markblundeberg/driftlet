@@ -763,7 +763,7 @@ An electrode is a conductor region with `reactions` at its face, the metal's ele
 part on its side at its Fermi level, behind a contact that holds the electrons
 (`ohmic({ carriers: ['e-'], V })`). Nothing crosses a metal's face but by a reaction.
 
-Not built in 2.0 (each refused by name; 1.x had them): a face between two conductors, and a conductor's carrier continuing across its face as a species (e⁻ into a
+Not built yet (each refused by name): a face between two conductors, and a conductor's carrier continuing across its face as a species (e⁻ into a
 semiconductor). A metal against a semiconductor is a [contact](#contacts) on the semiconductor's
 end: `ohmic()`, or a pinned barrier with its carriers at their emission velocities (a Schottky
 contact). Where a conductor's carrier is a species of the other side too (a metal region beside
@@ -1594,7 +1594,7 @@ promise?, numerics? })`: adaptive, variable-step BDF2 from the state given (cold
 | `rtol` | 1e-3 | the accuracy promised at the time reported (below) |
 | `maxStep` | none | the longest step, s |
 | `method` | `'bdf2'` | or `'be'`, backward Euler |
-| `step` | none | a fixed step, s (1.x's `step(dt)` is `{ by: dt, step: dt, method: 'be' }`) |
+| `step` | none | a fixed step, s |
 | `budgetMs` | none | wall-time budget in ms, checked between attempts |
 | `promise` | `true` | `false`: per-step control, with no error estimate (below) |
 | `numerics` | | `{ initialStep }`, `{ maxAttempts }`, `{ concentrationAtol }`, … |
@@ -1642,7 +1642,7 @@ Notes:
   takes after its steps (`advance.runaway`'s limiting current, a divergence's diagnosis in a
   refusal) take what's left of the budget and stop with it; a finding cut short is said unread
   (`advance.runaway` without its limit, `limitUnread: 'budget'`), never guessed.
-- **A trace's row 0 is the call's start**, always (as 1.x's recorder kept the start frame): t0,
+- **A trace's row 0 is the call's start**, always: t0,
   the state just after a jump there (V the new drive's, `passed[0]` the jump's impulse whole), its
   current that state's reading, with no resolution (no step yet) and not judged against the promise
   (its error is the state's, carried in). Under `promise: false` a call that continues a stepped state

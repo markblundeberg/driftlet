@@ -145,8 +145,8 @@ the dilutions E–G. The membrane's charge, about 6e-4 C/m² at rest, is held on
 Gouy–Chapman layer whose drop, under a millivolt, grows as the solution is diluted, and Goldman's
 flux reads the ions at the layers' planes rather than in the bulk. Made stiff (their `epsr` raised
 1000-fold), the layers drop out: G's change comes to 3.05 mV and sea water's rest to 59.376 mV, as
-by hand. 1.x held the membrane's charge in the edge cell instead, a capacitance set by the mesh;
-2.0 doesn't offer that, and refuses a strictly neutral side without `diffuse`.
+by hand. Held in the edge cell instead, the membrane's charge would be a capacitance set by the mesh,
+so driftlet refuses a strictly neutral side without `diffuse`.
 
 **Against the measurement, at rest:**
 
@@ -233,8 +233,8 @@ computed value. The runs are under `promise: false`, per-step control at the def
 page runs in seconds. With the promise on (the second call without `promise: false`) the velocity
 is 18.727 m/s against 18.734, in 2,107 steps against 541 (measured 4 Dec 2026, and the
 unpromised run again on 6 Dec, once its probes were read between steps rather than landed on: 18.729
-in 859 steps before). 1.x held this
-axon's velocity to an independent integration of the cable equation, to 0.2%. 2.0's suite holds
+in 859 steps before). 1.26.0's suite held this
+axon's velocity to an independent integration of the cable equation, to 0.2%. 2.x's suite holds
 the cable below threshold to cable theory (test/cable.test.js) and a myelinated axon's spike to a
 compartmental cable, node by node (test/saltatory.test.js), but not yet this velocity: this page
 is its check for now.

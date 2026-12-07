@@ -142,8 +142,8 @@ region A                                   region B
                              ^ doubled node: L and R at the same x
 ```
 
-Grids grade geometrically from `hmin` at each region's ends up to `hmax` ([device](device.md#grid)),
-node for node as 1.x's (src/grid.js). They're never refined automatically, to avoid performance
+Grids grade geometrically from `hmin` at each region's ends up to `hmax` ([device](device.md#grid);
+src/grid.js, node for node as 1.26.0's, so tools/oracle can compare the two). They're never refined automatically, to avoid performance
 surprises; instead, results report each charged layer's edge cell against its Debye length and an
 analytic diffuse layer's reach, and warn where a resolved double layer is coarser than its 1% law
 ([reliability](reliability.md#known-limits)).
@@ -313,7 +313,7 @@ into one, and the face carries no multiplier, so it is index 1. The flux or disp
 it is read back from one side's completed balance (at a steady state its channels and charges;
 over a step with the step's storage change too). A tie another law reads, or one of several
 species, stays a multiplier, a slot of its own whose row is the tie; `ties: 'multipliers'` keeps
-every tie that way, 1.x's structure, as the twin to check against.
+every tie that way (index 2 at a level tie), as the twin to check against.
 
 ## Terminals and drives
 
@@ -653,7 +653,7 @@ What a caller can do: a tighter `rtol` (the phase error goes as `rtol`); a `maxS
 (a growth $`\sigma`$ survives BDF2's damping where $`\omega h < (4\sigma/\omega)^{1/3}`$: a step under $`P/18`$
 for a growth of 1% of $`\omega`$, $`P/10`$ for 6%); and `stability()` on a rest state a call ends at.
 
-**`promise: false`** is per-step control at `rtol`, 1.x's: no carried error, each current the step's
+**`promise: false`** is per-step control at `rtol`: no carried error, each current the step's
 own reading, a record time inside a step read from the step's interpolant (BDF2's quadratic through
 the last three step ends, backward Euler's line) rather than landed on, and no claim beyond each
 step's. A `budgetMs` stops a call between attempts (the first runs whole) with the state so far, and
@@ -804,5 +804,5 @@ name:
 - **Stability**: `'undecided'` where no certificate concludes, which is an answer, not an error.
 
 What driftlet doesn't model (more than one dimension, tunnelling, impact ionisation, field-dependent
-mobility, heat) is in the [README](../README.md#what-it-doesnt-do); features 1.x had that 2.0.0
+mobility, heat) is in the [README](../README.md#what-it-doesnt-do); features 1.x had that 2.x
 doesn't yet, and what 1.x did differently, are in [migration](migration.md).

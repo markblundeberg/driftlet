@@ -127,8 +127,8 @@ test('1.x option renames, every key on every verb: each names an option that ver
 // its ```js 1.x blocks stand as 1.26.0 printed them (they ran against 1.x's tree until the
 // cutover). Each message the page quotes as `CallError: …` (DefinitionError, ResultError, KitError)
 // is one 2.0 throws at a 1.x spelling below, verbatim (up to a closing …), and each spelling below
-// is quoted on the page; a row that says a feature is "2.0.0, not yet" or "2.x" is one 2.0 still
-// refuses, so a piece that lands it is told to change the row.
+// is quoted on the page; a row that says a feature is "not built" is one 2.x still refuses, so a
+// piece that lands it is told to change the row.
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const page = readFileSync(join(root, 'docs/migration.md'), 'utf8');
 const local = (code) => code.replaceAll(/from 'driftlet(?:\/(\w+))?'/g, (_, sub) => `from '${pathToFileURL(join(root, 'src', `${sub ?? 'index'}.js`)).href}'`);
@@ -272,7 +272,7 @@ const electrode = (face = {}) => ({
   interfaces: { 'Pt|water': { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 10 }], ...face } },
   contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath({ 'K+': 100, 'Cl-': 105, 'Fe3+': 1, 'Fe2+': 1 }, { reference: 'Cl-', V: 0 }) }, grid: { hmin: 10e-9, hmax: 2e-6 },
 });
-const NOT_YET = '**2.0.0, not yet**', LATER = '**2.x**';
+const LATER = '**not built**';
 // (what stays refused at a Donnan face once its rate links landed, neuro-src2)
 function donnanReaction() {
   compile(salt({ regions: [{ name: 'a', material: 'water', length: 1e-6 }, { name: 'b', material: 'water', length: 1e-6 }], interfaces: { 'a|b': { phi: 'uncharged', reactions: [{ equation: 'Na+(left) = Na+(right)', k0: 1 }] } } }));
