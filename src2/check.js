@@ -16,11 +16,15 @@
 // - warnings: r.warnings and the definition's likely unit slips (unitWarnings); null when any.
 // - balance (a steady state): each species' ledger, read from the compiled channels themselves at
 //   the state (every feature's: transport, reactions bulk and at faces and ports, light, links),
-//   so every way a species is made, used or brought in is a term. A compartment is a species' boxes
+//   so every way a species is made, used or brought in is a term (the terms sum, exactly, to its solved
+//   balance rows' residuals). A compartment is a species' boxes
 //   joined by transport and ties (a face it crosses freely, a port's or contact's held level);
 //   a face it crosses only by a law (a permeability, a conductance) divides two, its flux a term on
 //   each side; each terminal's held boxes supply it (a term, by the terminal's name). The terms
-//   sum to zero, to 1e-6 of the largest, wherever anything moves; a term that isn't a number fails it.
+//   sum to zero, to 1e-6 of the largest, wherever anything moves, or within the sum of its rows'
+//   floors (row-floor.js, at steady's rtol 1e-11 and atolRT 1e-13: what the solve accepts on them),
+//   which is then said; where that floor is above the ledger's own terms the flow can't be told from
+//   none, and the item is null, saying so (echem 13 behind 2e7 Ω·m²). A term that isn't a number fails it.
 //   A ledger whose terms are all round-off (below 1e-10 of what its channels could carry one way,
 //   unless they balance) is at rest; none moving: "nothing flows or reacts (equilibrium)".
 // - power (a steady state): the second law's book (probe.js ledger): what the terminals and any light
@@ -68,6 +72,7 @@ import { terminalWork } from './dissipation.js';
 import { stateFacts, describeCombination } from './facts.js';
 import { unitWarnings } from './unit-warnings.js';
 import { FARADAY } from './constants.js';
+import { floors } from './row-floor.js';
 import { DEFAULTS, defaultSpacing, gridGiven } from './grid.js';
 import { KitError, need, isObj, options } from './kit-error.js';
 
@@ -288,6 +293,7 @@ function naturalScales(model, sol, gross, conductors = true) {
   return S;
 }
 
+const ROW_FLOOR = { rtol: 1e-11, atolRT: 1e-13 };
 function balance(model, state, sol) {
   const L = model.layout, { spec } = model, u = units(model);
   const { ws, Vhat } = evaluated(model, state);
@@ -357,27 +363,47 @@ function balance(model, state, sol) {
       }
     }
   }
+  // Each ledger's floor: its terms sum, exactly, to its solved balance rows' residuals (interior transport
+  // telescopes, and a held box's supply is its balance), and the solve accepts each row within its own
+  // floor (row-floor.js floors, at steady's rtol 1e-11 and atolRT 1e-13), so a ledger within their sum is
+  // steady to the solve's own test: ok, the floor said, where it's below the ledger's terms. Where it isn't,
+  // the ledger can't be told from no flow at all, and is unjudged (null, said): echem 13 behind 2e7 Ω·m²,
+  // its current right to 1.7e-10 against the cell held at its V, closed its counter's e⁻ ledger to 1.1e-4
+  // of 1.2e-15 mol/(m²·s) after a cold Newton stop, its rows' floors summing to 5.1e-7 there (a metal's
+  // level resolved to 1e-13 RT across its conductance), and was called "not a steady state" (stress2's
+  // 3a, refusals-e).
+  const limits = floors(L, ws, ROW_FLOOR, new Float64Array(L.n));
+  for (const l of list) l.floor = l.rowList.reduce((a, row) => a + (row < L.n ? limits[row] : 0), 0);
   const broken = list.flatMap((l) => l.broken.map((t) => ({ l, ...t })));
   const unsure = list.filter((l) => !moving.includes(l) && size(l) > 1e-16 * l.gross && Math.abs(sum(l)) > 1e-9 * size(l)).sort((a, b) => size(b) / b.gross - size(a) / a.gross)[0];
-  let worst = 0;
+  let worst = 0, worstPast = 0, floored = null, unjudged = null;
   const lines = [];
   const amp = (l, v) => (l.z !== 0 ? ` (${sig(FARADAY * Math.abs(l.z) * v)} ${u.current})` : '');
   for (const l of moving) {
     l.residual = sum(l) / size(l);
     if (Number.isFinite(l.residual)) worst = Math.max(worst, Math.abs(l.residual));
+    // (past 1e-6 of its terms: within its rows' floor it's the solve's own tolerance, not unsteadiness)
+    if (!(Math.abs(l.residual) < 1e-6)) {
+      if (Math.abs(sum(l)) <= l.floor && l.floor >= size(l)) { if (!unjudged || l.floor / size(l) > unjudged.floor / size(unjudged)) unjudged = l; }
+      else if (Math.abs(sum(l)) <= l.floor) { if (!floored || Math.abs(sum(l)) / l.floor > Math.abs(sum(floored)) / floored.floor) floored = l; }
+      else worstPast = Math.max(worstPast, Number.isFinite(l.residual) ? Math.abs(l.residual) : Infinity);
+    }
     const shown = l.termList.filter((t) => Math.abs(t.rate) > 1e-6 * size(l)).sort((a, b) => Math.abs(b.rate) - Math.abs(a.rate));
     lines.push(`${l.title}: ${shown.map((t) => `${t.what}: ${t.rate > 0 ? '+' : ''}${sig(t.rate)}${amp(l, t.rate)}`).join('; ')}`);
   }
-  const ok = worst < 1e-6 && broken.length === 0;
+  const ok = worstPast > 0 || broken.length > 0 ? false : unjudged ? null : true;
+  const flooredSaid = floored && `, ${floored.title}'s ${sig(Math.abs(sum(floored)), 2)} ${u.rate} within the solve's own tolerance on its rows, ${sig(floored.floor, 2)}`;
   const who = unsure && `${unsure.title} at ${sig(size(unsure))} ${u.rate}${amp(unsure, size(unsure))}`;
   const caveat = unsure && `is ${sig(size(unsure) / unsure.gross, 1)} of what its channels carry one way and doesn't balance (to ${sig(Math.abs(sum(unsure)) / size(unsure), 1)}), so it's round-off, or a flow too small for this check`;
   const summary = broken.length > 0
     ? `not a number: ${broken.map((b) => `${b.l.title}'s ${b.what} reads ${b.rate}`).join(', ')}, so its ledger can't be summed: something in the state is NaN or infinite`
     : moving.length === 0
       ? unsure ? `nothing flows that it can tell from round-off: the largest, ${who}, ${caveat}` : 'nothing flows or reacts (equilibrium)'
-      : `${moving.length === 1 ? 'one ledger sums' : `${moving.length} ledgers sum`} to zero ${worst < 1e-6 ? `(to ${sig(worst, 1)})` : `only to ${sig(worst, 2)}: not a steady state`}: each species' sources and sinks, ${u.rate}, + in or made${unsure ? `; besides them, ${who} ${caveat}` : ''}`;
+      : unjudged && worstPast === 0
+        ? `${unjudged.title}'s ledger closes only to ${sig(Math.abs(unjudged.residual), 2)} of its terms, ${sig(size(unjudged), 2)} ${u.rate}${amp(unjudged, size(unjudged))}, which are below the solve's own tolerance on its rows, ${sig(unjudged.floor, 2)}: a flow too small for this check to judge${moving.length > 1 ? `; ${moving.length} ledgers in all, the worst to ${sig(worst, 1)}` : ''}`
+      : `${moving.length === 1 ? 'one ledger sums' : `${moving.length} ledgers sum`} to zero ${worstPast === 0 ? `(to ${sig(worst, 1)}${flooredSaid || ''})` : `only to ${sig(worstPast, 2)}: not a steady state`}: each species' sources and sinks, ${u.rate}, + in or made${unsure ? `; besides them, ${who} ${caveat}` : ''}`;
   const grossI = maxOf(moving, (l) => (l.z !== 0 ? FARADAY * Math.abs(l.z) * size(l) : 0), 0);
-  const shown = list.map((l) => ({ species: l.species, z: l.z, compartment: l.compartment, title: l.title, terms: l.termList, moving: moving.includes(l), residual: moving.includes(l) ? l.residual : null, gross: l.gross }));
+  const shown = list.map((l) => ({ species: l.species, z: l.z, compartment: l.compartment, title: l.title, terms: l.termList, moving: moving.includes(l), residual: moving.includes(l) ? l.residual : null, gross: l.gross, floor: l.floor }));
   const natural = naturalScales(model, sol, gross), inSolution = naturalScales(model, sol, gross, false);
   return { item: { name: 'balance', ok, summary, details: { ledgers: shown, worst, lines } }, ledgers: shown, grossI, natural, inSolution, ws };
 }
