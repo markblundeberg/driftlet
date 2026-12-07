@@ -4,6 +4,9 @@ Where driftlet is, and where it's going. Scope stays sharp: 1D, local physics on
 must keep the Jacobian block-tridiagonal), pure JavaScript with no dependencies, fast enough
 for live demos.
 
+Since the cutover to 2.0, src/, test/ and bench/ are 2.0's. An entry about 1.x's code (most of
+Next, and Done before 2.0) names 1.x's files as they were: v1.26.0 keeps them.
+
 ## Done
 
 - **1.0** (2026-10-13), agent-first: the API audited and frozen (every option name checked, with
