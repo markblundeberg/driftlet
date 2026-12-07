@@ -1,0 +1,246 @@
+<svg id="driftlet-diagram-records" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 392" width="700" height="392" style="max-width:100%;height:auto" role="img" aria-label="Driftlet 2.0 network of records: unknowns on species and electrostatic rails, coupled stores, dissipative and displacement channels, a contact hold, and a doubled-node face with ties and channels" font-family="system-ui, -apple-system, sans-serif" font-size="11">
+<style>
+  :where(#driftlet-diagram-records){
+    --bg:#fdfbf7; --card:#ffffff; --band:#f1f0ec; --face-bg:#f4efe4;
+    --ink:#0b0b0b; --muted:#52514e; --grid:#d8d6cf; --face:#a8a7a1;
+    --electron:#3a74b4; --cation:#d1362f; --neutral:#11968a; --phi:#5a4bc6; --rxn:#c8650f;
+  }
+  @media (prefers-color-scheme: dark){
+    :where(:root:not([data-theme="light"]) #driftlet-diagram-records){
+      --bg:#181817; --card:#222220; --band:#242422; --face-bg:#2a2722;
+      --ink:#f2f2ee; --muted:#b8b7ad; --grid:#3c3c38; --face:#6b6a64;
+      --electron:#5b95d6; --cation:#e8584f; --neutral:#219c8f; --phi:#8b7ff0; --rxn:#d0772a;
+    }
+  }
+  :where(:root[data-theme="dark"] #driftlet-diagram-records){
+    --bg:#181817; --card:#222220; --band:#242422; --face-bg:#2a2722;
+    --ink:#f2f2ee; --muted:#b8b7ad; --grid:#3c3c38; --face:#6b6a64;
+    --electron:#5b95d6; --cation:#e8584f; --neutral:#219c8f; --phi:#8b7ff0; --rxn:#d0772a;
+  }
+  #driftlet-diagram-records .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+</style>
+
+<!-- Hand-drawn (Gemini 4 Neon, Dec 2026), not generated: docs/figures/ holds the drawings the docs' examples make. -->
+<rect width="700" height="392" rx="8" fill="var(--bg)" stroke="var(--grid)" stroke-width="1"/>
+
+<!-- Region bands -->
+<rect x="120" y="30" width="320" height="302" rx="6" fill="var(--band)"/>
+<rect x="446" y="30" width="152" height="302" rx="6" fill="var(--face-bg)" stroke="var(--face)" stroke-width="1" stroke-dasharray="4 3"/>
+<rect x="604" y="30" width="80" height="302" rx="6" fill="var(--band)"/>
+
+<!-- Column headers -->
+<text x="280" y="21" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">Region A</text>
+<text x="522" y="21" text-anchor="middle" class="mono" font-size="11" font-weight="600" fill="var(--ink)">Face A|B</text>
+<text x="644" y="21" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">Region B</text>
+
+<!-- Doubled-node vertical guides in Face A|B -->
+<line x1="462" y1="38" x2="462" y2="316" stroke="var(--grid)" stroke-width="1" stroke-dasharray="2 3"/>
+<line x1="582" y1="38" x2="582" y2="316" stroke="var(--grid)" stroke-width="1" stroke-dasharray="2 3"/>
+
+<!-- Node x-position footers -->
+<text x="166" y="325" text-anchor="middle" class="mono" font-size="9.5" fill="var(--muted)">node k</text>
+<text x="352" y="325" text-anchor="middle" class="mono" font-size="9.5" fill="var(--muted)">node k+1</text>
+<text x="462" y="325" text-anchor="middle" class="mono" font-size="9.5" fill="var(--muted)">node L</text>
+<text x="522" y="325" text-anchor="middle" font-size="9" fill="var(--muted)">same x</text>
+<text x="582" y="325" text-anchor="middle" class="mono" font-size="9.5" fill="var(--muted)">node R</text>
+
+<!-- Left-margin rail labels (unknowns) -->
+<g font-weight="600">
+  <text x="12" y="69" font-size="12" fill="var(--neutral)">μ̄₀ <tspan font-size="9.5" font-weight="500">(z = 0)</tspan></text>
+  <text x="12" y="81" font-size="8.8" font-weight="400" fill="var(--muted)">neutral species</text>
+
+  <text x="12" y="143" font-size="12" fill="var(--cation)">μ̄₊ <tspan font-size="9.5" font-weight="500">(z &gt; 0)</tspan></text>
+  <text x="12" y="155" font-size="8.8" font-weight="400" fill="var(--muted)">species level</text>
+
+  <text x="12" y="225" font-size="12" fill="var(--phi)">φ <tspan font-size="9.5" font-weight="500">(Gauss)</tspan></text>
+  <text x="12" y="237" font-size="8.8" font-weight="400" fill="var(--muted)">potential rail</text>
+
+  <text x="12" y="295" font-size="12" fill="var(--electron)">μ̄₋ <tspan font-size="9.5" font-weight="500">(z &lt; 0)</tspan></text>
+  <text x="12" y="307" font-size="8.8" font-weight="400" fill="var(--muted)">level</text>
+</g>
+
+<!-- ============ CONTACT HOLD (left boundary on μ̄₋, y = 298) ============ -->
+<g>
+  <rect x="68" y="274" width="44" height="44" rx="6" fill="var(--card)" stroke="var(--electron)" stroke-width="1.7"/>
+  <text x="90" y="292" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="var(--electron)">HOLD</text>
+  <text x="90" y="306" text-anchor="middle" class="mono" font-size="9.2" fill="var(--muted)">V (I→)</text>
+  <line x1="112" y1="298" x2="161" y2="298" stroke="var(--electron)" stroke-width="2"/>
+  <text x="90" y="328" text-anchor="middle" font-size="8.4" fill="var(--muted)">readback row</text>
+</g>
+
+<!-- ============ STORES COLUMN AT NODE k (x = 166) ============ -->
+<!-- Coupled-store dashed enclosure spanning all 3 species (neutral included) + φ -->
+<rect x="130" y="76" width="72" height="212" rx="6" fill="var(--card)" fill-opacity="0.6" stroke="var(--face)" stroke-width="1.1" stroke-dasharray="3 2"/>
+<text x="166" y="47" text-anchor="middle" font-size="9.2" font-weight="600" fill="var(--ink)">stores</text>
+<text x="166" y="57" text-anchor="middle" font-size="8.2" fill="var(--muted)">sym. Hessian</text>
+
+<!-- Neutral store S₀ (connected ONLY to μ̄₀; NO wire to φ) -->
+<line x1="166" y1="71" x2="166" y2="83" stroke="var(--neutral)" stroke-width="1.7"/>
+<rect x="138" y="83" width="56" height="23" rx="4" fill="var(--card)" stroke="var(--neutral)" stroke-width="1.5"/>
+<text x="166" y="98" text-anchor="middle" class="mono" font-size="9" font-weight="600" fill="var(--neutral)">S₀ (z=0)</text>
+<text x="166" y="118" text-anchor="middle" font-size="8.2" fill="var(--neutral)">no φ link</text>
+
+<!-- Charged store S₊ (μ̄₊ to φ, straight vertical) -->
+<line x1="166" y1="145" x2="166" y2="166" stroke="var(--cation)" stroke-width="1.7"/>
+<rect x="138" y="166" width="56" height="30" rx="4" fill="var(--card)" stroke="var(--cation)" stroke-width="1.5"/>
+<text x="166" y="179" text-anchor="middle" class="mono" font-size="9" font-weight="600" fill="var(--cation)">S₊</text>
+<text x="166" y="191" text-anchor="middle" font-size="8.3" fill="var(--muted)">z₊F → φ</text>
+<line x1="166" y1="196" x2="166" y2="216" stroke="var(--phi)" stroke-width="1.7"/>
+
+<!-- Charged store S₋ (φ to μ̄₋, straight vertical) -->
+<line x1="166" y1="228" x2="166" y2="246" stroke="var(--phi)" stroke-width="1.7"/>
+<rect x="138" y="246" width="56" height="30" rx="4" fill="var(--card)" stroke="var(--electron)" stroke-width="1.5"/>
+<text x="166" y="259" text-anchor="middle" class="mono" font-size="9" font-weight="600" fill="var(--electron)">S₋</text>
+<text x="166" y="271" text-anchor="middle" font-size="8.3" fill="var(--muted)">z₋F → φ</text>
+<line x1="166" y1="276" x2="166" y2="292" stroke="var(--electron)" stroke-width="1.7"/>
+
+<!-- ============ COUPLED TRANSPORT BRACKET (neutral + charged) ============ -->
+<path d="M 240 66 L 220 66 M 220 66 L 220 298 M 220 140 L 240 140 M 220 298 L 240 298" fill="none" stroke="var(--face)" stroke-width="1.1" stroke-dasharray="2 2"/>
+<rect x="204" y="102" width="32" height="22" rx="3" fill="var(--band)"/>
+<text x="220" y="112" text-anchor="middle" font-size="7.8" fill="var(--muted)">MS</text>
+<text x="220" y="121" text-anchor="middle" font-size="7.8" fill="var(--muted)">group</text>
+
+<!-- ============ RAIL 0 (μ̄₀, y = 66) ============ -->
+<line x1="171" y1="66" x2="240" y2="66" stroke="var(--neutral)" stroke-width="2"/>
+<rect x="240" y="56" width="68" height="20" rx="3" fill="var(--card)" stroke="var(--neutral)" stroke-width="1.6"/>
+<text x="274" y="69.5" text-anchor="middle" class="mono" font-size="9" fill="var(--neutral)">flux (SG/MS)</text>
+<line x1="308" y1="66" x2="347" y2="66" stroke="var(--neutral)" stroke-width="2"/>
+<text x="274" y="48" text-anchor="middle" font-size="9" fill="var(--muted)">channels (dissipative)</text>
+
+<!-- k+1 to L on μ̄₀ -->
+<line x1="357" y1="66" x2="457" y2="66" stroke="var(--neutral)" stroke-width="2" stroke-dasharray="3 2"/>
+
+<!-- Face A|B on μ̄₀: TIE -->
+<line x1="467" y1="66" x2="499" y2="66" stroke="var(--neutral)" stroke-width="2"/>
+<rect x="499" y="56" width="46" height="20" rx="10" fill="var(--card)" stroke="var(--neutral)" stroke-width="1.6"/>
+<text x="522" y="69.5" text-anchor="middle" class="mono" font-size="9.5" font-weight="600" fill="var(--neutral)">TIE</text>
+<line x1="545" y1="66" x2="577" y2="66" stroke="var(--neutral)" stroke-width="2"/>
+<text x="522" y="49" text-anchor="middle" font-size="8.6" fill="var(--muted)">ideal link</text>
+
+<!-- Region B continuation on μ̄₀ -->
+<line x1="587" y1="66" x2="656" y2="66" stroke="var(--neutral)" stroke-width="2" stroke-dasharray="3 2"/>
+<text x="665" y="69" class="mono" font-size="11" fill="var(--neutral)">…</text>
+
+<!-- ============ RAIL + (μ̄₊, y = 140) ============ -->
+<line x1="171" y1="140" x2="240" y2="140" stroke="var(--cation)" stroke-width="2"/>
+<rect x="240" y="130" width="68" height="20" rx="3" fill="var(--card)" stroke="var(--cation)" stroke-width="1.6"/>
+<text x="274" y="143.5" text-anchor="middle" class="mono" font-size="9" fill="var(--cation)">flux (SG/MS)</text>
+<line x1="308" y1="140" x2="347" y2="140" stroke="var(--cation)" stroke-width="2"/>
+
+<!-- k+1 to L on μ̄₊ -->
+<line x1="357" y1="140" x2="457" y2="140" stroke="var(--cation)" stroke-width="2" stroke-dasharray="3 2"/>
+
+<!-- Face A|B on μ̄₊: face channel (wider box for crisp padding) -->
+<line x1="467" y1="140" x2="484" y2="140" stroke="var(--cation)" stroke-width="2"/>
+<rect x="484" y="130" width="76" height="20" rx="3" fill="var(--card)" stroke="var(--cation)" stroke-width="1.6"/>
+<text x="522" y="143.5" text-anchor="middle" class="mono" font-size="8.8" fill="var(--cation)">face channel</text>
+<line x1="560" y1="140" x2="577" y2="140" stroke="var(--cation)" stroke-width="2"/>
+<text x="522" y="123" text-anchor="middle" font-size="8.6" fill="var(--muted)">rate r(A)</text>
+
+<!-- Region B continuation on μ̄₊ -->
+<line x1="587" y1="140" x2="656" y2="140" stroke="var(--cation)" stroke-width="2" stroke-dasharray="3 2"/>
+<text x="665" y="143" class="mono" font-size="11" fill="var(--cation)">…</text>
+
+<!-- ============ RAIL φ (Gauss rail in middle, y = 222) ============ -->
+<line x1="171" y1="222" x2="269" y2="222" stroke="var(--phi)" stroke-width="2"/>
+<!-- Displacement capacitor εA/h (channel · store) -->
+<line x1="269" y1="211" x2="269" y2="233" stroke="var(--phi)" stroke-width="2.2"/>
+<line x1="279" y1="211" x2="279" y2="233" stroke="var(--phi)" stroke-width="2.2"/>
+<line x1="279" y1="222" x2="347" y2="222" stroke="var(--phi)" stroke-width="2"/>
+<text x="274" y="204" text-anchor="middle" class="mono" font-size="9.5" fill="var(--phi)">εA/h</text>
+<text x="274" y="246" text-anchor="middle" font-size="8.6" fill="var(--muted)">displacement</text>
+<text x="274" y="256" text-anchor="middle" font-size="8.2" fill="var(--muted)">(channel · store)</text>
+
+<!-- k+1 to L on φ -->
+<line x1="357" y1="222" x2="457" y2="222" stroke="var(--phi)" stroke-width="2" stroke-dasharray="3 2"/>
+
+<!-- Face A|B on φ: capacitive gap C_H + dipole Δφ₀ -->
+<line x1="467" y1="222" x2="491" y2="222" stroke="var(--phi)" stroke-width="2"/>
+<line x1="491" y1="211" x2="491" y2="233" stroke="var(--phi)" stroke-width="2.2"/>
+<line x1="499" y1="211" x2="499" y2="233" stroke="var(--phi)" stroke-width="2.2"/>
+<line x1="499" y1="222" x2="525" y2="222" stroke="var(--phi)" stroke-width="2"/>
+<circle cx="538" cy="222" r="12" fill="var(--card)" stroke="var(--phi)" stroke-width="1.6"/>
+<text x="538" y="225.5" text-anchor="middle" class="mono" font-size="8.5" font-weight="600" fill="var(--phi)">Δφ₀</text>
+<line x1="550" y1="222" x2="577" y2="222" stroke="var(--phi)" stroke-width="2"/>
+<text x="495" y="204" text-anchor="middle" class="mono" font-size="9" fill="var(--phi)">C<tspan dy="2" font-size="6.8">H</tspan></text>
+<text x="538" y="204" text-anchor="middle" font-size="8.6" fill="var(--muted)">dipole</text>
+<text x="522" y="247" text-anchor="middle" font-size="8.5" fill="var(--muted)">face gap / tie</text>
+
+<!-- Region B continuation on φ -->
+<line x1="587" y1="222" x2="656" y2="222" stroke="var(--phi)" stroke-width="2" stroke-dasharray="3 2"/>
+<text x="665" y="225" class="mono" font-size="11" fill="var(--phi)">…</text>
+
+<!-- ============ RAIL - (μ̄₋, y = 298) ============ -->
+<line x1="171" y1="298" x2="240" y2="298" stroke="var(--electron)" stroke-width="2"/>
+<rect x="240" y="288" width="68" height="20" rx="3" fill="var(--card)" stroke="var(--electron)" stroke-width="1.6"/>
+<text x="274" y="301.5" text-anchor="middle" class="mono" font-size="9" fill="var(--electron)">flux (SG/MS)</text>
+<line x1="308" y1="298" x2="347" y2="298" stroke="var(--electron)" stroke-width="2"/>
+
+<!-- k+1 to L on μ̄₋ -->
+<line x1="357" y1="298" x2="457" y2="298" stroke="var(--electron)" stroke-width="2" stroke-dasharray="3 2"/>
+
+<!-- Face A|B on μ̄₋: blocked (absent in B) -->
+<line x1="467" y1="298" x2="512" y2="298" stroke="var(--electron)" stroke-width="2"/>
+<line x1="512" y1="289" x2="512" y2="307" stroke="var(--electron)" stroke-width="2.2"/>
+<text x="522" y="283" text-anchor="middle" font-size="8.6" fill="var(--muted)">blocked (absent in B)</text>
+
+<!-- ============ BULK REACTION CHANNEL AT NODE k+1 (taps μ̄₀, μ̄₊, μ̄₋; jumps over φ) ============ -->
+<!-- Smooth taps off node k+1 (x=352) to reaction column at x=394 without covering the horizontal rails -->
+<path d="M 355 70 Q 394 78, 394 108 L 394 162" fill="none" stroke="var(--rxn)" stroke-width="1.7"/>
+<path d="M 356 144 Q 388 148, 394 162" fill="none" stroke="var(--rxn)" stroke-width="1.7"/>
+<line x1="394" y1="204" x2="394" y2="215" stroke="var(--rxn)" stroke-width="1.7"/>
+<!-- Clean bridge arc over φ rail at (394, 222) -->
+<path d="M 394 215 A 7 7 0 0 1 394 229" fill="none" stroke="var(--rxn)" stroke-width="1.7"/>
+<path d="M 394 229 L 394 264 Q 394 290, 356 295" fill="none" stroke="var(--rxn)" stroke-width="1.7"/>
+
+<!-- Reaction box cleanly between μ̄₊ (140) and φ (222) -->
+<rect x="357" y="162" width="74" height="42" rx="4" fill="var(--card)" stroke="var(--rxn)" stroke-width="1.6"/>
+<text x="394" y="176" text-anchor="middle" class="mono" font-size="8.8" font-weight="600" fill="var(--rxn)">reaction</text>
+<text x="394" y="188" text-anchor="middle" font-size="8.2" fill="var(--muted)">r(A), A = −Σν·μ̄</text>
+<text x="394" y="199" text-anchor="middle" font-size="8" fill="var(--rxn)">μ̄₀ ⇌ μ̄₊ + μ̄₋</text>
+
+<!-- ============ UNKNOWN 0-JUNCTION NODES (drawn crisp on top) ============ -->
+<g fill="var(--card)" stroke-width="2">
+  <!-- Rail 0 -->
+  <circle cx="166" cy="66" r="5" stroke="var(--neutral)"/>
+  <circle cx="352" cy="66" r="5" stroke="var(--neutral)"/>
+  <circle cx="462" cy="66" r="5" stroke="var(--neutral)"/>
+  <circle cx="582" cy="66" r="5" stroke="var(--neutral)"/>
+
+  <!-- Rail + -->
+  <circle cx="166" cy="140" r="5" stroke="var(--cation)"/>
+  <circle cx="352" cy="140" r="5" stroke="var(--cation)"/>
+  <circle cx="462" cy="140" r="5" stroke="var(--cation)"/>
+  <circle cx="582" cy="140" r="5" stroke="var(--cation)"/>
+
+  <!-- Rail φ (complete at every node!) -->
+  <circle cx="166" cy="222" r="5" stroke="var(--phi)"/>
+  <circle cx="352" cy="222" r="5" stroke="var(--phi)"/>
+  <circle cx="462" cy="222" r="5" stroke="var(--phi)"/>
+  <circle cx="582" cy="222" r="5" stroke="var(--phi)"/>
+
+  <!-- Rail - -->
+  <circle cx="166" cy="298" r="5" stroke="var(--electron)"/>
+  <circle cx="352" cy="298" r="5" stroke="var(--electron)"/>
+  <circle cx="462" cy="298" r="5" stroke="var(--electron)"/>
+</g>
+
+<!-- ============ LEGEND STRIP (all 5 record kinds) ============ -->
+<line x1="16" y1="344" x2="684" y2="344" stroke="var(--grid)" stroke-width="1"/>
+<g transform="translate(18, 366)" font-size="9.6" fill="var(--muted)">
+  <circle cx="6" cy="-3" r="4.5" fill="var(--card)" stroke="var(--ink)" stroke-width="1.8"/>
+  <text x="16" y="0"><tspan font-weight="600" fill="var(--ink)">unknown</tspan> (μ̄, φ)</text>
+
+  <rect x="114" y="-8.5" width="16" height="11" rx="2.5" fill="var(--card)" stroke="var(--rxn)" stroke-width="1.5"/>
+  <text x="136" y="0"><tspan font-weight="600" fill="var(--ink)">channel</tspan> (r·A ≥ 0, or driven)</text>
+
+  <rect x="268" y="-8.5" width="16" height="11" rx="2.5" fill="var(--card)" stroke="var(--cation)" stroke-width="1.5"/>
+  <text x="290" y="0"><tspan font-weight="600" fill="var(--ink)">store</tspan> (amount + zF)</text>
+
+  <rect x="414" y="-8.5" width="16" height="11" rx="3" fill="var(--card)" stroke="var(--electron)" stroke-width="1.5"/>
+  <text x="436" y="0"><tspan font-weight="600" fill="var(--ink)">hold</tspan> (drive + readback)</text>
+
+  <rect x="572" y="-8.5" width="18" height="11" rx="5.5" fill="var(--card)" stroke="var(--neutral)" stroke-width="1.5"/>
+  <text x="596" y="0"><tspan font-weight="600" fill="var(--ink)">tie</tspan> (ideal link)</text>
+</g>
+</svg>

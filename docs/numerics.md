@@ -1,7 +1,8 @@
 # Numerics
 
 What driftlet discretizes, how it solves the discrete equations, and which of its answers are
-exact for them, which are estimated and which are only measured. This page is about the method;
+exact for them, which are estimated and which are only measured. This page is about the method (a picture of it is under
+[Records](#records-one-way-to-write-every-law));
 [internals](internals.md) covers the same ground module by module, with each module's contract,
 and [reliability](reliability.md) is how far the answers have been checked against physics.
 
@@ -85,6 +86,20 @@ declared second-law kind (dissipative, store, tie, driven or modulating) consist
 is. src/probe.js then checks each kind at random admissible states: a dissipative rate has the
 sign of its affinity and vanishes with it, a store's Jacobian on its own rows is symmetric (a free
 energy's Hessian), a coupled group's conductances are symmetric and positive semidefinite.
+
+![A region's two nodes and a face between two regions, drawn as records: each species' level is a rail of unknowns with φ's rail between the charged ones](diagrams/records-network.svg)
+
+As a network: each species' level is a rail of unknowns, and φ's rail runs between the charged
+ones. A store sits on a node's level, its charge zF booked to φ's Gauss row; a channel joins two
+levels (a flux along a rail, a reaction across rails); displacement, εA/h, joins φ's nodes; a hold
+fixes a contact's level; and a face is two nodes at one x, joined only by its own ties and
+channels. A neutral species has no link to φ. Linearize every element at equilibrium and this is
+the equivalent circuit of Jamnik and Maier (*Phys. Chem. Chem. Phys.* 3, 1668 (2001), Fig. 2d),
+with the displacement rail in the middle and the stores as its chemical capacitors. Sah drew the
+same three-rail line for electrons, holes and a trap (*Solid-State Electron.* 13, 1547 (1970),
+Fig. 4.1a), and Oster, Perelson and Katchalsky the general network of stores, dissipative
+couplings and reactions as transducers, with Tellegen's theorem over it (*Nature* 234, 393
+(1971), Fig. 3 and eq. 27).
 
 ## Unknowns
 
