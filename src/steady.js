@@ -1464,7 +1464,7 @@ function voltageMarch(model, state, controls, options) {
   if (target === 0 && atRest(Vm, r.state)) {
     const a = back(r.state);
     if (a.reason) return null;
-    return { ...r, state: { ...a.state, ...(r.state.errorBound && { errorBound: a.state.errorBound }) }, diagnostics: { ...r.diagnostics, equilibrium: { terminal: name, V: V0 } } };
+    return { ...r, state: a.state, diagnostics: { ...r.diagnostics, equilibrium: { terminal: name, V: V0 } } };
   }
   if (target === I0) return null;
   const sign = Math.sign(target - I0);

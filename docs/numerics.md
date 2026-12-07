@@ -489,6 +489,13 @@ solve](internals.md#steady-solve-on-the-slice)):
    its own (a bulk reaction fed by a fixed participant alone, a photon reservoir's, ramps with them); and where it holds charge at zero drop (a capacitor's potential of zero charge), a
    homotopy in those constants from zero, its last stage the device's own model with every check
    applying.
+5. Where a terminal held at a current is still refused, **a march in its voltage**: the device with
+   that terminal held at a voltage instead, from where every held terminal rests, stepped $`2V_T`$ at
+   a time until its current crosses the held one, then Newton at the held current from there. It
+   reaches a junction whose conductance at rest is under the rows' rounding (a silicon diode at 150 K,
+   $`J_s \sim 10^{-27}`$ A/m²), where the held current's equations can't move its voltage. At a held
+   current of 0 where that rest is an equilibrium (every reaction and flux at zero affinity, nothing
+   driven), the rest is the answer: an equilibrium carries no current.
 
 Each stage ends in the same Newton and the same identities; none returns a state at another drive or
 of another device. A `budgetMs` stops the policy at an iteration after its first Newton round, with
