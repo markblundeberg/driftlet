@@ -82,17 +82,19 @@ export const CHANNEL_KINDS = Object.freeze({
  *   parts: DissipationPart[],
  *   byMechanism: { label: string, mechanism: string, species?: string | string[], equation?: string, coupled?: 'maxwell-stefan' | 'mixing',
  *     at: 'region' | 'interface' | 'contact' | 'port', power: number, density: number[] }[],
- *   byPlace: { label: string, kind: 'region' | 'interface' | 'contact' | 'port', power: number }[],
+ *   byPlace: { label: string, at: 'region' | 'interface' | 'contact' | 'port', power: number }[],
  *   profile: { x: number[], volume: number[], density: number[],
  *     sheets: ({ x: number, place: string } & DissipationPart)[] } }} Dissipation
  */
 /**
  * Where the power goes in a steady state: the second law's book (check()'s power item) split by
  * mechanism, by place and along x.
+ * @overload
  * @param {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult} r
  *   a steady result a device's call returned (it must know its device)
  * @returns {Dissipation}
  */
+/** @param {any} r */
 export function dissipation(r) {
   need(arguments.length === 1, 'dissipation(r) takes the result alone');
   need(isObj(r) && typeof r.kind === 'string', 'dissipation takes a result: dissipation(r), r = dev.solve(…) (or a steady advance\'s, branch\'s or carry\'s)');
@@ -179,6 +181,8 @@ export function split(model, state) {
       ...((kind === 'segments' || kind === 'region') && { region: regionName(+tail) }), ...(kind === 'reaction' && { region: regionName(+tail.split('@')[1]) }), what: `${c.record} › ${prefix}` };
   };
   const placeOf = (p) => (p.region !== undefined ? `'${p.region}'` : p.interface !== undefined ? `'${p.interface}'` : p.contact !== undefined ? `the ${p.contact} contact` : `port '${p.port}'`);
+  // (a place by its byPlace label, plain: a region's or a face's name, 'left contact', 'port WE')
+  const placeName = (p) => p.region ?? p.interface ?? (p.contact !== undefined ? `${p.contact} contact` : `port ${p.port}`);
   const placeLabel = (p) => (p.region !== undefined ? `in ${placeOf(p)}` : p.interface !== undefined ? `at ${placeOf(p)}` : p.contact !== undefined ? `at ${placeOf(p)}` : `in ${placeOf(p)}`);
   const mechLabel = (p) => (p.at === 'region' ? p.what : `${p.what} (${p.at === 'interface' ? 'interfaces' : `${p.at}s`})`);
   // the x of a channel with no width: its face's, or its contact's end
@@ -274,7 +278,7 @@ export function split(model, state) {
     m.power += power;
     byMechanism.set(mk, m);
     const pk = placeOf(info), kind = info.region !== undefined ? 'region' : info.interface !== undefined ? 'interface' : info.contact !== undefined ? 'contact' : 'port';
-    const pl = byPlace.get(pk) ?? { label: info.region ?? info.interface ?? (info.contact !== undefined ? `${info.contact} contact` : `port ${info.port}`), kind, power: 0 };
+    const pl = byPlace.get(pk) ?? { label: placeName(info), at: kind, power: 0 };
     pl.power += power;
     byPlace.set(pk, pl);
     return {
@@ -293,7 +297,7 @@ export function split(model, state) {
       // (a sheet: a part's power at a point, with the part's own fields, so it's found as a part is)
       sheets: [...sheets.values()].map(({ x, info, power }) => {
         const { key, what, at: where, group, ...fields } = info;
-        return { x, label: `${what} ${placeLabel(info)}`, ...fields, place: placeOf(info), power };
+        return { x, label: `${what} ${placeLabel(info)}`, ...fields, place: placeName(info), power };
       }),
     },
   };

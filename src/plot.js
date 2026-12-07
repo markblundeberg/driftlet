@@ -44,9 +44,17 @@ const MUTED = { light: '#52514e', dark: '#c3c2b7' }; // (φ's, and lines of no s
  * The colour of a trace's role and slot (a CSS colour), for drawing other charts in the same
  * colours as the level diagrams.
  * @overload
- * @param {'electron' | 'cation' | 'anion' | 'redox' | 'phi' | 'neutral'} role ('neutral': a neutral
- *   species' profile, in the muted ink, as φ)
+ * @param {'electron' | 'cation' | 'anion' | 'redox'} role
  * @param {number} slot
+ * @param {{ dark?: boolean }} [opts]
+ * @returns {string}
+ */
+/**
+ * φ's colour, the muted ink ('neutral': a neutral species' profile, drawn as φ is); its slot, if
+ * given, is read and ignored.
+ * @overload
+ * @param {'phi' | 'neutral'} role
+ * @param {number} [slot]
  * @param {{ dark?: boolean }} [opts]
  * @returns {string}
  */
@@ -54,10 +62,9 @@ const MUTED = { light: '#52514e', dark: '#c3c2b7' }; // (φ's, and lines of no s
 export function themeColor(role, slot, { dark = false } = {}) {
   options('themeColor', arguments[2], ['dark']);
   need(typeof dark === 'boolean', `themeColor: dark is true or false, got ${dark}`);
-  if (role === 'phi') return MUTED[dark ? 'dark' : 'light'];
-  need(ROLES.includes(role) || role === 'neutral', `themeColor: no role '${role}' (${[...ROLES, 'phi', 'neutral'].join(', ')})`);
-  need(Number.isInteger(slot) && slot >= 0, `themeColor: slot must be a whole number ≥ 0, got ${slot}`);
-  if (role === 'neutral') return MUTED[dark ? 'dark' : 'light'];
+  need(ROLES.includes(role) || role === 'phi' || role === 'neutral', `themeColor: no role '${role}' (${[...ROLES, 'phi', 'neutral'].join(', ')})`);
+  need(slot === undefined ? role === 'phi' || role === 'neutral' : Number.isInteger(slot) && slot >= 0, `themeColor: slot must be a whole number ≥ 0, got ${slot}${slot === undefined ? ` (a ${role}'s colour is per slot)` : ''}`);
+  if (role === 'phi' || role === 'neutral') return MUTED[dark ? 'dark' : 'light'];
   const list = THEME[dark ? 'dark' : 'light'][role];
   return list[slot % list.length];
 }

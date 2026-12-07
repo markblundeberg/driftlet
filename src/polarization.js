@@ -27,7 +27,7 @@
 //   the others'; one asked for more than a tenth of its exchange rate isn't near equilibrium, and
 //   the curve is refused at that V, naming it. (1.x's surfaceEquilibrium, ported: Neon's R4 3.1–3.2.)
 // - → { V, current, reactions: [{ equation, level, rate, current, equilibrated? }], bare?,
-//   coverage? }, plain arrays per V: each reaction's rate (mol/(m²·s) of electrode, toward its
+//   theta? }, plain arrays per V: each reaction's rate (mol/(m²·s) of electrode, toward its
 //   products as written), its current (A/m² of electrode, anodic positive: the charge its forward
 //   step puts into the solution, −Σ ν·z over the metal's carrier, times F and the rate), its level
 //   (the V where its affinity is zero with the surface as held; NaN for a chemical step, which takes
@@ -49,7 +49,7 @@ const ONE_X = "polarization takes a result in 2.0: polarization(r, { interface: 
 /**
  * An electrode's polarization curves at the metal's level(s) V, the solution beside it held as r has it.
  * @typedef {{ V: number[], current: number[], reactions: { equation: string, level: number, rate: number[], current: number[], equilibrated?: true }[],
- *   bare?: number[], coverage?: Record<string, number[]> }} Polarization
+ *   bare?: number[], theta?: Record<string, number[]> }} Polarization
  */
 /**
  * @param {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult} r a result a device's call returned (it must know its device)
@@ -196,8 +196,10 @@ export function polarization(r, where, V, opts) {
   const result = { V: Vs, current, reactions };
   if (site.surface) {
     result.bare = at.map((p) => p.bare);
-    result.coverage = Object.fromEntries(site.surface.sp.map((sp, x) => [sp.name, at.map((p) => (p.zeta ? p.bare * Math.exp(p.zeta[x]) : held.theta[x]))]));
+    result.theta = Object.fromEntries(site.surface.sp.map((sp, x) => [sp.name, at.map((p) => (p.zeta ? p.bare * Math.exp(p.zeta[x]) : held.theta[x]))]));
   }
+  // (2.0's draft docs said coverage, which every readout spells theta: its rename, non-enumerable)
+  Object.defineProperty(result, 'coverage', { get() { throw new KitError("polarization's coverage became theta (each species' coverage per V, as r.interfaces[name].theta and r.ports[name].theta spell it)"); } });
   return result;
 }
 

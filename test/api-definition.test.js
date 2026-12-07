@@ -216,3 +216,17 @@ test('a face key that names no face: the faces listed, a device of one region sa
   refused(() => compile(pn({ interfaces: { 'p|n': {} } })), /^interfaces\["p\|n"\]: names the face 'n\|p' in the wrong order: a face is named left to right, 'n\|p'$/);
   refused(() => compile(pn({ interfaces: { 'n|x': {} } })), /^interfaces\["n\|x"\]: names no face: the faces are 'n\|p'/);
 });
+
+test("a pinned φ is a contact's plate, { type: 'pinned', zeroCharge }, and a face's alignment, 'pinned': each other spelling refused naming the one that works", () => {
+  // (a bare 'pinned' contact was refused as contacts.left.zeroCharge, a key 2.0 itself refuses; a face's
+  // { type: 'pinned' } asked for a zeroCharge and then refused it: the api-final sweep)
+  const si = semiconductor('Si', { T: 300 }), ge = semiconductor('Ge', { T: 300 });
+  const diode = (left) => ({ T: 300, library: [si], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: 1e-2 }], contacts: { left, right: ohmic({ V: 0 }) } });
+  assert.throws(() => compile(diode({ ...ohmic({ V: 0 }), phi: 'pinned' })), { name: 'DefinitionError', message: /^contacts\.left\.phi: a plate says where it holds no charge, phi: \{ type: 'pinned', zeroCharge \}/ });
+  compile(diode({ ...ohmic({ V: 0 }), phi: { type: 'pinned', zeroCharge: 'neutral' } }));
+  const hetero = (face) => ({ T: 300, library: [si, ge], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: 1e-2 }, { name: 'p', material: 'Ge', length: 1e-6, acceptors: 1e-2 }], interfaces: { 'n|p': face }, contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) } });
+  for (const phi of [{ type: 'pinned' }, { type: 'pinned', zeroCharge: 0 }]) {
+    assert.throws(() => compile(hetero({ phi, dipole: 0.1 })), { name: 'DefinitionError', message: /^interfaces\["n\|p"\]\.phi: a face's pinned φ is phi: 'pinned'/ }, JSON.stringify(phi));
+  }
+  compile(hetero({ phi: 'pinned', dipole: 0.1 }));
+});
