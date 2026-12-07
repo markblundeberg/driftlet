@@ -1389,12 +1389,37 @@ function solveRun(model, state, controls = {}, options = {}) {
       diagnostics: { budget: { budgetMs: ms, elapsed: budget.elapsed, rounds: budget.rounds, spent: true } } }, tally);
   }
 }
+// The policy's retry on the island rows (75a44b4e): a run an identity check refused after its first
+// factor's probe failed, once more with the island rows wherever a run's first probe fails (again(true)),
+// kept only where it passes every check; else the first refusal. Both homotopies below take it at each
+// stage too: a lit GaAs bar's intrinsic channel (the public oracle's N3), its levels set only by leaks
+// to the p⁺ ends, was refused by Kirchhoff at the light's dimmest stage (−2.4e-26 A/m² out of both ends,
+// where the stage's own device solves to ±9.2e-29) and at each warm stage after it (one iteration, the
+// channel left where it was), so the homotopy never ramped; on the island rows it ramps in 15 stages to
+// 1.26's −0.320181 A/m².
+function islandRetry(first, again, options) {
+  if (first.ok || !first.diagnostics.identities || first.diagnostics.matrix !== FAILED_PROBE || options.identities === false) return first;
+  const retry = again(true);
+  return retry.ok ? { ...retry, diagnostics: { ...retry.diagnostics, probeIslandRetry: true } } : first;
+}
+const steadyOrIslands = (model, state, controls, options) =>
+  islandRetry(solveSteady(model, state, controls, options), (p) => solveSteady(model, state, controls, options, p), options);
+// A homotopy's stage, warm from the last: on the island rows where an earlier stage (or the start)
+// took them; else plain, and where that fails after its first factor's probe failed, for any reason,
+// once more on the island rows (a stage is a fallback's, so a veto isn't waited for: the lit bar
+// with its contacts at −0.125 V, a gauge of the same device, started plainly, and its plain stage at
+// 1.8e-17 of the light ran 200 iterations with every row inside its tolerance, its channel crawling,
+// refused by no check). { ...result, islands } says which rows the stage ended on.
+function warmStage(model, state, controls, options, islands) {
+  if (islands) return { ...runNewton(model, state, controls, options, { probeIslands: true }), islands };
+  const first = runNewton(model, state, controls, options);
+  if (first.ok || first.diagnostics.matrix !== FAILED_PROBE || options.identities === false) return { ...first, islands: false };
+  const retry = runNewton(model, state, controls, options, { probeIslands: true });
+  return retry.ok ? { ...retry, islands: true } : { ...first, islands: false };
+}
+
 function policy(model, state, controls, options) {
-  let result = solveSteady(model, state, controls, options);
-  if (!result.ok && result.diagnostics.identities && result.diagnostics.matrix === FAILED_PROBE && options.identities !== false) {
-    const retry = solveSteady(model, state, controls, options, true);
-    if (retry.ok) result = { ...retry, diagnostics: { ...retry.diagnostics, probeIslandRetry: true } };
-  }
+  let result = steadyOrIslands(model, state, controls, options);
   // (only where the policy found no state at rest: a ramp that stalls on its way from one, as at a
   // held current past a fold, is no start's to mend)
   if (!result.ok && options.identities !== false && result.diagnostics.rampStalled === undefined) {
@@ -1753,7 +1778,7 @@ function foldHint(trail, name, model, state) {
 
 // A homotopy in the light: where the policy refused, every light's rate (each channel a light drives,
 // a constant law's rate: features.js light) scaled by s, solved at s = 1e-30 by solveSteady (the warm
-// start, then the cold start and its ramp; not the policy's probe-island retry), the charge homotopy
+// start, then the cold start and its ramp; and the policy's island retry, islandRetry), the charge homotopy
 // below its fallback there, then Newton warm from each stage to s = 1, s growing by a factor
 // that squares on success (to 100 at most) and takes its square root on a stall (refused below 1.5):
 // 1.x's generation continuation (src/steady.js), whose schedule this is. A lit junction's carriers
@@ -1779,17 +1804,19 @@ function lightHomotopy(model, state, controls, options) {
   let stages = 0, scale = LIGHT_FROM;
   try {
     set(scale);
-    let at = solveSteady(model, state, controls, options);
+    let at = steadyOrIslands(model, state, controls, options);
     if (!at.ok && at.diagnostics.rampStalled === undefined) {
       const h = chargeHomotopy(model, state, controls, options);
       if (h?.ok) at = h;
     }
     if (!at.ok) return { ok: false, what, reason: `at ${LIGHT_FROM} of it: ${at.reason}`, diagnostics: { light: { stages, scale: 0 } } };
+    let islands = at.diagnostics.probeIslandRetry === true;
     let factor = 100;
     while (scale < 1) {
       const next = Math.min(1, scale * factor);
       set(next);
-      const r = runNewton(model, at.state, controls, options);
+      const { islands: onIslands, ...r } = warmStage(model, at.state, controls, options, islands);
+      islands = onIslands;
       stages++;
       if (r.ok) { at = r; scale = next; factor = Math.min(100, factor * factor); continue; }
       factor = Math.sqrt(factor);
@@ -1823,13 +1850,15 @@ function chargeHomotopy(model, state, controls, options) {
   let stages = 0;
   try {
     set(0);
-    const start = solveSteady(model, state, controls, options);
+    const start = steadyOrIslands(model, state, controls, options);
     if (!start.ok) return { ok: false, reason: `at λ = 0 (no offset): ${start.reason}`, diagnostics: { homotopy: { stages, lambda: 0 } } };
     let lambda = 0, step = 0.25, at = start;
+    let islands = start.diagnostics.probeIslandRetry === true;
     while (lambda < 1) {
       const next = Math.min(1, lambda + step);
       set(next);
-      const r = runNewton(model, at.state, controls, options);
+      const { islands: onIslands, ...r } = warmStage(model, at.state, controls, options, islands);
+      islands = onIslands;
       stages++;
       if (r.ok) { at = r; lambda = next; step = Math.min(1, 2 * step); continue; }
       step /= 2;

@@ -488,7 +488,9 @@ solve](internals.md#steady-solve-on-the-slice)):
    island rows; where the model has **light**, a homotopy from every light at 1e-30 of its rate up to
    its own (a bulk reaction fed by a fixed participant alone, a photon reservoir's, ramps with them); and where it holds charge at zero drop (a capacitor's potential of zero charge), a
    homotopy in those constants from zero, its last stage the device's own model with every check
-   applying.
+   applying. Each homotopy's stage that fails where its first factor's probe failed is retried on
+   island rows, and the stages after it start there: a lit bar's undoped channel, its carriers set
+   only by leaks to the doped ends, passes every row's own test on plain rows while it crawls.
 5. Where a terminal held at a current is still refused, **a march in its voltage**: the device with
    that terminal held at a voltage instead, from where every held terminal rests, stepped $`2V_T`$ at
    a time until its current crosses the held one, then Newton at the held current from there. It
