@@ -327,7 +327,11 @@ charge, its Gauss balance a readback: the charge the field ends on), a pinned la
 $`\hat\phi`$ at the plate's level, a capacitive one adds a plate store, and `'uncharged'` adds nothing.
 So contact fluxes and terminal currents are never unknowns: they're readbacks, computed from the
 same terms as the rows the solve satisfies, and Kirchhoff over them misses by exactly the rows'
-summed residuals.
+summed residuals. At a steady state a terminal no steady current can pass (its charge enters a
+conserved amount no other held current does: a blocking plate at the far end, its own plate, a
+species it exchanges blocked inside; `src2/facts.js` `forcedCurrent`) reads 0, which it is exactly
+there: its supplies' sum is its held boxes' balance, which rounds at the size of the fluxes through
+them (−5.6e7 A/m² on a cell whose ideal solution had reached 1e39 mol/m³; test2/behind-r.test.js).
 
 A terminal **driven by a current** $`I`$, or by a source $`V_{\mathrm{src}}`$ behind a resistance $`R`$,
 has its voltage as an unknown in its end node's block, and a row of its own: its current, as

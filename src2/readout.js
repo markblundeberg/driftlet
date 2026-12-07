@@ -20,7 +20,8 @@
 // (at a terminal driven by a current or through a resistance, its level reads the terminal's V,
 // an unknown: a terminal's V is the drive's where held at a voltage, else that unknown's);
 // a terminal's current is F·Σ z·(its held boxes' supplies) (where its voltage is an unknown, its
-// source's rate: I, or (V_app − V)/R; at a steady state of two terminals the other's is minus that),
+// source's rate: I, or (V_app − V)/R; at a steady state of two terminals the other's is minus that, and
+// one no steady current can pass reads 0, facts.js forcedCurrent),
 // each supply the held box's completed
 // balance (its readback, ws.R: every channel at the box; at a steady state its storage doesn't
 // change), positive into the device (conduction; a steady state's displacement current is zero);
@@ -82,7 +83,7 @@
 import { FARADAY, EPS0 } from './constants.js';
 import { unscaled } from './unscale.js';
 import { evaluateState, workspace, affine } from './assemble.js';
-import { stateFacts } from './facts.js';
+import { stateFacts, forcedCurrent } from './facts.js';
 import { wording } from './names.js';
 import { tieReadback, sharedEntries } from './ties.js';
 import { isDrawn, drawReport } from './draw.js';
@@ -177,6 +178,15 @@ export function solutionParts(model, state) {
         const t = L.terminalSlot.indexOf(e.row);
         if (t >= 0 && c.readback.length === 0) { current[t] = FARADAY * e.nu * (c.slot >= 0 ? state.u[c.slot] + state.uLo[c.slot] : ws.rate[c.index]); sourced[t] = 1; }
       }
+    }
+    // (and at a steady state, a terminal no steady current can pass, facts.js forcedCurrent, whose current
+    // isn't its source's: 0, exact there, the conserved amount its charge enters standing still, where its
+    // supplies' sum is its held boxes' balance at whatever the state's fluxes round to: react 10 held at
+    // 0 V, 4.47 V above its open circuit, K⁺Cl⁻ at 1.1e39 mol/m³ in the ideal model, read −5.6e7 A/m² at
+    // its K⁺ contact, check's ledgers calling it round-off: 2.0/refusals-e)
+    if (state.status === 'steady') {
+      const kinds = model.drive().terminalKinds ?? [];
+      for (let t = 0; t < current.length; t++) if (!sourced[t] && current[t] !== 0 && forcedCurrent(L, model.facts, kinds, t)) current[t] = 0;
     }
     if (state.status === 'steady' && model.terminals.length === 2 && sourced[0] + sourced[1] === 1) current[sourced[0] ? 1 : 0] = -current[sourced[0] ? 0 : 1];
     return { current, supply };

@@ -145,3 +145,32 @@ test('behind R from c0, a terminal that stores nothing starts on its load line (
   const steady = ran(dev.solve({ V: { [side]: plan.V }, R: { [side]: R } }), 'cell 12 steady behind R');
   assert.ok(Math.abs(r.terminals[side].V - steady.terminals[side].V) <= 1e-15, `cell 12: V ${r.terminals[side].V} at 1e-15 s, ${steady.terminals[side].V} steady`);
 });
+
+// A terminal no steady current can pass (facts.js forcedCurrent) reads 0 at a steady state, exactly: the
+// conserved amount its charge enters stands still, so its current does. react 10 held at 0 V, 4.47 V above
+// its open circuit, puts K⁺Cl⁻ at 1.1e39 mol/m³ in r1 as an ideal solution (said twice, statistics.
+// concentrated), and its K⁺ contact's supplies summed to −5.6e7 A/m², their held box's balance at fluxes
+// of that size: a current printed as an answer where there is none. Second route: check's own ledger calls
+// that supply round-off (below 1e-10 of what the K⁺ channels carry one way). A terminal that passes a
+// steady current (react 0 near its open circuit) still reads F·Σ z·its supplies.
+test('a terminal no steady current can pass reads 0 at a steady state, not its supplies\' rounding (react 10 held at 0 V); one that passes reads its supplies (react 0)', async () => {
+  const { internalsOf } = await import('../src2/api.js');
+  const { forcedCurrent } = await import('../src2/facts.js');
+  const { check } = await import('../src2/kit.js');
+  const { FARADAY } = await import('../src2/index.js');
+  const { def, plan } = await made('react', 10), dev = compile(def), side = plan.side;
+  const r = ran(dev.solve({ V: { [side]: 0 } }), 'react 10 held at 0 V');
+  const model = internalsOf(dev).model, t = model.terminals.findIndex((q) => q.name === side);
+  assert.ok(forcedCurrent(model.layout, model.facts, model.drive().terminalKinds, t), 'no steady current can pass it');
+  assert.equal(r.terminals[side].current, 0);
+  assert.equal(r.warnings.filter((w) => w.code === 'statistics.concentrated').length, 2, 'the ideal solution said to mean nothing there');
+  const raw = r.terminals[side].supply['K+'];
+  assert.ok(Math.abs(raw) > 1, `its supply ${raw} mol/(m²·s), the reading that was printed (×F: ${raw * FARADAY} A/m²)`);
+  const ledgers = check(r, { refine: false }).items.find((i) => i.name === 'balance').details.ledgers.filter((l) => l.species === 'K+' && l.terms.some((x) => x.what === `${side} contact`));
+  assert.ok(ledgers.length > 0 && ledgers.every((l) => !l.moving && Math.abs(raw) < 1e-10 * l.gross), `check's K⁺ ledger: ${JSON.stringify(ledgers.map((l) => ({ moving: l.moving, gross: l.gross })))}`);
+  const { def: def0, plan: plan0 } = await made('react', 0), dev0 = compile(def0);
+  const Voc = ran(dev0.solve({ I: { [plan0.side]: 0 } }), 'react 0 at I = 0').terminals[plan0.side].V;
+  const r0 = ran(dev0.solve({ V: { [plan0.side]: Voc + 0.005 } }), 'react 0 at V_oc + 5 mV').terminals[plan0.side];
+  const zs = { 'K+': 1, 'Na+': 1, 'Cl-': -1 }, sum = Object.entries(r0.supply).reduce((q, [n, s]) => q + FARADAY * (zs[n] ?? NaN) * s, 0);
+  assert.ok(r0.current !== 0 && Math.abs(r0.current - sum) <= 1e-9 * Math.abs(sum), `react 0: ${r0.current} A/m², F·Σ z·supply ${sum}`);
+});
