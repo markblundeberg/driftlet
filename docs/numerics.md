@@ -327,7 +327,11 @@ charge, its Gauss balance a readback: the charge the field ends on), a pinned la
 $`\hat\phi`$ at the plate's level, a capacitive one adds a plate store, and `'uncharged'` adds nothing.
 So contact fluxes and terminal currents are never unknowns: they're readbacks, computed from the
 same terms as the rows the solve satisfies, and Kirchhoff over them misses by exactly the rows'
-summed residuals.
+summed residuals. At a steady state a terminal no steady current can pass (its charge enters a
+conserved amount no other held current does: a blocking plate at the far end, its own plate, a
+species it exchanges blocked inside; `src2/facts.js` `forcedCurrent`) reads 0, which it is exactly
+there: its supplies' sum is its held boxes' balance, which rounds at the size of the fluxes through
+them (−5.6e7 A/m² on a cell whose ideal solution had reached 1e39 mol/m³; test2/behind-r.test.js).
 
 A terminal **driven by a current** $`I`$, or by a source $`V_{\mathrm{src}}`$ behind a resistance $`R`$,
 has its voltage as an unknown in its end node's block, and a row of its own: its current, as
@@ -545,8 +549,11 @@ console.log(r.amounts[0].closed && Math.abs(r.amounts[0].amount / L - 1) < 1e-15
 ```
 
 **A start, and a jump.** A null start is projected onto the algebraic rows at fixed amounts (each
-region's `c0` its seeds), or, for a terminal held at a current with no `c0` written, starts from the
-device at rest. A jump in a held voltage projects the state onto the algebraic rows at the new
+region's `c0` its seeds), or, for a terminal held at a current or behind a resistance with no `c0`
+written, starts from the device at rest with that terminal open ($`I = 0`$). Either way a terminal
+behind R starts with the charge it rests with, at the V it rests at (one that stores nothing, its V
+set at once by its current, on its load line), so a plate charges through R from $`t = 0`$ on the
+RC curve (test2/behind-r.test.js). A jump in a held voltage projects the state onto the algebraic rows at the new
 drive, every independent amount kept (src2/step-start.js): the instantaneous response, its charge
 per terminal returned as an impulse. A terminal driven by a current or through a resistance keeps
 its stored charge across a jump (it passes no impulse). A conductor held by a contact moves rigidly

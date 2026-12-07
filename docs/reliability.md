@@ -187,22 +187,22 @@ the biased state (below). Each case is seeded from its family and index, so any 
 alone (`npm run stress2 -- semi 4`).
 
 At CI's 40 cases a family (bench2/stress.json, saved on 6 December on Node 24 and checked on Node
-22; the run takes about 4 minutes on two workers), 2,627 of 2,662 scenarios pass:
+22; the run takes about 4 minutes on two workers), 2,628 of 2,662 scenarios pass:
 
 | Family | Cold at 0 V | Cold at bias | Grid (1%) | Species reversed | Warm sweep | Behind R | Open circuit, current or back contact | Transient | Impedance | Drivers agree |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Semiconductor stacks | 40/40 | 40/40 | 37/40 | 40/40 | 40/40 | 120/120 | 11/11 | 40/40 | 29/29 | 80/80 |
 | MOS capacitors | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 120/120 | 40/40 | 40/40 | 40/40 | 80/80 |
 | Electrolyte cells | 40/40 | 40/40 | 39/40 | 40/40 | 40/40 | 128/128 | 8/8 | 40/40 | 30/30 | 88/88 |
-| Electrodes | 37/37 | 37/37 | 24/37 | 37/37 | 37/37 | 117/118 | 36/47 | 37/37 | 37/37 | 104/104 |
+| Electrodes | 37/37 | 37/37 | 24/37 | 37/37 | 37/37 | 118/118 | 36/47 | 37/37 | 37/37 | 104/104 |
 | Reacting solutions | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 99/105 | 15/15 | 40/40 |  | 120/120 |
 | Liquid junctions | 40/40 |  |  |  |  |  |  | 40/40 |  | 80/80 |
 
 (A case whose open circuit fails goes no further, so a family can count under 40; impedance only
 where there's an equilibrium to linearise about; no resistance where the far end is sealed, the
 left then the only terminal anything passes. 151 of the passes are unsure, a check with nothing to
-decide: a mode the terminal can't see, a grid change under its floor.) Every failure but one is a
-refusal that says why, or the grid check finding a result off by more than 1%:
+decide: a mode the terminal can't see, a grid change under its floor.) Every failure is a refusal
+that says why, or the grid check finding a result off by more than 1%:
 
 - **17 grid checks**: on a grid twice as fine, a current or a charge moves by 1–32% (3 stacks, 1
   cell, 13 electrodes). The result was right for its grid, and its grid too coarse; `check(r)` is
@@ -218,12 +218,13 @@ refusal that says why, or the grid check finding a result off by more than 1%:
   inventory sealed): at a steady state nothing drops across R, so its V is the source's, 4.5 V from
   where it rests, and the refusal says so. Held there, the ideal-solution steady state puts K⁺Cl⁻
   in the region behind the block near 1e39 mol/m³ ($`e^{\Delta V/2V_T}`$ of its open circuit's), which the
-  held device refuses too, or answers with `statistics.concentrated`. The 9 loads that pass current
+  held device refuses too, or answers with `statistics.concentrated` (its current reading 0, as it is
+  at any steady state of a terminal no steady current can pass). The 9 loads that pass current
   solve, at the current the resistor allows.
-- **One ledger**: electrode 13 behind 1e3 times its resistance reports ok with its species' ledgers
-  closing to 1.1e-4 of a current of 1e-10 A/m², under `check(r)`'s bar; its current is the one
-  the device held at the same voltage passes, to 2e-11, and the same drive solved warm closes to
-  2e-10.
+
+(Electrode 13 behind 1e3 times its resistance passes 1e-10 A/m², the current the device held at the
+same voltage passes, to 2e-11; its ledgers, below the solve's own tolerance on their rows, are a
+flow too small for `check(r)` to judge, which says so.)
 
 1.x's stress test ran 500 cases a family (16,379 of 16,381 passing); 2.0's hasn't been run at that
 size. Its CI runs `npm run stress2 -- --check`: any scenario failing that passes in the summary

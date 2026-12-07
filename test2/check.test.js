@@ -437,3 +437,52 @@ test("the grid item refines an insertion host's grid (a wire has none): a steady
   const [coarse, fine] = grid.details.nodes;
   assert.ok(fine >= 2 * coarse - 3, `the host refined: ${coarse} → ${fine} nodes (${grid.summary})`);
 });
+
+// A ledger's terms sum, exactly, to its solved balance rows' residuals, and the solve accepts each row
+// within its own floor (row-floor.js), so a ledger within its rows' summed floors is steady to the solve's
+// own test. Where that floor is above the ledger's own terms, the check can't tell the flow from none:
+// unjudged (null), said. echem 13 behind 2e7 Ω·m² (stress2's 3a, 1e3 times its chord) passes 1.15e-10 A/m²,
+// right to 1.7e-10 against the cell held at its V (the second route, here to 1e-8); its counter's e⁻
+// ledger closed to 1.1e-4 of 1.2e-15 mol/(m²·s) after a cold Newton stop, where that metal's rows' floors
+// sum to 5.1e-7, and balance called it "not a steady state". (A planted wrong answer still fails: the lit
+// cell's above, whose floor this would have to exceed. Plants on this strictly neutral cell, Fe³⁺'s levels
+// or φ moved, stay under 1e-10 of what its channels carry one way, which balance calls round-off, as before.)
+test('check(): a ledger below the solve\'s own tolerance on its rows is unjudged, not failed (echem 13 behind 2e7 Ω·m²)', async () => {
+  const { families, rng, hash } = await import('../bench2/families.js');
+  const { def, plan } = families.echem(rng(hash('echem') + 13)), dev = compile(def), side = plan.side;
+  const rest = dev.solve({ V: { [side]: 0 } }), cold = dev.solve({ V: { [side]: plan.V } });
+  assert.ok(rest.ok && cold.ok);
+  const R = (1e3 * Math.abs(plan.V)) / Math.abs(cold.terminals[side].current - rest.terminals[side].current);
+  const r = dev.solve({ V: { [side]: plan.V }, R: { [side]: R } });
+  assert.ok(r.ok, r.reason);
+  const I = r.terminals[side].current, held = dev.solve({ V: { [side]: r.terminals[side].V } });
+  assert.ok(Math.abs(held.terminals[side].current - I) <= 1e-8 * Math.abs(I), `${I} A/m² behind R, ${held.terminals[side].current} held at its V`);
+  const b = item(check(r, { refine: false }), 'balance');
+  assert.equal(b.ok, null, b.summary);
+  assert.match(b.summary, /^e- in counter's ledger closes only to [0-9.e-]+ of its terms, [0-9.e-]+ mol\/\(m²·s\) \([0-9.e-]+ A\/m²\), which are below the solve's own tolerance on its rows, [0-9.e-]+: a flow too small for this check to judge/);
+  const counter = b.details.ledgers.find((l) => l.title === 'e- in counter');
+  assert.ok(counter.floor > Math.max(...counter.terms.map((t) => Math.abs(t.rate))), 'its floor above its terms');
+});
+
+// Within a floor below its terms, a ledger past 1e-6 of them is ok, the floor said: what the solve itself
+// would accept. react 38 held at its bias, K⁺ in r1 (7.4e-9 mol/(m²·s); its rows' floors 4.0e-13): one
+// node's K⁺ level planted 1e-5 RT up moves its reaction there, and the ledger by 3.4e-6 of its terms, 0.064
+// of its floor (failed by the relative bar before); planted 1e-3 RT, 6.3 times its floor, it fails. (So the
+// floor lets through a level off by up to ~1.6e-4 RT at one reacting node here, the edge between the two.)
+test('check(): a ledger past 1e-6 of its terms but within its rows\' floor is ok, the floor said; past the floor it fails (react 38, a planted K⁺ level)', async () => {
+  const { families, rng, hash } = await import('../bench2/families.js');
+  const { def, plan } = families.react(rng(hash('react') + 38)), dev = compile(def), side = plan.side;
+  const planted = (d) => {
+    const r = dev.solve({ V: { [side]: plan.V } });
+    assert.ok(r.ok, r.reason);
+    const rows = levelRows(r, 'K+');
+    r.state.u[rows[Math.floor(rows.length / 2)]] += d;
+    return item(check(r, { refine: false }), 'balance');
+  };
+  const within = planted(1e-5);
+  assert.equal(within.ok, true, within.summary);
+  assert.match(within.summary, /^3 ledgers sum to zero \(to 3e-6, K\+ in r1's 2\.5e-14 mol\/\(m²·s\) within the solve's own tolerance on its rows, 4\.0e-13\)/);
+  const past = planted(1e-3);
+  assert.equal(past.ok, false, past.summary);
+  assert.match(past.summary, /only to 3\.4e-4: not a steady state/);
+});

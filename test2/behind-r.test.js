@@ -82,17 +82,95 @@ test('behind R where no steady current can pass, the start stays at the source, 
   assert.match(r.reason, /No steady current can pass 'right': the amount K\+ in r1 changes only by its current, so what it would put in has no way out, and at a steady state nothing drops across its resistance: its V is its source's, 0 V, and this is the device held there/);
 });
 
-// (a guard) Advance's start at t = 0 (the seeds start) still floats a terminal no steady current passes:
-// its open circuit there is its uncharged plate. Started at its source instead, bench2's mos 4, a gate
-// behind 1e6 Ω·m² (RC ≈ 2.5e4 s), read 1.789 V, the source, 1e-15 s in, where the 0.04 C/m² that takes
-// can't have passed R, and its 1 µs advance took 2,273 steps for 823.
-test('advance\'s start at t = 0 floats a gate behind R, as before: not charged to its source (mos 4)', async () => {
+// An advance behind R from a null start: the device at rest with the terminal open, its plate as c0 left
+// it, so V(0) is the V it rests at and the plate charges through R from there (refusals-e). With no c0
+// written the start had been the cold guess projected at the floating pass's V (bench2's mos 4: −0.0006 V
+// 1e-15 s behind 1e6 Ω·m², where it rests at −1.22 V); with a c0 written its pin was the steady state
+// behind R, which for a plate no steady current passes is the source (cell 16's plate at 4.3e-5 C/m²
+// 1e-12 s in, where ≤ 1e-18 C/m² can have passed R). Second route: a small step δ from the rest, behind
+// R = τ/C with C = ΔQ/ΔV from two held solves 1 mV either side, against the RC curve
+// V(t) = V_s + (V_rest − V_s)·e^(−t/τ); and cell 16's C against its plate's C in series with the diffuse
+// layer's ε/λ_D (Gouy–Chapman at zero charge), a third that needs no solve. The misfit left is the
+// capacitance's curvature over δ (mos 4's depletion: 1.0e-3, 3.7e-3, 1.4e-2 of δ at δ = 0.5, 2, 8 mV;
+// cell 16's 1.9e-4 at 2 mV).
+const plateCharge = (fam, plan) => (fam === 'mos' ? (x) => x.interfaces[plan.gate].displacement : (x) => x.terminals[plan.side].charge);
+
+test('a null start behind R is the device at rest, its terminal open: V(0) the V it rests at, the plate as c0 left it (mos 4, no c0; cell 16, c0 written)', async () => {
+  for (const [fam, k] of [['mos', 4], ['cell', 16]]) {
+    const { def, plan } = await made(fam, k), dev = compile(def), side = plan.side, Q = plateCharge(fam, plan);
+    const rest = ran(dev.solve({ I: { [side]: 0 } }), `${fam} ${k} at I = 0`), V0 = rest.terminals[side].V;
+    const R = 1e6, Vs = plan.V, by = 1e-15;
+    const r = ran(dev.advance({ by, V: { [side]: Vs }, R: { [side]: R } }), `${fam} ${k}, ${by} s behind ${R} Ω·m²`);
+    const { V, current: I } = r.terminals[side];
+    assert.ok(Math.abs(V - V0) <= 1e-9, `${fam} ${k}: V ${V} at ${by} s, at rest ${V0}`);
+    assert.ok(Math.abs(I * R - (Vs - V)) <= 1e-9 * Math.abs(Vs - V), `${fam} ${k}: I·R ${I * R} V, V_s − V ${Vs - V}`);
+    // (what can have passed R by then, |V_s − V_rest|·t/R ~ 1e-21 C/m², is far below this bar; the fault was 1e-5)
+    assert.ok(Math.abs(Q(r) - Q(rest)) <= 1e-12, `${fam} ${k}: the plate's charge ${Q(r)} C/m² at ${by} s, ${Q(rest)} at rest`);
+  }
+});
+
+test('behind R from c0, a small step charges the plate on the RC curve: V_s + (V_rest − V_s)·e^(−t/RC), C read from the device (mos 4, cell 16; cell 16\'s C by Gouy–Chapman too)', async () => {
+  const { EPS0, GAS_CONSTANT, FARADAY } = await import('../src2/index.js');
+  const { IONS } = await import('../src2/kit.js');
+  for (const [fam, k, tau, dV, bar] of [['mos', 4, 1e-6, 5e-4, 3e-3], ['cell', 16, 1e-2, 2e-3, 1e-3]]) {
+    const { def, plan, params } = await made(fam, k), dev = compile(def), side = plan.side, Q = plateCharge(fam, plan);
+    const V0 = ran(dev.solve({ I: { [side]: 0 } }), `${fam} ${k} at I = 0`).terminals[side].V;
+    const up = ran(dev.solve({ V: { [side]: V0 + 1e-3 } }), 'held +1 mV'), down = ran(dev.solve({ V: { [side]: V0 - 1e-3 } }), 'held −1 mV');
+    const C = Math.abs(Q(up) - Q(down)) / 2e-3;
+    if (fam === 'cell') {
+      // (the plate's C in series with the diffuse layer's ε/λ_D at zero charge; the electrolyte's own
+      // resistance, ~3e-6 Ω·m², is 2.5e-5 of R)
+      const RT = GAS_CONSTANT * def.T, I = 0.5 * params.names.reduce((t, n) => t + IONS[n].z * IONS[n].z * params.c[n], 0);
+      const lambda = Math.sqrt((params.epsr * EPS0 * RT) / (2 * FARADAY * FARADAY * I)), Cd = (params.epsr * EPS0) / lambda;
+      const Cgc = 1 / (1 / def.contacts.right.capacitance.C + 1 / Cd);
+      assert.ok(Math.abs(C / Cgc - 1) < 1e-2, `cell 16: C ${C} F/m² from the device, ${Cgc} by Gouy–Chapman in series with the plate`);
+    }
+    const R = tau / C, Vs = V0 + dV, times = [0.1, 0.5, 1, 2, 3].map((f) => f * tau);
+    const r = ran(dev.advance({ by: 3 * tau, V: { [side]: Vs }, R: { [side]: R }, record: { times } }), `${fam} ${k} behind ${R} Ω·m²`);
+    const { t, terminals } = r.trace;
+    assert.ok(Math.abs(terminals[side].V[0] - V0) <= 1e-6 * dV, `${fam} ${k}: V(0) ${terminals[side].V[0]}, at rest ${V0}`);
+    for (let j = 1; j < t.length; j++) {
+      const rc = Vs + (V0 - Vs) * Math.exp(-t[j] / tau);
+      assert.ok(Math.abs(terminals[side].V[j] - rc) <= bar * dV, `${fam} ${k}: V(${t[j]}) ${terminals[side].V[j]}, the RC curve ${rc} (${((terminals[side].V[j] - rc) / dV).toExponential(2)} of the step)`);
+    }
+  }
+});
+
+// (a guard) A terminal behind R that stores nothing (a strictly neutral bath-to-bath cell with a c0) has
+// no charge to keep: its V is algebraic, on its load line at once. Pinned at the open rest, 1.2e-10 V off
+// that line, the first steps stalled at 1e-17 s (cell 12); its pin stays the steady state behind R.
+test('behind R from c0, a terminal that stores nothing starts on its load line (cell 12, strictly neutral, bath to bath)', async () => {
+  const { def, plan } = await made('cell', 12), dev = compile(def), side = plan.side, R = 1e6;
+  const r = ran(dev.advance({ by: 1e-15, V: { [side]: plan.V }, R: { [side]: R } }), 'cell 12, 1e-15 s behind 1e6 Ω·m²');
+  const steady = ran(dev.solve({ V: { [side]: plan.V }, R: { [side]: R } }), 'cell 12 steady behind R');
+  assert.ok(Math.abs(r.terminals[side].V - steady.terminals[side].V) <= 1e-15, `cell 12: V ${r.terminals[side].V} at 1e-15 s, ${steady.terminals[side].V} steady`);
+});
+
+// A terminal no steady current can pass (facts.js forcedCurrent) reads 0 at a steady state, exactly: the
+// conserved amount its charge enters stands still, so its current does. react 10 held at 0 V, 4.47 V above
+// its open circuit, puts K⁺Cl⁻ at 1.1e39 mol/m³ in r1 as an ideal solution (said twice, statistics.
+// concentrated), and its K⁺ contact's supplies summed to −5.6e7 A/m², their held box's balance at fluxes
+// of that size: a current printed as an answer where there is none. Second route: check's own ledger calls
+// that supply round-off (below 1e-10 of what the K⁺ channels carry one way). A terminal that passes a
+// steady current (react 0 near its open circuit) still reads F·Σ z·its supplies.
+test('a terminal no steady current can pass reads 0 at a steady state, not its supplies\' rounding (react 10 held at 0 V); one that passes reads its supplies (react 0)', async () => {
   const { internalsOf } = await import('../src2/api.js');
-  const { atCall } = await import('../src2/carry.js');
-  const { coldStart } = await import('../src2/start.js');
-  const { def, plan } = await made('mos', 4), dev = compile(def), side = plan.side, controls = { V: { [side]: plan.V }, R: { [side]: 1e6 } };
-  const at = atCall(internalsOf(dev).model, null, controls), model = at.model;
-  assert.equal(coldStart(model, model.driveSample(at.controls), { seeds: true }).floated, true);
-  const r = ran(dev.advance({ by: 1e-15, ...controls }), 'mos 4, 1e-15 s behind R');
-  assert.ok(plan.V - r.terminals[side].V > 1, `V ${r.terminals[side].V} at 1e-15 s, the source ${plan.V}`);
+  const { forcedCurrent } = await import('../src2/facts.js');
+  const { check } = await import('../src2/kit.js');
+  const { FARADAY } = await import('../src2/index.js');
+  const { def, plan } = await made('react', 10), dev = compile(def), side = plan.side;
+  const r = ran(dev.solve({ V: { [side]: 0 } }), 'react 10 held at 0 V');
+  const model = internalsOf(dev).model, t = model.terminals.findIndex((q) => q.name === side);
+  assert.ok(forcedCurrent(model.layout, model.facts, model.drive().terminalKinds, t), 'no steady current can pass it');
+  assert.equal(r.terminals[side].current, 0);
+  assert.equal(r.warnings.filter((w) => w.code === 'statistics.concentrated').length, 2, 'the ideal solution said to mean nothing there');
+  const raw = r.terminals[side].supply['K+'];
+  assert.ok(Math.abs(raw) > 1, `its supply ${raw} mol/(m²·s), the reading that was printed (×F: ${raw * FARADAY} A/m²)`);
+  const ledgers = check(r, { refine: false }).items.find((i) => i.name === 'balance').details.ledgers.filter((l) => l.species === 'K+' && l.terms.some((x) => x.what === `${side} contact`));
+  assert.ok(ledgers.length > 0 && ledgers.every((l) => !l.moving && Math.abs(raw) < 1e-10 * l.gross), `check's K⁺ ledger: ${JSON.stringify(ledgers.map((l) => ({ moving: l.moving, gross: l.gross })))}`);
+  const { def: def0, plan: plan0 } = await made('react', 0), dev0 = compile(def0);
+  const Voc = ran(dev0.solve({ I: { [plan0.side]: 0 } }), 'react 0 at I = 0').terminals[plan0.side].V;
+  const r0 = ran(dev0.solve({ V: { [plan0.side]: Voc + 0.005 } }), 'react 0 at V_oc + 5 mV').terminals[plan0.side];
+  const zs = { 'K+': 1, 'Na+': 1, 'Cl-': -1 }, sum = Object.entries(r0.supply).reduce((q, [n, s]) => q + FARADAY * (zs[n] ?? NaN) * s, 0);
+  assert.ok(r0.current !== 0 && Math.abs(r0.current - sum) <= 1e-9 * Math.abs(sum), `react 0: ${r0.current} A/m², F·Σ z·supply ${sum}`);
 });

@@ -604,7 +604,11 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
   `?`, a prompt to look, and don't fail the check.
 - **balance**, in a steady state: each species' ledger, what comes in through each terminal and
   what each reaction, light or link makes or uses, in mol/(m²·s) and for a charged species as a
-  current. The terms must sum to zero. A species that a face lets through only by a law (a
+  current. The terms must sum to zero, to 1e-6 of the largest, or else within what the solve itself
+  accepts on the ledger's rows (the sum of their tolerances, which it then names). Where even that
+  tolerance is larger than the ledger's own terms (a current of 1e-10 A/m² through a metal, whose
+  level the solve resolves to 1e-13 RT across its conductance), the flow is too small for this check
+  to judge: the item is `?` (null), saying so. A species that a face lets through only by a law (a
   membrane's permeability, a conductance) has a ledger on each side, with what crosses as a term:
   in a cell, Na⁺ leaks into the cytoplasm as fast as the pump puts it out. Under light it's
   J = F(G − R), and it says where every carrier went: collected, or recombined in the bulk or at

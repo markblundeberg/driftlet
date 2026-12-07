@@ -3,16 +3,19 @@
 // conditions.js cautions; steps on errorScale 'change''s floor; a cold start's conserved amounts; a
 // held current past an electrode's limiting current, advance.runaway; a current within the promise only
 // through its resolution, advance.current-resolution) or {ok: false, reason, diagnostics}. A null state is projected at t0, except where a terminal holds
-// a current or (with a c0) drives through a resistance. Where the definition writes a region's c0
+// a current or drives through a resistance. Where the definition writes a region's c0
 // (a number or a profile, definition.js c0Given), the null state is its seeds, projected as at a held
 // voltage, each terminal whose V is an unknown (a held current's, a source's behind R) pinned at its
-// V at rest (diagnostics.start: 'seeds'). At rest the composition written was gone: a profile (the
+// V at rest, that terminal open (one behind R that stores nothing at its steady state behind R, its
+// load line) (diagnostics.start: 'seeds'). At rest the composition written was gone: a profile (the
 // MS review's finding 2), and a pump-less axon's numbers, run down to Na⁺ 630 mol/m³ against the 50
 // written and V_m −13.7 mV (D2's finding 2); and from the cold guess's V a plate's charge relaxed at
 // the Debye time (a salt cell at ε 78 neither projected nor stepped). Where no c0 is written, a
-// held current's null state is the device at rest, the steady state (solve's) with every such
-// terminal open (I = 0) and the others at their drive at t0, and the current at t0 steps on as a
-// jump from it (diagnostics.start: 'rest'; a refused rest is advance's refusal): the cold start's
+// held current's or a source's behind R null state is the device at rest, the steady state (solve's)
+// with every such terminal open (I = 0) and the others at their drive at t0, and the drive at t0 steps
+// on as a jump from it, which keeps a terminal's charge (diagnostics.start: 'rest'; a refused rest is
+// advance's refusal). Either way a plate behind R starts as c0 left it, at the V it rests at, and
+// charges through R on the RC curve (test2/behind-r.test.js): the cold start's
 // composition, a guess, can't drain through a held current (a diode held at 1 µA/m² started
 // forward-biased by its built-in 0.735 V and took ~10 s to forget it, the drives' cold review,
 // finding 2). A supplied state keeps
@@ -574,7 +577,7 @@
 import { excursions } from './excursion.js';
 import { told, namedError, named, nodeWords } from './names.js';
 import { optionsProblem as unknownOption } from './options.js';
-import { atCall, fillControls } from './carry.js';
+import { atCall, fillControls, carry as carryState } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { ladders } from './ladders.js';
 import { addToState } from './kernels/state.js';
@@ -959,24 +962,45 @@ function attemptRun(model, state, drive, options, control, leases) {
   // the times a trace lands on (recordTimes): each step ending past the next is cut to end on it
   const recorded = recordTimes(opts.record, t0, t1, edges);
   if (typeof recorded === 'string') return fail(recorded);
-  // a null start where a terminal holds a current: the device at rest, those terminals open; but
-  // where the definition writes a region's c0 (a number or a profile: the composition the user
-  // means), the null state is its seeds, projected as at a held voltage, with each terminal whose V
-  // is an unknown (a held current's, a source's behind R) pinned at its V at rest (diagnostics.start:
-  // 'seeds')
+  // a null start where a terminal holds a current or drives through a resistance: the device at rest,
+  // those terminals open (I = 0; a source's behind R solved on the variant that holds its terminal at a
+  // current, and carried back, carry.js rule 5, its source at the V it rests at); but where the
+  // definition writes a region's c0 (a number or a profile: the composition the user means), the null
+  // state is its seeds, projected as at a held voltage, with each terminal whose V is an unknown pinned
+  // at its V at rest (diagnostics.start: 'seeds'). Either way the drive at t0 then steps on as a jump,
+  // and a terminal behind R keeps its charge across it: a plate starts as c0 left it, uncharged, its V
+  // the one it rests at, and charges through R from there. (Behind R with no c0 the start had been the
+  // cold guess projected, its V where the floating pass put it: mos 4's gate read −0.0006 V 1e-15 s
+  // behind 1e6 Ω·m², where it rests at −1.22 V and only ~2e-21 C/m² can pass R by then; with a c0
+  // written, its pin was the steady state behind R, the source's V for a plate no steady current
+  // passes: a salt cell's blocking plate started at 2.1e-5 C/m² 1e-12 s in. An RC curve from c0 started
+  // at an arbitrary voltage: 2.0/refusals-e.)
   const kinds = model.drive().terminalKinds ?? [];
   const prepared = model.spec.regions.some(c0Given);
   let pins = null;
-  if (!state && (kinds.includes('I') || (prepared && kinds.includes('R')))) {
+  if (!state && kinds.some((k) => k === 'I' || k === 'R')) {
     let c0;
     try {
       c0 = typeof drive === 'function' ? drive(t0, 'right') : drive;
     } catch (error) {
       return fail(`the drive at t0: ${error.message}`);
     }
-    const open = { ...c0, I: { ...(c0?.I ?? {}), ...Object.fromEntries(model.terminals.filter((_, k) => kinds[k] === 'I').map((t) => [t.name, 0])) } };
-    const rest = solve(model, null, open);
-    if (!rest.ok) return fail(`a null start ${prepared ? 'from the c0 written pins each terminal driven by a current or through a resistance at its V at rest' : 'at a held current, with no c0 written, is the device at rest'} (a held current's terminal open, I = 0), and its steady solve refused: ${rest.reason}`);
+    // (with a c0 written, a terminal behind R that stores nothing, chargelessTerminal, keeps its source in
+    // the rest and is pinned at its V there, as before: it has no charge for c0 to leave, its V is
+    // algebraic, set at once by its current's balance, and the steady state's V is on its load line.
+    // Pinned at the open rest, a strictly neutral bath-to-bath cell's V sat 1.2e-10 V off that line at
+    // t = 0 and the first steps stalled at 1e-17 s, as they did 1e-14 RT off it (cells 12, 31, 36 of
+    // bench2); left unpinned, react 69's stalled at 3e-19 s)
+    const stores = (k) => kinds[k] === 'I' || (kinds[k] === 'R' && !(prepared && chargelessTerminal(model, k)));
+    const opened = model.terminals.filter((_, k) => stores(k)).map((t) => t.name);
+    const without = (o) => (o ? Object.fromEntries(Object.entries(o).filter(([name]) => !opened.includes(name))) : o);
+    const open = { ...c0, V: without(c0?.V), R: without(c0?.R), I: { ...(c0?.I ?? {}), ...Object.fromEntries(opened.map((name) => [name, 0])) } };
+    for (const key of ['V', 'R']) if (!open[key] || !Object.keys(open[key]).length) delete open[key];
+    const behindR = opened.some((name) => kinds[model.terminals.findIndex((t) => t.name === name)] === 'R');
+    const rest0 = solve(model, null, open);
+    // (behind R, the rest is the open variant's: carried back onto this model, its sources at the V it rests at)
+    const rest = rest0.ok && behindR ? ((c) => (c.ok ? { ...rest0, state: c.state } : { ok: false, reason: c.reason }))(carryState(model, rest0.state)) : rest0;
+    if (!rest.ok) return fail(`a null start ${prepared ? 'from the c0 written pins each terminal driven by a current or through a resistance at its V at rest' : `${kinds.includes('I') ? 'at a held current' : ''}${kinds.includes('I') && behindR ? ' or ' : ''}${behindR ? 'behind a resistance' : ''}, with no c0 written, is the device at rest`} (${behindR ? 'each such terminal open' : 'a held current\'s terminal open'}, I = 0), and its steady solve refused: ${rest.reason}${behindR ? ' (a start of your own instead: a state held at a voltage, solve({ V: … }), whose charge is the one that voltage puts on it, then advance behind R from it)' : ''}`);
     if (prepared) {
       // (the cold guess's own charge on its plate instead relaxed at the Debye time: on a salt cell at
       // ε 78 neither the projection nor the first steps converged, at a held current or behind R; at
