@@ -548,3 +548,122 @@ test('F7: a battery particle carries through an edit or a regrid at rest, mid-di
   const same = dev.edit({ 'ports/electrolyte/reactions/0/k0': 1 }), b1 = same.advance({ from: same.carry(mid), by: 300, I: { right: I } }), b0 = dev.advance({ from: mid, by: 300, I: { right: I } });
   assert.ok(Math.abs(b1.terminals.right.V - b0.terminals.right.V) < 1e-6, `${b1.terminals.right.V} against ${b0.terminals.right.V}`);
 });
+
+test('rule 3: a terminal driven by a current or behind R, and a floating metal, keep their stored charge through an edit that changes how it is made (the public oracle\'s N4)', () => {
+  // A 10 nm oxide between a plate (C 0.01 F/m²) and a pinned contact, solved at 1 V and floated (I = 0),
+  // then its plate's C doubled. The charge kept, the closed form: Q = C·V/(1 + C·L/ε) at the solve,
+  // φ at the plate's edge Q·L/ε, and V = Q·L/ε + Q/C' after (1.26: 0.869231 V). Re-derived at the
+  // carried V instead, the charge doubled and V read 1.738461, said as if the plate were held at a voltage.
+  const ox = (extra = {}) => ({ T: 298.15, species: [{ name: 'X', z: 0 }], materials: { oxide: { epsr: 4, species: { X: { D: 1e-9, cRef: 1, mu0: 0 } } } },
+    regions: [{ name: 'ox', material: 'oxide', length: 1e-8, c0: { X: 1 } }], contacts: { left: { V: 1, capacitance: { C: 0.01, zeroCharge: 0 } }, right: { V: 0, phi: { type: 'pinned', zeroCharge: 0 } } }, grid: { minCells: 8 }, ...extra });
+  const eps = 4 * 8.8541878188e-12, Lox = 1e-8, Q = (0.01 * 1) / (1 + (0.01 * Lox) / eps);
+  const dev = compileFacade(ox()), s = dev.solve();
+  assert.ok(Math.abs(s.terminals.left.charge / Q - 1) <= 1e-12, `${s.terminals.left.charge} vs ${Q}`);
+  const doubled = dev.edit({ 'contacts/left/capacitance': { C: 0.02, zeroCharge: 0 } });
+  for (const [how, from] of [['by a solve at I = 0', dev.solve({ from: s, I: { left: 0 } })], ['by advance({ by: 0 })', dev.advance({ from: s, by: 0, I: { left: 0 } })]]) {
+    const c = doubled.carry(from);
+    assert.ok(c.ok, c.reason);
+    assert.deepEqual(c.warnings.map((w) => w.code), [], `${how}: ${JSON.stringify(c.warnings)}`);
+    assert.ok(Math.abs(c.terminals.left.charge / Q - 1) <= 1e-12, `${how}: carried ${c.terminals.left.charge} vs ${Q}`);
+    const r = doubled.solve({ from: c });
+    assert.ok(r.ok, r.reason);
+    const V = (Q * Lox) / eps + Q / 0.02;
+    assert.ok(Math.abs(r.terminals.left.V - V) <= 1e-9, `${how}: V ${r.terminals.left.V} vs the closed form ${V} (1.26: 0.869231)`);
+    assert.equal(Number(r.terminals.left.V.toFixed(6)), 0.869231);
+  }
+  // behind R: the carry keeps the charge (the solve then settles where no current passes: at the source)
+  const behind = dev.solve({ from: s, R: { left: 1e3 } }), cb = doubled.carry(behind);
+  assert.ok(cb.ok, cb.reason);
+  assert.ok(Math.abs(cb.terminals.left.charge / behind.terminals.left.charge - 1) <= 1e-12, `behind R: ${cb.terminals.left.charge} vs ${behind.terminals.left.charge}`);
+  // a pinned contact at I = 0, its zero-charge potential moved by 0.1 V: its charge kept, so every
+  // potential in the device moves by the 0.1 V with it (the left plate still at 1 V across the same field)
+  const pinned = dev.solve({ from: s, I: { right: 0 } }), moved = dev.edit({ 'contacts/right/phi': { type: 'pinned', zeroCharge: 0.1 } });
+  const cp = moved.carry(pinned);
+  assert.ok(cp.ok, cp.reason);
+  assert.ok(Math.abs(cp.terminals.right.charge / pinned.terminals.right.charge - 1) <= 1e-12, `pinned: ${cp.terminals.right.charge} vs ${pinned.terminals.right.charge}`);
+  const rp = moved.solve({ from: cp });
+  assert.ok(rp.ok && Math.abs(rp.terminals.right.V - 0.1) <= 1e-9, `pinned: V ${rp.terminals.right.V} (a charge kept: 0.1)`);
+  // a capacitive port at I = 0 (a double layer through a window), its C doubled: its charge kept
+  const bar = compileFacade({
+    T: 298.15, species: [{ name: 'Li+', z: 1, cRef: 1000 }], materials: { solid: { epsr: 0, species: { 'Li+': { D: 1e-11, mu0: 0 } } } },
+    regions: [{ name: 'bar', material: 'solid', length: 1e-5, fixedCharge: -9648533.212331 }],
+    contacts: { left: { V: 0, terminal: 'Li+', species: { 'Li+': 'equilibrium' }, phi: 'uncharged' }, right: { phi: 'uncharged' } },
+    ports: { dl: { region: 'bar', V: 0.01, area: 1e6, capacitance: { C: 0.2, zeroCharge: 0 } } }, grid: { hmin: 2.5e-7, hmax: 2.5e-7 },
+  });
+  const fl = bar.solve({ from: bar.solve(), I: { dl: 0 } }), cq = bar.edit({ 'ports/dl/capacitance': { C: 0.4, zeroCharge: 0 } }).carry(fl);
+  assert.ok(cq.ok, cq.reason);
+  assert.ok(Math.abs(cq.terminals.dl.charge / fl.terminals.dl.charge - 1) <= 1e-12, `port: ${cq.terminals.dl.charge} vs ${fl.terminals.dl.charge}`);
+  // a floating Pt (its contact at I = 0) whose Stern capacitance doubles: its charge (the diffuse
+  // layer's, opposite) kept, so its V moves by Q·(1/C − 1/C') = Q/(2C), the inner planes where they were.
+  // Its level kept instead (its electrons' stretch is open to the bath through the iron couple), the
+  // charge went 0.0521 → 0.0936 C/m², unsaid.
+  const T = 298.15;
+  const pt = (C) => ({
+    T, species: [{ name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'Fe3+', z: 3, cRef: 1000 }, { name: 'Fe2+', z: 2, cRef: 1000 }, { name: 'e-', z: -1 }],
+    materials: { water: { epsr: 0, T, mu0T: T, species: { 'K+': { D: 1.957e-9, mu0: -283270 }, 'Cl-': { D: 2.032e-9, mu0: -131228 }, 'Fe3+': { D: 6.04e-10, mu0: -4700 }, 'Fe2+': { D: 7.19e-10, mu0: -78900 } } }, Pt: { conductor: { species: 'e-', conductivity: 1e7 } } },
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 1e-5, c0: { 'K+': 100, 'Cl-': 105, 'Fe3+': 1, 'Fe2+': 1 } }],
+    interfaces: { 'Pt|water': { capacitance: { C, zeroCharge: 0.6 }, diffuse: { epsr: 78.4 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-6 }] } },
+    contacts: { left: { V: -0.5, terminal: 'e-', species: { 'e-': 'equilibrium' } }, right: { V: 0, bath: { c: { 'K+': 100, 'Cl-': 105, 'Fe3+': 1, 'Fe2+': 1 }, reference: 'Cl-' } } },
+    grid: { hmin: 1e-8, hmax: 1e-6 },
+  });
+  const cell = compileFacade(pt(0.2)), floating = cell.advance({ from: cell.solve(), by: 0, I: { left: 0 } });
+  const sigma = -floating.interfaces['Pt|water'].diffuse.right.charge, cs = cell.edit({ 'interfaces/Pt|water/capacitance': { C: 0.4, zeroCharge: 0.6 } }).carry(floating);
+  assert.ok(cs.ok, cs.reason);
+  assert.ok(sigma > 0.05, `the metal's charge ${sigma} C/m²`);
+  assert.ok(Math.abs(-cs.interfaces['Pt|water'].diffuse.right.charge / sigma - 1) <= 1e-9, `Pt: ${-cs.interfaces['Pt|water'].diffuse.right.charge} vs ${sigma} C/m²`);
+  const dV = sigma / 0.2 - sigma / 0.4;
+  assert.ok(Math.abs(cs.terminals.left.V - (floating.terminals.left.V - dV)) <= 1e-9, `Pt: V ${cs.terminals.left.V} vs ${floating.terminals.left.V - dV}`);
+});
+
+test('a carry onto a new cross-section keeps what a state means per unit of it: each node\'s concentration, a plate\'s charge per area, a held current density and a series R per area (the public oracle\'s N2)', () => {
+  // A sealed neutral X at 1 mol/m³ in the oxide, carried planar → 1 µm² and back, onto an area that
+  // varies along x and off it, each against the device compiled in its new section and solved cold.
+  // Kept as its per-m² amount read as a total, X came out 1e6 mol/m³ onto 1 µm² (μ = RT ln 1e6, 'concentrated').
+  const ox = (geometry) => ({ T: 298.15, species: [{ name: 'X', z: 0 }], materials: { oxide: { epsr: 4, species: { X: { D: 1e-9, cRef: 1, mu0: 0 } } } },
+    regions: [{ name: 'ox', material: 'oxide', length: 1e-8, c0: { X: 1 } }], contacts: { left: { V: 1, capacitance: { C: 0.01, zeroCharge: 0 } }, right: { V: 0, phi: { type: 'pinned', zeroCharge: 0 } } }, grid: { minCells: 8 }, ...(geometry && { geometry }) });
+  const um2 = { area: { x: [0, 1e-8], values: [1e-6, 1e-6] } }, ramp = { area: { x: [0, 1e-8], values: [1e-6, 3e-6] } };
+  const worst = (a, b) => Math.max(...Array.from(a, (v, k) => Math.abs(v / b[k] - 1)));
+  for (const [g0, g1] of [[undefined, um2], [um2, 'planar'], [undefined, ramp], [ramp, 'planar'], [um2, ramp]]) {
+    const was = `${JSON.stringify(g0 ?? 'planar')} → ${JSON.stringify(g1)}`;
+    const dev = compileFacade(ox(g0)), s = dev.solve(), e = dev.edit({ geometry: g1 }), c = e.carry(s);
+    assert.ok(c.ok, `${was}: ${c.reason}`);
+    assert.ok(worst(c.c.X, s.c.X) <= 1e-12, `${was}: c(X) ${c.c.X[0]} carried from ${s.c.X[0]}`);
+    const r = e.solve({ from: c }), cold = compileFacade(ox(g1 === 'planar' ? undefined : g1)).solve();
+    assert.ok(r.ok, r.reason);
+    assert.ok(worst(r.c.X, cold.c.X) <= 1e-12 && Math.abs(r.terminals.left.charge / cold.terminals.left.charge - 1) <= 1e-9, `${was}: c(X) ${r.c.X[0]}, Q ${r.terminals.left.charge} vs cold ${cold.c.X[0]}, ${cold.terminals.left.charge}`);
+    // (a uniform section scales the plates' charges with it, so they don't move, unsaid; a tapered one
+    // moves a held plate's, said)
+    if (g1 === um2 || g0 === um2 && g1 === 'planar') assert.deepEqual(c.warnings.map((w) => w.code), [], `${was}: ${JSON.stringify(c.warnings)}`);
+  }
+  // a profile mid-transient, node by node
+  const graded = compileFacade({ ...ox(), regions: [{ name: 'ox', material: 'oxide', length: 1e-8, c0: { X: { x: [0, 1e-8], values: [2, 0.5] } } }] });
+  const a = graded.advance({ by: 1e-12 }), ca = graded.edit({ geometry: ramp }).carry(a);
+  assert.ok(ca.ok, ca.reason);
+  assert.ok(a.c.X[0] / a.c.X.at(-1) > 3, 'a profile');
+  assert.ok(worst(ca.c.X, a.c.X) <= 1e-12, `profile: ${ca.c.X} from ${a.c.X}`);
+  // a held current and a series R: a total through the new section, the same density (a salt cell
+  // between Na⁺ electrodes, 1 µm²): its V is the planar state's, as 1e-6 A through 1 µm² solved cold
+  const salt = (geometry) => ({ T: 298.15, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
+    materials: { water: { epsr: 78.4, species: { 'Na+': { D: 1.33e-9, mu0: 0 }, 'Cl-': { D: 2.03e-9, mu0: 0 } } } },
+    regions: [{ name: 'sol', material: 'water', length: 1e-6, c0: { 'Na+': 100, 'Cl-': 100 } }],
+    contacts: { left: { V: 0, terminal: 'Na+', species: { 'Na+': 'equilibrium' }, phi: 'uncharged' }, right: { V: 0, terminal: 'Na+', species: { 'Na+': 'equilibrium' }, phi: 'uncharged' } }, ...(geometry && { geometry }) });
+  const cellGeom = { area: { x: [0, 1e-6], values: [1e-6, 1e-6] } };
+  const cell = compileFacade(salt()), rest = cell.solve(), small = cell.edit({ geometry: cellGeom }), coldSmall = compileFacade(salt(cellGeom));
+  const held = cell.solve({ from: rest, I: { left: 1 } }), ch = small.carry(held);
+  assert.ok(ch.ok, ch.reason);
+  const rh = small.solve({ from: ch }), want = coldSmall.solve({ I: { left: 1e-6 } });
+  assert.ok(rh.ok && want.ok, rh.reason ?? want.reason);
+  assert.ok(Math.abs(rh.terminals.left.current / 1e-6 - 1) <= 1e-9, `held I: ${rh.terminals.left.current} A (1 A/m² through 1 µm²)`);
+  assert.ok(Math.abs(rh.terminals.left.V / want.terminals.left.V - 1) <= 1e-9 && Math.abs(rh.terminals.left.V / held.terminals.left.V - 1) <= 1e-9, `held I: V ${rh.terminals.left.V} vs ${want.terminals.left.V} cold, ${held.terminals.left.V} planar`);
+  const behind = cell.solve({ from: rest, R: { left: 10 }, V: { left: 0.01 } }), cb = small.carry(behind);
+  assert.ok(cb.ok, cb.reason);
+  // (its source and R are the state's own, R per area: an R kept as 10, now ohms, with the source the
+  // carry derives to drive the state's current through it, gives an ohmic cell the same current, so the
+  // drive itself is read)
+  assert.equal(cb.state.controls.V.left, 0.01);
+  assert.ok(Math.abs(cb.state.controls.R.left / 1e7 - 1) <= 1e-12, `behind R: R ${cb.state.controls.R.left} Ω (10 Ω·m² through 1 µm²)`);
+  const rb = small.solve({ from: cb }), wantR = coldSmall.solve({ R: { left: 1e7 }, V: { left: 0.01 } });
+  assert.ok(rb.ok && wantR.ok, rb.reason ?? wantR.reason);
+  assert.ok(Math.abs(rb.terminals.left.current / (behind.terminals.left.current * 1e-6) - 1) <= 1e-9 && Math.abs(rb.terminals.left.current / wantR.terminals.left.current - 1) <= 1e-9,
+    `behind R: ${rb.terminals.left.current} A vs ${behind.terminals.left.current} A/m² planar, ${wantR.terminals.left.current} A cold behind 1e7 Ω`);
+});

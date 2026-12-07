@@ -50,9 +50,20 @@
 //      Elsewhere levels are as interpolated. (So a region open to a bath keeps its levels, a sealed
 //      one its amounts, a sealed region made longer the same amount at a lower concentration: an
 //      edit can't make or destroy matter.)
+//   2a. Onto a new cross-section (an edit of geometry), what the state means per unit of section is
+//      kept: the old state is read in the new section first (inSection: the old definition and grid
+//      compiled with the new geometry), so rules 2–3 keep each box's concentration (its amount
+//      ∫A dx over it), a plate's charge per area, and a held current's density and a series R per
+//      area (each terminal's section ratio: a contact's at its end, a port's over its window).
 //   3. The state is then put on the new device's algebraic rows (Gauss, faces, terminals) as a
 //      transient's jump is (step-start.js projectStart, before = the carried state): every box keeps
-//      its amount to 128 ulps, and every terminal driven by a current or behind R its stored charge.
+//      its amount to 128 ulps, and every terminal driven by a current or behind R its stored charge,
+//      as does every floating conductor (a metal no contact holds at a voltage through its own cell:
+//      its faces' charges summed). That charge is the old state's: before the projection each such
+//      terminal's V̂ (a conductor's face levels, together) is moved on the new device until it holds
+//      it to the projection's tolerance (restoreCharges), since an edit can change how the carried
+//      unknowns make it (a plate's C doubled at its carried V doubles its charge); one that moves
+//      anyway is refused, never said as moved.
 //      A terminal held at a voltage keeps its V; its stored charge (a plate's, a pinned contact's) is
 //      what Gauss makes of the carried state there, so it can move (a regrid's charge profile, an edit
 //      of a sealed region's fixed charge: its electrons kept, its donors doubled, the difference its
@@ -115,7 +126,7 @@ import { coverageStore } from './adsorption.js';
 import { tableStore } from './host.js';
 import { stateFacts } from './facts.js';
 import { sample, stepNewton } from './step-newton.js';
-import { projectStart } from './step-start.js';
+import { projectStart, floatingConductors, chargelessTerminal } from './step-start.js';
 import { storagePlan } from './storage.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
@@ -399,7 +410,8 @@ export function carry(model, state, { from } = {}) {
     if (own) return said(carryBetween(model, own, state));
     const old = from ? stateModel(from, state) : origin(model, state);
     if (!old) return told(model.spec, { ok: false, reason: `carry: the state's device (its key ${state.modelKey}) is not one this device was made from by regrid, edit or a drive's variant (or is one no longer held): pass it, carry(model, state, { from: itsModel })` });
-    return said(carryBetween(keptDrive(model, old), old, state));
+    const shaped = inSection(old, model);
+    return said(carryBetween(keptDrive(model, old, shaped), old, state, shaped));
   } catch (error) {
     if (error instanceof CarryError) return told(model?.spec, { ok: false, reason: `carry: ${error.message}` });
     throw namedError(model?.spec, error);
@@ -411,20 +423,23 @@ export function carry(model, state, { from } = {}) {
 // so. A terminal model itself switched (a variant given by hand) keeps model's kind. (Onto model's root
 // kind, a state held at I came back held at its V: I = 0.99936 after a regrid, the solar port's report
 // of 5 Dec 2026, and kit check()'s grid item read a false FAIL at every open circuit.)
-function keptDrive(model, old) {
+function keptDrive(model, old, shaped = old) {
   const root = familyOf(model).root, kinds = {};
   model.terminals.forEach((t, k) => {
     const ot = old.terminals.find((q) => q.name === t.name);
-    if (ot && sameKind(kindOf(t), kindOf(root.terminals[k])) && !sameKind(kindOf(ot), kindOf(t))) kinds[t.name] = kindOf(ot);
+    // (a series R onto a new cross-section: the same resistance per area, R·A, so R/scale in its new
+    // units, a total's: inSection)
+    const kept = ot && (ot.drive === 'R' ? ['R', sameR(t, ot, sectionScale(old, shaped, t.name)) ? t.R : ot.R / sectionScale(old, shaped, t.name)] : kindOf(ot));
+    if (ot && sameKind(kindOf(t), kindOf(root.terminals[k])) && !sameKind(kept, kindOf(t))) kinds[t.name] = kept;
   });
   return Object.keys(kinds).length ? variant(model, kinds) : model;
 }
 
 // A state of old onto model (the contract's rules). Kinds alone (old and model one family's, the
-// same definition otherwise): rule 5, exact.
-function carryBetween(model, old, state) {
+// same definition otherwise): rule 5, exact. shaped: old in model's cross-section (inSection).
+function carryBetween(model, old, state, shaped = old) {
   try {
-    return carryRun(model, old, state);
+    return carryRun(model, old, state, shaped);
   } catch (error) {
     if (error instanceof CarryError) return { ok: false, reason: error.message, warnings: [] };
     throw error;
@@ -493,7 +508,7 @@ function atTemperature(old, state, oldDrive, s) {
   return u;
 }
 
-function carryRun(model, old, state) {
+function carryRun(model, old, state, shaped = old) {
   const L = model.layout, OL = old.layout, warnings = [];
   need(state.u instanceof Float64Array && state.uLo instanceof Float64Array && state.u.length === OL.n && state.uLo.length === OL.n, 'the state\'s unknowns don\'t match its own device');
   const switchOnly = familyOf(model) === familyOf(old);
@@ -556,11 +571,13 @@ function carryRun(model, old, state) {
   const drive = Float64Array.from(model.terminals, (t, k) => {
     const j = old.terminals.findIndex((q) => q.name === t.name), ot = old.terminals[j];
     if (j < 0) return model.driveSample({})[k];
-    const kind = t.drive, was = ot.drive, here = scaledDrive(j);
-    if (kind === was && (kind !== 'R' || t.R === ot.R)) return here;
+    // (a current onto a new cross-section: the same current density, so a total scaled with the
+    // terminal's area, inSection; a voltage is a voltage)
+    const kind = t.drive, was = ot.drive, scale = sectionScale(old, shaped, t.name), here = scaledDrive(j) * (was === 'I' ? scale : 1);
+    if (kind === was && (kind !== 'R' || sameR(t, ot, scale))) return here;
     // a terminal switched: the state's own drive in the new kind
     const VT = model.VT, Vhat = was === 'V' ? here : src.u[OL.slotOf.get(`V@${t.name}`)] + src.uLo[OL.slotOf.get(`V@${t.name}`)];
-    const I = currentOf(old, state, t.name); // A/m² into the device (a total, through a cross-section)
+    const I = currentOf(old, state, t.name) * scale; // A/m² into the device (a total, through a cross-section)
     if (kind === 'I') return I / FARADAY;
     if (kind === 'V') return Vhat;
     return Vhat + (I * t.R) / VT; // (behind R: the source that drives the state's current through it)
@@ -570,8 +587,14 @@ function carryRun(model, old, state) {
   if (switchOnly) {
     // rule 5: nothing moves
   } else {
-    restoreAmounts(model, old, state, oldDrive, u, uLo, drive, from, to);
-    out = project(model, u, uLo, drive, openRows(model));
+    // (a floating conductor keeps its charge, not its level, though its carrier's stretch is open
+    // through its face's reactions: they pass no impulse. Its level kept, a floating Pt's Stern
+    // capacitance doubled doubled its charge: restoreCharges)
+    const levels = openRows(model);
+    for (const { rows } of floatingConductors(model)) for (const row of rows) levels[row] = 0;
+    restoreAmounts(model, shaped, state, oldDrive, u, uLo, drive, from, to);
+    restoreCharges(model, shaped, state, oldDrive, u, uLo, drive, from, to, levels);
+    out = project(model, u, uLo, drive, levels);
   }
   // the laws' targets: the carried state's own amounts, by the new drive's conserved combinations
   const ws = evaluate(model, out.u, out.uLo, drive, sample(model).ws);
@@ -596,7 +619,7 @@ function carryRun(model, old, state) {
   // rule 3 at a held voltage: each terminal's stored charge as Gauss makes it, recorded where it moved
   const charges = {};
   if (!switchOnly) {
-    const ows = evaluate(old, state.u, state.uLo, oldDrive, sample(old).ws);
+    const ows = evaluate(shaped, state.u, state.uLo, oldDrive, sample(shaped).ws);
     let gross = 0;
     for (const st of L.stores) if (st.charge) gross += Math.abs(st.charge * ws.amount[st.index]);
     const moved = [];
@@ -609,13 +632,18 @@ function carryRun(model, old, state) {
       const floor = 1e-9 * Math.max(Math.abs(before), Math.abs(after), FARADAY * gross);
       if (!(Math.abs(after - before) <= floor)) { charges[t.name] = { before, after }; moved.push(t.name); }
     });
+    // (a terminal driven by a current or behind R keeps its charge, restoreCharges: one that moved
+    // would be a carry's fault, never a word about the physics)
+    const unit = model.spec.geometry.type === 'planar' ? 'C/m²' : 'C';
+    const lost = moved.filter((n) => model.terminals.find((t) => t.name === n).drive !== 'V');
+    need(!lost.length, `${lost.map((n) => `${n}'s stored charge (${charges[n].before} → ${charges[n].after} ${unit})`).join(', ')} moved, though ${lost.length > 1 ? 'they are' : 'it is'} driven by a current or behind R, which keeps it: the carry couldn't keep it`);
     if (moved.length) {
-      const fixedOld = fixedCharges(old, ows), fixedNew = fixedCharges(model, ws);
+      const fixedOld = fixedCharges(shaped, ows), fixedNew = fixedCharges(model, ws);
       const changed = [...fixedNew].filter(([r, q]) => fixedOld.has(r) && !(Math.abs(q - fixedOld.get(r)) <= 1e-9 * Math.max(Math.abs(q), Math.abs(fixedOld.get(r)))));
       const at = (x) => Number(x.toPrecision(4)).toExponential();
       warnings.push({
         code: 'carry.charge', terminals: charges,
-        message: `the carry moved the stored charge of ${moved.map((n) => `${n} (${at(charges[n].before)} → ${at(charges[n].after)} C/m²)`).join(', ')}, held at a voltage: its charge is what Gauss makes of the carried state, not kept${changed.length ? `; region ${changed.map(([r, q]) => `'${r}''s fixed charge goes from ${at(fixedOld.get(r))} to ${at(q)} C/m²`).join(', ')} while its sealed amounts are kept, so the difference is its net charge, held against the terminals (a cold start of the new device would neutralize it with c0)` : ' (a regrid moves a charge profile by its grid error)'}`,
+        message: `the carry moved the stored charge of ${moved.map((n) => `${n} (${at(charges[n].before)} → ${at(charges[n].after)} ${unit})`).join(', ')}, held at a voltage: its charge is what Gauss makes of the carried state, not kept${changed.length ? `; region ${changed.map(([r, q]) => `'${r}''s fixed charge goes from ${at(fixedOld.get(r))} to ${at(q)} ${unit}`).join(', ')} while its sealed amounts are kept, so the difference is its net charge, held against the terminals (a cold start of the new device would neutralize it with c0)` : ' (a regrid moves a charge profile by its grid error)'}`,
       });
     }
   }
@@ -796,6 +824,109 @@ function restoreAmounts(model, old, state, oldDrive, u, uLo, drive, from, to) {
     neutral.forEach((s, j) => { u[s] += lambda * dphi[j]; });
   }
   throw new CarryError(`restoring the closed amounts${neutral.length ? ' at neutrality' : ''} did not converge in 60 iterations`);
+}
+
+// The old device in model's cross-section: its own definition and grid, compiled with model's
+// geometry. A carry keeps what a state means per unit of cross-section (a concentration, a charge per
+// area, a current density), so every amount, charge and current of the old state is read here, in the
+// new section's totals: a planar state's amounts are per m², and onto 1 µm² a sealed 1 mol/m³ kept
+// as its per-m² amount read as a total came out 1e6 mol/m³, unsaid (the public oracle's N2); onto an
+// area that varies along x each box takes ∫A dx over itself, so its concentration is kept node by
+// node. The same layout (the grid's nodes don't move with A): anything else is refused.
+function inSection(old, model) {
+  if (deepSame(old.spec.geometry, model.spec.geometry)) return old;
+  const def = copyDefinition(old.definition);
+  if (model.definition.geometry === undefined) delete def.geometry; else def.geometry = copyDefinition(model.definition.geometry);
+  let shaped;
+  try {
+    shaped = compile(def, old.options);
+  } catch (error) {
+    if (!(error instanceof Error) || !['SliceError', 'CompileError', 'RangeError'].includes(error.name)) throw error;
+    need(false, `onto a new cross-section a carry reads the state in it (the old device with the new geometry), which doesn't compile (${error.message}): edit the geometry alone, carry, then the rest`);
+  }
+  const OL = old.layout, SL = shaped.layout;
+  need(SL.n === OL.n && SL.stores.length === OL.stores.length && SL.keys.every((k, s) => k === OL.keys[s]),
+    'onto a new cross-section a carry reads the state in it (the old device with the new geometry), whose unknowns differ from the old device\'s: edit the geometry alone, carry, then the rest');
+  return shaped;
+}
+
+// a terminal's cross-section in shaped over old's: a contact's at its end node, a port's over its
+// window (each node's ∫A dx over its share); 1 in the same section (and where no area passes: a
+// sphere's centre)
+function sectionScale(old, shaped, name) {
+  if (shaped === old) return 1;
+  const a = old.spec, b = shaped.spec, last = a.grid.nNodes - 1;
+  let r;
+  if (name === 'left') r = b.grid.area[0] / a.grid.area[0];
+  else if (name === 'right') r = b.grid.area[last] / a.grid.area[last];
+  else {
+    const p = a.ports.find((q) => q.name === name), q = b.ports.find((x) => x.name === name);
+    const across = (port) => {
+      if (port.nodes?.length) return port.nodes.reduce((sum, { w }) => sum + w, 0);
+      // (a wire to a conductor region: the whole conductor)
+      let v = 0;
+      for (let g = port.grid.regionStart[port.region]; g <= port.grid.regionEnd[port.region]; g++) v += port.grid.vol[g];
+      return v;
+    };
+    r = p && q ? across({ ...p, grid: a.grid }) / across({ ...q, grid: b.grid }) : NaN;
+    r = 1 / r;
+  }
+  return Number.isFinite(r) && r > 0 ? r : 1;
+}
+// whether t's series R is ot's in t's section (scale: the terminal's area ratio, new over old)
+const sameR = (t, ot, scale) => t.drive === 'R' && Math.abs(t.R - ot.R / scale) <= 1e-12 * t.R;
+
+// Rule 3's kept charges, before the projection: each terminal driven by a current or behind R (a
+// plate's, a pinned contact's, a capacitive port's) and each floating conductor (a metal no contact
+// holds at a voltage through its own cell, projectStart's islands) holds the old state's charge on
+// the new device, its V̂ (a conductor's face levels together) moved until it does. The projection
+// keeps the charge of the state it is handed, and the carried unknowns on the new device are not the
+// old charge where the edit changed how it is made: a floating plate's capacitance doubled at its
+// carried V doubled its charge, and the projection kept that (2.615e-3 → 5.231e-3 C/m², V 0.869 →
+// 1.738, said as if held at a voltage: the public oracle's N4); a floating Pt's Stern capacitance
+// doubled took its charge 0.052 → 0.094 C/m², unsaid. One Newton solve over them together (each a
+// handful of unknowns, its Jacobian by differences).
+function restoreCharges(model, shaped, state, oldDrive, u, uLo, drive, from, to, levels) {
+  const L = model.layout, OL = shaped.layout, ws = sample(model).ws;
+  const ows = evaluate(shaped, state.u, state.uLo, oldDrive, sample(shaped).ws);
+  const kept = [];
+  model.terminals.forEach((t, k) => {
+    const ts = L.terminalSlot[k], j = shaped.terminals.findIndex((q) => q.name === t.name);
+    if (t.drive === 'V' || ts < 0 || j < 0 || L.terminalFold[k].length || chargelessTerminal(model, k)) return;
+    kept.push({ what: `${t.name}'s stored charge`, rows: [ts], target: ows.Q[j], read: (w) => w.Q[k] });
+  });
+  for (const { rows, stores } of floatingConductors(model, levels)) {
+    const groups = new Set(rows.map((r) => groupOf(to.of[r])));
+    let target = 0, found = 0;
+    for (const st of OL.stores) if (st.straddles && st.row >= 0 && st.row < OL.n && groups.has(groupOf(from.of[st.row]))) { target += ows.amount[st.index]; found++; }
+    if (!found) continue;
+    const name = model.spec.regions[model.spec.grid.nodeRegion[L.node[rows[0]]]]?.name;
+    kept.push({ what: `conductor '${name}''s charge`, rows: rows.filter((r) => L.kind[r] === 'level'), target, read: (w) => stores.reduce((q, st) => q + w.amount[st.index], 0) });
+  }
+  const k = kept.length;
+  if (!k) return;
+  const h = 1e-7, r = new Float64Array(k), A = kept.map(() => new Float64Array(k));
+  for (let it = 0; it < 60; it++) {
+    evaluate(model, u, uLo, drive, ws);
+    const base = kept.map((c) => c.read(ws));
+    kept.forEach((c, i) => {
+      for (const row of c.rows) u[row] += h;
+      evaluate(model, u, uLo, drive, ws);
+      kept.forEach((c2, i2) => { A[i2][i] = (c2.read(ws) - base[i2]) / h; });
+      for (const row of c.rows) u[row] -= h;
+    });
+    let worst = 0;
+    // (to the projection's tolerance, against the charge and what one RT of its V̂ moves)
+    kept.forEach((c, i) => { r[i] = base[i] - c.target; worst = Math.max(worst, Math.abs(r[i]) / (PROJECT.rowTol * (Math.abs(c.target) + Math.abs(A[i][i])) + Number.MIN_VALUE)); });
+    if (worst <= 1) return;
+    const dd = solveDense(A, Float64Array.from(r, (v) => -v));
+    need(dd, `the old state's ${kept.map((c) => c.what).join(', ')} can't be kept by moving ${k > 1 ? 'their' : 'its'} voltage (it doesn't change with it)`);
+    let big = 0;
+    for (const v of dd) big = Math.max(big, Math.abs(v));
+    const lambda = big > 4 ? 4 / big : 1;
+    kept.forEach((c, i) => { for (const row of c.rows) u[row] += lambda * dd[i]; });
+  }
+  throw new CarryError(`keeping the old state's ${kept.map((c) => c.what).join(', ')} did not converge in 60 iterations`);
 }
 
 // Gaussian elimination with partial pivoting; null where singular

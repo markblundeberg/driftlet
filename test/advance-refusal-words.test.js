@@ -84,7 +84,7 @@ test('a spent budget says its steps were being accepted, how far they got, and w
   const rec = drawn['react 72'], dev = compile(rec.def), call = { to: rec.scenario.calls[0].to, rtol: rec.rtol };
   const r = dev.advance({ ...call, numerics: { maxAttempts: 120 } });
   assert.equal(r.ok, false);
-  assert.match(r.reason, /^step budget exhausted at t=\S+ \(last accepted step of .* s: local error ratio .*\); of the 120 attempts \(numerics\.maxAttempts\), (\d+) were accepted steps and (\d+) rejected, to t=\S+ of to=0\.204403: the steps were being accepted, and the budget, not a failing step, stopped the call, its steps (\S+) s at the budget's half-way mark and (\S+) s at its end: a larger numerics\.maxAttempts reaches further, or a looser rtol, the steps going about as rtol\^\(−1\/2\)$/);
+  assert.match(r.reason, /^step budget exhausted at t=\S+ \(last accepted step of .* s: local error ratio .*\); of the 120 attempts \(numerics\.maxAttempts\), (\d+) were accepted steps and (\d+) rejected, to t=\S+ of to=0\.204403: the steps were being accepted, and the budget, not a failing step, stopped the call, its steps (\S+) s at the budget's half-way mark and (\S+) s at its end: a larger numerics\.maxAttempts reaches further, or a looser rtol, the steps going about as rtol\^\(−1\/2\); a run paused partway, its state kept, as 1\.x's maxSteps paused one, is budgetMs's \(ok, done: false\), a page's frame$/);
   const [, acc, rej, h1, h2] = r.reason.match(/(\d+) were accepted steps and (\d+) rejected.*its steps (\S+) s at the budget's half-way mark and (\S+) s at its end/);
   assert.equal(+acc + +rej, 120);
   assert.equal(+acc, r.diagnostics.accepted);

@@ -294,7 +294,9 @@ These are measured on 2.0, each with how.
 - **A failed call says so.** A call that can't answer returns `ok: false` with its `reason`, and
   reading a failed result's state or readouts throws that reason (`ResultError`), so a script that
   never tests `ok` stops at its first read. A converged steady state whose distance from the root
-  couldn't be bounded warns (`solve.unbounded`); a transient state past its promise warns
+  couldn't be bounded warns (`solve.unbounded`), and one that holds a reaction far from equilibrium
+  at a rate too small to resolve, which nothing balances, warns that it's frozen, not at rest
+  (`steady.frozen`); a transient state past its promise warns
   (`advance.state-error`); `stability` answers `undecided` where it can't decide; each impedance
   point carries its own `ok` and `roundoff`. In stress at CI's size, every result reported ok
   passed `check(r)`'s second law and the invariants above, and all but one its ledgers (an

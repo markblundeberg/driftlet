@@ -37,7 +37,10 @@
 //   6. a Maxwell–Stefan mixture's closures (layout's closures): at each closed box, its free species'
 //      amount (the unheld one taking the most room, features.js) the one its closure's row leaves at
 //      the other stores' amounts above, its level by its law's inverse (a sealed stretch's flat
-//      levels from seeds that keep the closure keep it already, to rounding).
+//      levels from seeds that keep the closure keep it already, to rounding);
+//   7. with { planes: true } (steady's retry where a cold solve's answer is frozen), last, each face
+//      plane where its own Gauss row balances at the potentials beside it, the double layer at its
+//      local equilibrium (balancePlanes).
 // With { seeds: true } (a start advance projects onto its seeds), tier 2's neutrality counts each
 // seeded charged store whose level tier 1 knows at its seed, where its box keeps another store whose
 // amount follows φ̂ and no diffuse layer's excess (the start neutral around the seeds the projection keeps), and after tier 2 each
@@ -49,7 +52,7 @@
 // does one behind a resistance, where another terminal holds a voltage (its open circuit's).
 // Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
 // screened-bulk guess) is the start's own; every number it reads is a record's.
-import { affine } from './assemble.js';
+import { affine, evaluate, workspace } from './assemble.js';
 import { powi } from './pow.js';
 import { forcedCurrent } from './facts.js';
 
@@ -328,9 +331,69 @@ function voltagesFrom(model, Vhat, options, floating, by) {
 
 // { floating: false } leaves a floating terminal at the held terminal's voltage, or its source's behind R (steady's retry where
 // Newton from floatingVoltages' start fails); a start that took any is marked floated.
-export function coldStart(model, Vhat, { floating = true, ...options } = {}) {
+// { planes: true } puts each face plane where its own row balances, last (balancePlanes: steady's retry
+// where a cold solve's answer is frozen).
+export function coldStart(model, Vhat, { floating = true, planes = false, ...options } = {}) {
   const voltages = floating ? floatingVoltages(model, Vhat, options) : null;
-  return voltages ? { ...coldStartOnce(model, Vhat, { ...options, voltages }), floated: true } : coldStartOnce(model, Vhat, options);
+  const start = voltages ? { ...coldStartOnce(model, Vhat, { ...options, voltages }), floated: true } : coldStartOnce(model, Vhat, options);
+  if (planes) balancePlanes(model, Vhat, start.u, start.uLo);
+  return start;
+}
+
+// With { planes }, last, each face plane (a diffuse layer's, an adsorbate's inner plane) where its own
+// Gauss row balances at the potentials the tiers put beside it: the double layer at its local
+// equilibrium, the drop between a metal and the electrolyte shared by the Stern capacitance and the
+// diffuse layer as they hold it. Tiers 2b and 3a start a plane at its bulk's φ̂ (ψ = 0, the layer
+// uncharged), which beside a metal at a voltage leaves the whole drop on the Stern capacitor with
+// nothing to balance its charge: a floating Pt in Fe³⁺/Fe²⁺ with Cl⁻ adsorbing, started at its rest
+// (the couple's Nernst voltage, −0.649 V), had its plane row 1e11 times its tolerance, and Newton,
+// its steps damped through 25 iterations, carried the floating V up 10 RT an iteration to a full
+// chloride layer that throttles the couple to 1e-44: +2.824 V, called steady (the public oracle's N1);
+// from the balanced plane it stays at the rest, 31 iterations. A retry, not the start: first, it
+// stalled 7 cold solves the suite holds (a Marcus face held at a voltage: the whole drop put on the
+// diffuse layer, its edge's ions e^ψ off; bistable's mercury behind R, 47 iterations for 13–20), and
+// moved two starts tests pin. A Gauss row is monotone in its own φ̂,
+// so each plane's root is bracketed (steps of 1, 2, 4 … 256 RT either side) and found by regula falsi
+// (Illinois); one unbracketed, or one whose row already balances, keeps its start. Covariant: the
+// row reads differences of φ̂ (the R1 lesson of tier 2b). Two planes at a face (inner and outer) are
+// swept twice.
+function balancePlanes(model, Vhat, u, uLo) {
+  const L = model.layout, planes = [];
+  for (let s = 0; s < L.n; s++) if (L.kind[s] === 'phi' && /^(plane|inner)@/.test(L.keys[s])) planes.push(s);
+  if (!planes.length) return;
+  const ws = workspace(model);
+  const row = (s, x) => { u[s] = x; uLo[s] = 0; evaluate(model, u, uLo, Vhat, ws); return ws.F[s]; };
+  for (let sweep = 0; sweep < (planes.length > 1 ? 2 : 1); sweep++) {
+    for (const s of planes) {
+      const x0 = u[s] + uLo[s], f0 = row(s, x0);
+      if (!Number.isFinite(f0) || !(Math.abs(f0) > 1e-12 * ws.scale[s])) continue;
+      let a = x0, fa = f0, b = NaN, fb = NaN;
+      for (let step = 1; step <= 256 && !Number.isFinite(b); step *= 2) {
+        for (const x of [x0 + step, x0 - step]) {
+          const f = row(s, x);
+          if (Number.isFinite(f) && (f === 0 || Math.sign(f) !== Math.sign(f0))) { b = x; fb = f; break; }
+        }
+      }
+      if (!Number.isFinite(b)) { row(s, x0); continue; }
+      // (regula falsi, Illinois's: the retained end's value halved when it is kept twice; and a
+      // bisection wherever the bracket hasn't halved in two steps, since an exponential's side at one
+      // end, e^200 against 1e5, moves a false position by nothing)
+      let lo = Math.min(a, b), hi = Math.max(a, b), flo = a < b ? fa : fb, fhi = a < b ? fb : fa, side = 0;
+      const widths = [hi - lo, hi - lo];
+      for (let it = 0; it < 200 && flo !== 0 && fhi !== 0 && hi - lo > 1e-12 * (1 + Math.abs(hi)); it++) {
+        const falsi = hi - (fhi * (hi - lo)) / (fhi - flo);
+        const c = hi - lo > 0.5 * widths[it % 2] || !(falsi > lo && falsi < hi) ? 0.5 * (lo + hi) : falsi;
+        widths[it % 2] = hi - lo;
+        const fc = row(s, c);
+        if (!Number.isFinite(fc)) break;
+        if (Math.sign(fc) === Math.sign(flo)) { lo = c; flo = fc; if (side === -1) fhi /= 2; side = -1; } else { hi = c; fhi = fc; if (side === 1) flo /= 2; side = 1; }
+        if (Math.abs(fc) <= 1e-13 * ws.scale[s]) break;
+      }
+      // (the end nearer its root: its row's own value, the halved ones being the method's)
+      const xl = lo, xh = hi, rl = Math.abs(row(s, xl)), rh = Math.abs(row(s, xh)), best = rl <= rh ? xl : xh;
+      row(s, Math.min(rl, rh) <= Math.abs(f0) ? best : x0);
+    }
+  }
 }
 
 function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixed = false, neutral = false, voltages = null, chain = null } = {}) {
