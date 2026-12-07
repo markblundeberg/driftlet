@@ -964,7 +964,11 @@ bath's own material in that case, using its whole listed composition, including 
 from the end. Otherwise it is evaluated in the end material with its grade at the contact.
 A species omitted from `c` contributes zero to the bath's occupancy or ionic strength.
 
-**`phi`**, required whenever any species connects at the contact:
+**`phi`**, required whenever any species connects at the contact (but in a device that holds no
+charge anywhere: its species all neutral, no fixed charge, and no φ law but `'uncharged'` written at
+a contact or face. Its φ then decouples whatever its ε, Laplace's equation with zero field at both
+ends setting it only to a constant nothing reads: it isn't solved for, and `r.phi` reads `NaN`, as in
+a strictly neutral material of neutral species):
 - `'bulk'`: the end node is plain bulk, locally neutral, with no double layer at the contact
   (ohmic contacts, baths). The outside takes whatever surface charge that needs. Beside a
   material of $`\varepsilon > 0`$ this holds the end neutral in place of its Gauss law, which is

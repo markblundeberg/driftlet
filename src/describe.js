@@ -88,7 +88,8 @@ export function describe(def) {
       lines.push(`${head}: conductor, ${species[mat.conductor.species].name} at ${num(mat.conductor.sigma)} S/m`);
       return;
     }
-    const parts = [mat.epsr > 0 ? `εr ${mat.epsr}` : 'strictly neutral (ε = 0)'];
+    // (a device holding no charge anywhere: its φ decouples, whatever ε, definition.js uncharged)
+    const parts = [mat.decoupled ? `εr ${mat.decoupled}, but nothing in the device is charged, so φ decouples: it isn't solved for, and r.phi reads NaN` : mat.epsr > 0 ? `εr ${mat.epsr}` : mat.phiFree ? 'strictly neutral (ε = 0), its species all neutral: no φ (r.phi reads NaN)' : 'strictly neutral (ε = 0)'];
     const doped = species.some((sp, i) => mat.present[i] && (sp.name === 'e-' || sp.name === 'h+'));
     const fixedText = (Q) => {
       const X = Math.abs(Q) / FARADAY;
@@ -197,7 +198,7 @@ export function describe(def) {
       const at = (d) => (Math.abs(d) < 5e-4 ? 'V' : `V ${d < 0 ? '−' : '+'} ${Math.abs(d).toFixed(3)} V`);
       she = h >= 0 && bath.c['H+'] !== undefined ? `; the bath's SHE level is at ${at(-base + mat.mu0[h] / FARADAY)}` : `; the bath's φ is at ${at(-base)} (on the usual tables' μ°, where μ°_H⁺ = 0, that's its SHE level)`;
     }
-    lines.push(`  ${side}: ${drive(ct, planar)}${term}; ${linked.length ? `exchanges ${linked.join(', ')}` : 'exchanges nothing'}; φ ${ct.phi?.type === 'none' ? 'of its metal' : ct.phi?.type}${ct.phi?.type === 'pinned' ? ` at zeroCharge ${ct.phi.zeroCharge.toFixed(4)} V${ct.phi.plan ? " (the end's neutral alignment, computed)" : ''}` : ''}${she}`);
+    lines.push(`  ${side}: ${drive(ct, planar)}${term}; ${linked.length ? `exchanges ${linked.join(', ')}` : 'exchanges nothing'}; φ ${ct.phi?.type === 'none' ? (materials[regions[side === 'left' ? 0 : regions.length - 1].material].conductor ? 'of its metal' : 'none (nothing charged there)') : ct.phi?.type}${ct.phi?.type === 'pinned' ? ` at zeroCharge ${ct.phi.zeroCharge.toFixed(4)} V${ct.phi.plan ? " (the end's neutral alignment, computed)" : ''}` : ''}${she}`);
     // An outside out of equilibrium with a reaction that runs at the contact runs there for ever.
     const endMat = regions[side === 'left' ? 0 : regions.length - 1].material;
     spec.reactions.forEach((rx, k) => {
