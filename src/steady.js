@@ -94,8 +94,8 @@
 // to λ = 1, its step doubling on a pass and halving on a refusal down to 1e-3. The last stage is
 // the device's own model, its constants restored exactly and every check applying
 // (diagnostics.homotopy: its stages); refused, the reason adds where it stalled. Before it, where
-// the model has light, a homotopy in the light (lightHomotopy): every light's rate scaled from 1e-30
-// up to its own, solveSteady (the charge homotopy its fallback) at the dimmest, then Newton warm from
+// the model has light, a homotopy in the light (lightHomotopy): every light's rate (and every bulk
+// reaction's that a fixed participant alone feeds, a photon reservoir's) scaled from 1e-30 up to its own, solveSteady (the charge homotopy its fallback) at the dimmest, then Newton warm from
 // each stage (diagnostics.light: its stages and the last scale reached).
 // After this policy certifies the requested drive, a result whose finish doesn't bound its state
 // is refined (bounded()): Newton again from the certified state, on island rows wherever it has
@@ -1400,7 +1400,7 @@ function policy(model, state, controls, options) {
   if (!result.ok && options.identities !== false && result.diagnostics.rampStalled === undefined) {
     const g = lightHomotopy(model, state, controls, options);
     if (g?.ok) result = g;
-    else if (g) result = { ...result, reason: `${result.reason}; and the light ramped up from ${LIGHT_FROM} of its own: ${g.reason}`, diagnostics: { ...result.diagnostics, light: g.diagnostics.light } };
+    else if (g) result = { ...result, reason: `${result.reason}; and ${g.what} ramped up from ${LIGHT_FROM} of its own: ${g.reason}`, diagnostics: { ...result.diagnostics, light: g.diagnostics.light } };
   }
   if (!result.ok && options.identities !== false && result.diagnostics.rampStalled === undefined) {
     const h = chargeHomotopy(model, state, controls, options);
@@ -1616,11 +1616,18 @@ function foldHint(trail, name, model, state) {
 // dark in 10 iterations, a tenth of its light in 31, a half or all of it stalled at the junction, its
 // open circuit converging under Node 22's draws and stalling under 24's, an ulp away). The last stage
 // runs on the lights' own rates, restored exactly, so every check is the true model's. null where the
-// model has no light; else the result, diagnostics.light { stages, scale } (the last scale reached).
+// model has no light; else the result, diagnostics.light { stages, scale } (the last scale reached),
+// and what (the words its refusal names it by). A bulk reaction fed by a fixed participant alone
+// (features.js generation: photon = e⁻ + h⁺ from a photon reservoir at 3 eV, device.md's spelling of a
+// lamp) is a light too, its rate linear in its prefactor, as 1.x's generation ramp took it: without
+// it the oracle's n⁺/p silicon cell at G = 20 mol/(m³·s) stalled at the junction where the same rate
+// as light solved (192.6231 A/m² both, now).
 const LIGHT_FROM = 1e-30;
 function lightHomotopy(model, state, controls, options) {
-  const lit = model.layout.channels.filter((c) => c.work?.by === 'light' && c.law && c.params.length === 1);
+  const lit = model.layout.channels.filter((c) => (c.work?.by === 'light' && c.law && c.params.length === 1) || c.generation);
   if (!lit.length) return null;
+  const lamps = lit.some((c) => c.work?.by === 'light'), fed = lit.some((c) => c.generation);
+  const what = `${lamps ? 'the light' : ''}${lamps && fed ? ' and ' : ''}${fed ? 'every reaction a fixed participant alone feeds' : ''}`;
   const rates = lit.map((c) => c.params[0]);
   const set = (s) => { forgetEvaluations(model); lit.forEach((c, k) => { c.params[0] = s === 1 ? rates[k] : s * rates[k]; }); };
   let stages = 0, scale = LIGHT_FROM;
@@ -1631,7 +1638,7 @@ function lightHomotopy(model, state, controls, options) {
       const h = chargeHomotopy(model, state, controls, options);
       if (h?.ok) at = h;
     }
-    if (!at.ok) return { ok: false, reason: `at ${LIGHT_FROM} of it: ${at.reason}`, diagnostics: { light: { stages, scale: 0 } } };
+    if (!at.ok) return { ok: false, what, reason: `at ${LIGHT_FROM} of it: ${at.reason}`, diagnostics: { light: { stages, scale: 0 } } };
     let factor = 100;
     while (scale < 1) {
       const next = Math.min(1, scale * factor);
@@ -1640,7 +1647,7 @@ function lightHomotopy(model, state, controls, options) {
       stages++;
       if (r.ok) { at = r; scale = next; factor = Math.min(100, factor * factor); continue; }
       factor = Math.sqrt(factor);
-      if (factor < 1.5) return { ok: false, reason: `stalled past ${scale.toPrecision(3)} of it: ${r.reason}`, diagnostics: { light: { stages, scale } } };
+      if (factor < 1.5) return { ok: false, what, reason: `stalled past ${scale.toPrecision(3)} of it: ${r.reason}`, diagnostics: { light: { stages, scale } } };
     }
     return { ...at, diagnostics: { ...at.diagnostics, light: { stages, scale } } };
   } finally {

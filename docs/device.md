@@ -839,7 +839,8 @@ of water from the air above it) is `{ equation: 'Air = O2', fixed: { Air: muSat 
 whose rate is $`k_f (1 - c/c_{sat})`$, linear in $`c`$ and still zero at $`A = 0`$. A photon
 reservoir, `{ equation: 'photon = e- + h+', fixed: { photon: units.eV(3) }, kf: { Si: 0.1 } }`,
 generates at `kf` (mol/(m³·s)) while its $`\mu`$ sits well above the gap, and reversibly: for
-light as a set rate, use `light`.
+light as a set rate, use `light`. A steady solve reaches either at one sun the same way, ramping
+the rate up from the dark device's ([numerics](numerics.md)).
 
 Each result reports `bulkReactions[k]`: `{ path, equation, rate, total, regions }`, the net
 forward rate at every node (mol/(m³·s)), its total through the cross-section (mol/(m²·s)), and the

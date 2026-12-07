@@ -486,7 +486,7 @@ solve](internals.md#steady-solve-on-the-slice)):
    the runaway and says so).
 4. Where the ramp stalls on weakly coupled balances, the same from its last certified state on
    island rows; where the model has **light**, a homotopy from every light at 1e-30 of its rate up to
-   its own; and where it holds charge at zero drop (a capacitor's potential of zero charge), a
+   its own (a bulk reaction fed by a fixed participant alone, a photon reservoir's, ramps with them); and where it holds charge at zero drop (a capacitor's potential of zero charge), a
    homotopy in those constants from zero, its last stage the device's own model with every check
    applying.
 

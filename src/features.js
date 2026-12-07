@@ -59,6 +59,9 @@
 //       its law's affinity input carries the same constant (layout.js checks it);
 //     fixed: { a, name }, a reaction's fixed participants (a = that constant), which the second
 //       law's ledger books as the reservoir's work, r·a·RT (probe.js ledger);
+//     generation: true on a bulk mass-action reaction fed by its fixed participants alone, every
+//       other participant on one side (photon = e⁻ + h⁺ from a photon reservoir: 1.x's generation),
+//       its rate linear in params[0]; steady.js's light homotopy ramps it with the lights;
 //     scale: the cross-section its per-area rate acts through (1 planar): a segment's effective area,
 //       its length over ∫dx/A, a face's or a contact's A there; its ν is scattered times it, its
 //       affinity is its ν's (layout.js). A store at a face takes A in its parameters instead;
@@ -1097,8 +1100,10 @@ function reaction(spec, k, r) {
     if (!(vol > 0)) continue;
     const a = affine(rx.nu.map(({ i, nu }) => [key.eta(g, i), -nu]), rx.fixedA);
     const nu = rx.nu.map(({ i, nu }) => [key.eta(g, i), nu]);
-    let built;
+    let built, generation = false;
     if (rx.law === 'massAction') {
+      // fed by its fixed participants alone: every other participant made, or every one taken
+      generation = rx.fixed?.length > 0 && (rx.nu.every((t) => t.nu > 0) || rx.nu.every((t) => t.nu < 0));
       let pre = rx.kf[m] * vol;
       for (const { i, nu: v } of reactants) for (let q = 0; q < -v; q++) pre *= mat.cRef[i];
       built = kinetics(spec, g, mat, reactants.map(({ i }) => i), massAction, [pre, ...reactants.map(({ nu: v }) => -v)], [a]);
@@ -1111,7 +1116,7 @@ function reaction(spec, k, r) {
         else built = kinetics(spec, g, mat, [n, p], srhStat, [vol, mat.cRef[n], mat.cRef[p], P.tauP, P.tauN, P.tauP * n1, P.tauN * p1], [a], true);
       }
     }
-    channels.push({ id: `rx${k}@${g}`, carries: 'species', secondLaw: 'dissipative', nu, support: [[g, vol]], ...fixedShare(rx, rx.path), ...built });
+    channels.push({ id: `rx${k}@${g}`, carries: 'species', secondLaw: 'dissipative', nu, support: [[g, vol]], ...fixedShare(rx, rx.path), ...(generation && { generation }), ...built });
   }
   return { id: `reaction:${k}@${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
 }

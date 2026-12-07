@@ -424,7 +424,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       const solved = ends.filter(([r]) => r < n), back = ends.filter(([r]) => r >= n);
       channels.push({
         id: c.id, record: rec.id, carries: c.carries, join, secondLaw: second, bounds, passive: c.carries === 'species' && !c.work, work: c.work ?? null, isotherm: c.isotherm ?? null,
-        group: c.group ?? null, cut: c.cut ?? null, fixed: c.fixed ?? null,
+        group: c.group ?? null, cut: c.cut ?? null, fixed: c.fixed ?? null, generation: c.generation === true,
         rows: Int32Array.from(solved, ([r]) => r), nu: Float64Array.from(solved, ([, v]) => v),
         readback: back.map(([r, v, v0]) => ({ h: r - n, nu: v, stoich: v0 })), ends: ends.map(([r, v, v0]) => ({ row: r, nu: v, stoich: v0 })),
         // (its declared stoichiometry, unscaled and so integer where declared so: facts.js's conserved
