@@ -119,7 +119,7 @@ import { evaluate, workspace, EVALUATED, affine, forgetEvaluations, rememberEval
 import { isDrawn, drawReport } from './draw.js';
 import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
-import { lawRows, stateFacts, weightOf } from './facts.js';
+import { lawRows, stateFacts, weightOf, forcedCurrent, describeCombination } from './facts.js';
 import { coldStart } from './start.js';
 import { floors, rowFloor, velocityResolution } from './row-floor.js';
 import { islandBorder, islandsOf } from './linear-analysis.js';
@@ -1407,11 +1407,31 @@ function policy(model, state, controls, options) {
     if (h?.ok) result = h;
     else if (h) result = { ...result, reason: `${result.reason}; and a homotopy in the faces' zero-charge offsets: ${h.reason}`, diagnostics: { ...result.diagnostics, homotopy: h.diagnostics.homotopy } };
   }
+  if (!result.ok) result = { ...result, reason: `${result.reason}${atSource(model, controls)}` };
   const out = options.identities === false ? result : bounded(model, result, controls, options);
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
   const why = out.ok && admissible(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
   if (why) return { ok: false, reason: why, diagnostics: out.diagnostics };
   return { ...out, warnings: steadyWarnings(model, out, { cold: !state, controls }) };
+}
+
+// A refusal behind a resistance at a terminal no steady current can pass (facts.js forcedCurrent): its
+// V there is its source's, so the refusal is the device's held at that V, which may sit volts from where
+// it rests at open circuit (bench2's react 23 loaded to 0 V, a K⁺ contact 4.47 V from its open circuit
+// on a region whose K⁺ is blocked: held there, K⁺Cl⁻ in that region is ~1e39 mol/m³ as an ideal
+// solution, e^{ΔV/2V_T} of its open circuit's: refusals-d). '' where none.
+function atSource(model, controls) {
+  const kinds = model.drive().terminalKinds, passing = kinds.map((k) => (k === 'I' ? 'I' : 'V'));
+  const said = [];
+  model.terminals.forEach((t, k) => {
+    if (kinds[k] !== 'R') return;
+    const w = forcedCurrent(model.layout, model.facts, passing, k);
+    if (!w) return;
+    const what = describeCombination(model, w.filter(([s]) => s < model.facts.ns));
+    const Vs = controls.V?.[t.name] ?? t.V;
+    said.push(`No steady current can pass '${t.name}': ${what ? `the amount ${what} changes only by its current` : 'its charge changes only by its current (a plate)'}, so what it would put in has no way out, and at a steady state nothing drops across its resistance: its V is its source's, ${Vs} V, and this is the device held there, which may be volts from where it rests (solve({ I: { ${t.name}: 0 } }) gives its open circuit)`);
+  });
+  return said.length ? `. ${said.join('. ')}` : '';
 }
 
 // A steady result's warnings (names.js names them): the state solves the model, but the model may

@@ -937,7 +937,14 @@ function attemptRun(model, state, drive, options, control, leases) {
   // start, it named the cold guess where the cause was elsewhere: a free junction's budget spent under
   // errorEstimate 'halves' after 71,560 accepted steps, another's at t = 9.8 ms after 99,989, where
   // solve()'s state is the run's end, not its start: the refusal audit's A4)
-  const stepFail = (reason) => fail(`${((said) => (said ? `${said} (where it stopped: ${reason})` : reason))(openingSaid())}${gateHint(reason)}${cold && diagnostics.accepted < COLD_STEPS && !/ V diverges under its held current/.test(reason) ? STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold'] : ''}`);
+  // (a raw failure of the steps, whichever way it showed, first through the held current's diagnosis,
+  // underflow below: past Sand's τ the steps cell refused "step size underflows … the accepted step of
+  // 5.64e-18 s leaves the clock unchanged … singular Schur complement", no reactant named, where its
+  // budget ran out on one of the 13 accepted steps that left the clock unchanged, and named Fe³⁺
+  // exhausted where it ran out a step before or after: CI's node 26 and 24 runners, once each;
+  // refusals-d. The host's full surface says its own physics, and is left as it is)
+  const RAW = /^(stalled at|step size underflows|half step underflows|step budget exhausted|the step ending at|the step from)/;
+  const stepFail = (reason0) => { const reason = RAW.test(reason0) ? underflow(reason0, /^(step size|half step) underflows/.test(reason0) ? 'underflowed' : 'failed') : reason0; return fail(`${((said) => (said ? `${said} (where it stopped: ${reason})` : reason))(openingSaid())}${gateHint(reason)}${cold && diagnostics.accepted < COLD_STEPS && !/ V diverges under its held current/.test(reason) ? STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold'] : ''}`); };
   // (under a rerun's e-fold cap, an underflow says the cap set the steps, and what the caller can change)
   const underflowFail = (reason) => stepFail(`${reason}${cappedLast ? ' (the steps were set by the rerun\'s e-fold cap, which follows each current\'s scale rtol·|I| + currentAtol: a larger currentAtol, or rtol, loosens it)' : ''}${jumpHint(time)}`);
   const invalid = optionsProblem(opts);
@@ -2455,7 +2462,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (sign) turnSign = sign;
     sinceTurn = Math.max(sinceTurn, h);
   }
-  function underflow(reason) {
+  function underflow(reason, how = 'underflowed') {
     // (the collapse left out: samples within 1e-12 of t of the one kept before, steps far under any time
     // of the device's, accepted where the clock barely moves, V among them wobbling by its rounding, or
     // 0/0: the exchanger's held −10 A/m² past its transition time, five samples within 4e-20 s of
@@ -2489,7 +2496,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         const motion = `${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before)`;
         const why = `whether any steady state holds this current, which a steady solve from there tells, is unchecked: ${spentWords()}${cut ? ', the solve cut short' : ''}`;
         return site
-          ? `${name}'s V diverges under its held current: ${site.species} at ${site.plane ? `the reaction plane of ${site.where}` : site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the mark of a held current past a transition time (Sand's, where diffusion supplies it): ${motion}; ${why} (the step then underflowed: ${reason})`
+          ? `${name}'s V diverges under its held current: ${site.species} at ${site.plane ? `the reaction plane of ${site.where}` : site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the mark of a held current past a transition time (Sand's, where diffusion supplies it): ${motion}; ${why} (the step then ${how}: ${reason})`
           : `${reason} (${name}'s V ran ${motion}; ${why})`;
       };
       if (!(budgetLeft() > 0)) return unchecked(false);
@@ -2505,7 +2512,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         return `${name}'s V diverges under its held current: it has drawn ${out.id} down to ${out.ratio.toExponential(2)} of its amount at t=${t0.toPrecision(3)}, faster than transport brings it there, ` +
           `so past a transition time (Sand's, where diffusion supplies it) the contact has no carrier for the held current: ${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, ` +
           `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before), and solve from there finds no steady state (${steady.reason}) ` +
-          `(the step then underflowed: ${reason})`;
+          `(the step then ${how}: ${reason})`;
       }
       if (out) {
         const site = `${model.spec.species[out.species].name} at ${nodeWords(model.spec, out.box)}`;
@@ -2514,12 +2521,12 @@ function attemptRun(model, state, drive, options, control, leases) {
           `from ${out.from.toExponential(2)} at t=${t0.toPrecision(3)}. The held current is past a transition time (Sand's, where diffusion supplies it): ` +
           `${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, ` +
           `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before). ` +
-          `The steady ramp also found depletion there and stalled at ${fraction}% of the drive (the step then underflowed: ${reason})`;
+          `The steady ramp also found depletion there and stalled at ${fraction}% of the drive (the step then ${how}: ${reason})`;
       }
       return `${name}'s V diverges under its held current: ${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, ` +
         `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before), and solve from there finds no steady state (${steady.reason}): ` +
         (filled ? `the held current has ${filled.full ? 'filled' : 'emptied'} ${filled.id} (θ = ${filled.theta.toPrecision(6)}) faster than it spreads, a lattice at its limit, so V runs away ` : 'past a fold of I(V) a held current drives V without bound ') +
-        `(the step then underflowed: ${reason})`;
+        `(the step then ${how}: ${reason})`;
     }
     return reason;
   }
@@ -2801,7 +2808,7 @@ function attemptRun(model, state, drive, options, control, leases) {
           return underflowFail(`step size underflows at t=${time}: the accepted step of ${dtLast.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}. Shift the state and drive to a clock near zero with retime`);
         }
         if (rejecting && time + step === time) {
-          return underflowFail(underflow(`step size underflows at t=${time}: the next trial of ${step.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}`));
+          return underflowFail(`step size underflows at t=${time}: the next trial of ${step.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}`);
         }
         budgetStop = { elapsed, time };
         break;
@@ -2843,7 +2850,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const end = endTau === limit ? limitAbs : origin + endTau;
     const h = endTau - tau, hitEdge = endTau === limit && limitAbs === edges[edge];
     lastTried = h;
-    if (!(h > 0)) return underflowFail(underflow(`step size underflows at t=${time}${lastRejection()}`));
+    if (!(h > 0)) return underflowFail(`step size underflows at t=${time}${lastRejection()}`);
     const haveHistory = method === 'bdf2' && !atBreakpoint && dtLast > 0;
     const useOlder = haveHistory && bdf2Ratio(h, dtLast, endTau, tau) ? older : null, qStep = useOlder ? h / dtLast : 0;
     let why, error = 0, milned = false;
@@ -2874,7 +2881,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         }
         if (!fixed && !milned) {
           const mid = tau + h / 2;
-          if (!(mid > tau && mid < endTau)) return underflowFail(underflow(`half step underflows at t=${time}${lastRejection()}`));
+          if (!(mid > tau && mid < endTau)) return underflowFail(`half step underflows at t=${time}${lastRejection()}`);
           const h1 = mid - tau, h2 = endTau - mid;
           sampleDrive(middle.V, origin + mid, 'right');
           fine.V.set(candidate.V);
@@ -2910,7 +2917,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // takes no half step to see that, was retried until the step budget ran out: 98,674 rejections of
       // one ulp of t on the host drained past its capacity, test2/host.test.js)
       const mid = tau + h / 2;
-      if (!(mid > tau && mid < endTau)) return underflowFail(underflow(`step size underflows at t=${time}${lastRejection()}`));
+      if (!(mid > tau && mid < endTau)) return underflowFail(`step size underflows at t=${time}${lastRejection()}`);
       // (a step whose half would end within the clock's rounding window of its breakpoint or end, and so on
       // it, can't be shortened: late on the clock a segment that short is one step. Proposed again at full
       // length, a 3-resolution segment at t = 1e6 s was rejected until the step budget ran out, 100,000

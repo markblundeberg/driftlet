@@ -116,7 +116,13 @@ a small current is the contact box's majority drift and diffusion cancelling: 5e
 diode's default grid against a reverse current of 1e-6. So steady Newton reads the row at a cut
 (steady.js `terminalCuts`): it adds z times every balance row on the terminal's side of the cut of
 least conductance, a row operation whose internal transfers cancel exactly, with the terminal's
-voltage a border unknown as an island's level is. Advance's steps (the step's storage changes in
+voltage a border unknown as an island's level is. The candidates run between the two terminals'
+boxes and include both ends: every balance row (the whole device, whose crossing channels are only
+the far contact's) and none (the row as it is). Where nothing passes at a steady state, a blocking
+plate at the far end or the terminal's own, an end reads the series resistance alone, (V_s − V)/R,
+and the blocks solve the device at the terminal's V; read between nodes, it was ion fluxes
+cancelling, ~1e4 mol/(m²·s) per RT that round to ~1e-12 against 1/R's 2.7e-13 at 1e6 Ω·m², and
+Newton stalled on that rounding (bench2's cell 13 behind 1e6 Ω·m²). Advance's steps (the step's storage changes in
 the sum) and branch's bordered system read it at a cut the same way (`terminal-cuts.js`). A
 conductor's rows behind the contact are folded into the row in layout (`terminalRows`, below).
 When the folded terminal has no storage, a transient step uses its electrode balance directly.
@@ -1174,10 +1180,15 @@ holds a voltage) starts where the cold start can read it from the levels it reac
 terminal (start.js floatingVoltages: a first pass with the terminal's own holds left out, its
 withheld stretches placed by the reactions that chain to them, at zero affinity, and by sealed
 inventories, a second chain after those; behind R a reaction's open circuit is read before an
-inventory's, which only a held current conserves). Behind R that is the large-R end, the open
-circuit (a Li stack's far face had started n·130 RT from its couple at its source's voltage, and
-bistable's mercury refused cold at every source); where Newton fails from it, the start without it,
-the held terminal's V or the source's, is tried once.
+inventory's, which only a held current conserves; where no stretch of its own is reached, the
+voltages at which the channels into its held box are at zero affinity, transport into the box
+before reactions inside it, which read levels taken from c0). Behind R that is the large-R end, the
+open circuit (a Li stack's far face had started n·130 RT from its couple at its source's voltage,
+and bistable's mercury refused cold at every source); where Newton fails from it, the start without
+it, the held terminal's V or the source's, is tried once. Not where no steady current can pass the
+terminal (facts.js `forcedCurrent`: taken as held, its charge enters a conserved amount no other
+held current does): its V is then its source's, and the steady start begins there; a refusal says
+so, naming the amount (advance's start at t = 0 still floats it, its plate uncharged).
 At a floating, single-ion contact a failed cold solve can retry from the voltage that matches its ion's
 held electrochemical potential at another reservoir. Distinct reference ions give different terminal
 voltages even in equilibrium. Newton still solves the requested current and every conserved amount.

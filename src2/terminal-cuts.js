@@ -76,7 +76,18 @@ export function terminalCuts(model, replaced = new Set()) {
     };
     // (byCut: each candidate's crossing channels, made at a first choice, crossingsOf; atCut: what a
     // chosen cut reads, chooseCuts)
-    const all = Array.from({ length: hi - lo - 1 }, (_, k) => lo + 1 + k);
+    // (and the two ends, every balance row added or none: past the far terminal, the whole device, whose
+    // crossing channels are only the far contact's; before the terminal's own box, its row as it is.
+    // Where nothing passes the far end at a steady state (a blocking plate, a species blocked inside),
+    // the whole device's row reads the series resistance alone, (V_s − V)/R, and the blocks then solve
+    // the device at the terminal's V; read between nodes, it was the cut's ion fluxes cancelling, ~1e4
+    // mol/(m²·s) per RT rounding to ~1e-12 against 1/R's 2.7e-13 at 1e6 Ω·m², and Newton stalled on a
+    // 0.5 RT correction that was that rounding (bench2's cell 13 behind 1e6 and 1e9 Ω·m², a blocking
+    // left plate; cell 26 the same with the plate the terminal's own: refusals-d))
+    let top = 0;
+    for (let r = 0; r < n; r++) top = Math.max(top, L.node[r]);
+    for (const rb of L.readbacks) top = Math.max(top, rb.node);
+    const all = [-1, ...Array.from({ length: hi - lo - 1 }, (_, k) => lo + 1 + k), top];
     return { ends, weight, all, byCut: { all, lists: null }, atCut: new Map() };
   }
 }

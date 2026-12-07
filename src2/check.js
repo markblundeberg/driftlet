@@ -65,7 +65,7 @@ import { evaluate, workspace, affine } from './assemble.js';
 import { solution } from './readout.js';
 import { ledger as powerLedger } from './probe.js';
 import { terminalWork } from './dissipation.js';
-import { stateFacts } from './facts.js';
+import { stateFacts, describeCombination } from './facts.js';
 import { unitWarnings } from './unit-warnings.js';
 import { FARADAY } from './constants.js';
 import { DEFAULTS, defaultSpacing, gridGiven } from './grid.js';
@@ -725,19 +725,3 @@ function conservation(owner, r) {
 // in index order; a dense vector (src2 before perf-traces' 72a5612) read the same
 const pairsOf = (w) => (w.length === 0 || Array.isArray(w[0]) ? [...w].sort((p, q) => p[0] - q[0]) : Array.from(w, (x, s) => [s, x]).filter(([, x]) => x));
 
-// a conserved combination in words: its stretches' species and regions, and any terminal's charge
-function describeCombination(model, w, D) {
-  const { spec } = model, L = model.layout, parts = [], coef = (x) => (x === 1 ? '' : `${x}·`);
-  for (const [s, x] of pairsOf(w)) {
-    if (!x) continue;
-    if (s >= D.ns) { parts.push(`${coef(x)}the ${model.terminals[s - D.ns].name} terminal's charge`); continue; }
-    // (every region the stretch runs through: named by its first node's alone, an amount over three
-    // regions read "K+ in left", front-docs' finding 6)
-    const rows = D.stretches.lists?.[s] ?? [], row = rows[0];
-    const i = row !== undefined ? L.species[row] : -1, name = spec.species[i]?.name ?? `stretch ${s}`;
-    const regions = [...new Set(rows.map((r) => L.node[r]).filter((g) => g >= 0).map((g) => spec.regions[spec.grid.nodeRegion[g]]?.name).filter(Boolean))];
-    const where = regions.length === 0 ? '' : regions.length === 1 ? ` in ${regions[0]}` : regions.length === spec.regions.length ? ' (the device\'s)' : ` in ${regions.slice(0, -1).join(', ')} and ${regions.at(-1)}`;
-    parts.push(`${coef(x)}${name}${where}`);
-  }
-  return parts.slice(0, 4).join(' + ') + (parts.length > 4 ? ' + …' : '');
-}

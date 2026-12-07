@@ -51,6 +51,7 @@
 // screened-bulk guess) is the start's own; every number it reads is a record's.
 import { affine } from './assemble.js';
 import { powi } from './pow.js';
+import { forcedCurrent } from './facts.js';
 
 export class StartError extends Error {
   constructor(message) {
@@ -216,7 +217,15 @@ function floatingVoltages(model, Vhat, options) {
   const floating = new Set();
   // (behind a resistance too, where a terminal holds a voltage to read the others from: the gauge)
   const gauged = kinds.includes('V');
-  L.terminalSlot.forEach((s, t) => { if (s >= 0 && (kinds[t] === 'I' || (gauged && kinds[t] === 'R')) && !Number.isFinite(given?.[t])) floating.add(t); });
+  // (a steady state's start, not behind R where no steady current can pass it: its V is then its
+  // source's, where the start without it puts it, and its open circuit is the far end of the load line:
+  // bench2's react 23, a K⁺ contact on a region where K⁺ is blocked, floated to −4.47 V for a source at
+  // 0 V. Advance's start at t = 0 (seeds) floats it still: there its open circuit is its uncharged
+  // plate, the cold start's convention, and at its source bench2's mos 4, a gate behind 1e6 Ω·m², began
+  // charged to C·V_s, its V at the source 1e-15 s in where 0.04 C/m² can't have passed: refusals-d)
+  const passing = kinds.map((k) => (k === 'I' ? 'I' : 'V'));
+  const atSource = (t) => !options.seeds && forcedCurrent(L, D, passing, t);
+  L.terminalSlot.forEach((s, t) => { if (s >= 0 && (kinds[t] === 'I' || (gauged && kinds[t] === 'R' && !atSource(t))) && !Number.isFinite(given?.[t])) floating.add(t); });
   if (!floating.size || kinds.every((k) => k === 'I')) return null;
   // (a stretch fed by holds of one floating terminal alone)
   const by = new Map();
@@ -281,6 +290,12 @@ function voltagesFrom(model, Vhat, options, floating, by) {
     // tier 4) is at zero affinity. bench2's react 84: M⁺ + e⁻ = M(s) at a port held at I = 0, M⁺ sealed
     // with its c0; chained from the port at the other terminal's 0 V, M⁺ started 28 RT from the level
     // its inventory holds, and the first linear solve lost every digit)
+    // (transport into the terminal's held box first, the channels joining it to another node: a
+    // reaction inside the box reads levels the start took from c0, which needn't be at equilibrium
+    // with the rest. bench2's react 0 behind R, a K⁺ contact: K⁺'s transport said −173.10 RT, its open
+    // circuit, and K⁺ + A⁻ = KA and K⁺ + L⁻ = KL in its box −89.9 and −88.9, A⁻ at its c0; disagreeing,
+    // nothing floated, and from its source, 4.5 V off, the first linear solve lost 218 digits: refusals-d)
+    const viaTransport = [];
     if (!found.length) {
       for (const c of channels) {
         if (c.carries !== 'species' || !c.law || !(c.readback.some(({ h }) => L.readbacks[h].terminal === t) || Array.from(c.A.form.slots).includes(slot))) continue;
@@ -292,8 +307,12 @@ function voltagesFrom(model, Vhat, options, floating, by) {
         u[slot] = 1;
         const a1 = affine(c.A, u, uLo, Vhat, acc);
         u[slot] = keep; uLo[slot] = keepLo;
-        if (a1 !== a0) found.push(-a0 / (a1 - a0));
+        if (a1 !== a0) {
+          const own = c.readback.filter(({ h }) => L.readbacks[h].terminal === t).map(({ h }) => L.readbacks[h].node);
+          (own.length && Array.from(c.rows).some((r) => !own.includes(L.node[r])) ? viaTransport : found).push(-a0 / (a1 - a0));
+        }
       }
+      if (viaTransport.length) { found.length = 0; for (const v of viaTransport) found.push(v); }
     }
     if (!found.length) for (const v of held2) found.push(v);
     // (and only where it moves the terminal from its start without, the held one's voltage (its
