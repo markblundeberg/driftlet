@@ -52,7 +52,7 @@ const ONE_X = "polarization takes a result in 2.0: polarization(r, { interface: 
  *   bare?: number[], theta?: Record<string, number[]> }} Polarization
  */
 /**
- * @param {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult} r a result a device's call returned (it must know its device)
+ * @param {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').CarryResult} r a result a device's call returned (it must know its device)
  * @param {{ interface: string } | { port: string, x?: number }} where a face with a metal on one side, or an electrode port (at the node nearest x)
  * @param {number | number[]} V the metal's level(s), V
  * @param {{ surface?: 'held' | 'equilibrium' }} [opts]
@@ -60,11 +60,13 @@ const ONE_X = "polarization takes a result in 2.0: polarization(r, { interface: 
  */
 export function polarization(r, where, V, opts) {
   need(!(isObj(r) && typeof r.solve === 'function' && r.kind === undefined), ONE_X);
-  need(isObj(r) && typeof r.kind === 'string', `polarization takes a result: polarization(r, where, V), r = dev.solve(…) (or an advance's, a branch's)`);
+  need(isObj(r) && typeof r.kind === 'string', `polarization takes a result: polarization(r, where, V), r = dev.solve(…) (or an advance's, a carry's)`);
   options('polarization', opts, ['surface']);
   const surfaceMode = opts?.surface ?? 'held';
   need(surfaceMode === 'held' || surfaceMode === 'equilibrium', "polarization: surface must be 'held' (the default) or 'equilibrium'");
   need(r.ok, `polarization: the ${r.kind} failed, so it has no state to read: ${r.reason}`);
+  need(r.kind !== 'branch', "polarization: a branch result's points are states: solve from the one you want, dev.solve({ from: br.points[k].state }) (warm at a steady state: it returns at once), and read that");
+  need(['solve', 'advance', 'carry'].includes(r.kind), `polarization: a${/^[aeiou]/.test(r.kind) ? 'n' : ''} ${r.kind} result holds no state to read (it reads the state it was given): read that state's result`);
   const owner = ownerOf(r);
   need(owner, `polarization: this ${r.kind} result is a copy (spread, cloned or posted), which no longer knows its device: pass the result the call returned`);
   need(isObj(where), "polarization: say where, { interface: 'A|B' } (a face with a metal on one side) or { port: name, x }");
