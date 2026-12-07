@@ -841,8 +841,8 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   it. A device an edit replaced is released in the worker at once (`live.device` is the current
   one; an old one's calls reject), so a slider holds one device's worth there, as on the page. Without `live`, `compileInWorker(def)` in `driftlet/worker` is the same device as
   `compile(def)`'s with each verb a promise, and its results take every helper here; a page that
-  edits it as a slider moves frees each replaced device with `old.release()` (its calls then reject),
-  as `live` does.
+  edits it as a slider moves frees each replaced device with `old.release()`, as `live` does: its calls then reject, and its
+  states no longer carry, so carry the last one onto the new device first.
 
 ```js
 import { units } from 'driftlet';
