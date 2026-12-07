@@ -52,8 +52,8 @@ test('internals.md maps every module of src/, and names none that is gone', () =
 });
 
 // The docs are the reference for 2.x as it is: none points at a planning file or a scratch folder
-// outside the repo (a contributor can't open one), and internals.md's headings don't name the build
-// ("on the slice"). ROADMAP.md and CHANGELOG.md are records and may; migration.md is about 1.x.
+// outside the repo (a contributor can't open one), and internals.md neither names the build in its
+// headings ("on the slice") nor cites a planning document's sections (§) or decisions (D6, D1–D12). ROADMAP.md and CHANGELOG.md are records and may; migration.md is about 1.x.
 test('the docs name no file outside the repo, and internals.md no build stage', () => {
   const pages = ['README.md', 'llms.txt', 'AGENTS.md', ...readdirSync(join(root, 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)];
   const OUTSIDE = /~\/\.cache|driftlet-claude|a0-face-design|api-draft|\b2\.0\/(stage|refusals|promise|milne|carry|facade)/;
@@ -62,7 +62,7 @@ test('the docs name no file outside the repo, and internals.md no build stage', 
     if (OUTSIDE.test(line)) found.push(`${f}:${k + 1}: ${line.trim().slice(0, 100)}`);
   });
   readFileSync(join(root, 'docs/internals.md'), 'utf8').split('\n').forEach((line, k) => {
-    if (/^#.*\bon the slice\b|\bStage \d\b|\bD\d{1,2}\b.*decision|\(D\d{1,2}[;)]/.test(line)) found.push(`docs/internals.md:${k + 1}: ${line.trim().slice(0, 100)}`);
+    if (/^#.*\bon the slice\b|§|\(D\d{1,2}[;)]|\bD\d{1,2}[–-]D\d/.test(line)) found.push(`docs/internals.md:${k + 1}: ${line.trim().slice(0, 100)}`);
   });
   assert.deepEqual(found, []);
 });

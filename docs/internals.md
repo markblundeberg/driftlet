@@ -33,6 +33,14 @@ Some tests compare against driftlet 1.26.0, as a second implementation of the sa
 say so, and `tools/oracle` replays 1.26.0's own suite (see [reviewing one
 module](#reviewing-one-module)). 1.26.0's source is at the tag `v1.26.0`.
 
+Two names in the tree are the build's, kept. `test/slice-*.test.js` were the first tests of 2.0's
+tree (the build called it the slice); they test src/ like any other. src's own refusals throw
+`SliceError` (definition.js), `CompileError` or `CarryError`, which the facade turns into the public
+`DefinitionError` at compile and a `CallError` in a call (api.js `calling`), in the public spelling. And some head comments in src
+cite the planning documents 2.0 was built from (the A0 face design, the facts report, the Stage 3
+API draft) or its build stages (Wave 2B, 2C): those documents aren't in the repo, so the comment's
+own text and this page are the reference.
+
 ## Where things live
 
 Every module in src/, in the order a definition meets them (test/repo.test.js holds the table to
@@ -241,7 +249,7 @@ A conductor is a material `{ conductor: { species, conductivity } }`. It has one
 carrier, no ε, μ° or cRef, and φ is undefined inside it. Its region is one cell: nothing is stored
 inside, so its carrier's level is linear across it. Its segments are ohmic, dissipative channels,
 and its contact holds its carrier with no φ law. A face beside a conductor is capacitive (src's
-`phi: { type: 'capacitive', C }`), with a `zeroCharge`. In the skeleton's terms it is k = 2: the metal's plane, which carries the carrier's
+`phi: { type: 'capacitive', C }`), with a `zeroCharge`. In the face's terms ([faces](#faces)) it is k = 2: the metal's plane, which carries the carrier's
 level and no φ of its own, and the electrolyte's edge, with the gap between them holding C, dipole
 −zeroCharge. The builder reads that stack (its planes for the metal's side, its gaps for C and
 zeroCharge), with no copy beside it. Its record is one store, the metal's surface charge as the
