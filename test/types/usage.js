@@ -1047,6 +1047,31 @@ export function variants({ driftlet, kit }) {
   const makes = { string: 'e- + h+', object: { 'e-': 1, 'h+': 1 } };
   variantsHeld('LightDef.makes', makes, (m) => run(diode({ light: { sun: { material: 'Si', flux: 1e-3, alpha: 1e5, makes: m } } })), ['object']);
 
+  // the kit's own unions
+  /** @type {Probes<Parameters<Kit['semiconductor']>[0]>} */
+  const semis = { Si: 'Si', Ge: 'Ge', GaAs: 'GaAs' };
+  variantsHeld('semiconductor(name)', semis, (n) => () => semiconductor(n));
+  /** @type {Probes<Parameters<Kit['trap']>[1]['charge']>} */
+  const charge = { acceptor: 'acceptor', donor: 'donor' };
+  variantsHeld('trap({ charge })', charge, (c) => {
+    const t = kit.trap(si, { density: 1e-3, tauN: 1e-6, tauP: 1e-6, charge: c });
+    // (a trap's states are charged and stay put: the contacts' plates at the neutral alignment)
+    const plate = ohmic({ V: 0, phi: { type: 'pinned', zeroCharge: 'neutral' } });
+    return run(diode({ library: [t.library], bulkReactions: t.bulkReactions, regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: 1e-2, c0: kit.trapC0(t, { donors: 1e-2 }) }], contacts: { left: plate, right: plate } }));
+  });
+  const solvedDiode = compile(diode({ bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }] })).solve();
+  /** @type {Probes<NonNullable<Parameters<Kit['particles']>[1]>['weight']>} */
+  const weight = { number: 1e-9, object: { 'e-': 1e-9 } };
+  variantsHeld('particles({ weight })', weight, (w) => () => kit.particles(solvedDiode, { weight: w, cells: 10, random: () => 0.5 }), ['object']);
+  /** @type {Probes<NonNullable<Parameters<Kit['traces']>[1]>['phi']>} */
+  const tracePhi = { boolean: true, array: ['n'] };
+  variantsHeld('traces({ phi })', tracePhi, (ph) => () => kit.traces(solvedDiode, { phi: ph }));
+  const feRest = compile(electrode({ capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 } })).solve({ V: { left: 0.3 } });
+  need(feRest.ok, feRest.reason ?? '');
+  /** @type {Probes<NonNullable<Parameters<Kit['polarization']>[3]>['surface']>} */
+  const surface = { held: 'held', equilibrium: 'equilibrium' };
+  variantsHeld('polarization({ surface })', surface, (sf) => () => kit.polarization(feRest, { interface: 'Pt|water' }, [0.3], { surface: sf }));
+
   // the calls' own unions, on a solved diode
   const dev = compile(diode({ bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }] })), eq = dev.solve();
   need(eq.ok, eq.reason ?? '');
