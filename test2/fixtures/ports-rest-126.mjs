@@ -1,10 +1,14 @@
 // 1.26's ports on the devices of test2/port-rest-fixtures.js, the second route to each: its port's
 // steady current and, where given, its impedance (Hz in, Ω·m² out), written as ndjson.
-// Run from the repository: node test2/fixtures/ports-rest-126.mjs > test2/fixtures/ports-rest-126.ndjson
-// (src/ is 1.26.0, whose ports were validated on their own: test/ports.test.js, coverage.test.js,
-// cable.test.js)
-import { Device } from '../../src/index.js';
+// Run from the repository, with a 1.26.0 checkout (src/ is 1.x's there, whose ports were validated on
+// their own: test/ports.test.js, coverage.test.js, cable.test.js):
+//   node test2/fixtures/ports-rest-126.mjs <1.26.0 checkout> > test2/fixtures/ports-rest-126.ndjson
+import { pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
 import { well, bar, her, cable, wire, E_REST } from '../port-rest-fixtures.js';
+
+if (!process.argv[2]) throw new Error('usage: node test2/fixtures/ports-rest-126.mjs <a 1.26.0 checkout>');
+const { Device } = await import(pathToFileURL(join(resolve(process.argv[2]), 'src/index.js')).href);
 
 const CASES = [
   { kind: 'links', label: 'the well at 20 mV', device: 'well', args: { h: 2e-6 }, port: 'well' },

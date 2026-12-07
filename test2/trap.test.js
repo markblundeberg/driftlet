@@ -14,9 +14,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/index.js';
 import { semiconductor, trap, trapC0, ohmic, units } from '../src2/kit.js';
-import * as kit1 from '../src/kit.js';
+import { readFileSync } from 'node:fs';
 import { FARADAY, GAS_CONSTANT } from '../src2/constants.js';
 
+const V1 = JSON.parse(readFileSync(new URL('./fixtures/v126.json', import.meta.url), 'utf8')); // 1.26's answers (fixtures/v126.mjs)
 const kitError = (fn, re) => assert.throws(fn, (e) => { assert.equal(e.name, 'KitError', e.message); assert.match(e.message, re); return true; });
 const T = 300, RT = GAS_CONSTANT * T;
 const Si = semiconductor('Si');
@@ -116,8 +117,10 @@ test('trapC0(t, doping): each layer of a pn junction starts with its traps at th
   // and 1.x's c0For on the same piece, 1.x's silicon
   const n = trapC0(t, { donors: D }), ni = t.trap.ni, ne = D / 2 + Math.sqrt((D * D) / 4 + ni * ni);
   assert.ok(Math.abs(n.X0 + n['X-'] - Nt) < 1e-12 * Nt && Math.abs(n['X-'] / (Nt * ne / (ne + ni)) - 1) < 1e-15, JSON.stringify(n));
-  const t1 = kit1.trap(kit1.semiconductor('Si'), { density: Nt, tauN: 1e-7, tauP: 2e-7 }), t2 = trap(kit1.semiconductor('Si'), { density: Nt, tauN: 1e-7, tauP: 2e-7 });
-  for (const dop of [{ donors: D }, { acceptors: D }, {}]) assert.deepEqual(trapC0(t2, dop), t1.c0For(dop));
+  const one = V1.trapSi, t2 = trap(one.Si, { density: Nt, tauN: 1e-7, tauP: 2e-7 });
+  assert.deepEqual(one.opts, { density: Nt, tauN: 1e-7, tauP: 2e-7 });
+  assert.deepEqual(one.c0For.map((c) => c.dop), [{ donors: D }, { acceptors: D }, {}]);
+  for (const { dop, c0 } of one.c0For) assert.deepEqual(trapC0(t2, dop), c0);
   // and from the half filling, where 1.x failed cold, 2.0 reaches the same state
   const half = mk(t.c0, t.c0).solve();
   assert.ok(half.ok, half.reason);
@@ -126,7 +129,8 @@ test('trapC0(t, doping): each layer of a pn junction starts with its traps at th
 
 test("trap() writes plain data, 1.x's library and reactions, and refuses what isn't a trap", () => {
   const opts = { density: units.perCm3(1e15), tauN: 1e-6, tauP: 2e-6, n1: units.perCm3(1e10), charge: 'donor', name: 'Y' };
-  const t = trap(Si, opts), t1 = kit1.trap(Si, opts);
+  const t = trap(Si, opts), t1 = V1.trapDonor; // (1.x's trap(Si, opts), on 2.0's silicon)
+  assert.deepEqual([t1.Si, t1.opts], [Si, opts]);
   assert.deepEqual(JSON.parse(JSON.stringify(t)), t);
   assert.deepEqual(t.library, t1.library);
   assert.deepEqual(t.bulkReactions, t1.bulkReactions);

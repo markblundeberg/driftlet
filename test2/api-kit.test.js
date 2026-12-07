@@ -1,17 +1,18 @@
 // 2.0's kit (src2/kit.js): plain data for definitions and controls, against 1.x's kit where the two
-// share a source (units, waveforms, the aqueous and metal tables), and its refusals.
+// share a source (units, waveforms, the aqueous and metal tables: 1.26's answers, recorded in
+// fixtures/v126.json), and its refusals.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as kit from '../src2/kit.js';
-import * as kit1 from '../src/kit.js';
-import { units as units1 } from '../src/index.js';
+import { readFileSync } from 'node:fs';
 import { FARADAY } from '../src2/constants.js';
 
+const V1 = JSON.parse(readFileSync(new URL('./fixtures/v126.json', import.meta.url), 'utf8')); // 1.26's answers (fixtures/v126.mjs)
 const kitError = (fn, re) => assert.throws(fn, (e) => { assert.equal(e.name, 'KitError', e.message); assert.match(e.message, re); return true; });
 const plain = (v) => assert.deepEqual(JSON.parse(JSON.stringify(v)), v);
 
 test('units: 1.x\'s members give 1.x\'s numbers; the draft\'s added ones their SI', () => {
-  for (const [k, f] of Object.entries(units1)) assert.equal(kit.units[k](3.7), f(3.7), k);
+  for (const [k, v] of Object.entries(V1.units)) assert.equal(kit.units[k](3.7), v, k);
   assert.equal(kit.units.uAperCm2(20), 0.2);
   assert.equal(kit.units.uFperCm2(1), 0.01);
   assert.equal(kit.units.mSperCm2(120), 1200);
@@ -36,10 +37,10 @@ test('ohmic and bath take options objects; 1.x\'s positional forms meet their 2.
 });
 
 test('waveforms are 1.x\'s plain { t, values, repeat }; tabulate makes the table a definition takes', () => {
-  for (const [name, opts] of [['pulse', { start: 1e-3, width: 1e-3, amplitude: 0.2 }], ['square', { high: 1, low: 0, period: 2 }], ['triangle', { from: -0.5, to: 0.5, period: 4 }], ['ramp', { from: 0, to: 1, duration: 1, start: 0.5 }]]) {
+  for (const { name, opts, w: w1 } of V1.waveforms) {
     const w = kit[name](opts);
     plain(w);
-    assert.deepEqual(w, kit1[name](opts), name);
+    assert.deepEqual(w, w1, name);
   }
   kitError(() => kit.triangle({ from: 0, to: 1, period: 1, phase: 0 }), /^triangle: "phase" is not an option \(from, to, period\)/);
   const t = kit.tabulate((x) => x * x, { x0: 0, x1: 2, n: 3 });
@@ -48,12 +49,12 @@ test('waveforms are 1.x\'s plain { t, values, repeat }; tabulate makes the table
 });
 
 test('aqueous and metal are 1.x\'s tables, stamped with the temperature their data are for', () => {
-  for (const T of [298.15, 310.15]) {
-    const a = kit.aqueous(['Na+', 'Cl-', 'K+'], { T }), b = kit1.aqueous(['Na+', 'Cl-', 'K+'], { T });
+  for (const { T, a: b } of V1.aqueous) {
+    const a = kit.aqueous(['Na+', 'Cl-', 'K+'], { T });
     plain(a);
     assert.deepEqual(a, b, `at ${T} K`);
   }
-  assert.deepEqual(kit.metal('Pt'), kit1.metal('Pt'));
+  assert.deepEqual(kit.metal('Pt'), V1.metalPt);
   assert.equal(kit.semiconductor('Si').materials.Si.T, 300);
   kitError(() => kit.aqueous(['H+', 'Cl-'], { T: 310.15 }), /^aqueous: H\+ at 310\.15 K: it moves by proton hopping/);
 });
@@ -67,9 +68,9 @@ test('hodgkinHuxley({ T }): their gates and channels, fitted bath-to-bath, Q‚ÇÅ‚
   assert.deepEqual(hh.species['Na+'], { type: 'conductance', G: 1200, gates: { m: 3, h: 1 } });
   assert.deepEqual(hh.species['K+'], { type: 'conductance', G: 360, gates: { n: 4 } });
   // 1.x's linear form (its own table), at another T
-  const one = kit1.hodgkinHuxley({ T: 289.45, linear: true });
+  const one = V1.hhRates; // (1.x's hodgkinHuxley({ T: 289.45, linear: true }): each gate's rates)
   const two = kit.hodgkinHuxley({ T: 289.45 });
-  for (const g of ['m', 'h', 'n']) for (const r of ['alpha', 'beta']) assert.ok(Math.abs(two.gates[g][r].rate / one.gates[g][r].rate - 1) < 1e-14, `${g}.${r}`);
+  for (const g of ['m', 'h', 'n']) for (const r of ['alpha', 'beta']) assert.ok(Math.abs(two.gates[g][r].rate / one[g][r] - 1) < 1e-14, `${g}.${r}`);
   kitError(() => kit.hodgkinHuxley({ T: 279.45, inside: {}, outside: {} }), /^hodgkinHuxley no longer takes the baths: name the face's inside \(gating: \{ \.\.\.hh\.gating, inside: 'in' \}\)/);
   kitError(() => kit.hodgkinHuxley({}), /^hodgkinHuxley: T must be the device's temperature in K/);
 });

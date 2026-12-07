@@ -11,20 +11,22 @@
 // adds a light source's flux.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { compile } from '../src2/index.js';
 import { ghkCurrent, vacuumLevel, vacuumDipole, vacuumZeroCharge, unitWarnings, ohmic, aqueous, metal, semiconductor, units } from '../src2/kit.js';
-import * as kit1 from '../src/kit.js';
 import { FARADAY, GAS_CONSTANT } from '../src2/constants.js';
 
+const V1 = JSON.parse(readFileSync(new URL('./fixtures/v126.json', import.meta.url), 'utf8')); // 1.26's answers (fixtures/v126.mjs)
 const kitError = (fn, re) => assert.throws(fn, (e) => { assert.equal(e.name, 'KitError', e.message); assert.match(e.message, re); return true; });
 
 test("ghkCurrent is the GHK current at unit permeability: its formula where that's finite, F(c_in − c_out) at V = 0, zero at the Nernst potential, finite at any V, and 1.x's", () => {
   const T = 310.15, VT = (GAS_CONSTANT * T) / FARADAY;
-  for (const [z, cin, cout, V] of [[1, 140, 5, -0.065], [1, 140, 5, 0.04], [-1, 10, 110, -0.07], [2, 1e-4, 2, 0.02], [2, 1e-4, 2, -0.09]]) {
+  for (const [k, [z, cin, cout, V]] of [[1, 140, 5, -0.065], [1, 140, 5, 0.04], [-1, 10, 110, -0.07], [2, 1e-4, 2, 0.02], [2, 1e-4, 2, -0.09]].entries()) {
     const u = (z * V) / VT, plain = z * FARADAY * u * (cin - cout * Math.exp(-u)) / (1 - Math.exp(-u));
     const I = ghkCurrent(z, cin, cout, V, T);
     assert.ok(Math.abs(I / plain - 1) < 1e-12, `z ${z} at ${V} V: ${I} vs ${plain}`);
-    assert.equal(I, kit1.ghkCurrent(z, cin, cout, V, T));
+    assert.deepEqual(V1.ghk[k].args, [z, cin, cout, V, T]);
+    assert.equal(I, V1.ghk[k].I, "1.x's");
   }
   assert.ok(Math.abs(ghkCurrent(1, 140, 5, 0, T) / (FARADAY * 135) - 1) < 1e-15);
   assert.ok(Math.abs(ghkCurrent(1, 140, 5, 1e-9, T) / (FARADAY * 135) - 1) < 1e-6, 'continuous through V = 0');
@@ -66,7 +68,9 @@ test('vacuum-level alignment: anchors and offsets reproduce Anderson in a solved
     const dv = vacuumDipole(def, { material: 'A', anchor: 'e-', offset: chiA }, { material: 'B', anchor: 'e-', offset: chiB });
     const di = vacuumDipole(def, { material: 'A', anchor: 'h+', offset: chiA + egA }, { material: 'B', anchor: 'h+', offset: chiB + egB });
     assert.ok(Math.abs(dv - di) < 1e-12 && Math.abs(dv + shift) < 1e-12, `${dv}, ${di} for ${shift}`);
-    assert.equal(dv, kit1.vacuumDipole(lib, { material: 'A', anchor: 'e-', offset: chiA }, { material: 'B', anchor: 'e-', offset: chiB }));
+    const one = V1.vacuumDipole.find((v) => JSON.stringify(v.lib) === JSON.stringify(lib)); // (1.x's, on the same library)
+    assert.ok(one, `1.x's vacuumDipole recorded on this library (shift ${shift})`);
+    assert.equal(dv, one.dv);
     // solved at equilibrium with that dipole, the conduction band (−Vstd_e⁻, eV) steps by χ_A − χ_B
     // at the face and the valence band (−Vstd_h⁺) by (χ_A + Eg_A) − (χ_B + Eg_B): the vacuum level
     // continuous, whatever scale B's tables are on

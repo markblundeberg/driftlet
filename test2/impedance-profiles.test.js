@@ -6,8 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, FARADAY as F, GAS_CONSTANT as R } from '../src2/index.js';
 import { bath, aqueous, metal, ohmic } from '../src2/kit.js';
-import { Device } from '../src/index.js';
-import * as kit1 from '../src/kit.js';
+import { readFileSync } from 'node:fs';
 
 const T = 298.15, RT = R * T, L = 20e-6, c0 = 10;
 const lib = aqueous(['Ag+', 'NO3-'], { epsr: 0 });
@@ -140,13 +139,14 @@ test('demos/impedance.html\'s cell: every number its spatial panels draw, agains
   // The page's Ag | 10 mM AgNO₃ | Ag, 20 µm, strictly neutral, excited at the right: δμ̄ and δc per node
   // per volt, at the spectrum's 29 frequencies (10 mHz to 100 kHz) and the slider's two ends. A second
   // route: 1.x's linear solve (GMRES on its own assembly). Measured: within 1.6e-10 of each panel's
-  // largest value (1.x's own relError reaches 1.6e-8 here; Z agrees to 1.3e-12).
-  const silver1 = (V) => ({ V, terminal: 'Ag+', species: { 'Ag+': 'equilibrium', 'NO3-': 'blocked' }, phi: 'bulk' });
-  const one = new Device(kit1.build({ library: [kit1.aqueous(['Ag+', 'NO3-'], { epsr: 0 })], stack: [silver1(0), kit1.layer('water', L, { c0: { 'NO3-': c0 } }), silver1(0)], grid: { hmin: 10e-9, hmax: 0.5e-6 } }));
-  one.solve();
+  // largest value (1.x's own relError reaches 1.6e-8 here; Z agrees to 1.3e-12). 1.x's profiles are
+  // 1.26's, recorded to 12 digits in fixtures/v126.json (fixtures/v126.mjs: the same cell in 1.x's
+  // build, its two silver ends 'equilibrium' in Ag⁺, NO₃⁻ blocked).
+  const one = JSON.parse(readFileSync(new URL('./fixtures/v126.json', import.meta.url), 'utf8')).impedanceProfiles;
   const dev = compile({ T, library: [lib], regions: [{ name: 'water', material: 'water', length: L, c0: { 'NO3-': c0 } }], contacts: { left: silver(), right: silver() }, grid: { hmin: 10e-9, hmax: 0.5e-6 } });
   const f = [...Array.from({ length: 29 }, (_, k) => 10 ** (-2 + k * 0.25)), 10 ** 5];
-  const old = one.impedance(f, { profiles: true }), now = dev.impedance({ from: dev.solve(), f, profiles: true });
+  assert.deepEqual(one.f, f);
+  const old = one, now = dev.impedance({ from: dev.solve(), f, profiles: true });
   assert.ok(now.ok, now.reason);
   assert.equal(old.profiles.length, f.length);
   f.forEach((fq, q) => {

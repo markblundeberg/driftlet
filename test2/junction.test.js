@@ -19,9 +19,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/index.js';
 import { henderson, planck, IONS } from '../src2/kit.js';
-import * as kit1 from '../src/kit.js';
+import { readFileSync } from 'node:fs';
 import { FARADAY, GAS_CONSTANT } from '../src2/constants.js';
 
+const V1 = JSON.parse(readFileSync(new URL('./fixtures/v126.json', import.meta.url), 'utf8')); // 1.26's answers (fixtures/v126.mjs)
 const kitError = (fn, re) => assert.throws(fn, (e) => { assert.equal(e.name, 'KitError', e.message); assert.match(e.message, re); return true; });
 
 const LAMBDA = { // charge, equivalent conductivity (10⁻⁴ m² S/mol)
@@ -86,8 +87,10 @@ test("Henderson's formula is JPCalc's, and Planck's (by shooting) is 2.0's stead
     const T = 273.15 + C, ions = ionsAt(T);
     const H = 1000 * henderson(left, right, ions, { T }), P = 1000 * planck(left, right, ions, { T });
     // 1.x's kit on the same inputs: the same formulas, so the same numbers
-    assert.equal(H, 1000 * kit1.henderson(left, right, ions, { T }), name);
-    assert.equal(P, 1000 * kit1.planck(left, right, ions, { T }), name);
+    const one = V1.junction.find((j) => j.name === name);
+    assert.deepEqual(one.args, [left, right, ions, { T }], `${name}: 1.x's inputs`);
+    assert.equal(H, 1000 * one.henderson, name);
+    assert.equal(P, 1000 * one.planck, name);
     // (on 1001 nodes, h = 0.1 µm: the grid's own error, second order, is 2.1e-5 mV at most (ZnCl₂'s
     // 300-fold fall in Zn²⁺), a tenth of the bar below; 6.2e-6 on 2001, 1.25e-4 on 401, where it hid a
     // multivalent ion's mobility 1.5e-5 low that 2001 and 1001 catch. The single salt above keeps 2001:
