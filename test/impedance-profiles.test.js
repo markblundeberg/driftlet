@@ -145,7 +145,10 @@ test('demos/impedance.html\'s cell: every number its spatial panels draw, agains
   const one = JSON.parse(readFileSync(new URL('./fixtures/v126.json', import.meta.url), 'utf8')).impedanceProfiles;
   const dev = compile({ T, library: [lib], regions: [{ name: 'water', material: 'water', length: L, c0: { 'NO3-': c0 } }], contacts: { left: silver(), right: silver() }, grid: { hmin: 10e-9, hmax: 0.5e-6 } });
   const f = [...Array.from({ length: 29 }, (_, k) => 10 ** (-2 + k * 0.25)), 10 ** 5];
-  assert.deepEqual(one.f, f);
+  // (to the last bit or so: 10 ** x rounds differently on node 24 and 26 than on 22, where 1.26's were
+  // recorded, 0.05623413251903491 against 0.056234132519034905; CI on 1fe16fd)
+  assert.equal(one.f.length, f.length);
+  one.f.forEach((x, k) => assert.ok(Math.abs(x - f[k]) <= 4e-16 * f[k], `f[${k}]: 1.26's ${x}, now ${f[k]}`));
   const old = one, now = dev.impedance({ from: dev.solve(), f, profiles: true });
   assert.ok(now.ok, now.reason);
   assert.equal(old.profiles.length, f.length);
