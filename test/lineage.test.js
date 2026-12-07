@@ -104,7 +104,7 @@ test("a live device's slider of edits holds one device's model, on this thread a
     await there.ready;
     const first = there.device;
     for (let k = -10; k < 0; k++) assert.equal((await there.edit(len(k))).info.failed, false);
-    await assert.rejects(first.solve(), /no device \d+ in the worker \(released/, 'the device the edit replaced is released in the worker');
+    await assert.rejects(first.solve(), { name: 'CallError', message: /this device was released \(dev\.release\(\)\), freed in its worker/ }, 'the device the edit replaced is released in the worker');
     const w0 = await w.heap();
     for (let k = 0; k < 30; k++) {
       const { info } = await there.edit(len(k));

@@ -593,6 +593,8 @@ function contactOf(c, path, def, side) {
   // (in the API's own words: the internal law's list says 'neutral' and 'capacitive')
   need(c.phi === undefined || ['bulk', 'uncharged', 'pinned'].includes(phiType), `${path}.phi: a contact's φ law is 'bulk' (the default: its end neutral), 'uncharged' (the material continuing past the contact), or a plate, phi: { type: 'pinned', zeroCharge } (a number, V, or 'neutral': aligned where the end is neutral at equilibrium); a capacitor is capacitance: { C, zeroCharge }. Got ${JSON.stringify(c.phi)}`);
   if (c.bath !== undefined) return bathContact(c, path, def, side);
+  // (a plate says where it holds no charge: bare 'pinned', with none, was refused as contacts.left.zeroCharge, a key 2.0 refuses)
+  need(c.phi !== 'pinned', `${path}.phi: a plate says where it holds no charge, phi: { type: 'pinned', zeroCharge } (a number, V − φ at the edge, or 'neutral': aligned where the end is neutral at equilibrium)`);
   const out = capacitor(c, path, { zeroChargeNeeded: 'give capacitance: { C, zeroCharge } (V − φ at the edge where the plate holds no charge, V)' });
   if (out.phi === 'uncharged') out.phi = 'neutral';
   else if (out.phi?.type === 'uncharged') out.phi = { ...out.phi, type: 'neutral' };
@@ -633,6 +635,8 @@ function faceOf(face0, path, def, f, left, right, renamed = []) {
   need(phiType !== 'neutral', metal
     ? `${path}.phi: 'neutral' became 'uncharged' in 2.0 (beside a metal, 1.x's bare face: no double layer, no charge on it and no displacement through it, its reactions carrying the whole current)`
     : `${path}.phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the default)`);
+  // (a face's pinned φ is its alignment, the string: { type: 'pinned' } asked for a zeroCharge and then refused it)
+  need(!(isObj(face.phi) && face.phi.type === 'pinned'), `${path}.phi: a face's pinned φ is phi: 'pinned' (the default between two materials with φ), its drop the face's dipole or step; a zero charge is a contact's plate or a capacitor's`);
   // (a capacitor between two materials with φ holds no charge where its drop is the face's dipole: the
   // displacement through it is −C·(Δφ − dipole). zeroCharge there was refused as "not taken here in 2.0", which read as
   // planned and named no fix: the docs-reliability and docs-conventions ports)

@@ -1359,7 +1359,9 @@ dev.solve({ from, V: { wire: 0 }, R: { wire: 1e-3 } });    // a source V behind 
   reads.
 - **`I`**: the current into the device through this terminal (conduction plus displacement);
   the voltage floats and is solved for.
-- **`V` and `R`**: a source behind a resistance, $`I = (V - V_{\mathrm{terminal}})/R`$.
+- **`V` and `R`**: a source behind a resistance, $`I = (V - V_{\mathrm{terminal}})/R`$. A call's `R: { name: 0 }`
+  takes a state's resistance away, the terminal held at `V` itself (a definition leaves `R` out for
+  that: there an `R` is > 0).
 
 A terminal the call doesn't name keeps the drive of the state it starts from; cold, the
 definition's (a contact's or a port's own `V`, `I` or `R`, else `V: 0`). Naming `I` on a terminal
@@ -1655,7 +1657,7 @@ Notes:
   chain of calls, `total[name]` is what each call passed over its whole span, to wherever a budget
   stopped it, so their sum is the charge passed over the chain. (A terminal's *stored* charge is `r.terminals[name].charge`.)
 - **`record.probes`** read inside the device at each recorded time, as `trace.probes[j]`:
-  `{ x, species, quantity }` a species' concentration (`'c'`, mol/m³), $`\bar\mu`$ (`'mu'`) or
+  `{ x, species, quantity }` a species' concentration (`'c'`, mol/m³, the default), $`\bar\mu`$ (`'mu'`) or
   species voltage (`'V'`) at x, linearly between the nodes around it (at a face, `region` names
   the side); `{ x, quantity: 'phi' }` the potential there; `{ interface: 'A|B', flux: 'K+' }` a
   species' flux through a face (mol/(m²·s), toward +x); `{ interface: 'A|B', gate: 'm' }` a
@@ -1740,7 +1742,7 @@ console.log(st.verdict, st.modes[0].re.toFixed(1)); // => stable, -9743.4
 | `from` | required | a steady state |
 | `modes` | 4 | how many of the rightmost modes to return |
 | `shifts` | chosen from the device's own rates | `[{ re, im }]` (1/s) to search near: a frequency f is `{ re: 0, im: 2πf }`, for an oscillation hidden behind slower real modes |
-| `contour` | off | `true` (or its options): count the growing modes inside a contour, a second route to the verdict |
+| `contour` | `false` | `true`: count the growing modes inside a contour, a second route to the verdict (its budget `numerics.contourBudget`) |
 
 | result field | what it holds |
 |---|---|

@@ -26,7 +26,7 @@
 //   output points a loop) and Voc (V, interpolated), and hi = (Pmax,rev − Pmax,fwd)/Pmax,rev. Frozen.
 //   The scans themselves are test/fixtures/ionmonger (t, V, J in mA/cm²), which test/perovskite.test.js
 //   reads these figures from with hysteresis().
-// - hysteresis(trace, turn?, { terminal }) → { rev: { Pmax, Voc }, fwd: { Pmax, Voc }, hi, turn }
+// - hysteresis(trace, { turn?, terminal? }) (or hysteresis(trace, turn), 1.x's) → { rev: { Pmax, Voc }, fwd: { Pmax, Voc }, hi, turn }
 //   from a 2.0 trace (advance's record, or the same shape gathered across calls: { t, terminals:
 //   { name: { V, current } } }, one or two terminals). terminal: the one driven, by default the only
 //   terminal whose V moves. The cell's voltage is its V less the other terminal's (where the trace has
@@ -148,21 +148,26 @@ export const PEROVSKITE_SCANS = deepFreeze({
 
 /**
  * A J–V loop's figures of merit from a 2.0 trace (r.trace, or one gathered across calls): split at
- * turn (by default the voltage's extreme), each sweep named by its direction (rev: the voltage falling),
- * its largest power out V·I (W/m²) and Voc (V); the hysteresis index (Pmax,rev − Pmax,fwd)/Pmax,rev.
- * The current out is −current at terminal (by default the one whose V moves).
+ * turn (s; by default the voltage's extreme), each sweep named by its direction (rev: the voltage
+ * falling), its largest power out V·I (W/m²) and Voc (V); the hysteresis index
+ * (Pmax,rev − Pmax,fwd)/Pmax,rev. The current out is −current at terminal (by default the one whose V
+ * moves). A number in place of the options is the turn (1.x's hysteresis(trace, turn)).
+ * @overload
  * @param {{ t: ArrayLike<number>, terminals: Record<string, { V: ArrayLike<number>, current: ArrayLike<number> }> }} trace
- * @param {number} [turn] s
- * @param {{ terminal?: string }} [opts]
+ * @param {number | { turn?: number, terminal?: string }} [opts]
  * @returns {{ rev: { Pmax: number, Voc: number }, fwd: { Pmax: number, Voc: number }, hi: number, turn: number }}
  */
-export function hysteresis(trace, turn, opts) {
+/** @param {any} trace @param {any} [opts] */
+export function hysteresis(trace, opts) {
   const SHAPE = 'a 2.0 trace, { t, terminals: { name: { V, current } } } (advance\'s with record: r.trace)';
+  need(arguments.length <= 2, 'hysteresis(trace, turn, { terminal }) became hysteresis(trace, { turn, terminal }): one options object, each left out to its default (a number alone is still the turn)');
   // (a 2.0 trace carries 1.x's voltage as a getter that throws: never read it here)
   need(!(isObj(trace) && trace.terminals === undefined && 'voltage' in trace), `hysteresis: 1.x's trace { t, voltage, current } became ${SHAPE}, its current into the device (the current out is read as −current)`);
-  need(!(isObj(trace) && typeof trace.kind === 'string' && trace.t === undefined), `hysteresis: give the result's trace, hysteresis(r.trace, turn), not the result`);
+  need(!(isObj(trace) && typeof trace.kind === 'string' && trace.t === undefined), `hysteresis: give the result's trace, hysteresis(r.trace), not the result`);
   need(isObj(trace) && isList(trace.t) && trace.t.length > 0 && isObj(trace.terminals), `hysteresis: give ${SHAPE}`);
-  options('hysteresis', opts, ['terminal']);
+  need(opts === undefined || typeof opts === 'number' || isObj(opts), `hysteresis(trace, { turn, terminal }): its options are an object (or the turn, a number), got ${shown(opts)}`);
+  if (typeof opts !== 'number') options('hysteresis', opts, ['turn', 'terminal']);
+  let turn = typeof opts === 'number' ? opts : opts?.turn;
   const n = trace.t.length, names = Object.keys(trace.terminals);
   for (const k of names) {
     const tr = trace.terminals[k];
@@ -170,10 +175,10 @@ export function hysteresis(trace, turn, opts) {
   }
   need(names.length === 1 || names.length === 2, `hysteresis reads a two-terminal cell: the trace has terminals ${names.map((k) => `'${k}'`).join(', ')}`);
   const moves = (k) => { const v = trace.terminals[k].V; for (let j = 1; j < n; j++) if (v[j] !== v[0]) return true; return false; };
-  let terminal = opts?.terminal;
+  let terminal = typeof opts === 'number' ? undefined : opts?.terminal;
   if (terminal === undefined) {
     const moving = names.filter(moves);
-    need(moving.length === 1, `hysteresis: ${moving.length === 0 ? 'no terminal\'s V moves in the trace, so it holds no J–V loop' : 'both terminals\' V move'}: name the driven one, hysteresis(trace, turn, { terminal: 'right' })`);
+    need(moving.length === 1, `hysteresis: ${moving.length === 0 ? 'no terminal\'s V moves in the trace, so it holds no J–V loop' : 'both terminals\' V move'}: name the driven one, hysteresis(trace, { terminal: 'right' })`);
     terminal = moving[0];
   }
   need(names.includes(terminal), `hysteresis: terminal ${shown(terminal)} isn't in the trace (it has ${names.map((k) => `'${k}'`).join(', ')})`);

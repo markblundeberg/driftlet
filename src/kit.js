@@ -167,6 +167,7 @@ export { KitError };
 /** @typedef {import('./dissipation.js').Dissipation} Dissipation */
 /** @typedef {import('./dissipation.js').DissipationPart} DissipationPart */
 /** @typedef {import('./live.js').Live} Live */
+/** @typedef {import('./live.js').LiveResult} LiveResult */
 /** @typedef {import('./live.js').LiveInfo} LiveInfo */
 /** @typedef {import('./live.js').LiveAnswer} LiveAnswer */
 /**
@@ -255,7 +256,7 @@ export function ohmic(opts = {}) {
  * Each species that moves in the end region is in c or in sealed.
  * @overload
  * @param {Record<string, number>} c
- * @param {{ reference: string | Electrode, offset?: number, sealed?: string[] } & Drive} opts
+ * @param {{ reference: string | Electrode, offset?: number, sealed?: string[], material?: string } & Drive} opts
  * @returns {Drive & { bath: BathDef }}
  */
 /** @param {any} c @param {any} [opts] */
@@ -463,10 +464,21 @@ const HH_GATES = {
  * Hodgkin and Huxley's squid axon membrane at T (K): its m, h, n gates, its conductances, and the
  * voltage their rates were fitted in; spread into a face with its inside named
  * (gating: { ...hh.gating, inside }).
- * @param {{ T: number, g?: { Na?: number, K?: number, leak?: number }, leak?: string, names?: { Na?: string, K?: string } }} opts
+ * @overload
+ * @param {{ T: number, g?: { Na?: number, K?: number, leak?: number }, leak?: string, names?: { Na?: string, K?: string }, area?: undefined }} opts
  * @returns {{ gates: Record<string, { alpha: GateRate, beta: GateRate }>, gating: { voltage: 'bath-to-bath' },
  *   species: Record<string, { type: 'conductance', G: number, gates?: Record<string, number> }> }}
  */
+/**
+ * The same membrane for a port (area: m² of membrane per m³ of its window, each conductance times it),
+ * spread into the port: { region, V, area, capacitance, bath, ...hodgkinHuxley({ T, area }) }. A port's
+ * gates read its own V, so no gating.
+ * @overload
+ * @param {{ T: number, g?: { Na?: number, K?: number, leak?: number }, leak?: string, names?: { Na?: string, K?: string }, area: number }} opts
+ * @returns {{ gates: Record<string, { alpha: GateRate, beta: GateRate }>,
+ *   species: Record<string, { type: 'conductance', G: number, gates?: Record<string, number> }> }}
+ */
+/** @param {any} opts */
 export function hodgkinHuxley(opts) {
   need(isObj(opts), 'hodgkinHuxley({ T }): T is the device\'s temperature in K (their rates are for 279.45 K, 6.3 °C, and move by Q₁₀ = 3)');
   need(opts.inside === undefined && opts.outside === undefined, "hodgkinHuxley no longer takes the baths: name the face's inside (gating: { ...hh.gating, inside: 'in' }) and compile translates the rates for its layers");

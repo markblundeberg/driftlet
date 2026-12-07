@@ -145,7 +145,11 @@ test('hysteresis on loops with a known answer: power out is −V·I, the cell\'s
   expect(hysteresis(right, 6), 'one terminal');
   expect(hysteresis(right), 'the turn read from the trace');
   assert.equal(hysteresis(right).turn, 6);
-  expect(hysteresis(right, 6, { terminal: 'right' }), 'terminal named');
+  expect(hysteresis(right, { turn: 6, terminal: 'right' }), 'terminal named');
+  expect(hysteresis(right, { terminal: 'right' }), 'terminal named, the turn read');
+  expect(hysteresis(right, { turn: 6 }), 'the turn as an option');
+  kitError(() => hysteresis(right, 6, { terminal: 'right' }), /hysteresis\(trace, turn, \{ terminal \}\) became hysteresis\(trace, \{ turn, terminal \}\)/);
+  kitError(() => hysteresis(right, { turns: 6 }), /"turns" is not an option \(turn, terminal\)/);
   // both terminals, the left at 0.3 V: the cell's voltage is the difference
   expect(hysteresis({ t, terminals: { left: { V: V.map(() => 0.3), current: Iout }, right: { V: V.map((v) => v + 0.3), current: Iout.map((i) => -i) } } }, 6), 'both terminals');
   // the same cell turned around, driven at the left: the terminal that moves, its current out −current
@@ -174,7 +178,7 @@ test('hysteresis on loops with a known answer: power out is −V·I, the cell\'s
   expect(hysteresis({ t, terminals: { right: { V, current: [NaN, ...right.terminals.right.current.slice(1)] } } }, 6), 'a NaN');
   // refusals
   kitError(() => hysteresis({ t, voltage: V, current: Iout }, 6), /1\.x's trace \{ t, voltage, current \} became a 2\.0 trace/);
-  kitError(() => hysteresis({ kind: 'advance', ok: true, terminals: {} }, 6), /hysteresis\(r\.trace, turn\), not the result/);
+  kitError(() => hysteresis({ kind: 'advance', ok: true, terminals: {} }, 6), /hysteresis\(r\.trace\), not the result/);
   kitError(() => hysteresis(right, 20), /turn is the time the scan turns, inside the trace \(0 to 12 s\)/);
   kitError(() => hysteresis(right, 3), /the voltage turns back inside the sweep after the turn/);
   const falling = { t: t.slice(0, 121), terminals: { right: { V: V.slice(0, 121), current: right.terminals.right.current.slice(0, 121) } } };
@@ -184,8 +188,8 @@ test('hysteresis on loops with a known answer: power out is −V·I, the cell\'s
   kitError(() => hysteresis({ t, terminals: { right: { V, current: Iout.map(() => 0) } } }, 6), /delivers no power/);
   kitError(() => hysteresis({ t, terminals: { left: { V, current: Iout }, right: { V, current: Iout } } }, 6), /both terminals' V move: name the driven one/);
   kitError(() => hysteresis({ t, terminals: { a: right.terminals.right, b: right.terminals.right, c: right.terminals.right } }, 6), /two-terminal cell/);
-  kitError(() => hysteresis(right, 6, { terminal: 'left' }), /terminal "left" isn't in the trace \(it has 'right'\)/);
-  kitError(() => hysteresis(right, 6, { termnial: 'right' }), /"termnial" is not an option/);
+  kitError(() => hysteresis(right, { turn: 6, terminal: 'left' }), /terminal "left" isn't in the trace \(it has 'right'\)/);
+  kitError(() => hysteresis(right, { turn: 6, termnial: 'right' }), /"termnial" is not an option/);
 });
 
 // The loop: steady at 1.2 V under light, then 1.2 → 0 → 1.2 V at the scan rate, from the held state,

@@ -309,6 +309,7 @@ test('an edit between transient frames carries the frame\'s state and continues 
       assert.equal(mid.info.start, 'stepped');
       const e = await within(dev.edit({ 'materials/host/inserted/Li/D': 2e-14 }));
       assert.equal(e.info.start, 'carried', JSON.stringify(e.info));
+      assert.equal(e.result.kind, 'carry', 'the carried state as carry returned it (a LiveResult may be a CarryResult)');
       assert.equal(e.result.time, mid.result.time);
       assert.ok(Math.abs(lithium(e.result) / lithium(mid.result) - 1) < 1e-12, `the lithium carried: ${lithium(e.result)} against ${lithium(mid.result)}`);
       const on = await within(dev.advance({ by: 900, I: { right: I } }));

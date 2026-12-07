@@ -153,7 +153,7 @@ const againstNernst = (r, Vs, n) => {
   Vs.forEach((V, j) => {
     for (let k = 0; k < n; k++) {
       const ox = f.theta[`Ox${k}`], red = f.theta[`Red${k}`], L = Math.log(red / ox) - (V - V0) / VT;
-      worst = Math.max(worst, Math.abs(curve.coverage[`Ox${k}`][j] / ((ox + red) / (1 + Math.exp(L))) - 1), Math.abs(curve.coverage[`Red${k}`][j] / ((ox + red) / (1 + Math.exp(-L))) - 1));
+      worst = Math.max(worst, Math.abs(curve.theta[`Ox${k}`][j] / ((ox + red) / (1 + Math.exp(L))) - 1), Math.abs(curve.theta[`Red${k}`][j] / ((ox + red) / (1 + Math.exp(-L))) - 1));
     }
     worst = Math.max(worst, Math.abs(curve.bare[j] / f.bare - 1));
   });
@@ -210,7 +210,7 @@ test('surface: equilibrium: Volmer–Tafel holds the fast step at equilibrium wh
     return c;
   });
   assert.equal(curves[1].current[0], curves[0].current[0]);
-  assert.equal(curves[1].coverage.H[0], curves[0].coverage.H[0]);
+  assert.equal(curves[1].theta.H[0], curves[0].theta.H[0]);
 });
 
 // What Volmer before Tafel had hidden in 1.x: a step held at equilibrium is a quasi-equilibrium only
@@ -266,7 +266,9 @@ test('at a port, a metal passivating: Butler–Volmer on the bare fraction at it
     // dissolution on the bare fraction: Butler–Volmer times (1 − θ)
     const a = (r.mu['Fe2+'][g] - 2 * FARADAY * V - muFe) / RT, bv = 1e-6 * Math.sqrt(r.c['Fe2+'][g] / 1000) * (Math.exp(a / 2) - Math.exp(-a / 2));
     near(pol.reactions[0].rate[0], bv * (1 - theta), 1e-9, `V ${V}: dissolution`);
-    near(pol.coverage['Fe(OH)2'][0], theta, 1e-12, `V ${V}: the coverage as held`);
+    near(pol.theta['Fe(OH)2'][0], theta, 1e-12, `V ${V}: the coverage as held`);
+    assert.throws(() => pol.coverage, { name: 'KitError', message: /polarization's coverage became theta/ }, "the draft's name, refused with the readouts' spelling");
+    assert.ok(!Object.keys(pol).includes('coverage'));
     return pol.reactions[0].current[0];
   });
   const { r: r0 } = solved(ironFilm(0, { surface, reactions: [iron, film] }));

@@ -32,9 +32,11 @@ const key = (k) => (/^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(
 
 /**
  * Numbers in a definition that look like unit slips: each { code: 'units.<quantity>', message, where }.
+ * @overload
  * @param {import('./types.js').Definition} def
  * @returns {{ code: string, message: string, where: string }[]}
  */
+/** @param {any} def */
 export function unitWarnings(def) {
   // (it takes no options: a second argument was dropped silently)
   if (arguments.length > 1) throw new KitError('unitWarnings(def) takes the definition alone (a device\'s is dev.definition)');

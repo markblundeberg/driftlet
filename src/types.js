@@ -56,8 +56,8 @@
  * A statistics model over some of a material's species (ideal statistics where none is given).
  * @typedef {{ type: 'ideal', species: string[] }
  *   | { type: 'fermi-dirac', species: string[], order?: number }
- *   | { type: 'lattice', species: string[], cMax?: number }
- *   | { type: 'redlich-kister', species: string[], cMax?: number, A?: number[] }
+ *   | { type: 'lattice', species: string[], cMax: number }
+ *   | { type: 'redlich-kister', species: string[], cMax: number, A: number[] }
  *   | { type: 'debye-huckel', species: string[], epsr?: number, a?: number }} StatisticsDef
  */
 
@@ -140,7 +140,11 @@
 /**
  * A face between two regions, keyed 'A|B' left to right. Between one material it needs nothing.
  * An alignment between two materials is never defaulted: a dipole (V, φ_R − φ_L) or a step of one
- * species' level. A metal's face, or a membrane, is a capacitance; diffuse puts an analytic double
+ * species' level (phi 'pinned', the default where both sides have a φ). A metal's face, or a membrane,
+ * is a capacitance, or phi 'uncharged' (no charge on the face and no displacement through it: beside
+ * a metal, a bare electrode's face; between two sides, a Donnan face); beside a semiconductor a
+ * metal's e⁻ is written species: { 'e-': 'blocked' } (a metal that passes its e⁻ into a
+ * semiconductor is a contact: the kit's ohmic(), or a pinned barrier); diffuse puts an analytic double
  * layer beside a strictly neutral side; inner, an inner Helmholtz plane and what adsorbs on it;
  * gates with gating (which side is inside, and the voltage their rates were fitted in); species,
  * how each crosses; reactions; surface, species that sit on a metal's face; planes and gaps, the
@@ -148,7 +152,7 @@
  * its right plate), not at a metal's face.
  * @typedef {{ capacitance?: Capacitance, diffuse?: { epsr: number }, inner?: Record<string, { C: number, adsorbates?: Record<string, { mu0: number, sites?: number, g?: number, k?: number, theta0?: number }> }>,
  *   gates?: Record<string, { alpha: GateRate, beta: GateRate }>, gating?: { inside: string, voltage: 'membrane' | 'bath-to-bath' },
- *   species?: Record<string, FaceLink>, reactions?: FaceReactionDef[], phi?: 'pinned' | { type: 'pinned' | 'capacitive', C?: number },
+ *   species?: Record<string, FaceLink>, reactions?: FaceReactionDef[], phi?: 'pinned' | 'uncharged',
  *   dipole?: number, step?: { species: string, value: number }, planes?: { name: string, fixedCharge?: number }[], gaps?: { dipole?: number, C?: number }[],
  *   surface?: Record<string, { mu0: number, capacity: number, theta0?: number }>, sheetCharge?: number }} InterfaceDef
  */
@@ -156,8 +160,10 @@
 /**
  * How a contact holds or passes a species: in equilibrium with its terminal (offset, V: its level
  * less the terminal's), blocked, or at a rate (a conductance G, an exchange k, a surface velocity v).
+ * A charged species but the terminal's gives its offset; a neutral one its outside mu (J/mol), as an
+ * exchange (a neutral species' law) always does.
  * @typedef {'equilibrium' | 'blocked' | { type: 'blocked' } | { type: 'equilibrium', offset?: number, mu?: number }
- *   | { type: 'conductance', G: number, offset?: number } | { type: 'exchange', k: number, mu?: number }
+ *   | { type: 'conductance', G: number, offset?: number } | { type: 'exchange', k: number, mu: number }
  *   | { type: 'velocity', v: number, offset?: number, mu?: number }} ContactLink
  */
 
@@ -170,6 +176,12 @@
  */
 
 /**
+ * A port's bath: the outside's composition, read by its reference as a contact's bath is (no
+ * material or sealed: those place a contact's end region).
+ * @typedef {{ c: Record<string, number>, reference: string | { equation?: string, ion: string, offset: number }, offset?: number }} PortBathDef
+ */
+
+/**
  * A contact, 'left' (x = 0) or 'right': its default drive (V, I in A/m² into the device, or V
  * behind R in Ω·m²), the species whose level its terminal's V is, how it holds each species, its φ
  * law ('bulk': charge-neutral, beside ε > 0 only where every charged species there is held in
@@ -179,7 +191,7 @@
  * capacitor (a blocking plate), or a bath ('bulk', or with phi 'uncharged' or the neutral-aligned
  * plate). The kit's ohmic() and bath() write them.
  * @typedef {{ V?: number, I?: number, R?: number, terminal?: string, species?: Record<string, ContactLink>,
- *   phi?: 'bulk' | 'uncharged' | 'pinned' | { type: 'pinned', zeroCharge?: number | 'neutral' }, capacitance?: Capacitance, bath?: BathDef }} ContactDef
+ *   phi?: 'bulk' | 'uncharged' | { type: 'pinned', zeroCharge: number | 'neutral' }, capacitance?: Capacitance, bath?: BathDef }} ContactDef
  */
 
 /**
@@ -190,7 +202,7 @@
  *   area?: number, capacitance?: Capacitance, reactions?: FaceReactionDef[],
  *   species?: Record<string, 'equilibrium' | 'blocked' | { type: 'blocked' } | { type: 'equilibrium', offset?: number, mu?: number } | { type: 'conductance', G: number, offset?: number, gates?: Record<string, number> } | { type: 'exchange', k: number, mu?: number }>,
  *   surface?: Record<string, { mu0: number, capacity: number, theta0?: number }>, gates?: Record<string, { alpha: GateRate, beta: GateRate }>,
- *   bath?: BathDef }} PortDef
+ *   bath?: PortBathDef }} PortDef
  */
 
 /**
@@ -262,9 +274,9 @@
  */
 
 /**
- * A probe read at each recorded time (trace.probes[j][k]): a species' c, μ̄ ('mu') or V at x (m;
- * at a face, region names its side), φ at x, or a face's flux of a species or a gate's fraction.
- * @typedef {{ x: number, species: string, quantity: 'c' | 'mu' | 'V', region?: string } | { x: number, quantity: 'phi', region?: string }
+ * A probe read at each recorded time (trace.probes[j][k]): a species' c (the default), μ̄ ('mu') or V
+ * at x (m; at a face, region names its side), φ at x, or a face's flux of a species or a gate's fraction.
+ * @typedef {{ x: number, species: string, quantity?: 'c' | 'mu' | 'V', region?: string } | { x: number, quantity: 'phi', region?: string }
  *   | { interface: string, flux: string } | { interface: string, gate: string }} Probe
  */
 
@@ -301,7 +313,9 @@
  */
 
 /**
- * @typedef {{ from: From, modes?: number, shifts?: { re: number, im: number }[], contour?: Record<string, unknown> | boolean, numerics?: Numerics }} StabilityOptions
+ * stability() about a steady state: modes, the eigenvalues to resolve; shifts, where to look; contour
+ * true for a second, independent count of the growing modes (its budget numerics.contourBudget).
+ * @typedef {{ from: From, modes?: number, shifts?: { re: number, im: number }[], contour?: boolean, numerics?: Numerics }} StabilityOptions
  */
 
 /**
@@ -422,14 +436,15 @@
  */
 
 /**
- * A Maxwell–Stefan region: its closure, its ends, and per segment the volume-averaged velocity
- * (m/s) and compression (null where an end is open).
+ * A Maxwell–Stefan region: its closure, its ends, per segment the volume-averaged velocity (m/s),
+ * and its compression ε, one number (Σ v̄c = 1 + ε; for a gas 1 + ε = p/p₀; null where an end is open).
  * @typedef {{ region: number, name: string, closure: 'total' | 'volumes', ends: { left: 'open' | 'closed', right: 'open' | 'closed' },
- *   x: number[], velocity: number[], compression: number[] | null }} MixtureReadout
+ *   x: number[], velocity: number[], compression: number | null }} MixtureReadout
  */
 
 /**
- * A state's readouts, read lazily on first use. Per node: x (m), phi (V), region (each node's region
+ * A state's readouts, read lazily on first use. Per node: x (m), phi (V; NaN where a material has no
+ * φ: a strictly neutral one, a conductor, every material of a device that holds no charge anywhere), region (each node's region
  * index); per species and node: mu (μ̄, J/mol; NaN where absent), c (mol/m³), V (μ̄/(zF), V), Vstd
  * ((μ° + zFφ)/(zF), V), muStd (μ° + zFφ, J/mol); flux (each species' toward +x across each segment);
  * terminals, interfaces and ports by name; bulkReactions; light by source name, each { rate (per node,

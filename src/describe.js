@@ -55,9 +55,11 @@ function drive(c, planar) {
 /**
  * A readable summary of a definition, compiled first (a definition 2.0 refuses throws its
  * DefinitionError), with warnings for likely unit slips and unresolved double layers.
+ * @overload
  * @param {import('./types.js').Definition} def
  * @returns {string}
  */
+/** @param {any} def */
 export function describe(def) {
   // (it takes no options: a second argument was dropped silently)
   if (arguments.length > 1) throw new KitError('describe(def) takes the definition alone (a device\'s is dev.definition)');

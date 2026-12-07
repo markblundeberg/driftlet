@@ -236,7 +236,7 @@ test("an ideal-diode solar cell: the light's input F·G·W·V is bulk recombinat
       // the split between bulk and face: W·k_f·(np − n_i²)/(S·n·(1 − e^{−v})), here (N_A + n)·k_f·W/S
       close(partOf(d, "e- + h+ = 0 in 'absorber'") / partOf(d, 'e⁻ transfer at the right contact'), ((NA + n) * kf * W) / S, 1e-6, `${name}: bulk : surface`);
       const sheet = d.profile.sheets[0];
-      assert.ok(sheet.x === W && sheet.place === 'the right contact' && sheet.mechanism === 'transfer' && sheet.species === 'e-' && sheet.contact === 'right', `${name}: the surface's sheet at the contact`);
+      assert.ok(sheet.x === W && sheet.place === 'right contact' && sheet.mechanism === 'transfer' && sheet.species === 'e-' && sheet.contact === 'right', `${name}: the surface's sheet at the contact`);
     }
   }
 });
