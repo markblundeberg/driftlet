@@ -3,7 +3,7 @@
 // the level diagrams and profiles drawn to line up beneath them (given a tree's plot and kit).
 //
 // A page imports them through its tree's file, which says which driftlet it uses: './common.js'
-// (1.x: src/) or './common2.js' (2.0: src2/, until the cutover renames it src/). Nothing here
+// (1.x: src/) or './common.js' (2.0: src/, until the cutover renames it src/). Nothing here
 // imports either tree, so a page loads one driftlet only (npm run smoke checks it).
 
 // The page's module script, with its imports as they'd read from the package, in a panel.
@@ -11,9 +11,9 @@ export function showCode() {
   const script = document.querySelector('script[type="module"]');
   const code = script.textContent
     .replace(/^\n/, '')
-    .replace(/'\.\.\/src2?\/index\.js'/g, "'driftlet'")
-    .replace(/'\.\.\/src2?\/(kit|plot|worker)\.js'/g, "'driftlet/$1'")
-    .replaceAll("'./common2.js'", "'./common.js'");
+    .replace(/'\.\.\/src?\/index\.js'/g, "'driftlet'")
+    .replace(/'\.\.\/src?\/(kit|plot|worker)\.js'/g, "'driftlet/$1'")
+    .replaceAll("'./common.js'", "'./common.js'");
   const details = document.createElement('details');
   details.className = 'code';
   details.innerHTML = '<summary>The code (the whole page script; <code>chart</code> and <code>common.js</code> are this site’s small helpers)</summary><pre><code></code></pre>';

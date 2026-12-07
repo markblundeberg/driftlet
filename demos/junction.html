@@ -122,10 +122,10 @@
     by LJPcalc; the patch solutions are Figl and Lewis's (2003).</p>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { bath, henderson, planck, check, typeset } from '../src2/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { bath, henderson, planck, check, typeset } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common2.js';
+import { profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common.js';
 
 // Charge, equivalent conductivity (10⁻⁴ m² S/mol), as LJPcalc tabulates them; D = λRT/(|z|F²).
 const LAMBDA = { 'K+': [1, 73.5], 'Na+': [1, 50.11], 'Mg2+': [2, 53.06], 'Ca2+': [2, 59.5], 'Zn2+': [2, 52.8], 'Cl-': [-1, 76.31], 'gluconate-': [-1, 0.33 * 73.5], 'HEPES-': [-1, 0.3 * 73.5] };
@@ -207,7 +207,7 @@ const bridgeE = (c, X) => {
 const TIMES = Array.from({ length: 151 }, (_, k) => 10 ** (-3 + k / 25));
 const PROBES = [{ x: 0, quantity: 'phi' }, { x: L, quantity: 'phi' }];
 
-// (All above runs without a page: test2/demos-cells.test.js checks the junctions against the numbers the page gives.)
+// (All above runs without a page: test/demos-cells.test.js checks the junctions against the numbers the page gives.)
 
 const el = (id) => document.getElementById(id);
 const preset = el('preset'), cs = el('cs'), Xf = el('Xf');

@@ -1,271 +1,338 @@
-// A live device for sliders, for driftlet/kit. Changes arrive faster than a device can solve
-// them, so they're merged while a solve runs and only the latest is solved next; each solve
-// starts warm from the last; a change that fails from there is ramped to from the last good
-// state, then tried from scratch; and if it still fails, the last good solution stays. Optionally the solving runs in a
-// Web Worker, keeping the page responsive.
+// A live device for demos, for driftlet/kit: changes arrive faster than a device solves them, so those
+// made while it works are taken together and solved once, warm from the last good state; the last
+// good result is held through every failure. Optionally the device runs in a Web Worker
+// (driftlet/worker), keeping the page responsive.
+//
+// CONTRACT
+//
+// live(def, { worker?, onresult?, budgetMs?, promise? }) → a live device:
+// - set(controls): a drive, { V?, I?, R? } by terminal as a verb's controls (dev.solve's), merged into
+//   the drive the device holds (by terminal: naming I on one held at V switches it, as in a call). It
+//   is a warm solve from the last good state with no recompile; if that fails, a cold solve of the
+//   device at the whole drive; if that fails too, the last good result stays (info.failed, its reason).
+// - edit(patch): a hardware change, as dev.edit(patch) ('/'-paths by name): the edited device, the last
+//   good state carried to it and solved at the drive; failing that, a cold solve of the edited device;
+//   failing that, the device as it was and its last good result. Where the last good result is a
+//   transient frame's (an advance's, its state not steady) and no set() comes with the edit, the
+//   carried result itself (start 'carried', its clock kept, no solve): the next frame continues it.
+// - define(def): a new definition: compiled, and solved cold at its own drive (the drive set() made is
+//   dropped).
+// - advance(opts): one frame of a transient, dev.advance({ from: the last result, ...opts }) with the
+//   live device's budgetMs and promise unless opts gives its own: done: false where the budget stopped
+//   it, and the next frame continues from there (advance({ to, … }) again).
+// Each returns a promise of { result, info }: result the last good result (null before any), info {
+// ms, failed, start ('from' warm, 'carried', 'cold', 'stepped'), reason? (whenever it failed: the
+// call's, a change's error, or the closing), error? (a wrong change, refused alone: an invalid set()
+// or edit() among valid ones made with it; or the closing, the same words), warnings? }. Changes made while one runs are queued; when it ends, every queued set() and edit()
+// is taken together (edits in order, controls merged) and solved once, and all their promises resolve
+// with that answer. Consecutive queued define() calls compile and solve only the latest definition,
+// and all their promises resolve with its answer. The initial solve, set()/edit() batches and each
+// advance() keep their places in order. ready is the first solve's promise (cold, the definition's own drive); result the last good result; device the device
+// (a CompiledDevice, or with worker a WorkerDevice: its results are rebuilt here and take every helper;
+// one an edit replaced is released in its worker, so its own calls then reject).
+// onresult(result, info) is called after every step: with each new result, and on a failure with the
+// last good one (null before any) and info { failed: true, reason }, so a page that listens only there
+// sees the failure (one that ignores info.failed redraws what it had). A throw in it is reported
+// (reportError, or console.error) without stopping the device. close() stops the worker; every
+// promise owed, and every call after, resolves failed.
+// Without a worker, each step waits a macrotask first (setTimeout 0), so the page paints and takes
+// input between solves. budgetMs bounds an advance frame; a solve runs to its answer (in a worker it
+// never blocks the page).
+import { compile } from './api.js';
+import { startInWorker, releaseInWorker } from './worker.js';
+import { need, isObj, options } from './kit-error.js';
 
-import { Device } from './index.js';
-import { markWhole, ownCopy, wholePaths, WHOLE } from './merge.js';
-import { checkOptions } from './errors.js';
-
-const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !ArrayBuffer.isView(v);
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+const KINDS = ['V', 'I', 'R'];
+const isChange = (kind) => kind === 'set' || kind === 'edit';
+// (a failure's info has its reason always, a change refused alone its error too: the same words)
+const CLOSED = () => ({ ms: 0, failed: true, reason: 'the live device was closed', error: 'the live device was closed' });
 
-// A point on the way from definition a to b (0 ≤ s ≤ 1): every finite number that differs is
-// interpolated, everything else is b's. (As (1 − s)a + sb, which is b at s = 1: a + s(b − a)
-// rounded 0.05 → 1e-18 to 0. And an object the kit marked whole stays marked: a plain copy
-// merged onto the old contact, a series R removed from it survived the ramp, and the device
-// read 1.7e-8 V at a contact set to 0.01; Astra's fifth pass.)
-export function between(a, b, s) {
-  if (typeof a === 'number' && typeof b === 'number' && Number.isFinite(a) && Number.isFinite(b)) return (1 - s) * a + s * b;
-  if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) return b.map((v, k) => between(a[k], v, s));
-  if (isPlainObject(a) && isPlainObject(b)) {
-    const out = {};
-    for (const k of Object.keys(b)) out[k] = k in a ? between(a[k], b[k], s) : b[k];
-    return b[WHOLE] ? markWhole(out) : out;
-  }
-  return b;
-}
-
-/**
- * What a live device does with each change, on whichever thread solves it: apply, solve warm,
- * ramp from the last good state if that fails, and fall back to the last good solution.
- */
-export class Session {
-  /** @param {object} def device definition */
-  constructor(def, { maxRamp = 32 } = {}) {
-    this.device = new Device(def);
-    this.maxRamp = maxRamp;
-    this.good = null; // { cp, sol }: the last converged state
-  }
-
-  /**
-   * Apply changes in order, then solve once. Each change is applied on its own, so an invalid
-   * one is refused (its message in `errors`) without losing the others.
-   * @param {object[]} patches each merged into the definition, as by Device.set()
-   * @returns {{ solution: object | null, errors: (string | undefined)[], info: { ms: number, ramp: number, failed: boolean, error?: string, warnings?: string[] } }}
-   */
-  update(patches) {
-    const t0 = now();
-    const errors = patches.map(() => undefined);
-    let ramp = 0;
-    const done = (sol, info) => ({ solution: sol, errors, info: { ms: now() - t0, ramp, ...info } });
-    patches.forEach((patch, k) => {
-      try {
-        this.device.set(patch); // a change that fails leaves the device as it was
-      } catch (e) {
-        errors[k] = e.message;
-      }
-    });
-    if (this.good && errors.every(Boolean)) return done(this.good.sol, { failed: true }); // nothing changed
-    const target = this.device.def;
-    try {
-      let sol = this.device.solve(), stuck = false;
-      // Ramp from the last good state in more and more steps. (Its in-between states can be
-      // invalid where the two ends aren't, a bath neutral at both but not between: then on to the
-      // fresh solve.)
-      ramping: for (let n = 2; !sol.converged && this.good && n <= this.maxRamp; n *= 2) {
-        ramp = n;
-        this.device._rollback(this.good.cp);
-        const from = this.good.cp.def;
-        for (let k = 1; k <= n; k++) {
-          try {
-            this.device.set(k === n ? target : between(from, target, k / n)); // (the last step the target itself)
-          } catch {
-            stuck = true; // (and sol, a converged step short of the target, isn't the answer)
-            break ramping;
-          }
-          sol = this.device.solve();
-          if (!sol.converged) break;
-        }
-      }
-      if (stuck || !sol.converged) {
-        // Last, from scratch (with the solver's own continuations).
-        const fresh = new Device(target);
-        const cold = fresh.solve();
-        if (cold.converged) this.device = fresh;
-        if (cold.converged || stuck) sol = cold;
-      }
-      if (sol.converged) {
-        this.good = { cp: this.device._checkpoint(), sol };
-        return done(sol, { failed: false });
-      }
-      if (this.good) this.device._rollback(this.good.cp);
-      // (the last good solution, or none: never the unconverged try, which ready and onsolution
-      // were given when the first solve failed; Astra's fifth pass)
-      return done(this.good?.sol ?? null, { failed: true, warnings: sol.warnings });
-    } catch (e) {
-      // Something the definition's checks can't see, found while building or solving.
-      if (this.good) this.device._rollback(this.good.cp);
-      return done(this.good?.sol ?? null, { failed: true, error: e.message });
+// one set()'s controls, checked alone (a refusal names the fix): { V, I, R } by a terminal of the device,
+// each value a finite number. (The solve checks the rest: a terminal nothing passes, a light.)
+function controlsError(c, terminals) {
+  if (!isObj(c)) return `live.set takes controls, { V: { right: 0.4 } } (V, I, R by terminal), got ${Array.isArray(c) ? 'an array' : typeof c}`;
+  for (const k of Object.keys(c)) {
+    if (!KINDS.includes(k)) {
+      if (['contacts', 'regions', 'bulkReactions', 'species', 'materials', 'interfaces', 'ports', 'T', 'grid'].includes(k)) return `live.set takes controls in 2.0 ({ V: { right } }); a hardware change is live.edit(patch) ('/'-paths by name), a new definition live.define(def)`;
+      return `live.set: ${JSON.stringify(k)} is not a control (V, I and R, each by terminal)`;
+    }
+    if (!isObj(c[k])) return `live.set: ${k} is an object by terminal name, { ${k}: { right: … } }`;
+    for (const [t, v] of Object.entries(c[k])) {
+      if (!terminals.includes(t)) return `live.set: ${k}.${t}: no terminal ${JSON.stringify(t)} (this device has ${terminals.join(', ')})`;
+      if (typeof v !== 'number' || !Number.isFinite(v)) return `live.set: ${k}.${t} is a number (${k === 'V' ? 'V' : k === 'I' ? 'A/m² into the device' : 'Ω·m²'}), got ${JSON.stringify(v) ?? String(v)}`;
     }
   }
+  return null;
 }
+// a drive with a set()'s controls merged in, by terminal: I replaces V and R there; V or R replaces I
+function merged(drive, c) {
+  const out = { V: { ...drive.V }, I: { ...drive.I }, R: { ...drive.R } };
+  for (const k of KINDS) {
+    for (const [t, v] of Object.entries(c[k] ?? {})) {
+      if (k === 'I') { delete out.V[t]; delete out.R[t]; } else delete out.I[t];
+      out[k][t] = v;
+    }
+  }
+  return out;
+}
+const callControls = (drive) => Object.fromEntries(KINDS.filter((k) => Object.keys(drive[k]).length).map((k) => [k, drive[k]]));
 
 /**
- * A live device.
+ * What a live device's step says beside its result.
+ * @typedef {object} LiveInfo
+ * @property {number} ms the step's wall time
+ * @property {boolean} failed true where the change wasn't answered: the result is the last good one
+ * @property {'from' | 'carried' | 'cold' | 'stepped'} [start] how the answer was reached
+ * @property {string} [reason] why, where it failed (the call's reason, or a change's error)
+ * @property {string} [error] a wrong change, refused alone
+ * @property {import('./types.js').Warning[]} [warnings] the answer's warnings
+ * @property {boolean} [done] an advance frame's: false where its budget stopped it short of to
+ */
+/** @typedef {import('./types.js').SolveResult | import('./types.js').AdvanceResult} LiveResult */
+/** @typedef {{ result: LiveResult | null, info: LiveInfo }} LiveAnswer */
+/**
+ * A live device (the kit's live()).
  * @typedef {object} Live
- * @property {(patch: object) => Promise<{ solution: object | null, info: object }>} set merge a change
- *   (as Device.set()) and solve it, after the solve under way; changes made meanwhile are merged
- *   and solved once, and all their promises resolve with that solution
- * @property {Promise<{ solution: object | null, info: object }>} ready the first solve
- * @property {object | null} solution the last good solution
- * @property {() => void} close stop the worker, if any (what it still owed resolves failed, as
- *   does any set() after)
+ * @property {(controls: import('./types.js').Controls) => Promise<LiveAnswer>} set a drive: a warm solve from the last good state, no recompile
+ * @property {(patch: Record<string, unknown>) => Promise<LiveAnswer>} edit a hardware change (dev.edit's patch), the last state carried
+ * @property {(def: import('./types.js').Definition) => Promise<LiveAnswer>} define a new definition, solved cold
+ * @property {(opts: Omit<import('./types.js').AdvanceOptions, 'from'>) => Promise<LiveAnswer>} advance one frame of a transient from the last result
+ * @property {Promise<LiveAnswer>} ready the first solve
+ * @property {LiveResult | null} result the last good result (null before any)
+ * @property {import('./api.js').CompiledDevice | import('./worker.js').WorkerDevice | null} device the device (null until compiled)
+ * @property {() => void} close stop the worker, if any; what's owed resolves failed
  */
 
 /**
- * A device for live demos: `live.set(patch)` as often as a slider moves, and draw what comes
- * back (or in `onsolution`). Solves run one at a time, each warm from the last, letting the page
- * paint in between; changes made during a solve are merged and solved together.
- *
- * On failure, the solution is the last good one, with `info.failed` (and `info.error` for an
- * invalid change, `info.warnings` for one that didn't converge). `info.ramp` says how many steps
- * a ramp from the last good state took (0: none needed), and `info.ms` the time.
- *
- * With `worker: true`, solving happens in a Web Worker (module workers are needed, as in every
- * current browser). A function returning a Worker-like object can be given instead.
- * @param {object} def device definition
- * @param {{ worker?: boolean | (() => any), onsolution?: (solution: object, info: object) => void, maxRamp?: number }} [opts]
+ * A device for live demos: set(controls) as often as a slider moves, and draw what comes back (or in
+ * onresult). One step at a time, each warm from the last good state; changes made meanwhile are taken
+ * together. With worker (true, a Worker-like object or a function returning one) the device runs in a
+ * Web Worker (driftlet/worker).
+ * @param {import('./types.js').Definition} def
+ * @param {{ worker?: any, onresult?: (result: LiveResult | null, info: LiveInfo) => void, budgetMs?: number, promise?: boolean }} [opts]
+ *   onresult: called after every step, on a failure too (the last good result, null before any; info.failed, info.reason)
  * @returns {Live}
  */
-export function live(def, { worker = false, onsolution, maxRamp = 32 } = {}) {
-  checkOptions('live', arguments[1], ['worker', 'onsolution', 'maxRamp']);
-  const engine = worker ? workerEngine(def, worker, maxRamp) : localEngine(def, maxRamp);
-  let pending = [], busy = false;
-  const api = {
-    solution: null,
-    set(patch) {
-      // (copied now, functions kept: held while a solve ran, a patch the caller edited after
-      // set() was solved at the edited value; Astra's fifth pass)
-      patch = ownCopy(patch);
-      const p = new Promise((resolve) => pending.push({ patch, resolve }));
-      if (!busy) pump();
-      return p;
-    },
-    close: () => engine.close(),
-  };
-  function pump() {
-    if (pending.length === 0) return;
-    busy = true;
-    const batch = pending;
-    pending = [];
-    engine
-      .run(batch.map((b) => b.patch))
-      .catch((e) => ({ solution: api.solution, errors: [], info: { ms: 0, ramp: 0, failed: true, error: String(e?.message ?? e) } }))
-      .then((res) => {
-        if (res.solution && !res.info.failed) api.solution = res.solution;
-        // (an engine's own failure, a change it couldn't post or a closed worker, answers with the
-        // last good solution too; onsolution is told only of what a solve gave)
-        const solution = res.solution ?? api.solution;
-        batch.forEach((b, k) => {
-          const own = res.errors?.[k];
-          b.resolve({ solution, info: own ? { ...res.info, failed: true, error: own } : res.info });
-        });
-        busy = false;
-        pump();
-        if (onsolution && res.solution) {
-          try {
-            onsolution(res.solution, res.info);
-          } catch (e) {
-            // The page's own error: reported (as an uncaught error would be, in a browser) without
-            // stopping the device.
-            if (typeof globalThis.reportError === 'function') globalThis.reportError(e);
-            else console.error(e);
-          }
-        }
-      });
-  }
-  api.ready = api.set({});
-  return api;
-}
+export function live(def, opts) {
+  need(opts === undefined || !isObj(opts) || !('onsolution' in opts), 'live: onsolution became onresult in 2.0 (onresult(result, info), a result as a verb returns it)');
+  need(opts === undefined || !isObj(opts) || !('maxRamp' in opts), "live: maxRamp is gone in 2.0: a solve ramps and continues by itself, and a change it can't reach from the last state is solved cold");
+  options('live', opts, ['worker', 'onresult', 'budgetMs', 'promise']);
+  const { worker = false, onresult, budgetMs, promise } = opts ?? {};
+  need(onresult === undefined || typeof onresult === 'function', 'live: onresult is a function, onresult(result, info)');
+  need(budgetMs === undefined || (typeof budgetMs === 'number' && budgetMs >= 0), `live: budgetMs is an advance frame's wall-time budget in ms, a number ≥ 0, got ${JSON.stringify(budgetMs)}`);
+  need(promise === undefined || typeof promise === 'boolean', 'live: promise is true or false (advance frames: false for an animation that needs no error bound)');
 
-// Solving on this thread, one macrotask per solve so the page can paint and take input.
-function localEngine(def, maxRamp) {
-  let session = null, error = null;
-  try {
-    session = new Session(def, { maxRamp });
-  } catch (e) {
-    error = e;
-  }
-  return {
-    run: (patches) =>
-      new Promise((resolve) =>
-        setTimeout(() => resolve(session ? session.update(patches) : { solution: null, errors: [], info: { ms: 0, ramp: 0, failed: true, error: error.message } }), 0),
-      ),
-    close() {},
-  };
-}
-
-// Solving in a worker running worker.js; replies come back in order.
-function workerEngine(def, worker, maxRamp) {
-  const w = typeof worker === 'function' ? worker() : startWorker();
-  const queue = [];
-  let closed = false;
-  const failed = (message) => ({ solution: null, errors: [], info: { ms: 0, ramp: 0, failed: true, error: message } });
-  const failAll = (message) => {
-    while (queue.length) queue.shift()(failed(message));
-  };
-  w.onmessage = (e) => queue.shift()?.(e.data);
-  w.onerror = (e) => failAll(`the worker failed: ${e?.message ?? e}`);
-  w.postMessage({ type: 'init', def, whole: wholePaths(def), maxRamp });
-  const post = (patches) => w.postMessage({ type: 'update', patches, whole: wholePaths(patches) });
-  return {
-    run(patches) {
-      return new Promise((resolve) => {
-        if (closed) return resolve(failed('the live device was closed'));
-        queue.push(resolve);
-        try {
-          post(patches);
-        } catch (e) {
-          // A change that can't be posted (a function, such as custom statistics): it alone is
-          // refused, and the others are posted without it. (All refused, a valid change made
-          // with it was lost for good, and the next set({}) solved at the old value; Astra's
-          // fifth pass.)
-          queue.pop();
-          const refuse = (err) => resolve({ solution: null, errors: patches.map(() => `can't be sent to a worker: ${err.message}`), info: { ms: 0, ramp: 0, failed: true } });
-          if (typeof structuredClone !== 'function') return refuse(e);
-          const why = patches.map((p) => {
-            try {
-              structuredClone(p); // (as postMessage clones it)
-              return undefined;
-            } catch (err) {
-              return `can't be sent to a worker: ${err.message}`;
-            }
-          });
-          const ok = patches.filter((_, k) => !why[k]);
-          if (ok.length === 0 || ok.length === patches.length) return refuse(e);
-          queue.push((res) => {
-            let j = 0;
-            resolve({ ...res, errors: why.map((own) => own ?? res.errors?.[j++]) });
-          });
-          try {
-            post(ok);
-          } catch (err) {
-            queue.pop();
-            refuse(err);
-          }
-        }
-      });
-    },
-    // (and every promise still owed settled, failed: a solve under way when the worker was
-    // stopped left ready and set() pending for ever; Astra's fifth pass)
+  const local = !worker;
+  let device = null, compileError = null, closed = false;
+  let drive = { V: {}, I: {}, R: {} };
+  let queue = [], busy = false;
+  const api = /** @type {Live} */ ({
+    result: null,
+    get device() { return device; },
+    set: (controls) => enqueue('set', copy(controls)),
+    edit: (patch) => enqueue('edit', patch),
+    define: (d) => enqueue('define', d),
+    advance: (o) => enqueue('advance', copy(o)),
     close() {
       closed = true;
-      const out = w.terminate();
-      failAll('the live device was closed');
-      return out;
+      if (device && !local) device.close();
+      starting?.close();
+      const owed = queue;
+      queue = [];
+      for (const j of owed) j.resolve({ result: api.result, info: CLOSED() });
     },
-  };
-}
-
-function startWorker() {
-  const url = new URL('./worker.js', import.meta.url);
-  try {
-    return new Worker(url, { type: 'module' });
-  } catch {
-    // Cross-origin (the library loaded from a CDN): a same-origin stub that imports it.
-    const blob = new Blob([`import ${JSON.stringify(url.href)};`], { type: 'text/javascript' });
-    return new Worker(URL.createObjectURL(blob), { type: 'module' });
+    ready: /** @type {any} */ (null),
+  });
+  // (copied when given, so a page editing its object after set() is solved at the value it gave)
+  function copy(v) {
+    try { return structuredClone(v); } catch { return v; }
   }
+  function enqueue(kind, arg) {
+    return new Promise((resolve) => {
+      if (closed) return resolve({ result: api.result, info: CLOSED() });
+      queue.push({ kind, arg, resolve });
+      if (!busy) pump();
+    });
+  }
+  // (a worker's compile under way, stopped by close() before it answers)
+  let starting = null;
+  const make = local ? async (d) => compile(d) : async (d) => {
+    const start = startInWorker(d, worker === true ? undefined : worker);
+    starting = start;
+    try { return await start.device; } finally { if (starting === start) starting = null; }
+  };
+
+  async function pump() {
+    busy = true;
+    try {
+      while (queue.length && !closed) {
+        if (local) await pause();
+        if (closed || !queue.length) break;
+        const { kind } = queue[0];
+        let n = 1;
+        while (n < queue.length) {
+          const next = queue[n].kind;
+          if (!(kind === 'define' ? next === 'define' : isChange(kind) && isChange(next))) break;
+          n++;
+        }
+        const batch = queue.splice(0, n);
+        const t0 = now();
+        let out;
+        try {
+          if (kind === 'define' || kind === 'initial') out = await define(batch.at(-1).arg);
+          else if (kind === 'advance') out = await frame(batch[0].arg);
+          else out = await changes(batch);
+        } catch (error) {
+          out = { failed: true, error: `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}` };
+        }
+        if (closed) {
+          for (const j of batch) j.resolve({ result: api.result, info: CLOSED() });
+          break;
+        }
+        const info = { ms: now() - t0, ...out.info, failed: !out.result };
+        if (out.result) api.result = out.result;
+        if (!out.result) {
+          // (reason always, on a failure: the call's, or a change refused alone's error)
+          if (out.reason ?? out.error) info.reason = out.reason ?? out.error;
+          if (out.error) info.error = out.error;
+        }
+        batch.forEach((j, k) => {
+          const own = out.errors?.[k];
+          j.resolve({ result: api.result, info: own ? { ...info, failed: true, reason: own, error: own } : info });
+        });
+        // (on a failure too, with the last good result: a page that listens only here sees it, and one
+        // that ignores info.failed redraws what it had. Skipped on a failure, a slider page reading only
+        // onresult showed nothing, not even in the console: the live port's report, 5 Dec 2026)
+        if (onresult) {
+          try {
+            onresult(out.result ?? api.result, info);
+          } catch (error) {
+            // (the page's own error: reported as an uncaught one would be, without stopping the device)
+            if (typeof globalThis.reportError === 'function') globalThis.reportError(error);
+            else console.error(error);
+          }
+        }
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  // a result's info: how it started, its warnings
+  const infoOf = (r, start) => ({ start, ...(r.warnings?.length && { warnings: r.warnings }), ...(r.kind === 'advance' && { done: r.done }) });
+
+  // the first device, or a whole new definition: compiled, and solved cold at its own drive
+  async function define(d) {
+    let next;
+    try {
+      next = await make(d);
+    } catch (error) {
+      if (!device) compileError = error;
+      return { error: `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}` };
+    }
+    const r = await next.solve();
+    if (!r.ok) {
+      if (!device) { device = next; drive = { V: {}, I: {}, R: {} }; }
+      else if (!local) next.close();
+      return { reason: r.reason };
+    }
+    if (device && device !== next && !local) device.close();
+    device = next;
+    drive = { V: {}, I: {}, R: {} };
+    return { result: r, info: infoOf(r, 'cold') };
+  }
+
+  // queued set()s and edit()s, together: edits in order, controls merged, one solve
+  async function changes(batch) {
+    if (!device) return { error: compileError ? `${compileError.name ?? 'Error'}: ${compileError.message}` : 'the live device has no device' };
+    const errors = batch.map(() => undefined);
+    let next = device, nextDrive = drive, edited = false;
+    // (an edited device no longer wanted, released in its worker at once rather than when the page's
+    // side collects it: a FinalizationRegistry may wait for a major collection, which a page that
+    // allocates little seldom runs, while each device in the worker holds its compiled model)
+    const drop = (d) => { if (!local && d !== device) releaseInWorker(d); };
+    for (const [k, j] of batch.entries()) {
+      if (j.kind === 'set') {
+        const why = controlsError(j.arg, next.terminals);
+        if (why) errors[k] = why;
+        else nextDrive = merged(nextDrive, j.arg);
+      } else {
+        try {
+          const was = next;
+          next = await next.edit(j.arg);
+          drop(was);
+          edited = true;
+        } catch (error) {
+          errors[k] = `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}`;
+        }
+      }
+    }
+    if (errors.every(Boolean)) { drop(next); return { errors, error: errors[0] }; }
+    const ctl = callControls(nextDrive), good = api.result, said = (error) => `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}`;
+    let r = null, start = 'cold';
+    try {
+      // warm: from the last good state (carried to an edited device; a state carry can't map is cold)
+      if (good) {
+        let from = good;
+        if (edited) {
+          try {
+            const carried = await next.carry(good);
+            from = carried.ok ? carried : null;
+          } catch {
+            from = null;
+          }
+        }
+        // (a transient frame's state, edited and carried, is the transient's: returned as carried, the
+        // clock kept, so the next frame continues from it. Solved, a battery particle mid-discharge had
+        // no steady state at its held current, and the cold fallback sent its filling from 0.54 back to
+        // c0's 0.10: the fable-landing F7)
+        if (from && edited && from !== good && nextDrive === drive && good.kind === 'advance' && good.state?.status !== 'steady') {
+          r = from;
+          start = 'carried';
+        } else if (from) {
+          r = await next.solve({ from, ...ctl });
+          start = edited ? 'carried' : 'from';
+        }
+      }
+      // cold: the device's own start, at the whole drive
+      if (!r?.ok) {
+        const warm = r;
+        r = await next.solve(ctl);
+        start = 'cold';
+        if (!r.ok) { drop(next); return { errors, reason: warm ? `${warm.reason}; and from cold: ${r.reason}` : r.reason }; }
+      }
+    } catch (error) {
+      // (a wrong drive: the solve's own refusal, a CallError naming the fix)
+      drop(next);
+      return { errors, error: said(error) };
+    }
+    const was = device;
+    device = next;
+    if (!local && was !== next) releaseInWorker(was);
+    drive = nextDrive;
+    return { errors, result: r, info: infoOf(r, start) };
+  }
+
+  // one frame of a transient from the last result
+  async function frame(o) {
+    if (!device) return { error: compileError ? `${compileError.name ?? 'Error'}: ${compileError.message}` : 'the live device has no device' };
+    const good = api.result;
+    if (!good) return { error: 'live.advance: no result to advance from yet (the first solve failed)' };
+    if (!isObj(o)) return { error: "live.advance takes advance's options, { to: t } or { by: dt } (from is the last result)" };
+    if ('from' in o) return { error: 'live.advance starts from the last result: leave from out' };
+    const call = { ...(budgetMs !== undefined && { budgetMs }), ...(promise !== undefined && { promise }), ...o, from: good };
+    let r;
+    try {
+      r = await device.advance(call);
+    } catch (error) {
+      return { error: `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}` };
+    }
+    if (!r.ok) return { reason: r.reason };
+    return { result: r, info: infoOf(r, 'stepped') };
+  }
+
+  api.ready = enqueue('initial', def);
+  return api;
 }

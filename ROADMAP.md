@@ -96,7 +96,7 @@ for live demos.
   transfer) and place, and along x as W/m³ beside the band diagram, the parts summing to the total;
   validated against I²R in four resistors (a spherical shell's box by box), i·η at a Butler–Volmer
   face, a supported couple's concentration overpotential and an ideal-diode solar cell
-  (test2/dissipation.test.js), and drawn on the solar cell demo. Not yet: a transient's book (each
+  (test/dissipation.test.js), and drawn on the solar cell demo. Not yet: a transient's book (each
   store's dF/dt and the time scheme's remainder).
 
 ## Next
@@ -673,32 +673,32 @@ one when this list is worth it.
   the idiom).
 - With any rename: an optional `version` field in definitions, and errors that name the renames
   ("`foo` became `bar` in 2.0"), since agents copy old definitions long after the API moves on.
-- **src2: a state's modelKey and law versions** (decided in loose-ends-2): a library law counts in
+- **src: a state's modelKey and law versions** (decided in loose-ends-2): a library law counts in
   the key by its name and `version`, not its source (by source, the speed build's edit of the
   diffuse layer's charge law changed every such device's key, not one number); a law's values are
-  its version's, held by test2/law-versions.test.js (fingerprints on fixed probes against a table:
+  its version's, held by test/law-versions.test.js (fingerprints on fixed probes against a table:
   values moved, version not, fails). A law without a version, a user's, counts by its source.
   Chosen over a key from each law's values on probes at compile: that would keep its promise only
   where the probes reach, at compile time on every model, and a 10-digit rounding near a boundary
   would make a state foreign after a refactor, at random; the guard reaches the same probes once, at
   commit, where a person decides. Open: the probes miss a branch they don't reach (say a backward
   form below a = −700), and sg-excess isn't reached by the guard's devices.
-- **src2: non-ideal statistics (Wave 2C), with a reason on file.** 1.x's Fe³⁺/Fe²⁺ thin-layer cell,
-  now in src2 (test2/electrode.test.js), holds Cl⁻ at 25 M in its double layer at the fold on the
+- **src: non-ideal statistics (Wave 2C), with a reason on file.** 1.x's Fe³⁺/Fe²⁺ thin-layer cell,
+  now in src (test/electrode.test.js), holds Cl⁻ at 25 M in its double layer at the fold on the
   test's grid and 37 M at hmin/16 (6 M at rest: its zeroCharge sits far from its rest potential), in
-  an ideal solution (the cell keeps ideal statistics; src2's models haven't been tried on it): its fold (−108.12 A/m² on that grid;
+  an ideal solution (the cell keeps ideal statistics; src's models haven't been tried on it): its fold (−108.12 A/m² on that grid;
   −87.33 A/m² at −1.1322 V in the continuum, by a collocation solve sharing no code or grid, which
-  src2 reaches as hmin, hmax and the ratio refine together, while hmin alone stalls near −87.8, the
-  coarse ratio's own limit; src2 and 1.26 alike grid by grid) is this model's, not water's. The fold
+  src reaches as hmin, hmax and the ratio refine together, while hmin alone stalls near −87.8, the
+  coarse ratio's own limit; src and 1.26 alike grid by grid) is this model's, not water's. The fold
   is Fe²⁺'s transport across the anode's diffuse layer, which depletes it by e^{−2fφ2}: with every D
   ×1000 the resolved cell has none at −1.13 V. With the layer an equilibrium isotherm (ε = 0 water,
-  `diffuse`) and its participants drawn across it (src2/draw.js, 1.x's F7), the analytic cell folds
+  `diffuse`) and its participants drawn across it (src/draw.js, 1.x's F7), the analytic cell folds
   where the continuum does, −87.32598 and −87.32603 A/m² on 66 and 124 nodes (the bulk's grid error),
-  at −1.13216 V to 2e-8 (test2/electrode-diffuse.test.js); without the draw it has no fold to −2.5 V.
+  at −1.13216 V to 2e-8 (test/electrode-diffuse.test.js); without the draw it has no fold to −2.5 V.
   Its positive control: Frumkin's own fold at low salt near zero charge (2.74985e-5 A/m² at 20.12 mV,
   the draw's θ 4e-10), where the resolved twin agrees at second order. `solution().electrodes` reads
   each participant's θ and the draw's feedback on the layer (1e-6 V_T at the Fe fold).
-- **src2 steady: a slow mode behind a barrier inside one stretch passes.** The slow-process
+- **src steady: a slow mode behind a barrier inside one stretch passes.** The slow-process
   identity (`slowGroups`) judges classes per stretch, and a stretch runs through any barrier. Two
   films with a middle layer where B and C sit at μ° + 60 RT, A held at both contacts, A ⇌ B and
   A ⇌ C slow (1e-18 s⁻¹) in film 1 and fast in film 3, B ⇌ C fast in both: film 1's B and C stay
@@ -706,7 +706,7 @@ one when this list is worth it.
   48 such cells at 60 RT, as on ad76201's steady.js); a start elsewhere gives a second "steady"
   state at the same controls. The fix is to split stretches at slow transfers (a stretch a pool of
   sub-stretches by the same union-find, the transfers as classes). Reproduction:
-  test2/solve.test.js, "a slow mode behind a barrier" (a todo test). Since the stop's second
+  test/solve.test.js, "a slow mode behind a barrier" (a todo test). Since the stop's second
   round (29 Nov) such a state is no longer silent: its finish was on plain rows beside an island,
   the refinement on island rows refuses, and the result says `unbounded` with no `errorBound`
   (11 of the 22 ok-and-wrong cells of the review's s4 family; the other 11 the refinement now
@@ -721,20 +721,20 @@ one when this list is worth it.
   resolve, not only beyond the start: reaching it needs film 1's balance on island rows whose
   floors are its external channels' (the slow reactions and the barrier's leak), not its internal
   transport's 1e-10 mol/(m²·s); refusing it needs the split stretches above.
-- **src2 drives: a held current at an ohmic contact of a blocking device.** The MOS capacitor held at
-  I = 0 on its body (`drive(sf.mos(0.8), 'left', { I: 0 })` in test2/drives.test.js, "the small
+- **src drives: a held current at an ohmic contact of a blocking device.** The MOS capacitor held at
+  I = 0 on its body (`drive(sf.mos(0.8), 'left', { I: 0 })` in test/drives.test.js, "the small
   ones"): the conserved amount is the semiconductor's charge with its contact's Gauss readback (a
   'bulk' φ), which telescopes to the gate's. The law is written the way a gate's is (steady.js
   lawsOf: the readback's displacement channels by their rates), but Newton's system came back
   singular at every exchange budget ("singular Schur complement", iteration 0, from the cold
   start), so it is refused by name. Likely the law's border row and the body's floating level
   need the island treatment; not looked into.
-- **src2 steady: what `errorBound` can't see.** A level a factor that failed its probe misses
+- **src steady: what `errorBound` can't see.** A level a factor that failed its probe misses
   where `islandsOf` finds no island, under a quadratic finish: no test of the correction sees it,
-  only the identities. None seen in test2 or the review's families; a probe-failed, island-free
-  finish (8 of test2's solves) could be refined the same way at one factorization each.
+  only the identities. None seen in test or the review's families; a probe-failed, island-free
+  finish (8 of test's solves) could be refined the same way at one factorization each.
 
-- **src2 stability: the thyristor's leading mode at a held current, where the digits go** (loose-ends-2;
+- **src stability: the thyristor's leading mode at a held current, where the digits go** (loose-ends-2;
   the dissipation-fixes report's "J + σM losing 11–30 digits near σ = −2.4e4"). Not in J + σM: the
   interior LU loses 0.8 digits at every shift. The border is two island pins, the floating bases'
   majority levels (e⁻ in the n-base over nodes 87–140, h⁺ in the p-base over 136–226), and the
@@ -761,7 +761,7 @@ one when this list is worth it.
   only 1e-4 componentwise, refined 6e-5: no reference there.) Scripts: loose-ends-2/x/thy-*.mjs on
   an instrumented copy (dbg/).
 
-- **src2 stability: undecided where it should say stable.** Biased devices now decide by the
+- **src stability: undecided where it should say stable.** Biased devices now decide by the
   dissipation certificate (docs/internals.md; the lit and dark cells, the flowing salt, the
   spherical cell, diodes and resistors to 1.5 V). Still undecided, each saying why: the thyristor
   near its folds, held at a current or a voltage (its dissipation form has a direction where the
@@ -775,7 +775,7 @@ one when this list is worth it.
   finite modes on the lit cell, which has 72), so `contour: true` refuses every ε = 0 device; and
   a metric better than the storage form's for regenerative devices. Refusals, never a wrong
   verdict.
-- **src2 advance: its adaptive control on recombination.** The SRH slab's 2.3e-4 at rtol 1e-8 was
+- **src advance: its adaptive control on recombination.** The SRH slab's 2.3e-4 at rtol 1e-8 was
   the norm's scale, not the stiffness: each amount's error is measured against the amount, the
   minority population 1001 times the excess the closed form describes; and amountAtol (1e-30 mol/m²)
   is 3e-9 of a box's holes there. `errorScale: 'change'` (the error against the amount's change over
@@ -783,7 +783,7 @@ one when this list is worth it.
   reports (diagnostics.changeFloor); the default stays the amount, as the cheaper norm. Still open:
   the high-injection Auger slab's 7076 steps, 1627 rejected, for its first picosecond (its dielectric
   relaxation ~1e-15 s).
-- **src2 advance: what the held-current promise leaves open.** Each held current is now read from
+- **src advance: what the held-current promise leaves open.** Each held current is now read from
   the state (the Shockley–Ramo reading, state-current.js), returned with its carried error, and a
   call whose estimate is over the promise reruns with steps that follow the current's e-fold time,
   or refuses by name (advance.js's head; 2.0/advance-current-design and -build). The reverse diode
@@ -827,15 +827,15 @@ one when this list is worth it.
     0.5–1.0 of its root-sum-square). It says where the promise stops: the reverse diode's late
     current, 2.07e-6 A/m², is resolved to 9.5e-8.
 
-- **src2 branch and stability: the HH axon's Hopf on resolved grids.** Once the diffuse layers are
+- **src branch and stability: the HH axon's Hopf on resolved grids.** Once the diffuse layers are
   resolved (0.05 nm cells and finer), stability's bar on the leading pair is 0.3–4.6 s⁻¹. That bar
   is the entries' rounding bound, which grows with the grid, against Re λ moving 20 s⁻¹ per
   µA/cm². Branch's marks near the Hopf are then undecided, and the trace reports a mismatch (ok
-  false) instead of the Hopf (test2/axon.test.js uses stability's crossing instead). The values
+  false) instead of the Hopf (test/axon.test.js uses stability's crossing instead). The values
   agree with 1.26 to 1e-7, so the bar is far wider than the error. The contour count can't
   separate the resolved axon's pencil from zero at DC, so its rest is undecided there (certified
   stable on 20 nm cells, at contourBudget 16384).
-- **src2 impedance: near a zero of Y, the readings' agreement refuses early.** Held at a voltage, a
+- **src impedance: near a zero of Y, the readings' agreement refuses early.** Held at a voltage, a
   zero of Y is no singularity of the solve (Z = 1/Y has the pole, and Y is kept). But the check
   that every reading is one current allows ten times their round-off estimates (from the solve's
   last correction) plus 1e-2·currentTol of |I|, and both shrink with |Y| while the readings' spread
@@ -843,13 +843,13 @@ one when this list is worth it.
   of the current, inside the 1e-6 that ok promises (the cold HH review's hopfy-1.ndjson). Likely
   missing from the allowance: the residuals of the rows between two cuts, which pass at rtol
   1e-13 of their terms (a guess, not yet checked). A refusal, never a wrong Y.
-- **src2 advance: Milne's estimate, the default.** `errorEstimate: 'milne'` (the default since
+- **src advance: Milne's estimate, the default.** `errorEstimate: 'milne'` (the default since
   2.0/milne-default; 'halves', step doubling, by name) estimates a BDF2 step's error against a
   predictor through the last three accepted samples, one Newton solve a step, its terminal check on
   the charge each terminal passed (advance.js, milneEstimate; 2.0/milne). On the fifteen devices it
   keeps the promise at rtol 1e-3, 1e-4 and 1e-6 (worst over four checkpoints 0.74, 0.75, 1.9; step
   doubling's 1.8, 1.4, 1.4) at 0.75×, 0.77× and 0.34× step doubling's factorizations in all (step
-  doubling with its floors in its scale; 2.0/milne-default); bench2's adaptive advances 0.69×, at
+  doubling with its floors in its scale; 2.0/milne-default); bench's adaptive advances 0.69×, at
   2.5× the steps. Step doubling's own
   current check now counts its floors in its scale (the Fe CV at 1e-4: 342 → 37 rejections). Open:
   - **Past a fold at a held current the default runs on.** The Fe cell at −110 A/m²: step doubling's
@@ -887,7 +887,7 @@ one when this list is worth it.
     steps, the error stopped falling with rtol, and the CV at 1e-5 was refused at its zero crossing. Now
     each row's rounding and residual weighted by the terminal's Ramo weight |λ| (by Gauss's law ~1 in a
     dielectric, ~0 across a neutral bath), its own terms and its supplies' Newton drift added: the CV
-    passes in its first run at 1e-3, 1e-4 and 1e-5; bench2's semiconductors 1.03–1.06×. Unmasked where the
+    passes in its first run at 1e-3, 1e-4 and 1e-5; bench's semiconductors 1.03–1.06×. Unmasked where the
     floor had hidden it: the charge check at κ·rtol is stricter than some currents need (M4's
     over-reading): the CV at 1e-5 takes 158,182 factorizations for 0.0005× its scale at the crossing, 0.024×
     at worst; the ε = 0 cells 1.5–2.2× at 1e-4.
@@ -933,26 +933,26 @@ one when this list is worth it.
     doubling's (the reverse diode 1.7, the ε = 0 cell 1.6) and the Fe CV's zero crossing came back 5.8×
     its scale (its own estimate 2.8×, the call rerun, +47%), so not taken. Behind a small R the reading,
     (V_app − V)/R, needs a floor for the state's resolution (the steps collapsed to 1e-15 s without one).
-- **src2 advance: a held current with gates at a tight stepTol.** The axon held at a current has
+- **src advance: a held current with gates at a tight stepTol.** The axon held at a current has
   its steps refused at stepTol ≤ 1e-12, Newton over 24 iterations on the m gate's row. It runs
   at the default. The harness's decay-vs-advance check is skipped there; held at a voltage it
   passes at 1e-13.
 
-- **src2: the diffuse isotherm's mesh condition at branch's points.** `conditions.js` refuses a
+- **src: the diffuse isotherm's mesh condition at branch's points.** `conditions.js` refuses a
   state below the edge width its layer needs in solve, advance, stability and impedance. Branch's
   points are certified by steady's Newton, not solve, and aren't checked (stability's 'stable' at
-  them is: detailed balance now decides only with the storage form convex, src2/storage-inertia.js). Also not yet ported from
+  them is: detailed balance now decides only with the storage form convex, src/storage-inertia.js). Also not yet ported from
   1.x's layer: its crowded (lattice) form (its draw, Frumkin/Levich, and the layer beside a
   conductor's face are built).
-- **src2 advance: small steps on a strictly neutral device.** A step shorter than about 1 ns on
+- **src advance: small steps on a strictly neutral device.** A step shorter than about 1 ns on
   the ε = 0 salt cell (2:1 CaCl₂; at stepTol 1e-13 on 1:1 too) is refused, "singular Schur
   complement": as h → 0 the storage terms swamp the fluxes, and φ̂ + λ with η_i + z_iλ moves only
   the fluxes. It's the index-2 part the jump's projection now handles (its continuity row,
   docs/internals.md); the same row in the step equation, Σ z·(balance) less the stored charge,
   would lift it. Default steps run.
-- **src2: where 2.0 is slower than 1.x** (a list, begun from Stage 4's D2, 1 Dec 2026; times on one
+- **src: where 2.0 is slower than 1.x** (a list, begun from Stage 4's D2, 1 Dec 2026; times on one
   busy machine, so the counts are the measure).
-  - **The HBT's cold solve** (test2/hbt.test.js, grading 0, V_BE 1.1 V, V_CE 2 V): was 132 ramp
+  - **The HBT's cold solve** (test/hbt.test.js, grading 0, V_BE 1.1 V, V_CE 2 V): was 132 ramp
     stages, ~6–11 s, against 1.x's ~0.2 s. Found and fixed (loose-ends 3, item 5): each ramp step's
     Newton started from the last accepted point, the collector contact's held levels jumping by the
     step while the interior's didn't, and Newton's first correction of that exponential residual is
@@ -963,17 +963,17 @@ one when this list is worth it.
     points (and from the last point where that fails): 10 stages (3 failed), ~0.8 s, every grading;
     the final states within 5e-15 RT of the old route's. (Not the block solve's accuracy in a level at
     1e-23 mol/m³, which was the guess.)
-  - **Many port terminals under the promise.** The myelinated axon (test2/saltatory.test.js: 24 port
+  - **Many port terminals under the promise.** The myelinated axon (test/saltatory.test.js: 24 port
     terminals, the nodes', the myelin's and the stimulus) at rtol 1e-4 took 1,109 steps to 0.42 ms
     under the default promise, its largest 0.53 µs, where `promise: false` takes 210 steps to 30 ms;
     the test runs promise: false. Which terminal's current sets the steps isn't measured.
   - The saltatory test itself: 25 s on its 20 µm grid against 1.x's 11 s (D2's report; promise: false
     both times).
-- **src2 advance: a relaxation's current checked per unit step costs rtol^(−3/4)** (loose-ends 3,
+- **src advance: a relaxation's current checked per unit step costs rtol^(−3/4)** (loose-ends 3,
   items 2 and 3; for the κ-by-carried-error work). The charge check (milneEstimate's gap against
   h·κ·rtol·|I|) is a check of the current: with the gap c·h³·I/τ² it holds a decay's steps to z = h/τ ≈
   √(κ·rtol), κ = √rtol under 'global', so z ≈ rtol^(3/4). An ε = 0 capacitive Pt face after a 10 mV jump
-  (test2/surface-fixtures tethered(0.1) with C 1e-3, its surface removed; τ ≈ 2.4e-10 s), to 5τ: 704,
+  (test/surface-fixtures tethered(0.1) with C 1e-3, its surface removed; τ ≈ 2.4e-10 s), to 5τ: 704,
   3,726, 21,338, 121,528 accepted steps at rtol 1e-3 … 1e-6 (×5.3–5.7 a decade), at error 0.5625, the
   controller's no-change point; global 1e-5 lands 0.009 of its rtol·|I| off (over-kept ~100×), 'local'
   at 1e-6 3.0 of it. The 33 e-folds to currentAtol at 1e-6 need ~8e5 steps: the "stall" at ~R_s·C/10
@@ -988,7 +988,7 @@ one when this list is worth it.
   the call steps at κ = √rtol as before (its relative error does accumulate over the e-folds, z³/3 a
   step), where it over-keeps ~100× (0.009 of rtol·|I| at 1e-5): a κ between, sized by the e-folds the
   current travels, is the open lever.
-- **src2 steady: a rounding floor at equilibrium and Kirchhoff** (loose-ends 3, item 1). A correction at
+- **src steady: a rounding floor at equilibrium and Kirchhoff** (loose-ends 3, item 1). A correction at
   its rows' rounding floor is now taken on Newton's last iteration, unbounded (steady.js floorStall);
   never earlier, because Kirchhoff, judged at an equilibrium whose currents are themselves rounding
   (±1e-18 … 1e-22 A/m²), refuses such a state by chance: its tolerance, kirchhoffTol of the currents
@@ -999,33 +999,33 @@ one when this list is worth it.
   a lattice's laws written on the bare sites' amount Γθ₀ (read from the levels to full precision, as the
   readout's bare is) for one couple, not on the couples' amounts alone, whose sum near Γ is where the
   common mode's digits go (u/b: 0.05 RT at 2e-15).
-- **src2 start: 1.x's fuzzer cell without its slow couple** (loose-ends 3, item 4). The cell solves now
+- **src start: 1.x's fuzzer cell without its slow couple** (loose-ends 3, item 4). The cell solves now
   (start.js 3a, steady.js neutralStart, the solve's budget ladder), but with its solids and without AG⁴⁺
   + 3e⁻ = A⁺ Newton still stalls at AG⁴⁺'s level (θ 1, iteration 41), G's inventory (151 mol/m³ of G³⁺
   seeded, all of it N at equilibrium) conserved and redistributed through two fast couples while φ̂
   moves by ~20 RT; and advance's null start, its rest now solved, doesn't project c0 (G³⁺ 151, AG⁴⁺ 0.35
   against ~1e-24 and 1e-20 at rest): "Newton exceeded 24 iterations at AG⁴⁺'s level". Not 1.x's test cell.
-- **src2 advance: a gate's window in the step's continuity form** (loose-ends 3, item 7). The reading
+- **src advance: a gate's window in the step's continuity form** (loose-ends 3, item 7). The reading
   now joins a current-held gate's plate rows into one cluster (clusters.js joins), so a floating gate
   over half a strictly neutral region is read; the step's own continuity form and the jump's
   projection don't (their clusters still opened by the plate), so the step matrix goes singular below
   the cluster's charging time: the gate held at 1e-3 A/m² refuses at rtol 1e-7, "step size underflows
   at t=3.9e-10 … singular Schur complement" (as before the reading's change). Its join in the step's
   form would lift it, with the step's own rule for when continuity replaces Gauss (h·g < 1e-4·a·C).
-- **src2 advance: two kicked-state stress cases.** The slow GaAs mode's hole cut exposed a
+- **src advance: two kicked-state stress cases.** The slow GaAs mode's hole cut exposed a
   poorly resolved linear correction. A failed cut now takes the fixed step's island retry,
   which sums the balance before it reaches the factor. The lit silicon mode reached Newton's
   iteration cap with every row passing. Retrying with stable changes of ordinary Gauss rows
   from the step's starting residual lets Newton reach its requested correction tolerance.
   Both decay checks run and compare with their eigenmodes.
-- **src2 advance: its cut check at a slow adsorbate.** With an adsorbate's exchange at k = 1e-3
+- **src advance: its cut check at a slow adsorbate.** With an adsorbate's exchange at k = 1e-3
   mol/(m²·s) the consistency harness's advance is refused at its cut check, a gap of 1.38e-23
   against a tolerance of 1.2e-23. The tolerance is scaled by flux, and Newton's rows by amount
-  (test2/adsorbates.test.js runs at k = 1e3). An insertion host with its collector blocking Li
+  (test/adsorbates.test.js runs at k = 1e3). An insertion host with its collector blocking Li
   meets it too: the harness's decay is refused at the insertion window's node at t ≈ 2e3 s, its
   tail slow. Its Y(0) is exactly 0, which impedance refuses as unresolved (the test's harness uses
   the transmissive slab).
-- **src2 faces: three limits from the 2B faces review.** (1) zeroCharge against a reference takes
+- **src faces: three limits from the 2B faces review.** (1) zeroCharge against a reference takes
   only a couple of dissolved species (definition.js zeroChargeOf): not SHE (a gas), Ag/AgCl or
   calomel (a solid), and no liquid-junction term; a fixed-activity participant would open them.
   (2) An ε = 0 bulk in frequency: its own displacement is left out, so the analytic cell's
@@ -1034,9 +1034,9 @@ one when this list is worth it.
   answers above it without a word. (3) The adsorption rate, r = k·(c_OHP/c_ref)·(1 − θ)·(1 − e^{−a}),
   puts all of the inner gap's drop and g·θ on desorption: a transfer (symmetry) coefficient of 0.
   It is thermodynamically sound, but most would write r = k·(c/c_ref)^{1−β}…·(e^{βa} − e^{−(1−β)a}) with a
-  symmetry factor β, as Butler–Volmer does. test2/fixtures/relax.py takes the same form, so the
+  symmetry factor β, as Butler–Volmer does. test/fixtures/relax.py takes the same form, so the
   kinetics test checks the code, not the choice.
-- **src2 statistics: what 1.x has that 2.0 doesn't yet.** Custom statistics (a function isn't
+- **src statistics: what 1.x has that 2.0 doesn't yet.** Custom statistics (a function isn't
   data), 1.x's insertion pair (2.0's host holds neutral Li⁰ instead), and phase separation
   (Cahn–Hilliard: a non-convex Redlich–Kister is refused). Also not yet: Debye–Hückel's
   warnings beyond its range (|ln γ| or κa past 1, warned of since 30 Nov): an ion left out of κ's
@@ -1048,19 +1048,19 @@ one when this list is worth it.
   beside ions under a model is refused at compile by name: Gouy–Chapman's isotherm is of ideal ions,
   and its charge would generalise as q² = 2εRT·ΔP over the model's pressure, but its excesses Γ_i
   have no closed form).
-- **src2 statistics: a 3e-5 between two routes to a diode's current.** The degenerate n⁺p diode of
-  test2/statistics.test.js against its independent BVP (test2/fixtures/diode_fd.py) differs by a
+- **src statistics: a 3e-5 between two routes to a diode's current.** The degenerate n⁺p diode of
+  test/statistics.test.js against its independent BVP (test/fixtures/diode_fd.py) differs by a
   steady 2.4e-5 to 4.7e-5. Both routes converge far below that (grids, tolerances), and it is the
   same non-degenerate, with recombination a hundredth, and with the junction half as wide. It is
   held at 1e-4 and not yet attributed. Also, the BVP stops at 0.3 V (solve_bvp's mesh).
 - **The band data's sources.** Silicon's N_c, N_v and E_g are now Green, J. Appl. Phys. 67, 2944
-  (1990), opened, with his temperature laws (n_i(300 K) = 1.07e10 cm⁻³; src2/data.js). Not yet
+  (1990), opened, with his temperature laws (n_i(300 K) = 1.07e10 cm⁻³; src/data.js). Not yet
   opened: the later n_i's, Sproul and Green 1991 (1.00e10) and Altermatt et al. 2003 (9.65e9, known
   through PVEducation), and Sze for silicon's ε, χ and mobilities, and for Ge and GaAs.
-- **src2 hosts: a battery modeller's notes (the ports review).** A host's insertion was
+- **src hosts: a battery modeller's notes (the ports review).** A host's insertion was
   Butler–Volmer in activities, its exchange current a_Li^α = (θ/(1 − θ))^α·e^{αgθ}, growing without
   bound as the host fills (870× the excluded-site form at θ = 0.999, the Neon review's §5.3). Its
-  transition state now takes a site (src2/host.js vacant, 1 Dec): F·k0·θ^α(1 − θ)^{1−α}·e^{αgθ}, Bazant's
+  transition state now takes a site (src/host.js vacant, 1 Dec): F·k0·θ^α(1 − θ)^{1−α}·e^{αgθ}, Bazant's
   excluded-site kinetics and DFN's c_s^α(c_max − c_s)^α at α = ½ (both from memory), vanishing at
   both ends. Both forms are thermodynamically consistent (a positive factor); only the kinetics
   differ, and a lattice-gas insertion needs its vacancy. Not built: a transition state that feels a
@@ -1068,15 +1068,15 @@ one when this list is worth it.
   vacancy alone the transition state's). The port's voltage
   against the collector is +μ_Li/F, the opposite sign to an OCV against Li/Li⁺ (docs/internals.md
   "Insertion hosts on the slice" says how to read it).
-- **src2 hosts: more of them.** Built: one inserted neutral species on a Frumkin lattice, met
-  through a port's reaction (test2/host.test.js), on Frumkin's isotherm or a measured OCV table,
-  `ocv: { x, E, muRef, z }` (src2/ocv.js, 1.x's interpolant and its exact monotonicity check: a Frumkin
-  table is the Frumkin host to 1e-10, 1.x's compositions on one table to 1e-13; test2/ocv.test.js).
+- **src hosts: more of them.** Built: one inserted neutral species on a Frumkin lattice, met
+  through a port's reaction (test/host.test.js), on Frumkin's isotherm or a measured OCV table,
+  `ocv: { x, E, muRef, z }` (src/ocv.js, 1.x's interpolant and its exact monotonicity check: a Frumkin
+  table is the Frumkin host to 1e-10, 1.x's compositions on one table to 1e-13; test/ocv.test.js).
   Not yet: several inserted species sharing sites, g ≤ −4 or a table's plateau (two phases), a host's face toward an electrolyte region
   (Donnan or Butler–Volmer with the host's species on its plane), and a host's carrier with its
   own statistics (a semiconducting host).
-- **src2 ports: the rest of 1.x's.** Built: the capacitance and Butler–Volmer through a window
-  (test2/ports.test.js); levels held, conductances and exchanges per volume, a bath (test2/
+- **src ports: the rest of 1.x's.** Built: the capacitance and Butler–Volmer through a window
+  (test/ports.test.js); levels held, conductances and exchanges per volume, a bath (test/
   port-links.test.js); an electrode's surface, Langmuir with 1.x's site kinetics (port-surface.test.js);
   gated membrane ports, cable theory out of them (cable.test.js); a wire on a conductor, a floating
   electrode (wire.test.js). docs/internals.md "A port's links, gates, surface and wire". Not yet:
@@ -1093,9 +1093,9 @@ one when this list is worth it.
   ε > 0 region steps as slowly as a contact's does there (the dielectric time, ~1e-10 s: a contact's
   advance there ran out of steps at 4.5e-7 s, a port's refused at 1e-10 s), so the held-current
   tests are strictly neutral.
-- **src2 transport and geometry: what's built and what isn't.** Built (Wave 2C, second step): a
-  cross-section A(x) (test2/geometry.test.js), a region's flow and eddy mixing (test2/flow.test.js)
-  and light as a declared source with the second law's ledger (test2/light.test.js). Not yet: flow
+- **src transport and geometry: what's built and what isn't.** Built (Wave 2C, second step): a
+  cross-section A(x) (test/geometry.test.js), a region's flow and eddy mixing (test/flow.test.js)
+  and light as a declared source with the second law's ledger (test/light.test.js). Not yet: flow
   through a cross-section (1.x refused it too), flow, mixing and light under a statistics model
   (crowded mixing's K̄, 1.x's `_mixCrowded`), a profile for `velocity` or `mixing`, light through
   several materials as one source (one entry per material, as 1.x's kit). A c0 profile is
@@ -1105,11 +1105,11 @@ one when this list is worth it.
   control's order, stated in advance.js); a sphere's uptake from c0 = 1e-12 (the cold start now puts
   a seeded neutral store at its seed); biased devices 'undecided' (the dissipation certificate,
   above).
-- **src2 Maxwell–Stefan: what's built and what isn't.** Built: a concentrated mixture's coupled
+- **src Maxwell–Stefan: what's built and what isn't.** Built: a concentrated mixture's coupled
   transport under ideal statistics with every species moving, the volume-averaged velocity solved per
   segment from the closure (a gas's fixed total or a liquid's partial molar volumes) and the region's
   ends, a sealed region's compression (a gas's pressure), and a binary electrolyte's t⁰₊, κ and
-  thermodynamic factor as readouts (test2/stefan.test.js, stefan-frame.test.js). The diffusion is in
+  thermodynamic factor as readouts (test/stefan.test.js, stefan-frame.test.js). The diffusion is in
   the volume frame for a liquid too: the ideal stores under a closure are Flory–Huggins athermal
   mixing, each potential its level plus v̄_i·λ̂, λ̂ = p̂ − c_T the closure's pressure; the matrix's frame
   (Newman's, the solvent's potential from Gibbs–Duhem) was a different thermodynamics from the
@@ -1146,53 +1146,53 @@ one when this list is worth it.
   statistics model (its K in place of C in the friction, the thermodynamic factor in the drive), with
   a flow, eddy mixing or a grade. A held current past the limiting current is refused as "the drive
   ramp stalled … overflows", not by name.
-- **src2 faces: more of the inner plane.** Not built: an adsorbate's charge split over two planes
+- **src faces: more of the inner plane.** Not built: an adsorbate's charge split over two planes
   (partial charge transfer), several adsorbates on one plane (a shared bare fraction), Frumkin's
   g ≤ −4 (a two-phase coverage), and an inner plane on a conductor's own side (a metal's
   surface states). Built: an inner plane on a conductor face's electrolyte side, with zeroCharge
   against a reference solved at zero charge and the pzc's shift as Esin–Markov's integral
-  (test2/electrode-inner.test.js).
+  (test/electrode-inner.test.js).
 
-- **src2 groundwork for the Stage 3 facade (30 Nov), done:** a material's data carry their `T` and a
+- **src groundwork for the Stage 3 facade (30 Nov), done:** a material's data carry their `T` and a
   device at another is refused by name (semiconductor() stamps it; 300 K silicon at 350 K had n_i²
   2.67× low); newton from no state is a reason; a driven species channel that makes net charge is
   refused at compile; every refusal, warning and throw names the definition's regions, faces,
-  species and terminals (src2/names.js; `node tools/refusals.js` scans the suite's for a raw key);
+  species and terminals (src/names.js; `node tools/refusals.js` scans the suite's for a raw key);
   one `warnings` channel, `{ code, message, where }`, on every verb; solution() reads c, V, Vstd,
   each terminal's supply by species and bulk and face reaction rates; advance's `record` lands a
   trace inside one call (the Fe CV every millivolt in 1,708 steps, not 40,598). Still to come for
   the facade (api-draft §6): light as a control; fixed participants (since built, below);
   `until`; the extension API's handles and compile-time probes, and a mirror probe;
   the bath's 1.x guards; a port's reaction rates as a readout.
-- **Fixed participants in src2 (1 Dec, Stage 4's B2), done:** 1.x's `fixed: { name: μ }` (a solid, the
+- **Fixed participants in src (1 Dec, Stage 4's B2), done:** 1.x's `fixed: { name: μ }` (a solid, the
   solvent, a gas at a set pressure, ATP) in bulk mass action, at a conductor's face, at a port and in
   a zero charge's reference couple (`vs: { equation, fixed, at }`, Ag|AgCl): activity 1 in the
   prefactor, its share of the affinity the constant −Σν·μ/RT, booked by the second law's ledger as
-  the reservoir's work (test2/fixed-participants.test.js, against closed forms and, where 1.x builds
+  the reservoir's work (test/fixed-participants.test.js, against closed forms and, where 1.x builds
   the device, 1.x to 3e-15). Not yet: MHC (B5a's); a non-conductor's face since built (B3, above). Found on the way:
   1.x's fuzzer cell of G³⁺/AG⁴⁺/N (test/steady.test.js, 'the equilibria of reactions take the same
-  rows') doesn't solve in src2, with its solids or without them (Newton stalls; the cold start
+  rows') doesn't solve in src, with its solids or without them (Newton stalls; the cold start
   doesn't project): a steady case to chase, not a fixed participant's.
-- **Reactions at a face beside no conductor in src2 (1 Dec, Stage 4's B3), done:** 1.x's #33 and
+- **Reactions at a face beside no conductor in src (1 Dec, Stage 4's B3), done:** 1.x's #33 and
   #34 at a pinned or a capacitive face: each participant on its side, a species on both sides
   labelled `'Li+(left)'`, by its region's name or its material's (labels at a conductor's face too);
   fixed participants (ATP); Butler–Volmer read at each side's plane (beside an analytic diffuse
   layer, at the layer's plane, undrawn, as the face's permeability links are: a pump's or a
   transfer's draw across the layer is left out); interface SRH `{ vn, vp, n1 }` at a pinned face, p₁
   = n·p·e^{−a}/n₁ from both sides' μ°, c_ref and the dipole, Fermi–Dirac through srhStat
-  (test2/face-reactions.test.js: 1.x's exciton, ion-transfer, face-SRH and pump tests against their
+  (test/face-reactions.test.js: 1.x's exciton, ion-transfer, face-SRH and pump tests against their
   closed forms; 1.x on the same definitions to ~1e-15). Saturating kinetics as a reversible
   two-state law, `saturating: { vmax, K, vmaxReverse }` (Haldane's; at a face, a membrane, an
-  electrode's face with its layer resolved and a port: test2/saturating.test.js), 1.x's one-sided
+  electrode's face with its layer resolved and a port: test/saturating.test.js), 1.x's one-sided
   `vmax`/`K` refused by name (unbounded on reverse drive, its K independent sites'). Not yet (2.x):
   a two-state law drawn across an analytic layer, or on a face's or a port's sites.
   Not yet: **2.x**, SRH at a capacitive face (its p₁ would follow the drop: a law input, not a
   constant), and a face reaction drawn across a diffuse layer beside no conductor.
-- **A conductor face's surface species in src2 (1 Dec, Stage 4's B5b), done:** 1.x's #37, a port's
+- **A conductor face's surface species in src (1 Dec, Stage 4's B5b), done:** 1.x's #37, a port's
   Langmuir surface on a metal's face: levels of the face's own, Butler–Volmer and Marcus–Hush–Chidsey
   read at θ/θ₀ with θ₀^(m+R), `bare`, chemical steps on the sites (Volmer–Tafel, A = A(ads)), drawn
   across an analytic layer with θ₀ inside the draw (draw.js `drawnOnSites`); readouts `theta`, `bare`,
-  `made.surface`; carried by name (test2/surface.test.js: 1.x's tethered couple, Chidsey's relaxation,
+  `made.surface`; carried by name (test/surface.test.js: 1.x's tethered couple, Chidsey's relaxation,
   Laviron's voltammogram and impedance, the electrosorption isotherm, the round-17 cold start, against
   closed forms and 1.x on the same devices, fixtures/surface-1x.json). Found on the way: the lattice
   store's capacitance cancelled to 0 past a bare fraction of 1e-16 (1e-3 off at 1e-13), fixed
@@ -1201,9 +1201,9 @@ one when this list is worth it.
   "Kirchhoff fails" on 7e-22 A/m²), now written about the undrawn rate (`butler-volmer-drawn@2`,
   `marcus-drawn@2`); and advance after a jump at an ε = 0 capacitive metal face at rtol ≤ 1e-6 stalls at
   steps of ~1e-14 s near t ≈ R_s·C/10, with or without a surface or reaction (the acid cell of
-  test2/surface-fixtures.js with its surface removed, 4,000 steps to t = 3.9e-11 s at rtol 1e-6): the
+  test/surface-fixtures.js with its surface removed, 4,000 steps to t = 3.9e-11 s at rtol 1e-6): the
   default rtol passes. Not chased.
-- **Carry, regrid and edit in src2 (30 Nov), done:** src2/carry.js, set() as three verbs. A drive's
+- **Carry, regrid and edit in src (30 Nov), done:** src/carry.js, set() as three verbs. A drive's
   kind (V, I, V behind R) is a control of the call, compiled once per variant and carried with the
   state, and a terminal the call doesn't name keeps the state's drive in every verb (a V state
   switched to I at its own current solves back to itself); regrid(grid) and edit('/'-path patch)
@@ -1214,14 +1214,14 @@ one when this list is worth it.
   "Carry, regrid and edit"). Not yet: light as a control; a port or a region added with a stated
   start (carry refuses both); carry by an explicit map for a renamed region.
 
-- **The Donnan face (1 Dec), done on src2:** a face with no plane (k = 0: no charge on it, no
+- **The Donnan face (1 Dec), done on src:** a face with no plane (k = 0: no charge on it, no
   displacement through it, φ free across it, each side's set by its own charge; `phi: 'uncharged'`, or
   `planes: []`), the default between two strictly neutral sides and beside a φ-free one, as 1.x's; and
   a bath of its own material at a contact (`bath.material`: a solution outside an ion exchanger, its
-  levels set at the end node through a Donnan step). 1.x's Donnan tests ported (test2/donnan.test.js:
+  levels set at the end node through a Donnan step). 1.x's Donnan tests ported (test/donnan.test.js:
   the jump at ε = 0 and ε > 0 to 1e-9, Teorell–Meyer–Sievers to 1e-6, the floating gate), and a
   voltage jump across a strictly neutral Donnan face against Ohm's law at t = 0⁺ (the shared ties sum
-  the two edges' balance rows, so their charge is one cluster's: src2/clusters.js). Found on the way:
+  the two edges' balance rows, so their charge is one cluster's: src/clusters.js). Found on the way:
   a bath at a graded end read the material's μ°, not the grade's there (fixed). Under multiplier
   ties (`ties: 'multipliers'` or `'grouped'`), a strictly neutral Donnan face linking two ions is
   refused by name: two level ties fix its one free jump once the amounts are kept (a singular jump).
@@ -1229,19 +1229,19 @@ one when this list is worth it.
   free jump, each side's φ its own (Frankenhaeuser–Hodgkin's periaxonal space, axon.html's 30 nm
   space): with no tie across the face each strictly neutral edge is its own closed cluster and the
   jump the zero-current one; beside an equilibrium link, the tied species' partition of the amounts
-  at each instant (test2/donnan.test.js: GHK's flux and potential to 1e-10, the chord-conductance
+  at each instant (test/donnan.test.js: GHK's flux and potential to 1e-10, the chord-conductance
   potential, a sealed space's two-compartment relaxation to 2e-5 of its step, Gibbs–Donnan by four
   link mixes to 1e-12 with each one's jump at t = 0⁺). Not yet (**2.x**): a reaction across a Donnan
   face, and a face between two conductors (a metal's bare face, 'uncharged', landed 4 Dec), each
   refused by name (docs/migration.md's rows).
 
-- **The perovskite cell (6 Dec, Stage 4's C6), done on src2:** the kit's `perovskiteCell`,
-  `PEROVSKITE_SCANS` and `hysteresis` (src2/perovskite.js), and demos/perovskite.html on 2.0, the last
+- **The perovskite cell (6 Dec, Stage 4's C6), done on src:** the kit's `perovskiteCell`,
+  `PEROVSKITE_SCANS` and `hysteresis` (src/perovskite.js), and demos/perovskite.html on 2.0, the last
   page. The cell is 1.x's to the parameter (steady currents within 3e-9 of 1.x's from 0 to 1.2 V), its
   `V` a number (a scan is a call's control). `hysteresis` reads a 2.0 trace (current into the device,
   the cell's voltage against the other terminal), names each sweep by its direction (1.x called the
   sweep before the turn `rev`, wrong for a forward-first scan) and refuses a sweep with no power where
-  a lit cell has it (a gathered trace's current taken with the wrong sign). test2/perovskite.test.js
+  a lit cell has it (a gathered trace's current taken with the wrong sign). test/perovskite.test.js
   reads every parameter back against IonMonger's parameters_template.m (a loop can't see some: n₁ at
   the TiO₂ face moved by 7e5 leaves every scan within its bounds, since the face's electrons swamp it)
   and holds all 14 of IonMonger's scans, under the promise, within 6e-4 in the index, 1 mV in V_oc and
@@ -1249,8 +1249,8 @@ one when this list is worth it.
   (~800 accepted steps at ~1.8 ms against 1.x's ~520 at ~0.6 ms, promise: false at rtol 1e-3; 2.9–3.1 s
   under the promise), so the page's index plot fills about 4× slower; the speed piece's. The page's
   frozen vacancies are still the D → 1e-40 idiom (above: a named switch).
-- **The facade (30 Nov), done on src2:** `compile(def)` → an immutable device, six verbs and regrid,
-  edit, carry, one envelope (src2/api.js, src2/api-definition.js, src2/kit.js, src2/index.js;
+- **The facade (30 Nov), done on src:** `compile(def)` → an immutable device, six verbs and regrid,
+  edit, carry, one envelope (src/api.js, src/api-definition.js, src/kit.js, src/index.js;
   docs/internals.md, "The public API on the slice"): `from` as a value (undefined refused), failed
   readouts throwing their reason, unknown keys and options refused by name with 1.x's renames, the
   2.0 definition (T required, named regions, keyed faces, ports and light, `capacitance`,
@@ -1258,11 +1258,11 @@ one when this list is worth it.
   1.x's entry points as stubs naming their 2.0 form, and the three worked examples as tests. Not
   yet: light as a control; `until` and `record: 'steps'`; extensions; a bath under
   statistics (check(r) and describe(def) landed in Stage 4's C3, traces()
-  and src2/plot.js in C2, `driftlet/worker` and the kit's live() in C4); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
-  Found on the way, in src2's advance: a BDF2 call whose state carries the last call's step history
+  and src/plot.js in C2, `driftlet/worker` and the kit's live() in C4); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
+  Found on the way, in src's advance: a BDF2 call whose state carries the last call's step history
   books its first step's `passed` without that step's ΔQ_prev (9e-5 of a blocking plate's change of
-  charge; test2/api-facade.test.js holds it as a todo).
-- **src2: speed per frame (1 Dec, 2.0/frame-speed), done:** a waveform's call takes no span/32 step cap
+  charge; test/api-facade.test.js holds it as a todo).
+- **src: speed per frame (1 Dec, 2.0/frame-speed), done:** a waveform's call takes no span/32 step cap
   (it is linear between its knots, each a breakpoint: `linearDrive`), so a paced frame steps as the
   straight call would (the Fe CV at 2 mV a frame, 33 steps a frame → 2–4, its two record times a
   frame the floor); a state's evaluation is remembered by its inputs, so a frame's start, a solve's

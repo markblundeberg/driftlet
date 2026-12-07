@@ -1,13 +1,24 @@
-// driftlet/plot: a level diagram as an SVG string, with no dependencies and no DOM, so it
-// works the same in a page, a Web Worker or Node. Put it in a page with
-// `element.innerHTML = bandDiagram(sol)`. For your own plotting, `traces()` in driftlet/kit gives
-// the same lines as data.
+// driftlet/plot (1.x's src/plot.js, drawing a 2.0 result): a level diagram as an SVG string, with no
+// dependencies and no DOM, so it works the same in a page, a Web Worker or Node. Put it in a page
+// with `element.innerHTML = bandDiagram(r)`. For your own plotting, `traces()` in the kit gives the
+// same lines as data (src/traces.js, whose contract says what each line is).
+//
+// CONTRACT
+//
+// - levelChart(tr, opts) draws traces as they are: each line's points at (x, y) mapped linearly onto
+//   the frame, so a point's pixel read back through the tick labels is its value; NaN breaks a line.
+//   The range is opts.range, else what's drawn in the window fitted and padded (never NaN or ±∞:
+//   a range that isn't finite with lo < hi is refused). The axis is titled from tr.energy
+//   ('electron energy (eV)' or 'voltage (V)') unless ylabel is given.
+// - bandDiagram(r, opts) is levelChart(traces(r, …), …), its options split between the two.
+// - Refusals are KitErrors naming the fix; unknown options are refused.
 //
 // The theme (explained in docs/visualization.md): species voltages V_i are thick solid lines and standard levels
 // V°_i thin solid ones, in the species' colour; redox levels are thick dashed lines and their
 // standard levels thin dashed ones; φ is thin, dotted and grey. Electrons are steel blue, cations
 // (holes too) warm colours, anions cool ones, redox levels blue-violets; each colour follows its
-// species. A species drawn with a display offset carries a ⌇ mark. A solid line lying on another
+// species; a role's members past its colours repeat them, solid lines dashed. A species drawn with a
+// display offset carries a ⌇ mark. A solid line lying on another
 // of its weight everywhere in view (E_Fn and E_Fp at equilibrium) is dashed over it, so that
 // both colours show. The colours are CSS custom properties (--driftlet-electron,
 // --driftlet-cation-1 …, --driftlet-anion-1 …, --driftlet-redox-1 …, --driftlet-ink, …) with light
@@ -15,10 +26,13 @@
 
 import { TRACES_OPTIONS, padded, traces } from './traces.js';
 import { powi } from './pow.js';
-import { DeviceError, checkOptions } from './errors.js';
+import { need, isObj, options } from './kit-error.js';
 
 // Colours by role, light and dark (validated together for colour-vision deficiency; line weight,
-// dash and the legend carry identity too). A role with more members than colours cycles.
+// dash and the legend carry identity too). A role with more members than colours cycles, each cycle
+// past the first a solid line dashed in turn (CYCLE_DASH), so two members of one colour still differ
+// in the legend: electrons have one colour, and a cell's two electrodes' Fermi levels drawn as
+// slots 0 and 1 showed two identical swatches (demos/stack.html's close-up, dec6-fixes).
 export const THEME = Object.freeze({
   light: { electron: ['#3a74b4'], cation: ['#d1362f', '#c8650f', '#b8417a', '#8a5a12'], anion: ['#11968a', '#0a9bbd', '#2e8b57'], redox: ['#5a4bc6', '#9a3fae', '#3f5fa8'] },
   dark: { electron: ['#5b95d6'], cation: ['#e8584f', '#d0772a', '#d65d95', '#b88a3e'], anion: ['#219c8f', '#2aa5bb', '#3aa874'], redox: ['#8b7ff0', '#a86bc9', '#7a9ae0'] },
@@ -29,19 +43,26 @@ const MUTED = { light: '#52514e', dark: '#c3c2b7' }; // (φ's, and lines of no s
 /**
  * The colour of a trace's role and slot (a CSS colour), for drawing other charts in the same
  * colours as the level diagrams.
- * @param {'electron' | 'cation' | 'anion' | 'redox' | 'phi'} role
+ * @overload
+ * @param {'electron' | 'cation' | 'anion' | 'redox' | 'phi' | 'neutral'} role ('neutral': a neutral
+ *   species' profile, in the muted ink, as φ)
  * @param {number} slot
  * @param {{ dark?: boolean }} [opts]
+ * @returns {string}
  */
+/** @param {any} role @param {any} slot @param {any} [opts] */
 export function themeColor(role, slot, { dark = false } = {}) {
-  checkOptions('themeColor', arguments[2], ['dark']);
+  options('themeColor', arguments[2], ['dark']);
+  need(typeof dark === 'boolean', `themeColor: dark is true or false, got ${dark}`);
   if (role === 'phi') return MUTED[dark ? 'dark' : 'light'];
-  if (!ROLES.includes(role)) throw new DeviceError(`themeColor: no role '${role}' (${[...ROLES, 'phi'].join(', ')})`);
-  if (!(Number.isInteger(slot) && slot >= 0)) throw new DeviceError(`themeColor: slot must be a whole number ≥ 0, got ${slot}`);
+  need(ROLES.includes(role) || role === 'neutral', `themeColor: no role '${role}' (${[...ROLES, 'phi', 'neutral'].join(', ')})`);
+  need(Number.isInteger(slot) && slot >= 0, `themeColor: slot must be a whole number ≥ 0, got ${slot}`);
+  if (role === 'neutral') return MUTED[dark ? 'dark' : 'light'];
   const list = THEME[dark ? 'dark' : 'light'][role];
   return list[slot % list.length];
 }
 
+const CYCLE_DASH = ['10 4', '3 3', '10 3 3 3'];
 // Line weight and dash by kind (thick: what carriers feel; thin: standard levels).
 const STROKE = {
   level: { width: 2.8, dash: '' },
@@ -60,6 +81,7 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
  * @returns {{ text: string, sub: boolean }[]}
  */
 export function labelParts(label) {
+  need(typeof label === 'string', `labelParts: a label is a string, got ${typeof label}`);
   const out = [];
   const re = /_(?:\{([^}]*)\}|([\p{L}\p{N}⁺⁻]+))/gu;
   let at = 0;
@@ -179,17 +201,21 @@ const LEVELCHART_OPTIONS = ['width', 'height', 'ylabel', 'range', 'xlim', 'title
  * @param {{ width?: number, height?: number, ylabel?: string, range?: [number, number], xlim?: [number, number], title?: string, ytick?: (v: number) => string }} [opts]
  *   Without `range`, the range fits what's drawn (edited lines too). `xlim` (m) zooms into part
  *   of the device; the range then fits what's shown. `ylabel` defaults to the traces' own
- *   quantity, 'electron energy (eV)' for `traces(sol, { energy: true })` and 'voltage (V)'
+ *   quantity, 'electron energy (eV)' for `traces(r, { energy: true })` and 'voltage (V)'
  *   otherwise. `ytick` writes the y axis's tick labels, say as powers of ten for lines that are
  *   log₁₀ of something
  * @returns {string}
  */
-export function levelChart(tr, { width = 640, height = 360, ylabel = tr?.energy ? 'electron energy (eV)' : 'voltage (V)', range, xlim, title, ytick } = {}) {
-  checkOptions('levelChart', arguments[1], LEVELCHART_OPTIONS);
-  // (a range over ±∞ ran the tick loop without end; round 6's plot chase)
+export function levelChart(tr, opts) {
+  options('levelChart', opts, LEVELCHART_OPTIONS);
+  need(isObj(tr) && tr.x?.length > 0 && Array.isArray(tr.series) && Array.isArray(tr.regions) && Array.isArray(tr.faces), 'levelChart(tr): tr is traces(r) (or your own { x, series, regions, faces }): a result is drawn by bandDiagram(r)');
+  const { width = 640, height = 360, ylabel = tr.energy ? 'electron energy (eV)' : 'voltage (V)', range, xlim, title, ytick } = opts ?? {};
+  need([width, height].every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0), `levelChart: width and height are sizes in px > 0, got ${width} × ${height}`);
+  need(ytick === undefined || typeof ytick === 'function', 'levelChart: ytick is a function writing a tick label from its value, (v) => string');
+  // (a range over ±∞ ran the tick loop without end; 1.x's round 6)
   const asText = (r) => (Array.isArray(r) ? `[${r.join(', ')}]` : String(r));
-  if (range !== undefined && !validRange(range)) throw new DeviceError(`levelChart: range must be [lo, hi], finite, with lo < hi; got ${asText(range)}`);
-  if (xlim !== undefined && !validRange(xlim)) throw new DeviceError(`levelChart: xlim must be [x0, x1] in m, finite, with x0 < x1; got ${asText(xlim)}`);
+  need(range === undefined || validRange(range), `levelChart: range must be [lo, hi], finite, with lo < hi; got ${asText(range)}`);
+  need(xlim === undefined || validRange(xlim), `levelChart: xlim must be [x0, x1] in m, finite, with x0 < x1; got ${asText(xlim)}`);
   const id = `driftlet-plot-${instance}-${++counter}`;
   const { x, series, regions } = tr;
   const xs = xlim ? xlim[0] : x[0], xe = xlim ? xlim[1] : x[x.length - 1];
@@ -230,11 +256,12 @@ export function levelChart(tr, { width = 640, height = 360, ylabel = tr?.energy 
     if (r.x1 <= xs || r.x0 >= xe) return;
     const a = px(Math.max(r.x0, xs)), b = px(Math.min(r.x1, xe));
     if (k % 2 === 1) out.push(`<rect x="${r2(a)}" y="${pad.t}" width="${r2(b - a)}" height="${ph}" fill="var(--driftlet-band)"/>`);
-    // A region's own name where it was given one (not the default 'region k'), with its material
-    // (a graded region's said so: an alloy layer's material is its one end).
+    // A region's name with its material (a graded region's said so: its material is its one end);
+    // the material alone where the name is the material's (2.0's regions are all named, by the user;
+    // 1.x's unnamed 'region k' were drawn by material). Hand-made traces may give either.
     const mat = r.graded ? `${r.material}, graded` : r.material;
-    const label = r.name && !/^region \d+$/.test(r.name) && r.name !== r.material ? `${r.name} (${mat})` : mat;
-    const named = r.name && !/^region \d+$/.test(r.name) ? r.name : r.material;
+    const named = r.name ?? r.material;
+    const label = r.name && r.material !== undefined && r.name !== r.material ? `${r.name} (${mat})` : named;
     // Narrow, the name shortened rather than the material alone: at a phone's width a salt
     // bridge's band read "water" (Fable round 3's review of the demos).
     const fits = (t) => b - a > t.length * charW + 4, room = Math.floor((b - a - 4) / charW) - 1;
@@ -264,14 +291,16 @@ export function levelChart(tr, { width = 640, height = 360, ylabel = tr?.energy 
   out.push(`<clipPath id="${id}-clip"><rect x="${pad.l}" y="${pad.t}" width="${pw}" height="${ph}"/></clipPath>`);
   out.push(`<g clip-path="url(#${id}-clip)" fill="none" stroke-linejoin="round">`);
   const colour = (s) => {
-    if (s.role === 'phi' || !s.role) return 'var(--driftlet-muted)';
+    if (s.role === 'phi' || s.role === 'neutral' || !s.role) return 'var(--driftlet-muted)';
     if (s.role === 'electron') return 'var(--driftlet-electron)';
     return `var(--driftlet-${s.role}-${(s.slot % THEME.light[s.role].length) + 1})`;
   };
-  const stroke = (s) => {
-    const st = STROKE[s.kind] ?? STROKE.level;
-    return `stroke="${colour(s)}" stroke-width="${st.width}"${st.dash ? ` stroke-dasharray="${st.dash}"` : ''}`;
+  // (its kind's dash, else, past its role's colours, its cycle's)
+  const dashOf = (s) => {
+    const n = THEME.light[s.role]?.length, cycle = n && Number.isInteger(s.slot) ? Math.floor(s.slot / n) : 0;
+    return (STROKE[s.kind] ?? STROKE.level).dash || (cycle > 0 ? CYCLE_DASH[(cycle - 1) % CYCLE_DASH.length] : '');
   };
+  const stroke = (s, dash = dashOf(s)) => `stroke="${colour(s)}" stroke-width="${(STROKE[s.kind] ?? STROKE.level).width}"${dash ? ` stroke-dasharray="${dash}"` : ''}`;
   // Thin lines first, so the thick ones the carriers feel sit on top.
   const order = [...series].sort((a, b) => (STROKE[a.kind]?.width ?? 2) - (STROKE[b.kind]?.width ?? 2));
   // A solid line lying within a pixel of one already drawn (same weight, another colour)
@@ -289,7 +318,7 @@ export function levelChart(tr, { width = 640, height = 360, ylabel = tr?.energy 
     }
     return n > 0;
   };
-  const solid = (s) => !(STROKE[s.kind] ?? STROKE.level).dash;
+  const solid = (s) => !dashOf(s);
   const drawn = [];
   const marks = [];
   for (const s of order) {
@@ -306,7 +335,7 @@ export function levelChart(tr, { width = 640, height = 360, ylabel = tr?.energy 
     const width = (STROKE[s.kind] ?? STROKE.level).width;
     const over = solid(s) && drawn.some((e) => solid(e) && (STROKE[e.kind] ?? STROKE.level).width === width && colour(e) !== colour(s) && covers(s, e));
     if (d) {
-      out.push(`<path d="${d}" ${stroke(s)}${over ? ' stroke-dasharray="7 7"' : ''}><title>${esc(plain(s.label))}</title></path>`);
+      out.push(`<path d="${d}" ${stroke(s, over ? '7 7' : dashOf(s))}><title>${esc(plain(s.label))}</title></path>`);
       drawn.push(s);
     }
     // A species drawn with a display offset: a small zigzag across its V_i, near the left.
@@ -343,15 +372,16 @@ export function levelChart(tr, { width = 640, height = 360, ylabel = tr?.energy 
 }
 
 /**
- * A solution's level diagram as an SVG string: each charged species' voltage (thick) and
+ * A result's level diagram as an SVG string: each charged species' voltage (thick) and
  * standard level (thin), regions as bands; or with `energy: true`, the familiar energy-up band
  * diagram of electrons and holes. Options are those of `traces()` and `levelChart()`.
- * @param {import('./types.js').Solution} sol
+ * @param {import('./traces.js').ResultLike} r a result of a 2.0 device (a solve, an advance or a carry)
  * @param {Parameters<typeof traces>[1] & Parameters<typeof levelChart>[1]} [opts]
  * @returns {string}
  */
-export function bandDiagram(sol, opts = {}) {
-  checkOptions('bandDiagram', arguments[1], [...LEVELCHART_OPTIONS, ...TRACES_OPTIONS]);
-  const { width, height, ylabel, range, xlim, title, ytick, ...pick } = opts;
-  return levelChart(traces(sol, pick), { width, height, ylabel, range, xlim, title, ytick });
+export function bandDiagram(r, opts) {
+  options('bandDiagram', opts, [...LEVELCHART_OPTIONS, ...TRACES_OPTIONS]);
+  const { width, height, ylabel, range, xlim, title, ytick, ...pick } = opts ?? {};
+  const chart = Object.fromEntries(Object.entries({ width, height, ylabel, range, xlim, title, ytick }).filter(([, v]) => v !== undefined));
+  return levelChart(traces(r, pick), chart);
 }

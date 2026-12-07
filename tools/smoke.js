@@ -3,9 +3,9 @@
 // for a while, then has every control moved to its extremes (sliders to min and max, every
 // option of every select, checkboxes toggled, buttons pressed). It fails on any uncaught
 // exception, console error or failed request, on a page without plots, or on NaN in a plot.
-// Until the cutover a page runs on 1.x (src/) or 2.0 (src2/), by what its script imports
+// Until the cutover a page runs on 1.x (src/) or 2.0 (src/), by what its script imports
 // (tools/trees.js), and it fails on a request into the other tree: one driftlet per page.
-// Then 2.0 in a real module Web Worker (test2/fixtures/web-worker.html): loaded over HTTP, a
+// Then 2.0 in a real module Web Worker (test/fixtures/web-worker.html): loaded over HTTP, a
 // definition posted to it, and the whole result posted back the same to the last bit.
 //
 //   npm run smoke [-- pages…]       (CHROME=/path/to/chrome to choose the browser; the page
@@ -57,13 +57,13 @@ const plotsScript = `(() => {
   return { plots: svgs.length, bad };
 })()`;
 
-// A page's tree, and the one it mustn't touch ('src2' pages and 'src' ones, before the cutover).
+// A page's tree, and the one it mustn't touch ('src' pages and 'src' ones, before the cutover).
 const treeOf = async (page) => (page === 'index.html' ? null : pageTreeOf(await readFile(join(root, 'demos', page), 'utf8')));
-const TREE_NAMES = { src: oneX ? '1.x' : 'src', src2: '2.0' };
+const TREE_NAMES = { src: oneX ? '1.x' : 'src', src: '2.0' };
 
 async function check(cdp, base, page, tree) {
   const problems = [];
-  const other = oneX && tree ? (tree === 'src2' ? '/src/' : '/src2/') : null;
+  const other = oneX && tree ? (tree === 'src' ? '/src/' : '/src/') : null;
   const strays = new Set();
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
@@ -113,7 +113,7 @@ async function check(cdp, base, page, tree) {
 }
 
 // 2.0 in a module Worker: the page's promise, with any exception, console error or failed load.
-const WORKER_PAGE = 'test2/fixtures/web-worker.html';
+const WORKER_PAGE = 'test/fixtures/web-worker.html';
 async function workerCheck(cdp, base) {
   const problems = [];
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
@@ -149,7 +149,7 @@ async function workerCheck(cdp, base) {
 
 const argv = process.argv.slice(2);
 const treeArg = argv.includes('--tree') ? argv[argv.indexOf('--tree') + 1] : undefined;
-const wantTree = treeArg === undefined ? undefined : { '2.0': 'src2', '2': 'src2', '1.x': 'src', '1': 'src' }[treeArg];
+const wantTree = treeArg === undefined ? undefined : { '2.0': 'src', '2': 'src', '1.x': 'src', '1': 'src' }[treeArg];
 if (treeArg !== undefined && !wantTree) throw new Error(`--tree is 2.0 or 1.x, got ${treeArg}`);
 const jobsAt = argv.indexOf('--jobs');
 const jobsArg = jobsAt < 0 ? undefined : argv[jobsAt + 1] ?? '';
@@ -219,7 +219,7 @@ try {
 // (the count beside what it covers, and a shortfall fails: "every page passed" once rested on output
 // piped through tail, which hid 26 pages)
 const workerFailed = failed > pages.length - passed;
-const twos = pages.filter((p) => trees[p] === 'src2').length;
+const twos = pages.filter((p) => trees[p] === 'src').length;
 console.log(`ok ${passed} of ${pages.length} pages${oneX && twos ? ` (${twos} on 2.0)` : ''}${worker ? `; the Web Worker check ${workerFailed ? 'failed' : 'passed'}` : ''}`);
 if (failed > 0 || passed !== pages.length) {
   console.log(`${failed - (workerFailed ? 1 : 0)} of ${pages.length} pages failed${workerFailed ? ', and the Web Worker check' : ''}`);

@@ -100,10 +100,10 @@
   </section>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { ohmic, bath, half, WATER_EPSR } from '../src2/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { ohmic, bath, half, WATER_EPSR } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { profiles, showCode, fromQuery, pauser, sliceNotation } from './common2.js';
+import { profiles, showCode, fromQuery, pauser, sliceNotation } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T;
 // The ions, with table μ° (J/mol), so potentials read against SHE (as on the Frumkin page).
@@ -194,7 +194,7 @@ function tangents(bare, R) {
   }
   return out;
 }
-// (All above runs without a page: test2/demos-kinetics.test.js checks the folds against the load line.)
+// (All above runs without a page: test/demos-kinetics.test.js checks the folds against the load line.)
 
 const Us = document.getElementById('U'), Rs = document.getElementById('R'), pace = document.getElementById('pace');
 fromQuery(Us);
@@ -211,7 +211,7 @@ const say = (e) => {
 const tracer = (() => {
   // (a screenshot runs on virtual time, which a worker's real seconds would fall behind)
   if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || new URLSearchParams(location.search).has('shot')) return (R, U0, U1, opts) => Promise.resolve(traceJob(electrode, R, U0, U1, opts));
-  const src = `import { compile } from ${JSON.stringify(new URL('../src2/index.js', import.meta.url).href)};
+  const src = `import { compile } from ${JSON.stringify(new URL('../src/index.js', import.meta.url).href)};
     const job = ${traceJob.toString()};
     onmessage = (e) => { try { postMessage({ id: e.data.id, out: job(e.data.def, e.data.R, e.data.U0, e.data.U1, e.data.opts) }); } catch (err) { postMessage({ id: e.data.id, error: String(err?.stack ?? err) }); } };`;
   const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), { type: 'module' });

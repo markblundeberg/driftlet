@@ -96,11 +96,11 @@
     its own, ready to pull the membrane back.</p>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { hodgkinHuxley, square, traces, speciesRole } from '../src2/kit.js';
-import { levelChart, themeColor } from '../src2/plot.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { hodgkinHuxley, square, traces, speciesRole } from '../src/kit.js';
+import { levelChart, themeColor } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common2.js';
+import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common.js';
 
 const mV = 1e-3, z = { 'Na+': 1, 'K+': 1, 'Cl-': -1, 'A-': -1 };
 const L = 0.06, H = 2e-4, SETTLE = 30e-3, WINDOW = 12e-3, SITES = [0.01, 0.03, 0.05];
@@ -154,7 +154,7 @@ const run = (dev, from, to, p, budgetMs) => {
   return dev.advance({ from, to, I: { stim: stimulus(p) }, rtol: 1e-4, maxStep: 1e-5, promise: false, ...(budgetMs !== undefined && { budgetMs }), ...(times.length && { record: { times, probes } }) });
 };
 
-// (All above runs without a page: test2/demos-neuro.test.js checks this theory against the simulation.)
+// (All above runs without a page: test/demos-neuro.test.js checks this theory against the simulation.)
 
 const els = Object.fromEntries(['radius', 'temp', 'na', 'period', 'pace'].map((id) => [id, document.getElementById(id)]));
 for (const el of Object.values(els)) fromQuery(el);

@@ -114,10 +114,10 @@
     are not.</p>
 </main>
 <script type="module">
-import { compile, units, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src2/index.js';
-import { live } from '../src2/kit.js';
+import { compile, units, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
+import { live } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
 
 const T = 300, VT = (GAS_CONSTANT * T) / FARADAY, N = units.perCm3(1e21), eV = units.eV;
 const EX = 1.7, HOMO = 5.2, LUMO = 4.0, tauX = 1e-9, alpha = 1e7, PHI1 = 1e-3, kSplit = 1e3, kCT = 1e-2, La = units.nm(40);
@@ -210,7 +210,7 @@ function thickness(LX) {
     absorbed: fine.map((d) => -Math.expm1(-alpha * units.nm(d))),
   };
 }
-// (All above runs without a page: test2/demos-semis.test.js checks it against the theory.)
+// (All above runs without a page: test/demos-semis.test.js checks it against the theory.)
 
 const V = document.getElementById('V'), dIn = document.getElementById('d'), LXin = document.getElementById('LX'), light = document.getElementById('G');
 for (const el of [V, dIn, LXin, light]) fromQuery(el);

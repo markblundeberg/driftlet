@@ -2,7 +2,7 @@
 // made a tool): its inputs take the values written in the page (or the ones given), canvases
 // accept anything, animation frames run a set number of times, and what the page writes is kept:
 // each element's text, each SVG it draws, and each chart() it draws (demos/plot.js's), by element id.
-// test2/demos.test.js runs every 2.0 page through it (and test2/demos-*.test.js run their theory tests); tools/states.js runs a page's two versions.
+// test/demos.test.js runs every 2.0 page through it (and test/demos-*.test.js run their theory tests); tools/states.js runs a page's two versions.
 //
 //   runPage(html, { values, query, frames, moves, plot, root, clock, settle }) → { texts, svgs, charts, errors, ms, moved }
 //   pageTheory(html, names) → the named bindings of the page-free head of its script
@@ -11,7 +11,7 @@
 //     1.x's and 2.0's, or with base the page in another tree (a directory, or a git ref) and here
 //   treeAt(spec) → a directory holding a tree: spec itself if it's one, else the git ref's files
 //
-// root (a directory) runs the page against that tree's src2/, src/ and demos/ helpers instead of
+// root (a directory) runs the page against that tree's src/, src/ and demos/ helpers instead of
 // this one's: a page on a base tree beside the same page here. clock: 'virtual' reads performance.now()
 // and Date.now() off a counter for the run, each read 0.01 ms on from the last (from 0 every run), so
 // a frame budget (budgetMs) and a "solved in" readout are a function of the code's own reads, not
@@ -41,10 +41,10 @@ export function resolved(script, { plot, root: dir = root } = {}) {
   const at = (path) => pathToFileURL(join(dir, path)).href;
   return script
     .replaceAll("'../src/", `'${at('src/')}`)
-    .replaceAll("'../src2/", `'${at('src2/')}`)
+    .replaceAll("'../src/", `'${at('src/')}`)
     .replaceAll("'./plot.js'", `'${plot ?? at('demos/plot.js')}'`)
     .replaceAll("'./common.js'", `'${at('demos/common.js')}'`)
-    .replaceAll("'./common2.js'", `'${at('demos/common2.js')}'`);
+    .replaceAll("'./common.js'", `'${at('demos/common.js')}'`);
 }
 
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].slice(1).map((m) => [m[1], m[2] ?? '']));
@@ -234,7 +234,7 @@ export async function pageTheory(html, names) {
   const script = scriptOf(html);
   const cut = script.indexOf('// (All above runs without a page');
   if (cut < 0) throw new Error("the page's script has no '// (All above runs without a page' line to cut its page-free part at");
-  const head = resolved(script.slice(0, cut).replace(/^import .*'\.\/(plot|common2?)\.js';$/gm, ''));
+  const head = resolved(script.slice(0, cut).replace(/^import .*'\.\/(plot|common?)\.js';$/gm, ''));
   if (/document\./.test(head)) throw new Error("the page-free part of the script reads the document");
   return import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { ${names.join(', ')} };`).toString('base64')}`);
 }
@@ -243,14 +243,14 @@ export async function pageTheory(html, names) {
  * A demo page's two versions while it's ported: 1.x's (`old`: a file, or the page at a git rev;
  * by default the newest commit at which demos/<page> imported '../src/', or the working tree's
  * page while it still does) and 2.0's (`new`: a file; by default the working tree's page once it
- * imports '../src2/'). Each { tree: '1.x' | '2.0', html, from }; one of them may be missing.
+ * imports '../src/'). Each { tree: '1.x' | '2.0', html, from }; one of them may be missing.
  */
 export function versionsOf(page, { old: o, new: n, base } = {}) {
   const name = basename(page).replace(/\.html$/, ''), path = `demos/${name}.html`;
   const git = (...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', maxBuffer: 64 << 20 });
   const working = existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null;
   if (base !== undefined) {
-    // (the page on a base tree, its own src2/ and helpers, against the page here: a speed or solver
+    // (the page on a base tree, its own src/ and helpers, against the page here: a speed or solver
     // change's before and after, every page being 2.0's)
     if (o !== undefined) throw new Error('versionsOf: base compares a tree with this one; old is the 1.x page, not both');
     const dir = treeAt(base), file = join(dir, path);
@@ -277,10 +277,10 @@ export function versionsOf(page, { old: o, new: n, base } = {}) {
       }
     }
   }
-  const neu = n ? { html: readFileSync(n, 'utf8'), from: n } : working && pageTreeOf(working) === 'src2' ? { html: working, from: `${path} (working tree)` } : null;
+  const neu = n ? { html: readFileSync(n, 'utf8'), from: n } : working && pageTreeOf(working) === 'src' ? { html: working, from: `${path} (working tree)` } : null;
   const versions = [old && { tree: '1.x', ...old, root }, neu && { tree: '2.0', ...neu, root }].filter(Boolean);
   if (versions.length === 0) throw new Error(`no version of ${path} to run`);
-  for (const v of versions) if (pageTreeOf(v.html) !== (v.tree === '2.0' ? 'src2' : 'src')) throw new Error(`${v.from} isn't a ${v.tree} page (by its imports, tools/trees.js)`);
+  for (const v of versions) if (pageTreeOf(v.html) !== (v.tree === '2.0' ? 'src' : 'src')) throw new Error(`${v.from} isn't a ${v.tree} page (by its imports, tools/trees.js)`);
   return { name, versions };
 }
 

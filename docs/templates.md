@@ -1,4 +1,4 @@
-<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
+<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 # More templates
 
 Templates for devices outside [llms.txt](../llms.txt)'s core set. Each block runs in the test

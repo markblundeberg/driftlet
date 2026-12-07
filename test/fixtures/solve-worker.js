@@ -1,9 +1,12 @@
-// Solves a posted device definition off the main thread (see portability.test.js). Run on its
-// own (node --test picks up every file under test/), it does nothing.
+// Compiles and solves a posted definition off the main thread, posting back the whole result (see
+// test/portability.test.js). Run on its own (node --test reads every file under test/ once this
+// is test/fixtures/), it does nothing.
 import { parentPort, workerData } from 'node:worker_threads';
-import { Device } from '../../src/index.js';
+import { compile } from '../../src/index.js';
 
 if (parentPort) {
-  const sol = new Device(workerData.def).solve();
-  parentPort.postMessage({ converged: sol.converged, current: sol.current, phi: sol.phi });
+  const device = compile(workerData.def);
+  let r = device.solve();
+  for (const V of workerData.steps) r = device.solve({ from: r, V: { right: V } });
+  parentPort.postMessage(r);
 }

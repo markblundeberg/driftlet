@@ -27,23 +27,15 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "test": "node --expose-gc --test",
-    "test2": "node tools/shard-test2.js --run",
+    "test": "node tools/shard-test.js --run",
     "bench": "node bench/bench.js",
-    "bench2": "node bench2/bench.js",
-    "hard": "node bench/hard.js",
     "stress": "node bench/stress.js",
-    "stress2": "node bench2/stress.js",
-    "promise2": "node bench2/promise.js",
-    "combos": "node bench/combos/run.js",
+    "promise": "node bench/promise.js",
     "smoke": "node tools/smoke.js",
     "shots": "node tools/shots.js",
     "figures": "node tools/figures.js",
-    "lawsweep": "node tools/lawsweep.js",
-    "fingerprint": "node tools/fingerprint.js",
     "prepublishOnly": "npm test && npm run types",
-    "types2": "rm -rf types2 && npx -y -p typescript@5 tsc --allowJs --declaration --emitDeclarationOnly --target es2022 --module nodenext --moduleResolution nodenext --outDir types2 src2/index.js src2/kit.js src2/plot.js src2/worker.js",
-    "types": "rm -rf types && npx -y -p typescript@5 tsc --allowJs --declaration --emitDeclarationOnly --target es2022 --module nodenext --moduleResolution nodenext --outDir types src/index.js src/kit.js src/plot.js"
+    "types": "rm -rf types && npx -y -p typescript@5 tsc --allowJs --declaration --emitDeclarationOnly --target es2022 --module nodenext --moduleResolution nodenext --outDir types src/index.js src/kit.js src/plot.js src/worker.js"
   },
   "engines": {
     "node": ">=22"

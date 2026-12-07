@@ -1,148 +1,116 @@
+// Every 2.0 demo page runs in the stand-in DOM, plus shared demo helper checks; page theory tests live in test/demos-{semis,electrodes,kinetics,cells,neuro}.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dirname, join } from 'node:path';
-import { pageTreeOf } from '../tools/trees.js';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { root, oneX } from '../tools/trees.js';
+import { runPage, pageTheory, pageTreeOf, scriptOf } from '../tools/demo-page.js';
 
-// Every demo page is a worked example, so it must keep running: its module script runs here
-// against a stand-in DOM (inputs take the values written in the page; canvases accept anything),
-// through a few animation frames, and must not throw. Pages with level diagrams must draw them.
-// These are the pages on 1.x (src/); a page ported to 2.0 (its script imports '../src2/',
-// tools/trees.js) runs in test2/demos.test.js, with its theory test in test2/demos-*.test.js.
+// The demo pages on 2.0. Each is a worked example, so it must keep running: its module script runs
+// against a stand-in DOM (tools/demo-page.js: inputs take the values written in the page, canvases
+// accept anything), through a few animation frames, and must neither throw nor say on the console
+// that it has no answer; pages with level diagrams must draw them. Pages that draw their simulation
+// against their own theory are held to the claims their text makes. Until the cutover a page is
+// 2.0's when its script imports '../src/' (tools/trees.js), and test/demos.test.js runs the rest
+// on 1.x; after it, every page is here.
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const demos = join(root, 'demos');
-const pages = readdirSync(demos).filter((f) => f.endsWith('.html') && f !== 'index.html' && pageTreeOf(readFileSync(join(demos, f), 'utf8')) === 'src');
-
-// Anything: every property is another stand-in, calls return one, and assignments are kept.
-function anything(record) {
-  const kept = {};
-  const target = function () {};
-  return new Proxy(target, {
-    get(_, key) {
-      if (key in kept) return kept[key];
-      if (key === Symbol.toPrimitive) return (hint) => (hint === 'number' ? 0 : '');
-      if (key === 'then') return undefined;
-      return (kept[key] = anything(record));
-    },
-    set(_, key, value) {
-      kept[key] = value;
-      record?.(key, value);
-      return true;
-    },
-    apply: () => anything(record),
-  });
-}
+const text = (f) => readFileSync(join(demos, f), 'utf8');
+const all = readdirSync(demos).filter((f) => f.endsWith('.html') && f !== 'index.html').sort();
+const pages = all.filter((f) => pageTreeOf(text(f)) === (oneX ? 'src' : 'src'));
 
 for (const page of pages) {
-  test(`demos/${page} runs`, async () => {
-    const html = readFileSync(join(demos, page), 'utf8');
-    const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)[1];
-    const svgs = [];
-    const record = (key, value) => key === 'innerHTML' && typeof value === 'string' && value.startsWith('<svg') && svgs.push(value);
-    const elements = new Map();
-    const element = (id) => {
-      if (!elements.has(id)) {
-        const el = anything(record);
-        const input = new RegExp(`<input id="${id}"[^>]*value="([^"]*)"`).exec(html);
-        if (input) el.value = input[1];
-        el.addEventListener = () => {};
-        el.clientWidth = 600;
-        el.clientHeight = 300;
-        elements.set(id, el);
-      }
-      return elements.get(id);
-    };
-    let frames = 0;
-    const errors = [];
-    const saved = {};
-    const globals = {
-      document: Object.assign(anything(record), {
-        getElementById: element,
-        querySelector: (sel) => (sel === 'script[type="module"]' ? { textContent: script } : anything(record)),
-        createElement: () => anything(record),
-        head: anything(record),
-      }),
-      location: { search: '' },
-      window: anything(record),
-      devicePixelRatio: 1,
-      getComputedStyle: () => ({ getPropertyValue: () => '' }),
-      requestAnimationFrame: (fn) => {
-        if (frames++ < 4) setTimeout(() => {
-          try {
-            fn();
-          } catch (e) {
-            errors.push(e);
-          }
-        }, 0);
-      },
-      addEventListener: () => {},
-    };
-    for (const [k, v] of Object.entries(globals)) {
-      saved[k] = Object.getOwnPropertyDescriptor(globalThis, k);
-      Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
-    }
-    try {
-      const at = (path) => pathToFileURL(join(root, path)).href;
-      const src = script
-        .replaceAll("'../src/", `'${at('src/')}`)
-        .replaceAll("'./plot.js'", `'${at('demos/plot.js')}'`)
-        .replaceAll("'./common.js'", `'${at('demos/common.js')}'`);
-      await import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
-      // live() and animations finish their work over a few tasks.
-      for (let k = 0; k < 40 && (frames < 4 || svgs.length === 0); k++) await new Promise((r) => setTimeout(r, 25));
-      await new Promise((r) => setTimeout(r, 50));
-    } finally {
-      for (const [k, d] of Object.entries(saved)) {
-        if (d) Object.defineProperty(globalThis, k, d);
-        else delete globalThis[k];
-      }
-    }
-    assert.deepEqual(errors.map((e) => e.stack), []);
-    if (/levels\(|profiles\(|levelChart\(/.test(script)) {
-      assert.ok(svgs.length > 0, 'it draws its level diagram');
-      for (const svg of svgs) assert.doesNotMatch(svg, /NaN/, 'no NaN in the drawing');
+  test(`demos/${page} runs on 2.0`, async () => {
+    const r = await runPage(text(page));
+    assert.deepEqual(r.errors.map((e) => String(e?.stack ?? e)), []);
+    if (/levels\(|profiles\(|levelChart\(/.test(scriptOf(text(page)))) {
+      assert.ok(Object.keys(r.svgs).length > 0, 'it draws its level diagram');
+      for (const svg of Object.values(r.svgs)) assert.doesNotMatch(svg, /NaN/, 'no NaN in the drawing');
     }
   });
 }
 
-// Pages that draw their simulation against their own theory say how well they agree: here each one's
-// script, up to where it needs a page, is run against the claims its text makes.
-async function pageTheory(page, names) {
-  const html = readFileSync(join(demos, page), 'utf8');
-  assert.equal(pageTreeOf(html), 'src', `demos/${page} runs on 2.0 now: its theory test belongs in test2/demos-*.test.js`);
-  const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)[1];
-  const at = (path) => pathToFileURL(join(root, path)).href;
-  const head = script
-    .slice(0, script.indexOf('// (All above runs without a page'))
-    .replace(/^import .*'\.\/(plot|common)\.js';$/gm, '')
-    .replaceAll("'../src/", `'${at('src/')}`);
-  assert.ok(head.length > 1000 && !/document\./.test(head), 'the page-free part of its script');
-  return import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { ${names.join(', ')} };`).toString('base64')}`);
-}
+// One driftlet per page: a page's imports, and its helpers', are all of its own tree (smoke checks
+// the requests a page makes in the browser). The helpers proper, demos/helpers.js and plot.js,
+// import neither tree; common.js binds them to 1.x and common.js to 2.0.
+test("each page loads its own tree only, and its tree's helpers", () => {
+  const imports = (code) => [...code.matchAll(/^\s*(?:import|export)\s[^;]*?from\s+'([^']+)'/gm)].map((m) => m[1]);
+  for (const f of all) {
+    const got = imports(scriptOf(text(f))), two = pageTreeOf(text(f)) === 'src';
+    const wrong = got.filter((s) => (two ? s.startsWith('../src/') || s === './common.js' : s.startsWith('../src/') || s === './common.js'));
+    assert.deepEqual(wrong, [], `demos/${f} runs on ${two ? '2.0 (src/): its helpers are ./common.js' : oneX ? '1.x (src/): its helpers are ./common.js' : 'src/ (after the cutover there is no src/ or common.js)'}`);
+  }
+  const helper = (f) => imports(readFileSync(join(demos, f), 'utf8'));
+  assert.deepEqual(helper('helpers.js'), []);
+  assert.deepEqual(helper('plot.js'), []);
+  assert.deepEqual(helper('common.js').filter((s) => !s.startsWith('../src/') && s !== './helpers.js'), []);
+  if (oneX) assert.deepEqual(helper('common.js').filter((s) => !s.startsWith('../src/') && s !== './helpers.js'), []);
+});
 
-// (demos/bistable.html runs on 2.0: its theory test is test2/demos-kinetics.test.js's)
-// (demos/frumkin.html runs on 2.0: its theory test is test2/demos-kinetics.test.js's)
-// (demos/steps.html runs on 2.0: its theory test is test2/demos-electrodes.test.js's)
+// ?t=… jumps a page's first run there, once a page: a restart plays from the start. A page is its
+// location, so a stand-in DOM's runs (tools/demo-page.js, states.js comparing both trees in one
+// process) each jump, where a process-wide flag jumped the first run alone.
+test("jumpTo jumps once a page, and each page's first run", async () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  const page = () => Object.defineProperty(globalThis, 'location', { value: { search: '?t=55' }, configurable: true, writable: true });
+  try {
+    page(); // (helpers.js reads it as it loads: ?shot)
+    const { jumpTo, jumpPending } = await import(pathToFileURL(join(demos, 'helpers.js')).href);
+    for (const run of [1, 2]) {
+      if (run > 1) page();
+      assert.equal(jumpPending(), true, `run ${run}: pending`);
+      assert.equal(jumpTo(), 55, `run ${run}: its first start jumps`);
+      assert.equal(jumpPending(), false, `run ${run}: no longer pending`);
+      assert.equal(jumpTo(), 0, `run ${run}: a restart plays from the start`);
+    }
+  } finally {
+    if (saved) Object.defineProperty(globalThis, 'location', saved);
+    else delete globalThis.location;
+  }
+});
 
-// (demos/rde.html runs on 2.0: its theory test is test2/demos-electrodes.test.js's)
-// (demos/randles.html runs on 2.0: its theory test is test2/demos-electrodes.test.js's)
-// (demos/corrosion.html runs on 2.0: its theory test is test2/demos-kinetics.test.js's)
-// (demos/lithium.html runs on 2.0: its theory test is test2/demos-kinetics.test.js's)
-// (demos/chidsey.html runs on 2.0: its theory test is test2/demos-kinetics.test.js's)
-// (demos/hydrogen.html runs on 2.0: its theory test is test2/demos-kinetics.test.js's)
-// (demos/mott-schottky.html runs on 2.0: its theory test is test2/demos-electrodes.test.js's)
+// demos/plot.js keeps its own copy of driftlet/plot's labelParts (so it loads neither tree): it
+// splits every label the pages write, and some harder ones, as both trees' do.
+test("demos/plot.js's labels are driftlet/plot's, on every label a page writes", async () => {
+  const mine = (await import(pathToFileURL(join(demos, 'plot.js')).href)).labelParts;
+  const trees = [(await import(pathToFileURL(join(root, 'src/plot.js')).href)).labelParts];
+  if (oneX) trees.push((await import(pathToFileURL(join(root, 'src/plot.js')).href)).labelParts);
+  const labels = new Set(['C_ox', 'c_{Zn²⁺}', 'V_{e⁻}', 'E_{Fn} and E_c', 'a_b_c', 'x_{}', 'c_Na⁺ beside c_Cl⁻', 'J_{n}(x)_2', 'R_s + R_ct, + R_W', '1/(2πR_ct C_dl)', '_', 'plain', '']);
+  for (const f of all) for (const m of scriptOf(text(f)).matchAll(/label:\s*'([^'\\]*)'/g)) labels.add(m[1]);
+  assert.ok(labels.size > 40, `${labels.size} labels`);
+  for (const label of labels) for (const theirs of trees) assert.deepEqual(mine(label), theirs(label), JSON.stringify(label));
+});
 
-// (demos/myelin.html runs on 2.0: its theory test is test2/demos-neuro.test.js's)
+// common.js's levels() and profiles() draw a 2.0 result (the randles page's state at rest): the
+// species' typeset names and colours from the result's device, its regions' extents, no NaN.
+test("common.js's level diagram and profiles draw a 2.0 result", async () => {
+  const { atRest } = await pageTheory(text('randles.html'), ['atRest']);
+  const { rest } = atRest({ k0: 1e-2, salt: 100, L: 17.8e-6 });
+  const saved = { location: globalThis.location, document: globalThis.document };
+  globalThis.location = { search: '' };
+  try {
+    const { levels, profiles } = await import(pathToFileURL(join(demos, 'common.js')).href);
+    const el = { clientWidth: 600, innerHTML: '' };
+    levels(el, rest);
+    assert.match(el.innerHTML, /^<svg/);
+    assert.doesNotMatch(el.innerHTML, /NaN/);
+    assert.ok(el.innerHTML.includes('>Fe³⁺</tspan>'), 'V_{Fe³⁺}: the species typeset from its device, in the label');
+    profiles(el, rest, { species: ['Fe3+', 'Fe2+', 'Cl-'], xlim: [0.9e-6, 1.2e-6] });
+    assert.match(el.innerHTML, /^<svg/);
+    assert.doesNotMatch(el.innerHTML, /NaN/);
+    for (const name of ['Fe³⁺', 'Fe²⁺', 'Cl⁻']) assert.ok(el.innerHTML.includes(`>${name}</tspan>`), `c_{${name}} in the legend`);
+    for (const band of ['>Pt<', '>stagnant layer (water)<']) assert.ok(el.innerHTML.includes(band), `the region ${band} named over its band`);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete globalThis[k];
+    else globalThis[k] = v;
+  }
+});
 
-// (demos/axon.html runs on 2.0: its theory test is test2/demos-neuro.test.js's)
 
-// (demos/hbt.html runs on 2.0: its theory test is test2/demos-semis.test.js's)
-// (demos/mos.html and demos/saturation.html run on 2.0: their theory tests are in test2/demos-semis.test.js and test2/demos-cells.test.js)
-
-// (the sitemap's test is test2/demos.test.js's)
-
-// (demos/charging-starter.html runs on 2.0: its theory test is test2/demos-cells.test.js's)
-
-// (demos/solar-starter.html runs on 2.0: its theory test is test2/demos-semis.test.js's)
+// The site's sitemap (sitemap.xml, served at marklundeberg.com/driftlet/) lists every demo page.
+test('the sitemap lists every demo page', () => {
+  const map = readFileSync(join(root, 'sitemap.xml'), 'utf8');
+  const listed = [...map.matchAll(/<loc>https:\/\/marklundeberg\.com\/driftlet\/demos\/([^<]*)<\/loc>/g)].map((m) => m[1] || 'index.html');
+  assert.deepEqual(listed.sort(), readdirSync(demos).filter((f) => f.endsWith('.html')).sort());
+});

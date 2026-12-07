@@ -1,4 +1,4 @@
-<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
+<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 # Moving from driftlet 1.x to 2.0
 
 For an agent (or a person) moving a 1.x definition or script to 2.0. The five changes that bite
@@ -16,7 +16,7 @@ those are change 5, so read it even if your script runs.
 runs on 2.0; a number after `// =>` is what that line prints. Each block starts with the setup
 block of its version above it (the device and the imports). A message quoted as
 `CallError: …` is the one 2.0 throws at the 1.x spelling, verbatim up to the `…`. All of it runs in
-test2/api-migration.test.js: the 2.0 blocks against 2.0, the 1.x blocks against 1.26 while it is in
+test/api-migration.test.js: the 2.0 blocks against 2.0, the 1.x blocks against 1.26 while it is in
 the tree, and each quoted message against what 2.0 throws.
 
 **Status words**, in the tables: **2.0.0, not yet** means a 1.x feature planned for the 2.0.0
@@ -228,7 +228,7 @@ on the error beyond each step's own, for a page's animation: 225 steps here, rec
 record time inside a step is read from the step's interpolant (BDF2's quadratic, the current its slope;
 `record.probes` from the state it interpolates) rather than cutting a step to land on it. What that measures: the Fe CV recorded every mV within 1.0e-3
 of the peak of the promised trace, the axon's V_m within 2.5 mV at rtol 1e-3
-(test2/advance-promise-off.test.js); 1.x's pages, read at their own steps, ran within 4.3e-3 of that
+(test/advance-promise-off.test.js); 1.x's pages, read at their own steps, ran within 4.3e-3 of that
 CV's peak.
 
 What the 1.x spellings meet:
@@ -295,7 +295,7 @@ stores. The charge a terminal *passed* during a run, 1.x's `trace.charge`, is
 
 **An insertion host's port voltage.** 2.0 writes a host as a conductor's `inserted` neutral Li⁰
 on a Frumkin lattice, and its port's voltage against the collector is +μ_Li/F, opposite in sign to
-an OCV against Li/Li⁺; 1.x's template read `terminals.wire.V > 3.9` as an OCV (ROADMAP.md, "src2
+an OCV against Li/Li⁺; 1.x's template read `terminals.wire.V > 3.9` as an OCV (ROADMAP.md, "src
 hosts", and docs/internals.md, "Insertion hosts on the slice").
 
 **An insertion host's diffusion.** 1.x's host was an ion and its carrier, each at a constant `D`,
@@ -387,7 +387,7 @@ settled near full (x̄ 0.62 to 0.98), and 2.0's is symmetric about half full.
 | `interfaces[f].rates` (each reaction's net rate, a number) | `interfaces['A\|B'].rates[k]` gives a reaction with `equation`, `rate` and `total`. Read `.rate` for the net rate per area | Coercing the entry throws a `ResultError` pointing to `.rate` |
 | `interfaces[f].gates` | the same | — |
 | `interfaces[f].coverage`, `.bare`, `made.surface` | `interfaces['A\|B'].theta` (each surface species' coverage by its name), `.bare` (θ₀, from the levels, keeping its digits as θ₀ → 0) and `made.surface`, as a port's `theta` and `bare` | — |
-| `interfaces[f].{ made, oneWay, diffuse }` | the same, by the face's name; a diffuse layer's `plane` is the layer's concentration undrawn, and 1.x's `draw` is `electrodes[k].draw` (each reaction's θ, its plane's deficit). A participant the layer gathers (K < 0) is read undrawn, its face showing the plane's level, where 1.x bounded its row, w = −X/√(1 + X²), and put that face's level up to 1 RT under the plane's (steps.html's Fe³⁺ at η = −0.5 V: 25.7 mV in its drawing; against a resolved layer 2.0's face is the plane's to 0.004 RT, test2/gathered-draw.test.js) | — |
+| `interfaces[f].{ made, oneWay, diffuse }` | the same, by the face's name; a diffuse layer's `plane` is the layer's concentration undrawn, and 1.x's `draw` is `electrodes[k].draw` (each reaction's θ, its plane's deficit). A participant the layer gathers (K < 0) is read undrawn, its face showing the plane's level, where 1.x bounded its row, w = −X/√(1 + X²), and put that face's level up to 1 RT under the plane's (steps.html's Fe³⁺ at η = −0.5 V: 25.7 mV in its drawing; against a resolved layer 2.0's face is the plane's to 0.004 RT, test/gathered-draw.test.js) | — |
 | `interfaces[f].{ V, dipole }` | the same where each means something: `V` at a membrane (gates, or one material on both sides), between its outer planes; `dipole` where the face is aligned by one. Elsewhere reading one throws why (a Galvani difference; a metal's `zeroCharge`) | — |
 | `interfaces[f].sheetCharge` | `interfaces['A\|B'].sheetCharge` (C/m²), at a pinned or capacitive face | — |
 | `interfaces[f].links`, `contacts[side].links` | `interfaces['A\|B'].links`, `terminals[side].links`: each species passed, by its link's type | — |
@@ -509,7 +509,7 @@ where a pump saturates: matched to 1.x at 12 mM, it runs 3.69, 20.3 and 125 time
 and 100 mM. Each participant is read at its side of the membrane (beside an analytic diffuse layer,
 at the layer's plane, as the permeabilities are). Beside an electrode's analytic diffuse layer, and
 on a face's or a port's sites, a two-state law is **2.x**. (The blocks aren't run: `dG` is the reader's.
-test2/saturating.test.js runs this pump against Mullins–Noda's pump–leak potential and its static
+test/saturating.test.js runs this pump against Mullins–Noda's pump–leak potential and its static
 head, and a uniporter against the closed form in series with diffusion.)
 
 ### The kit
@@ -546,7 +546,7 @@ head, and a uniporter against the closed form in series with diffusion.)
 
 | 1.x | 2.0 | status |
 |---|---|---|
-| `driftlet/plot`: `bandDiagram(sol)` (with `energy: true`), `levelChart`, `THEME`, `themeColor`, `labelParts` | `bandDiagram(r)` (its options `traces`' and `levelChart`'s, `definition` among them for a copy of a result); `levelChart`, `THEME`, `themeColor`, `labelParts` the same; refusals are `KitError`s. The same SVG as 1.x's on the same device (src2/plot.js; `driftlet/plot` once src2 is src) | in 2.0 |
-| the kit's `live(def, { worker: true })` | the same, and `driftlet/worker` (src2/worker.js until the cutover) beneath it: `await compileInWorker(def)` is a device whose verbs run in a Web Worker, each a promise of the result `compile(def)`'s device returns, to the last bit (a wrong call rejects with the same error); `regrid` and `edit` in the same Worker; states cross both ways (a worker's state is `from` for the page's own `compile(def)` of the definition, and the reverse); its results take every helper (`traces`, `bandDiagram`, `level` at once; `particles`, `polarization` and `check` compile the device on the page's thread, once, and `check` solves there) | in 2.0 |
-| TypeScript declarations (`types/`) | from 2.0's JSDoc (src2/types.js and the public face's): `npm run types2` emits them into `types2/` until the cutover makes them `types/`; the definition, the options, each verb's result and its readouts are named types (`Definition`, `SolveResult`, `AdvanceTrace`, …) exported from `driftlet`, the kit's helpers typed, and test2/types.test.js holds them to real results | in 2.0 |
+| `driftlet/plot`: `bandDiagram(sol)` (with `energy: true`), `levelChart`, `THEME`, `themeColor`, `labelParts` | `bandDiagram(r)` (its options `traces`' and `levelChart`'s, `definition` among them for a copy of a result); `levelChart`, `THEME`, `themeColor`, `labelParts` the same; refusals are `KitError`s. The same SVG as 1.x's on the same device (src/plot.js; `driftlet/plot` once src is src) | in 2.0 |
+| the kit's `live(def, { worker: true })` | the same, and `driftlet/worker` (src/worker.js until the cutover) beneath it: `await compileInWorker(def)` is a device whose verbs run in a Web Worker, each a promise of the result `compile(def)`'s device returns, to the last bit (a wrong call rejects with the same error); `regrid` and `edit` in the same Worker; states cross both ways (a worker's state is `from` for the page's own `compile(def)` of the definition, and the reverse); its results take every helper (`traces`, `bandDiagram`, `level` at once; `particles`, `polarization` and `check` compile the device on the page's thread, once, and `check` solves there) | in 2.0 |
+| TypeScript declarations (`types/`) | from 2.0's JSDoc (src/types.js and the public face's): `npm run types` emits them into `types/` until the cutover makes them `types/`; the definition, the options, each verb's result and its readouts are named types (`Definition`, `SolveResult`, `AdvanceTrace`, …) exported from `driftlet`, the kit's helpers typed, and test/types.test.js holds them to real results | in 2.0 |
 | a saved state | a state from another driftlet version is refused: it is another model | states don't cross versions |

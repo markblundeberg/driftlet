@@ -1,21 +1,41 @@
-// Liquid-junction potentials from formulas, for driftlet/kit: the diffusion potential φ_R − φ_L
-// between two neutral solutions, as the classical theories give it. A device simulates the actual
-// junction (steady between two baths, it is Planck's; stepping from a sharp boundary, a free
-// diffusion junction); these are for comparison, and for quick estimates.
-
-import { DeviceError, checkOptions } from './errors.js';
+// Liquid-junction potentials from formulas, for the kit (1.x's src/junction.js, its refusals a
+// KitError).
+//
+// CONTRACT
+//
+// henderson(left, right, ions, { T = 298.15 }) and planck(left, right, ions, { T = 298.15, steps =
+// 4000 }) → φ_R − φ_L (V), the diffusion potential between two neutral solutions as the classical
+// theories give it (a device simulates the actual junction: steady between two baths it is Planck's,
+// stepped from a sharp boundary a free-diffusion junction; these are for comparison and quick
+// estimates). left and right map ion names to mol/m³ (an ion one side lacks is 0 there); ions maps
+// each name to at least { z, D (m²/s) } (the kit's IONS is such a table). A neutral solute (z = 0)
+// is dropped: it carries no current and feels no field. Each solution must be neutral (Σ z·c to
+// 1e-9 of Σ|z·c|) and hold an ion; T > 0. Henderson's: the two solutions mixed in one proportion at
+// every point, exact for a single binary salt, its equal-conductivity limit −V_T Σ z D Δc / g
+// continuous with the formula beside it. Planck's: the steady state of constrained diffusion, a
+// zone held between the two, neutral, carrying no current: shot across by RK4 from the dilute side,
+// the fluxes found by Newton, the steps even in ln Σz²c; resolved when half the steps give the same
+// potential to 1 µV, else it throws, naming steps. Every refusal is a KitError.
 import { FARADAY, GAS_CONSTANT } from './constants.js';
-import { solveDense } from './dense.js';
+import { solveDense } from './kernels/dense.js';
+import { KitError, options } from './kit-error.js';
 
 const fail = (message) => {
-  throw new DeviceError(message);
+  throw new KitError(message);
 };
 
 // The ions both solutions name, with their charge and diffusivity, and both concentrations. A
 // neutral solute carries no current and feels no field, so it has no part in the potential: it's
 // dropped. (Kept, listed last in planck's, its concentration was the one neutrality fixes, and the
 // shooting "did not converge"; Astra's fifth pass.)
+// (its arguments' shapes first: called with one missing, henderson() threw a raw TypeError from
+// Object.keys, front-docs' finding 4, and a cold agent probed its signature through them)
+const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const shown = (v) => (v === undefined ? 'undefined' : Array.isArray(v) ? 'an array' : typeof v === 'object' ? JSON.stringify(v) : `${typeof v} ${String(v)}`);
 function prepare(left, right, ions, what, T) {
+  const form = `${what}(left, right, ions, { T })`;
+  for (const [name, v] of [['left', left], ['right', right]]) if (!isMap(v)) fail(`${form}: ${name} is a solution's composition, { ion: mol/m³ } (an ion it lacks is 0, or left out); got ${shown(v)}`);
+  if (!isMap(ions)) fail(`${form}: ions is a table of each ion's { z, D (m²/s) }, the kit's IONS for the common ones; got ${shown(ions)}`);
   if (!(T > 0 && T < Infinity)) fail(`${what}: T is the temperature in K, a positive number; got ${T}`);
   const names = [...new Set([...Object.keys(left), ...Object.keys(right)])];
   return names.flatMap((name) => {
@@ -42,13 +62,16 @@ function holds(list, what) {
  * Henderson's liquid-junction potential, φ_R − φ_L (V): the junction taken to be the two solutions
  * mixed in one proportion at every point (every ion's mixing fraction the same curve). Exact for a single binary salt, a close estimate otherwise (it's what
  * JPCalc and most electrophysiology corrections use).
+ * @overload
  * @param {Record<string, number>} left mol/m³ by ion
  * @param {Record<string, number>} right mol/m³ by ion
  * @param {Record<string, { z: number, D: number }>} ions charge and diffusivity (m²/s), e.g. IONS
  * @param {{ T?: number }} [opts] K (default 298.15)
+ * @returns {number}
  */
+/** @param {any} left @param {any} right @param {any} ions @param {any} [opts] */
 export function henderson(left, right, ions, { T = 298.15 } = {}) {
-  checkOptions('henderson', arguments[3], ['T']);
+  options('henderson', arguments[3], ['T']);
   const list = prepare(left, right, ions, 'henderson', T);
   neutral(list, 'cL', 'henderson');
   neutral(list, 'cR', 'henderson');
@@ -72,14 +95,17 @@ export function henderson(left, right, ions, { T = 298.15 } = {}) {
  * a junction zone held between the two solutions, electroneutral, carrying no current. Solved by
  * shooting on the Nernst–Planck equations across it (its length drops out). Exact for that
  * junction; equal to Henderson's for a single binary salt.
+ * @overload
  * @param {Record<string, number>} left mol/m³ by ion
  * @param {Record<string, number>} right mol/m³ by ion
  * @param {Record<string, { z: number, D: number }>} ions charge and diffusivity (m²/s), e.g. IONS
  * @param {{ T?: number, steps?: number }} [opts] K (default 298.15); RK4 steps across (default 4000,
  *   graded toward the dilute side; with half as many the answer must agree to 1 µV, or it throws)
+ * @returns {number}
  */
+/** @param {any} left @param {any} right @param {any} ions @param {any} [opts] */
 export function planck(left, right, ions, { T = 298.15, steps = 4000 } = {}) {
-  checkOptions('planck', arguments[3], ['T', 'steps']);
+  options('planck', arguments[3], ['T', 'steps']);
   if (!(Number.isInteger(steps) && steps >= 1)) fail(`planck: steps is the number of integration steps across the junction, a whole number ≥ 1; got ${steps}`);
   const list = prepare(left, right, ions, 'planck', T);
   neutral(list, 'cL', 'planck');

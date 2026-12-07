@@ -6,7 +6,7 @@
 //   do: `C_ox`, `c_{Zn²⁺}`.
 
 // (Its own copy of driftlet/plot's labelParts, the same in 1.x and 2.0, so that this file loads
-// neither: a page loads one driftlet, its own. test2/demos.test.js holds the copy to both.)
+// neither: a page loads one driftlet, its own. test/demos.test.js holds the copy to both.)
 export function labelParts(label) {
   const out = [];
   const re = /_(?:\{([^}]*)\}|([\p{L}\p{N}⁺⁻]+))/gu;

@@ -1,4 +1,4 @@
-// Complete Fermi–Dirac integrals of order 1/2 and −1/2, normalised so that 𝓕_j(x) → e^x as
+// (Copied from 1.26.0's src/fermi.js, with fermiHalfInverse added.) Complete Fermi–Dirac integrals of order 1/2 and −1/2, normalised so that 𝓕_j(x) → e^x as
 // x → −∞:
 //   𝓕_j(x) = (1/Γ(j+1)) ∫₀^∞ t^j / (1 + e^{t−x}) dt,   d𝓕_j/dx = 𝓕_{j−1}.
 // Relative accuracy ~1e-14 everywhere:
@@ -106,3 +106,17 @@ export const fermiHalf = (x) => fermi(0.5, x);
 export const fermiMinusHalf = (x) => fermi(-0.5, x);
 /** Reference quadrature, for tests. */
 export const fermiQuadrature = quadrature;
+
+// 𝓕_{1/2}^{−1}(y), y > 0: Newton on ln 𝓕_{1/2}(x) = ln y (its slope 𝓕_{−1/2}/𝓕_{1/2} ∈ (0, 1]), from
+// ln y below y = 1 and the degenerate limit (3√π y/4)^{2/3} above, to the last bit.
+export function fermiHalfInverse(y) {
+  if (!(y > 0)) return y === 0 ? -Infinity : NaN;
+  const ly = Math.log(y);
+  let x = y < 1 ? ly : Math.max(ly, powr((3 * SQRT_PI * y) / 4, 2 / 3));
+  for (let k = 0; k < 100; k++) {
+    const f = fermiHalf(x), dx = (Math.log(f) - ly) / (fermiMinusHalf(x) / f);
+    x -= dx;
+    if (Math.abs(dx) <= 4 * Number.EPSILON * Math.max(1, Math.abs(x))) break;
+  }
+  return x;
+}

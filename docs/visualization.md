@@ -1,4 +1,4 @@
-<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
+<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 # Reading level diagrams
 
 driftlet draws its results as level diagrams: voltages against position, on one axis, for the

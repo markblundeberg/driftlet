@@ -1,10 +1,10 @@
 // The differential oracle's adapter for this tree (tools/oracle/README.md, "Adapter"): it builds
-// src2 models for the 1.x scenarios in the 2.0 slice's subset (src2/definition.js) and refuses the
+// src models for the 1.x scenarios in the 2.0 slice's subset (src/definition.js) and refuses the
 // rest, constructor or call, with the reason. It never imports src/.
 //
 // create(definition) compiles the definition (a refusal throws, naming the field). call(device,
 // kind, args) runs:
-//   solve()     a steady solve at the device's drive (src2/steady.js solve: warm from its last
+//   solve()     a steady solve at the device's drive (src/steady.js solve: warm from its last
 //               state where it has one, cold otherwise); data.state as the default adapter's, in
 //               1.x's units and node layout;
 //   solution()  the readout of the device's state (its cold start, before any solve);
@@ -18,7 +18,7 @@
 //               the previously accepted sample. Time budgets, traces and regrid carry are
 //               outside this adapter's transient subset.
 //   impedance(f, { terminal = 'right' }) as 1.x's: the steady state solved again (from the device's
-//               state, as solve()), then src2/impedance.js at ω = 2πf, Z in Ω·m² with current
+//               state, as solve()), then src/impedance.js at ω = 2πf, Z in Ω·m² with current
 //               into the device, impedanceError each frequency's round-off (relative; its solve and
 //               readings alone, not the grid's error, so not 1.x's relError); a refused
 //               frequency refuses the call, which leaves the device as it was, and a measured
@@ -31,15 +31,15 @@
 // ("not run"), so no later call compares two different devices.
 // Every result carries context { temperature, currentArea: 1 } (planar only) and the checks the
 // self-check reads, including the accepted step's length on a transient.
-import { compile } from './src2/compile.js';
-import { solve } from './src2/steady.js';
-import { advance } from './src2/advance.js';
-import { impedance } from './src2/impedance.js';
-import { stability } from './src2/stability.js';
-import { coldStart } from './src2/start.js';
-import { solution } from './src2/readout.js';
-import { magnitude } from './src2/assemble.js';
-import { FARADAY } from './src2/constants.js';
+import { compile } from './src/compile.js';
+import { solve } from './src/steady.js';
+import { advance } from './src/advance.js';
+import { impedance } from './src/impedance.js';
+import { stability } from './src/stability.js';
+import { coldStart } from './src/start.js';
+import { solution } from './src/readout.js';
+import { magnitude } from './src/assemble.js';
+import { FARADAY } from './src/constants.js';
 
 const WHOLE = Symbol.for('driftlet.whole');
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !ArrayBuffer.isView(v);
@@ -149,7 +149,7 @@ function readout(device, state, steady, transient = false, done) {
     x: sol.x, region: sol.region, phi: sol.phi, mu: sol.mu, time: state.time ?? device.time, steady,
     ...(done !== undefined && { done }),
     terminalVoltage: V.right - V.left, charge,
-    // (1.x's shape: each terminal's V and current; src2's terminal charge is not a 1.x readout)
+    // (1.x's shape: each terminal's V and current; src's terminal charge is not a 1.x readout)
     terminals: Object.fromEntries(Object.entries(sol.terminals).map(([k, t]) => [k, { V: t.V, current: t.current }])),
   };
   data.conservation = conservation(device, sol);
@@ -343,7 +343,7 @@ const CHANGES = new Set(['step', 'advance', 'set']);
 export function call(device, kind, args) {
   if (device.behind) return refused(`not run: ${device.behind}`);
   const result = run(device, kind, args);
-  if (result.status === 'refused' && CHANGES.has(kind) && /2\.0 slice|src2 error/.test(result.message)) {
+  if (result.status === 'refused' && CHANGES.has(kind) && /2\.0 slice|src error/.test(result.message)) {
     device.behind = `an earlier ${kind}() was refused (${result.message})`;
   }
   return result;
@@ -367,8 +367,8 @@ function run(device, kind, args) {
     if (kind === 'stability') return doStability(device, args);
     return refused(`${kind}(): not in the 2.0 slice`);
   } catch (error) {
-    // a definition or start the slice can't take is a refusal; anything else is src2's own fault,
+    // a definition or start the slice can't take is a refusal; anything else is src's own fault,
     // marked so the comparison shows it rather than a replay worker dying on it
-    return refused(`${EXPECTED.has(error.name) ? '' : `src2 error (${error.name}): `}${kind}: ${error.message}`);
+    return refused(`${EXPECTED.has(error.name) ? '' : `src error (${error.name}): `}${kind}: ${error.message}`);
   }
 }

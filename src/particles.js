@@ -1,31 +1,102 @@
-// Particles: a solution drawn as dots, each a fixed amount of one species, hopping between the
-// cells of a display lattice. The hops' one-way rates are set from the solution so that, on
-// average, the dots' density is its concentration and their net crossing rate is its flux: the
-// dots are a stochastic sample of the drift–diffusion solution, not a separate model. Dots are
-// made and unmade where the flux diverges (reactions, generation, ports), and they enter and
-// leave through the contacts and any metal.
+// particles(r, opts): a result drawn as dots, for the kit (1.x's src/particles.js on a 2.0 result).
+// Each dot is a fixed amount of one species, hopping between the cells of a display lattice. The
+// hops' one-way rates are set from the result so that, on average, the dots' density is its
+// concentration and their net crossing rate is its flux: the dots are a stochastic sample of the
+// drift–diffusion solution, not a separate model. Dots are made and unmade by the reactions (each at
+// its one-way rates) and wherever else the flux diverges (light, a port's links), and they enter and
+// leave through the contacts and the faces their species cross.
 //
-// Across each cell boundary, the one-way fluxes F⁺ (toward +x) and F⁻ are set by two numbers:
-// their difference, the solution's net flux J there, and their product, F⁺F⁻ = F₀², the
-// boundary's exchange. In equilibrium F⁺ = F⁻ = F₀, detailed balance, so the dots settle into
-// the concentration profile whatever F₀ is; F₀ sets only how fast they jitter. Between cells it's
-// Scharfetter–Gummel's (whose one-way fluxes over a uniform field have F⁺F⁻ fixed by the drift
-// across the boundary): F₀ = (D/h)√(c_K c_K+1)·(d/2)/sinh(d/2), d the step in ψ = μ̄/RT − ln c,
-// which gives a dot in a flat potential the diffusivity D. Across a face that a species crosses
-// by permeability, the one-way fluxes are the face's own (Ussing's unidirectional fluxes), so the
-// dots crossing each way are counted as a tracer experiment would count them.
+// CONTRACT
 //
-// Where a species is dense, dots would crowd: a cell that would hold more than `cap` of them is
-// drawn as a sea instead (its concentration, shaded), which holds no dots but exchanges them with
-// its neighbours as a contact's reservoir does: a dot hopping in is absorbed, and dots come out at
-// the one-way rate. Crossings between two seas through a face (an ion through a membrane between
-// two baths) are events, at the same rates. So a junction shows its majority carriers as seas
-// and its minority carriers as dots, each one injected, drifting, diffusing and recombining.
-
+// - r is a 2.0 result with a state (a solve's, an advance's, a branch's), the one its call returned:
+//   a copy no longer knows its device, whose D (per node, a graded region's at the node), T and
+//   reactions' channels the dots need, and is refused, as is a device off a plane (its fluxes are
+//   totals through a cross-section, its amounts per area) and a species in a Maxwell–Stefan
+//   mixture (no one D). 1.x's particles(sol) took a solution; the options are 1.x's.
+// - Across each cell boundary, the one-way fluxes F⁺ (toward +x) and F⁻ are set by their difference,
+//   the result's net flux J there, and their product, F⁺F⁻ = F₀², the boundary's exchange. In
+//   equilibrium F⁺ = F⁻ = F₀, detailed balance, so the dots settle into the concentration profile
+//   whatever F₀ is; F₀ sets only how fast they jitter. Between cells it's Scharfetter–Gummel's:
+//   F₀ = (D/h)√(c_K c_K+1)·(d/2)/sinh(d/2), d the step in ψ = μ̄/RT − ln c, which gives a dot in a flat
+//   potential the diffusivity D. Across a face a species crosses by permeability, the one-way fluxes
+//   are the face's own (r.interfaces[name].oneWay, Ussing's), so the dots crossing each way are
+//   counted as a tracer experiment would count them. A face the species doesn't pass is closed to it
+//   (a metal's face: nothing crosses it but by a reaction).
+// - Each reaction, bulk, at a face or at a port, makes and unmakes its participants' dots at its
+//   one-way rates, read from its compiled channel by detailed balance: F⁺ − F⁻ = r (its rate) and
+//   F⁺/F⁻ = e^a (its affinity), so in equilibrium both go on, in balance (∂r/∂a each at a = 0, the
+//   exchange rate). Exact for a single step (mass action, Butler–Volmer, Marcus–Hush–Chidsey); for
+//   a composite law (SRH's two captures, a rate drawn across a diffuse layer) the step's effective
+//   pair. Whatever else the fluxes don't account for, ∂N/∂t − (J_in − J_out) less the reactions'
+//   net, is made or unmade in the cell (a light, a port's links), with ∂N/∂t from the last result
+//   given if time has passed since.
+// - Where a species is dense, dots would crowd: a cell that would hold more than `cap` of them is
+//   drawn as a sea instead (its concentration, shaded), which holds no dots but exchanges them with
+//   its neighbours as a contact's reservoir does. So a junction shows its majority carriers as seas
+//   and its minority carriers as dots, each one injected, drifting, diffusing and recombining.
 import { GAS_CONSTANT } from './constants.js';
-import { checkOptions } from './errors.js';
+import { ownerOf } from './api.js';
+import { stateModel } from './carry.js';
+import { affine } from './assemble.js';
+import { gradedAt } from './definition.js';
+import { need, isObj, options } from './kit-error.js';
 
-const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const ONE_X = "particles takes a result in 2.0: particles(r, opts), r = dev.solve(…) (or an advance's, a branch's; 1.x took a solution)";
+
+// The result as the dots read it, 1.x's solution's fields: x, region, c, mu, D (per node), flux (per
+// segment, toward +x), T, time; each face's links and one-way fluxes, by the face's index (its left
+// region's); each contact's links and flux toward +x; and the reactions' one-way rates of making and
+// unmaking each species at each node (mol/(m²·s), through the cross-section).
+function view(r, what) {
+  need(!(isObj(r) && typeof r.solve === 'function' && r.kind === undefined), ONE_X);
+  need(isObj(r) && typeof r.kind === 'string', `${what} takes a result (r = dev.solve(…), or an advance's, a branch's)`);
+  need(r.ok, `${what}: the ${r.kind} failed, so it has no state to draw: ${r.reason}`);
+  const owner = ownerOf(r);
+  need(owner, `${what}: this ${r.kind} result is a copy (spread, cloned or posted), which no longer knows its device: pass the result the call returned`);
+  const state = r.state, model = stateModel(owner.model, state) ?? owner.model, { spec, layout: L } = model, { grid, species } = spec;
+  need(spec.geometry.type === 'planar', `${what}: a planar device's result, not a ${spec.geometry.type} one (its fluxes are totals through a cross-section, the dots' amounts per area)`);
+  const nn = grid.nNodes;
+  const D = Object.fromEntries(species.map((sp, i) => [sp.name, Float64Array.from({ length: nn }, (_, g) => {
+    const reg = spec.regions[grid.nodeRegion[g]], mat = spec.materials[reg.material];
+    if (mat.conductor || !mat.present?.[i]) return NaN;
+    return mat.ms ? NaN : gradedAt(mat, reg, grid.x[g]).D[i];
+  })]));
+  const interfaces = spec.faces.map((fc) => ({ links: r.interfaces[fc.name]?.links ?? {}, oneWay: r.interfaces[fc.name]?.oneWay ?? {} }));
+  const contacts = {};
+  for (const side of ['left', 'right']) {
+    const t = r.terminals[side];
+    contacts[side] = { links: t?.links ?? {}, flux: Object.fromEntries(Object.entries(t?.supply ?? {}).map(([nm, v]) => [nm, side === 'left' ? v : -v])) };
+  }
+  // each reaction's one-way rates at each node, by detailed balance from its rate and affinity
+  const made = Object.fromEntries(species.map((sp) => [sp.name, new Float64Array(nn)]));
+  const unmade = Object.fromEntries(species.map((sp) => [sp.name, new Float64Array(nn)]));
+  const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {}), acc = new Float64Array(2);
+  for (const ch of L.channels) {
+    if (!/^(rx|bv|pbv)\d+@/.test(ch.id) || !ch.law || !ch.affinity) continue;
+    const x = ch.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), slope = new Float64Array(x.length);
+    const k = ch.affinity.input, a = x[k] * ch.affinity.sign, rate = ch.law.value(ch.params, x, slope) * ch.scale;
+    // (F⁺ = r/(1 − e^{−a}), F⁻ = F⁺ − r; near a = 0, ∂r/∂a)
+    const fwd = Math.abs(a) > 1e-8 ? rate / -Math.expm1(-a) : slope[k] * ch.affinity.sign * ch.scale, bwd = fwd - rate;
+    if (!(fwd >= 0 && bwd >= 0)) continue; // (a law with no one-way pair: its net is left to the cell's balance)
+    for (const e of ch.ends) {
+      const p = levelAt(L, e.row);
+      if (!p || p.species >= species.length || !(e.stoich !== 0)) continue;
+      const nm = species[p.species].name;
+      made[nm][p.node] += e.stoich > 0 ? e.stoich * fwd : -e.stoich * bwd;
+      unmade[nm][p.node] += e.stoich > 0 ? e.stoich * bwd : -e.stoich * fwd;
+    }
+  }
+  return {
+    x: r.x, region: r.region, regions: spec.regions, species, c: r.c, mu: r.mu, D, flux: r.flux, T: model.RT / GAS_CONSTANT, time: r.time ?? 0,
+    interfaces, contacts, made, unmade,
+  };
+}
+// a row's level: { node, species } of a solved level's row or a held one's readback (readout.js's)
+function levelAt(L, row) {
+  if (row < L.n) return L.kind[row] === 'level' && L.species[row] >= 0 ? { node: L.node[row], species: L.species[row] } : null;
+  const rb = L.readbacks[row - L.n];
+  return rb.kind === 'supply' && rb.species >= 0 ? { node: rb.node, species: rb.species } : null;
+}
 
 // (d/2)/sinh(d/2) = √(B(d)B(−d)).
 const shape = (d) => {
@@ -35,6 +106,20 @@ const shape = (d) => {
   return a / Math.sinh(a);
 };
 
+/**
+ * A swarm of dots: the cells (x0, x1 in m, each one's region), the species drawn, each one's weight
+ * (mol/m² per dot), where each is a sea (per cell, 1), the dots, the last step's events (a dot in
+ * from or out to a sea, contact or metal, made, unmade, or crossing a face between seas; dir ±1 for a
+ * crossing's direction), the dots crossed at each boundary (toward +x, −x) since you last zeroed them,
+ * and its clock (s). step(dt) moves it on; update(r) gives it a new result; expected(species) the
+ * mean dots per cell. step and update return the swarm.
+ * @typedef {{ cells: { x0: number, x1: number, region: number }[], species: string[], weight: Record<string, number>, sea: Record<string, Uint8Array>,
+ *   dots: { species: string, cell: number, x: number }[], events: { species: string, kind: 'in' | 'out' | 'made' | 'unmade' | 'cross', x: number, dir?: number }[],
+ *   crossed: Record<string, { up: Float64Array, down: Float64Array }>, time: number,
+ *   step: (dt: number, opts?: { maxHops?: number }) => Swarm, update: (r: import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult, opts?: { resample?: boolean }) => Swarm,
+ *   expected: (species: string) => Float64Array }} Swarm
+ */
+
 // What lies to one side of a cell boundary, for a species.
 const NONE = 0, DOT = 1, OUTSIDE = 2; // nothing (closed); a cell of dots; a sea, a contact's reservoir or a metal
 
@@ -42,26 +127,34 @@ const NONE = 0, DOT = 1, OUTSIDE = 2; // nothing (closed); a cell of dots; a sea
  * A swarm of dots sampling a solution's concentrations and fluxes. Amounts are per area (a planar
  * device's). `step(dt)` moves them on in the device's time, at the rates of the solution last
  * given; `update(sol)` gives a new one.
- * @param {object} sol a solution (from solve(), advance(), live(), …)
+ * @param {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult} r a result a device's call returned (it must know its device)
  * @param {object} [opts]
  * @param {string[]} [opts.species] which species (default: every species with a concentration)
  * @param {number} [opts.dots] about how many dots per species (default 200), for the default weight
- * @param {number|object} [opts.weight] amount per dot, mol/m²: one number for every species (so
+ * @param {number | Record<string, number>} [opts.weight] amount per dot, mol/m²: one number for every species (so
  *   their dots compare), or { name: weight }; default, each species' total over `dots`
  * @param {number} [opts.cap] the most dots a cell of the asked-for width holds on average before
  *   it's a sea (a density: a wider cell holds more; default ∞)
  * @param {number} [opts.cells] about how many cells across the device (default 120)
  * @param {() => number} [opts.random] a uniform random source in [0, 1) (default Math.random)
+ * @returns {Swarm}
  */
-export function particles(sol, { species, dots = 200, weight, cap = Infinity, cells = 120, random = Math.random } = {}) {
-  checkOptions('particles', arguments[1], ['species', 'dots', 'weight', 'cap', 'cells', 'random']);
-  // (amounts per area, against fluxes that off a plane are per device: planar only)
-  if (sol.geometry !== undefined && sol.geometry !== 'planar') throw new RangeError(`particles: a planar device's solution, not a ${sol.geometry} one`);
+export function particles(r, opts) {
+  options('particles', opts, ['species', 'dots', 'weight', 'cap', 'cells', 'random']);
+  const { species, dots = 200, weight, cap = Infinity, cells = 120, random = Math.random } = opts ?? {};
+  let sol = view(r, 'particles');
   const names = species ?? sol.species.map((s) => s.name).filter((nm) => sol.c[nm].some((v) => v > 0));
-  for (const nm of names) if (!sol.c[nm]) throw new RangeError(`particles: no species ${JSON.stringify(nm)} in the solution`);
-  if (!(dots > 0 && Number.isFinite(dots))) throw new RangeError(`particles: dots must be a positive number, got ${dots}`);
-  if (!(cells >= 1 && Number.isFinite(cells))) throw new RangeError(`particles: cells must be a number from 1 up, got ${cells}`);
-  if (!(cap >= 0)) throw new RangeError(`particles: cap must be a number from 0 up, got ${cap}`);
+  need(Array.isArray(names) && names.length > 0, `particles: species is a list of the device's species' names, got ${JSON.stringify(species)}`);
+  for (const nm of names) need(sol.c[nm], `particles: no species ${JSON.stringify(nm)} in the result (the device's: ${sol.species.map((s) => s.name).join(', ')})`);
+  // (a species in a Maxwell–Stefan mixture moves by its Đ with the others: no one D)
+  for (const nm of names) {
+    const g = sol.c[nm].findIndex((v, k) => v >= 0 && !Number.isFinite(sol.D[nm][k]));
+    need(g < 0, `particles: '${nm}' in region '${sol.regions[sol.region[g]]?.name}' moves in a Maxwell–Stefan mixture (no one D), which particles doesn't draw`);
+  }
+  need(dots > 0 && Number.isFinite(dots), `particles: dots must be a positive number, got ${dots}`);
+  need(cells >= 1 && Number.isFinite(cells), `particles: cells must be a number from 1 up, got ${cells}`);
+  need(cap >= 0, `particles: cap must be a number from 0 up, got ${cap}`);
+  need(typeof random === 'function', 'particles: random is a uniform random source in [0, 1), a function');
   const MAX = 1e6; // the most dots a swarm will draw
 
   // The lattice: each region's nodes grouped into runs of node boxes about L/cells wide, so a
@@ -201,23 +294,17 @@ export function particles(sol, { species, dots = 200, weight, cap = Infinity, ce
         pair(k, net, (2 * D[g] * Math.max(c[g], 0)) / cl.h);
       }
     }
-    // Made and unmade in each cell (mol/(m²·s)): by the bulk reactions' one-way rates (so in
-    // equilibrium, generation and recombination both go on, in balance), and whatever else the
-    // fluxes don't account for, ∂N/∂t − (J_in − J_out) less the reactions' net (ports, face
-    // reactions), with ∂N/∂t from the last solution if time has passed since.
+    // Made and unmade in each cell (mol/(m²·s)): by the reactions' one-way rates (view: so in
+    // equilibrium both go on, in balance), and whatever else the fluxes don't account for,
+    // ∂N/∂t − (J_in − J_out) less the reactions' net (a light, a port's links), with ∂N/∂t from the
+    // last result if time has passed since.
     const made = new Float64Array(nc), unmade = new Float64Array(nc);
-    for (const rx of sol.bulkReactions ?? []) {
-      const nu = rx.nu?.[nm];
-      if (!nu) continue;
-      lattice.forEach((cl, K) => {
-        for (let g = cl.a; g <= cl.b; g++) {
-          if (!(rx.forward[g] >= 0)) continue;
-          const fwd = rx.forward[g] * box[g], bwd = (rx.forward[g] - rx.rate[g]) * box[g];
-          made[K] += nu > 0 ? nu * fwd : -nu * bwd;
-          unmade[K] += nu > 0 ? nu * bwd : -nu * fwd;
-        }
-      });
-    }
+    lattice.forEach((cl, K) => {
+      for (let g = cl.a; g <= cl.b; g++) {
+        made[K] += sol.made[nm][g];
+        unmade[K] += sol.unmade[nm][g];
+      }
+    });
     const dt = prev && sol.time > prev.time ? sol.time - prev.time : Infinity;
     for (let K = 0; K < nc; K++) {
       if (!on[K]) continue;
@@ -239,14 +326,18 @@ export function particles(sol, { species, dots = 200, weight, cap = Infinity, ce
    * Poisson sample of the other, moving as few dots as can be. A solution on another grid (a
    * resized device) redraws the lattice, and the dots are placed afresh.
    */
-  function update(next, { resample = false } = {}) {
-    if (!next?.x || !next.c) throw new TypeError('particles: update takes a solution');
-    for (const nm of names) if (!next.c[nm]) throw new RangeError(`particles: the new solution has no species ${JSON.stringify(nm)}`);
-    sol = next;
+  function update(next, opts) {
+    options('particles: update', opts, ['resample']);
+    const v = view(next, 'particles: update');
+    for (const nm of names) need(v.c[nm], `particles: update: the new result has no species ${JSON.stringify(nm)}`);
+    return apply(v, opts?.resample === true);
+  }
+  function apply(v, resample) {
+    sol = v;
     if (!sameGrid(sol)) draw(sol); // (a resized device: the dots placed afresh)
     let total = 0;
     for (const nm of names) total += amounts(sol, nm).reduce((a, n, K) => a + (dense(n / swarm.weight[nm], K) ? 0 : n), 0) / swarm.weight[nm];
-    if (total > MAX) throw new RangeError(`particles: this would draw ${total.toPrecision(2)} dots; give a larger weight, or a cap (dense cells as seas)`);
+    need(!(total > MAX), `particles: this would draw ${total.toPrecision(2)} dots; give a larger weight, or a cap (dense cells as seas)`);
     for (const nm of names) {
       const was = S[nm];
       S[nm] = fields(sol, nm, was);
@@ -270,7 +361,7 @@ export function particles(sol, { species, dots = 200, weight, cap = Infinity, ce
 
   /** The dots expected in each cell for a species, at the solution's concentrations. */
   function expected(nm) {
-    if (!S[nm]) throw new RangeError(`particles: no species ${JSON.stringify(nm)} in this swarm (${names.join(', ')})`);
+    need(S[nm], `particles: no species ${JSON.stringify(nm)} in this swarm (${names.join(', ')})`);
     return Float64Array.from(S[nm].N, (n) => n / swarm.weight[nm]);
   }
 
@@ -309,7 +400,7 @@ export function particles(sol, { species, dots = 200, weight, cap = Infinity, ce
   function step(dt, { maxHops = 200 } = {}) {
     // (A first frame or a clock stepping back, NaN or negative, moves nothing.)
     swarm.events = [];
-    if (dt === Infinity) throw new RangeError('particles: step(dt) takes a finite time (s), got Infinity');
+    need(dt !== Infinity, 'particles: step(dt) takes a finite time (s), got Infinity');
     if (!(dt > 0)) return swarm;
     const fast = {}, saved = {};
     for (const nm of names) {
@@ -412,9 +503,9 @@ export function particles(sol, { species, dots = 200, weight, cap = Infinity, ce
   draw(sol);
   for (const nm of names) {
     const total = amounts(sol, nm).reduce((a, b) => a + b, 0);
-    const w = typeof weight === 'number' ? weight : isObject(weight) && weight[nm] !== undefined ? weight[nm] : total / dots;
-    if (!(w > 0 && Number.isFinite(w))) throw new RangeError(`particles: the weight of ${nm} (mol/m² per dot) must be a positive number, got ${w}` + (total > 0 ? '' : ' (it has nothing to draw)'));
+    const w = typeof weight === 'number' ? weight : isObj(weight) && weight[nm] !== undefined ? weight[nm] : total / dots;
+    need(w > 0 && Number.isFinite(w), `particles: the weight of ${nm} (mol/m² per dot) must be a positive number, got ${w}` + (total > 0 ? '' : ' (it has nothing to draw)'));
     swarm.weight[nm] = w;
   }
-  return update(sol);
+  return apply(sol, false);
 }

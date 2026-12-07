@@ -1,4 +1,4 @@
-<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
+<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 # Band alignment from vacuum levels
 
 driftlet never decides how levels line up across an interface. Each interface's alignment is

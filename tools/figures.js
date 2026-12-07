@@ -2,7 +2,7 @@
 // and the level diagram it draws (its one call of bandDiagram() or levelChart()) is the picture
 // at docs/figures/NAME.svg. test/docs.test.js redraws each and holds the file to it, so a figure
 // can't drift from the code beside it. A block runs against its page's tree (tools/trees.js: a page
-// marked 2.0 against src2/ until the cutover), and test2/docs.test.js holds those.
+// marked 2.0 against src/ until the cutover), and test/docs.test.js holds those.
 //
 //   npm run figures       (writes docs/figures/; then look at what changed before committing)
 

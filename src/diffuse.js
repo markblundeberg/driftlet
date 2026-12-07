@@ -1,64 +1,51 @@
-// A diffuse (Gouy–Chapman) layer treated analytically: the ions' Boltzmann layer beside a face,
-// between the face's plane of closest approach and a strictly neutral bulk, held as one number
-// per face side instead of on the grid.
+// A diffuse (Gouy–Chapman) layer as an isotherm (Wave 2B, a0-face-design §1–§2): the Boltzmann layer
+// of an electroneutral (ε = 0) bulk beside a face's outermost plane, held as its surface excesses
+// and its charge, functions of the layer's drop and the edge node's bulk composition. 1.x's
+// src/diffuse.js (its dilute case), for src's laws.
 //
 // CONTRACT
 //
-// diffuseLayer(c, z, n, s, kappaUnits, out, lattice, draw) is a pure function of its arguments.
-//   c (mol/m³): the bulk concentrations beside the layer, n of them (species absent there at 0);
-//   z: their charges; s = F ψ/RT, the diffuse drop ψ = φ(plane) − φ(bulk) in thermal units;
-//   kappaUnits = { A: √(ε RT/2)/F (mol/m² per √(mol/m³)), B: √(2 ε RT) (C/m² per √(mol/m³)) },
-//   ε the layer's permittivity (F/m); lattice null (dilute ions) or { cMax, on }, the bulk's lattice
-//   statistics (src/statistics.js), on[i] = 1 for the species on its sites (every charged one);
-//   draw null, or draw[i] = 1 for the species whose transport across the layer is wanted (K below).
-// Dilute, c_i(s) = c_i e^{−z_i s}; crowded (Bikerman: the same sites as the bulk's lattice), divided
-// by D(s) = 1 + Σ_on θ_j (e^{−z_j s} − 1), θ_j = c_j/cMax, and the first integral is then
-// G(s) = cMax ln D + s Σ c_j z_j, its neutral species displaced from the plane (an excess < 0).
-// It writes into out (a scratch object it fills: { q, dqds, dqdc[n], gam[n], dgds[n], dgdc[n×n],
-// K[n], dKds[n], dKdc[n×n], D, dDds, dDdc[n] }: D(s) and its derivatives, 1 and 0 for a dilute layer):
-//   q    the layer's charge per area (C/m²), −B s √R(s), R = G/t²; dilute, R(t) = Σ_j c_j z_j² ρ(z_j t),
-//        ρ(x) = (e^{−x} − 1 + x)/x², so R(t) t² = Σ c_j (e^{−z_j t} − 1 + z_j t), the first
-//        integral of Poisson–Boltzmann (exact where the bulk is neutral, F Σ z c + ρ_fixed = 0,
-//        with any fixed charge uniform through the layer as in the bulk; written with its linear
-//        term so it stays ≥ 0 off neutrality, as Newton's iterates are);
-//   gam  each species' surface excess ∫ (c_i(x) − c_i) dx (mol/m²), c_i A ∫₀ˢ E_i(t)/√R(t) dt,
-//        E_i(t) = (c_i(t)/c_i − 1)/t: smooth through s = 0, where everything vanishes (crowded,
-//        written so that no two large terms cancel, past |X| = 1 by G whole);
-//   K    for each drawn species, the layer's resistance to it in excess of the bulk's it displaces,
-//        as a length (m): K_i = ∫ (c_i/c_i(x) − 1) dx = A ∫₀ˢ H_i(t)/√R(t) dt, H_i = (c_i/c_i(t) − 1)/t.
-//        A flux N_i toward the plane (mol/(m²·s)), through the layer's profile, lowers its level
-//        there: a_plane = a_edge (1 − N_i K_i/(D_i c_i)), exact for a species too dilute to shape the
-//        layer (the reactant a charged electrode repels, the case that matters: K_i grows as
-//        c_i/c_i(plane)), first order in N otherwise; < 0 for one the layer gathers;
-//   and their derivatives: dqds = ∂q/∂s, dqdc[j] = ∂q/∂c_j, dgds[i] = ∂Γ_i/∂s,
-//   dgdc[i·n + j] = ∂Γ_i/∂c_j, dKds[i] = ∂K_i/∂s, dKdc[i·n + j] = ∂K_i/∂c_j (0 where not drawn).
-// Invariants (each says what a reviewer should be able to check here):
-//   1. F Σ z_i Γ_i = q at a neutral bulk (Gauss's law across the layer), to the quadrature's
-//      accuracy (≤ 1e-13 relative).
-//   2. q, Γ_i are odd in (s, z) together: flipping every charge and s gives −q and the same Γ.
-//   3. The derivatives are those of the functions (the quadrature's error aside): ∂/∂s exact by
-//      the fundamental theorem, ∂/∂c_j by the same rule as Γ (and K).
-//   4. Against the Poisson–Boltzmann problem solved in x (scipy solve_bvp), and a z:z salt's
-//      closed forms q = −√(8εRTc) sinh(zs/2), Γ_± = (2c/κ)(e^{∓zs/2} − 1): within 1e-9 and 1e-14
-//      (test/diffuse.test.js, the tables from the answer sheets); crowded, against the same
-//      problem with the lattice's concentrations, and Kilic–Bazant–Ajdari's q for a z:z salt;
-//      K, against ∫ (e^{z φ̃(x)} − 1) dx on that problem's profile, and a z:z salt's closed form
-//      (2/κ)(e^{±zs/2} − 1) (its own Γ with the charge flipped: c/c(x) = e^{+z φ̃}).
-// A dilute layer overstates the charge and the excesses once the plane's concentration passes a
-// few molar; a lattice bounds it at cMax. Arguments past |z s| = 600 are held there (e^600 is
-// the end of double precision), so absurd Newton iterates stay finite.
+// diffuseLayer(c, z, n, s, units, out) is a pure function of its arguments.
+//   c (mol/m³): the bulk concentrations at the edge node, n of them; z their charges; s = Fψ/RT, the
+//   drop ψ = φ(plane) − φ(edge) in thermal units; units = { A: √(εRT/2)/F, B: √(2εRT) }, ε the
+//   layer's permittivity (diffuseUnits). It fills out (diffuseScratch(n)):
+//   q    the layer's charge per area (C/m²), −B·s·√R(s), R(t)·t² = Σ c_j (e^{−z_j t} − 1 + z_j t), the
+//        first integral of Poisson–Boltzmann: exact where the bulk is neutral (Σ z c = 0); its linear
+//        term keeps it ≥ 0 off neutrality, as Newton's iterates are;
+//   gam  each species' surface excess ∫ (c_i(x) − c_i) dx (mol/m²), c_i·A ∫₀ˢ E_i(t)/√R(t) dt,
+//        E_i(t) = (e^{−z_i t} − 1)/t, by Gauss–Legendre (8 points a panel, a panel per unit of
+//        z_max·|s|): smooth through s = 0, where everything vanishes;
+//   and their derivatives: dqds, dqdc[j] = ∂q/∂c_j, dgds[i] = ∂Γ_i/∂s (the fundamental theorem),
+//   dgdc[i·n + j] = ∂Γ_i/∂c_j (under the integral).
+// Invariants (each checked in test/diffuse.test.js):
+//   1. F Σ z_i Γ_i = q at a neutral bulk (Gauss's law across the layer), to the quadrature's error;
+//   2. a z:z salt's closed forms, q = −√(8εRTc)·sinh(zs/2), Γ_± = (2c/κ)(e^{∓zs/2} − 1);
+//   3. Gibbs adsorption, dω = +(q/F)·RT ds − Σ Γ_i dμ_i (q the layer's charge, the plane's −q:
+//      Lippmann's dγ = −σ dψ − ΣΓ dμ with σ = −q): at a neutral bulk along neutral changes
+//      of composition, ∂Γ_i/∂s = −∂(q/F)/∂ln c_i and ∂Γ_i/∂ln c_j = ∂Γ_j/∂ln c_i (the linear term,
+//      zero there, is what breaks them off it);
+//   4. the derivatives are the functions' (central differences).
+// Arguments past |z s| = 600 are held there (e^600 is the end of double precision).
+//
+// The laws (src's constitutive form; each a pure function of its inputs, value and dual):
+//   diffuseExcess  a species' Γ_i, a store on the edge's balance row: inputs (ζ_i, s, ζ_j for j ≠ i
+//                  in order), ζ = ln(c/c_ref); p = [n, i, A, B, c_ref…, z…], value Γ_i·measure (1);
+//   diffuseCharge  the layer's displacement from its plane to its edge, −q/F (mol/m² of charge), a
+//                  store channel: inputs (s, ζ_0 … ζ_{n−1}); p = [n, A, B, F, c_ref…, z…]; its affinity s.
+// Their duals are first order, from the analytic gradient; Γ_i's and −q/F's finite change over a step
+// is the two evaluated values' difference.
 
 // Gauss–Legendre, 8 points on [0, 1].
+import { pathChange } from './kernels/path.js';
 const GL_X = [0.019855071751231856, 0.10166676129318664, 0.2372337950418355, 0.4082826787521751, 0.5917173212478249, 0.7627662049581645, 0.8983332387068134, 0.9801449282487681];
 const GL_W = [0.05061426814518813, 0.11119051722668724, 0.15685332293894363, 0.18134189168918100, 0.18134189168918100, 0.15685332293894363, 0.11119051722668724, 0.05061426814518813];
 const CAP = 600;
 
-// ρ(x) = (e^{−x} − 1 + x)/x² (1/2 at 0), by its series where the difference would cancel.
+// ρ(x) = (e^{−x} − 1 + x)/x² (1/2 at 0), by its series where the difference would cancel
 function rho(x) {
   if (x > CAP) x = CAP;
   else if (x < -CAP) x = -CAP;
   if (Math.abs(x) < 0.5) {
-    // Σ_{k≥0} (−x)^k/(k+2)!
     let term = 0.5, sum = 0.5;
     for (let k = 1; k < 18; k++) {
       term *= -x / (k + 2);
@@ -68,173 +55,254 @@ function rho(x) {
   }
   return (Math.expm1(-x) + x) / (x * x);
 }
-
-// e(x) = (1 − e^{−x})/x (1 at 0), so E_i(t) = −z_i e(z_i t).
+// e(x) = (1 − e^{−x})/x (1 at 0): E_i(t) = −z_i e(z_i t)
 function eps1(x) {
   if (x > CAP) x = CAP;
   else if (x < -CAP) x = -CAP;
   return x === 0 ? 1 : -Math.expm1(-x) / x;
 }
 
-// λ(X) = (log1p(X) − X)/X² (−1/2 at 0), by its series where the difference would cancel.
-function lam(X) {
-  if (Math.abs(X) < 0.1) {
-    // Σ_{k≥0} (−1)^{k+1} X^k/(k + 2)
-    let p = 1, sum = 0;
-    for (let k = 0; k < 24; k++, p *= -X) sum -= p / (k + 2);
-    return sum;
-  }
-  return (Math.log1p(X) - X) / (X * X);
-}
-
-// The layer's functions at t (a scratch `at` to fill): R(t) = G(t)/t², each species' E_i(t) =
-// (c_i(t)/c_i − 1)/t, and their ∂/∂c_j, R_j and (crowded) Ec_ij = ∂E_i/∂c_j; and D(t), its ∂/∂t and
-// ∂/∂c_j. Dilute: c_i(t) = c_i e^{−z_i t}; on a lattice of cMax sites, divided by D(t) = 1 + X(t),
-// X = Σ_lattice θ_j (e^{−z_j t} − 1), θ_j = c_j/cMax, and G = cMax ln D + t Σ c_j z_j (Bikerman).
-// Drawn (draw[i]), H_i(t) = (c_i/c_i(t) − 1)/t too, the resistance's integrand, and (crowded)
-// Hc_ij = ∂H_i/∂c_j.
-function functionsAt(c, z, n, t, lat, at, draw) {
-  const { Rj, E, Ec, dDdc, H, Hc } = at;
+// R(t) and, per species, R_j = ∂R/∂c_j = z_j² ρ(z_j t) and E_j(t)
+function functionsAt(c, z, n, t, at) {
   let R = 0;
   for (let j = 0; j < n; j++) {
-    Rj[j] = z[j] !== 0 ? z[j] * z[j] * rho(z[j] * t) : 0;
-    if (c[j] > 0) R += c[j] * Rj[j];
-    E[j] = z[j] !== 0 ? -z[j] * eps1(z[j] * t) : 0;
-    if (draw) H[j] = draw[j] && z[j] !== 0 ? z[j] * eps1(-z[j] * t) : 0; // (e^{z t} − 1)/t
+    at.Rj[j] = z[j] !== 0 ? z[j] * z[j] * rho(z[j] * t) : 0;
+    if (c[j] > 0) R += c[j] * at.Rj[j];
+    at.E[j] = z[j] !== 0 ? -z[j] * eps1(z[j] * t) : 0;
   }
-  at.D = 1;
-  at.dDdt = 0;
-  if (!lat) {
-    at.R = R;
-    return at;
-  }
-  // Y = X/t, smooth through 0; D' = −Σ θ z e^{−z t}
-  const { cMax, on } = lat;
-  let Y = 0, dD = 0;
-  for (let j = 0; j < n; j++) {
-    dDdc[j] = 0;
-    if (!on[j] || z[j] === 0) continue;
-    const x = Math.max(-CAP, Math.min(CAP, -z[j] * t));
-    Y -= ((c[j] > 0 ? c[j] : 0) / cMax) * z[j] * eps1(z[j] * t);
-    dD -= ((c[j] > 0 ? c[j] : 0) / cMax) * z[j] * Math.exp(x);
-    dDdc[j] = Math.expm1(x) / cMax;
-  }
-  const X = Y * t, D = 1 + X;
-  at.D = D;
-  at.dDdt = dD;
-  if (Math.abs(X) <= 1) {
-    // the dilute layer's R and a correction, cMax (log1p X − X)/t² = cMax Y² λ(X); its ∂/∂c_j, Y z_j e(z_j t)/D
-    at.R = R + cMax * Y * Y * lam(X);
-    for (let j = 0; j < n; j++) if (on[j] && z[j] !== 0) Rj[j] += (Y * z[j] * eps1(z[j] * t)) / D;
-  } else {
-    // (far out, where the two would cancel: G whole, and ∂G/∂c_j = expm1(−z_j t)/D + z_j t)
-    let Gl = cMax * Math.log1p(X);
-    for (let j = 0; j < n; j++) if (on[j] && z[j] !== 0 && c[j] > 0) Gl += c[j] * z[j] * t;
-    at.R = Gl / (t * t);
-    for (let j = 0; j < n; j++) if (on[j] && z[j] !== 0) Rj[j] = (Math.expm1(Math.max(-CAP, Math.min(CAP, -z[j] * t))) / D + z[j] * t) / (t * t);
-  }
-  // E_i = (e^{−z_i t}/D − 1)/t = (−z_i e(z_i t) − Y)/D, a lattice's neutral species too; ∂E_i/∂c_j = e^{−z_i t} z_j e(z_j t)/(cMax D²)
-  for (let i = 0; i < n; i++) {
-    if (!on[i]) continue;
-    E[i] = (E[i] - Y) / D;
-    const w = Math.exp(Math.max(-CAP, Math.min(CAP, -z[i] * t))) / (cMax * D * D);
-    for (let j = 0; j < n; j++) Ec[i * n + j] = on[j] && z[j] !== 0 ? w * z[j] * eps1(z[j] * t) : 0;
-    // H_i = (e^{z_i t} D − 1)/t = z_i e(−z_i t) + e^{z_i t} Y; ∂H_i/∂c_j = −e^{z_i t} z_j e(z_j t)/cMax
-    if (!draw?.[i]) continue;
-    const up = Math.exp(Math.max(-CAP, Math.min(CAP, z[i] * t)));
-    H[i] += up * Y;
-    for (let j = 0; j < n; j++) Hc[i * n + j] = on[j] && z[j] !== 0 ? (-up * z[j] * eps1(z[j] * t)) / cMax : 0;
-  }
+  at.R = R;
   return at;
 }
 
-/** The diffuse layer's charge, excesses and their derivatives (see the contract above). */
-export function diffuseLayer(c, z, n, s, { A, B }, out, lat = null, draw = null) {
-  const { dqdc, gam, dgds, dgdc, K, dKds, dKdc } = out;
+/** The diffuse layer's charge, excesses and their derivatives (the contract above). */
+export function diffuseLayer(c, z, n, s, { A, B }, out) {
+  const { dqdc, gam, dgds, dgdc, at, I } = out;
   let zmax = 0;
   for (let i = 0; i < n; i++) if (c[i] > 0) zmax = Math.max(zmax, Math.abs(z[i]));
-  gam.fill(0);
-  dgds.fill(0);
-  dgdc.fill(0);
-  dqdc.fill(0);
-  K.fill(0);
-  dKds.fill(0);
-  dKdc.fill(0);
-  out.D = 1;
-  out.dDds = 0;
-  out.dDdc.fill(0);
-  if (zmax === 0) {
-    out.q = 0;
-    out.dqds = 0;
-    return out;
-  }
-  const holds = (i) => z[i] !== 0 || (lat && lat.on[i]); // (a lattice's neutral species is displaced)
-  const at = out.at ?? (out.at = { Rj: new Float64Array(n), E: new Float64Array(n), Ec: new Float64Array(n * n), dDdc: new Float64Array(n), H: new Float64Array(n), Hc: new Float64Array(n * n) });
-  if (draw) at.Hc.fill(0);
-  // At s itself: the charge and the ∂/∂s.
-  functionsAt(c, z, n, s, lat, at, draw);
+  gam.fill(0); dgds.fill(0); dgdc.fill(0); dqdc.fill(0);
+  if (zmax === 0) { out.q = 0; out.dqds = 0; return out; }
+  functionsAt(c, z, n, s, at);
   const sqR = Math.sqrt(at.R);
   out.q = -B * s * sqR;
-  out.D = at.D;
-  out.dDds = at.dDdt;
-  out.dDdc.set(at.dDdc);
   let dq = 0;
   for (let i = 0; i < n; i++) {
-    if (!(c[i] > 0) || !holds(i)) continue;
+    if (!(c[i] > 0) || z[i] === 0) continue;
     dgds[i] = (c[i] * A * at.E[i]) / sqR;
     dq += c[i] * z[i] * at.E[i];
   }
-  if (draw) for (let i = 0; i < n; i++) if (draw[i]) dKds[i] = (A * at.H[i]) / sqR;
+  // ∂q/∂s = −B·sign(s)·G'/(2√G), G = R s², G' = −s Σ c z E: B·Σ c z E/(2√R) (1.x's)
   out.dqds = (B * dq) / (2 * sqR);
   for (let j = 0; j < n; j++) dqdc[j] = (-B * s * at.Rj[j]) / (2 * sqR);
   if (s === 0) return out;
-  // ∫₀ˢ by panels a unit of z_max·t wide (each spans at most an e-fold of the integrand), 8 points each.
   const panels = Math.max(1, Math.ceil(Math.min(Math.abs(s), CAP) * zmax)), h = s / panels;
-  const I = out.I ?? (out.I = new Float64Array(n));
   I.fill(0);
   for (let p = 0; p < panels; p++) {
     for (let k = 0; k < 8; k++) {
       const t = (p + GL_X[k]) * h, w = GL_W[k] * h;
-      functionsAt(c, z, n, t, lat, at, draw);
+      functionsAt(c, z, n, t, at);
       const r12 = 1 / Math.sqrt(at.R), r32 = r12 / at.R;
-      if (draw) {
-        // K_i = A ∫ H_i R^{-1/2}; its ∂/∂c_j, A ∫ (Hc_ij R^{-1/2} − ½ H_i R_j R^{-3/2})
-        for (let i = 0; i < n; i++) {
-          if (!draw[i]) continue;
-          K[i] += w * at.H[i] * r12;
-          const f = -0.5 * w * at.H[i] * r32;
-          for (let j = 0; j < n; j++) dKdc[i * n + j] += f * at.Rj[j] + w * at.Hc[i * n + j] * r12;
-        }
-      }
       for (let i = 0; i < n; i++) {
-        if (!holds(i)) continue;
+        if (z[i] === 0) continue;
         I[i] += w * at.E[i] * r12;
-        // ∂/∂c_j of c_i ∫ E_i R^{-1/2}: c_i ∫ (∂E_i/∂c_j R^{-1/2} − ½ E_i R_j R^{-3/2})
         if (!(c[i] > 0)) continue;
         const f = -0.5 * w * at.E[i] * r32 * c[i];
-        for (let j = 0; j < n; j++) dgdc[i * n + j] += f * at.Rj[j] + (lat && lat.on[i] ? w * c[i] * at.Ec[i * n + j] * r12 : 0);
+        for (let j = 0; j < n; j++) dgdc[i * n + j] += f * at.Rj[j];
       }
     }
   }
   for (let i = 0; i < n; i++) {
-    if (!holds(i)) continue;
+    if (z[i] === 0) continue;
     gam[i] = (c[i] > 0 ? c[i] : 0) * A * I[i];
     for (let j = 0; j < n; j++) dgdc[i * n + j] *= A;
     dgdc[i * n + i] += A * I[i];
   }
-  if (draw) {
-    for (let i = 0; i < n; i++) K[i] *= A;
-    for (let k = 0; k < n * n; k++) dKdc[k] *= A;
-  }
   return out;
+}
+
+/**
+ * The layer's resistance to a trace species of charge zi crossing it, K = ∫ (c_i/c_i(x) − 1) dx (m),
+ * the length of bulk the layer adds to its path (c_i(x) = c_i·e^{−zi·ψ(x)}): A·∫₀ˢ H(t)/√R(t) dt,
+ * H(t) = (e^{zi·t} − 1)/t, by the excesses' quadrature. Its flux N toward the plane leaves the plane's
+ * activity a_edge·(1 − N·K/(D·c)) (1.x's src/diffuse.js draw). K > 0 where the layer repels it (it
+ * grows as c/c_plane), K < 0 where it gathers it, bounded by the layer's width (−2/κ for a z:z
+ * salt's counter-ion). Fills out { K, dKds, dKdc[j] } (out.dKdc of length n); a z:z salt's closed
+ * form K_± = (2/κ)(e^{±z s/2} − 1) (test/electrode-draw.test.js).
+ */
+export function layerResistance(c, z, n, s, A, zi, out) {
+  const at = out.at ?? (out.at = { R: 0, Rj: new Float64Array(n), E: new Float64Array(n) });
+  out.K = 0; out.dKds = 0; out.dKdc.fill(0);
+  if (zi === 0 || s === 0) {
+    if (zi !== 0) { functionsAt(c, z, n, 0, at); out.dKds = (A * zi) / Math.sqrt(at.R); }
+    return out;
+  }
+  let zmax = Math.abs(zi);
+  for (let i = 0; i < n; i++) if (c[i] > 0) zmax = Math.max(zmax, Math.abs(z[i]));
+  const H = (t) => zi * eps1(-zi * t);
+  functionsAt(c, z, n, s, at);
+  out.dKds = (A * H(s)) / Math.sqrt(at.R);
+  const panels = Math.max(1, Math.ceil(Math.min(Math.abs(s), CAP) * zmax)), h = s / panels;
+  let K = 0;
+  for (let p = 0; p < panels; p++) {
+    for (let k = 0; k < 8; k++) {
+      const t = (p + GL_X[k]) * h, w = GL_W[k] * h;
+      functionsAt(c, z, n, t, at);
+      const r12 = 1 / Math.sqrt(at.R), Ht = H(t);
+      K += w * Ht * r12;
+      const f = -0.5 * w * Ht * r12 / at.R;
+      for (let j = 0; j < n; j++) out.dKdc[j] += f * at.Rj[j];
+    }
+  }
+  out.K = A * K;
+  for (let j = 0; j < n; j++) out.dKdc[j] *= A;
+  return out;
+}
+
+/**
+ * The draw's feedback on the layer, for the trace-species test (readout.js electrodes' draw): with
+ * K(x) the resistance of the layer beyond x (K(plane) = K above), J = ∫ (c_i(x)/c_i)·K(x) dx (m²),
+ * A·∫₀ˢ e^{−zi·t}·K(t)/(t·√R(t)) dt, K(t) = A·∫₀ᵗ H(u)/√R(u) du accumulated along the same panels
+ * (8 points within each panel to each point). A flux N toward the plane depletes the layer's c_i(x)
+ * by (N/(D·c_i))·c_i(x)·K(x) (Nernst–Planck at a fixed ψ), so its content by θ·c_i·J/K, θ = N·K/(D·c_i):
+ * what the trace draw leaves out of the layer's charge. A z:z salt's closed form, u = ±z·s/2 for an
+ * ion of charge ±z: J = (4/κ²)·(1 − ln 2 − e^{−u} + ln(1 + e^{−u})) (test/electrode-draw.test.js).
+ * Returns { K, J }.
+ */
+export function layerDraw(c, z, n, s, A, zi) {
+  const at = { R: 0, Rj: new Float64Array(n), E: new Float64Array(n) };
+  if (zi === 0 || s === 0) return { K: 0, J: 0 };
+  let zmax = Math.abs(zi);
+  for (let i = 0; i < n; i++) if (c[i] > 0) zmax = Math.max(zmax, Math.abs(z[i]));
+  const H = (t) => zi * eps1(-zi * t), g = (t) => (functionsAt(c, z, n, t, at), H(t) / Math.sqrt(at.R));
+  const panels = Math.max(1, Math.ceil(Math.min(Math.abs(s), CAP) * zmax)), h = s / panels;
+  let K = 0, J = 0;
+  for (let p = 0; p < panels; p++) {
+    const ta = p * h;
+    for (let k = 0; k < 8; k++) {
+      const t = ta + GL_X[k] * h, w = GL_W[k] * h;
+      // K(t): the panels before, and this one's part to t
+      let Kt = K;
+      for (let q = 0; q < 8; q++) Kt += GL_W[q] * (t - ta) * g(ta + GL_X[q] * (t - ta));
+      functionsAt(c, z, n, t, at);
+      J += (w * Math.exp(-zi * t) * Kt) / (t * Math.sqrt(at.R));
+    }
+    for (let q = 0; q < 8; q++) K += GL_W[q] * h * g(ta + GL_X[q] * h);
+  }
+  return { K: A * K, J: A * A * J };
 }
 
 /** A scratch object for diffuseLayer over n species. */
 export function diffuseScratch(n) {
-  return { q: 0, dqds: 0, dqdc: new Float64Array(n), gam: new Float64Array(n), dgds: new Float64Array(n), dgdc: new Float64Array(n * n), K: new Float64Array(n), dKds: new Float64Array(n), dKdc: new Float64Array(n * n), D: 1, dDds: 0, dDdc: new Float64Array(n) };
+  return {
+    q: 0, dqds: 0, dqdc: new Float64Array(n), gam: new Float64Array(n), dgds: new Float64Array(n), dgdc: new Float64Array(n * n),
+    at: { R: 0, Rj: new Float64Array(n), E: new Float64Array(n) }, I: new Float64Array(n),
+  };
 }
 
 /** The constants A = √(εRT/2)/F and B = √(2εRT) for a layer of permittivity eps (F/m) at RT (J/mol). */
 export function diffuseUnits(eps, RT, F) {
   return { A: Math.sqrt((eps * RT) / 2) / F, B: Math.sqrt(2 * eps * RT) };
 }
+
+// --- the laws (constitutive.js's form) ---
+// the layer at the inputs' composition: c_j = c_ref,j·e^{ζ_j}. A layer is one function of (c, z, s,
+// A, B), read by each of its species' excesses and by its charge, at each evaluated point and along
+// each step's path (kernels/path.js): 82% of the axon's quadratures were repeats. So the last RING
+// layers are kept, each in its own scratch, and a call whose arguments match one bit for bit
+// (Object.is: −0 is not 0) returns it. diffuseLayer is pure and fills every output its callers read,
+// so a kept layer is the recomputation's value exactly. (A caller reads its layer before the next
+// call: a ring slot is overwritten only after RING misses.)
+const RING = 8;
+const rings = new Map();
+function ringFor(n) {
+  let R = rings.get(n);
+  if (!R) {
+    const slot = () => ({ out: diffuseScratch(n), c: new Float64Array(n), z: new Float64Array(n), s: NaN, A: NaN, B: NaN });
+    R = { next: 0, used: 0, slots: Array.from({ length: RING }, slot), c: new Float64Array(n), z: new Float64Array(n) };
+    rings.set(n, R);
+  }
+  return R;
+}
+// the layer at R.c, R.z (the probe, filled by the caller), s, A, B: kept or computed
+function layerOf(R, n, s, A, B) {
+  const { c, z } = R;
+  for (let q = 0; q < R.used; q++) {
+    const S = R.slots[q];
+    if (!Object.is(S.s, s) || !Object.is(S.A, A) || !Object.is(S.B, B)) continue;
+    let same = true;
+    for (let j = 0; j < n && same; j++) same = Object.is(S.c[j], c[j]) && Object.is(S.z[j], z[j]);
+    if (same) return S;
+  }
+  const S = R.slots[R.next];
+  R.next = (R.next + 1) % RING;
+  if (R.used < RING) R.used++;
+  S.c.set(c); S.z.set(z); S.s = s; S.A = A; S.B = B;
+  diffuseLayer(S.c, S.z, n, s, { A, B }, S.out);
+  return S;
+}
+function layerAt(p, base, s, zetaOf) {
+  const n = p[0], R = ringFor(n);
+  for (let j = 0; j < n; j++) { R.c[j] = p[base + j] * Math.exp(zetaOf(j)); R.z[j] = p[base + n + j]; }
+  return layerOf(R, n, s, p[base - 2], p[base - 1]);
+}
+// a first-order dual from a value and its gradient over the inputs
+function dualOf(value, grad, X, out) {
+  out.fill(0);
+  out[0] = value;
+  for (let k = 0; k < grad.length; k++) { const x = X[k]; for (let q = 1; q < out.length; q++) out[q] += grad[k] * x[q]; }
+  return out;
+}
+
+// Γ_i: inputs (ζ_i, s, ζ_j for j ≠ i); p = [n, i, A, B, c_ref…, z…]
+const excessGrad = new Map();
+function excessValue(p, x, slope) {
+  const n = p[0], i = p[1];
+  const zetaOf = (j) => (j === i ? x[0] : x[2 + (j < i ? j : j - 1)]);
+  const S = layerAt(p, 4, x[1], zetaOf), { out, c } = S;
+  slope[0] = out.dgdc[i * n + i] * c[i];
+  slope[1] = out.dgds[i];
+  for (let j = 0; j < n; j++) if (j !== i) slope[2 + (j < i ? j : j - 1)] = out.dgdc[i * n + j] * c[j];
+  return out.gam[i];
+}
+export const diffuseExcess = Object.freeze({
+  name: 'diffuse-excess', version: 1, arity: -1, scratch: 0,
+  value: excessValue,
+  // (a step's finite change: along a small step the path integral of its slopes, kernels/path.js;
+  // after − before, two values of the layer's size, lost the change at tiny steps)
+  pathChange: true,
+  change(p, dx, before, after, x0) { return pathChange(excessValue, p, x0, dx, before, after); },
+  dual(p, X, out) {
+    const m = X.length;
+    if (!excessGrad.has(m)) excessGrad.set(m, { x: new Float64Array(m), g: new Float64Array(m) });
+    const { x, g } = excessGrad.get(m);
+    for (let k = 0; k < m; k++) x[k] = X[k][0];
+    return dualOf(excessValue(p, x, g), g, X, out);
+  },
+});
+
+// −q/F: inputs (s, ζ_0 … ζ_{n−1}); p = [n, A, B, F, c_ref…, z…]
+function chargeValue(p, x, slope) {
+  const n = p[0], F = p[3];
+  // (layerAt reads A, B just before its base: here p[1], p[2], so base 4 with F between: copy)
+  const R = ringFor(n);
+  for (let j = 0; j < n; j++) { R.c[j] = p[4 + j] * Math.exp(x[1 + j]); R.z[j] = p[4 + n + j]; }
+  const S = layerOf(R, n, x[0], p[1], p[2]);
+  slope[0] = -S.out.dqds / F;
+  for (let j = 0; j < n; j++) slope[1 + j] = (-S.out.dqdc[j] * S.c[j]) / F;
+  return -S.out.q / F;
+}
+const chargeGrad = new Map();
+export const diffuseCharge = Object.freeze({
+  name: 'diffuse-charge', version: 1, arity: -1, scratch: 0, affinity: Object.freeze({ input: 0, sign: 1 }),
+  value: chargeValue,
+  // (a step's finite change, as Γ_i's, kernels/path.js; advance reads Gauss rows beside a conductor
+  // as their change, step-equation.js, and needs one from each contributor)
+  pathChange: true,
+  change(p, dx, before, after, x0) { return pathChange(chargeValue, p, x0, dx, before, after); },
+  dual(p, X, out) {
+    const m = X.length;
+    if (!chargeGrad.has(m)) chargeGrad.set(m, { x: new Float64Array(m), g: new Float64Array(m) });
+    const { x, g } = chargeGrad.get(m);
+    for (let k = 0; k < m; k++) x[k] = X[k][0];
+    return dualOf(chargeValue(p, x, g), g, X, out);
+  },
+});

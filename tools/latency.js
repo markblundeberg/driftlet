@@ -10,7 +10,7 @@
 //   node tools/latency.js <page> [--base dir|ref] [--old rev|file] [--new file] [--runs 3] [--frames 3000] [--json file] [--md file]
 //
 // The versions are tools/states.js's (tools/demo-page.js versionsOf): --base <dir | ref> is the page
-// on another tree, served from that tree (its src2/ and helpers), beside the page here, in columns
+// on another tree, served from that tree (its src/ and helpers), beside the page here, in columns
 // 'base' and 'work': a speed change's before and after. The work a page hands to a Worker after a
 // move shows in its frames, not in its handlers.
 
@@ -125,7 +125,7 @@ const quantile = (xs, q) => {
 const med = (xs) => quantile(xs, 0.5);
 const ms = (x) => (Number.isFinite(x) ? `${x < 10 ? x.toFixed(1) : x.toFixed(0)}` : '—');
 
-// (one server per tree, each serving its page beside its own src2/ and helpers)
+// (one server per tree, each serving its page beside its own src/ and helpers)
 const servers = [], origins = new Map();
 for (const dir of new Set(versions.map((v) => v.root))) {
   const server = await serve(dir, { pages: Object.fromEntries(versions.filter((v) => v.root === dir).map((v) => [pathOf(v), v.html])) });

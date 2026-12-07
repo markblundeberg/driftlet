@@ -88,11 +88,11 @@
     µm² at 100 cycles a second.</p>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { bath, aqueous, live, traces, check, speciesRole } from '../src2/kit.js';
-import { levelChart, themeColor } from '../src2/plot.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { bath, aqueous, live, traces, check, speciesRole } from '../src/kit.js';
+import { levelChart, themeColor } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, jumpTo, jumpPending, fitted, sliceNotation } from './common2.js';
+import { showCode, fromQuery, pauser, jumpTo, jumpPending, fitted, sliceNotation } from './common.js';
 
 const T = 310.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const IONS = ['Na+', 'K+', 'Cl-'];
@@ -160,7 +160,7 @@ const rundown = (run, to, budgetMs) => {
   return run.dev.advance({ from: run.state, to, budgetMs, promise: false, rtol: 1e-4, ...(times.length && { record: { times, probes: run.probes } }) });
 };
 
-// (All above runs without a page: test2/demos-neuro.test.js checks this theory against the simulation.)
+// (All above runs without a page: test/demos-neuro.test.js checks this theory against the simulation.)
 
 const Ko = document.getElementById('Ko'), rNa = document.getElementById('rNa'), dG = document.getElementById('dG'), pace = document.getElementById('pace');
 for (const el of [Ko, rNa, dG, pace]) fromQuery(el);

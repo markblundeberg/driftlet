@@ -7,7 +7,7 @@
 // otherwise). Its timings are the page's in Node.
 //
 //   node tools/states.js <page> [options]
-//     --base <dir | ref>   the page on another tree, run against that tree's src2/ and demos/
+//     --base <dir | ref>   the page on another tree, run against that tree's src/ and demos/
 //                          helpers, beside the page here: a directory (a worktree, a snapshot) or a
 //                          git ref (its files extracted once into the temporary directory). With it,
 //                          the two columns are 'base' and 'work'.

@@ -1,2529 +1,1129 @@
-// Pseudo-arclength branch continuation with linear stability marking and bifurcation location.
+// Branch continuation: the steady manifold F(x, p) = 0 in one terminal's drive p (its voltage V̂,
+// a source's behind its resistance, or a held current's I/F, to in A/m²: a current sweep passes a
+// voltage fold as an ordinary point), traced by pseudo-arclength through folds, every point
+// certified steady and marked by stability(). For a current the metric counts the span as ten
+// thermal units (a current has no thermal scale of its own); each point's V is the terminal's,
+// dV/ds and dI/dV per volt of the drive (at a held current, of the terminal's own V), and I its current.
+// Behind a resistance two voltages differ: `to`, coverage.step, dVds and dIdV are in the source's
+// volts (the drive), and a point's or an event's V is the device's; each point and event then also
+// carries `source`, the source's voltage (V + I·R). A driven terminal's current is its source's
+// (I, or (V_source − V)/R) and the other terminal's minus it (readout.js). Its row is read at a cut
+// in the bordered system, as steady's is (terminal-cuts.js; the cut chosen at the first plan): from
+// its contact box a reverse diode's tangent didn't solve.
 //
-// CONTRACT
+// branch(model, state, { terminal = 'right', to, ...options })
+//   → { ok, reason?, terminal, points, events, end, diagnostics, warnings } (warnings, { code, message,
+//   where? }: the worst over its points of what the model can't describe there, conditions.js
+//   cautions, and each event found and not located, or a stability mismatch)
 //
-// Method `branch(opts)` on Solver (installed on Solver.prototype in src/solver.js) and exposed
-// as `Device.prototype.branch(opts)` in src/index.js.
+// The state is a steady state Newton certified (steady.js), this model's, rechecked here
+// (linear-analysis.js: every row within Newton's floor at its drive sample); a terminal that passes
+// nothing (model.terminals[t].passes false), or the only one that passes anything, is refused, its drive
+// moving nothing. The other terminals
+// stay at their voltages; every conserved combination of the drive's facts keeps its amount (the
+// state's targets): the branch is the curve of steady states on the fixed-amount manifold, in
+// (x, p), p = V/V_T for a voltage. It runs from the state's drive toward `to` (volts, or A/m²) and ends there.
 //
-//   device.branch({ terminal = 'right', to, step, maxSteps = 200, voltageBound = 20,
-//                   budgetMs = Infinity, stability = true, solutions = false })
-//     → { terminal, kind, points, events, end, warnings }
+// The equations. Each point solves, by Newton, the solved rows F(x, V̂) = 0 with each law in its row
+// (as in the steady solve), and the arclength row
+//   Σ_k W·τ_k·(x_k − x_k^A − σ·τ_k) + τ_p·(V̂ − V̂^A − σ·τ_p) = 0,
+// A the last point, (τ, τ_p) its unit tangent, σ the step. The metric is the RMS over the
+// potentials (every φ̂ and level, thermal units; W = 1 over their count) plus the drive in thermal
+// units: a voltage's own scale, never an absolute in the drive's units. Its operator is
+// impedance's DC pencil: every terminal's V̂ a border unknown, the stencils' drive parts in their
+// forms (so δV̂ is contracted in difference form with the levels it moves), the undriven
+// terminals pinned by their own rows, and the driven one's row the arclength condition (its
+// coefficients a stencil per potential, rebound per solve), with impedance's island border (a
+// row transformation, exact; islands found at each evaluation). The tangent is the same operator
+// with the previous tangent as the border's row: [J J_p; τᵀW] [v; v_p] = [0; 1], normalised in the
+// metric and oriented along τ (at the start, along e_p toward `to`). A fold is where its v_p
+// changes sign: J on the manifold is singular there and the bordered system is not.
 //
-// Precondition:
-//   - The device must hold a converged, un-regridded steady state (`atSteady && !regriddedSteady`),
-//     else throws SolverError. Invalid options throw SolverError.
-//   - If the device cannot be continued directly (`!_directSteady()`, i.e. unkept conservation
-//     laws), or the chosen terminal is current-driven and fixed by Kirchhoff (`_bound(k)`) or only
-//     charges a capacitance/conserved pool at `to !== p0`, returns cleanly with the start point and
-//     `end: 'refused: ...'`.
+// Each point is certified, and says how (certified): 'fixed drive', by steady.js's newton from
+// the corrected state (its row test, laws and identities: Kirchhoff, stretches, processes, slow
+// groups, cuts); or 'arclength', only where that Newton refused on its linear system (singular,
+// or not solvable: fixedReason keeps it) at a point beside a fold (|τ_p| below foldTau of the
+// largest |τ_p| on the trace; arclengthCertificate), and for a located fold's own point and
+// samples: the bordered corrector's own test (every row at Newton's floor, the laws, the
+// bordered correction below stepTol, a regular system there, so the point is within about that
+// correction of the branch) and steady.js's identities against that correction (identitiesAt),
+// Kirchhoff and the cuts binding. Any other refusal is a refusal. The stretch and process identities
+// are reported there (inconclusive), not binding: at a fold a reaction's rate is stationary in
+// its level, so their floor (its drift and level reach) vanishes while the rate keeps a
+// second-order residue (½·r″·stepTol², 1.4e-23 of 1.4e-23 mol/(m²·s) on the switch), and the
+// fold's critical mode, at λ = 0, can't be told from a frozen one. A located fold's point is
+// always 'arclength'. A point's state carries errorBound (steady.js's promise of its distance from
+// the root, which stability's error bars read): newton's where its own finish bounds it; else, at a
+// corrected point, the corrector's, 2·stepTol (its last correction below stepTol on the bordered
+// system that carries the islands' rows, regular there, read to first order: the corrector's
+// contraction is not judged, as solve's is); at the start, the start's own; and at a landing (newton
+// from a guess between two points) newton's refined by steady.js's bounded(), as solve's results are.
+// Each point carries the terminals' V and current (A/m², positive into the
+// device), dV/ds and dI/ds along the tangent (dI from the readback stencils with their drive
+// parts), dI/dV = (dI/ds)/(dV/ds) (A/(V·m²): at a held voltage the DC admittance, impedance's
+// Y(0)), its stability mark and, with states, its state.
 //
-// Continuation & step control:
-//   - Traces the 1D steady solution manifold F(x, V_fl, p) = 0 in (state, p), where p is the
-//     chosen terminal's own drive value (V for a held or R-backed voltage terminal, I for a
-//     current-driven terminal), keeping all conserved amounts (lawRefs), floating charges
-//     (chargeRefs) and immobile sums (localKept) fixed at their starting values.
-//   - Dimensionless span coordinate s = (p − p0) / (to − p0) (0 at start, 1 at `to`), oriented
-//     initially with ds/d(arc) > 0. The arclength metric combines the RMS of state unknowns with
-//     floating terminal voltages in thermal units and a dynamically rebalanced drive weight
-//     `wsEff ≥ 1` so the state carries at least half the tangent weight (`wsEff·|ts| ≤ 0.85` when
-//     the state responds) while insensitive terminals retain dimensionless span scaling. All drive
-//     tolerances are relative to the local drive/bracket scale — never absolute in drive units.
-//     Bordered Woodbury solves reuse s.sys (pure JS, zero dependencies, no ** or Math.pow), using
-//     a single locked interior current cut (_currentCuts) per corrector or tangent solve when a
-//     floating contact's own flux derivative cancels >3 digits (e.g. heavily doped semiconductor
-//     contacts), and cut-aware difference-form GMRES refinement (_assembleDifference) on lost-mode
-//     devices (depleted pools or islands).
-//   - Every output point is converged to `tol = 1e-10` thermal units in state AND `1e-9` relative
-//     to the local drive scale (`max(|p|, |∂I/∂V|·V_T)` for I-drive, `max(|p|, V_T)` for V-drive —
-//     independent of `to`). Before accepting a floating-terminal point, the driven terminal's own
-//     reported equation (contact flux and, when active, cut current) and two-terminal Kirchhoff
-//     balance are verified directly on the converged state. On devices with floating islands
-//     (`this.islands.length > 0`), if the plain corrector leaves Kirchhoff unbalanced, a second-
-//     phase islands round (`islandsOn = true`, fixed s) polishes the island levels (as newton() does).
-//   - Step acceptance guards (applied uniformly; never switched off at the minimum stride):
-//       1. Hard `step` cap (`|p_next − p_cur| ≤ step` when `opts.step` is given) and pointwise
-//          state-step bound (`maxStateDiff ≤ 7.5` thermal units, with `10×` weight on `[0, 1]` gates).
-//       2. Chord-tangent, tangent-turn & Hermite continuity (`stepHasHiddenS`): unit chord agrees
-//          with both endpoint tangents (`min(c·t_A, c·t_B) ≥ 0.85`), successive tangents satisfy
-//          `t_A·t_B ≥ 0.90` (≤ 26° per step), and the Hermite cubic along the arc does not reverse
-//          inside `(0, 1)` (catches narrow S-curves inside one step).
-//       3. Oscillatory nearer-end guard (when `stability !== false`): unique modes (im ≥ 0) are
-//          matched 1-to-1 by biorthogonal eigenvector overlap. On the same side of Re λ = 0, every
-//          matched oscillatory pair (`im > kBar · error`) satisfies
-//          `|Re λ_B − Re λ_A| ≤ 0.75 · max(min(|Re λ_A|, |Re λ_B|), kBar · error, 1e-3 · ω)`.
-//       4. Morse-index & undecided-mark refinement (when `stability !== false`): every change in the
-//          count of strictly growing modes `N_+` across a step must be accounted for by a located
-//          fold (`|ΔN_+| = 1` and `N_+(fold) = min(N_+(A), N_+(B))`, not counting the fold's own
-//          critical mode: the real mode nearest zero at the located fold, nearer zero than the
-//          nearest real mode at either end of the step) or Hopf (located cleanly with
-//          no hidden fold or pair loss inside the bracket). An `undecided` mark has unknown `N_+`
-//          and triggers refinement across fold steps and count-changing transitions (up to
-//          `MAX_REFINE` halvings); if still unresolved, `runAudit` does not count a fold with an
-//          undecided side as covering a stability flip and emits a `stability mismatch` event instead.
-//   - When pseudo-arclength cannot advance at the minimum stride (corrector failure, singular
-//     Jacobian, or model wall), continuation stops honestly and notes that `solve()` may continue
-//     from the last accepted drive.
+// A step from A: |ΔV| is held to the ceiling `step` (default a twentieth of the span, AUTO's
+// DSMAX; diagnostics.step) before it is taken. It is accepted only if: the corrector converges
+// (Newton's own test, the correction below stepTol in every potential and V̂, within maxCorrector
+// iterations) and the point is certified; the corrector moved no potential (nor V̂) more than
+// maxCorrection thermal units from the predictor, and its miss, in the metric, is at most maxMiss
+// times ds·|τ_B − τ_A| (a smooth arc's is about half; a narrow S stepped over misses by the gap
+// between its legs with tangents that barely turn), both measured on the corrector's own point;
+// no potential moved more than maxDelta thermal units; successive tangents agree (cos ≥ cosTurn);
+// the chord agrees with both tangents (cos ≥ cosChord); Hermite's cubic through the ends in V̂
+// along the chord doesn't turn twice where the ends' τ_p agree in sign (two folds hidden in one
+// step); and no matched complex pair's real part moved by more than 0.75 of the larger of its own
+// size, its bar and 1e-3 of its frequency (a pair that rose and fell within the step). Otherwise
+// the step halves; below minStep (relative to the span) the trace ends with the last reason. The
+// first step is an eighth of the default (min(span/16, 1)), so the controllers below have two
+// points; an easy step (≤ 6 corrector iterations, turn cos > 0.99, the corrector within a quarter
+// of maxCorrection) doubles the next. With marks, two controllers cap the next step (at most a
+// quarter of it at a time, so an estimate that falls short can't approach forever): a real mode
+// heading for zero (|λ| falling, same sign) at twice where λ², extrapolated linearly in the
+// arclength, vanishes (a fold's λ ~ √distance, so the step crosses it rather than stepping over
+// its S), and a matched pair whose Re λ heads for zero at twice where Re λ, extrapolated linearly,
+// vanishes (a Hopf point's Re λ crosses linearly: an unstable window is entered).
 //
-// One span rule:
-//   - The trace stays inside the requested drive span `s ∈ [0, 1]` (between start drive `p0` and
-//     `to`). Initial orientation is confirmed by the first accepted step's actual drive (flipping
-//     if noisy `ts` at `s = 0` pointed out of the span), and steps from `s ≤ 0` cannot wander into
-//     `s < 0`. Subsequent tangents are oriented as a whole by the sign of their inner product with
-//     the previous tangent in the trace's metric (never overwriting `ts` alone). The trace ends
-//     where it first leaves the span, landing cleanly on the crossed edge (`to` or `p0`) and naming
-//     which edge in `end`. When a step turns a fold, the fold's drive is located first: if the fold
-//     lies past `to` (sFold ≥ 1), the trace lands on `to` on the pre-fold leg with no fold event;
-//     if a returning leg crosses back through `p0` (even on the same step as the fold), it records
-//     the fold and lands on `p0` on the far branch.
+// Marks (stability: true, or stability()'s options; false for none). Each point's mark is
+// stability()'s result at its state, summarised: real and pairs, the counts of real modes and of
+// modes in complex pairs with Re λ above kBar times their whole uncertainty (iteration + entries +
+// the state's tolerance: near a fold the last two dominate), growing their sum; or null
+// (undecided, reason kept; a count decided while stability()'s verdict stays 'undecided' keeps that
+// verdict's reason) where a returned mode lies within kBar bars of zero, every returned
+// mode grows, any shift's disk carries a reason (a shift that failed: at a fold the shift at 0
+// fails on the zero mode, and the modes left can be every other one), or stability refuses.
+// Events in a step, each located on the arc from A (Illinois' false position, each sample a point
+// by the same corrector):
+//   - fold: τ_p changes sign; located to |τ_p| ≤ locateTol (a bracket of 1e-12 of the step at
+//     worst); located: false unless its drive is an extremum of the step's. direction: the sign
+//     the real mode nearest zero takes past it (+1 if it grows), from the step's two marks; 0 where
+//     either is within its bar. Its point (V, dV/ds ≈ 0, mark) is certified 'arclength';
+//   - hopf: a matched complex pair (|Im λ| above kBar bars) whose real part changes sign beyond
+//     its bars at the two ends; located to |Re λ| within its bar; omega its Im λ (rad/s) there,
+//     direction +1 if it grows past it;
+//   - mismatch: between two decided marks the growing modes changed by other than the folds'
+//     directions (a fold of unknown direction ±1, by parity) and the Hopf points' 2·direction. Real
+//     modes and pairs are counted apart, and two growing reals that meet and leave the axis as a
+//     pair (or a pair that splits on it) trade two between the counts at no event, their sum kept:
+//     accepted where every fold's direction is known and the sum's change is the events' exactly
+//     (folds of unknown direction, credited by parity, never explain a pair). Before it is reported the
+//     trace returns to the last decided point and retakes the stretch with a quarter of the step,
+//     up to maxRefine times. A mismatch makes ok false, with it as the reason;
+//   - end: why the trace stopped.
+// The result says what an ok trace covered and how its points were certified: coverage { step
+// (V), marks, note } and certified { fixedDrive, arclength, inconclusive } (counts of points).
 //
-// Stability marks & events (and what a mark does not promise):
-//   - `points` always contains at least the starting point `points[0]`. If `budgetMs` runs out
-//     during the start point's `stability()` call, `points[0]` is still kept with
-//     `stability: { verdict: 'undecided', checked: false, ..., reason }`.
-//   - With `stability !== false`, every accepted point is evaluated by a full `this.stability(...)`
-//     call at that point's state and drive, agreeing with a standalone `dev.stability()` call at
-//     the same state. Marks are for the drive as held (a curve can be stable under V-drive and
-//     unstable under I-drive).
-//   - What a mark does NOT promise: with `stability: false`, folds narrower than a step (e.g. a
-//     narrow S stepped over cleanly) can be missed because there is no stability signal to trigger
-//     refinement. With `stability !== false`, modes within `kBar · error` of zero are not resolved
-//     and a narrow unstable window unseen by all listed modes at both endpoints can still be missed.
-//   - Fold (`dp/ds` turns against the current travel direction AND accepted drives reverse): located
-//     by safeguarded secant/bisection along the exact arc to `|ts| ≤ 1e-8 · max(|tsA|, |tsB|)` (or
-//     relative chord `< 1e-9`). If the fold step itself retreats past the previous point by more
-//     than the drive round-off floor, the fold is recorded immediately; otherwise it is held as a
-//     provisional fold and confirmed only when a subsequent accepted point's drive retreats beyond
-//     that floor. A provisional fold whose subsequent accepted point advances forward instead is
-//     dropped. One still pending when the trace ends is emitted, with a `note` saying no later point
-//     confirmed it, only if its located drive lies beyond both of its step's accepted drives by
-//     more than the floor; otherwise it is dropped. On a parameter
-//     plateau, continuation walks on with no invented folds until `to`, `voltageBound`, `maxSteps`,
-//     or `budgetMs`.
-//   - Hopf (`Re λ` of a complex conjugate pair `Im λ > kBar · error` crosses 0): matched by
-//     eigenvector overlap and located by safeguarded secant/bisection along the exact arc to
-//     `|pB − pA| ≤ 1e-6 · max(|pA|, |pB|, |pB0 − pA0|)` or relative chord `≤ 1e-9`, reporting
-//     `{ kind: 'hopf', drive, terminals, omega, between }`.
-//   - Fallbacks are always reported: if a fold or Hopf location fails to converge or is cut short
-//     by `budgetMs`, the event is still emitted with `located: false` and a `note` saying why.
-//   - Consistency audit: runs on both normal completion and `budgetMs` stops. If stability marks
-//     flip between decided states with no covering fold (with non-undecided endpoints) or Hopf
-//     located after refinement hits resolution or budget, a `{ kind: 'stability mismatch', ... }`
-//     event is emitted.
+// The trace stays in the span between the start's drive and `to`: it lands on `to` (a fold past
+// `to` is no event, the landing is on the leg before it), or, where a returning leg crosses the
+// start's drive, lands there; each landing is a fixed-drive Newton from the interpolated state.
 //
-// Stop conditions (every stop is named in `end`):
-//   - Reached `to` (lands cleanly at p = to).
-//   - Returned to starting drive `p0` after a fold (lands cleanly at p = p0 on the far branch).
-//   - Left `voltageBound` (any floating terminal moved more than `voltageBound` V from its start).
-//   - `maxSteps` reached.
-//   - `budgetMs` spent (unlimited `budgetMs = Infinity` never reads the wall clock; finite
-//     `budgetMs` is checked inside every Newton iteration, shift factorisation, mode refinement,
-//     and event bisection).
-//   - Continuation step failed (stride underflow, singular bordered system, model wall, Kirchhoff).
+// ok: the trace reached `to` or returned to the start's drive with every count explained.
+// Otherwise reason says why (maxSteps, the step's floor and its last reason, a mismatch), and the
+// points traced so far are returned. What ok does not promise, in units the result reports:
+//   - a feature narrower than `step` (diagnostics.step, V) in V: an unstable window between two
+//     Hopf points, or an S, can fall between two points (the cold review's 0.1 mV windows at a
+//     30 mV ceiling; 0.2 mV S's with legs 0.01 RT apart). Set step below the narrowest wanted;
+//   - without marks, a fold pair at any width: the trace reaches the fold, where its leg ends,
+//     and the corrector lands on the other leg with no guard seeing a jump that small (the
+//     re-check: S's 50 to 200 mV wide at a 50 mV ceiling stepped over with ok, 53 of 160, legs
+//     up to about 0.2 thermal units apart; 0.4 with narrower S's). Without marks, folds are what
+//     the guards happen to see, and coverage.note says so;
+//   - a pair whose peak Re λ stays within its bar (kBar × its error), or a mark that stays
+//     undecided across an event (no accounting there: the count resumes at the next decided mark);
+//   - a pair or mode the marks never list (stability returns its leading modes only), and a
+//     symmetry-breaking branch point (it changes a count with no event: a mismatch, unlocated).
 //
-// Invariants:
-//   1. Completely non-destructive: state, drives, `sourceOverride`, `drivenKey`, laws, and LEARNED
-//      counters are restored bit-for-bit in `finally` (even on throw or budget stop).
-//   2. Deterministic when `budgetMs = Infinity` (never reads the wall clock).
-//   3. Zero change to `solve()`, `advance()`, `impedance()`, `stability()` (when called directly),
-//      or `homotopy.js`.
-
+// Options: terminal, to; maxSteps (null: max(400, 3·span/step), so a finer step can finish),
+// step (null: a twentieth of |to − V_start|, V), foldTau (0.1), maxDelta
+// (8 thermal units), maxCorrection (0.5 thermal units), maxMiss (2), initialStep (metric units;
+// default min(span/16, 1)/8), minStep (1e-9 of max(1, span)), cosTurn (0.9), cosChord (0.85),
+// maxCorrector (12), maxRefine (6), kBar (10), stability (true), states (true), islands (true),
+// islandRatio (1e-8), rtol, atolRT, lawTol, stepTol (Newton's: 1e-11, 1e-13, 1e-12, 1e-8),
+// locateTol (1e-10), maxLocate (60); trace (a hook on each refused trial); budgetMs (a wall-time budget,
+// ms; none or Infinity: the clock never read).
+//
+// budgetMs: checked between steps, once the call has taken one, at a point a continuation can start
+// from (its mark decided, so the accounting never retakes a stretch behind it, and certified at fixed
+// drive, as a start is). Spent there, the trace ends ok, diagnostics.budget, the warning branch.budget
+// ("budget spent, not refused", naming how to go on), and the last point's state carries the trace's
+// own, state.branch { terminal, to, p0 (the trace's starting drive), ds, tauScale, sinceFold, tau, tauP,
+// foldAhead, mark, count }. A call from that state along the same terminal to the same to continues the
+// trace: its start that state as it was (certified again, not replaced by Newton's polish), its tangent,
+// mark and step the carried ones, its span and landings the first call's, maxSteps counting the points
+// before it. Any other call from it is a new trace. A chain of one-step calls retraces the straight
+// trace's points and events, to rounding (test/branch-budget.test.js).
+//
+// Cost per point: a few corrector iterations (one real factor and solve each), a fixed-drive
+// Newton (usually one iteration), one tangent factor and solve, and one stability() call (about
+// three quarters of the time on the reverse diode: 1270 of 1640 ms); a located event adds a point
+// per sample (about five).
+import { told, namedError } from './names.js';
+import { optionsProblem } from './options.js';
+import { atCall } from './carry.js';
+import { compileOperator } from './operator.js';
+import { form } from './forms.js';
+import { evaluate, workspace } from './assemble.js';
+import { addToState } from './kernels/state.js';
+import { addTerm } from './kernels/sum.js';
+import { lawsOf, floors, newton, bounded, identitiesAt, BOUND } from './steady.js';
+import { stateFacts } from './facts.js';
+import { overflowReason, cautions, worstCautions } from './conditions.js';
+import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './linear-analysis.js';
+import { stability as stabilityAt } from './stability.js';
 import { FARADAY } from './constants.js';
-import { sourceAt } from './device.js';
-import { SolverError } from './errors.js';
-import { carrierZ, chargeOnly, feeds } from './laws.js';
-import { captureLaws, keepLocal } from './lawRows.js';
-import { addToState, clipLevels, equilibrate, maxPotentialStep } from './newton.js';
-import { makeSolution } from './solution.js';
+import { ladders, countFactor } from './ladders.js';
+import { pairResolution, rowFloor, lendFlow } from './row-floor.js';
+import { terminalCuts, chooseCuts, cutTransform, cutPins, cutReader } from './terminal-cuts.js';
+import { powi } from './pow.js';
 
-const GATE_WEIGHT = 10; // weight on [0, 1] gate fractions in step-size caps (Δgate = 0.1 ↔ 1 thermal unit)
-const BRANCH_TOL = 1e-10; // corrector Newton tolerance in thermal units (~2.5e-12 V)
-const MIN_ARC = 1e-6;
-const MAX_ARC = 1e5;
-const ALPHA_RE = 0.75; // nearer-end mode rule: |ΔRe λ| ≤ ALPHA_RE · max(min(|a|, |b|), kBar · err, 1e-3 · ω)
-const MAX_REFINE = 10; // max halvings to explain a Morse-index flip, undecided end, or fold-adjacent crossing
-const BUDGET_SPENT = Symbol('branch budget spent');
-const now = () => (globalThis.performance ? globalThis.performance.now() : Date.now());
+const EPS = Number.EPSILON;
+const OPTIONS = {
+  terminal: 'right', maxSteps: null, step: null, maxDelta: 8, maxCorrection: 0.5, maxMiss: 2, foldTau: 0.1, initialStep: null, minStep: 1e-9,
+  cosTurn: 0.9, cosChord: 0.85, maxCorrector: 12, maxRefine: 6, kBar: 10,
+  stability: true, states: true, islands: true, islandRatio: 1e-8,
+  rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, locateTol: 1e-10, maxLocate: 60,
+  trace: null, // trace({ kind: 'reject', key, why, V, ds, B?, miss?, bent?, turn?, chord?, moved? }) on each refused trial
+};
 
-function branchBudget(ms) {
-  const start = now();
-  let attempted = false;
-  return {
-    check() {
-      if (attempted && now() - start >= ms) throw BUDGET_SPENT;
-    },
-    checkWork() {
-      if (attempted && now() - start >= ms) throw BUDGET_SPENT;
-      attempted = true;
-    },
-    markAttempted() {
-      attempted = true;
-    },
-    record() {
-      attempted = true;
-    },
-    remaining() {
-      return Math.max(0, ms - (now() - start));
-    },
-    elapsed() {
-      return now() - start;
-    },
-  };
+const refuse = (reason, extra = {}) => ({ ok: false, reason: `branch: ${reason}`, points: [], events: [], ...extra });
+
+// The amount of one law at an evaluation, compensated, with its size.
+function lawAmount(law, ws, two) {
+  two[0] = 0; two[1] = 0;
+  let size = 0;
+  for (const { store, weight } of law.terms) {
+    const a = store.rate ? ws.rate[store.index] : ws.amount[store.index]; // (a Gauss readback's channel: its rate)
+    addTerm(two, weight, a, 0);
+    size += Math.abs(weight * a);
+  }
+  return [two[0] + two[1], size];
 }
 
-// Dimensionless state unknown indices (uniform RMS across all state unknowns + floating V/VT).
-function stateMetricIndices(s) {
-  const { n, M, rix: R } = s;
-  const idx = [];
-  for (let g = 0; g < s.nNodes; g++) {
-    const b = s.blockOfNode[g];
-    if (s.nodeConductor[g] < 0 && s.loc[b * M] >= 0) idx.push(R[b * M]);
-    for (let i = 0; i < n; i++) {
-      if (s.present[g * n + i] && s.loc[b * M + 1 + i] >= 0) idx.push(R[b * M + 1 + i]);
-    }
-    const k = s.surfAt[g];
-    if (k >= 0) {
-      for (let q = 0; q < s.model.surfaces[k].species.length; q++) {
-        if (s.loc[b * M + 1 + n + q] >= 0) idx.push(R[b * M + 1 + n + q]);
-      }
-    }
+// The corrector's certificate for a point fixed-drive Newton refused (or a fold's sample, which
+// it isn't asked about): the identities against the bordered correction, Kirchhoff and the cuts
+// binding, the stretch and process identities inconclusive (beside a fold its critical mode, at
+// λ → 0, leaves a reaction's rate a second-order residue that their floor, ∝ the rate's slope,
+// no longer covers). Allowed only where Newton's refusal was its linear system's (singular, or
+// not solvable) and the point is beside a fold by branch's own measures: |τ_p| below foldTau of
+// the largest |τ_p| on the trace, or a fold near (foldAhead: the real mode heading for zero puts
+// one within eight steps, or one was located within the last eight points; a slow mode makes fixed-drive Newton singular there long
+// before τ_p falls: the switch at rate 1e-9 at 39 µV from its fold, τ_p 0.68 of its largest;
+// the prediction counts only where |τ_p| also fell over that step).
+// Any other refusal stays a refusal. → { reason } | { inconclusive? }
+export function arclengthCertificate({ identities, fixedReason, tauP, tauRef, foldTau = 0.1, foldAhead = false, sample = false }) {
+  if (!sample) {
+    if (!/could not be solved|singular/.test(fixedReason ?? '')) return { reason: `not certified at fixed drive: ${fixedReason}` };
+    if (!(Math.abs(tauP) < foldTau * tauRef) && !foldAhead) return { reason: `not certified at fixed drive (${fixedReason}), and not beside a fold (|dV/ds| ${Math.abs(tauP).toExponential(2)} of ${tauRef.toExponential(2)} on this trace, and none predicted ahead)` };
   }
-  for (const gt of s.gateList) if (s.loc[gt.o] >= 0) idx.push(R[gt.o]);
-  for (const d of s.diffList) {
-    const bf = s.blockOfFace[d.f];
-    if (s.loc[d.o] >= 0) idx.push(R[d.o]);
-    for (const q of d.drawSlot) if (q >= 0 && s.loc[bf * M + q] >= 0) idx.push(R[bf * M + q]);
-  }
-  return Int32Array.from(idx);
+  const bad = identities.kirchhoff ?? identities.cuts;
+  if (bad) return { reason: fixedReason ? `not certified at fixed drive (${fixedReason}), nor by the corrector's identities: ${bad}` : `the corrector's identities: ${bad}` };
+  return identities.stretches ? { inconclusive: identities.stretches } : {};
 }
 
-function maxStateStep(s, dx, dV) {
-  let mx = maxPotentialStep(s, dx, dV);
-  const R = s.rix;
-  for (const gt of s.gateList) {
-    const v = GATE_WEIGHT * Math.abs(dx[R[gt.o]]);
-    if (v > mx) mx = v;
-  }
-  return mx;
-}
-
-function maxStateDiff(s, snapA, uB, uLoB, termVB) {
-  const { n, M, floating: fl, VT } = s;
-  let mx = 0;
-  for (let a = 0; a < fl.length; a++) {
-    const k = fl[a];
-    mx = Math.max(mx, Math.abs(termVB[k] - snapA.termV[k]) / VT);
-  }
-  for (let g = 0; g < s.nNodes; g++) {
-    const b = s.blockOfNode[g];
-    if (s.nodeConductor[g] < 0) {
-      const o = b * M;
-      mx = Math.max(mx, Math.abs((uB[o] - snapA.u[o]) + (uLoB[o] - snapA.uLo[o])));
-    }
-    for (let i = 0; i < n; i++) {
-      if (s.present[g * n + i]) {
-        const o = b * M + 1 + i;
-        mx = Math.max(mx, Math.abs((uB[o] - snapA.u[o]) + (uLoB[o] - snapA.uLo[o])));
-      }
-    }
-    const k = s.surfAt[g];
-    if (k >= 0) {
-      for (let q = 0; q < s.model.surfaces[k].species.length; q++) {
-        const o = b * M + 1 + n + q;
-        mx = Math.max(mx, Math.abs((uB[o] - snapA.u[o]) + (uLoB[o] - snapA.uLo[o])));
-      }
-    }
-  }
-  for (const gt of s.gateList) {
-    const o = gt.o;
-    mx = Math.max(mx, GATE_WEIGHT * Math.abs((uB[o] - snapA.u[o]) + (uLoB[o] - snapA.uLo[o])));
-  }
-  for (const d of s.diffList) {
-    const bf = s.blockOfFace[d.f];
-    mx = Math.max(mx, Math.abs((uB[d.o] - snapA.u[d.o]) + (uLoB[d.o] - snapA.uLo[d.o])));
-    for (const q of d.drawSlot) {
-      if (q >= 0) {
-        const o = bf * M + q;
-        mx = Math.max(mx, Math.abs((uB[o] - snapA.u[o]) + (uLoB[o] - snapA.uLo[o])));
-      }
-    }
-  }
-  return mx;
-}
-
-function stateOnlyNorm(potIdx, invN, VT, tx, tV) {
-  let sum = 0;
-  for (let i = 0; i < potIdx.length; i++) {
-    const v = tx[potIdx[i]];
-    sum += invN * v * v;
-  }
-  const invVT2 = 1 / (VT * VT);
-  for (let a = 0; a < tV.length; a++) sum += invVT2 * tV[a] * tV[a];
-  return Math.sqrt(sum);
-}
-
-function tangentInner(potIdx, invN, wsEff, VT, txA, tVA, tsA, txB, tVB, tsB) {
-  let sum = wsEff * wsEff * tsA * tsB;
-  for (let i = 0; i < potIdx.length; i++) {
-    const j = potIdx[i];
-    sum += invN * txA[j] * txB[j];
-  }
-  const invVT2 = 1 / (VT * VT);
-  for (let a = 0; a < tVA.length; a++) sum += invVT2 * tVA[a] * tVB[a];
-  return sum;
-}
-
-function tangentNorm(potIdx, invN, wsEff, VT, tx, tV, ts) {
-  return Math.sqrt(tangentInner(potIdx, invN, wsEff, VT, tx, tV, ts, tx, tV, ts));
-}
-
-function buildWeights(potIdx, invN, wsEff, VT, tx, tV, ts, wx, wV) {
-  wx.fill(0);
-  for (let i = 0; i < potIdx.length; i++) {
-    const j = potIdx[i];
-    wx[j] = invN * tx[j];
-  }
-  const invVT2 = 1 / (VT * VT);
-  for (let a = 0; a < tV.length; a++) wV[a] = invVT2 * tV[a];
-  return wsEff * wsEff * ts;
-}
-
-function stateDistW(s, ctx, uA, uLoA, termVA, sA, uB, uLoB, termVB, sB) {
-  const { potIdx, invN, wsEff } = ctx;
-  const fl = s.floating, VT = s.VT;
-  let sum = wsEff * wsEff * (sB - sA) * (sB - sA);
-  for (let i = 0; i < potIdx.length; i++) {
-    const o = s.fullOf[potIdx[i]];
-    const d = (uB[o] - uA[o]) + (uLoB[o] - uLoA[o]);
-    sum += invN * d * d;
-  }
-  const invVT2 = 1 / (VT * VT);
-  for (let a = 0; a < fl.length; a++) {
-    const k = fl[a];
-    const d = termVB[k] - termVA[k];
-    sum += invVT2 * d * d;
-  }
-  return Math.sqrt(sum);
-}
-
-// Check whether the Hermite cubic interpolating (s_A, ts_A) and (s_B, ts_B) over arclength d
-// reverses direction inside (0, 1) (an S-curve / double fold hidden inside one step) or whether
-// the unit chord departs sharply from either endpoint tangent.
-function stepHasHiddenS(s, ctx, snapA, sA, tAx, tAV, tAs, uB, uLoB, termVB, sB, tBx, tBV, tBs) {
-  const { potIdx, invN, wsEff } = ctx;
-  const fl = s.floating, invVT2 = 1 / (s.VT * s.VT);
-  const dS = sB - sA;
-  let d2 = wsEff * wsEff * dS * dS;
-  let dotA = wsEff * wsEff * tAs * dS;
-  let dotB = wsEff * wsEff * tBs * dS;
-  for (let i = 0; i < potIdx.length; i++) {
-    const j = potIdx[i], o = s.fullOf[j];
-    const d = (uB[o] - snapA.u[o]) + (uLoB[o] - snapA.uLo[o]);
-    d2 += invN * d * d;
-    dotA += invN * tAx[j] * d;
-    dotB += invN * tBx[j] * d;
-  }
-  for (let a = 0; a < fl.length; a++) {
-    const k = fl[a];
-    const d = termVB[k] - snapA.termV[k];
-    d2 += invVT2 * d * d;
-    dotA += invVT2 * tAV[a] * d;
-    dotB += invVT2 * tBV[a] * d;
-  }
-  const dLen = Math.sqrt(d2);
-  if (!(dLen > 1e-12)) return false;
-  if (dotA < 0.85 * dLen || dotB < 0.85 * dLen) return true;
-  if (tangentInner(potIdx, invN, wsEff, s.VT, tAx, tAV, tAs, tBx, tBV, tBs) < 0.90) return true;
-  if (tAs * tBs > 0 && wsEff * Math.max(Math.abs(tAs), Math.abs(tBs), Math.abs(dS) / dLen) > 1e-6) {
-    const sgn = tAs > 0 ? 1 : -1;
-    const a = sgn * tAs, b = sgn * tBs, c = sgn * (dS / dLen);
-    if (c <= 0) return true;
-    const den = a + b - 2 * c;
-    if (den > 1e-12) {
-      const num = 2 * a + b - 3 * c;
-      const tau = num / (3 * den);
-      if (tau > 0 && tau < 1 && a - (num * num) / (3 * den) <= 0) return true;
-    }
-  }
-  return false;
-}
-
-// Drive round-off floor estimated from the terminal current's gross species fluxes (matching
-// _missesKirchhoff in src/steady.js) and Newton tolerance. Turns below this floor are plateau noise.
-function driveRoundoffFloor(s, termIdx, p) {
-  const d = s.terms[termIdx].drive;
-  const { z } = s;
-  let mx = 0, gross = 0;
-  for (const I of s.termI) mx = Math.max(mx, Math.abs(I));
-  for (const flux of [s.contactFlux.left, s.contactFlux.right, ...s.portFlux]) {
-    for (let i = 0; i < flux.length; i++) gross += Math.abs(z[i] * FARADAY * flux[i]);
-  }
-  const { area } = s.model.grid;
-  const iFloor = Math.max(
-    1e-11 * Math.max(Math.abs(p), mx),
-    1e-11 * gross,
-    1e-18 * Math.max(area[0], area[area.length - 1]),
-  );
-  if (d.kind === 'I') return iFloor;
-  const vFloor = 1e-11 * Math.max(Math.abs(p), s.VT);
-  return d.R > 0 ? Math.max(vFloor, d.R * iFloor) : vFloor;
-}
-
-// Exact ∂F/∂s for single-terminal continuation p(s) = p0 + s * dpSpan after assemble(Infinity)
-// and equilibrate(s).
-function computeParamDs(s, termIdx, dpSpan, Bs, pinDs, circDs) {
-  const N = s.sys.size, fl = s.floating, pins = s.pins;
-  Bs.fill(0);
-  pinDs.fill(0);
-  circDs.fill(0);
-  const d = s.terms[termIdx].drive;
-  if (d.kind === 'V' && !(d.R > 0)) {
-    const Bk = s.termB[termIdx];
-    for (let j = 0; j < N; j++) if (Bk[j] !== 0) Bs[j] = dpSpan * Bk[j];
-    for (let q = 0; q < pins.length; q++) if (pins[q].dV) pinDs[q] = dpSpan * pins[q].dV[termIdx];
-    for (let a = 0; a < fl.length; a++) circDs[a] = dpSpan * s.termDX[fl[a]][termIdx];
-  } else {
-    const a = fl.indexOf(termIdx);
-    if (a >= 0) circDs[a] = d.kind === 'I' ? -dpSpan : -dpSpan / d.R;
-  }
-}
-
-// Evaluate a linearised interior current cut (from s._currentCuts()) on compact vector v.
-function dotCut(s, cut, sgn, v) {
-  let t = 0;
-  const { loc, rix } = s;
-  const idx = cut.idx, g = cut.g;
-  for (let q = 0; q < idx.length; q++) {
-    const o = idx[q];
-    if (loc[o] >= 0) t += g[q] * v[rix[o]];
-  }
-  return sgn * t;
-}
-
-// Raw contact/port flux current entering the device at steady state (never echoing passedCurrent).
-function contactCurrent(s, k) {
-  const flux = k === 0 ? s.contactFlux.left : k === 1 ? s.contactFlux.right : s.portFlux[k - 2];
-  let I = 0;
-  for (let i = 0; i < s.n; i++) I += FARADAY * s.z[i] * flux[i];
-  return k === 1 ? -I : I;
-}
-
-// Look up a cached linearised interior current cut by segment index (computing _currentCuts once per assembly).
-function getCut(s, ctx, seg) {
-  let allCuts = ctx.cutsCache;
-  if (!allCuts) {
-    allCuts = s._currentCuts();
-    ctx.cutsCache = allCuts;
-  }
-  for (let ci = 0; ci < allCuts.length; ci++) if (allCuts[ci].s === seg) return allCuts[ci];
-  return null;
-}
-
-// Exact nonlinear steady conduction current entering from contact fk (sgn = +1 left, -1 right)
-// across interior segment `seg`, matching dotCut's linearisation identically on every Newton step.
-function cutCurrent(s, seg, sgn) {
-  const { model, n, z } = s;
-  const { grid, materials, regions } = model;
-  let r = 0;
-  while (r + 1 < regions.length && seg >= grid.regionEnd[r]) r++;
-  const reg = regions[r], mat = materials[reg.material];
-  const bL = seg + r, bR = bL + 1, h = grid.segLength[seg] / grid.segArea[seg], vel = reg.velocity;
-  let I = 0;
-  for (let i = 0; i < n; i++) {
-    if (z[i] === 0 || !mat.present[i] || mat.D[i] === 0) continue;
-    const N = mat.ideal ? s._sgSegment(seg, bL, i, h, vel)[0] : s._fluxConcentrated(seg, bL, bR, mat, h, vel, i).N;
-    I += z[i] * FARADAY * N;
-  }
-  return sgn * I;
-}
-
-// Solve the (P + K + 1)-bordered system reusing the factored s.sys.
-// When a floating contact's own flux derivative cancels >3 digits (e.g. heavily doped ohmic
-// contacts where termC·col cancels bulk shift), substitutes the least-cancelling valid interior
-// segment cut from s._currentCuts() (the same continuity identity impedance() uses), locked once
-// per corrector or tangent solve in `cutLock`, and when `useCutRes` is true (corrector Newton)
-// substitutes the matching nonlinear cut residual.
-function solveBordered(s, ctx, work, rhs, pinRhs, circRhs, gRhs, delta, deltaV, Bs, pinDs, circDs, wx, wV, ws, useCutRes = false, cutLock = null) {
-  const N = s.sys.size, fl = s.floating, pins = s.pins, P = pins.length, K = fl.length, S = P + K + 1;
-  s._solveLinear(rhs, delta);
-  const e = work.e, cols = work.cols;
-  for (let a = 0; a < S; a++) {
-    if (!cols[a]) cols[a] = new Float64Array(N + 1);
-    if (a < P) {
-      const col = pins[a].col ?? [pins[a].row];
-      for (const o of col) e[s.rix[o]] = 1;
-      try {
-        s._solveLinear(e, cols[a]);
-      } finally {
-        for (const o of col) e[s.rix[o]] = 0;
-      }
-    } else if (a < P + K) {
-      s._solveLinear(s.termB[fl[a - P]], cols[a]);
-    } else {
-      s._solveLinear(Bs, cols[a]);
-    }
-  }
-  const dot = (a, v) => {
-    let t = 0;
-    if (a < P) {
-      const p = pins[a];
-      for (let j = 0; j < p.len; j++) t += p.w[j] * v[p.idx[j]];
-    } else if (a < P + K) {
-      const C = s.termC[fl[a - P]];
-      for (let j = 0; j < N; j++) t += C[j] * v[j];
-    } else {
-      for (let j = 0; j < N; j++) if (wx[j] !== 0) t += wx[j] * v[j];
-    }
-    return t;
-  };
-  let dIdV = 0;
-  const A = Array.from({ length: S }, () => new Float64Array(S + 1));
-  for (let a = 0; a < S; a++) {
-    for (let b = 0; b < S; b++) A[a][b] = (b < P ? 1 : -1) * dot(a, cols[b]);
-    if (a < P) {
-      if (pins[a].termSlope) for (let b = P; b < P + K; b++) A[a][b] += pins[a].termSlope.get(fl[b - P]) ?? 0;
-      A[a][P + K] += pinDs[a];
-      A[a][S] = pinRhs[a] - dot(a, delta);
-    } else if (a < P + K) {
-      const fk = fl[a - P];
-      A[a][a] += s.termDI[fk];
-      for (let b = P; b < P + K; b++) if (b !== a) A[a][b] += s.termDX[fk][fl[b - P]];
-      A[a][P + K] += circDs[a - P];
-      A[a][S] = circRhs[a - P] - dot(a, delta);
-      // Check for catastrophic cancellation in the contact's own flux derivative; if >3 digits are
-      // lost, read the steady current across a single locked interior segment cut instead.
-      if (fk < 2 && ctx && ctx.cutEligible[fk]) {
-        let bestCut = null;
-        if (cutLock && cutLock.decided[fk]) {
-          if (cutLock.seg[fk] >= 0) bestCut = getCut(s, ctx, cutLock.seg[fk]);
-        } else {
-          const C = s.termC[fk], colA = cols[a];
-          let plainGross = Math.abs(s.termDI[fk]);
-          for (let j = 0; j < N; j++) plainGross += Math.abs(C[j] * colA[j]);
-          if (plainGross > 1e3 * Math.abs(A[a][a])) {
-            const allCuts = ctx.cutsCache ?? (ctx.cutsCache = s._currentCuts());
-            const lo = ctx.cutLo, hi = ctx.cutHi;
-            const R = s.terms[fk].drive.R;
-            const diCut = R > 0 ? 1 / R : 0;
-            let bestGross = plainGross;
-            for (let ci = 0; ci < allCuts.length; ci++) {
-              const cut = allCuts[ci];
-              if (fk === 0 ? !(cut.s + 1 <= lo) : !(cut.s >= hi)) continue;
-              let cg = diCut;
-              const idx = cut.idx, g = cut.g;
-              for (let q = 0; q < idx.length; q++) {
-                const o = idx[q];
-                if (s.loc[o] >= 0) cg += Math.abs(g[q] * colA[s.rix[o]]);
-              }
-              if (cg < bestGross) { bestGross = cg; bestCut = cut; }
-            }
-            if (!(bestCut && bestGross < 0.01 * plainGross)) bestCut = null;
-          }
-          if (cutLock) {
-            cutLock.decided[fk] = true;
-            cutLock.seg[fk] = bestCut ? bestCut.s : -1;
-          }
-        }
-        if (bestCut) {
-          const sgn = fk === 0 ? 1 : -1;
-          const R = s.terms[fk].drive.R;
-          const diCut = R > 0 ? 1 / R : 0;
-          for (let b = 0; b < S; b++) A[a][b] = (b < P ? 1 : -1) * dotCut(s, bestCut, sgn, cols[b]);
-          A[a][a] += diCut;
-          A[a][P + K] += circDs[a - P];
-          let rhsCut = circRhs[a - P];
-          if (useCutRes) {
-            const d = s.terms[fk].drive;
-            const src = s.sourceOverride.has(fk) ? s.sourceOverride.get(fk) : sourceAt(d.src, s.sourceTime, s.sourceBefore);
-            const iCut = cutCurrent(s, bestCut.s, sgn);
-            rhsCut = d.kind === 'I' ? iCut - src : iCut - (src - s.termV[fk]) / d.R;
-          }
-          A[a][S] = rhsCut - dotCut(s, bestCut, sgn, delta);
-        }
-      }
-      if (ctx && fk === ctx.termIdx) dIdV = Math.abs(A[a][a]);
-    } else {
-      for (let b = 0; b < K; b++) A[a][P + b] += wV[b];
-      A[a][P + K] += ws;
-      A[a][S] = gRhs - dot(a, delta);
-    }
-    let mx = 0;
-    for (let b = 0; b < S; b++) mx = Math.max(mx, Math.abs(A[a][b]));
-    if (mx > 0) for (let b = 0; b <= S; b++) A[a][b] /= mx;
-  }
-  for (let col = 0; col < S; col++) {
-    let p = col;
-    for (let r = col + 1; r < S; r++) if (Math.abs(A[r][col]) > Math.abs(A[p][col])) p = r;
-    if (p !== col) [A[col], A[p]] = [A[p], A[col]];
-    const piv = A[col][col];
-    if (!(piv !== 0 && Number.isFinite(piv))) throw new SolverError('the bordered arclength system is singular');
-    for (let r = col + 1; r < S; r++) {
-      const f = A[r][col] / piv;
-      for (let k = col; k <= S; k++) A[r][k] -= f * A[col][k];
-    }
-  }
-  const x = new Float64Array(S);
-  for (let r = S - 1; r >= 0; r--) {
-    let v = A[r][S];
-    for (let k = r + 1; k < S; k++) v -= A[r][k] * x[k];
-    x[r] = v / A[r][r];
-  }
-  for (let a = 0; a < S; a++) {
-    const sa = a < P ? x[a] : -x[a];
-    const col = cols[a];
-    for (let j = 0; j < N; j++) delta[j] += sa * col[j];
-    if (a >= P && a < P + K) deltaV[a - P] = x[a];
-  }
-  return { ds: x[P + K], dIdV };
-}
-
-// GMRES(m) refinement of a bordered linear solve using difference-form J·v (_assembleDifference),
-// preconditioned by the already-factored solveBordered with the exact same locked cut rows so
-// operator, preconditioner and right-hand side belong to one consistent system.
-function refineBordered(s, ctx, delta, deltaV, dsInit, wx, wV, ws, isFixed, cutLock = null) {
-  const { termIdx, dpSpan, Bs, pinDs, circDs, work } = ctx;
-  const N = s.sys.size, fl = s.floating, K = fl.length, pins = s.pins, P = pins.length, R = s.rix;
-  const dim = N + K + (isFixed ? 0 : 1);
-  const cutRows = new Array(K).fill(null);
-  if (cutLock) {
-    for (let a = 0; a < K; a++) {
-      const fk = fl[a];
-      if (fk < 2 && cutLock.decided[fk] && cutLock.seg[fk] >= 0) {
-        const cut = getCut(s, ctx, cutLock.seg[fk]);
-        if (cut) {
-          const Rk = s.terms[fk].drive.R;
-          cutRows[a] = { cut, sgn: fk === 0 ? 1 : -1, diCut: Rk > 0 ? 1 / Rk : 0 };
-        }
-      }
-    }
-  }
-  const save = {
-    res: Float64Array.from(s.res),
-    termRes: Float64Array.from(s.termRes),
-    termB: s.termB.map((b) => Float64Array.from(b)),
-    termC: s.termC.map((c) => Float64Array.from(c)),
-    termDI: Float64Array.from(s.termDI),
-    termDX: s.termDX.map((x) => Float64Array.from(x)),
-    transformed: s.transformed,
-    pinRes: pins.map((p) => p.res),
-  };
-  const restore = () => {
-    s.res.set(save.res);
-    s.termRes.set(save.termRes);
-    save.termB.forEach((b, k) => s.termB[k].set(b));
-    save.termC.forEach((c, k) => s.termC[k].set(c));
-    s.termDI.set(save.termDI);
-    save.termDX.forEach((x, k) => s.termDX[k].set(x));
-    s.transformed = save.transformed;
-    pins.forEach((p, a) => (p.res = save.pinRes[a]));
-  };
-  const { rest, lin } = s._assembleDifference(Infinity);
-  const BkU = fl.map((k) => Float64Array.from(s.termB[k]));
-  const CkU = fl.map((k) => Float64Array.from(s.termC[k]));
-  const DkU = fl.map((k) => s.termDI[k]);
-  const DXU = s.termDX.map((x) => Float64Array.from(x));
-  const BsU = new Float64Array(N + 1);
-  const pinDsU = new Float64Array(P);
-  const circDsU = new Float64Array(K);
-  computeParamDs(s, termIdx, dpSpan, BsU, pinDsU, circDsU);
-  const rowDiv = s.rowDiv;
-  restore();
-
-  const pRhsW = new Float64Array(Math.max(1, P));
-  const cRhsW = new Float64Array(K);
-  const rhsW = new Float64Array(N + 1);
-  const outX = new Float64Array(N + 1);
-  const outV = new Float64Array(K);
-  const precond = (r) => {
-    for (let j = 0; j < N; j++) rhsW[j] = r[j];
-    for (let a = 0; a < P; a++) {
-      const idx = R[pins[a].row];
-      pRhsW[a] = rhsW[idx];
-      rhsW[idx] = 0;
-    }
-    for (let a = 0; a < K; a++) cRhsW[a] = r[N + a];
-    outV.fill(0);
-    const sol = isFixed
-      ? solveBordered(s, ctx, work, rhsW, pRhsW, cRhsW, 0, outX, outV, Bs, pinDs, circDs, work.zeroWx, work.zeroWv, 1, false, cutLock)
-      : solveBordered(s, ctx, work, rhsW, pRhsW, cRhsW, r[N + K], outX, outV, Bs, pinDs, circDs, wx, wV, ws, false, cutLock);
-    const z = new Float64Array(dim);
-    for (let j = 0; j < N; j++) z[j] = outX[j];
-    for (let a = 0; a < K; a++) z[N + a] = outV[a];
-    if (!isFixed) z[N + K] = sol.ds;
-    return z;
-  };
-
-  const v = new Float64Array(N + 1), jv = new Float64Array(N);
-  const op = (x) => {
-    for (let j = 0; j < N; j++) v[j] = x[j];
-    v[N] = 0;
-    rest.multiply(v, jv);
-    if (save.transformed) s._untransform(v);
-    lin.apply(v, jv, 1, 0);
-    for (const p of pins) {
-      if (!p.col) continue;
-      for (const o of p.col) if (o !== p.row && s.loc[o] >= 0) jv[R[o]] -= x[R[p.row]];
-    }
-    const dsVal = isFixed ? 0 : x[N + K];
-    const out = new Float64Array(dim);
-    for (let j = 0; j < N; j++) {
-      let t = jv[j] + BsU[j] * dsVal;
-      for (let a = 0; a < K; a++) t += BkU[a][j] * x[N + a];
-      out[j] = t / rowDiv[j];
-    }
-    for (let a = 0; a < K; a++) {
-      const cr = cutRows[a];
-      if (cr) {
-        out[N + a] = cr.diCut * x[N + a] + circDsU[a] * dsVal + dotCut(s, cr.cut, cr.sgn, v);
-      } else {
-        let t = DkU[a] * x[N + a] + circDsU[a] * dsVal;
-        for (let b = 0; b < K; b++) if (b !== a) t += DXU[fl[a]][fl[b]] * x[N + b];
-        for (let j = 0; j < N; j++) t += CkU[a][j] * x[j];
-        out[N + a] = t;
-      }
-    }
-    for (let a = 0; a < P; a++) {
-      const p = pins[a];
-      let t = pinDsU[a] * dsVal;
-      for (let j = 0; j < p.len; j++) t += p.w[j] * x[p.idx[j]];
-      if (p.termSlope) for (let b = 0; b < K; b++) t += (p.termSlope.get(fl[b]) ?? 0) * x[N + b];
-      out[R[p.row]] = t;
-    }
-    if (!isFixed) {
-      let t = ws * dsVal;
-      for (let j = 0; j < N; j++) if (wx[j] !== 0) t += wx[j] * x[j];
-      for (let a = 0; a < K; a++) t += wV[a] * x[N + a];
-      out[N + K] = t;
-    }
-    return precond(out);
-  };
-
-  // pb = precond(b) is the incoming plain solveBordered solution (delta, deltaV, dsInit).
-  const pb = new Float64Array(dim);
-  for (let j = 0; j < N; j++) pb[j] = delta[j];
-  for (let a = 0; a < K; a++) pb[N + a] = deltaV[a];
-  if (!isFixed) pb[N + K] = dsInit;
-  const x = Float64Array.from(pb);
-
-  const dot = (a, c) => { let t = 0; for (let j = 0; j < dim; j++) t += a[j] * c[j]; return t; };
-  const bn = Math.sqrt(dot(pb, pb)) || 1;
-  const m = 8, tol = 1e-10;
+// (its refusals, warnings and throws in the definition's names: names.js)
+export function branch(model, state, options) {
   try {
-    const ax = op(x);
-    const r0 = Float64Array.from(pb, (val, j) => val - ax[j]);
-    const beta = Math.sqrt(dot(r0, r0));
-    if (!(beta > tol * bn)) return { ok: true, ds: dsInit, moved: 0 };
-    const V = [r0.map((val) => val / beta)];
-    const H = Array.from({ length: m + 1 }, () => new Float64Array(m));
-    const cs = [], sn = [], g = new Float64Array(m + 1);
-    g[0] = beta;
-    let k = 0, converged = false;
-    for (; k < m; k++) {
-      const w = op(V[k]);
-      for (let i = 0; i <= k; i++) {
-        const h = dot(V[i], w);
-        H[i][k] = h;
-        for (let j = 0; j < dim; j++) w[j] -= h * V[i][j];
-      }
-      const hn = Math.sqrt(dot(w, w));
-      V.push(w.map((val) => val / (hn || 1)));
-      for (let i = 0; i < k; i++) {
-        const a = H[i][k], c = H[i + 1][k];
-        H[i][k] = cs[i] * a + sn[i] * c;
-        H[i + 1][k] = -sn[i] * a + cs[i] * c;
-      }
-      const t = Math.hypot(H[k][k], hn), c = t > 0 ? H[k][k] / t : 1, sv = t > 0 ? hn / t : 0;
-      cs.push(c);
-      sn.push(sv);
-      H[k][k] = t;
-      g[k + 1] = -sv * g[k];
-      g[k] *= c;
-      if (!(Math.abs(g[k + 1]) > tol * bn) || !(hn > 0)) { k++; converged = true; break; }
-    }
-    const y = new Float64Array(k);
-    for (let i = k - 1; i >= 0; i--) {
-      let val = g[i];
-      for (let j = i + 1; j < k; j++) val -= H[i][j] * y[j];
-      y[i] = val / H[i][i];
-    }
-    for (let i = 0; i < k; i++) for (let j = 0; j < dim; j++) x[j] += y[i] * V[i][j];
-    if (!converged) return { ok: false, ds: dsInit, moved: Infinity };
-    let maxDiff = 0;
-    for (let j = 0; j < dim; j++) {
-      if (!Number.isFinite(x[j])) return { ok: false, ds: dsInit, moved: Infinity };
-      if (j < N + K) {
-        const d = Math.abs(x[j] - pb[j]);
-        if (d > maxDiff) maxDiff = d;
-      }
-    }
-    for (let j = 0; j < N; j++) delta[j] = x[j];
-    for (let a = 0; a < K; a++) deltaV[a] = x[N + a];
-    return { ok: true, ds: isFixed ? 0 : x[N + K], moved: maxDiff };
-  } catch {
-    return { ok: false, ds: dsInit, moved: Infinity };
+    // (the state's own drive variant: a terminal's kind travels with its state, carry.js)
+    const at = atCall(model, state, {}, null);
+    if (at.reason) return told(model?.spec, refuse(at.reason));
+    return told(at.model?.spec, branchRun(at.model, at.state, options));
+  } catch (error) {
+    throw namedError(model?.spec, error);
   }
 }
 
-// Compute unit tangent (tx, tV, ts) at current converged state + sVal, oriented as a whole by
-// the sign of its inner product with (prevTx, prevTV, prevTs) in the trace's metric, or with
-// ts > 0 when prevTx is null.
-function computeTangent(s, ctx, sVal, prevTx, prevTV, prevTs, tx, tV, reuseFactor = false, refine = false) {
-  const { termIdx, p0, dpSpan, potIdx, invN, wsEff, Bs, pinDs, circDs, wx, wV, work } = ctx;
-  const N = s.sys.size, K = s.floating.length;
-  if (!reuseFactor) {
-    s.sourceOverride.set(termIdx, p0 + sVal * dpSpan);
-    s.islandsOn = false;
-    s.assemble(Infinity);
-    ctx.cutsCache = null;
-    equilibrate(s);
-    computeParamDs(s, termIdx, dpSpan, Bs, pinDs, circDs);
-    s._factor();
+export const BRANCH_KEYS = new Set([...Object.keys(OPTIONS), 'to', 'budgetMs']);
+// the wall clock, for budgetMs alone (never read without one)
+const wallClock = () => globalThis.performance.now();
+function branchRun(model, state, options = {}) {
+  const unknown = optionsProblem('branch', options, BRANCH_KEYS);
+  if (unknown) return refuse(unknown.slice('branch: '.length));
+  const opts = { ...OPTIONS, ...options };
+  if (opts.budgetMs !== undefined && !(typeof opts.budgetMs === 'number' && opts.budgetMs >= 0)) return refuse(`budgetMs is a wall-time budget in ms, a number ≥ 0 (Infinity for none), got ${opts.budgetMs}`);
+  const budget = Number.isFinite(opts.budgetMs ?? Infinity) ? { ms: opts.budgetMs, start: wallClock() } : null;
+  const L = model.layout, D = model.facts, { n } = L, nt = model.terminals.length, VT = model.VT;
+  // --- the request
+  const t = model.terminals.findIndex((term) => term.name === opts.terminal);
+  if (t < 0) return refuse(`no terminal ${JSON.stringify(opts.terminal)} (this device has ${model.terminals.map((term) => term.name).join(', ')})`);
+  // (a terminal nothing passes: its current is 0 at any drive, and its drive moves nothing)
+  if (model.terminals.filter((term) => term.passes !== false).length === 1 && model.terminals[t].passes !== false) return refuse(`terminal ${opts.terminal} is the only one anything passes (every other sealed), so by charge conservation its current is 0 at any drive and its V a gauge: a branch along it moves nothing`);
+  if (model.terminals[t].passes === false) return refuse(`terminal ${opts.terminal} passes nothing (no connected charged species, no capacitive or pinned plate), so its current is 0 at any drive and a branch along it moves nothing: follow a terminal that conducts`);
+  // the parameter: the terminal's drive sample, a held voltage's V̂ (to in volts), a source's
+  // behind its resistance likewise, a held current's I/F (to in A/m²); unit turns it back
+  const kind = model.drive().terminalKinds[t], unit = kind === 'I' ? FARADAY : VT, unitName = kind === 'I' ? 'A/m²' : 'V';
+  if (!(typeof opts.to === 'number' && Number.isFinite(opts.to))) return refuse(`to must be a finite ${kind === 'I' ? 'current (A/m²)' : 'voltage (V)'}`);
+  for (const key of ['maxDelta', 'minStep', 'stepTol', 'locateTol']) if (!(opts[key] > 0 && opts[key] < Infinity)) return refuse(`${key} must be finite and > 0`);
+  if (opts.step !== null && !(opts.step > 0)) return refuse('step must be > 0 (V), or null for a twentieth of the span');
+  if (opts.maxSteps !== null && (!Number.isSafeInteger(opts.maxSteps) || opts.maxSteps < 1)) return refuse('maxSteps must be an integer ≥ 1, or null to follow the span over step');
+  const lin = steadyLinearization(model, state, { stateRtol: opts.rtol, stateAtolRT: opts.atolRT });
+  if (lin.reason) return refuse(lin.reason);
+  const drive = lin.drive;
+  // (a state a budget stopped a branch at carries the trace's own state, state.branch: a call from it
+  // along the same terminal to the same to continues that trace, from its start's drive, its tangent
+  // and its step; any other call from it is a new trace)
+  const cont = state.branch && state.branch.terminal === opts.terminal && state.branch.to === opts.to && state.branch.tau instanceof Float64Array && state.branch.tau.length === n ? state.branch : null;
+  // (p0 the trace's starting drive, a continuation's its first call's; its own start is at its state's drive)
+  const p0 = cont ? cont.p0 : state.driveSample[t], pTo = opts.to / unit;
+  if (pTo === p0) return refuse('to is the starting voltage');
+  const span = pTo - p0, direction = Math.sign(span);
+
+  // --- the conserved amounts, held at the start's
+  const amounts0 = stateFacts(L, D, lin.ws).amounts;
+  let laws;
+  try {
+    laws = lawsOf(model, drive, amounts0, lin.ws.amount);
+  } catch (error) {
+    return refuse(`the conserved amounts can't take rows: ${error.message}`);
   }
-  let ws;
-  if (prevTx) {
-    ws = buildWeights(potIdx, invN, wsEff, s.VT, prevTx, prevTV, prevTs, wx, wV);
-  } else {
-    wx.fill(0);
-    wV.fill(0);
-    ws = 1;
+  const two = new Float64Array(2);
+  const targets = state.targets && state.targets.length === laws.length ? Float64Array.from(state.targets)
+    : Float64Array.from(laws, (law) => lawAmount(law, lin.ws, two)[0]);
+  const replaced = new Set(laws.map((law) => law.row));
+
+  // --- the metric: RMS over the potentials (φ̂ and every level, thermal units), and the drive V̂
+  const potential = Uint8Array.from(L.kind, (k) => (k === 'phi' || k === 'level' || k === 'V' ? 1 : 0));
+  const potentials = [];
+  for (let k = 0; k < n; k++) if (potential[k]) potentials.push(k);
+  // (a current has no thermal scale of its own: its span counts as ten thermal units in the metric)
+  const W = 1 / Math.max(1, potentials.length), WP = kind === 'I' ? powi(10 / Math.abs(pTo - p0), 2) : 1;
+  const dot = (a, ap, b, bp) => {
+    let s = 0;
+    for (const k of potentials) s += a[k] * b[k];
+    return W * s + WP * ap * bp;
+  };
+
+  // --- the bordered system: the solved rows (laws in place), each terminal's V̂ a border unknown
+  // pinned by its own row except the driven one, whose row is the arclength condition
+  // Σ W·τ_k·δx_k + τ_p·δV̂ = rhs (its coefficients bound per solve: a stencil per potential), then
+  // each island's level (impedance's row transformation).
+  const S = L.stencils;
+  const withDrive = (f, d) => (d ? form([...f.slots, ...Array.from(d.slots, (j) => n + j)], [...f.weights, ...d.weights]) : f);
+  const driveForm = (x) => (x.drive.length ? form(x.drive.map(([j]) => j), x.drive.map(([, w]) => w)) : null);
+  const lawForms = laws.map((law) => law.terms.flatMap(({ store }) => store.inputs.map((x) => withDrive(x.form, driveForm(x)))));
+  const lawLocal = laws.map((law, j) => law.local && lawForms[j].every((f) => f.slots.every((sl) => sl < n)));
+  const coefJ = new Float64Array(S.J.length + S.JV.length);
+  const lawCoefs = new Float64Array(laws.reduce((s, law) => s + law.terms.reduce((q, { store }) => q + store.inputs.length, 0), 0));
+  const plans = new Map();
+  // (a current- or resistance-driven terminal's row read at a cut, as steady's: terminal-cuts.js;
+  // its cut chosen at the first plan, from the start's state)
+  const cutTerminals = terminalCuts(model, replaced), readCut = cutReader(model);
+  let cutAt = null;
+  function planFor(islands) {
+    const key = islands.map(({ pin, rows }) => pin + '/' + rows.join(',')).join(';');
+    if (plans.has(key)) return plans.get(key);
+    const cuts = chooseCuts(model, cutTerminals, ws, n + nt + islands.length);
+    cutAt ??= cuts.map((cut) => cut.at);
+    const nb = nt + islands.length + cuts.length;
+    const { transform: islandT, pins: islandPins } = islandBorder(n, nt, islands), cutT = cutTransform(cuts);
+    const transform = (sc) => islandT(cutT(sc));
+    const J = [...S.J.map((st) => ({ scatter: transform(st.scatter), form: withDrive(st.form, st.drive) })),
+      ...S.JV.map((st) => ({ scatter: transform(st.scatter), form: withDrive(form([], []), st.drive) }))];
+    const fixed = [];
+    for (let j = 0; j < nt; j++) if (j !== t) fixed.push({ scatter: form([n + j], [1]), form: form([n + j], [1]) });
+    fixed.push(...islandPins, ...cutPins(cuts));
+    const arcStart = fixed.length;
+    for (const k of potentials) fixed.push({ scatter: form([n + t], [1]), form: form([k], [1]) });
+    fixed.push({ scatter: form([n + t], [1]), form: form([n + t], [1]) });
+    const plan = compileOperator({
+      sizes: L.sizes, border: L.border + nb, J, M: [], fixed,
+      laws: laws.map((law, j) => ({ row: law.row, local: lawLocal[j], forms: lawForms[j] })),
+    });
+    const fixedCoef = new Float64Array(fixed.length).fill(1);
+    const member = new Map();
+    islands.forEach((isl, i) => { for (const r of isl.rows) member.set(r, i); });
+    // each cut row's sensitivity: its transformed stencils' (the pack's floor)
+    const cutSlopes = cuts.map(() => []);
+    J.forEach(({ scatter }, j) => scatter.slots.forEach((r, k) => {
+      const i = cuts.findIndex((cut) => cut.row === r);
+      if (i >= 0 && j < S.J.length) cutSlopes[i].push([j, Math.abs(scatter.weights[k]) * S.normJ[j]]);
+    }));
+    const entry = {
+      plan, islands, cuts, cutSlopes, nb, arcStart, fixedCoef, member, pinned: new Set([...islands.map((isl) => isl.pin), ...cuts.map((cut) => cut.ts)]),
+      rhs: new Float64Array(plan.size), x: new Float64Array(plan.size), lo: new Float64Array(plan.size), simplified: new Float64Array(plan.size),
+      balance: new Float64Array(n + nb), lawRhs: new Float64Array(laws.length), atol: new Float64Array(plan.size),
+    };
+    plans.set(key, entry);
+    return entry;
   }
-  const cutLock = { decided: [false, false], seg: [-1, -1] };
-  const res = solveBordered(s, ctx, work, work.zero, work.zeroPin, work.zeroCirc, 1, tx, tV, Bs, pinDs, circDs, wx, wV, ws, false, cutLock);
-  let tsRaw = res.ds;
-  if (refine || s.sys.perturbedPivots > 0 || s.sys.lostColumns > 0) {
-    const ref = refineBordered(s, ctx, tx, tV, tsRaw, wx, wV, ws, false, cutLock);
-    if (ref.ok) tsRaw = ref.ds;
+
+  // --- one evaluation: residuals, slopes and the plan for its islands
+  const ws = workspace(model), Vhat = Float64Array.from(state.driveSample);
+  const rowLimit = new Float64Array(n);
+  let atU, atULo; // (the state at() evaluated: a multiplier's rate is its slot)
+  function at(u, uLo, p, plan = true) {
+    atU = u; atULo = uLo;
+    Vhat[t] = p;
+    evaluate(model, u, uLo, Vhat, ws);
+    for (let j = 0; j < S.J.length; j++) coefJ[j] = ws.coefJ[j];
+    for (let j = 0; j < S.JV.length; j++) coefJ[S.J.length + j] = ws.coefJV[j];
+    let q = 0;
+    for (const law of laws) for (const { store, weight } of law.terms) for (let j = 0; j < store.inputs.length; j++) lawCoefs[q++] = weight * ws.slopes[store.offset + j];
+    floors(L, ws, opts, rowLimit);
+    if (!plan) return null;
+    const islands = opts.islands ? islandsOf(L, ws, replaced, opts.islandRatio) : [];
+    return planFor(islands);
   }
-  if (!Number.isFinite(tsRaw)) return { ok: false };
-  const nrm = tangentNorm(potIdx, invN, wsEff, s.VT, tx, tV, tsRaw);
-  if (!(nrm > 0 && Number.isFinite(nrm))) return { ok: false };
-  for (let j = 0; j < N; j++) tx[j] /= nrm;
-  for (let a = 0; a < K; a++) tV[a] /= nrm;
-  let ts = tsRaw / nrm;
-  let cosTheta = 1;
-  if (!prevTx) {
-    if (ts < 0) {
-      for (let j = 0; j < N; j++) tx[j] = -tx[j];
-      for (let a = 0; a < K; a++) tV[a] = -tV[a];
-      ts = -ts;
+  function finite() {
+    for (const v of ws.F) if (!Number.isFinite(v)) return false;
+    for (const v of ws.coefJ) if (!Number.isFinite(v)) return false;
+    for (const v of ws.amount) if (!Number.isFinite(v)) return false;
+    return true;
+  }
+  // rows within Newton's floors, laws within lawTol; the law residuals into out
+  function rowsPass(lawOut) {
+    let ok = true, worst = 0;
+    for (let r = 0; r < n; r++) {
+      if (replaced.has(r)) continue;
+      const ratio = Math.abs(ws.F[r]) / (rowLimit[r] || Number.MIN_VALUE);
+      if (!(ratio <= 1)) ok = false;
+      if (ratio > worst || !Number.isFinite(ratio)) worst = ratio;
     }
-  } else {
-    const dotPrev = tangentInner(potIdx, invN, wsEff, s.VT, prevTx, prevTV, prevTs, tx, tV, ts);
-    if (dotPrev < 0) {
-      for (let j = 0; j < N; j++) tx[j] = -tx[j];
-      for (let a = 0; a < K; a++) tV[a] = -tV[a];
-      ts = -ts;
-    }
-    cosTheta = Math.abs(dotPrev);
+    laws.forEach((law, j) => {
+      const [amount, size] = lawAmount(law, ws, two);
+      lawOut[j] = targets[j] - amount;
+      const ratio = Math.abs(lawOut[j]) / (opts.lawTol * Math.max(size, Math.abs(targets[j])) || Number.MIN_VALUE);
+      if (!(ratio <= 1)) ok = false;
+      if (ratio > worst) worst = ratio;
+    });
+    return { ok, worst };
   }
-  return { ok: true, ts, cosTheta };
-}
-
-function kirchhoffSum(s) {
-  let sum = 0;
-  for (const I of s.termI) sum += I;
-  return Math.abs(sum);
-}
-
-// Corrector Newton on F(x, V_fl, s) = 0 and wx·(x − xPred) + wV·(V − vPred) + ws·(s − sPred) = 0.
-function correctorNewton(s, ctx, sStart, uPred, uLoPred, vPred, sPred, wx, wV, ws, { maxIter = 40, tol = BRANCH_TOL, maxStep = 10, fixedS = false } = {}) {
-  const { termIdx, p0, dpSpan, potIdx, wsEff, Bs, pinDs, circDs, work, budget } = ctx;
-  budget?.check();
-  const fl = s.floating, K = fl.length;
-  const delta = work.delta, deltaV = work.deltaV;
-  const pinRhs = work.pinRhs, circRhs = work.circRhs;
-  let sVal = fixedS ? sPred : sStart;
-
-  const runLoop = (islandsOn, isFixed, limit) => {
-    const { isCurrentDrive } = ctx;
-    const cutLock = { decided: [false, false], seg: [-1, -1] };
-    let lastStep = Infinity;
-    let refining = false;
-    let refineFails = 0;
-    let usedRefine = false;
-    let eqFailed = false;
-    for (let it = 1; it <= limit; it++) {
-      budget?.check();
-      s.sourceOverride.set(termIdx, p0 + sVal * dpSpan);
-      s.islandsOn = islandsOn;
+  // the right-hand side: −F on the transformed rows, the terminals' pins 0, the arclength row's
+  // residual given, each island's row −Σ F over its rows (its pinned row 0)
+  // (residual false: the tangent's, every row's residual zero)
+  function pack(entry, arcResidual, lawRes, residual = true) {
+    const { balance, member, pinned, islands, cuts } = entry;
+    balance.fill(0);
+    for (let r = 0; r < n; r++) {
+      const i = member.get(r);
+      if (i !== undefined) balance[n + nt + i] -= ws.F[r];
+      if (!pinned.has(r)) balance[r] = -ws.F[r];
+    }
+    // a cut row: −(the charge its weighted channels carry), from their rates, compensated
+    cuts.forEach((cut, i) => {
+      two[0] = two[1] = 0;
+      let gross = 0, slope = 0;
+      if (residual) for (const [c, w] of cut.channels) { const r = c.slot >= 0 ? atU[c.slot] : ws.rate[c.index]; addTerm(two, -w, r, c.slot >= 0 ? atULo[c.slot] : 0); gross += Math.abs(w * r); }
+      balance[cut.row] = two[0] + two[1];
+      for (const [j, w] of entry.cutSlopes[i]) slope += w * Math.abs(coefJ[j]);
+      cut.floor = rowFloor(gross, slope, opts.rtol, opts.atolRT) || Number.MIN_VALUE;
+      cut.slope = slope;
+    });
+    balance[n + t] = arcResidual;
+    entry.lawRhs.set(lawRes);
+    entry.plan.packRhs(balance, entry.lawRhs, entry.rhs);
+    // each row's floor (the solve's atol)
+    const { atol } = entry;
+    atol.fill(0);
+    for (let r = 0; r < n; r++) atol[r] = replaced.has(r) ? opts.atolRT : rowLimit[r];
+    for (const r of pinned) atol[r] = EPS;
+    for (let j = 0; j < nt; j++) atol[n + j] = EPS;
+    islands.forEach((isl, i) => { let s = 0; for (const r of isl.rows) s += rowLimit[r]; atol[n + nt + i] = s; });
+    for (const cut of cuts) atol[cut.row] = cut.floor;
+    let y = n + entry.nb;
+    laws.forEach((law, j) => { atol[lawLocal[j] ? law.row : y++] = opts.lawTol * Math.abs(targets[j]); });
+  }
+  function bind(entry, tau, tauP) {
+    const { fixedCoef, arcStart } = entry;
+    potentials.forEach((k, j) => { fixedCoef[arcStart + j] = W * tau[k]; });
+    fixedCoef[arcStart + potentials.length] = WP * tauP;
+    return () => entry.plan.bind({ J: coefJ, laws: lawCoefs, fixed: fixedCoef, a: 1, b: 0 });
+  }
+  let sinceFold = Infinity; // (accepted points since the last located fold)
+  let tauScale = 1; // (the largest |τ_p| on the trace so far: what 'beside a fold' is measured against)
+  const diagnostics = { corrector: 0, factorizations: 0, solves: 0, stability: 0, rejected: {}, certifications: 0, refinements: 0 };
+  const reject = (why) => { diagnostics.rejected[why] = (diagnostics.rejected[why] ?? 0) + 1; };
+  function factor(entry, tau, tauP, probe) {
+    try {
+      const op = factorPencil(bind(entry, tau, tauP), { probe, maxExchanges: 4 });
+      diagnostics.factorizations++;
+      return op;
+    } catch (error) {
+      return error.message;
+    }
+  }
+  function solve(op, entry, out, lo, tight) {
+    diagnostics.solves++;
+    let report;
+    for (const rtol of tight ? [1e-13, 1e-10] : [1e-12, 1e-8]) {
       try {
-        s.assemble(Infinity);
-        ctx.cutsCache = null;
-      } catch (err) {
-        if (!(err instanceof SolverError)) throw err;
-        return { converged: false, iterations: it, s: sVal, modelError: err.message };
+        report = op.solve(entry.rhs, out, { rtol, atol: entry.atol, xtol: tight ? 1e-12 : Infinity, ...(lo && { lo }) });
+      } catch (error) {
+        return error.message;
       }
-      equilibrate(s);
-      computeParamDs(s, termIdx, dpSpan, Bs, pinDs, circDs);
-      try {
-        s._factor();
-      } catch (err) {
-        if (!(err instanceof Error)) throw err;
-        return { converged: false, iterations: it, s: sVal, error: err.message };
-      }
-      let g = isFixed ? 0 : ws * (sVal - sPred);
-      if (!isFixed) {
-        for (let i = 0; i < potIdx.length; i++) {
-          const j = potIdx[i], o = s.fullOf[j];
-          g += wx[j] * ((s.u[o] - uPred[o]) + (s.uLo[o] - uLoPred[o]));
+      if (report.ok) return null;
+    }
+    return `the bordered solve did not converge (${report.reason} after ${report.steps} steps, backward ${report.backward.toExponential(2)})`;
+  }
+  const norm = (v, vp) => {
+    let big = Math.abs(vp);
+    for (const k of potentials) big = Math.max(big, Math.abs(v[k]));
+    return big;
+  };
+
+  // --- the corrector: Newton on F = 0, the laws, and the arclength row Σ W·τ_k·(x_k − x̂_k) +
+  // τ_p·(p − p̂) = 0 (x̂, p̂ the predictor; differences in difference form). From (u, uLo, p).
+  // Converged as Newton's own test: every row at its floor, the laws, and the correction below
+  // stepTol thermal units in every potential and in V̂. Returns { u, uLo, p, iterations } or a reason.
+  // (its trial state and law residuals: the trace's, made once; correct() is never re-entered. The
+  // state it returns is its own, made by correctorState)
+  const tu = new Float64Array(n), tuLo = new Float64Array(n), lawRes = new Float64Array(laws.length);
+  const correctorState = (u0, uLo0) => [Float64Array.from(u0), Float64Array.from(uLo0)];
+  function correct(u0, uLo0, pStart, tau, tauP, base, sigma, polish = true) {
+    const [u, uLo] = correctorState(u0, uLo0);
+    let p = pStart;
+    // the arclength residual at (u, uLo, p): Σ W τ_k ((u−uB) + (uLo−uBLo) − σ τ_k) + τ_p (p − pB − σ τ_p)
+    const arc = () => {
+      let s = 0;
+      for (const k of potentials) s += tau[k] * ((u[k] - base.u[k]) + (uLo[k] - base.uLo[k]) - sigma * tau[k]);
+      return W * s + WP * tauP * ((p - base.p) - sigma * tauP);
+    };
+    for (let it = 0; it < opts.maxCorrector; it++) {
+      diagnostics.corrector++;
+      let entry = at(u, uLo, p);
+      if (!finite()) return { reason: overflowReason(model, u, uLo, Vhat, 'a rate or an amount overflows') };
+      const pass = rowsPass(lawRes);
+      pack(entry, -arc(), lawRes);
+      const op = factor(entry, tau, tauP, 'report');
+      if (typeof op === 'string') return { reason: `the bordered factor was refused: ${op}` };
+      const why = solve(op, entry, entry.x, null, false);
+      if (why) return { reason: why };
+      const delta = entry.x, size = norm(delta, delta[n + t]);
+      if (pass.ok && size <= opts.stepTol) {
+        // the polish: the correction in hand, kept where the rows still pass (not for the
+        // certificate's second pass, which judges the state it was given)
+        if (polish) {
+          tu.set(u); tuLo.set(uLo);
+          addToState(tu, tuLo, delta.subarray(0, n), 1);
+          const pp = p + delta[n + t];
+          at(tu, tuLo, pp);
+          if (finite() && rowsPass(lawRes).ok) { u.set(tu); uLo.set(tuLo); p = pp; }
         }
-        for (let a = 0; a < K; a++) g += wV[a] * (s.termV[fl[a]] - vPred[a]);
+        // steady.js's identities at the point, against this last correction: what certifies a
+        // point where the fixed-drive Jacobian is singular (beside or at a fold)
+        at(u, uLo, p, false);
+        const last = (entry.lastDelta ??= new Float64Array(n)); // (the plan's buffer)
+        last.set(delta.subarray(0, n));
+        const identities = identitiesAt(model, u, ws, last, { rtol: opts.rtol, atolRT: opts.atolRT, lawTol: opts.lawTol, stepTol: opts.stepTol }, drive);
+        return { u, uLo, p, iterations: it, identities };
       }
-      const pins = s.pins;
-      for (let q = 0; q < pins.length; q++) pinRhs[q] = pins[q].res;
-      for (let a = 0; a < K; a++) circRhs[a] = s.termRes[fl[a]];
-      let solved;
-      try {
-        deltaV.fill(0);
-        if (isFixed) {
-          work.zeroWx.fill(0);
-          work.zeroWv.fill(0);
-          solved = solveBordered(s, ctx, work, s.res, pinRhs, circRhs, 0, delta, deltaV, Bs, pinDs, circDs, work.zeroWx, work.zeroWv, 1, true, cutLock);
-        } else {
-          solved = solveBordered(s, ctx, work, s.res, pinRhs, circRhs, g, delta, deltaV, Bs, pinDs, circDs, wx, wV, ws, true, cutLock);
-        }
-      } catch (err) {
-        if (!(err instanceof SolverError)) throw err;
-        return { converged: false, iterations: it, s: sVal, error: err.message };
-      }
-      let ds = isFixed ? 0 : solved.ds;
-      if (s.sys.perturbedPivots > 0 || s.sys.lostColumns > 0) refining = true;
-      if (refining && refineFails < 2) {
-        const ref = isFixed
-          ? refineBordered(s, ctx, delta, deltaV, 0, work.zeroWx, work.zeroWv, 1, true, cutLock)
-          : refineBordered(s, ctx, delta, deltaV, ds, wx, wV, ws, false, cutLock);
-        if (ref.ok && ref.moved < 10) {
-          ds = isFixed ? 0 : ref.ds;
-          usedRefine = true;
-        } else {
-          refineFails++;
-        }
-      }
-      clipLevels(s, delta, maxStep);
-      const stateStep = maxPotentialStep(s, delta, deltaV);
-      const stateOwn = maxPotentialStep(s, delta, deltaV, false);
-      const step = Math.max(stateStep, wsEff * Math.abs(ds));
-      const own = Math.max(stateOwn, wsEff * Math.abs(ds));
-      if (!Number.isFinite(step) || !Number.isFinite(ds)) return { converged: false, iterations: it, s: sVal, error: 'non-finite update' };
-      if (it > 1 && own > 1e5) return { converged: false, iterations: it, s: sVal, error: 'diverging' };
-      const alpha = own > maxStep ? maxStep / own : 1;
-      addToState(s, delta, -alpha);
-      for (let a = 0; a < K; a++) s.termV[fl[a]] -= alpha * deltaV[a];
-      if (!isFixed) sVal -= alpha * ds;
-      budget?.markAttempted();
-      const pAfter = p0 + sVal * dpSpan;
-      const pScale = isCurrentDrive
-        ? Math.max(Math.abs(pAfter), solved.dIdV * s.VT, 1e-300)
-        : Math.max(Math.abs(pAfter), s.VT);
-      const paramRel = isFixed ? 0 : Math.abs(ds * dpSpan) / pScale;
-      const convMetric = Math.max(stateStep, 0.1 * paramRel);
-      if (alpha === 1 && stateStep < tol && paramRel <= 1e-9) {
-        const checkEq = fl.includes(termIdx) && (s.islands.length === 0 || islandsOn);
+      // damped: no potential moves more than maxStep thermal units, then Deuflhard's test
+      let lambda = Math.min(1, 10 / size), accepted = false;
+      const d = (entry.step ??= new Float64Array(delta.length)), factored = entry; // (the step in hand, the plan's buffer)
+      d.set(delta);
+      for (let tries = 0; tries < 6; tries++, lambda /= 2) {
+        tu.set(u); tuLo.set(uLo);
+        addToState(tu, tuLo, d.subarray(0, n), lambda);
+        const pp = p + lambda * d[n + t];
+        at(tu, tuLo, pp, false);
+        if (!finite()) continue;
+        const tp = rowsPass(lawRes);
+        if (tp.ok) { accepted = true; u.set(tu); uLo.set(tuLo); p = pp; break; }
+        // the simplified correction with the factor in hand (bind snapshots its coefficients, and
+        // the trial's evaluation rebinds nothing)
+        // the arclength residual at the trial
+        const arcTrial = (() => {
+          let s = 0;
+          for (const k of potentials) s += tau[k] * ((tu[k] - base.u[k]) + (tuLo[k] - base.uLo[k]) - sigma * tau[k]);
+          return W * s + WP * tauP * ((pp - base.p) - sigma * tauP);
+        })();
+        pack(factored, -arcTrial, lawRes);
+        let theta = Infinity;
         try {
-          s.sourceOverride.set(termIdx, pAfter);
-          s.computeConcentrations();
-          if (checkEq) s._assembleBookkeeping(Infinity);
-        } catch (err) {
-          if (!(err instanceof SolverError)) throw err;
-          return { converged: false, iterations: it, s: sVal, modelError: err.message };
+          const rep = op.solve(factored.rhs, factored.simplified, { rtol: 1e-8, atol: factored.atol, xtol: Infinity });
+          if (rep.ok) theta = norm(factored.simplified, factored.simplified[n + t]) / size;
+        } catch (error) {
+          theta = Infinity;
         }
-        let eqOk = true;
-        if (checkEq) {
-          const d = s.terms[termIdx].drive;
-          const iTarget = d.kind === 'I' ? pAfter : (pAfter - s.termV[termIdx]) / d.R;
-          const iRo = d.kind === 'I' ? 0 : (4 * Number.EPSILON * Math.max(Math.abs(pAfter), Math.abs(s.termV[termIdx]))) / Math.abs(d.R);
-          const iScale = Math.max(Math.abs(iTarget), solved.dIdV * s.VT, 1e-300);
-          const hasCut = termIdx < 2 && cutLock.decided[termIdx] && cutLock.seg[termIdx] >= 0;
-          if (hasCut) {
-            const iCut = cutCurrent(s, cutLock.seg[termIdx], termIdx === 0 ? 1 : -1);
-            if (Math.abs(iCut - iTarget) > 1e-8 * Math.max(iScale, Math.abs(iCut)) + 10 * iRo) eqOk = false;
-          } else {
-            const iRead = contactCurrent(s, termIdx);
-            if (Math.abs(iRead - iTarget) > 1e-5 * Math.max(iScale, Math.abs(iRead)) + 10 * iRo) eqOk = false;
-          }
-          if (eqOk && s.terms.length === 2 && s.islands.length === 0) {
-            const iOther = contactCurrent(s, 1 - termIdx);
-            const kTol = 1e-5 * Math.max(iScale, Math.abs(iOther)) + 10 * iRo;
-            if (Math.abs(iOther + iTarget) > kTol) eqOk = false;
-          }
-        }
-        if (!eqOk) {
-          eqFailed = true;
-          refining = true;
-          lastStep = convMetric;
-          continue;
-        }
-        return {
-          converged: true,
-          iterations: it,
-          s: sVal,
-          reusable: !checkEq && !islandsOn && s.sys.perturbedPivots === 0 && s.sys.lostColumns === 0,
-          refined: usedRefine,
-        };
+        if (theta <= 1 - lambda / 4) { accepted = true; u.set(tu); uLo.set(tuLo); p = pp; break; }
       }
-      if (!refining && it >= 3 && alpha === 1 && convMetric > 0.25 * lastStep && convMetric < 1e-3) refining = true;
-      lastStep = convMetric;
+      if (!accepted) return { reason: `the corrector found no damped step that shrinks the correction (iteration ${it})` };
     }
-    return { converged: false, iterations: limit, s: sVal, error: eqFailed ? 'reported terminal equation not satisfied' : 'Newton did not converge' };
-  };
+    return { reason: `the corrector did not converge in ${opts.maxCorrector} iterations` };
+  }
 
-  const r1 = runLoop(false, fixedS, maxIter);
-  if (!r1.converged) return r1;
+  // --- certification at fixed drive: Newton's own test and identities (steady.js), from here
+  const controlsAt = (p) => model.controlsOf(Float64Array.from(state.driveSample, (v, j) => (j === t ? p : v)));
+  // (bound: the errorBound the point carries where newton's own finish doesn't bound it, as at a
+  // corrected point on an island device, whose newton is one correction on plain rows: the
+  // corrector's, or the start's own. A landing, newton from an interpolated guess, has none, and
+  // takes solve's refinement instead: steady.js's bounded)
+  function certify(u, uLo, p, bound) {
+    diagnostics.certifications++;
+    const c = controlsAt(p), o = { rtol: opts.rtol, atolRT: opts.atolRT, lawTol: opts.lawTol, stepTol: opts.stepTol };
+    let r = newton(model, { u, uLo, targets, time: state.time }, c, o);
+    if (r.ok && bound === undefined) r = bounded(model, r, c, o);
+    if (!r.ok) return { reason: r.reason };
+    return { state: r.state.errorBound || bound === undefined ? r.state : { ...r.state, errorBound: bound }, iterations: r.diagnostics.iterations };
+  }
 
-  // Phase 2: on floating-island devices, if plain convergence left Kirchhoff unbalanced, polish
-  // islands at fixed s (mirroring newton()'s islands round).
-  if (s.islands.length > 0 && s._missesKirchhoff()) {
-    const preIslSnap = s._snapshot();
-    for (const isl of s.islands) isl.cutAt = null;
-    const r2 = runLoop(true, true, 25);
-    s.islandsOn = false;
-    const okKirchhoff = () => !s._missesKirchhoff() || (ctx.startMissesKirchhoff && kirchhoffSum(s) <= 10 * ctx.startKirchhoffSum + 1e-13);
-    if (r2.converged && okKirchhoff()) {
-      return { converged: true, iterations: Math.max(r1.iterations, 6), s: sVal, reusable: false };
-    }
-    s._restore(preIslSnap);
-    s.sourceOverride.set(termIdx, p0 + sVal * dpSpan);
-    const qPol = s._steadySteps(budget ? { maxSteps: 1, budget } : { maxSteps: 1 });
-    if (qPol.converged && okKirchhoff()) {
-      return { converged: true, iterations: Math.max(r1.iterations, 6), s: sVal, reusable: false };
-    }
-    s._restore(preIslSnap);
-    return { converged: false, iterations: r1.iterations + r2.iterations, s: sVal, error: 'floating-island current balance lost' };
-  }
-  return r1;
-}
-
-function chargingReason(s, k, I) {
-  if (s._bound(k)) {
-    return `terminal '${s.terms[k].name}' is bound by Kirchhoff (all other terminals are current-driven)`;
-  }
-  if (chargeOnly(s, k)) {
-    return `terminal '${s.terms[k].name}' only charges a capacitance (no steady state at I ≠ 0)`;
-  }
-  const net = (cs) => {
-    let sum = 0, size = 0;
-    for (const t of cs.terminals) {
-      if (s.terms[t].drive.kind !== 'I') continue;
-      const it = t === k ? I : sourceAt(s.terms[t].drive.src, s.time);
-      const cr = cs.carriers?.find((q) => q.k === t);
-      if (cr) {
-        const x = (cr.w / carrierZ(s, t)) * it;
-        sum += x;
-        size += Math.abs(x);
-        continue;
-      }
-      const p = cs.parts.find((q) => feeds(t, s.stretches[q.stretch]) && s.z[s.stretches[q.stretch].species] !== 0);
-      if (!p) return true;
-      const x = (p.w / s.z[s.stretches[p.stretch].species]) * it;
-      sum += x;
-      size += Math.abs(x);
-    }
-    return Math.abs(sum) > 1e-12 * size;
-  };
-  const laws = s.constraints.filter((cs) => cs.terminals.includes(k) && net(cs));
-  if (laws.length > 0) {
-    return `terminal '${s.terms[k].name}' feeds a conserved pool with no exit (no steady state at I ≠ 0)`;
-  }
-  return null;
-}
-
-function readPointData(s, termIdx, p, wantSolution) {
-  const term = s.terms[termIdx];
-  const origSrc = term.drive.src;
-  const hadOverride = s.sourceOverride.has(termIdx);
-  const oldOverride = hadOverride ? s.sourceOverride.get(termIdx) : undefined;
-  const wasSteady = s.steady, wasAtSteady = s.atSteady, wasLastDt = s.lastDt, wasReadV = s.readV;
-  const wasRestarted = s.restarted;
-  term.drive.src = { value: p };
-  s.sourceOverride.delete(termIdx);
-  s.steady = false;
-  s.atSteady = true;
-  s.lastDt = Infinity;
-  s.readV = undefined;
-  try {
-    s._refreshSources();
-    s.computeConcentrations();
-    s._assembleBookkeeping(Infinity);
-    if (wantSolution) {
-      const sol = makeSolution(s, { converged: true });
-      const terminals = {};
-      for (const [name, rec] of Object.entries(sol.terminals)) terminals[name] = { V: rec.V, current: rec.current };
-      return { terminals, solution: sol };
-    }
-    const terminals = {};
-    for (let k = 0; k < s.terms.length; k++) {
-      terminals[s.terms[k].name] = { V: s.termV[k], current: s._currentInto(k) };
-    }
-    return { terminals };
-  } finally {
-    term.drive.src = origSrc;
-    if (hadOverride) s.sourceOverride.set(termIdx, oldOverride);
-    s.steady = wasSteady;
-    s.atSteady = wasAtSteady;
-    s.lastDt = wasLastDt;
-    s.readV = wasReadV;
-    s.restarted = wasRestarted;
-    s._refreshSources();
-  }
-}
-
-function evaluateStability(s, termIdx, p, stabOpts, isCurrentDrive, budget) {
-  const term = s.terms[termIdx];
-  const origSrc = term.drive.src;
-  const hadOverride = s.sourceOverride.has(termIdx);
-  const oldOverride = hadOverride ? s.sourceOverride.get(termIdx) : undefined;
-  const wasSteady = s.steady, wasAtSteady = s.atSteady, wasRegrid = s.regriddedSteady;
-  const wasDrivenKey = s.drivenKey;
-  const wasLawRefs = s.lawRefs, wasChargeRefs = s.chargeRefs, wasLocalKept = s.localKept;
-  term.drive.src = { value: p };
-  s.sourceOverride.delete(termIdx);
-  s.steady = false;
-  s.atSteady = true;
-  s.regriddedSteady = false;
-  let relawed = false;
-  const callOpts = budget
-    ? { ...stabOpts, _rawModes: true, _budgetCheck: () => budget.checkWork() }
-    : { ...stabOpts, _rawModes: true };
-  try {
-    s._refreshSources();
-    if (isCurrentDrive && s._drivenKey() !== wasDrivenKey) {
-      s._lawsNow();
-      relawed = true;
-    }
-    return s.stability(callOpts);
-  } finally {
-    term.drive.src = origSrc;
-    if (hadOverride) s.sourceOverride.set(termIdx, oldOverride);
-    if (relawed) {
-      s._lawsNow();
-      s.lawRefs = wasLawRefs;
-      s.chargeRefs = wasChargeRefs;
-      s.localKept = wasLocalKept;
-    }
-    s.steady = wasSteady;
-    s.atSteady = wasAtSteady;
-    s.regriddedSteady = wasRegrid;
-    s._refreshSources();
-  }
-}
-
-function summarizeStability(st) {
-  const m0 = st.modes.length > 0 ? st.modes[0] : null;
-  return {
-    verdict: st.verdict,
-    rate: m0 ? m0.re : NaN,
-    im: m0 ? Math.abs(m0.im) : NaN,
-    error: m0 ? m0.error : NaN,
-    reason: st.reason,
-  };
-}
-
-function vecOverlap(a, b) {
-  const ar = a._vr, ai = a._vi, br = b._vr, bi = b._vi;
-  if (!ar || !br || ar.length !== br.length) return -1;
-  let dr = 0, di = 0;
-  for (let j = 0; j < ar.length; j++) {
-    dr += ar[j] * br[j] + ai[j] * bi[j];
-    di += ar[j] * bi[j] - ai[j] * br[j];
-  }
-  return Math.hypot(dr, di);
-}
-
-// Unique modes (im >= 0), collapsing duplicate copies returned across multiple Arnoldi shifts.
-function uniqueModes(st) {
-  if (!st || !st.modes) return [];
-  const out = [];
-  for (const m of st.modes) {
-    if (m.im < 0) continue;
-    let dupIdx = -1;
-    for (let k = 0; k < out.length; k++) {
-      const o = out[k];
-      const sc = Math.max(Math.hypot(o.re, o.im), Math.hypot(m.re, m.im), 1e-12);
-      if (Math.hypot(o.re - m.re, o.im - m.im) <= 1e-3 * sc) {
-        const ov = vecOverlap(o, m);
-        if (ov < 0 || ov >= 0.98) { dupIdx = k; break; }
-      }
-    }
-    if (dupIdx >= 0) {
-      if (m.error < out[dupIdx].error) out[dupIdx] = m;
-    } else {
-      out.push(m);
-    }
-  }
-  return out;
-}
-
-// Biorthogonal mode overlap using dual vectors u = Mᴴ w / |wᴴ M v|, falling back to right-vector
-// cosine when duals are absent.
-function biorthOverlap(a, b) {
-  const ar = a._vr, ai = a._vi, br = b._vr, bi = b._vi;
-  if (!ar || !br || ar.length !== br.length) return -1;
-  const aur = a._ur, aui = a._ui, bur = b._ur, bui = b._ui;
-  if (aur && bur) {
-    let dr1 = 0, di1 = 0, dr2 = 0, di2 = 0;
-    for (let j = 0; j < ar.length; j++) {
-      dr1 += aur[j] * br[j] + aui[j] * bi[j];
-      di1 += aur[j] * bi[j] - aui[j] * br[j];
-      dr2 += bur[j] * ar[j] + bui[j] * ai[j];
-      di2 += bur[j] * ai[j] - bui[j] * ar[j];
-    }
-    const ov = Math.sqrt(Math.hypot(dr1, di1) * Math.hypot(dr2, di2));
-    if (Number.isFinite(ov) && ov <= 4) return Math.min(1, ov);
-  }
-  return vecOverlap(a, b);
-}
-
-// 1-to-1 mode matching by biorthogonal eigenvector overlap.
-function matchModes(stA, stB) {
-  const A = uniqueModes(stA);
-  const B = uniqueModes(stB);
-  const nA = A.length, nB = B.length;
-  const cands = [];
-  for (let i = 0; i < nA; i++) {
-    for (let j = 0; j < nB; j++) {
-      let s = biorthOverlap(A[i], B[j]);
-      if (s < 0) {
-        const sc = Math.max(Math.hypot(A[i].re, A[i].im), Math.hypot(B[j].re, B[j].im), 1e-12);
-        s = 1 / (1 + Math.hypot(A[i].re - B[j].re, A[i].im - B[j].im) / sc);
-      }
-      cands.push({ i, j, s });
-    }
-  }
-  cands.sort((x, y) => y.s - x.s);
-  const matchedA = new Int32Array(nA).fill(-1);
-  const matchedB = new Int32Array(nB).fill(-1);
-  const pairs = [];
-  for (const c of cands) {
-    if (c.s < 0.45) break;
-    if (matchedA[c.i] >= 0 || matchedB[c.j] >= 0) continue;
-    matchedA[c.i] = c.j;
-    matchedB[c.j] = c.i;
-    pairs.push({ i: c.i, j: c.j, a: A[c.i], b: B[c.j], overlap: c.s });
-  }
-  return { A, B, pairs };
-}
-
-// Count verified strictly growing eigenvalues (complex pairs counted as 2, real modes as 1).
-function countGrowing(st, kBar, foldBelow = 0) {
-  const modes = uniqueModes(st);
-  // At a located fold, J is singular: one real mode is passing through zero, and the fold locator
-  // leaves it at a small Re λ of either sign. It isn't counted. It is the real mode nearest zero,
-  // and it must lie nearer zero than the nearest real mode at either end of the step (`foldBelow`),
-  // since it moves through zero across the step.
-  let foldIdx = -1;
-  if (foldBelow > 0) {
-    let best = foldBelow;
-    for (let i = 0; i < modes.length; i++) {
-      const m = modes[i];
-      if (!(m.im > kBar * m.error) && Math.abs(m.re) < best) { best = Math.abs(m.re); foldIdx = i; }
-    }
-  }
-  let count = 0;
-  for (let i = 0; i < modes.length; i++) {
-    if (i === foldIdx) continue;
-    const m = modes[i];
-    if (m.re > kBar * m.error) count += m.im > kBar * m.error ? 2 : 1;
-  }
-  return count;
-}
-
-// |Re λ| of the real mode nearest zero (Infinity if none listed).
-function nearestRealAbs(st, kBar) {
-  let best = Infinity;
-  for (const m of uniqueModes(st)) if (!(m.im > kBar * m.error)) best = Math.min(best, Math.abs(m.re));
-  return best;
-}
-
-// Nearer-end guard across all matched oscillatory pairs (im > kBar * error):
-//   |Re λ_B − Re λ_A| ≤ ALPHA_RE · max(min(|Re λ_A|, |Re λ_B|), kBar · err)
-// on the same side of Re λ = 0. Real modes deep in the LHP that merely scale exponentially with
-// Boltzmann depletion are not braked here; real crossings are caught by folds and index refinement.
-function modeStepSmooth(stPrev, stNew, kBar, stats) {
-  if (!stPrev || !stNew) return { ok: true };
-  const { pairs } = matchModes(stPrev, stNew);
-  for (const { a, b } of pairs) {
-    if (!(a.im > kBar * a.error || b.im > kBar * b.error)) continue;
-    if ((a.re < 0) !== (b.re < 0)) continue;
-    const err = Math.max(a.error, b.error);
-    const omega = Math.max(a.im, b.im);
-    const dNear = Math.max(Math.min(Math.abs(a.re), Math.abs(b.re)), kBar * err, 1e-3 * omega);
-    if (Math.abs(b.re - a.re) > ALPHA_RE * dNear) {
-      if (stats) stats.modeNearEnd++;
-      return { ok: false, reason: 'oscillatory Re λ moved past nearer-end scale' };
-    }
-  }
-  return { ok: true };
-}
-
-// Chord-hyperplane solve at fraction theta in (0, 1) between two converged states A and B.
-function solveOnChord(s, ctx, A, B, theta) {
-  const { potIdx, invN, wsEff, wx, wV, uPred, uLoPred, vPred } = ctx;
-  const N = s.sys.size, fl = s.floating, K = fl.length;
-  const chX = ctx.work.chordX, chV = ctx.work.chordV;
-  chX.fill(0);
-  for (let i = 0; i < potIdx.length; i++) {
-    const j = potIdx[i], o = s.fullOf[j];
-    chX[j] = (B.snap.u[o] - A.snap.u[o]) + (B.snap.uLo[o] - A.snap.uLo[o]);
-  }
-  for (let a = 0; a < K; a++) chV[a] = B.snap.termV[fl[a]] - A.snap.termV[fl[a]];
-  const chS = B.s - A.s;
-  const nrm = tangentNorm(potIdx, invN, wsEff, s.VT, chX, chV, chS);
-  if (!(nrm > 0 && Number.isFinite(nrm))) return { ok: false, chordLen: 0 };
-  for (let j = 0; j < N; j++) chX[j] /= nrm;
-  for (let a = 0; a < K; a++) chV[a] /= nrm;
-  const chSu = chS / nrm;
-
-  s._restore(A.snap);
-  for (let o = 0; o < s.u.length; o++) {
-    uPred[o] = A.snap.u[o] + theta * (B.snap.u[o] - A.snap.u[o]);
-    uLoPred[o] = A.snap.uLo[o] + theta * (B.snap.uLo[o] - A.snap.uLo[o]);
-  }
-  s.u.set(uPred);
-  s.uLo.set(uLoPred);
-  for (let a = 0; a < K; a++) {
-    const v = A.snap.termV[fl[a]] + theta * (B.snap.termV[fl[a]] - A.snap.termV[fl[a]]);
-    vPred[a] = v;
-    s.termV[fl[a]] = v;
-  }
-  const sPred = A.s + theta * (B.s - A.s);
-  const ws = buildWeights(potIdx, invN, wsEff, s.VT, chX, chV, chSu, wx, wV);
-  const cor = correctorNewton(s, ctx, sPred, uPred, uLoPred, vPred, sPred, wx, wV, ws);
-  if (!cor.converged) return { ok: false, chordLen: nrm };
-  const tan = computeTangent(s, ctx, cor.s, A.tx, A.tV, A.ts, ctx.work.locTx, ctx.work.locTV, !!cor.reusable, !!cor.refined);
-  if (!tan.ok) return { ok: false, chordLen: nrm };
-  return {
-    ok: true,
-    chordLen: nrm,
-    state: {
-      snap: s._snapshot(),
-      s: cor.s,
-      tx: Float64Array.from(ctx.work.locTx),
-      tV: Float64Array.from(ctx.work.locTV),
-      ts: tan.ts,
-    },
-  };
-}
-
-// Locate a fold (ts = 0) between A0 and B0 (tsA * tsB < 0) by safeguarded secant/bisection,
-// using purely relative tolerances scaled to the bracket's own tangent and chord length.
-function locateFold(s, ctx, A0, B0) {
-  let A = A0, B = B0;
-  let best = Math.abs(A.ts) <= Math.abs(B.ts) ? A : B;
-  const tsScale = Math.max(Math.abs(A0.ts), Math.abs(B0.ts));
-  const chordLen0 = stateDistW(s, ctx, A0.snap.u, A0.snap.uLo, A0.snap.termV, A0.s, B0.snap.u, B0.snap.uLo, B0.snap.termV, B0.s);
-  let converged = false;
-  let solvedAny = false;
-  let failNote = null;
-  for (let it = 0; it < 32; it++) {
-    ctx.budget?.check();
-    const denom = Math.abs(A.ts) + Math.abs(B.ts);
-    let theta = it % 3 === 2 || !(denom > 0) ? 0.5 : Math.abs(A.ts) / denom;
-    if (theta < 0.15) theta = 0.15;
-    if (theta > 0.85) theta = 0.85;
-    let m = solveOnChord(s, ctx, A, B, theta);
-    if (!m.ok && theta !== 0.5) m = solveOnChord(s, ctx, A, B, 0.5);
-    if (!m.ok) {
-      failNote = 'fold location chord solve failed (using best bracket point)';
-      break;
-    }
-    solvedAny = true;
-    const M = m.state;
-    if (Math.abs(M.ts) < Math.abs(best.ts)) best = M;
-    if (Math.abs(M.ts) <= 1e-8 * tsScale || (chordLen0 > 0 && m.chordLen <= 1e-9 * chordLen0)) {
-      best = M;
-      converged = true;
-      break;
-    }
-    if ((M.ts > 0) === (A.ts > 0)) A = M;
-    else B = M;
-  }
-  s._restore(best.snap);
-  const drive = ctx.p0 + best.s * ctx.dpSpan;
-  const { terminals } = readPointData(s, ctx.termIdx, drive, false);
-  const floor = driveRoundoffFloor(s, ctx.termIdx, drive);
-  const located = converged && solvedAny;
-  const note = located ? undefined : (failNote ?? 'fold location did not reach tolerance (using best bracket point)');
-  return { drive, terminals, s: best.s, state: best, floor, located, note };
-}
-
-function findComplexPair(st, omegaEst, refMode = null, kBar = 10) {
-  let bestVec = null, bestOv = 0.45;
-  if (refMode && refMode._vr) {
-    for (const m of st.modes) {
-      if (!(m.im > kBar * m.error)) continue;
-      const ov = vecOverlap(refMode, m);
-      if (ov > bestOv) { bestOv = ov; bestVec = m; }
-    }
-    if (bestVec) return bestVec;
-  }
-  let best = null, bestDist = Infinity;
-  for (const m of st.modes) {
-    if (!(m.im > kBar * m.error)) continue;
-    const dist = Math.abs(m.im - omegaEst);
-    if (dist < bestDist) { bestDist = dist; best = m; }
-  }
-  return best;
-}
-
-function evalHopfMode(s, ctx, M, omegaEst, refMode = null, extraOmega = 0) {
-  const drive = ctx.p0 + M.s * ctx.dpSpan;
-  s._restore(M.snap);
-  const kBar = ctx.stabOpts.kBar ?? 10;
-  const fHz = omegaEst / (2 * Math.PI);
-  const baseOpts = ctx.stabOpts;
-  const freqs = baseOpts.frequencies ? [...baseOpts.frequencies, fHz] : [fHz];
-  if (extraOmega > 0 && Math.abs(extraOmega - omegaEst) > 0.1 * Math.max(extraOmega, omegaEst)) {
-    freqs.push(extraOmega / (2 * Math.PI));
-  }
-  const fastOpts = { ...baseOpts, shifts: [Math.max(1, 0.25 * omegaEst)], frequencies: freqs };
-  let st = evaluateStability(s, ctx.termIdx, drive, fastOpts, ctx.isCurrentDrive, ctx.budget);
-  let pair = findComplexPair(st, omegaEst, refMode, kBar);
-  if (!pair) {
-    st = evaluateStability(s, ctx.termIdx, drive, baseOpts, ctx.isCurrentDrive, ctx.budget);
-    pair = findComplexPair(st, omegaEst, refMode, kBar);
-  }
-  return pair;
-}
-
-// Locate a Hopf bifurcation (Re λ = 0 for complex conjugate pair with Im λ > kBar * error) between
-// A0 and B0, using purely relative drive and chord tolerances.
-function locateHopf(s, ctx, A0, B0, pairA0, pairB0, omegaInit) {
-  let A = A0, B = B0;
-  let omega = omegaInit;
-  let mA = pairA0 ?? evalHopfMode(s, ctx, A, omega, pairB0);
-  let mB = pairB0 ?? evalHopfMode(s, ctx, B, omega, pairA0);
-  if (!mA || !mB) return null;
-  if ((mA.re > 0) === (mB.re > 0) && mA.re !== 0 && mB.re !== 0) return null;
-  let best = Math.abs(mA.re) <= Math.abs(mB.re) ? { state: A, mode: mA } : { state: B, mode: mB };
-  const kBar = ctx.stabOpts.kBar ?? 10;
-  const dpBracket0 = Math.abs((B0.s - A0.s) * ctx.dpSpan);
-  const chordLen0 = stateDistW(s, ctx, A0.snap.u, A0.snap.uLo, A0.snap.termV, A0.s, B0.snap.u, B0.snap.uLo, B0.snap.termV, B0.s);
-  let converged = false;
-  let solvedAny = false;
-  let sawHidden = false;
-  let failNote = null;
-  for (let it = 0; it < 20; it++) {
-    ctx.budget?.check();
-    const denom = Math.abs(mA.re) + Math.abs(mB.re);
-    let theta = it % 3 === 2 || !(denom > 0) ? 0.5 : Math.abs(mA.re) / denom;
-    if (theta < 0.15) theta = 0.15;
-    if (theta > 0.85) theta = 0.85;
-    let m = solveOnChord(s, ctx, A, B, theta);
-    if (!m.ok && theta !== 0.5) m = solveOnChord(s, ctx, A, B, 0.5);
-    if (!m.ok) {
-      failNote = 'Hopf location chord solve failed (using best bracket point)';
-      break;
-    }
-    const M = m.state;
-    if (A0.ts * B0.ts > 0 && M.ts * A0.ts <= 0) {
-      sawHidden = true;
-      failNote = 'fold encountered during Hopf bisection (using best bracket point)';
-      break;
-    }
-    const refM = theta <= 0.5 ? mA : mB;
-    const omegaTry = (1 - theta) * mA.im + theta * mB.im;
-    const mM = evalHopfMode(s, ctx, M, omegaTry > 0 ? omegaTry : omega, refM, omega);
-    if (!mM) {
-      sawHidden = true;
-      failNote = 'Hopf pair lost during bisection (using best bracket point)';
-      break;
-    }
-    solvedAny = true;
-    omega = mM.im;
-    if (Math.abs(mM.re) < Math.abs(best.mode.re)) best = { state: M, mode: mM };
-    const pA = ctx.p0 + A.s * ctx.dpSpan;
-    const pB = ctx.p0 + B.s * ctx.dpSpan;
-    const pScale = Math.max(Math.abs(pA), Math.abs(pB), dpBracket0);
-    if (
-      (pScale > 0 && Math.abs(pB - pA) <= 1e-6 * pScale) ||
-      (chordLen0 > 0 && m.chordLen <= 1e-9 * chordLen0)
-    ) {
-      best = { state: M, mode: mM };
-      converged = true;
-      break;
-    }
-    if ((mM.re > 0) === (mA.re > 0)) { A = M; mA = mM; }
-    else { B = M; mB = mM; }
-  }
-  s._restore(best.state.snap);
-  const drive = ctx.p0 + best.state.s * ctx.dpSpan;
-  const { terminals } = readPointData(s, ctx.termIdx, drive, false);
-  const located = converged && solvedAny;
-  const note = located ? undefined : (failNote ?? 'Hopf location did not reach tolerance (using best bracket point)');
-  return { drive, terminals, omega: best.mode.im, located, sawHidden, note };
-}
-
-function detectHopfBracket(stA, stB, kBar, stats = null) {
-  const sig = (m) => (m.re > kBar * m.error ? 1 : m.re < -kBar * m.error ? -1 : 0);
-  const hasIm = (m) => m.im > kBar * m.error;
-  const matched = matchModes(stA, stB);
-  for (const { a: ma, b: mb } of matched.pairs) {
-    if (!(hasIm(ma) && hasIm(mb))) continue;
-    const sa = sig(ma), sb = sig(mb);
-    if (sa !== 0 && sb !== 0 && sa !== sb) {
-      if (stats) stats.hopfByVecMatch++;
-      return { pairA: ma, pairB: mb, omega: 0.5 * (ma.im + mb.im) };
-    }
-  }
-  return null;
-}
-
-function formatDrive(val, kind, hasGeometry) {
-  const unit = kind === 'V' ? 'V' : hasGeometry ? 'A' : 'A/m²';
-  return `${Number(val.toPrecision(6))} ${unit}`;
-}
-
-export class Branch {
-  /**
-   * Trace a steady-state branch in one terminal's drive parameter using pseudo-arclength
-   * continuation, marking each point with its linear stability and locating folds and Hopf
-   * bifurcations.
-   * @param {{ terminal?: string, to: number, step?: number, maxSteps?: number, voltageBound?: number, budgetMs?: number, stability?: boolean | object, solutions?: boolean }} opts
-   */
-  branch(opts = {}) {
-    if (!this.atSteady || this.regriddedSteady) {
-      throw new SolverError('branch: solve() first — branch() traces from the current converged steady state');
-    }
-    const {
-      terminal = 'right',
-      to,
-      step,
-      maxSteps = 200,
-      voltageBound = 20,
-      budgetMs = Infinity,
-      stability: stabArg = true,
-      solutions = false,
-      _stats = null,
-    } = opts;
-    if (_stats) {
-      Object.assign(_stats, {
-        metricRebalanced: 0,
-        rejectAngle: 0,
-        modeNearEnd: 0,
-        refineFlip: 0,
-        refineFoldIndex: 0,
-        roundoffFoldSuppressed: 0,
-        hopfByVecMatch: 0,
-        startUncheckedBudget: 0,
-        auditOnBudget: 0,
+  // --- the tangent at a point: the bordered solve with the previous tangent as the border's row
+  // (or e_p, the drive alone, at the start): [J J_p; τᵀW] [v; v_p] = [0; 1], normalised in the
+  // metric and oriented along τ. Also each terminal's current along it (A/m² per unit arclength).
+  function tangentAt(u, uLo, p, tau, tauP) {
+    const entry = at(u, uLo, p);
+    const lawZero = new Float64Array(laws.length);
+    // (pack with F replaced by zero: the tangent's right-hand side is the arclength row's 1 alone)
+    const keep = Float64Array.from(ws.F);
+    ws.F.fill(0);
+    pack(entry, 1, lawZero, false);
+    ws.F.set(keep);
+    // each row's floor: what the pair iterate resolves, 64ε² of its sensitivity to the potentials
+    // per unit of the tangent (impedance's), not Newton's residual floor, which leaves a majority
+    // level's difference across a contact unresolved (the current it carries is 1e-6 of what
+    // flows each way there)
+    {
+      const { atol } = entry;
+      for (let r = 0; r < n; r++) atol[r] = pairResolution * Math.max(ws.rowJ[r], Number.MIN_VALUE);
+      // (a row fed by a velocity alone, its sensitivity to the levels ∝ v: the velocity's resolution by
+      // the rows that read it, row-floor.js)
+      lendFlow(L, ws, atol, atol);
+      entry.islands.forEach((isl, i) => { let q = 0; for (const r of isl.rows) q += ws.rowJ[r]; atol[n + nt + i] = pairResolution * q; });
+      for (const cut of entry.cuts) atol[cut.row] = pairResolution * Math.max(cut.slope, Number.MIN_VALUE);
+      let y = n + entry.nb, c = 0;
+      laws.forEach((law, j) => {
+        let sens = 0;
+        for (const { store } of law.terms) for (let k = 0; k < store.inputs.length; k++) sens += Math.abs(lawCoefs[c++]);
+        atol[lawLocal[j] ? law.row : y++] = pairResolution * sens;
       });
     }
-
-    const termIdx = this.terms.findIndex((t) => t.name === terminal);
-    if (termIdx < 0) {
-      throw new SolverError(`branch: unknown terminal '${terminal}' (terminals: ${this.terms.map((t) => t.name).join(', ')})`);
+    let op = factor(entry, tau, tauP, true);
+    let singular = false;
+    if (typeof op === 'string') {
+      op = factor(entry, tau, tauP, 'report');
+      singular = true;
+      if (typeof op === 'string') return { reason: `the tangent's factor was refused: ${op}` };
     }
-    if (typeof to !== 'number' || !Number.isFinite(to)) {
-      throw new SolverError(`branch: 'to' must be a finite target drive value; got ${to}`);
+    let why = solve(op, entry, entry.x, entry.lo, true);
+    // (a factor whose exchanges leave the refined solve stalled: with face multipliers, the other
+    // exchange budgets; the 1e17 diode at −1.574 V on a coarse grid stalled at the default budget
+    // with backward error 1 and solves at 8. With the faces' ties shared no tangent has stalled:
+    // none of test's, none of 60 runs over 15 devices and 4 meshes, 2.0/ties-flip)
+    for (const budget of model.ties === 'multipliers' ? [1, 8, 16] : []) {
+      if (!why) break;
+      ladders.tangentRetry++;
+      try { op = bind(entry, tau, tauP)().factor({ probe: !singular, maxExchanges: budget }); diagnostics.factorizations++; countFactor(op); } catch (error) { continue; }
+      why = solve(op, entry, entry.x, entry.lo, true);
     }
-    if (step !== undefined && !(typeof step === 'number' && step > 0 && Number.isFinite(step))) {
-      throw new SolverError(`branch: 'step' must be a positive finite number; got ${step}`);
-    }
-    if (!(Number.isInteger(maxSteps) && maxSteps >= 1)) {
-      throw new SolverError(`branch: 'maxSteps' must be a positive integer; got ${maxSteps}`);
-    }
-    if (typeof voltageBound !== 'number' || !(voltageBound > 0)) {
-      throw new SolverError(`branch: 'voltageBound' must be a positive number or Infinity; got ${voltageBound}`);
-    }
-    if (typeof budgetMs !== 'number' || !(budgetMs >= 0)) {
-      throw new SolverError(`branch: 'budgetMs' must be a non-negative number or Infinity; got ${budgetMs}`);
-    }
-    if (typeof stabArg !== 'boolean' && (typeof stabArg !== 'object' || stabArg === null || Array.isArray(stabArg))) {
-      throw new SolverError('branch: \'stability\' must be a boolean or stability() options object');
-    }
-    if (typeof solutions !== 'boolean') {
-      throw new SolverError('branch: \'solutions\' must be a boolean');
-    }
-
-    const doStab = stabArg !== false;
-    const stabOpts = typeof stabArg === 'object' ? { ...stabArg } : {};
-    const kBar = stabOpts.kBar ?? 10;
-    const term = this.terms[termIdx];
-    const kind = term.drive.kind === 'I' ? 'I' : 'V';
-    const isCurrentDrive = kind === 'I';
-    const hasGeometry = this.model.geometry.type !== 'planar';
-    const p0 = sourceAt(term.drive.src, this.time);
-    const warnings = [];
-    if (this.terms.some((t) => Boolean(t.drive.src?.t))) {
-      warnings.push(`branch: non-autonomous waveform drive frozen at t = ${this.time} s; drives are held at their values there.`);
-    }
-
-    // Snapshot everything so branch() is completely non-destructive (even on throw or budget stop).
-    const snap0 = this._snapshot();
-    const origSrc = term.drive.src;
-    const origOverrides = new Map(this.sourceOverride);
-    const origDrivenKey = this.drivenKey;
-    const wasAll = this.allTerminals;
-    const wasSteady = this.steady;
-    const wasSteadyAt = this.steadyAt;
-    const wasLawForm = this.lawForm;
-    const wasSourceBefore = this.sourceBefore;
-    const wasOffNeutral = this.offNeutral;
-    const wasIslandsOn = this.islandsOn;
-    const wasSolveAmounts = this.solveAmounts;
-    const wasLocalKept = this.localKept;
-    const wasCarried = this.carried;
-    const wasLawRefs = this.lawRefs;
-    const wasChargeRefs = this.chargeRefs;
-    const wasSolvedV = this.solvedV ? this.solvedV.slice() : this.solvedV;
-    const wasStepped = this.stepped;
-    const wasColdStart = this.coldStart;
-    const learnedKeep = { lostMode: this.lostMode, accepted: this.accepted, firstErrs: this.firstErrs?.slice() };
-
-    const budget = Number.isFinite(budgetMs) ? branchBudget(budgetMs) : undefined;
-    const points = [];
-    const events = [];
-    const stFullList = [];
-    const states = [];
-    let end = '';
-    let ctx = null;
-    let pendingFold = null;
-    // A provisional fold still pending when the trace ends (maxSteps, voltageBound, budgetMs) is
-    // reported when its located drive lies beyond BOTH of its step's accepted drives by more than
-    // the round-off floor: the accepted points then bracket a turnover, though no later point
-    // retreated to confirm it. It carries a note saying so, and goes in event order. Otherwise it
-    // is dropped.
-    const emitPendingAtEnd = () => {
-      const pend = pendingFold;
-      pendingFold = null;
-      if (!pend || !pend.strict) return;
-      const pf = pend.preFold;
-      const ev = {
-        kind: 'fold',
-        drive: pf.drive,
-        terminals: pf.terminals,
-        between: pend.between,
-        note: 'the trace ended before a later point confirmed the turn',
-      };
-      let at = events.findIndex((e) => e.between[0] >= pend.between[0]);
-      if (at < 0) at = events.length;
-      events.splice(at, 0, ev);
-    };
-
-    const isDecided = (v) => v === 'no growing mode found' || v === 'unstable';
-
-    // Post-trace consistency audit between geometric events and stability marks.
-    const runAudit = (allowLocate) => {
-      if (!doStab || points.length < 2) return;
-
-      let prevDec = -1;
-      for (let i = 0; i < points.length; i++) {
-        const v = points[i].stability?.verdict;
-        if (!isDecided(v)) continue;
-        if (prevDec >= 0 && points[prevDec].stability.verdict !== v) {
-          const covered = events.some((ev) => {
-            if (ev.between[0] < prevDec || ev.between[1] > i) return false;
-            if (ev.kind === 'hopf') return true;
-            if (ev.kind === 'fold') {
-              const vL = points[ev.between[0]]?.stability?.verdict;
-              const vR = points[ev.between[1]]?.stability?.verdict;
-              return vL !== 'undecided' && vR !== 'undecided';
-            }
-            return false;
-          });
-          if (!covered) {
-            let resolved = false;
-            const hopfBracket = stFullList[prevDec] && stFullList[i]
-              ? detectHopfBracket(stFullList[prevDec], stFullList[i], kBar, _stats)
-              : null;
-            if (hopfBracket) {
-              if (allowLocate && ctx && states[prevDec] && states[i]) {
-                try {
-                  const hopf = locateHopf(this, ctx, states[prevDec], states[i], hopfBracket.pairA, hopfBracket.pairB, hopfBracket.omega);
-                  if (hopf) {
-                    events.push({
-                      kind: 'hopf',
-                      drive: hopf.drive,
-                      terminals: hopf.terminals,
-                      omega: hopf.omega,
-                      between: [prevDec, i],
-                      ...(hopf.located ? {} : { located: false, note: hopf.note }),
-                    });
-                    resolved = true;
-                  }
-                } catch (e) {
-                  if (e === BUDGET_SPENT) {
-                    events.push({
-                      kind: 'hopf',
-                      drive: 0.5 * (points[prevDec].drive + points[i].drive),
-                      terminals: points[i].terminals,
-                      omega: hopfBracket.omega,
-                      between: [prevDec, i],
-                      located: false,
-                      note: 'Hopf location cut short by budgetMs',
-                    });
-                    resolved = true;
-                  } else {
-                    throw e;
-                  }
-                }
-              } else if (!allowLocate) {
-                events.push({
-                  kind: 'hopf',
-                  drive: 0.5 * (points[prevDec].drive + points[i].drive),
-                  terminals: points[i].terminals,
-                  omega: hopfBracket.omega,
-                  between: [prevDec, i],
-                  located: false,
-                  note: 'Hopf location cut short by budgetMs',
-                });
-                resolved = true;
-              }
-            }
-            if (!resolved) {
-              const mid = Math.floor((prevDec + i) / 2);
-              events.push({
-                kind: 'stability mismatch',
-                drive: points[mid].drive,
-                terminals: points[mid].terminals,
-                between: [prevDec, i],
-                note: `stability changed from '${points[prevDec].stability.verdict}' to '${v}' with no fold or Hopf located`,
-              });
-            }
-          }
+    if (why) return { reason: `the tangent's solve: ${why}` };
+    const x = entry.x, xl = entry.lo;
+    // each terminal's current along the solved direction, from the solve's (hi, lo) pair: F·Σ
+    // gauge·δR at its held boxes, δR from the readback stencils with their drive parts (δV̂ the
+    // driven terminal's, 0 elsewhere), each form contracted from both words (a majority level's
+    // difference across an ohmic contact's first segment is a tiny difference of two entries near
+    // 1: from doubles, a diode's dI/dV at 21 mV came out 0.5% off impedance's Y(0))
+    const dI = new Float64Array(nt), acc = new Float64Array(2);
+    const dR = new Float64Array(L.readbacks.length), dRlo = new Float64Array(L.readbacks.length);
+    for (const [list, coef] of [[S.Jr, ws.coefJr], [S.JrV, ws.coefJrV]]) {
+      list.forEach((st, j) => {
+        acc[0] = acc[1] = 0;
+        if (st.form) for (let q = 0; q < st.form.slots.length; q++) addTerm(acc, st.form.weights[q], x[st.form.slots[q]], xl[st.form.slots[q]]);
+        if (st.drive) for (let q = 0; q < st.drive.slots.length; q++) if (st.drive.slots[q] === t) addTerm(acc, st.drive.weights[q], x[n + t], xl[n + t]);
+        const val = coef[j] * (acc[0] + acc[1]);
+        for (let q = 0; q < st.scatter.slots.length; q++) {
+          const h = st.scatter.slots[q];
+          two[0] = dR[h]; two[1] = dRlo[h];
+          addTerm(two, st.scatter.weights[q], val, 0);
+          dR[h] = two[0]; dRlo[h] = two[1];
         }
-        prevDec = i;
-      }
-      events.sort((a, b) => a.between[0] - b.between[0] || a.between[1] - b.between[1]);
-    };
+      });
+    }
+    L.readbacks.forEach((rb, h) => { if (rb.kind === 'supply' && rb.gauge !== 0) dI[rb.terminal] += FARADAY * rb.gauge * (dR[h] + dRlo[h]); });
+    // the unit tangent: normalised in the metric, oriented along τ
+    const v = new Float64Array(n);
+    for (let k = 0; k < n; k++) v[k] = x[k] + xl[k];
+    let vp = x[n + t] + xl[n + t];
+    const size = Math.sqrt(dot(v, vp, v, vp));
+    if (!(size > 0 && Number.isFinite(size))) return { reason: 'the tangent vanishes or overflows' };
+    const scale = (dot(v, vp, tau, tauP) < 0 ? -1 : 1) / size;
+    for (let k = 0; k < n; k++) v[k] *= scale;
+    vp *= scale;
+    for (let j = 0; j < nt; j++) dI[j] *= scale;
+    return { v, vp, dI, singular, islands: entry.islands.length };
+  }
 
+  // --- stability marks: the count of growing modes, decided by each mode's whole uncertainty
+  // (iteration, entries and the state's tolerance): growing above kBar of it, decaying below −kBar
+  // of it; null (undecided) when a returned mode is inside its bar, when the last returned mode
+  // grows (the count may go on), or when stability refuses.
+  const stabilityOptions = opts.stability === true ? {} : opts.stability || null;
+  function mark(st) {
+    if (!stabilityOptions) return null;
+    diagnostics.stability++;
+    let r;
     try {
-      // Push point 0 BEFORE stability() so start point is always kept even on budgetMs = 0.
-      const pt0Data = readPointData(this, termIdx, p0, solutions);
-      const pt0 = {
-        drive: p0,
-        terminals: pt0Data.terminals,
-        ...(doStab ? {
-          stability: {
-            verdict: 'undecided',
-            checked: false,
-            rate: NaN,
-            im: NaN,
-            error: NaN,
-            reason: 'not checked: budgetMs spent during start-point stability()',
-          },
-        } : {}),
-        ...(solutions ? { solution: pt0Data.solution } : {}),
-      };
-      points.push(pt0);
-      stFullList.push(null);
-      if (doStab) {
-        try {
-          const st0 = evaluateStability(this, termIdx, p0, stabOpts, isCurrentDrive, budget);
-          pt0.stability = summarizeStability(st0);
-          stFullList[0] = st0;
-        } catch (err) {
-          if (err === BUDGET_SPENT && _stats) _stats.startUncheckedBudget++;
-          throw err;
-        }
-      }
+      r = stabilityAt(model, st, stabilityOptions);
+    } catch (error) {
+      return { ok: false, growing: null, reason: error.message, modes: [] };
+    }
+    const modes = r.modes.map((m) => ({ re: m.lambda.re, im: m.lambda.im, error: m.error, uncertainty: m.uncertainty }));
+    let real = 0, pairs = 0, undecided = null;
+    for (const m of modes) {
+      const bar = opts.kBar * (m.uncertainty ? m.uncertainty.iteration + m.uncertainty.entries + m.uncertainty.state : m.error);
+      if (m.re > bar) { if (m.im === 0) real++; else pairs++; }
+      else if (!(m.re < -bar)) undecided = `a mode at ${m.re.toExponential(3)} s⁻¹ is within ${opts.kBar} bars (${bar.toExponential(2)}) of zero`;
+    }
+    // (a shift whose factor or search failed: the shift at 0 fails at a fold, its zero mode the
+    // reason, and the modes left can be every other one; such a call decides nothing here)
+    const lost = r.window?.disks?.find((d) => d.reason);
+    const modesResolved = r.ok && r.window?.modesResolved !== false;
+    if (!modesResolved) undecided = r.ok ? r.window.modeReason : r.reason;
+    else if (lost) undecided = `the shift at ${JSON.stringify(lost.shift)} s⁻¹ failed: ${lost.reason}`;
+    else if (modes.length && modes.at(-1).re > 0) undecided = 'every returned mode grows: the count may go on';
+    else if (!modes.length) undecided = 'no finite mode returned';
+    // (a count decided here whose verdict stability() left undecided keeps stability's reason: what it
+    // tried and why each failed; without it bistable's page drew its outer branches grey unsaid)
+    return { ok: modesResolved, verdict: r.verdict, growing: undecided ? null : real + pairs, ...(!undecided && { real, pairs }), ...(undecided ? { reason: undecided } : r.verdict === 'undecided' && r.reason && { reason: r.reason }), modes };
+  }
 
-      if (to === p0) {
-        return {
-          terminal,
-          kind,
-          points,
-          events,
-          end: `reached to (${formatDrive(to, kind, hasGeometry)}; already at target)`,
-          warnings,
-        };
-      }
+  // --- a point: certified state, tangent, currents, mark
+  function makePoint(cert, tau, tauP) {
+    const s = cert.state, p = s.driveSample[t];
+    const tan = tangentAt(s.u, s.uLo, p, tau, tauP);
+    if (tan.reason) return { reason: tan.reason };
+    at(s.u, s.uLo, p);
+    const current = new Float64Array(nt);
+    for (const rb of L.readbacks) if (rb.kind === 'supply' && rb.gauge !== 0) current[rb.terminal] += FARADAY * rb.gauge * ws.R[rb.index - n];
+    // each terminal's V: its unknown's where a current or a resistance drives it, else the drive's
+    const Vof = (j) => (L.terminalSlot[j] >= 0 ? s.u[L.terminalSlot[j]] + s.uLo[L.terminalSlot[j]] : (j === t ? p : state.driveSample[j])) * VT;
+    // a driven terminal's current: its source's, exact (readout.js), the other's minus it; else, with
+    // two terminals at the ends, read at the cut of least conductance (terminal-cuts.js cutReader):
+    // at a contact box a located fold's corrector-certified state read 1% off at breakover
+    if (L.terminalSlot[t] >= 0 && nt === 2) {
+      current[t] = kind === 'I' ? p * FARADAY : (p * VT - Vof(t)) / model.terminals[t].R;
+      current[1 - t] = -current[t];
+    } else if (readCut) {
+      current[0] = readCut(ws, s.u, s.uLo);
+      current[1] = -current[0];
+    }
+    // (dV/ds and dI/dV per volt of the drive: a held voltage's, a source's behind its resistance, as
+    // impedance's Y; at a held current per volt the terminal's own V moves)
+    const dVds = (kind === 'I' ? tan.v[L.terminalSlot[t]] : tan.vp) * VT;
+    return {
+      V: Vof(t), p, ...(kind === 'I' && { I: p * FARADAY }), ...(kind === 'R' && { source: p * VT }), u: s.u, uLo: s.uLo, state: s, tau: tan.v, tauP: tan.vp,
+      terminals: Object.fromEntries(model.terminals.map((term, j) => [term.name, { V: Vof(j), current: current[j] }])),
+      dVds, dIds: Object.fromEntries(model.terminals.map((term, j) => [term.name, tan.dI[j]])),
+      dIdV: Object.fromEntries(model.terminals.map((term, j) => [term.name, tan.dI[j] / dVds])),
+      singular: tan.singular,
+    };
+  }
+  // the public record of a point (owned buffers; the state only when asked)
+  const publish = (P) => ({
+    V: P.V, ...(P.I !== undefined && { I: P.I }), ...(P.source !== undefined && { source: P.source }), terminals: P.terminals, dVds: P.dVds, dIds: P.dIds, dIdV: P.dIdV, stability: P.mark, growing: P.mark ? P.mark.growing : null,
+    corrector: P.corrector, certified: P.state.certified ?? 'fixed drive', ...(P.fixedReason && { fixedReason: P.fixedReason }), ...(P.inconclusive && { inconclusive: P.inconclusive }),
+    ...(opts.states && { state: P.state }),
+  });
 
-      if (isCurrentDrive && p0 === 0) {
-        term.drive.src = { value: to };
-        this._lawsNow();
-        term.drive.src = origSrc;
+  // --- the start
+  const cert0 = certify(Float64Array.from(state.u), Float64Array.from(state.uLo), state.driveSample[t], state.errorBound);
+  if (cert0.reason) return refuse(`the start isn't certified steady at its drive: ${cert0.reason}`);
+  // (a continuation's start, certified at fixed drive by the call that took it and again here, is kept
+  // as it was: Newton's polish of it moved the rest of a chain by ~stepTol, 1.6e-11 V on the switch)
+  if (cont) cert0.state = state;
+  const eP = new Float64Array(n);
+  let A = makePoint(cert0, eP, direction);
+  if (A.reason) return refuse(`the start's tangent: ${A.reason}`);
+  // (the drive's component as the arclength weighs it, √WP·|τ_P|: raw, in I/F through a small
+  // cross-section, it was under 1e-12 everywhere, and a sphere at 1e-12 A was refused as at a fold,
+  // the 2C review's finding 5)
+  if (!(Math.abs(A.tauP) * Math.sqrt(WP) > 1e-12)) return refuse('the start is at a fold (its tangent has no drive component)');
+  if (cont) {
+    // (the tangent the stopped trace carried, exactly: the next predictor is the one it would have taken)
+    A.tau = Float64Array.from(cont.tau); A.tauP = cont.tauP;
+    if (cont.foldAhead !== undefined) A.foldAhead = cont.foldAhead;
+  } else if (Math.sign(A.tauP) !== direction) { for (let k = 0; k < n; k++) A.tau[k] = -A.tau[k]; A.tauP = -A.tauP; A.dVds = -A.dVds; for (const k in A.dIds) A.dIds[k] = -A.dIds[k]; }
+  // (and its mark, as the call that took it read it: the step controllers read its modes, and a mark
+  // read again in another call differed in its last bits, 2.5e-13 V on the switch past its fold)
+  A.mark = cont?.mark !== undefined ? cont.mark : mark(A.state);
+  A.corrector = 0;
+  tauScale = cont ? cont.tauScale : Math.abs(A.tauP);
+  if (cont) sinceFold = cont.sinceFold;
+  const points = [A], events = [];
+  const result = { ok: true, terminal: opts.terminal, points: null, events, end: null, diagnostics };
+
+  // The point at arclength σ along base's tangent, from a starting guess (u, uLo, p). Certified
+  // at fixed drive by Newton (fixed: true), or, for a fold's samples, where the fixed-drive
+  // Jacobian is singular, by the corrector's own test: every row at Newton's floor, the laws, and
+  // the bordered correction below stepTol (its state then says certified: 'arclength').
+  function pointOn(base, sigma, guess, fixed = true) {
+    const c = correct(guess.u, guess.uLo, guess.p, base.tau, base.tauP, base, sigma);
+    if (c.reason) return { reason: c.reason };
+    let cert = fixed ? certify(c.u, c.uLo, c.p, BOUND * opts.stepTol) : null, fixedReason = null;
+    if (cert && cert.reason) { fixedReason = cert.reason; cert = null; }
+    if (cert) {
+      const P = makePoint(cert, base.tau, base.tauP);
+      if (P.reason) return P;
+      P.corrector = c.iterations;
+      P.corrected = c;
+      return P;
+    }
+    // the corrector's own certificate, for a fold's samples, or where fixed-drive Newton refused
+    // on its singular linear system beside a fold (arclengthCertificate): its test passed again at
+    // the very state published (a pass that takes no step: the bordered correction there below
+    // stepTol, on a system that is regular at the fold, bounds the distance to the branch)
+    {
+      const again = correct(c.u, c.uLo, c.p, base.tau, base.tauP, base, sigma, false); // (unpolished: its test and identities at the published state)
+      if (again.reason || again.iterations > 0) return { reason: `the corrector's certificate: a second pass at the point ${again.reason ? `failed: ${again.reason}` : `moved it (${again.iterations} iterations)`}` };
+      c.identities = again.identities;
+    }
+    const st = { modelKey: model.key, u: c.u, uLo: c.uLo, targets: Float64Array.from(targets), status: 'steady', certified: 'arclength', errorBound: BOUND * opts.stepTol, driveSample: Float64Array.from(state.driveSample).fill(c.p, t, t + 1), controls: controlsAt(c.p) };
+    const P = makePoint({ state: st }, base.tau, base.tauP);
+    if (P.reason) return P;
+    const verdict = arclengthCertificate({ identities: c.identities, fixedReason, tauP: P.tauP, tauRef: tauScale, foldTau: opts.foldTau, foldAhead: (base.foldAhead !== undefined && base.foldAhead < 8 * sigma) || sinceFold < 8, sample: !fixed });
+    if (verdict.reason) return { reason: verdict.reason };
+    P.corrector = c.iterations;
+    P.corrected = c;
+    if (fixedReason) { P.fixedReason = fixedReason; diagnostics.arclengthPoints = (diagnostics.arclengthPoints ?? 0) + 1; }
+    if (verdict.inconclusive) { P.inconclusive = verdict.inconclusive; diagnostics.inconclusive = (diagnostics.inconclusive ?? 0) + 1; }
+    return P;
+  }
+  const predictor = (base, sigma) => {
+    const u = Float64Array.from(base.u), uLo = Float64Array.from(base.uLo);
+    addToState(u, uLo, base.tau, sigma);
+    return { u, uLo, p: base.p + sigma * base.tauP };
+  };
+  // a guess between two points: linear in the fraction θ
+  const between = (P, Q, theta) => {
+    const u = new Float64Array(n), uLo = new Float64Array(n);
+    for (let k = 0; k < n; k++) {
+      two[0] = P.u[k]; two[1] = P.uLo[k];
+      addTerm(two, theta, (Q.u[k] - P.u[k]) + (Q.uLo[k] - P.uLo[k]), 0);
+      u[k] = two[0] + two[1]; uLo[k] = two[1] - (u[k] - two[0]);
+    }
+    return { u, uLo, p: P.p + theta * (Q.p - P.p) };
+  };
+  // the chord from P to Q in the metric, and its length
+  function chord(P, Q) {
+    const c = new Float64Array(n);
+    for (let k = 0; k < n; k++) c[k] = (Q.u[k] - P.u[k]) + (Q.uLo[k] - P.uLo[k]);
+    const cp = Q.p - P.p, len = Math.sqrt(dot(c, cp, c, cp));
+    return { c, cp, len };
+  }
+  // Hermite's cubic p(θ) through P and Q with end slopes len·τ_p: the number of sign changes of
+  // p' inside (0, 1). More than the ends show (one where τ_p's sign differs, else none) is two
+  // folds hidden in the step.
+  function hiddenTurns(P, Q, len) {
+    const mA = len * P.tauP, mB = len * Q.tauP, pA = P.p, pB = Q.p;
+    const a = 6 * pA + 3 * mA - 6 * pB + 3 * mB, b = -6 * pA - 4 * mA + 6 * pB - 2 * mB, c = mA;
+    const roots = [];
+    if (Math.abs(a) <= 1e-14 * (Math.abs(b) + Math.abs(c))) { if (b !== 0) roots.push(-c / b); }
+    else {
+      const disc = b * b - 4 * a * c;
+      if (disc > 0) { const s = Math.sqrt(disc), q = -0.5 * (b + (b < 0 ? -s : s)); roots.push(q / a); if (q !== 0) roots.push(c / q); }
+    }
+    return roots.filter((r) => r > 1e-9 && r < 1 - 1e-9).length;
+  }
+
+  // --- locating an event on the arc from base (σ in (0, σB)): Illinois' false position on a
+  // scalar g(σ) (τ_p for a fold, a complex pair's real part for a Hopf), each sample a point on
+  // the arc, its corrector started from the bracket's interpolation. Stops at |g| ≤ tol or a
+  // bracket of 1e-12 of the step.
+  function locate(base, B, sigmaB, g, gA, gB, tol, fixed) {
+    let lo = { s: 0, g: gA, P: base }, hi = { s: sigmaB, g: gB, P: B }, side = 0, best = null;
+    for (let it = 0; it < opts.maxLocate; it++) {
+      let s = (lo.s * hi.g - hi.s * lo.g) / (hi.g - lo.g);
+      if (!(s > lo.s && s < hi.s)) s = 0.5 * (lo.s + hi.s);
+      const P = pointOn(base, s, between(lo.P, hi.P, (s - lo.s) / (hi.s - lo.s)), fixed);
+      if (P.reason) return { located: false, note: P.reason, best };
+      const value = g(P);
+      if (value === null) return { located: false, note: 'a sample\'s mark has no such pair', best };
+      best = { s, P, g: value, iterations: it + 1 };
+      if (Math.abs(value) <= tol(P) || hi.s - lo.s <= 1e-12 * sigmaB) return { located: true, ...best };
+      if (Math.sign(value) === Math.sign(lo.g)) {
+        lo = { s, g: value, P };
+        if (side === -1) hi.g /= 2;
+        side = -1;
       } else {
-        this._lawsNow();
+        hi = { s, g: value, P };
+        if (side === 1) lo.g /= 2;
+        side = 1;
       }
-      if (!this._directSteady()) {
-        return {
-          terminal,
-          kind,
-          points,
-          events,
-          end: `refused: device has ${this.unkept.length} unkept conservation law(s) or an unconserved disconnected stretch (cannot continue steady equations directly)`,
-          warnings,
-        };
+    }
+    return { located: false, note: `not located in ${opts.maxLocate} samples`, best };
+  }
+  // the complex pairs of a mark (their im > 0 members), and their matching across a step
+  const pairs = (mk) => (mk ? mk.modes.filter((m) => m.im > opts.kBar * m.error) : []);
+  const barOf = (m) => opts.kBar * (m.uncertainty ? m.uncertainty.iteration + m.uncertainty.entries + m.uncertainty.state : m.error);
+  function crossings(mA, mB) {
+    const out = [], used = new Set(), listB = pairs(mB);
+    for (const a of pairs(mA)) {
+      let best = -1, dist = Infinity;
+      listB.forEach((b, j) => {
+        if (used.has(j)) return;
+        const d = Math.hypot(a.re - b.re, a.im - b.im);
+        if (d < dist) { dist = d; best = j; }
+      });
+      if (best < 0) continue;
+      used.add(best);
+      const b = listB[best];
+      out.push({ a, b, crosses: (a.re > barOf(a) && b.re < -barOf(b)) || (a.re < -barOf(a) && b.re > barOf(b)), sameSide: Math.sign(a.re) === Math.sign(b.re) });
+    }
+    return out;
+  }
+  // the real mode nearest zero in a mark
+  const critical = (mk) => {
+    if (!mk) return null;
+    let best = null;
+    for (const m of mk.modes) if (m.im === 0 && (!best || Math.abs(m.re) < Math.abs(best.re))) best = m;
+    return best;
+  };
+  // the real part of the pair nearest the last one found (a sample's mark computed on demand),
+  // by its whole λ: with equal diffusivities a ladder of pairs shares the frequency, only the
+  // real part tells them apart
+  const pairNear = (ref) => (P) => {
+    if (!P.mark) P.mark = mark(P.state);
+    let best = null;
+    for (const m of pairs(P.mark)) if (!best || Math.hypot(m.re - ref.re, m.im - ref.im) < Math.hypot(best.re - ref.re, best.im - ref.im)) best = m;
+    if (best) { P.pair = best; ref.re = best.re; ref.im = best.im; }
+    return best ? best.re : null;
+  };
+
+  // --- the trace
+  const sHat = Math.abs(span) * Math.sqrt(WP); // (the span in the metric's units: a current's, ten)
+  // (the first step an eighth of the usual: the marks' step control needs two points for a trend,
+  // and a feature within the first step has none)
+  let ds = cont ? cont.ds : opts.initialStep ?? Math.min(sHat / 16, 1) / 8;
+  // (the points a continued trace's earlier calls took, its start the last of them: maxSteps counts them)
+  const before = cont ? cont.count - 1 : 0;
+  const dsMin = opts.minStep * Math.max(1, sHat);
+  let lastDecided = A.mark && A.mark.growing !== null ? 0 : -1, refinements = 0, lastReason = '';
+  // the ceiling on |ΔV| a step: given, or a twentieth of the span (AUTO's DSMAX): the unit in
+  // which what ok covers is stated (a window narrower than it can fall between two points)
+  const stepCap = (opts.step ?? Math.abs(opts.to - p0 * unit) / 20) / unit;
+  diagnostics.step = stepCap * unit;
+  // (null: 400, or three steps per ceiling's width of the span where step is set finer)
+  const maxSteps = opts.maxSteps ?? Math.max(400, Math.ceil(3 * Math.abs(span) / stepCap));
+  const past = (q) => direction * (q - pTo) > 0, behind = (q) => direction * (q - p0) < 0;
+  let ended = null;
+  let trial = null; // (for the trace hook: the trial in hand)
+  const retry = (why, key) => { reject(key); lastReason = why; if (opts.trace) opts.trace({ kind: 'reject', key, why, V: A.V, ds, ...trial }); ds /= 2; };
+  // budgetMs: checked between steps, once this call took one, at a point a continuation can start
+  // from: its mark decided (nothing for the accounting to retake behind it) and certified at fixed
+  // drive (a continuation certifies its start so); spent there, the trace ends ok, its state carrying
+  // the trace's own (branch: below), and a call from it along the same terminal to the same to goes on
+  let budgetStop = null;
+  while (!ended) {
+    if (budget && points.length > 1 && lastDecided === points.length - 1 && (A.state.certified ?? 'fixed drive') === 'fixed drive') {
+      const elapsed = wallClock() - budget.start;
+      if (elapsed > budget.ms) { budgetStop = { elapsed }; ended = `budget spent at ${A.V} V after ${Number(elapsed.toPrecision(3))} ms (budgetMs ${budget.ms})`; break; }
+    }
+    if (before + points.length >= maxSteps) { ended = `maxSteps (${maxSteps}) reached at ${A.V} V`; result.ok = false; break; }
+    if (ds < dsMin) { ended = `the step fell below its minimum at ${A.V} V: ${lastReason}`; result.ok = false; break; }
+    // (the ceiling on |ΔV| taken before the step, not by refusing it: a step doubled past it and
+    // halved back would leave the marks' step control a quarter of a step that is still the
+    // ceiling's, and an S within it stepped over)
+    if (Math.abs(ds * A.tauP) > stepCap) ds = (0.999 * stepCap) / Math.abs(A.tauP);
+    const guess = predictor(A, ds);
+    const B = pointOn(A, ds, guess);
+    if (B.reason) { retry(B.reason, 'corrector'); continue; }
+    // how far the corrector went from the predictor: far, and it may have reached another leg
+    // (a narrow S stepped over lands on the far leg with a chord still along the tangents); the
+    // corrector's own point, not the certified one
+    const C = B.corrected;
+    let moved = Math.abs(C.p - guess.p);
+    for (const k of potentials) moved = Math.max(moved, Math.abs((C.u[k] - guess.u[k]) + (C.uLo[k] - guess.uLo[k])));
+    if (moved > opts.maxCorrection) { retry(`the corrector moved ${moved.toFixed(3)} thermal units from the predictor`, 'predictor'); continue; }
+    // guards: the largest potential change, the drive cap, tangent continuity, the chord, Hermite
+    const { c, cp, len } = chord(A, B);
+    let biggest = 0;
+    for (const k of potentials) biggest = Math.max(biggest, Math.abs(c[k]));
+    const turn = dot(A.tau, A.tauP, B.tau, B.tauP);
+    // the corrector's miss (B less the predictor, in the metric) against what the tangents' turn
+    // says a smooth arc would miss by: on an arc of curvature κ the miss is κds²/2 and
+    // ds·|τ_B − τ_A| is κds², so their ratio is about 1/2 whatever the scale; a step over a
+    // narrow S that is small in the state too (both legs alike, the chord along both tangents)
+    // misses by the gap between its legs, with tangents that barely turn
+    let miss2 = 0, bent2 = 0;
+    for (const k of potentials) {
+      const e = (C.u[k] - guess.u[k]) + (C.uLo[k] - guess.uLo[k]), d = B.tau[k] - A.tau[k];
+      miss2 += e * e; bent2 += d * d;
+    }
+    const miss = Math.sqrt(W * miss2 + WP * (C.p - guess.p) * (C.p - guess.p)), bent = ds * Math.sqrt(W * bent2 + WP * (B.tauP - A.tauP) * (B.tauP - A.tauP));
+    const chordA = dot(c, cp, A.tau, A.tauP) / len, chordB = dot(c, cp, B.tau, B.tauP) / len;
+    const signChange = Math.sign(A.tauP) !== Math.sign(B.tauP);
+    if (biggest > opts.maxDelta) { retry(`a potential moved ${biggest.toFixed(3)} thermal units`, 'maxDelta'); continue; }
+    if (Math.abs(cp) > stepCap * (1 + 1e-12)) { retry(`the drive moved ${(cp * unit).toExponential(3)} ${unitName}, more than step`, 'step'); continue; }
+    trial = { B: { V: B.V, dVds: B.dVds }, miss, bent, turn, chord: [chordA, chordB], moved };
+    // (a point is certified to stepTol: no miss below it is measured)
+    if (miss > opts.maxMiss * bent + opts.stepTol) { retry(`the corrector missed the predictor by ${(miss / Math.max(bent, 1e-300)).toPrecision(3)} times what the tangents' turn allows`, 'miss'); continue; }
+    if (turn < opts.cosTurn) { retry(`the tangent turned (cos ${turn.toFixed(4)})`, 'turn'); continue; }
+    if (Math.min(chordA, chordB) < opts.cosChord) { retry(`the chord left the tangents (cos ${chordA.toFixed(4)}, ${chordB.toFixed(4)})`, 'chord'); continue; }
+    // (two turns where the ends show none; a single one beside a sign change is the fold itself,
+    // and a root at an end slope of ~0 can fall either side of the interval's edge)
+    if (!signChange && hiddenTurns(A, B, len) >= 2) { retry('Hermite\'s cubic turns inside the step', 'hermite'); continue; }
+    B.mark = mark(B.state);
+    // a complex pair whose real part moved by more than its own size can have crossed and come back
+    const cross = crossings(A.mark, B.mark);
+    const jumpy = cross.find(({ a, b, sameSide }) => sameSide && Math.abs(b.re - a.re) > 0.75 * Math.max(Math.min(Math.abs(a.re), Math.abs(b.re)), barOf(a), barOf(b), 1e-3 * a.im));
+    if (jumpy && ds > 4 * dsMin) { retry(`a complex pair's real part moved ${jumpy.a.re.toExponential(3)} → ${jumpy.b.re.toExponential(3)} s⁻¹ in one step`, 'pair'); continue; }
+    // events in the step, each located on the arc from A
+    const found = [];
+    if (signChange) {
+      const loc = locate(A, B, ds, (P) => P.tauP, A.tauP, B.tauP, () => opts.locateTol, false);
+      const F = loc.located ? loc.P : loc.best?.P ?? null;
+      // a fold's drive is an extremum: beyond both of the step's ends (by more than rounding)
+      const slack = 1e-12 * Math.max(1, Math.abs(A.p), Math.abs(B.p));
+      const extremal = F && (direction * A.tauP > 0 ? direction * (F.p - (direction > 0 ? Math.max(A.p, B.p) : Math.min(A.p, B.p))) >= -slack
+        : direction * ((direction > 0 ? Math.min(A.p, B.p) : Math.max(A.p, B.p)) - F.p) >= -slack);
+      if (F && !F.mark) F.mark = mark(F.state);
+      // its direction: the sign the real mode nearest zero takes past it (a fold moves one real mode
+      // through 0), from the step's two marks; 0 where either is within its bar
+      const cA = critical(A.mark), cB = critical(B.mark);
+      const dir = cA && cB && Math.abs(cA.re) > barOf(cA) && Math.abs(cB.re) > barOf(cB) && Math.sign(cA.re) !== Math.sign(cB.re) ? Math.sign(cB.re) : 0;
+      found.push({ kind: 'fold', V: F ? F.V : NaN, ...(kind === 'I' && { I: F ? F.I : NaN }), ...(kind === 'R' && { source: F ? F.source : NaN }), located: !!(loc.located && extremal), direction: dir, ...(!loc.located && { note: loc.note }),
+        ...(loc.located && !extremal && { note: 'its drive is not an extremum of the step\'s' }),
+        dVds: F ? F.dVds : NaN, _P: F, between: [points.length - 1, points.length], samples: loc.best?.iterations ?? 0 });
+    }
+    for (const x of cross) {
+      if (!x.crosses) continue;
+      const loc = locate(A, B, ds, pairNear({ re: 0.5 * (x.a.re + x.b.re), im: 0.5 * (x.a.im + x.b.im) }), x.a.re, x.b.re, (P) => (P.pair ? barOf(P.pair) : 0), true);
+      const H = loc.located ? loc.P : loc.best?.P ?? null;
+      found.push({ kind: 'hopf', V: H ? H.V : NaN, ...(kind === 'R' && { source: H ? H.source : NaN }), omega: H?.pair ? H.pair.im : NaN, re: H?.pair ? H.pair.re : NaN, error: H?.pair ? H.pair.error : NaN,
+        located: !!loc.located, ...(!loc.located && { note: loc.note }), direction: Math.sign(x.b.re), _P: H, between: [points.length - 1, points.length], samples: loc.best?.iterations ?? 0 });
+    }
+    // the span: land on `to` (a fold past it doesn't count: land on the leg before it), or on the
+    // start's drive where a returning leg crosses it
+    const fp = found.find((e) => e.kind === 'fold' && e.located);
+    let land = null;
+    {
+      let edge = null, from = null, toward = B;
+      if (fp && past(fp._P.p)) { found.splice(found.indexOf(fp), 1); edge = pTo; from = A; toward = fp._P; }
+      else if (past(B.p)) { edge = pTo; from = fp ? fp._P : A; }
+      else if (behind(B.p)) { edge = p0; from = fp ? fp._P : A; }
+      if (edge !== null) {
+        const theta = Math.min(1, Math.max(0, (edge - from.p) / (toward.p - from.p)));
+        const guess = between(from, toward, theta);
+        const cert = certify(guess.u, guess.uLo, edge);
+        if (cert.reason) { retry(`landing on ${edge * unit} ${unitName}: ${cert.reason}`, 'landing'); continue; }
+        const P = makePoint(cert, from.tau, from.tauP);
+        if (P.reason) { retry(P.reason, 'landing'); continue; }
+        P.mark = mark(P.state);
+        P.corrector = 0;
+        // (events beyond the edge are not on the trace)
+        for (let j = found.length - 1; j >= 0; j--) if (found[j]._P && (past(found[j]._P.p) || behind(found[j]._P.p))) found.splice(j, 1);
+        land = { P, why: edge === pTo ? `reached to (${opts.to} ${unitName})` : `returned to the starting drive (${p0 * unit} ${unitName})` };
       }
-      if (isCurrentDrive) {
-        const why = chargingReason(this, termIdx, to);
-        if (why) return { terminal, kind, points, events, end: `refused: ${why}`, warnings };
-      }
-
-      captureLaws(this);
-      this.computeConcentrations();
-      keepLocal(this);
-      this.steady = true;
-      this.steadyAt = this.time;
-      this.allTerminals = true;
-
-      const dpSpan = to - p0;
-      const absSpan = Math.abs(dpSpan);
-      const N = this.sys.size, fl = this.floating, K = fl.length;
-      const potIdx = stateMetricIndices(this);
-      const invN = potIdx.length > 0 ? 1 / potIdx.length : 1;
-      const maxPins = Math.max(1, this.constraints.length + this.affinities.length + this.islands.length + 4);
-      const work = {
-        e: new Float64Array(N + 1),
-        cols: [],
-        zero: new Float64Array(N + 1),
-        zeroPin: new Float64Array(maxPins),
-        zeroCirc: new Float64Array(K),
-        zeroWx: new Float64Array(N + 1),
-        zeroWv: new Float64Array(K),
-        delta: new Float64Array(N + 1),
-        deltaV: new Float64Array(K),
-        pinRhs: new Float64Array(maxPins),
-        circRhs: new Float64Array(K),
-        chordX: new Float64Array(N + 1),
-        chordV: new Float64Array(K),
-        locTx: new Float64Array(N + 1),
-        locTV: new Float64Array(K),
-        landTx: new Float64Array(N + 1),
-        landTV: new Float64Array(K),
-      };
-      const chargedPort = (p) => p.capacitance || p.reactions.length > 0 || this.model.species.some((_, i) => this.z[i] !== 0 && p.species[i].type !== 'blocked');
-      const portWindows = this.model.ports.filter(chargedPort).flatMap((p) => Array.from(p.nodes));
-      const cutLo = portWindows.length ? Math.min(...portWindows) : Infinity;
-      const cutHi = portWindows.length ? Math.max(...portWindows) : -Infinity;
-      const cutEligible = [
-        !this.constraints.some((cs) => cs.circuit === 0),
-        !this.constraints.some((cs) => cs.circuit === 1),
-      ];
-      ctx = {
-        termIdx,
-        p0,
-        dpSpan,
-        potIdx,
-        invN,
-        wsEff: 1,
-        cutLo,
-        cutHi,
-        cutEligible,
-        cutsCache: null,
-        Bs: new Float64Array(N + 1),
-        pinDs: new Float64Array(maxPins),
-        circDs: new Float64Array(K),
-        wx: new Float64Array(N + 1),
-        wV: new Float64Array(K),
-        uPred: new Float64Array(this.u.length),
-        uLoPred: new Float64Array(this.uLo.length),
-        vPred: new Float64Array(K),
-        work,
-        budget,
-        stabOpts,
-        isCurrentDrive,
-        startMissesKirchhoff: this.islands.length > 0 && this._missesKirchhoff(),
-        startKirchhoffSum: this.islands.length > 0 ? kirchhoffSum(this) : 0,
-      };
-
-      const tx = new Float64Array(N + 1), tV = new Float64Array(K);
-      const prevTx = new Float64Array(N + 1), prevTV = new Float64Array(K);
-      const vStart = Float64Array.from(fl, (k) => this.termV[k]);
-
-      // 1. Initial unit tangent at s = 0; scale wsEff = max(1, stateSlope) so active devices start
-      //    at a 50/50 state/drive balance while insensitive terminals retain dimensionless s scaling.
-      let tan0;
-      try {
-        tan0 = computeTangent(this, ctx, 0, null, null, null, tx, tV, false);
-      } catch (err) {
-        if (!(err instanceof Error)) throw err;
-        return { terminal, kind, points, events, end: `refused: initial tangent failed (${err.message})`, warnings };
-      }
-      if (!tan0.ok) {
-        return { terminal, kind, points, events, end: 'refused: initial tangent is non-finite or singular', warnings };
-      }
-      if (Math.abs(tan0.ts) > 0) {
-        const stateSlope = stateOnlyNorm(potIdx, invN, this.VT, tx, tV) / Math.abs(tan0.ts);
-        if (stateSlope > 1 && stateSlope < 1e100 && Number.isFinite(stateSlope)) {
-          ctx.wsEff = stateSlope;
-          tan0 = computeTangent(this, ctx, 0, null, null, null, tx, tV, true);
-        }
-      }
-
-      let ts = tan0.ts;
-      let sCur = 0;
-
-      // Rebalance `wsEff` whenever the drive component drifts above 0.85 of the unit tangent while
-      // the state responds, restoring 50/50 balance so opposite-state branches never look parallel.
-      const rebalanceMetric = () => {
-        if (!(ctx.wsEff * Math.abs(ts) > 0.8)) return 1;
-        const stNorm = stateOnlyNorm(potIdx, invN, this.VT, tx, tV);
-        if (!(stNorm > 1e-12 && Math.abs(ts) > 0)) return 1;
-        const nextWs = Math.min(1e100, Math.max(1, stNorm / Math.abs(ts)));
-        if (nextWs >= 0.99 * ctx.wsEff) return 1;
-        ctx.wsEff = nextWs;
-        const newNrm = tangentNorm(potIdx, invN, ctx.wsEff, this.VT, tx, tV, ts);
-        for (let j = 0; j < N; j++) tx[j] /= newNrm;
-        for (let a = 0; a < K; a++) tV[a] /= newNrm;
-        ts /= newNrm;
-        const last = states[states.length - 1];
-        if (last) {
-          last.tx = Float64Array.from(tx);
-          last.tV = Float64Array.from(tV);
-          last.ts = ts;
-        }
-        if (_stats) _stats.metricRebalanced++;
-        return newNrm;
-      };
-
-      states.push({ snap: this._snapshot(), s: 0, tx: Float64Array.from(tx), tV: Float64Array.from(tV), ts });
-
-      // Initial stride in the balanced metric.
-      const maxPotPerStep = 6;
-      const maxSPerStep = step !== undefined ? step / absSpan : 0.2;
-      let dsArc = 2;
-      if (Math.abs(ts) > 0) dsArc = Math.min(dsArc, maxSPerStep / Math.abs(ts));
-      const initStateRate = maxStateStep(this, tx, tV);
-      if (initStateRate > 1e-12) dsArc = Math.min(dsArc, 5 / initStateRate);
-      dsArc = Math.max(MIN_ARC, Math.min(MAX_ARC, dsArc));
-
-      let consecRefine = 0;
-      let flippedStart = false;
-      let stepCount = 0;
-      let lastDriveDir = Math.sign(dpSpan);
-      pendingFold = null;
-
-      // Resolve any provisional fold against an accepted point's drive `pAcc` before recording
-      // events from the new step. A provisional fold stands only if a subsequent accepted drive
-      // retreats beyond the drive round-off floor; advancing forward drops it.
-      const settlePendingFold = (pAcc, floorAcc) => {
-        if (!pendingFold) return;
-        const fTol = Math.max(pendingFold.floor, floorAcc);
-        const delta = pendingFold.dir * (pAcc - pendingFold.peakDrive);
-        if (delta < -fTol) {
-          const pf = pendingFold.preFold;
-          events.push({
-            kind: 'fold',
-            drive: pf.drive,
-            terminals: pf.terminals,
-            between: pendingFold.between,
-            ...(pf.located ? {} : { located: false, note: pf.note }),
-          });
-          lastDriveDir = -pendingFold.dir;
-          pendingFold = null;
-        } else if (delta > fTol) {
-          pendingFold = null;
-        }
-      };
-
-      // Evaluate stability on a candidate step and verify both the oscillatory nearer-end rule and
-      // Morse-index consistency (rejecting to halve when an unexplained flip, undecided mark,
-      // fold-adjacent Hopf, or hidden fold/coalescence inside a Hopf bracket is detected, up to
-      // MAX_REFINE halvings).
-      const checkStepStability = (stPrev, candDrive, candStateObj, preFold, dsStep) => {
-        budget?.check();
-        const stCand = evaluateStability(this, termIdx, candDrive, stabOpts, isCurrentDrive, budget);
-        const sm = modeStepSmooth(stPrev, stCand, kBar, _stats);
-        if (!sm.ok) return { ok: false, reason: sm.reason, isRefine: false, stCand };
-
-        let preHopf = null;
-        const canRefine = consecRefine < MAX_REFINE && dsStep > MIN_ARC * 2;
-        if (canRefine && stPrev) {
-          const prevUndec = stPrev.verdict === 'undecided';
-          const candUndec = stCand.verdict === 'undecided';
-          if (preFold) {
-            if (prevUndec || candUndec) {
-              if (_stats) _stats.refineFoldIndex++;
-              return { ok: false, reason: 'fold step has undecided stability mark', isRefine: true, stCand };
-            }
-            if (isDecided(stPrev.verdict) && isDecided(stCand.verdict)) {
-              // Simple fold invariant: |nB - nA| === 1 AND N_+(fold) === min(nA, nB).
-              // Violated whenever a Hopf sits just before or after the fold!
-              const nA = countGrowing(stPrev, kBar);
-              const nB = countGrowing(stCand, kBar);
-              this._restore(preFold.state.snap);
-              const stFold = evaluateStability(this, termIdx, preFold.drive, stabOpts, isCurrentDrive, budget);
-              this._restore(candStateObj.snap);
-              if (stFold.verdict === 'undecided') {
-                if (_stats) _stats.refineFoldIndex++;
-                return { ok: false, reason: 'fold state has undecided stability mark', isRefine: true, stCand };
-              }
-              const nF = countGrowing(stFold, kBar, Math.min(nearestRealAbs(stPrev, kBar), nearestRealAbs(stCand, kBar)));
-              if (Math.abs(nB - nA) !== 1 || nF !== Math.min(nA, nB)) {
-                if (_stats) _stats.refineFoldIndex++;
-                return { ok: false, reason: 'fold step contains additional stability crossing', isRefine: true, stCand };
-              }
-            }
-          } else {
-            const nA = countGrowing(stPrev, kBar);
-            const nB = countGrowing(stCand, kBar);
-            const hopfBracket = detectHopfBracket(stPrev, stCand, kBar);
-            if (hopfBracket) {
-              if (prevUndec || candUndec) {
-                if (_stats) _stats.refineFlip++;
-                return { ok: false, reason: 'Hopf step has undecided stability mark', isRefine: true, stCand };
-              }
-              const prevStateObj = states[points.length - 1];
-              const hopf = locateHopf(this, ctx, prevStateObj, candStateObj, hopfBracket.pairA, hopfBracket.pairB, hopfBracket.omega);
-              this._restore(candStateObj.snap);
-              if (!hopf || hopf.sawHidden) {
-                if (_stats) _stats.refineFlip++;
-                return { ok: false, reason: 'Hopf bracket contains hidden fold or coalescence', isRefine: true, stCand };
-              }
-              preHopf = hopf;
-            } else if (nA !== nB) {
-              if (_stats) _stats.refineFlip++;
-              return { ok: false, reason: 'unexplained stability flip', isRefine: true, stCand };
-            }
-          }
-        }
-        return { ok: true, stCand, preHopf };
-      };
-
-      const acceptPoint = (sNew, newTx, newTV, newTs, preSt = null, preFold = null, preHopf = null, foldConfirm = 'none') => {
-        const kPrev = points.length - 1;
-        const prevState = states[kPrev];
-        const pPrevAcc = points[kPrev].drive;
-        const curSnap = this._snapshot();
-        const curState = {
-          snap: curSnap,
-          s: sNew,
-          tx: Float64Array.from(newTx),
-          tV: Float64Array.from(newTV),
-          ts: newTs,
-        };
-        const driveNew = p0 + sNew * dpSpan;
-        const ptData = readPointData(this, termIdx, driveNew, solutions);
-        const floorNew = driveRoundoffFloor(this, termIdx, driveNew);
-        let stNew = preSt;
-        if (doStab && !stNew) {
-          budget?.check();
-          stNew = evaluateStability(this, termIdx, driveNew, stabOpts, isCurrentDrive, budget);
-        }
-        points.push({
-          drive: driveNew,
-          terminals: ptData.terminals,
-          ...(doStab ? { stability: summarizeStability(stNew) } : {}),
-          ...(solutions ? { solution: ptData.solution } : {}),
-        });
-        stFullList.push(stNew);
-        states.push(curState);
-        const kNew = points.length - 1;
-
-        settlePendingFold(driveNew, floorNew);
-
-        if (preFold) {
-          if (foldConfirm === 'confirm') {
-            events.push({
-              kind: 'fold',
-              drive: preFold.drive,
-              terminals: preFold.terminals,
-              between: [kPrev, kNew],
-              ...(preFold.located ? {} : { located: false, note: preFold.note }),
-            });
-            lastDriveDir = -lastDriveDir;
-            pendingFold = null;
-          } else if (foldConfirm === 'provisional') {
-            const peakDrive = lastDriveDir * (driveNew - pPrevAcc) >= 0 ? driveNew : pPrevAcc;
-            pendingFold = {
-              preFold,
-              dir: lastDriveDir,
-              peakDrive,
-              between: [kPrev, kNew],
-              floor: Math.max(preFold.floor, floorNew),
-              strict: !!preFold.located
-                && lastDriveDir * (preFold.drive - pPrevAcc) > Math.max(preFold.floor, floorNew)
-                && lastDriveDir * (preFold.drive - driveNew) > Math.max(preFold.floor, floorNew),
-            };
-          }
-        }
-
-        if (preHopf) {
-          if (_stats) _stats.hopfByVecMatch++;
-          events.push({
-            kind: 'hopf',
-            drive: preHopf.drive,
-            terminals: preHopf.terminals,
-            omega: preHopf.omega,
-            between: [kPrev, kNew],
-            ...(preHopf.located ? {} : { located: false, note: preHopf.note }),
-          });
-        } else if (doStab && stFullList[kPrev] && stNew) {
-          const hopfBracket = detectHopfBracket(stFullList[kPrev], stNew, kBar, _stats);
-          if (hopfBracket) {
-            try {
-              const hopf = locateHopf(this, ctx, prevState, curState, hopfBracket.pairA, hopfBracket.pairB, hopfBracket.omega);
-              if (hopf) {
-                events.push({
-                  kind: 'hopf',
-                  drive: hopf.drive,
-                  terminals: hopf.terminals,
-                  omega: hopf.omega,
-                  between: [kPrev, kNew],
-                  ...(hopf.located ? {} : { located: false, note: hopf.note }),
-                });
-              }
-            } catch (err) {
-              if (err === BUDGET_SPENT) {
-                events.push({
-                  kind: 'hopf',
-                  drive: 0.5 * (points[kPrev].drive + points[kNew].drive),
-                  terminals: points[kNew].terminals,
-                  omega: hopfBracket.omega,
-                  between: [kPrev, kNew],
-                  located: false,
-                  note: 'Hopf location cut short by budgetMs',
-                });
-              }
-              throw err;
-            }
-          }
-        }
-
-        this._restore(curSnap);
-        this.sourceOverride.set(termIdx, driveNew);
-      };
-
-      const landExact = (A, B, sTarget, refTx, refTV, refTs) => {
-        const frac = B.s !== A.s ? (sTarget - A.s) / (B.s - A.s) : 1;
-        const fClamped = Math.max(0, Math.min(1, frac));
-        this._restore(A.snap);
-        for (let o = 0; o < this.u.length; o++) {
-          this.u[o] = A.snap.u[o] + fClamped * (B.snap.u[o] - A.snap.u[o]);
-          this.uLo[o] = A.snap.uLo[o] + fClamped * (B.snap.uLo[o] - A.snap.uLo[o]);
-        }
-        for (let a = 0; a < K; a++) {
-          this.termV[fl[a]] = A.snap.termV[fl[a]] + fClamped * (B.snap.termV[fl[a]] - A.snap.termV[fl[a]]);
-        }
-        ctx.uPred.set(this.u);
-        ctx.uLoPred.set(this.uLo);
-        for (let a = 0; a < K; a++) ctx.vPred[a] = this.termV[fl[a]];
-        ctx.wx.fill(0);
-        ctx.wV.fill(0);
-        const corLand = correctorNewton(this, ctx, sTarget, ctx.uPred, ctx.uLoPred, ctx.vPred, sTarget, ctx.wx, ctx.wV, 1, { fixedS: true });
-        if (!corLand.converged) return null;
-
-        for (let a = 0; a < K; a++) {
-          if (Math.abs(this.termV[fl[a]] - vStart[a]) > voltageBound) return null;
-        }
-        const lastPt = states[points.length - 1];
-        if (step !== undefined && Math.abs((sTarget - lastPt.s) * dpSpan) > step * (1 + 1e-6)) return null;
-
-        let tanLand = computeTangent(this, ctx, sTarget, refTx, refTV, refTs, work.landTx, work.landTV, !!corLand.reusable, !!corLand.refined);
-        if (!tanLand.ok && !corLand.refined && (this.pins.length > 0 || this.islands.length > 0)) {
-          try {
-            const tanRef = computeTangent(this, ctx, sTarget, refTx, refTV, refTs, work.landTx, work.landTV, true, true);
-            if (tanRef.ok) tanLand = tanRef;
-          } catch (err) {
-            if (!(err instanceof Error)) throw err;
-          }
-        }
-        if (!tanLand.ok) return null;
-
-        return { s: sTarget, tx: Float64Array.from(work.landTx), tV: Float64Array.from(work.landTV), ts: tanLand.ts, tan: tanLand, snap: this._snapshot() };
-      };
-
-      // 2. Main pseudo-arclength continuation loop.
-      while (stepCount < maxSteps) {
-        budget?.check();
-
-        let dsStep = dsArc;
-        if (Math.abs(ts) > 0) dsStep = Math.min(dsStep, maxSPerStep / Math.abs(ts));
-        const stateRate = maxStateStep(this, tx, tV);
-        if (stateRate > 1e-12) dsStep = Math.min(dsStep, maxPotPerStep / stateRate);
-        if (dsStep < MIN_ARC) dsStep = MIN_ARC;
-
-        if (sCur < 1 && ts > 0 && sCur + dsStep * ts > 1.02) {
-          dsStep = Math.max(MIN_ARC, (1.01 - sCur) / ts);
-        }
-
-        const beforeSnap = this._snapshot();
-        const prevStateObj = states[points.length - 1];
-        const sPred = sCur + dsStep * ts;
-
-        addToState(this, tx, dsStep);
-        for (let a = 0; a < K; a++) this.termV[fl[a]] += dsStep * tV[a];
-        ctx.uPred.set(this.u);
-        ctx.uLoPred.set(this.uLo);
-        for (let a = 0; a < K; a++) ctx.vPred[a] = this.termV[fl[a]];
-        const ws = buildWeights(potIdx, invN, ctx.wsEff, this.VT, tx, tV, ts, ctx.wx, ctx.wV);
-
-        const cor = correctorNewton(this, ctx, sPred, ctx.uPred, ctx.uLoPred, ctx.vPred, sPred, ctx.wx, ctx.wV, ws, {
-          maxIter: 35,
-        });
-
-        const rejectStep = (factor, reasonIfMin, isModeOnly = false) => {
-          this._restore(beforeSnap);
-          if (!isModeOnly) consecRefine = 0;
-          dsArc = dsStep * factor;
-          if (dsArc < MIN_ARC) {
-            end = `${reasonIfMin} (solve() may continue from here)`;
-            return false;
-          }
-          return true;
-        };
-
-        if (!cor.converged) {
-          const msg = cor.modelError
-            ? `continuation stopped: model refused (${cor.modelError})`
-            : `continuation stopped: corrector failed at ${formatDrive(p0 + sCur * dpSpan, kind, hasGeometry)} (${cor.error ?? 'step shrunk below minimum'})`;
-          if (!rejectStep(0.5, msg)) break;
+    }
+    const Q = land ? land.P : B;
+    // The Morse-index accounting, between decided marks, real modes and complex pairs apart: a fold
+    // moves one real mode through 0 (its direction, +1 if it grows past it), a Hopf point a pair
+    // (±2). The growing real modes change by the folds' directions, the growing pairs' modes by the
+    // Hopf points' 2·direction; no event, no change, but for two modes traded between the counts as
+    // a pair meets the real axis (accounted(), at the end). A fold whose direction is unknown (a mark
+    // within its bar beside it) is credited ±1 by parity alone, and never a pair's change.
+    if (stabilityOptions && Q.mark && Q.mark.growing !== null && lastDecided >= 0) {
+      const ref = points[lastDecided];
+      const all = [...events.filter((e) => e.between[0] >= lastDecided && (e.kind === 'fold' || e.kind === 'hopf')), ...found];
+      const fl = all.filter((e) => e.kind === 'fold'), hopfs = all.filter((e) => e.kind === 'hopf');
+      const explained = accounted(ref.mark, Q.mark, all);
+      if (!explained) {
+        const why = `the growing modes went ${ref.mark.real} real + ${ref.mark.pairs} in pairs → ${Q.mark.real} + ${Q.mark.pairs}, with ${fl.length} fold(s) (directions ${fl.map((e) => e.direction).join(', ') || 'none'}) and ${hopfs.length} Hopf point(s) located (${all.filter((e) => !e.located).length} unlocated)`;
+        if (refinements < opts.maxRefine && ds > 4 * dsMin) {
+          refinements++;
+          diagnostics.refinements++;
+          reject('accounting');
+          lastReason = why;
+          // re-trace from the last decided point with a smaller step
+          points.length = lastDecided + 1;
+          while (events.length && events.at(-1).between[0] >= lastDecided) events.pop();
+          A = points[lastDecided];
+          ds /= 4;
           continue;
         }
-
-        const sNext = cor.s;
-
-        // Orient the first accepted step by its actual drive, not noisy `ts` at s = 0; and never
-        // step out of the span (`sNext < 0`) from `sCur <= 0`.
-        if (stepCount === 0 && sNext < 0 && !flippedStart) {
-          this._restore(beforeSnap);
-          for (let j = 0; j < N; j++) tx[j] = -tx[j];
-          for (let a = 0; a < K; a++) tV[a] = -tV[a];
-          ts = -ts;
-          states[0].tx = Float64Array.from(tx);
-          states[0].tV = Float64Array.from(tV);
-          states[0].ts = ts;
-          flippedStart = true;
-          continue;
-        }
-        if (sCur <= 0 && sNext < 0) {
-          if (!rejectStep(0.5, `continuation stopped: could not advance into span from ${formatDrive(p0, kind, hasGeometry)}`)) break;
-          continue;
-        }
-
-        // Guard 1: Hard `step` cap and pointwise state-step bound (potentials + 10× gates).
-        const actualDp = Math.abs((sNext - sCur) * dpSpan);
-        const stepExceeded = step !== undefined && actualDp > step * (1 + 1e-6);
-        const actualStateMove = maxStateDiff(this, beforeSnap, this.u, this.uLo, this.termV);
-        if (stepExceeded || actualStateMove > maxPotPerStep * 1.25) {
-          const factor = stepExceeded && actualDp > 0 ? Math.min(0.5, 0.8 * (step / actualDp)) : 0.5;
-          if (!rejectStep(factor, `continuation stopped: step control could not bound state step near ${formatDrive(p0 + sCur * dpSpan, kind, hasGeometry)}`)) break;
-          continue;
-        }
-
-        // Guard 2: Tangent continuity in the balanced metric.
-        prevTx.set(tx);
-        prevTV.set(tV);
-        const prevTs = ts;
-        let tanNext;
-        try {
-          tanNext = computeTangent(this, ctx, sNext, prevTx, prevTV, prevTs, tx, tV, !!cor.reusable, !!cor.refined);
-        } catch (err) {
-          if (!(err instanceof Error)) throw err;
-          tanNext = { ok: false };
-        }
-        const badTan = !tanNext.ok || stepHasHiddenS(this, ctx, beforeSnap, sCur, prevTx, prevTV, prevTs, this.u, this.uLo, this.termV, sNext, tx, tV, tanNext.ts);
-        if (badTan) {
-          if (_stats) _stats.rejectAngle++;
-          tx.set(prevTx);
-          tV.set(prevTV);
-          ts = prevTs;
-          if (!rejectStep(0.5, `continuation stopped: tangent turned sharply or became singular near ${formatDrive(p0 + sCur * dpSpan, kind, hasGeometry)}`)) break;
-          continue;
-        }
-
-        // Guard 3: Voltage bound on floating terminals.
-        let hitVBound = null;
-        for (let a = 0; a < K; a++) {
-          const dv = Math.abs(this.termV[fl[a]] - vStart[a]);
-          if (dv > voltageBound) {
-            hitVBound = { name: this.terms[fl[a]].name, V: this.termV[fl[a]], dv };
-            break;
-          }
-        }
-        if (hitVBound) {
-          this._restore(beforeSnap);
-          tx.set(prevTx);
-          tV.set(prevTV);
-          ts = prevTs;
-          end = `left voltage bound (±${voltageBound} V from start at terminal '${hitVBound.name}', reached ${hitVBound.V.toPrecision(4)} V)`;
-          break;
-        }
-
-        const candState = {
-          snap: this._snapshot(),
-          s: sNext,
-          tx: Float64Array.from(tx),
-          tV: Float64Array.from(tV),
-          ts: tanNext.ts,
-        };
-        const pPrev = p0 + sCur * dpSpan;
-        const pCand = p0 + sNext * dpSpan;
-        const candFloor = driveRoundoffFloor(this, termIdx, pCand);
-
-        // Effective travel direction entering this step (accounting for any pending fold that
-        // pCand would confirm on acceptance, without mutating state until accepted).
-        let effDir = lastDriveDir;
-        if (pendingFold && pendingFold.dir * (pCand - pendingFold.peakDrive) < -Math.max(pendingFold.floor, candFloor)) {
-          effDir = -pendingFold.dir;
-        }
-        const dirSign = effDir * dpSpan > 0 ? 1 : -1;
-
-        // If a provisional fold is waiting for confirmation and `ts` flips back without pCand
-        // retreating yet, check whether this step straddled a second narrow fold (an S-curve
-        // middle branch narrower than one stride); if so, halve to resolve the middle branch.
-        if (pendingFold && effDir === lastDriveDir && prevTs * dirSign < 0 && tanNext.ts * dirSign > 0 && consecRefine < MAX_REFINE && dsStep > MIN_ARC * 2) {
-          const fBack = locateFold(this, ctx, prevStateObj, candState);
-          this._restore(candState.snap);
-          const backTol = Math.max(fBack.floor, pendingFold.floor, candFloor);
-          if ((-pendingFold.dir) * (fBack.drive - pPrev) > backTol || (-pendingFold.dir) * (fBack.drive - pCand) > backTol) {
-            consecRefine++;
-            tx.set(prevTx);
-            tV.set(prevTV);
-            ts = prevTs;
-            if (!rejectStep(0.5, `continuation stopped: could not resolve narrow fold pair near ${formatDrive(pPrev, kind, hasGeometry)}`, true)) break;
-            continue;
-          }
-        }
-
-        // Check for fold FIRST so the One Span Rule handles folds past `to` and immediate return
-        // past `p0` uniformly. A fold is located when `ts` turns against the current travel
-        // direction and accepted only when accepted drives retreat beyond the drive round-off
-        // floor (immediately if this step itself retreats, otherwise provisionally until a
-        // subsequent accepted point retreats).
-        let stepFold = prevTs * dirSign > 0 && tanNext.ts * dirSign < 0;
-        let preFold = null;
-        let foldConfirm = 'none';
-        if (stepFold) {
-          try {
-            preFold = locateFold(this, ctx, prevStateObj, candState);
-          } catch (err) {
-            if (err === BUDGET_SPENT && !doStab) {
-              const kPrev = points.length - 1;
-              this._restore(candState.snap);
-              const ptData = readPointData(this, termIdx, pCand, solutions);
-              points.push({ drive: pCand, terminals: ptData.terminals, ...(solutions ? { solution: ptData.solution } : {}) });
-              const bestEnd = Math.abs(prevTs) <= Math.abs(tanNext.ts) ? points[kPrev] : points[kPrev + 1];
-              events.push({
-                kind: 'fold',
-                drive: bestEnd.drive,
-                terminals: bestEnd.terminals,
-                between: [kPrev, kPrev + 1],
-                located: false,
-                note: 'fold location cut short by budgetMs',
-              });
-            }
-            throw err;
-          }
-          this._restore(candState.snap);
-
-          const exPrev = effDir * (preFold.drive - pPrev);
-          const exCand = effDir * (preFold.drive - pCand);
-          const floor = Math.max(preFold.floor, candFloor);
-          const clearTurnover = preFold.located
-            ? (exPrev >= 0 && exCand >= 0 && Math.max(exPrev, exCand) > floor)
-            : (exPrev > floor && exCand > floor);
-          const stepRetreated = effDir * (pCand - pPrev) < -floor;
-          if (!clearTurnover && !stepRetreated && !(exPrev >= -floor && exCand >= -floor)) {
-            if (_stats) _stats.roundoffFoldSuppressed++;
-            stepFold = false;
-            preFold = null;
-          } else {
-            foldConfirm = stepRetreated ? 'confirm' : 'provisional';
-            if (clearTurnover && effDir * dpSpan > 0 && sCur < 1 && preFold.s >= 1) {
-              const landed = landExact(prevStateObj, preFold.state, 1, prevTx, prevTV, prevTs);
-              if (landed) {
-                let stLand = null, hopfLand = null;
-                if (doStab) {
-                  const chk = checkStepStability(stFullList[points.length - 1], to, landed, null, dsStep);
-                  if (!chk.ok) {
-                    if (chk.isRefine) consecRefine++;
-                    tx.set(prevTx);
-                    tV.set(prevTV);
-                    ts = prevTs;
-                    if (!rejectStep(0.5, `continuation stopped: mode guard (${chk.reason}) near ${formatDrive(to, kind, hasGeometry)}`, true)) break;
-                    continue;
-                  }
-                  stLand = chk.stCand;
-                  hopfLand = chk.preHopf;
-                }
-                acceptPoint(1, landed.tx, landed.tV, landed.tan.ts, stLand, null, hopfLand);
-                end = `reached to (${formatDrive(to, kind, hasGeometry)})`;
-                break;
-              }
-              tx.set(prevTx);
-              tV.set(prevTV);
-              ts = prevTs;
-              if (!rejectStep(0.5, `continuation stopped: could not land on target ${formatDrive(to, kind, hasGeometry)}`)) break;
-              continue;
-            }
-            if (clearTurnover && effDir * dpSpan < 0 && sCur > 0 && preFold.s <= 0) {
-              const landed = landExact(prevStateObj, preFold.state, 0, prevTx, prevTV, prevTs);
-              if (landed) {
-                let stLand = null, hopfLand = null;
-                if (doStab) {
-                  const chk = checkStepStability(stFullList[points.length - 1], p0, landed, null, dsStep);
-                  if (!chk.ok) {
-                    if (chk.isRefine) consecRefine++;
-                    tx.set(prevTx);
-                    tV.set(prevTV);
-                    ts = prevTs;
-                    if (!rejectStep(0.5, `continuation stopped: mode guard (${chk.reason}) near ${formatDrive(p0, kind, hasGeometry)}`, true)) break;
-                    continue;
-                  }
-                  stLand = chk.stCand;
-                  hopfLand = chk.preHopf;
-                }
-                acceptPoint(0, landed.tx, landed.tV, landed.tan.ts, stLand, null, hopfLand);
-                const vNote = isCurrentDrive ? `, V = ${points[points.length - 1].terminals[terminal].V.toPrecision(5)} V` : '';
-                end = `returned to starting drive (${formatDrive(p0, kind, hasGeometry)}${vNote}) after fold`;
-                break;
-              }
-              tx.set(prevTx);
-              tV.set(prevTV);
-              ts = prevTs;
-              if (!rejectStep(0.5, `continuation stopped: could not land on starting drive ${formatDrive(p0, kind, hasGeometry)}`)) break;
-              continue;
-            }
-            if (!clearTurnover && !stepRetreated) preFold.quiet = true;
-          }
-        }
-
-        // One Span Rule — edge s = 1 (`to`).
-        if (sCur < 1 && sNext >= 1) {
-          const landed = landExact(prevStateObj, candState, 1, prevTx, prevTV, prevTs);
-          if (landed) {
-            let stLand = null, hopfLand = null;
-            if (doStab) {
-              const chk = checkStepStability(stFullList[points.length - 1], to, landed, null, dsStep);
-              if (!chk.ok) {
-                if (chk.isRefine) consecRefine++;
-                tx.set(prevTx);
-                tV.set(prevTV);
-                ts = prevTs;
-                if (!rejectStep(0.5, `continuation stopped: mode guard (${chk.reason}) near ${formatDrive(to, kind, hasGeometry)}`, true)) break;
-                continue;
-              }
-              stLand = chk.stCand;
-              hopfLand = chk.preHopf;
-            }
-            consecRefine = 0;
-            acceptPoint(1, landed.tx, landed.tV, landed.tan.ts, stLand, null, hopfLand);
-            end = `reached to (${formatDrive(to, kind, hasGeometry)})`;
-            break;
-          }
-          tx.set(prevTx);
-          tV.set(prevTV);
-          ts = prevTs;
-          if (!rejectStep(0.25, `continuation stopped: could not land on target ${formatDrive(to, kind, hasGeometry)}`)) break;
-          continue;
-        }
-
-        // One Span Rule — edge s = 0 (`p0`, returning after a fold).
-        if (sNext <= 0 && (sCur > 0 || (stepFold && preFold && preFold.s > 0))) {
-          const bracketA = stepFold && preFold ? preFold.state : prevStateObj;
-          const landed = landExact(bracketA, candState, 0, bracketA.tx, bracketA.tV, bracketA.ts);
-          if (landed) {
-            let stLand = null, hopfLand = null;
-            if (doStab) {
-              const chk = checkStepStability(stFullList[points.length - 1], p0, landed, preFold, dsStep);
-              if (!chk.ok) {
-                if (chk.isRefine) consecRefine++;
-                tx.set(prevTx);
-                tV.set(prevTV);
-                ts = prevTs;
-                if (!rejectStep(0.5, `continuation stopped: mode guard (${chk.reason}) near ${formatDrive(p0, kind, hasGeometry)}`, true)) break;
-                continue;
-              }
-              stLand = chk.stCand;
-              hopfLand = chk.preHopf;
-            }
-            consecRefine = 0;
-            acceptPoint(0, landed.tx, landed.tV, landed.tan.ts, stLand, preFold, hopfLand, preFold ? 'confirm' : 'none');
-            const vNote = isCurrentDrive ? `, V = ${points[points.length - 1].terminals[terminal].V.toPrecision(5)} V` : '';
-            end = `returned to starting drive (${formatDrive(p0, kind, hasGeometry)}${vNote}) after fold`;
-            break;
-          }
-          tx.set(prevTx);
-          tV.set(prevTV);
-          ts = prevTs;
-          if (!rejectStep(0.25, `returned past starting drive (${formatDrive(p0, kind, hasGeometry)}) after fold`)) break;
-          continue;
-        }
-
-        // Guard 4: Oscillatory nearer-end rule + Morse-index refinement.
-        let stCand = null, preHopf = null;
-        if (doStab) {
-          const chk = checkStepStability(stFullList[points.length - 1], pCand, candState, preFold && !preFold.quiet ? preFold : null, dsStep);
-          if (!chk.ok) {
-            if (chk.isRefine) consecRefine++;
-            tx.set(prevTx);
-            tV.set(prevTV);
-            ts = prevTs;
-            if (!rejectStep(0.5, `continuation stopped: mode guard (${chk.reason}) near ${formatDrive(pPrev, kind, hasGeometry)}`, true)) break;
-            continue;
-          }
-          stCand = chk.stCand;
-          preHopf = chk.preHopf;
-        }
-
-        consecRefine = 0;
-
-        // Accept this point!
-        ts = tanNext.ts;
-        sCur = sNext;
-        stepCount++;
-        acceptPoint(sNext, tx, tV, ts, stCand, preFold, preHopf, foldConfirm);
-
-        // Adapt arclength stride from Newton iteration count and tangent smoothness.
-        if (cor.iterations <= 5 && tanNext.cosTheta > 0.94) {
-          dsArc = Math.min(MAX_ARC, dsStep * 1.6);
-        } else if (cor.iterations <= 8 && tanNext.cosTheta > 0.88) {
-          dsArc = Math.min(MAX_ARC, dsStep * 1.3);
-        } else if (cor.iterations >= 14 || tanNext.cosTheta < 0.82) {
-          dsArc = Math.max(MIN_ARC, dsStep * 0.7);
-        } else {
-          dsArc = dsStep;
-        }
-
-        // Keep state and drive balanced if the drive component has drifted above 0.85.
-        const rebalScale = rebalanceMetric();
-        if (rebalScale !== 1) dsArc = Math.max(MIN_ARC, Math.min(MAX_ARC, dsArc * rebalScale));
+        found.push({ kind: 'mismatch', V: Q.V, between: [lastDecided, points.length], note: why });
+        result.ok = false;
+        result.reason ??= `branch: a mismatch at ${Q.V} V: ${why}`;
       }
-
-      if (!end && stepCount >= maxSteps) {
-        end = `maxSteps reached (${maxSteps} steps, stopped at ${formatDrive(p0 + sCur * dpSpan, kind, hasGeometry)})`;
-      }
-
-      // 3. Post-trace consistency audit between geometric events and stability marks.
-      emitPendingAtEnd();
-      runAudit(true);
-
-      return { terminal, kind, points, events, end, warnings };
-    } catch (err) {
-      if (err === BUDGET_SPENT) {
-        emitPendingAtEnd();
-        if (doStab && points.length >= 2) {
-          if (_stats) _stats.auditOnBudget++;
-          runAudit(false);
-        }
-        const el = Number(budget.elapsed().toPrecision(3));
-        return {
-          terminal,
-          kind,
-          points,
-          events,
-          end: `budget spent after ${el} ms (budgetMs: ${budgetMs})`,
-          warnings,
-        };
-      }
-      throw err;
-    } finally {
-      term.drive.src = origSrc;
-      this.sourceOverride.clear();
-      for (const [k, v] of origOverrides) this.sourceOverride.set(k, v);
-      this.allTerminals = wasAll;
-      this.steady = wasSteady;
-      this.steadyAt = wasSteadyAt;
-      this.lawForm = wasLawForm;
-      this.sourceBefore = wasSourceBefore;
-      this.offNeutral = wasOffNeutral;
-      this.islandsOn = wasIslandsOn;
-      this.solveAmounts = wasSolveAmounts;
-      this.localKept = wasLocalKept;
-      this.carried = wasCarried;
-      this.lawRefs = wasLawRefs;
-      this.chargeRefs = wasChargeRefs;
-      this.solvedV = wasSolvedV;
-      this.stepped = wasStepped;
-      this.coldStart = wasColdStart;
-      this.lostMode = learnedKeep.lostMode;
-      this.accepted = learnedKeep.accepted;
-      this.firstErrs = learnedKeep.firstErrs;
-      if (this.drivenKey !== origDrivenKey) this._lawsNow();
-      this._restore(snap0);
-      this._refreshSources();
+    }
+    if (Q.mark && Q.mark.growing !== null) { lastDecided = points.length; refinements = 0; }
+    else if (!stabilityOptions) lastDecided = points.length;
+    events.push(...found);
+    points.push(Q);
+    tauScale = Math.max(tauScale, Math.abs(Q.tauP));
+    sinceFold = found.some((e) => e.kind === 'fold' && e.located) ? 0 : sinceFold + 1;
+    const A0 = A;
+    A = Q;
+    if (land) { ended = land.why; break; }
+    // the next step: longer after an easy one, shorter after a hard one
+    const easy = B.corrector <= 6 && turn > 0.99 && biggest < 0.5 * opts.maxDelta && moved < 0.25 * opts.maxCorrection;
+    ds = easy ? Math.min(2 * ds, sHat) : turn < 0.97 || B.corrector > 6 || moved > 0.5 * opts.maxCorrection ? ds / 1.5 : ds;
+    // (within the ceiling before the controllers below take their quarter of it)
+    if (Math.abs(ds * Q.tauP) > stepCap) ds = (0.999 * stepCap) / Math.abs(Q.tauP);
+    // The marks as a step controller: a real mode heading for zero, as a fold's does (λ² linear in
+    // the arclength), is at most twice its extrapolated distance away from the next point, so a
+    // fold is approached and crossed rather than stepped over with its S (an S small in V and in
+    // the state too: its legs barely differ, and the guards above can't see it)
+    const lam = (P) => {
+      if (!P.mark) return null;
+      let best = null;
+      for (const m of P.mark.modes) if (m.im === 0 && (!best || Math.abs(m.re) < Math.abs(best.re))) best = m;
+      return best ? best.re : null;
+    };
+    const lA = lam(A0), lB = lam(Q);
+    if (lA !== null && lB !== null && Math.sign(lA) === Math.sign(lB) && Math.abs(lB) < Math.abs(lA)) {
+      const dist = (len * lB * lB) / (lA * lA - lB * lB);
+      // (the arclength to the fold this mode predicts: arclengthCertificate's measure; only where
+      // |τ_p| fell over the same step, as at a fold: a mode that merely slows along a sweep isn't one)
+      if (Math.abs(Q.tauP) < Math.abs(A0.tauP)) Q.foldAhead = dist;
+      // (at most a quarter of the step at a time: an estimate that keeps falling short would
+      // otherwise approach the fold geometrically and never cross it)
+      if (2 * dist < ds) { ds = Math.max(2 * dist, ds / 4, 4 * dsMin); diagnostics.markSteps = (diagnostics.markSteps ?? 0) + 1; }
+    }
+    // and its twin for pairs: a matched pair whose real part heads for zero (Re λ crosses linearly
+    // at a Hopf point) caps the next step at twice the distance where Re λ extrapolates to zero,
+    // so a window between two Hopf points is entered, not stepped over with both ends decaying
+    for (const { a, b } of crossings(A0.mark, Q.mark)) {
+      if (Math.sign(a.re) !== Math.sign(b.re) || !(Math.abs(b.re) < Math.abs(a.re))) continue;
+      const dist = (len * Math.abs(b.re)) / (Math.abs(a.re) - Math.abs(b.re));
+      if (2 * dist < ds) { ds = Math.max(2 * dist, ds / 4, 4 * dsMin); diagnostics.pairSteps = (diagnostics.pairSteps ?? 0) + 1; }
     }
   }
+  result.end = ended;
+  if (!result.ok && !result.reason) result.reason = `branch: ${ended}`;
+  if (budgetStop) {
+    // the trace's own state, for the call that continues it (its last point's state, which from: br is)
+    A.state.branch = { terminal: opts.terminal, to: opts.to, p0, ds, tauScale, sinceFold, tau: Float64Array.from(A.tau), tauP: A.tauP, ...(A.foldAhead !== undefined && { foldAhead: A.foldAhead }), mark: A.mark, count: before + points.length };
+    diagnostics.budget = { budgetMs: budget.ms, elapsed: budgetStop.elapsed, V: A.V, stopped: true };
+  }
+  for (const e of events) {
+    if (e._P) e.point = publish(e._P);
+    delete e._P;
+  }
+  events.push({ kind: 'end', V: A.V, ...(kind === 'R' && { source: A.source }), why: ended });
+  result.points = points.map(publish);
+  // (the worst over its points of what the model can't describe: conditions.js cautions)
+  const warnings = worstCautions(result.points.map((P) => cautions(model, P.state.u, P.state.uLo, P.state.driveSample ?? model.driveSample(P.state.controls ?? {}))));
+  // (and each event it found and couldn't locate, or where the stability marks disagreed: the
+  // event lists it, and the warnings say it where a caller reading only ok and warnings looks)
+  for (const e of events) {
+    if (e.kind === 'mismatch') warnings.push({ code: 'branch.mismatch', V: e.V, message: `the stability marks disagree near V = ${e.V.toPrecision(6)} V (between points ${e.between[0]} and ${e.between[1]}): ${e.note}` });
+    else if ((e.kind === 'fold' || e.kind === 'hopf') && e.located === false) warnings.push({ code: 'branch.unlocated', V: e.V, message: `a ${e.kind === 'fold' ? 'fold' : 'Hopf point'} between points ${e.between?.[0] ?? '?'} and ${e.between?.[1] ?? '?'}${Number.isFinite(e.V) ? ` near V = ${e.V.toPrecision(6)} V` : ''} was found and not located: ${e.note ?? 'no reason given'}` });
+  }
+  if (budgetStop) warnings.push({ code: 'branch.budget', V: A.V, budgetMs: budget.ms, elapsed: budgetStop.elapsed,
+    message: `budget spent, not refused: the trace stopped at V = ${A.V} V (${kind === 'I' ? `I = ${A.I} A/m², ` : ''}point ${before + points.length - 1} of the trace) after ${Number(budgetStop.elapsed.toPrecision(3))} ms (budgetMs ${budget.ms}), short of to (${opts.to} ${unitName}); its points so far are returned (done: false): continue from the last point along the same parameter with branch({ from: br, terminal: '${opts.terminal}', to: ${opts.to}, budgetMs }), which picks up the trace's tangent and step` });
+  result.warnings = warnings;
+  // what an ok result covers, and how its points were certified, where a caller reading only ok
+  // sees it
+  result.coverage = { step: stepCap * unit, marks: !!stabilityOptions, note: `features narrower than ${(stepCap * unit).toPrecision(3)} ${unitName} in the drive can fall between points${stabilityOptions ? '' : '; without marks a fold pair whose legs differ by up to about 0.4 thermal units can be stepped over at any width'}` };
+  result.certified = { fixedDrive: points.filter((P) => (P.state.certified ?? 'fixed drive') === 'fixed drive').length, arclength: points.filter((P) => P.state.certified === 'arclength').length, inconclusive: points.filter((P) => P.inconclusive).length };
+  return result;
+}
+
+// The Morse-index accounting between two decided marks a and b (each { real, pairs }: its growing
+// modes, real and in complex pairs) over the events between them (each { kind: 'fold' | 'hopf',
+// direction, located }): a fold moves one real mode through 0 (direction +1 if it grows past it, 0
+// unknown, credited ±1 by parity alone), a Hopf point a pair (2·direction). Two growing reals that
+// meet on the real axis and leave it as a pair, or a pair that lands on it and splits, trade two
+// modes between the counts at no event, their sum kept: on bistable's middle branch behind R, past
+// its lower fold, 5.14 and 4.95 s⁻¹ growing became 5.03 ± 0.09i, a 'mismatch' that made the trace's
+// ok false. A trade is accepted where every fold's direction is known and the sum's change is the
+// events' exactly: folds of unknown direction never explain a pair, traded or not (two of them and a
+// growing pair: the Hopf 10 nV from its folds, test/branch.test.js). Exported for its unit test.
+export function accounted(a, b, events) {
+  const fl = events.filter((e) => e.kind === 'fold'), hopfs = events.filter((e) => e.kind === 'hopf');
+  const known = fl.filter((e) => e.direction !== 0), unknown = fl.length - known.length;
+  const dReal = b.real - a.real - known.reduce((q, e) => q + e.direction, 0);
+  const dPairs = b.pairs - a.pairs - hopfs.reduce((q, e) => q + 2 * e.direction, 0);
+  const traded = dPairs !== 0 && unknown === 0 && dReal + dPairs === 0;
+  return events.every((e) => e.located) && (traded || dPairs === 0 && Math.abs(dReal) <= unknown && Math.abs(dReal - unknown) % 2 === 0);
 }

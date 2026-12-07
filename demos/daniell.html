@@ -123,10 +123,10 @@
     bridged cell loses about a fifth of its charge this way and the potted one about a twentieth.</p>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { ohmic, half, level, aqueous, metal, IONS } from '../src2/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { ohmic, half, level, aqueous, metal, IONS } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common2.js';
+import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common.js';
 
 const T = 298.15;
 const zinc = half('Zn2+ + 2 e- = Zn(s)', { 'Zn(s)': 0 });
@@ -218,7 +218,7 @@ const times = [...[1e-5, 1e-4, 1e-3, 0.01, 0.1, 1, 10].map((t) => 1e-6 + t), ...
 const discharge = (dev, from, t, R, budgetMs) =>
   dev.advance({ from, to: t, V: { right: zincV }, R: { right: R }, promise: false, budgetMs, record: { times: times.filter((tk) => tk > from.time && tk <= t) } });
 
-// (All above runs without a page: test2/demos-cells.test.js checks the numbers the page gives.)
+// (All above runs without a page: test/demos-cells.test.js checks the numbers the page gives.)
 
 const sep = document.getElementById('sep');
 fromQuery(sep);

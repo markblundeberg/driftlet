@@ -64,10 +64,10 @@
     Each ion is drawn with an offset (⌇), Na⁺ above and Cl⁻ below.</p>
 </main>
 <script type="module">
-import { compile, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src2/index.js';
-import { aqueous, WATER_EPSR } from '../src2/kit.js';
+import { compile, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
+import { aqueous, WATER_EPSR } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, eps = WATER_EPSR * EPS0;
 const debye = (c) => Math.sqrt((eps * RT) / (2 * FARADAY * FARADAY * c));
@@ -122,7 +122,7 @@ const layers = (c, cMax) => {
 // A layer at any ψ, solved from the curve's nearest point.
 const at = (layer, v) => layer.dev.solve({ from: layer.states[Math.max(0, Math.min(40, Math.round((v + 0.5) / 0.025)))], V: { left: v } });
 
-// (All above runs without a page: test2/demos-cells.test.js checks these layers against their theory.)
+// (All above runs without a page: test/demos-cells.test.js checks these layers against their theory.)
 const psi = document.getElementById('psi'), size = document.getElementById('a'), salt = document.getElementById('c');
 for (const el of [psi, size, salt]) fromQuery(el);
 const c0 = () => 1000 * 10 ** +salt.value; // mol/m³ of NaCl, at most 0.32 M: both ions must fit on the lattice

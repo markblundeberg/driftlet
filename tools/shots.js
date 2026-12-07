@@ -61,7 +61,7 @@ try {
     await promisify(execFile)(chrome, ['--headless', '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${profile}`, `--virtual-time-budget=${budget}`,
       `--screenshot=${out}`, '--window-size=1000,640', `${base}/demos/${n}.html?${query ? `${query}&` : ''}shot`], { timeout: 300000 });
     await rm(profile, { recursive: true, force: true });
-    const tree = oneX && pageTreeOf(await readFile(join(root, 'demos', `${n}.html`), 'utf8')) === 'src2' ? ' [2.0]' : oneX ? ' [1.x]' : '';
+    const tree = oneX && pageTreeOf(await readFile(join(root, 'demos', `${n}.html`), 'utf8')) === 'src' ? ' [2.0]' : oneX ? ' [1.x]' : '';
     console.log(`demos/screenshots/${n}.png${tree}`);
   }
 } finally {

@@ -1,4 +1,4 @@
-<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
+<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 # Against experiment
 
 The validation suite holds driftlet to analytic limits: Cottrell, Debye, Shockley, cable theory. This
@@ -168,7 +168,7 @@ active membrane not reaching its full sodium permeability in those solutions. A 
 steady state, so this row is a test of their picture of excitation, not of a resting membrane.
 
 Read by Cl⁻ instead (`reference: 'Cl-'` on both baths, the same physics), every one converges to
-the same state, the refractory case and a graded grid too (test2/review-dec4a.test.js holds A and I
+the same state, the refractory case and a graded grid too (test/review-dec4a.test.js holds A and I
 to the φ-read state).
 
 ## The conduction velocity of the squid axon
@@ -236,6 +236,6 @@ is 18.727 m/s against 18.734, in 2,107 steps against 541 (measured 4 Dec 2026, a
 unpromised run again on 6 Dec, once its probes were read between steps rather than landed on: 18.729
 in 859 steps before). 1.x held this
 axon's velocity to an independent integration of the cable equation, to 0.2%. 2.0's suite holds
-the cable below threshold to cable theory (test2/cable.test.js) and a myelinated axon's spike to a
-compartmental cable, node by node (test2/saltatory.test.js), but not yet this velocity: this page
+the cable below threshold to cable theory (test/cable.test.js) and a myelinated axon's spike to a
+compartmental cable, node by node (test/saltatory.test.js), but not yet this velocity: this page
 is its check for now.

@@ -115,10 +115,10 @@
     oxygen drawn down toward the iron, Fe²⁺ and OH⁻ building up at it.</p>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { ohmic, bath, half, aqueous, IONS, H2O } from '../src2/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { ohmic, bath, half, aqueous, IONS, H2O } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, f = FARADAY / RT;
 const cO2 = 0.21, DO2 = 2e-9, muO2 = 16.4e3; // dissolved O₂ in air-saturated 0.5 M NaCl (mol/m³, salted out from water's 0.26), its D (m²/s) and μ° (J/mol, at 1 M)
@@ -176,7 +176,7 @@ function corrosion(L) {
   return { E, i: currents(E, L).Fe };
 }
 
-// (All above runs without a page: test2/demos-kinetics.test.js checks this theory against the simulation.)
+// (All above runs without a page: test/demos-kinetics.test.js checks this theory against the simulation.)
 
 const LIn = document.getElementById('L'), dEIn = document.getElementById('dE');
 for (const el of [LIn, dEIn]) fromQuery(el);
