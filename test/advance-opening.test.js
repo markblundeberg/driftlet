@@ -142,6 +142,40 @@ test('a held current on a redox cell from a solve (echem 13, echem 5): its first
 });
 
 // Where no first step passes, the refusal says what the steps read, what stopped them, and what to change.
-// Its one case, echem 13 for 0.4 ps, passes now (above), and none of the refusal audit's cases rerun here
-// (its first 93: semi, mos, cell) nor mos 89 at any span or step cap tried refuses in an opening.
-test.todo('where no first step passes, the refusal says what the steps read, what stopped them, and what to change (no case left: 2.0/oracle-fixes-a)');
+// Its first case, echem 13 for 0.4 ps, passes now (above). This one is the oracle's F8 (2.0/oracle-fixes-b):
+// a floating Au gate between two oxides, Cu | 5.6 nm SiO₂ | Au | 3.2 nm SiO₂ | Cu, its faces' capacitances
+// 1e3 F/m², the right contact ramped 0 → 0.3 V over 1 ns at rtol 1e-6. The right terminal's current,
+// C_series·dV/dt = 1.18e6 A/m², read across a step as its charge's change over h, has a rounding floor
+// (its faces' charges are 1e3 F/m² times φ's rounding) that sits above rtol·I for steps under ~1.5e-11 s,
+// and the opening's longest first step is 1/128 of the ramp, 7.8e-12 s (its estimate 1.03 there). At
+// advance's default rtol it passes. Each remedy the refusal names runs, and lands the gate on the series
+// capacitors' closed form: its charge kept, its level ΔV·C_R/(C_L + C_R).
+test('where no first step passes, the refusal says what the steps read, what stopped them, and what to change', async () => {
+  const { compile, EPS0, FARADAY } = await import('../src/index.js');
+  const metal = (s) => ({ conductor: { species: 'e-', conductivity: s } });
+  const dL = 5.6e-9, dR = 3.2e-9, Cint = 1e3, dV = 0.3;
+  const dev = compile({
+    T: 300, species: [{ name: 'e-', z: -1 }],
+    materials: { Cu: metal(5.96e7), Au: metal(4.5e7), SiO2: { epsr: 3.9, species: {} } },
+    regions: [{ name: 'cuL', material: 'Cu', length: 20e-9 }, { name: 'oxL', material: 'SiO2', length: dL, grid: { hmax: dL / 4 } },
+      { name: 'fg', material: 'Au', length: 16e-9 }, { name: 'oxR', material: 'SiO2', length: dR, grid: { hmax: dR / 4 } }, { name: 'cuR', material: 'Cu', length: 20e-9 }],
+    interfaces: Object.fromEntries(['cuL|oxL', 'oxL|fg', 'fg|oxR', 'oxR|cuR'].map((k) => [k, { capacitance: { C: Cint, zeroCharge: 0 } }])),
+    contacts: { left: { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' } }, right: { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' } } },
+  });
+  const start = dev.solve();
+  assert.ok(start.ok, start.reason);
+  const call = (o) => dev.advance({ from: start, to: 2e-9, V: { right: { t: [0, 1e-9], values: [0, dV] } }, rtol: 1e-6, ...o });
+  const r = call({});
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^no first step from t=0 passed: a shorter step read no better \(local error ratio [\d.]+ at [\d.e-]+ s, then [\d.]+ at [\d.e-]+ s\), so what it read was no truncation error, which falls with the step/);
+  assert.match(r.reason, /longer steps to 7\.81e-12 s didn't pass either \(least [\d.]+ at 7\.81e-12 s, 1\/128 of the time to the next breakpoint or the call's end/);
+  assert.match(r.reason, /: a looser rtol, a numerics\.currentAtol over the current's rounding, or a numerics\.initialStep over 7\.81e-12 s \(where it stopped: /);
+  const series = (...c) => 1 / c.reduce((q, x) => q + 1 / x, 0);
+  const CL = series((3.9 * EPS0) / dL, Cint, Cint), CR = series((3.9 * EPS0) / dR, Cint, Cint), gate = (dV * CR) / (CL + CR); // 0.190908 V
+  for (const o of [{ rtol: 1e-4 }, { numerics: { initialStep: 1e-11 } }, { numerics: { currentAtol: 10 } }]) {
+    const fixed = call(o);
+    assert.ok(fixed.ok, `${JSON.stringify(o)}: ${fixed.reason}`);
+    const g = fixed.region.indexOf(2), V = fixed.mu['e-'][g] / -FARADAY;
+    assert.ok(Math.abs(V - gate) <= 1e-6, `${JSON.stringify(o)}: gate at ${V} V, closed form ${gate} V`);
+  }
+});

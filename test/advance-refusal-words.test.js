@@ -119,8 +119,8 @@ test('a current over its promise that no rerun brings down names what holds it: 
   const c = chain('react 65');
   assert.equal(c.ok, false);
   assert.equal(c.n, 22);
-  assert.match(c.r.reason, /after 3 reruns, .* \(9\.\d\d× before, 9\.\d\d× capped\); the reruns didn't bring it down, so it is no error of this call's steps but what came in with the state, judged here against a smaller current's scale \(.*\): a currentAtol of about (\S+) A\/m² holds it, or the calls before at a tighter rtol$/);
-  const atol = +c.r.reason.match(/a currentAtol of about (\S+) A\/m²/)[1];
+  assert.match(c.r.reason, /after 3 reruns, .* \(9\.\d\d× before, 9\.\d\d× capped\); the reruns didn't bring it down, so it is no error of this call's steps but what came in with the state, judged here against a smaller current's scale \(.*\): a numerics\.currentAtol of about (\S+) A\/m² holds it, or the calls before at a tighter rtol$/);
+  const atol = +c.r.reason.match(/a numerics\.currentAtol of about (\S+) A\/m²/)[1];
   const fixed = chain('react 65', { currentAtol: atol });
   assert.ok(fixed.ok, `call ${fixed.n}: ${fixed.r?.reason}`);
 });
