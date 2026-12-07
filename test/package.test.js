@@ -13,11 +13,6 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const text = (file) => readFileSync(join(root, file), 'utf8');
 const major = (version) => Number(version.split('.')[0]);
 
-// Until 2.0.0's release commit, next's package.json still says 1.26.0 (the last release) while its
-// code is 2's, and its pages pin 1.26.0. The release commit bumps the version, which arms these two:
-// a pin it misses then fails. (Remove the todo once 2.0.0 is out.)
-const beforeTwo = pkg.version === '1.26.0' ? "until 2.0.0's release commit bumps the version and repins the pages" : false;
-
 // (a definition's `version` is the major of the driftlet that reads it: compile takes its own and
 // refuses another, so this asks the code which major it is)
 const resistor = () => ({
@@ -26,7 +21,7 @@ const resistor = () => ({
   regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: 1 }],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
 });
-test("the package's major is its code's: compile takes a definition of version: major", { todo: beforeTwo }, () => {
+test("the package's major is its code's: compile takes a definition of version: major", () => {
   assert.doesNotThrow(() => compile({ ...resistor(), version: major(pkg.version) }), `package.json says ${pkg.version}, and compile refuses version: ${major(pkg.version)}`);
 });
 
@@ -36,7 +31,7 @@ const pinned = () => {
   const files = ['README.md', 'llms.txt', ...readdirSync(join(root, 'demos')).filter((f) => f.endsWith('.html')).map((f) => `demos/${f}`)];
   return files.flatMap((file) => [...text(file).matchAll(/driftlet@([0-9][^/'"\s]*)/g)].map((m) => ({ file, version: m[1] })));
 };
-test('every CDN pin in the README, llms.txt and the demos is the version being released', { todo: beforeTwo }, () => {
+test('every CDN pin in the README, llms.txt and the demos is the version being released', () => {
   const pins = pinned();
   assert.ok(pins.length >= 8, `only ${pins.length} pins found: has the pin's spelling changed?`);
   const off = pins.filter((p) => p.version !== pkg.version).map((p) => `${p.file}: driftlet@${p.version}`);
