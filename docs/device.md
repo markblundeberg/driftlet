@@ -1575,7 +1575,7 @@ Notes:
 - **Steady only to what the solve resolves.** Where a reaction sits far from equilibrium (10 RT or
   more) at a rate nothing balances, too small for the solve to see (its sites all covered, its rate
   constant tiny), and nothing supplies it freely (a metal at a held current, a sealed species), the
-  state is frozen, not at rest: it is returned with the warning `steady.frozen`, naming the reaction,
+  state is frozen, not at rest: it is returned with the warning `solve.frozen`, naming the reaction,
   its affinity and rate, and any floating terminal whose voltage is then the start's, not one a
   reaction sets. A held voltage supplies whatever such a reaction draws, and isn't warned of.
 
@@ -1899,7 +1899,13 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   scaling with T as Donnan's does at a fixed composition; a species under a statistics model (whose
   excess moves with T) is refused there, as planned. What has no match starts cold, said in the warning
   `carry.restart` (`r.restarted`); a held voltage's stored charge that the carry moved is said in
-  `carry.charge`. The state keeps its drive and its clock: each terminal its kind and value (held at
+  `carry.charge`. A stretch open to a reservoir (a bath, an ohmic contact) keeps its levels, so a
+  carry onto an edit puts what the reservoir would supply in place at once, and skips the transient
+  that brings it: narrowing a held gate's window over a salt solution by half moves its charge to the
+  bath's ions at the carry, where the cell would take a microsecond to charge through the solution
+  and its salt longer to settle (`carry.charge` names each species' supply). To see that transient,
+  make the change as a drive and advance from the state before it: the gate as two ports, the half
+  to remove stepped to its zero-charge voltage, ends on the carried state's steady state. The state keeps its drive and its clock: each terminal its kind and value (held at
   a voltage, at a current, or at a source behind R), so a solve from it that names nothing solves
   the new device at the state's own drive, as `solve({ from })` does on its own device.
   ([Internals](internals.md#carry-regrid-and-edit-on-the-slice) has the rules.)

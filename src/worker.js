@@ -25,7 +25,8 @@
 // close() stops the Worker: every promise still owed, and every call after, rejects with a CallError.
 // release() frees one device in the Worker now (a device an edit or a regrid replaced: a page that edits
 // on every slider move would otherwise hold each compiled model until the page's side collects it); its
-// calls after reject with a CallError, its results keep their readouts and their states still carry.
+// calls after reject with a CallError; its results keep their readouts, but their states no longer carry
+// (the worker has dropped their model), so carry each state you still need first, as live() does.
 // Otherwise the devices the Worker holds are released when their WorkerDevice is collected
 // (FinalizationRegistry, where there is one).
 //

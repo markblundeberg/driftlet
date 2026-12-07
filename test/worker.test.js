@@ -231,3 +231,26 @@ test('frozen compiled devices explain where to keep page state', async () => {
     remote.close();
   }
 });
+
+// release() frees a device's model in its worker, and with it what its states belong to: a result keeps
+// its readouts (they're on the page), but its state no longer carries, so a page carries what it still
+// needs first, as live() does (Neon's API lock (b), 7 Dec: the contract had said its states still carry,
+// and a carry after release was refused as "a copy", a reason that pointed elsewhere).
+test("a released worker device's results keep their readouts, and its states carry before the release, not after, saying so", async () => {
+  const d1 = await compileInWorker(diode(0), { worker: nodeWorker });
+  try {
+    const r1 = await d1.solve({ V: { right: 0.3 } });
+    const d2 = await d1.edit({ 'regions/n/length': units.um(2) });
+    const before = await d2.carry(r1);
+    assert.ok(before.ok, before.reason);
+    d1.release();
+    assert.ok(Number.isFinite(r1.terminals.right.current), 'its readouts are the page\'s');
+    await assert.rejects(d2.carry(r1), (e) => e instanceof CallError && /was released \(dev\.release\(\)\).*carry each state you still need before releasing/.test(e.message));
+    await assert.rejects(d2.carry(r1.state), (e) => e instanceof CallError && /was released/.test(e.message));
+    // (the carried state is d2's own, and goes on)
+    const on = await d2.solve({ from: before });
+    assert.ok(on.ok, on.reason);
+  } finally {
+    d1.close();
+  }
+});

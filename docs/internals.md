@@ -121,7 +121,7 @@ w·δ(I/F)/s, so galvanostatic EIS on a blocking cell answers at every ω > 0. A
 channels into that box, by their rates, and the charge booked there. A gate held at a current
 therefore charges by I·t and keeps that charge at I = 0. Behind R it charges through R. At an ohmic
 contact's held φ ('bulk' or 'neutral') the same law (the device's charge with its contact's) is
-refused by name: its Newton system came back singular (ROADMAP 2.0).
+refused by name: its Newton system came back singular (ROADMAP, Next).
 
 A `'bulk'` contact holds its end box neutral in place of the box's Gauss law, and the field at the
 end lands on the contact as a plate's charge, booked at the terminal's V. Beside ε > 0 that is an
@@ -1548,7 +1548,7 @@ law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at 
 a held current, to 0 (`cold.sealed`; a sealed stretch's amount is the c0 it gave, no news), a converged state with no error bound
 (`solve.unbounded`), a steady state frozen rather than at rest, a reaction 10 RT or more from
 equilibrium whose stretch nothing supplies freely and whose rates don't cancel, passing on the rows'
-floors alone (`steady.frozen`, steady.js frozenReactions), steps on errorScale 'change''s floor (`advance.change-floor`), a held current
+floors alone (`solve.frozen`, steady.js frozenReactions), steps on errorScale 'change''s floor (`advance.change-floor`), a held current
 past what an electrode's reaction can be supplied with, its reactant under 1% of its most at the
 reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the grid's
 limiting current where steady's ramp stalls, which moves with the grid, or `limitUnread: 'budget'` where a
@@ -1691,7 +1691,12 @@ makes of the carried state: a regrid moves a plate's by its grid error (the salt
 charge leaves the difference as the region's net charge, held against the plates (an n slab made
 twice as long, its electrons kept: −8.0e-4 C/m² on each plate, 3.9 V across it, where a cold start
 of the new device is flat). Each that moves past 1e-9 of its own and the device's charge is
-recorded (`carried.charges`) and said (warning `carry.charge`). The clock is kept; the BDF2 history
+recorded (`carried.charges`) and said (warning `carry.charge`). Where an edit moves it beside a
+stretch open to a reservoir, whose levels the carry keeps, the reservoir supplies the counterpart at
+once, and the warning names each species' supply: a V-held gate over 600 nm of a 1 µm cell of
+100 mM NaCl at ε = 0, narrowed to 300 nm, takes Na⁺ +4.624e-7 and Cl⁻ −4.692e-7 mol/m² from the bath, F(ΔNa − ΔCl) the
+gate's lost 0.0899 C/m², where the device itself would take ~1 µs to charge through the solution and
+~L²/D for the salt to settle (the public oracle's 002530; test/carry.test.js). The clock is kept; the BDF2 history
 isn't (warning `carry.restart`), but Gauss's stable form is, where the state's steps were in it
 (`history: { gaussFirst: true }`): dropped, a cell's twins carried 10 ps past a jump came out 95–260×
 the promise apart at rtol 1e-8, the next steps taking the ordinary rows to their rounding. The terminal currents are the carried state's own, the step's

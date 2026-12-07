@@ -264,6 +264,9 @@ export function usage({ driftlet, kit, plot }) {
 
   const st = diode.stability({ from: on });
   keys(st, { ...ENVELOPE, verdict: 1, modes: 1, window: 1 }, 'stability');
+  // (device.md: read modes[0] as the leading mode only where the window says modesResolved; its
+  // declaration is held in test/types.test.js, since a result's index signature reads any key as any)
+  if (st.window) need(typeof st.window.modesResolved === 'boolean', 'stability.window.modesResolved is a boolean');
   oneOf(st.verdict, ['stable', 'unstable', 'undecided'], 'stability.verdict');
   for (const m of st.modes) {
     keys(m, { re: 1, im: 1, error: 1, profile: 1, left: 1 }, 'stability.modes[]');
@@ -1097,6 +1100,72 @@ export function variants({ driftlet, kit }) {
   const axon = compile(membrane({ gates: { n: hh.gates.n }, gating: { ...hh.gating, inside: 'in' }, species: { 'K+': { type: 'conductance', G: 10, gates: { n: 4 } }, 'Cl-': 'blocked' } })), rest = axon.solve();
   need(rest.ok, rest.reason ?? '');
   variantsHeld('Probe', probes, (p, tag) => okr(() => (tag === 'gate' ? axon.advance({ from: rest, by: 1e-6, record: { every: 5e-7, probes: [p] } }) : dev.advance({ from: eq, by: 1e-10, record: { every: 5e-11, probes: [p] } }))), [], { mu: ['quantity'], V: ['quantity'] });
+
+  // Records nested in a definition, not unions, so the probes above never reached them (Neon's API
+  // lock (d), 7 Dec: inserted, an inner plane's adsorbates and maxwellStefan declared optional what
+  // compile requires, or offered what it refuses). Each written as Minimal<its type>, only the keys
+  // it requires, so a key the type marks optional is an excess-key error here; then each compiles
+  // and each key is needed. What the type no longer offers is refused at run time too.
+  /** @typedef {Extract<import('driftlet').MaterialDef, { conductor: unknown }>} ConductorDef */
+  /** @typedef {Extract<import('driftlet').MaterialDef, { epsr: number }>} MediumDef */
+  /** @typedef {NonNullable<ConductorDef['inserted']>[string]} InsertedDef */
+  /** @typedef {NonNullable<MediumDef['maxwellStefan']>} StefanDef */
+  /** @typedef {NonNullable<import('driftlet').InterfaceDef['inner']>[string]} InnerDef */
+  /** @typedef {InnerDef['adsorbates'][string]} AdsorbateDef */
+  const refusedHere = (/** @type {() => unknown} */ f) => { try { f(); return false; } catch { return true; } };
+  const R = 5e-6, skin = 1e-8, cMax = 5e4;
+  /** @param {InsertedDef} li @returns {Definition} */
+  const host = (li) => ({
+    T, species: [{ name: 'Li', z: 0 }, { name: 'e-', z: -1 }, { name: 'Li+', z: 1 }],
+    materials: { host: { conductor: { species: 'e-', conductivity: 100 }, inserted: { Li: li } } },
+    regions: [{ name: 'particle', material: 'host', length: R, c0: { Li: 0.1 * cMax } }],
+    contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, I: 0 } },
+    ports: { electrolyte: { region: 'particle', window: [R - skin, R], terminal: 'Li+', area: 1 / skin, V: 0, reactions: [{ equation: 'Li+ + e- = Li', k0: 1 }] } },
+    grid: { hmin: R / 400, hmax: R / 40 },
+  });
+  /** @type {{ host: Minimal<InsertedDef> }} */
+  const inserted = { host: { D: 1e-14, mu0: -4 * FARADAY, cMax } };
+  variantsHeld('MaterialDef.inserted', inserted, (li) => run(host(/** @type {InsertedDef} */ (li))));
+  // (Minimal of a type whose keys are all optional is {}, which takes any keys: so each required key is
+  // also held by a declaration without it, which must fail to type)
+  // @ts-expect-error: D is required
+  /** @type {InsertedDef} */ const noD = { mu0: 0, cMax }; void noD;
+  // @ts-expect-error: mu0 is required
+  /** @type {InsertedDef} */ const noMu0 = { D: 1e-14, cMax }; void noMu0;
+  // @ts-expect-error: cMax is required
+  /** @type {InsertedDef} */ const noCMax = { D: 1e-14, mu0: 0 }; void noCMax;
+  /** @param {InnerDef} inner @returns {Definition} */
+  const ptCell = (inner) => ({
+    T, library: [kit.aqueous(['K+', 'Cl-'], { epsr: 0 }), kit.metal('Pt')],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 50e-6 }],
+    interfaces: { 'Pt|water': { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, inner: { water: inner } } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath({ 'K+': 100, 'Cl-': 100 }, { reference: 'Cl-', V: 0 }) },
+    grid: { hmin: 2e-8, hmax: 5e-6 },
+  });
+  /** @type {{ adsorbate: Minimal<AdsorbateDef> }} */
+  const adsorbate = { adsorbate: { mu0: -6000, sites: 1e-6, k: 1e-3 } };
+  variantsHeld('InterfaceDef.inner.adsorbates', adsorbate, (a) => run(ptCell({ C: 0.8, adsorbates: { 'Cl-': /** @type {AdsorbateDef} */ (a) } })), ['adsorbate']);
+  for (const k of /** @type {const} */ (['mu0', 'sites', 'k'])) {
+    const { [k]: _, ...without } = adsorbate.adsorbate;
+    need((() => { try { run(ptCell({ C: 0.8, adsorbates: { 'Cl-': /** @type {AdsorbateDef} */ (without) } }))(); return false; } catch { return true; } })(), `an adsorbate's type requires '${k}', and the code takes it without`);
+  }
+  /** @type {{ plane: Minimal<InnerDef> }} */
+  const inner = { plane: { C: 0.8, adsorbates: { 'Cl-': adsorbate.adsorbate } } };
+  variantsHeld('InterfaceDef.inner', inner, (i) => run(ptCell(/** @type {InnerDef} */ (i))), ['plane']);
+  need(refusedHere(run(ptCell(/** @type {InnerDef} */ (/** @type {unknown} */ ({ C: 0.8 }))))), 'an inner plane with no adsorbates is refused');
+  /** @param {StefanDef} ms @returns {Definition} */
+  const gas = (ms) => ({ T: 300, library: [{ species: [{ name: 'A', z: 0, cRef: 1 }, { name: 'B', z: 0, cRef: 1 }], materials: { gas: { epsr: 0, species: { A: { mu0: 0 }, B: { mu0: 0 } }, maxwellStefan: ms } } }],
+    regions: [{ name: 'g', material: 'gas', length: 1e-3, c0: { A: 20, B: 20 } }] });
+  /** @type {{ gas: Minimal<StefanDef> }} */
+  const stefan = { gas: { closure: { total: 40 }, D: { 'A|B': 2e-5 } } };
+  variantsHeld('MaterialDef.maxwellStefan', stefan, (ms) => run(gas(/** @type {StefanDef} */ (ms))), ['gas']);
+  run(gas({ ...stefan.gas, frame: 'volume' }))();
+  // @ts-expect-error: the mass frame is planned, and refused by name
+  need(refusedHere(run(gas({ ...stefan.gas, frame: 'mass' }))), "maxwellStefan's mass frame is refused");
+  // @ts-expect-error: molar masses are the mass frame's, planned
+  need(refusedHere(run(gas({ ...stefan.gas, M: { A: 0.028, B: 0.032 } }))), "maxwellStefan's M is refused");
+  // @ts-expect-error: the solvent's frame is gone (a liquid's closure names its solvent)
+  need(refusedHere(run(gas({ ...stefan.gas, solvent: 'A' }))), "maxwellStefan's solvent is refused");
   void VT;
 }
 

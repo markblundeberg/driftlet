@@ -105,7 +105,7 @@ test('newton alone doesn\'t refine: a blind finish says so and promises nothing,
   assert.notEqual(b.diagnostics.identities, r.diagnostics.identities, 'the identities judged at the state returned');
 });
 
-test('a refinement that refuses leaves its reason on the first state: the barrier cell the slow test can\'t see (ROADMAP 2.0) is ok but promises nothing', () => {
+test('a refinement that refuses leaves its reason on the first state: the barrier cell the slow test can\'t see (ROADMAP, Next) is ok but promises nothing', () => {
   // H = 60 (1e-18, 1, 1): film 1's B and C frozen at the cold start's −5 RT (about −5.16 steady),
   // every identity passing; before, ok with nothing said. Its island-row refinement stalls.
   for (const ties of ['shared', 'multipliers']) {

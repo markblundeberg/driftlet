@@ -19,7 +19,8 @@
     "./worker": {
       "types": "./types/worker.d.ts",
       "default": "./src/worker.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "main": "./src/index.js",
   "types": "./types/index.d.ts",
@@ -29,7 +30,9 @@
     "types",
     "llms.txt"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/worker-thread.js"
+  ],
   "scripts": {
     "test": "node tools/shard-test.js --run",
     "bench": "node bench/bench.js",
@@ -39,7 +42,7 @@
     "shots": "node tools/shots.js",
     "figures": "node tools/figures.js",
     "prepublishOnly": "npm test && npm run types",
-    "types": "rm -rf types && npx -y -p typescript@5 tsc --allowJs --declaration --emitDeclarationOnly --target es2022 --module nodenext --moduleResolution nodenext --outDir types src/index.js src/kit.js src/plot.js src/worker.js"
+    "types": "rm -rf types && npx -y -p typescript@5 tsc --allowJs --declaration --emitDeclarationOnly --target es2022 --module nodenext --moduleResolution nodenext --outDir types src/index.js src/kit.js src/plot.js src/worker.js && node tools/prune-types.js"
   },
   "engines": {
     "node": ">=22"

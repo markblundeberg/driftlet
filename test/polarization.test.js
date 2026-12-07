@@ -301,3 +301,27 @@ test('polarization is asked clearly: a result and a place by name; 1.x\'s form, 
   });
   kitError(() => polarization(m, { interface: 'out|in' }, 0), /interfaces\['out\|in'\] has no metal on either side/);
 });
+
+// A branch's result holds points, each a state, and no profile of its own: traces refused it by name,
+// while particles and polarization read r.interfaces and r.V off it and threw a raw TypeError, against
+// declarations that offered BranchResult (Neon's API lock (c), 7 Dec). Now each refuses it as traces
+// does, naming the route that works, and the route works; a result with no state (an impedance's) is
+// refused as holding none.
+test("a branch's result is refused by particles and polarization as by traces, naming the solve from one of its points; that solve reads", async () => {
+  const { electrode } = await import('./worker-fixtures.js');
+  const { particles, traces } = await import('../src/kit.js');
+  const dev = compile(electrode());
+  const rest = dev.solve();
+  const br = dev.branch({ from: rest, terminal: 'left', to: 0.05, stability: false });
+  assert.ok(br.ok, br.reason);
+  const route = /a branch result's points are states.*dev\.solve\(\{ from: br\.points\[k\]\.state \}\)/;
+  for (const call of [() => traces(br), () => particles(br), () => polarization(br, { interface: 'Pt|water' }, [0, 0.1])])
+    assert.throws(call, (e) => e instanceof KitError && route.test(e.message));
+  const z = dev.impedance({ from: rest, f: [1e3] });
+  assert.throws(() => polarization(z, { interface: 'Pt|water' }, 0), (e) => e instanceof KitError && /an impedance result holds no state to read/.test(e.message));
+  assert.throws(() => particles(z), (e) => e instanceof KitError && /an impedance result holds no state to draw/.test(e.message));
+  const point = dev.solve({ from: br.points.at(-1).state });
+  assert.ok(point.ok, point.reason);
+  assert.equal(polarization(point, { interface: 'Pt|water' }, [0, 0.1]).current.length, 2);
+  assert.ok(particles(point, { dots: 20, random: () => 0.5 }).dots);
+});

@@ -75,6 +75,9 @@ function startWorker() {
 
 const registry = typeof FinalizationRegistry === 'function' ? new FinalizationRegistry(({ link, device }) => link.release(device)) : null;
 const RELEASED = (op) => `${op}: this device was released (dev.release()), freed in its worker: use the device it was edited or regridded into, or compile again`;
+// (each state a WorkerDevice returned → that device, so a carry of a released device's state is refused
+// as that, not as a copy: the worker no longer holds the model the state belongs to)
+const stateDevices = new WeakMap();
 
 // a call's options as posted: from as a state (a result's, refused as the device would refuse it)
 function posted(verb, opts) {
@@ -121,7 +124,9 @@ export class WorkerDevice {
       get model() { return internalsOf(here()).model; },
       get meta() { return internalsOf(here()).meta; },
     };
-    return adoptResult(result, armor, owner);
+    const r = adoptResult(result, armor, owner);
+    if (r.ok) { try { if (r.state) stateDevices.set(r.state, this); } catch { /* (a kind with no state: its getter says so when read) */ } }
+    return r;
   }
   async #derived(op, arg) {
     if (this.#released) throw new CallError(RELEASED(op));
@@ -172,6 +177,8 @@ export class WorkerDevice {
   carry(state) {
     if (arguments.length !== 1 || state === undefined || state === null) return Promise.reject(new CallError('carry takes one state: dev.carry(r.state) (or a result r), a state of a device this one was made from by regrid or edit, or made with it from one'));
     if (isResultValue(state) && !state.ok) return Promise.reject(new ResultError(`carry: the result is a failed ${state.kind}, which has no state: ${state.reason}`));
+    const source = stateDevices.get(isResultValue(state) ? state.state : state);
+    if (source && source !== this && #released in source && source.#released) return Promise.reject(new CallError("carry: the state's device was released (dev.release()), which freed its model in the worker, so its states no longer carry: carry each state you still need before releasing its device"));
     return this.#verb('carry', [state]);
   }
   /**
@@ -194,8 +201,9 @@ export class WorkerDevice {
   /**
    * Frees this device in its Worker now (its compiled model) rather than when the page's side collects
    * it: for a device an edit or a regrid replaced. Its calls after reject with a CallError; results it
-   * returned keep their readouts, and their states still carry into the devices made from it. The
-   * Worker and the rest of its devices run on (close() stops them all).
+   * returned keep their readouts, but their states no longer carry (a carry of one rejects, saying so),
+   * so carry each state you still need first, as live() does. The Worker and the rest of its devices
+   * run on (close() stops them all).
    */
   release() {
     if (this.#released) return;

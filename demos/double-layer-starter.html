@@ -67,7 +67,8 @@ const device = (crowded) =&gt; {
   // Set the Cl⁻ reference to its level at φ = 0, using the library's 1 M reference concentration.
   // The bath sets the other level. With bulk φ = 0, the electrode's V is ψ.
   const vacancy = crowded ? 1 - (2 * c) / cMax : 1;
-  const referenceV = -(water.materials.water.species['Cl-'].mu0 + RT * Math.log(c / (1000 * vacancy))) / FARADAY;
+  const cRef = water.species.find((s) =&gt; s.name === 'Cl-').cRef;
+  const referenceV = -(water.materials.water.species['Cl-'].mu0 + RT * Math.log(c / (cRef * vacancy))) / FARADAY;
   const dev = compile({
     T,
     library: [water],
@@ -134,7 +135,8 @@ const device = (crowded) => {
   // Set the Cl⁻ reference to its level at φ = 0, using the library's 1 M reference concentration.
   // The bath sets the other level. With bulk φ = 0, the electrode's V is ψ.
   const vacancy = crowded ? 1 - (2 * c) / cMax : 1;
-  const referenceV = -(water.materials.water.species['Cl-'].mu0 + RT * Math.log(c / (1000 * vacancy))) / FARADAY;
+  const cRef = water.species.find((s) => s.name === 'Cl-').cRef;
+  const referenceV = -(water.materials.water.species['Cl-'].mu0 + RT * Math.log(c / (cRef * vacancy))) / FARADAY;
   const dev = compile({
     T,
     library: [water],

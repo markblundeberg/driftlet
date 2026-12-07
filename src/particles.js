@@ -49,8 +49,10 @@ const ONE_X = "particles takes a result in 2.0: particles(r, opts), r = dev.solv
 // unmaking each species at each node (mol/(m²·s), through the cross-section).
 function view(r, what) {
   need(!(isObj(r) && typeof r.solve === 'function' && r.kind === undefined), ONE_X);
-  need(isObj(r) && typeof r.kind === 'string', `${what} takes a result (r = dev.solve(…), or an advance's, a branch's)`);
+  need(isObj(r) && typeof r.kind === 'string', `${what} takes a result (r = dev.solve(…), or an advance's, a carry's)`);
   need(r.ok, `${what}: the ${r.kind} failed, so it has no state to draw: ${r.reason}`);
+  need(r.kind !== 'branch', `${what}: a branch result's points are states, with no profiles to draw: solve from the one you want, dev.solve({ from: br.points[k].state }) (warm at a steady state: it returns at once), and draw that`);
+  need(['solve', 'advance', 'carry'].includes(r.kind), `${what}: a${/^[aeiou]/.test(r.kind) ? 'n' : ''} ${r.kind} result holds no state to draw (it reads the state it was given): draw that state's result`);
   const owner = ownerOf(r);
   need(owner, `${what}: this ${r.kind} result is a copy (spread, cloned or posted), which no longer knows its device: pass the result the call returned`);
   const state = r.state, model = stateModel(owner.model, state) ?? owner.model, { spec, layout: L } = model, { grid, species } = spec;
@@ -116,7 +118,7 @@ const shape = (d) => {
  * @typedef {{ cells: { x0: number, x1: number, region: number }[], species: string[], weight: Record<string, number>, sea: Record<string, Uint8Array>,
  *   dots: { species: string, cell: number, x: number }[], events: { species: string, kind: 'in' | 'out' | 'made' | 'unmade' | 'cross', x: number, dir?: number }[],
  *   crossed: Record<string, { up: Float64Array, down: Float64Array }>, time: number,
- *   step: (dt: number, opts?: { maxHops?: number }) => Swarm, update: (r: import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult, opts?: { resample?: boolean }) => Swarm,
+ *   step: (dt: number, opts?: { maxHops?: number }) => Swarm, update: (r: import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').CarryResult, opts?: { resample?: boolean }) => Swarm,
  *   expected: (species: string) => Float64Array }} Swarm
  */
 
@@ -127,7 +129,7 @@ const NONE = 0, DOT = 1, OUTSIDE = 2; // nothing (closed); a cell of dots; a sea
  * A swarm of dots sampling a solution's concentrations and fluxes. Amounts are per area (a planar
  * device's). `step(dt)` moves them on in the device's time, at the rates of the solution last
  * given; `update(sol)` gives a new one.
- * @param {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult} r a result a device's call returned (it must know its device)
+ * @param {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').CarryResult} r a result a device's call returned (it must know its device)
  * @param {object} [opts]
  * @param {string[]} [opts.species] which species (default: every species with a concentration)
  * @param {number} [opts.dots] about how many dots per species (default 200), for the default weight

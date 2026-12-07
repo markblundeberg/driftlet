@@ -327,6 +327,30 @@ test('an edit between transient frames carries the frame\'s state and continues 
   }
 });
 
+// A second edit on the same paused transient is a transient's too: the first edit's result is the carry,
+// kind 'carry', which the test for 'a transient frame's state' didn't take, so the second fell through
+// to a solve, from which a particle mid-discharge has no steady state at its held current (Neon, 7 Dec).
+test('two edits in a row between transient frames each carry the frame\'s state, the clock and the lithium kept', async () => {
+  const { def, I, lithium } = batteryParticle();
+  for (const worker of [false, nodeWorker]) {
+    const dev = live(def, { worker });
+    try {
+      await within(dev.ready);
+      const mid = await within(dev.advance({ by: 900, I: { right: I } }));
+      const e1 = await within(dev.edit({ 'materials/host/inserted/Li/D': 2e-14 }));
+      const e2 = await within(dev.edit({ 'materials/host/inserted/Li/D': 3e-14 }));
+      for (const e of [e1, e2]) {
+        assert.equal(e.info.start, 'carried', JSON.stringify(e.info));
+        assert.equal(e.result.kind, 'carry', `${e.result.kind}: the second edit carried as the first did`);
+        assert.equal(e.result.time, mid.result.time);
+        assert.ok(Math.abs(lithium(e.result) / lithium(mid.result) - 1) < 1e-12, `the lithium carried: ${lithium(e.result)} against ${lithium(mid.result)}`);
+      }
+    } finally {
+      dev.close();
+    }
+  }
+});
+
 test("1.x's spellings meet their 2.0 forms: onsolution, maxRamp, and options checked", () => {
   assert.throws(() => live(diode(), { onsolution() {} }), (e) => e instanceof KitError && /onsolution became onresult/.test(e.message));
   assert.throws(() => live(diode(), { maxRamp: 8 }), (e) => e instanceof KitError && /maxRamp is gone in 2\.0/.test(e.message));

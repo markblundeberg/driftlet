@@ -849,4 +849,5 @@ those:
 - `driftlet/plot` (a quick look): `bandDiagram`, `levelChart`, `labelParts`, `themeColor`, `THEME`.
   These draw profiles in x; an I–V curve or a transient you draw yourself.
 - `driftlet/worker`: `compileInWorker(def)`, the same device with each verb a promise, run in a Web
-  Worker (what `live(def, { worker: true })` uses); `old.release()` frees a device an edit replaced.
+  Worker (what `live(def, { worker: true })` uses); `old.release()` frees a device an edit replaced
+  (carry its states first: a released device's states no longer carry).

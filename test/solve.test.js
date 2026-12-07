@@ -1009,7 +1009,7 @@ test('a general pool past the exact basis\'s size refuses, never passes unjudged
   assert.match(big.reason, /beyond the slow-mode check's exact basis/);
 });
 
-test('a slow mode behind a barrier inside one stretch is refused (not yet: ROADMAP 2.0)', { todo: 'slowGroups judges per stretch, and a stretch runs through the barrier' }, async () => {
+test('a slow mode behind a barrier inside one stretch is refused (not yet: ROADMAP, Next)', { todo: 'slowGroups judges per stretch, and a stretch runs through the barrier' }, async () => {
   // film1 | barrier | film3: B and C present in the barrier at μ° + 60 RT, so each is one stretch
   // across the device; A ⇌ B and A ⇌ C at 1e-18 in film 1 and 1 in film 3, B ⇌ C at 1. Film 1's
   // B and C stay frozen at the cold start's −5 RT (the steady state: about −5.16) and solve says ok.
