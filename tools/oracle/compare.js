@@ -2,7 +2,8 @@ import { join } from 'node:path';
 import { originGroup, originName, readJSON, readManifest } from './format.js';
 import { amount, cell, F, R, writeReport } from './report.js';
 
-const categories = ['agree', 'differ', 'only A converged', 'only B converged', 'both refused', 'skipped'];
+const categories = ['agree', 'differ', 'only A converged', 'only B converged', 'both refused', 'dropped', 'skipped'];
+const cautionKinds = ['both warned', 'only A warned', 'only B warned'];
 const tally = () => Object.fromEntries(categories.map((name) => [name, 0]));
 
 // Tolerances. Each quantity is compared against its own scale, so that a difference counts where
@@ -85,15 +86,24 @@ function pathName(path) {
   return path.reduce((name, k) => name + (typeof k === 'number' ? `[${k}]` : `${name ? '.' : ''}${k}`), '');
 }
 
+// What isn't compared (README, "Adapter"): a field either adapter lists in `unread` (data paths,
+// array indices left out: 'state.charge', 'points.state.conservation'), since its version doesn't
+// read that quantity out; and free text, a stability's or branch's `reason` and a branch's `end`,
+// worded by each version (the verdict, the events and the points are compared). Warnings are
+// compared apart, as cautions (each call's 'both warned', 'only A warned' or 'only B warned'), and
+// don't decide a call's category: their wording is each version's own.
+const FREE_TEXT = new Set(['reason', 'end']);
 function differences(A, B) {
   let worst, numericCount = 0, otherCount = 0;
   const other = [];
+  const unread = new Set([...(A.unread ?? []), ...(B.unread ?? [])]);
+  const skip = (path) => unread.has(path.filter((k) => typeof k !== 'number').join('.')) || FREE_TEXT.has(path.at(-1));
   function metadata(path, a, b, issue) {
     otherCount++;
     if (other.length < 8) other.push({ quantity: pathName(path), a, b, issue });
   }
   function visit(a, b, path) {
-    if (a === b) return;
+    if (a === b || skip(path)) return;
     if (typeof a === 'number' && typeof b === 'number') {
       const delta = Math.abs(a - b), limit = tolerance(path, a, b, A, B);
       if (delta > limit) {
@@ -115,9 +125,14 @@ function differences(A, B) {
     }
   }
   visit(A.data ?? {}, B.data ?? {}, []);
-  visit(A.warnings ?? [], B.warnings ?? [], ['warnings']);
   return { numericCount, otherCount, ...(worst && { worst }), ...(other.length && { other }) };
 }
+
+function caution(A, B) {
+  const a = (A?.warnings ?? []).length > 0, b = (B?.warnings ?? []).length > 0;
+  return a && b ? 'both warned' : a ? 'only A warned' : b ? 'only B warned' : null;
+}
+const wording = (w) => (typeof w === 'string' ? w : `${w?.code ?? ''}: ${w?.message ?? ''}`);
 
 function classify(A, B) {
   if (!A || !B || A.kind !== B.kind) {
@@ -126,6 +141,9 @@ function classify(A, B) {
   if (A.status === 'skipped' || B.status === 'skipped') {
     return { category: 'skipped', messageA: A.message, messageB: B.message };
   }
+  // a call one adapter says its version has no counterpart for, by design (a cold-start readout in a
+  // version with no unsolved state): neither an answer nor a refusal to weigh
+  if (A.dropped || B.dropped) return { category: 'dropped', messageA: A.message, messageB: B.message };
   if (A.status === 'refused' || B.status === 'refused') {
     const category = A.status === B.status ? 'both refused' : A.status === 'ok' ? 'only A converged' : 'only B converged';
     return {
@@ -153,6 +171,7 @@ export function compare(a, b) {
   }
   const counts = tally(), byOrigin = Object.create(null), bySource = Object.create(null), byKind = Object.create(null);
   const scenarios = [], ranked = [], structural = [];
+  const cautions = Object.fromEntries(cautionKinds.map((k) => [k, 0])), cautionExamples = Object.fromEntries(cautionKinds.slice(1).map((k) => [k, []]));
   let changedRefusals = 0;
   for (const file of A.files) {
     const left = readJSON(join(a, file)), right = readJSON(join(b, file));
@@ -165,6 +184,14 @@ export function compare(a, b) {
       const kind = callsA[index]?.kind ?? callsB[index].kind;
       const comparison = classify(callsA[index], callsB[index]);
       const { category, worst, sameRefusal } = comparison;
+      const warned = callsA[index]?.status === 'ok' && callsB[index]?.status === 'ok' ? caution(callsA[index], callsB[index]) : null;
+      if (warned) {
+        cautions[warned]++;
+        comparison.caution = warned;
+        comparison.warningsA = (callsA[index].warnings ?? []).map(wording);
+        comparison.warningsB = (callsB[index].warnings ?? []).map(wording);
+        if (cautionExamples[warned]?.length < 10) cautionExamples[warned].push({ id, origin, index, kind, warnings: warned === 'only A warned' ? comparison.warningsA : comparison.warningsB });
+      }
       calls.push({ index, kind, ...comparison });
       counts[category]++;
       (byOrigin[originName(origin)] ??= tally())[category]++;
@@ -193,6 +220,9 @@ export function compare(a, b) {
     `Both refused with different messages in ${changedRefusals} calls. JSON includes every call, refusal message, and up to eight structural or diagnostic differences per call.`,
     '## Worst numeric differences', worst.length ? table : 'No numeric differences exceeded tolerance.',
     ...(otherWorst.length ? ['## Structural or diagnostic differences', otherTable] : []),
+    '## Cautions', `Calls both versions answered, by their warnings: ${cautionKinds.map((k) => `${cautions[k]} ${k}`).join(', ')}. Warnings don't decide a call's category.`,
+    ...cautionKinds.slice(1).filter((k) => cautionExamples[k].length).map((k) => [`${k}:`, ...cautionExamples[k].map((x) =>
+      `- ${x.id} ${originName(x.origin)}, call ${x.index} ${x.kind}: ${cell(x.warnings.join(' / ').slice(0, 300))}`)].join('\n')),
     '## By source', summaryTable('Source', bySource),
     '<details><summary>By test or generated case</summary>', summaryTable('Origin', byOrigin), '</details>',
     '## By call kind', summaryTable('Call', byKind),
@@ -203,5 +233,5 @@ export function compare(a, b) {
   }
   for (const x of worst) console.log(`  ${x.id} ${originName(x.origin)} | ${x.index} ${x.kind} | ${x.quantity} | Δ ${amount(x.delta)} (${amount(x.ratio)}× tolerance)`);
   for (const x of otherWorst) console.log(`  ${x.id} ${originName(x.origin)} | ${x.index} ${x.kind} | ${x.quantity} | ${x.issue}`);
-  writeReport(b, 'compare', { version: 1, a, b, counts, byOrigin, bySource, byKind, changedRefusals, worst, otherWorst, scenarios }, markdown);
+  writeReport(b, 'compare', { version: 1, a, b, counts, cautions, byOrigin, bySource, byKind, changedRefusals, worst, otherWorst, scenarios }, markdown);
 }
