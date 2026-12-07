@@ -2790,7 +2790,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const tried = longer.length ? `longer steps to ${o.top.toPrecision(3)} s didn't pass either (${[least && `least ${read(least)}`, ended && `${ended.problem} at ${ended.h.toPrecision(3)} s`].filter(Boolean).join('; ')}${cap})` : `no longer step was tried (${cap.slice(2)})`;
     const taken = o.accepted ? `; its first step was taken at ${o.accepted.toPrecision(3)} s, and the steps after it hadn't grown back past ${o.tried[0].h.toPrecision(3)} s` : '';
     // (no initialStep where the longer steps ended in a solver's rejection: past that, Newton fails)
-    const remedy = byMax ? 'a larger maxStep, or a looser rtol' : `a looser rtol${currentLimited ? `${ended ? ' or' : ','} a currentAtol over the current's rounding` : ''}${ended ? '' : `, or a numerics.initialStep over ${o.top.toPrecision(3)} s`}`;
+    const remedy = byMax ? 'a larger maxStep, or a looser rtol' : `a looser rtol${currentLimited ? `${ended ? ' or' : ','} a numerics.currentAtol over the current's rounding` : ''}${ended ? '' : `, or a numerics.initialStep over ${o.top.toPrecision(3)} s`}`;
     return `${o.accepted ? 'the steps' : 'no first step'} from t=${o.from}${o.accepted ? '' : ' passed'}: a shorter step read no better (local error ratio ${read(a)}, then ${read(b)}), so what it read was no truncation error, which falls with the step, and ${tried}${taken}: ${remedy}`;
   }
   // What a spent budget had done, and what would do (2.0/refusal-audit's B1, B3: "exhausted" read as stuck
@@ -3655,7 +3655,7 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
   // refused at 11.1× (error and scale both going as rtol); currentAtol 3e-6 A/m² held it at 1.46×:
   // 2.0/refusal-audit's C2)
   const stuck = runs.length > 1 && !(p.ratio < 0.7 * promise.ratio);
-  const carried = stuck ? `; the reruns didn't bring it down, so it is no error of this call's steps but what came in with the state, judged here against a smaller current's scale (${p.carriedIn.toPrecision(3)}× its scale at the call's start, before any jump there): a currentAtol of about ${(Math.abs(p.error) / 2).toPrecision(2)} A/m² holds it, or the calls before at a tighter rtol`
+  const carried = stuck ? `; the reruns didn't bring it down, so it is no error of this call's steps but what came in with the state, judged here against a smaller current's scale (${p.carriedIn.toPrecision(3)}× its scale at the call's start, before any jump there): a numerics.currentAtol of about ${(Math.abs(p.error) / 2).toPrecision(2)} A/m² holds it, or the calls before at a tighter rtol`
     : p.carriedIn > 0.3 ? `; ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${CARRIED_REMEDY}` : '';
   return {
     ok: false, diagnostics: d,

@@ -839,7 +839,8 @@ of water from the air above it) is `{ equation: 'Air = O2', fixed: { Air: muSat 
 whose rate is $`k_f (1 - c/c_{sat})`$, linear in $`c`$ and still zero at $`A = 0`$. A photon
 reservoir, `{ equation: 'photon = e- + h+', fixed: { photon: units.eV(3) }, kf: { Si: 0.1 } }`,
 generates at `kf` (mol/(m³·s)) while its $`\mu`$ sits well above the gap, and reversibly: for
-light as a set rate, use `light`.
+light as a set rate, use `light`. A steady solve reaches either at one sun the same way, ramping
+the rate up from the dark device's ([numerics](numerics.md)).
 
 Each result reports `bulkReactions[k]`: `{ path, equation, rate, total, regions }`, the net
 forward rate at every node (mol/(m³·s)), its total through the cross-section (mol/(m²·s)), and the
@@ -963,7 +964,11 @@ bath's own material in that case, using its whole listed composition, including 
 from the end. Otherwise it is evaluated in the end material with its grade at the contact.
 A species omitted from `c` contributes zero to the bath's occupancy or ionic strength.
 
-**`phi`**, required whenever any species connects at the contact:
+**`phi`**, required whenever any species connects at the contact (but in a device that holds no
+charge anywhere: its species all neutral, no fixed charge, and no φ law but `'uncharged'` written at
+a contact or face. Its φ then decouples whatever its ε, Laplace's equation with zero field at both
+ends setting it only to a constant nothing reads: it isn't solved for, and `r.phi` reads `NaN`, as in
+a strictly neutral material of neutral species):
 - `'bulk'`: the end node is plain bulk, locally neutral, with no double layer at the contact
   (ohmic contacts, baths). The outside takes whatever surface charge that needs. Beside a
   material of $`\varepsilon > 0`$ this holds the end neutral in place of its Gauss law, which is

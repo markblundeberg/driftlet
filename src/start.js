@@ -739,10 +739,14 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
       for (const st of own) a += storeAmount(st);
       return total - a;
     };
-    // total − amount(η) decreases in η; guess the first store's own inverse
+    // total − amount(η) decreases in η; guess the first store's own inverse, where it has one (a
+    // model of several species has none: statStore's inverse is NaN there, and from a NaN guess every
+    // probe was NaN, so a sealed KCl under Debye–Hückel refused its cold start, "no level of its
+    // stretch holds its starting amount", where f changes sign between η = −1 and 0: the oracle's F4)
     f(0);
     const first = own[0], rest = affine(first.inputs[0], u, uLo, Vhat, acc);
-    const level = bisect(f, first.law.inverse ? first.law.inverse(first.params, first.seed) - rest : 0);
+    const inverse = first.law.inverse ? first.law.inverse(first.params, first.seed) - rest : NaN;
+    const level = bisect(f, Number.isFinite(inverse) ? inverse : 0);
     if (!Number.isFinite(level) && chain) continue;
     if (!Number.isFinite(level)) {
       // (a sealed ion inside a statistics model whose composition reads its partners too: at the start's

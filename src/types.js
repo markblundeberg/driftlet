@@ -324,7 +324,7 @@
 
 /**
  * The solver's numbers: the work the call did, its Newton iterations and factorizations summed over
- * every run (a solve's warm attempt, cold retries, drive ramp, light or charge homotopy stages and
+ * every run (a solve's warm attempt, cold retries, drive ramp, light or charge homotopy stages, a voltage march's steps and
  * refinement, runs counting them; an advance's over its steps), advance's accepted and rejected steps,
  * a budget's account; the rest by name, unknown here.
  * @typedef {{ iterations?: number, accepted?: number, rejected?: number, factorizations?: number, runs?: number,

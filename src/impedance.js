@@ -717,7 +717,7 @@ function impedanceRun(model, state, options = {}) {
     try {
       op = factorPencil(() => plan.bind({ J: coefJ, M: coefM, laws: lawCoef, a: 1, b: w === 0 ? sr : bWeight }), factorOptions);
     } catch (error) {
-      point.reason = `the pencil at ${at} is refused: ${error.message}`;
+      point.reason = `the pencil at ${at} is refused: ${error.message}${behindR(model, kinds, driven, error.message)}`;
       continue;
     }
     let worst = null, why = null, readAt = null, worstRes = 0, worstSpread = 0;
@@ -907,4 +907,19 @@ function impedanceRun(model, state, options = {}) {
   if (Z) out.Z = Z;
   if (rateRe) out.s = { re: rateRe, im: omega };
   return out;
+}
+
+// A pencil refused singular beside a terminal behind a resistance, not one driven: at low ω the region
+// its contact holds moves with its V, joined to the rest by the resistance and the displacement alone,
+// and eliminating toward it is a large conductance less itself (the oracle's F9, 2.0/oracle-fixes-b: a
+// Pt | SiO₂ | Ge MOS capacitor read at its gate with the Ge's contact behind 10 Ω·m², refused at 0.01 to
+// 100 Hz, 22 digits lost, where 1.26 read 10 − 3388i). The route that works, said: that terminal held
+// at its voltage measures the device alone, and the resistance adds in series (exact for two
+// terminals; with more, Y's Schur complement over them). '' where it doesn't apply.
+function behindR(model, kinds, driven, message) {
+  if (!/singular/.test(message)) return '';
+  const names = model.terminals.filter((_, t) => kinds[t] === 'R' && !driven.includes(t)).map((t) => t.name);
+  if (!names.length) return '';
+  const [a] = names;
+  return `. Beside ${names.map((x) => `'${x}'`).join(', ')}, behind a resistance: at low ω the region its contact holds moves with its V, joined to the rest by that resistance and the displacement alone, which this pencil can lose to rounding. Held at its voltage instead, the device is measured alone and the resistance adds in series, Z + R for two terminals (dev.impedance({ from: dev.solve({ from: r, V: { ${a}: r.terminals.${a}.V }, R: { ${a}: 0 } }), … }))`;
 }

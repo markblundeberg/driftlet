@@ -607,7 +607,9 @@ Boltzmann's c at a level is 8.5% above Fermi–Dirac's, and at 5 N_c a junction'
 off. adsorption.js's Frumkin coverage (a host's lattice too) is the regular solution, one solver.
 A face's analytic diffuse layer is Gouy–Chapman's isotherm, of ideal ions, so beside ions under a
 model it is refused at compile by name (definition.js layerIsIdeal); a layer resolved in cells
-(ε > 0) takes the model like any node. A material that is strictly neutral and holds only neutral species is φ-free: it has no φ̂, its
+(ε > 0) takes the model like any node. A material that is strictly neutral and holds only neutral species is φ-free (and so is
+every material of a device that holds no charge anywhere, whatever its ε: definition.js uncharged; its ε then reads 0,
+the ε = 0 twin's model to the bit, and describe() says φ decouples): it has no φ̂, its
 contacts take no φ law, and a face between two such materials ties no φ: it is its links alone, and
 takes no alignment (before, refused as "a pinned face beside a strictly neutral side", two gases
 couldn't be joined). A pinned face beside an ε = 0 side holding charged species stays refused: its

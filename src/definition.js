@@ -1582,6 +1582,19 @@ function rateLink(link, lpath, sname, z, isTerminal, mat, i) {
  * Validate a 1.x definition against the slice and normalise it.
  * @param {object} def a plain 1.x device definition
  */
+// No charge anywhere in the definition (normalize's φ-free device, above its faces): every species
+// neutral, no region's fixed charge, no face writing more than its links and reactions, no contact a φ
+// law but 'neutral' (2.0's 'uncharged') or none, no port a capacitance.
+function uncharged(def, species, materials) {
+  if (!species.every((sp) => sp.z === 0) || materials.some((m) => m.conductor)) return false;
+  if (def.regions.some((reg) => reg.fixedCharge !== undefined && reg.fixedCharge !== 0)) return false;
+  const faces = def.interfaces === undefined ? [] : Object.values(def.interfaces);
+  if (faces.some((d) => isObject(d) && Object.keys(d).some((k) => k !== 'species' && k !== 'reactions'))) return false;
+  const lawOf = (c) => (typeof c?.phi === 'string' ? c.phi : c?.phi?.type);
+  if (['left', 'right'].some((side) => { const c = def.contacts?.[side]; return c !== undefined && ((c.phi !== undefined && lawOf(c) !== 'neutral') || c.zeroCharge !== undefined); })) return false;
+  return !(def.ports ?? []).some((p) => p?.capacitance !== undefined);
+}
+
 export function normalize(def) {
   need(isObject(def), 'device: the definition must be an object');
   fields(def, 'device', ['T', 'species', 'materials', 'regions', 'interfaces', 'bulkReactions', 'contacts', 'grid', 'ports', 'geometry', 'light'], []);
@@ -1817,6 +1830,18 @@ export function normalize(def) {
   const inside = (x) => x > 0 && x < grid.length;
   need(grid.area.every((a, g) => a > 0 || g === 0 || g === grid.nNodes - 1) && (geometry.type !== 'profile' || geometry.values.every((a, k) => a > 0 || !inside(geometry.x[k]))),
     'geometry: the cross-section vanishes inside the device; only an end may have A = 0');
+
+  // A device that holds no charge anywhere (its species all neutral, no fixed charge, nothing that
+  // writes a φ law but 'uncharged'/none at a contact or face) has no φ to solve for, whatever its ε:
+  // Laplace's equation with zero field at both ends sets φ only to a constant nothing reads. Every
+  // material is then φ-free, as a strictly neutral one of neutral species is (ε taken as 0: the ε = 0
+  // twin, to the bit), and the result's φ is NaN. (Before, the oracle's F7: Fick's law through a film
+  // at ε_r 10 was refused, "the electrostatic potential floats", true and beside the point.) A device
+  // that writes a φ law (a pinned contact, a face's dipole, a port's capacitance) keeps its φ.
+  if (uncharged(def, species, materials)) {
+    materials.forEach((mat, m) => { if (!mat.conductor && !mat.phiFree) materials[m] = { ...mat, epsr: 0, phiFree: true, ...(mat.epsr > 0 && { decoupled: mat.epsr }) }; });
+    regions.forEach((reg) => { reg.gradeEpsr = null; });
+  }
 
   // --- faces: an array by position, or an object keyed by the two regions' names ('A|B', read
   // left to right)

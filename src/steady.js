@@ -94,8 +94,8 @@
 // to λ = 1, its step doubling on a pass and halving on a refusal down to 1e-3. The last stage is
 // the device's own model, its constants restored exactly and every check applying
 // (diagnostics.homotopy: its stages); refused, the reason adds where it stalled. Before it, where
-// the model has light, a homotopy in the light (lightHomotopy): every light's rate scaled from 1e-30
-// up to its own, solveSteady (the charge homotopy its fallback) at the dimmest, then Newton warm from
+// the model has light, a homotopy in the light (lightHomotopy): every light's rate (and every bulk
+// reaction's that a fixed participant alone feeds, a photon reservoir's) scaled from 1e-30 up to its own, solveSteady (the charge homotopy its fallback) at the dimmest, then Newton warm from
 // each stage (diagnostics.light: its stages and the last scale reached).
 // After this policy certifies the requested drive, a result whose finish doesn't bound its state
 // is refined (bounded()): Newton again from the certified state, on island rows wherever it has
@@ -112,7 +112,7 @@
 import { leastOfMost, ranDown, rampDepletion } from './depletion.js';
 import { told, namedError, speciesLabel } from './names.js';
 import { optionsProblem } from './options.js';
-import { atCall } from './carry.js';
+import { atCall, variant } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { evaluate, workspace, EVALUATED, affine, forgetEvaluations, rememberEvaluation, inputConstantsChanged } from './assemble.js';
@@ -1400,12 +1400,17 @@ function policy(model, state, controls, options) {
   if (!result.ok && options.identities !== false && result.diagnostics.rampStalled === undefined) {
     const g = lightHomotopy(model, state, controls, options);
     if (g?.ok) result = g;
-    else if (g) result = { ...result, reason: `${result.reason}; and the light ramped up from ${LIGHT_FROM} of its own: ${g.reason}`, diagnostics: { ...result.diagnostics, light: g.diagnostics.light } };
+    else if (g) result = { ...result, reason: `${result.reason}; and ${g.what} ramped up from ${LIGHT_FROM} of its own: ${g.reason}`, diagnostics: { ...result.diagnostics, light: g.diagnostics.light } };
   }
   if (!result.ok && options.identities !== false && result.diagnostics.rampStalled === undefined) {
     const h = chargeHomotopy(model, state, controls, options);
     if (h?.ok) result = h;
     else if (h) result = { ...result, reason: `${result.reason}; and a homotopy in the faces' zero-charge offsets: ${h.reason}`, diagnostics: { ...result.diagnostics, homotopy: h.diagnostics.homotopy } };
+  }
+  if (!result.ok && options.identities !== false && result.diagnostics.rampStalled === undefined) {
+    const m = voltageMarch(model, state, controls, options);
+    if (m?.ok) result = m;
+    else if (m) result = { ...result, reason: `${result.reason}; and ${m.reason}` };
   }
   if (!result.ok) result = { ...result, reason: `${result.reason}${atSource(model, controls)}` };
   const out = options.identities === false ? result : bounded(model, result, controls, options);
@@ -1413,6 +1418,90 @@ function policy(model, state, controls, options) {
   const why = out.ok && admissible(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
   if (why) return { ok: false, reason: why, diagnostics: out.diagnostics };
   return { ...out, warnings: steadyWarnings(model, out, { cold: !state, controls }) };
+}
+
+// A march in the voltage, where the policy above refused a terminal held at a current (1.x's
+// floating continuation): the same device with that terminal held at a voltage instead (its drive
+// variant, carry.js), solved where every held terminal rests (the first held voltage), then stepped
+// 2 V_T at a time toward the held current (halved where Newton fails, to V_T/64; at most 120 steps,
+// 240 V_T) until its current crosses it, and Newton at the held current from the step that crossed
+// (then the one before). Where the held current's border is singular at the rest the policy starts
+// from, a junction's conductance there below the rows' rounding, this starts where it is resolved:
+// the oracle's F6, a Si p/n diode at 150 K, J_s ~ 3e-27 A/m² (its conductance at rest ~1e-25 S/m²
+// against row terms ~1e9), refused cold at +10 A/m² where a start from 0.9 V gave 1.26's V to every
+// digit; now the march crosses at 0.80 V, 31 steps, and Newton lands on the same digits.
+// At a held current of 0 where that rest is an equilibrium (every species channel at zero affinity,
+// none driven: no light, pump or flow), it is the answer: an equilibrium carries no current, so the
+// terminal's V is the others' by thermodynamics, which the held-current rows can't resolve there (any
+// V within ~0.6 V passes them to rounding at 150 K). Only one terminal held at a current, beside one
+// held at a voltage, and one a steady current can pass (facts.js forcedCurrent: a plate's V is its
+// charge's, not a rest's). null where it doesn't apply; else the result, or a reason saying how far
+// it got.
+const MARCH_STEPS = 120, MARCH_RUNS = 200;
+function voltageMarch(model, state, controls, options) {
+  const kinds = model.drive().terminalKinds, held = kinds.flatMap((k, j) => (k === 'I' ? [j] : []));
+  const v0 = kinds.findIndex((k) => k === 'V');
+  if (held.length !== 1 || v0 < 0) return null;
+  // (the controls in full, every terminal named: the drive sample's)
+  const full = model.controlsOf(model.driveSample(controls)), t = held[0], name = model.terminals[t].name, target = full.I[name];
+  if (!Number.isFinite(target) || forcedCurrent(model.layout, model.facts, kinds.map((k) => (k === 'I' ? 'I' : 'V')), t)) return null;
+  const Vm = variant(model, { [name]: 'V' });
+  const at = (V) => { const { [name]: _, ...I } = full.I; return { ...full, V: { ...full.V, [name]: V }, ...(Object.keys(I).length ? { I } : { I: undefined }) }; };
+  const strip = (c) => { const { I, ...rest } = c; return I ? c : rest; };
+  const V0 = full.V[model.terminals[v0].name];
+  // (the state's held amounts carried over, where one was given: carry.js's V ← I switch)
+  const from = state ? atCall(model, state, strip(at(V0)), null) : null;
+  let r = solveSteady(Vm, from?.state ?? null, strip(at(V0)), options);
+  if (!r.ok) return null;
+  const current = (st) => {
+    const ws = evaluate(Vm, st.u, st.uLo, st.driveSample, workspace(Vm));
+    let I = 0;
+    for (const rb of Vm.layout.readbacks) if (rb.kind === 'supply' && rb.terminal === t && rb.gauge) I += FARADAY * rb.gauge * ws.R[rb.index - Vm.layout.n];
+    return I;
+  };
+  const back = (st) => atCall(Vm, st, full, null);
+  const I0 = current(r.state);
+  if (target === 0 && atRest(Vm, r.state)) {
+    const a = back(r.state);
+    if (a.reason) return null;
+    return { ...r, state: a.state, diagnostics: { ...r.diagnostics, equilibrium: { terminal: name, V: V0 } } };
+  }
+  if (target === I0) return null;
+  const sign = Math.sign(target - I0);
+  let V = V0, I = I0, prev = null, step = 2, steps = 0, runs = 0;
+  while (steps < MARCH_STEPS && runs < MARCH_RUNS) {
+    const next = V + sign * step * model.VT;
+    const n = runNewton(Vm, r.state, strip(at(next)), options);
+    runs++;
+    if (!n.ok) {
+      step /= 2;
+      if (step < 1 / 64) return { ok: false, reason: `a march in ${name}'s voltage, held there instead, stalled at ${V.toPrecision(4)} V (${I.toExponential(3)} A/m² there): ${n.reason}` };
+      continue;
+    }
+    // (no test that the current grows each step: near the rest it is rounding, 1e-26 A/m² up and
+    // down at 150 K; the cap bounds a march that never crosses)
+    prev = r; r = n; V = next; I = current(n.state); steps++; step = Math.min(2, step * 2);
+    if ((I - target) * sign < 0) continue;
+    for (const s of [r, prev]) {
+      const a = back(s.state);
+      if (a.reason) continue;
+      const landed = runNewton(model, a.state, controls, options);
+      if (landed.ok) return { ...landed, diagnostics: { ...landed.diagnostics, march: { terminal: name, steps, runs, crossed: V } } };
+    }
+    return { ok: false, reason: `a march in ${name}'s voltage, held there instead, crossed the held ${target} A/m² at ${V.toPrecision(4)} V, and Newton at the held current from there refused` };
+  }
+  return { ok: false, reason: `a march in ${name}'s voltage, held there instead, reached ${V.toPrecision(4)} V (${I.toExponential(3)} A/m²) in ${steps} steps without crossing the held ${target} A/m²` };
+}
+// every species channel at zero affinity (to 1e-9 RT) and none driven: an equilibrium
+function atRest(model, st) {
+  const acc = new Float64Array(2);
+  for (const c of model.layout.channels) {
+    if (c.work) return false;
+    if (c.carries !== 'species' || !c.law || !c.affinity || !c.inputs?.length) continue;
+    const k = c.affinity.input < 0 ? c.inputs.length + c.affinity.input : c.affinity.input;
+    if (!(Math.abs(affine(c.inputs[k], st.u, st.uLo, st.driveSample, acc)) <= 1e-9)) return false;
+  }
+  return true;
 }
 
 // A refusal behind a resistance at a terminal no steady current can pass (facts.js forcedCurrent): its
@@ -1616,11 +1705,18 @@ function foldHint(trail, name, model, state) {
 // dark in 10 iterations, a tenth of its light in 31, a half or all of it stalled at the junction, its
 // open circuit converging under Node 22's draws and stalling under 24's, an ulp away). The last stage
 // runs on the lights' own rates, restored exactly, so every check is the true model's. null where the
-// model has no light; else the result, diagnostics.light { stages, scale } (the last scale reached).
+// model has no light; else the result, diagnostics.light { stages, scale } (the last scale reached),
+// and what (the words its refusal names it by). A bulk reaction fed by a fixed participant alone
+// (features.js generation: photon = e⁻ + h⁺ from a photon reservoir at 3 eV, device.md's spelling of a
+// lamp) is a light too, its rate linear in its prefactor, as 1.x's generation ramp took it: without
+// it the oracle's n⁺/p silicon cell at G = 20 mol/(m³·s) stalled at the junction where the same rate
+// as light solved (192.6231 A/m² both, now).
 const LIGHT_FROM = 1e-30;
 function lightHomotopy(model, state, controls, options) {
-  const lit = model.layout.channels.filter((c) => c.work?.by === 'light' && c.law && c.params.length === 1);
+  const lit = model.layout.channels.filter((c) => (c.work?.by === 'light' && c.law && c.params.length === 1) || c.generation);
   if (!lit.length) return null;
+  const lamps = lit.some((c) => c.work?.by === 'light'), fed = lit.some((c) => c.generation);
+  const what = `${lamps ? 'the light' : ''}${lamps && fed ? ' and ' : ''}${fed ? 'every reaction a fixed participant alone feeds' : ''}`;
   const rates = lit.map((c) => c.params[0]);
   const set = (s) => { forgetEvaluations(model); lit.forEach((c, k) => { c.params[0] = s === 1 ? rates[k] : s * rates[k]; }); };
   let stages = 0, scale = LIGHT_FROM;
@@ -1631,7 +1727,7 @@ function lightHomotopy(model, state, controls, options) {
       const h = chargeHomotopy(model, state, controls, options);
       if (h?.ok) at = h;
     }
-    if (!at.ok) return { ok: false, reason: `at ${LIGHT_FROM} of it: ${at.reason}`, diagnostics: { light: { stages, scale: 0 } } };
+    if (!at.ok) return { ok: false, what, reason: `at ${LIGHT_FROM} of it: ${at.reason}`, diagnostics: { light: { stages, scale: 0 } } };
     let factor = 100;
     while (scale < 1) {
       const next = Math.min(1, scale * factor);
@@ -1640,7 +1736,7 @@ function lightHomotopy(model, state, controls, options) {
       stages++;
       if (r.ok) { at = r; scale = next; factor = Math.min(100, factor * factor); continue; }
       factor = Math.sqrt(factor);
-      if (factor < 1.5) return { ok: false, reason: `stalled past ${scale.toPrecision(3)} of it: ${r.reason}`, diagnostics: { light: { stages, scale } } };
+      if (factor < 1.5) return { ok: false, what, reason: `stalled past ${scale.toPrecision(3)} of it: ${r.reason}`, diagnostics: { light: { stages, scale } } };
     }
     return { ...at, diagnostics: { ...at.diagnostics, light: { stages, scale } } };
   } finally {
