@@ -63,6 +63,14 @@ export function selfcheck(dir) {
           }
         }
         if (hints?.transient) {
+          // the adapter's own book of what the device conserves at its drive (checks.amounts: each
+          // { label, amount, closed, reference }, the reference the call's start), where its version
+          // reads one out in place of 1.x's per-stretch ledger
+          for (const { label, amount, closed, reference } of hints.amounts ?? []) {
+            if (!closed || !Number.isFinite(reference)) continue;
+            const scale = Math.max(Math.abs(amount), Math.abs(reference), 1e-300);
+            test('closed amount', `${path}.amounts.${label}`, Math.abs(amount - reference) / scale, 1e-6, { amount, reference });
+          }
           for (const [k, stretch] of (state.conservation ?? []).entries()) {
             if (stretch.connected || stretch.reactive) continue;
             const { species, regions, amount, reference, intake } = stretch;
