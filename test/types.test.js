@@ -1,6 +1,7 @@
 // The declarations (src/types.js and the JSDoc on the public face, emitted by `npm run types`) held
 // to the code. Users are agents that read declarations, so a type that lies is worse than none: this
-// emits them as `npm run types` does, compiles test/types/usage.js against them under tsc --strict
+// emits them as `npm run types` does (pruned to what the exports reach, as they ship), compiles
+// test/types/usage.js against them under tsc --strict
 // (the declarations themselves checked too, skipLibCheck off), then runs usage() on the real modules,
 // where every key a result carries must be declared and every key declared required must be there
 // (usage.js says how). And usage() reads every export of 'driftlet', 'driftlet/kit' and
@@ -25,11 +26,12 @@ import * as worker from '../src/worker.js';
 import { nodeWorker } from './worker-fixtures.js';
 import { DEFINITION_KEYS } from '../src/api-definition.js';
 import { usage, definitionKeys, optionKeys, variants, workerUsage } from './types/usage.js';
+import { prune } from '../tools/prune-types.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 // (the types script's own tsc arguments, its output redirected)
-const emitArgs = (out) => pkg.scripts.types.split(' tsc ')[1].trim().split(/\s+/).map((a) => (a === 'types' ? out : a));
+const emitArgs = (out) => pkg.scripts.types.split(' tsc ')[1].split(' && ')[0].trim().split(/\s+/).map((a) => (a === 'types' ? out : a));
 const tsc = (args, cwd) => spawnSync('npx', ['-y', '-p', 'typescript@5', 'tsc', ...args], { cwd, encoding: 'utf8', timeout: 300e3 });
 
 test('the declarations compile a typed use of every verb\'s result and every kit helper under tsc --strict', (t) => {
@@ -42,6 +44,11 @@ test('the declarations compile a typed use of every verb\'s result and every kit
   try {
     const out = tsc(emitArgs(join(dir, 'decl')), root);
     assert.equal(out.status, 0, `npm run types failed:\n${out.stdout}${out.stderr}`);
+    // (as the types script does: only what the exports reach ships, so the use below compiles against that)
+    assert.ok(pkg.scripts.types.endsWith('&& node tools/prune-types.js'), 'the types script prunes what the exports don\'t reach');
+    const { kept, removed } = prune(join(dir, 'decl'));
+    for (const internal of ['steady.d.ts', 'advance.d.ts', 'carry.d.ts']) assert.ok(removed.includes(internal), `${internal} would ship`);
+    assert.ok(kept.includes('types.d.ts') && kept.length < 40, `kept ${kept.length}: ${kept.join(', ')}`);
     // (outside the repo, so 'driftlet' can't resolve to the package itself)
     copyFileSync(join(root, 'test/types/usage.js'), join(dir, 'usage.js'));
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ type: 'module' }));

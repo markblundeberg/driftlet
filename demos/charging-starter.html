@@ -71,7 +71,8 @@ const { 'Na+': na, 'Cl-': cl } = water.materials.water.species;
 const tau = (debye * L) / ((na.D + cl.D) / 2); // the RC time, λL/D̄: the bulk's resistance times the layer's capacitance (16 ns)
 // The bath's Cl⁻ level that puts the bulk's φ at 0 (the library's reference concentration is 1 M), so an
 // electrode at V = 0 is at rest, uncharged.
-const referenceV = -(cl.mu0 + RT * Math.log(c / 1000)) / FARADAY;
+const cRef = water.species.find((s) =&gt; s.name === 'Cl-').cRef; // mol/m³
+const referenceV = -(cl.mu0 + RT * Math.log(c / cRef)) / FARADAY;
 const device = compile({
   T,
   library: [water],
@@ -153,7 +154,8 @@ const { 'Na+': na, 'Cl-': cl } = water.materials.water.species;
 const tau = (debye * L) / ((na.D + cl.D) / 2); // the RC time, λL/D̄: the bulk's resistance times the layer's capacitance (16 ns)
 // The bath's Cl⁻ level that puts the bulk's φ at 0 (the library's reference concentration is 1 M), so an
 // electrode at V = 0 is at rest, uncharged.
-const referenceV = -(cl.mu0 + RT * Math.log(c / 1000)) / FARADAY;
+const cRef = water.species.find((s) => s.name === 'Cl-').cRef; // mol/m³
+const referenceV = -(cl.mu0 + RT * Math.log(c / cRef)) / FARADAY;
 const device = compile({
   T,
   library: [water],
