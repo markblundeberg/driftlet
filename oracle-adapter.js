@@ -45,12 +45,14 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) &&
 const isWave = (v) => isObj(v) && Array.isArray(v.t) && Array.isArray(v.values);
 const json = (v) => JSON.stringify(v, (k, x) => (ArrayBuffer.isView(x) ? Array.from(x) : x));
 const same = (a, b) => json(a) === json(b);
+// a key set as the object's own ('__proto__', a species' name in 1.x's tests, would set the prototype)
+const put = (o, k, v) => (k === '__proto__' ? Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true }) : (o[k] = v));
 function copy(v) {
   if (Array.isArray(v)) return v.map(copy);
   if (ArrayBuffer.isView(v)) return v.slice();
   if (!isObj(v)) return v;
   const out = {};
-  for (const [k, x] of Object.entries(v)) out[k] = copy(x);
+  for (const [k, x] of Object.entries(v)) put(out, k, copy(x));
   if (v[WHOLE]) Object.defineProperty(out, WHOLE, { value: true });
   return out;
 }
@@ -59,7 +61,7 @@ function copy(v) {
 function merge(base, patch) {
   if (!isObj(base) || !isObj(patch)) return patch;
   const out = { ...base };
-  for (const [k, v] of Object.entries(patch)) out[k] = isObj(v) && Object.hasOwn(base, k) && isObj(base[k]) && !v[WHOLE] ? merge(base[k], v) : v;
+  for (const [k, v] of Object.entries(patch)) put(out, k, isObj(v) && Object.hasOwn(base, k) && isObj(base[k]) && !v[WHOLE] ? merge(base[k], v) : v);
   return out;
 }
 const keepWhole = (from, to) => (from[WHOLE] ? Object.defineProperty(to, WHOLE, { value: true }) : to);

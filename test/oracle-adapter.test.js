@@ -253,3 +253,10 @@ test("a terminal switched to a held current, then a hardware set: the switch is 
   assert.deepEqual(ofAdapter(r), levels(s));
   assert.equal(r.data.state.terminals.left.current, 0);
 });
+
+test("a name like Object.prototype's own (a species '__proto__') stays an own key through the translation and a set", () => {
+  const def1 = { T: 298.15, species: [{ name: '__proto__', z: 0 }], materials: JSON.parse('{"m":{"epsr":0,"species":{"__proto__":{"D":1e-9,"mu0":0,"cRef":1}}}}'), regions: [{ material: 'm', length: 1e-6, c0: JSON.parse('{"__proto__":1}') }], contacts: {} };
+  const { def2 } = to2(def1);
+  assert.ok(Object.hasOwn(def2.materials.m.species, '__proto__') && Object.getPrototypeOf(def2.materials.m.species) === Object.prototype);
+  assert.ok(Object.hasOwn(def2.regions[0].c0, '__proto__'));
+});
