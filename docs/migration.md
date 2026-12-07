@@ -295,7 +295,7 @@ stores. The charge a terminal *passed* during a run, 1.x's `trace.charge`, is
 **An insertion host's port voltage.** 2.0 writes a host as a conductor's `inserted` neutral Li⁰
 on a Frumkin lattice, and its port's voltage against the collector is +μ_Li/F, opposite in sign to
 an OCV against Li/Li⁺; 1.x's template read `terminals.wire.V > 3.9` as an OCV (ROADMAP.md, "src
-hosts", and docs/internals.md, "Insertion hosts on the slice").
+hosts", and docs/internals.md, "Insertion hosts").
 
 **An insertion host's diffusion.** 1.x's host was an ion and its carrier, each at a constant `D`,
 so its chemical diffusivity was $`D\,(1/(1-x) - 2x\Omega/RT)`$ on a regular solution, growing without

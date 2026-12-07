@@ -592,7 +592,7 @@ rows marked **2.x**, and in the entries below.
   share of the interaction g of its own (here g enters Butler–Volmer's α split of the affinity, the
   vacancy alone the transition state's). The port's voltage
   against the collector is +μ_Li/F, the opposite sign to an OCV against Li/Li⁺ (docs/internals.md
-  "Insertion hosts on the slice" says how to read it).
+  "Insertion hosts" says how to read it).
 - **src hosts: more of them.** Built: one inserted neutral species on a Frumkin lattice, met
   through a port's reaction (test/host.test.js), on Frumkin's isotherm or a measured OCV table,
   `ocv: { x, E, muRef, z }` (src/ocv.js, 1.x's interpolant and its exact monotonicity check: a Frumkin

@@ -228,7 +228,7 @@ console.log(`profile ${to(worst)}, flux ${to(Math.abs(r.terminals.left.supply.X 
 A flow's channel is driven (the pump does its work), and its rate times its affinity is split
 exactly, for the fitted profile, into the pump's power and a dissipation that is never negative,
 which the probes check at random states (internals, [flow and
-mixing](internals.md#flow-and-mixing-on-the-slice)). **Eddy mixing** is a coupled group per segment,
+mixing](internals.md#flow-and-mixing)). **Eddy mixing** is a coupled group per segment,
 $`N_i = -(D_{\mathrm{mix}}/h)\sum_j P_{ij}\,\Delta\eta_j`$ with
 $`P = C - (Cz)(Cz)^\mathsf{T}/(z^\mathsf{T}Cz)`$, $`C`$ the diagonal of each species' logarithmic-mean
 concentration over the segment: it carries no current ($`z^\mathsf{T}P = 0`$), is zero at level
@@ -287,7 +287,7 @@ storage derivative $`M = \partial S/\partial x`$.
 
 A face is a stack: $`k`$ planes, each with a fixed charge, and $`k + 1`$ gaps between the left edge,
 the planes and the right edge, each gap with a dipole and optionally a capacitance (internals,
-[faces](internals.md#faces-on-the-slice)). The common cases:
+[faces](internals.md#faces)). The common cases:
 
 - **Pinned** (between two materials): one uncharged plane and thin gaps, so $`\phi`$ steps by the
   summed dipole. A species present on both sides crosses by its link, continuity of its $`\bar\mu`$ by
@@ -468,7 +468,7 @@ one that went on to converge was 28: src/steady.js).
 ### Reaching it
 
 `solve()` tries, in turn (src/steady.js, src/start.js; internals, [steady
-solve](internals.md#steady-solve-on-the-slice)):
+solve](internals.md#steady-solve)):
 
 1. **Newton from the state given**, where there is one.
 2. **The cold start**: a first state from the facts alone, in tiers. Held levels spread along each
@@ -697,7 +697,7 @@ evaluates the same response at complex Laplace rates.
 
 `stability()` freezes the drives at a certified steady state and asks for the modes of the pencil
 $`-Jv = \lambda Mv`$, with each conserved amount's row and the island transformation as above
-(src/stability.js; internals, [linear stability](internals.md#linear-stability-on-the-slice)). The
+(src/stability.js; internals, [linear stability](internals.md#linear-stability)). The
 modes come from shift-invert Arnoldi on the storage action $`M(J + sM)^{-1}`$, by default at DC and
 at two shifts from the continuity rows' rate scales, each candidate verified on the pencil from both sides with an
 error bar (iteration, entry round-off, and the state's own sensitivity at Newton's tolerance). A
@@ -728,7 +728,7 @@ certified by Newton at its drive and marked by `stability()`.
 
 A state belongs to the device that made it. `regrid()` and `edit()` compile new devices from the
 model's own copy of its definition; `carry()` maps a state across by what each value means rather
-than by slot (src/carry.js; internals, [carry](internals.md#carry-regrid-and-edit-on-the-slice)):
+than by slot (src/carry.js; internals, [carry](internals.md#carry-regrid-and-edit)):
 unknowns at their place in their region, linearly between old nodes; every conserved stretch's
 amount summed back, its levels shifted together, with $`\hat\phi`$ at strictly neutral nodes by
 neutrality; then the step's own projection onto the algebraic rows, every box keeping its amount to
