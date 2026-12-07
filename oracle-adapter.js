@@ -683,6 +683,20 @@ function doSet(device, patch) {
   }
   let dev = device.dev, cur = device.cur;
   const warnings = [];
+  // 1.x switches a terminal's kind of drive (V ↔ I, or behind R) at the set, so a carry that follows
+  // carries a terminal of the new kind (a floating plate keeps its charge); 2.0 switches at a call, so
+  // a pending switch is applied first, at the same instant (advance by: 0, the state carried exactly)
+  device.drives = now.drives; // (the set's own drives too: 1.x applies them with the rebuild)
+  const kindOf = (d) => (d?.I !== undefined ? 'I' : d?.R !== undefined && d.R !== 0 ? 'R' : 'V');
+  const switched = Object.keys(device.drives).filter((n) => Object.keys(device.drives[n]).length && kindOf(plainDrive(device.drives[n], device.time)) !== kindOf(device.held[n]));
+  if (switched.length) {
+    const all = controlsFor(device, device.time), controls = {};
+    for (const [k, byName] of Object.entries(all)) for (const n of switched) if (byName[n] !== undefined) (controls[k] ??= {})[n] = byName[n];
+    const r = following(device, () => dev.advance({ from: cur, by: 0, ...controls }));
+    if (!r.ok) return failed(r, 'set: a switch of a drive\'s kind before the carry: ');
+    cur = r;
+    for (const n of switched) device.held[n] = plainDrive(device.drives[n], device.time);
+  }
   const regridded = !same(gridOf(hwWas), gridOf(hwNow));
   if (regridded) {
     const g = gridOf(hwNow), regions = Object.fromEntries(Object.entries(g.regions).filter(([, v]) => v !== undefined));

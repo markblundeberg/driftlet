@@ -230,3 +230,26 @@ test("1.x's step(0) and an advance to now change nothing, the pending drive incl
   assert.deepEqual(a.data.state.phi, s.data.state.phi);
   assert.equal(a.data.state.done, true);
 });
+
+test("a terminal switched to a held current, then a hardware set: the switch is made before the carry, as 1.x makes it at the set", () => {
+  // (corpus 003572: the adapter carried the plate as voltage-held, the switch pending. Made first, the
+  // page's route: switch, edit, carry, solve. 2.0's carry still re-derives a current-held plate's charge
+  // from the new device's kind (src/carry.js:560, oracle-public REPORT N4): V 1.738 V where the charge
+  // kept gives 0.869 V, 1.26's. This test holds the adapter to the page, not to 1.26.)
+  const def1 = {
+    T: 298.15, species: [{ name: 'X', z: 0 }], materials: { oxide: { epsr: 4, species: { X: { D: 1e-9, cRef: 1, mu0: 0 } } } },
+    regions: [{ material: 'oxide', length: 1e-8, c0: { X: 1 } }],
+    contacts: { left: { V: 1, zeroCharge: 0, phi: { type: 'capacitive', C: 0.01 } }, right: { V: 0, zeroCharge: 0, phi: 'pinned' } }, grid: { minCells: 8 },
+  };
+  const device = create(def1);
+  call(device, 'solve', []);
+  call(device, 'set', [{ contacts: { left: { I: 0 } } }]);
+  assert.equal(call(device, 'set', [{ contacts: { left: { phi: { C: 0.02 } } } }]).status, 'ok');
+  const r = call(device, 'solve', []);
+  const dev = compile({ ...def1, regions: [{ ...def1.regions[0], name: 'region0' }], contacts: { left: { V: 1, capacitance: { C: 0.01, zeroCharge: 0 } }, right: { V: 0, phi: { type: 'pinned', zeroCharge: 0 } } } });
+  const floated = dev.advance({ from: dev.solve(), by: 0, I: { left: 0 } });
+  const e = dev.edit({ 'contacts/left/capacitance': { C: 0.02, zeroCharge: 0 } });
+  const s = e.solve({ from: e.carry(floated) });
+  assert.deepEqual(ofAdapter(r), levels(s));
+  assert.equal(r.data.state.terminals.left.current, 0);
+});
