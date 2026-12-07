@@ -545,8 +545,11 @@ console.log(r.amounts[0].closed && Math.abs(r.amounts[0].amount / L - 1) < 1e-15
 ```
 
 **A start, and a jump.** A null start is projected onto the algebraic rows at fixed amounts (each
-region's `c0` its seeds), or, for a terminal held at a current with no `c0` written, starts from the
-device at rest. A jump in a held voltage projects the state onto the algebraic rows at the new
+region's `c0` its seeds), or, for a terminal held at a current or behind a resistance with no `c0`
+written, starts from the device at rest with that terminal open ($`I = 0`$). Either way a terminal
+behind R starts with the charge it rests with, at the V it rests at (one that stores nothing, its V
+set at once by its current, on its load line), so a plate charges through R from $`t = 0`$ on the
+RC curve (test2/behind-r.test.js). A jump in a held voltage projects the state onto the algebraic rows at the new
 drive, every independent amount kept (src2/step-start.js): the instantaneous response, its charge
 per terminal returned as an impulse. A terminal driven by a current or through a resistance keeps
 its stored charge across a jump (it passes no impulse). A conductor held by a contact moves rigidly

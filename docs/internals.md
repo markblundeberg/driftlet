@@ -199,10 +199,15 @@ Every driver takes the drives. advance keeps the terminal's storage across a jum
 held current passes no impulse. That storage includes another terminal's plate in its boxes, a
 port's window reaching the contact's end box: its ions carry the plate's countercharge (once let
 move, the cable's injecting contact passed a·C·(h/2)·ΔI·h/κ at a jump, and the spike came 1.8 µs
-early at h = 0.4 mm; test2/cable.test.js). A null start at a held current, where the definition writes a
-region's c0 (numbers or profiles: definition.js c0Given), is its seeds, projected with each terminal
-whose V is an unknown pinned at its V at rest (`start: 'seeds'`); where none is written, the device at
-rest: solve's state with that terminal open, from which the current steps on. Where nothing pumps
+early at h = 0.4 mm; test2/cable.test.js). A null start at a held current or behind R, where the definition
+writes a region's c0 (numbers or profiles: definition.js c0Given), is its seeds, projected with each
+terminal whose V is an unknown pinned at its V at rest with that terminal open (`start: 'seeds'`; one
+behind R that stores nothing, chargelessTerminal, at its steady state behind R, its load line, as its
+V is algebraic); where none is written, the device at rest: solve's state with that terminal open (a
+source's behind R solved on the variant holding it at I = 0, carried back), from which the drive
+steps on as a jump that keeps its charge. (Behind R the start had been the cold guess at the floating
+pass's V, or with a c0 pinned at the steady state behind R, the source for a plate: a gate's RC curve
+began at an arbitrary V; 2.0/refusals-e, test2/behind-r.test.js.) Where nothing pumps
 it that rest is the run-down device (an axon's, V_m −50 … −11 mV, Na⁺ 630 mol/m³ against the 50
 written), which device.md's gated port says: a written c0 that rest discarded was D2's finding 2. Impedance at a held current excites δ(I/F) and reads Z = δV/δI
 from the terminal's own unknown; behind R its Y is per volt of the source. Stability freezes the
@@ -743,9 +748,9 @@ function of x; each node's seed is its value at the node (1.x samples there), ch
 every node. `solve(model, null)` keeps a sealed stretch's seeds' total (a diffuse layer's excess,
 which no c0 seeds, counting 0, as in advance's projection: the layer forms from its edge's ions, so the
 inventory is c0's whichever start converged); `advance` from a null state
-projects onto each node's seed (at a held current too, numbers or a profile, each terminal whose V
-is an unknown pinned at its V at rest, `diagnostics.start: 'seeds'`; only a device with no c0
-written starts at rest there), and its cold start (`coldStart(…, { seeds: true })`) puts each
+projects onto each node's seed (at a held current or behind R too, numbers or a profile, each
+terminal whose V is an unknown pinned at its V at rest, `diagnostics.start: 'seeds'`; only a device
+with no c0 written starts at rest there), and its cold start (`coldStart(…, { seeds: true })`) puts each
 seeded neutral store at its seed by its law's inverse, so a start 12 decades below a held level no
 longer climbs an exponential's side in the projection's Newton; its local neutrality counts each
 seeded charged store at its seed where the box keeps another that follows φ̂ (not in a diffuse
