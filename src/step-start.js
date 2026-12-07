@@ -223,8 +223,13 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         // (its charge kept, the sum over its face nodes, on its first; each other face node's level
         // moved with the first's, their difference before kept)
         if (j !== island[0]) continue;
+        // (its charge's own scale beside |Q|: its capacity, Σ|∂Q/∂input| over its stores, the amount one RT of
+        // input moves, as a terminal's. A face's charge passes through 0, where |Q| is rounding: against it
+        // alone a MOS gate behind R (bench's mos 4, at rest near its zero charge) stalled at its level)
         const all = island.flatMap((k) => groups[k]), targets = Float64Array.from(all, (st) => before.ws.amount[st.index]);
-        Drows.push({ row, stores: all, targets, target: targets.reduce((total, a) => total + a, 0) });
+        let capacity = 0;
+        for (const st of all) for (let k = 0; k < st.inputs.length; k++) capacity += Math.abs(before.ws.slopes[st.offset + k]);
+        Drows.push({ row, stores: all, targets, target: targets.reduce((total, a) => total + a, 0), capacity });
         let lo = L.block[row], hi = lo;
         const span = (s) => { if (L.block[s] < 0) return; lo = Math.min(lo, L.block[s]); hi = Math.max(hi, L.block[s]); };
         for (const st of all) {
@@ -488,8 +493,8 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
       }
       // (a diffuse layer's surface excess may be negative, a depleted ion's: the inventory's
       // round-off scale is its stores' magnitudes)
-      for (const { row, stores, targets, target } of Drows) {
-        scale[row] = Math.abs(target);
+      for (const { row, stores, targets, target, capacity = 0 } of Drows) {
+        scale[row] = Math.abs(target) + capacity;
         for (let k = 0; k < stores.length; k++) {
           const amount = ws.amount[stores[k].index];
           F[row] += before ? increment[stores[k].index] : amount - targets[k];

@@ -720,7 +720,7 @@ function conservation(owner, r) {
     for (let k = 1; k < pts.length; k++) q += ((f(waveAt(wave.w, pts[k - 1], 'right')) + f(waveAt(wave.w, pts[k], 'left'))) / 2) * (pts[k] - pts[k - 1]);
     return q;
   };
-  let worst = null, skipped = 0;
+  let worst = null, moved = null, skipped = 0;
   drive.conserved.forEach((w, k) => {
     const pre = drive.prescribed[k] ?? [];
     if (pre.length && !planar) { skipped++; return; }
@@ -736,7 +736,12 @@ function conservation(owner, r) {
     if (!Number.isFinite(off)) worst = { what, rel: Infinity, a, b, change };
     // (a tie, every amount kept to the bit, names one a current moved: what the summary says it read against)
     else if (!worst || rel > worst.rel || (rel === worst.rel && pre.length > 0 && !worst.prescribed)) worst = { what, rel, a, b, change, prescribed: pre.length > 0 };
+    if (Number.isFinite(off) && pre.length > 0 && (!moved || rel > moved.rel)) moved = { what, rel, a, b, change, prescribed: true };
   });
+  // (every amount kept to round-off: name one a current moved, as a tie does, at the worst's rel. Kept to
+  // the bit alone, a salt's 2e-16 beside a plate's 0 named the salt, and a change in a jump's start that
+  // moved neither amount, 2.0/oracle-fixes-a, changed what the summary said)
+  if (worst && !worst.prescribed && worst.rel <= 8 * Number.EPSILON && moved && moved.rel <= 8 * Number.EPSILON) worst = { ...moved, rel: worst.rel };
   if (!worst) return { name: 'conservation', ok: null, summary: `${skipped} conserved amount${skipped > 1 ? 's' : ''} driven by a current through a cross-section that isn't planar: not checked` };
   const ok = worst.rel <= 1e-8;
   const n = drive.conserved.length - skipped;

@@ -91,7 +91,31 @@ test('a 0.64 mV step on an 83 nm slab at 0 V: its first step passes where it beg
   }
 });
 
-test('a held current on a redox cell whose first step reads worse shorter: the opening grows into a step that passes, held to its promise', () => {
+// mos 89 of the promise fuzzer (bench/families.js's MOS case 89 on promise.js's coarse grid, its first stair):
+// a 0.26 mV step from a held -0.1833 V, whose first step reads worse shorter. The opening tries 4× the longest
+// tried and passes at 9.9e-16 s, held to its promise against the same call at rtol/10 begun at 1e-12 s.
+// (echem 13 and echem 5 were this test's cases: a held current from a solve, each opening grown. Their first
+// step read worse shorter because the jump's start kept the metal's level behind its held current, so the
+// face's charge moved at once where a held current passes no impulse; since the start keeps that metal's
+// charge, 2.0/oracle-fixes-a, their first step passes where it begins, below.)
+test('a first step that reads worse shorter (mos 89): the opening grows into a step that passes, held to its promise', async () => {
+  const { families, rng, hash } = await import('../bench/families.js');
+  const { def, params: p } = families.mos(rng(hash('mos') + 89));
+  def.regions[1].grid = { hmin: p.tox / 3, hmax: p.tox / 2 };
+  def.grid = { hmin: 2e-9, hmax: p.L / 12, ratio: 1.6 };
+  const dev = compile(def), rtol = 1.8444651168096512e-4, start = dev.solve({ V: { right: -0.183319 } });
+  assert.ok(start.ok, start.reason);
+  const call = { from: start, to: 0.002194821428571429, V: { right: -0.18358 } };
+  const r = dev.advance({ ...call, rtol });
+  assert.ok(r.ok, r.reason);
+  assert.ok(r.diagnostics.opening?.grown, JSON.stringify(r.diagnostics.opening));
+  const ref = dev.advance({ ...call, rtol: rtol / 10, numerics: { initialStep: 1e-12, maxAttempts: 1e6 } });
+  assert.ok(ref.ok, ref.reason);
+  const { current: I, currentResolution: res } = r.terminals.right;
+  assert.ok(Math.abs(I - ref.terminals.right.current) <= rtol * Math.abs(I) + 1e-10 + res, `${I} against ${ref.terminals.right.current}`);
+});
+
+test('a held current on a redox cell from a solve (echem 13, echem 5): its first step passes where it begins, held to its promise', () => {
   const cases = [
     ['echem 13', echem13(), -0.00190246, 7.31512e-07, 5.84972e-07, 1.9242500551589417e-07],
     ['echem 5', echem5(), 0, 20.4915, 0.000903835, 2.7950805314656148e-06],
@@ -101,30 +125,23 @@ test('a held current on a redox cell whose first step reads worse shorter: the o
     assert.ok(start.ok, `${name}: ${start.reason}`);
     const r = dev.advance({ from: start, to, I: { right: I }, rtol });
     assert.ok(r.ok, `${name}: ${r.reason}`);
-    assert.ok(r.diagnostics.opening?.grown, `${name}: ${JSON.stringify(r.diagnostics.opening)}`);
-    // the second route: the same call at rtol/10, begun at 1e-12 s (the audit's remedy), its held V within
-    // this call's promise, (rtol + atol)·RT/F
+    assert.equal(r.diagnostics.opening, undefined, `${name}: ${JSON.stringify(r.diagnostics.opening)}`);
+    assert.equal(r.diagnostics.rejected, 0, `${name}: ${r.diagnostics.rejected} rejected`);
+    // the second route: the same call at rtol/10, begun at 1e-12 s, its held V within this call's promise,
+    // (rtol + atol)·RT/F (measured 8e-17 V and 1.6e-9 V apart)
     const ref = dev.advance({ from: start, to, I: { right: I }, rtol: rtol / 10, numerics: { initialStep: 1e-12, maxAttempts: 1e6 } });
     assert.ok(ref.ok, `${name}, reference: ${ref.reason}`);
     const dV = r.terminals.right.V - ref.terminals.right.V;
     assert.ok(Math.abs(dV) <= (rtol + 1e-7) * RT_F, `${name}: V ${r.terminals.right.V} against ${ref.terminals.right.V}`);
   }
+  // (and echem 13 for 0.4 ps, which no first step passed while the start moved the face's charge: "a shorter
+  // step read no better (local error ratio 1.72 at 1.31e-15 s …)")
+  const dev = echem13(), start = dev.solve({ V: { right: -0.00190246 } });
+  const r = dev.advance({ from: start, by: 4e-13, I: { right: 7.31512e-07 }, rtol: 1.9242500551589417e-07 });
+  assert.ok(r.ok, r.reason);
 });
 
-test('where no first step passes, the refusal says what the steps read, what stopped them, and what to change', () => {
-  // echem 13 for 0.4 ps: 1/128 of the call, 3.1e-15 s, is under the 2.1e-14 s its first step needs, so no
-  // longer step is tried, and the halvings' first step, taken at 6.4e-19 s, is followed by a step that fails
-  const dev = echem13(), rtol = 1.9242500551589417e-07, start = dev.solve({ V: { right: -0.00190246 } });
-  assert.ok(start.ok, start.reason);
-  const call = (o) => dev.advance({ from: start, by: 4e-13, I: { right: 7.31512e-07 }, rtol, ...o });
-  const r = call({});
-  assert.equal(r.ok, false);
-  assert.match(r.reason, /^the steps from t=0: a shorter step read no better \(local error ratio 1\.72 at 1\.31e-15 s, then 2\.74 at 6\.56e-16 s\), so what it read was no truncation error/);
-  assert.match(r.reason, /no longer step was tried \(1\/128 of the time to the next breakpoint or the call's end \(3\.13e-15 s\)/);
-  assert.match(r.reason, /: a looser rtol, or a numerics\.initialStep over 1\.31e-15 s \(where it stopped: /);
-  // each remedy named runs
-  for (const o of [{ rtol: 1e-4 }, { numerics: { initialStep: 2e-14 } }]) {
-    const fixed = call(o);
-    assert.ok(fixed.ok, `${JSON.stringify(o)}: ${fixed.reason}`);
-  }
-});
+// Where no first step passes, the refusal says what the steps read, what stopped them, and what to change.
+// Its one case, echem 13 for 0.4 ps, passes now (above), and none of the refusal audit's cases rerun here
+// (its first 93: semi, mos, cell) nor mos 89 at any span or step cap tried refuses in an opening.
+test.todo('where no first step passes, the refusal says what the steps read, what stopped them, and what to change (no case left: 2.0/oracle-fixes-a)');
