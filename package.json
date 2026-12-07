@@ -15,6 +15,10 @@
     "./plot": {
       "types": "./types/plot.d.ts",
       "default": "./src/plot.js"
+    },
+    "./worker": {
+      "types": "./types/worker.d.ts",
+      "default": "./src/worker.js"
     }
   },
   "main": "./src/index.js",
