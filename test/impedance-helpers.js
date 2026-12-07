@@ -64,7 +64,7 @@ export const c = {
 };
 
 // Linear PNP of a symmetric binary salt with equal D between blocking walls a gap L apart, each
-// behind a Stern capacitance C_S (Macdonald 1953, as test/impedance.test.js writes it, with the
+// behind a Stern capacitance C_S (Macdonald 1953, as 1.x's test/impedance.test.js writes it, with the
 // two Stern layers in series): Z = 2d/(εDk²) + 2 tanh(kd)/(iωελ²k³) + 2/(iωC_S), d = L/2,
 // k² = (1 + iωλ²/D)/λ².
 export function macdonald({ w, eps, D, c0, L, Cs, T = 298.15 }) {

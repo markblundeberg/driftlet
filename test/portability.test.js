@@ -71,7 +71,7 @@ test(`every import is a relative path to a .js file in src/ (what a browser and 
   assert.deepEqual(sources.flatMap((f) => importProblems(f, read(f))), []);
   // (each rule bites: a bare specifier, a node: module, a path out of src/, a missing file, no .js)
   assert.deepEqual(
-    ["import { x } from 'driftlet';", "import { readFileSync } from 'node:fs';", "import { y } from '../../src/kit.js';", "import { z } from './nowhere.js';", "import { w } from './pow';", "const m = await import('./pow.js');"].map((t) => importProblems('kernels/sum.js', t).length),
+    ["import { x } from 'driftlet';", "import { readFileSync } from 'node:fs';", "import { y } from '../../bench/families.js';", "import { z } from './nowhere.js';", "import { w } from './pow';", "const m = await import('./pow.js');"].map((t) => importProblems('kernels/sum.js', t).length),
     [1, 1, 1, 1, 1, 1],
   );
   assert.deepEqual(importProblems('kernels/contour-factor.js', "import { inversePower } from '../border.js';\n/** @param {import('./types.js').T} t */"), []);

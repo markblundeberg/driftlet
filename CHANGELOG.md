@@ -536,7 +536,7 @@ outside reading passes by OpenAI's GPT-6.2, each pointer settled by a helper bef
 the steady solve and Newton, impedance and the readouts, the kit, statistics, the plots, and then
 the time stepper and the steady solve again with their old briefs word for word. Many were silent
 wrong answers, and the worst was a slow CV after a rest that read its charge 52% high. A new harness,
-[bench/combos](bench/combos/README.md), builds random devices whose features combine and checks
+[bench/combos](https://github.com/markblundeberg/driftlet/blob/v1.26.0/bench/combos/README.md), builds random devices whose features combine and checks
 properties that compare two routes to one answer; it runs in CI and found five more. Some
 `solve()` options and definitions 1.18 accepted and ignored are now refused by name. Regression
 tests are in test/round4*–round8*.test.js and test/combos.test.js.
