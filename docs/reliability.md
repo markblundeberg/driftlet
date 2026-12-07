@@ -15,8 +15,8 @@ junction; the trouble comes after, with what real devices ask of it:
 
 Each of these makes a plain Newton solver fail, or worse, converge to the wrong answer. This page
 says what tests driftlet 2.0, what that testing found, and what is known not to work. Every number
-on it was measured on 2.0 (the `next` branch, 3–4 December 2026), with the run it came from; where
-an instrument of 1.x's has no 2.0 counterpart yet, it says so.
+on it was measured on 2.0's code just before its release (3–4 December 2026), with the run it came
+from; where an instrument 1.26.0 had has no 2.x counterpart yet, it says so.
 
 ## Correct: the validation suite
 
@@ -84,7 +84,7 @@ last column names the file in test/.
 | MOS oxide charge | every state shifted by −Q/C_ox in gate voltage, exactly | 1e-12 | sheet-charge |
 | An independent code | IonMonger's J–V scans of its default perovskite cell (mobile iodide vacancies), 1 mV/s to 1 kV/s, bulk SRH on and off: the hysteresis index, P_max, V_oc and the whole loop where gentle and where steep; the same cell's steady ledger, J = F(G − R) | 6e-4; 0.2 W/m²; 1 mV; 0.02 mA/cm², 0.5 mV; 1e-6 | perovskite |
 
-1.x's table had three rows 2.0's suite doesn't have yet: a silicon cell's dV_oc/dT against Green's formula, the Kilic–Bazant–Ajdari crowded double layer (2.0
+Three validations 1.26.0 had are not in the suite yet: a silicon cell's dV_oc/dT against Green's formula, the Kilic–Bazant–Ajdari crowded double layer (driftlet
 refuses statistics in an analytic diffuse layer, and no test resolves a crowded one), and an
 unmyelinated axon's conduction velocity against the cable equation, which
 [against experiment](experiments.md#the-conduction-velocity-of-the-squid-axon) measures instead,
@@ -132,8 +132,7 @@ What's been measured:
   two strictly neutral salt cells, each against fixed-step BDF2 on a doubling grid,
   Richardson-extrapolated): the worst error over currents, voltages, potentials and amounts at four
   times a run, over its promised scale, is 1.50 at `rtol` 1e-3, 1.00 at 1e-4 and 1.49 at 1e-6, each
-  a current, every potential and amount under 0.2 (the head's figures, from
-  ~/.cache/driftlet-claude/2.0/advance-accuracy and its reruns).
+  a current, every potential and amount under 0.2 (advance.js's head has the figures).
 - **A fuzzer of the promise**, `npm run promise` (bench/promise.js), in CI: random devices from
   stress's families and a closed autocatalytic film, under jumps, ramps, sines, staircases, held
   currents, chains of calls, regrids, series resistances, ports and `rtol` from 1e-8 to 1e-3, each
@@ -151,7 +150,7 @@ What's been measured:
   be stepped over and damped (the Brusselator past its Hopf, started 1e-4 off, came back at its
   steady state, ok); a call whose steps followed an oscillation into its end state warns
   (`advance.unstable-rest`), and `stability()` on a rest state says whether a mode grows there.
-- **`promise: false`** is per-step control at `rtol`, 1.x's, with no claim beyond each step:
+- **`promise: false`** is per-step control at `rtol`, with no claim beyond each step:
   for a page's animation. On the Fe³⁺/Fe²⁺ CV it ran within 1.0e-3 of the promised trace's peak, on
   the axon's spike within 2.5 mV (test/advance-promise-off.test.js).
 
@@ -159,7 +158,8 @@ What's been measured:
 
 The validation suite shows driftlet is right where it converges. Whether it converges, on devices
 nobody tuned it for, is what `npm run stress` (bench/stress.js) tests. It builds random but
-plausible devices in six families, case k the same draws as 1.x's stress case k:
+plausible devices in six families, case k the same draws as 1.26.0's stress case k, so the two
+compare case by case:
 
 | Family | What's drawn |
 |---|---|
@@ -208,8 +208,8 @@ that says why, or the grid check finding a result off by more than 1%:
   how you find that.
 - **8 electrode devices** are refused on the sweep to ±1 V that finds a current drive's limit: in 6
   a face's analytic diffuse layer needs an edge cell wider than its exclusion at the state reached
-  (2.0 states that mesh condition and refuses a grid that breaks it, where 1.x answered on these
-  grids; the refusal names the face, the width it has and the width it needs), in 2 the layer
+  (driftlet states that mesh condition and refuses a grid that breaks it rather than answer on it,
+  since below it the lumped layer isn't passive; the refusal names the face, the width it has and the width it needs), in 2 the layer
   reaches across the bulk left at a depleted edge.
 - **3 open circuits**: a Newton stall in three electrode devices.
 - **6 loads to 0 V behind a resistance**, of a reacting solution's K⁺ electrode whose open circuit
@@ -225,8 +225,8 @@ that says why, or the grid check finding a result off by more than 1%:
 same voltage passes, to 2e-11; its ledgers, below the solve's own tolerance on their rows, are a
 flow too small for `check(r)` to judge, which says so.)
 
-1.x's stress test ran 500 cases a family (16,379 of 16,381 passing); 2.0's hasn't been run at that
-size. Its CI runs `npm run stress -- --check`: any scenario failing that passes in the summary
+The stress test hasn't been run at 500 cases a family, the size 1.26.0's ran (16,379 of 16,381
+passing there). Its CI runs `npm run stress -- --check`: any scenario failing that passes in the summary
 fails the build.
 
 ## Consistent: the laws and the drivers
@@ -256,9 +256,9 @@ solves, adaptive and fixed-step `advance`, `impedance`, `stability` and `branch`
 their deterministic counters (factorizations, Newton iterations, steps) with bench/baseline.json.
 A counter more than 2% worse fails; one that improves is re-saved in the same commit as the change.
 
-1.x had three more instruments that 2.0 hasn't rebuilt: a law sweep (transients against steady
+1.26.0 had three more instruments that 2.x hasn't rebuilt: a law sweep (transients against steady
 solves on ~1,000 devices, for each conservation law's amount), a mutation run over its law modules,
-and a corpus of once-hard cases. They ran against 1.x's solver, and their findings are 1.x's.
+and a corpus of once-hard cases. They ran against 1.26.0's solver, and their findings are its own.
 
 ## Known limits
 
@@ -287,9 +287,8 @@ These are measured on 2.0, each with how.
   24a1a3c.
 - **Limit cycles and growing modes** (above, under the promise): the phase drifts in proportion to
   `rtol`, and a growing mode near its steady state can be damped by long steps.
-- **A surface's bare fraction keeps its digits.** 1.x's limit here (a bare fraction under 1e-10
-  warned of, and a fill transient stalling near 1e-40) is gone: hydrogen's bare fraction is held to 5e-14 within 1e-11 of the
-  closed form (test/port-surface.test.js), and a tethered couple 1 − 1e-15 covered keeps its total
+- **A surface's bare fraction keeps its digits.** Hydrogen's bare fraction is held to 5e-14 within
+  1e-11 of the closed form (test/port-surface.test.js), and a tethered couple 1 − 1e-15 covered keeps its total
   (test/polarization.test.js).
 - **A failed call says so.** A call that can't answer returns `ok: false` with its `reason`, and
   reading a failed result's state or readouts throws that reason (`ResultError`), so a script that

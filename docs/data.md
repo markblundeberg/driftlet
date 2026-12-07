@@ -40,8 +40,8 @@ The data are 25 °C's. `aqueous(names, { T })`, from 273.15 to 323.15 K (0 to 50
   Korson, Drost-Hansen and Millero's fit (J. Phys. Chem. 73, 34, 1969), within 0.1% of IAPWS 2008
   from 0 to 45 °C. Against Boudreau's fits to the measured D (*Diagenetic Models*, 1997, from data
   at 0, 18 and 25 °C, each read as a ratio to its own 25 °C value), it is within 3% at 0 °C for
-  Na⁺, Cl⁻ and SO₄²⁻, and 2–3% low at 18 °C; on 1.x's identical table and formula it was also within
-  3% at 0 °C for Ag⁺, Cu²⁺, Zn²⁺ and Fe²⁺, and 6–8% off for K⁺, NO₃⁻ (low) and Li⁺ (high) (not
+  Na⁺, Cl⁻ and SO₄²⁻, and 2–3% low at 18 °C; on the same table and formula, measured in driftlet 1.26.0, it was also
+  within 3% at 0 °C for Ag⁺, Cu²⁺, Zn²⁺ and Fe²⁺, and 6–8% off for K⁺, NO₃⁻ (low) and Li⁺ (high) (not
   re-run here). Near 25 °C that is 2.6% per kelvin; 37 °C's D are 1.34 times 25 °C's. It runs low
   when cold (the Walden product λ°η of simple ions rises as water cools), and probably a few per
   cent high above 25 °C, where the fits stop. KCl's conductivity standards suggest about 9% high at
@@ -154,7 +154,7 @@ it with `trap(semiconductor('Si', { T }), …)` the same way. The trap takes its
 
 - Sources: silicon's $`N_c`$, $`N_v`$ and $`E_g`$ are one set, Green's Table I at 300 K (M. A. Green,
   J. Appl. Phys. 67, 2944, 1990). Everything else is from Sze, *Physics of Semiconductor Devices*,
-  2nd ed. (1981), appendix "Properties of Ge, Si and GaAs at 300 K", as driftlet 1.x carried it.
+  2nd ed. (1981), appendix "Properties of Ge, Si and GaAs at 300 K".
   The mobilities are for lightly doped material.
 - The electron affinity $`\chi`$ (an energy, in eV) is for vacuum-level estimates with
   `vacuumDipole` (anchor `'e-'`, `offset: chi`, the same number in volts; see the

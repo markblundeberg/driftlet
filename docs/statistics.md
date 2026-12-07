@@ -80,8 +80,8 @@ below it. A real electrode there forms a salt film or passivates; the model keep
 ceiling, not an accuracy bar: an ideal ion's activity is already off by tens of mV from about 0.1
 mol/L, which `debye-huckel` measures, and a crowded double layer wants `lattice`.
 
-1.x's `insertion` model is an [insertion host](#insertion-hosts) here, a conductor material of its
-own. `custom` statistics (a function) are refused, since a definition is data and a function
+An inserted species (Li in a host) isn't a statistics model: it is an [insertion host](#insertion-hosts),
+a conductor material of its own. `custom` statistics (a function) are refused, since a definition is data and a function
 isn't (planned, ROADMAP.md, "src statistics").
 
 ### Fermi–Dirac
@@ -164,7 +164,7 @@ only its own species. Two, one per salt, would put 10 mM NaCl in 90 mM KNO₃ at
 activity coefficients of 10 mM rather than 100 mM, its
 $`(\bar\mu_{\mathrm{Na^+}} + \bar\mu_{\mathrm{Cl^-}})/F`$ 7.8 mV from the one model's (from the formula
 above). An ion stated ideal beside the model is left out of κ too, as written; nothing warns of
-that (1.x did, as it did of the next point; ROADMAP.md, "src statistics"). A library piece that adds
+that yet, nor of the next point (ROADMAP.md, "src statistics"). A library piece that adds
 ions to a material under Debye–Hückel ([kit](kit.md)) joins its model or is refused.
 
 Single-ion activity coefficients are a convention: only neutral combinations (the mean
@@ -255,8 +255,8 @@ $`D c_{\mathrm{max}}\theta(1-\theta)/RT`$: Fick's law exactly for a lattice gas,
 chemical diffusivity $`D\,\theta(1-\theta)\,\mathrm{d}\zeta/\mathrm{d}\theta`$ (Darken's; test/host.test.js
 holds the finite Warburg forms with it). $`D`$ is the dilute-limit coefficient, as everywhere.
 For an ideal-solution curve, $`E = E^\circ - (RT/(zF))\ln(x/(1-x))`$, the chemical diffusivity is
-$`D`$ itself at every filling. (1.x's host, an ion and its carrier each at constant mobility, gave
-$`D/(1-x)`$ there, and an ambipolar mix with the carrier's $`D`$; here the electrons are ohmic and
+$`D`$ itself at every filling. (A host modelled as an ion and its carrier, each at constant mobility,
+gives $`D/(1-x)`$ there, and an ambipolar mix with the carrier's $`D`$; here the electrons are ohmic and
 the Li⁰ neutral, so there is no ambipolar term.)
 
 A host that only stores what comes in, filling at a constant current through its port, has no

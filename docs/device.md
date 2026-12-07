@@ -140,7 +140,7 @@ A conductor that also holds a neutral species on a lattice is an **insertion hos
 graphite or oxide): `inserted: { Li: { D, mu0, cMax, g } }`, Li⁰ = Li⁺ + e⁻ in the solid, with a
 Frumkin interaction `g` or, in its place, a measured open-circuit curve `ocv: { x, E, muRef, z }`.
 Its region then takes a `grid` and a `c0` for the inserted species
-([internals](internals.md#insertion-hosts-on-the-slice) has how it meets an electrolyte, through a
+([internals](internals.md#insertion-hosts) has how it meets an electrolyte, through a
 port's reaction, and how its port's voltage reads).
 
 `statistics` (optional) lists non-ideal statistics models, each covering named species:
@@ -153,7 +153,7 @@ statistics: [{ type: 'lattice', species: ['Na+', 'Cl-'], cMax: 5000 }]
 
 `maxwellStefan: { closure, D: { 'A|B': Đ } }` replaces the species' own `D` with a concentrated
 mixture's transport, every species of the material taking part
-([internals](internals.md#starting-profiles-and-maxwellstefan-on-the-slice)).
+([internals](internals.md#starting-profiles-and-maxwellstefan)).
 
 ## Regions
 
@@ -318,7 +318,7 @@ interfaces: {
 | `reactions` | reactions at the face |
 | `surface` | species on a metal's face: a tethered couple, adsorbates |
 | `gates`, `gating` | voltage-gated channels on its links |
-| `planes`, `gaps` | the general form the keys above are shorthands for: each plane's `fixedCharge`, each gap's `dipole` and `C` ([internals](internals.md#faces-on-the-slice)) |
+| `planes`, `gaps` | the general form the keys above are shorthands for: each plane's `fixedCharge`, each gap's `dipole` and `C` ([internals](internals.md#faces)) |
 
 **Alignment** (exactly one, at a face between *different* materials):
 - `step: { species, value }`: the step in that charged species' standard level across the face,
@@ -390,7 +390,7 @@ What it doesn't cover (resolve the layer on the grid for these): ions under a st
 (a lattice's crowding, Debye–Hückel: refused, since Gouy–Chapman's isotherm is of ideal ions); a
 salt run out at the electrode, past an unsupported electrolyte's limiting current, where the real
 layer spreads into the solution; ions of different sizes, and the field's lowering of ε near the
-plane. [Internals](internals.md#diffuse-layers-on-the-slice) has the layer's construction and
+plane. [Internals](internals.md#diffuse-layers) has the layer's construction and
 what each limit was measured to.
 
 **Inner plane** `inner: { right: { C, adsorbates } }` (or `left`; or the side's region name,
@@ -763,7 +763,7 @@ An electrode is a conductor region with `reactions` at its face, the metal's ele
 part on its side at its Fermi level, behind a contact that holds the electrons
 (`ohmic({ carriers: ['e-'], V })`). Nothing crosses a metal's face but by a reaction.
 
-Not built in 2.0 (each refused by name; 1.x had them): a face between two conductors, and a conductor's carrier continuing across its face as a species (e⁻ into a
+Not built yet (each refused by name): a face between two conductors, and a conductor's carrier continuing across its face as a species (e⁻ into a
 semiconductor). A metal against a semiconductor is a [contact](#contacts) on the semiconductor's
 end: `ohmic()`, or a pinned barrier with its carriers at their emission velocities (a Schottky
 contact). Where a conductor's carrier is a species of the other side too (a metal region beside
@@ -873,7 +873,7 @@ there is no stimulated emission in it, and detailed balance with the light (Shoc
 appears only if you add radiative recombination yourself. A light's flux is the definition's:
 to change it, `dev.edit({ 'light/sun/flux': 2e-3 })`, and [carry](#regrid-edit-and-carry) the
 state over. A flux or rate of 0 is dark: the device is the one without the source, to the last bit,
-and its `light[name]` reads 0, so a light slider reaches 0 and an edit darkens a device. ([Internals](internals.md#light-on-the-slice) has the second-law book that counts what
+and its `light[name]` reads 0, so a light slider reaches 0 and an edit darkens a device. ([Internals](internals.md#light) has the second-law book that counts what
 the light brings in, and its reciprocity with the dark device's response.)
 
 ## Contacts
@@ -1248,7 +1248,7 @@ Bernards model of an organic electrochemical transistor, cable theory for an axo
 and a porous electrode's double layer. In a pore, which C to give depends on the pore's width
 against the Debye length; `ports[name].beta` reads the ratio of the port's capacitance to the
 ions' own, and past 1 (activated carbon, low salt) the model has left de Levie's transmission
-line ([internals](internals.md#ports-on-the-slice)).
+line ([internals](internals.md#ports)).
 
 ### A membrane through a window: gated channels
 
@@ -1505,7 +1505,7 @@ Every verb takes one options object and returns one **result**:
 - **`warnings`** is an array of `{ code, message, where? }`, `[]` where nothing is past its
   threshold: something likely not what was meant, or a caveat on the answer. Filter on `code`
   (`'grid.debye'`, `'cold.sealed'`, `'advance.budget'`, …:
-  [internals](internals.md#messages-warnings-and-the-facades-groundwork-on-the-slice) lists them).
+  [internals](internals.md#names-warnings-and-readouts) lists them).
 - **`numerics`** holds each verb's solver internals by name; an unknown one is refused with the
   list. The knobs that are the call's own (`rtol`, `maxStep`, `budgetMs`) are at the top level.
 
@@ -1594,7 +1594,7 @@ promise?, numerics? })`: adaptive, variable-step BDF2 from the state given (cold
 | `rtol` | 1e-3 | the accuracy promised at the time reported (below) |
 | `maxStep` | none | the longest step, s |
 | `method` | `'bdf2'` | or `'be'`, backward Euler |
-| `step` | none | a fixed step, s (1.x's `step(dt)` is `{ by: dt, step: dt, method: 'be' }`) |
+| `step` | none | a fixed step, s |
 | `budgetMs` | none | wall-time budget in ms, checked between attempts |
 | `promise` | `true` | `false`: per-step control, with no error estimate (below) |
 | `numerics` | | `{ initialStep }`, `{ maxAttempts }`, `{ concentrationAtol }`, … |
@@ -1622,7 +1622,7 @@ Notes:
   state over it is returned with the warning `advance.state-error`. The promise begins at a
   solve's state or a cold start, and is carried through a chain of calls. A trace amount that
   stands in for zero can make it expensive: `numerics: { concentrationAtol }` (mol/m³) floors it.
-  ([Internals](internals.md#transients-on-the-slice) has what the estimate measures, and what was
+  ([Internals](internals.md#transients) has what the estimate measures, and what was
   measured of it.)
 - **`promise: false`** is per-step control at `rtol`, with no error estimate and no claim beyond
   each step's own: fewer steps, for a page's animation. A record time inside a step is read from
@@ -1642,7 +1642,7 @@ Notes:
   takes after its steps (`advance.runaway`'s limiting current, a divergence's diagnosis in a
   refusal) take what's left of the budget and stop with it; a finding cut short is said unread
   (`advance.runaway` without its limit, `limitUnread: 'budget'`), never guessed.
-- **A trace's row 0 is the call's start**, always (as 1.x's recorder kept the start frame): t0,
+- **A trace's row 0 is the call's start**, always: t0,
   the state just after a jump there (V the new drive's, `passed[0]` the jump's impulse whole), its
   current that state's reading, with no resolution (no step yet) and not judged against the promise
   (its error is the state's, carried in). Under `promise: false` a call that continues a stepped state
@@ -1908,7 +1908,7 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   to remove stepped to its zero-charge voltage, ends on the carried state's steady state. The state keeps its drive and its clock: each terminal its kind and value (held at
   a voltage, at a current, or at a source behind R), so a solve from it that names nothing solves
   the new device at the state's own drive, as `solve({ from })` does on its own device.
-  ([Internals](internals.md#carry-regrid-and-edit-on-the-slice) has the rules.)
+  ([Internals](internals.md#carry-regrid-and-edit) has the rules.)
 
 A change of temperature comes with its materials, as one edit:
 `dev.edit({ T: 350, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si })`.

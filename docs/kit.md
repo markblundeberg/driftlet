@@ -146,7 +146,7 @@ strength). A conductor is given once.
   `lib.materials.water.species.H2 = { D: 5e-9, mu0: 17.6e3 }`.
 - **`tabulate(f, { x0, x1, n })`** samples a function at `n` evenly spaced points (201 by default)
   from `x0` to `x1`, in the device's x. It returns `{ x, values }`, the table a definition takes
-  where 1.x took a function: a `c0`, a doping profile, a [grade](device.md#graded-regions).
+  where a function can't go (a definition is plain data): a `c0`, a doping profile, a [grade](device.md#graded-regions).
 - **`units`** converts into SI from the units people type (`perCm3`, `perM3`, `molar`,
   `millimolar`, `eV` → J/mol, `nm`, `um`, `mm`, `mV`, `uAperCm2`, `mAperCm2`, `uFperCm2`,
   `mSperCm2`, `cm2PerS`, `cm3PerS`, `cm6PerS`) and back out for display (`toPerCm3`, `toMolar`,
@@ -389,7 +389,7 @@ terminal's `V` or `I` in `advance()`'s controls. A step is two points at one tim
   its length (run such a transient on a clock near zero).
 
 The example below drives a port with a pulse and reads the transient at a point with
-`record: { every, probes }`. 1.x's `recorder` is that option now: `r.trace` holds each terminal's
+`record: { every, probes }`: `r.trace` holds each terminal's
 `V`, `current` and charge `passed` at the recorded times, and `r.trace.probes[j]` each probe's
 reading. Whole profiles to scrub through are the results of advances chained by `from`, each a
 frame.
@@ -424,10 +424,10 @@ const excess = units.toPerCm3(seen[k] - rest.c['h+'][rest.x.length >> 1]);
 console.log(`the pulse passes at ${(run.trace.t[k] * 1e6).toFixed(2)} µs, Δp ≈ ${excess.toExponential(1)} cm⁻³`); // => 5.45 µs, 6.7e+11 cm⁻³
 ```
 
-The port is what 1.x's `injector()` wrote. Its conductance is set small enough that at the peak
+The port is the injector. Its conductance is set small enough that at the peak
 current the port sits a headroom (2.5 V here) above the window, so every node takes nearly the
 same share, like a current source: where the window's level varies by ΔV, the shares vary by
-±ΔV/(2·headroom). The recombination rate constant is what 1.x's `recombination()` wrote: a small
+±ΔV/(2·headroom). The recombination rate constant comes from a lifetime: a small
 excess decays at $`1/(k_f(n_0 + p_0))`$, so that's τ where the majority is most of
 $`n_0 + p_0`$.
 
@@ -970,7 +970,7 @@ curve is gentle and 0.5 mV where it is steep (about twice what it measures).
 
 **`hysteresis(trace, { turn, terminal })`** reads the same figures from a run's trace: `r.trace` of an
 advance with `record`, or one gathered across calls in the same shape. Either option may be left
-out, and a number in their place is the turn (`hysteresis(trace, turn)`, as 1.x wrote it). `terminal` is the driven one,
+out, and a number in their place is the turn (`hysteresis(trace, turn)`, 1.x's spelling, kept). `terminal` is the driven one,
 by default the terminal whose V moves; the cell's voltage is its V less the other terminal's, and the
 current out is −`current` (a trace's current is into the device), so power out V·I is positive where
 the cell generates, whichever end is driven. Driven from its negative terminal, the cell generates

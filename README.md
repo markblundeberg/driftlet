@@ -243,7 +243,7 @@ behind a resistance. Within that:
   carriers' mean free path (~0.1 µm for electrons in GaAs), it overstates the current.
 - **Fitting.** It solves forward problems; parameter estimation is up to you.
 
-A few things 1.x had are not in 2.0.0 yet, and are refused by name meanwhile (a face between two
+A few things 1.x had are not in 2.x yet, and are refused by name meanwhile (a face between two
 conductors, a reaction across a Donnan face, custom statistics as a function):
 [migration](docs/migration.md) lists them. How it works numerically is in
 [numerics](docs/numerics.md) and [internals](docs/internals.md).

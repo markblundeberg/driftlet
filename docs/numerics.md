@@ -142,8 +142,8 @@ region A                                   region B
                              ^ doubled node: L and R at the same x
 ```
 
-Grids grade geometrically from `hmin` at each region's ends up to `hmax` ([device](device.md#grid)),
-node for node as 1.x's (src/grid.js). They're never refined automatically, to avoid performance
+Grids grade geometrically from `hmin` at each region's ends up to `hmax` ([device](device.md#grid);
+src/grid.js, node for node as 1.26.0's, so tools/oracle can compare the two). They're never refined automatically, to avoid performance
 surprises; instead, results report each charged layer's edge cell against its Debye length and an
 analytic diffuse layer's reach, and warn where a resolved double layer is coarser than its 1% law
 ([reliability](reliability.md#known-limits)).
@@ -228,7 +228,7 @@ console.log(`profile ${to(worst)}, flux ${to(Math.abs(r.terminals.left.supply.X 
 A flow's channel is driven (the pump does its work), and its rate times its affinity is split
 exactly, for the fitted profile, into the pump's power and a dissipation that is never negative,
 which the probes check at random states (internals, [flow and
-mixing](internals.md#flow-and-mixing-on-the-slice)). **Eddy mixing** is a coupled group per segment,
+mixing](internals.md#flow-and-mixing)). **Eddy mixing** is a coupled group per segment,
 $`N_i = -(D_{\mathrm{mix}}/h)\sum_j P_{ij}\,\Delta\eta_j`$ with
 $`P = C - (Cz)(Cz)^\mathsf{T}/(z^\mathsf{T}Cz)`$, $`C`$ the diagonal of each species' logarithmic-mean
 concentration over the segment: it carries no current ($`z^\mathsf{T}P = 0`$), is zero at level
@@ -287,7 +287,7 @@ storage derivative $`M = \partial S/\partial x`$.
 
 A face is a stack: $`k`$ planes, each with a fixed charge, and $`k + 1`$ gaps between the left edge,
 the planes and the right edge, each gap with a dipole and optionally a capacitance (internals,
-[faces](internals.md#faces-on-the-slice)). The common cases:
+[faces](internals.md#faces)). The common cases:
 
 - **Pinned** (between two materials): one uncharged plane and thin gaps, so $`\phi`$ steps by the
   summed dipole. A species present on both sides crosses by its link, continuity of its $`\bar\mu`$ by
@@ -313,7 +313,7 @@ into one, and the face carries no multiplier, so it is index 1. The flux or disp
 it is read back from one side's completed balance (at a steady state its channels and charges;
 over a step with the step's storage change too). A tie another law reads, or one of several
 species, stays a multiplier, a slot of its own whose row is the tie; `ties: 'multipliers'` keeps
-every tie that way, 1.x's structure, as the twin to check against.
+every tie that way (index 2 at a level tie), as the twin to check against.
 
 ## Terminals and drives
 
@@ -468,7 +468,7 @@ one that went on to converge was 28: src/steady.js).
 ### Reaching it
 
 `solve()` tries, in turn (src/steady.js, src/start.js; internals, [steady
-solve](internals.md#steady-solve-on-the-slice)):
+solve](internals.md#steady-solve)):
 
 1. **Newton from the state given**, where there is one.
 2. **The cold start**: a first state from the facts alone, in tiers. Held levels spread along each
@@ -653,7 +653,7 @@ What a caller can do: a tighter `rtol` (the phase error goes as `rtol`); a `maxS
 (a growth $`\sigma`$ survives BDF2's damping where $`\omega h < (4\sigma/\omega)^{1/3}`$: a step under $`P/18`$
 for a growth of 1% of $`\omega`$, $`P/10`$ for 6%); and `stability()` on a rest state a call ends at.
 
-**`promise: false`** is per-step control at `rtol`, 1.x's: no carried error, each current the step's
+**`promise: false`** is per-step control at `rtol`: no carried error, each current the step's
 own reading, a record time inside a step read from the step's interpolant (BDF2's quadratic through
 the last three step ends, backward Euler's line) rather than landed on, and no claim beyond each
 step's. A `budgetMs` stops a call between attempts (the first runs whole) with the state so far, and
@@ -697,7 +697,7 @@ evaluates the same response at complex Laplace rates.
 
 `stability()` freezes the drives at a certified steady state and asks for the modes of the pencil
 $`-Jv = \lambda Mv`$, with each conserved amount's row and the island transformation as above
-(src/stability.js; internals, [linear stability](internals.md#linear-stability-on-the-slice)). The
+(src/stability.js; internals, [linear stability](internals.md#linear-stability)). The
 modes come from shift-invert Arnoldi on the storage action $`M(J + sM)^{-1}`$, by default at DC and
 at two shifts from the continuity rows' rate scales, each candidate verified on the pencil from both sides with an
 error bar (iteration, entry round-off, and the state's own sensitivity at Newton's tolerance). A
@@ -728,7 +728,7 @@ certified by Newton at its drive and marked by `stability()`.
 
 A state belongs to the device that made it. `regrid()` and `edit()` compile new devices from the
 model's own copy of its definition; `carry()` maps a state across by what each value means rather
-than by slot (src/carry.js; internals, [carry](internals.md#carry-regrid-and-edit-on-the-slice)):
+than by slot (src/carry.js; internals, [carry](internals.md#carry-regrid-and-edit)):
 unknowns at their place in their region, linearly between old nodes; every conserved stretch's
 amount summed back, its levels shifted together, with $`\hat\phi`$ at strictly neutral nodes by
 neutrality; then the step's own projection onto the algebraic rows, every box keeping its amount to
@@ -804,5 +804,5 @@ name:
 - **Stability**: `'undecided'` where no certificate concludes, which is an answer, not an error.
 
 What driftlet doesn't model (more than one dimension, tunnelling, impact ionisation, field-dependent
-mobility, heat) is in the [README](../README.md#what-it-doesnt-do); features 1.x had that 2.0.0
+mobility, heat) is in the [README](../README.md#what-it-doesnt-do); features 1.x had that 2.x
 doesn't yet, and what 1.x did differently, are in [migration](migration.md).
