@@ -667,3 +667,47 @@ test('a carry onto a new cross-section keeps what a state means per unit of it: 
   assert.ok(Math.abs(rb.terminals.left.current / (behind.terminals.left.current * 1e-6) - 1) <= 1e-9 && Math.abs(rb.terminals.left.current / wantR.terminals.left.current - 1) <= 1e-9,
     `behind R: ${rb.terminals.left.current} A vs ${behind.terminals.left.current} A/m² planar, ${wantR.terminals.left.current} A cold behind 1e7 Ω`);
 });
+
+// The public oracle's 002530 (oracle-fixes-d's report, §3): a V-held gate over half a strictly neutral
+// salt cell open to a bath at its right end, its window then narrowed to half. A carry keeps an open
+// stretch's levels (rule 2), so the bath supplies the ions that matched the gate's lost half at once,
+// and the warning says so with the amounts, where 1.26 kept the ions and let the charge flow out
+// through the solution (an RC of ~1 µs, then the salt's diffusion, ~L²/D). Both routes end on the
+// same steady state: the same change made as a drive (the gate as two ports, the removed half stepped
+// to its zero-charge voltage) and advanced from the state before it, the transient the carry skips.
+test("a carry onto an edit that moves a held gate's charge says what the open stretch's reservoir supplied at once, which the same change as a drive brings in by a transient", () => {
+  const gate = { region: 'el', area: 1e6, V: 0.3, capacitance: { C: 1, zeroCharge: 0 } };
+  const def = (ports) => ({
+    T: 298.15,
+    library: [{ species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }], materials: { aq: { epsr: 0, species: { 'Na+': { D: 1.33e-9, mu0: 0 }, 'Cl-': { D: 2.03e-9, mu0: 0 } } } } }],
+    regions: [{ name: 'el', material: 'aq', length: 1e-6, c0: { 'Na+': 100, 'Cl-': 100 } }],
+    contacts: { left: { phi: 'uncharged', species: { 'Na+': 'blocked', 'Cl-': 'blocked' } }, right: { V: 0, bath: { c: { 'Na+': 100, 'Cl-': 100 }, reference: 'phi' } } },
+    ports, grid: { hmax: 1.25e-7, minCells: 8 },
+  });
+  // (a species' amount, mol/m², by the trapezoid over the nodes: a strictly neutral region's boxes)
+  const amount = (r, sp) => r.x.reduce((t, x, i) => t + r.c[sp][i] * ((i > 0 ? x - r.x[i - 1] : 0) + (i + 1 < r.x.length ? r.x[i + 1] - x : 0)) / 2, 0);
+  const dev = compileFacade(def({ g1: { ...gate, window: [0, 6e-7] } }));
+  const rest = dev.solve();
+  assert.ok(rest.ok, rest.reason);
+  const c = dev.edit({ 'ports/g1/window': [0, 3e-7] }).carry(rest);
+  const w = c.warnings.find((x) => x.code === 'carry.charge');
+  assert.ok(w, c.warnings.map((x) => x.code).join(', '));
+  const dNa = amount(c, 'Na+') - amount(rest, 'Na+'), dCl = amount(c, 'Cl-') - amount(rest, 'Cl-');
+  const dQ = c.terminals.g1.charge - rest.terminals.g1.charge;
+  // (the closed form: the bath's ions are the gate's lost charge, F(ΔNa − ΔCl) = −ΔQ, Q ≈ C·V·A/2 per half)
+  assert.ok(Math.abs(FARADAY * (dNa - dCl) + dQ) < 1e-4 * Math.abs(dQ), `${FARADAY * (dNa - dCl)} against ${-dQ}`);
+  assert.ok(Math.abs(dQ + 0.0899) < 1e-3, `${dQ}`);
+  const said = Object.fromEntries([...w.message.matchAll(/(Na\+|Cl-) ([+-]\d\.\d+e-?\d+)/g)].map((m) => [m[1], Number(m[2])]));
+  assert.ok(Math.abs(said['Na+'] - dNa) < 1e-3 * Math.abs(dNa) && Math.abs(said['Cl-'] - dCl) < 1e-3 * Math.abs(dCl), `${w.message}\n(ΔNa ${dNa}, ΔCl ${dCl})`);
+  assert.match(w.message, /supplied .* mol\/m² at once, and the transient that would bring it .* is skipped: to see it, advance the state from before the edit under a drive that makes the change/);
+  // a regrid moves no hardware: its charge's change is the grid's, and nothing is said supplied
+  const rg = dev.regrid({ hmin: 1e-9, hmax: 2e-8 }).carry(rest).warnings.find((x) => x.code === 'carry.charge');
+  assert.ok(!rg || (/a regrid moves a charge profile by its grid error/.test(rg.message) && !/supplied/.test(rg.message)), rg?.message);
+  // the transient the carry skips, as a drive: the bath's current at the step, and the end at the carried state's steady state
+  const split = compileFacade(def({ ga: { ...gate, window: [0, 3e-7] }, gb: { ...gate, window: [3e-7, 6e-7] } }));
+  const run = split.advance({ from: split.solve(), by: 0.1, V: { gb: 0 }, record: { times: [1e-6] } });
+  assert.ok(run.ok, run.reason);
+  assert.ok(run.trace.terminals.right.current[0] > 1e5, `${run.trace.terminals.right.current[0]} A/m² into the bath at the step`);
+  const settled = dev.edit({ 'ports/g1/window': [0, 3e-7] }).solve({ from: c });
+  for (const sp of ['Na+', 'Cl-']) assert.ok(Math.abs(amount(run, sp) - amount(settled, sp)) < 1e-6 * amount(settled, sp), `${sp}: ${amount(run, sp)} against the carry's ${amount(settled, sp)}`);
+});

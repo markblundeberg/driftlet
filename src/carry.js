@@ -70,7 +70,9 @@
 //      net charge, held against the plates). Each that moves by more than 1e-9 of the larger of its
 //      own charge and the device's gross charge (Σ|charge| over its stores) is recorded (carried.charges
 //      { name: { before, after } }, C/m²) and said (warning 'carry.charge', naming each region whose
-//      fixed charge the change moved).
+//      fixed charge the change moved, and, for an edit, what each species gained or lost: a stretch
+//      open to a reservoir keeps its levels (rule 2), so its reservoir supplied the charge's counterpart
+//      at once, and the transient that would have brought it is skipped).
 //   4. Clock kept. Its laws' targets are its own amounts' (each conserved combination of the new
 //      drive), its controls and drive sample the old ones by terminal name. The BDF2 history, the
 //      last step's terminal currents and tie fluxes are not carried: the next advance starts with a
@@ -641,9 +643,14 @@ function carryRun(model, old, state, shaped = old) {
       const fixedOld = fixedCharges(shaped, ows), fixedNew = fixedCharges(model, ws);
       const changed = [...fixedNew].filter(([r, q]) => fixedOld.has(r) && !(Math.abs(q - fixedOld.get(r)) <= 1e-9 * Math.max(Math.abs(q), Math.abs(fixedOld.get(r)))));
       const at = (x) => Number(x.toPrecision(4)).toExponential();
+      // (an edit's moved charge is matched by what the open stretches gained or lost, their levels kept
+      // (rule 2): their reservoirs supplied it at once, where the device would have taken a transient)
+      const regridOnly = sameButGrid(old.definition, model.definition);
+      const supplied = regridOnly ? [] : suppliedAtOnce(model, ws, shaped, ows);
+      const amountUnit = unit === 'C' ? 'mol' : 'mol/m²';
       warnings.push({
         code: 'carry.charge', terminals: charges,
-        message: `the carry moved the stored charge of ${moved.map((n) => `${n} (${at(charges[n].before)} → ${at(charges[n].after)} ${unit})`).join(', ')}, held at a voltage: its charge is what Gauss makes of the carried state, not kept${changed.length ? `; region ${changed.map(([r, q]) => `'${r}''s fixed charge goes from ${at(fixedOld.get(r))} to ${at(q)} ${unit}`).join(', ')} while its sealed amounts are kept, so the difference is its net charge, held against the terminals (a cold start of the new device would neutralize it with c0)` : ' (a regrid moves a charge profile by its grid error)'}`,
+        message: `the carry moved the stored charge of ${moved.map((n) => `${n} (${at(charges[n].before)} → ${at(charges[n].after)} ${unit})`).join(', ')}, held at a voltage: its charge is what Gauss makes of the carried state, not kept${changed.length ? `; region ${changed.map(([r, q]) => `'${r}''s fixed charge goes from ${at(fixedOld.get(r))} to ${at(q)} ${unit}`).join(', ')} while its sealed amounts are kept, so the difference is its net charge, held against the terminals (a cold start of the new device would neutralize it with c0)` : regridOnly ? ' (a regrid moves a charge profile by its grid error)' : ''}${supplied.length ? `; the stretches open to a reservoir keep their levels in a carry, so their reservoirs supplied ${supplied.map(([name, d]) => `${name} ${d > 0 ? '+' : ''}${at(d)}`).join(', ')} ${amountUnit} at once, and the transient that would bring it (the charge flowing through the device to its new place) is skipped: to see it, advance the state from before the edit under a drive that makes the change (a gate written as two ports, the part removed stepped to its zero-charge voltage)` : ''}`,
       });
     }
   }
@@ -694,6 +701,28 @@ function currentsAt(model, u, uLo, drive) {
 }
 
 // each region's fixed charge (C/m², by name): its stores with no inputs ('fixed@g'), as evaluated
+// each species' amount over the device, summed from its stores (mol/m², or mol through a cross-section)
+function speciesAmounts(model, ws) {
+  const out = new Map(), names = model.spec.species;
+  for (const st of model.layout.stores) if (st.of === 'species' && st.species >= 0) {
+    const name = names[st.species].name;
+    out.set(name, (out.get(name) ?? 0) + ws.amount[st.index]);
+  }
+  return out;
+}
+// what a carry made or took of each species (new less old, its sealed amounts kept to rounding: the
+// open stretches' change), past 1e-9 of the species' amount: [[name, change]]
+function suppliedAtOnce(model, ws, old, ows) {
+  const before = speciesAmounts(old, ows), after = speciesAmounts(model, ws);
+  return [...after].filter(([name, a]) => before.has(name) && !(Math.abs(a - before.get(name)) <= 1e-9 * Math.max(Math.abs(a), Math.abs(before.get(name)))))
+    .map(([name, a]) => [name, a - before.get(name)]);
+}
+// whether two definitions differ only in their grids (a regrid's pair)
+function sameButGrid(a, b) {
+  const strip = (def) => JSON.stringify({ ...def, grid: undefined, regions: def.regions?.map((r) => (r && typeof r === 'object' ? { ...r, grid: undefined } : r)) });
+  return strip(a) === strip(b);
+}
+
 function fixedCharges(model, ws) {
   const out = new Map(), { grid, regions } = model.spec;
   for (const st of model.layout.stores) {
