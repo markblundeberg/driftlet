@@ -371,7 +371,10 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   // (and, beside a strictly neutral electrolyte, the diffuse layer a double layer asks for: one refusal, not two
   // in turn, the docs-statistics port's item 2)
   const neutralSide = (matL.conductor ? matR : matL).epsr === 0;
-  need(idef.phi !== undefined, `${path}.phi: beside a conductor, choose its face's law: phi: 'neutral' (no double layer: no charge on the face, its reactions carrying the whole current) or a double layer, { type: 'capacitive', C } with zeroCharge${neutralSide ? ', and diffuse: { epsr } (78.3 for water): the electrolyte is strictly neutral (ε = 0), so the countercharge sits in a diffuse layer' : ''}`);
+  // (the conductor's carrier a species of the other side too, a metal's e⁻ beside a semiconductor: the oracle's F2, below)
+  const metalMat = matL.conductor ? matL : matR, other = matL.conductor ? matR : matL, carrier = metalMat.conductor.species, cname = species[carrier].name, both = Boolean(other.present[carrier]);
+  const contact = `a metal that passes its ${cname} into '${other.name}' (an ohmic or a Schottky contact) is a contact on that region's end instead: ohmic({ carriers, V }), or a pinned barrier, phi: { type: 'pinned', zeroCharge: φ_B }, with its carriers at their emission velocities`;
+  need(idef.phi !== undefined, `${path}.phi: beside a conductor, choose its face's law: phi: 'neutral' (no double layer: no charge on the face, its reactions carrying the whole current) or a double layer, { type: 'capacitive', C } with zeroCharge${neutralSide ? ', and diffuse: { epsr } (78.3 for water): the electrolyte is strictly neutral (ε = 0), so the countercharge sits in a diffuse layer' : ''}${both ? `. Either blocks the ${cname} of '${metalMat.name}', which only a reaction takes across (say so: species: { '${cname}': 'blocked' }); ${contact}` : ''}`);
   const phi = typeof idef.phi === 'string' ? { type: idef.phi } : idef.phi;
   need(isObject(phi) && (phi.type === 'capacitive' || phi.type === 'neutral'), `${path}.phi: beside a conductor, phi: 'neutral' or { type: 'capacitive', C } with zeroCharge (a pinned φ is a contact's)`);
   const uncharged = phi.type === 'neutral';
@@ -397,7 +400,21 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   }
   const inner = innerBy[side === 'left' ? 0 : 1];
   const C = uncharged ? null : positive(phi.C, `${path}.phi.C (F/m²)`);
-  need(idef.species === undefined, `${path}.species: nothing crosses a conductor's face but by a reaction`);
+  // Nothing crosses a conductor's face but by a reaction. Where its carrier is a species of the other
+  // side too (a metal's e⁻ beside a semiconductor), the face blocks it, and that is written, not left to
+  // silence: species: { [carrier]: 'blocked' } (a gate, an insulator's capacitance). Left out, it is
+  // refused, naming the contact that passes it: Au | n-Si with a double layer and no link was ok at 0 A/m²
+  // at any V, where its writer meant an ohmic or a Schottky contact (1.x passed the e⁻ across: the
+  // n-Si's own 1.27e8 A/m² at 0.5 V), the oracle's F2. As an internal face's species in a reaction on
+  // both sides has no default, 'blocked' if it crosses by the reaction alone.
+  {
+    const nothing = "nothing crosses a conductor's face but by a reaction";
+    if (idef.species !== undefined) {
+      need(both && isObject(idef.species) && Object.keys(idef.species).length === 1 && idef.species[cname] === 'blocked', `${path}.species: ${nothing}${both ? ` (species: { '${cname}': 'blocked' } says this face blocks the ${cname} of '${metalMat.name}'); ${contact}` : ''}`);
+    } else {
+      need(!both, `${path}.species: '${metalMat.name}' is a conductor whose carrier ${cname} is also a species of '${other.name}', and ${nothing}, so this face blocks it: say so, species: { '${cname}': 'blocked' } (a gate, an insulator's capacitance); ${contact}`);
+    }
+  }
   // beside a strictly neutral (ε = 0) electrolyte, its countercharge in a diffuse layer on the
   // electrolyte's plane (an isotherm, src/diffuse.js), the plane then a φ of its own beside the edge
   // node; beside a resolved one (ε > 0), the edge node is the plane and the layer its own cells
@@ -420,7 +437,6 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   const stern = uncharged ? { dipole: null, C: null } : { dipole: metal === 'left' ? -zeroCharge : zeroCharge, C }, onward = inner && { dipole: 0, C: inner.C };
   const gaps = [{ dipole: 0, C: null }, ...(metal === 'left' ? [stern, ...(onward ? [onward] : [])] : [...(onward ? [onward] : []), stern]), { dipole: 0, C: null }];
   const n = matL.present.length, links = Array.from({ length: n }, () => 'blocked');
-  const metalMat = metal === 'left' ? matL : matR, other = metal === 'left' ? matR : matL;
   // the electrode's surface (1.x's #37, a port's surface on a face): species on the metal's sites, one
   // capacity Γ, a Langmuir lattice (surfaceOf), each a level of the face's own, its amount Γ·θ per
   // area of the face (features.js conductorFace)

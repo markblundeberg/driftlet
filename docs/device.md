@@ -764,8 +764,13 @@ part on its side at its Fermi level, behind a contact that holds the electrons
 (`ohmic({ carriers: ['e-'], V })`). Nothing crosses a metal's face but by a reaction.
 
 Not built in 2.0 (each refused by name; 1.x had them): a face between two conductors, and a conductor's carrier continuing across its face as a species (e⁻ into a
-semiconductor). A metal against a semiconductor is a [contact](#contacts): a pinned barrier, or
-`ohmic()`.
+semiconductor). A metal against a semiconductor is a [contact](#contacts) on the semiconductor's
+end: `ohmic()`, or a pinned barrier with its carriers at their emission velocities (a Schottky
+contact). Where a conductor's carrier is a species of the other side too (a metal region beside
+silicon), its face blocks it, and says so: `species: { 'e-': 'blocked' }`, a gate's or an
+insulator's capacitance with nothing crossing. Left out, the face is refused, naming the contact:
+written as an electrode's face, a metal region on n-Si had passed nothing at any V, where its
+writer meant an ohmic contact.
 
 ## Bulk reactions
 

@@ -191,6 +191,9 @@ const SPELLINGS = [
   ["a metal's face with phi: 'neutral'", () => compile(electrode({ capacitance: undefined, diffuse: undefined, phi: 'neutral' }))],
   ["a face's phi: 'neutral'", () => compile(salt({ regions: [{ name: 'a', material: 'water', length: 1e-6 }, { name: 'b', material: 'water', length: 1e-6 }], interfaces: { 'a|b': { phi: 'neutral' } } }))],
   ['a reaction across a Donnan face', () => donnanReaction()], ['a face between two conductors', () => twoMetals()],
+  // (1.x passed a metal's e⁻ into the semiconductor beside it; 2.0's face blocks it, and says so: the oracle's F2)
+  ['a metal region against a semiconductor', () => compile({ T: 300, library: [semiconductor('Si'), metal('Au')], regions: [{ name: 'Au', material: 'Au', length: 1e-7 }, { name: 'Si', material: 'Si', length: 1e-6, donors: 1e22 }],
+    interfaces: { 'Au|Si': { capacitance: { C: 0.01, zeroCharge: 0 } } }, contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ V: 0 }) } })],
   // (since the equilibrium claim's piece: a 'bulk' end beside ε > 0 holding every charged species there)
   ["a 'bulk' contact beside an ion it doesn't hold", () => compile(salt({ contacts: { left: { V: 0, terminal: 'Na+', species: { 'Na+': 'equilibrium', 'Cl-': 'blocked' }, phi: 'bulk' }, right: bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-', V: 0 }) } }))],
   ['a bath sealing an ion beside ε > 0', () => compile(salt({ library: [aqueous(['Na+', 'K+', 'Cl-'])], regions: [{ name: 'cell', material: 'water', length: 1e-6, c0: { 'Na+': 1, 'K+': 1, 'Cl-': 2 } }],

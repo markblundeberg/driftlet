@@ -94,7 +94,7 @@ the field, a tunnelling estimate) is a model on top of it: label it as one.
 **Not built in 2.0.0, and refused by name if asked for**: a face between two conductors (for a
 bipolar plate, write one metal region between the two electrolytes), a metal region passing its
 electrons into a semiconductor region (write that metal as a contact: a pinned barrier or
-`ohmic()`), a reaction across a Donnan face between two solutions, `reference: 'phi'` on a bath
+`ohmic()`; a metal region beside one blocks them, written `species: { 'e-': 'blocked' }`), a reaction across a Donnan face between two solutions, `reference: 'phi'` on a bath
 beside a material with non-ideal statistics, surface species on a face with no double layer, a
 reaction's `kf` or a port's `area` as a profile, and a host with two phases.
 docs/migration.md lists every one with what to write instead.

@@ -180,7 +180,9 @@ its $`C \to 0`$ limit: no charge, $`D = 0`$, and $`V_F - \phi`$ free, the face's
 (see the [device reference](device.md#faces-next-to-a-conductor)); neither is a default. Nothing
 crosses a metal's face but by a reaction. 2.0 doesn't build a face between two conductors, or a
 conductor's carrier crossing into the next region (each refused by name): a metal against a
-semiconductor is a [contact](device.md#contacts).
+semiconductor is a [contact](device.md#contacts). A metal region beside a semiconductor blocks its
+electrons at the face, and that is written, `species: { 'e-': 'blocked' }` (a gate, an insulator's
+capacitance); left out, it is refused, naming the contact.
 
 A face between a strictly neutral ($`\varepsilon = 0`$) material and one with $`\varepsilon > 0`$,
 such as a strictly neutral electrolyte against a semiconductor, can't be pinned: the neutral side
