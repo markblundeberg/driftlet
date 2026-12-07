@@ -591,10 +591,10 @@ function contactOf(c, path, def, side) {
   const phiType = typeof c.phi === 'string' ? c.phi : c.phi?.type;
   need(phiType !== 'neutral', `${path}.phi: 'neutral' became 'uncharged' in 2.0 (no displacement passes the contact; 'bulk' is the charge-neutral end)`);
   // (in the API's own words: the internal law's list says 'neutral' and 'capacitive')
-  // (a plate says where it holds no charge: bare 'pinned', with none, was refused as contacts.left.zeroCharge, a key 2.0 refuses)
-  need(c.phi !== 'pinned', `${path}.phi: a plate says where it holds no charge, phi: { type: 'pinned', zeroCharge } (a number, V − φ at the edge, or 'neutral': aligned where the end is neutral at equilibrium)`);
   need(c.phi === undefined || ['bulk', 'uncharged', 'pinned'].includes(phiType), `${path}.phi: a contact's φ law is 'bulk' (the default: its end neutral), 'uncharged' (the material continuing past the contact), or a plate, phi: { type: 'pinned', zeroCharge } (a number, V, or 'neutral': aligned where the end is neutral at equilibrium); a capacitor is capacitance: { C, zeroCharge }. Got ${JSON.stringify(c.phi)}`);
   if (c.bath !== undefined) return bathContact(c, path, def, side);
+  // (a plate says where it holds no charge: bare 'pinned', with none, was refused as contacts.left.zeroCharge, a key 2.0 refuses)
+  need(c.phi !== 'pinned', `${path}.phi: a plate says where it holds no charge, phi: { type: 'pinned', zeroCharge } (a number, V − φ at the edge, or 'neutral': aligned where the end is neutral at equilibrium)`);
   const out = capacitor(c, path, { zeroChargeNeeded: 'give capacitance: { C, zeroCharge } (V − φ at the edge where the plate holds no charge, V)' });
   if (out.phi === 'uncharged') out.phi = 'neutral';
   else if (out.phi?.type === 'uncharged') out.phi = { ...out.phi, type: 'neutral' };

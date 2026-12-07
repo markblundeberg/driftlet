@@ -630,6 +630,10 @@ export function definitionKeys(code, { driftlet, kit }) {
   const portPlan = { region: 1, window: 0, V: 0, I: 0, R: 0, terminal: 0, offset: 0, area: 0, capacitance: 0, reactions: 0, species: 0, surface: 0, gates: 0, bath: 0 };
   /** @type {KeyPlan<import('driftlet').BathDef>} */
   const bathPlan = { c: 1, reference: 1, offset: 0, material: 0, sealed: 0 };
+  // (a port's bath: no material or sealed, which place a contact's end region; its own plan, held here
+  // by compile: each key a contact's bath takes beyond it refused on a port's)
+  /** @type {KeyPlan<NonNullable<import('driftlet').PortDef['bath']>>} */
+  const portBathPlan = { c: 1, reference: 1, offset: 0 };
   /** @type {KeyPlan<import('driftlet').GridOptions>} */
   const gridPlan = { hmin: 0, hmax: 0, ratio: 0, minCells: 0, hLeft: 0, hRight: 0 };
   /** @type {{ [level: string]: Record<string, 0 | 1> }} */
@@ -664,6 +668,13 @@ export function definitionKeys(code, { driftlet, kit }) {
   refusedWithout((d) => { delete d.light.sun.material; }, 'light.sun.material');
   const salt = () => ({ T: 298.15, species: [{ name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }], materials: { w: { epsr: 0, species: { 'K+': { D: 2e-9, mu0: 0 }, 'Cl-': { D: 2e-9, mu0: 0 } } } }, regions: [{ name: 'w', material: 'w', length: 1e-5 }] });
   compile({ ...salt(), contacts: { left: bath({ 'K+': 10, 'Cl-': 10 }, { reference: 'Cl-', V: 0 }) } });
+  const portBath = (/** @type {Record<string, unknown>} */ b) => compile({ ...salt(), contacts: { left: bath({ 'K+': 10, 'Cl-': 10 }, { reference: 'Cl-', V: 0 }) }, ports: { p: { region: 'w', window: [2e-6, 8e-6], V: 0, terminal: 'K+', species: { 'K+': { type: 'conductance', G: 1 } }, bath: /** @type {any} */ (b) } } });
+  portBath({ c: { 'K+': 10, 'Cl-': 10 }, reference: 'Cl-', offset: 0 });
+  for (const k of Object.keys(bathPlan)) {
+    if (k in portBathPlan) continue;
+    throws(() => portBath({ c: { 'K+': 10, 'Cl-': 10 }, reference: 'Cl-', [k]: k === 'sealed' ? ['Na+'] : 'w' }), 'DefinitionError', `a port's bath with ${k}, which its type leaves out`);
+  }
+  for (const k of Object.keys(portBathPlan)) need(k in bathPlan, `PortBathDef.${k}: a contact's bath takes it too`);
   for (const k of ['c', 'reference']) {
     const contact = bath({ 'K+': 10, 'Cl-': 10 }, { reference: 'Cl-', V: 0 });
     delete /** @type {any} */ (contact.bath)[k];
