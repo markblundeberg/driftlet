@@ -116,6 +116,7 @@ function differences(A, B) {
       for (let i = 0; i < Math.min(a.length, b.length); i++) visit(a[i], b[i], [...path, i]);
     } else if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
       for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+        if (skip([...path, k])) continue;
         if (!Object.hasOwn(a, k) || !Object.hasOwn(b, k)) {
           metadata([...path, k], Object.hasOwn(a, k) ? 'present' : 'missing', Object.hasOwn(b, k) ? 'present' : 'missing', 'different fields');
         } else visit(a[k], b[k], [...path, k]);

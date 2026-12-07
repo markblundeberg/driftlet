@@ -31,7 +31,11 @@ processes. Each process scope has a 4 GB memory cap and no swap.
 The recorder runs each `test/*.test.js` file of the `--root` checkout, then stress and
 combos with `--n 8`: a 1.x checkout's, since this one's test/ and bench/ are 2.0's (the
 cutover). Replay reads a checkout's `oracle-adapter.js` (this one's, for 2.0) or, where
-there is none, the default adapter on its `src/index.js` (1.x).
+there is none, the default adapter on its `src/index.js` (1.x). This tree's adapter goes through
+2.0's public API alone (`compile` from `driftlet`): it translates each 1.x definition into the 2.0
+definition a page could have written for the same device, runs 1.x's calls as 2.0's verbs (set as a
+control, `regrid` or `edit` with `carry`), and leaves to 2.0 the refusal of what 2.0 doesn't build.
+The head of [oracle-adapter.js](../../oracle-adapter.js) lists each translation.
 Its preload uses fingerprint's 0.1 ms clock and instruments `src/index.js` in memory.
 Each device attempt gets an origin and a JSON file, even if construction is refused
 or there are no later calls. Public methods are detected on the prototype. The 1.x
@@ -89,9 +93,21 @@ conservation stretch, in the order of `conservation`: Σ|c|·vol over its nodes 
 diffuse layers' excess, its gross amount), `transient` (an accepted transient), `dt`
 (the length of its last accepted step, s), and `equilibrium` (true for all species,
 or an array of `{ species, from, to }` node ranges where levels should be flat).
+`amounts` (2.0's own book of what the device conserves at its drive, each `{ label, amount, closed,
+reference }`, the reference the transient call's start) takes the place of `conservation` for the
+self-check's closed amounts where an adapter's version reads no per-stretch ledger.
 These are scales, not results: compare reads them for tolerances and never compares them.
+
+A result can also say what doesn't compare. `unread` lists data paths its version doesn't read
+out (`'state.charge'`, `'points.state.conservation'`, array indices left out), and compare leaves
+them out on both sides. `dropped: true` on a refusal says the 1.x call has no counterpart in its
+version by design (a cold-start readout where no unsolved state exists); compare files the call
+as `dropped`, and a replay carries on after it. Free text, a stability's or branch's `reason`
+and a branch's `end`, isn't compared. Warnings are compared apart from the numbers, as cautions:
+each call both versions answered is `both warned`, `only A warned` or `only B warned` (by
+count, since each version words its own), and a caution doesn't decide the call's category.
 Use a common gauge, node layout and ordering across adapters. Changes in node
-count, branch point count or warning text are reported as differences.
+count or branch point count are reported as differences; warnings, as cautions (above).
 
 ## Tolerances and invariants
 
