@@ -120,6 +120,8 @@ function regionNames(def1) {
   const seen = new Set();
   return regions.map((r, k) => {
     // (1.x took two regions of one name, read by index; 2.0 keys faces, ports and edits by name)
+    // (a name 1.x refused, not a string, is passed on for 2.0 to refuse too)
+    if (r?.name !== undefined && typeof r.name !== 'string') return r.name;
     if (typeof r?.name === 'string' && !seen.has(r.name)) { seen.add(r.name); return r.name; }
     let name = typeof r?.name === 'string' ? `${r.name}#${k}` : `region${k}`;
     while (taken.has(name)) name += '_';
@@ -359,7 +361,8 @@ function equilibrium(device, r) {
   const conductor = (k) => def.materials?.[def.regions[k].material]?.conductor !== undefined;
   const out = [];
   for (const { name } of r.species) {
-    const moves = (j) => { const s = def.materials?.[def.regions[j].material]?.species?.[name]; return s !== undefined && (s.D ?? 0) > 0; };
+    // (a graded species is left out: one bath composition is two levels at its two ends, through the grade)
+    const moves = (j) => { const s = def.materials?.[def.regions[j].material]?.species?.[name]; return s !== undefined && (s.D ?? 0) > 0 && def.regions[j].grade?.species?.[name] === undefined; };
     let k = 0;
     while (k < def.regions.length) {
       if (!moves(k)) { k++; continue; }
@@ -369,7 +372,10 @@ function equilibrium(device, r) {
         if (link !== undefined && link !== 'equilibrium' && !(isObj(link) && link.type === 'equilibrium')) break;
         k++;
       }
-      if (!(k0 === 0 && k === def.regions.length - 1 && !ends)) {
+      // (a rate link, a permeability or conductance, passes the species between two stretches: flat
+      // each only where nothing drives it across, so only where the two contacts hold it alike)
+      const rated = faces.some((f) => { const l = f?.species?.[name]; return l !== undefined && l !== 'blocked' && l !== 'equilibrium' && !(isObj(l) && (l.type === 'equilibrium' || l.type === 'blocked')); });
+      if (!(rated && !ends) && !(k0 === 0 && k === def.regions.length - 1 && !ends)) {
         let from = -1, to = -1;
         for (let g = 0; g < r.region.length; g++) if (r.region[g] >= k0 && r.region[g] <= k) { if (from < 0) from = g; to = g; }
         if (from >= 0 && to > from) out.push({ species: name, from, to });
@@ -445,6 +451,24 @@ export function create(definition) {
   return { def: definition, dev, drives, stripped, held: heldAfter({ drives }, 0), cur: null, time: 0 };
 }
 
+// A drive (a V, I or waveform) on a terminal nothing passes, or on the only terminal anything passes,
+// moves nothing but a gauge: 2.0 refuses it by name, and a page leaves it out (as create() does a V
+// there). The terminal joins device.stripped, its drive dropped from this call on.
+const UNDRIVEN = /^(?:solve|advance): [VIR]\.(.+?): (?:nothing passes it|it is the only terminal anything passes)/;
+function following(device, run) {
+  for (;;) {
+    try {
+      return run();
+    } catch (error) {
+      const m = error?.name === 'CallError' && UNDRIVEN.exec(error.message);
+      if (!m || device.stripped.includes(m[1])) throw error;
+      device.stripped.push(m[1]);
+      device.drives[m[1]] = {};
+      device.held[m[1]] = {};
+    }
+  }
+}
+
 // 1.x's solve options by their 2.0 names (the CallError each 1.x name meets names it)
 function solveOptions(opts) {
   if (opts === undefined) return {};
@@ -456,7 +480,7 @@ function solveOptions(opts) {
 function doSolve(device, [opts] = []) {
   const o = solveOptions(opts);
   if (o._bad !== undefined) return refused('solve: options must be an object');
-  const r = device.dev.solve({ ...(device.cur && { from: device.cur }), ...controlsFor(device, device.time), ...o });
+  const r = following(device, () => device.dev.solve({ ...(device.cur && { from: device.cur }), ...controlsFor(device, device.time), ...o }));
   if (!r.ok) return failed(r);
   device.cur = r;
   device.held = heldAfter(device, device.time);
@@ -481,21 +505,7 @@ function doTime(device, kind, [end, opts = {}]) {
   const span = step ? { by: end, step: end, method: o.method ?? 'be' } : { to: end, ...(o.method !== undefined && { method: o.method }) };
   delete o.method;
   const startAmounts = device.cur ? amountsOf(device.cur) : null;
-  let r;
-  for (;;) {
-    try {
-      r = device.dev.advance({ ...(device.cur && { from: device.cur }), ...span, ...controlsFor(device, t0, { waves: true }), ...o });
-      break;
-    } catch (error) {
-      // a drive (a waveform) on the only terminal anything passes moves every level together and
-      // passes nothing: 2.0 refuses it by name, and a page leaves it out (as create() does a V there)
-      const m = error?.name === 'CallError' && /^advance: [VI]\.(.+?): it is the only terminal anything passes/.exec(error.message);
-      if (!m || device.stripped.includes(m[1])) throw error;
-      device.stripped.push(m[1]);
-      device.drives[m[1]] = {};
-      device.held[m[1]] = {};
-    }
-  }
+  const r = following(device, () => device.dev.advance({ ...(device.cur && { from: device.cur }), ...span, ...controlsFor(device, t0, { waves: true }), ...o }));
   if (!r.ok) return failed(r, `${kind}: `);
   const accepted = r.diagnostics?.accepted ?? 0;
   device.cur = r;
@@ -522,7 +532,7 @@ function doTime(device, kind, [end, opts = {}]) {
 function doImpedance(device, [frequencies, opts = {}]) {
   if (!isObj(opts)) return refused('impedance: options must be an object');
   const { terminal = 'right', profiles: _p, ...rest } = opts; // (profiles: the response inside, which the oracle doesn't compare)
-  const s = device.dev.solve({ ...(device.cur && { from: device.cur }), ...controlsFor(device, device.time) });
+  const s = following(device, () => device.dev.solve({ ...(device.cur && { from: device.cur }), ...controlsFor(device, device.time) }));
   if (!s.ok) return failed(s, 'impedance: the steady state: ');
   const z = device.dev.impedance({ from: s, terminal, f: frequencies, ...rest });
   if (!z.ok) {
@@ -686,7 +696,7 @@ function doSet(device, patch) {
 
 function doSolution(device) {
   if (!device.cur) return refused('solution(): 2.0 has no unsolved state (a cold-start readout before any solve is dropped: docs/migration.md, "The calls")', { dropped: true });
-  return readout(device, device.cur, { steady: steadyHeld(device), ...(device.cur.kind === 'advance' && { done: device.cur.done }) });
+  return readout(device, device.cur, { steady: steadyHeld(device) }); // (1.x's solution() reads no done)
 }
 
 // A call 1.x would have made that changes the device leaves this one behind it when refused (a set
