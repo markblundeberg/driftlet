@@ -59,7 +59,8 @@
 // current 0 by charge conservation, its V a gauge), which holds V = 0. Warnings carry a code to filter on: 'grid.debye' (a layer the grid
 // doesn't resolve past its kind's measured 1% error), 'cold.sealed', 'statistics.debye-huckel',
 // 'statistics.degenerate', 'statistics.concentrated' (an ideal solution's solutes past 10 mol/L at a node:
-// conditions.js), 'solve.unbounded', 'advance.change-floor', 'advance.runaway' (a held current
+// conditions.js), 'solve.unbounded', 'steady.frozen' (a reaction far from equilibrium that nothing balances, at a
+// rate below the solve's resolution: steady.js frozenReactions), 'advance.change-floor', 'advance.runaway' (a held current
 // past an electrode's limiting current: its exhausted species, the limit, V's rate), 'advance.unstable-rest'
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
 // 'advance.budget' (a call budgetMs stopped short of to: the time reached, and a promise over 3× there),
@@ -191,7 +192,9 @@ export const OPTION_RENAMES = {
   advance: {
     tol: { to: 'rtol', say: "tol became rtol in 2.0: relative, with global error control (1e-3 by default), not 1.x's absolute thermal units" },
     dtMax: { to: 'maxStep', say: 'dtMax became maxStep in 2.0' }, dt0: { to: 'numerics.initialStep', say: 'dt0 became numerics.initialStep in 2.0' },
-    maxSteps: { to: 'numerics.maxAttempts', say: 'maxSteps became numerics.maxAttempts in 2.0' },
+    // (1.x's maxSteps paused a run, ok and not done, its state kept; numerics.maxAttempts, its nearest
+    // spelling, is a cap that refuses: 79 of the public oracle's roots met the difference through it)
+    maxSteps: { to: 'budgetMs', say: "advance has no maxSteps in 2.0: 1.x's paused the run after that many steps (not done, the state kept); 2.0 pauses by a page's frame, budgetMs (ok, done: false, the state reached; go on with advance({ from: r, to, budgetMs })), or by time, by or to. numerics.maxAttempts caps the step attempts and refuses past it (solver internals), no pause" },
     probes: { to: 'record', say: "probes moved into record in 2.0: record: { every: Δt, probes: [{ x, species }, { interface: 'A|B', gate }] }, read at each time the record lands on (r.trace.probes)" },
     tEnd: { to: 'by', say: BY_TO }, t1: { to: 'by', say: BY_TO }, state: STATE,
   },
@@ -206,7 +209,8 @@ export const OPTION_RENAMES = {
     state: STATE,
   },
   branch: {
-    maxSteps: { to: 'numerics.maxSteps', say: 'maxSteps is numerics.maxSteps in 2.0 (the branch\'s steps, solver internals)' },
+    // (1.x returned the trace so far; numerics.maxSteps refuses past it)
+    maxSteps: { to: 'budgetMs', say: "branch has no maxSteps in 2.0: 1.x's returned the trace's points so far; 2.0 stops a trace partway by budgetMs (ok, done: false, its points so far; go on with branch({ from: br, terminal, to, budgetMs })), or a nearer to. numerics.maxSteps caps its steps and refuses past it (solver internals), no pause" },
     state: STATE,
   },
 };

@@ -2812,7 +2812,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     const loosen = control.cap ? 'a larger currentAtol, or rtol, loosens the cap' : '';
     if (!(acc > rej)) return `${counts}${rerun}: most attempts were rejected, so the steps there were failing, not just many${loosen ? `: ${loosen}` : ''}`;
     const steps = halfway.step > 0 ? `, its steps ${halfway.step.toPrecision(3)} s at the budget's half-way mark and ${dtLast.toPrecision(3)} s at its end` : '';
-    return `${counts}${rerun}: the steps were being accepted, and the budget, not a failing step, stopped the call${steps}: ${loosen ? `${loosen}; or ` : ''}a larger numerics.maxAttempts reaches further, or a looser rtol, the steps going about as rtol^(−1/2)`;
+    // (a cap given below its default frames a run by steps, as 1.x's maxSteps paused one: 2.0's pause is budgetMs)
+    const paused = n < OPTIONS.maxAttempts ? `; a run paused partway, its state kept, as 1.x's maxSteps paused one, is budgetMs's (ok, done: false), a page's frame` : '';
+    return `${counts}${rerun}: the steps were being accepted, and the budget, not a failing step, stopped the call${steps}: ${loosen ? `${loosen}; or ` : ''}a larger numerics.maxAttempts reaches further, or a looser rtol, the steps going about as rtol^(−1/2)${paused}`;
   }
   let jumpedOnly = false;
   if (switched && !(time < t1)) {

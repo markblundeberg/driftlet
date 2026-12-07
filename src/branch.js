@@ -726,7 +726,14 @@ function branchRun(model, state, options = {}) {
   // (the drive's component as the arclength weighs it, √WP·|τ_P|: raw, in I/F through a small
   // cross-section, it was under 1e-12 everywhere, and a sphere at 1e-12 A was refused as at a fold,
   // the 2C review's finding 5)
-  if (!(Math.abs(A.tauP) * Math.sqrt(WP) > 1e-12)) return refuse('the start is at a fold (its tangent has no drive component)');
+  // (said by what the tangent shows: dI/dV from it. At a current held near a diode's reverse
+  // saturation, dI/dV = J_s/V_T is tiny, not zero, and "at a fold" taught a turning point where the
+  // curve only runs steeply in V: the public oracle's 15 roots, branch.test's diode to −1e8 A/m²)
+  if (!(Math.abs(A.tauP) * Math.sqrt(WP) > 1e-12)) {
+    const g = A.dIdV[opts.terminal], unit = model.spec.geometry.type === 'planar' ? 'A/(m²·V)' : 'A/V';
+    const slope = Number.isFinite(g) ? `dI/dV ${Number(g.toPrecision(3))} ${unit} there` : 'dI/dV there unresolved';
+    return refuse(`the start's tangent has no drive component it can resolve (its weighted part under 1e-12, ${slope}): the I–V curve is ${kind === 'I' ? 'nearly vertical in V there, each step in current moving V by more than the trace resolves (a current held near a saturation current: past it no steady state passes), or at a fold, where it turns back' : 'at a fold there, where it turns back, or flat in the drive'}. ${kind === 'I' ? `Trace it in the voltage instead (branch from a state held at a voltage), which resolves it there` : 'Start the trace a little away from it'}`);
+  }
   if (cont) {
     // (the tangent the stopped trace carried, exactly: the next predictor is the one it would have taken)
     A.tau = Float64Array.from(cont.tau); A.tauP = cont.tauP;
@@ -907,7 +914,7 @@ function branchRun(model, state, options = {}) {
       const elapsed = wallClock() - budget.start;
       if (elapsed > budget.ms) { budgetStop = { elapsed }; ended = `budget spent at ${A.V} V after ${Number(elapsed.toPrecision(3))} ms (budgetMs ${budget.ms})`; break; }
     }
-    if (before + points.length >= maxSteps) { ended = `maxSteps (${maxSteps}) reached at ${A.V} V`; result.ok = false; break; }
+    if (before + points.length >= maxSteps) { ended = `maxSteps (${maxSteps}) reached at ${A.V} V (numerics.maxSteps, a cap that refuses: a trace stopped partway with its points kept is budgetMs's, ok and done: false, or a nearer to)`; result.ok = false; break; }
     if (ds < dsMin) { ended = `the step fell below its minimum at ${A.V} V: ${lastReason}`; result.ok = false; break; }
     // (the ceiling on |ΔV| taken before the step, not by refusing it: a step doubled past it and
     // halved back would leave the marks' step control a quarter of a step that is still the

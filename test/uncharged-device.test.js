@@ -66,3 +66,31 @@ test('a neutral device that writes a φ law keeps its φ: a pinned contact holds
   assert.ok(r.phi.every(Number.isFinite), 'φ solved, set by the plate');
   assert.match(describe(def), /εr 10[;,]/);
 });
+
+test('a film of one neutral species across a Donnan face (phi: \'uncharged\', or planes: []) holds no charge either: X at equilibrium, its μ flat, its amount kept, the ε = 0 twin to the bit', () => {
+  // The public oracle's F7 residue (corpus 002951/2, 1.x's round3 "profile warnings"): two regions of
+  // one ε_r 4 material, X sealed, its μ° graded 0 → RT across the second; the face between them written
+  // as a Donnan face was refused, "φ floats … a Donnan face ('a|b') ties no φ across it". At equilibrium
+  // μ(X) is one level everywhere and c = c_a·e^(−μ°/RT): the sealed amount, 0.1·1 + 1·1 = 1.1 mol/m²,
+  // fixes c_a. Checked on the discrete answer: μ flat, the amount kept, and the ε = 0 twin.
+  const RTg = 8.314462618 * 298.15;
+  const film = (epsr, face) => ({
+    T: 298.15, species: [{ name: 'X', z: 0 }],
+    materials: { f: { epsr, species: { X: { D, cRef: 1, mu0: 0 } } } },
+    regions: [{ name: 'a', material: 'f', length: 0.1, c0: { X: 1 } }, { name: 'b', material: 'f', length: 1, c0: { X: 1 }, grade: { species: { X: { mu0: { x: [0, 1], values: [0, RTg] } } } } }],
+    contacts: { left: { phi: 'uncharged', species: { X: 'blocked' } }, right: { phi: 'uncharged', species: { X: 'blocked' } } },
+    interfaces: { 'a|b': { ...face, species: { X: 'equilibrium' } } }, grid: { minCells: 10 },
+  });
+  const twin = compile(film(0, {})).solve({});
+  assert.ok(twin.ok, twin.reason);
+  for (const face of [{ phi: 'uncharged' }, { planes: [] }]) {
+    const r = compile(film(4, face)).solve({});
+    assert.ok(r.ok, `${JSON.stringify(face)}: ${r.reason}`);
+    const mu = r.mu.X, spread = Math.max(...mu) - Math.min(...mu);
+    assert.ok(spread <= 1e-9 * RTg, `μ(X) spans ${spread} J/mol`);
+    const amount = r.amounts.find((a) => a.closed)?.amount;
+    assert.ok(Math.abs(amount - 1.1) <= 1e-12, `the sealed amount ${amount}`);
+    assert.ok(r.c.X[0] / r.c.X.at(-1) > 2.6 && r.c.X[0] / r.c.X.at(-1) < 2.8, `c falls by e across b: ${r.c.X[0] / r.c.X.at(-1)}`);
+    assert.deepEqual(Array.from(r.c.X), Array.from(twin.c.X), 'c: the ε = 0 twin\'s, to the bit');
+  }
+});

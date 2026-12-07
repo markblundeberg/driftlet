@@ -1583,14 +1583,17 @@ function rateLink(link, lpath, sname, z, isTerminal, mat, i) {
  * @param {object} def a plain 1.x device definition
  */
 // No charge anywhere in the definition (normalize's φ-free device, above its faces): every species
-// neutral, no region's fixed charge, no face writing more than its links and reactions, no contact a φ
-// law but 'neutral' (2.0's 'uncharged') or none, no port a capacitance.
+// neutral, no region's fixed charge, no face writing more than its links and reactions and a Donnan
+// law (phi: 'uncharged', 'neutral' here, or planes: [], which hold no charge: written out, a film of one neutral species
+// across a Donnan face was refused, "φ floats … a Donnan face ties no φ across it", the public oracle's
+// F7 residue), no contact a φ law but 'neutral' (2.0's 'uncharged') or none, no port a capacitance.
 function uncharged(def, species, materials) {
   if (!species.every((sp) => sp.z === 0) || materials.some((m) => m.conductor)) return false;
   if (def.regions.some((reg) => reg.fixedCharge !== undefined && reg.fixedCharge !== 0)) return false;
   const faces = def.interfaces === undefined ? [] : Object.values(def.interfaces);
-  if (faces.some((d) => isObject(d) && Object.keys(d).some((k) => k !== 'species' && k !== 'reactions'))) return false;
   const lawOf = (c) => (typeof c?.phi === 'string' ? c.phi : c?.phi?.type);
+  const donnan = (d, k) => (k === 'phi' && lawOf(d) === 'neutral' && (typeof d.phi === 'string' || Object.keys(d.phi).length === 1)) || (k === 'planes' && Array.isArray(d.planes) && d.planes.length === 0);
+  if (faces.some((d) => isObject(d) && Object.keys(d).some((k) => k !== 'species' && k !== 'reactions' && !donnan(d, k)))) return false;
   if (['left', 'right'].some((side) => { const c = def.contacts?.[side]; return c !== undefined && ((c.phi !== undefined && lawOf(c) !== 'neutral') || c.zeroCharge !== undefined); })) return false;
   return !(def.ports ?? []).some((p) => p?.capacitance !== undefined);
 }
