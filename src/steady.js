@@ -1391,12 +1391,13 @@ function solveRun(model, state, controls = {}, options = {}) {
 }
 // The policy's retry on the island rows (75a44b4e): a run an identity check refused after its first
 // factor's probe failed, once more with the island rows wherever a run's first probe fails (again(true)),
-// kept only where it passes every check; else the first refusal. Both homotopies below take it at each
-// stage too: a lit GaAs bar's intrinsic channel (the public oracle's N3), its levels set only by leaks
-// to the p⁺ ends, was refused by Kirchhoff at the light's dimmest stage (−2.4e-26 A/m² out of both ends,
-// where the stage's own device solves to ±9.2e-29) and at each warm stage after it (one iteration, the
-// channel left where it was), so the homotopy never ramped; on the island rows it ramps in 15 stages to
-// 1.26's −0.320181 A/m².
+// kept only where it passes every check; else the first refusal. Both homotopies below take it at
+// their start, and warmStage's at each stage after: a lit GaAs bar's undoped channel (the public
+// oracle's N3), its levels set only by leaks to the p⁺ ends, was refused by Kirchhoff at the light's
+// dimmest stage (−2.4e-26 A/m² out of both ends, where that dim device solves to ±9.2e-29) and at each
+// warm stage after it (one iteration, the channel left where it was), so the homotopy never ramped; on
+// the island rows it ramps in 15 stages to 1.26's −0.320181 A/m² (105 iterations; without the retry at
+// its start, the charge homotopy's rescues it in 136).
 function islandRetry(first, again, options) {
   if (first.ok || !first.diagnostics.identities || first.diagnostics.matrix !== FAILED_PROBE || options.identities === false) return first;
   const retry = again(true);
