@@ -264,8 +264,9 @@ export function usage({ driftlet, kit, plot }) {
 
   const st = diode.stability({ from: on });
   keys(st, { ...ENVELOPE, verdict: 1, modes: 1, window: 1 }, 'stability');
-  // (device.md: read modes[0] as the leading mode only where the window says modesResolved)
-  if (st.window) { /** @type {boolean} */ const resolved = st.window.modesResolved; need(typeof resolved === 'boolean', 'stability.window.modesResolved is a boolean'); }
+  // (device.md: read modes[0] as the leading mode only where the window says modesResolved; its
+  // declaration is held in test/types.test.js, since a result's index signature reads any key as any)
+  if (st.window) need(typeof st.window.modesResolved === 'boolean', 'stability.window.modesResolved is a boolean');
   oneOf(st.verdict, ['stable', 'unstable', 'undecided'], 'stability.verdict');
   for (const m of st.modes) {
     keys(m, { re: 1, im: 1, error: 1, profile: 1, left: 1 }, 'stability.modes[]');
@@ -1125,6 +1126,14 @@ export function variants({ driftlet, kit }) {
   /** @type {{ host: Minimal<InsertedDef> }} */
   const inserted = { host: { D: 1e-14, mu0: -4 * FARADAY, cMax } };
   variantsHeld('MaterialDef.inserted', inserted, (li) => run(host(/** @type {InsertedDef} */ (li))));
+  // (Minimal of a type whose keys are all optional is {}, which takes any keys: so each required key is
+  // also held by a declaration without it, which must fail to type)
+  // @ts-expect-error: D is required
+  /** @type {InsertedDef} */ const noD = { mu0: 0, cMax }; void noD;
+  // @ts-expect-error: mu0 is required
+  /** @type {InsertedDef} */ const noMu0 = { D: 1e-14, cMax }; void noMu0;
+  // @ts-expect-error: cMax is required
+  /** @type {InsertedDef} */ const noCMax = { D: 1e-14, mu0: 0 }; void noCMax;
   /** @param {InnerDef} inner @returns {Definition} */
   const ptCell = (inner) => ({
     T, library: [kit.aqueous(['K+', 'Cl-'], { epsr: 0 }), kit.metal('Pt')],
