@@ -180,7 +180,8 @@ rows marked **2.x**, and in the entries below.
   - the refusal audit (4 Dec): mos 113 not reached; semi 47's Newton stop one correction apart; mos
     25 stopping at call 41 of 156 on an e-fold cap's underflow (a trajectory accident; it never
     converged).
-  - behind R: react 35's load to 0 V behind 1e3 Ω·m² is bench/stress.json's one known refusal.
+  - behind R: six react cells (5, 10, 17, 19, 23, 35) refuse their load to 0 V behind 1e3 Ω·m², each
+    listed in bench/stress.json.
   - stability: bistable's outer branches behind R are undecided (130 finite modes past the 128
     searched, and the dissipation certificate fails one way; the page draws them grey), where a
     Nyquist count of 1 + R·Y(iω) is the honest route; the Fe³⁺/Fe²⁺ cell's rest flips from undecided
