@@ -1858,7 +1858,8 @@ checked by `bench/bench.js --check` (the drivers' deterministic work counters: f
 solves, iterations, against `bench/baseline.json`), `bench/stress.js` and `bench/promise.js`
 (random devices, every result judged by `check(r)` and `test/consistency.js`, and advance's promise
 against finer references, each against its saved summary), and, against 1.26.0 as a second
-implementation, `tools/oracle` (1.26.0's suite recorded and replayed on both through
-`tools/oracle/adapter-v1.js`; tools/oracle/README.md has the commands). A move or refactor meant to
+implementation, `tools/oracle` (1.26.0's suite recorded, then replayed on 1.26.0 through
+`tools/oracle/adapter-v1.js` and on 2.x through `oracle-adapter.js` at the repo root, which translates
+each 1.x call into the public API; tools/oracle/README.md has the commands). A move or refactor meant to
 change nothing changes none of their numbers, and `npm run shots` retakes the demos' screenshots
 byte for byte.
