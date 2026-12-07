@@ -1,5 +1,5 @@
 // A demo page's latency in headless Chrome, two versions side by side (the page on a base tree and
-// here, with --base; else its 1.x and 2.0 versions): the cold load
+// here, with --base; else the page here alone): the cold load
 // (cache off, a fresh tab: fetching its modules, running its script and its first solve, to the
 // load event), a slider drag on each control (a few 'input' events on the way, then 'change' at
 // the end, as a hand on a slider makes them, each handler timed, and the time to the next frame),
@@ -7,7 +7,7 @@
 // frame loop's work stretches past the display's 16.7 ms). Rounds alternate the two versions, so
 // a busy machine slows both alike; the load average is printed with the numbers.
 //
-//   node tools/latency.js <page> [--base dir|ref] [--old rev|file] [--new file] [--runs 3] [--frames 3000] [--json file] [--md file]
+//   node tools/latency.js <page> [--base dir|ref] [--new file] [--runs 3] [--frames 3000] [--json file] [--md file]
 //
 // The versions are tools/states.js's (tools/demo-page.js versionsOf): --base <dir | ref> is the page
 // on another tree, served from that tree (its src/ and helpers), beside the page here, in columns
@@ -28,11 +28,11 @@ const opt = (name, fallback) => {
 };
 const page = args.find((a, k) => !a.startsWith('--') && !args[k - 1]?.startsWith('--'));
 if (!page) {
-  console.error('usage: node tools/latency.js <page> [--base dir|ref] [--old rev|file] [--new file] [--runs 3] [--frames 3000] [--json file] [--md file]');
+  console.error('usage: node tools/latency.js <page> [--base dir|ref] [--new file] [--runs 3] [--frames 3000] [--json file] [--md file]');
   process.exit(2);
 }
 const runs = +opt('runs', 3), frameMs = +opt('frames', 3000);
-const { name, versions } = versionsOf(page, { old: opt('old'), new: opt('new'), base: opt('base') });
+const { name, versions } = versionsOf(page, { new: opt('new'), base: opt('base') });
 const pathOf = (v) => `/demos/${name}@${v.tree}.html`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

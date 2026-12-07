@@ -4,7 +4,7 @@ J–V hysteresis scans of a planar perovskite solar cell computed with
 [IonMonger](https://github.com/PerovskiteSCModelling/IonMonger) 2.0 (Courtier, Cave, Walker,
 Richardson & Foster, J. Comput. Electron. 18, 1435 (2019); commit `1ae4f9e`), for
 [`test/perovskite.test.js`](../../perovskite.test.js), which runs the same cell in driftlet (the
-kit's `perovskiteCell()`; 1.x's `test/ionmonger.test.js` reads them here too until the cutover).
+kit's `perovskiteCell()`; 1.x's `test/ionmonger.test.js` read them too, at v1.26.0).
 
 Each `scan_<rate>.csv` (bulk SRH off) and `full_<rate>.csv` (IonMonger's full defaults, bulk SRH
 on) has columns t (s), V (V), J (mA/cm², photocurrent positive); the first row's J is NaN. Rates

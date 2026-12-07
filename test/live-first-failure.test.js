@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { root } from '../tools/trees.js';
+import { root } from '../tools/repo.js';
 import { runPage, scriptOf } from '../tools/demo-page.js';
 
 const REASON = 'planted: the first solve failed';

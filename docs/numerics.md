@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 # Numerics
 
 What driftlet discretizes, how it solves the discrete equations, and which of its answers are

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { root } from '../tools/trees.js';
+import { root } from '../tools/repo.js';
 import { pageTheory } from '../tools/demo-page.js';
 
 const demos = join(root, 'demos');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { root } from '../tools/trees.js';
+import { root } from '../tools/repo.js';
 import { slug, anchorsOf, linksOf, brokenLinks } from './links.js';
 
 // Every relative link and #anchor in the front docs and docs/*.md resolves on GitHub: the file is

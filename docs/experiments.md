@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 # Against experiment
 
 The validation suite holds driftlet to analytic limits: Cottrell, Debye, Shockley, cable theory. This

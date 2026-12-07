@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://marklundeberg.com/driftlet/docs/logo-dark.svg">

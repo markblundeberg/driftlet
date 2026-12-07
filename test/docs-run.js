@@ -1,8 +1,8 @@
-// Running the docs' examples against a source tree (test/docs.test.js; held to fixture pages by
-// test/docs-tooling.test.js). 1.x's test/docs.test.js, as functions that take the tree:
+// Running the docs' examples against src/ (test/docs.test.js; held to fixture pages by
+// test/docs-tooling.test.js):
 //
 // - a ```js block (or ```js figure=NAME) runs as a module, its imports of 'driftlet', 'driftlet/kit'
-//   … and of the CDN copy pointed at the tree. Other fences are skipped: ```js nocheck (sketches,
+//   … and of the CDN copy pointed at src/. Other fences are skipped: ```js nocheck (sketches,
 //   fragments), and docs/migration.md's ```js 1.x and ```js 2.0, which test/api-migration.test.js
 //   runs against their own versions.
 // - a logging line's comment that starts `// =>` is a claim about what it prints: the items listed
@@ -16,15 +16,15 @@
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
-import { root } from '../tools/trees.js';
+import { root } from '../tools/repo.js';
 
-export const entry = (tree, name) => pathToFileURL(join(root, `${tree}/${name}.js`)).href;
+export const entry = (name) => pathToFileURL(join(root, `src/${name}.js`)).href;
 
-/** A page's code with its imports of the package, or of its CDN copy, pointed at `tree`. */
-export const local = (code, tree) =>
+/** A page's code with its imports of the package, or of its CDN copy, pointed at src/. */
+export const local = (code) =>
   code
-    .replaceAll(/from 'driftlet(?:\/(\w+))?'/g, (_, sub) => `from '${entry(tree, sub ?? 'index')}'`)
-    .replaceAll(/'https:\/\/cdn\.jsdelivr\.net\/npm\/driftlet@[^/]+\/src\/(\w+)\.js'/g, (_, name) => `'${entry(tree, name)}'`);
+    .replaceAll(/from 'driftlet(?:\/(\w+))?'/g, (_, sub) => `from '${entry(sub ?? 'index')}'`)
+    .replaceAll(/'https:\/\/cdn\.jsdelivr\.net\/npm\/driftlet@[^/]+\/src\/(\w+)\.js'/g, (_, name) => `'${entry(name)}'`);
 
 let runs = 0;
 // (a module's text is its identity: without the count, the same block run twice would run once)
@@ -94,8 +94,8 @@ export function blocksOf(text) {
   };
 }
 
-/** Run one example against `tree`, holding each `// =>` claim to what its line printed. */
-export async function runExample(code, tree, where = 'the example') {
+/** Run one example, holding each `// =>` claim to what its line printed. */
+export async function runExample(code, where = 'the example') {
   const logs = [], printed = new Map();
   globalThis.__docsLog = (i, ...a) => {
     logs.push(a);
@@ -103,7 +103,7 @@ export async function runExample(code, tree, where = 'the example') {
   };
   try {
     const lines = code.split('\n');
-    await run(local(lines.map((l, i) => l.replaceAll('console.log(', `__docsLog(${i}, `)).join('\n'), tree));
+    await run(local(lines.map((l, i) => l.replaceAll('console.log(', `__docsLog(${i}, `)).join('\n')));
     for (const line of logs) for (const v of line) if (typeof v === 'number') assert.ok(Number.isFinite(v), `${where}: printed ${line}`);
     lines.forEach((l, i) => {
       const claim = /\/\/ => ?(.*)$/.exec(l)?.[1];
@@ -143,14 +143,14 @@ const until = async (cond, ms = 10000) => {
   return true;
 };
 
-/** Run an html page's module script against `tree`: it draws, and redraws when its control moves (each within `ms`). */
-export async function runPage(page, tree, where = 'the page', { ms = 10000 } = {}) {
+/** Run an html page's module script: it draws, and redraws when its control moves (each within `ms`). */
+export async function runPage(page, where = 'the page', { ms = 10000 } = {}) {
   const script = /<script type="module">([\s\S]*?)<\/script>/.exec(page)?.[1];
   assert.ok(script !== undefined, `${where}: no <script type="module">`);
   const doc = stubDocument();
   globalThis.document = doc;
   try {
-    await run(local(script, tree));
+    await run(local(script));
     const ids = [...page.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
     const shown = () => ids.map((id) => doc.element(id).innerHTML).join('');
     assert.ok(await until(() => shown().includes('<svg'), ms), `${where}: it draws an SVG`);
@@ -181,5 +181,5 @@ export function sameDrawing(a, b, tol = 0.011) {
 export const listingOf = (page) =>
   /<pre class="recipe" id="recipe"><code>([\s\S]*?)<\/code><\/pre>/.exec(page)?.[1].replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 
-/** A listing's CDN imports as a demo page in the repo imports them: '../<tree>/NAME.js'. */
-export const toRepo = (code, tree) => code.replaceAll(/'https:\/\/cdn\.jsdelivr\.net\/npm\/driftlet@[^/]+\/src\/(\w+)\.js'/g, `'../${tree}/$1.js'`);
+/** A listing's CDN imports as a demo page in the repo imports them: '../src/NAME.js'. */
+export const toRepo = (code) => code.replaceAll(/'https:\/\/cdn\.jsdelivr\.net\/npm\/driftlet@[^/]+\/src\/(\w+)\.js'/g, `'../src/$1.js'`);

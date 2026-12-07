@@ -1,14 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { oneX, marked, treeOf, pageTreeOf } from '../tools/trees.js';
 import { figuresOf, drawFigure } from '../tools/figures.js';
 import { blocksOf, runExample, runPage, sameDrawing, local, entry, claimItems, claimMiss } from './docs-run.js';
 
-// The docs tooling held to fixture pages: test/docs.test.js runs 2.0's pages with these functions,
-// and until the G pieces port a page with plain ```js blocks it runs none, so what it would do is
-// shown here. (A planted wrong claim, a block on the wrong tree, a page that doesn't redraw: each
-// must fail, with a message naming it.)
-const TWO = oneX ? 'src' : 'src';
+// The docs tooling held to fixture pages: test/docs.test.js runs the docs' pages with these
+// functions, and here each is shown on a page made for it. (A planted wrong claim, a page that
+// doesn't redraw: each must fail, with a message naming it.)
 const fence = '```';
 const salt = `import { compile } from 'driftlet';
 import { aqueous, bath } from 'driftlet/kit';
@@ -38,7 +35,7 @@ draw();
 const figure = `${salt}import { bandDiagram } from 'driftlet/plot';
 bandDiagram(cell.solve({ V: { right: 0.01 } }), { title: 'a salt cell' });
 `;
-const doc = (first) => `${first}# A page
+const doc = `# A page
 
 ${fence}js
 ${example}${fence}
@@ -61,38 +58,29 @@ ${fence}js nocheck
 a fragment {
 ${fence}
 `;
-const MARKED = '<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->\n';
-
-test("a page is 2.0's by its first line, and its blocks are the plain js ones (1.x, 2.0 and nocheck fences skipped)", () => {
-  assert.equal(marked(doc(MARKED)), true);
-  assert.equal(treeOf(doc(MARKED)), TWO);
-  assert.equal(treeOf(doc('')), 'src');
-  assert.equal(treeOf(`\n${doc(MARKED)}`), 'src', 'the mark on the first line only');
-  assert.equal(pageTreeOf("import { compile } from '../src/index.js';"), TWO);
-  assert.equal(pageTreeOf("import { Device } from '../src/index.js';"), 'src');
-  const { examples, pages } = blocksOf(doc(MARKED));
+test("a page's blocks are the plain js ones (1.x, 2.0 and nocheck fences skipped)", () => {
+  const { examples, pages } = blocksOf(doc);
   assert.deepEqual(examples.map((e) => e.code), [example, figure]);
-  assert.deepEqual(examples.map((e) => e.line), [4, 17]);
+  assert.deepEqual(examples.map((e) => e.line), [3, 16]);
   assert.deepEqual(pages.map((p) => p.page), [page]);
-  assert.deepEqual(figuresOf('docs/x.md', doc(MARKED)).map(({ name, tree }) => [name, tree]), [['fixture-salt', TWO]]);
-  assert.deepEqual(figuresOf('docs/x.md', doc('')).map(({ tree }) => tree), ['src']);
+  assert.deepEqual(figuresOf('docs/x.md', doc).map(({ name }) => name), ['fixture-salt']);
 });
 
-test("imports of 'driftlet', its subpaths and its CDN copy point at the page's tree", () => {
+test("imports of 'driftlet', its subpaths and its CDN copy point at src/", () => {
   const code = "import { a } from 'driftlet';\nimport { b } from 'driftlet/kit';\nimport { c } from 'https://cdn.jsdelivr.net/npm/driftlet@9.9.9/src/plot.js';";
-  assert.equal(local(code, TWO), `import { a } from '${entry(TWO, 'index')}';\nimport { b } from '${entry(TWO, 'kit')}';\nimport { c } from '${entry(TWO, 'plot')}';`);
+  assert.equal(local(code), `import { a } from '${entry('index')}';\nimport { b } from '${entry('kit')}';\nimport { c } from '${entry('plot')}';`);
 });
 
 test('an example runs on 2.0 and its claims hold; a wrong claim, a non-finite number or a claim on a silent line fails, naming it', async () => {
-  await runExample(example, TWO, 'x.md:4');
-  await assert.rejects(runExample(example.replace('=> 126', '=> 127'), TWO, 'x.md:4'), /x\.md:4: the comment says 127, the line printed "126"/);
-  await assert.rejects(runExample(example.replace('=> true, left', '=> true, middle'), TWO, 'x.md:4'), /the comment says middle/);
-  await assert.rejects(runExample(`${example}console.log(0 / 0);\n`, TWO, 'x.md:4'), /x\.md:4: printed NaN/);
-  await assert.rejects(runExample('const a = 1; // => 1\n', TWO, 'x.md:4'), /belongs on the line that logs/);
+  await runExample(example, 'x.md:4');
+  await assert.rejects(runExample(example.replace('=> 126', '=> 127'), 'x.md:4'), /x\.md:4: the comment says 127, the line printed "126"/);
+  await assert.rejects(runExample(example.replace('=> true, left', '=> true, middle'), 'x.md:4'), /the comment says middle/);
+  await assert.rejects(runExample(`${example}console.log(0 / 0);\n`, 'x.md:4'), /x\.md:4: printed NaN/);
+  await assert.rejects(runExample('const a = 1; // => 1\n', 'x.md:4'), /belongs on the line that logs/);
   // parentheses on a word are printed text and checked; an aside after a space is prose, skipped
-  await runExample(`${salt}console.log(\`I(10 mV) = \${cell.solve({ V: { right: 0.01 } }).terminals.right.current.toPrecision(3)}\`); // => I(10 mV) = 126 (Ohm's law)\n`, TWO, 'x.md:5');
-  await assert.rejects(runExample(`${salt}console.log(\`I(10 mV) = 126\`); // => I(20 mV) = 126\n`, TWO, 'x.md:5'), /the comment says I\(20 mV\) = 126/);
-  await assert.rejects(runExample('console.log(1); // =>\n', TWO, 'x.md:4'), /with nothing to check/);
+  await runExample(`${salt}console.log(\`I(10 mV) = \${cell.solve({ V: { right: 0.01 } }).terminals.right.current.toPrecision(3)}\`); // => I(10 mV) = 126 (Ohm's law)\n`, 'x.md:5');
+  await assert.rejects(runExample(`${salt}console.log(\`I(10 mV) = 126\`); // => I(20 mV) = 126\n`, 'x.md:5'), /the comment says I\(20 mV\) = 126/);
+  await assert.rejects(runExample('console.log(1); // =>\n', 'x.md:4'), /with nothing to check/);
 });
 
 test("a claim's items stand whole in what the line printed, in order, each once; asides and what follows a colon are prose", () => {
@@ -125,26 +113,21 @@ test("a claim's items stand whole in what the line printed, in order, each once;
 
 test('an example whose claim matches only as a substring, out of order or twice over fails, naming the item', async () => {
   const two = `${salt}const r = cell.solve({ V: { right: 0.01 } });\nconsole.log(r.ok, r.terminals.right.current.toPrecision(4));`;
-  await runExample(`${two} // => true, 126.4\n`, TWO, 'x.md:4');
-  await assert.rejects(runExample(`${two} // => true, 126\n`, TWO, 'x.md:4'), /the comment says 126, the line printed "true 126\.4"/);
-  await assert.rejects(runExample(`${two} // => true, 26.4\n`, TWO, 'x.md:4'), /the comment says 26\.4/);
-  await assert.rejects(runExample(`${two} // => 126.4, true\n`, TWO, 'x.md:4'), /the comment says true/);
-  await assert.rejects(runExample(`${two} // => true, true\n`, TWO, 'x.md:4'), /the comment says true/);
-});
-
-test("a 2.0 example fails on 1.x's tree, and a 1.x example on 2.0's", { skip: !oneX && 'src/ is 2.0 now' }, async () => {
-  await assert.rejects(runExample(example, 'src'), /compile/);
-  await assert.rejects(runExample("import { Device } from 'driftlet';\nnew Device({});\n", TWO), /Device|compile/);
+  await runExample(`${two} // => true, 126.4\n`, 'x.md:4');
+  await assert.rejects(runExample(`${two} // => true, 126\n`, 'x.md:4'), /the comment says 126, the line printed "true 126\.4"/);
+  await assert.rejects(runExample(`${two} // => true, 26.4\n`, 'x.md:4'), /the comment says 26\.4/);
+  await assert.rejects(runExample(`${two} // => 126.4, true\n`, 'x.md:4'), /the comment says true/);
+  await assert.rejects(runExample(`${two} // => true, true\n`, 'x.md:4'), /the comment says true/);
 });
 
 test('an html page draws on 2.0 and redraws when its control moves; one that never redraws fails', async () => {
-  await runPage(page, TWO, 'x.md:13');
-  await assert.rejects(runPage(page.replace("V.addEventListener('input', draw);", ''), TWO, 'x.md:13', { ms: 300 }), /x\.md:13: it redraws/);
-  await assert.rejects(runPage(page.replace('figure.innerHTML = ', 'void '), TWO, 'x.md:13', { ms: 300 }), /it draws an SVG/);
+  await runPage(page, 'x.md:13');
+  await assert.rejects(runPage(page.replace("V.addEventListener('input', draw);", ''), 'x.md:13', { ms: 300 }), /x\.md:13: it redraws/);
+  await assert.rejects(runPage(page.replace('figure.innerHTML = ', 'void '), 'x.md:13', { ms: 300 }), /it draws an SVG/);
 });
 
 test("a figure block draws one diagram through 2.0's plot, the same twice; a second diagram or another state is a different figure", async () => {
-  const [block] = figuresOf('docs/x.md', doc(MARKED));
+  const [block] = figuresOf('docs/x.md', doc);
   const a = await drawFigure(block), b = await drawFigure(block);
   assert.match(a, /^<svg[\s\S]*driftlet-figure-fixture-salt[\s\S]*a salt cell[\s\S]*<\/svg>\n$/);
   assert.ok(sameDrawing(a, b));

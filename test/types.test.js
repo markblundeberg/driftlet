@@ -37,7 +37,7 @@ test('the declarations compile a typed use of every verb\'s result and every kit
   try {
     const out = tsc(emitArgs(join(dir, 'decl')), root);
     assert.equal(out.status, 0, `npm run types failed:\n${out.stdout}${out.stderr}`);
-    // (outside the repo, so 'driftlet' can't resolve to the package itself: 1.x's types until the cutover)
+    // (outside the repo, so 'driftlet' can't resolve to the package itself)
     copyFileSync(join(root, 'test/types/usage.js'), join(dir, 'usage.js'));
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ type: 'module' }));
     writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({

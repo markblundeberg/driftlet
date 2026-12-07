@@ -7,7 +7,7 @@ import * as driftlet from '../src/index.js';
 import { OPTION_RENAMES } from '../src/api.js';
 import * as kit from '../src/kit.js';
 import { semiconductor, ohmic, bath, aqueous, metal, units, build, combine, alloy, recorder, injector, photogeneration, recombination, hodgkinHuxley } from '../src/kit.js';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { axonDef } from './api-fixtures.js';
@@ -122,26 +122,23 @@ test('1.x option renames, every key on every verb: each names an option that ver
   }
 });
 
-// --- docs/migration.md, run. Its ```js 2.0 blocks run against src and its ```js 1.x blocks against
-// src/ while src/ is 1.x (on `next` before the cutover; after it they're skipped, their numbers
-// standing as 1.26.0 printed them), each after the setup block of its version above it, and a
-// number after `// =>` is held to what its line prints (as test/docs.test.js does). Each message the
-// page quotes as `CallError: …` (DefinitionError, ResultError, KitError) is one 2.0 throws at a 1.x
-// spelling below, verbatim (up to a closing …), and each spelling below is quoted on the page; a row
-// that says a feature is "2.0.0, not yet" or "2.x" is one 2.0 still refuses, so a piece that lands it
-// is told to change the row.
+// --- docs/migration.md, run. Its ```js 2.0 blocks run against src/, each after the 2.0 setup block
+// above it, and a number after `// =>` is held to what its line prints (as test/docs.test.js does);
+// its ```js 1.x blocks stand as 1.26.0 printed them (they ran against 1.x's tree until the
+// cutover). Each message the page quotes as `CallError: …` (DefinitionError, ResultError, KitError)
+// is one 2.0 throws at a 1.x spelling below, verbatim (up to a closing …), and each spelling below
+// is quoted on the page; a row that says a feature is "2.0.0, not yet" or "2.x" is one 2.0 still
+// refuses, so a piece that lands it is told to change the row.
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const page = readFileSync(join(root, 'docs/migration.md'), 'utf8');
-const oneX = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version.startsWith('1.') && existsSync(join(root, 'src/device.js'));
-const TREE = { '2.0': 'src', '1.x': 'src' };
-const local = (code, tree) => code.replaceAll(/from 'driftlet(?:\/(\w+))?'/g, (_, sub) => `from '${pathToFileURL(join(root, tree, `${sub ?? 'index'}.js`)).href}'`);
+const local = (code) => code.replaceAll(/from 'driftlet(?:\/(\w+))?'/g, (_, sub) => `from '${pathToFileURL(join(root, 'src', `${sub ?? 'index'}.js`)).href}'`);
 const run = (src) => import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
 
-async function runBlock(code, tree) {
+async function runBlock(code) {
   const printed = new Map();
   globalThis.__migrationLog = (i, ...a) => printed.set(i, `${printed.get(i) ?? ''}${a.map((v) => (typeof v === 'string' ? v : JSON.stringify(v))).join(' ')}\n`);
   const lines = code.split('\n');
-  await run(local(lines.map((l, i) => l.replaceAll('console.log(', `__migrationLog(${i}, `)).join('\n'), tree));
+  await run(local(lines.map((l, i) => l.replaceAll('console.log(', `__migrationLog(${i}, `)).join('\n')));
   lines.forEach((l, i) => {
     const claim = /\/\/ => ?(.*)$/.exec(l)?.[1];
     if (claim === undefined) return;
@@ -155,8 +152,8 @@ for (const m of page.matchAll(/```js (1\.x|2\.0)( setup)?\n([\s\S]*?)```/g)) {
   const [, version, setup, body] = m, k = ++blockNo, line = page.slice(0, m.index).split('\n').length;
   if (setup) setups[version] = body;
   const code = setup ? body : `${setups[version] ?? ''}\n${body}`;
-  const skip = version === '1.x' && !oneX && 'src/ is 2.0 now: the 1.x blocks stand as 1.26.0 printed them';
-  test(`docs/migration.md: block ${k} (${version}${setup ?? ''}, line ${line}) runs on ${version} and prints what its comments say`, { skip }, () => runBlock(code, TREE[version]));
+  if (version === '1.x') continue;
+  test(`docs/migration.md: block ${k} (${version}${setup ?? ''}, line ${line}) runs on ${version} and prints what its comments say`, () => runBlock(code));
 }
 
 // The page's quotes: `Name: message`, verbatim, or a prefix of one where it ends in …

@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 # The kit
 
 `driftlet/kit` is the porcelain around the plain definition and its results. It writes the pieces

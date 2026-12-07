@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 # How far to trust it
 
 A drift–diffusion solver is quick to start and slow to finish. The first version solves a pn

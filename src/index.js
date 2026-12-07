@@ -1,4 +1,4 @@
-// driftlet 2.0's entry ('driftlet' once 2.0 is released; src/index.js is 1.x's until then): compile
+// driftlet's entry ('driftlet'): compile
 // and its errors (api.js), the units and constants 1.x exported beside them, and 1.x's retired
 // exports as stubs that throw their 2.0 form (a missing export can't carry a message: the Stage 3
 // API draft §4, D1, D10).

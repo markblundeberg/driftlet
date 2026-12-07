@@ -3,14 +3,11 @@
 // for a while, then has every control moved to its extremes (sliders to min and max, every
 // option of every select, checkboxes toggled, buttons pressed). It fails on any uncaught
 // exception, console error or failed request, on a page without plots, or on NaN in a plot.
-// Until the cutover a page runs on 1.x (src/) or 2.0 (src/), by what its script imports
-// (tools/trees.js), and it fails on a request into the other tree: one driftlet per page.
-// Then 2.0 in a real module Web Worker (test/fixtures/web-worker.html): loaded over HTTP, a
+// Then driftlet in a real module Web Worker (test/fixtures/web-worker.html): loaded over HTTP, a
 // definition posted to it, and the whole result posted back the same to the last bit.
 //
 //   npm run smoke [-- pages…]       (CHROME=/path/to/chrome to choose the browser; the page
-//                                    name `worker` runs the Worker check alone; --tree 2.0 or
-//                                    --tree 1.x the pages on that tree; --jobs N pages at a
+//                                    name `worker` runs the Worker check alone; --jobs N pages at a
 //                                    time, each in its own window of the one Chrome, default 4:
 //                                    most of the time is settle sleeps, so windows overlap well.
 //                                    With N > 1 the slowest pages start first and Chrome is
@@ -19,11 +16,10 @@
 //                                    --jobs 1 is the pages one by one, in alphabetical order,
 //                                    in plain Chrome)
 
-import { readdir, readFile, mkdtemp, rm } from 'node:fs/promises';
+import { readdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { root, serve, launch, connect } from './serve.js';
-import { oneX, pageTreeOf } from './trees.js';
 
 const settle = 2500; // ms a page runs after loading, and after each control is moved
 
@@ -57,14 +53,8 @@ const plotsScript = `(() => {
   return { plots: svgs.length, bad };
 })()`;
 
-// A page's tree, and the one it mustn't touch ('src' pages and 'src' ones, before the cutover).
-const treeOf = async (page) => (page === 'index.html' ? null : pageTreeOf(await readFile(join(root, 'demos', page), 'utf8')));
-const TREE_NAMES = { src: oneX ? '1.x' : 'src', src: '2.0' };
-
-async function check(cdp, base, page, tree) {
+async function check(cdp, base, page) {
   const problems = [];
-  const other = oneX && tree ? (tree === 'src' ? '/src/' : '/src/') : null;
-  const strays = new Set();
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
   const listen = (msg) => {
@@ -77,8 +67,6 @@ async function check(cdp, base, page, tree) {
       problems.push(`console.${p.type}: ${p.args.map((a) => a.value ?? a.description).join(' ')}`);
     } else if (msg.method === 'Log.entryAdded' && p.entry.level === 'error') {
       problems.push(`${p.entry.source}: ${p.entry.text}${p.entry.url ? ` (${p.entry.url})` : ''}`);
-    } else if (msg.method === 'Network.requestWillBeSent' && other && new URL(p.request.url).pathname.startsWith(other)) {
-      strays.add(new URL(p.request.url).pathname);
     }
   };
   cdp.on(listen);
@@ -87,7 +75,6 @@ async function check(cdp, base, page, tree) {
     await cdp.send('Runtime.enable', {}, sessionId);
     await cdp.send('Log.enable', {}, sessionId);
     await cdp.send('Page.enable', {}, sessionId);
-    if (other) await cdp.send('Network.enable', {}, sessionId);
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
     const loaded = new Promise((ok) => {
       const f = (msg) => msg.sessionId === sessionId && msg.method === 'Page.loadEventFired' && (cdp.off(f), ok());
@@ -104,7 +91,6 @@ async function check(cdp, base, page, tree) {
     const { plots, bad } = await run(plotsScript);
     if (page !== 'index.html' && plots === 0) problems.push('no plots on the page');
     for (const t of bad) problems.push(`NaN or Infinity drawn in: ${t}`);
-    if (strays.size) problems.push(`a ${TREE_NAMES[tree]} page loaded the other tree: ${[...strays].slice(0, 4).join(', ')}${strays.size > 4 ? ` and ${strays.size - 4} more` : ''}`);
     return { problems, moves: moves.length, plots };
   } finally {
     cdp.off(listen);
@@ -112,7 +98,7 @@ async function check(cdp, base, page, tree) {
   }
 }
 
-// 2.0 in a module Worker: the page's promise, with any exception, console error or failed load.
+// driftlet in a module Worker: the page's promise, with any exception, console error or failed load.
 const WORKER_PAGE = 'test/fixtures/web-worker.html';
 async function workerCheck(cdp, base) {
   const problems = [];
@@ -148,9 +134,6 @@ async function workerCheck(cdp, base) {
 }
 
 const argv = process.argv.slice(2);
-const treeArg = argv.includes('--tree') ? argv[argv.indexOf('--tree') + 1] : undefined;
-const wantTree = treeArg === undefined ? undefined : { '2.0': 'src', '2': 'src', '1.x': 'src', '1': 'src' }[treeArg];
-if (treeArg !== undefined && !wantTree) throw new Error(`--tree is 2.0 or 1.x, got ${treeArg}`);
 const jobsAt = argv.indexOf('--jobs');
 const jobsArg = jobsAt < 0 ? undefined : argv[jobsAt + 1] ?? '';
 if (jobsArg !== undefined && !/^[1-9]\d*$/.test(jobsArg)) {
@@ -158,12 +141,10 @@ if (jobsArg !== undefined && !/^[1-9]\d*$/.test(jobsArg)) {
   process.exit(2);
 }
 const jobs = jobsArg === undefined ? 4 : Number(jobsArg);
-const args = argv.filter((a, k) => a !== '--tree' && argv[k - 1] !== '--tree' && a !== '--jobs' && argv[k - 1] !== '--jobs');
-const worker = args.length === 0 ? treeArg === undefined : args.includes('worker');
+const args = argv.filter((a, k) => a !== '--jobs' && argv[k - 1] !== '--jobs');
+const worker = args.length === 0 || args.includes('worker');
 const named = args.filter((a) => a !== 'worker');
-let pages = named.length > 0 || (args.length > 0 && treeArg === undefined) ? named : (await readdir(join(root, 'demos'))).filter((f) => f.endsWith('.html')).sort();
-const trees = Object.fromEntries(await Promise.all(pages.map(async (p) => [p, await treeOf(p)])));
-if (wantTree) pages = pages.filter((p) => trees[p] === wantTree);
+const pages = args.length > 0 ? named : (await readdir(join(root, 'demos'))).filter((f) => f.endsWith('.html')).sort();
 const server = await serve();
 const base = `http://127.0.0.1:${server.address().port}`;
 const profile = await mkdtemp(join(tmpdir(), 'driftlet-smoke-'));
@@ -184,15 +165,14 @@ try {
   const pageCdp = jobs > 1 ? { ...cdp, send: (method, params, sessionId) => cdp.send(method, method === 'Target.createTarget' ? { ...params, newWindow: true } : params, sessionId) } : cdp;
   const runPage = async (page) => {
     const t0 = Date.now();
-    const { problems, moves, plots } = await check(pageCdp, base, page, trees[page]);
+    const { problems, moves, plots } = await check(pageCdp, base, page);
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
-    const on = trees[page] && oneX ? ` [${TREE_NAMES[trees[page]]}]` : '';
     if (problems.length === 0) {
       passed++;
-      console.log(`ok   ${page}${on} (${plots} plots, ${moves} control moves, ${secs} s)`);
+      console.log(`ok   ${page} (${plots} plots, ${moves} control moves, ${secs} s)`);
     } else {
       failed++;
-      console.log(`FAIL ${page}${on} (${secs} s)`);
+      console.log(`FAIL ${page} (${secs} s)`);
       for (const p of [...new Set(problems)]) console.log(`       ${p}`);
     }
   };
@@ -202,10 +182,10 @@ try {
   }));
   if (worker) {
     const { problems, ms, current } = await workerCheck(cdp, base);
-    if (problems.length === 0) console.log(`ok   2.0 in a module Web Worker (${WORKER_PAGE}: the whole result back to the last bit, by hand, by compileInWorker and by live, I = ${current} A/m², ${ms} ms)`);
+    if (problems.length === 0) console.log(`ok   driftlet in a module Web Worker (${WORKER_PAGE}: the whole result back to the last bit, by hand, by compileInWorker and by live, I = ${current} A/m², ${ms} ms)`);
     else {
       failed++;
-      console.log(`FAIL 2.0 in a module Web Worker (${WORKER_PAGE})`);
+      console.log(`FAIL driftlet in a module Web Worker (${WORKER_PAGE})`);
       for (const p of [...new Set(problems)]) console.log(`       ${p}`);
     }
   }
@@ -219,8 +199,7 @@ try {
 // (the count beside what it covers, and a shortfall fails: "every page passed" once rested on output
 // piped through tail, which hid 26 pages)
 const workerFailed = failed > pages.length - passed;
-const twos = pages.filter((p) => trees[p] === 'src').length;
-console.log(`ok ${passed} of ${pages.length} pages${oneX && twos ? ` (${twos} on 2.0)` : ''}${worker ? `; the Web Worker check ${workerFailed ? 'failed' : 'passed'}` : ''}`);
+console.log(`ok ${passed} of ${pages.length} pages${worker ? `; the Web Worker check ${workerFailed ? 'failed' : 'passed'}` : ''}`);
 if (failed > 0 || passed !== pages.length) {
   console.log(`${failed - (workerFailed ? 1 : 0)} of ${pages.length} pages failed${workerFailed ? ', and the Web Worker check' : ''}`);
   process.exit(1);

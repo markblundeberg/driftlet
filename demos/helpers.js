@@ -1,19 +1,17 @@
-// The demo pages' helpers that don't depend on which driftlet a page runs: the page's own code
+// The demo pages' helpers that need no driftlet: the page's own code
 // shown as a worked example, slider state from the URL, the pause, the slice's cell notation, and
-// the level diagrams and profiles drawn to line up beneath them (given a tree's plot and kit).
+// the level diagrams and profiles drawn to line up beneath them (given driftlet's plot and kit).
 //
-// A page imports them through its tree's file, which says which driftlet it uses: './common.js'
-// (1.x: src/) or './common.js' (2.0: src/, until the cutover renames it src/). Nothing here
-// imports either tree, so a page loads one driftlet only (npm run smoke checks it).
+// A page imports them through './common.js', which binds them to driftlet; nothing here imports
+// driftlet itself.
 
 // The page's module script, with its imports as they'd read from the package, in a panel.
 export function showCode() {
   const script = document.querySelector('script[type="module"]');
   const code = script.textContent
     .replace(/^\n/, '')
-    .replace(/'\.\.\/src?\/index\.js'/g, "'driftlet'")
-    .replace(/'\.\.\/src?\/(kit|plot|worker)\.js'/g, "'driftlet/$1'")
-    .replaceAll("'./common.js'", "'./common.js'");
+    .replace(/'\.\.\/src\/index\.js'/g, "'driftlet'")
+    .replace(/'\.\.\/src\/(kit|plot|worker)\.js'/g, "'driftlet/$1'");
   const details = document.createElement('details');
   details.className = 'code';
   details.innerHTML = '<summary>The code (the whole page script; <code>chart</code> and <code>common.js</code> are this site’s small helpers)</summary><pre><code></code></pre>';

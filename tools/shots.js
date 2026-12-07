@@ -1,17 +1,15 @@
 // The demos' screenshots (the gallery's thumbnails and the README's), retaken: each page with
 // ?shot (title and figures only) and the state it's shown in, in headless Chrome on virtual
-// time, so an animation is caught at the same moment every run. Until the cutover each line says
-// which driftlet the page ran (tools/trees.js): a 2.0 page's shot is taken as any other's.
+// time, so an animation is caught at the same moment every run.
 //
 //   npm run shots [-- pages…]       (into demos/screenshots/; CHROME=/path/to/chrome)
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findChrome, root, serve } from './serve.js';
-import { oneX, pageTreeOf } from './trees.js';
 
 // Each page's query (its state: a time to stop at, a slider) and how long it runs, virtually.
 const SHOTS = {
@@ -61,8 +59,7 @@ try {
     await promisify(execFile)(chrome, ['--headless', '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${profile}`, `--virtual-time-budget=${budget}`,
       `--screenshot=${out}`, '--window-size=1000,640', `${base}/demos/${n}.html?${query ? `${query}&` : ''}shot`], { timeout: 300000 });
     await rm(profile, { recursive: true, force: true });
-    const tree = oneX && pageTreeOf(await readFile(join(root, 'demos', `${n}.html`), 'utf8')) === 'src' ? ' [2.0]' : oneX ? ' [1.x]' : '';
-    console.log(`demos/screenshots/${n}.png${tree}`);
+    console.log(`demos/screenshots/${n}.png`);
   }
 } finally {
   server.close();

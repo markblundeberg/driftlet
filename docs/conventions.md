@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 # Conventions
 
 Conventions are where users of any drift–diffusion code go wrong, so here they all are in one

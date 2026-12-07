@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 # Data library
 
 `driftlet/kit` carries a small library of bulk properties, each with its source, so a demo can

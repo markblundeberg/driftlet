@@ -1,6 +1,5 @@
-// Shared by the demo pages that run on driftlet 2.0 (src/ until the cutover, when this file
-// becomes common.js and src/ becomes src/): the helpers in ./helpers.js, with levels() and
-// profiles() drawn by 2.0's plot. A page on 1.x imports ./common.js instead.
+// Shared by the demo pages: the helpers in ./helpers.js, with levels() and profiles() drawn by
+// driftlet's plot.
 
 import { bandDiagram, levelChart } from '../src/plot.js';
 import { traces, speciesRole, typeset } from '../src/kit.js';

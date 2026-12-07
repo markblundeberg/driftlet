@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src/ until the cutover (tools/trees.js) -->
 # Statistics
 
 A material's **statistics** say how its concentrations follow from its species' potentials.
