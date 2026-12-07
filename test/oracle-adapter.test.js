@@ -97,13 +97,18 @@ test('a 1.x drive set, then solve, is dev.solve({ from, V }): the same numbers a
   assert.ok(Math.abs(rI.data.state.terminals.right.current - 5) < 1e-9);
 });
 
-test('a 1.x regrid after a solve is dev.regrid, its steady state carried and solved again there (as 1.x settles it), then a hardware set is dev.edit and carry', () => {
+test('a 1.x regrid after a solve is dev.regrid and carry, read unsettled and solved again there where 1.x settles it; then a hardware set is dev.edit and carry', () => {
   const device = create(diode1x());
   call(device, 'solve', []);
   assert.equal(call(device, 'set', [{ grid: { hmin: 1e-9, hmax: 3e-8 } }]).status, 'ok');
-  const r = call(device, 'solution', []);
   const dev = compile(diode2()), s0 = dev.solve();
-  const fine = dev.regrid({ hmin: 1e-9, hmax: 3e-8 }), sf = fine.solve({ from: fine.carry(s0) });
+  const fine = dev.regrid({ hmin: 1e-9, hmax: 3e-8 }), carried0 = fine.carry(s0), sf = fine.solve({ from: carried0 });
+  // 1.x's solution() reads the regridded state as interpolated, unsettled; stability refuses it
+  const r0 = call(device, 'solution', []);
+  assert.deepEqual(ofAdapter(r0), levels(carried0));
+  assert.equal(r0.data.state.steady, false);
+  assert.equal(call(device, 'stability', [{}]).status, 'refused');
+  const r = call(device, 'solve', []);
   assert.deepEqual(ofAdapter(r), levels(sf));
   assert.equal(r.data.state.steady, true);
   // new hardware: the second region 2 µm long

@@ -17,9 +17,10 @@
 //                  result says `dropped`, and compare files it apart);
 //   set(patch)     1.x's patch semantics (redrive, ports by name, a drive or a typed link replaced
 //                  whole), then: a drive alone, a control of the next calls; with no state held, the
-//                  patched definition compiled afresh; else dev.regrid (the steady state solved again
-//                  on the new grid, as 1.x settles a regrid) and/or dev.edit with '/'-paths by name,
-//                  and the state carried, newDev.carry(state);
+//                  patched definition compiled afresh; else dev.regrid and/or dev.edit with '/'-paths
+//                  by name, and the state carried, newDev.carry(state); a regridded steady state is
+//                  solved again on its new grid where 1.x settles it (in the same set where it changes
+//                  more, else at the next solve, step, advance, impedance or set);
 //   step(dt)       dev.advance({ from, by: dt, step: dt, method: 'be' by default }), 1.x's step
 //                  readout spreading a jump's impulse (r.impulses) over the step;
 //   advance(t1)    dev.advance({ from, to: t1, … }) with 1.x's options by their 2.0 names (tol → rtol,
@@ -420,7 +421,7 @@ function readout(device, r, { steady, done, transient = false, dt, startAmounts 
 
 const refused = (message, extra = {}) => ({ status: 'refused', message, warnings: [], ...extra });
 const failed = (r, prefix = '') => refused(`${prefix}${r.reason}`, { warnings: warningsOf(r) });
-const steadyHeld = (device) => device.cur?.state?.status === 'steady' && same(device.held, heldAfter(device, device.time));
+const steadyHeld = (device) => !device.unsettled && device.cur?.state?.status === 'steady' && same(device.held, heldAfter(device, device.time));
 
 // --- the calls
 // A voltage 1.x took on a terminal that drives nothing (nothing passes it), or on the only terminal
@@ -478,11 +479,13 @@ function solveOptions(opts) {
   return { ...rest, ...(Object.keys(numerics).length && { numerics }) };
 }
 function doSolve(device, [opts] = []) {
+  // (a pending regrid's settle is this solve: from the carried state, at the drive the call holds)
   const o = solveOptions(opts);
   if (o._bad !== undefined) return refused('solve: options must be an object');
   const r = following(device, () => device.dev.solve({ ...(device.cur && { from: device.cur }), ...controlsFor(device, device.time), ...o }));
   if (!r.ok) return failed(r);
   device.cur = r;
+  device.unsettled = false;
   device.held = heldAfter(device, device.time);
   return readout(device, r, { steady: true });
 }
@@ -504,6 +507,8 @@ function doTime(device, kind, [end, opts = {}]) {
   const t0 = device.time;
   const span = step ? { by: end, step: end, method: o.method ?? 'be' } : { to: end, ...(o.method !== undefined && { method: o.method }) };
   delete o.method;
+  const unsettled = settled(device);
+  if (unsettled) return unsettled;
   const startAmounts = device.cur ? amountsOf(device.cur) : null;
   const r = following(device, () => device.dev.advance({ ...(device.cur && { from: device.cur }), ...span, ...controlsFor(device, t0, { waves: true }), ...o }));
   if (!r.ok) return failed(r, `${kind}: `);
@@ -532,6 +537,8 @@ function doTime(device, kind, [end, opts = {}]) {
 function doImpedance(device, [frequencies, opts = {}]) {
   if (!isObj(opts)) return refused('impedance: options must be an object');
   const { terminal = 'right', profiles: _p, ...rest } = opts; // (profiles: the response inside, which the oracle doesn't compare)
+  const unsettled = settled(device);
+  if (unsettled) return unsettled;
   const s = following(device, () => device.dev.solve({ ...(device.cur && { from: device.cur }), ...controlsFor(device, device.time) }));
   if (!s.ok) return failed(s, 'impedance: the steady state: ');
   const z = device.dev.impedance({ from: s, terminal, f: frequencies, ...rest });
@@ -650,6 +657,8 @@ function doSet(device, patch) {
     throw error;
   }
   if (same(def1, device.def)) return { status: 'ok', warnings: [] };
+  const unsettled = settled(device);
+  if (unsettled) return unsettled;
   const was = to2(device.def), now = to2(def1);
   for (const t of [was, now]) for (const name of device.stripped) { t.drives[name] = {}; const c = name === 'left' || name === 'right' ? t.def2.contacts?.[name] : t.def2.ports?.[name]; if (c) delete c.V; }
   const hwWas = hardware(was.def2), hwNow = hardware(now.def2);
@@ -666,21 +675,26 @@ function doSet(device, patch) {
   }
   let dev = device.dev, cur = device.cur;
   const warnings = [];
-  if (!same(gridOf(hwWas), gridOf(hwNow))) {
+  const regridded = !same(gridOf(hwWas), gridOf(hwNow));
+  if (regridded) {
     const g = gridOf(hwNow), regions = Object.fromEntries(Object.entries(g.regions).filter(([, v]) => v !== undefined));
     dev = dev.regrid({ ...(g.grid ?? {}), ...(Object.keys(regions).length && { regions }) });
     const carried = dev.carry(cur);
     if (!carried.ok) return failed(carried, 'set: carry: ');
     warnings.push(...warningsOf(carried));
     cur = carried;
-    // 1.x solves a regridded steady state again on its grid, at its old drive, before what follows
-    if (device.cur.state?.status === 'steady') {
-      const s = dev.solve({ from: cur });
-      if (!s.ok) return failed(s, 'set: the regridded steady state: ');
-      cur = s;
-    }
   }
   const edits = editPaths(withoutGrid(hwWas), withoutGrid(hwNow), was.names);
+  // 1.x solves a regridded steady state again on its grid, at its old drive, before what follows
+  // (src/index.js _settleRegrid at v1.26.0): at once where the same set changes more, else lazily, at
+  // the next call that needs it (a solve, step, advance, impedance or set; not solution(), which reads
+  // the interpolated state, and stability and branch refuse it)
+  const settle = regridded && device.cur.state?.status === 'steady';
+  if (settle && Object.keys(edits).length) {
+    const s = dev.solve({ from: cur });
+    if (!s.ok) return failed(s, 'set: the regridded steady state: ');
+    cur = s;
+  }
   if (Object.keys(edits).length) {
     dev = dev.edit(edits);
     const carried = dev.carry(cur);
@@ -690,8 +704,18 @@ function doSet(device, patch) {
   }
   // (a drive is the call's, never an edit: the carried state keeps the drive it holds, and the next
   // call names what differs)
-  Object.assign(device, { def: def1, dev, drives: now.drives, cur });
+  Object.assign(device, { def: def1, dev, drives: now.drives, cur, unsettled: settle && !Object.keys(edits).length });
   return { status: 'ok', warnings };
+}
+
+// a pending regrid's steady state, solved again at the drive it holds (1.x's _settleRegrid)
+function settled(device) {
+  if (!device.unsettled) return null;
+  const s = device.dev.solve({ from: device.cur });
+  if (!s.ok) return failed(s, 'the regridded steady state, settled: ');
+  device.cur = s;
+  device.unsettled = false;
+  return null;
 }
 
 function doSolution(device) {
