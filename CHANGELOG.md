@@ -3,7 +3,7 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
-## 2.0.0 (unreleased)
+## 2.0.0 (2026-12-07)
 
 **driftlet 2 is a new API over a new solver.** A device is plain data, `compile(def)` makes it
 immutable, and a state is a value: each call starts from the state you pass it (`from`) and returns
