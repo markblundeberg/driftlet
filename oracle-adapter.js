@@ -60,8 +60,20 @@ export function create(definition) {
   return { def: definition, model: compile(definition), state: null, solved: false, time: 0 };
 }
 
+// (oracle-final scratch fix: each terminal's drive as the definition gives it, ports included, a
+// held current as I and a source behind a resistance as V with R; the original named left and right
+// only, always as V, so a port's V was missing (Vhat NaN) and a held current became V = 0)
 function controlsOf(device) {
-  return { V: Object.fromEntries(['left', 'right'].map((s) => [s, device.def.contacts?.[s]?.V ?? 0])) };
+  const V = {}, I = {}, R = {};
+  for (const t of device.model.terminals) {
+    const src = t.port ? (Array.isArray(device.def.ports) ? device.def.ports.find((p) => p.name === t.name) : device.def.ports?.[t.name]) : device.def.contacts?.[t.name];
+    if (typeof src?.I === 'number' && src?.V === undefined) I[t.name] = src.I;
+    else if (!t.port || typeof src?.V === 'number') {
+      V[t.name] = src?.V ?? 0;
+      if (typeof src?.R === 'number') R[t.name] = src.R;
+    }
+  }
+  return { V, ...(Object.keys(I).length && { I }), ...(Object.keys(R).length && { R }) };
 }
 
 // 1.x's stretches: per species, runs of regions where it is present joined by faces that don't
@@ -161,7 +173,7 @@ function readout(device, state, steady, transient = false, done) {
   };
 }
 
-const Vhat = (device) => Float64Array.from(device.model.terminals, (t) => controlsOf(device).V[t.name] / device.model.VT);
+const Vhat = (device) => device.model.driveSample(controlsOf(device));
 
 function doSolve(device) {
   const controls = controlsOf(device);
@@ -317,7 +329,7 @@ function doSet(device, patch) {
     model.x.every((x, g) => x === device.model.x[g]);
   // A new layout after a solve: a cold start is the same steady state wherever reservoirs fix
   // everything, but held amounts would restart from c0, where 1.x carries them over (src/carry.js).
-  if (device.solved && !keep && model.drive(controlsOf({ def })).conserved.length > 0) {
+  if (device.solved && !keep && model.drive(controlsOf({ def, model })).conserved.length > 0) {
     return refused('set: carrying a solved state\'s held amounts onto a new layout is not in the 2.0 slice');
   }
   device.def = def;
