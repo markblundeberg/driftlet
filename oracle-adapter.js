@@ -362,8 +362,9 @@ function equilibrium(device, r) {
   const conductor = (k) => def.materials?.[def.regions[k].material]?.conductor !== undefined;
   const out = [];
   for (const { name } of r.species) {
-    // (a graded species is left out: one bath composition is two levels at its two ends, through the grade)
-    const moves = (j) => { const s = def.materials?.[def.regions[j].material]?.species?.[name]; return s !== undefined && (s.D ?? 0) > 0 && def.regions[j].grade?.species?.[name] === undefined; };
+    const moves = (j) => { const s = def.materials?.[def.regions[j].material]?.species?.[name]; return s !== undefined && (s.D ?? 0) > 0; };
+    // (a stretch with a graded region is left out: one bath composition is two levels at its two ends, through the grade)
+    const graded = (a, b) => def.regions.slice(a, b + 1).some((g) => g.grade?.species?.[name] !== undefined);
     let k = 0;
     while (k < def.regions.length) {
       if (!moves(k)) { k++; continue; }
@@ -376,7 +377,7 @@ function equilibrium(device, r) {
       // (a rate link, a permeability or conductance, passes the species between two stretches: flat
       // each only where nothing drives it across, so only where the two contacts hold it alike)
       const rated = faces.some((f) => { const l = f?.species?.[name]; return l !== undefined && l !== 'blocked' && l !== 'equilibrium' && !(isObj(l) && (l.type === 'equilibrium' || l.type === 'blocked')); });
-      if (!(rated && !ends) && !(k0 === 0 && k === def.regions.length - 1 && !ends)) {
+      if (!graded(k0, k) && !(rated && !ends) && !(k0 === 0 && k === def.regions.length - 1 && !ends)) {
         let from = -1, to = -1;
         for (let g = 0; g < r.region.length; g++) if (r.region[g] >= k0 && r.region[g] <= k) { if (from < 0) from = g; to = g; }
         if (from >= 0 && to > from) out.push({ species: name, from, to });
