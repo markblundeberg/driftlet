@@ -913,11 +913,14 @@ says so only within its first 100 accepted steps, where the steps can still be f
 guess's relaxation. `state.impulses` lists the jump
 time and each terminal's instantaneous charge in C/m². The first step measures regular current from the projected state,
 and the next step uses BDF2 if its ratio is eligible. Fixed steps use `step` in seconds.
-If fixed-step Newton stalls or a species cut fails its audit, the driver can retry the same
-step from the last accepted sample on summed island rows. The sum cancels strong internal
+If fixed-step Newton stalls, or a species cut fails its audit at any step, the driver can retry
+the same step from the last accepted sample on summed island rows. The sum cancels strong internal
 transfers before the factorization, leaving the weak fluxes and storage that set the island's
 level. Every original physical row and the cut audit still apply. After a successful retry
-the driver tries the island basis first on later fixed steps at unchanged drive.
+the driver tries the island basis first on later steps at unchanged drive. (An adaptive step that
+stalls is halved, the controller's answer to a step too long for Newton; one whose rows converged
+and whose cut missed has lost an island's level to round-off, which no shorter step mends: a MOS
+gate step's inversion fill was held near 0.2 s for 1e5 s of it.)
 A call qualifies its start: every algebraic row within its floor, `rowTol` of its terms plus
 `levelTol` of its sensitivity. Beside a conductor every Gauss row is stepped as its change, the start's
 residual carried and never repaired, so that residual is a rounding of the row where it was last set

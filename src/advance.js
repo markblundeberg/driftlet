@@ -1743,7 +1743,14 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     const why = ordinaryRun(ordinary, out, newtonFloor);
     if (!why) return null;
-    if (fixed && !island && /^(Newton (stalled|exceeded)\b|the storage and flux at a cut)/.test(why)) {
+    // (on island rows, a fixed step that stalled or missed its cut audit; an adaptive one only where it
+    // missed the cut, its rows converged: a stall there is halved, the controller's answer to a step
+    // too long for Newton, but a missed cut is an island's level lost to the plain rows' round-off,
+    // which a shorter step doesn't mend. A MOS gate step's inversion fill, 0.6 → 0.61 V, was held near
+    // 0.2 s by it to t = 15 s (and in pieces to 1e4 s, 45,232 steps), its cut through the e⁻ chain
+    // missing by 1.33e-18 mol/m² against 1.21e-18 at h = 0.228 s; on island rows, after one retry,
+    // it runs the 1e5 s in 560: the public oracle's N5, test/mos-fill.test.js)
+    if (!island && (fixed ? /^(Newton (stalled|exceeded)\b|the storage and flux at a cut)/ : /^the storage and flux at a cut/).test(why)) {
       if (sameV(start.V, out.V)) island = eqn.islandEquation(start.ws);
       else {
         out.u.set(start.u); out.uLo.set(start.uLo);
