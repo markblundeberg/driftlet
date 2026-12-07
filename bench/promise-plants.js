@@ -12,7 +12,7 @@
 //
 // Exit 1 where a break isn't caught or a case isn't kept on this tree.
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -55,10 +55,18 @@ function treeOf(b) {
   const t = join(dir, b.name.replace(/\W+/g, '-'));
   mkdirSync(join(t, 'bench'), { recursive: true });
   if (b.commit) {
-    const tar = spawnSync('git', ['-C', here, 'archive', b.commit, 'src', 'bench/families.js'], { maxBuffer: 1 << 28 });
+    // (a commit from before the cutover holds 2.0 in src2/ and bench2/, and 1.x in src/: its 2.0 files,
+    // linked from where this tree has them, so their own imports of ../src2/ still resolve)
+    const before = spawnSync('git', ['-C', here, 'cat-file', '-e', `${b.commit}:src2`]).status === 0;
+    const [src, families] = before ? ['src2', 'bench2/families.js'] : ['src', 'bench/families.js'];
+    const tar = spawnSync('git', ['-C', here, 'archive', b.commit, src, families], { maxBuffer: 1 << 28 });
     if (tar.status !== 0) throw new Error(`git archive ${b.commit}: ${tar.stderr}`);
     const x = spawnSync('tar', ['-x', '-C', t], { input: tar.stdout });
     if (x.status !== 0) throw new Error(`tar: ${x.stderr}`);
+    if (before) {
+      symlinkSync(src, join(t, 'src'));
+      symlinkSync(join('..', families), join(t, 'bench/families.js'));
+    }
     return t;
   }
   cpSync(join(here, 'src'), join(t, 'src'), { recursive: true });
