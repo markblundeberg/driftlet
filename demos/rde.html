@@ -99,10 +99,10 @@
     that times its 1 M reference concentration. ν = 0.89 mm²/s, water's at 25 °C.</p>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { ohmic, bath, half, aqueous, metal, IONS } from '../src2/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { ohmic, bath, half, aqueous, metal, IONS } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { profiles, showCode, fromQuery, sliceNotation } from './common2.js';
+import { profiles, showCode, fromQuery, sliceNotation } from './common.js';
 
 const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY;
 const iron = half('Fe3+ + e- = Fe2+');
@@ -187,7 +187,7 @@ function sweep(k0, noise = 0, seed = 1) {
   return { k0, I, x, kl, plateau, used, tafel, back, first };
 }
 
-// (All above runs without a page: test2/demos-electrodes.test.js checks this theory against the simulation.)
+// (All above runs without a page: test/demos-electrodes.test.js checks this theory against the simulation.)
 
 const k0In = document.getElementById('k0'), EIn = document.getElementById('E'), noiseIn = document.getElementById('noise');
 let seed = 1;

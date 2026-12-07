@@ -96,10 +96,10 @@
   </section>
 </main>
 <script type="module">
-import { compile, units, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src2/index.js';
-import { ohmic, semiconductor, live, particles } from '../src2/kit.js';
+import { compile, units, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
+import { ohmic, semiconductor, live, particles } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation } from './common2.js';
+import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation } from './common.js';
 
 const Si = semiconductor('Si'), W = units.um(1.5), ND = units.perCm3(1e17), NA = units.perCm3(1e16);
 // The device, as it's drawn: a contact, n-type silicon, p-type silicon, a contact. kf is the
@@ -146,7 +146,7 @@ function ivCurve(kf) {
   }
   return iv;
 }
-// (All above runs without a page: test2/demos-semis.test.js checks it against the theory.)
+// (All above runs without a page: test/demos-semis.test.js checks it against the theory.)
 
 const bias = document.getElementById('V'), life = document.getElementById('tau');
 fromQuery(bias);

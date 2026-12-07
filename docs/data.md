@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # Data library
 
 `driftlet/kit` carries a small library of bulk properties, each with its source, so a demo can
@@ -180,7 +179,7 @@ With `T`, each 300 K number moves by a standard temperature law, through the 300
   $`N_v \propto T^{1.85}`$ (his eqs. 14 and 15, within about 2% over 200–500 K), and the gap's change
   from 300 K by his Table IV: its 150–300 K quadratic fit below 300 K, its 250–415 K line
   $`1.206 - 2.73\times10^{-4}\,T`$ eV above (extrapolated past 415 K). Its $`n_i(T)`$ is within 1% of
-  his Table I from 150 to 500 K, and its gap within 0.5 meV (test2/graded.test.js).
+  his Table I from 150 to 500 K, and its gap within 0.5 meV (test/graded.test.js).
 - **Ge and GaAs**: the gap by Varshni's form $`E_g(T) = E_{g0} - \alpha T^2/(T + \beta)`$ (Varshni,
   Physica 34, 149, 1967), with Thurmond's parameters as tabulated by Sze (Thurmond, J. Electrochem.
   Soc. 122, 1133, 1975), only its shift from 300 K used on the table's gap; $`N_c`$ and

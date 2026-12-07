@@ -109,10 +109,10 @@
     all share one readable axis.</p>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { ohmic, bath, half, aqueous, metal, IONS } from '../src2/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { ohmic, bath, half, aqueous, metal, IONS } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common2.js';
+import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common.js';
 
 const iron = half('Fe3+ + e- = Fe2+');
 // The bulk's composition, and a reference that reads the SHE scale: the bath's terminal voltage

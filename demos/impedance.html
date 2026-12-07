@@ -92,11 +92,11 @@
     diffusion behind the Warburg arc.</p>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { aqueous, traces, speciesRole, IONS } from '../src2/kit.js';
-import { levelChart } from '../src2/plot.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { aqueous, traces, speciesRole, IONS } from '../src/kit.js';
+import { levelChart } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common2.js';
+import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common.js';
 
 // The saturation demo's cell: reversible silver electrodes (Ag⁺ in equilibrium with the metal,
 // NO₃⁻ blocked) either side of 10 mM silver nitrate, strictly neutral.
@@ -136,7 +136,7 @@ function responseAt(f) {
   return { f, z: { re: r.Z.re[0], im: r.Z.im[0] }, p: r.points[0].profile };
 }
 
-// (All above runs without a page: test2/demos-cells.test.js checks this theory against the simulation.)
+// (All above runs without a page: test/demos-cells.test.js checks this theory against the simulation.)
 
 const dV = 0.01; // V: what the diagrams show, per 10 mV
 const fIn = document.getElementById('f');

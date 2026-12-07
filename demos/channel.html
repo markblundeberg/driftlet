@@ -124,10 +124,10 @@
     continuum of concentrations and a single permittivity are rough approximations.</p>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { bath, aqueous, live, check } from '../src2/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { bath, aqueous, live, check } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const AREA = Math.PI * 5e-9 * 5e-9; // a channel 10 nm across, for currents per channel
@@ -196,7 +196,7 @@ const gcSweep = (p) => {
   return gc;
 };
 
-// (All above runs without a page: test2/demos-cells.test.js checks the channel against the numbers the text gives.)
+// (All above runs without a page: test/demos-cells.test.js checks the channel against the numbers the text gives.)
 const els = {}, el = (id) => (els[id] ??= document.getElementById(id));
 const inputs = ['cl', 'cr', 'X', 'L', 'pattern', 'V', 'open'].map(el);
 for (const i of inputs) fromQuery(i);

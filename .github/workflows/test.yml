@@ -5,62 +5,9 @@ on:
   pull_request:
 
 jobs:
-  # Decide whether 1.x jobs need to run and whether src2/ (2.0) is present on this branch.
-  # On master (no src2/) run_1x is always true. On next, 1.x jobs run only when the push or PR
-  # touches src/, test/, bench/, demos/, tools/, package.json, this workflow, or a file test/docs.test.js
-  # reads (docs/, README.md, llms.txt, ROADMAP.md, CHANGELOG.md, AGENTS.md, sitemap.xml) (failing open to
-  # true whenever the base commit isn't available).
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      run_1x: ${{ steps.check.outputs.run_1x }}
-      has_v2: ${{ steps.check.outputs.has_v2 }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - id: check
-        shell: bash
-        run: |
-          if [ -d src2 ] && [ -f tools/shard-test2.js ]; then
-            echo "has_v2=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_v2=false" >> "$GITHUB_OUTPUT"
-            echo "run_1x=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          BASE=""
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE="${{ github.event.pull_request.base.sha }}"
-          else
-            BEFORE="${{ github.event.before }}"
-            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-              BASE="$BEFORE"
-            elif git rev-parse --verify origin/next >/dev/null 2>&1; then
-              MB="$(git merge-base origin/next HEAD || true)"
-              if [ -n "$MB" ] && [ "$MB" != "$(git rev-parse HEAD)" ]; then
-                BASE="$MB"
-              fi
-            fi
-          fi
-
-          if [ -z "$BASE" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
-            echo "run_1x=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [ -n "$(git diff --name-only "$BASE" HEAD -- src test bench demos tools package.json .github/workflows/test.yml docs README.md llms.txt ROADMAP.md CHANGELOG.md AGENTS.md sitemap.xml)" ]; then
-            echo "run_1x=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run_1x=false" >> "$GITHUB_OUTPUT"
-          fi
-
-  # 2.0 test suite: 4 LPT-weighted shards across Node 22, 24 and 26 (V8 differences between Node
-  # versions caught real bugs). bench2 --check runs on shard 4 across all three Node versions.
-  test2:
-    needs: changes
-    if: needs.changes.outputs.has_v2 == 'true'
+  # The suite: 4 LPT-weighted shards across Node 22, 24 and 26 (V8 differences between Node
+  # versions caught real bugs). bench --check runs on shard 4 across all three Node versions.
+  test:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false # each shard and Node version reports on its own
@@ -72,92 +19,23 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
-      - run: node tools/shard-test2.js --run ${{ matrix.shard }}/4
+      - run: node tools/shard-test.js --run ${{ matrix.shard }}/4
       - if: matrix.shard == 4
-        run: npm run bench2 -- --check
+        run: npm run bench -- --check
 
-  # 2.0 declarations: tsc once on Node 24 (no cross-V8 signal from TypeScript).
-  types2:
-    needs: changes
-    if: needs.changes.outputs.has_v2 == 'true'
+  # The declarations: tsc once on Node 24 (no cross-V8 signal from TypeScript).
+  types:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm run types2
-      - run: npx -y -p typescript@5 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext types2/index.d.ts types2/kit.d.ts types2/plot.d.ts types2/worker.d.ts
-
-  # 2.0 in a real module Web Worker in headless Chrome: always runs on next even when 1.x demos skip.
-  worker:
-    needs: changes
-    if: needs.changes.outputs.has_v2 == 'true'
-    runs-on: ubuntu-latest # has Chrome
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npm run smoke -- --tree 2.0 worker
-
-  stress2:
-    # 2.0's random devices (src2, bench2/families.js) against bench2/stress.json, each result judged
-    # by check(r) and test2/consistency.js, in a persistent chunk-1 LPT pool of four processes.
-    # Node 24: bench2/stress.json is saved on 22, and every verdict is the same under both.
-    needs: changes
-    if: needs.changes.outputs.has_v2 == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npm run stress2 -- --check --jobs 4
-
-  promise2:
-    # 2.0's fuzzer for advance's promise (bench2/promise.js) against bench2/promise.json: random small
-    # devices under random drives and options at rtol 1e-3 … 1e-8, each ok and unwarned result held to the
-    # promise's scales × 3 against two finer references, and advance's own bookkeeping to its head. Fails on
-    # a breach the summary doesn't list, or a case it judged that isn't judged now. Node 24, as stress2: the
-    # summary is saved on 22, and the verdicts are the same under both. In two shards (every other case),
-    # about 430 CPU-s in all.
-    needs: changes
-    if: needs.changes.outputs.has_v2 == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ['1/2', '2/2']
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npm run promise2 -- --check --jobs 4 --shard ${{ matrix.shard }}
-
-  # --- 1.x jobs (always run on master; on next, run only when 1.x paths changed)
-  test:
-    needs: changes
-    if: needs.changes.outputs.run_1x == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [22, 24, 26]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ matrix.node }}
-      - run: node --expose-gc --test test/*.test.js
-      - run: npm run bench -- --check
       - run: npm run types
-      - run: npx -y -p typescript@5 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext types/index.d.ts types/kit.d.ts types/plot.d.ts
+      - run: npx -y -p typescript@5 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext types/index.d.ts types/kit.d.ts types/plot.d.ts types/worker.d.ts
 
+  # The demos in headless Chrome, every control moved, then driftlet in a real module Web Worker.
   demos:
-    needs: changes
-    if: needs.changes.outputs.run_1x == 'true'
     runs-on: ubuntu-latest # has Chrome
     steps:
       - uses: actions/checkout@v7
@@ -168,27 +46,32 @@ jobs:
       - run: npm run smoke -- --jobs 4
 
   stress:
-    # Random devices against bench/stress.json: fails on any scenario the summary has passing
-    # (two such regressions went unnoticed for days with the run left to memory).
-    needs: changes
-    if: needs.changes.outputs.run_1x == 'true'
+    # Random devices (bench/families.js) against bench/stress.json, each result judged by check(r)
+    # and test/consistency.js, in a persistent chunk-1 LPT pool of four processes. Node 24:
+    # bench/stress.json is saved on 22, and every verdict is the same under both.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm run stress -- --check
+      - run: npm run stress -- --check --jobs 4
 
-  combos:
-    # Features meeting features (bench/combos): a few cases of every family through every
-    # two-route property; all pass, so any failure is new.
-    needs: changes
-    if: needs.changes.outputs.run_1x == 'true'
+  promise:
+    # The fuzzer for advance's promise (bench/promise.js) against bench/promise.json: random small
+    # devices under random drives and options at rtol 1e-3 … 1e-8, each ok and unwarned result held to the
+    # promise's scales × 3 against two finer references, and advance's own bookkeeping to its head. Fails on
+    # a breach the summary doesn't list, or a case it judged that isn't judged now. Node 24, as stress: the
+    # summary is saved on 22, and the verdicts are the same under both. In two shards (every other case),
+    # about 430 CPU-s in all.
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm run combos -- --n 8
+      - run: npm run promise -- --check --jobs 4 --shard ${{ matrix.shard }}

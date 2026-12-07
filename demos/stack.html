@@ -141,11 +141,11 @@
     <a href="https://marklundeberg.com/esbd/">Electrochemical species band diagrams</a>.</footer>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { ohmic, metal, dissipation, traces } from '../src2/kit.js';
-import { levelChart } from '../src2/plot.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { ohmic, metal, dissipation, traces } from '../src/kit.js';
+import { levelChart } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, fitted, sliceNotation, jumpTo } from './common2.js';
+import { showCode, fromQuery, pauser, fitted, sliceNotation, jumpTo } from './common.js';
 
 const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY;
 // 1 M LiPF₆ in carbonates, ideal: a salt diffusivity and Li⁺ transference number typical of it
@@ -289,7 +289,7 @@ function powerOf(p, r) {
 // Li⁺'s +V_Li⁺ (from traces' species voltages).
 const asEnergies = (series) => series.map((s) => ({ ...s, label: s.id === 'V:e-' ? 'μ̄_{e⁻}' : 'μ̄_{Li⁺}', y: s.id === 'V:e-' ? s.y.map((v) => -v) : s.y }));
 
-// (All above runs without a page: test2/demos-cells.test.js checks this theory against the simulation.)
+// (All above runs without a page: test/demos-cells.test.js checks this theory against the simulation.)
 
 const inputs = Object.fromEntries(['I', 'n', 'weak', 'offset', 'pace'].map((id) => [id, document.getElementById(id)]));
 for (const el of Object.values(inputs)) fromQuery(el);

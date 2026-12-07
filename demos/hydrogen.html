@@ -126,10 +126,10 @@
     more than 20 nV of the potential from the steps).</p>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT, units } from '../src2/index.js';
-import { ohmic, bath, aqueous, metal, IONS, WATER_EPSR } from '../src2/kit.js';
+import { compile, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
+import { ohmic, bath, aqueous, metal, IONS, WATER_EPSR } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, fitted, sliceNotation } from './common2.js';
+import { showCode, fromQuery, fitted, sliceNotation } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, f = FARADAY / RT; // 1/V
 const acid = { 'H+': 1000, 'ClO4-': 1000 }, c = 1000, L = 10e-6, DH = IONS['H+'].D; // 1 M HClO₄; its unstirred layer
@@ -238,7 +238,7 @@ function volcano(mech) {
   });
 }
 
-// (All above runs without a page: test2/demos-kinetics.test.js checks this theory against the simulation.)
+// (All above runs without a page: test/demos-kinetics.test.js checks this theory against the simulation.)
 
 const mechIn = document.getElementById('mech'), dGIn = document.getElementById('dG'), EIn = document.getElementById('E');
 for (const el of [mechIn, dGIn, EIn]) fromQuery(el);

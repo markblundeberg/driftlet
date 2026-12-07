@@ -129,10 +129,10 @@
     no inversion layer beyond the gate's edge to feed it electrons from the side.</p>
 </main>
 <script type="module">
-import { compile, EPS0, AVOGADRO, FARADAY, GAS_CONSTANT, units } from '../src2/index.js';
-import { ohmic, semiconductor, metal, live } from '../src2/kit.js';
+import { compile, EPS0, AVOGADRO, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
+import { ohmic, semiconductor, metal, live } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
 
 const Lsi = units.um(0.5), tox = units.nm(5);
 // φ is bookkeeping, and this page anchors it arbitrarily to show so. In the silicon it sits 0.3 V
@@ -243,7 +243,7 @@ function corner(table, V) {
   const k = cf.findIndex((c) => c < (lo + hi) / 2);
   return k > 0 ? FF[k] : null;
 }
-// (All above runs without a page: test2/demos-semis.test.js checks it against what the page says.)
+// (All above runs without a page: test/demos-semis.test.js checks it against what the page says.)
 
 const gate = document.getElementById('V'), doping = document.getElementById('NA'), freq = document.getElementById('f'), life = document.getElementById('tau');
 for (const el of [gate, doping, freq, life]) fromQuery(el);

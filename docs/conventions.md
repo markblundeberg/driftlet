@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # Conventions
 
 Conventions are where users of any drift–diffusion code go wrong, so here they all are in one
@@ -150,7 +149,7 @@ planned`).
     projection takes it out. For a neutral species it's $`-D_{\mathrm{mix}} \nabla c`$ wherever its
     $`\mu^\circ`$ and $`c_{\mathrm{ref}}`$ are uniform. For a binary salt it adds $`D_{\mathrm{mix}}`$
     to the salt's ambipolar diffusivity and leaves diffusion potentials unchanged
-    (test2/flow.test.js holds both).
+    (test/flow.test.js holds both).
   - In a region that grades $`\mu^\circ`$ or $`c_{\mathrm{ref}}`$ that identity breaks, and the law
     stays the one in $`\nabla\bar\mu`$ above: a uniform $`c`$ across the grade is still mixed down
     its level, $`-(D_{\mathrm{mix}}/RT)\, c\nabla\bar\mu`$. A sealed neutral species on a grade of

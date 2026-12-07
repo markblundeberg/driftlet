@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://marklundeberg.com/driftlet/docs/logo-dark.svg">
@@ -175,7 +174,7 @@ The same equations go by different names in different fields. If your problem is
 | Batteries, intercalation | OCV, insertion hosts, chemical diffusion, cells in series | [insertion](https://marklundeberg.com/driftlet/demos/insertion.html) and [battery-stack](https://marklundeberg.com/driftlet/demos/stack.html) demos |
 | Double layers, colloids | Poisson–Boltzmann, Gouy–Chapman–Stern, Debye screening, crowding (Bikerman), the Frumkin correction | [double-layer](https://marklundeberg.com/driftlet/demos/double-layer.html) and [Frumkin-effect](https://marklundeberg.com/driftlet/demos/frumkin.html) demos |
 | Membranes, nanofluidics | Donnan, ion exchange, Teorell–Meyer–Sievers, charged nanochannels | [membrane](https://marklundeberg.com/driftlet/demos/membrane.html) and [nanochannel](https://marklundeberg.com/driftlet/demos/channel.html) demos |
-| Solid-state ionics | mixed ionic–electronic conduction, defect chemistry, concentrated (Maxwell–Stefan) transport | [statistics](docs/statistics.md) and the [`statistics`](test2/statistics.test.js) tests |
+| Solid-state ionics | mixed ionic–electronic conduction, defect chemistry, concentrated (Maxwell–Stefan) transport | [statistics](docs/statistics.md) and the [`statistics`](test/statistics.test.js) tests |
 | Cell physiology, neuroscience | resting potential, Nernst, Goldman–Hodgkin–Katz, the Na⁺/K⁺ pump, patch pipettes, Hodgkin–Huxley, action potentials, the cable equation, myelin | [resting-potential](https://marklundeberg.com/driftlet/demos/cell.html), [action-potential](https://marklundeberg.com/driftlet/demos/axon.html), [propagation](https://marklundeberg.com/driftlet/demos/propagation.html) and [myelin](https://marklundeberg.com/driftlet/demos/myelin.html) demos |
 
 The tests are worked setups, each with its analytic check, so they double as recipes; the
@@ -269,9 +268,10 @@ No dependencies. Tests use node's built-in runner (Node ≥ 22):
 
 ```sh
 npm test           # the validation suite
-npm run bench2     # the solver's work counters against bench2/baseline.json (--check, --save)
-npm run stress2    # random devices, every result checked
-npm run types2     # TypeScript declarations from the JSDoc (fetches TypeScript via npx)
+npm run bench      # the solver's work counters against bench/baseline.json (--check, --save)
+npm run stress     # random devices, every result checked
+npm run promise    # random transients, each held to advance's promise against finer references
+npm run types      # TypeScript declarations from the JSDoc (fetches TypeScript via npx)
 npm run smoke      # every demo in headless Chrome, every control to its extremes (CHROME=… to choose)
 npm run shots      # retake the demos' screenshots, each caught at a set state
 npm run figures    # redraw the docs' figures from the examples above them

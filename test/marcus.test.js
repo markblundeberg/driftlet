@@ -1,19 +1,53 @@
+// Marcus–Hush–Chidsey electron transfer (#36): a face's or a port's reaction with lambda, the
+// reorganization energy, in place of alpha. The integral (src/kernels/marcus.js, 1.x's
+// src/marcus.js) against an independent high-precision quadrature, its exact identities and limits
+// (1.x's test/marcus.test.js, ported); the law (constitutive.js marcus) against its closed form, its
+// tails summed in logarithms; and devices against the textbook: the rate at a face's plane from what
+// the solution reports there (Frumkin's correction, drawn across the layer), an electrode's steady
+// current against kinetics in series with diffusion (saturating where Butler–Volmer runs on to the
+// limiting current), and a port's rate at each node of its window against 1.x's formula from the
+// levels there, on Langmuir sites too. Each device passes the probes (second law, derivatives
+// against duals, the electrical gauge, by kind). 1.x on the same devices agrees to 1e-14 (the face
+// beside a diffuse layer, the port at steady) and 3e-10 (the adsorbing ports after 1e-4 s, its time
+// error: Butler–Volmer's twin the same), ~/.cache/driftlet-claude/2.0/stage4/b5a-mhc/scratch/vs1x.mjs.
+//
+// Where 2.0 differs from 1.x: 1.x's double-layer-free electrode (a 'neutral' face beside a metal)
+// isn't in 2.0, so the mixed-control test's face is capacitive with an analytic diffuse layer, and its
+// closed form reads the layer's drop from the solution (Frumkin's correction, as 1.x's diffuse-layer
+// test); 1.x's crowded (Bikerman) case beside a diffuse layer is refused in 2.0 (statistics in an
+// analytic layer: the maintainer's decision, 1 Dec), so it isn't here; polarization() and describe()
+// are the kit's pieces (C3, C5), and 1.x's hand-written port derivatives are the derivative probe's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Device, DeviceError, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
-import { build, layer, ohmic, bath, half, aqueous, metal, semiconductor, polarization, unitWarnings } from '../src/kit.js';
-import { mhcIntegral } from '../src/marcus.js';
+import { compile, SliceError } from '../src/compile.js';
+import { solve } from '../src/steady.js';
+import { advance } from '../src/advance.js';
+import { solution } from '../src/readout.js';
+import { evaluate, workspace } from '../src/assemble.js';
+import * as P from '../src/probe.js';
+import { marcus, butlerVolmer } from '../src/constitutive.js';
+import { mhcIntegral, mhcLog } from '../src/kernels/marcus.js';
+import { compile as compileFacade, units } from '../src/index.js';
+import { aqueous, metal as kitMetal, ohmic, bath as kitBath } from '../src/kit.js';
+import { unitWarnings } from '../src/unit-warnings.js';
+import { FARADAY as F } from '../src/constants.js';
+import { T, RT, VT, eV, feCell, FE_MU0, oCell, O_MU0, O_D, O_BATH, O_L, O_E0, adsorbing, onBare } from './marcus-fixtures.js';
 
-// Marcus–Hush–Chidsey electron transfer (src/marcus.js): the integral against an independent
-// high-precision quadrature, its exact identities and limits, and an electrode's steady current
-// against the textbook closed form for kinetics in series with diffusion.
+const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b) + 1e-300, `${what}: ${a} vs ${b}`);
+const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
+const solved = (def) => { const m = compile(def), s = solve(m, null, {}); assert.ok(s.ok, s.reason); return { m, s, r: solution(m, s.state) }; };
+const clean = (m, what) => {
+  assert.deepEqual(P.secondLaw(m, { samples: 16 }), [], `${what}: second law`);
+  assert.deepEqual(P.derivatives(m, { samples: 6 }), [], `${what}: derivatives`);
+  assert.deepEqual(P.electricalGauge(m, { samples: 4 }), [], `${what}: electrical gauge`);
+  for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) assert.deepEqual(v.violations, [], `${what}: ${kind}`);
+};
+// F(x) = I(λ, x)/I(λ, 0)
+const Fof = (lam) => { const I0 = mhcIntegral(lam, 0).I; return (x) => mhcIntegral(lam, x).I / I0; };
 
-const RT = GAS_CONSTANT * 298.15;
-const VT = RT / FARADAY;
-
-// [λ/RT, a, I(λ, a), ∂I/∂a] from mpmath at 30 digits (mp.quad over (−∞, ∞) with breakpoints at
-// the Gaussian's centre, ±5√λ and ±20√λ about it, 0, ±5 and ±40; quoted to 17 digits; where a < −30,
-// as e^{a} I(λ, −a)). Two entries at a = 200 have ∂I/∂a below mpmath's noise, ~1e−38.
+// [λ/RT, a, I(λ, a), ∂I/∂a] from mpmath at 30 digits (1.x's table: mp.quad over (−∞, ∞) with
+// breakpoints at the Gaussian's centre, ±5√λ and ±20√λ about it, 0, ±5 and ±40; quoted to 17 digits;
+// where a < −30, as e^{a} I(λ, −a)). Two entries at a = 200 have ∂I/∂a below mpmath's noise, ~1e−38.
 const REFERENCE = [
   [0.3, -200, 2.6870093566078806e-87, 2.6870093566078806e-87], // (far enough back that only the reflection gets it)
   [0.3, -100, 7.2229959117179891e-44, 7.2229959117179891e-44],
@@ -65,13 +99,18 @@ const REFERENCE = [
   [150, 200, 43.32724101584692, 0.016134461812171273],
 ];
 
-test('the Marcus–Hush–Chidsey integral and its slope against mpmath at 30 digits', () => {
+test('the Marcus–Hush–Chidsey integral and its slope against mpmath at 30 digits, and its logarithm', () => {
   for (const [lam, a, I, dI] of REFERENCE) {
     const r = mhcIntegral(lam, a);
     assert.ok(Math.abs(r.I / I - 1) < 1e-13, `λ ${lam}, a ${a}: ${r.I} vs ${I}`);
     // (relative to itself, unless it's below the integral's round-off)
     assert.ok(Math.abs(r.dI - dI) < 1e-13 * Math.max(Math.abs(dI), 1e-2 * I), `λ ${lam}, a ${a}: ∂I/∂a ${r.dI} vs ${dI}`);
+    const l = mhcLog(lam, a);
+    assert.ok(Math.abs(l.L - Math.log(I)) < 1e-13 * Math.max(1, Math.abs(Math.log(I))), `λ ${lam}, a ${a}: ln I ${l.L} vs ${Math.log(I)}`);
+    assert.ok(Math.abs(l.dL - dI / I) < 1e-12 * Math.max(Math.abs(dI / I), 1e-2), `λ ${lam}, a ${a}: ∂ ln I/∂a ${l.dL} vs ${dI / I}`);
   }
+  // past where I underflows, its logarithm: a + ln I(λ, −a)
+  near(mhcLog(4, -900).L, -900 + Math.log(7.0898154036220641), 1e-15, 'ln I(4, −900)');
 });
 
 test('its exact identities: the mirror about a = λ, slope ½ at a = 0, saturation at √(4πλ)', () => {
@@ -125,260 +164,224 @@ test("its limits: Marcus's parabola for λ ≫ |a|, a single level for λ → 0,
   assert.ok(Math.abs(zeng(38.92, 0) / mhcIntegral(38.92, 0).I - 1.26) < 0.005, 'at 1 eV'); // (λ = 1 eV, 38.9 RT)
 });
 
-// O⁺ + e⁻ ⇌ R at a platinum electrode behind a 20 µm unstirred layer, in 1 M KCl (as in
-// test/kinetics.test.js), its kinetics Marcus–Hush–Chidsey: k0 small enough that the rate
-// saturates well below the limiting current, so the plateau is the kinetics' own.
-const L = 20e-6, cO = 1, cR = 1, DO = 1e-9, DR = 0.8e-9, lambda = units.eV(0.5);
-const mu0 = { 'O+': 10e3, R: -86.485e3, 'K+': -283.3e3, 'Cl-': -131.2e3 };
-const electrode = (V, rx) => ({
-  species: [
-    { name: 'O+', z: 1, cRef: 1000 },
-    { name: 'R', z: 0, cRef: 1000 },
-    { name: 'K+', z: 1, cRef: 1000 },
-    { name: 'Cl-', z: -1, cRef: 1000 },
-    { name: 'e-', z: -1 },
-  ],
-  materials: {
-    water: {
-      epsr: 78.5,
-      species: { 'O+': { D: DO, mu0: mu0['O+'] }, R: { D: DR, mu0: mu0.R }, 'K+': { D: 1.96e-9, mu0: mu0['K+'] }, 'Cl-': { D: 2.03e-9, mu0: mu0['Cl-'] } },
-    },
-    Pt: { conductor: { species: 'e-', conductivity: 9.4e6 } },
-  },
-  regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: L }],
-  interfaces: [{ phi: 'neutral', reactions: [{ left: { 'e-': -1 }, right: { 'O+': -1, R: 1 }, k0: 1e-5, lambda, ...rx }] }],
-  contacts: {
-    left: { V, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'bulk' },
-    right: { bath: { c: { 'O+': cO, R: cR, 'K+': 1000, 'Cl-': 1001 }, reference: 'Cl-' } },
-  },
-  grid: { hmin: 0.05e-9, hmax: 200e-9, ratio: 1.15 },
-});
-const phiB = (mu0['Cl-'] + RT * Math.log(1001 / 1000)) / FARADAY;
-const E0p = (mu0['O+'] - mu0.R) / FARADAY + phiB, Veq = E0p + VT * Math.log(cO / cR);
-const kp = 1e-5 / 1000; // k0/c_ref, m/s
-
-test('a Marcus–Hush–Chidsey electrode: none at equilibrium, mixed control against the closed form, the rate saturating below the limiting current', () => {
-  const dev = new Device(electrode(Veq));
-  assert.ok(Math.abs(dev.solve().current) < 1e-12, 'no current at the Nernst potential');
-  // Textbook: r = k′(c_O,s F(x) − c_R,s F(−x)), F = I(λ, x)/I(λ, 0), x = (E°′ − V)/V_T, with
-  // linear diffusion to the bath, in closed form (F(−x) = e^{−x} F(x) is detailed balance).
-  const lam = lambda / RT, I0 = mhcIntegral(lam, 0).I, F = (x) => mhcIntegral(lam, x).I / I0;
-  const theory = (V) => {
-    const x = (E0p - V) / VT, f = F(x), b = F(-x);
-    return (-FARADAY * kp * (cO * f - cR * b)) / (1 + (kp * L * f) / DO + (kp * L * b) / DR);
+// The law: r = k0·P·F(a°)·(1 − e^{−a}), inputs (ζ…, a), p = [k0, λ/RT, I(λ, 0), ν…]
+test('the law: its rate and slopes against the closed form, detailed balance, its tails summed in logarithms, never NaN', () => {
+  const lam = 19.46, I0 = mhcIntegral(lam, 0).I, k0 = 3e-4, nu = [-1, 1], p = [k0, lam, I0, ...nu], slope = new Float64Array(3);
+  // forward from P = e^{ζ_O} at F(a°), backward from Q = e^{ζ_R} at F(−a°), a° = a − ζ_O + ζ_R
+  const closed = (zO, zR, a) => {
+    const a0 = a - zO + zR;
+    return k0 * (Math.exp(zO) * (mhcIntegral(lam, a0).I / I0) - Math.exp(zR) * (mhcIntegral(lam, -a0).I / I0));
   };
-  const limit = (-FARADAY * DO * cO) / L, sat = -FARADAY * kp * cO * F(Infinity);
+  for (const [zO, zR, a] of [[-2, -3, 0.7], [-2, -3, -0.7], [0.3, -9, 25], [-9, 0.3, -25], [-4, -0.5, 60], [-4, -0.5, -60]]) {
+    const r = marcus.value(p, [zO, zR, a], slope);
+    near(r, closed(zO, zR, a), 1e-12, `rate at ζ ${zO}, ${zR}, a ${a}`);
+    assert.ok(r * a > 0, `r·a > 0 at a ${a}`);
+    // its slopes against central differences of the closed form
+    const h = 1e-5;
+    [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((e, k) => {
+      const fd = (closed(zO + h * e[0], zR + h * e[1], a + h * e[2]) - closed(zO - h * e[0], zR - h * e[1], a - h * e[2])) / (2 * h);
+      assert.ok(Math.abs(slope[k] - fd) <= 1e-7 * (Math.abs(fd) + Math.abs(r)), `slope ${k} at ζ ${zO}, ${zR}, a ${a}: ${slope[k]} vs ${fd}`);
+    });
+  }
+  assert.equal(marcus.value(p, [-2, -3, 0], slope), 0, 'none at a = 0');
+  // near equilibrium, no cancellation: r = a·∂r/∂a at a = 0 (k0·P·F(a°)), to first order in a
+  const ra0 = slope[2], tiny = marcus.value(p, [-1, -1, 1e-9], slope);
+  near(ra0, k0 * Math.exp(-2) * (mhcIntegral(lam, 2 - 3).I / I0), 1e-13, '∂r/∂a at a = 0'); // (a° = a − ζ_O + ζ_R)
+  near(tiny, 1e-9 * k0 * Math.exp(-1) * (mhcIntegral(lam, 1e-9).I / I0) * (1 - 0.5e-9), 1e-15, 'a = 1e-9');
+  // near a° = 0 it is Butler–Volmer's α = ½: the same rate to second order in a
+  const bv = butlerVolmer.value([k0, 0.5, 0.5, 0.5], [-2, -2, 1e-3], new Float64Array(3)), mhc = marcus.value(p, [-2, -2, 1e-3], slope);
+  near(mhc, bv, 1e-6, 'α = ½ near a° = 0');
+  // an overflowing prefactor against an underflowing integral (ζ_O = 750: e^{750}·I(−749) is ∞·0 as a
+  // product): the rate in logarithms, e^{ln k0 + 750 + ln I(λ, −749) − ln I(λ, 0)}·(1 − e^{−1})
+  const big = marcus.value(p, [750, 0, 1], slope), want = Math.exp(Math.log(k0) + 750 + mhcLog(lam, -749).L - Math.log(I0)) * -Math.expm1(-1);
+  near(big, want, 1e-12, 'the far tail, in logarithms');
+  assert.ok(slope.every(Number.isFinite), `its slopes finite: ${slope}`);
+  for (const x of [[800, -800, 5], [-800, 800, -5], [700, 0, 1e-300], [0, 0, 2000], [0, 0, -2000], [-1e6, 0, 3], [1e6, 1e6, -1]]) {
+    const r = marcus.value(p, x, slope);
+    assert.ok(!Number.isNaN(r) && !slope.some(Number.isNaN), `${x}: ${r}, ${slope}`);
+  }
+});
+
+// Beside an analytic diffuse layer, Fe³⁺ + e⁻ = Fe²⁺ reacts at the plane, drawn across the layer: its
+// rate k0·((c_O/c_ref)·d_O·F(a°) − (c_R/c_ref)·d_R·F(−a°)) from what the solution reports there (each
+// ion's plane concentration, the layer's drop ψ, the metal's μ̄, each ion's draw θ = 1 − d), a° =
+// (μ°_O + 3Fφ_plane + μ̄_e − μ°_R − 2Fφ_plane)/RT. Resolved on the grid (ε = 78.4), the same at the edge
+// node with no layer between.
+test('a face beside a diffuse layer: the Frumkin-corrected rate at the plane, drawn across the layer; resolved, at the edge node', () => {
+  const lam = eV(0.5) / RT, Fx = Fof(lam);
+  for (const V of [0.9, -0.3, 0.2, 1.4, -1.2]) {
+    const { m, r } = solved(feCell({ lambda: eV(0.5) }, V));
+    const gL = m.spec.grid.regionEnd[0], gR = m.spec.grid.regionStart[1], dl = r.faceReadouts[0].diffuse.right, phiP = r.phi[gR] + dl.psi;
+    const a0 = (FE_MU0['Fe3+'] + 3 * F * phiP + r.mu['e-'][gL] - FE_MU0['Fe2+'] - 2 * F * phiP) / RT;
+    const theta = Object.fromEntries(r.electrodes[0].draw.map((e) => [e.species, e.theta]));
+    const want = 1e-2 * ((dl.plane['Fe3+'] / 1000) * (1 - theta['Fe3+']) * Fx(a0) - (dl.plane['Fe2+'] / 1000) * (1 - theta['Fe2+']) * Fx(-a0));
+    near(r.faceReactions[0].rate, want, 1e-10, `V ${V}: rate at the plane`);
+    // (the current it carries, one electron per event: what the terminal passes, at steady state)
+    near(-r.terminals.left.current, F * r.faceReactions[0].rate, 1e-8, `V ${V}: the terminal's current`);
+  }
+  for (const V of [0.9, -0.3]) {
+    const { m, r } = solved(feCell({ lambda: eV(0.5) }, V, { analytic: false }));
+    const gL = m.spec.grid.regionEnd[0], gR = m.spec.grid.regionStart[1], c = (n) => r.c[n][gR] / 1000;
+    const a0 = (FE_MU0['Fe3+'] + 3 * F * r.phi[gR] + r.mu['e-'][gL] - FE_MU0['Fe2+'] - 2 * F * r.phi[gR]) / RT;
+    near(r.faceReactions[0].rate, 1e-2 * (c('Fe3+') * Fx(a0) - c('Fe2+') * Fx(-a0)), 1e-10, `V ${V}, resolved: rate at the edge node`);
+  }
+});
+
+// The textbook mixed control (1.x's test): r = k′(c_O·f − c_R·b)/(1 + k′L·f/D_O + k′L·b/D_R), f and b
+// the forward and backward rate constants over k′ = k0/c_ref, linear diffusion to the bath across L
+// (migration in 1 M KCl left out, ~2e-4). With the face's diffuse layer, Frumkin's correction: f =
+// e^{−ψ/V_T}·F(x), b = F(−x), x = a° at the plane (ψ and φ_plane from the solution: the layer is 2.0's,
+// where 1.x's face had none). The cathodic current levels off at k′c_O·F(∞)·e^{−ψ/V_T}, a fraction of
+// the limiting current, where Butler–Volmer's at the same k0 runs on to the limit.
+test('an electrode in mixed control: the closed form of kinetics in series with diffusion, the rate saturating below the limiting current', () => {
+  const lam = eV(0.5) / RT, Fx = Fof(lam), kp = 1e-5 / 1000, limit = (-F * O_D['O+'] * O_BATH['O+']) / O_L;
+  const Veq = O_E0; // (the couple at its formal level: c_O = c_R)
+  const at = (V, kin) => solved(oCell(V, kin));
+  {
+    const { r } = at(Veq);
+    assert.ok(Math.abs(r.terminals.left.current) < 1e-9, `none at the Nernst potential: ${r.terminals.left.current}`);
+  }
   const rows = [];
   for (const eta of [0.02, 0.1, -0.05, -0.2, -0.4, -0.6, -0.8, -1.0, -1.4]) {
-    dev.set({ contacts: { left: { V: Veq + eta } } });
-    const sol = dev.solve();
-    assert.ok(sol.converged, `η=${eta}`);
-    const want = theory(Veq + eta);
-    assert.ok(Math.abs(sol.current / want - 1) < 5e-4, `η=${eta}: ${sol.current} vs ${want}`);
-    rows.push(sol.current);
+    const { m, r } = at(Veq + eta), gR = m.spec.grid.regionStart[1], psi = r.faceReadouts[0].diffuse.right.psi, phiP = r.phi[gR] + psi;
+    const x = (O_MU0['O+'] + F * phiP - F * (Veq + eta) - O_MU0.R) / RT, f = Math.exp(-psi / VT) * Fx(x), b = Fx(-x);
+    const want = (-F * kp * (O_BATH['O+'] * f - O_BATH.R * b)) / (1 + (kp * O_L * f) / O_D['O+'] + (kp * O_L * b) / O_D.R);
+    near(r.terminals.left.current, want, 5e-4, `η ${eta}`);
+    rows.push({ I: r.terminals.left.current, x, psi });
   }
-  // Far cathodic, the current levels off at the saturated rate k′c F(∞), a quarter of the limiting
-  // current here, where Butler–Volmer's would have run on to the limit.
-  assert.ok(sat / limit > 0.13 && sat / limit < 0.15, `saturated ${sat} vs limit ${limit}`);
-  const plateau = rows.at(-1) / theory(-50);
-  assert.ok(Math.abs(rows.at(-1) / rows.at(-2) - 1) < 0.01 && Math.abs(plateau - 1) < 0.01, `plateau ${rows.at(-1)} ${rows.at(-2)}`);
-  const bv = new Device(electrode(Veq - 1.4, { lambda: undefined, alpha: 0.5 })).solve().current;
+  // far cathodic: the kinetics saturated (F(x) within 1% of F(∞) over the last two), the current a
+  // fraction of the limiting current
+  const last = rows.at(-1), sat = Fx(1e4);
+  assert.ok(Fx(last.x) / sat > 0.99 && Fx(rows.at(-2).x) / sat > 0.99, `saturated: ${Fx(last.x) / sat}`);
+  assert.ok(last.I / limit > 0.1 && last.I / limit < 0.4, `${last.I} vs limit ${limit}`);
+  const bv = at(Veq - 1.4, { alpha: 0.5 }).r.terminals.left.current;
   assert.ok(bv / limit > 0.99, `Butler–Volmer at the same k0: ${bv} vs limit ${limit}`);
 });
 
-test('a Marcus–Hush–Chidsey polarization curve: the solved rate at the metal\'s level, and a Tafel slope that bends from α = ½', () => {
-  const dev = new Device(electrode(Veq - 0.3));
-  const sol = dev.solve();
-  const Ve = sol.V['e-'][0];
-  const p = polarization(dev, sol, { face: 0 }, [Ve, Veq - 0.4, Veq - 0.401]);
-  const r = p.reactions[0];
-  assert.ok(Math.abs(r.rate[0] / sol.interfaces[0].rates[0] - 1) < 1e-9, `${r.rate[0]} vs ${sol.interfaces[0].rates[0]}`);
-  // Near the couple's level, half the potential's slope (α = ½, as for any λ); 0.4 V down, less
-  // (the local α = d ln k/dx, which Marcus's parabola puts at ½ − x/(2λ) for λ ≫ 1, here from the integral itself)
-  const lam = lambda / RT, ln = (j, k) => Math.log(Math.abs(r.rate[k] / r.rate[j])) / (Math.abs(p.V[k] - p.V[j]) / VT);
-  const surf = (V) => sol.c['O+'][dev.model.grid.regionStart[1]] * mhcIntegral(lam, (E0p - V) / VT).I;
-  assert.ok(ln(1, 2) < 0.4 && Math.abs(ln(1, 2) / (Math.log(surf(p.V[2]) / surf(p.V[1])) / (0.001 / VT)) - 1) < 1e-3, `local α ${ln(1, 2)}`);
-});
-
-test('Marcus–Hush–Chidsey kinetics is asked for clearly', () => {
-  const bad = (rx, re) => assert.throws(() => new Device(electrode(Veq, rx)), (e) => e instanceof DeviceError && re.test(e.message), re);
-  bad({ alpha: 0.5 }, /lambda.*or alpha.*not both/);
-  bad({ lambda: -1 }, /lambda/);
-  bad({ lambda: 1e9 }, /1000 RT/);
-  bad({ left: { 'e-': -2 }, right: { 'O+': -2, R: 2 } }, /one electron/);
-  const port = electrode(Veq);
-  port.materials.water.epsr = 0; // (an electrode port's region is strictly neutral)
-  port.ports = [{ name: 'wire', region: 1, from: 0, to: 1e-6, V: 0, terminal: 'e-', area: 1e4, reactions: [{ equation: 'O+ + 2 e- = R + Cl-', k0: 1e-5, lambda }] }];
-  assert.throws(() => new Device(port), (e) => e instanceof DeviceError && /one electron/.test(e.message));
-  // not between a metal's band and a semiconductor's (Marcus's picture is a molecule's or an ion's)
-  const band = build({
-    T: 298.15, library: [semiconductor('Si', { T: 298.15 }), metal('Pt')],
-    stack: [ohmic(0, ['e-']), layer('Pt', 1e-6), { phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0.3, species: { 'e-': 'blocked' }, reactions: [{ left: { 'e-': -1 }, right: { 'e-': 1 }, k0: 1e-3, lambda }] }, layer('Si', 2e-6, { donors: units.perCm3(1e16) }), ohmic(0.2)],
-    grid: { hmin: 1e-9, hmax: 50e-9, ratio: 1.2 },
-  });
-  assert.throws(() => new Device(band), (e) => e instanceof DeviceError && /not between a metal's band and a semiconductor's/.test(e.message));
-  // λ in eV where J/mol was meant: warned of
-  const slip = electrode(Veq, { lambda: 0.5 });
-  assert.ok(unitWarnings(slip).some((w) => /lambda: 0.5 J\/mol/.test(w)), unitWarnings(slip).join('; '));
-  assert.ok(!unitWarnings(electrode(Veq)).some((w) => /lambda/.test(w)));
-});
-
-// Beside a diffuse layer (src/diffuse.js), the couple reacts at the plane: the textbook Frumkin-corrected
-// rate, from what the solution reports there (each ion at the plane, the drop ψ, the metal's μ̄), and
-// polarization() at the metal's own level, for Butler–Volmer too. Dilute and crowded (Bikerman).
-test('beside a diffuse layer: the Frumkin-corrected rate at the plane, and polarization() there', () => {
-  const fe = { 'Fe3+': 1, 'Fe2+': 5, 'Cl-': 13 };
-  const cell = (kin, V, crowd) => {
-    const def = build({
-      T: 298.15,
-      library: [aqueous(['Fe3+', 'Fe2+', 'Cl-'], { epsr: 0 }), metal('Pt')],
-      stack: [ohmic(V, ['e-']), layer('Pt', 1e-6), { phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0.2, diffuse: { epsr: 78.4 }, reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 1e-2, ...kin }] }, layer('water', 20e-6, { c0: fe }), bath(fe, 'Cl-')],
-      grid: { hmin: 1e-7, hmax: 2e-6 },
-    });
-    if (crowd) {
-      def.species.push({ name: 'S', z: 0, cRef: 1000 });
-      def.materials.water.species.S = { D: 1e-9, mu0: 0 };
-      for (const r of def.regions) if (r.material === 'water') r.c0 = { ...r.c0, S: 500 };
-      def.contacts.right.bath.c.S = 500;
-      def.materials.water.statistics = [{ type: 'lattice', species: ['Fe3+', 'Fe2+', 'Cl-', 'S'], cMax: 13000 }];
-    }
-    return def;
-  };
-  const lam = units.eV(0.5) / RT, I0 = mhcIntegral(lam, 0).I, F = (x) => mhcIntegral(lam, x).I / I0;
-  for (const [V, crowd] of [[0.9, false], [-0.3, false], [0.2, false], [1.4, true]]) {
-    for (const kin of [{ lambda: units.eV(0.5) }, { alpha: 0.5 }]) {
-      const dev = new Device(cell(kin, V, crowd)), sol = dev.solve();
-      assert.ok(sol.converged);
-      const gL = dev.model.grid.regionEnd[0], gR = dev.model.grid.regionStart[1], dl = sol.interfaces[0].diffuse.right;
-      if (kin.lambda) {
-        // a° = (μ°_O + 3Fφ_plane + μ̄_e − μ°_R − 2Fφ_plane)/RT, with μ° + zFφ at the plane its edge's plus zFψ
-        const a0 = (sol.muStd['Fe3+'][gR] + 3 * FARADAY * dl.psi + sol.mu['e-'][gL] - sol.muStd['Fe2+'][gR] - 2 * FARADAY * dl.psi) / RT;
-        const want = 1e-2 * ((dl.plane['Fe3+'] / 1000) * F(a0) - (dl.plane['Fe2+'] / 1000) * F(-a0));
-        assert.ok(Math.abs(sol.interfaces[0].rates[0] / want - 1) < 1e-10, `V ${V}${crowd ? ', crowded' : ''}: ${sol.interfaces[0].rates[0]} vs ${want}`);
-      }
-      const p = polarization(dev, sol, { face: 0 }, sol.V['e-'][gL]).reactions[0].rate[0];
-      assert.ok(Math.abs(p / sol.interfaces[0].rates[0] - 1) < 1e-9, `${kin.lambda ? 'MHC' : 'BV'}, V ${V}${crowd ? ', crowded' : ''}: polarization ${p} vs ${sol.interfaces[0].rates[0]}`);
-    }
-  }
-});
-
-// An electrode spread through a window (a port) with Marcus–Hush–Chidsey kinetics: its rate at each
-// node against k0 (c_O/c_ref) F(a°) (1 − e^{−a}) from the solution's own levels there, and polarization().
-test('Marcus–Hush–Chidsey at an electrode port: the rate at each node from the levels there, and polarization()', () => {
-  const def = electrode(Veq);
-  def.materials.water.epsr = 0;
-  def.interfaces[0].reactions = [];
-  def.ports = [{ name: 'wire', region: 1, from: 0, to: 5e-6, V: Veq - 0.3, terminal: 'e-', area: 1e5, reactions: [{ equation: 'O+ + e- = R', k0: 1e-5, lambda }] }];
-  const dev = new Device(def), sol = dev.solve(), port = dev.model.ports[0], lam = lambda / RT, I0 = mhcIntegral(lam, 0).I;
-  assert.ok(sol.converged);
-  port.nodes.forEach((g, w) => {
-    const cO = sol.c['O+'][g] / 1000, cR = sol.c.R[g] / 1000, muE = -FARADAY * (Veq - 0.3);
-    const a = (sol.mu['O+'][g] + muE - sol.mu.R[g]) / RT, a0 = a - Math.log(cO) + Math.log(cR);
-    const want = 1e-5 * cO * (mhcIntegral(lam, a0).I / I0) * -Math.expm1(-a);
-    assert.ok(Math.abs(sol.ports[0].rates[0][w] / want - 1) < 1e-9, `node ${w}: ${sol.ports[0].rates[0][w]} vs ${want}`);
-  });
-  const r = polarization(dev, sol, { port: 'wire' }, Veq - 0.3).reactions[0].rate[0];
-  assert.ok(Math.abs(r / sol.ports[0].rates[0][0] - 1) < 1e-9, `${r} vs ${sol.ports[0].rates[0][0]}`);
-});
-
-// An adsorbing electrode port (S0 + OH⁻ = Cads + e⁻ on Langmuir sites), from a review of the port MHC
-// change: a reaction written either way, on bare metal with no surface species of its own, beside
-// another surface species.
-const adsorbing = (kin, { eq = 'S0 + OH- = Cads + e-', drive = { V: 0.3 }, extra = [], theta0 = 0.2 } = {}) => {
-  const l = aqueous(['Na+', 'OH-', 'Cl-'], { epsr: 0 });
-  l.species.push({ name: 'e-', z: -1 }, { name: 'S0', z: 0 });
-  l.materials.water.species.S0 = { D: 0, mu0: 0, cRef: 1 };
-  return build({
-    T: 298.15,
-    library: [l],
-    stack: [{}, layer('water', 10e-6, { name: 'film', c0: { 'Na+': 100, 'OH-': 1, 'Cl-': 99, S0: 1 } }), bath({ 'Na+': 100, 'OH-': 1, 'Cl-': 99 }, 'Cl-')],
-    ports: [{ name: 'metal', region: 'film', from: 0, to: 4e-6, ...drive, terminal: 'e-', area: 1e4, surface: { Cads: { mu0: 0, capacity: 1e-5, theta0 } }, reactions: [{ equation: eq, k0: 1e-4, ...kin }, ...extra] }],
-    grid: { hmin: 1e-6, hmax: 1e-6 },
-  });
+// A port's per-node rates per area of electrode (its channels', over the electrode in each node's box)
+const portRates = (m, state) => {
+  const ws = evaluate(m, state.u, state.uLo, m.driveSample(state.controls ?? {}), workspace(m)), p = m.spec.ports[0], out = [];
+  for (const c of m.layout.channels) { const q = /^pbv(\d+)@[^:]+:(\d+)$/.exec(c.id); if (q) (out[+q[1]] ??= []).push({ g: +q[2], rate: (ws.rate[c.index] * c.scale) / (p.area * c.support[0][1]) }); }
+  return out;
 };
-const onBare = (kin) => adsorbing({ lambda: units.eV(0.4) }, { theta0: 0.5, extra: [{ equation: 'S0 + OH- = e-', k0: 1e-6, bare: true, ...kin }] });
 
-test("polarization() at a port: a reaction on bare metal with no surface species of its own has its sites, as the solver's rate does", () => {
-  // (Marcus–Hush–Chidsey's came out 1/θ₀ too fast: twice, at half coverage)
-  for (const kin of [{ alpha: 0.5 }, { lambda: units.eV(0.7) }]) {
-    const dev = new Device(onBare(kin)), sol = dev.advance(1e-4);
-    const pol = polarization(dev, sol, { port: 'metal' }, sol.ports[0].V);
-    assert.ok(sol.ports[0].bare[0] < 0.6);
-    for (const k of [0, 1]) assert.ok(Math.abs(pol.reactions[k].rate[0] / sol.ports[0].rates[k][0] - 1) < 1e-9, `${JSON.stringify(kin)} reaction ${k}: ${pol.reactions[k].rate[0]} vs ${sol.ports[0].rates[k][0]}`);
+// An electrode port (1.x's test): at each node of its window, k0·(c_O/c_ref)·F(a°)·(1 − e^{−a}) from the
+// solution's levels there and the port's μ̄_e = −F·V.
+test('an electrode port: its rate at each node from the levels there', () => {
+  const lam = eV(0.5) / RT, Fx = Fof(lam);
+  for (const eta of [-0.3, 0.1, -0.8]) {
+    const V = O_E0 + eta, { m, s, r } = solved(oCell(V, undefined, { port: true }));
+    const rates = portRates(m, s.state)[0];
+    assert.equal(rates.length, m.spec.ports[0].nodes.length);
+    for (const { g, rate } of rates) {
+      const cO = r.c['O+'][g] / 1000, cR = r.c.R[g] / 1000, a = (r.mu['O+'][g] - F * V - r.mu.R[g]) / RT, a0 = a - Math.log(cO) + Math.log(cR);
+      near(rate, 1e-5 * cO * Fx(a0) * -Math.expm1(-a), 1e-9, `η ${eta}, node ${g}`);
+    }
   }
 });
 
-test("a port's Marcus–Hush–Chidsey derivatives against differences of its rate, where the bare sites forward and back differ", () => {
-  // At each node of the window, ∂rate/∂u as _portMhc writes it (and ∂/∂V for a floating port) against
-  // central differences of _portRate. The Jacobian test's time step buries these entries under the
-  // surface's storage (at dt 1e-7), and its devices had m = Δ, so θ₀^(m−Δ)'s derivative went unseen.
-  const L = { lambda: units.eV(0.4) };
-  const cases = {
-    'oxidation, held': () => adsorbing(L, { theta0: 0.7 }),
-    'reduction written, held': () => adsorbing(L, { eq: 'Cads + e- = S0 + OH-', theta0: 0.7 }),
-    'reduction written, cathodic': () => adsorbing(L, { eq: 'Cads + e- = S0 + OH-', drive: { V: -0.2 } }),
-    'on bare metal, held': () => adsorbing({ ...L, bare: true }, { theta0: 0.5 }),
-    'no surface species of its own, on bare metal': () => onBare({ lambda: units.eV(0.7) }),
-    'reduction written, floating': () => adsorbing(L, { eq: 'Cads + e- = S0 + OH-', drive: { I: 0 }, theta0: 0.7 }),
+// On Langmuir sites (1.x's adsorbing port): 1.x's rate, k0·e^{ln P}·F(a°)·(1 − e^{−a}) (or its backward
+// form), ln P = Σ_reactants |ν| ln(activity) + m·ln θ₀ and ln Q = Σ_products ν ln(activity) + (m − Δ)·ln θ₀,
+// each surface species at its coverage θ, each solute at c/c_ref, a° = a − ln P + ln Q; m the bare
+// sites its transition state holds (those it fills, Δ, or one on bare metal). Written either way, on bare
+// metal with no surface species of its own, beside another, after 1e-4 s from the start.
+test('on Langmuir sites: the rate at each node against 1.x\'s, written either way, on bare metal, held and floating', () => {
+  // (its rate, and its one-way rate: at rest, held floating, the net rate is round-off of that)
+  const one = (lam, k0, lnP, lnQ, a) => {
+    const a0 = a - lnP + lnQ, I0 = mhcIntegral(lam, 0).I, way = k0 * Math.exp(lnP) * (mhcIntegral(lam, a0).I / I0);
+    return { way, rate: a >= 0 ? way * -Math.expm1(-a) : k0 * Math.exp(lnQ) * (mhcIntegral(lam, -a0).I / I0) * Math.expm1(a) };
   };
-  for (const [name, mk] of Object.entries(cases)) {
-    const dev = new Device(mk()), s = dev.solver;
-    dev.advance(1e-4);
-    const port = s.model.ports[0], M = s.M, k = s.terms.findIndex((t) => t.port === port);
+  const L = { lambda: eV(0.4) };
+  const cases = {
+    'oxidation, held': adsorbing(L, { theta0: 0.7 }),
+    'reduction written, held': adsorbing(L, { eq: 'Cads + e- = S0 + OH-', theta0: 0.7 }),
+    'reduction written, cathodic': adsorbing(L, { eq: 'Cads + e- = S0 + OH-', drive: { V: -0.2 } }),
+    'on bare metal, held': adsorbing({ ...L, bare: true }, { theta0: 0.5 }),
+    'no surface species of its own, on bare metal': onBare({ lambda: eV(0.7) }),
+    'reduction written, floating': adsorbing(L, { eq: 'Cads + e- = S0 + OH-', drive: { I: 0 }, theta0: 0.7 }),
+  };
+  for (const [name, def] of Object.entries(cases)) {
+    const m = compile(def), a = advance(m, null, {}, { t1: 1e-4, rtol: 1e-7 });
+    assert.ok(a.ok, `${name}: ${a.reason}`);
+    const r = solution(m, a.state), p = m.spec.ports[0], V = p.drive === 'V' ? def.ports[0].V : r.terminals.metal.V, rates = portRates(m, a.state);
     let n = 0;
-    port.reactions.forEach((rx) => {
-      if (!rx.mhc) return;
-      port.nodes.forEach((g) => {
-        let dCode = null, dV = null;
-        const orig = s._portMhc;
-        s._portMhc = function (pt, r, gg, b, sA, ww, aV, aVLo, daV, q, rates, flux, kk) {
-          const before = this.termDI[kk];
-          orig.call(this, pt, r, gg, b, sA, ww, aV, aVLo, daV, q, rates, flux, kk);
-          if (r === rx && gg === g) [dCode, dV] = [Float64Array.from(this.dA), (this.termDI[kk] - before) / (q * FARADAY * sA)];
-        };
-        s.assemble(1e-4);
-        s._portMhc = orig;
-        // (a floor at the node's largest entry: a floating port sits at equilibrium, its rate round-off)
-        const rate = () => (s.assemble(1e-4), s._portRate(port, rx, g)), scale = Math.max(...Array.from(dCode, Math.abs), Math.abs(dV));
-        const check = (fd, code, what) => {
-          n++;
-          assert.ok(Math.abs(fd - code) <= 1e-6 * (Math.abs(fd) + Math.abs(code)) + 1e-8 * scale, `${name}, ${rx.part.length} participants, ${what}: written ${code}, by differences ${fd}`);
-        };
-        const b = s.blockOfNode[g];
-        for (let t = 0; t < M; t++) {
-          const o = b * M + t;
-          if (s.loc[o] < 0) continue;
-          const u0 = s.u[o], h = 1e-5 * Math.max(1, Math.abs(u0));
-          s.u[o] = u0 + h;
-          const rp = rate();
-          s.u[o] = u0 - h;
-          const rm = rate();
-          s.u[o] = u0;
-          check((rp - rm) / (2 * h), dCode[t], `slot ${t}`);
+    def.ports[0].reactions.forEach((rd, q) => {
+      const rx = p.reactions[q], lam = rd.lambda / RT, Fill = rx.delta, mm = rx.bare;
+      rates[q].forEach(({ g, rate }, w) => {
+        const th = r.ports[0].theta.Cads[w], th0 = 1 - th;
+        let lnP = mm * Math.log(th0), lnQ = (mm - Fill) * Math.log(th0), a = 0;
+        for (const t of rx.nu) {
+          const [lnAct, mu] = t.at === 'surface' ? [Math.log(th), RT * Math.log(th / th0)] : t.at === 'outside' ? [0, -F * V] : [Math.log(r.c[m.spec.species[t.i].name][g] / m.spec.species[t.i].cRef), r.mu[m.spec.species[t.i].name][g]];
+          a -= (t.nu * mu) / RT;
+          if (t.at === 'outside') continue;
+          if (t.nu < 0) lnP -= t.nu * lnAct; else lnQ += t.nu * lnAct;
         }
-        if (s.floating.includes(k)) {
-          const V0 = s.termV[k], h = 1e-6;
-          s.termV[k] = V0 + h;
-          const rp = rate();
-          s.termV[k] = V0 - h;
-          const rm = rate();
-          s.termV[k] = V0;
-          check((rp - rm) / (2 * h), dV, 'V');
-        }
-        rate();
+        const want = one(lam, rd.k0, lnP, lnQ, a);
+        assert.ok(Math.abs(rate - want.rate) <= 1e-9 * Math.abs(want.rate) + 1e-12 * want.way, `${name}, reaction ${q}, node ${g}: ${rate} vs ${want.rate} (one way ${want.way})`);
+        n++;
       });
     });
-    assert.ok(n > 4, `${name}: ${n} derivatives`);
+    assert.ok(n >= 4, `${name}: ${n} rates`);
   }
 });
 
-test("a port's Marcus–Hush–Chidsey reaction: describe() names it, and a semiconductor's band is refused as at a face", async () => {
-  const { describe } = await import('../src/kit.js');
-  assert.match(describe(adsorbing({ lambda: units.eV(0.4) })), /S0 \+ OH- = Cads \+ e-: k0 0\.0001 mol\/\(m²·s\), Marcus–Hush–Chidsey, λ 0\.4 eV/);
-  const lib = semiconductor('Si');
-  lib.materials.Si.epsr = 0;
-  lib.species.push({ name: 'em-', z: -1 });
-  const def = build({ library: [lib], stack: [ohmic(0), layer('Si', 1e-6, { donors: 1 }), ohmic(0)], grid: { hmin: 1e-7, hmax: 1e-7 } });
-  def.ports = [{ name: 'm', region: 0, from: 0, to: 5e-7, V: 0, terminal: 'em-', area: 1e4, reactions: [{ equation: 'h+ + em- = 0', k0: 1e-5, lambda: units.eV(0.5) }] }];
-  assert.throws(() => new Device(def), (e) => e instanceof DeviceError && /not between a metal's band and a semiconductor's/.test(e.message));
+test('each device passes the probes: the second law, derivatives against duals, the electrical gauge, by kind', () => {
+  const devices = {
+    'a face beside a diffuse layer': feCell({ lambda: eV(0.5) }, 0.9),
+    'a face resolved': feCell({ lambda: eV(0.5) }, -0.3, { analytic: false }),
+    'a face, a fixed participant': { ...feCell({}, 0.4), interfaces: [{ phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0.2, diffuse: { epsr: 78.4 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+ + Q', fixed: { Q: -5000 }, k0: 1e-2, lambda: eV(0.3) }] }] },
+    'an electrode port': oCell(O_E0 - 0.3, undefined, { port: true }),
+    'on sites, reduction written': adsorbing({ lambda: eV(0.4) }, { eq: 'Cads + e- = S0 + OH-', drive: { V: -0.2 } }),
+    'on bare metal': onBare({ lambda: eV(0.7) }),
+    'floating': adsorbing({ lambda: eV(0.4) }, { eq: 'Cads + e- = S0 + OH-', drive: { I: 0 }, theta0: 0.7 }),
+  };
+  for (const [name, def] of Object.entries(devices)) {
+    const m = compile(def);
+    assert.ok(m.layout.channels.some((c) => /marcus/.test(c.law?.name ?? '')), `${name}: a Marcus–Hush–Chidsey channel`);
+    clean(m, name);
+  }
+});
+
+test('Marcus–Hush–Chidsey is asked for clearly: lambda or alpha, its range, one electron, not band to band', () => {
+  const face = (rx) => { const d = feCell({}, 0.4); d.interfaces[0].reactions = [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-2, ...rx }]; return d; };
+  refuses(face({ lambda: eV(0.5), alpha: 0.5 }), /interfaces\[0\]\.reactions\[0\]: give lambda \(Marcus–Hush–Chidsey\) or alpha \(Butler–Volmer\), not both/);
+  refuses(face({ lambda: -1 }), /reactions\[0\]\.lambda \(the reorganization energy, J\/mol/);
+  refuses(face({ lambda: 1e9 }), /past what the rate can be computed for \(≤ 1000 RT\)/);
+  refuses(face({ equation: '2 Fe3+ + 2 e- = 2 Fe2+', lambda: eV(0.5) }), /interfaces\[0\]\.reactions\[0\]: Marcus–Hush–Chidsey kinetics is one electron to or from the metal, its carrier with \|ν z\| = 1/);
+  const port = (rx) => { const d = oCell(0, undefined, { port: true }); d.ports[0].reactions = [{ k0: 1e-5, lambda: eV(0.5), ...rx }]; return d; };
+  refuses(port({ equation: 'O+ + 2 e- = R + Cl-' }), /ports\[0\]\.reactions\[0\]: Marcus–Hush–Chidsey kinetics is one electron/);
+  refuses(port({ equation: 'O+ + e- = R', alpha: 0.4 }), /not both/);
+  // a chemical step (no electron from the electrode) has none to transfer
+  const sites = adsorbing({ lambda: eV(0.4) }, { extra: [{ equation: '2 Cads = 2 S0', k0: 1, lambda: eV(0.4) }] });
+  refuses(sites, /ports\[0\]\.reactions\[1\]: Marcus–Hush–Chidsey kinetics is one electron to or from the metal/);
+  // not between a metal's band and a semiconductor's (Marcus's picture is a molecule's or an ion's)
+  const band = {
+    T, species: [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }, { name: 'em-', z: -1 }],
+    materials: { Si: { epsr: 0, species: { 'e-': { D: 3.6e-3, mu0: 0, cRef: 0.047 }, 'h+': { D: 1.2e-3, mu0: 1.12 * F, cRef: 0.044 } } } },
+    regions: [{ material: 'Si', length: 1e-6, fixedCharge: F * 1e-3 }],
+    ports: [{ name: 'm', region: 0, from: 0, to: 5e-7, V: 0, terminal: 'em-', area: 1e4, reactions: [{ equation: 'h+ + em- = 0', k0: 1e-5, lambda: eV(0.5) }] }],
+    contacts: { left: { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 1.12 } }, phi: 'bulk' }, right: {} },
+    grid: { hmin: 1e-7, hmax: 1e-7 },
+  };
+  refuses(band, /not between a metal's band and a semiconductor's/);
+  // λ in eV where J/mol was meant: warned of
+  const slip = face({ lambda: 0.5 });
+  assert.ok(unitWarnings(slip).some((w) => /lambda/.test(w.path ?? w.message ?? w) && /0\.5 J\/mol/.test(w.message ?? w)), JSON.stringify(unitWarnings(slip)));
+  assert.ok(!unitWarnings(face({ lambda: eV(0.5) })).some((w) => /lambda/.test(JSON.stringify(w))));
+});
+
+// Through the facade, as a user writes it: the kit's electrode with lambda, the reaction's rate read
+// back by its equation.
+test('through the facade: a face reaction with lambda, its rate read back', () => {
+  const dev = compileFacade({
+    T: 298.15, library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), kitMetal('Pt')],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 50e-6 }],
+    interfaces: { 'Pt|water': { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 10, lambda: units.eV(0.5) }] } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0.3 }), right: kitBath({ 'K+': 100, 'Cl-': 105, 'Fe3+': 1, 'Fe2+': 1 }, { reference: 'Cl-', V: 0 }) }, grid: { hmin: 10e-9, hmax: 2e-6 },
+  });
+  const r = dev.solve();
+  assert.ok(r.ok, r.reason);
+  const rx = r.interfaces['Pt|water'].rates[0];
+  assert.equal(rx.equation, 'Fe3+ + e- = Fe2+');
+  assert.ok(Number.isFinite(rx.rate) && rx.rate !== 0, `rate ${rx.rate}`);
 });

@@ -1,9 +1,16 @@
-// Stress test: random but plausible devices (semiconductor stacks with ohmic or Schottky
-// contacts, MOS capacitors, electrolyte cells, electrodes with face reactions, liquid junctions), each put through what a user would do with it (a
-// cold solve, a bias sweep, a transient after a step, an impedance), every result judged by
-// check() and by invariants that hold whatever the device: flat levels at equilibrium, a warm
-// sweep and a cold solve agreeing, a passive impedance about equilibrium. Every case comes from
-// its family and index alone, so a failure reruns on its own.
+// stress: random but plausible devices (bench/families.js: 1.x's bench/stress.js's six families as 2.0
+// definitions), each put through what a user would do with it, through the public API (compile and
+// its six verbs): a cold solve, a bias sweep, a solve behind a resistance, a held current, a transient
+// after a step, an impedance.
+// Every result is judged by a second route, never by its own say-so: the kit's check(r) (each
+// species' ledger and the second law's from the compiled channels; a stepped state's conserved
+// amounts), the same device twice as fine and with its species reversed (check's grid and order),
+// test/consistency.js (the drivers against each other at one steady state: Y(0) against fresh
+// solves and against branch, a mode's decay against advance, the amounts along both), and invariants
+// that hold whatever the device: flat levels at equilibrium, a warm sweep and a cold solve agreeing, a
+// held current landing on its target, a passive impedance about equilibrium. Every case comes from
+// its family and index alone, so a failure reruns on its own, and case k is 1.x's case k (the same
+// draws), so 1.x's bench/stress.js runs the same device.
 //
 //   npm run stress                       every family, 40 cases each
 //   npm run stress -- --n 200            more cases
@@ -11,12 +18,22 @@
 //   npm run stress -- semi 17 --def f    …and write its definition and plan to f
 //   npm run stress -- --save             write the summary as bench/stress.json
 //   npm run stress -- --check            every family at the summary's n; fails (exit 1) on any
-//                                        scenario that fails where the summary has it passing
-//                                        (--against f: another summary)
+//                                         scenario that fails where the summary has it passing
+//                                         (--against f: another summary)
+//
+// A scenario is 'ok', a failure (its message, with the numbers), or, where check(r) or a
+// consistency check couldn't decide, 'ok' counted as unsure (listed with --unsure: a grid check with
+// nothing above its floor, a mode the terminal can't see). Every 'not yet' refusal (a 2.0.0 feature
+// still to land) fails as what it is, a build that threw, so a feature that lands shows here.
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { Device, EPS0, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
-import { build, layer, ohmic, bath, aqueous, semiconductor, metal, check, photogeneration, half, vacuumZeroCharge, IONS } from '../src/kit.js';
+import { compile } from '../src/index.js';
+import { check } from '../src/kit.js';
+import { ownerOf } from '../src/api.js';
+import { stateModel } from '../src/carry.js';
+import { checkConsistency } from '../test/consistency.js';
+import { families, rng, hash, T } from './families.js';
+import { GAS_CONSTANT, FARADAY } from '../src/constants.js';
 
 const argv = process.argv.slice(2);
 const flag = (name, dflt) => {
@@ -24,531 +41,390 @@ const flag = (name, dflt) => {
   return k >= 0 ? argv[k + 1] : dflt;
 };
 const checking = argv.includes('--check'), saved = checking ? JSON.parse(readFileSync(flag('against') ?? new URL('./stress.json', import.meta.url), 'utf8')) : null;
-const N = +flag('n', checking ? saved.n : 40), save = argv.includes('--save');
-const positional = argv.filter((a, k) => !a.startsWith('--') && !(k > 0 && ['--n', '--def', '--against'].includes(argv[k - 1])));
+const N = +flag('n', checking ? saved.n : 40), save = argv.includes('--save'), showUnsure = argv.includes('--unsure');
+const positional = argv.filter((a, k) => !a.startsWith('--') && !(k > 0 && ['--n', '--def', '--against', '--jobs', '--cases'].includes(argv[k - 1])));
 const [onlyFamily, onlyCase] = [positional[0], positional[1] === undefined ? undefined : +positional[1]];
 
-// --- a seeded generator per case
-function rng(seed) {
-  let a = seed >>> 0;
-  const next = () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  return {
-    u: (a0, b0) => a0 + (b0 - a0) * next(),
-    log: (a0, b0) => 10 ** (a0 + (b0 - a0) * next()), // between 10^a and 10^b
-    pick: (xs) => xs[Math.floor(next() * xs.length)],
-    chance: (p) => next() < p,
-  };
+const RT = GAS_CONSTANT * T;
+// (a call's own budget, in steps not milliseconds, so a run is the same on any machine: 1.x's 4 s
+// budget made 'too slow' a property of the runner. 5000 attempts: at 20000 the same 40 cases a family
+// passed and failed alike, in twice the time, the failing transients spending minutes each)
+const ADVANCE = { numerics: { maxAttempts: 5000 } };
+// a series resistance as a multiple of the device's own at its bias, and where the source is (scenario 3a)
+const R_DRIVES = [['×1e-3', 1e-3, 'bias'], ['×1', 1, 'bias'], ['×1e3', 1e3, 'bias'], ['load to 0 V ×1e3', 1e3, 'ground']];
+
+// --- how a result is judged
+const first = (e) => String(e?.message ?? e).split('\n')[0].slice(0, 200);
+class Unsure { constructor(note) { this.note = note; } }
+// check(r) without refinement: every item but grid and order (those run once per case, below)
+function judged(r) {
+  if (!r.ok) return `not ok: ${first(r.reason)}`;
+  const c = check(r, { refine: false });
+  return c.items.filter((it) => it.ok === false).map((it) => `${it.name}: ${it.summary}`).join('; ');
 }
-const hash = (s) => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
-
-const T = 300, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
-
-// --- families: each returns { def, params, plan } where plan says what to do with it
-const families = {
-  // Semiconductor stacks of one material: 1–3 doped layers between ohmic contacts, with or without
-  // recombination and light.
-  semi(r) {
-    const mat = r.pick(['Si', 'Ge', 'GaAs']), lib = semiconductor(mat);
-    const sp = lib.materials[mat].species, Eg = (sp['h+'].mu0 + sp['e-'].mu0 * 0 - sp['e-'].mu0) / FARADAY;
-    const n = r.pick([1, 2, 2, 3]), layers = [];
-    let total = 0, majority = 0;
-    for (let k = 0; k < n; k++) {
-      const type = r.pick(['n', 'p', 'n', 'p', 'i']), N = units.perCm3(r.log(14, 19)), length = r.log(-7.3, -5);
-      total += length;
-      majority = Math.max(majority, type === 'i' ? 0 : N);
-      layers.push(layer(mat, length, { name: `L${k}`, ...(type === 'n' ? { donors: N } : type === 'p' ? { acceptors: N } : {}) }));
-    }
-    const reactions = [];
-    const rec = r.pick(['none', 'band', 'srh']), tau = r.log(-9, -5);
-    if (rec === 'band') reactions.push({ equation: 'e- + h+ = 0', kf: { [mat]: 1 / (tau * Math.max(majority, units.perCm3(1e15))) } });
-    if (rec === 'srh') reactions.push({ equation: 'e- + h+ = 0', srh: { [mat]: { tauN: tau, tauP: tau } } });
-    const light = rec !== 'none' && r.chance(0.3);
-    if (light) reactions.push(photogeneration({ material: mat, flux: r.log(-5, -2), alpha: r.log(4, 7), mu: FARADAY * (Eg + 0.3), to: total }));
-    const def = build({
-      T,
-      library: [lib],
-      stack: [ohmic(0), ...layers, ohmic(0)],
-      bulkReactions: reactions,
-      grid: { hmin: r.log(-10, -9), hmax: total / r.u(20, 100), ratio: r.u(1.08, 1.2) },
-    });
-    // A Schottky contact on the left now and then: both carriers at the metal's Fermi level (the
-    // usual boundary condition, thermionic emission at a high velocity), the barrier from its
-    // work function (Schottky–Mott).
-    const schottky = r.chance(0.25);
-    if (schottky) {
-      const W = r.u(4.3, 5.3), chi = { Si: 4.05, Ge: 4.0, GaAs: 4.07 }[mat];
-      def.contacts.left = { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: { type: 'capacitive', C: 10 }, zeroCharge: vacuumZeroCharge(def, W, { material: mat, anchor: 'e-', offset: chi }) };
-    }
-    return {
-      def,
-      params: { mat, layers: layers.map((l) => ({ length: l.length, donors: l.donors, acceptors: l.acceptors })), rec, tau, light, schottky },
-      plan: { side: 'right', V: r.u(-1.5, 0.8), equilibrium: !light, step: r.u(0.05, 0.5), t: r.log(-9, -6), openCircuit: light },
-    };
-  },
-
-  // MOS capacitors: a doped semiconductor, an oxide, a metal gate, with or without generation.
-  mos(r) {
-    const mat = r.pick(['Si', 'Ge', 'GaAs']), lib = semiconductor(mat), gateMetal = r.pick(['Au', 'Al', 'Pt']);
-    const doping = units.perCm3(r.log(15, 18)), p = r.chance(0.5), L = r.log(-6.5, -5.5), tox = r.log(-9, -7.7);
-    const tau = r.chance(0.5) ? r.log(-9, -4) : 0;
-    const def = build({
-      T,
-      library: [lib, metal(gateMetal)],
-      materials: { SiO2: { epsr: 3.9, species: {} } },
-      stack: [
-        ohmic(0),
-        layer(mat, L, { name: 'bulk', ...(p ? { acceptors: doping } : { donors: doping }) }),
-        { dipole: 0 },
-        layer('SiO2', tox, { grid: { hmin: tox / 10, hmax: tox / 4 } }),
-        { phi: { type: 'capacitive', C: 100 }, zeroCharge: r.u(-1, 1) },
-        layer(gateMetal, 50e-9),
-        ohmic(0, ['e-']),
-      ],
-      bulkReactions: tau ? [{ equation: 'e- + h+ = 0', srh: { [mat]: { tauN: tau, tauP: tau } } }] : [],
-      grid: { hmin: r.log(-10, -9.3), hmax: L / r.u(20, 60), ratio: r.u(1.08, 1.15) },
-    });
-    return { def, params: { mat, gateMetal, doping, p, L, tox, tau }, plan: { side: 'right', V: r.u(-3, 3), equilibrium: true, step: r.u(0.01, 0.2), t: r.log(-6, 1), cap: (3.9 * EPS0) / tox, back: r.u(-0.5, 0.5) } };
-  },
-
-  // An electrolyte cell: one to three salts (any of the data library's ions, balanced), strictly
-  // neutral or with its double layers resolved, between baths, reversible metal electrodes or
-  // blocking ones.
-  cell(r) {
-    const cations = ['H+', 'Li+', 'Na+', 'K+', 'Ag+', 'Cu2+', 'Zn2+', 'Fe2+'], anions = ['OH-', 'Cl-', 'NO3-', 'SO42-'];
-    const cs = [...new Set([r.pick(cations), ...(r.chance(0.4) ? [r.pick(cations)] : [])])];
-    const as = [...new Set([r.pick(anions), ...(r.chance(0.3) ? [r.pick(anions)] : [])])];
-    const names = [...cs, ...as], z = (s) => IONS[s].z;
-    const c = {};
-    for (const s of cs) c[s] = r.log(-1, 3);
-    const plus = cs.reduce((t, s) => t + z(s) * c[s], 0);
-    const w = as.map(() => r.u(0.2, 1)), wz = as.reduce((t, s, k) => t + w[k] * -z(s), 0);
-    as.forEach((s, k) => (c[s] = (plus * w[k]) / wz));
-    const epsr = r.pick([0, 78.3]), L = r.log(-6, -3);
-    const I = 0.5 * names.reduce((t, s) => t + z(s) * z(s) * c[s], 0), debye = Math.sqrt((epsr * EPS0 * RT) / (2 * FARADAY * FARADAY * I));
-    const reversible = (s) => ({ 'Ag+': 'Ag', 'Cu2+': 'Cu', 'Zn2+': 'Zn', 'Li+': 'Li' })[s];
-    const electrode = (V) => {
-      const kinds = ['bath', 'bath'];
-      const metalIon = cs.find(reversible);
-      if (metalIon) kinds.push('reversible', 'reversible');
-      if (epsr > 0) kinds.push('blocking');
-      const kind = r.pick(kinds);
-      if (kind === 'bath') return { kind, contact: bath({ ...c }, as[0], { V }) };
-      if (kind === 'reversible') {
-        return { kind, contact: { V, terminal: metalIon, species: Object.fromEntries(names.map((s) => [s, s === metalIon ? 'equilibrium' : 'blocked'])), phi: epsr > 0 ? 'bulk' : 'bulk' } };
-      }
-      return { kind, contact: { V, phi: { type: 'capacitive', C: r.log(-1.5, 0) }, zeroCharge: 0 } };
-    };
-    const left = electrode(0), right = electrode(0);
-    const passes = (e) => e.kind !== 'blocking';
-    if (!passes(left) && !passes(right)) left.contact = bath({ ...c }, as[0], { V: 0 }), (left.kind = 'bath');
-    const def = build({
-      T,
-      library: [aqueous(names, { epsr })],
-      stack: [left.contact, layer('water', L, { c0: { ...c } }), right.contact],
-      grid: epsr > 0 ? { hmin: debye / r.u(3, 10), hmax: Math.max(L / r.u(20, 80), debye), ratio: r.u(1.08, 1.2) } : { hmin: L / r.u(200, 2000), hmax: L / r.u(20, 80), ratio: r.u(1.08, 1.2) },
-    });
-    const same = left.kind === right.kind && left.kind !== 'blocking';
-    const blockingRight = right.kind === 'blocking';
-    // (unlike electrodes that both pass: biased from the open circuit, an equilibrium)
-    const relative = !same && passes(left) && passes(right);
-    return {
-      def,
-      params: { names, c, epsr, L, debye, left: left.kind, right: right.kind },
-      plan: { side: 'right', V: r.u(-0.3, 0.3), equilibrium: same || relative, step: r.u(0.005, 0.1), t: r.log(-3, 1), noSteadyCurrent: blockingRight, relative },
-    };
-  },
-
-  // Electrodes with Butler–Volmer face reactions: a metal in its own ions (silver, copper, zinc) or
-  // platinum in a redox couple, with or without supporting electrolyte, strictly neutral or with
-  // the double layers resolved; the far side the same electrode or a bath.
-  echem(r) {
-    const kind = r.pick(['Ag', 'Cu', 'Zn', 'redox']);
-    const anion = r.pick(['NO3-', 'Cl-', 'SO42-']), support = r.chance(0.5) ? r.pick(['K+', 'Na+']) : null;
-    const active = kind === 'redox' ? ['Fe3+', 'Fe2+'] : [{ Ag: 'Ag+', Cu: 'Cu2+', Zn: 'Zn2+' }[kind]];
-    const names = [...active, ...(support ? [support] : []), anion], z = (n) => IONS[n].z;
-    const c = {};
-    for (const n of active) c[n] = r.log(-1, 2);
-    if (support) c[support] = r.log(1, 3);
-    c[anion] = names.filter((n) => n !== anion).reduce((t, n) => t + z(n) * c[n], 0) / -z(anion);
-    const epsr = r.pick([0, 78.3]), L = r.log(-6, -3.5);
-    const I = 0.5 * names.reduce((t, n) => t + z(n) * z(n) * c[n], 0), debye = Math.sqrt((Math.max(epsr, 1) * EPS0 * RT) / (2 * FARADAY * FARADAY * I));
-    const electrodeMetal = kind === 'redox' ? 'Pt' : kind;
-    const rx = kind === 'redox' ? half('Fe3+ + e- = Fe2+') : half(`${active[0]} + ${-z(anion) > 0 && z(active[0]) === 2 ? '2 ' : ''}e- = ${kind}(s)`, { [`${kind}(s)`]: 0 });
-    const reaction = { ...rx, k0: r.log(-5, -1), alpha: r.u(0.3, 0.7) };
-    const face = epsr > 0 ? { phi: { type: 'capacitive', C: r.u(0.1, 0.5) }, zeroCharge: r.u(-0.3, 0.3), reactions: [reaction] } : { reactions: [reaction] };
-    const farBath = r.chance(0.3);
-    const def = build({
-      T,
-      library: [aqueous(names, { epsr }), metal(electrodeMetal)],
-      stack: [
-        ohmic(0, ['e-']),
-        layer(electrodeMetal, 1e-6),
-        face,
-        layer('water', L, { c0: { ...c } }),
-        ...(farBath ? [bath({ ...c }, anion)] : [face, layer(electrodeMetal, 1e-6), ohmic(0, ['e-'])]),
-      ],
-      grid: epsr > 0 ? { hmin: debye / r.u(3, 10), hmax: Math.max(L / r.u(20, 80), debye), ratio: r.u(1.08, 1.2) } : { hmin: L / r.u(200, 2000), hmax: L / r.u(20, 80), ratio: r.u(1.08, 1.2) },
-    });
-    return {
-      def,
-      params: { kind, names, c, epsr, L, debye, farBath, k0: reaction.k0 },
-      plan: { side: 'right', V: r.u(-0.2, 0.2), equilibrium: true, step: r.u(0.005, 0.1), t: r.log(-3, 1), Ifrac: r.u(-0.9, 0.9), relative: farBath },
-    };
-  },
-
-  // Solutions with complexations (K⁺ + A⁻ = KA, Na⁺ + A⁻ = NaA, B = C, B + A⁻ = BA⁻, …), in 2–3
-  // regions whose faces block some species, so that conserved combinations overlap; against a
-  // bath, the far side another bath, closed, or a K⁺ electrode; sometimes an electrode in the
-  // solution at no current reducing a closed M⁺ (M⁺ + e⁻ = M(s)), with or without a capacitance.
-  react(r) {
-    const mu0 = { 'K+': -283e3, 'Na+': -262e3, 'A-': -50e3, 'L-': -80e3, 'Cl-': -131e3, KA: 0, NaA: 0, KL: 0, B: -5e3, C: 0, 'BA-': 0, 'M+': 70e3 };
-    const zs = { 'K+': 1, 'Na+': 1, 'A-': -1, 'L-': -1, 'Cl-': -1, KA: 0, NaA: 0, KL: 0, B: 0, C: 0, 'BA-': -1, 'M+': 1 };
-    const D = { 'K+': 1.96e-9, 'Na+': 1.33e-9, 'A-': 0.7e-9, 'L-': 1e-9, 'Cl-': 2.03e-9, KA: 0.9e-9, NaA: 0.8e-9, KL: 0.9e-9, B: 1e-9, C: 0.8e-9, 'BA-': 0.6e-9, 'M+': 1e-9 };
-    const all = [['K+ + A- = KA', 'K+', 'A-', 'KA'], ['Na+ + A- = NaA', 'Na+', 'A-', 'NaA'], ['K+ + L- = KL', 'K+', 'L-', 'KL'], ['B = C', 'B', 'C'], ['B + A- = BA-', 'B', 'A-', 'BA-']];
-    const rxs = all.filter(() => r.chance(0.5));
-    if (rxs.length === 0) rxs.push(all[0]);
-    const port = r.chance(0.4);
-    const names = [...new Set(['K+', 'Na+', 'Cl-', 'A-', ...rxs.flatMap(([, ...sp]) => sp), ...(port ? ['M+'] : [])])];
-    for (const [, a, b, p] of rxs) mu0[p ?? b] = p ? mu0[a] + mu0[b] - RT * Math.log(r.log(-0.3, 2.5)) : mu0[a] - RT * Math.log(r.log(-1, 1));
-    const n = r.pick([2, 3]), regions = [], interfaces = [];
-    for (let q = 0; q < n; q++) {
-      const c0 = {};
-      for (const s of names) if (s !== 'Cl-') c0[s] = r.log(0.5, 1.9);
-      const q0 = names.reduce((t, s) => t + (s === 'Cl-' ? 0 : zs[s] * c0[s]), 0);
-      if (q0 < 4) c0['K+'] += 4 - q0;
-      c0['Cl-'] = Math.max(q0, 4);
-      regions.push({ name: `r${q}`, material: 'water', length: r.log(-5, -4.2), c0 });
-      if (q > 0) interfaces.push({ phi: 'neutral', species: Object.fromEntries(names.filter((s) => r.chance(0.35) && s !== 'Cl-').map((s) => [s, 'blocked'])) });
-    }
-    const salt = () => ({ 'K+': r.log(0.7, 1.9), 'Na+': r.log(0.7, 1.9) }), withCl = (c) => ({ ...c, 'Cl-': c['K+'] + c['Na+'] });
-    const far = r.pick(['bath', 'closed', 'K+']);
-    const contacts = {
-      left: { bath: { c: withCl(salt()), reference: 'Cl-' }, V: 0 },
-      right: far === 'bath' ? { bath: { c: withCl(salt()), reference: 'Cl-' }, V: 0 } : far === 'closed' ? { phi: 'neutral' } : { terminal: 'K+', species: { 'K+': 'equilibrium' }, phi: 'bulk', V: 0 },
-    };
-    const ports = port ? [{ name: 'el', region: `r${Math.floor(r.u(0, n))}`, terminal: 'e-', I: 0, area: r.log(4, 6), ...(r.chance(0.5) ? { capacitance: { C: r.u(0.1, 0.4), zeroCharge: 0 } } : {}), reactions: [{ equation: 'M+ + e- = M(s)', fixed: { 'M(s)': 0 }, k0: r.log(-8, -5), alpha: 0.5 }] }] : [];
-    const def = {
-      T,
-      species: [...names.map((name) => ({ name, z: zs[name], cRef: 1000 })), ...(port ? [{ name: 'e-', z: -1 }] : [])],
-      materials: { water: { epsr: 0, species: Object.fromEntries(names.map((s) => [s, { D: D[s], mu0: mu0[s] }])) } },
-      regions,
-      interfaces,
-      bulkReactions: rxs.map(([equation]) => ({ equation, kf: { water: r.log(-6, -3) } })),
-      contacts,
-      ports,
-      grid: { hmin: 0.4e-6, hmax: 3e-6 },
-    };
-    const side = far === 'closed' ? 'left' : 'right';
-    return {
-      def,
-      params: { names, reactions: rxs.map(([e]) => e), far, port: port && (ports[0].capacitance ? 'capacitance' : 'bare'), blocked: interfaces.map((f) => Object.keys(f.species)) },
-      plan: { side, V: far === 'closed' ? 0 : r.u(-0.05, 0.05), equilibrium: false, step: r.u(0.005, 0.03), t: r.log(-2, 1), relative: far === 'K+' },
-    };
-  },
-
-  // Liquid junctions: two baths of the same salts in different proportions, the far one floating
-  // (the junction's potential), strictly neutral or not; steady, and grown from a sharp boundary.
-  junction(r) {
-    const cations = ['H+', 'Li+', 'Na+', 'K+', 'Cu2+', 'Zn2+'], anions = ['Cl-', 'NO3-', 'SO42-'];
-    const cs = [...new Set([r.pick(cations), r.pick(cations)])], as = [...new Set([r.pick(anions), ...(r.chance(0.3) ? [r.pick(anions)] : [])])];
-    const names = [...cs, ...as], z = (n) => IONS[n].z;
-    const side = () => {
-      const c = {};
-      for (const n of cs) c[n] = r.log(-3, 3);
-      const plus = cs.reduce((t, n) => t + z(n) * c[n], 0), w = as.map(() => r.u(0.2, 1)), wz = as.reduce((t, n, k) => t + w[k] * -z(n), 0);
-      as.forEach((n, k) => (c[n] = (plus * w[k]) / wz));
-      return c;
-    };
-    const left = side(), right = side(), epsr = r.pick([0, 0, 78.3]), L = r.log(-5, -3);
-    const minI = Math.min(...[left, right].map((c) => 0.5 * names.reduce((t, n) => t + z(n) * z(n) * c[n], 0)));
-    const debye = Math.sqrt((Math.max(epsr, 1) * EPS0 * RT) / (2 * FARADAY * FARADAY * minI));
-    const sharp = r.chance(0.5);
-    const lib = aqueous(names, { epsr });
-    const regions = sharp
-      ? [{ material: 'water', length: L / 2, c0: { ...left } }, { material: 'water', length: L / 2, c0: { ...right } }]
-      : [{ material: 'water', length: L, c0: Object.fromEntries(names.map((n) => [n, { x: [0, 0.45 * L, 0.55 * L, L], values: [left[n], left[n], right[n], right[n]] }])) }];
-    const def = {
-      T,
-      species: lib.species,
-      materials: lib.materials,
-      regions,
-      contacts: { left: { bath: { c: { ...left }, reference: as[0] }, V: 0 }, right: { bath: { c: { ...right }, reference: as[0] }, I: 0 } },
-      grid: epsr > 0 ? { hmin: Math.min(debye / 3, L / 200), hmax: L / r.u(20, 80), ratio: 1.1 } : { hmin: L / r.u(400, 4000), hmax: L / r.u(20, 80), ratio: r.u(1.08, 1.2) },
-    };
-    return { def, params: { names, left, right, epsr, L, sharp }, plan: { side: 'left', V: 0, equilibrium: false, step: 0, t: r.log(-2, 2), transientOnly: true } };
-  },
-};
-
-// --- what's done with each device, and how it's judged
-const flatness = (sol) => {
+const flatness = (r) => {
   let worst = 0;
-  for (const name of Object.keys(sol.mu)) {
-    const mu = Array.from(sol.mu[name]).filter(Number.isFinite);
-    if (mu.length) worst = Math.max(worst, (Math.max(...mu) - Math.min(...mu)) / RT);
+  for (const name of Object.keys(r.mu)) {
+    let lo = Infinity, hi = -Infinity;
+    for (const v of r.mu[name]) if (Number.isFinite(v)) (lo = Math.min(lo, v)), (hi = Math.max(hi, v));
+    if (hi >= lo) worst = Math.max(worst, (hi - lo) / RT);
   }
   return worst;
 };
-const judged = (dev, sol) => {
-  if (!sol.converged) return 'not converged';
-  const c = check(dev, sol, { refine: false });
-  return c.ok ? '' : c.items.filter((it) => it.ok === false).map((it) => `${it.name}: ${it.summary}`).join('; ');
-};
-const drive = (side, V) => ({ contacts: { [side]: { V } } });
-// (to 1e-6, or 0.1 nA/m²: a GaAs junction's reverse leakage without recombination is 1e-11 A/m²,
-// beyond what its solves resolve)
+const gross = (r) => Math.max(...Object.values(r.terminals).map((t) => Math.abs(t.current)));
+// (to 1e-6, or 0.1 nA/m²: a GaAs junction's reverse leakage without recombination is 1e-11 A/m², beyond
+// what its solves resolve; 1.x's)
 const sameCurrent = (a, b, scale) => Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b), scale) + 1e-10;
+const sameTerminals = (a, b, what) => {
+  const g = gross(b);
+  for (const [name, t] of Object.entries(b.terminals)) {
+    const u = a.terminals[name];
+    if (!sameCurrent(u.current, t.current, g * 1e-3)) return `${name}: ${u.current} ${what[0]}, ${t.current} ${what[1]} (A/m²)`;
+    if (Math.abs(u.V - t.V) > 1e-6) return `${name}: ${u.V} V ${what[0]}, ${t.V} V ${what[1]}`;
+  }
+  return '';
+};
+// the result's compiled model and its state, for consistency.js (which drives src directly)
+const internal = (r) => {
+  const { model } = ownerOf(r);
+  return { model: stateModel(model, r.state) ?? model, state: r.state };
+};
+// consistency.js's checks in three scenarios, so a known failure of one (the decay's instrument at
+// its rounding) can't hide a new failure of another: 'Y(0)' (Y(0), or Z(0) at a held current,
+// against fresh solves and against branch), 'modes' (the leading mode, its decay against advance,
+// its pole), 'amounts' (the conserved amounts along branch and advance)
+const GROUP = (name) => (/^[YZ]\(0\)/.test(name) ? 'Y(0)' : /^amounts/.test(name) ? 'amounts' : 'modes');
+function consistent(r, terminal, note) {
+  const { model, state } = internal(r);
+  const c = checkConsistency(model, state, { terminal });
+  for (const g of ['Y(0)', 'modes', 'amounts']) {
+    const checks = c.checks.filter((x) => GROUP(x.name) === g);
+    if (!checks.length) continue; // (nothing of the kind to check: no conserved amount, say)
+    const bad = checks.filter((x) => x.pass === false), skipped = checks.filter((x) => x.pass === null);
+    note(`consistency: ${g}`, bad.length ? bad.map((x) => `${x.name}: ${x.note ?? ''} value ${x.value} vs ${x.reference} (error ${x.error?.toExponential?.(2)}, tol ${x.tol?.toExponential?.(2)})`).join('; ')
+      : skipped.length ? new Unsure(skipped.map((x) => `${x.name}: ${x.note}`).join('; ')) : '');
+  }
+}
+// (a consistency run that threw, or had no state to start from: each of its scenarios says so)
+function consistency(note, r, terminal) {
+  try {
+    if (!r?.ok) for (const g of ['Y(0)', 'modes', 'amounts']) note(`consistency: ${g}`, new Unsure('no steady state'));
+    else consistent(r, terminal, note);
+  } catch (e) {
+    for (const g of ['Y(0)', 'modes', 'amounts']) note(`consistency: ${g}`, `threw: ${e?.name ?? ''} ${first(e)}`);
+  }
+}
 
 function runCase(family, k) {
   const r = rng(hash(family) + k), { def, params, plan } = families[family](r), out = { family, k, params, plan, scenarios: {} };
   if (flag('def')) writeFileSync(flag('def'), JSON.stringify({ def, plan }, null, 1));
-  const note = (name, error) => (out.scenarios[name] = error || 'ok');
+  const note = (name, v) => (out.scenarios[name] = v instanceof Unsure ? { unsure: v.note } : v || 'ok');
+  out.ms = {};
   const attempt = (name, fn) => {
+    const t = performance.now();
     try {
       note(name, fn());
     } catch (e) {
-      note(name, `threw: ${String(e.message).split('\n')[0].slice(0, 160)}`);
+      note(name, `threw: ${e?.name ?? ''} ${first(e)}`);
     }
+    out.ms[name] = Math.round(performance.now() - t);
   };
-  // A cell against a bath whose reference isn't its electrode's couple is biased from its open
-  // circuit: at 0 V, a silver electrode sits 0.8 V from Ag⁺/Ag and dissolves until the cell
-  // holds 1e13 mol/m³.
-  let V0 = 0;
-  if (plan.relative) {
-    try {
-      const o = new Device(def);
-      o.set({ contacts: { [plan.side]: { I: 0 } } });
-      const s = o.solve();
-      if (!s.converged) return note('open circuit', 'not converged'), out;
-      V0 = s.terminals[plan.side].V;
-      def.contacts[plan.side] = { ...def.contacts[plan.side], V: V0 };
-      out.V0 = V0;
-    } catch (e) {
-      note('open circuit', `threw: ${String(e.message).split('\n')[0].slice(0, 160)}`);
-      return out;
-    }
-  }
   let dev;
   try {
-    dev = new Device(def);
+    dev = compile(def);
   } catch (e) {
-    note('build', `threw: ${String(e.message).split('\n')[0].slice(0, 160)}`);
+    note('build', `threw: ${e?.name ?? ''} ${first(e)}`);
     return out;
   }
+  const side = plan.side, at = (V) => ({ V: { [side]: V } });
   if (plan.transientOnly) {
-    attempt('steady', () => {
-      const d = new Device(def);
-      return judged(d, d.solve());
-    });
+    let steady;
+    attempt('steady', () => judged((steady = dev.solve())));
+    // (at the floating bath, held at I = 0: Z(0) against dV/dI over fresh solves and against branch;
+    // at the voltage-held one Kirchhoff makes Y zero, and impedance says so)
+    consistency(note, steady, plan.floating);
     attempt('transient', () => {
-      const d = new Device(def);
-      const s = d.advance(plan.t, { budgetMs: 4000, maxSteps: 20000 });
-      if (!s.converged) return `failed at t = ${s.time.toPrecision(3)} s (${s.steps} steps)`;
-      if (!s.done) return `too slow: t = ${s.time.toPrecision(3)} of ${plan.t.toPrecision(3)} s in ${s.steps} steps`;
-      return judged(d, s);
+      const s = dev.advance({ by: plan.t, ...ADVANCE });
+      if (!s.ok) return `failed: ${first(s.reason)}`;
+      return judged(s);
     });
     return out;
+  }
+  // A cell whose electrodes aren't alike is biased from its open circuit: at 0 V, a silver electrode
+  // against a bath of nitrate sits 0.8 V from Ag⁺/Ag and dissolves until the cell holds 1e13 mol/m³.
+  let V0 = 0;
+  if (plan.relative) {
+    let o;
+    try {
+      o = dev.solve({ I: { [side]: 0 } });
+    } catch (e) {
+      note('open circuit', `threw: ${e?.name ?? ''} ${first(e)}`);
+      return out;
+    }
+    if (!o.ok) return note('open circuit', `not ok: ${first(o.reason)}`), out;
+    note('open circuit', judged(o));
+    V0 = o.terminals[side].V;
+    out.V0 = V0;
   }
   // 1. Cold, at no bias: equilibrium where nothing drives it.
+  let rest;
   attempt('cold at 0 V', () => {
-    const sol = dev.solve();
-    const bad = judged(dev, sol);
-    if (bad) return bad;
-    if (plan.equilibrium) {
-      const f = flatness(sol);
-      if (f > 1e-6) return `not equilibrium: a level varies by ${f.toExponential(1)} RT`;
-      if (Math.abs(sol.current) > 1e-9 * (1 + Math.abs(sol.current))) return `a current at equilibrium: ${sol.current}`;
-    }
+    rest = dev.solve(at(V0));
+    const bad = judged(rest);
+    if (bad || !plan.equilibrium) return bad;
+    const f = flatness(rest);
+    if (f > 1e-6) return `not equilibrium: a level varies by ${f.toExponential(1)} RT`;
+    if (gross(rest) > 1e-9) return `a current at equilibrium: ${gross(rest)} A/m²`;
     return '';
   });
-  // 2. Cold, at a bias.
+  // 2. Cold, at a bias; the same device twice as fine, and with its species listed in reverse
+  // (check's grid and order: nothing may depend on the order, and the answer is the grid's to 1%).
   let cold;
-  attempt('cold at bias', () => {
-    const d = new Device(def);
-    d.set(drive(plan.side, V0 + plan.V));
-    cold = d.solve();
-    return judged(d, cold);
-  });
-  // 2b. The same, its species listed in reverse: nothing may depend on the order (two
-  // overlapping conserved combinations once replaced dependent rows for some orders, silently).
-  attempt('species order', () => {
-    if (!cold?.converged) return '';
-    const d = new Device({ ...def, species: [...def.species].reverse() });
-    d.set(drive(plan.side, V0 + plan.V));
-    const s = d.solve();
-    if (!s.converged) return 'not converged, where the species in order did';
-    const gross = Math.max(...Object.values(cold.terminals).map((t) => Math.abs(t.current)));
-    for (const [name, t] of Object.entries(cold.terminals)) {
-      const u = s.terminals[name];
-      if (!sameCurrent(u.current, t.current, gross * 1e-3)) return `${name}: ${u.current} reversed, ${t.current} in order (A/m²)`;
-      if (Math.abs(u.V - t.V) > 1e-6) return `${name}: ${u.V} V reversed, ${t.V} V in order`;
+  attempt('cold at bias', () => judged((cold = dev.solve(at(V0 + plan.V)))));
+  if (cold?.ok) {
+    let items;
+    const t = performance.now();
+    try {
+      items = check(cold).items;
+    } catch (e) {
+      items = [{ name: 'grid', ok: false, summary: `threw: ${first(e)}` }, { name: 'order', ok: false, summary: `threw: ${first(e)}` }];
     }
-    return '';
-  });
-  // 3. Warm, swept there in steps, and the same answer.
+    for (const [scenario, name] of [['grid', 'grid'], ['species order', 'order']]) {
+      const it = items.find((x) => x.name === name);
+      note(scenario, !it ? 'check(r) gave no item' : it.ok === false ? it.summary : it.ok === null ? new Unsure(it.summary) : '');
+    }
+    out.ms['grid, order'] = Math.round(performance.now() - t);
+    consistency(note, cold, side);
+  }
+  // 3. Warm, swept there in steps of 0.1 V at most, and the same answer.
   attempt('warm sweep', () => {
-    const d = new Device(def);
-    let sol = d.solve();
+    let s = dev.solve(at(V0));
+    if (!s.ok) return `not ok at the start: ${first(s.reason)}`;
     const n = Math.max(1, Math.ceil(Math.abs(plan.V) / 0.1));
     for (let j = 1; j <= n; j++) {
-      d.set(drive(plan.side, V0 + (plan.V * j) / n));
-      sol = d.solve();
-      if (!sol.converged) return `not converged at ${((plan.V * j) / n).toFixed(3)} V`;
+      s = dev.solve({ from: s, ...at(V0 + (plan.V * j) / n) });
+      if (!s.ok) return `not ok at ${((plan.V * j) / n).toFixed(3)} V: ${first(s.reason)}`;
     }
-    const bad = judged(d, sol);
-    if (bad) return bad;
-    if (cold?.converged) {
-      const gross = Math.max(...Object.values(sol.terminals).map((t) => Math.abs(t.current)));
-      if (!sameCurrent(sol.current, cold.current, gross * 1e-3)) return `warm ${sol.current} vs cold ${cold.current} A/m²`;
-      const D = (s) => s.interfaces.at(-1)?.D ?? 0;
-      if (plan.cap && Math.abs(D(sol) - D(cold)) > 1e-6 * plan.cap) return `gate charge warm ${D(sol)} vs cold ${D(cold)}`;
-    }
+    const bad = judged(s);
+    if (bad || !cold?.ok) return bad;
+    const same = sameTerminals(s, cold, ['warm', 'cold']);
+    if (same) return same;
+    const D = (x) => x.interfaces[plan.gate].displacement;
+    if (plan.cap && Math.abs(D(s) - D(cold)) > 1e-6 * plan.cap) return `gate charge warm ${D(s)} vs cold ${D(cold)} C/m²`;
     return '';
   });
+  // 3a. Behind a resistance, cold: the source at the bias, R at 1e-3, 1 and 1e3 times the device's
+  // own resistance there (its chord from rest to the bias: nearly held, the load line through the
+  // middle, nearly open). Judged three ways: check(r); Ohm's law on the resistor, I = (V_s − V)/R;
+  // and the same device held, cold, at the terminal's V found, which must pass the same currents. A
+  // device that passes nothing at its bias (a capacitor, a closed cell) is taken at 1e6 Ω·m², so its
+  // three are large against any wire. A cell biased from its open circuit V0 has a fourth: a load to
+  // 0 V across it at 1e3 times its resistance, the terminal near V0 and the source volts from it (a
+  // battery run down through a resistor; refusals-c's three, react 9, 24 and 66, refused there with
+  // the open circuit at -4.5 V solving).
+  const drives = plan.noSeriesR ? [] : R_DRIVES.filter(([, , at]) => at === 'bias' || plan.relative);
+  if (drives.length && cold?.ok && rest?.ok) {
+    const dI = Math.abs(cold.terminals[side].current - rest.terminals[side].current);
+    const Rc = plan.V !== 0 && dI > 1e-12 ? Math.min(Math.max(Math.abs(plan.V) / dI, 1e-9), 1e6) : 1e6;
+    out.Rc = Rc;
+    for (const [label, f, at] of drives) {
+      attempt(`behind R ${label}`, () => {
+        const Vs = at === 'ground' ? 0 : V0 + plan.V, R = f * Rc;
+        const s = dev.solve({ V: { [side]: Vs }, R: { [side]: R } });
+        const bad = judged(s);
+        if (bad) return bad;
+        const { V, current: I } = s.terminals[side];
+        // (to 1e-9 of the volts: the terminal row is Ohm's law itself, so this reads the result's
+        // bookkeeping, not the solve; the held twin below is the second route)
+        const ohm = I * R - (Vs - V);
+        if (Math.abs(ohm) > 1e-9 * Math.max(Math.abs(Vs), Math.abs(V), RT / FARADAY)) return `Ohm: I·R = ${I * R} V, V_s − V = ${Vs - V} V (R ${R.toExponential(2)} Ω·m²)`;
+        const h = dev.solve({ V: { [side]: V } });
+        if (!h.ok) return new Unsure(`held cold at its ${V} V: not ok, nothing to compare: ${first(h.reason)}`);
+        return sameTerminals(s, h, [`behind ${R.toExponential(2)} Ω·m²`, 'held at its V']);
+      });
+    }
+  } else for (const [label] of drives) note(`behind R ${label}`, new Unsure('no cold solve at rest and at the bias to set its scale'));
   // 3b. Open circuit (a solar cell's V_oc), from cold.
-  if (plan.openCircuit) {
-    attempt('open circuit', () => {
-      const d = new Device(def);
-      d.set({ contacts: { [plan.side]: { I: 0 } } });
-      return judged(d, d.solve());
-    });
-  }
-  // 3c. Driven by a current: a fraction of what passes at ±1 V (kinetics or transport can hold
-  // that to nanoamps), found by a warm sweep.
+  if (plan.openCircuit) attempt('open circuit', () => judged(dev.solve({ I: { [side]: 0 } })));
+  // 3c. Driven by a current: a fraction of what passes at ±1 V (kinetics or transport can hold that to
+  // nanoamps), found by a warm sweep; the current switched on from the rest state.
   if (plan.Ifrac !== undefined) {
     attempt('current-driven', () => {
-      const d = new Device(def);
-      d.solve();
+      let s = dev.solve(at(V0));
       const V1 = Math.sign(plan.Ifrac);
-      let sol;
       for (let j = 1; j <= 10; j++) {
-        d.set(drive(plan.side, V0 + (V1 * j) / 10));
-        sol = d.solve();
-        if (!sol.converged) return `no steady state at ${((V1 * j) / 10).toFixed(1)} V to find the limit`;
+        s = dev.solve({ from: s, ...at(V0 + (V1 * j) / 10) });
+        if (!s.ok) return `no steady state at ${((V1 * j) / 10).toFixed(1)} V to find the limit: ${first(s.reason)}`;
       }
-      const target = Math.abs(plan.Ifrac) * sol.terminals[plan.side].current;
-      const e = new Device(def);
-      e.solve();
-      e.set({ contacts: { [plan.side]: { I: target } } });
-      const s1 = e.solve();
-      const bad = judged(e, s1);
+      const target = Math.abs(plan.Ifrac) * s.terminals[side].current;
+      const base = dev.solve(at(V0));
+      if (!base.ok) return `not ok at rest: ${first(base.reason)}`;
+      const s1 = dev.solve({ from: base, I: { [side]: target } });
+      const bad = judged(s1);
       if (bad) return bad;
-      const I = s1.terminals[plan.side].current;
+      const I = s1.terminals[side].current;
       return Math.abs(I - target) <= 1e-6 * Math.abs(target) + 1e-12 ? '' : `drove ${target}, got ${I} A/m²`;
     });
   }
-  // 3d. The back contact moved under a biased gate (a MOS capacitor's body bias), warm: where
-  // nothing recombines, the carriers' levels must follow it through a bulk with ~1e3 minority
-  // carriers per cm³. The same gate charge as the gate moved the other way, from cold.
+  // 3d. The back contact moved under a biased gate (a MOS capacitor's body bias), warm: where nothing
+  // recombines, the carriers' levels must follow it through a bulk with ~1e3 minority carriers per
+  // cm³. The same gate charge as the gate moved the other way, from cold.
   if (plan.back !== undefined) {
     attempt('back contact', () => {
-      const d = new Device(def);
-      d.set(drive(plan.side, plan.V));
-      if (!d.solve().converged) return 'no steady state at the gate bias';
-      const s = d.set({ contacts: { left: { V: plan.back } } }).solve();
-      const bad = judged(d, s);
+      const g = dev.solve(at(plan.V));
+      if (!g.ok) return `no steady state at the gate bias: ${first(g.reason)}`;
+      const s = dev.solve({ from: g, V: { left: plan.back } });
+      const bad = judged(s);
       if (bad) return bad;
-      const c = new Device(def).set(drive(plan.side, plan.V - plan.back)).solve();
-      if (!c.converged) return 'not converged cold at the gate bias less the back contact\'s';
-      const D = (x) => x.interfaces.at(-1).D;
-      return Math.abs(D(s) - D(c)) <= 1e-6 * plan.cap ? '' : `gate charge ${D(s)} with the back contact moved, ${D(c)} with the gate`;
+      const c = dev.solve({ V: { left: 0, [side]: plan.V - plan.back } });
+      if (!c.ok) return `not ok cold at the gate bias less the back contact's: ${first(c.reason)}`;
+      const D = (x) => x.interfaces[plan.gate].displacement;
+      return Math.abs(D(s) - D(c)) <= 1e-6 * plan.cap ? '' : `gate charge ${D(s)} with the back contact moved, ${D(c)} with the gate (C/m²)`;
     });
   }
-  // 4. A step, then time.
+  // 4. A step, then time: the conserved amounts at its end against its start (check's conservation).
   attempt('transient', () => {
-    const d = new Device(def);
-    d.solve();
-    d.set(drive(plan.side, V0 + plan.step));
-    const s = d.advance(plan.t, { budgetMs: 4000, maxSteps: 20000 });
-    if (!s.converged) return `failed at t = ${s.time.toPrecision(3)} s (${s.steps} steps)`;
-    if (!s.done) return `too slow: t = ${s.time.toPrecision(3)} of ${plan.t.toPrecision(3)} s in ${s.steps} steps`;
-    return judged(d, s);
+    // With one passing terminal a voltage step is a gauge change. Let the written
+    // concentrations react and diffuse from their initial state in that case.
+    if (plan.relax) return judged(dev.advance({ by: plan.t, ...ADVANCE }));
+    const s = dev.solve(at(V0));
+    if (!s.ok) return `not ok at rest: ${first(s.reason)}`;
+    const a = dev.advance({ from: s, by: plan.t, ...at(V0 + plan.step), ...ADVANCE });
+    if (!a.ok) return `failed: ${first(a.reason)}`;
+    return judged(a);
   });
-  // 5. The impedance about equilibrium: passive, and at the lowest frequency the conductance
-  // of steady solves either side.
+  // 5. The impedance about equilibrium: passive at every frequency, and (a MOS capacitor's) no more
+  // capacitance than its oxide's. Its DC end against fresh solves is consistency's Y(0).
   if (plan.equilibrium) {
     attempt('impedance', () => {
-      const d = new Device(def);
-      const sol = d.solve();
-      if (!sol.converged) return 'no equilibrium to linearise about';
-      // (well below the slowest diffusion's corner, L²/D)
-      const fDC = Math.min(1e-6, 1e-3 / (2 * Math.PI * d._solver.slowestTime()));
-      const fs = [fDC, 1e-2, 1e2, 1e6, 1e9], Zr = d.impedance(fs, { terminal: plan.side }), Z = Zr.Z;
-      let unresolved = Zr.relError[0] > 1e-2;
-      for (let j = 0; j < fs.length; j++) {
-        const re = Z.re[j], im = Z.im[j], m = Math.hypot(re, im);
-        if (!Number.isFinite(m)) return `non-finite at ${fs[j]} Hz`;
+      if (!rest?.ok) return 'no equilibrium to linearise about';
+      const f = [1e-6, 1e-2, 1e2, 1e6, 1e9], Zr = dev.impedance({ from: rest, terminal: side, f });
+      for (let j = 0; j < f.length; j++) {
+        const p = Zr.points[j];
+        if (!p.ok) return `refused at ${f[j]} Hz: ${first(p.reason)}`;
+        const re = Zr.Z.re[j], im = Zr.Z.im[j], m = Math.hypot(re, im);
+        if (!Number.isFinite(m)) return `non-finite at ${f[j]} Hz`;
         // (to 1e-3 of |Z|: a nearly ideal capacitor's real part, 1e-7 of it, is resolved to ~1e-4)
-        if (re < -1e-3 * m) return `not passive at ${fs[j]} Hz: Re Z = ${re.toExponential(2)} of |Z| ${m.toExponential(2)}`;
-        if (plan.cap && -1 / (2 * Math.PI * fs[j] * im) > plan.cap * 1.001) return `C above C_ox at ${fs[j]} Hz`;
+        if (re < -1e-3 * m) return `not passive at ${f[j]} Hz: Re Z = ${re.toExponential(2)} of |Z| ${m.toExponential(2)}`;
+        if (plan.cap && -1 / (2 * Math.PI * f[j] * im) > plan.cap * 1.001) return `C above C_ox at ${f[j]} Hz: ${(-1 / (2 * Math.PI * f[j] * im)).toExponential(3)} F/m² of ${plan.cap.toExponential(3)}`;
       }
-      // (A MOS capacitor's G is zero, and its series resistance, generation's, can make the
-      // corner hours long.)
-      if (plan.cap) return '';
-      const dV = 1e-4, I = (V) => {
-        const e = new Device(def);
-        e.set(drive(plan.side, V0 + V));
-        const s = e.solve();
-        return s.converged ? s.terminals[plan.side].current : NaN;
-      };
-      const G = (I(dV) - I(-dV)) / (2 * dV);
-      if (!Number.isFinite(G)) return 'no steady solves either side';
-      // …and below the corner G/C, where that's lower still (a junction leaking only minority
-      // carriers: hours).
-      const admittance = (re, im) => ({ re: re / (re * re + im * im), im: -im / (re * re + im * im) });
-      let f = fs[0], Y = admittance(Z.re[0], Z.im[0]);
-      const tau = Y.im / (2 * Math.PI * f) / Math.abs(G);
-      if (2 * Math.PI * f * tau > 1e-3) {
-        f = 1e-3 / (2 * Math.PI * tau);
-        const zr = d.impedance([f], { terminal: plan.side }), z = zr.Z;
-        Y = admittance(z.re[0], z.im[0]);
-        unresolved = zr.relError[0] > 1e-2;
-      }
-      // (Where the impedance says Z isn't resolved there, its relError over 1% and warned of,
-      // there's nothing to compare: a silver cell passing 5e-9 A/m² per volt at 5e-12 Hz.)
-      if (unresolved) return '';
-      // (0.5%: a cell passing nanoamps at ±0.1 mV has steady currents precise to about that;
-      // and none below 1e-13 A/m²)
-      if (Math.abs(Y.re - G) > 5e-3 * Math.hypot(Y.re, Y.im, G) + 1e-13 / dV) return `at ${f.toPrecision(2)} Hz Re Y = ${Y.re.toExponential(3)}, steady dI/dV = ${G.toExponential(3)} S/m²`;
       return '';
     });
   }
   return out;
 }
 
-// --- run
+// --- run (with --jobs J, a pool of J persistent child processes taking one case at a time in LPT
+// order from bench/stress-weights.json, unknown cases weighed at the mean; merged in canonical order)
 const names = onlyFamily ? [onlyFamily] : Object.keys(families);
 if (onlyFamily && !families[onlyFamily]) throw new Error(`no family '${onlyFamily}' (known: ${Object.keys(families).join(', ')})`);
-const tally = {}, failures = [];
+const jobs = Math.max(1, +flag('jobs', 1)), child = flag('cases'), worker = argv.includes('--worker');
+const results = [];
 const t0 = performance.now();
-for (const family of names) {
-  const ks = onlyCase === undefined ? Array.from({ length: N }, (_, k) => k) : [onlyCase];
-  for (const k of ks) {
-    const res = runCase(family, k);
-    for (const [s, v] of Object.entries(res.scenarios)) {
-      const key = `${family}: ${s}`;
-      tally[key] ??= { ok: 0, of: 0 };
-      tally[key].of++;
-      if (v === 'ok') tally[key].ok++;
-      else failures.push(`${family} ${k} · ${s}: ${v}`);
+if (worker) {
+  const { createInterface } = await import('node:readline');
+  for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+    if (!line) continue;
+    const { idx, family, k } = JSON.parse(line);
+    process.stdout.write(`${JSON.stringify({ idx, res: runCase(family, k) })}\n`);
+  }
+  process.exit(0);
+}
+if (child) {
+  const [a, b] = child.split(':').map(Number);
+  for (let k = a; k < b; k++) results.push(runCase(onlyFamily, k));
+  process.stdout.write(JSON.stringify(results));
+  process.exit(0);
+}
+if (jobs > 1 && onlyCase === undefined) {
+  const { spawn } = await import('node:child_process');
+  const { createInterface } = await import('node:readline');
+  let weights = {};
+  try { weights = JSON.parse(readFileSync(new URL('./stress-weights.json', import.meta.url), 'utf8')); } catch {}
+  const vals = Object.values(weights).filter((v) => Number.isFinite(v) && v > 0);
+  const mean = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 1;
+  const tasks = [];
+  for (const family of names) {
+    for (let k = 0; k < N; k++) {
+      const w = weights[`${family} ${k}`];
+      tasks.push({ idx: tasks.length, family, k, w: Number.isFinite(w) && w > 0 ? w : mean });
     }
-    if (onlyCase !== undefined) console.log(JSON.stringify(res, null, 1));
+  }
+  const queue = [...tasks].sort((a, b) => b.w - a.w || a.idx - b.idx);
+  const outs = new Array(tasks.length);
+  let next = 0;
+  const runWorker = () => new Promise((done, fail) => {
+    const p = spawn(process.execPath, [new URL(import.meta.url).pathname, '--worker'], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const rl = createInterface({ input: p.stdout, crlfDelay: Infinity });
+    let pending = null, failed = false;
+    const dispatch = () => {
+      if (next >= queue.length) { pending = null; p.stdin.end(); return; }
+      pending = queue[next++];
+      p.stdin.write(`${JSON.stringify({ idx: pending.idx, family: pending.family, k: pending.k })}\n`);
+    };
+    rl.on('line', (line) => {
+      if (!line || failed) return;
+      const { idx, res } = JSON.parse(line);
+      outs[idx] = res;
+      dispatch();
+    });
+    p.on('error', (err) => { failed = true; fail(err); });
+    p.on('close', (code) => {
+      if (failed) return;
+      if (code !== 0 || pending !== null) fail(new Error(`worker exited ${code}${pending ? ` on ${pending.family} ${pending.k}` : ''}`));
+      else done();
+    });
+    dispatch();
+  });
+  await Promise.all(Array.from({ length: Math.min(jobs, tasks.length) }, runWorker));
+  for (const o of outs) results.push(o);
+} else {
+  for (const family of names) {
+    const ks = onlyCase === undefined ? Array.from({ length: N }, (_, k) => k) : [onlyCase];
+    for (const k of ks) {
+      const res = runCase(family, k);
+      results.push(res);
+      if (onlyCase !== undefined) console.log(JSON.stringify(res, null, 1));
+    }
+  }
+}
+const tally = {}, failures = [], unsure = [];
+for (const { family, k, scenarios } of results) {
+  for (const [s, v] of Object.entries(scenarios)) {
+    const key = `${family}: ${s}`;
+    tally[key] ??= { ok: 0, of: 0, unsure: 0 };
+    tally[key].of++;
+    if (v === 'ok') tally[key].ok++;
+    else if (v?.unsure !== undefined) tally[key].ok++, tally[key].unsure++, unsure.push(`${family} ${k} · ${s}: ${v.unsure}`);
+    else failures.push(`${family} ${k} · ${s}: ${v}`);
   }
 }
 const ms = performance.now() - t0;
 const width = Math.max(...Object.keys(tally).map((s) => s.length));
-for (const [key, { ok, of }] of Object.entries(tally)) console.log(`${key.padEnd(width)}  ${String(ok).padStart(4)} / ${of}`);
+for (const [key, { ok, of, unsure: u }] of Object.entries(tally)) console.log(`${key.padEnd(width)}  ${String(ok).padStart(4)} / ${of}${u ? `  (${u} unsure)` : ''}`);
 const total = Object.values(tally).reduce((t, v) => ({ ok: t.ok + v.ok, of: t.of + v.of }), { ok: 0, of: 0 });
-console.log(`\n${total.ok} of ${total.of} passed (${(100 * total.ok / total.of).toFixed(1)}%), ${(ms / 1000).toFixed(1)} s`);
+console.log(`\n${total.ok} of ${total.of} passed (${((100 * total.ok) / total.of).toFixed(1)}%), ${unsure.length} of them unsure, ${(ms / 1000).toFixed(1)} s`);
+if (showUnsure && unsure.length) console.log(`\nUnsure (passed, a check skipped or undecided):\n  ${unsure.join('\n  ')}`);
 if (failures.length) console.log(`\nFailures (rerun one with: npm run stress -- <family> <case>):\n  ${failures.join('\n  ')}`);
+// A family none of whose cases builds judges nothing, and a summary that keeps its builds as known
+// failures hides that (react built 0 of 40 for its first days, on a renamed option): refused on a
+// whole run under --check and --save alike, as is a summary that holds such a family
+// (a build is tallied only where it threw, so a family is unbuilt where its build failures are its n cases)
+const unbuilt = (t, n) => Object.entries(t).filter(([key, v]) => key.endsWith(': build') && v.of - v.ok >= n).map(([key]) => `${key.slice(0, -': build'.length)} (0 of ${n})`);
+const dead = onlyCase === undefined && (checking || save) ? [...unbuilt(tally, N), ...(checking ? unbuilt(saved.tally ?? {}, saved.n).map((d) => `${d} in the summary`) : [])] : [];
+if (dead.length) {
+  console.log(`\nFamilies that build none of their cases, so nothing in them is judged: ${dead.join('; ')}`);
+  process.exitCode = 1;
+}
 if (checking) {
-  // A failure is known by its case and scenario (its message carries numbers that may move).
-  const key = (f) => f.slice(0, f.indexOf(': ', f.indexOf(' · ')));
+  // A failure is known by its case and scenario (its message carries numbers that may move). A
+  // consistency scenario's name has a colon of its own ('consistency: modes'): cut at the one after it,
+  // so a known failure of one group can't hide a new failure of another (cut at the first, semi 38's
+  // known decay check, 'consistency: modes', keyed 'semi 38 · consistency' and covered Y(0) and amounts)
+  const key = (f) => {
+    const at = f.indexOf(' · ') + 3, colon = f.indexOf(': ', at);
+    return f.slice(0, f.startsWith('consistency: ', at) ? f.indexOf(': ', colon + 2) : colon);
+  };
   const known = new Set(saved.failures.map(key)), now = new Set(failures.map(key));
   const ran = (f) => { const [fam, k] = f.split(' '); return names.includes(fam) && (onlyCase === undefined ? +k < N : +k === onlyCase); };
   const fresh = failures.filter((f) => !known.has(key(f))), fixed = saved.failures.filter((f) => ran(f) && !now.has(key(f)));
@@ -556,9 +432,10 @@ if (checking) {
   if (fresh.length) {
     console.log(`\nNew failures against bench/stress.json:\n  ${fresh.join('\n  ')}`);
     process.exitCode = 1;
-  } else console.log('\nNo failures beyond bench/stress.json\'s.');
+  } else console.log("\nNo failures beyond bench/stress.json's.");
 }
-if (save) {
+if (save && dead.length) console.log('Not saved: a family above builds none of its cases.');
+else if (save) {
   writeFileSync(new URL('./stress.json', import.meta.url), JSON.stringify({ n: N, tally, failures }, null, 2) + '\n');
   console.log('Saved bench/stress.json');
 }

@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # Numerics
 
 What driftlet discretizes, how it solves the discrete equations, and which of its answers are
@@ -62,7 +61,7 @@ outside phases at known levels. [The device reference](device.md) has every opti
 ### Records: one way to write every law
 
 2.0 compiles each feature of a definition into **records**, and the solver reads only those
-(src2/features.js builds them, src2/layout.js resolves them). A record declares:
+(src/features.js builds them, src/layout.js resolves them). A record declares:
 
 - **unknowns**, each in one block (a node's, or a face's);
 - **channels**: a rate (a flux, a reaction, a displacement), a function of affine inputs of the
@@ -71,19 +70,19 @@ outside phases at known levels. [The device reference](device.md) has every opti
 - **holds**: a level a drive fixes (a contact's), which takes it out of the unknowns;
 - **ties**: an ideal link, such as continuity of a level across a face.
 
-One assembler evaluates them all (src2/assemble.js): every channel's rate is scattered onto the
+One assembler evaluates them all (src/assemble.js): every channel's rate is scattered onto the
 residual as $`F = -\sum \nu\,\mathrm{rate}`$, every store's amount into the storage $`S`$ of its row
 and its charge into its Gauss row, and the operator's coefficients come from the same slopes. So
 the residual, the Jacobian's entries and its exact action are one set of terms, not three
 derivations that could drift apart. A law knows nothing of nodes or rows: it maps its inputs to a
-value and its slopes (src2/constitutive.js).
+value and its slopes (src/constitutive.js).
 
-Compile checks what every record must satisfy before anything runs (src2/layout.js): the
+Compile checks what every record must satisfy before anything runs (src/layout.js): the
 electrical gauge (every input unchanged by $`\hat\phi + s`$, $`\eta_i + z_i s`$ and each terminal's
 $`\hat V + s`$), the chemical gauge (a shift of species references orthogonal to every reaction
 changes nothing), each channel's affinity equal to $`-\sum \nu\,\eta`$ over its own endpoints, and its
 declared second-law kind (dissipative, store, tie, driven or modulating) consistent with what it
-is. src2/probe.js then checks each kind at random admissible states: a dissipative rate has the
+is. src/probe.js then checks each kind at random admissible states: a dissipative rate has the
 sign of its affinity and vanishes with it, a store's Jacobian on its own rows is symmetric (a free
 energy's Hessian), a coupled group's conductances are symmetric and positive semidefinite.
 
@@ -122,7 +121,7 @@ current would come out as zero or as a whole number of ulps. (Concentration vari
 same wall, as a cancellation between drift and diffusion.)
 
 So every unknown is a double-double, `u + uLo`, and every input of a law is an affine form of the
-unknowns summed in two words and rounded once (src2/forms.js, src2/kernels/sum.js): a difference
+unknowns summed in two words and rounded once (src/forms.js, src/kernels/sum.js): a difference
 of neighbouring levels keeps its digits (their high parts subtract exactly, by Sterbenz's lemma),
 and so does an affinity, whose terms carry $`\mu^\circ/RT`$ of tens while a fast reaction settles at
 an affinity of its rate over $`k_f`$. Updates are added with an error-free two-sum. The
@@ -144,7 +143,7 @@ region A                                   region B
 ```
 
 Grids grade geometrically from `hmin` at each region's ends up to `hmax` ([device](device.md#grid)),
-node for node as 1.x's (src2/grid.js). They're never refined automatically, to avoid performance
+node for node as 1.x's (src/grid.js). They're never refined automatically, to avoid performance
 surprises; instead, results report each charged layer's edge cell against its Debye length and an
 analytic diffuse layer's reach, and warn where a resolved double layer is coarser than its 1% law
 ([reliability](reliability.md#known-limits)).
@@ -175,7 +174,7 @@ N = \frac{D}{h} \left[ B(d)\, c_L - B(-d)\, c_R \right], \qquad d = z (\hat\phi_
 ```
 
 With $`c_R = c_L\,e^{e - d}`$, $`e = \eta_R - \eta_L`$, it is written as one product, from the end the
-flux comes from (src2/constitutive.js `sg`):
+flux comes from (src/constitutive.js `sg`):
 
 ```math
 N = -\frac{D}{h}\, c_L\, B(d)\, \operatorname{expm1}(e) \quad (e \le 0), \qquad
@@ -187,18 +186,18 @@ rather than a cancellation of two large terms. Anchored upstream, each slope is 
 $`\operatorname{expm1}`$ factor stays in $`[-1, 0]`$; anchored downstream, the slope in the upstream
 level would be a difference of two terms of size $`g\,c\,B\,e^{|e|}`$, cancelling to zero by
 $`|e| \approx 37`$. $`B`$ and $`B'`$ come from Taylor series near 0 and `expm1` elsewhere
-(src2/kernels/bernoulli.js); $`B`$ underflows gracefully against a barrier, so no far-drift branch
+(src/kernels/bernoulli.js); $`B`$ underflows gracefully against a barrier, so no far-drift branch
 is needed.
 
 What "exact" means here: for the two-point problem, a constant flux through a linear potential.
 The PDE's potential isn't piecewise linear, so the scheme as a whole is second order in the cell
-width. src2/probe.js's patch test asks every transport law that claims this exactness for its
+width. src/probe.js's patch test asks every transport law that claims this exactness for its
 consequences, which the second law can't see (a first-order drift scheme passes the second law):
 at uniform concentration in any field the flux is $`G c A`$, and at zero field it is
 $`G (c_L - c_R)`$, with one conductance $`G > 0`$ for every sample.
 
 **Advection** at velocity $`v`$ shifts the drift and the level difference by the cell Péclet number,
-$`d \to d - \mathrm{Pe}`$, $`e \to e - \mathrm{Pe}`$, $`\mathrm{Pe} = vh/D`$ (src2/constitutive.js
+$`d \to d - \mathrm{Pe}`$, $`e \to e - \mathrm{Pe}`$, $`\mathrm{Pe} = vh/D`$ (src/constitutive.js
 `sgFlow`). That is the exact constant-flux solution of $`N = vc - D(c' + c\,\psi')`$ across the
 cell, so steady convection–diffusion is exact on any grid, at any Péclet number of either sign,
 upwinding itself where the flow dominates:
@@ -238,12 +237,12 @@ for ideal statistics; under a statistics model they're refused by name.
 
 **Non-ideal statistics** enter as an excess potential, $`\mathrm{ex} = \zeta - \ln(c/c_{\mathrm{ref}})`$
 (zero when ideal), taken linear along the segment as $`\phi`$ is, so the same flux holds with
-$`d' = d + \mathrm{ex}_R - \mathrm{ex}_L`$ (src2/statistics.js `sgStat`). It is still exactly zero at
+$`d' = d + \mathrm{ex}_R - \mathrm{ex}_L`$ (src/statistics.js `sgStat`). It is still exactly zero at
 equilibrium (the $`\operatorname{expm1}(e)`$ factor is untouched), and in the continuum it is
 $`-(Dc/RT)\,\partial\bar\mu/\partial x`$, the generalised Einstein relation, by construction. It is
 exact where the excess is itself linear across the cell: a single lattice species with no field
 along it (its excess, $`\ln(1 + w)`$, is then linear in $`x`$ at steady state). Elsewhere it is second
-order. Against the exact two-point solution with a linear potential (shooting, with src2/fermi.js's
+order. Against the exact two-point solution with a linear potential (shooting, with src/fermi.js's
 $`\mathcal{F}_{1/2}`$), one segment of a Fermi–Dirac species with $`|\Delta\zeta| = 0.5`$ and a drift of
 10 thermal units is off by 1.2e-4 at a mean $`\zeta`$ of −5, 1.0% at 0, 2.7% at 5, 2.1% at 10, 1.3% at
 20 and 0.7% at 40; a lattice species with one thermal unit of drift across it, by 0.4% to 3.8%
@@ -254,8 +253,8 @@ nodes through $`K = \partial c/\partial\zeta`$, which fills the blocks but keeps
 ### Statistics
 
 Each model maps $`\zeta`$ to $`c`$ and to $`K = \partial c/\partial\zeta`$, the Hessian of a pressure, so
-$`K`$ is symmetric, and positive definite where the model is convex (src2/statistics.js). Every
-$`c`$-dependent term differentiates through $`K`$. Fermi–Dirac integrals (src2/fermi.js) use an
+$`K`$ is symmetric, and positive definite where the model is convex (src/statistics.js). Every
+$`c`$-dependent term differentiates through $`K`$. Fermi–Dirac integrals (src/fermi.js) use an
 alternating series below $`x = -2`$, Sommerfeld's expansion above 50, and piecewise Chebyshev fits
 between, built on first use from a quadrature. The lattice gas is in closed form; Redlich–Kister is
 solved by safeguarded Newton in $`\ln(x/(1 - x))`$, its convexity checked at construction (with
@@ -270,7 +269,7 @@ $`-\sum\nu\eta`$ in their affinity, so detailed balance is the ideal law's
 A reaction's net rate is written from its larger one-way rate: from the forward rate as
 $`r_f\,(-\operatorname{expm1}(-a))`$ for $`a > 0`$, and from the backward one as
 $`r_b\,\operatorname{expm1}(a)`$ for $`a < 0`$ ($`a = A/RT`$), so each factor stays in $`(-1, 1)`$ and neither
-one-way rate underflows against the other's overflow (src2/constitutive.js `massAction`, `srh`,
+one-way rate underflows against the other's overflow (src/constitutive.js `massAction`, `srh`,
 `auger`; Butler–Volmer and Marcus–Hush–Chidsey alike, which fall back to a sum of logarithms where
 the product isn't finite). Each is exactly zero at $`a = 0`$, free of cancellation near it, and
 dissipative ($`r\,a > 0`$ away from 0) whatever its parameters. Its affinity is the compensated sum
@@ -279,7 +278,7 @@ surface sites, gates and analytic double layers are laws of the same kind at a f
 ([device](device.md#interfaces)).
 
 A store's change over a step is computed as a stable finite difference, not as the difference of
-two amounts (src2/storage.js): an ideal species' change is its old amount times
+two amounts (src/storage.js): an ideal species' change is its old amount times
 $`\operatorname{expm1}(\Delta\zeta)`$, with $`\Delta\zeta`$ formed from the inputs' difference before either
 end is rounded, so a small change in a large amount keeps its digits. Only the Jacobian uses the
 storage derivative $`M = \partial S/\partial x`$.
@@ -303,13 +302,13 @@ the planes and the right edge, each gap with a dipole and optionally a capacitan
   store at its edge node booked in the electrolyte's Gauss row, so transients, conservation and
   impedance all see the charging current. Its reactions take the carrier at the metal's plane.
 - **A diffuse layer** (`diffuse: { epsr }`, beside a strictly neutral solution): the layer's
-  countercharge is an isotherm, exact multi-ion Gouy–Chapman (src2/diffuse.js), on a plane of its
+  countercharge is an isotherm, exact multi-ion Gouy–Chapman (src/diffuse.js), on a plane of its
   own: its excesses are stores on the edge node's balance rows, its charge in the plane's Gauss row,
   together the gradient of one grand potential. Reactions at the plane read their participants
   there (Frumkin's correction), drawn across the layer against its resistance.
 
 A tie across an interior face (continuity of a level, or of $`\phi`$ across a dipole) is **shared**
-by default (src2/ties.js): the right side's unknown is the left's, the two sides' rows are summed
+by default (src/ties.js): the right side's unknown is the left's, the two sides' rows are summed
 into one, and the face carries no multiplier, so it is index 1. The flux or displacement through
 it is read back from one side's completed balance (at a steady state its channels and charges;
 over a step with the step's storage change too). A tie another law reads, or one of several
@@ -329,9 +328,9 @@ So contact fluxes and terminal currents are never unknowns: they're readbacks, c
 same terms as the rows the solve satisfies, and Kirchhoff over them misses by exactly the rows'
 summed residuals. At a steady state a terminal no steady current can pass (its charge enters a
 conserved amount no other held current does: a blocking plate at the far end, its own plate, a
-species it exchanges blocked inside; `src2/facts.js` `forcedCurrent`) reads 0, which it is exactly
+species it exchanges blocked inside; `src/facts.js` `forcedCurrent`) reads 0, which it is exactly
 there: its supplies' sum is its held boxes' balance, which rounds at the size of the fluxes through
-them (−5.6e7 A/m² on a cell whose ideal solution had reached 1e39 mol/m³; test2/behind-r.test.js).
+them (−5.6e7 A/m² on a cell whose ideal solution had reached 1e39 mol/m³; test/behind-r.test.js).
 
 A terminal **driven by a current** $`I`$, or by a source $`V_{\mathrm{src}}`$ behind a resistance $`R`$,
 has its voltage as an unknown in its end node's block, and a row of its own: its current, as
@@ -339,7 +338,7 @@ $`\sum z \times`$ (its held boxes' supplies), with their storage and the termina
 storage, less its source's rate (a current source is a driven channel, $`I/F`$; a series resistance a
 dissipative one, $`(\hat V_{\mathrm{src}} - \hat V)\,V_T/(RF)`$). Read at the contact box, a small current
 is the majority carriers' drift and diffusion cancelling (5e10 A/m² on a diode's default grid
-against a reverse current of 1e-6). So Newton reads that row **at a cut** (src2/terminal-cuts.js): it
+against a reverse current of 1e-6). So Newton reads that row **at a cut** (src/terminal-cuts.js): it
 adds $`z`$ times every balance row on the terminal's side of the cut of least conductance (across a
 junction's depletion region; or every balance row, or none, where nothing passes at a steady state
 and the row then reads the resistor alone), a row operation whose internal transfers cancel exactly in the
@@ -353,7 +352,7 @@ beyond its block's neighbours is compiled as a global unknown in the border.
 
 ## Linear algebra
 
-The operator (src2/operator.js) is compiled once per layout: every stencil is a coefficient times an
+The operator (src/operator.js) is compiled once per layout: every stencil is a coefficient times an
 affine form of the unknowns, with flat index arrays for where each entry lands. Two things are
 built from it:
 
@@ -366,8 +365,8 @@ built from it:
   it must.
 - **The factor.** The same terms expanded, each entry a compensated sum rounded once, into a block
   LU of the interior, with partial pivoting within each diagonal block (zero diagonal entries are
-  fine) and none between blocks, and a Schur complement for the border (src2/border.js,
-  src2/kernels/blockTridiagonal.js). Each row is first divided by the power of two nearest its
+  fine) and none between blocks, and a Schur complement for the border (src/border.js,
+  src/kernels/blockTridiagonal.js). Each row is first divided by the power of two nearest its
   largest entry (equilibration, exact), so partial pivoting compares like with like where a carrier
   balance sits beside a Gauss row. Factor and solve allocate nothing.
 
@@ -409,7 +408,7 @@ equilibrium can have several steady states, and Newton finds whichever its path 
 
 Without storage the steady equations say nothing of what a transient conserves, so each **conserved
 combination** replaces one balance row of its support by its amount, $`w^\mathsf{T}S(x) = \text{target}`$,
-the target read once from the starting state (src2/facts.js, src2/steady.js). The combinations are
+the target read once from the starting state (src/facts.js, src/steady.js). The combinations are
 the left null space of an incidence matrix whose rows are the species' stretches (each connected
 run of regions a species moves through) and each terminal's charge, and whose columns are every
 reaction and exchange and each terminal's current: a terminal held at a voltage leaves its current
@@ -425,7 +424,7 @@ a conserved amount (a plate charging) has no steady state, and the solve refuses
 transistor's open base, an inversion layer fed by minority diffusion, a well behind barriers, two
 species a fast reaction joins beside a slow one) holds its level only through its leaks, which can
 be many orders weaker than its own conduction: eliminated, the level is lost to round-off below
-anything Newton sees. src2/linear-analysis.js finds such sets (rows joined by channels within 1e-8 of
+anything Newton sees. src/linear-analysis.js finds such sets (rows joined by channels within 1e-8 of
 their group's strongest, held by no exchange as strongly, holding no law's row) and transforms them:
 one row becomes a pin, $`x_k - s = 0`$, and the border row sums every row of the set, so internal
 transfers cancel exactly (their scatter weights are ±1 on two of its rows), leaving the leaks. That
@@ -463,12 +462,12 @@ quadratic (the last full step contracted by 1e-2 or less, or the correction is u
 result says why (`solve.unbounded`); a run whose corrections met the rows' rounding floor bounds
 nothing, however its last correction came out. Newton also ends a run that has stopped making
 progress: 56 iterations in a row with a row failing, each step cut to 1/16 or less, over which the
-worst residual didn't halve (of 27,564 Newton runs in test2 and stress2, the longest such stretch in
-one that went on to converge was 28: src2/steady.js).
+worst residual didn't halve (of 27,564 Newton runs in test and stress, the longest such stretch in
+one that went on to converge was 28: src/steady.js).
 
 ### Reaching it
 
-`solve()` tries, in turn (src2/steady.js, src2/start.js; internals, [steady
+`solve()` tries, in turn (src/steady.js, src/start.js; internals, [steady
 solve](internals.md#steady-solve-on-the-slice)):
 
 1. **Newton from the state given**, where there is one.
@@ -498,8 +497,8 @@ of another device. A `budgetMs` stops the policy at an iteration after its first
 ## Time stepping
 
 `advance()` integrates the semi-discrete system $`dS/dt + F(x) = 0`$ (the algebraic rows, Gauss and
-ties among them, store nothing) with backward Euler or variable-step BDF2 (src2/advance.js,
-src2/step-equation.js). A step of length $`h`$ after one of $`h_{\mathrm{prev}}`$, $`q = h/h_{\mathrm{prev}}`$,
+ties among them, store nothing) with backward Euler or variable-step BDF2 (src/advance.js,
+src/step-equation.js). A step of length $`h`$ after one of $`h_{\mathrm{prev}}`$, $`q = h/h_{\mathrm{prev}}`$,
 solves on its balance rows
 
 ```math
@@ -553,8 +552,8 @@ region's `c0` its seeds), or, for a terminal held at a current or behind a resis
 written, starts from the device at rest with that terminal open ($`I = 0`$). Either way a terminal
 behind R starts with the charge it rests with, at the V it rests at (one that stores nothing, its V
 set at once by its current, on its load line), so a plate charges through R from $`t = 0`$ on the
-RC curve (test2/behind-r.test.js). A jump in a held voltage projects the state onto the algebraic rows at the new
-drive, every independent amount kept (src2/step-start.js): the instantaneous response, its charge
+RC curve (test/behind-r.test.js). A jump in a held voltage projects the state onto the algebraic rows at the new
+drive, every independent amount kept (src/step-start.js): the instantaneous response, its charge
 per terminal returned as an impulse. A terminal driven by a current or through a resistance keeps
 its stored charge across a jump (it passes no impulse). A conductor held by a contact moves rigidly
 with it; its RC, ~1e-14 s for a micron of platinum, is booked as an impulse rather than resolved.
@@ -564,7 +563,7 @@ closed charge cluster: shifting its potential moves no amount, and only $`h`$ ti
 through it fixes it, so as $`h`$ falls below the cluster's charging time the step's matrix goes
 singular. Where Gauss would lose the potential ($`h\,g < 10^{-4}\,a\,C`$, $`g`$ its transport
 sensitivity, $`C`$ its capacity), one of its Gauss rows becomes its charge continuity, $`\sum z\,F`$
-over its balance rows, a row of order one at every $`h`$ (src2/clusters.js): the rule the jump's
+over its balance rows, a row of order one at every $`h`$ (src/clusters.js): the rule the jump's
 projection follows at $`h = 0`$.
 
 **Gauss rows as their change.** An absolute Gauss row rounds at $`\epsilon`$ of a box's charge. Below
@@ -608,7 +607,7 @@ moved more than 40 RT), every stored amount within `rtol` of itself, every termi
 - Each terminal's current at the returned time is read from the state, not from the last step's
   storage difference: with $`K^\mathsf{T}\lambda = \partial T/\partial x`$ ($`K`$ the step's matrix at $`h = 0`$,
   $`T`$ the terminal's stored charge), $`I/F = \sum g\,R - \lambda\cdot F`$, the discrete Shockley–Ramo
-  theorem (src2/state-current.js). `currentError` is $`\nabla I\cdot E`$ from the carried error, and
+  theorem (src/state-current.js). `currentError` is $`\nabla I\cdot E`$ from the carried error, and
   `currentResolution` what an ulp of every row moves the reading by: where the promise stops.
 
 It is **measured, not proved**: on fifteen devices against Richardson-extrapolated fixed-step
@@ -650,7 +649,7 @@ steps. The facade refuses a `by` the clock can't represent to 0.1%; `retime()` m
 ## Small-signal impedance
 
 About a certified steady state, a unit perturbation of each driven terminal's drive gives, to first
-order, on the solved rows (src2/impedance.js)
+order, on the solved rows (src/impedance.js)
 
 ```math
 (J + i\omega M)\,\delta x + \Big(\frac{\partial F}{\partial \hat V} + i\omega\frac{\partial S}{\partial \hat V}\Big)\,\delta\hat V = 0,
@@ -684,7 +683,7 @@ evaluates the same response at complex Laplace rates.
 
 `stability()` freezes the drives at a certified steady state and asks for the modes of the pencil
 $`-Jv = \lambda Mv`$, with each conserved amount's row and the island transformation as above
-(src2/stability.js; internals, [linear stability](internals.md#linear-stability-on-the-slice)). The
+(src/stability.js; internals, [linear stability](internals.md#linear-stability-on-the-slice)). The
 modes come from shift-invert Arnoldi on the storage action $`M(J + sM)^{-1}`$, by default at DC and
 at two shifts from the continuity rows' rate scales, each candidate verified on the pencil from both sides with an
 error bar (iteration, entry round-off, and the state's own sensitivity at Newton's tolerance). A
@@ -699,7 +698,7 @@ mode list can miss a mode, so the verdict needs more:
   allow, $`H - \tau Q`$ positive definite gives $`\operatorname{Re}\lambda \le -\tau`$ for every finite mode,
   however incomplete the search. It is sufficient and never necessary: near a fold, or with
   autocatalysis or a regenerative loop, $`H`$ is indefinite while every mode still decays. The
-  inertias come from an unpivoted block $`LDL^\mathsf{T}`$ in the node blocks (src2/storage-inertia.js):
+  inertias come from an unpivoted block $`LDL^\mathsf{T}`$ in the node blocks (src/storage-inertia.js):
   each count is exact for its computed pivots, and that their signs are right is measured, not
   proved.
 - **`contour: true`** counts the roots in the right half-plane independently, from the
@@ -715,7 +714,7 @@ certified by Newton at its drive and marked by `stability()`.
 
 A state belongs to the device that made it. `regrid()` and `edit()` compile new devices from the
 model's own copy of its definition; `carry()` maps a state across by what each value means rather
-than by slot (src2/carry.js; internals, [carry](internals.md#carry-regrid-and-edit-on-the-slice)):
+than by slot (src/carry.js; internals, [carry](internals.md#carry-regrid-and-edit-on-the-slice)):
 unknowns at their place in their region, linearly between old nodes; every conserved stretch's
 amount summed back, its levels shifted together, with $`\hat\phi`$ at strictly neutral nodes by
 neutrality; then the step's own projection onto the algebraic rows, every box keeping its amount to
@@ -742,7 +741,7 @@ the same carry, exactly.
   is left is each held level times what its readback supplies, the power the terminals bring in
   (with a light's or a pump's work beside it). So input = dissipation + what leaves at the
   terminals is an identity of the discrete equations, closing to the rows' residuals, with each
-  channel's term $`r\,A \ge 0`$ by its law (src2/probe.js `ledger`; the kit's `dissipation(r)` splits it
+  channel's term $`r\,A \ge 0`$ by its law (src/probe.js `ledger`; the kit's `dissipation(r)` splits it
   by mechanism and place, [kit](kit.md)). Without external work, backward Euler lowers the convex
   free energy (the field's and the plates' included) on every step: by convexity its change is at
   most the new levels times the step's change of amounts, which is $`-h`$ times the dissipation. BDF2
@@ -771,7 +770,7 @@ name:
 - **A steady state that isn't**: a converged state that fails Kirchhoff, a stretch's or a process's
   balance, or a flux along a stretch; a held current that changes a conserved amount (no steady
   state exists); a ramp past a limiting current.
-- **A diffuse layer the grid can't hold** (src2/conditions.js): the edge half-cell plus the layer must
+- **A diffuse layer the grid can't hold** (src/conditions.js): the edge half-cell plus the layer must
   stay a positive-definite store on neutral changes of composition (for a z:z salt,
   $`h/2 > \lambda_D(1 - \operatorname{sech}(zs/2))`$); below it a storage coefficient crosses zero and a mode
   grows that the device doesn't have. And a layer's bulk must reach well past it ($`d \ge 2.65\,\lambda_D`$,

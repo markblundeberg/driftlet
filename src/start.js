@@ -1,1554 +1,837 @@
-// The cold start: the state a device starts from, built from its definition (each region's c0,
-// the contacts' and ports' levels) before any solve or step.
-//
-// CONTRACT
-//
-// initFromComposition(s) writes a Solver `s` (src/solver.js; its layout is in docs/internals.md)
-// once constructed: its unknowns u (every slot: φ̂, each present species' η, an electrode
-// surface's coverages as η, gates' fractions) with uLo = 0, the voltages termV of its floating
-// terminals, and, through s.computeConcentrations(), its concentrations and coverages. It reads
-// the model (regions' c0 and c0Profile, materials, interfaces, contacts, ports), the stretches
-// (s.stretches, s.stretchOf), the terminals (s.terms, s.floating), every terminal's voltage as
-// it stands (held or floating: a floating one's sets the levels it feeds) and s.time (the
-// drives' sources), and calls s.contactEta, s.portEta, s._surfaceStart, s._portRate,
-// s._gateVoltage, s._open.
-//
-// In order, but for step 2, which is last (the state is marked cold after steps 3–9, and
-// equilibrateFaces runs from the first time step, after all of them; a code-smell review):
-//   1. Anchor-outward layout, mirror-symmetric and gauge-covariant:
-//      a) Species modes and levels, for each region and species present:
-//         - its c0 (or c0Profile) where given: an amount, mode 2, the starting state even where a
-//           contact feeds the species;
-//         - else a conductor's carrier away from the contacts: interior conductor, resolved in (d)
-//           from whichever adjacent face(s) have a reaction taking it, else the adjacent φ̂;
-//         - else not fed by a contact: c0 is required (an error without it);
-//         - else fed by contacts/ports (held or exchanged at a rate: conductance, exchange alike):
-//           held sources before floating ones, contacts before ports, a 'bulk' contact before a
-//           non-'bulk' one; where two equal-authority contacts feed a pure-conductor stretch (or a
-//           single uniformly-doped region between two 'bulk' contacts) at different levels, the
-//           level interpolates ohmically in ∫dx/σ, and on any other non-conductor stretch takes
-//           their symmetric midpoint (avoiding an artificial bulk current gradient across blocking
-//           junctions); multiple ports interpolate piecewise in ∫dx/σ (charged) or ∫dx/D (neutral);
-//           fed by none of them (reactions only), from c0, required.
-//         A pinned, held contact whose own density, cRef e^(η − μ°/RT − z φ̂_edge), is beyond e^700
-//         is refused (SolverError). A strictly neutral region (ε = 0) with every charged species'
-//         amount given must have a neutral c0 outside any held port capacitance's window: an error
-//         otherwise.
-//      b) Held insertion hosts (φ-free, non-conductor, with a charged species held by a held
-//         contact or port): evaluated at φ̂ = 0 (its ion level is fixed by its held carrier and c0).
-//      c) Intrinsic φ̂ anchors (in dipole-reduced coordinate φ̃ = φ̂ − Σ_{f<r} dipole_f / V_T):
-//         - Tier 1a: every node of a region where a level-fixed charged species responds to φ̂, by
-//           neutrality (bisection; node by node where profiled, graded, capped, or level-ramped;
-//           a trial a non-ideal model refuses counts its ideal charge; where neutrality is out of
-//           reach, in a strictly neutral region left unanchored and noted in s.unbalanced, else
-//           toward less charge to at most ε V_T/(F L²) or where it stops falling, from the region's
-//           boundary reference).
-//         - Tier 1b: every node of a strictly neutral region under a held port's capacitance
-//           (capA > 0, excluding end boxes whose φ a contact sets), by ρ + aσ = 0.
-//         - Tier 1c: a held contact's end node where the end region doesn't respond — (V −
-//           zeroCharge)/V_T for a species-linked 'pinned' contact, or neutrality at the contact's
-//           outside levels for 'bulk' or a charged equilibrium link (so a c0 given for a
-//           contact-fed carrier keeps the contact's gauge). Capacitive contacts and blocking
-//           'pinned' contacts wait for the blocking-face tier below.
-//         - Tier 2 (on regions neither responding, capped, nor directly clamped on a charged
-//           stretch by a held 'bulk'/equilibrium contact): a held electrode on either face (metal
-//           at its carrier's level, or a held port electrode at its window), balancing its first
-//           reaction that depends on φ̂ (including neutral level-held participants, non-ideal
-//           activities, profiles/grading at the electrode, and surface θ₀), or a held insertion
-//           host across a face passing a charged species (by link or transfer reaction).
-//         - Blocking capacitive/pinned metal face or contact (V − zeroCharge)/V_T: anchors a
-//           charge-free dielectric directly (e.g. a MOS oxide), and otherwise serves only as a
-//           fallback for chains with no Tier 1–2 anchor.
-//      d) Outward propagation and unheld/interior conductors: within each contiguous non-φ-free
-//         chain, φ̃ propagates constantly outward from the outer anchors; an all-c0 conducting chain
-//         between two boundary anchors takes their flat symmetric midpoint (avoiding a fake drift
-//         field across amount-fixed spectators), and otherwise φ̃ interpolates in ∫dx/σ (or ∫dx/ε
-//         across insulators) between consecutive anchors, restoring face dipoles.
-//         Unheld and interior conductors take their carrier's equilibrium level from whichever
-//         adjacent anchored face(s) carry a reaction for it (the mean if both do), and may in turn
-//         anchor unanchored neighbours; if a component still has no held anchor, blocking metal
-//         faces and then floating electrodes serve as fallbacks, else φ̃ = 0.
-//      A non-ideal material's composition comes from its statistics (materialAt).
-//   2. Marks the state cold (s.coldStart). equilibrateFaces(s), which the first time step from it
-//      calls (src/timeSteps.js) and a steady solve doesn't: a face between two strictly neutral
-//      ideal regions, its φ type neutral, whose links hold some charged species in equilibrium,
-//      its two nodes set to that equilibrium, its t = 0⁺ (each passing species' μ̄ equal across
-//      it, each node neutral with a held gate's aσ counted in it, each passing species' amount
-//      over the two nodes kept, and so the gates' charge over them; the jump in φ̂ between them
-//      the one unknown, the left node's φ̂ moving with it only where the right node is gated),
-//      everything else at them unchanged in concentration; a floating gate over either node
-//      keeping its σ, its voltage and the rest of its window's φ̂ (concentrations kept) moving
-//      with the φ̂ moved under it (floatSigma, followFloating);
-//      where a capacitor's box needs counter-charge, neutralStart puts it on its Gauss row,
-//      each closed amount kept and concentrations outside the projected boxes unchanged;
-//      s.coldStart false. A solve that converges, a warm start and a carried state set it as
-//      their state is.
-//   3. An unheld insertion host (a φ-free material, not a conductor, with no charged species held
-//      by a held contact or port): its φ̂ and every η shifted by z·Δ so that its first charged
-//      species shared with an adjacent non-φ-free neighbour that the face between them passes (by a
-//      link or a reaction taking it across; else its first shared; mean if both sides pass) starts
-//      at that neighbour's level; any adjacent unheld conductor sharing its carrier across the face
-//      takes the host's shifted carrier level. A held insertion host is never shifted off its held
-//      contact.
-//   4. A floating contact: facing a held contact, V = the held V + the difference between the two
-//      terminal species' levels beside each (a bath without a reference by the φ beside it, its V
-//      being its φ); else (anchored by a held port) directly its own level.
-//   5. Electrode surfaces at their θ₀ (s._surfaceStart); concentrations computed.
-//   6. Floating double layers start uncharged: a capacitive contact at zeroCharge + V_T·φ̂
-//      beside it; a port with a capacitance at zeroCharge + its window's mean V_T·φ̂ (by
-//      volume·area, over the boxes whose charge it holds: where φ is defined, and not an end box
-//      whose φ its contact sets).
-//   7. A floating port linked to its carrier, with no reactions or capacitance: at the carrier's
-//      level across its window, relative to the held contact(s)' (mean where both are held).
-//   8. Gates at α/(α + β) at the starting voltage across them.
-//   9. A floating port with reactions and no capacitance: at the voltage where its reactions and
-//      its conductance and exchange links pass the current it's driven at, or behind a
-//      resistance (V_src − V)/R, by bisection; where none within ±1 kV does, at the V it had.
-//
-// Invariants (each says what a reviewer should be able to check here):
-//   1. A species given by its amount starts at c0 (or its profile) at every node; at a face
-//      equilibrated by step 2 (a transient's first step), its amount over the two nodes is kept.
-//   2. A species given by its level starts at the level of what feeds it, as step 1(a) orders them.
-//   3. Where a level-fixed charged species responds, each node starts neutral (Σ z c + the fixed
-//      charge = 0, plus aσ/F under a held capacitance in a strictly neutral region) to the
-//      bisection's tolerance, unless neutrality is out of reach (step 1(c): then its charge at most
-//      ε V_T/(F L²), or the least φ̂ gives, to the bisection's tolerance); a strictly neutral
-//      region given by amounts is neutral by its c0, checked (with its aσ under such a window,
-//      which φ̂ then sets).
-//   4. Steps 2 and 3 change no concentration but as they say: step 3 is a gauge (φ̂ and each η by
-//      z·Δ) on unheld insertion hosts alone. Step 2 shares passing species across an equilibrium face
-//      and corrects the capacitor boxes' charge at fixed closed amounts.
-//   5. Each floating terminal's V is set by the last of steps 4, 6, 7, 9 that applies to it;
-//      held terminals' V are untouched.
-//   6. Only u, uLo, termV, s.unbalanced, s.coldStart and what computeConcentrations derives are written; the
-//      result depends on the model, every terminal's voltage and s.time, deterministically, and is
-//      mirror-symmetric on mirror-image definitions.
-// Known, and not an invariant (see ROADMAP): a floating metal contact behind a resistance (or
-// current-driven) starts level with its held neighbour (Solver's constructor), which in an unlike
-// cell is its open-circuit voltage away (a closed Cu | Zn cell's zinc 1.13 V from rest: the steady
-// solve's held stage lays the start out again at the source, src/steady.js; balancing a floating
-// contact's face reactions needs a face-rate evaluator covering Stern, diffuse, MHC and surfaces).
-// Where ε > 0, a held port's capacitance through its window is left out of the neutrality, so the
-// first step moves φ̂ to discharge it and the ions charge it again (a gated Li⁺ bar with εr = 1:
-// 0.28 C/m² cold, 0.0035 after 1 ps, back to 0.28 by diffusion; Astra's third pass).
-// Tests: every test (each device starts here); test/start.test.js (anchor-outward contract,
-// mirror symmetry of the cold state, and the resolved Known items); test/transient.test.js on what
-// a start must be; test/round7-solve.test.js (φ̂ behind a bath or a blocking metal, a floating
-// port's electrode); test/neon1.test.js; test/round9-mirror.test.js.
+// The cold start: a first state built from the facts alone, good enough for Newton on the slice's
+// devices. coldStart(model, Vhat, drive) → { u, uLo } or throws a StartError naming what's missing.
+// Its tiers, each reading roles only:
+//   1. held levels (their holds' drive values), spread along each stretch a held box feeds by
+//      linear interpolation in x between the held nodes (constant beyond them);
+//   2. φ̂: held φ̂ (pinned) are the drive's already; elsewhere local neutrality of the node's
+//      charge box over the stores whose levels are known (closed ones at their seeds), solved by
+//      bisection, but only in a box holding charge of both signs (on one sign there is no neutral
+//      point: the search found where the amount underflows, φ̂ ≈ 718, the cold review's finding
+//      3); else, where the box holds mobile charge of both signs, the mean of the device's φ̂
+//      anchors (a screened bulk), and elsewhere linear interpolation between the anchors
+//      (Laplace's line, whose concentrations stay those of its ends): held φ̂ and each terminal
+//      plate's point of zero charge;
+//   2c. with { mixed: true } (steady's retry where Newton from this start stalls), a stretch held at
+//      two or more places at different concentrations, which no reaction touches and whose boxes hold no
+//      fixed charge unless strictly neutral (a junction's ions between two baths, or through a charged
+//      frit), at concentrations mixed linearly in x between its holds' (Henderson's profile), at tier
+//      2's φ̂; then φ̂ again by neutrality in every box it moved, both sides of a Donnan face (in a
+//      charged neutral box, the Donnan equilibrium with the mix: Teorell–Meyer–Sievers' local picture);
+//   3. levels a reaction fixes: a species channel with one participant left unknown takes it at
+//      zero affinity (its compiled affinity, a held participant at its hold's level), or, with
+//      reactionSeeds (steady's retry), a neutral store the definition seeds (c0) at its seed's level;
+//   3a. with { neutral: true } (steady's retry where Newton from this start fails), φ̂ again in each
+//      box where tier 3 set a charged level (tier 2 counted it unknown): local neutrality over the
+//      box's bulk stores (a diffuse layer's excess left out), and each face plane beside it started
+//      at the box's φ̂, its diffuse layer uncharged (recharged: how many boxes, on every start);
+//   3b. a lattice's sites (a port's surface): its species' levels from their seeds together, where
+//      no level knows them yet;
+//   4. closed stretches: first a site's two states (two closed one-store stretches that every
+//      species channel touching either joins only to the other, a trap's empty and filled
+//      states), their seeds' total shared where those channels' net rate vanishes at the levels
+//      above (sites()); then each other one flat level that puts the seeds' total in the stretch
+//      (the level its amount fixes; a floating conductor's face charges seed 0, an uncharged
+//      electrode), or, missing a seed, a refusal naming the store;
+//   5. states (a gate's fraction): its modulating channel's zero at the levels above, within its
+//      bounds (a gate at α/(α + β) of the starting membrane voltage);
+//   6. a Maxwell–Stefan mixture's closures (layout's closures): at each closed box, its free species'
+//      amount (the unheld one taking the most room, features.js) the one its closure's row leaves at
+//      the other stores' amounts above, its level by its law's inverse (a sealed stretch's flat
+//      levels from seeds that keep the closure keep it already, to rounding).
+// With { seeds: true } (a start advance projects onto its seeds), tier 2's neutrality counts each
+// seeded charged store whose level tier 1 knows at its seed, where its box keeps another store whose
+// amount follows φ̂ and no diffuse layer's excess (the start neutral around the seeds the projection keeps), and after tier 2 each
+// seeded neutral store's level is the one its seed fixes, by its law's inverse, in place of tier 1's.
+// With { voltages } (steady's retry: a terminal's V where it is an unknown, thermal units, by terminal;
+// undefined where not given) a current- or resistance-driven terminal starts at the V given, so the
+// levels tier 3 chains from its electrode start from it. A current-driven terminal with no V given
+// takes the one floatingVoltages (below) finds, where it finds one, unless { floating: false }; so
+// does one behind a resistance, where another terminal holds a voltage (its open circuit's).
+// Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
+// screened-bulk guess) is the start's own; every number it reads is a record's.
+import { affine } from './assemble.js';
+import { powi } from './pow.js';
+import { forcedCurrent } from './facts.js';
 
-import { gateRate } from './boundaries.js';
-import { EPS0, FARADAY } from './constants.js';
-import { fixedAt, gradedAt, isGraded, profileAt, sourceAt } from './device.js';
-import { diffuseLayer } from './diffuse.js';
-import { SolverError } from './errors.js';
-import { gaussRows, solveNeutral, strictlyNeutralNodes } from './neutral.js';
+export class StartError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'StartError';
+  }
+}
 
-/**
- * Cold start. Each species takes its region's c0 where one is given (for a spectator, it fixes
- * the conserved amount), else its contact's or port's level. Intrinsic φ̂ anchors (neutrality in
- * responding regions, held port capacitances in strictly neutral regions, held contacts, held
- * electrodes and held insertion hosts) are found symmetrically and propagated outward (constant
- * outside, ohmic ∫dx/σ or dielectric ∫dx/ε between consecutive anchors, restoring face dipoles).
- */
-export function initFromComposition(s) {
-  const { model, n, M, u, z } = s;
-  const { regions, species, interfaces, materials, ports } = model;
-  const grid = model.grid;
-  const R = regions.length, N = grid.nNodes;
-  u.fill(0);
-  s.uLo.fill(0);
-  s.unbalanced = [];
+// The value of the one slot an affine row pins, solving w·u_s + constant + drive = 0.
+function pinned(x, Vhat, acc) {
+  const s = x.form.slots[0], w = x.form.weights[0];
+  const rest = affine({ ...x, form: { slots: new Int32Array(0), weights: new Float64Array(0) } }, null, null, Vhat, acc);
+  return { slot: s, value: -rest / w };
+}
 
-  const isHeldTerm = (k) => !s.floating.includes(k);
-  // The outside level a contact's link offers species i: held there, or exchanged with at a rate
-  // (conductance, exchange), whose level a start can take as well.
-  const contactLevel = (side, i) => {
-    const l = model.contacts[side].species[i];
-    if (l.type === 'blocked') return NaN;
-    if (l.type !== 'conductance' && l.type !== 'exchange') return s.contactEta(side, i);
-    return z[i] === 0 ? l.mu / model.RT : (z[i] * (s.termV[side === 'left' ? 0 : 1] + l.offset)) / s.VT;
+// Interpolate (x_k, v_k) at x: linear inside, constant beyond.
+function interpolate(points, x) {
+  if (points.length === 1 || x <= points[0][0]) return points[0][1];
+  for (let k = 1; k < points.length; k++) {
+    if (x <= points[k][0]) {
+      const [x0, v0] = points[k - 1], [x1, v1] = points[k];
+      return x1 === x0 ? v1 : v0 + ((v1 - v0) * (x - x0)) / (x1 - x0);
+    }
+  }
+  return points[points.length - 1][1];
+}
+
+// A root of a decreasing function f on the line by bracketing and bisection, or NaN (alignment.js's too). (Where f has no
+// value, NaN, an end steps back toward the guess: a statistics model past its fold, Debye–Hückel's
+// at a φ̂ that would crowd one ion, is beyond the root, not short of it.) hint: a point to try first
+// where the guess has no value (a neighbouring box's root).
+export function bisect(f, guess, hint = NaN) {
+  // (the guess itself without a value: the nearest point that has one, outward both ways; then the
+  // hint; then, where the doubling steps jumped over it, a scan at half a unit out to ±800, beyond
+  // which e^709 holds no density. Debye–Hückel's window in φ̂, where neither ion of 10 mM HCl is past
+  // its fold, is [−63.4, −52] about the contacts' −57.7: from 0 the doubling tried −32, then −64, and
+  // the cold start refused, blaming the statistics.)
+  if (Number.isNaN(f(guess))) {
+    let found = false;
+    for (let k = 0; k < 60 && !found; k++) {
+      for (const sgn of [1, -1]) { const x = guess + sgn * powi(2, k - 3); if (!Number.isNaN(f(x))) { guess = x; found = true; break; } }
+    }
+    if (!found && Number.isFinite(hint) && !Number.isNaN(f(hint))) { guess = hint; found = true; }
+    for (let j = 1; j <= 1600 && !found; j++) {
+      for (const sgn of [1, -1]) { const x = guess + sgn * 0.5 * j; if (!Number.isNaN(f(x))) { guess = x; found = true; break; } }
+    }
+  }
+  let lo = guess - 1, hi = guess + 1, flo = f(lo), fhi = f(hi);
+  for (let k = 0; k < 60 && !(flo >= 0 && fhi <= 0); k++) {
+    const w = (hi - lo) * 2;
+    if (Number.isNaN(flo)) { lo = 0.5 * (lo + guess); flo = f(lo); } else if (!(flo >= 0)) { lo -= w; flo = f(lo); }
+    if (Number.isNaN(fhi)) { hi = 0.5 * (hi + guess); fhi = f(hi); } else if (!(fhi <= 0)) { hi += w; fhi = f(hi); }
+  }
+  if (!(flo >= 0 && fhi <= 0)) return NaN;
+  for (let k = 0; k < 200; k++) {
+    const mid = 0.5 * (lo + hi);
+    if (!(mid > lo && mid < hi)) break; // to the last bit
+    if (f(mid) > 0) lo = mid; else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
+// Tier 4's first case, a site's two states: two closed stretches of one store each (with its
+// inverse, seeded above 0) that every species channel touching either joins only to the other, at
+// ν opposite and equal (their sum conserved), at rates whose other participants are known: a
+// trap's empty and filled states. Their seeds' total is shared where those channels' net rate
+// into the second vanishes at the known levels (zero affinity where one channel joins them; SRH's
+// occupancy where each carrier's capture does), a root in the log-odds of the split by bisection,
+// not seed by seed: at a pn junction's face the n side's seeds are its bulk's occupancy at a φ̂
+// (the shared tie's) 18.5 RT from its bulk's, the capture 18.5 RT from zero affinity, and Newton's
+// first correction moved an empty trap's level by 5e6 RT. Each stretch keeps its seed in seeded.
+function sites(model, u, uLo, Vhat, known, seeded, X, slope) {
+  const L = model.layout, D = model.facts, n = L.n, acc = new Float64Array(2);
+  const id = D.stretches.id, open = (r) => r < n && !known[r];
+  const own = new Map();
+  for (const st of L.stores) if (st.row >= 0 && open(st.row) && !st.isotherm) own.set(id[st.row], [...(own.get(id[st.row]) ?? []), st]);
+  const touching = new Map();
+  for (const c of L.channels) {
+    if (c.carries !== 'species') continue;
+    for (const r of c.rows) if (open(r)) touching.set(id[r], new Set([...(touching.get(id[r]) ?? []), c]));
+  }
+  // the channels' ν on stretch s, if each touches exactly {s, t} among the open ones at ν opposite
+  // and equal, with a rate; else null
+  const nuOn = (s, t) => {
+    const out = [];
+    for (const c of touching.get(s) ?? []) {
+      if (!c.law || c.join === 'equilibrium') return null;
+      let ns = 0, nt = 0;
+      for (let j = 0; j < c.rows.length; j++) {
+        const r = c.rows[j];
+        if (!open(r)) continue;
+        if (id[r] === s) ns += c.nu[j]; else if (id[r] === t) nt += c.nu[j]; else return null;
+      }
+      if (ns === 0 || ns !== -nt) return null;
+      out.push([c, nt]);
+    }
+    return out;
   };
-  const contactHeld = (side, i) => z[i] === 0 || isHeldTerm(side === 'left' ? 0 : 1);
-  const portHeld = (p, i) => z[i] === 0 || isHeldTerm(2 + p);
-
-  // A pinned contact's densities, cRef e^(η − μ°/RT − z φ̂_edge), φ̂_edge = (V − zeroCharge)/V_T:
-  // beyond e^700, past what a double holds, the definition can't be solved, and says so here
-  // (Neon's review, 1.2).
-  for (const [side, k, g] of [['left', 0, 0], ['right', 1, N - 1]]) {
-    const ph = model.contacts[side].phi;
-    if (ph.type !== 'pinned' || !isHeldTerm(k)) continue;
-    const mat = gradedAt(materials[regions[grid.nodeRegion[g]].material], regions[grid.nodeRegion[g]], grid.x[g]);
-    for (let i = 0; i < n; i++) {
-      if (!mat.present[i] || z[i] === 0) continue;
-      const ex = s.contactEta(side, i) - mat.mu0[i] / model.RT - (z[i] * (s.termV[k] - ph.zeroCharge)) / s.VT;
-      if (ex > 700) {
-        throw new SolverError(
-          `contacts.${side}: holds ${species[i].name} at cRef·e^${ex.toFixed(0)} at its end, beyond any density (a double holds e^709): ` +
-            `its level is ${((s.VT * ex) / z[i]).toPrecision(4)} V from its band at φ_edge = V − zeroCharge = ${(s.termV[k] - ph.zeroCharge).toPrecision(4)} V. ` +
-            'zeroCharge is V − φ_edge at zero charge (a barrier, a pzc): check it against the band offsets',
-        );
-      }
-    }
-  }
-
-  // Cumulative interface dipoles (in V_T): φ̃ = φ̂ − cumDip[r] is continuous across every face
-  // under constant propagation and reverses cleanly under mirror reflection.
-  const cumDip = new Float64Array(R);
-  for (let r = 1; r < R; r++) cumDip[r] = cumDip[r - 1] + interfaces[r - 1].dipole / s.VT;
-
-  const { capA, capB } = heldCapacitance(s);
-
-  // --- Pass 1: species modes, cFix, and feeding sources (order-independent, mirror-symmetric) ---
-  const regMode = Array.from({ length: R }, () => new Int8Array(n));
-  const regEta = Array.from({ length: R }, () => new Float64Array(n));
-  const regEtaNode = Array.from({ length: R }, () => new Array(n).fill(null));
-  const regCFix = Array.from({ length: R }, () => new Float64Array(n));
-  const regHeldLevel = Array.from({ length: R }, () => new Uint8Array(n));
-  const interiorMetal = new Uint8Array(R);
-  const heldMetal = new Uint8Array(R);
-  const hostHeld = new Uint8Array(R);
-  const responds = new Uint8Array(R);
-  const capped = new Uint8Array(R);
-  const bulkFed = new Uint8Array(R);
-  const regRamped = new Uint8Array(R);
-
-  // Classify each stretch's feeding sources once so multi-region stretches share one rule.
-  const stretchSpec = s.stretches.map((st) => {
-    const i = st.species;
-    const sources = [];
-    if (st.leftOpen) {
-      const e = contactLevel('left', i);
-      if (Number.isFinite(e)) sources.push({ kind: 'contact', side: 'left', g: 0, held: contactHeld('left', i), bulk: model.contacts.left.phi.type === 'bulk', eta: e });
-    }
-    if (st.rightOpen) {
-      const e = contactLevel('right', i);
-      if (Number.isFinite(e)) sources.push({ kind: 'contact', side: 'right', g: N - 1, held: contactHeld('right', i), bulk: model.contacts.right.phi.type === 'bulk', eta: e });
-    }
-    for (const p of st.linked) {
-      const port = ports[p], e = s.portEta(port, i);
-      if (Number.isFinite(e)) {
-        const gMid = port.nodes[port.nodes.length >> 1];
-        sources.push({ kind: 'port', p, g: gMid, x: 0.5 * (grid.x[port.nodes[0]] + grid.x[port.nodes[port.nodes.length - 1]]), held: portHeld(p, i), bulk: false, eta: e });
-      }
-    }
-    if (sources.length === 0) return { kind: 'none', held: false };
-    const anyHeld = sources.some((src) => src.held);
-    const active = anyHeld ? sources.filter((src) => src.held) : sources;
-    const cts = active.filter((src) => src.kind === 'contact');
-    if (cts.length === 1) return { kind: 'const', eta: cts[0].eta, held: anyHeld };
-    if (cts.length === 2) {
-      if (cts[0].bulk !== cts[1].bulk) {
-        const winner = cts[0].bulk ? cts[0] : cts[1];
-        return { kind: 'const', eta: winner.eta, held: anyHeld };
-      }
-      if (cts[0].eta === cts[1].eta) return { kind: 'const', eta: cts[0].eta, held: anyHeld };
-      // Across a pure conductor stretch, or a single uniformly-doped region between two bulk
-      // contacts (e.g. a resistor), ohmic ramp is exact; across a multi-region or junction stretch
-      // (which may contain blocking pn junctions or floating bases), the symmetric midpoint avoids
-      // imposing a huge artificial bulk current gradient while staying mirror-symmetric.
-      let allMetal = true;
-      for (let r = st.regions[0]; r <= st.regions[1]; r++) if (!materials[regions[r].material].conductor) { allMetal = false; break; }
-      const singleBulk = st.regions[0] === st.regions[1] && cts[0].bulk && cts[1].bulk && !regions[st.regions[0]].fixedProfile;
-      if (allMetal || singleBulk) return { kind: 'ramp2', gL: st.nodes[0], gR: st.nodes[1], etaL: cts[0].eta, etaR: cts[1].eta, held: anyHeld };
-      return { kind: 'const', eta: 0.5 * (cts[0].eta + cts[1].eta), held: anyHeld };
-    }
-    // Ports only: merge ports at the same x (commutative), then constant or piecewise ramp.
-    const byX = active.slice().sort((a, b) => a.x - b.x);
-    const pts = [];
-    for (const src of byX) {
-      if (pts.length > 0 && Math.abs(pts[pts.length - 1].x - src.x) <= 1e-12 * Math.max(1, Math.abs(src.x))) {
-        const prev = pts[pts.length - 1];
-        prev.eta = (prev.eta * prev.cnt + src.eta) / (prev.cnt + 1);
-        prev.cnt++;
-      } else {
-        pts.push({ g: src.g, x: src.x, eta: src.eta, cnt: 1 });
-      }
-    }
-    if (pts.length === 1 || pts.every((p) => p.eta === pts[0].eta)) return { kind: 'const', eta: pts[0].eta, held: anyHeld };
-    return { kind: 'rampPts', pts, held: anyHeld };
-  });
-
-  // First determine mode (amount vs level) and validate missing c0 / strict neutrality.
-  for (let r = 0; r < R; r++) {
-    const reg = regions[r], base = materials[reg.material];
-    if (base.epsr === 0 && !base.conductor && !base.phiFree) {
-      for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) if (capA[g] > 0) capped[r] = 1;
-    }
-    for (let i = 0; i < n; i++) {
-      if (!base.present[i]) continue;
-      const stIdx = s.stretchOf[r * n + i], st = s.stretches[stIdx], spec = stretchSpec[stIdx];
-      if (reg.c0Profile[i] || reg.c0[i] > 0) {
-        regMode[r][i] = 2;
-        regCFix[r][i] = reg.c0Profile[i] ? profileAt(reg.c0Profile[i], grid.x[grid.regionStart[r]]) : reg.c0[i];
-      } else if (!st.contactFed && base.conductor) {
-        regMode[r][i] = 1;
-        interiorMetal[r] = 1;
-      } else if (!st.contactFed) {
-        if (!(reg.c0[i] > 0)) {
-          throw new SolverError(
-            `regions[${r}].c0.${species[i].name}: a species that doesn't reach a contact needs its initial concentration` +
-              (st.connected ? ' (reactions make and consume it, so this is only where the solve starts, not an amount it keeps: a tiny value will do)' : ', which fixes the amount it conserves'),
-          );
-        }
-        regMode[r][i] = 2;
-        regCFix[r][i] = reg.c0[i];
-      } else if (spec.kind === 'none') {
-        if (!(reg.c0[i] > 0)) {
-          throw new SolverError(
-            `regions[${r}].c0.${species[i].name}: a species fed only through reactions needs its initial concentration`,
-          );
-        }
-        regMode[r][i] = 2;
-        regCFix[r][i] = reg.c0[i];
-      } else {
-        regMode[r][i] = 1;
-        if (spec.kind === 'const') regEta[r][i] = spec.eta;
-        if (spec.held) regHeldLevel[r][i] = 1;
-      }
-    }
-    if (base.conductor) {
-      const ci = base.conductor.i;
-      if (!interiorMetal[r] && regHeldLevel[r][ci]) heldMetal[r] = 1;
-    } else if (base.phiFree) {
-      for (let i = 0; i < n; i++) if (regMode[r][i] === 1 && z[i] !== 0 && regHeldLevel[r][i]) hostHeld[r] = 1;
-    } else {
-      for (let i = 0; i < n; i++) if (regMode[r][i] === 1 && z[i] !== 0) responds[r] = 1;
-    }
-  }
-
-  // Strictly neutral regions with every charged species' amount given: check neutrality of c0
-  // outside any held port capacitance's window (exact same check and error as before).
-  for (let r = 0; r < R; r++) {
-    const reg = regions[r], base = materials[reg.material];
-    if (responds[r] || base.conductor || base.phiFree || base.epsr !== 0) continue;
-    const profiled = reg.c0Profile.some((p) => p !== null) || reg.fixedProfile !== null;
-    const checkAt = (g, where) => {
-      let q = fixedAt(reg, grid.x[g]) / FARADAY, scale = Math.abs(q);
-      for (let i = 0; i < n; i++) {
-        if (regMode[r][i] !== 2 || z[i] === 0) continue;
-        const ci = reg.c0Profile[i] ? profileAt(reg.c0Profile[i], grid.x[g]) : regCFix[r][i];
-        q += z[i] * ci;
-        scale += Math.abs(z[i] * ci);
-      }
-      if (Math.abs(q) > 1e-9 * scale) {
-        throw new SolverError(
-          `regions[${r}] (${reg.name}): its initial composition carries a net charge of ${q.toPrecision(3)} mol/m³${where} (Σ z·c0, with any fixed charge), ` +
-            'but ε = 0 makes it strictly neutral; adjust c0 so that it balances',
-        );
-      }
+  const level = (st, amount, members) => {
+    for (const r of members) u[r] = 0;
+    return st.law.inverse(st.params, amount) - affine(st.inputs[0], u, uLo, Vhat, acc);
+  };
+  for (const [s, ss] of own) {
+    if (ss.length !== 1 || !(ss[0].seed > 0) || !ss[0].law.inverse || ss[0].inputs.length !== 1) continue;
+    const partners = new Set();
+    for (const c of touching.get(s) ?? []) for (const r of c.rows) if (open(r) && id[r] !== s) partners.add(id[r]);
+    if (partners.size !== 1) continue;
+    const [t] = partners, ts = own.get(t);
+    if (!ts || ts.length !== 1 || !(ts[0].seed > 0) || !ts[0].law.inverse || ts[0].inputs.length !== 1) continue;
+    // (each way: every channel touching either joins it to the other; into: their ν on b)
+    const into = nuOn(s, t);
+    if (!into || !into.length || !nuOn(t, s)) continue;
+    const a = ss[0], b = ts[0], A = D.stretches.lists[s], B = D.stretches.lists[t], total = a.seed + b.seed;
+    // y: the log-odds of a's share; the net rate into b rises with it
+    const put = (y) => {
+      const la = level(a, total / (1 + Math.exp(-y)), A), lb = level(b, total / (1 + Math.exp(y)), B);
+      for (const r of A) u[r] = la;
+      for (const r of B) u[r] = lb;
     };
-    if (!profiled && !capped[r]) checkAt(grid.regionStart[r], '');
-    else {
-      for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-        if (!(capA[g] > 0)) checkAt(g, ` at x = ${grid.x[g].toPrecision(4)} m`);
+    const net = (y) => {
+      put(y);
+      let p = 0;
+      for (const [c, nu] of into) {
+        for (let k = 0; k < c.inputs.length; k++) X[k] = affine(c.inputs[k], u, uLo, Vhat, acc);
+        p += nu * c.law.value(c.params, X.subarray(0, c.inputs.length), slope);
       }
-    }
-  }
-
-  // --- Neutrality helper (ideal + non-ideal, with clamped-exponent and out-of-reach handling) ---
-  const zetaScratch = new Float64Array(n), ccScratch = new Float64Array(n);
-  const solveNeutralAt = (r, mat, bg, qFixed, etaArr, modeArr, cFixArr, aC, aCV, phRef, noteUnbalanced) => {
-    // Pre-sum the φ-independent fixed + amount-fixed (mode 2) charge before adding level-fixed
-    // carriers so exact neutrality between fixedCharge and c0 (e.g. perovskite qF + z·c0 = 0)
-    // doesn't lose ~12 digits of float64 precision when added to tiny carrier densities.
-    let qFix = qFixed;
-    for (let i = 0; i < n; i++) if (mat.present[i] && modeArr[i] === 2) qFix += z[i] * cFixArr[i];
-    let clamped = false;
-    const charge = (ph) => {
-      if (!mat.ideal) {
-        let refused = false;
-        try {
-          materialAt(s, mat, bg, etaArr, modeArr, cFixArr, ph, zetaScratch, ccScratch);
-        } catch (err) {
-          if (!(err instanceof SolverError)) throw err;
-          refused = true;
-        }
-        if (!refused) {
-          let q = qFix + (aCV - aC * s.VT * ph) / FARADAY;
-          for (let i = 0; i < n; i++) if (mat.present[i] && modeArr[i] !== 2) q += z[i] * ccScratch[i];
-          return q;
-        }
-      }
-      let q = qFix + (aCV - aC * s.VT * ph) / FARADAY;
-      clamped = false;
-      for (let i = 0; i < n; i++) {
-        if (modeArr[i] === 1 && z[i] !== 0) {
-          const raw = etaArr[i] - mat.mu0[i] / model.RT - z[i] * ph, ex = Math.min(700, Math.max(-700, raw));
-          if (ex !== raw) clamped = true;
-          q += z[i] * mat.cRef[i] * Math.exp(ex);
-        }
-      }
-      return q;
+      return -p;
     };
+    const y = bisect(net, Math.log(a.seed / b.seed));
+    if (!Number.isFinite(y)) continue;
+    put(y);
+    for (const r of [...A, ...B]) known[r] = 1;
+    seeded[s] = a.seed;
+    seeded[t] = b.seed;
+  }
+}
+
+// A floating terminal's voltage (one held at a current, its V an unknown) where the cold start can say
+// it, from a first pass of the start with the terminal's own levels withheld: its holds' stretches (fed
+// by its holds alone: a contact metal, a contact's ion) left out of tier 1, and no channel chaining from
+// its voltage or holds. Through tier 4 that pass places what the held levels reach through reactions at
+// zero affinity (tier 3), and what's sealed from its inventory, the seeds' total, which is what a held
+// current conserves (tier 4: a withheld stretch the chain didn't reach is one). Each withheld stretch's
+// level at its hold's node, read back through the hold, is a voltage; where there's none, each reaction
+// joining the terminal's held level to levels the pass knows gives the voltage at its zero affinity (a
+// port's electrode, which has no stretch). Where they agree (to 1e-6 RT) it's the terminal's start, by
+// terminal (undefined where not). Before, it started at the held terminal's voltage: a stack of n Li
+// cells at I = 0 put the far contact's face 130·n RT from its couple's equilibrium (its Butler–Volmer
+// rate e^{65n} of its exchange current), and two cells or more refused; bench's react 84 put its port
+// 33 RT from its sealed M⁺, and refused (2.0/dec6-fixes). A start from an inventory can be a worse one
+// than the held terminal's (two of react's first 100 cells stalled from 2–3 RT off and converge from
+// 30), so steady retries without it (coldStart's floating: false).
+// Behind a resistance the same: its open circuit's voltage, where it finds one, in place of its
+// source's. Started at its source, a stack of n Li cells behind R put its far face n·130 RT from its
+// couple (a residual of 1e53 at n = 2): 73–806 iterations through R = 1e-3–1e9 Ω·m², where from its
+// open circuit it takes 0–38; bistable's mercury behind 0.1 Ω·m² refused cold at every source
+// voltage, as 1.x's continuation through the held source didn't. The open circuit is the large-R
+// end (every face at zero affinity); toward small R the answer goes to the source, which is
+// steady's retry (2.0/refusals-c). Read from a reaction's chain or a reaction at the terminal first, a
+// sealed inventory's level (tier 4) last: it holds an amount which only a held current conserves.
+function floatingVoltages(model, Vhat, options) {
+  const L = model.layout, D = model.facts, kinds = model.drive().terminalKinds, given = options.voltages;
+  const floating = new Set();
+  // (behind a resistance too, where a terminal holds a voltage to read the others from: the gauge)
+  const gauged = kinds.includes('V');
+  // (a steady state's start, not behind R where no steady current can pass it: its V is then its
+  // source's, where the start without it puts it, and its open circuit is the far end of the load line:
+  // bench's react 23, a K⁺ contact on a region where K⁺ is blocked, floated to −4.47 V for a source at
+  // 0 V. Advance's start at t = 0 (seeds) floats it still: there its open circuit is its uncharged
+  // plate, the cold start's convention, and at its source bench's mos 4, a gate behind 1e6 Ω·m², began
+  // charged to C·V_s, its V at the source 1e-15 s in where 0.04 C/m² can't have passed: refusals-d)
+  const passing = kinds.map((k) => (k === 'I' ? 'I' : 'V'));
+  const atSource = (t) => !options.seeds && forcedCurrent(L, D, passing, t);
+  L.terminalSlot.forEach((s, t) => { if (s >= 0 && (kinds[t] === 'I' || (gauged && kinds[t] === 'R' && !atSource(t))) && !Number.isFinite(given?.[t])) floating.add(t); });
+  if (!floating.size || kinds.every((k) => k === 'I')) return null;
+  // (a stretch fed by holds of one floating terminal alone)
+  const by = new Map();
+  for (const { hold, stretches } of D.fed) for (const s of stretches) { if (!by.has(s)) by.set(s, new Set()); by.get(s).add(hold.terminal); }
+  // (a terminal that finds no voltage keeps its start without, the held one's or its source's, and the
+  // pass runs again with its holds feeding tier 1 from there, so the others' voltages read the levels
+  // its holds give: bench's react 25, a sealed bath behind R beside a port at I = 0, the bath's
+  // levels left out of the pass put the port at 0.60 V against its −0.857, 5 iterations to 46)
+  for (let pass = 0; pass <= kinds.length; pass++) {
+    const read = voltagesFrom(model, Vhat, options, floating, by);
+    if (!read) return null;
+    const { out, none } = read;
+    if (!none.size) return out;
+    if (none.size === floating.size) return null;
+    for (const t of none) floating.delete(t);
+  }
+  return null;
+}
+
+// floatingVoltages' pass, for the terminals floating: { out (by terminal, undefined where not), none
+// (those that found none, or none that moves them) }, or null where the pass can't be made.
+function voltagesFrom(model, Vhat, options, floating, by) {
+  const L = model.layout, D = model.facts, kinds = model.drive().terminalKinds, given = options.voltages;
+  const withheld = new Set();
+  for (const [s, ts] of by) if (ts.size === 1 && floating.has([...ts][0])) withheld.add(s);
+  let pre;
+  try {
+    pre = coldStartOnce(model, Vhat, { ...options, chain: { withheld, slots: new Set([...floating].map((t) => L.terminalSlot[t])), terminals: floating } });
+  } catch (error) {
+    if (error.name !== 'StartError') throw error;
+    return null; // (the start proper says why)
+  }
+  const { u, uLo, known, reacted } = pre;
+  const acc = new Float64Array(2), x = model.x, out = given ? Array.from(given) : [], channels = L.channels, none = new Set();
+  for (const t of floating) {
+    const slot = L.terminalSlot[t], found = [], held2 = [];
+    for (const { hold, stretches, nodes } of D.fed) {
+      if (hold.terminal !== t) continue;
+      const j = Array.from(hold.level.form.slots).indexOf(slot);
+      if (j < 0) continue;
+      stretches.forEach((s, k) => {
+        if (!withheld.has(s)) return;
+        // (its member nearest the hold's node: tier 1 spreads a held level constant beyond its nodes)
+        let r;
+        for (const q of D.stretches.lists[s]) if (r === undefined || Math.abs(x[L.node[q]] - x[nodes[k]]) < Math.abs(x[L.node[r]] - x[nodes[k]])) r = q;
+        if (r === undefined || !known[r]) return;
+        const keep = u[slot], keepLo = uLo[slot];
+        u[slot] = 0; uLo[slot] = 0;
+        const rest = affine(hold.level, u, uLo, Vhat, acc);
+        u[slot] = keep; uLo[slot] = keepLo;
+        // (behind a resistance, a level a reaction chained to it first, and one an inventory holds (tier
+        // 4) only where no reaction says more, below: that level holds an amount which only a held
+        // current conserves. bench's echem 14 behind R: its metal's sealed electrons put it at its
+        // source, 0.08 V, and its face's couple, at zero affinity, at 3.6 V, its open circuit, where it
+        // solves; read from the inventory, it refused as base did. Its react 9: a K⁺ contact whose sealed
+        // K⁺ alone says its open circuit, −4.50 V, and solves from there)
+        (kinds[t] === 'R' && !reacted.has(r) ? held2 : found).push((u[r] + uLo[r] - rest) / hold.level.form.weights[j]);
+      });
+    }
+    // (no stretch of its own that the chain reached, a port's electrode: the voltage at which each
+    // reaction joining its held level to levels the start knows (a sealed ion's, from its inventory,
+    // tier 4) is at zero affinity. bench's react 84: M⁺ + e⁻ = M(s) at a port held at I = 0, M⁺ sealed
+    // with its c0; chained from the port at the other terminal's 0 V, M⁺ started 28 RT from the level
+    // its inventory holds, and the first linear solve lost every digit)
+    // (transport into the terminal's held box first, the channels joining it to another node: a
+    // reaction inside the box reads levels the start took from c0, which needn't be at equilibrium
+    // with the rest. bench's react 0 behind R, a K⁺ contact: K⁺'s transport said −173.10 RT, its open
+    // circuit, and K⁺ + A⁻ = KA and K⁺ + L⁻ = KL in its box −89.9 and −88.9, A⁻ at its c0; disagreeing,
+    // nothing floated, and from its source, 4.5 V off, the first linear solve lost 218 digits: refusals-d)
+    const viaTransport = [];
+    if (!found.length) {
+      for (const c of channels) {
+        if (c.carries !== 'species' || !c.law || !(c.readback.some(({ h }) => L.readbacks[h].terminal === t) || Array.from(c.A.form.slots).includes(slot))) continue;
+        if (!Array.from(c.rows).every((r) => known[r])) continue;
+        const keep = u[slot], keepLo = uLo[slot];
+        uLo[slot] = 0;
+        u[slot] = 0;
+        const a0 = affine(c.A, u, uLo, Vhat, acc);
+        u[slot] = 1;
+        const a1 = affine(c.A, u, uLo, Vhat, acc);
+        u[slot] = keep; uLo[slot] = keepLo;
+        if (a1 !== a0) {
+          const own = c.readback.filter(({ h }) => L.readbacks[h].terminal === t).map(({ h }) => L.readbacks[h].node);
+          (own.length && Array.from(c.rows).some((r) => !own.includes(L.node[r])) ? viaTransport : found).push(-a0 / (a1 - a0));
+        }
+      }
+      if (viaTransport.length) { found.length = 0; for (const v of viaTransport) found.push(v); }
+    }
+    if (!found.length) for (const v of held2) found.push(v);
+    // (and only where it moves the terminal from its start without, the held one's voltage (its
+    // source's behind R): else the start is the same, and steady's retry without it would run Newton
+    // from it twice, a diode held at a current, whose contacts' levels both feed its carriers: bench's
+    // 61 iterations came to 87)
+    const held = kinds[t] === 'R' ? Vhat[t] : Vhat[kinds.findIndex((k) => k !== 'I')];
+    if (found.length && found.every((v) => Number.isFinite(v) && Math.abs(v - found[0]) <= 1e-6) && Math.abs(found[0] - held) > 1e-6) out[t] = found[0];
+    else none.add(t);
+  }
+  return { out, none };
+}
+
+// { floating: false } leaves a floating terminal at the held terminal's voltage, or its source's behind R (steady's retry where
+// Newton from floatingVoltages' start fails); a start that took any is marked floated.
+export function coldStart(model, Vhat, { floating = true, ...options } = {}) {
+  const voltages = floating ? floatingVoltages(model, Vhat, options) : null;
+  return voltages ? { ...coldStartOnce(model, Vhat, { ...options, voltages }), floated: true } : coldStartOnce(model, Vhat, options);
+}
+
+function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixed = false, neutral = false, voltages = null, chain = null } = {}) {
+  const L = model.layout, D = model.facts, x = model.x;
+  const { n, stores, holds, channels, chargeBox } = L;
+  const u = new Float64Array(n), uLo = new Float64Array(n), known = new Uint8Array(n);
+  const acc = new Float64Array(2), slope = new Float64Array(L.arity), X = new Float64Array(L.arity);
+  const at = (s) => x[L.node[s]];
+  // a terminal's voltage where it's an unknown: behind a resistance its source's, at a held
+  // current the voltage a held terminal has (an open circuit's, in a device that makes none)
+  {
+    const kinds = model.drive().terminalKinds, held = kinds.findIndex((k) => k !== 'I');
+    L.terminalSlot.forEach((s, t) => { if (s >= 0) { u[s] = Number.isFinite(voltages?.[t]) ? voltages[t] : kinds[t] === 'R' ? Vhat[t] : Vhat[held]; known[s] = 1; } });
+  }
+  const isKnown = (r) => r >= n || known[r] === 1; // a held box's level is its hold's
+  const storeAmount = (st) => {
+    for (let k = 0; k < st.inputs.length; k++) X[k] = affine(st.inputs[k], u, uLo, Vhat, acc);
+    return st.law.value(st.params, X.subarray(0, st.inputs.length), slope);
+  };
+
+  // 0. a liquid's closure's pressure where its levels are all held (a reservoir: its λ̃ by its closure,
+  // tier 7's bisection), spread along its region by linear interpolation in x (constant beyond), so that
+  // every tier below reads a level as the full potential it is (at λ̃ = 0 a reservoir's held levels,
+  // μ − RT v̄ c_T, read as stored ones put its interior's sucrose at e^{−10.5} of its c)
+  const relations = (L.closures ?? []).filter((cl) => cl.free < 0);
+  const reservoirLambda = (cl) => {
+    const f = (lam) => { u[cl.slot] = lam; uLo[cl.slot] = 0; let a = cl.constant; for (const { store, w } of cl.stores) a += w * storeAmount(store); return a; };
     let lo = -1, hi = 1;
-    while (charge(lo) < 0 && lo > -1e4) lo -= 2 * (hi - lo);
-    while (charge(hi) > 0 && hi < 1e4) hi += 2 * (hi - lo);
-    if (charge(lo) < 0 || charge(hi) > 0) {
-      if (mat.epsr === 0) {
-        if (noteUnbalanced && !s.unbalanced.includes(r)) s.unbalanced.push(r);
-        return { ph: phRef, ok: false };
-      }
-      const L = grid.x[grid.regionEnd[r]] - grid.x[grid.regionStart[r]];
-      const most = (mat.epsr * EPS0 * model.RT) / (FARADAY * FARADAY * L * L);
-      const q0 = charge(phRef), dir = q0 > 0 ? 1 : -1;
-      if (!(Math.abs(q0) > most)) return { ph: phRef, ok: true };
-      let a = phRef, qa = Math.abs(q0);
-      for (let step = 1; step < 1e4; step *= 2) {
-        let b = a + dir * step;
-        const qb = Math.abs(charge(b));
-        if (qb <= most) {
-          for (let it = 0; it < 100 && Math.abs(b - a) > 1e-9; it++) {
-            const m = 0.5 * (a + b);
-            if (Math.abs(charge(m)) > most) a = m;
-            else b = m;
-          }
-          return { ph: b, ok: true };
-        }
-        if (!(qb < qa * (1 - 1e-9)) && !clamped) return { ph: a, ok: true };
-        [a, qa] = [b, qb];
-      }
-      return { ph: a, ok: true };
-    }
-    const tol = 4 * Number.EPSILON * Math.max(1, Math.abs(lo), Math.abs(hi));
-    for (let it = 0; it < 200 && hi - lo > tol; it++) {
-      const m = 0.5 * (lo + hi), qm = charge(m);
-      if (qm === 0) return { ph: m, ok: true };
-      if (qm > 0) lo = m;
-      else hi = m;
-    }
-    return { ph: 0.5 * (lo + hi), ok: true };
+    for (let k = 0; k < 80 && f(lo) < 0; k++) lo *= 2;
+    for (let k = 0; k < 80 && f(hi) > 0; k++) hi *= 2;
+    for (let k = 0; k < 200; k++) { const mid = 0.5 * (lo + hi); if (f(mid) > 0) lo = mid; else hi = mid; }
+    f(0.5 * (lo + hi));
   };
-
-  // --- Cell conductivity σ (S/m) and permittivity ε (F/m) for ohmic / dielectric interpolation ---
-  // Shared across charged species so neutral combinations (e⁻ + h⁺, Na⁺ + Cl⁻) stay bounded.
-  const segSigma = new Float64Array(Math.max(0, N - 1));
-  const segEps = new Float64Array(Math.max(0, N - 1));
-  const etaMidBuf = new Float64Array(n), cFixMidBuf = new Float64Array(n);
-  const f2OverRT = (FARADAY * FARADAY) / model.RT;
-  for (let r = 0; r < R; r++) {
-    const reg = regions[r], base = materials[reg.material], graded = isGraded(reg);
-    const mode = regMode[r];
-    // For an undoped, un-c0 responding region (e.g. intrinsic i-Si in a p-i-n diode), estimate its
-    // intrinsic carrier scale at the midpoint of its feeding levels once so σ reflects n_i, not cRef.
-    let intrinsicC = null;
-    if (!base.conductor && !base.phiFree && responds[r]) {
-      let hasZeroFixed = !reg.fixedProfile && reg.fixedCharge === 0;
-      if (hasZeroFixed) {
-        for (let i = 0; i < n; i++) {
-          if (mode[i] === 1) {
-            const sp = stretchSpec[s.stretchOf[r * n + i]];
-            etaMidBuf[i] = sp.kind === 'const' ? sp.eta : sp.kind === 'ramp2' ? 0.5 * (sp.etaL + sp.etaR) : sp.kind === 'rampPts' ? 0.5 * (sp.pts[0].eta + sp.pts[sp.pts.length - 1].eta) : 0;
-          } else if (mode[i] === 2) {
-            cFixMidBuf[i] = reg.c0Profile[i] ? profileAt(reg.c0Profile[i], 0.5 * (grid.x[grid.regionStart[r]] + grid.x[grid.regionEnd[r]])) : regCFix[r][i];
-          }
-        }
-        const ph0 = solveNeutralAt(r, base, reg.background, 0, etaMidBuf, mode, cFixMidBuf, 0, 0, 0, false).ph;
-        intrinsicC = new Float64Array(n);
-        for (let i = 0; i < n; i++) {
-          if (mode[i] === 1 && z[i] !== 0) {
-            intrinsicC[i] = base.cRef[i] * Math.exp(Math.min(700, Math.max(-700, etaMidBuf[i] - base.mu0[i] / model.RT - z[i] * ph0)));
-          }
-        }
-      }
+  {
+    const atReservoir = relations.filter((cl) => !cl.terms.length);
+    for (const cl of atReservoir) reservoirLambda(cl);
+    const { grid } = model.spec, byRegion = new Map();
+    for (const cl of atReservoir) { const g = L.node[cl.slot], r = grid.nodeRegion[g]; if (!byRegion.has(r)) byRegion.set(r, []); byRegion.get(r).push([grid.x[g], u[cl.slot]]); }
+    for (let s = 0; s < n; s++) {
+      if (L.kind[s] !== 'pressure' || L.block[s] < 0) continue;
+      const pts = byRegion.get(grid.nodeRegion[L.node[s]]);
+      if (!pts || atReservoir.some((cl) => cl.slot === s)) continue;
+      const x = grid.x[L.node[s]];
+      if (pts.length === 1) u[s] = pts[0][1];
+      else { const [[x0, l0], [x1, l1]] = pts[0][0] <= pts[1][0] ? pts : [pts[1], pts[0]]; const t = Math.min(1, Math.max(0, (x - x0) / (x1 - x0))); u[s] = l0 + t * (l1 - l0); }
     }
-    for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
-      const xMid = 0.5 * (grid.x[g] + grid.x[g + 1]);
-      const mat = graded ? gradedAt(base, reg, xMid) : base;
-      segEps[g] = mat.epsr * EPS0;
-      if (mat.conductor) {
-        segSigma[g] = mat.conductor.conductivity;
+  }
+
+  // 1. held levels, along the stretches their boxes feed
+  const points = new Map();
+  for (const { hold, stretches, nodes } of D.fed) {
+    const value = affine(hold.level, u, uLo, Vhat, acc);
+    stretches.forEach((s, k) => {
+      // (floatingVoltages: a withheld stretch is left to tier 3's chain, and no stretch takes a level
+      // from a floating terminal's hold, which reads its voltage, the held one's or its source's: a
+      // contact link's zero affinity read back from there is that voltage again, off by tier 1's
+      // interpolation alone. bench's semi family behind R, every carrier fed by both contacts,
+      // floated 1e-4–0.06 RT from the source, and Newton ran twice from what was one start)
+      if (chain && (chain.withheld.has(s) || chain.terminals.has(hold.terminal))) return;
+      if (!points.has(s)) points.set(s, []);
+      points.get(s).push([x[nodes[k]], value, n + hold.readback]);
+    });
+  }
+  for (const [s, list] of points) {
+    list.sort((a, b) => a[0] - b[0]);
+    for (const r of D.stretches.lists[s]) { u[r] = interpolate(list, at(r)); known[r] = 1; }
+  }
+
+  // 2. φ̂
+  const anchors = [];
+  for (const h of holds) if (!h.neutral && h.kind === 'phi') anchors.push([x[h.node], affine(h.level, u, uLo, Vhat, acc)]);
+  for (const st of stores) {
+    // a plate's point of zero charge: its one-slot input at 0
+    if (st.terminal < 0 || st.inputs.length !== 1 || st.inputs[0].form.slots.length !== 1) continue;
+    const { slot, value } = pinned(st.inputs[0], Vhat, acc);
+    anchors.push([at(slot), value]);
+  }
+  anchors.sort((a, b) => a[0] - b[0]);
+  const mean = anchors.length ? anchors.reduce((t, [, v]) => t + v, 0) / anchors.length : 0;
+  const neutralBox = new Map(holds.filter((h) => h.neutral).map((h) => [h.slot, h.box]));
+  let lastRoot = NaN; // (the last box's neutral φ̂: where a box's guess has no value, its neighbour's root is tried first)
+  const phiAt = (g) => {
+    const box = chargeBox.get(neutralBox.get(g) ?? g) ?? [];
+    const mobile = box.filter((st) => st.row >= 0);
+    const levelled = mobile.filter((st) => isKnown(st.row));
+    // neutral only where the box can be: charge of both signs in it, mobile or fixed
+    const signs = new Set(box.filter((st) => st.row >= 0 || st.params[0] !== 0).map((st) => Math.sign(st.charge * (st.row >= 0 ? 1 : st.params[0]))));
+    const both = signs.has(1) && signs.has(-1);
+    if (levelled.length && both) {
+      // (seeds: a charged store the projection will keep at its seed counts at it here, where the box
+      // keeps another whose amount follows φ̂, so the start is neutral around what c0 put there, as
+      // 1.x's cold start was. Counted at tier 1's level instead, a Ge bar's hole packet, c0 for h⁺
+      // alone, started charged, its electrons flat beneath it, and relaxed at the dielectric time
+      // ε/σ ≈ 2 ps through a φ bump of volts: 1,204 steps to 5 µs against 240 neutral, D2's finding 1)
+      // (not in a diffuse layer's edge box, whose excess would be the one to follow φ̂: there the
+      // guess stays tier 1's, as 2b's charged levels do, the salt cell cold at 0.5 V)
+      const atSeed = seeds && !box.some((st) => st.isotherm) ? new Set(levelled.filter((st) => st.row < n && st.charge !== 0 && st.seed >= 0)) : null;
+      if (atSeed && !levelled.some((st) => !atSeed.has(st))) atSeed.clear();
+      const f = (phi) => {
+        u[g] = phi;
+        let q = 0;
+        for (const st of box) q += st.charge * (atSeed?.has(st) ? st.seed : st.row < 0 || isKnown(st.row) ? storeAmount(st) : (st.seed || 0));
+        return q;
+      };
+      const guess = anchors.length ? interpolate(anchors, at(g)) : 0;
+      const phi = bisect(f, guess, lastRoot);
+      if (Number.isFinite(phi)) { u[g] = phi; known[g] = 1; lastRoot = phi; return; }
+    }
+    // a screened bulk where the box can be neutral at all (charge of both signs in it, mobile or
+    // fixed); a layer holding one sign only (holes alone between two plates) can't screen, and
+    // starts on Laplace's line instead, whose concentrations stay those of its ends
+    u[g] = mobile.length && both ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
+    known[g] = 1;
+    fellBack.add(g);
+    if (!levelled.length) blind.add(g); else blind.delete(g);
+  };
+  const fellBack = new Set(), blind = new Set(); // (blind: placed knowing no level in its box, which tier 3a revisits)
+  for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && !known[g]) phiAt(g);
+  // 2b. a face plane (a φ̂ slot whose box holds no species of its own, only its face's charge) that tier
+  // 2 couldn't place by neutrality took the anchors' mean or Laplace's line, 0 where nothing pins φ̂:
+  // not covariant under a global shift of φ̂ (two baths read by Cl⁻ put the bulk beside the squid's
+  // membrane face at −57.5 and its planes at 0, and the cold solve stalled at the plane's φ row, where
+  // read by φ it converged: docs-reliability's R1, Neon's reading). Each such plane starts at its
+  // diffuse layer's bulk node's φ̂ (ψ = 0, the layer uncharged), as tier 3a does after reactions
+  const facePlane = (q) => q < n && L.kind[q] === 'phi' && !(chargeBox.get(q) ?? []).some((st) => st.row >= 0 && st.row < n && st.of === 'species');
+  for (let g = 0; g < n; g++) {
+    if (L.kind[g] !== 'phi' || facePlane(g)) continue;
+    for (const st of chargeBox.get(neutralBox.get(g) ?? g) ?? []) {
+      if (!st.isotherm) continue;
+      for (const xin of st.inputs) for (const q of xin.form.slots) if (q !== g && facePlane(q) && fellBack.has(q)) { u[q] = u[g]; uLo[q] = 0; }
+    }
+  }
+
+  // 2c. stretches between holds: a stretch fed by holds at two or more places at different levels,
+  // which no reaction touches and whose boxes hold no fixed charge unless every store in them is a
+  // strictly neutral (ε = 0) region's (a junction between baths: each ion's), with mixed (steady's retry where Newton from this start stalls) takes concentrations
+  // mixed linearly in x between its holds', Henderson's profile, each node's level its store's
+  // inverse at tier 2's φ̂; then φ̂ again by neutrality in the boxes it moved. (Tier 1's levels, linear,
+  // mix the holds' concentrations geometrically: C1's CaCl₂ + MgCl₂ | LiCl junction put its 1 nM Li⁺
+  // trace's left half up to 2e6× under the steady state's, whose profile is about linear in c, and
+  // Newton's linearized flux there, D·c·∇δη, asked 9e5 RT of the level to carry the right bath's
+  // Li⁺ through it: damped to 3e-6 and stalled. Not first: tier 1 is the start every converging cold
+  // solve was written against, and for carriers whose levels differ by a bias, not a composition, it
+  // is the better guess.) (A charged frit's, junction.html's salt bridge: a doped box under Poisson
+  // keeps tier 1's levels, since a linear mix across a depletion region is no guess at it; a strictly
+  // neutral box re-solves its φ̂ by neutrality with the fixed charge, a Donnan equilibrium with the mix.
+  // Refused before, 3 M KCl | 9 mM of fixed anions | 10 mM NaCl, each bath's absent ions at 1e-6,
+  // started Na⁺ 59 µm into the frit at 4.2e-6 against the steady state's 0.84 mol/m³, 12 RT under, and
+  // Newton's corrections there grew 12-fold an iteration to 1e18 RT, θ 1.00 at every damping; the
+  // retry never ran, the stretch skipped for its fixed charge, and in the page's bridge | frit | sample
+  // for its level shared across the two Donnan faces, a store each side at that side's φ̂.)
+  // Returned: mixable, [{ species, decades }] (the holds' concentrations' span
+  // in decades at this start), which a stalled cold solve retries with, and names if that stalls too.
+  const reacting = new Set(), mixable = [], moved = new Set();
+  for (const { col, terminals } of D.columns) if (!terminals.length) for (const s of col.keys()) if (s < D.ns) reacting.add(s);
+  const ownStore = new Map();
+  // The two half-boxes sharing a level at a face of the same material have one
+  // concentration guess. Both charge boxes must be revisited after setting it.
+  const shared = new Map();
+  for (const st of stores) if (st.row >= 0 && !st.isotherm) {
+    if (!ownStore.has(st.row)) ownStore.set(st.row, st);
+    else {
+      const first = ownStore.get(st.row);
+      if (first && !shared.has(st.row) && st.law === first.law && st.box !== first.box && x[st.box] === x[first.box] &&
+          st.measure > 0 && first.measure > 0 && Math.abs(storeAmount(st) / st.measure / (storeAmount(first) / first.measure) - 1) < 1e-12) shared.set(st.row, st);
+      else ownStore.set(st.row, null);
+    }
+  }
+  const strictRegion = (o) => { const k = /^region:(\d+)$/.exec(o.record)?.[1]; return k !== undefined && model.spec.materials[model.spec.regions[+k].material].epsr === 0; };
+  // (every store on a level's row: at a Donnan face between two materials, a store each side, at
+  // the sides' own φ̂)
+  const rowStores = new Map();
+  for (const st of stores) if (st.row >= 0 && st.row < n && !st.isotherm) { if (!rowStores.has(st.row)) rowStores.set(st.row, []); rowStores.get(st.row).push(st); }
+  const fixedBox = (st) => {
+    const box = st.gauss >= 0 ? chargeBox.get(st.gauss) ?? [] : [];
+    return box.some((o) => o.row < 0 && o.params[0] !== 0) && !box.every(strictRegion);
+  };
+  for (const [s, list] of points) {
+    if (list.length < 2 || reacting.has(s)) continue;
+    const members = D.stretches.lists[s], each = members.map((r) => rowStores.get(r) ?? []), own = each.map((list) => list[0]);
+    if (each.some((list) => !list.length || list.some((st) => !st.law.inverse || st.inputs.length !== 1 || !(st.measure > 0) || fixedBox(st)))) continue;
+    // A bath endpoint has its own store at its own φ̂. For an external hold
+    // without a store, estimate its concentration in the nearest member.
+    const conc = list.map(([xk, value, row]) => {
+      const held = ownStore.get(row);
+      if (held && held.measure > 0) return storeAmount(held) / held.measure;
+      let k = 0;
+      members.forEach((r, q) => { if (Math.abs(at(r) - xk) < Math.abs(at(members[k]) - xk)) k = q; });
+      const r = members[k], keep = u[r];
+      u[r] = value;
+      const c = storeAmount(own[k]) / own[k].measure;
+      u[r] = keep;
+      return c;
+    });
+    if (!conc.every((c) => c > 0 && Number.isFinite(c)) || conc.every((c) => c === conc[0])) continue;
+    mixable.push({ species: L.species[members[0]], decades: Math.log10(conc.reduce((a, c) => Math.max(a, c), 0) / conc.reduce((a, c) => Math.min(a, c), Infinity)) });
+    if (!mixed) continue;
+    const mix = list.map(([xk], k) => [xk, conc[k]]);
+    members.forEach((r, k) => {
+      const st = own[k], f = st.inputs[0].form, j = Array.from(f.slots).indexOf(r);
+      if (j < 0) return;
+      u[r] = 0; uLo[r] = 0;
+      const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
+      u[r] = (st.law.inverse(st.params, interpolate(mix, at(r)) * st.measure) - rest) / f.weights[j];
+      for (const o of each[k]) if (o.gauss >= 0) moved.add(o.gauss);
+    });
+  }
+  if (moved.size) for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && moved.has(neutralBox.get(g) ?? g)) phiAt(g);
+
+  // 2b. (seeds: a start that will be projected onto its seeds, advance's from a null state) each
+  // seeded neutral store's level where its amount is its seed, by its law's inverse: from tier 1's
+  // held level the projection's Newton climbed an exponential's side, about 1 RT an iteration, and a
+  // sphere starting at 1e-12 against a held 1 needed 27 (the transport review's uptake, refused at
+  // 24). (A charged species' levels stay tier 1's: with a diffuse layer beside its edge, its seed's
+  // level stalled the projection, the salt cell cold at 0.5 V at eta@36:1.)
+  if (seeds) {
+    for (const st of stores) {
+      if (!(st.row >= 0 && st.row < n) || !(st.seed > 0) || !st.law.inverse || st.inputs.length !== 1 || st.charge !== 0) continue;
+      const f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
+      if (j < 0) continue;
+      u[st.row] = 0;
+      const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
+      u[st.row] = (st.law.inverse(st.params, st.seed) - rest) / f.weights[j];
+      uLo[st.row] = 0;
+      known[st.row] = 1;
+    }
+  }
+
+  // 3. levels a reaction fixes: a channel with one participant left unknown takes it at zero
+  // affinity (its compiled affinity, held levels their holds'); with reactionSeeds (steady's retry
+  // where Newton from this start fails) a neutral store the definition seeds (c0) takes its seed's
+  // level instead, each node its own: a network driven far from every step's equilibrium chains zero
+  // affinities from its reservoirs, e^12 per step in the Brusselator (instability-fixtures: X at 1.6e5
+  // and Y at 4e10 for a steady state at 1 and 1.5, Newton stalled at iteration 36), and its c0 is the
+  // user's own guess. (Not first: as the first start it moved an HER port's surface and two barrier
+  // cells off the starts their tests were written against.) Returned: seedable, the species set at
+  // zero affinity that had seeds; guessed, those that hadn't but would take one (a neutral store whose
+  // law reads its own level alone, where a seed is its level), which a stalled cold solve names with
+  // c0; unseedable, those no seed would move (a charged species, a metal's e⁻, a neutral one whose law
+  // reads others too), which it names without (review: dec6-fixes, where 'give it c0' was said of a
+  // stack's Li⁺, which had one, and its plates' e⁻)
+  // (the species whose levels a zero affinity set, unseeded: a stalled cold solve names them, steady.js)
+  const guessed = new Set(), seedable = new Set(), unseedable = new Set(), seedOf = new Map(), reacted = new Set();
+  // (takes: a row whose stores would each take a seed as its level, whether it has one or not)
+  const takes = new Set(), refuses = new Set();
+  for (const st of stores) if (st.row >= 0 && st.row < n && st.seed > 0 && st.law.inverse && st.inputs.length === 1 && st.charge === 0) seedOf.set(st.row, st);
+  for (const st of stores) if (st.row >= 0 && st.row < n && !st.isotherm) (st.law.inverse && st.inputs.length === 1 && st.charge === 0 ? takes : refuses).add(st.row);
+  const seedLevel = (r) => {
+    const st = seedOf.get(r), f = st.inputs[0].form, j = Array.from(f.slots).indexOf(r);
+    if (j < 0) return false;
+    u[r] = 0;
+    const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
+    u[r] = (st.law.inverse(st.params, st.seed) - rest) / f.weights[j];
+    return true;
+  };
+  // (seeds: a charged store the projection keeps at its seed, its compartment unheld and its box
+  // holding no diffuse layer's excess, starts at its seed's level where a reaction would set it, as
+  // tier 2b's neutral ones do; tier 2's neutrality already counted it at its seed. At zero affinity
+  // instead, a trace of Fe²⁺ at 1e-6 mol/m³ beside an iron port at V 0 started 21 RT above its seed,
+  // and the projection's Newton walked the exponential down at 1 RT an iteration past its 24; at the
+  // port's zeroCharge 0 the same level was 6.5e16 mol/m³, and the first factor was singular.)
+  const chargedSeed = new Map();
+  if (seeds) {
+    const closedFree = new Set((L.closures ?? []).filter((cl) => cl.free >= 0).map((cl) => cl.free));
+    const held = (r) => D.compartments.lists[D.compartments.id[r]].some((q) => q >= n);
+    for (const st of stores) {
+      if (!(st.row >= 0 && st.row < n) || !(st.seed > 0) || !st.law.inverse || st.inputs.length !== 1 || st.charge === 0 || st.isotherm) continue;
+      if (closedFree.has(st.row) || held(st.row) || (chargeBox.get(st.gauss) ?? []).some((o) => o.isotherm)) continue;
+      if (!chargedSeed.has(st.row)) chargedSeed.set(st.row, []);
+      chargedSeed.get(st.row).push(st);
+    }
+  }
+  // (a row two stores share, the half-boxes either side of a face between two regions, at the level
+  // that holds their seeds' total, which is what the projection keeps there: declined, the drop
+  // template's rings left every Fe²⁺, OH⁻ and H⁺ stretch, which runs through their faces, at zero affinity)
+  const chargedLevel = (r) => {
+    const own = chargedSeed.get(r), st = own[0], f = st.inputs[0].form, j = Array.from(f.slots).indexOf(r);
+    if (j < 0) return false;
+    u[r] = 0;
+    uLo[r] = 0;
+    const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
+    u[r] = (st.law.inverse(st.params, st.seed) - rest) / f.weights[j];
+    if (own.length > 1) {
+      const total = own.reduce((t, o) => t + o.seed, 0);
+      u[r] = bisect((eta) => { u[r] = eta; return total - own.reduce((t, o) => t + storeAmount(o), 0); }, u[r]);
+    }
+    return Number.isFinite(u[r]);
+  };
+  const chainReactions = () => { for (let changed = true; changed;) {
+    changed = false;
+    for (const c of channels) {
+      if (c.carries !== 'species' || c.ends.length < 2) continue;
+      // (floatingVoltages: nothing chains from a floating terminal's own voltage or holds)
+      if (chain && (Array.from(c.A.form.slots).some((q) => chain.slots.has(q)) || c.readback.some(({ h }) => chain.terminals.has(L.readbacks[h].terminal)))) continue;
+      const open = Array.from(c.rows).filter((r) => !known[r]);
+      if (open.length !== 1) continue;
+      const r = open[0], j = c.rows.indexOf(r), members = D.stretches.lists[D.stretches.id[r]];
+      if (seeds && members.every((m) => chargedSeed.has(m)) && members.every(chargedLevel)) {
+        for (const m of members) known[m] = 1;
+        changed = true;
         continue;
       }
-      const qFix = fixedAt(reg, xMid) / FARADAY;
-      let nCounter = 0;
-      if (qFix !== 0) {
-        for (let i = 0; i < n; i++) if (mode[i] === 1 && z[i] !== 0 && mat.D[i] > 0 && z[i] * qFix < 0) nCounter++;
+      if (reactionSeeds && members.every((m) => seedOf.has(m))) {
+        const ok = members.map(seedLevel).every(Boolean);
+        if (ok) { for (const m of members) known[m] = 1; changed = true; continue; }
       }
-      let sig = 0;
-      for (let i = 0; i < n; i++) {
-        if (!mat.present[i] || z[i] === 0 || !(mat.D[i] > 0)) continue;
-        let ci = 0;
-        if (mode[i] === 2) ci = reg.c0Profile[i] ? profileAt(reg.c0Profile[i], xMid) : regCFix[r][i];
-        else if (mode[i] === 1) {
-          if (qFix !== 0 && z[i] * qFix < 0 && nCounter > 0) ci = Math.abs(qFix) / (Math.abs(z[i]) * nCounter);
-          else if (intrinsicC) ci = intrinsicC[i];
-          else ci = mat.cRef[i];
-        }
-        sig += z[i] * z[i] * mat.D[i] * ci;
-      }
-      segSigma[g] = f2OverRT * sig;
+      u[r] = 0;
+      const rest = affine(c.A, u, uLo, Vhat, acc);
+      for (const m of members) { u[m] = rest / c.stoich[j]; known[m] = 1; } // (its affinity's ν, the declared one, not the scattered)
+      if (L.species?.[r] >= 0) (members.every((m) => seedOf.has(m)) ? seedable : members.every((m) => takes.has(m) && !refuses.has(m)) ? guessed : unseedable).add(L.species[r]);
+      for (const m of members) reacted.add(m);
+      changed = true;
     }
-  }
-
-  // Cumulative interpolation fraction [0, 1] from node g0 to g1 along ∫dx/σ (or ∫dx/ε across
-  // insulators, or ∫dx/D for a neutral species). Mirror-symmetric by construction.
-  const interpFractions = (g0, g1, neutralSpecies = -1) => {
-    const len = g1 - g0 + 1, frac = new Float64Array(len);
-    if (len <= 1) return frac;
-    const dw = new Float64Array(len - 1);
-    if (neutralSpecies >= 0) {
-      for (let k = 0; k < len - 1; k++) {
-        const g = g0 + k, r = grid.nodeRegion[g];
-        if (r !== grid.nodeRegion[g + 1]) continue; // interface: dx = 0
-        const dx = grid.x[g + 1] - grid.x[g];
-        const reg = regions[r], base = materials[reg.material];
-        const mat = isGraded(reg) ? gradedAt(base, reg, 0.5 * (grid.x[g] + grid.x[g + 1])) : base;
-        const D = mat.D[neutralSpecies];
-        dw[k] = D > 0 ? dx / D : dx;
-      }
-    } else {
-      let hasInsulator = false;
-      for (let k = 0; k < len - 1; k++) {
-        const g = g0 + k;
-        if (grid.nodeRegion[g] !== grid.nodeRegion[g + 1]) continue;
-        if (!(segSigma[g] > 0) && segEps[g] > 0) { hasInsulator = true; break; }
-      }
-      for (let k = 0; k < len - 1; k++) {
-        const g = g0 + k;
-        if (grid.nodeRegion[g] !== grid.nodeRegion[g + 1]) continue;
-        const dx = grid.x[g + 1] - grid.x[g];
-        if (hasInsulator) dw[k] = !(segSigma[g] > 0) && segEps[g] > 0 ? dx / segEps[g] : 0;
-        else if (segSigma[g] > 0) dw[k] = dx / segSigma[g];
-      }
-    }
-    let total = 0;
-    for (let k = 0; k < len - 1; k++) total += dw[k];
-    if (!(total > 0)) {
-      // Fallback: geometric distance (or uniform steps if zero length)
-      for (let k = 0; k < len - 1; k++) {
-        const g = g0 + k;
-        dw[k] = grid.nodeRegion[g] === grid.nodeRegion[g + 1] ? grid.x[g + 1] - grid.x[g] : 0;
-        total += dw[k];
-      }
-    }
-    if (!(total > 0)) {
-      for (let k = 0; k < len; k++) frac[k] = k / (len - 1);
-      return frac;
-    }
-    let acc = 0;
-    for (let k = 0; k < len - 1; k++) {
-      acc += dw[k];
-      frac[k + 1] = acc / total;
-    }
-    frac[len - 1] = 1;
-    return frac;
-  };
-
-  // Fill ramped levels for stretches fed by two equal-authority contacts (or multiple ports).
-  for (let stIdx = 0; stIdx < s.stretches.length; stIdx++) {
-    const spec = stretchSpec[stIdx];
-    if (spec.kind !== 'ramp2' && spec.kind !== 'rampPts') continue;
-    const st = s.stretches[stIdx], i = st.species, neutralSp = z[i] === 0 ? i : -1;
-    const gStart = st.nodes[0], gEnd = st.nodes[1];
-    const full = new Float64Array(gEnd - gStart + 1);
-    if (spec.kind === 'ramp2') {
-      const f = interpFractions(gStart, gEnd, neutralSp);
-      for (let k = 0; k < full.length; k++) full[k] = (1 - f[k]) * spec.etaL + f[k] * spec.etaR;
-    } else {
-      const pts = spec.pts;
-      for (let g = gStart; g <= pts[0].g; g++) full[g - gStart] = pts[0].eta;
-      for (let g = pts[pts.length - 1].g; g <= gEnd; g++) full[g - gStart] = pts[pts.length - 1].eta;
-      for (let p = 0; p + 1 < pts.length; p++) {
-        const a = pts[p], b = pts[p + 1], f = interpFractions(a.g, b.g, neutralSp);
-        for (let g = a.g; g <= b.g; g++) full[g - gStart] = (1 - f[g - a.g]) * a.eta + f[g - a.g] * b.eta;
-      }
-    }
-    for (let r = st.regions[0]; r <= st.regions[1]; r++) {
-      if (regMode[r][i] !== 1) continue;
-      const a = grid.regionStart[r], b = grid.regionEnd[r];
-      regEtaNode[r][i] = full.slice(a - gStart, b - gStart + 1);
-      regEta[r][i] = regEtaNode[r][i][0];
-      regRamped[r] = 1;
-    }
-  }
-
-  const etaAt = (r, g, i) => (regEtaNode[r][i] ? regEtaNode[r][i][g - grid.regionStart[r]] : regEta[r][i]);
-  const fillNodeInputs = (r, g, etaOut, cFixOut) => {
-    const reg = regions[r], mode = regMode[r];
-    for (let i = 0; i < n; i++) {
-      if (mode[i] === 1) etaOut[i] = etaAt(r, g, i);
-      else if (mode[i] === 2) cFixOut[i] = reg.c0Profile[i] ? profileAt(reg.c0Profile[i], grid.x[g]) : regCFix[r][i];
-    }
-  };
-
-  // --- Pass 1b: populate contact-fed conductors and held insertion hosts ---
-  const etaBuf = new Float64Array(n), cFixBuf = new Float64Array(n);
-  const writeNode = (r, g, ph, mat, mode, etaArr, cFixArr) => {
-    if (!mat.ideal) materialAt(s, mat, regions[r].background, etaArr, mode, cFixArr, ph, zetaScratch, ccScratch);
-    const b = s.blockOfNode[g] * M;
-    u[b] = mat.conductor ? 0 : ph;
-    for (let i = 0; i < n; i++) {
-      if (mode[i] === 1) u[b + 1 + i] = etaArr[i];
-      else if (mode[i] === 2) {
-        const zt = mat.ideal ? Math.log(cFixArr[i] / mat.cRef[i]) : zetaScratch[i];
-        u[b + 1 + i] = zt + mat.mu0[i] / model.RT + z[i] * ph;
-      }
-    }
-  };
-  for (let r = 0; r < R; r++) {
-    const reg = regions[r], base = materials[reg.material];
-    if (base.conductor && !interiorMetal[r]) {
-      const ci = base.conductor.i;
-      for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-        const b = s.blockOfNode[g] * M;
-        u[b] = 0;
-        u[b + 1 + ci] = etaAt(r, g, ci);
-      }
-    } else if (base.phiFree && !base.conductor && hostHeld[r]) {
-      const graded = isGraded(reg);
-      for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-        const mat = graded ? gradedAt(base, reg, grid.x[g]) : base;
-        fillNodeInputs(r, g, etaBuf, cFixBuf);
-        writeNode(r, g, 0, mat, regMode[r], etaBuf, cFixBuf);
-      }
-    }
-  }
-
-  // --- Electrode reaction balance helper (now handles neutral mode-1 participants too) ---
-  const balancedAt = (r, x, gForEta, reactions, surface, inside, levelOf) => {
-    const reg = regions[r], base = materials[reg.material], mode = regMode[r];
-    const mat = isGraded(reg) ? gradedAt(base, reg, x) : base;
-    for (let i = 0; i < n; i++) {
-      if (mode[i] === 1) etaBuf[i] = etaAt(r, gForEta, i);
-      else if (mode[i] === 2) cFixBuf[i] = reg.c0Profile[i] ? profileAt(reg.c0Profile[i], x) : regCFix[r][i];
-    }
-    if (!mat.ideal) materialAt(s, mat, reg.background, etaBuf, mode, cFixBuf, 0, zetaScratch, ccScratch);
-    const activity = (i) => (mat.ideal ? Math.log(cFixBuf[i] / mat.cRef[i]) : zetaScratch[i]);
-    const bare = 1 - surface.reduce((t, sp) => t + sp.theta0, 0);
-    const lnSurf = (q) => surface[q].mu0 / model.RT + Math.log(surface[q].theta0 / bare);
-    for (const rx of reactions) {
-      let a = rx.fixedA, slope = 0;
-      for (const q of rx.surf ?? []) a -= q.nu * lnSurf(q.s);
-      for (const p of rx.part) {
-        if (p.side === 2) a -= p.nu * lnSurf(p.s);
-        else if (p.side !== inside) a -= p.nu * levelOf(p);
-        else if (mode[p.i] === 2) {
-          a -= p.nu * (activity(p.i) + mat.mu0[p.i] / model.RT);
-          slope += p.nu * z[p.i];
-        } else if (mode[p.i] === 1 && z[p.i] === 0) {
-          a -= p.nu * etaBuf[p.i];
-        } else slope = NaN;
-      }
-      if (slope !== 0 && Number.isFinite(slope) && Number.isFinite(a)) return a / slope;
-    }
-    return NaN;
-  };
-
-  // --- Pass 2: intrinsic φ̃ anchors (completely symmetric) ---
-  // Tier 1: responds (neutrality); Tier 2: capped (ρ + aσ = 0); Tier 3: held contact;
-  // Tier 4: held electrode / held insertion host; Tier 5: fallback floating electrode.
-  const ancTier = new Int8Array(N);
-  const ancPhiTilde = new Float64Array(N);
-  const ancCount = new Int32Array(N);
-  const setAnchor = (g, tier, phiHatVal) => {
-    if (!Number.isFinite(phiHatVal)) return;
-    const pt = phiHatVal - cumDip[grid.nodeRegion[g]];
-    if (ancTier[g] === 0 || tier < ancTier[g]) {
-      ancTier[g] = tier;
-      ancPhiTilde[g] = pt;
-      ancCount[g] = 1;
-    } else if (tier === ancTier[g]) {
-      ancPhiTilde[g] = (ancPhiTilde[g] * ancCount[g] + pt) / (ancCount[g] + 1);
-      ancCount[g]++;
-    }
-  };
-
-  // Direct Dirichlet bulk/equilibrium clamp check on each contact.
-  const directClamp = (side, k) => {
-    if (!isHeldTerm(k)) return false;
-    const ct = model.contacts[side];
-    return ct.phi.type === 'bulk' || ct.species.some((l, i) => z[i] !== 0 && l.type === 'equilibrium');
-  };
-  const clampL = directClamp('left', 0), clampR = directClamp('right', 1);
-
-  // Compute each held contact's own boundary φ̂ (pinned/capacitive, or bulk/equilibrium neutrality).
-  const modeTrial = new Int8Array(n), etaTrial = new Float64Array(n);
-  const contactAnchorPhi = (side, k, gEnd, rEnd) => {
-    const reg = regions[rEnd], base = materials[reg.material];
-    if (!isHeldTerm(k) || base.phiFree) return NaN;
-    const ct = model.contacts[side];
-    if (ct.phi.type === 'pinned' || ct.phi.type === 'capacitive') return (s.termV[k] - ct.phi.zeroCharge) / s.VT;
-    if (!directClamp(side, k)) return NaN;
-    const mat = isGraded(reg) ? gradedAt(base, reg, grid.x[gEnd]) : base;
-    fillNodeInputs(rEnd, gEnd, etaBuf, cFixBuf);
-    let anyLinked = false;
-    for (let i = 0; i < n; i++) {
-      const cl = contactLevel(side, i);
-      if (mat.present[i] && z[i] !== 0 && Number.isFinite(cl)) {
-        modeTrial[i] = 1;
-        etaTrial[i] = cl;
-        anyLinked = true;
-      } else {
-        const sp = mat.present[i] && z[i] !== 0 ? stretchSpec[s.stretchOf[rEnd * n + i]] : null;
-        if (sp && sp.held && sp.kind === 'const') {
-          modeTrial[i] = 1;
-          etaTrial[i] = sp.eta;
-        } else {
-          modeTrial[i] = regMode[rEnd][i];
-          etaTrial[i] = etaBuf[i];
-        }
-      }
-    }
-    if (!anyLinked) return NaN;
-    const qF = fixedAt(reg, grid.x[gEnd]) / FARADAY;
-    // A bath without a reference (V = φ_bath) on a region with no fixed charge has exact φ̂ = V/V_T
-    // whenever the bath's own levels are already neutral there (avoiding ~1e-15 bisection noise).
-    if (ct.she && !ct.she.reference && qF === 0) {
-      const ph0 = s.termV[k] / s.VT;
-      let q0 = 0, sc = 0, ok0 = true;
-      if (!mat.ideal) {
-        try {
-          materialAt(s, mat, reg.background, etaTrial, modeTrial, cFixBuf, ph0, zetaScratch, ccScratch);
-          for (let i = 0; i < n; i++) if (mat.present[i]) { q0 += z[i] * ccScratch[i]; sc += Math.abs(z[i] * ccScratch[i]); }
-        } catch (err) {
-          if (!(err instanceof SolverError)) throw err;
-          ok0 = false;
-        }
-      } else {
-        for (let i = 0; i < n; i++) {
-          if (modeTrial[i] === 2) { q0 += z[i] * cFixBuf[i]; sc += Math.abs(z[i] * cFixBuf[i]); }
-          else if (modeTrial[i] === 1 && z[i] !== 0) {
-            const ex = etaTrial[i] - mat.mu0[i] / model.RT - z[i] * ph0;
-            if (Math.abs(ex) < 700) {
-              const ci = mat.cRef[i] * Math.exp(ex);
-              q0 += z[i] * ci;
-              sc += Math.abs(z[i] * ci);
-            } else ok0 = false;
-          }
-        }
-      }
-      if (ok0 && Number.isFinite(sc) && Math.abs(q0) <= 1e-11 * Math.max(1, sc)) return ph0;
-    }
-    const res = solveNeutralAt(rEnd, mat, reg.background, qF, etaTrial, modeTrial, cFixBuf, 0, 0, 0, false);
-    if (res.ok) return res.ph;
-    if (!mat.ideal) materialAt(s, mat, reg.background, etaBuf, regMode[rEnd], cFixBuf, 0, zetaScratch, ccScratch);
-    const ti = ct.terminal !== null && modeTrial[ct.terminal] === 1 && regMode[rEnd][ct.terminal] === 2
-      ? ct.terminal
-      : z.findIndex((zi, i) => zi !== 0 && modeTrial[i] === 1 && regMode[rEnd][i] === 2);
-    if (ti < 0) return NaN;
-    const zt = mat.ideal ? Math.log(cFixBuf[ti] / mat.cRef[ti]) : zetaScratch[ti];
-    return (etaTrial[ti] - mat.mu0[ti] / model.RT - zt) / z[ti];
-  };
-  const endPhiL = contactAnchorPhi('left', 0, 0, 0);
-  const endPhiR = contactAnchorPhi('right', 1, N - 1, R - 1);
-
-  // Symmetric boundary reference for out-of-reach neutrality (hole-only layers, or a resistor with
-  // c0 given on its majority carrier alone): uses held contact φ̂ when available.
-  const refPhiAt = (g) => {
-    const d = cumDip[grid.nodeRegion[g]];
-    if (Number.isFinite(endPhiL) && Number.isFinite(endPhiR)) {
-      const f = grid.x[N - 1] > grid.x[0] ? (grid.x[g] - grid.x[0]) / (grid.x[N - 1] - grid.x[0]) : 0.5;
-      return (1 - f) * endPhiL + f * (endPhiR - cumDip[R - 1]) + d;
-    }
-    if (Number.isFinite(endPhiL)) return endPhiL + d;
-    if (Number.isFinite(endPhiR)) return endPhiR - cumDip[R - 1] + d;
-    return d;
-  };
-
-  for (let r = 0; r < R; r++) {
-    const base = materials[regions[r].material];
-    if (base.phiFree) continue;
-    for (let i = 0; i < n; i++) {
-      if (!base.present[i] || z[i] === 0) continue;
-      const st = s.stretches[s.stretchOf[r * n + i]];
-      if ((st.leftOpen && clampL) || (st.rightOpen && clampR)) { bulkFed[r] = 1; break; }
-    }
-  }
-
-  // Tier 1a (responds) and Tier 1b (capped in strictly neutral regions).
-  for (let r = 0; r < R; r++) {
-    const reg = regions[r], base = materials[reg.material];
-    if (base.phiFree) continue;
-    if (responds[r]) {
-      const profiled = reg.c0Profile.some((p) => p !== null) || reg.fixedProfile !== null;
-      const graded = isGraded(reg);
-      const vary = profiled || graded || capped[r] || regRamped[r];
-      if (!vary) {
-        const g0 = grid.regionStart[r], g1 = grid.regionEnd[r];
-        fillNodeInputs(r, g0, etaBuf, cFixBuf);
-        const qF = fixedAt(reg, grid.x[g0]) / FARADAY;
-        const res = solveNeutralAt(r, base, reg.background, qF, etaBuf, regMode[r], cFixBuf, 0, 0, refPhiAt((g0 + g1) >> 1), true);
-        if (res.ok) for (let g = g0; g <= g1; g++) setAnchor(g, 1, res.ph);
-      } else {
-        let phGuess = refPhiAt(grid.regionStart[r]);
-        for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-          const mat = graded ? gradedAt(base, reg, grid.x[g]) : base;
-          fillNodeInputs(r, g, etaBuf, cFixBuf);
-          const qF = fixedAt(reg, grid.x[g]) / FARADAY;
-          const aC = capped[r] ? capA[g] : 0, aCV = capped[r] ? capB[g] : 0;
-          const res = solveNeutralAt(r, mat, reg.background, qF, etaBuf, regMode[r], cFixBuf, aC, aCV, phGuess, true);
-          if (res.ok) {
-            phGuess = res.ph;
-            setAnchor(g, 1, res.ph);
-          }
-        }
-      }
-    } else if (capped[r]) {
-      const graded = isGraded(reg);
-      let phGuess = refPhiAt(grid.regionStart[r]);
-      for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-        if (!(capA[g] > 0)) continue;
-        const mat = graded ? gradedAt(base, reg, grid.x[g]) : base;
-        fillNodeInputs(r, g, etaBuf, cFixBuf);
-        const qF = fixedAt(reg, grid.x[g]) / FARADAY;
-        const res = solveNeutralAt(r, mat, reg.background, qF, etaBuf, regMode[r], cFixBuf, capA[g], capB[g], phGuess, false);
-        if (res.ok) {
-          phGuess = res.ph;
-          setAnchor(g, 2, res.ph);
-        }
-      }
-    }
-  }
-
-  // Tier 1c (held contacts on non-responding, non-φ-free end regions; capacitive contacts and
-  // blocking pinned contacts wait for Tier 5 so they never impose an artificial bulk ramp across a
-  // conducting electrolyte anchored by a bath or electrode).
-  const isBlockingCapPin = (side) => {
-    const ct = model.contacts[side];
-    if (ct.phi.type === 'capacitive') return true;
-    if (ct.phi.type === 'pinned') return !ct.species.some((l, i) => z[i] !== 0 && l.type !== 'blocked');
-    return false;
-  };
-  if (!responds[0] && Number.isFinite(endPhiL) && !isBlockingCapPin('left')) setAnchor(0, 3, endPhiL);
-  if (!responds[R - 1] && Number.isFinite(endPhiR) && !isBlockingCapPin('right')) setAnchor(N - 1, 3, endPhiR);
-
-  // Helper: anchor region r from a held insertion host at nr (r - 1 or r + 1).
-  const anchorFromHost = (r, nr, gIn, gOut) => {
-    const reg = regions[r], base = materials[reg.material];
-    const other = materials[regions[nr].material];
-    const itf = interfaces[Math.min(r, nr)];
-    const shared = (j) => z[j] !== 0 && base.present[j] && other.present[j] && regMode[r][j] === 2;
-    const passesLink = (j) => itf.links[j].type !== 'blocked';
-    const passesRx = (j) => itf.reactions.some((rx) => rx.part.some((p) => p.i === j && p.side === 0) && rx.part.some((p) => p.i === j && p.side === 1));
-    // Prefer a direct link, else a face reaction (which balancedAt handles with any fixedA), else first shared.
-    let i = z.findIndex((_, j) => shared(j) && passesLink(j));
-    if (i >= 0) {
-      const mat = isGraded(reg) ? gradedAt(base, reg, grid.x[gIn]) : base;
-      fillNodeInputs(r, gIn, etaBuf, cFixBuf);
-      if (!mat.ideal) materialAt(s, mat, reg.background, etaBuf, regMode[r], cFixBuf, 0, zetaScratch, ccScratch);
-      const zt = mat.ideal ? Math.log(cFixBuf[i] / mat.cRef[i]) : zetaScratch[i];
-      return (u[s.blockOfNode[gOut] * M + 1 + i] - mat.mu0[i] / model.RT - zt) / z[i];
-    }
-    const inside = r > nr ? 1 : 0;
-    const bOut = s.blockOfNode[gOut] * M;
-    const phRx = balancedAt(r, grid.x[gIn], gIn, itf.reactions, itf.surface ?? [], inside, (p) => u[bOut + 1 + p.i]);
-    if (Number.isFinite(phRx)) return phRx;
-    i = z.findIndex((_, j) => shared(j) && passesRx(j));
-    if (i < 0) i = z.findIndex((_, j) => shared(j));
-    if (i < 0) return NaN;
-    const mat = isGraded(reg) ? gradedAt(base, reg, grid.x[gIn]) : base;
-    fillNodeInputs(r, gIn, etaBuf, cFixBuf);
-    if (!mat.ideal) materialAt(s, mat, reg.background, etaBuf, regMode[r], cFixBuf, 0, zetaScratch, ccScratch);
-    const zt = mat.ideal ? Math.log(cFixBuf[i] / mat.cRef[i]) : zetaScratch[i];
-    return (u[bOut + 1 + i] - mat.mu0[i] / model.RT - zt) / z[i];
-  };
-
-  // Tier 2 (held electrodes on either face, held port electrodes, held adjacent insertion hosts).
-  // A blocking capacitive/pinned metal face (Tier 5) anchors a dielectric directly (e.g. Al | SiO2
-  // in a MOS), and otherwise serves only as a fallback for chains with no Tier 1–4 anchor, so it
-  // never introduces a fake ohmic drop across a conducting electrolyte anchored by a Faradaic
-  // electrode (e.g. echem 36). Tier 6: fallback floating electrodes on unanchored chains.
-  const metalCapPhi = (itf, gOut, ci) => {
-    if (itf.phi.type !== 'capacitive' && itf.phi.type !== 'pinned') return NaN;
-    const Vm = (s.VT * u[s.blockOfNode[gOut] * M + 1 + ci]) / z[ci];
-    return (Vm - itf.zeroCharge) / s.VT;
-  };
-  const isDielectric = (r) => {
-    const g0 = grid.regionStart[r], g1 = grid.regionEnd[r];
-    if (g1 <= g0) return false;
-    for (let g = g0; g < g1; g++) if (segSigma[g] > 0) return false;
-    return true;
-  };
-  const applyBlockingMetalFaces = (r, allowConducting) => {
-    const reg = regions[r], base = materials[reg.material];
-    if (base.phiFree || responds[r] || capped[r] || bulkFed[r]) return false;
-    if (!allowConducting && !isDielectric(r)) return false;
-    let added = false;
-    if (r === 0 && isBlockingCapPin('left') && Number.isFinite(endPhiL)) {
-      setAnchor(0, 5, endPhiL);
-      added = true;
-    }
-    if (r === R - 1 && isBlockingCapPin('right') && Number.isFinite(endPhiR)) {
-      setAnchor(N - 1, 5, endPhiR);
-      added = true;
-    }
-    if (r > 0) {
-      const lm = materials[regions[r - 1].material];
-      if (lm.conductor && metalResolved[r - 1]) {
-        const cp = metalCapPhi(interfaces[r - 1], grid.regionEnd[r - 1], lm.conductor.i);
-        if (Number.isFinite(cp)) { setAnchor(grid.regionStart[r], 5, cp); added = true; }
-      }
-    }
-    if (r + 1 < R) {
-      const rm = materials[regions[r + 1].material];
-      if (rm.conductor && metalResolved[r + 1]) {
-        const cp = metalCapPhi(interfaces[r], grid.regionStart[r + 1], rm.conductor.i);
-        if (Number.isFinite(cp)) { setAnchor(grid.regionEnd[r], 5, cp); added = true; }
-      }
-    }
-    return added;
-  };
-  const applyElectrodes = (r, allowFloating, tier) => {
-    const reg = regions[r], base = materials[reg.material];
-    if (base.phiFree || responds[r] || capped[r] || bulkFed[r]) return false;
-    let added = false;
-    // Left metal or held insertion host
-    if (r > 0) {
-      const leftMat = materials[regions[r - 1].material];
-      const gIn = grid.regionStart[r], gOut = grid.regionEnd[r - 1];
-      if (leftMat.conductor && !interiorMetal[r - 1] && (heldMetal[r - 1] || allowFloating)) {
-        const bOut = s.blockOfNode[gOut] * M;
-        const ph = balancedAt(r, grid.x[gIn], gIn, interfaces[r - 1].reactions, interfaces[r - 1].surface ?? [], 1, (p) => u[bOut + 1 + p.i]);
-        if (Number.isFinite(ph)) { setAnchor(gIn, tier, ph); added = true; }
-      } else if (leftMat.phiFree && !leftMat.conductor && hostHeld[r - 1] && !allowFloating) {
-        const ph = anchorFromHost(r, r - 1, gIn, gOut);
-        if (Number.isFinite(ph)) { setAnchor(gIn, tier, ph); added = true; }
-      }
-    }
-    // Right metal or held insertion host
-    if (r + 1 < R) {
-      const rightMat = materials[regions[r + 1].material];
-      const gIn = grid.regionEnd[r], gOut = grid.regionStart[r + 1];
-      if (rightMat.conductor && !interiorMetal[r + 1] && (heldMetal[r + 1] || allowFloating)) {
-        const bOut = s.blockOfNode[gOut] * M;
-        const ph = balancedAt(r, grid.x[gIn], gIn, interfaces[r].reactions, interfaces[r].surface ?? [], 0, (p) => u[bOut + 1 + p.i]);
-        if (Number.isFinite(ph)) { setAnchor(gIn, tier, ph); added = true; }
-      } else if (rightMat.phiFree && !rightMat.conductor && hostHeld[r + 1] && !allowFloating) {
-        const ph = anchorFromHost(r, r + 1, gIn, gOut);
-        if (Number.isFinite(ph)) { setAnchor(gIn, tier, ph); added = true; }
-      }
-    }
-    // Port electrodes in this region (held in Tier 4, floating only in fallback Tier 6)
-    for (let p = 0; p < ports.length; p++) {
-      const port = ports[p];
-      if (port.region !== r || port.reactions.length === 0) continue;
-      if (isHeldTerm(2 + p) === allowFloating) continue;
-      const gMid = port.nodes[port.nodes.length >> 1];
-      const mid = 0.5 * (grid.x[port.nodes[0]] + grid.x[port.nodes[port.nodes.length - 1]]);
-      const ph = balancedAt(r, mid, gMid, port.reactions, port.surface, 0, (q) => s.portEta(port, q.i));
-      if (Number.isFinite(ph)) {
-        for (const g of port.nodes) setAnchor(g, tier, ph);
-        added = true;
-      }
-    }
-    return added;
-  };
-  // --- Pass 3: outward propagation, ohmic interpolation, and unheld/interior conductors ---
-  const regionResolved = new Uint8Array(R);
-  const metalResolved = new Uint8Array(R);
-  for (let r = 0; r < R; r++) if (materials[regions[r].material].conductor && heldMetal[r]) metalResolved[r] = 1;
-  for (let r = 0; r < R; r++) {
-    applyElectrodes(r, false, 4);
-    applyBlockingMetalFaces(r, false);
-  }
-
-  // Contiguous chains of non-φ-free regions.
-  const chains = [];
-  for (let r = 0; r < R; ) {
-    if (materials[regions[r].material].phiFree) { r++; continue; }
-    const r0 = r;
-    while (r + 1 < R && !materials[regions[r + 1].material].phiFree) r++;
-    chains.push([r0, r, grid.regionStart[r0], grid.regionEnd[r]]);
-    r++;
-  }
-
-  const phiTilde = new Float64Array(N);
-  const writeChain = (r0, r1, g0, g1, useZero) => {
-    if (useZero) {
-      for (let g = g0; g <= g1; g++) phiTilde[g] = 0;
-    } else {
-      const anchors = [];
-      for (let g = g0; g <= g1; g++) if (ancTier[g] > 0) anchors.push(g);
-      if (anchors.length === 0) return false;
-      let hasInsulator = false;
-      for (let g = g0; g < g1; g++) {
-        if (grid.nodeRegion[g] === grid.nodeRegion[g + 1] && !(segSigma[g] > 0) && segEps[g] > 0) { hasInsulator = true; break; }
-      }
-      if (!hasInsulator && anchors.length === 2 && anchors[0] === g0 && anchors[1] === g1) {
-        // An all-c0 conducting chain between two boundary anchors (e.g. two electrodes or two
-        // baths): keep φ̃ flat at their symmetric midpoint so amount-fixed spectators don't start
-        // with an artificial bulk drift field into blocked boundaries.
-        const pMid = 0.5 * (ancPhiTilde[g0] + ancPhiTilde[g1]);
-        for (let g = g0; g <= g1; g++) phiTilde[g] = pMid;
-      } else {
-        const first = anchors[0], last = anchors[anchors.length - 1];
-        for (let g = g0; g < first; g++) phiTilde[g] = ancPhiTilde[first];
-        for (let g = last + 1; g <= g1; g++) phiTilde[g] = ancPhiTilde[last];
-        for (let k = 0; k < anchors.length; k++) phiTilde[anchors[k]] = ancPhiTilde[anchors[k]];
-        for (let k = 0; k + 1 < anchors.length; k++) {
-          const a = anchors[k], b = anchors[k + 1];
-          if (b - a <= 1) continue;
-          const f = interpFractions(a, b);
-          const pa = ancPhiTilde[a], pb = ancPhiTilde[b];
-          for (let g = a + 1; g < b; g++) phiTilde[g] = (1 - f[g - a]) * pa + f[g - a] * pb;
-        }
-      }
-    }
-    for (let r = r0; r <= r1; r++) {
-      const reg = regions[r], base = materials[reg.material], graded = isGraded(reg);
-      const profiled = reg.c0Profile.some((p) => p !== null);
-      const ga = grid.regionStart[r], gb = grid.regionEnd[r], dip = cumDip[r];
-      let uniform = !graded && !profiled && !regRamped[r];
-      if (uniform) {
-        const p0 = phiTilde[ga];
-        for (let g = ga + 1; g <= gb; g++) if (phiTilde[g] !== p0) { uniform = false; break; }
-      }
-      if (uniform) {
-        const ph = phiTilde[ga] + dip;
-        fillNodeInputs(r, ga, etaBuf, cFixBuf);
-        if (!base.ideal) materialAt(s, base, reg.background, etaBuf, regMode[r], cFixBuf, ph, zetaScratch, ccScratch);
-        for (let g = ga; g <= gb; g++) {
-          const b = s.blockOfNode[g] * M;
-          u[b] = ph;
-          for (let i = 0; i < n; i++) {
-            if (regMode[r][i] === 1) u[b + 1 + i] = etaBuf[i];
-            else if (regMode[r][i] === 2) {
-              const zt = base.ideal ? Math.log(cFixBuf[i] / base.cRef[i]) : zetaScratch[i];
-              u[b + 1 + i] = zt + base.mu0[i] / model.RT + z[i] * ph;
-            }
-          }
-        }
-      } else {
-        for (let g = ga; g <= gb; g++) {
-          const mat = graded ? gradedAt(base, reg, grid.x[g]) : base;
-          fillNodeInputs(r, g, etaBuf, cFixBuf);
-          writeNode(r, g, phiTilde[g] + dip, mat, regMode[r], etaBuf, cFixBuf);
-        }
-      }
-      regionResolved[r] = 1;
-    }
-    return true;
-  };
-
-  // Reaction equilibrium level for an interior conductor carrier on one of its faces.
-  const metalFaceEta = (itf, metalSide, gAdj, carrier) => {
-    const rx = itf.reactions.find((x) => x.part.some((p) => p.side === metalSide && p.i === carrier));
-    if (!rx) return NaN;
-    const bn = s.blockOfNode[gAdj] * M;
-    let a = rx.fixedA, nu = 0;
-    const surf = itf.surface ?? [], bare = 1 - surf.reduce((t, sp) => t + sp.theta0, 0);
-    for (const q of rx.surf ?? []) a -= q.nu * (surf[q.s].mu0 / model.RT + Math.log(surf[q.s].theta0 / bare));
-    for (const p of rx.part) {
-      if (p.side === metalSide) nu += p.nu;
-      else a -= p.nu * u[bn + 1 + p.i];
-    }
-    return nu !== 0 && Number.isFinite(a) ? a / nu : NaN;
-  };
-
-  for (let pass = 0; pass <= R + 1; pass++) {
-    let progress = false;
-    for (const [r0, r1, g0, g1] of chains) {
-      if (writeChain(r0, r1, g0, g1, false)) {
-        // Check if any unresolved interior metal beside this chain can now be set.
-      }
-    }
-    // Resolve unheld conductors (interior metals AND metals attached only to a floating contact)
-    // from whichever adjacent face(s) are resolved and carry a reaction for their carrier.
-    for (let r = 0; r < R; r++) {
-      const base = materials[regions[r].material];
-      if (!base.conductor || metalResolved[r]) continue;
-      const ci = base.conductor.i;
-      const etaL = r > 0 && regionResolved[r - 1] ? metalFaceEta(interfaces[r - 1], 1, grid.regionEnd[r - 1], ci) : NaN;
-      const etaR = r + 1 < R && regionResolved[r + 1] ? metalFaceEta(interfaces[r], 0, grid.regionStart[r + 1], ci) : NaN;
-      let etaVal = NaN;
-      if (Number.isFinite(etaL) && Number.isFinite(etaR)) etaVal = 0.5 * (etaL + etaR);
-      else if (Number.isFinite(etaL)) etaVal = etaL;
-      else if (Number.isFinite(etaR)) etaVal = etaR;
-      if (!Number.isFinite(etaVal)) continue;
-      for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-        const b = s.blockOfNode[g] * M;
-        u[b] = 0;
-        u[b + 1 + ci] = etaVal;
-      }
-      metalResolved[r] = 1;
-      progress = true;
-      // Can this newly resolved metal anchor an unanchored non-φ-free neighbour (by reaction, or
-      // across a blocking capacitive/pinned face)?
-      for (const [nr, itf, inside, gIn, gOut] of [
-        [r - 1, r > 0 ? interfaces[r - 1] : null, 0, r > 0 ? grid.regionEnd[r - 1] : -1, grid.regionStart[r]],
-        [r + 1, r + 1 < R ? interfaces[r] : null, 1, r + 1 < R ? grid.regionStart[r + 1] : -1, grid.regionEnd[r]],
-      ]) {
-        if (nr < 0 || nr >= R || regionResolved[nr] || materials[regions[nr].material].phiFree || responds[nr] || capped[nr] || bulkFed[nr]) continue;
-        const bOut = s.blockOfNode[gOut] * M;
-        const ph = balancedAt(nr, grid.x[gIn], gIn, itf.reactions, itf.surface ?? [], inside, (p) => u[bOut + 1 + p.i]);
-        if (Number.isFinite(ph)) { setAnchor(gIn, 4, ph); progress = true; }
-        else {
-          const cp = metalCapPhi(itf, gOut, ci);
-          if (Number.isFinite(cp)) { setAnchor(gIn, 5, cp); progress = true; }
-        }
-      }
-    }
-    if (progress) continue;
-    // Fallback Tier 5: blocking capacitive/pinned metal faces on still-unresolved chains.
-    let fellBack = false;
-    for (const [r0, r1] of chains) {
-      if (regionResolved[r0]) continue;
-      for (let r = r0; r <= r1; r++) if (applyBlockingMetalFaces(r, true)) fellBack = true;
-    }
-    if (fellBack) continue;
-    // Fallback Tier 6: floating electrodes on still-unresolved chains.
-    for (const [r0, r1] of chains) {
-      if (regionResolved[r0]) continue;
-      for (let r = r0; r <= r1; r++) if (applyElectrodes(r, true, 6)) fellBack = true;
-    }
-    if (fellBack) continue;
-    // Any chain still without an anchor starts at φ̃ = 0 (face dipoles still honoured).
-    for (const [r0, r1, g0, g1] of chains) {
-      if (!regionResolved[r0]) writeChain(r0, r1, g0, g1, true);
-    }
-    // Any interior conductor still without a balancing reaction takes the mean adjacent φ̂ (else 0).
-    for (let r = 0; r < R; r++) {
-      if (!interiorMetal[r] || metalResolved[r]) continue;
-      const ci = materials[regions[r].material].conductor.i;
-      let sum = 0, cnt = 0;
-      if (r > 0 && !materials[regions[r - 1].material].phiFree) { sum += u[s.blockOfNode[grid.regionEnd[r - 1]] * M]; cnt++; }
-      if (r + 1 < R && !materials[regions[r + 1].material].phiFree) { sum += u[s.blockOfNode[grid.regionStart[r + 1]] * M]; cnt++; }
-      const etaVal = z[ci] * (cnt > 0 ? sum / cnt : 0);
-      for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-        const b = s.blockOfNode[g] * M;
-        u[b] = 0;
-        u[b + 1 + ci] = etaVal;
-      }
-      metalResolved[r] = 1;
-    }
-    break;
-  }
-
-  // --- Pass 4: unheld insertion hosts (gauge-shifted to neighbour's passing ion) + unheld collectors ---
-  for (let r = 0; r < R; r++) {
-    const reg = regions[r], base = materials[reg.material];
-    if (!base.phiFree || base.conductor || hostHeld[r]) continue;
-    const graded = isGraded(reg);
-    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-      const mat = graded ? gradedAt(base, reg, grid.x[g]) : base;
-      fillNodeInputs(r, g, etaBuf, cFixBuf);
-      writeNode(r, g, 0, mat, regMode[r], etaBuf, cFixBuf);
-    }
-  }
-  for (let r = 0; r < R; r++) {
-    const reg = regions[r], mat = materials[reg.material];
-    if (!mat.phiFree || mat.conductor || hostHeld[r]) continue;
-    const sides = [
-      [r - 1, grid.regionStart[r], r > 0 ? grid.regionEnd[r - 1] : -1],
-      [r + 1, grid.regionEnd[r], r + 1 < R ? grid.regionStart[r + 1] : -1],
-    ];
-    let dSum = 0, dCnt = 0;
-    for (const [nr, gIn, gOut] of sides) {
-      if (gOut < 0) continue;
-      const other = materials[regions[nr].material];
-      if (other.phiFree || other.conductor) continue;
-      const itf = interfaces[Math.min(r, nr)], shared = (j) => z[j] !== 0 && mat.present[j] && other.present[j];
-      const passes = (j) => itf.links[j].type !== 'blocked' || itf.reactions.some((rx) => rx.part.some((p) => p.i === j && p.side === 0) && rx.part.some((p) => p.i === j && p.side === 1));
-      let i = z.findIndex((_, j) => shared(j) && passes(j));
-      if (i < 0) i = z.findIndex((_, j) => shared(j));
-      if (i < 0) continue;
-      const d = (u[s.blockOfNode[gOut] * M + 1 + i] - u[s.blockOfNode[gIn] * M + 1 + i]) / z[i];
-      if (Number.isFinite(d)) { dSum += d; dCnt++; }
-    }
-    if (dCnt > 0) {
-      const d = dSum / dCnt;
-      for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-        const b = s.blockOfNode[g] * M;
-        u[b] += d;
-        for (let j = 0; j < n; j++) if (mat.present[j]) u[b + 1 + j] += z[j] * d;
-      }
-      // Propagate the host's shifted carrier level into an adjacent unheld metal collector sharing
-      // that carrier (e.g. cathode | Cu | floating I = 0 starts at OCV, not 0 V).
-      for (const [nr, gHost] of [[r - 1, grid.regionStart[r]], [r + 1, grid.regionEnd[r]]]) {
-        if (nr < 0 || nr >= R) continue;
-        const other = materials[regions[nr].material];
-        if (!other.conductor || heldMetal[nr]) continue;
-        const ci = other.conductor.i;
-        if (!mat.present[ci] || interfaces[Math.min(r, nr)].links[ci].type === 'blocked') continue;
-        const etaCar = u[s.blockOfNode[gHost] * M + 1 + ci];
-        for (let g = grid.regionStart[nr]; g <= grid.regionEnd[nr]; g++) u[s.blockOfNode[g] * M + 1 + ci] = etaCar;
-      }
-    }
-  }
-
-  // --- Step 4: floating contacts ---
-  const level = (side) => {
-    const ct = model.contacts[side], i = ct.terminal, g = side === 'left' ? 0 : N - 1, b = s.blockOfNode[g];
-    if (ct.she && !ct.she.reference && !s.phiUndefined[g]) return s.VT * u[b * M];
-    if (i === null || ct.species[i].type !== 'equilibrium' || z[i] === 0) return NaN;
-    return (s.VT * u[b * M + 1 + i]) / z[i] - ct.species[i].offset;
-  };
-  for (const k of s.floating) {
-    const t = s.terms[k], other = k === 0 ? 1 : 0;
-    if (t.kind === 'port') continue;
-    const lv = level(t.side);
-    if (!Number.isFinite(lv)) continue;
-    if (other < s.terms.length && isHeldTerm(other)) {
-      const lvHeld = level(s.terms[other].side);
-      if (Number.isFinite(lvHeld)) { s.termV[k] = s.termV[other] + (lv - lvHeld); continue; }
-    }
-    // Anchored by a held port (no held opposite contact): lv is already in the held gauge.
-    if (s.terms.some((_, h) => h >= 2 && isHeldTerm(h))) s.termV[k] = lv;
-  }
-  for (let g = 0; g < s.nNodes; g++) if (s.surfAt[g] >= 0) s._surfaceStart(g);
-  s.computeConcentrations();
-
-  // --- Step 6: floating double layers start uncharged ---
-  for (const k of s.floating) {
-    const t = s.terms[k], port = t.kind === 'port' ? ports[t.index] : null;
-    const gate = t.kind === 'contact' ? model.contacts[t.side].phi : null;
-    if (gate?.type === 'capacitive') {
-      const g = t.side === 'left' ? 0 : s.nNodes - 1;
-      if (!s.phiUndefined[g]) s.termV[k] = gate.zeroCharge + s.VT * u[s.blockOfNode[g] * M];
-      continue;
-    }
-    if (!port?.capacitance) continue;
-    let w = 0, sum = 0;
-    port.nodes.forEach((g, j) => {
-      if (!s._portHolds(g)) return;
-      const a = grid.vol[g] * s.portArea[t.index][j];
-      w += a;
-      sum += a * s.VT * u[s.blockOfNode[g] * M];
-    });
-    if (w > 0) s.termV[k] = port.capacitance.zeroCharge + sum / w;
-  }
-
-  // --- Step 7: floating port linked to its carrier (no reactions, no capacitance) ---
-  for (const k of s.floating) {
-    const t = s.terms[k], port = t.kind === 'port' ? ports[t.index] : null;
-    const i = port?.terminal, link = i === null || i === undefined ? null : port.species[i];
-    if (!port || port.reactions.length > 0 || port.capacitance || !link || link.type === 'blocked' || z[i] === 0) continue;
-    let w = 0, sum = 0;
-    port.nodes.forEach((g, j) => {
-      const a = grid.vol[g] * (s.portArea[t.index]?.[j] ?? port.fill[j]);
-      w += a;
-      sum += (a * s.VT * u[s.blockOfNode[g] * M + 1 + i]) / z[i];
-    });
-    if (!(w > 0)) continue;
-    let refSum = 0, refCnt = 0;
-    for (const h of [0, 1]) {
-      if (h < s.terms.length && isHeldTerm(h)) {
-        const lv = level(s.terms[h].side);
-        if (Number.isFinite(lv)) { refSum += s.termV[h] - lv; refCnt++; }
-      }
-    }
-    if (refCnt > 0) s.termV[k] = sum / w - (link.offset ?? 0) + refSum / refCnt;
-    else if (s.terms.some((_, h) => h >= 2 && isHeldTerm(h))) s.termV[k] = sum / w - (link.offset ?? 0);
-  }
-
-  // --- Step 8: gates at α/(α + β) at the starting voltage ---
-  for (const gt of s.gateList) {
-    const { gate, o } = gt, V = s._gateVoltage(gt), a = gateRate(gate.alpha, V)[0], b = gateRate(gate.beta, V)[0];
-    u[o] = a + b > 0 ? a / (a + b) : 0;
-  }
-
-  // --- Step 9: floating reactive port without capacitance, by bisection ---
-  for (const k of s.floating) {
-    const t = s.terms[k], port = t.kind === 'port' ? ports[t.index] : null;
-    if (!port || port.reactions.length === 0 || port.capacitance) continue;
-    const src = sourceAt(t.drive.src, s.time), want = (V) => (t.drive.kind === 'I' ? src : (src - V) / t.drive.R);
-    const current = (V) => {
-      s.termV[k] = V;
-      let I = 0;
-      port.reactions.forEach((rx) => {
+  } };
+  chainReactions();
+  // 3a. φ̂ again where tier 3 set a charged level, by the bulk's neutrality, each face plane beside the
+  // box at its φ̂. (The fuzzer's cell, 1.x's steady test: two solid couples set A⁺ at both electrodes,
+  // and A⁺ + G³⁺ = AG⁴⁺ and AG⁴⁺ + 3e⁻ = A⁺ chain G³⁺ and AG⁴⁺ from it, in water at ε = 0 whose φ̂
+  // tier 2 left at 0, no level there known yet: A⁺ started at 2e11 mol/m³ against F⁻'s 469, and
+  // Newton's linear solve failed, 15 digits lost. Counted with the diffuse excess, the edge box put
+  // all of F⁻ in two edge nodes at φ̂ 51 against the bulk's 19.9, its plane left at 0.)
+  // Without { neutral }, the boxes tier 2 placed blind (no level in them known yet: the anchors' mean,
+  // a guess that knew nothing of the box) are revisited on the first start, the others only on the
+  // retry. A stack of Li cells' electrolytes sit blind at the anchors' 0 while tier 3 chains Li⁺ up
+  // ~130 RT a cell through the plates, and cell 2's Li⁺ started at e^126 of its c_ref: Newton stalled
+  // at the first electrolyte's φ row (2.0/dec6-fixes). A box tier 2 did place by neutrality, its
+  // levels known, keeps that start, which every converging cold solve was written against.
+  const recharged = new Set();
+  for (const st of stores) if (st.row >= 0 && st.row < n && st.charge !== 0 && reacted.has(st.row) && st.gauss >= 0) recharged.add(st.gauss);
+  if (recharged.size && (neutral || blind.size)) {
+    // (a face plane: a φ̂ slot whose box holds no species of its own, only its face's charge, which a
+    // metal's face holds as its electrons' excess, a store straddling the face: counted as the box's
+    // own, a metal face's planes stayed at tier 2's 0 while its electrolyte's φ̂ moved 28 RT, and
+    // Newton took 32 iterations where from φ̂ all at 0 it took 11, bench's echem 5: dec6-fixes)
+    const plane = (q) => q < n && L.kind[q] === 'phi' && !(chargeBox.get(q) ?? []).some((st) => st.row >= 0 && st.row < n && st.of === 'species' && !st.straddles);
+    for (let g = 0; g < n; g++) {
+      if (L.kind[g] !== 'phi' || !recharged.has(neutralBox.get(g) ?? g) || !(neutral || blind.has(g))) continue;
+      const box = chargeBox.get(neutralBox.get(g) ?? g) ?? [], bulk = box.filter((st) => !st.isotherm);
+      const f = (phi) => {
+        u[g] = phi;
         let q = 0;
-        for (const p of rx.part) if (p.side === 0) q += p.nu * z[p.i];
-        port.nodes.forEach((g, w) => (I += q * FARADAY * grid.vol[g] * s.portArea[t.index][w] * s._portRate(port, rx, g)));
-      });
-      for (let i = 0; i < n; i++) {
-        const link = port.species[i];
-        if (z[i] === 0 || (link.type !== 'conductance' && link.type !== 'exchange')) continue;
-        const kk = link.type === 'conductance' ? (link.G * s.VT) / (z[i] * z[i] * FARADAY) : link.k, gated = link.gates ?? [], q0 = 1 + n + port.surface.length;
-        port.nodes.forEach((g, w) => {
-          const b = s.blockOfNode[g], open = gated.length ? s._open(gated, (q) => u[b * M + q0 + q]) : 1;
-          I += z[i] * FARADAY * grid.vol[g] * port.fill[w] * kk * open * (s.portEta(port, i) - u[b * M + 1 + i]);
-        });
+        for (const st of bulk) q += st.charge * (st.row < 0 || isKnown(st.row) ? storeAmount(st) : (st.seed || 0));
+        return q;
+      };
+      const keep = u[g], phi = bisect(f, keep);
+      u[g] = Number.isFinite(phi) ? phi : keep;
+      for (const st of box) if (st.isotherm) for (const x of st.inputs) for (const q of x.form.slots) if (q !== g && plane(q)) { u[q] = u[g]; uLo[q] = 0; }
+    }
+  }
+
+  const closures = L.closures ?? [];
+  // 3b. a lattice's sites shared by species no level knows yet (a port's surface, features.js): each
+  // species' level from the seeds together, ζ_a = ln(c_a/(c_max − Σc)) + ln(c_max/c_ref,a), each store's
+  // amount its seed (one store alone can't say its level: its amount reads its partners' too)
+  {
+    const groups = new Map();
+    for (const st of stores) if (st.statistic && st.law.name === 'statistics' && st.params[2] === 3 && st.row >= 0 && st.row < n) {
+      if (!groups.has(st.statistic)) groups.set(st.statistic, []);
+      groups.get(st.statistic).push(st);
+    }
+    for (const group of groups.values()) {
+      const p = group[0].params, measure = p[0], cMax = p[4];
+      if (group.length !== p[3] || group.some((st) => known[st.row] || !(st.seed > 0))) continue;
+      const free = cMax - group.reduce((t, st) => t + st.seed / measure, 0);
+      if (!(free > 0)) continue;
+      for (const st of group) {
+        const a = st.params[1], zeta = Math.log(st.seed / measure / free) + Math.log(cMax / p[5 + a]);
+        const f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
+        if (j < 0) continue;
+        u[st.row] = 0;
+        const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
+        for (const m of D.stretches.lists[D.stretches.id[st.row]]) { u[m] = (zeta - rest) / f.weights[j]; uLo[m] = 0; known[m] = 1; }
       }
-      return I;
-    };
-    const V0 = s.termV[k];
-    let lo = V0 - 1, hi = V0 + 1;
-    while (current(lo) > want(lo) && lo > -1e3) lo -= 2 * (hi - lo);
-    while (current(hi) < want(hi) && hi < 1e3) hi += 2 * (hi - lo);
-    if (!(current(lo) <= want(lo) && current(hi) >= want(hi))) {
-      s.termV[k] = V0;
+    }
+  }
+
+  // 4. closed stretches: one flat level holding the seeds' total, which is the stretch's amount
+  const seeded = new Float64Array(D.stretches.lists.length).fill(NaN);
+  sites(model, u, uLo, Vhat, known, seeded, X, slope);
+  for (const [s, members] of D.stretches.lists.entries()) {
+    if (members.every((r) => known[r])) continue;
+    // (seeds: a sealed charged species the projection keeps node by node at its seeds starts at each
+    // node's own, as tier 3's chargedLevel does where a reaction would set it: flat at its seeds' total
+    // instead, a salt bridge's 1e-6 mol/m³ trace of K⁺ in 0.1 M HCl beside 3.5 M KCl started ~1,750
+    // mol/m³, 21 RT above its seed, and the projection's Newton walked down the exponential past its 24
+    // iterations; 1e-4 (17 RT) and 1e-2 ran: front-docs' cold agent)
+    if (seeds && members.every((m) => chargedSeed.has(m)) && members.every(chargedLevel)) {
+      for (const m of members) known[m] = 1;
+      seeded[s] = members.reduce((t, m) => t + chargedSeed.get(m).reduce((q, o) => q + o.seed, 0), 0);
       continue;
     }
-    for (let it = 0; it < 200 && hi - lo > 1e-12; it++) {
-      const m = 0.5 * (lo + hi);
-      if (current(m) < want(m)) lo = m;
-      else hi = m;
+    // (a diffuse layer's excess, an isotherm's store, is no inventory of its own: nearly 0 at the start)
+    const own = stores.filter((st) => st.row >= 0 && st.row < n && members.includes(st.row) && !st.isotherm);
+    // (a signed store, a floating conductor's face charge, seeds any finite amount: 0, uncharged)
+    const unseeded = own.find((st) => !(st.seed > 0 || (st.law.signed && Number.isFinite(st.seed))));
+    if ((unseeded || !own.length) && chain) continue; // (floatingVoltages: a withheld stretch with no store of its own, a collector's, says nothing) // (floatingVoltages reads what it can; the start proper refuses)
+    if (unseeded) {
+      const st = unseeded, i = /^amount@\d+:(\d+)$/.exec(st.id)?.[1], c0 = i === undefined ? 'c0' : `c0['${model.spec.species[i].name}']`;
+      throw new StartError(`${st.record}: ${st.id} is sealed in (nothing reaches its stretch), so its starting amount must be given (the region's ${c0})`);
     }
-    s.termV[k] = 0.5 * (lo + hi);
-  }
-  s.coldStart = true; // (until a solve or a step moves it: see equilibrateFaces)
-}
-
-/**
- * Steady-solve diffuse-layer warm-up: balances each one-sided diffuse layer's 1D Stern–Gouy–Chapman
- * relation q_d(s) = Q(s) at the cold start's bulk concentrations and electrode potentials, setting
- * its plane drop s and face displacement D before the first direct steady Newton step. Called from
- * src/steady.js AFTER captureLaws / referenceAmounts so conserved amounts and transient cold starts
- * keep uncharged double layers (s = 0, D = 0, Γ = 0).
- */
-export function initSteadyDiffuse(s) {
-  if (s.diffList.length === 0) return;
-  const { model, n, M, u, z, VT } = s;
-  const { interfaces } = model;
-  let moved = false;
-  for (const dl of s.diffList) {
-    const itf = interfaces[dl.f], law = itf.phi.type;
-    if (law !== 'capacitive' && law !== 'pinned') continue;
-    const [dlL, dlR] = s.diffAt[dl.f];
-    if (dlL >= 0 && dlR >= 0) continue; // two-sided diffuse face: keep s = 0
-    const bf = s.blockOfFace[dl.f], bL = bf - 1, bR = bf + 1;
-    let gap0, sg;
-    if (itf.conductor) {
-      const condSide = itf.conductor.side, im = itf.conductor.i;
-      const bm = condSide === 'left' ? bL : bR, bo = condSide === 'left' ? bR : bL;
-      sg = condSide === 'left' ? 1 : -1;
-      gap0 = u[bm * M + 1 + im] / z[im] - itf.zeroCharge / VT - u[bo * M];
-    } else {
-      sg = dl.side ? -1 : 1;
-      const dip = itf.dipole / VT;
-      gap0 = dl.side ? u[bL * M] - u[bR * M] + dip : u[bR * M] - u[bL * M] - dip;
-    }
-    if (!Number.isFinite(gap0)) continue;
-    const cSlice = s.c.subarray(dl.g * n, dl.g * n + n);
-    if (law === 'pinned') {
-      u[dl.o] = gap0;
-      diffuseLayer(cSlice, z, n, gap0, dl.units, dl.dl, dl.lat, null);
-      u[bf * M] = dl.side ? -(dl.dl.q + itf.sheetCharge) : dl.dl.q;
-      moved = true;
-      continue;
-    }
-    const kC = itf.phi.C * VT, sheet = dl.side ? itf.sheetCharge : 0;
-    const fVal = (sh) => {
-      diffuseLayer(cSlice, z, n, sh, dl.units, dl.dl, dl.lat, null);
-      return dl.dl.q + kC * (gap0 - sh) + sheet;
+    const total = own.reduce((t, st) => t + st.seed, 0);
+    seeded[s] = total;
+    const f = (eta) => {
+      for (const r of members) u[r] = eta;
+      let a = 0;
+      for (const st of own) a += storeAmount(st);
+      return total - a;
     };
-    let lo = Math.min(0, gap0) - 1, hi = Math.max(0, gap0) + 1;
-    while (fVal(lo) < 0 && lo > -1e4) lo -= 2 * (hi - lo);
-    while (fVal(hi) > 0 && hi < 1e4) hi += 2 * (hi - lo);
-    if (!(fVal(lo) >= 0 && fVal(hi) <= 0)) continue;
-    for (let it = 0; it < 60 && hi - lo > 1e-12 * Math.max(1, Math.abs(gap0)); it++) {
-      const m = 0.5 * (lo + hi);
-      if (fVal(m) > 0) lo = m;
-      else hi = m;
+    // total − amount(η) decreases in η; guess the first store's own inverse
+    f(0);
+    const first = own[0], rest = affine(first.inputs[0], u, uLo, Vhat, acc);
+    const level = bisect(f, first.law.inverse ? first.law.inverse(first.params, first.seed) - rest : 0);
+    if (!Number.isFinite(level) && chain) continue;
+    if (!Number.isFinite(level)) {
+      // (a sealed ion inside a statistics model whose composition reads its partners too: at the start's
+      // φ̂ no level of its own gives one, Debye–Hückel's HCl + KCl with K⁺ sealed, where a start carried
+      // in from the ideal solution solves: review-dec4a F4, which also found 'the amount of' twice here)
+      const modelled = own.some((st) => st.law.name === 'statistics') && [-20, 0, 20].every((e) => Number.isNaN(f(e)));
+      throw new StartError(`${own[0]?.record}: ${own[0]?.id} is sealed in, and no level of its stretch holds its starting amount${modelled ? ": its statistics model has no composition at any of its levels beside the others' at the start's φ̂ (its activity reads the model's every species). The device may still have a steady state: solve it with the model left out, then edit the model in and carry that state (const d = dev.edit({ 'materials/<material>/statistics': [...] }); d.solve({ from: d.carry(r) }))" : ''}`);
     }
-    const sh = 0.5 * (lo + hi);
-    u[dl.o] = sh;
-    u[bf * M] = sg * kC * (gap0 - sh);
-    moved = true;
+    for (const r of members) { u[r] = level; known[r] = 1; }
   }
-  if (moved) s.computeConcentrations();
-}
-
-/**
- * The t = 0⁺ state at the faces between strictly neutral regions, taken by the first time step
- * from a cold start (src/timeSteps.js) and not by a steady solve, which needs no t = 0⁺: there it
- * was the worse start, its face nodes moved while the rest of a region stayed (a stack whose
- * middle region started 2.2 V from its neighbour's level failed every steady solve, where the
- * cold start converged in one).
- */
-export function equilibrateFaces(s) {
-  const { model, n, M, u, z } = s;
-  const { regions, interfaces, materials } = model;
-  const grid = model.grid;
-  s.coldStart = false;
-  const { capA, capB } = heldCapacitance(s);
-  // Two strictly neutral regions meeting at a face whose links hold ions in equilibrium: where
-  // c0 leaves the two sides out of it (a different fixed charge or immobile ion on each, so
-  // c₊c₋ differs across it), the face reaches it at t = 0⁺, before anything diffuses, and a
-  // first step made to take that jump met an exactly singular pivot. Start there: the ions the
-  // face passes shared between its two nodes in equilibrium (μ̄ equal across it), each one's
-  // amount over the two nodes kept, everything else as c0 has it. The one unknown is the jump
-  // in φ̂ across it (a Donnan potential), set by neutrality on one side; the other's follows,
-  // the two nodes' charge summing to what it was, zero.
-  for (let f = 0; f < interfaces.length; f++) {
-    const itf = interfaces[f], gL = grid.regionEnd[f], gR = grid.regionStart[f + 1];
-    const mL = gradedAt(materials[regions[f].material], regions[f], grid.x[gL]), mR = gradedAt(materials[regions[f + 1].material], regions[f + 1], grid.x[gR]);
-    const strict = (m) => m.epsr === 0 && !m.conductor && !m.phiFree && m.ideal;
-    if (itf.phi.type !== 'neutral' || !strict(mL) || !strict(mR)) continue;
-    const bL = s.blockOfNode[gL] * M, bR = s.blockOfNode[gR] * M;
-    const pass = [];
-    for (let i = 0; i < n; i++) if (itf.links[i].type === 'equilibrium' && mL.present[i] && mR.present[i]) pass.push(i);
-    if (!pass.some((i) => z[i] !== 0)) continue;
-    const RT = model.RT, vL = grid.vol[gL], vR = grid.vol[gR];
-    const conc = (m, b, i) => m.cRef[i] * Math.exp(u[b + 1 + i] - m.mu0[i] / RT - z[i] * u[b]);
-    const amount = pass.map((i) => vL * conc(mL, bL, i) + vR * conc(mR, bR, i));
-    let qOther = (fixedAt(regions[f], grid.x[gL]) + floatSigma(s, gL)) / FARADAY; // (the left node's charge from all it doesn't share)
-    for (let i = 0; i < n; i++) if (mL.present[i] && !pass.includes(i) && z[i] !== 0) qOther += z[i] * conc(mL, bL, i);
-    // A held gate on either node: its charge is part of that node's neutrality, ρ + aσ = 0. The
-    // ions' total over the two nodes is kept, so the gates' is too: vL·aC_L·φ̂_L + vR·aC_R·φ̂_R
-    // stays as it was, φ̂_L moving with the jump where the right node is gated, and with the left
-    // node neutral the right one is. (The ions alone balanced, a gated left node gave up its
-    // gate's counter-ions to the ungated right one, and the first step lost them; Neon's review, 1.1.)
-    const aL = capA[gL], aR = capA[gR], S = vL * aL + vR * aR, phiL0 = u[bL], D0 = u[bR] - u[bL];
-    const phiLAt = (D) => (S > 0 ? phiL0 - ((vR * aR) / S) * (D - D0) : phiL0); // (falls as D rises)
-    const gateL = (D) => (capB[gL] - aL * s.VT * phiLAt(D)) / FARADAY; // (aσ/F at the left node: rises with D)
-    // At a jump D = φ̂_R − φ̂_L: c_L/c_R = K = (cRef_L/cRef_R)·exp((μ°_R − μ°_L)/RT + z D), the
-    // amount fixing both; in logs, ln c = ln amount − ln(v_L + v_R/K) and so on, so that a K
-    // beyond a double's range (a divalent ion as the bracket widens) gives c → 0, not ∞·0 = NaN,
-    // which had ended the search and left the face as c0 had it (Neon's review, 1.4).
-    const lae = (a, b) => Math.max(a, b) + Math.log1p(Math.exp(-Math.abs(a - b))); // ln(e^a + e^b)
-    const lnSplit = (D) =>
-      pass.map((i, j) => {
-        const lnK = Math.log(mL.cRef[i] / mR.cRef[i]) + (mR.mu0[i] - mL.mu0[i]) / RT + z[i] * D, lnA = Math.log(amount[j]);
-        return [lnA - lae(Math.log(vL), Math.log(vR) - lnK), lnA - lae(Math.log(vL) + lnK, Math.log(vR))];
-      });
-    const split = (D) => lnSplit(D).map(([a, b]) => [Math.exp(a), Math.exp(b)]);
-    const qL = (D) => split(D).reduce((q, [cL], j) => q + z[pass[j]] * cL, qOther + gateL(D)); // (increasing in D)
-    let lo = D0 - 1, hi = D0 + 1;
-    while (qL(lo) > 0 && lo > D0 - 1e3) lo -= 2 * (hi - lo);
-    while (qL(hi) < 0 && hi < D0 + 1e3) hi += 2 * (hi - lo);
-    if (!(qL(lo) <= 0 && qL(hi) >= 0)) continue; // (nothing the face shares can balance it: leave c0)
-    for (let it = 0; it < 200 && hi - lo > 1e-13 * Math.max(1, Math.abs(D0)); it++) {
-      const m = 0.5 * (lo + hi);
-      if (qL(m) < 0) lo = m;
-      else hi = m;
-    }
-    const D = 0.5 * (lo + hi), cs = lnSplit(D); // (ln c_L, ln c_R)
-    const keep = Float64Array.from({ length: n }, (_, i) => (mR.present[i] ? conc(mR, bR, i) : 0)); // (the right node's, before φ̂ moves)
-    const phiR0 = u[bR];
-    const dL = phiLAt(D) - phiL0; // (the left node's φ̂, moved where a gate on the right asks it: what it doesn't share kept)
-    u[bL] += dL;
-    for (let i = 0; i < n; i++) if (mL.present[i] && !pass.includes(i)) u[bL + 1 + i] += z[i] * dL;
-    u[bR] = u[bL] + D;
-    for (let i = 0; i < n; i++) if (mR.present[i] && !pass.includes(i)) u[bR + 1 + i] = Math.log(keep[i] / mR.cRef[i]) + mR.mu0[i] / RT + z[i] * u[bR];
-    pass.forEach((i, j) => {
-      if (!(amount[j] > 0)) return; // (nothing of it at either node: its levels as they were)
-      u[bL + 1 + i] = cs[j][0] - Math.log(mL.cRef[i]) + mL.mu0[i] / RT + z[i] * u[bL];
-      u[bR + 1 + i] = cs[j][1] - Math.log(mR.cRef[i]) + mR.mu0[i] / RT + z[i] * u[bR];
-    });
-    // A floating gate over either node keeps the charge it started with (none: it passes no
-    // current, at t = 0⁺ as after): its voltage moves with the φ̂ the face moved under it, and the
-    // rest of its window's φ̂ with it, concentrations kept, so its σ is as it was at every node and
-    // each stays neutral. (Left where it was, a floating gate over a Donnan face's right side took
-    // the jump as a charge its node's ions didn't balance: the first step drove 1.6 MA/m² through
-    // the bath, and an advance() from the start failed at t = 0; Neon's third review, R3 1.7.)
-    followFloating(s, gL, dL);
-    followFloating(s, gR, u[bR] - phiR0);
+  // (floatingVoltages: and once more after the inventories, so a withheld stretch a reaction joins to a
+  // sealed one takes its level at zero affinity with that inventory: an insertion host's collector held
+  // at I = 0, its e⁻ joined by Li⁺ + e⁻ = Li to the Li its c0 holds, read nothing in the pass, started at
+  // the port's 0 V, and the proper start chained Li from there, the host full (θ ≈ 1, its c0's 3%: the
+  // law's residual cMax·L·(1 − x0) = 0.0388 mol/m²), and Newton stalled: dec5-fixes)
+  if (chain) {
+    chainReactions();
+    return { u, uLo, known, reacted };
   }
-  s.computeConcentrations();
-  neutralStart(s);
-}
-
-// Every strictly neutral node onto its Gauss row (src/neutral.js) where the start left one off
-// beside a capacitor, at t = 0⁺ (solveNeutral). c0 is the initial condition and the capacitors
-// start uncharged: a box a port's or a contact's capacitance holds charge in keeps its c0 and its
-// φ̂ jumps until it's neutral, a floating capacitor keeping the charge it started with by its
-// voltage. A box beside a capacitive face holds what a sheet charge there puts on it at t = 0⁺ (a
-// double layer charges later): its φ̂ at its levels, each closed stretch's amount held at what the
-// start gave it. (Left off, the first step charged a sheet's edge boxes, 1.6e-2 C/m², through the
-// box beside them. φ̂ held where every ion was closed, a sealed cell between plates at 0 and 1 V
-// couldn't be neutral, the start was put back as it was, and its first 1 ns step's currents summed
-// to −2e8 A/m², the right plate settling with the wrong sign, unwarned; a floating port over a held
-// one without c0 wasn't seen at all; Neon's fourth review, R4 1.6.) An interior box whose own c0
-// can't be neutral is the start's to refuse, and says so at the first step.
-// Whether node g's box holds a capacitive face's or contact's displacement.
-function boundaryCapacitive(s, g) {
-  const grid = s.model.grid, r = grid.nodeRegion[g], itfs = s.model.interfaces;
-  if (g === grid.regionEnd[r] && r < itfs.length && itfs[r].phi.type === 'capacitive') return true;
-  if (g === grid.regionStart[r] && r > 0 && itfs[r - 1].phi.type === 'capacitive') return true;
-  const side = g === 0 ? 'left' : g === s.nNodes - 1 ? 'right' : null;
-  return !!side && s.model.contacts[side].phi.type === 'capacitive';
-}
-
-function neutralStart(s) {
-  const all = strictlyNeutralNodes(s);
-  if (all.length === 0) return;
-  const rows = gaussRows(s, all);
-  // (a port's or a contact's capacitance in the box: it jumps; beside a face: by its levels)
-  const end = (g) => (g === 0 ? 'left' : g === s.nNodes - 1 ? 'right' : null);
-  const held = (g) => (s.qgSlope[g] ?? 0) > 0 || (!!end(g) && s.model.contacts[end(g)].phi.type === 'capacitive');
-  const nodes = all.filter((nd) => !nd.bulk && (held(nd.g) || boundaryCapacitive(s, nd.g)));
-  // (only where one is off past the start's own round-off: its solves leave 1e-12 of the gross)
-  if (!nodes.some((nd) => Math.abs(rows[all.indexOf(nd)].G) > 1e-10 * rows[all.indexOf(nd)].scale)) return;
-  for (const nd of nodes) nd.mode = held(nd.g) ? 'jump' : 'level';
-  const closed = s.stretches.flatMap((st) => (st.connected || st.reactive ? [] : [{ st, want: s.amount(st) }])).filter((t) => t.want > 0);
-  const neutralAt = new Uint8Array(s.nNodes);
-  for (const nd of nodes) neutralAt[nd.g] = 1;
-  s._assembleBookkeeping(Infinity);
-  const floating = [];
-  for (const k of s.floating) {
-    if (k >= 2) {
-      const p = s.model.ports[k - 2];
-      if (p.capacitance && p.nodes.some((g) => neutralAt[g] && s._portHolds(g))) floating.push({ k, want: s.portQ[k - 2] });
-    } else if (neutralAt[k === 0 ? 0 : s.nNodes - 1] && s.model.contacts[k === 0 ? 'left' : 'right'].phi.type === 'capacitive') floating.push({ k, want: k === 0 ? s.contactD.left : -s.contactD.right });
+  // 5. states (a gate's fraction): its modulating channel's zero at the levels above, r(lo)/(r(lo) −
+  // r(hi)) (exact where the rate is affine in the state, a gate's α(1 − x) − βx), within its bounds
+  for (const c of channels) {
+    if (c.secondLaw !== 'modulating' || c.rows.length !== 1) continue;
+    const s = c.rows[0], [lo, hi] = c.bounds;
+    const rate = (v) => {
+      u[s] = v;
+      for (let k = 0; k < c.inputs.length; k++) X[k] = affine(c.inputs[k], u, uLo, Vhat, acc);
+      return c.nu[0] * c.law.value(c.params, X.subarray(0, c.inputs.length), slope);
+    };
+    const rLo = rate(lo), rHi = rate(hi);
+    u[s] = rLo - rHi > 0 ? Math.min(hi, Math.max(lo, lo + ((hi - lo) * rLo) / (rLo - rHi))) : 0.5 * (lo + hi);
+    known[s] = 1;
   }
-  // The sheet's counter-charge belongs at the face. Shifting a closed level outside these boxes
-  // changed A⁻ alone throughout the neutral interior by 0.017 mol/m³ (the membrane combos'
-  // case 34, neutralG; Astra, 25 Nov).
-  solveNeutral(s, nodes, { closed, floating, closedAtNodes: true });
-}
-
-// The charge per volume a floating capacitive port puts at node g, Σ aσ (C/m³), where it holds
-// one (see _portHolds).
-function floatSigma(s, g) {
-  const { model, M } = s;
-  let q = 0;
-  for (const [k, w] of s.qgTerms[g]) {
-    const port = model.ports[k - 2];
-    if (!s.floating.includes(k) || !s._portHolds(g)) continue;
-    q += s.portArea[k - 2][w] * port.capacitance.C * (s.termV[k] - port.capacitance.zeroCharge - s.VT * s.u[s.blockOfNode[g] * M]);
+  // 6. a mixture's closures: the free species' amount its closure leaves, Σ w·n + Σ w·u + constant = 0
+  for (const cl of closures) {
+    if (cl.free < 0) continue; // (a relation: tier 7)
+    const own = cl.stores.find(({ store }) => store.row === cl.free);
+    let rest = cl.constant;
+    for (const { store, w } of cl.stores) if (store !== own.store) rest += w * storeAmount(store);
+    for (const [t, w] of cl.terms) rest += w * (u[t] + uLo[t]);
+    const amount = -rest / own.w, st = own.store, f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
+    if (!(amount > 0)) throw new StartError(`${st.record}: the other species at node ${L.node[st.row]} fill its closure's volume (${st.id}'s amount there would be ${amount.toPrecision(3)}): a starting composition the closure can't hold`);
+    u[st.row] = 0;
+    const others = affine(st.inputs[0], u, uLo, Vhat, acc);
+    u[st.row] = (st.law.inverse(st.params, amount) - others) / f.weights[j];
+    uLo[st.row] = 0;
   }
-  return q;
-}
-
-// Each floating capacitive port over node g, whose φ̂ moved by d: its voltage moved by V_T d, and
-// φ̂ at the rest of its window too, each η_i by z_i d (its concentrations kept), so that its σ is
-// as it was everywhere.
-function followFloating(s, g, d) {
-  if (d === 0) return;
-  const { model, M, n, z, u } = s;
-  for (const [k] of s.qgTerms[g]) {
-    if (!s.floating.includes(k) || !s._portHolds(g)) continue;
-    s.termV[k] += s.VT * d;
-    for (const h of model.ports[k - 2].nodes) {
-      if (h === g || !s._portHolds(h)) continue;
-      const b = s.blockOfNode[h] * M;
-      u[b] += d;
-      for (let i = 0; i < n; i++) u[b + 1 + i] += z[i] * d;
+  // 7. a liquid's closure's pressure (layout's relations, features.js mixturePlan): each reservoir's λ̃
+  // by its closure (its levels held, Σ w·n(λ̃) + constant = 0, decreasing in λ̃: bisection), then the
+  // region's p̃ by its first reservoir's relation (0 with no reservoir: the projection pins it there,
+  // step-start.js, and Newton finds it), then each other node's λ̃ by its relation, v̄_max·Σn + vol·λ̃ =
+  // vol·p̃, every unheld level of that node moved by its share (v̄/v̄_max)·λ̃ so its store keeps its amount
+  {
+    const atReservoir = relations.filter((cl) => !cl.terms.length);
+    const own = (cl) => cl.terms.find(([t]) => t === cl.slot)?.[1];
+    const total = (cl) => { let a = cl.constant; for (const { store, w } of cl.stores) a += w * storeAmount(store); for (const [t, w] of cl.terms) if (t !== cl.slot) a += w * (u[t] + uLo[t]); return a; };
+    for (const cl of atReservoir) reservoirLambda(cl);
+    const isGlobal = (cl) => L.block[cl.slot] < 0;
+    for (const cl of relations) if (cl.terms.length && isGlobal(cl)) { u[cl.slot] = 0; uLo[cl.slot] = 0; u[cl.slot] = -total(cl) / own(cl); }
+    for (const cl of relations) {
+      if (!cl.terms.length || isGlobal(cl)) continue;
+      // (its node's every unheld level moved with it, so each store keeps the amount the tiers above gave it)
+      const before = u[cl.slot] + uLo[cl.slot];
+      const lam = -total(cl) / own(cl), shift = lam - before; // (the amounts as they are; its own term apart)
+      uLo[cl.slot] = 0;
+      u[cl.slot] = lam;
+      const node = L.node[cl.slot];
+      for (const store of stores) {
+        if (store.box !== node || !store.inputs[0]) continue;
+        const fm = store.inputs[0].form, j = Array.from(fm.slots).indexOf(cl.slot), e = Array.from(fm.slots).indexOf(store.row);
+        if (j < 0 || e < 0 || !(store.row < n)) continue;
+        u[store.row] -= (fm.weights[j] * shift) / fm.weights[e];
+      }
     }
   }
-}
-
-// A held port's capacitance through its window, per node: capA = aC (F/m³) and capB = aC (V −
-// zeroCharge), so that aσ = capB − capA V_T φ̂. Not at an end box whose φ its contact sets, as
-// _portCapacitance has it, nor a floating port's (its V is the start's to find).
-function heldCapacitance(s) {
-  const { model } = s, grid = model.grid;
-  const capA = new Float64Array(grid.nNodes), capB = new Float64Array(grid.nNodes);
-  model.ports.forEach((port, k) => {
-    if (!port.capacitance || s.floating.includes(2 + k)) return;
-    port.nodes.forEach((g, w) => {
-      if (!s._portHolds(g)) return; // (the boxes _portCapacitance puts its charge in: one predicate)
-      const aC = s.portArea[k][w] * port.capacitance.C;
-      capA[g] += aC;
-      capB[g] += aC * (s.termV[2 + k] - port.capacitance.zeroCharge);
-    });
-  });
-  return { capA, capB };
-}
-
-// A non-ideal material's composition at φ̂ = ph: level-fixed species (mode 1) at their η,
-// amount-fixed ones (mode 2) at cFix. Fills ζ and c for every present species.
-function materialAt(s, mat, background, eta, mode, cFix, ph, zeta, cc) {
-  const { n, z } = s;
-  const RT = s.model.RT;
-  for (let i = 0; i < n; i++) {
-    if (!mat.present[i]) continue;
-    zeta[i] = mode[i] === 2 ? Math.log(cFix[i] / mat.cRef[i]) : eta[i] - mat.mu0[i] / RT - z[i] * ph;
-    if (mat.modelOf[i] < 0) cc[i] = mode[i] === 2 ? cFix[i] : mat.cRef[i] * Math.exp(Math.min(700, zeta[i]));
-  }
-  for (const md of mat.models) {
-    const w = s._work(md), idx = md.idx, k = idx.length;
-    for (let a = 0; a < k; a++) {
-      w.z[a] = zeta[idx[a]];
-      w.fixed[a] = mode[idx[a]] === 2 ? 1 : 0;
-      w.t[a] = cFix[idx[a]];
-    }
-    md.invert(w.z, w.fixed, w.t, background);
-    md.evaluate(w.z, w.c, w.K, background);
-    for (let a = 0; a < k; a++) {
-      zeta[idx[a]] = w.z[a];
-      cc[idx[a]] = w.c[a];
+  // a start beyond a double's range is a device the slice can't represent: say which store
+  for (const st of stores) {
+    const a = storeAmount(st);
+    if (!Number.isFinite(a)) {
+      const level = st.inputs[0] ? affine(st.inputs[0], u, uLo, Vhat, acc) : NaN;
+      // (Debye–Hückel past its fold: no composition on its dilute branch at that level, statistics.js)
+      if (st.law.name === 'statistics' && st.params[2] === 5) {
+        // (said of the start, not the device: near the fold the window of φ̂ holding a composition narrows
+        // under the start's scan, ±0.0027 RT at 0.9 of HCl's fold, where a start carried in from the ideal
+        // solution solves: review-dec4a F4)
+        throw new StartError(`${st.record}: ${st.id} has no composition at ζ = ${level.toPrecision(4)} on Debye–Hückel's dilute branch at the cold start's levels: past its fold there (the activity coefficients' convexity limit, where ∂c/∂ζ diverges; statistics.js). Either the device's own levels are past it (a smaller ionic strength, or a larger distance of closest approach a), or only the start's guess is: near the fold the window of φ̂ that holds a composition narrows below the start's scan. A start carried in from the ideal solution reaches it there: solve with the model left out, then edit it in and carry that state (const d = dev.edit({ 'materials/<material>/statistics': [...] }); d.solve({ from: d.carry(r) }))`);
+      }
+      throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`);
     }
   }
+  return { u, uLo, seeded, guessed: [...guessed], seedable: [...seedable], unseedable: [...unseedable], mixable, recharged: recharged.size };
 }

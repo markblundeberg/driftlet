@@ -1,592 +1,363 @@
+// Non-ideal statistics (Wave 2C, first step; src/statistics.js, src/fermi.js): each model's c(ζ)
+// and K = ∂c/∂ζ, its stores and Scharfetter–Gummel in μ̄, against closed forms and an independent
+// reference; beside each equilibrium a rate (a slab's slowest mode, π²D_chem/4L²).
+//
+// Closed forms, each with its boundary conditions and range, stated before testing:
+// - 𝓕_{1/2}, 𝓕_{−1/2} = −Li_{3/2}(−e^x), −Li_{1/2}(−e^x): mpmath at 40 digits (fixtures/fermi.py),
+//   x from −40 to 60.
+// - An n⁺/n junction at equilibrium (ε = 11.7, both carriers held at V = 0 by 'bulk' contacts,
+//   full ionisation, neutral bulks with holes negligible, n = N_D): μ̄ flat, and
+//   V_bi = V_T·[𝓕_{1/2}⁻¹(N_D1/N_c) − 𝓕_{1/2}⁻¹(N_D2/N_c)] (V_T·ln(N_D1/N_D2) under Boltzmann), for
+//   N_D1 from 0.1 to 20 N_c.
+// - A slab of one neutral species, held at its level at x = 0 and blocked at x = L, uniform at
+//   rest: its slowest mode −π²D_chem/(4L²), D_chem = D·c·∂ζ/∂c (lattice gas D/(1 − x), Fermi–Dirac
+//   D·𝓕_{1/2}/𝓕_{−1/2}, Redlich–Kister D·(1 + x(1 − x)g′/RT)/(1 − x)); on 100 cells, its grid error
+//   (πh/2L)²/12 ≈ 2e-5.
+// - Debye–Hückel (one a for every ion): ln γ_i = −z_i²ℓ_Bκ/(2(1 + κa)), κ² = F²Σz²c/(εRT); a 1:1
+//   salt under the limiting law (a = 0) folds at κ = 4/ℓ_B, ζ_fold = ln(8/(Qℓ_B²c_ref)) − 2, Q =
+//   F²/(εRT); its salt diffuses at D_amb·(1 + ∂ln γ±/∂ln c), D_amb = 2D₊D₋/(D₊ + D₋).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AVOGADRO, Device, DeviceError, EPS0, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
-import { fermiHalf, fermiMinusHalf } from '../src/fermi.js';
 import { readFileSync } from 'node:fs';
-import { aqueous, bath as kitBath, build, layer } from '../src/kit.js';
+import { compile, SliceError } from '../src/compile.js';
+import { solve } from '../src/steady.js';
+import { stability } from '../src/stability.js';
+import { solution } from '../src/readout.js';
+import { fermiHalf, fermiMinusHalf, fermiHalfInverse } from '../src/fermi.js';
+import { evaluate, rkConvex, statStore, sgStat, dhMargin, KIND } from '../src/statistics.js';
+import { sg } from '../src/constitutive.js';
+import * as dual from '../src/dual.js';
+import * as P from '../src/probe.js';
+import { FARADAY as F, GAS_CONSTANT, EPS0, AVOGADRO } from '../src/constants.js';
+import { semiconductor, SEMICONDUCTORS } from '../src/data.js';
 
-const RT = GAS_CONSTANT * 298.15;
-const VT = RT / FARADAY;
+const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
+const none = (v, what) => assert.ok(v.length === 0, `${what}: ${v.length} findings, e.g. ${JSON.stringify(v.slice(0, 3))}`);
+const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / F;
 
-// Independent Fermi–Dirac integrals 𝓕_j (normalised to e^x as x → −∞), by the trapezoid rule
-// in u = √t, where the integrand is smooth and even.
-const GAMMA = { 0.5: Math.sqrt(Math.PI) / 2, 1.5: (3 * Math.sqrt(Math.PI)) / 4, '-0.5': Math.sqrt(Math.PI) };
-function fermi(j, x) {
-  const h = 0.01, umax = Math.sqrt(Math.max(x, 0) + 45);
-  const f = (u) => {
-    const p = 2 * u ** (2 * j + 1), e = u * u - x;
-    return e > 0 ? (p * Math.exp(-e)) / (1 + Math.exp(-e)) : p / (1 + Math.exp(e));
-  };
-  let s = f(0) / 2;
-  for (let k = 1; k * h <= umax; k++) s += f(k * h);
-  return (s * h) / GAMMA[j];
-}
-
-const throwsDevice = (def, pattern) =>
-  assert.throws(() => new Device(def), (e) => e instanceof DeviceError && pattern.test(e.message), String(pattern));
-
-test('Fermi–Dirac integrals 𝓕_{1/2} and 𝓕_{−1/2} to 1e-13 across every branch', () => {
-  let worst = 0;
-  for (let x = -40; x <= 90; x += 0.173) {
-    worst = Math.max(worst, Math.abs(fermiHalf(x) / fermi(0.5, x) - 1), Math.abs(fermiMinusHalf(x) / fermi(-0.5, x) - 1));
-  }
-  assert.ok(worst < 1e-13, `worst relative error ${worst}`);
-});
-
-// Degenerately doped silicon with Fermi–Dirac electrons and holes.
-const Nc = units.perCm3(2.8e19), Nv = units.perCm3(1.04e19), Eg = units.eV(1.12);
-const ohmic = (V) => ({ V, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' });
-const silicon = (ND, left) => ({
-  species: [
-    { name: 'e-', z: -1 },
-    { name: 'h+', z: 1 },
-  ],
-  materials: {
-    Si: {
-      epsr: 11.7,
-      species: { 'e-': { D: 36e-4, mu0: 0, cRef: Nc }, 'h+': { D: 12e-4, mu0: Eg, cRef: Nv } },
-      statistics: [{ type: 'fermi-dirac', species: ['e-', 'h+'] }],
-    },
-  },
-  regions: [{ material: 'Si', length: 200e-9, fixedCharge: ND * FARADAY }],
-  contacts: { left, right: ohmic(0) },
-  grid: { hmin: 0.01e-9, hmax: 2e-9, ratio: 1.06 },
-});
-
-test('Fermi–Dirac: degenerate bulk n = N_c 𝓕_{1/2}(ζ), neutral, with flat μ̄', () => {
-  const ND = units.perCm3(1e20);
-  const sol = new Device(silicon(ND, ohmic(0))).solve();
-  assert.ok(sol.converged);
-  const m = sol.x.length >> 1;
-  const zeta = (sol.mu['e-'][m] + FARADAY * sol.phi[m]) / RT; // (μ̄ − μ° − zFφ)/RT, z = −1
-  assert.ok(zeta > 2, `degenerate (ζ = ${zeta})`);
-  assert.ok(Math.abs(sol.c['e-'][m] / (Nc * fermi(0.5, zeta)) - 1) < 1e-12);
-  // Two-dimensional density of states: 𝓕₀(ζ) = ln(1 + e^ζ).
-  const bar = neutralBar([{ type: 'fermi-dirac', species: ['X'], order: 0 }], 1.3, 1.3, 10).solve();
-  assert.ok(Math.abs(bar.c.X[4] / (1000 * Math.log1p(Math.exp(1.3))) - 1) < 1e-14);
-  assert.ok(Math.abs((sol.c['e-'][m] - sol.c['h+'][m]) / ND - 1) < 1e-12);
-  const mu = sol.mu['e-'];
-  assert.ok((Math.max(...mu) - Math.min(...mu)) / RT < 1e-12);
-});
-
-test('Fermi–Dirac: accumulation-layer charge from Gauss with 𝓕_{3/2} (degenerate surface)', () => {
-  // Electrons in equilibrium with a metal whose pinned φ sets the surface ζ_s = −zeroCharge/V_T.
-  const ND = units.perCm3(1e18);
-  for (const zeroCharge of [-0.1, -0.25]) {
-    const left = { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'pinned', zeroCharge };
-    const dev = new Device(silicon(ND, left));
-    const sol = dev.solve();
-    assert.ok(sol.converged);
-    const m = sol.x.length >> 1;
-    let Q = 0;
-    for (let k = 0; k < sol.x.length; k++) Q += dev.grid.vol[k] * FARADAY * (ND - sol.c['e-'][k] + sol.c['h+'][k]);
-    const zb = (sol.mu['e-'][m] + FARADAY * sol.phi[m]) / RT;
-    const zpb = (sol.mu['h+'][m] - Eg - FARADAY * sol.phi[m]) / RT;
-    const psi = (sol.phi[0] - sol.phi[m]) / VT;
-    assert.ok(Math.abs(zb + psi + zeroCharge / VT) < 1e-9, 'surface ζ');
-    // ½ ε E_s² = −∫ρ dφ from bulk to surface: n and p integrate to N 𝓕_{3/2}.
-    const I = ND * psi - Nc * (fermi(1.5, zb + psi) - fermi(1.5, zb)) - Nv * (fermi(1.5, zpb - psi) - fermi(1.5, zpb));
-    const want = -Math.sign(psi) * Math.sqrt(2 * 11.7 * EPS0 * RT * Math.abs(I));
-    assert.ok(Math.abs(Q / want - 1) < 1e-3, `zeroCharge ${zeroCharge}: ${Q} vs ${want}`);
+test('𝓕_{1/2} and 𝓕_{−1/2} against mpmath\'s polylog (fixtures/fermi.py) from −40 to 60, and the inverse through them', () => {
+  for (const l of readFileSync(new URL('./fixtures/fermi.ndjson', import.meta.url), 'utf8').trim().split('\n').map(JSON.parse)) {
+    assert.ok(l.routes < 1e-20, `x ${l.x}: the fixture's two routes agree`);
+    const a = Number(l.F12), b = Number(l.Fm12);
+    assert.ok(Math.abs(fermiHalf(l.x) / a - 1) < 2e-14, `𝓕_{1/2}(${l.x}): ${fermiHalf(l.x)} vs ${a}`);
+    assert.ok(Math.abs(fermiMinusHalf(l.x) / b - 1) < 2e-14, `𝓕_{−1/2}(${l.x}): ${fermiMinusHalf(l.x)} vs ${b}`);
+    assert.ok(Math.abs(fermiHalfInverse(a) - l.x) <= 2e-14 * Math.max(1, Math.abs(l.x)), `𝓕⁻¹ at ${l.x}: ${fermiHalfInverse(a)}`);
   }
 });
 
-// A 1:1 electrolyte on a lattice of c_max sites shared by both ions (Bikerman).
-const salt = [
-  { name: 'Na+', z: 1, cRef: 1000 },
-  { name: 'Cl-', z: -1, cRef: 1000 },
-];
-const brine = (statistics, epsr = 78.5) => ({
-  epsr,
-  species: { 'Na+': { D: 1.33e-9, mu0: -261.9e3 }, 'Cl-': { D: 2.03e-9, mu0: -131.2e3 } },
-  statistics,
-});
-const bath = (c) => ({ bath: { c: { 'Na+': c, 'Cl-': c }, reference: 'Cl-' } });
-
-const crowded = (statistics, c0, lam) => new Device(crowdedDef(statistics, c0, lam));
-function crowdedDef(statistics, c0, lam) {
-  return {
-    species: salt,
-    materials: { water: brine(statistics) },
-    regions: [{ material: 'water', length: 40 * lam }],
-    contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0 }, right: { V: 0, ...bath(c0) } },
-    grid: { hmin: lam / 400, hmax: lam / 4, ratio: 1.05 },
-  };
-}
-
-test('lattice gas: the Kilic–Bazant–Ajdari crowded double layer, charge ∝ √ψ at large ψ', () => {
-  const c0 = 100, nu = 0.1, cMax = (2 * c0) / nu;
-  const lam = Math.sqrt((78.5 * EPS0 * RT) / (2 * FARADAY * FARADAY * c0));
-  const dev = crowded([{ type: 'lattice', species: ['Na+', 'Cl-'], cMax }], c0, lam);
-  const phiBulk = dev.solve().phi.at(-1);
-  for (const psiWant of [2, 10, 40, -20]) {
-    // A blocking electrode pinned at φ_edge = V − zeroCharge, ψ thermal units above the bulk.
-    dev.set({ contacts: { left: { V: phiBulk + psiWant * VT } } });
-    const sol = dev.solve();
-    assert.ok(sol.converged);
-    let Q = 0;
-    for (let k = 0; k < sol.x.length; k++) Q += dev.grid.vol[k] * FARADAY * (sol.c['Na+'][k] - sol.c['Cl-'][k]);
-    const psi = (sol.phi[0] - sol.phi.at(-1)) / VT;
-    assert.ok(Math.abs(psi - psiWant) < 1e-9);
-    const want = -Math.sign(psi) * 2 * FARADAY * c0 * lam * Math.sqrt((2 / nu) * Math.log(1 + 2 * nu * Math.sinh(psi / 2) ** 2));
-    assert.ok(Math.abs(Q / want - 1) < 5e-4, `ψ = ${psi}: ${Q} vs ${want}`);
-    assert.ok(Math.max(...sol.c['Na+'], ...sol.c['Cl-']) <= cMax, 'never beyond the site density');
-    assert.ok(Math.abs(sol.c['Na+'].at(-1) / c0 - 1) < 1e-12, 'bath composition reproduced');
-  }
-});
-
-test('custom statistics: a user function reproduces the built-in lattice gas', () => {
-  const c0 = 100, cMax = 2000;
-  const lam = Math.sqrt((78.5 * EPS0 * RT) / (2 * FARADAY * FARADAY * c0));
-  const lattice = (zeta) => {
-    const w = zeta.map((z) => (1000 / cMax) * Math.exp(z));
-    const S = 1 + w[0] + w[1];
-    const c = w.map((wi) => (cMax * wi) / S);
-    return { c, dcdzeta: c.map((ca, a) => c.map((cb, b) => (a === b ? ca : 0) - (ca * cb) / cMax)) };
-  };
-  const a = crowded([{ type: 'lattice', species: ['Na+', 'Cl-'], cMax }], c0, lam);
-  const b = crowded([{ type: 'custom', species: ['Na+', 'Cl-'], evaluate: lattice }], c0, lam);
-  for (const V of [-1.2, -1.5]) {
-    a.set({ contacts: { left: { V } } });
-    b.set({ contacts: { left: { V } } });
-    const sa = a.solve(), sb = b.solve();
-    assert.ok(sb.converged);
-    assert.ok(Math.abs(sb.contacts.left.D / sa.contacts.left.D - 1) < 1e-10);
-  }
-  const bad = crowdedDef([{ type: 'custom', species: ['Na+', 'Cl-'], evaluate: () => ({ c: [1, 1], dcdzeta: [[1, 0.5], [0, 1]] }) }], c0, lam);
-  throwsDevice(bad, /must be symmetric/);
-  bad.materials.water.statistics[0].evaluate = () => ({ c: [1, 1], dcdzeta: [[1, 2], [2, 1]] });
-  throwsDevice(bad, /positive definite/);
-});
-
-test('lattice gas: a floating island conserves its amounts exactly through a gate sweep', () => {
-  const gate = (V) => ({ V, phi: { type: 'capacitive', C: 0.3 }, zeroCharge: 0 });
-  const dev = new Device({
-    species: salt,
-    materials: { water: brine([{ type: 'lattice', species: ['Na+', 'Cl-'], cMax: 400 }]) },
-    regions: [{ material: 'water', length: 100e-9, c0: { 'Na+': 100, 'Cl-': 100 } }],
-    contacts: { left: gate(0), right: gate(0) },
-    grid: { hmin: 0.02e-9, hmax: 2e-9, ratio: 1.1 },
-  });
-  for (const V of [0, 0.3, 1, -1]) {
-    dev.set({ contacts: { left: { V }, right: { V: -V } } });
-    const sol = dev.solve();
-    assert.ok(sol.converged, `V=${V}`);
-    for (const st of sol.conservation) assert.ok(Math.abs(st.drift) < 1e-12, `V=${V} ${st.species}: ${st.drift}`);
-    for (const mu of Object.values(sol.mu)) assert.ok((Math.max(...mu) - Math.min(...mu)) / RT < 1e-9);
-  }
-});
-
-// A neutral species diffusing between two reservoirs. With the flux −(D c/RT)∇μ, the steady
-// flux is exactly N = −(D/L)[P(ζ_R) − P(ζ_L)], where P = ∫ c dζ is the grand potential density.
-const cMax = 1000;
-const neutralBar = (statistics, zL, zR, cells) => new Device(neutralBarDef(statistics, zL, zR, cells));
-const neutralBarDef = (statistics, zL, zR, cells) => ({
-    species: [{ name: 'X', z: 0, cRef: 1000 }],
-    materials: { m: { epsr: 10, species: { X: { D: 1e-9, mu0: 0 } }, statistics } },
-    regions: [{ material: 'm', length: 1e-6 }],
-    contacts: {
-      left: { species: { X: { type: 'equilibrium', mu: zL * RT } }, phi: 'neutral' },
-      right: { species: { X: { type: 'equilibrium', mu: zR * RT } }, phi: 'neutral' },
-    },
-    grid: { hmin: 1e-6 / cells, hmax: 1e-6 / cells },
-});
-const simpson = (f, a, b, K = 20000) => {
-  const h = (b - a) / K;
-  let s = f(a) + f(b);
-  for (let k = 1; k < K; k++) s += (k % 2 ? 4 : 2) * f(a + k * h);
-  return (s * h) / 3;
+// the models' blocks as definition.js builds them
+const Q = (F * F) / (78.3 * EPS0 * RT), lB = Q / (4 * Math.PI * AVOGADRO);
+const MODELS = {
+  'fermi-dirac': [1, 1, 46.5], 'fermi-dirac order 0': [2, 1, 5e3], lattice: [3, 3, 5000, 1000, 1000, 300],
+  'redlich-kister': [4, 1, 3e4, 3e4, 2, -1.5, 0.4], 'debye-huckel': [5, 3, Q, lB, 4e-10, 1000, 1000, 1000, 1, -1, 2],
 };
 
-test('steady transport through non-ideal statistics: N = −(D/L)ΔP (constant mobility)', () => {
-  // Langmuir: P = c_max ln(1 + (c_ref/c_max) e^ζ). The excess is exactly linear here, so any
-  // grid is exact.
-  const P = (z) => cMax * Math.log1p(Math.exp(z));
-  const sol = neutralBar([{ type: 'lattice', species: ['X'], cMax }], 3, -2, 10).solve();
-  assert.ok(sol.converged);
-  const want = -(1e-9 / 1e-6) * (P(-2) - P(3));
-  assert.ok(Math.abs(sol.contacts.left.flux.X / want - 1) < 1e-12);
+test('the models: K = ∂c/∂ζ by differences, symmetric, positive definite; ideal in the dilute limit; the laws\' slopes and duals', () => {
+  const c = new Float64Array(16), K = new Float64Array(256), c2 = new Float64Array(16), K2 = new Float64Array(256);
+  for (const [name, M] of Object.entries(MODELS)) {
+    const m = M[1];
+    for (let t = 0; t < 12; t++) {
+      const z = Array.from({ length: m }, (_, a) => (name === 'debye-huckel' ? -7 + 0.4 * t - 0.1 * a : -9 + 1.3 * t - 0.7 * a));
+      evaluate(M, z, c, K);
+      for (let b = 0; b < m; b++) {
+        const zp = [...z], zm = [...z], h = 1e-6; zp[b] += h; zm[b] -= h;
+        evaluate(M, zp, c2, K2); const cp = c2.slice(0, m);
+        evaluate(M, zm, c2, K2); const cm = c2.slice(0, m);
+        evaluate(M, z, c, K);
+        for (let a = 0; a < m; a++) {
+          assert.ok(Math.abs((cp[a] - cm[a]) / (2 * h) - K[a * m + b]) <= 1e-8 * K[a * m + a], `${name} at ${z}: K[${a}][${b}]`);
+          assert.ok(Math.abs(K[a * m + b] - K[b * m + a]) <= 1e-14 * K[a * m + a], `${name}: symmetric`);
+        }
+      }
+      // positive definite: its leading minors (m ≤ 3)
+      const k = (a, b) => K[a * m + b];
+      assert.ok(k(0, 0) > 0 && (m < 2 || k(0, 0) * k(1, 1) - k(0, 1) ** 2 > 0), `${name}: positive definite at ${z}`);
+    }
+    // dilute: c → c_ref e^ζ (every species dilute together)
+    // (Debye–Hückel's ln γ goes as √c: at ζ = −40 still −4e-9, at −80 below 1e-17)
+    const z0 = name === 'debye-huckel' ? -80 : -40, z = Array(m).fill(z0);
+    evaluate(M, z, c, K);
+    const crefs = { 'fermi-dirac': [46.5], 'fermi-dirac order 0': [5e3], lattice: [1000, 1000, 300], 'redlich-kister': [3e4], 'debye-huckel': [1000, 1000, 1000] }[name];
+    for (let a = 0; a < m; a++) assert.ok(Math.abs(c[a] / (crefs[a] * Math.exp(z0)) - 1) < 1e-12, `${name}: dilute`);
+  }
+  // the store's and SG's slopes against differences, their duals against the slopes; SG at a dilute
+  // Fermi–Dirac species is sg's flux; consistent inputs (ζ_R − ζ_L = e − d), r·A ≥ 0
+  const s = new Float64Array(8), s2 = new Float64Array(8);
+  const p = [1e-3, 0, 1, ...MODELS['fermi-dirac']];
+  for (const [zL, e, d] of [[-30, 0.3, -1.2], [2, -0.5, 3], [10, 1e-3, 0.4], [-3, 1.0, -20], [40, -2, 0.1]]) {
+    const x = [zL, zL + e - d, e, d], N = sgStat.value(p, x, s);
+    assert.ok(N * -e >= 0, `dissipative at ${x}`);
+    if (zL < -20) assert.ok(Math.abs(N / sg.value([1e-3 * 46.5], x, s2) - 1) < 1e-12, 'dilute: sg\'s');
+    sgStat.value(p, x, s);
+    for (let q = 0; q < 4; q++) {
+      const a = [...x], b = [...x], h = 1e-6; a[q] += h; b[q] -= h;
+      const fd = (sgStat.value(p, a, s2) - sgStat.value(p, b, s2)) / (2 * h);
+      assert.ok(Math.abs(fd - s[q]) <= 1e-6 * (Math.abs(fd) + Math.abs(N)) + 1e-300, `∂N/∂x${q} at ${x}: ${s[q]} vs ${fd}`);
+    }
+    const X = x.map((v, q) => dual.seed(new Float64Array(5), v, q)), o = new Float64Array(5);
+    sgStat.dual(p, X, o);
+    for (let q = 0; q < 4; q++) assert.ok(Math.abs(o[1 + q] - s[q]) <= 1e-15 * Math.abs(s[q]) + 1e-300, `sg dual ${q}`);
+  }
+  // a store's inverse (one-species models)
+  // (on sites, past ζ ≈ 20 an amount can't carry 1 − x: the inverse is conditioned there, not wrong)
+  for (const M of [MODELS['fermi-dirac'], MODELS['fermi-dirac order 0'], MODELS['redlich-kister']]) {
+    for (const z of [-20, -1, 0.5, 6, M[0] === 4 ? 18 : 30]) {
+      const pp = [2e-7, 0, ...M], amount = statStore.value(pp, [z], s);
+      assert.ok(Math.abs(statStore.inverse(pp, amount) - z) <= 1e-9 * Math.max(1, Math.abs(z)), `inverse at ${z}`);
+    }
+  }
+  // Redlich–Kister's convexity: the regular solution's Ω < 2RT exactly
+  assert.ok(rkConvex([1.999]).least > 0 && rkConvex([2.001]).least <= 0, 'Ω = 2RT');
+});
 
-  // Regular solution (Redlich–Kister A₀ = Ω): second-order convergence to the exact flux.
-  const Om = 1.6 * RT;
-  const zeta = (x) => Math.log(x / (1 - x)) - (2 * Om * x) / RT;
-  const xOf = (z) => {
-    let lo = 1e-15, hi = 1 - 1e-15;
-    for (let k = 0; k < 200; k++) (zeta(0.5 * (lo + hi)) < z ? (lo = 0.5 * (lo + hi)) : (hi = 0.5 * (lo + hi)));
-    return 0.5 * (lo + hi);
+// An n⁺/n silicon junction, Sze & Ng's N_c and N_v (the band data: src/data.js); its doping in units of N_c
+const NC = 2.8e25 / AVOGADRO, NV = 2.65e25 / AVOGADRO;
+function junction({ ND1, ND2, fd = true, grid = { hmin: 1e-10, hmax: 2e-9 }, reverse = false } = {}) {
+  const hold = { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' };
+  const species = [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }];
+  const regions = [{ material: 'si', length: 2e-7, fixedCharge: F * ND1 * NC }, { material: 'si', length: 2e-7, fixedCharge: F * ND2 * NC }];
+  return {
+    T: 300, species: reverse ? [...species].reverse() : species,
+    materials: { si: { epsr: 11.7, species: { 'e-': { D: 3.6e-3, mu0: 0, cRef: NC }, 'h+': { D: 1.2e-3, mu0: 1.12 * F, cRef: NV } }, ...(fd && { statistics: [{ type: 'fermi-dirac', species: ['e-', 'h+'] }] }) } },
+    regions, interfaces: [{ dipole: 0 }], contacts: { left: hold, right: hold }, grid,
   };
-  // ΔP = c_max ∫ x ζ′(x) dx
-  const exact = -(1e-9 / 1e-6) * cMax * simpson((x) => x * (1 / x + 1 / (1 - x) - (2 * Om) / RT), xOf(2), xOf(-2));
-  const err = [40, 160].map((cells) => {
-    const s = neutralBar([{ type: 'redlich-kister', species: ['X'], cMax, A: [Om] }], 2, -2, cells).solve();
-    assert.ok(s.converged);
-    assert.ok(Math.abs(s.c.X[0] / cMax - xOf(2)) < 1e-12, 'boundary occupancy from the isotherm');
-    return Math.abs(s.contacts.left.flux.X / exact - 1);
-  });
-  assert.ok(err[1] < 1e-4 && err[0] / err[1] > 12, `errors ${err}`);
+}
+
+// The lattice's capacitance K_aa = c_a·(1 − θ_a) at saturation: 1 − θ_a summed from the bare sites and the
+// others (c_a·(s − w_a)/s cancelled to 0 past a bare fraction of 1e-16, 1e-3 off at 1e-13: a full
+// surface's capacitance 0, which the probe's convexity check refused on a face's H(ads) at μ° −91 RT).
+// Langmuir with one species, K = c_max·e^ζ/(1 + e^ζ)² = c_max·θ·θ₀; with two, K_11 = c_max·θ₁(θ₀ + θ₂).
+test('the lattice\'s capacitance keeps its digits at saturation: one species to ζ = 200, two with the second nearly full', () => {
+  const c = new Float64Array(2), K = new Float64Array(4);
+  for (const z of [5, 30, 37, 91, 200]) {
+    evaluate(Float64Array.from([KIND.lattice, 1, 1e-5, 1e-5]), [z], c, K);
+    const want = (1e-5 * Math.exp(-z)) / ((1 + Math.exp(-z)) * (1 + Math.exp(-z)));
+    assert.ok(Math.abs(K[0] / want - 1) < 1e-14, `ζ ${z}: K ${K[0]} vs ${want}`);
+  }
+  // (θ₂ ≈ 1 − e^{−60}, θ₁ = e^{−40}·θ₂: K_11 = c_max·θ₁·(1 − θ₁) ≈ c_max·θ₁, the bare sites' share 1e-26 of it)
+  evaluate(Float64Array.from([KIND.lattice, 2, 1, 1, 1]), [20, 60], c, K);
+  const w1 = Math.exp(20), w2 = Math.exp(60), s = 1 + w1 + w2, th1 = w1 / s, th0 = 1 / s, th2 = w2 / s;
+  assert.ok(Math.abs(K[0] / (th1 * (th0 + th2)) - 1) < 1e-14 && Math.abs(K[3] / (th2 * (th0 + th1)) - 1) < 1e-14, `K ${K[0]} ${K[3]}`);
 });
 
-test('Redlich–Kister: a non-convex free energy (miscibility gap) is refused', () => {
-  throwsDevice(neutralBarDef([{ type: 'redlich-kister', species: ['X'], cMax, A: [2.2 * RT] }], 0, 0, 10), /not convex/);
-  assert.doesNotThrow(() => neutralBar([{ type: 'redlich-kister', species: ['X'], cMax, A: [1.9 * RT] }], 0, 0, 10)); // Ω < 2RT
+test('a degenerate n⁺/n junction at equilibrium: μ̄ flat, V_bi from 𝓕_{1/2}⁻¹, on any grid (the mesh instrument: hmin × 10 and ÷ 10)', () => {
+  const VT300 = (GAS_CONSTANT * 300) / F;
+  for (const [ND1, ND2] of [[5, 0.01], [20, 0.5], [0.1, 0.001]]) {
+    const want = VT300 * (fermiHalfInverse(ND1) - fermiHalfInverse(ND2));
+    for (const hmin of [1e-9, 1e-10, 1e-11]) {
+      const m = compile(junction({ ND1, ND2, grid: { hmin, hmax: 2e-9 } })), s = solve(m, null);
+      assert.ok(s.ok, s.reason);
+      const sol = solution(m, s.state);
+      assert.ok(sol.mu['e-'].every((v) => Math.abs(v) < 1e-9) && sol.mu['h+'].every((v) => Math.abs(v) < 1e-9), 'μ̄ flat');
+      assert.ok(Math.abs(sol.phi[0] - sol.phi.at(-1) - want) < 1e-12, `N_D ${ND1}/${ND2} N_c, hmin ${hmin}: V_bi ${sol.phi[0] - sol.phi.at(-1)} vs ${want}`);
+    }
+    // (Boltzmann's, ln(N_D1/N_D2), is another number where N_D1 nears N_c)
+    if (ND1 >= 1) assert.ok(Math.abs(VT300 * Math.log(ND1 / ND2) - want) > 1e-3);
+  }
+  // mirrored and reordered
+  const ref = (() => { const m = compile(junction({ ND1: 5, ND2: 0.01 })); const s = solve(m, null); return solution(m, s.state).phi; })();
+  const rev = compile(junction({ ND1: 5, ND2: 0.01, reverse: true })), sr = solve(rev, null);
+  assert.ok(solution(rev, sr.state).phi.every((v, g) => Math.abs(v - ref[g]) < 1e-12), 'reordered');
 });
 
-test('Debye–Hückel: liquid-junction EMF 2t₊(RT/F) ln(a₁/a₂) with activities, and warnings', () => {
-  const Dp = 1.33e-9, Dm = 2.03e-9, c1 = 100, c2 = 10, tp = Dp / (Dp + Dm), a = 0.4e-9;
-  const eps = 78.5 * EPS0, lB = FARADAY ** 2 / (4 * Math.PI * eps * AVOGADRO * RT);
-  const lnGamma = (c) => {
-    const k = Math.sqrt((2 * FARADAY ** 2 * c) / (eps * RT));
-    return (-lB * k) / (2 * (1 + k * a));
+// one neutral species in a slab under a model: held at x = 0 (its level), blocked at L
+function slab(stat, { L = 1e-5, c = 600, D = 1e-9, cRef = 1000, n = 100 } = {}) {
+  return {
+    T, species: [{ name: 'A', z: 0, cRef }],
+    materials: { m: { epsr: 0, species: { A: { D, mu0: 0 } }, statistics: [stat] } },
+    regions: [{ material: 'm', length: L, c0: { A: c }, grid: { hmin: L / n, hmax: L / n } }],
+    contacts: { left: { species: { A: { type: 'equilibrium', mu: NaN } }, phi: 'neutral' }, right: {} },
   };
-  const def = (epsr) => ({
-    species: salt,
-    materials: { water: brine([{ type: 'debye-huckel', species: ['Na+', 'Cl-'], epsr: 78.5, a }], epsr) },
-    regions: [{ material: 'water', length: 10e-6 }],
-    contacts: { left: bath(c1), right: { ...bath(c2), I: 0 } },
-    grid: { minCells: 1600 },
-  });
-  const sol = new Device(def(0)).solve();
-  assert.ok(sol.converged);
-  const emf = 2 * tp * VT * (Math.log(c1 / c2) + lnGamma(c1) - lnGamma(c2));
-  assert.ok(Math.abs(sol.terminalVoltage / emf - 1) < 1e-6, `${sol.terminalVoltage} vs ${emf}`);
-  // The bath's salt chemical potential includes the mean activity coefficient.
-  const salt0 = (sol.mu['Na+'][0] + sol.mu['Cl-'][0] - (-261.9e3 - 131.2e3)) / RT;
-  assert.ok(Math.abs(salt0 - 2 * (Math.log(c1 / 1000) + lnGamma(c1))) < 1e-12);
-  assert.deepEqual(sol.warnings, []);
-  const warned = new Device(def(78.5));
-  assert.ok(warned.model.warnings.some((w) => /Debye–Hückel/.test(w)));
-});
+}
 
-// An intercalation host (ε = 0) holding Li⁺ + e⁻, described by its OCV against Li metal.
-const cHost = 20000, Om = 1.2 * RT, mu0Li = -293.3e3;
-const E = (x) => -(mu0Li + RT * Math.log(x / (1 - x)) - 2 * Om * x) / FARADAY; // regular solution, μ_Li(metal) = 0
-const host = (stat, left, right, cells = 50) => ({
-  species: [
-    { name: 'Li+', z: 1 },
-    { name: 'e-', z: -1 },
-  ],
-  materials: {
-    host: { epsr: 0, species: { 'Li+': { D: 1e-14, mu0: mu0Li, cRef: cHost }, 'e-': { D: 1e-4, mu0: 0, cRef: cHost } }, statistics: [stat] },
-  },
-  regions: [{ material: 'host', length: 1e-6 }],
-  contacts: { left, right },
-  grid: { minCells: cells },
-});
-const liIon = (V) => ({ V, terminal: 'Li+', species: { 'Li+': 'equilibrium' }, phi: 'bulk' });
-const collector = (V) => ({ V, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'bulk' });
-const regular = { type: 'insertion', species: ['Li+', 'e-'], cMax: cHost, A: [Om] };
-
-test('insertion host: composition follows the OCV of the neutral combination (table round trip)', () => {
-  // Li⁺ from a Li reference on the left, e⁻ from a current collector at V on the right. At
-  // equilibrium μ_Li = μ̄_Li⁺ + μ̄_e⁻ = −F V, so the host sits at the x where E(x) = V.
-  const xs = [0.05, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9];
-  const table = { type: 'insertion', species: ['Li+', 'e-'], cMax: cHost, ocv: { x: xs, E: xs.map(E), muRef: 0 } };
-  const tab = new Device(host(table, liIon(0), collector(E(0.5))));
-  const rk = new Device(host(regular, liIon(0), collector(E(0.5))));
-  for (const x of [0.01, 0.1, 0.3, 0.52, 0.9, 0.99]) {
-    tab.set({ contacts: { right: { V: E(x) } } });
-    rk.set({ contacts: { right: { V: E(x) } } });
-    const st = tab.solve(), sr = rk.solve();
-    assert.ok(st.converged && sr.converged);
-    assert.ok(Math.abs(sr.c['Li+'][10] / cHost - x) < 1e-12, `analytic isotherm at x=${x}`);
-    // The table's non-ideal residual is interpolated, so a regular-solution table is exact
-    // between its points and beyond its ends.
-    assert.ok(Math.abs(st.c['Li+'][10] / cHost - x) < 1e-12, `table at x=${x}: ${st.c['Li+'][10] / cHost}`);
-    assert.ok(Number.isNaN(st.phi[10]), 'φ is undefined inside the host');
-    assert.ok(Math.abs(st.c['e-'][10] / st.c['Li+'][10] - 1) < 1e-14, 'neutral');
+test('a rate beside each equilibrium: a slab\'s slowest mode at D·c·∂ζ/∂c, the statistics\' thermodynamic factor, for the lattice gas, Fermi–Dirac and Redlich–Kister', () => {
+  const D = 1e-9, L = 1e-5, c = 600, cases = [
+    ['lattice', { type: 'lattice', species: ['A'], cMax: 1000 }, (x) => D / (1 - x)],
+    ['fermi-dirac', { type: 'fermi-dirac', species: ['A'] }, null],
+    ['redlich-kister', { type: 'redlich-kister', species: ['A'], cMax: 1000, A: [1.2 * RT, 0.5 * RT] }, null],
+  ];
+  const c1 = new Float64Array(4), K1 = new Float64Array(16);
+  for (const [name, stat, Dc] of cases) {
+    const d = slab(stat);
+    // the held level: the model's ζ at c (its store's inverse), μ = RT·ζ (μ° = 0)
+    const m0 = compile({ ...d, contacts: { left: { species: { A: { type: 'equilibrium', mu: 0 } }, phi: 'neutral' }, right: {} } });
+    const st = m0.layout.stores.find((x) => x.id === 'amount@50:0'), zeta = st.law.inverse(st.params, c * st.measure);
+    d.contacts.left.species.A.mu = RT * zeta;
+    const m = compile(d), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    none(P.derivatives(m), `${name}: derivatives`);
+    for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) none(v.violations, `${name}: ${kind}`);
+    const M = st.params.slice(2);
+    evaluate(M, [zeta], c1, K1);
+    const Dchem = Dc ? Dc(c / 1000) : (D * c1[0]) / K1[0];
+    const want = (Math.PI ** 2 * Dchem) / (4 * L * L), sm = stability(m, s.state, { modes: 2 });
+    assert.equal(sm.verdict, 'stable');
+    assert.ok(Math.abs(-sm.modes[0].lambda.re / want - 1) < 1e-4, `${name}: slowest ${-sm.modes[0].lambda.re} vs ${want}`);
   }
 });
 
-test('insertion host: steady chemical diffusion N = −(D_Li/L)ΔP with fast electrons', () => {
-  // Left: a Li reservoir (Li⁺ and e⁻) at x = 0.8. Right: Li⁺ only, at the level of x = 0.2.
-  // Electrons can't leave on the right, so μ̄_e⁻ is flat and ∇μ̄_Li⁺ = ∇μ_Li.
-  const xL = 0.8, xR = 0.2;
-  const left = { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium', 'Li+': { type: 'equilibrium', offset: -E(xL) } }, phi: 'bulk' };
-  const exact = -(1e-14 / 1e-6) * cHost * simpson((x) => x * (1 / x + 1 / (1 - x) - (2 * Om) / RT), xL, xR);
-  const err = [50, 200].map((cells) => {
-    const sol = new Device(host(regular, left, liIon(-E(xR)), cells)).solve();
-    assert.ok(sol.converged);
-    assert.ok(Math.abs(sol.current / (FARADAY * sol.contacts.right.flux['Li+']) - 1) < 1e-12);
-    return Math.abs(sol.contacts.right.flux['Li+'] / exact - 1);
-  });
-  assert.ok(err[1] < 1e-5 && err[0] / err[1] > 12, `errors ${err}`);
-});
-
-test('insertion host: transient uptake relaxes at π²D_chem/4L², D_chem = D_Li·x ζ′(x), conserving exactly', () => {
-  // A small step in the collector voltage; Li⁺ enters on the left only. At late times the
-  // deficit decays by 1/(1 + λΔt) per backward-Euler step, with λ the slowest diffusion mode.
-  const x0 = 0.8, L = 1e-6;
-  const dev = new Device(host(regular, liIon(0), collector(E(x0)), 100));
-  dev.solve();
-  dev.set({ contacts: { right: { V: E(x0) - 1e-6 } } });
-  const final = new Device(dev.def).solve();
-  const amount = (s) => s.conservation.find((st) => st.species === 'Li+').amount;
-  const xf = final.c['Li+'][5] / cHost;
-  const lambda = (Math.PI ** 2 * 1e-14 * xf * (1 / xf + 1 / (1 - xf) - (2 * Om) / RT)) / (4 * L * L);
-  const dt = 0.05 / lambda;
-  let prev, rate;
-  for (let k = 0; k < 60; k++) {
-    const sol = dev.step(dt);
-    for (const st of sol.conservation) assert.ok(Math.abs(st.drift) < 1e-13, `${st.species} drift ${st.drift}`);
-    const deficit = amount(sol) - amount(final);
-    if (prev !== undefined) rate = (prev / deficit - 1) / dt;
-    prev = deficit;
-  }
-  assert.ok(Math.abs(rate / lambda - 1) < 1e-4, `rate ${rate} vs ${lambda}`);
-});
-
-test('insertion statistics are checked', () => {
-  let def = host(regular, liIon(0), collector(0));
-  def.materials.host.epsr = 5;
-  throwsDevice(def, /needs epsr: 0/);
-  def = host(regular, liIon(0), { ...collector(0), phi: 'pinned', zeroCharge: 0 });
-  throwsDevice(def, /φ is undefined/);
-  def = host({ ...regular, A: undefined, ocv: { x: [0.2, 0.5, 0.8], E: [3.5, 3.6, 3.4], muRef: 0 } }, liIon(0), collector(0));
-  throwsDevice(def, /strictly decreasing/);
-  def = host(regular, liIon(0), collector(0));
-  def.regions[0].fixedCharge = -10 * FARADAY;
-  throwsDevice(def, /opposite sign to that carrier/);
-  def = host({ ...regular, species: ['Li+', 'Li+'] }, liIon(0), collector(0));
-  throwsDevice(def, /already belongs/);
-});
-
-test('a particle filling at a constant current: solve() says it has no steady state and leaves it as it was; advance() fills it along its OCV', () => {
-  // A 5 µm sphere of an insertion host (ideal OCV about 4 V vs Li), Li⁺ held at its surface by a
-  // lithium reference, electrons fed at 1C through a collector port (into the device: I < 0).
-  const T = 298.15, VTs = (GAS_CONSTANT * T) / FARADAY, R = 5e-6, cMax = 30000, x0 = 1e-3;
-  const x = [1e-4, 1e-3, 0.01, 0.1, 0.3, 0.5, 0.7, 0.9, 0.99, 0.999];
-  const ocv = (v) => 4 - VTs * Math.log(v / (1 - v));
-  const Q = FARADAY * cMax * (4 / 3) * Math.PI * R * R * R; // C
-  const dev = new Device({
-    T,
-    species: [{ name: 'Li+', z: 1 }, { name: 'e-', z: -1 }],
-    materials: { host: { epsr: 0, species: { 'Li+': { D: 1e-14, mu0: 0, cRef: cMax }, 'e-': { D: 1e-4, mu0: 0, cRef: cMax } }, statistics: [{ type: 'insertion', species: ['Li+', 'e-'], cMax, ocv: { x, E: x.map(ocv), muRef: 0 } }] } },
-    regions: [{ name: 'particle', material: 'host', length: R, c0: { 'Li+': x0 * cMax, 'e-': x0 * cMax } }],
-    geometry: { type: 'spherical', r0: 0 },
-    contacts: { left: { phi: 'neutral' }, right: { V: 0, terminal: 'Li+', species: { 'Li+': 'equilibrium' }, phi: 'bulk' } },
-    ports: [{ name: 'collector', region: 'particle', from: R - R / 50, to: R, I: -Q / 3600, terminal: 'e-', species: { 'e-': 'equilibrium' } }],
-    grid: { hmin: R / 400, hmax: R / 100 },
-  });
-  const steady = dev.solve();
-  assert.ok(!steady.converged && steady.warnings.some((w) => w.startsWith('collector: driven at') && w.includes('(e- in particle) is closed but for it')), steady.warnings.join('\n'));
-  const half = dev.advance(1800 * (1 - 2 * x0)); // half full
-  assert.ok(half.converged && half.warnings.length === 0, half.warnings.join('\n'));
-  assert.ok(Math.abs(half.terminals.collector.V - ocv(0.5)) < 5e-3, `${half.terminals.collector.V} V at half full`);
-});
-
-test('insertion host with a steep tabulated OCV (a step of 60 mV over Δx ≈ 0.1): its occupancy inverts exactly, and a potential step charges it', () => {
-  // Newton's inversion of ζ(x) zigzagged across the step's inflections, its bracket shrinking by
-  // a little each time, and ran out of iterations at points that weren't roots (x 0.66 → 0.94 for
-  // a change in ζ of 1e-4): time steps then failed down to 1e-14 s.
-  const T = 298.15, VTs = (GAS_CONSTANT * T) / FARADAY, cMax = 3e4, L = 2e-6;
-  const ocv = (x) => 3.9 - VTs * Math.log(x / (1 - x)) - 0.06 * Math.tanh((x - 0.6) / 0.08) - 0.05 * x;
-  const xs = Array.from({ length: 60 }, (_, i) => 0.02 + (0.96 * i) / 59);
-  const def = {
-    T,
-    species: [{ name: 'Li+', z: 1 }, { name: 'e-', z: -1 }],
-    materials: { host: { epsr: 0, species: { 'Li+': { D: 1e-14, mu0: 0, cRef: cMax }, 'e-': { D: 1e-4, mu0: 0, cRef: cMax } }, statistics: [{ type: 'insertion', species: ['Li+', 'e-'], cMax, ocv: { x: xs, E: xs.map(ocv), muRef: 0 } }] } },
-    regions: [{ name: 'host', material: 'host', length: L }],
-    contacts: { left: { V: 0, terminal: 'Li+', species: { 'Li+': 'equilibrium' }, phi: 'bulk' }, right: { V: ocv(0.53), terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'bulk' } },
-    grid: { hmin: L / 100, hmax: L / 100 },
+test('Debye–Hückel: γ± against its closed form; the fold of the limiting law where it should be, just outside a solve, just inside a refusal by name; its salt\'s rate', () => {
+  const salt = (zeta, { a = 0, n = 50, Dp = 1e-9, Dm = 2e-9 } = {}) => {
+    const bath = { terminal: 'Cl-', phi: 'bulk', species: { 'Na+': { type: 'equilibrium', offset: VT * zeta }, 'Cl-': { type: 'equilibrium', offset: -VT * zeta } } };
+    return {
+      T, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
+      materials: { w: { epsr: 0, species: { 'Na+': { D: Dp, mu0: 0 }, 'Cl-': { D: Dm, mu0: 0 } }, statistics: [{ type: 'debye-huckel', species: ['Na+', 'Cl-'], epsr: 78.3, a }] } },
+      regions: [{ material: 'w', length: 1e-6, c0: { 'Na+': 100, 'Cl-': 100 }, grid: { hmin: 1e-6 / n, hmax: 1e-6 / n } }],
+      contacts: { left: bath, right: {} },
+    };
   };
-  const dev = new Device(def);
-  for (const x of [0.53, 0.58, 0.6, 0.62, 0.66, 0.8]) {
-    dev.set({ contacts: { right: { V: ocv(x) } } });
-    const s = dev.solve();
-    assert.ok(s.converged && Math.abs(s.c['Li+'][50] / cMax - x) < 1e-4, `held at E(${x}): x = ${s.c['Li+'][50] / cMax}`);
+  // γ± at the bath's level: c = c_ref·e^ζ/γ, ln γ = −ℓ_Bκ/(2(1 + κa)) with κ² = 2Qc, solved here by bisection
+  for (const [zeta, a] of [[-6, 0], [-3, 4e-10], [-1.5, 0], [-1, 3e-10]]) {
+    const m = compile(salt(zeta, { a })), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const ws = solution(m, s.state).workspace, st = m.layout.stores.find((x) => x.id === 'amount@10:0'), cc = ws.amount[st.index] / st.measure;
+    const lng = (cv) => { const k = Math.sqrt(2 * Q * cv); return (-lB * k) / (2 * (1 + k * a)); };
+    // (below the limiting law's fold, c = 8/(Qℓ_B²), where ln c + ln γ turns back; with a > 0 it is monotone)
+    let lo = 0, hi = a === 0 ? 8 / (Q * lB * lB) : 1e5;
+    for (let k = 0; k < 200; k++) { const mid = 0.5 * (lo + hi); if (Math.log(mid / 1000) + lng(mid) < zeta) lo = mid; else hi = mid; }
+    assert.ok(Math.abs(cc / lo - 1) < 1e-12, `ζ ${zeta}, a ${a}: c ${cc} vs ${lo}`);
   }
-  dev.set({ contacts: { right: { V: ocv(0.53) } } });
-  dev.solve();
-  dev.set({ contacts: { right: { V: ocv(0.8) } } });
-  const run = dev.advance(60);
-  assert.ok(run.done && run.converged, `advance: ${run.warnings[0]}`);
-  const c = run.c['Li+'];
-  assert.ok(Math.abs(c[0] / cMax - 0.8) < 1e-4 && c.at(-1) / cMax > 0.75 && c.at(-1) < c[0], `filling from the Li⁺ side: x ${c[0] / cMax} … ${c.at(-1) / cMax}`);
-});
-
-test('an OCV with a flat plateau is refused with the fix that works, and accepted with a little ideal slope', () => {
-  const RT = GAS_CONSTANT * 298.15;
-  const xs = Array.from({ length: 99 }, (_, k) => (k + 1) / 100);
-  const plateau = (x) => 0.2 - 0.1 * Math.tanh(15 * (x - 0.5)); // falling, but far flatter than the ideal slope near both ends
-  const host = (E) => new Device({
-    T: 298.15,
-    species: [{ name: 'Li+', z: 1 }, { name: 'e-', z: -1 }],
-    materials: { host: { epsr: 0, species: { 'Li+': { D: 1e-14, mu0: 0, cRef: 3e4 }, 'e-': { D: 1e-4, mu0: 0, cRef: 3e4 } }, statistics: [{ type: 'insertion', species: ['Li+', 'e-'], cMax: 3e4, ocv: { x: xs, E: xs.map(E), muRef: 0 } }] } },
-    regions: [{ material: 'host', length: 1e-6, c0: { 'Li+': 1.5e4, 'e-': 1.5e4 } }],
-    contacts: { left: { phi: 'neutral' }, right: { V: 0, terminal: 'Li+', species: { 'Li+': 'equilibrium' }, phi: 'bulk' } },
-  });
-  assert.throws(() => host(plateau), /flat or rising against the ideal-solution slope.*more points alone won't help.*adding −a \(RT\/F\) ln\(x\/\(1−x\)\)/);
-  assert.doesNotThrow(() => host((x) => plateau(x) - 0.1 * (RT / FARADAY) * Math.log(x / (1 - x)))); // as the message says
-});
-
-test('a host fed by a wire port starts at its own OCV, read before any step (not at 0 V)', () => {
-  const xs = Array.from({ length: 99 }, (_, k) => (k + 1) / 100), RT = GAS_CONSTANT * 298.15;
-  const host = (I) => new Device({
-    T: 298.15,
-    species: [{ name: 'Li+', z: 1 }, { name: 'e-', z: -1 }],
-    materials: { host: { epsr: 0, species: { 'Li+': { D: 1e-14, mu0: 0, cRef: 3e4 }, 'e-': { D: 1e-4, mu0: 0, cRef: 3e4 } }, statistics: [{ type: 'insertion', species: ['Li+', 'e-'], cMax: 3e4, ocv: { x: xs, E: xs.map((x) => 4 - (RT / FARADAY) * Math.log(x / (1 - x))), muRef: 0 } }] } },
-    geometry: { type: 'spherical', r0: 0 },
-    regions: [{ name: 'p', material: 'host', length: 5e-6, c0: { 'Li+': 9e3, 'e-': 9e3 } }],
-    contacts: { left: { phi: 'neutral' }, right: { V: 0, terminal: 'Li+', species: { 'Li+': 'equilibrium' }, phi: 'bulk' } },
-    ports: [{ name: 'wire', region: 'p', from: 4.9e-6, to: 5e-6, I, terminal: 'e-', species: { 'e-': { type: 'conductance', G: 1e15 } } }],
-    grid: { hmin: 1e-8, hmax: 1e-7 },
-  });
-  const ocv = 4 - (RT / FARADAY) * Math.log(0.3 / 0.7);
-  assert.ok(Math.abs(host(-1e-10).solution().terminals.wire.V - ocv) < 1e-9);
-  assert.ok(Math.abs(host(0).solve().terminals.wire.V - ocv) < 1e-9);
-});
-
-test('a crowded double layer across ~370 thermal voltages solves: its co-ion, ~1e-315 mol/m³ and subnormal, scales its rows without overflow', () => {
-  const dev = new Device({
-    species: [{ name: '+', z: 1 }, { name: '-', z: -1 }],
-    materials: {
-      el: {
-        epsr: 78.3,
-        species: { '+': { D: 1e-9, cRef: 1000, mu0: 0 }, '-': { D: 1e-9, cRef: 1000, mu0: 0 } },
-        statistics: [{ type: 'lattice', species: ['+', '-'], cMax: 5000 }],
-      },
-    },
-    regions: [{ name: 'bath', material: 'el', length: 2e-8, c0: { '+': 100, '-': 100 }, grid: { hmin: 5e-11, hmax: 1e-9, ratio: 1.05 } }],
-    contacts: {
-      left: { V: 0, phi: 'pinned', zeroCharge: 0 },
-      right: { V: 0, phi: 'neutral', terminal: '+', species: { '+': 'equilibrium', '-': { type: 'equilibrium', offset: 0 } } },
-    },
-  });
-  let sol;
-  for (const V of [2, 4, 6, 8, 9, 9.2, 9.3, 9.4, 9.5]) {
-    dev.set({ contacts: { left: { V } } });
-    sol = dev.solve();
-    assert.ok(sol.converged, `${V} V: ${sol.warnings.join('; ')}`);
+  // the fold, a = 0: ζ_fold = ln(8/(Q ℓ_B² c_ref)) − 2
+  const fold = Math.log(8 / (Q * lB * lB * 1000)) - 2;
+  const outside = compile(salt(fold - 2e-3)), so = solve(outside, null);
+  assert.ok(so.ok, so.reason);
+  assert.equal(stability(outside, so.state, { modes: 2 }).verdict, 'stable');
+  assert.throws(() => { const r = solve(compile(salt(fold + 2e-3)), null); if (!r.ok) throw new Error(r.reason); }, /no composition at ζ = .* on Debye–Hückel's dilute branch at the cold start's levels: past its fold there .* Either the device's own levels are past it/);
+  // the fold's margin is the one conditions.js states (DH_MARGIN 1e-6), not the fixed point's reach:
+  // Δ/2κ = 1 − ℓ_Bκ/4 for a 1:1 salt at a = 0, from 0.5 down to 1e-6 (κ = r·κ_fold, κ_fold = 4/ℓ_B);
+  // a state 1e-6 in ζ short of the fold (margin 1e-3) solves, and one past it has no κ. (The fixed
+  // point stopped at 400 rounds: NaN from a margin of 0.01, 2825 of 2883 mol/m³, refused as past the
+  // fold: the ports review's finding 8.)
+  const Mdh = Float64Array.from([KIND.debyeHuckel, 2, Q, lB, 0, 1000, 1000, 1, -1]);
+  for (const r of [0.5, 0.99, 0.999, 0.9999, 0.99999, 0.999999]) {
+    const kap = (r * 4) / lB, cv = (kap * kap) / (2 * Q), z = Math.log(cv / 1000) - (lB * kap) / 2, want = 1 - (lB * kap) / 4;
+    const got = dhMargin(Mdh, [z, z]);
+    assert.ok(Math.abs(got / want - 1) < 1e-3, `κ/κ_fold ${r}: margin ${got}, closed form ${want}`);
   }
-  // (1/max for a row's largest entry overflowed below 5.6e-309: the solve failed past 9.25 V)
-  assert.ok(Math.min(...sol.c['+']) < 1e-310);
-  // The anions crowd to the lattice's capacity at the electrode.
-  assert.ok(Math.abs(sol.c['-'][0] / 5000 - 1) < 1e-6);
+  for (const d of [1e-12, 1e-6, 0.05]) assert.ok(Number.isNaN(dhMargin(Mdh, [fold + d, fold + d])), `past the fold by ${d}`);
+  const near = solve(compile(salt(fold - 1e-6)), null);
+  assert.ok(near.ok, `1e-6 short of the fold: ${near.reason}`);
+  // its salt's rate: D_amb·(1 + ∂ln γ±/∂ln c) at the bath's c, the slowest mode π²D/(4L²) (a = 4 Å)
+  const a = 4e-10, zeta = -2.5, m = compile(salt(zeta, { a, n: 100 })), s = solve(m, null);
+  const st = m.layout.stores.find((x) => x.id === 'amount@50:0'), c = solution(m, s.state).workspace.amount[st.index] / st.measure;
+  const k = Math.sqrt(2 * Q * c), tf = 1 - (lB * (k / 2)) / (2 * (1 + k * a) ** 2), Damb = (2 * 1e-9 * 2e-9) / 3e-9;
+  const want = (Math.PI ** 2 * Damb * tf) / (4 * 1e-12), sm = stability(m, s.state, { modes: 2 });
+  assert.ok(Math.abs(-sm.modes[0].lambda.re / want - 1) < 1e-4, `salt mode ${-sm.modes[0].lambda.re} vs ${want} (thermodynamic factor ${tf})`);
+  for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) none(v.violations, kind);
 });
 
-test('Debye–Hückel: a composition given in part inverts to its levels up to the convexity limit, exactly as evaluate() maps them back', () => {
-  // The limiting law (a → 0) with Na⁺ held at a concentration and Cl⁻ at a level: ζ_Na from
-  // invert(), then c from evaluate(), back to the Na⁺ given, as near the limit as 0.01 in ζ.
-  const def = {
-    species: salt,
-    materials: { water: brine([{ type: 'debye-huckel', species: ['Na+', 'Cl-'], epsr: 78.5, a: 1e-30 }]) },
-    regions: [{ material: 'water', length: 1e-6, c0: { 'Na+': 1, 'Cl-': 1 } }],
-    contacts: { left: bath(1), right: {} },
-  };
-  const md = new Device(def).model.materials[0].models[0], K = new Float64Array(4);
-  for (const zt of [-6, -3, -1.5, -1, -0.97, -0.94]) {
-    const c = new Float64Array(2);
-    md.evaluate(Float64Array.of(zt, zt), c, K);
-    const z = Float64Array.of(0, zt);
-    md.invert(z, [1, 0], Float64Array.of(c[0], 0));
-    assert.ok(Math.abs(z[0] - zt) < 1e-13, `ζ ${zt} (c ${c[0]}): back as ${z[0]}`);
-  }
-  assert.throws(() => md.evaluate(Float64Array.of(-0.9, -0.9), new Float64Array(2), K), /not convex/);
-});
-
-// From round 14's fuzzer (its device ec 94: a Pt electrode in K⁺/Cl⁻/Fe³⁺/Fe²⁺ water under
-// Debye–Hückel, driven hard): the states a solve or a transient reaches leave Debye–Hückel's
-// range (it isn't convex there). solve() said "nothing specific showed why", and after a failed
-// transient threw the model's error uncaught; both now fail and say it.
-test('a Debye–Hückel transient driven past its range fails and says why, without throwing', () => {
-  const def = JSON.parse(readFileSync(new URL('./fixtures/debye-huckel-past-range.json', import.meta.url), 'utf8'));
-  const d = new Device(def), a = d.advance(1e5, { tol: 1e-5 });
-  assert.equal(a.converged, false);
-  assert.ok(a.warnings.some((w) => /refused by a statistics model: debye-huckel/.test(w)), a.warnings.join('\n'));
-  assert.equal(d.solve().converged, false);
-});
-
-// From round 15's fuzzer: Debye–Hückel's limiting law (a = 0, the default) between two 10 mM KCl
-// baths, with no c0: the cold start's search for a neutral φ̂ probed levels the model refuses (the
-// ions 1e20 times denser), and the refusal was thrown out of the constructor, as "ionic strength
-// too high". The search now goes on by the ideal charge where the model refuses a trial.
-test('Debye–Hückel\'s limiting law starts from the contacts\' levels, no c0 needed', () => {
-  const l = aqueous(['K+', 'Cl-'], { epsr: 0 });
-  l.materials.water.statistics = [{ type: 'debye-huckel', species: ['K+', 'Cl-'], epsr: 78.5 }];
-  const sol = new Device(build({ library: [l], stack: [kitBath({ 'K+': 10, 'Cl-': 10 }, 'Cl-'), layer('water', 2e-6), kitBath({ 'K+': 10, 'Cl-': 10 }, 'Cl-')], grid: { hmin: 1e-9, hmax: 50e-9 } })).solve();
-  assert.ok(sol.converged);
-  for (const c of [...sol.c['K+'], ...sol.c['Cl-']]) assert.ok(Math.abs(c / 10 - 1) < 1e-9, `${c}`);
-});
-
-test('a crowded electrolyte beside an electrode starts with its reaction balanced: a cold solve converges where only a sweep reached, and is the same state at any gauge', async () => {
-  // ferricyanide and ferrocyanide in KCl on a lattice of 0.71 nm sites, at a capacitive Pt face, the
-  // diffuse layer resolved (0.01 nm cells): at −0.6 V and beyond, the start's φ̂ in the water (0, not the
-  // couple's level beside the metal) put the whole drive across the crowded face, and Newton diverged
-  // from it at every time step; a sweep from −0.5 V got there
-  const { ohmic, half, metal } = await import('../src/kit.js');
-  const c = { FeIII: 1, FeII: 1, 'Cl-': 100, 'K+': 107 }, cMax = 1 / (AVOGADRO * 0.71e-9 ** 3);
-  const def = (V, right = 0) => {
-    const d = build({
-      library: [
-        {
-          species: [{ name: 'FeIII', z: -3, cRef: 1000 }, { name: 'FeII', z: -4, cRef: 1000 }, { name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
-          materials: { water: { epsr: 78.4, species: { FeIII: { D: 0.72e-9, mu0: 0 }, FeII: { D: 0.67e-9, mu0: -FARADAY * 0.36 }, 'K+': { D: 1.957e-9, mu0: 0 }, 'Cl-': { D: 2.032e-9, mu0: 0 } }, statistics: [{ type: 'lattice', species: ['FeIII', 'FeII', 'K+', 'Cl-'], cMax }] } },
-        },
-        metal('Pt'),
-      ],
-      stack: [ohmic({ V }, ['e-']), layer('Pt', 1e-6), { phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0.6, reactions: [{ ...half('FeIII + e- = FeII'), k0: 5e-2, alpha: 0.5 }] }, layer('water', 30e-6, { c0: c }), kitBath(c, 'Cl-')],
-      grid: { hmin: 0.01e-9, hmax: 1e-6, ratio: 1.025 },
+test('the generalised Einstein relation, two routes to one current: a species held at ζ_L and ζ_R carries N = (D/L)∫c dζ (the pressure\'s difference): exact on any grid for the lattice gas, second order for Fermi–Dirac and Redlich–Kister', () => {
+  // (N = −(Dc/RT)∂μ/∂x with μ = RT ζ, constant D and N: dx = −(D/N) c dζ, so N·L = D·[P(ζ_L) − P(ζ_R)],
+  // P = ∫c dζ, here by Simpson's rule on the model's own c(ζ), independent of the flux's discretisation)
+  const D = 1e-9, L = 1e-5, c1 = new Float64Array(4), K1 = new Float64Array(16);
+  for (const stat of [{ type: 'lattice', species: ['A'], cMax: 1000 }, { type: 'fermi-dirac', species: ['A'] }, { type: 'redlich-kister', species: ['A'], cMax: 1000, A: [1.2 * RT, 0.5 * RT] }]) {
+    const zL = 1.5, zR = -2;
+    const errs = [20, 80, 320].map((n) => {
+      const d = slab(stat, { n });
+      d.contacts = { left: { species: { A: { type: 'equilibrium', mu: RT * zL } }, phi: 'neutral' }, right: { species: { A: { type: 'equilibrium', mu: RT * zR } }, phi: 'neutral' } };
+      const m = compile(d), s = solve(m, null);
+      assert.ok(s.ok, s.reason);
+      const M = m.layout.stores.find((x) => x.id === 'amount@5:0').params.slice(2);
+      const N = solution(m, s.state).supply.find((x) => x.key === 'eta@0:0').value;
+      let P = 0;
+      const k = 4000, hz = (zL - zR) / k, c = (z) => (evaluate(M, [z], c1, K1), c1[0]);
+      for (let j = 0; j <= k; j++) P += (j === 0 || j === k ? 1 : j % 2 ? 4 : 2) * c(zR + j * hz);
+      P *= hz / 3;
+      return Math.abs(N / ((D / L) * P) - 1);
     });
-    d.contacts.right.V = right;
-    return d;
-  };
-  const cold = (V, right) => {
-    const s = new Device(def(V, right)).solve();
-    assert.ok(s.converged, `cold at ${V}, ${right}: ${s.warnings.join(' ')}`);
-    return s.terminals.left.current;
-  };
-  const dev = new Device(def(-0.5));
-  assert.ok(dev.solve().converged);
-  for (const V of [-0.55, -0.6, -0.65, -0.7, -0.75, -0.8]) {
-    dev.set({ contacts: { left: { V } } });
-    const s = dev.solve();
-    assert.ok(s.converged);
-    if (V === -0.6 || V === -0.8) assert.ok(Math.abs(cold(V) / s.terminals.left.current - 1) < 1e-6, `${V}: cold ${cold(V)}, swept ${s.terminals.left.current}`);
-  }
-  // the same states with both contacts shifted
-  assert.ok(Math.abs(cold(0, 0.6) / cold(-0.6) - 1) < 1e-6 && Math.abs(cold(-0.6, -0.6) / cold(0, 0) - 1) < 1e-6);
-});
-
-// Fable round 4's review of src/statistics.js: a custom model's invert stopped only on a step
-// under 1e-14, which near saturation (K small, c − target's round-off ε·c) it never took: a
-// custom Langmuir isotherm at 99% full was refused where the built-in lattice inverts.
-test('custom statistics invert near saturation, as the built-in lattice does', () => {
-  const cMax = 5000, cRef = 1000;
-  const langmuir = (zeta) => {
-    const w = (cRef / cMax) * Math.exp(zeta[0]), c = (cMax * w) / (1 + w);
-    return { c: [c], dcdzeta: [[c - (c * c) / cMax]] };
-  };
-  for (const x of [0.99, 0.999, 0.9999]) {
-    const sol = new Device({
-      species: [{ name: 'X', z: 0, cRef }],
-      materials: { m: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } }, statistics: [{ type: 'custom', species: ['X'], evaluate: langmuir }] } },
-      regions: [{ material: 'm', length: 1e-6, c0: { X: x * cMax } }],
-      contacts: { left: { V: 0 }, right: { V: 0 } },
-    }).solve();
-    assert.ok(sol.converged && Math.abs(sol.c.X[2] / (x * cMax) - 1) < 1e-12, `x ${x}: ${sol.c.X[2] / cMax}`);
+    // (a lattice gas of one species with no field along it is exact on any grid, as 1.x's docs say:
+    // its excess's drift is the one Scharfetter–Gummel integrates exactly; the others second order)
+    if (stat.type === 'lattice') assert.ok(errs.every((e) => e < 1e-13), `lattice: exact, ${errs}`);
+    else assert.ok(errs[2] < 1e-5 && errs[1] < errs[0] / 10 && errs[2] < errs[1] / 10, `${stat.type}: second order, ${errs}`);
   }
 });
 
-test("a contact's bath on an insertion host is refused, saying why (it said 'undefined is not a material')", () => {
-  const RT = GAS_CONSTANT * 298.15, x = [0.05, 0.2, 0.4, 0.6, 0.8, 0.95];
-  const E = x.map((v) => 0.4 - (RT / FARADAY) * Math.log(v / (1 - v)));
-  assert.throws(() => new Device({
-    species: [{ name: 'Li+', z: 1 }, { name: 'e-', z: -1 }],
-    materials: { host: { epsr: 0, species: { 'Li+': { D: 1e-14, mu0: 0, cRef: 30000 }, 'e-': { D: 1e-4, mu0: 0, cRef: 30000 } }, statistics: [{ type: 'insertion', species: ['Li+', 'e-'], cMax: 30000, ocv: { x, E, muRef: 0 } }] } },
-    regions: [{ material: 'host', length: 1e-6 }],
-    contacts: { left: { V: 0, bath: { c: { 'Li+': 15000, 'e-': 15000 }, reference: 'Li+' } }, right: { V: 0.3, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'bulk' } },
-  }), /host at this end has no φ .* a bath can't set its levels/);
+test('Debye–Hückel in a concentration cell: 100 | 10 mM NaCl between Cl⁻-reversible baths at no current reads 2t₊V_T[ln(c₁/c₂) + ln γ₁ − ln γ₂], the limiting law\'s 5 mV from the ideal; second order in h (the mesh instrument)', () => {
+  // (ε = 0, D₊ 1.334e-9, D₋ 2.032e-9, t₊ = D₊/(D₊ + D₋) constant; each bath at its c: ζ = ln(c/c_ref) + ln γ(c),
+  // Cl⁻ the terminal at offset 0, Na⁺ at 2V_Tζ, so the bath fixes the salt's level alone)
+  const lng = (c, a) => { const k = Math.sqrt(2 * Q * c); return (-lB * k) / (2 * (1 + k * a)); };
+  const tp = 1.334 / (1.334 + 2.032);
+  for (const a of [4e-10, 0]) {
+    const want = 2 * tp * VT * (Math.log(10) + lng(100, a) - lng(10, a));
+    const errs = [1e-6, 1e-7, 1e-8].map((h) => {
+      const bath = (c, extra) => ({ terminal: 'Cl-', phi: 'bulk', species: { 'Na+': { type: 'equilibrium', offset: 2 * VT * (Math.log(c / 1000) + lng(c, a)) }, 'Cl-': { type: 'equilibrium', offset: 0 } }, ...extra });
+      const m = compile({ T, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
+        materials: { w: { epsr: 0, species: { 'Na+': { D: 1.334e-9, mu0: 0 }, 'Cl-': { D: 2.032e-9, mu0: 0 } }, statistics: [{ type: 'debye-huckel', species: ['Na+', 'Cl-'], epsr: 78.3, a }] } },
+        regions: [{ material: 'w', length: 1e-5, c0: { 'Na+': 50, 'Cl-': 50 }, grid: { hmin: h, hmax: h } }],
+        contacts: { left: bath(100, { V: 0 }), right: bath(10, { I: 0 }) } });
+      const s = solve(m, null);
+      assert.ok(s.ok, s.reason);
+      return Math.abs(solution(m, s.state).terminals.right.V / want - 1);
+    });
+    assert.ok(errs[2] < 1e-6 && errs[1] < errs[0] / 50 && errs[2] < errs[1] / 50, `a ${a}: ${errs}`);
+    assert.ok(Math.abs(want - 2 * tp * VT * Math.log(10)) > (a === 0 ? 5e-3 : 3e-3), 'the activities show');
+  }
 });
 
-test("statistics: { type: 'ideal' } is accepted, and is the same as none", () => {
-  // (the documented type threw a TypeError before any check: Fable's review, 10 Nov 2026)
-  const def = (statistics) => ({
-    species: [{ name: 'X', z: 0, cRef: 1000 }],
-    materials: { m: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } }, ...(statistics ? { statistics } : {}) } },
-    regions: [{ material: 'm', length: 1e-6 }],
-    contacts: { left: { species: { X: { type: 'equilibrium', mu: 0 } }, phi: 'neutral' }, right: { species: { X: { type: 'equilibrium', mu: -2500 } }, phi: 'neutral' } },
-  });
-  const plain = new Device(def()).solve(), ideal = new Device(def([{ type: 'ideal', species: ['X'] }])).solve();
-  assert.equal(ideal.contacts.left.flux.X, plain.contacts.left.flux.X);
-  assert.throws(() => new Device(def([{ type: 'ideal', species: ['X'], cMax: 1 }])), /cMax: not a field of an ideal model \(type, species\)/);
+test('a degenerate n⁺p silicon diode (N_D = 5 N_c, Fermi–Dirac for both carriers): its current from 0.1 to 0.3 V against an independent BVP (fixtures/diode_fd.py, scipy\'s collocation), and under Boltzmann statistics another current', () => {
+  // (the BVP's doping, N(x) = (N_D − N_A)/2 − (N_D + N_A)/2·tanh((x − 0.2 µm)/1 nm), given here as a
+  // fixed-charge profile; silicon at 300 K from src/data.js; mass action k = 1e7 m³/(mol·s), its
+  // prefactor k·n·p in concentrations and its affinity from the levels (as the kinetics are; until 30
+  // Nov the fixture and driftlet both had k·N_cN_v·e^{ζ_n+ζ_p}, activities; the change moves the
+  // BVP's current by −2.1e-5, below this test's offset, so statistics-seams.test.js's rates are what
+  // see it); ohmic contacts. Both routes converge well below their difference: driftlet's current
+  // moves < 1e-8 between grids (hmin 1e-11 to 4e-11, hmax 5 to 20 nm), the BVP's < 1e-11 between
+  // its tolerances 1e-6 and 1e-7. They differ by a steady 2.4e-5 to 4.7e-5, the same with N_D = 1e18
+  // cm⁻³ (not degenerate), with k a hundredth, and with the junction half as wide (both currents then
+  // move by the same −3.3e-5): unexplained, and held at 1e-4.)
+  const si = semiconductor('Si', { T: 300 }), Nc = si.materials.Si.species['e-'].cRef, NA = 1e17 * 1e6 / AVOGADRO, ND = 5 * Nc;
+  const xs = [], vs = [];
+  for (let k = -4000; k <= 4000; k++) { const x = 0.2e-6 + k * 5e-12; xs.push(x); vs.push(F * (0.5 * (ND - NA) - 0.5 * (ND + NA) * Math.tanh((x - 0.2e-6) / 1e-9))); }
+  const prof = { x: xs, values: vs }, hold = (V) => ({ V, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' });
+  const device = (V, fd = true) => {
+    const mats = structuredClone(si.materials);
+    if (fd) mats.Si.statistics = [{ type: 'fermi-dirac', species: ['e-', 'h+'] }];
+    return { T: 300, species: si.species, materials: mats, regions: [{ material: 'Si', length: 0.2e-6, fixedCharge: prof }, { material: 'Si', length: 1e-6, fixedCharge: prof }],
+      interfaces: [{ dipole: 0 }], contacts: { left: hold(0), right: hold(V) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e7 } }], grid: { hmin: 2e-11, hmax: 1e-8, ratio: 1.03 } };
+  };
+  const I = (d) => { const m = compile(d), s = solve(m, null); assert.ok(s.ok, s.reason); return solution(m, s.state).terminals.right.current; };
+  for (const r of readFileSync(new URL('./fixtures/diode_fd.ndjson', import.meta.url), 'utf8').trim().split('\n').map(JSON.parse)) {
+    assert.ok(r.Jspread < 1e-12 && Math.abs(r.NvCm3 / SEMICONDUCTORS.Si.Nv - 1) < 1e-12, 'the fixture: its current constant through it, its N_v data.js\'s');
+    const J = I(device(r.V));
+    assert.ok(Math.abs(J / r.J - 1) < 1e-4, `${r.V} V: ${J} vs the BVP's ${r.J}`);
+    // (Boltzmann's: 2.1e-3 more at 0.3 V, the n⁺ side's hole injection, a small share of the current
+    // there, which electrons into the p side carry; 20 times the tolerance, 60 times the offset)
+    if (r.V === 0.3) assert.ok(Math.abs(I(device(r.V, false)) / J - 1) > 1e-3, 'Boltzmann statistics give another current');
+  }
+});
+
+test('statistics through the probes on shared models (a three-ion lattice, Debye–Hückel); mirrored and reordered the same state', () => {
+  const salt = (stat, order = [0, 1, 2]) => {
+    const ions = [['Na+', 1, 100, 1e-9], ['Cl-', -1, 120, 2e-9], ['Ca2+', 2, 10, 0.8e-9]], pick = order.map((k) => ions[k]);
+    return {
+      T, species: pick.map(([name, z]) => ({ name, z, cRef: 1000 })),
+      materials: { w: { epsr: 0, species: Object.fromEntries(pick.map(([name, , , D]) => [name, { D, mu0: 0 }])), statistics: [stat] } },
+      regions: [{ material: 'w', length: 1e-6, c0: Object.fromEntries(pick.map(([name, , c]) => [name, c])), grid: { hmin: 5e-8, hmax: 5e-8 } }],
+      contacts: { left: { terminal: 'Cl-', phi: 'bulk', species: Object.fromEntries(pick.map(([name, z, c]) => [name, { type: 'equilibrium', offset: (VT / z) * Math.log(c / 1000) }])) }, right: {} },
+    };
+  };
+  for (const stat of [{ type: 'lattice', species: ['Na+', 'Cl-', 'Ca2+'], cMax: 3000 }, { type: 'debye-huckel', species: ['Na+', 'Cl-', 'Ca2+'], epsr: 78.3, a: 4e-10 }]) {
+    const d = salt(stat), m = compile(d);
+    none(P.derivatives(m), `${stat.type}: derivatives`);
+    none(P.electricalGauge(m), `${stat.type}: electrical gauge`);
+    none(P.chemicalGauge(d, [0.3, -0.2, 0.7]), `${stat.type}: chemical gauge`);
+    for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) none(v.violations, `${stat.type}: ${kind}`);
+    const s = solve(m, null), r = solve(compile(salt({ ...stat, species: ['Ca2+', 'Na+', 'Cl-'] }, [2, 0, 1])), null);
+    assert.ok(s.ok && r.ok, s.reason ?? r.reason);
+    const cNa = (mm, st) => { const x = mm.layout.stores.find((q) => q.id === `amount@7:${mm.spec.speciesIndex.get('Na+')}`); return solution(mm, st).workspace.amount[x.index]; };
+    assert.ok(Math.abs(cNa(m, s.state) / cNa(compile(salt({ ...stat, species: ['Ca2+', 'Na+', 'Cl-'] }, [2, 0, 1])), r.state) - 1) < 1e-12, `${stat.type}: reordered`);
+  }
+});
+
+test('statistics: their spelling, and what is refused by name', () => {
+  const d = (stat, mat = {}) => { const x = slab(stat); x.contacts.left.species.A.mu = 0; Object.assign(x.materials.m, mat); return x; };
+  refuses(d({ type: 'redlich-kister', species: ['A'], cMax: 1000, A: [2.01 * RT] }), /not convex near x = 0\.500 .* a miscibility gap, Ω ≥ 2RT for a regular solution\)\. With μ̄ the unknown/);
+  refuses(d({ type: 'insertion', species: ['A'] }), /'insertion' is a host's here/);
+  refuses(d({ type: 'custom', species: ['A'] }), /'custom' statistics \(a function\) aren't data: planned/);
+  refuses(d({ type: 'fermi-dirac', species: ['A'], order: 1 }), /order: 1\/2 \(a 3D band\) or 0 \(2D\)/);
+  refuses(d({ type: 'debye-huckel', species: ['A'], epsr: 78 }), /'A' is neutral; Debye–Hückel's activity coefficients are an ion's/);
+  refuses(d({ type: 'lattice', species: ['B'], cMax: 1 }), /unknown species "B"/);
+  refuses(d({ type: 'lattice', species: ['A'] }), /cMax \(sites, mol\/m³\) must be a positive number/);
+  const two = d({ type: 'lattice', species: ['A'], cMax: 1000 }); two.materials.m.statistics.push({ type: 'fermi-dirac', species: ['A'] });
+  refuses(two, /'A' is in two models/);
 });

@@ -14,9 +14,10 @@ oracle() {
     chrt -i 0 ionice -c3 node tools/oracle/oracle.js "$@"
 }
 scratch="$HOME/.cache/driftlet-claude/2.0/oracle"
-oracle record "$scratch/corpus" --root "$PWD"
-oracle replay "$scratch/corpus" "$scratch/a" --root "$PWD"
-oracle replay "$scratch/corpus" "$scratch/b" --root /path/to/second/checkout
+v1="$scratch/v1.26.0"   # a 1.x checkout: git worktree add "$v1" v1.26.0
+oracle record "$scratch/corpus" --root "$v1"
+oracle replay "$scratch/corpus" "$scratch/a" --root "$v1"
+oracle replay "$scratch/corpus" "$scratch/b" --root "$PWD"
 oracle compare "$scratch/a" "$scratch/b"
 oracle selfcheck "$scratch/b"
 ```
@@ -27,7 +28,10 @@ and the inspected directory, respectively. Each command reports its wall time.
 Recording runs one test or benchmark process at a time. Replay runs up to two worker
 processes. Each process scope has a 4 GB memory cap and no swap.
 
-The recorder runs each `test/*.test.js` file, then stress and combos with `--n 8`.
+The recorder runs each `test/*.test.js` file of the `--root` checkout, then stress and
+combos with `--n 8`: a 1.x checkout's, since this one's test/ and bench/ are 2.0's (the
+cutover). Replay reads a checkout's `oracle-adapter.js` (this one's, for 2.0) or, where
+there is none, the default adapter on its `src/index.js` (1.x).
 Its preload uses fingerprint's 0.1 ms clock and instruments `src/index.js` in memory.
 Each device attempt gets an origin and a JSON file, even if construction is refused
 or there are no later calls. Public methods are detected on the prototype. The 1.x

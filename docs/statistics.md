@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # Statistics
 
 A material's **statistics** say how its concentrations follow from its species' potentials.
@@ -83,7 +82,7 @@ mol/L, which `debye-huckel` measures, and a crowded double layer wants `lattice`
 
 1.x's `insertion` model is an [insertion host](#insertion-hosts) here, a conductor material of its
 own. `custom` statistics (a function) are refused, since a definition is data and a function
-isn't (planned, ROADMAP.md, "src2 statistics").
+isn't (planned, ROADMAP.md, "src statistics").
 
 ### Fermi–Dirac
 
@@ -165,7 +164,7 @@ only its own species. Two, one per salt, would put 10 mM NaCl in 90 mM KNO₃ at
 activity coefficients of 10 mM rather than 100 mM, its
 $`(\bar\mu_{\mathrm{Na^+}} + \bar\mu_{\mathrm{Cl^-}})/F`$ 7.8 mV from the one model's (from the formula
 above). An ion stated ideal beside the model is left out of κ too, as written; nothing warns of
-that (1.x did, as it did of the next point; ROADMAP.md, "src2 statistics"). A library piece that adds
+that (1.x did, as it did of the next point; ROADMAP.md, "src statistics"). A library piece that adds
 ions to a material under Debye–Hückel ([kit](kit.md)) joins its model or is refused.
 
 Single-ion activity coefficients are a convention: only neutral combinations (the mean
@@ -213,7 +212,7 @@ strictly falls for a cation, rises for an anion. A flat plateau means phase sepa
 isn't supported yet. The table is read as $`\zeta = \ln(x/(1-x)) + r(x)`$: the residual $`r`$, the
 host's non-ideality, is a shape-preserving cubic between points and continues linearly beyond
 them. Ideal and regular-solution curves are therefore reproduced exactly (a table sampled from
-Frumkin's isotherm is the Frumkin host, test2/ocv.test.js), and $`x`$ stays within $`(0, 1)`$ at any
+Frumkin's isotherm is the Frumkin host, test/ocv.test.js), and $`x`$ stays within $`(0, 1)`$ at any
 potential. The interpolated curve is checked for monotonicity at compile, exactly rather than
 sampled: at every point, through both linear ends, and at its least slope inside each interval. A
 curve far flatter than the ideal term near an end (E falling by millivolts over the last few
@@ -253,7 +252,7 @@ voltage tested between short calls, as in the example below.
 
 Inside, the Li⁰ hops between neighbouring sites, a mean-field lattice-gas flux with mobility
 $`D c_{\mathrm{max}}\theta(1-\theta)/RT`$: Fick's law exactly for a lattice gas, and in general a
-chemical diffusivity $`D\,\theta(1-\theta)\,\mathrm{d}\zeta/\mathrm{d}\theta`$ (Darken's; test2/host.test.js
+chemical diffusivity $`D\,\theta(1-\theta)\,\mathrm{d}\zeta/\mathrm{d}\theta`$ (Darken's; test/host.test.js
 holds the finite Warburg forms with it). $`D`$ is the dilute-limit coefficient, as everywhere.
 For an ideal-solution curve, $`E = E^\circ - (RT/(zF))\ln(x/(1-x))`$, the chemical diffusivity is
 $`D`$ itself at every filling. (1.x's host, an ion and its carrier each at constant mobility, gave
@@ -274,7 +273,7 @@ statistics here. Both are conductors with no $`\phi`$ of their own:
 - **A metal** is the one-carrier case: its Fermi level is its only unknown.
 - **An insertion host** adds the neutral combination: only its potential sets the composition.
 
-Not yet (ROADMAP.md, "src2 hosts"): several inserted species sharing sites, two phases, a host's
+Not yet (ROADMAP.md, "src hosts"): several inserted species sharing sites, two phases, a host's
 face toward an electrolyte region, links into a host, a carrier with statistics of its own (a
 semiconducting host), and a general mixed conductor with more mobile species, which needs fully
 populated mutual capacitance and conductance matrices.

@@ -1,940 +1,509 @@
-// Linear stability analysis (src/stability.js) and transposed block-tridiagonal solves
-// (src/blockTridiagonal.js): four physics acceptance gates (Hodgkin–Huxley Hopf vs advance(),
-// RC + Sol's C_face=1e16 cancellation cut, blocked diffusion discrete cosine spectrum + immobile
-// local constraints, Fe³⁺/Fe²⁺ d26594 falling vs rising branch vs kicked advance()) plus contract
-// checks (non-steady refusal, bit-for-bit state preservation, profiles, debug hook, verdicts).
-
-import { test } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Device, EPS0, FARADAY, GAS_CONSTANT, SolverError } from '../src/index.js';
-import { BlockTridiagonal, ComplexBlockTridiagonal } from '../src/blockTridiagonal.js';
-import { build, layer, ohmic, metal, aqueous, bath, hodgkinHuxley, pulse } from '../src/kit.js';
-import { caseRng } from '../bench/combos/rng.js';
-import membraneFamily from '../bench/combos/families/membrane.js';
-import { choice as lawChoice, device as lawDevice } from '../tools/lawsweep-devices.js';
+import { compile } from '../src/compile.js';
+import { solve } from '../src/steady.js';
+import { isomers, resistor, diode, salt, si, perCm3, chargedWell } from './slice-fixtures.js';
+import { bistable, linearChemistry, mos, openBase } from './stability-fixtures.js';
+import { advance } from '../src/advance.js';
+import { solution } from '../src/readout.js';
+import { impedance } from '../src/impedance.js';
+import { EPS0, FARADAY as F, GAS_CONSTANT as R } from '../src/constants.js';
 
-// --- Helper: deterministic pseudo-random generator for linear algebra unit tests ---
-function lcg(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 2147483648 - 1;
-  };
+const { stability } = await import('../src/stability.js').catch((error) => {
+  if (error.code !== 'ERR_MODULE_NOT_FOUND' || !error.url?.endsWith('/src/stability.js')) throw error;
+  return {};
+});
+
+test('linear stability of closed isomers gives the analytic uniform reaction rate', () => {
+  const def = isomers({ V: 0, kf: 7 });
+  def.grid = { minCells: 16 };
+  const model = compile(def);
+  const steady = solve(model, null);
+  assert.ok(steady.ok, steady.reason);
+  const result = stability(model, steady.state, { modes: 1, shifts: [0] });
+  assert.ok(result.ok, result.reason);
+  const expected = -7 * (1 + Math.exp(-2000 / model.RT));
+  const [leading] = result.modes;
+  assert.ok(Math.abs(leading.lambda.re - expected) <= 1e-10 * Math.abs(expected), JSON.stringify(leading.lambda));
+  assert.equal(leading.lambda.im, 0);
+  assert.ok(leading.lambda.re + 10 * leading.error < 0);
+});
+
+function close(got, want, tolerance, what) {
+  assert.ok(Math.abs(got - want) <= tolerance, `${what}: got ${got}, expected ${want} ± ${tolerance}`);
 }
 
-// --- Helper: Hodgkin–Huxley classic space-clamped fixture (E_Na=+50, E_K=-77, E_Cl=-54.387 mV) ---
-function hhDevice(I_uAcm2, { L = 1e-6, hmin = 20e-9, hmax = 0.2e-6 } = {}) {
-  const T = 279.45;
-  const VT = (GAS_CONSTANT * T) / FARADAY;
-  const inside = { 'Na+': 50, 'K+': 400, 'Cl-': 40, 'A-': 410 };
-  const out = {
-    'Na+': 50 * Math.exp(0.05 / VT),
-    'K+': 400 * Math.exp(-0.077 / VT),
-    'Cl-': 40 * Math.exp(0.054387 / VT),
-  };
-  out['A-'] = out['Na+'] + out['K+'] - out['Cl-'];
-  const water = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T });
-  water.species.push({ name: 'A-', z: -1, cRef: 1000 });
-  water.materials.water.species['A-'] = { D: 0.5e-9, mu0: 0 };
-  const hh = hodgkinHuxley({ T, linear: true });
-  return new Device(
-    build({
-      T,
-      library: [water],
-      stack: [
-        bath(out, 0),
-        layer('water', L, { c0: out }),
-        { phi: { type: 'capacitive', C: 0.01 }, gates: hh.gates, species: { ...hh.species, 'A-': 'blocked' } },
-        layer('water', L, { c0: inside }),
-        bath(inside, { I: I_uAcm2 * 1e-2 }),
-      ],
-      grid: { hmin, hmax },
-    }),
-  );
+function analyze(def, { records, allowRefusal = false, ...options } = {}) {
+  const model = compile(def, { records });
+  const { ok, state, reason } = solve(model, null);
+  assert.ok(ok, reason);
+  const result = stability(model, state, options);
+  if (!allowRefusal) assert.ok(result.ok, result.reason);
+  return { model, state, result };
 }
 
-// --- Helper: Fe3+/Fe2+ d26594 N-shaped I-V fixture (from test/homotopy.test.js) ---
-function feSpec(drive = { I: -62.90054296647188 }) {
-  return {
-    T: 300,
-    species: [
-      { name: 'Fe3+', z: 3, cRef: 1000 },
-      { name: 'Fe2+', z: 2, cRef: 1000 },
-      { name: 'Na+', z: 1, cRef: 1000 },
-      { name: 'Cl-', z: -1, cRef: 1000 },
-      { name: 'e-', z: -1 },
-    ],
-    materials: {
-      water: {
-        epsr: 78.3,
-        species: {
-          'Fe3+': { D: 6.04e-10, mu0: -4700 },
-          'Fe2+': { D: 7.19e-10, mu0: -78900 },
-          'Na+': { D: 1.334e-9, mu0: -261905 },
-          'Cl-': { D: 2.032e-9, mu0: -131228 },
-        },
-        T: 298.15,
-        mu0T: 298.15,
-      },
-      Pt: { conductor: { species: 'e-', conductivity: 9523809.523809524 } },
-    },
-    regions: [
-      { material: 'Pt', length: 1e-6 },
-      {
-        c0: { 'Fe3+': 49.26617526505966, 'Fe2+': 2.8287313025525, 'Na+': 14.483483670977007, 'Cl-': 167.93947207126098 },
-        material: 'water',
-        length: 3.029892868410713e-6,
-      },
-      { material: 'Pt', length: 1e-6 },
-    ],
-    interfaces: [
-      { phi: { type: 'capacitive', C: 0.28032231191173196 }, zeroCharge: 0.18351268186233938, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 0.044465444935077036, alpha: 0.4318889715708792 }] },
-      { phi: { type: 'capacitive', C: 0.28032231191173196 }, zeroCharge: 0.18351268186233938, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 0.044465444935077036, alpha: 0.4318889715708792 }] },
-    ],
-    contacts: {
-      left: { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'bulk' },
-      right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'bulk', ...drive },
-    },
-    grid: { hmin: 1.4284780382255565e-10, hmax: 6.391660743434045e-8, ratio: 1.1937939652428031 },
-  };
+test('resistor charge diffusion adds the Dirichlet ladder to dielectric relaxation', (t) => {
+  const ND = perCm3(1e16), L = 1e-4, N = 80, D = si.Dn;
+  const dielectric = F * F * D * ND / (R * 300 * si.epsr * EPS0);
+  const def = { ...resistor({ ND, L, V: 0 }), grid: { minCells: N } };
+  const { result } = analyze(def, { modes: 2, shifts: [-dielectric] });
+  assert.equal(result.verdict, 'stable');
+  for (let j = 0; j < 2; j++) {
+    const theta = Math.sin((j + 1) * Math.PI / (2 * N));
+    const rate = -(dielectric + 4 * D * (N / L) * (N / L) * theta * theta);
+    close(result.modes[j].lambda.re, rate, 1e-11 * dielectric, 'discrete charge diffusion');
+    close(result.modes[j].lambda.re, -dielectric, 1e-5 * dielectric, 'long-device dielectric limit');
+  }
+  t.diagnostic(`Dielectric relaxation ${-dielectric} s⁻¹, first two finite modes ${result.modes.map(m => m.lambda.re)}`);
+});
+
+test('blocking salt has the neutral diffusion ladder and the thin-layer charging mode', (t) => {
+  const D = 1e-9, c0 = 1, L = 1e-6, eps = 78.4 * EPS0, RT = R * 298.15;
+  const ld = Math.sqrt(eps * RT / (2 * F * F * c0)), bulk = D / (ld * ld);
+  const bta = -D / (ld * (L / 2));
+  const wall = { V: 0, phi: 'pinned', zeroCharge: 0 };
+  // Odd charge eigenfunction sinh(kx) in a symmetric cell: the fixed-potential and
+  // zero-flux conditions give s = −D tanh(kd)/(λ_D² k d), k² = (s + D/λ_D²)/D.
+  let exact = bta;
+  for (let i = 0; i < 12; i++) {
+    const kd = Math.sqrt((exact + bulk) / D) * L / 2;
+    exact = -bulk * Math.tanh(kd) / kd;
+  }
+  const charging = [];
+  for (const h of [2e-9, 1e-9]) {
+    const definition = { ...salt({ V: 0, grid: { hmin: h, hmax: h } }), contacts: { left: wall, right: wall } };
+    const { result } = analyze(definition, { modes: 6, shifts: [0], dimension: 36 });
+    for (let n = 1; n <= 4; n++) {
+      const k = n * Math.PI / L, lambda = -D * k * k;
+      close(result.modes[n - 1].lambda.re, lambda, 5.5e-5 * Math.abs(lambda), 'diffusion');
+    }
+    const mode = result.modes[4];
+    charging.push(mode.lambda.re);
+    close(mode.lambda.re, bta, 0.012 * Math.abs(bta), 'BTA charging limit');
+    // In the charging mode the two perturbations are opposite pointwise.
+    let gross = 0, neutral = 0;
+    const { 'Na+': a, 'Cl-': b } = mode.profile.c;
+    for (let i = 0; i < a.re.length; i++) {
+      gross = Math.max(gross, Math.abs(a.re[i]), Math.abs(b.re[i]));
+      neutral = Math.max(neutral, Math.abs(a.re[i] + b.re[i]));
+    }
+    assert.ok(neutral < 1e-10 * gross, `neutral amplitude ${neutral} of ${gross}`);
+  }
+  const richardson = (4 * charging[1] - charging[0]) / 3;
+  const refinement = (charging[0] - exact) / (charging[1] - exact);
+  assert.ok(refinement > 3.8 && refinement < 4.2, `charging error ratio ${refinement}`);
+  close(richardson, exact, 1.2e-5 * Math.abs(exact), 'charging pole of continuum PNP');
+  t.diagnostic(`Charging: BTA ${bta}, exact continuum ${exact}, discrete ${charging}, extrapolated ${richardson} s⁻¹`);
+});
+
+test('equilibrium has no growing or complex rates, and the free-energy quotient is reciprocal', () => {
+  const definitions = [resistor({ V: 0 }), diode(), salt({ V: 0.03 }), isomers({ V: 0 }), mos()];
+  for (const def of definitions) {
+    const { model, state, result } = analyze(def, { modes: 3 });
+    const { workspace: ws } = solution(model, state), L = model.layout;
+    const { modes } = result;
+    for (const mode of modes) {
+      const { profile, lambda, error } = mode;
+      assert.ok(lambda.re + 10 * error < 0, JSON.stringify(lambda));
+      assert.ok(Math.abs(lambda.im) <= 10 * error, JSON.stringify(lambda));
+      let energy = 0, dissipation = 0;
+      const real = (row) => profile.slots.re[row] + profile.lo.re[row];
+      for (const st of L.stores) if (st.row >= 0 && st.row < L.n) {
+        const name = model.spec.species[st.species].name;
+        energy += st.measure * profile.c[name].re[st.box] * real(st.row);
+      }
+      for (const ch of L.channels) if (ch.carries === 'species' && ch.law) {
+        let affinity = 0;
+        for (const { row, nu } of ch.ends) if (row < L.n) affinity -= nu * real(row);
+        dissipation += ch.affinity.sign * ws.slopes[ch.offset + ch.affinity.input] * affinity * affinity;
+      }
+      assert.ok(energy > 0 && dissipation > 0);
+      close(-dissipation / energy, lambda.re, 5e-7 * Math.abs(lambda.re), 'free-energy quotient');
+    }
+    // For two modes, H A is symmetric: both mixed free-energy products must agree, and
+    // their common value vanishes for distinct rates. Compute the two terms independently.
+    const [a, b] = modes;
+    let ab = 0, ba = 0, size = 0;
+    for (const st of L.stores) if (st.row >= 0 && st.row < L.n) {
+      const name = model.spec.species[st.species].name;
+      const p = st.measure * a.profile.c[name].re[st.box] * b.profile.slots.re[st.row];
+      const q = st.measure * b.profile.c[name].re[st.box] * a.profile.slots.re[st.row];
+      ab += p; ba += q; size += Math.abs(p) + Math.abs(q);
+    }
+    close(ab, ba, 5e-7 * size, 'reciprocity of the amount-to-level response');
+  }
+});
+
+test('all B-null invariants are absent from the finite profiles, including beside 10⁻¹¹ s⁻¹', () => {
+  // Use the stable outer root. A conserved zero mode would sort ahead of
+  // the physical reaction mode if the constraint were missing.
+  const { def, records } = bistable(2e-11, 0.5, 0.5);
+  const { model, result } = analyze(def, { records, modes: 1, shifts: [0] });
+  const [mode] = result.modes;
+  close(mode.lambda.re, -1e-11, 2e-19, 'nonconserved slow rate');
+  // The record converts one A to one B at every box. Use the independently
+  // specified total A+B, including both half cells.
+  let sum = 0, gross = 0;
+  const { A, B } = mode.profile.c;
+  for (let i = 0; i < A.re.length; i++) {
+    const vol = model.spec.grid.vol[i];
+    sum += vol * (A.re[i] + B.re[i]);
+    gross += vol * (Math.abs(A.re[i]) + Math.abs(B.re[i]));
+  }
+  assert.ok(gross > 0);
+  close(sum, 0, 1e-13 * gross, 'total A plus B');
+});
+
+test('record-only bistability gives one growing mode at the middle root', () => {
+  const { def, records } = bistable(20, 0.5);
+  const { result } = analyze(def, { records, modes: 3, shifts: [0, 3] });
+  assert.equal(result.verdict, 'unstable');
+  assert.equal(result.modes.filter(m => m.lambda.re > 10 * m.error).length, 1);
+  close(result.modes[0].lambda.re, 5, 1e-11, 'linearisation at the unstable root');
+});
+
+test('separate almost equal real modes and conjugate modes use their own residuals', () => {
+  const diag = linearChemistry([[-1, 0], [0, -1.0000001]]);
+  const clustered = analyze(diag.def, { records: diag.records, modes: 2, shifts: [0] }).result.modes;
+  close(clustered[0].lambda.re, -1, 1e-12, 'first root');
+  close(clustered[1].lambda.re, -1.0000001, 1e-12, 'second root');
+  assert.ok(clustered.every(m => m.lambda.im === 0 && m.uncertainty.iteration < 1e-8));
+  const oscillatory = linearChemistry([[2, -17], [17, 2]]);
+  const { result } = analyze(oscillatory.def, { records: oscillatory.records, modes: 2, shifts: [{ re: 1, im: 17 }, { re: 1, im: -17 }] });
+  assert.equal(result.verdict, 'unstable');
+  for (const [k, expected] of [17, -17].entries()) {
+    const m = result.modes[k];
+    close(m.lambda.re, 2, 1e-11, 'Hopf growth');
+    close(m.lambda.im, expected, 1e-11, 'Hopf frequency');
+    assert.ok(m.residual.right < 1e-8 && m.residual.left < 1e-8);
+  }
+});
+
+test('reflecting the stack or permuting species preserves the finite spectrum through ideal ties', () => {
+  const NA = perCm3(2e17), ND = perCm3(1e16);
+  const equivalent = [diode({ NA, ND }), diode({ NA, ND, mirrored: true }), diode({ NA, ND, mirrored: true })];
+  equivalent[2].species.reverse();
+  const reference = analyze(equivalent[0], { modes: 4, shifts: [0] }).result.modes;
+  for (const def of equivalent.slice(1)) {
+    const { model, result } = analyze(def, { modes: 4, shifts: [0] });
+    // (a tie kept as a multiplier: its constraint on each mode's profile; a shared tie holds by
+    // construction, R's unknown being L's)
+    assert.ok(model.layout.ties.length + model.sharedTies.length >= 3);
+    for (let j = 0; j < reference.length; j++) {
+      const { lambda, error } = result.modes[j], expected = reference[j];
+      close(lambda.re, expected.lambda.re, 10 * (error + expected.error), 'mirror or permutation');
+      for (const { input, slot } of model.layout.ties) {
+        const p = result.modes[j].profile;
+        const tie = input.form.slots.reduce((sum, row, i) => sum + input.form.weights[i] * p.slots.re[row], 0);
+        close(tie, 0, 1e-12, model.layout.keys[slot]);
+      }
+    }
+  }
+});
+
+test('advance measures the leading closed-isomer decay through finite storage changes', (t) => {
+  const { model, state, result } = analyze(isomers({ V: 0, kf: 10 }), { modes: 1, shifts: [0] });
+  const mode = result.modes[0], base = solution(model, state);
+  const perturbed = { ...state, u: state.u.slice(), uLo: state.uLo.slice() };
+  const amplitude = 1e-4;
+  for (const st of model.layout.stores) {
+    if (st.row < 0 || st.row >= model.layout.n) continue;
+    const name = model.spec.species[st.species].name;
+    const dc = mode.profile.c[name].re[st.box];
+    perturbed.uLo[st.row] += Math.log1p(amplitude * dc * st.measure / base.workspace.amount[st.index]);
+  }
+  const t1 = 0.05;
+  const advanced = advance(model, perturbed, state.controls, { t1, step: t1 / 128, method: 'bdf2' });
+  assert.ok(advanced.ok, advanced.reason);
+  const molesA = (a) => model.layout.stores.reduce((v, st) => v + (st.species === 0 ? a.workspace.amount[st.index] : 0), 0);
+  const initial = molesA(solution(model, perturbed)) - molesA(base);
+  const final = molesA(solution(model, advanced.state)) - molesA(base);
+  const measured = Math.log(final / initial) / t1;
+  close(mode.lambda.re, measured, 5e-5 * Math.abs(measured), 'measured time-domain decay');
+  t.diagnostic(`advance ${measured} s⁻¹, stability ${mode.lambda.re} s⁻¹`);
+});
+
+function impedanceZero(model, state, terminal, a, b, tolerance) {
+  function Z(s) {
+    const point = impedance(model, state, { rates: [s], terminals: [terminal] });
+    assert.ok(point.ok, point.reason ?? point.points?.[0].reason);
+    assert.ok(point.Z.im[0] === 0);
+    return point.Z.re[0];
+  }
+  let fa = Z(a), fb = Z(b);
+  assert.ok(fa > 0 && fb < 0, 'Z must change sign from positive to negative at the Y pole');
+  // Stop while the samples are well conditioned. A secant through the
+  // independently bracketed sign change then removes the bracket's width.
+  while (b - a > tolerance) {
+    const mid = a + (b - a) / 2, fm = Z(mid);
+    if (fm > 0) { a = mid; fa = fm; }
+    else { b = mid; fb = fm; }
+  }
+  return a - fa * (b - a) / (fb - fa);
 }
 
-// ============================================================================
-// 0. BlockTridiagonal.solveT and ComplexBlockTridiagonal.solveT / solveH
-// ============================================================================
+test('continued terminal impedance locates the held-voltage pole of the blocking salt admittance', (t) => {
+  const wall = { V: 0, phi: 'pinned', zeroCharge: 0 };
+  const def = { ...salt({ V: 0, grid: { hmin: 3e-9, hmax: 3e-9 } }), contacts: { left: wall, right: wall } };
+  const { model, state, result } = analyze(def, { modes: 5, shifts: [0] });
+  const rate = impedanceZero(model, state, 'right', -215000, -200000, 0.1);
+  close(result.modes[4].lambda.re, rate, 1e-7 * Math.abs(rate), 'impedance zero');
+  const omega = 2e5;
+  const ac = impedance(model, state, { omegas: [omega] });
+  const laplace = impedance(model, state, { rates: [{ re: 0, im: omega }, { re: 0, im: -omega }] });
+  assert.ok(ac.ok && laplace.ok);
+  assert.equal(laplace.Y.re[0], ac.Y.re[0]);
+  assert.equal(laplace.Y.im[0], ac.Y.im[0]);
+  assert.equal(laplace.Y.re[1], ac.Y.re[0]);
+  assert.equal(laplace.Y.im[1], -ac.Y.im[0]);
+  t.diagnostic(`Z(s) zero ${rate} s⁻¹, mode ${result.modes[4].lambda.re} s⁻¹`);
+});
 
-test('BlockTridiagonal.solveT matches Mᵀ x = b for non-uniform blocks (both left and right sweeps)', () => {
-  const sizes = [2, 3, 1, 2];
-  const rand = lcg(0x123456);
-  for (const forceRight of [false, true]) {
-    const bt = new BlockTridiagonal(sizes.length, sizes);
-    bt.bothWays = forceRight;
-    const N = bt.size;
-    const M = Array.from({ length: N }, () => new Float64Array(N));
-    for (let i = 0; i < sizes.length; i++) {
-      const m = sizes[i];
-      if (i > 0) {
-        const mp = sizes[i - 1];
-        for (let r = 0; r < m; r++) for (let c = 0; c < mp; c++) {
-          const v = rand() * 0.4;
-          bt.A[bt.offA[i] + r * mp + c] = v;
-          M[bt.offX[i] + r][bt.offX[i - 1] + c] = v;
-        }
-      }
-      for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) {
-        // Make block 0 ill-conditioned when forceRight is true so bothWays picks fromRight.
-        const diag = forceRight && i === 0 ? 1e-6 : 3;
-        const v = (r === c ? diag : 0) + rand() * 0.4;
-        bt.B[bt.offB[i] + r * m + c] = v;
-        M[bt.offX[i] + r][bt.offX[i] + c] = v;
-      }
-      if (i < sizes.length - 1) {
-        const mn = sizes[i + 1];
-        for (let r = 0; r < m; r++) for (let c = 0; c < mn; c++) {
-          const v = rand() * 0.4;
-          bt.C[bt.offC[i] + r * mn + c] = v;
-          M[bt.offX[i] + r][bt.offX[i + 1] + c] = v;
-        }
-      }
+test('the shared island border resolves the inversion layer, open base and charged well', (t) => {
+  for (const [name, definition, terminal, a, b] of [
+    ['MOS', mos(), 'right', -0.017, -0.016],
+    ['npn', openBase(), 'left', -0.0385, -0.038],
+  ]) {
+    const { model, state, result } = analyze(definition, { modes: 1, shifts: [0] });
+    const rate = impedanceZero(model, state, terminal, a, b, 2e-6);
+    close(result.modes[0].lambda.re, rate, 1e-6 * Math.abs(rate), name);
+    assert.ok(result.diagnostics.islands.length > 0);
+    const without = stability(model, state, { modes: 1, shifts: [0], islands: false });
+    assert.ok(!without.ok || Math.abs(without.modes[0].lambda.re / rate - 1) < 1e-6, without.reason);
+    if (name === 'MOS') {
+      // A shift 1.66e-10 s⁻¹ from the pole, 0.004 of the pole's own error bar (4.2e-8): singular to
+      // working precision. With multipliers the first split leaves it unresolved and another
+      // exchange budget factors it, recovering the same mode; with shared ties it is refused, by
+      // that reason. Either way never another mode.
+      const nearPole = stability(model, state, { modes: 1, shifts: [-0.016560931320732622] });
+      assert.ok(Math.abs(-0.016560931320732622 - result.modes[0].lambda.re) < 0.01 * result.modes[0].error, 'the shift is the pole, to its error bar');
+      if (model.ties === 'multipliers') assert.ok(nearPole.ok, nearPole.reason);
+      if (nearPole.ok) close(nearPole.modes[0].lambda.re, rate, 1e-6 * Math.abs(rate), 'MOS after the exchange retry');
+      else assert.match(nearPole.reason, /singular to working precision/);
     }
-    bt.factor();
-    const b = Float64Array.from({ length: N }, () => rand());
-    const x = bt.solveT(b);
-    let maxErr = 0;
-    for (let c = 0; c < N; c++) {
-      let acc = 0;
-      for (let r = 0; r < N; r++) acc += M[r][c] * x[r];
-      maxErr = Math.max(maxErr, Math.abs(acc - b[c]));
-    }
-    assert.ok(maxErr < 1e-11, `solveT residual ${maxErr} (fromRight=${bt.fromRight})`);
+    t.diagnostic(`${name} zero ${rate} s⁻¹, mode ${result.modes[0].lambda.re} s⁻¹, without islands ${without.ok ? 'resolved' : 'refused'}`);
   }
+  const { model, state, result } = analyze(chargedWell(28), { modes: 1, shifts: [0] });
+  assert.ok(result.diagnostics.islands.length > 0);
+  const off = stability(model, state, { modes: 1, shifts: [0], islands: false });
+  // without the exact row sum the slow mode isn't resolved: refused (multipliers), or returned
+  // with an error bar larger than its rate (shared ties: 1.2e-3 against −1.8e-4 s⁻¹)
+  assert.ok(!off.ok || off.modes[0].error > Math.abs(off.modes[0].lambda.re), 'exact row sum is needed for this isolated slow mode at zero shift');
+  assert.ok(result.modes[0].lambda.re < -10 * result.modes[0].error);
 });
 
-test('ComplexBlockTridiagonal.solveT and solveH match Mᵀ x = b and Mᴴ x = b', () => {
-  const sizes = [2, 3, 1, 2];
-  const rand = lcg(0x654321);
-  const cbt = new ComplexBlockTridiagonal(sizes.length, sizes);
-  const N = cbt.size;
-  const Mr = Array.from({ length: N }, () => new Float64Array(N));
-  const Mi = Array.from({ length: N }, () => new Float64Array(N));
-  for (let i = 0; i < sizes.length; i++) {
-    const m = sizes[i];
-    if (i > 0) {
-      const mp = sizes[i - 1];
-      for (let r = 0; r < m; r++) for (let c = 0; c < mp; c++) {
-        const vr = rand() * 0.3, vi = rand() * 0.3;
-        cbt.Ar[cbt.offA[i] + r * mp + c] = vr;
-        cbt.Ai[cbt.offA[i] + r * mp + c] = vi;
-        Mr[cbt.offX[i] + r][cbt.offX[i - 1] + c] = vr;
-        Mi[cbt.offX[i] + r][cbt.offX[i - 1] + c] = vi;
-      }
-    }
-    for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) {
-      const vr = (r === c ? 3 : 0) + rand() * 0.3, vi = (r === c ? 1.5 : 0) + rand() * 0.3;
-      cbt.Br[cbt.offB[i] + r * m + c] = vr;
-      cbt.Bi[cbt.offB[i] + r * m + c] = vi;
-      Mr[cbt.offX[i] + r][cbt.offX[i] + c] = vr;
-      Mi[cbt.offX[i] + r][cbt.offX[i] + c] = vi;
-    }
-    if (i < sizes.length - 1) {
-      const mn = sizes[i + 1];
-      for (let r = 0; r < m; r++) for (let c = 0; c < mn; c++) {
-        const vr = rand() * 0.3, vi = rand() * 0.3;
-        cbt.Cr[cbt.offC[i] + r * mn + c] = vr;
-        cbt.Ci[cbt.offC[i] + r * mn + c] = vi;
-        Mr[cbt.offX[i] + r][cbt.offX[i + 1] + c] = vr;
-        Mi[cbt.offX[i] + r][cbt.offX[i + 1] + c] = vi;
-      }
-    }
-  }
-  cbt.factor();
-  const br = Float64Array.from({ length: N }, () => rand());
-  const bi = Float64Array.from({ length: N }, () => rand());
-
-  const [xtr, xti] = cbt.solveT(br, bi);
-  let errT = 0;
-  for (let c = 0; c < N; c++) {
-    let ar = 0, ai = 0;
-    for (let r = 0; r < N; r++) {
-      ar += Mr[r][c] * xtr[r] - Mi[r][c] * xti[r];
-      ai += Mr[r][c] * xti[r] + Mi[r][c] * xtr[r];
-    }
-    errT = Math.max(errT, Math.hypot(ar - br[c], ai - bi[c]));
-  }
-  assert.ok(errT < 1e-13, `solveT residual ${errT}`);
-
-  const [xhr, xhi] = cbt.solveH(br, bi);
-  let errH = 0;
-  for (let c = 0; c < N; c++) {
-    let ar = 0, ai = 0;
-    for (let r = 0; r < N; r++) {
-      // Mᴴ_{c,r} = conj(M_{r,c}) = Mr[r][c] - i Mi[r][c]
-      ar += Mr[r][c] * xhr[r] + Mi[r][c] * xhi[r];
-      ai += Mr[r][c] * xhi[r] - Mi[r][c] * xhr[r];
-    }
-    errH = Math.max(errH, Math.hypot(ar - br[c], ai - bi[c]));
-  }
-  assert.ok(errH < 1e-13, `solveH residual ${errH}`);
+test('strong ideal face exchange keeps the finite reaction and diffusion modes', () => {
+  const L = 1e-6, D = 1e-5, kf = 1, N = 16;
+  const single = isomers({ L, kf, V: 0, muB: 0, cA: 1, cB: 1 });
+  single.regions[0].grid = { minCells: N };
+  for (const species of Object.values(single.materials.film.species)) species.D = D;
+  const split = { ...single, regions: Array(2).fill({ ...single.regions[0], length: L / 2, grid: { minCells: N / 2 } }) };
+  const { model, result } = analyze(split, { modes: 3, shifts: [0, 1e8] });
+  assert.equal(model.layout.ties.length + model.sharedTies.length, 3, 'φ̂ and both species tied at the face (multipliers or shared)');
+  const [reaction, diffusion, both] = result.modes;
+  const s = Math.sin(Math.PI / (2 * N)), d = -4 * D * (N / L) * (N / L) * s * s;
+  close(reaction.lambda.re, -2 * kf, 1e-12, 'reaction beside the face\'s ties');
+  close(diffusion.lambda.re, d, 1e-6, 'first diffusion mode');
+  close(both.lambda.re, d - 2 * kf, 1e-6, 'closely spaced diffusion plus reaction mode');
+  // At this much tighter separation a factor can refuse the first two
+  // diffusion roots. A faster verified mode must not silently replace them.
+  const { result: unresolved } = analyze({ ...split, bulkReactions: [{ equation: 'A = B', kf: { film: 1e-4 } }] },
+    { modes: 3, shifts: [0, 1e8], allowRefusal: true });
+  if (unresolved.ok) {
+    close(unresolved.modes[1].lambda.re, d, 1e-6, 'first diffusion rate in the tight pair');
+    close(unresolved.modes[2].lambda.re, d - 2e-4, 1e-6, 'second diffusion rate in the tight pair');
+  } else assert.match(unresolved.reason, /could not verify|cluster could not be split/);
 });
 
-// ============================================================================
-// 1. Acceptance Gate 1: Hodgkin–Huxley Hopf bifurcation vs advance()
-// ============================================================================
-
-test('Hodgkin–Huxley space-clamped: Hopf pair crosses Re λ = 0 between 9.7 and 9.8 µA/cm² and matches advance()', () => {
-  const expected = [
-    { I: 9.0, verdict: 'no growing mode found', reApprox: -13.913, imApprox: 578.14 },
-    { I: 9.7, verdict: 'no growing mode found', reApprox: -0.5385, imApprox: 585.26 },
-    { I: 9.8, verdict: 'unstable', reApprox: 1.3435, imApprox: 586.22 },
-  ];
-  for (const { I, verdict, reApprox, imApprox } of expected) {
-    const dev = hhDevice(I);
-    const sol = dev.solve();
-    assert.equal(sol.converged, true);
-    const st = dev.stability();
-    assert.equal(st.verdict, verdict, `I=${I}: ${st.reason}`);
-    assert.notEqual(st.verdict, 'stable');
-    const [m0, m1] = st.modes;
-    assert.ok(m0 && m1, 'expected complex conjugate pair');
-    assert.ok(Math.abs(m0.re - reApprox) < 0.05, `I=${I}: Re λ=${m0.re} vs ${reApprox}`);
-    assert.ok(Math.abs(Math.abs(m0.im) - imApprox) < 0.5, `I=${I}: Im λ=${m0.im} vs ${imApprox}`);
-    assert.equal(m0.re, m1.re);
-    assert.ok(Math.abs(m0.im + m1.im) < 1e-9);
-    assert.ok(m0.residual < 1e-8, `I=${I}: residual=${m0.residual}`);
-    assert.ok(m0.error < 1e-3, `I=${I}: error=${m0.error}`);
-    assert.equal(st.warnings.length, 0);
-
-    // Independent time-domain check via small-kick advance() (BDF2)
-    const V0 = sol.terminals.right.V;
-    dev.set({ contacts: { right: { I: I * 1e-2 + 1e-5 } } });
-    dev.advance(1e-4, { method: 'bdf2', dtMax: 2e-5, tol: 1e-9 });
-    dev.set({ contacts: { right: { I: I * 1e-2 } } });
-    const dtSample = 2e-4;
-    const ts = [], vs = [];
-    for (let k = 1; k <= 250; k++) {
-      const t = 1e-4 + k * dtSample;
-      dev.advance(t, { method: 'bdf2', dtMax: 2.5e-5, tol: 1e-9 });
-      ts.push(t);
-      vs.push(dev.solution().terminals.right.V - V0);
-    }
-    const peaks = [];
-    for (let k = 1; k < vs.length - 1; k++) {
-      if (ts[k] > 0.008 && vs[k] > vs[k - 1] && vs[k] > vs[k + 1] && vs[k] > 0) {
-        const a = vs[k - 1], b = vs[k], c = vs[k + 1];
-        const delta = (0.5 * (a - c)) / (a - 2 * b + c);
-        peaks.push({ t: ts[k] + delta * dtSample, v: b - 0.25 * (a - c) * delta });
-      }
-    }
-    assert.ok(peaks.length >= 3, `I=${I}: expected >=3 oscillation peaks, got ${peaks.length}`);
-    const p0 = peaks[0], p1 = peaks[peaks.length - 1];
-    const rate = Math.log(p1.v / p0.v) / (p1.t - p0.t);
-    const omega = (2 * Math.PI * (peaks.length - 1)) / (p1.t - p0.t);
-    assert.ok(Math.abs(rate - m0.re) < 0.02, `I=${I}: advance rate ${rate} vs pencil ${m0.re}`);
-    assert.ok(Math.abs(omega - Math.abs(m0.im)) < 0.2, `I=${I}: advance ω ${omega} vs pencil ${Math.abs(m0.im)}`);
-  }
+test('a truncated window cannot rule out a far-away growing mode', () => {
+  const { def, records } = linearChemistry([[-1, 0], [0, 1e13]], { diffusivity: 1e-13 });
+  const { model, state, result } = analyze(def, { records, modes: 1, shifts: [0], dimension: 4 });
+  assert.equal(result.verdict, 'undecided');
+  assert.equal(result.window.complete, false);
+  close(result.modes[0].lambda.re, -1, 1e-11, 'mode near the shift');
+  const fast = stability(model, state, { modes: 1, shifts: [1e13 + 1e8] });
+  assert.ok(fast.ok, fast.reason);
+  assert.equal(fast.verdict, 'unstable');
+  close(fast.modes[0].lambda.re, 1e13, 1e-2, 'mode in the fast window');
 });
 
-test('Hodgkin–Huxley with complex frequency shift recovers Hopf pair directly (no real shifts)', () => {
-  const dev = hhDevice(9.8, { L: 50e-6 });
-  dev.solve();
-  const freqOnly = dev.stability({ shifts: [], frequencies: [93] });
-  assert.equal(freqOnly.verdict, 'unstable');
-  assert.equal(freqOnly.window.rHi, 0);
-  assert.ok(freqOnly.window.omegaHi > 500);
-  assert.ok(freqOnly.modes[0].re > 2.5 && freqOnly.modes[0].re < 4.0);
-  assert.ok(Math.abs(Math.abs(freqOnly.modes[0].im) - 585.3) < 2);
-  assert.ok(freqOnly.modes[0].residual < 1e-11, `residual=${freqOnly.modes[0].residual}`);
+test('stability refuses an uncertified or stale state without changing a certified input', () => {
+  const { model, state, result } = analyze(isomers({ V: 0 }), { modes: 1 });
+  const saved = structuredClone(state);
+  const warm = stability(model, state, { modes: 1 });
+  assert.deepEqual(warm, result);
+  assert.deepEqual(state, saved);
+  assert.match(stability(model, { ...state, status: 'stepped' }).reason, /Newton certified/);
+  const bad = { ...saved, u: saved.u.slice() };
+  bad.u[0] += 0.02;
+  assert.match(stability(model, bad).reason, /not steady/);
+  assert.match(stability(model, state, { shifts: [{ re: 0 }] }).reason, /shifts/);
 });
 
-// ============================================================================
-// 2. Acceptance Gate 2: RC & Sol's C_face=1e16 cancellation cut
-// ============================================================================
-
-test('RC: resistor-driven terminal + capacitive face + ohmic electrolyte matches −1/(RC)', () => {
-  const aq = aqueous(['K+', 'Cl-'], { epsr: 0 });
-  const Rext = 10, Cdl = 0.05;
-  const dev = new Device(
-    build({
-      library: [metal('Au'), aq],
-      stack: [
-        ohmic({ V: 0, R: Rext }, ['e-']),
-        layer('Au', 1e-6),
-        { phi: { type: 'capacitive', C: Cdl }, zeroCharge: 0, species: { 'K+': 'blocked', 'Cl-': 'blocked' } },
-        layer('water', 10e-6, { c0: { 'K+': 1000, 'Cl-': 1000 } }),
-        bath({ 'K+': 1000, 'Cl-': 1000 }, 0),
-      ],
-      grid: { hmin: 20e-9, hmax: 1e-6 },
-    }),
-  );
-  dev.solve();
-  const st = dev.stability();
-  assert.equal(st.verdict, 'no growing mode found');
-  const T = 300, VT = (GAS_CONSTANT * T) / FARADAY;
-  const sigma = (FARADAY / VT) * (aq.materials.water.species['K+'].D + aq.materials.water.species['Cl-'].D) * 1000;
-  const Relec = 10e-6 / sigma;
-  const exact = -1 / ((Rext + Relec) * Cdl);
-  assert.ok(Math.abs(st.modes[0].re - exact) / Math.abs(exact) < 2e-3, `got ${st.modes[0].re}, expected ${exact}`);
-  assert.equal(st.modes[0].im, 0);
-  assert.ok(st.modes[0].residual < 1e-8);
-});
-
-test('RC dielectric + Sol C_face=1e16 cancellation cut + open/held drives', () => {
-  const L = 1e-6, cgeo = (2 * EPS0) / L, R = 5;
-  const cap = (C, drive) =>
-    new Device({
-      species: [{ name: 'X', z: 0, cRef: 1 }],
-      materials: { d: { epsr: 2, species: { X: { D: 0, mu0: 0 } } } },
-      regions: [{ material: 'd', length: L, c0: { X: 1 } }],
-      grid: { minCells: 4, hmin: L / 4, hmax: L / 4 },
-      contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0 }, right: { ...drive, phi: { type: 'capacitive', C }, zeroCharge: 0 } },
-    });
-
-  // Series capacitance C_geom/2
-  const d1 = cap(cgeo, { V: 0, R });
-  d1.solve();
-  const r1 = d1.stability();
-  const exact1 = -1 / (R * (cgeo / 2));
-  assert.equal(r1.verdict, 'no growing mode found');
-  assert.equal(r1.modes.length, 1);
-  assert.ok(Math.abs(r1.modes[0].re - exact1) / Math.abs(exact1) < 1e-12);
-
-  // Sol's cancellation fixture: C_face = 1e16 cancels without cut-current reading
-  const d2 = cap(1e16, { V: 0, R });
-  d2.solve();
-  const r2 = d2.stability({ debug: true });
-  const exact2 = -1 / (R * cgeo);
-  assert.equal(r2.verdict, 'no growing mode found');
-  assert.equal(r2.modes.length, 1);
-  assert.ok(r2.debug.cutUsed[0] >= 0, 'expected cut-current reading to engage');
-  assert.ok(Math.abs(r2.modes[0].re - exact2) / Math.abs(exact2) < 1e-12, `got ${r2.modes[0].re}, exact ${exact2}`);
-
-  // Open-circuit (I = 0): chargeOnly terminal deflated, no finite modes left
-  const dOpen = cap(cgeo, { I: 0 });
-  dOpen.solve();
-  const rOpen = dOpen.stability();
-  assert.equal(rOpen.verdict, 'no growing mode found');
-  assert.equal(rOpen.modes.length, 0);
-  assert.ok(rOpen.deflated.some((d) => d.kind === 'charge'), 'expected chargeOnly terminal deflated');
-
-  // Held voltage (V = 0): no finite modes left
-  const dHeld = cap(cgeo, { V: 0 });
-  dHeld.solve();
-  const rHeld = dHeld.stability();
-  assert.equal(rHeld.verdict, 'no growing mode found');
-  assert.equal(rHeld.modes.length, 0);
-});
-
-// ============================================================================
-// 3. Acceptance Gate 3: Blocked neutral diffusion + immobile local invariants
-// ============================================================================
-
-test('Blocked neutral diffusion: exact discrete cosine roots −4D sin²(nπ/2N)/h² with n=0 deflated', () => {
-  const L = 1e-6, D = 1e-9;
-  for (const N of [4, 8, 16]) {
-    const dev = new Device({
-      species: [{ name: 'X', z: 0, cRef: 1 }],
-      materials: { d: { epsr: 0, species: { X: { D, mu0: 0 } } } },
-      regions: [{ material: 'd', length: L, c0: { X: 1 } }],
-      grid: { minCells: N, hmin: L / N, hmax: L / N },
-    });
-    dev.solve();
-    const st = dev.stability();
-    assert.equal(st.verdict, 'no growing mode found');
-    assert.equal(st.deflated.length, 1);
-    assert.equal(st.deflated[0].kind, 'constraint');
-    const h = L / N;
-    for (let k = 1; k <= 3; k++) {
-      const s = Math.sin((k * Math.PI) / (2 * N));
-      const exact = (-4 * D * s * s) / (h * h);
-      const got = st.modes[k - 1];
-      assert.ok(Math.abs(got.re - exact) / Math.abs(exact) < 1e-12, `N=${N} n=${k}: got ${got.re} vs ${exact}`);
-      assert.equal(got.im, 0);
-    }
-  }
-});
-
-test('Immobile species (D=0) deflates all node-local invariants; neutral equal-D salt matches diffusion spectrum', () => {
-  const L = 1e-6, N = 8, D = 1e-9;
-  const dImmob = new Device({
-    species: [{ name: 'X', z: 0, cRef: 1 }],
-    materials: { d: { epsr: 0, species: { X: { D: 0, mu0: 0 } } } },
-    regions: [{ material: 'd', length: L, c0: { X: 1 } }],
-    grid: { minCells: 4, hmin: L / 4, hmax: L / 4 },
-  });
-  dImmob.solve();
-  const rImmob = dImmob.stability();
-  assert.equal(rImmob.verdict, 'no growing mode found');
-  assert.equal(rImmob.modes.length, 0);
-  assert.equal(rImmob.deflated.length, 1);
-  assert.equal(rImmob.deflated[0].kind, 'local');
-  assert.equal(rImmob.deflated[0].count, 5);
-
-  const el = { terminal: 'Ag+', species: { 'Ag+': 'equilibrium', 'NO3-': 'blocked' }, phi: 'bulk' };
-  const dSalt = new Device({
-    species: [{ name: 'Ag+', z: 1, cRef: 1000 }, { name: 'NO3-', z: -1, cRef: 1000 }],
-    materials: { water: { epsr: 0, species: { 'Ag+': { D, mu0: 77.1e3 }, 'NO3-': { D, mu0: -111.3e3 } } } },
-    regions: [{ material: 'water', length: L, c0: { 'NO3-': 10 } }],
-    grid: { minCells: N, hmin: L / N, hmax: L / N },
-    contacts: { left: { ...el, V: 0 }, right: { ...el, I: 0 } },
-  });
-  dSalt.solve();
-  const rSalt = dSalt.stability();
-  assert.equal(rSalt.verdict, 'no growing mode found');
-  assert.equal(rSalt.deflated.length, 1);
-  const h = L / N;
-  for (let k = 1; k <= 3; k++) {
-    const s = Math.sin((k * Math.PI) / (2 * N));
-    const exact = (-4 * D * s * s) / (h * h);
-    assert.ok(Math.abs(rSalt.modes[k - 1].re - exact) / Math.abs(exact) < 1e-8);
-  }
-});
-
-// ============================================================================
-// 4. Acceptance Gate 4: Fe³⁺/Fe²⁺ d26594 falling vs rising branch vs advance()
-// ============================================================================
-
-test('Fe3+/Fe2+ d26594: rising branch & V-held falling branch have no growing mode; I-held falling branch is unstable and matches kicked advance()', () => {
-  // 1. Rising branch under I drive
-  const dRise = new Device(feSpec());
-  dRise.solve();
-  const rRise = dRise.stability();
-  assert.equal(rRise.verdict, 'no growing mode found');
-  assert.equal(rRise.deflated.length, 3);
-  assert.ok(rRise.modes[0].re < -700 && rRise.modes[0].re > -740, `rising slowest=${rRise.modes[0].re}`);
-
-  // 2. Falling branch under held V (-2.03569 V)
-  const dFall = new Device(feSpec({ V: -2.03569 }));
-  dFall.solve();
-  const rFallV = dFall.stability();
-  assert.equal(rFallV.verdict, 'no growing mode found');
-  assert.ok(rFallV.modes[0].re < -1000 && rFallV.modes[0].re > -1100, `fall-V slowest=${rFallV.modes[0].re}`);
-
-  // 3. Switch to I drive on the falling branch (preserves branch!)
-  dFall.set({ contacts: { right: { V: undefined, I: -62.90054296647188 } } });
-  const solFallI = dFall.solve();
-  assert.equal(solFallI.converged, true);
-  assert.ok(solFallI.terminals.right.V < -2.0, `expected falling branch V<-2, got ${solFallI.terminals.right.V}`);
-
-  const rFallI = dFall.stability();
-  assert.equal(rFallI.verdict, 'unstable');
-  assert.equal(rFallI.deflated.length, 3);
-  const lam = rFallI.modes[0];
-  assert.ok(lam.re > 149 && lam.re < 152, `expected ~+150.65 /s, got ${lam.re}`);
-  assert.equal(lam.im, 0);
-  assert.ok(lam.re > 10 * lam.error);
-  assert.ok(lam.residual < 1e-8);
-  // Second mode must be genuinely negative (no duplicate of +150.65)
-  assert.ok(rFallI.modes[1].re < -800, `expected second mode near -853 /s, got ${rFallI.modes[1].re}`);
-
-  // 4. Independent kicked advance() check of exponential growth rate
-  const V0 = solFallI.terminals.right.V;
-  dFall.set({ contacts: { right: { I: -62.90054296647188 + 1e-3 } } });
-  const kick = dFall.step(1e-4);
-  assert.equal(kick.converged, true);
-  dFall.set({ contacts: { right: { I: -62.90054296647188 } } });
-  dFall.advance(1e-2, { method: 'bdf2', dtMax: 1e-4, tol: 1e-9 });
-  const dv1 = dFall.solution().terminals.right.V - V0;
-  dFall.advance(2e-2, { method: 'bdf2', dtMax: 1e-4, tol: 1e-9 });
-  const dv2 = dFall.solution().terminals.right.V - V0;
-  assert.ok(dv1 * dv2 > 0 && Math.abs(dv2) > Math.abs(dv1), 'expected monotonic exponential departure');
-  const rate = Math.log(dv2 / dv1) / (2e-2 - 1e-2);
-  assert.ok(Math.abs(rate - lam.re) / lam.re < 0.005, `advance growth rate ${rate} vs pencil ${lam.re}`);
-});
-
-// ============================================================================
-// 5. Contract: refusal, non-steady undecided, bit-for-bit state preservation,
-//    profiles, debug hook, waveform warning, determinism
-// ============================================================================
-
-test('stability() refuses non-steady / unsolved / regridded states and invalid options', () => {
-  const L = 1e-6;
-  const mk = () =>
-    new Device({
-      species: [{ name: 'X', z: 0, cRef: 1 }],
-      materials: { d: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },
-      regions: [{ material: 'd', length: L, c0: { X: 1 } }],
-      grid: { minCells: 8, hmin: L / 8, hmax: L / 8 },
-    });
-
-  // Unsolved
-  const d0 = mk();
-  assert.throws(() => d0.stability(), SolverError);
-
-  // Invalid options
-  d0.solve();
-  assert.throws(() => d0.stability({ shifts: [0] }), SolverError);
-  assert.throws(() => d0.stability({ shifts: [-1] }), SolverError);
-  assert.throws(() => d0.stability({ shifts: [] }), SolverError);
-  assert.throws(() => d0.stability({ frequencies: [0] }), SolverError);
-  assert.throws(() => d0.stability({ modes: 0 }), SolverError);
-  assert.throws(() => d0.stability({ kBar: 0 }), SolverError);
-  assert.throws(() => d0.stability({ kBar: -1 }), SolverError);
-  assert.throws(() => d0.stability({ bogus: true }), /no option 'bogus'/);
-
-  // After step()
-  d0.step(1e-6);
-  assert.throws(() => d0.stability(), SolverError);
-
-  // After regrid (regriddedSteady)
-  const d1 = mk();
-  d1.solve();
-  d1.set({ grid: { minCells: 12, hmin: L / 12, hmax: L / 12 } });
-  assert.throws(() => d1.stability(), SolverError);
-});
-
-test('stability() returns undecided when state drifts under an un-kicked dynamic step', () => {
-  const L = 1e-6;
-  const dev = new Device({
-    species: [{ name: 'X', z: 0, cRef: 1 }],
-    materials: { d: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },
-    regions: [{ material: 'd', length: L, c0: { X: 1 } }],
-    grid: { minCells: 8, hmin: L / 8, hmax: L / 8 },
-  });
-  dev.solve();
-  // Artificially perturb state while keeping atSteady=true to simulate a non-steady branch
-  dev.solver.u[1] += 0.2;
-  const res = dev.stability();
-  assert.equal(res.verdict, 'undecided');
-  assert.ok(res.drift > 1e-5, `expected drift > 1e-5, got ${res.drift}`);
-  assert.equal(res.modes.length, 0);
-});
-
-test('stability() is completely non-destructive, deterministic, emits profiles/debug, and warns only on waveforms', () => {
-  const twin1 = hhDevice(9.8);
-  const twin2 = hhDevice(9.8);
-  twin1.solve();
-  twin2.solve();
-
-  const learnedBefore = {
-    lostMode: twin1.solver.lostMode,
-    accepted: twin1.solver.accepted,
-    firstErrs: twin1.solver.firstErrs?.slice(),
+test('the left-vector angle enlarges the residual estimate for nonnormal kinetics', () => {
+  const linear = (coupling) => {
+    const { def, records } = linearChemistry([[-1, coupling], [0, -2]]);
+    return analyze(def, { records, modes: 1, shifts: [0] }).result.modes[0];
   };
+  const normal = linear(0), nonnormal = linear(1e4);
+  close(nonnormal.lambda.re, -1, 1e-10, 'nonnormal eigenvalue');
+  assert.ok(nonnormal.uncertainty.iteration > 100 * normal.uncertainty.iteration, `${nonnormal.uncertainty.iteration} vs ${normal.uncertainty.iteration}`);
+});
 
-  const rA = twin1.stability({ profiles: true, debug: true });
-  const rB = twin1.stability({ profiles: true });
+test('continued displacement current has the complex rate of a dielectric', () => {
+  const def = isomers({ V: 0 });
+  const { model, state } = analyze(def, { modes: 1, shifts: [0] });
+  const rate = { re: -17, im: 12 };
+  const response = impedance(model, state, { rates: [rate] });
+  assert.ok(response.ok, response.points?.[0].reason);
+  const C = 10 * EPS0 / def.regions[0].length;
+  close(response.Y.re[0], C * rate.re, 1e-14 * C, 'real displacement current');
+  close(response.Y.im[0], C * rate.im, 1e-14 * C, 'imaginary displacement current');
+  assert.deepEqual(response.points[0].s, rate);
+});
 
-  // Deterministic across repeated calls
-  assert.equal(rA.verdict, rB.verdict);
-  assert.equal(rA.modes.length, rB.modes.length);
-  for (let i = 0; i < rA.modes.length; i++) {
-    assert.equal(rA.modes[i].re, rB.modes[i].re);
-    assert.equal(rA.modes[i].im, rB.modes[i].im);
-    assert.deepEqual(rA.modes[i].profiles.phi.re, rB.modes[i].profiles.phi.re);
-    assert.deepEqual(rA.modes[i].profiles.phi.im, rB.modes[i].profiles.phi.im);
+test('MOS inversion resolves the leading pole on a refined silicon mesh', () => {
+  const def = mos(1.5);
+  def.regions[0].grid = { hmin: 1e-9, hmax: 1e-7 };
+  const { result } = analyze(def);
+  close(result.modes[0].lambda.re, -0.016202117007897716, 2e-11, 'independent box spectrum');
+});
+
+test('a bounded DC window cannot publish a list with missing faster growth', () => {
+  const { def, records } = linearChemistry([[-1, 0], [0, 1e6]], { cells: 40 });
+  const { model, state, result } = analyze(def, { records, modes: 4 });
+  for (let j = 0; j < 4; j++) {
+    const s = Math.sin(j * Math.PI / 80), truth = 1e6 - 6.4e6 * s * s;
+    close(result.modes[j].lambda.re, truth, 1e-6, 'rightmost Neumann growth rate');
   }
-  assert.ok(rA.debug && Array.isArray(rA.debug.J) && Array.isArray(rA.debug.M));
-  assert.equal(rA.debug.J.length, rA.debug.M.length);
-  assert.equal(rA.warnings.length, 0, 'constant drive must not trigger waveform warning');
-
-  // LEARNED preserved
-  assert.equal(twin1.solver.lostMode, learnedBefore.lostMode);
-  assert.equal(twin1.solver.accepted, learnedBefore.accepted);
-  assert.deepEqual(twin1.solver.firstErrs, learnedBefore.firstErrs);
-
-  // Bit-identical subsequent transient vs twin that never called stability()
-  twin1.set({ contacts: { right: { I: 9.81e-2 } } });
-  twin2.set({ contacts: { right: { I: 9.81e-2 } } });
-  const s1 = twin1.step(1e-4);
-  const s2 = twin2.step(1e-4);
-  assert.deepEqual(s1.phi, s2.phi);
-  assert.deepEqual(s1.terminals, s2.terminals);
-
-  // Waveform drive triggers non-autonomous warning
-  const L = 1e-6, cgeo = (2 * EPS0) / L;
-  const dw = new Device({
-    species: [{ name: 'X', z: 0, cRef: 1 }],
-    materials: { d: { epsr: 2, species: { X: { D: 0, mu0: 0 } } } },
-    regions: [{ material: 'd', length: L, c0: { X: 1 } }],
-    grid: { minCells: 4, hmin: L / 4, hmax: L / 4 },
-    contacts: {
-      left: { V: 0, phi: 'pinned', zeroCharge: 0 },
-      right: { V: pulse({ start: 1e-3, width: 1e-3, amplitude: 0.1 }), R: 5, phi: { type: 'capacitive', C: cgeo }, zeroCharge: 0 },
-    },
-  });
-  dw.solve();
-  const rw = dw.stability();
-  assert.ok(rw.warnings.some((w) => w.includes('non-autonomous')), `expected waveform warning, got ${JSON.stringify(rw.warnings)}`);
+  const narrow = stability(model, state, { modes: 4, shifts: [0] });
+  assert.ok(!narrow.ok || narrow.window.rightmost === true);
+  assert.ok(narrow.window.disks[0].convergedRadius >= 0);
 });
 
-// ============================================================================
-// 6. Round-2 regression gates: no infinite-eigenvalue ghosts, scale invariance,
-//    matrix-verified deflation (wᵀ J = 0), unkept undecided, precondition & leaks
-// ============================================================================
-
-test('No false unstable from infinite DAE ghosts on law_273, membrane 3, and membrane 66', () => {
-  const dLaw = new Device(lawDevice(lawChoice(273)));
-  dLaw.solve();
-  const rLaw = dLaw.stability();
-  assert.equal(rLaw.verdict, 'no growing mode found');
-  assert.ok(Math.abs(rLaw.modes[0].re - -3.0214e-4) < 1e-6, `law_273 slowest=${rLaw.modes[0].re}`);
-  assert.ok(rLaw.window.rLo < rLaw.window.rHi);
-
-  for (const [k, slowApprox] of [[3, -0.1862], [66, -0.7967]]) {
-    const c = membraneFamily.make(caseRng('membrane', k));
-    const d = new Device(c.def);
-    d.solve();
-    const r = d.stability();
-    assert.equal(r.verdict, 'no growing mode found', `membrane ${k}: ${r.reason}`);
-    assert.ok(Math.abs(r.modes[0].re - slowApprox) < 0.01, `membrane ${k} slowest=${r.modes[0].re} vs ${slowApprox}`);
-    assert.ok(r.window.rLo < r.window.rHi, `membrane ${k} window ${JSON.stringify(r.window)}`);
-  }
+test('the native balance certificate tolerates electrolyte roundoff and detects a driven resistor', () => {
+  const atRest = analyze(salt({ V: 0 }), { modes: 1 }).result;
+  assert.equal(atRest.diagnostics.detailedBalance, true);
+  const driven = analyze(resistor({ V: 0.01 }), { modes: 1 }).result;
+  assert.equal(driven.diagnostics.detailedBalance, false);
 });
 
-test('Fe3+/Fe2+ d26594 scale invariance: s = 1e-6, 1e-5, and 1e6 give unstable with λ scaled by s', () => {
-  const refRates = [150.65, -853.64, -1241.04, -1526.88];
-  for (const s of [1e-6, 1e-5, 1e6]) {
-    const sp = feSpec({ V: -2.03569 });
-    for (const k of Object.keys(sp.materials.water.species)) sp.materials.water.species[k].D *= s;
-    sp.materials.Pt.conductor.conductivity *= s;
-    for (const iface of sp.interfaces) iface.reactions[0].k0 *= s;
-    const d = new Device(sp);
-    d.solve();
-    d.set({ contacts: { right: { V: undefined, I: -62.90054296647188 * s } } });
-    const sol = d.solve();
-    assert.equal(sol.converged, true);
-    const r = d.stability();
-    assert.equal(r.verdict, 'unstable', `s=${s}: ${r.reason}`);
-    for (let i = 0; i < refRates.length; i++) {
-      const got = r.modes[i].re / s;
-      assert.ok(Math.abs(got - refRates[i]) / Math.abs(refRates[i]) < 1e-3, `s=${s} mode[${i}]/s=${got} vs ${refRates[i]}`);
-    }
-    if (s === 1e-5) {
-      // Confirm kicked advance() at s = 1e-5 grows at 0.0015065 /s
-      const V0 = sol.terminals.right.V;
-      d.set({ contacts: { right: { I: (-62.90054296647188 + 1e-3) * s } } });
-      assert.equal(d.step(1e-4 / s).converged, true);
-      d.set({ contacts: { right: { I: -62.90054296647188 * s } } });
-      d.advance(1e-2 / s, { method: 'bdf2', dtMax: 1e-4 / s, tol: 1e-9 });
-      const dv1 = d.solution().terminals.right.V - V0;
-      d.advance(2e-2 / s, { method: 'bdf2', dtMax: 1e-4 / s, tol: 1e-9 });
-      const dv2 = d.solution().terminals.right.V - V0;
-      const rate = Math.log(dv2 / dv1) / (1e-2 / s);
-      assert.ok(Math.abs(rate - r.modes[0].re) / r.modes[0].re < 0.01, `s=1e-5 advance=${rate} vs pencil=${r.modes[0].re}`);
-    }
-  }
+test('two-sided acceptance rejects false rates in the mirrored junction', () => {
+  const def = { ...diode({ mirrored: true }), grid: { hmin: 2e-8, hmax: 2e-6 / 6, ratio: 1.5 } };
+  const { result } = analyze(def);
+  // Independent 60-digit box-model reference from the cold review.
+  const rates = [-3742152606.382854, -11226457819.1036, -14464307898.524732, -30342917988.885037];
+  for (let i = 0; i < rates.length; i++) close(result.modes[i].lambda.re, rates[i], 1e-6 * Math.abs(rates[i]), 'mirrored junction spectrum');
 });
 
-test('Matrix-verified deflation (wᵀ J = 0) on contact-charge laws and cut-replaced chargeOnly, plus unkept undecided', () => {
-  // 1. Law counting a contact's charge (mini_e0_I0: KCl film, K+ electrode at I = 0)
-  const dMini = new Device({
-    species: [{ name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
-    materials: { aq: { epsr: 0, species: { 'K+': { D: 2e-9, mu0: 0 }, 'Cl-': { D: 2e-9, mu0: 0 } } } },
-    regions: [{ name: 'cell', material: 'aq', length: 1e-5, c0: { 'K+': 10, 'Cl-': 10 } }],
-    contacts: {
-      left: { V: 0, phi: 'bulk', species: { 'Cl-': { type: 'equilibrium', offset: 0 }, 'K+': 'blocked' } },
-      right: { I: 0, phi: 'bulk', terminal: 'K+', species: { 'K+': { type: 'equilibrium', offset: 0 }, 'Cl-': 'blocked' } },
-    },
-    grid: { hmax: 1e-6 },
-  });
-  dMini.solve();
-  const rMini = dMini.stability({ debug: true });
-  assert.equal(rMini.verdict, 'no growing mode found');
-  assert.equal(rMini.debug.deflation.length, 1);
-  assert.ok(rMini.debug.deflation[0].wResidual < 1e-12, `mini wResidual=${rMini.debug.deflation[0].wResidual}`);
-  assert.ok(Math.abs(rMini.modes[0].re - -195.77) < 0.1);
-
-  // 2. chargeOnly floating contact that takes a cut (a1_C200: C = 200, c = 1e-4)
-  const dCut = new Device({
-    species: [{ name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
-    materials: { aq: { epsr: 78.5, species: { 'K+': { D: 2e-9, mu0: 0 }, 'Cl-': { D: 2e-9, mu0: 0 } } } },
-    regions: [{ name: 'cell', material: 'aq', length: 1e-6, c0: { 'K+': 1e-4, 'Cl-': 1e-4 } }],
-    contacts: {
-      left: { V: 0, bath: { c: { 'K+': 1e-4, 'Cl-': 1e-4 }, reference: 'Cl-' } },
-      right: { I: 0, phi: { type: 'capacitive', C: 200 }, zeroCharge: 0, species: { 'K+': 'blocked', 'Cl-': 'blocked' } },
-    },
-    grid: { hmin: 2e-9, hmax: 5e-8 },
-  });
-  dCut.solve();
-  const rCut = dCut.stability({ debug: true });
-  assert.equal(rCut.verdict, 'no growing mode found');
-  assert.ok(rCut.debug.cutUsed[0] >= 0, 'expected cut to engage');
-  assert.equal(rCut.debug.deflation.length, 1);
-  assert.ok(rCut.debug.deflation[0].wResidual < 1e-12, `a1_C200 wResidual=${rCut.debug.deflation[0].wResidual}`);
-  assert.ok(Math.abs(rCut.modes[0].re - -4933.2) < 5, `a1_C200 mode 0=${rCut.modes[0].re}`);
-  assert.ok(Math.abs(rCut.modes[1].re - -7094.4) < 5, `a1_C200 mode 1=${rCut.modes[1].re}`);
-
-  // 3. unkept non-empty (law_846): must NOT say 'no growing mode found'
-  const dUnkept = new Device(lawDevice(lawChoice(846)));
-  dUnkept.solve();
-  const rUnkept = dUnkept.stability();
-  assert.equal(rUnkept.verdict, 'undecided');
-  assert.match(rUnkept.reason, /unkept/i);
+test('the left residual is checked independently of the small right residual in a well', () => {
+  const def = chargedWell(20);
+  def.contacts.right.V = 0;
+  def.grid = { hmin: 1e-9, hmax: 1e-7 / 6, ratio: 1.5 };
+  const { result } = analyze(def);
+  const mode = result.modes[1];
+  close(mode.lambda.re, -16457.712866267244, 1e-5, 'well decay');
+  assert.ok(mode.residual.left <= 1e-6, `left residual ${mode.residual.left}`);
 });
 
-test('Precondition catches loose solve({ tol: 1e-3 }), passes steady C_face = 1e12 at V = 0.1 and late clock, and leaks no state on throw', () => {
-  // 1. Slow face reaction k0 = 1e-13 solved with tol = 1e-3 (4.6 thermal units from steady) → undecided
-  const dLoose = new Device({
-    T: 300,
-    species: [{ name: 'e-', z: -1 }, { name: 'Y', z: 0 }, { name: 'Z', z: 0 }],
-    materials: {
-      m1: { epsr: 10, species: { 'e-': { D: 1e-4, mu0: 0, cRef: 1e3 }, Y: { D: 1e-9, mu0: 0, cRef: 1e3 }, Z: { D: 1e-9, mu0: 0, cRef: 1e3 } } },
-      m2: { epsr: 10, species: { 'e-': { D: 1e-4, mu0: 0, cRef: 1e3 }, Y: { D: 0, mu0: 0, cRef: 1e3 }, Z: { D: 1e-9, mu0: 0, cRef: 1e3 } } },
-    },
-    regions: [
-      { name: 'A', material: 'm1', length: 1e-6, fixedCharge: FARADAY, c0: { Y: 1, Z: 1 } },
-      { name: 'B', material: 'm2', length: 1e-6, fixedCharge: FARADAY, c0: { Y: 2, Z: 0.01 } },
-    ],
-    interfaces: [{ dipole: 0, species: { Z: 'blocked' }, reactions: [{ equation: 'Z(left) = Z(right)', k0: 1e-13 }] }],
-    bulkReactions: [{ equation: 'Y = Z', kf: { m1: 1 } }],
-    contacts: { left: { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'bulk' }, right: { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'bulk' } },
-    grid: { minCells: 40 },
-  });
-  dLoose.solve({ tol: 1e-3 });
-  const rLoose = dLoose.stability();
-  assert.equal(rLoose.verdict, 'undecided');
-  assert.ok(rLoose.drift > 1e-5, `expected drift > 1e-5, got ${rLoose.drift}`);
-
-  // 2. Exactly steady C_face = 1e12 capacitor at V = 0.1 behind R = 5 must pass cleanly
-  const L = 1e-6, cgeo = (2 * EPS0) / L, R = 5;
-  const dCap12 = new Device({
-    species: [{ name: 'X', z: 0, cRef: 1 }],
-    materials: { d: { epsr: 2, species: { X: { D: 0, mu0: 0 } } } },
-    regions: [{ material: 'd', length: L, c0: { X: 1 } }],
-    grid: { minCells: 4, hmin: L / 4, hmax: L / 4 },
-    contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0 }, right: { V: 0.1, R, phi: { type: 'capacitive', C: 1e12 }, zeroCharge: 0 } },
-  });
-  dCap12.solve();
-  const rCap12 = dCap12.stability();
-  assert.equal(rCap12.verdict, 'no growing mode found');
-  assert.ok(rCap12.drift < 1e-12, `C=1e12 drift=${rCap12.drift}`);
-  assert.ok(Math.abs(rCap12.modes[0].re - -1 / (R * cgeo)) / (1 / (R * cgeo)) < 1e-11);
-
-  // 3. Late clock (t = 1e12 s) must pass cleanly without warning
-  const dLate = new Device({
-    species: [{ name: 'X', z: 0, cRef: 1 }],
-    materials: { d: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },
-    regions: [{ material: 'd', length: L, c0: { X: 1 } }],
-    grid: { minCells: 8, hmin: L / 8, hmax: L / 8 },
-  });
-  dLate.advance(1e12);
-  dLate.solve();
-  const rLate = dLate.stability();
-  assert.equal(rLate.verdict, 'no growing mode found');
-  assert.equal(rLate.warnings.length, 0);
-
-  // 4. Throw inside custom statistics during stability() must not leak sourceBefore
-  let arm = false;
-  const mkThrow = () => {
-    const d = new Device({
-      species: [{ name: 'X', z: 0 }],
-      materials: {
-        f: {
-          epsr: 4,
-          species: { X: { D: 1e-9, cRef: 1, mu0: 0 } },
-          statistics: [{
-            type: 'custom',
-            species: ['X'],
-            evaluate: ([z]) => {
-              if (arm) throw new Error('table ends');
-              return { c: [Math.exp(z)], dcdzeta: [[Math.exp(z)]] };
-            },
-          }],
-        },
-      },
-      regions: [{ name: 's', material: 'f', length: 100e-6, c0: { X: 1 } }],
-      contacts: { left: { V: pulse({ start: 1e-3, width: 1, amplitude: 0.01 }), phi: 'neutral', species: { X: { type: 'equilibrium', mu: 0 } } }, right: { phi: 'neutral', species: { X: 'blocked' } } },
-      grid: { minCells: 20 },
-    });
-    d.advance(1e-3);
-    d.solve();
-    return d;
-  };
-  const a = mkThrow(), twin = mkThrow();
-  arm = true;
-  assert.throws(() => a.stability(), /table ends/);
-  arm = false;
-  assert.equal(a.solver.sourceBefore, twin.solver.sourceBefore);
-  assert.equal(a.solution().terminals.left.V, twin.solution().terminals.left.V);
+test('unresolvable inverse Ritz values stay outside the candidate list', () => {
+  const { def, records } = linearChemistry([[-1, 0], [0, 1e9]]);
+  const { result } = analyze(def, { records, modes: 1, shifts: [0] });
+  const [disk] = result.window.disks;
+  assert.ok(disk.candidateRadius <= disk.cutoffRadius * (1 + 8 * Number.EPSILON),
+    `candidate radius ${disk.candidateRadius} exceeds ${disk.cutoffRadius}`);
 });
 
-test('Fe fold onset (V = −1.125 growing at +15.7 /s, V = −1.12 decaying at −12.3 /s) and verified growing mode decides unstable regardless of window', () => {
-  // 1. Fold walk: bar-tied pole probe keeps true onset mode at V = −1.125 (matches backward Euler)
-  const d1125 = new Device(feSpec({ V: -1.125 }));
-  const I1125 = d1125.solve().terminals.right.current;
-  d1125.set({ contacts: { right: { V: undefined, I: I1125 } } });
-  const sol1125 = d1125.solve();
-  const r1125 = d1125.stability({ modes: 3 });
-  assert.equal(r1125.verdict, 'unstable', `V=-1.125: ${r1125.reason}`);
-  assert.ok(Math.abs(r1125.modes[0].re - 15.709) < 0.1, `V=-1.125 mode=${r1125.modes[0].re}`);
-  // Confirm kicked backward Euler grows at the same rate
-  const V0 = sol1125.terminals.right.V;
-  const h = 3e-3;
-  d1125.set({ contacts: { right: { I: I1125 + 1e-7 } } });
-  assert.equal(d1125.step(h).converged, true);
-  d1125.set({ contacts: { right: { I: I1125 } } });
-  let prev = d1125.solution().terminals.right.V - V0, lamBE = NaN;
-  for (let i = 0; i < 60; i++) {
-    assert.equal(d1125.step(h).converged, true);
-    const dv = d1125.solution().terminals.right.V - V0;
-    lamBE = (1 - prev / dv) / h;
-    prev = dv;
-  }
-  assert.ok(Math.abs(lamBE - r1125.modes[0].re) < 0.2, `V=-1.125 lamBE=${lamBE} vs pencil=${r1125.modes[0].re}`);
-
-  // Just past the fold (V = −1.12): slowest decaying mode −12.326 /s is retained
-  const d112 = new Device(feSpec({ V: -1.12 }));
-  const I112 = d112.solve().terminals.right.current;
-  d112.set({ contacts: { right: { V: undefined, I: I112 } } });
-  d112.solve();
-  const r112 = d112.stability({ modes: 3 });
-  assert.equal(r112.verdict, 'no growing mode found', `V=-1.12: ${r112.reason}`);
-  assert.ok(Math.abs(r112.modes[0].re - -12.326) < 0.1, `V=-1.12 mode=${r112.modes[0].re}`);
-
-  // 2. Verified growing mode in modes decides 'unstable' even when Re λ > rHi
-  const dFe = new Device(feSpec({ V: -2.0 }));
-  const IFe = dFe.solve().terminals.right.current;
-  dFe.set({ contacts: { right: { V: undefined, I: IFe } } });
-  dFe.solve();
-  const r149 = dFe.stability({ shifts: [149], modes: 3 });
-  assert.equal(r149.verdict, 'unstable', `shifts=[149]: ${r149.reason}`);
-  assert.ok(r149.modes[0].re > 150 && r149.window.rHi === 149);
+test('native face ties remove two finite coordinates from a complete driven junction', () => {
+  const def = { ...diode({ Va: 0.3 }), grid: { hmin: 2e-8, hmax: 2e-6 / 6, ratio: 1.5 } };
+  const { result } = analyze(def, { modes: 4, dimension: 128 });
+  assert.equal(result.diagnostics.rankBound, 66);
+  assert.equal(result.window.complete, true);
+  assert.equal(result.verdict, 'stable');
 });
 
-test('Slowest converged modes kept without 1e-8 residual wall and near-degenerate clusters separated with tight bars', () => {
-  // law_4, law_124, law_826: slowest modes with residual 2e-8..4e-7 must be retained
-  for (const [k, slow] of [[4, -0.00027516], [124, -0.00023234], [826, -0.0010319]]) {
-    const d = new Device(lawDevice(lawChoice(k)));
-    d.solve();
-    const r = d.stability({ modes: 3 });
-    assert.equal(r.verdict, 'no growing mode found', `law_${k}: ${r.reason}`);
-    assert.ok(Math.abs(r.modes[0].re - slow) / Math.abs(slow) < 1e-3, `law_${k} m0=${r.modes[0].re} vs ${slow}`);
-  }
-  // law_27 & law_114: near-degenerate clusters must separate cleanly instead of merging in pre-dedup
-  const d27 = new Device(lawDevice(lawChoice(27)));
-  d27.solve();
-  const r27 = d27.stability({ modes: 5 });
-  assert.ok(Math.abs(r27.modes[1].re - -0.82897003) < 1e-7, `law_27 m1=${r27.modes[1].re}`);
-  assert.ok(Math.abs(r27.modes[2].re - -0.82897180) < 1e-7, `law_27 m2=${r27.modes[2].re}`);
-
-  const d114 = new Device(lawDevice(lawChoice(114)));
-  d114.solve();
-  const r114 = d114.stability({ modes: 5 });
-  assert.ok(r114.modes.filter((m) => Math.abs(m.re - -0.692329) < 1e-4).length >= 3, 'law_114 should keep all 3 clustered modes');
+test('near a fold the nominal slope and sign uncertainty are reported separately', () => {
+  const width = 0.5, rate = 4e-3;
+  const y0 = (width / Math.sqrt(3)) * Math.sqrt(1 + 1e-15 / (rate * width * width));
+  const { def, records } = bistable(rate, width, y0);
+  const { result } = analyze(def, { records, modes: 1 });
+  const [mode] = result.modes;
+  assert.ok(mode.lambda.re > 0, 'the rounded Newton state is on the growing side');
+  assert.ok(mode.uncertainty.entries > 0);
+  assert.ok(mode.uncertainty.state > Math.abs(mode.lambda.re) / 10);
+  assert.equal(result.verdict, 'undecided');
 });
 
-test('Shift backward-error check shrinks contiguous rHi and failed deflation polish yields undecided', () => {
-  // law_270: inaccurate shifts at ≥ 1.5e4 fail backward-error check, shrinking contiguous rHi below 1.5e4
-  const d270 = new Device(lawDevice(lawChoice(270)));
-  d270.solve();
-  const r270 = d270.stability({ debug: true, modes: 4 });
-  assert.ok(r270.debug.inaccurateShifts.length > 0, 'law_270 should flag inaccurate shifts');
-  assert.ok(r270.window.rHi < Math.min(...r270.debug.inaccurateShifts.map((x) => x.re)), 'rHi should stay below first inaccurate shift');
-  assert.match(r270.reason, /shift\(s\) skipped/i);
+test('two independent storage directions count at a repeated rate', () => {
+  const { def, records } = linearChemistry([[-1, 0], [0, -1]], { cells: 1, diffusivity: 1e-12 });
+  def.grid = { minCells: 1, hmin: 1e-6, hmax: 1e-6 };
+  const { model, result } = analyze(def, { records, modes: 4, shifts: [0] });
+  assert.equal(model.spec.grid.nNodes, 2);
+  assert.equal(result.modes.length, 4);
+  for (const { lambda } of result.modes.slice(0, 2)) close(lambda.re, -1, 1e-10, 'repeated uniform root');
+  assert.ok(result.modes[0].profile.c.A.re.some((v, j) =>
+    Math.abs(v * result.modes[1].profile.c.B.re[j] - result.modes[0].profile.c.B.re[j] * result.modes[1].profile.c.A.re[j]) > 1e-3));
+});
 
-  // law_837 & law_867: failed left-null polish leaves undeflated zeros → undecided (never 'no growing mode found')
-  for (const k of [837, 867]) {
-    const d = new Device(lawDevice(lawChoice(k)));
-    d.solve();
-    const r = d.stability({ modes: 4 });
-    assert.equal(r.verdict, 'undecided', `law_${k}: ${r.reason}`);
-    assert.match(r.reason, /failed left-null verification/i);
+test('a reverse junction recovers the DC window and keeps the leading mode', () => {
+  const doping = perCm3(1e17);
+  const def = { ...diode({ Va: -1, L: 1e-6, NA: doping, ND: doping }), grid: { hmin: 1e-8, hmax: 1e-6 / 6, ratio: 1.5 } };
+  const { model, state, result } = analyze(def, { modes: 1 });
+  // Independent 60-digit box spectrum at this bias and mesh.
+  close(result.modes[0].lambda.re, -15197822659.533356, 2e3, 'reverse-junction leading mode');
+  assert.equal(result.window.leadingCovered, true);
+  const dc = stability(model, state, { modes: 1, shifts: [0] });
+  assert.ok(dc.ok, dc.reason);
+  // with multipliers the shift at 0 fails to factor and is recovered at a positive shift (1593
+  // s⁻¹); with the face's ties shared it factors at 0 itself
+  if (model.ties === 'multipliers') assert.deepEqual(dc.window.disks[0].requestedShift, { re: 0, im: 0 });
+  else assert.deepEqual([dc.window.disks[0].requestedShift, dc.window.disks[0].shift], [undefined, { re: 0, im: 0 }]);
+  assert.equal(dc.window.leadingCovered, true);
+  close(dc.modes[0].lambda.re, result.modes[0].lambda.re, 1e-3, 'DC-only recovery');
+});
+
+test('a singular DC pencil at a stationary reaction returns the neutral mode', () => {
+  // This odd cubic has zero Jacobian on the uniform reaction direction at y = 0.
+  const { def, records } = bistable(1, 0);
+  const model = compile(def, { records });
+  // The cubic and its companion with a linear term share y = 0, including the
+  // electrostatics and both inventories. Use the companion to initialize the
+  // exact root without asking Newton to invert its singular Jacobian.
+  const regular = bistable(1, 0.5);
+  const initial = solve(compile(regular.def, { records: regular.records }), null);
+  assert.ok(initial.ok, initial.reason);
+  const state = { ...initial.state, modelKey: model.key };
+  for (const options of [{}, { modes: 1, shifts: [0] }]) {
+    const result = stability(model, state, options);
+    assert.ok(result.ok, result.reason);
+    const [mode] = result.modes;
+    assert.deepEqual(result.window.disks[0].requestedShift, { re: 0, im: 0 });
+    assert.ok(Math.hypot(mode.lambda.re, mode.lambda.im) <= mode.error);
+    assert.equal(mode.left?.constrained, true);
+    assert.equal(mode.left.re.length, model.layout.n);
+    assert.equal(result.verdict, 'undecided');
   }
 });
 
-test('Nonsense runaway states return undecided and complex-shift real modes snap tiny Im λ to 0', () => {
-  // Runaway Boltzmann concentration (K+ >> 1e15 mol/m³) returns undecided rather than a verdict
-  const dRun = new Device({
-    species: [{ name: 'K+', z: 1, cRef: 1 }, { name: 'Cl-', z: -1, cRef: 1 }],
-    materials: { aq: { epsr: 78.5, species: { 'K+': { D: 2e-9, mu0: 0 }, 'Cl-': { D: 2e-9, mu0: 0 } } } },
-    regions: [{ name: 'cell', material: 'aq', length: 1e-6, c0: { 'K+': 1, 'Cl-': 1 } }],
-    contacts: {
-      left: { V: 0, phi: 'bulk', species: { 'K+': { type: 'equilibrium', offset: 0 }, 'Cl-': { type: 'equilibrium', offset: 0 } } },
-      right: { V: 0, phi: 'bulk', species: { 'K+': { type: 'equilibrium', offset: 0 }, 'Cl-': { type: 'equilibrium', offset: 0 } } },
-    },
-    grid: { minCells: 10 },
-  });
-  dRun.solve();
-  // Push stored level into runaway Boltzmann regime (exp(90) ~ 1.2e39 mol/m³) while keeping atSteady true
-  dRun.solver.u[1] = 90;
-  const rRun = dRun.stability();
-  assert.equal(rRun.verdict, 'undecided');
-  assert.match(rRun.reason, /runaway concentration/i);
-
-  // Frequency-only call (rHi === 0) without a growing mode must return 'undecided' (never 'no growing mode found' with empty [rLo, 0] window),
-  // while still snapping tiny O(1e-16) imaginary parts of real modes to exact 0.
-  const dDiff = new Device({
-    species: [{ name: 'X', z: 0, cRef: 1 }],
-    materials: { m: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },
-    regions: [{ material: 'm', length: 1e-5, c0: { X: 1 } }],
-    grid: { minCells: 10, hmin: 1e-6, hmax: 1e-6 },
-  });
-  dDiff.solve();
-  const rC = dDiff.stability({ shifts: [], frequencies: [10], modes: 4 });
-  assert.equal(rC.verdict, 'undecided');
-  assert.match(rC.reason, /no real shifts/i);
-  assert.ok(rC.modes.length > 0 && rC.modes[0].im === 0, `expected exact im=0, got ${rC.modes[0]?.im}`);
-
-  const dFe = new Device(feSpec({ V: -2.0 }));
-  const IFe = dFe.solve().terminals.right.current;
-  dFe.set({ contacts: { right: { V: undefined, I: IFe } } });
-  dFe.solve();
-  const rFeFreq = dFe.stability({ shifts: [], frequencies: [1000] });
-  assert.equal(rFeFreq.verdict, 'undecided', `Fe freq-only: ${rFeFreq.reason}`);
-  assert.equal(rFeFreq.window.rHi, 0);
+test('a DC-only MOS search with one resolved scale points to the default shifts', () => {
+  const { model, state } = analyze(mos(1.5));
+  const result = stability(model, state, { shifts: [0] });
+  assert.equal(result.ok, false);
+  assert.equal(result.modes.length, 1);
+  assert.match(result.reason, /omit shifts to use the default multiscale search/i);
 });
 
-test('Fe fold fine crossing scan (V = −1.12260 to −1.12180): never no growing mode found on the growing side', () => {
-  // Walk right through the fold crossing at V ≈ −1.12215740 (every state on the growing side
-  // must be 'unstable', 'neutral within resolution', or 'undecided', never 'no growing mode found').
-  const vs = [
-    -1.12260, -1.12250, -1.12240, -1.12230, -1.12224, -1.12223, -1.12222,
-    -1.12221, -1.12220, -1.12219, -1.12218, -1.12217, -1.12216, -1.122158,
-    -1.122157, -1.12215, -1.12210, -1.12190, -1.12180,
-  ];
-  let sawUnstable = false, sawNeutral = false, sawNoGrowing = false;
-  for (const V of vs) {
-    const d = new Device(feSpec({ V }));
-    const I = d.solve().terminals.right.current;
-    d.set({ contacts: { right: { V: undefined, I } } });
-    d.solve();
-    const r = d.stability({ modes: 3 });
-    if (V < -1.12215740) {
-      assert.notEqual(r.verdict, 'no growing mode found', `growing state V=${V} got '${r.verdict}': ${r.reason}`);
-    }
-    if (r.verdict === 'unstable') sawUnstable = true;
-    if (r.verdict === 'neutral within resolution') sawNeutral = true;
-    if (r.verdict === 'no growing mode found') sawNoGrowing = true;
-  }
-  assert.ok(sawUnstable && sawNeutral && sawNoGrowing, 'scan should span unstable → neutral → no growing mode found');
+test('a large positive shift cannot fill a gap behind an isolated slow isomer mode', () => {
+  // (with the basis the caller's, 24: refused. Left to the default, the search runs again with a larger
+  // basis until its windows cover the list: then the default search's own four)
+  const def = { ...isomers({ V: 0, muB: 0, kf: 1e-4 }), grid: { minCells: 16 } };
+  const { model, state, result } = analyze(def, { shifts: [1e6], dimension: 24, allowRefusal: true });
+  assert.equal(result.ok, false);
+  assert.equal(result.window.leadingCovered, false);
+  close(result.modes[0].lambda.re, -2e-4, 1e-14, 'uniform conversion mode');
+  assert.match(result.reason, /converged windows do not cover/);
+  const retried = stability(model, state, { shifts: [1e6] }), plain = stability(model, state, {});
+  assert.ok(retried.ok && plain.ok, retried.reason ?? plain.reason);
+  assert.ok(retried.diagnostics.coverageRetries >= 1 && retried.window.leadingCovered);
+  for (let i = 0; i < 4; i++) close(retried.modes[i].lambda.re, plain.modes[i].lambda.re, 1e-9, `the retried shift's mode ${i}`);
 });

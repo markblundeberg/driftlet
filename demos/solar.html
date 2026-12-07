@@ -125,10 +125,10 @@
     V<sub>oc</sub> the terminal drives the cell, and the bars show what it brings in.</p>
 </main>
 <script type="module">
-import { compile, units, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src2/index.js';
-import { ohmic, semiconductor, live, check, dissipation } from '../src2/kit.js';
+import { compile, units, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
+import { ohmic, semiconductor, live, check, dissipation } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
 
 const Si = semiconductor('Si'), We = units.um(0.5), Wb = units.um(60), W = We + Wb, ND = units.perCm3(1e19), NA = units.perCm3(1e16);
 const PHI1 = 3e-3; // photon flux at "1×" light, mol/(m²·s): 1.8e17 photons per cm² per second, 29 mA/cm² if all collected
@@ -235,7 +235,7 @@ function budget(r, nm, light) {
     density: { electrons: transport('e-')?.density ?? zero, holes: transport('h+')?.density ?? zero, recombination: recombination?.density ?? zero },
   };
 }
-// (All above runs without a page: test2/demos-semis.test.js checks it against the theory.)
+// (All above runs without a page: test/demos-semis.test.js checks it against the theory.)
 
 const V = document.getElementById('V'), lambda = document.getElementById('lambda'), light = document.getElementById('G'), life = document.getElementById('tau');
 const zoom = document.getElementById('zoom');

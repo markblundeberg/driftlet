@@ -1,19 +1,19 @@
-// Runs the 2.0 suite (test2/) with every refusal, warning and thrown message recorded
-// (tools/refusal-sink.js), then scans them for an internal key (src2/names.js RAW): each one a
+// Runs the 2.0 suite (test/) with every refusal, warning and thrown message recorded
+// (tools/refusal-sink.js), then scans them for an internal key (src/names.js RAW): each one a
 // message that reached a user in the solver's vocabulary, not the definition's, and for a key
 // names.js read short of (a mis-parse, which RAW alone can't see). Exits 1 if any did.
-// Usage: node tools/refusals.js [test files…] (default test2/*.test.js); the log is kept at
+// Usage: node tools/refusals.js [test files…] (default test/*.test.js); the log is kept at
 // DRIFTLET_REFUSAL_LOG, or a temporary file it names.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RAW } from '../src2/names.js';
+import { RAW } from '../src/names.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const log = process.env.DRIFTLET_REFUSAL_LOG ?? join(mkdtempSync(join(tmpdir(), 'driftlet-refusals-')), 'refusals.jsonl');
-const files = process.argv.slice(2).length ? process.argv.slice(2) : ['test2/*.test.js'];
+const files = process.argv.slice(2).length ? process.argv.slice(2) : ['test/*.test.js'];
 const run = spawnSync(process.execPath, ['--expose-gc', '--import', './tools/refusal-sink.js', '--test', `--test-concurrency=${process.env.CONCURRENCY ?? 2}`, '--test-reporter=dot', ...files],
   { cwd: root, env: { ...process.env, DRIFTLET_REFUSAL_LOG: log }, stdio: ['ignore', 'inherit', 'inherit'] });
 const entries = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];

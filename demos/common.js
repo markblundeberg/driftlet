@@ -1,20 +1,26 @@
-// Shared by the demo pages that run on driftlet 1.x (src/): the helpers in ./helpers.js, with
-// levels() and profiles() drawn by 1.x's plot. A page on 2.0 imports ./common2.js instead.
+// Shared by the demo pages: the helpers in ./helpers.js, with levels() and profiles() drawn by
+// driftlet's plot.
 
 import { bandDiagram, levelChart } from '../src/plot.js';
-import { speciesRole, typeset } from '../src/kit.js';
+import { traces, speciesRole, typeset } from '../src/kit.js';
 import { drawings } from './helpers.js';
 
 export { showCode, fitted, onScreen, jumpTo, jumpPending, fromQuery, pauser, sliceNotation } from './helpers.js';
 
-// (a 1.x solution carries its species and its regions, with their extents)
+// (a 2.0 result knows its device: traces() reads the regions' extents, and r.species each species'
+// charge, so a name is typeset from it, a charged species absent from r's traces too; a neutral
+// keeps its name, digits lowered)
 export const { levels, profiles } = drawings({
   bandDiagram,
   levelChart,
-  layout: (sol) => ({
-    regions: sol.regions,
-    faces: sol.regions.slice(1).map((r) => r.x0),
-    name: (name) => typeset(name, sol.species.find((sp) => sp.name === name).z),
-    role: (name) => speciesRole(sol, name),
-  }),
+  layout: (r) => {
+    const tr = traces(r, { standard: false });
+    const z = new Map(r.species.map((s) => [s.name, s.z]));
+    return {
+      regions: tr.regions,
+      faces: tr.faces,
+      name: (name) => typeset(name, z.get(name) ?? 0),
+      role: (name) => speciesRole(r, name),
+    };
+  },
 });

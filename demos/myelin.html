@@ -104,11 +104,11 @@
     myelin is a capacitance alone, without its own leak or the space beneath it.</p>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { hodgkinHuxley, square, traces } from '../src2/kit.js';
-import { levelChart } from '../src2/plot.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { hodgkinHuxley, square, traces } from '../src/kit.js';
+import { levelChart } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common2.js';
+import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common.js';
 
 const mV = 1e-3, z = { 'Na+': 1, 'K+': 1, 'Cl-': -1, 'A-': -1 };
 const T = 273.15 + 18.5, VT = (GAS_CONSTANT * T) / FARADAY, a = 5e-6, am = 2 / a, L = 0.02, Ln = 1e-6;
@@ -241,7 +241,7 @@ function velocity(p, { bare = false, dt = 1e-7 } = {}) {
   return (n * sxx - sx * sx) / (n * sxt - sx * st); // 1/slope of t against x
 }
 
-// (All above runs without a page: test2/demos-neuro.test.js checks this theory against the simulation.)
+// (All above runs without a page: test/demos-neuro.test.js checks this theory against the simulation.)
 
 const els = Object.fromEntries(['wraps', 'Lint', 'gNode', 'pace'].map((id) => [id, document.getElementById(id)]));
 for (const el of Object.values(els)) fromQuery(el);

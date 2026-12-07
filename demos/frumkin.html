@@ -125,11 +125,11 @@
     of the plane, too close to see here; the readout gives both at the plane.</p>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT, AVOGADRO, EPS0 } from '../src2/index.js';
-import { ohmic, half, WATER_EPSR } from '../src2/kit.js';
-import { levelChart } from '../src2/plot.js';
+import { compile, FARADAY, GAS_CONSTANT, AVOGADRO, EPS0 } from '../src/index.js';
+import { ohmic, half, WATER_EPSR } from '../src/kit.js';
+import { levelChart } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY, eps = WATER_EPSR * EPS0;
 // The ions, with table μ° (J/mol), so potentials read against SHE.
@@ -281,7 +281,7 @@ function sweep(dev) {
   return sols;
 }
 
-// (All above runs without a page: test2/demos-kinetics.test.js checks this theory against the simulation.)
+// (All above runs without a page: test/demos-kinetics.test.js checks this theory against the simulation.)
 
 const salt = document.getElementById('salt'), size = document.getElementById('a'), Ein = document.getElementById('E'), logy = document.getElementById('log');
 for (const el of [salt, size, Ein]) fromQuery(el);

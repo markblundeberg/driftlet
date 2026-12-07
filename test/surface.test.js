@@ -1,327 +1,349 @@
+// A conductor face's surface species (1.x's #37, interfaces[f].surface; definition.js conductorFace,
+// features.js conductorFace, draw.js drawnOnSites): coverages on the metal's Langmuir sites, levels of
+// the face's own, stored per area of the face, their reactions with the metal and the solution, drawn
+// across an analytic diffuse layer or read at a resolved layer's edge node. Against closed forms (1.x's
+// test/surface.test.js): a tethered couple's Nernstian coverages and its relaxation after a step
+// (Butler–Volmer and Marcus–Hush–Chidsey, Chidsey's experiment), Laviron's voltammogram and adsorption
+// impedance, a Langmuir electrosorption isotherm, a bare-sites reaction as clean metal at k0·θ₀; and
+// against 1.x itself on the same devices (fixtures/surface-1x.json, scratch/vs1x.mjs's).
+//
+// Where 2.0 differs from 1.x: 1.x's electrode here was double-layer free (a 'neutral' face beside a
+// metal), which 2.0 doesn't have (docs/migration.md), so each face is capacitive, C 1e-3 F/m², its
+// countercharge on an analytic diffuse layer, and each closed form reads the plane's concentrations
+// from the solution (Frumkin's correction: at a held V the couple's kinetics see c_plane, which a
+// double layer moves). A chemical step on the sites (Tafel's 2 H(ads) = H₂) takes no alpha, as at a
+// port (1.x took one and used it). 1.x's warning of a surface covered to a bare fraction under 1e-10
+// isn't 2.0's: the levels keep θ₀'s digits (port-surface.test.js's HER at 5e-14).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Device, DeviceError, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
-import { build, layer, ohmic, bath, half, aqueous, metal, polarization, describe } from '../src/kit.js';
-import { mhcIntegral } from '../src/marcus.js';
+import { readFileSync } from 'node:fs';
+import { compile, SliceError } from '../src/compile.js';
+import { solve } from '../src/steady.js';
+import { advance } from '../src/advance.js';
+import { impedance } from '../src/impedance.js';
+import { solution } from '../src/readout.js';
+import { regrid, carry } from '../src/carry.js';
+import { mhcIntegral } from '../src/kernels/marcus.js';
+import { marcus, butlerVolmer } from '../src/constitutive.js';
+import { branch } from '../src/branch.js';
+import { compile as compileFacade } from '../src/index.js';
+import * as P from '../src/probe.js';
+import { butlerVolmerDrawn, marcusDrawn, drawnOnSites } from '../src/draw.js';
+import { diffuseUnits } from '../src/diffuse.js';
+import { EPS0 } from '../src/constants.js';
+import { tethered, sorbing, bareCell, volmerTafel, ironPt, G, TOTAL, L, ACID, D, MU0, RT, VT, F, eV } from './surface-fixtures.js';
 
-// A face's surface species (an electrode's, interfaces[f].surface): coverages on Langmuir sites,
-// held at the node beside the face, their storage, their reactions with the metal and the solution.
-// Against closed forms: a tethered couple's Nernstian coverages and its relaxation after a step
-// (Butler–Volmer and Marcus–Hush–Chidsey, as in Chidsey's experiment), Laviron's voltammogram and
-// adsorption impedance, and a Langmuir electrosorption isotherm.
+const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
+const solved = (def, controls = {}) => { const m = compile(def), s = solve(m, null, controls); assert.ok(s.ok, s.reason); return { m, s, r: solution(m, s.state) }; };
+const edge = (m) => m.spec.grid.regionStart[1];
+const metalEdge = (m) => m.spec.grid.regionEnd[0];
+// the couple's formal level: equilibrium μ°_R + RT ln θ_R + μ̄_ClO₄ = μ°_O + RT ln θ_O + μ̄_e, with θ_O = θ_R at μ̄_e = −F E°′
+const formal = (m, r) => (MU0.FcClO4 - MU0.Fc - r.mu['ClO4-'][edge(m)]) / F;
+// the plane's c/c_ref of ClO₄⁻ (its Frumkin factor: c_edge·e^{ψ/V_T})
+const plane = (r) => r.faceReadouts[0].diffuse.right.plane['ClO4-'] / 1000;
+const ratio = (a, b) => Math.abs(a / b - 1);
 
-const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
-const G = 1e-6; // mol of sites per m²
-// Ferrocene held at the end of a monolayer on gold, in 1 M HClO₄: Fc + ClO₄⁻ = FcClO₄ + e⁻.
-const acid = { 'H+': 1000, 'ClO4-': 1000 }, L = 10e-6, D = { 'H+': 9.311e-9, 'ClO4-': 1.792e-9 };
-const lib = {
-  species: [{ name: 'H+', z: 1, cRef: 1000 }, { name: 'ClO4-', z: -1, cRef: 1000 }],
-  materials: { acid: { epsr: 0, species: { 'H+': { D: D['H+'], mu0: 0 }, 'ClO4-': { D: D['ClO4-'], mu0: -8.52e3 } } } },
-};
-const mu0 = { Fc: 0, FcClO4: -10e3 };
-const tethered = (V, kin = { alpha: 0.5 }, k0 = 1e-6) => build({
-  T,
-  library: [lib, metal('Au')],
-  stack: [
-    ohmic(V, ['e-']),
-    layer('Au', 1e-6),
-    {
-      surface: { Fc: { mu0: mu0.Fc, capacity: G, theta0: 0.3 }, FcClO4: { mu0: mu0.FcClO4, capacity: G, theta0: 0.1 } },
-      reactions: [{ equation: 'Fc + ClO4- = FcClO4 + e-', k0, ...kin }],
-    },
-    layer('acid', L, { c0: acid }),
-    bath(acid, 'ClO4-'),
-  ],
-  grid: { hmin: 1e-8, hmax: 0.5e-6 },
-});
-const total = 0.4; // the couple's coverage, θ_R + θ_O, which it keeps
-// E°′: equilibrium, μ°_R + RT ln θ_R + μ̄_ClO₄ = μ°_O + RT ln θ_O + μ̄_e, with θ_O = θ_R where μ̄_e = −F E°′
-const formal = (sol, gR) => (mu0.FcClO4 - mu0.Fc - sol.mu['ClO4-'][gR]) / FARADAY;
-
-test('a tethered couple: Nernstian coverages, its total kept, the bare sites reported', () => {
-  const dev = new Device(tethered(0)), g = dev.model.grid, gL = g.regionEnd[0], gR = g.regionStart[1];
-  for (const V of [-0.2, 0, 0.15, 0.4]) {
-    dev.set({ contacts: { left: { V } } });
-    const sol = dev.solve(), { coverage, bare } = sol.interfaces[0];
-    assert.ok(sol.converged && Math.abs(sol.current) < 1e-15, `V ${V}`);
-    // ln(θ_O/θ_R) = (μ°_R − μ°_O + μ̄_ClO₄ − μ̄_e)/RT
-    const want = (mu0.Fc - mu0.FcClO4 + sol.mu['ClO4-'][gR] - sol.mu['e-'][gL]) / RT;
-    assert.ok(Math.abs(Math.log(coverage.FcClO4 / coverage.Fc) - want) < 1e-9, `V ${V}: ${Math.log(coverage.FcClO4 / coverage.Fc)} vs ${want}`);
-    assert.ok(Math.abs(coverage.Fc + coverage.FcClO4 - total) < 1e-12 && Math.abs(bare - (1 - total)) < 1e-12);
-  }
-});
-
-// After a step to E, θ_O relaxes to its new equilibrium as e^{−kt}, k = (k0/Γ)(k_f + k_b) with the
-// rate per site k0 (θ_R F(a°) − θ_O F(−a°)), F = e^{a/2} (Butler–Volmer, α = ½) or I(λ, a)/I(λ, 0),
-// a° = F(E − E°′)/RT. Chidsey's experiment: ln k against E − E°′ bends over for Marcus–Hush–Chidsey.
-test('a potential step: the coverage relaxes as e^{−kt}, k from Butler–Volmer or Marcus–Hush–Chidsey, as in Chidsey’s experiment', () => {
-  const lam = units.eV(0.85) / RT, I0 = mhcIntegral(lam, 0).I;
-  for (const [kin, F] of [[{ alpha: 0.5 }, (a) => Math.exp(a / 2)], [{ lambda: units.eV(0.85) }, (a) => mhcIntegral(lam, a).I / I0]]) {
-    // (Butler–Volmer to 0.5 V: past it its k, 1e7 s⁻¹ by 0.9 V, outruns the acid's supply over nanoseconds)
-    for (const eta of kin.alpha ? [0.1, 0.5] : [0.1, 0.5, 0.9]) {
-      const dev = new Device(tethered(0, kin)), sol0 = dev.solve(), g = dev.model.grid, gR = g.regionStart[1];
-      const E0 = formal(sol0, gR), V = E0 + eta;
-      dev.set({ contacts: { left: { V } } });
-      const a = eta / VT, kf = F(a), kb = F(-a), k = (1e-6 / G) * (kf + kb), eq = (total * kf) / (kf + kb);
-      const th0 = sol0.interfaces[0].coverage.FcClO4;
-      for (const t of [0.2 / k, 1 / k, 3 / k]) {
-        const s = dev.advance(t, { tol: 1e-8 });
-        const want = eq + (th0 - eq) * Math.exp(-k * t), th = s.interfaces[0].coverage.FcClO4;
-        assert.ok(Math.abs(th - want) < 1e-4 * Math.abs(th0 - eq), `${kin.alpha ? 'BV' : 'MHC'} η ${eta}, t ${t}: ${th} vs ${want}`);
-        // the current, oxidation into the solution: FΓ dθ_O/dt (through the gold, toward +x)
-        const i = FARADAY * G * k * (eq - th);
-        assert.ok(Math.abs(s.current / i - 1) < 1e-3, `current ${s.current} vs ${i}`);
+test('a tethered couple: Nernstian coverages, its total kept, its bare sites; drawn on an analytic layer and on a resolved one, Butler–Volmer and Marcus–Hush–Chidsey', () => {
+  for (const analytic of [true, false]) {
+    for (const kin of [{ alpha: 0.5 }, { lambda: eV(0.85) }]) {
+      for (const V of analytic ? [-0.2, 0, 0.15, 0.4] : [-0.1, 0.2]) {
+        const { m, r } = solved(tethered(V, kin, { analytic })), fr = r.faceReadouts[0];
+        assert.ok(Math.abs(r.terminals.left.current) < 1e-15, `V ${V}: I ${r.terminals.left.current}`);
+        // ln(θ_O/θ_R) = (μ°_R − μ°_O + μ̄_ClO₄ − μ̄_e)/RT
+        const want = (MU0.Fc - MU0.FcClO4 + r.mu['ClO4-'][edge(m)] - r.mu['e-'][metalEdge(m)]) / RT;
+        assert.ok(Math.abs(Math.log(fr.theta.FcClO4 / fr.theta.Fc) - want) < 1e-9, `${analytic ? 'analytic' : 'resolved'} ${JSON.stringify(kin)} V ${V}: ${Math.log(fr.theta.FcClO4 / fr.theta.Fc)} vs ${want}`);
+        assert.ok(Math.abs(fr.theta.Fc + fr.theta.FcClO4 - TOTAL) < 1e-12 && Math.abs(fr.bare - (1 - TOTAL)) < 1e-12, `V ${V}: total ${fr.theta.Fc + fr.theta.FcClO4}, bare ${fr.bare}`);
+        // the faces list has each, with its μ: μ° + RT ln(θ/θ₀)
+        for (const e of r.faces.filter((x) => x.kind === 'surface')) assert.ok(Math.abs(e.mu - (MU0[e.species] + RT * Math.log(e.theta / fr.bare))) < 1e-9 * RT && e.theta === fr.theta[e.species]);
       }
     }
   }
-  // Chidsey's curvature: across 0.1 → 0.9 V, Butler–Volmer's k grows 5.7e6-fold (e^{0.4 V/V_T}, near enough),
-  // Marcus–Hush–Chidsey's at λ = 0.85 eV 2500-fold
-  const kOf = (F, eta) => F(eta / VT) + F(-eta / VT);
-  const mhc = (a) => mhcIntegral(lam, a).I / I0, bv = (a) => Math.exp(a / 2);
-  assert.ok(Math.abs(kOf(bv, 0.9) / kOf(bv, 0.1) / 5.66e6 - 1) < 0.01 && Math.abs(kOf(mhc, 0.9) / kOf(mhc, 0.1) / 2485 - 1) < 0.01);
+});
+
+// After a step to E, θ_O relaxes to its new equilibrium as e^{−kt}, k = (k0/Γ)(k_f + k_b): Butler–Volmer
+// (α = ½), k0·c̃^½·(θ_R e^{a/2} − θ_O e^{−a/2}), a = F(E − E°′)/RT, c̃ the plane's c/c_ref of ClO₄⁻; or
+// Marcus–Hush–Chidsey, k0·(c̃·θ_R·F(a°) − θ_O·F(−a°)), F = I(λ, ·)/I(λ, 0), a° = a − ln c̃ (the standard
+// affinity, its activities apart). Chidsey's experiment: ln k against E − E°′ bends over for MHC.
+// (The closed form leaves out the acid's iR drop and its supply, 650 A/m² at η = 0.5 V for BV and 0.9 V
+// for MHC: their errors there, 5e-5 and 2.5e-4 of the change, don't fall with rtol; 1e-4 and 1e-6 at η
+// 0.1 V. The same physics in 1.x on the same device, fixtures/surface-1x.json.)
+test('a potential step: the coverage relaxes as e^{−kt}, k from Butler–Volmer or Marcus–Hush–Chidsey, as in Chidsey’s experiment; made.surface its Γ dθ/dt', () => {
+  const lam = eV(0.85) / RT, I0 = mhcIntegral(lam, 0).I, Fm = (x) => mhcIntegral(lam, x).I / I0;
+  for (const [kin, eta, tol] of [[{ alpha: 0.5 }, 0.1, 2e-5], [{ alpha: 0.5 }, 0.5, 1e-4], [{ lambda: eV(0.85) }, 0.1, 2e-5], [{ lambda: eV(0.85) }, 0.9, 5e-4]]) {
+    const { m, s, r: r0 } = solved(tethered(0, kin)), V = formal(m, r0) + eta, th0 = r0.faceReadouts[0].theta.FcClO4, x = eta / VT;
+    // (the double layer charges in R_s·C, 0.24 ns; c̃ read past it)
+    // (rtol 1e-5: at the default, under the try at κ = 1 it had (removed), 6.1e-5 of the change off at η 0.1 V,
+    // inside its promise and past what this comparison reads: advance.js's head)
+    let a = advance(m, s.state, { V: { left: V } }, { t1: 1e-9, rtol: 1e-5 });
+    assert.ok(a.ok, a.reason);
+    const ct = plane(solution(m, a.state));
+    const [kf, kb] = kin.alpha ? [Math.sqrt(ct) * Math.exp(x / 2), Math.sqrt(ct) * Math.exp(-x / 2)] : [ct * Fm(x - Math.log(ct)), Fm(Math.log(ct) - x)];
+    const k = (1e-6 / G) * (kf + kb), eq = (TOTAL * kf) / (kf + kb);
+    for (const t of [0.2 / k, 1 / k, 3 / k]) {
+      a = advance(m, a.state, { V: { left: V } }, { t1: t, rtol: 1e-5 });
+      assert.ok(a.ok, a.reason);
+      const r = solution(m, a.state), fr = r.faceReadouts[0], th = fr.theta.FcClO4, want = eq + (th0 - eq) * Math.exp(-k * t);
+      assert.ok(Math.abs(th - want) < tol * Math.abs(th0 - eq), `${kin.alpha ? 'BV' : 'MHC'} η ${eta}, t ${t}: ${th} vs ${want} (${Math.abs(th - want) / Math.abs(th0 - eq)} of the change)`);
+      // the current, oxidation into the solution: FΓ dθ_O/dt (through the gold, toward +x); the
+      // couple's turnover in made.surface, ±Γ dθ/dt
+      const dth = G * k * (eq - th);
+      assert.ok(ratio(r.terminals.left.current, F * dth) < 10 * tol, `current ${r.terminals.left.current} vs ${F * dth}`);
+      assert.ok(ratio(fr.made.surface.FcClO4, dth) < 10 * tol && ratio(-fr.made.surface.Fc, dth) < 10 * tol, `made ${JSON.stringify(fr.made.surface)} vs ${dth}`);
+    }
+  }
+  // Chidsey's curvature: across 0.1 → 0.9 V, Butler–Volmer's k grows 5.7e6-fold, Marcus–Hush–Chidsey's at λ = 0.85 eV 2500-fold
+  const kOf = (f, e) => f(e / VT) + f(-e / VT), bv = (q) => Math.exp(q / 2);
+  assert.ok(ratio(kOf(bv, 0.9) / kOf(bv, 0.1), 5.66e6) < 0.01 && ratio(kOf(Fm, 0.9) / kOf(Fm, 0.1), 2485) < 0.01);
 });
 
 // Laviron (1979): a fast surface couple swept slowly at ν, i = F Γ_c ν (F/RT) e^ξ/(1 + e^ξ)², ξ = F(E − E°′)/RT:
-// a peak F² ν Γ_c/(4RT) at E°′, 3.53 RT/F (90.6 mV) wide at half height.
+// a peak F² ν Γ_c/(4RT) at E°′, 3.53 RT/F (90.6 mV) wide at half height. (The double layer's charging,
+// C_dl·ν with C_dl the Stern C in series with Gouy–Chapman's at zero drop, subtracted: 0.27% of the peak.)
 test('Laviron’s voltammogram: the peak current F²νΓ/4RT at E°′, 90.6 mV wide', () => {
-  const dev = new Device(tethered(0, { alpha: 0.5 }, 1e-2)), sol0 = dev.solve(), E0 = formal(sol0, dev.model.grid.regionStart[1]);
-  const nu = 0.01, span = 0.3, t1 = (2 * span) / nu;
-  dev.set({ contacts: { left: { V: { t: [0, t1], values: [E0 - span, E0 + span] } } } });
-  dev.solve(); // (from equilibrium at the start)
-  const Es = [], is = [];
-  for (let t = 0.5; t <= t1; t += 0.5) {
-    const s = dev.advance(t, { tol: 1e-7 });
-    Es.push(E0 - span + nu * t);
-    is.push(s.current);
-  }
-  const top = is.reduce((b, v, k) => (v > is[b] ? k : b), 0), peak = (FARADAY * FARADAY * nu * G * total) / (4 * RT);
-  assert.ok(Math.abs(is[top] / peak - 1) < 2e-3, `peak ${is[top]} vs ${peak}`);
+  const { m, r } = solved(tethered(0, { alpha: 0.5 }, { k0: 1e-2 })), E0 = formal(m, r);
+  // (the sweep a drive of the state's clock, from 0)
+  const nu = 0.01, span = 0.3, t1 = (2 * span) / nu, start = solve(m, null, { V: { left: E0 - span } });
+  assert.ok(start.ok, start.reason);
+  const a = advance(m, { ...start.state, time: 0 }, (t) => ({ V: { left: E0 - span + nu * t } }), { t1, record: { every: 0.5 } });
+  assert.ok(a.ok, a.reason);
+  const CGC = Math.sqrt((2 * 78.4 * 8.8541878128e-12 * F * F * ACID['ClO4-']) / RT), Cdl = 1 / (1 / 1e-3 + 1 / CGC);
+  const Es = a.trace.t.map((t) => E0 - span + nu * t), is = a.trace.terminals.left.current.map((i) => i - Cdl * nu);
+  const top = is.reduce((b, v, k) => (v > is[b] ? k : b), 0), peak = (F * F * nu * G * TOTAL) / (4 * RT);
+  assert.ok(ratio(is[top], peak) < 2e-3, `peak ${is[top]} vs ${peak}`);
   assert.ok(Math.abs(Es[top] - E0) < 0.006, `at ${Es[top] - E0} from E°′`);
-  // the width at half height, by interpolation either side
   const cross = (k, dir) => {
     while (is[k] > is[top] / 2) k += dir;
     return Es[k] + ((Es[k - dir] - Es[k]) * (is[top] / 2 - is[k])) / (is[k - dir] - is[k]);
   };
   const width = cross(top, 1) - cross(top, -1);
-  assert.ok(Math.abs(width / (3.5255 * VT) - 1) < 5e-3, `width ${width} vs ${3.5255 * VT}`);
+  assert.ok(ratio(width, 3.5255 * VT) < 5e-3, `width ${width} vs ${3.5255 * VT}`);
 });
 
-// Laviron (1979): at equilibrium, Z = R_s + R_ct + 1/(iωC_ad), R_ct = RT/(F² r₀) with r₀ the exchange rate
-// per area, C_ad = (F²Γ/RT) θ_O θ_R/(θ_O + θ_R), and R_s the acid's (Nernst–Einstein) over the layer.
-test('the adsorption impedance: R_s + R_ct in series with C_ad, Laviron’s', () => {
-  const dev = new Device(tethered(0.2, { alpha: 0.5 })), sol = dev.solve(), { Fc: thR, FcClO4: thO } = sol.interfaces[0].coverage;
-  const r0 = 1e-6 * Math.sqrt(thR * thO * (acid['ClO4-'] / 1000)); // k0 θ_R^{1−α} θ_O^α (c/c_ref)^{1−α}, α = ½
-  const Rct = RT / (FARADAY * FARADAY * r0), Cad = ((FARADAY * FARADAY * G) / RT) * ((thO * thR) / (thO + thR));
-  const kappa = ((FARADAY * FARADAY) / RT) * (1000 * D['H+'] + 1000 * D['ClO4-']), Rs = L / kappa;
+// Laviron (1979): at equilibrium Z = R_s + (R_ct + 1/(iωC_ad)) ∥ 1/(iωC_dl), R_ct = RT/(F² r₀) with r₀ the
+// exchange rate per area, C_ad = (F²Γ/RT) θ_O θ_R/(θ_O + θ_R), R_s the acid's (Nernst–Einstein) over
+// the layer, C_dl the Stern C in series with Gouy–Chapman's at the solution's drop. (At equilibrium
+// the Frumkin factor's swing moves no rate: r_f − r_b = 0 multiplies it.)
+test('the adsorption impedance: R_s, then R_ct in series with C_ad, beside the double layer, Laviron’s', () => {
+  const { m, s, r } = solved(tethered(0.2, { alpha: 0.5 })), { Fc: thR, FcClO4: thO } = r.faceReadouts[0].theta, psi = r.faceReadouts[0].diffuse.right.psi;
+  const r0 = 1e-6 * Math.sqrt(thR * thO * plane(r)); // k0 θ_R^{1−α} θ_O^α (c_plane/c_ref)^{1−α}, α = ½
+  const Rct = RT / (F * F * r0), Cad = ((F * F * G) / RT) * ((thO * thR) / (thO + thR));
+  const kappa = ((F * F) / RT) * (ACID['H+'] * D['H+'] + ACID['ClO4-'] * D['ClO4-']), Rs = L / kappa;
+  const CGC = Math.sqrt((2 * 78.4 * 8.8541878128e-12 * F * F * ACID['ClO4-']) / RT) * Math.cosh(psi / (2 * VT)), Cdl = 1 / (1 / 1e-3 + 1 / CGC);
   const fs = [1e-4, 1e-2, 1, 1e2];
-  const Z = dev.impedance(fs, { terminal: 'left' });
+  const z = impedance(m, s.state, { terminals: ['left'], omegas: fs.map((f) => 2 * Math.PI * f) });
+  assert.ok(z.ok, z.reason);
   fs.forEach((f, q) => {
-    const w = 2 * Math.PI * f, re = Rs + Rct, im = -1 / (w * Cad);
-    const err = Math.hypot(Z.Z.re[q] - re, Z.Z.im[q] - im) / Math.hypot(re, im);
-    assert.ok(err < 1e-3, `f ${f}: ${Z.Z.re[q]} ${Z.Z.im[q]} vs ${re} ${im}`);
+    const w = 2 * Math.PI * f;
+    // the faradaic branch's admittance, plus the double layer's, inverted, plus R_s
+    const zf = { re: Rct, im: -1 / (w * Cad) }, d = zf.re * zf.re + zf.im * zf.im, y = { re: zf.re / d, im: -zf.im / d + w * Cdl }, e = y.re * y.re + y.im * y.im;
+    const want = { re: Rs + y.re / e, im: -y.im / e };
+    const Y = { re: z.Y.re[q], im: z.Y.im[q] }, n = Y.re * Y.re + Y.im * Y.im, got = { re: Y.re / n, im: -Y.im / n };
+    const err = Math.hypot(got.re - want.re, got.im - want.im) / Math.hypot(want.re, want.im);
+    assert.ok(err < 1e-3, `f ${f}: ${got.re} ${got.im} vs ${want.re} ${want.im} (${err})`);
   });
 });
 
-// Cl⁻ + * = Cl(ads) + e⁻ on platinum: a Langmuir electrosorption isotherm, θ/(1 − θ) = e^x with
-// x = (μ̄_Cl⁻ − μ̄_e − μ°_ads)/RT, its rate with the bare site it fills (the prefactor's θ₀).
-const sorbing = (V, kin = { alpha: 0.5 }) => {
-  const salt = { 'K+': 100, 'Cl-': 100 };
-  return build({
-    T,
-    library: [aqueous(['K+', 'Cl-'], { epsr: 0 }), metal('Pt')],
-    stack: [ohmic(V, ['e-']), layer('Pt', 1e-6), { surface: { Clads: { mu0: 58e3, capacity: 2e-5, theta0: 0.1 } }, reactions: [{ equation: 'Cl- = Clads + e-', k0: 1e-3, ...kin }] }, layer('water', 10e-6, { c0: salt }), bath(salt, 'Cl-')],
-    grid: { hmin: 1e-8, hmax: 0.5e-6 },
-  });
-};
-test('electrosorption: a Langmuir isotherm against the metal’s level', () => {
-  const dev = new Device(sorbing(0.6)), g = dev.model.grid, gL = g.regionEnd[0], gR = g.regionStart[1];
+// Cl⁻ + * = Cl(ads) + e⁻ on platinum: θ/(1 − θ) = e^x, x = (μ̄_Cl⁻ − μ̄_e − μ°_ads)/RT
+test('electrosorption: a Langmuir isotherm against the metal’s level, all of it', () => {
   const seen = [];
-  for (const V of [0.45, 0.55, 0.6, 0.65, 0.75]) {
-    dev.set({ contacts: { left: { V } } });
-    const sol = dev.solve(), th = sol.interfaces[0].coverage.Clads;
-    const x = (sol.mu['Cl-'][gR] - sol.mu['e-'][gL] - 58e3) / RT;
-    assert.ok(Math.abs(th / (1 / (1 + Math.exp(-x))) - 1) < 1e-10 && Math.abs(sol.interfaces[0].bare - (1 - th)) < 1e-12, `V ${V}: θ ${th}`);
+  // (and nearly full, θ₀ 2e-12 at 1.3 V: the bare fraction from the levels keeps its digits, where 1 − θ
+  // keeps 4 of them)
+  for (const V of [0.45, 0.55, 0.6, 0.65, 0.75, 1.3]) {
+    const { m, r } = solved(sorbing(V)), fr = r.faceReadouts[0], th = fr.theta.Clads;
+    const x = (r.mu['Cl-'][edge(m)] - r.mu['e-'][metalEdge(m)] - 58e3) / RT;
+    assert.ok(ratio(th, 1 / (1 + Math.exp(-x))) < 1e-10 && ratio(fr.bare, 1 / (1 + Math.exp(x))) < 1e-10, `V ${V}: θ ${th} vs ${1 / (1 + Math.exp(-x))}, θ₀ ${fr.bare} vs ${1 / (1 + Math.exp(x))}`);
     seen.push(th);
   }
-  assert.ok(seen[0] < 0.01 && seen.at(-1) > 0.99 && Math.abs(seen[2] - 0.5) < 0.02, `the isotherm, all of it: ${seen}`); // (the probe sees it)
+  assert.ok(seen[0] < 0.01 && seen[4] > 0.99 && Math.abs(seen[2] - 0.5) < 0.05, `the isotherm, all of it: ${seen}`);
 });
 
-test('polarization() at a face with a surface: the solved rates at the metal’s level, Butler–Volmer and Marcus–Hush–Chidsey', () => {
-  for (const kin of [{ alpha: 0.4 }, { lambda: units.eV(0.6) }]) {
-    for (const def of [tethered(0.3, kin), sorbing(0.6, kin)]) {
-      // (mid-transient after a step, where the rates aren't zero)
-      const dev = new Device(def);
-      dev.solve();
-      dev.set({ contacts: { left: { V: def.contacts.left.V + 0.15 } } });
-      const sol = dev.advance(1e-4, { tol: 1e-7 }), Ve = sol.V['e-'][0];
-      const r = polarization(dev, sol, { face: 0 }, Ve).reactions[0].rate[0];
-      assert.ok(Math.abs(r / sol.interfaces[0].rates[0] - 1) < 1e-9, `${JSON.stringify(kin)}: ${r} vs ${sol.interfaces[0].rates[0]}`);
+// Ox⁺ + e⁻ = Red on bare sites beside A(ads) in equilibrium with A (θ = θ₀ = ½): the same reaction on clean
+// metal at k0·θ₀, transport and all. A = A(ads), a chemical step on the sites, takes no electron.
+test('bare: true on a face reaction that fills no site: its rate goes as the bare fraction, Butler–Volmer and Marcus–Hush–Chidsey, on an analytic layer and a resolved one', () => {
+  for (const kin of [{ alpha: 0.4 }, { lambda: eV(0.8) }]) {
+    for (const analytic of [true, false]) {
+      const a = solved(bareCell(kin, 1e-5, { surface: true, analytic })).r, bare = a.faceReadouts[0].bare;
+      const b = solved(bareCell(kin, 1e-5 * bare, { surface: false, analytic })).r;
+      assert.ok(Math.abs(bare - 0.5) < 1e-9, `bare ${bare}`);
+      assert.ok(ratio(a.terminals.left.current, b.terminals.left.current) < 1e-10, `${JSON.stringify(kin)} ${analytic ? 'analytic' : 'resolved'}: ${a.terminals.left.current} vs ${b.terminals.left.current}`);
     }
   }
 });
 
-test('polarization() at a face with a chemical step beside the electron transfer: every rate the solver\'s, the chemical one passing no current (Argon\'s review of 1.6.1)', () => {
-  // Volmer–Tafel: H⁺ + e⁻ = H(ads), 2 H(ads) = H₂. The Tafel step takes no electron from the metal;
-  // polarization() once refused the whole face for it.
-  const ions = {
-    species: [{ name: 'H+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'H2', z: 0, cRef: 1000 }],
-    materials: { el: { epsr: 0, species: { 'H+': { D: 9e-9, mu0: 0 }, 'Cl-': { D: 2e-9, mu0: 0 }, H2: { D: 5e-9, mu0: 0 } } } },
-  };
-  const def = build({
-    T, library: [ions, metal('Pt')],
-    stack: [ohmic(0.05, ['e-']), layer('Pt', 1e-6),
-      { surface: { 'H(ads)': { mu0: 0, capacity: 1e-5, theta0: 0.1 } }, reactions: [{ equation: 'H+ + e- = H(ads)', k0: 1e-3, alpha: 0.5 }, { equation: '2 H(ads) = H2', k0: 1e-3, alpha: 0.5 }] },
-      layer('el', 10e-6), bath({ 'H+': 100, 'Cl-': 100, H2: 1 }, 'Cl-')],
-  });
-  const dev = new Device(def), sol = dev.solve();
-  assert.ok(sol.converged);
-  const curve = polarization(dev, sol, { face: 0 }, [sol.V['e-'][0], sol.V['e-'][0] + 0.1]);
-  curve.reactions.forEach((r, k) => assert.ok(Math.abs(r.rate[0] / sol.interfaces[0].rates[k] - 1) < 1e-9, `${r.equation}: ${r.rate[0]} vs ${sol.interfaces[0].rates[k]}`));
-  const tafel = curve.reactions[1];
-  assert.ok(Number.isNaN(tafel.level) && tafel.current.every((c) => c === 0) && tafel.rate[1] === tafel.rate[0]); // (held coverages: the same rate at every V)
-  assert.ok(Math.abs(curve.current[0] - curve.reactions[0].current[0]) < 1e-15);
-  assert.ok(Math.abs(sol.interfaces[0].rates[0] / sol.interfaces[0].rates[1] - 2) < 1e-6); // (steady: two H made per H₂)
+// On an analytic layer a face's sites scale k0 inside the draw (draw.js drawnOnSites): the drawn rate,
+// the root of r = r̄_f·Π(1 − |ν|κr)^|ν| − r̄_b·Π(1 + νκr)^ν, isn't linear in r̄_f and r̄_b, so θ₀^K times
+// the drawn rate at k0 (adsorption.js sited's, outside it) isn't the drawn rate at k0·θ₀^K. A cation
+// made at a plane 4 V_T above its edge, drawn hard: the law at (k0, K, ζ_s) against the drawn law at
+// k0·θ₀^K, value and slopes (∂r/∂ζ_s = −K·θ_s·∂r/∂ln k0, against differences).
+test('a drawn reaction on sites: θ₀^K inside the draw, not on its result, value and slopes', () => {
+  const { A } = diffuseUnits(78.4 * EPS0, RT, F), n = 2;
+  for (const [base, head] of [[butlerVolmerDrawn, [0.5, 1, 0.5]], [marcusDrawn, [eV(0.6) / RT, 1, mhcIntegral(eV(0.6) / RT, 0).I]]]) {
+    // [k0, α or λ/RT, m = 1, e or I(λ, 0), ν = +1, D, ion 0, n, A, c_ref…, z…]: the cation made, the layer K⁺/Cl⁻
+    const p = (k0) => [k0, head[0], head[1], head[2], 1, 1e-9, 0, n, A, 1000, 1000, 1, -1];
+    const nb = 1 + 1 + 1 + n, x = [Math.log(1e-3), 8, 4, Math.log(0.01), Math.log(0.01)], zs = [0.3, -0.5], K = 2;
+    const law = drawnOnSites(base, nb, zs.length), theta0 = 1 / (1 + Math.exp(zs[0]) + Math.exp(zs[1])), k0 = 1000;
+    const slope = new Float64Array(nb + zs.length), s0 = new Float64Array(nb);
+    const r = law.value(Float64Array.from([...p(k0), K]), Float64Array.from([...x, ...zs]), slope);
+    const want = base.value(Float64Array.from(p(k0 * theta0 ** K)), Float64Array.from(x), s0);
+    assert.ok(ratio(r, want) < 1e-14, `${base.name}: ${r} vs ${want}`);
+    const outside = base.value(Float64Array.from(p(k0)), Float64Array.from(x), new Float64Array(nb)) * theta0 ** K;
+    assert.ok(ratio(outside, want) > 0.3, `${base.name}: drawn hard enough to tell (${outside} vs ${want})`);
+    for (let k = 0; k < nb; k++) assert.ok(Math.abs(slope[k] - s0[k]) <= 1e-12 * Math.abs(s0[k]), `${base.name}: slope ${k}`);
+    zs.forEach((z, q) => {
+      const h = 1e-6, at = (d) => { const zz = [...zs]; zz[q] += d; return law.value(Float64Array.from([...p(k0), K]), Float64Array.from([...x, ...zz]), new Float64Array(nb + zs.length)); };
+      const fd = (at(h) - at(-h)) / (2 * h);
+      assert.ok(Math.abs(slope[nb + q] - fd) < 1e-7 * Math.abs(fd), `${base.name}: ∂r/∂ζ_${q} ${slope[nb + q]} vs ${fd}`);
+    });
+  }
 });
 
-test("polarization() with the surface in equilibrium: a tethered couple keeps its total, and a species made from another surface species follows it, as steady solves at each V find them", () => {
-  // Fc/FcClO₄ tethered (θ_R + θ_O = 0.4 kept, only its ratio set by V), H(ads) made from the acid, and
-  // Y made only from H(ads). With nothing passing, each steady solve is the equilibrium at its V,
-  // and the acid beside the gold is the same at every V, so one solution's curve must give each's
-  // coverages. (Once the couple, and Y, were refused: no reaction made them from the solution alone.)
-  const def = (V) => build({
-    T,
-    library: [lib, metal('Au')],
-    stack: [
-      ohmic(V, ['e-']), layer('Au', 1e-6),
-      {
-        surface: { Fc: { mu0: 0, capacity: G, theta0: 0.3 }, FcClO4: { mu0: -10e3, capacity: G, theta0: 0.1 }, Hads: { mu0: -5e3, capacity: G, theta0: 0.2 }, Y: { mu0: -2e3, capacity: G, theta0: 0.05 } },
-        reactions: [
-          { equation: 'Fc + ClO4- = FcClO4 + e-', k0: 1e-6, alpha: 0.5 },
-          { equation: 'H+ + e- = Hads', k0: 1e-4, alpha: 0.5 },
-          { equation: 'Hads + ClO4- = Y + e-', k0: 1e-4, alpha: 0.5 },
-        ],
-      },
-      layer('acid', L, { c0: acid }), bath(acid, 'ClO4-'),
-    ],
-    grid: { hmin: 1e-8, hmax: 0.5e-6 },
-  });
-  const dev = new Device(def(0)), sol = dev.solve(), gL = dev.model.grid.regionEnd[0], Vs = [-0.3, 0, 0.1, 0.4];
-  const curve = polarization(dev, sol, { face: 0 }, Vs.map((V) => sol.V['e-'][gL] + V), { surface: 'equilibrium' });
-  Vs.forEach((V, j) => {
-    const at = new Device(def(V)).solve();
-    assert.ok(at.converged);
-    for (const name of ['Fc', 'FcClO4', 'Hads', 'Y']) assert.ok(Math.abs(curve.coverage[name][j] / at.interfaces[0].coverage[name] - 1) < 1e-10, `V ${V}, ${name}: ${curve.coverage[name][j]} vs ${at.interfaces[0].coverage[name]}`);
-    assert.ok(Math.abs(curve.bare[j] / at.interfaces[0].bare - 1) < 1e-10);
-    assert.ok(Math.abs(curve.coverage.Fc[j] + curve.coverage.FcClO4[j] - 0.4) < 1e-12);
-  });
+// Near equilibrium the drawn rate is the undrawn one less its draw, to its own digits: its root was
+// r̄_f·F_f − r̄_b·F_b, which cancelled to r̄_f's rounding (MHC's two integrals agree only to their own),
+// so at a = 1e-18 it came back half the undrawn rate, or 1e-82 for −7.5e-22, and a tethered MHC couple
+// at equilibrium passed 7e-22 A/m² through its metal that no correction could see: branch refused its
+// start ("Kirchhoff fails"). Written about the undrawn rate, g = r − r̄ − r̄_f(F_f − 1) + r̄_b(F_b − 1).
+test('a drawn rate near equilibrium keeps its digits: at a = ±1e-18 the undrawn rate to its draw, and branch starts from a drawn MHC couple at rest', () => {
+  const { A } = diffuseUnits(78.4 * EPS0, RT, F), lam = eV(0.6) / RT, I0 = mhcIntegral(lam, 0).I;
+  for (const [base, p, undrawn, q] of [
+    [marcusDrawn, [1e-2, lam, 2, I0, -1, 1, 1e-9, 1e-9, 0, -1, 2, A, 1000, 1000, 1, -1], marcus, [1e-2, lam, I0, -1, 1]],
+    [butlerVolmerDrawn, [1e-2, 0.5, 2, 0.5, 0.5, -1, 1, 1e-9, 1e-9, 0, -1, 2, A, 1000, 1000, 1, -1], butlerVolmer, [1e-2, 0.5, 0.5, 0.5]],
+  ]) {
+    for (const a of [1e-18, -1e-18, 1e-12, -1e-12]) for (const zr of [Math.log(0.5), Math.log(3e-2)]) {
+      const x = [zr, Math.log(0.2), a, 2, Math.log(0.1), Math.log(0.1)], slope = new Float64Array(6);
+      const r = base.value(Float64Array.from(p), Float64Array.from(x), slope), u = undrawn.value(Float64Array.from(q), Float64Array.from(x.slice(0, 3)), new Float64Array(3));
+      // (the draw here takes 1e-4 of the rate, as at a = 3: the same fraction at any small a)
+      assert.ok(Math.abs(r / u - 1) < 1e-3 && r / u < 1, `${base.name} at a ${a}: ${r} vs undrawn ${u}`);
+      const r3 = base.value(Float64Array.from(p), Float64Array.from([...x.slice(0, 2), 1e-9, ...x.slice(3)]), new Float64Array(6));
+      assert.ok(Math.abs(r / a / (r3 / 1e-9) - 1) < 1e-7, `${base.name}: linear in a near 0 (${r / a} vs ${r3 / 1e-9})`);
+    }
+  }
+  const m = compile(tethered(-0.2, { lambda: eV(0.85) })), s = solve(m, null, {});
+  assert.ok(s.ok, s.reason);
+  // (at rest its current is Newton's round-off of the affinity, ~1e-20 RT: 1e-19 of its exchange current F·k0·√(θ_Rθ_O·c̃))
+  const rest = solution(m, s.state), { Fc, FcClO4 } = rest.faceReadouts[0].theta, i0 = F * 1e-6 * Math.sqrt(Fc * FcClO4 * plane(rest));
+  assert.ok(Math.abs(rest.terminals.left.current) < 1e-15 * i0, `at rest: ${rest.terminals.left.current} against i0 ${i0}`);
+  const b = branch(m, s.state, { terminal: 'left', to: 0.4 });
+  assert.ok(b.ok, b.reason);
 });
 
-test('a face’s surface is asked for clearly, and described', () => {
-  const bad = (edit, re) => {
-    const def = tethered(0);
-    edit(def);
-    assert.throws(() => new Device(def), (e) => e instanceof DeviceError && re.test(e.message), re);
-  };
-  bad((d) => (d.interfaces[0].surface.Unused = { mu0: 0, capacity: G }), /Unused: no reaction of the face makes or uses it/);
-  bad((d) => (d.interfaces[0].surface['H+'] = { mu0: 0, capacity: G }), /a species of the device/);
-  bad((d) => (d.interfaces[0].reactions[0] = { equation: 'Fc + ClO4- = FcClO4 + e-', vmax: 1, K: { 'ClO4-': 1 } }), /Butler–Volmer or Marcus–Hush–Chidsey/);
-  // (only at a metal's face)
-  const two = build({ T, library: [lib], stack: [bath(acid, 'ClO4-'), layer('acid', L, { c0: acid }), { surface: { S: { mu0: 0, capacity: G } } }, layer('acid', L, { c0: acid }), bath(acid, 'ClO4-')] });
-  assert.throws(() => new Device(two), (e) => e instanceof DeviceError && /a metal on one side/.test(e.message));
-  assert.match(describe(tethered(0)), /its surface: Fc, FcClO4 on 1.00e-6 mol\/m² of sites \(Langmuir\)/);
+test('a chemical step on the sites beside the electron transfer (Volmer–Tafel): two H made per H₂ at steady, the chemical step passing no current', () => {
+  for (const V of [0.05, -0.1, -0.3]) {
+    const { m, r } = solved(volmerTafel(V)), rates = r.faceReactions.map((x) => x.rate);
+    assert.ok(ratio(rates[0], 2 * rates[1]) < 1e-9, `V ${V}: ${rates}`);
+    assert.ok(ratio(r.terminals.left.current, -F * rates[0]) < 1e-9, `V ${V}: I ${r.terminals.left.current} vs ${-F * rates[0]}`);
+    // the chemical step's own rate: no transfer coefficient, k0·θ²·θ₀^m·(1 − e^{−A}) with m = 0 (it
+    // frees two sites), A = (2μ_H(ads) − μ_H₂)/RT from the face's levels and the edge's H₂
+    const h = r.faces.find((e) => e.kind === 'surface'), A = (2 * h.mu - r.mu.H2[edge(m)]) / RT;
+    assert.ok(ratio(rates[1], 1e-3 * h.theta * h.theta * -Math.expm1(-A)) < 1e-9, `V ${V}: Tafel ${rates[1]} vs ${1e-3 * h.theta * h.theta * -Math.expm1(-A)}`);
+  }
 });
 
-test("a face's surface species enter its cold start: a cold solve converges whichever reaction is listed first (round 17's fuzzer)", () => {
-  // Pt with H(ads) (the Volmer step) beside Fe³⁺/Fe²⁺: the start balanced the first reaction at the face
-  // without the surface species' μ° (−226 kJ/mol here), volts off, and Newton failed from it, saying the
-  // Volmer step was out of equilibrium; listed the other way round, it converged
-  const lib = aqueous(['K+', 'Cl-', 'H+', 'Fe3+', 'Fe2+'], { epsr: 0 });
-  lib.materials.water.species['Fe2+'].mu0 = -194340;
-  const c = { 'K+': 20.94, 'H+': 0.01695, 'Fe3+': 8.991, 'Fe2+': 2.5007 };
-  c['Cl-'] = c['K+'] + c['H+'] + 3 * c['Fe3+'] + 2 * c['Fe2+'];
-  const volmer = { equation: 'H+ + e- = Hads', k0: 1.374e-3, alpha: 0.5 }, iron = { equation: 'Fe3+ + e- = Fe2+', k0: 2.2045e-5, alpha: 0.6626 };
-  const solve = (reactions, V) =>
-    new Device(build({
-      library: [lib, metal('Pt')],
-      stack: [ohmic(V, ['e-']), layer('Pt', 1e-6), { surface: { Hads: { mu0: -226342, capacity: 2.71e-6, theta0: 0.225 } }, reactions }, layer('water', 15.3e-6, { c0: c }), bath(c, 'Cl-')],
-      grid: { hmin: 1.73e-8, hmax: 1.35e-6 },
-    })).solve();
+// 1.x's round 17 fuzzer: Pt with H(ads) (the Volmer step) beside Fe³⁺/Fe²⁺, its surface species at μ°
+// −226 kJ/mol: the cold start must balance the face with the surface's μ° in it, whichever reaction is
+// listed first; the same electrode on the right of its solution, and a floating Pt between two baths.
+test("a face's surface species enter its cold start: a cold solve converges whichever reaction is listed first, the electrode on either side, floating", () => {
   for (const V of [0.3, 0.5048, 0.7]) {
-    const a = solve([volmer, iron], V), b = solve([iron, volmer], V);
-    assert.ok(a.converged && b.converged, `at ${V} V: ${a.warnings[0] ?? ''}`);
-    assert.ok(Math.abs(a.terminals.left.current / b.terminals.left.current - 1) < 1e-9 && Math.abs(a.interfaces[0].coverage.Hads - b.interfaces[0].coverage.Hads) < 1e-9);
+    const a = solved(ironPt({ V })).r, b = solved(ironPt({ V, swap: true })).r;
+    assert.ok(ratio(a.terminals.left.current, b.terminals.left.current) < 1e-9 && Math.abs(a.faceReadouts[0].theta.Hads - b.faceReadouts[0].theta.Hads) < 1e-9, `V ${V}`);
+    const right = solved(ironPt({ V, mirrored: true })).r;
+    // (each terminal's current into the device: the same at the metal's contact on either side)
+    assert.ok(ratio(right.terminals.right.current, a.terminals.left.current) < 1e-6, `V ${V} mirrored: ${right.terminals.right.current} vs ${a.terminals.left.current}`);
   }
-  assert.ok(Math.abs(solve([volmer, iron], 0.5048).terminals.left.current + 0.0326621) < 1e-7);
-  // The same electrode written on the right of its solution (both ends 1 V down), and as a floating
-  // Pt between two baths: the start balanced neither (φ̂ left at 0; the floating metal's level
-  // without the surface's μ°), and both failed. (Argon's review of 1.6.1, round 2.)
-  const grid = { hmin: 1.73e-8, hmax: 1.35e-6 }, surface = { Hads: { mu0: -226342, capacity: 2.71e-6, theta0: 0.225 } }, low = { ...bath(c, 'Cl-'), V: -1 };
-  const right = new Device(build({ library: [lib, metal('Pt')], stack: [low, layer('water', 15.3e-6, { c0: c }), { surface, reactions: [volmer, iron] }, layer('Pt', 1e-6), ohmic(0.5048 - 1, ['e-'])], grid })).solve();
-  assert.ok(right.converged, right.warnings[0]);
-  assert.ok(Math.abs(right.terminals.right.current + 0.0326621) < 1e-7, `${right.terminals.right.current}`);
-  const floating = (reactions) => new Device(build({ library: [lib, metal('Pt')], stack: [bath(c, 'Cl-'), layer('water', 15.3e-6, { c0: c }), { surface, reactions }, layer('Pt', 1e-6), { surface, reactions }, layer('water', 15.3e-6, { c0: c }), bath(c, 'Cl-')], grid })).solve();
-  const f1 = floating([volmer, iron]), f2 = floating([iron, volmer]);
-  assert.ok(f1.converged && f2.converged, `${f1.warnings[0] ?? ''} ${f2.warnings[0] ?? ''}`);
-  const Pt = (sol) => sol.V['e-'].find(Number.isFinite);
-  assert.ok(Math.abs(Pt(f1) - Pt(f2)) < 1e-9 && Math.abs(f1.interfaces[0].coverage.Hads - f2.interfaces[0].coverage.Hads) < 1e-9);
+  const f1 = solved(ironPt({ floating: true })).r, f2 = solved(ironPt({ floating: true, swap: true })).r, Pt = (r) => r.mu['e-'].find(Number.isFinite);
+  assert.ok(Math.abs(Pt(f1) - Pt(f2)) < 1e-9 * RT && Math.abs(f1.faceReadouts[0].theta.Hads - f2.faceReadouts[0].theta.Hads) < 1e-9);
 });
 
-test('bare: true on a face reaction that fills no site: its rate goes as the bare fraction, Butler–Volmer and Marcus–Hush–Chidsey (Argon\'s review of 1.6.1)', () => {
-  // Ox⁺ + e⁻ = Red beside an adsorbate A(ads) in equilibrium with A in the solution (θ = θ₀ = ½):
-  // on bare sites only, the reaction is the same one on clean metal at k0·θ₀, transport and all.
-  // (Once `bare` was refused unless the reaction had surface participants of its own.)
-  const ions = {
-    species: ['Ox+', 'Red', 'Cl-', 'A'].map((name) => ({ name, z: name === 'Ox+' ? 1 : name === 'Cl-' ? -1 : 0, cRef: 1000 })),
-    materials: { el: { epsr: 0, species: Object.fromEntries(['Ox+', 'Red', 'Cl-', 'A'].map((name) => [name, { D: 1e-9, mu0: 0 }])) } },
+// 1.x on the same devices (scratch/vs1x.mjs, 1.x's kit cells with this C, zeroCharge and layer, its
+// bath as raw links; 1.x at tol 1e-8 after a step): each coverage and current. At equilibrium they agree
+// to rounding; under current to the draw's convention for a gathered participant (2.0 reads it
+// undrawn, draw.js; 1.x drew it), 8e-9 on the bare cell and 2.2e-7 for Volmer–Tafel at −0.3 V, the same
+// on each with no surface at all; after a step to the time error of the two runs.
+test('1.x on the same devices: coverages, bare fractions and currents', () => {
+  const rows = JSON.parse(readFileSync(new URL('./fixtures/surface-1x.json', import.meta.url), 'utf8'));
+  for (const row of rows) {
+    const { m, s } = solved(row.def);
+    let state = s.state;
+    // (rtol 1e-5, 1.x's at tol 1e-8: at 1e-4, under the try at κ = 1 it had (removed), Volmer–Tafel's θ 6.5e-6 off, inside its promise and past the row's bar)
+    if (row.step) { const a = advance(m, state, { V: { left: row.step.V } }, { t1: row.step.t, rtol: 1e-5 }); assert.ok(a.ok, a.reason); state = a.state; }
+    const r = solution(m, state), fr = r.faceReadouts[0];
+    for (const [name, th] of Object.entries(row.theta)) assert.ok(ratio(fr.theta[name], th) < row.tol, `${row.label}: θ ${name} ${fr.theta[name]} vs 1.x's ${th}`);
+    assert.ok(ratio(fr.bare, row.bare) < row.tol, `${row.label}: θ₀ ${fr.bare} vs 1.x's ${row.bare}`);
+    if (Math.abs(row.I) > 1e-12) assert.ok(ratio(r.terminals.left.current, row.I) < row.tolI, `${row.label}: I ${r.terminals.left.current} vs 1.x's ${row.I}`);
+  }
+});
+
+test('each device passes the probes: the second law, derivatives against duals, the electrical gauge, by kind', () => {
+  const devices = {
+    'a tethered couple, drawn (BV)': tethered(0.1),
+    'a tethered couple, drawn (MHC)': tethered(0.1, { lambda: eV(0.85) }),
+    'a tethered couple, resolved (MHC)': tethered(0.1, { lambda: eV(0.85) }, { analytic: false }),
+    'electrosorption': sorbing(0.6),
+    'bare sites and a chemical step, drawn (MHC)': bareCell({ lambda: eV(0.8) }, 1e-5, { surface: true }),
+    'Volmer–Tafel': volmerTafel(-0.1),
+    'floating Pt': ironPt({ floating: true }),
   };
-  const cell = (kin, k0, surface) => build({
-    T,
-    library: [ions, metal('Au')],
-    stack: [
-      ohmic(-0.1, ['e-']), layer('Au', 1e-6),
-      surface
-        ? { surface: { 'A(ads)': { mu0: 0, capacity: G, theta0: 0.3 } }, reactions: [{ equation: 'Ox+ + e- = Red', k0, ...kin, bare: true }, { equation: 'A = A(ads)', k0: 1e-3, alpha: 0.5 }] }
-        : { reactions: [{ equation: 'Ox+ + e- = Red', k0, ...kin }] },
-      layer('el', 10e-6), bath({ 'Ox+': 10, 'Red': 10, 'Cl-': 10, A: 1000 }, 'Cl-'),
-    ],
-  });
-  for (const kin of [{ alpha: 0.4 }, { lambda: units.eV(0.8) }]) {
-    const a = new Device(cell(kin, 1e-5, true)).solve(), bare = a.interfaces[0].bare;
-    const b = new Device(cell(kin, 1e-5 * bare, false)).solve();
-    assert.ok(a.converged && b.converged);
-    assert.ok(Math.abs(bare - 0.5) < 1e-6, `bare ${bare}`);
-    assert.ok(Math.abs(a.current / b.current - 1) < 1e-9, `${JSON.stringify(kin)}: ${a.current} vs ${b.current}`);
+  for (const [name, def] of Object.entries(devices)) {
+    const m = compile(def);
+    assert.deepEqual(P.secondLaw(m, { samples: 16 }), [], `${name}: second law`);
+    assert.deepEqual(P.derivatives(m, { samples: 6 }), [], `${name}: derivatives`);
+    assert.deepEqual(P.electricalGauge(m, { samples: 4 }), [], `${name}: electrical gauge`);
+    for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) assert.deepEqual(v.violations, [], `${name}: ${kind}`);
   }
 });
 
-test('a face covered almost completely is warned of, and a tethered couple fed by a current is named as what it charges (Argon\'s review of 1.6.1)', () => {
-  // H(ads) at μ° −60 kJ/mol held 0.5 V cathodic: bare 1e-17, which only a port's surface was
-  // watched for. And a tethered couple at a port driven by a current: closed but for it, so no
-  // steady state, which the warning put down to a capacitance the port doesn't have.
-  const ions = (names) => ({ species: names.map(([name, z]) => ({ name, z, cRef: 1000 })), materials: { water: { epsr: 0, species: Object.fromEntries(names.map(([name]) => [name, { D: 1e-9, mu0: 0 }])) } } });
-  const starved = new Device(build({
-    library: [ions([['H+', 1], ['Cl-', -1]]), metal('Au')],
-    stack: [{ V: -0.5, terminal: 'e-', phi: 'neutral', species: { 'e-': 'equilibrium' } }, layer('Au', 1e-7),
-      { phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0, diffuse: { epsr: 78.4 }, surface: { Hads: { mu0: -60000, capacity: 1e-5, theta0: 0.99999999999 } }, reactions: [{ equation: 'H+ + e- = Hads', k0: 1e-2, alpha: 0.5 }] },
-      layer('water', 1e-6, { c0: { 'H+': 100, 'Cl-': 100 } }), bath({ 'H+': 100, 'Cl-': 100 }, 'Cl-')],
-  })).solve();
-  assert.ok(starved.interfaces[0].bare < 1e-10);
-  assert.ok(starved.warnings.some((w) => /interfaces\[0\]: its surface is covered to a bare fraction of/.test(w)), starved.warnings.join('\n'));
-  const salt = { 'K+': 100, 'ClO4-': 100 };
-  const fed = new Device(build({
-    library: [ions([['K+', 1], ['ClO4-', -1]]), metal('Au')],
-    stack: [bath(salt, 'ClO4-'), layer('water', 1e-6, { name: 'cell', c0: salt }), bath(salt, 'ClO4-')],
-    ports: [{ name: 'work', region: 'cell', terminal: 'e-', area: 1e6, I: 1e-3, surface: { Fc: { mu0: 0, capacity: 1e-5, theta0: 0.45 }, FcClO4: { mu0: 0, capacity: 1e-5, theta0: 0.45 } }, reactions: [{ equation: 'Fc + ClO4- = FcClO4 + e-', k0: 1e-2, alpha: 0.5 }] }],
-  })).solve();
-  assert.ok(!fed.converged && fed.warnings.some((w) => /what it feeds \(Fc on ports work\) is closed but for it/.test(w)), fed.warnings.join('\n'));
+test('carried onto a finer grid: each coverage by its name, the couple\'s total kept', () => {
+  const { m, s, r } = solved(tethered(0.1)), fine = regrid(m, { hmin: 5e-9, hmax: 0.25e-6 }), c = carry(fine, s.state);
+  assert.ok(c.ok, c.reason);
+  const after = solution(fine, c.state).faceReadouts[0];
+  for (const name of ['Fc', 'FcClO4']) assert.ok(ratio(after.theta[name], r.faceReadouts[0].theta[name]) < 1e-12, `${name}: ${after.theta[name]} vs ${r.faceReadouts[0].theta[name]}`);
+  // (onto a device whose surface lists its species the other way round: each by its name, not its place)
+  const flipped = tethered(0.1);
+  flipped.interfaces[0].surface = { FcClO4: flipped.interfaces[0].surface.FcClO4, Fc: flipped.interfaces[0].surface.Fc };
+  const fm = compile(flipped), fc = carry(fm, s.state, { from: m });
+  assert.ok(fc.ok, fc.reason);
+  const fr = solution(fm, fc.state).faceReadouts[0];
+  for (const name of ['Fc', 'FcClO4']) assert.ok(ratio(fr.theta[name], r.faceReadouts[0].theta[name]) < 1e-12, `flipped, ${name}: ${fr.theta[name]} vs ${r.faceReadouts[0].theta[name]}`);
+  const again = solve(fine, c.state, {});
+  assert.ok(again.ok, again.reason);
+  assert.ok(Math.abs(solution(fine, again.state).faceReadouts[0].theta.Fc + solution(fine, again.state).faceReadouts[0].theta.FcClO4 - TOTAL) < 1e-12);
 });
 
-test('a face\'s made covers its surface: the couple\'s turnover, G dθ/dt as it relaxes after a step', () => {
-  const dev = new Device(tethered(0)), sol0 = dev.solve(), gR = dev.model.grid.regionStart[1];
-  const eta = 0.1, V = formal(sol0, gR) + eta, a = eta / VT, kf = Math.exp(a / 2), kb = Math.exp(-a / 2), k = (1e-6 / G) * (kf + kb), eq = (total * kf) / (kf + kb);
-  dev.set({ contacts: { left: { V } } });
-  const s = dev.advance(1 / k, { tol: 1e-8 }), th = s.interfaces[0].coverage.FcClO4, made = s.interfaces[0].made.surface;
-  const want = G * k * (eq - th); // (d/dt of G θ along e^{−kt})
-  assert.ok(Math.abs(made.FcClO4 / want - 1) < 1e-3, `${made.FcClO4} against ${want}`);
-  assert.ok(Math.abs(made.Fc / want + 1) < 1e-3, `${made.Fc}`);
+test('a face’s surface is asked for clearly', () => {
+  const bad = (edit, re) => { const d = tethered(0); edit(d.interfaces[0], d); refuses(d, re); };
+  bad((f) => (f.surface.Unused = { mu0: 0, capacity: G }), /interfaces\[0\]\.surface\.Unused: no reaction of the face makes or uses it/);
+  bad((f) => (f.surface['H+'] = { mu0: 0, capacity: G }), /interfaces\[0\]\.surface\.H\+: 'H\+' is a species of the device; a surface species is the electrode's own/);
+  bad((f) => (f.surface.Fc.capacity = 2e-6), /interfaces\[0\]\.surface: its species share the electrode's sites, so give them one capacity/);
+  bad((f) => (f.surface.Fc.theta0 = 0.95), /the starting coverages \(theta0\) must sum to less than 1/);
+  bad((f) => (f.reactions[0].bare = 'yes'), /reactions\[0\]\.bare must be true or false/);
+  bad((f) => f.reactions.push({ equation: 'Fc + e- = FcClO4', k0: 1, alpha: 0.5 }), /reactions\[1\]\.equation: charge doesn't balance \(surface species carry none\)/);
+  bad((f) => f.reactions.push({ equation: 'Fc = Y', k0: 1 }), /'Y' is neither a species nor the face's surface species/);
+  bad((f) => f.reactions.push({ equation: 'H+ + ClO4- = Fc', k0: 1, alpha: 0.5 }), /reactions\[1\]\.alpha: a chemical step on the face's sites \(no electron crosses\) has no transfer coefficient/);
+  bad((f) => f.reactions.push({ equation: 'Fc + ClO4- = FcClO4 + e-', k0: 1, lambda: eV(0.5), alpha: 0.5 }), /not both/);
+  // (no surface: a reaction with no electron, and bare)
+  const plain = tethered(0);
+  delete plain.interfaces[0].surface;
+  refuses({ ...plain, interfaces: [{ ...plain.interfaces[0], reactions: [{ equation: 'H+ + ClO4- = Q', k0: 1, fixed: { Q: 0 } }] }] }, /reactions\[0\]\.equation: no electron crosses \(the metal's carrier takes no part\): not an electrode reaction/);
+  refuses({ ...plain, interfaces: [{ ...plain.interfaces[0], reactions: [{ equation: 'H+ + e- = Q', fixed: { Q: 0 }, k0: 1, bare: true }] }] }, /bare: a reaction needs bare sites only on an electrode with a surface \(give the face its surface species\)/);
+  // (only at a metal's face)
+  const salt = tethered(0);
+  salt.materials.water = salt.materials.acid;
+  salt.regions = [{ name: 'a', material: 'acid', length: 5e-6, c0: { ...ACID } }, { name: 'b', material: 'water', length: 5e-6, c0: { ...ACID } }];
+  salt.interfaces = [{ surface: { S: { mu0: 0, capacity: G } } }];
+  salt.contacts = { left: tethered(0).contacts.right, right: tethered(0).contacts.right };
+  refuses(salt, /interfaces\[0\]\.surface: a surface is an electrode's: at a face with a conductor \(a metal\) on one side, or a port's/);
+});
+
+test('through the facade: a face’s surface by name, its coverages, bare fraction and turnover read back', () => {
+  const raw = tethered(0.05);
+  const def = {
+    T: raw.T, species: raw.species, materials: raw.materials, regions: raw.regions,
+    interfaces: { 'Au|acid': { capacitance: { C: 1e-3, zeroCharge: 0 }, diffuse: { epsr: 78.4 }, surface: raw.interfaces[0].surface, reactions: raw.interfaces[0].reactions } },
+    contacts: raw.contacts, grid: raw.grid,
+  };
+  const dev = compileFacade(def), r = dev.solve();
+  assert.ok(r.ok, r.reason);
+  const face = r.interfaces['Au|acid'], { r: raw2 } = solved(raw);
+  assert.deepEqual(face.theta, raw2.faceReadouts[0].theta);
+  assert.equal(face.bare, raw2.faceReadouts[0].bare);
+  assert.deepEqual(Object.keys(face.made.surface).sort(), ['Fc', 'FcClO4']);
 });

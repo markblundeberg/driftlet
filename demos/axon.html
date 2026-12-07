@@ -156,11 +156,11 @@
   </section>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { bath, aqueous, hodgkinHuxley, ghkCurrent, traces, speciesRole, particles } from '../src2/kit.js';
-import { levelChart, themeColor } from '../src2/plot.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { bath, aqueous, hodgkinHuxley, ghkCurrent, traces, speciesRole, particles } from '../src/kit.js';
+import { levelChart, themeColor } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, onScreen, fitted, sliceNotation } from './common2.js';
+import { showCode, fromQuery, pauser, onScreen, fitted, sliceNotation } from './common.js';
 
 const IONS = ['Na+', 'K+', 'Cl-'], Z = { 'Na+': 1, 'K+': 1, 'Cl-': -1 };
 const OUT = { 'Na+': 440, 'K+': 20, 'Cl-': 450, 'A-': 10 }, IN = { 'Na+': 50, 'K+': 400, 'Cl-': 52, 'A-': 398 }; // squid, mM
@@ -288,7 +288,7 @@ function hhODE(p, { t0, V, m, h, n }, tEnd, dt = 2e-6, outside = OUT) {
 // the settling before the first pulse: the outside chosen's (start() sets it)
 let SETTLE = SPACES.open.settle;
 
-// (All above runs without a page: test2/demos-neuro.test.js checks this theory against the simulation.)
+// (All above runs without a page: test/demos-neuro.test.js checks this theory against the simulation.)
 
 const els = Object.fromEntries(['I', 'period', 'temp', 'na', 'k', 'space', 'pace'].map((id) => [id, document.getElementById(id)]));
 for (const el of Object.values(els)) fromQuery(el);

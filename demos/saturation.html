@@ -119,11 +119,11 @@
   </section>
 </main>
 <script type="module">
-import { compile, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src2/index.js';
-import { aqueous, traces, square, IONS } from '../src2/kit.js';
-import { levelChart } from '../src2/plot.js';
+import { compile, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
+import { aqueous, traces, square, IONS } from '../src/kit.js';
+import { levelChart } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { profiles, showCode, fromQuery, pauser, jumpTo, fitted, sliceNotation } from './common2.js';
+import { profiles, showCode, fromQuery, pauser, jumpTo, fitted, sliceNotation } from './common.js';
 
 // A reversible silver electrode: a contact whose terminal species is the Ag⁺ it exchanges, so its
 // voltage is the electrode potential. NO₃⁻ can't cross it.
@@ -206,7 +206,7 @@ function outputCurve(Vg) {
   let r = null;
   return VDs.map((Vd) => drain((r = fetAt(r, Vg, Vd))));
 }
-// (All above runs without a page: test2/demos-cells.test.js checks it against what the page says.)
+// (All above runs without a page: test/demos-cells.test.js checks it against what the page says.)
 
 const amp = document.getElementById('V'), halfS = document.getElementById('half');
 fromQuery(amp);

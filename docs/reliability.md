@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # How far to trust it
 
 A drift–diffusion solver is quick to start and slow to finish. The first version solves a pn
@@ -22,7 +21,7 @@ an instrument of 1.x's has no 2.0 counterpart yet, it says so.
 ## Correct: the validation suite
 
 Every physics feature is checked against an analytic result, or an independent code where there
-isn't one: test2/, 1,226 tests (a full run on 3 December, at bdc6032: 1,222 pass, none fail, 3
+isn't one: test/, 1,226 tests (a full run on 3 December, at bdc6032: 1,222 pass, none fail, 3
 skipped, 1 todo, 15 minutes), each a worked device with its closed form. They include Shockley's
 diode and Sah–Noyce–Shockley's depletion recombination, Haynes and Shockley's drifting packet,
 collection under Beer–Lambert light, Gouy–Chapman–Stern double layers, Donnan and
@@ -46,9 +45,9 @@ regridded twice as fine) and the species' order ([checking a result](kit.md#chec
 
 Each check, with the tolerance its test holds it to (relative unless a unit is given; several
 numbers are the clauses' in order). The tests are worked setups, so they double as recipes: the
-last column names the file in test2/.
+last column names the file in test/.
 
-| What | Checked against | Tolerance | test2/ |
+| What | Checked against | Tolerance | test/ |
 |---|---|---|---|
 | Equilibrium of a pn diode | every μ̄ flat; the built-in potential V_T ln(n_n p_p/n_i²), exact at neutral contacts | 1e-12 RT; 1e-12 | slice-devices |
 | pn diode | built-in voltage; Shockley's short-diode I–V; Y(0) against dI/dV of two solves; C at −1 V against ε/w | 1e-4; 2e-3; 2e-5; 1e-3 | api-examples |
@@ -93,7 +92,7 @@ unmyelinated axon's conduction velocity against the cable equation, which
 
 ## Accurate in time: advance's promise
 
-A transient's accuracy is a promise of `advance`'s, stated at its head (src2/advance.js) and
+A transient's accuracy is a promise of `advance`'s, stated at its head (src/advance.js) and
 summarised in [device](device.md#advance): at the time a call returns, each terminal current
 within `rtol` of itself, each stored amount within `rtol` of itself, each potential within
 (`rtol` + atol) RT (or, once it has moved over 40 RT, `rtol`/40 of its largest excursion), each
@@ -129,14 +128,14 @@ console.log(`off rtol 1e-5's by ${(current - I).toFixed(1)}, ${(Math.abs(current
 
 What's been measured:
 
-- **Fifteen devices against fixed-step references** (bench2's adaptive advances, an SRH slab and
+- **Fifteen devices against fixed-step references** (bench's adaptive advances, an SRH slab and
   two strictly neutral salt cells, each against fixed-step BDF2 on a doubling grid,
   Richardson-extrapolated): the worst error over currents, voltages, potentials and amounts at four
   times a run, over its promised scale, is 1.50 at `rtol` 1e-3, 1.00 at 1e-4 and 1.49 at 1e-6, each
   a current, every potential and amount under 0.2 (the head's figures, from
   ~/.cache/driftlet-claude/2.0/advance-accuracy and its reruns).
-- **A fuzzer of the promise**, `npm run promise2` (bench2/promise.js), in CI: random devices from
-  stress2's families and a closed autocatalytic film, under jumps, ramps, sines, staircases, held
+- **A fuzzer of the promise**, `npm run promise` (bench/promise.js), in CI: random devices from
+  stress's families and a closed autocatalytic film, under jumps, ramps, sines, staircases, held
   currents, chains of calls, regrids, series resistances, ports and `rtol` from 1e-8 to 1e-3, each
   judged against two tighter references whose steps are capped (so that they can disagree), against
   twin starts a rounding apart, and, at rest, against the start itself, an exact answer. At its CI
@@ -154,12 +153,12 @@ What's been measured:
   (`advance.unstable-rest`), and `stability()` on a rest state says whether a mode grows there.
 - **`promise: false`** is per-step control at `rtol`, 1.x's, with no claim beyond each step:
   for a page's animation. On the Fe³⁺/Fe²⁺ CV it ran within 1.0e-3 of the promised trace's peak, on
-  the axon's spike within 2.5 mV (test2/advance-promise-off.test.js).
+  the axon's spike within 2.5 mV (test/advance-promise-off.test.js).
 
 ## Robust: random devices
 
 The validation suite shows driftlet is right where it converges. Whether it converges, on devices
-nobody tuned it for, is what `npm run stress2` (bench2/stress.js) tests. It builds random but
+nobody tuned it for, is what `npm run stress` (bench/stress.js) tests. It builds random but
 plausible devices in six families, case k the same draws as 1.x's stress case k:
 
 | Family | What's drawn |
@@ -184,9 +183,9 @@ reached behind it passing the same currents; the current driven being the one pa
 impedance passive (to 1e-3 of
 |Z|) and a MOS capacitance never above its oxide's; and the four drivers against each other at
 the biased state (below). Each case is seeded from its family and index, so any failure reruns
-alone (`npm run stress2 -- semi 4`).
+alone (`npm run stress -- semi 4`).
 
-At CI's 40 cases a family (bench2/stress.json, saved on 6 December on Node 24 and checked on Node
+At CI's 40 cases a family (bench/stress.json, saved on 6 December on Node 24 and checked on Node
 22; the run takes about 4 minutes on two workers), 2,628 of 2,662 scenarios pass:
 
 | Family | Cold at 0 V | Cold at bias | Grid (1%) | Species reversed | Warm sweep | Behind R | Open circuit, current or back contact | Transient | Impedance | Drivers agree |
@@ -227,34 +226,34 @@ same voltage passes, to 2e-11; its ledgers, below the solve's own tolerance on t
 flow too small for `check(r)` to judge, which says so.)
 
 1.x's stress test ran 500 cases a family (16,379 of 16,381 passing); 2.0's hasn't been run at that
-size. Its CI runs `npm run stress2 -- --check`: any scenario failing that passes in the summary
+size. Its CI runs `npm run stress -- --check`: any scenario failing that passes in the summary
 fails the build.
 
 ## Consistent: the laws and the drivers
 
 **The laws.** 2.0 differentiates every law by dual numbers, so a Jacobian entry is the law's own
-derivative rather than a hand-written one. src2/probe.js holds each compiled model to what its
+derivative rather than a hand-written one. src/probe.js holds each compiled model to what its
 physics requires, at random admissible states: each law's slopes against its duals and against
 central differences, and the assembled $`J \cdot v`$ against central differences of the residual;
 the second law per kind (every dissipative channel's rate the sign of its affinity, coupled
 channels' Onsager matrix symmetric and semidefinite); both gauges (a shift of every potential, and
 a shift of a reference that no reaction sees, change nothing); every store's amount rising with its
 own level; and each transport law exact for drift–diffusion where it claims to be. Every feature's
-test passes its devices through them, and test2/slice-probes.test.js shows each probe failing on a
+test passes its devices through them, and test/slice-probes.test.js shows each probe failing on a
 record broken on purpose.
 
-**The drivers.** test2/consistency.js asks four of the five verbs the same question at one steady
+**The drivers.** test/consistency.js asks four of the five verbs the same question at one steady
 state: the DC admittance from `impedance` against fresh solves and against `branch`'s slope; the
 leading mode's rate from `stability` against `advance` carrying a kick along it, projected with
 the mode's left vector; and the conserved amounts held along `branch` and `advance`. It runs on
-the suite's devices (test2/consistency.test.js) and, in stress2, at every biased state: 552 of 552
+the suite's devices (test/consistency.test.js) and, in stress, at every biased state: 552 of 552
 scenarios agree.
 
-## Measured cost: bench2
+## Measured cost: bench
 
-`npm run bench2 -- --check`, in CI on every push, runs 80 cases on 15 devices (cold and warm
+`npm run bench -- --check`, in CI on every push, runs 80 cases on 15 devices (cold and warm
 solves, adaptive and fixed-step `advance`, `impedance`, `stability` and `branch`) and compares
-their deterministic counters (factorizations, Newton iterations, steps) with bench2/baseline.json.
+their deterministic counters (factorizations, Newton iterations, steps) with bench/baseline.json.
 A counter more than 2% worse fails; one that improves is re-saved in the same commit as the change.
 
 1.x had three more instruments that 2.0 hasn't rebuilt: a law sweep (transients against steady
@@ -267,37 +266,37 @@ These are measured on 2.0, each with how.
 
 - **A grid too coarse for an analytic diffuse layer is refused.** The edge cell beside a face's
   layer must be wider than the layer's exclusion, about λ_D(1 − sech(zs/2)) at a drop s in thermal
-  units; at 10 mM and 135 mV a 5 nm edge cell is refused. In stress2 it refuses 6 of 37 electrode
+  units; at 10 mM and 135 mV a 5 nm edge cell is refused. In stress it refuses 6 of 37 electrode
   devices on the way to a current drive's limit. The message names the face and the width needed: give the region a larger
   `hmin` there.
 - **A grid too coarse elsewhere** gives a result right for its grid. A resolved double layer on
   cells wider than its 1% law is warned (`grid.debye`), a pn junction on 100 nm cells too (its
-  current 2–4% off: test2/grid-layers.test.js); `check(r)`'s grid item measures the rest. 14 of
-  stress2's 197 grid checks move by more than 1%.
-- **A cold solve can stall where a warm start converges.** In stress2, 3 of 44 open circuits fail
+  current 2–4% off: test/grid-layers.test.js); `check(r)`'s grid item measures the rest. 14 of
+  stress's 197 grid checks move by more than 1%.
+- **A cold solve can stall where a warm start converges.** In stress, 3 of 44 open circuits fail
   cold, by a Newton stall. What to try: a warm start from an easier device
   (solve it, `dev.edit` the change, `carry` the state). (The squid membrane of [against
   experiment](experiments.md#the-resting-potential-of-the-squid-axon) read by Cl⁻ stalled where
   read by φ it converged, its face's planes started at 0 against a bulk at −57.5 RT; the cold start
   now places them at their bulk's φ̂, and both spellings reach one state.)
-- **A MOS gate step of volts can be refused under the promise.** stress2's MOS 17 (Ge, on 35 nodes,
+- **A MOS gate step of volts can be refused under the promise.** stress's MOS 17 (Ge, on 35 nodes,
   stepped from +0.98 to −2.57 V) is refused at the default `rtol`, "their currents have no error
   estimate (the solve for left's Ramo weight (how its current reads the state): stalled)", on 71 nodes too; at
-  `rtol` 5e-8 it spends advance's step budget, 99,981 steps, before 1e-13 s (test2/messages.test.js
+  `rtol` 5e-8 it spends advance's step budget, 99,981 steps, before 1e-13 s (test/messages.test.js
   holds that message). Under `promise: false` it runs, in 1,348 steps. Measured on 4 December, on
   24a1a3c.
 - **Limit cycles and growing modes** (above, under the promise): the phase drifts in proportion to
   `rtol`, and a growing mode near its steady state can be damped by long steps.
 - **A surface's bare fraction keeps its digits.** 1.x's limit here (a bare fraction under 1e-10
   warned of, and a fill transient stalling near 1e-40) is gone: hydrogen's bare fraction is held to 5e-14 within 1e-11 of the
-  closed form (test2/port-surface.test.js), and a tethered couple 1 − 1e-15 covered keeps its total
-  (test2/polarization.test.js).
+  closed form (test/port-surface.test.js), and a tethered couple 1 − 1e-15 covered keeps its total
+  (test/polarization.test.js).
 - **A failed call says so.** A call that can't answer returns `ok: false` with its `reason`, and
   reading a failed result's state or readouts throws that reason (`ResultError`), so a script that
   never tests `ok` stops at its first read. A converged steady state whose distance from the root
   couldn't be bounded warns (`solve.unbounded`); a transient state past its promise warns
   (`advance.state-error`); `stability` answers `undecided` where it can't decide; each impedance
-  point carries its own `ok` and `roundoff`. In stress2 at CI's size, every result reported ok
+  point carries its own `ok` and `roundoff`. In stress at CI's size, every result reported ok
   passed `check(r)`'s second law and the invariants above, and all but one its ledgers (an
   electrode behind a resistance, closing to 1.1e-4 of a 1e-10 A/m² current, its answer the held
   device's); the 17 grid checks are the other failures among them.

@@ -1,13 +1,12 @@
 // A demo page's two versions side by side at the page's slider states: each state run through both
 // (in Node, against tools/demo-page.js's stand-in DOM), and every number each draws compared: each
 // chart() series (demos/plot.js), each text it writes (readouts, captions), each SVG's coordinates.
-// Two uses: a speed or solver change, the page on a base tree against the page here (--base), where
-// every difference it lists is the change's to explain; and porting a page from 1.x to 2.0 (the
-// default), where every difference is one to explain (a grid, a constant, a law 2.0 writes
-// otherwise). Its timings are the page's in Node.
+// Its use: a speed or solver change, the page on a base tree against the page here (--base), where
+// every difference it lists is the change's to explain (without --base, the page here alone, its
+// states and timings). Its timings are the page's in Node.
 //
 //   node tools/states.js <page> [options]
-//     --base <dir | ref>   the page on another tree, run against that tree's src2/ and demos/
+//     --base <dir | ref>   the page on another tree, run against that tree's src/ and demos/
 //                          helpers, beside the page here: a directory (a worktree, a snapshot) or a
 //                          git ref (its files extracted once into the temporary directory). With it,
 //                          the two columns are 'base' and 'work'.
@@ -18,9 +17,7 @@
 //                          real: the page's own time in Node.) Pair it with --settle 1000 where a
 //                          page sets a timer (a check that fires after a delay).
 //     --settle <ms>        real time each run waits after its frames, and after each move (50)
-//     --old <rev | file>   1.x's page: a file, or the page at a git rev (default: the newest commit
-//                          at which demos/<page> imported '../src/', or the working tree's if it still does)
-//     --new <file>         2.0's page, or with --base the page here (default: demos/<page> in the working tree)
+//     --new <file>         the page here (default: demos/<page> in the working tree)
 //     --state id=v,id=v    a state to add (repeatable); the defaults are the page's own values,
 //                          and each control at its min and at its max, the others at their values
 //     --only               just the --state states (and the page's own values)
@@ -46,15 +43,15 @@ const opt = (name, fallback) => {
 const all = (name) => args.flatMap((a, k) => (a === `--${name}` ? [args[k + 1]] : []));
 const page = args.find((a, k) => !a.startsWith('--') && !args[k - 1]?.startsWith('--'));
 if (!page) {
-  console.error('usage: node tools/states.js <page> [--base dir|ref] [--clock real|virtual] [--settle ms] [--old rev|file] [--new file] [--state id=v,…] [--only] [--query q] [--frames n] [--tol r] [--json file] [--md file]');
+  console.error('usage: node tools/states.js <page> [--base dir|ref] [--clock real|virtual] [--settle ms] [--new file] [--state id=v,…] [--only] [--query q] [--frames n] [--tol r] [--json file] [--md file]');
   process.exit(2);
 }
 const name = basename(page).replace(/\.html$/, '');
 const tol = +opt('tol', 1e-6), frames = +opt('frames', 4), query = opt('query', ''), clock = opt('clock', 'real'), settle = +opt('settle', 50);
 
 // The two versions.
-const { versions } = versionsOf(page, { old: opt('old'), new: opt('new'), base: opt('base') });
-const [A0, B0] = versions.map((v) => v.tree); // ('1.x' and '2.0', or 'base' and 'work')
+const { versions } = versionsOf(page, { new: opt('new'), base: opt('base') });
+const [A0, B0] = versions.map((v) => v.tree); // ('base' and 'work', or 'work' alone)
 const run = (v, values) => runPage(v.html, { values, query, frames, plot: recordingPlotAt(v.root), root: v.root, clock, settle });
 
 // The states: the page's own values, each control at its ends, and any given.

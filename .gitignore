@@ -5,5 +5,4 @@ coverage/
 # local agent infra (hooks etc.)
 .claude/
 /types/
-/types2/
 films/out/

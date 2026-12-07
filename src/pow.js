@@ -1,4 +1,4 @@
-// Powers that come out the same on every JavaScript engine. Math.pow (and **) doesn't: V8's
+// (Copied from 1.26.0's src/pow.js; test/portability.test.js refuses ** and Math.pow in src.) Powers that come out the same on every JavaScript engine. Math.pow (and **) doesn't: V8's
 // changed between Node 22 and 24 by an ulp here and there, even for integer exponents, which was
 // enough to flip a few accept/reject decisions in long adaptive transients. Integer exponents
 // go by repeated squaring, half-integers add a correctly rounded square root, and anything else

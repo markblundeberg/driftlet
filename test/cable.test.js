@@ -1,242 +1,168 @@
+// Gated membrane ports (1.x's P6; definition.js portsOf, features.js port): Hodgkin–Huxley gates at
+// each node of a port's window, in the membrane's voltage there, V_m = φ − (V − zeroCharge), scaling
+// its conductance links. A squid axon as a strictly neutral axoplasm with its membrane a port along
+// it: cable theory, not put in, comes out (port-rest-fixtures.js cable, cableZ: the closed form, its
+// boundary conditions and the range it holds over).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Device, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { hodgkinHuxley, injector, pulse } from '../src/kit.js';
+import { readFileSync } from 'node:fs';
+import { compile, SliceError } from '../src/compile.js';
+import { solve } from '../src/steady.js';
+import { solution } from '../src/readout.js';
+import { impedance } from '../src/impedance.js';
+import { advance } from '../src/advance.js';
+import { stability } from '../src/stability.js';
+import * as P from '../src/probe.js';
+import { checkConsistency, checkScaledTwin } from './consistency.js';
+import { cable, cableZ, xInf, AXON, rel, drivers } from './port-rest-fixtures.js';
 
-// A propagating action potential. Along a squid giant axon (x runs along it), the axoplasm is a
-// strictly neutral solution whose ions drift in the field along x, and the membrane is a port
-// through the whole region: a capacitance (1 µF/cm², 2/a of it per volume of a radius-a axon) and
-// Hodgkin and Huxley's channels as conductance links to the sea water outside, gated by m³h and n⁴.
-// Nothing of cable theory is put in; with the outside held (no external resistance), it should
-// come out. Hodgkin and Huxley's own case (1952): a = 238 µm, R_i = 35.4 Ω·cm, 18.5 °C, where they
-// computed 18.8 m/s.
+const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
+const none = (v, what) => assert.ok(v.length === 0, `${what}: ${v.length} findings, e.g. ${JSON.stringify(v.slice(0, 3))}`);
+const lines = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8').trim().split('\n').map(JSON.parse);
+const Zof = (z, k) => { const d = z.Y.re[k] ** 2 + z.Y.im[k] ** 2; return [z.Y.re[k] / d, -z.Y.im[k] / d]; };
 
-const T = 273.15 + 18.5, RT = GAS_CONSTANT * T, VT = RT / FARADAY, mV = 1e-3;
-const a = 238e-6, am = 2 / a, Cm = 0.01, L = 0.06, h = 2e-4;
-const z = { 'Na+': 1, 'K+': 1, 'Cl-': -1, 'A-': -1 };
-// Their reversal potentials (modern convention: rest −65 mV), the leak's carried by Cl⁻.
-const E = { 'Na+': 50 * mV, 'K+': -77 * mV, 'Cl-': -54.387 * mV };
-const IN = { 'Na+': 50, 'K+': 400, 'Cl-': 52.5, 'A-': 397.5 };
-const OUT = Object.fromEntries(['Na+', 'K+', 'Cl-'].map((s) => [s, IN[s] * Math.exp((z[s] * E[s]) / VT)]));
-const G = { 'Na+': 1200, 'K+': 360, 'Cl-': 3 }; // S/m² of membrane (120, 36, 0.3 mS/cm²)
-// The small ions share one D, set so the axoplasm's resistivity is theirs, 35.4 Ω·cm (the
-// impermeant anions barely move).
-const DA = 1e-11;
-const D = (1 / 0.354 / ((FARADAY * FARADAY) / RT) - DA * IN['A-']) / (IN['Na+'] + IN['K+'] + IN['Cl-']);
-const gates = hodgkinHuxley({ inside: IN, outside: { ...OUT, 'A-': 1 }, T }).gates;
-
-function axon() {
-  const species = (Dv) => ({ D: Dv, mu0: 0, cRef: 1000 });
-  // Each ion's level outside, against φ there (the port's V, held at 0): its chemical part.
-  const offset = (s) => (VT / z[s]) * Math.log(OUT[s] / 1000);
-  const sealed = { species: { 'Na+': 'blocked', 'K+': 'blocked', 'Cl-': 'blocked', 'A-': 'blocked' }, phi: 'neutral' };
-  return new Device({
-    T,
-    species: Object.entries(z).map(([name, zz]) => ({ name, z: zz })),
-    materials: { axoplasm: { epsr: 0, species: { 'Na+': species(D), 'K+': species(D), 'Cl-': species(D), 'A-': species(DA) } } },
-    regions: [{ name: 'axon', material: 'axoplasm', length: L, c0: IN }],
-    contacts: { left: sealed, right: sealed },
-    ports: [
-      {
-        name: 'membrane', region: 'axon', V: 0, terminal: 'K+', area: am, capacitance: { C: Cm, zeroCharge: 0 }, gates,
-        species: {
-          'Na+': { type: 'conductance', G: G['Na+'] * am, offset: offset('Na+'), gates: { m: 3, h: 1 } },
-          'K+': { type: 'conductance', G: G['K+'] * am, offset: offset('K+'), gates: { n: 4 } },
-          'Cl-': { type: 'conductance', G: G['Cl-'] * am, offset: offset('Cl-') },
-        },
-      },
-      // the stimulus: K⁺ into the first millimetre, 0.2 ms at 30 A/m² of cross-section
-      injector({ name: 'stim', region: 'axon', from: 0, to: 1e-3, species: 'K+', I: pulse({ start: 30e-3, width: 0.2e-3, amplitude: 30 }) }),
-    ],
-    grid: { hmin: h, hmax: h },
-  });
-}
-
-const rate = (r, V) => {
-  const y = (V - r.midpoint) / r.scale;
-  if (r.type === 'exp') return r.rate * Math.exp(y);
-  if (r.type === 'sigmoid') return r.rate / (1 + Math.exp(-y));
-  return (r.rate * y) / -Math.expm1(-y);
-};
-const inf = (g, V) => rate(g.alpha, V) / (rate(g.alpha, V) + rate(g.beta, V));
-const Iion = (V, m, hh, n) => G['Na+'] * m ** 3 * hh * (V - E['Na+']) + G['K+'] * n ** 4 * (V - E['K+']) + G['Cl-'] * (V - E['Cl-']);
-
-// The cable equation itself, C V_t = (σ/a_m) V_xx − I_ion + injected, by the method of lines
-// (explicit, second order) on the same grid, sealed ends: the time its spike crosses 0 mV at x.
-function cable(rest) {
-  const sigma = ((FARADAY * FARADAY) / RT) * (D * (IN['Na+'] + IN['K+'] + IN['Cl-']) + DA * IN['A-']);
-  const Dv = sigma / (am * Cm), Nx = Math.round(L / h) + 1, dt = (0.4 * h * h) / Dv;
-  let y = [new Float64Array(Nx).fill(rest), ...['m', 'h', 'n'].map((k) => new Float64Array(Nx).fill(inf(gates[k], rest)))];
-  const f = (t, [V, m, hh, n]) => {
-    const out = [0, 0, 0, 0].map(() => new Float64Array(Nx));
-    for (let i = 0; i < Nx; i++) {
-      const l = V[i > 0 ? i - 1 : 1], r = V[i < Nx - 1 ? i + 1 : Nx - 2];
-      const inj = i * h <= 1e-3 && t >= 0.1e-3 && t < 0.3e-3 ? 30 / 1e-3 / am : 0;
-      out[0][i] = (Dv * (l - 2 * V[i] + r)) / (h * h) + (inj - Iion(V[i], m[i], hh[i], n[i])) / Cm;
-      ['m', 'h', 'n'].forEach((k, j) => (out[1 + j][i] = rate(gates[k].alpha, V[i]) * (1 - [m, hh, n][j][i]) - rate(gates[k].beta, V[i]) * [m, hh, n][j][i]));
-    }
-    return out;
-  };
-  const at = { 0.02: NaN, 0.04: NaN };
-  for (let t = 0; t < 4e-3; t += dt) {
-    const k1 = f(t, y), y1 = y.map((v, j) => v.map((x, i) => x + dt * k1[j][i])), k2 = f(t + dt, y1);
-    const next = y.map((v, j) => v.map((x, i) => x + (dt / 2) * (k1[j][i] + k2[j][i])));
-    for (const x of [0.02, 0.04]) {
-      const i = Math.round(x / h), v0 = y[0][i], v1 = next[0][i];
-      if (Number.isNaN(at[x]) && v0 < 0 && v1 >= 0) at[x] = t + (dt * -v0) / (v1 - v0);
-    }
-    y = next;
+test('the cable\'s input impedance from a subthreshold injection, coth(L/λ)·λ/κ with λ = √(κ/(a_m·y_m)), second order in the grid; λ(0) = √(r_m/r_i) read from it; the gates at x∞(V_r)', () => {
+  // (HH's resting gates, as their paper tabulates them at −65 mV absolute: m 0.0529, h 0.596, n 0.318,
+  // from memory; here from NeuroML's forms)
+  assert.ok(Math.abs(xInf('m', AXON.Vr) - 0.0529) < 1e-4 && Math.abs(xInf('h', AXON.Vr) - 0.5961) < 1e-4 && Math.abs(xInf('n', AXON.Vr) - 0.3177) < 1e-4);
+  const omegas = [1, 1e2, 1e4];
+  let last = null;
+  for (const h of [4e-4, 2e-4, 1e-4]) {
+    // (3 cm, 3.7λ: the sealed end's reflection, coth(L/λ), is in the closed form)
+    const m = compile(cable({ L: 0.03, h })), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const sol = solution(m, s.state), p = sol.ports[0];
+    // rest: every gate at x∞(V_r), V_m at V_r, at every node
+    p.Vm.forEach((v, j) => {
+      assert.ok(Math.abs(v - AXON.Vr) < 1e-7, `V_m ${v}`);
+      for (const g of ['m', 'h', 'n']) assert.ok(Math.abs(p.gates[g][j] / xInf(g, AXON.Vr) - 1) < 1e-6, `${g} ${p.gates[g][j]}`);
+    });
+    const z = impedance(m, s.state, { terminals: ['left'], omegas });
+    assert.ok(z.ok);
+    const errs = omegas.map((w, k) => rel(Zof(z, k), cableZ(w, 0.03).Z));
+    // (the grid's error ~ (h/|λ|)²/12, 3e-4 at 1e4 rad/s on 0.1 mm cells; the ions' own response
+    // ~4e-5/ω beside it)
+    errs.forEach((e, k) => assert.ok(e < 1.5 * (h / 1e-4) ** 2 * [4e-5, 3e-5, 3e-4][k] + 4e-5 / omegas[k], `h ${h}, ω ${omegas[k]}: ${e}`));
+    if (last) assert.ok(last[2] / errs[2] > 3.8 && last[2] / errs[2] < 4.2, `second order at 1e4 rad/s: ${last[2]} then ${errs[2]}`);
+    last = errs;
   }
-  return 0.02 / (at[0.04] - at[0.02]);
-}
-
-test('a propagating action potential: the cable equation, out of ions drifting along the axon, at Hodgkin and Huxley\'s 18.8 m/s', () => {
-  const d = axon();
-  // From the concentrations given, the membrane settles to rest, in a damped oscillation over
-  // ~20 ms (no pump: it has no steady state).
-  const rest = d.advance(30e-3, { tol: 1e-4 }).ports[0], j = rest.Vm.length >> 1;
-  const Vr = rest.Vm[j];
-  // Rest is where their ionic current vanishes, the gates at their limits: −65.0 mV.
-  assert.ok(Math.abs(Iion(Vr, inf(gates.m, Vr), inf(gates.h, Vr), inf(gates.n, Vr))) < 1e-3 && Math.abs(Vr + 65 * mV) < 0.01 * mV, `rest ${Vr}`);
-  for (const k of ["m", "h", "n"]) assert.ok(Math.abs(rest.gates[k][j] - inf(gates[k], Vr)) < 1e-4, `${k} at rest: ${rest.gates[k][j]} vs ${inf(gates[k], Vr)}`);
-  // The spike crosses 0 mV at 2 cm and then at 4 cm.
-  const sol = d.advance(34e-3, { tol: 1e-4, dtMax: 5e-6, probes: [{ x: 0.02, quantity: 'phi' }, { x: 0.04, quantity: 'phi' }] });
-  assert.ok(sol.converged);
-  const { t, probes } = sol.trace;
-  const cross = (v) => {
-    for (let i = 1; i < t.length; i++) if (v[i - 1] < 0 && v[i] >= 0) return t[i - 1] + ((t[i] - t[i - 1]) * -v[i - 1]) / (v[i] - v[i - 1]);
-    return NaN;
-  };
-  const v = 0.02 / (cross(probes[1]) - cross(probes[0]));
-  const ref = cable(Vr);
-  assert.ok(Math.abs(v / ref - 1) < 2e-3, `${v} m/s against the cable equation's ${ref}`);
-  assert.ok(Math.abs(v / 18.8 - 1) < 0.01, `${v} m/s against Hodgkin and Huxley's 18.8`);
-  // It overshoots, and the ions that carry it barely change the axoplasm (well under 0.1%).
-  assert.ok(Math.max(...probes[0]) > 20 * mV);
-  const c = d.solution().c;
-  for (const s of ['Na+', 'K+']) assert.ok(c[s].every((x) => Math.abs(x / IN[s] - 1) < 1e-3), s);
+  // λ(0): at 1 rad/s, ωC is 1.5e-3 of g_m, so λ(1)/λ(0) = 1 − 7e-4j·…; with L = 5λ, coth ≈ 1 + 9e-5:
+  // λ ≈ κ·Re Z to 1e-3
+  const { lambda0, kappa } = cableZ(0), m = compile(cable({ h: 2e-4 })), s = solve(m, null), z = impedance(m, s.state, { terminals: ['left'], omegas: [1] });
+  assert.ok(Math.abs((kappa * Zof(z, 0)[0]) / lambda0 - 1) < 1e-3 && lambda0 > 8e-3 && lambda0 < 8.2e-3, `λ ${kappa * Zof(z, 0)[0]} vs √(r_m/r_i) ${lambda0}`);
 });
 
-test('saltatory conduction: a myelinated axon\'s spike jumps node to node, as a compartmental cable says', () => {
-  // A thin axon (a = 5 µm) myelinated: nodes of Ranvier 1 µm long, every millimetre, each with
-  // Hodgkin and Huxley's channels at five times their density (nodes are packed with them), and
-  // internodes whose membrane is myelin, a capacitance 200 times smaller and no channels. Each node
-  // and internode is a region of the same axoplasm, with a port of its own.
-  const a5 = 5e-6, am5 = 2 / a5, nodes = 12, Ln = 1e-6, Li = 1e-3, Cmy = Cm / 200, gN = 5;
-  const offset = (s) => (VT / z[s]) * Math.log(OUT[s] / 1000);
-  const species = (Dv) => ({ D: Dv, mu0: 0, cRef: 1000 });
-  const sealed = { species: { 'Na+': 'blocked', 'K+': 'blocked', 'Cl-': 'blocked', 'A-': 'blocked' }, phi: 'neutral' };
-  const regions = [], ports = [];
-  for (let k = 0; k < nodes; k++) {
-    regions.push({ name: `node${k}`, material: 'axoplasm', length: Ln, c0: IN });
-    ports.push({
-      name: `node${k}`, region: `node${k}`, V: 0, terminal: 'K+', area: am5, capacitance: { C: Cm, zeroCharge: 0 }, gates,
-      species: {
-        'Na+': { type: 'conductance', G: gN * G['Na+'] * am5, offset: offset('Na+'), gates: { m: 3, h: 1 } },
-        'K+': { type: 'conductance', G: gN * G['K+'] * am5, offset: offset('K+'), gates: { n: 4 } },
-        'Cl-': { type: 'conductance', G: G['Cl-'] * am5, offset: offset('Cl-') },
-      },
-    });
-    if (k === nodes - 1) break;
-    regions.push({ name: `internode${k}`, material: 'axoplasm', length: Li, c0: IN });
-    ports.push({ name: `myelin${k}`, region: `internode${k}`, V: 0, area: am5, capacitance: { C: Cmy, zeroCharge: 0 } });
-  }
-  ports.push(injector({ name: 'stim', region: 'node0', from: 0, to: Ln, species: 'K+', I: pulse({ start: 30.1e-3, width: 0.1e-3, amplitude: 100 }) }));
-  const d = new Device({
-    T,
-    species: Object.entries(z).map(([name, zz]) => ({ name, z: zz })),
-    materials: { axoplasm: { epsr: 0, species: { 'Na+': species(D), 'K+': species(D), 'Cl-': species(D), 'A-': species(DA) } } },
-    regions, contacts: { left: sealed, right: sealed }, ports,
-    grid: { hmin: 0.25e-6, hmax: 25e-6, ratio: 1.3 },
+test('below threshold the voltage spreads as cable theory says: a 0.1 mV step held at x = 0, against the sealed cable\'s transient (its modes), and toward cosh((L − x)/λ)', () => {
+  // (a 0.1 mV step at x = 0, read at 2τ_m and 5τ_m, τ_m = C/g_m = 1.5 ms. The cable equation
+  // τ·v_t = λ²·v_xx − v with v(0) = ΔV, v_x(L) = 0 from rest: v = ΔV·cosh((L − x)/λ)/cosh(L/λ) − Σ b_n·
+  // sin(k_n x)·e^{−(1 + λ²k_n²)t/τ}, k_n = (n + ½)π/L, b_n = (2/L)∫₀ᴸ v_ss·sin(k_n x)dx, here by
+  // Simpson on 2000 panels, 400 modes. Frozen ions: their own response, ~4e-5 per s of the step, is
+  // far below. The gates move v at second order, but m³ is steep, d ln(m³)/dV ≈ 0.32 per mV at rest:
+  // at 1 mV off rest g_Na·(V − E_Na) added 5e-3 of g_m·ΔV, read here as 3.5e-3 at 2τ_m; at 0.1 mV, 5e-4.)
+  const L = 0.03, m = compile(cable({ L, h: 4e-4 })), s = solve(m, null), { lambda0: lam, gm } = cableZ(0), tau = AXON.Cm / gm, dV = 1e-4;
+  assert.ok(s.ok, s.reason);
+  const vss = (x) => (dV * Math.cosh((L - x) / lam)) / Math.cosh(L / lam);
+  const modes = Array.from({ length: 400 }, (_, n) => {
+    const k = ((n + 0.5) * Math.PI) / L, N = 2000;
+    let sum = 0;
+    for (let j = 0; j <= N; j++) { const x = (L * j) / N; sum += (j === 0 || j === N ? 1 : j % 2 ? 4 : 2) * vss(x) * Math.sin(k * x); }
+    return { k, b: ((2 / L) * sum * L) / (3 * N) };
   });
-  const rest = d.advance(30e-3, { tol: 1e-4 }).ports[0].Vm[2];
-
-  // The compartmental cable: each node isopotential, each internode 50 passive compartments, backward
-  // Euler for V (tridiagonal), the gates exponentially (Rush–Larsen), from rest.
-  const len = [], isNode = [], nodeAt = [];
-  for (let k = 0; k < nodes; k++) {
-    nodeAt.push(len.length);
-    len.push(Ln);
-    isNode.push(true);
-    if (k < nodes - 1) for (let j = 0; j < 50; j++) (len.push(Li / 50), isNode.push(false));
-  }
-  const N = len.length, sigma = 1 / 0.354, dt = 1e-7;
-  const cap = len.map((l, i) => (isNode[i] ? Cm : Cmy) * am5 * l), gAx = len.slice(1).map((l, i) => sigma / (0.5 * (l + len[i])));
-  const Inode = (v, m, hh, n) => gN * (G['Na+'] * m ** 3 * hh * (v - E['Na+']) + G['K+'] * n ** 4 * (v - E['K+'])) + G['Cl-'] * (v - E['Cl-']);
-  let Vr = -0.065;
-  for (let it = 0; it < 60; it++) Vr -= Inode(Vr, inf(gates.m, Vr), inf(gates.h, Vr), inf(gates.n, Vr)) / ((Inode(Vr + 1e-7, inf(gates.m, Vr + 1e-7), inf(gates.h, Vr + 1e-7), inf(gates.n, Vr + 1e-7)) - Inode(Vr - 1e-7, inf(gates.m, Vr - 1e-7), inf(gates.h, Vr - 1e-7), inf(gates.n, Vr - 1e-7))) / 2e-7);
-  assert.ok(Math.abs(rest - Vr) < 0.01 * mV, `rest ${rest} vs ${Vr}`);
-  const V = new Float64Array(N).fill(Vr), x = ['m', 'h', 'n'].map((k) => new Float64Array(N).fill(inf(gates[k], Vr)));
-  const lo = new Float64Array(N), di = new Float64Array(N), up = new Float64Array(N), rhs = new Float64Array(N);
-  const arrive = new Float64Array(nodes).fill(NaN);
-  for (let t = 0; t < 0.45e-3; t += dt) {
-    for (let i = 0; i < N; i++) {
-      if (!isNode[i]) continue;
-      ['m', 'h', 'n'].forEach((k, j) => {
-        const al = rate(gates[k].alpha, V[i]), be = rate(gates[k].beta, V[i]), xi = al / (al + be);
-        x[j][i] = xi + (x[j][i] - xi) * Math.exp(-(al + be) * dt);
-      });
+  const v = (x, t) => vss(x) - modes.reduce((q, { k, b }) => q + b * Math.sin(k * x) * Math.exp(-((1 + lam * lam * k * k) * t) / tau), 0);
+  let state = s.state, t0 = 0;
+  for (const t of [2 * tau, 5 * tau]) {
+    const a = advance(m, state, { V: { left: AXON.Vr + dV } }, { t0, t1: t, rtol: 1e-5 });
+    assert.ok(a.ok, a.reason);
+    state = a.state; t0 = t;
+    const p = solution(m, state).ports[0];
+    for (const x of [0.25 * lam, lam, 2 * lam]) {
+      const j = p.x.findIndex((y) => y >= x), got = p.Vm[j] - AXON.Vr, want = v(p.x[j], t);
+      // (the grid's (h/λ)²/12 ~ 2e-4, the step's rtol, and the gates' second order)
+      assert.ok(Math.abs(got / want - 1) < 3e-3, `t ${t}, x ${p.x[j]}: ΔV_m ${got} vs ${want} (at DC ${vss(p.x[j])})`);
     }
-    for (let i = 0; i < N; i++) {
-      const A = am5 * len[i];
-      let g = 0, Ie = 0;
-      if (isNode[i]) {
-        const gNa = gN * G['Na+'] * x[0][i] ** 3 * x[1][i], gK = gN * G['K+'] * x[2][i] ** 4, gL = G['Cl-'];
-        g = A * (gNa + gK + gL);
-        Ie = A * (gNa * E['Na+'] + gK * E['K+'] + gL * E['Cl-']);
-      }
-      lo[i] = i > 0 ? -gAx[i - 1] : 0;
-      up[i] = i < N - 1 ? -gAx[i] : 0;
-      di[i] = cap[i] / dt + g - lo[i] - up[i];
-      rhs[i] = (cap[i] / dt) * V[i] + Ie + (i === 0 && t >= 0.1e-3 && t < 0.2e-3 ? 100 : 0);
-    }
-    for (let i = 1; i < N; i++) {
-      const w = lo[i] / di[i - 1];
-      di[i] -= w * up[i - 1];
-      rhs[i] -= w * rhs[i - 1];
-    }
-    const prev = nodeAt.map((i) => V[i]);
-    V[N - 1] = rhs[N - 1] / di[N - 1];
-    for (let i = N - 2; i >= 0; i--) V[i] = (rhs[i] - up[i] * V[i + 1]) / di[i];
-    nodeAt.forEach((i, k) => {
-      if (Number.isNaN(arrive[k]) && prev[k] < -0.03 && V[i] >= -0.03) arrive[k] = t + (dt * (-0.03 - prev[k])) / (V[i] - prev[k]);
-    });
   }
-
-  // driftlet, sampled every microsecond: when the spike crosses −30 mV at each node's middle.
-  const sites = [2, 4, 6, 8, 10], trace = sites.map(() => []), ts = [];
-  for (let k = 1; k <= 450; k++) {
-    const s = d.advance(30e-3 + k * 1e-6, { tol: 1e-5 });
-    ts.push(s.time - 30e-3);
-    sites.forEach((n, j) => trace[j].push(s.phi[s.x.findIndex((xx) => xx >= n * (Ln + Li) + Ln / 2)]));
-  }
-  const at = (v) => {
-    for (let i = 1; i < ts.length; i++) if (v[i - 1] < -0.03 && v[i] >= -0.03) return ts[i - 1] + ((ts[i] - ts[i - 1]) * (-0.03 - v[i - 1])) / (v[i] - v[i - 1]);
-    return NaN;
-  };
-  sites.forEach((n, j) => assert.ok(Math.abs(at(trace[j]) - arrive[n]) < 1e-6, `node ${n}: ${at(trace[j])} s vs ${arrive[n]}`));
-  // 8 mm in about 0.2 ms: some 40 m/s, against 2.7 m/s for the same axon bare (18.73 √(5/238)).
-  const v = (8 * (Ln + Li)) / (at(trace[4]) - at(trace[0]));
-  assert.ok(v > 10 * 18.73 * Math.sqrt(a5 / a), `${v} m/s`);
 });
 
-test("a membrane port from its bath and the kit's hodgkinHuxley({ area }): the same axon as the explicit one", () => {
-  // The bath gives each linked ion its level outside, against φ there (the port's V): its chemical
-  // part, (μ° + RT ln(c/c_ref))/(zF), here the offsets written out above.
-  const hh = hodgkinHuxley({ T, area: am });
-  const explicit = axon();
-  const def = structuredClone(explicit.def);
-  const { name, region, V, area: ar, capacitance } = def.ports[0];
-  def.ports[0] = { name, region, V, area: ar, capacitance, gates: hh.gates, species: hh.species, bath: { c: { 'Na+': OUT['Na+'], 'K+': OUT['K+'], 'Cl-': OUT['Cl-'] } } };
-  const viaBath = new Device(def);
-  const links = (d) => d.model.ports[0].species.map((l) => (l.type === 'conductance' ? [l.G, l.offset, l.gates] : null));
-  const [a, b] = [links(explicit), links(viaBath)];
-  a.forEach((l, i) => l && assert.ok(Math.abs(l[0] - b[i][0]) <= 1e-12 * l[0] && Math.abs(l[1] - b[i][1]) < 1e-12 && JSON.stringify(l[2]) === JSON.stringify(b[i][2]), `link ${i}: ${l} vs ${b[i]}`));
-  // and so through a spike, step for step
-  for (const d of [explicit, viaBath]) d.advance(30e-3, { tol: 1e-4 });
-  const sa = explicit.advance(31.5e-3, { tol: 1e-4 }), sb = viaBath.advance(31.5e-3, { tol: 1e-4 });
-  assert.ok(sa.phi.every((v, g) => Math.abs(v - sb.phi[g]) < 1e-12), 'the two axons part');
-  // A bath's ion must be in the region; and a charged link with neither an offset nor a bath entry is refused.
-  assert.throws(() => new Device({ ...def, ports: [{ ...def.ports[0], bath: { c: { 'Na+': 1, 'Ca2+': 1 } } }, def.ports[1]] }), /bath\.c\.Ca2\+: unknown species/);
-  assert.throws(() => new Device({ ...def, ports: [{ ...def.ports[0], bath: { c: { 'Na+': OUT['Na+'] } } }, def.ports[1]] }), /give 'K\+' in the bath/);
+test('the gated membrane port through the probes and every driver (held at a current too), consistency, scaled twins, mirrored and reordered, and 1.26\'s cable', () => {
+  const short = cable({ L: 0.008, h: 1e-3 }), m = compile(short);
+  none(P.derivatives(m), 'derivatives');
+  none(P.electricalGauge(m), 'electrical gauge');
+  // (a shift respecting the bath and the links: every ion's own, the levels outside its composition's)
+  none(P.chemicalGauge(short, [0.3, -0.2, 0.1, 0]), 'chemical gauge');
+  for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) none(v.violations, kind);
+  const r = drivers(short, { port: 'membrane', dV: 0.002, jumpT: 1e-3 });
+  for (const k of ['solve', 'newton', 'impedance', 'advance', 'branch', 'heldSolve', 'heldImpedance', 'heldAdvance', 'heldBranch', 'heldCold', 'behindR']) assert.equal(r[k], 'ok', `${k}: ${r[k]}`);
+  assert.match(r.stability, /^ok (stable|undecided)$/, r.stability);
+  const s = solve(m, null), cc = checkConsistency(m, s.state, { terminal: 'membrane' });
+  assert.ok(cc.ok && cc.checks.filter((c) => c.pass === true).length >= 4, cc.checks.map((c) => `${c.name}: ${c.pass} ${c.note ?? ''}`).join('\n'));
+  const tw = checkScaledTwin(short, { terminal: 'left' });
+  assert.ok(tw.ok, tw.checks.filter((c) => !c.pass).map((c) => `${c.a} ${c.driver}: ${c.note}`).join('\n'));
+  // mirrored (injected at the right) and reordered: one impedance
+  const Z = (d, t) => { const mm = compile(d), ss = solve(mm, null), z = impedance(mm, ss.state, { terminals: [t], omegas: [1, 1e3] }); assert.ok(z.ok); return [0, 1].map((k) => Zof(z, k)); };
+  const base = Z(cable({ L: 0.008, h: 1e-3 }), 'left');
+  for (const [label, d, t] of [['mirrored', cable({ L: 0.008, h: 1e-3, mirrored: true }), 'right'], ['reordered', cable({ L: 0.008, h: 1e-3, reversed: true }), 'left']]) {
+    Z(d, t).forEach((q, k) => assert.ok(rel(q, base[k]) < 1e-10, `${label}: ${q} vs ${base[k]}`));
+  }
+  for (const c of lines('ports-rest-126.ndjson').filter((q) => q.kind === 'cable')) {
+    const mm = compile(cable(c.args)), ss = solve(mm, null), z = impedance(mm, ss.state, { terminals: ['left'], omegas: c.freqs.map((f) => 2 * Math.PI * f) });
+    c.freqs.forEach((f, k) => assert.ok(rel(Zof(z, k), c.Z[k]) < 1e-9, `${c.label} at ${f} Hz: ${Zof(z, k)} vs 1.26's ${c.Z[k]}`));
+  }
+});
+
+test('a jump in the injected current passes no impulse: the port\'s plate in the contact\'s end box keeps its charge, V(0) continuous, the same as a fast ramp', () => {
+  // (The contact was called chargeless, its box strictly neutral, and the jump let the plate there
+  // follow the contact's V by the first cell's ohmic drop: a·C·(h/2)·ΔI·h/κ = 2.9e-4 C/m² at h = 0.8
+  // mm through 'left', V(0) 1.29 mV high at 50 µs, the spike early: the review's cable helper.)
+  const I0 = 40, t1 = 5e-5, m = compile(cable({ L: 0.008, h: 8e-4, drive: { I: 0 } })), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  const go = (drive, breakpoints) => { const r = advance(m, s.state, drive, { t0: 0, t1, breakpoints, rtol: 1e-6, record: { at: [t1] } }); assert.ok(r.ok, r.reason); return r; };
+  const jump = go({ I: { left: I0 } }, []), ramp = go((t) => ({ I: { left: I0 * Math.min(1, t / 1e-7) } }), [1e-7]);
+  const q = jump.state.impulses?.[0]?.terminals.left.charge ?? 0;
+  assert.ok(Math.abs(q) < 1e-12, `the jump's impulse through left: ${q} C/m²`);
+  const passed = jump.trace.terminals.left.passed.at(-1);
+  assert.ok(Math.abs(passed / (I0 * t1) - 1) < 1e-9, `passed ${passed} vs I·t ${I0 * t1}`);
+  // (the ramp passes I0·0.05 µs = 2e-6 C/m² less, which is 8.9 µV at 50 µs on any grid)
+  const dV = solution(m, jump.state).terminals.left.V - solution(m, ramp.state).terminals.left.V;
+  assert.ok(dV > 0 && dV < 1.2e-5, `V(0) after the jump less the ramp's: ${dV * 1e6} µV`);
+});
+
+test('stability on the fixture\'s rest finds its slowest modes whatever the grid: the contact box\'s rows, whose exact solution is 0, pass at the solution\'s scale', () => {
+  // (On 21 nodes every shift-invert solve stalled at backward 1, the contact node's neutrality row
+  // holding 1e-75 of dust against terms of its own size, and stability returned no modes at all; on
+  // 9, 17 and 33 nodes elimination left an exact 0 there: the ports review's cable helper, finding 4.)
+  const lead = (h) => {
+    const m = compile(cable({ L: 0.008, h })), s = solve(m, null), st = stability(m, s.state, { modes: 2 });
+    assert.ok(st.ok && st.modes.length === 2, `h ${h}: ${st.reason}`);
+    return st.modes[0].lambda.re;
+  };
+  const a = lead(4e-4), b = lead(2.5e-4);
+  assert.ok(a < 0 && Math.abs(a / b - 1) < 1e-3, `the salt's slowest mode along the axon, 21 against 33 nodes: ${a} vs ${b}`);
+});
+
+// The 4 cm cable on 51 nodes refused its list as "a cluster could not be split before a faster mode":
+// its slowest mode, located to 1e-19, was dropped when inverse iteration's solve stalled at backward 1
+// on A⁻'s rows (an immobile species' level the mode leaves alone, exact solution 0, holding
+// elimination's dust); the verification's solves now take the search's floor at the solution's scale.
+// The list, on 51 and 81 nodes, against a second route: k₀ + c/L² through the slowest modes at 8 mm
+// and 2 cm (21 nodes each), which puts 4 cm at −7.07e-6 s⁻¹
+test('the 4 cm cable on 51 and 81 nodes lists its slowest mode, which a stalled verification solve dropped', () => {
+  const lead = (L, h) => {
+    const m = compile(cable({ L, h })), s = solve(m, null), st = stability(m, s.state, { modes: 2 });
+    assert.ok(st.ok && st.modes.length === 2, `L ${L}, h ${h}: ${st.reason}`);
+    return st.modes[0].lambda.re;
+  };
+  const [a, b] = [lead(0.04, 8e-4), lead(0.04, 5e-4)];
+  assert.ok(Math.abs(a / b - 1) < 1e-4, `51 against 81 nodes: ${a} vs ${b}`);
+  const r8 = lead(0.008, 4e-4), r20 = lead(0.02, 1e-3), c = (r8 - r20) / (1 / 0.008 ** 2 - 1 / 0.02 ** 2), k0 = r20 - c / 0.02 ** 2;
+  const predicted = k0 + c / 0.04 ** 2;
+  assert.ok(Math.abs(a / predicted - 1) < 0.02, `4 cm: ${a} against k₀ + c/L² = ${predicted}`);
+});
+
+test('gates: their spelling, and what is refused by name', () => {
+  const p = (o) => { const d = cable({ L: 0.008, h: 1e-3 }); d.ports[0] = { ...d.ports[0], ...o }; return d; };
+  refuses(p({ capacitance: undefined }), /ports\[0\]\.gates: a gate follows the voltage across the port's capacitance/);
+  refuses(p({ gates: { ...cable().ports[0].gates, q: cable().ports[0].gates.m } }), /ports\[0\]\.gates\.q: no link names it/);
+  refuses(p({ bath: { c: { 'Na+': 0 } } }), /bath\.c\.Na\+ \(mol\/m³; a trace, not 0/);
+  const noBath = p({ bath: undefined });
+  refuses(noBath, /ports\[0\]\.species\.Na\+\.offset: give V_i − V \(V\); only the terminal species defaults/);
 });

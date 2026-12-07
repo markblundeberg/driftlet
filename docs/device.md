@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # Device reference
 
 A device is one plain object (JSON-able, so it can be saved, or posted to a Web Worker), and

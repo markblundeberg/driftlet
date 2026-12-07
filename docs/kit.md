@@ -1,4 +1,3 @@
-<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # The kit
 
 `driftlet/kit` is the porcelain around the plain definition and its results. It writes the pieces
@@ -453,7 +452,7 @@ A neutral solute carries no current and feels no field, so it has no part in eit
 A junction growing freely from first contact is neither: simulate it, as a transient from a `c0`
 step. For one salt all three agree; for mixtures they differ by up to a millivolt or so. Validated
 against JPCalc (Henderson), and LJPcalc and JLJP (stationary Nernst–Planck), in
-test2/junction.test.js.
+test/junction.test.js.
 
 ```js
 import { henderson, planck, IONS } from 'driftlet/kit';
