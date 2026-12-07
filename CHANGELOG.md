@@ -3,7 +3,115 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
-## Unreleased
+## 2.0.0 (unreleased)
+
+**driftlet 2 is a new API over a new solver.** A device is plain data, `compile(def)` makes it
+immutable, and a state is a value: each call starts from the state you pass it (`from`) and returns
+a result holding the next. Underneath is one model. Every device compiles into stores (what holds
+a species, a charge or a coverage, read from its μ̄) and channels (what passes between them, each a
+law in its own affinity), and all five verbs (`solve`, `advance`, `impedance`, `stability`,
+`branch`) read that one model, so a law can't mean one thing in a steady state and another in a
+transient. The rule is *converge or say why*: a call that can't answer returns `ok: false` with its
+reason, reading what a failed result lacks throws that reason, and an answer a verb can't vouch for
+carries a warning, `{ code, message, where }`, in the definition's own names. At equilibrium, on a
+mesh `compile` admits, the discrete device carries no current and answers as a passive, reciprocal
+network to rounding, not to the grid's error ([what's exact](docs/numerics.md#whats-exact-and-what-isnt);
+test/equilibrium-claim.test.js). [Moving from 1.x](docs/migration.md) maps every 1.x spelling; each
+change below points at its section.
+
+**What breaks.** A 1.x script fails on first use, and each retired spelling names its 2.0 form. A
+few answers move with no error at all (the last item): read that one even if your script runs.
+
+- **Definitions** ([change 1](docs/migration.md#1-a-definition-is-plain-data-named-regions-no-build),
+  [the definition](docs/migration.md#the-definition)): plain data with named regions, in place of
+  the kit's `build()`, `layer()` and `combine()`; `T` required; faces keyed `'A|B'`; ports keyed by
+  name, each with `window: [x0, x1]` in device x; `phi: 'neutral'` is `'uncharged'`, and a
+  capacitive φ law is `capacitance: { C, zeroCharge }`; a waveform is a call's control, never in a
+  contact; the kit's contacts take options objects (`ohmic({ V })`, `bath(c, { reference, V })`).
+- **Calls** ([change 2](docs/migration.md#2-compiledef-and-a-state-you-pass-from),
+  [the calls](docs/migration.md#the-calls)): `compile(def)` for `new Device(def)`; `set()` became
+  three things, a control of the call (`V`, `I`, `R` by terminal name), `dev.regrid(grid)` and
+  `dev.edit(patch)`, with `newDev.carry(state)` moving a state onto the new device; a `solve()`
+  without `from` starts cold.
+- **Results** ([change 3](docs/migration.md#3-a-current-is-into-the-device-ok-is-the-test-a-failed-result-throws-when-read),
+  [readouts](docs/migration.md#readouts)): one sign rule, a terminal's current into the device (1.x's
+  `sol.current` was the right contact's toward +x); `r.ok` and `r.reason` for `converged`; faces,
+  ports and electrodes read by name; warnings as records.
+- **Transients** ([change 4](docs/migration.md#4-advance-takes-one-options-object-a-waveform-is-a-control-a-trace-is-asked-for),
+  [options](docs/migration.md#options)): `advance({ from, by })` or `{ from, to }` (1.x's
+  `advance(tEnd)` was absolute), `step(dt)` folded into it, nothing recorded unless `record` asks,
+  and `rtol` relative, promised at the time a call returns, where 1.x's `tol` held each step in
+  thermal units.
+- **The kit** ([the kit](docs/migration.md#the-kit)): `check(r)`, `traces(r)`, `polarization(r, …)`
+  and `live(def, { onresult })` take a result, which knows its device; `recorder`, `injector`,
+  `photogeneration` and `recombination` became `record`, a port, `light` and `bulkReactions`.
+- **Errors**: `DefinitionError` (compile's), `CallError` (a wrong call), `ResultError` (reading what
+  a failed result lacks) and `KitError`, in place of `DeviceError` and `SolverError`.
+- **Answers that move without an error** ([change 5](docs/migration.md#5-answers-that-move-without-an-error)):
+  silicon's band data are Green's (1990), n_i 1.07e10 cm⁻³, so a silicon diode passes 2.56× 1.x's
+  current at the same bias; stability's verdicts are `'stable'` and `'undecided'`; a cold `solve()`
+  takes the definition's amounts, not the last state's; an insertion host's port voltage has the
+  opposite sign to an OCV, and its diffusivity is (1 − x) times 1.x's at the same `D`. A state from
+  1.x isn't read.
+
+**New in 2.0.**
+
+- **The model, held to its physics.** Every law is differentiated by dual numbers, and each compiled
+  device can be probed at random states: each law's slopes, the second law channel by channel,
+  Onsager's symmetry, both gauges ([consistent](docs/reliability.md#consistent-the-laws-and-the-drivers)).
+- **`advance`'s promise**: each terminal current, stored amount and potential within `rtol` at the
+  time the call returns, its carried error beside each current (measured on fifteen devices and a
+  fuzzer, not proved); `promise: false` for per-step animation, `budgetMs` for a page's frames,
+  record times landed on, and `retime()` for a fast pulse late on a long clock.
+- **Carry by stated rules**: a closed amount kept in moles, a stretch open to a reservoir kept at its
+  levels, a current-held terminal's and a floating conductor's charge kept, a new cross-section read
+  per unit of section, a change of `T` at the same composition; what it would have to invent or
+  destroy is refused by name ([regrid, edit and carry](docs/device.md#regrid-edit-and-carry)).
+- **Readouts**: each terminal's stored `charge` and its `supply` by species; `r.amounts`, what the
+  device conserves at its drive; `r.light`; impedance's `currents`, every terminal's per volt of the
+  excited one (a transistor's g_m), and `profiles: true`, the response inside the device per volt;
+  every stability mode's `profile` and its dual, `left`.
+- **Physics 1.x didn't have**: Maxwell–Stefan transport of a concentrated mixture (a gas, or a liquid
+  by its partial molar volumes, with its t⁰₊, κ and thermodynamic factor read out); light as a
+  declared source with its own line in the second law's book; an inner Helmholtz plane with
+  adsorbates; a zero charge against a couple with a solid (`zeroCharge: { E, vs }`, Ag | AgCl);
+  saturating kinetics as a reversible two-state law (Haldane's), bounded both ways; an insertion
+  host as neutral Li⁰ on a lattice, its exchange current vanishing at both ends; a contact's plate at
+  its neutral end's alignment, `phi: { type: 'pinned', zeroCharge: 'neutral' }`.
+- **Tools**: the kit's `dissipation(r)`, where a steady state's power goes, by mechanism and along x;
+  `check(r)`'s power item, the second law's book; `driftlet/worker`, a device whose verbs run in a Web
+  Worker, its states crossing both ways; TypeScript declarations held to real results by a test.
+
+**What 1.x did that 2.0 refuses, by name.**
+
+- Planned for 2.x, refused meanwhile ([the definition](docs/migration.md#the-definition)): a reaction
+  across a Donnan face; a face between two conductors; interface SRH at a capacitive face; a bulk
+  reaction's `kf` as a profile; a port's window of no width, and its `area` as a profile; one light
+  through several materials (one source per material does it); custom statistics, a function; a
+  two-state law beside an electrode's analytic diffuse layer or on a face's or a port's sites;
+  `branch`'s `voltageBound`; `r.D`, each node's diffusivity.
+- Dropped: statistics inside a face's analytic diffuse layer (Gouy–Chapman's isotherm is of ideal
+  ions: resolve the layer on the grid); the unsolved device's layout, `dev.solution()` before a
+  solve; stability's and branch's internals (`kBar`, `debug`, `solutions`).
+- Refused because 1.x's answer was wrong there: a material's data at another `T` (1.x warned; 300 K
+  silicon at 350 K had n_i² 2.67× low); a `'bulk'` contact beside a charged species it doesn't hold,
+  at ε > 0, whose end did work it didn't book (Re Y < 0 at 1e9 rad/s); 1.x's one-sided `vmax`/`K`,
+  which ran backward at 1.9e10 times its `vmax`. Refused for the law's own premise: a grid whose
+  cell at an analytic diffuse layer's edge is narrower than the layer's exclusion (1.x took any
+  grid). And now said rather than defaulted: a metal's face without a `phi`, a
+  metal region beside a semiconductor (its e⁻ `'blocked'`), a bath sealing a charged species beside
+  ε > 0, 1.x's insertion statistics (named `inserted`).
+
+## 1.x fixes after 1.26.0, never released
+
+These were fixed on `master`, the 1.x line, after 1.26.0, and came to 2.0's branch in a merge; no
+1.x release carries them, and 2.0.0 doesn't contain them as written, since its code is new. Kept
+as the record of what was found. Where 2.0 meets the same case: its gates read a membrane's drop
+less its dipole (src/features.js), and its time steps after a jump start from the state just after
+it (src/advance.js); it has no giant steps and no stuck-reaction check of 1.x's kind, and those two
+devices weren't rerun on it. The Fe³⁺/Fe²⁺ peak below was later traced further: the continuum fold
+is −87.33 A/m² at −1.1322 V, by a collocation solve sharing no code with driftlet (−87.7 was the
+hmin-only series, which stalls near −87.8).
 
 - A face's gates now follow the drop across the face's layer, φ_right − φ_left less its
   `dipole` (−D/C at a capacitive face), instead of the bare φ difference. Between two materials
