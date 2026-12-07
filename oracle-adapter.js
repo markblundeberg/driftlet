@@ -493,6 +493,13 @@ function doSolve(device, [opts] = []) {
 function doTime(device, kind, [end, opts = {}]) {
   const step = kind === 'step';
   if (!isObj(opts)) return refused(`${kind}: options must be an object`);
+  // 1.x's step(0) (or NaN, an animation's first frame) and advance() to where it already is take no
+  // step and change nothing, its pending drive included: the state read as it is. (2.0's by: 0 would
+  // apply the drive's jump.) Before any state there is none to read: dropped, as a cold readout is.
+  if ((step && (end === 0 || Number.isNaN(end))) || (!step && end === device.time)) {
+    if (!device.cur) return refused(`${kind}(${end}) takes no step, and 2.0 has no unsolved state to read`, { dropped: true });
+    return readout(device, device.cur, { steady: steadyHeld(device), ...(!step && { done: true }) });
+  }
   const o = {};
   for (const [k, v] of Object.entries(opts)) {
     if (v === undefined) continue;
@@ -732,7 +739,7 @@ const CHANGES = new Set(['step', 'advance', 'set']);
 export function call(device, kind, args) {
   if (device.behind) return refused(`not run: ${device.behind}`);
   const result = run(device, kind, args);
-  if (result.status === 'refused' && CHANGES.has(kind) && !result.oneX) {
+  if (result.status === 'refused' && CHANGES.has(kind) && !result.oneX && !result.dropped) {
     device.behind = `an earlier ${kind}() was refused (${result.message})`;
   }
   delete result.oneX;

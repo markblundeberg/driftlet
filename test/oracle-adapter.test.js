@@ -217,3 +217,16 @@ test("compare leaves out what a version doesn't read out, files a dropped call a
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("1.x's step(0) and an advance to now change nothing, the pending drive included; before any state they are dropped", () => {
+  const device = create(diode1x());
+  assert.equal(call(device, 'step', [0]).dropped, true);
+  const s = call(device, 'solve', []);
+  call(device, 'set', [{ contacts: { right: { V: 0.2 } } }]);
+  const z = call(device, 'step', [0]);
+  assert.equal(z.status, 'ok');
+  assert.deepEqual(z.data.state.terminals, s.data.state.terminals, 'still at the old drive: 1.x applies no jump at step(0)');
+  const a = call(device, 'advance', [0]);
+  assert.deepEqual(a.data.state.phi, s.data.state.phi);
+  assert.equal(a.data.state.done, true);
+});
