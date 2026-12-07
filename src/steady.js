@@ -888,7 +888,7 @@ function groupBalance(model, u, ws, delta, opts, drive) {
 // mode behind a barrier inside one stretch (B and C present in a middle layer at μ° + 60 RT, the
 // A reactions slow on one side and fast on the other: one class, film 3's conductance) stays
 // frozen at its start and passes (the re-check's s4-barrier.mjs: 16 of 48 at H = 60, as on the
-// base; ROADMAP 2.0). Splitting stretches at slow transfers is the fix, not yet made.
+// base; ROADMAP, Next). Splitting stretches at slow transfers is the fix, not yet made.
 // Cost: linear in the classes and stretches per split (union-find); splits about one per 100× of
 // the conductances' range.
 const MAX_POOL = 256, basisCache = new WeakMap(), classCache = new WeakMap();

@@ -100,7 +100,7 @@ test('its rates: the adsorbate\'s slowest mode at a held potential against the c
 
 test('the triple layer beside a metal through every driver, blocking (a bath) and reacting (Frumkin\'s cell): probes, impedance, stability, a jump, branch and the consistency harness; mirrored and permuted', () => {
   // (the exchange fast, k = 1e3: at k = 1e-3 the harness's advance is refused at its cut check, the
-  // adsorbate's slow tail, ROADMAP's 2.0 list, as beside a membrane)
+  // adsorbate's slow tail, ROADMAP's Next, as beside a membrane)
   const ads = { ...ADS['Cl-'], g: 2, k: 1e3 };
   for (const [name, def, side, V] of [['the bath cell', bathCell(0, { ads }), 'left', -0.2], ['Frumkin\'s cell', dipInner(), 'left', -0.5]]) {
     const m = compile(def), state = sweep(m, side, V);
