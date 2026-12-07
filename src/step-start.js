@@ -16,9 +16,11 @@
 // 1 µm of Pt on 0.28 F/m²) is booked as an impulse, its face's charge change, as 1.x books an ideal
 // metal's. (Kept at its level instead, the step had to resolve the RC spike, ΔV/R_metal, to its
 // rtol at h ~ 1e-4·RC, where the electrolyte's φ̂, tied to the contact by h·g alone, is lost to
-// Gauss's round-off: Pt at σ = 1e12 and 1e15, and every jump on a 100 µm cell, were refused.) A
-// conductor whose contact isn't held at a voltage (driven by a current or behind a resistance), or
-// that has no contact, keeps its level. A state (a gate's fraction) keeps its amount: a gate
+// Gauss's round-off: Pt at σ = 1e12 and 1e15, and every jump on a 100 µm cell, were refused.) Cold,
+// a conductor no contact holds at a voltage keeps its level. At a jump, one no contact holds through
+// the metal's own cell (behind a port's conductance, behind its contact's resistance, or floating) keeps
+// its charge, its face nodes' sum, their levels moved together (conductorIslands): no finite resistance
+// passes an impulse. A state (a gate's fraction) keeps its amount: a gate
 // doesn't jump. A closed charge cluster of a strictly neutral device (Gauss rows joined by face
 // charge channels, no bulk displacement, no terminal but a floating plate, every store's amount kept)
 // has one Gauss row redundant: current continuity, Σ z·F over its balance rows, takes its place. With
