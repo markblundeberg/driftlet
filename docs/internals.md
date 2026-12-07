@@ -251,7 +251,10 @@ excesses' integral within 1e-10 V).
 In time, three things are particular to a conductor. A jump moves each conductor that a contact
 holds at a voltage rigidly with that contact, so its ohmic drop and current carry across. Its face's
 charge change is booked as the impulse: the geometric capacitor's, since the ions can't move at the
-jump. The metal's RC (~1e-14 s for 1 µm of Pt) is not resolved. The face's store is signed, so the
+jump. The metal's RC (~1e-14 s for 1 µm of Pt) is not resolved. Any other conductor (behind a port's
+conductance, which is an outside resistance rather than the metal's own cell, behind its contact's
+resistance, or floating) keeps its charge at a jump: its face nodes' charges are kept as a sum and their
+levels move together (step-start.js `conductorIslands`). The face's store is signed, so the
 starting step and its error floor read its slope rather than its amount, which is ~0 at zero charge.
 Beside a conductor the step's Gauss rows are read as their change over the step. Behind a metal the
 electrolyte's φ̂ is tied to its contact by h·g alone, and absolute Gauss round-off left it

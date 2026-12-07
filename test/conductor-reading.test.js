@@ -47,14 +47,17 @@ function kirchhoff(T, what) {
 
 // The wire at ε 78 (port-rest-fixtures wire() with its water's own field resolved, no diffuse layer): three
 // terminals, its metal's far node storing nothing (read as its rate), and the electrolyte contact's weight
-// nonzero (its box and its field's charge). 1e-9 s after a 10 mV step on the port, the double layer still
-// charging: Kirchhoff holds the left's reading, which rests on λ, against the port's, which doesn't (λ's
-// left solve unrefined, the two were 2.3e-7 A/m² apart, 2.7e-6 of the current, against resolutions of
-// 4e-9), and the estimate is the true error to 2% (rtol 1e-3 against 1e-5: measured 1.024).
+// nonzero (its box and its field's charge). 1 ms after a 10 mV step on the port, the double layer still
+// charging through the port's G (C/G = 20 ms; at the jump the Pt keeps its charge, the step's 0.1 A/m² =
+// G·ΔV over the 5.6e-3 at rest): Kirchhoff holds the left's reading, which rests on λ, against the port's,
+// which doesn't (λ's left solve unrefined, the two were 2.3e-7 A/m² apart, 2.7e-6 of the current, against
+// resolutions of 4e-9), and the estimate is the true error to 2% (rtol 1e-3 against 1e-6: measured 1.017).
+// (It was 1e-9 s after the step, against rtol 1e-5, while the jump moved the Pt with its port's drive, its
+// C·ΔV an impulse through G, and the double layer charged through the water from there: the oracle's F1.)
 test('the wire at ε 78, three terminals and a weight: Kirchhoff to the resolution, the estimate the true error', () => {
   const d = wire(); d.materials.water.epsr = 78; delete d.interfaces[0].diffuse;
   const m = compile(d), s0 = atRest(m), drive = { V: { wire: 0.01 } };
-  const [a, ref] = [1e-3, 1e-5].map((rtol) => read(ran(advance(m, s0, drive, { t1: 1e-9, rtol }), `rtol ${rtol}`), `rtol ${rtol}`));
+  const [a, ref] = [1e-3, 1e-6].map((rtol) => read(ran(advance(m, s0, drive, { t1: 1e-3, rtol }), `rtol ${rtol}`), `rtol ${rtol}`));
   kirchhoff(a, 'rtol 1e-3'); kirchhoff(ref, 'rtol 1e-5');
   for (const k of ['left', 'wire']) {
     const truth = a[k].current - ref[k].current;

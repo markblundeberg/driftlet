@@ -556,7 +556,10 @@ RC curve (test/behind-r.test.js). A jump in a held voltage projects the state on
 drive, every independent amount kept (src/step-start.js): the instantaneous response, its charge
 per terminal returned as an impulse. A terminal driven by a current or through a resistance keeps
 its stored charge across a jump (it passes no impulse). A conductor held by a contact moves rigidly
-with it; its RC, ~1e-14 s for a micron of platinum, is booked as an impulse rather than resolved.
+with it; its RC, ~1e-14 s for a micron of platinum, is booked as an impulse rather than resolved. A
+conductor no contact holds at a voltage (behind a port's conductance, behind its contact's
+resistance, or floating) keeps its charge, so the jump is followed by its circuit's RC
+(test/jump-behind-resistance.test.js).
 
 **Charge clusters on short steps.** A strictly neutral node, or a face between two such sides, is a
 closed charge cluster: shifting its potential moves no amount, and only $`h`$ times the transport
