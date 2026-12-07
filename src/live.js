@@ -27,7 +27,7 @@
 // is taken together (edits in order, controls merged) and solved once, and all their promises resolve
 // with that answer. Consecutive queued define() calls compile and solve only the latest definition,
 // and all their promises resolve with its answer. The initial solve, set()/edit() batches and each
-// advance() keep their places in order. ready is the first solve's promise (cold, the definition's own drive); result the last good result; device the device
+// advance() keep their places in order. ready is the first solve's promise (cold, the definition's own drive); result the last good result; device the device (both read-only)
 // (a CompiledDevice, or with worker a WorkerDevice: its results are rebuilt here and take every helper;
 // one an edit replaced is released in its worker, so its own calls then reject).
 // onresult(result, info) is called after every step: with each new result, and on a failure with the
@@ -39,7 +39,7 @@
 // input between solves. budgetMs bounds an advance frame; a solve runs to its answer (in a worker it
 // never blocks the page).
 import { compile } from './api.js';
-import { startInWorker, releaseInWorker } from './worker.js';
+import { startInWorker } from './worker-device.js';
 import { need, isObj, options } from './kit-error.js';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -90,7 +90,11 @@ const callControls = (drive) => Object.fromEntries(KINDS.filter((k) => Object.ke
  * @property {import('./types.js').Warning[]} [warnings] the answer's warnings
  * @property {boolean} [done] an advance frame's: false where its budget stopped it short of to
  */
-/** @typedef {import('./types.js').SolveResult | import('./types.js').AdvanceResult} LiveResult */
+/**
+ * A live device's answer: a solve's, an advance frame's, or a carry's (an edit between transient
+ * frames: the frame's state carried to the edited device, its clock kept, and the next frame continuing it).
+ * @typedef {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').CarryResult} LiveResult
+ */
 /** @typedef {{ result: LiveResult | null, info: LiveInfo }} LiveAnswer */
 /**
  * A live device (the kit's live()).
@@ -100,8 +104,8 @@ const callControls = (drive) => Object.fromEntries(KINDS.filter((k) => Object.ke
  * @property {(def: import('./types.js').Definition) => Promise<LiveAnswer>} define a new definition, solved cold
  * @property {(opts: Omit<import('./types.js').AdvanceOptions, 'from'>) => Promise<LiveAnswer>} advance one frame of a transient from the last result
  * @property {Promise<LiveAnswer>} ready the first solve
- * @property {LiveResult | null} result the last good result (null before any)
- * @property {import('./api.js').CompiledDevice | import('./worker.js').WorkerDevice | null} device the device (null until compiled)
+ * @property {LiveResult | null} result the last good result (null before any; read-only)
+ * @property {import('./api.js').CompiledDevice | import('./worker.js').WorkerDevice | null} device the device (null until compiled; read-only)
  * @property {() => void} close stop the worker, if any; what's owed resolves failed
  */
 
@@ -125,11 +129,12 @@ export function live(def, opts) {
   need(promise === undefined || typeof promise === 'boolean', 'live: promise is true or false (advance frames: false for an animation that needs no error bound)');
 
   const local = !worker;
-  let device = null, compileError = null, closed = false;
+  let device = null, compileError = null, closed = false, last = null;
   let drive = { V: {}, I: {}, R: {} };
   let queue = [], busy = false;
+  // (result and device read-only: a page that wrote lv.result would have been warmed from its own value)
   const api = /** @type {Live} */ ({
-    result: null,
+    get result() { return last; },
     get device() { return device; },
     set: (controls) => enqueue('set', copy(controls)),
     edit: (patch) => enqueue('edit', patch),
@@ -141,7 +146,7 @@ export function live(def, opts) {
       starting?.close();
       const owed = queue;
       queue = [];
-      for (const j of owed) j.resolve({ result: api.result, info: CLOSED() });
+      for (const j of owed) j.resolve({ result: last, info: CLOSED() });
     },
     ready: /** @type {any} */ (null),
   });
@@ -151,7 +156,7 @@ export function live(def, opts) {
   }
   function enqueue(kind, arg) {
     return new Promise((resolve) => {
-      if (closed) return resolve({ result: api.result, info: CLOSED() });
+      if (closed) return resolve({ result: last, info: CLOSED() });
       queue.push({ kind, arg, resolve });
       if (!busy) pump();
     });
@@ -188,11 +193,11 @@ export function live(def, opts) {
           out = { failed: true, error: `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}` };
         }
         if (closed) {
-          for (const j of batch) j.resolve({ result: api.result, info: CLOSED() });
+          for (const j of batch) j.resolve({ result: last, info: CLOSED() });
           break;
         }
         const info = { ms: now() - t0, ...out.info, failed: !out.result };
-        if (out.result) api.result = out.result;
+        if (out.result) last = out.result;
         if (!out.result) {
           // (reason always, on a failure: the call's, or a change refused alone's error)
           if (out.reason ?? out.error) info.reason = out.reason ?? out.error;
@@ -200,14 +205,14 @@ export function live(def, opts) {
         }
         batch.forEach((j, k) => {
           const own = out.errors?.[k];
-          j.resolve({ result: api.result, info: own ? { ...info, failed: true, reason: own, error: own } : info });
+          j.resolve({ result: last, info: own ? { ...info, failed: true, reason: own, error: own } : info });
         });
         // (on a failure too, with the last good result: a page that listens only here sees it, and one
         // that ignores info.failed redraws what it had. Skipped on a failure, a slider page reading only
         // onresult showed nothing, not even in the console: the live port's report, 5 Dec 2026)
         if (onresult) {
           try {
-            onresult(out.result ?? api.result, info);
+            onresult(out.result ?? last, info);
           } catch (error) {
             // (the page's own error: reported as an uncaught one would be, without stopping the device)
             if (typeof globalThis.reportError === 'function') globalThis.reportError(error);
@@ -252,7 +257,7 @@ export function live(def, opts) {
     // (an edited device no longer wanted, released in its worker at once rather than when the page's
     // side collects it: a FinalizationRegistry may wait for a major collection, which a page that
     // allocates little seldom runs, while each device in the worker holds its compiled model)
-    const drop = (d) => { if (!local && d !== device) releaseInWorker(d); };
+    const drop = (d) => { if (!local && d !== device) d.release(); };
     for (const [k, j] of batch.entries()) {
       if (j.kind === 'set') {
         const why = controlsError(j.arg, next.terminals);
@@ -270,7 +275,7 @@ export function live(def, opts) {
       }
     }
     if (errors.every(Boolean)) { drop(next); return { errors, error: errors[0] }; }
-    const ctl = callControls(nextDrive), good = api.result, said = (error) => `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}`;
+    const ctl = callControls(nextDrive), good = last, said = (error) => `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}`;
     let r = null, start = 'cold';
     try {
       // warm: from the last good state (carried to an edited device; a state carry can't map is cold)
@@ -310,7 +315,7 @@ export function live(def, opts) {
     }
     const was = device;
     device = next;
-    if (!local && was !== next) releaseInWorker(was);
+    if (!local && was !== next) was.release();
     drive = nextDrive;
     return { errors, result: r, info: infoOf(r, start) };
   }
@@ -318,7 +323,7 @@ export function live(def, opts) {
   // one frame of a transient from the last result
   async function frame(o) {
     if (!device) return { error: compileError ? `${compileError.name ?? 'Error'}: ${compileError.message}` : 'the live device has no device' };
-    const good = api.result;
+    const good = last;
     if (!good) return { error: 'live.advance: no result to advance from yet (the first solve failed)' };
     if (!isObj(o)) return { error: "live.advance takes advance's options, { to: t } or { by: dt } (from is the last result)" };
     if ('from' in o) return { error: 'live.advance starts from the last result: leave from out' };
