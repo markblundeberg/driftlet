@@ -3,8 +3,9 @@
 // every time, however long a frame takes to compute. Frames go straight into ffmpeg. A page may
 // also set its frame size (reel.width, reel.height) and give a soundtrack (reel.audio()).
 //
-//   node tools/film.js battery [--from k] [--to k] [--png dir [--every n]]    (into films/out/)
+//   node tools/film.js NAME [--from k] [--to k] [--png dir [--every n]]   (films/NAME.html, into films/out/)
 //   node tools/film.js --root ~/site films/x.html       (a page in another folder; into its films/out/)
+// (This repo's one film, the battery, was built on 1.x's Device: v1.26.0 keeps it.)
 
 import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -14,7 +15,8 @@ import { root, serve, launch, connect } from './serve.js';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
-const dir = resolve(opt('--root', root)), first = args.find((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--')) ?? 'battery';
+const dir = resolve(opt('--root', root)), first = args.find((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
+if (!first) throw new Error('usage: node tools/film.js NAME | --root dir films/x.html (no film is named by default)');
 const page = first.endsWith('.html') ? first : `films/${first}.html`, name = basename(page, '.html');
 let W = 1080, H = 1350; // or the page's own, from reel.width and reel.height
 
