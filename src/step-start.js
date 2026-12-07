@@ -82,6 +82,38 @@ function conductorIslands(L, lists, id, conductorOf) {
   return [...islands.values()];
 }
 
+// The projection's compartments: the facts' (a stretch's rows that share a box's amount), and a
+// state's row (a gate's) one of its own, keeping its amount, a gate's fraction, through the projection,
+// as a closed compartment keeps its inventory; each with its stores, and the rows a closure frees.
+function compartmentsOf(L, D) {
+  const lists = [...D.compartments.lists], id = Int32Array.from(D.compartments.id);
+  for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'state') { id[r] = lists.length; lists.push([r]); }
+  const groups = lists.map(() => []);
+  for (const st of L.stores) if (st.row >= 0 && st.row < L.n) groups[id[st.row]].push(st);
+  const closedRows = new Set((L.closures ?? []).filter((cl) => cl.free >= 0).map((cl) => cl.free));
+  return { lists, id, groups, closedRows };
+}
+
+// At a jump (or a carry's projection, levels its open rows), the conductors whose charge is kept:
+// conductorIslands' compartments, each a list of compartment indices into parts.lists
+function jumpIslands(L, parts, levels) {
+  const { lists, id, groups, closedRows } = parts;
+  const conductorOf = (j) => groups[j].length > 0 && groups[j].every((st) => st.straddles) && lists[j].every((r) => r < L.n && !closedRows.has(r))
+    && !(levels && lists[j].some((r) => levels[r])) && !conductorLink(L, lists[j][0]);
+  return conductorIslands(L, lists, id, conductorOf);
+}
+
+// The floating conductors a carry's projection keeps the charge of (carry.js, rule 3): each island as
+// { rows, stores }, its compartments' solved rows and their stores (the faces' charges, each a
+// straddling store of the metal's carrier), as projectStart finds them at a jump with these levels.
+export function floatingConductors(model, levels = null) {
+  const L = model.layout, parts = compartmentsOf(L, model.facts);
+  return jumpIslands(L, parts, levels).map((island) => ({
+    rows: island.flatMap((j) => parts.lists[j]),
+    stores: island.flatMap((j) => parts.groups[j]),
+  }));
+}
+
 // The jump's Newton starts from the sample before it, but where a store's input reads a held
 // level (a contact box's carrier, η from the drive) beside one potential (its node's φ̂), φ̂ starts
 // moved with the drive so that input, the carrier's ζ, is unchanged. From φ̂ as it was the box's
@@ -178,22 +210,12 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
   }
   const increment = before && new Float64Array(L.stores.length);
   const plate = before && new Float64Array(D.nt);
-  // (a state's row, a gate's, is in no compartment: it is one of its own, keeping its amount, a
-  // gate's fraction, through the projection, as a closed compartment keeps its inventory)
-  const lists = [...D.compartments.lists], id = Int32Array.from(D.compartments.id);
-  for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'state') { id[r] = lists.length; lists.push([r]); }
-  const groups = lists.map(() => []);
-  for (const st of L.stores) if (st.row >= 0 && st.row < L.n) groups[id[st.row]].push(st);
+  const { lists, id, groups, closedRows } = compartmentsOf(L, D);
   const keep = new Uint8Array(L.n).fill(1), owner = new Int32Array(L.n).fill(-1);
   const Drows = [], Prows = [], terms = [], merge = new Uint8Array(L.sizes.length);
-  const closedRows = new Set((L.closures ?? []).filter((cl) => cl.free >= 0).map((cl) => cl.free));
   // (at a jump, each conductor no contact holds through the metal's own cell: conductorIslands)
   const islandOf = new Map(), Lrows = [], islanded = new Set();
-  if (before) {
-    const conductorOf = (j) => groups[j].length > 0 && groups[j].every((st) => st.straddles) && lists[j].every((r) => r < L.n && !closedRows.has(r))
-      && !(levels && lists[j].some((r) => levels[r])) && !conductorLink(L, lists[j][0]);
-    for (const island of conductorIslands(L, lists, id, conductorOf)) for (const j of island) islandOf.set(j, island);
-  }
+  if (before) for (const island of jumpIslands(L, { lists, id, groups, closedRows }, levels)) for (const j of island) islandOf.set(j, island);
   for (let j = 0; j < groups.length; j++) {
     const stores = groups[j];
     if (!stores.length) continue;
