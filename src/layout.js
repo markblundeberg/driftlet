@@ -288,7 +288,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   function input(a, where, invariant = true, electrical = invariant) {
     const acc = { terms: new Map(), constant: 0, drive: new Map(), refs: new Map() };
     expand(a, 1, acc, where, 0);
-    // (its nonzero terms, in the order they were met, into the form's own arrays: form() on lists, as before)
+    // (its nonzero terms, in the order they were met)
     const slots = [], weights = [];
     for (const [k, w] of acc.terms) if (w !== 0) { slots.push(slotOf.get(k)); weights.push(w); }
     const f = form(slots, weights);
@@ -604,7 +604,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
     if (checkGauge && integer && nSpecies > 0) {
       const free = leftNullSpace(S.length && S[0].length ? S : S.map(() => [0])); // λ ⊥ every reaction
       for (const { chemWeight, where } of compiledInputs) {
-        // (its weights in arrays, once, in the map's order: an entry pair per weight per λ was garbage)
+        // (its weights in arrays, once, in the map's order)
         const ii = Int32Array.from(chemWeight.keys()), ww = Float64Array.from(chemWeight.values());
         for (const lambda of free) {
           let moved = 0, size = 0;
@@ -642,8 +642,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   const fJ = [J, srcJ, multJ], fJV = [JV, srcJV, multJV], fJr = [Jr, srcJr, multJr], fJrV = [JrV, srcJrV, multJrV];
   const fM = [M, srcM, multM], fMV = [MV, srcMV, multMV], fMr = [Mr, srcMr], fMrV = [MrV, srcMrV], fMq = [Mq, srcMq, multMq], fMqV = [MqV, srcMqV, multMqV];
   // a scatter over extended rows, split into the solved part and the readback part
-  // (each part's typed arrays filled directly and checked as form() checks a list, the same form: its
-  // filters, maps and copies were a fifth of layout's own time, 2.0/speed-c)
+  // (each part's typed arrays filled directly, checked as form() checks a list: the same form)
   const part = (pairs, back) => {
     let m = 0;
     for (const [r] of pairs) if ((r >= n) === back) m++;

@@ -575,7 +575,6 @@ export function telescopesAt(model, state, plant = () => {}, options = {}) {
 }
 
 // Whether an evaluation is finite: every residual row and every operator coefficient.
-// (indexed loops: for…of over a typed array was 2.7% of a warm sweep)
 function finite(ws) {
   const { F, coefJ, amount } = ws;
   for (let k = 0; k < F.length; k++) if (!Number.isFinite(F[k])) return false;
@@ -1096,7 +1095,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
   const charging = noSteadyState(model, drive, Vhat);
   if (charging) return { ok: false, reason: charging, diagnostics: {} };
   // (two workspaces leased per model, as the plans are: every array evaluate reads is one it writes
-  // first, so a kept one evaluates as a fresh one does; two fresh ones a solve were its garbage)
+  // first, so a kept one evaluates as a fresh one does)
   const ws = leased(model, 'workspace', held, () => workspace(model)), trial = leased(model, 'trial workspace', held, () => workspace(model));
   const u = Float64Array.from(start.u), uLo = Float64Array.from(start.uLo);
   evaluate(model, u, uLo, Vhat, ws);
@@ -1333,11 +1332,9 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       // so a slow mode under stiff ones (a reaction beside fast diffusion) is measured as a level.
       if (border) border.pack(trial, tu, tuLo, tm.lawResidual, rhs);
       else { for (let r = 0; r < L.n; r++) negF[r] = -trial.F[r]; plan.packRhs(negF, tm.lawResidual, rhs); }
-      // (where the direction itself passed its first measure, at the first tolerance, unrefined, the
-      // trial is the same factor's substitution, unmeasured: a measure passing at once publishes that
-      // very substitution, so it moves nothing there, and it was half the iteration's solves and a
-      // sixth of a warm sweep (2.0/speed-c). Where the direction needed refining, the trial is measured
-      // and refined as the direction was.)
+      // (where the direction passed its first measure unrefined, at the first tolerance, the trial is the
+      // same factor's substitution, unmeasured: a measure that passes at once publishes this very
+      // substitution, so skipping it moves nothing. Where the direction needed refining, so does the trial)
       const ok = exact ? unmeasured(op, rhs, simplified) : direction(op, rhs, simplified, atol, opts);
       theta = typeof ok === 'string' ? Infinity : norm(simplified) / size;
       if (opts.trace) opts.trace({ it, lambda, theta, worst: tm.worst, delta });
@@ -1604,7 +1601,7 @@ export const coldCharge = (held) => ({ code: 'cold.sealed', terminals: held, mes
 const FROZEN_RT = 10;
 function frozenReactions(model, state) {
   const L = model.layout, D = model.facts, ns = D.stretches.lists.length, Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
-  // (the state's evaluation, as the solve that made it left it: assemble.js evaluateState, the same to the bit)
+  // (the state's evaluation, as the solve that made it left it: assemble.js evaluateState)
   const ws = evaluateState(model, state.u, state.uLo, Vhat, workspace(model)), acc = new Float64Array(2);
   const sum = new Float64Array(ns), size = new Float64Array(ns);
   for (const { channel: c, col } of D.columns) {

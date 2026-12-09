@@ -138,8 +138,7 @@ function productError(a, b, p) {
 }
 
 // A form checked as form() checks it, and against the layout. compileOperator only reads it, into its
-// flat arrays, so a form of typed arrays is read where it is, not copied (form()'s copies were 8% of
-// double-layer's charge curves, rebuilding row plans, and a tenth of their garbage: 2.0/speed-c).
+// flat arrays, so a form of typed arrays is read where it is, not copied.
 function checkedForm(f, limit) {
   const { slots, weights } = f;
   if (slots instanceof Int32Array && weights instanceof Float64Array && slots.length === weights.length) {
@@ -176,8 +175,7 @@ function contractReal(P, t0, t1, coef, transposed, v, vLo, hi, lo, scale, spread
   const inStart = transposed ? P.sStart : P.fStart, inSlot = transposed ? P.sSlot : P.fSlot;
   const inW = transposed ? P.sW : P.fW, outStart = transposed ? P.fStart : P.sStart;
   const outSlot = transposed ? P.fSlot : P.sSlot, outW = transposed ? P.fW : P.sW;
-  // (the loop-invariant cases each in a loop of its own, the same operations in the same order:
-  // a measure's apply, with its low word, was 13% of a warm diode sweep)
+  // (the two common loop-invariant cases each in a loop of its own: the same operations in the same order)
   if (scale !== null && vLo !== null) return contractMeasured(t0, t1, coef, inStart, inSlot, inW, outStart, outSlot, outW, v, vLo, hi, lo, scale, spread);
   if (scale === null && vLo === null) return contractPlain(t0, t1, coef, inStart, inSlot, inW, outStart, outSlot, outW, v, hi, lo);
   const measure = scale !== null;
@@ -427,7 +425,7 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
   }
   const fSlot = new Int32Array(fStart[T]), fW = new Float64Array(fStart[T]);
   const sSlot = new Int32Array(sStart[T]), sW = new Float64Array(sStart[T]), eW = new Float64Array(eStart[T]);
-  // (by element: set() per term, from a typed array or a list of a few entries, was a fifth of a row plan)
+  // (by element: set() per term of a few entries costs more than the copy)
   for (let t = 0; t < T; t++) {
     const { slots, weights } = inputs[t], [rows, rw] = scatters[t], f0 = fStart[t], s0 = sStart[t];
     for (let q = 0; q < slots.length; q++) { fSlot[f0 + q] = slots[q]; fW[f0 + q] = weights[q]; }
