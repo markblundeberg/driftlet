@@ -197,6 +197,19 @@ export function direction(op, rhs, out, atol, opts, probe = false, budgets = [4,
     `backward error ${report.backward.toExponential(2)}, ${report.digitsLost.toFixed(1)} digits lost)`;
 }
 
+// Deuflhard's simplified correction where the factor's first answer needed no refining: that answer,
+// one substitution, unmeasured. A non-finite one is refused as a measure would refuse it (θ Infinity).
+function unmeasured(op, rhs, out) {
+  try {
+    op.solve(rhs, out, UNREFINED);
+  } catch (error) {
+    return error.message;
+  }
+  for (let k = 0; k < out.length; k++) if (!(Math.abs(out[k]) <= Number.MAX_VALUE)) return 'operator: nonfinite correction';
+  return null;
+}
+const UNREFINED = { refine: false };
+
 // The laws a drive implies, bound to stores: each a weighted list of amounts and the row it takes.
 export function lawsOf(model, drive, amounts, storeAmounts) {
   const L = model.layout, D = model.facts;
@@ -1217,6 +1230,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       return { ok: false, reason: `the Newton system could not be solved at iteration ${it}: ${borderWords(model, laws, op, solved, cold && it === 0)}`, diagnostics: { ...diagnostics, operator: op.diagnostics } };
     }
     diagnostics.loosestSolve = Math.max(diagnostics.loosestSolve ?? 0, solved);
+    const exact = solved === opts.solveTolerances[0] && op.diagnostics.refinementSteps === 0;
     const size = norm(delta);
     // Converged: every row within its tolerance, and the correction they still ask for below
     // stepTol thermal units. The second sees a slow mode the first can't: a floating base held by
@@ -1319,7 +1333,12 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       // so a slow mode under stiff ones (a reaction beside fast diffusion) is measured as a level.
       if (border) border.pack(trial, tu, tuLo, tm.lawResidual, rhs);
       else { for (let r = 0; r < L.n; r++) negF[r] = -trial.F[r]; plan.packRhs(negF, tm.lawResidual, rhs); }
-      const ok = direction(op, rhs, simplified, atol, opts);
+      // (where the direction itself passed its first measure, at the first tolerance, unrefined, the
+      // trial is the same factor's substitution, unmeasured: a measure passing at once publishes that
+      // very substitution, so it moves nothing there, and it was half the iteration's solves and a
+      // sixth of a warm sweep (2.0/speed-c). Where the direction needed refining, the trial is measured
+      // and refined as the direction was.)
+      const ok = exact ? unmeasured(op, rhs, simplified) : direction(op, rhs, simplified, atol, opts);
       theta = typeof ok === 'string' ? Infinity : norm(simplified) / size;
       if (opts.trace) opts.trace({ it, lambda, theta, worst: tm.worst, delta });
       // (a step too small for 1 − λ/4 to differ from 1 can't show a contraction: it's no step. A
