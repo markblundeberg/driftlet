@@ -1333,8 +1333,9 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       if (border) border.pack(trial, tu, tuLo, tm.lawResidual, rhs);
       else { for (let r = 0; r < L.n; r++) negF[r] = -trial.F[r]; plan.packRhs(negF, tm.lawResidual, rhs); }
       // (where the direction passed its first measure unrefined, at the first tolerance, the trial is the
-      // same factor's substitution, unmeasured: a measure that passes at once publishes this very
-      // substitution, so skipping it moves nothing. Where the direction needed refining, so does the trial)
+      // same factor's substitution, unmeasured: where its measure would pass at once it publishes this very
+      // substitution, and where it wouldn't, only θ moves, which steers the damping; every direction is still
+      // measured. Where the direction needed refining, so does the trial)
       const ok = exact ? unmeasured(op, rhs, simplified) : direction(op, rhs, simplified, atol, opts);
       theta = typeof ok === 'string' ? Infinity : norm(simplified) / size;
       if (opts.trace) opts.trace({ it, lambda, theta, worst: tm.worst, delta });

@@ -459,7 +459,7 @@ largest potential's change. That test is affine-invariant, so no row scaling dec
 residual merit let a slow reaction under fast diffusion look converged while its inventory moved 37%
 a step). Where the iteration's correction passed its first measure unrefined, the simplified
 correction is the factor's own substitution, unmeasured: that is what a measure passing at once
-returns. Where the correction needed refining, the simplified one is refined too.
+returns, and θ only decides the damping, while every correction is still measured. Where the correction needed refining, the simplified one is refined too.
 
 **Converged** means every row within `rtol` (1e-11) of the sum of its terms' magnitudes or within
 1e-13 thermal units of its sensitivity, each law within its amount's tolerance, and the next
