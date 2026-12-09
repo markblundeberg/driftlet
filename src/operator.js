@@ -137,8 +137,18 @@ function productError(a, b, p) {
   return e - e === 0 ? e : 0; // (a split that overflows, beyond 1e300: no low word)
 }
 
+// A form checked as form() checks it, and against the layout. compileOperator only reads it, into its
+// flat arrays, so a form of typed arrays is read where it is, not copied (form()'s copies were 8% of
+// double-layer's charge curves, rebuilding row plans, and a tenth of their garbage: 2.0/speed-c).
 function checkedForm(f, limit) {
-  const copy = form(f.slots, f.weights);
+  const { slots, weights } = f;
+  if (slots instanceof Int32Array && weights instanceof Float64Array && slots.length === weights.length) {
+    for (let j = 0; j < slots.length; j++) if (slots[j] < 0) throw new RangeError('form: invalid slot');
+    for (let j = 0; j < weights.length; j++) if (!Number.isFinite(weights[j])) throw new RangeError('form: invalid weight');
+    for (let j = 0; j < slots.length; j++) if (slots[j] >= limit) throw new RangeError('operator: slot outside layout');
+    return f;
+  }
+  const copy = form(slots, weights);
   for (const k of copy.slots) if (k >= limit) throw new RangeError('operator: slot outside layout');
   return copy;
 }
@@ -417,11 +427,11 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
   }
   const fSlot = new Int32Array(fStart[T]), fW = new Float64Array(fStart[T]);
   const sSlot = new Int32Array(sStart[T]), sW = new Float64Array(sStart[T]), eW = new Float64Array(eStart[T]);
+  // (by element: set() per term, from a typed array or a list of a few entries, was a fifth of a row plan)
   for (let t = 0; t < T; t++) {
-    fSlot.set(inputs[t].slots, fStart[t]);
-    fW.set(inputs[t].weights, fStart[t]);
-    sSlot.set(scatters[t][0], sStart[t]);
-    sW.set(scatters[t][1], sStart[t]);
+    const { slots, weights } = inputs[t], [rows, rw] = scatters[t], f0 = fStart[t], s0 = sStart[t];
+    for (let q = 0; q < slots.length; q++) { fSlot[f0 + q] = slots[q]; fW[f0 + q] = weights[q]; }
+    for (let q = 0; q < rows.length; q++) { sSlot[s0 + q] = rows[q]; sW[s0 + q] = rw[q]; }
     let e = eStart[t];
     for (let j = sStart[t]; j < sStart[t + 1]; j++) for (let k = fStart[t]; k < fStart[t + 1]; k++) eW[e++] = sW[j] * fW[k];
   }

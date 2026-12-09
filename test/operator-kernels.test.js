@@ -89,3 +89,29 @@ test("contractReal's specialised loops are the general loop's arithmetic, to the
   }
   assert.equal(checked, 480);
 });
+
+// compileOperator reads a stencil's typed-array forms where they are, without form()'s copy: it must
+// refuse what form() and the copy's check refused, in the same words, whether the form is typed
+// arrays (read in place) or lists (copied as before), and build the same operator from either.
+test('compileOperator checks a form read in place as it checked its copy, and builds the same operator', async () => {
+  const { compileOperator } = await import('../src/operator.js');
+  const typed = (slots, weights) => ({ slots: Int32Array.from(slots), weights: Float64Array.from(weights) });
+  const lists = (slots, weights) => ({ slots: [...slots], weights: [...weights] });
+  const cases = [
+    [[0, -1], [1, 1], /form: invalid slot/],
+    [[0, 1], [1, NaN], /form: invalid weight/],
+    [[0, 9], [1, 1], /operator: slot outside layout/],
+  ];
+  for (const make of [typed, lists]) {
+    for (const [slots, weights, words] of cases) {
+      assert.throws(() => compileOperator({ sizes: [2, 2], J: [{ form: make(slots, weights), scatter: make([0], [1]) }] }), words);
+      assert.throws(() => compileOperator({ sizes: [2, 2], J: [{ form: make([0], [1]), scatter: make(slots, weights) }] }), words);
+    }
+  }
+  const J = [[[0, 1], [1, -1], [0], [1]], [[1, 2], [2.5, 1], [1, 2], [-1, 1]], [[2, 3], [1, -3], [3], [1]], [[0, 3], [1e-3, 1], [0, 1], [1, 1]]];
+  const ops = [typed, lists].map((make) => compileOperator({ sizes: [2, 2], J: J.map(([fs, fw, ss, sw]) => ({ form: make(fs, fw), scatter: make(ss, sw) })) }));
+  const coefJ = Float64Array.from([2, -0.5, 3e5, 7]), x = Float64Array.from([1, -2, 3.5, 4e-3]), y = ops.map(() => new Float64Array(4));
+  ops.forEach((plan, k) => plan.bind({ J: coefJ, M: new Float64Array(0), a: 1, b: 0 }).apply(x, y[k]));
+  assert.ok(y[0].some((v) => v !== 0));
+  y[0].forEach((v, k) => assert.ok(Object.is(v, y[1][k]), `row ${k}: ${v} against ${y[1][k]}`));
+});
