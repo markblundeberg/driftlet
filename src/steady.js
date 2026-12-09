@@ -1082,7 +1082,9 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
   const charging = noSteadyState(model, drive, Vhat);
   if (charging) return { ok: false, reason: charging, diagnostics: {} };
-  const ws = workspace(model), trial = workspace(model);
+  // (two workspaces leased per model, as the plans are: every array evaluate reads is one it writes
+  // first, so a kept one evaluates as a fresh one does; two fresh ones a solve were its garbage)
+  const ws = leased(model, 'workspace', held, () => workspace(model)), trial = leased(model, 'trial workspace', held, () => workspace(model));
   const u = Float64Array.from(start.u), uLo = Float64Array.from(start.uLo);
   evaluate(model, u, uLo, Vhat, ws);
   const amounts = stateFacts(L, model.facts, ws).amounts;
