@@ -115,7 +115,7 @@ import { optionsProblem } from './options.js';
 import { atCall, variant } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
-import { evaluate, workspace, EVALUATED, affine, forgetEvaluations, rememberEvaluation, inputConstantsChanged } from './assemble.js';
+import { evaluate, evaluateState, workspace, EVALUATED, affine, forgetEvaluations, rememberEvaluation, inputConstantsChanged } from './assemble.js';
 import { isDrawn, drawReport } from './draw.js';
 import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
@@ -562,10 +562,12 @@ export function telescopesAt(model, state, plant = () => {}, options = {}) {
 }
 
 // Whether an evaluation is finite: every residual row and every operator coefficient.
+// (indexed loops: for…of over a typed array was 2.7% of a warm sweep)
 function finite(ws) {
-  for (const v of ws.F) if (!Number.isFinite(v)) return false;
-  for (const v of ws.coefJ) if (!Number.isFinite(v)) return false;
-  for (const v of ws.amount) if (!Number.isFinite(v)) return false;
+  const { F, coefJ, amount } = ws;
+  for (let k = 0; k < F.length; k++) if (!Number.isFinite(F[k])) return false;
+  for (let k = 0; k < coefJ.length; k++) if (!Number.isFinite(coefJ[k])) return false;
+  for (let k = 0; k < amount.length; k++) if (!Number.isFinite(amount[k])) return false;
   return true;
 }
 
@@ -1581,8 +1583,8 @@ export const coldCharge = (held) => ({ code: 'cold.sealed', terminals: held, mes
 const FROZEN_RT = 10;
 function frozenReactions(model, state) {
   const L = model.layout, D = model.facts, ns = D.stretches.lists.length, Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
-  const ws = workspace(model), acc = new Float64Array(2);
-  evaluate(model, state.u, state.uLo, Vhat, ws);
+  // (the state's evaluation, as the solve that made it left it: assemble.js evaluateState, the same to the bit)
+  const ws = evaluateState(model, state.u, state.uLo, Vhat, workspace(model)), acc = new Float64Array(2);
   const sum = new Float64Array(ns), size = new Float64Array(ns);
   for (const { channel: c, col } of D.columns) {
     const r = rateOf(c, state.u, ws) * c.scale;
