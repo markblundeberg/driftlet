@@ -288,9 +288,12 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   function input(a, where, invariant = true, electrical = invariant) {
     const acc = { terms: new Map(), constant: 0, drive: new Map(), refs: new Map() };
     expand(a, 1, acc, where, 0);
-    const entries = [...acc.terms].filter(([, w]) => w !== 0);
-    const f = form(entries.map(([k]) => slotOf.get(k)), entries.map(([, w]) => w));
-    const drive = [...acc.drive].filter(([, w]) => w !== 0).map(([t, w]) => [terminalIndex.get(t), w]);
+    // (its nonzero terms, in the order they were met, into the form's own arrays: form() on lists, as before)
+    const slots = [], weights = [];
+    for (const [k, w] of acc.terms) if (w !== 0) { slots.push(slotOf.get(k)); weights.push(w); }
+    const f = form(slots, weights);
+    const drive = [];
+    for (const [t, w] of acc.drive) if (w !== 0) drive.push([terminalIndex.get(t), w]);
     // Electrical gauge covariance: under φ̂ + s, η_i + z_i·s, V̂_t + s every input is unchanged.
     let shift = 0, size = 0;
     for (let j = 0; j < f.slots.length; j++) { shift += f.weights[j] * gauge[f.slots[j]]; size += Math.abs(f.weights[j] * gauge[f.slots[j]]); }
@@ -422,14 +425,16 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
         stoichiometry.push(net);
       }
       const solved = ends.filter(([r]) => r < n), back = ends.filter(([r]) => r >= n);
+      const rows = new Int32Array(solved.length), nus = new Float64Array(solved.length), stoich = new Float64Array(solved.length);
+      for (let q = 0; q < solved.length; q++) { rows[q] = solved[q][0]; nus[q] = solved[q][1]; stoich[q] = solved[q][2]; }
       channels.push({
         id: c.id, record: rec.id, carries: c.carries, join, secondLaw: second, bounds, passive: c.carries === 'species' && !c.work, work: c.work ?? null, isotherm: c.isotherm ?? null,
         group: c.group ?? null, cut: c.cut ?? null, fixed: c.fixed ?? null, generation: c.generation === true,
-        rows: Int32Array.from(solved, ([r]) => r), nu: Float64Array.from(solved, ([, v]) => v),
+        rows, nu: nus,
         readback: back.map(([r, v, v0]) => ({ h: r - n, nu: v, stoich: v0 })), ends: ends.map(([r, v, v0]) => ({ row: r, nu: v, stoich: v0 })),
         // (its declared stoichiometry, unscaled and so integer where declared so: facts.js's conserved
         // combinations; nu is it times scale, what it scatters)
-        stoich: Float64Array.from(solved, ([, , v0]) => v0),
+        stoich,
         slot: rateSlot, A, affinity: aff, scale, support: c.support ?? [], ...(compiled ?? { law: null }), index: channels.length,
       });
     }
@@ -599,9 +604,11 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
     if (checkGauge && integer && nSpecies > 0) {
       const free = leftNullSpace(S.length && S[0].length ? S : S.map(() => [0])); // λ ⊥ every reaction
       for (const { chemWeight, where } of compiledInputs) {
+        // (its weights in arrays, once, in the map's order: an entry pair per weight per λ was garbage)
+        const ii = Int32Array.from(chemWeight.keys()), ww = Float64Array.from(chemWeight.values());
         for (const lambda of free) {
           let moved = 0, size = 0;
-          for (const [i, w] of chemWeight) { moved += lambda[i] * w; size += Math.abs(lambda[i] * w); }
+          for (let q = 0; q < ii.length; q++) { const i = ii[q], w = ww[q]; moved += lambda[i] * w; size += Math.abs(lambda[i] * w); }
           // (its message built only where it fails: built at every input and λ, a fifth of a compile)
           if (!(Math.abs(moved) <= 1e-12 * size)) need(false, () => `${where}: not invariant under a reference shift (species weights ${[...chemWeight].map(([i, w]) => `${i}: ${w}`).join(', ')}): an input reading a level without its μ° (name it in refs)`);
         }
@@ -635,10 +642,24 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   const fJ = [J, srcJ, multJ], fJV = [JV, srcJV, multJV], fJr = [Jr, srcJr, multJr], fJrV = [JrV, srcJrV, multJrV];
   const fM = [M, srcM, multM], fMV = [MV, srcMV, multMV], fMr = [Mr, srcMr], fMrV = [MrV, srcMrV], fMq = [Mq, srcMq, multMq], fMqV = [MqV, srcMqV, multMqV];
   // a scatter over extended rows, split into the solved part and the readback part
-  const split = (pairs) => {
-    const a = pairs.filter(([r]) => r < n), b = pairs.filter(([r]) => r >= n);
-    return [a.length ? form(a.map(([r]) => r), a.map(([, w]) => w)) : null, b.length ? form(b.map(([r]) => r - n), b.map(([, w]) => w)) : null];
+  // (each part's typed arrays filled directly and checked as form() checks a list, the same form: its
+  // filters, maps and copies were a fifth of layout's own time, 2.0/speed-c)
+  const part = (pairs, back) => {
+    let m = 0;
+    for (const [r] of pairs) if ((r >= n) === back) m++;
+    if (!m) return null;
+    const slots = new Int32Array(m), weights = new Float64Array(m);
+    let j = 0;
+    for (const [r, w] of pairs) {
+      if ((r >= n) !== back) continue;
+      const k = back ? r - n : r;
+      if (!Number.isInteger(k) || k < 0 || k > 0x7fffffff) throw new RangeError('form: invalid slot');
+      slots[j] = k; weights[j++] = w;
+    }
+    for (let q = 0; q < m; q++) if (!Number.isFinite(weights[q])) throw new RangeError('form: invalid weight');
+    return { slots, weights };
   };
+  const split = (pairs) => [part(pairs, false), part(pairs, true)];
   const emit = (pairs, x, src, mult) => {
     const [a, b] = split(pairs);
     if (a) put(fJ, fJV, a, x, src, mult);
@@ -746,7 +767,16 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   // each stencil's weight on the potentials (φ̂, η), the RT-unit columns: a row's sensitivity
   // rowJ (assemble.js) is in its own units per RT, so a flux slot's coefficient 1 isn't in it
   const isPotential = (s) => kind[s] === 'phi' || kind[s] === 'level' || kind[s] === 'V';
-  const potentialWeight = (list) => Float64Array.from(list, (j) => j.form.weights.reduce((t, w, k) => t + (isPotential(j.form.slots[k]) ? Math.abs(w) : 0), 0));
+  const potentialWeight = (list) => {
+    const out = new Float64Array(list.length);
+    for (let q = 0; q < list.length; q++) {
+      const { slots, weights } = list[q].form;
+      let t = 0;
+      for (let k = 0; k < weights.length; k++) t = t + (isPotential(slots[k]) ? Math.abs(weights[k]) : 0);
+      out[q] = t;
+    }
+    return out;
+  };
 
   // a terminal's voltage that a stencil reads, or that writes, beyond its block's neighbours (a law
   // reading the applied voltage at every node): compiled again as a global unknown, the operator's
