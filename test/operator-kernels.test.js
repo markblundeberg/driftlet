@@ -112,6 +112,9 @@ test('compileOperator checks a form read in place as it checked its copy, and bu
   const ops = [typed, lists].map((make) => compileOperator({ sizes: [2, 2], J: J.map(([fs, fw, ss, sw]) => ({ form: make(fs, fw), scatter: make(ss, sw) })) }));
   const coefJ = Float64Array.from([2, -0.5, 3e5, 7]), x = Float64Array.from([1, -2, 3.5, 4e-3]), y = ops.map(() => new Float64Array(4));
   ops.forEach((plan, k) => plan.bind({ J: coefJ, M: new Float64Array(0), a: 1, b: 0 }).apply(x, y[k]));
-  assert.ok(y[0].some((v) => v !== 0));
+  // (and it is the operator the stencils describe: Σ_t scatter · c_t · (form · x), each row summed here)
+  const want = new Float64Array(4);
+  J.forEach(([fs, fw, ss, sw], t) => { const f = fs.reduce((a, s, q) => a + fw[q] * x[s], 0); ss.forEach((r, q) => { want[r] += sw[q] * coefJ[t] * f; }); });
+  want.forEach((w, k) => assert.ok(Math.abs(y[0][k] - w) <= 1e-12 * Math.abs(w), `row ${k}: ${y[0][k]} against the stencils' ${w}`));
   y[0].forEach((v, k) => assert.ok(Object.is(v, y[1][k]), `row ${k}: ${v} against ${y[1][k]}`));
 });
