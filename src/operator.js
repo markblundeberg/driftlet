@@ -166,6 +166,10 @@ function contractReal(P, t0, t1, coef, transposed, v, vLo, hi, lo, scale, spread
   const inStart = transposed ? P.sStart : P.fStart, inSlot = transposed ? P.sSlot : P.fSlot;
   const inW = transposed ? P.sW : P.fW, outStart = transposed ? P.fStart : P.sStart;
   const outSlot = transposed ? P.fSlot : P.sSlot, outW = transposed ? P.fW : P.sW;
+  // (the loop-invariant cases each in a loop of its own, the same operations in the same order:
+  // a measure's apply, with its low word, was 13% of a warm diode sweep)
+  if (scale !== null && vLo !== null) return contractMeasured(t0, t1, coef, inStart, inSlot, inW, outStart, outSlot, outW, v, vLo, hi, lo, scale, spread);
+  if (scale === null && vLo === null) return contractPlain(t0, t1, coef, inStart, inSlot, inW, outStart, outSlot, outW, v, hi, lo);
   const measure = scale !== null;
   for (let t = t0; t < t1; t++) {
     const c = coef[t];
@@ -199,6 +203,63 @@ function contractReal(P, t0, t1, coef, transposed, v, vLo, hi, lo, scale, spread
     }
   }
 }
+// contractReal measuring, with a low word
+function contractMeasured(t0, t1, coef, inStart, inSlot, inW, outStart, outSlot, outW, v, vLo, hi, lo, scale, spread) {
+  for (let t = t0; t < t1; t++) {
+    const c = coef[t];
+    if (c === 0) continue;
+    let h = 0, l = 0, g = 0;
+    for (let j = inStart[t], end = inStart[t + 1]; j < end; j++) {
+      const w = inW[j], k = inSlot[j], u = v[k], p = w * u, s = h + p, z = s - h;
+      l += (h - (s - z)) + (p - z);
+      if (w !== 1 && w !== -1) l += productError(w, u, p);
+      l += w * vLo[k];
+      g += Math.abs(p);
+      h = s;
+    }
+    const vh = c * h;
+    let vl = c * l;
+    if (c !== 1 && c !== -1) vl += productError(c, h, vh);
+    const size = Math.abs(vh), gross = Math.abs(c) * g;
+    for (let j = outStart[t], end = outStart[t + 1]; j < end; j++) {
+      const r = outSlot[j], w = outW[j], a = hi[r], q = w * vh, s = a + q, z = s - a;
+      let e = (a - (s - z)) + (q - z) + w * vl;
+      if (w !== 1 && w !== -1) e += productError(w, vh, q);
+      lo[r] += e;
+      hi[r] = s;
+      const aw = Math.abs(w);
+      scale[r] += aw * size;
+      spread[r] += aw * gross;
+    }
+  }
+}
+// contractReal neither measuring nor with a low word
+function contractPlain(t0, t1, coef, inStart, inSlot, inW, outStart, outSlot, outW, v, hi, lo) {
+  for (let t = t0; t < t1; t++) {
+    const c = coef[t];
+    if (c === 0) continue;
+    let h = 0, l = 0;
+    for (let j = inStart[t], end = inStart[t + 1]; j < end; j++) {
+      const w = inW[j], k = inSlot[j], u = v[k], p = w * u, s = h + p, z = s - h;
+      l += (h - (s - z)) + (p - z);
+      if (w !== 1 && w !== -1) l += productError(w, u, p);
+      h = s;
+    }
+    const vh = c * h;
+    let vl = c * l;
+    if (c !== 1 && c !== -1) vl += productError(c, h, vh);
+    for (let j = outStart[t], end = outStart[t + 1]; j < end; j++) {
+      const r = outSlot[j], w = outW[j], a = hi[r], q = w * vh, s = a + q, z = s - a;
+      let e = (a - (s - z)) + (q - z) + w * vl;
+      if (w !== 1 && w !== -1) e += productError(w, vh, q);
+      lo[r] += e;
+      hi[r] = s;
+    }
+  }
+}
+
+// (the kernel, for tests: test/operator-kernels.test.js holds its specialised loops to the general one)
+export const contractKernel = contractReal;
 
 // The same with complex coefficients (conjugated for H) and v = vr + i·vi (vi may be null).
 function contractComplex(P, t0, t1, cre, cim, transposed, conj, vr, vi, vrLo, viLo, hr, hm, lr, lm, scale, spread) {
