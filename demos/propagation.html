@@ -98,9 +98,10 @@
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { hodgkinHuxley, square, traces, speciesRole } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { levelChart, themeColor } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common.js';
+import { showCode, fromQuery, pauser, fitted, sliceNotation, offThread } from './common.js';
 
 const mV = 1e-3, z = { 'Na+': 1, 'K+': 1, 'Cl-': -1, 'A-': -1 };
 const L = 0.06, H = 2e-4, SETTLE = 30e-3, WINDOW = 12e-3, SITES = [0.01, 0.03, 0.05];
@@ -175,11 +176,15 @@ function noAnswer(e) {
   console.error(e);
 }
 let dev, state, rec, speed = NaN, stopped = false;
-function start() {
+// The axon solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive: its settling to rest, each frame of the run, and each edit
+// with its carry. (offThread is false in a screenshot, on virtual time, which no Worker's answer
+// reaches: there it solves here.)
+async function start() {
   const p = showControls();
-  dev = compile(axon(p));
+  dev = await (offThread ? compileInWorker : compile)(axon(p));
   document.getElementById('slice').textContent = `${sliceNotation(axon(p), { axon: 'axoplasm', closed: 'sealed' })}, its membrane all along it, to the sea water`;
-  state = settle(dev);
+  state = await settle(dev);
   if (!state.ok) throw new Error(state.reason);
   // (ups: when the spikes crossed −30 mV going up at each site; last: the record before this call's)
   rec = { t: [], V: SITES.map(() => []), ups: SITES.map(() => []), last: null };
@@ -295,20 +300,24 @@ function draw() {
 }
 
 // Played back at a pace, on and on; each frame advances in a time budget.
-let last, looping = false;
+// Each frame advances in a time budget, in the Worker, and draws when it's back (frames that come
+// meanwhile wait).
+let last, looping = false, stepping = null;
 function frame(now = performance.now()) {
-  try {
-    if (edited) applyEdit();
-    if (stopped) return void (looping = false);
-    const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
-    last = now;
-    const t = state.time, perSecond = +els.pace.value;
-    keep(run(dev, state, perSecond > 0 ? t + wall * perSecond : t + 0.05, params(), 12));
-    draw();
-  } catch (e) {
-    noAnswer(e);
-    stopped = true;
-  }
+  stepping ??= (async () => {
+    try {
+      if (edited) await applyEdit();
+      if (stopped) return;
+      const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
+      last = now;
+      const t = state.time, perSecond = +els.pace.value;
+      keep(await run(dev, state, perSecond > 0 ? t + wall * perSecond : t + 0.05, params(), 12));
+      draw();
+    } catch (e) {
+      noAnswer(e);
+      stopped = true;
+    }
+  })().finally(() => (stepping = null));
   if (!stopped && !pause.paused) requestAnimationFrame(frame);
   else looping = false;
 }
@@ -319,32 +328,34 @@ const pause = pauser(document.getElementById('controls'), () => {
   requestAnimationFrame(frame);
 });
 
-try {
-  start();
-  // ?t=… ms: straight there, and held (for screenshots).
-  const jump = +new URLSearchParams(location.search).get('t') / 1000 || 0;
-  if (jump > 0) keep(run(dev, state, SETTLE + jump, params()));
-  draw();
-  // (held there, for a screenshot; otherwise on)
-  if (!jump) {
-    looping = true;
-    requestAnimationFrame(frame);
+(async () => {
+  try {
+    await start();
+    // ?t=… ms: straight there, and held (for screenshots).
+    const jump = +new URLSearchParams(location.search).get('t') / 1000 || 0;
+    if (jump > 0) keep(await run(dev, state, SETTLE + jump, params()));
+    draw();
+    // (held there, for a screenshot; otherwise on)
+    if (!jump) {
+      looping = true;
+      requestAnimationFrame(frame);
+    }
+  } catch (e) {
+    noAnswer(e);
+    stopped = true;
   }
-} catch (e) {
-  noAnswer(e);
-  stopped = true;
-}
+})();
 
 // The stimulus is a control of each frame's call; the axon itself is new hardware, an edit of the
 // device, the state carried over to it: once a frame however many input events a drag makes
-// (an edit and a carry take some 150 ms here), or at once when the animation is paused.
+// (an edit and a carry take some 150 ms, in the Worker), or at once when the animation is paused.
 let edited = false;
-function applyEdit() {
+async function applyEdit() {
   edited = false;
   try {
-    const p = params();
-    dev = dev.edit({ T: p.T, 'ports/membrane': membrane(p), 'ports/stim': pipette(p) });
-    state = dev.carry(state);
+    const p = params(), old = dev, next = await dev.edit({ T: p.T, 'ports/membrane': membrane(p), 'ports/stim': pipette(p) });
+    [dev, state] = [next, await next.carry(state)];
+    old.release?.();
   } catch (e) {
     noAnswer(e);
     stopped = true;
@@ -355,7 +366,7 @@ for (const id of ['radius', 'temp', 'na']) {
   els[id].addEventListener('input', () => {
     showControls();
     edited = true;
-    if (!looping) applyEdit();
+    if (!looping) (stepping ?? Promise.resolve()).then(() => edited && applyEdit());
   });
 }
 showCode();
