@@ -27,10 +27,14 @@ script.
 From a CDN, pin the version you tested against:
 
 ```js nocheck
-import { compile, units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/index.js';
-import { ohmic, bath, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/kit.js';
-import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/plot.js';
+import { compile, units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.1.0/dist/index.js';
+import { ohmic, bath, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.1.0/dist/kit.js';
+import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.1.0/dist/plot.js';
 ```
+
+`dist/` is a bundle the entries share; `src/` in its place loads the same code unbundled, module by
+module. Take every entry from one of them, and not from jsDelivr's `+esm`, which bundles each entry
+alone: one copy's result is refused by another copy's helpers.
 
 This guide is driftlet 2's: a 1.x URL loads another API, with no `compile`. From npm:
 `driftlet`, `driftlet/kit`, `driftlet/plot`, `driftlet/worker`. Every export is listed at the end.
@@ -54,9 +58,9 @@ fixed `range` keeps its axis still.
 <span id="readout"></span>
 <div id="figure"></div>
 <script type="module">
-import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/index.js';
-import { ohmic, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/kit.js';
-import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/plot.js';
+import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.1.0/dist/index.js';
+import { ohmic, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.1.0/dist/kit.js';
+import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.1.0/dist/plot.js';
 
 const def = {
   T: 300,

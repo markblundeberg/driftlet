@@ -3,8 +3,12 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
-## Unreleased
+## 2.1.0 (2026-12-10)
 
+- **The CDN pins load a bundle**: `driftlet@2.1.0/dist/index.js` (and `kit.js`, `plot.js`,
+  `worker.js`) share one bundle, a few files where `src/` is about ninety; `src/` still works, the
+  same code unbundled. Take every entry from one place (not jsDelivr's `+esm`, which bundles each
+  entry alone). The README, llms.txt and the starter pages pin `dist/`.
 - **Aqueous standard potentials follow temperature** from 0 to 50 °C, including Ag/AgCl references.
   This changes off-25 °C equilibrium and electrode voltages. Use `waterMu0(T)` and
   `agAgCl(T).fixed` for fixed participants. Kit aqueous data carry `mu0T: T`, so the
