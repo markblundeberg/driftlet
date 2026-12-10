@@ -315,8 +315,9 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   `r.V[name]` (the species voltage μ̄/(zF): a quasi-Fermi level for e⁻ and h⁺), `r.Vstd[name]` (the
   standard level: a band edge; in volts E_c's line is the lower one, since E = −V) and
   `r.flux[name]`. `NaN` marks a value that doesn't exist (a species absent from a material, φ in a
-  metal). A face's two sides are two nodes at one x: don't difference across it (the field is
-  −dφ/dx within one material). `r.species` is `[{ name, z }]`; `r.amounts` what's conserved.
+  metal): an electrode's surface concentration is the first finite node past the metal. A face's
+  two sides are two nodes at one x: don't difference across it (the field is −dφ/dx within one
+  material). `r.species` is `[{ name, z }]`; `r.amounts` what's conserved.
 - **A state** is `r.state`, a plain value (`status`, `time`, `controls`): keep it, pass it as
   `from`, post it to a Worker. It belongs to its device: `dev.edit(patch)` (new hardware,
   `'/'`-paths by name: `{ 'regions/n/length': 2e-6 }`, `{ 'light/sun/flux': 0 }`) and
@@ -349,7 +350,11 @@ node by node: a state it didn't simulate reaching (a packet already injected, a 
   `ok: true`, `done: false`, the state and trace so far, warning `advance.budget`. Continue with
   the same call, its drive named again (`advance({ from: r, to, V: { left: wave }, budgetMs })`; a
   waveform left out is held where the frame stopped), and the same `record.times` every frame. A
-  cold `solve()` can't be cut by a budget: start the animation from a solved state.
+  budget bounds a frame's work, not its pace: to play at a watchable speed, set each frame's `to`
+  from the wall clock (`to: t0 + speed · elapsed`), or a fast machine runs the whole sweep in a
+  second. A cold `solve()` can't be cut by a budget: start the animation from a solved state.
+  Under the promise, each record time is a step that lands on it, so a fine record grid sets the
+  work: record coarsely, or animate with `promise: false`.
 - **The clock is the state's.** A waveform's `t` are absolute, so a second `advance` handed the
   same `pulse` finds it in the past (warning `advance.past-waveform`): `shift(wave, r)` starts it at
   a result's time; `retime(r, 0)` moves a state's clock near zero.
