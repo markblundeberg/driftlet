@@ -2,7 +2,7 @@
 // test/docs-tooling.test.js):
 //
 // - a ```js block (or ```js figure=NAME) runs as a module, its imports of 'driftlet', 'driftlet/kit'
-//   … and of the CDN copy pointed at src/. Other fences are skipped: ```js nocheck (sketches,
+//   … and of the CDN copy (src/ or dist/) pointed at src/. Other fences are skipped: ```js nocheck (sketches,
 //   fragments), and docs/migration.md's ```js 1.x and ```js 2.0, which test/api-migration.test.js
 //   runs against their own versions.
 // - a logging line's comment that starts `// =>` is a claim about what it prints: the items listed
@@ -20,11 +20,11 @@ import { root } from '../tools/repo.js';
 
 export const entry = (name) => pathToFileURL(join(root, `src/${name}.js`)).href;
 
-/** A page's code with its imports of the package, or of its CDN copy, pointed at src/. */
+/** A page's code with its imports of the package, or of its CDN copy (src/ or the bundle, dist/), pointed at src/. */
 export const local = (code) =>
   code
     .replaceAll(/from 'driftlet(?:\/(\w+))?'/g, (_, sub) => `from '${entry(sub ?? 'index')}'`)
-    .replaceAll(/'https:\/\/cdn\.jsdelivr\.net\/npm\/driftlet@[^/]+\/src\/(\w+)\.js'/g, (_, name) => `'${entry(name)}'`);
+    .replaceAll(/'https:\/\/cdn\.jsdelivr\.net\/npm\/driftlet@[^/]+\/(?:src|dist)\/(\w+)\.js'/g, (_, name) => `'${entry(name)}'`);
 
 let runs = 0;
 // (a module's text is its identity: without the count, the same block run twice would run once)
@@ -181,5 +181,5 @@ export function sameDrawing(a, b, tol = 0.011) {
 export const listingOf = (page) =>
   /<pre class="recipe" id="recipe"><code>([\s\S]*?)<\/code><\/pre>/.exec(page)?.[1].replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 
-/** A listing's CDN imports as a demo page in the repo imports them: '../src/NAME.js'. */
-export const toRepo = (code) => code.replaceAll(/'https:\/\/cdn\.jsdelivr\.net\/npm\/driftlet@[^/]+\/src\/(\w+)\.js'/g, `'../src/$1.js'`);
+/** A listing's CDN imports (src/ or dist/) as a demo page in the repo imports them: '../src/NAME.js'. */
+export const toRepo = (code) => code.replaceAll(/'https:\/\/cdn\.jsdelivr\.net\/npm\/driftlet@[^/]+\/(?:src|dist)\/(\w+)\.js'/g, `'../src/$1.js'`);

@@ -66,9 +66,9 @@ test("a page's blocks are the plain js ones (1.x, 2.0 and nocheck fences skipped
   assert.deepEqual(figuresOf('docs/x.md', doc).map(({ name }) => name), ['fixture-salt']);
 });
 
-test("imports of 'driftlet', its subpaths and its CDN copy point at src/", () => {
-  const code = "import { a } from 'driftlet';\nimport { b } from 'driftlet/kit';\nimport { c } from 'https://cdn.jsdelivr.net/npm/driftlet@9.9.9/src/plot.js';";
-  assert.equal(local(code), `import { a } from '${entry('index')}';\nimport { b } from '${entry('kit')}';\nimport { c } from '${entry('plot')}';`);
+test("imports of 'driftlet', its subpaths and its CDN copy (src/ or the bundle) point at src/", () => {
+  const code = "import { a } from 'driftlet';\nimport { b } from 'driftlet/kit';\nimport { c } from 'https://cdn.jsdelivr.net/npm/driftlet@9.9.9/src/plot.js';\nimport { d } from 'https://cdn.jsdelivr.net/npm/driftlet@9.9.9/dist/worker.js';";
+  assert.equal(local(code), `import { a } from '${entry('index')}';\nimport { b } from '${entry('kit')}';\nimport { c } from '${entry('plot')}';\nimport { d } from '${entry('worker')}';`);
 });
 
 test('an example runs on 2.0 and its claims hold; a wrong claim, a non-finite number or a claim on a silent line fails, naming it', async () => {
