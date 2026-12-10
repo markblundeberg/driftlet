@@ -19,6 +19,9 @@ major version.
   white ink on light paper in GitHub's dark mode). `npm run smoke` checks all three.
 - **A result from another copy of driftlet** (two bundles on a page, or a bundle beside `/src/`) is
   refused as that, naming the fix, where it was refused as a copy the user had made.
+- **A refusal names the path the definition wrote** in two cases where it didn't: a bad graded species'
+  table read `regions[0].grade.e-.D`, without `.species`, and a light source or port whose name holds
+  `$&` or `$1` came out garbled (`light.light[0].rate`).
 - **An open-circuit transient no longer hangs**: an electrode cell edited to a new bath and advanced
   100 µs at `I: 0` ran for minutes and refused ("step budget exhausted", steps of 0.6 ns), chasing an
   error estimate on the bath's current, which is zero by Kirchhoff. Where every terminal but one holds

@@ -657,7 +657,7 @@ export function translate(input) {
   const def = mergeLibrary(input);
   const { version, ...out } = def;
   need(Array.isArray(def.regions) && def.regions.length > 0, 'regions must be a non-empty array, left to right: [{ name, material, length }, …]');
-  const names = new Set();
+  const names = new Set(), graded = [];
   out.regions = def.regions.map((r, k) => {
     const path = `regions[${k}]`;
     need(isObj(r), `${path} must be an object, { name, material, length, … }`);
@@ -686,6 +686,7 @@ export function translate(input) {
       need(!stray.length, `${path}.grade.${stray[0]}: grade's species moved under grade.species in 2.0 (grade: { species: { '${stray[0]}': { mu0, cRef, D } }, epsr })`);
       need(grade.species === undefined || isObj(grade.species), `${path}.grade.species must map species names to { mu0, cRef, D }`);
       rest.grade = { ...(grade.species ?? {}), ...(grade.epsr !== undefined && { epsr: grade.epsr }) };
+      for (const name of Object.keys(grade.species ?? {})) graded.push({ at: `${path}.grade.${name}`, as: `${path}.grade.species.${name}` });
     }
     return rest;
   });
@@ -750,7 +751,7 @@ export function translate(input) {
       return { name, ...l };
     });
   }
-  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), inner: innerNames, warnings: profileWarnings(def) };
+  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), inner: [...graded, ...innerNames], warnings: profileWarnings(def) };
 }
 
 // the paths whose capacitance src reads as phi.C and zeroCharge (for respell)
@@ -763,16 +764,18 @@ function capacitorPaths(def) {
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// (a path's segment ends where a name can't go on: 'grade.Li' isn't the start of 'grade.Li+')
+const END = '(?![\\w+-])';
 // src's spelling and call hints in a message, in the public API's
 export function respell(text, meta) {
   if (typeof text !== 'string') return text;
   let out = text;
   if (meta) {
-    meta.ports.forEach((name, k) => { out = out.replace(new RegExp(`\\bports\\[${k}\\]`, 'g'), `ports.${name}`); });
-    meta.light.forEach((name, k) => { out = out.replace(new RegExp(`\\blight\\[${k}\\]`, 'g'), `light.${name}`); });
-    for (const { at, as } of meta.inner ?? []) out = out.replace(new RegExp(`${escape(at)}\\b`, 'g'), as);
+    meta.ports.forEach((name, k) => { out = out.replace(new RegExp(`\\bports\\[${k}\\]`, 'g'), () => `ports.${name}`); });
+    meta.light.forEach((name, k) => { out = out.replace(new RegExp(`\\blight\\[${k}\\]`, 'g'), () => `light.${name}`); });
+    for (const { at, as } of meta.inner ?? []) out = out.replace(new RegExp(`${escape(at)}${END}`, 'g'), () => as);
     for (const p of meta.capacitors) {
-      out = out.replace(new RegExp(`${escape(p)}\\.phi\\.C\\b`, 'g'), `${p}.capacitance.C`).replace(new RegExp(`${escape(p)}\\.zeroCharge\\b`, 'g'), `${p}.capacitance.zeroCharge`);
+      out = out.replace(new RegExp(`${escape(p)}\\.phi\\.C\\b`, 'g'), () => `${p}.capacitance.C`).replace(new RegExp(`${escape(p)}\\.zeroCharge\\b`, 'g'), () => `${p}.capacitance.zeroCharge`);
     }
   }
   return out
