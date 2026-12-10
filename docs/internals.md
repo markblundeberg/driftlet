@@ -1834,7 +1834,7 @@ The translation: `T` required; `library` pieces merged by name; regions named (n
 capacitive φ law; `'uncharged'` as src's `'neutral'`; ports and light keyed by name, a port's
 `window` in device x; a contact's `bath: { c, reference }` as src's links, each species' offset from
 its level μ° + RT·(ln(c/c_ref) + ex(c)) against the reference's (a species, a kit electrode `{ ion, offset }`
-such as AgAgCl's 1.13788 V, or `'phi'`, allowed only where every bath, the contacts' and the
+such as AgAgCl's offset at the device's T from 0 to 50 °C, or `'phi'`, allowed only where every bath, the contacts' and the
 ports', is read so in one ideal material). The excess comes from the bath material's compiled
 statistics at its composition. A contact bath is neutral to 1e-9 with the end's fixed charge, or
 neutral alone when it names its own material. A port's `bath: { c, reference, offset? }` likewise needs its reference,

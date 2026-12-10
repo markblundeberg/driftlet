@@ -171,8 +171,8 @@ Errors say what to give. Beyond those:
   Check the rest potential against E°, as the stirred-solution template does.
 - **Temperature.** The library's data are for 25 °C (its semiconductors for 300 K: give `T: 300`).
   At another T, `semiconductor('Si', { T })` moves the gap, N_c, N_v and the mobilities;
-  `aqueous(names, { T })` moves D (H⁺'s and OH⁻'s are yours to give) and ε, and keeps 25 °C's μ°
-  (warned where a reaction reads them). A live change of T is one edit:
+  `aqueous(names, { T })` moves D (H⁺'s and OH⁻'s are yours to give), ε and μ° over 0–50 °C.
+  Use `waterMu0(T)` for liquid water in `fixed`. A live change of T is one edit:
   `dev.edit({ T: 350, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si })`.
 - **A steady solve of a closed cell where every ion can cross** is complete mixing. To watch a
   junction or a salt bridge form, `advance()` from the unmixed `c0` (cold), a species one solution
@@ -259,7 +259,7 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   equilibrium with a metal. `bath(c, { reference, V | I | R, offset, sealed, material })` holds a
   composition, read through a named `reference`: a species of the bath (`'Cl-'`: that ion's own
   level, which cancels between two alike), a kit electrode (`AgAgCl`, `SHE`: that wire dipped in
-  the bath), or `'phi'` (an ideal salt bridge, the membrane-potential convention, exact only between
+  the bath at the device's T), or `'phi'` (an ideal salt bridge, the membrane-potential convention, exact only between
   ideal solutions of one material). Every species that moves in the end region is in `c` (a trace,
   1e-6 or so, for one the bath holds none of) or in `sealed`. A plain object works too (`terminal`,
   and each species' link and `offset`): docs/templates.md works a Schottky barrier's.
@@ -275,7 +275,7 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
 - **Reactions** are equations: `{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }`, a coefficient written
   with its space (`2 e-`). A participant that isn't a species (solid silver, water, ATP) is fixed by
   its μ: `fixed: { 'Ag(s)': 0 }`; `half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 })` writes one, and two
-  solids are fine (`{ ...half(AgAgCl.equation, AgAgCl.fixed), k0 }` is the Ag/AgCl couple at a
+  solids are fine (`{ ...half(AgAgCl.equation, agAgCl(T).fixed), k0 }` is the Ag/AgCl couple at a
   face). A bulk reaction's forward rate is `kf · Π c_reactants` (mol/(m³·s)); the backward one
   follows from the μ°.
 - **Recombination and light.** `{ equation: 'e- + h+ = 0', kf: { Si: k } }` gives a minority
@@ -581,9 +581,9 @@ More in docs/templates.md, one line each here:
   `ResultError`, and `FARADAY`, `GAS_CONSTANT`, `EPS0`, `BOLTZMANN`, `ELEMENTARY_CHARGE`, `AVOGADRO`
   (V_T = GAS_CONSTANT·T/FARADAY).
 - `driftlet/kit`:
-  - contacts and references: `ohmic`, `bath`, `AgAgCl`, `SHE`;
+  - contacts and references: `ohmic`, `bath`, `AgAgCl`, `agAgCl(T)`, `SHE`;
   - data: `semiconductor`, `aqueous`, `metal`, `trap`, `trapC0`, `tabulate`, `units`, `IONS`,
-    `SEMICONDUCTORS`, `METALS`, `H2O`, `WATER_EPSR`;
+    `SEMICONDUCTORS`, `METALS`, `H2O`, `waterMu0(T)`, `WATER_EPSR`;
   - reactions: `half`, `level`, `polarization` (an Evans diagram);
   - waveforms: `pulse`, `square`, `triangle`, `ramp`, `shift`;
   - channels: `hodgkinHuxley({ T })`, `ghkCurrent(z, inside, outside, V, T)` (A/m² per m/s of

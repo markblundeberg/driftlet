@@ -1337,8 +1337,8 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       return mat.mu0[i] + RT * Math.log(c / mat.cRef[i]); // μ̄ − zFφ outside, J/mol
     };
     // the bath's reference: none or 'phi', the port's V is the outside's φ (a salt bridge's idealisation); a
-    // charged species of the bath, its own electrode, or a kit electrode { ion, offset } (AgAgCl: Cl⁻ 1.13788
-    // V above the wire), the port's V that electrode's reading less the bath's offset. shift = φ_outside − V,
+    // charged species of the bath, its own electrode, or a kit electrode { ion, offset } (AgAgCl at the
+    // device's T), the port's V that electrode's reading less the bath's offset. shift = φ_outside − V,
     // so each linked charged species sits at its level there.
     let shift = 0;
     if (bath && pdef.bath.reference !== undefined && pdef.bath.reference !== 'phi') {

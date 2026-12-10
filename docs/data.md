@@ -35,7 +35,7 @@ console.log(['Li+', 'Na+', 'K+', 'Ag+', 'Cu2+', 'Zn2+'].map((i) => (mu(i) / (ION
 So $`K_w`$ = 1.011e-14 at 25 °C (pK_w 13.995): neutral water holds 1.0055e-4 mol/m³ of each ion,
 which a bath with that reaction should hold too.
 
-The data are 25 °C's. `aqueous(names, { T })`, from 273.15 to 323.15 K (0 to 50 °C), moves two of them:
+The table is at 25 °C. `aqueous(names, { T })` adjusts its data from 273.15 to 323.15 K (0 to 50 °C).
 - each D by Stokes–Einstein, $`D\eta/T`$ held at its 25 °C value. Water's viscosity comes from
   Korson, Drost-Hansen and Millero's fit (J. Phys. Chem. 73, 34, 1969), within 0.1% of IAPWS 2008
   from 0 to 45 °C. Against Boudreau's fits to the measured D (*Diagenetic Models*, 1997, from data
@@ -54,23 +54,38 @@ The data are 25 °C's. `aqueous(names, { T })`, from 273.15 to 323.15 K (0 to 50
 - ε by Malmberg and Maryott's fit, scaled to 78.30 at 25 °C: 74.15 at 37 °C, 87.74 at 0 °C. A
   given `epsr` is kept.
 
-μ° stays 25 °C's: the material carries `T` (its D and ε) and `mu0T: 298.15` (its μ°). A device at
-that `T` takes it, and warns (`definition.mu0T`) where μ° are read: a reaction whose net μ° in the
-material isn't zero (an electrode's couple, water's dissociation), or a face passing a species into
-another material. There, an equilibrium constant is $`K = e^{-\Delta G^\circ_{298}/RT}`$ at the
-device's T, 25 °C's $`\Delta G^\circ`$ read at T (as if $`\Delta S^\circ`$ were 0): neither 25 °C's K nor
-T's. At 37 °C, water's $`K_w`$ comes out 3.5e-14 (25 °C's 1.01e-14 moved by 1/T alone); the real one
-moves by its $`\Delta H^\circ`$, $`K_w`$ ~5× between 6 and 25 °C, and an electrode potential by its
-temperature coefficient. The SHE scale is 25 °C's too: what reads against SHE (a level less φ,
-`level()`, a bath's reference terminal) is off at T by each couple's temperature coefficient, often
-±1 mV per kelvin, though nothing in the device reads it, so nothing warns. Where μ° cancel, nothing
-warns: channels and pumps moving the same ions between compartments of one water. Give the material
-your own μ° for T and set its `mu0T` to T to say so.
+- μ° from standard enthalpies of formation, with a constant formation heat capacity for H₂O(l),
+  OH⁻, Cl⁻ and AgCl(s). For each species, let $`T_0`$ be 298.15 K, $`G_0`$ and $`H_0`$ its standard Gibbs
+  energy and enthalpy of formation there, and $`\Delta_{\mathrm{f}} C_p^\circ`$ its heat capacity of
+  formation on the same scale. The kit integrates $`dG^\circ/dT = -S^\circ`$ at standard pressure.
 
-Without `T`, the piece is 25 °C's throughout (`T: 298.15`), and a device at another temperature
-refuses it (`DefinitionError: materials.water: its data are for 298.15 K and the device is at
-310.15 K …`). To take 25 °C's numbers as your temperature's anyway (having checked that D scaled
-by T/η moves nothing you show), set the material's `T` to the device's: then nothing warns.
+```math
+\mu^\circ(T) = G_0 + \frac{T - T_0}{T_0}(G_0-H_0)
+    + \Delta_{\mathrm{f}} C_p^\circ \left[T-T_0 - T\ln(T/T_0)\right].
+```
+
+The enthalpies and heat capacities come from Wagman et al., with the corrected nitrate enthalpy
+(−207.36 kJ/mol). At 25 °C the calculation returns the tabulated values exactly.
+[Wagman et al.](https://srd.nist.gov/JPCRD/jpcrdS2Vol11.pdf),
+[Maribo-Mogensen, Table 4.4](https://backend.orbit.dtu.dk/ws/portalfiles/portal/101067804/Bj_rn_Maribo_Mogensen_978_87_93054_40_0_web.pdf#page=91).
+
+Water's $`K_w`$ is within 3% of IAPWS over 0–50 °C (about 0.007 pH units for neutral water), and
+Ag/AgCl's standard potential is within 0.25 mV of Bates and Bower's fit with hydrogen at 1 bar.
+H⁺ and H₂(g) have zero formation quantities at every T by convention. The standard hydrogen
+electrode is 0 V on the SHE scale at every T, so $`V-\phi`$ measures how other couples move against
+it. [IAPWS R11-24](https://iapws.org/public/documents/5pjeC/Kw-2024.pdf),
+[Bates and Bower, Eq. 4](https://pmc.ncbi.nlm.nih.gov/articles/PMC4862806/),
+[IUPAC Gold Book](https://goldbook.iupac.org/terms/view/S05917.html).
+
+Use `fixed: { H2O: waterMu0(T) }` for water's μ° in a reaction, or `agAgCl(T).fixed` for the
+Ag/AgCl solids. The kit electrode `AgAgCl` used as a reference reads at the device's temperature
+in this range. Its fields, `IONS` and the number `H2O` give the 25 °C values.
+
+The aqueous material carries both `T` and `mu0T: T`. A device at a different temperature refuses
+the material because of its `T` stamp. Custom data with `mu0T` different from the device's T still
+warn (`definition.mu0T`) where a reaction reads the material's net μ° or a species crosses to a
+different material with a different μ°. Where the μ° cancel, as for channels and pumps transferring
+ions between compartments of the same water, there is no warning.
 
 | Ion | z | D (10⁻⁹ m²/s) | $`\mu^\circ`$ (kJ/mol) |
 |---|---|---|---|

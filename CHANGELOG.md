@@ -5,6 +5,10 @@ major version.
 
 ## Unreleased
 
+- **Aqueous standard potentials follow temperature** from 0 to 50 °C, including Ag/AgCl references.
+  This changes off-25 °C equilibrium and electrode voltages. Use `waterMu0(T)` and
+  `agAgCl(T).fixed` for fixed participants. Kit aqueous data carry `mu0T: T`, so the
+  temperature warning applies to stale custom data.
 - **llms.txt fits one read again** (43 KB, about 19.5k tokens; it had grown to 27k, past an agent's
   25k-token read, which cut its last quarter): the live page comes first, then the rules that keep a
   page right (now with what a solve costs and when to move it to a Worker, a failed `advance`'s
