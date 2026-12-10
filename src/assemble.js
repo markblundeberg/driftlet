@@ -1,4 +1,4 @@
-// One assembler for every channel, store, hold and tie (rule 3 of the facts report). At a trial
+// One assembler for every channel, store, hold and tie. At a trial
 // point (u, uLo) and drive V̂ (terminal voltages over V_T), evaluate(model, u, uLo, Vhat, ws):
 //   - evaluates each channel's rate and each store's amount from their affine inputs (sums kept
 //     compensated, with the low words: a difference of levels keeps its digits; a held level is

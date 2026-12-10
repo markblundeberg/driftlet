@@ -36,10 +36,7 @@ module](#reviewing-one-module)). 1.26.0's source is at the tag `v1.26.0`.
 Two names in the tree are the build's, kept. `test/slice-*.test.js` were the first tests of 2.0's
 tree (the build called it the slice); they test src/ like any other. src's own refusals throw
 `SliceError` (definition.js), `CompileError` or `CarryError`, which the facade turns into the public
-`DefinitionError` at compile and a `CallError` in a call (api.js `calling`), in the public spelling. And some head comments in src
-cite the planning documents 2.0 was built from (the A0 face design, the facts report, the Stage 3
-API draft) or its build stages (Wave 2B, 2C): those documents aren't in the repo, so the comment's
-own text and this page are the reference.
+`DefinitionError` at compile and a `CallError` in a call (api.js `calling`), in the public spelling.
 
 ## Where things live
 

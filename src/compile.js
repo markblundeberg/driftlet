@@ -1,5 +1,5 @@
 // compile(def, options) → Model: a 1.x definition (the slice's subset, definition.js) compiled in
-// the facts report's two phases. First resolve: the definition is normalised and each feature
+// two phases. First resolve: the definition is normalised and each feature
 // instance becomes a record (features.js); options.records(list, spec), where given, returns the
 // records to compile in their place (an extension adds its own, a probe's test swaps one); a pinned
 // contact at zeroCharge 'neutral' takes its alignment from those records' stores (alignment.js); and

@@ -1,5 +1,5 @@
 // Derived facts, computed once, centrally, from the compiled records (never from a feature's
-// kind: rule 2 of the facts report). Each fact has a cadence, the thing whose change makes it
+// kind). Each fact has a cadence, the thing whose change makes it
 // stale, and is recomputed at that cadence and no other:
 //   'definition'  with the model (compile): node kinds, stretches, compartments, incidence B,
 //                 the hold ledger, charge boxes, gauge clusters and their anchoring, chains;
