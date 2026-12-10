@@ -1,5 +1,4 @@
-// driftlet 2.0's public API: compile(def) → an immutable device with six verbs (the Stage 3 API
-// draft, ~/.cache/driftlet-claude/2.0/stage3/api-draft.md §2; D1–D12 as decided on 30 Nov 2026).
+// driftlet 2.0's public API: compile(def) → an immutable device with six verbs.
 //
 // CONTRACT
 //
@@ -28,8 +27,8 @@
 //                                                                  (each mode's shapes in the result's readouts: src/mode-shapes.js)
 //   branch({ from, terminal = 'right', to, stability = true, budgetMs?, numerics? })  points (each with its state), events, end, done,
 //                                                                  state (its last point's, so from: br is where it ended)
-//   regrid(grid) → Device (same physics); edit(patch) → Device ('/'-paths by name, D8);
-//   carry(state) → a result whose state is the state on this device (D9), from any device of its
+//   regrid(grid) → Device (same physics); edit(patch) → Device ('/'-paths by name);
+//   carry(state) → a result whose state is the state on this device, from any device of its
 //   lineage (the compile() it came from and every regrid and edit of it or of them, either way: a
 //   parent's, a child's, a sibling's), by src's carry rules (carry.js), which match by name. A state
 //   the device returned keeps that device's model alive, so it carries as long as it is held; no device
@@ -47,7 +46,7 @@
 // failed result passed as from throws a ResultError with its reason; a state of another device
 // throws a CallError naming carry. A terminal the call doesn't name keeps the drive of the state it
 // starts from (cold, the definition's); naming I on a terminal held at V (or R, or V on one held at
-// I) switches its kind for the call, the state carried exactly (D3). impedance, stability and branch
+// I) switches its kind for the call, the state carried exactly. impedance, stability and branch
 // need from: a steady state (a solve's or a branch's), and never solve for you.
 // Terminals: 'left' is the contact at x = 0 (the first region's outer end), 'right' the one at the last
 // region's far end, then each port by its name. A terminal's V is its metal's electrons' level (a bath's:
@@ -114,14 +113,14 @@
 // faceReadouts), ports[name], bulkReactions, light[name] = { rate, total }, amounts (what the device
 // conserves: [{ label, amount, closed }]), electrolytes, mixtures, and the indicators (electrodes['A|B'],
 // resolution, layers, neutralBulk, gridLayers). On a failed result each
-// readout it lacks, and its state, throws a ResultError naming the reason when read (D4); those
+// readout it lacks, and its state, throws a ResultError naming the reason when read; those
 // getters are not enumerable, so a failed result logs, spreads and posts. A partial result keeps
 // what it has (advance its trace to where it stopped, stability its verdict 'undecided' and verified
 // modes, branch its points). 1.x's readouts (r.current, r.converged, r.terminalVoltage, r.contacts,
 // and every other field of a 1.x solution 2.0 names otherwise or lacks: RETIRED_READS) throw their
 // rename, and an advance that recorded nothing throws its trace's. Every message is in the
 // definition's names (names.js) and the public API's spelling (api-definition.js respell).
-// Device (1.x's entry point) is a stub that throws its rename (D1); so are DeviceError and
+// Device (1.x's entry point) is a stub that throws its rename; so are DeviceError and
 // SolverError, made or asked of an error (instanceof).
 import { compile as compile2 } from './compile.js';
 import { solve as solve2, newton as newton2, SOLVE_KEYS } from './steady.js';
@@ -174,10 +173,10 @@ export class ResultError extends Error {
 
 // --- 1.x spellings: each meets its 2.0 form
 const SET = 'set() became three verbs in 2.0: a drive is a control of the call (dev.solve({ from, V: { right: 0.4 } })), a new grid is dev.regrid(grid), a hardware change is dev.edit(patch); a state moves to the new device by newDev.carry(state)';
-// (by verb: a rename is its own verb's, so each names an option that verb takes, its target in to,
-// which test/api-migration.test.js follows on every verb; a key with no rename on a verb meets the
-// nearest of that verb's own options or numerics. One table for five verbs sent impedance's
-// frequencies to stability's shifts and solve's tol to advance's rtol: the facade review's F5)
+// (by verb: a rename is its own verb's, so each names an option that verb takes, its target in to, which
+// test/api-migration.test.js follows on every verb; a key with no rename on a verb meets the nearest of that
+// verb's own options or numerics. One table for every verb would send impedance's frequencies to stability's
+// shifts and solve's tol to advance's rtol)
 const BY_TO = "advance takes by (a duration) or to (a time on the state's clock) in 2.0";
 const STATE = { to: 'from', say: 'a call starts from: from: r or from: r.state in 2.0' };
 export const OPTION_RENAMES = {
@@ -193,7 +192,7 @@ export const OPTION_RENAMES = {
     tol: { to: 'rtol', say: "tol became rtol in 2.0: relative, with global error control (1e-3 by default), not 1.x's absolute thermal units" },
     dtMax: { to: 'maxStep', say: 'dtMax became maxStep in 2.0' }, dt0: { to: 'numerics.initialStep', say: 'dt0 became numerics.initialStep in 2.0' },
     // (1.x's maxSteps paused a run, ok and not done, its state kept; numerics.maxAttempts, its nearest
-    // spelling, is a cap that refuses: 79 of the public oracle's roots met the difference through it)
+    // spelling, is a cap that refuses)
     maxSteps: { to: 'budgetMs', say: "advance has no maxSteps in 2.0: 1.x's paused the run after that many steps (not done, the state kept); 2.0 pauses by a page's frame, budgetMs (ok, done: false, the state reached; go on with advance({ from: r, to, budgetMs })), or by time, by or to. numerics.maxAttempts caps the step attempts and refuses past it (solver internals), no pause" },
     probes: { to: 'record', say: "probes moved into record in 2.0: record: { every: Δt, probes: [{ x, species }, { interface: 'A|B', gate }] }, read at each time the record lands on (r.trace.probes)" },
     tEnd: { to: 'by', say: BY_TO }, t1: { to: 'by', say: BY_TO }, state: STATE,
@@ -218,9 +217,9 @@ const PROFILES_MOVED = "r.profiles[k] became r.points[k].profile in 2.0: impedan
 const STATUS_WORDS = { stepped: "an advance's (a stepped state)", carried: "a carry's (a carried state, not yet solved)", initial: 'an initial state' };
 
 function need(ok, message, E = CallError) { if (!ok) throw new E(message); }
-// src's refusal of what a call asked for (a drive's variant the definition refuses, a control
-// compile's checkControls refuses, a state carry can't map): a CallError in the definition's names
-// and the public spelling (SliceError and RangeError escaped the facade: its review's F9)
+// src's refusal of what a call asked for (a drive's variant the definition refuses, a control compile's
+// checkControls refuses, a state carry can't map): a CallError in the definition's names and the public
+// spelling, never a SliceError or RangeError past the facade
 const SRC2_REFUSALS = new Set(['SliceError', 'CompileError', 'CarryError', 'RangeError']);
 function calling(verb, meta, run) {
   try {
@@ -230,8 +229,8 @@ function calling(verb, meta, run) {
     throw new CallError(`${verb}: ${respell(error.message, meta)}`);
   }
 }
-// advance's accuracy knobs, by value (a wrong one ran: method 'euler' as "unknown time formula", rtol
-// 0 through 1019 rejected steps: the facade review's F9)
+// advance's accuracy knobs, by value (unchecked, a wrong one would run: method 'euler' as "unknown time
+// formula", rtol 0 through a thousand rejected steps)
 function accuracyOf(opts) {
   need(opts.method === undefined || ['bdf2', 'be'].includes(opts.method), `advance: method is 'bdf2' (BDF2, the default) or 'be' (backward Euler), got ${JSON.stringify(opts.method)}`);
   need(opts.rtol === undefined || (typeof opts.rtol === 'number' && opts.rtol > 0 && opts.rtol < 1), `advance: rtol is a relative accuracy between 0 and 1 (1e-3 by default; 1e-4 for a finer trace), got ${JSON.stringify(opts.rtol)}`);
@@ -253,8 +252,8 @@ function checkOptions(verb, opts, known, spec) {
     if (known.includes(k)) continue;
     const renamed = OPTION_RENAMES[verb]?.[k];
     if (renamed) need(false, `${verb}: ${renamed.say}`);
-    // (a 1.x name its numerics took, by options.js's renames; else the nearest of the verb's own
-    // options; failing that, of its numerics, solver internals by name. branch({ tol }) was told "to")
+    // (a 1.x name its numerics took, by options.js's renames, before the nearest of the verb's own options,
+    // which spelling alone picks (tol is no to); failing that, of its numerics, solver internals by name)
     const old = RENAMES[k]?.split(' ')[0].split(':')[0];
     let near = old && known.includes('numerics') && numericsAllowed(verb).includes(old) ? `numerics.${old}` : nearest(k, new Set(known));
     if (!near && known.includes('numerics')) {
@@ -336,13 +335,13 @@ export function knots(w, t0, t1) {
   return out;
 }
 
-// a terminal nothing passes (a contact with no connected charged species and no plate, a port of
-// neutral species): its current is 0 at any drive, so a drive there, or Z read there, answers nothing
-// (the facade review's F2: a diode 'solved' at 0.5 V passing 0)
+// a terminal nothing passes (a contact with no connected charged species and no plate, a port of neutral
+// species): its current is 0 at any drive, so a drive there, or Z read there, answers nothing (a diode would
+// "solve" at 0.5 V passing 0)
 const DEAD = 'nothing passes it: its contact connects no charged species and has no capacitive or pinned plate (a port: it exchanges only neutral species)';
-// the only terminal anything passes, every other sealed: its current is 0 at any drive by charge
-// conservation and its V a gauge, so it holds V = 0 and takes no I, R or V(t) (the facade review's F2:
-// a diode with its right end sealed "solved" at 0.5 V passing 0)
+// the only terminal anything passes, every other sealed: its current is 0 at any drive by charge conservation
+// and its V a gauge, so it holds V = 0 and takes no I, R or V(t) (a diode with its right end sealed would
+// "solve" at 0.5 V passing 0)
 const LONE = "it is the only terminal anything passes (every other is sealed: no connected charged species, no capacitive or pinned plate), so by charge conservation its current is 0 at any drive and its V only moves every level together (a gauge). Give another end a contact that conducts (the kit's ohmic({ V })) or a plate";
 function controlsOf(verb, opts, terminals, { waves = false, dead = [], lone = null } = {}) {
   need(opts.light === undefined, `${verb}: light as a control of the call (light: { sun: flux }) is planned, not built yet: a light's flux is the definition's, dev.edit({ 'light/sun/flux': … })`);
@@ -381,28 +380,28 @@ const brand = (r) => Object.defineProperty(r, BRAND, { value: true });
 export const fromAnotherCopy = (r) => r !== null && typeof r === 'object' && Object.hasOwn(r, BRAND) && !results.has(r);
 /** @param {string} fn @param {any} r */
 export const anotherCopy = (fn, r) => `${fn}: this ${r.kind} result comes from another copy of driftlet loaded beside this one (a bundle beside /src/, two bundles, or two versions), which keeps its own results: load every entry (driftlet, driftlet/kit, driftlet/plot, driftlet/worker) from one place, all from …/src/ or all from …/dist/`;
-// Each result's device, its compiled model and the call that made it ({ verb, from: the state it
-// started from or null, controls: the call's V, I, R }), for the kit's check(r), which solves that
-// device again (the result knows its device: the API draft §4). Internal: not exported from index.js.
+// Each result's device, its compiled model and the call that made it ({ verb, from: the state it started from
+// or null, controls: the call's V, I, R }), for the kit's check(r), which solves that device again (the
+// result knows its device). Internal: not exported from index.js.
 const owners = new WeakMap();
 // (each advance's returned state → the past waveforms said along its chain, advance.past-waveform: once a chain)
 const pastSaid = new WeakMap();
 // (each advance's returned state → the waveforms its call drove that go on past where it stopped (a budget's
 // stop, or a to inside the wave), for advance.waveform-dropped: the next call from it naming none of their
-// terminals holds each at its value there. A frame loop written "continue with advance({ from: r, to,
-// budgetMs })" froze a triangle at 0.513 V for the rest of its sweep, silent: the fable-landing F5)
+// terminals holds each at its value there, so a frame loop written "continue with advance({ from: r, to,
+// budgetMs })" would freeze a triangle sweep, silent)
 const wavesOn = new WeakMap();
 export const ownerOf = (r) => owners.get(r) ?? null;
 // each device's compiled model and translation, for the kit's describe(def) (internal, as ownerOf)
 const internals = new WeakMap();
 export const internalsOf = (dev) => internals.get(dev) ?? null;
-// Each state a device returned → that device's compiled model, for carry: a state keeps its own model
-// alive and no other (a WeakMap's value lives as long as its key). And each model → its lineage, a
-// token shared by a compile() and every device its regrids and edits made, at any depth, in any
-// direction. Nothing holds a list of a lineage's models: a chain dev = dev.edit(…) (live's every slider
-// tick) kept each model it ever compiled, 3.7 MiB apiece for test's diode, when every device held
-// those it came from. (Not WeakRefs to the models: a WeakRef holds its target until the job that made
-// or read it ends, so a synchronous sweep of edits would hold every model until it returned.)
+// Each state a device returned → that device's compiled model, for carry: a state keeps its own model alive
+// and no other (a WeakMap's value lives as long as its key). And each model → its lineage, a token shared by
+// a compile() and every device its regrids and edits made, at any depth, in any direction. Nothing holds a
+// list of a lineage's models: were every device to hold those it came from, a chain dev = dev.edit(…) (a
+// slider's every tick) would keep each model it ever compiled, megabytes apiece. (Not WeakRefs to the models:
+// a WeakRef holds its target until the job that made or read it ends, so a synchronous sweep of edits would
+// hold every model until it returned.)
 const stateOwners = new WeakMap();
 const lineages = new WeakMap();
 // (its arrays too: a copy made by spreading it, { ...r.state, uLo }, shares its u or its uLo, so it
@@ -440,9 +439,9 @@ const RETIRED_READS = {
   converged: 'r.converged became r.ok (and r.reason when it is false)',
   contacts: 'contacts became terminals, into the device: r.terminals.left and r.terminals.right (at the right contact the sign flips from 1.x\'s toward +x)',
   solution: 'solution() is the result itself in 2.0 (r.phi, r.terminals)',
-  // (1.x's solution fields 2.0 has under another name or not at all: each read undefined, silently,
-  // until it threw its form, docs/migration.md's readouts table. D is a feature still to come (2.x):
-  // a readout that lands replaces its getter here, which is configurable for that)
+  // (1.x's solution fields 2.0 has under another name or not at all: each throws its form rather than read
+  // undefined, silently, docs/migration.md's readouts table. D is a feature still to come (2.x): a readout
+  // that lands replaces its getter here, which is configurable for that)
   steady: "r.steady became r.state.status === 'steady' in 2.0 (r.kind names the verb that made the result)",
   iterations: 'r.iterations became r.diagnostics.iterations in 2.0',
   steps: "r.steps became r.diagnostics in 2.0 (advance's accepted and rejected steps: r.diagnostics.accepted, .rejected)",
@@ -489,10 +488,10 @@ function envelope(kind, raw, meta, extra = {}) {
 // has none (null in solution().faceReadouts), throw why on read rather than read null
 const NO_V = (name) => `interfaces['${name}'].V: between two materials, with no gates, the φ step across a face is a Galvani difference (bookkeeping, set by how each material's μ° is anchored), so 2.0 reads no V there; a membrane's (gates, or one material on both sides) is its V. The levels across it are r.mu (or r.V) at its two edge nodes`;
 const NO_DIPOLE = (name) => `interfaces['${name}'].dipole: a metal's face has no dipole: a double layer is aligned by its capacitance's zeroCharge (dev.definition.interfaces['${name}'].capacitance.zeroCharge), and an uncharged face (phi: 'uncharged') by its reactions alone`;
-// 1.x's port readouts 2.0 reads elsewhere (each read undefined, silently, D2's findings 4 and 6): a port
-// is a terminal, its V, current (1.x's total) and stored charge there, and what it supplies; σ, the
-// plate's charge per area at each node, and each reaction's rate per node are not read out. 1.x's
-// current was the total: 2.0's per node is nodeCurrent, so .current throws rather than read an array.
+// 1.x's port readouts 2.0 reads elsewhere (each would read undefined, silently): a port is a terminal, its V,
+// current (1.x's total) and stored charge there, and what it supplies; σ, the plate's charge per area at each
+// node, and each reaction's rate per node are not read out. 1.x's current was the total: 2.0's per node is
+// nodeCurrent, so .current throws rather than read an array.
 const member = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`);
 const PORT_READS = {
   current: (n) => `r.ports${member(n)}.current (1.x: the total it brings into the device, A/m²) became r.terminals${member(n)}.current in 2.0 (a port is a terminal); per node of r.ports${member(n)}.x it is r.ports${member(n)}.nodeCurrent (A/m², a plate's charging not included)`,
@@ -541,11 +540,12 @@ function readoutOf(s, k, portNames = []) {
     }
     return interfaces;
   }
-  // (what the device conserves, labelled: readout.js conservedAmounts, D7; the stretches' own totals stay solution()'s)
+  // (what the device conserves, labelled: readout.js conservedAmounts; the stretches' own totals stay
+  // solution()'s)
   if (k === 'amounts') return s.conserved;
   if (k === 'electrodes') {
-    // (keyed by face name, 'A|B', as interfaces, ports and terminals are, and a mode's electrodes: 4b;
-    // the array's index reads throw the name, as ports' do)
+    // (keyed by face name, 'A|B', as interfaces, ports and terminals are, and a mode's electrodes; the
+    // array's index reads throw the name, as ports' do)
     const electrodes = Object.fromEntries((s.electrodes ?? []).map((e) => [e.name, e]));
     (s.electrodes ?? []).forEach((e, j) => {
       if (!(String(j) in electrodes)) Object.defineProperty(electrodes, j, { get() { throw new ResultError(`r.electrodes[${j}] became r.electrodes[name] in 2.0, by the face's name 'A|B' (here r.electrodes[${JSON.stringify(e.name)}])`); }, enumerable: false });
@@ -554,7 +554,8 @@ function readoutOf(s, k, portNames = []) {
   }
   if (k === 'ports') {
     const ports = Object.fromEntries((s.ports ?? []).map((p) => [p.name, retiredPort(p)]));
-    // (1.x's ports were an array in the definition's order: r.ports[k] read undefined, D2's finding 6)
+    // (1.x's ports were an array in the definition's order: r.ports[k] throws its name rather than read
+    // undefined)
     portNames.forEach((name, j) => {
       if (!(String(j) in ports)) Object.defineProperty(ports, j, { get() { throw new ResultError(`r.ports[${j}] became r.ports[name] in 2.0, by the port's name (here r.ports${member(name)})`); }, enumerable: false });
     });
@@ -751,7 +752,7 @@ export class CompiledDevice {
       state = f.state;
       need(state, `${verb}: from is a ${f.kind} result with no state (${f.kind === 'impedance' || f.kind === 'stability' ? 'it reads the state it was given: pass that' : f.kind === 'branch' ? "it traced none: a point's is r.points[k].state" : 'pass r.state'})`);
     }
-    // (a branch's point: its state, the facade review's F6)
+    // (a branch's point: its state)
     const point = isObj(state) && !(state.u instanceof Float64Array) && isObj(state.state) && state.state.u instanceof Float64Array;
     // (a copy of a result, spread or posted from a Worker, holds its state too: it was called a branch's point)
     const copied = point && typeof state.kind === 'string';
@@ -848,12 +849,11 @@ export class CompiledDevice {
         return out;
       };
       options.breakpoints = [...new Set(waves.flatMap(({ w }) => knots(w, t0, t1)))].sort((a, b) => a - b);
-      // (and t0, under promise: false, where the call starts on a knot from a state with a step history:
-      // the history is of the other side of the corner, and the steps restart there with BE, as at a knot
-      // inside a call, so a chain of frames meets the corner as the straight call does. 40 frames from the
-      // diode's triangle's vertex rejected 24 steps, its BDF2 history across the corner, and 1 so:
-      // 2.0/frame-speed. A promised call keeps its history there: the same change would move its results,
-      // not yet asked)
+      // (and t0, under promise: false, where the call starts on a knot from a state with a step history: the
+      // history is of the other side of the corner, and the steps restart there with BE, as at a knot inside
+      // a call, so a chain of frames meets the corner as the straight call does, rather than rejecting steps
+      // whose BDF2 history spans it. A promised call keeps its history there: the same change would move its
+      // results)
       if (options.promise === false && from?.history?.step !== undefined && waves.some(({ w }) => onKnot(w, t0))) options.breakpoints.unshift(t0);
       // (linear between its knots, each a breakpoint: no step cap to sample it by, advance's linearDrive)
       options.linearDrive = true;
@@ -861,12 +861,11 @@ export class CompiledDevice {
     let raw = clockProblem
       ? { ok: false, reason: clockProblem, diagnostics: { accepted: 0, rejected: 0, lastTime: t0 } }
       : calling('advance', this.#meta, () => advance2(this.#model, from, drive, options));
-    // (a waveform wholly in the call's past holds its last value throughout: a second advance handed
-    // the first one's pulse read 0, silently. The clock is absolute (D12), so it's said, not changed:
-    // the docs-kit port's item 8. Once along a chain of calls: a paced loop hands one wave to every
-    // frame, and each frame after its end warned again, which no data tells from the mistake
-    // (review-dec4a F5). And a wave ending at the call's start is past only where the state already
-    // holds its last value: else the call applies its last edge, as frame 3 of that loop did)
+    // (a waveform wholly in the call's past holds its last value throughout: a second advance handed the
+    // first one's pulse would read 0, silently. The clock is absolute, so it's said, not changed; once along
+    // a chain of calls, since a paced loop hands one wave to every frame, and a warning on every frame after
+    // its end is one no data tells from the mistake. And a wave ending at the call's start is past only where
+    // the state already holds its last value: else the call applies its last edge)
     const held = (k, name) => from?.controls?.[k]?.[name];
     const past = waves.filter(({ k, name, w }) => !w.repeat && (w.t.at(-1) < t0 || (w.t.at(-1) === t0 && held(k, name) === w.values.at(-1))) && w.values.some((v) => v !== w.values[0]));
     const keyOf = ({ k, name, w }) => `${k}.${name}\u0000${JSON.stringify([w.t, w.values])}`, said = (from && pastSaid.get(from)) ?? null;
@@ -887,10 +886,11 @@ export class CompiledDevice {
     if (raw.ok) Object.defineProperty(r, 'done', { value: !raw.diagnostics?.budget?.stopped, enumerable: true });
     if (raw.ok && raw.state?.impulses) Object.defineProperty(r, 'impulses', { value: raw.state.impulses, enumerable: true });
     if (r.trace) retiredTrace(r.trace);
-    // (a run that failed has no trace to read, however it was asked: it said "records nothing unless
-    // asked" with record given, the docs-templates port's item 5)
+    // (a run that failed has no trace to read, however it was asked, and says so, rather than "records
+    // nothing unless asked" with record given)
     else if (!raw.ok && opts.record !== undefined) Object.defineProperty(r, 'trace', { get() { failedRead(r, 'trace'); }, enumerable: false });
-    // (1.x's advance traced every accepted step by itself, so a copied run.trace.t met a bare TypeError)
+    // (1.x's advance traced every accepted step by itself: a copied run.trace.t gets this, not a bare
+    // TypeError)
     else Object.defineProperty(r, 'trace', { get() { throw new ResultError("advance records nothing unless asked in 2.0: record: { every: Δt } or { times: [t, …] } gives r.trace at each time (1.x traced every accepted step; r.diagnostics.accepted counts them)"); }, enumerable: false });
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
   }
@@ -923,7 +923,7 @@ export class CompiledDevice {
     // (f as given: 2πf/2π is not f to the last bit)
     if (raw.ok) Object.assign(r, { ...(raw.omega && { f: opts.f !== undefined ? list('f') : Array.from(raw.omega, (w) => w / (2 * Math.PI)), omega: raw.omega }), ...(raw.s && { rates: raw.s }), Z: raw.Z, Y: raw.Y, currents: currentsOf(raw, this.#model), points: raw.points });
     else for (const k of ['f', 'omega', 'Z', 'Y', 'currents', 'points']) Object.defineProperty(r, k, { get() { return failedRead(r, k); }, enumerable: false });
-    // (1.x's r.profiles[k] read undefined)
+    // (1.x's r.profiles[k]: its rename, not undefined)
     Object.defineProperty(r, 'profiles', { get() { throw new ResultError(PROFILES_MOVED); }, enumerable: false });
     return r;
   }
@@ -949,7 +949,7 @@ export class CompiledDevice {
       const { profile, left, unmapped: u } = modeShapes(own, m);
       for (const id of u) unmapped.add(id);
       const mode = { re: m.lambda?.re ?? m.re, im: m.lambda?.im ?? m.im, error: m.error, profile, left };
-      // (1.x's mode.profiles read undefined)
+      // (1.x's mode.profiles: its rename, not undefined)
       Object.defineProperty(mode, 'profiles', { get() { throw new ResultError('r.modes[k].profiles became r.modes[k].profile in 2.0 (phi, mu, c; termV is profile.terminals[name].V), with left, its dual'); }, enumerable: false });
       return mode;
     });
@@ -957,9 +957,9 @@ export class CompiledDevice {
     if (unmapped.size) out.warnings.push({ code: 'stability.left', message: `every mode's left is null: the device stores on rows no readout names (${[...unmapped].join(', ')}), so a left in the readouts would pair with its profile short of 1` });
     else if (nulls) out.warnings.push({ code: 'stability.left', message: `${nulls} mode${nulls > 1 ? 's have' : ' has'} a null left: normalised against its profile (left·profile = 1), it isn't representable in doubles` });
     const r = this.#result('stability', out, { verdict: raw.verdict ?? 'undecided', modes, window: raw.window ?? null });
-    // (an ok result keeps its reason too: an undecided verdict's, each certificate tried and why it
-    // failed, or a decided verdict's word on a mode list it left unresolved (stability.js, its head).
-    // Dropped, bistable's page drew its outer branches undecided behind R with no word why)
+    // (an ok result keeps its reason too: an undecided verdict's, each certificate tried and why it failed,
+    // or a decided verdict's word on a mode list it left unresolved (stability.js, its head); dropped, a page
+    // would draw an undecided branch with no word why)
     if (raw.ok && raw.reason) r.reason = respell(raw.reason, this.#meta);
     return r;
   }
@@ -983,8 +983,8 @@ export class CompiledDevice {
     need(typeof opts.to === 'number' && Number.isFinite(opts.to), `branch: to is where the branch ends, the terminal's drive (V, or A/m² for a held current), got ${opts.to}`);
     need(opts.stability === undefined || typeof opts.stability === 'boolean', `branch: stability is true (each point marked: its modes' count of growing ones, the default) or false (no marks, no Hopf points: a curve at a fraction of the cost), got ${typeof opts.stability === 'object' ? 'an object' : String(opts.stability)}`);
     const raw = calling('branch', this.#meta, () => branch2(this.#model, from, { ...numericsOf('branch', opts.numerics), terminal, to: opts.to, stability: opts.stability ?? true, ...budget }));
-    // (on a refusal, what it traced before it stopped; done, its state is its last point's, so
-    // from: br starts where the branch ended: the facade review's F6)
+    // (on a refusal, what it traced before it stopped; done, its state is its last point's, so from: br
+    // starts where the branch ended)
     const points = raw.points ?? [], last = points.at(-1)?.state;
     // (done: false where its budget stopped it short of to: its points so far, warning branch.budget)
     return this.#result('branch', raw, { terminal, points, events: raw.events ?? [], end: raw.end ?? null, ...(raw.ok && last && { state: last }), ...(raw.ok && { done: !raw.diagnostics?.budget?.stopped }) });
@@ -1128,7 +1128,7 @@ export const DeviceError = retiredClass('DeviceError', 'DeviceError became Defin
 /** @deprecated SolverError is gone in 2.0: a call that runs and can't answer returns ok: false with its reason (r.reason), and a wrong call throws a CallError. Made or asked of an error (instanceof), it throws this. */
 export const SolverError = retiredClass('SolverError', "SolverError is gone in 2.0: a call that runs and can't answer returns ok: false with its reason (r.reason), and a wrong call throws a CallError");
 
-// 1.x's entry point (D1): a missing export can't carry a message, so it is a stub
+// 1.x's entry point: a missing export can't carry a message, so it is a stub
 /** @deprecated Device became compile(def) in 2.0: a device is immutable and holds no state; each call takes { from: state }. new Device() throws this. */
 export class Device {
   constructor() {
