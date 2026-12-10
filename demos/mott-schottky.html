@@ -136,8 +136,9 @@
 <script type="module">
 import { compile, units, EPS0, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { ohmic, bath, semiconductor, aqueous } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, levels, sliceNotation } from './common.js';
+import { showCode, fromQuery, levels, sliceNotation, offThread, latest } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const si = semiconductor('Si', { T }), aq = aqueous(['K+', 'Cl-']), dipole = 0.39; // V: Si's alignment against the solution, an assumption
@@ -232,24 +233,20 @@ const reading = (Z, f, circuit) => {
   const w = 2 * Math.PI * f;
   return circuit === 'parallel' ? -Z.im / (w * (Z.re * Z.re + Z.im * Z.im)) : -1 / (w * Z.im);
 };
-// The simulated measurement: at each potential, the steady state (warm from the last) and its impedance at
-// the frequencies fs. (A state with no answer comes back ok: false with its reason, which reading it throws.)
+// The simulated measurement on a cell's device (compile()'s, or compileInWorker()'s, whose verbs are
+// promises: each is awaited, so either serves): at each potential, the steady state (warm from the
+// last) and its impedance at the frequencies fs. (A state with no answer comes back ok: false with its
+// reason, which reading it throws.)
 const Es = Array.from({ length: 31 }, (_, k) => Math.round(100 * (-0.5 + 0.05 * k)) / 100); // −0.5 V to +1.0 V against SHE
-const devices = new Map();
-const deviceFor = (p) => {
-  const key = JSON.stringify(p);
-  if (!devices.has(key)) devices.set(key, compile(cell(p)));
-  if (devices.size > 8) devices.delete(devices.keys().next().value);
-  return devices.get(key);
-};
-function measure(p, fs, at = Es, from) {
-  const dev = deviceFor(p);
+async function measure(dev, fs, at = Es, from) {
+  const out = [];
   let sol = from;
-  return at.map((E) => {
-    sol = dev.solve({ ...(sol && { from: sol }), V: { left: E } });
-    const { Z } = dev.impedance({ from: sol, terminal: 'left', f: fs });
-    return { E, sol, Z: fs.map((f, k) => ({ re: Z.re[k], im: Z.im[k] })) };
-  });
+  for (const E of at) {
+    sol = await dev.solve({ ...(sol && { from: sol }), V: { left: E } });
+    const { Z } = await dev.impedance({ from: sol, terminal: 'left', f: fs });
+    out.push({ E, sol, Z: fs.map((f, k) => ({ re: Z.re[k], im: Z.im[k] })) });
+  }
+  return out;
 }
 // A least-squares line through 1/C² (m⁴/F²) over [lo, hi]: the doping from its slope, the flat band from its intercept less kT/q.
 function fit(points, lo, hi) {
@@ -286,33 +283,64 @@ function labels() {
   document.getElementById('hiOut').textContent = `${signed(+hiIn.value)} V`;
   document.getElementById('EOut').textContent = `${signed(+EIn.value)} V`;
 }
+// The measurements solve in a Web Worker (driftlet/worker's compileInWorker: the same device, its
+// verbs promises), so the page stays responsive while they run: a cell per doping, salt and holes,
+// compiled in a Worker of its own, the last few kept (closed as they drop out). A release made while
+// one runs asks for one more, at the sliders' values then; so does a move of E. (offThread is false in
+// a screenshot, on virtual time, which no Worker's answer reaches: there they solve here.)
+const devices = new Map();
+const deviceFor = (p) => {
+  const key = JSON.stringify(p);
+  if (!devices.has(key)) devices.set(key, (offThread ? compileInWorker : compile)(cell(p)));
+  if (devices.size > (offThread ? 3 : 8)) {
+    const [oldest, dev] = devices.entries().next().value;
+    devices.delete(oldest);
+    Promise.resolve(dev).then((d) => d.close?.(), () => {});
+  }
+  return devices.get(key);
+};
 let run;
-function rebuild() {
+const rebuild = latest(async () => {
   labels();
   const p = params(), f = 10 ** +fIn.value;
   try {
-    run = { p, f, th: theory(p), pts: measure(p, [f / 10, f, 10 * f]) };
+    const dev = await deviceFor(p);
+    run = { p, f, dev, th: theory(p), pts: await measure(dev, [f / 10, f, 10 * f]) };
   } catch (e) {
     run = undefined;
     return says(e);
   }
   update();
-}
+}, { stale: ['ms', 'disp', 'levels'].map((id) => document.getElementById(id)), say: says });
 // (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
 function says(e) {
   document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
   console.error(e);
 }
-function update() {
+// The bands, and the capacitance against frequency, at E: from the measured state nearest E, once per
+// E (the fit's range and the circuit redraw without it).
+const update = latest(async () => {
   labels();
-  if (!run) return;
+  const r = run, E = +EIn.value;
+  if (!r) return;
+  r.at ??= new Map();
+  if (!r.at.has(E)) {
+    const near = r.pts.reduce((a, q) => (Math.abs(q.E - E) < Math.abs(a.E - E) ? q : a));
+    try {
+      r.at.set(E, (await measure(r.dev, fd, [E], near.sol))[0]);
+    } catch (e) {
+      if (r === run) says(e); // (else a cell the sliders have left, its Worker perhaps closed: the next draw is the new one's)
+      return;
+    }
+  }
+  if (r !== run) return; // (a rebuild drew since)
   try {
-    draw();
+    draw(r.at.get(E));
   } catch (e) {
     says(e);
   }
-}
-function draw() {
+}, { stale: ['disp', 'levels'].map((id) => document.getElementById(id)), say: says });
+function draw(here) {
   const { p, f, th, pts } = run, circuit = circuitIn.value, E = +EIn.value;
   const [lo, hi] = [Math.min(+loIn.value, +hiIn.value), Math.max(+loIn.value, +hiIn.value)];
   const ms = (k) => pts.map((q) => ({ E: q.E, y: 1 / reading(q.Z[k], [f / 10, f, 10 * f][k], circuit) ** 2 }));
@@ -340,12 +368,7 @@ function draw() {
     ],
   });
   // the bands, and the capacitance against frequency, at E
-  // (from the measured state nearest E)
-  // (from the measured state nearest E, once per E: the fit's range and the circuit redraw without it)
-  const near = pts.reduce((a, q) => (Math.abs(q.E - E) < Math.abs(a.E - E) ? q : a));
-  run.at ??= new Map();
-  if (!run.at.has(E)) run.at.set(E, measure(p, fd, [E], near.sol)[0]);
-  const here = run.at.get(E), sol = here.sol;
+  const sol = here.sol;
   levels(document.getElementById('levels'), sol, { energy: true, xlim: [Lsi - 2e-6, Lsi], title: `at E = ${signed(E)} V` });
   const series = here.Z.map((z, k) => uF(reading(z, fd[k], 'series'))), parallel = here.Z.map((z, k) => uF(reading(z, fd[k], 'parallel')));
   const C0 = th.C(E), ft2 = Array.from({ length: 201 }, (_, k) => 10 ** (2 + k / 40)), top = 1.2 * Math.max(...series, ...parallel);
