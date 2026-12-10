@@ -102,7 +102,9 @@ async function check(cdp, base, page) {
 const WORKER_PAGE = 'test/fixtures/web-worker.html';
 // and live({ worker: true }) inside <iframe sandbox="allow-scripts">, as an AI chat's preview renders a page
 const SANDBOX_PAGE = 'test/fixtures/sandboxed-worker.html';
-async function workerCheck(cdp, base, page = WORKER_PAGE) {
+// and a level diagram's colours in dark mode, on a plain page, a dark one and as a docs figure
+const DARK_PAGE = 'test/fixtures/plain-dark.html';
+async function workerCheck(cdp, base, page = WORKER_PAGE, { dark = false } = {}) {
   const problems = [];
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
@@ -118,6 +120,7 @@ async function workerCheck(cdp, base, page = WORKER_PAGE) {
     await cdp.send('Runtime.enable', {}, sessionId);
     await cdp.send('Log.enable', {}, sessionId);
     await cdp.send('Page.enable', {}, sessionId);
+    if (dark) await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, sessionId);
     const loaded = new Promise((ok) => {
       const f = (msg) => msg.sessionId === sessionId && msg.method === 'Page.loadEventFired' && (cdp.off(f), ok());
       cdp.on(f);
@@ -197,6 +200,13 @@ try {
       console.log(`FAIL live({ worker: true }) in a sandboxed frame (${SANDBOX_PAGE})`);
       for (const p of [...new Set(sandboxed.problems)]) console.log(`       ${p}`);
     }
+    const themed = await workerCheck(cdp, base, DARK_PAGE, { dark: true });
+    if (themed.problems.length === 0) console.log(`ok   level diagrams in dark mode (${DARK_PAGE}: a plain page's keeps dark ink, a dark page's light ink, a docs figure dark paper)`);
+    else {
+      failed++;
+      console.log(`FAIL level diagrams in dark mode (${DARK_PAGE})`);
+      for (const p of [...new Set(themed.problems)]) console.log(`       ${p}`);
+    }
   }
   cdp.close();
 } finally {
@@ -207,9 +217,9 @@ try {
 }
 // (the count beside what it covers, and a shortfall fails: "every page passed" once rested on output
 // piped through tail, which hid 26 pages)
-const workerFailed = failed - (pages.length - passed); // (of the two Worker checks)
-console.log(`ok ${passed} of ${pages.length} pages${worker ? `; the Web Worker checks: ${2 - workerFailed} of 2 passed` : ''}`);
+const workerFailed = failed - (pages.length - passed); // (of the three page-independent checks)
+console.log(`ok ${passed} of ${pages.length} pages${worker ? `; the Worker and theme checks: ${3 - workerFailed} of 3 passed` : ''}`);
 if (failed > 0 || passed !== pages.length) {
-  console.log(`${failed - workerFailed} of ${pages.length} pages failed${workerFailed ? `, and ${workerFailed} of the 2 Web Worker checks` : ''}`);
+  console.log(`${failed - workerFailed} of ${pages.length} pages failed${workerFailed ? `, and ${workerFailed} of the 3 Worker and theme checks` : ''}`);
   process.exit(1);
 }

@@ -35,13 +35,16 @@ export function figureBlocks() {
 }
 
 // A page gives a diagram its background and its theme. A file on its own, shown as an image on
-// any page, light or dark, needs its own: the demos' panel colour, under the light theme (the
-// dark rules look for a page around the diagram, and a file has none). Its id is the figure's
-// name, where a page's is random.
-const standalone = (svg, name) =>
-  svg
-    .replaceAll(/driftlet-plot-[a-z0-9]+-\d+/g, `driftlet-figure-${name}`)
-    .replace('</style>', '</style><rect width="100%" height="100%" rx="6" fill="#fdfbf7"/>');
+// any page, light or dark, needs its own: paper in the demos' panel colour, light or dark as the
+// viewer's system prefers, as the diagram's own ink follows it there (plot.js's style: a standalone
+// SVG is its own :root). Its id is the figure's name, where a page's is random.
+const standalone = (svg, name) => {
+  const id = `driftlet-figure-${name}`;
+  const paper = `<style>#${id}>.paper{fill:#fdfbf7}@media (prefers-color-scheme: dark){#${id}>.paper{fill:#171c26}}</style>`;
+  return svg
+    .replaceAll(/driftlet-plot-[a-z0-9]+-\d+/g, id)
+    .replace('</style>', `</style>${paper}<rect class="paper" width="100%" height="100%" rx="6"/>`);
+};
 
 let runs = 0;
 /** Run a block and return the picture it draws, as the file's text. */

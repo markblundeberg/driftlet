@@ -182,17 +182,26 @@ function lengthUnit(L) {
   return { scale: 1e9, name: 'nm' };
 }
 
-// The dark rule matches inside a page (its :root's data-theme wins) and on the SVG's own, as a
-// standalone file or an <img> (GitHub's README), where the svg is the :root.
+// The palette follows the color-scheme the SVG is drawn in: a page's (light unless it declares dark, as a
+// page with a dark background does; a plain white page on a dark-mode machine keeps a light figure, whose
+// ink would otherwise be white on white), data-theme on the page's :root forcing either, and the OS's when
+// the SVG is its own :root (a standalone file or an <img>, as GitHub's README shows it). A browser without
+// light-dark() keeps the OS's, as before.
 const style = (id) => {
-  const vars = (mode) => ROLES.flatMap((role) => THEME[mode][role].map((c, k) => `--driftlet-${role}${role === 'electron' ? '' : `-${k + 1}`}:${c};`)).join('');
-  const light = `${vars('light')}--driftlet-ink:#0b0b0b;--driftlet-muted:${MUTED.light};--driftlet-grid:#e4e3df;--driftlet-band:#f1f0ec;--driftlet-face:#a8a7a1`;
-  const dark = `${vars('dark')}--driftlet-ink:#ffffff;--driftlet-muted:${MUTED.dark};--driftlet-grid:#3a3a37;--driftlet-band:#262624;--driftlet-face:#6b6a64`;
+  const vars = (mode) => ROLES.flatMap((role) => THEME[mode][role].map((c, k) => [`--driftlet-${role}${role === 'electron' ? '' : `-${k + 1}`}`, c]));
+  const light = [...vars('light'), ['--driftlet-ink', '#0b0b0b'], ['--driftlet-muted', MUTED.light], ['--driftlet-grid', '#e4e3df'], ['--driftlet-band', '#f1f0ec'], ['--driftlet-face', '#a8a7a1']];
+  const dark = new Map([...vars('dark'), ['--driftlet-ink', '#ffffff'], ['--driftlet-muted', MUTED.dark], ['--driftlet-grid', '#3a3a37'], ['--driftlet-band', '#262624'], ['--driftlet-face', '#6b6a64']]);
+  const decl = (pairs) => pairs.map(([k, v]) => `${k}:${v};`).join('');
+  const both = decl(light.map(([k, v]) => [k, `light-dark(${v},${dark.get(k)})`]));
+  const LD = '@supports (color:light-dark(#000,#fff))';
   return (
     `<style>` +
-    `:where(#${id}){${light}}` +
-    `@media (prefers-color-scheme: dark){:where(:root:not([data-theme="light"]) #${id},#${id}:root){${dark}}}` +
-    `:where(:root[data-theme="dark"] #${id}){${dark}}` +
+    `:where(#${id}){${decl(light)}}` +
+    `${LD}{:where(#${id}){${both}}#${id}:root{color-scheme:light dark}` +
+    `:where(:root[data-theme="dark"] #${id}){color-scheme:dark}:where(:root[data-theme="light"] #${id}){color-scheme:light}}` +
+    `@supports not (color:light-dark(#000,#fff)){` +
+    `@media (prefers-color-scheme: dark){:where(:root:not([data-theme="light"]) #${id},#${id}:root){${decl([...dark])}}}` +
+    `:where(:root[data-theme="dark"] #${id}){${decl([...dark])}}}` +
     `</style>`
   );
 };

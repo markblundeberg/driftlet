@@ -3,6 +3,17 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- **A level diagram takes its page's colour scheme**, not the system's: on a dark-mode machine a plain
+  page stays white, and its diagram's ink had turned white with it, so the labels vanished (llms.txt's
+  own live page showed it). A page that declares dark (`color-scheme: dark`, or `data-theme="dark"`)
+  gets the dark palette; a browser without CSS `light-dark()` keeps the system's, as before. The docs'
+  figures, shown as images, follow the system with their paper as well as their ink (2.0.1's showed
+  white ink on light paper in GitHub's dark mode). `npm run smoke` checks all three.
+- **A result from another copy of driftlet** (two bundles on a page, or a bundle beside `/src/`) is
+  refused as that, naming the fix, where it was refused as a copy the user had made.
+
 ## 2.0.1 (2026-12-09)
 
 - **`live({ worker: true })` and `compileInWorker` work from a CDN in Firefox, and in a sandboxed

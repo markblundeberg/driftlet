@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>a level diagram on a plain page, the system dark</title>
+<link rel="icon" href="data:,">
+<!-- tools/smoke.js loads this page with prefers-color-scheme: dark. A plain page (no color-scheme, no
+     data-theme) stays white in dark mode, so a diagram drawn on it must keep dark ink, as must a page
+     that declares light; one that declares dark (color-scheme, or data-theme on its :root) gets light
+     ink; and a docs figure shown as an <img> follows the system, its paper dark under light ink. Sets
+     window.__workerCheck to { ok, problem }. -->
+<body>
+<div id="plain"></div>
+<div id="dark" style="color-scheme: dark"></div>
+<img id="figure" src="../../docs/figures/pn-forward.svg" width="320">
+<canvas id="c" width="320" height="180" hidden></canvas>
+<script type="module">
+import { compile, units } from '../../src/index.js';
+import { semiconductor, ohmic } from '../../src/kit.js';
+import { bandDiagram } from '../../src/plot.js';
+
+const dev = compile({
+  T: 300, library: [semiconductor('Si')],
+  regions: [{ name: 'n', material: 'Si', length: units.um(1), donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) }],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, grid: { hmin: units.nm(1), hmax: units.nm(50) },
+});
+const r = dev.solve();
+for (const id of ['plain', 'dark']) document.getElementById(id).innerHTML = bandDiagram(r, { energy: true, title: id });
+// (a colour's luminance, 0 to 1, from getComputedStyle's rgb())
+const lum = (css) => { const [r, g, b] = css.match(/\d+(\.\d+)?/g).map(Number); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; };
+const inkOf = (id) => lum(getComputedStyle(document.querySelector(`#${id} svg text`)).fill);
+const problems = [];
+if (!matchMedia('(prefers-color-scheme: dark)').matches) problems.push('the page was not loaded in dark mode');
+if (!(inkOf('plain') < 0.3)) problems.push(`a plain page in dark mode: its diagram's ink has luminance ${inkOf('plain').toFixed(2)} (white on white)`);
+if (!(inkOf('dark') > 0.7)) problems.push(`a dark page (color-scheme: dark): its diagram's ink has luminance ${inkOf('dark').toFixed(2)}`);
+const img = document.getElementById('figure');
+await (img.complete ? Promise.resolve() : new Promise((ok) => (img.onload = img.onerror = ok)));
+const ctx = document.getElementById('c').getContext('2d');
+ctx.drawImage(img, 0, 0, 320, 180);
+const [pr, pg, pb] = ctx.getImageData(3, 90, 1, 1).data; // (the paper, inside its rounded corner)
+const paper = (0.2126 * pr + 0.7152 * pg + 0.0722 * pb) / 255;
+if (!(paper < 0.3)) problems.push(`a docs figure as an <img> in dark mode: its paper has luminance ${paper.toFixed(2)} (under light ink)`);
+window.__workerCheck = { ok: problems.length === 0, problem: problems.join('; ') };
+</script>

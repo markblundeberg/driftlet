@@ -513,7 +513,10 @@ level diagram:
   - The colours are CSS custom properties (`--driftlet-electron`, `--driftlet-cation-1` …,
     `--driftlet-anion-1` …, `--driftlet-redox-1` …, `--driftlet-ink`, …) with defaults of no
     specificity, so a rule such as `.figure svg { --driftlet-electron: … }` restyles them; `THEME`
-    and `themeColor(role, slot, { dark })` give them to other charts.
+    and `themeColor(role, slot, { dark })` give them to other charts. They follow the colour scheme
+    the diagram is drawn in: a page that doesn't declare one stays light on a dark-mode machine, and
+    so does its diagram; a dark page declares `color-scheme: dark` (CSS, or `<meta name="color-scheme">`),
+    or `data-theme="dark"` on its `<html>`, and `data-theme="light"` keeps it light.
   - `xlim` (m) zooms into a window, with ticks and range fitted to it; `ytick(v)` writes the y
     axis's tick labels; `width`, `height`, `title`, `ylabel` and `range` are what they say.
 - **`levelChart(traces, opts)`** draws traces you've edited, or any profiles against x

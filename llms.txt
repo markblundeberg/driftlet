@@ -259,7 +259,8 @@ definition, solved cold; `advance(opts)` one frame of a transient. Moves made wh
 solved together, once. Each returns a promise of `{ result, info }`, `result` the last good one, and
 `onresult(result, info)` is called after every step, a failure too (`info.failed`, `info.reason`;
 `result` null if nothing has solved yet). `worker: true` runs it in a Web Worker, from a CDN too.
-`bandDiagram()` returns an SVG string; a fixed `range` keeps its axis still.
+`bandDiagram()` returns an SVG string in the page's colour scheme (a dark page declares
+`color-scheme: dark`); a fixed `range` keeps its axis still.
 
 ```html
 <!doctype html>
