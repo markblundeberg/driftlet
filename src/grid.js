@@ -43,7 +43,7 @@ export function taperedCells(length, { hmin, hmax, ratio = DEFAULTS.ratio, minCe
   // The tolerance stops round-off in the running sum from adding a sliver cell.
   while (sum < length * (1 - 1e-12)) {
     // (the guard in buildGrid counts length/hmax; at ratio 1 from a tiny hmin the count is
-    // length/hmin, and L/1e9 would have built a billion cells: Fable's review)
+    // length/hmin, and L/1e9 would build a billion cells)
     if (left.length + right.length >= MAX_CELLS) throw new RangeError(`more than ${MAX_CELLS.toExponential(0)} cells in a region ${length} m long from hmin ${Math.min(hl, hr).toExponential(1)} m at ratio ${ratio}: raise hmin or the ratio`);
     if (hl <= hr) {
       left.push(hl);
@@ -68,19 +68,19 @@ export function taperedCells(length, { hmin, hmax, ratio = DEFAULTS.ratio, minCe
  */
 export function buildGrid(regions, opts = {}) {
   if (!Array.isArray(regions) || regions.length === 0) throw new Error('grid needs at least one region');
-  // (a field given as undefined is not given: set({ grid: { minCells: undefined } }) took the
-  // default's place with undefined, and the cell count came out NaN, a TypeError)
+  // (a field given as undefined is not given: set({ grid: { minCells: undefined } }) would take the
+  // default's place with undefined, and the cell count come out NaN, a TypeError)
   const given = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined));
   // A grid far past any demo's (most often a length given in µm as if in m) would only exhaust
   // memory: refuse it before building it. Each region needs at least length/hmax cells.
-  // Each option a positive number (NaN reached the guard below as a cell count of NaN, and its
-  // message failed with a TypeError of its own; a smell review's helper).
+  // Each option a positive number (NaN would reach the guard below as a cell count of NaN, and its
+  // message fail with a TypeError of its own).
   regions.forEach((reg, r) => {
     for (const [k, v] of Object.entries({ ...given(opts), ...given(reg.grid) })) {
       if (typeof v !== 'number' || !(v > 0) || v === Infinity) throw new RangeError(`${reg.grid?.[k] !== undefined ? `regions[${r}].grid.` : ''}${k} must be a positive number${k === 'minCells' ? ' of cells' : k === 'ratio' ? ' (≥ 1)' : ' of metres'}, got ${typeof v === 'number' ? v : JSON.stringify(v)}`);
     }
   });
-  // (hmin above hmax, swapped, was accepted: 2002 nodes, the facade review's F11)
+  // (hmin above hmax, swapped, is refused, not built into a grid of thousands of nodes)
   regions.forEach((reg, r) => {
     const g = { ...given(opts), ...given(reg.grid) };
     if (g.hmin !== undefined && g.hmax !== undefined && g.hmin > g.hmax) throw new RangeError(`${reg.grid?.hmin !== undefined || reg.grid?.hmax !== undefined ? `regions[${r}].grid: ` : ''}hmin ${g.hmin} m is above hmax ${g.hmax} m: hmin is the finest cell (at a face or a wall) and hmax the coarsest, so hmin ≤ hmax (swapped?)`);
@@ -161,7 +161,7 @@ export function buildGrid(regions, opts = {}) {
 //   a profile: A(x) piecewise linear through the points given, constant beyond them.
 // ∫A dx and ∫dx/A over [a, b] are written in the shell's thickness h = b − a and inner radius r,
 // the differences of cubes, squares and reciprocals cancelled: a thin shell far from the centre
-// came out of round-off (1.x: a nm shell at 1e6 m 37% off, one at 1e16 m of no volume).
+// comes out of round-off (differenced, a nm shell at 1e6 m would be 37% off, one at 1e16 m of no volume).
 export function crossSection(geometry) {
   const { type } = geometry;
   if (type === 'spherical' || type === 'cylindrical') {

@@ -23,7 +23,7 @@
 //                           they don't (no equilibrium is reachable), and the group is in
 //                           `.partlyHeld`, the dissipation's sign still checked. (Counted as a
 //                           violation, "no level to move each affinity by", a held Li⁺ window in a
-//                           Maxwell–Stefan electrolyte read 20: the review's finding 8.)
+//                           Maxwell–Stefan electrolyte would read 20.)
 //                           Per-channel positivity is wrong for these: a dragged flux can run
 //                           uphill in its own affinity, paid for by its partner's.
 //   electricalGauge(model)  φ̂ + s, η_i + z_i·s, every terminal's V̂ + s (a driven current kept)
@@ -602,7 +602,7 @@ export function patch(model, { samples = 12, seed = 7, span = 8 } = {}) {
   return out;
 }
 
-// The second law per kind (a0-face-design.md §4): every channel declares one (layout.js refuses
+// The second law per kind: every channel declares one (layout.js refuses
 // an undeclared one, and one contradicting what it is), and each kind has its own check.
 //   dissipative  r·A > 0 off A = 0 and r = 0 at it (secondLaw), a coupled group's together (coupled);
 //                a series resistance into a terminal among them, its affinity V̂_applied − V̂;
@@ -645,7 +645,7 @@ export function byKind(model, { samples = 16, seed = 9, span = 8 } = {}) {
 // (D/h)∫c·η′² ds, constitutive.js sgFlow), at random states, to its rounding: 16ε of |r·A| and the
 // terms v·I sums (carriedScale). Half the samples at span, half at span·10^{−15u} (u uniform on
 // [0, 1]): near rest, where the two are first order and their sum second (at span 20 alone it never
-// went there, and asked at 1e-6 it found 25 negatives on a healthy device, the MS review's finding 6).
+// goes there; at 1e-6 alone it would find negatives on a healthy device).
 // Returns the violations, and in `.nearest` the smallest |A| it sampled.
 export function flowSplit(model, { samples = 64, seed = 1, span = 20 } = {}) {
   const L = model.layout, rand = random(seed), ws = workspace(model), acc = new Float64Array(2), out = [];
@@ -684,8 +684,8 @@ export function flowSplit(model, { samples = 64, seed = 1, span = 20 } = {}) {
 // against the closed form), for a light's rate and for which kind a channel is booked under.
 export function ledger(model, state, visit) {
   // (a transient's book needs each store's rate of change too, which a stepped state doesn't carry
-  // whole: its formula's history is the step's. Booked without it, a Stefan tube mid-filling read a
-  // residual of 459 in a scale of 5308 and no word: the review's finding 8)
+  // whole: its formula's history is the step's. Booked without it, a Stefan tube mid-filling would read
+  // a residual of a tenth of its scale and say nothing)
   if (state?.status !== 'steady') return { ok: false, reason: `ledger: the state must be a steady state Newton certified (status 'steady'; this one is ${JSON.stringify(state?.status)}): in a transient each store's rate of change belongs in the book, which a stepped state doesn't carry` };
   const L = model.layout, RT = model.RT, Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
   const { u, uLo } = state, ws = evaluate(model, u, uLo, Vhat, workspace(model)), acc = new Float64Array(2);

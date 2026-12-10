@@ -368,11 +368,10 @@ function balance(model, state, sol) {
   // telescopes, and a held box's supply is its balance), and the solve accepts each row within its own
   // floor (row-floor.js floors, at steady's rtol 1e-11 and atolRT 1e-13), so a ledger within their sum is
   // steady to the solve's own test: ok, the floor said, where it's below the ledger's terms. Where it isn't,
-  // the ledger can't be told from no flow at all, and is unjudged (null, said): echem 13 behind 2e7 Ω·m²,
-  // its current right to 1.7e-10 against the cell held at its V, closed its counter's e⁻ ledger to 1.1e-4
-  // of 1.2e-15 mol/(m²·s) after a cold Newton stop, its rows' floors summing to 5.1e-7 there (a metal's
-  // level resolved to 1e-13 RT across its conductance), and was called "not a steady state" (stress's
-  // 3a, refusals-e).
+  // the ledger can't be told from no flow at all, and is unjudged (null, said): a cell behind 2e7 Ω·m²,
+  // its current right, can close its counter's e⁻ ledger to 1e-4 of 1e-15 mol/(m²·s) with its rows'
+  // floors summing to 5e-7 there (a metal's level resolved to 1e-13 RT across its conductance), and
+  // judged it would be called "not a steady state".
   const limits = floors(L, ws, ROW_FLOOR, new Float64Array(L.n));
   for (const l of list) l.floor = l.rowList.reduce((a, row) => a + (row < L.n ? limits[row] : 0), 0);
   const broken = list.flatMap((l) => l.broken.map((t) => ({ l, ...t })));
@@ -437,7 +436,7 @@ function power(model, state) {
   const ok = rel <= 1e-6 && b.dissipation >= -floor;
   const named = (work) => work.replace(/^light: (light '.*')$/, '$1');
   // (a terminal whose species carry free energy beyond −I·V, a bath's ions, says both: the electrical
-  // part is what a source between the wires supplies, the fable-landing F6)
+  // part is what a source between the wires supplies)
   const work = terminalWork(model, state, b.out), split = (x) => (Math.abs(x.chemical) > 1e-9 * size && Number.isFinite(x.electrical) ? ` (electrical ${sig(-x.electrical)}, its species' ${sig(-x.chemical)})` : '');
   const parts = [...b.input.map((x) => [named(x.work), x.power, '']), ...work.map((x) => [`the ${x.terminal} terminal`, -x.power, split(x)])].filter(([, p]) => Math.abs(p) > 1e-9 * size).map(([w, p, more]) => `${w} ${sig(p)}${more}`).join(', ');
   return {
@@ -454,8 +453,7 @@ function fineGrid(def, spec) {
   const out = {};
   def.regions.forEach((reg, r) => {
     // (a wire, one cell, has no grid to refine; a host's inserted species diffuse on its grid, which
-    // was skipped with the wires: '58 → 58 nodes … ok' on the battery template, a grid compared with
-    // itself, the fable-landing F8)
+    // isn't skipped with the wires, or a grid would be compared with itself: '58 → 58 nodes … ok')
     const sr = spec.regions[r], mat = spec.materials[sr.material];
     if (mat?.conductor && !mat.inserted) return;
     const defined = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined));
@@ -470,7 +468,7 @@ function fineGrid(def, spec) {
 
 // (the state's drive, as a call names it: each terminal but one that passes nothing, a sealed end or a
 // port of neutral species, which a call refuses to drive and the state holds at 0 by structure; named,
-// the order item on the membrane template, sealed at its far end, read '?': front-docs' finding 1)
+// the order item on a device sealed at its far end would read '?')
 const controlsOfState = (state, model) => {
   const c = state.controls ?? {}, out = {};
   const dead = new Set((model?.terminals ?? []).filter((t) => t.passes === false).map((t) => t.name));
@@ -504,8 +502,8 @@ function charges(model, ws) {
 
 // Whether a cold solve holds r's amounts: none held (no law's target), or the definition's cold start
 // at r's drive (an advance of no duration, as conservation's) holds the same, each to 1e-12 of itself. A
-// steady solve from cold keeps the cold start's (the Stefan cell's closed salt: review-dec3c F7, where
-// the carry onto the finer grid stalled at 1e-55 of the bulk, and the grid went unjudged)
+// steady solve from cold keeps the cold start's (a Stefan cell's closed salt, whose carry onto the
+// finer grid would stall at 1e-55 of the bulk, the grid unjudged)
 function coldHolds(device, state, model) {
   const held = state.targets;
   if (!(held?.length > 0)) return true;
@@ -520,7 +518,7 @@ function coldHolds(device, state, model) {
 // so r's drive itself changes by 1 − f between the grids, and over tol that is a verdict: r is the
 // coarser grid's own state, past a limit (a limiting current, where the species runs out) that the
 // finer grid stops short of. (The stall is where Newton's steps from the ramp's last state failed, not a
-// proven end of the finer grid's states; on the Stefan cell those lay within 1e-3 of it: review-dec3c F6.)
+// proven end of the finer grid's states; on a Stefan cell those lie within 1e-3 of it.)
 // Within tol, or another refusal: null (no verdict)
 function refusedFine(o, tol) {
   const f = o?.diagnostics?.rampStalled, run = o?.diagnostics?.runaway;
@@ -740,8 +738,8 @@ function conservation(owner, r) {
     if (Number.isFinite(off) && pre.length > 0 && (!moved || rel > moved.rel)) moved = { what, rel, a, b, change, prescribed: true };
   });
   // (every amount kept to round-off: name one a current moved, as a tie does, at the worst's rel. Kept to
-  // the bit alone, a salt's 2e-16 beside a plate's 0 named the salt, and a change in a jump's start that
-  // moved neither amount, 2.0/oracle-fixes-a, changed what the summary said)
+  // the bit alone, a salt's 2e-16 beside a plate's 0 would name the salt, and a change in a jump's start
+  // that moved neither amount would change what the summary said)
   if (worst && !worst.prescribed && worst.rel <= 8 * Number.EPSILON && moved && moved.rel <= 8 * Number.EPSILON) worst = { ...moved, rel: worst.rel };
   if (!worst) return { name: 'conservation', ok: null, summary: `${skipped} conserved amount${skipped > 1 ? 's' : ''} driven by a current through a cross-section that isn't planar: not checked` };
   const ok = worst.rel <= 1e-8;

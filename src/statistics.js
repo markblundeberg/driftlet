@@ -1,4 +1,4 @@
-// Statistics (Wave 2C; 1.x's docs/statistics.md): how a material's concentrations follow from its
+// Statistics (1.x's docs/statistics.md): how a material's concentrations follow from its
 // species' reduced chemical potentials ζ_i = η_i − z_iφ̂ − μ°_i/RT. A model covers m species and
 // gives c(ζ) (mol/m³) and K = ∂c/∂ζ, the Hessian of a pressure P(ζ) (c = ∂P/∂ζ), so K is symmetric;
 // where P is convex it is positive definite, and F²K/RT is the chemical capacitance per volume.
@@ -95,8 +95,8 @@ export function rkOccupancy(zeta, M, out) {
 // out [θ, 1 − θ, dθ/dζ]: safeguarded Newton, its slope 1 + gθ(1 − θ) > 0, to |dy| ≤ 1e-15·max(1, |y|).
 // (ζ(θ) rises monotonically for every g > −4, since 1/(θ(1 − θ)) ≥ 4: θ(ζ) is single-valued there, g > 0 a
 // repulsion, so the definition's g > −4 is the whole of it.)
-// (Newton alone, from y = t, falls into a two-cycle for a strong repulsion, g ≳ 11.5, and returned a
-// wrong θ after its 60 rounds: coverage(6, 12) = 0.9952 for 0.5, the 2B faces review's finding 3.
+// (Newton alone, from y = t, falls into a two-cycle for a strong repulsion, g ≳ 11.5, and returns a
+// wrong θ after its rounds: coverage(6, 12) = 0.9952 for 0.5.
 // The root lies in the bracket y ∈ [t − max(g, 0), t − min(g, 0)], since 0 < θ < 1; each Newton step
 // is kept strictly inside it (a step that isn't bisects instead: a two-cycle lands on its ends), and
 // the bracket shrinks with every evaluation: right to the last bit for every g > −4. Where Newton stays
@@ -170,9 +170,9 @@ function dhKappa(M, zeta, m) {
   return k;
 }
 
-// Near the fold the fixed point crawls, like (1 − 2·margin)^n, and its 400 rounds left every state
-// with a margin below about 0.01 unconverged, refused as past the fold though it has a composition
-// (a 1:1 salt at a = 0: from 2825 mol/m³, the fold at 2883; the ports review's finding 8). From where
+// Near the fold the fixed point crawls, like (1 − 2·margin)^n, and alone its 400 rounds would leave
+// every state with a margin below about 0.01 unconverged, refused as past the fold though it has a
+// composition (a 1:1 salt at a = 0: from 2825 mol/m³, the fold at 2883). From where
 // it stopped (below the least root, h < 0), Newton on h(κ) = κ² − rhs(κ) from below: a step is taken
 // where it lands still below the root on h's rising side (h ≤ 0, h′ > 0; h is concave near the fold,
 // where the root is double, so Newton lands short of it and climbs), else the fixed point's; a step

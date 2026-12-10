@@ -55,7 +55,7 @@
 //     levels included (a law reading another reservoir level than the hold's refuses here); a
 //     charge channel's, up to a constant (its gap's dipole);
 //   - the second law's kind: every channel declares one (secondLaw: dissipative, store, tie,
-//     driven, modulating; a0-face-design.md §4) and it must be what the channel is: a tie is
+//     driven, modulating) and it must be what the channel is: a tie is
 //     an ideal link (a slot, no law) and an ideal link a tie; a driven channel names its work
 //     and a channel naming work is driven; dissipative channels are species channels with laws,
 //     or a series resistance into a terminal; a charge channel with a law between Gauss rows is
@@ -99,12 +99,12 @@ export class CompileError extends Error {
   }
 }
 // (a message with values in it is passed as a function, built only where it throws: built at every
-// check, a junction's compile wrote 38 MB of messages over 425,000 checks, 2.0/speed-a)
+// check, a compile would write megabytes of messages that never show)
 const need = (ok, message) => {
   if (!ok) throw new CompileError(typeof message === 'function' ? message() : message);
 };
 const WORK = new Set(['drive', 'light', 'pump', 'flow', 'pressure']);
-// the second law's five kinds (2.0/stage2/a0-face-design.md §4), and a face's unknowns' kinds today
+// the second law's five kinds, and a face's unknowns' kinds today
 export const SECOND_LAW = new Set(['dissipative', 'store', 'tie', 'driven', 'modulating']);
 const FACE_KINDS = new Set(['D', 'flux', 'phi', 'level', 'state']);
 
@@ -202,7 +202,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   // doesn't. So it may enter only a kinetic prefactor, a rate's input other than its affinity, which
   // at A = 0 moves nothing (r = g(x)·h(A), h(0) = 0): its equilibrium is then the passive network's
   // whatever x reads. In a store, a tie, a hold, a closure or an affinity it would set an equilibrium,
-  // or a charge, with no free energy behind it (Neon's review of the equilibrium claim, 2 Dec)
+  // or a charge, with no free energy behind it
   const readsState = (x) => x.form.slots.some((s) => kind[s] === 'state');
   const stateRule = (where, what) => `${where}: ${what} reads a state (a gate's fraction), which may enter only a rate's kinetic prefactor (an input other than its affinity): a state stores no free energy, so anywhere else it would shift an equilibrium with nothing behind it`;
   const gauge = Float64Array.from(meta, (u) => u.gauge);
@@ -315,7 +315,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   // (a driven channel's affinity isn't held to the chemical gauge: its work is the driver's, a
   // source's depending on where its other end is, and nothing reads it but the record. It is held
   // to the electrical one where it passes species, which is its charge balance: a pump making net
-  // charge compiled, then stalled Newton with no word why, the Stage 3 review's driven-charge.mjs.
+  // charge would compile, then stall Newton with no word why.
   // A current source is a charge channel onto its terminal's own row, its other end the circuit)
   const affinityOf = (c, where) => input({ terms: c.nu.map(([k, v]) => [k, -v]), constant: c.affinityConstant ?? 0, applied: (c.reservoir ?? []).map(([t, v]) => [t, -v]) }, `${where} (its affinity, −Σν·level)`, !c.work, !c.work || c.carries === 'species');
 
@@ -399,7 +399,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       }
       const join = rateSlot >= 0 && !c.law && !c.work ? 'equilibrium' : 'rate';
       need(c.join === undefined || c.join === join, () => `${where}: join '${c.join}' contradicts its rate (${join === 'equilibrium' ? 'a multiplier slot with no law is an ideal link' : 'a constitutive law is a rate'})`);
-      // its second-law kind, declared (a0-face-design.md §4) and checked against what it is
+      // its second-law kind, declared and checked against what it is
       const second = c.secondLaw;
       need(SECOND_LAW.has(second), () => `${where}: declares no second-law kind (secondLaw: one of ${[...SECOND_LAW].join(', ')}), got ${JSON.stringify(second)}`);
       need((second === 'tie') === (join === 'equilibrium'), () => (second === 'tie'

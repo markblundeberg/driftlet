@@ -46,8 +46,8 @@ import { addTerm } from './kernels/sum.js';
 // Returns its input and the row's weight in it, or null. (A port's link holds no box, its outside
 // level has no node: a conductance from the outside, an external resistance whose RC is the
 // device's, 30 µs on a 5 nm oxide's gate behind 566 S/m², not the metal's 1e-14 s. Taken for the
-// metal's own, the gate moved rigidly with its port's drive, its whole C·ΔV passed through the
-// conductance as an impulse, and the RC never happened: the oracle's F1, 2.0/oracle-fixes-a.)
+// metal's own, the gate would move rigidly with its port's drive, its whole C·ΔV passing through the
+// conductance as an impulse, and the RC would never happen.)
 export function conductorLink(L, row) {
   for (const c of L.channels) {
     if (c.carries !== 'species' || !c.law || c.rows.length !== 1 || c.rows[0] !== row || !c.readback.length || c.inputs.length !== 1) continue;
@@ -160,13 +160,12 @@ function followHeldLevels(L, x, before) {
 // neutral (ε = 0) region, where a box's charge is zero (held neutral). A hold with no node (a
 // port's outside level) is no such box, and its terminal keeps its storage. Its storage is no scale and
 // no constraint: the projection keeps its physical row, the current's balance (as a wire's), and
-// advance's starting step skips it. (Kept as storage, a held current's jump on the analytic axon
-// was singular, and its first step 1e-24 s, from a box charge of 5e-22 mol/m².) A box that holds
+// advance's starting step skips it. (Kept as storage, a held current's jump on an analytic axon
+// would be singular, and its first step 1e-24 s, from a box charge of 5e-22 mol/m².) A box that holds
 // another terminal's plate (a port's window reaching the contact's end box) is no such box: its
 // ions carry the plate's countercharge, which moves with the terminal's V, so the terminal keeps
-// it. (Called chargeless, the cable's injecting contact let it move at a jump in its current, an
-// impulse a·C·(h/2)·ΔI·h/κ, 7.2e-5 C/m² at h = 0.4 mm, and the spike came 1.8 µs early: the
-// review's cable helper, finding 5.) A rate link's outside level (a 'bulk' end whose every carrier
+// it. (Called chargeless, a cable's injecting contact would let it move at a jump in its current, an
+// impulse a·C·(h/2)·ΔI·h/κ, and the spike would come early.) A rate link's outside level (a 'bulk' end whose every carrier
 // passes by a conductance or a velocity) is a supply with no node on which nothing is stored: it
 // stores nothing, and the terminal's charge is its end box's, held neutral. (Kept as storage there,
 // its target, the box's charge unchanged, repeated neutrality and nothing set V̂: every held-current
@@ -237,8 +236,8 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     // only up to a constant once every amount is, its one tie to the contact the metal's ohmic
     // link, a rate. (Straddling as declared, layout's straddles: a face's far-side stores book their
     // charge in the near side's Gauss row across a shared tie of φ̂, and a compartment holding them
-    // keeps its amount. Read from the slots' nodes, those had been pinned too, and the traps'
-    // inventory at a pn junction's face came out 479 times its seed.)
+    // keeps its amount. Read from the slots' nodes, those would be pinned too, and the traps'
+    // inventory at a pn junction's face would come out hundreds of times its seed.)
     if (stores.every((st) => st.straddles)) {
       const island = islandOf.get(j);
       if (island) {
@@ -247,7 +246,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         if (j !== island[0]) continue;
         // (its charge's own scale beside |Q|: its capacity, Σ|∂Q/∂input| over its stores, the amount one RT of
         // input moves, as a terminal's. A face's charge passes through 0, where |Q| is rounding: against it
-        // alone a MOS gate behind R (bench's mos 4, at rest near its zero charge) stalled at its level)
+        // alone a MOS gate behind R at rest near its zero charge stalls at its level)
         const all = island.flatMap((k) => groups[k]), targets = Float64Array.from(all, (st) => before.ws.amount[st.index]);
         let capacity = 0;
         for (const st of all) for (let k = 0; k < st.inputs.length; k++) capacity += Math.abs(before.ws.slopes[st.offset + k]);
@@ -331,8 +330,8 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     if ((!stencils.length && !held.length) || chargelessTerminal(model, t)) return;
     keep[ts] = 0;
     // (its charge's own scale, the terminal's capacitance at the state, Σ|∂Q/∂input| over its plates,
-    // for a unit of input: an uncharged plate's Q is rounding, and against |Q| alone a jump that kept
-    // a double-layer pore's charge to 1.7e-80 mol/m² was refused, the ports review's finding 5)
+    // for a unit of input: an uncharged plate's Q is rounding, and against |Q| alone a jump that keeps
+    // a double-layer pore's charge to 1e-80 mol/m² would be refused)
     let capacitance = 0;
     const sw = (before ?? x).ws;
     for (const st of L.stores) if (st.terminal === t) for (let k = 0; k < st.inputs.length; k++) capacitance += Math.abs(st.charge * sw.slopes[st.offset + k]);
@@ -364,8 +363,8 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     // read sources over the whole window without coupling distant node blocks.
     // (Every floating plate, a blocking gate's too, where a step keeps a blocking gate's own row,
     // step-equation.js: at h = 0 that row, ΔQ = 0, is redundant, and without continuity the jump beside
-    // donnan.test's gate stalled at node 1; at h > 0 it carries h·I exactly, where the window's summed
-    // ionic fluxes lose a small current to cancellation. The react family's review, L2)
+    // a blocking gate stalls; at h > 0 it carries h·I exactly, where the window's summed ionic fluxes
+    // lose a small current to cancellation)
     const floating = before ? floatingPlateSlots(L) : new Map();
     const storedTerminals = new Set(Trows.map(({ t }) => t));
     const clusters = closedClusters(L, {
@@ -398,12 +397,11 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
   // other charged species, each a kept amount and a solved balance, bring in, Σ_held z·dS/dt =
   // Σ_other z·F_r. Its row is the box's charge continuity, I/F = Σ z·F over every species there: those
   // balance rows, z-weighted, join it (as a closed cluster's join its continuity row). Read from the
-  // held supply alone, the held species was made to carry the whole current out of the box at its
-  // own concentration, and the device carried I/t_held: an anion exchanger's 'bulk' K⁺ contact (X =
-  // 1000 mol/m³, K⁺ 0.1 mM, t_K = 5.0e-5) at a held 1 A/m² jumped every potential 70.15 RT (the
-  // ohmic drop of 2e4 A/m² through it, 70.1 RT), and 701 RT at 10 A/m², which the first step's
-  // Newton, at 10 RT an iteration, couldn't undo: "half step underflows at t ≈ 1e-28 … Newton
-  // stalled at φ". Now 3.507e-3 RT per A/m², its ohmic drop at I. (2.0/jump-refusals)
+  // held supply alone, the held species would carry the whole current out of the box at its own
+  // concentration, and the device carry I/t_held: an anion exchanger's 'bulk' K⁺ contact (X = 1000
+  // mol/m³, K⁺ 0.1 mM, t_K = 5.0e-5) at a held 1 A/m² would jump every potential ~70 RT, the ohmic drop
+  // of 2e4 A/m², where its true drop is 3.5e-3 RT per A/m²; at 10 A/m² the first step's Newton, at 10
+  // RT an iteration, can't undo it.
   terminalSlot.forEach((ts, t) => {
     if (ts < 0 || unfold[t] || keep[ts] !== 1 || pins?.has(t) || !chargelessTerminal(model, t)) return;
     const boxes = new Set(L.readbacks.filter((rb) => rb.terminal === t && rb.kind === 'supply' && rb.node >= 0).map((rb) => rb.node));
@@ -528,8 +526,8 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     // how far a correction moves the laws' inputs (each an affine form of the unknowns: ζ, a
     // level difference, a potential drop), its largest: a jump moves every potential together,
     // by up to ΔV/V_T, but the amounts it keeps fix each ζ, and the drop across a segment is a
-    // share of ΔV. (Capped in the potentials, Newton took 10 RT an iteration: a 0.2 → −20 V step
-    // on a diode exceeded its 24 at phi@1.)
+    // share of ΔV. (Capped in the potentials, Newton would take 10 RT an iteration, and a 0.2 → −20 V
+    // step on a diode exceed its iterations.)
     reach(delta) {
       let most = 0;
       for (const c of L.stores) for (const { form: f } of c.inputs) {

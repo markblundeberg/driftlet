@@ -9,23 +9,22 @@
 // a smooth function of the state and the drive's rate: no storage difference over a step, no 1/h,
 // so neither the Gauss rows' residual (repaired by the next solve, a·F·Δ/h in a contact reading)
 // nor the time formula's derivative enters it. In a dielectric λ is the Ramo weight.
-// (2.0/advance-current-design: on 14 devices it agrees with the contact reading within that
-// reading's resolution, and both terminals of a two-terminal device agree to ~1e-8 where the
-// contact readings disagree by up to 2%.)
+// (Measured on 14 devices, it agrees with the contact reading within that reading's resolution,
+// and both terminals of a two-terminal device agree to ~1e-8 where the contact readings disagree
+// by up to 2%.)
 // conduction is F·(Σ gauge·R − λ_box·(…)), displacement F·(T_Q part): c split into its boxes' storage
 // and its charge Q, λ = λ_box + λ_Q.
 // A terminal whose voltage is an unknown (a held current, a source behind R) reads its source's rate,
 // as readout.js does: the drive's I, or (V_app − V)/R. Its split is its charge's rate, displacement
 // F·dQ_t/dt by the same left vector (Kᵀ·λ_Q = ∂Q_t/∂x: its V an unknown, Q_t a function of the state
 // alone but for the other terminals' drives), and conduction the rest, the source's rate less it: a
-// capacitor port at a held current reads all displacement, as its step's ledger does. (A placeholder,
-// conduction = current and displacement 0, read 1 and 0 where the ledger said 0 and 1: api-awkward's
-// D11.) Where λ_Q can't be found but the terminal's conduction is its supplies' rates alone (no
+// capacitor port at a held current reads all displacement, as its step's ledger does (a placeholder,
+// conduction = current and displacement 0, would read 1 and 0 where the ledger says 0 and 1). Where λ_Q can't be found but the terminal's conduction is its supplies' rates alone (no
 // storage booked on them, no conductor folded into its row, no channel but its source on that row: a
 // capacitor plate, a port's plate with its reactions), conduction is F·Σ gauge·R(x), a function of the
 // state, and displacement the source's rate less it, by the terminal's charge balance (a plate behind
-// R on a cell blocking at both ends, and a port with a reaction on one at a held current, read NaN
-// where the reading form's electrolyte floated between the device's two ends: review-dec4a F3).
+// R on a cell blocking at both ends, and a port with a reaction on one at a held current, which would
+// read NaN where the reading form's electrolyte floats between the device's two ends).
 // Elsewhere the split is NaN, never a guess, and advance warns (advance.split-unread); the current
 // itself is the source's and stands. A terminal with no charge (no plate, c = 0) reads displacement 0 exactly.
 // K is the reading's equation (step-equation.js useReading): where the step's matrix at h = 0 is
@@ -86,16 +85,15 @@ export function stateCurrent(model, eqn) {
   const lambdaBox = Array.from({ length: nt }, () => new Float64Array(n)), lambdaQ = Array.from({ length: nt }, () => new Float64Array(n));
   const lambda = Array.from({ length: nt }, () => new Float64Array(n));
   const state = { ok: false, usable: false, lost: false, why: null, factored: false };
-  // (with its forward error checked, xtol: a componentwise backward error passed the factor's first answer
-  // where λ was 1.7e-9 off along the face's charge, its rates 80 A/m² a species there: the 3-terminal
-  // wire at ε 78, 1e-9 s after a step, read its terminals 2.3e-7 A/m² apart, 2.7e-6 of its current,
-  // where Kirchhoff holds them to 7e-14 once one correction is made)
+  // (with its forward error checked, xtol: a componentwise backward error can pass the factor's first
+  // answer where λ is 1e-9 off along a face's charge, its rates large there, and a three-terminal wire
+  // would read its terminals ~1e-6 of its current apart where Kirchhoff holds them to 7e-14 once one
+  // correction is made)
   // (and no row asked for less than rtol of c's largest entry, atol: a row of Kᵀ whose exact terms all
   // vanish has a backward error of 1 short of an exact 0, its residual its whole scale. A held current's
-  // V behind a conductance is one: the myelinated axon's stimulus port at I 0, its row K_VV·λ_V = 0. At
-  // 6.9e-5 s the factor (8.2 digits lost) put 3e-14 into λ_V, each correction took 9 digits off it, the
-  // row never passed, and the solve stalled, its forward estimate 6e-27 after two corrections, keeping
-  // the first answer, 1e-9 off. Sound because a residual ρ of Kᵀλ = c moves the reading by F·ρ·ẋ
+  // V behind a conductance is one: a myelinated axon's stimulus port at I 0, its row K_VV·λ_V = 0, where
+  // the factor's rounding puts 3e-14 into λ_V, each correction takes digits off it, and the row would
+  // never pass. Sound because a residual ρ of Kᵀλ = c moves the reading by F·ρ·ẋ
   // exactly: within rtol·max|c| a row, that is under rtol·max|c|·Σ|ẋ|, and xtol still holds λ itself)
   const solveRtol = 1e-13, solveOptions = { rtol: solveRtol, atol: 0, xtol: 1e-12 };
 
@@ -127,8 +125,8 @@ export function stateCurrent(model, eqn) {
   // this refresh found it, or the terminal has no charge, its displacement 0 exactly)
   const splitOk = new Uint8Array(nt);
   // (every exit sets this refresh's usable: an earlier refresh's true, left standing where a left solve
-  // failed, had advance read every terminal after it on a zeroed λ, its current and its estimate 0, ok and
-  // silent: the myelinated axon's internodes, 7.74 A/m² by their ledger, the Neon review's finding 1)
+  // failed, would have advance read every terminal after it on a zeroed λ, its current and its estimate 0,
+  // ok and silent)
   const failed = (why, lost) => { state.why = why; state.lost = lost; state.usable = mirror !== null; return state; };
   function refresh(x) {
     state.ok = false; state.usable = false; state.lost = false; state.why = null; state.factored = false; state.op = null;
@@ -226,9 +224,9 @@ export function stateCurrent(model, eqn) {
   // And where every terminal but one passes and stores nothing by construction (held at a voltage, no supply
   // or charge readback of its own, no store on it: an 'uncharged' far end of a strictly neutral device), that
   // one's current is minus their sum, zero at every instant: read as 0, its gradient 0, its rounding none.
-  // Through its Ramo weight it read the carried error's inconsistent part: react 72 of the promise fuzzer, one
-  // bath contact and a far end passing nothing, its current −1.7e-15 A/m² and a run at rtol/100 −7.7e-15,
-  // carried an estimate of −4.67e-8, and a chain of its frames was refused on it (2.0/refusal-audit's A2).
+  // Through its Ramo weight it would read the carried error's inconsistent part: a bath contact beside a far
+  // end passing nothing, its current ~1e-15 A/m², would carry an estimate millions of times that, and a chain
+  // of its frames be refused on it.
   const inert = model.terminals.map((_, t) => held[t] && !L.readbacks.some((rb) => rb.terminal === t) && !L.stores.some((st) => st.terminal === t));
   const zeroed = nt >= 2 && !mirror && inert.filter((x) => !x).length === 1 ? inert.indexOf(false) : -1;
 
