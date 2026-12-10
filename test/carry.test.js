@@ -485,7 +485,7 @@ test('F8: a kind switch keeps a steady state steady but not its error bound, whi
 // its Cl⁻: each node's c to 1e-12, the terminal's V, φ across the open stretch to 1e-12 V, the cell's
 // jump scaled (a solve at 310 K's, to 1e-12 V); and a species under a statistics model, whose excess
 // moves with T, refused by name.
-test('an edit of T carries the composition: each node\'s c, a held V, φ within a region, a Donnan jump scaled with T; under a statistics model refused', async () => {
+test('an edit of T and μ° carries the composition: each node\'s c, a held V, φ within a region, a Donnan jump at the kept composition; under a statistics model refused', async () => {
   const { compile: compileFacade } = await import('../src/index.js');
   const { bath, aqueous } = await import('../src/kit.js');
   const water = (T, statistics) => { const w = aqueous(['K+', 'Cl-'], { epsr: 0, T }).materials.water; return statistics ? { ...w, statistics } : w; };
@@ -498,18 +498,33 @@ test('an edit of T carries the composition: each node\'s c, a held V, φ within 
   });
   // (the open stretch between two baths: its own device, the right bath at 20 mV)
   const between = (T) => ({ ...def(T), regions: [def(T).regions[0]], interfaces: undefined, contacts: { left: bath({ 'K+': 100, 'Cl-': 100 }, { reference: 'phi', V: 0 }), right: bath({ 'K+': 50, 'Cl-': 50 }, { reference: 'phi', V: 0.02 }) } });
-  for (const [what, d280] of [['two baths at 20 mV', between(280)], ['beside a bath, a cell whose K⁺ is sealed', def(280)]]) {
-    const dev = compileFacade(d280), s = dev.solve();
+  const shifted = (T) => {
+    const d = def(T);
+    d.materials.cellwater.species['Cl-'].mu0 += 50 * (T - 280);
+    return d;
+  };
+  for (const [what, make, deltaMu] of [
+    ['two baths at 20 mV', between, 0],
+    ['beside a bath, a cell whose K⁺ is sealed', def, 0],
+    ['a cell whose Cl⁻ has an extra 50 J/mol/K shift', shifted, 50 * (310 - 280)],
+  ]) {
+    const dev = compileFacade(make(280)), s = dev.solve();
     assert.equal(s.ok, true, s.reason);
-    const c = dev.edit({ T: 310, 'materials/water': water(310), 'materials/cellwater': water(310) }).carry(s);
+    const warm = make(310);
+    const c = dev.edit({ T: 310, 'materials/water': warm.materials.water, 'materials/cellwater': warm.materials.cellwater }).carry(s);
+    assert.equal(c.ok, true, c.reason);
     for (const k of ['K+', 'Cl-']) s.c[k].forEach((v, g) => assert.ok(Math.abs(c.c[k][g] / v - 1) < 1e-12, `${what}: ${k} at node ${g}, ${c.c[k][g]} against ${v}`));
     s.phi.forEach((v, g) => { if (s.region[g] === s.region[0]) assert.ok(Math.abs((c.phi[g] - c.phi[0]) - (v - s.phi[0])) < 1e-12, `${what}: φ at node ${g}`); });
     if (what === 'two baths at 20 mV') assert.ok(Math.abs(c.terminals.right.V - 0.02) < 1e-15, `${what}: V ${c.terminals.right.V}`);
     else {
-      // (the cell's Donnan jump at its composition scales with T, as a solve at 310 K has it)
-      // (at every node of the cell: each of its levels then meets the bath's through the tie)
-      const s310 = compileFacade(def(310)).solve();
-      for (let g = s.region.indexOf(s.region.at(-1)); g < s.x.length; g++) assert.ok(Math.abs((c.phi[g] - c.phi[0]) - ((s.phi[g] - s.phi[0]) * 310) / 280) < 1e-12 && Math.abs(c.phi[g] - s310.phi[g]) < 1e-12, `${what}: node ${g}, the jump ${c.phi[g] - c.phi[0]} V, at 310 K ${s310.phi[g]}`);
+      // For the tied Cl⁻, φ_R − φ_L also gains Δμ°_R/F when the cell's μ° rises.
+      const s310 = compileFacade(warm).solve();
+      assert.equal(s310.ok, true, s310.reason);
+      for (let g = s.region.indexOf(s.region.at(-1)); g < s.x.length; g++) {
+        const jump = ((s.phi[g] - s.phi[0]) * 310) / 280 + deltaMu / FARADAY;
+        assert.ok(Math.abs((c.phi[g] - c.phi[0]) - jump) < 1e-12 && Math.abs(c.phi[g] - s310.phi[g]) < 1e-12,
+          `${what}: node ${g}, the jump ${c.phi[g] - c.phi[0]} V, at 310 K ${s310.phi[g]}`);
+      }
     }
   }
   const dh = [{ type: 'debye-huckel', species: ['K+', 'Cl-'], epsr: 78.4, a: 0 }];

@@ -230,3 +230,16 @@ test("a pinned φ is a contact's plate, { type: 'pinned', zeroCharge }, and a fa
   }
   compile(hetero({ phi: 'pinned', dipole: 0.1 }));
 });
+
+test('a refusal from inside the core names the path the definition wrote: a graded species under grade.species, a name written literally', () => {
+  const L = 1e-6;
+  const film = (over) => ({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'film', material: 'Si', length: L }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, grid: { hmin: 20e-9, hmax: 100e-9 }, ...over });
+  const graded = film();
+  graded.regions[0].grade = { species: { 'e-': { D: { x: [0, L], values: [1e-5, -1] } } } };
+  refused(() => compile(graded), /^regions\[0\]\.grade\.species\.e-\.D\.values\[1\] must be a diffusion coefficient > 0/);
+  // (a name holding '$&' or '$1' is text, not a replacement pattern)
+  assert.doesNotThrow(() => compile(film({ light: { '$&': { material: 'Si', rate: 1 } } })));
+  refused(() => compile(film({ light: { '$&': { material: 'Si', rate: -1 } } })), /^light\.\$&\.rate \(mol\/\(m³·s\), 0 is dark\) must be a number ≥ 0, got -1$/);
+  refused(() => compile(film({ light: { '$1': { material: 'Si', rate: -1 } } })), /^light\.\$1\.rate /);
+});

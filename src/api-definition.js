@@ -44,7 +44,7 @@
 //   full potential at the ambient pressure, the solvent S's pure liquid's: bathVolume; the end's grade there; with material, the bath's own material's, c neutral
 //   alone and a species the end lacks unlinked: a solution outside, a Donnan step at the end node),
 //   relative to the reference's: a species ('Cl-'), a kit electrode
-//   ({ ion, offset }: AgAgCl puts Cl⁻ 1.13788 V above the wire), or 'phi' (the bath's φ), allowed
+//   ({ ion, offset }: AgAgCl puts Cl⁻ above the wire by its offset at T), or 'phi' (the bath's φ), allowed
 //   only where it is exact (every bath of the device read so, in one material with no statistics
 //   model); 1.x's guards ported: its composition neutral (to 1e-9 of its ionic sum, with the end
 //   region's fixed charge), each species present in the bath material and above 0,
@@ -75,6 +75,7 @@
 import { FARADAY, GAS_CONSTANT, EPS0 } from './constants.js';
 import { nearest } from './options.js';
 import { bathExcesses, electrodeDisagrees } from './definition.js';
+import { referenceAt } from './aqueous-data.js';
 
 /** compile()'s refusal of a definition: its message starts with the path of the offending field and names the fix. */
 export class DefinitionError extends Error {
@@ -491,7 +492,7 @@ function bathContact(c, path, def, side) {
       // (its equation and fixed, where it carries them, must give its offset, or an edit would be dropped)
       const why = electrodeDisagrees(ref);
       need(why === null, `${path}.bath.reference ${why}`);
-      electrode = ref.offset;
+      electrode = referenceAt(ref, def.T).offset;
       ref = ref.ion;
     }
     need(typeof ref === 'string' && level[ref]?.V !== undefined, `${path}.bath.reference: ${shown(ref)} must be a charged species of the bath (${charged.join(', ')}), a kit electrode (AgAgCl, SHE) or 'phi'`);
@@ -657,7 +658,7 @@ export function translate(input) {
   const def = mergeLibrary(input);
   const { version, ...out } = def;
   need(Array.isArray(def.regions) && def.regions.length > 0, 'regions must be a non-empty array, left to right: [{ name, material, length }, …]');
-  const names = new Set();
+  const names = new Set(), graded = [];
   out.regions = def.regions.map((r, k) => {
     const path = `regions[${k}]`;
     need(isObj(r), `${path} must be an object, { name, material, length, … }`);
@@ -686,6 +687,7 @@ export function translate(input) {
       need(!stray.length, `${path}.grade.${stray[0]}: grade's species moved under grade.species in 2.0 (grade: { species: { '${stray[0]}': { mu0, cRef, D } }, epsr })`);
       need(grade.species === undefined || isObj(grade.species), `${path}.grade.species must map species names to { mu0, cRef, D }`);
       rest.grade = { ...(grade.species ?? {}), ...(grade.epsr !== undefined && { epsr: grade.epsr }) };
+      for (const name of Object.keys(grade.species ?? {})) graded.push({ at: `${path}.grade.${name}`, as: `${path}.grade.species.${name}` });
     }
     return rest;
   });
@@ -750,7 +752,7 @@ export function translate(input) {
       return { name, ...l };
     });
   }
-  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), inner: innerNames, warnings: profileWarnings(def) };
+  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), inner: [...graded, ...innerNames], warnings: profileWarnings(def) };
 }
 
 // the paths whose capacitance src reads as phi.C and zeroCharge (for respell)
@@ -763,16 +765,18 @@ function capacitorPaths(def) {
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// (a path's segment ends where a name can't go on: 'grade.Li' isn't the start of 'grade.Li+')
+const END = '(?![\\w+-])';
 // src's spelling and call hints in a message, in the public API's
 export function respell(text, meta) {
   if (typeof text !== 'string') return text;
   let out = text;
   if (meta) {
-    meta.ports.forEach((name, k) => { out = out.replace(new RegExp(`\\bports\\[${k}\\]`, 'g'), `ports.${name}`); });
-    meta.light.forEach((name, k) => { out = out.replace(new RegExp(`\\blight\\[${k}\\]`, 'g'), `light.${name}`); });
-    for (const { at, as } of meta.inner ?? []) out = out.replace(new RegExp(`${escape(at)}\\b`, 'g'), as);
+    meta.ports.forEach((name, k) => { out = out.replace(new RegExp(`\\bports\\[${k}\\]`, 'g'), () => `ports.${name}`); });
+    meta.light.forEach((name, k) => { out = out.replace(new RegExp(`\\blight\\[${k}\\]`, 'g'), () => `light.${name}`); });
+    for (const { at, as } of meta.inner ?? []) out = out.replace(new RegExp(`${escape(at)}${END}`, 'g'), () => as);
     for (const p of meta.capacitors) {
-      out = out.replace(new RegExp(`${escape(p)}\\.phi\\.C\\b`, 'g'), `${p}.capacitance.C`).replace(new RegExp(`${escape(p)}\\.zeroCharge\\b`, 'g'), `${p}.capacitance.zeroCharge`);
+      out = out.replace(new RegExp(`${escape(p)}\\.phi\\.C\\b`, 'g'), () => `${p}.capacitance.C`).replace(new RegExp(`${escape(p)}\\.zeroCharge\\b`, 'g'), () => `${p}.capacitance.zeroCharge`);
     }
   }
   return out

@@ -1,8 +1,8 @@
 // The 1.x definition shape, read for the 2.0 slice. normalize(def) validates a plain 1.x device
 // definition (docs/device.md) and returns its normalised form, or throws a SliceError whose
 // message starts with the path of the offending field. A field 1.x has but this slice doesn't
-// is refused by name ("not in the 2.0 slice"), never ignored, so that the differential oracle
-// can feed src the same scenarios as 1.26.0 and see a refusal where the slice ends.
+// is refused by name ("not in the 2.0 slice"), never ignored: a field dropped in silence would
+// compile a different device than the one written.
 //
 // The subset: species with z (and cRef); materials with a finite ε ≥ 0 (ε = 0: strictly neutral,
 // each node's charge zero, beside a Donnan face, a capacitive face with a diffuse layer, a
@@ -44,6 +44,7 @@
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
+import { referenceAt } from './aqueous-data.js';
 import { KIND, rkConvex, excessAt, dhCompositionAdmissible } from './statistics.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { buildGrid, applyGeometry, crossSection, defaultSpacing, gridGiven } from './grid.js';
@@ -361,7 +362,7 @@ function donnanFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
 // since they differ in what a user sees (a charging current, impedance's C_dl arc, and beside a
 // strictly neutral electrolyte the diffuse layer's Frumkin effect), and a zero charge isn't defaulted
 // either (1.x's default beside an ε = 0 electrolyte was the bare face).
-function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex, RT) {
+function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex, T, RT) {
   need(!(matL.conductor && matR.conductor), `${path}: a face between two conductors (phi: 'neutral') is planned, not built`);
   for (const k of ['dipole', 'step']) need(idef[k] === undefined, `${path}.${k}: a conductor has no φ, so its face takes no alignment (zeroCharge sets its capacitor)`);
   need(idef.planes === undefined && idef.gaps === undefined, `${path}: a conductor's face is spelt phi: 'neutral' or { type: 'capacitive', C } with zeroCharge`);
@@ -427,7 +428,7 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
     diffuse = { epsr: positive(idef.diffuse.epsr, `${path}.diffuse.epsr`) };
     layerIsIdeal(electrolyte, `${path}.diffuse`, species);
   } else need(idef.diffuse === undefined, `${path}.diffuse: a diffuse layer is a strictly neutral (ε = 0) electrolyte's; '${electrolyte.name}' (ε > 0) resolves its own in its cells`);
-  const zeroCharge = uncharged ? null : zeroChargeOf(idef.zeroCharge, `${path}.zeroCharge`, electrolyte, metal === 'left' ? matL : matR, species, speciesIndex, RT, { inner, epsr: diffuse ? diffuse.epsr : electrolyte.epsr });
+  const zeroCharge = uncharged ? null : zeroChargeOf(idef.zeroCharge, `${path}.zeroCharge`, electrolyte, metal === 'left' ? matL : matR, species, speciesIndex, T, RT, { inner, epsr: diffuse ? diffuse.epsr : electrolyte.epsr });
   const edge = { name: 'edge', charge: 0, ...(diffuse && { diffuse }) };
   const ihp = inner && { name: 'edge-inner', charge: 0, adsorbate: species[inner.species].name };
   const planes = metal === 'left' ? [{ name: 'metal', charge: 0 }, ...(ihp ? [ihp] : []), edge] : [edge, ...(ihp ? [ihp] : []), { name: 'metal', charge: 0 }];
@@ -549,7 +550,7 @@ function surfaceOf(sdef, sp, speciesIndex) {
 // x1 = x2 + q_a/C_i, and θ from Frumkin's isotherm at the inner plane, ln(θ/(1 − θ)) + gθ =
 // ln(c_a/c_ref) − z_a·x1/V_T + (μ°_solution − μ°_adsorbed)/RT; its residual rises in θ for an adsorbate
 // of either sign (or none), bisected. Esin–Markov is its shift with composition (test/electrode-inner.test.js).
-function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, layer = {}) {
+function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, T, RT, layer = {}) {
   if (!isObject(zc)) return finite(zc, `${path} (V_F − φ_edge at zero charge, V)`);
   fields(zc, path, ['E', 'vs']);
   const E = finite(zc.E, `${path}.E (V, the potential of zero charge against vs)`), vp = `${path}.vs`;
@@ -612,7 +613,7 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, laye
     need(solution.present[i], `${where}: '${zc.vs.ion}' is absent from '${solution.name}', the solution beside the face`);
     const c = positive(zc.vs.at[zc.vs.ion], `${vp}.at.${zc.vs.ion} (mol/m³)`);
     terms.push({ name: zc.vs.ion });
-    flat = E + (solution.mu0[i] + RT * (Math.log(c / solution.cRef[i]) + excess(i))) / (species[i].z * FARADAY) - zc.vs.offset;
+    flat = E + (solution.mu0[i] + RT * (Math.log(c / solution.cRef[i]) + excess(i))) / (species[i].z * FARADAY) - referenceAt(zc.vs, T).offset;
   } else {
     need(nuE !== 0, `${where}: the metal's carrier '${species[e].name}' takes no part: not a reference couple`);
     need(charge === 0, `${where}: charge doesn't balance`);
@@ -1336,14 +1337,19 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       return mat.mu0[i] + RT * Math.log(c / mat.cRef[i]); // μ̄ − zFφ outside, J/mol
     };
     // the bath's reference: none or 'phi', the port's V is the outside's φ (a salt bridge's idealisation); a
-    // charged species of the bath, its own electrode, or a kit electrode { ion, offset } (AgAgCl: Cl⁻ 1.13788
-    // V above the wire), the port's V that electrode's reading less the bath's offset. shift = φ_outside − V,
+    // charged species of the bath, its own electrode, or a kit electrode { ion, offset } (AgAgCl at the
+    // device's T), the port's V that electrode's reading less the bath's offset. shift = φ_outside − V,
     // so each linked charged species sits at its level there.
     let shift = 0;
     if (bath && pdef.bath.reference !== undefined && pdef.bath.reference !== 'phi') {
       const rp = `${path}.bath.reference`, raw = pdef.bath.reference;
       need(typeof raw === 'string' || (isObject(raw) && typeof raw.ion === 'string' && typeof raw.offset === 'number'), `${rp}: a species of the bath ('Cl-'), a kit electrode { ion, offset } (AgAgCl, SHE) or 'phi', got ${shown(raw)}`);
-      const ion = typeof raw === 'string' ? raw : raw.ion, electrode = typeof raw === 'string' ? 0 : finite(raw.offset, `${rp}.offset`);
+      const ion = typeof raw === 'string' ? raw : raw.ion;
+      let electrode = 0;
+      if (typeof raw !== 'string') {
+        finite(raw.offset, `${rp}.offset`);
+        electrode = referenceAt(raw, def.T).offset;
+      }
       const r = speciesIndex.get(ion);
       need(r !== undefined && bath.has(r) && species[r].z !== 0, `${rp}: '${ion}' must be a charged species of the bath (${[...bath.keys()].filter((i) => species[i].z !== 0).map((i) => species[i].name).join(', ')})`);
       const offset = pdef.bath.offset === undefined ? 0 : finite(pdef.bath.offset, `${path}.bath.offset (V)`);
@@ -1848,7 +1854,7 @@ export function normalize(def) {
     const matL = gradedAt(materials[regions[f].material], regions[f], grid.x[grid.regionEnd[f]]), matR = gradedAt(materials[regions[f + 1].material], regions[f + 1], grid.x[grid.regionStart[f + 1]]);
     const neutralSide = (m) => !m.conductor && m.epsr === 0;
     if (matL.conductor || matR.conductor) {
-      faces.push(conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex, RT));
+      faces.push(conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex, T, RT));
       continue;
     }
     if (isObject(idef.phi) && idef.phi.type === 'capacitive') {
@@ -2313,9 +2319,9 @@ function neutralContacts(ends, { species, reactions, ports, grid }) {
   }
 }
 
-// A material whose D and ε are for the device's T but whose μ° aren't (mu0T, as aqueous(names, { T })
-// writes 298.15): its μ° matter only where a reaction's net μ° in it isn't zero, or a face passes a
-// species into another material whose μ° for it differs; there, a warning ('definition.mu0T') names
+// A material whose D and ε are for the device's T but whose μ° aren't (mu0T):
+// its μ° matter where a reaction's net μ° in it isn't zero or a face passes a species into another
+// material whose μ° for it differs; there, a warning ('definition.mu0T') names
 // each such place (1.x's, src/device.js; docs/data.md). Where they cancel, nothing: a pump or a channel
 // moving the same ions between compartments of one water, a bath of the end's own material, SRH and
 // Auger in a semiconductor (which gives no mu0T). A graded region's μ° are the grade's, not compared.

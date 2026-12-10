@@ -1,10 +1,11 @@
 // The kit's half-reaction levels (1.x's src/equation.js level(), taking a result), shared by the kit's
-// level() and traces(): levelOf(r, half | electrode, standard, zOf) → per node of r, the electron
+// level() and traces(): levelOf(r, half | electrode, standard, zOf, T) → per node of r, the electron
 // voltage −μ̄_e/F at which the couple is in equilibrium with the local composition (kit.js's contract
 // says the rest). zOf(name) gives a participant's charge from the device (the result's, or a
 // definition's); without it, or for a name it doesn't know, the charge is read from the result.
 import { FARADAY } from './constants.js';
 import { stoichiometry, electrodeDisagrees } from './definition.js';
+import { referenceAt } from './aqueous-data.js';
 import { KitError, need, isObj, num } from './kit-error.js';
 
 // --- half-reactions and their levels (1.x's src/equation.js half() and level(), taking a result)
@@ -39,7 +40,7 @@ function chargeOf(r, name) {
   return 0;
 }
 
-export function levelOf(r, reaction, standard, zOf) {
+export function levelOf(r, reaction, standard, zOf, T = undefined) {
   need(isObj(r) && isObj(r.mu) && isObj(r.V) && isObj(r.Vstd) && r.x?.length > 0, 'level(r, half): r is a result of a 2.0 device (a solve, an advance, …), whose mu, V and Vstd it reads');
   need(isObj(reaction), "level(r, half): give a half-reaction, half('Fe3+ + e- = Fe2+'), or a kit electrode (AgAgCl, SHE)");
   const n = r.x.length, out = new Array(n).fill(NaN);
@@ -51,7 +52,8 @@ export function levelOf(r, reaction, standard, zOf) {
     const why = electrodeDisagrees(reaction, zOf?.(reaction.ion));
     need(why === null, `level: the electrode ${why}, or pass the couple alone, half(equation, fixed)`);
     const V = (standard ? r.Vstd : r.V)[reaction.ion];
-    for (let g = 0; g < n; g++) out[g] = V[g] - reaction.offset;
+    const offset = referenceAt(reaction, T).offset;
+    for (let g = 0; g < n; g++) out[g] = V[g] - offset;
     return out;
   }
   const { equation, fixed = {} } = reaction;
