@@ -25,8 +25,8 @@
   <h1>A one-file starter: a solar cell's I–V curve</h1>
   <p>A silicon n⁺p cell under light, its I–V curve recomputed as you move the slider. Every point is a full
     self-consistent drift–diffusion solve, with electrons and holes recombining (a 0.6 µs lifetime in the
-    base, a 48 µm diffusion length) and an ohmic back contact that takes the carriers that reach it, in the
-    browser. So the short-circuit current, the open-circuit voltage and the fill factor come out of the
+    base, a 48 µm diffusion length) and an ohmic back contact that takes the carriers that reach it, in a
+    Web Worker beside the page, so the slider stays responsive while a curve solves. So the short-circuit current, the open-circuit voltage and the fill factor come out of the
     device, not out of the ideal-diode equation: change the lifetime, the base's thickness or its doping in
     one line, or let the light be absorbed with depth (a <code>flux</code> and <code>alpha</code> in place of its <code>rate</code>), and they follow.
     The dashed curve is the dark curve moved up by J<sub>sc</sub>. The page loads driftlet from a pinned CDN
@@ -57,12 +57,14 @@
 &lt;div id="readout"&gt;&lt;/div&gt;
 &lt;div id="figure"&gt;&lt;/div&gt;
 &lt;script type="module"&gt;
-import { compile, units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/index.js';
+import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/index.js';
 import { ohmic, semiconductor } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/kit.js';
+import { compileInWorker } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/worker.js';
 
 // A silicon n⁺p cell, its electrons and holes drifting, diffusing and recombining (τ ≈ 0.6 µs in the
-// p base) under light that makes pairs uniformly at G mol/(m³·s). Every point is a self-consistent solve.
-const cell = (G) =&gt; compile({
+// p base) under light that makes pairs uniformly at G mol/(m³·s). Every point is a self-consistent solve,
+// run in a Web Worker so the page stays responsive while it solves.
+const cell = (G) =&gt; ({
   T: 300,
   library: [semiconductor('Si')],
   regions: [
@@ -77,13 +79,20 @@ const cell = (G) =&gt; compile({
 const volts = Array.from({ length: 36 }, (_, k) =&gt; k * 0.02);
 // The current delivered at each voltage, in mA/cm², each solve starting from the last: a terminal's
 // current is into the device, and the photocurrent leaves through the p side's contact on the right.
-const curve = (dev) =&gt; {
-  let r = dev.solve();
-  return volts.map((V) =&gt; ((r = dev.solve({ from: r, V: { right: V } })), -r.terminals.right.current / 10));
+// (A device in a Worker answers each call with a promise: await it.)
+const curve = async (dev) =&gt; {
+  let r = await dev.solve();
+  const J = [];
+  for (const V of volts) {
+    r = await dev.solve({ from: r, V: { right: V } });
+    J.push(-r.terminals.right.current / 10);
+  }
+  return J;
 };
 // The voltage the cell settles at with I (A/m²) driven into its right contact: 0 is open circuit.
-const voltageAt = (dev, I) =&gt; dev.solve({ I: { right: I } }).terminals.right.V;
-const darkCell = cell(0), dark = curve(darkCell);
+const voltageAt = async (dev, I) =&gt; (await dev.solve({ I: { right: I } })).terminals.right.V;
+// One Worker holds the dark cell; each light is an edit of it (new hardware, in the same Worker).
+const darkCell = await compileInWorker(cell(0)), dark = await curve(darkCell);
 
 // The page: the I–V curve in the light, and the dark curve shifted by the short-circuit current.
 function plot(light, Jsc, Voc) {
@@ -93,18 +102,35 @@ function plot(light, Jsc, Voc) {
   const xs = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7].map((V) =&gt; `&lt;text x="${X(V)}" y="${H - 18}" text-anchor="middle" font-size="12"&gt;${V}&lt;/text&gt;`).join('');
   return `&lt;svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="sans-serif"&gt;${grid}${xs}&lt;text x="340" y="${H - 2}" text-anchor="middle" font-size="12"&gt;voltage (V)&lt;/text&gt;&lt;text x="14" y="150" font-size="12" transform="rotate(-90 14 150)" text-anchor="middle"&gt;current (mA/cm²)&lt;/text&gt;${line(light, '#c0392b')}${line(dark.map((j) =&gt; j + Jsc), '#333', '5 4')}&lt;circle cx="${X(Voc)}" cy="${Y(0)}" r="4" fill="#c0392b"/&gt;&lt;text x="610" y="40" text-anchor="end" font-size="13" fill="#c0392b"&gt;in the light&lt;/text&gt;&lt;text x="610" y="58" text-anchor="end" font-size="13" fill="#333"&gt;dark + J_sc (dashed)&lt;/text&gt;&lt;/svg&gt;`;
 }
-function update() {
-  const G = +document.getElementById('G').value, readout = document.getElementById('readout');
-  document.getElementById('Gout').textContent = `${G} mol/(m³·s)`;
+async function show(G) {
+  const readout = document.getElementById('readout');
+  let lit;
   try {
-    const lit = cell(G), light = curve(lit), Jsc = light[0], Voc = voltageAt(lit, 0);
+    lit = await darkCell.edit({ 'light/sun': cell(G).light.sun });
+    const light = await curve(lit), Jsc = light[0], Voc = await voltageAt(lit, 0);
     const mpp = Math.max(...volts.map((V, k) =&gt; V * light[k])); // mW/cm²
-    const superposed = voltageAt(darkCell, Jsc * 10); // the dark cell, driven at J_sc: where superposition puts V_oc
+    const superposed = await voltageAt(darkCell, Jsc * 10); // the dark cell, driven at J_sc: where superposition puts V_oc
     readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²`;
     document.getElementById('figure').innerHTML = plot(light, Jsc, Voc);
   } catch (e) {
     readout.textContent = `no answer at G = ${G}: ${e.message}`; // a solve that fails says why when read
+  } finally {
+    lit?.release(); // (frees the lit cell in the Worker)
   }
+}
+// One curve at a time: a slider move that comes while one is solving asks for one more, at the
+// slider's latest value, instead of queueing every move.
+let busy = false, again = false;
+async function update() {
+  const G = +document.getElementById('G').value;
+  document.getElementById('Gout').textContent = `${G} mol/(m³·s)`;
+  if (busy) return void (again = true);
+  busy = true;
+  do {
+    again = false;
+    await show(+document.getElementById('G').value);
+  } while (again);
+  busy = false;
 }
 document.getElementById('G').addEventListener('input', update);
 update();
@@ -117,12 +143,14 @@ update();
     has templates for the rest.</p>
 </main>
 <script type="module">
-import { compile, units } from '../src/index.js';
+import { units } from '../src/index.js';
 import { ohmic, semiconductor } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 
 // A silicon n⁺p cell, its electrons and holes drifting, diffusing and recombining (τ ≈ 0.6 µs in the
-// p base) under light that makes pairs uniformly at G mol/(m³·s). Every point is a self-consistent solve.
-const cell = (G) => compile({
+// p base) under light that makes pairs uniformly at G mol/(m³·s). Every point is a self-consistent solve,
+// run in a Web Worker so the page stays responsive while it solves.
+const cell = (G) => ({
   T: 300,
   library: [semiconductor('Si')],
   regions: [
@@ -137,13 +165,20 @@ const cell = (G) => compile({
 const volts = Array.from({ length: 36 }, (_, k) => k * 0.02);
 // The current delivered at each voltage, in mA/cm², each solve starting from the last: a terminal's
 // current is into the device, and the photocurrent leaves through the p side's contact on the right.
-const curve = (dev) => {
-  let r = dev.solve();
-  return volts.map((V) => ((r = dev.solve({ from: r, V: { right: V } })), -r.terminals.right.current / 10));
+// (A device in a Worker answers each call with a promise: await it.)
+const curve = async (dev) => {
+  let r = await dev.solve();
+  const J = [];
+  for (const V of volts) {
+    r = await dev.solve({ from: r, V: { right: V } });
+    J.push(-r.terminals.right.current / 10);
+  }
+  return J;
 };
 // The voltage the cell settles at with I (A/m²) driven into its right contact: 0 is open circuit.
-const voltageAt = (dev, I) => dev.solve({ I: { right: I } }).terminals.right.V;
-const darkCell = cell(0), dark = curve(darkCell);
+const voltageAt = async (dev, I) => (await dev.solve({ I: { right: I } })).terminals.right.V;
+// One Worker holds the dark cell; each light is an edit of it (new hardware, in the same Worker).
+const darkCell = await compileInWorker(cell(0)), dark = await curve(darkCell);
 
 // The page: the I–V curve in the light, and the dark curve shifted by the short-circuit current.
 function plot(light, Jsc, Voc) {
@@ -153,18 +188,35 @@ function plot(light, Jsc, Voc) {
   const xs = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7].map((V) => `<text x="${X(V)}" y="${H - 18}" text-anchor="middle" font-size="12">${V}</text>`).join('');
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="sans-serif">${grid}${xs}<text x="340" y="${H - 2}" text-anchor="middle" font-size="12">voltage (V)</text><text x="14" y="150" font-size="12" transform="rotate(-90 14 150)" text-anchor="middle">current (mA/cm²)</text>${line(light, '#c0392b')}${line(dark.map((j) => j + Jsc), '#333', '5 4')}<circle cx="${X(Voc)}" cy="${Y(0)}" r="4" fill="#c0392b"/><text x="610" y="40" text-anchor="end" font-size="13" fill="#c0392b">in the light</text><text x="610" y="58" text-anchor="end" font-size="13" fill="#333">dark + J_sc (dashed)</text></svg>`;
 }
-function update() {
-  const G = +document.getElementById('G').value, readout = document.getElementById('readout');
-  document.getElementById('Gout').textContent = `${G} mol/(m³·s)`;
+async function show(G) {
+  const readout = document.getElementById('readout');
+  let lit;
   try {
-    const lit = cell(G), light = curve(lit), Jsc = light[0], Voc = voltageAt(lit, 0);
+    lit = await darkCell.edit({ 'light/sun': cell(G).light.sun });
+    const light = await curve(lit), Jsc = light[0], Voc = await voltageAt(lit, 0);
     const mpp = Math.max(...volts.map((V, k) => V * light[k])); // mW/cm²
-    const superposed = voltageAt(darkCell, Jsc * 10); // the dark cell, driven at J_sc: where superposition puts V_oc
+    const superposed = await voltageAt(darkCell, Jsc * 10); // the dark cell, driven at J_sc: where superposition puts V_oc
     readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²`;
     document.getElementById('figure').innerHTML = plot(light, Jsc, Voc);
   } catch (e) {
     readout.textContent = `no answer at G = ${G}: ${e.message}`; // a solve that fails says why when read
+  } finally {
+    lit?.release(); // (frees the lit cell in the Worker)
   }
+}
+// One curve at a time: a slider move that comes while one is solving asks for one more, at the
+// slider's latest value, instead of queueing every move.
+let busy = false, again = false;
+async function update() {
+  const G = +document.getElementById('G').value;
+  document.getElementById('Gout').textContent = `${G} mol/(m³·s)`;
+  if (busy) return void (again = true);
+  busy = true;
+  do {
+    again = false;
+    await show(+document.getElementById('G').value);
+  } while (again);
+  busy = false;
 }
 document.getElementById('G').addEventListener('input', update);
 update();
