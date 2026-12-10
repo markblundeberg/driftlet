@@ -132,7 +132,9 @@ What's been measured:
   two strictly neutral salt cells, each against fixed-step BDF2 on a doubling grid,
   Richardson-extrapolated): the worst error over currents, voltages, potentials and amounts at four
   times a run, over its promised scale, is 1.50 at `rtol` 1e-3, 1.00 at 1e-4 and 1.49 at 1e-6, each
-  a current, every potential and amount under 0.2 (advance.js's head has the figures).
+  a current (an ε = 0 CaCl₂ cell's, an ε = 0 NaCl cell's and a charged well's), every potential and
+  amount under 0.2; the Fe cell sits at 0.013–0.019 and a diode held at −1 V's current at 0.032–0.054,
+  in 28,941, 64,690 and 370,068 factorizations over the fifteen.
 - **A fuzzer of the promise**, `npm run promise` (bench/promise.js), in CI: random devices from
   stress's families and a closed autocatalytic film, under jumps, ramps, sines, staircases, held
   currents, chains of calls, regrids, series resistances, ports and `rtol` from 1e-8 to 1e-3, each
