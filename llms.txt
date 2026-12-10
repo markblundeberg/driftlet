@@ -652,7 +652,8 @@ adaptively (BDF2) from the state you pass to a time: `by` a duration, `to` a tim
 clock (absolute, as a waveform's times are). Without `from` it starts cold, at each region's `c0`
 node by node: a state it didn't simulate reaching (a packet already injected, a salt gradient).
 
-- **Nothing is recorded unless asked.** `record: { every: Δt }` or `{ times: [...] }`, with
+- **Nothing is recorded unless asked.** `record: { every: Δt }` or `{ times: [...] }` (clock times,
+  like `to`: from a state at `s.time`, write `s.time + t`; times outside the call are skipped), with
   `probes` beside either (`{ x, species }` a concentration, `quantity: 'V'` or `'mu'`;
   `{ x, quantity: 'phi' }`; `{ interface: 'A|B', flux: 'K+' }`; `{ interface: 'A|B', gate: 'm' }`),
   gives `r.trace`: `t`, `terminals[name].{ V, current, passed }`, `probes[j]`. Row 0 is the call's
