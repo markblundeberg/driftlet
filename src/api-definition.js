@@ -1,4 +1,4 @@
-// The public definition (the Stage 3 API draft §1) and its translation onto src's compile.
+// The public definition and its translation onto src's compile.
 //
 // CONTRACT
 //
@@ -11,24 +11,24 @@
 // a region's table covering under half its region, not handed to a region it covers). What it
 // translates:
 // - plain data only: a function anywhere is refused (it can't go to a Worker or into a file, and a
-//   model's key can't tell two apart), naming kit tabulate() for a profile (D7); a waveform on a
+//   model's key can't tell two apart), naming kit tabulate() for a profile; a waveform on a
 //   terminal is refused as a control of advance();
 // - version: 2 or absent; 1 (or anything else) refused, naming the migration table;
 // - T required (K), no default; library: [pieces], each { species, materials }, merged by name (a
 //   species given twice differently refused; a material given by two pieces merged where their
-//   species are disjoint and their other fields agree, else refused by name: mergeMaterial, K6);
+//   species are disjoint and their other fields agree, else refused by name: mergeMaterial);
 // - regions: name required (a string with no '|' or '/', the separators of faces and edit paths),
 //   donors/acceptors (mol/m³, each a number or a profile { x, values } in device x) → fixedCharge =
 //   F·(N_D − N_A) (C/m³; tables on the union of their knots), one or the other; grade: {
 //   species: { name: { mu0, cRef, D } }, epsr } → src's grade (its species at its top level);
 // - interfaces: keyed 'A|B' (or an array, the positional spelling); capacitance: { C, zeroCharge }
-//   → phi: { type: 'capacitive', C } and zeroCharge (D5): at a metal's face zeroCharge is best an
+//   → phi: { type: 'capacitive', C } and zeroCharge: at a metal's face zeroCharge is best an
 //   electrode potential against a named couple, { E, vs: { equation, at } }; a number (and at a contact
 //   or a port the only form) is V − φ_edge at zero charge, V the terminal's and φ_edge the
 //   electrolyte's φ at the plate, in the model's gauge (μ̄ = μ° + RT ln(c/c_ref) + zFφ): zeroCharge 0
 //   at a blocking plate holds it uncharged when the plate's V equals the φ the electrolyte's levels give
 //   it, and between two such plates at one V the cell is at zero charge throughout; gates need gating: { inside, voltage }
-//   (D11): inside, the region whose φ less the other's the rates read; voltage 'membrane' (the
+//   inside, the region whose φ less the other's the rates read; voltage 'membrane' (the
 //   membrane's own drop) or 'bath-to-bath' (the voltage between the two baths, Hodgkin and
 //   Huxley's): the rates' midpoints and scales × k and C ÷ k, k = 1 − C·Σ_sides λ_D/ε, λ_D from each
 //   side's composition (its contact's bath, or its region's c0), so the membrane in series with its
@@ -46,11 +46,11 @@
 //   relative to the reference's: a species ('Cl-'), a kit electrode
 //   ({ ion, offset }: AgAgCl puts Cl⁻ 1.13788 V above the wire), or 'phi' (the bath's φ), allowed
 //   only where it is exact (every bath of the device read so, in one material with no statistics
-//   model: D6); 1.x's guards ported: its composition neutral (to 1e-9 of its ionic sum, with the end
+//   model); 1.x's guards ported: its composition neutral (to 1e-9 of its ionic sum, with the end
 //   region's fixed charge), each species present in the bath material and above 0,
 //   no φ law or capacitor beside it, no species links or terminal beside it; and each species that
 //   moves in the end material listed in c (a trace for one it holds none of) or named in sealed, held
-//   back there (blocked): a bath that left one out sealed it in silently;
+//   back there (blocked): a bath that left one out would seal it in silently;
 // - ports: an object keyed by name (1.x's array refused), window: [x0, x1] in device x → src's
 //   from/to in metres into the region (1.x's from/to refused: read in device x a copied window sits
 //   silently elsewhere); light: an object keyed by name (an array refused);
@@ -66,7 +66,7 @@
 // editDefinition(def, patch) and regridDefinition(def, grid) → a new definition: the edit's
 // '/'-paths by name (a region by its name, a port, light source or contact by its key, a face by
 // 'A|B', a species by its name, a bulk reaction by its index), each value replacing what is there
-// whole (D8); the grid, a terminal's drive (V, I, R) and a region's c0 refused as other verbs' jobs; a
+// whole; the grid, a terminal's drive (V, I, R) and a region's c0 refused as other verbs' jobs; a
 // container keyed by names (contacts, interfaces, ports, materials, light, regions, species) replaced
 // whole by a value that drops names it had is refused, naming them, unless the patch drops each by
 // its path ('contacts/right': undefined).
@@ -108,7 +108,7 @@ function keysOf(obj, path, known, renames = {}, said = {}) {
   }
 }
 
-// --- a profile, { x, values } in device x (D7): read linearly, constant beyond its ends (definition.js)
+// --- a profile, { x, values } in device x: read linearly, constant beyond its ends (definition.js)
 const isTable = (v) => isObj(v) && (v.x !== undefined || v.values !== undefined);
 function checkTable(v, path, what, ok) {
   keysOf(v, path, ['x', 'values']);
@@ -125,11 +125,10 @@ function valueAt(v, at) {
   const k = x.findLastIndex((t) => t <= at);
   return values[k] + ((values[k + 1] - values[k]) * (at - x[k])) / (x[k + 1] - x[k]);
 }
-// A profile is in device x, held at its end values beyond them, so one written in its region's own x
-// on a region that doesn't start at 0 gives most of the region its last value, silently (the facade
-// review's F7: p = 9.999e15 cm⁻³ throughout where the table ran 6.2e13 → 1.0e16). Warned only where
-// the table covers under half its region and the same table isn't given to a region it does cover (one
-// implant table handed to every region, its tail the right value beyond, is a use that is right)
+// A profile is in device x, held at its end values beyond them, so one written in its region's own x on a
+// region that doesn't start at 0 gives most of the region its last value, silently. Warned only where the
+// table covers under half its region and the same table isn't given to a region it does cover (one implant
+// table handed to every region, its tail the right value beyond, is a use that is right)
 function profileWarnings(def) {
   const out = [], starts = [];
   def.regions.reduce((x, g) => { starts.push(x); return x + (typeof g?.length === 'number' ? g.length : 0); }, 0);
@@ -179,7 +178,7 @@ function plainData(v, path, seen = new Set()) {
   seen.delete(v);
 }
 
-// Two pieces of one material, merged (K6): aqueous(['H+', 'Cl-']) and a piece adding H₂ to 'water' are
+// Two pieces of one material, merged: aqueous(['H+', 'Cl-']) and a piece adding H₂ to 'water' are
 // one water. Their species must be disjoint; every other field present on both must be equal (epsr, T,
 // mu0T, data, and each statistics model and maxwellStefan's closure and frame where both state them),
 // else refused by name; a field the add-on leaves out is the base's. Refused by name, too, what the
@@ -191,7 +190,7 @@ function plainData(v, path, seen = new Set()) {
 // it (a model equal to one of the base's but for its species joins it; any other is added). A
 // Debye–Hückel model is the solution's one ionic strength (definition.js takes one a material), so an
 // add-on's joins the base's or is refused, naming the field that differs (ε_r 78.4000001 against 78.4
-// made two models, two κ, and moved the concentrations 6–10% in silence: review-dec4a F2); and one
+// would make two models, two κ, and move the concentrations by percents in silence); and one
 // brought to a base without one would leave the base's ions out of κ unless the base states them. A
 // conductor's material is given whole.
 const canon = (v) => JSON.stringify(v, (_, x) => (isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
@@ -290,8 +289,8 @@ export function mergeLibrary(def) {
       else species.push(sp);
     }
     for (const [name, m] of Object.entries(piece.materials ?? {})) {
-      // (two pieces of one material is most often a species added to it, which a rename wouldn't do:
-      // the docs-kit port's item 6; merged where they can be, K6)
+      // (two pieces of one material is most often a species added to it, which a rename wouldn't do: merged
+      // where they can be)
       if (materials[name]) materials[name] = mergeMaterial(materials[name], m, { name, at: `library[${k}]`, first: from[name], species });
       else materials[name] = m;
       from[name] ??= `library[${k}]`;
@@ -301,7 +300,7 @@ export function mergeLibrary(def) {
   return { ...rest, species, materials };
 }
 
-// --- a capacitor: capacitance: { C, zeroCharge } (D5), 1.x's phi: { type: 'capacitive', C } refused
+// --- a capacitor: capacitance: { C, zeroCharge }, 1.x's phi: { type: 'capacitive', C } refused
 const capacitive1x = (obj, path) => need(!(obj.phi?.type === 'capacitive' || obj.phi === 'capacitive'), `${path}.phi: { type: 'capacitive', C } became capacitance: { C, zeroCharge } in 2.0 (zeroCharge inside it, as at a port)`);
 function capacitor(obj, path, { zeroChargeNeeded }) {
   capacitive1x(obj, path);
@@ -326,7 +325,7 @@ function capacitor(obj, path, { zeroChargeNeeded }) {
   return out;
 }
 
-// --- gates: which side is inside, and the voltage their rates were fitted in (D11)
+// --- gates: which side is inside, and the voltage their rates were fitted in
 function gating(face, path, def, f, left, right) {
   const g = face.gating;
   if (face.gates === undefined) {
@@ -395,10 +394,10 @@ function bathContact(c, path, def, side) {
   }
   const bm = own ? def.materials[bath.material] : mat, bmName = own ? bath.material : reg.material;
   const RT = GAS_CONSTANT * def.T, byName = new Map((def.species ?? []).map((s) => [s.name, s]));
-  // A bath is a reservoir: a species it holds none of is held there at ~0, a trace, not walled in. One
-  // it leaves out was blocked (sealed in): HCl | KCl, each bath written without the other's cation,
-  // gave E = 0 exactly where the junction is 26.85 mV (the facade review's F1; 1.x's reading too). So
-  // each species that moves in the end material is listed (a trace for none) or sealed by name
+  // A bath is a reservoir: a species it holds none of is held there at ~0, a trace, not walled in. One it
+  // leaves out would be blocked (sealed in): HCl | KCl, each bath written without the other's cation, would
+  // give E = 0 exactly where the junction is 26.85 mV. So each species that moves in the end material is
+  // listed (a trace for none) or sealed by name
   const sealed = bath.sealed ?? [];
   need(Array.isArray(sealed) && sealed.every((n) => typeof n === 'string'), `${path}.bath.sealed is a list of species names the bath holds back (a wall to them), e.g. sealed: ['K+']`);
   for (const n of sealed) {
@@ -409,10 +408,10 @@ function bathContact(c, path, def, side) {
   const left = Object.keys(mat.species).filter((n) => bath.c[n] === undefined && !sealed.includes(n) && moves(n));
   need(!left.length, `${path}.bath.c leaves out ${left.map((n) => `'${n}'`).join(', ')}, which ${left.length > 1 ? 'move' : 'moves'} in '${reg.material}' beside it: a bath is a reservoir, so a species it holds none of is held at ~0 there, not walled in. ` +
     `Give ${left.length > 1 ? 'each' : 'it'} a trace (${left.map((n) => `'${n}': 1e-6`).join(', ')} or so, with its counter-ions' share to keep the bath neutral: it stands for none), or, where the bath truly holds ${left.length > 1 ? 'them' : 'it'} back, say so: bath(c, { sealed: [${left.map((n) => `'${n}'`).join(', ')}], … })`);
-  // A 'bulk' bath holds its end box neutral in place of its Gauss law, which at ε > 0 stays passive
-  // only while every charged species there is held at its level (definition.js, the contact's
-  // refusal: Break 1 of the equilibrium claim). One it seals, or an immobile one it doesn't list,
-  // lets φ at the end float with it: HCl | KCl with each bath sealing the other's cation is such an end
+  // A 'bulk' bath holds its end box neutral in place of its Gauss law, which at ε > 0 stays passive only
+  // while every charged species there is held at its level (definition.js bulkContacts, the contact's
+  // refusal). One it seals, or an immobile one it doesn't list, lets φ at the end float with it: HCl | KCl
+  // with each bath sealing the other's cation is such an end
   const phiLaw = alignedPlate ? 'pinned' : c.phi ?? 'bulk';
   if (phiLaw === 'bulk' && mat.epsr > 0) {
     const loose = Object.keys(mat.species).filter((n) => bath.c[n] === undefined && byName.get(n)?.z);
@@ -435,8 +434,8 @@ function bathContact(c, path, def, side) {
   if (!Number.isFinite(fixed)) fixed = 0; // (a malformed one is src's to refuse, by its path)
   let charge = fixed, scale = Math.abs(fixed);
   const level = {};
-  // (the end's grade at the end, when the bath is the end's material: its μ° and cRef there. Read
-  // from the material's, a graded end's bath held Na⁺ 3 kJ/mol off, the current at 10 mV 2.3× low)
+  // (the end's grade at the end, when the bath is the end's material: its μ° and cRef there; read from the
+  // material's, a graded end's bath would hold its levels off by the grade)
   const graded = (name, k) => (!own && reg.grade?.species?.[name]?.[k] !== undefined ? valueAt(reg.grade.species[name][k], end) : undefined);
   const cRefOf = (name) => graded(name, 'cRef') ?? bm.species[name]?.cRef ?? byName.get(name).cRef;
   // (a Maxwell–Stefan bath: its composition fills the material's volume, and in a strictly neutral liquid
@@ -489,7 +488,7 @@ function bathContact(c, path, def, side) {
   } else {
     if (isObj(ref)) {
       need(typeof ref.ion === 'string' && typeof ref.offset === 'number', `${path}.bath.reference: a reference electrode from the kit (AgAgCl, SHE), { ion, offset }, a species of the bath ('Cl-') or 'phi'`);
-      // (its equation and fixed, where it carries them, must give its offset: an edit was dropped, review-dec4a F1)
+      // (its equation and fixed, where it carries them, must give its offset, or an edit would be dropped)
       const why = electrodeDisagrees(ref);
       need(why === null, `${path}.bath.reference ${why}`);
       electrode = ref.offset;
@@ -510,21 +509,18 @@ function bathContact(c, path, def, side) {
   return { ...rest, terminal, phi: phiLaw === 'uncharged' ? 'neutral' : phiLaw, ...(phiLaw === 'pinned' && { zeroCharge: 'neutral' }), species };
 }
 
-// A Maxwell–Stefan bath's liquid (or gas): the material's closure kept by its composition, c and, where
-// one species taking room is sealed (held back) or unlisted, that species at what fills the volume (a
-// species of v̄ 0 the bath holds back isn't in it). It never checked: water stated at 40000 mol/m³ of
-// v̄ 1.8e-5 (Σ v̄c = 0.72) held 55 555.6 at the end, and 1000/1000 of ions of v̄ 1e-5 with water at
-// 55 555.6 (1.02) held 989, both silently (the lone-solvent review, cases B and D). In a strictly neutral
-// liquid under a closure of volumes each level carries the closure's pressure, λ̂ = p̂ − c_T, at the
-// ambient pressure p̂ = 1/v̄_S, the solvent S's pure liquid's (definition.js closure.ambient): μ_i = μ°_i +
-// RT·(ln(c_i/c_ref) + v̄_i·(1/v̄_S − c_T)), so pure solvent reads its molar level, a level a hand writes
-// at molar (λ̂ = 0) agrees in the dilute limit, a sealed region sits at it, and two baths of one liquid
-// are at one pressure. (Before, at p̂ = 0: every level RT·v̄_i·c_T below a hand-written one, a cell of
-// ions of v̄ 1e-5 at rest between a lithium electrode and a bath polarized to 1696 | 1000 mol/m³, and
-// pure water read e⁻¹; and c_T summed the listed species alone, so with water sealed it was 2000 where
-// the bath's liquid holds 56 444, the cell 1750 where the bath said 1000: the review's cases A and C.)
-// The solvent is the liquid's one neutral species taking room, or the one its closure names.
-// { pressured, vbar(name), ambient, cT } or null where the closure is malformed (src's to refuse)
+// A Maxwell–Stefan bath's liquid (or gas): the material's closure kept by its composition, c and, where one
+// species taking room is sealed (held back) or unlisted, that species at what fills the volume (a species of
+// v̄ 0 the bath holds back isn't in it). Unchecked, a bath stated off its volume (water at 40000 mol/m³ of v̄
+// 1.8e-5, Σ v̄c = 0.72) would hold another composition at the end, silently. In a strictly neutral liquid
+// under a closure of volumes each level carries the closure's pressure, λ̂ = p̂ − c_T, at the ambient
+// pressure p̂ = 1/v̄_S, the solvent S's pure liquid's (definition.js closure.ambient): μ_i = μ°_i +
+// RT·(ln(c_i/c_ref) + v̄_i·(1/v̄_S − c_T)), so pure solvent reads its molar level, a level a hand writes at
+// molar (λ̂ = 0) agrees in the dilute limit, a sealed region sits at it, and two baths of one liquid are at
+// one pressure. (At p̂ = 0 every level would sit RT·v̄_i·c_T below a hand-written one, and pure water read
+// e⁻¹; and c_T sums the bath's whole liquid, a sealed solvent included, not the listed species alone.) The
+// solvent is the liquid's one neutral species taking room, or the one its closure names. { pressured,
+// vbar(name), ambient, cT } or null where the closure is malformed (src's to refuse)
 function bathVolume(bath, sealed, bm, bmName, byName, path) {
   const cl = bm.maxwellStefan.closure, names = Object.keys(bm.species);
   const vbar = (n) => (isObj(cl.volumes) ? cl.volumes[n] : typeof cl.total === 'number' && cl.total > 0 ? 1 / cl.total : undefined);
@@ -560,8 +556,8 @@ function bathVolume(bath, sealed, bm, bmName, byName, path) {
   return { pressured, vbar, ambient: 1 / vbar(solvent), cT };
 }
 
-// the baths read as φ, the contacts' and the ports': exact only between ideal solutions of one
-// material (D6), so every bath of the device is read so, all in one material with no statistics model
+// the baths read as φ, the contacts' and the ports': exact only between ideal solutions of one material, so
+// every bath of the device is read so, all in one material with no statistics model
 function phiReadBaths(def) {
   const baths = [];
   for (const s of ['left', 'right']) if (isObj(def.contacts?.[s]?.bath)) baths.push({ path: `contacts.${s}`, reference: def.contacts[s].bath.reference, material: def.contacts[s].bath.material ?? def.regions[s === 'left' ? 0 : def.regions.length - 1].material });
@@ -593,7 +589,8 @@ function contactOf(c, path, def, side) {
   // (in the API's own words: the internal law's list says 'neutral' and 'capacitive')
   need(c.phi === undefined || ['bulk', 'uncharged', 'pinned'].includes(phiType), `${path}.phi: a contact's φ law is 'bulk' (the default: its end neutral), 'uncharged' (the material continuing past the contact), or a plate, phi: { type: 'pinned', zeroCharge } (a number, V, or 'neutral': aligned where the end is neutral at equilibrium); a capacitor is capacitance: { C, zeroCharge }. Got ${JSON.stringify(c.phi)}`);
   if (c.bath !== undefined) return bathContact(c, path, def, side);
-  // (a plate says where it holds no charge: bare 'pinned', with none, was refused as contacts.left.zeroCharge, a key 2.0 refuses)
+  // (a plate says where it holds no charge: bare 'pinned' is refused here with the form, not later as
+  // contacts.left.zeroCharge, a key 2.0 refuses)
   need(c.phi !== 'pinned', `${path}.phi: a plate says where it holds no charge, phi: { type: 'pinned', zeroCharge } (a number, V − φ at the edge, or 'neutral': aligned where the end is neutral at equilibrium)`);
   const out = capacitor(c, path, { zeroChargeNeeded: 'give capacitance: { C, zeroCharge } (V − φ at the edge where the plate holds no charge, V)' });
   if (out.phi === 'uncharged') out.phi = 'neutral';
@@ -601,11 +598,11 @@ function contactOf(c, path, def, side) {
   return out;
 }
 
-// A face's inner planes keyed by side: 'left' and 'right', or the side's region name (inner: { sol: … }:
-// D13, what a reader tries, as gating.inside and reaction labels name regions). Each region name is
-// read as its side's, and the side's messages say it back as written (renamed, for respell); a key
-// that names neither side, a side named twice, or a region named 'left' or 'right' on the other side
-// (which then can't be read either way) is refused by name.
+// A face's inner planes keyed by side: 'left' and 'right', or the side's region name (inner: { sol: … }, what
+// a reader tries, as gating.inside and reaction labels name regions). Each region name is read as its side's,
+// and the side's messages say it back as written (renamed, for respell); a key that names neither side, a
+// side named twice, or a region named 'left' or 'right' on the other side (which then can't be read either
+// way) is refused by name.
 function innerSides(face, path, left, right) {
   if (!isObj(face.inner) || !left || !right) return { face, renamed: [] };
   const names = { left: left.name, right: right.name }, out = {}, renamed = [], from = {};
@@ -635,11 +632,12 @@ function faceOf(face0, path, def, f, left, right, renamed = []) {
   need(phiType !== 'neutral', metal
     ? `${path}.phi: 'neutral' became 'uncharged' in 2.0 (beside a metal, 1.x's bare face: no double layer, no charge on it and no displacement through it, its reactions carrying the whole current)`
     : `${path}.phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the default)`);
-  // (a face's pinned φ is its alignment, the string: { type: 'pinned' } asked for a zeroCharge and then refused it)
+  // (a face's pinned φ is its alignment, the string: { type: 'pinned' } would ask for a zeroCharge and then
+  // refuse it)
   need(!(isObj(face.phi) && face.phi.type === 'pinned'), `${path}.phi: a face's pinned φ is phi: 'pinned' (the default between two materials with φ), its drop the face's dipole or step; a zero charge is a contact's plate or a capacitor's`);
   // (a capacitor between two materials with φ holds no charge where its drop is the face's dipole: the
-  // displacement through it is −C·(Δφ − dipole). zeroCharge there was refused as "not taken here in 2.0", which read as
-  // planned and named no fix: the docs-reliability and docs-conventions ports)
+  // displacement through it is −C·(Δφ − dipole). zeroCharge there is refused saying so, with the fix, not as
+  // "not taken here in 2.0", which reads as planned)
   need(metal || !isObj(face.capacitance) || face.capacitance.zeroCharge === undefined, `${path}.capacitance.zeroCharge: a zero charge is a conductor's (V − φ at its edge where it holds none), and neither side here is one. Between two materials with φ the displacement through a capacitor is −C·(Δφ − dipole), Δφ its drop right minus left, so it holds no charge where Δφ is the face's dipole: leave zeroCharge out, and give dipole (V) for a zero charge at another drop`);
   const out = capacitor(g, path, { zeroChargeNeeded: metal && 'beside a metal give capacitance: { C, zeroCharge }, its zero charge an electrode potential against a named couple, { E, vs: { equation, at } }, or a number (V − φ at the edge, the model\'s own gauge)' });
   if (out.phi === 'uncharged') out.phi = 'neutral';
@@ -672,8 +670,7 @@ export function translate(input) {
     if (donors !== undefined || acceptors !== undefined) {
       need(r.fixedCharge === undefined, `${path}: give donors/acceptors (mol/m³) or fixedCharge (C/m³), not both`);
       // (each a number or a profile { x, values } in device x, as the kit's tabulate() makes: an implant's.
-      // The table was refused though the function's refusal named it, the facade review's F7. Two
-      // tables meet on the union of their knots, where each is linear, so N_D − N_A is exact there)
+      // Two tables meet on the union of their knots, where each is linear, so N_D − N_A is exact there)
       for (const [key, v] of [['donors', donors], ['acceptors', acceptors]]) {
         if (isTable(v)) checkTable(v, `${path}.${key}`, 'concentrations ≥ 0 (mol/m³)', (y) => y >= 0);
         else need(v === undefined || (typeof v === 'number' && v >= 0 && Number.isFinite(v)), `${path}.${key} must be a concentration ≥ 0 (mol/m³; units.perCm3(1e17) for 1e17 cm⁻³) or a profile { x, values } in device x (the kit's tabulate(f, { x0, x1, n })), got ${shown(v)}`);
@@ -800,7 +797,7 @@ export function respell(text, meta) {
     .replace(/\bsolve\(\) at the drive/g, 'dev.solve() at the drive');
 }
 
-// --- edits and regrids, on a definition (D8)
+// --- edits and regrids, on a definition
 const GRID_KEYS = ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight'];
 // each level's keys, for test/types.test.js, which holds the definition's types to them (internal)
 export const DEFINITION_KEYS = { definition: TOP, region: REGION, interface: FACE, contact: CONTACT, port: PORT, bath: BATH, grid: GRID_KEYS };
@@ -830,11 +827,11 @@ export function regridDefinition(def, grid) {
 }
 
 const deepSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// A container keyed by names (contacts by side, faces by 'A|B', ports, materials and light by name,
-// regions and species by name), replaced whole by its one-segment path: the names it had that the new
-// value drops, unless the patch drops each by name ('contacts/right': undefined). D8 replaces whole;
-// a nested patch, { contacts: { left: ohmic(…) } }, read as a merge dropped the right contact and
-// solved a dead terminal at 0 A/m² (the facade review's F8)
+// A container keyed by names (contacts by side, faces by 'A|B', ports, materials and light by name, regions
+// and species by name), replaced whole by its one-segment path: the names it had that the new value drops,
+// unless the patch drops each by name ('contacts/right': undefined). A path replaces whole, so a nested
+// patch, { contacts: { left: ohmic(…) } }, would drop the right contact and solve a dead terminal at 0 A/m²:
+// refused, naming it
 const CONTAINERS = ['contacts', 'interfaces', 'ports', 'materials', 'light', 'regions', 'species'];
 const namesIn = (v) => (Array.isArray(v) ? v.map((x) => x?.name).filter((n) => typeof n === 'string') : isObj(v) ? Object.keys(v).filter((k) => v[k] !== undefined) : []);
 function droppedNames(def, patch) {
