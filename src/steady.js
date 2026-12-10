@@ -25,7 +25,7 @@
 // with the same factorization, shrinks to θ ≤ 1 − λ/4 of δ in the largest potential's change
 // (a λ too small for 1 − λ/4 to differ from 1 passes nothing: it would accept a step that moves
 // nothing). It is affine-invariant, so no row scaling decides a step (a residual merit Σ(F_r/J_r)²
-// let a slow reaction under fast diffusion look converged while the inventory moved 37% per step).
+// would let a slow reaction under fast diffusion look converged while its inventory moved a third a step).
 // Converged: every row within rtol of the sum of its contributions' magnitudes, or within atolRT
 // thermal units of its sensitivity (no row's floor is zero: floors()), each law within lawTol of
 // its amount, and the Newton correction at that point below stepTol thermal units in every
@@ -103,8 +103,8 @@
 // state is returned if it certifies (diagnostics.refinement: why it ran, the first run's finish and
 // correction, the refinement's own work; diagnostics.identities and worst are the refined
 // state's); otherwise the first state, its unbounded reason saying the refinement refused too.
-// (In the review's twins island-row Newton from a certified state finished in zero or one step; a
-// slow tail on island rows inside islands, a film behind a barrier, took 16 to 19.)
+// (From a certified state island-row Newton usually finishes in a step or none; a slow tail inside
+// islands, a film behind a barrier, takes more.)
 // options.identities: false skips the retries, the homotopy and the refinement: its state is unchecked, and
 // unbounded where its finish is. A state from another model is refused. The returned state owns
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
@@ -138,16 +138,15 @@ const OPTIONS = {
 };
 export const SOLVE_KEYS = new Set([...Object.keys(OPTIONS), 'identities', 'traceCuts', 'budgetMs', 'budgetStrict']);
 
-// budgetMs (solve's wall-time budget, ms; Infinity or none: the clock never read): one clock for the
-// whole policy. Its first Newton round is whole; after it, any round's iteration can stop the solve,
-// which unwinds every stage (an exception, never a failed trial for a stage to retry) and returns
-// ok: false, its reason "budget spent, not refused" and diagnostics.budget: a solve's work before it
-// converges is no state (a ramp's is at another drive, a homotopy's of another device), so there is
-// none to return. The refinement of a converged state (bounded()) cut short keeps that state, unbounded.
-// budgetStrict (internal: advance's solves after its steps, whose findings are optional and said unread
-// when cut): no round is whole, the clock read from the first iteration, so the solve runs past its
-// budget by one iteration at most (a runaway's limit inside a 60 ms frame ran 80 ms past it in its first
-// round, bridge-src2).
+// budgetMs (solve's wall-time budget, ms; Infinity or none: the clock never read): one clock for the whole
+// policy. Its first Newton round is whole; after it, any round's iteration can stop the solve, which unwinds
+// every stage (an exception, never a failed trial for a stage to retry) and returns ok: false, its reason
+// "budget spent, not refused" and diagnostics.budget: a solve's work before it converges is no state (a
+// ramp's is at another drive, a homotopy's of another device), so there is none to return. The refinement of
+// a converged state (bounded()) cut short keeps that state, unbounded. budgetStrict (internal: advance's
+// solves after its steps, whose findings are optional and said unread when cut): no round is whole, the clock
+// read from the first iteration, so the solve runs past its budget by one iteration at most (a whole first
+// round can run past a frame's budget several times over).
 const BUDGET_SPENT = Symbol('solve budget spent');
 const wallClock = () => globalThis.performance.now();
 function solveBudget(ms, strict = false) {
@@ -165,12 +164,10 @@ const FAILED_PROBE = 'singular to working precision for a generic forcing (its f
 // identities). The rtol reached, or the reason the solve failed: a refused factor or a solve that
 // does not come back ok becomes Newton's own refusal, never a step. (probe: the factor's option.)
 export function direction(op, rhs, out, atol, opts, probe = false, budgets = [4, 1, 8, 16]) {
-  // A factor can go singular under one exchange budget and not another: a face multiplier's
-  // zero-diagonal block (the open-base npn's cold start on one mesh in three: "singular Schur
-  // complement" at iteration 0, the branch review), and, with no multiplier at all, wells, slow
-  // switches and dead ends whose pivots the exchanges are spent on (with the faces' ties shared,
-  // 52 of test's factors are factored at a later budget, 2.0/ties-flip). The same ladder impedance
-  // and stability retry (factorPencil).
+  // A factor can go singular under one exchange budget and not another: a face multiplier's zero-diagonal
+  // block (an open-base npn's cold start on some meshes: "singular Schur complement" at iteration 0), and,
+  // with no multiplier at all, wells, slow switches and dead ends whose pivots the exchanges are spent on.
+  // The same ladder impedance and stability retry (factorPencil).
   let refused;
   for (const maxExchanges of budgets) {
     try {
@@ -219,9 +216,8 @@ export function lawsOf(model, drive, amounts, storeAmounts) {
   const storesOf = new Map();
   L.stores.forEach((st, k) => {
     if (st.row < 0 || st.row >= L.n) return; // (a held box's store is its terminal's)
-    // (a state's row, a gate's fraction, is in no stretch: it conserves nothing. Read as w[−1],
-    // undefined, its weight made every law beside a port's gates NaN, "operator: nonfinite
-    // coefficient": the axon's A⁻, blocked, beside its membrane's gates)
+    // (a state's row, a gate's fraction, is in no stretch: it conserves nothing. Read as w[−1], undefined,
+    // its weight would make every law beside a port's gates NaN)
     const s = D.stretches.id[st.row];
     if (s < 0) return;
     if (!storesOf.has(s)) storesOf.set(s, []);
@@ -243,9 +239,9 @@ export function lawsOf(model, drive, amounts, storeAmounts) {
         terms.push({ store: st, weight: weight * st.charge });
       for (const rb of L.chargeReadbacks) {
         if (rb.terminal !== t) continue;
-        // (at a held φ that isn't a plate's, an ohmic contact's 'bulk' or 'neutral' box, the law is
-        // the semiconductor's whole charge with its contact's, and its Newton system came back
-        // singular at every exchange budget: the MOS's body at I = 0. Refused by name until solved)
+        // (at a held φ that isn't a plate's, an ohmic contact's 'bulk' or 'neutral' box, the law is the
+        // semiconductor's whole charge with its contact's, and its Newton system is singular at every
+        // exchange budget, a MOS's body at I = 0: refused by name)
         const phiType = model.spec.contacts[L.terminals[t].name]?.phi?.type;
         // With neutrality imposed and no displacement, this readback is zero
         // on the constraint surface. The held species' end-box storage above remains.
@@ -277,12 +273,12 @@ export function lawAmount(law, ws, two) {
   return [two[0] + two[1], size];
 }
 
-// Compiled plans are functions of the model and the rows' structure alone (the laws' rows, their
-// stores, the islands and cuts a row plan transforms by), so each is made once per model and that
-// structure and leased to one live Newton run at a time, as step-equation.js's symbolic part: a plan's
-// bind expires the operator bound before, so a run that finds the kept one busy (a run nested in
-// another on the same model) makes its own. runNewton releases its leases however it returns.
-// (Warm diode solves spent 21.5% of their time compiling plans.)
+// Compiled plans are functions of the model and the rows' structure alone (the laws' rows, their stores, the
+// islands and cuts a row plan transforms by), so each is made once per model and that structure and leased to
+// one live Newton run at a time, as step-equation.js's symbolic part, so that warm solves don't spend their
+// time compiling them: a plan's bind expires the operator bound before, so a run that finds the kept one busy
+// (a run nested in another on the same model) makes its own. runNewton releases its leases however it
+// returns.
 const keptPlans = new WeakMap(), KEPT = 16;
 function leased(model, key, held, make) {
   let kept = keptPlans.get(model);
@@ -311,23 +307,21 @@ function planOf(model, laws, J = model.layout.stencils.J, fixed = [], border = 0
 
 const ISLAND_RATIO = 1e-8;
 
-// What a converged run's finish bounds (the module head's promise). SUPERLINEAR: the most the
-// last full step may contract by and still be read as Newton's quadratic finish (the slow tails
-// the review measured contracted by 0.27 … 1.4, the quadratic finishes by 1e-3 and less);
-// RESOLVED: a correction this far below stepTol bounds the state whatever the ratio (a tail
-// contracting by 0.999 still sums to stepTol), and it is what solve's refinement runs to.
-// BOUND: the distance promised, in stepTol, a margin over the geometric 1/(1 − SUPERLINEAR).
+// What a converged run's finish bounds (the module head's promise). SUPERLINEAR: the most the last full step
+// may contract by and still be read as Newton's quadratic finish (slow tails contract by 0.3 or more,
+// quadratic finishes by 1e-3 and less); RESOLVED: a correction this far below stepTol bounds the state
+// whatever the ratio (a tail contracting by 0.999 still sums to stepTol), and it is what solve's refinement
+// runs to. BOUND: the distance promised, in stepTol, a margin over the geometric 1/(1 − SUPERLINEAR).
 const SUPERLINEAR = 1e-2, RESOLVED = 1e-3;
 export const BOUND = 2;
 
-// Why a converged run's last correction may not bound its distance from the root, or null. The
-// correction is blind to an island's level unless the rows it was solved on carry the island's
-// summed balance (a plain row's floor admits the island's whole error: a film behind a barrier
-// was 1.02e-7 RT off after corrections of 7.4e-6 and 6.5e-9, its next on island rows 1.02e-7).
-// Then it bounds the distance if the iteration was contracting quadratically (the last full step
-// by SUPERLINEAR or less), or it is RESOLVED below stepTol, or it is a single correction (no full
-// step before it to compare) on a factor that passed its probe, where the first-order estimate
-// |x − x*| ≈ |δ| holds.
+// Why a converged run's last correction may not bound its distance from the root, or null. The correction is
+// blind to an island's level unless the rows it was solved on carry the island's summed balance (a plain
+// row's floor admits the island's whole error, so a film behind a barrier can sit 1e-7 RT off after a
+// correction of 1e-9). Then it bounds the distance if the iteration was contracting quadratically (the last
+// full step by SUPERLINEAR or less), or it is RESOLVED below stepTol, or it is a single correction (no full
+// step before it to compare) on a factor that passed its probe, where the first-order estimate |x − x*| ≈ |δ|
+// holds.
 function finishUnbounded(L, ws, replaced, size, finish, regular, stepTol) {
   if (finish.rows === 'plain' && islandsOf(L, ws, replaced, ISLAND_RATIO).length) {
     return 'the state has islands and the last correction was solved on plain rows, which are blind to an island\'s level';
@@ -339,33 +333,28 @@ function finishUnbounded(L, ws, replaced, size, finish, regular, stepTol) {
   return regular ? null : `a single correction of ${size.toExponential(2)} RT with no full step before it, on a factor that failed its probe: nothing measures the tail`;
 }
 
-// A correction at its rows' rounding floor. Newton's correction measures the distance to the root
-// only above what the residual's own rounding asks for; below it, it is that rounding through K⁻¹,
-// and no step shrinks it. Two tethered couples filling a face to a bare fraction of 2e-15 put their
-// four levels' common mode in Σθ = 1 − 2e-15, which an amount's sum holds to an ulp of 1, 5% of the
-// bare fraction: the corrections stayed at 0.02–0.09 RT for 183 iterations with every row passing,
-// refused at 200 ("did not converge", the worst row 2e-3 of its tolerance), and at 1e-10 bare one
-// dipped under stepTol by chance after 33 between 4e-7 and 2.5e-6 RT and was promised 2e-8 RT
-// (loose-ends 3, item 1).
-// floorStall: FLOOR_RUN full steps in a row with every row passing, the correction not shrinking
-// (the least of the last two at least half the least of the two before: a quadratic or linear finish
-// shrinks, noise doesn't), and not coherent (below). roundingFloor: the correction a residual of FLOOR_ULPS ulps of every row's
-// terms (its gross, ws.scale; a law's amount's) asks for, all of one sign, through the factor in hand:
-// an estimate of the noise's size, not a bound (one sign misses cancellations, so it reads low where
-// it errs; on the couples it read 10× the corrections seen). Only on plain rows with no island: an
-// island's level is held by leaks far under its rows' gross, so plain rows' rounding floor there is
-// one island rows would resolve below (the floating base's), and the refinement takes those.
-// What it changes (leasedNewton): nothing while Newton converges, but a run that met the floor (above)
-// says so in place of its bound, a correction under stopTol after it being that rounding's; and on the
-// last iteration Newton has, rows passing, it takes the state as it stands (every check applying)
-// rather than refuse it. Never earlier: a floor estimate is a guess, and 1e-10 bare, accepted at the
-// floor as soon as it was met, was refused there by Kirchhoff (its currents rounding at equilibrium),
-// where the state Newton went on to find (iteration 40) passed. bounded() doesn't refine it: the same
-// plain rows round the same.
-// coherent: whether the last FLOOR_RUN corrections add up, their sum over twice the largest. At a
-// rounding floor each correction aims at the root as this evaluation's rounding places it, so the
-// next undoes the last one's noise and their sum telescopes to two noises (at most twice the
-// largest); a mode creeping toward its root, however slowly, moves one way and they add.
+// A correction at its rows' rounding floor. Newton's correction measures the distance to the root only above
+// what the residual's own rounding asks for; below it, it is that rounding through K⁻¹, and no step shrinks
+// it. Two tethered couples filling a face to a bare fraction of 2e-15 put their four levels' common mode in
+// Σθ = 1 − 2e-15, which an amount's sum holds to an ulp of 1, 5% of the bare fraction: the corrections sit at
+// a few hundredths of RT with every row passing, and Newton either runs to its cap or dips under stepTol by
+// chance and promises a bound it doesn't have (test/rounding-floor.test.js). floorStall: FLOOR_RUN full steps
+// in a row with every row passing, the correction not shrinking (the least of the last two at least half the
+// least of the two before: a quadratic or linear finish shrinks, noise doesn't), and not coherent (below).
+// roundingFloor: the correction a residual of FLOOR_ULPS ulps of every row's terms (its gross, ws.scale; a
+// law's amount's) asks for, all of one sign, through the factor in hand: an estimate of the noise's size, not
+// a bound (one sign misses cancellations, so it reads low where it errs). Only on plain rows with no island:
+// an island's level is held by leaks far under its rows' gross, so plain rows' rounding floor there is one
+// island rows would resolve below (the floating base's), and the refinement takes those. What it changes
+// (leasedNewton): nothing while Newton converges, but a run that met the floor (above) says so in place of
+// its bound, a correction under stopTol after it being that rounding's; and on the last iteration Newton has,
+// rows passing, it takes the state as it stands (every check applying) rather than refuse it. Never earlier:
+// a floor estimate is a guess, and a state taken as soon as the floor is met can be one Kirchhoff refuses
+// (its currents rounding at equilibrium) where the state Newton goes on to find passes. bounded() doesn't
+// refine it: the same plain rows round the same. coherent: whether the last FLOOR_RUN corrections add up,
+// their sum over twice the largest. At a rounding floor each correction aims at the root as this evaluation's
+// rounding places it, so the next undoes the last one's noise and their sum telescopes to two noises (at most
+// twice the largest); a mode creeping toward its root, however slowly, moves one way and they add.
 const FLOOR_RUN = 6, FLOOR_ULPS = 4;
 // the largest of a list's last n (a loop: a spread into Math.max overflows past ~1e5, guards.test.js)
 function largestOf(list, n) {
@@ -392,37 +381,30 @@ function roundingFloor(model, op, plan, ws, laws, targets, negF, atol, opts, nor
   const solved = direction(op, rhs, out, atol, opts);
   return typeof solved === 'string' ? null : norm(out);
 }
-// The stagnation exit: STAGNATION_RUN iterations in a row (or a quarter of maxIterations, where
-// that is more), each with a row failing and its step cut to STAGNATION_DAMPING of the full one or
-// less (maxStep's cut not counted: that is a long step taken, not a short one) or refused, over which
-// the worst residual (against its tolerance) didn't fall by STAGNATION_FALL, end Newton with a reason.
-// Measured before it was trusted (steady-stagnation, 3 Dec 2026): every Newton run in test (17,068,
-// 343 of them to the cap) and stress (10,496, 8 to the cap). The longest such run in a run that went
-// on to converge is 28 iterations: the open base held at its emitter's current from 0.2 V, cold, λ 5e-4
-// to 2e-3 with its worst row's residual 1.20e9 → 1.17e9 its tolerance, then a full step and a quadratic
-// finish (test/drives.test.js holds it; a window under 29 stops it). Next, 9. The window is twice 28.
-// At it, 250 of test's 343 cap runs stop, none of stress's 8, and no run that converged. A cut of
-// 1/4 would count electrode cold solves that converge after 33 to 42 such iterations; at 1/32, 217
-// cap runs stop. Not stopped, by design: maxStep's creep (a 500 RT correction taken
-// 10 RT at a time) and full steps that walk a level 2 RT an iteration toward an exhausted concentration
-// with the worst ratio pinned (the Stefan cell past its limit): one such walk ran 140 iterations and
-// converged at a concentration of 1e-130 of the bulk's, and nothing local tells it from a walk whose
-// root is at infinity. The ratio clause keeps a heavily damped run that is still reducing its residual.
+// The stagnation exit: STAGNATION_RUN iterations in a row (or a quarter of maxIterations, where that is
+// more), each with a row failing and its step cut to STAGNATION_DAMPING of the full one or less (maxStep's
+// cut not counted: that is a long step taken, not a short one) or refused, over which the worst residual
+// (against its tolerance) didn't fall by STAGNATION_FALL, end Newton with a reason. The window is twice the
+// longest such run seen in a Newton run that went on to converge: 28 iterations, the open base held at its
+// emitter's current from 0.2 V, cold, λ 5e-4 to 2e-3 with its worst row's residual barely falling, then a
+// full step and a quadratic finish (test/drives.test.js holds it; a window under 29 stops it). At 56 most
+// runs that would reach the cap stop early, and none that converge. A cut of 1/4 would count electrode cold
+// solves that converge after 33 to 42 such iterations. Not stopped, by design: maxStep's creep (a 500 RT
+// correction taken 10 RT at a time) and full steps that walk a level 2 RT an iteration toward an exhausted
+// concentration with the worst ratio pinned (a Stefan cell past its limit, which can converge after a long
+// walk at a concentration of 1e-130 of the bulk's): nothing local tells such a walk from one whose root is at
+// infinity. The ratio clause keeps a heavily damped run that is still reducing its residual.
 const STAGNATION_RUN = 56, STAGNATION_DAMPING = 1 / 16, STAGNATION_FALL = 2;
-// A run that runs a species toward zero concentration: where Newton ends at its iteration cap or on a
-// step that overflows, the species whose least concentration over its boxes (over its most in the
-// device) fell most since the run's start, if it fell by a factor of at least 1000 (diagnostics.runaway:
-// { species, box, from, to }, the two ratios). A Stefan cell past its limiting current ran its depleted
-// end's Li⁺ from 2.7e-2 of its most to 1.8e-31 in 200 iterations, and the ramp then tried the same
-// target from nearer five times over, 400 iterations each (the drive ramp below bisects below such a
-// target and tries it once more only from the bisection's floor). Measured over every ramp step of test and
-// stress (stefan-leftovers, 3 Dec 2026): a step whose every run failed this way fell by 1e-11 or more,
-// and none of their targets was reached later in the suites; outside them, the Stefan cell on 80 cells at
-// 1.045–1.0465 of its limit and on 20 at 1.20 reaches its controls from within 2e-4 of them after a step
-// from 0.875 ran away (review-dec3c F1); the other steps that failed at the cap or by an overflow
-// (a switch held past its fold, its runs at a stretch's law) fell by less than tenfold, and every
-// failed step in a solve that converged failed otherwise (stalled, or its system unsolved). It names
-// what Newton did, not that there is no root: the ramp's bisection below it is what looks for one.
+// A run that runs a species toward zero concentration: where Newton ends at its iteration cap or on a step
+// that overflows, the species whose least concentration over its boxes (over its most in the device) fell
+// most since the run's start, if it fell by a factor of at least 1000 (diagnostics.runaway: { species, box,
+// from, to }, the two ratios). A Stefan cell past its limiting current runs its depleted end's Li⁺ down some
+// thirty decades in one run, and a ramp would then try the same target from nearer again and again (the drive
+// ramp below bisects below such a target and tries it once more only from the bisection's floor). The factor
+// separates the two kinds of failure: a ramp step whose every run fails this way falls by 1e-11 or more,
+// while steps that fail at the cap or by an overflow for other reasons (a switch held past its fold, its runs
+// at a stretch's law) fall by less than tenfold. It names what Newton did, not that there is no root: the
+// ramp's bisection below it is what looks for one.
 const RAMP_FLOOR = 1e-4;
 const floorWords = ({ from, correction, rounding }, dipped, stopTol) => `the correction stalled from iteration ${from} at up to ${correction.toExponential(2)} RT with every row passing, its steps undoing each other, within what the rows' rounding alone asks for (${rounding.toExponential(2)} RT, from ${FLOOR_ULPS} ulps of each row's terms): ` +
   (dipped ? `its last correction, under ${stopTol.toExponential(0)}, is that rounding's too and bounds nothing; ` : '') + `the state is resolved to that, not to ${stopTol.toExponential(0)}`;
@@ -536,11 +518,11 @@ function measure(model, ws, laws, targets, replaced, opts) {
   return { worst, ok, lawResidual };
 }
 
-// The discarded balance of each law, which must telescope at a solution: within the summed floors
-// (floors(), each row's tolerance in Newton's test) of the rows its combination adds up, since it is
-// their sum less the law's. (Their own floors, rtol of each row's terms, were short where a row's floor
-// is lent: a solvent that alone takes room, sealed, its balance rows fed by the velocity alone, whose
-// terms are the rounding in v, refused its law's 1.5e-31 against 3.1e-42)
+// The discarded balance of each law, which must telescope at a solution: within the summed floors (floors(),
+// each row's tolerance in Newton's test) of the rows its combination adds up, since it is their sum less the
+// law's. (Their own floors, rtol of each row's terms, fall short where a row's floor is lent: a sealed
+// solvent that alone takes room, its balance rows fed by the velocity alone, has terms that are the rounding
+// in v.)
 const telescopeScratch = new WeakMap();
 function telescopes(model, ws, laws, opts) {
   const L = model.layout, D = model.facts;
@@ -563,9 +545,9 @@ function telescopes(model, ws, laws, opts) {
   return null;
 }
 
-// The telescoping check at a state, as newton() makes it at its end, after plant(ws, laws) has had its
-// say: { laws, bad } (bad as telescopes'). For a test that plants a source in a law's discarded balance
-// and sees it refused (test/stefan-frame.test.js: no device had ever been seen to fail it)
+// The telescoping check at a state, as newton() makes it at its end, after plant(ws, laws) has had its say: {
+// laws, bad } (bad as telescopes'). For a test that plants a source in a law's discarded balance and sees it
+// refused (test/stefan-frame.test.js: no device is known to fail it)
 export function telescopesAt(model, state, plant = () => {}, options = {}) {
   const opts = { ...OPTIONS, ...options }, ws = workspace(model);
   evaluate(model, state.u, state.uLo, state.driveSample, ws);
@@ -583,21 +565,18 @@ function finite(ws) {
   return true;
 }
 
-// Kirchhoff at a steady state, the charge-weighted sum of every balance: the terminals' currents
-// add to zero, to kirchhoffTol of their sizes plus ten times what the last Newton correction would
-// still move them by (an a posteriori estimate of how well they're known: tiny where they're
-// converged, and blind, like the factorization, to the mode an island's level lives in, which is
-// what this check is for), plus what the state itself leaves unknown in each supply's rate (its
-// rounding, below). Each row can pass its own test while a part of the device whose level only
-// leaks set (an island: a floating base behind minority-carrier layers, its leaks 1e-24 of its own
-// conductance) sits wherever the start left it; then the sum doesn't, and the solve says so.
-// (The rounding term: a cell at rest, its one held terminal's supply 0.32 mol/(m²·s) one way at
-// levels of 174 RT, read 4.04e-28 A/m² and was refused on it while its last correction moved
-// nothing, 5e-35. Its rounding there is 2.2e-25 A/m². A floor of ε of each supply's one-way rate,
-// 7.6e-12 there, would have blinded the islands this check exists for: the charged well at B = 52
-// refuses on 1.17e-17 A/m² beside supplies of 1e6 A/m² one way, whose rounding is 1.5e-24. Where an
-// island's leaks are under it, as the electrode review's thin cell's at k0 1e-30 are, 6.5e-21 against
-// 1.9e-18, the stretches' balance sees it instead.) A reason, or null.
+// Kirchhoff at a steady state, the charge-weighted sum of every balance: the terminals' currents add to zero,
+// to kirchhoffTol of their sizes plus ten times what the last Newton correction would still move them by (an
+// a posteriori estimate of how well they're known: tiny where they're converged, and blind, like the
+// factorization, to the mode an island's level lives in, which is what this check is for), plus what the
+// state itself leaves unknown in each supply's rate (its rounding, below). Each row can pass its own test
+// while a part of the device whose level only leaks set (an island: a floating base behind minority-carrier
+// layers, its leaks 1e-24 of its own conductance) sits wherever the start left it; then the sum doesn't, and
+// the solve says so. (The rounding term: a cell at rest whose held supply runs ~0.3 mol/(m²·s) one way at
+// levels of 174 RT reads its currents' rounding, ~1e-28 A/m², which no correction explains. A floor of ε of
+// each supply's one-way rate would blind the islands this check exists for, a charged well's 1e-17 A/m²
+// beside one-way supplies of 1e6 A/m². Where an island's leaks are under it, the stretches' balance sees it
+// instead.) A reason, or null.
 function kirchhoff(model, u, ws, delta, opts) {
   const F = 96485.33212331001, I = new Float64Array(model.terminals.length), dI = new Float64Array(I.length);
   const L = model.layout;
@@ -673,8 +652,8 @@ function drift(c, ws, delta) {
   return v;
 }
 // Each channel's input terms, flat (drift's), and those on a level or φ̂ slot (its conductance: levelReach,
-// cuts and slowGroups), once per channel. (The walk through inputs and forms, Maps by row and the cuts'
-// spans looked up row by row were 3.5 ms of the 258-node diode's 10.7 ms warm solve: 2.0/frame-speed.)
+// cuts and slowGroups), once per channel: walked through the inputs and forms at every check, they would cost
+// a third of a warm solve.
 const channelTerms = new WeakMap(), memo = { call: 0 };
 let calls = 0;
 function termsOf(c) {
@@ -702,13 +681,11 @@ const rateOf = (c, u, ws) => (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
 // the units a refusal names: densities planar, totals through a cross-section (definition.js geometry)
 const U = (model) => (model.spec.geometry && model.spec.geometry.type !== 'planar' ? { flux: 'mol/s', current: 'A' } : { flux: 'mol/(m²·s)', current: 'A/m²' });
 
-// A channel's rate is known no better than a level change of atolRT across it moves it (the unit
-// Newton's row test admits, in thermal units of each row's sensitivity): its conductance to the
-// levels and φ̂ it reads, times atolRT. A multiplier's (a slot) is its slot's own drift alone.
-// (Without it the floors below were only what the last correction would still move a rate by,
-// which is 0 when that part of the state was converged before the iteration began: the isomer
-// cell, certified at 0.1 V and warm-started at 0.101 V, was refused on 1.7e-32 of 1.7e-32
-// mol/(m²·s) of same-signed rounding in its reaction, an affinity of 1e-27 RT.)
+// A channel's rate is known no better than a level change of atolRT across it moves it (the unit Newton's row
+// test admits, in thermal units of each row's sensitivity): its conductance to the levels and φ̂ it reads,
+// times atolRT. A multiplier's (a slot) is its slot's own drift alone. (Without it the floors below would be
+// only what the last correction still moves a rate by, which is 0 where that part of the state was converged
+// before the iteration began, and a warm start would be refused on its reactions' same-signed rounding.)
 function levelReach(L, c, ws, opts) {
   if (c.slot >= 0 || !c.law) return 0;
   const { slope, weight } = levelTermsOf(L, c), slopes = ws.slopes;
@@ -717,11 +694,11 @@ function levelReach(L, c, ws, opts) {
   return opts.atolRT * g;
 }
 
-// Per stretch: transfers telescope, so the sum of a stretch's balance rows is its row of B times
-// its columns' rates (reactions, exchanges), which a steady state zeroes; measured against the
-// same a posteriori floor as Kirchhoff, with each rate's level reach (levelReach). It sees a slow mode in a neutral species (an isomer
-// reaction too slow to resolve, frozen where it began) and a dilute tracer under a large current,
-// which carry no charge for Kirchhoff to see. (The cold review's sketch, its finding 1.)
+// Per stretch: transfers telescope, so the sum of a stretch's balance rows is its row of B times its columns'
+// rates (reactions, exchanges), which a steady state zeroes; measured against the same a posteriori floor as
+// Kirchhoff, with each rate's level reach (levelReach). It sees a slow mode in a neutral species (an isomer
+// reaction too slow to resolve, frozen where it began) and a dilute tracer under a large current, which carry
+// no charge for Kirchhoff to see.
 function stretchBalance(model, u, ws, delta, opts) {
   const L = model.layout, D = model.facts, ns = D.stretches.lists.length;
   const sum = new Float64Array(ns), size = new Float64Array(ns), floor = new Float64Array(ns);
@@ -739,23 +716,21 @@ function stretchBalance(model, u, ws, delta, opts) {
   return null;
 }
 
-// Per chain (a stretch's rows along its transfers): between sources a 1D stretch carries one flux,
-// so every transfer is a cut measuring it, each at its own resolution (its rounding, what the last
-// correction would still move it by, and what a level change of stepTol across it would). Each cut
-// must agree with the best-resolved one, the sources on the rows between them added; and the best
-// must agree with the chain's two ends, which are cuts too and exact ones (nothing crosses the end
-// of a stretch: the flux through a cut is the sources on its upstream rows, and minus those
-// downstream; an exchange with a held box is a source on its row). The sources between two cuts
-// are summed directly, each with its own magnitude, never as a difference of running totals,
-// which would carry ε of everything upstream (a lead's round-off: two barriers' fluxes 31 times
-// apart passed under it, the slice review's N1 at B = 112). This sees a charged well behind
-// barriers that only leaks reach (two barriers carried 2.8e-56 and −2.7e-33 A/m² into it, the
-// slice review's N6), and a dead end behind one barrier (no second sharp cut, but its far end:
-// the settle review's N8, a well 0.1 V off after a voltage step).
+// Per chain (a stretch's rows along its transfers): between sources a 1D stretch carries one flux, so every
+// transfer is a cut measuring it, each at its own resolution (its rounding, what the last correction would
+// still move it by, and what a level change of stepTol across it would). Each cut must agree with the
+// best-resolved one, the sources on the rows between them added; and the best must agree with the chain's two
+// ends, which are cuts too and exact ones (nothing crosses the end of a stretch: the flux through a cut is
+// the sources on its upstream rows, and minus those downstream; an exchange with a held box is a source on
+// its row). The sources between two cuts are summed directly, each with its own magnitude, never as a
+// difference of running totals, which would carry ε of everything upstream (a lead's round-off, under which
+// two barriers' fluxes many times apart would pass). This sees a charged well behind barriers that only leaks
+// reach (its two barriers' fluxes decades apart), and a dead end behind one barrier (no second sharp cut, but
+// its far end).
 function cuts(model, u, ws, delta, opts) {
   const L = model.layout, D = model.facts, eps = 4 * Number.EPSILON;
-  // (each row's sources, their magnitude and their drift, by row: Float64Arrays where Maps were, the
-  // same sums in the same order; rows a chain names that no column feeds read 0, as a Map's miss did)
+  // (each row's sources, their magnitude and their drift, by row; rows a chain names that no column feeds
+  // read 0)
   const { source, magnitude, sourceDrift } = rowSums(L, D);
   for (const { channel: c } of D.columns) {
     const r = rateOf(c, u, ws), d = drift(c, ws, delta), rows = c.rows, nu = c.nu;
@@ -778,10 +753,9 @@ function cuts(model, u, ws, delta, opts) {
       for (const { channel: c, sign } of chain.edges[k]) {
         const r = rateOf(c, u, ws);
         N[k] += sign * r;
-        // (each in N's units: sign is the scattered ν, a cross-section's total; the rate and its slopes
-        // are per area. Per area, the cut's conductance was 1/a too wide through a small section and
-        // a too tight through a large one: newton() certified a well 0.1 V off at a ≤ 1e-6 m², the
-        // 2C review's finding 1)
+        // (each in N's units: sign is the scattered ν, a cross-section's total; the rate and its slopes are
+        // per area. Per area, the cut's conductance would be 1/a too wide through a small section and a too
+        // tight through a large one)
         sigma[k] += Math.abs(sign) * (drift(c, ws, delta) + eps * Math.abs(r));
         if (c.slot >= 0) g[k] = Infinity;
         else {
@@ -811,9 +785,9 @@ function cuts(model, u, ws, delta, opts) {
     if (!Number.isFinite(res[best])) continue;
     const fail = (what) => `the flux of ${L.keys[chain.rows[0]]}'s stretch isn't one flux at the converged rows: ${N[best].toExponential(3)} ${U(model).flux} at its best-resolved cut, ${what}. ` +
       ISLAND_ADVICE;
-    // (k < best: the sources on rows k+1 … best, each k's sum from its own first row; k > best: rows
-    // best+1 … k, one sum grown a row at a time, the same additions in the same order as each summed
-    // anew, which made the check quadratic in the chain's length)
+    // (k < best: the sources on rows k+1 … best, each k's sum from its own first row; k > best: rows best+1 …
+    // k, one sum grown a row at a time, the same additions in the same order as each summed anew, so the
+    // check stays linear in the chain's length)
     let p = 0, mag = 0, dr = 0;
     for (let k = 0; k < m; k++) {
       if (k === best) continue;
@@ -850,13 +824,12 @@ function rowSums(L, D) {
   return s;
 }
 
-// Per process (a reaction's channels wherever they run, a terminal's exchanges of one species:
-// driveFacts' groups), each conserved combination w of every other column changes at exactly
-// Σ (w·col_c)·r_c over the process's own channels, which a steady state must make zero. Judged
-// against those terms' own gross and their own drift and level reach, so a fast column elsewhere in the stretch
-// (which w cancels) can't cover a slow one: the settle review's N7, a reaction too slow to
-// resolve beside a fast partner in its stretch, where the stretch's balance passed under the
-// partner's drift with every node consuming B.
+// Per process (a reaction's channels wherever they run, a terminal's exchanges of one species: driveFacts'
+// groups), each conserved combination w of every other column changes at exactly Σ (w·col_c)·r_c over the
+// process's own channels, which a steady state must make zero. Judged against those terms' own gross and
+// their own drift and level reach, so a fast column elsewhere in the stretch (which w cancels) can't cover a
+// slow one: a reaction too slow to resolve beside a fast partner in its stretch, where the stretch's balance
+// passes under the partner's drift with every node consuming B.
 function groupBalance(model, u, ws, delta, opts, drive) {
   for (const group of drive.groups) {
     if (!group.combinations.length) continue;
@@ -876,35 +849,30 @@ function groupBalance(model, u, ws, delta, opts, drive) {
   return null;
 }
 
-// Slow processes together, judged where they run. Channels with the same column over the
-// stretches (a reaction at the nodes of one set of stretches, an exchange) are one class, its
-// conductance the sum of theirs (Σ |∂rate/∂level| over each channel's inputs; a multiplier's is
-// ∞), so a reaction slow in one film and fast in another is two classes, each judged at its own
-// place. The classes are split into slow and fast at every gap of more than 100× between their
-// sorted conductances, and through a run without one at least every 100× (a ladder up from the
-// slowest), and below any ideal link (within a band of 100× the fast ones' level reach, atolRT
-// of their conductance, hides no affinity above 1e-11 RT of a slow one; any split gives an
-// identity a steady state satisfies, so more splits refuse nothing that is steady). At each split the fast classes
-// conserve the combinations w with w·col = 0: a fast transfer (−a on one stretch, +a on another)
-// joins its two stretches into one pool, a fast class with one end (a source, an exchange with a
-// held terminal, whose voltage is free) opens its pool, and any other fast class leaves its pool
-// to an exact null space of that pool's own rows (pools of up to MAX_POOL stretches; a larger one
-// refuses the state, with that as its reason). Each closed pool's combination (weight 1 on its
-// stretches, or the exact basis) changes at Σ (w·col)·r over the slow classes alone, which a
-// steady state must make zero, judged against those slow terms' gross and their own drift and
-// level reach: a fast class never enters it, so its reach can't cover a slow mode.
-// It sees what no single process's combination can: A ⇌ B and A ⇌ C both slow beside a fast
-// B ⇌ C, A held, leave no combination of either reaction alone, while B + C is the pair's (the
-// cold review's two-slow cells: 6 wrong of 45 on ad76201's steady.js, 9 on 61ba3a8); and, being
-// local, a film where the A reactions are slow beside one where they are fast (the re-check's
-// two-film cell: 34 wrong of 126 when the classes were whole processes summed over the grid).
-// What it does not see: "local" is per stretch, and a stretch runs through any barrier. A slow
-// mode behind a barrier inside one stretch (B and C present in a middle layer at μ° + 60 RT, the
-// A reactions slow on one side and fast on the other: one class, film 3's conductance) stays
-// frozen at its start and passes (the re-check's s4-barrier.mjs: 16 of 48 at H = 60, as on the
-// base; ROADMAP, Next). Splitting stretches at slow transfers is the fix, not yet made.
-// Cost: linear in the classes and stretches per split (union-find); splits about one per 100× of
-// the conductances' range.
+// Slow processes together, judged where they run. Channels with the same column over the stretches (a
+// reaction at the nodes of one set of stretches, an exchange) are one class, its conductance the sum of
+// theirs (Σ
+// ∂rate/∂level| over each channel's inputs; a multiplier's is ∞), so a reaction slow in one film and fast in
+// another is two classes, each judged at its own place. The classes are split into slow and fast at every gap
+// of more than 100× between their sorted conductances, and through a run without one at least every 100× (a
+// ladder up from the slowest), and below any ideal link (within a band of 100× the fast ones' level reach,
+// atolRT of their conductance, hides no affinity above 1e-11 RT of a slow one; any split gives an identity a
+// steady state satisfies, so more splits refuse nothing that is steady). At each split the fast classes
+// conserve the combinations w with w·col = 0: a fast transfer (−a on one stretch, +a on another) joins its
+// two stretches into one pool, a fast class with one end (a source, an exchange with a held terminal, whose
+// voltage is free) opens its pool, and any other fast class leaves its pool to an exact null space of that
+// pool's own rows (pools of up to MAX_POOL stretches; a larger one refuses the state, with that as its
+// reason). Each closed pool's combination (weight 1 on its stretches, or the exact basis) changes at Σ
+// (w·col)·r over the slow classes alone, which a steady state must make zero, judged against those slow
+// terms' gross and their own drift and level reach: a fast class never enters it, so its reach can't cover a
+// slow mode. It sees what no single process's combination can: A ⇌ B and A ⇌ C both slow beside a fast B ⇌ C,
+// A held, leave no combination of either reaction alone, while B + C is the pair's; and, being local, a film
+// where the A reactions are slow beside one where they are fast (classes as whole processes summed over the
+// grid would miss it). What it does not see: "local" is per stretch, and a stretch runs through any barrier.
+// A slow mode behind a barrier inside one stretch (B and C present in a middle layer at μ° + 60 RT, the A
+// reactions slow on one side and fast on the other: one class, film 3's conductance) stays frozen at its
+// start and passes. Splitting stretches at slow transfers would fix it (ROADMAP, Next). Cost: linear in the
+// classes and stretches per split (union-find); splits about one per 100× of the conductances' range.
 const MAX_POOL = 256, basisCache = new WeakMap(), classCache = new WeakMap();
 // The drive's channels by class, each class's column, members and first process's key, in first-seen
 // order (a function of the drive's groups alone)
@@ -930,8 +898,8 @@ function classesOf(groups) {
 }
 function slowGroups(model, u, ws, delta, opts, drive) {
   const L = model.layout, D = model.facts, rows = D.ns + D.nt, groups = drive.groups;
-  // (the classes are the drive's, kept per drive: built once, each member's conductance summed here
-  // in the members' order, as it was while they were built)
+  // (the classes are the drive's, kept per drive: built once, each member's conductance summed here in the
+  // members' order)
   const list = classesOf(groups).map(({ col, members, key }) => {
     let g = 0;
     for (const c of members) {
@@ -949,11 +917,10 @@ function slowGroups(model, u, ws, delta, opts, drive) {
     }
   }
   const sorted = [...new Set(list.map((c) => c.g).filter(Number.isFinite))].sort((a, b) => a - b);
-  // the splits: at every gap of more than 100×, and through a run with no such gap at least every
-  // 100× (a ladder from the slowest class up), so classes filling the decades between a slow pair
-  // and its fast partner, unrelated chemistry included, can't leave the pair unjudged (the
-  // re-check's filler cell: twelve sealed pairs 99× apart, B and C 0.566 RT off and ok); and one
-  // below any ideal link (a class at ∞), which every finite class is then slower than
+  // the splits: at every gap of more than 100×, and through a run with no such gap at least every 100× (a
+  // ladder from the slowest class up), so classes filling the decades between a slow pair and its fast
+  // partner, unrelated chemistry included, can't leave the pair unjudged; and one below any ideal link (a
+  // class at ∞), which every finite class is then slower than
   const levels = [];
   for (let k = 0, anchor = sorted[0]; k + 1 < sorted.length; k++) {
     if (sorted[k + 1] > 100 * anchor) { levels.push(sorted[k]); anchor = sorted[k + 1]; }
@@ -998,8 +965,8 @@ function slowGroups(model, u, ws, delta, opts, drive) {
     for (const [q, cs] of touching) {
       const rs = [];
       for (let r = 0; r < rows; r++) if (find(r) === q) rs.push(r);
-      // (beyond MAX_POOL stretches the exact basis is not computed, and the state is refused: a
-      // skipped pool was a silent hole, the re-check's 62-cell cell ok and 0.566 RT off)
+      // (beyond MAX_POOL stretches the exact basis is not computed, and the state is refused: a skipped pool
+      // would be a silent hole)
       if (rs.length > MAX_POOL) return `a pool of ${rs.length} stretches joined by a fast process of general stoichiometry is beyond the slow-mode check's exact basis (at most ${MAX_POOL}): its slow processes can't be judged, so the state isn't certified`;
       const index = new Map(rs.map((r, k) => [r, k])), cols = fast.filter((c) => index.has(c.col[0][0]));
       // (the basis depends only on which classes are fast in this pool: cached per model)
@@ -1067,7 +1034,7 @@ export function newton(model, start, controls, options) {
 function newtonRun(model, start, controls = {}, options = {}) {
   const unknown = optionsProblem('newton', options, SOLVE_KEYS);
   if (unknown) return { ok: false, reason: unknown, diagnostics: {} };
-  // (it has no cold start: from null it read start.u and threw a TypeError, the Stage 3 draft's §6.11)
+  // (it has no cold start: a null start is a reason, not a TypeError on start.u)
   if (!start || !start.u || !start.uLo) return { ok: false, reason: `newton: it starts from a state (a solve's, an advance's or a branch's), and has no cold start of its own: got ${start === null ? 'null' : typeof start === 'object' ? 'an object with no u and uLo' : String(start)} (solve(model, null) makes the cold start)`, diagnostics: {} };
   if (start.modelKey !== undefined && start.modelKey !== model.key) return { ok: false, reason: `newton: the state is another model's (${start.modelKey}, not ${model.key})`, diagnostics: {} };
   const bad = controlsProblem(model, controls);
@@ -1109,18 +1076,17 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     if (!(error instanceof RangeError) || !error.message.startsWith('laws: ')) throw error;
     return { ok: false, reason: error.message.slice('laws: '.length), diagnostics: {} };
   }
-  // Each law's target: the amount held from the start. A law conserves its stretches' inventory (no
-  // held level feeds them: at a held current the current is the only way in), so a cold start's is
-  // their seeds' total (a definition's c0), each store's seed where it has one, its starting amount
-  // where not, but for a diffuse layer's excess, which counts 0: the layer forms from its edge's ions,
-  // as advance's cold projection has it (step-start.js). At the start's drop instead, the inventory was
-  // whichever start's: matchingVoltages' retry moves a V by up to 170 RT/F, and behind a floating metal
-  // the cold excess came to 4.6e18 mol/m² against a c0 of 5e-4, every attempt refused (test/
-  // floating-contact.test.js, the react family's review, M2). (Before, an unclosed stretch, one a reaction joins to a
-  // held level, took the start's amount: a host held at I = 0 started at its reaction's zero
-  // affinity against the port's V = 0, θ = 0.5 whatever c0 said, the ports review's finding 1.)
-  // (amounts lists the stretches, then each terminal's charge: a cold start's terminal is uncharged,
-  // 1.x's convention, a floating double layer starting uncharged; a stretch's, its seeds)
+  // Each law's target: the amount held from the start. A law conserves its stretches' inventory (no held
+  // level feeds them: at a held current the current is the only way in), so a cold start's is their seeds'
+  // total (a definition's c0), each store's seed where it has one, its starting amount where not, but for a
+  // diffuse layer's excess, which counts 0: the layer forms from its edge's ions, as advance's cold
+  // projection has it (step-start.js). Read at the start's drop, the inventory would be whichever start's:
+  // matchingVoltages' retry moves a V by up to 170 RT/F, and behind a floating metal the cold excess would
+  // dwarf the c0 (test/floating-contact.test.js). An unclosed stretch, one a reaction joins to a held level,
+  // takes its seeds too: its start's amount would put a host held at I = 0 at its reaction's zero affinity
+  // against the port's V, whatever c0 said.
+  // (amounts lists the stretches, then each terminal's charge: a cold start's terminal is uncharged, a
+  // floating double layer starting uncharged; a stretch's, its seeds)
   const seedTotal = new Float64Array(amounts.length);
   const cold = start.seeded !== undefined; // (coldStart's: a state from a solve or a step carries its amounts)
   if (cold) {
@@ -1198,10 +1164,9 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     if (border) border.pack(ws, u, uLo, m.lawResidual, rhs, opts, atol);
     else { for (let r = 0; r < L.n; r++) negF[r] = -ws.F[r]; plan.packRhs(negF, m.lawResidual, rhs); }
     let solved = direction(op, rhs, delta, atol, opts, it === 0 ? 'report' : false);
-    // (a solve that fails on a factor that did factor: the exchange budget that factored first can
-    // spend its exchanges on pivots at rounding, and another budget's factor solves. 1.x's fuzzer cell
-    // listed species-reversed, from its equilibrium itself: budget 4's factor, pivot ratio 1.2e-38,
-    // lost 84.9 digits at iteration 2, budget 1's solved to 1e-12. Each refactor a fresh binding)
+    // (a solve that fails on a factor that did factor: the exchange budget that factored first can spend its
+    // exchanges on pivots at rounding, a pivot ratio of 1e-38 losing every digit, and another budget's factor
+    // solves. Each refactor a fresh binding)
     // (only where the island rows below won't take it: a state with islands goes to those first)
     if (typeof solved === 'string' && solved.startsWith('the linear solve did not converge') && (useIslands || !islandsOf(L, ws, replaced, ISLAND_RATIO).length)) {
       for (const budget of [1, 8, 16]) {
@@ -1246,8 +1211,8 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     if (!atFloor && m.ok && size > stopTol && !border && floorStall(passing) && !coherent(recent, driftSum, norm)) {
       const floor = roundingFloor(model, op, plan, ws, laws, targets, negF, atol, opts, norm);
       if (floor !== null && size <= floor && !islandsOf(L, ws, replaced, ISLAND_RATIO).length) atFloor = { from: it, correction: largestOf(passing, FLOOR_RUN), rounding: floor };
-      // (a refinement, bounded()'s, can bound nothing past the floor: it stops there, and bounded()
-      // keeps the state it refines; it ran to maxIterations before, the same state kept)
+      // (a refinement, bounded()'s, can bound nothing past the floor: it stops there, and bounded() keeps the
+      // state it refines)
       if (atFloor && correctionTol !== undefined) return { ok: false, reason: `its correction met its rows' rounding floor: ${floorWords(atFloor, false, stopTol)}`, diagnostics: { ...diagnostics, floor: atFloor } };
     }
     // (at the floor, the last iteration Newton has takes the state as it stands, every check applying;
@@ -1272,12 +1237,12 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       let tm = polish(delta);
       const bad = telescopes(model, tm ? trial : ws, laws, opts);
       if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
-      // Judge every identity. A tiny linear residual can survive Newton's absolute row allowance:
-      // Chidsey's gold balance held 1.27e-25 mol/(m²·s), with J ≈ 1.11e7 and an allowance of 1.11e-6.
-      // Its accurately representable correction was lost among much larger entries of the solve.
-      // Remove the allowance for this retry, keeping the operator's own rounding floor. Judge the
-      // retry with the original delta too: it must remove the imbalance without buying tolerance
-      // from the very correction that explains it.
+      // Judge every identity. A tiny linear residual can survive Newton's absolute row allowance: a gold
+      // electrode's balance (Chidsey kinetics) at 1e-25 mol/(m²·s), with J ≈ 1e7, sits inside an allowance of
+      // 1e-6, its accurately representable correction lost among much larger entries of the solve. Remove the
+      // allowance for this retry, keeping the operator's own rounding floor. Judge the retry with the
+      // original delta too: it must remove the imbalance without buying tolerance from the very correction
+      // that explains it.
       let identities = identitiesAt(model, tm ? tu : u, tm ? trial : ws, delta, opts, drive);
       let finishSize = size;
       if (identities.kirchhoff && opts.identities !== false) {
@@ -1339,9 +1304,9 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       const ok = exact ? unmeasured(op, rhs, simplified) : direction(op, rhs, simplified, atol, opts);
       theta = typeof ok === 'string' ? Infinity : norm(simplified) / size;
       if (opts.trace) opts.trace({ it, lambda, theta, worst: tm.worst, delta });
-      // (a step too small for 1 − λ/4 to differ from 1 can't show a contraction: it's no step. A
-      // slow mode's direction growing a hundredfold an iteration once passed here at λ 1e-300,
-      // its potentials' correction reaching 1e306 before the solve overflowed)
+      // (a step too small for 1 − λ/4 to differ from 1 can't show a contraction: it's no step. Passed, a slow
+      // mode's direction growing a hundredfold an iteration would creep on at λ near 1e-300 until the solve
+      // overflowed)
       const bar = 1 - lambda / 4;
       if (theta <= bar && bar < 1) { accepted = true; break; }
     }
@@ -1384,11 +1349,9 @@ export function solve(model, state, controls, options) {
   }
 }
 
-// (diagnostics.iterations and .factorizations count the work the call did, every Newton run of its
-// policy summed: a warm attempt, a cold start's retries, a drive ramp's steps, a light's or a charge
-// homotopy's stages, the refinement; runs, how many. Each run's own count was the last run's alone: the
-// solar starter's dim open circuit fell back to a 15-stage light ramp, 76 iterations over 17 runs, and said 5,
-// the solar port's report of 5 Dec 2026. Newton's own per-run account stays newton()'s.)
+// (diagnostics.iterations and .factorizations count the work the call did, every Newton run of its policy
+// summed: a warm attempt, a cold start's retries, a drive ramp's steps, a light's or a charge homotopy's
+// stages, the refinement; runs, how many. Newton's own per-run account stays newton()'s.)
 const counted = (result, tally) => (tally.runs > 0 && result?.diagnostics
   ? { ...result, diagnostics: { ...result.diagnostics, iterations: tally.iterations, factorizations: tally.factorizations, runs: tally.runs } } : result);
 function solveRun(model, state, controls = {}, options = {}) {
@@ -1410,15 +1373,12 @@ function solveRun(model, state, controls = {}, options = {}) {
       diagnostics: { budget: { budgetMs: ms, elapsed: budget.elapsed, rounds: budget.rounds, spent: true } } }, tally);
   }
 }
-// The policy's retry on the island rows (75a44b4e): a run an identity check refused after its first
-// factor's probe failed, once more with the island rows wherever a run's first probe fails (again(true)),
-// kept only where it passes every check; else the first refusal. Both homotopies below take it at
-// their start, and warmStage's at each stage after: a lit GaAs bar's undoped channel (the public
-// oracle's N3), its levels set only by leaks to the p⁺ ends, was refused by Kirchhoff at the light's
-// dimmest stage (−2.4e-26 A/m² out of both ends, where that dim device solves to ±9.2e-29) and at each
-// warm stage after it (one iteration, the channel left where it was), so the homotopy never ramped; on
-// the island rows it ramps in 15 stages to 1.26's −0.320181 A/m² (105 iterations; without the retry at
-// its start, the charge homotopy's rescues it in 136).
+// The policy's retry on the island rows: a run an identity check refused after its first factor's probe
+// failed, once more with the island rows wherever a run's first probe fails (again(true)), kept only where it
+// passes every check; else the first refusal. Both homotopies below take it at their start, and warmStage's
+// at each stage after: a lit bar whose undoped channel's levels are set only by leaks to its p⁺ ends is
+// refused by Kirchhoff on plain rows at the light's dimmest stage and at each warm stage after it (one
+// iteration, the channel left where it was), so the homotopy would never ramp; on the island rows it does.
 function islandRetry(first, again, options) {
   if (first.ok || !first.diagnostics.identities || first.diagnostics.matrix !== FAILED_PROBE || options.identities === false) return first;
   const retry = again(true);
@@ -1426,12 +1386,11 @@ function islandRetry(first, again, options) {
 }
 const steadyOrIslands = (model, state, controls, options) =>
   islandRetry(solveSteady(model, state, controls, options), (p) => solveSteady(model, state, controls, options, p), options);
-// A homotopy's stage, warm from the last: on the island rows where an earlier stage (or the start)
-// took them; else plain, and where that fails after its first factor's probe failed, for any reason,
-// once more on the island rows (a stage is a fallback's, so a veto isn't waited for: the lit bar
-// with its contacts at −0.125 V, a gauge of the same device, started plainly, and its plain stage at
-// 1.8e-17 of the light ran 200 iterations with every row inside its tolerance, its channel crawling,
-// refused by no check). { ...result, islands } says which rows the stage ended on.
+// A homotopy's stage, warm from the last: on the island rows where an earlier stage (or the start) took them;
+// else plain, and where that fails after its first factor's probe failed, for any reason, once more on the
+// island rows (a stage is a fallback's, so a veto isn't waited for: a plain stage can run its iterations out
+// with every row inside its tolerance and a channel crawling, refused by no check). { ...result, islands }
+// says which rows the stage ended on.
 function warmStage(model, state, controls, options, islands) {
   if (islands) return { ...runNewton(model, state, controls, options, { probeIslands: true }), islands };
   const first = runNewton(model, state, controls, options);
@@ -1467,23 +1426,20 @@ function policy(model, state, controls, options) {
   return { ...out, warnings: steadyWarnings(model, out, { cold: !state, controls }) };
 }
 
-// A march in the voltage, where the policy above refused a terminal held at a current (1.x's
-// floating continuation): the same device with that terminal held at a voltage instead (its drive
-// variant, carry.js), solved where every held terminal rests (the first held voltage), then stepped
-// 2 V_T at a time toward the held current (halved where Newton fails, to V_T/64; at most 120 steps,
-// 240 V_T) until its current crosses it, and Newton at the held current from the step that crossed
-// (then the one before). Where the held current's border is singular at the rest the policy starts
-// from, a junction's conductance there below the rows' rounding, this starts where it is resolved:
-// the oracle's F6, a Si p/n diode at 150 K, J_s ~ 3e-27 A/m² (its conductance at rest ~1e-25 S/m²
-// against row terms ~1e9), refused cold at +10 A/m² where a start from 0.9 V gave 1.26's V to every
-// digit; now the march crosses at 0.80 V, 31 steps, and Newton lands on the same digits.
-// At a held current of 0 where that rest is an equilibrium (every species channel at zero affinity,
-// none driven: no light, pump or flow), it is the answer: an equilibrium carries no current, so the
-// terminal's V is the others' by thermodynamics, which the held-current rows can't resolve there (any
-// V within ~0.6 V passes them to rounding at 150 K). Only one terminal held at a current, beside one
-// held at a voltage, and one a steady current can pass (facts.js forcedCurrent: a plate's V is its
-// charge's, not a rest's). null where it doesn't apply; else the result, or a reason saying how far
-// it got.
+// A march in the voltage, where the policy above refused a terminal held at a current (a floating
+// continuation): the same device with that terminal held at a voltage instead (its drive variant, carry.js),
+// solved where every held terminal rests (the first held voltage), then stepped 2 V_T at a time toward the
+// held current (halved where Newton fails, to V_T/64; at most 120 steps, 240 V_T) until its current crosses
+// it, and Newton at the held current from the step that crossed (then the one before). Where the held
+// current's border is singular at the rest the policy starts from, a junction's conductance there below the
+// rows' rounding, this starts where it is resolved: a Si p/n diode at 150 K, J_s ~ 3e-27 A/m², its
+// conductance at rest ~1e-25 S/m² against row terms ~1e9, held cold at +10 A/m². At a held current of 0 where
+// that rest is an equilibrium (every species channel at zero affinity, none driven: no light, pump or flow),
+// it is the answer: an equilibrium carries no current, so the terminal's V is the others' by thermodynamics,
+// which the held-current rows can't resolve there (any V within ~0.6 V passes them to rounding at 150 K).
+// Only one terminal held at a current, beside one held at a voltage, and one a steady current can pass
+// (facts.js forcedCurrent: a plate's V is its charge's, not a rest's). null where it doesn't apply; else the
+// result, or a reason saying how far it got.
 const MARCH_STEPS = 120, MARCH_RUNS = 200;
 function voltageMarch(model, state, controls, options) {
   const kinds = model.drive().terminalKinds, held = kinds.flatMap((k, j) => (k === 'I' ? [j] : []));
@@ -1551,11 +1507,11 @@ function atRest(model, st) {
   return true;
 }
 
-// A refusal behind a resistance at a terminal no steady current can pass (facts.js forcedCurrent): its
-// V there is its source's, so the refusal is the device's held at that V, which may sit volts from where
-// it rests at open circuit (bench's react 23 loaded to 0 V, a K⁺ contact 4.47 V from its open circuit
-// on a region whose K⁺ is blocked: held there, K⁺Cl⁻ in that region is ~1e39 mol/m³ as an ideal
-// solution, e^{ΔV/2V_T} of its open circuit's: refusals-d). '' where none.
+// A refusal behind a resistance at a terminal no steady current can pass (facts.js forcedCurrent): its V
+// there is its source's, so the refusal is the device's held at that V, which may sit volts from where it
+// rests at open circuit (a K⁺ contact loaded to 0 V on a region whose K⁺ is blocked: held there, that
+// region's salt is e^{ΔV/2V_T} of its open circuit's as an ideal solution, absurdly concentrated). '' where
+// none.
 function atSource(model, controls) {
   const kinds = model.drive().terminalKinds, passing = kinds.map((k) => (k === 'I' ? 'I' : 'V'));
   const said = [];
@@ -1570,35 +1526,34 @@ function atSource(model, controls) {
   return said.length ? `. ${said.join('. ')}` : '';
 }
 
-// A steady result's warnings (names.js names them): the state solves the model, but the model may
-// not describe it (Debye–Hückel past its range, Boltzmann carriers past degeneracy, a layer the grid
-// doesn't resolve: conditions.js cautions); a converged state whose distance from the root isn't
-// bounded (diagnostics.unbounded, finishUnbounded); a cold start that set a terminal's conserved
-// charge, under a held current, to 0. Said, never refused.
-// (cold.sealed speaks only where a cold start chose for the user: a sealed stretch's amount is the c0
-// the definition gave, which is no news, but a terminal's charge conserved under a held current starts
-// at 0, which nothing in the definition said; on every first solve of every sealed cell it taught its
-// reader to skip it: the groundwork review's finding 11)
+// A steady result's warnings (names.js names them): the state solves the model, but the model may not
+// describe it (Debye–Hückel past its range, Boltzmann carriers past degeneracy, a layer the grid doesn't
+// resolve: conditions.js cautions); a converged state whose distance from the root isn't bounded
+// (diagnostics.unbounded, finishUnbounded); a cold start that set a terminal's conserved charge, under a held
+// current, to 0. Said, never refused.
+// (cold.sealed speaks only where a cold start chose for the user: a sealed stretch's amount is the c0 the
+// definition gave, which is no news, but a terminal's charge conserved under a held current starts at 0,
+// which nothing in the definition said; said of every first solve of every sealed cell, it would teach its
+// reader to skip it)
 export function chargedAtRest(model, controls = {}) {
   const ns = model.facts.ns;
   return model.terminals.filter((_, t) => model.drive(controls).conserved.some((w) => weightOf(w, ns + t) !== 0)).map((t) => t.name);
 }
 export const coldCharge = (held) => ({ code: 'cold.sealed', terminals: held, message: `a cold start: the charge of ${held.map((n) => `'${n}'`).join(' and ')}, conserved under ${held.length > 1 ? 'their' : 'its'} held current, starts at 0 (uncharged), which the definition doesn't say: start from a state to keep its own` });
 
-// A steady state is a root of its balances to what the solve resolves. Each stretch's reactions and
-// exchanges must cancel (stretchBalance), against their own sum and against a floor: what a level
-// change of atolRT across each rate moves it. Beside a metal that floor is large (its conductance's),
-// and a stretch whose every rate a throttle has taken below it passes on the floor alone, its
-// rates not cancelling at all. A reaction far from equilibrium there isn't balanced, it's frozen:
-// the state moves, too slowly for anything to show (an advance from it doesn't), and isn't the rest.
-// Where a terminal floats, its V then isn't set by any couple but by where the start left its charge
-// (the public oracle's N1: a floating Pt, its sites under a full chloride layer, 2.5e-59 bare, its
-// iron couple 135 RT from equilibrium at 9e-44 mol/(m²·s); the same Newton run first stopped at
-// +2.298 V, then +2.824, either "steady"). Said, not refused: a passivated electrode is real, and a
-// page may want the arrested state (whose real open circuit, a corrosion potential, is the mixed
-// potential its residual currents set, which here are nothing). Far: FROZEN_RT from equilibrium
-// (e^10 of forward over backward; at rest the affinities are rounding's, ~1e-10 RT). A stretch
-// that cancels, a held voltage's supply matching the reaction it feeds, isn't frozen however slow.
+// A steady state is a root of its balances to what the solve resolves. Each stretch's reactions and exchanges
+// must cancel (stretchBalance), against their own sum and against a floor: what a level change of atolRT
+// across each rate moves it. Beside a metal that floor is large (its conductance's), and a stretch whose
+// every rate a throttle has taken below it passes on the floor alone, its rates not cancelling at all. A
+// reaction far from equilibrium there isn't balanced, it's frozen: the state moves, too slowly for anything
+// to show (an advance from it doesn't), and isn't the rest. Where a terminal floats, its V then isn't set by
+// any couple but by where the start left its charge (a floating Pt under a full chloride layer, its iron
+// couple 135 RT from equilibrium at ~1e-43 mol/(m²·s), can stop volts apart from one start to the next,
+// either "steady"). Said, not refused: a passivated electrode is real, and a page may want the arrested state
+// (whose real open circuit, a corrosion potential, is the mixed potential its residual currents set, which
+// here are nothing). Far: FROZEN_RT from equilibrium (e^10 of forward over backward; at rest the affinities
+// are rounding's, ~1e-10 RT). A stretch that cancels, a held voltage's supply matching the reaction it feeds,
+// isn't frozen however slow.
 const FROZEN_RT = 10;
 function frozenReactions(model, state) {
   const L = model.layout, D = model.facts, ns = D.stretches.lists.length, Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
@@ -1688,17 +1643,15 @@ export function bounded(model, result, controls, options = {}) {
     refinement: { from: first, lastCorrection: firstCorrection, finish: firstFinish, ...work } } };
 }
 
-// a held current that changes a conserved amount (a plate charging) leaves no steady state: the reason
-// What a singular Schur complement is singular in: the border's unknowns, those Newton solves
-// together after the blocks (each conserved amount's law, by its species and region; a terminal's
-// voltage at a held current or behind a resistance; the slots exchanged into it). A bare "operator:
-// singular Schur complement" (the blocking cell at 60 V) named nothing a user could act on: the
-// groundwork review's finding 9.
+// a held current that changes a conserved amount (a plate charging) leaves no steady state: the reason What a
+// singular Schur complement is singular in: the border's unknowns, those Newton solves together after the
+// blocks (each conserved amount's law, by its species and region; a terminal's voltage at a held current or
+// behind a resistance; the slots exchanged into it). A bare "operator: singular Schur complement" names
+// nothing a user can act on.
 // (a route from another drive's state: what a refusal of a cold start's guess can offer, said once)
 const FROM_ELSEWHERE = 'Where the device solves at another drive (its terminals held at voltages, say), a state from there may start this one: dev.solve({ from: r, … })';
-// (atStart: at a cold start's first iteration, where no drive was stepped: what's far is the start's
-// guess, and neither a smaller step nor a larger c0 is the remedy. Said of bench's react 320 at rest,
-// whose c0 held every amount it named: dec6-fixes)
+// (atStart: at a cold start's first iteration, where no drive was stepped: what's far is the start's guess,
+// and neither a smaller step nor a larger c0 is the remedy)
 function borderWords(model, laws, op, solved, atStart = false) {
   if (!/singular Schur complement/.test(solved)) return solved;
   const L = model.layout, { species, regions, grid } = model.spec, parts = [];
@@ -1724,30 +1677,26 @@ function noSteadyState(model, drive, Vhat) {
   return null;
 }
 
-// A ramp in a held current that stalls where the terminal's voltage was turning faster and faster
-// per unit of current (the last three steps' slopes rising, the last 4 or more times the first's):
-// the I–V curve's turning point (a current fold) likely lies just past the stall, beyond which this
-// leg carries no steady state. The switch held just past its fold (4.05685e8 A/m² against
-// 4.0568e8) stalled at 99.99% with no word of it; its slope there was 11.7 times the first's. A hint
-// in the reason, not a diagnosis: '' where the voltage wasn't turning.
-// (Not where an electrode's reaction has exhausted a participant at the electrode: there the voltage
-// runs away toward a limiting current, mass transport carrying no more: the Fe cell at 3.5 A/m² against
-// F·D·c/L = 2.775 was sent to branch, the groundwork review's finding 9. A participant at under 1% of
-// its most anywhere in the device, where the reaction reads it, at the last state the ramp reached, is
-// that. Whether I(V) has another leg wasn't checked, so the hint doesn't say: that cell's steady I(V)
-// falls past its plateau, 2.754 A/m² at E° + 0.4 V and 1.525 at E° + 30 V, the diffuse layer throttling
-// the repelled Fe²⁺ (the facade review's F4), where 'no other leg to branch to' was false.)
+// A ramp in a held current that stalls where the terminal's voltage was turning faster and faster per unit of
+// current (the last three steps' slopes rising, the last 4 or more times the first's): the I–V curve's
+// turning point (a current fold) likely lies just past the stall, beyond which this leg carries no steady
+// state (a switch held just past its fold stalls at 99.99%, its slope there ten times the first's). A hint in
+// the reason, not a diagnosis: '' where the voltage wasn't turning.
+// (Not where an electrode's reaction has exhausted a participant at the electrode: there the voltage runs
+// away toward a limiting current, mass transport carrying no more, which no branch reaches. A participant at
+// under 1% of its most anywhere in the device, where the reaction reads it, at the last state the ramp
+// reached, is that. Whether I(V) has another leg isn't checked, so the hint doesn't say: a redox cell's
+// steady I(V) can fall past its plateau, the diffuse layer throttling the repelled ion.)
 function limitingHint(model, state, name) {
   const s = exhaustedReactant(model, state);
   return s && `. At the ramp's last state ${s.species}, where the reaction of ${s.where} takes it${s.plane ? ' (at its plane, across the diffuse layer)' : ''}, is ${s.ratio.toExponential(2)} of its most in the device: the reaction has exhausted it there, so the held current at ${name} is past what transport to the electrode carried on this ramp, and the ramp found no steady state beyond it (a held current below it; advance to see the voltage run away; or branch in the current to see whether I(V) has another leg)`;
 }
-// the first electrode reaction's participant at under 1% of its most anywhere in the device, where
-// the reaction reads it: at its node, or, across an analytic diffuse layer, at the layer's plane (the
-// node's concentration times 1 − θ, θ its draw: draw.js drawReport). { species, i, where, face (its
-// index, or -1 for a port), ratio, plane (true where the plane, not the node, ran out) } or null (also
-// advance's run-away warning, advance.js). (The plane: a reactant the electrode repels runs out there
-// while the node refills by diffusion, the facade review's F4: the Fe cell oxidising Fe²⁺ at 20× its
-// limit, its node back at 36% of the bath's at 2 Sand's times, its plane at θ = 1.000, unwarned)
+// the first electrode reaction's participant at under 1% of its most anywhere in the device, where the
+// reaction reads it: at its node, or, across an analytic diffuse layer, at the layer's plane (the node's
+// concentration times 1 − θ, θ its draw: draw.js drawReport). { species, i, where, face (its index, or -1 for
+// a port), ratio, plane (true where the plane, not the node, ran out) } or null (also advance's run-away
+// warning, advance.js). (The plane: a reactant the electrode repels runs out there while the node refills by
+// diffusion, so the node can read a third of the bath's with the plane at θ = 1.)
 export function exhaustedReactant(model, state) {
   if (!state) return null;
   const { spec, layout: L } = model, { grid, faces, ports = [], species } = spec;
@@ -1798,23 +1747,20 @@ function foldHint(trail, name, model, state) {
   return `. ${name}'s voltage was turning faster and faster per unit of current, ${(Math.abs(s3) / Math.abs(first)).toPrecision(2)} times the ramp's first step at its last: a current fold (the I–V curve's turning point) likely lies just past the stall, beyond which this leg carries no steady state (branch in the current traces through it to the other leg)`;
 }
 
-// A homotopy in the light: where the policy refused, every light's rate (each channel a light drives,
-// a constant law's rate: features.js light) scaled by s, solved at s = 1e-30 by solveSteady (the warm
-// start, then the cold start and its ramp; and the policy's island retry, islandRetry), the charge homotopy
-// below its fallback there, then Newton warm from each stage to s = 1, s growing by a factor
-// that squares on success (to 100 at most) and takes its square root on a stall (refused below 1.5):
-// 1.x's generation continuation (src/steady.js), whose schedule this is. A lit junction's carriers
-// sit decades from the dark start's, its quasi-levels split by ~ln(G); a cold Newton under the whole
-// light can stall where the dark device's converges at once (stress's semi 15, a lit GaAs junction:
-// dark in 10 iterations, a tenth of its light in 31, a half or all of it stalled at the junction, its
-// open circuit converging under Node 22's draws and stalling under 24's, an ulp away). The last stage
-// runs on the lights' own rates, restored exactly, so every check is the true model's. null where the
-// model has no light; else the result, diagnostics.light { stages, scale } (the last scale reached),
-// and what (the words its refusal names it by). A bulk reaction fed by a fixed participant alone
-// (features.js generation: photon = e⁻ + h⁺ from a photon reservoir at 3 eV, device.md's spelling of a
-// lamp) is a light too, its rate linear in its prefactor, as 1.x's generation ramp took it: without
-// it the oracle's n⁺/p silicon cell at G = 20 mol/(m³·s) stalled at the junction where the same rate
-// as light solved (192.6231 A/m² both, now).
+// A homotopy in the light: where the policy refused, every light's rate (each channel a light drives, a
+// constant law's rate: features.js light) scaled by s, solved at s = 1e-30 by solveSteady (the warm start,
+// then the cold start and its ramp; and the policy's island retry, islandRetry), the charge homotopy below
+// its fallback there, then Newton warm from each stage to s = 1, s growing by a factor that squares on
+// success (to 100 at most) and takes its square root on a stall (refused below 1.5): 1.x's generation
+// continuation's schedule. A lit junction's carriers sit decades from the dark start's, its quasi-levels
+// split by ~ln(G); a cold Newton under the whole light can stall where the dark device's converges at once (a
+// lit GaAs junction's open circuit can converge or stall on an ulp of its start). The last stage runs on the
+// lights' own rates, restored exactly, so every check is the true model's. null where the model has no light;
+// else the result, diagnostics.light { stages, scale } (the last scale reached), and what (the words its
+// refusal names it by). A bulk reaction fed by a fixed participant alone (features.js generation: photon = e⁻
+// + h⁺ from a photon reservoir at 3 eV, device.md's spelling of a lamp) is a light too, its rate linear in
+// its prefactor: without it a silicon cell under that generation stalls at the junction where the same rate
+// as light solves.
 const LIGHT_FROM = 1e-30;
 function lightHomotopy(model, state, controls, options) {
   const lit = model.layout.channels.filter((c) => (c.work?.by === 'light' && c.law && c.params.length === 1) || c.generation);
@@ -1850,15 +1796,14 @@ function lightHomotopy(model, state, controls, options) {
   }
 }
 
-// A homotopy in the zero-charge offsets: where the policy refused, every capacitive store's
-// constant (a capacitive face's or a plate's zeroCharge/V_T, the constant of a linear law's input:
-// the charge it holds at zero drop) scaled by λ, solved at λ = 0 by the policy, then warm to λ = 1,
-// its step doubling on success and halving on a stall (to 1e-3, then refused). A face far from its
-// zero charge (zeroCharge 1.5 V from rest), at low salt or with a stiff Stern C, holds a charge whose
-// diffuse excess is much of a thin cell's inventory, which Newton can't build from a flat start (the
-// electrode review's 0.1 µm cell: 43 of 288 cold solves refused, 37 reached this way). The last
-// stage runs on the device's own constants, restored exactly, so every check is the true model's.
-// null where the model has no such constant; else the result, its stages in diagnostics.homotopy.
+// A homotopy in the zero-charge offsets: where the policy refused, every capacitive store's constant (a
+// capacitive face's or a plate's zeroCharge/V_T, the constant of a linear law's input: the charge it holds at
+// zero drop) scaled by λ, solved at λ = 0 by the policy, then warm to λ = 1, its step doubling on success and
+// halving on a stall (to 1e-3, then refused). A face far from its zero charge (zeroCharge 1.5 V from rest),
+// at low salt or with a stiff Stern C, holds a charge whose diffuse excess is much of a thin cell's
+// inventory, which Newton can't build from a flat start (a 0.1 µm cell's cold solves, many reached only this
+// way). The last stage runs on the device's own constants, restored exactly, so every check is the true
+// model's. null where the model has no such constant; else the result, its stages in diagnostics.homotopy.
 function chargeHomotopy(model, state, controls, options) {
   const offsets = [];
   for (const st of model.layout.stores) {
@@ -1956,12 +1901,12 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   // inventory must not fall back to its c0 because a warm start failed)
   // (a start the slice can't make is a reason, not a throw)
   const cold = (V, voltages) => ({ ...coldStart(model, V, { voltages }), ...(state && { targets: state.targets, time: state.time }) });
-  // (a cold answer that is frozen, a reaction far from equilibrium that nothing balances at a rate
-  // the solve can't resolve (frozenReactions), isn't the rest: once more from the start with each face
-  // plane balanced (start.js balancePlanes), kept where it converges to a state that isn't. A floating
-  // Pt in Fe³⁺/Fe²⁺ with Cl⁻ adsorbing went from its rest, −0.649 V, to +2.824 V under a full
-  // chloride layer, its plane started 1e11 times its tolerance off: the public oracle's N1. A warm
-  // solve's frozen answer stays, said: from a passivated state, that is where its transient stays)
+  // (a cold answer that is frozen, a reaction far from equilibrium that nothing balances at a rate the solve
+  // can't resolve (frozenReactions), isn't the rest: once more from the start with each face plane balanced
+  // (start.js balancePlanes), kept where it converges to a state that isn't. A floating Pt in Fe³⁺/Fe²⁺ with
+  // Cl⁻ adsorbing, its plane started far off its tolerance, would land volts from its rest under a full
+  // chloride layer. A warm solve's frozen answer stays, said: from a passivated state, that is where its
+  // transient stays)
   const attempt = (V, c, o) => {
     const r = attemptCold(V, c, o);
     if (!r.ok || !frozenReactions(model, r.state)) return r;
@@ -1978,12 +1923,11 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       if (error.name !== 'StartError') throw error;
       return { ok: false, reason: `the cold start: ${error.message}`, diagnostics: {} };
     }
-    // (mixed first where a stretch's holds span three decades or more, the span past which the staged
-    // start below is named: there the plain start, tier 1's levels mixing the holds' concentrations
-    // geometrically, stalls before the mixed one converges, a junction's trace or a salt bridge's frit
-    // (junction.html: 11 of its frit sweep's 15 cells stalled, 16–26 iterations, about a third of each
-    // cell, before the mixed start converged in 16–17: 2.0/speed-a). Stalled, the plain start follows,
-    // and every retry after it as before, the mixed one's run kept for its own turn below)
+    // (mixed first where a stretch's holds span three decades or more, the span past which the staged start
+    // below is named: there the plain start, tier 1's levels mixing the holds' concentrations geometrically,
+    // stalls before the mixed one converges, a junction's trace or a salt bridge's frit, a third of the way
+    // into a cell. Stalled, the plain start follows, and every retry after it, the mixed one's run kept for
+    // its own turn below)
     let mixedRun = null;
     const mix = () => {
       if (mixedRun) return mixedRun;
@@ -2002,10 +1946,9 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     let r = runNewton(model, start, c, o, { probeIslands });
     // (a floating terminal started where the start's chain or a sealed inventory puts it, start.js
     // floatingVoltages: where Newton fails from there, once more from the held terminal's voltage, the
-    // start before it. Of bench's react family's first 100 cells at I = 0, the floating start took 69
-    // in 767 iterations where the held one took 70 in 1,838; two of those 70 stalled from it, at 2–3 RT
-    // from their steady V, and converge from the held terminal's, 30 RT off: dec6-fixes. Behind a
-    // resistance, the start from its open circuit, retried from its source's voltage: refusals-c)
+    // plainer start. The floating start converges more often and in fewer iterations, but a few stall from it
+    // a few RT from their steady V and converge from the held terminal's. Behind a resistance, the start from
+    // its open circuit, retried from its source's voltage)
     if (!r.ok && start.floated) {
       let plain;
       try { plain = { ...coldStart(model, V, { floating: false }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
@@ -2022,8 +1965,8 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       }
     }
     // (a stall from levels the start set at a reaction's zero affinity: a network driven away from
-    // equilibrium sits far from there, e^12 per step in the Brusselator, instability-fixtures. Where
-    // the definition seeds them (c0), once more from the seeds; else name them)
+    // equilibrium sits far from there, e^12 per step in the Brusselator. Where the definition seeds them
+    // (c0), once more from the seeds; else name them)
     if (!r.ok && start.seedable?.length && !r.diagnostics?.identities) {
       let again;
       try { again = { ...coldStart(model, V, { reactionSeeds: true }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
@@ -2032,10 +1975,10 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
         if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, reactionSeeds: true } };
       }
     }
-    // (a stall from levels spread linearly between two holds: a junction's trace, its concentration
-    // mixed geometrically between its baths', far under the steady state's beside its own bath (C1's
-    // CaCl₂ + MgCl₂ | LiCl junction, its 1 nM Li⁺, start.js tier 2c). Once more from those stretches'
-    // concentrations mixed linearly between their holds; stalled again, name them and the staged start)
+    // (a stall from levels spread linearly between two holds: a junction's trace, its concentration mixed
+    // geometrically between its baths', far under the steady state's beside its own bath (a CaCl₂ + MgCl₂ |
+    // LiCl junction's 1 nM Li⁺, start.js tier 2c). Once more from those stretches' concentrations mixed
+    // linearly between their holds; stalled again, name them and the staged start)
     if (!r.ok && start.mixable?.length && !r.diagnostics?.identities) {
       const { r2 } = mix();
       if (r2?.ok) return r2;
@@ -2045,23 +1988,21 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
         return { ...r, reason: `${r.reason}. ${names} span${wide.length > 1 ? '' : 's'} that much between the holds that feed ${wide.length > 1 ? 'them' : 'it'}, and the cold start failed from levels spread linearly between the holds and again from concentrations mixed linearly, Henderson's profile (${r2 ? r2.reason : 'no such start'}). Stage it: solve the device with the small concentration raised (its bath's trace two or three decades up), then edit that device back toward this one's baths a few decades at a time, each solve from the last state carried over (staged.edit(patch) → next; next.solve({ from: next.carry(last.state) }))` };
       }
     }
-    // (a stall from charged levels the start set at a reaction's zero affinity, at a φ̂ tier 2 chose
-    // without them: start.js 3a. Once more with φ̂ by the bulk's neutrality where they sit; where that
-    // converges and an identity refuses, once more from the voltages Newton found at the terminals
-    // whose V is an unknown, so the levels the start chains from an electrode start from its V. The
-    // fuzzer's cell, 1.x's steady test: at I = 0 the left electrode's V started at the right's, 1.39 RT
-    // from where its fast couple puts it, and a slow couple (k0 4e-15, its rate 8e-32 mol/(m²·s), under
-    // every row's floor) kept the inventory chained from there, which slowGroups refused, rightly.
-    // After an identity's refusal too: what a retry returns passed every check)
+    // (a stall from charged levels the start set at a reaction's zero affinity, at a φ̂ tier 2 chose without
+    // them: start.js 3a. Once more with φ̂ by the bulk's neutrality where they sit; where that converges and
+    // an identity refuses, once more from the voltages Newton found at the terminals whose V is an unknown,
+    // so the levels the start chains from an electrode start from its V: an electrode at I = 0 started at the
+    // other's V, 1.39 RT from where its fast couple puts it, with a slow couple under every row's floor
+    // keeping the inventory chained from there, is refused by slowGroups, rightly. After an identity's
+    // refusal too: what a retry returns passed every check)
     if (!r.ok && start.recharged) {
       const again = neutralStart(model, V, c, o, state, probeIslands);
       if (again?.ok) return again;
     }
-    // (the species named with c0 are those the reactionSeeds retry would start at a c0 given, start.js
-    // tier 3: a neutral species whose law reads its own level alone, with none given. The others, a
-    // charged species (one with a c0 too), a metal's e⁻, are named without it: no c0 moves their start.
-    // 'Give it c0' was said of a Li stack's Li⁺, which had one, and its plates' e⁻, which can't take one;
-    // and of bench's react 249's M⁺, sealed with its c0: dec6-fixes)
+    // (the species named with c0 are those the reactionSeeds retry would start at a c0 given, start.js tier
+    // 3: a neutral species whose law reads its own level alone, with none given. The others, a charged
+    // species (one with a c0 too), a metal's e⁻, are named without it: no c0 moves their start, and "give it
+    // c0" would be no advice)
     if (!r.ok && (start.guessed?.length || start.unseedable?.length) && !r.diagnostics?.identities) {
       const list = (is) => is.map((i) => `'${speciesLabel(model.spec, i)}'`).join(', '), them = (is) => (is.length > 1 ? 'them' : 'it');
       const said = [];
@@ -2086,13 +2027,12 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   const kinds = model.drive().terminalKinds, v0 = kinds.findIndex((k) => k !== 'I');
   const value = Array.from(Vhat, (v, k) => v * (kinds[k] === 'I' ? FARADAY : model.VT));
   // (and, where that start fails, from the definition's own drive, no terminal holding a current: equal
-  // voltages are no rest for an electrode driven far from its couple's equilibrium, and there the
-  // start is the target's hard problem again. bistable's mercury, peroxodisulfate reduced 2.2 V from
-  // its couple's E° (1.94 V, from the μ° given): cold at −0.3 V and below, held, every start refused, the product's level at 2e-5
-  // mol/m³ in the bath corrected by −3.5e5 RT from the flat cold guess and no damping finding descent
-  // (θ 1.000 down to λ 1e-23), and so from equal voltages; at the definition's 0 V the cold start
-  // converges in 12 iterations, and the ramp from there reaches −0.3 to −1.2 V, as 1.x's continuation
-  // from its last solved voltages did)
+  // voltages are no rest for an electrode driven far from its couple's equilibrium, and there the start is
+  // the target's hard problem again. bistable's mercury, peroxodisulfate reduced 2.2 V from its couple's E°,
+  // refuses every start held cold at −0.3 V and below, and from equal voltages (the product's level corrected
+  // by −3.5e5 RT from the flat cold guess, no damping finding descent), where at the definition's 0 V the
+  // cold start converges and the ramp from there reaches −0.3 to −1.2 V, as a continuation from the last
+  // solved voltages does)
   const own = kinds.includes('I') ? null : Array.from(model.driveSample({}), (v) => v * model.VT);
   const level = value.map((v, k) => (kinds[k] === 'I' ? 0 : value[v0]));
   const starts = [level, ...(own && !own.every((v, k) => v === level[k]) ? [own] : [])].filter((s) => !value.every((v, k) => v === s[k]));
@@ -2120,28 +2060,22 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   const ramped = kinds.findIndex((k, j) => k === 'I' && value[j] !== eq[j]), trail = [];
   const track = (fr, st) => { if (ramped >= 0) { const sl = model.layout.terminalSlot[ramped]; trail.push([fr, (st.u[sl] + st.uLo[sl]) * model.VT]); } };
   track(0, base.state);
-  // Each step's Newton starts from the line through the last two accepted points (a secant predictor),
-  // and where that fails, from the last point, as before. From the last point alone, a contact's held
-  // levels jumped by the step while the interior's didn't, and Newton's first correction of an
-  // exponential residual is e^Δ − 1, not Δ: on the HBT's cold solve (V_CE 2 V, 2.418 RT a 1/32 step)
-  // the subcollector's electrons were corrected by −10.219 RT where they move by −2.418, the minority
-  // holes by −92 where they move by +2.42, maxStep damped the step to 0.106 and the holes' corrections
-  // then grew tenfold an iteration: every 1/32 step failed, every 1/64 converged, 132 stages (68
-  // failed), ~10 s. From the secant, 10 stages (3 failed), ~0.8 s (loose-ends 3, item 5).
-  // A step whose runs ran a species toward zero concentration (diagnostics.runaway, at the iteration
-  // cap or an overflow: RUNAWAY_FALL above) sets a ceiling: no later step targets it or past it, each
-  // going half the way there at most. Where that half is under the bisection's floor, the ceiling's own
-  // target is tried once more, from there (within 2·RAMP_FLOOR of it): reached, the ceiling is lifted and
-  // the step grows again from that one; refused, the ramp stalls. Before the ceiling, a success doubled
-  // the step back onto the target that had run away, and the Stefan cell past its limit tried f = 1 from
-  // 0.875, 0.9375, … 0.996, 400 iterations each, 1,800 of its 2,897 factorizations on 80 cells. Without
-  // the retry, a target reachable only from nearer than a halving's reach was never reached: the same
-  // cell at 1.045–1.0465 of its limit, which converged before the ceiling in 2,017–2,496, was refused at
-  // 1 − 2⁻¹³ (review-dec3c F1); with it, 716–776. What bounds it: a failed retry ends the ramp (the
-  // halved step after it is under the floor), so each ceiling is retried once and costs one more trial
-  // (its secant and last-point runs, up to the iteration cap each); every ceiling is set by a failed
-  // trial, and the ramp's budget (a failure past 200 trials stalls it) bounds those, so lifts are finite.
-  // The bisection itself is kept: its stall is advance.runaway's limiting current.
+  // Each step's Newton starts from the line through the last two accepted points (a secant predictor), and
+  // where that fails, from the last point. From the last point alone, a contact's held levels jump by the
+  // step while the interior's don't, and Newton's first correction of an exponential residual is e^Δ − 1, not
+  // Δ: on an HBT's cold solve the minority holes are corrected by −92 RT where they move by +2.4, maxStep
+  // damps the step, the corrections grow tenfold an iteration, and the ramp halves to a crawl. A step whose
+  // runs ran a species toward zero concentration (diagnostics.runaway, at the iteration cap or an overflow:
+  // RUNAWAY_FALL above) sets a ceiling: no later step targets it or past it, each going half the way there at
+  // most. Where that half is under the bisection's floor, the ceiling's own target is tried once more, from
+  // there (within 2·RAMP_FLOOR of it): reached, the ceiling is lifted and the step grows again from that one;
+  // refused, the ramp stalls. Without the ceiling a success would double the step back onto the target that
+  // had run away, at up to the iteration cap a try; without the retry, a target reachable only from nearer
+  // than a halving's reach would never be reached (a Stefan cell just past its limit). What bounds it: a
+  // failed retry ends the ramp (the halved step after it is under the floor), so each ceiling is retried once
+  // and costs one more trial (its secant and last-point runs, up to the iteration cap each); every ceiling is
+  // set by a failed trial, and the ramp's budget (a failure past 200 trials stalls it) bounds those, so lifts
+  // are finite. The bisection itself is kept: its stall is advance.runaway's limiting current.
   let previous = null, ceiling = Infinity, named = null, firstNamed = null, retry = null;
   while (f < 1) {
     let next = Math.min(1, f + step), r;
@@ -2168,15 +2102,12 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     if (r.ok && next >= ceiling) { ceiling = Infinity; named = firstNamed = retry = null; step = Math.max(next - f, RAMP_FLOOR); }
     if (r.ok) { previous = { f, state: base.state }; base = r; f = next; track(f, r.state); step = Math.min(0.5, step * 2); continue; }
     if (retry && next >= ceiling) retry.r = r;
-    // (half the step taken, not the step asked for: clipped at the controls, a halved step that still
-    // reaches past them is the same trial again, the same start and target, failing the same way. The
-    // Stefan cell past its limit tried f = 0.875 → 1 three times over, 400 identical iterations each
-    // time; across test, 88 such repeats in 13 solves, 14,149 iterations: steady-stagnation)
+    // (half the step taken, not the step asked for: clipped at the controls, a halved step that still reaches
+    // past them is the same trial again, the same start and target, failing the same way)
     step = (next - f) / 2;
-    // A Newton stall on plain rows at a state with islands goes to island rows at once: halving the
-    // step first only crawls (the open base's cold solve spent 980 of its 1033 factorizations there,
-    // 29 plain-row ramp steps between 53 and 55.4% of the drive, accepted ones at up to 151 iterations,
-    // before the island rows took the last 45% in 21)
+    // A Newton stall on plain rows at a state with islands goes to island rows at once: halving the step
+    // first only crawls (a floating base's cold solve would spend nearly all its factorizations on plain-row
+    // ramp steps that island rows take in a few)
     const islandsHere = () => {
       const { u, uLo, driveSample } = base.state;
       const ws = evaluate(model, u, uLo, driveSample, workspace(model));
@@ -2192,9 +2123,9 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     const floor = !!one && retry?.r === r;
     const toward = one ? `. On its step from ${pct(firstNamed.f)} to ${pct(firstNamed.next)} Newton ran eta@${one.box}:${one.species} toward zero concentration, from ${one.from.toExponential(2)} of its most in the device to ${one.to.toExponential(2)}${firstNamed.r === r ? '' : ` (${firstNamed.r.reason})`}; the nearest target where a step did the same was ${pct(ceiling)}, ` +
       (floor ? `tried once more from ${pct(f)}, the bisection's floor below it, and failed as above` : 'and the ramp tried nothing at or past it again') +
-      // (not the fold hint: a level run toward zero is a limiting current's mark, a current with no other
-      // leg to branch to, and the stall isn't where the states end: the Stefan cell on 80 cells stalls at
-      // 1.046539 of the continuum's limit and converges at currents past it up to 1.0466: review-dec3c F6)
+      // (not the fold hint: a level run toward zero is a limiting current's mark, a current with no other leg
+      // to branch to, and the stall isn't where the states end: a Stefan cell can stall below currents it
+      // converges at from elsewhere)
       `. The stall is where Newton's steps from the ramp's last state failed, not a bound on the steady states (there may be some past it, with that level nearer zero still); a level run toward zero under the drive is the mark of a limiting current, which the controls are likely at or past` : '';
     const sites = one ? [one] : [];
     if (ramped >= 0 && f > 0) {
