@@ -92,7 +92,7 @@ const curve = async (dev) =&gt; {
 // The voltage the cell settles at with I (A/m²) driven into its right contact: 0 is open circuit.
 const voltageAt = async (dev, I) =&gt; (await dev.solve({ I: { right: I } })).terminals.right.V;
 // One Worker holds the dark cell; each light is an edit of it (new hardware, in the same Worker).
-const darkCell = await compileInWorker(cell(0)), dark = await curve(darkCell);
+let darkCell, dark; // (made at the first show(), so a Worker that fails says so on the page)
 
 // The page: the I–V curve in the light, and the dark curve shifted by the short-circuit current.
 function plot(light, Jsc, Voc) {
@@ -106,6 +106,8 @@ async function show(G) {
   const readout = document.getElementById('readout');
   let lit;
   try {
+    darkCell ??= await compileInWorker(cell(0));
+    dark ??= await curve(darkCell);
     lit = await darkCell.edit({ 'light/sun': cell(G).light.sun });
     const light = await curve(lit), Jsc = light[0], Voc = await voltageAt(lit, 0);
     const mpp = Math.max(...volts.map((V, k) =&gt; V * light[k])); // mW/cm²
@@ -178,7 +180,7 @@ const curve = async (dev) => {
 // The voltage the cell settles at with I (A/m²) driven into its right contact: 0 is open circuit.
 const voltageAt = async (dev, I) => (await dev.solve({ I: { right: I } })).terminals.right.V;
 // One Worker holds the dark cell; each light is an edit of it (new hardware, in the same Worker).
-const darkCell = await compileInWorker(cell(0)), dark = await curve(darkCell);
+let darkCell, dark; // (made at the first show(), so a Worker that fails says so on the page)
 
 // The page: the I–V curve in the light, and the dark curve shifted by the short-circuit current.
 function plot(light, Jsc, Voc) {
@@ -192,6 +194,8 @@ async function show(G) {
   const readout = document.getElementById('readout');
   let lit;
   try {
+    darkCell ??= await compileInWorker(cell(0));
+    dark ??= await curve(darkCell);
     lit = await darkCell.edit({ 'light/sun': cell(G).light.sun });
     const light = await curve(lit), Jsc = light[0], Voc = await voltageAt(lit, 0);
     const mpp = Math.max(...volts.map((V, k) => V * light[k])); // mW/cm²

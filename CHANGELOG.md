@@ -23,6 +23,9 @@ major version.
   white ink on light paper in GitHub's dark mode). `npm run smoke` checks all three.
 - **A result from another copy of driftlet** (two bundles on a page, or a bundle beside `/src/`) is
   refused as that, naming the fix, where it was refused as a copy the user had made.
+- **llms.txt says what to do with slider moves that arrive mid-sweep**: one more sweep at the latest value,
+  not one per move, and a sweep over hardware as an `edit` in the Worker that holds the device. The
+  solar-cell starter page now sweeps in a Worker, as llms.txt's own rule asks.
 - **A refusal names the path the definition wrote** in two cases where it didn't: a bad graded species'
   table read `regions[0].grade.e-.D`, without `.species`, and a light source or port whose name holds
   `$&` or `$1` came out garbled (`light.light[0].rate`).

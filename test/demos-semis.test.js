@@ -179,14 +179,17 @@ test('demos/solar-starter.html: its checks hold, as the page says', async () => 
   const { nodeWorker } = await import('./worker-fixtures.js');
   const had = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
   globalThis.Worker = function Worker() { return nodeWorker(); };
-  let page;
+  let page, darkCell, dark;
   try {
-    page = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { cell, curve, voltageAt, darkCell, dark, volts };`).toString('base64')}`);
+    page = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { cell, curve, voltageAt, compileInWorker, volts };`).toString('base64')}`);
+    // (the dark cell as the page's first show() makes it)
+    darkCell = await page.compileInWorker(page.cell(0));
+    dark = await page.curve(darkCell);
   } finally {
     if (had) Object.defineProperty(globalThis, 'Worker', had);
     else delete globalThis.Worker;
   }
-  const { cell, curve, voltageAt, darkCell, dark, volts } = page;
+  const { cell, curve, voltageAt, volts } = page;
   try {
     // "At G = 50 ... J_sc = 18.47 mA/cm² and V_oc = 0.5368 V ... superposition ... 0.5371 V, 0.3 mV away"
     const lit = await darkCell.edit({ 'light/sun': cell(50).light.sun }), light = await curve(lit), Jsc = light[0];
