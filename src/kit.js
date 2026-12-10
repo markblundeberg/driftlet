@@ -27,8 +27,8 @@
 //   neutral alone, its levels set at the end through a Donnan step. compile translates it
 //   (api-definition.js). 1.x's bath(c, reference, drive) is refused.
 // - AgAgCl: AgCl + e⁻ = Ag + Cl⁻ at unit activities, Cl⁻'s level 1.13788 V above the wire's electrons
-//   (−μ°(AgCl)/F, μ°(AgCl) = −109.789 kJ/mol, Wagman et al. 1982, as 1.x's kit); SHE: 2H⁺ + 2e⁻ = H₂ at
-//   1 bar, H⁺'s level at the wire's (μ°(H⁺) = μ°(H₂) = 0, the tables' convention). Each { equation,
+//   at 25 °C (−μ°(AgCl)/F). Reference readers use the device's T; agAgCl(T) gives the fixed μ.
+//   SHE: 2H⁺ + 2e⁻ = H₂ at 1 bar, H⁺'s level at the wire's (μ°(H⁺) = μ°(H₂) = 0, the tables' convention). Each { equation,
 //   fixed, ion, offset }: offset = V_ion − V_wire; equation and fixed (the solids' and the gas's μ) in
 //   the device's grammar, so half(SHE.equation, SHE.fixed) is the same electrode as a half-reaction,
 //   and either spreads into a zero charge's vs: { ...AgAgCl, at: { 'Cl-': 1000 } }. Read by ion and offset,
@@ -45,8 +45,8 @@
 //   table a definition takes in place of a function (c0, a grade, a fixed-charge profile).
 // - semiconductor(name, { T = 300, material }) (src/data.js: Green's silicon, Sze's Ge and GaAs,
 //   stamped with the T its data are for); aqueous(names, { epsr, T = 298.15, material, D }) (1.x's
-//   table: CRC D at infinite dilution, Wagman et al.'s μ°, c_ref 1 M; T moves D by water's viscosity
-//   and ε by Malmberg and Maryott's fit, μ° stays 25 °C's: mu0T); metal(name, { material }) (a
+//   table: CRC D at infinite dilution, Wagman et al.'s μ°, c_ref 1 M; T moves D by water's viscosity,
+//   ε by Malmberg and Maryott's fit and μ° by formation thermochemistry); metal(name, { material }) (a
 //   conductor, its carrier e⁻, 1.x's resistivities at 293 K); IONS, METALS, H2O, WATER_EPSR. Each data
 //   piece is { species: [{ name, z, cRef }], materials: { [material]: { epsr, T, species: { name: { D
 //   (m²/s), mu0 (J/mol), cRef (mol/m³) } } } } } (a metal's material { conductor: { species, conductivity
@@ -124,6 +124,7 @@
 // - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired:
 //   each throws its 2.0 form.
 import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';
+import { aqueousIonMu0, H2O as WATER_MU25, silverChlorideAt, T25, T_MIN, T_MAX, waterMu0At } from './aqueous-data.js';
 import { bernoulli } from './kernels/bernoulli.js';
 import { equationTerms, levelOf } from './level.js';
 import { ownerOf } from './api.js';
@@ -270,8 +271,17 @@ export function bath(c, opts) {
   return { bath: { c: { ...c }, reference: isObj(reference) ? { ...reference } : reference, ...(offset !== undefined && { offset }), ...(sealed !== undefined && { sealed: [...sealed] }), ...(material !== undefined && { material }) }, ...drive('bath', opts ?? {}) };
 }
 
-/** AgCl + e⁻ = Ag + Cl⁻: Cl⁻'s level 1.13788 V above the wire's electrons. @type {Electrode} */
-export const AgAgCl = Object.freeze({ equation: 'AgCl + e- = Ag + Cl-', fixed: Object.freeze({ AgCl: -109.789e3, Ag: 0 }), ion: 'Cl-', offset: 109.789e3 / FARADAY });
+/** AgCl + e⁻ = Ag + Cl⁻, nominally at 25 °C. Reference readers use the device's T. @type {Electrode} */
+export const AgAgCl = silverChlorideAt(T25);
+/**
+ * Ag/AgCl with fixed participants and offset evaluated at T (K, from 273.15 to 323.15).
+ * @param {number} T
+ * @returns {Electrode}
+ */
+export function agAgCl(T) {
+  requireAqueousT('agAgCl', T);
+  return silverChlorideAt(T);
+}
 /** 2H⁺ + 2e⁻ = H₂ at 1 bar: H⁺'s level at the wire's. @type {Electrode} */
 export const SHE = Object.freeze({ equation: '2 H+ + 2 e- = H2', fixed: Object.freeze({ H2: 0 }), ion: 'H+', offset: 0 });
 
@@ -397,12 +407,24 @@ export const IONS = freeze({
   'OH-': { z: -1, D: 5.273e-9, mu0: -157.244e3 }, 'Cl-': { z: -1, D: 2.032e-9, mu0: -131.228e3 }, 'NO3-': { z: -1, D: 1.902e-9, mu0: -111.25e3 },
   'SO42-': { z: -2, D: 1.065e-9, mu0: -744.53e3 }, 'ClO4-': { z: -1, D: 1.792e-9, mu0: -8.52e3 },
 });
-/** Water's μ° (J/mol), for a fixed participant. */
-export const H2O = -237.129e3;
+/** Liquid water's μ° at 25 °C (J/mol). */
+export const H2O = WATER_MU25;
+/**
+ * Liquid water's μ° (J/mol) for a fixed participant at T (K, from 273.15 to 323.15).
+ * @param {number} T
+ * @returns {number}
+ */
+export function waterMu0(T) {
+  requireAqueousT('waterMu0', T);
+  return waterMu0At(T);
+}
 export const WATER_EPSR = 78.3;
 /** Metals' resistivities (µΩ·cm, 293 K) and conductivities (S/m). @type {Readonly<Record<string, Readonly<{ rho: number, conductivity: number }>>>} */
 export const METALS = freeze(Object.fromEntries(Object.entries({ Ag: 1.587, Cu: 1.678, Au: 2.214, Al: 2.65, Zn: 5.9, Li: 9.28, Pt: 10.5 }).map(([name, rho]) => [name, { rho, conductivity: 1e8 / rho }])));
-const T25 = 298.15, AQ_T = [273.15, 323.15], HOPPING = ['H+', 'OH-'];
+const HOPPING = ['H+', 'OH-'];
+function requireAqueousT(fn, T) {
+  need(num(T) && T >= T_MIN && T <= T_MAX, `${fn}: T is ${T}; its data move with temperature from ${T_MIN} to ${T_MAX} K (0 to 50 °C), and T is in K (37 °C is 310.15)`);
+}
 // (water's viscosity, Korson, Drost-Hansen and Millero 1969 eq. 5; its ε, Malmberg and Maryott 1956: 1.x's)
 const waterViscosity = (T) => { const t = T - 273.15; return 1.002e-3 * Math.exp(Math.LN10 * ((1.1709 * (20 - t) - 0.001827 * (t - 20) * (t - 20)) / (t + 89.93))); };
 const waterEpsr = (T) => { const t = T - 273.15; return 87.74 - 0.40008 * t + 9.398e-4 * t * t - 1.41e-6 * t * t * t; };
@@ -418,7 +440,7 @@ export function aqueous(names, opts) {
   options('aqueous', opts, ['epsr', 'material', 'T', 'D']);
   const { epsr, material = 'water', T = T25, D = {} } = opts ?? {};
   need(Array.isArray(names) && names.length > 0, "aqueous: give a list of ions, e.g. aqueous(['Na+', 'Cl-'])");
-  need(num(T) && T >= AQ_T[0] && T <= AQ_T[1], `aqueous: T is ${T}; its data move with temperature from ${AQ_T[0]} to ${AQ_T[1]} K (0 to 50 °C), and T is in K (37 °C is 310.15)`);
+  requireAqueousT('aqueous', T);
   need(isObj(D), "aqueous: D maps ion names to diffusivities at T, m²/s, e.g. { 'H+': 1.1e-8 }");
   for (const [name, d] of Object.entries(D)) {
     need(names.includes(name), `aqueous: D.${name}: not one of the ions asked for (${names.join(', ')})`);
@@ -432,10 +454,10 @@ export function aqueous(names, opts) {
     need(ion, `aqueous: no data for '${name}' (the library has ${Object.keys(IONS).join(', ')})`);
     need(!(moved && HOPPING.includes(name) && D[name] === undefined), `aqueous: ${name} at ${T} K: it moves by proton hopping, which water's viscosity doesn't scale, so give its D at T (D: { '${name}': … }, m²/s; ${ion.D} is 25 °C's)`);
     species.push({ name, z: ion.z, cRef: 1000 });
-    entries[name] = { D: D[name] ?? (moved ? ion.D * scale : ion.D), mu0: ion.mu0 };
+    entries[name] = { D: D[name] ?? (moved ? ion.D * scale : ion.D), mu0: aqueousIonMu0(name, T, ion.mu0) };
   }
   const eps = epsr ?? (moved ? (WATER_EPSR * waterEpsr(T)) / waterEpsr(T25) : WATER_EPSR);
-  return { species, materials: { [material]: { epsr: eps, species: entries, T, mu0T: T25 } } };
+  return { species, materials: { [material]: { epsr: eps, species: entries, T, mu0T: T } } };
 }
 
 /**
@@ -559,11 +581,10 @@ export function half(equation, fixed) {
 // A result's charges from its device, where it knows it (api.js ownerOf): a species at μ̄ = 0 exactly
 // (an equilibrium cell's ion at a wire at 0 V) shows no charge on the result itself
 const zCache = new WeakMap();
-function deviceCharges(r) {
-  const owner = ownerOf(r);
-  if (!owner) return undefined;
-  let z = zCache.get(owner.device);
-  if (!z) zCache.set(owner.device, (z = new Map(owner.device.definition.species.map((sp) => [sp.name, sp.z]))));
+function deviceCharges(device) {
+  if (!device) return undefined;
+  let z = zCache.get(device);
+  if (!z) zCache.set(device, (z = new Map(device.definition.species.map((sp) => [sp.name, sp.z]))));
   return (name) => z.get(name);
 }
 /**
@@ -579,7 +600,8 @@ export function level(r, reaction, opts) {
   options('level', opts, ['standard']);
   const { standard = false } = opts ?? {};
   need(typeof standard === 'boolean', `level: standard is true (every species at its reference concentration: the standard level) or false, got ${standard}`);
-  return levelOf(r, reaction, standard, isObj(r) ? deviceCharges(r) : undefined);
+  const device = isObj(r) ? ownerOf(r)?.device : undefined;
+  return levelOf(r, reaction, standard, deviceCharges(device), device?.definition.T);
 }
 
 // --- the Goldman–Hodgkin–Katz current of an ion at unit permeability (1.x's src/channels.js)
