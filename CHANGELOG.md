@@ -3,6 +3,14 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- **A sweep in a Worker, worked through**: llms.txt's solar template ends with the I–V curve as a
+  light slider moves, edited in one Worker (edit, carry, release), the same code tested on
+  `compile(def)`; docs/kit.md has a section on `driftlet/worker`; docs/device.md's solve table says
+  `from: undefined` is refused. First-time agents from three model families each named the
+  missing example as their costliest gap.
+
 ## 2.1.0 (2026-12-10)
 
 - **The CDN pins load a bundle**: `driftlet@2.1.0/dist/index.js` (and `kit.js`, `plot.js`,

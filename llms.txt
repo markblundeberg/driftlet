@@ -116,7 +116,7 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
   few tens, so one solve a move is fine on the page's thread; a sweep a move (an I–V curve of ~100
   points redrawn as the light changes) takes 300–500 ms there, and the slider lags. Move it to a Web
   Worker: `live(def, { worker: true, onresult })`, or for a sweep `dev = await compileInWorker(def)`
-  (`driftlet/worker`, from the CDN `…/src/worker.js`), the same device with every method a promise
+  (`driftlet/worker`, from the CDN `…/dist/worker.js`; the solar template ends with one), the same device with every method a promise
   and results that take every helper. Write the sweep once with `await` (`s = await dev.solve({
   from: s, V })` in a loop): it runs on compile()'s device too, so Node can test it. A point that is
   new hardware is `await dev.edit(patch)` in the same Worker (a new Worker takes ~0.2 s), freed
@@ -496,7 +496,7 @@ so it reads negative there (into the device), and the power delivered is −V·I
 import { compile, units } from 'driftlet';
 import { ohmic, semiconductor } from 'driftlet/kit';
 
-const dev = compile({
+const def = {
   T: 300,
   library: [semiconductor('Si')],
   regions: [
@@ -507,7 +507,8 @@ const dev = compile({
   bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], // τ ≈ 0.6 µs in the p base: L ≈ 48 µm
   light: { lamp: { material: 'Si', rate: 50 } }, // pairs made, mol/(m³·s)
   grid: { hmin: units.nm(1), hmax: units.um(1) },
-});
+};
+const dev = compile(def);
 const sc = dev.solve(); // short circuit
 const oc = dev.solve({ from: sc, I: { right: 0 } }); // open circuit
 const Jsc = -sc.terminals.right.current;
@@ -516,6 +517,28 @@ const Jsc = -sc.terminals.right.current;
 const dark = dev.edit({ 'light/lamp/rate': 0 }); // a new device: no light
 const driven = dark.solve({ from: dark.carry(oc), I: { right: Jsc } }); // a state moves to it by carry
 console.log(`J_sc ${Jsc.toFixed(2)} A/m², V_oc ${oc.terminals.right.V.toFixed(4)} V, dark at J_sc ${driven.terminals.right.V.toFixed(4)} V`); // => 184.71, 0.5368, 0.5371
+
+// On a page, the I–V curve as a light slider moves, in a Worker: `let w = await compileInWorker(def)`
+// (…/dist/worker.js). Every call awaited, the same code runs on compile(def)'s device, as here.
+let w = compile(def), rate = 50, s0; // the light w holds; its last short-circuit state
+async function curve(newRate) {
+  if (newRate !== rate) { // new hardware: an edit, made in the same Worker
+    const next = await w.edit({ 'light/lamp/rate': newRate });
+    if (s0) s0 = (await next.carry(s0)).state; // carry the state you'll start from, then free the old
+    w.release?.(); // (a Worker device frees its model; compile's has nothing to free)
+    [w, rate] = [next, newRate];
+  }
+  const short = await w.solve(s0 ? { from: s0, V: { right: 0 } } : {}); // from: undefined is refused
+  s0 = short.state;
+  const Voc = (await w.solve({ from: s0, I: { right: 0 } })).terminals.right.V, points = [];
+  for (let k = 0, s = s0; k <= 20; k++) { // to just past V_oc: beyond, the dark current swamps the axis
+    const r = await w.solve({ from: s, V: { right: (1.05 * Voc * k) / 20 } });
+    points.push([r.terminals.right.V, -r.terminals.right.current]); // V, current out of the p contact
+    s = r.state;
+  }
+  return { Voc, points };
+}
+console.log(`V_oc at a tenth of the light ${(await curve(5)).Voc.toFixed(4)} V`); // => 0.4773
 ```
 
 `dissipation(r)` (kit) splits where the pairs' free energy goes (delivered, recombination,

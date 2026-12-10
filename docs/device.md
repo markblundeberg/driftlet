@@ -1548,7 +1548,7 @@ equilibrium) at the call's drive. Its result carries `state` (status `'steady'`)
 
 | option | default | what it does |
 |---|---|---|
-| `from` | cold | the state to start from |
+| `from` | cold | the state to start from (or a result); left out, a cold start, but `from: undefined` is refused, so a loop never restarts cold by accident |
 | `V`, `I`, `R` | the state's drive | [controls](#terminals), by terminal name |
 | `newtonOnly` | `false` | `true`: Newton from the state given, or the reason it didn't converge; no ramps (needs `from`) |
 | `budgetMs` | none | wall-time budget, ms |

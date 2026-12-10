@@ -875,6 +875,32 @@ const longer = await dev.edit({ 'regions/n/length': 2e-6 });
 console.log(longer.info.start, longer.result.terminals.right.current.toFixed(1)); // => carried, 2170.9
 ```
 
+## A device in a Worker: `driftlet/worker`
+
+`compileInWorker(def)` (from `driftlet/worker`, or the CDN's `…/dist/worker.js`) compiles the
+definition in a Web Worker and resolves with a device that reads as `compile(def)`'s does:
+- **At once:** `definition`, `terminals`, `x` and `gating`.
+- **As promises:** `solve`, `advance`, `impedance`, `stability`, `branch` and `carry`, each with
+  the same options, resolving with the same result to the last bit. A wrong call rejects with the
+  same `CallError`.
+- **`edit(patch)` and `regrid(grid)`** resolve with a new device in the same Worker (a new Worker
+  costs about 0.2 s to start). Its `carry` takes the states of every device of its lineage the
+  Worker still holds.
+- **`release()`** frees a device an edit or a regrid replaced: its calls then reject, and its
+  states no longer carry. Carry the state you'll start from onto the new device first.
+- **`close()`** stops the Worker; every promise still owed, and every call after, rejects.
+
+States cross both ways: a Worker result's state is `from` for the page's own `compile(def)` of the
+same definition, and the reverse. Its results take every helper here, unlike a copy you post
+yourself (which keeps its readouts but not its device). `traces`, `bandDiagram` and `level` read
+the definition. `particles`, `polarization` and `check` compile the device on the page's thread
+the first time they're called, and `check(r)` also solves there, so run it once, not every move.
+
+Every call awaited, the same code runs on `compile(def)`'s device too, so a sweep can be tested in
+Node first. A whole sweep, edited as a light slider moves, ends
+[llms.txt's solar template](../llms.txt). `live(def, { worker: true })` does all of this for one
+solve a move.
+
 ## Particles
 
 `particles(r, opts)` draws a result as dots, each a fixed amount of one species (`weight`,
