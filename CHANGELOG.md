@@ -13,6 +13,13 @@ major version.
   white ink on light paper in GitHub's dark mode). `npm run smoke` checks all three.
 - **A result from another copy of driftlet** (two bundles on a page, or a bundle beside `/src/`) is
   refused as that, naming the fix, where it was refused as a copy the user had made.
+- **An open-circuit transient no longer hangs**: an electrode cell edited to a new bath and advanced
+  100 µs at `I: 0` ran for minutes and refused ("step budget exhausted", steps of 0.6 ns), chasing an
+  error estimate on the bath's current, which is zero by Kirchhoff. Where every terminal but one holds
+  its current (or is a source behind R), that one now reads minus their sum, exactly, with their
+  error: the call takes 353 steps and about a second, and a 1 s run no longer warns
+  `advance.current-resolution` about the zero current. And a rerun that couldn't fit in
+  `numerics.maxAttempts` is refused before it runs, saying what it would take, not after the budget.
 
 ## 2.0.1 (2026-12-09)
 
