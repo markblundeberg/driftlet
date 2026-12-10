@@ -128,8 +128,9 @@
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
 import { ohmic, bath } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, fitted, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, fitted, sliceNotation, offThread, latest, giver } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 // 1 M LiPF₆: a salt diffusivity and Li⁺ transference number typical of LiPF₆ in carbonates
@@ -198,13 +199,19 @@ function steady(eta, lam, r, law = 'mhc') {
 const ceiling = (lam) => (i0 * Math.sqrt((4 * Math.PI * lam * FARADAY) / RT)) / mhcI0((lam * FARADAY) / RT);
 const etas = Array.from({ length: 37 }, (_, k) => Math.round(1000 * (0.3 - 0.025 * k)) / 1000); // +0.3 V down to −0.6 V (0 exactly)
 // The simulated sweep: each η's steady state, each from the last, and the plating current density at
-// each (A/m², from the bath's total current into the device: Li⁺ in, toward the sphere).
-function sweep(lam, r) {
-  const dev = compile(electrode(etas[0], lam, r)), area = 4 * Math.PI * r * r, states = [];
-  for (const eta of etas) {
-    const s = dev.solve({ ...(states.length > 0 && { from: states.at(-1) }), V: { left: eta } }); // (the first cold)
-    if (!s.ok) throw new Error(`η ${eta} V: ${s.reason}`);
-    states.push(s);
+// each (A/m², from the bath's total current into the device: Li⁺ in, toward the sphere). The device is
+// make(def)'s: compile()'s, or compileInWorker()'s, whose verbs are promises (each is awaited, so either
+// serves), and a Worker's is closed when the sweep is done.
+async function sweep(lam, r, make = compile) {
+  const dev = await make(electrode(etas[0], lam, r)), area = 4 * Math.PI * r * r, states = [];
+  try {
+    for (const eta of etas) {
+      const s = await dev.solve({ ...(states.length > 0 && { from: states.at(-1) }), V: { left: eta } }); // (the first cold)
+      if (!s.ok) throw new Error(`η ${eta} V: ${s.reason}`);
+      states.push(s);
+    }
+  } finally {
+    dev.close?.();
   }
   return { I: states.map((s) => s.terminals.right.current / area), states };
 }
@@ -243,22 +250,36 @@ const labels = () => {
   document.getElementById('etaOut').textContent = `${signed(eta(), 3)} V`;
 };
 const Et = Array.from({ length: 181 }, (_, j) => 0.3 - 0.005 * j).filter((e) => Math.abs(e) > 1e-9); // (not at η = 0, where |i| = 0 has no log)
-function rebuild() {
-  const L = lam(), r = radius();
+// The sweep solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while it runs: the sphere at each λ and radius compiled in
+// a Worker of its own, closed when its sweep is done. Its theory lines, 360 bisections, run here,
+// giving way to the page between points (giver). A release made while they run asks for one more, at
+// the sliders' values then. (offThread is false in a screenshot, on virtual time, which no Worker's
+// answer reaches: there the sweep solves here.)
+const rebuild = latest(async () => {
+  const L = lam(), r = radius(), give = giver();
   document.getElementById('slice').textContent = `${sliceNotation(electrode(0, L, r), { 'EC:DEC': 'LiPF₆ in EC:DEC', bath: 'bulk' })} (radially, from a lithium sphere ${+(r * 1e6).toPrecision(2)} µm in radius)`;
   try {
-    run = { lam: L, r, ...sweep(L, r), lines: Object.fromEntries(['mhc', 'bv'].map((law) => [law, Et.map((e) => steady(e, L, r, law))])) };
+    const swept = await sweep(L, r, offThread ? compileInWorker : compile), lines = { mhc: [], bv: [] };
+    for (const law of ['mhc', 'bv']) {
+      for (const e of Et) {
+        lines[law].push(steady(e, L, r, law));
+        await give();
+      }
+    }
+    run = { lam: L, r, ...swept, lines };
   } catch (e) {
-    // (a solve that can't answer says why, on the page and on the console)
     run = undefined;
-    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
-    console.error(e);
-    return;
+    throw e;
   }
   run.alone = Object.fromEntries(['mhc', 'bv'].map((law) => [law, Et.map((e) => kinetic(e, L, c, law))]));
   run.alone.marcus = Et.map(marcusHush);
   update();
-}
+}, { stale: ['iv', 'tafel', 'levels', 'conc', 'states'].map((id) => document.getElementById(id)), say: (e) => {
+  // (a solve that can't answer says why, on the page and on the console)
+  document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+} });
 function update() {
   labels();
   if (!run) return;

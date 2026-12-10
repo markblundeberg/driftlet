@@ -277,7 +277,7 @@ test('demos/lithium.html: Marcus–Hush–Chidsey plating against its closed for
   for (const [lam, a] of [[8.56, 0], [8.56, 9.7], [8.56, -9.7], [19.5, 30], [39, -20]]) assert.ok(Math.abs(mhcI(lam, a) / mhcIntegral(lam, a).I - 1) < 1e-12, `I(${lam}, ${a})`);
   // the simulated currents follow the full line: 3e-5 at the defaults, 3e-4 across the controls
   for (const [lam, r, tol] of [[0.22, 5e-6, 3e-5], [0.22, 1e-6, 5e-4], [0.22, 25e-6, 5e-4], [0.5, 5e-6, 5e-4], [0.5, 25e-6, 5e-4], [1, 1e-6, 5e-4], [1, 25e-6, 5e-4], [0.1, 25e-6, 5e-4]]) {
-    const { I, states: at } = sweep(lam, r);
+    const { I, states: at } = await sweep(lam, r);
     I.forEach((i, k) => {
       const th = steady(etas[k], lam, r);
       assert.ok(Math.abs(i - th) < tol * Math.max(Math.abs(th), 1e-2), `λ ${lam} eV, r ${r} m, η ${etas[k]}: ${i} vs ${th}`);
