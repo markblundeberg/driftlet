@@ -126,7 +126,8 @@ export function giver(ms = 12) {
 // Worker (or a promise of one): edit(asEdit(def)), and regrid(def.grid) where the grids differ (an
 // edit keeps the device's grid), so one Worker serves every variant a page's sweeps need. The same
 // numbers as compiling def afresh, to the bit (edit and regrid compile the definition they make); the
-// caller frees the device it gets (dev.release(), a Worker's).
+// caller frees the device it gets (dev.release(), a Worker's). A variant whose regions start from
+// another composition (c0) isn't one: an edit refuses it, a cold start's, so compile it afresh.
 export const asEdit = (def) => Object.fromEntries([
   ...def.regions.map((r) => [`regions/${r.name}`, r]),
   ...Object.entries(def.interfaces ?? {}).map(([key, face]) => [`interfaces/${key}`, face]),

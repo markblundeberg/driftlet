@@ -104,7 +104,7 @@ import { compile, FARADAY, GAS_CONSTANT, EPS0 } from '../src/index.js';
 import { ohmic, bath, half, aqueous, metal, IONS, WATER_EPSR } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, sliceNotation, offThread, latest, reach } from './common.js';
+import { showCode, fromQuery, sliceNotation, offThread, latest } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T;
 const iron = half('Fe3+ + e- = Fe2+');
@@ -184,13 +184,12 @@ const labels = () => {
 };
 const cm2 = (z) => z * 1e4; // Ω·m² to Ω·cm²
 // The impedance solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
-// promises), so the page stays responsive while it runs: one Worker for the page, the electrode at
-// each setting reached from the device there (reach: an edit, and a regrid where the grid follows
-// the layer), freed after its spectrum. A release made while one runs asks for one more, at the
+// promises), so the page stays responsive while it runs: the electrode at each setting compiled in a
+// Worker of its own (the salt is the layer's c0, which an edit can't change: a new composition is a
+// cold start's), closed after its spectrum. A release made while one runs asks for one more, at the
 // sliders' values then. (offThread is false in a screenshot, on virtual time, which no Worker's
-// answer reaches: there it solves here, each electrode compiled.)
-const sweeper = offThread && compileInWorker(electrode(params()));
-const make = offThread ? (def) => reach(sweeper, def) : compile;
+// answer reaches: there it solves here.)
+const make = offThread ? compileInWorker : compile;
 const rebuild = latest(async () => {
   labels();
   const p = params();
@@ -199,7 +198,7 @@ const rebuild = latest(async () => {
   // Z = δV/δI at the platinum's terminal, about the rest (the same whether a sine of voltage or of
   // current drives it: the response is linear)
   const { Z } = await dev.impedance({ from: rest, terminal: 'left', f: fs });
-  dev.release?.();
+  dev.close?.();
   draw(p, Z);
 }, { stale: ['nyquist', 'mag', 'phase'].map((id) => document.getElementById(id)), say: (e) => {
   // (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
