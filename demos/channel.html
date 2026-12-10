@@ -128,7 +128,7 @@ import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { bath, aqueous, live, check } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest, asEdit } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const AREA = Math.PI * 5e-9 * 5e-9; // a channel 10 nm across, for currents per channel
@@ -214,12 +214,11 @@ const mM = (c) => (c >= 1000 ? `${(c / 1000).toPrecision(2)} M` : `${c.toPrecisi
 
 // The sweeps solve in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
 // promises), so the page stays responsive while they run: one Worker for the page, each channel an
-// edit of the device there (its regions and contacts, each whole), freed after its solve. A release
+// edit of the device there (asEdit: its regions, faces and contacts, each whole), freed after its solve. A release
 // made while they run asks for one more, at the sliders' values then; the conductance is kept while
 // only the salt on each side moves. (offThread is false in a screenshot, on virtual time, which no
 // Worker's answer reaches: there they solve here.)
 const sweeper = (offThread ? compileInWorker : compile)(cell(params()));
-const asEdit = (def) => Object.fromEntries([...def.regions.map((r) => [`regions/${r.name}`, r]), ...Object.entries(def.contacts).map(([side, c]) => [`contacts/${side}`, c])]);
 const inWorker = async (def) => (await sweeper).edit(asEdit(def));
 let sweeps, gcKey;
 const sweep = latest(async () => {

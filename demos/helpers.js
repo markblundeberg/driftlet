@@ -107,6 +107,16 @@ export function latest(job, { stale = [], say = console.error } = {}) {
   };
 }
 
+// A definition as an edit of a device of the same shape (the same materials, regions by name, faces
+// and grid): each region, face and contact whole, so a device held in a Worker reaches any variant of
+// a page's device by dev.edit(asEdit(def)), one Worker for them all. (The same numbers as compiling
+// def afresh, to the bit: dev.edit compiles the edited definition.)
+export const asEdit = (def) => Object.fromEntries([
+  ...def.regions.map((r) => [`regions/${r.name}`, r]),
+  ...Object.entries(def.interfaces ?? {}).map(([key, face]) => [`interfaces/${key}`, face]),
+  ...Object.entries(def.contacts ?? {}).map(([side, contact]) => [`contacts/${side}`, contact]),
+]);
+
 // A slider's value from the URL (?V=0.4), for sharing a state or taking a screenshot.
 // Whether an element is on screen, for a drawing loop that runs on by itself (the particles):
 // it skips its work while scrolled away or hidden.
