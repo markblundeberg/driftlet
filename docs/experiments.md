@@ -233,8 +233,6 @@ computed value. The runs are under `promise: false`, per-step control at the def
 page runs in seconds. With the promise on (the second call without `promise: false`) the velocity
 is 18.727 m/s against 18.734, in 2,107 steps against 541 (measured 4 Dec 2026, and the
 unpromised run again on 6 Dec, once its probes were read between steps rather than landed on: 18.729
-in 859 steps before). 1.26.0's suite held this
-axon's velocity to an independent integration of the cable equation, to 0.2%. 2.x's suite holds
-the cable below threshold to cable theory (test/cable.test.js) and a myelinated axon's spike to a
-compartmental cable, node by node (test/saltatory.test.js), but not yet this velocity: this page
-is its check for now.
+in 859 steps before). The validation suite checks an unmyelinated axon's velocity against an
+independent cable integration to 0.2%, using the same fibre parameters and a sealed axon stimulated
+over its first millimetre. [Validation test](../test/propagation.test.js)
