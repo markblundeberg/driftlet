@@ -117,8 +117,9 @@
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { ohmic, bath, half, aqueous, IONS, H2O } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest, reach } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, f = FARADAY / RT;
 const cO2 = 0.21, DO2 = 2e-9, muO2 = 16.4e3; // dissolved O₂ in air-saturated 0.5 M NaCl (mol/m³, salted out from water's 0.26), its D (m²/s) and μ° (J/mol, at 1 M)
@@ -185,46 +186,58 @@ const dEs = Array.from({ length: 17 }, (_, k) => 0.15 - 0.025 * k);
 let run;
 // Left to itself (no current through the iron), then driven about that rest, each solve warm from the
 // last. (A state with no answer comes back ok: false with its reason, which reading it throws.)
-function sweep(L) {
-  const dev = compile(electrode(L)), rest = dev.solve({ I: { left: 0 } });
-  const Ecorr = rest.terminals.left.V;
+// The solves run in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while they do: one Worker for the page, the electrode at
+// each layer reached from the device there (reach: an edit, and a regrid where the grid follows the
+// layer), the last one kept for the moves of E. A release made while one runs asks for one more, at
+// the slider's value then; so does a move of E. (offThread is false in a screenshot, on virtual time,
+// which no Worker's answer reaches: there they solve here, each electrode compiled.)
+const sweeper = offThread && compileInWorker(electrode(L()));
+const make = offThread ? (def) => reach(sweeper, def) : compile;
+async function sweep(L) {
+  const dev = await make(electrode(L)), rest = await dev.solve({ I: { left: 0 } });
+  const Ecorr = rest.terminals.left.V, sim = [];
   let s = rest;
-  const sim = dEs.map((d) => (s = dev.solve({ from: s, V: { left: Ecorr + d } })).terminals.left.current); // anodic +: out of the device at the iron
+  for (const d of dEs) sim.push((s = await dev.solve({ from: s, V: { left: Ecorr + d } })).terminals.left.current); // anodic +: out of the device at the iron
   return { rest, Ecorr, dev, sim, theory: corrosion(L) };
 }
-function rebuild() {
+const say = (e) => {
+  document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+};
+const rebuild = latest(async () => {
   document.getElementById('slice').textContent = sliceNotation(electrode(L()), { 'still layer': 'still NaCl', bath: 'stirred bulk' });
+  const was = run;
   run = null;
-  try {
-    run = sweep(L());
-  } catch (e) {
-    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
-    console.error(e);
-    return;
-  }
-  update();
-}
+  run = await sweep(L());
+  was?.dev.release?.();
+  await update();
+}, { stale: ['evans', 'levels', 'conc'].map((id) => document.getElementById(id)), say });
 const labels = () => {
   document.getElementById('LOut').textContent = `${L() < 1e-3 ? `${Math.round(L() * 1e6)} µm` : `${(L() * 1e3).toPrecision(2)} mm`}`;
   document.getElementById('dEOut').textContent = `${+dEIn.value >= 0 ? '+' : '−'}${Math.abs(+dEIn.value).toFixed(2)} V from the corrosion potential`;
 };
 const uA = (i) => i * 100; // A/m² to µA/cm²
-function update() {
+// (the state at E: one warm solve from the rest, then the drawing)
+const update = latest(async () => {
   labels();
-  if (!run) return;
+  const r = run;
+  if (!r) return;
+  let sol;
   try {
-    draw();
+    sol = await r.dev.solve({ from: r.rest, V: { left: r.Ecorr + +dEIn.value } });
   } catch (e) {
-    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
-    console.error(e);
+    if (r === run) say(e); // (else a device the slider has left, perhaps freed: the new one draws next)
+    return;
   }
-}
-function draw() {
-  const { rest, Ecorr, dev, sim, theory } = run, E = Ecorr + +dEIn.value;
+  if (r === run) draw(sol);
+}, { say });
+function draw(sol) {
+  const { rest, Ecorr, sim, theory } = run, E = Ecorr + +dEIn.value;
   const icorr = 2 * FARADAY * -rest.interfaces[face].rates[0].rate; // the iron's dissolution, A/m²
   const mmPerYear = (icorr / (2 * FARADAY)) * (0.05585 / 7874) * 3.156e7 * 1e3; // mol/(m²·s) to mm of iron a year
   const minus = (t) => t.replace('-', '−');
-  const sol = dev.solve({ from: rest, V: { left: E } }), here = 2 * FARADAY * -sol.interfaces[face].rates[0].rate; // the iron's own dissolution at E
+  const here = 2 * FARADAY * -sol.interfaces[face].rates[0].rate; // the iron's own dissolution at E
   document.getElementById('status').innerHTML =
     `left to itself: ${minus(Ecorr.toFixed(4))} V vs SHE, corroding at ${uA(icorr).toPrecision(5)} µA/cm², ` +
     `${Math.round((100 * icorr) / currents(Ecorr, L()).limit)}% of oxygen's limit, ${mmPerYear.toPrecision(2)} mm of iron a year ` +
