@@ -272,7 +272,9 @@ levels, and the metal's actual level is where the solve put it. Against SHE, sub
 The rates are the solver's own compiled laws with the metal's level moved, so at the result's
 level each is the result's to the last bit, a fast couple's near-equilibrium remainder too, and a
 kinetics the solver gains is `polarization`'s with it. The result must be the one the call returned:
-a copy (spread, cloned or posted) no longer knows its device, and is refused.
+a copy (spread, cloned or posted) no longer knows its device, and is refused. So is a result made by
+another copy of driftlet on the page (two bundles, or one beside `src/`), saying so: each copy knows
+only its own results, and every helper above reads them the same way.
 
 An electrode's surface (a face's or a port's) is held too by default. With
 `{ surface: 'equilibrium' }` its coverages are re-equilibrated at each V instead: the steady-state
