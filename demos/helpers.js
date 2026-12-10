@@ -107,15 +107,24 @@ export function latest(job, { stale = [], say = console.error } = {}) {
   };
 }
 
-// A definition as an edit of a device of the same shape (the same materials, regions by name, faces
-// and grid): each region, face and contact whole, so a device held in a Worker reaches any variant of
-// a page's device by dev.edit(asEdit(def)), one Worker for them all. (The same numbers as compiling
-// def afresh, to the bit: dev.edit compiles the edited definition.)
+// A definition as an edit of a device of the same shape (the same materials, and regions by name):
+// each region, face and contact whole. reach(held, def) is def's device from such a device held in a
+// Worker (or a promise of one): edit(asEdit(def)), and regrid(def.grid) where the grids differ (an
+// edit keeps the device's grid), so one Worker serves every variant a page's sweeps need. The same
+// numbers as compiling def afresh, to the bit (edit and regrid compile the definition they make); the
+// caller frees the device it gets (dev.release(), a Worker's).
 export const asEdit = (def) => Object.fromEntries([
   ...def.regions.map((r) => [`regions/${r.name}`, r]),
   ...Object.entries(def.interfaces ?? {}).map(([key, face]) => [`interfaces/${key}`, face]),
   ...Object.entries(def.contacts ?? {}).map(([side, contact]) => [`contacts/${side}`, contact]),
 ]);
+export async function reach(held, def) {
+  const base = await held, dev = await base.edit(asEdit(def));
+  if (JSON.stringify(def.grid) === JSON.stringify(base.definition.grid)) return dev;
+  const regridded = await dev.regrid(def.grid);
+  dev.release?.();
+  return regridded;
+}
 
 // A slider's value from the URL (?V=0.4), for sharing a state or taking a screenshot.
 // Whether an element is on screen, for a drawing loop that runs on by itself (the particles):
