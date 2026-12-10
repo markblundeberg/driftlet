@@ -121,8 +121,8 @@ export function giver(ms = 12) {
   };
 }
 
-// A definition as an edit of a device of the same shape (the same materials, and regions by name):
-// each region, face and contact whole. reach(held, def) is def's device from such a device held in a
+// A definition as an edit of a device of the same shape (the same materials and bulk reactions, and
+// regions by name): each region, face, contact and light source whole. reach(held, def) is def's device from such a device held in a
 // Worker (or a promise of one): edit(asEdit(def)), and regrid(def.grid) where the grids differ (an
 // edit keeps the device's grid), so one Worker serves every variant a page's sweeps need. The same
 // numbers as compiling def afresh, to the bit (edit and regrid compile the definition they make); the
@@ -131,6 +131,7 @@ export const asEdit = (def) => Object.fromEntries([
   ...def.regions.map((r) => [`regions/${r.name}`, r]),
   ...Object.entries(def.interfaces ?? {}).map(([key, face]) => [`interfaces/${key}`, face]),
   ...Object.entries(def.contacts ?? {}).map(([side, contact]) => [`contacts/${side}`, contact]),
+  ...Object.entries(def.light ?? {}).map(([name, source]) => [`light/${name}`, source]),
 ]);
 export async function reach(held, def) {
   const base = await held, dev = await base.edit(asEdit(def));
