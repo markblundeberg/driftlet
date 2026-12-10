@@ -1,4 +1,4 @@
-// driftlet 2.0's kit: pieces that write plain definition data (the Stage 3 API draft §1, §4).
+// driftlet 2.0's kit: pieces that write plain definition data.
 //
 // CONTRACT
 //
@@ -9,7 +9,7 @@
 // returns a swarm (an object with methods, the one exception to plain data).
 // - units: SI from the units people type (perCm3, um, nm, eV → J/mol, mV, uAperCm2, uFperCm2,
 //   mSperCm2, molar, millimolar, cm2PerS, cm3PerS, cm6PerS) and back (toPerCm3, toUm, toNm, toEV,
-//   toMolar, toCm2PerS); 1.x's members, with the draft's.
+//   toMolar, toCm2PerS); 1.x's members and more.
 // - ohmic({ carriers = ['e-', 'h+'], V | I | R, phi = 'bulk' }) → a contact holding each carrier in
 //   equilibrium with a metal at the terminal's V, the terminal its electrons (or the first carrier),
 //   every offset 0 (e⁻ + h⁺ = 0 at the metal makes V_h = V_e exact), its φ law phi as given (compile
@@ -36,13 +36,13 @@
 // - waveforms, plain { t, values, repeat? } (piecewise linear; a step two points at one time; repeat:
 //   true repeats it with period t.at(−1) − t[0]), on the state's clock: pulse({ start, width,
 //   amplitude, rise = 0, base = 0 }), square({ high, low, period, duty = 0.5 }), triangle({ from, to,
-//   period }), ramp({ from, to, duration, start = 0 }), as 1.x's. The clock is absolute (D12), so a
+//   period }), ramp({ from, to, duration, start = 0 }), as 1.x's. The clock is absolute, so a
 //   second advance handed the same pulse finds it in the past and a second ramp is a step to its end:
 //   shift(wave, by) is the wave moved later by by (s), or started at a result's or state's time
 //   (shift(pulse({ start: 1e-3, … }), r): 1 ms after r), the spelling for "from now"; refused where
 //   the clock there would move a segment's length by more than 1e-3 of it (advance's bound on a by).
 // - tabulate(f, { x0, x1, n = 201 }) → { x, values }: f at n evenly spaced x from x0 to x1, the
-//   table a definition takes in place of a function (c0, a grade, a fixed-charge profile: D7).
+//   table a definition takes in place of a function (c0, a grade, a fixed-charge profile).
 // - semiconductor(name, { T = 300, material }) (src/data.js: Green's silicon, Sze's Ge and GaAs,
 //   stamped with the T its data are for); aqueous(names, { epsr, T = 298.15, material, D }) (1.x's
 //   table: CRC D at infinite dilution, Wagman et al.'s μ°, c_ref 1 M; T moves D by water's viscosity
@@ -121,8 +121,8 @@
 //   (perovskite.js, its contract there): IonMonger's default planar perovskite cell as a plain
 //   definition, IonMonger's own J–V scans of it, and a loop's figures of merit read from a 2.0 trace
 //   (each sweep named by its direction, the current out −current). 1.x's, the trace 2.0's.
-// - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired
-//   (D10): each throws its 2.0 form.
+// - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired:
+//   each throws its 2.0 form.
 import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';
 import { bernoulli } from './kernels/bernoulli.js';
 import { equationTerms, levelOf } from './level.js';
@@ -198,8 +198,7 @@ function drive(fn, { V, I, R }) {
   return { ...(V !== undefined && { V }), ...(I !== undefined && { I }), ...(R !== undefined && { R }) };
 }
 
-// (src/data.js's, its refusals a KitError as the rest of the kit's: a RangeError escaped, the facade
-// review's F9)
+// (src/data.js's, its refusals a KitError as the rest of the kit's, not a RangeError)
 /**
  * A semiconductor's library piece (Green's silicon, Sze's Ge and GaAs) at T (K, 150 to 500; 300 by
  * default), stamped with the T its data are for: e⁻ and h⁺ and the material (named name, or material).
@@ -347,9 +346,9 @@ export function shift(wave, by) {
   const t0 = num(by) ? by : isObj(by) && (num(by.time) || (by.time === undefined && (by.u !== undefined || by.kind !== undefined))) ? by.time ?? 0 : NaN;
   need(num(t0), `shift(wave, by): by is a time (s) or a result to start from (shift(wave, r) starts the wave at r.time), got ${typeof by === 'object' ? 'an object with no time' : by}`);
   const t = wave.t.map((tk) => tk + t0);
-  // (late on the clock a short segment rounds away: a 10 ns ramp at t = 1e9 s, where the clock's
-  // resolution is 1.2e-7 s, became a step, silently. Refused past advance's own bound on a by, 1e-3 of
-  // the segment's length: the docs-kit port's item 9)
+  // (late on the clock a short segment rounds away: a 10 ns ramp at t = 1e9 s, where the clock's resolution
+  // is 1.2e-7 s, would become a step, silently. Refused past advance's own bound on a by, 1e-3 of the
+  // segment's length)
   for (let k = 0; k + 1 < t.length; k++) {
     const was = wave.t[k + 1] - wave.t[k], is = t[k + 1] - t[k];
     need(!(was > 0) || Math.abs(is - was) <= 1e-3 * was, `shift: at ${t0} s the wave's segment from ${wave.t[k]} to ${wave.t[k + 1]} s (${was} s long) rounds to ${is} s on the clock (its resolution there ${resolution(t[k])} s)${is === 0 ? ', a step where the wave ramps' : ''}: run the transient on a local clock near zero (a state from a solve starts at 0) and keep the absolute time yourself, or lengthen the segment`);
@@ -484,8 +483,8 @@ export function hodgkinHuxley(opts) {
   need(opts.inside === undefined && opts.outside === undefined, "hodgkinHuxley no longer takes the baths: name the face's inside (gating: { ...hh.gating, inside: 'in' }) and compile translates the rates for its layers");
   options('hodgkinHuxley', opts, ['T', 'g', 'leak', 'names', 'area']);
   const { T, g = {}, leak = 'Cl-', names = {}, area } = opts;
-  // (1.x's area: a port's links are per volume, so G·area, m² of membrane per m³ of the window: the
-  // axon example multiplied each by hand, the docs-device port's item 12)
+  // (1.x's area: a port's links are per volume, so G·area, m² of membrane per m³ of the window, multiplied
+  // here rather than by hand)
   need(area === undefined || (num(area) && area > 0), `hodgkinHuxley: area is the membrane per volume of a port's window (m²/m³; 2/a for an axon of radius a), got ${area}`);
   need(num(T) && T > 0, `hodgkinHuxley: T must be the device's temperature in K (their own experiments were at 279.45 K, 6.3 °C), got ${T}`);
   options('hodgkinHuxley: g', g, ['Na', 'K', 'leak']);
@@ -510,7 +509,7 @@ export function hodgkinHuxley(opts) {
   };
 }
 
-// --- 1.x's, retired (D10, §4): a missing export can't carry a message, so each is a stub that throws
+// --- 1.x's, retired: a missing export can't carry a message, so each is a stub that throws
 const PLAIN = "a plain definition in 2.0: library: [semiconductor('Si'), …], regions: [{ name, material, length }], interfaces: { 'A|B': … }, contacts: { left: ohmic({ V: 0 }), right: … }";
 /** @param {string} name @param {string} message @returns {(...args: unknown[]) => never} */
 const retired = (name, message) => { const f = () => { throw new KitError(message); }; Object.defineProperty(f, 'name', { value: name }); return f; };
@@ -652,9 +651,8 @@ export function vacuumLevel(def, side) {
 export function vacuumDipole(def, left, right) {
   const lib = libraryOf(def, 'vacuumDipole');
   const d = vacuumOf(lib, left, 'vacuumDipole: left') - vacuumOf(lib, right, 'vacuumDipole: right');
-  // (the sides swapped give the dipole's negative, silently: where the definition's regions have the
-  // two materials as a face in the other order only, refused, naming that face; the docs-conventions
-  // port's item 5)
+  // (the sides swapped give the dipole's negative, silently: where the definition's regions have the two
+  // materials as a face in the other order only, refused, naming that face)
   if (Array.isArray(def?.regions) && left.material !== right.material) {
     const pairs = def.regions.slice(1).map((r, k) => [def.regions[k], r]).filter(([a, b]) => isObj(a) && isObj(b));
     const as = (a, b) => pairs.some(([p, q]) => p.material === a && q.material === b);
@@ -737,9 +735,9 @@ export function trap(lib, opts) {
   Object.defineProperty(out, 'c0For', { get() { throw new KitError('trap(…).c0For(doping) became the kit\'s trapC0(t, { donors, acceptors }): trap() returns plain data in 2.0'); }, enumerable: false });
   return out;
 }
-// The split of a trap's total that a layer of this doping holds at equilibrium (n from neutrality
-// with np = n_i², the trap's own charge left out): a start the solve can reach, where half full fails
-// cold (1.x's c0For, Fable round 3's semiconductor review).
+// The split of a trap's total that a layer of this doping holds at equilibrium (n from neutrality with np =
+// n_i², the trap's own charge left out): a start the solve can reach, where half full fails cold (1.x's
+// c0For).
 /**
  * c0 for a layer of this doping (mol/m³), the trap at its equilibrium filling there.
  * @param {{ trap: { empty: string, full: string, density: number, n1: number, ni: number } }} t what trap() returned

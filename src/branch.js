@@ -122,12 +122,12 @@
 // Otherwise reason says why (maxSteps, the step's floor and its last reason, a mismatch), and the
 // points traced so far are returned. What ok does not promise, in units the result reports:
 //   - a feature narrower than `step` (diagnostics.step, V) in V: an unstable window between two
-//     Hopf points, or an S, can fall between two points (the cold review's 0.1 mV windows at a
-//     30 mV ceiling; 0.2 mV S's with legs 0.01 RT apart). Set step below the narrowest wanted;
+//     Hopf points, or an S, can fall between two points (0.1 mV windows at a 30 mV ceiling; 0.2 mV
+//     S's with legs 0.01 RT apart). Set step below the narrowest wanted;
 //   - without marks, a fold pair at any width: the trace reaches the fold, where its leg ends,
-//     and the corrector lands on the other leg with no guard seeing a jump that small (the
-//     re-check: S's 50 to 200 mV wide at a 50 mV ceiling stepped over with ok, 53 of 160, legs
-//     up to about 0.2 thermal units apart; 0.4 with narrower S's). Without marks, folds are what
+//     and the corrector lands on the other leg with no guard seeing a jump that small (S's 50 to
+//     200 mV wide at a 50 mV ceiling can be stepped over with ok, legs up to about 0.2 thermal units
+//     apart; 0.4 with narrower S's). Without marks, folds are what
 //     the guards happen to see, and coverage.note says so;
 //   - a pair whose peak Re λ stays within its bar (kBar × its error), or a mark that stays
 //     undecided across an event (no accounting there: the count resumes at the next decided mark);
@@ -595,10 +595,9 @@ function branchRun(model, state, options = {}) {
       if (typeof op === 'string') return { reason: `the tangent's factor was refused: ${op}` };
     }
     let why = solve(op, entry, entry.x, entry.lo, true);
-    // (a factor whose exchanges leave the refined solve stalled: with face multipliers, the other
-    // exchange budgets; the 1e17 diode at −1.574 V on a coarse grid stalled at the default budget
-    // with backward error 1 and solves at 8. With the faces' ties shared no tangent has stalled:
-    // none of test's, none of 60 runs over 15 devices and 4 meshes, 2.0/ties-flip)
+    // (a factor whose exchanges leave the refined solve stalled: with face multipliers, the other exchange
+    // budgets; a 1e17 diode at −1.574 V on a coarse grid stalls at the default budget with backward error 1
+    // and solves at 8. With the faces' ties shared no tangent is known to stall)
     for (const budget of model.ties === 'multipliers' ? [1, 8, 16] : []) {
       if (!why) break;
       ladders.tangentRetry++;
@@ -607,11 +606,11 @@ function branchRun(model, state, options = {}) {
     }
     if (why) return { reason: `the tangent's solve: ${why}` };
     const x = entry.x, xl = entry.lo;
-    // each terminal's current along the solved direction, from the solve's (hi, lo) pair: F·Σ
-    // gauge·δR at its held boxes, δR from the readback stencils with their drive parts (δV̂ the
-    // driven terminal's, 0 elsewhere), each form contracted from both words (a majority level's
-    // difference across an ohmic contact's first segment is a tiny difference of two entries near
-    // 1: from doubles, a diode's dI/dV at 21 mV came out 0.5% off impedance's Y(0))
+    // each terminal's current along the solved direction, from the solve's (hi, lo) pair: F·Σ gauge·δR at its
+    // held boxes, δR from the readback stencils with their drive parts (δV̂ the driven terminal's, 0
+    // elsewhere), each form contracted from both words (a majority level's difference across an ohmic
+    // contact's first segment is a tiny difference of two entries near 1: from doubles, a diode's dI/dV at
+    // small bias would be half a percent off impedance's Y(0))
     const dI = new Float64Array(nt), acc = new Float64Array(2);
     const dR = new Float64Array(L.readbacks.length), dRlo = new Float64Array(L.readbacks.length);
     for (const [list, coef] of [[S.Jr, ws.coefJr], [S.JrV, ws.coefJrV]]) {
@@ -723,12 +722,11 @@ function branchRun(model, state, options = {}) {
   const eP = new Float64Array(n);
   let A = makePoint(cert0, eP, direction);
   if (A.reason) return refuse(`the start's tangent: ${A.reason}`);
-  // (the drive's component as the arclength weighs it, √WP·|τ_P|: raw, in I/F through a small
-  // cross-section, it was under 1e-12 everywhere, and a sphere at 1e-12 A was refused as at a fold,
-  // the 2C review's finding 5)
-  // (said by what the tangent shows: dI/dV from it. At a current held near a diode's reverse
-  // saturation, dI/dV = J_s/V_T is tiny, not zero, and "at a fold" taught a turning point where the
-  // curve only runs steeply in V: the public oracle's 15 roots, branch.test's diode to −1e8 A/m²)
+  // (the drive's component as the arclength weighs it, √WP·|τ_P|: raw, in I/F through a small cross-section,
+  // it would be under 1e-12 everywhere, and a sphere at 1e-12 A refused as at a fold)
+  // (said by what the tangent shows: dI/dV from it. At a current held near a diode's reverse saturation,
+  // dI/dV = J_s/V_T is tiny, not zero, and "at a fold" would teach a turning point where the curve only runs
+  // steeply in V: branch.test's diode to −1e8 A/m²)
   if (!(Math.abs(A.tauP) * Math.sqrt(WP) > 1e-12)) {
     const g = A.dIdV[opts.terminal], unit = model.spec.geometry.type === 'planar' ? 'A/(m²·V)' : 'A/V';
     const slope = Number.isFinite(g) ? `dI/dV ${Number(g.toPrecision(3))} ${unit} there` : 'dI/dV there unresolved';

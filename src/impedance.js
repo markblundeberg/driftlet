@@ -269,11 +269,11 @@ function refuse(reason) {
   return { ok: false, reason };
 }
 
-// Its warnings (names.js names them): what the model can't describe at the state it reads
-// (conditions.js cautions), and frequencies near or past where a strictly neutral (ε = 0) bulk's own
-// displacement would set in (readout.js neutralBulk: κ/ε at its least conductive node), which the
-// model leaves out: there an admittance isn't the resolved one's (the 2B faces review: 9% off at a
-// tenth of the onset, 68% at its 1e8 rad/s on 10 mol/m³ NaCl). A tenth of the onset is the line.
+// Its warnings (names.js names them): what the model can't describe at the state it reads (conditions.js
+// cautions), and frequencies near or past where a strictly neutral (ε = 0) bulk's own displacement would set
+// in (readout.js neutralBulk: κ/ε at its least conductive node), which the model leaves out: there an
+// admittance isn't the resolved one's (on 10 mol/m³ NaCl, 9% off at a tenth of the onset and 68% at it). A
+// tenth of the onset is the line.
 function impedanceWarnings(model, state, out) {
   const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
   const warnings = cautions(model, state.u, state.uLo, Vhat);
@@ -322,11 +322,10 @@ function impedanceRun(model, state, options = {}) {
     if (driven.includes(t)) return refuse(`impedance: terminal ${name} is named twice`);
     driven.push(t);
   }
-  // a terminal held at a voltage while every other holds its current: by Kirchhoff no current can
-  // change, so Y there is 0 at every ω (before: each point refused as unresolved, or "reads exactly 0").
-  // Where Z is read, one terminal driven, a terminal that passes nothing holds its current (0) as
-  // surely as a held one, and Z at it is refused too: its Y is 0 by structure (before: ok, Y = 0 and
-  // Z = ∞, the facade review's F2). Driven among others, its zero row and column are Y's answer.
+  // a terminal held at a voltage while every other holds its current: by Kirchhoff no current can change, so
+  // Y there is 0 at every ω. Where Z is read, one terminal driven, a terminal that passes nothing holds its
+  // current (0) as surely as a held one, and Z at it is refused too: its Y is 0 by structure (read, it would
+  // be ok with Y = 0 and Z = ∞). Driven among others, its zero row and column are Y's answer.
   const kinds0 = model.drive().terminalKinds ?? [];
   if (driven.length === 1 && model.terminals[driven[0]].passes === false) return refuse(`impedance: terminal ${model.terminals[driven[0]].name} passes nothing (no connected charged species, no capacitive or pinned plate), so Y there is 0 at every ω by structure and Z unbounded: drive a terminal that conducts`);
   for (const t of driven) {
@@ -785,9 +784,9 @@ function impedanceRun(model, state, options = {}) {
           break;
         }
         // A terminal held at a current, not the one driven, carries δI = 0 by its own row, at every ω: an
-        // open circuit at AC, a reference electrode's (its V moving). Its readings hold δx's error, which must
-        // be within ten times its round-off of 0, as dcZero's. (Read as any other, its exact 0 was refused as
-        // underflow, and so was every impedance beside a reference port: the oracle's F5.)
+        // open circuit at AC, a reference electrode's (its V moving). Its readings hold δx's error, which
+        // must be within ten times its round-off of 0, as dcZero's. (Read as any other, its exact 0 would be
+        // refused as underflow, and every impedance beside a reference port with it.)
         const heldZero = a !== b && kinds[a] === 'I';
         if (heldZero && !(size <= 10 * res)) {
           why = `the current at ${at} (terminal ${model.terminals[a].name}, held at a current) is 0 by its own row, but ${readings[best].at} reads ${re.toExponential(4)} + ${im.toExponential(4)}i A/(V·m²) driven at ${model.terminals[b].name}, beyond ten times its round-off ${res.toExponential(2)}`;
@@ -909,13 +908,12 @@ function impedanceRun(model, state, options = {}) {
   return out;
 }
 
-// A pencil refused singular beside a terminal behind a resistance, not one driven: at low ω the region
-// its contact holds moves with its V, joined to the rest by the resistance and the displacement alone,
-// and eliminating toward it is a large conductance less itself (the oracle's F9, 2.0/oracle-fixes-b: a
-// Pt | SiO₂ | Ge MOS capacitor read at its gate with the Ge's contact behind 10 Ω·m², refused at 0.01 to
-// 100 Hz, 22 digits lost, where 1.26 read 10 − 3388i). The route that works, said: that terminal held
-// at its voltage measures the device alone, and the resistance adds in series (exact for two
-// terminals; with more, Y's Schur complement over them). '' where it doesn't apply.
+// A pencil refused singular beside a terminal behind a resistance, not one driven: at low ω the region its
+// contact holds moves with its V, joined to the rest by the resistance and the displacement alone, and
+// eliminating toward it is a large conductance less itself (a Pt | SiO₂ | Ge MOS capacitor read at its gate
+// with the Ge's contact behind 10 Ω·m² loses every digit from 0.01 to 100 Hz). The route that works, said:
+// that terminal held at its voltage measures the device alone, and the resistance adds in series (exact for
+// two terminals; with more, Y's Schur complement over them). '' where it doesn't apply.
 function behindR(model, kinds, driven, message) {
   if (!/singular/.test(message)) return '';
   const names = model.terminals.filter((_, t) => kinds[t] === 'R' && !driven.includes(t)).map((t) => t.name);
