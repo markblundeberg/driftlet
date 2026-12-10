@@ -855,7 +855,7 @@ const COLD_STEPS = 100;
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
 // (in place of the jump's and the cold start's hints, where the definition's warning says why a held
 // current finds no voltage: a host's mu0 far above its OCV curve, its reaction's exchange rate e^−78 of
-// k0's at llms.txt's battery with mu0 left at 0, where ramping changes nothing: front-docs' finding 2)
+// k0's at docs/templates.md's battery with mu0 left at 0, where ramping changes nothing: front-docs' finding 2)
 const hostHint = (model) => {
   const w = (model.spec.warnings ?? []).find((x) => x.code === 'definition.host-mu0');
   return w ? ` (likely not the step: ${w.where}'s mu0 sits ${(-w.zeta * model.VT).toPrecision(3)} V above its ocv curve, so a reaction making ${w.species} has an exchange rate about e^${(w.zeta / 2).toFixed(1)} (at α = ½) of what it would have with mu0 on the curve, and passes almost no current, and a held current asks a voltage far past the curve: give mu0 near μ on the curve, mu0: ${Math.round(model.spec.materials.find((m) => m.name === w.material).mu0[model.spec.speciesIndex.get(w.species)] + w.zeta * model.spec.RT)} (the warning definition.host-mu0))` : '';
@@ -2401,7 +2401,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // fill c̄: a constant flux q into it makes the quasi-steady parabola, c_s − c̄ = q·R/((d + 2)·D) (d
   // = 1, 2, 3 for a slab, a cylinder, a sphere; R its depth), so with c_s at c_max (or 0) q_max =
   // (d + 2)·D·(c_max − c̄)/R (or c̄), an ideal host's (D its own, no thermodynamic factor), and as a
-  // current F·q_max·A at the surface. null where nothing is within 1e-4 of its limit. (llms.txt's
+  // current F·q_max·A at the surface. null where nothing is within 1e-4 of its limit. (docs/templates.md's
   // battery particle at 20C in one 90 s call: its surface filled, θ = 1 − 2e-6, and the call stalled
   // "at t=71.5 … Newton stalled at the level of Li at x = 5 µm", solver words for a physical limit:
   // front-docs' finding 3)

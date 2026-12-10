@@ -10,7 +10,7 @@ import { ohmic, half, aqueous, metal } from '../src/kit.js';
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const ran = (r, what) => { assert.ok(r.ok, `${what}: ${r.reason}`); return r; };
 
-// llms.txt's battery particle: Li⁰ on cMax sites by an ideal 4 V OCV table, a sphere, Li⁺ in through a
+// docs/templates.md's battery particle: Li⁰ on cMax sites by an ideal 4 V OCV table, a sphere, Li⁺ in through a
 // port's Li⁺ + e⁻ = Li, the collector a contact at I = 0
 const R = 5e-6, D = 1e-14, cMax = 50000, x0 = 0.1, skin = 10e-9;
 const xs = Array.from({ length: 99 }, (_, k) => (k + 1) / 100);
@@ -140,7 +140,7 @@ test('a trace of 1e-6 beside 1 M in a cold c0 starts at its seed and runs', asyn
 
 // check()'s order item solves the device with its species reversed at the state's drive; a state's
 // controls name a terminal that passes nothing (a sealed end), which a call refuses to drive ("nothing
-// passes it"), so on llms.txt's membrane template, sealed at the cell's far side, the item read '?'
+// passes it"), so on docs/templates.md's membrane template, sealed at the cell's far side, the item read '?'
 // (front-docs' finding 1). It now leaves such a terminal out, as a call must.
 test('check()\'s order item on a device with a sealed end: judged, not \'?\'', async () => {
   const { check, bath } = await import('../src/kit.js');

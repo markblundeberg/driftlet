@@ -2380,7 +2380,7 @@ function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths
 // against, so with ζ(½) = (μ(½) − μ°)/RT ≪ 0 every activity on the curve is tiny, and a reaction making
 // the species has an exchange rate e^{α·ζ(½)} of the one it would have with mu0 on the curve (measured on
 // a 4 V ideal table: ln i₀ falls 0.50 per RT at α = ½, 0.30 at α = 0.3; with mu0 below the curve it
-// rises instead, a fast reaction, not warned). llms.txt's battery particle with mu0 left at 0, 4 V above
+// rises instead, a fast reaction, not warned). docs/templates.md's battery particle with mu0 left at 0, 4 V above
 // its curve (ζ(½) = −155.7, an exchange rate e^−78 of k0's), refused its first advance in solver words,
 // "Newton stalled at the voltage of contact 'right' … ramp the drive" (front-docs' finding 2). Said
 // from ζ(½) ≤ −20 (0.51 V at 298 K: an exchange rate under e^−10 at α = ½), where a region holds it.

@@ -64,7 +64,7 @@ export function warburg(omega, { L = 1e-5, D = 1e-14, cMax = 3e4, theta = 0.5, g
   return mul([RD, 0], div(held ? tanh(s) : coth(s), s));
 }
 
-// The battery template's particle (llms.txt's "a battery particle discharging"), on a coarser grid: a
+// The battery template's particle (docs/templates.md's "a battery particle discharging"), on a coarser grid: a
 // sphere of host 5 µm across its radius, Li at x = 0.1 of cMax = 5e4 mol/m³ against an OCV of
 // 4 V − V_T ln(x/(1 − x)), its electrons out at the right contact (I: 0 by default), Li⁺ in through a
 // port's 10 nm skin at k0 = 1. I is the 0.88C discharge current (A: a sphere's totals); the amount it
