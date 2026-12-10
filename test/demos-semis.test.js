@@ -196,7 +196,7 @@ test('demos/solar-starter.html: its checks hold, as the page says', async () => 
 test("demos/hbt.html: the base transit time is Kroemer's, as the page says", async () => {
   const { sweep, solved, transit, Dn, NA, tauN, hbt, grades, layers, gradings } = await pageTheory(text('hbt.html'), ['sweep', 'solved', 'transit', 'Dn', 'NA', 'tauN', 'hbt', 'grades', 'layers', 'gradings']);
   for (const VBE of [0.95, 1.1, 1.25]) {
-    const pts = sweep(VBE).points;
+    const pts = (await sweep(VBE)).points;
     // (the sweep's warm chain of edits lands on the cold solves' steady states)
     for (const k of [0, 12]) assert.ok(Math.abs(pts[k].tau / transit(solved(gradings[k], VBE)).tau - 1) < 1e-10, `V_BE ${VBE}, grading ${gradings[k]}: warm against cold`);
     for (const p of pts) {

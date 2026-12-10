@@ -111,8 +111,9 @@
 <script type="module">
 import { compile, units, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
 import { ohmic, semiconductor, live } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest } from './common.js';
 
 // The alloy's ends: GaAs from the library, and Al₀.₃GaAs from it (docs/data.md's estimates). The
 // electrons in the p-type base move at a minority carrier's mobility, 2000 cm²/(V·s), given to
@@ -218,21 +219,31 @@ function theoryFrom(flat) {
 // an edit of the ungraded one with its neighbour's state carried to it (a sibling's: carry maps a
 // state between any of one compile()'s edits; the same steady states as cold solves, to 1e-14 in τ,
 // at a third of the time). Its points, and the theory.
+// The transistor's devices are make(def)'s: compile()'s, or compileInWorker()'s, whose verbs are
+// promises (each is awaited, so either serves); its edits are freed when the sweep is done, and a
+// Worker's closed.
 const gradings = Array.from({ length: 13 }, (_, k) => -0.12 + 0.02 * k);
-function sweep(VBE) {
-  const k0 = gradings.findIndex((g) => Math.abs(g) < 1e-9), dev0 = compile(hbt(0, VBE)), flat = dev0.solve();
-  if (!flat.ok) throw new Error(`the ungraded transistor at V_BE ${VBE} V: ${flat.reason}`);
-  const th = theoryFrom(transit(flat)), at = { [k0]: flat };
-  for (const step of [-1, 1]) for (let k = k0 + step; k >= 0 && k < gradings.length; k += step) {
-    const dev = regraded(dev0, gradings[k]), r = dev.solve({ from: dev.carry(at[k - step]) });
-    if (!r.ok) throw new Error(`grading ${gradings[k]} eV at V_BE ${VBE} V: ${r.reason}`);
-    at[k] = r;
+async function sweep(VBE, make = compile) {
+  const k0 = gradings.findIndex((g) => Math.abs(g) < 1e-9), dev0 = await make(hbt(0, VBE)), edits = [];
+  try {
+    const flat = await dev0.solve();
+    if (!flat.ok) throw new Error(`the ungraded transistor at V_BE ${VBE} V: ${flat.reason}`);
+    const th = theoryFrom(transit(flat)), at = { [k0]: flat };
+    for (const step of [-1, 1]) for (let k = k0 + step; k >= 0 && k < gradings.length; k += step) {
+      const dev = await regraded(dev0, gradings[k]), r = await dev.solve({ from: await dev.carry(at[k - step]) });
+      edits.push(dev);
+      if (!r.ok) throw new Error(`grading ${gradings[k]} eV at V_BE ${VBE} V: ${r.reason}`);
+      at[k] = r;
+    }
+    const points = gradings.map((g, k) => {
+      const r = at[k], t = transit(r);
+      return { g, tau: t.tau, theory: th(g, t.width), beta: r.terminals.right.current / r.terminals.base.current };
+    });
+    return { points, theory: th };
+  } finally {
+    for (const dev of edits) dev.release?.();
+    dev0.close?.();
   }
-  const points = gradings.map((g, k) => {
-    const r = at[k], t = transit(r);
-    return { g, tau: t.tau, theory: th(g, t.width), beta: r.terminals.right.current / r.terminals.base.current };
-  });
-  return { points, theory: th };
 }
 // (All above runs without a page: the demos test runs it against what the page says.)
 
@@ -244,12 +255,16 @@ const say = (e) => {
   readout.textContent = `no answer at this state: ${e.message}`;
   console.error(e);
 };
-let points, th;
-function resweep() {
-  try {
-    ({ points, theory: th } = sweep(+vbe.value));
-  } catch (e) { say(e); }
-}
+// The sweep solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while it runs: the transistor at each V_BE compiled in a
+// Worker of its own, closed when its sweep is done. A release made while one runs asks for one more,
+// at the slider's value then. (offThread is false in a screenshot, on virtual time, which no Worker's
+// answer reaches: there it solves here.)
+let points, th, drawn = null;
+const resweep = latest(async () => {
+  ({ points, theory: th } = await sweep(+vbe.value, offThread ? compileInWorker : compile));
+  if (drawn) draw(...drawn);
+}, { stale: [document.getElementById('tau')], say });
 resweep();
 
 // live() solves each change warm from the last: V_BE is the base's drive, and a grading is new
@@ -272,6 +287,8 @@ vbe.addEventListener('change', () => {
 
 const ps = (t) => `${(t * 1e12).toFixed(3)} ps`;
 function draw(sol, info) {
+  drawn = [sol, info];
+  if (!points) return; // (the sweep not yet in: drawn again when it is)
   const g = +grade.value, VBE = sol.terminals.base.V, [xE, xC] = ends(g);
   document.getElementById('gradeOut').textContent = `${g >= 0 ? '+' : '−'}${Math.abs(g * 1000).toFixed(0)} meV (Al ${xE.toFixed(3)} → ${xC.toFixed(3)})`;
   document.getElementById('vbeOut').textContent = `${VBE.toFixed(2)} V`;
