@@ -158,9 +158,10 @@
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { bath, aqueous, hodgkinHuxley, ghkCurrent, traces, speciesRole, particles } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { levelChart, themeColor } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, onScreen, fitted, sliceNotation } from './common.js';
+import { showCode, fromQuery, pauser, onScreen, fitted, sliceNotation, offThread, latest } from './common.js';
 
 const IONS = ['Na+', 'K+', 'Cl-'], Z = { 'Na+': 1, 'K+': 1, 'Cl-': -1 };
 const OUT = { 'Na+': 440, 'K+': 20, 'Cl-': 450, 'A-': 10 }, IN = { 'Na+': 50, 'K+': 400, 'Cl-': 52, 'A-': 398 }; // squid, mM
@@ -313,9 +314,20 @@ function noAnswer(e) {
 // and K⁺ just outside it.
 const F = FARADAY;
 let dev, state, rec, probes, space, swarm = null, stopped = false;
-function start() {
-  const p = showControls();
-  space = SPACES[p.space];
+// The axon solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive: its settling to rest at each start (a second or so), each
+// frame of the run, and each edit. A start compiles the axon in a Worker of its own and closes the
+// last one's when it's settled; the run goes on meanwhile. (offThread is false in a screenshot, on
+// virtual time, which no Worker's answer reaches: there it solves here.)
+async function start() {
+  const p = showControls(), at = SPACES[p.space];
+  const def = axon(p), next = await (offThread ? compileInWorker : compile)(def);
+  const rest = await settle(next, p);
+  if (!rest.ok) throw new Error(rest.reason);
+  for (const g of document.querySelectorAll('.sketch [data-space]')) g.style.display = g.dataset.space === p.space ? '' : 'none';
+  document.getElementById('slice').textContent = sliceNotation(def, { bath: 'bulk sea water', outside: 'sea water', sea: 'sea water', space: 'space' }, (f) => (f.gates ? 'membrane' : f.phi === 'uncharged' ? 'Schwann cells' : undefined));
+  const old = dev;
+  space = at;
   SETTLE = space.settle;
   probes = [
     { x: space.x, quantity: 'phi', region: space.outside },
@@ -324,15 +336,11 @@ function start() {
     ...['m', 'h', 'n'].map((g) => ({ interface: space.face, gate: g })),
     { x: space.x, species: 'K+', region: space.outside },
   ];
-  const def = axon(p);
-  for (const g of document.querySelectorAll('.sketch [data-space]')) g.style.display = g.dataset.space === p.space ? '' : 'none';
-  document.getElementById('slice').textContent = sliceNotation(def, { bath: 'bulk sea water', outside: 'sea water', sea: 'sea water', space: 'space' }, (f) => (f.gates ? 'membrane' : f.phi === 'uncharged' ? 'Schwann cells' : undefined));
   swarm = null;
   rec = { t: [], V: [], stim: [], I: { 'Na+': [], 'K+': [], 'Cl-': [] }, g: { m: [], h: [], n: [] }, K: [], peak: NaN, spikeMax: -1, odes: [] };
   stopped = false;
-  dev = compile(def);
-  state = settle(dev, p);
-  if (!state.ok) throw new Error(state.reason);
+  [dev, state] = [next, rest];
+  old?.close?.();
 }
 function keep(sol) {
   if (!sol.ok) throw new Error(sol.reason);
@@ -515,20 +523,28 @@ function paintIons(now) {
   ctx.globalAlpha = 1;
 }
 requestAnimationFrame(paintIons);
-// Played back at a pace, on and on; each frame advances in a time budget.
-let last, looping = false;
+// Played back at a pace, on and on; each frame advances in a time budget, in the Worker, and draws
+// when it's back (frames that come meanwhile wait).
+let last, looping = false, stepping = null;
 function frame(now = performance.now()) {
-  try {
-    if (edited) rebuild();
-    if (stopped) return void (looping = false);
-    const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
-    last = now;
-    const t = state.time, perSecond = +els.pace.value;
-    keep(run(dev, state, perSecond > 0 ? t + wall * perSecond : t + 0.2, params(), probes, 12));
-    draw();
-  } catch (e) {
-    noAnswer(e);
-    stopped = true;
+  if (!stepping) {
+    stepping = (async () => {
+      if (edited) await rebuild();
+      if (stopped) return;
+      const wall = Math.min(0.1, (now - (last ?? now)) / 1000), mine = dev;
+      last = now;
+      const t = state.time, perSecond = +els.pace.value;
+      try {
+        const sol = await run(mine, state, perSecond > 0 ? t + wall * perSecond : t + 0.2, params(), probes, 12);
+        if (dev !== mine) return; // (a start since: its axon draws next)
+        keep(sol);
+        draw();
+      } catch (e) {
+        if (dev !== mine) return; // (an axon a start replaced, its Worker closed under it)
+        noAnswer(e);
+        stopped = true;
+      }
+    })().finally(() => (stepping = null));
   }
   if (!stopped && !pause.paused) requestAnimationFrame(frame);
   else looping = false;
@@ -539,55 +555,56 @@ const pause = pauser(document.getElementById('controls'), () => {
   looping = true;
   requestAnimationFrame(frame);
 });
-
-try {
-  start();
-  // ?t=… ms: straight there, and held (for screenshots).
-  const jump = +new URLSearchParams(location.search).get('t') / 1000 || 0;
-  if (jump > 0) keep(run(dev, state, SETTLE + jump, params(), probes));
-  draw();
-  // (held there, for a screenshot; otherwise on)
-  if (!jump) {
+const loop = () => {
+  if (!looping && !stopped && !pause.paused) {
+    last = undefined;
     looping = true;
     requestAnimationFrame(frame);
   }
-} catch (e) {
-  noAnswer(e);
-  stopped = true;
-}
+};
 
 // The stimulus is a control of each frame's call; the channels and the temperature are new hardware,
 // an edit of the device, the state carried over to it: once a frame however many input events a
 // drag makes, or at once when the animation is paused.
 let edited = false;
-const rebuild = () => {
+const rebuild = async () => {
   edited = false;
   try {
-    const p = showControls();
-    dev = dev.edit({ T: p.T, 'materials/water': water(p.T).materials.water, [`interfaces/${space.face}`]: membrane(p) });
-    state = dev.carry(state);
+    const p = showControls(), old = dev;
+    const next = await dev.edit({ T: p.T, 'materials/water': water(p.T).materials.water, [`interfaces/${space.face}`]: membrane(p) });
+    if (dev !== old) return next.release?.(); // (a start since)
+    [dev, state] = [next, await next.carry(state)];
+    old.release?.();
   } catch (e) {
     noAnswer(e);
     stopped = true;
   }
 };
 for (const id of ['I', 'period']) els[id].addEventListener('input', showControls);
-for (const id of ['temp', 'na', 'k']) els[id].addEventListener('input', () => { showControls(); edited = true; if (!looping) rebuild(); });
-els.space.addEventListener('change', () => {
-  // (a different layout: from rest again)
+for (const id of ['temp', 'na', 'k']) els[id].addEventListener('input', () => { showControls(); edited = true; if (!looping) (stepping ?? Promise.resolve()).then(() => edited && rebuild()); });
+
+// A start (a different layout: from rest again) one at a time, a change made meanwhile asking for one
+// more. The first, with ?t=… ms, goes straight there and holds (for screenshots).
+let held = +new URLSearchParams(location.search).get('t') / 1000 || 0;
+const restart = latest(async () => {
   try {
-    start();
+    await start();
+    if (held > 0) {
+      const to = SETTLE + held;
+      held = 0;
+      keep(await run(dev, state, to, params(), probes));
+      draw();
+      return;
+    }
     draw();
   } catch (e) {
     noAnswer(e);
     stopped = true;
   }
-  if (!looping && !stopped && !pause.paused) {
-    last = undefined;
-    looping = true;
-    requestAnimationFrame(frame);
-  }
-});
+  loop();
+}, { stale: ['vt', 'it', 'gt', 'kt', 'levels'].map((id) => document.getElementById(id)), say: noAnswer });
+restart();
+els.space.addEventListener('change', restart);
 showCode();
 </script>
 </body>
