@@ -98,8 +98,9 @@
 <script type="module">
 import { compile, units, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
 import { ohmic, semiconductor, live, particles } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation, offThread, latest } from './common.js';
 
 const Si = semiconductor('Si'), W = units.um(1.5), ND = units.perCm3(1e17), NA = units.perCm3(1e16);
 // The device, as it's drawn: a contact, n-type silicon, p-type silicon, a contact. kf is the
@@ -130,14 +131,14 @@ const shockley = (V, kf) => {
   return J0 * (Math.exp(V / VT) - 1);
 };
 
-// The I–V curve: the device swept in bias, each solve warm from the last. The current into the
-// right contact, the p side's, is forward current: positive under forward bias.
-function ivCurve(kf) {
-  const dev = compile(diode(kf));
+// The I–V curve: the diode's device (compile()'s, or compileInWorker()'s, whose verbs are promises:
+// each is awaited, so either serves) swept in bias, each solve warm from the last. The current into
+// the right contact, the p side's, is forward current: positive under forward bias.
+async function ivCurve(dev, kf) {
   const iv = { V: [], J: [], theory: [] };
-  let state = dev.solve();
+  let state = await dev.solve();
   for (let V = -0.99; V <= 0.701; V += 0.02) { // off V = 0, where |J| vanishes on the log axis
-    const r = dev.solve({ from: state, V: { right: V } });
+    const r = await dev.solve({ from: state, V: { right: V } });
     if (!r.ok) throw new Error(`the I–V curve at ${V.toFixed(2)} V: ${r.reason}`);
     state = r;
     iv.V.push(V);
@@ -157,10 +158,22 @@ const say = (e) => {
   document.getElementById('I').textContent = `no answer at this state: ${e.message}`;
   console.error(e);
 };
-let iv;
-const sweep = () => {
-  try { iv = ivCurve(kf()); } catch (e) { say(e); }
-};
+// The I–V curve solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while it runs: one Worker for the page, the diode at each
+// lifetime an edit of the device there, freed when its sweep is done. A release made while one runs
+// asks for one more, at the slider's value then. (offThread is false in a screenshot, on virtual
+// time, which no Worker's answer reaches: there it solves here.)
+const sweeper = (offThread ? compileInWorker : compile)(diode(kf()));
+let iv, drawn = null;
+const sweep = latest(async () => {
+  const k = kf(), dev = await (await sweeper).edit({ 'bulkReactions/0/kf/Si': k });
+  try {
+    iv = await ivCurve(dev, k);
+  } finally {
+    dev.release?.();
+  }
+  if (drawn) draw(...drawn);
+}, { stale: [document.getElementById('iv')], say });
 sweep();
 
 // live() solves each change warm from the last, merging slider moves made during a solve. A
@@ -191,6 +204,8 @@ function labels() {
 const signed = (v) => `${v < 0 ? '−' : '+'}${Math.abs(v).toExponential(2)}`;
 
 function draw(sol, info) {
+  drawn = [sol, info];
+  if (!iv) return; // (the curve not yet in: drawn again when it is)
   const V = sol.terminals.right.V;
   document.getElementById('Vout').textContent = `${V.toFixed(2)} V`;
   labels();

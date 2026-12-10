@@ -27,7 +27,7 @@ test("demos/pn.html: the I–V curve is Shockley's to a few percent, short diode
   for (const tau of [-6.2, -10.2]) {
     const kf = 1 / (10 ** tau * NA), Ln = Math.sqrt(el.D / (kf * NA));
     assert.ok(tau > -8 ? Ln > 20 * W : Ln < W, `τ 10^${tau} s: Lₙ ${Ln} m`);
-    const iv = ivCurve(kf);
+    const iv = await ivCurve(compile(diode(kf)), kf);
     iv.V.forEach((V, k) => V <= 0.501 && assert.ok(Math.abs(iv.J[k] / iv.theory[k] - 1) < 0.05, `τ 10^${tau} s, ${V.toFixed(2)} V: ${iv.J[k]} against Shockley's ${iv.theory[k]} A/cm²`));
     assert.ok(iv.J.at(-1) < 0.85 * iv.theory.at(-1), `τ 10^${tau} s at 0.7 V: ${iv.J.at(-1)} against ${iv.theory.at(-1)}`);
   }
