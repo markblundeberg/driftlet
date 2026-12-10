@@ -655,7 +655,7 @@ check marked `ok`, `FAIL` or `?`, ready to log or put on the page.
 import { compile, units } from 'driftlet';
 import { ohmic, semiconductor, check } from 'driftlet/kit';
 
-// An n⁺p silicon cell under blue-green light (α = 1e5 /m), at 0.5 V.
+// An n⁺p silicon cell under deep-red light (α = 1e5 /m, near 780 nm), at 0.5 V.
 const dev = compile({
   T: 300,
   library: [semiconductor('Si')],
@@ -742,7 +742,7 @@ profile; `unit` says which):
 import { compile, units } from 'driftlet';
 import { ohmic, semiconductor, dissipation } from 'driftlet/kit';
 
-// The n⁺p silicon cell above, under blue-green light, at 0.5 V.
+// The n⁺p silicon cell above, under deep-red light, at 0.5 V.
 const dev = compile({
   T: 300,
   library: [semiconductor('Si')],
