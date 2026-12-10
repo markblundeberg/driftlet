@@ -211,7 +211,7 @@ test('demos/channel.html: the conductance against Teorell–Meyer–Sievers, sel
   assert.equal((own / 1e9).toFixed(1), '1.5');
   assert.equal((1 / (kappa * 10e-9) / 1e9).toFixed(1), '6.7');
   // "long channels are checked against the Teorell–Meyer–Sievers theory": at 500 nm, within 4% from 0.1 mM to 1 M
-  const gc = gcSweep({ X, L: 10 ** 2.7 * 1e-9, pattern: 'uniform' });
+  const gc = await gcSweep({ X, L: 10 ** 2.7 * 1e-9, pattern: 'uniform' });
   for (const [k, g] of gc.G.entries()) assert.ok(Math.abs(10 ** (g - gc.tms[k]) - 1) < 0.04, `500 nm at 10^${gc.c[k]} mM: ${10 ** (g - gc.tms[k])} of TMS`);
   // "goes on conducting when the salt is diluted a thousandfold": from 100 mM to 0.1 mM it falls less than 30×, the
   // uncharged channel 1000×
@@ -224,9 +224,10 @@ test('demos/channel.html: the conductance against Teorell–Meyer–Sievers, sel
   const K = open.V['K+'], inside = open.region.map((g, n) => (g === 1 || g === 2 ? K[n] : NaN)).filter(Number.isFinite);
   assert.ok(Math.max(...inside) - Math.min(...inside) < 2e-3, `K⁺'s level through the channel spans ${Math.max(...inside) - Math.min(...inside)} V`);
   // "Charge on one half only, or − on one half and + on the other, makes the current depend on its direction"
-  const iv = (pattern) => ivSweep({ cl: 1, cr: 1, X, L: 10 ** 1.3 * 1e-9, pattern });
+  const iv = async (pattern) => ivSweep({ cl: 1, cr: 1, X, L: 10 ** 1.3 * 1e-9, pattern });
   const ratio = (s) => -s.I[0] / s.I.at(-1); // |I(−200 mV)| / I(+200 mV)
-  assert.ok(Math.abs(ratio(iv('uniform')) - 1) < 1e-6 && ratio(iv('half')) > 1.1 && ratio(iv('bipolar')) > 30, `${ratio(iv('half'))}, ${ratio(iv('bipolar'))}`);
+  const [uniform, half, bipolar] = [ratio(await iv('uniform')), ratio(await iv('half')), ratio(await iv('bipolar'))];
+  assert.ok(Math.abs(uniform - 1) < 1e-6 && half > 1.1 && bipolar > 30, `${half}, ${bipolar}`);
 });
 
 test('demos/daniell.html: the bridged cell against the numbers the page gives', async () => {

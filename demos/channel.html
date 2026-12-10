@@ -126,8 +126,9 @@
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { bath, aqueous, live, check } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const AREA = Math.PI * 5e-9 * 5e-9; // a channel 10 nm across, for currents per channel
@@ -173,21 +174,25 @@ const tmsG = (c, X, L) => {
 };
 
 // Sweeps for a channel: its I–V curve, one device solved warm from −200 mV up; and its conductance
-// against the salt, the same on both sides (so it doesn't depend on cl and cr), a device per salt.
-const ivSweep = (p) => {
-  const dev = compile(cell({ ...p, drive: { V: -0.2 } })), iv = { V: [], I: [] };
-  let r = dev.solve();
+// against the salt, the same on both sides (so it doesn't depend on cl and cr), a device per salt. Each
+// device is make(def)'s: compile()'s, or one in a Worker, whose verbs are promises (each is awaited, so
+// either serves), freed after its sweep where it's a Worker's.
+const ivSweep = async (p, make = compile) => {
+  const dev = await make(cell({ ...p, drive: { V: -0.2 } })), iv = { V: [], I: [] };
+  let r = await dev.solve();
   for (let v = -200; v <= 200; v += 10) {
-    r = dev.solve({ from: r, V: { right: v / 1000 } });
+    r = await dev.solve({ from: r, V: { right: v / 1000 } });
     iv.V.push(v);
     iv.I.push(pA(r));
   }
+  dev.release?.();
   return iv;
 };
-const gcSweep = (p) => {
+const gcSweep = async (p, make = compile) => {
   const gc = { c: [], G: [], tms: [], bulk: [] };
   for (let e = -1; e <= 3.001; e += 0.25) {
-    const c = 10 ** e, r = compile(cell({ ...p, cl: c, cr: c, drive: { V: 1e-4 } })).solve();
+    const c = 10 ** e, dev = await make(cell({ ...p, cl: c, cr: c, drive: { V: 1e-4 } })), r = await dev.solve();
+    dev.release?.();
     gc.c.push(e);
     gc.G.push(Math.log10((r.terminals.right.current / 1e-4) * AREA * 1e9)); // nS per channel, log
     gc.tms.push(Math.log10(tmsG(c, p.X, p.L) * AREA * 1e9));
@@ -207,17 +212,27 @@ const params = () => ({
 });
 const mM = (c) => (c >= 1000 ? `${(c / 1000).toPrecision(2)} M` : `${c.toPrecision(2)} mM`);
 
-// The sweeps for the present channel; the conductance's kept while only the salt on each side moves.
+// The sweeps solve in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while they run: one Worker for the page, each channel an
+// edit of the device there (its regions and contacts, each whole), freed after its solve. A release
+// made while they run asks for one more, at the sliders' values then; the conductance is kept while
+// only the salt on each side moves. (offThread is false in a screenshot, on virtual time, which no
+// Worker's answer reaches: there they solve here.)
+const sweeper = (offThread ? compileInWorker : compile)(cell(params()));
+const asEdit = (def) => Object.fromEntries([...def.regions.map((r) => [`regions/${r.name}`, r]), ...Object.entries(def.contacts).map(([side, c]) => [`contacts/${side}`, c])]);
+const inWorker = async (def) => (await sweeper).edit(asEdit(def));
 let sweeps, gcKey;
-function sweep() {
+const sweep = latest(async () => {
   const p = params(), key = JSON.stringify([p.X, p.L, p.pattern]);
-  sweeps = { iv: ivSweep(p), gc: key === gcKey ? sweeps.gc : gcSweep(p) };
-  gcKey = key;
-}
+  const iv = await ivSweep(p, inWorker), gc = key === gcKey ? sweeps.gc : await gcSweep(p, inWorker);
+  [sweeps, gcKey] = [{ iv, gc }, key];
+  if (dev.result) draw(dev.result);
+}, { stale: ['iv', 'gc'].map(el), say: (e) => say(e.message) });
 
 // The live channel: the voltage, or no current, is a drive (a warm solve); the rest is a new channel,
-// one at a time (each solved cold), the latest one next while one is solving.
-const dev = live(cell(params()), { onresult: draw });
+// one at a time (each solved cold), the latest one next while one is solving: in a Worker of its own
+// (live's worker), as a new channel is a compile and a cold solve on every move of a slider.
+const dev = live(cell(params()), { worker: offThread, onresult: draw });
 let defining = null, again = false, defined = JSON.stringify(params());
 const redefine = () => {
   if (defining) return void (again = true);
@@ -244,6 +259,7 @@ sweep();
 function draw(sol, info) {
   // (null on a failure before any result: live's onresult says so in info; then there's nothing to draw)
   if (!sol) return say(info?.reason ?? 'no result');
+  if (!sweeps) return; // (the sweeps not yet in: drawn again when they are)
   const p = params(), [X1, X2] = halves(p.X, p.pattern);
   el('clOut').textContent = mM(p.cl);
   el('crOut').textContent = mM(p.cr);
