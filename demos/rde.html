@@ -101,8 +101,9 @@
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { ohmic, bath, half, aqueous, metal, IONS } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { profiles, showCode, fromQuery, sliceNotation, offThread, latest, reach } from './common.js';
 
 const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY;
 const iron = half('Fe3+ + e- = Fe2+');
@@ -166,18 +167,21 @@ function noisy(rms, seed = 1) {
   };
   return (i) => i * (1 + rms * Math.sqrt(-2 * Math.log(1 - uniform())) * Math.cos(2 * Math.PI * uniform()));
 }
-// (Each disk's potentials in turn, each solve warm from the last. A state with no answer comes back
-// ok: false with its reason, which reading it throws.)
-function sweep(k0, noise = 0, seed = 1) {
-  const err = noisy(noise, seed);
+// (Each disk's potentials in turn, each solve warm from the last, on make(def)'s device: compile()'s,
+// or one in a Worker, whose verbs are promises: each is awaited, so either serves, and a Worker's is
+// freed after its disk. A state with no answer comes back ok: false with its reason, which reading it
+// throws.)
+async function sweep(k0, noise = 0, seed = 1, make = compile) {
+  const err = noisy(noise, seed), I = [];
   let first; // the slowest disk's solutions, for its profiles
-  const I = rpms.map((rpm, r) => {
-    const dev = compile(disk(rpm, k0));
+  for (const [r, rpm] of rpms.entries()) {
+    const dev = await make(disk(rpm, k0)), sols = [];
     let s;
-    const sols = Es.map((E) => (s = dev.solve({ ...(s && { from: s }), V: { left: E } })));
+    for (const E of Es) sols.push((s = await dev.solve({ ...(s && { from: s }), V: { left: E } })));
+    dev.release?.();
     if (r === 0) first = sols;
-    return sols.map((sol) => err(-sol.terminals.left.current));
-  });
+    I.push(sols.map((sol) => err(-sol.terminals.left.current)));
+  }
   const x = rpms.map((rpm) => 1 / Math.sqrt(omega(rpm)));
   const kl = Es.map((E, k) => ({ E, ...fit(x, I.map((row) => 1 / row[k])) }));
   const plateau = I.map((row) => row.at(-1)); // at E° − 0.30 V, for the Levich plot
@@ -198,18 +202,29 @@ const labels = () => {
   document.getElementById('k0Out').textContent = `${(k0() / 10).toPrecision(2)} cm/s (k0 ${k0().toPrecision(2)} mol/(m²·s))`;
   document.getElementById('EOut').textContent = `E° ${+EIn.value < 0 ? '−' : '+'} ${Math.abs(+EIn.value).toFixed(2)} V`;
 };
-function rebuild() {
+// The sweep solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while it runs: one Worker for the page, each disk reached
+// from the device there (reach: an edit, and a regrid, as each disk's grid follows its layer), freed
+// after its potentials. A release made while one runs asks for one more, at the controls' values
+// then. (offThread is false in a screenshot, on virtual time, which no Worker's answer reaches: there
+// it solves here, each disk compiled.)
+const sweeper = offThread && compileInWorker(disk(rpms[0], k0()));
+const make = offThread ? (def) => reach(sweeper, def) : compile;
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+const say = (e) => {
+  document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+};
+const rebuild = latest(async () => {
   document.getElementById('slice').textContent = `${sliceNotation(disk(rpms[0], k0()), { bath: 'bulk' })} (at ${rpms[0]} rpm: thinner, faster)`;
   try {
-    run = sweep(k0(), noiseIn.checked ? 0.005 : 0, seed);
-    update();
+    run = await sweep(k0(), noiseIn.checked ? 0.005 : 0, seed, make);
   } catch (e) {
-    // (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
     run = undefined;
-    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
-    console.error(e);
+    throw e;
   }
-}
+  update();
+}, { stale: ['iv', 'levich', 'kl', 'tafel', 'conc'].map((id) => document.getElementById(id)), say });
 const mA = (j) => j / 10; // A/m² to mA/cm²
 function update() {
   labels();

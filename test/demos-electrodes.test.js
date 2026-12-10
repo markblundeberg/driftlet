@@ -37,7 +37,7 @@ test('demos/randles.html: the Randles circuit, from the physics, is the simulate
 test('demos/rde.html: the Koutecký–Levich and Tafel analysis gives back k⁰ and α, as the page says', async () => {
   const { sweep, theory, kinetic, rpms, Es, E0, Do, Dr, nu } = await pageTheory(text('rde.html'), ['sweep', 'theory', 'kinetic', 'rpms', 'Es', 'E0', 'Do', 'Dr', 'nu']);
   for (const k0 of [1e-4, 1e-2, 0.3]) {
-    const run = sweep(k0);
+    const run = await sweep(k0);
     let worst = 0;
     rpms.forEach((rpm, r) => Es.forEach((E, k) => {
       const th = theory(E, rpm, k0);
@@ -53,24 +53,24 @@ test('demos/rde.html: the Koutecký–Levich and Tafel analysis gives back k⁰ 
   // "too fast for the disk, by the ×10 rule"; "the simulation's intercepts stay within 0.06% of the true kinetic
   // current however far past it they go"; with 0.5% noise, "about 4% at ten times the plateau and 30% at a hundred",
   // "k⁰ comes back within about 1% for a slow electrode, 3% at 0.01 cm/s and 12% at 0.03 cm/s"
-  assert.equal(sweep(1).used.length, 0);
+  assert.equal((await sweep(1)).used.length, 0);
   const errs = (run, k0) => run.kl.filter((p) => p.E < E0 - 0.02).map((p) => [kinetic(p.E, k0) / run.plateau.at(-1), Math.abs(1 / p.a / kinetic(p.E, k0) - 1)]);
   const near = (rows, q0) => rows.reduce((best, r) => (Math.abs(Math.log(r[0] / q0)) < Math.abs(Math.log(best[0] / q0)) ? r : best))[1];
-  const clean = errs(sweep(1), 1);
+  const clean = errs(await sweep(1), 1);
   assert.ok(Math.max(...clean.map((r) => r[0])) > 1000 && clean.every(([, e]) => e < 7e-4), JSON.stringify(clean));
   // over many draws of the noise: "an intercept scatters by about 10% at ten times the plateau, and by its own
   // size or more at a hundred"; "k⁰ comes back within about 1% for a slow electrode, 4% at 0.01 cm/s and 12% at
   // 0.03 cm/s (medians over draws), where a third of the draws leave fewer than the three potentials"
-  const draws = (k0, n) => Array.from({ length: n }, (_, k) => sweep(k0, 0.005, k + 1));
+  const draws = async (k0, n) => { const runs = []; for (let k = 0; k < n; k++) runs.push(await sweep(k0, 0.005, k + 1)); return runs; };
   const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
   const rms = (a) => Math.sqrt(a.reduce((t, x) => t + x * x, 0) / a.length);
-  const at01 = draws(0.1, 16), scatter = (lo, hi) => rms(at01.flatMap((run) => errs(run, 0.1).filter(([q]) => q > lo && q < hi).map(([, e]) => e)));
+  const at01 = await draws(0.1, 16), scatter = (lo, hi) => rms(at01.flatMap((run) => errs(run, 0.1).filter(([q]) => q > lo && q < hi).map(([, e]) => e)));
   assert.ok(scatter(8, 12) > 0.05 && scatter(8, 12) < 0.2 && scatter(80, 120) > 1, `${scatter(8, 12)}, ${scatter(80, 120)}`);
   for (const [k0, within] of [[1e-3, 0.012], [1e-2, 0.025], [0.1, 0.06]]) {
-    const back = median((k0 === 0.1 ? at01 : draws(k0, 16)).map((run) => Math.abs(run.back.k0 / k0 - 1)));
+    const back = median((k0 === 0.1 ? at01 : await draws(k0, 16)).map((run) => Math.abs(run.back.k0 / k0 - 1)));
     assert.ok(back < within && back > within / 4, `k⁰ ${k0} with noise: median ${back}`);
   }
-  const fast = draws(0.316, 18), fits = fast.filter((run) => run.back);
+  const fast = await draws(0.316, 18), fits = fast.filter((run) => run.back);
   assert.ok(fits.length < 16 && fits.length > 6 && Math.abs(median(fits.map((run) => Math.abs(run.back.k0 / 0.316 - 1))) - 0.12) < 0.08, `${fits.length} fits`);
   // "about 3% above a real disk at this Schmidt number (Newman's correction)"; "1.19 times ... a real disk's would be 1.12"
   const sc = nu / Do, newman = 1 + 0.298 * Math.cbrt(1 / sc) + 0.14514 * Math.cbrt(1 / (sc * sc));
