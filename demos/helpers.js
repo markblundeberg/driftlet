@@ -107,6 +107,20 @@ export function latest(job, { stale = [], say = console.error } = {}) {
   };
 }
 
+// Long pure-JS work on the page's thread (a theory line, point by point) made to give way: a page
+// calls `await give()` between its pieces, and it yields to the page (a macrotask) once `ms` have
+// passed since it last did, so the page paints and a slider moves while the work runs. Where solves
+// don't go to a Worker (offThread false: a screenshot, a stand-in page) it never yields, and the work
+// runs straight through, as it did.
+export function giver(ms = 12) {
+  let since = performance.now();
+  return async () => {
+    if (!offThread || performance.now() - since < ms) return;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    since = performance.now();
+  };
+}
+
 // A definition as an edit of a device of the same shape (the same materials, and regions by name):
 // each region, face and contact whole. reach(held, def) is def's device from such a device held in a
 // Worker (or a promise of one): edit(asEdit(def)), and regrid(def.grid) where the grids differ (an
