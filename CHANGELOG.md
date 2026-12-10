@@ -36,6 +36,9 @@ major version.
   error: the call takes 353 steps and about a second, and a 1 s run no longer warns
   `advance.current-resolution` about the zero current. And a rerun that couldn't fit in
   `numerics.maxAttempts` is refused before it runs, saying what it would take, not after the budget.
+- **The guide for agents is linked as plain text** (https://marklundeberg.com/driftlet/llms.txt) from
+  the README and the demos page, and listed in the sitemap; a CITATION.cff gives GitHub's "Cite this
+  repository".
 
 ## 2.0.1 (2026-12-09)
 

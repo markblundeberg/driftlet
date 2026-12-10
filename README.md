@@ -67,7 +67,8 @@ file: [a pn junction with a bias slider](https://marklundeberg.com/driftlet/demo
 [an electrode's double layer, with ions that take space](https://marklundeberg.com/driftlet/demos/double-layer-starter.html),
 [that double layer charging after a voltage step](https://marklundeberg.com/driftlet/demos/charging-starter.html), and
 [a solar cell's I–V curve](https://marklundeberg.com/driftlet/demos/solar-starter.html). Writing a
-page with an AI agent? Point it at [`llms.txt`](llms.txt).
+page with an AI agent? Give it the guide written for agents, as plain
+text: <https://marklundeberg.com/driftlet/llms.txt>.
 
 ## A semiconductor junction
 

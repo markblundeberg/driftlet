@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use driftlet in your work, please cite it as below."
+title: "driftlet: a dependency-free 1D drift–diffusion–reaction (Poisson–Nernst–Planck) solver for semiconductors, electrochemistry and nerves"
+type: software
+authors:
+  - family-names: Lundeberg
+    given-names: Mark
+license: 0BSD
+repository-code: "https://github.com/markblundeberg/driftlet"
+url: "https://marklundeberg.com/driftlet/demos/"
+keywords:
+  - drift-diffusion
+  - semiconductor devices
+  - electrochemistry
+  - Poisson–Nernst–Planck
+  - JavaScript
