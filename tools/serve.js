@@ -37,7 +37,7 @@ export function serve(dir = root, { pages = {} } = {}) {
     if (DELAY > 0) await new Promise((ok) => setTimeout(ok, DELAY));
     const inSrc = /^\/src\/(.+)$/.exec(pathname)?.[1];
     if (DIST && inSrc !== undefined) {
-      if (ENTRIES.includes(inSrc)) return res.writeHead(302, { location: `/dist/${inSrc}` }).end();
+      if (ENTRIES.includes(inSrc)) return res.writeHead(302, { location: `/dist/${inSrc}`, 'access-control-allow-origin': '*' }).end();
       if (['script', 'worker'].includes(req.headers['sec-fetch-dest'])) return res.writeHead(404).end();
     }
     if (Object.hasOwn(pages, pathname)) return res.writeHead(200, { 'content-type': types[extname(pathname)] ?? 'text/plain' }).end(pages[pathname]);
