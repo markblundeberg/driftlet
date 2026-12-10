@@ -30,7 +30,7 @@ export function serve(dir = root, { pages = {} } = {}) {
     if (!path.startsWith(dir)) return res.writeHead(403).end();
     try {
       const body = await readFile(path);
-      res.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream' }).end(body);
+      res.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream', 'access-control-allow-origin': '*' }).end(body); // (as a CDN serves it: a sandboxed frame's opaque origin loads modules by CORS)
     } catch {
       res.writeHead(404).end();
     }
