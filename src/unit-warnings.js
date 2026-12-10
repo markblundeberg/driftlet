@@ -20,9 +20,10 @@
 // electrode reaction's k0 over 10 mol/(m²·s) (only where e⁻ takes part, at a face with a conductor
 // on a side or sides unknown: a splitting exciton's k0 is a velocity times cRef); λ in (0, 1000)
 // J/mol (eV typed in); a port's area in (0, 100) m²/m³ (cm²/cm³ typed in); a terminal's V over 50 V.
-// New in 2.0: a light source's flux over 10 mol/(m²·s) (some 1500 suns: photons per cm²·s typed in).
+// A light source's flux over 10 mol/(m²·s) (about 1400 suns by AM1.5G photon count).
 import { FARADAY, AVOGADRO } from './constants.js';
 import { isObj, KitError } from './kit-error.js';
+import { solarPhotonFlux } from './sunlight.js';
 
 const fmt = (v) => (Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(2) : String(+v.toPrecision(3)));
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -139,7 +140,7 @@ export function unitWarnings(def) {
     if (isNum(p.V) && Math.abs(p.V) > 50) warn('V', `${path}.V`, `${p.V} V is a very large bias; voltages are V`);
   }
   for (const [name, l] of Object.entries(isObj(def.light) ? def.light : {})) {
-    if (isObj(l) && l.flux > 10) warn('flux', `light${key(name)}.flux`, `${fmt(l.flux)} mol/(m²·s) of photons is some ${fmt(l.flux / 6.6e-3)} suns; flux is mol/(m²·s) (photons per cm²·s × 1e4 / ${AVOGADRO.toPrecision(4)})`);
+    if (isObj(l) && l.flux > 10) warn('flux', `light${key(name)}.flux`, `${fmt(l.flux)} mol/(m²·s) of photons is about ${fmt(l.flux / solarPhotonFlux(0))} suns by AM1.5G photon count; flux is mol/(m²·s) (photons per cm²·s × 1e4 / ${AVOGADRO.toPrecision(4)})`);
   }
   return out;
 }

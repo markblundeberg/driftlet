@@ -864,6 +864,9 @@ deposited in its box, so the total generated is $`\Phi(1 - e^{-\alpha d})`$ on a
 `to` (device x, m) bound either kind. A beam absorbed by several materials is one source per
 material.
 
+For the AM1.5G reference spectrum in crystalline silicon at 300 K, use
+`light: siliconSunlight()` from [the kit](kit.md#sunlight).
+
 Each result reports `light[name]`: `{ rate, total }`, the events it makes at every node
 (mol/(m³·s), each making `makes`; `NaN` outside its material) and their total through the
 cross-section (mol/(m²·s)), read as `bulkReactions` are.

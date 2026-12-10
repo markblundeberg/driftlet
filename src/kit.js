@@ -51,6 +51,8 @@
 //   piece is { species: [{ name, z, cRef }], materials: { [material]: { epsr, T, species: { name: { D
 //   (m²/s), mu0 (J/mol), cRef (mol/m³) } } } } } (a metal's material { conductor: { species, conductivity
 //   } }), for a definition's library: aqueous(['K+', 'Cl-']).materials.water.species['K+'].D.
+// - solarPhotonFlux(Eg) gives AM1.5G photons above a gap in eV (mol/(m²·s)); siliconSunlight(opts)
+//   gives three AM1.5G beams for a silicon material's light (sunlight.js).
 // - hodgkinHuxley({ T, g, leak, names, area }) → { gates, gating: { voltage: 'bath-to-bath' }, species }:
 //   Hodgkin and Huxley's m, h, n (their α and β at 6.3 °C, rates × 3^((T − 279.45 K)/10)), linear
 //   conductances Na⁺ 120 m³h, K⁺ 36 n⁴ and a leak 0.3 mS/cm² (g overrides, S/m²), their rates fitted
@@ -133,6 +135,7 @@ import { powr } from './pow.js';
 import { semiconductor as semiconductorData } from './data.js';
 import { KitError, need, isObj, num, options } from './kit-error.js';
 export { SEMICONDUCTORS } from './data.js';
+export { solarPhotonFlux, siliconSunlight } from './sunlight.js';
 export { henderson, planck } from './junction.js';
 export { unitWarnings } from './unit-warnings.js';
 export { check } from './check.js';
