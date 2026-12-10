@@ -52,13 +52,13 @@
 //   contacts. A light's input is the free energy it makes its pairs with (each pair at its species'
 //   levels: μ̄_e + μ̄_h), not the photons' energy: ħω less that split heats the lattice at once as the
 //   pairs thermalise, and isn't in this book.
-import { ownerOf } from './api.js';
+import { ownerOf, fromAnotherCopy, anotherCopy } from './api.js';
 import { stateModel } from './carry.js';
 import { ledger } from './probe.js';
 import { solution } from './readout.js';
 import { crossSection } from './grid.js';
 import { typeset } from './traces.js';
-import { need, isObj } from './kit-error.js';
+import { KitError, need, isObj } from './kit-error.js';
 
 const STATE_KINDS = ['solve', 'advance', 'branch', 'carry'];
 // The species channels each record kind compiles (features.js), by their id's prefix: each is one
@@ -102,6 +102,7 @@ export function dissipation(r) {
   need(STATE_KINDS.includes(r.kind), `dissipation: a '${r.kind}' result: it reads a solve's, an advance's, a branch's or a carry's`);
   need(r.ok, `dissipation: the ${r.kind} failed, so it has no state to read: ${r.reason}`);
   const owner = ownerOf(r);
+  if (!owner && fromAnotherCopy(r)) throw new KitError(anotherCopy('dissipation', r));
   need(owner, `dissipation: this ${r.kind} result is a copy (spread, cloned or posted), which no longer knows its device: pass the result the call returned`);
   const state = r.state, model = stateModel(owner.model, state) ?? owner.model;
   if (state?.status !== 'steady') {

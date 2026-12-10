@@ -6,3 +6,4 @@ coverage/
 .claude/
 /types/
 films/out/
+/dist/

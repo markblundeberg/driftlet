@@ -1848,6 +1848,38 @@ Hodgkin and Huxley's ODE to 0.07 mV over a spike at rtol 1e-4, mirrored too) and
 the migration table row by row, the definition's translations against src's own spelling, and the
 envelope; twenty targeted mutations of the facade, nineteen of which failed one of them when it was built.
 
+## The bundle
+
+`npm run build` bundles the five entries (`index.js`, `kit.js`, `plot.js`, `worker.js` and
+`worker-thread.js`, the Worker's own module) into dist/ with esbuild, run through `npx` at the version
+package.json pins, so nothing enters `dependencies`. Its chunks are split and shared: a page that
+loads `dist/index.js` and `dist/kit.js` reads one engine, one `results` set and `owners` map in
+api.js, one copy of each error class. A page fetches seven files there, where `src/` is about ninety
+modules (the waterfall a CDN's round trip makes long), and about 385 KiB gzip where `src/` is 846.
+It is minified for whitespace and syntax only, its names kept (`--keep-names`, no mangling), so
+every name a user reads (an error's class, a device's in the console) reads as src's, and a function's
+source, which a model's key counts (compile.js `plain`), keeps src's distinctions. Its source maps
+point into `src/`, which ships beside it. `new URL('./worker-thread.js', import.meta.url)` in
+worker-device.js resolves inside dist/, since the chunks sit beside the entries.
+
+dist/ is built by `prepublishOnly`, not committed. package.json's `exports` stay `src/`: Node and a
+page's own bundler read the source, and a second path into the package would be a second copy of it
+(below). So dist/ is reached by URL, jsDelivr's `…/dist/index.js`, and not as `driftlet/dist/…`.
+
+Two copies on one page (dist/ beside `src/`, jsDelivr's `+esm`, which bundles each entry alone, or two
+versions) each keep their own results. Every result carries `Symbol.for('driftlet.result')`,
+non-enumerable, so a spread or a clone drops it and `Symbol.for` makes it the same key in every copy:
+a result that has it and isn't one of this copy's is another copy's, refused as that, naming the fix
+(api.js `fromAnotherCopy`), where a copy the user made keeps its own refusal (test/copies.test.js).
+
+Its checks: `npm run test:dist` (tools/dist-test.js) runs test/bundle/dist.test.js (the entries
+share one engine, compileInWorker starts dist's thread and answers to the bit, each refusal's name,
+message, class and instanceof read as src's, the tarball carries dist/ whole) and the docs' and
+demos' tests on dist/ through tools/dist-hook.js, which resolves `src/`'s entries to dist/'s and
+refuses any other module of `src/`. `DIST=1` serves the pages on dist/ for smoke, latency and shots
+(tools/serve.js), and `DELAY_MS` adds a round trip to each request, which localhost otherwise hides.
+CI's bundle job runs the build, test:dist and smoke on dist/.
+
 ## Reviewing one module
 
 A review of one module reads its contract, its code and its tests, and nothing else unless the

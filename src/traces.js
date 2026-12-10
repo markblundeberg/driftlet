@@ -20,9 +20,9 @@
 // - A region's band is its nodes' extent in r (r.region, r.x); doubled interface nodes share an x,
 //   so a step draws as a vertical line.
 
-import { ownerOf } from './api.js';
+import { ownerOf, fromAnotherCopy, anotherCopy } from './api.js';
 import { levelOf } from './level.js';
-import { need, isObj, options } from './kit-error.js';
+import { KitError, need, isObj, options } from './kit-error.js';
 
 const finite = (a) => {
   for (let k = 0; k < a.length; k++) if (Number.isFinite(a[k])) return true;
@@ -71,6 +71,7 @@ function deviceOf(fn, r, definition) {
     lay = layoutOf(definition);
   } else {
     const owner = ownerOf(r);
+    if (!owner && fromAnotherCopy(r)) throw new KitError(anotherCopy(fn, r));
     need(owner, `${fn}: this ${r.kind ? `${r.kind} ` : ''}result is a copy (spread, cloned or posted from a Worker), which no longer knows its device: pass the device's definition with it, ${fn}(r, { definition: dev.definition })`);
     lay = cache.get(owner.device);
     if (!lay) cache.set(owner.device, (lay = layoutOf(owner.device.definition)));
@@ -131,6 +132,7 @@ export function speciesRole(source, name) {
   need(arguments.length === 2, 'speciesRole(r, name): a result (or dev.definition) and a species name');
   need(isObj(source), 'speciesRole(r, name): r is a result of a 2.0 device, or its definition (dev.definition)');
   const result = isResult(source) || source.kind !== undefined;
+  if (result && source.ok !== false && fromAnotherCopy(source)) throw new KitError(anotherCopy('speciesRole', source));
   need(!result || source.ok === false || ownerOf(source), 'speciesRole: this result is a copy (spread, cloned or posted from a Worker), which no longer knows its device: give the device\'s definition instead, speciesRole(dev.definition, name)');
   const species = result ? deviceOf('speciesRole', source).species : Array.isArray(source.species) ? source.species : null;
   need(species, 'speciesRole(r, name): r is a result of a 2.0 device, or its definition with its library merged (dev.definition)');

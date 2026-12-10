@@ -1,7 +1,7 @@
 // driftlet/worker's implementation (src/worker.js is the entry, and states the contract): the link to
 // a Worker and its requests owed, the WorkerDevice, and live()'s own start (startInWorker, internal:
 // its compile with a way to stop the worker before it answers).
-import { CallError, ResultError, DefinitionError, compile, internalsOf, adoptResult, failedFrom, isResultValue, devicePrototype } from './api.js';
+import { CallError, ResultError, DefinitionError, compile, internalsOf, adoptResult, failedFrom, isResultValue, fromAnotherCopy, anotherCopy, devicePrototype } from './api.js';
 import { copyPlain } from './api-definition.js';
 
 const ERRORS = { CallError, ResultError, DefinitionError };
@@ -83,6 +83,7 @@ const stateDevices = new WeakMap();
 function posted(verb, opts) {
   if (opts === null || typeof opts !== 'object' || !Object.hasOwn(opts, 'from')) return { arg: opts, from: null };
   const f = opts.from;
+  if (fromAnotherCopy(f)) throw new CallError(`${anotherCopy(verb, f)} (or pass its state, ${verb === 'carry' ? 'dev.carry(r.state)' : 'from: r.state'})`);
   if (!isResultValue(f)) return { arg: opts, from: f ?? null };
   if (!f.ok) throw failedFrom(verb, f);
   return { arg: { ...opts, from: f.state }, from: f.state };

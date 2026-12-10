@@ -33,7 +33,7 @@
 //   (the V where its affinity is zero with the surface as held; NaN for a chemical step, which takes
 //   no electron from the metal); the net current; with a surface, the bare fraction and each
 //   species' coverage at each V.
-import { ownerOf } from './api.js';
+import { ownerOf, fromAnotherCopy, anotherCopy } from './api.js';
 import { stateModel } from './carry.js';
 import { affine } from './assemble.js';
 import { key } from './features.js';
@@ -68,6 +68,7 @@ export function polarization(r, where, V, opts) {
   need(r.kind !== 'branch', "polarization: a branch result's points are states: solve from the one you want, dev.solve({ from: br.points[k].state }) (warm at a steady state: it returns at once), and read that");
   need(['solve', 'advance', 'carry'].includes(r.kind), `polarization: a${/^[aeiou]/.test(r.kind) ? 'n' : ''} ${r.kind} result holds no state to read (it reads the state it was given): read that state's result`);
   const owner = ownerOf(r);
+  if (!owner && fromAnotherCopy(r)) throw new KitError(anotherCopy('polarization', r));
   need(owner, `polarization: this ${r.kind} result is a copy (spread, cloned or posted), which no longer knows its device: pass the result the call returned`);
   need(isObj(where), "polarization: say where, { interface: 'A|B' } (a face with a metal on one side) or { port: name, x }");
   need(where.face === undefined, `polarization: a face is named in 2.0, { interface: 'A|B' } (1.x's { face: index }): ${ONE_X}`);

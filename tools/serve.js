@@ -22,9 +22,24 @@ export function findChrome() {
 // The repo (or another folder) on a free local port; resolves to the server. `pages` serves a
 // text at a path in place of a file ({ '/demos/x@1x.html': html }: another version of a page,
 // beside the files it imports).
+// Two switches from the environment, for every tool that serves (smoke, latency, shots):
+//   DIST=1       the pages run on the bundle in dist/ (npm run build): a request for a public entry,
+//                /src/index.js, kit.js, plot.js, worker.js or worker-thread.js, is redirected to dist/'s
+//                (a module's imports resolve against the URL it was redirected to), and a script's
+//                request for any other module of src/ is refused, 404 (a second copy of driftlet)
+//   DELAY_MS=50  each response waits that long first: a CDN's round trip, which localhost hides, so
+//                a page's chain of module imports (a waterfall) costs what it would over a network
+const DIST = process.env.DIST === '1', DELAY = +(process.env.DELAY_MS ?? 0);
+const ENTRIES = ['index.js', 'kit.js', 'plot.js', 'worker.js', 'worker-thread.js'];
 export function serve(dir = root, { pages = {} } = {}) {
   const server = createServer(async (req, res) => {
     const pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (DELAY > 0) await new Promise((ok) => setTimeout(ok, DELAY));
+    const inSrc = /^\/src\/(.+)$/.exec(pathname)?.[1];
+    if (DIST && inSrc !== undefined) {
+      if (ENTRIES.includes(inSrc)) return res.writeHead(302, { location: `/dist/${inSrc}`, 'access-control-allow-origin': '*' }).end();
+      if (['script', 'worker'].includes(req.headers['sec-fetch-dest'])) return res.writeHead(404).end();
+    }
     if (Object.hasOwn(pages, pathname)) return res.writeHead(200, { 'content-type': types[extname(pathname)] ?? 'text/plain' }).end(pages[pathname]);
     const path = join(dir, pathname);
     if (!path.startsWith(dir)) return res.writeHead(403).end();

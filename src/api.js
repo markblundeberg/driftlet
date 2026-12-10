@@ -371,6 +371,16 @@ function controlsOf(verb, opts, terminals, { waves = false, dead = [], lone = nu
 const results = new WeakSet();
 const isResult = (r) => results.has(r);
 export { isResult as isResultValue };
+// Every result carries BRAND as a non-enumerable key, which a spread or a clone drops; Symbol.for
+// makes it one symbol in every copy of driftlet a page loads (a bundle beside /src/, two bundles, two
+// versions). So a result with BRAND that isn't one of this copy's was made by another copy, which
+// keeps its own results: refused as that, naming the fix, not as a copy the user made.
+const BRAND = Symbol.for('driftlet.result');
+const brand = (r) => Object.defineProperty(r, BRAND, { value: true });
+/** @param {any} r */
+export const fromAnotherCopy = (r) => r !== null && typeof r === 'object' && Object.hasOwn(r, BRAND) && !results.has(r);
+/** @param {string} fn @param {any} r */
+export const anotherCopy = (fn, r) => `${fn}: this ${r.kind} result comes from another copy of driftlet loaded beside this one (a bundle beside /src/, two bundles, or two versions), which keeps its own results: load every entry (driftlet, driftlet/kit, driftlet/plot, driftlet/worker) from one place, all from …/src/ or all from …/dist/`;
 // Each result's device, its compiled model and the call that made it ({ verb, from: the state it
 // started from or null, controls: the call's V, I, R }), for the kit's check(r), which solves that
 // device again (the result knows its device: the API draft §4). Internal: not exported from index.js.
@@ -471,7 +481,7 @@ function envelope(kind, raw, meta, extra = {}) {
   Object.assign(r, extra);
   if (!raw.ok) Object.defineProperty(r, 'state', { get() { return failedRead(r, 'state'); }, enumerable: false });
   retiredReads(r);
-  results.add(r);
+  results.add(brand(r));
   return r;
 }
 
@@ -674,7 +684,7 @@ export function adoptResult(copy, armor, owner) {
   if (copy.ok && copy.interfaces) {
     for (const [name, face] of Object.entries(copy.interfaces)) face.rates.forEach((entry, k) => armFaceRate(entry, name, k));
   }
-  results.add(copy);
+  results.add(brand(copy));
   owners.set(copy, owner);
   return copy;
 }
@@ -735,6 +745,7 @@ export class CompiledDevice {
     const f = opts.from;
     need(f !== undefined && f !== null, `${verb}: from is ${f}: pass a state (r.state) or a result (r), or leave from out for a cold start (the definition's own)`);
     let state = f;
+    if (fromAnotherCopy(f)) throw new CallError(`${anotherCopy(verb, f)} (or pass its state, from: r.state)`);
     if (isResult(f)) {
       if (!f.ok) throw failedFrom(verb, f);
       state = f.state;
@@ -1022,6 +1033,7 @@ export class CompiledDevice {
   carry(state) {
     need(arguments.length === 1 && state !== undefined && state !== null, 'carry takes one state: dev.carry(r.state) (or a result r), a state of a device this one was made from by regrid or edit, or made with it from one');
     let s = state;
+    if (fromAnotherCopy(state)) throw new CallError(`${anotherCopy('carry', state)} (or pass its state, dev.carry(r.state))`);
     if (isResult(state)) {
       if (!state.ok) throw new ResultError(`carry: the result is a failed ${state.kind}, which has no state: ${state.reason}`);
       s = state.state;

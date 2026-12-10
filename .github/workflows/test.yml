@@ -45,6 +45,22 @@ jobs:
       # four pages at once (a window each), for ubuntu-latest's four vCPUs: most of smoke's wall time is settle sleeps
       - run: npm run smoke -- --jobs 4
 
+  # The bundle (dist/, npm run build) as a page loads it: its consumer test, the docs' and demos'
+  # tests on it (tools/dist-test.js), then the demos in headless Chrome on it (DIST=1: src/'s entries
+  # served from dist/).
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm run build
+      - run: npm run test:dist
+      - run: npm run smoke -- --jobs 4
+        env:
+          DIST: '1'
+
   stress:
     # Random devices (bench/families.js) against bench/stress.json, each result judged by check(r)
     # and test/consistency.js, in a persistent chunk-1 LPT pool of four processes. Node 24:
