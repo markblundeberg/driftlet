@@ -58,7 +58,7 @@ reference.
 | continuation | `branch.js` |
 | reading a state | `readout.js` (`solution()`), `probes.js` (`record.probes`), `unscale.js` |
 | across devices | `carry.js` (drive variants, `regrid`, `edit`, `carry`) |
-| the kit (driftlet/kit, driftlet/plot) | `kit.js`, `kit-error.js`, `check.js`, `describe.js`, `unit-warnings.js`, `dissipation.js`, `junction.js`, `level.js`, `polarization.js`, `particles.js`, `perovskite.js`, `traces.js`, `plot.js`, `live.js` |
+| the kit (driftlet/kit, driftlet/plot) | `kit.js`, `aqueous-data.js` (μ° of the aqueous ions, water and AgCl at T), `kit-error.js`, `check.js`, `describe.js`, `unit-warnings.js`, `dissipation.js`, `junction.js`, `level.js`, `polarization.js`, `particles.js`, `perovskite.js`, `traces.js`, `plot.js`, `live.js` |
 | measurement only | `ladders.js` (retry counters; nothing reads them to decide anything) |
 
 ## The numerical foundation

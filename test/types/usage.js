@@ -429,6 +429,9 @@ export function usage({ driftlet, kit, plot }) {
   arr(kit.level(rest, couple), 'level(r, half)');
   arr(kit.level(rest, AgAgCl, { standard: false }), 'level(r, AgAgCl)');
   num(SHE.offset, 'SHE.offset');
+  const warm = kit.agAgCl(310.15);
+  num(warm.offset, 'agAgCl(T).offset'); num(warm.fixed.AgCl, 'agAgCl(T).fixed.AgCl');
+  num(kit.waterMu0(310.15), 'waterMu0(T)');
   const pol = kit.polarization(rest, { interface: 'Pt|water' }, [0.3, 0.35], { surface: 'held' });
   keys(pol, { V: 1, current: 1, reactions: 1, bare: 0, theta: 0 }, 'polarization');
   arr(pol.current, 'polarization.current');

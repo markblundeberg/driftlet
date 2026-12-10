@@ -448,8 +448,13 @@ function carryBetween(model, old, state, shaped = old) {
   }
 }
 
-// Carry a node's ζ = η − zφ̂ − μ°/RT by keeping its composition and φ in volts, then using
-// the new material's μ°. Gates and rates keep their values; modelled stores are refused below.
+// Across a temperature change (an edit of T) a state means its composition and its potentials in volts,
+// not its unknowns, which are in thermal units (η = μ̄/RT, φ̂ = φ/V_T): copied as they are, a salt beside
+// its bath would come out at another concentration, and every frame after a temperature slider's edit
+// would be a diffusion from the bath. So each node keeps its ζ = η − zφ̂ − μ°/RT (its composition), φ and a
+// terminal's V keep their volts, and the level is rebuilt with the new material's μ° (which move with T
+// for the kit's aqueous data). Gates and rates keep their values; what a composition can't carry (a
+// statistics model's excess, a Maxwell–Stefan mixture) is refused below.
 function atTemperature(old, model, state, oldDrive, s) {
   const OL = old.layout, u = new Float64Array(OL.n), acc = new Float64Array(2), cannot = [];
   const sp = old.spec, next = model.spec, { grid } = sp;
@@ -464,8 +469,9 @@ function atTemperature(old, model, state, oldDrive, s) {
     const nx = nx0 + ((x - x0) / before.length) * after.length;
     return (mu0At(next, after, nextSpecies[i], nx) - mu0At(sp, before, i, x)) / model.RT;
   };
-  // At a Donnan tie, (ζ_L − ζ_R + (μ°_L − μ°_R)/RT)/z is the jump in thermal units.
-  // Add its change beyond rescaling the old volts to each region after the face.
+  // At a Donnan tie the tied ions share one level, so the jump in thermal units is
+  // (ζ_L − ζ_R + (μ°_L − μ°_R)/RT)/z and moves with T and μ°; kept in volts, the far side's levels would
+  // meet the near side's nowhere. Its change beyond the old volts goes to each region after the face.
   const zetaAt = (g, i) => {
     const st = OL.stores.find((q) => q.box === g && q.species === i && !q.isotherm && q.law === ideal);
     return st ? affine(st.inputs[0], state.u, state.uLo, oldDrive, acc) : NaN;
