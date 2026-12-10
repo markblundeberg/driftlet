@@ -3639,12 +3639,17 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
   // 4e-7 off)
   // (and again, at most twice, each sized from the run before: the h² law is rough where the error
   // isn't one mode's, and a c0 profile's cell from rest stayed at 6.7× after one)
+  // (a rerun whose cap alone takes more steps over the call than its step budget can't reach to: without a
+  // wall budget it is refused before it runs, on what it would take)
+  let unreached = null;
   for (let k = 0; k < 2; k++) {
     const again = second.ok && second.diagnostics.currentPromise;
     if (!(again && again.ratio > 3 && second.diagnostics.largestStep > 0) || stopped(second)) break;
-    runs.push(second);
     // (aimed at 1× its scale, not 2×: a c0 cell landed at 2.85× and 3.06× of a promised 3 aimed at 2)
     const maxStep = Math.min(options.maxStep ?? Infinity, 0.9 * Math.sqrt(1 / again.ratio) * second.diagnostics.largestStep);
+    const span = options.t1 - (options.t0 ?? state?.time ?? 0), steps = span / maxStep, allowed = options.maxAttempts ?? OPTIONS.maxAttempts;
+    if (!budget && steps > allowed) { unreached = { maxStep, steps, allowed, span }; break; }
+    runs.push(second);
     second = attempt(model, state, drive, { ...options, maxStep, minStep: Math.min(options.minStep ?? 0, maxStep) }, { cap: true, tighten, tolerance, budget, rerunOf });
   }
   const d = second.diagnostics;
@@ -3652,6 +3657,7 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
     why: `${promise.terminal}'s current's estimated error ${promise.error.toPrecision(3)} A/m² at t=${promise.time} was ${promise.ratio.toPrecision(3)}× its scale`,
     first: { accepted: first.diagnostics.accepted, rejected: first.diagnostics.rejected, factorizations: first.diagnostics.factorizations, currentPromise: promise },
     ...(runs.length > 1 && { capped: { accepted: runs[1].diagnostics.accepted, factorizations: runs[1].diagnostics.factorizations, currentPromise: runs[1].diagnostics.currentPromise } }),
+    ...(unreached && { unreached }),
   };
   for (const r of runs) { d.factorizations += r.diagnostics.factorizations; d.iterations += r.diagnostics.iterations; }
   if (!second.ok) return second;
@@ -3664,11 +3670,13 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
   // refused at 11.1× (error and scale both going as rtol); currentAtol 3e-6 A/m² held it at 1.46×:
   // 2.0/refusal-audit's C2)
   const stuck = runs.length > 1 && !(p.ratio < 0.7 * promise.ratio);
+  // (the rerun not run: what it would take, and what reaches the promise instead)
+  const unrun = unreached ? `; the next rerun, every step at most ${unreached.maxStep.toPrecision(3)} s (√(1/ratio) of the largest), would take at least ${unreached.steps.toPrecision(3)} steps over the call's ${unreached.span.toPrecision(3)} s, past numerics.maxAttempts (${unreached.allowed}), so it wasn't run${!stuck && !(p.carriedIn > 0.3) ? `: a numerics.currentAtol over ${(Math.abs(p.error) / 2).toPrecision(2)} A/m² holds it where a current that small is noise, a looser rtol, or a numerics.maxAttempts over ${Math.ceil(unreached.steps)} runs it` : ''}` : '';
   const carried = stuck ? `; the reruns didn't bring it down, so it is no error of this call's steps but what came in with the state, judged here against a smaller current's scale (${p.carriedIn.toPrecision(3)}× its scale at the call's start, before any jump there): a numerics.currentAtol of about ${(Math.abs(p.error) / 2).toPrecision(2)} A/m² holds it, or the calls before at a tighter rtol`
     : p.carriedIn > 0.3 ? `; ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${CARRIED_REMEDY}` : '';
   return {
     ok: false, diagnostics: d,
-    reason: `${p.terminal}'s current: its estimated error ${p.error.toPrecision(3)} A/m² at t=${p.time} is ${p.ratio.toPrecision(3)}× its scale (rtol·|I| + currentAtol + its resolution, ${p.scale.toPrecision(3)} A/m²), over the promised 3×, after ${runs.length > 1 ? `${runs.length} reruns, its steps capped to its e-fold time and then every step to √(1/ratio) of the largest` : 'a rerun with steps capped to its e-fold time'} (${promise.ratio.toPrecision(3)}× before${runs.length > 1 ? `, ${runs[1].diagnostics.currentPromise.ratio.toPrecision(3)}× capped` : ''})${carried}`,
+    reason: `${p.terminal}'s current: its estimated error ${p.error.toPrecision(3)} A/m² at t=${p.time} is ${p.ratio.toPrecision(3)}× its scale (rtol·|I| + currentAtol + its resolution, ${p.scale.toPrecision(3)} A/m²), over the promised 3×, after ${runs.length > 1 ? `${runs.length} reruns, its steps capped to its e-fold time and then every step to √(1/ratio) of the largest` : 'a rerun with steps capped to its e-fold time'} (${promise.ratio.toPrecision(3)}× before${runs.length > 1 ? `, ${runs[1].diagnostics.currentPromise.ratio.toPrecision(3)}× capped` : ''})${unrun}${carried}`,
   };
 }
 

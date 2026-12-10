@@ -1086,7 +1086,10 @@ the cap's test, 1 for a decay), the largest $`|I|`$ since that began, held throu
 zero's timing is promised within rtol of the passage's own time, no step size in it (each landing's scale is
 in the trace, `currentScale`). Where the estimate is over twice the promise's
 scale, the call runs again with steps capped to the current's e-fold time, and refuses by name if
-that doesn't bring it inside three times (advance.js's head). A terminal whose V is an unknown (a
+that doesn't bring it inside three times (advance.js's head); a further rerun with every step capped
+($`\sqrt{1/\mathrm{ratio}}`$ of the largest) whose cap alone would take more steps over the call than
+`numerics.maxAttempts` isn't run where no `budgetMs` is given: the refusal says what it would take,
+at once, rather than after the budget's steps. A terminal whose V is an unknown (a
 held current's) is held the same way on its V's carried error (`voltageError`) against
 $`(\mathrm{rtol} + \mathrm{atol})\,V_T`$, at the end and at each landing of a trace: that error is no
 decaying mode's (the axon's upstroke, $`V_m`$ growing on its own, went as rtol), so its rerun steps as at

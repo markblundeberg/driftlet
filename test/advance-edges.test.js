@@ -63,6 +63,21 @@ test('a breakpoint a hair before the end: the end\'s current is judged on the re
   } else assert.match(r.reason, new RegExp(`left's current: its estimated error .* at t=${String(edge).replace('.', '\\.')} is .*× its scale`));
 });
 
+// The same call under a step budget its last rerun can't fit: that rerun caps every step at 1.8e-15 s, at
+// least 26,413 steps over the call's 4.8e-11 s, so under numerics.maxAttempts 20,000 it is refused before it
+// runs, saying what it would take (after the first three runs' 3,582 steps, not after 20,000 more), and
+// where it fits, at the default 100,000, it runs and judges as ever (above).
+test('a rerun whose step cap alone needs more steps than maxAttempts is refused before it runs, saying what it would take', () => {
+  const m = compileModel(diode({ Va: -1 })), s = ran(solve(m, null, { V: { left: -1 } }), 'steady'), t1 = 1e-7 / 1024;
+  const coarse = ran(advance(m, { ...s.state, time: 0 }, { V: { left: -1.1 } }, { t1: 5e-11, step: 2e-12 }), 'the coarse first call');
+  const r = advance(m, coarse.state, { V: { left: -1.1 }, R: { left: 1e-12 } }, { t1, rtol: 1e-3, breakpoints: [up(t1, -1)], maxAttempts: 20000 });
+  assert.equal(r.ok, false);
+  const u = r.diagnostics.rerun?.unreached;
+  assert.ok(u && u.allowed === 20000 && u.steps > 20000 && Math.abs(u.steps * u.maxStep - u.span) <= 1e-12 * u.span, JSON.stringify(u));
+  assert.ok(r.diagnostics.accepted < 10000, `${r.diagnostics.accepted} steps in the last run`);
+  assert.match(r.reason, /the next rerun, every step at most \S+ s \(√\(1\/ratio\) of the largest\), would take at least \S+ steps over the call's \S+ s, past numerics\.maxAttempts \(20000\), so it wasn't run/);
+});
+
 // The same judgment at rtol 1e-3 and 1e-6 on a run with nothing carried in: the forward diode held at
 // 0.3 V, steps capped at 1e-9 s, a breakpoint 1 resolution or 1e-12 of t1 = 1e-8 s before it (a last step of
 // 1.7e-24 or 1e-20 s, its resolution 1.3e-6 A/m², 1000× a step's 1.4e-9). The breakpoint's reading is judged
