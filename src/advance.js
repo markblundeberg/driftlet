@@ -332,12 +332,14 @@
 //   unestimated (Kirchhoff's sum within 2e-13 of the current, the charge passed within the BDF2
 //   charge's own quadrature, the estimate within 3% of the true error: 2.0/conductor-reading). A terminal that stores nothing (a metal's
 //   contact, a port on a conductor) has λ = 0, its current its supplies' rates, and needs no
-//   factorization; where the device's only other terminal is a source, Kirchhoff gives that current
-//   with no state in it and the reading takes it, exactly (the Fe cell at a held current). Where λ
-//   still can't be found (a field floating between conductors' faces, whose continuity couples the
-//   device's two ends, beside a terminal that weighs: the probe refuses it) a two-terminal device's
-//   other current is minus the source's, by Kirchhoff, and any other is unestimated, by name
-//   (diagnostics.currentReading).
+//   factorization; where every terminal but one is a source (a held current, a source behind R),
+//   Kirchhoff gives that one's current, minus their sum, with no state in it beyond theirs, and the
+//   reading takes it, exactly, its error theirs, whether it stores anything or not (the Fe cell at a
+//   held current or at open circuit, its bath's current zero, where its Ramo weight would read the carried
+//   error's inconsistent part). Where λ still can't be found (a field floating between conductors'
+//   faces, whose continuity couples the device's two ends, beside a terminal that weighs: the probe
+//   refuses it) that current is still Kirchhoff's, its split NaN (advance.split-unread), and any other
+//   is unestimated, by name (diagnostics.currentReading).
 // - currentError: the linearized error carried step by step (state.carried, through every call that
 //   passes its state on, through a jump by its projection's own map, and through carry() and a drive
 //   switched at a call, mapped as the unknowns are: carry.js's rule 6). The numerical states solve
