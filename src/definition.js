@@ -65,17 +65,17 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // sealed end's V reads 0), as at a port of neutral species (portsOf: passes || V === 0)
 const deadV = (path, why) => `${path}.V: nothing passes this contact (${why}), so a voltage there drives nothing and its current is 0 at any V: ` +
   "a contact that conducts holds its species in equilibrium (the kit's ohmic({ V })); a gate is a plate, a capacitor { type: 'capacitive', C } with zeroCharge or a pinned φ law phi: { type: 'pinned' } with zeroCharge; a sealed end takes no V (or 0)";
-// A port's or a light source's name is carried in the solver's keys (pcap@NAME:g, light@NAME:g:
-// features.js), which names.js reads back into words; a name holding the keys' own punctuation or a
-// space read as another port and another node ('WE:1' at node 3 as 'WE' at node 1: the groundwork
-// review's finding 7), so such a name is refused, naming the character.
+// A port's or a light source's name is carried in the solver's keys (pcap@NAME:g, light@NAME:g: features.js),
+// which names.js reads back into words; a name holding the keys' own punctuation or a space would read as
+// another port and another node ('WE:1' at node 3 as 'WE' at node 1), so such a name is refused, naming the
+// character.
 const KEY_UNSAFE = /[\s:@,;()'"›|/]/;
 const keyName = (name, path, what) => {
   const bad = KEY_UNSAFE.exec(name)?.[0];
   need(bad === undefined, `${path}: ${what} ${JSON.stringify(name)} holds ${/\s/.test(bad ?? '') ? 'a space' : JSON.stringify(bad)}, which the solver's keys can't carry: use letters, digits and - _ . + (as ${JSON.stringify(name.replace(/[\s:@,;()'"›|/]+/g, '_'))})`);
 };
-// (a value as a refusal says it back: a profile by its size, anything long cut short; a 61-point table
-// came back whole: the docs-templates port's item 8)
+// (a value as a refusal says it back: a profile by its size, anything long cut short, so the refusal stays
+// readable)
 const shown = (v) => {
   if (typeof v === 'string') return JSON.stringify(v);
   if (typeof v === 'number') return String(v);
@@ -155,8 +155,8 @@ function saturatingOf(rdef, rp, reactants, others) {
 function fields(obj, path, slice, later = []) {
   for (const k of Object.keys(obj)) {
     if (obj[k] === undefined || slice.includes(k)) continue;
-    // (a field of another kind of face, side or contact than this one: 'slice' was the build's word, and
-    // "not taken here in 2.0" read as planned)
+    // (a field of another kind of face, side or contact than this one, said as such: "not taken here in 2.0"
+    // would read as planned)
     need(!later.includes(k), `${path}.${k}: not taken by this kind of face, side or contact (it takes ${slice.join(', ')})`);
     need(false, `${path}.${k}: not a field here (${slice.join(', ')})`);
   }
@@ -171,8 +171,8 @@ function interfacesByFace(def, regions, nf) {
   const out = Array.from({ length: nf }, (_, f) => ({ path: `interfaces[${f}]`, def: undefined }));
   const given = def.interfaces;
   if (given === undefined) {
-    // (none written: each face's messages name it by the key that would write it, 'A|B', where the
-    // regions' names key it alone; 'interfaces[0]' named a list the user never wrote, D2's finding 3)
+    // (none written: each face's messages name it by the key that would write it, 'A|B', where the regions'
+    // names key it alone, not by 'interfaces[0]', a list the user never wrote)
     const named = def.regions.every((reg) => typeof reg?.name === 'string' && reg.name.trim().length > 0 && !reg.name.includes('|'));
     const keys = named ? Array.from({ length: nf }, (_, f) => `${regions[f].name.trim()}|${regions[f + 1].name.trim()}`) : [];
     keys.forEach((k, f) => { if (keys.indexOf(k) === keys.lastIndexOf(k)) out[f].path = `interfaces[${shown(k)}]`; });
@@ -209,15 +209,15 @@ function interfacesByFace(def, regions, nf) {
   return out;
 }
 
-// A face's cross-section, read left to right (2.0/stage2/a0-face-design.md §1): k planes P_1 … P_k,
-// each with a name and its fixed charge (C/m²), and k + 1 gaps between the neighbours of edge_L,
-// P_1, …, P_k, edge_R, each with its dipole (V, φ's step across it, right minus left) and a
-// capacitance C (F/m²) or none: a gap with none is thin, φ stepping by its dipole alone. Without
-// planes the face is one unnamed plane, 'face', and dipole or step is its left gap's dipole.
-// → { planes: [{ name, charge }], gaps: [{ dipole, C }] }, C null for a thin gap.
-// Here, k = 1 with thin gaps and no charge on the plane: a pinned face, φ continuous but for the
-// gaps' summed dipole (k = 0, no plane, is a Donnan face: donnanFace). The rest is refused by name,
-// as planned: adding one is a case in this function and in features.js's face(), not a reshape.
+// A face's cross-section, read left to right: k planes P_1 … P_k, each with a name and its fixed charge
+// (C/m²), and k + 1 gaps between the neighbours of edge_L, P_1, …, P_k, edge_R, each with its dipole (V, φ's
+// step across it, right minus left) and a capacitance C (F/m²) or none: a gap with none is thin, φ stepping
+// by its dipole alone. Without planes the face is one unnamed plane, 'face', and dipole or step is its left
+// gap's dipole.
+// → { planes: [{ name, charge }], gaps: [{ dipole, C }] }, C null for a thin gap. Here, k = 1 with thin gaps
+// and no charge on the plane: a pinned face, φ continuous but for the gaps' summed dipole (k = 0, no plane,
+// is a Donnan face: donnanFace). The rest is refused by name, as planned: adding one is a case in this
+// function and in features.js's face(), not a reshape.
 const PLANNED = {
   multi: (k) => `a pinned face of ${k} planes is planned, not built yet: it takes one plane (a capacitor between the sides is capacitance: { C }, and an inner plane beside a diffuse layer inner)`,
   capacitive: 'a capacitive gap in a pinned face is planned, not built yet: its gaps are thin, a dipole each (a capacitor between the sides is capacitance: { C })',
@@ -305,15 +305,14 @@ function tieLinks(idef, path, matL, matR, species, speciesIndex, structure) {
   return links;
 }
 
-// A Donnan face (k = 0: a0-face-design §1, 1.x's phi: 'neutral'): no plane, no charge on it and no
-// displacement through it (D = 0), so φ̂ jumps freely across its one gap, each side's φ̂ set by that
-// side's own charge (Gauss, or at ε = 0 the edge node's neutrality), its links tying the edges'
-// levels: the macroscopic limit of a junction whose double layers are thinner than anything
-// resolved, the jump Donnan's potential. Spelt phi: 'neutral' or planes: [] (the general form); the
-// default between two strictly neutral (ε = 0) sides and beside a φ-free one (1.x's). An alignment
-// (dipole, step, a gap's dipole) is refused: the jump is free, so it would have no effect, as is a
-// plane or a sheet charge (a charged face is a capacitive one). → { structure: 'donnan', planes: [],
-// gaps: [{ dipole: null, C: null }] (its one gap's step free), dipole: null, links }.
+// A Donnan face (k = 0, 1.x's phi: 'neutral'): no plane, no charge on it and no displacement through it (D =
+// 0), so φ̂ jumps freely across its one gap, each side's φ̂ set by that side's own charge (Gauss, or at ε = 0
+// the edge node's neutrality), its links tying the edges' levels: the macroscopic limit of a junction whose
+// double layers are thinner than anything resolved, the jump Donnan's potential. Spelt phi: 'neutral' or
+// planes: [] (the general form); the default between two strictly neutral (ε = 0) sides and beside a φ-free
+// one (1.x's). An alignment (dipole, step, a gap's dipole) is refused: the jump is free, so it would have no
+// effect, as is a plane or a sheet charge (a charged face is a capacitive one). → { structure: 'donnan',
+// planes: [], gaps: [{ dipole: null, C: null }] (its one gap's step free), dipole: null, links }.
 function donnanFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
   const free = (k) => `${path}.${k}: a Donnan face (phi: 'neutral') has a free φ jump, set by each side's charge, so an alignment would have no effect: give none (or a pinned face, its dipole the jump)`;
   for (const k of ['dipole', 'step', 'gaps']) need(idef[k] === undefined, free(k));
@@ -335,7 +334,7 @@ function donnanFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
 // (beside an ε = 0 electrolyte, a φ of its own with the diffuse layer on it, diffuse: { epsr },
 // which it needs there and is refused beside a resolved one); the gap between them holds C, its
 // displacement toward the electrolyte C·(V_F − zeroCharge − φ_plane), the metal's surface charge
-// (design §1, k = 2: planes metal and edge, three gaps, the
+// (k = 2: planes metal and edge, three gaps, the
 // middle one C with dipole −zeroCharge, or +zeroCharge with the metal on the right). zeroCharge
 // is 1.x's number, V_F − φ_edge at zero charge, or an electrode potential against a named
 // reference (zeroChargeOf). With an inner plane on its electrolyte's side (inner: { side: { C,
@@ -368,10 +367,10 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   need(idef.planes === undefined && idef.gaps === undefined, `${path}: a conductor's face is spelt phi: 'neutral' or { type: 'capacitive', C } with zeroCharge`);
   need(idef.sheetCharge === undefined, `${path}.sheetCharge: a metal's face holds its own charge, its capacitance's C·(V − zeroCharge − φ); a fixed charge in front of it is a plane of its own, an inner plane's adsorbate (inner) or a thin layer's fixedCharge`);
   fields(idef, path, ['phi', 'zeroCharge', 'species', 'reactions', 'diffuse', 'inner', 'surface'], ['gates']);
-  // (and, beside a strictly neutral electrolyte, the diffuse layer a double layer asks for: one refusal, not two
-  // in turn, the docs-statistics port's item 2)
+  // (and, beside a strictly neutral electrolyte, the diffuse layer a double layer asks for: one refusal, not
+  // two in turn)
   const neutralSide = (matL.conductor ? matR : matL).epsr === 0;
-  // (the conductor's carrier a species of the other side too, a metal's e⁻ beside a semiconductor: the oracle's F2, below)
+  // (the conductor's carrier a species of the other side too, a metal's e⁻ beside a semiconductor: below)
   const metalMat = matL.conductor ? matL : matR, other = matL.conductor ? matR : matL, carrier = metalMat.conductor.species, cname = species[carrier].name, both = Boolean(other.present[carrier]);
   const contact = `a metal that passes its ${cname} into '${other.name}' (an ohmic or a Schottky contact) is a contact on that region's end instead: ohmic({ carriers, V }), or a pinned barrier, phi: { type: 'pinned', zeroCharge: φ_B }, with its carriers at their emission velocities`;
   need(idef.phi !== undefined, `${path}.phi: beside a conductor, choose its face's law: phi: 'neutral' (no double layer: no charge on the face, its reactions carrying the whole current) or a double layer, { type: 'capacitive', C } with zeroCharge${neutralSide ? ', and diffuse: { epsr } (78.3 for water): the electrolyte is strictly neutral (ε = 0), so the countercharge sits in a diffuse layer' : ''}${both ? `. Either blocks the ${cname} of '${metalMat.name}', which only a reaction takes across (say so: species: { '${cname}': 'blocked' }); ${contact}` : ''}`);
@@ -400,13 +399,12 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   }
   const inner = innerBy[side === 'left' ? 0 : 1];
   const C = uncharged ? null : positive(phi.C, `${path}.phi.C (F/m²)`);
-  // Nothing crosses a conductor's face but by a reaction. Where its carrier is a species of the other
-  // side too (a metal's e⁻ beside a semiconductor), the face blocks it, and that is written, not left to
-  // silence: species: { [carrier]: 'blocked' } (a gate, an insulator's capacitance). Left out, it is
-  // refused, naming the contact that passes it: Au | n-Si with a double layer and no link was ok at 0 A/m²
-  // at any V, where its writer meant an ohmic or a Schottky contact (1.x passed the e⁻ across: the
-  // n-Si's own 1.27e8 A/m² at 0.5 V), the oracle's F2. As an internal face's species in a reaction on
-  // both sides has no default, 'blocked' if it crosses by the reaction alone.
+  // Nothing crosses a conductor's face but by a reaction. Where its carrier is a species of the other side
+  // too (a metal's e⁻ beside a semiconductor), the face blocks it, and that is written, not left to silence:
+  // species: { [carrier]: 'blocked' } (a gate, an insulator's capacitance). Left out, it is refused, naming
+  // the contact that passes it: Au | n-Si with a double layer and no link would be ok at 0 A/m² at any V,
+  // where its writer means an ohmic or a Schottky contact (1.x passed the e⁻ across). As an internal face's
+  // species in a reaction on both sides has no default, 'blocked' if it crosses by the reaction alone.
   {
     const nothing = "nothing crosses a conductor's face but by a reaction";
     if (idef.species !== undefined) {
@@ -437,9 +435,9 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   const stern = uncharged ? { dipole: null, C: null } : { dipole: metal === 'left' ? -zeroCharge : zeroCharge, C }, onward = inner && { dipole: 0, C: inner.C };
   const gaps = [{ dipole: 0, C: null }, ...(metal === 'left' ? [stern, ...(onward ? [onward] : [])] : [...(onward ? [onward] : []), stern]), { dipole: 0, C: null }];
   const n = matL.present.length, links = Array.from({ length: n }, () => 'blocked');
-  // the electrode's surface (1.x's #37, a port's surface on a face): species on the metal's sites, one
-  // capacity Γ, a Langmuir lattice (surfaceOf), each a level of the face's own, its amount Γ·θ per
-  // area of the face (features.js conductorFace)
+  // the electrode's surface (a port's surface on a face): species on the metal's sites, one capacity Γ, a
+  // Langmuir lattice (surfaceOf), each a level of the face's own, its amount Γ·θ per area of the face
+  // (features.js conductorFace)
   const surface = surfaceOf(idef.surface, `${path}.surface`, speciesIndex);
   const onSurface = (name) => surface.findIndex((x) => x.name === name);
   // reactions across it, Butler–Volmer: each participant on its plane, the conductor's carrier on
@@ -509,9 +507,9 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'conductor', planes, gaps, dipole: NaN, links, reactions, diffuse, inner: innerBy, surface };
 }
 
-// An electrode's surface (a port's, or a conductor's face's; 1.x's P4): a map of its species to { mu0
-// (J/mol), capacity (mol of sites per m² of electrode, one for all: they share the sites), theta0
-// (the starting coverage, 1e-6 if not given) }, each neutral, a name of its own. [] where none is given.
+// An electrode's surface (a port's, or a conductor's face's): a map of its species to { mu0 (J/mol), capacity
+// (mol of sites per m² of electrode, one for all: they share the sites), theta0 (the starting coverage, 1e-6
+// if not given) }, each neutral, a name of its own. [] where none is given.
 function surfaceOf(sdef, sp, speciesIndex) {
   if (sdef === undefined) return [];
   need(isObject(sdef) && Object.keys(sdef).length > 0, `${sp} must map surface species to { mu0, capacity, theta0 }`);
@@ -543,8 +541,7 @@ function surfaceOf(sdef, sp, speciesIndex) {
 // number (probe.js shiftReferences): the spelling is gauge-free. Under a statistics model on a
 // couple's species its level is μ°_j + RT·(ln(c_j/c_ref,j) + ex_j), the excess at the named
 // composition (statistics.js excessAt: Debye–Hückel's ln γ needs the whole ionic strength, a lattice
-// its every occupant), so `at` then names each species of that model too (it read ideal before, the
-// stats review's finding 10).
+// its every occupant), so `at` then names each species of that model too.
 // With an adsorbate on an inner plane (layer.inner), the plane isn't at φ_bulk at zero charge: the
 // adsorbate's charge q_a = z_a·F·Γ_s·θ sits there with its countercharge in the diffuse layer, so
 // zeroCharge is that less x1 = φ_inner − φ_bulk, from the face's triple layer at σ_M = 0 in the named
@@ -558,9 +555,9 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, laye
   const E = finite(zc.E, `${path}.E (V, the potential of zero charge against vs)`), vp = `${path}.vs`;
   need(isObject(zc.vs), `${vp} must be { equation, at }: the reference couple and the solution it's in`);
   fields(zc.vs, vp, ['equation', 'nu', 'at', 'fixed', 'ion', 'offset']);
-  // (a kit electrode, { ion, offset } as a bath's reference reads it: AgAgCl, SHE, spread with its
-  // at; its equation and fixed, which it also carries, must give the same offset, electrodeDisagrees:
-  // an edited μ° or equation was dropped with no word, review-dec4a F1)
+  // (a kit electrode, { ion, offset } as a bath's reference reads it: AgAgCl, SHE, spread with its at; its
+  // equation and fixed, which it also carries, must give the same offset, electrodeDisagrees, or an edited μ°
+  // or equation would be dropped with no word)
   const electrode = zc.vs.ion !== undefined || zc.vs.offset !== undefined;
   const where = electrode ? `${vp}.ion` : zc.vs.equation === undefined ? `${vp}.nu` : `${vp}.equation`;
   if (electrode) need(typeof zc.vs.ion === 'string' && typeof zc.vs.offset === 'number' && Number.isFinite(zc.vs.offset), `${vp}: a kit electrode is { ion, offset } (AgAgCl, SHE: its ion's level offset V above its wire's electrons), with at its ion's concentration: vs: { ...AgAgCl, at: { 'Cl-': 1000 } }`);
@@ -572,11 +569,10 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, laye
   const { terms, fixedA } = electrode ? { terms: [], fixedA: 0 } : fixedOf(zc.vs, stoichiometry(zc.vs, vp), vp, where, RT, (name) => speciesIndex.has(name));
   need(isObject(zc.vs.at), electrode ? `${vp}.at must give the electrode's ion its concentration (mol/m³): at: { '${zc.vs.ion}': c }` : `${vp}.at must map each of the couple's dissolved species to its concentration (mol/m³)`);
   // One rule for at, in every case: any species of the solution beside the face, each at a positive
-  // concentration (so the bulk's own composition can be given whole); an unknown or absent name is
-  // refused, so a typo is caught. What each case reads from it is required below: the couple's
-  // species (or the electrode's ion), a statistics model's every species, and with an adsorbate the
-  // solution's every ion. (It refused a species the couple didn't name in one case and required the
-  // solution's ions in another, so the demos sliced their bulk down to the couple: the redox port.)
+  // concentration (so the bulk's own composition can be given whole, not sliced down to the couple); an
+  // unknown or absent name is refused, so a typo is caught. What each case reads from it is required below:
+  // the couple's species (or the electrode's ion), a statistics model's every species, and with an adsorbate
+  // the solution's every ion.
   for (const [name, c] of Object.entries(zc.vs.at)) {
     // (a kit electrode's ion: its own refusal below names what's wrong with it)
     if (electrode && name === zc.vs.ion) continue;
@@ -653,16 +649,15 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, laye
   return flat - planeAt((lo + hi) / 2).s1 * VT;
 }
 
-// A face side's inner plane (an IHP, a0-face-design §1), its specifically adsorbed species on it:
-// { C (F/m², its gap to the side's outer plane), adsorbates: { species: { mu0 (J/mol), sites
-// (mol/m²), g (Frumkin, > −4; 0 Langmuir), k (mol/(m²·s)), theta0 } } }, on a membrane's side or a
-// conductor's face's electrolyte side.
+// A face side's inner plane (an IHP), its specifically adsorbed species on it: { C (F/m², its gap to the
+// side's outer plane), adsorbates: { species: { mu0 (J/mol), sites (mol/m²), g (Frumkin, > −4; 0 Langmuir), k
+// (mol/(m²·s)), theta0 } } }, on a membrane's side or a conductor's face's electrolyte side.
 function innerPlane(d, at, mat, side, species, speciesIndex) {
   need(isObject(d), `${at} must be { C, adsorbates }`);
   fields(d, at, ['C', 'adsorbates']);
   const Ci = positive(d.C, `${at}.C (F/m², the gap from the inner plane to the outer)`);
-  // (with nothing on it a plane holds no charge, and its gap is a capacitor in series with the face's:
-  // the docs-device port's item 13 wrote one, and met only the shape of adsorbates)
+  // (with nothing on it a plane holds no charge, and its gap is only a capacitor in series with the face's:
+  // an inner plane needs its adsorbates)
   need(isObject(d.adsorbates) && Object.keys(d.adsorbates).length > 0, `${at}.adsorbates must map a species to { mu0, sites, g, k }: an inner plane is where a species adsorbs. With none it holds no charge, and its gap is a capacitor in series with the face's: fold it into the face's capacitance.C (1/C = 1/C_face + 1/${d.C === undefined ? 'C_inner' : d.C})`);
   need(Object.keys(d.adsorbates).length === 1, `${at}.adsorbates: several adsorbates sharing a plane's sites are planned, not built yet: give a plane one adsorbate`);
   const [[name, a]] = Object.entries(d.adsorbates), ap = `${at}.adsorbates.${name}`;
@@ -680,7 +675,7 @@ function innerPlane(d, at, mat, side, species, speciesIndex) {
 
 // A capacitive face between two regions (1.x's { phi: { type: 'capacitive', C } }), each of ε > 0
 // or strictly neutral (ε = 0) with a diffuse layer (diffuse: { epsr }) on that side's plane: a
-// membrane, or a Helmholtz layer between two phases. k = 2 (design §1): its planes are the two edge
+// membrane, or a Helmholtz layer between two phases. k = 2: its planes are the two edge
 // nodes (on a strictly neutral side, a plane of its own beside its edge node), the middle gap holds C
 // with the face's dipole (D = −C·(Δφ − dipole) toward +x, Δφ = φ_R − φ_L between the planes), the
 // outer gaps thin; each side's countercharge sits in its resolved diffuse layer, or in its diffuse
@@ -705,8 +700,8 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex,
   fields(idef, path, ['phi', 'dipole', 'step', 'species', 'gates', 'diffuse', 'inner', 'reactions', 'sheetCharge'], ['surface', 'zeroCharge', 'planes', 'gaps']);
   fields(idef.phi, `${path}.phi`, ['type', 'C']);
   const C = positive(idef.phi.C, `${path}.phi.C (F/m²)`);
-  // a diffuse layer on each strictly neutral (ε = 0) side: its countercharge, an isotherm on the
-  // face's plane on that side (a0-face-design §1–§2), of its own permittivity
+  // a diffuse layer on each strictly neutral (ε = 0) side: its countercharge, an isotherm on the face's plane
+  // on that side, of its own permittivity
   const neutral = [matL.epsr === 0, matR.epsr === 0];
   let diffuse = null;
   if (idef.diffuse !== undefined) {
@@ -767,9 +762,9 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex,
   }
   const used = new Set(links.flatMap((l) => (isObject(l) ? l.gates.map((g) => g.gate) : [])));
   gates.forEach((g, k) => need(used.has(k), `${path}.gates.${g.name}: no link names it`));
-  // an inner plane on either side (a0-face-design §1: k up to 4), its specifically adsorbed ions on
-  // it: inner: { left | right: { C (F/m², its gap to the side's outer plane), adsorbates: { species:
-  // { mu0 (J/mol), sites (mol/m²), g (Frumkin, > −4; 0 Langmuir), k (mol/(m²·s)), theta0 } } } }
+  // an inner plane on either side (k up to 4), its specifically adsorbed ions on it: inner: { left | right: {
+  // C (F/m², its gap to the side's outer plane), adsorbates: { species: { mu0 (J/mol), sites (mol/m²), g
+  // (Frumkin, > −4; 0 Langmuir), k (mol/(m²·s)), theta0 } } } }
   const inner = [null, null];
   if (idef.inner !== undefined) {
     need(isObject(idef.inner), `${path}.inner must be { left?, right? }`);
@@ -823,7 +818,7 @@ function faceParticipant(name, where, sides, species, speciesIndex) {
 }
 const isLabelled = (name, speciesIndex) => speciesIndex.has(name) || (LABEL.test(name) && speciesIndex.has(LABEL.exec(name)[1]));
 
-// Reactions at a face beside no conductor (1.x's, docs/device.md "Reactions"; #33, #34): at a pinned
+// Reactions at a face beside no conductor (1.x's, docs/device.md "Reactions"): at a pinned
 // face or a capacitive one (a membrane), each participant on its side (faceParticipant: labelled where
 // it's on both), or fixed (fixedOf: a solid, the solvent, ATP, at its μ). Kinetics: Butler–Volmer, k0
 // (mol/(m²·s)) and alpha, r = k0·Π_ν<0 (c/c_ref)^{|ν|(1−α)}·Π_ν>0 (c/c_ref)^{να}·(e^{αa} − e^{−(1−α)a}),
@@ -895,7 +890,7 @@ function nonConductorReactions(idef, path, f, matL, matR, regions, species, spec
 
 // A face's gates (1.x's, docs/device.md "Voltage-gated channels"): { name: { alpha, beta } }, each
 // rate one of NeuroML's three forms { type: 'exp' | 'sigmoid' | 'expLinear', rate (1/s), midpoint
-// (V), scale (V) }. Each gate is a fraction in [0, 1] reading the face's gap drop, −D/C (design §7).
+// (V), scale (V) }. Each gate is a fraction in [0, 1] reading the face's gap drop, −D/C.
 const RATE_TYPES = ['exp', 'sigmoid', 'expLinear'];
 function gatesOf(def, path) {
   if (def === undefined) return [];
@@ -945,14 +940,14 @@ export function stoichiometry(rdef, path) {
 }
 
 // A kit electrode { ion, offset } that also carries its couple { equation, fixed } (AgAgCl, SHE, or one
-// spread from them): one electrode written two ways. Its readers (a zero charge's vs, a bath's
-// reference, level()) take ion and offset, so an edit to equation or fixed that offset doesn't follow
-// ({ ...AgAgCl, fixed: … }, calomel's equation spread over AgAgCl) would be dropped with no word
-// (review-dec4a F1: 101 mV of reference). The offset follows from the couple alone: Σν·μ̄ = 0 with
-// μ̄_e = −F·V_wire, μ̄_ion = z·F·V_ion, its fixed participants at their μ, and the charge balance
-// ν_ion·z = ν_e give offset = V_ion − V_wire = −Σ_fixed ν_k·μ_k/(ν_e·F). Returns why the two
-// disagree (a clause; the caller puts its path before it), or null where they agree to 1e-9 V or no
-// couple is carried. z, the ion's charge, where the caller knows it (the charge balance is then checked).
+// spread from them): one electrode written two ways. Its readers (a zero charge's vs, a bath's reference,
+// level()) take ion and offset, so an edit to equation or fixed that offset doesn't follow ({ ...AgAgCl,
+// fixed: … }, calomel's equation spread over AgAgCl) would be dropped with no word, a reference off by ~0.1
+// V. The offset follows from the couple alone: Σν·μ̄ = 0 with μ̄_e = −F·V_wire, μ̄_ion = z·F·V_ion, its fixed
+// participants at their μ, and the charge balance ν_ion·z = ν_e give offset = V_ion − V_wire = −Σ_fixed
+// ν_k·μ_k/(ν_e·F). Returns why the two disagree (a clause; the caller puts its path before it), or null where
+// they agree to 1e-9 V or no couple is carried. z, the ion's charge, where the caller knows it (the charge
+// balance is then checked).
 export function electrodeDisagrees(e, z) {
   if (e.equation === undefined && e.fixed === undefined && e.nu === undefined) return null;
   const said = 'is a kit electrode read by its ion and offset, and its equation and fixed, which it also carries, must say the same electrode';
@@ -1148,8 +1143,8 @@ function statisticsOf(list, path, { present, cRef, epsr, species, speciesIndex, 
       add(idx, [KIND.redlichKister, 1, cMax, cRef[idx[0]], A.length, ...A]);
     } else {
       for (const i of idx) need(species[i].z !== 0, `${sp}.species: '${species[i].name}' is neutral; Debye–Hückel's activity coefficients are an ion's`);
-      // (one model a solution: its κ is over the model's ions, and a solution has one ionic strength;
-      // two models made two κ and the answer moved 6–10% on a digit of ε_r, review-dec4a F2)
+      // (one model a solution: its κ is over the model's ions, and a solution has one ionic strength; two
+      // models would make two κ, and the answer move by percents on a digit of ε_r)
       const k0 = list.findIndex((q) => isObject(q) && q.type === 'debye-huckel');
       need(k0 === k, `${sp}: '${name}' has Debye–Hückel statistics already (${path}[${k0}]): a solution has one ionic strength, so one model covers its ions in Debye–Hückel's κ (two would part it): list them in one model`);
       const er = sm.epsr === undefined ? epsr : positive(sm.epsr, `${sp}.epsr (the solvent's)`);
@@ -1204,13 +1199,13 @@ function driveOf(cdef, path) {
   };
 }
 
-// Internal ports (1.x's, Wave 2B; a0-face-design §6): an outside phase at the port's terminal
+// Internal ports (1.x's): an outside phase at the port's terminal
 // voltage, acting through a window [from, to] (m from its region's left end; the whole region by
 // default) of one region. Per volume, each node's share of the window is the overlap of its box with
 // it (so the window holds a·(to − from) of electrode, and (to − from) of exchange, on any grid; a
 // window of no width is refused, a capacitance or an exchange at a point being a face's). In it, any
 // of:
-// - species links (1.x's P1, P2): 'equilibrium' holds the species' level at each node inside the
+// - species links: 'equilibrium' holds the species' level at each node inside the
 //   window (its x in [from, to]) at the outside's, its supply the held boxes' completed balances
 //   (an edge between two nodes cuts that segment's link to the edge: features.js cutLink); a
 //   conductance { G } (S/m³; charged) or an exchange { k } (mol/(m³·s); neutral) passes
@@ -1224,25 +1219,25 @@ function driveOf(cdef, path) {
 //   contact holds the species (the two levels one cell apart: a current set by the grid);
 // - a capacitance { C (F/m²), zeroCharge (V − φ at zero charge, V) } per area of electrode (area,
 //   m²/m³), its plate on the port's side and the window's charge balance the opposite;
-// - gates (1.x's P6; with a capacitance): at each node, each gate a fraction with Hodgkin–Huxley
+// - gates (with a capacitance): at each node, each gate a fraction with Hodgkin–Huxley
 //   kinetics in the voltage across the capacitance there, V_m = φ − (V − zeroCharge); a
 //   conductance link names the gates that scale it (G·Π x^p);
 // - a bath { c, reference?, offset? }: the outside's composition, each linked species' level there
 //   μ° + RT·ln(c/c_ref) (ideal statistics; its region ungraded for it), against the outside's φ: the
 //   port's V with no reference or 'phi', else the port's V is the reading of the reference's electrode
-//   in the bath (a charged species of it, or a kit electrode { ion, offset }) less offset (D6; the
+//   in the bath (a charged species of it, or a kit electrode { ion, offset }) less offset (the
 //   public definition requires the reference, api-definition.js);
 // - reactions (Butler–Volmer, as at a conductor's face), their participants the region's species
 //   at the node, the port's outside phase (its terminal species at activity 1 and level
 //   z·(V + offset)), and the electrode's surface species;
-// - surface (1.x's P4; with reactions): species on the electrode's sites, Γ (capacity, mol/m² of
+// - surface (with reactions): species on the electrode's sites, Γ (capacity, mol/m² of
 //   electrode) shared, a Langmuir lattice: μ = μ° + RT·ln(θ/θ₀), θ₀ = 1 − Σθ; each a level per
 //   node storing Γ·θ per area of electrode. In a reaction's prefactor a surface species counts at
 //   its coverage, and the reaction holds m = max(Δ, 0) bare sites in its transition state (Δ the
 //   sites it fills going forward; m ≥ 1 with bare: true): forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ).
 //   A chemical step (no outside participant, a surface species taking part: Tafel's 2 Hads = H2)
 //   is Butler–Volmer with α = 0 (none given), k0·Π (reactants' c/c_ref or θ)^|ν|·θ₀^m·(1 − e^{−A}).
-// On a conductor (1.x's P7) a port is a wire: no window, its carrier's link alone, G per area (S/m²)
+// On a conductor a port is a wire: no window, its carrier's link alone, G per area (S/m²)
 // spread over the region's length. Each port is a terminal with its own drive, named by its name.
 function portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry, faces, RT) {
   const Acs = geometry.type !== 'planar' ? crossSection(geometry) : null, VT = RT / FARADAY;
@@ -1268,15 +1263,15 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     // is larger, is at the end: a window written in device x, k·P, meets a region start summed from
     // lengths some ulps of x apart)
     const slack = 1e-12 * Math.max(reg.length, Math.abs(grid.x[grid.regionEnd[r]]));
-    // (a message's window in device x, as the definition's window: [x0, x1] writes it; from and to are
-    // metres into the region, its internal spelling, which spoke 1.x's from/to: the docs-device port's item 4)
+    // (a message's window in device x, as the definition's window: [x0, x1] writes it; from and to are metres
+    // into the region, its internal spelling)
     const X = (v) => Number((grid.x[grid.regionStart[r]] + v).toPrecision(12));
     need(from0 >= -slack && to0 <= reg.length + slack, `${path}: the window [${X(from0)}, ${X(to0)}] must lie in '${reg.name}', [${X(0)}, ${X(reg.length)}] in device x`);
     const from = Math.max(from0, 0), to = Math.min(to0, reg.length);
     need(to > from, `${path}: the window [${X(from)}, ${X(to)}] has no width: a port holds a·(x1 − x0) of electrode and (x1 − x0) of exchange, and at a point that's a face's (a capacitive face or contact)`);
-    // each node's share of the window: its box's overlap with it (m per m² of cross-section; with a
-    // geometry its volume, ∫A dx over the overlap: by length, 1.x's sphere window held 1.5% too much);
-    // and the nodes inside it, x in [from, to], which a held level holds
+    // each node's share of the window: its box's overlap with it (m per m² of cross-section; with a geometry
+    // its volume, ∫A dx over the overlap, since by length a sphere's window would hold too much); and the
+    // nodes inside it, x in [from, to], which a held level holds
     const x0 = grid.x[grid.regionStart[r]], nodes = [], inside = [];
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
       const lo = g === grid.regionStart[r] ? grid.x[g] : (grid.x[g - 1] + grid.x[g]) / 2;
@@ -1340,10 +1335,10 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       need(!reg.grade?.[i]?.mu0 && !reg.grade?.[i]?.cRef, `${lpath}: '${reg.name}' grades '${species[i].name}'s mu0 or cRef, so a composition outside gives no one level across the window; give the link its level (an offset, or mu)`);
       return mat.mu0[i] + RT * Math.log(c / mat.cRef[i]); // μ̄ − zFφ outside, J/mol
     };
-    // the bath's reference (D6): none or 'phi', the port's V is the outside's φ (a salt bridge's
-    // idealisation); a charged species of the bath, its own electrode, or a kit electrode { ion,
-    // offset } (AgAgCl: Cl⁻ 1.13788 V above the wire), the port's V that electrode's reading less the
-    // bath's offset. shift = φ_outside − V, so each linked charged species sits at its level there.
+    // the bath's reference: none or 'phi', the port's V is the outside's φ (a salt bridge's idealisation); a
+    // charged species of the bath, its own electrode, or a kit electrode { ion, offset } (AgAgCl: Cl⁻ 1.13788
+    // V above the wire), the port's V that electrode's reading less the bath's offset. shift = φ_outside − V,
+    // so each linked charged species sits at its level there.
     let shift = 0;
     if (bath && pdef.bath.reference !== undefined && pdef.bath.reference !== 'phi') {
       const rp = `${path}.bath.reference`, raw = pdef.bath.reference;
@@ -1394,10 +1389,9 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
         });
       }
       if (link.type === 'equilibrium') {
-        // the nodes it holds: inside the window. One that reaches a device end node whose contact
-        // holds the species is refused: the contact's level and the port's would meet one cell
-        // apart, the whole drop on that cell, so the current between them would be the mesh's (∝ 1/h,
-        // with no limit as h → 0: the review's well, I·h constant over h 4 … 0.5 µm)
+        // the nodes it holds: inside the window. One that reaches a device end node whose contact holds the
+        // species is refused: the contact's level and the port's would meet one cell apart, the whole drop on
+        // that cell, so the current between them would be the mesh's (∝ 1/h, with no limit as h → 0)
         const end = inside.find((g) => (g === 0 && contacts.left.links[i].type === 'equilibrium') || (g === grid.nNodes - 1 && contacts.right.links[i].type === 'equilibrium'));
         if (end !== undefined) {
           const side = end === 0 ? 'left' : 'right';
@@ -1458,7 +1452,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       // prefactor at the coverages)
       // (or Marcus–Hush–Chidsey, as at a face: one electron from the electrode, so never a chemical step)
       const mhc = mhcOf(rdef, rp, RT, species, nu.filter((t) => t.at === 'outside'), nu.filter((t) => t.at === 'node'));
-      // (its equation kept, as a face's: polarization named a port's 'reaction 0', the docs-device port's item 6)
+      // (its equation kept, as a face's, so polarization names a port's reaction by it, not as 'reaction 0')
       return { k0, alpha: mhc ? null : alpha, mhc, nu, bare: surface.length ? Math.max(delta, rdef.bare ? 1 : 0) : 0, delta, chemical, fixedA, fixed, equation: rdef.equation ?? null };
     });
     surface.forEach((s, q) => need(reactions.some((rx) => rx.nu.some((t) => t.at === 'surface' && t.s === q)), `${path}.surface.${s.name}: no reaction of the port makes or uses it`));
@@ -1488,15 +1482,12 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
   let next = species.length;
   for (const p of ports) for (const sf of p.surface) sf.index = next++;
   for (const fc of faces) for (const sf of fc.surface ?? []) sf.index = next++;
-  // A level is held at one value: the nodes one equilibrium link ties (across pinned and
-  // capacitive faces) hold one level, so two holds on them (two ports', or a port's and a
-  // contact's) are refused, whichever holds it. A port holding a node of such a tie holds every
-  // node it ties (its level there is the same, by the link), and the link between two nodes it
-  // holds is idle: whatever crosses it stays in the port's held boxes, whose completed balances
-  // sum to the port's supply either way. (1.x held a region's last node at the next region's
-  // first instead, a workaround for its block solver. Held at one end, the face's tie stays a
-  // multiplier on a held level, whose jump the step's projection refuses: measured, Newton
-  // exceeded at the window's φ̂ on a voltage step, ports-rest/x/face2.mjs.)
+  // A level is held at one value: the nodes one equilibrium link ties (across pinned and capacitive faces)
+  // hold one level, so two holds on them (two ports', or a port's and a contact's) are refused, whichever
+  // holds it. A port holding a node of such a tie holds every node it ties (its level there is the same, by
+  // the link), and the link between two nodes it holds is idle: whatever crosses it stays in the port's held
+  // boxes, whose completed balances sum to the port's supply either way. (Held at one end alone, the face's
+  // tie would stay a multiplier on a held level, whose jump a voltage step's projection refuses.)
   species.forEach((sp, i) => {
     const up = Int32Array.from({ length: grid.nNodes }, (_, g) => g);
     const root = (g) => { while (up[g] !== g) g = up[g]; return g; };
@@ -1527,14 +1518,14 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
 // A material that says what temperature its data are for (T: semiconductor() stamps it) is
 // refused in a device at another: its n_i, gap, mobilities (or μ°, ε and D) are that T's, and
 // read at the device's they are silently wrong there (350 K silicon from 300 K data: n_i² 2.67×
-// low). 1.x warned; 2.0 refuses, naming both temperatures and the fix. The data's own temperature
+// low), so it is refused, naming both temperatures and the fix. The data's own temperature
 // laws are applied where the data are made, semiconductor(name, { T }), not here: compile sees
 // numbers, not where they came from. (A tolerance of 0.01 K, 1.x's.)
 function dataTemperature(mat, name, path, T, defaulted) {
   if (mat.T === undefined || Math.abs(mat.T - T) <= 0.01) return;
-  // (the data's own name, where the piece that made them stamps it (data: semiconductor()'s 'Si'), not
-  // the definition's key: materials.silicon from semiconductor('Si') suggested semiconductor('silicon',
-  // …), which throws, the groundwork review's finding 8)
+  // (the data's own name, where the piece that made them stamps it (data: semiconductor()'s 'Si'), not the
+  // definition's key: materials.silicon from semiconductor('Si') would suggest semiconductor('silicon', …),
+  // which throws)
   const call = mat.data?.semiconductor === undefined ? null
     : `semiconductor('${mat.data.semiconductor}', { T: ${T}${name === mat.data.semiconductor ? '' : `, material: '${name}'`} })`;
   need(false, `${path}: its data are for ${mat.T} K and the device is at ${T} K${defaulted ? ' (the default, as the definition gives no T)' : ''}: ` +
@@ -1554,9 +1545,9 @@ function dataTemperature(mat, name, path, T, defaulted) {
 const CONTACT_LINKS = ['equilibrium', 'blocked', 'conductance', 'exchange', 'velocity'];
 const CONTACT_LINK_FIELDS = { equilibrium: ['type', 'offset', 'mu'], blocked: ['type'], conductance: ['type', 'G', 'offset'], exchange: ['type', 'k', 'mu'], velocity: ['type', 'v', 'offset', 'mu'] };
 function rateLink(link, lpath, sname, z, isTerminal, mat, i) {
-  // (a conductor's carrier has no density to pass at a rate, its excess zero in the bulk: v·c·(…)
-  // passed nothing at any v in 1.x until it was refused; and a conductance at its contact is a
-  // series resistance R = 1/G behind the terminal's V, exactly, a metal carrying one carrier)
+  // (a conductor's carrier has no density to pass at a rate, its excess zero in the bulk: v·c·(…) passes
+  // nothing at any v; and a conductance at its contact is a series resistance R = 1/G behind the terminal's
+  // V, exactly, a metal carrying one carrier)
   need(mat.conductor?.species !== i, `${lpath}: '${mat.name}' is a conductor, whose carrier passes its contact in equilibrium: a contact resistance is a series resistance behind the terminal's V, R = 1/G (Ω·m²), the drive's R`);
   need(!mat.conductor, `${lpath}: a rate link for '${sname}' at an insertion host's end is planned; hold it in equilibrium or block it`);
   need(!mat.ms, `${lpath}: a rate link at a contact of '${mat.name}', under Maxwell–Stefan, is planned (its contact holds every species in equilibrium, or blocks it)`);
@@ -1582,11 +1573,10 @@ function rateLink(link, lpath, sname, z, isTerminal, mat, i) {
  * Validate a 1.x definition against the slice and normalise it.
  * @param {object} def a plain 1.x device definition
  */
-// No charge anywhere in the definition (normalize's φ-free device, above its faces): every species
-// neutral, no region's fixed charge, no face writing more than its links and reactions and a Donnan
-// law (phi: 'uncharged', 'neutral' here, or planes: [], which hold no charge: written out, a film of one neutral species
-// across a Donnan face was refused, "φ floats … a Donnan face ties no φ across it", the public oracle's
-// F7 residue), no contact a φ law but 'neutral' (2.0's 'uncharged') or none, no port a capacitance.
+// No charge anywhere in the definition (normalize's φ-free device, above its faces): every species neutral,
+// no region's fixed charge, no face writing more than its links and reactions and a Donnan law (phi:
+// 'uncharged', 'neutral' here, or planes: [], which hold no charge), no contact a φ law but 'neutral' (2.0's
+// 'uncharged') or none, no port a capacitance.
 function uncharged(def, species, materials) {
   if (!species.every((sp) => sp.z === 0) || materials.some((m) => m.conductor)) return false;
   if (def.regions.some((reg) => reg.fixedCharge !== undefined && reg.fixedCharge !== 0)) return false;
@@ -1669,9 +1659,9 @@ export function normalize(def) {
     fields(mat, path, ['epsr', 'species', 'T', 'mu0T', 'data', 'statistics', 'maxwellStefan'], ['conductor']);
     // (where its data came from, as the piece that made them says: { semiconductor: 'Si' })
     need(mat.data === undefined || (isObject(mat.data) && Object.values(mat.data).every((v) => typeof v === 'string')), `${path}.data: where the material's data came from, { semiconductor: 'Si' } as semiconductor() writes it`);
-    // (the temperatures its data and its μ° are for: a material's T is refused at another device
-    // T, dataTemperature below; mu0T is validated and not compared, as μ° at another T is a
-    // model's choice that 1.x only warned about where a reaction read it)
+    // (the temperatures its data and its μ° are for: a material's T is refused at another device T,
+    // dataTemperature below; mu0T is validated and not compared, as μ° at another T is a model's choice,
+    // warned only where a reaction reads it: mu0Warnings)
     if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
     dataTemperature(mat, name, path, T, def.T === undefined);
     if (mat.mu0T !== undefined) positive(mat.mu0T, `${path}.mu0T (the temperature its μ° are for, K)`);
@@ -1834,13 +1824,13 @@ export function normalize(def) {
   need(grid.area.every((a, g) => a > 0 || g === 0 || g === grid.nNodes - 1) && (geometry.type !== 'profile' || geometry.values.every((a, k) => a > 0 || !inside(geometry.x[k]))),
     'geometry: the cross-section vanishes inside the device; only an end may have A = 0');
 
-  // A device that holds no charge anywhere (its species all neutral, no fixed charge, nothing that
-  // writes a φ law but 'uncharged'/none at a contact or face) has no φ to solve for, whatever its ε:
-  // Laplace's equation with zero field at both ends sets φ only to a constant nothing reads. Every
-  // material is then φ-free, as a strictly neutral one of neutral species is (ε taken as 0: the ε = 0
-  // twin, to the bit), and the result's φ is NaN. (Before, the oracle's F7: Fick's law through a film
-  // at ε_r 10 was refused, "the electrostatic potential floats", true and beside the point.) A device
-  // that writes a φ law (a pinned contact, a face's dipole, a port's capacitance) keeps its φ.
+  // A device that holds no charge anywhere (its species all neutral, no fixed charge, nothing that writes a φ
+  // law but 'uncharged'/none at a contact or face) has no φ to solve for, whatever its ε: Laplace's equation
+  // with zero field at both ends sets φ only to a constant nothing reads. Every material is then φ-free, as a
+  // strictly neutral one of neutral species is (ε taken as 0: the ε = 0 twin, to the bit), and the result's φ
+  // is NaN, rather than Fick's law through a film at ε_r 10 being refused as "the electrostatic potential
+  // floats", true and beside the point. A device that writes a φ law (a pinned contact, a face's dipole, a
+  // port's capacitance) keeps its φ.
   if (uncharged(def, species, materials)) {
     materials.forEach((mat, m) => { if (!mat.conductor && !mat.phiFree) materials[m] = { ...mat, epsr: 0, phiFree: true, ...(mat.epsr > 0 && { decoupled: mat.epsr }) }; });
     regions.forEach((reg) => { reg.gradeEpsr = null; });
@@ -2024,20 +2014,18 @@ export function normalize(def) {
       // (beside ε > 0, every charged species there held: checked once reactions are known, bulkContacts below)
       if (mat.epsr > 0) bulkEnds.push({ side, path, reg, mat, links });
     }
-    // (a pinned contact passes its displacement current: behind a resistance it charges through it, as
-    // 1.26's gate behind R, and at a held current its plate's charge, the contact's Gauss readback,
-    // is a conserved amount, which steady.js's laws sum)
-    // (and a voltage written on a contact nothing passes drives nothing: its current is 0 at any V, the
-    // facade review's F2, a diode "solved" at 0.5 V passing 0 where its ohmic contact passes 2198 A/m²;
-    // a gate is a plate, which passes its displacement)
+    // (a pinned contact passes its displacement current: behind a resistance it charges through it, as a gate
+    // behind R does, and at a held current its plate's charge, the contact's Gauss readback, is a conserved
+    // amount, which steady.js's laws sum)
+    // (and a voltage written on a contact nothing passes drives nothing: its current is 0 at any V, so the
+    // device would "solve" at a V it never feels; a gate is a plate, which passes its displacement)
     const passes = links.some((l, i) => l.type !== 'blocked' && species[i].z !== 0) || phi.type === 'capacitive' || phi.type === 'pinned';
     need(drive === 'V' || passes, `${path}: driven by ${drive === 'I' ? 'a current' : 'a series resistance'}, but nothing passes it (no connected species, no capacitive plate)`);
     need(passes || V === 0, deadV(path, connected ? 'it holds only neutral species' : 'no connected species, no capacitive or pinned plate'));
     contacts[side] = { side, drive, V, I, R, terminal, links, phi, passes };
   }
-  // An end of no cross-section (a sphere's centre, a cylinder's axis) is a point that nothing passes:
-  // a level or φ held there passed what the end box made of it (1.x: 1.08 mol/s into a sphere's centre
-  // on 4 cells, 0.016 on 256, converged and unwarned)
+  // An end of no cross-section (a sphere's centre, a cylinder's axis) is a point that nothing passes: a level
+  // or φ held there would pass whatever the end box made of it, a mesh artefact
   for (const side of ['left', 'right']) {
     if (grid.area[side === 'left' ? 0 : grid.nNodes - 1] > 0) continue;
     const c = contacts[side], held = c.links.findIndex((l) => l.type !== 'blocked');
@@ -2045,9 +2033,9 @@ export function normalize(def) {
     need(!what, `contacts.${side}: the cross-section is zero at this end (a sphere's centre or a cylinder's axis), a point that nothing passes, yet the contact ${what}, ` +
       "which passes only what the mesh makes of it. Leave it connecting nothing (the centre is then closed), or put the electrode at a radius: geometry's r0 > 0");
   }
-  // A flow into a contact that blocks a species it carries: in 1D the liquid has nowhere to go, and
-  // the solute piles up at the wall (148× the inlet's at Pe 5, unwarned) or Newton stalls (Pe 40,
-  // unnamed): the 2C review's finding 7. Its outlet must pass every mobile species the flow carries.
+  // A flow into a contact that blocks a species it carries: in 1D the liquid has nowhere to go, and the
+  // solute piles up at the wall (many times the inlet's) or Newton stalls. Its outlet must pass every mobile
+  // species the flow carries.
   for (const [side, r] of [['left', 0], ['right', regions.length - 1]]) {
     const reg = regions[r], v = reg.velocity ?? 0;
     if (!(side === 'right' ? v > 0 : v < 0)) continue;
@@ -2055,12 +2043,11 @@ export function normalize(def) {
     need(!blocked.length, `regions[${r}].velocity: the flow carries ${blocked.map((i) => `'${species[i].name}'`).join(', ')} into the ${side} contact, which blocks ${blocked.length > 1 ? 'them' : 'it'}: in 1D the liquid has nowhere to go, and what it carries piles up at the wall. Hold ${blocked.length > 1 ? 'them' : 'it'} there (an outlet), or end the flow at a face`);
   }
   const ports = portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry, faces, RT);
-  // One terminal that passes anything, every other sealed (no connected charged species, no plate):
-  // by charge conservation its current is 0 at any drive, at DC and in time, and its V moves every
-  // level together, a gauge. A diode with left: ohmic({ V: 0.5 }) and its right end sealed solved at
-  // equilibrium, 0.5 V passing 0, silent (the facade review's F2, "or the contact left out"). So its
-  // V is 0 (the gauge's own) and it takes no I or R. (A plate is a terminal that passes: two plates,
-  // or a plate and a contact, couple.)
+  // One terminal that passes anything, every other sealed (no connected charged species, no plate): by charge
+  // conservation its current is 0 at any drive, at DC and in time, and its V moves every level together, a
+  // gauge (a diode with its right end sealed would "solve" at 0.5 V, passing 0). So its V is 0 (the gauge's
+  // own) and it takes no I or R. (A plate is a terminal that passes: two plates, or a plate and a contact,
+  // couple.)
   const passing = [...['left', 'right'].map((side) => ({ t: contacts[side], path: `contacts.${side}`, name: side })), ...ports.map((p, k) => ({ t: p, path: `ports[${k}]`, name: p.name }))].filter((x) => x.t.passes);
   if (passing.length === 1) {
     const { t, path } = passing[0], drive = t.drive === 'I' ? 'a current (I)' : t.drive === 'R' ? 'a series resistance (R)' : 'a voltage (V)';
@@ -2118,9 +2105,9 @@ export function normalize(def) {
       if (law === 'srh') {
         fields(v, mp, ['tauN', 'tauP', 'n1']);
         const tauN = positive(v.tauN, `${mp}.tauN`), tauP = positive(v.tauP, `${mp}.tauP`);
-        // (n₁ given, or null for n_i; n_i and p₁ = n_i²/n₁ are each node's, features.js srhLevels: a
-        // graded region's μ° and c_ref move them, and the material's read there was 65% off a
-        // near-intrinsic slab's decay with e⁻'s μ° graded 4RT up)
+        // (n₁ given, or null for n_i; n_i and p₁ = n_i²/n₁ are each node's, features.js srhLevels: a graded
+        // region's μ° and c_ref move them, and the material's read there would be far off a near-intrinsic
+        // slab's)
         params[m] = { tauN, tauP, n1: v.n1 === undefined ? null : positive(v.n1, `${mp}.n1`) };
       } else {
         fields(v, mp, ['Cn', 'Cp']);
@@ -2141,15 +2128,14 @@ export function normalize(def) {
   return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light, warnings };
 }
 
-// A strictly neutral region (ε = 0, not a conductor) whose every charged species has a c0: a cold
-// advance starts at the c0 written, node by node (start.js, its seeds), and nothing there can carry
-// its charge, so Σ z·c0 + ρ_fixed/F must vanish at every node, to 1e-9 of Σ|z·c0| + |ρ_fixed/F| (1.x's
-// start check). → null, or the first node off it, in words: the facade's cold advance refuses it (the
-// docs-device port's item 3: it failed on a current's error, its reason about something else). Not
-// compile: a cold solve keeps only sealed totals, and a c0 written as its seed (a p slab's h⁺ at N_A
-// beside a trace of e⁻, 1e-4 off) answers right, so eight suite tests held such a seed. A region where
-// a charged species has no c0 is left alone (it follows neutrality from its contact's level), as is
-// a port's window that holds a plate or an electrode (charge balanced by what it holds, 1.x's).
+// A strictly neutral region (ε = 0, not a conductor) whose every charged species has a c0: a cold advance
+// starts at the c0 written, node by node (start.js, its seeds), and nothing there can carry its charge, so Σ
+// z·c0 + ρ_fixed/F must vanish at every node, to 1e-9 of Σ|z·c0| + |ρ_fixed/F| (1.x's start check). → null,
+// or the first node off it, in words: the facade's cold advance refuses it (otherwise it fails later on a
+// current's error, its reason about something else). Not compile: a cold solve keeps only sealed totals, and
+// a c0 written as its seed (a p slab's h⁺ at N_A beside a trace of e⁻, 1e-4 off) answers right. A region
+// where a charged species has no c0 is left alone (it follows neutrality from its contact's level), as is a
+// port's window that holds a plate or an electrode (charge balanced by what it holds, 1.x's).
 export function c0OffNeutral(spec) {
   const { regions, materials, species, grid, ports = [] } = spec;
   for (const [r, reg] of regions.entries()) {
@@ -2181,19 +2167,16 @@ function endChargeSigns(species, mat, reg, x) {
   return signs;
 }
 
-// A 'bulk' contact beside ε > 0: the end box's neutrality stands in for its Gauss law, and the field at
-// the end lands as charge on the contact, booked at the terminal's V while the dielectric sees φ at the
-// end. That is an exact, passive plate (an auto-aligned pinned one) only while neutrality ties φ there
-// to V: every charged species whose amount there can change held in equilibrium (each level V plus
-// its offset, so neutrality is a function of V − φ alone). One blocked or passed at a rate lets φ at
-// the end float with it, and the contact does work it doesn't book: Ag | AgNO₃ 20 nm | Ag with NO₃⁻
-// blocked answered Re Y < 0 from 1e8 to 1e11 rad/s (−7.4% of |Y| at 1e9), its 3-port Y unsymmetric
-// by 3.9e-4, the store 2 directions non-convex, all unwarned; a 1e10 cm⁻³ silicon base whose minority
-// passed by a velocity, Re Y < 0 at 1e10 rad/s; acceptor traps at N_t = N_D under ohmic contacts, the
-// store non-convex (the equilibrium claim's Break 1; 2.0/stage4/equilibrium). A species that can't
-// change there (immobile, D 0, and made or used by no reaction or light in that material, nor by a
-// port over the end node) is fixed charge in all but name, and doesn't count. (At ε = 0 every box is
-// neutral and there is no field to land: unchanged)
+// A 'bulk' contact beside ε > 0: the end box's neutrality stands in for its Gauss law, and the field at the
+// end lands as charge on the contact, booked at the terminal's V while the dielectric sees φ at the end. That
+// is an exact, passive plate (an auto-aligned pinned one) only while neutrality ties φ there to V: every
+// charged species whose amount there can change held in equilibrium (each level V plus its offset, so
+// neutrality is a function of V − φ alone). One blocked or passed at a rate lets φ at the end float with it,
+// and the contact does work it doesn't book: an admittance with Re Y < 0, an unsymmetric multi-port Y, a
+// non-convex store (Ag | AgNO₃ | Ag with NO₃⁻ blocked; a lightly doped base whose minority passes by a
+// velocity; acceptor traps under ohmic contacts). A species that can't change there (immobile, D 0, and made
+// or used by no reaction or light in that material, nor by a port over the end node) is fixed charge in all
+// but name, and doesn't count. (At ε = 0 every box is neutral and there is no field to land: unchanged)
 function bulkContacts(ends, { species, reactions, light, ports, grid }) {
   for (const { side, path, reg, mat, links } of ends) {
     const k = reg.material, g = side === 'left' ? 0 : grid.nNodes - 1;
@@ -2375,14 +2358,13 @@ function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths
   return out;
 }
 
-// An insertion host's OCV table whose μ at half full sits far below its mu0 (definition.host-mu0): μ°
-// shapes nothing in a table (ocv.js), it is the reference a reaction reads the species' activity e^ζ
-// against, so with ζ(½) = (μ(½) − μ°)/RT ≪ 0 every activity on the curve is tiny, and a reaction making
-// the species has an exchange rate e^{α·ζ(½)} of the one it would have with mu0 on the curve (measured on
-// a 4 V ideal table: ln i₀ falls 0.50 per RT at α = ½, 0.30 at α = 0.3; with mu0 below the curve it
-// rises instead, a fast reaction, not warned). docs/templates.md's battery particle with mu0 left at 0, 4 V above
-// its curve (ζ(½) = −155.7, an exchange rate e^−78 of k0's), refused its first advance in solver words,
-// "Newton stalled at the voltage of contact 'right' … ramp the drive" (front-docs' finding 2). Said
+// An insertion host's OCV table whose μ at half full sits far below its mu0 (definition.host-mu0): μ° shapes
+// nothing in a table (ocv.js), it is the reference a reaction reads the species' activity e^ζ against, so
+// with ζ(½) = (μ(½) − μ°)/RT ≪ 0 every activity on the curve is tiny, and a reaction making the species has
+// an exchange rate e^{α·ζ(½)} of the one it would have with mu0 on the curve (on a 4 V ideal table ln i₀
+// falls 0.50 per RT at α = ½, 0.30 at α = 0.3; with mu0 below the curve it rises instead, a fast reaction,
+// not warned). docs/templates.md's battery particle with mu0 left at 0, 4 V above its curve (ζ(½) = −155.7,
+// an exchange rate e^−78 of k0's), would otherwise meet its first advance's refusal in solver words. Said
 // from ζ(½) ≤ −20 (0.51 V at 298 K: an exchange rate under e^−10 at α = ½), where a region holds it.
 function hostWarnings({ RT, materials, regions, species }) {
   const out = [];
@@ -2404,7 +2386,7 @@ function hostWarnings({ RT, materials, regions, species }) {
   return out;
 }
 
-// Light: a declared external source (Wave 2C), generating its species where it's absorbed in one
+// Light: a declared external source, generating its species where it's absorbed in one
 // material, at a rate the light sets alone (r ≠ 0 at A = 0: a 'driven' channel, its work the light's,
 // named). Each entry { name, material, makes, from, to, toward } and either Beer–Lambert's { flux,
 // alpha }, a photon flux Φ (mol/(m²·s)) entering at from heading toward +x (or at to heading −x,
@@ -2491,8 +2473,8 @@ function lightOf(def, species, speciesIndex, materials, materialIndex, grid, geo
 // own, refused beside this) is its Đ with the mixture's matrix (its one neutral species that takes
 // the most room, where there is one: a liquid's solvent), else with the species it moves against
 // least, for what reads a mobility (a drawn face's dilute limit, draw.js). The solvent's frame
-// (frame: 'solvent', solvent: name), in which a named species stood still, is refused by name: in a
-// transient it relaxed a closed cell at the true rate over the solvent's volume fraction.
+// (frame: 'solvent', solvent: name), in which a named species stands still, is refused by name: in a
+// transient it would relax a closed cell at the true rate over the solvent's volume fraction.
 // A face between two materials passes some species of a Maxwell–Stefan mixture on either side, never
 // all: with every one linked by an ideal link the two sides' closures would both set one composition
 // (a two-phase equilibrium, with the pressure jump between the phases, not modelled).
@@ -2518,10 +2500,9 @@ function mixtureEnds({ species, materials, regions, faces, contacts, ports, reac
     // carriesPressure: its reservoirs' levels are full potentials)
     const ends = {}, pressures = {}, pressured = ms.pressure;
     // (an end is open, a reservoir of volume, where its contact holds every species that takes room: the
-    // volume crosses it freely, its box's closure the levels' (features.js mixturePlan). A species of v̄ 0
-    // it blocks keeps its own balance there: a solvent that alone takes room, held beside the cation, the
-    // anion blocked, is a closed end for the salt and an open one for the volume. Before, such an end
-    // was closed, its closure left no species to set, and layout refused it unnamed)
+    // volume crosses it freely, its box's closure the levels' (features.js mixturePlan). A species of v̄ 0 it
+    // blocks keeps its own balance there: a solvent that alone takes room, held beside the cation, the anion
+    // blocked, is a closed end for the salt and an open one for the volume)
     const roomy = ms.list.filter((_, q) => ms.w[q] !== 0);
     for (const [side, edge] of [['left', 0], ['right', regions.length - 1]]) {
       const c = contacts[side];
@@ -2570,10 +2551,10 @@ function mixtureEnds({ species, materials, regions, faces, contacts, ports, reac
     reg.mixtureEnds = ends;
     // (a liquid where one species alone takes room, every other's v̄ 0, under epsr > 0: its level is its
     // store's, not its full potential, the closure's pressure share −RT·v̄·c_T not carried (features.js
-    // carriesPressure: in a resolved charged layer the pressure carries the Maxwell stress, not built).
-    // Where that level enters a rate or a hold other than an open end's, the answer would be wrong by
-    // van 't Hoff's: water exchanged at a port beside a salt gradient, 100 | 1000 mol/m³, moved 0 where
-    // its full potential moves 3.08e-9 mol/(m²·s). At epsr 0 the level is the full potential)
+    // carriesPressure: in a resolved charged layer the pressure carries the Maxwell stress, not built). Where
+    // that level enters a rate or a hold other than an open end's, the answer would be wrong by van 't
+    // Hoff's: water exchanged at a port beside a salt gradient would move nothing where its full potential
+    // moves it. At epsr 0 the level is the full potential)
     const lone = !ms.pressure && ms.closure.total === null && ms.w.filter((x) => x !== 0).length === 1 ? ms.list[ms.w.findIndex((x) => x !== 0)] : -1;
     if (lone >= 0) {
       const sname = species[lone].name;
