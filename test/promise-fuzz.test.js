@@ -127,3 +127,10 @@ test('the reach draws every option it names, and the cross-sections build', () =
   assert.equal(geo.length, 8);
   assert.ok(geo.filter((l) => !/unbuilt/.test(l)).length >= 6, geo.join('\n'));
 });
+
+// At 300 K the bath's positive and negative inventories nearly cancel. A switch from held voltage
+// to held current keeps the bath charge to the precision of those inventories.
+test('echem 19 is judged through a current step at an almost-neutral bath', () => {
+  const [c] = cases('echem', '19');
+  assert.equal(c.verdict, 'kept', JSON.stringify(c));
+});

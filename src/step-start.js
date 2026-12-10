@@ -550,8 +550,12 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
           return `the jump changes the independent inventory at ${L.keys[row]}`;
         }
       }
-      for (const { ts, t, continuity, capacitance } of Trows) {
-        const change = continuity ? plate[t] : F[ts], size = continuity ? capacitance + Math.abs(before.ws.Q[t]) : scale[ts];
+      for (const { ts, t, continuity, capacitance, held, gauge } of Trows) {
+        const change = continuity ? plate[t] : F[ts];
+        let size = continuity ? capacitance + Math.abs(before.ws.Q[t]) : scale[ts];
+        // A bath's charge is a sum of opposing ionic inventories. Bound its
+        // roundoff using those inventories as well as the net charge.
+        if (!continuity) held.forEach((st, k) => { size += Math.abs(gauge[k] * before.ws.amount[st.index]); });
         if (Math.abs(change) > 128 * Number.EPSILON * size + Number.MIN_VALUE) return `the jump changes terminal ${model.terminals[t].name}'s charge (a held current, or a resistance, passes no impulse)`;
       }
       return null;
