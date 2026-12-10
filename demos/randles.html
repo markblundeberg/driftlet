@@ -102,8 +102,9 @@
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT, EPS0 } from '../src/index.js';
 import { ohmic, bath, half, aqueous, metal, IONS, WATER_EPSR } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, sliceNotation } from './common.js';
+import { showCode, fromQuery, sliceNotation, offThread, latest, reach } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T;
 const iron = half('Fe3+ + e- = Fe2+');
@@ -134,9 +135,11 @@ const electrode = ({ salt, k0, L }) => {
 };
 // At rest: no current through the platinum. (A state it can't reach comes back ok: false with its
 // reason, which reading it throws.)
-function atRest(p) {
-  const dev = compile(electrode(p));
-  return { dev, rest: dev.solve({ I: { left: 0 } }) };
+// The electrode at rest, its device make(def)'s: compile()'s, or one in a Worker, whose verbs are
+// promises (each is awaited, so either serves).
+async function atRest(p, make = compile) {
+  const dev = await make(electrode(p));
+  return { dev, rest: await dev.solve({ I: { left: 0 } }) };
 }
 
 // Complex arithmetic, for the circuit.
@@ -180,23 +183,31 @@ const labels = () => {
   document.getElementById('LOut').textContent = `${p.L < 1e-5 ? (p.L * 1e6).toFixed(1) : Math.round(p.L * 1e6)} µm`;
 };
 const cm2 = (z) => z * 1e4; // Ω·m² to Ω·cm²
-function rebuild() {
+// The impedance solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while it runs: one Worker for the page, the electrode at
+// each setting reached from the device there (reach: an edit, and a regrid where the grid follows
+// the layer), freed after its spectrum. A release made while one runs asks for one more, at the
+// sliders' values then. (offThread is false in a screenshot, on virtual time, which no Worker's
+// answer reaches: there it solves here, each electrode compiled.)
+const sweeper = offThread && compileInWorker(electrode(params()));
+const make = offThread ? (def) => reach(sweeper, def) : compile;
+const rebuild = latest(async () => {
   labels();
   const p = params();
   document.getElementById('slice').textContent = sliceNotation(electrode(p), { bath: 'stirred bulk' });
-  try {
-    draw(p);
-  } catch (e) {
-    // (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
-    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
-    console.error(e);
-  }
-}
-function draw(p) {
-  const { dev, rest } = atRest(p), th = randles(p);
+  const { dev, rest } = await atRest(p, make);
   // Z = δV/δI at the platinum's terminal, about the rest (the same whether a sine of voltage or of
   // current drives it: the response is linear)
-  const { Z } = dev.impedance({ from: rest, terminal: 'left', f: fs });
+  const { Z } = await dev.impedance({ from: rest, terminal: 'left', f: fs });
+  dev.release?.();
+  draw(p, Z);
+}, { stale: ['nyquist', 'mag', 'phase'].map((id) => document.getElementById(id)), say: (e) => {
+  // (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+  document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+} });
+function draw(p, Z) {
+  const th = randles(p);
   const sim = fs.map((f, k) => cx(Z.re[k], Z.im[k])), theory = fs.map(th.Z);
   const worst = Math.max(...sim.map((z, k) => Math.hypot(z.re - theory[k].re, z.im - theory[k].im) / Math.hypot(theory[k].re, theory[k].im)));
   const ft = Array.from({ length: 321 }, (_, k) => 10 ** (-2 + k / 40)), line = ft.map(th.Z);

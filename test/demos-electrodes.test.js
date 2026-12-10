@@ -13,7 +13,7 @@ test('demos/randles.html: the Randles circuit, from the physics, is the simulate
   const { atRest, randles, fs } = await pageTheory(text('randles.html'), ['atRest', 'randles', 'fs']);
   // "under 1% across these controls" (the corners of the sliders, and the middle)
   for (const p of [{ k0: 1, salt: 10, L: 3.2e-6 }, { k0: 1, salt: 10, L: 316e-6 }, { k0: 1e-4, salt: 1000, L: 316e-6 }, { k0: 1e-4, salt: 10, L: 3.2e-6 }, { k0: 1e-2, salt: 100, L: 17.8e-6 }]) {
-    const { dev, rest } = atRest(p), th = randles(p), { Z } = dev.impedance({ from: rest, terminal: 'left', f: fs });
+    const { dev, rest } = await atRest(p), th = randles(p), { Z } = dev.impedance({ from: rest, terminal: 'left', f: fs });
     const worst = Math.max(...fs.map((f, k) => {
       const z = th.Z(f);
       return Math.hypot(Z.re[k] - z.re, Z.im[k] - z.im) / Math.hypot(z.re, z.im);
