@@ -66,8 +66,9 @@
 <script type="module">
 import { compile, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
 import { aqueous, WATER_EPSR } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, eps = WATER_EPSR * EPS0;
 const debye = (c) => Math.sqrt((eps * RT) / (2 * FARADAY * FARADAY * c));
@@ -104,59 +105,68 @@ const kba = (v, c, cMax) => {
 };
 
 // The two layers at one salt and ion size: each device and its charge curve, the electrode's charge
-// (its plate's, C/m²) at each ψ, each solve warm from the last, from the rest at ψ = 0.
-const layers = (c, cMax) => {
-  const one = (m) => {
-    const dev = compile(def(c, m)), x = [], y = [], states = [];
-    let s = dev.solve();
+// (its plate's, C/m²) at each ψ, each solve warm from the last, from the rest at ψ = 0. Each device is
+// make(def)'s: compile()'s, or compileInWorker()'s, whose verbs are promises (each is awaited, so
+// either serves).
+const layers = async (c, cMax, make = compile) => {
+  const one = async (m) => {
+    const dev = await make(def(c, m)), x = [], y = [], states = [];
+    let s = await dev.solve();
     for (let v = -0.5; v <= 0.5001; v += 0.025) {
-      s = dev.solve({ from: s, V: { left: v } });
+      s = await dev.solve({ from: s, V: { left: v } });
       x.push(v);
       y.push(s.terminals.left.charge);
       states.push(s.state);
     }
     return { dev, states, curve: { x, y } };
   };
-  return { ideal: one(0), crowded: one(cMax) };
+  return { ideal: await one(0), crowded: await one(cMax) };
 };
 // A layer at any ψ, solved from the curve's nearest point.
-const at = (layer, v) => layer.dev.solve({ from: layer.states[Math.max(0, Math.min(40, Math.round((v + 0.5) / 0.025)))], V: { left: v } });
+const at = async (layer, v) => layer.dev.solve({ from: layer.states[Math.max(0, Math.min(40, Math.round((v + 0.5) / 0.025)))], V: { left: v } });
 
 // (All above runs without a page: test/demos-cells.test.js checks these layers against their theory.)
 const psi = document.getElementById('psi'), size = document.getElementById('a'), salt = document.getElementById('c');
 for (const el of [psi, size, salt]) fromQuery(el);
 const c0 = () => 1000 * 10 ** +salt.value; // mol/m³ of NaCl, at most 0.32 M: both ions must fit on the lattice
+// The layers solve in Web Workers (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while they run: each layer at each salt and size compiled
+// in a Worker of its own, the pair closed when the next is in. A release made while they run asks for
+// one more, at the sliders' values then; so does a move of ψ. (offThread is false in a screenshot, on
+// virtual time, which no Worker's answer reaches: there they solve here.)
 let now;
-function rebuild() {
-  const c = c0(), cMax = sites(+size.value * 1e-9);
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+const say = (e) => {
+  document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+};
+const rebuild = latest(async () => {
+  const c = c0(), cMax = sites(+size.value * 1e-9), was = now;
   document.getElementById('slice').textContent = sliceNotation(def(c, 0), { left: 'electrode', water: 'NaCl', right: 'bulk' });
-  try {
-    now = { c, cMax, ...layers(c, cMax) };
-    update();
-  } catch (e) {
-    // (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
-    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
-    console.error(e);
-  }
-}
+  now = { c, cMax, ...(await layers(c, cMax, offThread ? compileInWorker : compile)) };
+  for (const layer of [was?.ideal, was?.crowded]) layer?.dev.close?.();
+  await update();
+}, { stale: ['charge', 'levels', 'conc'].map((id) => document.getElementById(id)), say });
 const labels = () => {
   document.getElementById('psiOut').textContent = `${(+psi.value).toFixed(2)} V`;
   document.getElementById('aOut').textContent = `${size.value} nm`;
   document.getElementById('cOut').textContent = `${+(c0() / 1000).toPrecision(2)} M`;
 };
-function update() {
+const update = latest(async () => {
   labels();
-  if (!now) return;
+  const layer = now, v = +psi.value;
+  if (!layer) return;
+  let si, sc;
   try {
-    draw(+psi.value);
+    [si, sc] = [await at(layer.ideal, v), await at(layer.crowded, v)];
   } catch (e) {
-    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
-    console.error(e);
+    if (layer === now) say(e); // (else layers the sliders have left, their Workers perhaps closed: the new ones draw next)
+    return;
   }
-}
-function draw(v) {
+  if (layer === now) draw(v, si, sc);
+}, { stale: ['levels', 'conc'].map((id) => document.getElementById(id)), say });
+function draw(v, si, sc) {
   const { c, cMax, ideal, crowded } = now, lam = debye(c);
-  const [si, sc] = [at(ideal, v), at(crowded, v)];
   document.getElementById('status').textContent =
     `Debye length ${(lam * 1e9).toPrecision(2)} nm · lattice ${(cMax / 1000).toFixed(1)} M · at the wall: ideal ${(si.c[v > 0 ? 'Cl-' : 'Na+'][0] / 1000).toPrecision(2)} M, crowded ${(sc.c[v > 0 ? 'Cl-' : 'Na+'][0] / 1000).toPrecision(2)} M counter-ions`;
   const qmax = 1.5 * Math.max(...crowded.curve.y.map(Math.abs));
@@ -188,16 +198,7 @@ function draw(v) {
     range: [Math.floor(Math.log10(c / 1000)) - 3, Math.max(1, Math.ceil(Math.log10(cMax / 1000)) + 1)],
   });
 }
-let pending = false;
-const later = (fn) => () => {
-  if (pending) return;
-  pending = true;
-  requestAnimationFrame(() => {
-    pending = false;
-    fn();
-  });
-};
-psi.addEventListener('input', later(update));
+psi.addEventListener('input', update);
 for (const el of [size, salt]) {
   el.addEventListener('change', rebuild);
   el.addEventListener('input', labels);

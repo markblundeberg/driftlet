@@ -155,20 +155,20 @@ test('demos/double-layer.html: both layers against Gouy–Chapman and Kilic–Ba
   const { layers, at, sites, gouyChapman, kba } = await pageTheory(text('double-layer.html'), ['layers', 'at', 'sites', 'gouyChapman', 'kba']);
   // the slider's corners (salt 1 mM to 0.32 M, ions 0.2 to 1.2 nm) and its start
   for (const [c, a] of [[100, 0.7], [1, 0.2], [1, 1.2], [10 ** 2.5, 0.2], [10 ** 2.5, 1.2]]) {
-    const cMax = sites(a * 1e-9), { ideal, crowded } = layers(c, cMax);
+    const cMax = sites(a * 1e-9), { ideal, crowded } = await layers(c, cMax);
     // "Both simulations (points) are drawn against their closed-form theory (lines)": each point to 0.1%
     const worst = (layer, th) => Math.max(...layer.curve.x.map((v, k) => Math.abs(layer.curve.y[k] - th(v)) / Math.max(Math.abs(th(v)), 1e-3 * Math.abs(th(0.5)))));
     assert.ok(worst(ideal, (v) => gouyChapman(v, c)) < 1e-3, `${c} mM, ${a} nm: Gouy–Chapman to ${worst(ideal, (v) => gouyChapman(v, c))}`);
     assert.ok(worst(crowded, (v) => kba(v, c, cMax)) < 1e-3, `${c} mM, ${a} nm: Kilic–Bazant–Ajdari to ${worst(crowded, (v) => kba(v, c, cMax))}`);
     // (the port's own statement: each bulk holds its ions at their levels with φ = 0, so the electrode's V
     // is ψ with no probe solve, the crowded bulk's activity in its offsets: φ at the far end is 0)
-    for (const layer of [ideal, crowded]) assert.ok(Math.abs(at(layer, 0).phi.at(-1)) < 1e-12, `${c} mM, ${a} nm: the bulk's φ ${at(layer, 0).phi.at(-1)} V`);
+    for (const layer of [ideal, crowded]) assert.ok(Math.abs((await at(layer, 0)).phi.at(-1)) < 1e-12, `${c} mM, ${a} nm: the bulk's φ ${(await at(layer, 0)).phi.at(-1)} V`);
     // "by half a volt the counter-ions at the wall would be packed 10⁸ times denser than in the bulk";
     // "on a lattice ... the counter-ions saturate at one per a³ instead"
-    const wall = at(ideal, 0.5).c['Cl-'][0] / c;
+    const wall = (await at(ideal, 0.5)).c['Cl-'][0] / c;
     assert.ok(wall > 1e8 && wall < 1e9, `${c} mM: ${wall} times the bulk at the wall`);
     for (const [v, ion] of [[0.5, 'Cl-'], [-0.5, 'Na+']]) {
-      const full = at(crowded, v).c[ion][0] / cMax;
+      const full = (await at(crowded, v)).c[ion][0] / cMax;
       assert.ok(full > 0.99 && full < 1, `${c} mM, ${a} nm, ψ ${v}: ${ion} at ${full} of the lattice at the wall`);
     }
   }
