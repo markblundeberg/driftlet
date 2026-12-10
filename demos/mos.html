@@ -130,9 +130,10 @@
 </main>
 <script type="module">
 import { compile, EPS0, AVOGADRO, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
+import { compileInWorker } from '../src/worker.js';
 import { ohmic, semiconductor, metal, live } from '../src/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest } from './common.js';
 
 const Lsi = units.um(0.5), tox = units.nm(5);
 // φ is bookkeeping, and this page anchors it arbitrarily to show so. In the silicon it sits 0.3 V
@@ -202,17 +203,23 @@ const answered = (r, what) => {
 // slider interpolates in log f.
 const VS = Array.from({ length: 51 }, (_, k) => -3 + 0.1 * k);
 const FS = Array.from({ length: 23 }, (_, k) => 10 ** (-5 + 0.5 * k));
-function sweep(NA, tau) {
-  const dev = compile(mos(NA, tau));
-  let s = answered(dev.solve(), 'the rest');
-  const bulk = Math.floor(s.x.length / 5);
-  const table = { C: [], theory: ideal({ p0: s.c['h+'][bulk], n0: s.c['e-'][bulk], VFB: zeroCharge + dipole + s.phi[bulk] }) };
-  for (const V of VS) {
-    s = answered(dev.solve({ from: s, V: { right: V } }), `the gate at ${V.toFixed(1)} V`);
-    const Z = answered(dev.impedance({ from: s, f: FS }), `the impedance at ${V.toFixed(1)} V`).Z;
-    table.C.push(FS.map((fk, k) => -1 / (2 * Math.PI * fk * Z.im[k]) / Cox));
+// The device is make(def)'s: compile()'s, or compileInWorker()'s, whose verbs are promises (each is
+// awaited, so either serves), and a Worker's is closed when the table is done.
+async function sweep(NA, tau, make = compile) {
+  const dev = await make(mos(NA, tau));
+  try {
+    let s = answered(await dev.solve(), 'the rest');
+    const bulk = Math.floor(s.x.length / 5);
+    const table = { C: [], theory: ideal({ p0: s.c['h+'][bulk], n0: s.c['e-'][bulk], VFB: zeroCharge + dipole + s.phi[bulk] }) };
+    for (const V of VS) {
+      s = answered(await dev.solve({ from: s, V: { right: V } }), `the gate at ${V.toFixed(1)} V`);
+      const Z = answered(await dev.impedance({ from: s, f: FS }), `the impedance at ${V.toFixed(1)} V`).Z;
+      table.C.push(FS.map((fk, k) => -1 / (2 * Math.PI * fk * Z.im[k]) / Cox));
+    }
+    return table;
+  } finally {
+    dev.close?.();
   }
-  return table;
 }
 // C/C_ox at gate voltage V and frequency f, from the table: linear in V, and in log f a monotone
 // cubic (Fritsch–Carlson), smooth through the step without overshooting it.
@@ -255,10 +262,21 @@ const say = (e) => {
   status.textContent = `no answer at this state: ${e.message}`;
   console.error(e);
 };
+// The table solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while it runs: the capacitor at each doping and lifetime
+// compiled in a Worker of its own, closed when its table is done. A release made while one runs asks
+// for one more, at the sliders' values then. (offThread is false in a screenshot, on virtual time,
+// which no Worker's answer reaches: there it solves here.)
 let table = null;
-const resweep = () => {
-  try { table = sweep(NA(), tau()); } catch (e) { table = null; say(e); }
-};
+const resweep = latest(async () => {
+  try {
+    table = await sweep(NA(), tau(), offThread ? compileInWorker : compile);
+  } catch (e) {
+    table = null;
+    throw e;
+  }
+  if (dev.result) draw(dev.result);
+}, { stale: ['cv', 'cf'].map((id) => document.getElementById(id)), say });
 resweep();
 const C = (V, fq) => capacitance(table, V, fq);
 
@@ -303,6 +321,7 @@ update();
 function draw(sol) {
   if (!sol) return;
   labels();
+  if (!table) return; // (the table not yet in, or none: drawn again when it is)
   const V = sol.terminals.right.V, fq = f(), { VFB, Vth } = table.theory;
   document.getElementById('Vout').textContent = `${V.toFixed(2)} V`;
   const surface = sol.x.findLastIndex((x, g) => sol.region[g] === 0);

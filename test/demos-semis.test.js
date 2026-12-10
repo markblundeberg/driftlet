@@ -239,7 +239,7 @@ test('demos/mos.html: the C–V curves against the ideal ones, where the inversi
   const { mos, sweep, corner, at, VS, Cox, units, FARADAY } = await pageTheory(text('mos.html'), ['mos', 'sweep', 'corner', 'at', 'VS', 'Cox', 'units', 'FARADAY']);
   const { compile } = await import(pathToFileURL(join(root, 'src/index.js')).href);
   const { semiconductor } = await import(pathToFileURL(join(root, 'src/kit.js')).href);
-  const NA = units.perCm3(1e17), table = sweep(NA, 1e-6);
+  const NA = units.perCm3(1e17), table = await sweep(NA, 1e-6);
   // "V_FB = −0.88 V at 10¹⁷ cm⁻³" (Green's silicon: 1.x's band data gave −0.90 V)
   assert.equal(table.theory.VFB.toFixed(2), '-0.88');
   // "Slow enough, it follows the ideal low-frequency C–V curve … to 6 × 10⁻⁴ of C_ox at the slowest"
@@ -256,7 +256,7 @@ test('demos/mos.html: the C–V curves against the ideal ones, where the inversi
   assert.ok(strong > 0.014 && strong < 0.018 && past > strong, `just past threshold ${past} Hz, at 1 V ${strong} Hz`);
   // "Shorter lifetimes move it up, about tenfold per decade of τ; with no generation at all (the
   // slider's top end) … it falls to a few millihertz"
-  const fast = corner(sweep(NA, 1e-8), 1), mid = corner(sweep(NA, 1e-7), 1), none = corner(sweep(NA, 0), 1);
+  const fast = corner(await sweep(NA, 1e-8), 1), mid = corner(await sweep(NA, 1e-7), 1), none = corner(await sweep(NA, 0), 1);
   assert.ok(fast / mid > 8 && fast / mid < 12 && mid / strong > 4, `τ 10 ns: ${fast} Hz, 100 ns: ${mid} Hz, 1 µs: ${strong} Hz`);
   assert.ok(none > 1e-3 && none < 1e-2, `no generation: ${none} Hz`);
   // "Any choice gives the same physics, once the gate's zeroCharge … changes to match: the
