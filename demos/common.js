@@ -5,7 +5,7 @@ import { bandDiagram, levelChart } from '../src/plot.js';
 import { traces, speciesRole, typeset } from '../src/kit.js';
 import { drawings } from './helpers.js';
 
-export { showCode, fitted, onScreen, jumpTo, jumpPending, fromQuery, pauser, sliceNotation } from './helpers.js';
+export { showCode, fitted, onScreen, jumpTo, jumpPending, fromQuery, pauser, sliceNotation, offThread, latest } from './helpers.js';
 
 // (a 2.0 result knows its device: traces() reads the regions' extents, and r.species each species'
 // charge, so a name is typeset from it, a charged species absent from r's traces too; a neutral

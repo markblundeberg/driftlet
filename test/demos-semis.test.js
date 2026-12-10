@@ -64,7 +64,7 @@ test('demos/starter.html: its checks hold, as the page says, and its slider ends
 });
 
 test('demos/solar.html: the cell against collection theory, V_T ln(J_sc/J₀ + 1) and the spectral response at the sliders\' corners, as the page says', async () => {
-  const { curve, operating, spectral, NA, PHI1, FARADAY } = await pageTheory(text('solar.html'), ['curve', 'operating', 'spectral', 'NA', 'PHI1', 'FARADAY']);
+  const { curve, operating, spectral, cell, compile, NA, PHI1, FARADAY } = await pageTheory(text('solar.html'), ['curve', 'operating', 'spectral', 'cell', 'compile', 'NA', 'PHI1', 'FARADAY']);
   // "1× light is 1.8 × 10¹⁷ photons per cm² per second, 29 mA/cm² if every one were collected"
   assert.equal(((PHI1 * 6.02214076e23) / 1e4).toPrecision(2), '1.8e+17');
   assert.equal(((FARADAY * PHI1) / 10).toFixed(0), '29');
@@ -72,24 +72,25 @@ test('demos/solar.html: the cell against collection theory, V_T ln(J_sc/J₀ + 1
   // light's ends (measured 5 Dec 2026: J_sc within 1.9e-3 of collection theory, V_oc within 0.3 mV, the
   // EQE within 0.0012)
   for (const tau of [-8.2, -6.2, -4.2]) {
-    const kf = 1 / (10 ** tau * NA), dark = curve(400, 0, kf).J;
+    const kf = 1 / (10 ** tau * NA), dark = (await curve(compile(cell(0, 400, 0, kf)))).J;
     const corners = tau === -6.2 ? [[600, 1], [400, 1], [1100, 1], [600, 0.1], [600, 3]] : [[600, 1]];
     for (const [nm, light] of corners) {
-      const op = operating(nm, light, kf, dark), at = `τ 10^${tau} s, ${nm} nm, ${light}×`;
+      const op = await operating(compile(cell(0, nm, light, kf)), nm, light, kf, dark), at = `τ 10^${tau} s, ${nm} nm, ${light}×`;
       assert.ok(Math.abs(op.Jsc / op.theory - 1) < 3e-3, `${at}: J_sc ${op.Jsc} against collection theory's ${op.theory}`);
       assert.ok(Math.abs(op.Voc - op.ideal) < 5e-4, `${at}: V_oc ${op.Voc} against V_T ln(J_sc/J₀ + 1) = ${op.ideal}`);
     }
     if (tau === -6.2) {
-      const sp = spectral(1, kf);
+      const sp = await spectral((nm) => compile(cell(0, nm, 1, kf)), 1, kf);
       sp.nm.forEach((nm, j) => assert.ok(Math.abs(sp.sim[j] - sp.theory[sp.fine.indexOf(nm)]) < 2e-3, `EQE at ${nm} nm: ${sp.sim[j]} against ${sp.theory[sp.fine.indexOf(nm)]}`));
     }
   }
 });
 
 test("demos/solar.html: check() at open circuit books every pair and the light's power, and warns of the emitter's statistics, as the page says", async () => {
-  const { curve, operating, NA } = await pageTheory(text('solar.html'), ['curve', 'operating', 'NA']);
+  const { curve, operating, cell, compile, NA } = await pageTheory(text('solar.html'), ['curve', 'operating', 'cell', 'compile', 'NA']);
   const { check } = await import('../src/kit.js');
-  const kf = 1 / (10 ** -6.2 * NA), op = operating(600, 1, kf, curve(400, 0, kf).J), report = check(op.oc);
+  const kf = 1 / (10 ** -6.2 * NA), dark = (await curve(compile(cell(0, 400, 0, kf)))).J;
+  const op = await operating(compile(cell(0, 600, 1, kf)), 600, 1, kf, dark), report = check(op.oc);
   const item = (name) => report.items.find((i) => i.name === name);
   assert.equal(item('balance').ok, true, item('balance').summary);
   assert.equal(item('power').ok, true, item('power').summary);
@@ -162,9 +163,10 @@ test("demos/solar.html: where the light's power goes, as the page says, each par
 // coarse one is. (Until 5 Dec 2026 carry() lost the current drive and held the carried V, so the left
 // current came out ~8e-3 A/m² where it is 0, read as a change of 1: a false FAIL, the solar port's report.)
 test('demos/solar.html: check() at open circuit passes its grid item', async () => {
-  const { curve, operating, NA } = await pageTheory(text('solar.html'), ['curve', 'operating', 'NA']);
+  const { curve, operating, cell, compile, NA } = await pageTheory(text('solar.html'), ['curve', 'operating', 'cell', 'compile', 'NA']);
   const { check } = await import('../src/kit.js');
-  const kf = 1 / (10 ** -6.2 * NA), report = check(operating(600, 1, kf, curve(400, 0, kf).J).oc);
+  const kf = 1 / (10 ** -6.2 * NA), dark = (await curve(compile(cell(0, 400, 0, kf)))).J;
+  const report = check((await operating(compile(cell(0, 600, 1, kf)), 600, 1, kf, dark)).oc);
   const grid = report.items.find((i) => i.name === 'grid');
   assert.equal(grid.ok, true, grid.summary);
 });

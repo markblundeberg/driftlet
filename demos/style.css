@@ -109,6 +109,8 @@ input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color:
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; }
 canvas { width: 100%; height: 300px; display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .readout { font-variant-numeric: tabular-nums; margin: 8px 0; }
+/* a figure whose sweep is being recomputed (a Worker solving it): the last answer, faded once the wait passes a moment */
+.stale { opacity: 0.45; transition: opacity 0.2s 0.15s; }
 button {
   font: inherit;
   padding: 4px 12px;

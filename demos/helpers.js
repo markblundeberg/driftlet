@@ -67,6 +67,46 @@ export function drawings({ bandDiagram, levelChart, layout }) {
 const superscript = (n) => String(n).replace(/[-0-9]/g, (d) => '⁻⁰¹²³⁴⁵⁶⁷⁸⁹'['-0123456789'.indexOf(d)]);
 const powerOfTen = (v) => (Number.isInteger(v) ? `10${superscript(v)}` : '');
 
+// Whether a page's heavy solves (its sweeps) go to a Web Worker, driftlet/worker's compileInWorker
+// and live(def, { worker }): in a browser, yes. Not in a screenshot (?shot), which runs on headless
+// Chrome's virtual time, where no Worker's answer ever arrives, nor where there's no Worker (a test's
+// stand-in page in Node): those solve on the page's thread. Either way the numbers are the same, a
+// Worker's result being its device's own to the last bit.
+export const offThread = typeof Worker === 'function' && !new URLSearchParams(location.search).has('shot');
+
+// A slow answer (a sweep in a Worker) asked for as the controls move. The function returned starts
+// job() unless one is running; asked again meanwhile, it runs job() once more when that one ends,
+// so a drag that outruns the Worker is answered at its latest value (job reads the controls itself,
+// when it starts), not move by move. While a job runs, the elements in `stale` are marked stale
+// (style.css fades them): the last answer stays in view until the new one is drawn. A throw from job
+// goes to say(error). Returns a promise that settles when the last job asked for has ended.
+export function latest(job, { stale = [], say = console.error } = {}) {
+  let running = null, again = false;
+  const mark = (on) => {
+    for (const el of stale) el?.classList.toggle('stale', on);
+  };
+  return () => {
+    if (running) {
+      again = true;
+      return running;
+    }
+    mark(true);
+    running = (async () => {
+      do {
+        again = false;
+        try {
+          await job();
+        } catch (e) {
+          say(e);
+        }
+      } while (again);
+      running = null;
+      mark(false);
+    })();
+    return running;
+  };
+}
+
 // A slider's value from the URL (?V=0.4), for sharing a state or taking a screenshot.
 // Whether an element is on screen, for a drawing loop that runs on by itself (the particles):
 // it skips its work while scrolled away or hidden.
