@@ -285,17 +285,18 @@ function labels() {
 }
 // The measurements solve in a Web Worker (driftlet/worker's compileInWorker: the same device, its
 // verbs promises), so the page stays responsive while they run: a cell per doping, salt and holes,
-// compiled in a Worker of its own, the last few kept (closed as they drop out). A release made while
-// one runs asks for one more, at the sliders' values then; so does a move of E. (offThread is false in
-// a screenshot, on virtual time, which no Worker's answer reaches: there they solve here.)
+// compiled in a Worker of its own, the last few used kept (closed as they drop out). A release made
+// while one runs asks for one more, at the sliders' values then; so does a move of E. (offThread is
+// false in a screenshot, on virtual time, which no Worker's answer reaches: there they solve here.)
 const devices = new Map();
 const deviceFor = (p) => {
-  const key = JSON.stringify(p);
-  if (!devices.has(key)) devices.set(key, (offThread ? compileInWorker : compile)(cell(p)));
+  const key = JSON.stringify(p), dev = devices.get(key) ?? (offThread ? compileInWorker : compile)(cell(p));
+  devices.delete(key); // (and set again: the Map's order is the order of use)
+  devices.set(key, dev);
   if (devices.size > (offThread ? 3 : 8)) {
-    const [oldest, dev] = devices.entries().next().value;
+    const [oldest, gone] = devices.entries().next().value;
     devices.delete(oldest);
-    Promise.resolve(dev).then((d) => d.close?.(), () => {});
+    Promise.resolve(gone).then((d) => d.close?.(), () => {});
   }
   return devices.get(key);
 };
