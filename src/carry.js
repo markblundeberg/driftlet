@@ -38,9 +38,10 @@
 //   1a. Across a change of T the unknowns' thermal units change (η = μ̄/RT, φ̂ = φ/V_T), so the old
 //      state is first put in the new T's units by what it means (atTemperature): each node's
 //      composition (a level keeps its store's ζ = η − zφ̂ − μ°/RT), φ within a region and a terminal's
-//      V in volts, a Donnan face's jump between tied ions scaled with T (Donnan's at a fixed
-//      composition), a conductor's carrier its μ̄; gates and multipliers copied. A species under a
-//      statistics model and a Maxwell–Stefan mixture's unknowns are refused there (planned). The
+//      V in volts, and a conductor's carrier its μ̄. Levels use the new material's μ° and a Donnan
+//      face's jump follows T and the new μ° difference at the carried composition. Gates and
+//      multipliers are copied. A species under a statistics model and a Maxwell–Stefan mixture's
+//      unknowns are refused there (planned). The
 //      carried error is dropped (a lost estimate).
 //   2. Each stretch the new device conserves (a weight in one of its drive's conserved
 //      combinations) gets back its amount in the old state: the old stores' amounts summed by what
@@ -120,6 +121,7 @@
 // naming carry. Every verb starts here (steady.js, advance.js, impedance.js, stability.js, branch.js,
 // readout.js).
 import { compile, copyDefinition } from './compile.js';
+import { profileAt } from './definition.js';
 import { evaluate, affine } from './assemble.js';
 import { ideal } from './constitutive.js';
 import { coverageStore } from './adsorption.js';
@@ -446,26 +448,24 @@ function carryBetween(model, old, state, shaped = old) {
   }
 }
 
-// Across a temperature change (an edit of T), what a state means is its composition and its potentials in
-// volts, not its unknowns, which are in thermal units: a level η = μ̄/RT, φ̂ = φ/V_T. Copied as they are
-// (rule 1 by itself), 100 mM of KCl beside its bath would come out 0.018 mM at φ −84 mV carried from 280 to
-// 310 K, silently, and a temperature slider's every frame after the edit a diffusion from the bath. So the
-// old state is put in the new T's units first: φ̂, a plane's φ and a terminal's V scaled by s = T_old/T_new
-// (volts kept); each level whose store reads ζ = η − zφ̂ − μ°/RT (an ideal species, an inserted one or an
-// adsorbate: its concentration or coverage) keeps that ζ, so η_new = ζ + s·(η − ζ), the rest of η being zφ̂ +
-// μ°/RT (μ° in J/mol kept); a conductor's carrier keeps its μ̄ (its level times s). Gates and the faces'
-// multipliers are fractions and rates, copied. What it can't put so is refused by name: a species under a
-// statistics model (its excess moves with T, so its ζ is not its composition) and a Maxwell–Stefan mixture's
-// unknowns. The rest of the edit is then carried by rules 1–3 as any other.
-function atTemperature(old, state, oldDrive, s) {
+// Carry a node's ζ = η − zφ̂ − μ°/RT by keeping its composition and φ in volts, then using
+// the new material's μ°. Gates and rates keep their values; modelled stores are refused below.
+function atTemperature(old, model, state, oldDrive, s) {
   const OL = old.layout, u = new Float64Array(OL.n), acc = new Float64Array(2), cannot = [];
-  const sp = old.spec, { grid } = sp;
-  // (each region's φ offset past the Donnan faces left of it: a face whose ions are tied (equilibrium
-  // links) holds them at one level, so at a fixed composition its jump is Donnan's, (ζ_L − ζ_R)/z of a
-  // tied ion, and scales with T: kept in volts, the far side's levels would meet the near side's
-  // nowhere, every tied ion's partition off (a cell of 30 mM behind 100 mM of KCl, Cl⁻ tied: its edge
-  // 1.3% off and its interior's φ the old jump's, −29.05 mV, where 310 K's is −32.16). So each region's
-  // φ is the old one's in volts plus δ = (1 − s)·(ζ_L − ζ_R)/z summed over those faces left of it)
+  const sp = old.spec, next = model.spec, { grid } = sp;
+  const nextSpecies = sp.species.map(({ name }) => next.speciesIndex.get(name));
+  const mu0At = (spec, reg, i, x) => {
+    const grade = reg.grade?.[i]?.mu0;
+    return grade ? profileAt(grade, x) : spec.materials[reg.material].mu0[i];
+  };
+  const mu0Shift = (g, i) => {
+    const r = grid.nodeRegion[g], before = sp.regions[r], after = next.regions[r];
+    const x = grid.x[g], x0 = grid.x[grid.regionStart[r]], nx0 = next.grid.x[next.grid.regionStart[r]];
+    const nx = nx0 + ((x - x0) / before.length) * after.length;
+    return (mu0At(next, after, nextSpecies[i], nx) - mu0At(sp, before, i, x)) / model.RT;
+  };
+  // At a Donnan tie, (ζ_L − ζ_R + (μ°_L − μ°_R)/RT)/z is the jump in thermal units.
+  // Add its change beyond rescaling the old volts to each region after the face.
   const zetaAt = (g, i) => {
     const st = OL.stores.find((q) => q.box === g && q.species === i && !q.isotherm && q.law === ideal);
     return st ? affine(st.inputs[0], state.u, state.uLo, oldDrive, acc) : NaN;
@@ -476,7 +476,8 @@ function atTemperature(old, state, oldDrive, s) {
     if (fc.structure !== 'donnan') return;
     const i = fc.links.findIndex((l, q) => l === 'equilibrium' && sp.species[q].z !== 0);
     if (i < 0) return;
-    const d = ((1 - s) * (zetaAt(grid.regionEnd[f], i) - zetaAt(grid.regionStart[f + 1], i))) / sp.species[i].z;
+    const left = grid.regionEnd[f], right = grid.regionStart[f + 1];
+    const d = ((1 - s) * (zetaAt(left, i) - zetaAt(right, i)) + mu0Shift(left, i) - mu0Shift(right, i)) / sp.species[i].z;
     if (Number.isFinite(d)) offset[f + 1] += d;
   });
   const regionOfSlot = (r) => { const node = OL.node?.[r]; return node >= 0 ? grid.nodeRegion[node] : -1; };
@@ -501,7 +502,8 @@ function atTemperature(old, state, oldDrive, s) {
     // their two readings agree)
     if (!list.every(plain)) { cannot.push(r); continue; }
     const st = list[0], zeta = affine(st.inputs[0], state.u, state.uLo, oldDrive, acc), z = sp.species[OL.species[r]]?.z ?? 0;
-    u[r] = zeta + s * (v - zeta) + z * offset[grid.nodeRegion[st.box]];
+    const shift = st.law === ideal ? mu0Shift(st.box, st.species) : 0;
+    u[r] = zeta + s * (v - zeta) + z * offset[grid.nodeRegion[st.box]] + shift;
   }
   need(!cannot.length, `a carry across a temperature change (${old.spec.T} K to ${old.spec.T / s} K) keeps each node's composition and its potentials in volts, and can't for ${cannot.slice(0, 3).map((r) => named(old.spec, OL.keys[r])).join('; ')}${cannot.length > 3 ? ` and ${cannot.length - 3} more` : ''} (under a statistics model, whose excess moves with T, or a Maxwell–Stefan mixture's: planned): solve the edited device afresh`);
   return u;
@@ -518,7 +520,7 @@ function carryRun(model, old, state, shaped = old) {
   // carried error, a measure in the old units, is dropped, as a lost estimate. The old device's own
   // readings below (its amounts, its charges) read the state as it was)
   const sT = switchOnly ? 1 : old.spec.T / model.spec.T;
-  const src = sT === 1 ? state : { u: atTemperature(old, state, oldDrive, sT), uLo: new Float64Array(OL.n) };
+  const src = sT === 1 ? state : { u: atTemperature(old, model, state, oldDrive, sT), uLo: new Float64Array(OL.n) };
   const scaledDrive = (j) => (sT !== 1 && old.terminals[j].drive !== 'I' ? oldDrive[j] * sT : oldDrive[j]);
   if (sT !== 1) state = { ...state, carried: undefined };
   const u = new Float64Array(L.n), uLo = new Float64Array(L.n), two = new Float64Array(2);

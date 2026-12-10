@@ -1702,7 +1702,7 @@ as other verbs' jobs (regrid; a control of the call; a cold start).
 `carry(model, state)` maps a state of the device model was made from (found through regrid's, edit's
 and the variants' lineage, or `{ from }`). Across an edit of T it first puts the old state in the new
 T's units by what it means (rule 1a: each node's composition kept, φ within a region and a held V in
-volts, a Donnan face's tied jump scaled with T): copied as unknowns, 100 mM of KCl beside its bath came
+volts, with the new material's μ° in its levels and the Donnan jump at the kept composition): copied as unknowns, 100 mM of KCl beside its bath came
 out 0.018 mM carried from 280 to 310 K, silently, and axon.html's temperature slider then crawled
 through a diffusion from its bath. That lineage is weak: each model holds its parent through a
 `WeakRef`, so a chain of edits keeps no model it came from once the job that made it ends (a state
