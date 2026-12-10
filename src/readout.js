@@ -47,10 +47,10 @@
 // shift (the layer drop's change, V_T, its draw would make: draw.js drawReport) } }. layers, each
 // analytic diffuse layer: { face, name, side, debye (m), span (its bulk d, m), reach (2e^{−2d/λ_D}:
 // conditions.js) }. A charged face's reaction current goes as a Frumkin factor of its
-// diffuse drop, so its grid error is far larger than its charge's (the electrode review: charge to
-// 0.3%, current 12–15% off on one grid), and errorBound is Newton's distance, not the grid's. Its
-// relative error has been at most 0.8·resolution² (second order) in the 26 states checked (the
-// Frumkin family's and the Fe³⁺/Fe²⁺ cell's grids, 2.0/electrode-r2): an indicator, not a bound.
+// diffuse drop, so its grid error is far larger than its charge's (a grid that holds the charge to a
+// fraction of a percent can leave the current tens of percent off), and errorBound is Newton's distance,
+// not the grid's. Its relative error has been at most 0.8·resolution² (second order) in the 26 states
+// checked (a Frumkin family's and a Fe³⁺/Fe²⁺ cell's grids): an indicator, not a bound.
 // resolution, each side of every conductor or capacitive face whose medium screens on the grid (ε >
 // 0, charged species at its edge node; an ε = 0 side's diffuse layer is analytic, grid-free): { face,
 // name, side ('left' | 'right'), edgeCell (m), debye (m), resolution: edgeCell/debye }, the
@@ -114,15 +114,13 @@ export function solution(model, state) {
   };
 }
 
-// solution()'s parts, each made when first read and kept: the same values, computed alike, so a reader
-// of φ, V, c and the terminals (a page's frame, a probe at each landing) makes no flux profiles,
-// electrolyte transport, face readouts or cautions. (Made whole, they were 2.2 ms of the pn page's
-// diode's 9.5 ms slider step, its electrolyte transport for e⁻ and h⁺ alone 0.7: 2.0/frame-speed.)
+// solution()'s parts, each made when first read and kept: the same values, computed alike, so a reader of φ,
+// V, c and the terminals (a page's frame, a probe at each landing) makes no flux profiles, electrolyte
+// transport, face readouts or cautions (made whole, they cost a quarter of a diode page's slider step).
 export function solutionParts(model, state) {
-  // (a state of one of model's drive variants is read on its own; one of another device is refused:
-  // read on model, its unknowns would be another layout's, carry.js)
-  // (a failed result has no state: read as one, its undefined was a TypeError, the groundwork review's
-  // finding 3)
+  // (a state of one of model's drive variants is read on its own; one of another device is refused: read on
+  // model, its unknowns would be another layout's, carry.js)
+  // (a failed result has no state: read as one, its undefined is refused by name, not left to a TypeError)
   if (!state || typeof state !== 'object' || !state.u) throw new RangeError(`solution: ${state === undefined || state === null ? `no state (got ${state}): a failed result has none, its reason says why; read the last result that was ok` : 'a state is an object with u and uLo (a solve\'s, an advance\'s or a branch\'s)'}`);
   const own = stateModel(model, state);
   if (!own && state.modelKey !== undefined) throw new RangeError(FOREIGN('solution', state.modelKey));
@@ -181,9 +179,9 @@ export function solutionParts(model, state) {
     }
     // (and at a steady state, a terminal no steady current can pass, facts.js forcedCurrent, whose current
     // isn't its source's: 0, exact there, the conserved amount its charge enters standing still, where its
-    // supplies' sum is its held boxes' balance at whatever the state's fluxes round to: react 10 held at
-    // 0 V, 4.47 V above its open circuit, K⁺Cl⁻ at 1.1e39 mol/m³ in the ideal model, read −5.6e7 A/m² at
-    // its K⁺ contact, check's ledgers calling it round-off: 2.0/refusals-e)
+    // supplies' sum is its held boxes' balance at whatever the state's fluxes round to: a K⁺ contact held
+    // volts from its open circuit on a region whose K⁺ is blocked, the salt astronomically concentrated in
+    // the ideal model, would read a vast current that is round-off)
     if (state.status === 'steady') {
       const kinds = model.drive().terminalKinds ?? [];
       for (let t = 0; t < current.length; t++) if (!sourced[t] && current[t] !== 0 && forcedCurrent(L, model.facts, kinds, t)) current[t] = 0;
@@ -286,9 +284,8 @@ export function solutionParts(model, state) {
             if (!isDrawn(c.law) || !c.id.endsWith(`@${f}`)) continue;
             const k = +c.id.slice(2, c.id.indexOf('@')), x = c.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), rx = fc.reactions[k];
             const free = rx.nu.filter((t) => t.plane === 'edge');
-            // (a surface species, a participant after the electrolyte's, is undrawn: not listed. The
-            // reaction by its index on the face and its equation, as faceReactions name it: it was the
-            // solver's key, 'bv0@0', the docs-device port's item 5)
+            // (a surface species, a participant after the electrolyte's, is undrawn: not listed. The reaction
+            // by its index on the face and its equation, as faceReactions name it, not by the solver's key)
             for (const e of drawReport(c.params, x, ws.rate[c.index], c.law)) if (e.k < free.length) draw.push({ reaction: k, equation: rx.equation ?? null, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
           }
         }
@@ -300,9 +297,9 @@ export function solutionParts(model, state) {
   const neutralOf = once(() => {
     const ws = wsOf();
     // each strictly neutral (ε = 0) region beside an analytic diffuse layer: where its bulk's own
-    // displacement would set in, κ/ε at its least conductive node, ε the layer's solvent's. The ε = 0
-    // model leaves that displacement out, so near and above this rate an admittance isn't the resolved
-    // one's (the 2B faces review: 9% off at 1e7 rad/s and 68% at 1e8 on 10 mol/m³ NaCl, onset 1.1e8)
+    // displacement would set in, κ/ε at its least conductive node, ε the layer's solvent's. The ε = 0 model
+    // leaves that displacement out, so near and above this rate an admittance isn't the resolved one's (10
+    // mol/m³ NaCl, its onset 1.1e8 rad/s: 9% off at 1e7 and 68% at 1e8)
     const neutralBulk = [];
     for (const layer of model.layers ?? []) {
       const r = grid.nodeRegion[layer.edge];
@@ -316,14 +313,13 @@ export function solutionParts(model, state) {
   });
   const portsOf = once(() => {
     const ws = wsOf(), { phi } = levels();
-    // each port (an electrode of reactions alone too: 1.x read its rates there, D2's finding 4): per node
-    // of its window, its current into the device there (A/m²: what its links, reactions and held boxes
-    // pass at the node; nodeCurrent, its total the terminal's current)
-    // and their shunt, (Σ|I_g| − |Σ I_g|)/2, what passes from node to node through its outside phase
-    // (at I = 0 all of it: a large G, or a held level, shorts the window); with a capacitance, β =
-    // aC/(F²Σz²c/RT), its double layer against its window's ions' own capacitance, the largest over
-    // its nodes (= D·aC/κ at equal D and zero charge): where it nears 1 the Donnan pore parts from de
-    // Levie's line (the ports review); with gates, each gate's fraction per node and the membrane's
+    // each port (an electrode of reactions alone too, as 1.x read its rates there): per node of its window,
+    // its current into the device there (A/m²: what its links, reactions and held boxes pass at the node;
+    // nodeCurrent, its total the terminal's current) and their shunt, (Σ|I_g| − |Σ I_g|)/2, what passes from
+    // node to node through its outside phase (at I = 0 all of it: a large G, or a held level, shorts the
+    // window); with a capacitance, β = aC/(F²Σz²c/RT), its double layer against its window's ions' own
+    // capacitance, the largest over its nodes (= D·aC/κ at equal D and zero charge): where it nears 1 the
+    // Donnan pore parts from de Levie's line; with gates, each gate's fraction per node and the membrane's
     // voltage they follow, V_m = φ − (V − zeroCharge); with a surface, each species' coverage θ per node.
     const ports = (spec.ports ?? []).map((p) => {
       const t = model.terminals.findIndex((q) => q.name === p.name), at = new Map(p.nodes.map(({ g }) => [g, 0]));
@@ -615,10 +611,10 @@ function fluxAlongX(model, ws, faceOut) {
   const flux = Object.fromEntries(species.map((sp) => [sp.name, new Array(nSeg).fill(0)]));
   const faceSeg = new Set(faceOut.map((o) => grid.regionEnd[o.face]));
   for (const ch of L.channels) {
-    // (a segment's channel: its support the segment's two nodes, its ends one species' levels there.
-    // The segment from its support, not its ends' nodes: a shared tie at a face makes the right
-    // side's edge level the left's row, so the first segment past a face has an end at the face's
-    // left node, and read by its ends it was 2 nodes long and lost: 0 on it, test/readouts-along.test.js's Fick test)
+    // (a segment's channel: its support the segment's two nodes, its ends one species' levels there. The
+    // segment from its support, not its ends' nodes: a shared tie at a face makes the right side's edge level
+    // the left's row, so the first segment past a face has an end at the face's left node, and read by its
+    // ends it would be 2 nodes long and lost: test/readouts-along.test.js's Fick test)
     if (ch.carries !== 'species' || !ch.law || ch.ends.length !== 2 || ch.support.length !== 2 || ch.support[1][0] !== ch.support[0][0] + 1) continue;
     const s = ch.support[0][0], a = levelAt(L, ch.ends[0].row), b = levelAt(L, ch.ends[1].row);
     if (!a || !b || a.species !== b.species || a.species >= species.length || a.node === b.node || faceSeg.has(s)) continue;
@@ -632,15 +628,14 @@ function fluxAlongX(model, ws, faceOut) {
   return flux;
 }
 
-// Each reaction's rate at the state, toward its products (as written), from the channels that
-// carry it: bulkReactions[k] = { path, equation (as the definition wrote it, or null), rate (per node, mol/(m³·s): its box's rate over its
-// volume; NaN where it doesn't run), total (Σ over its boxes: mol/(m²·s), or mol/s through a
-// cross-section), regions (their names) }; faceReactions, each face's: { face, name, reaction (its
-// index on the face), equation, rate (mol/(m²·s), per area of face), total (rate × the face's
-// cross-section) }; light, each source's by name (D8, read as bulkReactions are): { rate (per node,
-// mol/(m³·s): the events its photons make in a box over its volume, each making its species by their
-// ν; 0 where it deposits nothing, NaN outside its material), total (Σ over its boxes: mol/(m²·s), or
-// mol/s through a cross-section) }.
+// Each reaction's rate at the state, toward its products (as written), from the channels that carry it:
+// bulkReactions[k] = { path, equation (as the definition wrote it, or null), rate (per node, mol/(m³·s): its
+// box's rate over its volume; NaN where it doesn't run), total (Σ over its boxes: mol/(m²·s), or mol/s
+// through a cross-section), regions (their names) }; faceReactions, each face's: { face, name, reaction (its
+// index on the face), equation, rate (mol/(m²·s), per area of face), total (rate × the face's cross-section)
+// }; light, each source's by name (read as bulkReactions are): { rate (per node, mol/(m³·s): the events its
+// photons make in a box over its volume, each making its species by their ν; 0 where it deposits nothing, NaN
+// outside its material), total (Σ over its boxes: mol/(m²·s), or mol/s through a cross-section) }.
 function reactionRates(model, ws) {
   const { spec, layout: L } = model, { grid } = spec;
   const bulkReactions = spec.reactions.map((rx) => ({ path: rx.path, equation: rx.equation ?? null, rate: new Array(grid.nNodes).fill(NaN), total: 0, regions: [] }));
@@ -676,16 +671,16 @@ function reactionRates(model, ws) {
   return { bulkReactions, faceReactions, light };
 }
 
-// What the device conserves at the state's drive (D7: the public r.amounts): each conserved combination
-// of the drive's facts (facts.js driveFacts: over the stretches' totals and the terminals' charges, each
-// kept by every free process), { label, amount (mol/m², or mol through a cross-section: Σ w·amount),
-// closed }, closed false where a held current moves it (at Σ w·I/F: a plate charging). The label is in
-// the definition's words (names.js): each term's species and the regions its stretch spans, a
-// terminal's charge by its contact or port, as Q/F (mol/m², the amounts' unit). A combination of one node's immobile stores (a trap's
-// states, one per node) is summed with the others of its label, by region: one entry for the trap's
-// states in a region, not one per node (a trapped bar of 55 nodes listed 112). The stretches' own
-// totals, transport-connected and grid-dependent (an open bar's e⁻ stretch excludes its held end
-// boxes), stay solution().amounts, internal, for the tests and the conservation check (check.js).
+// What the device conserves at the state's drive (the public r.amounts): each conserved combination of the
+// drive's facts (facts.js driveFacts: over the stretches' totals and the terminals' charges, each kept by
+// every free process), { label, amount (mol/m², or mol through a cross-section: Σ w·amount), closed }, closed
+// false where a held current moves it (at Σ w·I/F: a plate charging). The label is in the definition's words
+// (names.js): each term's species and the regions its stretch spans, a terminal's charge by its contact or
+// port, as Q/F (mol/m², the amounts' unit). A combination of one node's immobile stores (a trap's states, one
+// per node) is summed with the others of its label, by region: one entry for the trap's states in a region,
+// not one per node. The stretches' own totals, transport-connected and grid-dependent (an open bar's e⁻
+// stretch excludes its held end boxes), stay solution().amounts, internal, for the tests and the conservation
+// check (check.js).
 function conservedAmounts(model, state, amounts) {
   const { spec, layout: L, facts: D } = model, { grid } = spec, w = wording(spec);
   let drive;
@@ -711,8 +706,8 @@ function conservedAmounts(model, state, amounts) {
       const t = terms.map(([x, name]) => { const c = coef(x, first); first = false; return `${c}${name}`; }).join('');
       return `${t} in ${rs.map((r) => w.region(r)).join(' and ')}`;
     });
-    // (a terminal's charge counted as Q/F, mol/m² beside the amounts: r.terminals[name].charge is Q in
-    // C/m², and a label reading "the charge on" sent a hand check 96,485× off: Neon, of D7)
+    // (a terminal's charge counted as Q/F, mol/m² beside the amounts: r.terminals[name].charge is Q in C/m²,
+    // and a label reading "the charge on" would send a hand check F times off)
     const label0 = parts.join('') + charges.map(([x, name]) => { const c = coef(x, first); first = false; return `${c}Q/F on ${w.terminal(name)}`; }).join('');
     // (one node's immobile stores, the same label on each node: summed by region)
     const single = nodes.size === 1 && !charges.length && [...groups.values()].every(({ rs }) => rs.length === 1);
@@ -721,7 +716,7 @@ function conservedAmounts(model, state, amounts) {
     const e = out.get(key);
     if (e) { e.amount += amount; e.nodes++; } else out.set(key, { label: label0, amount, closed, nodes: 1, single });
   });
-  // (the label grid-invariant: it named the node count, so a regrid changed it, Neon of D7)
+  // (the label grid-invariant: one naming the node count would change with a regrid)
   return [...out.values()].map(({ label, amount, closed, nodes, single }) => ({ label: single && nodes > 1 ? `${label} (each node's own, summed)` : label, amount, closed }));
 }
 
@@ -742,10 +737,10 @@ function transportAt(model, ws, mat, g, cation = -1, anion = -1) {
   if (mat.ms && !list.every((i) => cOf.has(i))) return { kappa: NaN, t0plus: NaN, thermo: NaN, salt: NaN };
   let Lm, solvent = -1;
   if (mat.ms) {
-    // (relative to the solvent, Newman's t⁰₊: the mixture's neutral species filling the most of this
-    // node's volume, v̄·c, where one takes room. definition.js's matrix, the neutral species of the
-    // largest v̄, took sucrose for the solvent of salt + sucrose + water, the review's 0.98607 for 0.99750;
-    // else in the volume frame, read against its most concentrated species below)
+    // (relative to the solvent, Newman's t⁰₊: the mixture's neutral species filling the most of this node's
+    // volume, v̄·c, where one takes room; definition.js's matrix, the neutral species of the largest v̄,
+    // would take sucrose for the solvent of salt + sucrose + water. Else in the volume frame, read against
+    // its most concentrated species below)
     const { list: ms, D, w } = mat.ms;
     let room = 0;
     ms.forEach((k, q) => { if (species[k].z === 0 && w[q] > 0 && w[q] * cOf.get(k) > room) { room = w[q] * cOf.get(k); solvent = k; } });

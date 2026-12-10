@@ -1,30 +1,29 @@
-// Conditions a state must meet that no row says (a0-face-design §2): a diffuse layer's isotherm is
+// Conditions a state must meet that no row says: a diffuse layer's isotherm is
 // a model with a mesh condition. Its excess Γ sits on its edge node's balance rows beside the edge
 // half-cell's bulk amount w·c (w the node's box, h/2), and that lumped store is passive only while
 //     ∂N_i/∂ln c_j at fixed plane charge, N_i = w·c_i + Γ_i(s, c),
 // is positive definite on neutral changes of the edge's composition (Σ z_j c_j δln c_j = 0). For a
-// z:z salt that is h/2 > λ_D(1 − sech(zs/2)), λ_D with its z (s = Fψ/RT, diffuse.js; the review's
-// 1:1 form, stage2/a0-review finding 2, had dropped the z when it was copied here): below it a
+// z:z salt that is h/2 > λ_D(1 − sech(zs/2)), λ_D with its z (s = Fψ/RT, diffuse.js): below it a
 // storage coefficient crosses zero and a mode grows that the device doesn't have (1.x's
-// branch.test.js:868 artefact). The face design's choice: check it at every state and refuse below
+// branch.test.js:868 artefact). The choice: check it at every state and refuse below
 // it by name, naming the edge width the state needs, never growing the cell silently.
 //
 // And a second: the isotherm is a semi-infinite layer, so its bulk must reach well past it. With d
 // the bulk it has, its region's length (shared with another layer in the same region: half each,
 // the midplane), a layer at a small drop holds tanh(d/λ_D) of a semi-infinite one's charge against
 // a midplane, coth(d/λ_D) against a bath at d: off by about reach = 2e^{−2d/λ_D}, λ_D its edge's
-// bulk Debye length at the layer's ε (the review's thin cell: 3.0% at λ_D/d = 0.48, 51% at 1.9;
+// bulk Debye length at the layer's ε (a thin cell: 3.0% at λ_D/d = 0.48, 51% at 1.9;
 // tanh's −3.07% and −51.7%; at larger drops less, the tail the same and the charge larger). Refused
 // past reach 1e-2 (d < 2.65 λ_D) by name. A held current can thin the bulk, the layers taking its
-// ions (the review's low-salt cell at 3e-5 A/m²: its NaCl from 1 to 0.09 mol/m³ by 5000 s), and
+// ions (a low-salt cell at 3e-5 A/m² takes its NaCl from 1 to 0.09 mol/m³ in 5000 s), and
 // both refusals name the edge's ions.
 //
 // And Debye–Hückel's (statistics.js): its dilute branch folds where Δ = 2κ − Q f′ Σ z⁴c reaches 0, and
 // past the fold a level has no composition on it. A state is refused within DH_MARGIN of the fold
 // (dhMargin = Δ/2κ, 1 dilute, 0 at the fold: K's added term goes as 1/Δ, so 1e-6 of it leaves Δ ten
 // digits above its own rounding), naming the fold, its node and the ionic strength; and a driver
-// whose step overflows names the fold too when that is what it crossed (overflowReason), where it
-// said "a rate or an amount overflows".
+// whose step overflows names the fold too when that is what it crossed (overflowReason), not just
+// "a rate or an amount overflows".
 // Short of the fold, the law can still be past where it means anything. DH is first order in the
 // ions' interaction (the linearised Poisson–Boltzmann of a point ion with its cloud outside a), so
 // it describes a state while (i) every ion's |ln γ| ≤ 1, the correction a perturbation of the ideal
@@ -34,8 +33,7 @@
 // put the extended law's accuracy near 0.1 M and the limiting law's near 1e-3 M, from memory; a 1:1
 // salt at a = 4 Å in water reaches κa = 1 at 0.58 M, and the limiting law |ln γ| = 1 at 0.72 M.)
 // cautions reports each model's worst node past either, never refuses.
-// Not a bound on a resolved layer's non-neutrality (the Neon review's §5.2 asked for one on its
-// unipolarity). DH is the weak-coupling limit of a unipolar fluid too: the one-component plasma's
+// Not a bound on a resolved layer's non-neutrality (its unipolarity). DH is the weak-coupling limit of a unipolar fluid too: the one-component plasma's
 // excess free energy tends to −Γ^{3/2}/√3 per ion, DH's −κ³/12π with κ from the mobile ions alone
 // (from memory; the algebra by hand), so the local law's sign and size hold in a counter-ion cloud,
 // and a uniform unipolar phase (a Donnan membrane's) is its own case. What a layer adds is that the
@@ -43,7 +41,7 @@
 // layer's own profile (−∇²G + κ²(x)G = 4πℓ_Bδ, by a transverse Fourier transform and 1D Green's
 // functions: test/statistics-seams.test.js), the local −z²ℓ_Bκ(x)/2 stays within 11% through
 // Gouy–Chapman layers up to an 8 V_T drop, the local Debye length shrinking as the ions crowd
-// (λ_local·|∇ln I| ≤ √2 in Gouy–Chapman). The review's own case, 100 mM NaCl at 0.25 V (wall Na⁺
+// (λ_local·|∇ln I| ≤ √2 in Gouy–Chapman). A case: 100 mM NaCl at 0.25 V (wall Na⁺
 // 28.6, Cl⁻ 793 mM, unipolarity 0.93, κa 0.84, ln γ −0.41, no warning): 10.5% at the wall, 0.04 in
 // ln γ, beside MSA's +5.9% at that ionic strength (the coupling, which (i) and (ii) bound). What is
 // larger is the wall itself, which no statistics here carries: screened from one side only, a point
@@ -55,7 +53,7 @@
 // ε(κ + 1/r); a cylinder's ε(κ + 1/2r), from memory), the planar ε·κ missing its first-order term,
 // so the layer's charge is off by its share of the series capacitance times curvature = λ_D·|A'|/2A
 // (λ_D/r on a sphere): −0.065% at r = 1 µm and −5.9% at 10 nm for 100 mol/m³ NaCl beside a 2 F/m²
-// gap (the MS review's finding 3, against that closed form; where two like layers face each other
+// gap (against that closed form; where two like layers face each other
 // the first-order terms cancel to (λ_D/r)²). Refused past curvature 1e-2 (1% at most) by name.
 //
 // admissible(model, u, uLo, Vhat) → null, or the reason (a string): each layer (model.layers, from
@@ -244,30 +242,29 @@ export const DEGENERATE = 0.25;
 const carrierCache = new WeakMap();
 function idealCarriers(model) {
   if (!carrierCache.has(model)) {
-    // (a band carrier by its material's word, band: 'conduction' | 'valence', not by its name: named
-    // n/p or electron/hole it was silent, the groundwork review's finding 6)
+    // (a band carrier by its material's word, band: 'conduction' | 'valence', not by its name: one called n/p
+    // or electron/hole would be missed)
     const { regions, materials, grid } = model.spec;
     carrierCache.set(model, model.layout.stores.filter((st) => st.law.name === 'ideal' && st.of === 'species' && st.species >= 0 && st.box >= 0 && materials[regions[grid.nodeRegion[st.box]].material].band?.[st.species]));
   }
   return carrierCache.get(model);
 }
 
-// An ideal solution past where it means anything (fable-landing F2: copper held at 0.6 V in KCl came
-// back at 82 mol/L of Cu²⁺ at its surface, every check ok). Ideal statistics, c = c_ref·e^ζ, has no
-// ceiling; a real solution has one. Each node of a solution (a material with no band carrier, no
-// conductor and no Maxwell–Stefan closure, whose own Σv̄c = 1 bounds it) whose ideal solutes sum past
-// CONCENTRATED, 10 mol/L of solute particles: there each has about 5 waters (55.5 mol/L of them, fewer as
-// the solution densifies), less than one hydration shell (about 6 for the common ions, from memory), so
-// the ions share their water, and the common salts have saturated (KCl at 4.6 mol/L of salt, 9.2 of
-// ions, at 25 °C; NaCl's 6.1, 12.2 of ions, near it; from handbook memory). Only hydrate melts (LiCl,
-// water-in-salt LiTFSI) go further, and nothing about them is ideal. 5 mol/L, first chosen from a
-// hydrated ion's packing (1/(N_A a³) = 4.8 mol/L at a = 0.7 nm), warned on a 3 M KCl salt bridge, a
-// standard reference electrode's fill, in the suite's audit: real solutions share their shells. It is a
-// ceiling, not an accuracy bar: an ideal ion's activity is off by tens of mV from about 0.1 mol/L
-// (Debye–Hückel, conditions' debye-huckel caution, measures that). A resolved double layer past it is
-// the same failure (Gouy–Chapman's crowding, 13 to 4,350 mol/L of Cl⁻ at the suite's electrodes; a
-// lattice gas has the ceiling). Warned, in region words, at each region's worst node ('statistics.concentrated': total
-// (mol/m³), the species at that node, severity total/CONCENTRATED).
+// An ideal solution past where it means anything (copper held at 0.6 V in KCl can answer 82 mol/L of Cu²⁺ at
+// its surface, every check ok). Ideal statistics, c = c_ref·e^ζ, has no ceiling; a real solution has one.
+// Each node of a solution (a material with no band carrier, no conductor and no Maxwell–Stefan closure, whose
+// own Σv̄c = 1 bounds it) whose ideal solutes sum past CONCENTRATED, 10 mol/L of solute particles: there each
+// has about 5 waters (55.5 mol/L of them, fewer as the solution densifies), less than one hydration shell
+// (about 6 for the common ions, from memory), so the ions share their water, and the common salts have
+// saturated (KCl at 4.6 mol/L of salt, 9.2 of ions, at 25 °C; NaCl's 6.1, 12.2 of ions, near it; from
+// handbook memory). Only hydrate melts (LiCl, water-in-salt LiTFSI) go further, and nothing about them is
+// ideal. (A hydrated ion's packing, 1/(N_A a³) = 4.8 mol/L at a = 0.7 nm, would warn on a 3 M KCl salt
+// bridge, a standard reference electrode's fill: real solutions share their shells.) It is a ceiling, not an
+// accuracy bar: an ideal ion's activity is off by tens of mV from about 0.1 mol/L (Debye–Hückel, conditions'
+// debye-huckel caution, measures that). A resolved double layer past it is the same failure (Gouy–Chapman's
+// crowding, thousands of mol/L at an electrode; a lattice gas has the ceiling). Warned, in region words, at
+// each region's worst node ('statistics.concentrated': total (mol/m³), the species at that node, severity
+// total/CONCENTRATED).
 export const CONCENTRATED = 10000;
 const soluteCache = new WeakMap();
 function idealSolutes(model) {
@@ -369,26 +366,23 @@ function compressed(model, u, uLo) {
   return out;
 }
 
-// Where a layer forms, and how well the grid resolves it. Every node of a material that screens on
-// the grid (ε > 0, charged species stored at the node, conductors aside) whose net charge is more
-// than LAYER (1%) of its gross, |ρ|/(F·Σ|z|c + |ρ_fixed|): a contact's plate, a face's sides, a
-// junction, a depletion edge inside a region, a port's plates. Consecutive such nodes are one layer.
-// A node's resolution is its cell (the longer of its segments in its region) over its local Debye
-// length, √(εRT/(F²Σz²c)) from its stored concentrations. A layer at a wall (a contact's plate or
-// pinned φ, a capacitive or conductor face, a port with a capacitance) is read at its wall node,
-// where its charge sits densest; one with no wall (a junction, a depletion edge) at its worst node (a
-// depleted node has a long λ_D: its edges, where the carriers come back, carry the resolution).
-// (Before, only interior conductor and capacitive faces were read, past a resolution of 1: a plate at
-// a contact at 10 λ_D was +138% and silent, a junction at 8 λ_D +3–4%: the groundwork review.)
-// Each kind has its error law, e ≈ A·resolution², measured against the finest of seven or eight
-// grids (2.0/groundwork-fixes/x/layers.mjs, layers.out): an electrode's reaction current, through
-// its Frumkin factor, A 0.36–0.42 at +0.3 V and 0.06–0.17 at −0.3 V on the electrode review's thin
-// cell (0.42 taken); a plate's charge, A 0.08–0.13 at resolutions 0.06–0.48 on the blocking salt cell
-// (0.13 taken; below 0.06 the reference's own error shows); a junction's current, A 0.0002–0.0012 on
-// a pn diode at 0.5 and −1 V, resolutions 0.4–9.5 (0.0012 taken). It warns where A·resolution²
-// passes ACCURACY, 1%: past resolutions of 0.15 at an electrode, 0.28 at a plate and 2.9 at a
-// junction. Measured on three devices, not proved: the law is a measured worst, an order of
-// magnitude past resolution ~1, where the error grows slower than r².
+// Where a layer forms, and how well the grid resolves it. Every node of a material that screens on the grid
+// (ε > 0, charged species stored at the node, conductors aside) whose net charge is more than LAYER (1%) of
+// its gross, |ρ|/(F·Σ|z|c + |ρ_fixed|): a contact's plate, a face's sides, a junction, a depletion edge
+// inside a region, a port's plates. Consecutive such nodes are one layer. A node's resolution is its cell
+// (the longer of its segments in its region) over its local Debye length, √(εRT/(F²Σz²c)) from its stored
+// concentrations. A layer at a wall (a contact's plate or pinned φ, a capacitive or conductor face, a port
+// with a capacitance) is read at its wall node, where its charge sits densest; one with no wall (a junction,
+// a depletion edge) at its worst node (a depleted node has a long λ_D: its edges, where the carriers come
+// back, carry the resolution). Every kind is read, not faces' alone: a plate at a contact at 10 λ_D is +138%
+// off, a junction at 8 λ_D 3–4%. Each kind has its error law, e ≈ A·resolution², measured against the finest
+// of seven or eight grids: an electrode's reaction current, through its Frumkin factor, A 0.36–0.42 at +0.3 V
+// and 0.06–0.17 at −0.3 V on a thin cell (0.42 taken); a plate's charge, A 0.08–0.13 at resolutions 0.06–0.48
+// on a blocking salt cell (0.13 taken; below 0.06 the reference's own error shows); a junction's current, A
+// 0.0002–0.0012 on a pn diode at 0.5 and −1 V, resolutions 0.4–9.5 (0.0012 taken). It warns where
+// A·resolution² passes ACCURACY, 1%: past resolutions of 0.15 at an electrode, 0.28 at a plate and 2.9 at a
+// junction. Measured on three devices, not proved: the law is a measured worst, an order of magnitude past
+// resolution ~1, where the error grows slower than r².
 const LAYER = 1e-2, ACCURACY = 1e-2;
 export const LAYER_LAW = Object.freeze({ electrode: 0.42, plate: 0.13, junction: 0.0012 });
 // (a layer is the kind of the place it touches, an electrode before a plate before a junction; its
@@ -408,8 +402,8 @@ function layerNodes(model) {
       if (t === 'capacitive' || t === 'pinned') kind.set(g, 'plate');
     }
     for (const p of ports) if (p.capacitance) for (const { g } of p.nodes) kind.set(g, 'plate');
-    // (each box's charged species stores, in the stores' order: filtered per node it was quadratic,
-    // 0.9 s of a 4,190-node trap junction's solve)
+    // (each box's charged species stores, in the stores' order, once: filtered per node it would be quadratic
+    // in the nodes)
     const charged = new Map();
     for (const st of L.stores) {
       if (!(st.of === 'species' && !st.isotherm && st.measure > 0 && st.charge !== 0)) continue;
@@ -471,11 +465,11 @@ function unresolved(model, u, uLo, Vhat) {
   const out = [];
   for (const l of layerResolution(model, u, uLo, Vhat)) {
     if (!(l.error > ACCURACY)) continue;
-    // (the span's ends to as many digits as tell them apart: 'x = 0.000005 to 0.000005 m' before)
+    // (the span's ends to as many digits as tell them apart, not 'x = 0.000005 to 0.000005 m')
     const x = model.spec.grid.x, digits = (a, b) => { let p = 4; while (p < 15 && Number(a.toPrecision(p)) === Number(b.toPrecision(p))) p++; return p; };
     const p = l.from === l.to ? 4 : digits(x[l.from], x[l.to]), m = (v) => Number(v.toPrecision(p)), span = l.from === l.to ? `node ${l.node}` : `nodes ${l.from}–${l.to}, x = ${m(x[l.from])} to ${m(x[l.to])} m`;
-    // (the law was measured to an order of magnitude past resolution 1; past 10% its number means
-    // nothing: '0.0012·49² = 2.9e+2%' for Donnan layers whose E was right to 0.04%, the facade review's F10)
+    // (the law was measured to an order of magnitude past resolution 1; past 10% its number means nothing, as
+    // '0.0012·49² = 2.9e+2%' would say of Donnan layers whose E is right to 0.04%)
     const size = l.error <= UNRESOLVED ? `carries an error of about ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}² = ${(100 * l.error).toPrecision(2)}%` : `is unresolved there: the error law measured for such layers would give ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}², past ${100 * UNRESOLVED}%, beyond where it was measured, so its error isn't estimated (it may be anything up to the reading's own size)`;
     out.push({
       code: 'grid.debye', where: `the layer at ${nodeWords(model.spec, l.node)}`, kind: l.kind, node: l.node, x: model.spec.grid.x[l.node], cell: l.cell, debye: l.debye, resolution: l.resolution, error: l.error, severity: l.resolution,
