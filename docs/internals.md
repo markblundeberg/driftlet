@@ -1646,10 +1646,12 @@ against its closed form in c, and a face reaction's against the Fe cell's curren
 
 `advance`'s `record` (`{ every }` or `{ at }`, the facade's `{ times }`) lands on each time inside
 the call. A positive `every` that cannot move the starting clock on a call with a positive
-duration is refused. A record time within the clock's rounding of a landing is that landing, one
-rule (`recordTimes`: $`64\varepsilon|t|`$, at most $`10^{-9}`$ of the span): of the end, on either side, the end; of
-the start, row 0; of an interior breakpoint, the nearest breakpoint, taking its left reading at a
-jump; of an earlier record time, that time. An exact breakpoint and the end each keep their own
+duration is refused. A record time within the clock's rounding of a landing is that landing
+(`recordTimes`: $`64\varepsilon|t|`$): of the end, on either side, the end; of the start, row 0;
+of an earlier record time, that time (each of these at most $`10^{-9}`$ of the span, so a late
+clock's call stepped by single ulps lands on each); of an interior breakpoint, the nearest
+breakpoint, taking its left reading at a jump, whatever the span (an ulp past a jump would read
+its far side). An exact breakpoint and the end each keep their own
 reading. The step that would cross a record time is cut to end there (or, under two steps away, reached in two even steps), with no
 breakpoint: the history and the step control carry on through it; a fixed step lands on its own
 grid at the clock's resolution. Under `promise: false` a time inside a step is read from that step's

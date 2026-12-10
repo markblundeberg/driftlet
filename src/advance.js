@@ -631,7 +631,7 @@ export function clockSpanProblem(t0, t1, by) {
 // the last falls within rounding of it) or { at: [t, …] } (those in (t0, t1], sorted, each once; the rest
 // skipped, so a page passes its whole grid every frame; inside the span, each time as given). A time within
 // the clock's rounding of a landing is that landing: of t1, on either side, t1; of t0, t0's row 0; of an
-// interior breakpoint, the breakpoint; of an earlier record time, that time. A grid point a rounding past to
+// interior breakpoint, the breakpoint (on its left); of an earlier record time, that time. A grid point a rounding past to
 // is to: refused, it would fail the frame, and skipped, it would come back in the next frame as a landing
 // ulps after its start; one a rounding before to, a row of its own, is a dt of ulps in a differenced trace.
 // → null (no trace), the times, or a reason. (A cap of 1e7 times: each holds a sample per terminal.)
@@ -676,6 +676,8 @@ function recordTimes(record, t0, t1, edges) {
   // Land near an interior breakpoint on its left (two routes to one time, 600 × 0.01 s and 12/2 s, can differ
   // in the last bit, and the sliver step between them would underflow). Keep the nearest one if their
   // rounding neighborhoods overlap, and keep the call's end even if it is close to an earlier breakpoint.
+  // (64ε·|t| without the span's cap: at a jump, a time an ulp after it would read the far side, so even where
+  // the steps resolve ulps a request there is the jump's left)
   for (let k = 0; k < times.length; k++) {
     const t = times[k];
     if (t === t1) continue;
@@ -683,7 +685,7 @@ function recordTimes(record, t0, t1, edges) {
     for (const e of edges) {
       if (e === t0) continue;
       const d = Math.abs(t - e);
-      if (d < distance && d <= near(e)) { nearest = e; distance = d; }
+      if (d < distance && d <= 64 * Number.EPSILON * Math.abs(e)) { nearest = e; distance = d; }
     }
     times[k] = nearest;
   }
