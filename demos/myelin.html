@@ -106,9 +106,10 @@
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { hodgkinHuxley, square, traces } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { levelChart } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common.js';
+import { showCode, fromQuery, pauser, fitted, sliceNotation, offThread, latest, giver } from './common.js';
 
 const mV = 1e-3, z = { 'Na+': 1, 'K+': 1, 'Cl-': -1, 'A-': -1 };
 const T = 273.15 + 18.5, VT = (GAS_CONSTANT * T) / FARADAY, a = 5e-6, am = 2 / a, L = 0.02, Ln = 1e-6;
@@ -177,7 +178,9 @@ const rateOf = (r, V) => {
   const y = (V - r.midpoint) / r.scale;
   return r.type === 'exp' ? r.rate * Math.exp(y) : r.type === 'sigmoid' ? r.rate / (1 + Math.exp(-y)) : (r.rate * y) / -Math.expm1(-y);
 };
-function cable(p, { bare = false, dt = 1e-7, tEnd = 2e-3, length = L } = {}) {
+// (A generator, giving way every 500 steps: cable() runs it straight through, and a page can drain it
+// a piece at a time.)
+function* cableSteps(p, { bare = false, dt = 1e-7, tEnd = 2e-3, length = L } = {}) {
   const len = [], g = [], C = [], at = [];
   if (bare) {
     for (let i = 0; i < length / 20e-6; i++) (len.push(20e-6), g.push(1), C.push(0.01));
@@ -202,6 +205,7 @@ function cable(p, { bare = false, dt = 1e-7, tEnd = 2e-3, length = L } = {}) {
   const V = new Float64Array(N).fill(Vr), x = { m: new Float64Array(N).fill(inf('m', Vr)), h: new Float64Array(N).fill(inf('h', Vr)), n: new Float64Array(N).fill(inf('n', Vr)) };
   const lo = new Float64Array(N), di = new Float64Array(N), up = new Float64Array(N), rhs = new Float64Array(N);
   const arrive = at.map(() => NaN), stim = bare ? { I: 600, n: 1 } : { I: 100, n: 1 };
+  let steps = 0;
   for (let t = 0; t < tEnd; t += dt) {
     for (let i = 0; i < N; i++) {
       if (g[i] === 0) continue;
@@ -228,8 +232,16 @@ function cable(p, { bare = false, dt = 1e-7, tEnd = 2e-3, length = L } = {}) {
     at.forEach((q, j) => {
       if (Number.isNaN(arrive[j]) && prev[j] < -0.03 && V[q.i] >= -0.03) arrive[j] = t + (dt * (-0.03 - prev[j])) / (V[q.i] - prev[j]);
     });
+    if (++steps % 500 === 0) yield;
   }
   return { x: at.map((q) => q.x), t: arrive, Vr };
+}
+function cable(p, opts) {
+  const run = cableSteps(p, opts);
+  for (;;) {
+    const r = run.next();
+    if (r.done) return r.value;
+  }
 }
 // The conduction velocity proper: on a cable three times as long, the slope of the arrival times at the
 // nodes (every half millimetre, bare) from 2 to 4 cm, clear of the stimulus's reach and the sealed end
@@ -264,21 +276,49 @@ function noAnswer(e) {
   console.error(e);
 }
 let axons, theory, stopped = false;
-function start() {
-  const p = showControls();
+// The axons solve in Web Workers (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), each its own, so the page stays responsive: their settling to rest, and then each frame
+// of the run (below). The bare axon, which no control changes, settles once; the myelinated one at
+// each release, the last one's Worker closed when the next has settled. The cable theory runs here,
+// giving way to the page every 500 steps (giver). (offThread is false in a screenshot, on virtual
+// time, which no Worker's answer reaches: there they solve here.)
+const compiler = offThread ? compileInWorker : compile;
+const settled = async (def, kind) => {
+  const dev = await compiler(def), state = await settle(dev);
+  if (!state.ok) throw new Error(`${kind}: ${state.reason}`);
+  return { dev, state };
+};
+const drained = async (p, opts, give) => {
+  const run = cableSteps(p, opts);
+  for (;;) {
+    const r = run.next();
+    if (r.done) return r.value;
+    await give();
+  }
+};
+let bareRest = null; // (the bare axon at rest: a promise of its device and state, made once)
+async function start() {
+  const p = showControls(), give = giver();
   const nodes = myelinated(p).regions.filter((r) => r.name.startsWith('node')).length;
   document.getElementById('slice').textContent = `${sliceNotation(bare(), { axon: 'axoplasm', closed: 'sealed' })}, its membrane all along; or myelinated, ${nodes} nodes 1 µm wide every ${+(p.Lint * 1e3).toPrecision(2)} mm`;
-  const make = (def, kind) => {
-    const dev = compile(def);
-    const state = settle(dev);
-    if (!state.ok) throw new Error(`${kind}: ${state.reason}`);
-    return { dev, state, kind, t: [], V: [], ups: [], last: null }; // (last: the record before the latest call's)
-  };
+  bareRest ??= settled(bare(), 'bare');
+  let rest;
+  try {
+    rest = await bareRest;
+  } catch (e) {
+    bareRest = null;
+    throw e;
+  }
+  const mine = await settled(myelinated(p), 'myelinated');
+  const th = { bare: theory?.bare ?? (await drained(p, { bare: true }, give)), myelinated: await drained(p, {}, give) }; // (the bare one's doesn't change with the controls)
+  const fresh = ({ dev, state }, kind) => ({ dev, state, kind, t: [], V: [], ups: [], last: null }); // (last: the record before the latest call's)
   // (the myelinated site is the middle of the node nearest 1 cm)
   const k = Math.round(SITE / (Ln + p.Lint)), step = Ln + p.Lint;
+  const was = axons;
   stopped = false;
-  axons = { bare: make(bare(), 'bare'), myelinated: make(myelinated(p), 'myelinated') };
-  theory = { bare: theory?.bare ?? cable(p, { bare: true }), myelinated: cable(p) }; // (the bare one's doesn't change with the controls)
+  axons = { bare: fresh(rest, 'bare'), myelinated: fresh(mine, 'myelinated') };
+  theory = th;
+  if (was && was.myelinated.dev !== axons.myelinated.dev) was.myelinated.dev.close?.();
   axons.myelinated.site = k * step + Ln / 2;
   axons.bare.site = SITE;
   // (the myelinated axon ends at its last node, a little short of 2 cm)
@@ -383,19 +423,25 @@ function draw() {
   });
 }
 
-let last, looping = false;
+// Each frame steps both axons on to the same time, each in its Worker (one whose budget ran out last
+// frame catches up, the other waits), and draws when both are back; frames that come meanwhile wait.
+let last, looping = false, stepping = null;
 function frame(now = performance.now()) {
-  try {
-    const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
+  if (!stepping) {
+    const wall = Math.min(0.1, (now - (last ?? now)) / 1000), these = axons;
     last = now;
-    const t0 = axons.myelinated.state.time, t = t0 + wall * +els.pace.value;
-    // (each on to the same time: one whose budget ran out last frame catches up, the other waits)
-    for (const ax of Object.values(axons)) if (t > ax.state.time) keep(ax, run(ax.dev, ax.state, t, ax.kind, ax.probes, 6));
-    if (wall > 0) rate = 0.9 * rate + (0.1 * (axons.myelinated.state.time - t0)) / wall;
-    draw();
-  } catch (e) {
-    noAnswer(e);
-    stopped = true;
+    const t0 = these.myelinated.state.time, t = t0 + wall * +els.pace.value;
+    stepping = Promise.all(Object.values(these).map(async (ax) => {
+      if (t > ax.state.time) keep(ax, await run(ax.dev, ax.state, t, ax.kind, ax.probes, 6));
+    })).then(() => {
+      if (these !== axons) return; // (a restart since: its axons draw next)
+      if (wall > 0) rate = 0.9 * rate + (0.1 * (these.myelinated.state.time - t0)) / wall;
+      draw();
+    }, (e) => {
+      if (these !== axons) return; // (axons a restart replaced, a Worker closed under them)
+      noAnswer(e);
+      stopped = true;
+    }).finally(() => (stepping = null));
   }
   if (!stopped && !pause.paused) requestAnimationFrame(frame);
   else looping = false;
@@ -406,42 +452,37 @@ const pause = pauser(document.getElementById('controls'), () => {
   looping = true;
   requestAnimationFrame(frame);
 });
+const loop = () => {
+  if (!looping && !stopped && !pause.paused) {
+    last = undefined;
+    looping = true;
+    requestAnimationFrame(frame);
+  }
+};
 
-const begin = () => {
+// A change of the myelinated axon starts both again (its layout changes with the node spacing): one at
+// a time, a release made meanwhile asking for one more, the run going on meanwhile, faded. The first
+// start with ?t=… ms goes straight there and holds (for screenshots).
+let held = +new URLSearchParams(location.search).get('t') / 1000 || 0;
+const restart = latest(async () => {
   try {
-    start();
-    // ?t=… ms: straight there, and held (for screenshots).
-    const jump = +new URLSearchParams(location.search).get('t') / 1000 || 0;
-    if (jump > 0) for (const ax of Object.values(axons)) keep(ax, run(ax.dev, ax.state, SETTLE + jump, ax.kind, ax.probes));
+    await start();
+    if (held > 0) {
+      const to = SETTLE + held;
+      held = 0;
+      for (const ax of Object.values(axons)) keep(ax, await run(ax.dev, ax.state, to, ax.kind, ax.probes));
+      draw();
+      return;
+    }
     draw();
-    return !jump;
   } catch (e) {
     noAnswer(e);
     stopped = true;
-    return false;
   }
-};
-if (begin()) {
-  looping = true;
-  requestAnimationFrame(frame);
-}
-// A change of the myelinated axon starts both again (its layout changes with the node spacing).
-for (const id of ['wraps', 'Lint', 'gNode']) {
-  els[id].addEventListener('change', () => {
-    try {
-      start();
-      draw();
-    } catch (e) {
-      noAnswer(e);
-      stopped = true;
-    }
-    if (!looping && !stopped && !pause.paused) {
-      last = undefined;
-      looping = true;
-      requestAnimationFrame(frame);
-    }
-  });
-}
+  loop();
+}, { stale: ['ax', 'vx', 'vt', 'levels', 'jx'].map((id) => document.getElementById(id)), say: noAnswer });
+restart();
+for (const id of ['wraps', 'Lint', 'gNode']) els[id].addEventListener('change', restart);
 for (const id of ['wraps', 'Lint', 'gNode']) els[id].addEventListener('input', showControls);
 showCode();
 </script>
