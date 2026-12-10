@@ -472,9 +472,9 @@ rows marked **2.x**, and in the entries below.
 - **src: the diffuse isotherm's mesh condition at branch's points.** `conditions.js` refuses a
   state below the edge width its layer needs in solve, advance, stability and impedance. Branch's
   points are certified by steady's Newton, not solve, and aren't checked (stability's 'stable' at
-  them is: detailed balance now decides only with the storage form convex, src/storage-inertia.js). Also not yet ported from
-  1.x's layer: its crowded (lattice) form (its draw, Frumkin/Levich, and the layer beside a
-  conductor's face are built).
+  them is: detailed balance now decides only with the storage form convex, src/storage-inertia.js).
+  The analytic Bikerman (lattice-gas) isotherm from 1.x is still unported. Crowding in a layer
+  resolved on the grid is validated against Kilic–Bazant–Ajdari ([reliability](docs/reliability.md#the-validation-table)).
 - **src advance: small steps on a strictly neutral device.** A step shorter than about 1 ns on
   the ε = 0 salt cell (2:1 CaCl₂; at stepTol 1e-13 on 1:1 too) is refused, "singular Schur
   complement": as h → 0 the storage terms swamp the fluxes, and φ̂ + λ with η_i + z_iλ moves only

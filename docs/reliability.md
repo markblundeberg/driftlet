@@ -58,12 +58,14 @@ last column names the file in test/.
 | Organic bilayer: excitons | J_sc from excitons diffusing to the donor/acceptor face and splitting there; V_oc from charge-transfer recombination | 5e-4; 1e-6 V | face-reactions |
 | SRH recombination | a slab's decay at SRH's rate: stability's leading mode, and BDF2 extrapolated; at a face, zero in the dark, the law at its two edge nodes, every pair collected or recombined | 1e-12; 2e-8; 1e-9 | recombination, face-reactions |
 | Silicon's band data | n_i(T) against Green's Table I, 150–500 K; E_g; n p = n_i² in a device | 1%; 0.5 meV; 1e-9 | graded |
+| A lit silicon cell | dV_oc/dT against Green's formula with γ from minority-carrier diffusion in the base and emitter; V_oc against the low-injection diffusion result (−2.290 mV/K and 0.573 V at 300 K) | 0.1 in γ; 10 mV | data (10 Dec 2026, `6c7a2420`) |
 | Contacts with a velocity | minority electrons through a base to a contact of velocity S, n₀(e^(V/V_T) − 1)/(W/D + 1/S); a Schottky diode's thermionic emission, short of A*T²e^(−φ_B/V_T) by its depletion region in series (J/J_TE 0.93–0.97), swept as built cold | 1e-9; 1e-6 | contact-links |
 | Fermi–Dirac statistics | 𝓕_(±1/2) against mpmath; a degenerate n⁺/n junction's V_bi, on any grid; a degenerate n⁺p diode against an independent BVP | 2e-14; 1e-12; 1e-4 | statistics |
 | Charged pore | conductance against salt as Teorell–Meyer–Sievers, down to its plateau; the zero-current potential across a salt gradient; a symmetric pore's I–V odd | 1e-2; 5e-3 to 1e-4; 1e-9 | pore |
 | Cell membrane | between resolved layers, the chord resting potential, its own drop at C_eff/C_m, its RC impedance; GHK permeabilities at Goldman's voltage; with the Na⁺/K⁺ pump in a closed cell, Mullins–Noda and Cl⁻ at Nernst; the pump's static head 3Δμ̄_Na − 2Δμ̄_K = ΔG_ATP | 0.3 µV; 1e-4; 1e-4 of \|Z\|; 0.3 µV; 1e-9; 1e-9 | membrane, face-reactions |
 | Hodgkin–Huxley gates | each gate at α/(α + β) of the membrane's drop; a space-clamped axon's rest and modes against HH's ODE; the axon fitted bath to bath at rest; its impedance at rest (Cole's inductive axon) as the grid resolves | 1e-12; 3 µV, 1e-4–3e-4; 0.01 mV; 3e-4 | hh, api-examples, axon |
 | Cable | input impedance coth(L/λ)·λ/κ, second order in the grid; a subthreshold step spreading as the sealed cable's transient; a myelinated axon's spike, node by node, against a compartmental cable | ratio 4; 3e-3; 0.2 µs | cable, saltatory |
+| Unmyelinated axon | spike speed against an independent integration of the Hodgkin–Huxley cable equation (18.729 vs 18.727 m/s); against Hodgkin and Huxley's published 18.8 m/s | 2e-3; 1e-2 | propagation (10 Dec 2026, `6c7a2420`) |
 | Liquid junctions | one salt: Henderson, Planck and the steady junction agree; mixtures: Henderson against JPCalc's published values, the steady junction against Planck by shooting, Planck against LJPcalc and JLJP; a free-diffusion junction constant in time, between the two | 1e-6; 0.015 mV; 2e-4 mV; 0.02 mV; 5e-3 mV | junction |
 | Concentration polarization | i = i_lim tanh(V/4V_T), and its inverse at a held current; the anion a conserved spectator | 2e-4 of i_lim; 1e-4 V_T; 1e-12 | silver-cell |
 | Butler–Volmer electrode | its closed form and Tafel slopes; Nernst at rest, each face's affinity zero | 2e-3; 5e-3; 1e-9 | electrode |
@@ -80,15 +82,15 @@ last column names the file in test/.
 | Cross-sections | steady diffusion to a sphere and a cylinder, exact on any grid; Cottrell with the spherical term; a sphere filling from its surface; Debye–Hückel around a charged sphere, potential and charge | 1e-10; 3e-4; 2e-4; 1e-3, 3e-4 | geometry |
 | Impedance | passive: Re Y the dissipation, Y's Hermitian part semidefinite; Z(0) = 1/(dI/dV), C(∞) geometric; Macdonald's blocking cell (Bazant–Thornton–Ajdari's numbers); the finite-length Warburg of Ag \| AgNO₃ \| Ag; a MOS capacitor in inversion, C = dQ/dV; a junction whose current is 1e-17 of its contacts' terms | 1e-12; 1e-8, 1e-7; 1e-5; 3e-5; 1e-6; 1e-4 | impedance, impedance-devices, silver-cell, impedance-islands |
 | Non-ideal statistics | the generalised Einstein relation, N = (D/L)∫c dζ: the lattice gas exact, the others second order; Debye–Hückel's concentration-cell EMF | 1e-13; 1e-6 | statistics |
+| Crowded double layer | the grid-integrated ionic charge of a 1:1 lattice gas against Kilic–Bazant–Ajdari at wall-to-bulk drops of +2, +10, +40 and −20 thermal voltages | 5e-4 | crowded-layer (10 Dec 2026, `6c7a2420`) |
 | Intercalation host | a host slab's finite-space Warburg against its exact form; a galvanostatic charge adding I·t/F, the OCV at μ(θ), its slope | 2e-4; 1e-10, 1e-8 V, 1e-4 | host |
 | MOS oxide charge | every state shifted by −Q/C_ox in gate voltage, exactly | 1e-12 | sheet-charge |
 | An independent code | IonMonger's J–V scans of its default perovskite cell (mobile iodide vacancies), 1 mV/s to 1 kV/s, bulk SRH on and off: the hysteresis index, P_max, V_oc and the whole loop where gentle and where steep; the same cell's steady ledger, J = F(G − R) | 6e-4; 0.2 W/m²; 1 mV; 0.02 mA/cm², 0.5 mV; 1e-6 | perovskite |
 
-Three validations 1.26.0 had are not in the suite yet: a silicon cell's dV_oc/dT against Green's formula, the Kilic–Bazant–Ajdari crowded double layer (driftlet
-refuses statistics in an analytic diffuse layer, and no test resolves a crowded one), and an
-unmyelinated axon's conduction velocity against the cable equation, which
-[against experiment](experiments.md#the-conduction-velocity-of-the-squid-axon) measures instead,
-0.4% below Hodgkin and Huxley's 18.8 m/s.
+Resolve a crowded layer on the grid with a positive permittivity. An analytic `diffuse` face uses
+Gouy–Chapman's ideal-ion isotherm, so compile refuses it beside ions on a lattice. The axon speed
+in the suite checks the model. Its agreement with the measured squid axon is reported separately in
+[Against experiment](experiments.md#the-conduction-velocity-of-the-squid-axon).
 
 ## Accurate in time: advance's promise
 

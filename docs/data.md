@@ -221,9 +221,10 @@ the cold, where impurities and freeze-out take over. With these laws, silicon's 
 per kelvin near room temperature ($`\mathrm{d}\ln n_i/\mathrm{d}T`$). A silicon cell's open-circuit
 voltage falls 2.29 mV/K at 300 K, which is Green's
 $`\mathrm{d}V_{oc}/\mathrm{d}T = -(E_{g0}/q - V_{oc} + \gamma kT/q)/T`$ (Prog. Photovolt. 11, 333, 2003)
-with $`E_{g0}`$ = 1.206 eV, the gap extrapolated linearly to 0 K, and the γ of its $`J_0`$: 2.09, from
-$`n_i^2 \propto T^{3.43}`$ and the minority carriers' $`D \propto T^{-1.42}`$ in the base (most of
-$`J_0`$) and $`T^{-1.2}`$ in the emitter.
+with $`E_{g0}`$ = 1.206 eV, the gap extrapolated linearly to 0 K. The two sides' saturation currents
+give a weighted γ of 2.085, from $`N_c N_v \propto T^{3.43}`$ and the minority carriers'
+$`D \propto T^{-1.42}`$ in the base and $`T^{-1.2}`$ in the emitter. Taking out the simulated
+short-circuit current's small temperature drift gives γ = 2.094. [Validation test](../test/data.test.js)
 
 ```js
 import { compile, units, FARADAY, GAS_CONSTANT } from 'driftlet';
@@ -245,7 +246,7 @@ const Voc = (T) => compile({
 }).solve({ I: { right: 0 } }).terminals.right.V; // open circuit
 const V = Voc(300), slope = (Voc(305) - Voc(295)) / 10, VT = (GAS_CONSTANT * 300) / FARADAY;
 const green = (gamma) => -(1.206 - V + gamma * VT) / 300;
-console.log(V.toFixed(3), (1e3 * slope).toFixed(2), (1e3 * green(2.09)).toFixed(2)); // => 0.573, -2.29, -2.29 (V_oc in V, then mV/K: the run's, Green's)
+console.log(V.toFixed(3), (1e3 * slope).toFixed(2), (1e3 * green(2.085)).toFixed(2)); // => 0.573, -2.29, -2.29 (V_oc in V, then mV/K: the run's, Green's)
 ```
 
 **A diode's saturation current** follows from these laws. With $`n_i^2 \propto T^m e^{-E_g/kT}`$

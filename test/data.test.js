@@ -149,20 +149,23 @@ test('silicon intrinsic concentration follows Green’s Table I from 150 to 500 
 test('a lit silicon cell’s voltage slope follows Green’s temperature coefficient', () => {
   // M. A. Green, Prog. Photovolt. 11, 333 (2003): dV_oc/dT = −(E_g0/q − V_oc + γkT/q)/T
   // for fixed J_sc. Subtract V_T·dln(J_sc)/dT for the small drift in this cell's J_sc.
-  // The short base gives γ = 3.43 − 1.42 = 2.01, slightly higher with finite base diffusion
-  // length. The emitter gives 3.43 − 1.2 = 2.23. The effective γ is about 2.09 (docs/data.md).
-  const NA = units.perCm3(1e16), tau = 100e-6;
+  // 2.x uses Green's silicon data: N_c N_v ∝ T^3.43 and E_g0 = 1.206 eV near 300 K.
+  // The 1.x Sze/Varshni data give a T^3 factor and E_g0 = 1.196 eV for the same cell.
+  const T = 300, step = 5, VT = volts(T), Eg0 = 1.206, generation = 20;
+  const NA = units.perCm3(1e16), ND = units.perCm3(1e19), tau = 100e-6;
+  const Wb = units.um(200), We = units.um(0.3);
+  const kf = 1 / (tau * NA);
   const solve = (T, controls) => {
     const r = compile({
       T,
       library: [semiconductor('Si', { T })],
       regions: [
-        { name: 'emitter', material: 'Si', length: units.um(0.3), donors: units.perCm3(1e19) },
-        { name: 'base', material: 'Si', length: units.um(200), acceptors: NA },
+        { name: 'emitter', material: 'Si', length: We, donors: ND },
+        { name: 'base', material: 'Si', length: Wb, acceptors: NA },
       ],
       contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
-      bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1 / (tau * NA) } }],
-      light: { lamp: { material: 'Si', rate: 20 } },
+      bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: kf } }],
+      light: { lamp: { material: 'Si', rate: generation } },
       grid: { hmin: units.nm(1), hmax: units.um(2) },
     }).solve(controls);
     assert.ok(r.ok, `silicon cell at ${T} K: ${r.reason}`);
@@ -170,11 +173,29 @@ test('a lit silicon cell’s voltage slope follows Green’s temperature coeffic
   };
   const Voc = (T) => solve(T, { I: { right: 0 } }).V;
   const Jsc = (T) => solve(T).current;
-  const T = 300, step = 5, VT = volts(T);
   const V = Voc(T), slope = (Voc(T + step) - Voc(T - step)) / (2 * step);
   const dlnJ = Math.log(Jsc(T + step) / Jsc(T - step)) / (2 * step);
-  const gamma = (-(slope - VT * dlnJ) * T - 1.206 + V) / VT;
-  closeTo(gamma, 2.09, 0.1, 'silicon cell γ');
+  const fixedJslope = slope - VT * dlnJ;
+  // Low injection: each side contributes J₀ = F n_i² D·coth(W/L)/(N L), L = √(D/kf N).
+  // The logarithmic derivative of D·coth(W/L)/L with respect to D is ½ + (W/L)/sinh(2W/L).
+  const sides = [[Wb, NA, 1500, -1.42], [We, ND, 450, -1.20]].map(([W, N, mobility, power]) => {
+    const D = mobility * 1e-4 * VT, L = Math.sqrt(D / (kf * N)), s = W / L;
+    return {
+      transport: D / (N * L * Math.tanh(s)),
+      gamma: 3.43 + power * (0.5 + s / Math.sinh(2 * s)),
+      // Uniform generation between absorbing edges: the collection flux at the junction.
+      Jsc: FARADAY * generation * L * Math.tanh(s / 2),
+    };
+  });
+  const transport = sides[0].transport + sides[1].transport;
+  const expectedGamma = sides.reduce((sum, side) => sum + side.transport * side.gamma, 0) / transport;
+  const green = (gamma) => -(Eg0 - V + gamma * VT) / T;
+  assert.ok(fixedJslope < green(3.43 - 1.42) && fixedJslope > green(3.43), `fixed-J_sc dV_oc/dT = ${1e3 * fixedJslope} mV/K`);
+  const gamma = (-fixedJslope * T - Eg0 + V) / VT;
+  closeTo(gamma, expectedGamma, 0.1, 'silicon cell γ');
+  const ni = units.perCm3(Math.sqrt(2.86e19 * 3.10e19) * Math.exp(-1.1242 / (2 * VT)));
+  const J0 = FARADAY * ni * ni * transport;
+  closeTo(V, VT * Math.log1p((sides[0].Jsc + sides[1].Jsc) / J0), 0.01, 'silicon cell V_oc (V)');
 });
 
 test("semiconductor() refuses an option it doesn't take and a temperature that isn't a number", () => {
