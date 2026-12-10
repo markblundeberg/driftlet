@@ -152,7 +152,8 @@ Errors say what to give. Beyond those:
 - **Changing a concentration.** Amounts live in two places: a region's `c0` (where a cold start
   begins, and what a sealed species conserves) and a bath's `c` (what a contact holds). `edit`
   changes a bath, `'contacts/right/bath/c/Fe3+'` with a counter-ion to match (a bath that isn't
-  neutral is refused), and refuses `c0`, so the region's `c0` stays as it was: a cold `solve` is
+  neutral is refused), one the reference doesn't read: a bath's Ag/AgCl wire sits in the bulk, so a
+  change of Cl⁻ moves it. `edit` refuses `c0`, so the region's `c0` stays as it was: a cold `solve` is
   still right, a cold `advance` starts from the old one. A new `c0` is a new definition: compile it
   (`live`'s `define`). A state carried across a bath edit keeps the old solution inside and takes
   the new one at the bath's end: `advance` shows it diffusing in, `solve` goes to the new steady state.
@@ -547,7 +548,7 @@ console.log(`vs SHE ${(rest.V['e-'][0] - rest.phi.at(-1)).toFixed(3)} V`); // =>
 // kinetics (i₀ ≈ 1 A/m²) hold it to about half here.
 console.log(`anodic ${dev.solve({ from: rest, V: { left: Erest + 0.2 } }).terminals.left.current.toFixed(2)} A/m²`); // => 16.81
 // A potential step from rest to 0.5 V positive: at first Fe²⁺ is depleted as at a plane,
-// Cottrell's F·c·√(D/πt), until the stagnant layer is crossed (L²/D ≈ 0.5 s).
+// Cottrell's F·c·√(D/πt), until the depletion reaches the bulk: 1% off by about 0.2·L²/D (0.1 s here).
 const held = dev.solve({ from: rest, V: { left: Erest } }); // the same state, its terminal now held
 const run = dev.advance({ from: held, by: 0.03, V: { left: Erest + 0.5 }, record: { times: [3e-3, 1e-2, 3e-2] } });
 const { t, terminals } = run.trace; // row 0 is the call's start, just after the step

@@ -1878,7 +1878,7 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
 - **`dev.regrid(grid)`**: the same device on another grid. The top-level options replace the
   definition's grid and every region's own; `regions: { name: options }` replaces those regions'.
 - **`dev.edit(patch)`**: a hardware change. Each key is a `/`-path by name (`'regions/n/length'`,
-  `'contacts/right'`, `'interfaces/A|B/capacitance/C'`, `'light/sun/flux'`,
+  `'contacts/right'`, `'contacts/right/bath/c/Fe3+'`, `'interfaces/A|B/capacitance/C'`, `'light/sun/flux'`,
   `'materials/Si/species/e-/D'`), each value replacing what is there whole (`undefined` drops
   it). What isn't hardware is refused, naming its verb: a drive is a control of the call, a grid
   is `regrid`, and a new `c0` is a cold start's (compile the new definition).
@@ -1900,8 +1900,10 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   excess moves with T) is refused there, as planned. What has no match starts cold, said in the warning
   `carry.restart` (`r.restarted`); a held voltage's stored charge that the carry moved is said in
   `carry.charge`. A stretch open to a reservoir (a bath, an ohmic contact) keeps its levels, so a
-  carry onto an edit puts what the reservoir would supply in place at once, and skips the transient
-  that brings it: narrowing a held gate's window over a salt solution by half moves its charge to the
+  carry onto an edit of the device puts what the reservoir would supply in place at once, and skips
+  the transient that brings it (an edit of the bath's own composition is the exception: the carried
+  state keeps the old solution inside and the new one at the bath, and `advance` shows it diffusing
+  in): narrowing a held gate's window over a salt solution by half moves its charge to the
   bath's ions at the carry, where the cell would take a microsecond to charge through the solution
   and its salt longer to settle (`carry.charge` names each species' supply). To see that transient,
   make the change as a drive and advance from the state before it: the gate as two ports, the half
