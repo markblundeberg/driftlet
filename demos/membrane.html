@@ -96,9 +96,10 @@
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { bath, aqueous, live, speciesRole, particles, traces, IONS } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { themeColor } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation, offThread, latest, asEdit } from './common.js';
 
 // Solution and membrane, both strictly neutral (macroscopic). The membrane is the same water,
 // with its ions ten times slower and a fixed charge.
@@ -137,12 +138,14 @@ const tms = (c2, X) => {
   return VT * (diffusion - Math.log(s2 / s1));
 };
 
-// The cell voltage against the dilute side's concentration, one cell a point (each compiled and solved
-// cold: a new bath is new hardware).
-const sweepOf = (X, Lw) => {
+// The cell voltage against the dilute side's concentration, one cell a point (each make(def)'s,
+// solved cold: a new bath is new hardware). make is compile, or a device in a Worker, whose verbs are
+// promises: each is awaited, so either serves, and a Worker's is freed after its solve.
+const sweepOf = async (X, Lw, make = compile) => {
   const out = { r: [], E: [], tms: [] };
   for (let e = -3; e <= -0.99; e += 0.1) {
-    const s = compile(cell(1000 * 10 ** e, X, Lw)).solve();
+    const dev = await make(cell(1000 * 10 ** e, X, Lw)), s = await dev.solve();
+    dev.release?.();
     out.r.push(Math.log10(c1 / (1000 * 10 ** e)));
     out.E.push(s.ok ? 1000 * (s.terminals.right.V - s.terminals.left.V) : NaN);
     out.tms.push(1000 * tms(1000 * 10 ** e, X));
@@ -157,8 +160,18 @@ for (const el of [c2s, Xs, Ls]) fromQuery(el);
 const c2 = () => 1000 * 10 ** +c2s.value; // mol/m³
 const X = () => 1000 * 10 ** +Xs.value;
 const Lw = () => 1e-6 * 10 ** +Ls.value; // m
+// The sweep solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while it runs: one Worker for the page, each cell an edit
+// of the device there (asEdit: its regions and contacts, each whole), freed after its solve. A release
+// made while one runs asks for one more, at the sliders' values then. (offThread is false in a
+// screenshot, on virtual time, which no Worker's answer reaches: there it solves here.)
+const sweeper = (offThread ? compileInWorker : compile)(cell(c2(), X(), Lw()));
+const inWorker = async (def) => (await sweeper).edit(asEdit(def));
 let sweep;
-const curve = () => (sweep = sweepOf(X(), Lw()));
+const curve = latest(async () => {
+  sweep = await sweepOf(X(), Lw(), inWorker);
+  if (dev.result) draw(dev.result);
+}, { stale: [document.getElementById('sweep')], say: (e) => say(e.message) });
 
 // The live cell: each slider's move is a new cell (solved cold), one at a time, the latest one next
 // while one is solving.
@@ -199,7 +212,8 @@ function draw(sol, info) {
   const Em = sol.terminals.right.V - sol.terminals.left.V, ideal = 2 * VT * Math.log(c1 / c2());
   document.getElementById('Em').textContent =
     `cell voltage ${(1000 * Em).toFixed(1)} mV · TMS ${(1000 * tms(c2(), X())).toFixed(1)} mV · ideal membrane ${(1000 * ideal).toFixed(1)} mV · ${Math.abs(ideal) < 1e-6 ? 'equal solutions: no apparent t₊' : `apparent t₊ = ${(Em / ideal).toFixed(3)}`}`;
-  chart(document.getElementById('sweep'), {
+  // (the sweep not yet in: drawn when it is)
+  if (sweep) chart(document.getElementById('sweep'), {
     xlabel: 'log₁₀ (c₁/c₂)', ylabel: 'cell voltage (mV)',
     series: [
       { x: sweep.r, y: sweep.r.map((r) => 2000 * VT * Math.LN10 * r), color: colors[6], dash: [2, 3], label: 'ideal membrane (t₊ = 1)' },

@@ -128,7 +128,7 @@ test('demos/membrane.html: the cell against Teorell–Meyer–Sievers at the sli
   // polarises the layers more, 3.4% below it at c₂ 1 mM, and within 0.1% at 10 nm
   const off = (s) => s.E.map((e, k) => (s.r[k] > 0.05 ? e / s.tms[k] - 1 : 0)); // (not at equal solutions, where both are 0)
   {
-    const strong = off(sweepOf(10 ** 0.5 * 1000, 1e-6)), weak = off(sweepOf(10, 1e-6)), limit = off(sweepOf(10, 1e-8));
+    const strong = off(await sweepOf(10 ** 0.5 * 1000, 1e-6)), weak = off(await sweepOf(10, 1e-6)), limit = off(await sweepOf(10, 1e-8));
     assert.ok(Math.max(...strong.map(Math.abs)) < 0.01, `3.2 M of charge, 1 µm layers: ${strong}`);
     assert.ok(weak.every((d) => d <= 1e-9) && Math.min(...weak) < -0.03, `10 mM of charge, 1 µm layers: ${weak}`);
     assert.ok(Math.max(...limit.map(Math.abs)) < 1e-3, `10 mM of charge, 10 nm layers: ${limit}`);
