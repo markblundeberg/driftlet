@@ -48,11 +48,23 @@ test('waveforms are 1.x\'s plain { t, values, repeat }; tabulate makes the table
   kitError(() => kit.tabulate((x) => (x > 1 ? NaN : x), { x0: 0, x1: 2, n: 3 }), /^tabulate: f\(2\) is NaN, not a finite number/);
 });
 
-test('aqueous and metal are 1.x\'s tables, stamped with the temperature their data are for', () => {
+test('aqueous keeps 1.x\'s transport data and uses μ° at T; metal keeps 1.x\'s table', () => {
   for (const { T, a: b } of V1.aqueous) {
     const a = kit.aqueous(['Na+', 'Cl-', 'K+'], { T });
     plain(a);
-    assert.deepEqual(a, b, `at ${T} K`);
+    if (T === 298.15) assert.deepEqual(a, b);
+    else {
+      const actual = a.materials.water, legacy = b.materials.water;
+      assert.equal(actual.mu0T, T);
+      assert.notDeepEqual(actual.species, legacy.species, 'μ° vary with temperature');
+      for (const [name, ion] of Object.entries(actual.species)) {
+        assert.equal(ion.D, legacy.species[name].D, name);
+        assert.notEqual(ion.mu0, legacy.species[name].mu0, name);
+      }
+      assert.deepEqual(a.species, b.species);
+      assert.equal(actual.epsr, legacy.epsr);
+      assert.equal(actual.T, legacy.T);
+    }
   }
   assert.deepEqual(kit.metal('Pt'), V1.metalPt);
   assert.equal(kit.semiconductor('Si').materials.Si.T, 300);

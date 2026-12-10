@@ -45,7 +45,7 @@ test('the fix names the data\'s own name, not the definition\'s key: materials.s
   assert.throws(() => semiconductor('silicon'), /no data for 'silicon'/, 'the old suggestion threw');
 });
 
-// μ° at another temperature than the device's (mu0T, as aqueous(names, { T }) writes 298.15) warn
+// A material's μ° stamped at another temperature than the device's (mu0T) warn
 // where they are read (definition.js mu0Warnings, 1.x's warning; docs/data.md): the Fe cell's
 // electrode reactions, at each face, in src and on every result of the facade; not where they cancel
 // (no reaction, a cell at 25 °C) and not where the material says its μ° are the device's.
@@ -59,7 +59,7 @@ test('μ° at another temperature warn where a reaction reads them, and only the
   const def = feSpec();
   def.materials.water.mu0T = 300;
   assert.deepEqual(compile(def).warnings, [], 'μ° said to be the device\'s');
-  const cell = (T, reactions) => compile2({ version: 2, T, library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0, T }), metal('Pt')],
+  const cell = (T, reactions, water = aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0, T })) => compile2({ version: 2, T, library: [water, metal('Pt')],
     regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 50e-6 }],
     interfaces: { 'Pt|water': { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, reactions } },
     contacts: { left: ohmic({ carriers: ['e-'] }), right: bath({ 'K+': 1000, 'Cl-': 1020.003, 'Fe3+': 1e-3, 'Fe2+': 10 }, { reference: AgAgCl, V: 0 }) },
@@ -67,8 +67,13 @@ test('μ° at another temperature warn where a reaction reads them, and only the
   const rx = [{ equation: 'Fe3+ + e- = Fe2+', k0: 10 }];
   const warm = cell(310.15, rx).solve({ V: { left: 0.4 } });
   assert.equal(warm.ok, true, warm.reason);
-  assert.deepEqual(warm.warnings.map((w) => [w.code, w.where]), [['definition.mu0T', 'materials.water']]);
-  assert.match(warm.warnings[0].message, /its μ° are for 298\.15 K, but the device is at 310\.15 K, and interfaces\["Pt\|water"\]\.reactions\[0\] reads them/);
+  assert.deepEqual(warm.warnings, []);
+  const water25 = aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 });
+  water25.materials.water.T = 310.15;
+  const stale = cell(310.15, rx, water25).solve({ V: { left: 0.4 } });
+  assert.equal(stale.ok, true, stale.reason);
+  assert.deepEqual(stale.warnings.map((w) => [w.code, w.where]), [['definition.mu0T', 'materials.water']]);
+  assert.match(stale.warnings[0].message, /its μ° are for 298\.15 K, but the device is at 310\.15 K, and interfaces\["Pt\|water"\]\.reactions\[0\] reads them/);
   for (const [what, T, r] of [['at 25 °C', 298.15, rx], ['no reaction', 310.15, []]]) {
     const s = cell(T, r).solve({ V: { left: 0.4 } });
     assert.equal(s.ok, true, s.reason);

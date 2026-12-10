@@ -108,8 +108,8 @@ A material may say what temperature its numbers are for, `T` (K); the kit's data
 device at another temperature is then refused, naming how to make the material at the device's
 (`semiconductor('Si', { T: 350 })`): a gap, a density of states and a D at another temperature are
 another material. A material without `T` is taken as written. `mu0T` (K) says its μ° are for
-another temperature than the rest of its data (`aqueous(names, { T })` moves D and ε and leaves μ°
-at 25 °C, so it sets `mu0T: 298.15`); the device then warns (`definition.mu0T`) only where
+a stated temperature. `aqueous(names, { T })` supplies all its data at T. When `mu0T` differs
+from the device's temperature, the device warns (`definition.mu0T`) only where
 something reads those μ°: a reaction's net μ°, or a face passing a species to another material.
 
 In a material, only *neutral combinations* of standard potentials mean anything physically.
@@ -946,7 +946,8 @@ reads:
 
 - **a species of `c`** (`'Cl-'`): an electrode reversible to that ion; V is the ion's own level.
 - **a kit electrode** (`AgAgCl`, `SHE`): a real reference electrode's wire, a constant from its
-  ion's level ($`-\mu^\circ_{\mathrm{AgCl}}/F`$ = 1.138 V below Cl⁻'s for Ag/AgCl). Between two alike
+  ion's level ($`-\mu^\circ_{\mathrm{AgCl}}/F`$ below Cl⁻'s for Ag/AgCl, evaluated at the device's T
+  from 0 to 50 °C, with 1.138 V at 25 °C). Between two alike
   the constant cancels; against a metal electrode it is what makes V the cell's voltage.
 - **`'phi'`**: V is the bath's own $`\phi`$, an ideal salt bridge (no junction potential), the
   convention by which membrane potentials are $`\phi`$ differences. Allowed only where it is

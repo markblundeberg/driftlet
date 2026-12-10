@@ -67,8 +67,8 @@ console.log(`I = ${r.terminals.right.current.toFixed(1)} A/m²`); // => I = 2198
     electrode reversible to the ion whose other participants are elements in their standard
     states (for Cl⁻ a chlorine electrode), which is all one needs between two alike.
   - a kit electrode (`AgAgCl`, `SHE`): the terminal's voltage is that electrode's wire, dipped in
-    the bath. An Ag/AgCl wire sits $`-\mu^\circ_{\mathrm{AgCl}}/F`$ = 1.138 V below the chloride
-    level.
+    the bath. An Ag/AgCl wire sits $`-\mu^\circ_{\mathrm{AgCl}}/F`$ below the chloride
+    level at the device's temperature (1.138 V at 25 °C).
   - `'phi'`: the terminal's voltage is the bath's φ, an ideal salt bridge, the convention of
     membrane potentials. It's exact only between ideal solutions of one material, so every bath
     of the device must then be read so, and 2.0 refuses it elsewhere.
@@ -140,7 +140,8 @@ strength). A conductor is given once.
 - **`semiconductor(name, { T, material })`**, **`aqueous(names, { epsr, T, material, D })`** and
   **`metal(name, { material })`** write pieces from the [data library](data.md), whose tables are
   `SEMICONDUCTORS`, `IONS`, `METALS`, `H2O` and `WATER_EPSR`. A piece is stamped with the
-  temperature its data are for, and `compile` refuses it in a device at another.
+  temperature its data are for, and `compile` refuses it in a device at another. Use
+  `fixed: { H2O: waterMu0(T) }` for liquid water's μ° in J/mol at T (273.15 to 323.15 K).
 - **A piece is plain data.** To add a species the tables lack, edit the piece:
   `lib.species.push({ name: 'H2', z: 0, cRef: 1 })` and
   `lib.materials.water.species.H2 = { D: 5e-9, mu0: 17.6e3 }`.
@@ -215,14 +216,17 @@ and a space (`2 e-`); names may start with digits (`3He`).
   offset }`: the couple with its solids' and gas's μ, the ion it exchanges, and that ion's level
   above the wire's electrons. `SHE` is
   2 H⁺ + 2 e⁻ ⇌ H₂ with $`\mu_{\mathrm{H_2}} = 0`$, so its level is the proton's,
-  `r.V['H+']`, and its standard level $`\phi + \mu^\circ_{\mathrm{H}^+}/F`$. `AgAgCl` is
-  AgCl + e⁻ ⇌ Ag + Cl⁻ with $`\mu^\circ_{\mathrm{AgCl}}`$ = −109.789 kJ/mol (see [data](data.md)),
-  so its level is `r.V['Cl-']` − 1.13788 V. `level(r, AgAgCl)` is where a silver–silver chloride
-  wire would sit at each node, and `bath(c, { reference: AgAgCl })` a bath read by one. They're
-  read through their ion; the equation and `fixed` are in the device's grammar (and must give the
-  offset: one spread with either edited is refused, not read as the kit's), so
-  `{ ...half(SHE.equation, SHE.fixed), k0 }` is the couple as a face reaction, and
-  `zeroCharge: { E, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }` a zero charge measured against one.
+  `r.V['H+']`, and with kit aqueous data its standard level is $`\phi`$ at every T. `AgAgCl` is
+  AgCl + e⁻ ⇌ Ag + Cl⁻. The object's fields give the offset and AgCl's μ° at 25 °C
+  (1.13788 V and −109.789 kJ/mol). As a reference, it uses the device's T between 0 and 50 °C,
+  including in a port's bath, `level(r, AgAgCl)`, `traces()` and
+  `zeroCharge: { E, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }`. Outside that range, or in
+  `level()` with a detached copy of a result, it reads the 25 °C offset.
+- **`agAgCl(T)`** gives the same electrode shape with its offset and fixed μ at T (273.15 to
+  323.15 K). Use it for a detached result or to supply the solids' μ in a reaction,
+  `{ ...half(AgAgCl.equation, agAgCl(T).fixed), k0 }`. A custom reference may give
+  `{ ion, offset }` with its own constant offset. Where a reference carries an equation and
+  fixed μ, they must agree with its offset.
 
 ```js
 import { compile } from 'driftlet';
