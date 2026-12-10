@@ -112,7 +112,7 @@ function standInWorker(dir, flight, started) {
       });
     }
     postMessage(m) {
-      if (m?.id !== 0) flight.ids.add(m?.id);
+      if (m?.id !== 0) flight.ids.add(m?.id), flight.posted++;
       this.#thread.postMessage(m);
     }
     addEventListener(type, fn) {
@@ -168,7 +168,7 @@ export async function runPage(html, { values = {}, query = '', frames = 4, moves
   };
   for (const id of Object.keys(values)) if (!ctls.has(id)) throw new Error(`the page has no input or select '${id}' (${[...ctls.keys()].join(', ')})`);
   let frame = 0, pending = 0;
-  const flight = { ids: new Set() }, threads = [];
+  const flight = { ids: new Set(), posted: 0 }, threads = [];
   const globals = {
     ...(worker ? { Worker: standInWorker(dir, flight, threads) } : {}),
     document: Object.assign(anything(), {
@@ -216,11 +216,18 @@ export async function runPage(html, { values = {}, query = '', frames = 4, moves
   let ms = NaN;
   const moved = [];
   // (until no request to a Worker is unanswered, twice 25 ms apart: a page's next request follows
-  // its last answer at once, or a macrotask on; ten minutes at most)
+  // its last answer at once, or a macrotask on; then settle again, and again while that brought more
+  // requests, as a page's timer after an answer can; ten minutes at most)
   const answered = async () => {
-    for (let quiet = 0, k = 0; quiet < 2 && k < 24000; k++) {
-      await new Promise((r) => setTimeout(r, 25));
-      quiet = flight.ids.size === 0 ? quiet + 1 : 0;
+    if (!worker) return;
+    for (let k = 0; k < 24000; ) {
+      for (let quiet = 0; quiet < 2 && k < 24000; k++) {
+        await new Promise((r) => setTimeout(r, 25));
+        quiet = flight.ids.size === 0 ? quiet + 1 : 0;
+      }
+      const posted = flight.posted;
+      await new Promise((r) => setTimeout(r, settle));
+      if (flight.posted === posted && flight.ids.size === 0) return;
     }
   };
   try {
