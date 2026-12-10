@@ -125,8 +125,9 @@
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { ohmic, half, level, aqueous, metal, IONS } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation, offThread, latest } from './common.js';
 
 const T = 298.15;
 const zinc = half('Zn2+ + 2 e- = Zn(s)', { 'Zn(s)': 0 });
@@ -239,17 +240,23 @@ function noAnswer(e) {
 }
 
 let dev, state, run, running = false;
-function start() {
+// The cell solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive: a start compiles it in a Worker of its own (the last
+// one's closed when it's in), and each frame's discharge runs there, drawing when it's back. A start
+// asked for while one is under way makes one more when it's done. (offThread is false in a
+// screenshot, on virtual time, which no Worker's answer reaches: there it solves here.)
+async function start() {
   const def = cell(sep.value);
   for (const g of document.querySelectorAll('.sketch [data-sep]')) g.style.display = g.dataset.sep === sep.value ? '' : 'none';
   const names = Object.fromEntries(def.regions.filter((r) => r.name.startsWith('frit')).map((r) => [r.name, sep.value === 'pot' ? 'premixed' : 'frit']));
   document.getElementById('slice').textContent = sliceNotation(def, { anolyte: 'ZnSO₄', catholyte: 'CuSO₄', ...names });
   try {
-    dev = compile(def);
-    state = begin(dev);
+    const next = await (offThread ? compileInWorker : compile)(def), first = await begin(next), old = dev;
+    [dev, state] = [next, first];
+    old?.close?.();
     run = { t0: state.time, t: [], V: [], I: [], q: [], passed: 0, energy: 0, plated: 0, copper: copperLeft(state), R: R(), stop: jumpTo() || Infinity };
     // ?t=… runs ahead to that time (for sharing a state, or a screenshot).
-    if (run.stop < Infinity) state = record(discharge(dev, state, run.stop, run.R, 60000));
+    if (run.stop < Infinity) state = record(await discharge(dev, state, run.stop, run.R, 60000));
   } catch (e) {
     return noAnswer(e);
   }
@@ -258,11 +265,7 @@ function start() {
   if (!running) requestAnimationFrame(frame);
   running = true;
 }
-
-// Charge and energy through the load: the charge each call passed (C/m², out of the cell at the
-// copper), and the energy by the trapezoid rule over the times recorded and the state each call
-// reached; and the charge lost to Cu²⁺ plating straight onto the zinc: the copper that's gone
-// without passing through the load.
+const restart = latest(start, { stale: ['vt', 'vq', 'levels', 'conc', 'ions'].map((id) => document.getElementById(id)), say: noAnswer });
 function record(sol) {
   const { t, terminals, total } = sol.trace, q0 = run.passed;
   const rows = t.map((tk, k) => [tk, terminals.right.V[k] - terminals.left.V[k], -terminals.right.current[k], q0 - terminals.right.passed[k]]); // across the load, through it, and delivered
@@ -281,27 +284,31 @@ function record(sol) {
 }
 
 // Playback in cell-hours per wall-clock second, or as far as 12 ms of computing reaches.
-let lastFrame;
+let lastFrame, stepping = null;
 function frame(now = performance.now()) {
-  try {
-    step(now);
-  } catch (e) {
-    noAnswer(e);
-  }
+  stepping ??= step(now).catch(noAnswer).finally(() => (stepping = null));
 }
-function step(now) {
+async function step(now) {
   const wall = lastFrame === undefined ? 1 / 60 : Math.min(0.1, (now - lastFrame) / 1000); // (a first frame moves too)
   lastFrame = now;
-  const hoursPerSecond = +pace.value, t = state.time;
+  const hoursPerSecond = +pace.value, t = state.time, mine = dev;
   const target = run.stop < Infinity ? t : hoursPerSecond > 0 ? t + wall * hoursPerSecond * 3600 : t + 86400;
-  if (target > t) state = record(discharge(dev, state, target, run.R, 12));
+  if (target > t) {
+    let sol;
+    try {
+      sol = await discharge(mine, state, target, run.R, 12);
+    } catch (e) {
+      if (dev === mine) throw e; // (else a cell a start replaced, its Worker closed under it: on with the new one)
+    }
+    if (dev !== mine) return void (more && !pause.paused ? requestAnimationFrame(frame) : (running = false));
+    state = record(sol);
+  }
   const flat = run.passed + run.plated > 0.999 * capacity || (run.t.length > 1 && run.V.at(-1) < 1e-3);
   draw(state, flat);
   more = run.stop === Infinity && !flat;
   if (more && !pause.paused) requestAnimationFrame(frame);
   else running = false;
 }
-// Paused by hand, or scrolled away: it stops where it is, and picks up from there.
 let more = true;
 const pause = pauser(document.getElementById('controls'), () => {
   if (running || !more) return;
@@ -372,10 +379,10 @@ function draw(sol, flat) {
     the electrolyte's share is what's left between the two couples' levels there. How that share splits into
     ohmic drop, concentration and junction terms is a convention; the diagrams show where it happens.</p>`;
 }
-document.getElementById('run').addEventListener('click', start);
-Rslider.addEventListener('change', start);
-sep.addEventListener('change', start);
-start();
+document.getElementById('run').addEventListener('click', restart);
+Rslider.addEventListener('change', restart);
+sep.addEventListener('change', restart);
+restart();
 showCode();
 </script>
 </body>
