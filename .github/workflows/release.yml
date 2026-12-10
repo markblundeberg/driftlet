@@ -25,4 +25,4 @@ jobs:
       - run: npm install -g npm@11 # staged publishing needs npm 11.15 or later
       - name: The tag matches package.json
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
-      - run: npm stage publish # prepublishOnly runs the tests and builds the types first
+      - run: npm stage publish # prepublishOnly runs the tests, builds the types and the bundle (dist/), and tests the bundle first
