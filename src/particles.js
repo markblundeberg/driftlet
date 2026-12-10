@@ -35,11 +35,11 @@
 //   its neighbours as a contact's reservoir does. So a junction shows its majority carriers as seas
 //   and its minority carriers as dots, each one injected, drifting, diffusing and recombining.
 import { GAS_CONSTANT } from './constants.js';
-import { ownerOf } from './api.js';
+import { ownerOf, fromAnotherCopy, anotherCopy } from './api.js';
 import { stateModel } from './carry.js';
 import { affine } from './assemble.js';
 import { gradedAt } from './definition.js';
-import { need, isObj, options } from './kit-error.js';
+import { KitError, need, isObj, options } from './kit-error.js';
 
 const ONE_X = "particles takes a result in 2.0: particles(r, opts), r = dev.solve(…) (or an advance's, a branch's; 1.x took a solution)";
 
@@ -54,6 +54,7 @@ function view(r, what) {
   need(r.kind !== 'branch', `${what}: a branch result's points are states, with no profiles to draw: solve from the one you want, dev.solve({ from: br.points[k].state }) (warm at a steady state: it returns at once), and draw that`);
   need(['solve', 'advance', 'carry'].includes(r.kind), `${what}: a${/^[aeiou]/.test(r.kind) ? 'n' : ''} ${r.kind} result holds no state to draw (it reads the state it was given): draw that state's result`);
   const owner = ownerOf(r);
+  if (!owner && fromAnotherCopy(r)) throw new KitError(anotherCopy(what, r));
   need(owner, `${what}: this ${r.kind} result is a copy (spread, cloned or posted), which no longer knows its device: pass the result the call returned`);
   const state = r.state, model = stateModel(owner.model, state) ?? owner.model, { spec, layout: L } = model, { grid, species } = spec;
   need(spec.geometry.type === 'planar', `${what}: a planar device's result, not a ${spec.geometry.type} one (its fluxes are totals through a cross-section, the dots' amounts per area)`);

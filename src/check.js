@@ -63,7 +63,7 @@
 //   current drive prescribes (∫I dt/F, a waveform's integrated by its knots), to 1e-8 of its gross.
 //   A drive through a cross-section that isn't planar, prescribed: null.
 // ok is every item's ok !== false; text a line per item, marked ok, FAIL or ?.
-import { ownerOf, waveAt, knots } from './api.js';
+import { ownerOf, fromAnotherCopy, anotherCopy, waveAt, knots } from './api.js';
 import { stateModel } from './carry.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { solution } from './readout.js';
@@ -111,6 +111,7 @@ export function check(r, opts) {
   need(!['impedance', 'stability'].includes(r.kind), `check: a${r.kind === 'impedance' ? 'n' : ''} ${r.kind} result reads the state it was given and holds none: check that state's result (the solve it came from)`);
   need(STATE_KINDS.includes(r.kind), `check: a '${r.kind}' result: check reads a solve's, an advance's, a branch's or a carry's`);
   const owner = ownerOf(r);
+  if (!owner && fromAnotherCopy(r)) throw new KitError(anotherCopy('check', r));
   need(owner, `check: this ${r.kind} result is a copy (spread, cloned or posted), which no longer knows its device: check the result the call returned`);
 
   const items = [];
