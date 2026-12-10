@@ -63,16 +63,14 @@ class Link {
 }
 
 function startWorker() {
-  const url = new URL('./worker-thread.js', import.meta.url);
-  try {
-    return new Worker(url, { type: 'module' });
-  } catch {
-    // (cross-origin, the library from a CDN: a module of the page's own that imports it. In a sandboxed
-    // frame, an opaque origin, Chrome loads no module Worker from a blob: URL, but does from a data: one)
-    const code = `import ${JSON.stringify(url.href)};`;
-    if (globalThis.origin === 'null') return new Worker(`data:text/javascript,${encodeURIComponent(code)}`, { type: 'module' });
-    return new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
-  }
+  const url = new URL('./worker-thread.js', import.meta.url), here = globalThis.origin; // ('null' in a sandboxed frame)
+  if (here !== 'null' && url.origin === here) return new Worker(url, { type: 'module' });
+  // (cross-origin, the library from a CDN: a module of the page's own that imports it. The origins decide,
+  // since Firefox reports a cross-origin Worker only later, by an error event; and in an opaque origin
+  // Chrome starts no module Worker from a blob: URL, but does from a data: one)
+  const code = `import ${JSON.stringify(url.href)};`;
+  if (here === 'null') return new Worker(`data:text/javascript,${encodeURIComponent(code)}`, { type: 'module' });
+  return new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
 }
 
 const registry = typeof FinalizationRegistry === 'function' ? new FinalizationRegistry(({ link, device }) => link.release(device)) : null;
