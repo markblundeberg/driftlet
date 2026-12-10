@@ -87,10 +87,10 @@ last column names the file in test/.
 | MOS oxide charge | every state shifted by −Q/C_ox in gate voltage, exactly | 1e-12 | sheet-charge |
 | An independent code | IonMonger's J–V scans of its default perovskite cell (mobile iodide vacancies), 1 mV/s to 1 kV/s, bulk SRH on and off: the hysteresis index, P_max, V_oc and the whole loop where gentle and where steep; the same cell's steady ledger, J = F(G − R) | 6e-4; 0.2 W/m²; 1 mV; 0.02 mA/cm², 0.5 mV; 1e-6 | perovskite |
 
-Resolve a crowded layer on the grid with a positive permittivity. An analytic `diffuse` face uses
-Gouy–Chapman's ideal-ion isotherm, so compile refuses it beside ions on a lattice. The axon speed
-in the suite checks the model. Its agreement with the measured squid axon is reported separately in
-[Against experiment](experiments.md#the-conduction-velocity-of-the-squid-axon).
+A crowded layer is resolved on the grid, with a positive permittivity: an analytic `diffuse` face
+uses Gouy–Chapman's ideal-ion isotherm, and compile refuses it beside ions on a lattice. The axon's
+speed in the suite checks the model against the cable equation; against the squid axon itself, see
+[against experiment](experiments.md#the-conduction-velocity-of-the-squid-axon).
 
 ## Accurate in time: advance's promise
 
