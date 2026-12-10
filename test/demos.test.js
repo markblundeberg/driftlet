@@ -80,7 +80,7 @@ test("demos/plot.js's labels are driftlet/plot's, on every label a page writes",
 // species' typeset names and colours from the result's device, its regions' extents, no NaN.
 test("common.js's level diagram and profiles draw a 2.0 result", async () => {
   const { atRest } = await pageTheory(text('randles.html'), ['atRest']);
-  const { rest } = atRest({ k0: 1e-2, salt: 100, L: 17.8e-6 });
+  const { rest } = await atRest({ k0: 1e-2, salt: 100, L: 17.8e-6 });
   const saved = { location: globalThis.location, document: globalThis.document };
   globalThis.location = { search: '' };
   try {
