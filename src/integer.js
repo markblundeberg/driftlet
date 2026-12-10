@@ -22,8 +22,7 @@
 // primitive with a positive pivot); each pivot is the candidate row with the fewest nonzeros, which
 // changes only the work: by the first row in a trap's order, elimination filled every process with
 // the first node's amounts and reduced them all again at each node (the dense form, its BigInt
-// matrix and its garbage took 25 s of a 28 s solve at 1,302 nodes, against 0.64 s at 120: C1's
-// builder). Double description reads each column's few rows alone and tests minimality only against
+// matrix and its garbage, would take most of a solve at a thousand nodes). Double description reads each column's few rows alone and tests minimality only against
 // rays that share a row with the new one. The rays themselves can still grow combinatorially; the
 // slice's incidences, each column a node-local process, don't approach it.
 
@@ -180,9 +179,9 @@ function subset(a, b) {
 // new one of strictly smaller support (new rays come after it), a new one to any ray, old or new,
 // whose support is in its own (an earlier one's of equal support too). So an old ray is tested only
 // against the new ones whose rarest row it has, and a new one only against the old rays whose first
-// row is in its support. (Dense, its dots and its filter cost rows³ on the cable fixture, whose
-// immobile anion is one stretch per node that no process touches: solve at 400 nodes spent 9 s here,
-// at 0 Newton iterations; the ports review's cable helper, finding 5.)
+// row is in its support. (Dense, its dots and its filter would cost rows³ on a cable, whose immobile
+// anion is one stretch per node that no process touches: seconds at 400 nodes, before any Newton
+// iteration.)
 function rays({ rows, cols }) {
   // (a Map keeps insertion order: a dropped ray keeps the others' order, a new one goes last)
   const live = new Map(), byRow = Array.from({ length: rows }, () => new Set()), byFirst = Array.from({ length: rows }, () => new Set());

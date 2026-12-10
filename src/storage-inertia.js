@@ -17,10 +17,10 @@
 //
 // At detailed balance stability decides 'stable' without a complete mode count: the continuity
 // Jacobian is a sum of g·ννᵀ in the levels, so every finite rate is real and ≤ 0, provided the
-// stored amounts' free energy is convex on the states the algebraic rows allow (2.0/stage2/
-// a0-face-design.md §4, the store kind). Each feature used to guard that alone (the diffuse
-// layer's mesh condition); with the guard bypassed on CaCl₂ the shortcut said 'stable' while the
-// held-voltage Y(s) had a pole at s ≈ +8e8 s⁻¹. This checks it on the device as a whole.
+// stored amounts' free energy is convex on the states the algebraic rows allow (the store kind).
+// A feature's own guard (the diffuse layer's mesh condition) isn't enough alone: with it bypassed on
+// CaCl₂ the shortcut would say 'stable' while the held-voltage Y(s) has a pole at s ≈ +8e8 s⁻¹. This
+// checks it on the device as a whole.
 //
 // The form is the second variation of the free energy over RT, δη·δn: Q(x) = Σ x_r (M x)_r over
 // the rows that store (a species balance, whose slot is its level η = μ̄/RT; a terminal's, whose
@@ -120,7 +120,7 @@ function prepareForms(model, ws, cache, kind, laws = [], pin = []) {
   // A conductor behind a current-driven terminal has its carrier's balance rows folded into the
   // terminal's row (layout.js terminalRows: Σ w·row added, exact at a solution). Paired with V̂ as it
   // is, the row's storage is the face node's, which nothing stores against V̂: the pairing is then
-  // neither symmetric nor convex (the cold review's F1, the Fe³⁺/Fe²⁺ cell at a held current). Any
+  // neither symmetric nor convex (a Fe³⁺/Fe²⁺ cell at a held current). Any
   // combination of a mode's rows is zero too, so pair the row unfolded: less w·row of each folded row
   // that stores (the rest store nothing, and their rates telescope in the sum). Each must read only
   // slots beside the terminal's block, as the form's entries are.
@@ -284,9 +284,9 @@ function inertia({ J, M, at, row, store, index, nb, lawRows = [], border = [] },
   // bare form, a diagnosis only, resolves signs down to ROUND)
   // The storage form has no margin to subtract (its true zeros, a neutral node's gauge, come out at
   // 1e-16–3e-14 of their block's scale): a zero is one within ROUND, and a curvature between ROUND
-  // and MARGIN of its scale is unresolved, not a zero (the cold review's F3: a curvature of −1e-11
-  // passed as a zero, and the bound divides by Q; the bypassed CaCl₂ layer at 0.4057163 V has one of
-  // −1.8e-11, where admissible() already refuses it).
+  // and MARGIN of its scale is unresolved, not a zero (a curvature of −1e-11 passed as a zero would be
+  // divided by in the bound; the bypassed CaCl₂ layer at 0.4057163 V has one of −1.8e-11, where
+  // admissible() already refuses it).
   const a = ldl(K, index, kind, G, nl, kind === 'storage' || !margin ? ROUND : ZERO, B);
   if (a.reason) return refuse(a.reason);
   if (kind === 'storage' && a.gray) return refuse(`the stored amounts' curvature in ${a.gray} direction${a.gray > 1 ? 's' : ''} is within ${MARGIN} of its scale, so its sign (convex or not) isn't resolved`);

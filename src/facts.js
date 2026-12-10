@@ -263,7 +263,7 @@ export function describeCombination(model, w, D = model.facts) {
     if (!x) continue;
     if (s >= D.ns) { parts.push(`${coef(x)}the ${model.terminals[s - D.ns].name} terminal's charge`); continue; }
     // (every region the stretch runs through: named by its first node's alone, an amount over three
-    // regions read "K+ in left", front-docs' finding 6)
+    // regions would read "K+ in left")
     const rows = D.stretches.lists?.[s] ?? [], row = rows[0];
     const i = row !== undefined ? L.species[row] : -1, name = spec.species[i]?.name ?? `stretch ${s}`;
     const regions = [...new Set(rows.map((r) => L.node[r]).filter((g) => g >= 0).map((g) => spec.regions[spec.grid.nodeRegion[g]]?.name).filter(Boolean))];
@@ -278,8 +278,7 @@ export function describeCombination(model, w, D = model.facts) {
 // charge enters, w, or null where none does. At a steady state w's total stands still, so Σ_t w[Q_t]·I_t
 // = 0 over the held currents in it; with no other held current in w, this terminal passes none: what it
 // would put in has no way out (a blocking plate at the far end, its own plate, a species it exchanges
-// blocked inside). Behind a resistance its V is then its source's, nothing dropping across R (bench's
-// cell 13, 26 and 28, react 5, 10, 17, 19, 23 and 35: refusals-d). (kinds: each terminal's 'V' or 'I',
+// blocked inside). Behind a resistance its V is then its source's, nothing dropping across R. (kinds: each terminal's 'V' or 'I',
 // the drive's; kept per layout)
 const forcedKept = new WeakMap();
 export function forcedCurrent(L, D, kinds, t) {
@@ -301,7 +300,7 @@ export function driveFacts(L, D, drive) {
     if (k !== 'V' && k !== 'I') throw new CompileError(`contacts.${L.terminals[t].name}: a ${k} drive is not one 2.0 has (V, I, or V behind R)`);
   }
   const free = kinds.map((k, t) => (k === 'V' ? t : -1)).filter((t) => t >= 0);
-  // (B by its columns, the sparse form integer.js takes: dense, a trap's at 1,302 nodes was 6.8M entries)
+  // (B by its columns, the sparse form integer.js takes: dense, a trap's at 1,302 nodes would be 6.8M entries)
   const B = { rows: ns + nt, columns: [...D.columns.map(({ col }) => col), ...free.map((t) => [[ns + t, 1]])] };
   const { basis, dimension, nonnegative, moieties: extreme } = conservedBasis(B, { pairs: true });
   const prescribed = basis.map((w) => w.filter(([s]) => s >= ns && kinds[s - ns] === 'I').map(([s, x]) => [s - ns, x]));

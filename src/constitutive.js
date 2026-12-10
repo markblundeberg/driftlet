@@ -63,7 +63,7 @@ import { powr } from './pow.js';
 // SG with its N(δη − zδφ̂) term on the end the flux comes from. The flux is the same either way,
 // N = −g·c_L·B(d)·expm1(e) = g·c_R·B(−d)·expm1(−e), but the slopes are not: anchored on the
 // downstream end, ∂N/∂η_upstream is the difference of two terms of size g·c·B·e^{|e|} and cancels
-// to 0 from |e| ≈ 37 (the foundation review, §8). Upstream, each slope is one term, and the
+// to 0 from |e| ≈ 37. Upstream, each slope is one term, and the
 // expm1 factor stays in [−1, 0], so neither factor overflows and no far-drift branch is needed
 // (B underflows gracefully against a barrier).
 export const sg = Object.freeze({
@@ -114,14 +114,14 @@ export const sg = Object.freeze({
 // puts in v·I (carriedPower, per RT: what the flow carries times the levels it carries it through),
 // and N·A + v·I is dissipated, nonnegative at every state for any species, charged or not, without
 // dividing by e (where η isn't monotone across a cell a carried flux v·I/e would be unbounded). For a
-// neutral species I = Δc: the flow carries at the ends' logarithmic mean. (The split at the mean
-// level's concentration, 4611b57's, was second order: on 8 cells at Pe 40 it booked 1.131 and 0.430
-// of the exact dissipation, the 2C review's finding 3.) Mirror-symmetric. probe.js byKind reads it.
+// neutral species I = Δc: the flow carries at the ends' logarithmic mean. (A split at the mean
+// level's concentration is second order: on 8 cells at Pe 40 it books 1.131 and 0.430 of the exact
+// dissipation.) Mirror-symmetric. probe.js byKind reads it.
 // In doubles: near rest (c_L = c_R, d = 0) N·A and v·I are first order in the departure and their sum
 // second, so the booked dissipation is ≥ 0 only to the rounding of the terms it sums: within 16ε of
 // |N·A| + carriedScale (|v|·(|Δc| + |d|·∫c ds), per RT), Δc formed as c·expm1 of the ζ difference
-// from the larger end. (As e^{ζ_R} − e^{ζ_L} its rounding was ulp(v·c), not of the terms: at e ≈ 1e-11
-// and Pe 19 it booked −1.5e-12 where the true value is ~1e-18, the MS review's finding 6.) A sign-
+// from the larger end. (As e^{ζ_R} − e^{ζ_L} its rounding would be ulp(v·c), not of the terms: at e ≈
+// 1e-11 and Pe 19, −1.5e-12 where the true value is ~1e-18.) A sign-
 // keeping closed form exists, (Pe·∫c − n)²/∫c + n·(Δc − l·∫c)/∫c (n = N/g, l = ζ_R − ζ_L), but its last
 // factor is third order in l and wants a two-variable series.
 const flowShift = new Float64Array(4), flowRegs = [null, null, null, null];

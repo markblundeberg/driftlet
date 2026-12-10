@@ -21,15 +21,15 @@
 // opens its cluster nor counts in it; every Gauss row a terminal's stores book on joins one cluster,
 // and the terminal's row is one of its sources at its gauge (its storage the plates' charge, its rate
 // the source's: the reading's equation, step-equation.js, for a floating gate over a strictly neutral
-// region, loose-ends 3 item 7).
+// region).
 // A box held neutral (a 'bulk' contact's end node: its row the box's charge, its Gauss balance a
 // readback, the terminal's charge) is a charge row too: its stores book on that readback, which is
 // read here as the neutrality row. Where a species there is held (an equilibrium link), its store sits
 // on the hold's readback, so `frees` opens it: the hold supplies whatever charge neutrality needs.
 // Where every charged species there is a solved balance (each passed at a rate), neutrality and the
 // kept amounts fix one charge twice and nothing sets the box's φ̂: a cluster of one, as a strictly
-// neutral node (its continuity row in neutrality's place; Stage 4's B4b, a 'bulk' contact whose
-// majority carrier passes by a conductance or a velocity, every step refused before).
+// neutral node (its continuity row in neutrality's place: a 'bulk' contact whose majority carrier
+// passes by a conductance or a velocity would otherwise refuse every step).
 //
 // Why: a closed cluster's charge Q is its counted stores' z-weighted amounts (its charge channels
 // cancel inside it, its Gauss rows summing to −Q), and its Gauss rows fix it while nothing in them
@@ -76,8 +76,7 @@ export function closedClusters(L, { eligible, frees, counts, bulk = false, joins
   for (const c of L.channels) {
     // (a charge channel with a slot and no law, a pinned face's kept displacement D, is skipped: it
     // would join its Gauss rows like any other. No built-in device reaches it, beside an ε = 0 side
-    // a pinned face is refused at definition, in either tie mode; a records-level extension would.
-    // The 2C review's finding 9.)
+    // a pinned face is refused at definition, in either tie mode; a records-level extension would.)
     if (c.carries !== 'charge' || !c.law) continue;
     const rows = Array.from(c.rows).filter((r) => parent.has(r));
     if (c.readback.length || rows.length !== c.rows.length || (c.support.length && !bulk)) { for (const r of rows) open.add(r); continue; }
@@ -114,8 +113,8 @@ export function closedClusters(L, { eligible, frees, counts, bulk = false, joins
     if (open.has(g)) e.open = true;
   }
   // (each Gauss row's stores, and each slot's aliases, in their lists' order: a cluster reads its own
-  // rows' alone, where a sweep of every store per cluster was O(n²) with a cluster at every node, a
-  // strictly neutral electrolyte's: membrane's carry, 2.0/speed-a)
+  // rows' alone, where a sweep of every store per cluster would be O(n²) with a cluster at every node, a
+  // strictly neutral electrolyte's)
   const storesOf = new Map(), aliasesOf = new Map();
   for (const st of L.stores) { const g = gaussOf(st); if (!storesOf.has(g)) storesOf.set(g, []); storesOf.get(g).push(st); }
   [...alias].forEach(([rb, s], k) => { if (!aliasesOf.has(s)) aliasesOf.set(s, []); aliasesOf.get(s).push([k, rb]); });

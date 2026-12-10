@@ -1,5 +1,5 @@
 // Butler–Volmer (or Marcus–Hush–Chidsey) at an analytic diffuse layer's plane, its participants drawn across the layer
-// (Frumkin/Levich; 1.x's F7, src/boundaries.js _diffuseDraws): one law, the reaction's rate with the
+// (Frumkin/Levich; 1.x's src/boundaries.js _diffuseDraws): one law, the reaction's rate with the
 // layer's transport resistance in series, so no unknown of its own.
 //
 // CONTRACT
@@ -35,7 +35,7 @@
 // layer's isotherm is dilute Poisson–Boltzmann, exact as c_S → ∞ (a Fe³⁺/Fe²⁺ cell against Nernst–
 // Planck: 5e-15 at c_S = 1e8; test/stefan.test.js), off at first order in the solutes' fraction and
 // in their mutual friction (−1.4e-4 of the current at −0.2 V with 1.6 mol/m³ of ions in 30 of
-// solvent and ion–ion Đ 1e-9, bulk and layer together; the MS review's finding 7, run).
+// solvent and ion–ion Đ 1e-9, bulk and layer together).
 // Exact past the trace limit: no. A participant concentrated enough to shape the layer is drawn as if
 // it didn't (its draw moves the layer's charge too), and past the limiting current a repelled one's
 // plane runs out (d → 0: r → the layer's transport limit D·c/K).
@@ -162,7 +162,7 @@ function drawnValue(kin) {
     slope.fill(0);
     // (r̄ = 0, equilibrium, is no shortcut: r = 0 is the root, but its slopes are the drawn ones,
     // ∂r/∂a = r₀/(1 + r₀·Σν²κ) with r₀ = r̄_f = r̄_b, where impedance linearizes; the undrawn slope there
-    // was 56% high on a repelled ion, Neon's review of the equilibrium claim. The search below finds
+    // would be 56% high on a repelled ion. The search below finds
     // r = 0 at once: lo = hi = 0, g(0) = 0)
     if (!any || !Number.isFinite(rbar) || !kin.split(p, u, x, S)) {
       for (let k = 0; k <= m; k++) slope[k] = S.plain[k];
@@ -171,9 +171,9 @@ function drawnValue(kin) {
     }
     // forward and backward rates apart: r̄ = r̄_f − r̄_b. g is written about the undrawn rate, g(r) =
     // r − r̄ − r̄_f·(F_f − 1) + r̄_b·(F_b − 1), each F − 1 by expm1 of Σ|ν|·log1p(νκr): near a = 0
-    // r̄_f·F_f − r̄_b·F_b cancelled to r̄_f's rounding (Marcus–Hush–Chidsey's two integrals agree only
-    // to their own), and the drawn rate at a = 1e-18 came back half the undrawn one, or 1e-82 for
-    // −7.5e-22, a current at equilibrium 7e-22 A/m² no correction could see (Stage 4's B5b)
+    // r̄_f·F_f − r̄_b·F_b would cancel to r̄_f's rounding (Marcus–Hush–Chidsey's two integrals agree only
+    // to their own), and the drawn rate at a = 1e-18 come back half the undrawn one, or 1e-82 for
+    // −7.5e-22, a current at equilibrium no correction could see
     const rf = S.rf, rb = S.rb;
     const nu = (k) => p[u.nu + k];
     const parts = (r) => {

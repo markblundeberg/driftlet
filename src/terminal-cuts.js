@@ -5,8 +5,8 @@
 // Where a terminal's voltage is an unknown (a held current, a source behind R) its row is the
 // current at its contact box: Σ z·(the held boxes' supplies), each a rate rounded at its own gross,
 // which at an ohmic contact is the majority carriers' drift and diffusion, ~5e10 A/m² cancelling to
-// a reverse diode's 1e-6 (the drives' cold review, finding 3: 28 of 90 held currents refused where
-// the voltage-held route answered; in advance, a step of 100 s or more stalled at the same currents).
+// a reverse diode's 1e-6 (read there, a third of held currents would be refused where the
+// voltage-held route answers, and advance's long steps stall at them).
 // Summed with z times every balance row on the terminal's side of a cut between two nodes, the row is
 // the same equation (a row operation: the rows it adds are all kept) and reads the charge carried
 // across the cut: transfers and charge-neutral reactions within the side cancel exactly in the
@@ -80,10 +80,9 @@ export function terminalCuts(model, replaced = new Set()) {
     // crossing channels are only the far contact's; before the terminal's own box, its row as it is.
     // Where nothing passes the far end at a steady state (a blocking plate, a species blocked inside),
     // the whole device's row reads the series resistance alone, (V_s − V)/R, and the blocks then solve
-    // the device at the terminal's V; read between nodes, it was the cut's ion fluxes cancelling, ~1e4
-    // mol/(m²·s) per RT rounding to ~1e-12 against 1/R's 2.7e-13 at 1e6 Ω·m², and Newton stalled on a
-    // 0.5 RT correction that was that rounding (bench's cell 13 behind 1e6 and 1e9 Ω·m², a blocking
-    // left plate; cell 26 the same with the plate the terminal's own: refusals-d))
+    // the device at the terminal's V; read between nodes, it would be the cut's ion fluxes cancelling,
+    // ~1e4 mol/(m²·s) per RT rounding to ~1e-12 against 1/R's 2.7e-13 at 1e6 Ω·m², and Newton would
+    // stall on a 0.5 RT correction that is that rounding)
     let top = 0;
     for (let r = 0; r < n; r++) top = Math.max(top, L.node[r]);
     for (const rb of L.readbacks) top = Math.max(top, rb.node);
@@ -128,8 +127,8 @@ function conductances(L, ws) {
 // the cut passes one of its ends' nodes (a balance row's side test, node ≤ g or node > g, flips between
 // g = node − 1 and g = node; every other row's weight is the cut's alone), so it is evaluated once per
 // stretch of cuts between its ends' nodes, by the same sum: each cut's list is the one a sweep of every
-// channel at that cut would make, entry for entry, in O(channels + crossings) where the sweep took
-// O(cuts × channels), the most of a one-step advance call on a 501-node device (2.0/speed-a). It depends
+// channel at that cut would make, entry for entry, in O(channels + crossings) where a sweep would
+// take O(cuts × channels), most of a one-step advance call. It depends
 // on the layout alone, so it is made over every candidate the terminal has and kept per layout
 // (terminalCuts' layoutCut): each steady run and each step equation reads a cut there.
 function crossingsOf(L, info, cuts) {

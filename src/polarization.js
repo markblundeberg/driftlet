@@ -25,7 +25,7 @@
 //   as held), the totals they leave free kept as r has them (a tethered couple's θ_R + θ_O). Those
 //   reactions are `equilibrated`, their rates what the surface's steady balance asks of them, given
 //   the others'; one asked for more than a tenth of its exchange rate isn't near equilibrium, and
-//   the curve is refused at that V, naming it. (1.x's surfaceEquilibrium, ported: Neon's R4 3.1–3.2.)
+//   the curve is refused at that V, naming it. (1.x's surfaceEquilibrium, ported.)
 // - → { V, current, reactions: [{ equation, level, rate, current, equilibrated? }], bare?,
 //   theta? }, plain arrays per V: each reaction's rate (mol/(m²·s) of electrode, toward its
 //   products as written), its current (A/m² of electrode, anodic positive: the charge its forward
@@ -201,7 +201,7 @@ export function polarization(r, where, V, opts) {
     result.bare = at.map((p) => p.bare);
     result.theta = Object.fromEntries(site.surface.sp.map((sp, x) => [sp.name, at.map((p) => (p.zeta ? p.bare * Math.exp(p.zeta[x]) : held.theta[x]))]));
   }
-  // (2.0's draft docs said coverage, which every readout spells theta: its rename, non-enumerable)
+  // (coverage, which every readout spells theta: its rename, non-enumerable)
   Object.defineProperty(result, 'coverage', { get() { throw new KitError("polarization's coverage became theta (each species' coverage per V, as r.interfaces[name].theta and r.ports[name].theta spell it)"); } });
   return result;
 }
@@ -224,8 +224,8 @@ function lse(l) {
 // strictly convex while any site is bare, its gradient n·(θ − θ_held) and its Hessian the covariance of
 // n over the sites (the bare one at n = 0). Newton's step from the Hessian's square root (Householder),
 // the filled total a direction of its own where every reaction keeps the sites filled, the step capped
-// and searched along by F's slope (Neon's R4 3.1: a tethered couple 99.99…% covered, and two couples at
-// a bare fraction of 1e-15, which fuzzing found; test/polarization.test.js).
+// and searched along by F's slope (a tethered couple 99.99…% covered, and two couples at a bare
+// fraction of 1e-15: test/polarization.test.js).
 // parts: [{ k, surf: [{ s, nu }], b(dV) }]; held: { zeta, theta, bare }. → at(dV) = { lnA, bare }, with
 // rows (the independent reactions, { r: ν over the species, pt }) and gram (their Gram matrix).
 function surfaceEquilibrium(parts, X, held, exchange) {
