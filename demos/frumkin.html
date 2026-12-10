@@ -127,9 +127,10 @@
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT, AVOGADRO, EPS0 } from '../src/index.js';
 import { ohmic, half, WATER_EPSR } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { levelChart } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest, giver } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY, eps = WATER_EPSR * EPS0;
 // The ions, with table μ° (J/mol), so potentials read against SHE.
@@ -271,13 +272,14 @@ function planeRate(sol) {
 // to −1.2 V, each solve warm from the last. (A state with no answer comes back ok: false with its
 // reason, which reading it throws.)
 const Es = Array.from({ length: 33 }, (_, k) => 0.4 - 0.05 * k);
-function sweep(dev) {
-  const start = dev.solve({ V: { left: pzc } }), sols = new Array(Es.length);
+// (dev is compile()'s, or compileInWorker()'s, whose verbs are promises: each is awaited, so either serves)
+async function sweep(dev) {
+  const start = await dev.solve({ V: { left: pzc } }), sols = new Array(Es.length);
   const k0 = Es.findIndex((E) => E < pzc);
   let s = start;
-  for (let k = k0 - 1; k >= 0; k--) s = sols[k] = dev.solve({ from: s, V: { left: Es[k] } });
+  for (let k = k0 - 1; k >= 0; k--) s = sols[k] = await dev.solve({ from: s, V: { left: Es[k] } });
   s = start;
-  for (let k = k0; k < Es.length; k++) s = sols[k] = dev.solve({ from: s, V: { left: Es[k] } });
+  for (let k = k0; k < Es.length; k++) s = sols[k] = await dev.solve({ from: s, V: { left: Es[k] } });
   return sols;
 }
 
@@ -293,42 +295,64 @@ const failed = (e) => {
   console.error(e);
 };
 let dev, sols, curves;
-function rebuild() {
-  setSite(+size.value * 1e-9);
-  document.getElementById('slice').textContent = sliceNotation(electrode(cs()), { right: 'stirred bulk' });
-  dev = null;
+// The sweep solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while it runs (some 500 solves): the electrode at each salt
+// and size compiled in a Worker of its own, the last one's closed when the next is in. The theory's
+// curves run here, giving way to the page between points (giver). One rebuild at a time, a release
+// made meanwhile asking for one more; the figures fade meanwhile, and E's readout waits for it (the
+// theory and the plane's rate read the sites' size, which a rebuild has already moved). (offThread is
+// false in a screenshot, on virtual time, which no Worker's answer reaches: there it solves here.)
+let rebuilding = false;
+const rebuild = latest(async () => {
+  rebuilding = true;
   try {
-    const d = compile(electrode(cs()));
-    sols = sweep(d);
-    curves = { sim: sols.map((r) => -r.terminals.left.current), full: Et.map((E) => theory(cs(), E)), classic: Et.map((E) => theory(cs(), E, 'classic')), none: Et.map((E) => theory(cs(), E, 'none')) };
-    dev = d;
+    setSite(+size.value * 1e-9);
+    document.getElementById('slice').textContent = sliceNotation(electrode(cs()), { right: 'stirred bulk' });
+    const d = await (offThread ? compileInWorker : compile)(electrode(cs())), give = giver();
+    const swept = await sweep(d), next = { sim: swept.map((r) => -r.terminals.left.current) };
+    for (const kind of ['full', 'classic', 'none']) {
+      next[kind] = [];
+      for (const E of Et) {
+        next[kind].push(theory(cs(), E, kind));
+        await give();
+      }
+    }
+    const old = dev;
+    [dev, sols, curves] = [d, swept, next];
+    old?.close?.();
   } catch (e) {
-    failed(e);
-    return;
+    dev = null;
+    throw e;
+  } finally {
+    rebuilding = false;
   }
-  update();
-}
+  await update();
+}, { stale: ['iv', 'levels', 'conc', 'psi', 'layer'].map((id) => document.getElementById(id)), say: failed });
+const uAcm2 = (j) => j * 100; // A/m² to µA/cm²
+
 const labels = () => {
   document.getElementById('saltOut').textContent = `${+(cs() / 1000).toPrecision(2)} M`;
   document.getElementById('aOut').textContent = `${(+size.value).toFixed(1)} nm`;
   document.getElementById('EOut').textContent = `${(+Ein.value).toFixed(2)} V vs SHE`;
 };
-const uAcm2 = (j) => j * 100; // A/m² to µA/cm²
-
-function update() {
+// The state at E: one warm solve from the swept state nearest it, then the drawing.
+const update = latest(async () => {
   labels();
-  if (!dev) return;
+  if (!dev || rebuilding) return; // (a rebuild draws when it's in)
+  const mine = dev, near = nearest();
+  let sol;
   try {
-    draw();
+    sol = await mine.solve({ from: sols[near], V: { left: +Ein.value } });
   } catch (e) {
-    failed(e);
+    if (mine === dev) failed(e); // (else an electrode a rebuild replaced, its Worker closed)
+    return;
   }
-}
-function draw() {
-  const E = +Ein.value;
-  // (warm from the sweep's nearest point)
-  const near = Es.reduce((b, e, k) => (Math.abs(e - E) < Math.abs(Es[b] - E) ? k : b), 0);
-  const sol = dev.solve({ from: sols[near], V: { left: E } }), j = -sol.terminals.left.current, lay = opened(sol);
+  if (mine === dev && !rebuilding) draw(sol);
+}, { say: failed });
+// (warm from the sweep's nearest point)
+const nearest = (E = +Ein.value) => Es.reduce((b, e, k) => (Math.abs(e - E) < Math.abs(Es[b] - E) ? k : b), 0);
+function draw(sol) {
+  const E = +Ein.value, j = -sol.terminals.left.current, lay = opened(sol);
   const lambda = Math.sqrt((eps * RT) / (FARADAY * FARADAY * names.reduce((a, n) => a + ions[n].z * ions[n].z * lay.c[n], 0)));
   const K = lay.K;
   const length = (v) => (v < 1e-6 ? `${(v * 1e9).toPrecision(2)} nm` : v < 1e-3 ? `${(v * 1e6).toPrecision(2)} µm` : `${(v * 1e3).toPrecision(2)} mm`);
@@ -382,23 +406,10 @@ function draw() {
   document.getElementById('layer').innerHTML = levelChart({ x: lay.x, regions: region, faces: [], series },
     { width: 360, height: 300, title: 'concentrations (log₁₀ M)', ylabel: 'log₁₀ c (M)', xlim: [0, xe], range: [Math.max(-24, Math.floor(Math.min(...ys))), Math.ceil(Math.max(...ys)) + 0.5] });
 }
-let pending = false;
-const later = (fn) => () => {
-  if (pending) return;
-  pending = true;
-  requestAnimationFrame(() => {
-    pending = false;
-    fn();
-  });
-};
-Ein.addEventListener('input', later(update));
+Ein.addEventListener('input', update);
 logy.addEventListener('change', update);
 for (const el of [salt, size]) {
-  el.addEventListener('change', () => {
-    // (some 500 solves and theory points: say so, and let the page paint it first)
-    document.getElementById('status').textContent = 'computing…';
-    setTimeout(rebuild, 30);
-  });
+  el.addEventListener('change', rebuild);
   el.addEventListener('input', labels);
 }
 addEventListener('resize', update);

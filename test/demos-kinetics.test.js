@@ -136,7 +136,7 @@ test("demos/frumkin.html: its theory is the simulation's, as the page says", asy
   for (const a of [0.1, 0.7]) {
     setSite(a * 1e-9);
     for (const salt of [1, 10, 100, 316]) {
-      const swept = sweep(compile(electrode(salt)));
+      const swept = await sweep(compile(electrode(salt)));
       sols[`${a} ${salt}`] = swept;
       let dip = 0, plateau = 0, kmax = 0, trim = 1, early = 0;
       const j = Es.map((E, k) => {
