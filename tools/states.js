@@ -23,6 +23,9 @@
 //     --only               just the --state states (and the page's own values)
 //     --query <q>          location.search for every run (?t=…, say), without the '?'
 //     --frames <n>         animation frames each run (4)
+//     --worker             give each run a Worker (tools/demo-page.js's stand-in, a Node thread), so a
+//                          page's solves sent to driftlet/worker run there; without it they run on
+//                          the page's thread (offThread false, as in a screenshot)
 //     --tol <r>            relative difference below which two numbers are the same (1e-6)
 //     --json <file>        everything, for a closer look
 //     --md <file>          the tables as markdown (also printed)
@@ -41,9 +44,10 @@ const opt = (name, fallback) => {
   return k >= 0 ? args[k + 1] : fallback;
 };
 const all = (name) => args.flatMap((a, k) => (a === `--${name}` ? [args[k + 1]] : []));
-const page = args.find((a, k) => !a.startsWith('--') && !args[k - 1]?.startsWith('--'));
+const FLAGS = ['--only', '--worker'];
+const page = args.find((a, k) => !a.startsWith('--') && !(args[k - 1]?.startsWith('--') && !FLAGS.includes(args[k - 1])));
 if (!page) {
-  console.error('usage: node tools/states.js <page> [--base dir|ref] [--clock real|virtual] [--settle ms] [--new file] [--state id=v,…] [--only] [--query q] [--frames n] [--tol r] [--json file] [--md file]');
+  console.error('usage: node tools/states.js <page> [--base dir|ref] [--clock real|virtual] [--settle ms] [--new file] [--state id=v,…] [--only] [--query q] [--frames n] [--worker] [--tol r] [--json file] [--md file]');
   process.exit(2);
 }
 const name = basename(page).replace(/\.html$/, '');
@@ -52,7 +56,8 @@ const tol = +opt('tol', 1e-6), frames = +opt('frames', 4), query = opt('query', 
 // The two versions.
 const { versions } = versionsOf(page, { new: opt('new'), base: opt('base') });
 const [A0, B0] = versions.map((v) => v.tree); // ('base' and 'work', or 'work' alone)
-const run = (v, values) => runPage(v.html, { values, query, frames, plot: recordingPlotAt(v.root), root: v.root, clock, settle });
+const worker = args.includes('--worker');
+const run = (v, values) => runPage(v.html, { values, query, frames, plot: recordingPlotAt(v.root), root: v.root, clock, settle, worker });
 
 // The states: the page's own values, each control at its ends, and any given.
 const ctl = controls(versions.at(-1).html);

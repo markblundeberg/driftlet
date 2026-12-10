@@ -4,7 +4,7 @@
 // each element's text, each SVG it draws, and each chart() it draws (demos/plot.js's), by element id.
 // test/demos.test.js runs every page through it (and test/demos-*.test.js run their theory tests); tools/states.js runs a page's two versions.
 //
-//   runPage(html, { values, query, frames, moves, plot, root, clock, settle }) → { texts, svgs, charts, errors, ms, moved }
+//   runPage(html, { values, query, frames, moves, plot, root, clock, settle, worker }) → { texts, svgs, charts, errors, ms, moved }
 //   pageTheory(html, names) → the named bindings of the page-free head of its script
 //   controls(html) → the page's inputs and selects: [{ id, type, min, max, step, value, options }]
 //   versionsOf(page, { new, base }) → the page's versions, [{ tree, html, from, root }]: with base
@@ -16,13 +16,18 @@
 // and Date.now() off a counter for the run, each read 0.01 ms on from the last (from 0 every run), so
 // a frame budget (budgetMs) and a "solved in" readout are a function of the code's own reads, not
 // the machine's load: two runs of one tree draw the same numbers, and two trees differ only where
-// their code does. The page's ms is then that clock's too.
+// their code does. The page's ms is then that clock's too. worker: true gives the page a Worker (a
+// stand-in: a Node worker_threads thread serving the tree's src/worker-thread.js, whatever URL the
+// page starts it with), so a page whose solves go to driftlet/worker runs them there, and the run
+// waits until no request to a Worker is unanswered; without it the page has no Worker (as Node
+// hasn't), and its offThread is false.
 
 import { pathToFileURL } from 'node:url';
 import { join, basename, resolve } from 'node:path';
 import { readFileSync, existsSync, statSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { Worker as ThreadWorker } from 'node:worker_threads';
 import { root } from './repo.js';
 
 /** The page's module script (a page has one). */
@@ -84,6 +89,41 @@ function anything(record) {
   });
 }
 
+// A module Web Worker serving driftlet/worker, stood in for by a Node thread running the tree's
+// src/worker-thread.js (dir) on its parentPort. Each request posted is in flight (by its id) until
+// its answer comes back (a release, id 0, isn't counted: its answer, if any, is id 0 too).
+function standInWorker(dir, flight, started) {
+  const thread = pathToFileURL(join(dir, 'src/worker-thread.js')).href;
+  const code = `import { parentPort } from 'node:worker_threads';\nimport { serve } from ${JSON.stringify(thread)};\nserve({ postMessage: (m) => parentPort.postMessage(m), addEventListener: (type, fn) => parentPort.on(type, (data) => fn({ data })) });`;
+  return class Worker {
+    #thread;
+    #on = { message: [], error: [] };
+    onmessage = null;
+    onerror = null;
+    constructor() {
+      this.#thread = new ThreadWorker(new URL(`data:text/javascript,${encodeURIComponent(code)}`));
+      started.push(this.#thread);
+      this.#thread.on('message', (data) => {
+        flight.ids.delete(data?.id);
+        for (const fn of [this.onmessage, ...this.#on.message]) fn?.({ data });
+      });
+      this.#thread.on('error', (error) => {
+        for (const fn of [this.onerror, ...this.#on.error]) fn?.({ error, message: error.message });
+      });
+    }
+    postMessage(m) {
+      if (m?.id !== 0) flight.ids.add(m?.id);
+      this.#thread.postMessage(m);
+    }
+    addEventListener(type, fn) {
+      (this.#on[type] ??= []).push(fn);
+    }
+    terminate() {
+      return this.#thread.terminate();
+    }
+  };
+}
+
 let runs = 0;
 
 /**
@@ -95,7 +135,7 @@ let runs = 0;
  * SVG), svgs, charts (each chart() call's spec, the last per canvas), errors (thrown, or written
  * to console.error), the load's ms and each move's ms.
  */
-export async function runPage(html, { values = {}, query = '', frames = 4, moves = [], plot, settle = 50, root: dir = root, clock = 'real' } = {}) {
+export async function runPage(html, { values = {}, query = '', frames = 4, moves = [], plot, settle = 50, root: dir = root, clock = 'real', worker = false } = {}) {
   if (clock !== 'real' && clock !== 'virtual') throw new Error(`runPage: clock is 'real' or 'virtual', got ${clock}`);
   const script = scriptOf(html);
   const texts = {}, svgs = {}, charts = {}, errors = [];
@@ -128,7 +168,9 @@ export async function runPage(html, { values = {}, query = '', frames = 4, moves
   };
   for (const id of Object.keys(values)) if (!ctls.has(id)) throw new Error(`the page has no input or select '${id}' (${[...ctls.keys()].join(', ')})`);
   let frame = 0, pending = 0;
+  const flight = { ids: new Set() }, threads = [];
   const globals = {
+    ...(worker ? { Worker: standInWorker(dir, flight, threads) } : {}),
     document: Object.assign(anything(), {
       getElementById: element,
       querySelector: (sel) => (sel === 'script[type="module"]' ? { textContent: script } : anything()),
@@ -173,6 +215,14 @@ export async function runPage(html, { values = {}, query = '', frames = 4, moves
   }
   let ms = NaN;
   const moved = [];
+  // (until no request to a Worker is unanswered, twice 25 ms apart: a page's next request follows
+  // its last answer at once, or a macrotask on; ten minutes at most)
+  const answered = async () => {
+    for (let quiet = 0, k = 0; quiet < 2 && k < 24000; k++) {
+      await new Promise((r) => setTimeout(r, 25));
+      quiet = flight.ids.size === 0 ? quiet + 1 : 0;
+    }
+  };
   try {
     // (a comment unique to the run, so each run evaluates the script afresh)
     const src = `${resolved(script, { plot, root: dir })}\n// run ${++runs}`;
@@ -187,6 +237,7 @@ export async function runPage(html, { values = {}, query = '', frames = 4, moves
     const drawsLevels = /levels\(|profiles\(|levelChart\(/.test(script);
     for (let k = 0; k < 400 && (pending > 0 || (drawsLevels && Object.keys(svgs).length === 0 && k < 40)); k++) await new Promise((r) => setTimeout(r, 25));
     await new Promise((r) => setTimeout(r, settle));
+    await answered();
     for (const [id, value] of moves) {
       const el = element(id);
       if (typeof value === 'boolean') el.checked = value;
@@ -200,8 +251,10 @@ export async function runPage(html, { values = {}, query = '', frames = 4, moves
       }
       moved.push({ id, value, ms: performance.now() - t });
       await new Promise((r) => setTimeout(r, settle));
+      await answered();
     }
   } finally {
+    await Promise.all(threads.map((w) => w.terminate()));
     console.error = consoleError;
     if (clock === 'virtual') {
       if (realNow) Object.defineProperty(performance, 'now', realNow);
