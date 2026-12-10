@@ -53,22 +53,27 @@ test("one engine: index's result is kit's and plot's, and the README's numbers c
 });
 
 test("compileInWorker starts dist/worker-thread.js, and its device's results and errors are index's", async () => {
-  // (a browser's module Worker, stood in for by a Node worker serving the URL it's given)
+  // (a browser's module Worker, stood in for by a Node worker serving the module it's given. A file:
+  // URL's origin is 'null', so worker-device.js starts it as from an opaque origin, through a data: URL
+  // that imports the thread's own: that URL is read out of it)
   const urls = [];
+  const thread = (url) => /^data:/.test(url) ? JSON.parse(/^import (".*");$/.exec(decodeURIComponent(url.slice(url.indexOf(',') + 1)))[1]) : url;
   globalThis.Worker = class {
     constructor(url, opts) {
-      urls.push(String(url));
+      urls.push(thread(String(url)));
       assert.deepEqual(opts, { type: 'module' });
-      this.w = new NodeWorker(new URL('./serve-worker.js', import.meta.url), { workerData: { url: String(url) } });
+      this.w = new NodeWorker(new URL('./serve-worker.js', import.meta.url), { workerData: { url: urls.at(-1) } });
     }
     addEventListener(type, fn) { this.w.on(type, type === 'message' ? (data) => fn({ data }) : fn); }
     postMessage(m) { this.w.postMessage(m); }
     terminate() { return this.w.terminate(); }
   };
-  after(() => delete globalThis.Worker);
+  const origin = Object.getOwnPropertyDescriptor(globalThis, 'origin');
+  globalThis.origin = 'null';
+  after(() => { delete globalThis.Worker; if (origin) Object.defineProperty(globalThis, 'origin', origin); else delete globalThis.origin; });
   const w = await dist.worker.compileInWorker(pn(dist));
   try {
-    assert.deepEqual(urls, [new URL('../../dist/worker-thread.js', import.meta.url).href]);
+    assert.deepEqual(urls.slice(0, 1), [new URL('../../dist/worker-thread.js', import.meta.url).href]);
     const there = await w.solve({ V: { right: 0.4 } }), here = dist.index.compile(pn(dist)).solve({ V: { right: 0.4 } });
     assert.deepEqual(Array.from(there.phi), Array.from(here.phi));
     assert.equal(there.terminals.right.current, here.terminals.right.current);
