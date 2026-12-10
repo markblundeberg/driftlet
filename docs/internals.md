@@ -1063,8 +1063,12 @@ row the trajectory solves as a rate is read as one (a conductor's node that stor
 row with a conductor's folded in, a closed charge cluster's continuity: `src/step-equation.js`'s reading
 form; a gate whose V is an unknown joins the window it charges into one cluster, its row among the
 cluster's sources, which a floating gate over part of a strictly neutral region needs); a terminal that
-stores nothing has $`\lambda = 0`$, and where the device's only other terminal is a
-source its current is Kirchhoff's, exactly. The last step's own reading, which
+stores nothing has $`\lambda = 0`$. Where every terminal but one is a source (a held current, a
+source behind R), that one's current is minus their sum, Kirchhoff's, exactly, and its error is theirs:
+the device's total charge is zero at every instant, which each step's state holds and the carried
+error's linearization needn't (through its Ramo weight, a bath contact at open circuit read thousands of
+times its zero current's scale); its weight, where it stores something, still splits it into
+displacement and conduction. The last step's own reading, which
 closes its charge ledger exactly, stays as `ledger`. Beside each current advance carries its error:
 the numerical states solve the step's rows, the trajectory solves them with BDF2's defect
 $`-c_3 h^3 \ddot F`$, so one back-substitution a step with the step's own factor carries the

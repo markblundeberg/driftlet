@@ -35,9 +35,9 @@
 // (Σ w·∂F_r/∂V̂, a held current's or a source's behind R as well as a held voltage's). A terminal that
 // stores nothing (c = 0: a metal's contact, a port on a conductor) has λ = 0 whatever K is.
 //
-// Kirchhoff, where it gives a current without the state: a two-terminal device with one terminal sourced reads
-// the other as minus the source where that one stores nothing; and where every terminal but one passes and
-// stores nothing by construction, that one reads 0 (zeroed), its error and resolution none.
+// Kirchhoff, where it gives a current without the state: where every terminal but one is sourced, that one
+// reads minus their sum (mirrored), its error theirs and its rounding none; and where every terminal but one
+// passes and stores nothing by construction, that one reads 0 (zeroed), its error and resolution none.
 // stateCurrent(model, eqn) → { refresh(x) → {ok, usable, lost, why, factored}, read(x, into, vdot?, parts?)
 //   (A/m², each terminal; parts {conduction, displacement} filled if given: NaN where a split can't
 //   be read, a sourced terminal's λ_Q or a mirrored one's λ lost), gradient(x, t, into, gross?)
@@ -211,15 +211,18 @@ export function stateCurrent(model, eqn) {
     }
     return state;
   }
-  // Where the device has two terminals, one of them sourced, the other's current is minus the source's:
-  // the device's total charge is zero at every instant (Gauss), so its terminal currents sum to zero.
-  // Where that terminal stores nothing (its weight zero, its current its supplies' rates: the Fe cell
-  // at a held current, its other a metal's contact) the reading takes Kirchhoff's, with no state in it,
-  // exactly (its error and resolution none, where its supplies' rates agree with it to 2e-16 of 10 A/m²
-  // but the resolution's first-order bound said 7e-3 A/m² at rtol 1e-6, 1e-9 s in); and where λ can't be
-  // found at all.
-  const mirror = nt === 2 && held.filter(Boolean).length === 1 && sourced.some(Boolean) ? { held: held[0] ? 0 : 1, source: held[0] ? 1 : 0 } : null;
-  const mirrored = (t) => mirror && mirror.held === t && (!state.ok || !weighs[t]);
+  // Where every terminal but one is sourced (its current held, or a source's behind R), that one's current
+  // is minus their sum: the device's total charge is zero at every instant (Gauss), so its terminal
+  // currents sum to zero. The reading takes Kirchhoff's, exactly: its error theirs (none at held currents), its rounding
+  // none. Through its Ramo weight, ∇I·E would read the carried error's inconsistent part, which no step's
+  // state has (each holds Kirchhoff): at open circuit, thousands of times the zero current's scale, and the
+  // resolution's first-order bound would be the weight's rows' rounding, not the source's. Where the
+  // terminal stores something, its weight still gives the split: displacement from λ_Q, conduction the rest.
+  const mirror = nt >= 2 && held.filter(Boolean).length === 1 && held.every((h, t) => h || sourced[t] !== null)
+    ? { held: held.indexOf(true), sources: held.flatMap((h, t) => (h ? [] : [t])) } : null;
+  const mirrored = (t) => mirror !== null && mirror.held === t;
+  // (a mirrored terminal whose Ramo weight was found: its split is read through it)
+  const splitByWeight = (t) => state.ok && weighs[t] === 1;
   // And where every terminal but one passes and stores nothing by construction (held at a voltage, no supply
   // or charge readback of its own, no store on it: an 'uncharged' far end of a strictly neutral device), that
   // one's current is minus their sum, zero at every instant: read as 0, its gradient 0, its rounding none.
@@ -269,7 +272,7 @@ export function stateCurrent(model, eqn) {
     const ws = x.ws;
     if (vdot) driveDerivatives(ws, vdot);
     for (let t = 0; t < nt; t++) {
-      if (mirrored(t)) continue;
+      if (mirrored(t) && !(parts && splitByWeight(t))) continue;
       if (t === zeroed) { into[t] = 0; if (parts) { parts.conduction[t] = 0; parts.displacement[t] = 0; } continue; }
       if (!held[t]) {
         const s = sourced[t];
@@ -305,12 +308,16 @@ export function stateCurrent(model, eqn) {
       into[t] = FARADAY * (box + q);
       if (parts) { parts.conduction[t] = FARADAY * box; parts.displacement[t] = FARADAY * q; }
     }
-    if (mirror && mirrored(mirror.held)) {
-      into[mirror.held] = -into[mirror.source];
-      // (its split: a terminal that stores nothing passes conduction alone; where λ was lost, unread)
+    if (mirror) {
+      const t = mirror.held;
+      let sum = 0;
+      for (const s of mirror.sources) sum += into[s];
+      into[t] = 0 - sum; // (+0 where they sum to zero)
+      // (its split: displacement through its weight, read above, conduction the rest; a terminal that
+      // stores nothing passes conduction alone; where λ was lost, unread)
       if (parts) {
-        const known = state.ok && !weighs[mirror.held];
-        parts.conduction[mirror.held] = known ? into[mirror.held] : NaN; parts.displacement[mirror.held] = known ? 0 : NaN;
+        if (splitByWeight(t)) parts.conduction[t] = into[t] - parts.displacement[t];
+        else { const known = state.ok; parts.conduction[t] = known ? into[t] : NaN; parts.displacement[t] = known ? 0 : NaN; }
       }
     }
     return into;
@@ -321,8 +328,19 @@ export function stateCurrent(model, eqn) {
   // entry is known to a few ε of it. Where the reading is a difference of large terms that cancel at every
   // state (a held terminal's Ramo reading that Kirchhoff makes the source's, its rows' partials 1e4 a
   // thermal unit cancelling), the entry is that rounding, not a slope (advance.js errorsAt)
+  let mirrorGrad = null, mirrorGross = null;
   function gradient(x, t, into, gross = null) {
-    if (mirrored(t)) { gradient(x, mirror.source, into, gross); for (let k = 0; k < n; k++) into[k] = -into[k]; return into; }
+    if (mirrored(t)) {
+      const one = (mirrorGrad ??= new Float64Array(n)), oneGross = gross && (mirrorGross ??= new Float64Array(n));
+      into.fill(0);
+      if (gross) gross.fill(0);
+      for (const s of mirror.sources) {
+        gradient(x, s, one, oneGross);
+        for (let k = 0; k < n; k++) into[k] -= one[k];
+        if (gross) for (let k = 0; k < n; k++) gross[k] += oneGross[k];
+      }
+      return into;
+    }
     into.fill(0);
     if (gross) gross.fill(0);
     if (t === zeroed) return into;

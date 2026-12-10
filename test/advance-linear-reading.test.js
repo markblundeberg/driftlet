@@ -10,7 +10,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/compile.js';
 import { compile as compileFacade } from '../src/index.js';
-import { internalsOf } from '../src/api.js';
 import { solve } from '../src/steady.js';
 import { solution } from '../src/readout.js';
 import { advance } from '../src/advance.js';
@@ -80,10 +79,12 @@ test('∇I·E is the refreshed difference, λ the same at x and x − E: a rampe
   judge('the salt cell at 1e-8 s', s, advance(s, rest.state, { V: { right: 0.11 } }, { t1: 1e-8 }), 'right');
 });
 
-test('where ∇I·E\'s own rounding is over a hundredth of the scale, the difference is taken: a held current\'s Kirchhoff twin reads 0, a junction\'s rounding stays under its resolution', () => {
-  // A diode held at a reverse current: its other contact's Ramo reading is Kirchhoff's −I to the bit at any
-  // state, so its error is 0. ∇I's entry on the held V is an ulp of two partials of ~1e4 a thermal unit that
-  // cancel, and E's 0.017 RT there read 3e-9 A/m², 1.4–1.7× the scale (drives.test.js's step deep in reverse)
+test('a current Kirchhoff gives, every other terminal a source, is read as minus theirs with their error: a held current\'s twin, a junction\'s contact at a held I = 0', () => {
+  // A diode held at a reverse current: its other contact's current is Kirchhoff's −I at every state, so its
+  // error is 0. Through its Ramo weight, ∇I's entry on the held V was an ulp of two partials of ~1e4 a
+  // thermal unit that cancel, and E's 0.017 RT there read 3e-9 A/m², 1.4–1.7× the scale (drives.test.js's
+  // step deep in reverse), which the difference I(x) − I(x − s·E) was taken for (errorsAt). Read as minus the
+  // held current (state-current.js, mirrored) it needs no reading of the state at all.
   const drive = (def, side, c) => ({ ...def, contacts: { ...def.contacts, [side]: { ...def.contacts[side], V: undefined, ...c } } });
   const def = fx.diode(), vm = compile(def), vs = solve(vm, null, { V: { left: -1 } });
   assert.ok(vs.ok, vs.reason);
@@ -93,13 +94,15 @@ test('where ∇I·E\'s own rounding is over a hundredth of the scale, the differ
   for (let k = 1; k <= 3; k++) {
     const r = advance(im, s, { I: { left: 1.01 * I } }, { t1: k * 100, step: 100 });
     assert.ok(r.ok, r.reason);
-    assert.equal(r.state.terminals.right.currentError, 0, `step ${k}: the right contact's error, Kirchhoff's`);
-    assert.ok(r.diagnostics.readingDifferences >= 1, 'taken as the difference');
+    const T = r.state.terminals;
+    assert.equal(T.right.currentError, 0, `step ${k}: the right contact's error, Kirchhoff's`);
+    assert.equal(T.right.current + T.left.current, 0, `step ${k}: the right contact reads minus the held current`);
+    assert.equal(r.diagnostics.readingDifferences, undefined, 'no difference wanted');
     s = r.state;
   }
   // stress's junction 18 (advance-gauss-floor), its right contact at a held I = 0: the left current is 0 by
-  // Kirchhoff and reads ~1e-9 A/m², rounding under its resolution of ~2e-6; its error, the difference, reads
-  // that rounding (I(x − s·E) wandering by ±2e-9 at any s), far under the resolution the scale counts
+  // Kirchhoff. Through its Ramo weight it read ~1e-9 A/m², rounding under its resolution of ~2e-6, and its
+  // error, the difference, that rounding (I(x − s·E) wandering by ±2e-9 at any s); read as Kirchhoff's, 0
   const ions = { 'K+': { z: 1, D: 2.052844622360725e-9, mu0: -283270 }, 'Zn2+': { z: 2, D: 7.374296216247264e-10, mu0: -147060 }, 'Cl-': { z: -1, D: 2.1315177683377585e-9, mu0: -131228 }, 'NO3-': { z: -1, D: 1.995150981977567e-9, mu0: -111250 } };
   const water = { species: Object.entries(ions).map(([name, q]) => ({ name, z: q.z, cRef: 1000 })), materials: { water: { epsr: 78.3, species: Object.fromEntries(Object.entries(ions).map(([n, q]) => [n, { D: q.D, mu0: q.mu0 }])), T: 300, mu0T: 298.15 } } };
   const left = { 'K+': 0.026663502129836616, 'Zn2+': 33.16272192857738, 'NO3-': 35.27483167251197, 'Cl-': 31.07727568677263 };
@@ -109,9 +112,8 @@ test('where ∇I·E\'s own rounding is over a hundredth of the scale, the differ
     contacts: { left: { bath: { c: { ...left }, reference: 'NO3-' }, V: 0 }, right: { bath: { c: { ...right }, reference: 'NO3-' }, I: 0 } }, grid: { hmin: 3.22e-10, hmax: 4e-5, ratio: 1.2 } });
   const a = dev.advance({ by: 1e-9 });
   assert.ok(a.ok, a.reason);
-  const model = internalsOf(dev).model, T = a.terminals.left, { difference, lambdaMoved } = readings(model, a.state, 0);
-  assert.ok(lambdaMoved <= 1e-10, `λ moved ${lambdaMoved}`);
-  assert.ok(a.diagnostics.readingDifferences >= 1, 'taken as the difference');
-  assert.ok(Math.abs(T.currentError - difference) <= 1e-12 * Math.abs(difference), `its error ${T.currentError}, the difference ${difference}`);
-  assert.ok(Math.abs(T.currentError) < 0.01 * T.currentResolution, `${T.currentError} far under the resolution ${T.currentResolution}`);
+  const T = a.terminals.left;
+  assert.ok(Object.is(T.current, 0), `the left current ${T.current}, Kirchhoff's 0`);
+  assert.equal(T.currentError, 0);
+  assert.equal(a.diagnostics.readingDifferences, undefined, 'no difference wanted');
 });
