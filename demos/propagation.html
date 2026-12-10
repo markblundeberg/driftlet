@@ -301,23 +301,30 @@ function draw() {
 
 // Played back at a pace, on and on; each frame advances in a time budget.
 // Each frame advances in a time budget, in the Worker, and draws when it's back (frames that come
-// meanwhile wait).
-let last, looping = false, stepping = null;
+// meanwhile wait). The device's calls go one after another (serially): a frame's step, and an edit
+// made while paused, so a state is always the device's own.
+let last, looping = false, stepping = false, chain = Promise.resolve();
+const serially = (job) => (chain = chain.then(job).catch(noAnswer));
 function frame(now = performance.now()) {
-  stepping ??= (async () => {
-    try {
-      if (edited) await applyEdit();
-      if (stopped) return;
-      const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
-      last = now;
-      const t = state.time, perSecond = +els.pace.value;
-      keep(await run(dev, state, perSecond > 0 ? t + wall * perSecond : t + 0.05, params(), 12));
-      draw();
-    } catch (e) {
-      noAnswer(e);
-      stopped = true;
-    }
-  })().finally(() => (stepping = null));
+  if (!stepping) {
+    stepping = true;
+    serially(async () => {
+      try {
+        if (edited) await applyEdit();
+        if (stopped) return;
+        const wall = Math.min(0.1, (now - (last ?? now)) / 1000);
+        last = now;
+        const t = state.time, perSecond = +els.pace.value;
+        keep(await run(dev, state, perSecond > 0 ? t + wall * perSecond : t + 0.05, params(), 12));
+        draw();
+      } catch (e) {
+        noAnswer(e);
+        stopped = true;
+      } finally {
+        stepping = false;
+      }
+    });
+  }
   if (!stopped && !pause.paused) requestAnimationFrame(frame);
   else looping = false;
 }
@@ -366,7 +373,7 @@ for (const id of ['radius', 'temp', 'na']) {
   els[id].addEventListener('input', () => {
     showControls();
     edited = true;
-    if (!looping) (stepping ?? Promise.resolve()).then(() => edited && applyEdit());
+    if (!looping) serially(() => edited && applyEdit());
   });
 }
 showCode();

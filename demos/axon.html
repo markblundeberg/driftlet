@@ -525,26 +525,34 @@ function paintIons(now) {
 requestAnimationFrame(paintIons);
 // Played back at a pace, on and on; each frame advances in a time budget, in the Worker, and draws
 // when it's back (frames that come meanwhile wait).
-let last, looping = false, stepping = null;
+// (The device's calls go one after another, serially: a frame's step, and an edit made while paused,
+// so a state is always the device's own.)
+let last, looping = false, stepping = false, chain = Promise.resolve();
+const serially = (job) => (chain = chain.then(job).catch(noAnswer));
 function frame(now = performance.now()) {
   if (!stepping) {
-    stepping = (async () => {
-      if (edited) await rebuild();
-      if (stopped) return;
-      const wall = Math.min(0.1, (now - (last ?? now)) / 1000), mine = dev;
-      last = now;
-      const t = state.time, perSecond = +els.pace.value;
+    stepping = true;
+    serially(async () => {
       try {
-        const sol = await run(mine, state, perSecond > 0 ? t + wall * perSecond : t + 0.2, params(), probes, 12);
-        if (dev !== mine) return; // (a start since: its axon draws next)
-        keep(sol);
-        draw();
-      } catch (e) {
-        if (dev !== mine) return; // (an axon a start replaced, its Worker closed under it)
-        noAnswer(e);
-        stopped = true;
+        if (edited) await rebuild();
+        if (stopped) return;
+        const wall = Math.min(0.1, (now - (last ?? now)) / 1000), mine = dev;
+        last = now;
+        const t = state.time, perSecond = +els.pace.value;
+        try {
+          const sol = await run(mine, state, perSecond > 0 ? t + wall * perSecond : t + 0.2, params(), probes, 12);
+          if (dev !== mine) return; // (a start since: its axon draws next)
+          keep(sol);
+          draw();
+        } catch (e) {
+          if (dev !== mine) return; // (an axon a start replaced, its Worker closed under it)
+          noAnswer(e);
+          stopped = true;
+        }
+      } finally {
+        stepping = false;
       }
-    })().finally(() => (stepping = null));
+    });
   }
   if (!stopped && !pause.paused) requestAnimationFrame(frame);
   else looping = false;
@@ -581,7 +589,7 @@ const rebuild = async () => {
   }
 };
 for (const id of ['I', 'period']) els[id].addEventListener('input', showControls);
-for (const id of ['temp', 'na', 'k']) els[id].addEventListener('input', () => { showControls(); edited = true; if (!looping) (stepping ?? Promise.resolve()).then(() => edited && rebuild()); });
+for (const id of ['temp', 'na', 'k']) els[id].addEventListener('input', () => { showControls(); edited = true; if (!looping) serially(() => edited && rebuild()); });
 
 // A start (a different layout: from rest again) one at a time, a change made meanwhile asking for one
 // more. The first, with ?t=… ms, goes straight there and holds (for screenshots).
