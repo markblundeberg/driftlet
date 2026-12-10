@@ -116,8 +116,9 @@
 <script type="module">
 import { compile, units, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
 import { live } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest, reach } from './common.js';
 
 const T = 300, VT = (GAS_CONSTANT * T) / FARADAY, N = units.perCm3(1e21), eV = units.eV;
 const EX = 1.7, HOMO = 5.2, LUMO = 4.0, tauX = 1e-9, alpha = 1e7, PHI1 = 1e-3, kSplit = 1e3, kCT = 1e-2, La = units.nm(40);
@@ -177,19 +178,22 @@ const J0 = FARADAY * kCT * Math.exp((-0.5 * (HOMO - LUMO)) / VT); // A/m²
 
 // The J–V curves, lit and dark (V is the anode above the cathode, J the photocurrent positive), each
 // swept warm from 0 to 0.6 V; the open circuit, warm from the end of the lit sweep; and the theory.
-function curve(dev, what) {
-  let r = answer(dev.solve(), `${what} at 0 V`);
+async function curve(dev, what) {
+  let r = answer(await dev.solve(), `${what} at 0 V`);
   const J = [];
   for (let k = 0; k <= 30; k++) {
-    r = answer(dev.solve({ from: r, V: { right: -0.02 * k } }), `${what} at ${(0.02 * k).toFixed(2)} V`);
+    r = answer(await dev.solve({ from: r, V: { right: -0.02 * k } }), `${what} at ${(0.02 * k).toFixed(2)} V`);
     J.push(delivered(r));
   }
   return { J, r };
 }
-function operating(p) {
-  const lit = compile(cell(p)), { J, r } = curve(lit, 'the lit curve');
-  const dark = curve(lit.edit({ 'light/sun/flux': 0 }), 'the dark curve').J; // (a light of flux 0 is dark)
-  const oc = answer(lit.solve({ from: r, I: { right: 0 } }), 'open circuit');
+// The lit device is compile()'s, or compileInWorker()'s, whose verbs are promises (each is awaited, so
+// either serves).
+async function operating(p, lit = compile(cell(p))) {
+  const { J, r } = await curve(lit, 'the lit curve'), unlit = await lit.edit({ 'light/sun/flux': 0 }); // (a light of flux 0 is dark)
+  const dark = (await curve(unlit, 'the dark curve')).J;
+  unlit.release?.();
+  const oc = answer(await lit.solve({ from: r, I: { right: 0 } }), 'open circuit');
   // (J_ph from the exciton theory, not the splitting rate the solve gives at open circuit: that
   // inverts the interface's own rate law and checks nothing else)
   const Jph = FARADAY * PHI1 * p.light * collected(p.d, p.LX);
@@ -198,17 +202,17 @@ function operating(p) {
     theory: Jph / 10, detailed: VT * Math.log(Jph / J0 + 1),
   };
 }
-// J_sc against the donor's thickness, at 1× light: the simulated EQE at nine thicknesses, the theory's
-// and the absorbed fraction every nanometre.
-function thickness(LX) {
-  const ds = [5, 10, 20, 30, 45, 60, 80, 100, 150], fine = Array.from({ length: 151 }, (_, k) => k);
-  return {
-    d: ds,
-    sim: ds.map((d) => (delivered(answer(compile(cell({ d: units.nm(d), LX, light: 1 })).solve(), `short circuit at ${d} nm`)) * 10) / (FARADAY * PHI1)),
-    fine,
-    theory: fine.map((d) => collected(units.nm(d), LX)),
-    absorbed: fine.map((d) => -Math.expm1(-alpha * units.nm(d))),
-  };
+// J_sc against the donor's thickness, at 1× light: the simulated EQE at nine thicknesses (each device
+// make(def)'s, freed after its solve where it's a Worker's), the theory's and the absorbed fraction every
+// nanometre.
+async function thickness(LX, make = compile) {
+  const ds = [5, 10, 20, 30, 45, 60, 80, 100, 150], fine = Array.from({ length: 151 }, (_, k) => k), sim = [];
+  for (const d of ds) {
+    const dev = await make(cell({ d: units.nm(d), LX, light: 1 }));
+    sim.push((delivered(answer(await dev.solve(), `short circuit at ${d} nm`)) * 10) / (FARADAY * PHI1));
+    dev.release?.();
+  }
+  return { d: ds, sim, fine, theory: fine.map((d) => collected(units.nm(d), LX)), absorbed: fine.map((d) => -Math.expm1(-alpha * units.nm(d))) };
 }
 // (All above runs without a page: test/demos-semis.test.js checks it against the theory.)
 
@@ -220,18 +224,30 @@ const say = (e) => {
   console.error(e);
 };
 
+// The sweeps solve in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while they run: the cell at each setting compiled in a
+// Worker of its own, the thickness plot's cells reached from it there (reach: an edit, and a regrid
+// where the grid follows the layer), and closed when they're done; the thickness plot only when the
+// excitons' diffusion length changes. A release made while they run asks for one more, at the
+// sliders' values then. (offThread is false in a screenshot, on virtual time, which no Worker's
+// answer reaches: there they solve here, each cell compiled.)
 let jv, thick;
-function sweep() {
-  jv = operating(params());
-  jv.stats = `J_sc = ${jv.Jsc.toFixed(3)} mA/cm² (exciton theory ${jv.theory.toFixed(3)}) · V_oc = ${jv.Voc.toFixed(4)} V (detailed balance ${jv.detailed.toFixed(4)})`;
-}
+const sweep = latest(async () => {
+  const p = params(), lit = await (offThread ? compileInWorker : compile)(cell(p));
+  try {
+    const op = await operating(p, lit);
+    op.stats = `J_sc = ${op.Jsc.toFixed(3)} mA/cm² (exciton theory ${op.theory.toFixed(3)}) · V_oc = ${op.Voc.toFixed(4)} V (detailed balance ${op.detailed.toFixed(4)})`;
+    jv = op;
+    if (thick?.LX !== p.LX) thick = { LX: p.LX, ...(await thickness(p.LX, offThread ? (def) => reach(lit, def) : compile)) };
+  } finally {
+    lit.close?.();
+  }
+  if (dev.result) draw(dev.result);
+}, { stale: ['jv', 'thick'].map((id) => document.getElementById(id)), say });
 const attempt = (f) => {
   try { f(); } catch (e) { say(e); }
 };
-attempt(() => {
-  sweep();
-  thick = thickness(params().LX);
-});
+sweep();
 
 // live() solves each change warm from the last; a change it can't answer keeps the last good result,
 // and says why.
@@ -249,21 +265,12 @@ const hardware = () => {
   return dev.edit({ 'regions/donor/length': d, 'materials/donor/species/X/D': (LX * LX) / tauX, 'light/sun/flux': PHI1 * g });
 };
 V.addEventListener('input', () => dev.set({ V: { right: -V.value } }));
-dIn.addEventListener('change', () => {
-  attempt(sweep);
-  hardware();
-});
-LXin.addEventListener('change', () => {
-  attempt(() => {
+for (const el of [dIn, LXin, light]) {
+  el.addEventListener('change', () => {
     sweep();
-    thick = thickness(params().LX);
+    hardware();
   });
-  hardware();
-});
-light.addEventListener('change', () => {
-  attempt(sweep);
-  hardware();
-});
+}
 for (const el of [dIn, LXin, light]) el.addEventListener('input', labels); // (readouts while dragging; the solves on release)
 function labels() {
   document.getElementById('dOut').textContent = `${dIn.value} nm`;
@@ -273,6 +280,7 @@ function labels() {
 }
 
 function draw(sol) {
+  if (!jv || !thick) return; // (the sweeps not yet in: drawn again when they are)
   const p = params(), bias = sol.terminals.left.V - sol.terminals.right.V;
   document.getElementById('Vout').textContent = `${bias.toFixed(3)} V`;
   labels();

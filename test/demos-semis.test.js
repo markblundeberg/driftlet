@@ -296,20 +296,20 @@ test("demos/organic.html: J_sc against exciton diffusion, V_oc against detailed 
   // within 5.8e-5 V of V_T ln(J_ph/J₀ + 1); J_sc within 3e-4 of the exciton theory at the page's values,
   // 5–9% under it at 5 nm and 150 nm, which the next part explains)
   for (const [d, LX, light] of [[20, 10, 1], [5, 3, 0.1], [5, 50, 3], [150, 3, 1], [150, 50, 3], [150, 50, 0.1], [20, 10, 3]]) {
-    const op = operating(P(d, LX, light)), at = `${d} nm, L ${LX} nm, ${light}×`;
+    const op = await operating(P(d, LX, light)), at = `${d} nm, L ${LX} nm, ${light}×`;
     assert.ok(Math.abs(op.Voc - op.detailed) < 1e-4, `${at}: V_oc ${op.Voc} against detailed balance's ${op.detailed}`);
     assert.ok(op.Jsc < op.theory * (d === 20 ? 1.001 : 1) && op.Jsc > op.theory * 0.9, `${at}: J_sc ${op.Jsc} against the exciton theory's ${op.theory}`);
     if (d === 20) assert.ok(Math.abs(op.Jsc / op.theory - 1) < 1e-3, `${at}: J_sc ${op.Jsc} on the exciton theory's ${op.theory}`);
     assert.ok(Math.abs(op.dark[0]) < 1e-9 * op.Jsc, `${at}: no current in the dark at 0 V (${op.dark[0]})`);
   }
   // "at 150 nm, a 50 nm diffusion length and three times the light ..., 4.98 mA/cm² against 5.45"
-  const quoted = operating(P(150, 50, 3));
+  const quoted = await operating(P(150, 50, 3));
   assert.equal(quoted.Jsc.toFixed(2), '4.98');
   assert.equal(quoted.theory.toFixed(2), '5.45');
   // The thickness plot: on the curve from 10 to 80 nm (within 0.45%), "at 5 nm, and from about 100 nm,
   // the points fall a few percent under the curve" (4.8–6.4% at 5 and 150 nm, 0.4–1% at 100).
   for (const LX of [3, 10, 50]) {
-    const t = thickness(units.nm(LX));
+    const t = await thickness(units.nm(LX));
     t.d.forEach((d, k) => {
       const ratio = t.sim[k] / collected(units.nm(d), units.nm(LX)), at = `L ${LX} nm, ${d} nm: EQE ${t.sim[k]} over theory ${ratio}`;
       if (d >= 10 && d <= 80) assert.ok(Math.abs(ratio - 1) < 5e-3, at);
