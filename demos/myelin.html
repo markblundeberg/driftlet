@@ -427,6 +427,7 @@ function draw() {
 // frame catches up, the other waits), and draws when both are back; frames that come meanwhile wait.
 let last, looping = false, stepping = null;
 function frame(now = performance.now()) {
+  if (stopped) return void (looping = false);
   if (!stepping) {
     const wall = Math.min(0.1, (now - (last ?? now)) / 1000), these = axons;
     last = now;
