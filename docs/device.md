@@ -1590,7 +1590,7 @@ promise?, numerics? })`: adaptive, variable-step BDF2 from the state given (cold
 |---|---|---|
 | `by` or `to` | required, one of them | a duration (s), or a time on the state's clock (s) |
 | `V`, `I`, `R` | the state's drive | controls; a `V` or `I` may be a [waveform](#terminals) on the state's clock |
-| `record` | none | `{ every: Δt }` or `{ times: [t, …] }`, with `probes` beside either: what `trace` holds. `times` records those in the call's span, after its start to its end (one within the clock's rounding of the end is the end), and skips the rest, so a frame loop passes one grid every frame |
+| `record` | none | `{ every: Δt }` or `{ times: [t, …] }`, with `probes` beside either: what `trace` holds. `times` records those in the call's span, after its start to its end, and skips the rest, so a frame loop passes one grid every frame. A time within the clock's rounding ($`64\varepsilon\lvert t\rvert`$, at most $`10^{-9}`$ of the call's span) of the end, on either side, is the end; of the start, row 0; of another recorded time, that time: no two rows ulps apart. A frame's `to` summed frame by frame (`by`) drifts from a grid $`k\,\Delta t`$ past that after a thousand frames or so: take `to` from the grid, or from a wall clock |
 | `rtol` | 1e-3 | the accuracy promised at the time reported (below) |
 | `maxStep` | none | the longest step, s |
 | `method` | `'bdf2'` | or `'be'`, backward Euler |

@@ -629,10 +629,11 @@ export function clockSpanProblem(t0, t1, by) {
 
 // The times options.record asks a trace at: { every: Δt } (t0 + kΔt for k = 1, 2, … to t1, t1 itself where
 // the last falls within rounding of it) or { at: [t, …] } (those in (t0, t1], sorted, each once; the rest
-// skipped, so a page passes its whole grid every frame; one within the clock's rounding of an end, that end's
-// 4ε·|t| but at most 1e-9 of the span, is that end: past t1, t1; after t0, t0's row 0. Inside the span
-// otherwise, each time as given). A grid point a rounding past to is to: refused, it would fail the frame,
-// and skipped, it would come back in the next frame as a landing ulps after its start.
+// skipped, so a page passes its whole grid every frame; inside the span, each time as given). A time within
+// the clock's rounding of a landing is that landing: of t1, on either side, t1; of t0, t0's row 0; of an
+// interior breakpoint, the breakpoint; of an earlier record time, that time. A grid point a rounding past to
+// is to: refused, it would fail the frame, and skipped, it would come back in the next frame as a landing
+// ulps after its start; one a rounding before to, a row of its own, is a dt of ulps in a differenced trace.
 // → null (no trace), the times, or a reason. (A cap of 1e7 times: each holds a sample per terminal.)
 function recordTimes(record, t0, t1, edges) {
   if (record === undefined) return null;
@@ -641,6 +642,11 @@ function recordTimes(record, t0, t1, edges) {
   if (record.probe !== undefined && typeof record.probe !== 'function') return 'record.probe is a function of a state, returning the probes\' readings';
   const keys = Object.keys(record).filter((k) => k !== 'probe');
   if (keys.length !== 1 || !['every', 'at'].includes(keys[0])) return `record takes one of every (a spacing, s) or at (a list of times, s), got ${keys.map((k) => JSON.stringify(k)).join(', ') || 'nothing'}`;
+  // The clock's rounding at t: 64ε·|t|, where two routes to one time part (600 × 0.01 s against 12/2 s, a
+  // frame's summed to = t + by against a grid's k·Δt: tens of ulps), but never past 1e-9 of the span, which
+  // at a late clock is ulps the steps resolve (at t = 1e6 s an ulp is 1.2e-10 s, and a call stepped by single
+  // ulps lands on each); from t0 = 0 none, where a first step can end at femtoseconds.
+  const cap = 1e-9 * (t1 - t0), near = (t) => Math.min(64 * Number.EPSILON * Math.abs(t), cap);
   let times;
   if (record.every !== undefined) {
     const dt = record.every;
@@ -660,15 +666,11 @@ function recordTimes(record, t0, t1, edges) {
   } else {
     if (!(Array.isArray(record.at) || ArrayBuffer.isView(record.at))) return 'record.at must be a list of times (s, on the state\'s clock)';
     if (record.at.length > 1e7) return `record.at: ${record.at.length} times (at most 1e7)`;
-    // (each end's own rounding, 4ε·|t|, but never past 1e-9 of the span, which at a late clock is ulps the
-    // steps resolve: at t = 1e6 s, 4ε·|t| is 7.7 ulps, and a call stepped by single ulps lands on each; and
-    // from t0 = 0 none, where a first step can end at femtoseconds)
-    const cap = 1e-9 * (t1 - t0), near0 = Math.min(4 * Number.EPSILON * Math.abs(t0), cap), near1 = Math.min(4 * Number.EPSILON * Math.abs(t1), cap);
     times = [];
     for (const t of record.at) {
       if (!(typeof t === 'number' && Number.isFinite(t))) return `record.at: each time is a finite number (s, on the state's clock), got ${t}`;
-      if (t > t0 + near0 && t <= t1) times.push(t);
-      else if (t > t1 && t - t1 <= near1) times.push(t1);
+      if (Math.abs(t - t1) <= near(t1)) times.push(t1);
+      else if (t > t0 + near(t0) && t < t1) times.push(t);
     }
   }
   // Land near an interior breakpoint on its left (two routes to one time, 600 × 0.01 s and 12/2 s, can differ
@@ -681,12 +683,17 @@ function recordTimes(record, t0, t1, edges) {
     for (const e of edges) {
       if (e === t0) continue;
       const d = Math.abs(t - e);
-      if (d < distance && d <= 64 * Number.EPSILON * Math.abs(e)) { nearest = e; distance = d; }
+      if (d < distance && d <= near(e)) { nearest = e; distance = d; }
     }
     times[k] = nearest;
   }
   times.push(t1);
-  return [...new Set(times)].sort((a, b) => a - b);
+  const sorted = [...new Set(times)].sort((a, b) => a - b), kept = [];
+  for (const t of sorted) {
+    if (kept.length && t - kept.at(-1) <= near(t)) { if (t === t1) kept[kept.length - 1] = t1; }
+    else kept.push(t);
+  }
+  return kept;
 }
 
 // A cold start (state null) and a jump are each projected in one Newton solve, with no

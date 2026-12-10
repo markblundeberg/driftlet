@@ -133,11 +133,11 @@ test('record times outside a call\'s span are skipped, not refused: a frame loop
     rows.push(...r.trace.t.slice(1));
     // (no landing within the clock's rounding of the frame's start: 1.0000000000000003e-4 in the second
     // frame, which would be a step of 2 ulps)
-    assert.ok(r.trace.t.slice(1).every((t) => t - from.time > 4 * Number.EPSILON * from.time), `to ${to}: ${r.trace.t.slice(0, 3)}`);
+    assert.ok(r.trace.t.slice(1).every((t) => t - from.time > 64 * Number.EPSILON * from.time), `to ${to}: ${r.trace.t.slice(0, 3)}`);
     from = r.state;
   }
   // every grid point in (1e-5, 1e-3] once, at itself or at the frame's end it rounds to, and each end
-  const want = [...new Set([...grid.filter((t) => t > 1e-5 && t <= 1e-3).map((t) => ends.find((e) => Math.abs(t - e) <= 4 * Number.EPSILON * e) ?? t), ...ends])].sort((a, b) => a - b);
+  const want = [...new Set([...grid.filter((t) => t > 1e-5 && t <= 1e-3).map((t) => ends.find((e) => Math.abs(t - e) <= 64 * Number.EPSILON * e) ?? t), ...ends])].sort((a, b) => a - b);
   assert.deepEqual(rows, want);
   assert.ok(rows.includes(1e-4) && !rows.includes(grid[40]), `${grid[40]} lands on the frame's end, 1e-4`);
 });
