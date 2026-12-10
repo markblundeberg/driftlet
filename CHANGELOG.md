@@ -5,6 +5,12 @@ major version.
 
 ## Unreleased
 
+- **llms.txt fits one read again** (43 KB, about 19.5k tokens; it had grown to 27k, past an agent's
+  25k-token read, which cut its last quarter): the live page comes first, then the rules that keep a
+  page right (now with what a solve costs and when to move it to a Worker, a failed `advance`'s
+  readable trace, and where a concentration lives for `edit`), then the reference and the templates.
+  The MOS capacitor, the silver cell, the cyclic voltammogram (with the iR a deep layer adds at fast
+  scans), the battery particle and the membrane moved to docs/templates.md, tests and all.
 - **A level diagram takes its page's colour scheme**, not the system's: on a dark-mode machine a plain
   page stays white, and its diagram's ink had turned white with it, so the labels vanished (llms.txt's
   own live page showed it). A page that declares dark (`color-scheme: dark`, or `data-theme="dark"`)
