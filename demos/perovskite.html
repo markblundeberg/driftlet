@@ -199,7 +199,8 @@ for (const rate of RATES) {
 }
 const work = (budget) => {
   const t0 = performance.now();
-  while (jobs.length > 0 && performance.now() - t0 < budget) if (jobs[0](budget - (performance.now() - t0))) jobs.shift();
+  // (the time left read once a pass, so a job is handed the budget the loop judged: never below 0)
+  for (let left = budget - (performance.now() - t0); jobs.length > 0 && left > 0; left = budget - (performance.now() - t0)) if (jobs[0](left)) jobs.shift();
 };
 
 // IonMonger's own runs of the same cell (shipped with the kit): its hysteresis index.
