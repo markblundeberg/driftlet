@@ -1,8 +1,8 @@
 // The 1.x definition shape, read for the 2.0 slice. normalize(def) validates a plain 1.x device
 // definition (docs/device.md) and returns its normalised form, or throws a SliceError whose
 // message starts with the path of the offending field. A field 1.x has but this slice doesn't
-// is refused by name ("not in the 2.0 slice"), never ignored, so that the differential oracle
-// can feed src the same scenarios as 1.26.0 and see a refusal where the slice ends.
+// is refused by name ("not in the 2.0 slice"), never ignored: a field dropped in silence would
+// compile a different device than the one written.
 //
 // The subset: species with z (and cRef); materials with a finite ε ≥ 0 (ε = 0: strictly neutral,
 // each node's charge zero, beside a Donnan face, a capacitive face with a diffuse layer, a
