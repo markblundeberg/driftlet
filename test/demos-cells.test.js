@@ -102,9 +102,9 @@ test('demos/junction.html: the junctions against the numbers the page gives', as
   // 0.1 mM, "a frit with 0.1 M of charge ... falls by nearly 59 mV for each tenfold dilution" (the
   // slider's most is 99 mM)
   {
-    const free = [-1, 2.5].map((e) => junction(bridgeE(10 ** e, 0)));
+    const free = [junction(await bridgeE(10 ** -1, 0)), junction(await bridgeE(10 ** 2.5, 0))];
     assert.ok(free.every((e) => Math.abs(e) < 6), `uncharged: ${free} mV`);
-    const [a, b] = [-1, 0].map((e) => junction(bridgeE(10 ** e, 99)));
+    const [a, b] = [junction(await bridgeE(10 ** -1, 99)), junction(await bridgeE(10 ** 0, 99))];
     assert.ok(a - b > 55 && a - b < 59.2, `99 mM of charge, 0.1 → 1 mM NaCl: ${a} → ${b} mV`);
     const H = (c) => mV(henderson({ 'K+': BRIDGE, 'Cl-': BRIDGE }, { 'Na+': c, 'Cl-': c }, ionsAt(298.15)));
     assert.ok(Math.abs(H(0.1)) < 6 && Math.abs(H(316)) < 6, `Henderson: ${H(0.1)}, ${H(316)} mV`);

@@ -124,8 +124,9 @@
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { bath, henderson, planck, check, typeset } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common.js';
+import { profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation, offThread, latest, reach } from './common.js';
 
 // Charge, equivalent conductivity (10⁻⁴ m² S/mol), as LJPcalc tabulates them; D = λRT/(|z|F²).
 const LAMBDA = { 'K+': [1, 73.5], 'Na+': [1, 50.11], 'Mg2+': [2, 53.06], 'Ca2+': [2, 59.5], 'Zn2+': [2, 52.8], 'Cl-': [-1, 76.31], 'gluconate-': [-1, 0.33 * 73.5], 'HEPES-': [-1, 0.3 * 73.5] };
@@ -199,8 +200,10 @@ function bridgeCell(c, X) {
     grid: { hmin: 0.5e-6, hmax: 20e-6, ratio: 1.15 },
   };
 }
-const bridgeE = (c, X) => {
-  const s = compile(bridgeCell(c, X)).solve();
+// (make(def) is compile, or a device in a Worker, whose verbs are promises: awaited, so either serves)
+const bridgeE = async (c, X, make = compile) => {
+  const dev = await make(bridgeCell(c, X)), s = await dev.solve();
+  dev.release?.();
   return s.ok ? s : null;
 };
 // The free junction's record: 25 times a decade from 1 ms, and φ at its two ends (the baths').
@@ -215,27 +218,33 @@ for (const i of [preset, cs, Xf, el('view')]) fromQuery(i);
 
 let run = null;
 const mV = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(1000 * v).toFixed(2)} mV`;
-function start() {
+// The free junction solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its
+// verbs promises), so the page stays responsive: compiled in a Worker of its own at each start (the
+// last one's closed), each frame's growth run there and drawn when it's back. (offThread is false in
+// a screenshot, on virtual time, which no Worker's answer reaches: there it solves here.)
+async function start() {
   const p = ['patch', 'zinc', 'bridge'].includes(preset.value) ? preset.value : 'patch';
   document.querySelectorAll('.bridge').forEach((e) => (e.style.display = p === 'bridge' ? '' : 'none'));
   document.querySelectorAll('.free').forEach((e) => (e.style.display = p === 'bridge' ? 'none' : ''));
   el('checks').style.display = p === 'bridge' ? '' : 'none'; // the checks are the bridge's steady state
+  const old = run;
   run = null;
+  old?.dev.close?.();
   for (const g of document.querySelectorAll('.sketch [data-preset]')) g.style.display = g.dataset.preset === p ? '' : 'none';
   el('slice').textContent =
     p === 'bridge'
       ? sliceNotation(bridgeCell(10, 0), { left: '3 M KCl', right: 'stirred sample' })
       : sliceNotation(freeJunction(PRESETS[p]), { left: PRESETS[p].names[0], right: PRESETS[p].names[1] });
   if (p === 'bridge') return bridge();
-  const set = PRESETS[p], ions = ionsAt(set.T);
+  const set = PRESETS[p], ions = ionsAt(set.T), dev = await (offThread ? compileInWorker : compile)(freeJunction(set));
   run = {
-    set, dev: compile(freeJunction(set)), state: null, trace: { t: [], probes: [[], []] }, last: undefined, wall: 0,
+    set, dev, state: null, trace: { t: [], probes: [[], []] }, last: undefined, wall: 0,
     H: henderson(set.left, set.right, ions, { T: set.T }), P: planck(set.left, set.right, ions, { T: set.T }),
   };
   const stopAt = jumpTo();
   if (stopAt) {
     try {
-      grow(stopAt);
+      await grow(stopAt);
       drawFree();
     } catch (e) {
       noAnswer(e);
@@ -248,12 +257,14 @@ function start() {
     requestAnimationFrame(frame);
   }
 }
+const restart = latest(start, { stale: ['conc', 'phi', 'chart'].map(el), say: noAnswer });
 // The junction grown on to time `to` from its last state (at first from contact: a cold advance,
 // from each node's c0), per-step control as an animation runs (promise: false), and its record kept.
-function grow(to, budgetMs) {
-  const from = run.state, t0 = from ? from.time : 0;
+async function grow(to, budgetMs, mine = run) {
+  const from = mine.state, t0 = from ? from.time : 0;
   const times = TIMES.filter((t) => t > t0 * (1 + 1e-12) && t <= to);
-  const s = run.dev.advance({ ...(from && { from }), to, promise: false, ...(budgetMs && { budgetMs }), ...(times.length && { record: { times, probes: PROBES } }) });
+  const s = await mine.dev.advance({ ...(from && { from }), to, promise: false, ...(budgetMs && { budgetMs }), ...(times.length && { record: { times, probes: PROBES } }) });
+  if (mine !== run) return null; // (a start since: its junction draws next)
   if (!s.ok) throw new Error(s.reason);
   if (times.length) {
     // (row 0 is the call's start, the last call's end: the record's own rows are the grid's)
@@ -274,20 +285,23 @@ function noAnswer(e) {
   more = false;
 }
 // Played on a log clock: from a millisecond to 1000 s in about twelve seconds.
+// (one step at a time: the next frame is asked for when this one's step is back and drawn)
 function frame(now) {
   if (!run) return (looping = false);
-  run.wall += Math.min(0.1, (now - (run.last ?? now)) / 1000);
-  run.last = now;
-  const target = Math.min(END, 1e-3 * 10 ** (run.wall * 0.5));
-  try {
-    grow(target, 15);
+  const mine = run;
+  mine.wall += Math.min(0.1, (now - (mine.last ?? now)) / 1000);
+  mine.last = now;
+  const target = Math.min(END, 1e-3 * 10 ** (mine.wall * 0.5));
+  grow(target, 15, mine).then((s) => {
+    if (!s) return; // (a start since: on with its junction)
     drawFree();
     more = run.state.time < END;
-  } catch (e) {
-    noAnswer(e);
-  }
-  if (more && !pause.paused) requestAnimationFrame(frame);
-  else looping = false;
+  }, (e) => {
+    if (mine === run) noAnswer(e); // (else a junction a start replaced, its Worker closed under it)
+  }).finally(() => {
+    if (more && !pause.paused) requestAnimationFrame(frame);
+    else looping = false;
+  });
 }
 // Paused by hand, or scrolled away: the junction stops growing where it is, and picks up there.
 let looping = false, more = false;
@@ -334,7 +348,52 @@ function drawFree() {
 
 // The bridge: steady state at the present sample and frit, and the junction against the sample's
 // concentration, for an uncharged frit, this one, and Henderson's formula.
-let sweep = { key: null };
+let sweep = { key: null }, now = null;
+// The bridge's curves solve in a Web Worker (driftlet/worker's compileInWorker: the same device, its
+// verbs promises), a device held there and each bridge reached from it (reach: an edit, and a regrid
+// where the grid differs): Henderson's and the uncharged frit's once, this frit's again only when it
+// changes, one sweep at a time, a change made meanwhile asking for one more. The bridge at the
+// sliders, one solve a move, stays here, with its checks. (offThread is false in a screenshot, on
+// virtual time, which no Worker's answer reaches: there they solve here, each bridge compiled.)
+let held = null; // (started with the bridge's first curves)
+const make = offThread ? (def) => reach((held ??= compileInWorker(bridgeCell(10, 0))), def) : compile;
+const curves = latest(async () => {
+  const ions = ionsAt(T0);
+  if (!sweep.c) {
+    const next = { key: null, c: [], free: [], frit: [], H: [] };
+    for (let e = -1; e <= 2.501; e += 0.25) {
+      const cc = 10 ** e, f = await bridgeE(cc, 0, make);
+      next.c.push(e);
+      next.H.push(1000 * henderson({ 'K+': BRIDGE, 'Cl-': BRIDGE }, { 'Na+': cc, 'Cl-': cc }, ions));
+      next.free.push(f ? 1000 * (f.phi.at(-1) - f.phi[0]) : NaN);
+    }
+    sweep = next;
+  }
+  const key = Xf.value, X = 10 ** +key - 1;
+  if (sweep.key !== key) {
+    const frit = [];
+    for (const e of sweep.c) {
+      const g = X > 0.05 ? await bridgeE(10 ** e, X, make) : null;
+      frit.push(g ? 1000 * (g.phi.at(-1) - g.phi[0]) : NaN);
+    }
+    sweep = { ...sweep, key, frit };
+  }
+  bridgeChart();
+}, { stale: [el('chart')], say: noAnswer });
+// The chart: the curves as far as they're in, and the bridge now.
+function bridgeChart() {
+  if (!now || !sweep.c || preset.value !== 'bridge') return;
+  const { E, X } = now;
+  chart(el('chart'), {
+    xlabel: 'sample NaCl (mM), log₁₀', ylabel: 'junction potential (mV)', xlim: [-1, 2.5],
+    series: [
+      { x: sweep.c, y: sweep.H, color: colors[1], dash: [6, 4], width: 1.2, label: 'Henderson' },
+      { x: sweep.c, y: sweep.free, color: colors[2], label: 'uncharged frit' },
+      ...(X > 0.05 ? [{ x: sweep.c, y: sweep.frit, color: colors[0], label: `frit with ${X.toPrecision(2)} mM of charge` }] : []),
+      { x: [+cs.value], y: [1000 * E], color: colors[3], marker: true, width: 0, label: 'now' },
+    ],
+  });
+}
 function bridge() {
   const c = 10 ** +cs.value, X = 10 ** +Xf.value - 1; // mM, 0 … 99 mM of charge
   el('csOut').textContent = c >= 1 ? `${+c.toPrecision(2)} mM` : `${+(1000 * c).toPrecision(2)} µM`; // (+: 100, not 1.0e+2)
@@ -349,32 +408,9 @@ function bridge() {
   const xlim = [0, s.x.at(-1)];
   profiles(el('conc'), s, { species: ['K+', 'Na+', 'Cl-'], title: 'concentrations: bridge | frit | sample', ylabel: 'concentration (mM)', log: true, range: [-3, 4], xlim });
   profiles(el('phi'), s, { species: [{ c: s.phi.map((v) => 1000 * (v - s.phi[0])), label: 'φ − φ_bridge (mV)', kind: 'level' }], title: 'potential through the bridge', ylabel: 'mV', xlim });
-  // (Henderson's and the uncharged frit's curves once; this frit's again only when it changes)
-  if (!sweep.c) {
-    sweep = { key: null, c: [], free: [], frit: [], H: [] };
-    for (let e = -1; e <= 2.501; e += 0.25) {
-      const cc = 10 ** e, f = bridgeE(cc, 0);
-      sweep.c.push(e);
-      sweep.H.push(1000 * henderson({ 'K+': BRIDGE, 'Cl-': BRIDGE }, { 'Na+': cc, 'Cl-': cc }, ions));
-      sweep.free.push(f ? 1000 * (f.phi.at(-1) - f.phi[0]) : NaN);
-    }
-  }
-  if (sweep.key !== Xf.value) {
-    sweep.key = Xf.value;
-    sweep.frit = sweep.c.map((e) => {
-      const g = X > 0.05 ? bridgeE(10 ** e, X) : null;
-      return g ? 1000 * (g.phi.at(-1) - g.phi[0]) : NaN;
-    });
-  }
-  chart(el('chart'), {
-    xlabel: 'sample NaCl (mM), log₁₀', ylabel: 'junction potential (mV)', xlim: [-1, 2.5],
-    series: [
-      { x: sweep.c, y: sweep.H, color: colors[1], dash: [6, 4], width: 1.2, label: 'Henderson' },
-      { x: sweep.c, y: sweep.free, color: colors[2], label: 'uncharged frit' },
-      ...(X > 0.05 ? [{ x: sweep.c, y: sweep.frit, color: colors[0], label: `frit with ${X.toPrecision(2)} mM of charge` }] : []),
-      { x: [+cs.value], y: [1000 * E], color: colors[3], marker: true, width: 0, label: 'now' },
-    ],
-  });
+  now = { c, X, E };
+  curves();
+  bridgeChart();
   audit(s);
 }
 
@@ -385,11 +421,11 @@ function audit(s) {
   box.querySelector('pre').textContent = report.text;
 }
 
-preset.addEventListener('change', start);
-el('view').addEventListener('change', () => run && drawFree());
-el('run').addEventListener('click', start);
+preset.addEventListener('change', restart);
+el('view').addEventListener('change', () => run?.state && drawFree());
+el('run').addEventListener('click', restart);
 for (const i of [cs, Xf]) i.addEventListener('input', () => preset.value === 'bridge' && bridge());
-start();
+restart();
 showCode();
 </script>
 </body>
