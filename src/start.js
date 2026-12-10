@@ -6,8 +6,8 @@
 //   2. φ̂: held φ̂ (pinned) are the drive's already; elsewhere local neutrality of the node's
 //      charge box over the stores whose levels are known (closed ones at their seeds), solved by
 //      bisection, but only in a box holding charge of both signs (on one sign there is no neutral
-//      point: the search found where the amount underflows, φ̂ ≈ 718, the cold review's finding
-//      3); else, where the box holds mobile charge of both signs, the mean of the device's φ̂
+//      point: the search would find where the amount underflows, φ̂ ≈ 718); else, where the box
+//      holds mobile charge of both signs, the mean of the device's φ̂
 //      anchors (a screened bulk), and elsewhere linear interpolation between the anchors
 //      (Laplace's line, whose concentrations stay those of its ends): held φ̂ and each terminal
 //      plate's point of zero charge;
@@ -87,11 +87,10 @@ function interpolate(points, x) {
 // at a φ̂ that would crowd one ion, is beyond the root, not short of it.) hint: a point to try first
 // where the guess has no value (a neighbouring box's root).
 export function bisect(f, guess, hint = NaN) {
-  // (the guess itself without a value: the nearest point that has one, outward both ways; then the
-  // hint; then, where the doubling steps jumped over it, a scan at half a unit out to ±800, beyond
-  // which e^709 holds no density. Debye–Hückel's window in φ̂, where neither ion of 10 mM HCl is past
-  // its fold, is [−63.4, −52] about the contacts' −57.7: from 0 the doubling tried −32, then −64, and
-  // the cold start refused, blaming the statistics.)
+  // (the guess itself without a value: the nearest point that has one, outward both ways; then the hint;
+  // then, where the doubling steps jumped over it, a scan at half a unit out to ±800, beyond which e^709
+  // holds no density. Debye–Hückel's window in φ̂ where neither ion of 10 mM HCl is past its fold is ~11 RT
+  // wide, which doubling steps from 0 jump over.)
   if (Number.isNaN(f(guess))) {
     let found = false;
     for (let k = 0; k < 60 && !found; k++) {
@@ -117,15 +116,15 @@ export function bisect(f, guess, hint = NaN) {
   return 0.5 * (lo + hi);
 }
 
-// Tier 4's first case, a site's two states: two closed stretches of one store each (with its
-// inverse, seeded above 0) that every species channel touching either joins only to the other, at
-// ν opposite and equal (their sum conserved), at rates whose other participants are known: a
-// trap's empty and filled states. Their seeds' total is shared where those channels' net rate
-// into the second vanishes at the known levels (zero affinity where one channel joins them; SRH's
-// occupancy where each carrier's capture does), a root in the log-odds of the split by bisection,
-// not seed by seed: at a pn junction's face the n side's seeds are its bulk's occupancy at a φ̂
-// (the shared tie's) 18.5 RT from its bulk's, the capture 18.5 RT from zero affinity, and Newton's
-// first correction moved an empty trap's level by 5e6 RT. Each stretch keeps its seed in seeded.
+// Tier 4's first case, a site's two states: two closed stretches of one store each (with its inverse, seeded
+// above 0) that every species channel touching either joins only to the other, at ν opposite and equal (their
+// sum conserved), at rates whose other participants are known: a trap's empty and filled states. Their seeds'
+// total is shared where those channels' net rate into the second vanishes at the known levels (zero affinity
+// where one channel joins them; SRH's occupancy where each carrier's capture does), a root in the log-odds of
+// the split by bisection, not seed by seed: at a pn junction's face the n side's seeds are its bulk's
+// occupancy at a φ̂ (the shared tie's) 18.5 RT from its bulk's, the capture 18.5 RT from zero affinity, and
+// Newton's first correction would move an empty trap's level by millions of RT. Each stretch keeps its seed
+// in seeded.
 function sites(model, u, uLo, Vhat, known, seeded, X, slope) {
   const L = model.layout, D = model.facts, n = L.n, acc = new Float64Array(2);
   const id = D.stretches.id, open = (r) => r < n && !known[r];
@@ -192,40 +191,34 @@ function sites(model, u, uLo, Vhat, known, seeded, X, slope) {
   }
 }
 
-// A floating terminal's voltage (one held at a current, its V an unknown) where the cold start can say
-// it, from a first pass of the start with the terminal's own levels withheld: its holds' stretches (fed
-// by its holds alone: a contact metal, a contact's ion) left out of tier 1, and no channel chaining from
-// its voltage or holds. Through tier 4 that pass places what the held levels reach through reactions at
-// zero affinity (tier 3), and what's sealed from its inventory, the seeds' total, which is what a held
-// current conserves (tier 4: a withheld stretch the chain didn't reach is one). Each withheld stretch's
-// level at its hold's node, read back through the hold, is a voltage; where there's none, each reaction
-// joining the terminal's held level to levels the pass knows gives the voltage at its zero affinity (a
-// port's electrode, which has no stretch). Where they agree (to 1e-6 RT) it's the terminal's start, by
-// terminal (undefined where not). Before, it started at the held terminal's voltage: a stack of n Li
-// cells at I = 0 put the far contact's face 130·n RT from its couple's equilibrium (its Butler–Volmer
-// rate e^{65n} of its exchange current), and two cells or more refused; bench's react 84 put its port
-// 33 RT from its sealed M⁺, and refused (2.0/dec6-fixes). A start from an inventory can be a worse one
-// than the held terminal's (two of react's first 100 cells stalled from 2–3 RT off and converge from
-// 30), so steady retries without it (coldStart's floating: false).
-// Behind a resistance the same: its open circuit's voltage, where it finds one, in place of its
-// source's. Started at its source, a stack of n Li cells behind R put its far face n·130 RT from its
-// couple (a residual of 1e53 at n = 2): 73–806 iterations through R = 1e-3–1e9 Ω·m², where from its
-// open circuit it takes 0–38; bistable's mercury behind 0.1 Ω·m² refused cold at every source
-// voltage, as 1.x's continuation through the held source didn't. The open circuit is the large-R
-// end (every face at zero affinity); toward small R the answer goes to the source, which is
-// steady's retry (2.0/refusals-c). Read from a reaction's chain or a reaction at the terminal first, a
-// sealed inventory's level (tier 4) last: it holds an amount which only a held current conserves.
+// A floating terminal's voltage (one held at a current, its V an unknown) where the cold start can say it,
+// from a first pass of the start with the terminal's own levels withheld: its holds' stretches (fed by its
+// holds alone: a contact metal, a contact's ion) left out of tier 1, and no channel chaining from its voltage
+// or holds. Through tier 4 that pass places what the held levels reach through reactions at zero affinity
+// (tier 3), and what's sealed from its inventory, the seeds' total, which is what a held current conserves
+// (tier 4: a withheld stretch the chain didn't reach is one). Each withheld stretch's level at its hold's
+// node, read back through the hold, is a voltage; where there's none, each reaction joining the terminal's
+// held level to levels the pass knows gives the voltage at its zero affinity (a port's electrode, which has
+// no stretch). Where they agree (to 1e-6 RT) it's the terminal's start, by terminal (undefined where not).
+// Started at the held terminal's voltage instead, a stack of n Li cells at I = 0 would put the far contact's
+// face 130·n RT from its couple's equilibrium (its Butler–Volmer rate e^{65n} of its exchange current). A
+// start from an inventory can be a worse one than the held terminal's (a few cells stall from a few RT off
+// and converge from tens), so steady retries without it (coldStart's floating: false). Behind a resistance
+// the same: its open circuit's voltage, where it finds one, in place of its source's (started at its source,
+// that stack's far face would sit n·130 RT from its couple, at every R). The open circuit is the large-R end
+// (every face at zero affinity); toward small R the answer goes to the source, which is steady's retry. Read
+// from a reaction's chain or a reaction at the terminal first, a sealed inventory's level (tier 4) last: it
+// holds an amount which only a held current conserves.
 function floatingVoltages(model, Vhat, options) {
   const L = model.layout, D = model.facts, kinds = model.drive().terminalKinds, given = options.voltages;
   const floating = new Set();
   // (behind a resistance too, where a terminal holds a voltage to read the others from: the gauge)
   const gauged = kinds.includes('V');
-  // (a steady state's start, not behind R where no steady current can pass it: its V is then its
-  // source's, where the start without it puts it, and its open circuit is the far end of the load line:
-  // bench's react 23, a K⁺ contact on a region where K⁺ is blocked, floated to −4.47 V for a source at
-  // 0 V. Advance's start at t = 0 (seeds) floats it still: there its open circuit is its uncharged
-  // plate, the cold start's convention, and at its source bench's mos 4, a gate behind 1e6 Ω·m², began
-  // charged to C·V_s, its V at the source 1e-15 s in where 0.04 C/m² can't have passed: refusals-d)
+  // (a steady state's start, not behind R where no steady current can pass it: its V is then its source's,
+  // where the start without it puts it, and its open circuit is the far end of the load line, volts away for
+  // a K⁺ contact on a region where K⁺ is blocked. Advance's start at t = 0 (seeds) floats it still: there its
+  // open circuit is its uncharged plate, the cold start's convention, where at its source a gate behind R
+  // would begin charged to C·V_s, a charge that can't have passed R by then)
   const passing = kinds.map((k) => (k === 'I' ? 'I' : 'V'));
   const atSource = (t) => !options.seeds && forcedCurrent(L, D, passing, t);
   L.terminalSlot.forEach((s, t) => { if (s >= 0 && (kinds[t] === 'I' || (gauged && kinds[t] === 'R' && !atSource(t))) && !Number.isFinite(given?.[t])) floating.add(t); });
@@ -233,10 +226,9 @@ function floatingVoltages(model, Vhat, options) {
   // (a stretch fed by holds of one floating terminal alone)
   const by = new Map();
   for (const { hold, stretches } of D.fed) for (const s of stretches) { if (!by.has(s)) by.set(s, new Set()); by.get(s).add(hold.terminal); }
-  // (a terminal that finds no voltage keeps its start without, the held one's or its source's, and the
-  // pass runs again with its holds feeding tier 1 from there, so the others' voltages read the levels
-  // its holds give: bench's react 25, a sealed bath behind R beside a port at I = 0, the bath's
-  // levels left out of the pass put the port at 0.60 V against its −0.857, 5 iterations to 46)
+  // (a terminal that finds no voltage keeps its start without, the held one's or its source's, and the pass
+  // runs again with its holds feeding tier 1 from there, so the others' voltages read the levels its holds
+  // give, rather than levels its withheld stretches left out)
   for (let pass = 0; pass <= kinds.length; pass++) {
     const read = voltagesFrom(model, Vhat, options, floating, by);
     if (!read) return null;
@@ -279,25 +271,22 @@ function voltagesFrom(model, Vhat, options, floating, by) {
         u[slot] = 0; uLo[slot] = 0;
         const rest = affine(hold.level, u, uLo, Vhat, acc);
         u[slot] = keep; uLo[slot] = keepLo;
-        // (behind a resistance, a level a reaction chained to it first, and one an inventory holds (tier
-        // 4) only where no reaction says more, below: that level holds an amount which only a held
-        // current conserves. bench's echem 14 behind R: its metal's sealed electrons put it at its
-        // source, 0.08 V, and its face's couple, at zero affinity, at 3.6 V, its open circuit, where it
-        // solves; read from the inventory, it refused as base did. Its react 9: a K⁺ contact whose sealed
-        // K⁺ alone says its open circuit, −4.50 V, and solves from there)
+        // (behind a resistance, a level a reaction chained to it first, and one an inventory holds (tier 4)
+        // only where no reaction says more, below: that level holds an amount which only a held current
+        // conserves. A metal's sealed electrons would put it at its source where its face's couple, at zero
+        // affinity, says its open circuit; a K⁺ contact whose sealed K⁺ alone says its open circuit is read
+        // from that)
         (kinds[t] === 'R' && !reacted.has(r) ? held2 : found).push((u[r] + uLo[r] - rest) / hold.level.form.weights[j]);
       });
     }
-    // (no stretch of its own that the chain reached, a port's electrode: the voltage at which each
-    // reaction joining its held level to levels the start knows (a sealed ion's, from its inventory,
-    // tier 4) is at zero affinity. bench's react 84: M⁺ + e⁻ = M(s) at a port held at I = 0, M⁺ sealed
-    // with its c0; chained from the port at the other terminal's 0 V, M⁺ started 28 RT from the level
-    // its inventory holds, and the first linear solve lost every digit)
-    // (transport into the terminal's held box first, the channels joining it to another node: a
-    // reaction inside the box reads levels the start took from c0, which needn't be at equilibrium
-    // with the rest. bench's react 0 behind R, a K⁺ contact: K⁺'s transport said −173.10 RT, its open
-    // circuit, and K⁺ + A⁻ = KA and K⁺ + L⁻ = KL in its box −89.9 and −88.9, A⁻ at its c0; disagreeing,
-    // nothing floated, and from its source, 4.5 V off, the first linear solve lost 218 digits: refusals-d)
+    // (no stretch of its own that the chain reached, a port's electrode: the voltage at which each reaction
+    // joining its held level to levels the start knows (a sealed ion's, from its inventory, tier 4) is at
+    // zero affinity; chained from the other terminal's voltage instead, M⁺ + e⁻ = M(s) at a port held at I =
+    // 0 starts M⁺ tens of RT from the level its inventory holds, and the first linear solve loses every
+    // digit)
+    // (transport into the terminal's held box first, the channels joining it to another node: a reaction
+    // inside the box reads levels the start took from c0, which needn't be at equilibrium with the rest, and
+    // where the two disagree nothing floats)
     const viaTransport = [];
     if (!found.length) {
       for (const c of channels) {
@@ -318,10 +307,9 @@ function voltagesFrom(model, Vhat, options, floating, by) {
       if (viaTransport.length) { found.length = 0; for (const v of viaTransport) found.push(v); }
     }
     if (!found.length) for (const v of held2) found.push(v);
-    // (and only where it moves the terminal from its start without, the held one's voltage (its
-    // source's behind R): else the start is the same, and steady's retry without it would run Newton
-    // from it twice, a diode held at a current, whose contacts' levels both feed its carriers: bench's
-    // 61 iterations came to 87)
+    // (and only where it moves the terminal from its start without, the held one's voltage (its source's
+    // behind R): else the start is the same, and steady's retry without it would run Newton from it twice, as
+    // for a diode held at a current, whose contacts' levels both feed its carriers)
     const held = kinds[t] === 'R' ? Vhat[t] : Vhat[kinds.findIndex((k) => k !== 'I')];
     if (found.length && found.every((v) => Number.isFinite(v) && Math.abs(v - found[0]) <= 1e-6) && Math.abs(found[0] - held) > 1e-6) out[t] = found[0];
     else none.add(t);
@@ -340,23 +328,19 @@ export function coldStart(model, Vhat, { floating = true, planes = false, ...opt
   return start;
 }
 
-// With { planes }, last, each face plane (a diffuse layer's, an adsorbate's inner plane) where its own
-// Gauss row balances at the potentials the tiers put beside it: the double layer at its local
-// equilibrium, the drop between a metal and the electrolyte shared by the Stern capacitance and the
-// diffuse layer as they hold it. Tiers 2b and 3a start a plane at its bulk's φ̂ (ψ = 0, the layer
-// uncharged), which beside a metal at a voltage leaves the whole drop on the Stern capacitor with
-// nothing to balance its charge: a floating Pt in Fe³⁺/Fe²⁺ with Cl⁻ adsorbing, started at its rest
-// (the couple's Nernst voltage, −0.649 V), had its plane row 1e11 times its tolerance, and Newton,
-// its steps damped through 25 iterations, carried the floating V up 10 RT an iteration to a full
-// chloride layer that throttles the couple to 1e-44: +2.824 V, called steady (the public oracle's N1);
-// from the balanced plane it stays at the rest, 31 iterations. A retry, not the start: first, it
-// stalled 7 cold solves the suite holds (a Marcus face held at a voltage: the whole drop put on the
-// diffuse layer, its edge's ions e^ψ off; bistable's mercury behind R, 47 iterations for 13–20), and
-// moved two starts tests pin. A Gauss row is monotone in its own φ̂,
-// so each plane's root is bracketed (steps of 1, 2, 4 … 256 RT either side) and found by regula falsi
-// (Illinois); one unbracketed, or one whose row already balances, keeps its start. Covariant: the
-// row reads differences of φ̂ (the R1 lesson of tier 2b). Two planes at a face (inner and outer) are
-// swept twice.
+// With { planes }, last, each face plane (a diffuse layer's, an adsorbate's inner plane) where its own Gauss
+// row balances at the potentials the tiers put beside it: the double layer at its local equilibrium, the drop
+// between a metal and the electrolyte shared by the Stern capacitance and the diffuse layer as they hold it.
+// Tiers 2b and 3a start a plane at its bulk's φ̂ (ψ = 0, the layer uncharged), which beside a metal at a
+// voltage leaves the whole drop on the Stern capacitor with nothing to balance its charge: a floating Pt in
+// Fe³⁺/Fe²⁺ with Cl⁻ adsorbing, started at its rest, has its plane row 1e11 times its tolerance, and Newton's
+// damped steps carry the floating V to a full chloride layer that throttles the couple, volts off, called
+// steady; from the balanced plane it stays at the rest. A retry, not the start: as the start it stalls cold
+// solves that converge without it (a Marcus face held at a voltage: the whole drop put on the diffuse layer,
+// its edge's ions e^ψ off). A Gauss row is monotone in its own φ̂, so each plane's root is bracketed (steps
+// of 1, 2, 4 … 256 RT either side) and found by regula falsi (Illinois); one unbracketed, or one whose row
+// already balances, keeps its start. Covariant: the row reads differences of φ̂ (as tier 2b's). Two planes at
+// a face (inner and outer) are swept twice.
 function balancePlanes(model, Vhat, u, uLo) {
   const L = model.layout, planes = [];
   for (let s = 0; s < L.n; s++) if (L.kind[s] === 'phi' && /^(plane|inner)@/.test(L.keys[s])) planes.push(s);
@@ -414,10 +398,10 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     return st.law.value(st.params, X.subarray(0, st.inputs.length), slope);
   };
 
-  // 0. a liquid's closure's pressure where its levels are all held (a reservoir: its λ̃ by its closure,
-  // tier 7's bisection), spread along its region by linear interpolation in x (constant beyond), so that
-  // every tier below reads a level as the full potential it is (at λ̃ = 0 a reservoir's held levels,
-  // μ − RT v̄ c_T, read as stored ones put its interior's sucrose at e^{−10.5} of its c)
+  // 0. a liquid's closure's pressure where its levels are all held (a reservoir: its λ̃ by its closure, tier
+  // 7's bisection), spread along its region by linear interpolation in x (constant beyond), so that every
+  // tier below reads a level as the full potential it is (at λ̃ = 0 a reservoir's held levels, μ − RT v̄ c_T,
+  // read as stored ones would put a solute's interior far under its c)
   const relations = (L.closures ?? []).filter((cl) => cl.free < 0);
   const reservoirLambda = (cl) => {
     const f = (lam) => { u[cl.slot] = lam; uLo[cl.slot] = 0; let a = cl.constant; for (const { store, w } of cl.stores) a += w * storeAmount(store); return a; };
@@ -447,11 +431,10 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
   for (const { hold, stretches, nodes } of D.fed) {
     const value = affine(hold.level, u, uLo, Vhat, acc);
     stretches.forEach((s, k) => {
-      // (floatingVoltages: a withheld stretch is left to tier 3's chain, and no stretch takes a level
-      // from a floating terminal's hold, which reads its voltage, the held one's or its source's: a
-      // contact link's zero affinity read back from there is that voltage again, off by tier 1's
-      // interpolation alone. bench's semi family behind R, every carrier fed by both contacts,
-      // floated 1e-4–0.06 RT from the source, and Newton ran twice from what was one start)
+      // (floatingVoltages: a withheld stretch is left to tier 3's chain, and no stretch takes a level from a
+      // floating terminal's hold, which reads its voltage, the held one's or its source's: a contact link's
+      // zero affinity read back from there is that voltage again, off by tier 1's interpolation alone, and
+      // Newton would run twice from what is one start)
       if (chain && (chain.withheld.has(s) || chain.terminals.has(hold.terminal))) return;
       if (!points.has(s)) points.set(s, []);
       points.get(s).push([x[nodes[k]], value, n + hold.readback]);
@@ -483,13 +466,13 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     const signs = new Set(box.filter((st) => st.row >= 0 || st.params[0] !== 0).map((st) => Math.sign(st.charge * (st.row >= 0 ? 1 : st.params[0]))));
     const both = signs.has(1) && signs.has(-1);
     if (levelled.length && both) {
-      // (seeds: a charged store the projection will keep at its seed counts at it here, where the box
-      // keeps another whose amount follows φ̂, so the start is neutral around what c0 put there, as
-      // 1.x's cold start was. Counted at tier 1's level instead, a Ge bar's hole packet, c0 for h⁺
-      // alone, started charged, its electrons flat beneath it, and relaxed at the dielectric time
-      // ε/σ ≈ 2 ps through a φ bump of volts: 1,204 steps to 5 µs against 240 neutral, D2's finding 1)
-      // (not in a diffuse layer's edge box, whose excess would be the one to follow φ̂: there the
-      // guess stays tier 1's, as 2b's charged levels do, the salt cell cold at 0.5 V)
+      // (seeds: a charged store the projection will keep at its seed counts at it here, where the box keeps
+      // another whose amount follows φ̂, so the start is neutral around what c0 put there, as 1.x's cold
+      // start was. Counted at tier 1's level instead, a bar's hole packet, c0 for h⁺ alone, starts charged,
+      // its electrons flat beneath it, and relaxes at the dielectric time ε/σ through a φ bump of volts,
+      // taking several times the steps)
+      // (not in a diffuse layer's edge box, whose excess would be the one to follow φ̂: there the guess stays
+      // tier 1's, as 2b's charged levels do)
       const atSeed = seeds && !box.some((st) => st.isotherm) ? new Set(levelled.filter((st) => st.row < n && st.charge !== 0 && st.seed >= 0)) : null;
       if (atSeed && !levelled.some((st) => !atSeed.has(st))) atSeed.clear();
       const f = (phi) => {
@@ -512,12 +495,12 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
   };
   const fellBack = new Set(), blind = new Set(); // (blind: placed knowing no level in its box, which tier 3a revisits)
   for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && !known[g]) phiAt(g);
-  // 2b. a face plane (a φ̂ slot whose box holds no species of its own, only its face's charge) that tier
-  // 2 couldn't place by neutrality took the anchors' mean or Laplace's line, 0 where nothing pins φ̂:
-  // not covariant under a global shift of φ̂ (two baths read by Cl⁻ put the bulk beside the squid's
-  // membrane face at −57.5 and its planes at 0, and the cold solve stalled at the plane's φ row, where
-  // read by φ it converged: docs-reliability's R1, Neon's reading). Each such plane starts at its
-  // diffuse layer's bulk node's φ̂ (ψ = 0, the layer uncharged), as tier 3a does after reactions
+  // 2b. a face plane (a φ̂ slot whose box holds no species of its own, only its face's charge) that tier 2
+  // couldn't place by neutrality took the anchors' mean or Laplace's line, 0 where nothing pins φ̂: not
+  // covariant under a global shift of φ̂ (two baths read by Cl⁻ put the bulk beside a squid membrane's face
+  // at −57.5 and its planes at 0, and the cold solve stalls at the plane's φ row, where read by φ it
+  // converges). Each such plane starts at its diffuse layer's bulk node's φ̂ (ψ = 0, the layer uncharged), as
+  // tier 3a does after reactions
   const facePlane = (q) => q < n && L.kind[q] === 'phi' && !(chargeBox.get(q) ?? []).some((st) => st.row >= 0 && st.row < n && st.of === 'species');
   for (let g = 0; g < n; g++) {
     if (L.kind[g] !== 'phi' || facePlane(g)) continue;
@@ -527,26 +510,23 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     }
   }
 
-  // 2c. stretches between holds: a stretch fed by holds at two or more places at different levels,
-  // which no reaction touches and whose boxes hold no fixed charge unless every store in them is a
-  // strictly neutral (ε = 0) region's (a junction between baths: each ion's), with mixed (steady's retry where Newton from this start stalls) takes concentrations
-  // mixed linearly in x between its holds', Henderson's profile, each node's level its store's
-  // inverse at tier 2's φ̂; then φ̂ again by neutrality in the boxes it moved. (Tier 1's levels, linear,
-  // mix the holds' concentrations geometrically: C1's CaCl₂ + MgCl₂ | LiCl junction put its 1 nM Li⁺
-  // trace's left half up to 2e6× under the steady state's, whose profile is about linear in c, and
-  // Newton's linearized flux there, D·c·∇δη, asked 9e5 RT of the level to carry the right bath's
-  // Li⁺ through it: damped to 3e-6 and stalled. Not first: tier 1 is the start every converging cold
-  // solve was written against, and for carriers whose levels differ by a bias, not a composition, it
-  // is the better guess.) (A charged frit's, junction.html's salt bridge: a doped box under Poisson
-  // keeps tier 1's levels, since a linear mix across a depletion region is no guess at it; a strictly
-  // neutral box re-solves its φ̂ by neutrality with the fixed charge, a Donnan equilibrium with the mix.
-  // Refused before, 3 M KCl | 9 mM of fixed anions | 10 mM NaCl, each bath's absent ions at 1e-6,
-  // started Na⁺ 59 µm into the frit at 4.2e-6 against the steady state's 0.84 mol/m³, 12 RT under, and
-  // Newton's corrections there grew 12-fold an iteration to 1e18 RT, θ 1.00 at every damping; the
-  // retry never ran, the stretch skipped for its fixed charge, and in the page's bridge | frit | sample
-  // for its level shared across the two Donnan faces, a store each side at that side's φ̂.)
-  // Returned: mixable, [{ species, decades }] (the holds' concentrations' span
-  // in decades at this start), which a stalled cold solve retries with, and names if that stalls too.
+  // 2c. stretches between holds: a stretch fed by holds at two or more places at different levels, which no
+  // reaction touches and whose boxes hold no fixed charge unless every store in them is a strictly neutral (ε
+  // = 0) region's (a junction between baths: each ion's), with mixed (steady's retry where Newton from this
+  // start stalls) takes concentrations mixed linearly in x between its holds', Henderson's profile, each
+  // node's level its store's inverse at tier 2's φ̂; then φ̂ again by neutrality in the boxes it moved. (Tier
+  // 1's levels, linear, mix the holds' concentrations geometrically: a CaCl₂ + MgCl₂ | LiCl junction's 1 nM
+  // Li⁺ trace starts its left half up to 2e6× under the steady state's, whose profile is about linear in c,
+  // and Newton's linearized flux there, D·c·∇δη, asks ~1e6 RT of the level to carry the right bath's Li⁺
+  // through it. Not first: tier 1 is the start every converging cold solve was written against, and for
+  // carriers whose levels differ by a bias, not a composition, it is the better guess.) (A charged frit, a
+  // salt bridge's: a doped box under Poisson keeps tier 1's levels, since a linear mix across a depletion
+  // region is no guess at it; a strictly neutral box re-solves its φ̂ by neutrality with the fixed charge, a
+  // Donnan equilibrium with the mix, where skipped for its fixed charge an absent ion would start a dozen RT
+  // under its steady level and Newton's corrections grow without bound. Its level is shared across the two
+  // Donnan faces, a store each side at that side's φ̂.) Returned: mixable, [{ species, decades }] (the holds'
+  // concentrations' span in decades at this start), which a stalled cold solve retries with, and names if
+  // that stalls too.
   const reacting = new Set(), mixable = [], moved = new Set();
   for (const { col, terminals } of D.columns) if (!terminals.length) for (const s of col.keys()) if (s < D.ns) reacting.add(s);
   const ownStore = new Map();
@@ -603,12 +583,11 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
   }
   if (moved.size) for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && moved.has(neutralBox.get(g) ?? g)) phiAt(g);
 
-  // 2b. (seeds: a start that will be projected onto its seeds, advance's from a null state) each
-  // seeded neutral store's level where its amount is its seed, by its law's inverse: from tier 1's
-  // held level the projection's Newton climbed an exponential's side, about 1 RT an iteration, and a
-  // sphere starting at 1e-12 against a held 1 needed 27 (the transport review's uptake, refused at
-  // 24). (A charged species' levels stay tier 1's: with a diffuse layer beside its edge, its seed's
-  // level stalled the projection, the salt cell cold at 0.5 V at eta@36:1.)
+  // 2b. (seeds: a start that will be projected onto its seeds, advance's from a null state) each seeded
+  // neutral store's level where its amount is its seed, by its law's inverse: from tier 1's held level the
+  // projection's Newton would climb an exponential's side about 1 RT an iteration, and a sphere starting at
+  // 1e-12 against a held 1 needs more than its iterations. (A charged species' levels stay tier 1's: with a
+  // diffuse layer beside its edge, its seed's level stalls the projection.)
   if (seeds) {
     for (const st of stores) {
       if (!(st.row >= 0 && st.row < n) || !(st.seed > 0) || !st.law.inverse || st.inputs.length !== 1 || st.charge !== 0) continue;
@@ -622,19 +601,17 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     }
   }
 
-  // 3. levels a reaction fixes: a channel with one participant left unknown takes it at zero
-  // affinity (its compiled affinity, held levels their holds'); with reactionSeeds (steady's retry
-  // where Newton from this start fails) a neutral store the definition seeds (c0) takes its seed's
-  // level instead, each node its own: a network driven far from every step's equilibrium chains zero
-  // affinities from its reservoirs, e^12 per step in the Brusselator (instability-fixtures: X at 1.6e5
-  // and Y at 4e10 for a steady state at 1 and 1.5, Newton stalled at iteration 36), and its c0 is the
-  // user's own guess. (Not first: as the first start it moved an HER port's surface and two barrier
-  // cells off the starts their tests were written against.) Returned: seedable, the species set at
-  // zero affinity that had seeds; guessed, those that hadn't but would take one (a neutral store whose
-  // law reads its own level alone, where a seed is its level), which a stalled cold solve names with
-  // c0; unseedable, those no seed would move (a charged species, a metal's e⁻, a neutral one whose law
-  // reads others too), which it names without (review: dec6-fixes, where 'give it c0' was said of a
-  // stack's Li⁺, which had one, and its plates' e⁻)
+  // 3. levels a reaction fixes: a channel with one participant left unknown takes it at zero affinity (its
+  // compiled affinity, held levels their holds'); with reactionSeeds (steady's retry where Newton from this
+  // start fails) a neutral store the definition seeds (c0) takes its seed's level instead, each node its own:
+  // a network driven far from every step's equilibrium chains zero affinities from its reservoirs, e^12 per
+  // step in the Brusselator (X and Y started decades from a steady state at 1 and 1.5), and its c0 is the
+  // user's own guess. (Not first: as the first start it moves starts that tests were written against, an HER
+  // port's surface, barrier cells.) Returned: seedable, the species set at zero affinity that had seeds;
+  // guessed, those that hadn't but would take one (a neutral store whose law reads its own level alone, where
+  // a seed is its level), which a stalled cold solve names with c0; unseedable, those no seed would move (a
+  // charged species, a metal's e⁻, a neutral one whose law reads others too), which it names without ("give
+  // it c0" would be no advice)
   // (the species whose levels a zero affinity set, unseeded: a stalled cold solve names them, steady.js)
   const guessed = new Set(), seedable = new Set(), unseedable = new Set(), seedOf = new Map(), reacted = new Set();
   // (takes: a row whose stores would each take a seed as its level, whether it has one or not)
@@ -649,12 +626,11 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     u[r] = (st.law.inverse(st.params, st.seed) - rest) / f.weights[j];
     return true;
   };
-  // (seeds: a charged store the projection keeps at its seed, its compartment unheld and its box
-  // holding no diffuse layer's excess, starts at its seed's level where a reaction would set it, as
-  // tier 2b's neutral ones do; tier 2's neutrality already counted it at its seed. At zero affinity
-  // instead, a trace of Fe²⁺ at 1e-6 mol/m³ beside an iron port at V 0 started 21 RT above its seed,
-  // and the projection's Newton walked the exponential down at 1 RT an iteration past its 24; at the
-  // port's zeroCharge 0 the same level was 6.5e16 mol/m³, and the first factor was singular.)
+  // (seeds: a charged store the projection keeps at its seed, its compartment unheld and its box holding no
+  // diffuse layer's excess, starts at its seed's level where a reaction would set it, as tier 2b's neutral
+  // ones do; tier 2's neutrality already counted it at its seed. At zero affinity instead, a trace of Fe²⁺ at
+  // 1e-6 mol/m³ beside an iron port would start some 20 RT above its seed, and the projection's Newton walk
+  // the exponential down at 1 RT an iteration, past its cap)
   const chargedSeed = new Map();
   if (seeds) {
     const closedFree = new Set((L.closures ?? []).filter((cl) => cl.free >= 0).map((cl) => cl.free));
@@ -666,9 +642,9 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
       chargedSeed.get(st.row).push(st);
     }
   }
-  // (a row two stores share, the half-boxes either side of a face between two regions, at the level
-  // that holds their seeds' total, which is what the projection keeps there: declined, the drop
-  // template's rings left every Fe²⁺, OH⁻ and H⁺ stretch, which runs through their faces, at zero affinity)
+  // (a row two stores share, the half-boxes either side of a face between two regions, at the level that
+  // holds their seeds' total, which is what the projection keeps there: otherwise every stretch that runs
+  // through such faces, a ring template's Fe²⁺, OH⁻ and H⁺, would start at zero affinity)
   const chargedLevel = (r) => {
     const own = chargedSeed.get(r), st = own[0], f = st.inputs[0].form, j = Array.from(f.slots).indexOf(r);
     if (j < 0) return false;
@@ -709,25 +685,22 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     }
   } };
   chainReactions();
-  // 3a. φ̂ again where tier 3 set a charged level, by the bulk's neutrality, each face plane beside the
-  // box at its φ̂. (The fuzzer's cell, 1.x's steady test: two solid couples set A⁺ at both electrodes,
-  // and A⁺ + G³⁺ = AG⁴⁺ and AG⁴⁺ + 3e⁻ = A⁺ chain G³⁺ and AG⁴⁺ from it, in water at ε = 0 whose φ̂
-  // tier 2 left at 0, no level there known yet: A⁺ started at 2e11 mol/m³ against F⁻'s 469, and
-  // Newton's linear solve failed, 15 digits lost. Counted with the diffuse excess, the edge box put
-  // all of F⁻ in two edge nodes at φ̂ 51 against the bulk's 19.9, its plane left at 0.)
-  // Without { neutral }, the boxes tier 2 placed blind (no level in them known yet: the anchors' mean,
-  // a guess that knew nothing of the box) are revisited on the first start, the others only on the
-  // retry. A stack of Li cells' electrolytes sit blind at the anchors' 0 while tier 3 chains Li⁺ up
-  // ~130 RT a cell through the plates, and cell 2's Li⁺ started at e^126 of its c_ref: Newton stalled
-  // at the first electrolyte's φ row (2.0/dec6-fixes). A box tier 2 did place by neutrality, its
-  // levels known, keeps that start, which every converging cold solve was written against.
+  // 3a. φ̂ again where tier 3 set a charged level, by the bulk's neutrality, each face plane beside the box
+  // at its φ̂. (Two solid couples that set A⁺ at both electrodes, with A⁺ + G³⁺ = AG⁴⁺ and AG⁴⁺ + 3e⁻ = A⁺
+  // chaining G³⁺ and AG⁴⁺ from it, in water at ε = 0 whose φ̂ tier 2 left at 0, no level there known yet,
+  // would start A⁺ astronomically concentrated and Newton's linear solve lose every digit. Counted with the
+  // diffuse excess, the edge box would take all of an ion in its two edge nodes, its plane left at 0.)
+  // Without { neutral }, the boxes tier 2 placed blind (no level in them known yet: the anchors' mean, a
+  // guess that knew nothing of the box) are revisited on the first start, the others only on the retry: a
+  // stack of Li cells' electrolytes sit blind at the anchors' 0 while tier 3 chains Li⁺ up ~130 RT a cell
+  // through the plates. A box tier 2 did place by neutrality, its levels known, keeps that start, which every
+  // converging cold solve was written against.
   const recharged = new Set();
   for (const st of stores) if (st.row >= 0 && st.row < n && st.charge !== 0 && reacted.has(st.row) && st.gauss >= 0) recharged.add(st.gauss);
   if (recharged.size && (neutral || blind.size)) {
-    // (a face plane: a φ̂ slot whose box holds no species of its own, only its face's charge, which a
-    // metal's face holds as its electrons' excess, a store straddling the face: counted as the box's
-    // own, a metal face's planes stayed at tier 2's 0 while its electrolyte's φ̂ moved 28 RT, and
-    // Newton took 32 iterations where from φ̂ all at 0 it took 11, bench's echem 5: dec6-fixes)
+    // (a face plane: a φ̂ slot whose box holds no species of its own, only its face's charge, which a metal's
+    // face holds as its electrons' excess, a store straddling the face: counted as the box's own, a metal
+    // face's planes would stay at tier 2's 0 while its electrolyte's φ̂ moves tens of RT)
     const plane = (q) => q < n && L.kind[q] === 'phi' && !(chargeBox.get(q) ?? []).some((st) => st.row >= 0 && st.row < n && st.of === 'species' && !st.straddles);
     for (let g = 0; g < n; g++) {
       if (L.kind[g] !== 'phi' || !recharged.has(neutralBox.get(g) ?? g) || !(neutral || blind.has(g))) continue;
@@ -775,11 +748,10 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
   sites(model, u, uLo, Vhat, known, seeded, X, slope);
   for (const [s, members] of D.stretches.lists.entries()) {
     if (members.every((r) => known[r])) continue;
-    // (seeds: a sealed charged species the projection keeps node by node at its seeds starts at each
-    // node's own, as tier 3's chargedLevel does where a reaction would set it: flat at its seeds' total
-    // instead, a salt bridge's 1e-6 mol/m³ trace of K⁺ in 0.1 M HCl beside 3.5 M KCl started ~1,750
-    // mol/m³, 21 RT above its seed, and the projection's Newton walked down the exponential past its 24
-    // iterations; 1e-4 (17 RT) and 1e-2 ran: front-docs' cold agent)
+    // (seeds: a sealed charged species the projection keeps node by node at its seeds starts at each node's
+    // own, as tier 3's chargedLevel does where a reaction would set it: flat at its seeds' total instead, a
+    // salt bridge's 1e-6 mol/m³ trace of K⁺ in 0.1 M HCl beside 3.5 M KCl would start ~20 RT above its seed,
+    // and the projection's Newton walk down the exponential past its cap)
     if (seeds && members.every((m) => chargedSeed.has(m)) && members.every(chargedLevel)) {
       for (const m of members) known[m] = 1;
       seeded[s] = members.reduce((t, m) => t + chargedSeed.get(m).reduce((q, o) => q + o.seed, 0), 0);
@@ -802,29 +774,27 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
       for (const st of own) a += storeAmount(st);
       return total - a;
     };
-    // total − amount(η) decreases in η; guess the first store's own inverse, where it has one (a
-    // model of several species has none: statStore's inverse is NaN there, and from a NaN guess every
-    // probe was NaN, so a sealed KCl under Debye–Hückel refused its cold start, "no level of its
-    // stretch holds its starting amount", where f changes sign between η = −1 and 0: the oracle's F4)
+    // total − amount(η) decreases in η; guess the first store's own inverse, where it has one (a model of
+    // several species has none: statStore's inverse is NaN there, and from a NaN guess every probe would be
+    // NaN, a sealed KCl under Debye–Hückel refusing its cold start where f changes sign between η = −1 and 0)
     f(0);
     const first = own[0], rest = affine(first.inputs[0], u, uLo, Vhat, acc);
     const inverse = first.law.inverse ? first.law.inverse(first.params, first.seed) - rest : NaN;
     const level = bisect(f, Number.isFinite(inverse) ? inverse : 0);
     if (!Number.isFinite(level) && chain) continue;
     if (!Number.isFinite(level)) {
-      // (a sealed ion inside a statistics model whose composition reads its partners too: at the start's
-      // φ̂ no level of its own gives one, Debye–Hückel's HCl + KCl with K⁺ sealed, where a start carried
-      // in from the ideal solution solves: review-dec4a F4, which also found 'the amount of' twice here)
+      // (a sealed ion inside a statistics model whose composition reads its partners too: at the start's φ̂
+      // no level of its own gives one, Debye–Hückel's HCl + KCl with K⁺ sealed, where a start carried in from
+      // the ideal solution solves)
       const modelled = own.some((st) => st.law.name === 'statistics') && [-20, 0, 20].every((e) => Number.isNaN(f(e)));
       throw new StartError(`${own[0]?.record}: ${own[0]?.id} is sealed in, and no level of its stretch holds its starting amount${modelled ? ": its statistics model has no composition at any of its levels beside the others' at the start's φ̂ (its activity reads the model's every species). The device may still have a steady state: solve it with the model left out, then edit the model in and carry that state (const d = dev.edit({ 'materials/<material>/statistics': [...] }); d.solve({ from: d.carry(r) }))" : ''}`);
     }
     for (const r of members) { u[r] = level; known[r] = 1; }
   }
   // (floatingVoltages: and once more after the inventories, so a withheld stretch a reaction joins to a
-  // sealed one takes its level at zero affinity with that inventory: an insertion host's collector held
-  // at I = 0, its e⁻ joined by Li⁺ + e⁻ = Li to the Li its c0 holds, read nothing in the pass, started at
-  // the port's 0 V, and the proper start chained Li from there, the host full (θ ≈ 1, its c0's 3%: the
-  // law's residual cMax·L·(1 − x0) = 0.0388 mol/m²), and Newton stalled: dec5-fixes)
+  // sealed one takes its level at zero affinity with that inventory: an insertion host's collector held at I
+  // = 0, its e⁻ joined by Li⁺ + e⁻ = Li to the Li its c0 holds, reads nothing in the pass, and started at the
+  // port's 0 V the proper start would chain Li from there and fill the host)
   if (chain) {
     chainReactions();
     return { u, uLo, known, reacted };
@@ -894,7 +864,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
       if (st.law.name === 'statistics' && st.params[2] === 5) {
         // (said of the start, not the device: near the fold the window of φ̂ holding a composition narrows
         // under the start's scan, ±0.0027 RT at 0.9 of HCl's fold, where a start carried in from the ideal
-        // solution solves: review-dec4a F4)
+        // solution solves)
         throw new StartError(`${st.record}: ${st.id} has no composition at ζ = ${level.toPrecision(4)} on Debye–Hückel's dilute branch at the cold start's levels: past its fold there (the activity coefficients' convexity limit, where ∂c/∂ζ diverges; statistics.js). Either the device's own levels are past it (a smaller ionic strength, or a larger distance of closest approach a), or only the start's guess is: near the fold the window of φ̂ that holds a composition narrows below the start's scan. A start carried in from the ideal solution reaches it there: solve with the model left out, then edit it in and carry that state (const d = dev.edit({ 'materials/<material>/statistics': [...] }); d.solve({ from: d.carry(r) }))`);
       }
       throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`);
