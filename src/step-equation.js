@@ -11,7 +11,7 @@
 // weighted storage increments and the net channel rates, cancelling internal transfers
 // before multiplying by the step length. A current- or resistance-driven terminal's row is read at
 // a cut the same way (terminal-cuts.js: cutEquation, its cut chosen at the first step's state;
-// at the contact box a 1% step of a reverse diode's held current stalled at a 100 s step). A
+// at the contact box a 1% step of a reverse diode's held current stalls). A
 // folded metal terminal with no storage already reads its electrode rates directly. Keep it in Newton:
 // moving it to a remote cut adds electrolyte storage, whose rounding can exceed the original
 // row's tolerance on a short step even when the cut and all its constituent rows pass. The
@@ -21,28 +21,24 @@
 // charge it holds, and the start's own Gauss residual (within Newton's floor, ~1e-20 mol/m²) is
 // carried, not repaired. The electrolyte behind a metal is tied to its contact by the metal's
 // conductance alone, h·g in the step's rows: its φ̂ is fixed by the island's charge balance. Summed
-// from absolute charges, that balance jittered by ~1e-20 mol/m² from one iterate to the next, and
-// at h below ~1e-4 of the metal's RC that was a correction of ~1e-2 V_T Newton never got under
-// stepTol (the hold of the blocking cell at zero charge, every step at σ ≤ 1 S/m); repairing the
-// start's residual instead pushed it through the metal in one step, a kick of the island's φ̂ ∝ 1/h
-// that the error estimate refused (a start on the Fe cell's far leg, its edge box depleted, its
-// first step 1.6e-23 s). So is a closed charge cluster's (clusters.js: a strictly neutral node, a
+// from absolute charges, that balance jitters by ~1e-20 mol/m² from one iterate to the next, and
+// at h below ~1e-4 of the metal's RC that is a correction of ~1e-2 V_T Newton never gets under
+// stepTol; repairing the start's residual instead pushes it through the metal in one step, a kick of
+// the island's φ̂ ∝ 1/h that the error estimate refuses. So is a closed charge cluster's (clusters.js: a strictly neutral node, a
 // face between two such sides), and in a step too short for its transport to pin its potential one
 // of them becomes its charge continuity: the rule the jump's projection follows at h = 0.
 // For an ordinary Gauss row that stalls Newton near its root, advance's retry reads it the same way,
 // as ΔF from the start of the step, the start's residual carried: Newton then holds the differenced row
 // to stepTol, its rounding ε of what the step changes, and check() holds the absolute row F(new), from
 // the ordinary assembly, to its own row tolerance (its rounding is ε of the box's charge; a carried
-// residual that grew would be refused there, and over 1,000 fixed steps of stress's cell 8 it stayed
-// within 1.2 ε of the row's scale). Adding the start's computed residual back instead, F(old) + ΔF,
-// repairs the residual to that rounding at every step, and so re-injects one rounding of the absolute
-// row a step: five starts of cell 8 1e-16 RT apart ended 7.1e-6 RT apart at rtol 1e-6, whose promise
-// is 1.1e-6 RT (the review of 3 Dec, F1), and beside donnan.test's floating gate the kick grew as 1/h
-// and steps halved to underflow; carried, 9.1e-9 RT apart, and the gate's lag linear in t down to
-// 1e-13 s (2.0/gauss-retry-fix). The price: the start's residual is the rounding the ordinary step before
-// it put in, and carried it is a fixed charge the carriers screen, about one rounding in the stored
-// amounts that no mode's decay takes away (stress semi 17's decay check, its twins at a 1e-7 kick, read
-// 2e-7 of λ of noise where they had read 3e-9).
+// residual that grew would be refused there; over a thousand fixed steps it stays within about an ε
+// of the row's scale). Adding the start's computed residual back instead, F(old) + ΔF, repairs the
+// residual to that rounding at every step, and so re-injects one rounding of the absolute row a step:
+// twin starts 1e-16 RT apart part by several times the promise at rtol 1e-6, and beside a floating
+// gate the kick grows as 1/h and the steps halve to underflow; carried, the twins stay ~1e-8 RT apart.
+// The price: the start's residual is the rounding the ordinary step before it put in, and carried it is
+// a fixed charge the carriers screen, about one rounding in the stored amounts that no mode's decay
+// takes away.
 // The reading's equation (useReading, for state-current.js's Ramo weight) is the step's matrix at
 // h = 0 with every row the trajectory solves as a rate read as one: a rate row that stores nothing,
 // a terminal's row whose own part stores nothing beside a conductor's rows folded in, a closed
@@ -96,8 +92,7 @@ export function channelChange(c, before, x, acc, dxs) {
 }
 
 // The stores booked on any of rows, in L.stores' order (each row's, indexed once per layout): a sweep of
-// every store per closed cluster was O(n²) where each node is one, a strictly neutral electrolyte's
-// (membrane's carry, 2.0/speed-a)
+// every store per closed cluster would be O(n²) where each node is one, a strictly neutral electrolyte's
 const storesByRow = new WeakMap();
 function storesOn(L, rows) {
   let byRow = storesByRow.get(L);
@@ -112,11 +107,10 @@ function storesOn(L, rows) {
 }
 
 // Each store's row, index and sensitivity terms flat, per layout (a function of it alone, as assemble.js's
-// kernel): the residual's loops over L.stores walked each store's inputs and forms per evaluation, three-
-// quarters of residual's time on junction (2.0/speed-b). sRow, sIndex per store in L.stores' order; for the
-// stores booked on a solved row (0 ≤ row < n), in the same order, `on` their positions and each one's terms
-// (tStart), each term its slope index (offset + k) and its form's weight, input by input, slot by slot:
-// residual's own order, so its sums are the same to the bit.
+// kernel), since walking each store's inputs and forms per evaluation would take most of the residual's time.
+// sRow, sIndex per store in L.stores' order; for the stores booked on a solved row (0 ≤ row < n), in the same
+// order, `on` their positions and each one's terms (tStart), each term its slope index (offset + k) and its
+// form's weight, input by input, slot by slot: residual's own order, so its sums are the same to the bit.
 const storeTables = new WeakMap();
 function storeTable(L) {
   let T = storeTables.get(L);
@@ -160,13 +154,13 @@ function symbolicPart(model) {
   // A closed charge cluster (clusters.js: a strictly neutral node, a face between two such sides, a
   // conductor's face on an analytic layer): as Gauss, its potential is fixed through h × its flux
   // alone, so as h falls below the cluster's own charging time the step's matrix goes singular
-  // (fixed steps under ~1e-12 s on the analytic axon and the uncharged salt cell, every adaptive step
-  // at a held current there, refused). In such a step one of its Gauss rows becomes its charge
+  // (fixed steps under ~1e-12 s on an analytic axon or an uncharged salt cell, and adaptive steps at a
+  // held current there). In such a step one of its Gauss rows becomes its charge
   // continuity, Σ z·F over its sources' rows (with a history term for I or R), a row of order one at every h: its J
   // terms copies of its sources' rates' stencils weighted by z, read without h; the Gauss row's own
   // go. Exact as Gauss is, but it leaves the cluster's neutrality to its balance rows' floors, which
-  // a slowly decaying state's stretch cut checks are finer than (a leaky adsorbing cell's decay,
-  // refused by 9%): so a step takes it only where Gauss loses the potential, h·g < 1e-4·a·C (g the
+  // a slowly decaying state's stretch cut checks are finer than (a leaky adsorbing cell's decay
+  // would be refused): so a step takes it only where Gauss loses the potential, h·g < 1e-4·a·C (g the
   // cluster's transport sensitivity, C its stores' capacity; Gauss fails near ε/(h·g/aC) ~ stepTol,
   // 2e-7). (A store reading charge in from a terminal, a plate's or a held box's, opens its cluster,
   // but for a floating plate with a reaction on its terminal (clusters.js floatingPlateSlots), whose
@@ -182,14 +176,10 @@ function symbolicPart(model) {
   const frees = (st) => st.terminal >= 0 || ((st.row < 0 || st.row >= n) && st.inputs.length > 0);
   const counts = (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < n;
   // (a blocking gate left out above, over a window its plate would close, a strictly neutral one: no
-  // continuity sets its V, only h × the window's ionic current, which a step far below the window's
-  // charging time C/g loses (the react family's review, L2: a 0.05 V jump beside donnan.test's gate,
-  // every call of 1e-9 s or less refused, naming rows elsewhere; 1e-8 s steps from 7.8e-11 s; with
-  // advance's Gauss retry on Newton's rounding floor, its start's residual carried, the calls of 1e-9
-  // down to 1e-13 s are followed, within 2% of linear from the 1e-8 s call's lag, and 1e-16 s refused,
-  // naming the gate). The jump
-  // (step-start.js) puts its continuity on the gate's row: at h = 0 that row, ΔQ = 0, is what the kept
-  // amounts and the Gauss rows already say. Named where a step fails, gateNote)
+  // continuity sets its V, only h × the window's ionic current, which a step far below the window's charging
+  // time C/g loses; advance's Gauss retry, its start's residual carried, follows such steps down to ~1e-13 s.
+  // The jump (step-start.js) puts its continuity on the gate's row: at h = 0 that row, ΔQ = 0, is what the
+  // kept amounts and the Gauss rows already say. Named where a step fails, gateNote)
   const blockingGates = allPlates.size === plateSlots.size ? [] : closedClusters(L, { joins: (st) => allPlates.get(st.terminal) ?? null, eligible: () => true, frees, counts })
     .map((c) => ({ sources: c.sources, terminals: [...allPlates].filter(([t, ts]) => !plateSlots.has(t) && c.sources.some(([r]) => r === ts)).map(([t]) => t) }))
     .filter((c) => c.terminals.length);
@@ -265,12 +255,11 @@ function symbolicPart(model) {
   //   as the jump's projection reads it (step-start.js);
   // - a closed charge cluster (clusters.js), a field's displacement now joining its rows: the step's
   //   strictly neutral ones, and a field bounded by conductors' faces alone, whose electrolyte and
-  //   faces float together with nothing in storage to fix their potential (the Fe cell's, at a held
-  //   voltage too, where K had factored on a pivot at rounding). H its charge continuity.
+  //   faces float together with nothing in storage to fix their potential (a redox cell's, at a held
+  //   voltage too, where K would factor on a pivot at rounding). H its charge continuity.
   // Exact as K is: each H is zero on the trajectory, and the row it replaces is K's other rows'
   // combination (a storage-free row is zero; the folded row the folded rows' sum; a closed cluster's
-  // Gauss rows sum to minus its counted stores' charge). (The ROADMAP's "a conductor's terminal has no
-  // Ramo weight"; 2.0/conductor-reading.)
+  // Gauss rows sum to minus its counted stores' charge).
   let readingPart = null;
   function reading() {
     if (readingPart) return readingPart;
@@ -291,8 +280,8 @@ function symbolicPart(model) {
     // conductor folded into its row: its charge comes from that terminal's source alone, so it joins
     // the Gauss rows it books on into one cluster, the terminal's row among its sources. A floating
     // gate over part of a strictly neutral region: its window's nodes and the gate float together at
-    // h = 0, their Gauss rows the sum of their storage rows, and K was singular there, every terminal's
-    // current unestimated; loose-ends 3, item 7)
+    // h = 0, their Gauss rows the sum of their storage rows, and K would be singular there, every
+    // terminal's current unestimated)
     const plateOf = (st) => {
       const ts = st.terminal >= 0 ? L.terminalSlot[st.terminal] : -1;
       return ts >= 0 && L.rowKind[ts] === 'terminal' && !L.terminalFold[st.terminal].length ? ts : null;
@@ -312,7 +301,7 @@ function symbolicPart(model) {
     // weight needs it)
     // (each J stencil's copy onto its row, as below: an internal flux's cancels, z·w − z·w, and is none)
     // (a stencil whose scatter misses every source copies nothing: only those that meet one are read,
-    // each found by its scatter's rows, once per reading; a sweep of every stencil per cluster was O(n²))
+    // each found by its scatter's rows, once per reading; a sweep of every stencil per cluster would be O(n²))
     const termsOn = new Map();
     S.J.forEach((term, j) => { for (const r of term.scatter.slots) { if (!termsOn.has(r)) termsOn.set(r, []); termsOn.get(r).push(j); } });
     const reaches = (g, sources) => {
@@ -387,10 +376,9 @@ function symbolicPart(model) {
     return ordinaryGauss;
   };
   // (no floating plate's terminal takes a cut: a plate whose V is a border unknown is a port's, layout.js,
-  // and a port is a third terminal, where terminalCuts takes two. Were one to, a dead contact skipped,
-  // under the continuity form its row would be the cluster's continuity while the cut's residual reads
-  // the terminal's balance: by finite differences on react 1's cut row at h = 1e-12 s, J −0.348 against
-  // −2.3e-5, consistent at 1e-3 s, Gauss's form. The react family's review, L1)
+  // and a port is a third terminal, where terminalCuts takes two. Were one to, a dead contact skipped, under
+  // the continuity form its row would be the cluster's continuity while the cut's residual reads the
+  // terminal's balance, the two inconsistent at short steps)
   const localTerminalRows = new Set(terminalRows.filter(({ t, storing }) => L.terminalFold[t].length && storing.length === 0).map(({ ts }) => ts));
   const cutTerminals = terminalCuts(model, localTerminalRows);
   return { blockingGates, balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals, rowShapes: new Map(), motionTerms,
@@ -755,15 +743,13 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       // The amount can move at the resolution of its compensated activity even
       // when both the increment and the computed correction vanish.
       let drift = levelFloor(a * Math.abs(ws.amount[j]) + (a + b) * Math.abs(old.ws.amount[j]), pairResolution);
-      // Its inputs' change under the last correction, and that change's rounding, 8ε of its terms
-      // (as a channel's, motion() above): the factor's answer for each slot is good to ε of its size,
-      // so where the correction is the mode that moves φ̂ and each level by z·δ at fixed amounts, an
-      // input reading η − z·φ̂ moves by an ulp of δ, or by exactly 0. (Without the gross, a quiet box
-      // whose last correction cancelled to 0 was held to the history term's rounding alone: BDF2's
-      // b·ΔS_old, ΔS_old an ulp of the step before's δ, 0.35–0.53 of ε·|slope|·Σ|w·δ| at react 1's
-      // failing stores, against a flux of 1e-34 mol/m² a step: every fixed step of 1e-13 to 1e-10 s
-      // at a held current refused, "the storage and flux at a cut … do not balance", a coin flip on
-      // which box's correction cancelled exactly. 2.0/jump-refusals; test/advance-jump-refusals.test.js)
+      // Its inputs' change under the last correction, and that change's rounding, 8ε of its terms (as a
+      // channel's, motion() above): the factor's answer for each slot is good to ε of its size, so where the
+      // correction is the mode that moves φ̂ and each level by z·δ at fixed amounts, an input reading η −
+      // z·φ̂ moves by an ulp of δ, or by exactly 0. (Without the gross, a quiet box whose last correction
+      // cancelled to 0 would be held to the history term's rounding alone, BDF2's b·ΔS_old, ΔS_old an ulp of
+      // the step before's δ, and fixed steps at a held current would be refused at a cut on a coin flip of
+      // which box's correction cancelled exactly: test/advance-jump-refusals.test.js)
       for (let k = 0; k < st.inputs.length; k++) {
         const f = st.inputs[k].form;
         let dInput = 0, gross = 0;
@@ -875,15 +861,14 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
         }
       }
     }
-    // A stretch's and a process's budget each allow their reactions' level reach (channelReach,
-    // summed by row in rowReach): what a level change of levelTol across a reaction moves its rate,
-    // h times its conductance to the levels and φ̂ it reads, the unit Newton's row test admits
-    // (steady.js's levelReach, the steady audit's). Without it a trap's X⁻ in a neutral region, a
-    // one-row stretch whose capture runs ~3e16 times its net each way, was refused at every h: 4.1e-38
-    // of 2.6e-37 mol/m² against an allowance of 1.7e-38, its row's own floor 6.6e-24; its capture's
-    // reach is 3.5e-34. (Its storage's reach, the rest of that floor, isn't added: the reactions'
-    // covers the trap's every audit 45 times over, and a mobile stretch's storage reach would be
-    // 2e-14 of its whole stock; test/trap.test.js.)
+    // A stretch's and a process's budget each allow their reactions' level reach (channelReach, summed by row
+    // in rowReach): what a level change of levelTol across a reaction moves its rate, h times its conductance
+    // to the levels and φ̂ it reads, the unit Newton's row test admits (steady.js's levelReach, the steady
+    // audit's). Without it a trap's X⁻ in a neutral region, a one-row stretch whose capture runs ~3e16 times
+    // its net each way, would be refused at every h, its imbalance over its own floor and far under its
+    // capture's reach. (Its storage's reach, the rest of that floor, isn't added: the reactions' covers the
+    // trap's every audit many times over, and a mobile stretch's storage reach would be 2e-14 of its whole
+    // stock; test/trap.test.js.)
     for (const rows of D.stretches.lists) {
       acc.fill(0);
       let gross = 0, drift = 0;
@@ -966,11 +951,10 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     chargeNoise = own + 10 * supplyDrift + Number.MIN_VALUE;
     // (and each plate's motion under the last correction, the largest: a solve that stops on its last
     // correction lands one correction from where the next solve, started there, lands, and a step's
-    // displacement reads that motion over h at any h. semi 47 of the promise fuzzer, an 83 nm slab at 0 V
-    // stepped by 0.64 mV, moved its plate by ±1.181e-24 mol/m² a solve, alternately, the jump's projection
-    // and each step stopping one correction of 7.7e-17 RT in the contact box's drop apart: 0.66 of the
-    // floor without it, and the half steps' check, doubling the gap, refused every step under 5e-13 s,
-    // 1.31 at any rtol, as 1/jump: 2.0/refusal-fixes)
+    // displacement reads that motion over h at any h. A slab at 0 V stepped by a fraction of a mV moves its
+    // plate by ~1e-24 mol/m² a solve, alternately, the jump's projection and each step stopping one
+    // correction apart: without it the half steps' check, doubling the gap, would refuse every short step, as
+    // 1/h)
     let plateMoves = 0;
     for (let t = 0; t < D.nt; t++) plateMoves = Math.max(plateMoves, plateDrift[t]);
     currentFloor = FARADAY * (chargeFloor + plateMoves) / h;
