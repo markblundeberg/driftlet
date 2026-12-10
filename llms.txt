@@ -113,8 +113,9 @@ needs the Worker in the rules below.
   few tens, so one solve a move is fine on the page's thread; a sweep a move (an I–V curve of ~100
   points redrawn as the light changes) takes 300–500 ms there, and the slider lags. Move it to a Web
   Worker: `live(def, { worker: true, onresult })`, or for a sweep `await compileInWorker(def)`
-  (`driftlet/worker`), the same device with each verb a promise (`s = await dev.solve({ from: s, V
-  })` in a loop). Both load from the CDN, and run in a sandboxed preview frame (checked in Chrome and Firefox). `check(r)` on a
+  (`driftlet/worker`, from the CDN `…/src/worker.js`), the same device with every method a promise
+  (`s = await dev.solve({ from: s, V })` in a loop; `edit`, `regrid` and `carry` too) and results
+  that take every helper; free a device an edit replaced with `old.release()`. Both load from the CDN, and run in a sandboxed preview frame (checked in Chrome and Firefox). `check(r)` on a
   worker's result compiles the device and solves on the page's thread: run it once, not every move.
   Animate a transient a frame at a time, one `advance({ …, budgetMs: 10, promise: false })` per
   `requestAnimationFrame` (Transients).
