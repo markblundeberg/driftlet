@@ -30,9 +30,9 @@ export function islandsOf(L, ws, lawRows, ratio) {
   const n = L.n;
   let scratch = islandScratch.get(L);
   if (!scratch) islandScratch.set(L, (scratch = { group: new Int32Array(n), piece: new Int32Array(n), gmax: new Float64Array(n), around: new Float64Array(n) }));
-  // (each in the rows' own units: its slopes times its scale, a cross-section; per area they judged
-  // weak and strong by the wrong numbers across a profile spanning decades of A, the 2C review's
-  // finding 9: conditioning only, the row operations being exact either way)
+  // (each in the rows' own units: its slopes times its scale, a cross-section; per area they would judge
+  // weak and strong by the wrong numbers across a profile spanning decades of A: conditioning only,
+  // the row operations being exact either way)
   function conductance(c) {
     if (c.slot >= 0) return Infinity;
     if (c.affinity) return Math.abs(ws.slopes[c.offset + c.affinity.input]) * c.scale;

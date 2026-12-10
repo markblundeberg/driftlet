@@ -22,7 +22,7 @@ export function equationTerms(fn, equation) {
 // itself (it carries no species list): V = μ̄/(zF) where
 // both are finite and V ≠ 0; neutral where its μ̄ is finite and V is not (readout.js gives neutral
 // species no V). A species at μ̄ = 0 exactly wherever present shows no charge (in equilibrium a
-// bath's reference ion at V = 0 came out at 1e-49 J/mol, which shows it): refused, since a name
+// bath's reference ion at V = 0 can come out at 1e-49 J/mol, which shows it): refused, since a name
 // can't say ('SO42-' is −2, 'H2PO4-' −1).
 function chargeOf(r, name) {
   const mu = r.mu[name], V = r.V[name];
@@ -47,7 +47,7 @@ export function levelOf(r, reaction, standard, zOf) {
   if (reaction.ion !== undefined || reaction.offset !== undefined) {
     need(typeof reaction.ion === 'string' && num(reaction.offset), 'level: a kit electrode is { equation, ion, offset } (AgAgCl, SHE)');
     need(r.V[reaction.ion] !== undefined, `level: the electrode exchanges '${reaction.ion}', which isn't a species of this device`);
-    // (its equation and fixed, where it carries them, must give its offset: an edit was dropped, review-dec4a F1)
+    // (its equation and fixed, where it carries them, must give its offset, or an edit would be dropped)
     const why = electrodeDisagrees(reaction, zOf?.(reaction.ion));
     need(why === null, `level: the electrode ${why}, or pass the couple alone, half(equation, fixed)`);
     const V = (standard ? r.Vstd : r.V)[reaction.ion];

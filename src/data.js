@@ -1,4 +1,4 @@
-// Band data for 2.0's semiconductors (Wave 2C), with where each number comes from.
+// Band data for 2.0's semiconductors, with where each number comes from.
 //
 // CONTRACT
 //
@@ -60,8 +60,8 @@ const WITH_T = {
 
 const SEMICONDUCTOR_OPTIONS = new Set(['material', 'T']);
 export function semiconductor(name, options = {}) {
-  // (an option it doesn't take, or a T that isn't a number, is refused: a misspelt option came back as
-  // the 300 K piece, and T: '350' as a material whose T was a string, where 1.x refused both)
+  // (an option it doesn't take, or a T that isn't a number, is refused, as 1.x refused both: a misspelt
+  // option would come back as the 300 K piece, and T: '350' as a material whose T is a string)
   const problem = optionsProblem('semiconductor', options, SEMICONDUCTOR_OPTIONS);
   if (problem) throw new RangeError(problem);
   const { material = name, T = 300 } = options ?? {};

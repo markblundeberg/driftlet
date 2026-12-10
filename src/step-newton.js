@@ -200,9 +200,9 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
       // before converges as it did. The rows pass, but the correction no longer shrinks: it is the
       // round-off of rows already within their floors, carried into a mode they barely see. (On a Ge
       // bar's 5 µm cells, 33 Debye lengths, below the dielectric time ε/σ ≈ 2 ps the mode moving φ and
-      // both levels together at fixed amounts is held by ε/Δx² alone: its correction sat at 1.74e-9
-      // thermal units, the rows at 0.004 of their floors, for 24 iterations, over stepTol 1e-9, and
-      // the steps shrank to 1e-21 s: D2's finding 1.) Where the last four iterations' rows passed,
+      // both levels together at fixed amounts is held by ε/Δx² alone: its correction sits at ~2e-9
+      // thermal units, the rows at 0.004 of their floors, for every iteration, over stepTol 1e-9, and
+      // the steps would shrink to 1e-21 s.) Where the last four iterations' rows passed,
       // each correction within floorTol, and two of them didn't shrink 4× from the two before, the
       // correction is refined and decides: within floorTol, converged at the floor, counted
       // (diagnostics.newtonFloor, the largest newtonFloorLargest). (Taken earlier, at three in a row

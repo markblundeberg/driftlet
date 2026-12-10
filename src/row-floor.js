@@ -10,8 +10,8 @@ export const pairResolution = 64 * Number.EPSILON * Number.EPSILON;
 // well as N is, and its partner rows fix N: a partner q resolves it to floor_q/|ν_q|, so row r,
 // where N enters as −ν_r·N, has at least |ν_r|·floor_q/|ν_q| from its tightest partner. Its own
 // floor alone would ask N to vanish against itself (rtol·|N|: 1.8e-60 against an N of 1.8e-49 that
-// the linear solve resolves to 1e-51, a fuzz device refused for it), or be exactly zero (the cold
-// review's finding 4: a zero floor passes no relative test). Where no partner has a floor either
+// the linear solve resolves to 1e-51), or be exactly zero (a zero floor passes no relative
+// test). Where no partner has a floor either
 // (two immobile nodes joined by a face), the smallest any row has; no row's floor is zero. The
 // linear solve takes these floors as its per-row atol, so its ok means "within Newton's own test"
 // row by row; its own floor (2ε of a row's undifferenced terms) covers only the rounding of the
@@ -21,14 +21,13 @@ export const pairResolution = 64 * Number.EPSILON * Number.EPSILON;
 // known only as well as v is. v enters every species' balance beside it (c_q·v), so the other rows q
 // resolve it to res_v = min_q round_q/|∂F_q/∂v|, the largest change in v that moves none of them by
 // more than their rounding (round_q: 2ε of row q's terms and 2ε RT of its sensitivity, rounding),
-// and such a row r gets Σ_v |∂F_r/∂v|·res_v. Its own floor alone was rtol of the rounding the factor
+// and such a row r gets Σ_v |∂F_r/∂v|·res_v. Its own floor alone would be rtol of the rounding the factor
 // leaves in δv (1e-21 where v is exactly 0, the λ̃ rows in the factor), which passes nothing; where no
 // other row reads v (every solute at 0), its own and the least, as before. Lent from the other rows'
-// floors (rtol of their terms plus atolRT of their sensitivity), it was 1.06e-10 mol/(m²·s) on a port
-// cell whose port moves 7.7e-10 per node (stefan-frame's), so a water flux wrong by up to that passed
-// every row, and only the polish's last step made it right: with the polish skipped, a warm solve whose
-// port moved returned ok at 0 iterations with the port's water and the bath's 40× apart (the
-// lone-solvent review's plant). From their rounding it is 5.6e-14 there, ε·c_S·D/h or so, what the
+// floors (rtol of their terms plus atolRT of their sensitivity), it would be 1e-10 mol/(m²·s) on a port
+// cell whose port moves 8e-10 per node, so a water flux wrong by up to that would pass every row, and
+// only the polish's last step make it right (test/stefan-frame.test.js). From their rounding it is 5.6e-14
+// there, ε·c_S·D/h or so, what the
 // elimination resolves v to through the ions' one-way terms, and those solves take their step; a water
 // flux off by less than that per node is the polish's alone to put right (the plant's k = 1e-8, its
 // water 1e-13 off, still passes at 0 iterations without it). The dilute limit's flow rows converge at

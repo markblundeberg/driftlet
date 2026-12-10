@@ -45,7 +45,7 @@ import { named, namedError } from './names.js';
 // Controls name only what the device has: { V: { name: volts }, I: { name: A/m² }, kind } (kind:
 // what a caller expects each terminal's drive to be, checked against the definition's). A key that
 // names no terminal, a terminal named in both V and I, or a top-level key beside those is refused by
-// name (it was accepted silently: controls.I.lfet = 7 changed nothing, the drives' cold review).
+// name (accepted, controls.I.lfet = 7 would change nothing, silently).
 function checkControls(controls, terminals) {
   if (controls === null || typeof controls !== 'object') throw new RangeError('controls must be an object ({ V: { name: volts }, I: { name: A/m² } })');
   const names = terminals.map((t) => t.name);
@@ -69,8 +69,8 @@ const DRIVE_NAME = { V: 'a voltage', I: 'a current', R: 'a source behind a serie
 export { SliceError, CompileError };
 
 // (a function counts by its source: dropped, two extensions with one name and parameters but other
-// code, or two c0 functions, made one key, and a state of either was accepted by the other, the Stage
-// 3 review's finding 8. Two closures of one source over different values still share one: say so.
+// code, or two c0 functions, would make one key, and a state of either be accepted by the other. Two
+// closures of one source over different values still share one: say so.
 // A law that states its version, as every library law does, counts by its name and version instead:
 // by its source, an edit that changed no number (the speed build's to the diffuse layer's charge law)
 // made every state saved before it foreign. Its values are what the version answers for:

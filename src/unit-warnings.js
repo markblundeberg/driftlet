@@ -92,8 +92,8 @@ export function unitWarnings(def) {
     for (const [sname, c] of Object.entries(isObj(reg.c0) ? reg.c0 : {})) conc(`${path}.c0${key(sname)}${isTable(c) ? '.values' : ''}`, largest(c));
   });
   // (a membrane, a capacitance with species crossing it or gates, is a lipid bilayer's 0.5–1 µF/cm²,
-  // 0.005–0.01 F/m²: past 0.1 F/m² it is 1 µF/cm² typed as 1, which the 10 F/m² bar for a double layer
-  // or a gate let by, the fable-landing F9)
+  // 0.005–0.01 F/m²: past 0.1 F/m² it is 1 µF/cm² typed as 1, which a 10 F/m² bar for a double layer
+  // or a gate would let by)
   const membraneLike = (o) => isObj(o) && (Array.isArray(o.gates) ? o.gates.length > 0 : isObj(o.gates)) || (isObj(o?.species) && Object.values(o.species).some((l) => isObj(l) && (l.G !== undefined || l.P !== undefined || l.type === 'conductance' || l.type === 'permeability')));
   const capacitance = (where, C, membrane = false) => {
     if (C > 10) warn('capacitance', where, `${fmt(C)} F/m² is over 1000 µF/cm²; C is F/m² (units.uFperCm2)`);

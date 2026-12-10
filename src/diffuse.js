@@ -1,4 +1,4 @@
-// A diffuse (Gouy–Chapman) layer as an isotherm (Wave 2B, a0-face-design §1–§2): the Boltzmann layer
+// A diffuse (Gouy–Chapman) layer as an isotherm: the Boltzmann layer
 // of an electroneutral (ε = 0) bulk beside a face's outermost plane, held as its surface excesses
 // and its charge, functions of the layer's drop and the edge node's bulk composition. 1.x's
 // src/diffuse.js (its dilute case), for src's laws.

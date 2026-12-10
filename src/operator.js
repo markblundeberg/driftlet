@@ -855,9 +855,9 @@ function makeCore(P) {
       if (pass && !(phi > xtol)) reason = 'converged';
       // (progress: the forward estimate halving, or the correction itself, max |d|: |d|/|x| is near 1
       // while the iterate's error exceeds its size, and stays there as the two fall together. A
-      // depleted carrier's rows, a column of K scaled by its density, gave the transposed solve a first
-      // answer 2^34 off a λ of 1; the corrections went 1.7e10, 31, 2.4e-4, 0, the estimate 1, 0.97:
-      // "stalled" at the step that took ten digits off. MOS transients of stress, 2.0/ramo-mos.)
+      // depleted carrier's rows, a column of K scaled by its density, can give the transposed solve a first
+      // answer 2^34 off a λ of 1, whose corrections fall 1.7e10, 31, 2.4e-4, 0 while the estimate reads 1,
+      // 0.97: judged by the estimate, "stalled" at the step that takes ten digits off.)
       else if (steps > 0 && !(phi <= 0.5 * previousPhi || delta <= 0.5 * previousDelta || (!pass && beta < previousBeta))) reason = 'stalled';
       else if (steps >= maxSteps) reason = 'budget';
       if (reason !== null) {

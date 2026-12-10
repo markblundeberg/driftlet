@@ -22,7 +22,8 @@
 // primitive with a positive pivot); each pivot is the candidate row with the fewest nonzeros, which
 // changes only the work: by the first row in a trap's order, elimination filled every process with
 // the first node's amounts and reduced them all again at each node (the dense form, its BigInt
-// matrix and its garbage, would take most of a solve at a thousand nodes). Double description reads each column's few rows alone and tests minimality only against
+// matrix and its garbage, would take most of a solve at a thousand nodes). Double description reads each
+// column's few rows alone and tests minimality only against
 // rays that share a row with the new one. The rays themselves can still grow combinatorially; the
 // slice's incidences, each column a node-local process, don't approach it.
 

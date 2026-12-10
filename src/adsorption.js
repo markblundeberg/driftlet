@@ -1,4 +1,4 @@
-// Specific adsorption on a face's inner plane (Wave 2B, a0-face-design §1): a species bound to the
+// Specific adsorption on a face's inner plane: a species bound to the
 // plane's sites, its coverage θ ∈ (0, 1) on a site density Γ_s, its μ̄ the plane's,
 //     μ̄ = μ° + RT·(ln(θ/(1 − θ)) + g·θ) + zFφ_plane      (Frumkin; g = 0 Langmuir),
 // in η = μ̄/RT: ζ = η − zφ̂_plane − μ°/RT = ln(θ/(1 − θ)) + gθ. One adsorbate on a plane (its bare
@@ -14,7 +14,7 @@
 // The laws (constitutive.js's form):
 //   coverageStore    the adsorbed amount Γ_s·θ(ζ) (mol/m²), a store on the adsorbate's balance row
 //                    with its charge in the plane's Gauss row: input ζ; p = [Γ_s, g]. Convex in ζ at
-//                    any edge cell (a positive coverage: design §2's last point). An insertion host's
+//                    any edge cell (a positive coverage). An insertion host's
 //                    lattice too (host.js): Γ_s = c_max·vol per node, its species neutral.
 //   adsorptionRate   its exchange with its own species beside the plane, r = k·(c/c_ref)·(1 − θ)·
 //                    (1 − e^{−a}) (mol/(m²·s), toward the plane), a dissipative channel: inputs (ζ_s of

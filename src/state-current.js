@@ -19,7 +19,8 @@
 // F·dQ_t/dt by the same left vector (Kᵀ·λ_Q = ∂Q_t/∂x: its V an unknown, Q_t a function of the state
 // alone but for the other terminals' drives), and conduction the rest, the source's rate less it: a
 // capacitor port at a held current reads all displacement, as its step's ledger does (a placeholder,
-// conduction = current and displacement 0, would read 1 and 0 where the ledger says 0 and 1). Where λ_Q can't be found but the terminal's conduction is its supplies' rates alone (no
+// conduction = current and displacement 0, would read 1 and 0 where the ledger says 0 and 1). Where λ_Q
+// can't be found but the terminal's conduction is its supplies' rates alone (no
 // storage booked on them, no conductor folded into its row, no channel but its source on that row: a
 // capacitor plate, a port's plate with its reactions), conduction is F·Σ gauge·R(x), a function of the
 // state, and displacement the source's rate less it, by the terminal's charge balance (a plate behind

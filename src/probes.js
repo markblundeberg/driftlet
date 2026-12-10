@@ -61,8 +61,7 @@ export function probeReader(model, probes, fail) {
     // (the species whose flux solution() reports at the face, as readout.js faceReadouts sums it: its
     // ties of a species' level, a total through the face, per area of it, and a membrane's links, each
     // channel's rate already per area. The links were refused, "reports no flux", beside a result that
-    // reported it, and a tie's total read as if per area where the cross-section isn't 1: the
-    // docs-templates port's item 4)
+    // reported it, and a tie's total read as if per area where the cross-section isn't 1)
     const fc = L.faces.find((q) => q.index === f), tied = (fc?.unknowns ?? []).filter((e) => faceEntryKind(e) === 'flux').map((e) => speciesNames[e.species]);
     const linkOf = (ch) => { const m = /^link@(\d+):(\d+)$/.exec(ch.id); return m && +m[1] === f ? speciesNames[+m[2]] : null; };
     const links = L.channels.filter((ch) => linkOf(ch) === p.flux), reported = [...new Set([...tied, ...L.channels.map(linkOf).filter(Boolean)])];

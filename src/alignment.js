@@ -18,9 +18,9 @@
 // contact or a port over the end node holds or rate-links at that holder's offset. Only reservoirs at the
 // end are made to agree. One elsewhere that holds a species at another offset (the far contact holding X at
 // 0 where a port rate-links it at 36 mV over the end) leaves the device at zero drive out of equilibrium:
-// X flows between them, and the end box at that state is not neutral (9 A/m² and 0.30 C/m² on the plate in
-// 2.0/review-dec3b's case D2, its F5), neither refused nor warned. The plate is neutral at the reference,
-// not at the device's own zero-drive state, which a contact's own rate link left the same way before.
+// X flows between them, and the end box at that state is not neutral (9 A/m² and 0.30 C/m² on a plate), neither
+// refused nor warned. The plate is neutral at the reference,
+// not at the device's own zero-drive state, as a contact's own rate link leaves it.
 import { key } from './features.js';
 import { bisect } from './start.js';
 import { SliceError } from './definition.js';

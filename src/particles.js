@@ -174,8 +174,8 @@ export function particles(r, opts) {
       const g0 = sol.region.indexOf(r), g1 = sol.region.lastIndexOf(r);
       if (names.every((nm) => !(sol.c[nm][g0] >= 0))) {
         // None of the species here (a metal): one empty cell, so the cells on either side each keep
-        // a face of their own. (Left out, they became neighbours across it, and the dots of the
-        // region past a metal hopped straight into the one before it: Fable's review.)
+        // a face of their own. (Left out, they would be neighbours across it, and the dots of the
+        // region past a metal hop straight into the one before it.)
         let w = 0;
         for (let g = g0; g <= g1; g++) w += box[g];
         lattice.push({ a: g0, b: g1, region: r, h: w });

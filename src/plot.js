@@ -32,7 +32,7 @@ import { need, isObj, options } from './kit-error.js';
 // dash and the legend carry identity too). A role with more members than colours cycles, each cycle
 // past the first a solid line dashed in turn (CYCLE_DASH), so two members of one colour still differ
 // in the legend: electrons have one colour, and a cell's two electrodes' Fermi levels drawn as
-// slots 0 and 1 showed two identical swatches (demos/stack.html's close-up, dec6-fixes).
+// slots 0 and 1 would show two identical swatches.
 export const THEME = Object.freeze({
   light: { electron: ['#3a74b4'], cation: ['#d1362f', '#c8650f', '#b8417a', '#8a5a12'], anion: ['#11968a', '#0a9bbd', '#2e8b57'], redox: ['#5a4bc6', '#9a3fae', '#3f5fa8'] },
   dark: { electron: ['#5b95d6'], cation: ['#e8584f', '#d0772a', '#d65d95', '#b88a3e'], anion: ['#219c8f', '#2aa5bb', '#3aa874'], redox: ['#8b7ff0', '#a86bc9', '#7a9ae0'] },
@@ -281,7 +281,7 @@ export function levelChart(tr, opts) {
     const named = r.name ?? r.material;
     const label = r.name && r.material !== undefined && r.name !== r.material ? `${r.name} (${mat})` : named;
     // Narrow, the name shortened rather than the material alone: at a phone's width a salt
-    // bridge's band read "water" (Fable round 3's review of the demos).
+    // bridge's band would read "water".
     const fits = (t) => b - a > t.length * charW + 4, room = Math.floor((b - a - 4) / charW) - 1;
     const shown = [label, named].find(fits) ?? (room >= 3 && named.length > room ? `${named.slice(0, room)}…` : null);
     if (shown) out.push(`<text x="${r2((a + b) / 2)}" y="${pad.t - 5}" text-anchor="middle" fill="var(--driftlet-muted)">${esc(shown)}</text>`);

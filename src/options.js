@@ -1,5 +1,5 @@
-// A verb's options, checked by name (the groundwork review's finding 5: advance(…, { tol: 1e-8 })
-// ran at the default rtol, impedance(…, { terminal: 'rigth' }) answered about 'right').
+// A verb's options, checked by name (unchecked, advance(…, { tol: 1e-8 }) would run at the default
+// rtol, and impedance(…, { terminal: 'rigth' }) answer about 'right').
 //
 // CONTRACT
 //

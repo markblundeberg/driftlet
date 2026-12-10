@@ -152,7 +152,7 @@ export function describe(def) {
       }
       // (two strictly neutral regions of one material meet at a Donnan face by default, a free jump in
       // φ̂ that each side's charge sets: with the same fixed charge either side it is no jump at all,
-      // and the face is the material continuing, where describe said "donnan" (front-docs' finding 5);
+      // and the face is the material continuing, not "donnan";
       // with different fixed charge, a Donnan potential, said so)
       if (L.material === R.material && fc.structure === 'donnan' && given.species === undefined && given.gates === undefined && given.phi === undefined && given.planes === undefined) {
         const same = !L.fixedProfile && !R.fixedProfile && (L.fixedCharge ?? 0) === (R.fixedCharge ?? 0);

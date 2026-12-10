@@ -227,8 +227,8 @@ function search(p, shift, options, diagnostics, backedOffDC = false) {
     // A row whose exact solution sets all its terms to 0 (a contact box's neutrality, its φ̂ and a
     // blocked immobile species' level there decoupled from the forcing) can't pass on the dust
     // elimination leaves in it: its residual is its own scale, backward 1, and the search found
-    // nothing (the cable fixture on 21 nodes, 1e-75 in phi@0; on 9 or 33, an exact 0: the ports
-    // review's cable helper, finding 4). Once, then, a per-row floor at the solution's scale, the
+    // nothing (a cable on 21 nodes, 1e-75 in phi@0; on 9 or 33, an exact 0). Once, then, a per-row floor at
+    // the solution's scale, the
     // refiner's own, rtol·(|J| + |s|·|M|)·|x|∞ (a local law's row, its law's coefficients): normwise
     // backward at 1e-11.
     if (!report.ok) {

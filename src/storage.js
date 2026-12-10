@@ -60,7 +60,7 @@ export function storagePlan(model) {
   // The stores' inputs in flat arrays (their drive and slot terms, in the records' order), so each
   // change is affineChange's terms, the same additions in the same order, without the walk through
   // objects; and each store's plate: its terminal, or its Gauss readback's. (Made once per layout:
-  // advance makes a plan each call, and at a landing a step that was 8% of a recorded CV.)
+  // advance makes a plan each call, and at a landing a step.)
   const { inStart, dStart, sStart, dT, dW, sS, sW, plateOf } = flatInputs(L);
   return function changes(before, after, stores, plates) {
     plates.fill(0);

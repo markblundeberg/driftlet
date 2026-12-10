@@ -24,7 +24,8 @@
 // from absolute charges, that balance jitters by ~1e-20 mol/m² from one iterate to the next, and
 // at h below ~1e-4 of the metal's RC that is a correction of ~1e-2 V_T Newton never gets under
 // stepTol; repairing the start's residual instead pushes it through the metal in one step, a kick of
-// the island's φ̂ ∝ 1/h that the error estimate refuses. So is a closed charge cluster's (clusters.js: a strictly neutral node, a
+// the island's φ̂ ∝ 1/h that the error estimate refuses. So is a closed charge cluster's (clusters.js: a
+// strictly neutral node, a
 // face between two such sides), and in a step too short for its transport to pin its potential one
 // of them becomes its charge continuity: the rule the jump's projection follows at h = 0.
 // For an ordinary Gauss row that stalls Newton near its root, advance's retry reads it the same way,

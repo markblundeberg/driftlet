@@ -1,4 +1,4 @@
-// Maxwell–Stefan transport (Wave 2C, third step): the fluxes of a concentrated mixture from
+// Maxwell–Stefan transport: the fluxes of a concentrated mixture from
 //   −(c_i/RT)∇μ̄_i = Σ_j (x_j N_i − x_i N_j)/Đ_ij
 // (Taylor and Krishna, Multicomponent Mass Transfer, ch. 2; Newman, Electrochemical Systems, ch. 12
 // and 14: from memory, not opened), each species' flux its velocity in the lab: its diffusion in the

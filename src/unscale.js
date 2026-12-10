@@ -1,16 +1,16 @@
 // A drive's value read back from its scaled sample (a held voltage's V̂ = V/V_T, a held current's
 // I/F): of the values that scale to the sample, the one with the shortest decimal, so that what was
 // typed reads back as itself. V/V_T·V_T is 0.49999999999999994 for 0.5, and r.terminals.right.V
-// === 0.5 was false (the docs-kit port's item 10). The model knows only the sample, and every value
+// === 0.5 would be false. The model knows only the sample, and every value
 // that scales to it is the same drive to it, so the choice changes no answer, only its reading.
 // unscaled(x, scale) → that value: of x·scale and its neighbours within 2 ulp, one of at most 15
 // significant digits that scales back to x (a decimal of 15 digits is one double, DBL_DIG, so a value
 // typed is recovered exactly), the fewest digits first; else x·scale as it is. A computed value (16 or
 // 17 digits: a carried current a switch holds) reads back as x·scale, unless a neighbour within 2 ulp
-// of at most 15 digits scales to the same sample: about 1 in 100 do (200,000 draws, 1,417 of 182,594
-// at V_T and 2,059 of 182,615 at F, at most 1.5e-16 apart: review-dec4a F6), each the same drive to
-// the model. A neighbour of 16 digits is never taken: the shortest of 16 once moved a held current
-// off the reading it was taken from by an ulp (test/carry.test.js F6). Each drive's readback goes
+// of at most 15 digits scales to the same sample: about 1 in 100 do (of 200,000 draws, under
+// 2% at V_T and at F, at most 1.5e-16 apart), each the same drive to
+// the model. A neighbour of 16 digits is never taken: the shortest of 16 can move a held current
+// off the reading it was taken from by an ulp (test/carry.test.js). Each drive's readback goes
 // through here: r.terminals, a state's controls, and a trace's held V (which read V̂·V_T, 0.5 V as
 // 0.49999999999999994 beside r.terminals' 0.5).
 const bits = new DataView(new ArrayBuffer(8));

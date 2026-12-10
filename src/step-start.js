@@ -165,7 +165,8 @@ function followHeldLevels(L, x, before) {
 // another terminal's plate (a port's window reaching the contact's end box) is no such box: its
 // ions carry the plate's countercharge, which moves with the terminal's V, so the terminal keeps
 // it. (Called chargeless, a cable's injecting contact would let it move at a jump in its current, an
-// impulse a·C·(h/2)·ΔI·h/κ, and the spike would come early.) A rate link's outside level (a 'bulk' end whose every carrier
+// impulse a·C·(h/2)·ΔI·h/κ, and the spike would come early.) A rate link's outside level (a 'bulk' end whose
+// every carrier
 // passes by a conductance or a velocity) is a supply with no node on which nothing is stored: it
 // stores nothing, and the terminal's charge is its end box's, held neutral. (Kept as storage there,
 // its target, the box's charge unchanged, repeated neutrality and nothing set V̂: every held-current

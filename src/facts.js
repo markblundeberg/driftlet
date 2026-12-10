@@ -278,7 +278,8 @@ export function describeCombination(model, w, D = model.facts) {
 // charge enters, w, or null where none does. At a steady state w's total stands still, so Σ_t w[Q_t]·I_t
 // = 0 over the held currents in it; with no other held current in w, this terminal passes none: what it
 // would put in has no way out (a blocking plate at the far end, its own plate, a species it exchanges
-// blocked inside). Behind a resistance its V is then its source's, nothing dropping across R. (kinds: each terminal's 'V' or 'I',
+// blocked inside). Behind a resistance its V is then its source's, nothing dropping across R. (kinds: each
+// terminal's 'V' or 'I',
 // the drive's; kept per layout)
 const forcedKept = new WeakMap();
 export function forcedCurrent(L, D, kinds, t) {

@@ -116,7 +116,7 @@ export function dissipation(r) {
 // the free energy its species carry at their levels beyond that (a bath's ions; 0 to rounding at a
 // contact holding electrons and holes, whose levels are ∓FV). At a bath, out is Σ −supply·μ̄ over its
 // ions, which isn't −I·V and moves with the μ° table term by term; its electrical part is what a source
-// between the wires supplies (fable-landing F6). Σ electrical is the electrical drive's power out (gauge
+// between the wires supplies. Σ electrical is the electrical drive's power out (gauge
 // free, Σ I = 0 at a steady state); Σ chemical the baths' (μ°-free where each species passes between
 // baths alone). NaN where the terminal's V or current can't be read.
 export function terminalWork(model, state, out) {

@@ -290,9 +290,9 @@ export function live(def, opts) {
           }
         }
         // (a transient frame's state, edited and carried, is the transient's: returned as carried, the
-        // clock kept, so the next frame continues from it. Solved, a battery particle mid-discharge had
-        // no steady state at its held current, and the cold fallback sent its filling from 0.54 back to
-        // c0's 0.10: the fable-landing F7). And one an edit carried before (kind 'carry', which only this
+        // clock kept, so the next frame continues from it. Solved, a battery particle mid-discharge has
+        // no steady state at its held current, and the cold fallback would send its filling back to c0's).
+        // And one an edit carried before (kind 'carry', which only this
         // branch returns), so a second edit of a paused transient carries as the first did)
         if (from && edited && from !== good && nextDrive === drive && (good.kind === 'advance' || good.kind === 'carry') && good.state?.status !== 'steady') {
           r = from;

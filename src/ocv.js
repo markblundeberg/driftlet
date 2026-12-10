@@ -130,8 +130,8 @@ export function ocvTable(table, mu0, RT, path, fail) {
   for (const v of rs) { rmin = Math.min(rmin, v); rmax = Math.max(rmax, v); }
   for (let k = 0; k <= 4000; k++) { residual(p, 0, k / 4000, out); rmin = Math.min(rmin, out[0]); rmax = Math.max(rmax, out[0]); }
   p[1 + 3 * N] = rmin - 1; p[2 + 3 * N] = rmax + 1;
-  // dζ/dy = 1 + θ(1 − θ)·r′(θ) > 0 everywhere, at its least, exactly (1.x's check, Neon's third review
-  // and Sol's fifth pass on it): beyond the ends r′ is constant, so the least is at the end's knot or at
+  // dζ/dy = 1 + θ(1 − θ)·r′(θ) > 0 everywhere, at its least, exactly (1.x's check): beyond the ends r′ is
+  // constant, so the least is at the end's knot or at
   // θ = ½ where that's beyond it; within an interval θ(1 − θ)·h·r′ is a quartic P(t), least at t = 0, 1
   // or a root of the cubic P′ (between P″'s roots P′ is monotone: one root at most, by bisection)
   const g = (v) => 1 + v * (1 - v) * residual(p, 0, v, out)[1];

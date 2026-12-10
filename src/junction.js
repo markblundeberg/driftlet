@@ -28,8 +28,8 @@ const fail = (message) => {
 // neutral solute carries no current and feels no field, so it has no part in the potential: it's
 // dropped. (Kept, listed last in planck's, its concentration was the one neutrality fixes, and the
 // shooting "did not converge"; Astra's fifth pass.)
-// (its arguments' shapes first: called with one missing, henderson() threw a raw TypeError from
-// Object.keys, front-docs' finding 4, and a cold agent probed its signature through them)
+// (its arguments' shapes first: called with one missing, henderson() would throw a raw TypeError from
+// Object.keys)
 const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const shown = (v) => (v === undefined ? 'undefined' : Array.isArray(v) ? 'an array' : typeof v === 'object' ? JSON.stringify(v) : `${typeof v} ${String(v)}`);
 function prepare(left, right, ions, what, T) {

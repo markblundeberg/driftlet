@@ -1,4 +1,4 @@
-// An insertion host (Wave 2B; φ-free): a conductor (its carrier ohmic, no φ) that also holds an
+// An insertion host (φ-free): a conductor (its carrier ohmic, no φ) that also holds an
 // inserted neutral species, Li⁰ = Li⁺ + e⁻ in the solid, on a lattice of c_max sites per volume,
 // its statistics Frumkin's (adsorption.js coverage): μ = μ° + RT·ζ, ζ = ln(θ/(1 − θ)) + gθ, its
 // amount per node c_max·vol·θ(ζ) (adsorption.js coverageStore, measure the box).
@@ -32,7 +32,7 @@
 //   K_s = |ν_s| whichever way the reaction is written. At g = 0 and α = 1/2 the exchange current is
 //   F·k0·√(θ(1 − θ)), vanishing at both ends of the lattice (the dilute insertion's √(c(c_max − c))
 //   in Doyle–Fuller–Newman's form, from memory), where the activity alone gave √(θ/(1 − θ)),
-//   870 times that at θ = 0.999 (the Neon review's §5.3); at g ≠ 0 the occupied state's interaction
+//   870 times that at θ = 0.999; at g ≠ 0 the occupied state's interaction
 //   enters Butler–Volmer's split of the affinity as before, the vacancy factor the transition
 //   state's alone. A positive factor, so the base's second law and affinity input are its own.
 //   inputs (the base's nb, then the m inserted species' ζ_s), p = [the base's np, then per inserted

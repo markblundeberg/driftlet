@@ -68,8 +68,8 @@ export const EVALUATED = ['Fhi', 'Flo', 'Fall', 'Sall', 'scaleAll', 'Q', 'rowJ',
 // A state's evaluation, asked again (a solve's or a step's end read by its warnings, its readouts and the
 // next call's start): an evaluation is a function of (u, uLo, V̂) and the model alone, so each model keeps
 // its last few, their inputs and the arrays EVALUATED, and one asked at the same inputs to the bit is
-// copied, not recomputed. (A warm solve of the pn page's diode, 258 nodes, then evaluated its state four
-// times more: its warnings, solution(), its grid layers and its cautions, 1.6 ms of its 15: 2.0/frame-speed.)
+// copied, not recomputed. (Else a warm solve's state would be evaluated four times more: its warnings,
+// solution(), its grid layers and its cautions, a tenth of the solve.)
 // What a model's constants are can change in place only under steady's homotopies (the charge homotopy's
 // zero-charge offsets, the light homotopy's rates), each of which forgets them at every change.
 const RECENT = 4, recent = new WeakMap();
@@ -108,8 +108,8 @@ export const resetAssemblyWork = () => { assemblyWork.evaluations = 0; assemblyW
 // channel's and store's inputs (their drive and slot terms), each channel's ends, each store's rows,
 // and the J and Jr stencils' scatters. The arithmetic is the records' own, term for term and in the
 // same order (addTerm's, inlined as term below), so an evaluation is the same to the bit; what goes
-// is the walk through objects. An input's constant is the kernel's copy, K.constant (read from 17,508
-// input objects at every evaluation it was half of evaluateLaws' time on junction: 2.0/speed-b); the one
+// is the walk through objects. An input's constant is the kernel's copy, K.constant (read from the
+// input objects at every evaluation it would be half of evaluateLaws' time); the one
 // writer in place, steady's charge homotopy, calls inputConstantsChanged after each change, which copies
 // them again, and test/guards.test.js holds every write of an input's constant to that. (The light
 // homotopy scales a channel's params, read by reference.)

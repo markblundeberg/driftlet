@@ -12,8 +12,8 @@
 // members' motions part, the new class's rep given the class's column first. A terminal whose V is an
 // unknown is a class of its own. Every max and min is the one the sweep over every reference takes, over
 // equal values, so every number is the sweep's; the work is O(rows × classes) a sample, not O(rows ×
-// terminals): myelin's 162 ports at 2,774 nodes, all held at 0 V, are one class (the sweep was 2.7 s of a
-// 44 s settle: 2.0/speed-b). A carried column set is grouped once, by a hash of its bits and then whole.
+// terminals): myelin's 162 ports at 2,774 nodes, all held at 0 V, are one class (the sweep would be a
+// sixteenth of its settle). A carried column set is grouped once, by a hash of its bits and then whole.
 //
 // excursions({ n, nT, gauge, potRow, counts, slotOf, termV, potFrom, refFrom, potMostT, potMost, carried })
 //   to(p): sample p's motions into most, and potMost[r] the least of row r's over the counted references;

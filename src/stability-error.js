@@ -25,8 +25,8 @@
 // promises none keeps an unbounded state term: a correction measures distance only after the fast
 // finish errorBound certifies.
 //
-// Measured over test's and stress's stability calls (the stability-bar helper's report, 3 Dec
-// 2026): the states sat a median 2e7 times closer to their roots than errorBound promised; the
+// Measured over test's and stress's stability calls: the states sat a median 2e7 times closer to their
+// roots than errorBound promised; the
 // componentwise propagation is a median 18 times the worst single direction (λ's gradient, signs
 // chosen against it) and is kept, a bound over the ball; and |λ(re-converged state) − λ| stayed
 // inside the bar everywhere it could be read.
@@ -153,8 +153,8 @@ export function stabilityError(model, state, p, ws, factorAtDC) {
   // derivative), and each is one sample with the noise of one evaluation and its structure: a
   // channel's rounding enters its two rows with opposite signs and cancels in any conserved sum, as
   // the state's own residual does. Noise drawn row by row instead (|e_r| ≤ ulps of the row's terms,
-  // independent signs) put 6.7e-2 RT on an inversion layer's weakly held level, whose actual Newton
-  // correction was 1.2e-15. The samples see what a law rounds inside its own value, which a row's
+  // independent signs) would put 6.7e-2 RT on an inversion layer's weakly held level, whose actual
+  // Newton correction is 1.2e-15. The samples see what a law rounds inside its own value, which a row's
   // terms (ws.scale, the net rates) don't.
   //
   // The line's direction v is drawn from the state's values: potentials of one kind holding the same
