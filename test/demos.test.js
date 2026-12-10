@@ -19,7 +19,10 @@ const all = readdirSync(demos).filter((f) => f.endsWith('.html') && f !== 'index
 
 for (const page of all) {
   test(`demos/${page} runs`, async () => {
-    const r = await runPage(text(page));
+    // (a page whose solves go to driftlet/worker with no page-thread path, as a starter to copy has
+    // none, runs with tools/demo-page.js's stand-in Worker)
+    const script = scriptOf(text(page)), worker = /compileInWorker\(/.test(script) && !/offThread/.test(script);
+    const r = await runPage(text(page), { worker });
     assert.deepEqual(r.errors.map((e) => String(e?.stack ?? e)), []);
     if (/levels\(|profiles\(|levelChart\(/.test(scriptOf(text(page)))) {
       assert.ok(Object.keys(r.svgs).length > 0, 'it draws its level diagram');
