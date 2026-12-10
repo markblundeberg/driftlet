@@ -4,14 +4,18 @@ Templates for devices outside [llms.txt](../llms.txt)'s core set. Each block run
 suite and prints its closed-form check beside what it computes. The definitions are plain data, as
 the [device reference](device.md) describes, and the helpers are the [kit](kit.md)'s.
 
-- semiconductors: [a Schottky diode](#a-schottky-diode), [a thin-film transistor](#a-thin-film-transistor-a-capacitance-along-a-channel),
+- semiconductors: [a Schottky diode](#a-schottky-diode), [a MOS capacitor](#a-mos-capacitor),
+  [a thin-film transistor](#a-thin-film-transistor-a-capacitance-along-a-channel),
   [traps in a layer of holes alone](#traps-in-a-layer-of-holes-alone-a-space-charge-limited-diode);
-- electrochemistry: [corrosion under a drop](#corrosion-under-a-drop-an-electrode-spread-through-a-film)
+- electrochemistry: [two silver electrodes](#two-silver-electrodes-in-silver-nitrate),
+  [a cyclic voltammogram](#a-cyclic-voltammogram), [a battery particle discharging](#a-battery-particle-discharging),
+  [corrosion under a drop](#corrosion-under-a-drop-an-electrode-spread-through-a-film)
   (an electrode spread through a film, and a cross-section that varies),
   [an electrode's double-layer capacitance](#an-electrodes-double-layer-capacitance-gouychapmanstern),
   [a semiconductor electrode's Mott–Schottky plot](#a-semiconductor-electrodes-mottschottky-plot),
   [a concentration cell with transference](#a-concentration-cell-with-transference);
-- physiology: [a voltage clamp](#a-voltage-clamp), [an action potential](#an-action-potential-ghk-channels),
+- physiology: [a cell membrane's resting potential](#a-cell-membranes-resting-potential),
+  [a voltage clamp](#a-voltage-clamp), [an action potential](#an-action-potential-ghk-channels),
   [one travelling along an axon](#an-action-potential-travelling-along-an-axon).
 
 ## a Schottky diode
@@ -52,6 +56,55 @@ for (const V of [0.1, 0.2, 0.3]) {
 ```
 
 The same `velocity` link at an ohmic contact is its surface recombination velocity.
+
+## a MOS capacitor
+
+The gate is a metal region with a capacitive face to the oxide (a metal screens within Å, so C is
+large) and the gate's alignment as `zeroCharge`. In 1D nothing supplies the inversion layer's
+electrons (a MOSFET's source and drain do), so a port holds their level at the surface: the
+low-frequency C–V at any frequency. Without it, the high-frequency curve shows above the minority
+supply's knee (generation, or diffusion from the back contact). The capacitance is read from
+[`impedance`](device.md#impedance) at the gate.
+
+```js
+import { compile, units, EPS0, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { ohmic, semiconductor, metal, vacuumZeroCharge } from 'driftlet/kit';
+
+const tox = units.nm(10), Cox = (3.9 * EPS0) / tox, NA = units.perCm3(1e17), L = units.um(1);
+const mos = (zeroCharge) => ({
+  T: 300,
+  library: [semiconductor('Si'), metal('Al')],
+  materials: { SiO2: { epsr: 3.9, species: {} } }, // an insulator: no mobile species
+  regions: [
+    { name: 'Si', material: 'Si', length: L, acceptors: NA },
+    { name: 'oxide', material: 'SiO2', length: tox },
+    { name: 'gate', material: 'Al', length: units.nm(20) },
+  ],
+  interfaces: {
+    'Si|oxide': { dipole: 0 }, // the oxide has no levels of its own, so any alignment does
+    'oxide|gate': { capacitance: { C: 10, zeroCharge } },
+  },
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ carriers: ['e-'], V: 0 }) }, // the back contact; the gate's terminal
+  ports: { channel: { region: 'Si', window: [L - units.nm(1), L], V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' } } },
+  grid: { hmin: units.nm(0.25), hmax: units.nm(50), ratio: 1.15 },
+});
+// The gate's alignment from vacuum levels: Al's work function 4.1 eV, Si's electron affinity 4.05 eV.
+const zc = vacuumZeroCharge(mos(0), 4.1, { material: 'Si', anchor: 'e-', offset: 4.05 });
+const dev = compile(mos(zc));
+let s = dev.solve();
+const VFB = zc + s.phi[0]; // flat band: the gate's zeroCharge above the bulk's φ
+const C = (r) => -1 / (2 * Math.PI * 1e3 * dev.impedance({ from: r, f: 1e3 }).Z.im[0]); // F/m², at the gate
+for (const Vg of [-2, VFB, 0, 0.4, 2]) {
+  s = dev.solve({ from: s, V: { right: Vg } });
+  console.log(`V_G ${Vg.toFixed(3)} V: C/C_ox ${(C(s) / Cox).toFixed(3)}`); // => 0.950, 0.701, 0.270, 0.400, 0.973
+}
+// At flat band the silicon is a capacitor of ε/L_D, its Debye length's.
+const LD = Math.sqrt((11.9 * EPS0 * GAS_CONSTANT * 300) / (FARADAY * FARADAY * NA));
+console.log(`flat band, theory: ${(1 / (1 + (Cox * LD) / (11.9 * EPS0))).toFixed(3)}`); // => 0.701
+```
+
+The gate metal's charge is `r.electrodes['oxide|gate'].charge` (C/m²). Draw it with
+`bandDiagram(r, { energy: true, phi: ['oxide'] })`: across an insulator φ is the line to draw.
 
 ## a thin-film transistor (a capacitance along a channel)
 
@@ -148,6 +201,143 @@ for (const V of [1, 3, 10]) {
   console.log(`${V} V: J ${J.toExponential(3)} A/m², ${(J / f.terminals.left.current).toFixed(3)} of the trap-free; traps ${(100 * s.c['T+'][mid] / Nt).toFixed(1)}% full mid-layer; occupancy off p/(p + p1) by ${off.toExponential(1)}`); // => 0.050 of, 57.5% full, 0.260 of, 99.7% full, 0.796 of, 100.0% full
 }
 ```
+
+## two silver electrodes in silver nitrate
+
+Each electrode is a metal region with the reaction at its face and a double layer: a Stern
+capacitor about an assumed potential of zero charge, and its diffuse layer below the grid in the
+strictly neutral solution. The silver couple's redox level, read with the kit's
+[`level`](kit.md#reactions-and-half-reactions), sits at Nernst's potential against SHE's standard
+level (φ in water, with the library's μ°).
+
+```js
+import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { ohmic, half, level, SHE, aqueous, metal } from 'driftlet/kit';
+
+const silver = half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 }); // μ of the element: 0 on table conventions
+const face = { capacitance: { C: 0.2, zeroCharge: 0.1 }, diffuse: { epsr: 78.4 }, reactions: [{ ...silver, k0: 1e-3, alpha: 0.5 }] };
+const lib = aqueous(['H+', 'Ag+', 'NO3-'], { epsr: 0 });
+const r = compile({
+  T: 298.15,
+  library: [lib, metal('Ag')],
+  regions: [
+    { name: 'anode', material: 'Ag', length: 1e-6 },
+    { name: 'cell', material: 'water', length: 20e-6, c0: { 'H+': 1, 'Ag+': 10, 'NO3-': 11 } },
+    { name: 'cathode', material: 'Ag', length: 1e-6 },
+  ],
+  interfaces: { 'anode|cell': face, 'cell|cathode': face },
+  contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0.05 }) },
+  grid: { hmin: 0.1e-6, hmax: 1e-6 },
+}).solve();
+const mid = r.x.length >> 1, VT = (GAS_CONSTANT * 298.15) / FARADAY, E0 = lib.materials.water.species['Ag+'].mu0 / FARADAY; // E° from the library's μ°
+console.log(`I = ${r.terminals.right.current.toFixed(3)} A/m²`); // => 0.665 (silver dissolves on the right, plates on the left)
+// The silver couple's redox level against SHE's standard level (φ in water), mid-cell: Nernst.
+console.log((level(r, silver)[mid] - level(r, SHE, { standard: true })[mid]).toFixed(4), (E0 + VT * Math.log(r.c['Ag+'][mid] / 1000)).toFixed(4)); // => 0.6806, 0.6806
+```
+
+
+## a cyclic voltammogram
+
+[llms.txt](../llms.txt)'s electrode in a stirred solution, driven by `triangle({ from, to, period })`:
+the period is 2|to − from| over the scan rate, the scan starts at `from` at t = 0 from a solve
+there, and the trace records a point every millivolt of sweep. For a diffusion peak
+(Randles–Ševčík) the stagnant layer must be well past $`\sqrt{D t_{\mathrm{scan}}}`$, a few
+hundred µm; a 20 µm layer gives a thin-layer wave.
+
+```js
+import { compile, GAS_CONSTANT, FARADAY } from 'driftlet';
+import { ohmic, bath, half, aqueous, metal, AgAgCl, IONS, triangle } from 'driftlet/kit';
+
+// Fe²⁺ alone (10 mM, a trace of Fe³⁺) in 1 M KCl, swept at 0.1 V/s 0.3 V either side of E°: fast
+// kinetics (k0 10: a rate constant of 1 cm/s), a stagnant layer five diffusion lengths deep.
+const c = 10, nu = 0.1, VT = (GAS_CONSTANT * 298.15) / FARADAY;
+const bulk = { 'K+': 1000, 'Cl-': 1000 + 2 * c + 3e-3, 'Fe3+': 1e-3, 'Fe2+': c };
+const dev = compile({
+  T: 298.15,
+  library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
+  regions: [
+    { name: 'Pt', material: 'Pt', length: 1e-6 },
+    { name: 'layer', material: 'water', length: 250e-6, c0: bulk },
+  ],
+  interfaces: { 'Pt|layer': { phi: 'uncharged', reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 10 }] } },
+  contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath(bulk, { reference: AgAgCl, V: 0 }) },
+  grid: { hmin: 10e-9, hmax: 2e-6 },
+});
+const E0 = 0.769 - (0.2222 - VT * Math.log(1.02)); // E° against the wire (E°(AgCl/Ag) at a(Cl⁻) = 1.02)
+const from = E0 - 0.3, to = E0 + 0.3, period = (2 * (to - from)) / nu;
+const start = dev.solve({ V: { left: from } }); // at rest where the scan starts
+const run = dev.advance({ from: start, by: period, V: { left: triangle({ from, to, period }) }, record: { every: 1e-3 / nu } });
+const E = run.trace.terminals.left.V, I = run.trace.terminals.left.current; // against the wire; anodic positive
+const ka = I.indexOf(Math.max(...I)), kc = I.indexOf(Math.min(...I));
+const D = IONS['Fe2+'].D, Ehalf = E0 + VT * Math.log(Math.sqrt(D / IONS['Fe3+'].D));
+console.log(`peak ${I[ka].toFixed(2)} A/m², Randles–Ševčík ${(0.4463 * FARADAY * c * Math.sqrt((nu * D) / VT)).toFixed(2)}`); // => 22.66, 22.78
+console.log(`at E½ + ${((E[ka] - Ehalf) * 1e3).toFixed(1)} mV; peaks ${((E[ka] - E[kc]) * 1e3).toFixed(1)} mV apart`); // => 28.8 mV, 58.0 mV
+```
+
+The peak is 0.5% under Randles–Ševčík, 0.3 mV past its 28.5 mV (1.109 RT/F), and the peaks are
+58.0 mV apart, against 57.7 for a reversible wave reversed 300 mV past E½. This run is one call
+under the accuracy promise (1,535 steps, about 5 s on a desktop CPU): a page animates the same
+sweep a frame at a time, one `advance` with `budgetMs` and `promise: false` per frame (llms.txt's
+Transients). The layer's resistance is in series, so a layer deep enough for a slider's slowest
+scan widens the peak spacing at its fastest, by several mV at 0.5 V/s through a millimetre of 1 M
+KCl: check the spacing at the fast end, or say on the page why it grows. A double layer
+(`capacitance` with `zeroCharge`, and `diffuse`) adds the charging current, its C_dl in the
+impedance, and Frumkin's effect.
+
+## a battery particle discharging
+
+A battery's insertion electrode is a conductor holding neutral Li⁰ on a lattice of `cMax` sites,
+described by its OCV curve ([statistics](statistics.md)): here one particle of a cathode, a sphere,
+the single-particle model. Li⁺ comes in from the electrolyte through a port's reaction at the
+surface; the electrons come in through the current collector, a contact there too (so the current
+into the device is negative to discharge a cathode). With no steady state while a current flows,
+it's `advance()`d, in short calls that test the voltage, to a cutoff. Inserting into a host, the
+reaction's transition state takes a vacant site: $`i_0 = F k_0\,\theta^\alpha(1-\theta)^{1-\alpha}`$ at
+a filling θ, so half of F·k0 at θ = ½.
+
+```js
+import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
+
+const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY;
+const R = 5e-6, D = 1e-14, cMax = 50000, x0 = 0.1, skin = 10e-9; // m, m²/s, mol/m³ of sites, starting fill, m
+const xs = Array.from({ length: 99 }, (_, k) => (k + 1) / 100);
+const ocv = { x: xs, E: xs.map((x) => 4 - VT * Math.log(x / (1 - x))) }; // V against Li: an ideal solution
+const dev = compile({
+  T,
+  species: [{ name: 'Li', z: 0 }, { name: 'e-', z: -1 }, { name: 'Li+', z: 1 }],
+  materials: {
+    // mu0 near μ on the curve (−F·E at half full): the reaction's rate reads the activity against it
+    host: { conductor: { species: 'e-', conductivity: 100 }, inserted: { Li: { D, mu0: -4 * FARADAY, cMax, ocv } } },
+  },
+  geometry: { type: 'spherical', r0: 0 }, // x is the radius; currents are totals (A)
+  regions: [{ name: 'particle', material: 'host', length: R, c0: { Li: x0 * cMax } }],
+  contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, I: 0 } }, // the collector; the centre sealed
+  ports: { electrolyte: { region: 'particle', window: [R - skin, R], terminal: 'Li+', area: 1 / skin, V: 0, reactions: [{ equation: 'Li+ + e- = Li', k0: 1 }] } },
+  grid: { hmin: R / 400, hmax: R / 40 },
+});
+const volts = (r) => r.terminals.right.V - r.terminals.electrolyte.V; // the cell's voltage against Li
+const rest = dev.solve(); // at open circuit, keeping its c0
+console.log(`rest ${volts(rest).toFixed(4)} V, OCV ${(4 - VT * Math.log(x0 / (1 - x0))).toFixed(4)}`); // => 4.0565, 4.0565
+const Q = FARADAY * cMax * (4 / 3) * Math.PI * R ** 3, xEnd = 1 / (1 + Math.exp(-0.1 / VT)); // C per unit x; a 3.9 V cutoff at x = 0.98
+for (const C of [0.2, 2, 20]) {
+  const I = -(C * (xEnd - x0) * Q) / 3600, q = -I / (FARADAY * 4 * Math.PI * R * R); // a C-rate; the flux in, mol/(m²·s)
+  let s = rest, halfway = '';
+  while (volts(s) > 3.9) {
+    const next = dev.advance({ from: s, by: 36 / C, I: { right: I } }); // 1% of the window a call
+    if (!next.ok) throw new Error(next.reason); // (a surface that can take no more says so here)
+    s = next;
+    // Halfway: a constant flux q into a sphere of constant D makes a quasi-steady parabola, surface
+    // − centre = qR/(2D), once t ≫ R²/(π²D) (250 s here). An ideal host's chemical diffusivity is D.
+    if (Math.abs(s.time - 1800 / C) < 1) halfway = `, halfway Δc ${(s.c.Li.at(-1) - s.c.Li[0]).toFixed(0)}, qR/2D ${((q * R) / (2 * D)).toFixed(0)}`;
+  }
+  console.log(`${C}C: ${((100 * (-I * s.time)) / Q / (xEnd - x0)).toFixed(0)}% of the capacity${halfway}`); // => 100%, 1015, 1019, 91%, 10138, 10185, 39%
+}
+```
+
+At 20C the surface fills while most of the particle is still empty, so the voltage reaches the
+cutoff at 39%. The `mu0` matters: left at 0, 4 V from the curve, the reaction's exchange rate is
+about e⁻⁷⁸ of `k0`, nothing can pass, and the first `advance` refuses at t = 0 ("Newton stalled at
+the voltage of contact 'right'").
 
 ## corrosion under a drop (an electrode spread through a film)
 
@@ -357,6 +547,60 @@ for (const activity of [null, { type: 'debye-huckel', species: ['H+', 'Cl-'], ep
   console.log(`${activity ? 'Debye–Hückel' : 'ideal'}: ${(E * 1e3).toFixed(3)} mV, theory ${(theory * 1e3).toFixed(3)}; the junction's share ${((2 * tPlus - 1) / (2 * tPlus)).toFixed(4)}`); // => -97.122 mV, -97.123, -93.731 mV, -93.732
 }
 ```
+
+## a cell membrane's resting potential
+
+A lipid bilayer is a face: a capacitor (1 µF/cm², 0.01 F/m²), its countercharge in a Gouy–Chapman
+layer on each strictly neutral side (`diffuse`), crossed by channels with a permeability
+(`{ type: 'permeability', P }`, m/s: Goldman–Hodgkin–Katz comes out of it) and by pumps, reactions
+with [saturating kinetics](device.md#interfaces). The membrane potential is φ_in − φ_out, read from
+`r.phi` at the two ends as below (`interfaces[face].V` is the membrane's own drop, between its
+diffuse layers). A species the library lacks (A⁻ here) is added to its piece as plain data.
+
+```js
+import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { bath, aqueous } from 'driftlet/kit';
+
+const T = 310.15, VT = (GAS_CONSTANT * T) / FARADAY;
+const out = { 'Na+': 145, 'K+': 5, 'Cl-': 110, 'A-': 40 }; // mM = mol/m³; A⁻: anions that don't cross
+const inside = { 'Na+': 12, 'K+': 140, 'Cl-': 10, 'A-': 142 };
+const water = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T }); // strictly neutral solutions, D at 37 °C
+water.species.push({ name: 'A-', z: -1, cRef: 1000 });
+water.materials.water.species['A-'] = { D: 0.5e-9, mu0: 0 };
+const P = { 'K+': 1e-8, 'Na+': 0.04e-8, 'Cl-': 0.45e-8 }; // m/s, Hodgkin and Katz's ratios
+const face = 'outside|cytoplasm';
+const sol = compile({
+  T,
+  library: [water],
+  regions: [
+    { name: 'outside', material: 'water', length: 1e-6, c0: out },
+    { name: 'cytoplasm', material: 'water', length: 5e-6, c0: inside }, // a closed cell: its contents set by leaks and the pump
+  ],
+  interfaces: {
+    [face]: {
+      capacitance: { C: 0.01 },
+      diffuse: { epsr: 74 }, // water's at 37 °C
+      species: { 'K+': { type: 'permeability', P: P['K+'] }, 'Na+': { type: 'permeability', P: P['Na+'] }, 'Cl-': { type: 'permeability', P: P['Cl-'] }, 'A-': 'blocked' },
+      // The Na⁺/K⁺ pump (outside on the left): 3 Na⁺ out, 2 K⁺ in per ATP (50 kJ/mol), saturating.
+      reactions: [{ equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP', fixed: { ATP: 50e3, ADP: 0 }, saturating: { vmax: 1.4e-7, K: { 'Na+': 25.8, 'K+': 1.5 } } }],
+    },
+  },
+  contacts: { left: bath(out, { reference: 'Cl-' }) }, // the extracellular fluid, held; the cell's far side sealed
+  grid: { hmin: 50e-9, hmax: 200e-9 },
+}).solve();
+const g = sol.x.length - 1, ci = (s) => sol.c[s][g], Vm = sol.phi[g] - sol.phi[0];
+// Mullins–Noda: in steady state the pump's 3:2 sets the ratio of the Na⁺ and K⁺ leaks.
+const mn = VT * Math.log((1.5 * P['K+'] * out['K+'] + P['Na+'] * out['Na+']) / (1.5 * P['K+'] * ci('K+') + P['Na+'] * ci('Na+')));
+console.log(`V_m = ${(Vm * 1e3).toFixed(2)} mV (Mullins–Noda ${(mn * 1e3).toFixed(2)}), inside Na⁺ ${ci('Na+').toFixed(1)} K⁺ ${ci('K+').toFixed(1)} mM`); // => -73.38 mV, -73.38
+// Na⁺ leaks in (toward +x) as fast as the pump puts it out, three per cycle.
+const { flux, rates } = sol.interfaces[face];
+console.log(`Na⁺ in ${flux['Na+'].toExponential(3)} mol/(m²·s), 3 × pump ${(3 * rates[0].rate).toExponential(3)}`); // => 1.715e-7, 1.715e-7
+```
+
+Between two baths instead (the inside one `bath(inside, { reference: 'phi', I: 0 })`, every bath
+then read by `'phi'`) and without the pump, V_m is GHK's. A closed cell without the pump runs down
+to Donnan equilibrium, with no steady rest: start its transient cold from `c0`. Gated channels
+(`hodgkinHuxley({ T })`) are in the templates below.
 
 ## a voltage clamp
 
