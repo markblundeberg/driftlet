@@ -49,9 +49,9 @@
 &lt;span id="readout"&gt;&lt;/span&gt;
 &lt;div id="figure"&gt;&lt;/div&gt;
 &lt;script type="module"&gt;
-import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.0/dist/index.js';
-import { ohmic, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.0/dist/kit.js';
-import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.0/dist/plot.js';
+import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/index.js';
+import { ohmic, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/kit.js';
+import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/plot.js';
 
 const def = {
   T: 300,
@@ -67,15 +67,12 @@ const def = {
 const slider = document.getElementById('V'), readout = document.getElementById('readout');
 const dev = live(def, {
   onresult(r, info) {
-    if (!r) return void (readout.textContent = `no solution: ${info.reason}`); // (the first solve failed)
+    if (info.failed) return void (readout.textContent = `no solution: ${info.reason}`); // (the figure keeps the last good one)
     document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
     readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
   },
 });
-slider.addEventListener('input', async () =&gt; {
-  const { info } = await dev.set({ V: { right: +slider.value } });
-  if (info.failed) readout.textContent = `no solution at ${slider.value} V: ${info.reason}`;
-});
+slider.addEventListener('input', () =&gt; dev.set({ V: { right: +slider.value } }));
 &lt;/script&gt;
 </code></pre>
   <p>Next: <a href="https://github.com/markblundeberg/driftlet/blob/master/llms.txt">the guide for coding
@@ -103,15 +100,12 @@ const def = {
 const slider = document.getElementById('V'), readout = document.getElementById('readout');
 const dev = live(def, {
   onresult(r, info) {
-    if (!r) return void (readout.textContent = `no solution: ${info.reason}`); // (the first solve failed)
+    if (info.failed) return void (readout.textContent = `no solution: ${info.reason}`); // (the figure keeps the last good one)
     document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
     readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
   },
 });
-slider.addEventListener('input', async () => {
-  const { info } = await dev.set({ V: { right: +slider.value } });
-  if (info.failed) readout.textContent = `no solution at ${slider.value} V: ${info.reason}`;
-});
+slider.addEventListener('input', () => dev.set({ V: { right: +slider.value } }));
 </script>
 </body>
 </html>

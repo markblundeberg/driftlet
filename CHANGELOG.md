@@ -3,6 +3,21 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## 2.0.1 (2026-12-09)
+
+- **`live({ worker: true })` and `compileInWorker` work from a CDN in Firefox, and in a sandboxed
+  frame**: from jsDelivr, Firefox failed every call (it reports a cross-origin Worker only later, so
+  the fallback never ran), and in an `<iframe sandbox="allow-scripts">`, where an AI chat's preview
+  renders a page, so did Chrome (it starts no module Worker from a `blob:` URL in an opaque origin).
+  The page's origin now decides how the Worker starts. Checked in Chrome by `npm run smoke` and by
+  hand in Firefox 162; Safari not checked. A Worker refused anyway names the likely cause (a
+  Content-Security-Policy's `worker-src`) and the way round it.
+- **llms.txt's live page** says a failed move in `onresult` itself (`info.failed`), so a page that keeps
+  only `onresult` still shows why.
+- **Faster steady solves**: a warm sweep takes 0.81–0.88 of 2.0.0's time, with the same answers (the
+  solver's inner loops, and Deuflhard's damping test left unmeasured where the step's own correction
+  needed no refining; docs/numerics.md).
+
 ## 2.0.0 (2026-12-07)
 
 **driftlet 2 is a new API over a new solver.** A device is plain data, `compile(def)` makes it

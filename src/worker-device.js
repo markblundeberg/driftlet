@@ -27,7 +27,7 @@ class Link {
     };
     if (typeof this.#w.addEventListener === 'function') this.#w.addEventListener('message', receive);
     else this.#w.onmessage = receive;
-    const failed = (e) => this.#failAll(`driftlet/worker: the worker failed${e?.message ? `: ${e.message}` : ' (to load, or an error it threw outside a request)'}`);
+    const failed = (e) => this.#failAll(`driftlet/worker: the worker failed${e?.message ? `: ${e.message}` : ' (to load, or an error it threw outside a request): a page\'s Content-Security-Policy (worker-src) or sandbox can refuse a Worker, and without one (compile(), or live() without worker: true) driftlet runs on the page\'s own thread'}`);
     if (typeof this.#w.addEventListener === 'function') this.#w.addEventListener('error', failed);
     else this.#w.onerror = failed;
   }
@@ -63,14 +63,14 @@ class Link {
 }
 
 function startWorker() {
-  const url = new URL('./worker-thread.js', import.meta.url);
-  try {
-    return new Worker(url, { type: 'module' });
-  } catch {
-    // (cross-origin, the library from a CDN: a same-origin module that imports it)
-    const blob = new Blob([`import ${JSON.stringify(url.href)};`], { type: 'text/javascript' });
-    return new Worker(URL.createObjectURL(blob), { type: 'module' });
-  }
+  const url = new URL('./worker-thread.js', import.meta.url), here = globalThis.origin; // ('null' in a sandboxed frame)
+  if (here !== 'null' && url.origin === here) return new Worker(url, { type: 'module' });
+  // (cross-origin, the library from a CDN: a module of the page's own that imports it. The origins decide,
+  // since Firefox reports a cross-origin Worker only later, by an error event; and in an opaque origin
+  // Chrome starts no module Worker from a blob: URL, but does from a data: one)
+  const code = `import ${JSON.stringify(url.href)};`;
+  if (here === 'null') return new Worker(`data:text/javascript,${encodeURIComponent(code)}`, { type: 'module' });
+  return new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
 }
 
 const registry = typeof FinalizationRegistry === 'function' ? new FinalizationRegistry(({ link, device }) => link.release(device)) : null;

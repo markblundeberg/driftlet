@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>driftlet's worker in a sandboxed frame</title>
+<link rel="icon" href="data:,">
+<!-- tools/smoke.js: live({ worker: true }) inside <iframe sandbox="allow-scripts">, the frame an AI chat's
+     preview renders a page in (an opaque origin, so the library is cross-origin to it, as from a CDN).
+     The frame's set() must answer with the same current as this page's own solve. Sets
+     window.__workerCheck to { ok, problem }. -->
+<script type="module">
+import { compile } from '../../src/index.js';
+import { semiconductor, ohmic, units } from '../../src/kit.js';
+
+const def = {
+  T: 300,
+  library: [semiconductor('Si')],
+  regions: [{ name: 'n', material: 'Si', length: units.um(1), donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) }],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+  grid: { hmin: units.nm(1), hmax: units.nm(50) },
+};
+const device = compile(def);
+const here = device.solve({ from: device.solve(), V: { right: 0.3 } });
+const src = new URL('../../src/', import.meta.url).href;
+const frame = document.createElement('iframe');
+frame.sandbox = 'allow-scripts';
+frame.srcdoc = `<!doctype html><script type="module">
+const tell = (v) => parent.postMessage(v, '*');
+try {
+  const { live } = await import('${src}kit.js');
+  const dev = live(${JSON.stringify(def)}, { worker: true });
+  const { result, info } = await dev.set({ V: { right: 0.3 } });
+  tell(info.failed ? { failed: info.reason } : { current: result.terminals.right.current });
+  dev.close();
+} catch (e) { tell({ failed: String(e?.message ?? e) }); }
+<\/script>`;
+window.__workerCheck = null;
+addEventListener('message', ({ data }) => {
+  if (data.failed) window.__workerCheck = { ok: false, problem: `live({ worker: true }) in a sandboxed frame: ${data.failed}` };
+  else if (!Object.is(data.current, here.terminals.right.current)) window.__workerCheck = { ok: false, problem: `the frame's current ${data.current} against this page's ${here.terminals.right.current}` };
+  else window.__workerCheck = { ok: true };
+});
+document.body.append(frame);
+</script>

@@ -36,14 +36,10 @@ experiments.md, and migration.md for a 1.x script.
 From a CDN, pin the version you tested against:
 
 ```js nocheck
-import { compile, units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.0/dist/index.js';
-import { ohmic, bath, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.0/dist/kit.js';
-import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.0/dist/plot.js';
+import { compile, units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/index.js';
+import { ohmic, bath, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/kit.js';
+import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/plot.js';
 ```
-
-`dist/` is a bundle the entries share; `src/` in its place loads the same code unbundled, module by
-module. Take every entry from one of them, and not from jsDelivr's `+esm`, which bundles each entry
-alone: one copy's result is refused by another copy's helpers.
 
 This guide is driftlet 2's: a 1.x URL loads another API, with no `compile`. From npm:
 `driftlet`, `driftlet/kit`, `driftlet/plot`, `driftlet/worker`. Every export is listed at the end.
@@ -273,9 +269,9 @@ solved together, once. Each returns a promise of `{ result, info }`, `result` th
 <span id="readout"></span>
 <div id="figure"></div>
 <script type="module">
-import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.0/dist/index.js';
-import { ohmic, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.0/dist/kit.js';
-import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.0/dist/plot.js';
+import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/index.js';
+import { ohmic, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/kit.js';
+import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.0.1/src/plot.js';
 
 const def = {
   T: 300,
@@ -291,15 +287,12 @@ const def = {
 const slider = document.getElementById('V'), readout = document.getElementById('readout');
 const dev = live(def, {
   onresult(r, info) {
-    if (!r) return void (readout.textContent = `no solution: ${info.reason}`); // (the first solve failed)
+    if (info.failed) return void (readout.textContent = `no solution: ${info.reason}`); // (the figure keeps the last good one)
     document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
     readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
   },
 });
-slider.addEventListener('input', async () => {
-  const { info } = await dev.set({ V: { right: +slider.value } });
-  if (info.failed) readout.textContent = `no solution at ${slider.value} V: ${info.reason}`;
-});
+slider.addEventListener('input', () => dev.set({ V: { right: +slider.value } }));
 </script>
 ```
 

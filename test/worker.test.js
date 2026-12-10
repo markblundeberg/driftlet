@@ -254,3 +254,26 @@ test("a released worker device's results keep their readouts, and its states car
     d1.close();
   }
 });
+
+test("the library's own Worker starts by origin, not by a throw: from another origin through a module of the page's (blob:), in a sandboxed frame's opaque origin from a data: URL", async () => {
+  // (Firefox starts a cross-origin module Worker without throwing and fails it later by an error event,
+  // so a fallback on a throw never ran there; and Chrome starts no module Worker from a blob: URL in an
+  // opaque origin. This stub starts anything, as Firefox does, and records what it was given.)
+  const saved = { Worker: globalThis.Worker, origin: Object.getOwnPropertyDescriptor(globalThis, 'origin') };
+  const started = [];
+  globalThis.Worker = class { constructor(src, opts) { started.push({ src: String(src), opts }); } postMessage() {} addEventListener() {} terminate() {} };
+  try {
+    for (const origin of ['https://page.example', 'null']) {
+      Object.defineProperty(globalThis, 'origin', { value: origin, configurable: true, writable: true });
+      void compileInWorker(diode()).catch(() => {}); // (the stub never answers: only how it started is read)
+    }
+    assert.equal(started.length, 2);
+    assert.match(started[0].src, /^blob:/, `from another origin, a module of the page's own: ${started[0].src}`);
+    assert.match(started[1].src, /^data:text\/javascript,/, `in an opaque origin, a data: URL: ${started[1].src.slice(0, 60)}`);
+    for (const { opts } of started) assert.equal(opts?.type, 'module');
+    assert.match(decodeURIComponent(started[1].src), /import "file:\/\/.*\/src\/worker-thread\.js";/);
+  } finally {
+    globalThis.Worker = saved.Worker;
+    if (saved.origin) Object.defineProperty(globalThis, 'origin', saved.origin); else delete globalThis.origin;
+  }
+});

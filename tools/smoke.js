@@ -100,7 +100,9 @@ async function check(cdp, base, page) {
 
 // driftlet in a module Worker: the page's promise, with any exception, console error or failed load.
 const WORKER_PAGE = 'test/fixtures/web-worker.html';
-async function workerCheck(cdp, base) {
+// and live({ worker: true }) inside <iframe sandbox="allow-scripts">, as an AI chat's preview renders a page
+const SANDBOX_PAGE = 'test/fixtures/sandboxed-worker.html';
+async function workerCheck(cdp, base, page = WORKER_PAGE) {
   const problems = [];
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
@@ -120,7 +122,7 @@ async function workerCheck(cdp, base) {
       const f = (msg) => msg.sessionId === sessionId && msg.method === 'Page.loadEventFired' && (cdp.off(f), ok());
       cdp.on(f);
     });
-    await cdp.send('Page.navigate', { url: `${base}/${WORKER_PAGE}` }, sessionId);
+    await cdp.send('Page.navigate', { url: `${base}/${page}` }, sessionId);
     await loaded;
     const expression = `Promise.race([(async () => { for (let k = 0; k < 600 && !window.__workerCheck; k++) await new Promise((r) => setTimeout(r, 50)); return window.__workerCheck ?? { ok: false, problem: 'the page never started its check' }; })(), new Promise((r) => setTimeout(() => r({ ok: false, problem: 'no answer from the worker in 60 s' }), 60000))])`;
     const r = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
@@ -188,6 +190,13 @@ try {
       console.log(`FAIL driftlet in a module Web Worker (${WORKER_PAGE})`);
       for (const p of [...new Set(problems)]) console.log(`       ${p}`);
     }
+    const sandboxed = await workerCheck(cdp, base, SANDBOX_PAGE);
+    if (sandboxed.problems.length === 0) console.log(`ok   live({ worker: true }) in a sandboxed frame (${SANDBOX_PAGE}: the frame's current the same as the page's)`);
+    else {
+      failed++;
+      console.log(`FAIL live({ worker: true }) in a sandboxed frame (${SANDBOX_PAGE})`);
+      for (const p of [...new Set(sandboxed.problems)]) console.log(`       ${p}`);
+    }
   }
   cdp.close();
 } finally {
@@ -198,9 +207,9 @@ try {
 }
 // (the count beside what it covers, and a shortfall fails: "every page passed" once rested on output
 // piped through tail, which hid 26 pages)
-const workerFailed = failed > pages.length - passed;
-console.log(`ok ${passed} of ${pages.length} pages${worker ? `; the Web Worker check ${workerFailed ? 'failed' : 'passed'}` : ''}`);
+const workerFailed = failed - (pages.length - passed); // (of the two Worker checks)
+console.log(`ok ${passed} of ${pages.length} pages${worker ? `; the Web Worker checks: ${2 - workerFailed} of 2 passed` : ''}`);
 if (failed > 0 || passed !== pages.length) {
-  console.log(`${failed - (workerFailed ? 1 : 0)} of ${pages.length} pages failed${workerFailed ? ', and the Web Worker check' : ''}`);
+  console.log(`${failed - workerFailed} of ${pages.length} pages failed${workerFailed ? `, and ${workerFailed} of the 2 Web Worker checks` : ''}`);
   process.exit(1);
 }
