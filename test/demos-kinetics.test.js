@@ -221,7 +221,7 @@ test('demos/hydrogen.html: the three routes against their steady theory, the Taf
   // 1.x's 3.75e-6, and 2.5e-7 the face's 20 nV, the double layer 2.0 needs under a surface)
   for (const mech of ['volmer', 'heyrovsky', 'tafel']) {
     for (const dG of [-0.2, 0.1, 0.3]) {
-      sweep(dG, mech).forEach((s, j) => {
+      (await sweep(dG, mech)).forEach((s, j) => {
         const th = steady(Es[j], dG, mech);
         assert.ok(Math.abs(s.i - th.i) < 4.05e-6 * Math.max(Math.abs(th.i), 1e-6) && Math.abs(s.theta / th.theta - 1) < 4e-6, `${mech} ${dG} ${Es[j]}: ${s.i} vs ${th.i}`);
       });
@@ -229,7 +229,7 @@ test('demos/hydrogen.html: the three routes against their steady theory, the Taf
   }
   // the volcano's points: 1e-7
   for (const mech of ['volmer', 'heyrovsky', 'tafel']) {
-    volcano(mech).forEach((v, j) => {
+    (await volcano(mech)).forEach((v, j) => {
       const th = exchange(dGs[j], mech);
       assert.ok(Math.abs(v / th - 1) < 1e-7, `${mech} ${dGs[j]}: ${v} vs ${th}`);
     });

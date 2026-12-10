@@ -128,8 +128,9 @@
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
 import { ohmic, bath, aqueous, metal, IONS, WATER_EPSR } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, fitted, sliceNotation } from './common.js';
+import { showCode, fromQuery, fitted, sliceNotation, offThread, latest, reach, giver } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, f = FARADAY / RT; // 1/V
 const acid = { 'H+': 1000, 'ClO4-': 1000 }, c = 1000, L = 10e-6, DH = IONS['H+'].D; // 1 M HClO₄; its unstirred layer
@@ -219,23 +220,31 @@ function steady(E, dG, mech) {
 const exchange = (dG, mech, cur = (E) => steady(E, dG, mech).i) => (-(cur(1e-3) - cur(-1e-3)) / 2e-3) / (2 * f); // (±1 mV: within 3e-4 of the slope)
 const Es = Array.from({ length: 21 }, (_, j) => 0.1 - 0.025 * j); // +0.1 V down to −0.4 V
 // The simulated sweep: the steady current (A/m², evolution positive: into the device at the bath, as
-// the acid's H⁺ goes to the metal) and coverage at each potential, each solve warm from the last.
-function sweep(dG, mech) {
-  const dev = compile(electrode(dG, mech));
+// the acid's H⁺ goes to the metal) and coverage at each potential, each solve warm from the last. Each
+// device is make(def)'s: compile()'s, or one in a Worker, whose verbs are promises (each is awaited, so
+// either serves), and a Worker's is freed when its solves are done.
+async function sweep(dG, mech, make = compile) {
+  const dev = await make(electrode(dG, mech)), out = [];
   let s;
-  return Es.map((E) => {
-    s = dev.solve({ ...(s && { from: s }), V: { left: E } });
-    return { i: s.terminals.right.current, theta: s.interfaces[face].theta.Hads };
-  });
+  for (const E of Es) {
+    s = await dev.solve({ ...(s && { from: s }), V: { left: E } });
+    out.push({ i: s.terminals.right.current, theta: s.interfaces[face].theta.Hads });
+  }
+  dev.release?.();
+  return out;
 }
 // The simulated volcano: each binding energy's exchange current from two steady solves astride
 // equilibrium, each warm from the equilibrium itself.
 const dGs = Array.from({ length: 9 }, (_, j) => -0.3 + 0.075 * j);
-function volcano(mech) {
-  return dGs.map((dG) => {
-    const dev = compile(electrode(dG, mech)), rest = dev.solve({ V: { left: 0 } });
-    return exchange(dG, mech, (E) => dev.solve({ from: rest, V: { left: E } }).terminals.right.current);
-  });
+async function volcano(mech, make = compile) {
+  const out = [];
+  for (const dG of dGs) {
+    const dev = await make(electrode(dG, mech)), rest = await dev.solve({ V: { left: 0 } }), at = new Map();
+    for (const E of [1e-3, -1e-3]) at.set(E, (await dev.solve({ from: rest, V: { left: E } })).terminals.right.current);
+    dev.release?.();
+    out.push(exchange(dG, mech, (E) => at.get(E)));
+  }
+  return out;
 }
 
 // (All above runs without a page: test/demos-kinetics.test.js checks this theory against the simulation.)
@@ -245,34 +254,50 @@ for (const el of [mechIn, dGIn, EIn]) fromQuery(el);
 const dec = (1e3 * Math.LN10) / f; // mV per decade: 59.2
 const signed = (v, d = 2) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(d)}`;
 const mA = (j) => j / 10; // A/m² to mA/cm²
+// The simulation solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while it runs: one Worker for the page, each electrode
+// reached from the device there (reach: an edit of its face), freed after its solves; the volcano's
+// nine only when the mechanism changes. The theory lines, which don't depend on E, are worked out
+// once per ΔG and mechanism, giving way to the page between points (giver). A release made while
+// this runs asks for one more, at the controls' values then. (offThread is false in a screenshot, on
+// virtual time, which no Worker's answer reaches: there it solves here, each electrode compiled.)
+const sweeper = offThread && compileInWorker(electrode(+dGIn.value, MECHS[mechIn.value] ? mechIn.value : 'heyrovsky'));
+const make = offThread ? (def) => reach(sweeper, def) : compile;
+const Et = Array.from({ length: 201 }, (_, j) => 0.1 - 0.0025 * j).filter((v) => Math.abs(v) > 1e-9), gt = Array.from({ length: 121 }, (_, j) => -0.3 + 0.005 * j);
 let run;
-function rebuild() {
-  const dG = +dGIn.value, mech = MECHS[mechIn.value] ? mechIn.value : 'heyrovsky';
-  try {
-    run = { dG, mech, sim: sweep(dG, mech), vol: run?.mech === mech ? run.vol : volcano(mech) };
-  } catch (e) {
-    return noAnswer(e);
+const rebuild = latest(async () => {
+  const dG = +dGIn.value, mech = MECHS[mechIn.value] ? mechIn.value : 'heyrovsky', give = giver();
+  const sim = await sweep(dG, mech, make), vol = run?.mech === mech ? run.vol : await volcano(mech, make);
+  const th = [], ex = [];
+  for (const v of Et) {
+    th.push(steady(v, dG, mech));
+    await give();
   }
+  for (const v of gt) {
+    ex.push(exchange(v, mech));
+    await give();
+  }
+  // (centred, and one-sided at the ends)
+  const slope = Et.map((v, j) => {
+    const a = Math.max(j - 1, 0), b = Math.min(j + 1, Et.length - 1);
+    return th[a].i > 0 && th[b].i > 0 ? (1e3 * (Et[a] - Et[b])) / Math.log10(th[b].i / th[a].i) : NaN;
+  });
+  run = { dG, mech, sim, vol, th, slope, ex, i0: exchange(dG, mech) };
   update();
-}
+}, { stale: ['tafel', 'slope', 'cover', 'volcano'].map((id) => document.getElementById(id)), say: noAnswer });
 // (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
 function noAnswer(e) {
   document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
   console.error(e);
 }
 function update() {
-  const { dG, mech, sim, vol } = run, E = +EIn.value;
+  if (!run) return;
+  const { dG, mech, sim, vol, th, slope, ex, i0 } = run, E = +EIn.value;
   document.getElementById('dGOut').textContent = `${signed(dG)} eV`;
   document.getElementById('EOut').textContent = `${signed(E, 3)} V vs RHE`;
-  const here = steady(E, dG, mech), Et = Array.from({ length: 201 }, (_, j) => 0.1 - 0.0025 * j).filter((v) => Math.abs(v) > 1e-9);
-  const th = Et.map((v) => steady(v, dG, mech));
-  // (centred, and one-sided at the ends)
-  const slope = Et.map((v, j) => {
-    const a = Math.max(j - 1, 0), b = Math.min(j + 1, Et.length - 1);
-    return th[a].i > 0 && th[b].i > 0 ? (1e3 * (Et[a] - Et[b])) / Math.log10(th[b].i / th[a].i) : NaN;
-  });
+  const here = steady(E, dG, mech);
   const at = Et.reduce((b, v, j) => (Math.abs(v - E) < Math.abs(Et[b] - E) ? j : b), 0);
-  document.getElementById('status').textContent = `at E ${signed(E, 3)} V: ${Math.abs(E) < 1e-9 ? 'at equilibrium, no net current' : `${here.i >= 0 ? 'evolving' : 'oxidising'} H₂ at ${Math.abs(mA(here.i)).toPrecision(3)} mA/cm²`} · coverage ${here.theta.toPrecision(3)} · Tafel slope ${Number.isFinite(slope[at]) && Math.abs(slope[at]) < 1000 ? Math.abs(slope[at]).toFixed(0) + ' mV per decade' : Number.isFinite(slope[at]) ? 'off the scale (the current at its limit)' : '—'} · exchange current ${mA(exchange(dG, mech)).toPrecision(3)} mA/cm²`;
+  document.getElementById('status').textContent = `at E ${signed(E, 3)} V: ${Math.abs(E) < 1e-9 ? 'at equilibrium, no net current' : `${here.i >= 0 ? 'evolving' : 'oxidising'} H₂ at ${Math.abs(mA(here.i)).toPrecision(3)} mA/cm²`} · coverage ${here.theta.toPrecision(3)} · Tafel slope ${Number.isFinite(slope[at]) && Math.abs(slope[at]) < 1000 ? Math.abs(slope[at]).toFixed(0) + ' mV per decade' : Number.isFinite(slope[at]) ? 'off the scale (the current at its limit)' : '—'} · exchange current ${mA(i0).toPrecision(3)} mA/cm²`;
   document.getElementById('steps').innerHTML = stepsSvg(E, dG, here.theta, fitted(document.getElementById('steps'), 720));
   const mark = (y0, y1) => ({ x: [E, E], y: [y0, y1], color: 'var(--muted)', width: 1, dash: [2, 3], label: 'E' });
   const ic = th.map((t) => (t.i > 0 ? mA(t.i) : NaN)), lo = 10 ** Math.floor(Math.log10(Math.min(...ic.filter((v) => v > 0)))), hi = Math.max(10 ** Math.ceil(Math.log10(Math.max(...ic.filter((v) => v > 0)))), 100 * lo);
@@ -301,13 +326,12 @@ function update() {
       mark(1e-8, 1),
     ],
   });
-  const gt = Array.from({ length: 121 }, (_, j) => -0.3 + 0.005 * j);
   chart(document.getElementById('volcano'), {
     xlabel: 'ΔG_H (eV)', ylabel: 'exchange current (mA/cm²)', logy: true, xlim: [-0.33, 0.33],
     series: [
-      { x: gt, y: gt.map((v) => mA(exchange(v, mech))), color: colors[0], width: 1.6, label: 'theory' },
+      { x: gt, y: ex.map(mA), color: colors[0], width: 1.6, label: 'theory' },
       { x: dGs, y: vol.map(mA), color: 'var(--ink)', marker: true, width: 0, label: 'simulated' },
-      { x: [dG, dG], y: [mA(exchange(dG, mech)), mA(exchange(dG, mech))], color: colors[1], marker: true, width: 0, label: 'this ΔG_H' },
+      { x: [dG, dG], y: [mA(i0), mA(i0)], color: colors[1], marker: true, width: 0, label: 'this ΔG_H' },
     ],
   });
 }
