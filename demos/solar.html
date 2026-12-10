@@ -129,7 +129,7 @@ import { compile, units, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/in
 import { ohmic, semiconductor, live, check, dissipation } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest, checksPanel } from './common.js';
 
 const Si = semiconductor('Si'), We = units.um(0.5), Wb = units.um(60), W = We + Wb, ND = units.perCm3(1e19), NA = units.perCm3(1e16);
 const PHI1 = 3e-3; // photon flux at "1×" light, mol/(m²·s): 1.8e17 photons per cm² per second, 29 mA/cm² if all collected
@@ -270,12 +270,10 @@ async function sweep() {
     op.stats = `J_sc = ${Jsc.toFixed(2)} mA/cm² (collection theory ${theory.toFixed(2)}) · V_oc = ${Voc.toFixed(3)} V (V_T ln(J_sc/J₀ + 1) = ${ideal.toFixed(3)}) · FF = ${(Pmax / (Jsc * Voc)).toFixed(3)} · P_max = ${Pmax.toFixed(2)} mW/cm²`;
   }
   [dark, spectrum, jv, made] = [d, sp, op, at];
-  // The kit's checks at open circuit: where every pair goes (nothing collected: they recombine in
-  // the base or at the contacts), and the same cell on a grid twice as fine (V_oc and the charges
-  // unchanged). (check() compiles the cell and solves it on the page's thread.)
-  const report = check(jv.oc), checks = document.getElementById('checks');
-  checks.querySelector('summary').textContent = `checks at open circuit: ${report.ok ? 'all pass' : 'something to look at'}`;
-  checks.querySelector('pre').textContent = report.text;
+  // The kit's checks at open circuit (when their panel is opened): where every pair goes (nothing
+  // collected: they recombine in the base or at the contacts), and the same cell on a grid twice as
+  // fine (V_oc and the charges unchanged).
+  checks(jv.oc, `the open circuit at ${nm} nm, ${G.toFixed(1)}× light, τₙ ${life.value < -6 ? `${+(1e9 * 10 ** +life.value).toPrecision(2)} ns` : `${+(1e6 * 10 ** +life.value).toPrecision(2)} µs`}`);
   if (last) draw(last);
 }
 const say = (e) => {
@@ -283,6 +281,7 @@ const say = (e) => {
   console.error(e);
 };
 // (one sweep at a time: a release made while one runs asks for one more, at the sliders as they are then)
+const checks = checksPanel(document.getElementById('checks'), check);
 const recompute = latest(sweep, { stale: ['jv', 'eqe'].map((id) => document.getElementById(id)), say });
 
 recompute();

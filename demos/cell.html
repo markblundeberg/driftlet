@@ -92,7 +92,7 @@ import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { bath, aqueous, live, traces, check, speciesRole } from '../src/kit.js';
 import { levelChart, themeColor } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, jumpTo, jumpPending, fitted, sliceNotation } from './common.js';
+import { showCode, fromQuery, pauser, jumpTo, jumpPending, fitted, sliceNotation, checksPanel } from './common.js';
 
 const T = 310.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const IONS = ['Na+', 'K+', 'Cl-'];
@@ -224,11 +224,11 @@ function draw(sol) {
 
 // The kit's checks on the steady state: each ion's ledger in each compartment (in the cytoplasm,
 // Na⁺ leaks in as fast as it's pumped out), the power the ATP brings against what's dissipated, and
-// the same cell on a grid twice as fine.
+// the same cell on a grid twice as fine (run when their panel is opened).
+const checks = checksPanel(document.getElementById('checks'), check);
 function audit(sol) {
-  const report = check(sol), el = document.getElementById('checks');
-  el.querySelector('summary').textContent = `checks on the steady state: ${report.ok ? 'all pass' : 'something to look at'}`;
-  el.querySelector('pre').textContent = report.text;
+  const p = params();
+  checks(sol, `the steady state at K⁺ ${p.Ko.toPrecision(2)} mM outside, Na⁺:K⁺ permeability ${p.rNa.toPrecision(2)} : 1, ATP ${dG.value} kJ/mol`);
 }
 dev.ready.then(({ result }) => result && audit(result));
 

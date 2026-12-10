@@ -121,6 +121,35 @@ export function giver(ms = 12) {
   };
 }
 
+// The kit's checks of a page's state, in a <details> panel (its <summary> and <pre>), run when the
+// panel is opened rather than on every move: check() compiles the device and solves it on the page's
+// thread, up to a second. The function returned takes the state on screen and what it is, in words;
+// open, the panel judges it once the states stop coming for 300 ms; closed, it says it will when
+// opened. Its summary always names the state it judged and the time, so an earlier verdict can't pass
+// for this state's. judge(state) is the page's check: check(state), or with options.
+export function checksPanel(details, judge) {
+  const summary = details.querySelector('summary'), pre = details.querySelector('pre');
+  let state = null, what = '', judged = null, timer = 0;
+  const run = () => {
+    if (!state || judged === state) return;
+    clearTimeout(timer);
+    if (!details.open) return void (summary.textContent = `checks on ${what}: open to run them`);
+    summary.textContent = `checks on ${what}: running…`;
+    timer = setTimeout(() => {
+      const [s, w] = [state, what], report = judge(s), at = new Date().toLocaleTimeString();
+      judged = s;
+      summary.textContent = `checks on ${w}, run at ${at}: ${report.ok ? 'all pass' : 'something to look at'}`;
+      pre.textContent = report.text;
+      run();
+    }, 300);
+  };
+  details.addEventListener('toggle', run);
+  return (s, w) => {
+    [state, what] = [s, w];
+    run();
+  };
+}
+
 // A definition as an edit of a device of the same shape (the same materials and bulk reactions, and
 // regions by name): each region, face, contact and light source whole. reach(held, def) is def's device from such a device held in a
 // Worker (or a promise of one): edit(asEdit(def)), and regrid(def.grid) where the grids differ (an

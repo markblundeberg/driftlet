@@ -128,7 +128,7 @@ import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { bath, aqueous, live, check } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest, asEdit } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest, asEdit, checksPanel } from './common.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const AREA = Math.PI * 5e-9 * 5e-9; // a channel 10 nm across, for currents per channel
@@ -300,20 +300,12 @@ function draw(sol, info) {
   audit(sol);
 }
 
-// The kit's checks, once the sliders settle: each ion's ledger, the second law's book, and a grid
-// twice as fine, on the state drawn.
-let audited;
+// The kit's checks on the state drawn, when their panel is opened: each ion's ledger, the second
+// law's book, and a grid twice as fine.
+const checks = checksPanel(el('checks'), check);
 function audit(sol) {
-  const key = JSON.stringify(params());
-  if (key === audited) return;
-  audited = key;
-  const box = el('checks');
-  setTimeout(() => {
-    if (key !== JSON.stringify(params())) return;
-    const report = check(sol);
-    box.querySelector('summary').textContent = `checks on this state: ${report.ok ? 'all pass' : 'something to look at'}`;
-    box.querySelector('pre').textContent = report.text;
-  }, 400);
+  const p = params();
+  checks(sol, `the channel at ${mM(p.cl)} | ${mM(p.cr)}, −${mM(p.X)} of wall charge (${p.pattern}), ${+(p.L * 1e9).toPrecision(2)} nm, ${el('open').checked ? 'no current' : `${el('V').value} mV`}`);
 }
 showCode();
 </script>

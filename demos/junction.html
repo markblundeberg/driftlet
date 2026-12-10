@@ -126,7 +126,7 @@ import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { bath, henderson, planck, check, typeset } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
-import { profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation, offThread, latest, reach } from './common.js';
+import { profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation, offThread, latest, reach, checksPanel } from './common.js';
 
 // Charge, equivalent conductivity (10⁻⁴ m² S/mol), as LJPcalc tabulates them; D = λRT/(|z|F²).
 const LAMBDA = { 'K+': [1, 73.5], 'Na+': [1, 50.11], 'Mg2+': [2, 53.06], 'Ca2+': [2, 59.5], 'Zn2+': [2, 52.8], 'Cl-': [-1, 76.31], 'gluconate-': [-1, 0.33 * 73.5], 'HEPES-': [-1, 0.3 * 73.5] };
@@ -415,10 +415,11 @@ function bridge() {
 }
 
 // The kit's checks on the bridge's steady state.
+// (the kit's checks, without the grid twice as fine, run when their panel is opened)
+const checks = checksPanel(el('checks'), (s) => check(s, { refine: false }));
 function audit(s) {
-  const report = check(s, { refine: false }), box = el('checks');
-  box.querySelector('summary').textContent = `checks on the bridge's steady state: ${report.ok ? 'all pass' : 'something to look at'}`;
-  box.querySelector('pre').textContent = report.text;
+  const c = 10 ** +cs.value, X = 10 ** +Xf.value - 1;
+  checks(s, `the bridge's steady state at ${c >= 1 ? `${+c.toPrecision(2)} mM` : `${+(1000 * c).toPrecision(2)} µM`} NaCl, ${X < 0.05 ? 'an uncharged frit' : `${X.toPrecision(2)} mM of frit charge`}`);
 }
 
 preset.addEventListener('change', restart);
