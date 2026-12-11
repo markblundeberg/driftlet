@@ -105,7 +105,7 @@ export function describe(def) {
     let zzc = 0, q = (reg.fixedProfile ? Math.max(Math.abs(fixedAt(a)), Math.abs(fixedAt(b))) * Math.sign(fixedAt(a) || fixedAt(b)) : reg.fixedCharge) / FARADAY;
     species.forEach((sp, i) => {
       if (!mat.present[i]) return;
-      const c = Number.isFinite(reg.c0?.[i]) ? reg.c0[i] : reg.c0Profile?.[i] ? maxOf(reg.c0Profile[i].values) : 0;
+      const c = Number.isFinite(reg.c0?.[i]) ? reg.c0[i] : reg.c0Profile?.[i] ? maxOf(grid.x.slice(a, b + 1), (x) => reg.c0Profile[i].at(x)) : 0;
       zzc += sp.z * sp.z * c;
       q += sp.z * c;
     });
