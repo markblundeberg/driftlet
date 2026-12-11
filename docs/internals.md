@@ -52,7 +52,7 @@ reference.
 | records → model | `compile.js`, `layout.js` (slots, rows, blocks, second-law kinds), `ties.js` (face ties), `alignment.js` (a neutral plate's alignment), `facts.js` (conserved combinations, by `integer.js`'s exact algebra), `probe.js` (the records' self-checks and the second law's ledger), `names.js` (internal keys → the definition's names) |
 | arithmetic | `constants.js` (physical constants, SI), `forms.js`, `dual.js`, `storage.js`, `row-floor.js`, `pow.js`, `kernels/sum.js`, `kernels/state.js`, `kernels/path.js`, `kernels/dense.js` |
 | the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `terminal-cuts.js`, `clusters.js` |
-| steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js` |
+| steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading; internal) |
 | time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js` |
 | small signal and stability | `impedance.js`, `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
@@ -1309,6 +1309,48 @@ If the ordinary solve policy reaches the global checks after a failed first matr
 probe and an identity vetoes the result, `solve` repeats the policy with island rows
 where those probes fail. The retry must pass all of the checks to return a state
 (`diagnostics.probeIslandRetry`).
+
+### The grid's error
+
+`grid-error.js` estimates how far each reading of a steady solution is from the continuum's, sign and
+all, from the solution and the factor Newton left. Nothing public reads it. A caller inside the house
+passes an observer under the symbol `ACCEPTED` (steady.js) among `solve`'s options; Newton calls it at each
+state it accepts, with the live factor and the rows that factor was made of, after its result is made.
+A solve with an observer returns the same bits as one without. `gridError(accepted)` is the estimate.
+
+Put the continuum solution $`U`$, sampled at the nodes, into the grid's equations $`F_h`$: it leaves a
+defect $`\tau = F_h(U)`$, so the correction $`e = U - u`$ solves $`J e = \tau`$, and a reading $`R`$ is off
+by $`\tau_R - R'e`$, with $`\tau_R`$ its own defect. Two arrays hold everything the grid misses, both
+true minus grid: $`b`$ per channel and $`a`$ per store.
+
+- A box's integral of $`f`$ misses $`(h_R^2 - h_L^2)f'/8 + (h_R^3 + h_L^3)f''/48`$: a store's amount, a bulk
+  reaction's rate. A fixed charge's table and a light are integrated exactly.
+- A segment's flux, at drift $`P`$ in $`kT`$, misses
+  $`h^2\psi'' W N - \lambda h s - (\tfrac18 - W)h^2 s'`$ at its middle, with
+  $`\lambda = \tfrac12\coth(P/2) - 1/P`$, $`W = \lambda/P`$, $`s`$ the species' sources there and
+  $`\psi'' = z\hat\varphi''`$. $`\hat\varphi''`$ is Gauss's law's; in a strictly neutral region it follows from
+  $`\sum z_i c_i + \rho = 0`$ held at every point, with $`c_i' = -N_i/D_i - c_i\psi_i'`$.
+- A displacement misses $`-h^2 q'/24`$. A law at a point (a face's, a contact's, a plate's) misses nothing.
+
+A channel's end adds $`+\nu b`$ to its row and a charge $`+z a`$ to its Gauss row, held boxes included. The rows
+are then packed as Newton packs its residual (`makeRowPlan`'s `pack`, with $`b`$ in the rates' place), so an
+island's row and a terminal's cut sum the transfers that cross them and never their members. A law's row
+takes $`-\sum w a`$ over its amounts, a pinned plate's through its Gauss readback. A held box's balance and a
+pinned φ's charge are readings with defects of their own, and leaving those out can lose the whole answer:
+a cubic potential over its fixed charge solves exactly at every node, and both its plates' charges are off.
+
+A conserved amount is the solved state's own (`target: 'kept'`). With `cold: true` the estimate also counts
+what the seeds at the nodes miss of the definition's `c0`, which no reading of the final state can show.
+
+It is first order in the correction, so two sizes come with it. `largest` is the largest correction to a
+level or φ̂, in $`kT`$: past about 1 it means nothing. `bow` is $`h^2|\rho|/\varepsilon`$ in $`kT/e`$, how far a node's
+charge bends φ across its cell. At a region's end, where a layer is steepest, the estimate falls short as
+`bow.end` grows: over stress's devices it is within a tenth of the error below 0.2, about 0.6 of it near 1 and
+a quarter near 10. `bow.inside` does no such harm at the values a depletion region reaches.
+
+A device with a term this has no defect for declines whole and names it: a varying cross-section, a
+statistics model, Maxwell–Stefan, a flow, eddy mixing, a host, a port, a curved μ° grade, or a graded D, ε
+or c_ref.
 
 ### Linear stability
 
