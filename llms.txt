@@ -78,7 +78,7 @@ const dev = live(def, {
   onresult(r, info) {
     if (info.failed) return void (readout.textContent = `no solution: ${info.reason}`); // (the figure keeps the last good one)
     document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
-    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
+    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n` + r.warnings.map((w) => ` · Warning: ${w.message}`).join(''); // into the right contact, the p side's
   },
 });
 slider.addEventListener('input', () => dev.set({ V: { right: +slider.value } }));

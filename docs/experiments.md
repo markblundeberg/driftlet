@@ -12,6 +12,7 @@ what it prints.
 | Measurement | Measured | driftlet | Where the gap comes from |
 |---|---|---|---|
 | [KCl's conductivity](#the-conductivity-of-kcl-solutions), 0.1 mol/kg, 25 °C (NIST, 1991) | 1.2825 S/m | 1.483 S/m, 16% high | ions' correlated motion (Debye–Hückel–Onsager), not in the model |
+| [CuSO₄ conductivity](#the-conductivity-of-copper-sulfate), 0.09691 mol/kg, 25 °C (Bešter-Rogač, 2008) | 0.85965 S/m | 2.584 S/m, 3.01× measured | ion association and correlated motion |
 | [Squid axon at rest](#the-resting-potential-of-the-squid-axon), the change on replacing sea water, nine solutions (Hodgkin and Katz, 1949) | −4 to +4 mV | within 1 mV in seven, 2 mV in two | Goldman's constant-field membrane, their model: driftlet matches their calculation |
 | [Squid axon conduction velocity](#the-conduction-velocity-of-the-squid-axon) (Hodgkin and Huxley, 1952) | 21.2 m/s | 18.7 m/s, 12% low | Hodgkin and Huxley's own model gives 18.8 |
 
@@ -69,6 +70,47 @@ estimates how far the D scaling is off. That is 9% high at 50 °C at both concen
 low at 0 °C (0.906 and 0.895). That the two concentrations agree is some support for the
 assumption, but it isn't proof: the relaxation's share does move with ε and η. For a device away
 from 25 °C, give `aqueous` your own `D` at T.
+
+## The conductivity of copper sulfate
+
+Marija Bešter-Rogač measured the conductivity and density of six divalent metal sulfates.
+The two CuSO₄ rows below pair the conductivities at 298.15 K with the densities of the same
+solutions. [NIST ThermoML, *J. Chem. Eng. Data* 53, 1355–1359 (2008)](https://trc.nist.gov/ThermoML/10.1021/je8001255.html).
+
+As for KCl, pass current between two baths and measure the slope $`\kappa = |dI/dV|L`$.
+Convert the reported molality $`m`$ to mol/m³ using the measured solution density $`\rho`$
+and CuSO₄ molar mass $`M`$. Thus $`c=m\rho/(1+mM)`$.
+
+```js
+import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { aqueous, bath } from 'driftlet/kit';
+
+const T = 298.15, L = 1e-3, M = 0.159609;
+const ions = ['Cu2+', 'SO42-'], water = aqueous(ions);
+const compare = (m, rho, measured) => {
+  const c = (m * rho) / (1 + m * M), salt = Object.fromEntries(ions.map((ion) => [ion, c]));
+  const dev = compile({
+    T,
+    library: [water],
+    regions: [{ name: 'cell', material: 'water', length: L, c0: salt }],
+    contacts: { left: bath(salt, { reference: 'SO42-', V: 0 }), right: bath(salt, { reference: 'SO42-' }) },
+  });
+  const I = (V) => dev.solve({ V: { right: V } }).terminals.right.current;
+  const kappa = (Math.abs(I(1e-3) - I(-1e-3)) / 2e-3) * L;
+  const sumD = ions.reduce((sum, ion) => sum + water.materials.water.species[ion].D, 0);
+  const ideal = (4 * FARADAY * FARADAY * c * sumD) / (GAS_CONSTANT * T);
+  if (Math.abs(kappa / ideal - 1) > 1e-9) throw new Error('Expected the Nernst–Einstein conductivity');
+  return `${kappa.toFixed(3)} S/m, ${(kappa / measured).toFixed(2)} times measured`;
+};
+console.log(compare(0.04942, 1005.23, 0.5063)); // => 1.317 S/m, 2.60 times measured
+console.log(compare(0.09691, 1013.09, 0.85965)); // => 2.584 S/m, 3.01 times measured
+```
+
+As concentration rises, some Cu²⁺ and SO₄²⁻ associate into neutral pairs, and the motions of
+charged ions are correlated. The simple model counts all ions as free and independent. The
+same dataset gives 0.93057 S/m for ZnSO₄ at 0.10228 mol/kg, versus 2.710 S/m from the
+Nernst–Einstein sum. In the [Daniell cell](../demos/daniell.html), this makes both sulfate
+solutions' ohmic losses too small for a given current.
 
 ## The resting potential of the squid axon
 

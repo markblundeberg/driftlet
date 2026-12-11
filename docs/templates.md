@@ -4,6 +4,9 @@ Templates for devices outside [llms.txt](../llms.txt)'s core set. Each block run
 suite and prints its closed-form check beside what it computes. The definitions are plain data, as
 the [device reference](device.md) describes, and the helpers are the [kit](kit.md)'s.
 
+On a page, show the result's warnings beside the answer. After checking `r.ok`, append
+`r.warnings.map(w => w.message).join(' · ')` to the readout when there are warnings.
+
 - semiconductors: [a Schottky diode](#a-schottky-diode), [a MOS capacitor](#a-mos-capacitor),
   [a thin-film transistor](#a-thin-film-transistor-a-capacitance-along-a-channel),
   [traps in a layer of holes alone](#traps-in-a-layer-of-holes-alone-a-space-charge-limited-diode);

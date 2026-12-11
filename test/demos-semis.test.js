@@ -10,30 +10,55 @@ import { pageTheory } from '../tools/demo-page.js';
 const demos = join(root, 'demos');
 const text = (f) => readFileSync(join(demos, f), 'utf8');
 
-// The silicon pages. Their numbers moved from 1.x's by silicon's band data alone (docs/migration.md,
-// change 5): with 1.x's N_c, N_v and E_g put back, every number pn.html and solar.html draw is 1.x's
-// to 1e-6 (the 2.0 port's states, 5 Dec 2026). n_i is now Green's 1.07e10 cm⁻³, where 1.x's was 6.7e9.
+// The silicon pages use Green's band data (n_i = 1.07e10 cm⁻³) and midgap traps.
+// The 1.x demos used a band-to-band rate, which misses generation in the depleted junction.
 const siliconNi = (Si) => {
   const { 'e-': el, 'h+': ho } = Si.materials.Si.species;
   return Math.sqrt(el.cRef * ho.cRef * Math.exp(-(ho.mu0 + el.mu0) / (8.314462618 * 300))) * 6.02214076e23 * 1e-6; // cm⁻³
 };
 
-test("demos/pn.html: the I–V curve is Shockley's to a few percent, short diode to long, and the carriers' drift is what the page says", async () => {
+test('demos/pn.html: midgap traps generate the reverse current in the depleted junction', async () => {
+  const { diode, compile, FARADAY, ni2 } = await pageTheory(text('pn.html'), ['diode', 'compile', 'FARADAY', 'ni2']);
+  const tau = 10 ** -6.2, def = diode(tau);
+  assert.deepEqual(def.bulkReactions[0].srh?.Si, { tauN: tau, tauP: tau });
+  const dev = compile(def), ni = Math.sqrt(ni2);
+  const currents = [-0.2, -0.5, -1].map((V) => {
+    const r = dev.solve({ V: { right: V } });
+    assert.ok(r.ok, r.reason);
+    // In the depleted interior n,p ≪ n_i, so midgap SRH tends to −n_i/(2τ).
+    const rate = r.bulkReactions[0].rate;
+    assert.ok(Math.abs(Math.min(...rate) / (-ni / (2 * tau)) - 1) < 0.06, `${V} V: ${Math.min(...rate)}`);
+    const generationCurrent = -FARADAY * r.bulkReactions[0].total;
+    const current = -r.terminals.right.current;
+    assert.ok(generationCurrent / current > 0.9 && generationCurrent / current < 1, `${V} V: generation ${generationCurrent}, current ${current}`);
+    return current;
+  });
+  assert.ok(currents[2] > 3 * currents[0], `reverse current grows with the depleted width: ${currents}`);
+});
+
+test("demos/pn.html: diffusion and depletion recombination shape the forward curve and the carriers' drift", async () => {
   const { ivCurve, diode, compile, Si, el, NA, W, FARADAY } = await pageTheory(text('pn.html'), ['ivCurve', 'diode', 'compile', 'Si', 'el', 'NA', 'W', 'FARADAY']);
   assert.equal(siliconNi(Si).toPrecision(3), '1.07e+10');
   // The lifetime slider's ends: "L far exceeds the 1.5 µm layers" (a short diode) and "L shrinks below
   // the layer thickness" (a long one); "It holds to a few percent until the current is large, where
   // series resistance and rising injection bend the curve below it."
-  for (const tau of [-6.2, -10.2]) {
-    const kf = 1 / (10 ** tau * NA), Ln = Math.sqrt(el.D / (kf * NA));
-    assert.ok(tau > -8 ? Ln > 20 * W : Ln < W, `τ 10^${tau} s: Lₙ ${Ln} m`);
-    const iv = await ivCurve(compile(diode(kf)), kf);
-    iv.V.forEach((V, k) => V <= 0.501 && assert.ok(Math.abs(iv.J[k] / iv.theory[k] - 1) < 0.05, `τ 10^${tau} s, ${V.toFixed(2)} V: ${iv.J[k]} against Shockley's ${iv.theory[k]} A/cm²`));
-    assert.ok(iv.J.at(-1) < 0.85 * iv.theory.at(-1), `τ 10^${tau} s at 0.7 V: ${iv.J.at(-1)} against ${iv.theory.at(-1)}`);
+  for (const logTau of [-6.2, -10.2]) {
+    const tau = 10 ** logTau, Ln = Math.sqrt(el.D * tau);
+    assert.ok(logTau > -8 ? Ln > 20 * W : Ln < W, `τ 10^${logTau} s: Lₙ ${Ln} m`);
+    const iv = await ivCurve(compile(diode(tau)), tau);
+    if (logTau > -8) {
+      iv.V.forEach((V, k) => {
+        if (V >= 0.349 && V <= 0.501) assert.ok(Math.abs(iv.J[k] / iv.theory[k] - 1) < 0.05, `${V.toFixed(2)} V: ${iv.J[k]} vs ${iv.theory[k]} A/cm²`);
+      });
+      assert.ok(iv.J.at(-1) < 0.85 * iv.theory.at(-1), 'series resistance and higher injection at 0.7 V');
+    } else {
+      const at = iv.V.findIndex((v) => v > 0.349);
+      assert.ok(iv.J[at] > 10 * iv.theory[at], 'depletion recombination dominates at 0.35 V with a short lifetime');
+    }
   }
   // "J/qN in the p layer, against √(3kT/m) = 1.2×10⁵ m/s, is 3×10⁻⁹ of it at the default bias and still
   // only 1% at 0.7 V"
-  const vth = Math.sqrt((3 * 1.380649e-23 * 300) / 9.1093837015e-31), dev = compile(diode(1 / (10 ** -6.2 * NA)));
+  const vth = Math.sqrt((3 * 1.380649e-23 * 300) / 9.1093837015e-31), dev = compile(diode(10 ** -6.2));
   assert.equal(vth.toPrecision(2), '1.2e+5');
   const at = (V) => Math.abs(dev.solve({ V: { right: V } }).terminals.right.current) / (FARADAY * NA) / vth;
   assert.equal(at(0.3).toPrecision(1), '3e-9');
@@ -63,34 +88,36 @@ test('demos/starter.html: its checks hold, as the page says, and its slider ends
   dev.close();
 });
 
-test('demos/solar.html: the cell against collection theory, V_T ln(J_sc/J₀ + 1) and the spectral response at the sliders\' corners, as the page says', async () => {
-  const { curve, operating, spectral, cell, compile, NA, PHI1, FARADAY } = await pageTheory(text('solar.html'), ['curve', 'operating', 'spectral', 'cell', 'compile', 'NA', 'PHI1', 'FARADAY']);
+test('demos/solar.html: the cell against collection theory, superposition and the spectral response at the sliders\' corners, as the page says', async () => {
+  const { curve, operating, spectral, cell, compile, PHI1, FARADAY } = await pageTheory(text('solar.html'), ['curve', 'operating', 'spectral', 'cell', 'compile', 'PHI1', 'FARADAY']);
   // "1× light is 1.8 × 10¹⁷ photons per cm² per second, 29 mA/cm² if every one were collected"
   assert.equal(((PHI1 * 6.02214076e23) / 1e4).toPrecision(2), '1.8e+17');
   assert.equal(((FARADAY * PHI1) / 10).toFixed(0), '29');
   // The readout's checks, at the lifetime's ends and the page's own values, and at the wavelength's and
-  // light's ends (measured 5 Dec 2026: J_sc within 1.9e-3 of collection theory, V_oc within 0.3 mV, the
-  // EQE within 0.0012)
+  // light's ends. The dashed curve's crossing also has an independent check at held dark current.
   for (const tau of [-8.2, -6.2, -4.2]) {
-    const kf = 1 / (10 ** tau * NA), dark = (await curve(compile(cell(0, 400, 0, kf)))).J;
+    const lifetime = 10 ** tau, darkDev = compile(cell(0, 400, 0, lifetime)), dark = (await curve(darkDev)).J;
     const corners = tau === -6.2 ? [[600, 1], [400, 1], [1100, 1], [600, 0.1], [600, 3]] : [[600, 1]];
     for (const [nm, light] of corners) {
-      const op = await operating(compile(cell(0, nm, light, kf)), nm, light, kf, dark), at = `τ 10^${tau} s, ${nm} nm, ${light}×`;
+      const op = await operating(compile(cell(0, nm, light, lifetime)), nm, light, lifetime, dark), at = `τ 10^${tau} s, ${nm} nm, ${light}×`;
       assert.ok(Math.abs(op.Jsc / op.theory - 1) < 3e-3, `${at}: J_sc ${op.Jsc} against collection theory's ${op.theory}`);
-      assert.ok(Math.abs(op.Voc - op.ideal) < 5e-4, `${at}: V_oc ${op.Voc} against V_T ln(J_sc/J₀ + 1) = ${op.ideal}`);
+      const darkAtJsc = darkDev.solve({ I: { right: op.Jsc * 10 } });
+      assert.ok(darkAtJsc.ok, darkAtJsc.reason);
+      assert.ok(Math.abs(op.superposed - darkAtJsc.terminals.right.V) < 2e-4, `${at}: dark curve crossing ${op.superposed} vs held current ${darkAtJsc.terminals.right.V}`);
+      assert.ok(Math.abs(op.Voc - op.superposed) < 3e-3, `${at}: V_oc ${op.Voc} vs superposition ${op.superposed}`);
     }
     if (tau === -6.2) {
-      const sp = await spectral((nm) => compile(cell(0, nm, 1, kf)), 1, kf);
+      const sp = await spectral((nm) => compile(cell(0, nm, 1, lifetime)), 1, lifetime);
       sp.nm.forEach((nm, j) => assert.ok(Math.abs(sp.sim[j] - sp.theory[sp.fine.indexOf(nm)]) < 2e-3, `EQE at ${nm} nm: ${sp.sim[j]} against ${sp.theory[sp.fine.indexOf(nm)]}`));
     }
   }
 });
 
 test("demos/solar.html: check() at open circuit books every pair and the light's power, and warns of the emitter's statistics, as the page says", async () => {
-  const { curve, operating, cell, compile, NA } = await pageTheory(text('solar.html'), ['curve', 'operating', 'cell', 'compile', 'NA']);
+  const { curve, operating, cell, compile } = await pageTheory(text('solar.html'), ['curve', 'operating', 'cell', 'compile']);
   const { check } = await import('../src/kit.js');
-  const kf = 1 / (10 ** -6.2 * NA), dark = (await curve(compile(cell(0, 400, 0, kf)))).J;
-  const op = await operating(compile(cell(0, 600, 1, kf)), 600, 1, kf, dark), report = check(op.oc);
+  const lifetime = 10 ** -6.2, dark = (await curve(compile(cell(0, 400, 0, lifetime)))).J;
+  const op = await operating(compile(cell(0, 600, 1, lifetime)), 600, 1, lifetime, dark), report = check(op.oc);
   const item = (name) => report.items.find((i) => i.name === name);
   assert.equal(item('balance').ok, true, item('balance').summary);
   assert.equal(item('power').ok, true, item('power').summary);
@@ -103,20 +130,20 @@ test("demos/solar.html: check() at open circuit books every pair and the light's
 // "Where the light's power goes ... each photon absorbed carries ħω, 59.8 mW/cm² at the page's start
 // (600 nm, 0.5 V), in three shares. ħω − E_g, 27.3 ... E_g − Δμ, 17.8 ... What the pairs keep, Δμ ...
 // 14.7 mW/cm², is delivered (I·V, 10.2) or lost: electrons and holes running down their quasi-Fermi
-// levels (1.6 each) ... recombination, 1.2 in the base and 0.09 in the emitter." Each number the page
+// levels (1.6 and 1.7) ... recombination, 1.3 in the base and less than 0.01 in the emitter." Each number the page
 // draws from dissipation(r), and each on a second route: the photons' ħω·Φ(1 − e^{−αW}) and
 // (ħω − E_g)·Φ(1 − e^{−αW}) from the definition, I·V from the terminal, the pairs' free energy as ∫G(x)(μ̄_e + μ̄_h)dx and the
-// base's recombination as ∫k_f(np − n_i²)(μ̄_e + μ̄_h)dx over the result's own levels and densities.
+// base's recombination as ∫R_SRH(μ̄_e + μ̄_h)dx over the result's own levels and densities.
 test("demos/solar.html: where the light's power goes, as the page says, each part on a second route", async () => {
-  const { cell, budget, NA, PHI1, alphaAt, FARADAY, AVOGADRO } = await pageTheory(text('solar.html'), ['cell', 'budget', 'NA', 'PHI1', 'alphaAt', 'FARADAY', 'AVOGADRO']);
+  const { cell, budget, PHI1, alphaAt, FARADAY, AVOGADRO } = await pageTheory(text('solar.html'), ['cell', 'budget', 'PHI1', 'alphaAt', 'FARADAY', 'AVOGADRO']);
   const { compile } = await import('../src/index.js');
-  const kf = 1 / (10 ** -6.2 * NA), r = compile(cell(0.5, 600, 1, kf)).solve(), b = budget(r, 600, 1), mW = (p, d = 1) => (p / 10).toFixed(d);
+  const lifetime = 10 ** -6.2, r = compile(cell(0.5, 600, 1, lifetime)).solve(), b = budget(r, 600, 1), mW = (p, d = 1) => (p / 10).toFixed(d);
   assert.deepEqual([mW(b.absorbed), mW(b.thermalised), mW(b.entropy), mW(b.pairs), mW(b.delivered), mW(b.electrons), mW(b.holes), mW(b.base), mW(b.emitter, 2)],
-    ['59.8', '27.3', '17.8', '14.7', '10.2', '1.6', '1.6', '1.2', '0.09']);
+    ['59.8', '27.3', '17.8', '14.7', '10.2', '1.6', '1.7', '1.3', '0.00']);
   // the page's prose quotes them so
   const page = text('solar.html').replace(/\s+/g, ' ');
   for (const quote of [`ħω, ${mW(b.absorbed)} mW/cm²`, `ħω − E<sub>g</sub>, ${mW(b.thermalised)},`, `E<sub>g</sub> − Δμ, ${mW(b.entropy)},`, `made, ${mW(b.pairs)} mW/cm²`, `(I·V, ${mW(b.delivered)})`,
-    `quasi-Fermi levels (${mW(b.electrons)} each)`, `${mW(b.base)} in the base and ${mW(b.emitter, 2)} in the emitter`]) assert.ok(page.includes(quote), `the page says "${quote}"`);
+    `quasi-Fermi levels (${mW(b.electrons)} and ${mW(b.holes)})`, `${mW(b.base)} in the base and less than 0.01 in the emitter`]) assert.ok(page.includes(quote), `the page says "${quote}"`);
   // the parts add up: the pairs' free energy = delivered + every loss
   assert.ok(Math.abs(b.pairs - b.delivered - b.electrons - b.holes - b.base - b.emitter) < 1e-9 * b.pairs, 'the bars add up');
   // second routes
@@ -143,14 +170,18 @@ test("demos/solar.html: where the light's power goes, as the page says, each par
   }, 0);
   assert.ok(Math.abs(b.pairs / light - 1) < 1e-5, `∫G·Δμ: ${light} against ${b.pairs}`); // (9e-7, 6 Dec)
   const ni2 = r.c['e-'][r.x.length - 1] * r.c['h+'][r.x.length - 1]; // (at the back contact, held in equilibrium: n·p = n_i²)
-  const rec = trap((k) => (r.region[k] === 1 ? kf * (r.c['e-'][k] * r.c['h+'][k] - ni2) * split(k) : 0));
+  const ni = Math.sqrt(ni2);
+  const rec = trap((k) => {
+    const n = r.c['e-'][k], p = r.c['h+'][k];
+    return r.region[k] === 1 ? ((n * p - ni2) / (lifetime * (n + p + 2 * ni))) * split(k) : 0;
+  });
   // (a trapezoid's weights are the boxes' volumes, so this one agrees to rounding: 4e-16, 6 Dec; it
   // reads the result's densities and levels, not the channels' rates)
-  assert.ok(Math.abs(b.base / rec - 1) < 1e-9, `∫k_f(np − n_i²)Δμ in the base: ${rec} against ${b.base}`);
+  assert.ok(Math.abs(b.base / rec - 1) < 1e-9, `∫R_SRH·Δμ in the base: ${rec} against ${b.base}`);
   // and at each slider's ends (past V_oc at 0.65 V the terminal brings power in): the bars add up, no
   // loss is negative, and the pairs keep less than the photons carried
   for (const [V, nm, light, tau] of [[0, 600, 1, -6.2], [0.65, 600, 1, -6.2], [0.5, 400, 1, -6.2], [0.5, 1100, 1, -6.2], [0.5, 600, 0.1, -6.2], [0.5, 600, 3, -6.2], [0.5, 600, 1, -8.2], [0.5, 600, 1, -4.2]]) {
-    const at = `${V} V, ${nm} nm, ${light}×, τ 10^${tau} s`, q = budget(compile(cell(V, nm, light, 1 / (10 ** tau * NA))).solve(), nm, light);
+    const at = `${V} V, ${nm} nm, ${light}×, τ 10^${tau} s`, q = budget(compile(cell(V, nm, light, 10 ** tau)).solve(), nm, light);
     const losses = [q.electrons, q.holes, q.base, q.emitter];
     assert.ok(losses.every((x) => x >= 0), `${at}: a loss < 0: ${losses}`);
     assert.ok(Math.abs(q.pairs - q.delivered - losses.reduce((a, x) => a + x, 0)) < 1e-9 * (q.pairs + Math.abs(q.delivered)), `${at}: the bars add up`);
@@ -161,14 +192,14 @@ test("demos/solar.html: where the light's power goes, as the page says, each par
 const sunlightReference = JSON.parse(readFileSync(new URL('./fixtures/silicon-sunlight.json', import.meta.url), 'utf8'));
 
 test('demos/solar.html: sunlight short-circuit current with a front sink matches a finely binned spectrum', async () => {
-  const { cell, compile, NA } = await pageTheory(text('solar.html'), ['cell', 'compile', 'NA']);
+  const { cell, compile } = await pageTheory(text('solar.html'), ['cell', 'compile']);
   const fineLight = Object.fromEntries(sunlightReference.fineBeams.map(([flux, alpha], i) => [
     `fine${i}`, { material: 'Si', flux, alpha },
   ]));
   // The page's front contact sinks the holes made near it. Use the same cell at the lifetime
   // slider's ends and its starting value, changing only the light in the reference solve.
   for (const tau of [-8.2, -6.2, -4.2]) {
-    const def = cell(0, null, 1, 1 / (10 ** tau * NA));
+    const def = cell(0, null, 1, 10 ** tau);
     const actual = compile(def).solve(), fine = compile({ ...def, light: fineLight }).solve();
     assert.ok(actual.ok, actual.reason);
     assert.ok(fine.ok, fine.reason);
@@ -178,11 +209,11 @@ test('demos/solar.html: sunlight short-circuit current with a front sink matches
 });
 
 test('demos/solar.html: pair free energy balances terminal power and losses in sunlight', async () => {
-  const { budget, cell, compile, curve, drawBudget, NA, operating } = await pageTheory(text('solar.html'),
-    ['budget', 'cell', 'compile', 'curve', 'drawBudget', 'NA', 'operating']);
-  const kf = 1 / (10 ** -6.2 * NA), dark = (await curve(compile(cell(0, 600, 0, kf)))).J;
+  const { budget, cell, compile, curve, drawBudget, operating } = await pageTheory(text('solar.html'),
+    ['budget', 'cell', 'compile', 'curve', 'drawBudget', 'operating']);
+  const lifetime = 10 ** -6.2, dark = (await curve(compile(cell(0, 600, 0, lifetime)))).J;
   for (const suns of [0.4, 1]) {
-    const dev = compile(cell(0, null, suns, kf)), op = await operating(dev, null, suns, kf, dark);
+    const dev = compile(cell(0, null, suns, lifetime)), op = await operating(dev, null, suns, lifetime, dark);
     const mpp = op.V.find((v, i) => v * op.lit[i] === op.Pmax);
     for (const [name, r] of [['short circuit', dev.solve()], ['maximum power', dev.solve({ V: { right: mpp } })], ['open circuit', op.oc]]) {
       assert.ok(r.ok, r.reason);
@@ -200,12 +231,12 @@ test('demos/solar.html: pair free energy balances terminal power and losses in s
 });
 
 test('demos/solar.html: the sunlight optical rows agree with full-spectrum integrals at the page thickness', async () => {
-  const { budget, cell, compile, NA } = await pageTheory(text('solar.html'), ['budget', 'cell', 'compile', 'NA']);
+  const { budget, cell, compile } = await pageTheory(text('solar.html'), ['budget', 'cell', 'compile']);
   const { incident, belowGap, optical: [[absorbed, escape, thermalised]] } = sunlightReference;
-  const kf = 1 / (10 ** -6.2 * NA);
+  const lifetime = 10 ** -6.2;
   // Direct spectral integrals at 60.5 µm from tools/fit-silicon-sunlight.py.
   for (const suns of [0.4, 1]) {
-    const def = cell(0, null, suns, kf);
+    const def = cell(0, null, suns, lifetime);
     const r = compile(def).solve();
     assert.ok(r.ok, r.reason);
     const b = budget(r, null, suns);
@@ -220,8 +251,8 @@ test('demos/solar.html: the sunlight optical rows agree with full-spectrum integ
 });
 
 test('demos/solar.html: thick silicon under sunlight approaches full-spectrum thermalisation', async () => {
-  const { budget, cell, compile, NA } = await pageTheory(text('solar.html'), ['budget', 'cell', 'compile', 'NA']);
-  const def = cell(0, null, 1, 1 / (10 ** -4.2 * NA));
+  const { budget, cell, compile } = await pageTheory(text('solar.html'), ['budget', 'cell', 'compile']);
+  const def = cell(0, null, 1, 10 ** -4.2);
   def.regions[1].length = 1e-3;
   const r = compile(def).solve();
   assert.ok(r.ok, r.reason);
@@ -232,10 +263,10 @@ test('demos/solar.html: thick silicon under sunlight approaches full-spectrum th
 test('demos/solar.html: J_sc follows the suns and V_oc rises kT/q ln(10) per decade', async () => {
   const { cell, compile, curve, GAS_CONSTANT, FARADAY, NA, operating } = await pageTheory(text('solar.html'),
     ['cell', 'compile', 'curve', 'GAS_CONSTANT', 'FARADAY', 'NA', 'operating']);
-  const kf = 1 / (10 ** -6.2 * NA), dark = (await curve(compile(cell(0, 600, 0, kf)))).J;
+  const lifetime = 10 ** -6.2, dark = (await curve(compile(cell(0, 600, 0, lifetime)))).J;
   const decade = GAS_CONSTANT * 300 / FARADAY * Math.log(10);
   for (const low of [0.1, 0.3]) {
-    const at = (suns) => operating(compile(cell(0, null, suns, kf)), null, suns, kf, dark);
+    const at = (suns) => operating(compile(cell(0, null, suns, lifetime)), null, suns, lifetime, dark);
     const dim = await at(low), bright = await at(10 * low);
     assert.ok(dim.Jsc > 0 && Math.abs(bright.Jsc / dim.Jsc / 10 - 1) < 0.005, `J_sc at ${low} and ${10 * low} suns: ${dim.Jsc}, ${bright.Jsc}`);
     assert.ok(Math.abs(bright.Voc - dim.Voc - decade) < 0.002, `V_oc at ${low} and ${10 * low} suns: ${dim.Voc}, ${bright.Voc}`);
@@ -250,10 +281,10 @@ test('demos/solar.html: J_sc follows the suns and V_oc rises kT/q ln(10) per dec
 // coarse one is. (Until 5 Dec 2026 carry() lost the current drive and held the carried V, so the left
 // current came out ~8e-3 A/m² where it is 0, read as a change of 1: a false FAIL, the solar port's report.)
 test('demos/solar.html: check() at open circuit passes its grid item', async () => {
-  const { curve, operating, cell, compile, NA } = await pageTheory(text('solar.html'), ['curve', 'operating', 'cell', 'compile', 'NA']);
+  const { curve, operating, cell, compile } = await pageTheory(text('solar.html'), ['curve', 'operating', 'cell', 'compile']);
   const { check } = await import('../src/kit.js');
-  const kf = 1 / (10 ** -6.2 * NA), dark = (await curve(compile(cell(0, 400, 0, kf)))).J;
-  const report = check((await operating(compile(cell(0, 600, 1, kf)), 600, 1, kf, dark)).oc);
+  const lifetime = 10 ** -6.2, dark = (await curve(compile(cell(0, 400, 0, lifetime)))).J;
+  const report = check((await operating(compile(cell(0, 600, 1, lifetime)), 600, 1, lifetime, dark)).oc);
   const grid = report.items.find((i) => i.name === 'grid');
   assert.equal(grid.ok, true, grid.summary);
 });
@@ -268,7 +299,7 @@ test('demos/solar-starter.html: its checks hold, as the page says', async () => 
   globalThis.Worker = function Worker() { return nodeWorker(); };
   let page, darkCell, dark;
   try {
-    page = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { cell, curve, voltageAt, compileInWorker, volts };`).toString('base64')}`);
+    page = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { cell, curve, atCurrent, compileInWorker, volts };`).toString('base64')}`);
     // (the dark cell as the page's first show() makes it)
     darkCell = await page.compileInWorker(page.cell(0));
     dark = await page.curve(darkCell);
@@ -276,7 +307,8 @@ test('demos/solar-starter.html: its checks hold, as the page says', async () => 
     if (had) Object.defineProperty(globalThis, 'Worker', had);
     else delete globalThis.Worker;
   }
-  const { cell, curve, voltageAt, volts } = page;
+  const { cell, curve, atCurrent, volts } = page;
+  const voltageAt = async (dev, I) => (await atCurrent(dev, I)).terminals.right.V;
   try {
     // "At G = 50 ... J_sc = 18.47 mA/cm² and V_oc = 0.5368 V ... superposition ... 0.5371 V, 0.3 mV away"
     const lit = await darkCell.edit({ 'light/sun': cell(50).light.sun }), light = await curve(lit), Jsc = light[0];

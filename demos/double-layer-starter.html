@@ -106,7 +106,7 @@ function update() {
   const sigma = sol.terminals.left.charge; // the electrode's charge per area, C/m²
   const theory = crowded ? ['Kilic–Bazant–Ajdari', kilicBazantAjdari(psi)] : ['Gouy–Chapman', gouyChapman(psi)];
   const wall = sol.c[psi &gt;= 0 ? 'Cl-' : 'Na+'][0] / 1000;
-  document.getElementById('readout').textContent = `ψ = ${psi.toFixed(2)} V: electrode charge ${sigma.toFixed(4)} C/m² (${theory[0]}: ${theory[1].toFixed(4)}), counter-ions at the wall ${wall.toPrecision(3)} M`;
+  document.getElementById('readout').textContent = `ψ = ${psi.toFixed(2)} V: electrode charge ${sigma.toFixed(4)} C/m² (${theory[0]}: ${theory[1].toFixed(4)}), counter-ions at the wall ${wall.toPrecision(3)} M` + sol.warnings.map((w) =&gt; ` · Warning: ${w.message}`).join('');
   document.getElementById('figure').innerHTML = plot(sol);
 }
 document.getElementById('psi').addEventListener('input', update);
@@ -174,7 +174,7 @@ function update() {
   const sigma = sol.terminals.left.charge; // the electrode's charge per area, C/m²
   const theory = crowded ? ['Kilic–Bazant–Ajdari', kilicBazantAjdari(psi)] : ['Gouy–Chapman', gouyChapman(psi)];
   const wall = sol.c[psi >= 0 ? 'Cl-' : 'Na+'][0] / 1000;
-  document.getElementById('readout').textContent = `ψ = ${psi.toFixed(2)} V: electrode charge ${sigma.toFixed(4)} C/m² (${theory[0]}: ${theory[1].toFixed(4)}), counter-ions at the wall ${wall.toPrecision(3)} M`;
+  document.getElementById('readout').textContent = `ψ = ${psi.toFixed(2)} V: electrode charge ${sigma.toFixed(4)} C/m² (${theory[0]}: ${theory[1].toFixed(4)}), counter-ions at the wall ${wall.toPrecision(3)} M` + sol.warnings.map((w) => ` · Warning: ${w.message}`).join('');
   document.getElementById('figure').innerHTML = plot(sol);
 }
 document.getElementById('psi').addEventListener('input', update);
