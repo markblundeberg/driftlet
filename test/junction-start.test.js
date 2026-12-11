@@ -69,6 +69,21 @@ test('3. row 0 of the cold advance is the c0\'s own state: the junction\'s volta
   assert.ok(dphi(0) > 0.04, `Δφ ${dphi(0) * 1e3} mV`);
 });
 
+test('4. an open-circuit electrode in a strictly neutral cell reads conduction = current and displacement 0, with no warning', () => {
+  const H = 1e-3;
+  for (const I of [0, 1]) {
+    const r = compile(closed({ H, trace: 1e-4 })).advance({ to: 1e-3, I: { right: I } });
+    assert.ok(r.ok, r.reason);
+    assert.deepEqual(r.warnings.map((w) => w.code), [], JSON.stringify(r.warnings));
+    for (const name of ['left', 'right']) {
+      const T = r.terminals[name];
+      assert.equal(T.displacement, 0, `${name} at I = ${I}: displacement ${T.displacement}`);
+      assert.equal(T.conduction, T.current, `${name} at I = ${I}: conduction ${T.conduction}, current ${T.current}`);
+    }
+    assert.equal(r.terminals.right.current, I);
+  }
+});
+
 test('2. a refusal from a shaped c0 doesn\'t offer a steady solve as its start, and what it names starts the step and runs', () => {
   // 1 M | 1 M on a coarse grid: the first steps stall beside the step (the open electrode's V barely held
   // by its row at sub-femtosecond steps)
