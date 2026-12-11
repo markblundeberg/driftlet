@@ -1627,7 +1627,9 @@ impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`), and
 verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression
 ε, which the model gives no energy (`stability.compression`: the directions, and the remedy). And the definition's
 own, on every result (compile finds them: the model's `warnings`): a profile table covering under half
-its region (`definition.profile`), and a material whose μ° are for another temperature than the
+its region (`definition.profile`), a tabulated silicon mobility used at 10¹⁷ cm⁻³ or more
+of ionized dopants (`transport.doping-mobility`), a diffusivity above 1 m²/s (`units.D`), and a
+material whose μ° are for another temperature than the
 device's (`mu0T`) where something reads them, a reaction whose net μ° in it isn't zero or a face passing a
 species into another material whose μ° for it differ (`definition.mu0T`: `material`, `mu0T`, `T`, `reads`,
 the paths; definition.js mu0Warnings), and an insertion host's OCV table whose μ at half

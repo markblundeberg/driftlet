@@ -269,12 +269,11 @@ test('demos/daniell.html: the bridged cell against the numbers the page gives', 
   assert.ok(Math.abs(plated / capacity - 0.185) < 0.003 && s.terminals.right.V - s.terminals.left.V < 1e-3, `${plated / capacity} of the capacity plated, ${q / capacity} delivered`);
 });
 
-test('demos/charging-starter.html: its checks hold, as the page says', async () => {
-  const script = /<script type="module">\n([\s\S]*?)<\/script>/.exec(text('charging-starter.html').split('</main>')[1])[1];
+test('demos/charging-starter.html: every offered step stays below the ideal-solution caution and passes the charging checks', async () => {
+  const page = text('charging-starter.html'), script = /<script type="module">\n([\s\S]*?)<\/script>/.exec(page.split('</main>')[1])[1];
   const head = script.slice(0, script.indexOf('// The page:')).replaceAll("'../src/", `'${pathToFileURL(join(root, 'src')).href}/`);
   assert.ok(head.length > 1000 && !/document\./.test(head), 'the page-free part of its script');
-  const { device, rest, stepTo, tau, debye, bulk, gouyChapman, RT } = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { device, rest, stepTo, tau, debye, bulk, gouyChapman, RT };`).toString('base64')}`);
-  const F = 96485.33212;
+  const { device, rest, stepTo, tau, debye, bulk, gouyChapman } = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { device, rest, stepTo, tau, debye, bulk, gouyChapman };`).toString('base64')}`);
   // The page's clock: 0.01 τ to 1000 τ, 25 points a decade, each advance as the page's (its options
   // read from the script, the budget aside). Returns the charge's fraction of its final value at each.
   const opts = /device\.advance\(\{ from: state, to: step\.t0 \+ times\[k\], V: \{ left: step\.V \}, budgetMs: 12, (.*) \}\);/.exec(script)[1];
@@ -304,26 +303,22 @@ test('demos/charging-starter.html: its checks hold, as the page says', async () 
   const fitted = (when(3) - when(1)) / Math.log(left(1) / left(3));
   assert.ok(Math.abs(fitted - 1) < 2e-3, `τ fitted ${fitted} of λL/D̄`);
   // "Every step settles on the steady state, whose charge is Gouy–Chapman's to 0.04%"
-  for (const psi of [0.005, 0.1, 0.2]) assert.ok(Math.abs(stepTo(psi).Q / gouyChapman(psi) - 1) < 5e-4, `ψ ${psi}`);
+  const options = page.match(/<select id="psi">(.*?)<\/select>/)[1];
+  const voltages = [...options.matchAll(/<option value="([\d.]+)"/g)].map((m) => Number(m[1]));
+  assert.deepEqual(voltages, [0.005, 0.05, 0.1]);
+  for (const psi of voltages) {
+    const step = stepTo(psi), steady = device.solve({ from: rest, V: { left: step.V } });
+    assert.ok(steady.ok, steady.reason);
+    assert.ok(Math.abs(step.Q / gouyChapman(psi) - 1) < 5e-4, `ψ ${psi}`);
+    assert.ok(steady.c['Cl-'][0] < 5e3 && !steady.warnings.some((w) => w.code === 'statistics.concentrated'), `ψ ${psi}`);
+  }
   assert.ok(Math.abs(small.pts.at(-1)[1] - 1) < 1e-4, 'settled by 1000 τ');
   // "φ halfway across is still 0.49 ψ at 0.01 τ"
   const mid = early.x.findIndex((x) => x >= 15 * debye);
   assert.equal(((early.phi[mid] - bulk) / 0.005).toFixed(2), '0.49');
-  // "63% of the charge comes at 2.6 τ for 0.1 V and 32 τ for 0.2 V"; "cosh(Fψ/2RT), 25-fold at 0.2 V"
+  // "63% of the charge comes at 2.6 τ for 0.1 V."
   const t1 = reach(play(0.1).pts, 1 - Math.exp(-1));
   assert.equal(t1.toFixed(1), '2.6', `0.1 V: 63% at ${t1} τ`);
-  let salt;
-  const big = play(0.2, 1000, (sol, t) => {
-    if (salt === undefined && t >= 10 * (1 - 1e-9)) {
-      const k = sol.x.findIndex((x) => x >= 5 * debye);
-      salt = (sol.c['Na+'][k] + sol.c['Cl-'][k]) / 200;
-    }
-  });
-  const t2 = reach(big.pts, 1 - Math.exp(-1));
-  assert.equal(t2.toFixed(0), '32', `0.2 V: 63% at ${t2} τ`);
-  assert.equal(Math.cosh((F * 0.2) / (2 * RT)).toFixed(0), '25');
-  // "at 0.2 V the salt five Debye lengths out is down to 43% of the bulk's at 10 τ"
-  assert.equal(salt.toFixed(2), '0.43');
 });
 
 test('demos/insertion.html: the cycle against the regular solution, its diffusivity and the lithium counted, as the page says', async () => {

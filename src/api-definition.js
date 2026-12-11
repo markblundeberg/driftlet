@@ -72,7 +72,8 @@
 // its path ('contacts/right': undefined).
 // A regrid's top-level options replace the definition's grid and every region's own; regions: {
 // name: options } replaces those regions' own.
-import { FARADAY, GAS_CONSTANT, EPS0 } from './constants.js';
+import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
+import { semiconductor } from './data.js';
 import { nearest } from './options.js';
 import { bathExcesses, electrodeDisagrees } from './definition.js';
 import { referenceAt } from './aqueous-data.js';
@@ -155,6 +156,36 @@ function profileWarnings(def) {
       message: `${t.path}: its table runs over x = ${t.v.x[0]} to ${t.v.x.at(-1)} m, ${(100 * share).toPrecision(2)}% of region '${reg.name}' (x = ${a} to ${b} m): a profile is in device x, held at its end values beyond them, so the rest of the region takes ${t.v.x[0] >= b ? 'its first value' : 'its last value'}. If it was written in the region's own x, shift it by the region's start: x: table.x.map((x) => x + ${a})`,
     });
   }
+  return out;
+}
+
+// The maximum of piecewise-linear doping is at a region edge or a knot within it.
+export function siliconMobilityWarnings(def) {
+  const out = [];
+  if (!(def.T >= 150 && def.T <= 500)) return out;
+  let start = 0, reference;
+  def.regions.forEach((reg, r) => {
+    const a = start, b = (start += reg.length), mat = def.materials[reg.material];
+    if (mat?.data?.semiconductor !== 'Si') return;
+    const { donors, acceptors, fixedCharge } = reg;
+    const givenDopants = donors !== undefined || acceptors !== undefined;
+    const dopingAt = (x) => givenDopants
+      ? valueAt(donors, x) + valueAt(acceptors, x)
+      : Math.abs(valueAt(fixedCharge, x)) / FARADAY;
+    let peak = Math.max(dopingAt(a), dopingAt(b));
+    for (const p of [donors, acceptors, fixedCharge]) {
+      if (isTable(p)) for (const x of p.x) if (a < x && x < b) peak = Math.max(peak, dopingAt(x));
+    }
+    if (peak < 1e23 / AVOGADRO) return;
+    reference ??= semiconductor('Si', { T: def.T }).materials.Si.species;
+    const carriers = ['e-', 'h+'].filter((s) => (reg.grade?.species?.[s]?.D ?? mat.species?.[s]?.D) === reference[s].D);
+    if (!carriers.length) return;
+    const where = `regions[${r}]`, amount = (peak * (AVOGADRO * 1e-6)).toPrecision(3);
+    out.push({
+      code: 'transport.doping-mobility', where,
+      message: `region '${reg.name}': ${givenDopants ? 'ionized dopants reach' : 'fixed charge corresponds to'} ${amount} cm⁻³, but Si still uses its lightly doped mobility (${carriers.join(' and ')}). Ionized impurities can lower mobility and change current: give doping-specific D in ${where}.grade.species (m²/s)`,
+    });
+  });
   return out;
 }
 

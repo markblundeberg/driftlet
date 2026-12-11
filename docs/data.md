@@ -169,8 +169,14 @@ it with `trap(semiconductor('Si', { T }), …)` the same way. The trap takes its
 
 - Sources: silicon's $`N_c`$, $`N_v`$ and $`E_g`$ are one set, Green's Table I at 300 K (M. A. Green,
   J. Appl. Phys. 67, 2944, 1990). Everything else is from Sze, *Physics of Semiconductor Devices*,
-  2nd ed. (1981), appendix "Properties of Ge, Si and GaAs at 300 K".
+  2nd ed. (1981), appendix "Properties of Ge, Si and GaAs at 300 K", via 1.x (not opened).
   The mobilities are for lightly doped material.
+- **Doped silicon.** `transport.doping-mobility` appears when a region from `semiconductor('Si')`
+  reaches 10¹⁷ cm⁻³ of ionized dopants and still uses a tabulated diffusivity. The check sums
+  donors and acceptors because both scatter carriers. When the region specifies `fixedCharge`,
+  the check uses its magnitude divided by $`F`$ as an estimate. Supply a doping-specific $`D = \mu RT/F`$
+  in m²/s for each carrier with [`grade.species`](device.md#graded-regions). A uniform layer
+  can use a number and a graded layer can use a profile.
 - The electron affinity $`\chi`$ (an energy, in eV) is for vacuum-level estimates with
   `vacuumDipole` (anchor `'e-'`, `offset: chi`, the same number in volts; see the
   [alignment guide](alignment.md)). It isn't used otherwise, since an alignment is never implied.

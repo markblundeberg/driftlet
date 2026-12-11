@@ -75,7 +75,9 @@
 // 'advance.waveform-dropped' (a state whose call drove a terminal by a waveform that goes on past where it
 // stopped, continued by a call that doesn't name that terminal: held at the wave's value there),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
-// covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored
+// covering under half its region: a profile is in device x), 'transport.doping-mobility' (lightly doped
+// Si mobility at 10¹⁷ cm⁻³ of dopants or more), 'units.D' (a definition's D over 1 m²/s),
+// 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
 // warnings"); none where nothing is past its threshold.
 // Controls: { V: { terminal: volts }, I: { terminal: A/m² into the device }, R: { terminal: Ω·m² } };
@@ -133,7 +135,8 @@ import { solutionParts as solutionParts2 } from './readout.js';
 import { carry as carry2, stateModel, familyHas } from './carry.js';
 import { named } from './names.js';
 import { nearest, RENAMES } from './options.js';
-import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
+import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain, siliconMobilityWarnings } from './api-definition.js';
+import { extremeDiffusivityWarnings } from './unit-warnings.js';
 import { c0OffNeutral } from './definition.js';
 import { probeReader } from './probes.js';
 
@@ -474,7 +477,7 @@ function retiredReads(r) {
 function envelope(kind, raw, meta, extra = {}) {
   const r = { kind, ok: !!raw.ok };
   if (!raw.ok) r.reason = respell(raw.reason ?? `${kind}: refused`, meta);
-  // (the definition's own, on every result of its device: a profile that misses its region)
+  // The definition's own cautions go on every result.
   r.warnings = [...(meta?.warnings ?? []).map((w) => ({ ...w })), ...(raw.warnings ?? []).map((w) => ({ ...w, message: respell(w.message, meta) }))];
   r.diagnostics = raw.diagnostics ?? {};
   Object.assign(r, extra);
@@ -722,8 +725,10 @@ export class CompiledDevice {
       throw error;
     }
     this.#def = meta.merged;
-    // (the definition's warnings src finds, μ° at another temperature, on every result beside the facade's)
-    if (this.#model.warnings?.length) meta.warnings = [...meta.warnings, ...this.#model.warnings.map((w) => ({ ...w, message: respell(w.message, meta), where: respell(w.where, meta) }))];
+    meta.warnings = [
+      ...meta.warnings, ...siliconMobilityWarnings(this.#def), ...extremeDiffusivityWarnings(this.#def),
+      ...(this.#model.warnings ?? []).map((w) => ({ ...w, message: respell(w.message, meta), where: respell(w.where, meta) })),
+    ];
     this.#meta = meta;
     this.#lineage = lineage;
     lineages.set(this.#model, lineage);

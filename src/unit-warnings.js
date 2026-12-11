@@ -12,7 +12,8 @@
 // definition is refused (a malformed definition is compile's to refuse; what isn't where it's looked
 // for is passed over); a second argument is, a KitError (it takes no options). SI is K, m, mol/m³, J/mol, m²/s, F/m², C/m³, mol/(m²·s). The thresholds are 1.x's: T < 60 K
 // or > 5000 K; a concentration (cRef, c0, a bath's, donors, acceptors, SRH's n₁) over 1e6 mol/m³
-// (1000 M: a per-cm³ number typed in); D > 1 m²/s, an ion's (charged, not e⁻ or h⁺) > 1e-7; μ° ≠ 0
+// (1000 M: a per-cm³ number typed in); D > 1 m²/s (including a region's grade), an ion's material D
+// (charged, not e⁻ or h⁺) > 1e-7; μ° ≠ 0
 // under 2000 J/mol (eV or kJ/mol typed in) or over 1e7; ε_r in (0, 1); a conductivity over 1e9 S/m;
 // a length of 1 m or more (1.x's was over 1 m: 1 typed for 1 µm went by) or under 1e-10 m; a fixed
 // charge over 1e10 C/m³; a capacitance over 10 F/m², a membrane's (with species crossing it by G or P,
@@ -31,6 +32,36 @@ const isTable = (v) => isObj(v) && Array.isArray(v.values);
 const largest = (v) => (isTable(v) ? v.values.reduce((m, y) => (isNum(y) ? Math.max(m, Math.abs(y)) : m), -Infinity) : isNum(v) ? Math.abs(v) : NaN);
 const key = (k) => (/^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`);
 
+function extremeDiffusivity(where, D) {
+  return {
+    code: 'units.D', where,
+    message: `${where}: ${fmt(D)} m²/s is beyond any real diffusivity; D is m²/s (units.cm2PerS)`,
+  };
+}
+
+function gradeDiffusivityWarnings(regions) {
+  const out = [];
+  regions.forEach((reg, r) => {
+    for (const [s, sp] of Object.entries(reg?.grade?.species ?? {})) {
+      const D = largest(sp?.D);
+      if (D > 1) out.push(extremeDiffusivity(`regions[${r}].grade.species${key(s)}.D`, D));
+    }
+  });
+  return out;
+}
+
+// The broad heuristics can flag deliberate choices, such as small μ° in a chosen gauge.
+// Only extreme diffusivities from the merged definition go on every result.
+export function extremeDiffusivityWarnings(def) {
+  const out = [];
+  for (const [m, mat] of Object.entries(def.materials)) {
+    for (const [s, sp] of Object.entries(mat?.species ?? {})) {
+      if (isNum(sp?.D) && sp.D > 1) out.push(extremeDiffusivity(`materials${key(m)}.species${key(s)}.D`, sp.D));
+    }
+  }
+  return out.concat(gradeDiffusivityWarnings(def.regions));
+}
+
 /**
  * Numbers in a definition that look like unit slips: each { code: 'units.<quantity>', message, where }.
  * @overload
@@ -41,8 +72,8 @@ const key = (k) => (/^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(
 export function unitWarnings(def) {
   // (it takes no options: a second argument was dropped silently)
   if (arguments.length > 1) throw new KitError('unitWarnings(def) takes the definition alone (a device\'s is dev.definition)');
+  if (!isObj(def)) return [];
   const out = [];
-  if (!isObj(def)) return out;
   const warn = (code, where, msg) => out.push({ code: `units.${code}`, message: `${where}: ${msg}`, where });
   if (isNum(def.T) && def.T < 60) warn('T', 'T', `${def.T} K is very cold; T is in kelvin (if that's °C, add 273.15)`);
   if (isNum(def.T) && def.T > 5000) warn('T', 'T', `${def.T} K is hotter than any device; T is in kelvin`);
@@ -66,8 +97,8 @@ export function unitWarnings(def) {
         if (!isObj(sp)) continue;
         const sp_ = `${path}.species${key(sname)}`, z = charges.get(sname);
         const ion = z !== undefined && z !== 0 && sname !== 'e-' && sname !== 'h+';
-        if (sp.D > 1) warn('D', `${sp_}.D`, `${fmt(sp.D)} m²/s is beyond any real diffusivity; D is m²/s (units.cm2PerS)`);
-        else if (ion && sp.D > 1e-7) warn('D', `${sp_}.D`, `${fmt(sp.D)} m²/s is fast for an ion (H⁺ in water is 9.3e-9 m²/s); D is m²/s, so cm²/s needs units.cm2PerS`);
+        if (isNum(sp.D) && sp.D > 1) out.push(extremeDiffusivity(`${sp_}.D`, sp.D));
+        else if (ion && isNum(sp.D) && sp.D > 1e-7) warn('D', `${sp_}.D`, `${fmt(sp.D)} m²/s is fast for an ion (H⁺ in water is 9.3e-9 m²/s); D is m²/s, so cm²/s needs units.cm2PerS`);
         if (isNum(sp.mu0) && sp.mu0 !== 0 && Math.abs(sp.mu0) < 2000) warn('mu0', `${sp_}.mu0`, `${sp.mu0} J/mol is small for a standard potential; mu0 is J/mol (kJ/mol × 1000, units.eV for per-particle energies, × F for volts)`);
         if (Math.abs(sp.mu0) > 1e7) warn('mu0', `${sp_}.mu0`, `${fmt(sp.mu0)} J/mol is over 100 eV per particle; mu0 is J/mol`);
         if (sp.cRef !== undefined) conc(`${sp_}.cRef`, sp.cRef);
@@ -142,5 +173,5 @@ export function unitWarnings(def) {
   for (const [name, l] of Object.entries(isObj(def.light) ? def.light : {})) {
     if (isObj(l) && l.flux > 10) warn('flux', `light${key(name)}.flux`, `${fmt(l.flux)} mol/(m²·s) of photons is about ${fmt(l.flux / solarPhotonFlux(0))} suns by AM1.5G photon count; flux is mol/(m²·s) (photons per cm²·s × 1e4 / ${AVOGADRO.toPrecision(4)})`);
   }
-  return out;
+  return out.concat(gradeDiffusivityWarnings(regions));
 }
