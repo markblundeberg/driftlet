@@ -76,7 +76,9 @@
 // 'advance.waveform-dropped' (a state whose call drove a terminal by a waveform that goes on past where it
 // stopped, continued by a call that doesn't name that terminal: held at the wave's value there),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
-// covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored
+// covering under half its region: a profile is in device x), 'transport.doping-mobility' (lightly doped
+// Si mobility at 10¹⁷ cm⁻³ of dopants or more), 'units.D' (a definition's D over 1 m²/s),
+// 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
 // warnings"); none where nothing is past its threshold.
 // Controls: { V: { terminal: volts }, I: { terminal: A/m² into the device }, R: { terminal: Ω·m² } };
@@ -134,7 +136,8 @@ import { solutionParts as solutionParts2 } from './readout.js';
 import { carry as carry2, stateModel, familyHas } from './carry.js';
 import { named } from './names.js';
 import { nearest, RENAMES } from './options.js';
-import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
+import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain, siliconMobilityWarnings } from './api-definition.js';
+import { extremeDiffusivityWarnings } from './unit-warnings.js';
 import { c0OffNeutral } from './definition.js';
 import { probeReader } from './probes.js';
 
@@ -475,7 +478,7 @@ function retiredReads(r) {
 function envelope(kind, raw, meta, extra = {}) {
   const r = { kind, ok: !!raw.ok };
   if (!raw.ok) r.reason = respell(raw.reason ?? `${kind}: refused`, meta);
-  // (the definition's own, on every result of its device: a profile that misses its region)
+  // The definition's own cautions go on every result.
   r.warnings = [...(meta?.warnings ?? []).map((w) => ({ ...w })), ...(raw.warnings ?? []).map((w) => ({ ...w, message: respell(w.message, meta) }))];
   r.diagnostics = raw.diagnostics ?? {};
   Object.assign(r, extra);
@@ -723,8 +726,10 @@ export class CompiledDevice {
       throw error;
     }
     this.#def = meta.merged;
-    // (the definition's warnings src finds, μ° at another temperature, on every result beside the facade's)
-    if (this.#model.warnings?.length) meta.warnings = [...meta.warnings, ...this.#model.warnings.map((w) => ({ ...w, message: respell(w.message, meta), where: respell(w.where, meta) }))];
+    meta.warnings = [
+      ...meta.warnings, ...siliconMobilityWarnings(this.#def), ...extremeDiffusivityWarnings(this.#def),
+      ...(this.#model.warnings ?? []).map((w) => ({ ...w, message: respell(w.message, meta), where: respell(w.where, meta) })),
+    ];
     this.#meta = meta;
     this.#lineage = lineage;
     lineages.set(this.#model, lineage);
@@ -787,6 +792,7 @@ export class CompiledDevice {
    */
   solve(opts = {}) {
     checkOptions('solve', opts, ['from', 'V', 'I', 'R', 'light', 'newtonOnly', 'budgetMs', 'numerics'], this.#model.spec);
+    need(arguments.length <= 1, 'solve takes one options object, with every option in it: dev.solve({ from: r, V: { right: 0.4 } }) (a second argument would be ignored)');
     const budget = budgetOf('solve', opts);
     need(opts.newtonOnly === undefined || typeof opts.newtonOnly === 'boolean', 'solve: newtonOnly is true or false');
     const from = this.#from(opts, 'solve'), { ctl } = controlsOf('solve', opts, this.terminals, { dead: this.#dead, lone: this.#lone }), numerics = { ...numericsOf('solve', opts.numerics), ...budget };
@@ -807,6 +813,7 @@ export class CompiledDevice {
   advance(opts) {
     need(isObj(opts), "advance takes one options object in 2.0: advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)");
     checkOptions('advance', opts, ['from', 'by', 'to', 'V', 'I', 'R', 'light', 'record', 'until', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'numerics', 'promise'], this.#model.spec);
+    need(arguments.length <= 1, 'advance takes one options object, with every option in it: dev.advance({ from: r, by: 1e-3, V: { right: 0.4 } }) (a second argument would be ignored)');
     need(opts.until === undefined, "advance: until (stop at an event, a cut-off) is planned, not built yet: advance to a time and read the trace");
     const budget = budgetOf('advance', opts);
     const from = this.#from(opts, 'advance');
@@ -903,6 +910,7 @@ export class CompiledDevice {
    */
   impedance(opts) {
     checkOptions('impedance', opts, ['from', 'terminal', 'f', 'omega', 'rates', 'profiles', 'numerics'], this.#model.spec);
+    need(arguments.length <= 1, 'impedance takes one options object, with every option in it: dev.impedance({ from: r, terminal, f: [1, 1e3] }) (a second argument would be ignored)');
     need(opts !== undefined, "impedance takes one options object in 2.0: impedance({ from, f: [...] }) about a steady state (from: dev.solve(…); 2.0 doesn't solve one for you)");
     const from = this.#from(opts, 'impedance');
     this.#steady(from, 'impedance');
@@ -936,6 +944,7 @@ export class CompiledDevice {
    */
   stability(opts) {
     checkOptions('stability', opts, ['from', 'modes', 'shifts', 'contour', 'numerics'], this.#model.spec);
+    need(arguments.length <= 1, 'stability takes one options object, with every option in it: dev.stability({ from: r, modes: 3 }) (a second argument would be ignored)');
     need(opts !== undefined, 'stability takes one options object: stability({ from }) of a steady state (from: dev.solve(…))');
     const from = this.#from(opts, 'stability');
     this.#steady(from, 'stability');
@@ -973,6 +982,7 @@ export class CompiledDevice {
    */
   branch(opts) {
     checkOptions('branch', opts, ['from', 'terminal', 'to', 'stability', 'budgetMs', 'numerics'], this.#model.spec);
+    need(arguments.length <= 1, 'branch takes one options object, with every option in it: dev.branch({ from: r, terminal, to: 2 }) (a second argument would be ignored)');
     need(opts !== undefined, 'branch takes one options object: branch({ from, terminal, to }) from a steady state (from: dev.solve(…))');
     const budget = budgetOf('branch', opts);
     const from = this.#from(opts, 'branch');

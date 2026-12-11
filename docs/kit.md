@@ -159,9 +159,11 @@ strength). A conductor is given once.
 nonnegative gap in eV, in mol/(m²·s). Use 0 for the full spectrum. A beam also needs an absorption
 coefficient and a uniform generation rate needs the absorbed fraction and layer thickness.
 
-`siliconSunlight({ material = 'Si', suns = 1 } = {})` returns three named beams for a definition's
-[`light`](device.md#light). `suns` scales the fluxes at fixed spectral shape. Zero keeps the beam
-names with zero flux so a slider can edit the same paths.
+`siliconSunlight({ material = 'Si', suns = 1 } = {})` returns five named beams for a definition's
+[`light`](device.md#light), fitted to cumulative absorption in 300 K crystalline silicon from 10 nm
+to 1 mm. `suns` scales the fluxes at fixed spectral shape. Zero keeps the beam names with zero
+flux so a slider can edit the same paths. `SILICON_SUNLIGHT_POWER` gives the full-spectrum
+irradiance (`incident`) and irradiance by beam name (`bands`), in W/m² at one sun.
 
 ```js
 import { FARADAY } from 'driftlet';
@@ -169,7 +171,7 @@ import { siliconSunlight, solarPhotonFlux } from 'driftlet/kit';
 
 const light = siliconSunlight(); // use as def.light, or spread into it with other sources
 console.log((FARADAY * solarPhotonFlux(1.12) / 10).toFixed(2)); // => 43.81 (mA/cm² if all are collected)
-console.log(Object.keys(light).join(', ')); // => sun1, sun2, sun3
+console.log(Object.keys(light).join(', ')); // => sun1, sun2, sun3, sun4, sun5
 ```
 
 ### Traps
@@ -587,7 +589,8 @@ a reference ion says where its SHE level sits against the terminal voltage: 1.37
   `[{ code, message, where }]`, `where` the number's path in the definition as written: a D beyond
   1 m²/s (cm²/s?), a nonzero $`\mu^\circ`$ under 2000 J/mol (eV or kJ/mol?), a capacitance over
   10 F/m² (µF/cm²?), a concentration over 1000 M, lengths over a metre or under an atom, a T
-  under 60 K (°C?), a light's flux over 10 mol/(m²·s), and so on;
+  under 60 K (°C?), a light's flux over 10 mol/(m²·s), and so on. A diffusivity above 1 m²/s
+  also appears in every result's `warnings`, with its path in `dev.definition` after merging the library;
 - double layers the grid won't resolve: end cells coarser than the Debye length (a result's
   `warnings` check this again against the solved concentrations);
 - an outside (a bath, a contact's levels) out of equilibrium with a bulk reaction that runs at the
@@ -702,8 +705,9 @@ const report = check(dev.solve());
 console.log(report.ok); // => false
 console.log(report.text); // => ok   result, ok   balance, ok   power, FAIL grid, ok   order
 // ok   result: a steady state, the solve's
-// ?    warnings: 1: region 'emitter': e- reaches 0.350 of its cRef (the band's effective density of
-//      states) … give the material Fermi–Dirac statistics for its e-, or ask whether this state is physical
+// ?    warnings: 2: region 'emitter': ionized dopants reach 1.00e+19 cm⁻³, but Si still uses its lightly doped
+//      mobility (e- and h+) … · region 'emitter': e- reaches 0.350 of its cRef … give the material
+//      Fermi–Dirac statistics for its e-, or ask whether this state is physical
 // ok   balance: 2 ledgers sum to zero (to 1e-16): each species' sources and sinks, mol/(m²·s), + in or made
 //        e-: light 'sun': +2.99e-3 (289 A/m²); left contact: -1.94e-3 (-188 A/m²); right contact: -6.18e-4 (-59.7 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²)
 //        h+: light 'sun': +2.99e-3 (289 A/m²); right contact: -2.48e-3 (-239 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²); left contact: -8.23e-5 (-7.94 A/m²)
@@ -924,13 +928,18 @@ Node first. A whole sweep, edited as a light slider moves, ends
 [llms.txt's solar template](../llms.txt). `live(def, { worker: true })` does all of this for one
 solve a move.
 
-Loaded from a CDN, the Worker is a `blob:` module of the page's own (in a sandboxed frame's opaque
-origin, a `data:` one) that imports driftlet with a dynamic `import()`. The browser fetches that as
-a script, under the page's `script-src`, which a page allowed to load driftlet from the CDN already
-permits; a static import would be fetched as a worker, under `worker-src`, which an AI chat's canvas
-limits to `blob:`. `npm run smoke` holds this in Chrome under that policy. Where a policy refuses
-the Worker or the import anyway, every call rejects with a `CallError` that names it, and
-`compile(def)` on the page's own thread is the way on.
+Loaded from a CDN, the Worker is a classic `blob:` script of the page's own that imports driftlet
+with a dynamic `import()`. The browser fetches that as a script, under the page's `script-src`, which
+a page allowed to load driftlet from the CDN already permits; a static import would be fetched as a
+worker, under `worker-src`, which an AI chat's canvas limits to `blob:`. `dist/worker-thread.js`
+loads its one shared chunk the same way, since Firefox fetches a dynamically imported module's own
+static imports as a worker; so in a canvas, pin `dist/` (`src/`'s modules import each other
+statically, which Firefox refuses there). A classic `blob:` Worker also starts in a sandboxed
+frame's opaque origin. This was checked under a canvas's policy, sandboxed and not, in Chrome,
+Firefox and WebKitGTK; `npm run smoke` holds it in Chrome. Where a policy refuses the Worker or the
+import anyway, every call rejects with a `CallError` that names it, and `compile(def)` on the page's
+own thread is the way on: `try { dev = await compileInWorker(def); } catch { dev = compile(def); }`
+keeps a page working, the same code running on either.
 
 ## Particles
 

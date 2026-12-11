@@ -121,6 +121,14 @@
     wastes its charge. The status line counts it (as the copper that's gone without passing through the
     load), and the slower the discharge, the bigger its share: at the lightest load here, over ten days, the
     bridged cell loses about a fifth of its charge this way and the potted one about a twentieth.</p>
+  <h2>What the model leaves out</h2>
+  <p>At these concentrations, divalent metal ions and sulfate associate into ion pairs, reducing
+    the number of ions that carry current. The model gives each ion its infinite-dilution
+    diffusivity. Near 0.1 M, that makes CuSO₄ and ZnSO₄ conduct about three times as well as measured,
+    so the solution's share of the ohmic drop comes out too small. The two divalent metal ions
+    have similar activity corrections at equal sulfate concentrations, so their corrections
+    largely cancel in the open-circuit voltage. See the
+    <a href="https://github.com/markblundeberg/driftlet/blob/master/docs/experiments.md#the-conductivity-of-copper-sulfate">conductivity comparison</a>.</p>
 </main>
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
@@ -351,7 +359,7 @@ function draw(sol, flat) {
       { half: copper, standard: true, label: 'V°_{e⁻}(Cu²⁺/Cu)' },
     ],
     range: [-1, 0.5],
-    ylabel: 'electron voltage (V vs SHE)',
+    ylabel: 'electron voltage (V; SHE dotted)',
   });
   profiles(document.getElementById('conc'), sol, {
     species: ['K+', 'Cl-', 'Zn2+', 'Cu2+', 'SO42-'],

@@ -235,3 +235,10 @@ test('passed across calls: a BDF2 call from a stepped state books the plate\'s c
   const dq = c.terminals.left.charge - a.terminals.left.charge;
   assert.ok(Math.abs(c.trace.total.left - dq) <= 1e-10 * Math.abs(dq), `passed ${c.trace.total.left} against the plate's ${dq} C/m²`);
 });
+
+test("a verb's second argument is refused, not ignored: solve({ from }, { V }) would return the old drive's state as ok", () => {
+  const dev = diode(), eq = dev.solve();
+  for (const [verb, args] of [['solve', [{ from: eq }, { V: { right: 0.4 } }]], ['advance', [{ from: eq, by: 1e-9 }, { V: { right: 0.4 } }]], ['impedance', [{ from: eq, terminal: 'right', f: [1] }, {}]], ['stability', [{ from: eq }, {}]], ['branch', [{ from: eq, terminal: 'right', to: 0.1 }, {}]]]) {
+    assert.throws(() => dev[verb](...args), (e) => e.name === 'CallError' && new RegExp(`^${verb} takes one options object, with every option in it: .*a second argument would be ignored`).test(e.message), verb);
+  }
+});

@@ -225,6 +225,10 @@ export function usage({ driftlet, kit, plot }) {
   num(kit.solarPhotonFlux(1.12), 'solarPhotonFlux(1.12)');
   const light = kit.siliconSunlight();
   for (const beam of Object.values(light)) keys(beam, { material: 1, flux: 1, alpha: 1 }, 'siliconSunlight() beam');
+  const power = kit.SILICON_SUNLIGHT_POWER;
+  keys(power, { incident: 1, bands: 1 }, 'SILICON_SUNLIGHT_POWER');
+  num(power.incident, 'SILICON_SUNLIGHT_POWER.incident');
+  for (const name of Object.keys(light)) num(power.bands[name], `SILICON_SUNLIGHT_POWER.bands.${name}`);
 
   // --- a silicon p-n diode: solve, impedance, stability, branch, advance, regrid, carry, edit
   const si = semiconductor('Si', { T: 300 });

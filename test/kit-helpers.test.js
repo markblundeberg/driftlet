@@ -156,6 +156,7 @@ test('unitWarnings: numbers that look like unit slips, as 2.0 warnings { code, m
   assert.deepEqual(slips.map((w) => [w.code, w.where]), [['units.D', 'library[0].materials.Si.species["e-"].D'], ['units.mu0', 'library[0].materials.Si.species["e-"].mu0']]);
   assert.match(slips[0].message, /^library\[0\]\.materials\.Si\.species\["e-"\]\.D: .*cm2PerS/);
   assert.match(slips[1].message, /4\.05 J\/mol is small/);
+  assert.deepEqual(unitWarnings({ ...pn(silicon({ D: 36, mu0: 4.05 })), T: 25 }).map((w) => w.code), ['units.T', 'units.D', 'units.mu0']);
   // the same quantities written at the top, and 2.0's doping in mol/m³: 1e17 typed for cm⁻³
   const more = unitWarnings({
     T: 25,

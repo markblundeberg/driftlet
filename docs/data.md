@@ -169,8 +169,14 @@ it with `trap(semiconductor('Si', { T }), …)` the same way. The trap takes its
 
 - Sources: silicon's $`N_c`$, $`N_v`$ and $`E_g`$ are one set, Green's Table I at 300 K (M. A. Green,
   J. Appl. Phys. 67, 2944, 1990). Everything else is from Sze, *Physics of Semiconductor Devices*,
-  2nd ed. (1981), appendix "Properties of Ge, Si and GaAs at 300 K".
+  2nd ed. (1981), appendix "Properties of Ge, Si and GaAs at 300 K", via 1.x (not opened).
   The mobilities are for lightly doped material.
+- **Doped silicon.** `transport.doping-mobility` appears when a region from `semiconductor('Si')`
+  reaches 10¹⁷ cm⁻³ of ionized dopants and still uses a tabulated diffusivity. The check sums
+  donors and acceptors because both scatter carriers. When the region specifies `fixedCharge`,
+  the check uses its magnitude divided by $`F`$ as an estimate. Supply a doping-specific $`D = \mu RT/F`$
+  in m²/s for each carrier with [`grade.species`](device.md#graded-regions). A uniform layer
+  can use a number and a graded layer can use a profile.
 - The electron affinity $`\chi`$ (an energy, in eV) is for vacuum-level estimates with
   `vacuumDipole` (anchor `'e-'`, `offset: chi`, the same number in volts; see the
   [alignment guide](alignment.md)). It isn't used otherwise, since an alignment is never implied.
@@ -330,19 +336,23 @@ covers 280–4000 nm and integrates to 1000.37 W/m². A reduced cumulative table
 7.150 × 10⁻³ mol/(m²·s) at `Eg = 0` and 4.541 × 10⁻³ at 1.12 eV. With one collected pair
 per above-gap photon that is 43.81 mA/cm² for silicon before optical and collection losses.
 
-`siliconSunlight({ material: 'Si', suns: 1 })` takes those above-gap photons in three wavelength
+`siliconSunlight({ material: 'Si', suns: 1 })` takes those above-gap photons in five wavelength
 bands. Each band's effective absorption coefficient is fitted to the single-pass absorption
 in intrinsic crystalline silicon at 300 K using $`\alpha = 4\pi k/\lambda`$.
 The optical constants come from [Green (2008)](https://doi.org/10.1016/j.solmat.2008.06.009)
 via the public [Green-2008.yml table](https://github.com/polyanskiy/refractiveindex.info-database/blob/main/database/data/main/Si/nk/Green-2008.yml).
-The three beams reproduce the full-spectrum absorbed flux within 1% at 1, 10, 100 and
-300 µm, and within 3% at any thickness between (worst near 2 µm); the depth profile within a
-slab is approximate in the same measure. The beams enter the silicon
-from the left without reflection or light trapping. Each absorbed photon makes one pair.
+The fit holds the cumulative photon absorption from the surface to each depth within 2% of
+the full-spectrum integral from 10 nm to 1 mm. The local generation rate is the slope of that
+cumulative curve and has its own error. The beams enter the silicon from the left without reflection
+or light trapping. Each absorbed photon makes one pair. The
+[fit script](../tools/fit-silicon-sunlight.py) rebuilds the table and validation data from the two sources.
 
-The [solar demo](../demos/solar.html) integrates the same ASTM irradiance over each of the three
-bands. It divides each integral by the band's photon flux to estimate the energy per photon
-absorbed in that band. This uses the incident band's mean photon energy for the absorbed photons.
+`SILICON_SUNLIGHT_POWER` gives the full ASTM irradiance (1000.37 W/m²) and its integral over
+each of the five bands. The [solar demo](../demos/solar.html) divides each band's irradiance by
+its photon flux to estimate the energy of its absorbed photons. This uses the mean energy of all
+incident photons in that band. In the demo's 60.5 µm cell, the absorbed and unabsorbed above-gap
+powers each agree with the full-spectrum integral within 5 W/m² at one sun. The accuracy of
+this estimate depends on thickness.
 
 ## Metals, 20 °C
 

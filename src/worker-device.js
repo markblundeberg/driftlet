@@ -19,7 +19,7 @@ class Link {
   constructor(worker) {
     this.#w = typeof worker === 'function' ? worker() : worker ?? startWorker();
     const receive = ({ data }) => {
-      if (data?.id === 0 && data.loaded === false) return this.#failAll(`driftlet/worker: the worker couldn't load driftlet (${data.message}): a page's Content-Security-Policy (script-src) can refuse it, and without a Worker (compile(), or live() without worker: true) driftlet runs on the page's own thread`);
+      if (data?.id === 0 && data.loaded === false) return this.#failAll(`driftlet/worker: the worker couldn't load driftlet (${data.message}): the page's Content-Security-Policy may refuse it, or the URL may not answer; without a Worker (compile(), or live() without worker: true) driftlet runs on the page's own thread`);
       const owed = this.#owed.get(data?.id);
       if (!owed) return;
       this.#owed.delete(data.id);
@@ -64,18 +64,21 @@ class Link {
 }
 
 function startWorker() {
-  const url = new URL('./worker-thread.js', import.meta.url), here = globalThis.origin; // ('null' in a sandboxed frame)
-  if (here !== 'null' && url.origin === here) return new Worker(url, { type: 'module' });
-  // (cross-origin, the library from a CDN: a module of the page's own that imports it. The origins decide,
-  // since Firefox reports a cross-origin Worker only later, by an error event; and in an opaque origin
-  // Chrome starts no module Worker from a blob: URL, but does from a data: one. The import is dynamic:
-  // a static import in a module Worker is fetched as a worker, under the page's worker-src, which an AI
-  // chat's canvas limits to blob:, and a dynamic one as a script, under script-src, which allows the CDN.
-  // Messages that arrive before the import settles are held, then dispatched in order; a refused import
-  // is posted back as { id: 0, loaded: false, message })
+  // (a classic script of the page's own, from a blob: URL, that imports the thread, whatever the origins:
+  // the import is dynamic, since a static one in a module Worker is fetched as a worker, under the page's
+  // worker-src, which an AI chat's canvas limits to blob:, and a dynamic one as a script, under script-src,
+  // which allows the CDN; dist/worker-thread.js loads its chunk dynamically too (Firefox fetches a
+  // dynamically imported module's static imports as a worker), with a top-level await, so messages that
+  // arrive before the import settles are held here, then dispatched in order. A classic blob: Worker also
+  // starts in an opaque origin, where Chrome starts no module one. A refused import is posted back as
+  // { id: 0, loaded: false, message })
+  const url = new URL('./worker-thread.js', import.meta.url);
   const code = `const held = [], hold = (e) => held.push(e.data); addEventListener('message', hold); import(${JSON.stringify(url.href)}).then(() => { removeEventListener('message', hold); for (const data of held) dispatchEvent(new MessageEvent('message', { data })); }, (e) => postMessage({ id: 0, loaded: false, message: String(e?.message ?? e) }));`;
-  if (here === 'null') return new Worker(`data:text/javascript,${encodeURIComponent(code)}`, { type: 'module' });
-  return new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
+  try {
+    return new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+  } catch (e) {
+    throw new CallError(`driftlet/worker: the browser refused to start a Worker (${e?.message ?? e}): without one (compile(), or live() without worker: true) driftlet runs on the page's own thread`);
+  }
 }
 
 const registry = typeof FinalizationRegistry === 'function' ? new FinalizationRegistry(({ link, device }) => link.release(device)) : null;
@@ -117,6 +120,7 @@ export class WorkerDevice {
 
   async #verb(verb, args) {
     if (this.#released) throw new CallError(RELEASED(verb));
+    if (args.length > 1) throw new CallError(`${verb} takes one options object, with every option in it: dev.${verb}({ from: r, … }) (a second argument would be ignored)`);
     if (args.length === 0) return this.#adopt(await this.#link.request(verb, this.#info.device, undefined), null);
     const { arg, from } = verb === 'carry' ? posted('carry', { from: args[0] }) : posted(verb, args[0]);
     const value = await this.#link.request(verb, this.#info.device, verb === 'carry' ? arg.from : arg);
@@ -145,35 +149,35 @@ export class WorkerDevice {
    * @returns {Promise<import('./types.js').SolveResult>}
    */
   /** @param {any} [opts] */
-  solve(opts) { return this.#verb('solve', arguments.length ? [opts] : []); }
+  solve(opts) { return this.#verb('solve', [...arguments]); }
   /**
    * @overload
    * @param {import('./types.js').AdvanceOptions} opts
    * @returns {Promise<import('./types.js').AdvanceResult>}
    */
   /** @param {any} [opts] */
-  advance(opts) { return this.#verb('advance', arguments.length ? [opts] : []); }
+  advance(opts) { return this.#verb('advance', [...arguments]); }
   /**
    * @overload
    * @param {import('./types.js').ImpedanceOptions} opts
    * @returns {Promise<import('./types.js').ImpedanceResult>}
    */
   /** @param {any} [opts] */
-  impedance(opts) { return this.#verb('impedance', arguments.length ? [opts] : []); }
+  impedance(opts) { return this.#verb('impedance', [...arguments]); }
   /**
    * @overload
    * @param {import('./types.js').StabilityOptions} opts
    * @returns {Promise<import('./types.js').StabilityResult>}
    */
   /** @param {any} [opts] */
-  stability(opts) { return this.#verb('stability', arguments.length ? [opts] : []); }
+  stability(opts) { return this.#verb('stability', [...arguments]); }
   /**
    * @overload
    * @param {import('./types.js').BranchOptions} opts
    * @returns {Promise<import('./types.js').BranchResult>}
    */
   /** @param {any} [opts] */
-  branch(opts) { return this.#verb('branch', arguments.length ? [opts] : []); }
+  branch(opts) { return this.#verb('branch', [...arguments]); }
   /**
    * @overload
    * @param {import('./types.js').From} state
@@ -226,7 +230,7 @@ Object.setPrototypeOf(WorkerDevice.prototype, devicePrototype);
  * Compiles a definition in a Web Worker: the device's verbs run there, each a promise of the result
  * compile(def)'s device would return.
  * @param {import('./types.js').Definition} def
- * @param {{ worker?: any }} [opts] worker: a Worker-like object, or a function returning one (default: a module Worker of driftlet's own)
+ * @param {{ worker?: any }} [opts] worker: a Worker-like object, or a function returning one (default: driftlet's own, a classic blob: Worker that imports its worker-thread.js)
  * @returns {Promise<WorkerDevice>}
  */
 export async function compileInWorker(def, opts) {

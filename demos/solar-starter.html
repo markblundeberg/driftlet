@@ -90,7 +90,7 @@ const curve = async (dev) =&gt; {
   return J;
 };
 // The voltage the cell settles at with I (A/m²) driven into its right contact: 0 is open circuit.
-const voltageAt = async (dev, I) =&gt; (await dev.solve({ I: { right: I } })).terminals.right.V;
+const atCurrent = (dev, I) =&gt; dev.solve({ I: { right: I } });
 // One Worker holds the dark cell; each light is an edit of it (new hardware, in the same Worker).
 let darkCell, dark; // (made at the first show(), so a Worker that fails says so on the page)
 
@@ -109,10 +109,10 @@ async function show(G) {
     darkCell ??= await compileInWorker(cell(0));
     dark ??= await curve(darkCell);
     lit = await darkCell.edit({ 'light/sun': cell(G).light.sun });
-    const light = await curve(lit), Jsc = light[0], Voc = await voltageAt(lit, 0);
+    const light = await curve(lit), Jsc = light[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
     const mpp = Math.max(...volts.map((V, k) =&gt; V * light[k])); // mW/cm²
-    const superposed = await voltageAt(darkCell, Jsc * 10); // the dark cell, driven at J_sc: where superposition puts V_oc
-    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²`;
+    const superposed = (await atCurrent(darkCell, Jsc * 10)).terminals.right.V; // the dark cell, driven at J_sc: where superposition puts V_oc
+    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²` + open.warnings.map((w) =&gt; ` · Warning: ${w.message}`).join('');
     document.getElementById('figure').innerHTML = plot(light, Jsc, Voc);
   } catch (e) {
     readout.textContent = `no answer at G = ${G}: ${e.message}`; // a solve that fails says why when read
@@ -178,7 +178,7 @@ const curve = async (dev) => {
   return J;
 };
 // The voltage the cell settles at with I (A/m²) driven into its right contact: 0 is open circuit.
-const voltageAt = async (dev, I) => (await dev.solve({ I: { right: I } })).terminals.right.V;
+const atCurrent = (dev, I) => dev.solve({ I: { right: I } });
 // One Worker holds the dark cell; each light is an edit of it (new hardware, in the same Worker).
 let darkCell, dark; // (made at the first show(), so a Worker that fails says so on the page)
 
@@ -197,10 +197,10 @@ async function show(G) {
     darkCell ??= await compileInWorker(cell(0));
     dark ??= await curve(darkCell);
     lit = await darkCell.edit({ 'light/sun': cell(G).light.sun });
-    const light = await curve(lit), Jsc = light[0], Voc = await voltageAt(lit, 0);
+    const light = await curve(lit), Jsc = light[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
     const mpp = Math.max(...volts.map((V, k) => V * light[k])); // mW/cm²
-    const superposed = await voltageAt(darkCell, Jsc * 10); // the dark cell, driven at J_sc: where superposition puts V_oc
-    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²`;
+    const superposed = (await atCurrent(darkCell, Jsc * 10)).terminals.right.V; // the dark cell, driven at J_sc: where superposition puts V_oc
+    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²` + open.warnings.map((w) => ` · Warning: ${w.message}`).join('');
     document.getElementById('figure').innerHTML = plot(light, Jsc, Voc);
   } catch (e) {
     readout.textContent = `no answer at G = ${G}: ${e.message}`; // a solve that fails says why when read

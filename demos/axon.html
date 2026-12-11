@@ -23,7 +23,7 @@
 <body>
 <main>
 <nav class="site"><a class="brand" href="./"><svg viewBox="0 0 84 74" aria-hidden="true"><path class="mark-rail" d="M4 18 C 34 18, 46 20, 58 34 S 72 54, 80 54" stroke-width="5" stroke-linecap="round"/><path class="mark-rail" d="M4 34 C 34 34, 46 36, 58 50 S 72 70, 80 70" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/><path class="mark-trail" d="M44.9 9.7 L38.9 6.1 M41.0 13.4 L32.8 8.5" stroke-width="1.8" stroke-linecap="round" opacity="0.6"/><circle class="mark-dot" cx="52.2" cy="17.1" r="6.2"/></svg>driftlet</a><a href="./">all demos</a><a href="https://github.com/markblundeberg/driftlet">source on GitHub</a></nav>
-  <h1>An action potential: Hodgkin and Huxley's channels, and the ions they let through</h1>
+  <h1>An action potential: Hodgkin and Huxley's gates, and the ions they let through</h1>
   <figure class="sketch">
     <svg viewBox="0 0 340 214" role="img" aria-label="A squid giant axon lying in a dish of sea water, a stimulating pipette in it; a magnified view of its surface shows a red line crossing the membrane from the sea water into the axoplasm (behind a sheath of Schwann cells, when chosen).">
       <defs><clipPath id="lens"><circle cx="282" cy="66" r="40"/></clipPath></defs>
@@ -415,7 +415,7 @@ function draw() {
       { x: xlim, y: [1000 * E['K+'], 1000 * E['K+']], color: col('K+'), dash: [2, 3], width: 1.2, label: 'E_K' },
       { x: ms, y: stim, color: 'var(--muted)', width: 1, label: 'stimulus' },
       { x: ms, y: rec.V.map((v) => 1000 * v), color: colors[6], width: 2, label: 'V_m' },
-      ...rec.odes.map((o, j) => ({ x: o.t.map((x) => 1000 * (x - SETTLE)), y: o.V.map((v) => 1000 * v), color: 'var(--ink)', width: 1, dash: [3, 3], label: j === 0 ? 'HH equations, from each pulse' : '' })),
+      ...rec.odes.map((o, j) => ({ x: o.t.map((x) => 1000 * (x - SETTLE)), y: o.V.map((v) => 1000 * v), color: 'var(--ink)', width: 1, dash: [3, 3], label: j === 0 ? 'HH gates, GHK currents, no solver: from each pulse' : '' })),
     ],
   });
   chart(document.getElementById('it'), {
