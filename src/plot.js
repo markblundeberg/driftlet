@@ -433,17 +433,19 @@ const plainNumber = (v) => (v === 0 || (Math.abs(v) >= 1e-3 && Math.abs(v) < 1e5
 // An axis: its range in drawn units (log₁₀ of the values on a log axis), its ticks there, and each tick's
 // label. Linear ticks are the level charts' (1, 2 or 5 times a power of ten, with the decimals their step
 // needs), written as powers of ten where they'd run past four decimals or six digits. A log axis spanning
-// two decades or more is ticked at whole decades (written plainly from 0.001 to 10000, else 10ⁿ); a
-// shorter one at 1, 2 and 5 (or every digit) of each decade, written plainly.
+// three whole decades or more is ticked at them (written plainly from 0.001 to 10000, else 10ⁿ); a
+// shorter one at 1, 2 and 5 (or every digit) of each decade, written plainly; one too short for three of
+// those at the linear axis's round values.
 function axis(lo, hi, log, n) {
   if (!log) {
     const { values, step } = ticks(lo, hi, n);
     const big = values.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
     return { values, label: step < 1e-4 || big >= 1e6 ? sci : tickFormat(step) };
   }
-  if (hi - lo >= 2) {
-    const { values } = ticks(Math.ceil(lo - 1e-9), Math.floor(hi + 1e-9), n);
-    const whole = values.filter(Number.isInteger), plainly = whole.every((t) => t >= -3 && t <= 4);
+  // (two more than a linear axis: a decade's tick is narrow, and 14 decades would otherwise step by 5)
+  const whole = hi - lo >= 2 ? ticks(Math.ceil(lo - 1e-9), Math.floor(hi + 1e-9), n + 2).values.filter(Number.isInteger) : [];
+  if (whole.length >= 3) {
+    const plainly = whole.every((t) => t >= -3 && t <= 4);
     return { values: whole, label: (t) => (plainly ? plainNumber(powi(10, Math.round(t))) : pow10(Math.round(t))) };
   }
   const each = (ms) => {
@@ -454,8 +456,11 @@ function axis(lo, hi, log, n) {
     }
     return out;
   };
-  const values = [[1, 2, 5], [1, 2, 3, 4, 5, 6, 7, 8, 9]].map(each).find((v) => v.length >= 3) ?? each([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-  return { values, label: (t) => plainNumber(+powr(10, t).toPrecision(6)) };
+  const values = [[1, 2, 5], [1, 2, 3, 4, 5, 6, 7, 8, 9]].map(each).find((v) => v.length >= 3);
+  if (values) return { values, label: (t) => plainNumber(+powr(10, t).toPrecision(6)) };
+  // Within a decade or so: the linear axis's round values, each at its place on the log scale.
+  const { values: vs, step } = ticks(powr(10, lo), powr(10, hi), n), write = tickFormat(step);
+  return { values: vs.filter((v) => v > 0).map(Math.log10), label: (t) => write(powr(10, t)) };
 }
 
 const isList = (a) => Array.isArray(a) || ArrayBuffer.isView(a);
@@ -465,7 +470,8 @@ const LINECHART_OPTIONS = ['xlabel', 'ylabel', 'xlim', 'ylim', 'xlog', 'ylog', '
 
 /**
  * @typedef {{ x: ArrayLike<number>, y: ArrayLike<number>, label?: string, color?: string, role?: 'electron' | 'cation' | 'anion' | 'redox' | 'phi' | 'neutral', slot?: number, dash?: boolean, dots?: boolean, xlabel?: string, ylabel?: string }} ChartSeries
- * One line of a chart: y against x, point by point (NaN breaks it). `color` is any CSS colour; or
+ * One line of a chart: y against x, point by point (NaN breaks it; none yet, as an animation's first
+ * frame, draws nothing). `color` is any CSS colour; or
  * `role` and `slot` take the level diagrams' colour for a species (as `themeColor`); else the
  * theme's colours in turn. `dash: true` dashes it (a closed form beside the simulation); `dots:
  * true` draws dots at its points in place of a line. `xlabel` and `ylabel` are the axes' titles it
@@ -498,7 +504,7 @@ export function lineChart(series, opts) {
     need(isObj(s), `lineChart: ${at} is { x, y, label }, two lists of numbers, got ${s === null ? 'null' : typeof s}`);
     for (const key of Object.keys(s)) need(LINECHART_SERIES.includes(key), `lineChart: ${at}.${key} is not a series field (${LINECHART_SERIES.join(', ')})`);
     need(isList(s.x) && isList(s.y), `lineChart: ${at}.x and .y are lists of numbers`);
-    need(s.x.length === s.y.length && s.x.length > 0, `lineChart: ${at} has ${s.x.length} x and ${s.y.length} y; they pair up, one of each per point`);
+    need(s.x.length === s.y.length, `lineChart: ${at} has ${s.x.length} x and ${s.y.length} y; they pair up, one of each per point`);
     for (const a of [s.x, s.y]) for (let i = 0; i < a.length; i++) need(typeof a[i] === 'number', `lineChart: ${at}'s ${a === s.x ? 'x' : 'y'}[${i}] is ${typeof a[i] === 'string' ? `'${a[i]}'` : a[i]}, not a number (NaN breaks a line)`);
     for (const key of ['label', 'color', 'xlabel', 'ylabel']) need(s[key] === undefined || typeof s[key] === 'string', `lineChart: ${at}.${key} is a string`);
     for (const key of ['dash', 'dots']) need(s[key] === undefined || typeof s[key] === 'boolean', `lineChart: ${at}.${key} is true or false`);
@@ -566,7 +572,7 @@ export function lineChart(series, opts) {
 
   const id = `driftlet-plot-${instance}-${++counter}`;
   const font = 12, charW = 0.6 * font;
-  const xt = axis(x0, x1, xlog, 6), yt = axis(y0, y1, ylog, 5);
+  const xt = axis(x0, x1, xlog, 7), yt = axis(y0, y1, ylog, 6);
   const xl = xtick ? (t) => xtick(xlog ? powr(10, t) : t) : xt.label, yl = ytick ? (t) => ytick(ylog ? powr(10, t) : t) : yt.label;
   const ylabels = yt.values.map((t) => String(yl(t)));
   // Legend entries (the labelled series, where there are two or more series), flowed into rows.

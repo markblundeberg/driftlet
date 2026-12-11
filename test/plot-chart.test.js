@@ -95,7 +95,11 @@ test('lineChart: log axes, ticked in decades or at 1, 2, 5, and the values ≤ 0
   assert.deepEqual(reader(short, { ylog: true }).yt.map((t) => t.label), ['2', '5', '10', '20']);
   assert.doesNotMatch(short, /left off/);
   const both = lineChart({ x: [0.3, 3, 30], y: [700, 200, 70] }, { xlabel: 't (ms)', ylabel: 'I (A/m²)', xlog: true, ylog: true });
-  assert.deepEqual(reader(both, { xlog: true, ylog: true }).xt.map((t) => t.label), ['1', '10']);
+  assert.deepEqual(reader(both, { xlog: true, ylog: true }).xt.map((t) => t.label), ['0.5', '1', '2', '5', '10', '20']);
+  // Three decades and more: whole decades, written plainly from 0.001 to 10⁴.
+  assert.deepEqual(reader(lineChart({ x: [0, 1], y: [1e-3, 10] }, { xlabel: 'x', ylabel: 'c (M)', ylog: true }), { ylog: true }).yt.map((t) => t.label), ['0.001', '0.01', '0.1', '1', '10']);
+  // Within a decade: the linear axis's round values, each at its place on the log scale (read back above).
+  assert.deepEqual(reader(lineChart({ x: [0, 1], y: [1.2, 1.9] }, { xlabel: 'x', ylabel: 'y', ylog: true }), { ylog: true }).yt.map((t) => t.label), ['1.2', '1.4', '1.6', '1.8']);
   // xlim and ylim are in the data's units, > 0 on a log axis.
   const zoom = lineChart({ x, y }, { xlabel: 'V (V)', ylabel: '|I| (A/m²)', ylog: true, ylim: [1e-6, 1e3], xlim: [1, 4] });
   const z = reader(zoom, { ylog: true });
@@ -247,6 +251,10 @@ test('lineChart: legend, colours, dots, marked points, zero lines, and an access
   const zeroY = r.yt.find((t) => t.value === 0).px, zeroX = r.xt.find((t) => t.value === 0).px;
   assert.match(svg, new RegExp(`<line x1="${f.x0}" x2="${f.x1}" y1="${zeroY}" y2="${zeroY}" stroke="var\\(--driftlet-face\\)"/>`));
   assert.match(svg, new RegExp(`<line x1="${zeroX}" x2="${zeroX}" [^>]*stroke="var\\(--driftlet-face\\)"/>`));
+  // A series with no points yet (an animation's first frame) draws nothing, and is still in the legend.
+  const empty = lineChart([{ x: [], y: [], label: 'seen' }, { x, y: x, label: 'theory', dash: true }], { xlabel: 'x', ylabel: 'y' });
+  assert.equal(paths(empty).length, 1);
+  assert.match(empty, />seen<\/text>/);
   // A lone series: no legend.
   assert.doesNotMatch(lineChart({ x, y: x, label: 'one' }, { xlabel: 'x', ylabel: 'y' }), /<line x1="8"/);
 });
