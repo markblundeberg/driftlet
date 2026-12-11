@@ -136,10 +136,11 @@ export function live(def, opts) {
   const api = /** @type {Live} */ ({
     get result() { return last; },
     get device() { return device; },
-    set: (controls) => enqueue('set', copy(controls)),
-    edit: (patch) => enqueue('edit', patch),
-    define: (d) => enqueue('define', d),
-    advance: (o) => enqueue('advance', copy(o)),
+    // (each takes one argument: a second would be dropped, a change made without a word)
+    set: (...a) => (one('set', a, '{ V: { right: 0.4 } }'), enqueue('set', copy(a[0]))),
+    edit: (...a) => (one('edit', a, "{ 'regions/n/length': 2e-6 }"), enqueue('edit', a[0])),
+    define: (...a) => (one('define', a, 'def'), enqueue('define', a[0])),
+    advance: (...a) => (one('advance', a, '{ by: 1e-3, budgetMs: 10 }'), enqueue('advance', copy(a[0]))),
     close() {
       closed = true;
       if (device && !local) device.close();
@@ -153,6 +154,9 @@ export function live(def, opts) {
   // (copied when given, so a page editing its object after set() is solved at the value it gave)
   function copy(v) {
     try { return structuredClone(v); } catch { return v; }
+  }
+  function one(verb, a, example) {
+    need(a.length <= 1, `live.${verb} takes one argument, with everything in it: live.${verb}(${example}) (a second would be ignored)`);
   }
   function enqueue(kind, arg) {
     return new Promise((resolve) => {

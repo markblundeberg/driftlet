@@ -15,7 +15,7 @@ const pn = (grid = { hmin: 1e-9, hmax: 20e-9 }) => ({
 });
 const debye = (epsr, zzc, T = 300) => Math.sqrt((epsr * EPS0 * GAS_CONSTANT * T) / (FARADAY * FARADAY * zzc));
 
-test('a clean pn diode: regions with doping and Debye lengths, faces, contacts, time scales, no warnings', () => {
+test('a pn diode: regions with doping and Debye lengths, faces, contacts, time scales and its mobility caution', () => {
   const text = describe(pn()), eps = Si.materials.Si.epsr;
   const nm = (x) => `${+(x * 1e9).toPrecision(3)} nm`;
   assert.match(text, /^2 regions, 2 µm, \d+ nodes, T = 300 K/);
@@ -27,7 +27,10 @@ test('a clean pn diode: regions with doping and Debye lengths, faces, contacts, 
   // L²/D with the slower carrier's D
   const D = Math.min(Si.materials.Si.species['e-'].D, Si.materials.Si.species['h+'].D);
   assert.ok(text.includes(`diffusion across n: L²/D up to ${+((1e-12 / D) * 1e12).toPrecision(3)} ps`), text);
-  assert.doesNotMatch(text, /warnings/);
+  assert.match(text, /warnings:\n {2}region 'n': ionized dopants reach 1\.00e\+17 cm⁻³, but Si still uses its lightly doped mobility[^\n]*$/);
+  const light = pn();
+  light.regions[0].donors = units.perCm3(9e16);
+  assert.doesNotMatch(describe(light), /warnings/);
 });
 
 test("the Debye length counts the doping's carriers, even when c0 lists a trace of something else", () => {
@@ -37,9 +40,16 @@ test("the Debye length counts the doping's carriers, even when c0 lists a trace 
   assert.match(describe(def), /n \[Si\] 1 µm: .*Debye length 13 nm/);
 });
 
+test('a c0 written as a profile ({ x, values }) is read at the nodes, not thrown on', () => {
+  const bar = (c0) => ({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'bar', material: 'Si', length: 1e-3, donors: units.perCm3(1e15), c0: { 'h+': c0 } }], contacts: { left: ohmic({ V: 1 }), right: ohmic({ V: 0 }) }, grid: { hmin: 5e-6, hmax: 5e-6 } });
+  assert.match(describe(bar({ x: [0, 5e-4, 1e-3], values: [1e-9, 1e-6, 1e-9] })), /bar \[Si\] 1 mm: .*Debye length 130 nm/);
+  // a profile that dominates the screening is read at its largest node value (1 mol/m³ of holes)
+  assert.match(describe(bar({ x: [0, 5e-4, 1e-3], values: [1e-9, 1, 1e-9] })), /bar \[Si\] 1 mm: .*Debye length 3.76 nm/);
+});
+
 test('a coarse grid against the Debye length is warned of, with the unit slips; a definition 2.0 refuses throws', () => {
   const coarse = describe(pn({ hmin: 30e-9, hmax: 50e-9 }));
-  assert.match(coarse, /warnings:\n {2}n: end cells of [\d.]+ nm are coarser than the Debye length, 13 nm/);
+  assert.match(coarse, /^ {2}n: end cells of [\d.]+ nm are coarser than the Debye length, 13 nm/m);
   const slip = pn();
   slip.library = [{ ...Si, materials: { Si: { ...Si.materials.Si, species: { ...Si.materials.Si.species, 'e-': { ...Si.materials.Si.species['e-'], D: 36 } } } } }];
   assert.match(describe(slip), /warnings:\n(.|\n)*library\[0\]\.materials\.Si\.species\["e-"\]\.D: 36 m²\/s/);

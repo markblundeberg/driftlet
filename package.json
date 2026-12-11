@@ -42,7 +42,7 @@
     "smoke": "node tools/smoke.js",
     "shots": "node tools/shots.js",
     "figures": "node tools/figures.js",
-    "build": "rm -rf dist && npx -y esbuild@0.28.2 src/index.js src/kit.js src/plot.js src/worker.js src/worker-thread.js --bundle --splitting --format=esm --minify-whitespace --minify-syntax --keep-names --charset=utf8 --sourcemap --sources-content=false --outdir=dist --log-level=warning",
+    "build": "rm -rf dist && npx -y esbuild@0.28.2 src/index.js src/kit.js src/plot.js src/worker.js src/worker-thread.js --bundle --splitting --format=esm --minify-whitespace --minify-syntax --keep-names --charset=utf8 --sourcemap --sources-content=false --outdir=dist --log-level=warning && node tools/thread-imports.js",
     "test:dist": "node tools/dist-test.js",
     "prepublishOnly": "npm test && npm run types && npm run build && npm run test:dist",
     "types": "rm -rf types && npx -y -p typescript@5 tsc --allowJs --declaration --emitDeclarationOnly --target es2022 --module nodenext --moduleResolution nodenext --outDir types src/index.js src/kit.js src/plot.js src/worker.js && node tools/prune-types.js"

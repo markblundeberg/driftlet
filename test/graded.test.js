@@ -246,10 +246,29 @@ test('grade: what it refuses, and says why', () => {
   bad({ epsr: { x: [0, L], values: [2, 3] } }, /grade\.epsr: 'm' is strictly neutral/);
   bad({ A: { D: { x: [0], values: [1e-9] }, eps: 1 } }, /grade\.A\.eps: not a field here/);
   bad({ A: { cRef: { x: [0, L], values: [1, 0] } } }, /grade\.A\.cRef\.values\[1\] must be a concentration > 0/);
-  bad({ A: { mu0: 3 } }, /grade\.A\.mu0 must be a profile/);
+  bad({ A: { mu0: '3' } }, /grade\.A\.mu0 must be a number or a profile/);
+  bad({ A: { D: -1e-9 } }, /grade\.A\.D must be a diffusion coefficient > 0 \(m²\/s\), got -1e-9/);
   bad({ A: 'x' }, /grade\.A must be \{ mu0, cRef, D \}/);
   bad({ A: { mu0: { x: [0, 0], values: [0, 1] } } }, /strictly increasing/);
   const lat = neutral({ grade: { A: { cRef: { x: [0, L], values: [1000, 50] } } }, muL: 0, muR: 0 });
   lat.materials.m.statistics = [{ type: 'lattice', species: ['A'], cMax: 5000 }];
   refuses(lat, /only an ideal or Fermi–Dirac species' cRef can be graded/);
+});
+
+test('a grade given as a number is that value across the region: a D, a μ° and an εr each the same as a material written with it', async () => {
+  const { compile: compileApi } = await import('../src/index.js');
+  const { ohmic, semiconductor: semi, units } = await import('../src/kit.js');
+  const base = semi('Si'), m = base.materials.Si;
+  const D = m.species['e-'].D / 3, mu0 = m.species['e-'].mu0 + 0.05 * F, epsr = 2 * m.epsr;
+  const bar = (library, material, grade) => ({ T: 300, library: [library], regions: [{ name: 'n', material, length: 4e-6, donors: units.perCm3(1e16), acceptors: { x: [0, 4e-6], values: [units.perCm3(3e16), 0] }, grade }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, grid: { hmin: 2e-9, hmax: 50e-9 } });
+  // (the same Si, its electrons' D and μ° and its εr written into a material of its own)
+  const own = { ...base, materials: { Si2: { ...m, epsr, species: { ...m.species, 'e-': { ...m.species['e-'], D, mu0 } } } } };
+  const a = compileApi(bar(base, 'Si', { species: { 'e-': { D, mu0 } }, epsr })).solve({ V: { right: 0.3 } });
+  const b = compileApi(bar(own, 'Si2')).solve({ V: { right: 0.3 } });
+  assert.ok(a.ok && b.ok, a.reason ?? b.reason);
+  const rel = Math.abs(a.terminals.right.current / b.terminals.right.current - 1);
+  assert.ok(rel < 1e-9, `graded by numbers ${a.terminals.right.current} against the material ${b.terminals.right.current}`);
+  // (and each value took effect: the plain material's current differs)
+  const plain = compileApi(bar(base, 'Si')).solve({ V: { right: 0.3 } });
+  assert.ok(Math.abs(plain.terminals.right.current / b.terminals.right.current - 1) > 0.01);
 });

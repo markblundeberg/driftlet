@@ -1073,7 +1073,7 @@ export function gradedAt(mat, reg, x) {
 }
 
 // A graded region (1.x's grade): a species' μ° (J/mol), cRef (mol/m³) and D (m²/s), and the
-// region's epsr, as profiles against the device's x in place of its material's: μ° and cRef read at
+// region's epsr, as profiles against the device's x (or numbers, constant) in place of its material's: μ° and cRef read at
 // each node, D and ε at each segment's midpoint (features.js gradedAt). cRef only of an ideal or
 // Fermi–Dirac species; nothing in a conductor; nothing switching a motion or the electrostatics on
 // or off (a D or an ε graded where the material's is 0).
@@ -1081,11 +1081,16 @@ function gradeOf(raw, path, mat, species, speciesIndex) {
   const grade = new Array(species.length).fill(null);
   let gradeEpsr = null;
   if (raw === undefined) return { grade, gradeEpsr };
-  need(isObject(raw), `${path} must map species names to { mu0, cRef, D } (each a profile { x, values }), and may give epsr, a profile`);
+  need(isObject(raw), `${path} must map species names to { mu0, cRef, D } (each a number or a profile { x, values }), and may give epsr, the same`);
   need(!mat.conductor, `${path}: '${mat.name}' is a conductor, whose species have no concentrations to grade`);
   const read = (v, k, at, what, ok, okText) => {
     if (v[k] === undefined) return null;
-    need(isObject(v[k]), `${at}.${k} must be a profile { x, values } against the device's x (${what}), got ${shown(v[k])}`);
+    // (a number: the same value across the region, in place of its material's)
+    if (typeof v[k] === 'number') {
+      need(Number.isFinite(v[k]) && ok(v[k]), `${at}.${k} must be ${okText}, got ${shown(v[k])}`);
+      return { x: Float64Array.of(0, 1), values: Float64Array.of(v[k], v[k]) };
+    }
+    need(isObject(v[k]), `${at}.${k} must be a number or a profile { x, values } against the device's x (${what}), got ${shown(v[k])}`);
     return profile(v[k], `${at}.${k}`, what, ok, okText);
   };
   for (const [sname, v] of Object.entries(raw)) {
@@ -1099,7 +1104,7 @@ function gradeOf(raw, path, mat, species, speciesIndex) {
     need(speciesIndex.has(sname), `${at}: unknown species '${sname}' (or epsr, the permittivity)`);
     const i = speciesIndex.get(sname);
     need(mat.present[i], `${at}: '${sname}' is absent from material '${mat.name}'`);
-    need(isObject(v), `${at} must be { mu0, cRef, D }, each a profile { x, values } against the device's x`);
+    need(isObject(v), `${at} must be { mu0, cRef, D }, each a number or a profile { x, values } against the device's x`);
     fields(v, at, ['mu0', 'cRef', 'D']);
     need(v.cRef === undefined || mat.modelOf[i] < 0 || mat.models[mat.modelOf[i]].type === 'fermi-dirac', `${at}.cRef: '${sname}' has ${mat.models[mat.modelOf[i]]?.type} statistics in '${mat.name}'; only an ideal or Fermi–Dirac species' cRef can be graded (its mu0 and D can)`);
     need(v.D === undefined || mat.D[i] > 0, `${at}.D: '${sname}' doesn't move in '${mat.name}' (D 0), and a graded D would make it move; give the material a D > 0`);

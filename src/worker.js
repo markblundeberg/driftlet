@@ -4,7 +4,7 @@
 // CONTRACT
 //
 // compileInWorker(def, { worker? }) → Promise<WorkerDevice>: the definition compiled in a Worker (a
-// module Worker running src/worker-thread.js, started here; or the Worker-like object worker gives, or
+// classic blob: Worker that imports worker-thread.js, started here; or the Worker-like object worker gives, or
 // a function returning one: { postMessage, onmessage or addEventListener, onerror?, terminate }). A
 // definition compile refuses rejects with its DefinitionError, the same message.
 // A WorkerDevice reads as a CompiledDevice does, synchronously: definition, terminals, x, gating. Its

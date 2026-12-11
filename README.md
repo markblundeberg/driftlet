@@ -43,7 +43,7 @@ result or an independent code, and random devices are put through solves, transi
 with every result checked. [How far to trust it](docs/reliability.md) has the details, the numbers
 and the known limits.
 
-**Status: 2.0.** A new API: a device is plain data, `compile()` makes it immutable, and each call
+**Status: 2.x.** A new API: a device is plain data, `compile()` makes it immutable, and each call
 starts from a state you pass. A 1.x script fails on first use with a message naming its 2.0 form,
 and [the migration page](docs/migration.md) maps every 1.x spelling and the few answers that
 moved.
@@ -96,6 +96,10 @@ console.log('built-in potential (V):', (eq.phi[0] - eq.phi.at(-1)).toFixed(4)); 
 const on = dev.solve({ from: eq, V: { right: 0.4 } }); // the p side at +0.4 V: forward bias, from that state
 console.log(on.ok, 'current (A/m²):', on.terminals.right.current.toFixed(2)); // => true, 21.39 (into the device at the p side)
 ```
+
+The n side uses the lightly doped silicon mobility, so the current is illustrative.
+`on.warnings` flags it at this doping. Give a measured diffusivity with a region's
+`grade.species` to model a particular wafer.
 
 ## An electrochemical cell
 
@@ -239,8 +243,8 @@ behind a resistance. Within that:
   [PyBaMM](https://github.com/pybamm-team/PyBaMM).
 - **Field-dependent transport.** No high-field mobility, impact ionisation, field-enhanced
   dissociation (second Wien effect) or tunnelling.
-- **Heavy doping.** Dopants are fixed charge, fully ionised, with no band-gap narrowing: for a
-  heavily doped emitter, give its band data yourself (Fermi–Dirac statistics are there).
+- **Heavy doping.** Dopants are fixed charge, fully ionised. For a heavily doped emitter,
+  supply doping-specific mobility and band data and consider Fermi–Dirac statistics.
 - **Drift–diffusion throughout.** No ballistic transport: across a layer not much wider than its
   carriers' mean free path (~0.1 µm for electrons in GaAs), it overstates the current.
 - **Fitting.** It solves forward problems; parameter estimation is up to you.

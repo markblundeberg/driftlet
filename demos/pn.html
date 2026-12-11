@@ -69,14 +69,17 @@
     their place where ions share the diagram, as in the electrochemistry and perovskite demos.) The bias
     moves the p side's metal contact: forward bias splits the quasi-Fermi levels across the junction, and the
     carriers recombine as they cross, in the layers or at the contacts.</p>
-  <p>The lifetime control sets band-to-band recombination. With a long lifetime the minority carriers'
+  <p>The lifetime control sets equal electron and hole capture lifetimes for midgap
+    Shockley–Read–Hall (SRH) traps. With a long lifetime the minority carriers'
     diffusion length L far exceeds the 1.5 µm layers: they cross to the contacts and recombine there (a short
     diode). With a short one, L shrinks below the layer thickness and they recombine inside (a long diode).
     Shockley's law covers both, with the current J₀(e<sup>V/V<sub>T</sub></sup> − 1) and J₀ =
     qn<sub>i</sub>²[D<sub>n</sub>/(N<sub>A</sub>L<sub>n</sub>) coth(W<sub>p</sub>/L<sub>n</sub>) +
-    D<sub>p</sub>/(N<sub>D</sub>L<sub>p</sub>) coth(W<sub>n</sub>/L<sub>p</sub>)], plus the recombination in
-    the depletion layer (dashed). It holds to a few percent until the current is large, where series
-    resistance and rising injection bend the curve below it.</p>
+    D<sub>p</sub>/(N<sub>D</sub>L<sub>p</sub>) coth(W<sub>n</sub>/L<sub>p</sub>)] (dashed).
+    That diffusion current saturates in reverse. The simulated reverse current grows as the
+    depletion layer widens and more traps generate pairs. Those traps also add recombination
+    at small forward bias, especially at short lifetimes. With a long lifetime, series resistance
+    and rising injection bend the simulated current below the diffusion curve at high forward bias.</p>
   <section class="illustration">
     <h2>The carriers, drawn as dots</h2>
     <p>An illustration of the solution above, not a separate simulation: driftlet solves for densities and
@@ -103,9 +106,8 @@ import { chart, colors } from './plot.js';
 import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation, offThread, latest } from './common.js';
 
 const Si = semiconductor('Si'), W = units.um(1.5), ND = units.perCm3(1e17), NA = units.perCm3(1e16);
-// The device, as it's drawn: a contact, n-type silicon, p-type silicon, a contact. kf is the
-// band-to-band recombination's rate constant.
-const diode = (kf) => ({
+// The device, as it's drawn: a contact, n-type silicon, p-type silicon, a contact.
+const diode = (tau) => ({
   T: 300, // the library's silicon data (Green 1990) are for 300 K
   library: [Si],
   regions: [
@@ -114,27 +116,27 @@ const diode = (kf) => ({
   ],
   // e⁻ and h⁺ in equilibrium with each metal; the right one's voltage is the bias
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
-  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: kf } }],
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }],
   grid: { hmin: units.nm(0.5), hmax: units.nm(15) },
 });
 
-// Shockley's law, for any diffusion length, plus band-to-band recombination in the depletion layer
-// (where np = n_i² e^{V/V_T} too). n_i² = N_c N_v e^{−E_g/kT} from the library's data.
+// Shockley's neutral-layer diffusion current, for any diffusion length.
+// n_i² = N_c N_v e^{−E_g/kT} from the library's data.
 const VT = (GAS_CONSTANT * 300) / FARADAY, { 'e-': el, 'h+': ho } = Si.materials.Si.species;
 const ni2 = el.cRef * ho.cRef * Math.exp(-(ho.mu0 + el.mu0) / (GAS_CONSTANT * 300));
-const shockley = (V, kf) => {
+const shockley = (V, tau) => {
   const Vbi = VT * Math.log((ND * NA) / ni2), eps = Si.materials.Si.epsr * EPS0;
   const Wd = Math.sqrt(((2 * eps * Math.max(Vbi - V, 0.05)) / FARADAY) * (1 / NA + 1 / ND));
   const [xn, xp] = [(Wd * NA) / (NA + ND), (Wd * ND) / (NA + ND)];
-  const Ln = Math.sqrt(el.D / (kf * NA)), Lp = Math.sqrt(ho.D / (kf * ND)), coth = (u) => 1 / Math.tanh(u);
-  const J0 = FARADAY * ni2 * ((el.D / (NA * Ln)) * coth((W - xp) / Ln) + (ho.D / (ND * Lp)) * coth((W - xn) / Lp) + kf * Wd);
-  return J0 * (Math.exp(V / VT) - 1);
+  const Ln = Math.sqrt(el.D * tau), Lp = Math.sqrt(ho.D * tau), coth = (u) => 1 / Math.tanh(u);
+  const J0 = FARADAY * ni2 * ((el.D / (NA * Ln)) * coth((W - xp) / Ln) + (ho.D / (ND * Lp)) * coth((W - xn) / Lp));
+  return J0 * Math.expm1(V / VT);
 };
 
 // The I–V curve: the diode's device (compile()'s, or compileInWorker()'s, whose verbs are promises:
 // each is awaited, so either serves) swept in bias, each solve warm from the last. The current into
 // the right contact, the p side's, is forward current: positive under forward bias.
-async function ivCurve(dev, kf) {
+async function ivCurve(dev, tau) {
   const iv = { V: [], J: [], theory: [] };
   let state = await dev.solve();
   for (let V = -0.99; V <= 0.701; V += 0.02) { // off V = 0, where |J| vanishes on the log axis
@@ -143,7 +145,7 @@ async function ivCurve(dev, kf) {
     state = r;
     iv.V.push(V);
     iv.J.push(Math.abs(r.terminals.right.current) / 1e4); // A/cm²
-    iv.theory.push(Math.abs(shockley(V, kf)) / 1e4);
+    iv.theory.push(Math.abs(shockley(V, tau)) / 1e4);
   }
   return iv;
 }
@@ -152,8 +154,9 @@ async function ivCurve(dev, kf) {
 const bias = document.getElementById('V'), life = document.getElementById('tau');
 fromQuery(bias);
 fromQuery(life);
-// The slider is the p side's minority lifetime τₙ = 1/(kf·N_A), on a log scale.
-const kf = () => 1 / (10 ** +life.value * NA); // m³/(mol·s)
+// The slider gives both capture lifetimes in seconds, on a log scale.
+const lifetime = () => 10 ** +life.value;
+const lifetimeEdit = (tau) => ({ 'bulkReactions/0/srh/Si': { tauN: tau, tauP: tau } });
 const say = (e) => {
   document.getElementById('I').textContent = `no answer at this state: ${e.message}`;
   console.error(e);
@@ -163,12 +166,12 @@ const say = (e) => {
 // lifetime an edit of the device there, freed when its sweep is done. A release made while one runs
 // asks for one more, at the slider's value then. (offThread is false in a screenshot, on virtual
 // time, which no Worker's answer reaches: there it solves here.)
-const sweeper = (offThread ? compileInWorker : compile)(diode(kf()));
+const sweeper = (offThread ? compileInWorker : compile)(diode(lifetime()));
 let iv, drawn = null;
 const sweep = latest(async () => {
-  const k = kf(), dev = await (await sweeper).edit({ 'bulkReactions/0/kf/Si': k });
+  const tau = lifetime(), dev = await (await sweeper).edit(lifetimeEdit(tau));
   try {
-    iv = await ivCurve(dev, k);
+    iv = await ivCurve(dev, tau);
   } finally {
     dev.release?.();
   }
@@ -178,7 +181,7 @@ sweep();
 
 // live() solves each change warm from the last, merging slider moves made during a solve. A
 // change it can't answer keeps the last good result, and says why.
-const dev = live(diode(kf()), {
+const dev = live(diode(lifetime()), {
   onresult(r, info) {
     if (!r) return say(new Error(info.reason ?? info.error)); // (a failure before any result)
     try {
@@ -191,13 +194,13 @@ const answered = ({ info }) => info.failed && say(new Error(info.reason ?? info.
 bias.addEventListener('input', () => dev.set({ V: { right: +bias.value } }).then(answered));
 life.addEventListener('change', () => {
   sweep();
-  dev.edit({ 'bulkReactions/0/kf/Si': kf() }).then(answered);
+  dev.edit(lifetimeEdit(lifetime())).then(answered);
 });
 life.addEventListener('input', labels); // (its readout while dragging; the solve on release)
 dev.set({ V: { right: +bias.value } }).then(answered);
 
 function labels() {
-  const tau = 1 / (kf() * NA), Ln = Math.sqrt(el.D * tau);
+  const tau = lifetime(), Ln = Math.sqrt(el.D * tau);
   document.getElementById('tauOut').textContent = `τₙ ${tau < 1e-6 ? `${+(tau * 1e9).toPrecision(2)} ns` : `${+(tau * 1e6).toPrecision(2)} µs`}, Lₙ ${+(Ln * 1e6).toPrecision(2)} µm`;
 }
 
@@ -210,12 +213,13 @@ function draw(sol, info) {
   document.getElementById('Vout').textContent = `${V.toFixed(2)} V`;
   labels();
   document.getElementById('I').textContent =
-    `J = ${signed(sol.terminals.right.current / 1e4)} A/cm², forward positive · Shockley ${signed(shockley(V, kf()) / 1e4)} · solved in ${info.ms.toFixed(1)} ms`;
+    `J = ${signed(sol.terminals.right.current / 1e4)} A/cm², forward positive · Shockley diffusion ${signed(shockley(V, lifetime()) / 1e4)} · solved in ${info.ms.toFixed(1)} ms`
+    + sol.warnings.map((w) => ` · ${w.message}`).join('');
   chart(document.getElementById('iv'), {
     xlabel: 'bias V (V)', ylabel: '|J| (A/cm²)', logy: true, xlim: [-1, 0.7],
     series: [
       { x: iv.V, y: iv.J, color: colors[2], label: 'simulated' },
-      { x: iv.V, y: iv.theory, color: colors[0], dash: [6, 4], width: 1.5, label: 'Shockley + depletion-layer recombination' },
+      { x: iv.V, y: iv.theory, color: colors[0], dash: [6, 4], width: 1.5, label: 'Shockley diffusion' },
       { x: [V], y: [Math.abs(sol.terminals.right.current) / 1e4], color: colors[3], marker: true, width: 0, label: 'now' },
     ],
   });
@@ -327,7 +331,7 @@ function paint(now) {
     ctx.fill();
   }
 }
-document.getElementById('slice').textContent = sliceNotation(diode(kf()), { n: 'n-Si', p: 'p-Si' });
+document.getElementById('slice').textContent = sliceNotation(diode(lifetime()), { n: 'n-Si', p: 'p-Si' });
 showCode();
 </script>
 </body>

@@ -66,7 +66,10 @@ export function describe(def) {
   const dev = compile(def), { model, meta } = internalsOf(dev), { spec } = model, full = dev.definition;
   const { species, materials, regions, grid } = spec, RT = model.RT, planar = !(spec.geometry?.type && spec.geometry.type !== 'planar');
   const lines = [], times = [];
-  const warnings = [...(meta.warnings ?? []).map((w) => w.message), ...unitWarnings(def).map((w) => w.message)];
+  const warnings = [
+    ...meta.warnings.filter((w) => w.code !== 'units.D').map((w) => w.message),
+    ...unitWarnings(def).map((w) => w.message),
+  ];
   const total = grid.x[grid.x.length - 1] - grid.x[0];
   lines.push(`${regions.length} region${regions.length > 1 ? 's' : ''}, ${si(total, 'm')}, ${grid.x.length} nodes, T = ${model.T} K`);
   if (!planar) {
@@ -105,7 +108,7 @@ export function describe(def) {
     let zzc = 0, q = (reg.fixedProfile ? Math.max(Math.abs(fixedAt(a)), Math.abs(fixedAt(b))) * Math.sign(fixedAt(a) || fixedAt(b)) : reg.fixedCharge) / FARADAY;
     species.forEach((sp, i) => {
       if (!mat.present[i]) return;
-      const c = Number.isFinite(reg.c0?.[i]) ? reg.c0[i] : reg.c0Profile?.[i] ? maxOf(reg.c0Profile[i].values) : 0;
+      const c = Number.isFinite(reg.c0?.[i]) ? reg.c0[i] : reg.c0Profile?.[i] ? maxOf(grid.x.slice(a, b + 1), (x) => reg.c0Profile[i].at(x)) : 0;
       zzc += sp.z * sp.z * c;
       q += sp.z * c;
     });
