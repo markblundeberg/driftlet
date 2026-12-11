@@ -2,8 +2,10 @@
 //
 // solarPhotonFlux(Eg) gives the ASTM G173-03 global-tilt photon flux above Eg (eV), in mol/(m²·s).
 // Eg = 0 includes the whole table. siliconSunlight({ material = 'Si', suns = 1 }) gives fresh
-// named Beer–Lambert sources for a definition's light. suns scales the reference spectrum;
-// at zero the same names carry zero flux. Invalid arguments are refused with KitError.
+// named Beer–Lambert sources for a definition's light, fitted to cumulative absorption in
+// 300 K crystalline silicon from 10 nm to 1 mm. suns scales their flux; at zero the same names
+// carry zero flux. Invalid arguments are refused with KitError. SILICON_SUNLIGHT_POWER gives
+// the full incident irradiance and each beam's incident irradiance at one sun, in W/m².
 import { ELEMENTARY_CHARGE } from './constants.js';
 import { need, num, options } from './kit-error.js';
 
@@ -70,14 +72,24 @@ const AM15G = {
 
 const SILICON = {
   source: 'https://github.com/polyanskiy/refractiveindex.info-database/blob/main/database/data/main/Si/nk/Green-2008.yml',
-  // Global-tilt flux by band (mol/(m²·s)), effective α (1/m) from Green's 300 K data.
-  // Bands are 280–631 nm, 631–933 nm and 933 nm to hc/(1.12 eV).
-  bands: [
-    [0.00159382471194, 1.066018184e6],
-    [0.00206862938896, 97740.20393],
-    [0.000878216620187, 3254.932747],
-  ],
+  // tools/fit-silicon-sunlight.py fits the band edges and log α to minimise squared log
+  // error in cumulative absorption at 101 log-spaced depths from 10 nm to 1 mm.
+  // Edges in nm: 280, 386.95, 479.21, 716.44, 974.34, hc/(1.12 eV).
+  // Rows: ASTM global-tilt flux (mol/(m²·s)), effective α (1/m), incident power (W/m²).
+  bands: {
+    sun1: [0.00010864798095, 80118822.4494, 36.5122007683],
+    sun2: [0.000428482757627, 3970247.15016, 116.920289359],
+    sun3: [0.00170700330762, 453600.280787, 343.79199483],
+    sun4: [0.00155165697277, 56631.8294871, 224.70137706],
+    sun5: [0.000744879702117, 2102.3952976, 85.9231614252],
+  },
 };
+
+/** AM1.5G irradiance at one sun, in W/m², over the full spectrum and by silicon beam name. */
+export const SILICON_SUNLIGHT_POWER = Object.freeze({
+  incident: 1000.370655573442,
+  bands: Object.freeze(Object.fromEntries(Object.entries(SILICON.bands).map(([name, [, , power]]) => [name, power]))),
+});
 
 /**
  * AM1.5G photon flux above a band gap, in mol/(m²·s).
@@ -100,7 +112,7 @@ export function solarPhotonFlux(Eg) {
 }
 
 /**
- * AM1.5G light for crystalline silicon at 300 K, as three Beer–Lambert beams.
+ * AM1.5G light for crystalline silicon at 300 K, as five Beer–Lambert beams.
  * @param {{ material?: string, suns?: number }} [opts]
  * @returns {Record<string, { material: string, flux: number, alpha: number }>}
  */
@@ -110,5 +122,5 @@ export function siliconSunlight(opts = {}) {
   const { material = 'Si', suns = 1 } = opts;
   need(typeof material === 'string' && material.trim() !== '', 'siliconSunlight: give the material as a name');
   need(num(suns) && suns >= 0, 'siliconSunlight: give suns as a finite, nonnegative multiplier');
-  return Object.fromEntries(SILICON.bands.map(([flux, alpha], i) => [`sun${i + 1}`, { material, flux: suns * flux, alpha }]));
+  return Object.fromEntries(Object.entries(SILICON.bands).map(([name, [flux, alpha]]) => [name, { material, flux: suns * flux, alpha }]));
 }

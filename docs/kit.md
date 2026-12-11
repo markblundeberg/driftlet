@@ -159,9 +159,11 @@ strength). A conductor is given once.
 nonnegative gap in eV, in mol/(m²·s). Use 0 for the full spectrum. A beam also needs an absorption
 coefficient and a uniform generation rate needs the absorbed fraction and layer thickness.
 
-`siliconSunlight({ material = 'Si', suns = 1 } = {})` returns three named beams for a definition's
-[`light`](device.md#light). `suns` scales the fluxes at fixed spectral shape. Zero keeps the beam
-names with zero flux so a slider can edit the same paths.
+`siliconSunlight({ material = 'Si', suns = 1 } = {})` returns five named beams for a definition's
+[`light`](device.md#light), fitted to cumulative absorption in 300 K crystalline silicon from 10 nm
+to 1 mm. `suns` scales the fluxes at fixed spectral shape. Zero keeps the beam names with zero
+flux so a slider can edit the same paths. `SILICON_SUNLIGHT_POWER` gives the full-spectrum
+irradiance (`incident`) and irradiance by beam name (`bands`), in W/m² at one sun.
 
 ```js
 import { FARADAY } from 'driftlet';
@@ -169,7 +171,7 @@ import { siliconSunlight, solarPhotonFlux } from 'driftlet/kit';
 
 const light = siliconSunlight(); // use as def.light, or spread into it with other sources
 console.log((FARADAY * solarPhotonFlux(1.12) / 10).toFixed(2)); // => 43.81 (mA/cm² if all are collected)
-console.log(Object.keys(light).join(', ')); // => sun1, sun2, sun3
+console.log(Object.keys(light).join(', ')); // => sun1, sun2, sun3, sun4, sun5
 ```
 
 ### Traps

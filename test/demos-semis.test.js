@@ -158,51 +158,75 @@ test("demos/solar.html: where the light's power goes, as the page says, each par
   }
 });
 
-test('demos/solar.html: the sunlight bars close at short circuit, maximum power and open circuit', async () => {
+const sunlightReference = JSON.parse(readFileSync(new URL('./fixtures/silicon-sunlight.json', import.meta.url), 'utf8'));
+
+test('demos/solar.html: sunlight short-circuit current with a front sink matches a finely binned spectrum', async () => {
+  const { cell, compile, NA } = await pageTheory(text('solar.html'), ['cell', 'compile', 'NA']);
+  const fineLight = Object.fromEntries(sunlightReference.fineBeams.map(([flux, alpha], i) => [
+    `fine${i}`, { material: 'Si', flux, alpha },
+  ]));
+  // The page's front contact sinks the holes made near it. Use the same cell at the lifetime
+  // slider's ends and its starting value, changing only the light in the reference solve.
+  for (const tau of [-8.2, -6.2, -4.2]) {
+    const def = cell(0, null, 1, 1 / (10 ** tau * NA));
+    const actual = compile(def).solve(), fine = compile({ ...def, light: fineLight }).solve();
+    assert.ok(actual.ok, actual.reason);
+    assert.ok(fine.ok, fine.reason);
+    const current = -actual.terminals.right.current, reference = -fine.terminals.right.current;
+    assert.ok(Math.abs(current / reference - 1) < 0.005, `τ 10^${tau} s: J_sc ${current} vs ${reference} A/m²`);
+  }
+});
+
+test('demos/solar.html: pair free energy balances terminal power and losses in sunlight', async () => {
   const { budget, cell, compile, curve, drawBudget, NA, operating } = await pageTheory(text('solar.html'),
     ['budget', 'cell', 'compile', 'curve', 'drawBudget', 'NA', 'operating']);
   const kf = 1 / (10 ** -6.2 * NA), dark = (await curve(compile(cell(0, 600, 0, kf)))).J;
-  // Trapezoidal integral of the 2002 global-tilt samples in pvlib v0.13.1's ASTMG173.csv.
-  const incidentPerSun = 1000.370655573442;
   for (const suns of [0.4, 1]) {
     const dev = compile(cell(0, null, suns, kf)), op = await operating(dev, null, suns, kf, dark);
     const mpp = op.V.find((v, i) => v * op.lit[i] === op.Pmax);
     for (const [name, r] of [['short circuit', dev.solve()], ['maximum power', dev.solve({ V: { right: mpp } })], ['open circuit', op.oc]]) {
       assert.ok(r.ok, r.reason);
-      const el = {};
-      drawBudget(el, budget(r, null, suns), r.terminals.right.V);
-      // Read the numbers actually shown, in mW/cm², omitting the absorbed-power and Δμ subtotals.
+      const b = budget(r, null, suns), el = {}, at = `${suns} suns, ${name}`;
+      const losses = b.electrons + b.holes + b.emitter + b.base;
+      assert.ok(Math.abs(b.pairs - b.delivered - losses) < 1e-9 * b.pairs, `${at}: pair power does not balance`);
+      drawBudget(el, b, r.terminals.right.V);
+      // Read the displayed rows, in mW/cm². Each row is rounded to 0.01.
       const rows = [...el.innerHTML.matchAll(/tabular-nums">(-?[\d.]+)<\/span>/g)].map((m) => +m[1]);
-      const [incident, below, escape, , heat, entropy, , delivered, electrons, holes, emitter, base] = rows;
-      const expected = suns * incidentPerSun / 10;
-      const sum = below + escape + heat + entropy + delivered + electrons + holes + emitter + base;
-      assert.ok(Math.abs(incident - expected) <= 0.005, `${suns} suns, ${name}: incident ${incident} vs ${expected}`);
-      assert.ok(Math.abs(sum / expected - 1) < 0.001, `${suns} suns, ${name}: bars sum to ${sum} vs ${expected} mW/cm²`);
+      const [pairs, delivered, electrons, holes, emitter, base] = rows.slice(6);
+      const sum = delivered + electrons + holes + emitter + base;
+      assert.ok(Math.abs(sum - pairs) <= 0.03, `${at}: displayed pair power ${pairs} vs displayed outputs ${sum} mW/cm²`);
     }
   }
 });
 
-test('demos/solar.html: thick silicon under sunlight approaches the full-spectrum optical losses', async () => {
+test('demos/solar.html: the sunlight optical rows agree with full-spectrum integrals at the page thickness', async () => {
   const { budget, cell, compile, NA } = await pageTheory(text('solar.html'), ['budget', 'cell', 'compile', 'NA']);
-  const kf = 1 / (10 ** -4.2 * NA);
-  const incident = 1000.370655573442, belowGap = 192.521632131227;
-  // Integrate ASTM G173 global tilt below hc/1.12 eV, and above the gap weight each interval
-  // by (1 − E_g/ħω) and, for a finite slab, the single-pass absorption from Green 2008.
-  for (const [base, fullSpectrumHeat, tolerance] of [[60e-6, 310.242723610, 0.001], [1e-3, 316.686180595, 0.0005]]) {
-    const def = cell(0, null, 1, kf);
-    def.regions[1].length = base;
+  const { incident, belowGap, optical: [[absorbed, escape, thermalised]] } = sunlightReference;
+  const kf = 1 / (10 ** -6.2 * NA);
+  // Direct spectral integrals at 60.5 µm from tools/fit-silicon-sunlight.py.
+  for (const suns of [0.4, 1]) {
+    const def = cell(0, null, suns, kf);
     const r = compile(def).solve();
     assert.ok(r.ok, r.reason);
-    const b = budget(r, null, 1);
-    assert.ok(Math.abs((b.belowGap - belowGap) / incident) < 0.00001, `below-gap power: ${b.belowGap} vs ${belowGap} W/m²`);
-    assert.ok(Math.abs((b.thermalised - fullSpectrumHeat) / incident) < tolerance,
-      `${base * 1e6} µm base: thermalisation ${b.thermalised} vs ${fullSpectrumHeat} W/m²`);
-    if (base === 1e-3) {
-      const idealHeat = 317.167926145; // every above-gap photon is absorbed
-      assert.ok(Math.abs((b.thermalised - idealHeat) / incident) < 0.0005,
-        `thick slab thermalisation ${b.thermalised} vs the ideal ${idealHeat} W/m²`);
+    const b = budget(r, null, suns);
+    for (const [row, reference, tolerance] of [
+      ['incident', incident, 0.001], ['belowGap', belowGap, 0.001],
+      ['absorbed', absorbed, 5], ['escape', escape, 5], ['thermalised', thermalised, 1],
+    ]) {
+      assert.ok(Math.abs(b[row] - suns * reference) <= suns * tolerance,
+        `${suns} suns: ${row} ${b[row]} vs ${suns * reference} W/m²`);
     }
   }
+});
+
+test('demos/solar.html: thick silicon under sunlight approaches full-spectrum thermalisation', async () => {
+  const { budget, cell, compile, NA } = await pageTheory(text('solar.html'), ['budget', 'cell', 'compile', 'NA']);
+  const def = cell(0, null, 1, 1 / (10 ** -4.2 * NA));
+  def.regions[1].length = 1e-3;
+  const r = compile(def).solve();
+  assert.ok(r.ok, r.reason);
+  const b = budget(r, null, 1), reference = sunlightReference.optical[1][2];
+  assert.ok(Math.abs(b.thermalised - reference) < 0.5, `1 mm base: thermalisation ${b.thermalised} vs ${reference} W/m²`);
 });
 
 test('demos/solar.html: J_sc follows the suns and V_oc rises kT/q ln(10) per decade', async () => {
