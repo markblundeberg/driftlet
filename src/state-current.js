@@ -27,7 +27,9 @@
 // R on a cell blocking at both ends, and a port with a reaction on one at a held current, which would
 // read NaN where the reading form's electrolyte floats between the device's two ends).
 // Elsewhere the split is NaN, never a guess, and advance warns (advance.split-unread); the current
-// itself is the source's and stands. A terminal with no charge (no plate, c = 0) reads displacement 0 exactly.
+// itself is the source's and stands. A terminal with no charge (no plate, c = 0) reads displacement 0 exactly,
+// and so does one whose charge readbacks sit in strictly neutral boxes (chargelessTerminal), zero at every
+// instant: its current is all conduction.
 // K is the reading's equation (step-equation.js useReading): where the step's matrix at h = 0 is
 // singular, each row the trajectory solves as a rate is read as one, H_x·ẋ = −H_t (a conductor's node
 // that stores nothing, a terminal's row with a conductor's folded in, a closed charge cluster's
@@ -54,6 +56,7 @@
 // assemble.js), never by differences over the state.
 import { driveDerivative } from './assemble.js';
 import { FARADAY } from './constants.js';
+import { chargelessTerminal } from './step-start.js';
 
 export function stateCurrent(model, eqn) {
   const L = model.layout, n = L.n, nt = model.terminals.length, S = L.stencils;
@@ -125,6 +128,11 @@ export function stateCurrent(model, eqn) {
   // (a sourced terminal with a charge, a plate: its split wants λ_Q, found where it can be. splitOk[t]:
   // this refresh found it, or the terminal has no charge, its displacement 0 exactly)
   const splitOk = new Uint8Array(nt);
+  // (a terminal that stores no charge, its boxes and charge readbacks in strictly neutral regions with no
+  // plate, step-start.js chargelessTerminal: its charge is zero at every instant, so its displacement is 0
+  // and its current all conduction, by construction, with no λ_Q to find; an open-circuit electrode in a
+  // strictly neutral cell, whose readbacks' λ_Q is the closed cell's floating continuity)
+  const chargeless = model.terminals.map((_, t) => chargelessTerminal(model, t));
   // (every exit sets this refresh's usable: an earlier refresh's true, left standing where a left solve
   // failed, would have advance read every terminal after it on a zeroed λ, its current and its estimate 0,
   // ok and silent)
@@ -140,7 +148,7 @@ export function stateCurrent(model, eqn) {
           if (!sourced[t]) continue;
           cQ[t].fill(0); lambdaQ[t].fill(0);
           stencilGradient(S.Mq, ws.coefMq, (s) => (s === t ? 1 : 0), cQ[t]);
-          if (nonzero(cQ[t])) charged = true; else splitOk[t] = 1;
+          if (nonzero(cQ[t]) && !chargeless[t]) charged = true; else splitOk[t] = 1;
           continue;
         }
         cBox[t].fill(0); cQ[t].fill(0);
@@ -288,7 +296,7 @@ export function stateCurrent(model, eqn) {
           let q = NaN;
           if (s && splitOk[t]) {
             q = 0;
-            if (nonzero(cQ[t])) {
+            if (nonzero(cQ[t]) && !chargeless[t]) {
               const lq = lambdaQ[t], F = ws.F;
               for (let r = 0; r < n; r++) if (rateNow[r]) q -= lq[r] * F[r];
               if (vdot) q += driveRate(ws, t, vdot, lq, false);
@@ -316,7 +324,7 @@ export function stateCurrent(model, eqn) {
       // stores nothing passes conduction alone; where λ was lost, unread)
       if (parts) {
         if (splitByWeight(t)) parts.conduction[t] = into[t] - parts.displacement[t];
-        else { const known = state.ok; parts.conduction[t] = known ? into[t] : NaN; parts.displacement[t] = known ? 0 : NaN; }
+        else { const known = state.ok || chargeless[t]; parts.conduction[t] = known ? into[t] : NaN; parts.displacement[t] = known ? 0 : NaN; }
       }
     }
     return into;

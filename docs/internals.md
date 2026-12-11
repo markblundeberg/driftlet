@@ -222,9 +222,12 @@ port's window reaching the contact's end box: its ions carry the plate's counter
 move, the cable's injecting contact passed a·C·(h/2)·ΔI·h/κ at a jump, and the spike came 1.8 µs
 early at h = 0.4 mm; test/cable.test.js). A null start at a held current or behind R, where the definition
 writes a region's c0 (numbers or profiles: definition.js c0Given), is its seeds, projected with each
-terminal whose V is an unknown pinned at its V at rest with that terminal open (`start: 'seeds'`; one
-behind R that stores nothing, chargelessTerminal, at its steady state behind R, its load line, as its
-V is algebraic); where none is written, the device at rest: solve's state with that terminal open (a
+terminal whose V is an unknown pinned at its V at rest with that terminal open (`start: 'seeds'`); one
+that stores nothing (chargelessTerminal: no plate, its boxes strictly neutral) isn't pinned, as its V is
+algebraic: the projection solves it from its current's balance at the seeds (behind R on its load line),
+its rest V the guess, so row 0 is the state of the c0 written (a closed liquid junction's electrode,
+pinned at the mixed rest's V, read 0 mV at row 0 against the junction's 31 mV a nanosecond later,
+test/junction-start.test.js); where none is written, the device at rest: solve's state with that terminal open (a
 source's behind R solved on the variant holding it at I = 0, carried back), from which the drive
 steps on as a jump that keeps its charge. (Behind R the start had been the cold guess at the floating
 pass's V, or with a c0 pinned at the steady state behind R, the source for a plate: a gate's RC curve
@@ -775,7 +778,8 @@ every node. `solve(model, null)` keeps a sealed stretch's seeds' total (a diffus
 which no c0 seeds, counting 0, as in advance's projection: the layer forms from its edge's ions, so the
 inventory is c0's whichever start converged); `advance` from a null state
 projects onto each node's seed (at a held current or behind R too, numbers or a profile, each
-terminal whose V is an unknown pinned at its V at rest, `diagnostics.start: 'seeds'`; only a device
+terminal whose V is an unknown pinned at its V at rest, one that stores nothing solved from its current's
+balance instead, `diagnostics.start: 'seeds'`; only a device
 with no c0 written starts at rest there), and its cold start (`coldStart(…, { seeds: true })`) puts each
 seeded neutral store at its seed by its law's inverse, so a start 12 decades below a held level no
 longer climbs an exponential's side in the projection's Newton; its local neutrality counts each

@@ -188,8 +188,10 @@ Errors say what to give. Beyond those:
   `dev.edit({ T: 350, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si })`.
 - **A steady solve of a closed cell where every ion can cross** is complete mixing. To watch a
   junction or a salt bridge form, `advance()` from the unmixed `c0` (cold), a species one solution
-  holds none of given a trace (1e-6 mol/m³ beside 1 M runs; 1e-2 runs about twice as fast, the
-  voltage a few hundredths of a mV off).
+  holds none of given a trace (1e-6 mol/m³ beside 0.1 M runs; 1e-2 runs about twice as fast, the
+  voltage a few hundredths of a mV off). Its row 0 already holds the junction's voltage. If the first
+  steps stall beside a 1 M step one cell wide, spread the step over a few cells (a `c0` table) or give
+  it coarser cells (`hmin` 10 µm): the voltage moves by under 0.01 mV.
 
 ## What it won't do
 

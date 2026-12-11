@@ -10,7 +10,8 @@
 // one whose boxes are held neutral stores nothing, and its row is those boxes' charge continuity,
 // I/F = Σ z·F over every species there, chargelessTerminal).
 // A cold start may pin current-held terminals' V̂ (pins: Map terminal → V̂): advance's prepared start,
-// a c0 profile at a held current, each at the device's rest V. A compartment whose only stores are a conductor's face charges is set by its level, not its
+// a c0 profile at a held current, each at the device's rest V; a terminal that stores nothing takes its
+// pin as its guess only, its V solved from its current's balance at the seeds. A compartment whose only stores are a conductor's face charges is set by its level, not its
 // amount: the electrolyte behind it would float. At a jump it moves rigidly with the contact that
 // holds the conductor (its ohmic drop, so its current, carries across): the metal's RC (~1e-14 s for
 // 1 µm of Pt on 0.28 F/m²) is booked as an impulse, its face's charge change, as 1.x books an ideal
@@ -204,6 +205,11 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     // total, started e^-47 below its seed beside the membrane: "Newton stalled at the level of A-")
     const voltages = pins && model.terminals.map((_, t) => pins.get(t));
     const cold = coldStart(model, x.V, { seeds: true, voltages });
+    // (a terminal that stores nothing is pinned nowhere: its V is algebraic, set at once by its current's
+    // balance at the seeds, so its pin only starts the guess. Held at its V at rest, a closed cell's
+    // electrode read the mixed rest's voltage at t0 against the c0 written, and the first steps had to
+    // jump it there)
+    if (pins) pins = new Map([...pins].filter(([t]) => !chargelessTerminal(model, t)));
     x.u.set(cold.u);
     x.uLo.set(cold.uLo);
     evaluate(model, x.u, x.uLo, x.V, x.ws);
