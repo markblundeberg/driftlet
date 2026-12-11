@@ -57,7 +57,7 @@ test("compileInWorker starts dist/worker-thread.js, and its device's results and
   // URL's origin is 'null', so worker-device.js starts it as from an opaque origin, through a data: URL
   // that imports the thread's own: that URL is read out of it)
   const urls = [];
-  const thread = (url) => /^data:/.test(url) ? JSON.parse(/^import (".*");$/.exec(decodeURIComponent(url.slice(url.indexOf(',') + 1)))[1]) : url;
+  const thread = (url) => /^data:/.test(url) ? JSON.parse(/\bimport\(("[^"]*")\)/.exec(decodeURIComponent(url.slice(url.indexOf(',') + 1)))[1]) : url;
   globalThis.Worker = class {
     constructor(url, opts) {
       urls.push(thread(String(url)));

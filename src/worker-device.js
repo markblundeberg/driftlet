@@ -73,12 +73,7 @@ function startWorker() {
   // chat's canvas limits to blob:, and a dynamic one as a script, under script-src, which allows the CDN.
   // Messages that arrive before the import settles are held, then dispatched in order; a refused import
   // is posted back as { id: 0, loaded: false, message })
-  const code = `const held = [], hold = (e) => held.push(e.data);
-addEventListener('message', hold);
-import(${JSON.stringify(url.href)}).then(() => {
-  removeEventListener('message', hold);
-  for (const data of held) dispatchEvent(new MessageEvent('message', { data }));
-}, (e) => postMessage({ id: 0, loaded: false, message: String(e?.message ?? e) }));`;
+  const code = `const held = [], hold = (e) => held.push(e.data); addEventListener('message', hold); import(${JSON.stringify(url.href)}).then(() => { removeEventListener('message', hold); for (const data of held) dispatchEvent(new MessageEvent('message', { data })); }, (e) => postMessage({ id: 0, loaded: false, message: String(e?.message ?? e) }));`;
   if (here === 'null') return new Worker(`data:text/javascript,${encodeURIComponent(code)}`, { type: 'module' });
   return new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
 }

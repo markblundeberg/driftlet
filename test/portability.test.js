@@ -62,7 +62,9 @@ function importProblems(f, text) {
     else if (rel.startsWith('..') || rel.split(sep)[0] === '') out.push(`${f}: import from '${spec}' leaves src/`);
     else if (!existsSync(to)) out.push(`${f}: import from '${spec}': no such file`);
   }
-  if (/\bimport\s*\(/.test(text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''))) out.push(`${f}: a dynamic import()`); // (a JSDoc type, import('./types.js'), is a comment)
+  // (a JSDoc type, import('./types.js'), is a comment; a template string is code for another realm, a
+  // Worker's boot script, not an import of this module's)
+  if (/\bimport\s*\(/.test(text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').replace(/`[^`]*`/g, '``'))) out.push(`${f}: a dynamic import()`);
   return out;
 }
 
@@ -75,6 +77,7 @@ test(`every import is a relative path to a .js file in src/ (what a browser and 
     [1, 1, 1, 1, 1, 1],
   );
   assert.deepEqual(importProblems('kernels/contour-factor.js', "import { inversePower } from '../border.js';\n/** @param {import('./types.js').T} t */"), []);
+  assert.deepEqual(importProblems('worker-device.js', "const code = `import(${JSON.stringify(href)}).then(go);`;"), []);
 });
 
 const GLOBALS = ['process', 'require', 'Buffer', '__dirname', '__filename', 'window', 'document', 'self', 'global'];
