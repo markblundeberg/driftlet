@@ -616,7 +616,7 @@ const def = {
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
   grid: { hmin: 1e-9, hmax: 20e-9 },
 };
-console.log(describe(def)); // => 2 regions, donor-like 1.00e+17 cm⁻³, Debye length 13 nm, 36 m²/s is beyond any real diffusivity
+console.log(describe(def)); // => 2 regions, donor-like 1.00e+17 cm⁻³, Debye length 13 nm, 36 m²/s is beyond any room-temperature material's
 console.log(unitWarnings(def)[0].code); // => units.D
 ```
 

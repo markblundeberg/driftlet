@@ -115,11 +115,11 @@ test('D15: a V→I switch the call names adds no warning; a carry onto a new dev
   assert.ok(moving.ok && moving.state.history?.step !== undefined, moving.reason);
   const pulse = dev.advance({ from: moving, by: 1e-9, I: { right: moving.terminals.right.current } });
   assert.ok(pulse.ok, pulse.reason);
-  assert.deepEqual(pulse.warnings.map((w) => w.code), ['transport.doping-mobility']);
+  assert.deepEqual(pulse.warnings.map((w) => w.code), []);
   // and back, I→V
   const back = dev.advance({ from: pulse, by: 1e-9, V: { right: 0.3 } });
   assert.ok(back.ok, back.reason);
-  assert.deepEqual(back.warnings.map((w) => w.code), ['transport.doping-mobility']);
+  assert.deepEqual(back.warnings.map((w) => w.code), []);
   // onto a regrid, the history isn't carried and that is said
   const fine = dev.regrid({ hmin: 1e-9, hmax: 10e-9 });
   const carried = fine.carry(moving);

@@ -135,7 +135,7 @@ import { solutionParts as solutionParts2 } from './readout.js';
 import { carry as carry2, stateModel, familyHas } from './carry.js';
 import { named } from './names.js';
 import { nearest, RENAMES } from './options.js';
-import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain, siliconMobilityWarnings } from './api-definition.js';
+import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
 import { extremeDiffusivityWarnings } from './unit-warnings.js';
 import { c0OffNeutral } from './definition.js';
 import { probeReader } from './probes.js';
@@ -726,7 +726,7 @@ export class CompiledDevice {
     }
     this.#def = meta.merged;
     meta.warnings = [
-      ...meta.warnings, ...siliconMobilityWarnings(this.#def), ...extremeDiffusivityWarnings(this.#def),
+      ...meta.warnings, ...extremeDiffusivityWarnings(this.#def),
       ...(this.#model.warnings ?? []).map((w) => ({ ...w, message: respell(w.message, meta), where: respell(w.where, meta) })),
     ];
     this.#meta = meta;

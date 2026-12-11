@@ -23,6 +23,7 @@
 import { compile, internalsOf } from './api.js';
 import { EPS0, FARADAY, AVOGADRO } from './constants.js';
 import { unitWarnings } from './unit-warnings.js';
+import { siliconMobilityWarnings } from './api-definition.js';
 import { isObj, KitError } from './kit-error.js';
 
 // a two-state law's parameters in words (constitutive.js saturating)
@@ -69,6 +70,9 @@ export function describe(def) {
   const warnings = [
     ...meta.warnings.filter((w) => w.code !== 'units.D').map((w) => w.message),
     ...unitWarnings(def).map((w) => w.message),
+    // (the author's caution, not a result's warning: it holds for the device, and a learner's page
+    // that prints r.warnings would carry it on every move)
+    ...siliconMobilityWarnings(meta.merged).map((w) => w.message),
   ];
   const total = grid.x[grid.x.length - 1] - grid.x[0];
   lines.push(`${regions.length} region${regions.length > 1 ? 's' : ''}, ${si(total, 'm')}, ${grid.x.length} nodes, T = ${model.T} K`);

@@ -25,6 +25,18 @@ major version.
   device or a Worker's, and `live`'s `set`, `edit`, `define` and `advance`), naming the one options object: `dev.solve({ from: r }, { V })` ignored the
   drive and returned the old state, `ok`, so a sweep written that way was flat without a word.
 
+- **A diffusivity over 1 m²/s warns on every result** (`units.D`): a D typed in cm²/s solved
+  cleanly, 10⁴ too fast. `describe(def)` also cautions where silicon doped to 10¹⁷ cm⁻³ or more
+  still uses its tabulated, lightly doped mobility (resistivity there is about half the real, a
+  twelfth at 10¹⁹), naming the region and `grade.species` for a doping-specific D.
+
+- **The starters print `r.warnings`**, the charging starter's steps stop at 100 mV (its 0.2 and
+  0.25 V put 240 and 1680 mol/L of Cl⁻ at the wall, states the library disowns), the pn and solar
+  demos recombine by midgap SRH (the pn diode now shows depletion-layer recombination and reverse
+  generation), the Daniell page says its sulfates conduct about three times too well (ion pairing;
+  CuSO₄ measured against ideal in docs/experiments.md), and device.md gives an n-electron couple's
+  Tafel slopes and k° in cm/s.
+
 - **`describe(def)` reads a `c0` written as a profile** (`{ x, values }`), where it threw `xs is not
   iterable`.
 

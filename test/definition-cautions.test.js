@@ -13,31 +13,31 @@ const resistor = (doping = { donors: density }) => ({
 const bias = (dev) => dev.solve({ V: { right: V } });
 const byCode = (r, code) => r.warnings.filter((w) => w.code === code);
 
-test("the tabulated Si mobility cautions at high doping while preserving the slab's Einstein current", () => {
+test("describe() cautions where tabulated Si mobility meets high doping, and a result doesn't carry it, keeping the slab's Einstein current", () => {
+  const caution = (def) => describe(def).split('\n').filter((l) => /lightly doped mobility/.test(l));
   const dev = compile(resistor()), r = bias(dev);
   assert.ok(r.ok, r.reason);
   const conductivity = FARADAY * density * 0.15;
   assert.ok(Math.abs(r.terminals.right.current / (conductivity * V / length) - 1) < 1e-10);
-  const [w] = byCode(r, 'transport.doping-mobility');
-  assert.equal(w?.where, 'regions[0]');
-  assert.match(w.message, /sample.*1\.00e\+17 cm⁻³.*e- and h\+.*grade\.species/);
-  assert.equal(byCode(r, 'transport.doping-mobility').length, 1);
-  assert.equal(byCode(bias(compile(resistor({ donors: density * 0.9 }))), w.code).length, 0);
+  // (an author's caution: on every result, a learner's page that shows r.warnings would carry it on each move)
+  assert.deepEqual(r.warnings.map((w) => w.code), []);
+  const [line, ...more] = caution(resistor());
+  assert.match(line, /sample.*1\.00e\+17 cm⁻³.*e- and h\+.*grade\.species/);
+  assert.equal(more.length, 0);
+  assert.equal(caution(resistor({ donors: density * 0.9 })).length, 0);
+  // (1e17 cm⁻³ typed as 0.166 mol/m³ is cautioned too)
+  assert.equal(caution(resistor({ donors: 0.166 })).length, 1);
 
   const graded = dev.edit({ 'regions/sample/grade': { species: { 'e-': { D: units.cm2PerS(18) } } } });
-  assert.match(byCode(bias(graded.regrid({ hmax: length / 10 })), w.code)[0]?.message ?? '', /\(h\+\)/);
+  assert.match(caution(graded.regrid({ hmax: length / 10 }).definition)[0] ?? '', /\(h\+\)/);
   const both = graded.edit({ 'regions/sample/grade/species/h+': { D: units.cm2PerS(7) } });
-  assert.equal(byCode(bias(both), w.code).length, 0);
+  assert.equal(caution(both.definition).length, 0);
 
   // A compensated region scatters off both impurities. The maximum over its own interval
   // includes an interior knot and excludes a larger value beyond its right edge.
   const donors = { x: [0, length / 2, length, 2 * length], values: [0, 0.6 * density, 0, 10 * density] };
-  for (const [acceptors, count] of [[0.2 * density, 0], [0.5 * density, 1]]) {
-    const r2 = bias(compile(resistor({ donors, acceptors })));
-    assert.ok(r2.ok, r2.reason);
-    assert.equal(byCode(r2, w.code).length, count);
-  }
-  assert.equal(byCode(bias(compile(resistor({ fixedCharge: -FARADAY * density }))), w.code).length, 1);
+  for (const [acceptors, count] of [[0.2 * density, 0], [0.5 * density, 1]]) assert.equal(caution(resistor({ donors, acceptors })).length, count);
+  assert.equal(caution(resistor({ fixedCharge: -FARADAY * density })).length, 1);
 });
 
 test('a cm²/s diffusivity entered as m²/s warns on the answer without rescaling its Einstein current', () => {
@@ -51,7 +51,7 @@ test('a cm²/s diffusivity entered as m²/s warns on the answer without rescalin
   assert.ok(Math.abs(r.terminals.right.current / current - 1) < 1e-10);
   assert.deepEqual(byCode(r, 'units.D').map((w) => w.where), [at]);
   assert.match(r.warnings.find((w) => w.where === at).message, /units\.cm2PerS/);
-  assert.equal(describe(def).match(/beyond any real diffusivity/g)?.length, 1);
+  assert.equal(describe(def).match(/beyond any room-temperature material's/g)?.length, 1);
   const fixed = dev.edit({ 'materials/epitaxy/species/e-/D': units.cm2PerS(D) });
   const corrected = bias(fixed);
   assert.equal(byCode(corrected, 'units.D').length, 0);

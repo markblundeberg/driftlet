@@ -176,7 +176,7 @@ export function siliconMobilityWarnings(def) {
     for (const p of [donors, acceptors, fixedCharge]) {
       if (isTable(p)) for (const x of p.x) if (a < x && x < b) peak = Math.max(peak, dopingAt(x));
     }
-    if (peak < 1e23 / AVOGADRO) return;
+    if (peak < 0.99e23 / AVOGADRO) return; // (1e17 cm⁻³, and 0.166 mol/m³ typed for it)
     reference ??= semiconductor('Si', { T: def.T }).materials.Si.species;
     const carriers = ['e-', 'h+'].filter((s) => (reg.grade?.species?.[s]?.D ?? mat.species?.[s]?.D) === reference[s].D);
     if (!carriers.length) return;

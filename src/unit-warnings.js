@@ -35,7 +35,7 @@ const key = (k) => (/^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(
 function extremeDiffusivity(where, D) {
   return {
     code: 'units.D', where,
-    message: `${where}: ${fmt(D)} m²/s is beyond any real diffusivity; D is m²/s (units.cm2PerS)`,
+    message: `${where}: ${fmt(D)} m²/s is beyond any room-temperature material's (silicon's electrons: 3.9e-3 m²/s); D is m²/s (units.cm2PerS)`,
   };
 }
 

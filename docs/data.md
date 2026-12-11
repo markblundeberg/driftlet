@@ -171,8 +171,10 @@ it with `trap(semiconductor('Si', { T }), …)` the same way. The trap takes its
   J. Appl. Phys. 67, 2944, 1990). Everything else is from Sze, *Physics of Semiconductor Devices*,
   2nd ed. (1981), appendix "Properties of Ge, Si and GaAs at 300 K", via 1.x (not opened).
   The mobilities are for lightly doped material.
-- **Doped silicon.** `transport.doping-mobility` appears when a region from `semiconductor('Si')`
-  reaches 10¹⁷ cm⁻³ of ionized dopants and still uses a tabulated diffusivity. The check sums
+- **Doped silicon.** `describe(def)` cautions where a region from `semiconductor('Si')` reaches
+  10¹⁷ cm⁻³ of ionized dopants and still uses a tabulated diffusivity (an author's caution, not a
+  result's warning: it holds for the device, and a page that shows `r.warnings` would carry it on
+  every move; and in a junction the side that sets the current may be the lighter one, below it). The check sums
   donors and acceptors because both scatter carriers. When the region specifies `fixedCharge`,
   the check uses its magnitude divided by $`F`$ as an estimate. Supply a doping-specific $`D = \mu RT/F`$
   in m²/s for each carrier with [`grade.species`](device.md#graded-regions). A uniform layer
