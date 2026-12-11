@@ -123,7 +123,8 @@ function play() {
     const q = (sol.terminals.left.charge - step.D0) / step.Q, t = sol.time - step.t0;
     if (t &gt; 0) seen.push([t, q]);
     if (sol.done) k++;
-    document.getElementById('readout').textContent = `ψ = ${(psi * 1000).toFixed(0)} mV, t = ${t &lt; 100 * tau ? (t / tau).toPrecision(3) : (t / tau).toFixed(0)} τ: electrode charge ${(q * 100).toFixed(1)}% of ${step.Q.toPrecision(4)} C/m² (Gouy–Chapman: ${gouyChapman(psi).toPrecision(4)})` + sol.warnings.map((w) =&gt; ` · Warning: ${w.message}`).join('');
+    // A frame that spends its budget resumes below. Show warnings that still need attention.
+    document.getElementById('readout').textContent = `ψ = ${(psi * 1000).toFixed(0)} mV, t = ${t &lt; 100 * tau ? (t / tau).toPrecision(3) : (t / tau).toFixed(0)} τ: electrode charge ${(q * 100).toFixed(1)}% of ${step.Q.toPrecision(4)} C/m² (Gouy–Chapman: ${gouyChapman(psi).toPrecision(4)})` + sol.warnings.filter((w) =&gt; w.code !== 'advance.budget').map((w) =&gt; ` · Warning: ${w.message}`).join('');
     document.getElementById('figure').innerHTML = plots(sol, step, psi, seen);
     if (k &lt; times.length) requestAnimationFrame(frame);
   };
@@ -206,7 +207,8 @@ function play() {
     const q = (sol.terminals.left.charge - step.D0) / step.Q, t = sol.time - step.t0;
     if (t > 0) seen.push([t, q]);
     if (sol.done) k++;
-    document.getElementById('readout').textContent = `ψ = ${(psi * 1000).toFixed(0)} mV, t = ${t < 100 * tau ? (t / tau).toPrecision(3) : (t / tau).toFixed(0)} τ: electrode charge ${(q * 100).toFixed(1)}% of ${step.Q.toPrecision(4)} C/m² (Gouy–Chapman: ${gouyChapman(psi).toPrecision(4)})` + sol.warnings.map((w) => ` · Warning: ${w.message}`).join('');
+    // A frame that spends its budget resumes below. Show warnings that still need attention.
+    document.getElementById('readout').textContent = `ψ = ${(psi * 1000).toFixed(0)} mV, t = ${t < 100 * tau ? (t / tau).toPrecision(3) : (t / tau).toFixed(0)} τ: electrode charge ${(q * 100).toFixed(1)}% of ${step.Q.toPrecision(4)} C/m² (Gouy–Chapman: ${gouyChapman(psi).toPrecision(4)})` + sol.warnings.filter((w) => w.code !== 'advance.budget').map((w) => ` · Warning: ${w.message}`).join('');
     document.getElementById('figure').innerHTML = plots(sol, step, psi, seen);
     if (k < times.length) requestAnimationFrame(frame);
   };
