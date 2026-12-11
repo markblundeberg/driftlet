@@ -16,6 +16,9 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<style>
+  #wavelength[hidden], #eqe[hidden] { display: none; }
+</style>
 </head>
 <body>
 <main>
@@ -44,15 +47,15 @@
     </svg>
     <figcaption><b>Simulated along the red line</b> (not to scale): <span id="slice"></span></figcaption>
   </figure>
-  <p>A silicon solar cell, a thin n⁺ emitter on a 60 µm p base, lit by one colour at a time: its
-    current–voltage curve and its spectral response, both checked against textbook theory, where the light
-    makes electron–hole pairs and the quasi-Fermi levels split, and where its power goes. Blue light is absorbed within a fraction of a
-    micron, in the emitter; infrared goes deep into the base, or straight through. Vary the bias, the
-    wavelength, the light and the base's lifetime (1× light is 1.8 × 10¹⁷ photons per cm² per second, 29 mA/cm²
-    if every one were collected). (More about the model below.)</p>
+  <p>Light falls on a silicon solar cell with a thin n⁺ emitter and a 60 µm p base. Choose one colour to see
+    how deep it goes, or choose sunlight to see where a whole sun's power goes. Blue light is absorbed
+    within a fraction of a micron, in the emitter. Infrared goes deep into the base or straight through.
+    Vary the bias, light intensity and base lifetime to see how the current and quasi-Fermi levels respond.
+    With one colour, 1× is 1.8 × 10¹⁷ photons per cm² per second, or 29 mA/cm² if every photon made a collected pair.</p>
   <div class="controls">
+    <label>illumination <select id="illumination"><option value="colour">one colour</option><option value="sun">sunlight (AM1.5G)</option></select></label>
     <label>bias V <input id="V" type="range" min="0" max="0.65" step="0.005" value="0.5"><output id="Vout"></output></label>
-    <label>wavelength <input id="lambda" type="range" min="400" max="1100" step="10" value="600"><output id="lambdaOut"></output></label>
+    <label id="wavelength">wavelength <input id="lambda" type="range" min="400" max="1100" step="10" value="600"><output id="lambdaOut"></output></label>
     <label>light <input id="G" type="range" min="0.1" max="3" step="0.1" value="1"><output id="Gout"></output></label>
     <label>base lifetime <input id="tau" type="range" min="-8.2" max="-4.2" step="0.25" value="-6.2"><output id="tauOut"></output></label>
     <label><input id="zoom" type="checkbox"> zoom on the front 3 µm</label>
@@ -69,12 +72,12 @@
   </div>
   <details class="code" id="checks"><summary></summary><pre></pre></details>
   <h2>About this simulation</h2>
-  <p>Light is a reservoir: the reaction photon → e⁻ + h⁺, its rate falling off as the light is absorbed
-    (Beer–Lambert), G(x) = Φα e<sup>−αx</sup>, with silicon's absorption coefficient α at each wavelength from
-    M. A. Green, <i>Sol. Energy Mater. Sol. Cells</i> <b>92</b>, 1305 (2008). The photons' μ is their energy
-    ħω, the most it can be: the reverse reaction, a pair recombining into the light, is then negligible while
-    the quasi-Fermi levels split by much less than ħω. There's no reflection; every photon enters the front,
-    and what reaches the back leaves.</p>
+  <p>Each absorbed photon makes an electron–hole pair. For one colour the rate falls with depth by
+    Beer–Lambert's law, G(x) = Φα e<sup>−αx</sup>, with silicon's absorption coefficient α from
+    M. A. Green, <i>Sol. Energy Mater. Sol. Cells</i> <b>92</b>, 1305 (2008). For sunlight the kit
+    adds three beams fitted to Green's absorption data and the ASTM G173 AM1.5G spectrum.
+    Photons enter without reflection and get one pass through the silicon. The model prescribes
+    generation from the incoming light and uses a separate recombination rate for the carriers.</p>
   <p>The band diagram is the familiar one, electron energy up: the band edges
     E<sub>c</sub> and E<sub>v</sub> (thin) and the quasi-Fermi levels E<sub>Fn</sub> and E<sub>Fp</sub>
     (thick), one Fermi level wherever the carriers are in equilibrium with each other. A slope in a
@@ -91,7 +94,7 @@
     base, L<sub>p</sub> in the heavily doped emitter, where the lifetime is a thousand times shorter. So blue
     light, absorbed in the emitter, is mostly lost to the front contact; red light, absorbed within a
     diffusion length of the junction, is collected; and infrared is barely absorbed at all. The middle plot
-    draws G(x) and the part collected, G(x)η(x), whose area is J<sub>sc</sub>/q. The spectral response plots
+    draws G(x) and the part collected, G(x)η(x), whose area is J<sub>sc</sub>/q. With one colour, the spectral response plots
     J<sub>sc</sub>/qΦ, the external quantum efficiency, at short circuit (so the bias doesn't enter) and the
     present light (which, at low injection, doesn't matter either: the response is linear), simulated at
     each colour against
@@ -105,6 +108,12 @@
     electrons, at 10¹⁹ cm⁻³, are a third of the way to the conduction band's effective density of states,
     past where the Boltzmann statistics this model uses hold well (there they overstate the density by 12%
     against Fermi–Dirac's).</p>
+  <p>Under sunlight the bars start with the whole AM1.5G spectrum, 1000.37 W/m² at one sun.
+    Photons with less energy than silicon's optical gap (about 1.12 eV) pass through. Some photons
+    above the gap reach the back before they are absorbed, especially near the gap. For the photons
+    absorbed in each of the three bands we use that band's mean photon energy. That makes the
+    absorbed power, the power leaving the back and the heat from cooling approximate. Once a pair
+    is made, its power is divided as below. The band diagram uses the material's 1.1242 eV gap at 300 K.</p>
   <p>Where the light's power goes (the bars, and under the band diagram where along the cell it is
     lost): each photon absorbed carries ħω, 59.8 mW/cm² at the page's start (600 nm, 0.5 V), in three
     shares. ħω − E<sub>g</sub>, 27.3, is heat at once, as the hot carriers cool to the band edges: it
@@ -126,13 +135,18 @@
 </main>
 <script type="module">
 import { compile, units, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
-import { ohmic, semiconductor, live, check, dissipation } from '../src/kit.js';
+import { ohmic, semiconductor, siliconSunlight, live, check, dissipation } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
 import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest, checksPanel } from './common.js';
 
 const Si = semiconductor('Si'), We = units.um(0.5), Wb = units.um(60), W = We + Wb, ND = units.perCm3(1e19), NA = units.perCm3(1e16);
 const PHI1 = 3e-3; // photon flux at "1×" light, mol/(m²·s): 1.8e17 photons per cm² per second, 29 mA/cm² if all collected
+// ASTM G173 global-tilt irradiance integrated over the full table and over the three
+// siliconSunlight() bands: 280–631 nm, 631–933 nm, and 933 nm to hc/(1.12 eV).
+const SUN_POWER = 1000.370655573442; // W/m²
+const SUN_BAND_POWER = { sun1: 381.584457733939, sun2: 323.679785, sun3: 102.584780708276 }; // W/m²
+const SUN_BEAMS = siliconSunlight(); // the flux per sun divides the band's power to give its mean ħω
 // Silicon's absorption coefficient (1/cm) at 300 K, every 50 nm from 400 nm (Green 2008); log-linear between.
 const ALPHA = [9.30e4, 2.41e4, 1.11e4, 6.39e3, 4.18e3, 2.79e3, 1.89e3, 1.31e3, 850, 534, 303, 156, 64, 16.3, 3.5];
 const alphaAt = (nm) => {
@@ -140,8 +154,11 @@ const alphaAt = (nm) => {
   return 100 * Math.exp(Math.log(ALPHA[k]) + (t - k) * Math.log(ALPHA[k + 1] / ALPHA[k])); // 1/m
 };
 
-// The cell at bias V, lit at wavelength nm and intensity light (1 is PHI1), its recombination's rate
-// constant kf.
+// A wavelength in nm uses the monochromatic flux scale. Null selects AM1.5G, scaled in suns.
+const lightAt = (nm, light) => nm === null ? siliconSunlight({ suns: light })
+  : light > 0 ? { sun: { material: 'Si', flux: PHI1 * light, alpha: alphaAt(nm) } } : {};
+
+// The cell at bias V, with its light and recombination rate constant kf.
 const cell = (V, nm, light, kf) => ({
   T: 300,
   library: [Si],
@@ -153,7 +170,7 @@ const cell = (V, nm, light, kf) => ({
   // Band-to-band recombination: τ = 1/(kf·N), so L_n = √(D τ) ≈ 48 µm in the base at kf = 1e8.
   bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: kf } }],
   // Light absorbed as it goes in, from x = 0: pairs made at G(x) = Φα e^{−αx}, mol/(m³·s).
-  light: light > 0 ? { sun: { material: 'Si', flux: PHI1 * light, alpha: alphaAt(nm) } } : {}, // (a dark cell has none)
+  light: lightAt(nm, light),
   grid: { hmin: units.nm(0.25), hmax: units.um(1) }, // check() says hmin 1 nm left the emitter's depletion charge 2 % off
 });
 // What the cell delivers, mA/cm²: the current out of its right contact, the p side's, which is where
@@ -190,7 +207,7 @@ async function curve(dev) {
   }
   return { J, state };
 }
-// The lit cell (its device, at wavelength nm and intensity light) against the dark one: its curve,
+// The lit cell against the dark one: its curve,
 // its open circuit (the terminal floating, warm from the end of the sweep), and the theory each is
 // read against.
 async function operating(dev, nm, light, kf, dark) {
@@ -199,7 +216,8 @@ async function operating(dev, nm, light, kf, dark) {
   const Jsc = lit[0], Voc = oc.terminals.right.V, V = lit.map((_, k) => k * 0.01);
   const Pmax = Math.max(...V.map((v, k) => v * lit[k]));
   const J0 = -dark[30] / (Math.exp(0.3 / VT) - 1); // from the dark curve at 0.3 V
-  const theory = (FARADAY * PHI1 * light * collection(kf).eqe(alphaAt(nm))) / 10; // collection theory's J_sc
+  const { eqe } = collection(kf);
+  const theory = FARADAY / 10 * Object.values(lightAt(nm, light)).reduce((sum, { flux, alpha }) => sum + flux * eqe(alpha), 0);
   return { V, lit, oc, Jsc, Voc, Pmax, J0, theory, ideal: VT * Math.log(Jsc / J0 + 1) };
 }
 // The spectral response at short circuit and the given light, every 50 nm (at(nm) the cell's device
@@ -224,106 +242,51 @@ async function spectral(at, light, kf) {
 // levels, and recombination in each region. Each is selected by its fields, not its label.
 function budget(r, nm, light) {
   const d = dissipation(r);
-  const hw = ((6.62607015e-34 * 2.99792458e8) / (nm * 1e-9)) * AVOGADRO, Eg = el.mu0 + ho.mu0; // J/mol of photons, of pairs
-  const photons = PHI1 * light * -Math.expm1(-alphaAt(nm) * W); // absorbed, mol/(m²·s): every one makes a pair
+  const Eg = nm === null ? units.eV(1.12) : el.mu0 + ho.mu0; // J/mol of pairs
+  let photons, absorbed, incident, belowGap, escape;
+  if (nm === null) {
+    let aboveGap = 0;
+    photons = 0;
+    absorbed = 0;
+    for (const [name, power] of Object.entries(SUN_BAND_POWER)) {
+      const made = r.light[name].total; // mol/(m²·s) of pairs made by this beam
+      photons += made;
+      absorbed += made * (power / SUN_BEAMS[name].flux);
+      aboveGap += power * light;
+    }
+    incident = SUN_POWER * light;
+    belowGap = incident - aboveGap;
+    escape = aboveGap - absorbed;
+  } else {
+    const hw = ((6.62607015e-34 * 2.99792458e8) / (nm * 1e-9)) * AVOGADRO;
+    photons = r.light.sun?.total ?? 0;
+    absorbed = photons * hw;
+  }
   const pairs = d.input.reduce((a, x) => a + x.power, 0), delivered = d.out.reduce((a, x) => a + x.power, 0);
   const transport = (sp) => d.byMechanism.find((m) => m.mechanism === 'transport' && m.species === sp);
   const recombination = d.byMechanism.find((m) => m.mechanism === 'reaction' && m.equation === 'e- + h+ = 0');
   const inRegion = (region) => d.parts.find((p) => p.mechanism === 'reaction' && p.region === region)?.power ?? 0;
   const zero = r.x.map(() => 0);
   return {
-    absorbed: photons * hw, thermalised: photons * (hw - Eg), entropy: photons * Eg - pairs, pairs, delivered,
+    incident, belowGap, escape, absorbed, thermalised: absorbed - photons * Eg, entropy: photons * Eg - pairs, pairs, delivered,
     electrons: transport('e-')?.power ?? 0, holes: transport('h+')?.power ?? 0, emitter: inRegion('n⁺'), base: inRegion('p'),
     total: d.total, residual: d.residual, profile: d.profile,
     density: { electrons: transport('e-')?.density ?? zero, holes: transport('h+')?.density ?? zero, recombination: recombination?.density ?? zero },
   };
 }
-// (All above runs without a page: test/demos-semis.test.js checks it against the theory.)
-
-const V = document.getElementById('V'), lambda = document.getElementById('lambda'), light = document.getElementById('G'), life = document.getElementById('tau');
-const zoom = document.getElementById('zoom');
-for (const el of [V, lambda, light, life]) fromQuery(el);
-zoom.checked = new URLSearchParams(location.search).has('zoom');
-// The slider is the base's minority lifetime τₙ = 1/(kf·N_A), on a log scale.
-const kf = () => 1 / (10 ** +life.value * NA); // m³/(mol·s)
-
-// The sweeps solve in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
-// promises), so the page stays responsive while they run: one Worker for the page, each cell an edit
-// of the device there (its light and lifetime), freed when its sweep is done. (offThread is false in
-// a screenshot, on virtual time, which no Worker's answer reaches: there they solve here.)
-const sweeper = (offThread ? compileInWorker : compile)(cell(0, 600, 1, kf()));
-const cellAt = async (nm, G, k) => (await sweeper).edit({ 'light/sun': cell(0, nm, G, k).light.sun, 'bulkReactions/0/kf/Si': k });
-const swept = async (dev, f) => {
-  try { return await f(dev); } finally { dev.release?.(); }
-};
-
-// What each sweep was made at, so a release recomputes only what moved: the dark curve and the
-// spectrum don't depend on the wavelength, nor the dark curve on the light.
-let jv, dark, spectrum, made = {};
-async function sweep() {
-  const nm = +lambda.value, G = +light.value, k = kf(), at = { dark: `${k}`, spectrum: `${G} ${k}`, jv: `${nm} ${G} ${k}` };
-  const d = made.dark === at.dark ? dark : (await swept(await cellAt(400, 0, k), curve)).J;
-  const sp = made.spectrum === at.spectrum ? spectrum : await spectral((w) => cellAt(w, G, k), G, k);
-  const op = made.jv === at.jv && d === dark ? jv : await swept(await cellAt(nm, G, k), (dev) => operating(dev, nm, G, k, d));
-  if (op !== jv) {
-    const { Jsc, Voc, Pmax, theory, ideal } = op;
-    op.stats = `J_sc = ${Jsc.toFixed(2)} mA/cm² (collection theory ${theory.toFixed(2)}) · V_oc = ${Voc.toFixed(3)} V (V_T ln(J_sc/J₀ + 1) = ${ideal.toFixed(3)}) · FF = ${(Pmax / (Jsc * Voc)).toFixed(3)} · P_max = ${Pmax.toFixed(2)} mW/cm²`;
-  }
-  [dark, spectrum, jv, made] = [d, sp, op, at];
-  // The kit's checks at open circuit (when their panel is opened): where every pair goes (nothing
-  // collected: they recombine in the base or at the contacts), and the same cell on a grid twice as
-  // fine (V_oc and the charges unchanged).
-  checks(jv.oc, `the open circuit at ${nm} nm, ${G.toFixed(1)}× light, τₙ ${life.value < -6 ? `${+(1e9 * 10 ** +life.value).toPrecision(2)} ns` : `${+(1e6 * 10 ** +life.value).toPrecision(2)} µs`}`);
-  if (last) draw(last);
-}
-const say = (e) => {
-  document.getElementById('stats').textContent = `no answer at this state: ${e.message}`;
-  console.error(e);
-};
-// (one sweep at a time: a release made while one runs asks for one more, at the sliders as they are then)
-const checks = checksPanel(document.getElementById('checks'), check);
-const recompute = latest(sweep, { stale: ['jv', 'eqe'].map((id) => document.getElementById(id)), say });
-
-recompute();
-// live() solves each change warm from the last, merging slider moves made during a solve; a change
-// it can't answer keeps the last good result, and says why.
-const dev = live(cell(+V.value, +lambda.value, +light.value, kf()), {
-  onresult(r, info) {
-    if (!r) return say(new Error(info.reason ?? info.error)); // (a failure before any result)
-    try { draw(r); } catch (e) { say(e); }
-  },
-});
-const answered = ({ info }) => info.failed && say(new Error(info.reason ?? info.error?.message));
-const relight = () => dev.edit({ 'light/sun/flux': PHI1 * +light.value, 'light/sun/alpha': alphaAt(+lambda.value), 'bulkReactions/0/kf/Si': kf() }).then(answered);
-V.addEventListener('input', () => dev.set({ V: { right: +V.value } }).then(answered));
-for (const el of [lambda, light, life]) {
-  el.addEventListener('change', () => {
-    recompute();
-    relight();
-  });
-}
-zoom.addEventListener('change', () => last && draw(last));
-for (const el of [lambda, light, life]) el.addEventListener('input', labels); // (readouts while dragging; the solves on release)
-
-// The sliders' readouts.
-function labels() {
-  const tau = 1 / (kf() * NA), nm = +lambda.value, depth = 1 / alphaAt(nm), { Ln } = collection(kf());
-  document.getElementById('lambdaOut').innerHTML =
-    `<span style="display:inline-block;width:0.8em;height:0.8em;border-radius:50%;vertical-align:-0.05em;background:${nm > 700 ? '#555' : `hsl(${hue(nm)} 90% 50%)`}"></span> ${nm} nm, 1/α = ${depth < 1e-6 ? `${(depth * 1e9).toFixed(0)} nm` : depth < 1e-3 ? `${+(depth * 1e6).toPrecision(2)} µm` : `${+(depth * 1e3).toPrecision(2)} mm`}`;
-  document.getElementById('Gout').textContent = `${(+light.value).toFixed(1)}×`;
-  document.getElementById('tauOut').textContent = `τₙ ${tau < 1e-6 ? `${+(tau * 1e9).toPrecision(2)} ns` : `${+(tau * 1e6).toPrecision(2)} µs`}, Lₙ ${+(Ln * 1e6).toPrecision(2)} µm`;
-}
-// A wavelength's colour, roughly, for the readout.
-const hue = (nm) => (nm < 440 ? 270 : nm < 490 ? 270 - ((nm - 440) * 90) / 50 : nm < 580 ? 180 - ((nm - 490) * 120) / 90 : nm < 645 ? 60 - ((nm - 580) * 60) / 65 : 0);
-// The budget as bars, each against what the absorbed light carries, in mW/cm².
+// The budget in mW/cm². Sunlight starts at the incident power; one colour starts at absorption.
 function drawBudget(el, b, v) {
-  const mW = (p) => (p / 10).toFixed(2), full = Math.max(b.absorbed, Math.abs(b.delivered) + b.total);
-  const row = (label, p, color, indent = 0) => `<div style="display:grid;grid-template-columns:minmax(12em,30em) 1fr 5.5em;gap:8px;align-items:center;margin:2px 0">
+  const mW = (p) => (p / 10).toFixed(2), full = Math.max(b.incident ?? b.absorbed, Math.abs(b.delivered) + b.total);
+  const columns = b.incident === undefined ? 'minmax(12em,30em) 1fr 5.5em' : 'minmax(0,min(56%,30em)) 1fr 4.5em';
+  const row = (label, p, color, indent = 0) => `<div style="display:grid;grid-template-columns:${columns};gap:8px;align-items:center;margin:2px 0">
     <span style="padding-left:${indent * 1.2}em">${label}</span>
     <span style="display:block;height:0.9em;width:${Math.max(0, (100 * Math.abs(p)) / full).toFixed(2)}%;background:${color};border-radius:2px"></span>
     <span style="text-align:right;font-variant-numeric:tabular-nums">${mW(p)}</span></div>`;
   const out = b.delivered >= 0 ? row('delivered, I·V', b.delivered, 'var(--c6)', 2) : row('brought in by the terminal, −I·V (past V_oc)', -b.delivered, 'var(--muted)', 2);
   el.innerHTML = `<div style="padding:4px 8px"><b>where the light's power goes at V = ${v.toFixed(3)} V</b> (mW/cm², a steady state)
+    ${b.incident === undefined ? '' : row('sunlight incident on the cell', b.incident, 'var(--c4)')
+      + row('below the gap: passes through', b.belowGap, 'var(--muted)')
+      + row('above the gap, not absorbed: leaves the back', b.escape, 'color-mix(in srgb, var(--muted) 55%, var(--panel))')}
     ${row('light absorbed, ħω per photon', b.absorbed, 'color-mix(in srgb, var(--c4) 70%, var(--panel))')}
     ${row('heat at once, hot carriers cooling (ħω − E<sub>g</sub>)', b.thermalised, 'color-mix(in srgb, var(--c2) 45%, var(--panel))', 1)}
     ${row('entropy of dilute pairs (E<sub>g</sub> − Δμ), heat where they recombine', b.entropy, 'color-mix(in srgb, var(--muted) 45%, var(--panel))', 1)}
@@ -334,16 +297,114 @@ function drawBudget(el, b, v) {
     ${row('recombination in the n⁺ emitter', b.emitter, 'var(--driftlet-redox-1, #5a4bc6)', 2)}
     ${row('recombination in the p base', b.base, 'var(--driftlet-redox-1, #5a4bc6)', 2)}</div>`;
 }
-let last;
-function draw(sol) {
-  last = sol;
-  if (!jv) return; // (the sweeps not yet in: draw() again when they are)
-  const v = sol.terminals.right.V, nm = +lambda.value, alpha = alphaAt(nm);
-  const { eta } = collection(kf());
+// (All above runs without a page: test/demos-semis.test.js checks it against the theory.)
+
+const V = document.getElementById('V'), lambda = document.getElementById('lambda'), light = document.getElementById('G'), life = document.getElementById('tau');
+const illumination = document.getElementById('illumination'), zoom = document.getElementById('zoom');
+const jvPlot = document.getElementById('jv'), eqePlot = document.getElementById('eqe');
+for (const el of [V, illumination, lambda, light, life]) fromQuery(el);
+zoom.checked = new URLSearchParams(location.search).has('zoom');
+// The slider is the base's minority lifetime τₙ = 1/(kf·N_A), on a log scale.
+const kf = () => 1 / (10 ** +life.value * NA); // m³/(mol·s)
+const setting = () => ({ nm: illumination.value === 'sun' ? null : +lambda.value, G: +light.value, k: kf() });
+const sunsLabel = (G) => `${G.toFixed(1)} ${G === 1 ? 'sun' : 'suns'}`;
+let selected = setting(), sweptAt, last;
+function lightEdit(nm, G, k) {
+  const beams = lightAt(nm, G), patch = { 'bulkReactions/0/kf/Si': k };
+  // Edits name the beams to drop as well as those to add or replace.
+  for (const name of ['sun', ...Object.keys(SUN_BEAMS)]) patch[`light/${name}`] = beams[name];
+  return patch;
+}
+
+// The sweeps solve in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
+// promises), so the page stays responsive while they run: one Worker for the page, each cell an edit
+// of the device there (its light and lifetime), freed when its sweep is done. (offThread is false in
+// a screenshot, on virtual time, which no Worker's answer reaches: there they solve here.)
+const sweeper = (offThread ? compileInWorker : compile)(cell(0, 600, 1, kf()));
+const cellAt = async (nm, G, k) => (await sweeper).edit(lightEdit(nm, G, k));
+const swept = async (dev, f) => {
+  try { return await f(dev); } finally { dev.release?.(); }
+};
+
+// What each sweep was made at, so a release recomputes only what moved: the dark curve and the
+// spectrum don't depend on the wavelength, nor the dark curve on the light.
+let jv, dark, spectrum, made = {};
+async function sweep() {
+  const selection = selected, { nm, G, k } = selection;
+  const at = { dark: `${k}`, spectrum: nm === null ? made.spectrum : `${G} ${k}`, jv: `${nm} ${G} ${k}` };
+  const d = made.dark === at.dark ? dark : (await swept(await cellAt(400, 0, k), curve)).J;
+  const sp = nm === null || made.spectrum === at.spectrum ? spectrum : await spectral((w) => cellAt(w, G, k), G, k);
+  const op = made.jv === at.jv && d === dark ? jv : await swept(await cellAt(nm, G, k), (dev) => operating(dev, nm, G, k, d));
+  if (op !== jv) {
+    const { Jsc, Voc, Pmax, theory, ideal } = op;
+    op.stats = `J_sc = ${Jsc.toFixed(2)} mA/cm² (collection theory ${theory.toFixed(2)}) · V_oc = ${Voc.toFixed(3)} V (V_T ln(J_sc/J₀ + 1) = ${ideal.toFixed(3)}) · FF = ${(Pmax / (Jsc * Voc)).toFixed(3)} · P_max = ${Pmax.toFixed(2)} mW/cm²`;
+  }
+  [dark, spectrum, jv, made] = [d, sp, op, at];
+  if (selection !== selected) return;
+  sweptAt = selection;
+  // The kit's checks at open circuit (when their panel is opened): where every pair goes (nothing
+  // collected: they recombine in the base or at the contacts), and the same cell on a grid twice as
+  // fine (V_oc and the charges unchanged).
+  const lightName = nm === null ? sunsLabel(G) : `${nm} nm, ${G.toFixed(1)}× light`;
+  checks(jv.oc, `the open circuit at ${lightName}, τₙ ${lifetime(k)}`);
+  if (last?.selection === selection) draw(last.result, selection);
+}
+const say = (e) => {
+  document.getElementById('stats').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+};
+// (one sweep at a time: a release made while one runs asks for one more, at the sliders as they are then)
+const checks = checksPanel(document.getElementById('checks'), check);
+const recompute = latest(sweep, { stale: [jvPlot, eqePlot], say });
+
+// live() solves each change warm from the last, merging slider moves made during a solve; a change
+// it can't answer keeps the last good result, and says why.
+const dev = live(cell(+V.value, selected.nm, selected.G, selected.k));
+// Draw a sweep and a bias point together only when both use the same light and lifetime.
+const answered = (selection) => ({ result, info }) => {
+  if (selection !== selected) return;
+  if (!result || info.failed) return say(new Error(info.reason ?? info.error?.message));
+  last = { result, selection };
+  try { draw(result, selection); } catch (e) { say(e); }
+};
+dev.ready.then(answered(selected));
+recompute();
+V.addEventListener('input', () => dev.set({ V: { right: +V.value } }).then(answered(selected)));
+const relight = () => {
+  const { nm, G, k } = selected = setting();
+  labels();
+  recompute();
+  dev.edit(lightEdit(nm, G, k)).then(answered(selected));
+};
+for (const el of [illumination, lambda, light, life]) el.addEventListener('change', relight);
+zoom.addEventListener('change', () => last?.selection === selected && draw(last.result, selected));
+for (const el of [lambda, light, life]) el.addEventListener('input', labels); // (readouts while dragging; the solves on release)
+
+// The sliders' readouts.
+function lifetime(k) {
+  const tau = 1 / (k * NA);
+  return tau < 1e-6 ? `${+(tau * 1e9).toPrecision(2)} ns` : `${+(tau * 1e6).toPrecision(2)} µs`;
+}
+function labels() {
+  const sun = illumination.value === 'sun', nm = +lambda.value, depth = 1 / alphaAt(nm), { Ln } = collection(kf());
+  document.getElementById('wavelength').hidden = sun;
+  eqePlot.hidden = sun;
+  jvPlot.classList.toggle('wide', sun);
+  document.getElementById('lambdaOut').innerHTML =
+    `<span style="display:inline-block;width:0.8em;height:0.8em;border-radius:50%;vertical-align:-0.05em;background:${nm > 700 ? '#555' : `hsl(${hue(nm)} 90% 50%)`}"></span> ${nm} nm, 1/α = ${depth < 1e-6 ? `${(depth * 1e9).toFixed(0)} nm` : depth < 1e-3 ? `${+(depth * 1e6).toPrecision(2)} µm` : `${+(depth * 1e3).toPrecision(2)} mm`}`;
+  document.getElementById('Gout').textContent = sun ? sunsLabel(+light.value) : `${(+light.value).toFixed(1)}×`;
+  document.getElementById('tauOut').textContent = `τₙ ${lifetime(kf())}, Lₙ ${+(Ln * 1e6).toPrecision(2)} µm`;
+}
+// A wavelength's colour, roughly, for the readout.
+const hue = (nm) => (nm < 440 ? 270 : nm < 490 ? 270 - ((nm - 440) * 90) / 50 : nm < 580 ? 180 - ((nm - 490) * 120) / 90 : nm < 645 ? 60 - ((nm - 580) * 60) / 65 : 0);
+function draw(sol, selection) {
+  if (sweptAt !== selection) return;
+  const v = sol.terminals.right.V, { nm, G: intensity, k } = selection;
+  const { eta } = collection(k);
   document.getElementById('Vout').textContent = `${v.toFixed(3)} V`;
   labels();
   document.getElementById('stats').textContent = jv.stats;
-  chart(document.getElementById('jv'), {
+  chart(jvPlot, {
     xlabel: 'V (V)', ylabel: 'J (mA/cm²), photocurrent +', ylim: [-0.3 * jv.Jsc, 1.15 * jv.Jsc],
     series: [
       { x: jv.V, y: jv.lit, color: colors[2], label: 'under light' },
@@ -352,20 +413,20 @@ function draw(sol) {
       { x: [v], y: [delivered(sol)], color: colors[3], marker: true, width: 0, label: 'now' },
     ],
   });
-  chart(document.getElementById('eqe'), {
+  if (nm !== null) chart(eqePlot, {
     xlabel: 'wavelength (nm)', ylabel: 'EQE at short circuit, J_sc/qΦ', xlim: [400, 1100], ylim: [0, 1.05],
     series: [
       { x: spectrum.fine, y: spectrum.absorbed, color: colors[6], dash: [6, 4], width: 1.2, label: 'absorbed' },
       { x: spectrum.fine, y: spectrum.theory, color: colors[0], width: 1.5, label: 'collection theory' },
       { x: spectrum.nm, y: spectrum.sim, color: colors[2], marker: true, width: 0, label: 'simulated' },
-      { x: [nm], y: [jv.Jsc * 10 / (FARADAY * PHI1 * +light.value)], color: colors[3], marker: true, width: 0, label: 'now' },
+      { x: [nm], y: [jv.Jsc * 10 / (FARADAY * PHI1 * intensity)], color: colors[3], marker: true, width: 0, label: 'now' },
     ],
   });
   const xlim = zoom.checked ? [0, units.um(3)] : undefined;
   levels(document.getElementById('levels'), sol, { energy: true, xlim, title: `bands and quasi-Fermi levels at V = ${v.toFixed(3)} V` });
   // Where the light's power goes at this bias (a steady state: the second law's book, split), and
   // where along the cell it is lost, in W/cm³.
-  const b = budget(sol, nm, +light.value);
+  const b = budget(sol, nm, intensity);
   const peak = b.profile.density.reduce((m, p) => Math.max(m, p), 0) * 1e-6;
   profiles(document.getElementById('heat'), sol, {
     species: [
@@ -373,20 +434,24 @@ function draw(sol) {
       { name: 'h+', c: b.density.holes, label: 'h⁺ running down E_Fp' },
       { c: b.density.recombination, label: 'recombination', role: 'redox' },
     ],
-    title: `where the pairs' power is lost along the cell, at V = ${v.toFixed(3)} V`, ylabel: 'power lost (W/cm³)', scale: 1e-6, log: true, xlim,
+    title: nm === null ? `where pairs lose power at V = ${v.toFixed(3)} V` : `where the pairs' power is lost along the cell, at V = ${v.toFixed(3)} V`,
+    ylabel: 'power lost (W/cm³)', scale: 1e-6, log: true, xlim,
     range: [Math.floor(Math.log10(peak)) - 6, Math.ceil(Math.log10(peak) + 0.3)],
   });
   drawBudget(document.getElementById('power'), b, v);
   // Generation where the light is absorbed, and the part of it collected, in cm⁻³s⁻¹.
-  const G = sol.x.map((x) => PHI1 * +light.value * alpha * Math.exp(-alpha * x));
+  const beams = Object.values(lightAt(nm, intensity));
+  const G = sol.x.map((x) => beams.reduce((sum, { flux, alpha }) => sum + flux * alpha * Math.exp(-alpha * x), 0));
   profiles(document.getElementById('gen'), sol, {
     species: [{ c: G, label: 'G, pairs made', kind: 'standard' }, { c: G.map((g, k) => g * eta(sol.x[k])), label: 'Gη, collected (theory)', role: 'redox' }],
-    title: `where the light makes pairs, and which are collected, at ${nm} nm`, ylabel: 'rate (cm⁻³s⁻¹)', scale: AVOGADRO * 1e-6, log: true, xlim,
+    title: nm === null ? 'pair generation and collection under sunlight' : `where the light makes pairs, and which are collected, at ${nm} nm`,
+    ylabel: 'rate (cm⁻³s⁻¹)', scale: AVOGADRO * 1e-6, log: true, xlim,
     range: [Math.floor(Math.log10(G[0] * AVOGADRO * 1e-6)) - 5, Math.ceil(Math.log10(G[0] * AVOGADRO * 1e-6)) + 0.3],
   });
   profiles(document.getElementById('conc'), sol, { species: ['e-', 'h+'], title: 'carrier densities', ylabel: 'density (cm⁻³)', scale: AVOGADRO * 1e-6, log: true, xlim });
 }
 document.getElementById('slice').textContent = sliceNotation(cell(0, 600, 1, kf()), { 'n⁺': 'n⁺-Si', p: 'p-Si', left: 'front fingers', right: 'back metal' });
+labels();
 showCode();
 </script>
 </body>

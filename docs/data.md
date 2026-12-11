@@ -340,6 +340,10 @@ The three beams reproduce the full-spectrum absorbed flux within 1% at 1, 10, 10
 slab is approximate in the same measure. The beams enter the silicon
 from the left without reflection or light trapping. Each absorbed photon makes one pair.
 
+The [solar demo](../demos/solar.html) integrates the same ASTM irradiance over each of the three
+bands. It divides each integral by the band's photon flux to estimate the energy per photon
+absorbed in that band. This uses the incident band's mean photon energy for the absorbed photons.
+
 ## Metals, 20 °C
 
 `metal(name, { material })` returns a conductor material carrying `e-`, with its conductivity
