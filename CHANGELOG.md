@@ -47,6 +47,14 @@ major version.
   CuSO₄ measured against ideal in docs/experiments.md), and device.md gives an n-electron couple's
   Tafel slopes and k° in cm/s.
 
+- **A liquid junction from its first instant**: a cold `advance` of a strictly neutral cell between
+  ion-reversible electrodes starts at the voltage its `c0` gives (0.1 M HCl | 0.1 M NaCl reads the
+  junction's 31.2 mV at row 0, where it read the mixed rest state's 0), and the documented trace of
+  1e-6 beside 0.1 M now runs, matching an independent Nernst–Planck solve to 6000 s. A refusal from a
+  `c0` with a shape no longer offers the steady solve, which mixes a closed cell completely (an agent
+  that followed it read 0 mV, `ok`, at every time). Such an electrode's current reads as all
+  conduction, without `advance.split-unread`.
+
 - **`describe(def)` reads a `c0` written as a profile** (`{ x, values }`), where it threw `xs is not
   iterable`.
 
