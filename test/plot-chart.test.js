@@ -123,6 +123,8 @@ test('terminalCurve on a sweep: the current into the terminal, as the result say
   out.y.forEach((v, k) => assert.ok(Math.abs(v - -c.y[k] / 10) <= 1e-12 * Math.abs(c.y[k]), 'mA/cm² is A/m² over 10'));
   assert.equal(out.label, 'out');
   assert.equal(terminalCurve(sweep, 'right', { current: 'uA/cm2' }).ylabel, 'current into right (µA/cm²)');
+  // (the Greek mu, U+03BC, typed for the micro sign, U+00B5, which looks the same in the refusal)
+  assert.equal(terminalCurve(sweep, 'right', { current: '\u03bcA/cm²' }).ylabel, 'current into right (µA/cm²)');
   assert.equal(terminalCurve(sweep, 'right', { x: 'current', y: 'V', voltage: 'mV' }).ylabel, 'voltage at right (mV)');
 
   // End to end: the chart read at 0.5 V against Shockley's short diode (llms.txt's junction template:

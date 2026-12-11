@@ -189,7 +189,8 @@ Errors say what to give. Beyond those:
 - **A steady solve of a closed cell where every ion can cross** is complete mixing. To watch a
   junction or a salt bridge form, `advance()` from the unmixed `c0` (cold), a species one solution
   holds none of given a trace (1e-6 mol/m³ beside 0.1 M runs; 1e-2 runs about twice as fast, the
-  voltage a few hundredths of a mV off). Its row 0 already holds the junction's voltage. If the first
+  voltage a few hundredths of a mV off). Row 0 is the step as one cell holds it (the junction's voltage
+  at equal concentrations; else it reaches it in about hmin²/D, the mesh's time). If the first
   steps stall beside a 1 M step one cell wide, spread the step over a few cells (a `c0` table) or give
   it coarser cells (`hmin` 10 µm): the voltage moves by under 0.01 mV.
 

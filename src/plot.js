@@ -680,8 +680,8 @@ const TIME = { s: 1, ms: 1e-3, 'µs': 1e-6, ns: 1e-9, min: 60, h: 3600 };
 const VOLT = { V: 1, mV: 1e-3 };
 const PER = { planar: ['/m²', '/cm²'], cylindrical: ['/m'], total: [''] };
 const AREA = { '/m²': 1, '/cm²': 1e-4, '/m': 1, '': 1 };
-// ('uA/cm2' as 'µA/cm²')
-const spelled = (u) => u.replace(/^u/, 'µ').replace(/2$/, '²');
+// ('uA/cm2' as 'µA/cm²', and the Greek mu, U+03BC, as the micro sign, U+00B5, which look alike)
+const spelled = (u) => u.replace(/^[uμ]/, 'µ').replace(/2$/, '²');
 const TERMINALCURVE_OPTIONS = ['x', 'y', 'out', 'current', 'time', 'voltage', 'label', 'definition'];
 
 /**
