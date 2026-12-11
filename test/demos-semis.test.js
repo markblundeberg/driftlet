@@ -158,6 +158,69 @@ test("demos/solar.html: where the light's power goes, as the page says, each par
   }
 });
 
+test('demos/solar.html: the sunlight bars close at short circuit, maximum power and open circuit', async () => {
+  const { budget, cell, compile, curve, drawBudget, NA, operating } = await pageTheory(text('solar.html'),
+    ['budget', 'cell', 'compile', 'curve', 'drawBudget', 'NA', 'operating']);
+  const kf = 1 / (10 ** -6.2 * NA), dark = (await curve(compile(cell(0, 600, 0, kf)))).J;
+  // Trapezoidal integral of the 2002 global-tilt samples in pvlib v0.13.1's ASTMG173.csv.
+  const incidentPerSun = 1000.370655573442;
+  for (const suns of [0.4, 1]) {
+    const dev = compile(cell(0, null, suns, kf)), op = await operating(dev, null, suns, kf, dark);
+    const mpp = op.V.find((v, i) => v * op.lit[i] === op.Pmax);
+    for (const [name, r] of [['short circuit', dev.solve()], ['maximum power', dev.solve({ V: { right: mpp } })], ['open circuit', op.oc]]) {
+      assert.ok(r.ok, r.reason);
+      const el = {};
+      drawBudget(el, budget(r, null, suns), r.terminals.right.V);
+      // Read the numbers actually shown, in mW/cm², omitting the absorbed-power and Δμ subtotals.
+      const rows = [...el.innerHTML.matchAll(/tabular-nums">(-?[\d.]+)<\/span>/g)].map((m) => +m[1]);
+      const [incident, below, escape, , heat, entropy, , delivered, electrons, holes, emitter, base] = rows;
+      const expected = suns * incidentPerSun / 10;
+      const sum = below + escape + heat + entropy + delivered + electrons + holes + emitter + base;
+      assert.ok(Math.abs(incident - expected) <= 0.005, `${suns} suns, ${name}: incident ${incident} vs ${expected}`);
+      assert.ok(Math.abs(sum / expected - 1) < 0.001, `${suns} suns, ${name}: bars sum to ${sum} vs ${expected} mW/cm²`);
+    }
+  }
+});
+
+test('demos/solar.html: thick silicon under sunlight approaches the full-spectrum optical losses', async () => {
+  const { budget, cell, compile, NA } = await pageTheory(text('solar.html'), ['budget', 'cell', 'compile', 'NA']);
+  const kf = 1 / (10 ** -4.2 * NA);
+  const incident = 1000.370655573442, belowGap = 192.521632131227;
+  // Integrate ASTM G173 global tilt below hc/1.12 eV, and above the gap weight each interval
+  // by (1 − E_g/ħω) and, for a finite slab, the single-pass absorption from Green 2008.
+  for (const [base, fullSpectrumHeat, tolerance] of [[60e-6, 310.242723610, 0.001], [1e-3, 316.686180595, 0.0005]]) {
+    const def = cell(0, null, 1, kf);
+    def.regions[1].length = base;
+    const r = compile(def).solve();
+    assert.ok(r.ok, r.reason);
+    const b = budget(r, null, 1);
+    assert.ok(Math.abs((b.belowGap - belowGap) / incident) < 0.00001, `below-gap power: ${b.belowGap} vs ${belowGap} W/m²`);
+    assert.ok(Math.abs((b.thermalised - fullSpectrumHeat) / incident) < tolerance,
+      `${base * 1e6} µm base: thermalisation ${b.thermalised} vs ${fullSpectrumHeat} W/m²`);
+    if (base === 1e-3) {
+      const idealHeat = 317.167926145; // every above-gap photon is absorbed
+      assert.ok(Math.abs((b.thermalised - idealHeat) / incident) < 0.0005,
+        `thick slab thermalisation ${b.thermalised} vs the ideal ${idealHeat} W/m²`);
+    }
+  }
+});
+
+test('demos/solar.html: J_sc follows the suns and V_oc rises kT/q ln(10) per decade', async () => {
+  const { cell, compile, curve, GAS_CONSTANT, FARADAY, NA, operating } = await pageTheory(text('solar.html'),
+    ['cell', 'compile', 'curve', 'GAS_CONSTANT', 'FARADAY', 'NA', 'operating']);
+  const kf = 1 / (10 ** -6.2 * NA), dark = (await curve(compile(cell(0, 600, 0, kf)))).J;
+  const decade = GAS_CONSTANT * 300 / FARADAY * Math.log(10);
+  for (const low of [0.1, 0.3]) {
+    const at = (suns) => operating(compile(cell(0, null, suns, kf)), null, suns, kf, dark);
+    const dim = await at(low), bright = await at(10 * low);
+    assert.ok(dim.Jsc > 0 && Math.abs(bright.Jsc / dim.Jsc / 10 - 1) < 0.005, `J_sc at ${low} and ${10 * low} suns: ${dim.Jsc}, ${bright.Jsc}`);
+    assert.ok(Math.abs(bright.Voc - dim.Voc - decade) < 0.002, `V_oc at ${low} and ${10 * low} suns: ${dim.Voc}, ${bright.Voc}`);
+    for (const op of [dim, bright]) {
+      assert.ok(Math.abs(op.Jsc / op.theory - 1) < 0.003, `J_sc ${op.Jsc} vs collection theory's ${op.theory}`);
+    }
+  }
+});
+
 // "the same cell on a grid twice as fine, whose currents and charges must agree to 1%": at open
 // circuit the finer grid's state is solved from the coarse one carried there, held at I = 0 as the
 // coarse one is. (Until 5 Dec 2026 carry() lost the current drive and held the carried V, so the left
