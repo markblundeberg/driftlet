@@ -1034,6 +1034,23 @@ export function c0At(reg, i, x) {
 export function c0Given(reg) {
   return (reg.c0Profile ?? []).some(Boolean) || Array.from(reg.c0 ?? []).some(Number.isFinite);
 }
+// Whether the c0 written has a shape a steady solve wouldn't keep: a species' c0 a profile somewhere, or
+// different numbers in two regions (a step). solve() keeps a sealed stretch's total, not its shape, so
+// from such a c0 a steady solve is no start for advance: a closed junction's comes out mixed.
+export function c0Shaped(spec) {
+  const seen = new Map();
+  for (const reg of spec.regions) {
+    if (reg.c0Profile?.some(Boolean)) return true;
+    Array.from(reg.c0 ?? []).forEach((v, i) => {
+      if (!Number.isFinite(v)) return;
+      const w = seen.get(i);
+      if (w === undefined) seen.set(i, [v, v]);
+      else seen.set(i, [Math.min(w[0], v), Math.max(w[1], v)]);
+    });
+  }
+  for (const [lo, hi] of seen.values()) if (hi - lo > 1e-9 * hi) return true;
+  return false;
+}
 export function profileAt({ x, values: c }, at) {
   if (at <= x[0]) return c[0];
   const last = x.length - 1;

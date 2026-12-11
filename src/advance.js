@@ -7,8 +7,9 @@
 // A null state is projected at t0, except where a terminal holds a current or drives through a resistance.
 // There, where the definition writes a region's c0 (a number or a profile, definition.js c0Given), the null
 // state is its seeds, projected as at a held voltage, each terminal whose V is an unknown (a held current's,
-// a source's behind R) pinned at its V at rest with that terminal open (one behind R that stores nothing, at
-// its steady state behind R, on its load line) (diagnostics.start: 'seeds'): a rest state would lose the
+// a source's behind R) pinned at its V at rest with that terminal open (diagnostics.start: 'seeds'; one that
+// stores nothing, chargelessTerminal, is algebraic: its V is solved from its current's balance at the seeds,
+// on its load line behind R, its rest V the guess, so row 0 is the c0's own state): a rest state would lose the
 // composition written (a profile relaxes, a pump-less axon runs down), and the cold guess's V would leave a
 // charge on a plate that relaxes at the Debye time. Where no c0 is written, the null state is the device at
 // rest, solve's steady state with every such terminal open (I = 0) and the others at their drive at t0, and
@@ -449,7 +450,7 @@ import { solve, chargedAtRest, coldCharge, exhaustedReactant } from './steady.js
 import { stability } from './stability.js';
 import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
-import { c0Given } from './definition.js';
+import { c0Given, c0Shaped } from './definition.js';
 import { fellTowardZero, leastOfMost, ranDown, rampDepletion } from './depletion.js';
 
 // the wall clock, for budgetMs alone (never read without one)
@@ -708,6 +709,10 @@ const STEPS_HINT = {
   cold: ' (from a null state, its first steps follow the cold guess\'s relaxation: solve(model, null) at the drive and advance from its state)',
   rest: ' (from a null state, the device at rest stepped to its held current: solve(model, null) at the drive and advance from its state)',
 };
+// (where the c0 written has a shape, a step or a profile, a steady solve would mix it away: no start for
+// this call. What starts a sharp step more gently is said instead: spread over a few cells, or coarser
+// cells under it)
+const C0_HINT = ' (the start is the c0 written, and a steady solve isn\'t it: solve() keeps each sealed stretch\'s total, not the shape c0 gives it, so a closed cell comes out mixed. Where the first steps stall beside a sharp step in c0, spread the step over a few cells as a c0 table, or give the grid coarser cells there, a larger hmin: either starts more gently)';
 const COLD_STEPS = 100;
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
 // (in place of the jump's and the cold start's hints, where the definition's warning says why a held current
@@ -784,7 +789,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (a null start that fails in its steps: its first instants are the cold guess relaxing, often far faster
   // than the device, or the rest state stepped to its held current; a solve at the drive starts it there
   // instead. Not where V diverges: that names its cause, and there's no steady state at the drive.)
-  const cold = !state;
+  const cold = !state, shaped = cold && c0Shaped(model.spec);
   // (a failing step far below a blocking floating gate's window charging time: step-equation.js gateNote)
   const gateHint = (reason) => {
     const note = /^(stalled at|step size underflows|half step underflows)/.test(reason) && eqn?.gateNote?.();
@@ -801,7 +806,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // budget, and the diagnosis names the reactant behind each. The host's full surface says its own physics,
   // and is left as it is)
   const RAW = /^(stalled at|step size underflows|half step underflows|step budget exhausted|the step ending at|the step from)/;
-  const stepFail = (reason0) => { const reason = RAW.test(reason0) ? underflow(reason0, /^(step size|half step) underflows/.test(reason0) ? 'underflowed' : 'failed') : reason0; return fail(`${((said) => (said ? `${said} (where it stopped: ${reason})` : reason))(openingSaid())}${gateHint(reason)}${cold && diagnostics.accepted < COLD_STEPS && !/ V diverges under its held current/.test(reason) ? STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold'] : ''}`); };
+  const stepFail = (reason0) => { const reason = RAW.test(reason0) ? underflow(reason0, /^(step size|half step) underflows/.test(reason0) ? 'underflowed' : 'failed') : reason0; return fail(`${((said) => (said ? `${said} (where it stopped: ${reason})` : reason))(openingSaid())}${gateHint(reason)}${cold && diagnostics.accepted < COLD_STEPS && !/ V diverges under its held current/.test(reason) ? (shaped ? C0_HINT : STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold']) : ''}`); };
   // (under a rerun's e-fold cap, an underflow says the cap set the steps, and what the caller can change)
   const underflowFail = (reason) => stepFail(`${reason}${cappedLast ? ' (the steps were set by the rerun\'s e-fold cap, which follows each current\'s scale rtol·|I| + currentAtol: a larger currentAtol, or rtol, loosens it)' : ''}${jumpHint(time)}`);
   const invalid = optionsProblem(opts);
@@ -838,10 +843,8 @@ function attemptRun(model, state, drive, options, control, leases) {
       return fail(`the drive at t0: ${error.message}`);
     }
     // (with a c0 written, a terminal behind R that stores nothing, chargelessTerminal, keeps its source in
-    // the rest and is pinned at its V there: it has no charge for c0 to leave, its V is algebraic, set at
-    // once by its current's balance, and the steady state's V is on its load line. Pinned off that line at
-    // the open rest, or left unpinned, a strictly neutral bath-to-bath cell's first steps stall at
-    // sub-femtosecond steps)
+    // the rest: it has no charge for c0 to leave, its V is algebraic, set at once by its current's balance,
+    // and the rest's V, on its load line, is the guess the projection solves it from at the seeds)
     const stores = (k) => kinds[k] === 'I' || (kinds[k] === 'R' && !(prepared && chargelessTerminal(model, k)));
     const opened = model.terminals.filter((_, k) => stores(k)).map((t) => t.name);
     const without = (o) => (o ? Object.fromEntries(Object.entries(o).filter(([name]) => !opened.includes(name))) : o);
@@ -854,7 +857,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!rest.ok) return fail(`a null start ${prepared ? 'from the c0 written pins each terminal driven by a current or through a resistance at its V at rest' : `${kinds.includes('I') ? 'at a held current' : ''}${kinds.includes('I') && behindR ? ' or ' : ''}${behindR ? 'behind a resistance' : ''}, with no c0 written, is the device at rest`} (${behindR ? 'each such terminal open' : 'a held current\'s terminal open'}, I = 0), and its steady solve refused: ${rest.reason}${behindR ? ' (a start of your own instead: a state held at a voltage, solve({ V: … }), whose charge is the one that voltage puts on it, then advance behind R from it)' : ''}`);
     if (prepared) {
       // (pinned, not left at the cold guess's V: that would put a charge on the plate that relaxes at the
-      // Debye time, which on a salt cell at ε 78 neither the projection nor the first steps converge on)
+      // Debye time, which on a salt cell at ε 78 neither the projection nor the first steps converge on. A
+      // terminal that stores nothing takes its pin as the projection's guess alone, its V solved from its
+      // current's balance at the seeds: step-start.js)
       pins = new Map(Array.from(model.layout.terminalSlot).flatMap((ts, t) => (ts >= 0 ? [[t, rest.state.u[ts] + rest.state.uLo[ts]]] : [])));
       diagnostics.start = 'seeds';
     } else {
@@ -977,7 +982,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (from the cold guess it is a solve of its own, no continuation in it, which a large bias defeats (a
       // plate at −1 V on a slab, its depletion to set); steady's policy takes it, and advance continues from
       // its state)
-      if (reason) return fail(`the Gauss-consistent start: ${reason}${/^the c0 written is charged/.test(reason) ? '' : hostHint(model) || COLD_HINT}`);
+      if (reason) return fail(`the Gauss-consistent start: ${reason}${/^the c0 written is charged/.test(reason) ? '' : hostHint(model) || (shaped ? C0_HINT : COLD_HINT)}`);
       // (a diffuse layer's mesh condition at the start it projected: conditions.js)
       const coldInadmissible = admissible(model, old.u, old.uLo, old.V);
       if (coldInadmissible) return fail(`the Gauss-consistent start: ${coldInadmissible}`);
