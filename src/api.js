@@ -786,6 +786,7 @@ export class CompiledDevice {
    */
   solve(opts = {}) {
     checkOptions('solve', opts, ['from', 'V', 'I', 'R', 'light', 'newtonOnly', 'budgetMs', 'numerics'], this.#model.spec);
+    need(arguments.length <= 1, 'solve takes one options object, with every option in it: dev.solve({ from: r, V: { right: 0.4 } }) (a second argument would be ignored)');
     const budget = budgetOf('solve', opts);
     need(opts.newtonOnly === undefined || typeof opts.newtonOnly === 'boolean', 'solve: newtonOnly is true or false');
     const from = this.#from(opts, 'solve'), { ctl } = controlsOf('solve', opts, this.terminals, { dead: this.#dead, lone: this.#lone }), numerics = { ...numericsOf('solve', opts.numerics), ...budget };
@@ -806,6 +807,7 @@ export class CompiledDevice {
   advance(opts) {
     need(isObj(opts), "advance takes one options object in 2.0: advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)");
     checkOptions('advance', opts, ['from', 'by', 'to', 'V', 'I', 'R', 'light', 'record', 'until', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'numerics', 'promise'], this.#model.spec);
+    need(arguments.length <= 1, 'advance takes one options object, with every option in it: dev.advance({ from: r, by: 1e-3, V: { right: 0.4 } }) (a second argument would be ignored)');
     need(opts.until === undefined, "advance: until (stop at an event, a cut-off) is planned, not built yet: advance to a time and read the trace");
     const budget = budgetOf('advance', opts);
     const from = this.#from(opts, 'advance');
@@ -902,6 +904,7 @@ export class CompiledDevice {
    */
   impedance(opts) {
     checkOptions('impedance', opts, ['from', 'terminal', 'f', 'omega', 'rates', 'profiles', 'numerics'], this.#model.spec);
+    need(arguments.length <= 1, 'impedance takes one options object, with every option in it: dev.impedance({ from: r, terminal, f: [1, 1e3] }) (a second argument would be ignored)');
     need(opts !== undefined, "impedance takes one options object in 2.0: impedance({ from, f: [...] }) about a steady state (from: dev.solve(…); 2.0 doesn't solve one for you)");
     const from = this.#from(opts, 'impedance');
     this.#steady(from, 'impedance');
@@ -935,6 +938,7 @@ export class CompiledDevice {
    */
   stability(opts) {
     checkOptions('stability', opts, ['from', 'modes', 'shifts', 'contour', 'numerics'], this.#model.spec);
+    need(arguments.length <= 1, 'stability takes one options object, with every option in it: dev.stability({ from: r, modes: 3 }) (a second argument would be ignored)');
     need(opts !== undefined, 'stability takes one options object: stability({ from }) of a steady state (from: dev.solve(…))');
     const from = this.#from(opts, 'stability');
     this.#steady(from, 'stability');
@@ -972,6 +976,7 @@ export class CompiledDevice {
    */
   branch(opts) {
     checkOptions('branch', opts, ['from', 'terminal', 'to', 'stability', 'budgetMs', 'numerics'], this.#model.spec);
+    need(arguments.length <= 1, 'branch takes one options object, with every option in it: dev.branch({ from: r, terminal, to: 2 }) (a second argument would be ignored)');
     need(opts !== undefined, 'branch takes one options object: branch({ from, terminal, to }) from a steady state (from: dev.solve(…))');
     const budget = budgetOf('branch', opts);
     const from = this.#from(opts, 'branch');
