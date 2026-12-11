@@ -47,6 +47,12 @@ major version.
   CuSO₄ measured against ideal in docs/experiments.md), and device.md gives an n-electron couple's
   Tafel slopes and k° in cm/s.
 
+- **A grid too coarse for a strong field says so** (`grid.drift`): where cells long against kT/(qE)
+  move a region's species by more than 1%, every result warns, naming the region (a Haynes–Shockley
+  packet on 20 µm cells at 100 V/cm spread as 3.87 D, `ok`, without a word). And `check(r)`'s grid
+  item floors a moving ledger's terms at that ledger's own largest, not the device's largest current:
+  a lit photoconductor's recombination total moved 2.1% on a finer grid and passed, its gain 7% high.
+
 - **A liquid junction from its first instant**: a cold `advance` of a strictly neutral cell between
   ion-reversible electrodes starts at the voltage its `c0` gives (0.1 M HCl | 0.1 M NaCl reads the
   junction's 31.2 mV at row 0, where it read the mixed rest state's 0), and the documented trace of
