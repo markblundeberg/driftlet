@@ -456,8 +456,8 @@ reports the rates as `interfaces['A|B'].rates`, and what they make of each speci
 
 For a reaction transferring $`n`$ electrons, the full affinity changes by $`nF`$ per volt of
 overpotential. At fixed concentrations the high-overpotential Tafel slopes have magnitudes
-$`RT\ln(10)/(lpha nF)`$ on the reduction side and $`RT\ln(10)/((1-lpha)nF)`$ on the oxidation side.
-A measured slope gives the product $`lpha n`$ or $`(1-lpha)n`$, respectively.
+$`RT\ln(10)/(\alpha nF)`$ on the reduction side and $`RT\ln(10)/((1-\alpha)nF)`$ on the oxidation side.
+A measured slope gives the product $`\alpha n`$ or $`(1-\alpha)n`$, respectively.
 For a textbook heterogeneous rate constant $`k^\circ`$ defined at a common $`c_\mathrm{ref}`$,
 convert cm/s to m/s and multiply by $`c_\mathrm{ref}`$ in mol/m³ to get `k0`. At 1 M,
 1 cm/s gives `k0: 10` mol/(m²·s).
