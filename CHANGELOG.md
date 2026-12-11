@@ -3,7 +3,7 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
-## Unreleased
+## 2.2.0 (2026-12-10)
 
 - **`compileInWorker` and `live({ worker: true })` run in an AI chat's canvas**: loaded from a CDN, the
   Worker imported driftlet with a static import, which the browser checks against `worker-src`, and

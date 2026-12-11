@@ -61,7 +61,7 @@ import { bandDiagram } from 'driftlet/plot';           // a level diagram as an 
 ```
 
 Or straight from a CDN in a page, pinned to a version:
-`https://cdn.jsdelivr.net/npm/driftlet@2.1.0/dist/index.js` (and `dist/kit.js`, `dist/plot.js`,
+`https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/index.js` (and `dist/kit.js`, `dist/plot.js`,
 `dist/worker.js`): a bundle the entries share, a few files to fetch where `src/`, the same code
 unbundled, is about ninety. Take every entry from one place. TypeScript declarations ship in the
 package. Whole pages to copy, each in one file: [a pn junction with a bias slider](https://marklundeberg.com/driftlet/demos/starter.html),
