@@ -920,13 +920,18 @@ Node first. A whole sweep, edited as a light slider moves, ends
 [llms.txt's solar template](../llms.txt). `live(def, { worker: true })` does all of this for one
 solve a move.
 
-Loaded from a CDN, the Worker is a `blob:` module of the page's own (in a sandboxed frame's opaque
-origin, a `data:` one) that imports driftlet with a dynamic `import()`. The browser fetches that as
-a script, under the page's `script-src`, which a page allowed to load driftlet from the CDN already
-permits; a static import would be fetched as a worker, under `worker-src`, which an AI chat's canvas
-limits to `blob:`. `npm run smoke` holds this in Chrome under that policy. Where a policy refuses
-the Worker or the import anyway, every call rejects with a `CallError` that names it, and
-`compile(def)` on the page's own thread is the way on.
+Loaded from a CDN, the Worker is a classic `blob:` script of the page's own that imports driftlet
+with a dynamic `import()`. The browser fetches that as a script, under the page's `script-src`, which
+a page allowed to load driftlet from the CDN already permits; a static import would be fetched as a
+worker, under `worker-src`, which an AI chat's canvas limits to `blob:`. `dist/worker-thread.js`
+loads its one shared chunk the same way, since Firefox fetches a dynamically imported module's own
+static imports as a worker; so in a canvas, pin `dist/` (`src/`'s modules import each other
+statically, which Firefox refuses there). A classic `blob:` Worker also starts in a sandboxed
+frame's opaque origin. This was checked under a canvas's policy, sandboxed and not, in Chrome,
+Firefox and WebKitGTK; `npm run smoke` holds it in Chrome. Where a policy refuses the Worker or the
+import anyway, every call rejects with a `CallError` that names it, and `compile(def)` on the page's
+own thread is the way on: `try { dev = await compileInWorker(def); } catch { dev = compile(def); }`
+keeps a page working, the same code running on either.
 
 ## Particles
 

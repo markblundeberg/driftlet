@@ -14,6 +14,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { inspect } from 'node:util';
+import { resolveObjectURL } from 'node:buffer';
 import { Worker as NodeWorker } from 'node:worker_threads';
 
 assert.ok(existsSync(new URL('../../dist/index.js', import.meta.url)), 'dist/ has no bundle: npm run build first');
@@ -53,20 +54,25 @@ test("one engine: index's result is kit's and plot's, and the README's numbers c
 });
 
 test("compileInWorker starts dist/worker-thread.js, and its device's results and errors are index's", async () => {
-  // (a browser's module Worker, stood in for by a Node worker serving the module it's given. A file:
-  // URL's origin is 'null', so worker-device.js starts it as from an opaque origin, through a data: URL
-  // that imports the thread's own: that URL is read out of it)
+  // (a browser's Worker, stood in for by a Node worker serving the module it's given. A file: URL's
+  // origin is 'null', so worker-device.js starts it as from an opaque origin, through a classic blob:
+  // script that imports the thread dynamically: that URL is read out of the script)
   const urls = [];
-  const thread = (url) => /^data:/.test(url) ? JSON.parse(/\bimport\(("[^"]*")\)/.exec(decodeURIComponent(url.slice(url.indexOf(',') + 1)))[1]) : url;
   globalThis.Worker = class {
     constructor(url, opts) {
-      urls.push(thread(String(url)));
-      assert.deepEqual(opts, { type: 'module' });
-      this.w = new NodeWorker(new URL('./serve-worker.js', import.meta.url), { workerData: { url: urls.at(-1) } });
+      assert.equal(opts, undefined, 'a classic Worker');
+      const pending = [], on = [];
+      this.started = resolveObjectURL(String(url)).text().then((code) => {
+        urls.push(JSON.parse(/\bimport\(("[^"]*")\)/.exec(code)[1]));
+        this.w = new NodeWorker(new URL('./serve-worker.js', import.meta.url), { workerData: { url: urls.at(-1) } });
+        for (const [type, fn] of on) this.w.on(type, type === 'message' ? (data) => fn({ data }) : fn);
+        for (const m of pending) this.w.postMessage(m);
+      });
+      this.on = on; this.pending = pending;
     }
-    addEventListener(type, fn) { this.w.on(type, type === 'message' ? (data) => fn({ data }) : fn); }
-    postMessage(m) { this.w.postMessage(m); }
-    terminate() { return this.w.terminate(); }
+    addEventListener(type, fn) { if (this.w) this.w.on(type, type === 'message' ? (data) => fn({ data }) : fn); else this.on.push([type, fn]); }
+    postMessage(m) { if (this.w) this.w.postMessage(m); else this.pending.push(m); }
+    terminate() { return this.started.then(() => this.w.terminate()); }
   };
   const origin = Object.getOwnPropertyDescriptor(globalThis, 'origin');
   globalThis.origin = 'null';
@@ -153,4 +159,13 @@ test("npm's tarball carries dist/ whole, beside src/, and nothing stray", async 
     const map = JSON.parse(readFileSync(new URL(`dist/${f}`, root), 'utf8'));
     for (const s of map.sources) assert.ok(files.includes(new URL(s, new URL('dist/', root)).href.slice(root.href.length)), `${f}: ${s}`);
   }
+});
+
+test('dist/worker-thread.js has no static import: its chunk is imported dynamically, as a script (a canvas allows a Worker only from blob:, and Firefox fetches a dynamically imported module\'s static imports as a worker)', () => {
+  const code = readFileSync(new URL('../../dist/worker-thread.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(code, /(^|[;}\s])import\s*[{*"]/, 'a static import');
+  assert.match(code.split('\n')[0], /^const\{[^}]*\bcompile\b[^}]*\}=await import\("\.\/chunk-[\w-]+\.js"\);$/);
+  // (the source map shifted a line with it: the thread's first mapped line is its second)
+  const map = JSON.parse(readFileSync(new URL('../../dist/worker-thread.js.map', import.meta.url), 'utf8'));
+  assert.match(map.mappings, /^;[^;]/);
 });

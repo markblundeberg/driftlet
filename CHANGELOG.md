@@ -7,10 +7,18 @@ major version.
 
 - **`compileInWorker` and `live({ worker: true })` run in an AI chat's canvas**: loaded from a CDN, the
   Worker imported driftlet with a static import, which the browser checks against `worker-src`, and
-  Claude's artifact canvas allows only `blob:` there, so every call rejected. The import is now
-  dynamic (checked against `script-src`, which allows the CDN), messages that arrive before it
-  settles are held, and a refused import rejects with the browser's reason. `npm run smoke` checks
-  it under that policy.
+  Claude's artifact canvas allows only `blob:` there, so every call rejected. The Worker now starts as
+  a classic `blob:` script that imports driftlet dynamically (checked against `script-src`, which
+  allows the CDN), and `dist/worker-thread.js` loads its chunk dynamically too, since Firefox checks a
+  dynamically imported module's static imports against `worker-src`. Checked under the canvas's
+  policy, and in a sandboxed frame, in Chrome, Firefox and WebKitGTK; `npm run smoke` holds it in
+  Chrome. Messages that arrive before the import settles are held; a refused import, or a Worker the
+  browser won't construct, rejects with a `CallError` naming `compile(def)` as the way on, and
+  llms.txt shows the one-line fallback. In a canvas, pin `dist/`: `src/`'s modules import each other
+  statically, which Firefox refuses there.
+
+- **`describe(def)` reads a `c0` written as a profile** (`{ x, values }`), where it threw `xs is not
+  iterable`.
 
 - **Sourced one-sun illumination** with `solarPhotonFlux(Eg)` for AM1.5G photons above a gap and
   `siliconSunlight()` for three silicon absorption bands. The solar template uses the banded light.

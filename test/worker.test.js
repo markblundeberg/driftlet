@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inspect } from 'node:util';
+import { resolveObjectURL } from 'node:buffer';
 import { compile, CallError, ResultError, DefinitionError } from '../src/index.js';
 import { compileInWorker, WorkerDevice } from '../src/worker.js';
 import { armorOf, ownerOf, CompiledDevice } from '../src/api.js';
@@ -194,7 +195,7 @@ test("a worker that fails to load rejects what's owed, and a definition from a w
     const w = { postMessage() { queueMicrotask(() => w.onmessage?.({ data: { id: 0, loaded: false, message: 'Failed to fetch dynamically imported module' } })); }, terminate() {}, onmessage: null, onerror: null };
     return w;
   };
-  await assert.rejects(compileInWorker(diode(), { worker: refused }), (e) => e instanceof CallError && /couldn't load driftlet \(Failed to fetch dynamically imported module\): .*script-src/.test(e.message));
+  await assert.rejects(compileInWorker(diode(), { worker: refused }), (e) => e instanceof CallError && /couldn't load driftlet \(Failed to fetch dynamically imported module\): .*Content-Security-Policy/.test(e.message));
   // (a DefinitionError's class crosses too)
   await assert.rejects(compileInWorker({ ...diode(), regions: [] }, { worker: nodeWorker }), DefinitionError);
 });
@@ -261,27 +262,41 @@ test("a released worker device's results keep their readouts, and its states car
   }
 });
 
-test("the library's own Worker starts by origin, not by a throw: from another origin through a module of the page's (blob:), in a sandboxed frame's opaque origin from a data: URL", async () => {
+test("the library's own Worker starts the same way from any origin, a sandboxed frame's opaque one too: a classic script of the page's own (blob:) that imports the thread", async () => {
   // (Firefox starts a cross-origin module Worker without throwing and fails it later by an error event,
-  // so a fallback on a throw never ran there; and Chrome starts no module Worker from a blob: URL in an
-  // opaque origin. This stub starts anything, as Firefox does, and records what it was given.)
+  // so a fallback on a throw never ran there; Chrome starts no module Worker from a blob: URL in an opaque
+  // origin, but does a classic one; and an AI chat's canvas allows a Worker only from blob:. This stub
+  // starts anything, as Firefox does, and records what it was given.)
   const saved = { Worker: globalThis.Worker, origin: Object.getOwnPropertyDescriptor(globalThis, 'origin') };
   const started = [];
   globalThis.Worker = class { constructor(src, opts) { started.push({ src: String(src), opts }); } postMessage() {} addEventListener() {} terminate() {} };
   try {
-    for (const origin of ['https://page.example', 'null']) {
+    for (const origin of ['https://page.example', 'null', 'file://']) {
       Object.defineProperty(globalThis, 'origin', { value: origin, configurable: true, writable: true });
       void compileInWorker(diode()).catch(() => {}); // (the stub never answers: only how it started is read)
     }
-    assert.equal(started.length, 2);
-    assert.match(started[0].src, /^blob:/, `from another origin, a module of the page's own: ${started[0].src}`);
-    assert.match(started[1].src, /^data:text\/javascript,/, `in an opaque origin, a data: URL: ${started[1].src.slice(0, 60)}`);
-    for (const { opts } of started) assert.equal(opts?.type, 'module');
-    // (a dynamic import: fetched as a script, under script-src, where a static one is fetched as a worker,
-    // under worker-src, which an AI chat's canvas limits to blob:; tools/smoke.js holds it in Chrome)
-    assert.match(decodeURIComponent(started[1].src), /import\("file:\/\/.*\/src\/worker-thread\.js"\)/);
+    assert.equal(started.length, 3);
+    for (const { src, opts } of started) {
+      assert.match(src, /^blob:/, `a script of the page's own: ${src.slice(0, 60)}`);
+      assert.equal(opts?.type, undefined, 'a classic Worker');
+      // (a dynamic import: fetched as a script, under script-src, where a static one is fetched as a worker,
+      // under worker-src; tools/smoke.js holds it in Chrome under a canvas's policy)
+      const boot = await resolveObjectURL(src).text();
+      assert.match(boot, /import\("file:\/\/.*\/src\/worker-thread\.js"\)/);
+      assert.doesNotMatch(boot, /^\s*import\s/m, 'no static import (a classic script has none)');
+    }
   } finally {
     globalThis.Worker = saved.Worker;
     if (saved.origin) Object.defineProperty(globalThis, 'origin', saved.origin); else delete globalThis.origin;
+  }
+});
+
+test("a Worker the browser refuses to construct (a Trusted Types policy throws) rejects as a CallError that says what to do", async () => {
+  const saved = globalThis.Worker;
+  globalThis.Worker = class { constructor() { throw new TypeError("Failed to construct 'Worker': This document requires 'TrustedScriptURL' assignment."); } };
+  try {
+    await assert.rejects(compileInWorker(diode()), (e) => e instanceof CallError && /refused to start a Worker \(Failed to construct 'Worker'.*\): without one \(compile\(\)/.test(e.message));
+  } finally {
+    globalThis.Worker = saved;
   }
 });

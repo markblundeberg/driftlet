@@ -125,7 +125,8 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
   again = false; await redraw(); } while (again); } finally { busy = false; }`, redraw putting its
   own errors on the page (a whole page:
   https://marklundeberg.com/driftlet/demos/solar-starter.html). driftlet/worker loads from the CDN
-  and runs in a sandboxed preview frame (checked in Chrome, Firefox and WebKitGTK). `check(r)` on a worker's
+  and runs in a sandboxed frame and a chat's canvas (Chrome, Firefox, WebKitGTK); where a page's
+  policy refuses it, fall back: `try { dev = await compileInWorker(def) } catch { dev = compile(def) }`. `check(r)` on a worker's
   result compiles and solves on the page's thread: run it once, not every move. Animate a transient
   a frame at a time, one `advance({ …, budgetMs: 10, promise: false })` per `requestAnimationFrame`
   (Transients).
