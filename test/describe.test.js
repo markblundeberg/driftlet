@@ -37,6 +37,13 @@ test("the Debye length counts the doping's carriers, even when c0 lists a trace 
   assert.match(describe(def), /n \[Si\] 1 µm: .*Debye length 13 nm/);
 });
 
+test('a c0 written as a profile ({ x, values }) is read at the nodes, not thrown on', () => {
+  const bar = (c0) => ({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'bar', material: 'Si', length: 1e-3, donors: units.perCm3(1e15), c0: { 'h+': c0 } }], contacts: { left: ohmic({ V: 1 }), right: ohmic({ V: 0 }) }, grid: { hmin: 5e-6, hmax: 5e-6 } });
+  assert.match(describe(bar({ x: [0, 5e-4, 1e-3], values: [1e-9, 1e-6, 1e-9] })), /bar \[Si\] 1 mm: .*Debye length 130 nm/);
+  // a profile that dominates the screening is read at its largest node value (1 mol/m³ of holes)
+  assert.match(describe(bar({ x: [0, 5e-4, 1e-3], values: [1e-9, 1, 1e-9] })), /bar \[Si\] 1 mm: .*Debye length 3.76 nm/);
+});
+
 test('a coarse grid against the Debye length is warned of, with the unit slips; a definition 2.0 refuses throws', () => {
   const coarse = describe(pn({ hmin: 30e-9, hmax: 50e-9 }));
   assert.match(coarse, /warnings:\n {2}n: end cells of [\d.]+ nm are coarser than the Debye length, 13 nm/);
