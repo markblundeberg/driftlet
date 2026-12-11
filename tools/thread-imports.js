@@ -18,7 +18,11 @@ code = code.replace(/import\s*\{([^}]*)\}\s*from\s*"(\.\/[^"]+\.js)"\s*;?/g, (st
 });
 if (/(^|[;}\s])import\s*[{*"]/.test(code)) throw new Error('tools/thread-imports.js: dist/worker-thread.js has an import it can\'t rewrite');
 if (lines.length === 0) throw new Error('tools/thread-imports.js: dist/worker-thread.js imports nothing: has the build changed?');
-writeFileSync(file, `${lines.join('')}\n${code}`);
+// (in a Worker started on the thread directly, messages that arrive during the await are held, and
+// dispatched once it serves; driftlet's own boot script holds them itself and says so: driftletBoot)
+const hold = 'const __held=typeof WorkerGlobalScope<"u"&&globalThis instanceof WorkerGlobalScope&&!globalThis.driftletBoot?[]:null,__hold=(e)=>__held.push(e.data);if(__held)addEventListener("message",__hold);';
+const release = '\nif(__held){removeEventListener("message",__hold);for(const data of __held)dispatchEvent(new MessageEvent("message",{data}))}\n';
+writeFileSync(file, `${hold}${lines.join('')}\n${code.replace(/\n?(\/\/# sourceMappingURL=\S+\s*)$/, `${release}$1`)}`);
 const m = JSON.parse(readFileSync(map, 'utf8'));
 m.mappings = `;${m.mappings}`;
 writeFileSync(map, JSON.stringify(m));

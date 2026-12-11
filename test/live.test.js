@@ -395,3 +395,18 @@ test('queued definitions use the latest one on each side of a drive change', asy
     }
   }
 });
+
+test("live's set, edit, define and advance refuse a second argument, which they dropped without a word", async () => {
+  const lv = live(diode());
+  try {
+    await lv.ready;
+    assert.throws(() => lv.set({ V: { right: 0 } }, { V: { right: 0.4 } }), (e) => e instanceof KitError && /^live\.set takes one argument, with everything in it: .*a second would be ignored/.test(e.message));
+    assert.throws(() => lv.edit({}, {}), /live\.edit takes one argument/);
+    assert.throws(() => lv.define(diode(), {}), /live\.define takes one argument/);
+    assert.throws(() => lv.advance({ by: 1e-9 }, {}), /live\.advance takes one argument/);
+    const { info } = await lv.set({ V: { right: 0.1 } });
+    assert.equal(info.failed, false);
+  } finally {
+    lv.close();
+  }
+});

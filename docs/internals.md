@@ -1870,7 +1870,12 @@ It is minified for whitespace and syntax only, its names kept (`--keep-names`, n
 every name a user reads (an error's class, a device's in the console) reads as src's, and a function's
 source, which a model's key counts (compile.js `plain`), keeps src's distinctions. Its source maps
 point into `src/`, which ships beside it. `new URL('./worker-thread.js', import.meta.url)` in
-worker-device.js resolves inside dist/, since the chunks sit beside the entries.
+worker-device.js resolves inside dist/, since the chunks sit beside the entries. After the bundle,
+tools/thread-imports.js rewrites `dist/worker-thread.js`'s one static import of its chunk as a
+top-level `await import()`, since Firefox fetches a dynamically imported module's static imports as a
+worker, under a page's `worker-src` (a chat canvas's allows `blob:` alone), and gives it a holder for
+the messages that arrive during that await, unless driftlet's own boot script holds them (it sets
+`driftletBoot`); the source map moves a line with it.
 
 dist/ is built by `prepublishOnly`, not committed. package.json's `exports` stay `src/`: Node and a
 page's own bundler read the source, and a second path into the package would be a second copy of it

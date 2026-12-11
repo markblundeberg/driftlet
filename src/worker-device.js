@@ -64,17 +64,21 @@ class Link {
 }
 
 function startWorker() {
-  // (a classic script of the page's own, from a blob: URL, that imports the thread, whatever the origins:
-  // the import is dynamic, since a static one in a module Worker is fetched as a worker, under the page's
-  // worker-src, which an AI chat's canvas limits to blob:, and a dynamic one as a script, under script-src,
-  // which allows the CDN; dist/worker-thread.js loads its chunk dynamically too (Firefox fetches a
-  // dynamically imported module's static imports as a worker), with a top-level await, so messages that
-  // arrive before the import settles are held here, then dispatched in order. A classic blob: Worker also
-  // starts in an opaque origin, where Chrome starts no module one. A refused import is posted back as
+  // (from the page's own origin, a module Worker of the thread, which script-src 'self' allows; from
+  // another origin, the library on a CDN, or a sandboxed frame's opaque one, a classic script of the
+  // page's own from a blob: URL that imports the thread. The origins decide, since Firefox reports a
+  // cross-origin Worker only later, by an error event. The import is dynamic: a static one in a module
+  // Worker is fetched as a worker, under the page's worker-src, which an AI chat's canvas limits to blob:,
+  // and a dynamic one as a script, under script-src, which allows the CDN; dist/worker-thread.js loads its
+  // chunk dynamically too (Firefox fetches a dynamically imported module's static imports as a worker).
+  // Messages that arrive before the thread serves are held, by the boot script here (driftletBoot tells
+  // the thread so) or by dist's thread itself, then dispatched in order. A classic blob: Worker starts in
+  // an opaque origin, where Chrome starts no module one. A refused import is posted back as
   // { id: 0, loaded: false, message })
-  const url = new URL('./worker-thread.js', import.meta.url);
-  const code = `const held = [], hold = (e) => held.push(e.data); addEventListener('message', hold); import(${JSON.stringify(url.href)}).then(() => { removeEventListener('message', hold); for (const data of held) dispatchEvent(new MessageEvent('message', { data })); }, (e) => postMessage({ id: 0, loaded: false, message: String(e?.message ?? e) }));`;
+  const url = new URL('./worker-thread.js', import.meta.url), here = globalThis.origin; // ('null' in a sandboxed frame)
+  const code = `globalThis.driftletBoot = true; const held = [], hold = (e) => held.push(e.data); addEventListener('message', hold); import(${JSON.stringify(url.href)}).then(() => { removeEventListener('message', hold); for (const data of held) dispatchEvent(new MessageEvent('message', { data })); }, (e) => postMessage({ id: 0, loaded: false, message: String(e?.message ?? e) }));`;
   try {
+    if (here !== 'null' && url.origin === here) return new Worker(url, { type: 'module' });
     return new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
   } catch (e) {
     throw new CallError(`driftlet/worker: the browser refused to start a Worker (${e?.message ?? e}): without one (compile(), or live() without worker: true) driftlet runs on the page's own thread`);
@@ -120,9 +124,10 @@ export class WorkerDevice {
 
   async #verb(verb, args) {
     if (this.#released) throw new CallError(RELEASED(verb));
-    if (args.length > 1) throw new CallError(`${verb} takes one options object, with every option in it: dev.${verb}({ from: r, … }) (a second argument would be ignored)`);
     if (args.length === 0) return this.#adopt(await this.#link.request(verb, this.#info.device, undefined), null);
     const { arg, from } = verb === 'carry' ? posted('carry', { from: args[0] }) : posted(verb, args[0]);
+    // (a first argument that isn't an options object is a 1.x form, which the device refuses in its own words)
+    if (args.length > 1 && typeof args[0] === 'object' && args[0] !== null) throw new CallError(`${verb} takes one options object, with every option in it: dev.${verb}({ from: r, … }) (a second argument would be ignored)`);
     const value = await this.#link.request(verb, this.#info.device, verb === 'carry' ? arg.from : arg);
     return this.#adopt(value, verb === 'carry' ? null : from);
   }

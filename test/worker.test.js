@@ -262,7 +262,7 @@ test("a released worker device's results keep their readouts, and its states car
   }
 });
 
-test("the library's own Worker starts the same way from any origin, a sandboxed frame's opaque one too: a classic script of the page's own (blob:) that imports the thread", async () => {
+test("the library's own Worker starts by origin: from another origin, or a sandboxed frame's opaque one, a classic script of the page's own (blob:) that imports the thread and says it holds early messages", async () => {
   // (Firefox starts a cross-origin module Worker without throwing and fails it later by an error event,
   // so a fallback on a throw never ran there; Chrome starts no module Worker from a blob: URL in an opaque
   // origin, but does a classic one; and an AI chat's canvas allows a Worker only from blob:. This stub
@@ -282,7 +282,7 @@ test("the library's own Worker starts the same way from any origin, a sandboxed 
       // (a dynamic import: fetched as a script, under script-src, where a static one is fetched as a worker,
       // under worker-src; tools/smoke.js holds it in Chrome under a canvas's policy)
       const boot = await resolveObjectURL(src).text();
-      assert.match(boot, /import\("file:\/\/.*\/src\/worker-thread\.js"\)/);
+      assert.match(boot, /^globalThis\.driftletBoot = true; .*import\("file:\/\/.*\/src\/worker-thread\.js"\)/);
       assert.doesNotMatch(boot, /^\s*import\s/m, 'no static import (a classic script has none)');
     }
   } finally {
@@ -298,5 +298,16 @@ test("a Worker the browser refuses to construct (a Trusted Types policy throws) 
     await assert.rejects(compileInWorker(diode()), (e) => e instanceof CallError && /refused to start a Worker \(Failed to construct 'Worker'.*\): without one \(compile\(\)/.test(e.message));
   } finally {
     globalThis.Worker = saved;
+  }
+});
+
+test("a Worker device refuses a second argument as the page's does, a 1.x form with its own migration message first", async () => {
+  const there = await compileInWorker(diode(), { worker: nodeWorker });
+  try {
+    const eq = await there.solve();
+    await assert.rejects(there.solve({ from: eq }, { V: { right: 0.4 } }), (e) => e instanceof CallError && /^solve takes one options object, with every option in it: .*a second argument would be ignored/.test(e.message));
+    await assert.rejects(there.advance(1e-9, { from: eq }), (e) => /1\.x's advance\(tEnd\) was absolute/.test(e.message));
+  } finally {
+    there.close();
   }
 });

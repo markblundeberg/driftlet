@@ -12,7 +12,8 @@ major version.
   allows the CDN), and `dist/worker-thread.js` loads its chunk dynamically too, since Firefox checks a
   dynamically imported module's static imports against `worker-src`. Checked under the canvas's
   policy, and in a sandboxed frame, in Chrome, Firefox and WebKitGTK; `npm run smoke` holds it in
-  Chrome. Messages that arrive before the import settles are held; a refused import, or a Worker the
+  Chrome. A page on driftlet's own origin keeps its module Worker (a `script-src 'self'` page needs no
+  `blob:`). Messages that arrive before the thread serves are held; a refused import, or a Worker the
   browser won't construct, rejects with a `CallError` naming `compile(def)` as the way on, and
   llms.txt shows the one-line fallback. In a canvas, pin `dist/`: `src/`'s modules import each other
   statically, which Firefox refuses there.
@@ -21,7 +22,7 @@ major version.
   region's own `D`, `mu0` or `epsr` without a profile. It was refused as "must be a profile".
 
 - **A verb refuses a second argument** (`solve`, `advance`, `impedance`, `stability`, `branch`, on a
-  device or a Worker's), naming the one options object: `dev.solve({ from: r }, { V })` ignored the
+  device or a Worker's, and `live`'s `set`, `edit`, `define` and `advance`), naming the one options object: `dev.solve({ from: r }, { V })` ignored the
   drive and returned the old state, `ok`, so a sweep written that way was flat without a word.
 
 - **`describe(def)` reads a `c0` written as a profile** (`{ x, values }`), where it threw `xs is not

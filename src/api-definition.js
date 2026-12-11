@@ -713,7 +713,7 @@ export function translate(input) {
       } else rest.fixedCharge = FARADAY * ((donors ?? 0) - (acceptors ?? 0));
     }
     if (grade !== undefined) {
-      need(isObj(grade), `${path}.grade must be { species: { name: { mu0, cRef, D } }, epsr } (each a profile { x, values } in device x)`);
+      need(isObj(grade), `${path}.grade must be { species: { name: { mu0, cRef, D } }, epsr } (each a number, or a profile { x, values } in device x)`);
       const stray = Object.keys(grade).filter((x) => x !== 'species' && x !== 'epsr');
       need(!stray.length, `${path}.grade.${stray[0]}: grade's species moved under grade.species in 2.0 (grade: { species: { '${stray[0]}': { mu0, cRef, D } }, epsr })`);
       need(grade.species === undefined || isObj(grade.species), `${path}.grade.species must map species names to { mu0, cRef, D }`);

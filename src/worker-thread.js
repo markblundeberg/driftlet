@@ -3,7 +3,9 @@
 // drops (api.js armorOf) and the call that made it, for the page's side to rebuild the result
 // (api.js adoptResult). Replies come in the order of the requests, each by its id.
 //
-// Loaded as a module Worker, it serves at once. Imported anywhere else it does nothing until serve(port)
+// Loaded in a Worker (a module Worker of its own, or imported by driftlet's boot script), it serves that
+// Worker's scope; dist's copy, which awaits its chunk first, holds the messages that arrive meanwhile.
+// Imported anywhere else it does nothing until serve(port)
 // is called with a port: { postMessage(m), and onmessage or addEventListener('message') } (a Node
 // worker_threads parentPort, wrapped; test/fixtures/live-worker.js).
 //
@@ -59,5 +61,5 @@ export function serve(port) {
   else port.onmessage = receive;
 }
 
-// (a module Worker: serve its own scope)
+// (in a Worker: serve its own scope)
 if (typeof WorkerGlobalScope !== 'undefined' && globalThis instanceof WorkerGlobalScope) serve(/** @type {any} */ (globalThis));

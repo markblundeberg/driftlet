@@ -164,7 +164,11 @@ test("npm's tarball carries dist/ whole, beside src/, and nothing stray", async 
 test('dist/worker-thread.js has no static import: its chunk is imported dynamically, as a script (a canvas allows a Worker only from blob:, and Firefox fetches a dynamically imported module\'s static imports as a worker)', () => {
   const code = readFileSync(new URL('../../dist/worker-thread.js', import.meta.url), 'utf8');
   assert.doesNotMatch(code, /(^|[;}\s])import\s*[{*"]/, 'a static import');
-  assert.match(code.split('\n')[0], /^const\{[^}]*\bcompile\b[^}]*\}=await import\("\.\/chunk-[\w-]+\.js"\);$/);
+  assert.match(code.split('\n')[0], /;const\{[^}]*\bcompile\b[^}]*\}=await import\("\.\/chunk-[\w-]+\.js"\);$/);
+  // (started on the thread directly, a module Worker dispatches messages during that await to no one: the
+  // thread holds them until it serves, unless driftlet's boot script holds them, as driftletBoot says)
+  assert.match(code.split('\n')[0], /^const __held=.*!globalThis\.driftletBoot\?\[\]:null.*addEventListener\("message",__hold\);const\{/);
+  assert.match(code, /\bserve\(globalThis\);[^\n]*\nif\(__held\)\{removeEventListener\("message",__hold\);for\(const data of __held\)dispatchEvent\(new MessageEvent\("message",\{data\}\)\)\}\n\/\/# sourceMappingURL/);
   // (the source map shifted a line with it: the thread's first mapped line is its second)
   const map = JSON.parse(readFileSync(new URL('../../dist/worker-thread.js.map', import.meta.url), 'utf8'));
   assert.match(map.mappings, /^;[^;]/);
