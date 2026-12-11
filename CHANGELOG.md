@@ -3,7 +3,7 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
-## 2.2.0 (2026-12-10)
+## 2.2.0 (2026-12-11)
 
 - **`lineChart` and `terminalCurve` in `driftlet/plot`: the chart a page leads with.** The level
   diagrams came from the library, but the I–V curve, the voltammogram and the transient beside them
