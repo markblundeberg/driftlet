@@ -75,7 +75,7 @@
   <p>Each absorbed photon makes an electron–hole pair. For one colour the rate falls with depth by
     Beer–Lambert's law, G(x) = Φα e<sup>−αx</sup>, with silicon's absorption coefficient α from
     M. A. Green, <i>Sol. Energy Mater. Sol. Cells</i> <b>92</b>, 1305 (2008). For sunlight the kit
-    adds three beams fitted to Green's absorption data and the ASTM G173 AM1.5G spectrum.
+    adds five beams fitted to Green's absorption data and the ASTM G173 AM1.5G spectrum.
     Photons enter without reflection and get one pass through the silicon. The model prescribes
     generation from the incoming light and uses a separate recombination rate for the carriers.</p>
   <p>The band diagram is the familiar one, electron energy up: the band edges
@@ -109,17 +109,20 @@
     past where the Boltzmann statistics this model uses hold well (there they overstate the density by 12%
     against Fermi–Dirac's).</p>
   <p>Under sunlight the bars start with the whole AM1.5G spectrum, 1000.37 W/m² at one sun.
-    Photons with less energy than silicon's optical gap (about 1.12 eV) pass through. Some photons
-    above the gap reach the back before they are absorbed, especially near the gap. For the photons
-    absorbed in each of the three bands we use that band's mean photon energy. That makes the
-    absorbed power, the power leaving the back and the heat from cooling approximate. Once a pair
-    is made, its power is divided as below. The band diagram uses the material's 1.1242 eV gap at 300 K.</p>
+    Photons below the 1.12 eV optical cutoff are unabsorbed in this model. Some above the cutoff
+    reach the back of the silicon, especially near the gap. We price the absorbed photons at each
+    band's mean photon energy. This approximates the absorbed power, the above-gap power reaching
+    the back and the heat from cooling. The bands also approximate where pairs are made and thus
+    the short-circuit current, delivered power and carrier losses. At one sun and the starting
+    lifetime, the cell supplies 26.3 mA/cm² at short circuit and up to 11.7 mW/cm². The collection
+    theory readout uses the same bands. Both illumination modes use the silicon band diagram's
+    1.1242 eV gap at 300 K to divide the absorbed energy.</p>
   <p>Where the light's power goes (the bars, and under the band diagram where along the cell it is
     lost): each photon absorbed carries ħω, 59.8 mW/cm² at the page's start (600 nm, 0.5 V), in three
     shares. ħω − E<sub>g</sub>, 27.3, is heat at once, as the hot carriers cool to the band edges: it
     shrinks to nothing as the wavelength nears silicon's gap at 1100 nm. E<sub>g</sub> − Δμ, 17.8, is free
-    energy lost to the entropy of making dilute pairs, but not heat yet: the pairs still carry their
-    enthalpy, about E<sub>g</sub> each, and give it up as heat where they recombine. What the pairs keep,
+    energy lost to the entropy of making dilute pairs. The pairs still carry energy, about E<sub>g</sub>
+    each. Pairs that recombine give up that energy as heat where they recombine. What the pairs keep,
     Δμ, the quasi-Fermi levels' split where they're made, 14.7 mW/cm², is delivered (I·V, 10.2) or lost:
     electrons and holes running down their quasi-Fermi levels (1.6 each), the slopes that drive their
     currents, steepest where minority carriers fall into a contact; and recombination, 1.2 in the base
@@ -135,18 +138,18 @@
 </main>
 <script type="module">
 import { compile, units, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
-import { ohmic, semiconductor, siliconSunlight, live, check, dissipation } from '../src/kit.js';
+import { ohmic, semiconductor, siliconSunlight, SILICON_SUNLIGHT_POWER, live, check, dissipation } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
 import { levels, profiles, showCode, fromQuery, sliceNotation, offThread, latest, checksPanel } from './common.js';
 
 const Si = semiconductor('Si'), We = units.um(0.5), Wb = units.um(60), W = We + Wb, ND = units.perCm3(1e19), NA = units.perCm3(1e16);
 const PHI1 = 3e-3; // photon flux at "1×" light, mol/(m²·s): 1.8e17 photons per cm² per second, 29 mA/cm² if all collected
-// ASTM G173 global-tilt irradiance integrated over the full table and over the three
-// siliconSunlight() bands: 280–631 nm, 631–933 nm, and 933 nm to hc/(1.12 eV).
-const SUN_POWER = 1000.370655573442; // W/m²
-const SUN_BAND_POWER = { sun1: 381.584457733939, sun2: 323.679785, sun3: 102.584780708276 }; // W/m²
-const SUN_BEAMS = siliconSunlight(); // the flux per sun divides the band's power to give its mean ħω
+// Incident power divided by photon flux gives the band's mean photon energy (J/mol).
+const SUN_BEAMS = siliconSunlight();
+const SUN_BANDS = Object.entries(SILICON_SUNLIGHT_POWER.bands).map(([name, power]) => ({
+  name, power, energy: power / SUN_BEAMS[name].flux,
+}));
 // Silicon's absorption coefficient (1/cm) at 300 K, every 50 nm from 400 nm (Green 2008); log-linear between.
 const ALPHA = [9.30e4, 2.41e4, 1.11e4, 6.39e3, 4.18e3, 2.79e3, 1.89e3, 1.31e3, 850, 534, 303, 156, 64, 16.3, 3.5];
 const alphaAt = (nm) => {
@@ -235,26 +238,26 @@ async function spectral(at, light, kf) {
 }
 // Where the light's power goes in a steady state r, W/m²: what the absorbed photons carry (ħω each)
 // and its three shares: ħω − E_g, heat at once as the hot carriers cool to the band edges; E_g − Δμ,
-// free energy lost to the entropy of making dilute pairs (no heat yet: the pairs carry their
-// enthalpy, ~E_g, until they recombine); and Δμ, what the pairs keep at the quasi-Fermi levels' split
+// free energy lost to the entropy of making dilute pairs (which still carry energy ~E_g each);
+// and Δμ, what the pairs keep at the quasi-Fermi levels' split
 // where they're made, the light's input to the second law's book. That splits into what is delivered
 // (I·V) and each loss the kit's dissipation(r) books: carriers running down their quasi-Fermi
 // levels, and recombination in each region. Each is selected by its fields, not its label.
 function budget(r, nm, light) {
   const d = dissipation(r);
-  const Eg = nm === null ? units.eV(1.12) : el.mu0 + ho.mu0; // J/mol of pairs
+  const Eg = el.mu0 + ho.mu0; // J/mol of pairs
   let photons, absorbed, incident, belowGap, escape;
   if (nm === null) {
     let aboveGap = 0;
     photons = 0;
     absorbed = 0;
-    for (const [name, power] of Object.entries(SUN_BAND_POWER)) {
+    for (const { name, power, energy } of SUN_BANDS) {
       const made = r.light[name].total; // mol/(m²·s) of pairs made by this beam
       photons += made;
-      absorbed += made * (power / SUN_BEAMS[name].flux);
+      absorbed += made * energy;
       aboveGap += power * light;
     }
-    incident = SUN_POWER * light;
+    incident = SILICON_SUNLIGHT_POWER.incident * light;
     belowGap = incident - aboveGap;
     escape = aboveGap - absorbed;
   } else {
@@ -285,11 +288,11 @@ function drawBudget(el, b, v) {
   const out = b.delivered >= 0 ? row('delivered, I·V', b.delivered, 'var(--c6)', 2) : row('brought in by the terminal, −I·V (past V_oc)', -b.delivered, 'var(--muted)', 2);
   el.innerHTML = `<div style="padding:4px 8px"><b>where the light's power goes at V = ${v.toFixed(3)} V</b> (mW/cm², a steady state)
     ${b.incident === undefined ? '' : row('sunlight incident on the cell', b.incident, 'var(--c4)')
-      + row('below the gap: passes through', b.belowGap, 'var(--muted)')
-      + row('above the gap, not absorbed: leaves the back', b.escape, 'color-mix(in srgb, var(--muted) 55%, var(--panel))')}
+      + row('below the gap, unabsorbed', b.belowGap, 'var(--muted)')
+      + row('above the gap, reaches the back of the silicon', b.escape, 'color-mix(in srgb, var(--muted) 55%, var(--panel))')}
     ${row('light absorbed, ħω per photon', b.absorbed, 'color-mix(in srgb, var(--c4) 70%, var(--panel))')}
     ${row('heat at once, hot carriers cooling (ħω − E<sub>g</sub>)', b.thermalised, 'color-mix(in srgb, var(--c2) 45%, var(--panel))', 1)}
-    ${row('entropy of dilute pairs (E<sub>g</sub> − Δμ), heat where they recombine', b.entropy, 'color-mix(in srgb, var(--muted) 45%, var(--panel))', 1)}
+    ${row('free energy lost to dilution (E<sub>g</sub> − Δμ)', b.entropy, 'color-mix(in srgb, var(--muted) 45%, var(--panel))', 1)}
     ${row("the pairs keep: their quasi-Fermi split, Δμ", b.pairs, 'var(--c4)', 1)}
     ${out}
     ${row('e⁻ running down E<sub>Fn</sub>', b.electrons, 'var(--driftlet-electron, #3a74b4)', 2)}
@@ -337,7 +340,7 @@ async function sweep() {
   const op = made.jv === at.jv && d === dark ? jv : await swept(await cellAt(nm, G, k), (dev) => operating(dev, nm, G, k, d));
   if (op !== jv) {
     const { Jsc, Voc, Pmax, theory, ideal } = op;
-    op.stats = `J_sc = ${Jsc.toFixed(2)} mA/cm² (collection theory ${theory.toFixed(2)}) · V_oc = ${Voc.toFixed(3)} V (V_T ln(J_sc/J₀ + 1) = ${ideal.toFixed(3)}) · FF = ${(Pmax / (Jsc * Voc)).toFixed(3)} · P_max = ${Pmax.toFixed(2)} mW/cm²`;
+    op.stats = `J_sc = ${Jsc.toFixed(2)} mA/cm² (collection theory ${theory.toFixed(2)}${nm === null ? ', same beams' : ''}) · V_oc = ${Voc.toFixed(3)} V (V_T ln(J_sc/J₀ + 1) = ${ideal.toFixed(3)}) · FF = ${(Pmax / (Jsc * Voc)).toFixed(3)} · P_max = ${Pmax.toFixed(2)} mW/cm²`;
   }
   [dark, spectrum, jv, made] = [d, sp, op, at];
   if (selection !== selected) return;

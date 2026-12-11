@@ -486,7 +486,7 @@ for (const V of [0, 0.2, 0.4, 0.6]) {
 
 ## Template: a solar cell
 
-`siliconSunlight()` gives three Beer–Lambert beams at one sun (AM1.5G, nominally 1000 W/m²).
+`siliconSunlight()` gives five Beer–Lambert beams at one sun (AM1.5G, nominally 1000 W/m²).
 Short circuit holds both contacts at 0 V. Open circuit holds `I: 0` and reads V_oc.
 The photocurrent reads negative at the p contact and the power delivered is −V·I.
 
@@ -494,7 +494,7 @@ The photocurrent reads negative at the p contact and the power delivered is −V
 import { compile, units } from 'driftlet';
 import { ohmic, semiconductor, siliconSunlight } from 'driftlet/kit';
 
-const light = siliconSunlight(); // one sun (AM1.5G): beams sun1–sun3
+const light = siliconSunlight(); // one sun (AM1.5G): beams sun1–sun5
 const def = {
   T: 300,
   library: [semiconductor('Si')],
@@ -517,7 +517,7 @@ const fluxPatch = (suns) => // each beam's flux at `suns` suns
 // few enough (low injection) that their equations are linear.
 const dark = dev.edit(fluxPatch(0)); // a new device: no light
 const driven = dark.solve({ from: dark.carry(oc), I: { right: Jsc } }); // a state moves to it by carry
-console.log(`J_sc ${Jsc.toFixed(2)} A/m², V_oc ${oc.terminals.right.V.toFixed(4)} V, dark at J_sc ${driven.terminals.right.V.toFixed(4)} V`); // => 261.26, 0.5457, 0.5461
+console.log(`J_sc ${Jsc.toFixed(2)} A/m², V_oc ${oc.terminals.right.V.toFixed(4)} V, dark at J_sc ${driven.terminals.right.V.toFixed(4)} V`); // => 250.28, 0.5446, 0.5450
 
 // On a page, the I–V curve as a light slider moves, in a Worker: `let w = await compileInWorker(def)`
 // (…/dist/worker.js). Every call awaited, the same code runs on compile(def)'s device, as here.
@@ -539,10 +539,10 @@ async function curve(newSuns) {
   }
   return { Voc, points };
 }
-console.log(`V_oc at a tenth of a sun ${(await curve(0.1)).Voc.toFixed(4)} V`); // => 0.4863
+console.log(`V_oc at a tenth of a sun ${(await curve(0.1)).Voc.toFixed(4)} V`); // => 0.4852
 ```
 
-Recombination in the bulk and at the contacts keeps J_sc below the 377 A/m² absorbed.
+Recombination in the bulk and at the contacts keeps J_sc below the absorbed photon current of about 380 A/m².
 `dissipation(r)` splits the pairs' free energy. Efficiency uses the incident light power
 (nominally 1000 W/m² per sun) as its denominator.
 Organic cells: excitons (`makes: 'X'`) split at the donor/acceptor face by
@@ -618,7 +618,7 @@ More in docs/templates.md, one line each here:
 - `driftlet/kit`:
   - contacts and references: `ohmic`, `bath`, `AgAgCl`, `agAgCl(T)`, `SHE`;
   - data: `semiconductor`, `aqueous`, `metal`, `trap`, `trapC0`, `tabulate`, `units`, `IONS`,
-    `SEMICONDUCTORS`, `METALS`, `H2O`, `waterMu0(T)`, `WATER_EPSR`, `solarPhotonFlux`, `siliconSunlight`;
+    `SEMICONDUCTORS`, `METALS`, `H2O`, `waterMu0(T)`, `WATER_EPSR`, `solarPhotonFlux`, `siliconSunlight`, `SILICON_SUNLIGHT_POWER`;
   - reactions: `half`, `level`, `polarization` (an Evans diagram);
   - waveforms: `pulse`, `square`, `triangle`, `ramp`, `shift`;
   - channels: `hodgkinHuxley({ T })`, `ghkCurrent(z, inside, outside, V, T)` (A/m² per m/s of

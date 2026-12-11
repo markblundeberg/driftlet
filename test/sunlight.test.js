@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { compile, FARADAY, units } from '../src/index.js';
 import { KitError, ohmic, semiconductor, siliconSunlight, solarPhotonFlux, unitWarnings } from '../src/kit.js';
+
+const { slabs } = JSON.parse(readFileSync(new URL('./fixtures/silicon-sunlight.json', import.meta.url), 'utf8'));
 
 function near(actual, expected, tolerance, label) {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} vs ${expected} (tolerance ${tolerance})`);
@@ -28,20 +31,21 @@ test('AM1.5G photon flux above a gap agrees with the complete reference spectrum
   assert.match(warning.message, /2000 suns by AM1\.5G photon count/);
 });
 
-// Integrate the same irradiance to hc/1.12 eV, with log-linear α between Green's 300 K data
-// (refractiveindex.info Green-2008.yml, α = 4πk/λ). Simpson on subdivided source intervals
-// of I(λ) λ [1 − exp(−α(λ)d)] / (hc N_A) gives the independent slab totals in mol/(m²·s).
-const slabs = [[1, 0.00124947739981], [10, 0.00293406830704], [100, 0.00393603026967], [300, 0.00417865775491]];
 const absorbed = (light, d) => Object.values(light).reduce((sum, { flux, alpha }) => sum - flux * Math.expm1(-alpha * d), 0);
 
-test('Three contiguous AM1.5G bands reproduce full-spectrum silicon slab absorption', () => {
+test('AM1.5G beams reproduce full-spectrum silicon slab absorption from 10 nm to 1 mm', () => {
   const light = siliconSunlight();
-  assert.equal(Object.keys(light).length, 3);
   const incident = Object.values(light).reduce((sum, { flux }) => sum + flux, 0);
   near(incident, solarPhotonFlux(1.12), 1e-8, 'total incident flux above the silicon gap');
-  for (const [microns, reference] of slabs) {
-    near(absorbed(light, units.um(microns)), reference, reference * 0.01, `${microns} µm slab, mol/(m²·s)`);
+  // tools/fit-silicon-sunlight.py integrates I(λ)λ[1 − exp(−α(λ)d)]/(hc N_A) over the
+  // full above-gap spectrum with Green's 300 K absorption, at 82 log-spaced depths.
+  for (const [depth, reference] of slabs) {
+    near(absorbed(light, depth), reference, reference * 0.02, `${units.toNm(depth).toPrecision(4)} nm slab, mol/(m²·s)`);
   }
+});
+
+test('Silicon sunlight keeps the same editable beam names at every intensity', () => {
+  const light = siliconSunlight();
   const dim = siliconSunlight({ material: 'base', suns: 0.25 });
   const dark = siliconSunlight({ suns: 0 });
   assert.deepEqual(Object.keys(dim), Object.keys(light));
@@ -63,7 +67,8 @@ test('A thick silicon junction with selective contacts collects the absorbed AM1
   // steady-state current is F times generation minus the pairs lost to bulk recombination.
   const emitter = units.um(1);
   const contact = (carrier) => ohmic({ V: 0, carriers: [carrier], phi: { type: 'pinned', zeroCharge: 'neutral' } });
-  for (const [microns, reference] of slabs.slice(-2)) {
+  // Full-spectrum integrals at 100 and 300 µm, with the same optical model as the slab test.
+  for (const [microns, reference] of [[100, 0.00393603026967], [300, 0.00417865775491]]) {
     const d = units.um(microns);
     const light = siliconSunlight();
     const r = compile({

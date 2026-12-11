@@ -24,7 +24,9 @@ major version.
   iterable`.
 
 - **Sourced one-sun illumination** with `solarPhotonFlux(Eg)` for AM1.5G photons above a gap and
-  `siliconSunlight()` for three silicon absorption bands. The solar template uses the banded light.
+  `siliconSunlight()` for five silicon absorption bands fitted from 10 nm to 1 mm.
+  `SILICON_SUNLIGHT_POWER` gives the irradiance of those bands for power budgets.
+  The solar template and demo use the banded light.
 
 - **A sweep in a Worker, worked through**: llms.txt's solar template ends with the I–V curve as a
   light slider moves, edited in one Worker (edit, carry, release), the same code tested on
