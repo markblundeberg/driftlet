@@ -701,8 +701,9 @@ const report = check(dev.solve());
 console.log(report.ok); // => false
 console.log(report.text); // => ok   result, ok   balance, ok   power, FAIL grid, ok   order
 // ok   result: a steady state, the solve's
-// ?    warnings: 1: region 'emitter': e- reaches 0.350 of its cRef (the band's effective density of
-//      states) … give the material Fermi–Dirac statistics for its e-, or ask whether this state is physical
+// ?    warnings: 2: region 'emitter': ionized dopants reach 1.00e+19 cm⁻³, but Si still uses its lightly doped
+//      mobility (e- and h+) … · region 'emitter': e- reaches 0.350 of its cRef … give the material
+//      Fermi–Dirac statistics for its e-, or ask whether this state is physical
 // ok   balance: 2 ledgers sum to zero (to 1e-16): each species' sources and sinks, mol/(m²·s), + in or made
 //        e-: light 'sun': +2.99e-3 (289 A/m²); left contact: -1.94e-3 (-188 A/m²); right contact: -6.18e-4 (-59.7 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²)
 //        h+: light 'sun': +2.99e-3 (289 A/m²); right contact: -2.48e-3 (-239 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²); left contact: -8.23e-5 (-7.94 A/m²)

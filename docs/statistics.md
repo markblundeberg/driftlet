@@ -40,7 +40,8 @@ Three rules hold for every model:
 `statistics` is a list of models on a material, each naming the species it covers. A species
 belongs to at most one model, `ideal` among them. On a piece of the kit, add it to the material
 the piece returns. Here silicon doped past its band's effective density of states, under
-Boltzmann statistics and then Fermi–Dirac:
+Boltzmann statistics and then Fermi–Dirac. Both results carry the mobility warning because
+they use the same lightly doped diffusivities.
 
 ```js
 import { compile, units } from 'driftlet';
@@ -59,8 +60,8 @@ const nPlus = (statistics) => {
 };
 const boltzmann = nPlus(), fermi = nPlus([{ type: 'fermi-dirac', species: ['e-', 'h+'] }]);
 const level = (r) => (r.Vstd['e-'][0] - r.V['e-'][0]).toFixed(4); // E_F − E_c, eV
-console.log(`Boltzmann: E_F − E_c = ${level(boltzmann)} eV, ${boltzmann.warnings.map((w) => w.code)}`); // => 0.0324 eV, statistics.degenerate
-console.log(`Fermi–Dirac: E_F − E_c = ${level(fermi)} eV, ${fermi.warnings.length} warnings`); // => 0.0629 eV, 0 warnings
+console.log(`Boltzmann: E_F − E_c = ${level(boltzmann)} eV, ${boltzmann.warnings.map((w) => w.code).join(', ')}`); // => 0.0324 eV, transport.doping-mobility, statistics.degenerate
+console.log(`Fermi–Dirac: E_F − E_c = ${level(fermi)} eV, ${fermi.warnings.map((w) => w.code).join(', ')}`); // => 0.0629 eV, transport.doping-mobility
 ```
 
 | Model | Species | $`c(\zeta)`$ | Parameters |
