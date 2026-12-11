@@ -120,6 +120,7 @@ export class WorkerDevice {
 
   async #verb(verb, args) {
     if (this.#released) throw new CallError(RELEASED(verb));
+    if (args.length > 1) throw new CallError(`${verb} takes one options object, with every option in it: dev.${verb}({ from: r, … }) (a second argument would be ignored)`);
     if (args.length === 0) return this.#adopt(await this.#link.request(verb, this.#info.device, undefined), null);
     const { arg, from } = verb === 'carry' ? posted('carry', { from: args[0] }) : posted(verb, args[0]);
     const value = await this.#link.request(verb, this.#info.device, verb === 'carry' ? arg.from : arg);
@@ -148,35 +149,35 @@ export class WorkerDevice {
    * @returns {Promise<import('./types.js').SolveResult>}
    */
   /** @param {any} [opts] */
-  solve(opts) { return this.#verb('solve', arguments.length ? [opts] : []); }
+  solve(opts) { return this.#verb('solve', [...arguments]); }
   /**
    * @overload
    * @param {import('./types.js').AdvanceOptions} opts
    * @returns {Promise<import('./types.js').AdvanceResult>}
    */
   /** @param {any} [opts] */
-  advance(opts) { return this.#verb('advance', arguments.length ? [opts] : []); }
+  advance(opts) { return this.#verb('advance', [...arguments]); }
   /**
    * @overload
    * @param {import('./types.js').ImpedanceOptions} opts
    * @returns {Promise<import('./types.js').ImpedanceResult>}
    */
   /** @param {any} [opts] */
-  impedance(opts) { return this.#verb('impedance', arguments.length ? [opts] : []); }
+  impedance(opts) { return this.#verb('impedance', [...arguments]); }
   /**
    * @overload
    * @param {import('./types.js').StabilityOptions} opts
    * @returns {Promise<import('./types.js').StabilityResult>}
    */
   /** @param {any} [opts] */
-  stability(opts) { return this.#verb('stability', arguments.length ? [opts] : []); }
+  stability(opts) { return this.#verb('stability', [...arguments]); }
   /**
    * @overload
    * @param {import('./types.js').BranchOptions} opts
    * @returns {Promise<import('./types.js').BranchResult>}
    */
   /** @param {any} [opts] */
-  branch(opts) { return this.#verb('branch', arguments.length ? [opts] : []); }
+  branch(opts) { return this.#verb('branch', [...arguments]); }
   /**
    * @overload
    * @param {import('./types.js').From} state
@@ -229,7 +230,7 @@ Object.setPrototypeOf(WorkerDevice.prototype, devicePrototype);
  * Compiles a definition in a Web Worker: the device's verbs run there, each a promise of the result
  * compile(def)'s device would return.
  * @param {import('./types.js').Definition} def
- * @param {{ worker?: any }} [opts] worker: a Worker-like object, or a function returning one (default: a module Worker of driftlet's own)
+ * @param {{ worker?: any }} [opts] worker: a Worker-like object, or a function returning one (default: driftlet's own, a classic blob: Worker that imports its worker-thread.js)
  * @returns {Promise<WorkerDevice>}
  */
 export async function compileInWorker(def, opts) {

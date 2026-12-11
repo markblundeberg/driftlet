@@ -43,7 +43,7 @@ result or an independent code, and random devices are put through solves, transi
 with every result checked. [How far to trust it](docs/reliability.md) has the details, the numbers
 and the known limits.
 
-**Status: 2.0.** A new API: a device is plain data, `compile()` makes it immutable, and each call
+**Status: 2.x.** A new API: a device is plain data, `compile()` makes it immutable, and each call
 starts from a state you pass. A 1.x script fails on first use with a message naming its 2.0 form,
 and [the migration page](docs/migration.md) maps every 1.x spelling and the few answers that
 moved.
