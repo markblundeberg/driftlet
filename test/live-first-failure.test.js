@@ -24,7 +24,7 @@ test('a page on live() shows the reason when its first solve fails, and throws n
     // (live itself runs, its results unheard; onresult and ready get the failure, as live gives a first
     // solve's: onresult(null, info), ready resolving { result: null, info })
     const failed = `{ failed: true, reason: ${JSON.stringify(REASON)} }`;
-    const at = html.indexOf('<script type="module">'), planted = html.slice(0, at) + html.slice(at).replace('= live(', `= ((def, opts) => { setTimeout(() => opts.onresult?.(null, ${failed})); const d = live(def, { ...opts, onresult: () => {} }), ready = Promise.resolve({ result: null, info: ${failed} }); return new Proxy(d, { get: (t, k) => (k === 'ready' ? ready : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) }); })(`);
+    const at = html.indexOf('<script type="module">'), planted = html.slice(0, at) + html.slice(at).replace('= live(', `= ((def, opts = {}) => { setTimeout(() => opts.onresult?.(null, ${failed})); const d = live(def, { ...opts, onresult: () => {} }), ready = Promise.resolve({ result: null, info: ${failed} }); return new Proxy(d, { get: (t, k) => (k === 'ready' ? ready : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) }); })(`);
     assert.notEqual(planted, html, `${page}: the plant found no live() call in its script`);
     const { texts, errors } = await runPage(planted, { frames: 0, settle: 100 });
     const shown = Object.values(texts).some((t) => t.includes(REASON));
