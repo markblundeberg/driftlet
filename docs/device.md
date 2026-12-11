@@ -454,6 +454,14 @@ reactions; a conductor coupled to two couples settles at their mixed potential. 
 reports the rates as `interfaces['A|B'].rates`, and what they make of each species on each side as
 `.made`.
 
+For a reaction transferring $`n`$ electrons, the full affinity changes by $`nF`$ per volt of
+overpotential. At fixed concentrations the high-overpotential Tafel slopes have magnitudes
+$`RT\ln(10)/(lpha nF)`$ on the reduction side and $`RT\ln(10)/((1-lpha)nF)`$ on the oxidation side.
+A measured slope gives the product $`lpha n`$ or $`(1-lpha)n`$, respectively.
+For a textbook heterogeneous rate constant $`k^\circ`$ defined at a common $`c_\mathrm{ref}`$,
+convert cm/s to m/s and multiply by $`c_\mathrm{ref}`$ in mol/m³ to get `k0`. At 1 M,
+1 cm/s gives `k0: 10` mol/(m²·s).
+
 **Marcus–Hush–Chidsey kinetics** replaces `alpha` with `lambda`, the reorganization energy (J/mol;
 `units.eV(0.5)` for 0.5 eV), for one electron to or from a metal (its carrier with $`|\nu z| = 1`$):
 
@@ -1924,6 +1932,10 @@ A change of temperature comes with its materials, as one edit:
 A solve's, an advance's and a carry's result read the state they hold. Each readout is made when
 first read, as plain arrays and objects. Per node: indexed as `dev.x`; a face's two sides are two
 nodes at one x.
+
+Show `r.warnings.map(w => w.message)` alongside a successful result. A warning can describe a
+limit of the model at that state or a likely input slip, such as a diffusivity over 1 m²/s
+(`units.D`, with its path in the merged definition).
 
 | Field | Contents |
 |---|---|

@@ -589,7 +589,8 @@ a reference ion says where its SHE level sits against the terminal voltage: 1.37
   `[{ code, message, where }]`, `where` the number's path in the definition as written: a D beyond
   1 m²/s (cm²/s?), a nonzero $`\mu^\circ`$ under 2000 J/mol (eV or kJ/mol?), a capacitance over
   10 F/m² (µF/cm²?), a concentration over 1000 M, lengths over a metre or under an atom, a T
-  under 60 K (°C?), a light's flux over 10 mol/(m²·s), and so on;
+  under 60 K (°C?), a light's flux over 10 mol/(m²·s), and so on. A diffusivity above 1 m²/s
+  also appears in every result's `warnings`, with its path in `dev.definition` after merging the library;
 - double layers the grid won't resolve: end cells coarser than the Debye length (a result's
   `warnings` check this again against the solved concentrations);
 - an outside (a bath, a contact's levels) out of equilibrium with a bulk reaction that runs at the
