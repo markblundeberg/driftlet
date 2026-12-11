@@ -20,6 +20,10 @@ major version.
 - **A `grade` value may be a number**, the same across the region, as docs/device.md said: a
   region's own `D`, `mu0` or `epsr` without a profile. It was refused as "must be a profile".
 
+- **A verb refuses a second argument** (`solve`, `advance`, `impedance`, `stability`, `branch`, on a
+  device or a Worker's), naming the one options object: `dev.solve({ from: r }, { V })` ignored the
+  drive and returned the old state, `ok`, so a sweep written that way was flat without a word.
+
 - **`describe(def)` reads a `c0` written as a profile** (`{ x, values }`), where it threw `xs is not
   iterable`.
 
