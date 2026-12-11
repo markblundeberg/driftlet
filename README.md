@@ -57,7 +57,7 @@ npm install driftlet
 ```js nocheck
 import { compile, units } from 'driftlet';              // the solver
 import { ohmic, bath, semiconductor } from 'driftlet/kit'; // contacts, data, checks, live pages
-import { bandDiagram } from 'driftlet/plot';           // a level diagram as an SVG string
+import { bandDiagram, lineChart } from 'driftlet/plot'; // a level diagram, an I–V curve, as SVG
 ```
 
 Or straight from a CDN in a page, pinned to a version:

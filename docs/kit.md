@@ -552,6 +552,39 @@ level diagram:
   accessible name read `V_e⁻`. `labelParts(label)` splits a label into its plain and subscript
   runs, for other renderers.
 
+- **`lineChart(series, opts)`** in `driftlet/plot` draws y against x, the chart beside a level
+  diagram: an I–V curve, a voltammogram, a discharge curve, a transient. It's an SVG string in the
+  same style and colours, light and dark. A series is `{ x, y, label, dash, dots, color }` (or
+  `role` and `slot`, a species' colour as `themeColor` gives it; else the theme's colours in turn),
+  and `series` is one or a list: `dash: true` for a closed form beside the simulation, `dots: true`
+  for points in place of a line.
+  - **Both axes are titled, with their units**: `xlabel` and `ylabel`, or the titles the series
+    carry (`terminalCurve` writes them). A chart with neither is refused, and so is one whose
+    series carry two different titles (a curve in ms beside one in s).
+  - `xlog` and `ylog` draw an axis by $`\log_{10}`$, ticked at whole decades (1, 10, 100, or
+    $`10^n`$ past 0.001 to 10⁴), or at 1, 2 and 5 of each decade where it spans fewer than three. A value
+    ≤ 0 can't be drawn there: it's left off, and the chart says how many it left off (plot |I| for a
+    current that changes sign).
+  - `points: [{ x, y, label }]` marks points (an operating point, a maximum-power point), each
+    labelled beside its dot. `xlim` and `ylim` are in the data's units; without them the axes fit
+    what's drawn. `title`, `width`, `height`, and `xtick`/`ytick` (a tick's label from its value)
+    are as `levelChart`'s. On a linear axis the zero line is darker, so a current's change of sign
+    shows.
+- **`terminalCurve(source, terminal, opts)`** in `driftlet/plot` reads one terminal's curve for it,
+  as `{ x, y, xlabel, ylabel }`, from a sweep (a list of results, one per point), a `branch`
+  result, or an `advance` recorded with `record`.
+  - **The sign is the library's**: a current is into the device through that terminal, and the
+    title says so ('current into right (A/m²)'); `out: true` turns it over and the title says 'out
+    of'. A solar cell's delivered current is `out: true` at its p contact.
+  - `x` and `y` pick the readings: `'V'` and `'current'` by default for a sweep or a branch, `'t'`
+    and `'current'` for a trace, which also has `'passed'` (the charge since the call began).
+  - Units: `current: 'mA/cm²'` (or 'A/m²', the default, or 'µA/cm²'); with a `geometry` the
+    currents are totals, in 'A', 'mA', … ('A/m' along a cylinder). A charge is drawn in the same,
+    as C. `time` is 's', 'ms', 'µs', 'ns', 'min' or 'h' (by default the one the trace reads best
+    in), and `voltage` 'V' or 'mV'. `label` names the series in a legend.
+  - A failed point in a sweep, or a failed advance, is refused with its reason, never skipped: a
+    curve with a silent gap looks like physics.
+
 A result knows its device, which is where a line's charge and a region's name come from. A copy
 of a result (spread, cloned, posted from a Worker) has lost it, and is drawn with the definition
 beside it: `traces(r, { definition: dev.definition })`. A branch's point is drawn by solving from
@@ -575,6 +608,43 @@ console.log(traces(r, { phi: true }).series.map((s) => s.label).join(', ')); // 
 const svg = bandDiagram(r, { title: 'liquid junction', phi: true, xlim: [0, 1e-6] });
 console.log(svg.startsWith('<svg')); // => true (in a page: element.innerHTML = svg)
 ```
+
+A sweep of a silicon pn junction on a log axis, beside the ideal diode through its point at 0.3 V:
+
+```js figure=diode-iv
+import { compile, units, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { ohmic, semiconductor } from 'driftlet/kit';
+import { lineChart, terminalCurve } from 'driftlet/plot';
+
+const dev = compile({
+  T: 300,
+  library: [semiconductor('Si')],
+  regions: [
+    { name: 'n', material: 'Si', length: units.um(1), donors: units.perCm3(1e17) },
+    { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) },
+  ],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  grid: { hmin: units.nm(1), hmax: units.nm(20) },
+});
+let s = dev.solve();
+const sweep = []; // forward, the p side raised in 20 mV steps
+for (let k = 1; k <= 40; k++) sweep.push((s = dev.solve({ from: s, V: { right: 0.02 * k } })));
+const iv = terminalCurve(sweep, 'right', { label: 'drift–diffusion' });
+console.log(iv.ylabel); // => current into right (A/m²)
+// The ideal diode through the point at 0.3 V: J₀(e^{V/V_T} − 1), 60 mV a decade at 300 K.
+const VT = (GAS_CONSTANT * 300) / FARADAY, k = 14, J0 = iv.y[k] / Math.expm1(iv.x[k] / VT);
+const ideal = { x: iv.x, y: iv.x.map((V) => J0 * Math.expm1(V / VT)), dash: true, label: 'ideal diode' };
+const svg = lineChart([iv, ideal], { ylog: true, points: [{ x: iv.x[k], y: iv.y[k], label: 'fitted here' }] });
+console.log(`${(100 / Math.log10(iv.y[24] / iv.y[19])).toFixed(1)} mV a decade from 0.4 to 0.5 V`); // => 60.2
+```
+
+![The current into a silicon pn junction's p side against its voltage from 0.02 to 0.8 V, the current on a log axis. The drift–diffusion curve runs straight at 60 mV a decade beside the dashed ideal diode fitted at 0.3 V, and bends below it past about 0.65 V, where the injected electrons approach the p side's doping.](figures/diode-iv.svg)
+
+Through the middle the two lie together, at the ideal diode's slope, $`V_T \ln 10`$ or 60 mV a
+decade. Past about 0.65 V the simulated curve bends below: the electrons injected into the p side
+approach its doping (a third of it at 0.7 V, all of it by 0.76 V), which is high injection, and by
+0.8 V the slope is over 120 mV a decade.
 
 ## Checking a definition
 

@@ -55,6 +55,7 @@
 &lt;script type="module"&gt;
 import { compile, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/index.js';
 import { aqueous, bath, WATER_EPSR } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/kit.js';
+import { lineChart } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/plot.js';
 
 // 0.1 M NaCl against a blocking electrode: Poisson with both ions' Nernst–Planck transport, solved at each ψ.
 const c = 100, T = 298.15; // mol/m³, K
@@ -92,12 +93,11 @@ const kilicBazantAjdari = (psi) =&gt; {
 };
 
 // The page: the ions' concentrations against distance from the electrode, in Debye lengths.
+// (cation and anion: the level diagrams' colours for Na⁺ and Cl⁻)
 function plot(sol) {
-  const W = 640, H = 300, L = 6 * debye, X = (x) =&gt; 60 + (x / L) * 560, Y = (M) =&gt; 20 + ((1 - Math.log10(M)) / 4) * 240;
-  const line = (name, color) =&gt; `&lt;polyline fill="none" stroke="${color}" stroke-width="2" points="${Array.from(sol.x, (x, k) =&gt; [x, sol.c[name][k] / 1000]).filter(([x, M]) =&gt; x &lt;= L &amp;&amp; M &gt;= 1e-3).map(([x, M]) =&gt; `${X(x).toFixed(1)},${Y(Math.min(10, M)).toFixed(1)}`).join(' ')}"/&gt;`;
-  const ticks = [10, 1, 0.1, 0.01, 0.001].map((M) =&gt; `&lt;text x="54" y="${Y(M) + 4}" text-anchor="end" font-size="12"&gt;${M} M&lt;/text&gt;&lt;line x1="60" x2="620" y1="${Y(M)}" y2="${Y(M)}" stroke="#ddd"/&gt;`).join('');
-  const xs = [0, 1, 2, 3, 4, 5, 6].map((k) =&gt; `&lt;text x="${X(k * debye)}" y="${H - 18}" text-anchor="middle" font-size="12"&gt;${k}&lt;/text&gt;`).join('');
-  return `&lt;svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="sans-serif"&gt;${ticks}${xs}&lt;text x="340" y="${H - 2}" text-anchor="middle" font-size="12"&gt;distance from the electrode (Debye lengths)&lt;/text&gt;${line('Na+', '#c0392b')}${line('Cl-', '#2471a3')}&lt;text x="600" y="40" text-anchor="end" font-size="13" fill="#c0392b"&gt;Na⁺&lt;/text&gt;&lt;text x="600" y="58" text-anchor="end" font-size="13" fill="#2471a3"&gt;Cl⁻&lt;/text&gt;&lt;/svg&gt;`;
+  const x = Array.from(sol.x, (v) =&gt; v / debye), ion = (name, role, label) =&gt; ({ x, y: Array.from(sol.c[name], (c) =&gt; c / 1000), role, label });
+  return lineChart([ion('Na+', 'cation', 'Na⁺'), ion('Cl-', 'anion', 'Cl⁻')],
+    { xlabel: 'distance from the electrode (Debye lengths)', ylabel: 'concentration (M)', ylog: true, xlim: [0, 6], ylim: [1e-3, 10] });
 }
 function update() {
   const psi = +document.getElementById('psi').value, crowded = document.getElementById('crowd').checked;
@@ -123,6 +123,7 @@ update();
 <script type="module">
 import { compile, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
 import { aqueous, bath, WATER_EPSR } from '../src/kit.js';
+import { lineChart } from '../src/plot.js';
 
 // 0.1 M NaCl against a blocking electrode: Poisson with both ions' Nernst–Planck transport, solved at each ψ.
 const c = 100, T = 298.15; // mol/m³, K
@@ -160,12 +161,11 @@ const kilicBazantAjdari = (psi) => {
 };
 
 // The page: the ions' concentrations against distance from the electrode, in Debye lengths.
+// (cation and anion: the level diagrams' colours for Na⁺ and Cl⁻)
 function plot(sol) {
-  const W = 640, H = 300, L = 6 * debye, X = (x) => 60 + (x / L) * 560, Y = (M) => 20 + ((1 - Math.log10(M)) / 4) * 240;
-  const line = (name, color) => `<polyline fill="none" stroke="${color}" stroke-width="2" points="${Array.from(sol.x, (x, k) => [x, sol.c[name][k] / 1000]).filter(([x, M]) => x <= L && M >= 1e-3).map(([x, M]) => `${X(x).toFixed(1)},${Y(Math.min(10, M)).toFixed(1)}`).join(' ')}"/>`;
-  const ticks = [10, 1, 0.1, 0.01, 0.001].map((M) => `<text x="54" y="${Y(M) + 4}" text-anchor="end" font-size="12">${M} M</text><line x1="60" x2="620" y1="${Y(M)}" y2="${Y(M)}" stroke="#ddd"/>`).join('');
-  const xs = [0, 1, 2, 3, 4, 5, 6].map((k) => `<text x="${X(k * debye)}" y="${H - 18}" text-anchor="middle" font-size="12">${k}</text>`).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="sans-serif">${ticks}${xs}<text x="340" y="${H - 2}" text-anchor="middle" font-size="12">distance from the electrode (Debye lengths)</text>${line('Na+', '#c0392b')}${line('Cl-', '#2471a3')}<text x="600" y="40" text-anchor="end" font-size="13" fill="#c0392b">Na⁺</text><text x="600" y="58" text-anchor="end" font-size="13" fill="#2471a3">Cl⁻</text></svg>`;
+  const x = Array.from(sol.x, (v) => v / debye), ion = (name, role, label) => ({ x, y: Array.from(sol.c[name], (c) => c / 1000), role, label });
+  return lineChart([ion('Na+', 'cation', 'Na⁺'), ion('Cl-', 'anion', 'Cl⁻')],
+    { xlabel: 'distance from the electrode (Debye lengths)', ylabel: 'concentration (M)', ylog: true, xlim: [0, 6], ylim: [1e-3, 10] });
 }
 function update() {
   const psi = +document.getElementById('psi').value, crowded = document.getElementById('crowd').checked;

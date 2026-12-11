@@ -5,7 +5,8 @@ electrons in the metals, for the reactions in the solutions, and for every charg
 page explains what each line means and why it's drawn that way. The first half covers the
 electronic levels, Fermi levels and redox levels, which connect directly to electrode potentials
 and other familiar quantities. The second half covers the species voltages of every charged
-species, ions included. For how to draw them, see [the kit's plotting helpers](kit.md#plotting).
+species, ions included. For how to draw them, see [the kit's plotting helpers](kit.md#plotting),
+where `lineChart` draws the curves beside them (an I–V curve, a transient) in the same style.
 
 **Which to use.** For electrons and holes alone (a pn junction, a solar cell, a MOS capacitor),
 draw the familiar band diagram, energy up: `bandDiagram(r, { energy: true })` gives E_c and

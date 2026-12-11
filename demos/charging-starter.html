@@ -59,6 +59,7 @@
 &lt;script type="module"&gt;
 import { compile, EPS0, FARADAY, GAS_CONSTANT } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/index.js';
 import { bath, aqueous, WATER_EPSR } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/kit.js';
+import { lineChart } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/plot.js';
 
 // 0.1 M NaCl between a blocking electrode and the bulk solution 30 Debye lengths away (Poisson with
 // both ions' Nernst–Planck transport). At t = 0 the electrode steps by ψ from the solution's own potential.
@@ -97,16 +98,13 @@ const gouyChapman = (psi) =&gt; Math.sqrt(8 * eps * RT * c) * Math.sinh((FARADAY
 // The page: φ across the cell now (against the final profile, dashed), and the electrode's charge in time.
 const times = Array.from({ length: 126 }, (_, k) =&gt; tau * 10 ** (-2 + k / 25)); // 0.01 τ to 1000 τ, evenly in log t
 function plots(sol, step, psi, seen) {
-  const W = 640, H = 230, X = (x) =&gt; 60 + (x / L) * 560, Y = (u) =&gt; 20 + (1 - u) * 170;
-  const phi = (s, dash) =&gt; `&lt;polyline fill="none" stroke="#2471a3" stroke-width="2"${dash ? ' stroke-dasharray="5 4" opacity="0.6"' : ''} points="${Array.from(s.x, (x, k) =&gt; `${X(x).toFixed(1)},${Y((s.phi[k] - bulk) / psi).toFixed(1)}`).join(' ')}"/&gt;`;
-  const xs = [0, 5, 10, 15, 20, 25, 30].map((k) =&gt; `&lt;text x="${X(k * debye)}" y="${H - 18}" text-anchor="middle" font-size="12"&gt;${k}&lt;/text&gt;`).join('');
-  const ys = [0, 0.5, 1].map((u) =&gt; `&lt;text x="54" y="${Y(u) + 4}" text-anchor="end" font-size="12"&gt;${u}&lt;/text&gt;&lt;line x1="60" x2="620" y1="${Y(u)}" y2="${Y(u)}" stroke="#ddd"/&gt;`).join('');
-  const top = `&lt;svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="sans-serif"&gt;${ys}${xs}&lt;text x="340" y="${H - 2}" text-anchor="middle" font-size="12"&gt;distance from the electrode (Debye lengths)&lt;/text&gt;&lt;text x="70" y="14" font-size="12"&gt;(φ − φ_bulk)/ψ&lt;/text&gt;${phi(step.final, true)}${phi(sol, false)}&lt;/svg&gt;`;
-  const T = (t) =&gt; 60 + ((Math.log10(t / tau) + 2) / 5) * 560;
-  const curve = (pts, attrs) =&gt; `&lt;polyline fill="none" ${attrs} points="${pts.map(([t, u]) =&gt; `${T(t).toFixed(1)},${Y(u).toFixed(1)}`).join(' ')}"/&gt;`;
-  const ts = [0.01, 0.1, 1, 10, 100, 1000].map((f) =&gt; `&lt;text x="${T(f * tau)}" y="${H - 18}" text-anchor="middle" font-size="12"&gt;${f}&lt;/text&gt;`).join('');
-  const rc = curve(times.map((t) =&gt; [t, 1 - Math.exp(-t / tau)]), 'stroke="#888" stroke-width="1.5" stroke-dasharray="5 4"');
-  const bottom = `&lt;svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="sans-serif"&gt;${ys}${ts}&lt;text x="340" y="${H - 2}" text-anchor="middle" font-size="12"&gt;time since the step (RC times, τ = λL/D̄ = ${(tau * 1e9).toFixed(0)} ns)&lt;/text&gt;&lt;text x="70" y="14" font-size="12"&gt;electrode charge / its final value&lt;/text&gt;&lt;text x="600" y="${Y(0.15)}" text-anchor="end" font-size="12" fill="#888"&gt;1 − e^(−t/τ)&lt;/text&gt;${rc}${curve(seen, 'stroke="#c0392b" stroke-width="2"')}&lt;/svg&gt;`;
+  const phi = (s) =&gt; ({ x: Array.from(s.x, (x) =&gt; x / debye), y: Array.from(s.phi, (p) =&gt; (p - bulk) / psi) });
+  const top = lineChart([{ ...phi(sol), label: 'now' }, { ...phi(step.final), dash: true, label: 'its final profile' }],
+    { xlabel: 'distance from the electrode (Debye lengths)', ylabel: '(φ − φ_{bulk})/ψ', ylim: [-0.05, 1.05], height: 250 });
+  const rc = { x: times.map((t) =&gt; t / tau), y: times.map((t) =&gt; 1 - Math.exp(-t / tau)), dash: true, label: '1 − e^(−t/τ)' };
+  const bottom = lineChart([{ x: seen.map(([t]) =&gt; t / tau), y: seen.map(([, q]) =&gt; q), label: 'driftlet' }, rc], {
+    xlabel: `time since the step (RC times, τ = λL/D̄ = ${(tau * 1e9).toFixed(0)} ns)`, ylabel: 'electrode charge / its final value', xlog: true, xlim: [0.01, 1000], ylim: [0, 1.05], height: 250,
+  });
   return top + bottom;
 }
 let playing = 0;
@@ -142,6 +140,7 @@ play();
 <script type="module">
 import { compile, EPS0, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { bath, aqueous, WATER_EPSR } from '../src/kit.js';
+import { lineChart } from '../src/plot.js';
 
 // 0.1 M NaCl between a blocking electrode and the bulk solution 30 Debye lengths away (Poisson with
 // both ions' Nernst–Planck transport). At t = 0 the electrode steps by ψ from the solution's own potential.
@@ -180,16 +179,13 @@ const gouyChapman = (psi) => Math.sqrt(8 * eps * RT * c) * Math.sinh((FARADAY * 
 // The page: φ across the cell now (against the final profile, dashed), and the electrode's charge in time.
 const times = Array.from({ length: 126 }, (_, k) => tau * 10 ** (-2 + k / 25)); // 0.01 τ to 1000 τ, evenly in log t
 function plots(sol, step, psi, seen) {
-  const W = 640, H = 230, X = (x) => 60 + (x / L) * 560, Y = (u) => 20 + (1 - u) * 170;
-  const phi = (s, dash) => `<polyline fill="none" stroke="#2471a3" stroke-width="2"${dash ? ' stroke-dasharray="5 4" opacity="0.6"' : ''} points="${Array.from(s.x, (x, k) => `${X(x).toFixed(1)},${Y((s.phi[k] - bulk) / psi).toFixed(1)}`).join(' ')}"/>`;
-  const xs = [0, 5, 10, 15, 20, 25, 30].map((k) => `<text x="${X(k * debye)}" y="${H - 18}" text-anchor="middle" font-size="12">${k}</text>`).join('');
-  const ys = [0, 0.5, 1].map((u) => `<text x="54" y="${Y(u) + 4}" text-anchor="end" font-size="12">${u}</text><line x1="60" x2="620" y1="${Y(u)}" y2="${Y(u)}" stroke="#ddd"/>`).join('');
-  const top = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="sans-serif">${ys}${xs}<text x="340" y="${H - 2}" text-anchor="middle" font-size="12">distance from the electrode (Debye lengths)</text><text x="70" y="14" font-size="12">(φ − φ_bulk)/ψ</text>${phi(step.final, true)}${phi(sol, false)}</svg>`;
-  const T = (t) => 60 + ((Math.log10(t / tau) + 2) / 5) * 560;
-  const curve = (pts, attrs) => `<polyline fill="none" ${attrs} points="${pts.map(([t, u]) => `${T(t).toFixed(1)},${Y(u).toFixed(1)}`).join(' ')}"/>`;
-  const ts = [0.01, 0.1, 1, 10, 100, 1000].map((f) => `<text x="${T(f * tau)}" y="${H - 18}" text-anchor="middle" font-size="12">${f}</text>`).join('');
-  const rc = curve(times.map((t) => [t, 1 - Math.exp(-t / tau)]), 'stroke="#888" stroke-width="1.5" stroke-dasharray="5 4"');
-  const bottom = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="sans-serif">${ys}${ts}<text x="340" y="${H - 2}" text-anchor="middle" font-size="12">time since the step (RC times, τ = λL/D̄ = ${(tau * 1e9).toFixed(0)} ns)</text><text x="70" y="14" font-size="12">electrode charge / its final value</text><text x="600" y="${Y(0.15)}" text-anchor="end" font-size="12" fill="#888">1 − e^(−t/τ)</text>${rc}${curve(seen, 'stroke="#c0392b" stroke-width="2"')}</svg>`;
+  const phi = (s) => ({ x: Array.from(s.x, (x) => x / debye), y: Array.from(s.phi, (p) => (p - bulk) / psi) });
+  const top = lineChart([{ ...phi(sol), label: 'now' }, { ...phi(step.final), dash: true, label: 'its final profile' }],
+    { xlabel: 'distance from the electrode (Debye lengths)', ylabel: '(φ − φ_{bulk})/ψ', ylim: [-0.05, 1.05], height: 250 });
+  const rc = { x: times.map((t) => t / tau), y: times.map((t) => 1 - Math.exp(-t / tau)), dash: true, label: '1 − e^(−t/τ)' };
+  const bottom = lineChart([{ x: seen.map(([t]) => t / tau), y: seen.map(([, q]) => q), label: 'driftlet' }, rc], {
+    xlabel: `time since the step (RC times, τ = λL/D̄ = ${(tau * 1e9).toFixed(0)} ns)`, ylabel: 'electrode charge / its final value', xlog: true, xlim: [0.01, 1000], ylim: [0, 1.05], height: 250,
+  });
   return top + bottom;
 }
 let playing = 0;
