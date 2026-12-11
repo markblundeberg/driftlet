@@ -5,6 +5,9 @@ major version.
 
 ## Unreleased
 
+- **Sourced one-sun illumination** with `solarPhotonFlux(Eg)` for AM1.5G photons above a gap and
+  `siliconSunlight()` for three silicon absorption bands. The solar template uses the banded light.
+
 - **A sweep in a Worker, worked through**: llms.txt's solar template ends with the I–V curve as a
   light slider moves, edited in one Worker (edit, carry, release), the same code tested on
   `compile(def)`; docs/kit.md has a section on `driftlet/worker`; docs/device.md's solve table says

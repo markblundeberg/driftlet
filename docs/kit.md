@@ -153,6 +153,25 @@ strength). A conductor is given once.
   `mSperCm2`, `cm2PerS`, `cm3PerS`, `cm6PerS`) and back out for display (`toPerCm3`, `toMolar`,
   `toEV`, `toNm`, `toUm`, `toCm2PerS`). `driftlet` exports it too.
 
+### Sunlight
+
+`solarPhotonFlux(Eg)` gives the [AM1.5G reference photon flux](data.md#sunlight) above a finite,
+nonnegative gap in eV, in mol/(m²·s). Use 0 for the full spectrum. A beam also needs an absorption
+coefficient and a uniform generation rate needs the absorbed fraction and layer thickness.
+
+`siliconSunlight({ material = 'Si', suns = 1 } = {})` returns three named beams for a definition's
+[`light`](device.md#light). `suns` scales the fluxes at fixed spectral shape. Zero keeps the beam
+names with zero flux so a slider can edit the same paths.
+
+```js
+import { FARADAY } from 'driftlet';
+import { siliconSunlight, solarPhotonFlux } from 'driftlet/kit';
+
+const light = siliconSunlight(); // use as def.light, or spread into it with other sources
+console.log((FARADAY * solarPhotonFlux(1.12) / 10).toFixed(2)); // => 43.81 (mA/cm² if all are collected)
+console.log(Object.keys(light).join(', ')); // => sun1, sun2, sun3
+```
+
 ### Traps
 
 **`trap(piece, { density, tauN, tauP, n1, charge, name, material, T })`** adds a trap level that

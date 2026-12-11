@@ -322,6 +322,23 @@ AlGaAs edge's electron density times $`\sqrt{kT/2\pi m_e}`$), and at 1.2 V eleve
 ~1 V the diffusion limit overstates the current against a thermionic-emission model of the interface
 (neither is the whole truth at an abrupt spike: tunnelling and the interface's roughness enter too).
 
+## Sunlight
+
+`solarPhotonFlux(Eg)` returns AM1.5G photons above the gap `Eg` in eV, in mol/(m²·s).
+The [ASTM G173-03 global-tilt column in pvlib's ASTMG173.csv](https://github.com/pvlib/pvlib-python/blob/v0.13.1/pvlib/data/ASTMG173.csv)
+covers 280–4000 nm and integrates to 1000.37 W/m². A reduced cumulative table gives
+7.150 × 10⁻³ mol/(m²·s) at `Eg = 0` and 4.541 × 10⁻³ at 1.12 eV. With one collected pair
+per above-gap photon that is 43.81 mA/cm² for silicon before optical and collection losses.
+
+`siliconSunlight({ material: 'Si', suns: 1 })` takes those above-gap photons in three wavelength
+bands. Each band's effective absorption coefficient is fitted to the single-pass absorption
+in intrinsic crystalline silicon at 300 K using $`\alpha = 4\pi k/\lambda`$.
+The optical constants come from [Green (2008)](https://doi.org/10.1016/j.solmat.2008.06.009)
+via the public [Green-2008.yml table](https://github.com/polyanskiy/refractiveindex.info-database/blob/main/database/data/main/Si/nk/Green-2008.yml).
+The three beams reproduce the full-spectrum absorbed flux within 1% at 1, 10, 100 and
+300 µm. Between those thicknesses the depth profile is approximate. The beams enter the silicon
+from the left without reflection or light trapping. Each absorbed photon makes one pair.
+
 ## Metals, 20 °C
 
 `metal(name, { material })` returns a conductor material carrying `e-`, with its conductivity

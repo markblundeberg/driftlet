@@ -294,9 +294,7 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   reaction. Traps whose charge matters: kit `trap()`. Light is `light: { sun: { material, flux,
   alpha } }` (a Beer–Lambert beam from the left, mol/(m²·s) of photons; `toward: '-x'` from the
   right) or `{ material, rate }` (uniform, mol/(m³·s)); `makes: 'X'` makes an exciton instead of a
-  pair. A flux of 0 is dark. From a power P (W/m²) at wavelength λ, the flux is
-  P·λ/(h·c·N_A) (100 W/m² at 650 nm is 5.4e-4 mol/(m²·s)); the metal or glass in front is yours to
-  account for.
+  pair. A flux of 0 is dark. Kit's `solarPhotonFlux(Eg)` gives AM1.5G flux above Eg in eV.
 - **Electrode kinetics.** A face reaction's `k0` (mol/(m²·s)) is its rate with every participant
   at cRef: i₀ = nF·k0 there, and k0 = k°·cRef for a textbook k° in m/s (1 cm/s at 1 M is `k0: 10`).
   Butler–Volmer by default (`alpha` 0.5); `lambda: units.eV(0.5)` makes it Marcus–Hush–Chidsey. A
@@ -487,15 +485,15 @@ for (const V of [0, 0.2, 0.4, 0.6]) {
 
 ## Template: a solar cell
 
-Light that makes pairs uniformly is `light: { lamp: { material, rate } }`; a beam absorbed as it
-goes in is `{ material, flux, alpha }`. Short circuit is both contacts held at 0 V; open circuit is
-`I: 0`, and the terminal's V is then V_oc. The photocurrent leaves through the p side's contact,
-so it reads negative there (into the device), and the power delivered is −V·I.
+`siliconSunlight()` gives three Beer–Lambert beams at one sun (AM1.5G, nominally 1000 W/m²).
+Short circuit holds both contacts at 0 V. Open circuit holds `I: 0` and reads V_oc.
+The photocurrent reads negative at the p contact and the power delivered is −V·I.
 
 ```js
 import { compile, units } from 'driftlet';
-import { ohmic, semiconductor } from 'driftlet/kit';
+import { ohmic, semiconductor, siliconSunlight } from 'driftlet/kit';
 
+const light = siliconSunlight();
 const def = {
   T: 300,
   library: [semiconductor('Si')],
@@ -505,28 +503,27 @@ const def = {
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
   bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], // τ ≈ 0.6 µs in the p base: L ≈ 48 µm
-  light: { lamp: { material: 'Si', rate: 50 } }, // pairs made, mol/(m³·s)
+  light,
   grid: { hmin: units.nm(1), hmax: units.um(1) },
 };
 const dev = compile(def);
 const sc = dev.solve(); // short circuit
 const oc = dev.solve({ from: sc, I: { right: 0 } }); // open circuit
 const Jsc = -sc.terminals.right.current;
-// Superposition: the dark cell driven forward at J_sc sits at V_oc, while the minority carriers are
-// few enough (low injection) that their equations are linear.
-const dark = dev.edit({ 'light/lamp/rate': 0 }); // a new device: no light
-const driven = dark.solve({ from: dark.carry(oc), I: { right: Jsc } }); // a state moves to it by carry
-console.log(`J_sc ${Jsc.toFixed(2)} A/m², V_oc ${oc.terminals.right.V.toFixed(4)} V, dark at J_sc ${driven.terminals.right.V.toFixed(4)} V`); // => 184.71, 0.5368, 0.5371
+const fluxPatch = (suns) => Object.fromEntries(Object.entries(light).map(([name, beam]) => [`light/${name}/flux`, suns * beam.flux]));
+// Low-injection superposition gives nearly the same voltage driving the dark cell at J_sc.
+const dark = dev.edit(fluxPatch(0));
+const driven = dark.solve({ from: dark.carry(oc), I: { right: Jsc } });
+console.log(`J_sc ${Jsc.toFixed(2)} A/m², V_oc ${oc.terminals.right.V.toFixed(4)} V, dark at J_sc ${driven.terminals.right.V.toFixed(4)} V`); // => 261.26, 0.5457, 0.5461
 
-// On a page, the I–V curve as a light slider moves, in a Worker: `let w = await compileInWorker(def)`
-// (…/dist/worker.js). Every call awaited, the same code runs on compile(def)'s device, as here.
-let w = compile(def), rate = 50, s0; // the light w holds; its last short-circuit state
-async function curve(newRate) {
-  if (newRate !== rate) { // new hardware: an edit, made in the same Worker
-    const next = await w.edit({ 'light/lamp/rate': newRate });
-    if (s0) s0 = (await next.carry(s0)).state; // carry the state you'll start from, then free the old
-    w.release?.(); // (a Worker device frees its model; compile's has nothing to free)
-    [w, rate] = [next, newRate];
+// For a slider in a Worker, start with let w = await compileInWorker(def) (…/dist/worker.js).
+let w = compile(def), suns = 1, s0;
+async function curve(newSuns) {
+  if (newSuns !== suns) {
+    const next = await w.edit(fluxPatch(newSuns)); // stays in the same Worker
+    if (s0) s0 = (await next.carry(s0)).state;
+    w.release?.(); // free the old Worker device after carrying its state
+    [w, suns] = [next, newSuns];
   }
   const short = await w.solve(s0 ? { from: s0, V: { right: 0 } } : {}); // from: undefined is refused
   s0 = short.state;
@@ -538,11 +535,12 @@ async function curve(newRate) {
   }
   return { Voc, points };
 }
-console.log(`V_oc at a tenth of the light ${(await curve(5)).Voc.toFixed(4)} V`); // => 0.4773
+console.log(`V_oc at a tenth of a sun ${(await curve(0.1)).Voc.toFixed(4)} V`); // => 0.4863
 ```
 
-`dissipation(r)` (kit) splits where the pairs' free energy goes (delivered, recombination,
-transport); its `input` isn't the light's power, so an efficiency divides by P = flux·h·c·N_A/λ.
+Bulk and contact recombination lower J_sc below the absorbed-photon current.
+`dissipation(r)` splits the pairs' free energy. Efficiency uses the incident light power
+(nominally 1000 W/m² per sun) as its denominator.
 Organic cells: excitons (`makes: 'X'`) split at the donor/acceptor face by
 `'X = h+(left) + e-(right)'`. Perovskite: `perovskiteCell()` is IonMonger's default cell.
 
@@ -616,7 +614,7 @@ More in docs/templates.md, one line each here:
 - `driftlet/kit`:
   - contacts and references: `ohmic`, `bath`, `AgAgCl`, `agAgCl(T)`, `SHE`;
   - data: `semiconductor`, `aqueous`, `metal`, `trap`, `trapC0`, `tabulate`, `units`, `IONS`,
-    `SEMICONDUCTORS`, `METALS`, `H2O`, `waterMu0(T)`, `WATER_EPSR`;
+    `SEMICONDUCTORS`, `METALS`, `H2O`, `waterMu0(T)`, `WATER_EPSR`, `solarPhotonFlux`, `siliconSunlight`;
   - reactions: `half`, `level`, `polarization` (an Evans diagram);
   - waveforms: `pulse`, `square`, `triangle`, `ramp`, `shift`;
   - channels: `hodgkinHuxley({ T })`, `ghkCurrent(z, inside, outside, V, T)` (A/m² per m/s of

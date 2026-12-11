@@ -222,6 +222,9 @@ export function usage({ driftlet, kit, plot }) {
   num(WATER_EPSR, 'WATER_EPSR');
   num(SEMICONDUCTORS.Si.epsr, 'SEMICONDUCTORS.Si.epsr');
   for (const [k, f] of Object.entries(units)) num(f(1), `units.${k}(1)`);
+  num(kit.solarPhotonFlux(1.12), 'solarPhotonFlux(1.12)');
+  const light = kit.siliconSunlight();
+  for (const beam of Object.values(light)) keys(beam, { material: 1, flux: 1, alpha: 1 }, 'siliconSunlight() beam');
 
   // --- a silicon p-n diode: solve, impedance, stability, branch, advance, regrid, carry, edit
   const si = semiconductor('Si', { T: 300 });
@@ -236,6 +239,7 @@ export function usage({ driftlet, kit, plot }) {
     grid: { hmin: units.nm(1), hmax: units.nm(20) },
   };
   const diode = compile(diodeDef);
+  compile({ ...diodeDef, light });
   strs(diode.terminals, 'dev.terminals');
   f64(diode.x, 'dev.x');
   num(diode.definition.T, 'dev.definition.T');
@@ -828,6 +832,9 @@ export function optionKeys({ driftlet, kit, plot }) {
   /** @type {OptionsPlan<Kit['perovskiteCell'], 0>} */
   const pv = { V: 0, light: 0, bulkSRH: 0 };
   optionsHeld('perovskiteCell', pv, { V: 1, light: 1, bulkSRH: true }, (o) => kit.perovskiteCell(o));
+  /** @type {OptionsPlan<Kit['siliconSunlight'], 0>} */
+  const sunlight = { material: 0, suns: 0 };
+  optionsHeld('siliconSunlight', sunlight, { material: 'cell', suns: 0.5 }, (o) => kit.siliconSunlight(o));
   const loop = { t: [0, 1, 2, 3, 4], terminals: { right: { V: [1.2, 0.6, 0, 0.6, 1.2], current: [10, -200, -220, -190, 10] } } };
   /** @type {OptionsPlan<Kit['hysteresis'], 1>} */
   const hyst = { turn: 0, terminal: 0 };
