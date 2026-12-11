@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>driftlet's worker under an AI canvas's CSP</title>
+<link rel="icon" href="data:,">
+<!-- tools/smoke.js: served from an origin of its own under the Content-Security-Policy an AI chat's
+     canvas sets (scripts from the CDN, worker-src blob: alone), with driftlet from a second origin
+     (?lib=, as from a CDN). compileInWorker's solve must answer with the same current as this page's
+     own. Sets window.__workerCheck to { ok, problem, ms, current }. -->
+<script type="module">
+const lib = new URLSearchParams(location.search).get('lib');
+const [{ compile }, { semiconductor, ohmic, units }, { compileInWorker }] = await Promise.all(['index', 'kit', 'worker'].map((m) => import(`${lib}/src/${m}.js`)));
+const def = {
+  T: 300,
+  library: [semiconductor('Si')],
+  regions: [{ name: 'n', material: 'Si', length: units.um(1), donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) }],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+  grid: { hmin: units.nm(1), hmax: units.nm(50) },
+};
+const t0 = performance.now();
+const here = compile(def).solve({ V: { right: 0.3 } }).terminals.right.current;
+window.__workerCheck = (async () => {
+  try {
+    const w = await compileInWorker(def);
+    const there = (await w.solve({ V: { right: 0.3 } })).terminals.right.current;
+    w.close();
+    const ms = Math.round(performance.now() - t0);
+    return Object.is(here, there) ? { ok: true, ms, current: there } : { ok: false, problem: `the worker's current ${there} against the page's ${here}` };
+  } catch (e) {
+    return { ok: false, problem: `compileInWorker: ${e.message}` };
+  }
+})();
+</script>

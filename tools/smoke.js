@@ -16,7 +16,8 @@
 //                                    --jobs 1 is the pages one by one, in alphabetical order,
 //                                    in plain Chrome)
 
-import { readdir, mkdtemp, rm } from 'node:fs/promises';
+import { readdir, mkdtemp, rm, readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { root, serve, launch, connect } from './serve.js';
@@ -104,6 +105,9 @@ const WORKER_PAGE = 'test/fixtures/web-worker.html';
 const SANDBOX_PAGE = 'test/fixtures/sandboxed-worker.html';
 // and a level diagram's colours in dark mode, on a plain page, a dark one and as a docs figure
 const DARK_PAGE = 'test/fixtures/plain-dark.html';
+// and compileInWorker in a page of another origin under an AI canvas's Content-Security-Policy
+// (worker-src blob: alone), the library cross-origin to it as from a CDN
+const CANVAS_PAGE = 'test/fixtures/canvas-worker.html';
 async function workerCheck(cdp, base, page = WORKER_PAGE, { dark = false } = {}) {
   const problems = [];
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
@@ -152,6 +156,10 @@ const named = args.filter((a) => a !== 'worker');
 const pages = args.length > 0 ? named : (await readdir(join(root, 'demos'))).filter((f) => f.endsWith('.html')).sort();
 const server = await serve();
 const base = `http://127.0.0.1:${server.address().port}`;
+const canvasCsp = `default-src 'none'; script-src 'unsafe-inline' ${base}/src/ ${base}/dist/; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:`;
+const canvasBody = await readFile(join(root, CANVAS_PAGE));
+const canvas = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': canvasCsp }).end(canvasBody));
+await new Promise((ok) => canvas.listen(0, 'localhost', ok));
 const profile = await mkdtemp(join(tmpdir(), 'driftlet-smoke-'));
 // Pages side by side must each be *visible*: in one window only the newest tab is, and the others
 // get document.hidden, no animation frames at all (measured, with or without the flags below), and
@@ -200,6 +208,13 @@ try {
       console.log(`FAIL live({ worker: true }) in a sandboxed frame (${SANDBOX_PAGE})`);
       for (const p of [...new Set(sandboxed.problems)]) console.log(`       ${p}`);
     }
+    const canvased = await workerCheck(cdp, `http://localhost:${canvas.address().port}`, `canvas.html?lib=${encodeURIComponent(base)}`);
+    if (canvased.problems.length === 0) console.log(`ok   compileInWorker under an AI canvas's CSP (${CANVAS_PAGE}: worker-src blob: alone, the library from another origin, the current the same as the page's, ${canvased.ms} ms)`);
+    else {
+      failed++;
+      console.log(`FAIL compileInWorker under an AI canvas's CSP (${CANVAS_PAGE})`);
+      for (const p of [...new Set(canvased.problems)]) console.log(`       ${p}`);
+    }
     const themed = await workerCheck(cdp, base, DARK_PAGE, { dark: true });
     if (themed.problems.length === 0) console.log(`ok   level diagrams in dark mode (${DARK_PAGE}: a plain page's keeps dark ink, a dark page's light ink, a docs figure dark paper)`);
     else {
@@ -212,14 +227,15 @@ try {
 } finally {
   chrome.kill();
   server.close();
+  canvas.close();
   await sleep(200);
   await rm(profile, { recursive: true, force: true });
 }
 // (the count beside what it covers, and a shortfall fails: "every page passed" once rested on output
 // piped through tail, which hid 26 pages)
-const workerFailed = failed - (pages.length - passed); // (of the three page-independent checks)
-console.log(`ok ${passed} of ${pages.length} pages${worker ? `; the Worker and theme checks: ${3 - workerFailed} of 3 passed` : ''}`);
+const workerFailed = failed - (pages.length - passed); // (of the four page-independent checks)
+console.log(`ok ${passed} of ${pages.length} pages${worker ? `; the Worker and theme checks: ${4 - workerFailed} of 4 passed` : ''}`);
 if (failed > 0 || passed !== pages.length) {
-  console.log(`${failed - workerFailed} of ${pages.length} pages failed${workerFailed ? `, and ${workerFailed} of the 3 Worker and theme checks` : ''}`);
+  console.log(`${failed - workerFailed} of ${pages.length} pages failed${workerFailed ? `, and ${workerFailed} of the 4 Worker and theme checks` : ''}`);
   process.exit(1);
 }

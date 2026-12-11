@@ -189,6 +189,12 @@ test("a worker that fails to load rejects what's owed, and a definition from a w
     return w;
   };
   await assert.rejects(compileInWorker(diode(), { worker: broken }), (e) => e instanceof CallError && /the worker failed: no such script/.test(e.message));
+  // (a worker whose import of the library is refused says so, with the browser's reason)
+  const refused = () => {
+    const w = { postMessage() { queueMicrotask(() => w.onmessage?.({ data: { id: 0, loaded: false, message: 'Failed to fetch dynamically imported module' } })); }, terminate() {}, onmessage: null, onerror: null };
+    return w;
+  };
+  await assert.rejects(compileInWorker(diode(), { worker: refused }), (e) => e instanceof CallError && /couldn't load driftlet \(Failed to fetch dynamically imported module\): .*script-src/.test(e.message));
   // (a DefinitionError's class crosses too)
   await assert.rejects(compileInWorker({ ...diode(), regions: [] }, { worker: nodeWorker }), DefinitionError);
 });
@@ -271,7 +277,9 @@ test("the library's own Worker starts by origin, not by a throw: from another or
     assert.match(started[0].src, /^blob:/, `from another origin, a module of the page's own: ${started[0].src}`);
     assert.match(started[1].src, /^data:text\/javascript,/, `in an opaque origin, a data: URL: ${started[1].src.slice(0, 60)}`);
     for (const { opts } of started) assert.equal(opts?.type, 'module');
-    assert.match(decodeURIComponent(started[1].src), /import "file:\/\/.*\/src\/worker-thread\.js";/);
+    // (a dynamic import: fetched as a script, under script-src, where a static one is fetched as a worker,
+    // under worker-src, which an AI chat's canvas limits to blob:; tools/smoke.js holds it in Chrome)
+    assert.match(decodeURIComponent(started[1].src), /import\("file:\/\/.*\/src\/worker-thread\.js"\)/);
   } finally {
     globalThis.Worker = saved.Worker;
     if (saved.origin) Object.defineProperty(globalThis, 'origin', saved.origin); else delete globalThis.origin;

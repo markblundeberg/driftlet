@@ -5,6 +5,13 @@ major version.
 
 ## Unreleased
 
+- **`compileInWorker` and `live({ worker: true })` run in an AI chat's canvas**: loaded from a CDN, the
+  Worker imported driftlet with a static import, which the browser checks against `worker-src`, and
+  Claude's artifact canvas allows only `blob:` there, so every call rejected. The import is now
+  dynamic (checked against `script-src`, which allows the CDN), messages that arrive before it
+  settles are held, and a refused import rejects with the browser's reason. `npm run smoke` checks
+  it under that policy.
+
 - **Sourced one-sun illumination** with `solarPhotonFlux(Eg)` for AM1.5G photons above a gap and
   `siliconSunlight()` for three silicon absorption bands. The solar template uses the banded light.
 

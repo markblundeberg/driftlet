@@ -920,6 +920,14 @@ Node first. A whole sweep, edited as a light slider moves, ends
 [llms.txt's solar template](../llms.txt). `live(def, { worker: true })` does all of this for one
 solve a move.
 
+Loaded from a CDN, the Worker is a `blob:` module of the page's own (in a sandboxed frame's opaque
+origin, a `data:` one) that imports driftlet with a dynamic `import()`. The browser fetches that as
+a script, under the page's `script-src`, which a page allowed to load driftlet from the CDN already
+permits; a static import would be fetched as a worker, under `worker-src`, which an AI chat's canvas
+limits to `blob:`. `npm run smoke` holds this in Chrome under that policy. Where a policy refuses
+the Worker or the import anyway, every call rejects with a `CallError` that names it, and
+`compile(def)` on the page's own thread is the way on.
+
 ## Particles
 
 `particles(r, opts)` draws a result as dots, each a fixed amount of one species (`weight`,
