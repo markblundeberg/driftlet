@@ -132,7 +132,7 @@ test("a figure block draws one diagram through 2.0's plot, the same twice; a sec
   assert.match(a, /^<svg[\s\S]*driftlet-figure-fixture-salt[\s\S]*a salt cell[\s\S]*<\/svg>\n$/);
   assert.ok(sameDrawing(a, b));
   assert.equal(sameDrawing(a, await drawFigure({ ...block, code: block.code.replace('right: 0.01', 'right: 0.05') })), false);
-  await assert.rejects(drawFigure({ ...block, code: `${block.code}bandDiagram(cell.solve());\n` }), /must draw one diagram.*it drew 2/);
+  await assert.rejects(drawFigure({ ...block, code: `${block.code}bandDiagram(cell.solve());\n` }), /must draw one chart.*it drew 2/);
   assert.equal(sameDrawing('<path d="M 1.00 2.00"/>', '<path d="M 1.01 2.00"/>'), true, 'a 0.01 px step is the same drawing');
   assert.equal(sameDrawing('<path d="M 1.00 2.00"/>', '<path d="M 1.03 2.00"/>'), false);
 });
