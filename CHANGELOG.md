@@ -17,6 +17,9 @@ major version.
   llms.txt shows the one-line fallback. In a canvas, pin `dist/`: `src/`'s modules import each other
   statically, which Firefox refuses there.
 
+- **A `grade` value may be a number**, the same across the region, as docs/device.md said: a
+  region's own `D`, `mu0` or `epsr` without a profile. It was refused as "must be a profile".
+
 - **`describe(def)` reads a `c0` written as a profile** (`{ x, values }`), where it threw `xs is not
   iterable`.
 
