@@ -257,12 +257,17 @@ test('demos/daniell.html: the bridged cell against the numbers the page gives', 
   const heavy = discharge(dev, start, 3600, 1e-3), Vh = heavy.trace.terminals.right.V.map((V, k) => V - heavy.trace.terminals.left.V[k]);
   const at10 = Vh[heavy.trace.t.findIndex((t) => t >= 10 - 1e-9)];
   assert.ok(Math.abs(at10 - 0.036) < 0.002 && Math.abs(Vh.at(-1) - 0.067) < 0.002, `${at10} V at 10 s, ${Vh.at(-1)} V at an hour`);
+  // (the stirred solutions on cells of 2 mm, the current's field drifting their trace of Cu²⁺ 1.7 kT a cell:
+  // the eddy mixing beside it, D_mix 1e-4 m²/s, restores its profile within seconds, so no grid.drift; here,
+  // and each day of the ten below)
+  for (const r of [hour, heavy]) assert.deepEqual(r.warnings.filter((w) => w.code === 'grid.drift').map((w) => w.message), []);
   // "at the lightest load here, over ten days, the bridged cell loses about a fifth of its charge this way"
   // (to Cu²⁺ plating onto the zinc): 0.185 of the capacity, flat by day 7 (1.x's 0.1848)
   const cu0 = copperLeft(start);
   let s = start, q = 0;
   for (let d = 1; d <= 10; d++) {
     s = discharge(dev, s, d * 86400, 1);
+    assert.deepEqual(s.warnings.filter((w) => w.code === 'grid.drift').map((w) => w.message), [], `day ${d}`);
     q -= s.trace.total.right;
   }
   const plated = 2 * FARADAY * (cu0 - copperLeft(s)) - q;

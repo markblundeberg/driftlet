@@ -46,8 +46,10 @@
 //   1e-2 by default, a plot's accuracy), above floors at round-off (1e-16 of what the species could
 //   carry outside metals, and 1e-6 of the largest current, for currents; for a ledger's terms, 1e-6 of
 //   that ledger's largest where it moves, of the largest current where it doesn't; a thousandth of the
-//   largest charge, and 1e-9 of the gross). The scheme is second order, so the change estimates
-//   about 3/4 of this grid's error. Nothing above its floor: null, "the grid is unchecked".
+//   largest charge, and 1e-9 of the gross). The scheme is second order where cells are short against
+//   kT/(qE) or the flux is constant across them, so the change estimates about 3/4 of this grid's
+//   error; first order where a varying flux drifts through long cells (conditions.js, grid.drift),
+//   about half. Nothing above its floor: null, "the grid is unchecked".
 //   In a transient, null: its answer depends on its whole run, which only a run of its own on a finer
 //   grid can check.
 // - order (with refine and order; a steady state of more than one species): the device with its

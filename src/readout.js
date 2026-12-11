@@ -419,7 +419,7 @@ export function solutionParts(model, state) {
     flux: () => fluxAlongX(model, wsOf(), faceOutOf()), terminals: terminalsOf, supply: () => currents().supply, faces: facesOf, faceReadouts: faceOutOf,
     electrodes: () => electrodesOf().electrodes, resolution: () => electrodesOf().resolution, neutralBulk: neutralOf, ports: portsOf, electrolytes: electrolytesOf, mixtures: mixturesOf,
     bulkReactions: () => rates().bulkReactions, faceReactions: () => rates().faceReactions, light: () => rates().light,
-    layers: () => layerReach(model, state.u, state.uLo, Vhat), gridLayers: () => layerResolution(model, state.u, state.uLo, Vhat), warnings: () => cautions(model, state.u, state.uLo, Vhat),
+    layers: () => layerReach(model, state.u, state.uLo, Vhat), gridLayers: () => layerResolution(model, state.u, state.uLo, Vhat), warnings: () => cautions(model, state.u, state.uLo, Vhat, state.status === 'stepped' ? state.time : Infinity),
     amounts: () => stateFacts(L, model.facts, wsOf()).amounts.slice(0, model.facts.ns), workspace: wsOf,
     conserved: () => conservedAmounts(model, state, stateFacts(L, model.facts, wsOf()).amounts),
   });

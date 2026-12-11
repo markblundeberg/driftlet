@@ -54,6 +54,7 @@ last column names the file in test/.
 | Long diode with SRH, on three grids | Shockley's J₀ outside the depletion region; Sah–Noyce–Shockley's depletion recombination within its order; reverse generation, dJ/dW = −qn_i/2τ | 8e-3; ×0.9–1.35; 2e-2 | recombination |
 | Haynes–Shockley pulse | an injected hole packet's drift, spread and decay at the ambipolar μ*, D*, 1/τ*; nothing lost while it goes in | 2e-4; 1e-2; 2e-3; 2e-3 | haynes-shockley |
 | A packet laid down as a `c0` profile | the same rates from a Gaussian at t = 0 | 3e-4; 1e-2; 1e-3 | haynes-shockley |
+| A packet on cells longer than kT/(qE) | its spread at (Pe/2)coth(Pe/2) times 2D*t, on cells of 7.7 and 0.77 kT; a photoconductor's gain on cells of 0.5 µm against the quasi-neutral closed form, 1 to 100 V | 5e-3; 3e-3 | drift-grid |
 | Light | Beer–Lambert generation Φ(1 − e^(−αd)) on any grid, through a sphere or a cylinder too; a lit slab's J_sc against qGL·tanh(d/L), its J₀, and V_oc = V_T ln(J_sc/J₀ + 1) | 1e-12; 1e-3; 1e-3; 1e-3 V_T | light |
 | Organic bilayer: excitons | J_sc from excitons diffusing to the donor/acceptor face and splitting there; V_oc from charge-transfer recombination | 5e-4; 1e-6 V | face-reactions |
 | SRH recombination | a slab's decay at SRH's rate: stability's leading mode, and BDF2 extrapolated; at a face, zero in the dark, the law at its two edge nodes, every pair collected or recombined | 1e-12; 2e-8; 1e-9 | recombination, face-reactions |
@@ -275,7 +276,9 @@ These are measured on 2.0, each with how.
   `hmin` there.
 - **A grid too coarse elsewhere** gives a result right for its grid. A resolved double layer on
   cells wider than its 1% law is warned (`grid.debye`), a pn junction on 100 nm cells too (its
-  current 2–4% off: test/grid-layers.test.js); `check(r)`'s grid item measures the rest. 14 of
+  current 2–4% off: test/grid-layers.test.js), and so is a varying flux drifting through cells longer
+  than kT/(qE) (`grid.drift`: a hole packet in silicon spreading at 3.87 times its D on cells of 7.7 kT,
+  test/drift-grid.test.js); `check(r)`'s grid item measures the rest. 14 of
   stress's 197 grid checks move by more than 1%.
 - **A cold solve can stall where a warm start converges.** In stress, 3 of 44 open circuits fail
   cold, by a Newton stall. What to try: a warm start from an easier device
