@@ -336,7 +336,8 @@ in intrinsic crystalline silicon at 300 K using $`\alpha = 4\pi k/\lambda`$.
 The optical constants come from [Green (2008)](https://doi.org/10.1016/j.solmat.2008.06.009)
 via the public [Green-2008.yml table](https://github.com/polyanskiy/refractiveindex.info-database/blob/main/database/data/main/Si/nk/Green-2008.yml).
 The three beams reproduce the full-spectrum absorbed flux within 1% at 1, 10, 100 and
-300 µm. Between those thicknesses the depth profile is approximate. The beams enter the silicon
+300 µm, and within 3% at any thickness between (worst near 2 µm); the depth profile within a
+slab is approximate in the same measure. The beams enter the silicon
 from the left without reflection or light trapping. Each absorbed photon makes one pair.
 
 ## Metals, 20 °C

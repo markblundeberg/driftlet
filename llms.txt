@@ -493,7 +493,7 @@ The photocurrent reads negative at the p contact and the power delivered is −V
 import { compile, units } from 'driftlet';
 import { ohmic, semiconductor, siliconSunlight } from 'driftlet/kit';
 
-const light = siliconSunlight();
+const light = siliconSunlight(); // one sun (AM1.5G): beams sun1–sun3
 const def = {
   T: 300,
   library: [semiconductor('Si')],
@@ -510,19 +510,22 @@ const dev = compile(def);
 const sc = dev.solve(); // short circuit
 const oc = dev.solve({ from: sc, I: { right: 0 } }); // open circuit
 const Jsc = -sc.terminals.right.current;
-const fluxPatch = (suns) => Object.fromEntries(Object.entries(light).map(([name, beam]) => [`light/${name}/flux`, suns * beam.flux]));
-// Low-injection superposition gives nearly the same voltage driving the dark cell at J_sc.
-const dark = dev.edit(fluxPatch(0));
-const driven = dark.solve({ from: dark.carry(oc), I: { right: Jsc } });
+const fluxPatch = (suns) => // each beam's flux at `suns` suns
+  Object.fromEntries(Object.entries(light).map(([name, beam]) => [`light/${name}/flux`, suns * beam.flux]));
+// Superposition: the dark cell driven forward at J_sc sits at V_oc, while the minority carriers are
+// few enough (low injection) that their equations are linear.
+const dark = dev.edit(fluxPatch(0)); // a new device: no light
+const driven = dark.solve({ from: dark.carry(oc), I: { right: Jsc } }); // a state moves to it by carry
 console.log(`J_sc ${Jsc.toFixed(2)} A/m², V_oc ${oc.terminals.right.V.toFixed(4)} V, dark at J_sc ${driven.terminals.right.V.toFixed(4)} V`); // => 261.26, 0.5457, 0.5461
 
-// For a slider in a Worker, start with let w = await compileInWorker(def) (…/dist/worker.js).
-let w = compile(def), suns = 1, s0;
+// On a page, the I–V curve as a light slider moves, in a Worker: `let w = await compileInWorker(def)`
+// (…/dist/worker.js). Every call awaited, the same code runs on compile(def)'s device, as here.
+let w = compile(def), suns = 1, s0; // the light w holds; its last short-circuit state
 async function curve(newSuns) {
-  if (newSuns !== suns) {
-    const next = await w.edit(fluxPatch(newSuns)); // stays in the same Worker
-    if (s0) s0 = (await next.carry(s0)).state;
-    w.release?.(); // free the old Worker device after carrying its state
+  if (newSuns !== suns) { // new hardware: an edit, made in the same Worker
+    const next = await w.edit(fluxPatch(newSuns));
+    if (s0) s0 = (await next.carry(s0)).state; // carry the state you'll start from, then free the old
+    w.release?.(); // frees a Worker's model (compile's has none)
     [w, suns] = [next, newSuns];
   }
   const short = await w.solve(s0 ? { from: s0, V: { right: 0 } } : {}); // from: undefined is refused
@@ -538,7 +541,7 @@ async function curve(newSuns) {
 console.log(`V_oc at a tenth of a sun ${(await curve(0.1)).Voc.toFixed(4)} V`); // => 0.4863
 ```
 
-Bulk and contact recombination lower J_sc below the absorbed-photon current.
+Recombination in the bulk and at the contacts keeps J_sc below the 377 A/m² absorbed.
 `dissipation(r)` splits the pairs' free energy. Efficiency uses the incident light power
 (nominally 1000 W/m² per sun) as its denominator.
 Organic cells: excitons (`makes: 'X'`) split at the donor/acceptor face by
