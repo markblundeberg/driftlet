@@ -1345,7 +1345,7 @@ what the seeds at the nodes miss of the definition's `c0`, which no reading of t
 It is first order in the correction, so two sizes come with it. `largest` is the largest correction to a
 level or φ̂, in $`kT`$: past about 1 it means nothing. `bow` is $`h^2|\rho|/\varepsilon`$ in $`kT/e`$, how far a node's
 charge bends φ across its cell. At a region's end, where a layer is steepest, the estimate falls short as
-`bow.end` grows: over stress's devices it is within a tenth of the error below 0.2, about 0.6 of it near 1 and
+`bow.end` grows: over stress's devices nine readings in ten are within a tenth of the error below 0.2; it is about 0.6 of it near 1 and
 a quarter near 10. `bow.inside` does no such harm at the values a depletion region reaches.
 
 A device with a term this has no defect for declines whole and names it: a varying cross-section, a
