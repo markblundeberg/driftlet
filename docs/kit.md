@@ -652,7 +652,9 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
   term (each terminal's supply of each species, each reaction's total, light, face links); each
   floating terminal's voltage (against the span of the terminals' voltages or the thermal voltage,
   so it doesn't matter where 0 V is); and each stored charge (a region's, a face's layers and
-  surface, a plate's, a port's). Each is relative, above floors at round-off. `tol` defaults to
+  surface, a plate's, a port's). Each is relative, above floors at round-off; a ledger's terms are
+  judged on the scale of that ledger's own largest, so a minority carrier's recombination counts
+  beside a majority current a million times larger. `tol` defaults to
   1e-2, about what a plot shows; a benchmark wants 1e-3 or less. The discretisation is second
   order, so the change estimates about ¾ of this grid's own error. With nothing above its floor to
   compare it's `?`. Where the finer grid can't be solved it's `?` too, unless its refusal shows

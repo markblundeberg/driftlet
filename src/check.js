@@ -44,7 +44,8 @@
 //   terminal's voltage (against the span of the terminals' and V_T), each record's stored charge
 //   (a region's, a face's layers and surface, a plate's, a port's). Each must agree to tol (relative,
 //   1e-2 by default, a plot's accuracy), above floors at round-off (1e-16 of what the species could
-//   carry outside metals, and 1e-6 of the largest current, for currents and fluxes; a thousandth of the
+//   carry outside metals, and 1e-6 of the largest current, for currents; for a ledger's terms, 1e-6 of
+//   that ledger's largest where it moves, of the largest current where it doesn't; a thousandth of the
 //   largest charge, and 1e-9 of the gross). The scheme is second order, so the change estimates
 //   about 3/4 of this grid's error. Nothing above its floor: null, "the grid is unchecked".
 //   In a transient, null: its answer depends on its whole run, which only a run of its own on a finer
@@ -561,16 +562,21 @@ function gridCheck(owner, r, sol, book, tol) {
     if (!Number.isFinite(a) || !Number.isFinite(b) || !(Math.max(Math.abs(a), Math.abs(b)) > Math.max(floorI, 1e-6 * grossI))) continue;
     diffs.push({ what: `${t.name} current`, a, b, rel: Math.abs(b - a) / Math.max(Math.abs(a), Math.abs(b), 1e-6 * grossI, floorI), unit: u.current });
   }
-  // each ledger's terms: a terminal's supply of each species, each reaction's total, light, links
-  const speciesFloor = (i) => {
+  // each ledger's terms: a terminal's supply of each species, each reaction's total, light, links. A
+  // moving charged ledger's floor is 1e-6 of its own largest term (the scale balance closes it to), not
+  // of the largest current: a minority carrier's recombination, a millionth of the majority's current,
+  // is resolved on the minority's own scale; a ledger at rest keeps the current's
+  const speciesFloor = (i, l) => {
     const z = sp[i]?.z ?? 0;
-    return z === 0 ? (natural[i] > 0 ? 1e-16 * natural[i] : floorN) : Math.max(floorN, (1e-6 * grossI) / (FARADAY * Math.abs(z)));
+    if (z === 0) return natural[i] > 0 ? 1e-16 * natural[i] : floorN;
+    const own = l.moving ? maxOf(l.terms, (t) => (Number.isFinite(t.rate) ? Math.abs(t.rate) : 0), 0) : grossI / (FARADAY * Math.abs(z));
+    return Math.max(floorN, 1e-6 * own);
   };
   const fineByTitle = new Map(fineBook.ledgers.map((l) => [l.title, l]));
   for (const l of book.ledgers) {
     const m = fineByTitle.get(l.title), i = sp.findIndex((s) => s.name === l.species);
     if (!m) continue;
-    const floor = i >= 0 ? speciesFloor(i) : floorN;
+    const floor = i >= 0 ? speciesFloor(i, l) : floorN;
     for (const t of l.terms) {
       const a = t.rate, b = m.terms.find((x) => x.what === t.what)?.rate ?? 0;
       if (!Number.isFinite(a) || !Number.isFinite(b) || !(Math.max(Math.abs(a), Math.abs(b)) > floor)) continue;
