@@ -1,7 +1,9 @@
 // driftlet/plot (1.x's src/plot.js, drawing a 2.0 result): a level diagram as an SVG string, with no
 // dependencies and no DOM, so it works the same in a page, a Web Worker or Node. Put it in a page
 // with `element.innerHTML = bandDiagram(r)`. For your own plotting, `traces()` in the kit gives the
-// same lines as data (src/traces.js, whose contract says what each line is).
+// same lines as data (src/traces.js, whose contract says what each line is). Beside it, lineChart
+// draws y against x (an I–V curve, a transient) in the same style, and terminalCurve reads a terminal's
+// curve for it.
 //
 // CONTRACT
 //
@@ -11,6 +13,16 @@
 //   a range that isn't finite with lo < hi is refused). The axis is titled from tr.energy
 //   ('electron energy (eV)' or 'voltage (V)') unless ylabel is given.
 // - bandDiagram(r, opts) is levelChart(traces(r, …), …), its options split between the two.
+// - lineChart(series, opts) draws each series' points at (x, y) mapped onto the frame, linearly or, on a
+//   log axis, by log₁₀, so a point's pixel read back through the tick labels is its value; NaN breaks a
+//   line, and a value ≤ 0 on a log axis isn't drawn and is counted in a note on the chart. Both axes are
+//   titled: by xlabel and ylabel, else by the one title all the series carry; none, or two different
+//   ones, is refused.
+// - terminalCurve(source, terminal, opts) reads its numbers from the source and nothing else: a
+//   sweep's results' r.terminals[terminal], a branch's points', an advance's trace, each divided by its
+//   unit's size in SI (a current per m² where the device is planar, per m of a cylinder, else a total),
+//   and turned over with out: true. Its titles name the quantity, the terminal, the direction ('into'
+//   or 'out of') and the unit. A failed result is refused with its reason, never skipped.
 // - Refusals are KitErrors naming the fix; unknown options are refused.
 //
 // The theme (explained in docs/visualization.md): species voltages V_i are thick solid lines and standard levels
@@ -25,8 +37,9 @@
 // and dark defaults of no specificity, so any rule on the page restyles them.
 
 import { TRACES_OPTIONS, padded, traces } from './traces.js';
-import { powi } from './pow.js';
-import { need, isObj, options } from './kit-error.js';
+import { powi, powr } from './pow.js';
+import { KitError, need, isObj, num, options } from './kit-error.js';
+import { ownerOf, fromAnotherCopy, anotherCopy } from './api.js';
 
 // Colours by role, light and dark (validated together for colour-vision deficiency; line weight,
 // dash and the legend carry identity too). A role with more members than colours cycles, each cycle
@@ -402,4 +415,356 @@ export function bandDiagram(r, opts) {
   const { width, height, ylabel, range, xlim, title, ytick, ...pick } = opts ?? {};
   const chart = Object.fromEntries(Object.entries({ width, height, ylabel, range, xlim, title, ytick }).filter(([, v]) => v !== undefined));
   return levelChart(traces(r, pick), chart);
+}
+
+// A series' colour in turn, where it names none: the theme's, role by role, so a chart beside a level
+// diagram shares its palette, light and dark.
+const PALETTE = ['electron', 'cation-1', 'anion-1', 'redox-1', 'cation-2', 'anion-2', 'redox-2', 'cation-3'];
+const SUP = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
+const pow10 = (n) => `10${[...String(n)].map((c) => SUP[c]).join('')}`;
+// A tick's number, plain where it reads plainly (0.002, 5000), else a mantissa times a power of ten.
+const sci = (v) => {
+  if (v === 0) return '0';
+  const n = Math.floor(Math.log10(Math.abs(v)) + 1e-9), m = +(v / powi(10, n)).toPrecision(3);
+  return Math.abs(m) === 1 ? `${m < 0 ? '-' : ''}${pow10(n)}` : `${m}×${pow10(n)}`;
+};
+const plainNumber = (v) => (v === 0 || (Math.abs(v) >= 1e-3 && Math.abs(v) < 1e5) ? String(+v.toPrecision(3)) : sci(v));
+
+// An axis: its range in drawn units (log₁₀ of the values on a log axis), its ticks there, and each tick's
+// label. Linear ticks are the level charts' (1, 2 or 5 times a power of ten, with the decimals their step
+// needs), written as powers of ten where they'd run past four decimals or six digits. A log axis spanning
+// three whole decades or more is ticked at them (written plainly from 0.001 to 10000, else 10ⁿ); a
+// shorter one at 1, 2 and 5 (or every digit) of each decade, written plainly; one too short for three of
+// those at the linear axis's round values.
+function axis(lo, hi, log, n) {
+  if (!log) {
+    const { values, step } = ticks(lo, hi, n);
+    const big = values.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    return { values, label: step < 1e-4 || big >= 1e6 ? sci : tickFormat(step) };
+  }
+  // (two more than a linear axis: a decade's tick is narrow, and 14 decades would otherwise step by 5)
+  const whole = hi - lo >= 2 ? ticks(Math.ceil(lo - 1e-9), Math.floor(hi + 1e-9), n + 2).values.filter(Number.isInteger) : [];
+  if (whole.length >= 3) {
+    const plainly = whole.every((t) => t >= -3 && t <= 4);
+    return { values: whole, label: (t) => (plainly ? plainNumber(powi(10, Math.round(t))) : pow10(Math.round(t))) };
+  }
+  const each = (ms) => {
+    const out = [];
+    for (let d = Math.floor(lo); d <= Math.ceil(hi); d++) for (const m of ms) {
+      const t = Math.log10(m * powi(10, d));
+      if (t >= lo - 1e-9 && t <= hi + 1e-9) out.push(t);
+    }
+    return out;
+  };
+  const values = [[1, 2, 5], [1, 2, 3, 4, 5, 6, 7, 8, 9]].map(each).find((v) => v.length >= 3);
+  if (values) return { values, label: (t) => plainNumber(+powr(10, t).toPrecision(6)) };
+  // Within a decade or so: the linear axis's round values, each at its place on the log scale.
+  const { values: vs, step } = ticks(powr(10, lo), powr(10, hi), n), write = tickFormat(step);
+  return { values: vs.filter((v) => v > 0).map(Math.log10), label: (t) => write(powr(10, t)) };
+}
+
+const isList = (a) => Array.isArray(a) || ArrayBuffer.isView(a);
+const LINECHART_SERIES = ['x', 'y', 'label', 'color', 'role', 'slot', 'dash', 'dots', 'xlabel', 'ylabel'];
+const LINECHART_POINT = ['x', 'y', 'label', 'color'];
+const LINECHART_OPTIONS = ['xlabel', 'ylabel', 'xlim', 'ylim', 'xlog', 'ylog', 'points', 'title', 'width', 'height', 'xtick', 'ytick'];
+
+/**
+ * @typedef {{ x: ArrayLike<number>, y: ArrayLike<number>, label?: string, color?: string, role?: 'electron' | 'cation' | 'anion' | 'redox' | 'phi' | 'neutral', slot?: number, dash?: boolean, dots?: boolean, xlabel?: string, ylabel?: string }} ChartSeries
+ * One line of a chart: y against x, point by point (NaN breaks it; none yet, as an animation's first
+ * frame, draws nothing). `color` is any CSS colour; or
+ * `role` and `slot` take the level diagrams' colour for a species (as `themeColor`); else the
+ * theme's colours in turn. `dash: true` dashes it (a closed form beside the simulation); `dots:
+ * true` draws dots at its points in place of a line. `xlabel` and `ylabel` are the axes' titles it
+ * carries (`terminalCurve` writes them), used where the chart's options give none.
+ */
+/**
+ * @typedef {{ x: number, y: number, label?: string, color?: string }} ChartPoint
+ * A marked point (an operating point, a maximum-power point): a dot, with its label beside it.
+ */
+
+/**
+ * A line chart of y against x as an SVG string, in the level diagrams' style and colours: for an
+ * I–V curve, a voltammogram, a discharge curve, a transient.
+ * @param {ChartSeries | ChartSeries[]} series one series or a list; `terminalCurve(…)` makes one
+ *   from a sweep, a branch or a trace, with its axes' titles
+ * @param {{ xlabel?: string, ylabel?: string, xlim?: [number, number], ylim?: [number, number], xlog?: boolean, ylog?: boolean, points?: ChartPoint[], title?: string, width?: number, height?: number, xtick?: (v: number) => string, ytick?: (v: number) => string }} [opts]
+ *   `xlabel` and `ylabel` title the axes, with their units ('voltage (V)'); the series' own are used
+ *   where these aren't given, and a chart with neither is refused. `xlog`/`ylog` draw an axis
+ *   logarithmic, ticked in decades; values ≤ 0 aren't drawn there, and the chart says how many it
+ *   left off. Without `xlim`/`ylim` the axes fit what's drawn (y padded). `points` marks points.
+ *   `xtick`/`ytick` write the tick labels from their values (on a log axis, the value itself).
+ * @returns {string}
+ */
+export function lineChart(series, opts) {
+  options('lineChart', opts, LINECHART_OPTIONS);
+  const list = isList(series) ? [...series] : [series];
+  need(list.length > 0, 'lineChart(series): series is a series { x, y, label } or a list of them; the list is empty');
+  list.forEach((s, k) => {
+    const at = isList(series) ? `series[${k}]` : 'series';
+    need(isObj(s), `lineChart: ${at} is { x, y, label }, two lists of numbers, got ${s === null ? 'null' : typeof s}`);
+    for (const key of Object.keys(s)) need(LINECHART_SERIES.includes(key), `lineChart: ${at}.${key} is not a series field (${LINECHART_SERIES.join(', ')})`);
+    need(isList(s.x) && isList(s.y), `lineChart: ${at}.x and .y are lists of numbers`);
+    need(s.x.length === s.y.length, `lineChart: ${at} has ${s.x.length} x and ${s.y.length} y; they pair up, one of each per point`);
+    for (const a of [s.x, s.y]) for (let i = 0; i < a.length; i++) need(typeof a[i] === 'number', `lineChart: ${at}'s ${a === s.x ? 'x' : 'y'}[${i}] is ${typeof a[i] === 'string' ? `'${a[i]}'` : a[i]}, not a number (NaN breaks a line)`);
+    for (const key of ['label', 'color', 'xlabel', 'ylabel']) need(s[key] === undefined || typeof s[key] === 'string', `lineChart: ${at}.${key} is a string`);
+    for (const key of ['dash', 'dots']) need(s[key] === undefined || typeof s[key] === 'boolean', `lineChart: ${at}.${key} is true or false`);
+    need(s.role === undefined || [...ROLES, 'phi', 'neutral'].includes(s.role), `lineChart: ${at}.role is one of ${[...ROLES, 'phi', 'neutral'].join(', ')}, as themeColor's, got '${s.role}'`);
+    need(s.slot === undefined || (s.role !== undefined && Number.isInteger(s.slot) && s.slot >= 0), `lineChart: ${at}.slot is a whole number ≥ 0 beside a role`);
+    need(s.color === undefined || s.role === undefined, `lineChart: ${at} gives color and role: one or the other`);
+  });
+  const { xlim, ylim, xlog = false, ylog = false, points = [], title, width = 640, height = 360, xtick, ytick } = opts ?? {};
+  need(typeof xlog === 'boolean' && typeof ylog === 'boolean', 'lineChart: xlog and ylog are true or false');
+  need([width, height].every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0), `lineChart: width and height are sizes in px > 0, got ${width} × ${height}`);
+  need([xtick, ytick].every((f) => f === undefined || typeof f === 'function'), 'lineChart: xtick and ytick are functions writing a tick label from its value, (v) => string');
+  need(title === undefined || typeof title === 'string', 'lineChart: title is a string');
+  need(Array.isArray(points), 'lineChart: points is a list of { x, y, label }');
+  points.forEach((p, k) => {
+    need(isObj(p) && num(p.x) && num(p.y), `lineChart: points[${k}] is { x, y, label }, x and y finite numbers`);
+    for (const key of Object.keys(p)) need(LINECHART_POINT.includes(key), `lineChart: points[${k}].${key} is not a point field (${LINECHART_POINT.join(', ')})`);
+    for (const key of ['label', 'color']) need(p[key] === undefined || typeof p[key] === 'string', `lineChart: points[${k}].${key} is a string`);
+  });
+  // Each axis's title: the option, else the one its series carry; two series that carry different
+  // ones (a curve in ms beside one in s) are refused rather than drawn on one axis.
+  const title1 = (key) => {
+    if (opts?.[key] !== undefined) {
+      need(typeof opts[key] === 'string' && opts[key].trim(), `lineChart: ${key} is the axis's title with its unit, as '${key === 'xlabel' ? 'voltage (V)' : 'current (A/m²)'}'`);
+      return opts[key];
+    }
+    const carried = [...new Set(list.map((s) => s[key]).filter((v) => v !== undefined))];
+    need(carried.length < 2, `lineChart: the series carry different ${key}s, ${carried.map((v) => `'${v}'`).join(' and ')}: draw them in one unit, or give ${key}`);
+    need(carried.length === 1, `lineChart: give ${key}, the ${key[0]} axis's title with its unit, as ${key}: '${key === 'xlabel' ? 'voltage (V)' : 'current (A/m²)'}'`);
+    return carried[0];
+  };
+  const xlabel = title1('xlabel'), ylabel = title1('ylabel');
+  const asText = (r) => (Array.isArray(r) ? `[${r.join(', ')}]` : String(r));
+  for (const [key, lim, log] of [['xlim', xlim, xlog], ['ylim', ylim, ylog]]) {
+    need(lim === undefined || validRange(lim), `lineChart: ${key} must be [lo, hi], finite, with lo < hi; got ${asText(lim)}`);
+    need(lim === undefined || !log || lim[0] > 0, `lineChart: ${key} on a log axis is > 0; got ${asText(lim)}`);
+  }
+
+  // The values as drawn: log₁₀ on a log axis, where values ≤ 0 are left off (and counted).
+  let dropped = 0;
+  const along = (log) => (v) => {
+    if (!log || !Number.isFinite(v)) return v;
+    if (v > 0) return Math.log10(v);
+    dropped++;
+    return NaN;
+  };
+  const fx = along(xlog), fy = along(ylog);
+  const lines = list.map((s) => ({ s, x: Array.from(s.x, fx), y: Array.from(s.y, fy) }));
+  const marks = points.map((p) => ({ p, x: fx(p.x), y: fy(p.y) }));
+  const extent = (pick) => {
+    let lo = Infinity, hi = -Infinity;
+    const take = (a, b) => {
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return;
+      const v = pick ? b : a;
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    };
+    for (const l of lines) for (let i = 0; i < l.x.length; i++) take(l.x[i], l.y[i]);
+    for (const m of marks) take(m.x, m.y);
+    return [lo, hi];
+  };
+  const [xa, xb] = extent(false), [ya, yb] = extent(true);
+  const flat = (a, b) => !(b - a > 1e-12 * Math.max(Math.abs(a), Math.abs(b)));
+  const [x0, x1] = xlim ? xlim.map(fx) : !Number.isFinite(xa) ? [0, 1] : flat(xa, xb) ? padded(xa, xb) : [xa, xb];
+  const [y0, y1] = ylim ? ylim.map(fy) : padded(ya, yb) ?? [-1, 1];
+
+  const id = `driftlet-plot-${instance}-${++counter}`;
+  const font = 12, charW = 0.6 * font;
+  const xt = axis(x0, x1, xlog, 7), yt = axis(y0, y1, ylog, 6);
+  const xl = xtick ? (t) => xtick(xlog ? powr(10, t) : t) : xt.label, yl = ytick ? (t) => ytick(ylog ? powr(10, t) : t) : yt.label;
+  const ylabels = yt.values.map((t) => String(yl(t)));
+  // Legend entries (the labelled series, where there are two or more series), flowed into rows.
+  const keyed = list.length > 1 ? lines.filter((l) => l.s.label) : [];
+  const rows = [[]];
+  let rowW = 0;
+  for (const l of keyed) {
+    const w = 28 + span(l.s.label) * charW + 14;
+    if (rowW + w > width - 16 && rows[rows.length - 1].length) {
+      rows.push([]);
+      rowW = 0;
+    }
+    rows[rows.length - 1].push({ l, x: 8 + rowW });
+    rowW += w;
+  }
+  const legendH = keyed.length ? rows.length * 18 + 8 : 0;
+  const pad = { l: Math.max(56, Math.ceil(30 + ylabels.reduce((m, t) => Math.max(m, [...t].length), 0) * charW)), r: 16, t: legendH + (title ? 22 : 8) + 8, b: 40 };
+  const pw = width - pad.l - pad.r, ph = height - pad.t - pad.b;
+  const px = (v) => pad.l + ((v - x0) / (x1 - x0)) * pw;
+  const py = (v) => pad.t + (1 - (v - y0) / (y1 - y0)) * ph;
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const ink = 'var(--driftlet-ink)', muted = 'var(--driftlet-muted)';
+
+  const out = [];
+  out.push(
+    `<svg id="${id}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="max-width:100%;height:auto" role="img" ` +
+      `aria-label="${esc(`${title ? `${plain(title)}: ` : ''}${plain(ylabel)} against ${plain(xlabel)}${keyed.length ? `: ${keyed.map((l) => plain(l.s.label)).join(', ')}` : ''}`)}" ` +
+      `font-family="system-ui, sans-serif" font-size="${font}">`,
+  );
+  out.push(style(id));
+  if (title) out.push(`<text x="8" y="16" fill="${ink}" font-weight="600">${rich(title, font)}</text>`);
+  // Grid, the zero lines darker (where a current changes sign), tick labels, the axes' titles.
+  for (const [k, t] of yt.values.entries()) {
+    const zero = !ylog && t === 0;
+    out.push(`<line x1="${pad.l}" x2="${pad.l + pw}" y1="${r2(py(t))}" y2="${r2(py(t))}" stroke="var(--driftlet-${zero ? 'face' : 'grid'})"/>`);
+    out.push(`<text x="${pad.l - 6}" y="${r2(py(t) + 4)}" text-anchor="end" fill="${muted}">${esc(ylabels[k])}</text>`);
+  }
+  for (const t of xt.values) {
+    const zero = !xlog && t === 0;
+    out.push(`<line x1="${r2(px(t))}" x2="${r2(px(t))}" y1="${pad.t}" y2="${pad.t + ph}" stroke="var(--driftlet-${zero ? 'face' : 'grid'})"/>`);
+    out.push(`<text x="${r2(px(t))}" y="${pad.t + ph + 16}" text-anchor="middle" fill="${muted}">${esc(xl(t))}</text>`);
+  }
+  out.push(`<text x="${r2(pad.l + pw / 2)}" y="${height - 8}" text-anchor="middle" fill="${ink}">${rich(xlabel, font)}</text>`);
+  out.push(`<text transform="translate(14 ${r2(pad.t + ph / 2)}) rotate(-90)" text-anchor="middle" fill="${ink}">${rich(ylabel, font)}</text>`);
+
+  // The series, clipped to the frame, each broken where a value is undefined.
+  const colour = (s, k) =>
+    s.color !== undefined ? esc(s.color)
+    : s.role === 'phi' || s.role === 'neutral' ? muted
+    : s.role === 'electron' ? 'var(--driftlet-electron)'
+    : s.role ? `var(--driftlet-${s.role}-${((s.slot ?? 0) % THEME.light[s.role].length) + 1})`
+    : `var(--driftlet-${PALETTE[k % PALETTE.length]})`;
+  const pen = (s, k) => `stroke="${colour(s, k)}" stroke-width="${s.dash ? 2 : 2.4}"${s.dash ? ' stroke-dasharray="7 5"' : ''}`;
+  out.push(`<clipPath id="${id}-clip"><rect x="${pad.l}" y="${pad.t}" width="${pw}" height="${ph}"/></clipPath>`);
+  out.push(`<g clip-path="url(#${id}-clip)" fill="none" stroke-linejoin="round">`);
+  lines.forEach(({ s, x, y }, k) => {
+    const tip = s.label ? `<title>${esc(plain(s.label))}</title>` : '';
+    if (s.dots) {
+      let d = '';
+      for (let i = 0; i < x.length; i++) if (Number.isFinite(x[i]) && Number.isFinite(y[i])) d += `M${r2(px(x[i]))} ${r2(py(y[i]))}h0`;
+      if (d) out.push(`<path d="${d}" stroke="${colour(s, k)}" stroke-width="5.5" stroke-linecap="round">${tip}</path>`);
+      return;
+    }
+    let d = '', down = false;
+    for (let i = 0; i < x.length; i++) {
+      if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) {
+        down = false;
+        continue;
+      }
+      d += `${down ? 'L' : 'M'}${r2(px(x[i]))} ${r2(py(y[i]))}`;
+      down = true;
+    }
+    if (d) out.push(`<path d="${d}" ${pen(s, k)}>${tip}</path>`);
+  });
+  out.push(`</g>`);
+  out.push(`<rect x="${pad.l}" y="${pad.t}" width="${pw}" height="${ph}" fill="none" stroke="var(--driftlet-face)"/>`);
+  // Marked points in the frame, unclipped, each label beside its dot (turned inward near an edge).
+  for (const { p, x, y } of marks) {
+    if (!(x >= x0 && x <= x1 && y >= y0 && y <= y1)) continue;
+    const cx = r2(px(x)), cy = r2(py(y)), fill = p.color !== undefined ? esc(p.color) : ink;
+    out.push(`<circle cx="${cx}" cy="${cy}" r="4.5" fill="${fill}"><title>${esc(p.label !== undefined ? plain(p.label) : `(${plainNumber(p.x)}, ${plainNumber(p.y)})`)}</title></circle>`);
+    if (p.label) {
+      const left = cx > pad.l + 0.7 * pw, below = cy < pad.t + 18;
+      out.push(`<text x="${r2(cx + (left ? -8 : 8))}" y="${r2(cy + (below ? 17 : -8))}" text-anchor="${left ? 'end' : 'start'}" fill="${ink}">${rich(p.label, font)}</text>`);
+    }
+  }
+  if (dropped) out.push(`<text x="${pad.l + pw - 6}" y="${pad.t + ph - 6}" text-anchor="end" fill="${muted}">${dropped} value${dropped > 1 ? 's' : ''} ≤ 0 left off the log axis</text>`);
+  // Legend: a swatch in each series' colour and dash (a dot for dots), its label in ink.
+  rows.forEach((row, r) => {
+    const yy = (title ? 22 : 0) + 14 + r * 18;
+    for (const { l, x: xx } of row) {
+      const k = lines.indexOf(l);
+      out.push(l.s.dots ? `<circle cx="${xx + 11}" cy="${yy - 4}" r="2.75" fill="${colour(l.s, k)}"/>` : `<line x1="${xx}" x2="${xx + 22}" y1="${yy - 4}" y2="${yy - 4}" ${pen(l.s, k)}/>`);
+      out.push(`<text x="${xx + 28}" y="${yy}" fill="${ink}">${rich(l.s.label, font)}</text>`);
+    }
+  });
+  out.push(`</svg>`);
+  return out.join('');
+}
+
+// Units a terminal's readings are drawn in: each a scale from SI, by name. A current per area or a total
+// (a geometry's: per metre of a cylinder's length), a charge passed in the same, a time, a voltage.
+const PREFIX = { '': 1, m: 1e-3, 'µ': 1e-6, n: 1e-9, p: 1e-12 };
+const TIME = { s: 1, ms: 1e-3, 'µs': 1e-6, ns: 1e-9, min: 60, h: 3600 };
+const VOLT = { V: 1, mV: 1e-3 };
+const PER = { planar: ['/m²', '/cm²'], cylindrical: ['/m'], total: [''] };
+const AREA = { '/m²': 1, '/cm²': 1e-4, '/m': 1, '': 1 };
+// ('uA/cm2' as 'µA/cm²')
+const spelled = (u) => u.replace(/^u/, 'µ').replace(/2$/, '²');
+const TERMINALCURVE_OPTIONS = ['x', 'y', 'out', 'current', 'time', 'voltage', 'label', 'definition'];
+
+/**
+ * One terminal's readings as a chart's series, its axes titled with what they are, which way, in what
+ * unit: `lineChart(terminalCurve(sweep, 'right'))`. A current is into the device through the
+ * terminal (the library's one sign rule), or out of it with `out: true`, and its title says which.
+ * @param {any} source a sweep (a list of results, one per point), a branch result, or an advance
+ *   result recorded with `record` (its trace)
+ * @param {string} terminal the terminal's name
+ * @param {{ x?: 'V' | 'current' | 't' | 'passed', y?: 'V' | 'current' | 't' | 'passed', out?: boolean, current?: string, time?: string, voltage?: 'V' | 'mV', label?: string, definition?: object }} [opts]
+ *   `x` and `y` pick the readings: by default voltage and current for a sweep or a branch, time and
+ *   current for a trace (`passed`, the charge since the call began, and `t` are a trace's). `current`
+ *   is the unit: 'A/m²' (the default), 'mA/cm²' or 'µA/cm²' for a planar device; with a geometry its
+ *   totals, 'A' (or mA, µA, nA, pA; 'A/m' along a cylinder); a charge is drawn in the same, as C.
+ *   `time` is 's', 'ms', 'µs', 'ns', 'min' or 'h' (by default the one the trace's span reads best
+ *   in); `voltage` 'V' or 'mV'. `label` names the series in a legend. A result copied away from its
+ *   device takes its `definition` (for the geometry).
+ * @returns {{ x: number[], y: number[], xlabel: string, ylabel: string, label?: string }}
+ */
+export function terminalCurve(source, terminal, opts) {
+  options('terminalCurve', opts, TERMINALCURVE_OPTIONS);
+  const { out = false, label, definition } = opts ?? {};
+  const fn = 'terminalCurve';
+  // The readings, by quantity, each a list per point; the first result, for its device.
+  let rows, first, defaults;
+  if (Array.isArray(source)) {
+    need(source.length > 0, `${fn}(source, terminal): the sweep is empty`);
+    source.forEach((r, k) => {
+      need(isObj(r) && (r.ok === false || isObj(r.terminals)), `${fn}: sweep[${k}] is not a result (a solve's, an advance's), which carries terminals`);
+      need(r.ok !== false, `${fn}: sweep[${k}] failed, so the curve has no point there: ${r.reason} (draw the points before it, sweep.slice(0, ${k}), and say on the page why it stops)`);
+    });
+    first = source[0];
+    defaults = ['V', 'current'];
+    rows = { V: [], current: [] };
+  } else {
+    need(isObj(source) && source.ok !== undefined, `${fn}(source, terminal): source is a sweep (a list of results), a branch result or an advance result with a trace${isObj(source) && isList(source.t) ? " (this is a trace: pass the advance's result, run, not run.trace)" : ''}`);
+    need(source.ok, `${fn}: the ${source.kind} failed: ${source.reason}${source.kind === 'advance' ? " (its trace stops where it failed: say so on the page, or draw run.trace's rows yourself, saying they stop short)" : ''}`);
+    need(source.kind === 'branch' || source.kind === 'advance', `${fn}: a${/^[aeiou]/.test(source.kind) ? 'n' : ''} ${source.kind} result is one point, not a curve: pass a sweep (a list of results), a branch or an advance with a trace; mark one point with lineChart's points`);
+    first = source;
+    defaults = source.kind === 'branch' ? ['V', 'current'] : ['t', 'current'];
+    rows = source.kind === 'branch' ? { V: [], current: [] } : { t: [], V: [], current: [], passed: [] };
+  }
+  const names = source.kind === 'branch' ? Object.keys(source.points[0]?.terminals ?? {}) : Object.keys(first.kind === 'advance' && !Array.isArray(source) ? source.trace.terminals : first.terminals);
+  need(names.includes(terminal), `${fn}: no terminal ${typeof terminal === 'string' ? `'${terminal}'` : terminal} (${names.map((n) => `'${n}'`).join(', ')})`);
+  if (Array.isArray(source)) for (const r of source) (rows.V.push(r.terminals[terminal].V), rows.current.push(r.terminals[terminal].current));
+  else if (source.kind === 'branch') for (const p of source.points) (rows.V.push(p.terminals[terminal].V), rows.current.push(p.terminals[terminal].current));
+  else {
+    const tr = source.trace, at = tr.terminals[terminal];
+    Object.assign(rows, { t: tr.t, V: at.V, current: at.current, passed: at.passed });
+  }
+  const { x = defaults[0], y = defaults[1] } = opts ?? {};
+  const have = Object.keys(rows);
+  for (const [key, q] of [['x', x], ['y', y]]) need(have.includes(q), `${fn}: ${key}: '${q}' is not read here (${have.map((n) => `'${n}'`).join(', ')}${have.includes('t') ? '' : "; 't' and 'passed' are a trace's"})`);
+  need(typeof out === 'boolean', `${fn}: out is true or false`);
+  need(!out || [x, y].some((q) => q === 'current' || q === 'passed'), `${fn}: out turns a current over, and neither axis is one`);
+  need(label === undefined || typeof label === 'string', `${fn}: label is a string`);
+
+  // The device's geometry: per m² where planar, totals otherwise.
+  let def = definition;
+  if (def === undefined) {
+    const owner = ownerOf(first);
+    if (!owner && fromAnotherCopy(first)) throw new KitError(anotherCopy(fn, first));
+    need(owner, `${fn}: this result is a copy (spread, cloned or posted), which no longer knows its device: pass its definition, ${fn}(source, '${terminal}', { definition: dev.definition })`);
+    def = owner.device.definition;
+  }
+  need(isObj(def), `${fn}: definition is the device's definition, dev.definition`);
+  const g = def.geometry, shape = g === undefined || g === 'planar' || g?.type === 'planar' ? 'planar' : g === 'cylindrical' || g?.type === 'cylindrical' ? 'cylindrical' : 'total';
+  const per = PER[shape], amps = spelled(opts?.current ?? `A${per[0]}`);
+  const m = /^(m|µ|n|p)?A(.*)$/.exec(amps);
+  need(m && per.includes(m[2]), `${fn}: current is a unit of ${shape === 'planar' ? 'current per area' : shape === 'cylindrical' ? 'current per metre of the cylinder' : 'current (the device has a cross-section, so its currents are totals)'}: ${per.flatMap((p) => ['', 'm', 'µ'].map((q) => `'${q}A${p}'`)).join(', ')}…, got ${JSON.stringify(opts?.current)}`);
+  const ampScale = PREFIX[m[1] ?? ''] / AREA[m[2]];
+  const span = rows.t ? rows.t.reduce((m, t) => Math.max(m, Math.abs(t)), 0) : 1;
+  const time = opts?.time ?? (span >= 3 * 3600 ? 'h' : span >= 1 ? 's' : span >= 1e-3 ? 'ms' : span >= 1e-6 ? 'µs' : 'ns');
+  need(Object.hasOwn(TIME, spelled(time)), `${fn}: time is one of ${Object.keys(TIME).map((n) => `'${n}'`).join(', ')}, got ${JSON.stringify(time)}`);
+  const volt = opts?.voltage ?? 'V';
+  need(Object.hasOwn(VOLT, volt), `${fn}: voltage is 'V' or 'mV', got ${JSON.stringify(volt)}`);
+  const sign = out ? -1 : 1, way = out ? 'out of' : 'into';
+  const read = {
+    t: { scale: TIME[spelled(time)], title: `time (${spelled(time)})` },
+    V: { scale: VOLT[volt], title: `voltage at ${terminal} (${volt})` },
+    current: { scale: ampScale / sign, title: `current ${way} ${terminal} (${amps})` },
+    passed: { scale: ampScale / sign, title: `charge ${way} ${terminal} (${amps.replace('A', 'C')})` },
+  };
+  const of = (q) => Array.from(rows[q], (v) => v / read[q].scale);
+  return { x: of(x), y: of(y), xlabel: read[x].title, ylabel: read[y].title, ...(label !== undefined ? { label } : {}) };
 }

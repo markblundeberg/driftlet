@@ -1,0 +1,260 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile, units, FARADAY, GAS_CONSTANT, EPS0 } from '../src/index.js';
+import { ohmic, half, bath, aqueous, metal, AgAgCl, IONS, semiconductor, KitError } from '../src/kit.js';
+import { lineChart, terminalCurve } from '../src/plot.js';
+import { pnDef, ND, NA, paths, points } from './plot-fixtures.js';
+
+// lineChart and terminalCurve: the chart beside the level diagrams (an I–V curve, a transient). What
+// a reader sees is read back off the drawn SVG through its own tick labels, as test/plot-levels does
+// for the level diagrams: each drawn point against the data it was given, on linear and log axes, and
+// end to end against the textbook (a short diode's Shockley current, Cottrell's transient), so a
+// flipped sign, a wrong unit or a tick label away from its tick shows as a wrong number.
+
+// A tick label's value: '0.5', '-2', '10⁻³', '2.5×10⁻⁹', '-10⁶'.
+const SUP = { '⁻': '-', '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
+const tickValue = (s) => {
+  const m = /^(-?[\d.]+×)?(-?)10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)$/.exec(s);
+  if (!m) return /^-?[\d.]+$/.test(s) ? +s : NaN;
+  const e = +[...m[3]].map((c) => SUP[c]).join('');
+  return (m[1] ? +m[1].slice(0, -1) : m[2] ? -1 : 1) * 10 ** e;
+};
+const frameOf = (svg) => {
+  const m = svg.match(/<rect x="([^"]*)" y="([^"]*)" width="([^"]*)" height="([^"]*)" fill="none"/);
+  return { x0: +m[1], y0: +m[2], x1: +m[1] + +m[3], y1: +m[2] + +m[4] };
+};
+// The axes' ticks as drawn ({ px, value }), and the maps from a pixel back to a value that they imply,
+// each checked against every tick of its axis (a label away from its tick fails here).
+function reader(svg, { xlog = false, ylog = false } = {}) {
+  const f = frameOf(svg);
+  const yt = [...svg.matchAll(/<text x="([^"]*)" y="([^"]*)" text-anchor="end" fill="var\(--driftlet-muted\)">([^<]*)<\/text>/g)]
+    .filter((m) => +m[1] === f.x0 - 6).map((m) => ({ px: +m[2] - 4, value: tickValue(m[3]), label: m[3] }));
+  const xt = [...svg.matchAll(/<text x="([^"]*)" y="([^"]*)" text-anchor="middle" fill="var\(--driftlet-muted\)">([^<]*)<\/text>/g)]
+    .filter((m) => +m[2] === f.y1 + 16).map((m) => ({ px: +m[1], value: tickValue(m[3]), label: m[3] }));
+  const fit = (ts, log, name) => {
+    assert.ok(ts.length >= 2, `${name}: ${ts.length} ticks`);
+    for (const t of ts) assert.ok(Number.isFinite(t.value) && (!log || t.value > 0), `${name} tick '${t.label}' reads as a number`);
+    const v = (t) => (log ? Math.log10(t.value) : t.value), a = ts[0], b = ts.at(-1);
+    const slope = (b.px - a.px) / (v(b) - v(a));
+    for (const t of ts) assert.ok(Math.abs(a.px + slope * (v(t) - v(a)) - t.px) < 0.02, `${name} tick '${t.label}' at ${t.px}, not where the others put it`);
+    return (px) => {
+      const u = v(a) + (px - a.px) / slope;
+      return log ? 10 ** u : u;
+    };
+  };
+  return { f, xt, yt, x: fit(xt, xlog, 'x'), y: fit(yt, ylog, 'y') };
+}
+// Each drawn series, by its title, as its points read back: [{ move, x, y }].
+const drawn = (svg, opts) => {
+  const r = reader(svg, opts), out = {};
+  for (const p of paths(svg)) if (p.title) out[p.title] = points(p.d).map((q) => ({ move: q.move, x: r.x(q.px), y: r.y(q.py) }));
+  return out;
+};
+const ylabel = (svg) => svg.match(/rotate\(-90\)[^>]*>(.*?)<\/text>/)[1].replace(/<[^>]+>/g, '');
+const xlabel = (svg) => [...svg.matchAll(/<text x="[^"]*" y="[^"]*" text-anchor="middle" fill="var\(--driftlet-ink\)">(.*?)<\/text>/g)].at(-1)[1].replace(/<[^>]+>/g, '');
+const refused = (f, re) => assert.throws(f, (e) => e instanceof KitError && re.test(e.message), re);
+
+test('lineChart: each point drawn reads back, through the tick labels, to the value it was given', () => {
+  // Linear axes over three scales (tick labels plain, and as powers of ten where they'd be long); a NaN
+  // breaks the line; y runs up the page and x to the right.
+  for (const scale of [1, 3e-9, 2e7]) {
+    const x = Array.from({ length: 41 }, (_, k) => -1 + k * 0.2), y = x.map((v) => scale * Math.sin(v));
+    y[20] = NaN;
+    const svg = lineChart([{ x, y, label: 'sin' }, { x, y: x.map((v) => -0.5 * scale * v), label: 'line', dash: true }], { xlabel: 'x (m)', ylabel: 'y (V)' });
+    const L = drawn(svg), r = reader(svg), tol = (k) => 0.01 * Math.abs((r.y(0) - r.y(1)) * k); // 0.01 px, in value
+    assert.deepEqual(Object.keys(L), ['sin', 'line']);
+    assert.equal(L.sin.length, 40, 'a point per finite value');
+    assert.deepEqual(L.sin.filter((p) => p.move).length, 2, 'the NaN breaks it in two');
+    const finite = x.map((v, k) => [v, y[k]]).filter(([, v]) => Number.isFinite(v));
+    finite.forEach(([xv, yv], k) => {
+      assert.ok(Math.abs(L.sin[k].x - xv) < 0.01 * Math.abs(r.x(1) - r.x(0)), `x ${L.sin[k].x} for ${xv}`);
+      assert.ok(Math.abs(L.sin[k].y - yv) < tol(1), `scale ${scale}: y ${L.sin[k].y} for ${yv}`);
+    });
+    for (const t of [r.yt, r.xt]) for (let k = 1; k < t.length; k++) assert.ok(t[k].value > t[k - 1].value, 'ticks rise');
+    assert.ok(r.yt[1].px < r.yt[0].px && r.xt[1].px > r.xt[0].px, 'y up the page, x to the right');
+    if (scale !== 1) assert.ok(r.yt.some((t) => /×10|10[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(t.label)), `scale ${scale}: ${r.yt.map((t) => t.label)}`);
+    // the dashed series is dashed, in the legend too
+    assert.match(svg, /<path d="[^"]*" stroke="[^"]*" stroke-width="2" stroke-dasharray="7 5"><title>line<\/title>/);
+    assert.equal(svg.match(/<line [^>]*stroke-dasharray="7 5"\/>/g)?.length, 1);
+  }
+});
+
+test('lineChart: log axes, ticked in decades or at 1, 2, 5, and the values ≤ 0 they leave off said on the chart', () => {
+  const x = Array.from({ length: 51 }, (_, k) => k * 0.1), y = x.map((v) => 10 ** (3 * v - 9));
+  y[0] = 0;
+  y[1] = -1e-9;
+  const svg = lineChart({ x, y, label: 'exp' }, { xlabel: 'V (V)', ylabel: '|I| (A/m²)', ylog: true });
+  const L = drawn(svg, { ylog: true }), r = reader(svg, { ylog: true });
+  assert.equal(L.exp.length, 49);
+  const decadesPerPx = Math.log10(r.y(r.f.y0) / r.y(r.f.y1)) / (r.f.y1 - r.f.y0); // (0.01 px rounding: 5e-4 decades here)
+  for (const [k, p] of L.exp.entries()) assert.ok(Math.abs(Math.log10(p.y) - Math.log10(y[k + 2])) < 0.011 * decadesPerPx, `${p.y} for ${y[k + 2]}`);
+  assert.ok(r.yt.every((t) => /^10[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+$/.test(t.label)), `whole decades: ${r.yt.map((t) => t.label)}`);
+  assert.match(svg, />2 values ≤ 0 left off the log axis</);
+  // A log axis under two decades: 1, 2 and 5 of each, written plainly; decades within 0.001…10⁴ plainly.
+  const short = lineChart({ x: [1, 2, 3], y: [2, 9, 30] }, { xlabel: 't (s)', ylabel: 'c (mM)', ylog: true });
+  assert.deepEqual(reader(short, { ylog: true }).yt.map((t) => t.label), ['2', '5', '10', '20']);
+  assert.doesNotMatch(short, /left off/);
+  const both = lineChart({ x: [0.3, 3, 30], y: [700, 200, 70] }, { xlabel: 't (ms)', ylabel: 'I (A/m²)', xlog: true, ylog: true });
+  assert.deepEqual(reader(both, { xlog: true, ylog: true }).xt.map((t) => t.label), ['0.5', '1', '2', '5', '10', '20']);
+  // Three decades and more: whole decades, written plainly from 0.001 to 10⁴.
+  assert.deepEqual(reader(lineChart({ x: [0, 1], y: [1e-3, 10] }, { xlabel: 'x', ylabel: 'c (M)', ylog: true }), { ylog: true }).yt.map((t) => t.label), ['0.001', '0.01', '0.1', '1', '10']);
+  // Within a decade: the linear axis's round values, each at its place on the log scale (read back above).
+  assert.deepEqual(reader(lineChart({ x: [0, 1], y: [1.2, 1.9] }, { xlabel: 'x', ylabel: 'y', ylog: true }), { ylog: true }).yt.map((t) => t.label), ['1.2', '1.4', '1.6', '1.8']);
+  // xlim and ylim are in the data's units, > 0 on a log axis.
+  const zoom = lineChart({ x, y }, { xlabel: 'V (V)', ylabel: '|I| (A/m²)', ylog: true, ylim: [1e-6, 1e3], xlim: [1, 4] });
+  const z = reader(zoom, { ylog: true });
+  assert.ok(Math.abs(z.y(z.f.y1) - 1e-6) < 1e-9 && Math.abs(z.y(z.f.y0) / 1e3 - 1) < 1e-3 && Math.abs(z.x(z.f.x0) - 1) < 1e-3 && Math.abs(z.x(z.f.x1) - 4) < 1e-3);
+  refused(() => lineChart({ x, y }, { xlabel: 'V', ylabel: 'I', ylog: true, ylim: [0, 1] }), /ylim on a log axis is > 0/);
+});
+
+test('terminalCurve on a sweep: the current into the terminal, as the result says, and the chart reads Shockley', () => {
+  const dev = compile(pnDef());
+  let s = dev.solve();
+  const sweep = [0, 0.1, 0.2, 0.3, 0.4, 0.5].map((V) => (s = dev.solve({ from: s, V: { right: V } })));
+  const c = terminalCurve(sweep, 'right');
+  assert.deepEqual(c.x, sweep.map((r) => r.terminals.right.V));
+  assert.deepEqual(c.y, sweep.map((r) => r.terminals.right.current));
+  assert.equal(c.xlabel, 'voltage at right (V)');
+  assert.equal(c.ylabel, 'current into right (A/m²)');
+  // Forward bias with the p side on the right: positive into the right, negative into the left.
+  assert.ok(c.y.at(-1) > 1000 && terminalCurve(sweep, 'left').y.at(-1) < -1000);
+  const out = terminalCurve(sweep, 'right', { out: true, current: 'mA/cm²', label: 'out' });
+  assert.equal(out.ylabel, 'current out of right (mA/cm²)');
+  out.y.forEach((v, k) => assert.ok(Math.abs(v - -c.y[k] / 10) <= 1e-12 * Math.abs(c.y[k]), 'mA/cm² is A/m² over 10'));
+  assert.equal(out.label, 'out');
+  assert.equal(terminalCurve(sweep, 'right', { current: 'uA/cm2' }).ylabel, 'current into right (µA/cm²)');
+  assert.equal(terminalCurve(sweep, 'right', { x: 'current', y: 'V', voltage: 'mV' }).ylabel, 'voltage at right (mV)');
+
+  // End to end: the chart read at 0.5 V against Shockley's short diode (llms.txt's junction template:
+  // each side's quasi-neutral width in place of a diffusion length, n_i from the same band data).
+  const svg = lineChart(c);
+  assert.equal(ylabel(svg), 'current into right (A/m²)');
+  assert.equal(xlabel(svg), 'voltage at right (V)');
+  assert.deepEqual(drawn(svg), {}, 'a lone unlabelled series has no title');
+  const r = reader(svg), line = points(paths(svg).find((q) => q.d.startsWith('M')).d);
+  const at05 = { V: r.x(line.at(-1).px), I: r.y(line.at(-1).py) };
+  const si = semiconductor('Si').materials.Si, e = si.species['e-'], h = si.species['h+'], VT = (GAS_CONSTANT * 300) / FARADAY;
+  const ni2 = e.cRef * h.cRef * Math.exp(-h.mu0 / (GAS_CONSTANT * 300));
+  const w = Math.sqrt(((2 * si.epsr * EPS0 * (VT * Math.log((ND * NA) / ni2) - 0.5)) / FARADAY) * (1 / ND + 1 / NA));
+  const J = FARADAY * ni2 * (e.D / (NA * (1e-6 - (w * ND) / (ND + NA))) + h.D / (ND * (1e-6 - (w * NA) / (ND + NA)))) * Math.expm1(0.5 / VT);
+  assert.ok(Math.abs(at05.V - 0.5) < 1e-3, `${at05.V}`);
+  // (2198 against 2248: the depletion approximation's 2%, as the template prints)
+  assert.ok(Math.abs(at05.I / J - 1) < 0.03, `read ${at05.I}, Shockley ${J}`);
+  assert.ok(Math.abs(at05.I / sweep.at(-1).terminals.right.current - 1) < 1e-3, 'the chart reads the result');
+});
+
+test('terminalCurve on a trace: a potential step read off the chart is Cottrell, the time in ms', () => {
+  // llms.txt's electrode template: Fe²⁺ oxidised at a step 0.5 V past rest, diffusion-limited.
+  const bulk = { 'K+': 500, 'Cl-': 535, 'Fe3+': 5, 'Fe2+': 10 };
+  const dev = compile({
+    T: 298.15,
+    library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'layer', material: 'water', length: 20e-6, c0: bulk }],
+    interfaces: { 'Pt|layer': { phi: 'uncharged', reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 1e-3 }] } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0.5 }), right: bath(bulk, { reference: AgAgCl, V: 0 }) },
+    grid: { hmin: 10e-9, hmax: 0.5e-6 },
+  });
+  const rest = dev.solve({ I: { left: 0 } }), E = rest.terminals.left.V;
+  const run = dev.advance({ from: dev.solve({ from: rest, V: { left: E } }), by: 0.03, V: { left: E + 0.5 }, record: { times: [3e-3, 1e-2, 2e-2, 3e-2] } });
+  const c = terminalCurve(run, 'left', { label: 'driftlet' });
+  assert.equal(c.xlabel, 'time (ms)');
+  assert.equal(c.ylabel, 'current into left (A/m²)');
+  assert.deepEqual(c.x, run.trace.t.map((t) => t / 1e-3));
+  const cottrell = (tms) => FARADAY * 10 * Math.sqrt(IONS['Fe2+'].D / (Math.PI * tms * 1e-3));
+  const svg = lineChart([c, { x: c.x, y: c.x.map((t) => (t > 0 ? cottrell(t) : NaN)), dash: true, label: 'Cottrell' }], { ylim: [0, 400] });
+  const L = drawn(svg);
+  // Anodic (oxidation) at the working electrode: positive into it. At 3–30 ms the depletion layer is
+  // still thin against the 20 µm layer (1% off by about 0.1 s): Cottrell within a percent.
+  for (const p of L.driftlet.slice(1)) assert.ok(Math.abs(p.y / cottrell(p.x) - 1) < 0.01, `${p.x} ms: ${p.y}, Cottrell ${cottrell(p.x)}`);
+  assert.equal(terminalCurve(run, 'left', { time: 's' }).xlabel, 'time (s)');
+  const q = terminalCurve(run, 'left', { y: 'passed', out: true });
+  assert.equal(q.ylabel, 'charge out of left (C/m²)');
+  q.y.forEach((v, k) => assert.equal(v, -run.trace.terminals.left.passed[k]));
+  assert.deepEqual(terminalCurve(run, 'left', { x: 'V', y: 'current' }).x, run.trace.terminals.left.V);
+});
+
+test('terminalCurve on a branch, and the units of a device with a cross-section', () => {
+  const dev = compile(pnDef());
+  const br = dev.branch({ from: dev.solve(), terminal: 'right', to: 0.3, stability: false });
+  const c = terminalCurve(br, 'right');
+  assert.deepEqual(c.y, br.points.map((p) => p.terminals.right.current));
+  assert.equal(c.xlabel, 'voltage at right (V)');
+  // A sphere's currents are totals (A); a cylinder's per metre of its length (A/m).
+  for (const [geometry, unit, wrong] of [[{ type: 'spherical', r0: 1e-6 }, 'A', 'mA/cm²'], [{ type: 'cylindrical', r0: 1e-6 }, 'A/m', 'A']]) {
+    const g = compile({ ...pnDef(), geometry });
+    const r = [g.solve({ V: { right: 0.2 } })];
+    assert.equal(terminalCurve(r, 'right').ylabel, `current into right (${unit})`);
+    refused(() => terminalCurve(r, 'right', { current: wrong }), /current is a unit of/);
+  }
+  const sph = [compile({ ...pnDef(), geometry: { type: 'spherical', r0: 1e-6 } }).solve({ V: { right: 0.2 } })];
+  assert.equal(terminalCurve(sph, 'right', { current: 'nA' }).y[0], sph[0].terminals.right.current / 1e-9);
+  refused(() => terminalCurve([compile(pnDef()).solve()], 'right', { current: 'A' }), /current per area: 'A\/m²'/);
+});
+
+test('terminalCurve: what it refuses, naming the fix', () => {
+  const dev = compile(pnDef());
+  const ok = dev.solve(), bad = dev.solve({ from: ok, V: { right: 0.2 }, numerics: { maxIterations: 1 } });
+  assert.equal(bad.ok, false);
+  refused(() => terminalCurve([ok, bad], 'right'), /sweep\[1\] failed[^]*sweep\.slice\(0, 1\)/);
+  refused(() => terminalCurve(ok, 'right'), /a solve result is one point, not a curve[^]*points/);
+  refused(() => terminalCurve([], 'right'), /the sweep is empty/);
+  refused(() => terminalCurve([ok], 'p'), /no terminal 'p' \('left', 'right'\)/);
+  refused(() => terminalCurve([ok], 'right', { y: 'passed' }), /'passed' is not read here[^]*a trace's/);
+  refused(() => terminalCurve([ok], 'right', { x: 'V', y: 'V', out: true }), /out turns a current over/);
+  refused(() => terminalCurve([ok], 'right', { time: 'hours' }), /time is one of/);
+  refused(() => terminalCurve([ok], 'right', { sign: -1 }), /"sign" is not an option/);
+  refused(() => terminalCurve([{ ...ok }], 'right'), /a copy[^]*definition: dev\.definition/);
+  assert.equal(terminalCurve([{ ...ok }], 'right', { definition: dev.definition }).y[0], ok.terminals.right.current);
+  const run = dev.advance({ from: ok, by: 1e-9, record: { every: 5e-10 } });
+  refused(() => terminalCurve(run.trace, 'right'), /pass the advance's result, run, not run\.trace/);
+});
+
+test('lineChart: axis titles are required, carried by the series or given; mismatched ones refused', () => {
+  const a = { x: [0, 1], y: [0, 1] };
+  refused(() => lineChart(a), /give xlabel, the x axis's title with its unit/);
+  refused(() => lineChart(a, { xlabel: 'V (V)' }), /give ylabel/);
+  refused(() => lineChart([{ ...a, xlabel: 'time (ms)', ylabel: 'I' }, { ...a, xlabel: 'time (s)', ylabel: 'I' }]), /different xlabels, 'time \(ms\)' and 'time \(s\)'/);
+  assert.match(lineChart([{ ...a, xlabel: 'time (ms)', ylabel: 'I' }, { ...a, xlabel: 'time (s)', ylabel: 'I' }], { xlabel: 't' }), /<svg/);
+  refused(() => lineChart({ ...a, marker: true }, { xlabel: 'x', ylabel: 'y' }), /series\.marker is not a series field \(x, y, label, color, role, slot, dash, dots/);
+  refused(() => lineChart([a, { x: [0, 1, 2], y: [0, 1] }], { xlabel: 'x', ylabel: 'y' }), /series\[1\] has 3 x and 2 y/);
+  refused(() => lineChart({ x: [0, 1], y: [0, '1'] }, { xlabel: 'x', ylabel: 'y' }), /y\[1\] is '1', not a number/);
+  refused(() => lineChart([], { xlabel: 'x', ylabel: 'y' }), /the list is empty/);
+  refused(() => lineChart(a, { xlabel: 'x', ylabel: 'y', range: [0, 1] }), /"range" is not an option/);
+  refused(() => lineChart(a, { xlabel: 'x', ylabel: 'y', points: [{ x: 0 }] }), /points\[0\] is \{ x, y, label \}/);
+  refused(() => lineChart({ ...a, role: 'cation', color: 'red' }, { xlabel: 'x', ylabel: 'y' }), /color and role: one or the other/);
+});
+
+test('lineChart: legend, colours, dots, marked points, zero lines, and an accessible name', () => {
+  const x = [-1, 0, 1, 2];
+  const svg = lineChart(
+    [{ x, y: [-1, 0, 1, 4], label: 'C_{dl}' }, { x, y: [1, 1, 1, 1], label: 'Na⁺', role: 'cation' }, { x, y: [0, 2, 0, 2], label: 'data', dots: true, color: '#123456' }],
+    { xlabel: 'V (V)', ylabel: 'I (A/m²)', title: 'a <chart>', xlim: [-1, 2], points: [{ x: 1, y: 1, label: 'MPP' }, { x: 3, y: 1, label: 'off' }] },
+  );
+  assert.match(svg, /^<svg [^>]*role="img"[^>]*aria-label="a &lt;chart&gt;: I \(A\/m²\) against V \(V\): C_dl, Na⁺, data"/);
+  for (const tag of ['svg', 'g', 'path', 'text', 'tspan', 'style', 'clipPath', 'title', 'circle']) {
+    const open = svg.match(new RegExp(`<${tag}[ >]`, 'g'))?.length ?? 0, close = svg.match(new RegExp(`</${tag}>`, 'g'))?.length ?? 0;
+    const selfClosed = svg.match(new RegExp(`<${tag}[^>]*/>`, 'g'))?.length ?? 0;
+    assert.equal(open, close + selfClosed, tag);
+  }
+  // Colours: the theme's in turn, a species' by its role, or the one given.
+  assert.match(svg, /stroke="var\(--driftlet-electron\)" stroke-width="2.4"><title>C_dl/);
+  assert.match(svg, /stroke="var\(--driftlet-cation-1\)"[^>]*><title>Na⁺/);
+  assert.match(svg, /<path d="(M[\d.]+ [\d.]+h0){4}" stroke="#123456" stroke-width="5.5"/);
+  // The legend: a subscript lowered, a dot for the dots.
+  assert.match(svg, />C<tspan dy="3.6" font-size="9">dl<\/tspan><\/text>/);
+  assert.match(svg, /<circle cx="[^"]*" cy="[^"]*" r="2.75" fill="#123456"\/>/);
+  // The point in view is marked and labelled; the one outside isn't drawn.
+  assert.match(svg, /<circle [^>]*r="4.5" fill="var\(--driftlet-ink\)"><title>MPP<\/title><\/circle>/);
+  assert.doesNotMatch(svg, />off</);
+  // Zero lines darker than the grid, where a current changes sign.
+  const f = frameOf(svg), r = reader(svg);
+  const zeroY = r.yt.find((t) => t.value === 0).px, zeroX = r.xt.find((t) => t.value === 0).px;
+  assert.match(svg, new RegExp(`<line x1="${f.x0}" x2="${f.x1}" y1="${zeroY}" y2="${zeroY}" stroke="var\\(--driftlet-face\\)"/>`));
+  assert.match(svg, new RegExp(`<line x1="${zeroX}" x2="${zeroX}" [^>]*stroke="var\\(--driftlet-face\\)"/>`));
+  // A series with no points yet (an animation's first frame) draws nothing, and is still in the legend.
+  const empty = lineChart([{ x: [], y: [], label: 'seen' }, { x, y: x, label: 'theory', dash: true }], { xlabel: 'x', ylabel: 'y' });
+  assert.equal(paths(empty).length, 1);
+  assert.match(empty, />seen<\/text>/);
+  // A lone series: no legend.
+  assert.doesNotMatch(lineChart({ x, y: x, label: 'one' }, { xlabel: 'x', ylabel: 'y' }), /<line x1="8"/);
+});

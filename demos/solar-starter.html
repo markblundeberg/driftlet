@@ -60,6 +60,7 @@
 import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/index.js';
 import { ohmic, semiconductor } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/kit.js';
 import { compileInWorker } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/worker.js';
+import { lineChart, terminalCurve } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/plot.js';
 
 // A silicon n⁺p cell, its electrons and holes drifting, diffusing and recombining (τ ≈ 0.6 µs in the
 // p base) under light that makes pairs uniformly at G mol/(m³·s). Every point is a self-consistent solve,
@@ -77,17 +78,15 @@ const cell = (G) =&gt; ({
   grid: { hmin: units.nm(1), hmax: units.um(1) },
 });
 const volts = Array.from({ length: 36 }, (_, k) =&gt; k * 0.02);
-// The current delivered at each voltage, in mA/cm², each solve starting from the last: a terminal's
-// current is into the device, and the photocurrent leaves through the p side's contact on the right.
+// The I–V curve, each solve starting from the last. A terminal's current is into the device, and the
+// photocurrent leaves through the p side's contact on the right, so the curve is read out of it, in
+// mA/cm²: { x: volts, y: the current delivered, and its axes' titles }.
 // (A device in a Worker answers each call with a promise: await it.)
 const curve = async (dev) =&gt; {
   let r = await dev.solve();
-  const J = [];
-  for (const V of volts) {
-    r = await dev.solve({ from: r, V: { right: V } });
-    J.push(-r.terminals.right.current / 10);
-  }
-  return J;
+  const sweep = [];
+  for (const V of volts) sweep.push((r = await dev.solve({ from: r, V: { right: V } })));
+  return terminalCurve(sweep, 'right', { out: true, current: 'mA/cm²' });
 };
 // The voltage the cell settles at with I (A/m²) driven into its right contact: 0 is open circuit.
 const atCurrent = (dev, I) =&gt; dev.solve({ I: { right: I } });
@@ -96,11 +95,8 @@ let darkCell, dark; // (made at the first show(), so a Worker that fails says so
 
 // The page: the I–V curve in the light, and the dark curve shifted by the short-circuit current.
 function plot(light, Jsc, Voc) {
-  const W = 640, H = 300, X = (V) =&gt; 60 + (V / 0.7) * 560, Y = (J) =&gt; 20 + ((25 - J) / 30) * 240;
-  const line = (J, color, dash = '') =&gt; `&lt;polyline fill="none" stroke="${color}" stroke-width="2" stroke-dasharray="${dash}" points="${volts.map((V, k) =&gt; [V, J[k]]).filter(([, j]) =&gt; j &gt; -5 &amp;&amp; j &lt; 25).map(([V, j]) =&gt; `${X(V).toFixed(1)},${Y(j).toFixed(1)}`).join(' ')}"/&gt;`;
-  const grid = [-5, 0, 5, 10, 15, 20, 25].map((j) =&gt; `&lt;line x1="60" x2="620" y1="${Y(j)}" y2="${Y(j)}" stroke="${j ? '#ddd' : '#888'}"/&gt;&lt;text x="54" y="${Y(j) + 4}" text-anchor="end" font-size="12"&gt;${j}&lt;/text&gt;`).join('');
-  const xs = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7].map((V) =&gt; `&lt;text x="${X(V)}" y="${H - 18}" text-anchor="middle" font-size="12"&gt;${V}&lt;/text&gt;`).join('');
-  return `&lt;svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="sans-serif"&gt;${grid}${xs}&lt;text x="340" y="${H - 2}" text-anchor="middle" font-size="12"&gt;voltage (V)&lt;/text&gt;&lt;text x="14" y="150" font-size="12" transform="rotate(-90 14 150)" text-anchor="middle"&gt;current (mA/cm²)&lt;/text&gt;${line(light, '#c0392b')}${line(dark.map((j) =&gt; j + Jsc), '#333', '5 4')}&lt;circle cx="${X(Voc)}" cy="${Y(0)}" r="4" fill="#c0392b"/&gt;&lt;text x="610" y="40" text-anchor="end" font-size="13" fill="#c0392b"&gt;in the light&lt;/text&gt;&lt;text x="610" y="58" text-anchor="end" font-size="13" fill="#333"&gt;dark + J_sc (dashed)&lt;/text&gt;&lt;/svg&gt;`;
+  const shifted = { ...dark, y: dark.y.map((j) =&gt; j + Jsc), dash: true, label: 'dark + J_sc' };
+  return lineChart([{ ...light, label: 'in the light' }, shifted], { ylim: [-5, 25], points: [{ x: Voc, y: 0, label: 'V_oc' }] });
 }
 async function show(G) {
   const readout = document.getElementById('readout');
@@ -109,8 +105,8 @@ async function show(G) {
     darkCell ??= await compileInWorker(cell(0));
     dark ??= await curve(darkCell);
     lit = await darkCell.edit({ 'light/sun': cell(G).light.sun });
-    const light = await curve(lit), Jsc = light[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
-    const mpp = Math.max(...volts.map((V, k) =&gt; V * light[k])); // mW/cm²
+    const light = await curve(lit), Jsc = light.y[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
+    const mpp = Math.max(...volts.map((V, k) =&gt; V * light.y[k])); // mW/cm²
     const superposed = (await atCurrent(darkCell, Jsc * 10)).terminals.right.V; // the dark cell, driven at J_sc: where superposition puts V_oc
     readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²` + open.warnings.map((w) =&gt; ` · Warning: ${w.message}`).join('');
     document.getElementById('figure').innerHTML = plot(light, Jsc, Voc);
@@ -148,6 +144,7 @@ update();
 import { units } from '../src/index.js';
 import { ohmic, semiconductor } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
+import { lineChart, terminalCurve } from '../src/plot.js';
 
 // A silicon n⁺p cell, its electrons and holes drifting, diffusing and recombining (τ ≈ 0.6 µs in the
 // p base) under light that makes pairs uniformly at G mol/(m³·s). Every point is a self-consistent solve,
@@ -165,17 +162,15 @@ const cell = (G) => ({
   grid: { hmin: units.nm(1), hmax: units.um(1) },
 });
 const volts = Array.from({ length: 36 }, (_, k) => k * 0.02);
-// The current delivered at each voltage, in mA/cm², each solve starting from the last: a terminal's
-// current is into the device, and the photocurrent leaves through the p side's contact on the right.
+// The I–V curve, each solve starting from the last. A terminal's current is into the device, and the
+// photocurrent leaves through the p side's contact on the right, so the curve is read out of it, in
+// mA/cm²: { x: volts, y: the current delivered, and its axes' titles }.
 // (A device in a Worker answers each call with a promise: await it.)
 const curve = async (dev) => {
   let r = await dev.solve();
-  const J = [];
-  for (const V of volts) {
-    r = await dev.solve({ from: r, V: { right: V } });
-    J.push(-r.terminals.right.current / 10);
-  }
-  return J;
+  const sweep = [];
+  for (const V of volts) sweep.push((r = await dev.solve({ from: r, V: { right: V } })));
+  return terminalCurve(sweep, 'right', { out: true, current: 'mA/cm²' });
 };
 // The voltage the cell settles at with I (A/m²) driven into its right contact: 0 is open circuit.
 const atCurrent = (dev, I) => dev.solve({ I: { right: I } });
@@ -184,11 +179,8 @@ let darkCell, dark; // (made at the first show(), so a Worker that fails says so
 
 // The page: the I–V curve in the light, and the dark curve shifted by the short-circuit current.
 function plot(light, Jsc, Voc) {
-  const W = 640, H = 300, X = (V) => 60 + (V / 0.7) * 560, Y = (J) => 20 + ((25 - J) / 30) * 240;
-  const line = (J, color, dash = '') => `<polyline fill="none" stroke="${color}" stroke-width="2" stroke-dasharray="${dash}" points="${volts.map((V, k) => [V, J[k]]).filter(([, j]) => j > -5 && j < 25).map(([V, j]) => `${X(V).toFixed(1)},${Y(j).toFixed(1)}`).join(' ')}"/>`;
-  const grid = [-5, 0, 5, 10, 15, 20, 25].map((j) => `<line x1="60" x2="620" y1="${Y(j)}" y2="${Y(j)}" stroke="${j ? '#ddd' : '#888'}"/><text x="54" y="${Y(j) + 4}" text-anchor="end" font-size="12">${j}</text>`).join('');
-  const xs = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7].map((V) => `<text x="${X(V)}" y="${H - 18}" text-anchor="middle" font-size="12">${V}</text>`).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="sans-serif">${grid}${xs}<text x="340" y="${H - 2}" text-anchor="middle" font-size="12">voltage (V)</text><text x="14" y="150" font-size="12" transform="rotate(-90 14 150)" text-anchor="middle">current (mA/cm²)</text>${line(light, '#c0392b')}${line(dark.map((j) => j + Jsc), '#333', '5 4')}<circle cx="${X(Voc)}" cy="${Y(0)}" r="4" fill="#c0392b"/><text x="610" y="40" text-anchor="end" font-size="13" fill="#c0392b">in the light</text><text x="610" y="58" text-anchor="end" font-size="13" fill="#333">dark + J_sc (dashed)</text></svg>`;
+  const shifted = { ...dark, y: dark.y.map((j) => j + Jsc), dash: true, label: 'dark + J_sc' };
+  return lineChart([{ ...light, label: 'in the light' }, shifted], { ylim: [-5, 25], points: [{ x: Voc, y: 0, label: 'V_oc' }] });
 }
 async function show(G) {
   const readout = document.getElementById('readout');
@@ -197,8 +189,8 @@ async function show(G) {
     darkCell ??= await compileInWorker(cell(0));
     dark ??= await curve(darkCell);
     lit = await darkCell.edit({ 'light/sun': cell(G).light.sun });
-    const light = await curve(lit), Jsc = light[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
-    const mpp = Math.max(...volts.map((V, k) => V * light[k])); // mW/cm²
+    const light = await curve(lit), Jsc = light.y[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
+    const mpp = Math.max(...volts.map((V, k) => V * light.y[k])); // mW/cm²
     const superposed = (await atCurrent(darkCell, Jsc * 10)).terminals.right.V; // the dark cell, driven at J_sc: where superposition puts V_oc
     readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²` + open.warnings.map((w) => ` · Warning: ${w.message}`).join('');
     document.getElementById('figure').innerHTML = plot(light, Jsc, Voc);

@@ -5,6 +5,16 @@ major version.
 
 ## 2.2.0 (2026-12-10)
 
+- **`lineChart` and `terminalCurve` in `driftlet/plot`: the chart a page leads with.** The level
+  diagrams came from the library, but the I–V curve, the voltammogram and the transient beside them
+  were each page's own SVG, where a flipped sign or a missing unit goes unseen. `lineChart(series,
+  opts)` draws y against x as an SVG string in the level diagrams' style and colours, light and
+  dark: both axes titled (a chart without titles is refused), log axes ticked in decades, a legend,
+  dashed series for a closed form, marked points. `terminalCurve(source, terminal, opts)` reads a
+  sweep's, a branch's or a trace's curve with its titles saying which way the current runs ('current
+  into right', or 'out of' with `out: true`) and in what unit (`current: 'mA/cm²'`; a geometry's
+  totals in A), and refuses a failed point rather than skip it. The starters draw with them.
+
 - **`compileInWorker` and `live({ worker: true })` run in an AI chat's canvas**: loaded from a CDN, the
   Worker imported driftlet with a static import, which the browser checks against `worker-src`, and
   Claude's artifact canvas allows only `blob:` there, so every call rejected. The Worker now starts as

@@ -1,5 +1,5 @@
 // The docs' figures, drawn by the docs' own examples: a block fenced ```js figure=NAME is run,
-// and the level diagram it draws (its one call of bandDiagram() or levelChart()) is the picture
+// and the chart it draws (its one call of bandDiagram(), levelChart() or lineChart()) is the picture
 // at docs/figures/NAME.svg. test/docs.test.js redraws each and holds the file to it, so a figure
 // can't drift from the code beside it.
 //
@@ -13,13 +13,13 @@ export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const entry = (name) => pathToFileURL(join(root, `src/${name}.js`)).href;
 const moduleUrl = (src) => `data:text/javascript;base64,${Buffer.from(src).toString('base64')}`;
 
-// driftlet/plot with its two drawing calls recorded.
+// driftlet/plot with its drawing calls recorded.
 const recorder = () =>
   moduleUrl(
     `export * from '${entry('plot')}';\n` +
-      `import { bandDiagram as band, levelChart as chart } from '${entry('plot')}';\n` +
+      `import { bandDiagram as band, levelChart as chart, lineChart as line } from '${entry('plot')}';\n` +
       `const keep = (draw) => (...args) => { const svg = draw(...args); globalThis.__figures.push(svg); return svg; };\n` +
-      `export const bandDiagram = keep(band), levelChart = keep(chart);\n`,
+      `export const bandDiagram = keep(band), levelChart = keep(chart), lineChart = keep(line);\n`,
   );
 
 /** The figure blocks of a page's text: `{ file, name, code }`, in order. */
@@ -57,7 +57,7 @@ export async function drawFigure({ file, name, code }) {
   await import(moduleUrl(`${src}\n// run ${++runs}`)); // (a module's text is its identity: without this a second run would draw nothing)
   const drawn = globalThis.__figures;
   delete globalThis.__figures;
-  if (drawn.length !== 1) throw new Error(`${file}: figure=${name} must draw one diagram (one bandDiagram() or levelChart() call); it drew ${drawn.length}`);
+  if (drawn.length !== 1) throw new Error(`${file}: figure=${name} must draw one chart (one bandDiagram(), levelChart() or lineChart() call); it drew ${drawn.length}`);
   return `${standalone(drawn[0], name)}\n`;
 }
 

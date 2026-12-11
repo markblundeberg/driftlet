@@ -104,7 +104,8 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
   forward diode with its p side on the right reads I > 0 at `right`, and a solar cell's
   photocurrent reads negative there. What belongs to a place in x is toward +x (`r.flux`, a face's
   `flux`). Everything is per m² of a planar device; with a `geometry` (a sphere, a cylinder, any
-  cross-section A(x)) it's a total, in A.
+  cross-section A(x)) it's a total, in A. Chart a curve with `lineChart(terminalCurve(sweep, name))`
+  (driftlet/plot), which titles the axes by direction and unit (`out: true` turns the current over).
 - **Test `r.ok` before drawing.** Show `r.reason` on the page when it's false, and read
   `r.warnings` (`[{ code, message }]`). A failed result's state and profiles throw its reason, but a
   failed `advance` keeps the `trace` it recorded before it stopped, plausible rows with no warning:
@@ -451,6 +452,7 @@ What `bandDiagram()` and `traces()` draw, and how to explain it (docs/visualizat
 ```js
 import { compile, units, FARADAY, GAS_CONSTANT, EPS0 } from 'driftlet';
 import { ohmic, semiconductor, describe, check } from 'driftlet/kit';
+import { terminalCurve } from 'driftlet/plot';
 
 const def = {
   T: 300, // the library's semiconductor data are for 300 K
@@ -476,12 +478,10 @@ const w = Math.sqrt(((2 * si.epsr * EPS0 * (VT * Math.log((ND * NA) / ni2) - 0.5
 const J = FARADAY * ni2 * (e.D / (NA * (1e-6 - (w * ND) / (ND + NA))) + h.D / (ND * (1e-6 - (w * NA) / (ND + NA)))) * Math.expm1(0.5 / VT);
 console.log(`into the p side ${on.terminals.right.current.toFixed(1)} A/m², Shockley ${J.toFixed(1)}`); // => 2198.3, 2247.6
 console.log(check(on).text); // where each carrier went, and the same device on a grid twice as fine
-// An I–V sweep: each solve starts from the last state.
+// An I–V sweep, each solve starting from the last state; on a page, lineChart(iv, { ylog: true }).
 let s = rest;
-for (const V of [0, 0.2, 0.4, 0.6]) {
-  s = dev.solve({ from: s, V: { right: V } });
-  console.log(V, s.terminals.right.current.toExponential(3));
-}
+const iv = terminalCurve([0, 0.2, 0.4, 0.6].map((V) => (s = dev.solve({ from: s, V: { right: V } }))), 'right');
+console.log(iv.ylabel, iv.y.map((I) => I.toExponential(3))); // => current into right (A/m²)
 ```
 
 ## Template: a solar cell
@@ -629,8 +629,8 @@ More in docs/templates.md, one line each here:
   - checking: `describe`, `unitWarnings`, `check`, `dissipation`;
   - pages: `live`, `traces`, `speciesRole`, `typeset`, `particles`;
   - curated: `perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`; and `KitError`.
-- `driftlet/plot` (a quick look): `bandDiagram`, `levelChart`, `labelParts`, `themeColor`, `THEME`.
-  These draw profiles in x; an I–V curve or a transient you draw yourself.
+- `driftlet/plot`: `bandDiagram`, `levelChart` (profiles in x), `lineChart` and `terminalCurve` (an
+  I–V curve, a transient), `labelParts`, `themeColor`, `THEME`.
 - `driftlet/worker`: `compileInWorker(def)`, the same device with each verb a promise, run in a Web
   Worker (what `live(def, { worker: true })` uses); `old.release()` frees a device an edit replaced
   (carry its states first: a released device's states no longer carry).
