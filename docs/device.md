@@ -1424,6 +1424,13 @@ test that catches what nothing below warns of.
   measured to be 1% off; `r.gridLayers` lists every charged layer with its cell, Debye length
   and estimated error. A strongly polarised layer screens over its local length (counter-ions
   piled up at the wall), far shorter than the bulk's.
+- **A varying flux drifting through long cells is warned of**, code `grid.drift`: where a cell is
+  longer than $`kT/(qE)`$ (2.6 µm at 100 V/cm) and the flux changes along it (a packet moving
+  through a bar, light or recombination in a field), Scharfetter–Gummel is first order and acts as
+  extra diffusion along the drift, $`(\mathrm{Pe}/2)\coth(\mathrm{Pe}/2)`$ times the real one for
+  a cell of drift $`\mathrm{Pe}`$ in kT. The warning names the region, species, field and an `hmax`
+  that would do. A depletion region's flux is nearly constant, which the scheme is exact for, so a
+  junction doesn't trip it.
 - **Grade toward wherever a profile is steep**: double layers, and electrodes where a species is
   depleted. Near a limiting current the depleted species' profile is steep in a thin layer at the
   electrode, and a uniform grid there overshoots.

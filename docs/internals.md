@@ -1598,7 +1598,11 @@ real solution has and an ideal one doesn't; and `grid.debye`, a layer the grid d
 run of nodes, a contact's plate, a face's side, a junction or a depletion edge, read at its wall
 or its worst node, its cell over its local Debye length, warned of where its kind's measured error
 law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at a junction, passes 1%;
-`solution().gridLayers` lists them all), a cold start that set a terminal's charge, conserved under
+`solution().gridLayers` lists them all; and `grid.drift`, a species whose flux varies through cells
+of drift Pe > 1 in kT, Scharfetter–Gummel's flux error λ(Pe)·s·h carried to the concentration it moves
+in the cell's residence time c·(cell volume)/N₁ (N₁ its one-way flux, with a region's eddy mixing beside),
+or in a stepped state's time since 0 if shorter, summed over the region past 1% of the species' amount
+there), a cold start that set a terminal's charge, conserved under
 a held current, to 0 (`cold.sealed`; a sealed stretch's amount is the c0 it gave, no news), a converged state with no error bound
 (`solve.unbounded`), a steady state frozen rather than at rest, a reaction 10 RT or more from
 equilibrium whose stretch nothing supplies freely and whose rates don't cancel, passing on the rows'

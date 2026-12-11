@@ -3121,7 +3121,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   });
   // (its final state's: conditions.js; steps whose accuracy was the step Newton's floor, not rtol's;
   // a cold start's conserved amounts, the definition's)
-  const warnings = cautions(model, old.u, old.uLo, old.V);
+  const warnings = cautions(model, old.u, old.uLo, old.V, time);
   // (a step that fell back from Gauss's first form took the ordinary rows to their rounding, which the
   // carried error, truncation's alone, doesn't see: solveStep, above)
   if (promised && !fixed && opts.errorControl === 'global' && diagnostics.gaussFirstFallbacks) warnings.push({ code: 'advance.gauss-fallback', steps: diagnostics.gaussFirstFallbacks, message: `${diagnostics.gaussFirstFallbacks} of its ${diagnostics.accepted} steps fell back from Gauss's rows as their change over the step onto the ordinary rows, taken to their rounding (ε of a box's charge, below the dielectric time ε/σ several 1e-7 RT in φ and each level), which the carried error doesn't see: the state may be past rtol there by that much` });

@@ -211,6 +211,18 @@ consequences, which the second law can't see (a first-order drift scheme passes 
 at uniform concentration in any field the flux is $`G c A`$, and at zero field it is
 $`G (c_L - c_R)`$, with one conductance $`G > 0`$ for every sample.
 
+That second order holds once the cells are short against the drift length $`kT/(qE)`$. Where a cell's drift
+$`\mathrm{Pe} = |d|`$ is large and the flux varies across it, $`N(x) = N_0 + s\,x`$, the scheme's
+flux is $`N`$ averaged with weight $`e^{-\mathrm{Pe}\,x/h}`$ from the upstream end, off the
+midpoint's by $`\lambda\,s\,h`$ with $`\lambda = (\coth(\mathrm{Pe}/2) - 2/\mathrm{Pe})/2`$:
+about $`\mathrm{Pe}/12`$ in a short cell, $`1/2`$ in a long one, where it is first order and acts
+as a diffusion $`(\mathrm{Pe}/2)\coth(\mathrm{Pe}/2)`$ times the species' own along the drift (a
+drifting packet spreads that much too fast). A depletion region's cells are long too, but its flux
+is nearly constant, which the scheme is exact for, and its one-way fluxes are far larger than the net, so
+an error in the net barely moves its carriers. The result warns where the concentration this error
+moves, summed over a region, passes 1% of the species' amount there (`grid.drift`,
+src/conditions.js).
+
 **Advection** at velocity $`v`$ shifts the drift and the level difference by the cell Péclet number,
 $`d \to d - \mathrm{Pe}`$, $`e \to e - \mathrm{Pe}`$, $`\mathrm{Pe} = vh/D`$ (src/constitutive.js
 `sgFlow`). That is the exact constant-flux solution of $`N = vc - D(c' + c\,\psi')`$ across the

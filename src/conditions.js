@@ -74,7 +74,7 @@
 // the local Debye length (resolution = edgeCell/λ_D > 1, readout.js's indicator; λ_D from the edge
 // node's stored concentrations). What reads the layer carries the grid's error: a reaction current
 // at a charged face up to 0.8·resolution² in the cases measured, an axon's Hopf 5.9% off at 4.2.
-// cautions(model, u, uLo, Vhat) → [{ code, message, where, record, node, x, severity, … }], each
+// cautions(model, u, uLo, Vhat, elapsed = ∞) → [{ code, message, where, record, node, x, severity, … }], each
 // model's or region's worst node, in the warnings' one form ({ code, message, where }, the verbs'
 // channel, names.js naming them): Debye–Hückel past its range (code 'statistics.debye-huckel':
 // lnGamma, kappaA, ionic (mol/m³); severity max(|ln γ|, κa)), ideal electrons or holes past
@@ -82,8 +82,10 @@
 // ideal solutes sum past CONCENTRATED at some node ('statistics.concentrated': total (mol/m³), species
 // { name: c } at that node; severity total/CONCENTRATED), each face side whose
 // layer the grid doesn't resolve ('grid.debye': face, side, edgeCell, debye, resolution = severity),
-// and each Maxwell–Stefan region whose compression has moved ('mixture.compression': compression =
-// ε, severity |ε|; compressed, below).
+// each Maxwell–Stefan region whose compression has moved ('mixture.compression': compression =
+// ε, severity |ε|; compressed, below), and each region and species whose varying flux drifts through
+// cells longer than kT/(qE) ('grid.drift': species, node, x, cell, drift (Pe), field, hmax, diffusion,
+// error = severity; drifting, below).
 // The drivers return them as warnings (solve and newton at their state, advance at its end, branch
 // the worst over its points, impedance and stability at the state they read) and solution() as
 // warnings: never a refusal.
@@ -306,7 +308,7 @@ function concentrated(model, u, uLo, Vhat) {
   return out;
 }
 
-export function cautions(model, u, uLo, Vhat) {
+export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   const out = [], acc = new Float64Array(2), worst = new Map(); // record → its worst node's
   const { grid, regions, species } = model.spec, deg = new Map();
   for (const st of idealCarriers(model)) {
@@ -339,6 +341,7 @@ export function cautions(model, u, uLo, Vhat) {
   for (const w of concentrated(model, u, uLo, Vhat)) out.push(w);
   for (const w of compressed(model, u, uLo)) out.push(w);
   for (const w of unresolved(model, u, uLo, Vhat)) out.push(w);
+  for (const w of drifting(model, u, uLo, Vhat, elapsed)) out.push(w);
   // (in the definition's names, as every verb's are: names.js)
   for (const w of out) { w.message = named(model.spec, w.message); w.where = named(model.spec, w.where); if (w.record !== undefined) w.record = named(model.spec, w.record); }
   return out;
@@ -474,6 +477,114 @@ function unresolved(model, u, uLo, Vhat) {
     out.push({
       code: 'grid.debye', where: `the layer at ${nodeWords(model.spec, l.node)}`, kind: l.kind, node: l.node, x: model.spec.grid.x[l.node], cell: l.cell, debye: l.debye, resolution: l.resolution, error: l.error, severity: l.resolution,
       message: `a layer the grid doesn't resolve (${span}): at its ${l.readAt === 'wall' ? 'wall' : 'worst node'} the cell, ${l.cell.toPrecision(3)} m, is ${l.resolution.toPrecision(3)} times the local Debye length (${l.debye.toPrecision(3)} m), so what reads it ${size} (${KIND_WORDS[l.kind]}, by an error law measured on such layers (docs/internals.md, "Messages, warnings"), a worst case below resolution 0.5 and an order of magnitude past 1): give the region a finer hmin there (cells of ${(Math.sqrt(ACCURACY / LAYER_LAW[l.kind]) * l.debye).toPrecision(2)} m for ${100 * ACCURACY}%)`,
+    });
+  }
+  return out;
+}
+
+// Where a varying flux drifts through long cells. Scharfetter–Gummel's flux through a cell is exact for a
+// flux constant across it; where the flux varies, N(x) = N₀ + s·x, the scheme's is N's average weighted by
+// e^{−Pe·x/h} from the upstream end, off the midpoint's by λ(Pe)·s·h, λ(Pe) = (coth(Pe/2) − 2/Pe)/2, Pe
+// the cell's drift in RT (z·Δφ̂ + Δμ°/RT, less a flow's v·h/D). λ ≈ Pe/12 for a short cell (second order);
+// λ → 1/2 for a long one, the upstream value (first order): a diffusion (Pe/2)·coth(Pe/2) times the
+// species' own along the drift, which spreads a drifting packet and shifts a swept-out profile upstream.
+// What that moves is the species' concentration: a flux error δN at a cell moves δN·τ of it, τ = c_up·(cell
+// volume)/N₁ the cell's residence time, N₁ its one-way flux (|∂N/∂η|; ≈ |N| where drift carries it, ≫ |N|
+// in a depletion region, where a flux error barely moves the profile; with a region's eddy mixing D_m, its
+// D_m·c_up/h beside), once the profile has had τ to
+// follow: a stepped state's clock time t since a solve's or cold start's 0 (elapsed: advance passes it)
+// caps it at δN·t, so a state just after a jump, where every flux is far from its balance, moves nothing
+// yet; a steady state's has had all the time it needs. So each region and species, over its cells of
+// Pe > DRIFT_PE: error = Σ λ·s·h·min(τ, t) / (its amount in the region), s·h the mean of the cell's two
+// boxes' net divergences, warned past DRIFT_ERROR at its largest cell's numbers. A flux that is
+// round-off of what its cells carry one way (below DRIFT_FLOOR of it: an equilibrium) is left alone.
+// Measured, not proved: a lit 300 µm n-Si bar's photocurrent was off by 0.8–1.6 times this error at 1,
+// 10 and 100 V on grids of 55 to 1227 nodes; a hole packet's spreading in n-Si at 100 V/cm, 1.11 to 3.9
+// times D* on cells of 3 to 20 µm, read 0.004 to 0.06 (in a transient it is the profile's misplacement
+// now, not the spread it has accumulated, which is larger by about the widths it has moved); a lit GaAs
+// junction, its photocarriers swept across a depletion region on cells of 3 kT, 4e-8; a reverse-biased
+// Si diode's generated holes, swept likewise, 4.1e-3; a lit p-i-n's holes in its i region at 0.45 V,
+// 6.4e-3, their amount 0.69% off a grid four times finer. DRIFT_ERROR is check()'s tolerance, a plot's
+// accuracy: the error past which a learner could see it.
+export const DRIFT_PE = 1, DRIFT_ERROR = 1e-2;
+const DRIFT_FLOOR = 1e-9, DRIFT_AIM = 1e-3;
+const driftCache = new WeakMap();
+function driftCells(model) {
+  if (!driftCache.has(model)) {
+    const { spec, layout: L } = model, groups = new Map();
+    for (const c of L.channels) {
+      const m = /^sg@(\d+):(\d+)$/.exec(c.id);
+      if (!m || !c.law || !c.affinity || !c.inputs?.length) continue;
+      const g = +m[1], i = +m[2], key = `${spec.grid.nodeRegion[g]}:${i}`;
+      if (!groups.has(key)) groups.set(key, { cells: [], stores: [] });
+      groups.get(key).cells.push({ g, c });
+    }
+    // each group's bulk stores of its species, by node (the amount it holds; c = amount/measure)
+    for (const st of L.stores) {
+      if (st.of !== 'species' || st.isotherm || !(st.measure > 0)) continue;
+      const grp = groups.get(`${spec.grid.nodeRegion[st.box]}:${st.species}`);
+      if (grp) grp.stores.push(st);
+    }
+    const out = [];
+    for (const [key, { cells, stores }] of groups) {
+      if (cells.length < 2 || !stores.length) continue;
+      const [r, i] = key.split(':').map(Number), byNode = new Map(stores.map((st) => [st.box, st]));
+      out.push({ r, i, cells: cells.sort((a, b) => a.g - b.g), stores, byNode });
+    }
+    let arity = 0;
+    for (const c of L.channels) arity = Math.max(arity, c.inputs?.length ?? 0, c.law?.arity ?? 0);
+    driftCache.set(model, { groups: out, ws: null, slope: new Float64Array(arity) });
+  }
+  return driftCache.get(model);
+}
+const lambdaOf = (P) => (P < 1e-3 ? P / 12 : (1 / Math.tanh(P / 2) - 2 / P) / 2);
+function drifting(model, u, uLo, Vhat, elapsed) {
+  const at = driftCells(model);
+  if (!at.groups.length) return [];
+  at.ws ??= workspace(model);
+  evaluateState(model, u, uLo, Vhat, at.ws);
+  const { spec } = model, { grid, species } = spec, acc = new Float64Array(2), out = [], slope = at.slope;
+  const cAt = (grp, g) => { const st = grp.byNode.get(g); return st ? at.ws.amount[st.index] / st.measure : NaN; };
+  for (const grp of at.groups) {
+    const { r, i, cells } = grp, mixing = spec.regions[r].mixing > 0 ? spec.regions[r].mixing : 0, n = cells.length, N = new Float64Array(n), d = new Float64Array(n), gross = new Float64Array(n);
+    let Nmax = 0, gmax = 0, amount = 0;
+    cells.forEach(({ c }, k) => {
+      const x = c.inputs.map((q) => affine(q, u, uLo, Vhat, acc)), a = c.affinity.input < 0 ? x.length + c.affinity.input : c.affinity.input;
+      N[k] = at.ws.rate[c.index] * c.scale;
+      c.law.value(c.params, x, slope);
+      gross[k] = Math.max(Math.abs(N[k]), Math.abs(slope[a] * c.scale));
+      d[k] = x[x.length - 1] - (c.law.name === 'sgFlow' ? c.params[1] : 0);
+      Nmax = Math.max(Nmax, Math.abs(N[k]));
+      gmax = Math.max(gmax, gross[k]);
+    });
+    for (const st of grp.stores) amount += at.ws.amount[st.index];
+    if (!(Nmax > DRIFT_FLOOR * gmax) || !(amount > 0)) continue;
+    let error = 0, worst = null;
+    for (let k = 0; k < n; k++) {
+      const P = Math.abs(d[k]);
+      if (!(P > DRIFT_PE) || !(gross[k] > 0)) continue;
+      const left = k > 0 ? Math.abs(N[k] - N[k - 1]) : NaN, right = k < n - 1 ? Math.abs(N[k + 1] - N[k]) : NaN;
+      const s = Number.isNaN(left) ? right : Number.isNaN(right) ? left : (left + right) / 2;
+      const g = cells[k].g, h = grid.segLength[g], up = cAt(grp, d[k] > 0 ? g + 1 : g);
+      const residence = (up * h * grid.segArea[g]) / (gross[k] + (mixing * up * grid.segArea[g]) / h), part = lambdaOf(P) * s * Math.min(residence, elapsed);
+      if (!(part > 0)) continue;
+      error += part;
+      if (!(worst?.part >= part)) worst = { k, P, part };
+    }
+    error /= amount;
+    if (!(error > DRIFT_ERROR) || !worst) continue;
+    const g = cells[worst.k].g, h = grid.segLength[g], z = species[i].z, name = species[i].name, flow = cells[worst.k].c.law.name === 'sgFlow';
+    const length = h / worst.P, diffusion = (worst.P / 2) / Math.tanh(worst.P / 2), field = z !== 0 && !flow ? (worst.P * model.RT) / (FARADAY * Math.abs(z) * h) : NaN;
+    // the cell that brings the error to DRIFT_AIM, the error going as λ(Pe)·h (each cell's divergence and
+    // volume as h, their number as 1/h): λ(Pe·f)·f = λ(Pe)·DRIFT_AIM/error, f by bisection (λ(P)·P increases)
+    const target = (lambdaOf(worst.P) * DRIFT_AIM) / error;
+    let lo = 0, hi = 1;
+    for (let it = 0; it < 60; it++) { const f = (lo + hi) / 2; if (lambdaOf(worst.P * f) * f > target) hi = f; else lo = f; }
+    const hmax = lo * h, m = (v) => Number(v.toPrecision(2)).toExponential();
+    const by = Number.isFinite(field) ? `a field of ${m(field)} V/m: kT/(${Math.abs(z) === 1 ? '' : Math.abs(z)}qE) is ${m(length)} m` : `a flow: D/v is ${m(length)} m`;
+    out.push({
+      code: 'grid.drift', where: `region:${r}`, record: `segments:${r}`, species: name, node: g, x: grid.x[g], cell: h, drift: worst.P, field, length, hmax, diffusion, error, severity: error,
+      message: `region:${r}: ${name} drifts through cells of ${m(h)} m at ${worst.P.toPrecision(2)} kT each (${by}) where its flux varies, worst at x = ${m(grid.x[g])} m. Scharfetter–Gummel is first order there: it acts as a diffusion ${diffusion.toPrecision(2)} times ${name}'s own along the drift (a moving packet spreads too fast, a profile swept out sits upstream), moving about ${(100 * error).toPrecision(2)}% of the region's ${name}. An hmax of ${m(hmax)} m there should bring that to ${100 * DRIFT_AIM}% (cells shorter than ${m(length)} m make it second order): dev.regrid, then compare`,
     });
   }
   return out;

@@ -56,7 +56,8 @@
 // into the right terminal positive). A terminal nothing passes (a sealed end, a port of neutral species)
 // takes no drive, Z or branch; nor does the only terminal anything passes beside sealed ends (its
 // current 0 by charge conservation, its V a gauge), which holds V = 0. Warnings carry a code to filter on: 'grid.debye' (a layer the grid
-// doesn't resolve past its kind's measured 1% error), 'cold.sealed', 'statistics.debye-huckel',
+// doesn't resolve past its kind's measured 1% error), 'grid.drift' (a varying flux drifting through cells
+// longer than kT/(qE): conditions.js), 'cold.sealed', 'statistics.debye-huckel',
 // 'statistics.degenerate', 'statistics.concentrated' (an ideal solution's solutes past 10 mol/L at a node:
 // conditions.js), 'solve.unbounded', 'solve.frozen' (a reaction far from equilibrium that nothing balances, at a
 // rate below the solve's resolution: steady.js frozenReactions), 'advance.change-floor', 'advance.runaway' (a held current

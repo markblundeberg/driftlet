@@ -307,8 +307,10 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
 - **Grids** grade geometrically from `hmin` at each region's ends up to `hmax`, neighbours differing
   by at most `ratio` (1.2): put `hmin` below the shortest length that matters (a Debye length, a
   depletion edge, a diffusion length at the fastest time you read), and lower `ratio` (1.05–1.1)
-  where a front spreads into coarser cells. `check(r)` judges a steady state's grid; rerun a
-  transient on a finer grid yourself.
+  where a front spreads into coarser cells. Where a flux varies along a field (a drifting packet,
+  light in a biased bar), keep `hmax` near kT/(qE), 2.6 µm at 100 V/cm: longer cells act as extra
+  diffusion (warning `grid.drift`). `check(r)` judges a steady state's grid; rerun a transient on a
+  finer grid yourself.
 
 ## Reading the result
 
