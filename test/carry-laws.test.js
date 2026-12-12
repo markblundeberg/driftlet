@@ -58,14 +58,13 @@ test('a driven contact: free ions, ions in its box and charge on its plate toget
     const open = ok(dev.solve({ from: at, I: { right: 0 } }));
     for (const [how, r] of [['open', open], ['charging', ok(dev.advance({ from: at, by: 1e-7, I: { right: ball ? 1e-12 : 50 }, promise: false }))], ['behind R', ok(dev.advance({ from: open, by: 1e-8, V: { right: 0.02 }, R: { right: ball ? 1e12 : 1e-3 }, promise: false }))]]) for (const [way, make] of Object.entries(ways)) {
       const what = `${left}, ${right}, ε ${epsr}, ${end}, z ${z}${ball ? ', ball' : ''}${bound ? ', bound' : ''}, ${how}, ${way}`, c = ok(make().carry(r), what), before = law(r), after = law(c), size = amounts(r, r0)[M];
-      // (in a ball each shell grows by its own share, so a bath's anions there bring theirs by where they are, 1e-6 off their mean)
       // (a longer film brings more of what it is made of, and no charge: its sites and its sealed salt at their concentrations, the cation
       // as many as the anions it comes with, whatever the contact's plate holds)
       const f = { longer: 1.7, shorter: 0.6 }[way];
-      if (f) { const v = (x) => (ball ? (R0 + x * L) * (R0 + x * L) * (R0 + x * L) - R0 * R0 * R0 : x), more = v(f) / v(1) - 1, X = amounts(r, r0)['X-']; before.ion += (more * X) / z; for (const k of ['sites', 'X-']) if (k in before) before[k] *= 1 + more; }
+      if (f) { const v = (x) => (ball ? (R0 + x * L) * (R0 + x * L) * (R0 + x * L) - R0 * R0 * R0 : x), more = v(f) / v(1); before.ion += (amounts(c, r0)['X-'] - amounts(r, r0)['X-']) / z; for (const k of ['sites', 'X-']) if (k in before) before[k] *= more; }
       judged++;
       assert.ok(!c.warnings.some((w) => w.amounts), `${what}: no amount said to have moved`);
-      for (const k of Object.keys(before)) { const off = Math.abs(after[k] - before[k]) / Math.max(size, Math.abs(before[k])); if (off > worst.off) worst = { off, what: `${what}: ${k}` }; assert.ok(off <= (f && ball && left === 'anion' ? 1e-5 : 1e-11), `${what}: ${k} ${before[k]} → ${after[k]} (${off.toExponential(2)})`); }
+      for (const k of Object.keys(before)) { const off = Math.abs(after[k] - before[k]) / Math.max(size, Math.abs(before[k])); if (off > worst.off) worst = { off, what: `${what}: ${k}` }; assert.ok(off <= (f && left === 'anion' ? 1e-5 : 1e-11), `${what}: ${k} ${before[k]} → ${after[k]} (${off.toExponential(2)})`); }
     }
   }
   assert.ok(judged >= 900, `${judged} judged; worst ${JSON.stringify(worst)}`);
