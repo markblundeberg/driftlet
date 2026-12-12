@@ -47,12 +47,14 @@
 //      every store's amount is the old one's, box by box (a region's species, a trap, a port's surface, by place; a
 //      face's own, an adsorbate, by name), and φ̂, the levels and the voltages follow from it on the new device's
 //      rows (3), whatever its terminals are driven by. So a μ° or a c_ref changed in one region moves nothing through a
-//      face (but between the two boxes a tie joins there), a dipole moves no ion, an ion of D 1e-40 is carried as one of D 0, and a
-//      longer region's ions are as many at a lower concentration. (A fixed charge edited beside sealed ions is
+//      face (but between the two boxes a tie joins there), a dipole moves no ion, and an ion of D 1e-40 is carried as one of D 0.
+//      (A length is no process: 2d. A fixed charge edited beside sealed ions is
 //      a net charge, with its field: none has had time to go to it. Where the field can't be put on the rows, or the
 //      region is strictly neutral, the carry is refused, naming the charge.) But:
-//      - a stretch a reservoir feeds, a contact or port held at a voltage, keeps its levels instead: the reservoir supplies what they
-//        then hold at once. (Through a face it passes by a rate too, a membrane's leak or a heterojunction's emission:
+//      - a stretch a reservoir feeds, a contact or port held at a voltage, keeps its levels instead, as they stand to the reservoir's own:
+//        the reservoir supplies what they then hold at once. Where an edit of the material moves a bath's level (a μ° under a bath given by
+//        its composition), the stretch's go with it and its concentrations stay; a bath of another composition moves nothing until the transient
+//        brings it (reservoirShift). A neutral species makes no field, so it keeps its amounts wherever it's fed from. (Through a face it passes by a rate too, a membrane's leak or a heterojunction's emission:
 //        those differ only in how fast, and a doping edited beyond the second needs its carriers there.)
 //      - so do ions a driven contact passes several of, a salt's both, the salt being the contact's to give, but for their
 //        net charge, which is kept, the levels and the contact's voltage shifted together for it; and ones a
@@ -73,10 +75,19 @@
 //      compiled with the new geometry), so rules 2–3 keep each box's concentration (its amount
 //      ∫A dx over it), a plate's charge per area, and a held current's density and a series R per
 //      area (each terminal's section ratio: a contact's at its end, a port's over its window).
-//   2c. Every total the drive conserves is compared at the end with the old state's (ledgerOf), and one that moved by more than
+//   2c. Every total the drive conserves is compared at the end with the old state's, in the new section and lengths (ledgerOf), and one that moved by more than
 //      1e-9 of its terms said: amounts [{ what, before, after }], what as r.amounts labels it, on the 'carry.charge' warning
 //      where there is one, else on 'carry.amount'. A new device that reads the state as the old one did, bit for bit
 //      (an edit of a diffusivity, a rate: sameReadings), has it as it is.
+//   2d. Onto new lengths, a longer region holds more of the same material, a shorter one less: what its definition gives per volume (its
+//      fixed charge) comes with the length, so what it holds must too, or the difference is a net charge nobody put there. The old state's
+//      amounts are put in the new lengths first (lengthened), and rules 2 and 3 keep those. Everything keeps its concentration, the
+//      profile stretched with the region, but for two things. A sealed ion's total changes by what the definition's c0 puts in the new length,
+//      where the totals it counts in are still c0's, so that the new device holds what its own cold start would, wherever the ions
+//      went and however often a length went out and back. (Else by the region's mean, neutral as it stands.) And
+//      a box's net charge stays what it was, the new material being neutral: the field at every place is the old one's. (A
+//      layer's charge stretched with it would leave, at a held current, a field of volts through the bulk.) Where
+//      a shorter region would give up ions that aren't there (a couple's spent half), the totals that miss are said (2c).
 //   3. The state is then put on the new device's algebraic rows (Gauss, faces, terminals) as a
 //      transient's jump is (step-start.js projectStart, before = the carried state): every box keeps
 //      its amount to 128 ulps (2's fed ions their levels), every terminal driven by a current or behind R its
@@ -94,7 +105,7 @@
 //      net charge, held against the plates). Each that moves by more than 1e-9 of the larger of its
 //      own charge and the device's gross charge (Σ|charge| over its stores) is recorded (carried.charges
 //      { name: { before, after } }, C/m²) and said (warning 'carry.charge', naming each region whose
-//      fixed charge the change moved, and, for an edit, what each species gained or lost: a stretch
+//      fixed charge the change moved, in regions those whose sealed ions leave it charged for good, and, for an edit, what each species gained or lost: a stretch
 //      open to a reservoir keeps its levels (rule 2), so its reservoir supplied the charge's counterpart
 //      at once, and the transient that would have brought it is skipped).
 //   4. Clock kept. Its laws' targets are its own amounts' (each conserved combination of the new

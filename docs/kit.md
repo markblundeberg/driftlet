@@ -976,7 +976,7 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   fails, a cold solve at the whole drive.
 - **`edit(patch)`** is a hardware change, as `dev.edit(patch)` takes it ('/'-paths by name,
   `{ 'regions/n/length': 2e-6 }`): the edited device, the last good state carried to it and solved
-  at the drive. Between transient frames (the last result an `advance()` frame's, not steady) with no
+  at the drive (afresh, where the carry says it couldn't keep an amount). Between transient frames (the last result an `advance()` frame's, not steady) with no
   `set()` alongside, the carried state itself, its clock kept, so the next frame continues the
   transient on the edited device (a battery mid-discharge keeps its lithium). If that state can't be
   carried, the last frame and its device stay, with `info.failed` and the reason: a cold solve there would
