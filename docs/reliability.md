@@ -160,6 +160,31 @@ What's been measured:
   for a page's animation. On the Fe³⁺/Fe²⁺ CV it ran within 1.0e-3 of the promised trace's peak, on
   the axon's spike within 2.5 mV (test/advance-promise-off.test.js).
 
+## Accurate in space
+
+The laws hold on any grid, so nothing in a result's books says the grid is too coarse
+([why](numerics.md#grid-error)). For a steady state, driftlet estimates it from the answer itself:
+[`check(r).gridErrors`](kit.md#how-far-off-the-grid-is) is each reading's signed error, and a cold solve
+warns, `grid.error`, where a current, voltage, supply or reaction total is off by over 1%. What's been measured (11
+December 2026, each estimate against the same device on cells 8 times finer, or 16 where 4 and 8 disagreed):
+
+- **Random devices.** Stress's grid checks are 197 steady states, and 176 have an estimate (the rest have a port).
+  On the 143 whose wall cells are bent by under $`kT/e`$ it found every one of the 50 readings that were over 1% off, with the right sign, and
+  raised no false alarm; the estimate's median is 1.01 times the error. On the 25 with a layer packed into the first cell it
+  missed 22 readings of 74 and had the sign of 12 wrong, which is why those get "at least", or words and no number.
+- **Every page, docs example and stress device, solved cold**, at its sliders' ends, on its own grid and with the grid taken away: 1,169 solves.
+  `grid.error` spoke on five, each rightly. Of the 37 others with a flow off by over 1%, 31 already had
+  `grid.debye`, and 6 have a term it has no estimate for.
+- **The pages' own grids.** No current, voltage, supply or reaction total on a demo or in the docs is more than 1.2% off.
+- **The default grid isn't a guarantee.** It suits most devices, but `perovskiteCell()` without the `grid` the kit gives it reads its
+  current 4.9% low, and says so. Give a thin layer its own `hmin`.
+
+**Where it doesn't reach.** Transients have no estimate: run one again on a finer grid. A charging double
+layer whose cells are longer than its Debye length is warned of (`grid.debye`) from its first
+instants, but the size of its error isn't: a 1 mm cell of 0.1 M salt on the default grid reads its charge 50% high at one
+charging time. A front trapped inside one cell, just after a concentration step, is warned of by nothing.
+Devices with a port, a statistics model, a varying cross-section, a flow or a host get no estimate, and `check(r)`'s finer solve is the test there.
+
 ## Robust: random devices
 
 The validation suite shows driftlet is right where it converges. Whether it converges, on devices

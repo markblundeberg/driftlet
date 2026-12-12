@@ -3,6 +3,28 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- **A cold solve says when its grid makes a reading wrong**: warning `grid.error`, where a current, a
+  voltage, a supply or a reaction's total is off by over 1%, with which way, about how much, and a
+  `regrid` to pass to `dev.regrid`. Every law holds on any grid, so a coarse one could be 5% off with nothing
+  said: `perovskiteCell()` without its grid read its current 4.9% low. The estimate comes from the
+  answer itself, with no finer solve ([how](docs/numerics.md#grid-error), [how well](docs/reliability.md#accurate-in-space)). Steady
+  states only, and 1 to 2 ms a cold solve.
+
+- **`check(r).gridErrors`: each reading's grid error, signed**, in the result's own shape and units, so
+  it can be carried through a subtraction: a photoconductor's two currents can each be right to a few parts in a
+  million and its gain 4% off ([example](docs/kit.md#how-far-off-the-grid-is)). `check()`'s grid item now fails
+  where the estimate is over twice `tol` and the finer solve couldn't see it, as with a `c0` that peaks between two nodes.
+
+- **A double layer charging on a coarse grid is warned of** (`grid.debye`). A 1 mm salt cell on the default grid
+  read its charge 15% high at 0.3 of its charging time and 50% high at 1, with no warning until it was 144%
+  high: a wide first cell dilutes the layer below what the check called a layer. `check(r)` of a transient now fails where one cell
+  holds the whole layer. At a blocking wall at rest the warning also carries `pressureRatio`, the wall's charge against what its ions' pressure
+  can support.
+
+- **Docs**: [Grid error](docs/numerics.md#grid-error), why every book can balance on a wrong answer.
+
 ## 2.2.1 (2026-12-12)
 
 Fixes wrong answers that 2.0.0 to 2.2.0 gave without a useful warning. If a page edits, regrids or

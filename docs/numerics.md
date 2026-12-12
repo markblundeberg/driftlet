@@ -26,9 +26,10 @@ is out of scope.
 | An impedance point's current to 1e-6 of itself | the linear solve's round-off, estimated; nothing of the grid's error ([impedance](#small-signal-impedance)) |
 | `stability()`'s verdict | decided for the discrete linearization by certificates, one of them sufficient and not necessary ([stability](#linear-stability)) |
 
-None of these is a statement about the grid: the discrete equations are second order in the cell
-width, and how far a device's answer moves with its grid is what `check(r)`'s grid item
-([kit](kit.md)) and the result's resolution indicators measure, never assumed.
+None of these is a statement about the grid: every book above can balance while the answer is still 5%
+off ([grid error](#grid-error) says why). How far a steady reading is off on its grid is estimated,
+signed, from the solution (`check(r).gridErrors`, the warning `grid.error`); the kit's `check(r)` also solves on
+a grid twice as fine. A transient's grid is checked by running it again on a finer one.
 
 ## The equations
 
@@ -791,6 +792,78 @@ the same carry, exactly.
   free energy (the field's and the plates' included) on every step: by convexity its change is at
   most the new levels times the step's change of amounts, which is $`-h`$ times the dissipation. BDF2
   can raise it on a step.
+
+## Grid error
+
+Every ledger and the second law's book close to round-off on any grid, even one whose current is 5%
+off. The discrete equations aren't a damaged copy of the device. They are an honest device of their
+own: a network of stores at the nodes joined by dissipating links. With constant coefficients, ideal
+statistics and [Scharfetter–Gummel](#fluxes) segments on a planar steady state, that network is even a
+device you could draw. Squash all the charge and every reaction onto thin sheets at the nodes and leave
+the slabs between them empty, and driftlet's answer is that device's exact solution. (With graded
+properties, other statistics or coupled fluxes it's no longer a device of slabs, but it's still a network that keeps
+every law.) So conservation can't testify against a coarse grid. What can is what happens
+inside a cell.
+
+**The defect.** Take the continuum's true solution, read it off at the nodes, $`U`$, and put it into the
+grid's equations $`F_h`$. They were solved by the grid's own answer $`u`$, $`F_h(u) = 0`$, so the true one
+leaves something over:
+
+```math
+\tau = F_h(U).
+```
+
+$`\tau`$ is the phantom source you would have to inject at each node to make the true solution satisfy the
+grid's equations. For small errors the rest is linear response, with Newton's own Jacobian $`J`$:
+
+```math
+J\,(U - u) \approx \tau .
+```
+
+This is the linearized error transport equation of finite-volume practice (Tyson 2018, eq. 2.10).
+$`U`$ isn't known, but $`\tau`$ is local: it's what a cell's closed forms miss, read from the solved profiles
+([the terms](internals.md#the-grids-error)).
+
+- **In a segment**, Scharfetter–Gummel takes the flux as constant and the potential as straight. A source
+  inside the cell changes the flux across it, and a charge bows the potential.
+- **In a box**, a density or a rate is taken as its value at the node times the width.
+
+One more back-substitution with the factor Newton left then gives the error in every reading at once, with its
+sign. For example, 300 µm of lit n-type silicon at 100 V on an 89-node grid has a photoconductive gain of 2.298,
+where the continuum's is 2.152: 6.79% high. The estimate, made from that grid's answer alone, says 6.74%. The
+same error is a millionth of the terminal current, because the gain is a small difference of two large
+currents. That's why the errors are given signed and in the reading's unit, so that [they can be
+subtracted too](kit.md#how-far-off-the-grid-is).
+
+**Where it stops.** The estimate is first order, and its terms are read from the coarse answer. Where a
+double layer is thinner than the wall's first cell, that answer hardly shows the layer, and the estimate
+falls short: 0.9 of the error at $`h = \lambda_D`$, a little over half at $`5\,\lambda_D`$. So past $`\lambda_D`$, or where the
+charge bends $`\phi`$ by more than $`kT/e`$ across that cell, it's reported as "at least", then in words only.
+[Reliability](reliability.md#accurate-in-space) has the score.
+
+**A layer's own test.** At rest, in a uniform planar ideal electrolyte with no fixed charge, the ions' osmotic
+pressure less the field's stress is the same everywhere between two walls (Ben-Yaakov and Andelman 2010, eq. 4).
+From an interior point $`b`$ to a blocking wall $`w`$, that fixes the wall charge its ions can support:
+
+```math
+Q_\Pi^2 = D_b^2 + 2\varepsilon RT \sum_i (c_{i,w} - c_{i,b}) .
+```
+
+Charge on a sheet breaks this balance: nothing holds the sheet against the field. On a uniform grid, in a weakly charged
+layer, the solved charge is $`\sqrt{1 + (h/2\lambda_D)^2}`$ times $`Q_\Pi`$. `grid.debye` reports the ratio as
+`pressureRatio`. It judges the layer, not the reading: behind a small capacitance in series, a layer hundreds of times
+too stiff can move the plate's charge by 1%.
+
+**A drifting packet** spreads too fast on long cells, by $`a\coth a`$ with $`a = vh/2D`$ ([`grid.drift`](device.md#grid)).
+Scharfetter–Gummel's hops between nodes have the right directions and the right mean time, but exponentially
+distributed waits, and that randomness is the whole excess. A cleverer rule of hops doesn't help: on a uniform
+grid, any linear scheme of positive rates that drifts at the right speed and obeys detailed balance, jumps of
+several cells included, spreads a packet at least this much. A finer grid does help.
+
+- W. C. Tyson, *On Numerical Error Estimation for the Finite-Volume Method with an Application to Computational
+  Fluid Dynamics*, dissertation, Virginia Tech (2018).
+- D. Ben-Yaakov and D. Andelman, "Revisiting the Poisson–Boltzmann theory: Charge surfaces, multivalent ions and
+  inter-plate forces", *Physica A* **389**, 2956–2961 (2010).
 
 ## Strictly neutral materials
 
