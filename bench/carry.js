@@ -366,7 +366,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const tally = {}, failures = [], skipped = results.filter((q) => q.skipped);
   for (const { family, k, edit, state, relations } of results) for (const [name, v] of Object.entries(relations)) {
     const key = `${family} · ${name.replace(/^cold: .*/, 'cold')}`, t = (tally[key] ??= { of: 0, ok: 0, said: 0, refused: 0 });
-    t.of++; if (typeof v === 'string') t[v]++; else failures.push({ id: `${family} ${k} · ${name}`, edit, state, ...v, gap: v.gap === Infinity ? 'refused or threw' : Number(v.gap.toPrecision(3)) });
+    t.of++; if (typeof v === 'string') t[v]++; else failures.push({ id: `${family} ${k} · ${name}`, edit, state, ...v, gap: Number.isFinite(v.gap) ? Number(v.gap.toPrecision(3)) : 'refused or threw' });
   }
   const wide = Math.max(...Object.keys(tally).map((q) => q.length));
   for (const [key, t] of Object.entries(tally)) console.log(`${key.padEnd(wide)}  ${String(t.ok).padStart(4)} / ${t.of}${t.said ? `  ${t.said} said` : ''}${t.refused ? `  ${t.refused} refused both ways` : ''}`);
