@@ -39,11 +39,11 @@ test('a cold solve says a current 5% low: the perovskite cell on the default gri
   assert.ok(w, JSON.stringify(r.warnings));
   const fine = ok(compile({ ...noGrid(perovskiteCell()), regions: perovskiteCell().regions.map(({ grid, ...q }) => ({ ...q, grid: { hmin: q.length / 8000, hmax: q.length / 160, ratio: Math.pow(1.2, 1 / 8), minCells: 64 } })) }).solve()).terminals.right.current;
   assert.ok(I < 0.96 * fine, `${I} against ${fine}`);
-  // the left contact's current is the right's turned over: its magnitude low, by two thirds of the truth or more
+  // the left contact's current is the right's turned over: its magnitude low
   const current = { 'left current': -1, 'right current': 1 }[w.reading];
   assert.ok(current, w.reading);
-  assert.ok(w.error * current < 0 && w.error * current > 1.05 * (I - fine) && w.error * current < 0.6 * (I - fine), `${w.error} of ${I - fine}`);
-  assert.match(w.message, /^this grid is too coarse for the answer: it makes the (left|right) contact's current at least [34]% too small .* Cells 3 times shorter should bring that under 1%: dev\.regrid\(warning\.regrid\), or in each region grid: \{ hmin: length\/3000, hmax: length\/60/);
+  assert.ok(w.error * current < 0 && w.error * current > 1.1 * (I - fine) && w.error * current < 0.9 * (I - fine), `${w.error} of ${I - fine}`);
+assert.match(w.message, /^this grid is too coarse for the answer: it makes the (left|right) contact's current about 4\.\d% too small .* A layer of charge lies inside the cell at x = 500 nm \(node 110, the left end of region 'spiro-OMeTAD'\): give it cells of its own, dev\.regrid\(warning\.regrid\), or in region 'spiro-OMeTAD' grid: \{ hmin: .*, hmax: 1e-8, ratio: 1\.2 \}$/);
   const mended = ok(dev.regrid(w.regrid).solve());
   near(mended.terminals.right.current, fine, 0.01, 'regridded as it says');
   assert.equal(said(mended), undefined);
@@ -51,16 +51,17 @@ test('a cold solve says a current 5% low: the perovskite cell on the default gri
   assert.equal(said(ok(dev.solve({ from: r, V: { right: 1.15 } }))), undefined);
 });
 
-test('a grid that is right says nothing, and one a layer\'s or a drift\'s warning has spoken for says nothing twice', () => {
+test('a grid that is right says nothing, one a drift\'s warning has spoken for says nothing twice, and one with a layer in a cell says what that does to its readings', () => {
   const diode = (grid) => ({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
     contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], ...(grid && { grid }) });
   for (const grid of [{ hmin: 1e-9, hmax: 20e-9 }, undefined]) for (const V of [-0.5, 0, 0.4, 0.7]) assert.deepEqual(ok(compile(diode(grid)).solve({ V: { right: V } })).warnings, [], `${V} V`);
   assert.deepEqual(ok(compile(perovskiteCell()).solve()).warnings, []);
   // the lit bar at 100 V on 15 µm cells: grid.drift, once
   assert.deepEqual(ok(bar(1e-3 * N / tau).solve({ V: { right: 100 } })).warnings.map((w) => w.code), ['grid.drift']);
-  // a cell whose reaction the grid puts 3% off beside a layer it doesn't resolve: grid.debye, once
+  // a cell whose reaction the grid puts 3% off beside a layer it doesn't resolve: grid.debye names the layer, grid.error the reading
   const { def, plan } = families.echem(rng(hash('echem') + 19)), cell = compile(def), V = ok(cell.solve({ I: { [plan.side]: 0 } })).terminals[plan.side].V, r = ok(cell.solve({ V: { [plan.side]: V + plan.V } }));
-  assert.deepEqual(r.warnings.map((w) => w.code), ['grid.debye']);
+  assert.deepEqual(r.warnings.map((w) => w.code), ['grid.debye', 'grid.error']);
+  assert.match(said(r).message, /makes the left contact's supply of e- about 3(\.\d)?% too (large|small)/);
   assert.ok(item(check(r, { order: false })).details.errors.some((q) => q.kind === 'reaction' && Math.abs(q.relative) > 0.02));
 });
 
@@ -83,8 +84,8 @@ test('a solve that says it returns the same bits as one that doesn\'t', () => {
 // A blocking salt cell between plates at its point of zero charge, its first cell m Debye lengths: Gouy–Chapman for two
 // layers that share a closed salt (Astra's salt.mjs)
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY, EPS = 78.4 * 8.8541878128e-12, C0 = 100, SPAN = 1e-6, DEBYE = Math.sqrt((EPS * RT) / (2 * FARADAY * FARADAY * C0));
-const salt = (V, m) => compile({ T, species: [{ name: 'Na+', z: 1 }, { name: 'Cl-', z: -1 }], materials: { water: { epsr: 78.4, species: Object.fromEntries(['Na+', 'Cl-'].map((n) => [n, { D: 1e-9, mu0: 0, cRef: 1e3 }])) } },
-  regions: [{ name: 'bath', material: 'water', length: SPAN, c0: { 'Na+': C0, 'Cl-': C0 } }], contacts: { left: { V: 0, phi: { type: 'pinned', zeroCharge: 0 } }, right: { V, phi: { type: 'pinned', zeroCharge: 0 } } }, grid: { hmin: m * DEBYE, hmax: Math.max(SPAN / 20, m * DEBYE), ratio: 1.1 } });
+const salt = (V, m, more) => compile({ T, species: [{ name: 'Na+', z: 1 }, { name: 'Cl-', z: -1 }], materials: { water: { epsr: 78.4, species: Object.fromEntries(['Na+', 'Cl-'].map((n) => [n, { D: 1e-9, mu0: 0, cRef: 1e3 }])) } },
+  regions: [{ name: 'bath', material: 'water', length: SPAN, c0: { 'Na+': C0, 'Cl-': C0 }, ...more }], contacts: { left: { V: 0, phi: { type: 'pinned', zeroCharge: 0 } }, right: { V, phi: { type: 'pinned', zeroCharge: 0 } } }, grid: { hmin: m * DEBYE, hmax: Math.max(SPAN / 20, m * DEBYE), ratio: 1.1 } });
 function layerCharge(V) {
   let lo = 0, hi = V / 2, q = 0;
   for (let k = 0; k < 80; k++) {
@@ -94,14 +95,22 @@ function layerCharge(V) {
   }
   return q;
 }
-test('a layer in a wide first cell: the number to a tenth where the cell is under a Debye length, a floor past it, though the bow is small; words alone past that', () => {
+test('a layer in a wide first cell, solved again inside it: the number to 4%, to thirty Debye lengths, at a millivolt and at 0.2 V', () => {
+  for (const [V, m] of [[0.001, 0.3], [0.001, 0.9], [0.001, 2], [0.001, 30], [0.02, 2], [0.2, 2], [0.2, 5], [0.2, 30]]) {
+    const r = ok(salt(V, m).solve()), e = check(r, { refine: false }).gridErrors, off = r.terminals.right.charge - layerCharge(V);
+    assert.equal(e.trust, 'about', `${V} V, ${m} λ_D`);
+    near(e.terminals.right.charge, off, 0.04, `${V} V, ${m} λ_D, the grid ${(100 * off / layerCharge(V)).toFixed(1)}% off`);
+  }
+});
+test('a layer in a first cell that can\'t be solved again, over a table of fixed charge: the number to a tenth where the cell is under a Debye length, a floor past it, though the bow is small; words alone past that', () => {
+  const table = { fixedCharge: { x: [0, SPAN], values: [1e-9, 1e-9] } };
   // (at 1 mV the bow h²ρ/ε is 0.02 to 2, and the error goes as h/λ_D whatever the drive)
   for (const [V, m, trust] of [[0.001, 0.3, 'about'], [0.001, 0.9, 'about'], [0.001, 2, 'at least'], [0.02, 2, 'at least'], [0.2, 0.1, 'about']]) {
-    const r = ok(salt(V, m).solve()), e = check(r, { refine: false }).gridErrors, off = r.terminals.right.charge - layerCharge(V), ratio = e.terminals.right.charge / off;
+    const r = ok(salt(V, m, table).solve()), e = check(r, { refine: false }).gridErrors, off = r.terminals.right.charge - layerCharge(V), ratio = e.terminals.right.charge / off;
     assert.equal(e.trust, trust, `${V} V, ${m} λ_D`);
     assert.ok(trust === 'about' ? ratio > 0.88 && ratio < 1.02 : ratio > 0.5 && ratio < 1, `${V} V, ${m} λ_D: ${ratio} of the error`);
   }
-  const past = ok(salt(0.2, 5).solve()), report = check(past, { order: false });
+  const past = ok(salt(0.2, 5, table).solve()), report = check(past, { order: false });
   assert.equal(report.gridErrors, null);
   assert.match(item(report).summary, /This grid's own error can't be estimated: the cells at x = .* are too long for the layer of charge there/);
   assert.doesNotMatch(item(report).summary, /% too/);
@@ -143,7 +152,7 @@ test('a peak of sites between the nodes, which a carry to any finer grid can\'t 
 
 test('the same errors by two routes: gridErrors beside the finer solve\'s change, and a warning\'s; signed, in the result\'s shape', () => {
   const dev = compile(noGrid(perovskiteCell())), r = ok(dev.solve()), report = check(r, { order: false }), e = report.gridErrors, w = said(r);
-  assert.equal(e.trust, 'at least');
+  assert.equal(e.trust, 'about');
   near(e.terminals[w.reading.split(' ')[0]].current, w.error, 1e-6, 'the warning\'s');
   near(e.terminals.left.current, -e.terminals.right.current, 1e-9, 'one current');
   // what a terminal supplies and what it passes: F times its carrier's
@@ -152,9 +161,9 @@ test('the same errors by two routes: gridErrors beside the finer solve\'s change
   assert.equal(e.interfaces['MAPbI₃|spiro-OMeTAD'].rates.length, 1);
   assert.equal(item(report).ok, false);
   assert.match(item(report).summary, /, over 0\.01: refine the grid .*\. By this grid's own estimate the worst is .*, and the finer solve agrees$/);
-  // halving the cells takes three quarters of a second-order error: the change is more than that of a floor
+  // halving the cells takes three quarters of a second-order error: and the estimate is the error
   const d = item(report).details.diffs.find((q) => q.what === 'right current'), ratio = (d.a - d.b) / e.terminals.right.current;
-  assert.ok(ratio > 0.75 && ratio < 1.5, `${ratio}`);
+  assert.ok(ratio > 0.65 && ratio < 0.85, `${ratio}`);
 });
 
 test('no estimate, no number: a device with a term it has none for, and a transient', () => {
