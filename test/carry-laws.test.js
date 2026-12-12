@@ -64,7 +64,7 @@ test('a driven contact: free ions, ions in its box and charge on its plate toget
       if (f) { const v = (x) => (ball ? (R0 + x * L) * (R0 + x * L) * (R0 + x * L) - R0 * R0 * R0 : x), more = v(f) / v(1); before.ion += (amounts(c, r0)['X-'] - amounts(r, r0)['X-']) / z; for (const k of ['sites', 'X-']) if (k in before) before[k] *= more; }
       judged++;
       assert.ok(!c.warnings.some((w) => w.amounts), `${what}: no amount said to have moved`);
-      for (const k of Object.keys(before)) { const off = Math.abs(after[k] - before[k]) / Math.max(size, Math.abs(before[k])); if (off > worst.off) worst = { off, what: `${what}: ${k}` }; assert.ok(off <= (f && left === 'anion' ? 1e-5 : 1e-11), `${what}: ${k} ${before[k]} → ${after[k]} (${off.toExponential(2)})`); }
+      for (const k of Object.keys(before)) { const off = Math.abs(after[k] - before[k]) / Math.max(size, Math.abs(before[k])); if (off > worst.off) worst = { off, what: `${what}: ${k}` }; assert.ok(off <= 1e-11, `${what}: ${k} ${before[k]} → ${after[k]} (${off.toExponential(2)})`); }
     }
   }
   assert.ok(judged >= 900, `${judged} judged; worst ${JSON.stringify(worst)}`);
