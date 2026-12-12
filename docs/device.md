@@ -1447,7 +1447,9 @@ twice as fine, and says how far off each reading is on this one
   extra diffusion along the drift, $`(\mathrm{Pe}/2)\coth(\mathrm{Pe}/2)`$ times the real one for
   a cell of drift $`\mathrm{Pe}`$ in kT. The warning names the region, species, field and an `hmax`
   that would do. A depletion region's flux is nearly constant, which the scheme is exact for, so a
-  junction doesn't trip it.
+  junction doesn't trip it. In a transient it judges the moment, not the history: a packet
+  keeps the width it was wrongly given, but the warning shrinks and can stop as it flattens, so heed
+  even one from early in the run.
 - **Grade toward wherever a profile is steep**: double layers, and electrodes where a species is
   depleted. Near a limiting current the depleted species' profile is steep in a thin layer at the
   electrode, and a uniform grid there overshoots.
