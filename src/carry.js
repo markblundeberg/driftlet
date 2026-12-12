@@ -919,8 +919,7 @@ function oldAmountsOf(model, old, state, oldDrive, from, to) {
 // sealed ions make it, stays what it was. The profile is the stretched one, as near to it as those two allow (balance).
 function lengthened(model, old, had, to) {
   const classes = classesOf(model, true), whole = ledgerOf(model, old, { ...had, byGroup: new Map(had.byGroup) }, to, true), before = keptOf(model).conserved.map((w) => whole(w));
-  const { was, now } = had, grown = new Float64Array(model.spec.grid.nNodes).fill(1), D = model.facts, L = model.layout, { nodeRegion } = old.spec.grid;
-  for (const [g, boxes] of now.places) was.places.get(g)?.forEach((o, k) => { grown[o.box] = boxes[k].measure / o.measure; });
+  const { was, now } = had, grown = model.spec.grid.vol.map((v, g) => (old.spec.grid.vol[g] > 0 ? v / old.spec.grid.vol[g] : 1)), D = model.facts, L = model.layout, { nodeRegion } = old.spec.grid;
   had.grown = grown;
   const inLaw = new Set(classes.laws.flatMap(({ w }) => w.map(([q]) => q))), changes = new Set(D.columns.flatMap(({ col }) => [...col.keys()])), reacts = new Set(D.columns.flatMap(({ col }) => [...col.keys()].filter((q) => q < D.ns && D.stretches.lists[q].length === 1)));
   // each sealed ion: the boxes it has, over every region its stretch runs through; and the ions a reservoir feeds, beside them
