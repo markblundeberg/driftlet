@@ -3,7 +3,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/index.js';
-import { check } from '../src/kit.js';
 import { compile as build } from '../src/compile.js';
 import { solve } from '../src/steady.js';
 import { EPS0, FARADAY as F } from '../src/constants.js';
@@ -54,6 +53,20 @@ test('weak blocking layers at rest are judged against Gouy–Chapman, even behin
   }
 });
 
+test('a graded grid can miss 1% even where its wall cell alone looks fine', () => {
+  const V = 0.001, grid = { hmin: 0.25 * lambda, hmax: L / 20, ratio: 1.2 };
+  for (const ratio of [1.2, 1.04]) {
+    const r = cell(V, { grid: { ...grid, ratio } }).solve(), w = layers(r);
+    const error = charge(r) / exact(V, Infinity) - 1;
+    assert.equal(error > 0.01, ratio === 1.2);
+    assert.equal(w.length, ratio === 1.2 ? 2 : 0);
+    for (const x of w) {
+      assert.ok(x.error < 0.01 && Math.abs(x.pressureRatio - 1 - error) < 1e-6);
+      assert.match(x.message, /grid ratio/);
+    }
+  }
+});
+
 test('overlapping layers retain the interior field in the pressure balance', () => {
   const V = 0.0001, length = lambda, ref = eps * V / (2 * lambda * Math.tanh(0.5));
   const resolved = cell(V, { length, grid: { minCells: 200 } }).solve();
@@ -69,7 +82,7 @@ test('overlapping layers retain the interior field in the pressure balance', () 
 test('zero charge, round-off, neutral bulk and analytic layers stay quiet, and nonideal layers get no ideal pressure', () => {
   for (const V of [0, 1e-16]) assert.deepEqual(layers(cell(V).solve()), []);
   assert.deepEqual(layers(solve(build(saltCell()), null)), []);
-  const w = layers(cell(0.0001, { statistics: { type: 'lattice', species: ['Na+', 'Cl-'], cMax: 5000 } }).solve());
+  const w = layers(cell(0.0001, { statistics: [{ type: 'lattice', species: ['Na+', 'Cl-'], cMax: 5000 }] }).solve());
   assert.equal(w.length, 2);
   for (const x of w) assert.ok(x.pressureRatio === undefined && !/pressure/.test(x.message));
 });

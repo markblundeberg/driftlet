@@ -340,7 +340,7 @@ export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   }
   for (const w of concentrated(model, u, uLo, Vhat)) out.push(w);
   for (const w of compressed(model, u, uLo)) out.push(w);
-  for (const w of unresolved(model, u, uLo, Vhat)) out.push(w);
+  for (const w of unresolved(model, u, uLo, Vhat, elapsed)) out.push(w);
   for (const w of drifting(model, u, uLo, Vhat, elapsed)) out.push(w);
   // (in the definition's names, as every verb's are: names.js)
   for (const w of out) { w.message = named(model.spec, w.message); w.where = named(model.spec, w.where); if (w.record !== undefined) w.record = named(model.spec, w.record); }
@@ -404,6 +404,18 @@ function layerNodes(model) {
       const t = contacts[side]?.phi?.type;
       if (t === 'capacitive' || t === 'pinned') kind.set(g, 'plate');
     }
+    // Only a physical boundary has a half-box. A distributed port is a wall for the error law alone.
+    const edges = new Map(), disp = new Map();
+    if (kind.size) for (const c of L.channels) if (c.id.startsWith('disp@')) disp.set(+c.id.slice(5), c);
+    for (const g of kind.keys()) {
+      const r = grid.nodeRegion[g], start = grid.regionStart[r], end = grid.regionEnd[r], dir = g === start ? 1 : -1;
+      const side = dir > 0 ? contacts.left : contacts.right, face = faces[dir > 0 ? r - 1 : r];
+      const blocked = face
+        ? !face.reactions?.length && !face.surface?.length && !face.inner?.some(Boolean) && face.links.every((l) => l === 'blocked')
+        : side.links.every((l) => l.type === 'blocked');
+      const b = Math.floor((start + end) / 2), first = disp.get(Math.min(g, g + dir));
+      if (first) edges.set(g, { dir, first, blocked, b, inner: end - start > 1 ? disp.get(Math.min(b, b - dir)) : null });
+    }
     for (const p of ports) if (p.capacitance) for (const { g } of p.nodes) kind.set(g, 'plate');
     // (each box's charged species stores, in the stores' order, once: filtered per node it would be quadratic
     // in the nodes)
@@ -424,13 +436,48 @@ function layerNodes(model) {
       const fixed = (reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[g]) : reg.fixedCharge) / FARADAY;
       nodes.push({ g, epsr: mat.epsr, cell: Math.max(lo, hi), fixed, stores, kind: kind.get(g) ?? 'junction' });
     }
-    layerCache.set(model, nodes.length ? { nodes, ws: null } : null);
+    for (const edge of edges.values()) edge.bulk = charged.get(edge.b);
+    layerCache.set(model, nodes.length ? { nodes, edges, ws: null } : null);
   }
   return layerCache.get(model);
 }
 
+// Gauss in the wall box, in mol of charge. A wide box dilutes even a whole layer below
+// LAYER. Count it too when it screens at least 1% of the wall displacement, above the
+// same 1e-9 of gross charge that check's grid comparison treats as round-off.
+const CHARGE_FLOOR = 1e-9;
+function wallCharge(grid, n, edge, net, ws) {
+  const box = net * grid.vol[n.g], q = edge.dir * ws.rate[edge.first.index] * edge.first.scale - box;
+  const fraction = -box / q;
+  return fraction > ACCURACY && Number.isFinite(fraction) ? { q, boxFraction: fraction } : null;
+}
+
+// At a blocking end of a uniform ideal electrolyte at rest, Π − D²/(2ε) is constant.
+// Keep D at an interior node b even in a thin slit, reconstructed from its wall-side segment.
+function pressureRatio(model, n, edge, q, ws) {
+  const { grid, regions, materials, geometry, ports, reactions, light } = model.spec;
+  const { b, bulk, dir, inner } = edge, reg = regions[grid.nodeRegion[n.g]], mat = materials[reg.material];
+  if (!edge.blocked || !inner || !bulk || geometry.type !== 'planar' || ports.length || reactions.length || light.length ||
+      reg.fixedCharge || reg.fixedProfile || reg.gradeEpsr || reg.grade.some(Boolean) || reg.velocity || reg.mixing ||
+      mat.ms || mat.models?.length || n.stores.some((st) => st.law.name !== 'ideal' || !(mat.D[st.species] > 0))) return;
+  // c_w = c_b exp(z t). Sum the linear terms together: the salt pressure difference can
+  // be many digits smaller than either ion's contribution near zero charge.
+  const concentration = (st) => ws.amount[st.index] / st.measure;
+  const t = Math.log(concentration(n.stores[0]) / concentration(bulk[0])) / bulk[0].charge;
+  let net = 0, excess = 0;
+  for (const st of bulk) {
+    const c = concentration(st), x = st.charge * t;
+    net += st.charge * c;
+    excess += c * (Math.expm1(x) - x);
+  }
+  const db = dir * ws.rate[inner.index] + net * grid.segLength[Math.min(b, b - dir)] / 2;
+  const support = db * db + 2 * n.epsr * EPS0 * model.RT / (FARADAY * FARADAY) * (excess + net * t);
+  const ratio = Math.abs(q) / Math.sqrt(support);
+  if (Number.isFinite(ratio)) return ratio;
+}
+
 // each layer at the state: { kind, node, cell, debye, resolution, error (A·resolution²) } at its worst node
-export function layerResolution(model, u, uLo, Vhat) {
+export function layerResolution(model, u, uLo, Vhat, elapsed) {
   const at = layerNodes(model);
   if (!at) return [];
   at.ws ??= workspace(model);
@@ -443,9 +490,22 @@ export function layerResolution(model, u, uLo, Vhat) {
       const c = at.ws.amount[st.index] / st.measure;
       s2 += st.charge * st.charge * c; gross += Math.abs(st.charge) * c; net += st.charge * c;
     }
-    if (!(gross > 0 && Math.abs(net) > LAYER * gross)) continue;
+    const strong = Math.abs(net) > LAYER * gross;
+    const edge = at.edges.get(n.g);
+    if (!strong && !(edge && Math.abs(net) > CHARGE_FLOOR * gross)) continue;
+    const charge = edge && wallCharge(model.spec.grid, n, edge, net, at.ws);
+    if (!strong && !charge) continue;
     const debye = s2 > 0 ? Math.sqrt((n.epsr * EPS0 * model.RT) / (FARADAY * FARADAY * s2)) : Infinity, resolution = n.cell / debye;
     const here = { node: n.g, cell: n.cell, debye, resolution }, wall = n.kind !== 'junction';
+    if (charge && elapsed !== undefined) {
+      here.boxFraction = charge.boxFraction;
+      if (elapsed === Infinity) here.pressureRatio = pressureRatio(model, n, edge, charge.q, at.ws);
+    }
+    // A dilute wall stands alone so it cannot merge or reclassify a neighbouring layer.
+    if (!strong) {
+      out.push({ kind: n.kind, from: n.g, to: n.g, worst: here, wall: here });
+      continue;
+    }
     if (!run || n.g !== last + 1) out.push(run = { kind: n.kind, from: n.g, to: n.g, worst: here, wall: wall ? here : null });
     else {
       run.to = n.g;
@@ -464,19 +524,30 @@ export function layerResolution(model, u, uLo, Vhat) {
 
 const UNRESOLVED = 0.1;
 const KIND_WORDS = { electrode: "an electrode's reaction current, through its Frumkin factor", plate: "a plate's charge", junction: "a junction's current" };
-function unresolved(model, u, uLo, Vhat) {
+function unresolved(model, u, uLo, Vhat, elapsed) {
   const out = [];
-  for (const l of layerResolution(model, u, uLo, Vhat)) {
-    if (!(l.error > ACCURACY)) continue;
+  for (const l of layerResolution(model, u, uLo, Vhat, elapsed)) {
+    const { boxFraction, pressureRatio: ratio } = l;
+    if (!(l.error > ACCURACY || ratio > 1 + ACCURACY)) continue;
     // (the span's ends to as many digits as tell them apart, not 'x = 0.000005 to 0.000005 m')
     const x = model.spec.grid.x, digits = (a, b) => { let p = 4; while (p < 15 && Number(a.toPrecision(p)) === Number(b.toPrecision(p))) p++; return p; };
     const p = l.from === l.to ? 4 : digits(x[l.from], x[l.to]), m = (v) => Number(v.toPrecision(p)), span = l.from === l.to ? `node ${l.node}` : `nodes ${l.from}–${l.to}, x = ${m(x[l.from])} to ${m(x[l.to])} m`;
     // (the law was measured to an order of magnitude past resolution 1; past 10% its number means nothing, as
     // '0.0012·49² = 2.9e+2%' would say of Donnan layers whose E is right to 0.04%)
     const size = l.error <= UNRESOLVED ? `carries an error of about ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}² = ${(100 * l.error).toPrecision(2)}%` : `is unresolved there: the error law measured for such layers would give ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}², past ${100 * UNRESOLVED}%, beyond where it was measured, so its error isn't estimated (it may be anything up to the reading's own size)`;
+    const lead = `a layer the grid doesn't resolve (${span}): at its ${l.readAt === 'wall' ? 'wall' : 'worst node'} the cell, ${l.cell.toPrecision(3)} m, is ${l.resolution.toPrecision(3)} times the local Debye length (${l.debye.toPrecision(3)} m)`;
+    const balance = ratio > 1 + ACCURACY
+      ? `. The wall charge is ${ratio.toPrecision(3)} times what the ion pressure and the field inside the solution support at equilibrium. This measures a mismatch in the diffuse layer (a plate's charge can change much less with a capacitor in series). It gives no error estimate for the terminal reading.`
+      : Math.abs(boxFraction - 1) < ACCURACY && l.resolution > 1
+      ? '. The first half-cell alone screens essentially the entire wall charge. The grid cannot show how that charge spreads out in the layer.'
+      : `, so what reads it ${size} (${KIND_WORDS[l.kind]}, by an error law measured on such layers (docs/internals.md, "Messages, warnings"), a worst case below resolution 0.5 and an order of magnitude past 1).`;
+    const refine = ratio > 1 + ACCURACY || Math.abs(boxFraction - 1) < ACCURACY
+      ? ` Reduce hmin and the grid ratio near this wall until the layer charge settles.`
+      : ` Give the region a finer hmin there (cells of ${(Math.sqrt(ACCURACY / LAYER_LAW[l.kind]) * l.debye).toPrecision(2)} m for ${100 * ACCURACY}%).`;
     out.push({
+      ...(boxFraction !== undefined && { boxFraction }), ...(ratio !== undefined && { pressureRatio: ratio }),
       code: 'grid.debye', where: `the layer at ${nodeWords(model.spec, l.node)}`, kind: l.kind, node: l.node, x: model.spec.grid.x[l.node], cell: l.cell, debye: l.debye, resolution: l.resolution, error: l.error, severity: l.resolution,
-      message: `a layer the grid doesn't resolve (${span}): at its ${l.readAt === 'wall' ? 'wall' : 'worst node'} the cell, ${l.cell.toPrecision(3)} m, is ${l.resolution.toPrecision(3)} times the local Debye length (${l.debye.toPrecision(3)} m), so what reads it ${size} (${KIND_WORDS[l.kind]}, by an error law measured on such layers (docs/internals.md, "Messages, warnings"), a worst case below resolution 0.5 and an order of magnitude past 1): give the region a finer hmin there (cells of ${(Math.sqrt(ACCURACY / LAYER_LAW[l.kind]) * l.debye).toPrecision(2)} m for ${100 * ACCURACY}%)`,
+      message: lead + balance + refine,
     });
   }
   return out;
