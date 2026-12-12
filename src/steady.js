@@ -1982,6 +1982,16 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
         if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, reactionSeeds: true } };
       }
     }
+    // (a compartment nothing placed but an ion that crosses to it, a galvanic cell's far side: once more from where that ion puts it,
+    // start.js 3a′, where that is another start)
+    if (!r.ok && !r.diagnostics?.identities) {
+      let again;
+      try { again = { ...coldStart(model, V, { across: true }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
+      if (again?.u.some((v, q) => v !== start.u[q])) {
+        const r2 = runNewton(model, again, c, o, { probeIslands });
+        if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, acrossStart: true } };
+      }
+    }
     // (a stall from levels spread linearly between two holds: a junction's trace, its concentration mixed
     // geometrically between its baths', far under the steady state's beside its own bath (a CaCl₂ + MgCl₂ |
     // LiCl junction's 1 nM Li⁺, start.js tier 2c). Once more from those stretches' concentrations mixed

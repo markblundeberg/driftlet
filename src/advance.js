@@ -983,7 +983,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     sampleDrive(nextV, t0, 'right');
     if (!state) {
       old.V.set(nextV);
-      const reason = projectStart(model, old, project, undefined, undefined, pins, null, false, implied);
+      // (failed, once more from where the ions that cross between compartments put each one's φ̂: start.js 3a′)
+      let reason = projectStart(model, old, project, undefined, undefined, pins, null, false, implied);
+      if (reason && !projectStart(model, old, project, undefined, undefined, pins, null, false, implied.fill(0), true)) reason = null;
       // (from the cold guess it is a solve of its own, no continuation in it, which a large bias defeats (a
       // plate at −1 V on a slab, its depletion to set); steady's policy takes it, and advance continues from
       // its state)
