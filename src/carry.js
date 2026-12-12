@@ -78,8 +78,8 @@
 //      fixed charge comes with the length, and what it holds must too, or the difference is a net charge nobody put there. The old state's amounts are put in the
 //      new device first (restock), and rules 2 and 3 keep those. Each total nothing changes (a combination over stretches: an ion sealed in, a pair that reacts, sites and
 //      what sits on them) that is still what c0 makes it in the state changes by what c0 makes of the new device beside what it made of the old
-//      (writtenTotals): a cold start's, wherever the ions went and however often a length went out and back. (Still c0's: to a part in a hundred, and the difference
-//      kept, so little hangs on it.) What c0 makes is its integral, not its sample on some nodes (madeOf): a grid is no process, so onto new nodes alone every total is
+//      (writtenTotals): a cold start's, wherever the ions went and however often a length went out and back. (Still c0's: to a part in a hundred, asked once, and the difference
+//      kept with the state, recipeOf, through every carry, solve and frame after.) What c0 makes is its integral, not its sample on some nodes (madeOf): a grid is no process, so onto new nodes alone every total is
 //      kept, a salt's and a neutral species' alike. But a fixed charge's profile is read afresh there, and the ions c0 set beside it follow it by that much
 //      charge (resampled). What can't move isn't moved. The
 //      rest is the stretched profile, every concentration as it was, and no more than the totals and charges need: one multiplier for each total,
@@ -589,12 +589,13 @@ function carryRun(model, old, state, shaped = old) {
 
   // (rule 3a: in strictly neutral water the currents set φ, and at a driven end V̂)
   const stepped = !switchOnly && strict(model);
-  let out = { u, uLo }, laws = [], whole = null, at = null, had = null;
+  let out = { u, uLo }, laws = [], whole = null, at = null, had = null, recipe = state.recipe;
   if (switchOnly) {
     // rule 5: nothing moves
   } else {
     at = { old: shaped, state, drive: oldDrive, from };
     const same = sameNodes(model, shaped), before = { old, state, drive: oldDrive, from }, regrid = !same && sT === 1 && shaped === old && sameButGrid(shaped.definition, model.definition), backed = backgrounds(before);
+    recipe = recipeOf(before);
     let written = null;
     if (regrid) {
       // a regrid alone (rule 2a): the new device is the old one on other nodes
@@ -614,13 +615,13 @@ function carryRun(model, old, state, shaped = old) {
         const on = oldAmountsOf(mid, shaped, state, oldDrive, from, means);
         on.backed = backed;
         restock(mid, shaped, from, on, resampled(mid, means, at), false);
-        written = writtenTotals(model, to, before);
+        written = writtenTotals(model, to, recipe);
         at = { old: mid, state: settle(mid, at, means, m.u, m.uLo, midDrive, false, on), drive: midDrive, from: means };
         const again = sT === 1 ? at.state : inUnitsOf(mid, at.state, sT);
         mapOnto(model, to, mid, means, again, (j) => (sT !== 1 && mid.terminals[j].drive !== 'I' ? midDrive[j] * sT : midDrive[j]), u, uLo);
       }
       // the edit, from node to node (rule 2)
-      written ??= writtenTotals(model, to, before);
+      written ??= writtenTotals(model, to, recipe);
       had = oldAmountsOf(model, at.old, at.state, at.drive, at.from, to);
       if (shaped !== old || model.spec.regions.some((reg, r) => reg.length !== old.spec.regions[r].length)) restock(model, at.old, at.from, had, written, true);
       whole = ledgerOf(model, at.old, had, to, true);
@@ -719,7 +720,7 @@ function carryRun(model, old, state, shaped = old) {
   }
   const next = {
     modelKey: model.key, u: out.u, uLo: out.uLo, targets, driveSample: drive, controls: model.controlsOf(drive),
-    status: steady ? 'steady' : 'carried', ...(state.time !== undefined && { time: state.time }),
+    ...(recipe && { recipe }), status: steady ? 'steady' : 'carried', ...(state.time !== undefined && { time: state.time }),
     ...(steady && state.certified && { certified: state.certified }), ...(terminals && { terminals }),
     // (rule 4: Gauss's stable form, where the state's steps were in it)
     ...(!steady && state.history?.gaussFirst === true && { history: { gaussFirst: true } }),
@@ -952,13 +953,24 @@ function totalsOf({ old, state, drive }) {
   const { amounts } = stateFacts(old.layout, old.facts, evaluate(old, state.u, state.uLo, drive, sample(old).ws));
   return (w) => { let sum = 0, gross = 0; for (const [q, x] of w) { sum += x * amounts[q]; gross += Math.abs(x * amounts[q]); } return { sum, gross }; };
 }
-// What each total that nothing changes is to be in the new device, by name, where it is still c0's: what it is, and what c0 makes there more than it made here.
-// (Still c0's: to a part in a hundred of what c0 makes, or of its sample on these nodes. The difference is kept, so one that isn't quite loses nothing by it. c0 itself
-// both times, into another cross-section on the same nodes too: samples there, and the integral on the way back over others, leave a difference behind.)
-function writtenTotals(model, to, at) {
-  const { old, from } = at, sums = totalsOf(at), was = new Map(), totals = new Map(), alike = deepSame(old.spec.geometry, model.spec.geometry);
-  for (const { w, key, moves, cold, made } of keptOf(old).conserved.map((v) => writtenLaw(old, from, v))) { const { sum, gross } = sums(w); if (moves && Math.min(Math.abs(sum - made), Math.abs(sum - cold)) <= 1e-2 * gross) was.set(key, [sum, made]); }
-  for (const { key, made } of keptOf(model).conserved.map((w) => writtenLaw(model, to, w))) if (was.has(key) && made > 0) { const [sum, then] = was.get(key), total = alike ? made + (sum - then) : made * (sum / then); if (total > 1e-2 * made) totals.set(key, total); }
+// How each total stands to what c0 makes (state.recipe, by name): how much more it is, over the shape's section, or null: a history. Asked once, of a state that has
+// none, whether it is c0's still: to a part in a hundred of what c0 makes, or of its sample on these nodes, a cold start's own. Kept from then on, through carries, solves and
+// frames, as long as the total is what it says; and asked again of none, since on other nodes or in another section the same amounts look like neither.
+function recipeOf({ old, state, drive, from }) {
+  const sums = totalsOf({ old, state, drive }), out = {}, s = girth(old);
+  for (const { w, key, moves, cold, made } of keptOf(old).conserved.map((v) => writtenLaw(old, from, v))) if (moves) {
+    const { sum, gross } = sums(w), o = state.recipe?.[key];
+    if (o === undefined) out[key] = Number.isFinite(made) && Math.min(Math.abs(sum - made), Math.abs(sum - cold)) <= 1e-2 * gross ? (sum - made) / s : null;
+    else out[key] = o !== null && Math.abs(sum - (made + o * s)) <= 1e-6 * gross ? o : null;
+  }
+  return out;
+}
+// (a section the shape alone gives, whatever the lengths: a length brings none of the difference)
+const girth = ({ spec: { geometry } }) => { if (!geometry || geometry.type === 'planar') return 1; const A = crossSection(geometry), x = geometry.x; return x ? A.integral(x[0], x.at(-1)) / (x.at(-1) - x[0]) : A.at(0); };
+// What each such total is to be in the new device, by name: what c0 makes there, and as much more. (One that would leave next to nothing is a history from here on)
+function writtenTotals(model, to, recipe) {
+  const totals = new Map(), s = girth(model);
+  for (const { key, made } of keptOf(model).conserved.map((w) => writtenLaw(model, to, w))) if (Number.isFinite(recipe[key]) && made > 0) { const total = made + recipe[key] * s; if (total > 1e-2 * made) totals.set(key, total); else recipe[key] = null; }
   return totals;
 }
 // The same on other nodes alone: what it is, but for what a fixed charge's sample there asks (madeOf)

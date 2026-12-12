@@ -73,6 +73,13 @@ export const families = {
     if (n > 1 && r() < 0.3) s.blocked = [pick(r, s.species).name];
     return level(s);
   },
+  // a salt or a neutral species dropped in as a narrow pulse, on few cells, which see more or less of it than there is
+  pulse(r) {
+    const z = pick(r, [0, 1, 1, 2]), s = base(r, { species: z ? [{ name: 'M+', z }, { name: 'X-', z: -z }] : [{ name: 'A', z: 0 }], regions: pick(r, [1, 1, 2]), eps: 78, L: [2e-7, 2e-6] }), c = round(log(r, 0.5, 20));
+    for (const q of s.regions) for (const { name } of s.species) q.c0[name] = c;
+    s.grade = 0; s.pulse = { at: between(r, 0.1, 0.9), wide: between(r, 0.02, 0.2), high: log(r, 2, 100) }; s.cells = Math.round(log(r, 8, 80));
+    return s;
+  },
   // neutral or charged pairs in equilibrium, and association, between walls; a site that can't move
   pool(r) {
     const kind = pick(r, ['isomers', 'isomers', 'sites', 'sites', 'pair', 'alone']), n = pick(r, [1, 1, 2, 2, 3]), still = kind === 'sites';
@@ -152,7 +159,7 @@ export const families = {
 // the definition, as o says it: reversed lists, links for a bath, the fixed charge an ion, the still ions slow, the reaction's shift held
 export function define(s, o = {}) {
   const turn = (xs) => (o.lists ? [...xs].reverse() : xs), total = length(s), names = s.species.map((q) => q.name);
-  const graded = (v, sign = 1) => (s.grade ? { x: [0, 0.35 * s.x0, 0.55 * s.x0, 10 * s.x0], values: [1 - s.grade, 1 - s.grade, 1 + s.grade, 1 + s.grade].map((g) => sign * g * v) } : sign * v);
+  const p = s.pulse, graded = (v, sign = 1) => (p ? { x: [0, (p.at - p.wide / 2) * s.x0, p.at * s.x0, (p.at + p.wide / 2) * s.x0, 10 * s.x0].map((x) => Math.max(x, 0)), values: [1, 1, p.high, 1, 1].map((g) => sign * g * v) } : s.grade ? { x: [0, 0.35 * s.x0, 0.55 * s.x0, 10 * s.x0], values: [1 - s.grade, 1 - s.grade, 1 + s.grade, 1 + s.grade].map((g) => sign * g * v) } : sign * v);
   const signs = [...new Set(s.regions.map((q) => Math.sign(q.fixed)).filter(Boolean))], ions = o.fixed ? signs.map((z) => ({ name: z > 0 ? 'P~' : 'N~', z })) : [];
   const species = turn([...s.species, ...ions, ...(s.ends.left.metal ? [{ name: 'e-', z: -1 }] : [])]);
   const materials = Object.fromEntries(turn(Object.entries(s.mats)).map(([m, { eps, sp }]) => [m, { epsr: eps, species: Object.fromEntries(turn([...Object.entries(sp).map(([n, v]) => [n, { ...v, D: v.D === 0 && o.slow ? 1e-40 : v.D, mu0: v.mu0 + (o.held ? 0 : shiftOf(s, n)) + (o.gauge ? R * (s.T ?? T) * Math.log(3) : 0), cRef: v.cRef * (o.gauge ? 3 : 1) }]), ...ions.map(({ name }) => [name, { D: 0, mu0: 0, cRef: 1000 }])])) }]));
@@ -181,7 +188,7 @@ export function define(s, o = {}) {
     const face = ({ metal: k0, C, zero }) => ({ ...(C ? { capacitance: { C, zeroCharge: zero }, diffuse: { epsr: 78 } } : { phi: 'uncharged' }), reactions: [{ equation: 'Ox + e- = Red', k0: k0 * (o.gauge ? 3 : 1), alpha: 0.5 }] }); // (its rate goes as k₀/cRef)
     interfaces['Pt1|one'] = face(s.ends.left); interfaces['one|Pt2'] = face(s.ends.right);
   }
-  const def = { T: s.T ?? T, ...(s.r0 && { geometry: { type: 'cylindrical', r0: s.r0 } }), species, materials, regions, interfaces, contacts, ...(s.reactions.length && !o.none && { bulkReactions: turn(s.reactions).map((q) => ({ equation: `${[...q.left, ...(o.held ? ['W'] : [])].join(' + ')} = ${q.right.join(' + ') || '0'}`, ...(o.held && { fixed: { W: -q.shift } }), kf: Object.fromEntries(Object.keys(s.mats).map((m) => [m, q.kf * (o.still ? 1e-30 : 1)])) })) }), ...(!s.fine && { grid: { hmin: Math.min(s.x0 / 400, debye(s) / 3), hmax: s.x0 / 25 } }) };
+  const def = { T: s.T ?? T, ...(s.r0 && { geometry: { type: 'cylindrical', r0: s.r0 } }), species, materials, regions, interfaces, contacts, ...(s.reactions.length && !o.none && { bulkReactions: turn(s.reactions).map((q) => ({ equation: `${[...q.left, ...(o.held ? ['W'] : [])].join(' + ')} = ${q.right.join(' + ') || '0'}`, ...(o.held && { fixed: { W: -q.shift } }), kf: Object.fromEntries(Object.keys(s.mats).map((m) => [m, q.kf * (o.still ? 1e-30 : 1)])) })) }), ...(s.cells ? { grid: { hmin: s.x0 / (s.cells - 0.5), hmax: s.x0 / (s.cells - 0.5), ratio: 1 } } : !s.fine && { grid: { hmin: Math.min(s.x0 / 400, debye(s) / 3), hmax: s.x0 / 25 } }) };
   // (a band's carrier is one by its band, whatever its name)
   if (s.ends.left.ohmic) for (const m of Object.values(materials)) { m.species['e-'].band = 'conduction'; m.species['h+'].band = 'valence'; }
   return o.names ? JSON.parse(JSON.stringify(def).replace(/"[^"]*"/g, (q) => q.replace('e-', 'electron').replace('h+', 'hole'))) : def;
@@ -320,7 +327,7 @@ export function runCase(compile, family, k, show = false) {
     out.relations[name] = v;
   };
   // (onto cells of another count, as the grid allows: less of a front that is still steep)
-  const sameCells = whole.x.length === device(s).dev.x.length, coarse = ['mid', 'stepping', 'opening'].includes(plan.how) ? 0.2 : 0.05;
+  const sameCells = whole.x.length === device(s).dev.x.length, coarse = s.cells ? 0.5 : ['mid', 'stepping', 'opening'].includes(plan.how) ? 0.2 : 0.05;
   // the same device and edit, spelled o
   const spelled = (name, o, opts = {}) => { let d; judge(name, () => { const from = start(o); d = onto(s, next, o); return { b: carried(d, from), was: gap(state, from, opts).gap, ...(!sameCells && (o.slow || o.fixed) && { close: coarse }) }; }, { ...opts, after: [whole, () => d] }); };
   spelled('lists', { lists: true });
@@ -347,7 +354,7 @@ export function runCase(compile, family, k, show = false) {
     }, { mayMiss: true });
     // at rest and flat, and edited so that it need not stir
     const flat = (q) => Object.values(q.c).every((v) => { const most = Math.max(...v.filter(Number.isFinite)); return v.every((w) => !Number.isFinite(w) || Math.abs(w / most - 1) < 1e-7); });
-    const quiet = (!s.reactions.length || ['rest', 'open', 'biased'].includes(plan.how)) && edit.names.every((n) => ['length', 'all', 'D', 'kf', 'eps', 'boundary'].includes(n)) && flat(state) && !s.grade && Object.values(state.terminals).every((t) => Math.abs(t.V) < 1e-7);
+    const quiet = (!s.reactions.length || ['rest', 'open', 'biased'].includes(plan.how)) && edit.names.every((n) => ['length', 'all', 'D', 'kf', 'eps', 'boundary'].includes(n)) && flat(state) && !s.grade && !s.pulse && Object.values(state.terminals).every((t) => Math.abs(t.V) < 1e-7);
     if (quiet && poolsOf(s).every((p) => { const d = define(next), was = total(state, p) / length(s), will = coldTotal(d, now.c, p) / (length(next) * (s.ends.left.metal ? 1 : 1)); return Math.abs(was / will - 1) < 1e-6; })) {
       const level = { c: { x: now.c.x, c: Object.fromEntries(Object.entries(state.c).map(([n, v]) => { const at = v.find(Number.isFinite); return [n, now.c.c[n].map((w) => (Number.isFinite(w) ? at : NaN))]; })), terminals: state.terminals, ok: true }, said: false };
       judge('still', () => ({ b: level }));
@@ -362,7 +369,7 @@ export function runCase(compile, family, k, show = false) {
     const flat = (v) => ({ c: { x: [0], c: { total: [v] }, terminals: {}, ok: true } }); return { a: flat(1 + worst), b: flat(1) };
   });
   // the state put on other cells and solved there first: a grid's own sample of c0 is no history
-  if (now.c.ok && closed && poolsOf(s).length && plan.how === 'rest' && edit.names.some((n) => ['length', 'all', 'boundary'].includes(n))) judge('cold: after a regrid', () => {
+  if (now.c.ok && closed && !s.pulse && poolsOf(s).length && plan.how === 'rest' && edit.names.some((n) => ['length', 'all', 'boundary'].includes(n))) judge('cold: after a regrid', () => {
     const L = length(s), dev = device(s).dev, other = dev.regrid({ hmin: Math.min(L / 700, debye(s) / 4), hmax: L / 33 }), there = other.carry(state); if (!there.ok) throw new Skip('regrid');
     const at = other.solve({ from: there }), d = at.ok && other.edit(patchOf(define(s), define(next))), c = at.ok && d.carry(at); if (!c?.ok) throw new Skip('regrid');
     const worst = Math.max(...poolsOf(s).map((p) => Math.abs(total(c, p, next.r0) / coldTotal(define(next), c, p) - 1)));
@@ -403,7 +410,7 @@ export function runCase(compile, family, k, show = false) {
   if (s.reactions.length && !s.ends.left.ohmic && !edit.names.includes('kf') && !edit.names.includes('K')) limit('limits: no reaction', { still: true }, { none: true });
   spelled('spelling: gauge', { gauge: true });
   if (s.ends.left.ohmic) spelled('spelling: names', { names: true }, { as: { 'e-': 'electron', 'h+': 'hole' } });
-  if (!s.grade && !next.r0) judge('mirrored', () => {
+  if (!s.grade && !s.pulse && !next.r0) judge('mirrored', () => {
     const turn = (q) => ({ ...copy(q), regions: [...copy(q).regions].reverse(), ends: { left: copy(q).ends.right, right: copy(q).ends.left } }), d = compile(define(turn(s))), n = d.edit(patchOf(define(turn(s)), define(turn(next))));
     // (driven from the right still: at rest, or from the start, where neither end is told apart)
     if (!['rest', 'mid'].includes(plan.how)) throw new Skip('driven');

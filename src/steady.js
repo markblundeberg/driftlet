@@ -1281,7 +1281,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       const finishRatio = previousSize > 0 ? finishSize / previousSize : NaN;
       const finish = { ratio: Number.isFinite(finishRatio) ? finishRatio : null, rows: border?.islands ? 'islands' : 'plain' };
       const unbounded = atFloor ? floorWords(atFloor, finishSize <= stopTol, stopTol) : finishUnbounded(L, ws, replaced, finishSize, finish, diagnostics.matrix === 'regular', opts.stepTol);
-      const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: model.controlsOf(Vhat) };
+      const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), ...(start.recipe && { recipe: start.recipe }), controls: model.controlsOf(Vhat) };
       // (ws is the evaluation at (u, uLo, V̂): its warnings and readouts read it again)
       rememberEvaluation(model, u, uLo, Vhat, ws);
       const result = { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: finishSize, finish, ...(border?.cuts.length && { cuts: border.cuts }), ...(atFloor && { floor: atFloor }),
@@ -1851,7 +1851,7 @@ function chargeHomotopy(model, state, controls, options) {
 function neutralStart(model, V, controls, options, state, probeIslands) {
   const start = (extra) => {
     try {
-      return { ...coldStart(model, V, { neutral: true, ...extra }), ...(state && { targets: state.targets, time: state.time }) };
+      return { ...coldStart(model, V, { neutral: true, ...extra }), ...(state && { targets: state.targets, time: state.time, recipe: state.recipe }) };
     } catch (error) {
       if (error.name !== 'StartError') throw error;
       return null;
@@ -1907,7 +1907,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   // cold, holding what the state held where there is one (its laws' targets: a closed salt's
   // inventory must not fall back to its c0 because a warm start failed)
   // (a start the slice can't make is a reason, not a throw)
-  const cold = (V, voltages) => ({ ...coldStart(model, V, { voltages }), ...(state && { targets: state.targets, time: state.time }) });
+  const cold = (V, voltages) => ({ ...coldStart(model, V, { voltages }), ...(state && { targets: state.targets, time: state.time, recipe: state.recipe }) });
   // (a cold answer that is frozen, a reaction far from equilibrium that nothing balances at a rate the solve
   // can't resolve (frozenReactions), isn't the rest: once more from the start with each face plane balanced
   // (start.js balancePlanes), kept where it converges to a state that isn't. A floating Pt in Fe³⁺/Fe²⁺ with
@@ -1918,7 +1918,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     const r = attemptCold(V, c, o);
     if (!r.ok || !frozenReactions(model, r.state)) return r;
     let again;
-    try { again = { ...coldStart(model, V, { planes: true }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; return r; }
+    try { again = { ...coldStart(model, V, { planes: true }), ...(state && { targets: state.targets, time: state.time, recipe: state.recipe }) }; } catch (error) { if (error.name !== 'StartError') throw error; return r; }
     const r2 = runNewton(model, again, c, o, { probeIslands });
     return r2.ok && !frozenReactions(model, r2.state) ? { ...r2, diagnostics: { ...r2.diagnostics, balancedPlanes: true } } : r;
   };
@@ -1939,7 +1939,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     const mix = () => {
       if (mixedRun) return mixedRun;
       let again, r2;
-      try { again = { ...coldStart(model, V, { mixed: true }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
+      try { again = { ...coldStart(model, V, { mixed: true }), ...(state && { targets: state.targets, time: state.time, recipe: state.recipe }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
       if (again) {
         r2 = runNewton(model, again, c, o, { probeIslands });
         if (r2.ok) r2 = { ...r2, diagnostics: { ...r2.diagnostics, mixedStart: true } };
@@ -1958,7 +1958,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     // its open circuit, retried from its source's voltage)
     if (!r.ok && start.floated) {
       let plain;
-      try { plain = { ...coldStart(model, V, { floating: false }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
+      try { plain = { ...coldStart(model, V, { floating: false }), ...(state && { targets: state.targets, time: state.time, recipe: state.recipe }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
       const r2 = plain && runNewton(model, plain, c, o, { probeIslands });
       if (r2?.ok) return { ...r2, diagnostics: { ...r2.diagnostics, floatingStart: false } };
     }
@@ -1976,7 +1976,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     // (c0), once more from the seeds; else name them)
     if (!r.ok && start.seedable?.length && !r.diagnostics?.identities) {
       let again;
-      try { again = { ...coldStart(model, V, { reactionSeeds: true }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
+      try { again = { ...coldStart(model, V, { reactionSeeds: true }), ...(state && { targets: state.targets, time: state.time, recipe: state.recipe }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
       if (again) {
         const r2 = runNewton(model, again, c, o, { probeIslands });
         if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, reactionSeeds: true } };
@@ -1986,7 +1986,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     // start.js 3a′, where that is another start)
     if (!r.ok && !r.diagnostics?.identities) {
       let again;
-      try { again = { ...coldStart(model, V, { across: true }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
+      try { again = { ...coldStart(model, V, { across: true }), ...(state && { targets: state.targets, time: state.time, recipe: state.recipe }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
       if (again?.u.some((v, q) => v !== start.u[q])) {
         const r2 = runNewton(model, again, c, o, { probeIslands });
         if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, acrossStart: true } };

@@ -551,7 +551,7 @@ function branchRun(model, state, options = {}) {
   function certify(u, uLo, p, bound) {
     diagnostics.certifications++;
     const c = controlsAt(p), o = { rtol: opts.rtol, atolRT: opts.atolRT, lawTol: opts.lawTol, stepTol: opts.stepTol };
-    let r = newton(model, { u, uLo, targets, time: state.time }, c, o);
+    let r = newton(model, { u, uLo, targets, time: state.time, recipe: state.recipe }, c, o);
     if (r.ok && bound === undefined) r = bounded(model, r, c, o);
     if (!r.ok) return { reason: r.reason };
     return { state: r.state.errorBound || bound === undefined ? r.state : { ...r.state, errorBound: bound }, iterations: r.diagnostics.iterations };
@@ -771,7 +771,7 @@ function branchRun(model, state, options = {}) {
       if (again.reason || again.iterations > 0) return { reason: `the corrector's certificate: a second pass at the point ${again.reason ? `failed: ${again.reason}` : `moved it (${again.iterations} iterations)`}` };
       c.identities = again.identities;
     }
-    const st = { modelKey: model.key, u: c.u, uLo: c.uLo, targets: Float64Array.from(targets), status: 'steady', certified: 'arclength', errorBound: BOUND * opts.stepTol, driveSample: Float64Array.from(state.driveSample).fill(c.p, t, t + 1), controls: controlsAt(c.p) };
+    const st = { modelKey: model.key, u: c.u, uLo: c.uLo, targets: Float64Array.from(targets), ...(state.recipe && { recipe: state.recipe }), status: 'steady', certified: 'arclength', errorBound: BOUND * opts.stepTol, driveSample: Float64Array.from(state.driveSample).fill(c.p, t, t + 1), controls: controlsAt(c.p) };
     const P = makePoint({ state: st }, base.tau, base.tauP);
     if (P.reason) return P;
     const verdict = arclengthCertificate({ identities: c.identities, fixedReason, tauP: P.tauP, tauRef: tauScale, foldTau: opts.foldTau, foldAhead: (base.foldAhead !== undefined && base.foldAhead < 8 * sigma) || sinceFold < 8, sample: !fixed });

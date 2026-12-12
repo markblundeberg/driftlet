@@ -109,6 +109,90 @@
    "said": 0,
    "refused": 0
   },
+  "pulse · lists": {
+   "of": 40,
+   "ok": 40,
+   "said": 0,
+   "refused": 0
+  },
+  "pulse · halves": {
+   "of": 40,
+   "ok": 40,
+   "said": 0,
+   "refused": 0
+  },
+  "pulse · back": {
+   "of": 40,
+   "ok": 39,
+   "said": 0,
+   "refused": 0
+  },
+  "pulse · back: biased between": {
+   "of": 28,
+   "ok": 28,
+   "said": 0,
+   "refused": 0
+  },
+  "pulse · cold": {
+   "of": 73,
+   "ok": 73,
+   "said": 0,
+   "refused": 0
+  },
+  "pulse · regrid": {
+   "of": 40,
+   "ok": 40,
+   "said": 0,
+   "refused": 0
+  },
+  "pulse · back: over another grid": {
+   "of": 40,
+   "ok": 40,
+   "said": 0,
+   "refused": 0
+  },
+  "pulse · ppm": {
+   "of": 39,
+   "ok": 39,
+   "said": 0,
+   "refused": 0
+  },
+  "pulse · commute: one, then the other": {
+   "of": 37,
+   "ok": 37,
+   "said": 0,
+   "refused": 0
+  },
+  "pulse · commute: the other, then the one": {
+   "of": 37,
+   "ok": 37,
+   "said": 0,
+   "refused": 0
+  },
+  "pulse · quench": {
+   "of": 22,
+   "ok": 22,
+   "said": 0,
+   "refused": 0
+  },
+  "pulse · quench: the next frame": {
+   "of": 40,
+   "ok": 40,
+   "said": 0,
+   "refused": 0
+  },
+  "pulse · limits: a nanokelvin": {
+   "of": 40,
+   "ok": 40,
+   "said": 0,
+   "refused": 0
+  },
+  "pulse · spelling: gauge": {
+   "of": 40,
+   "ok": 40,
+   "said": 0,
+   "refused": 0
+  },
   "pool · lists": {
    "of": 40,
    "ok": 40,
@@ -751,6 +835,7 @@
   "pool 34 · cold: S + AS": 0.0000126,
   "pool 35 · back": 0.00862,
   "pool 35 · cold: S + AS": 0.0000905,
+  "pulse 33 · back": 0.525,
   "salt 2 · back": 0.000662,
   "salt 27 · back": 0.107,
   "salt 7 · back": 0.0133,

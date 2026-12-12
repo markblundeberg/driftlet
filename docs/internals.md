@@ -1852,7 +1852,8 @@ the steps, and the first instant read 10⁷ A/m².
 A length (rule 2d) isn't something the ions go through. The definition writes densities, so a longer region brings its fixed charge, and
 its ions have to come with it: kept as they were, 20 nm more of a perovskite held a net charge of 0.05 C/m², which the contacts' carriers hid, and J_sc fell from
 221 to 42 A/m² with every book balanced. `restock` puts the old state's amounts in the new lengths, and the edit then goes node to node as any other. One question is asked, once,
-of the state on its own nodes: is each total nothing changes still what c0 made it (`writtenTotals`)? Those change by what c0 makes of the new device beside what it made of the old,
+of the state on its own nodes: is each total nothing changes still what c0 made it? The answer is kept with the state (`state.recipe`, each total's difference from c0's, or null for a
+history) through every carry, solve and frame after, since in another section or on other nodes the same amounts would look like neither. Those totals (`writtenTotals`) change by what c0 makes of the new device beside what it made of the old,
 so a cell holds what its own cold start would, whatever the path. What c0 makes is its integral (`madeOf`), not its sample on some nodes: ten cells can miss a narrow pulse of salt
 that two hundred see, and a film that has long since mixed doesn't care. So onto other nodes alone every total stays, with one exception. A graded fixed charge is read
 afresh on the new nodes, its sample is another charge by parts in a million, and the ions set beside it have to follow by that much, or a film with no carriers to hide it stands at

@@ -3179,6 +3179,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     state: {
       modelKey: model.key, u: old.u, uLo: old.uLo, time, controls, driveSample: old.V, targets,
       ...(carried.includes(1) && { gaussAllowance: Float64Array.from(allowance) }),
+      ...(state?.recipe && { recipe: state.recipe }), // (a carry's, for the next: carry.js recipeOf)
       atBreakpoint, status: accepted || jumpedOnly ? 'stepped' : state?.status ?? 'initial',
       ...(accepted ? { terminals, lastStep } : jumpedOnly ? jumpReading && { terminals } : state?.terminals && {
         terminals: Object.fromEntries(Object.entries(state.terminals).map(([name, value]) => [name, { ...value }])),

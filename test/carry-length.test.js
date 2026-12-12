@@ -278,3 +278,12 @@ test('a pore\'s middle widened, its grid refined, and both undone: a mixed salt 
     for (const sp of ['K+', 'Cl-']) s.c[sp].forEach((v, k) => same(v, 3, 1e-9, `${n} cells: ${sp} at node ${k}`));
   }
 });
+
+test('a mixed pulse on 13 cells, which see less of it than there is: a pore\'s middle and length edited to and fro, solved or stepped between, forty times, and the salt is what it was', () => {
+  const L = 1e-6, pulse = { x: [0, 0.32 * L, 0.5 * L, 0.68 * L, L], values: [1, 1, 11, 1, 1] }, neck = (f) => ({ area: { x: [0, 0.4, 0.5, 0.6, 1].map((x) => x * L), values: [1, 1, f, 1, 1].map((v) => v * 1e-12) } });
+  let d = compile({ T: 300, species: [{ name: 'K+', z: 1 }, { name: 'Cl-', z: -1 }], materials: { w: { epsr: 78, species: { 'K+': ion(1e-9), 'Cl-': ion(1e-9) } } }, regions: [{ name: 'a', material: 'w', length: L, c0: { 'K+': pulse, 'Cl-': pulse } }], contacts: { left: plate(0), right: plate(0) }, geometry: neck(1), grid: { hmin: L / 13, hmax: L / 13, ratio: 1, minCells: 13 } });
+  let s = ok(d.solve()); const was = node(s, 'K+'), edits = [{ geometry: neck(4) }, { 'regions/a/length': 1.3 * L }, { geometry: neck(1) }, { 'regions/a/length': L }];
+  assert.ok(was < 2.78 && was > 2.74, `${was} for 2.8`);
+  for (let k = 0; k < 40; k++) { d = d.edit(edits[k % 4]); const c = ok(d.carry(s), `edit ${k}`); s = ok(k % 3 ? d.solve({ from: c }) : d.advance({ from: c, by: 1e-5, ...fast }), `edit ${k}`); }
+  for (const sp of ['K+', 'Cl-']) s.c[sp].forEach((v, k) => same(v, was, 1e-9, `${sp} at node ${k}`));
+});
