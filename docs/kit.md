@@ -978,7 +978,9 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   `{ 'regions/n/length': 2e-6 }`): the edited device, the last good state carried to it and solved
   at the drive. Between transient frames (the last result an `advance()` frame's, not steady) with no
   `set()` alongside, the carried state itself, its clock kept, so the next frame continues the
-  transient on the edited device (a battery mid-discharge keeps its lithium).
+  transient on the edited device (a battery mid-discharge keeps its lithium). If that state can't be
+  carried, the last frame and its device stay, with `info.failed` and the reason: a cold solve there would
+  restart the clock and drop what the current has brought in.
 - **`define(def)`** is a new definition, compiled and solved cold at its own drive.
 - **`advance(opts)`** is one frame of a transient from the last result, with the live device's
   `budgetMs` and `promise` unless `opts` gives its own. Where the budget stopped it the result has

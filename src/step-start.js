@@ -195,7 +195,10 @@ export function chargelessTerminal(model, t) {
 // equation here sets, at how far the cluster's other rows leave it: their rounding, the amounts' kept to
 // 128ε (check, below) of every store's in the cluster. 1 M of salt in 1 µm boxes rounds at 1e-19 mol/m² and a
 // plane's own floor beside it is 3e-20, so it isn't judged by that (advance.js, the allowance).
-export function projectStart(model, x, newton, before, changes, pins = null, levels = null, differenced = false, implied = null) {
+// gain (a carry's: { charges: Map terminal → mol/m², amounts: Float64Array over the stores }): how much more a driven
+// terminal's charge and each store's amount are to come out than the sample's, which the new device's laws make of
+// unknowns that aren't on its rows yet.
+export function projectStart(model, x, newton, before, changes, pins = null, levels = null, differenced = false, implied = null, gain = null) {
   const L = model.layout, D = model.facts, acc = new Float64Array(2);
   if (before) {
     x.u.set(before.u);
@@ -346,6 +349,9 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     let capacitance = 0;
     const sw = (before ?? x).ws;
     for (const st of L.stores) if (st.terminal === t) for (let k = 0; k < st.inputs.length; k++) capacitance += Math.abs(st.charge * sw.slopes[st.offset + k]);
+    // (and, where a carry asks for a charge, a pinned plate's, read from the field in its first cell: ε/h of that cell, against
+    // which a charge near zero on a wall cell of 1e-15 m is rounding)
+    if (gain) for (const rb of L.readbacks) if (rb.kind === 'charge' && rb.terminal === t) capacitance += sw.rowJr[rb.index - L.n];
     Trows.push({ ts, t, stencils, held, gauge: held.map((st) => rows.get(st.row)), target: x.ws.S[ts], capacitance });
     for (const j of stencils) {
       const f = L.stencils.M[j].form;
@@ -517,7 +523,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         if (before) {
           let d = plate[t];
           held.forEach((st, k) => { d += gauge[k] * increment[st.index]; });
-          F[ts] = d;
+          F[ts] = d - (gain?.charges.get(t) ?? 0);
         } else F[ts] = ws.S[ts] - target;
         scale[ts] = Math.abs(target) + Math.abs(ws.S[ts]) + capacitance;
         sensitivity[ts] = Math.abs(ws.S[ts]);
@@ -528,7 +534,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         scale[row] = Math.abs(target) + capacity;
         for (let k = 0; k < stores.length; k++) {
           const amount = ws.amount[stores[k].index];
-          F[row] += before ? increment[stores[k].index] : amount - targets[k];
+          F[row] += before ? increment[stores[k].index] - (gain ? gain.amounts[stores[k].index] : 0) : amount - targets[k];
           scale[row] += Math.abs(amount);
           sensitivity[row] += Math.abs(amount);
         }

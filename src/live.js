@@ -14,7 +14,9 @@
 //   good state carried to it and solved at the drive; failing that, a cold solve of the edited device;
 //   failing that, the device as it was and its last good result. Where the last good result is a
 //   transient frame's (an advance's, its state not steady) and no set() comes with the edit, the
-//   carried result itself (start 'carried', its clock kept, no solve): the next frame continues it.
+//   carried result itself (start 'carried', its clock kept, no solve): the next frame continues it. A
+//   frame that can't be carried (with a set() or without) stays, and the device with it (info.failed, the carry's
+//   reason): never a cold solve in the middle of a transient.
 // - define(def): a new definition: compiled, and solved cold at its own drive (the drive set() made is
 //   dropped).
 // - advance(opts): one frame of a transient, dev.advance({ from: the last result, ...opts }) with the
@@ -253,6 +255,9 @@ export function live(def, opts) {
     return { result: r, info: infoOf(r, 'cold') };
   }
 
+  // a transient's frame, or one an edit carried: its state isn't steady
+  const transient = (r) => (r.kind === 'advance' || r.kind === 'carry') && r.state?.status !== 'steady';
+
   // queued set()s and edit()s, together: edits in order, controls merged, one solve
   async function changes(batch) {
     if (!device) return { error: compileError ? `${compileError.name ?? 'Error'}: ${compileError.message}` : 'the live device has no device' };
@@ -282,15 +287,24 @@ export function live(def, opts) {
     const ctl = callControls(nextDrive), good = last, said = (error) => `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}`;
     let r = null, start = 'cold';
     try {
-      // warm: from the last good state (carried to an edited device; a state carry can't map is cold)
+      // warm: from the last good state (carried to an edited device; a steady state carry can't map is cold)
       if (good) {
         let from = good;
         if (edited) {
+          let why = null;
           try {
             const carried = await next.carry(good);
             from = carried.ok ? carried : null;
-          } catch {
+            why = carried.reason;
+          } catch (error) {
             from = null;
+            why = said(error);
+          }
+          // (in the middle of a transient a cold solve would be another run: its clock at 0, its drive and its amounts the
+          // definition's. The last frame stays, and the device it is of)
+          if (!from && transient(good)) {
+            drop(next);
+            return { errors, reason: `the edit can't be carried on from this frame (${why}), so the transient stays as it was, on the device before the edit: start the edited device afresh with define()` };
           }
         }
         // (a transient frame's state, edited and carried, is the transient's: returned as carried, the
@@ -298,7 +312,7 @@ export function live(def, opts) {
         // no steady state at its held current, and the cold fallback would send its filling back to c0's).
         // And one an edit carried before (kind 'carry', which only this
         // branch returns), so a second edit of a paused transient carries as the first did)
-        if (from && edited && from !== good && nextDrive === drive && (good.kind === 'advance' || good.kind === 'carry') && good.state?.status !== 'steady') {
+        if (from && edited && from !== good && nextDrive === drive && transient(good)) {
           r = from;
           start = 'carried';
         } else if (from) {

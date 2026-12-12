@@ -943,7 +943,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // The allowance grows at every accepted state (and the start's, and a jump's projection), and the state a
   // call returns is qualified against it before it is returned, so a state advance returns ok is one advance
   // accepts; a residual past it is a drift the steps made, named in the call that made it. A state without
-  // one (a solve's, a carry's, a cold start's) brings none. A row a projection took out of its equations, a
+  // one (a solve's, a cold start's) brings none; a carry's brings its own (carry.js allowanceOf). A row a projection took out of its equations, a
   // closed cluster's, has the residual the cluster's other rows leave it, which its own floor doesn't know
   // of: within their rounding (implied, step-start.js), what it came out with is its allowance too.
   // test/advance-carried-gauss.test.js
