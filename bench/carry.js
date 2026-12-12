@@ -227,6 +227,7 @@ export function patchOf(a, b, path = '', out = {}) {
   if (path === 'bulkReactions' || /\/c0$|\/fixedCharge$|\/species\/[^/]+$/.test(path) && !/^materials/.test(path) || a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || (Array.isArray(a) && !named(a))) { out[path] = b; return out; }
   const at = (v) => (named(v) ? Object.fromEntries(v.map((q) => [q.name, q])) : v), A = at(a), B = at(b);
   for (const k of Object.keys(B)) patchOf(A[k], B[k], path ? `${path}/${k}` : k, out);
+  for (const k of Object.keys(A)) if (!(k in B)) out[path ? `${path}/${k}` : k] = undefined;
   return out;
 }
 
@@ -366,6 +367,16 @@ export function runCase(compile, family, k, show = false) {
     const at = other.solve({ from: there }), d = at.ok && other.edit(patchOf(define(s), define(next))), c = at.ok && d.carry(at); if (!c?.ok) throw new Skip('regrid');
     const worst = Math.max(...poolsOf(s).map((p) => Math.abs(total(c, p, next.r0) / coldTotal(define(next), c, p) - 1)));
     const flat = (v) => ({ c: { x: [0], c: { total: [v] }, terminals: {}, ok: true } }); return { a: flat(1 + worst), b: flat(1), close: 1e-3 };
+  });
+  // the edit, another grid, the edit undone, and the first grid again: every total it had
+  if (now.c.ok && closed && poolsOf(s).length) judge('back: over another grid', () => {
+    const L = length(s), home = device(s), worst = Math.max(...[[L / 9, L / 9], [L / 400, L / 60]].map(([hmin, hmax]) => {
+      let dev = whole, c = now.c;
+      for (const step of [(d) => d.regrid({ hmin, hmax }), (d) => d.edit(patchOf(define(next), define(s))), () => home.dev]) { dev = step(dev); c = dev.carry(c); if (!c.ok) throw new Skip('refused between'); if (c.warnings.some((w) => w.amounts)) throw new Skip('said'); }
+      return Math.max(...poolsOf(s).map((p) => Math.abs(total(c, p) / total(state, p) - 1)));
+    }));
+    // (sites that can't move are spread over each grid's cells as they were, half a cell off at a region's end)
+    const flat = (v) => ({ c: { x: [0], c: { total: [v] }, terminals: {}, ok: true } }); return { a: flat(1 + worst), b: flat(1), close: still ? 5e-3 : 1e-6 };
   });
   // (a film its vacancies compensate exactly: a millionth more doping is many times what is left)
   if (!(s.still === 'vacancies' && edit.names.includes('doping')) && !edit.names.includes('geometry')) judge('ppm', () => { const d = onto(s, edit.to(s, 1e-6)), b = carried(d, state); return { a: { c: state, said: false }, b, close: d.x.length === state.x.length ? CLOSE.ppm : coarse }; });

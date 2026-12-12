@@ -655,12 +655,14 @@ test('a carry onto a new cross-section keeps what a state means per unit of it: 
     if (g1 === um2 || g0 === um2 && g1 === 'planar') assert.deepEqual(c.warnings.map((w) => w.code), [], `${was}: ${JSON.stringify(c.warnings)}`);
   }
   // a profile mid-transient, node by node
-  const graded = compileFacade({ ...ox(), regions: [{ name: 'ox', material: 'oxide', length: 1e-8, c0: { X: { x: [0, 1e-8], values: [2, 0.5] } } }] });
-  const a = graded.advance({ by: 1e-12 }), ca = graded.edit({ geometry: ramp }).carry(a);
-  assert.ok(ca.ok, ca.reason);
-  assert.ok(a.c.X[0] / a.c.X.at(-1) > 3, 'a profile');
-  // (its total still c0's, it is held to what c0 makes of it in the new section)
-  assert.ok(worst(ca.c.X, a.c.X) <= 2e-5, `profile: ${ca.c.X} from ${a.c.X}`);
+  for (const [cells, off] of [[8, 1e-3], [80, 2e-5]]) {
+    const graded = compileFacade({ ...ox(), regions: [{ name: 'ox', material: 'oxide', length: 1e-8, c0: { X: { x: [0, 1e-8], values: [2, 0.5] } } }], grid: { minCells: cells } });
+    const a = graded.advance({ by: 1e-12 }), ca = graded.edit({ geometry: ramp }).carry(a);
+    assert.ok(ca.ok, ca.reason);
+    assert.ok(a.c.X[0] / a.c.X.at(-1) > 3, 'a profile');
+    // (its total still c0's, it is held to c0's integral in the new section, which the nodes have as near as their spacing squared)
+    assert.ok(worst(ca.c.X, a.c.X) <= off, `profile, ${a.x.length} nodes: ${worst(ca.c.X, a.c.X)}`);
+  }
   // a held current and a series R: a total through the new section, the same density (a salt cell
   // between Na⁺ electrodes, 1 µm²): its V is the planar state's, as 1e-6 A through 1 µm² solved cold
   const salt = (geometry) => ({ T: 298.15, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],

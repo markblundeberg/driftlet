@@ -153,10 +153,10 @@ What's been measured:
 - **A fuzzer of the carry**, `npm run carry` (bench/carry.js), in CI: what an edit or a regrid leaves has no
   answer to look up, so the same device and edit are said another way and have to give the same state: lists in
   another order, a bath or its links, carriers under other names, two halves of an edit, there and back, two edits in either order,
-  a nanokelvin more; and no instant edit may move what takes time, no grid what the device holds. Of 320 random
-  devices (salts, reacting pools and binding sites, baths, membranes and axons, redox cells, semiconductors), 309 pass
-  all they are asked and 11 miss something, by 11% of one concentration at one node beside a steep front at most; 2.3.0
-  missed in 142. In a longer run (1200) the largest misses are a cross-section and a length edited together at open circuit, whose
+  a nanokelvin more; and no instant edit may move what takes time, no grid what the device holds, and the next frame has to go on. Of 320 random
+  devices (salts, reacting pools and binding sites, baths, membranes and axons, redox cells, semiconductors), 298 pass
+  all they are asked, 7 are skipped and 15 miss something, by 11% of one concentration at one node beside a steep front at most. In a longer
+  run (1200) the largest misses are a cross-section and a length edited together at open circuit, whose
   voltage depends on which comes first, or on having gone out and back, by up to 30 mV.
 - **Where it doesn't hold.** On a limit cycle the phase error grows with time (the Brusselator's
   cycle ran fast by 8e-5 of t at the default `rtol`; the state's carried error says so,

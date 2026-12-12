@@ -268,3 +268,13 @@ test('a silver cell at a held current, one electrode\'s capacitance nudged to an
     for (let k = 0; k < 12; k++) { dev = dev.edit({ [path]: 0.2 * (k % 2 ? 1 : f) }); s = ok(dev.carry(s), `×${f}, edit ${k}`); ok(dev.advance({ from: s, by: 1e-9, ...fast }), `×${f}, after edit ${k}`); }
   }
 });
+
+test('a pore\'s middle widened, its grid refined, and both undone: a mixed salt is at 3 mM again, however its c0 pulse was sampled on the way', () => {
+  const L = 1e-6, pulse = { x: [0, 0.43 * L, 0.45 * L, 0.47 * L, L], values: [1, 1, 101, 1, 1] }, cells = (n) => ({ hmin: L / n, hmax: L / n, ratio: 1, minCells: n }), neck = (f) => ({ area: { x: [0, 0.35, 0.45, 0.55, 1].map((x) => x * L), values: [1, 1, f, 1, 1].map((v) => v * 1e-12) } });
+  for (const n of [50, 100]) {
+    const dev = compile({ T: 300, species: [{ name: 'K+', z: 1 }, { name: 'Cl-', z: -1 }], materials: { w: { epsr: 78, species: { 'K+': ion(1e-9), 'Cl-': ion(1e-9) } } }, regions: [{ name: 'a', material: 'w', length: L, c0: { 'K+': pulse, 'Cl-': pulse } }], contacts: { left: plate(0), right: plate(0) }, geometry: neck(1), grid: cells(n) });
+    let d = dev, s = ok(dev.solve()); same(node(s, 'K+'), 3, 1e-9, 'mixed');
+    for (const step of [(q) => q.edit({ geometry: neck(4) }), (q) => q.regrid(cells(200)), (q) => q.edit({ geometry: neck(1) }), () => dev]) { d = step(d); s = ok(d.carry(s)); }
+    for (const sp of ['K+', 'Cl-']) s.c[sp].forEach((v, k) => same(v, 3, 1e-9, `${n} cells: ${sp} at node ${k}`));
+  }
+});

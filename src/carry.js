@@ -594,7 +594,7 @@ function carryRun(model, old, state, shaped = old) {
     // rule 5: nothing moves
   } else {
     at = { old: shaped, state, drive: oldDrive, from };
-    const same = sameNodes(model, shaped), before = { old, state, drive: oldDrive, from }, regrid = !same && sT === 1 && sameButGrid(shaped.definition, model.definition), backed = backgrounds(before);
+    const same = sameNodes(model, shaped), before = { old, state, drive: oldDrive, from }, regrid = !same && sT === 1 && shaped === old && sameButGrid(shaped.definition, model.definition), backed = backgrounds(before);
     let written = null;
     if (regrid) {
       // a regrid alone (rule 2a): the new device is the old one on other nodes
@@ -953,13 +953,12 @@ function totalsOf({ old, state, drive }) {
   return (w) => { let sum = 0, gross = 0; for (const [q, x] of w) { sum += x * amounts[q]; gross += Math.abs(x * amounts[q]); } return { sum, gross }; };
 }
 // What each total that nothing changes is to be in the new device, by name, where it is still c0's: what it is, and what c0 makes there more than it made here.
-// (Still c0's: to a part in a hundred of what c0 makes, or of its sample on these nodes. The difference is kept, so one that isn't quite loses nothing by it.
-// Into another cross-section on the same nodes, its samples: every concentration is kept there, and they are weighed alike.)
+// (Still c0's: to a part in a hundred of what c0 makes, or of its sample on these nodes. The difference is kept, so one that isn't quite loses nothing by it. c0 itself
+// both times, into another cross-section on the same nodes too: samples there, and the integral on the way back over others, leave a difference behind.)
 function writtenTotals(model, to, at) {
-  const { old, from } = at, sums = totalsOf(at), was = new Map(), totals = new Map(), alike = deepSame(old.spec.geometry, model.spec.geometry), sampled = !alike && sameNodes(old, model);
-  for (const { w, key, moves, cold, made } of keptOf(old).conserved.map((v) => writtenLaw(old, from, v))) { const { sum, gross } = sums(w); if (moves && Math.min(Math.abs(sum - made), Math.abs(sum - cold)) <= 1e-2 * gross) was.set(key, [sum, sampled ? cold : made]); }
-  for (const { key, ...law } of keptOf(model).conserved.map((w) => writtenLaw(model, to, w))) if (was.has(key) && law.made > 0) {
-    const made = sampled ? law.cold : law.made; const [sum, then] = was.get(key), total = alike ? made + (sum - then) : made * (sum / then); if (total > 1e-2 * made) totals.set(key, total); }
+  const { old, from } = at, sums = totalsOf(at), was = new Map(), totals = new Map(), alike = deepSame(old.spec.geometry, model.spec.geometry);
+  for (const { w, key, moves, cold, made } of keptOf(old).conserved.map((v) => writtenLaw(old, from, v))) { const { sum, gross } = sums(w); if (moves && Math.min(Math.abs(sum - made), Math.abs(sum - cold)) <= 1e-2 * gross) was.set(key, [sum, made]); }
+  for (const { key, made } of keptOf(model).conserved.map((w) => writtenLaw(model, to, w))) if (was.has(key) && made > 0) { const [sum, then] = was.get(key), total = alike ? made + (sum - then) : made * (sum / then); if (total > 1e-2 * made) totals.set(key, total); }
   return totals;
 }
 // The same on other nodes alone: what it is, but for what a fixed charge's sample there asks (madeOf)
