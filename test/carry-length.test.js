@@ -180,3 +180,35 @@ test('the corrosion drop of docs/templates.md, its double layer in half-molar sa
     edits.forEach((next, k) => { const c = ok(next.carry(s), `${to} s, edit ${k}`); if (k === 4) salt(c).forEach((v, q) => same(v, landed[q], 1e-9, `${to} s, the rim's ring longer: the salt of a drop landed so`)); });
   }
 });
+
+test('a blocking salt put on a cylinder, its walls of two areas: no charge on its ions, the charge on its plates a cold start\'s, and a length before or after', () => {
+  const dev = compile({ T: 298.15, species: salt.map(([name, z]) => ({ name, z })), materials: { w: { epsr: 78, species: { 'M+': ion(1e-9), 'X-': ion(1e-9) } } }, regions: [{ name: 'a', material: 'w', length: 1e-7, c0: { 'M+': 10, 'X-': 10 } }], contacts: { left: plate(0), right: plate(0.2) }, grid: { hmin: 2e-10, hmax: 4e-9 } });
+  const s = ok(dev.solve()), round = { geometry: { type: 'cylindrical', r0: 5e-8 } }, long = { 'regions/a/length': 1.5e-7 }, Q = (r) => r.terminals.right.charge;
+  const on = dev.edit(round), c = ok(on.carry(s)), a = totals(c); same(a["M+ in region 'a'"], a["X- in region 'a'"], 1e-9, 'its ions'); same(Q(ok(on.solve({ from: c }))), Q(ok(on.solve())), 1e-9, 'Q, against cold');
+  const both = dev.edit({ ...round, ...long }), first = dev.edit(long);
+  for (const from of [on.edit(long).carry(c), first.edit(round).carry(ok(first.carry(s))), both.carry(s)]) same(Q(ok(both.solve({ from: ok(both.carry(ok(from))) }))), Q(ok(both.solve())), 1e-9, 'with a length, either first or both at once');
+});
+
+test('a background graded along the device, of ions that can\'t move or a fixed charge, its film made longer onto other cells: the same ions, node for node', () => {
+  const x = [0, 4e-8, 6e-8, 1e-6], N = [20, 20, 60, 60], film = (charge) => compile({ T: 300, species: [{ name: 'M+', z: 1 }, { name: 'N-', z: -1 }], materials: { w: { epsr: 78, species: { 'M+': ion(1e-9), 'N-': ion(0) } } }, regions: [{ name: 'a', material: 'w', length: 1e-7, ...(charge && { fixedCharge: { x, values: N.map((v) => -v * FARADAY) } }), c0: { 'M+': { x, values: N }, 'N-': charge ? 1e-12 : { x, values: N } } }], contacts: { left: plate(0), right: plate(0.1) }, grid: { hmin: 2e-10, hmax: 4e-9 } });
+  const [a, b] = [false, true].map((charge) => { const dev = film(charge), next = dev.edit({ 'regions/a/length': 1.3e-7 }); assert.notEqual(next.x.length, dev.x.length); return ok(next.carry(ok(dev.solve()))); });
+  a.c['M+'].forEach((v, k) => same(v, b.c['M+'][k], 1e-9, `M⁺ at node ${k}`));
+});
+
+test('a temperature and its materials in one edit, or two, beside a bath at open circuit: every concentration stays, and a nanokelvin is nothing', () => {
+  const dev = compile({ T: 298.15, species: salt.map(([name, z]) => ({ name, z })), materials: { w: { epsr: 78, species: { 'M+': ion(1e-9), 'X-': ion(1e-9) } } }, regions: [{ name: 'a', material: 'w', length: 1e-7, c0: { 'M+': 10, 'X-': 10 } }], contacts: { left: bath({ 'M+': 10, 'X-': 10 }, { reference: 'M+', V: 0 }), right: bath({ 'M+': 10, 'X-': 10 }, { reference: 'M+', I: 0 }) }, grid: { hmin: 1e-9, hmax: 4e-9 } });
+  const s = ok(dev.solve()), hot = { T: 318.15 }, mu = { 'materials/w/species/M+/mu0': 5000 }, flat = (r, what) => { for (const n of ['M+', 'X-']) ok(r).c[n].forEach((v, k) => same(v, 10, 1e-9, `${what}: ${n} at node ${k}`)); };
+  flat(dev.edit({ ...hot, ...mu }).carry(s), 'at once'); flat(dev.edit(hot).edit(mu).carry(ok(dev.edit(hot).carry(s))), 'T first'); flat(dev.edit(mu).edit(hot).carry(ok(dev.edit(mu).carry(s))), 'μ° first'); flat(dev.edit({ T: 298.15 + 1e-9, ...mu }).carry(s), 'a nanokelvin');
+});
+
+test('a membrane\'s capacitance doubled at open circuit: its charge stays, so V halves, and its leaks bring it back; through a leak of nothing as through a wall', () => {
+  const out = { 'Na+': 440, 'K+': 20, 'Cl-': 460 }, inside = { 'Na+': 50, 'K+': 400, 'Cl-': 450 }, cell = (leak) => compile({ T: 298.15, species: [['Na+', 1], ['K+', 1], ['Cl-', -1]].map(([name, z]) => ({ name, z })), materials: { w: { epsr: 0, species: { 'Na+': ion(1e-9), 'K+': ion(1e-9), 'Cl-': ion(1e-9) } } }, regions: [{ name: 'out', material: 'w', length: 1e-6, c0: out }, { name: 'in', material: 'w', length: 1e-6, c0: inside }],
+    interfaces: { 'out|in': { capacitance: { C: 0.01 }, diffuse: { epsr: 78 }, species: { 'Na+': leak(0.1), 'K+': leak(10), 'Cl-': leak(1) } } }, contacts: { left: bath(out, { reference: 'phi', V: 0 }), right: bath(inside, { reference: 'phi', V: 0 }) } });
+  const dev = cell((G) => ({ type: 'conductance', G })), s = ok(dev.solve({ I: { right: 0 } })), next = dev.edit({ 'interfaces/out|in/capacitance/C': 0.02 }), c = ok(next.carry(s)), V = (r) => r.terminals.right.V;
+  same(V(c), V(s) / 2, 0.03, 'V, halved'); near(V(ok(next.advance({ from: c, by: 1e-9, ...fast }))), V(c), 1e-5, 'V a nanosecond on'); same(V(ok(next.advance({ from: c, by: 0.05, ...fast }))), V(s), 1e-3, 'V, brought back');
+});
+
+test('strictly neutral water at a held current, its ion made twice as fast: the voltage it needs, in the frame carried', () => {
+  const eq = { type: 'equilibrium', offset: 0 }, end = { phi: 'uncharged', species: { 'M+': eq, 'X-': 'blocked' } }, dev = compile({ T: 298.15, species: salt.map(([name, z]) => ({ name, z })), materials: { w: { epsr: 0, species: { 'M+': ion(1e-9), 'X-': ion(1e-9) } } }, regions: [{ name: 'a', material: 'w', length: 1e-7, c0: { 'M+': 10, 'X-': 10 } }], contacts: { left: { V: 0, ...end }, right: { I: 1e4, ...end } } });
+  const s = ok(dev.solve()), next = dev.edit({ 'materials/w/species/M+/D': 2e-9 }), c = ok(next.carry(s)); near(c.terminals.right.V, ok(next.advance({ from: c, by: 1e-12, ...fast })).terminals.right.V, 1e-5, 'V, and a picosecond on'); same(c.terminals.right.V, s.terminals.right.V * (2 / 3), 1e-3, 'V');
+});
