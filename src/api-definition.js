@@ -496,7 +496,9 @@ function bathContact(c, path, def, side) {
     const zeta = Math.log(v / cRefOf(name)) + (excess?.get(name) ?? 0);
     const pressure = liquid?.pressured ? liquid.vbar(name) * (liquid.ambient - liquid.cT) : 0;
     const mu = (graded(name, 'mu0') ?? m.mu0 ?? 0) + RT * (zeta + pressure);
-    level[name] = sp.z === 0 ? { mu } : { V: mu / (sp.z * FARADAY), z: sp.z };
+    // (made: what the composition makes of it, the rest the material's own)
+    const made = RT * (zeta + Math.log(cRefOf(name)) + pressure);
+    level[name] = sp.z === 0 ? { mu, made } : { V: mu / (sp.z * FARADAY), z: sp.z, made: made / (sp.z * FARADAY) };
   }
   const net = `net ${charge} mol/m³ of charge`;
   need(Math.abs(charge) <= 1e-9 * scale, own
@@ -510,7 +512,7 @@ function bathContact(c, path, def, side) {
   // species the end holds: a bath of its own material may list ones it doesn't)
   const linked = charged.filter((n) => mat.species[n]);
   need(linked.length > 0, `${path}.bath: none of the bath's ions (${charged.join(', ')}) is in the end material '${reg.material}', so the bath holds nothing there`);
-  let ref = bath.reference, electrode = 0, terminal, base;
+  let ref = bath.reference, electrode = 0, terminal, base, baseMade = 0;
   if (ref === 'phi') {
     need(bath.offset === undefined, `${path}.bath.offset: an offset places a reference species, and a bath read as φ has none`);
     // (V is the bath's φ: each species at V + (μ° + RT ln(c/c_ref))/(zF); the terminal is a charged
@@ -531,11 +533,12 @@ function bathContact(c, path, def, side) {
     need(typeof offset === 'number' && Number.isFinite(offset), `${path}.bath.offset must be a voltage (V), got ${shown(offset)}`);
     terminal = mat.species[ref] ? ref : linked[0];
     base = level[ref].V - electrode - offset;
+    baseMade = level[ref].made;
   }
   const species = {};
   for (const [name, l] of Object.entries(level)) {
     if (!mat.species[name]) continue; // (a bath of its own may hold species the end lacks: no link for them)
-    species[name] = l.V === undefined ? { type: 'equilibrium', mu: l.mu } : { type: 'equilibrium', offset: l.V - base };
+    species[name] = l.V === undefined ? { type: 'equilibrium', mu: l.mu, standard: l.mu - l.made } : { type: 'equilibrium', offset: l.V - base, standard: l.V - base - (l.made - baseMade) };
   }
   const { bath: _, ...rest } = c;
   return { ...rest, terminal, phi: phiLaw === 'uncharged' ? 'neutral' : phiLaw, ...(phiLaw === 'pinned' && { zeroCharge: 'neutral' }), species };
