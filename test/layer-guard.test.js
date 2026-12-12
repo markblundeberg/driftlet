@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/index.js';
+import { check } from '../src/kit.js';
 import { compile as build } from '../src/compile.js';
 import { solve } from '../src/steady.js';
 import { EPS0, FARADAY as F } from '../src/constants.js';
@@ -102,5 +103,20 @@ test('the step charges a single box long before its net charge reaches 1% of gro
       assert.ok(x.boxFraction > 0.9999 && x.boxFraction <= 1, x.message);
       assert.equal(x.pressureRatio, undefined);
     }
+  }
+});
+
+test('check fails the transient grid with nearly all the charge in one long half-cell, even when two coarse grids agree', () => {
+  const dev = cell(0.2), half = cell(0.2, { grid: { hmin: L / 2000, hmax: L / 40, ratio: Math.sqrt(1.2) } });
+  let a = dev.solve({ V: { right: 0 } }), b = half.solve({ V: { right: 0 } });
+  for (const t of [0.03, 0.3, 1, 3]) {
+    const step = (d, from) => d.advance({ from, to: t * tau, V: { right: 0.2 }, rtol: 1e-4 });
+    a = step(dev, a); b = step(half, b);
+    assert.ok(a.ok && b.ok && Math.abs(charge(a) / charge(b) - 1) < 0.01);
+    const report = check(a), grid = report.items.find((it) => it.name === 'grid');
+    assert.equal(grid.ok, false, report.text);
+    assert.match(grid.summary, /half-cell.*Debye/);
+    assert.equal(report.ok, false);
+    assert.ok(check(a, { refine: false }).ok);
   }
 });

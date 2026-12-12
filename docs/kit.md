@@ -747,8 +747,11 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
   terminal's charge with what it exchanges) at the state the call stepped from and at `r`, changed
   by exactly what a current drive prescribes. Where every amount is open to a held voltage or
   reacts, there's nothing to conserve, and it says so.
-- **grid**, in a transient, is `?`, not checked: the answer there depends on the whole run, so run
-  it again yourself on a grid twice as fine.
+- **grid**, in a transient, fails if the wall half-cell alone screens the wall charge to within
+  1% and the cell is wider than the local Debye length. Two coarse grids can agree even as both
+  miss the charging curve. Rerun from the start with `hmin` well below that length. Otherwise
+  the item is `?` because checking the whole history takes a second run on a finer grid.
+  As in a steady state, `refine: false` skips this item.
 
 It returns `{ ok, items, text }`: `ok` when nothing failed, an item per check
 (`{ name, ok, summary, details }`, with `ok: null` for a prompt to look), and `text`, a line per

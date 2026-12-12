@@ -536,16 +536,17 @@ function unresolved(model, u, uLo, Vhat, elapsed) {
     // '0.0012·49² = 2.9e+2%' would say of Donnan layers whose E is right to 0.04%)
     const size = l.error <= UNRESOLVED ? `carries an error of about ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}² = ${(100 * l.error).toPrecision(2)}%` : `is unresolved there: the error law measured for such layers would give ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}², past ${100 * UNRESOLVED}%, beyond where it was measured, so its error isn't estimated (it may be anything up to the reading's own size)`;
     const lead = `a layer the grid doesn't resolve (${span}): at its ${l.readAt === 'wall' ? 'wall' : 'worst node'} the cell, ${l.cell.toPrecision(3)} m, is ${l.resolution.toPrecision(3)} times the local Debye length (${l.debye.toPrecision(3)} m)`;
+    const boxed = Math.abs(boxFraction - 1) < ACCURACY && l.resolution > 1;
     const balance = ratio > 1 + ACCURACY
       ? `. The wall charge is ${ratio.toPrecision(3)} times what the ion pressure and the field inside the solution support at equilibrium. This measures a mismatch in the diffuse layer (a plate's charge can change much less with a capacitor in series). It gives no error estimate for the terminal reading.`
-      : Math.abs(boxFraction - 1) < ACCURACY && l.resolution > 1
+      : boxed
       ? '. The first half-cell alone screens essentially the entire wall charge. The grid cannot show how that charge spreads out in the layer.'
-      : `, so what reads it ${size} (${KIND_WORDS[l.kind]}, by an error law measured on such layers (docs/internals.md, "Messages, warnings"), a worst case below resolution 0.5 and an order of magnitude past 1).`;
-    const refine = ratio > 1 + ACCURACY || Math.abs(boxFraction - 1) < ACCURACY
+      : `, so what reads it ${size} (${KIND_WORDS[l.kind]}, by an error law measured on such layers (docs/internals.md, "Messages, warnings"), a worst case below resolution 0.5 and an order of magnitude past 1)`;
+    const refine = ratio > 1 + ACCURACY || boxed
       ? ` Reduce hmin and the grid ratio near this wall until the layer charge settles.`
-      : ` Give the region a finer hmin there (cells of ${(Math.sqrt(ACCURACY / LAYER_LAW[l.kind]) * l.debye).toPrecision(2)} m for ${100 * ACCURACY}%).`;
+      : `: give the region a finer hmin there (cells of ${(Math.sqrt(ACCURACY / LAYER_LAW[l.kind]) * l.debye).toPrecision(2)} m for ${100 * ACCURACY}%)`;
     out.push({
-      ...(boxFraction !== undefined && { boxFraction }), ...(ratio !== undefined && { pressureRatio: ratio }),
+      ...(boxFraction !== undefined && { boxFraction, boxed }), ...(ratio !== undefined && { pressureRatio: ratio }),
       code: 'grid.debye', where: `the layer at ${nodeWords(model.spec, l.node)}`, kind: l.kind, node: l.node, x: model.spec.grid.x[l.node], cell: l.cell, debye: l.debye, resolution: l.resolution, error: l.error, severity: l.resolution,
       message: lead + balance + refine,
     });

@@ -50,8 +50,8 @@
 //   kT/(qE) or the flux is constant across them, so the change estimates about 3/4 of this grid's
 //   error; first order where a varying flux drifts through long cells (conditions.js, grid.drift),
 //   about half. Nothing above its floor: null, "the grid is unchecked".
-//   In a transient, null: its answer depends on its whole run, which only a run of its own on a finer
-//   grid can check.
+//   In a transient, false where a wall half-box in a cell longer than λ_D screens the wall
+//   displacement to within 1%. Otherwise null: only a finer run can judge the whole history.
 // - order (with refine and order; a steady state of more than one species): the device with its
 //   species listed in reverse (dev.edit), solved cold at r's drive (where r's conserved amounts are a
 //   cold start's), or from r carried to it (where they came from a history), against r: each
@@ -152,7 +152,9 @@ export function check(r, opts) {
     if (refine && order && model.spec.species.length > 1) items.push(orderCheck(owner, r, sol, book));
   } else {
     items.push(conservation(owner, r));
-    if (refine) items.push({ name: 'grid', ok: null, summary: 'not checked in a transient: its answer depends on its whole run, so run it again on a grid twice as fine (dev.regrid, hmin and hmax halved) with a tighter rtol, and compare' });
+    const wall = refine && sol.warnings.find((w) => w.code === 'grid.debye' && w.boxed);
+    if (wall) items.push({ name: 'grid', ok: false, summary: `${wall.where}: the wall half-cell alone screens the wall charge to within 1% in a cell ${sig(wall.resolution, 3)} Debye lengths wide. Rerun with hmin well below ${sig(wall.debye, 3)} m to resolve the layer` });
+    else if (refine) items.push({ name: 'grid', ok: null, summary: 'not checked in a transient: its answer depends on its whole run, so run it again on a grid twice as fine (dev.regrid, hmin and hmax halved) with a tighter rtol, and compare' });
   }
   return out();
 }
