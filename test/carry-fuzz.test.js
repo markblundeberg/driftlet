@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { compile } from '../src/index.js';
 import { runCase, gap } from '../bench/carry.js';
 
-const known = new Set(JSON.parse(readFileSync(new URL('../bench/carry.json', import.meta.url), 'utf8')).failures);
+const known = new Set(Object.keys(JSON.parse(readFileSync(new URL('../bench/carry.json', import.meta.url), 'utf8')).failures));
 for (const [what, cases] of Object.entries({
   'a film graded with its background, lengthened': [['salt', 45], ['cell', 72]],
   'an open bath edited, its ions listed either way, written by its composition or its links': [['bath', 64], ['bath', 31]],

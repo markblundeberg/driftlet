@@ -212,3 +212,43 @@ test('strictly neutral water at a held current, its ion made twice as fast: the 
   const eq = { type: 'equilibrium', offset: 0 }, end = { phi: 'uncharged', species: { 'M+': eq, 'X-': 'blocked' } }, dev = compile({ T: 298.15, species: salt.map(([name, z]) => ({ name, z })), materials: { w: { epsr: 0, species: { 'M+': ion(1e-9), 'X-': ion(1e-9) } } }, regions: [{ name: 'a', material: 'w', length: 1e-7, c0: { 'M+': 10, 'X-': 10 } }], contacts: { left: { V: 0, ...end }, right: { I: 1e4, ...end } } });
   const s = ok(dev.solve()), next = dev.edit({ 'materials/w/species/M+/D': 2e-9 }), c = ok(next.carry(s)); near(c.terminals.right.V, ok(next.advance({ from: c, by: 1e-12, ...fast })).terminals.right.V, 1e-5, 'V, and a picosecond on'); same(c.terminals.right.V, s.terminals.right.V * (2 / 3), 1e-3, 'V');
 });
+
+test('a pulse of salt mixed to a uniform film, put on other cells: every grid holds what the film held, whatever its nodes make of the pulse; and a film made longer from there holds that much more', () => {
+  const L = 1e-6, pulse = { x: [0, 0.43 * L, 0.45 * L, 0.47 * L, L], values: [1, 1, 101, 1, 1] }, cells = (n) => ({ hmin: L / n, hmax: L / n, ratio: 1, minCells: n });
+  for (const z of [1, 0]) {
+    const dev = compile({ T: 300, species: [{ name: 'A', z }, { name: 'B', z: -z }], materials: { w: { epsr: 78, species: { A: ion(1e-9), B: ion(1e-9) } } }, regions: [{ name: 'a', material: 'w', length: L, c0: { A: pulse, B: pulse } }], contacts: { left: plate(0), right: plate(0) }, grid: cells(200) });
+    const s = ok(dev.solve()); same(node(s, 'A'), 3, 1e-9, 'mixed');
+    for (const n of [10, 20, 40, 100]) {
+      const other = dev.regrid(cells(n)), c = ok(other.carry(s)), long = ok(other.edit({ 'regions/a/length': 1.5 * L }).carry(c)), held = Object.values(totals(long));
+      for (const r of [c, ok(other.solve({ from: c }))]) for (const sp of ['A', 'B']) r.c[sp].forEach((v, k) => same(v, 3, 1e-9, `z = ${z}, ${n} cells: ${sp} at node ${k}`));
+      // (the pulse is in the half kept, so the half added is at 1; or, from a state whose grid missed the pulse, at what it holds)
+      assert.ok(held.every((v) => v > 3.4e-6 && v < 4.6e-6), `z = ${z}, ${n} cells, 1.5 times as long: ${held}`);
+    }
+  }
+});
+
+test('strictly neutral water at open circuit, with isomers its baths hold back: an edit of their equilibrium, or of the salt\'s D ten times over, lets no time pass for them', () => {
+  const def = { T: 300, species: [{ name: 'A', z: 0 }, { name: 'B', z: 0 }, { name: 'K', z: 1 }, { name: 'Cl', z: -1 }], materials: { w: { epsr: 0, species: { A: ion(1e-9), B: ion(1e-9), K: ion(1e-9), Cl: ion(1e-9) } } }, regions: [{ name: 'a', material: 'w', length: 1e-3, c0: { A: 5, B: 5, K: 10, Cl: 10 } }],
+    contacts: { left: bath({ K: 10, Cl: 10 }, { sealed: ['A', 'B'], reference: 'phi', V: 0 }), right: bath({ K: 10, Cl: 10 }, { sealed: ['A', 'B'], reference: 'phi', V: 0 }) }, grid: { hmin: 1e-4, hmax: 1e-4, ratio: 1 }, bulkReactions: [{ equation: 'A = B', kf: { w: 1e6 } }] };
+  let dev = compile(def), c = ok(dev.solve({ I: { right: 0 } }));
+  for (let k = 0; k <= 10; k++) {
+    dev = dev.edit(k ? { 'materials/w/species/K/D': 1e-9 * (1 + 0.1 * k) } : { 'materials/w/species/B/mu0': -GAS_CONSTANT * 300 * Math.log(9) });
+    c = ok(dev.carry(c)); c.c.A.forEach((v, q) => same(v, 5, 1e-9, `edit ${k}: A at node ${q}`));
+  }
+});
+
+test('an axon\'s patch with the anions its membrane blocks, its capacitance doubled at open circuit: the charge stays, so V halves', () => {
+  const out = { 'Na+': 440, 'K+': 20, 'Cl-': 400, 'A-': 60 }, inside = { 'Na+': 50, 'K+': 400, 'Cl-': 40, 'A-': 410 }, leak = (G) => ({ type: 'conductance', G });
+  const dev = compile({ T: 298.15, species: [['Na+', 1], ['K+', 1], ['Cl-', -1], ['A-', -1]].map(([name, z]) => ({ name, z })), materials: { w: { epsr: 0, species: { 'Na+': ion(1.3e-9), 'K+': ion(2e-9), 'Cl-': ion(2e-9), 'A-': ion(5e-10) } } }, regions: [{ name: 'out', material: 'w', length: 1e-6, c0: out }, { name: 'in', material: 'w', length: 1e-6, c0: inside }],
+    interfaces: { 'out|in': { capacitance: { C: 0.01 }, diffuse: { epsr: 78 }, species: { 'Na+': leak(0.1), 'K+': leak(10), 'Cl-': leak(1), 'A-': 'blocked' } } }, contacts: { left: bath(out, { reference: 'phi', V: 0 }), right: bath(inside, { reference: 'phi', V: 0 }) } });
+  const s = ok(dev.solve({ I: { right: 0 } })), c = ok(dev.edit({ 'interfaces/out|in/capacitance/C': 0.02 }).carry(s)); assert.ok(s.terminals.right.V < -0.06); same(c.terminals.right.V, s.terminals.right.V / 2, 0.03, 'V, halved');
+});
+
+test('an ion adsorbed on an electrode, its energy edited: the coverage is what it was, held or open, however slowly it is exchanged', () => {
+  for (const k of [1e-30, 1e-4]) {
+    const dev = compile({ T: 298.15, library: [aqueous(['Na+', 'Cl-'], { epsr: 0 }), metal('Pt')], regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'sol', material: 'water', length: 1e-5, c0: { 'Na+': 20, 'Cl-': 20 } }],
+      interfaces: { 'Pt|sol': { capacitance: { C: 0.2, zeroCharge: 0.05 }, diffuse: { epsr: 78.3 }, inner: { right: { C: 0.8, adsorbates: { 'Cl-': { mu0: -145e3, sites: 1e-5, g: 0, k } } } } } }, contacts: { left: ohmic({ carriers: ['e-'], V: 0.12 }), right: bath({ 'Na+': 20, 'Cl-': 20 }, { reference: 'phi', V: 0 }) }, grid: { hmin: 1e-7, hmax: 5e-7 } });
+    const s = ok(dev.solve()), next = dev.edit({ 'interfaces/Pt|sol/inner/right/adsorbates/Cl-/mu0': -155e3 }), theta = (r) => r.interfaces['Pt|sol'].adsorbates['edge-inner']['Cl-'].theta;
+    assert.ok(theta(s) > 0.01); for (const at of [s, ok(dev.solve({ from: s, I: { left: 0 } }))]) { const c = ok(next.carry(at)); same(theta(c), theta(at), 1e-9, `k = ${k}: θ`); }
+  }
+});
