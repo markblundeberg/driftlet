@@ -5,13 +5,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, units, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { families, rng, hash } from '../bench/families.js';
-import { perovskiteCell, ohmic, bath, half, metal, aqueous, AgAgCl, live } from '../src/kit.js';
+import { perovskiteCell, ohmic, bath, half, metal, aqueous, AgAgCl, semiconductor, live } from '../src/kit.js';
 
 const ok = (r, what = '') => { assert.ok(r.ok, `${what}: ${r.reason}`); return r; };
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} against ${b} (allowed ${tol})`);
 const same = (a, b, tol, what) => near(a, b, tol * Math.abs(b), what);
 const ion = (D, mu0 = 0) => ({ D, mu0, cRef: 1000 }), fast = { promise: false };
 const totals = (r) => Object.fromEntries(r.amounts.map((a) => [a.label, a.amount]));
+const plate = (V) => ({ V, capacitance: { C: 0.1, zeroCharge: 0 } });
 const node = (r, n) => r.c[n].find(Number.isFinite);
 
 test('the kit\'s perovskite cell, its absorber thinner and thicker: J_sc, V_oc and the most power it gives are the new cell\'s own', () => {
@@ -58,8 +59,19 @@ test('lithium | a solid electrolyte of one ion | lithium, its thickness edited i
   for (const f of [1.0005, 1.02, 1.1]) { const next = dev.edit({ 'regions/se/length': f * L }), c = ok(next.carry(mid), `×${f}`); same(node(c, 'Li+'), 1000, 1e-9, 'its Li⁺'); same(ok(next.advance({ from: c, by: 1, ...fast })).terminals.right.current, ok(next.solve()).terminals.right.current, 1e-6, `×${f}: I`); }
 });
 
+test('a junction whose donors are ions that barely move, reverse biased, its n side made longer and shorter: the donors as dense as they were, in the depletion layer too', () => {
+  const N = units.perCm3(1e16), si = semiconductor('Si'), def = { T: 300, library: [si], species: [{ name: 'D+', z: 1 }], regions: [{ name: 'n', material: 'Si', length: 1e-6, c0: { 'D+': N } }, { name: 'p', material: 'Si', length: 1e-6, acceptors: N, c0: { 'D+': 1e-6 * N } }], contacts: { left: { ...ohmic({ V: 0 }), phi: 'uncharged' }, right: { ...ohmic({ V: -2 }), phi: 'uncharged' } }, grid: { hmin: 1e-9, hmax: 2e-8 } };
+  const dev = compile({ ...def, library: [], species: [...si.species, ...def.species], materials: { Si: { ...si.materials.Si, species: { ...si.materials.Si.species, 'D+': { D: 1e-40, mu0: 0, cRef: 1 } } } } }), s = ok(dev.advance({ by: 1e-9, ...fast }));
+  // (on as many cells; onto others the grid's own error moves them too, by 1% at the layer's edge)
+  for (const f of [1.002, 0.998]) { const c = ok(dev.edit({ 'regions/n/length': f * 1e-6 }).carry(s)); assert.equal(c.x.length, s.x.length); c.c['D+'].forEach((v, k) => { if (c.region[k] === 0 && c.region[k + 1] === 0) same(v, s.c['D+'][k], 2e-6, `×${f}, at ${c.x[k]} m`); }); }
+});
+
+test('a background written as a table along the device, its film made longer: the ions go with it, the film neutral and flat as a cold one', () => {
+  const x = [0, 4e-7, 6e-7, 1e-6, 2e-6], N = [20, 20, 60, 60, 60], dev = compile({ T: 300, species: [{ name: 'V+', z: 1 }], materials: { w: { epsr: 30, species: { 'V+': ion(1e-12) } } }, regions: [{ name: 'film', material: 'w', length: 1e-6, fixedCharge: { x, values: N.map((v) => -v * FARADAY) }, c0: { 'V+': { x, values: N } } }], contacts: { left: plate(0), right: plate(0) }, grid: { hmin: 1e-9, hmax: 2e-8 } });
+  for (const f of [1.1, 0.95]) { const next = dev.edit({ 'regions/film/length': f * 1e-6 }), c = ok(next.carry(ok(dev.solve({ from: ok(dev.solve()), I: { right: 0 } })))), cold = ok(next.solve({ from: ok(next.solve()), I: { right: 0 } })); for (const [k, v] of Object.entries(totals(cold))) if (/V\+/.test(k)) same(totals(c)[k], v, 1e-9, k); near(c.terminals.right.V, cold.terminals.right.V, 0.02, `×${f}: V`); near(Math.max(...c.phi) - Math.min(...c.phi), Math.max(...cold.phi) - Math.min(...cold.phi), 0.02, `×${f}: φ's span`); }
+});
+
 // Ions sealed across two regions, which share them as the bias has it
-const plate = (V) => ({ V, capacitance: { C: 0.1, zeroCharge: 0 } });
 const pair = ({ names, a, b, qa = 0, qb = 0, mu = 0, L }) => compile({ T: 300, species: names.map(([name, z]) => ({ name, z })), materials: Object.fromEntries([['a', 0], ['b', mu]].map(([m, v]) => [m, { epsr: 78, species: Object.fromEntries(names.map(([n, z]) => [n, ion(1e-9, z > 0 ? v : 0)])) }])),
   regions: [{ name: 'A', material: 'a', length: L, c0: a, fixedCharge: qa * FARADAY }, { name: 'B', material: 'b', length: L, c0: b, fixedCharge: qb * FARADAY }], interfaces: { 'A|B': { dipole: 0, species: Object.fromEntries(names.map(([n]) => [n, 'equilibrium'])) } }, contacts: { left: plate(0), right: plate(0) }, grid: { hmin: 2e-10, hmax: L / 30 } });
 const cation = [['M+', 1]], salt = [['M+', 1], ['X-', -1]];
@@ -104,6 +116,10 @@ test('E° edited beside a bath, written in the ion\'s μ° or in the reaction: V
       near(c.terminals.left.V, want, 1e-6, `${mV} mV ${what}, way ${k}: V`); for (const n of ['Fe3+', 'Fe2+', 'K+', 'Cl-']) c.c[n].forEach((v, g) => { if (Number.isFinite(v)) same(v, s.c[n][g], 1e-9, n); });
       near(on.terminals.left.V, ok(dev.advance({ from: s, by: 0.01, ...fast })).terminals.left.V + mV / 1000, 1e-6, `${mV} mV ${what}, way ${k}: V 10 ms on`);
     } }
+  // (the bath's wire the one a current drives: its voltage goes the other way, within a step)
+  const turned = ok(dev.solve({ from: rest, V: { left: rest.terminals.left.V }, I: { right: 0 } })), back = ok(dev.edit({ 'materials/water/species/Fe3+/mu0': m0 + 0.05 * FARADAY }).carry(turned));
+  same(node(back, 'Fe3+'), 5, 1e-6, 'Fe³⁺ at the electrode'); near(back.terminals.right.V, ok(dev.edit({ 'interfaces/Pt|layer/reactions': stirred(0.05 * FARADAY).interfaces['Pt|layer'].reactions }).carry(turned)).terminals.right.V, 1e-9, 'V of the bath\'s wire, either way');
+  near(ok(dev.edit({ 'materials/water/species/Fe3+/mu0': m0 + 0.05 * FARADAY }).advance({ from: back, by: 1e-9, ...fast })).terminals.right.V, turned.terminals.right.V - 0.05, 1e-6, 'and 1 ns on');
   // (the bath read by another electrode: the voltage by as much as the two differ, and nothing moves)
   const bulk = stirred().contacts.right.bath.c, wire = ok(dev.edit({ 'contacts/right': bath(bulk, { reference: 'Cl-', V: 0 }) }).carry(run));
   near(run.terminals.left.V - wire.terminals.left.V, wire.phi[2] * -1 + run.phi[2], 1e-9, 'V, and φ in the solution'); assert.ok(Math.abs(wire.terminals.left.V - run.terminals.left.V) > 1); same(node(wire, 'Fe3+'), node(run, 'Fe3+'), 1e-9, 'Fe³⁺');
