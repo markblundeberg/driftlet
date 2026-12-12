@@ -46,6 +46,20 @@ held at a current, should update.
   a background edited beside sealed ions: its `c0` has to balance the new charge.
 
 - A length slider that changes the number of grid cells costs 1.2 to 2 times what it did.
+- **A galvanic cell solves at open circuit from a cold start.** `Zn | ZnSO₄ ⋮ CuSO₄ | Cu`, sulfate alone crossing, refused
+  `solve({ I: { right: 0 } })` at almost any concentration ("Newton stalled …"), and refused a cold `advance` too. The far side of the separator had nothing to start its φ from
+  but the ion that crosses, which wasn't read. It is now: 1.1015 V, and Nernst's voltage to 1 µV for zinc, copper and silver in
+  any pairing from 1 mM to 1 M. (A cold `advance` from uncharged double layers at both metals still refuses: start it from a solve.)
+
+- **`describe(def)` says what several electrons in one step do to a Tafel plot.** Butler–Volmer passes an equation's n
+  electrons together, so water splitting written as its four-electron equation climbs a decade of current every 30 mV at the default
+  `alpha`, where oxygen is measured near 120, and nothing said so. Each such reaction's line now gives its two slopes, and one left
+  at the default is warned of, with the `alpha` that gives a measured slope. llms.txt says it too, along with what a contact that
+  passes both carriers does to an LED (99% of its current recombines there) and how to set Fermi–Dirac statistics.
+
+- **A closed beaker's refusal says what to write.** A neutral solution with no contact has nothing to measure φ from, and an AI asked
+  for a titration met four refusals before one that worked. One end that reads an ion the beaker holds,
+  `ohmic({ carriers: ['Na+'], V: 0 })`, settles it and passes nothing; the message and llms.txt now say so.
 
 ## 2.3.0 (2026-12-12)
 

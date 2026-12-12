@@ -24,6 +24,8 @@
 //      box where tier 3 set a charged level (tier 2 counted it unknown): local neutrality over the
 //      box's bulk stores (a diffuse layer's excess left out), and each face plane beside it started
 //      at the box's φ̂, its diffuse layer uncharged (recharged: how many boxes, on every start);
+//   3a′. with { across: true } (the retry where Newton from this start stalls), a box still blind (tier 2 placed it knowing no level there) that a sealed ion reaches from placed ones: the φ̂ that gives the ion,
+//      at its seeds, one level through both (a galvanic cell's far side, past its separator), its planes with it;
 //   3b. a lattice's sites (a port's surface): its species' levels from their seeds together, where
 //      no level knows them yet;
 //   4. closed stretches: first a site's two states (two closed one-store stretches that every
@@ -45,6 +47,7 @@
 // seeded charged store whose level tier 1 knows at its seed, where its box keeps another store whose
 // amount follows φ̂ and no diffuse layer's excess (the start neutral around the seeds the projection keeps), and after tier 2 each
 // seeded neutral store's level is the one its seed fixes, by its law's inverse, in place of tier 1's.
+// With { across } as well, a box it placed blind takes the φ̂ of the start without seeds.
 // With { voltages } (steady's retry: a terminal's V where it is an unknown, thermal units, by terminal;
 // undefined where not given) a current- or resistance-driven terminal starts at the V given, so the
 // levels tier 3 chains from its electrode start from it. A current-driven terminal with no V given
@@ -380,7 +383,7 @@ function balancePlanes(model, Vhat, u, uLo) {
   }
 }
 
-function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixed = false, neutral = false, voltages = null, chain = null } = {}) {
+function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixed = false, neutral = false, across = false, voltages = null, chain = null } = {}) {
   const L = model.layout, D = model.facts, x = model.x;
   const { n, stores, holds, channels, chargeBox } = L;
   const u = new Float64Array(n), uLo = new Float64Array(n), known = new Uint8Array(n);
@@ -495,6 +498,14 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
   };
   const fellBack = new Set(), blind = new Set(); // (blind: placed knowing no level in its box, which tier 3a revisits)
   for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && !known[g]) phiAt(g);
+  // (seeds: a box placed blind takes the φ̂ of the start without them, which its electrode's couple, at zero affinity, or a sealed ion set:
+  // here each ion stays at its c0 at whatever φ̂ the box has, so nothing below would move it from the anchors' mean, and the projection would
+  // start an electrode its couple's whole E° from rest, e^30 of its exchange current, which its Newton can't walk down)
+  if (seeds && across && blind.size) {
+    let rest = null;
+    try { rest = coldStartOnce(model, Vhat, { reactionSeeds, across, voltages, chain }); } catch (error) { if (error.name !== 'StartError') throw error; }
+    if (rest) for (const g of blind) if (Number.isFinite(rest.u[g])) u[g] = rest.u[g];
+  }
   // 2b. a face plane (a φ̂ slot whose box holds no species of its own, only its face's charge) that tier 2
   // couldn't place by neutrality took the anchors' mean or Laplace's line, 0 where nothing pins φ̂: not
   // covariant under a global shift of φ̂ (two baths read by Cl⁻ put the bulk beside a squid membrane's face
@@ -714,6 +725,38 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
       const keep = u[g], phi = bisect(f, keep);
       u[g] = Number.isFinite(phi) ? phi : keep;
       for (const st of box) if (st.isotherm) for (const x of st.inputs) for (const q of x.form.slots) if (q !== g && plane(q)) { u[q] = u[g]; uLo[q] = 0; }
+    }
+  }
+
+  // 3a′. a box still blind, in a region that a sealed ion reaches from boxes whose φ̂ is placed (a Daniell cell's copper side, SO₄²⁻ alone
+  // crossing its separator): the φ̂ at which that ion, at its seed there, has the level its seeds have in the placed ones. At rest one level runs
+  // through both, so this is the junction's own step; left at the anchors' mean, the copper's ions read tens of RT off it, and the floating
+  // terminal's voltage with them. The ion that screens most, where several do. With { across: true }, steady's and advance's retry where Newton
+  // from the plain start stalls
+  if (across && blind.size) {
+    const placed = (g) => !blind.has(g) || recharged.has(g), zeta = (st) => st.law.inverse(st.params, st.seed);
+    const bridges = [];
+    for (const members of D.stretches.lists) {
+      if (members.some((r) => known[r])) continue;
+      const own = stores.filter((st) => st.row >= 0 && members.includes(st.row) && st.of === 'species' && !st.isotherm && st.charge !== 0 && st.seed > 0 && st.law.inverse && st.inputs.length === 1 && L.kind[st.gauss] === 'phi');
+      const from = own.filter((st) => placed(st.gauss)), to = own.filter((st) => !placed(st.gauss));
+      if (from.length && to.length) bridges.push({ from, to, weight: own.reduce((t, st) => t + st.charge * st.charge * st.seed, 0) });
+    }
+    // (η = (ζ − rest)/w, its input's other terms at the φ̂ the box has)
+    const levelAt = (st) => { const f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row); u[st.row] = 0; uLo[st.row] = 0; return (zeta(st) - affine(st.inputs[0], u, uLo, Vhat, acc)) / f.weights[j]; };
+    // (each face plane beside a box goes with it, its diffuse layer uncharged, as 3a's)
+    const plane = (q) => q < n && L.kind[q] === 'phi' && !(chargeBox.get(q) ?? []).some((st) => st.row >= 0 && st.row < n && st.of === 'species' && !st.straddles);
+    for (const { from, to } of bridges.sort((p, q) => q.weight - p.weight)) {
+      const amount = from.reduce((t, st) => t + st.seed, 0), level = from.reduce((t, st) => t + levelAt(st) * st.seed, 0) / amount;
+      for (const st of to) {
+        if (!blind.has(st.gauss)) continue;
+        const phi = u[st.gauss] + (level - levelAt(st)) / st.charge;
+        if (!Number.isFinite(phi)) continue;
+        blind.delete(st.gauss);
+        u[st.gauss] = phi;
+        uLo[st.gauss] = 0;
+        for (const o of chargeBox.get(st.gauss) ?? []) if (o.isotherm) for (const xin of o.inputs) for (const q of xin.form.slots) if (q !== st.gauss && plane(q)) { u[q] = phi; uLo[q] = 0; }
+      }
     }
   }
 

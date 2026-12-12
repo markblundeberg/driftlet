@@ -91,3 +91,15 @@ jobs:
         with:
           node-version: 24
       - run: npm run promise -- --check --jobs 4 --shard ${{ matrix.shard }}
+
+  carry:
+    # The carry's fuzzer (bench/carry.js) against bench/carry.json: random small devices and edits, each
+    # carried state judged by saying the same edit another way (the lists in another order, in halves, there
+    # and back, beside a cold start). Fails on a relation broken that the summary doesn't list.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm run carry -- --check --jobs 4

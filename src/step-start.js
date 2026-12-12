@@ -198,7 +198,7 @@ export function chargelessTerminal(model, t) {
 // gain (a carry's: { charges: Map terminal → mol/m², amounts: Float64Array over the stores }): how much more a driven
 // terminal's charge and each store's amount are to come out than the sample's, which the new device's laws make of
 // unknowns that aren't on its rows yet.
-export function projectStart(model, x, newton, before, changes, pins = null, levels = null, differenced = false, implied = null, gain = null) {
+export function projectStart(model, x, newton, before, changes, pins = null, levels = null, differenced = false, implied = null, gain = null, across = false) {
   const L = model.layout, D = model.facts, acc = new Float64Array(2);
   if (before) {
     x.u.set(before.u);
@@ -211,7 +211,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     // the cytoplasm's φ̂ at 11 RT against its 0.41 at rest, and its sealed A⁻, flat at its seeds'
     // total, started e^-47 below its seed beside the membrane: "Newton stalled at the level of A-")
     const voltages = pins && model.terminals.map((_, t) => pins.get(t));
-    const cold = coldStart(model, x.V, { seeds: true, voltages });
+    const cold = coldStart(model, x.V, { seeds: true, across, voltages });
     // (a terminal that stores nothing is pinned nowhere: its V is algebraic, set at once by its current's
     // balance at the seeds, so its pin only starts the guess. Held at its V at rest, a closed cell's
     // electrode read the mixed rest's voltage at t0 against the c0 written, and the first steps had to

@@ -666,6 +666,9 @@ a reference ion says where its SHE level sits against the terminal voltage: 1.37
 - an outside (a bath, a contact's levels) out of equilibrium with a bulk reaction that runs at the
   contact, which would run there for ever: H⁺ and OH⁻ in a bath a little off $`K_w`$ pass a
   current at zero bias;
+- a face's reaction of several electrons left at the default `alpha`: Butler–Volmer passes them in one
+  step, so four at 0.5 climb a decade of current every 30 mV, where oxygen is measured near 120. Each
+  such reaction's line gives its two Tafel slopes, and the warning the `alpha` a measured one asks for;
 - the definition's own warnings, which `compile` gives.
 
 They're heuristics, prompts to check, never errors.
