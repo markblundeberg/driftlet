@@ -196,6 +196,9 @@ rows marked **2.x**, and in the entries below.
   - carry: two floating conductors at once, and a wire's port onto a new cross-section, are read,
     not run; nor are the refusal of an amount the edited device can't hold, and a warning through a
     Worker.
+  - carry: ions behind a membrane's leak keep their levels, as a reservoir's, so an edit of its capacitance
+    keeps V_m and not the charge on it. Nothing but the rate tells that leak from a heterojunction's
+    emission, whose far side does need its carriers at once when its doping is edited.
   - the kit: `hysteresis` reads P_max at sampled points; face SRH's p₁ follows an edited dipole,
     where IonMonger's wouldn't; a gathered trace cut by a budget has rows that depend on the frames;
     `dissipation(r)` isn't tried at a phone's width, through a Worker, or on an isotherm layer under
