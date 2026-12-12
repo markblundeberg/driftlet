@@ -151,10 +151,14 @@ test('thirty moves of a length slider on five ions in mid-charge, traces among t
   near(at.terminals.right.V, s.terminals.right.V, 2e-4, 'V'); near(at.terminals.right.charge, s.terminals.right.charge, 1e-9 * Math.abs(s.terminals.right.charge), 'its charge');
 });
 
-test('an electrode in strictly neutral water at a held current, regridded and lengthened: it can be advanced', () => {
+// Fe³⁺/Fe²⁺ in strictly neutral salt water between two platinum plates, each with a double layer below the grid
+function ironCell() {
   const pt = () => ({ conductor: { species: 'e-', conductivity: 9.5e6 } }), w = { D: 1e-9, mu0: 0 }, face = { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1, alpha: 0.5 }] };
-  const dev = compile({ T: 298.15, species: [['Fe3+', 3], ['Fe2+', 2], ['Na+', 1], ['Cl-', -1]].map(([name, q]) => ({ name, z: q, cRef: 1000 })).concat([{ name: 'e-', z: -1 }]), materials: { water: { epsr: 0, species: { 'Fe3+': w, 'Fe2+': w, 'Na+': w, 'Cl-': w } }, Pt: pt() },
+  return compile({ T: 298.15, species: [['Fe3+', 3], ['Fe2+', 2], ['Na+', 1], ['Cl-', -1]].map(([name, q]) => ({ name, z: q, cRef: 1000 })).concat([{ name: 'e-', z: -1 }]), materials: { water: { epsr: 0, species: { 'Fe3+': w, 'Fe2+': w, 'Na+': w, 'Cl-': w } }, Pt: pt() },
     regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 1e-4, c0: { 'Fe3+': 1, 'Fe2+': 1, 'Na+': 10, 'Cl-': 15 } }, { name: 'Pt2', material: 'Pt', length: 1e-6 }], interfaces: { 'Pt|water': face, 'water|Pt2': face }, contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0 }) }, grid: { hmin: 1e-6, hmax: 2e-6, ratio: 1.1 } });
+}
+test('an electrode in strictly neutral water at a held current, regridded and lengthened: it can be advanced', () => {
+  const dev = ironCell();
   const s = ok(dev.advance({ from: ok(dev.solve()), by: 1e-3, I: { left: 1 }, ...fast })), on = (d, c) => ok(d.advance({ from: c, by: 1e-3, ...fast }));
   const want = on(dev, s).terminals.left.V;
   for (const [what, next, tol] of [['finer', dev.regrid({ hmin: 5e-7, hmax: 1e-6, ratio: 1.1 }), 1e-4], ['longer', dev.edit({ 'regions/water/length': 1.05e-4 }), 2e-4]]) { const c = ok(next.carry(s), what); near(on(next, c).terminals.left.V, want, tol, `${what}: V 1 ms on`); }
@@ -168,4 +172,25 @@ test('a page\'s slider on a lit cell at open circuit: 10 µs after the edit, the
     const { result } = await lv.advance({ by: 1e-5 });
     near(result.terminals.right.V, 0.4884, 2e-4, 'V_oc');
   } finally { lv.close(); }
+});
+
+test('a contact that passes its ion at a rate, on neutral water at a held current: the rate halved, the frame carried has the voltage it needs', () => {
+  const cell = (G) => ({ T, species: [{ name: 'M+', z: 1 }, { name: 'X-', z: -1 }], materials: { w: { epsr: 0, species: { 'M+': ion(), 'X-': ion() } } }, regions: [{ name: 'a', material: 'w', length: 1e-5, c0: { 'M+': 10, 'X-': 10 } }],
+    contacts: { left: { terminal: 'M+', species: { 'M+': 'equilibrium' }, phi: 'uncharged', V: 0 }, right: { terminal: 'M+', species: { 'M+': { type: 'conductance', G } }, phi: 'uncharged', V: 0 } }, grid: { hmin: 2e-7, hmax: 5e-7 } });
+  const G = 1e3, dev = compile(cell(G)), s = ok(dev.advance({ from: ok(dev.solve()), by: 1e-3, I: { right: 1 }, ...fast })), next = dev.edit({ 'contacts/right/species/M+': { type: 'conductance', G: G / 2 } });
+  const c = ok(next.carry(s)), on = ok(next.advance({ from: c, by: 1e-9, ...fast }));
+  assert.ok(Math.abs(c.terminals.right.V - s.terminals.right.V) > 5e-4, `${s.terminals.right.V} → ${c.terminals.right.V} V`);
+  near(c.terminals.right.V, on.terminals.right.V, 1e-6, 'V, and the next frame\'s'); near(c.terminals.right.current, 1, 1e-6, 'the current');
+});
+
+test('a fixed charge edited beside sealed ions, which can\'t have moved to it: a field where one can be made, else refused, naming the charge', () => {
+  const film = (epsr, L, ends) => compile({ T, species: [{ name: 'M+', z: 1 }, { name: 'X-', z: -1 }], materials: { w: { epsr, species: { 'M+': ion(), 'X-': ion() } } }, regions: [{ name: 'a', material: 'w', length: L, c0: { 'M+': 100, 'X-': 100 } }], contacts: { left: ends(), right: ends() }, grid: { hmin: Math.min(2e-10, L / 50), hmax: L / 40 } });
+  const patch = { 'regions/a/fixedCharge': -10 * FARADAY }, thin = film(78, 1e-8, plate), s = ok(thin.solve()), c = ok(thin.edit(patch).carry(s));
+  // (uniform, between two plates at 0 V: ρL²/8ε at the middle, beside the plates' ρL/2C)
+  const rho = -10 * FARADAY, want = (rho * 1e-16) / (8 * 78 * 8.8541878128e-12) + (rho * 1e-8) / (2 * 0.1), mid = c.x.findIndex((x) => x >= 5e-9);
+  assert.ok(moved(s, c) < 1e-9, 'its ions where they were'); near(c.phi[mid], want, 2e-3 * Math.abs(want), 'φ in the middle');
+  const thick = film(78, 1e-4, plate), r = thick.edit(patch).carry(ok(thick.solve()));
+  assert.ok(!r.ok); assert.match(r.reason, /the edit changes the fixed charge of region 'a' by -9\.65e\+1 C\/m², and no ion has had time to move to it/);
+  const water = ironCell(), q = water.edit({ 'regions/water/fixedCharge': -FARADAY }).carry(ok(water.solve()));
+  assert.ok(!q.ok); assert.match(q.reason, /the edit charges the strictly neutral region 'water' \(ε = 0.*whose ions are sealed/);
 });
