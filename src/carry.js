@@ -660,7 +660,8 @@ function carryRun(model, old, state, shaped = old) {
       whole = ledgerOf(model, at.old, had, to, true);
       if (!(sT === 1 && sameReadings(model, at.old, had.ows, u, uLo, drive))) out = settle(model, at, to, u, uLo, drive, true, had);
     }
-    laws = keptOf(model).conserved.map(whole);
+    // (a total the new lengths asked for and couldn't have: what it misses is said below)
+    laws = keptOf(model).conserved.map((w) => { const law = whole(w); return { ...law, total: law.total + (had?.missed?.get(w) ?? 0) }; });
   }
   // the laws' targets: the carried state's own amounts, by the new drive's conserved combinations
   const ws = evaluate(model, out.u, out.uLo, drive, sample(model).ws), gaussAllowance = allowanceOf(model, out, at ?? { old, state }, ws);
@@ -935,7 +936,7 @@ function lengthened(model, old, had, to) {
   for (const [g, part] of parts) { const id = find(g), ion = ions.find((x) => x.id === id); if (ion) { ion.parts.push(part); ion.passes = true; } else ions.push({ id, z: part.z, parts: [part], passes: part.passes }); }
   const net = new Float64Array(grown.length); // each box's net charge, every ion's, carrier's and its fixed charge, mol/m²
   for (const st of old.layout.stores) if (st.box >= 0 && st.measure > 0 && !st.isotherm && (st.of === 'species' || /^fixed@/.test(st.id))) net[st.box] += st.charge * had.ows.amount[st.index];
-  broughtIn(model, old, had, net, ions, before);
+  had.missed = broughtIn(model, old, had, net, ions, before);
   // (a fixed charge written as a profile along the device: how far from the stretched one the new lengths put each box's)
   const slid = new Float64Array(grown.length);
   for (const st of old.layout.stores) {
@@ -961,6 +962,9 @@ function broughtIn(model, old, { was, grown }, net, ions, laws) {
   const { grid, regions } = old.spec, D = model.facts, sum = (xs, f) => xs.reduce((v, x) => v + f(x), 0);
   const written = ({ spec }, { region, boxes, list }, g) => c0At(spec.regions[region], (spec === old.spec ? list : boxes)[0].st.species, spec.grid.x[g]);
   const cold = (device, parts, take = () => true) => sum(parts, (q) => sum(q[device === old ? 'list' : 'boxes'].filter((_, k) => take(q.boxes[k])), (o) => written(device, q, o.box) * o.measure));
+  const meant = [], growth = (q) => sum(q.list, (o) => (grown[o.box] - 1) * o.measure), meanOf = (q) => sum(q.list, (o) => o.held[0] + o.held[1]) / sum(q.list, (o) => o.measure);
+  // whether an ion has more to spare (by half of what it would hold, stretched) than what is brought leaves it
+  const left = (ion, brings) => sum(ion.parts, ({ list }) => sum(list, volumeOf)) + brings > 0.5 * sum(ion.parts, ({ list }) => sum(list, (o) => grown[o.box] * volumeOf(o)));
   for (const ion of ions) ion.written = true;
   for (const { w, total, gross } of laws) {
     let made = 0;
@@ -970,12 +974,19 @@ function broughtIn(model, old, { was, grown }, net, ions, laws) {
       if (!part.boxes.some(take)) continue;
       mine.add(ion); made += x * (q < D.ns ? 1 : part.z) * cold(old, [part], take);
     }
-    // (where its region is shorter, what is taken has to be there)
-    const there = [...mine].every((ion) => { const had = sum(ion.parts, ({ list }) => sum(list, volumeOf)), now = had + cold(model, ion.parts) - cold(old, ion.parts); return now > 0.5 * sum(ion.parts, ({ list, boxes }) => list.reduce((v, o, k) => v + (volumeOf(o) * boxes[k].measure) / o.measure, 0)); });
-    for (const ion of mine) { ion.counted = true; if (!(Math.abs(made - total) <= 1e-6 * gross && there)) ion.written = false; }
+    const asMade = Math.abs(made - total) <= 1e-6 * gross;
+    for (const ion of mine) { ion.counted = true; if (!asMade) ion.written = false; }
+    if (!asMade) continue;
+    meant.push({ w, ions: mine });
+    // (a shorter region takes what is there: a pair one of which is spent loses its total from both as they stand)
+    if ([...mine].every((ion) => left(ion, cold(model, ion.parts) - cold(old, ion.parts)))) continue;
+    let asks = 0, takes = 0;
+    for (const ion of mine) { const x = w.find(([q]) => q < D.ns && ion.parts.some(({ qs }) => qs.has(q)))?.[1] ?? 0; asks += x * (cold(model, ion.parts) - cold(old, ion.parts)); takes += x * sum(ion.parts, (q) => meanOf(q) * growth(q)); }
+    const by = asks / takes;
+    for (const ion of mine) { ion.written = false; if (by > 0 && by < Infinity) ion.by = by; }
   }
   regions.forEach((_, r) => {
-    const here = ions.flatMap((ion) => ion.parts.filter((q) => q.region === r).map((q) => ({ ion, q, mean: sum(q.list, (o) => o.held[0] + o.held[1]) / sum(q.list, (o) => o.measure) }))), charged = here.filter(({ ion }) => ion.z);
+    const here = ions.flatMap((ion) => ion.parts.filter((q) => q.region === r).map((q) => ({ ion, q, c: 0 }))), charged = here.filter(({ ion }) => ion.z);
     if (!here.length) return;
     // (the charge everything else brings: the region's, box by box, but these ions')
     const more = sum(here[0].q.list, (o) => (grown[o.box] - 1) * o.measure), brought = (q) => sum(q.list, (o) => (grown[o.box] - 1) * (o.held[0] + o.held[1]));
@@ -983,15 +994,28 @@ function broughtIn(model, old, { was, grown }, net, ions, laws) {
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) other += (grown[g] - 1) * net[g];
     for (const boxes of was.places.values()) for (const { st, box, excess } of boxes) if (excess && grid.nodeRegion[box] === r) other += st.charge * (grown[box] - 1) * excess;
     const c0 = ({ ion }) => ion.counted && ion.written, V = sum(here[0].q.list, (o) => o.measure);
-    const shiftOf = (free) => shiftFor(free.map(({ ion, mean }) => [mean, ion.z]), -other / more - sum(charged.filter((x) => !free.includes(x)), (x) => x.ion.z * (c0(x) ? cold(old, [x.q]) / V : x.mean)));
-    let asIs = false, shift = more ? shiftOf(charged.filter((x) => x.ion.passes && !c0(x))) : 0;
-    if (shift === null && charged.some((x) => x.ion.passes && !c0(x))) { asIs = true; shift = shiftOf(charged.filter(({ ion }) => ion.passes)); }
-    shift ??= 0;
-    for (const { ion, q, mean } of here) {
-      const made = c0({ ion }) && !(asIs && ion.z), c = ion.passes && ion.z ? mean * Math.exp(-ion.z * shift) : mean;
-      q.list.forEach((o, k) => { const m = q.boxes[k].measure; o.adds = made ? written(model, q, o.box) * m - written(old, q, o.box) * o.measure : (m - o.measure) * c; });
+    for (const x of here) x.c = c0(x) ? cold(old, [x.q]) / V : meanOf(x.q) * (x.ion.by ?? 1);
+    // Neutral with that: those of no written total that pass out of the region are shifted; or, where they aren't there to be taken (plated out
+    // while the region was longer), the others with them, each set tried in turn, and the totals that then miss are said.
+    let shift = 0, free = [];
+    const spent = charged.some(({ ion }) => ion.by !== undefined), loose = charged.filter((x) => x.ion.passes && !c0(x) && x.ion.by === undefined);
+    if (more && (spent || loose.length)) for (const set of [loose, charged.filter(({ ion }) => ion.by === undefined), charged]) {
+      const psi = shiftFor(set.map(({ ion, c }) => [c, ion.z]), -other / more - sum(charged.filter((x) => !set.includes(x)), ({ ion, c }) => ion.z * c));
+      if (psi === null || !set.every(({ ion, c }) => ion.parts.length > 1 || left(ion, more * c * Math.exp(-ion.z * psi)))) continue;
+      shift = psi; free = set;
+      break;
+    }
+    for (const x of here) {
+      const { ion, q } = x, apart = free.includes(x);
+      if (apart && c0(x)) ion.other = true;
+      q.list.forEach((o, k) => { const m = q.boxes[k].measure; o.adds = c0(x) && !apart ? written(model, q, o.box) * m - written(old, q, o.box) * o.measure : (m - o.measure) * x.c * (apart ? Math.exp(-ion.z * shift) : 1); });
     }
   });
+  // (each total as a cold start of the new device has it, where an ion of it was brought otherwise)
+  return new Map(meant.filter(({ ions: mine }) => [...mine].some((ion) => ion.other || ion.by !== undefined)).map(({ w, ions: mine }) => [w, sum([...mine], (ion) => sum(ion.parts, (part) => part.boxes.reduce((v, b, k) => {
+    const x = w.find(([q]) => (q < D.ns ? b.row < model.layout.n && D.stretches.id[b.row] === q : b.row >= model.layout.n && model.layout.readbacks[b.row - model.layout.n].terminal === q - D.ns));
+    return x ? v + x[1] * (x[0] < D.ns ? 1 : part.z) * (written(model, part, b.box) * b.measure - written(old, part, part.list[k].box) * part.list[k].measure - part.list[k].adds) : v;
+  }, 0)))]));
 }
 
 // ψ for which Σ z·b·exp(−zψ) = want (b > 0): the sum falls as ψ rises. Newton's, kept between its bounds. Where no ψ does, null.
