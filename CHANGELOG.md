@@ -3,7 +3,7 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
-## 2.2.1 (2026-12-11)
+## 2.2.1 (2026-12-12)
 
 Fixes wrong answers that 2.0.0 to 2.2.0 gave without a useful warning. If a page edits, regrids or
 carries a device with traps, update it; if one held at a current (open circuit included), update it and
