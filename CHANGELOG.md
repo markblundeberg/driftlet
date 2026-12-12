@@ -60,6 +60,15 @@ held at a current, should update.
   at the default is warned of, with the `alpha` that gives a measured slope. llms.txt says it too, along with what a contact that
   passes both carriers does to an LED (99% of its current recombines there) and how to set Fermi–Dirac statistics.
 
+- **A `fixedCharge` typed in mol/m³ is said.** It is C/m³ where everything beside it is mol/m³, so a membrane's `-100` for 100 mM was
+  96,485 times too small: it solved, with a Donnan potential of −0.0003 mV for −22.6 and no warning. `describe()` and `check()` now say so and what to write, and llms.txt gives the unit.
+
+- **A nerve warmed without its gates is said**: T edited alone left Hodgkin and Huxley's rates at 6.3 °C, and a spike at 25 °C five times too long. The warning gives the temperature
+  the gates are for, and the edit.
+
+- **`live()`: two edits in one tick that only hold together** (a bath's two ions, a T and its materials) are tried together where one alone is refused; and a `set()` to the
+  drive a transient already has no longer ends it when an edit comes in the same tick.
+
 - **A closed beaker's refusal says what to write.** A neutral solution with no contact has nothing to measure φ from, and an AI asked
   for a titration met four refusals before one that worked. One end that reads an ion the beaker holds,
   `ohmic({ carriers: ['Na+'], V: 0 })`, settles it and passes nothing; the message and llms.txt now say so.

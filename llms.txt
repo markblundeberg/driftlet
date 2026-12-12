@@ -92,7 +92,8 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
 ## Rules that keep a page right
 
 - **Units are SI**: m, mol/m³ (1 mol/m³ = 1 mM, 1 M = 1000; 1e16 cm⁻³ is only 0.0166), J/mol,
-  m²/s, V, A/m², F/m² (1 µF/cm² = 0.01), S/m², s, K. `units` converts in (`units.um(1)`, `perCm3`,
+  m²/s, V, A/m², F/m² (1 µF/cm² = 0.01), S/m², s, K. `fixedCharge` alone is C/m³: a membrane's
+  100 mM of fixed anions is `-100 * FARADAY`. `units` converts in (`units.um(1)`, `perCm3`,
   `eV` to J/mol, `cm2PerS`, `molar`, `uFperCm2`, `mSperCm2`, `cm6PerS`) and back (`units.toPerCm3`,
   `toEV`, `toMolar`, `toUm`, …). Write every textbook number through it: a slip of 10× or 100× that
   lands on a plausible value (G in mS/cm², P in cm/s, concentrations in M, α in cm⁻¹) can't be caught.
@@ -183,7 +184,8 @@ Errors say what to give. Beyond those:
   At another T, `semiconductor('Si', { T })` moves the gap, N_c, N_v and the mobilities;
   `aqueous(names, { T })` moves D (H⁺'s and OH⁻'s are yours to give), ε and μ° over 0–50 °C.
   Use `waterMu0(T)` for liquid water in `fixed`. A live change of T is one edit:
-  `dev.edit({ T: 350, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si })`.
+  `dev.edit({ T: 350, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si })`. A nerve's gates
+  go with it too (`'interfaces/in|out/gates': hodgkinHuxley({ T }).gates`): three times as fast every 10 K.
 - **A steady solve of a closed cell where every ion can cross** is complete mixing. To watch a
   junction or a salt bridge form, `advance()` from the unmixed `c0` (cold), a species one solution
   holds none of given a trace (1e-6 mol/m³). The junction's voltage is there once the step has
@@ -225,7 +227,7 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
 | `T` | the temperature, K (required) |
 | `library` | data pieces `{ species, materials }`, merged by name: the kit's `semiconductor('Si')`, `aqueous(names)`, `metal('Pt')` |
 | `species`, `materials` | your own, beside the library's |
-| `regions` | left to right, each `{ name, material, length }` with `donors`, `acceptors`, `fixedCharge`, `c0`, `grid` |
+| `regions` | left to right, each `{ name, material, length }` with `donors`, `acceptors` and `c0` (mol/m³), `fixedCharge` (C/m³), `grid` |
 | `interfaces` | the faces between regions, keyed `'A\|B'` by their names: only where a default doesn't apply |
 | `contacts` | `{ left, right }`: the ends (one left out is sealed) |
 | `ports` | internal terminals by name, attached sideways to a window of a region |
