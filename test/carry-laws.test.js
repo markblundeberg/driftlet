@@ -1,0 +1,155 @@
+// What a carry keeps, read by the public numbers alone (src/carry.js rules 2 and 3): each conserved law's total, the
+// ions in the profiles, in a contact's box and on a plate together, before and after a regrid or an edit, at a
+// voltage, at open circuit and while a current charges the cell. At a held current it is that whole that stands
+// still, not the free ions nor the charge alone: a contact's box holds what its voltage and the new device's laws
+// give it, so the stretch it feeds takes up the difference. (In 2.0.0 to 2.2.0 an edit of μ° at open circuit made
+// 16% more ions, and a trap's or a bound ion's carried total was tens of times off, each "ok".)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { ownerOf } from '../src/api.js';
+import { families, rng, hash } from '../bench/families.js';
+import { saltCell, NACL, RT as RT_DIFFUSE } from './diffuse-fixtures.js';
+
+const T = 300, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
+const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol * Math.abs(b), `${what}: ${a} against ${b} (${(a / b - 1).toExponential(2)}, allowed ${tol})`);
+const ok = (r) => { assert.ok(r.ok, r.reason); return r; };
+// ∫c dV of each species over the electrolyte, from the profiles: each node's value over half the cells beside it, in
+// its own region (a shell's volume in a ball of inner radius r0)
+function amounts(r, r0) {
+  const { definition: def } = ownerOf(r).device, x = r.x, n = x.length, out = {};
+  let region = 0;
+  const shell = (a, b) => (r0 === undefined ? b - a : (4 / 3) * Math.PI * ((r0 + b) * (r0 + b) * (r0 + b) - (r0 + a) * (r0 + a) * (r0 + a)));
+  for (let k = 0; k < n; k++) {
+    const first = k === 0 || x[k] === x[k - 1], last = k === n - 1 || x[k] === x[k + 1];
+    if (first && k > 0) region++;
+    if (def.materials[def.regions[region].material].conductor) continue;
+    const v = shell(first ? x[k] : (x[k - 1] + x[k]) / 2, last ? x[k] : (x[k] + x[k + 1]) / 2);
+    for (const [name, c] of Object.entries(r.c)) if (Number.isFinite(c[k])) out[name] = (out[name] ?? 0) + c[k] * v;
+  }
+  return out;
+}
+
+// A salt film, its right contact passing the cation alone (or a pinned plate's), its left the anion alone or a
+// blocking plate; the last few nodes under a barrier or in a well; the cation monovalent or divalent, free or bound to
+// sites that can't move.
+const L = 4e-8, R0 = 4e-8, ion = (D) => ({ D, cRef: 10, mu0: 0 });
+function film({ left, right, epsr = 78, end, z, ball, bound }) {
+  const M = z === 1 ? 'M+' : 'M2+', h = end === 'barrier' ? 2e4 : -8e3, hill = { mu0: { x: [0, 0.94 * L, 0.98 * L, L], values: [0, 0, h, h] } };
+  return { M, def: {
+    T, species: [{ name: M, z }, { name: 'X-', z: -1 }, ...(bound ? [{ name: 'S', z: 0 }, { name: 'MS', z }] : [])],
+    materials: { w: { epsr, species: { [M]: ion(1e-9), 'X-': ion(1e-9), ...(bound && { S: ion(0), MS: ion(0) }) } } },
+    regions: [{ name: 'el', material: 'w', length: L, c0: { [M]: 10, 'X-': 10 * z * (bound ? 1.2 : 1), ...(bound && { S: 2, MS: 2 }) }, ...(end !== 'flat' && { grade: { species: { [M]: hill, 'X-': hill } } }) }],
+    ...(ball && { geometry: { type: 'spherical', r0: R0 } }), ...(bound && { bulkReactions: [{ equation: `${M} + S = MS`, kf: { w: 1e6 } }] }),
+    contacts: { left: left === 'plate' ? { capacitance: { C: 0.05, zeroCharge: 0 }, V: 0 } : { terminal: 'X-', species: { 'X-': 'equilibrium' }, phi: 'uncharged', V: 0 },
+      right: { terminal: M, species: { [M]: 'equilibrium' }, phi: right === 'pinned' ? { type: 'pinned', zeroCharge: 0 } : 'uncharged', V: 0 } },
+    grid: { hmin: 5e-10, hmax: 2e-9 },
+  } };
+}
+
+test('a driven contact: free ions, ions in its box and charge on its plate together, unchanged by every regrid and edit, or refused by name', () => {
+  let judged = 0, refused = 0, worst = { off: 0 };
+  for (const left of ['anion', 'plate']) for (const right of ['uncharged', 'pinned']) for (const end of ['flat', 'barrier', 'well']) for (const [z, ball, bound] of [[1, false, false], [2, false, true], [1, true, true], [2, true, false]]) for (const epsr of left === 'plate' || right === 'pinned' ? [78] : [78, 0]) {
+    const { M, def } = film({ left, right, epsr, end, z, ball, bound }), dev = compile(def), at = ok(dev.solve({ V: { right: 0.01 } })), r0 = ball ? R0 : undefined;
+    const law = (r) => { const a = amounts(r, r0); return { ion: a[M] + (a.MS ?? 0) + r.terminals.right.charge / (z * FARADAY), ...(bound && { sites: a.S + a.MS }), ...(left === 'plate' && { 'X-': a['X-'] }) }; };
+    const ways = { finer: () => dev.regrid({ hmin: 2e-10, hmax: 1e-9 }), coarser: () => dev.regrid({ minCells: 8 }), longer: () => dev.edit({ 'regions/el/length': 1.7 * L }), shorter: () => dev.edit({ 'regions/el/length': 0.6 * L }), up: () => dev.edit({ [`materials/w/species/${M}/mu0`]: 4000 }), down: () => dev.edit({ [`materials/w/species/${M}/mu0`]: -4000 }) };
+    for (const [how, r] of [['open', ok(dev.solve({ from: at, I: { right: 0 } }))], ['charging', ok(dev.advance({ from: at, by: 1e-7, I: { right: ball ? 1e-12 : 50 }, promise: false }))]]) for (const [way, make] of Object.entries(ways)) {
+      const c = make().carry(r), what = `${left}, ${right}, ε ${epsr}, ${end}, z ${z}${ball ? ', ball' : ''}${bound ? ', bound' : ''}, ${how}, ${way}`;
+      if (!c.ok) {
+        // (a well's end box on 5 nm cells, at the charge its plate keeps, would hold more than there is)
+        refused++;
+        assert.ok(right === 'pinned' && end === 'well' && way === 'coarser' && /at its held current the device keeps|did not converge|algebraic rows/.test(c.reason), `${what}: ${c.reason}`);
+        continue;
+      }
+      judged++;
+      const before = law(r), after = law(c), size = amounts(r, r0)[M];
+      for (const k of Object.keys(before)) { const off = Math.abs(after[k] - before[k]) / Math.max(size, Math.abs(before[k])); if (off > worst.off) worst = { off, what: `${what}: ${k}` }; assert.ok(off <= 1e-11, `${what}: ${k} ${before[k]} → ${after[k]} (${off.toExponential(2)})`); }
+    }
+  }
+  assert.ok(judged >= 700 && refused <= 14, `${judged} judged, ${refused} refused; worst ${JSON.stringify(worst)}`);
+});
+
+// Contacts that pass one ion each, at open circuit: the film's ions can't leave, and where nothing flows and its ends
+// carry no charge it is one Boltzmann profile, so V = 2V_T·ln(c/c_before) + Δμ°/F for the bulk concentration c.
+const selective = (grid, grade) => ({
+  T, species: [{ name: 'M+', z: 1 }, { name: 'X-', z: -1 }], materials: { w: { epsr: 78, species: { 'M+': ion(1e-9), 'X-': ion(1e-9) } } },
+  regions: [{ name: 'el', material: 'w', length: 2e-8, c0: { 'M+': 10, 'X-': 10 }, ...(grade && { grade: { species: { 'M+': { mu0: grade }, 'X-': { mu0: grade } } } }) }],
+  contacts: { left: { terminal: 'X-', species: { 'X-': 'equilibrium' }, phi: 'uncharged', V: 0 }, right: { terminal: 'M+', species: { 'M+': 'equilibrium' }, phi: 'uncharged', V: 0 } }, grid,
+});
+test('at open circuit a carry lands on the voltage its ions set: through a barrier only the last node samples, a length, a change of μ°', () => {
+  const opened = (dev) => ok(dev.solve({ from: ok(dev.solve()), I: { right: 0 } }));
+  // (40 cells to 8: the half cell under the barrier is empty, so the bulk's 39.5 of 40 parts hold what 7.5 of 8 then do)
+  const fine = compile(selective({ minCells: 40 }, { x: [0, 0.975 * 2e-8, 0.99 * 2e-8, 2e-8], values: [0, 0, 1e5, 1e5] })), coarse = fine.regrid({ minCells: 8 }), r = opened(fine), c = ok(coarse.carry(r)), s = ok(coarse.solve({ from: c }));
+  const V = 2 * VT * Math.log(79 / 80 / (15 / 16));
+  for (const [what, q] of [['carried', c], ['solved', s]]) { near(q.terminals.right.V, V, 1e-9, `${what}: V`); near(amounts(q)['M+'], amounts(r)['M+'], 1e-12, `${what}: M+`); }
+  assert.ok(Math.abs(ok(fine.solve({ from: fine.carry(s) })).terminals.right.V) < 1e-12, 'and back to 0');
+  const plain = compile(selective({ hmin: 1e-9, hmax: 1e-9 })), p = opened(plain);
+  for (const [what, patch, want] of [['twice as long', { 'regions/el/length': 4e-8 }, -2 * VT * Math.log(2)], ['μ° lower', { 'materials/w/species/M+/mu0': -5000 }, -5000 / FARADAY], ['μ° much higher', { 'materials/w/species/M+/mu0': 1e5 }, 1e5 / FARADAY]]) {
+    const next = plain.edit(patch), q = ok(next.carry(p));
+    near(q.terminals.right.V, want, 1e-9, `${what}, carried`); near(ok(next.solve({ from: q })).terminals.right.V, want, 1e-9, `${what}, solved`); near(amounts(q)['M+'], amounts(p)['M+'], 1e-12, `${what}: M+`);
+  }
+});
+
+test('a law the new grid can\'t hold is refused by name', () => {
+  const { def } = film({ left: 'plate', right: 'pinned', end: 'well', z: 1 }), dev = compile(def), r = ok(dev.solve({ from: ok(dev.solve({ V: { right: 0.01 } })), I: { right: 0 } })), c = dev.regrid({ minCells: 8 }).carry(r);
+  assert.ok(!c.ok);
+  assert.match(c.reason, /at its held current the device keeps M\+ in el \+ the right terminal's charge, .* in the state, and the carried state can hold only/);
+});
+
+test('stress cells, held at a voltage, at a current and open: each sealed ion\'s amount through a regrid and an edit', () => {
+  let judged = 0;
+  for (const family of ['cell', 'echem']) for (let k = 0; k < 24; k++) {
+    const { def, plan } = families[family](rng(hash(family) + k)), dev = compile(def), r = dev.solve({ V: { [plan.side]: plan.V } });
+    if (!r.ok) continue;
+    // (an ion no contact passes and no reaction makes)
+    const { spec } = ownerOf(r).model, used = JSON.stringify([def.contacts, def.interfaces, def.bulkReactions, def.ports]);
+    const sealed = spec.species.filter((s) => s.z !== 0 && !used.includes(`"${s.name}"`) && !used.includes(`${s.name} `)).map((s) => s.name).filter((n) => r.c[n]?.some(Number.isFinite) && !Object.values(dev.definition.materials).some((m) => m.conductor?.species === n));
+    const wet = def.regions.filter((q) => !dev.definition.materials[q.material].conductor);
+    for (const s of [r, dev.solve({ from: r, I: { [plan.side]: r.terminals[plan.side].current } }), dev.solve({ from: r, I: { [plan.side]: 0 } })]) for (const next of [dev.regrid({ regions: Object.fromEntries(wet.map((q) => [q.name, { hmin: q.length / 500, hmax: q.length / 30 }])) }), dev.edit({ [`regions/${wet[0].name}/length`]: 1.3 * wet[0].length })]) {
+      if (!s.ok) continue;
+      const c = next.carry(s);
+      if (!c.ok) continue;
+      const a = amounts(s), b = amounts(c);
+      if (Object.keys(r.interfaces).some((f) => Object.keys(r.interfaces[f].diffuse ?? {}).length)) continue; // (an analytic layer holds ions no profile shows)
+      for (const n of sealed) { judged++; near(b[n], a[n], 1e-11, `${family} ${k}: ${n}`); }
+    }
+  }
+  assert.ok(judged >= 40, `${judged} amounts judged`);
+});
+
+test('an inner plane\'s adsorbate is its species\': another on the same sites is refused, not renamed', () => {
+  const a = { sites: 2e-6, theta0: 0.5, k: 1e-3, mu0: -RT_DIFFUSE * Math.log(1000) }, def = saltCell({ V: 0, ions: [...NACL(), ['A', 0, 1], ['B', 0, 1]], inner: { right: { C: 0.8, adsorbates: { A: a } } } });
+  for (const k of ['A', 'B']) delete def.contacts.right.species[k];
+  delete def.interfaces[0].phi; def.interfaces[0].capacitance = { C: 0.2 };
+  const dev = compile(def), r = ok(dev.solve()), theta = (q) => Object.values(q.interfaces['a|b'].adsorbates)[0].A.theta;
+  const c = dev.edit({ 'interfaces/a|b/inner/right/adsorbates': { B: a } }).carry(r);
+  assert.ok(!c.ok);
+  assert.match(c.reason, /the new device has the adsorbate on the inner plane of face 'a\|b' on its right side .* nothing to say about/);
+  // (the same species with another rate is the same amount)
+  near(theta(ok(dev.edit({ 'interfaces/a|b/inner/right/adsorbates': { A: { ...a, k: 2e-3 } } }).carry(r))), theta(r), 1e-12, 'θ');
+});
+
+test('a carry to another T keeps each concentration where c_ref changes too', () => {
+  const dev = compile({ T: 300, species: [{ name: 'A', z: 0 }], materials: { m: { epsr: 0, species: { A: { D: 1e-9, cRef: 1, mu0: 0 } } } }, regions: [{ name: 'a', material: 'm', length: 1e-6, c0: { A: 1 } }], contacts: { right: { species: { A: { type: 'equilibrium', mu: 0 } } } }, grid: { minCells: 10 } });
+  // (μ° raised by RT ln 2 as c_ref doubles: the same solution, written from another reference)
+  const next = dev.edit({ T: 400, 'materials/m/species/A/cRef': 2, 'materials/m/species/A/mu0': GAS_CONSTANT * 400 * Math.log(2) }), c = ok(next.carry(ok(dev.solve())));
+  for (const v of c.c.A) near(v, 1, 1e-12, 'its concentration');
+});
+
+test('diodes and MOS stacks at the current they pass carry through a regrid and an edit, none refused, the driven terminal\'s charge kept', () => {
+  // (contacts held neutral, where the charge reads through the end's own φ̂, and a gate that is a sealed metal, whose
+  // charge is its electrons' amount)
+  let judged = 0;
+  for (const family of ['semi', 'mos']) for (let k = 0; k < 12; k++) {
+    const { def, plan } = families[family](rng(hash(family) + k)), dev = compile(def), at = ok(dev.solve({ V: { [plan.side]: plan.V } })), r = dev.solve({ from: at, I: { [plan.side]: at.terminals[plan.side].current } });
+    if (!r.ok) continue;
+    const wet = def.regions.filter((q) => !dev.definition.materials[q.material].conductor), [name, sp] = Object.entries(dev.definition.materials[wet[0].material].species).find(([, v]) => v.D > 0), q = { ...dev.definition.grid };
+    for (const next of [dev.regrid({ ...q, hmin: 0.6 * q.hmin, hmax: 0.6 * q.hmax }), dev.edit({ [`materials/${wet[0].material}/species/${name}/mu0`]: (sp.mu0 ?? 0) + 3000 })]) {
+      const c = next.carry(r), Q = r.terminals[plan.side].charge;
+      assert.ok(c.ok, `${family} ${k}: ${c.reason}`);
+      assert.ok(Math.abs(c.terminals[plan.side].charge - Q) <= 1e-9 * Math.abs(Q) + 1e-15, `${family} ${k}: ${Q} → ${c.terminals[plan.side].charge}`);
+      judged++;
+    }
+  }
+  assert.ok(judged >= 40, `${judged} judged`);
+});

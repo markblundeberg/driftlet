@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../tools/repo.js';
-import { pageTheory } from '../tools/demo-page.js';
+import { pageTheory, runPage } from '../tools/demo-page.js';
 
 const demos = join(root, 'demos');
 const text = (f) => readFileSync(join(demos, f), 'utf8');
@@ -228,6 +228,14 @@ test('demos/channel.html: the conductance against Teorell–Meyer–Sievers, sel
   const ratio = (s) => -s.I[0] / s.I.at(-1); // |I(−200 mV)| / I(+200 mV)
   const [uniform, half, bipolar] = [ratio(await iv('uniform')), ratio(await iv('half')), ratio(await iv('bipolar'))];
   assert.ok(Math.abs(uniform - 1) < 1e-6 && half > 1.1 && bipolar > 30, `${half}, ${bipolar}`);
+});
+
+test('demos/channel.html draws the channel a result is of, not the one the sliders already ask for', async () => {
+  // (the sweep begun with the page ends while a much longer left reservoir is being solved, and draws the old,
+  // short channel: read at the new sliders, its window held none of it and the chart threw)
+  const { errors, svgs } = await runPage(text('channel.html'), { moves: [['cl', -1]], frames: 0 });
+  assert.deepEqual(errors.map((e) => String(e?.message ?? e)), []);
+  assert.ok(svgs.conc && svgs.rho, `drawn: ${Object.keys(svgs)}`);
 });
 
 test('demos/daniell.html: the bridged cell against the numbers the page gives', async () => {
