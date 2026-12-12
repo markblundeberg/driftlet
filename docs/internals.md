@@ -1842,26 +1842,29 @@ nothing but diffusion between, has to be able to screen, so it is carried at the
 the contact's (`follow`). Where that φ goes is read in the contact's own box: to where the ions it holds have the net charge they had. Nothing in that
 asks what was edited or how it was written, so a bath by its composition and the same links written out carry alike, as do a μ° under a bath and the
 same shift in the reaction, a reference electrode, and a temperature with its materials. Where a current drives the contact, φ stays and V goes the other
-way, so a wire's change of reference moves V by just that and no ion. Behind a membrane's leak an ion keeps its amounts, as behind a wall, so a patch whose
+way, so a wire's change of reference moves V by just that and no ion. Behind a membrane's leak an ion keeps its amounts, as behind a wall, and so do a cell's anions that its membrane blocks and an ion adsorbed on an electrode; so a patch whose
 capacitance doubles keeps its charge at open circuit and halves its voltage.
 
-Electrons and holes keep their levels. It isn't a matter of right: keep their amounts and the kilovolts don't come, as long as a doping brings its carriers with it.
+Electrons and holes, by name or by the `band` their material gives them, keep their levels. It isn't a matter of right: keep their amounts and the kilovolts don't come, as long as a doping brings its carriers with it.
 But the state then starts a dielectric time away from anything a page shows. On an npn transistor a steady solve from it took 128 iterations for 6, a frame after it five times
 the steps, and the first instant read 10⁷ A/m².
 
 A length (rule 2d) isn't something the ions go through. The definition writes densities, so a longer region brings its fixed charge, and
 its ions have to come with it: kept as they were, 20 nm more of a perovskite held a net charge of 0.05 C/m², which the contacts' carriers hid, and J_sc fell from
 221 to 42 A/m² with every book balanced. `restock` puts the old state's amounts in the new lengths, and the edit then goes node to node as any other. One question is asked, once,
-of the state on its own nodes: is each total nothing changes still what c0 made it (`writtenTotals`)? Those change by what c0 makes of the new device beside what it made of the old, each summed
-from its definition box by box, so a cell holds what its own cold start would, whatever the path. Another grid's sample of a profile is off by parts in a million and is still
-c0's; its offset goes along. (Held to equality instead, and asked after the state had been put on new nodes, a graded film's total was taken for one with a history and came out a fifth short.) The profile is the stretched one, and as near to it
+of the state on its own nodes: is each total nothing changes still what c0 made it (`writtenTotals`)? Those change by what c0 makes of the new device beside what it made of the old,
+so a cell holds what its own cold start would, whatever the path. What c0 makes is its integral (`madeOf`), not its sample on some nodes: ten cells can miss a narrow pulse of salt
+that two hundred see, and a film that has long since mixed doesn't care. So onto other nodes alone every total stays, with one exception. A graded fixed charge is read
+afresh on the new nodes, its sample is another charge by parts in a million, and the ions set beside it have to follow by that much, or a film with no carriers to hide it stands at
+kilovolts. They do, by that charge and no more (`resampled`), each in proportion to $`z^2c`$. Both are the device's own and not the path's, so a slider dragged through any grids and back leaves
+nothing behind. The profile is the stretched one, and as near to it
 as those totals and each box's net charge allow: $`c\,e^{\Sigma x\lambda - z\psi}`$, one $`\lambda`$ per total, with $`x`$ what the species counts in it, and one
 $`\psi`$ per box. The $`\lambda`$ are per total and not per species so that a pair at equilibrium stays there: lengthened with each isomer given its own c0,
 a film at rest started to react. An ion that can't move takes no $`\psi`$, so a background of them is carried as the same charge written `fixedCharge`.
 
 What the tests of a carry kept missing, two reviewers found in an hour each, and it was always one kind of thing: the same device and edit, said another way, gave
 another answer. `npm run carry` asks that of random small devices (species in reverse, a bath or its links, two halves of an edit, two edits in either order, there and
-back, a nanokelvin more), and whether an instant edit moved what no instant can.
+back, a nanokelvin more, carriers under other names), whether an instant edit moved what no instant can, and whether another grid changed what the device holds.
 
 Onto new nodes (rule 2a) the old device is put on them first, unedited (`onNodes`, compiled on the new
 device's cells), and the edit then goes node to node. The first step is the one place where levels are kept for the

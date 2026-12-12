@@ -51,8 +51,8 @@
 //        with the contact's, which is read in the contact's own box: to where the ions held there have the net charge they had, whatever
 //        was edited (the bath, its electrode, the material) and however the bath is written. At an end held at a voltage φ̂ goes there, and by
 //        place between two such ends; at one a current or a source behind R drives, φ̂ stays and V̂ goes the other way. Behind a membrane's leak an ion keeps
-//        its amounts, as behind a wall.
-//      - electrons and holes a contact feeds, itself or through recombination, keep their levels, and a wire that drives them its voltage (pinned). Their
+//        its amounts, as behind a wall, and so do one that only a driven end feeds (a cell's A⁻, which its membrane blocks) and an adsorbate.
+//      - electrons and holes (e-, h+, or any species its material gives a band) a contact feeds, itself or through recombination, keep their levels, and a wire that drives them its voltage (pinned). Their
 //        amounts kept instead are right too, and raise nothing like a kilovolt, but the dielectric time then has to be stepped through after every edit,
 //        with currents of 1e7 A/m² in the first frame, and a steady solve starts far from its answer. (classesOf)
 //   2a. Onto new nodes (another grid; a length that changes the number of cells) the old device is put on them first, as it
@@ -77,12 +77,13 @@
 //   2d. Onto new lengths, or a new cross-section, a longer region holds more of the same material, a shorter one less: the definition writes densities, so its
 //      fixed charge comes with the length, and what it holds must too, or the difference is a net charge nobody put there. The old state's amounts are put in the
 //      new device first (restock), and rules 2 and 3 keep those. Each total nothing changes (a combination over stretches: an ion sealed in, a pair that reacts, sites and
-//      what sits on them) that is still what c0 makes it in the state, read once on the state's own nodes, changes by what c0 makes on the new device's nodes beside
-//      what it made there (writtenTotals): a cold start's, wherever the ions went and however often a length went out and back. (Still c0's: to a part in a
-//      thousand, and the difference kept, so a state some other grid sampled c0 for is no history.) Onto new nodes alone the same goes for a total that counts ions, since the
-//      fixed charge beside them is read afresh there; a neutral one is kept. What can't move isn't moved. The
+//      what sits on them) that is still what c0 makes it in the state changes by what c0 makes of the new device beside what it made of the old
+//      (writtenTotals): a cold start's, wherever the ions went and however often a length went out and back. (Still c0's: to a part in a hundred, and the difference
+//      kept, so little hangs on it.) What c0 makes is its integral, not its sample on some nodes (madeOf): a grid is no process, so onto new nodes alone every total is
+//      kept, a salt's and a neutral species' alike. But a fixed charge's profile is read afresh there, and the ions c0 set beside it follow it by that much
+//      charge (resampled). What can't move isn't moved. The
 //      rest is the stretched profile, every concentration as it was, and no more than the totals and charges need: one multiplier for each total,
-//      so that a reaction at equilibrium stays there, and one ψ in each box for its net charge, which stays what it was, the new
+//      so that a reaction at equilibrium stays there (but between ions one of which can't move), and one ψ in each box for its net charge, which stays what it was, the new
 //      material being neutral. (A layer's charge stretched with it would leave, at a held current, volts through the bulk.) A total that isn't c0's any
 //      more is the stretched profile's. Where the totals ask another charge than the boxes' have (walls of another area), the layers at a wall held at a voltage make it up;
 //      and what still can't be had is said (2c).
@@ -106,8 +107,8 @@
 //      fixed charge the change moved, and, for an edit, what each species gained or lost: a stretch
 //      open to a reservoir keeps its levels (rule 2), so its reservoir supplied the charge's counterpart
 //      at once, and the transient that would have brought it is skipped).
-//   3a. In a strictly neutral region (ε = 0) no row of rule 3 sets φ̂ along it, the currents do: at a driven end the carried state is one
-//      backward-Euler step on, of no length to speak of (instant), so its V̂ is the new device's own.
+//   3a. In a strictly neutral region (ε = 0) no row of rule 3 sets φ̂ along it, the currents do: φ̂ there, and a driven end's V̂, are those of one
+//      backward-Euler step on, of no length to speak of (instant), and they alone: no amount is the step's, or a fast reaction would have gone on in no time.
 //   4. Clock kept. Its laws' targets are its own amounts' (each conserved combination of the new
 //      drive), its controls and drive sample the old ones by terminal name. The BDF2 history, the
 //      last step's terminal currents and tie fluxes are not carried: the next advance starts with a
@@ -981,8 +982,8 @@ function backgrounds({ old, state, drive, from }) {
 // Rule 2d. The old state's amounts (had), each box grown as the new device has it (its nodes the new one's; or, onto other nodes, as it was), put at the
 // totals written: every concentration as it was, and then no more than that needs. What can't move isn't moved. The rest are f·b·exp(Σ xλ − zψw): one λ for
 // each written total, x what the species counts in it (so a reaction at equilibrium stays there), and one ψ in each box, for its net charge, which stays
-// what it was: the new material comes neutral. Fed ions and carriers count in that, and w is 1 for an ion that can cross its region in years, and falls to
-// 0 with its D: one that barely moves is carried as one that can't.
+// what it was: the new material comes neutral. Fed ions and carriers count in that, and w is 1 for an ion that moves, and falls to
+// 0 with its D, whatever its region: one that all but can't is carried as one that can't.
 const FROZEN = 1e-30; // m²/s
 function restock(model, old, from, had, totals, onto) {
   const { was, now, ows } = had, L = old.layout, n = L.n, { grid, regions, materials } = old.spec, next = model.spec, grown = grid.vol.map((v, g) => (onto && v > 0 ? next.grid.vol[g] / v : 1));

@@ -30,10 +30,13 @@ held at a current, should update.
   face it favoured depended on which way round the device was written. Every concentration now stays. A solution with
   activity coefficients can be carried across a temperature too, where it was refused.
 
-- **A membrane whose capacitance is edited keeps its charge at open circuit**: doubled, V_m halves and the leaks bring it back over milliseconds, where it used to stay put. Ions behind a
-  membrane's leak keep their amounts.
+- **A membrane whose capacitance is edited keeps its charge at open circuit**: doubled, V_m halves and the leaks bring it back over milliseconds, where it used to stay put. So
+  does an axon's, with the anions its membrane blocks, at rest or in the middle of a spike.
 
-- **Strictly neutral water (ε = 0) at a held current** showed the old voltage for one frame after an edit of a diffusivity or a length. It shows the new one.
+- **Strictly neutral water (ε = 0)** showed the old φ, and at a held current the old voltage, for one frame after an edit of a diffusivity, a bath or a length. It shows the new one.
+
+- **An ion adsorbed on an electrode keeps its coverage through an edit** of its energy, as everything stored does. It used to jump at once (6.9% to 12.6% for 10 kJ/mol), however slowly it is
+  exchanged, and at open circuit take the voltage with it.
 
 - **Far fewer refusals.** Of 1173 regrids and edits of random devices, 225 were refused, and none is now. A cell at
   open circuit no longer starts volts or kilovolts from its answer after a regrid.
