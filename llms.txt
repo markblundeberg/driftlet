@@ -379,7 +379,9 @@ node by node: a state it didn't simulate reaching (a packet already injected, a 
 - **Events and storage.** To stop at an event (a cut-off voltage), advance in short calls and test
   after each. A device that only stores what comes in (a host filling at a current, a gate
   charging) has no steady state at that current: `solve()` refuses, saying so; `advance()` it. At
-  `I: 0`, `solve({ from })` keeps the charge the state holds (a battery at its state of charge).
+  `I: 0`, `solve({ from })` keeps the charge the state holds (a battery at its state of charge). Held
+  at a voltage, a closed battery's steady state is the dead one, I = 0, its ions moved until it rests
+  there: to draw its discharge or its I–V curve, `advance()` from the rest.
 - **Other verbs**, each from a steady state you pass. `dev.impedance({ from, terminal, f })` is the
   small-signal Z(f), in Ω·m²: `{ f, Z: { re, im }, Y, currents }`, arrays over the frequencies
   (`Z.re[k]`). `dev.stability({ from })` asks whether it would stay: `verdict` `'stable'`,
