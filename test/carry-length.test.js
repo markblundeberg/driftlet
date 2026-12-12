@@ -66,6 +66,12 @@ test('a junction whose donors are ions that barely move, reverse biased, its n s
   for (const f of [1.002, 0.998]) { const c = ok(dev.edit({ 'regions/n/length': f * 1e-6 }).carry(s)); assert.equal(c.x.length, s.x.length); c.c['D+'].forEach((v, k) => { if (c.region[k] === 0 && c.region[k + 1] === 0) same(v, s.c['D+'][k], 2e-6, `×${f}, at ${c.x[k]} m`); }); }
 });
 
+test('a transistor whose base is held all through by its wire, the base made thinner and thicker: the collector current is the new one\'s', () => {
+  const n = units.perCm3(1e17), dev = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'emitter', material: 'Si', length: 3e-7, donors: 10 * n }, { name: 'base', material: 'Si', length: 2e-7, acceptors: n }, { name: 'collector', material: 'Si', length: 6e-7, donors: n / 10 }], bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 1 }) }, ports: { base: { region: 'base', terminal: 'h+', species: { 'h+': 'equilibrium' }, V: 0.6 } }, grid: { hmin: 5e-10, hmax: 2e-8 } });
+  const s = ok(dev.solve()); for (const f of [0.85, 1.2]) { const next = dev.edit({ 'regions/base/length': f * 2e-7 }); same(ok(next.solve({ from: ok(next.carry(s)) })).terminals.right.current, ok(next.solve()).terminals.right.current, 1e-6, `×${f}: I_C`); }
+});
+
 test('a background written as a table along the device, its film made longer: the ions go with it, the film neutral and flat as a cold one', () => {
   const x = [0, 4e-7, 6e-7, 1e-6, 2e-6], N = [20, 20, 60, 60, 60], dev = compile({ T: 300, species: [{ name: 'V+', z: 1 }], materials: { w: { epsr: 30, species: { 'V+': ion(1e-12) } } }, regions: [{ name: 'film', material: 'w', length: 1e-6, fixedCharge: { x, values: N.map((v) => -v * FARADAY) }, c0: { 'V+': { x, values: N } } }], contacts: { left: plate(0), right: plate(0) }, grid: { hmin: 1e-9, hmax: 2e-8 } });
   for (const f of [1.1, 0.95]) { const next = dev.edit({ 'regions/film/length': f * 1e-6 }), c = ok(next.carry(ok(dev.solve({ from: ok(dev.solve()), I: { right: 0 } })))), cold = ok(next.solve({ from: ok(next.solve()), I: { right: 0 } })); for (const [k, v] of Object.entries(totals(cold))) if (/V\+/.test(k)) same(totals(c)[k], v, 1e-9, k); near(c.terminals.right.V, cold.terminals.right.V, 0.02, `×${f}: V`); near(Math.max(...c.phi) - Math.min(...c.phi), Math.max(...cold.phi) - Math.min(...cold.phi), 0.02, `×${f}: φ's span`); }
@@ -133,6 +139,7 @@ test('E° edited beside a bath, written in the ion\'s μ° or in the reaction: V
   const turned = ok(dev.solve({ from: rest, V: { left: rest.terminals.left.V }, I: { right: 0 } })), back = ok(dev.edit({ 'materials/water/species/Fe3+/mu0': m0 + 0.05 * FARADAY }).carry(turned));
   same(node(back, 'Fe3+'), 5, 1e-6, 'Fe³⁺ at the electrode'); near(back.terminals.right.V, ok(dev.edit({ 'interfaces/Pt|layer/reactions': stirred(0.05 * FARADAY).interfaces['Pt|layer'].reactions }).carry(turned)).terminals.right.V, 1e-9, 'V of the bath\'s wire, either way');
   near(ok(dev.edit({ 'materials/water/species/Fe3+/mu0': m0 + 0.05 * FARADAY }).advance({ from: back, by: 1e-9, ...fast })).terminals.right.V, turned.terminals.right.V - 0.05, 1e-6, 'and 1 ns on');
+  const K = ok(dev.edit({ 'materials/water/species/K+/mu0': dev.definition.materials.water.species['K+'].mu0 + 5000 }).carry(turned)); near(K.terminals.right.V, turned.terminals.right.V, 1e-9, 'K⁺\'s μ°: no voltage'); same(node(K, 'K+'), 500, 1e-9, 'K⁺');
   // (the bath read by another electrode: the voltage by as much as the two differ, and nothing moves)
   const bulk = stirred().contacts.right.bath.c, wire = ok(dev.edit({ 'contacts/right': bath(bulk, { reference: 'Cl-', V: 0 }) }).carry(run));
   near(run.terminals.left.V - wire.terminals.left.V, wire.phi[2] * -1 + run.phi[2], 1e-9, 'V, and φ in the solution'); assert.ok(Math.abs(wire.terminals.left.V - run.terminals.left.V) > 1); same(node(wire, 'Fe3+'), node(run, 'Fe3+'), 1e-9, 'Fe³⁺');
