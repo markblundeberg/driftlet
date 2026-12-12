@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compile } from '../src/index.js';
-import { ghkCurrent, vacuumLevel, vacuumDipole, vacuumZeroCharge, unitWarnings, ohmic, aqueous, metal, semiconductor, units } from '../src/kit.js';
+import { ghkCurrent, vacuumLevel, vacuumDipole, vacuumZeroCharge, unitWarnings, ohmic, aqueous, metal, semiconductor, units, waterMu0, IONS } from '../src/kit.js';
 import { FARADAY, GAS_CONSTANT } from '../src/constants.js';
 
 const V1 = JSON.parse(readFileSync(new URL('./fixtures/v126.json', import.meta.url), 'utf8')); // 1.26's answers (fixtures/v126.mjs)
@@ -199,4 +199,22 @@ test('unitWarnings: numbers that look like unit slips, as 2.0 warnings { code, m
   // malformed pieces are compile's to refuse: passed over here, never a throw
   assert.deepEqual(unitWarnings({ library: [null, 3], regions: [null], interfaces: { 'a|b': null }, ports: { p: 1 } }), []);
   assert.deepEqual(unitWarnings(undefined), []);
+});
+
+// A closed beaker of neutral solution has nothing to measure φ from, and its refusal names the one line that does
+test('a closed beaker: refused without a level to measure φ from, and the line the refusal gives titrates acetic acid exactly, its ion conserved', () => {
+  const T = 298.15, RT = GAS_CONSTANT * T, Ka = 1000 * 10 ** -4.76, Kw = 1e6 * Math.exp((waterMu0(T) - IONS['OH-'].mu0) / RT), base = 50;
+  const water = aqueous(['H+', 'OH-', 'Na+'], { epsr: 0 });
+  water.species.push({ name: 'HA', z: 0, cRef: 1000 }, { name: 'A-', z: -1, cRef: 1000 });
+  Object.assign(water.materials.water.species, { HA: { D: 1.09e-9, mu0: 0 }, 'A-': { D: 1.09e-9, mu0: -RT * Math.log(Ka / 1000) } });
+  const beaker = {
+    T, library: [water], regions: [{ name: 'beaker', material: 'water', length: 1e-3, c0: { HA: 100 - base, 'A-': base, 'Na+': base, 'H+': 1e-4, 'OH-': 1e-4 } }],
+    bulkReactions: [{ equation: 'HA = H+ + A-', kf: { water: 1e3 } }, { equation: 'H2O = H+ + OH-', fixed: { H2O: waterMu0(T) }, kf: { water: 1 } }],
+  };
+  assert.throws(() => compile(beaker), /for a closed beaker, one end reading an ion it holds, the kit's ohmic\(\{ carriers: \['Na\+'\], V: 0 \}\)/);
+  const r = compile({ ...beaker, contacts: { left: ohmic({ carriers: ['Na+'], V: 0 }) } }).solve();
+  assert.ok(r.ok, r.reason);
+  const h = r.c['H+'][0];
+  assert.ok(Math.abs(h + base - Kw / h - (100 * Ka) / (Ka + h)) < 1e-9 * 100, `charge balance at pH ${-Math.log10(h / 1000)}`);
+  assert.ok(r.c['Na+'].every((c) => Math.abs(c / base - 1) < 1e-9), `Na+ ${r.c['Na+'][0]}`);
 });

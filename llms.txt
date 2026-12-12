@@ -130,7 +130,7 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
   a frame at a time, one `advance({ …, budgetMs: 10, promise: false })` per `requestAnimationFrame`
   (Transients).
 - **Nothing that carries physics is defaulted**: the temperature `T`, the alignment at a face
-  between two materials, a capacitor's `zeroCharge`, a bath's `reference`, the amount of anything a
+  between two materials, a metal's `zeroCharge` behind a capacitor, a bath's `reference`, the amount of anything a
   contact doesn't feed (`c0`). The error names the path and what to give, and an unknown or
   misspelt key is refused with the nearest spelling. (Kinetic details have defaults: docs/device.md.)
 - **Check before trusting, early.** Log `describe(def)` (kit: a summary that flags unit slips
@@ -275,7 +275,8 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   level, which cancels between two alike), a kit electrode (`AgAgCl`, `SHE`: that wire dipped in
   the bath at the device's T), or `'phi'` (an ideal salt bridge, the membrane-potential convention, exact only between
   ideal solutions of one material). Every species that moves in the end region is in `c` (a trace,
-  1e-6 or so, for one the bath holds none of) or in `sealed`. A plain object works too (`terminal`,
+  1e-6 or so, for one the bath holds none of) or in `sealed`. A closed beaker is refused until something measures
+  φ: give one end an ion it holds, `ohmic({ carriers: ['Na+'], V: 0 })` (alone, it passes no current). A plain object works too (`terminal`,
   and each species' link and `offset`): docs/templates.md works a Schottky barrier's.
 - **Ports** are terminals attached sideways to a window `[x0, x1]` (device x) of one region: a
   source or drain, an injector, a reference electrode (`I: 0`), an electrode spread through a film,
@@ -289,7 +290,7 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
 - **Reactions** are equations: `{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }`, a coefficient written
   with its space (`2 e-`). A participant that isn't a species (solid silver, water, ATP) is fixed by
   its μ: `fixed: { 'Ag(s)': 0 }`; `half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 })` writes one, and two
-  solids are fine (`{ ...half(AgAgCl.equation, agAgCl(T).fixed), k0 }` is the Ag/AgCl couple at a
+  solids are fine, and a gas at 1 bar is 0 as they are (`{ ...half(AgAgCl.equation, agAgCl(T).fixed), k0 }` is the Ag/AgCl couple at a
   face). A bulk reaction's forward rate is `kf · Π c_reactants` (mol/(m³·s)); the backward one
   follows from the μ°.
 - **Recombination and light.** `{ equation: 'e- + h+ = 0', kf: { Si: k } }` gives a minority

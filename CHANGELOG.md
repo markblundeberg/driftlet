@@ -11,6 +11,10 @@ major version.
   at the default is warned of, with the `alpha` that gives a measured slope. llms.txt says it too, along with what a contact that
   passes both carriers does to an LED (99% of its current recombines there) and how to set Fermi–Dirac statistics.
 
+- **A closed beaker's refusal says what to write.** A neutral solution with no contact has nothing to measure φ from, and an AI asked
+  for a titration met four refusals before one that worked. One end that reads an ion the beaker holds,
+  `ohmic({ carriers: ['Na+'], V: 0 })`, settles it and passes nothing; the message and llms.txt now say so.
+
 ## 2.3.0 (2026-12-12)
 
 - **A cold solve says when its grid makes a reading wrong**: warning `grid.error`, where a current, a
