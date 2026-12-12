@@ -299,3 +299,14 @@ test('the same pulse: its ions stopped and let go again remember their dose; and
     for (const v of shut.c['K+']) same(v, c, 1e-6, `${c} mM, sealed and narrowed`);
   }
 });
+
+test('two chambers with a pulse each: joined while sealed they hold both doses, whatever is edited after; joined while open to a bath they hold the bath\'s, sealed again', () => {
+  const L = 1e-6, at = (k, h) => ({ x: [0, (k + 0.32) * L, (k + 0.5) * L, (k + 0.68) * L, 2 * L], values: [1, 1, h, 1, 1] }), shut = { 'K+': 'blocked', 'Cl-': 'blocked' }, pass = { 'K+': 'equilibrium', 'Cl-': 'equilibrium' };
+  const neck = (f) => ({ area: { x: [0, 0.4, 0.5, 0.6, 1].map((x) => x * 2 * L), values: [1, 1, f, 1, 1].map((v) => v * 1e-12) } }), join = { 'interfaces/a|b/species': pass };
+  const dev = compile({ T: 300, species: [{ name: 'K+', z: 1 }, { name: 'Cl-', z: -1 }], materials: { w: { epsr: 78, species: { 'K+': ion(1e-9), 'Cl-': ion(1e-9) } } }, regions: ['a', 'b'].map((name, k) => ({ name, material: 'w', length: L, c0: { 'K+': at(k, 11 + 9 * k), 'Cl-': at(k, 11 + 9 * k) } })),
+    interfaces: { 'a|b': { dipole: 0, species: shut } }, contacts: { left: plate(0), right: plate(0) }, geometry: neck(1), grid: { hmin: L / 13, hmax: L / 13, ratio: 1, minCells: 13 } });
+  const go = (edits) => { let d = dev, s = ok(dev.solve()); for (const e of edits) { d = d.edit(e); s = ok(d.solve({ from: ok(d.carry(s)) })); } return s; }, K = (r) => r.amounts.filter((a) => a.label.startsWith('K+')).reduce((v, a) => v + a.amount, 0);
+  same(K(go([{ geometry: neck(0.25) }, join, { geometry: neck(4) }, { geometry: neck(1) }])), K(ok(dev.solve())), 1e-9, 'both doses');
+  const c = (1 + 0.18 * 10 + 1 + 0.18 * 19) / 2; // (the mean of both, where a guess would take it for the recipe's)
+  const s = go([{ 'contacts/left': bath({ 'K+': c, 'Cl-': c }, { reference: 'phi', V: 0 }) }, join, { 'contacts/left': plate(0) }, { geometry: neck(4) }]); for (const v of s.c['K+']) if (Number.isFinite(v)) same(v, c, 1e-6, 'the bath\'s');
+});

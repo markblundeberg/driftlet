@@ -27,6 +27,7 @@ import { FARADAY, AVOGADRO } from './constants.js';
 import { isObj, KitError } from './kit-error.js';
 import { solarPhotonFlux } from './sunlight.js';
 import { HH_T, HH_GATES } from './hh.js';
+import { powr } from './pow.js';
 
 const fmt = (v) => (Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(2) : String(+v.toPrecision(3)));
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -113,7 +114,7 @@ export function unitWarnings(def) {
   });
   const regions = Array.isArray(def.regions) ? def.regions : [];
   // (the ions about, to weigh a fixed charge by: a region's, a bath's)
-  const around = Math.max(0, ...[...regions.map((g) => g?.c0), ...['left', 'right'].map((side) => def.contacts?.[side]?.bath?.c), ...Object.values(isObj(def.ports) ? def.ports : {}).map((p) => p?.bath?.c)].flatMap((c) => (isObj(c) ? Object.entries(c).filter(([n]) => charges.get(n)).map(([, v]) => largest(v)) : [])).filter(Number.isFinite));
+  const around = [...regions.map((g) => g?.c0), ...['left', 'right'].map((side) => def.contacts?.[side]?.bath?.c), ...Object.values(isObj(def.ports) ? def.ports : {}).map((p) => p?.bath?.c)].flatMap((c) => (isObj(c) ? Object.entries(c).filter(([n]) => charges.get(n)).map(([, v]) => largest(v)) : [])).filter(Number.isFinite).reduce((m, v) => Math.max(m, v), 0);
   const starts = [0];
   for (const reg of regions) starts.push(starts.at(-1) + (isObj(reg) && reg.length > 0 ? reg.length : 0));
   regions.forEach((reg, r) => {
@@ -151,7 +152,7 @@ export function unitWarnings(def) {
     if (!isObj(o?.gates) || !isNum(def.T)) return;
     const at = Object.entries(HH_GATES).flatMap(([k, g]) => ['alpha', 'beta'].flatMap((d) => { const r = o.gates[k]?.[d]; return isObj(r) && r.rate > 0 && Math.abs(r.midpoint - g[d].midpoint) < 1e-9 && Math.abs(r.scale - g[d].scale) < 1e-9 ? [HH_T + (10 * Math.log(r.rate / g[d].rate)) / Math.log(3)] : []; }));
     const T = at[0];
-    if (at.length === 6 && at.every((t) => Math.abs(t - T) < 0.01) && Math.abs(T - def.T) > 0.5) warn('gates', `${path}.gates`, `Hodgkin and Huxley's rates at ${fmt(T)} K, in a device at ${fmt(def.T)} K, where they are ${fmt(3 ** (Math.abs(def.T - T) / 10))} times ${def.T > T ? 'faster' : 'slower'}; write the gates of hodgkinHuxley({ T: ${def.T} }), in the same edit as T`);
+    if (at.length === 6 && at.every((t) => Math.abs(t - T) < 0.01) && Math.abs(T - def.T) > 0.5) warn('gates', `${path}.gates`, `Hodgkin and Huxley's rates at ${fmt(T)} K, in a device at ${fmt(def.T)} K, where they are ${fmt(powr(3, Math.abs(def.T - T) / 10))} times ${def.T > T ? 'faster' : 'slower'}; write the gates of hodgkinHuxley({ T: ${def.T} }), in the same edit as T`);
   };
   // faces: keyed 'A|B' (regions by name), or the positional array
   const regionMaterial = (name) => materials[regions.find((g) => isObj(g) && g.name === name)?.material];
