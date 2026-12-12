@@ -136,6 +136,11 @@ const OPTIONS = {
   maxIterations: 200, maxStep: 10, rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, kirchhoffTol: 1e-6, minDamping: 1 / 1024, maxStalls: 8,
   solveTolerances: [1e-12, 1e-8], trace: null, // trace({ it, lambda, theta, worst }) on each trial step
 };
+// What an observer reads of a converged Newton run, under this key of its options (a symbol, so no option by
+// name: grid-error.js): called with { model, state, ws, laws, op, plan, border, drive, opts, cold } at the state
+// returned, its factor still live. op is the matrix of the last iterate, a correction under stepTol from the
+// state. The result is made before the call, and nothing the observer returns is read.
+export const ACCEPTED = Symbol('the accepted state and its factor');
 export const SOLVE_KEYS = new Set([...Object.keys(OPTIONS), 'identities', 'traceCuts', 'budgetMs', 'budgetStrict']);
 
 // budgetMs (solve's wall-time budget, ms; Infinity or none: the clock never read): one clock for the whole
@@ -297,7 +302,7 @@ function leased(model, key, held, make) {
 }
 const lawsKey = (laws) => laws.map((law) => `${law.row}${law.local ? 'l' : ''}:${law.terms.map(({ store }) => `${store.rate ? 'c' : 's'}${store.index}`).join(',')}`).join(';');
 
-function planOf(model, laws, J = model.layout.stencils.J, fixed = [], border = 0) {
+export function planOf(model, laws, J = model.layout.stencils.J, fixed = [], border = 0) {
   const L = model.layout;
   return compileOperator({
     sizes: L.sizes, border: L.border + border, J, M: L.stencils.M, fixed,
@@ -422,7 +427,7 @@ function rowPlan(model, laws, islands, cutTerminals, ws, held) {
   const key = `rows ${lawsKey(laws)} | ${islands.map(({ pin, rows }) => `${pin}/${rows.join(',')}`).join(';')} | ${cuts.map((cut) => `${cut.t}@${cut.at}`).join(';')}`;
   return leased(model, key, held, () => makeRowPlan(model, laws, islands, cuts));
 }
-function makeRowPlan(model, laws, islands, cuts) {
+export function makeRowPlan(model, laws, islands, cuts) {
   const L = model.layout, n = L.n, { transform: islandT, pins: islandPins } = islandBorder(n, 0, islands);
   const cutT = cutTransform(cuts);
   const J = L.stencils.J.map((st) => ({ ...st, scatter: islandT(cutT(st.scatter)) }));
@@ -482,7 +487,7 @@ function makeRowPlan(model, laws, islands, cuts) {
   return { plan, fixed, pack, islands: islands.length > 0, cuts: cuts.map((cut) => ({ terminal: cut.terminal, between: [cut.at, cut.at + 1] })) };
 }
 
-function lawSlopes(laws, ws) {
+export function lawSlopes(laws, ws) {
   const out = [];
   for (const law of laws) for (const { store, weight } of law.terms) for (let k = 0; k < store.inputs.length; k++) out.push(weight * ws.slopes[store.offset + k]);
   return out;
@@ -1279,8 +1284,10 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: model.controlsOf(Vhat) };
       // (ws is the evaluation at (u, uLo, V̂): its warnings and readouts read it again)
       rememberEvaluation(model, u, uLo, Vhat, ws);
-      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: finishSize, finish, ...(border?.cuts.length && { cuts: border.cuts }), ...(atFloor && { floor: atFloor }),
+      const result = { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: finishSize, finish, ...(border?.cuts.length && { cuts: border.cuts }), ...(atFloor && { floor: atFloor }),
         ...(unbounded && { unbounded }), ...(k && { unchecked: k }) } };
+      opts[ACCEPTED]?.({ model, state, ws, laws, op, plan, border, drive, opts, cold });
+      return result;
     }
     let lambda = Math.min(1, opts.maxStep / size);
     const first = lambda;

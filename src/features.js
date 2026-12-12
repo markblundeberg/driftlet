@@ -1277,18 +1277,7 @@ function port(spec, k) {
 // photon lit outward from a small r₀, under one lit inward.) A uniform rate is per volume, rate·∫A dx over
 // the box.
 function light(spec, k) {
-  const { grid, regions } = spec, lt = spec.light[k], channels = [];
-  const A = spec.geometry && spec.geometry.type !== 'planar' ? crossSection(spec.geometry) : null;
-  const entry = A ? A.at(lt.toward === '+x' ? lt.from : lt.to) : 1;
-  // its material's runs within [from, to]: the optical depth at x is their length between the entry and x
-  const runs = regions.flatMap((reg, r) => (reg.material === lt.material ? [[Math.max(grid.x[grid.regionStart[r]], lt.from), Math.min(grid.x[grid.regionEnd[r]], lt.to)]] : [])).filter(([a, b]) => b > a);
-  const depth = (x) => runs.reduce((q, [a, b]) => q + (lt.toward === '+x' ? Math.max(0, Math.min(b, x) - a) : Math.max(0, b - Math.max(a, x))), 0);
-  const total = (a, b) => {
-    if (lt.kind === 'uniform') return lt.rate * (A ? A.integral(a, b) : b - a);
-    // Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), the box in one run, times the entry's cross-section
-    const near = depth(lt.toward === '+x' ? a : b);
-    return entry * lt.flux * Math.exp(-lt.alpha * near) * -Math.expm1(-lt.alpha * (b - a));
-  };
+  const { grid, regions } = spec, lt = spec.light[k], channels = [], { total } = lightBeam(spec, lt);
   regions.forEach((reg, r) => {
     if (reg.material !== lt.material) return;
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
@@ -1305,6 +1294,28 @@ function light(spec, k) {
     }
   });
   return { id: `light:${lt.name}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
+}
+
+// A light's beam: runs, its material's runs within [from, to]; total(a, b), what it makes in a box [a, b] of one
+// run; at(x), what it makes per volume at x inside a run and that rate's slope (planar: grid-error.js).
+export function lightBeam({ grid, regions, geometry }, lt) {
+  const A = geometry && geometry.type !== 'planar' ? crossSection(geometry) : null;
+  const entry = A ? A.at(lt.toward === '+x' ? lt.from : lt.to) : 1;
+  // the optical depth at x is the runs' length between the entry and x
+  const runs = regions.flatMap((reg, r) => (reg.material === lt.material ? [[Math.max(grid.x[grid.regionStart[r]], lt.from), Math.min(grid.x[grid.regionEnd[r]], lt.to)]] : [])).filter(([a, b]) => b > a);
+  const depth = (x) => runs.reduce((q, [a, b]) => q + (lt.toward === '+x' ? Math.max(0, Math.min(b, x) - a) : Math.max(0, b - Math.max(a, x))), 0);
+  const total = (a, b) => {
+    if (lt.kind === 'uniform') return lt.rate * (A ? A.integral(a, b) : b - a);
+    // Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), the box in one run, times the entry's cross-section
+    const near = depth(lt.toward === '+x' ? a : b);
+    return entry * lt.flux * Math.exp(-lt.alpha * near) * -Math.expm1(-lt.alpha * (b - a));
+  };
+  const at = (x) => {
+    if (lt.kind === 'uniform') return { value: lt.rate, slope: 0 };
+    const value = lt.alpha * lt.flux * Math.exp(-lt.alpha * depth(x));
+    return { value, slope: (lt.toward === '+x' ? -1 : 1) * lt.alpha * value };
+  };
+  return { from: lt.from, to: lt.to, alpha: lt.kind === 'uniform' ? 0 : lt.alpha, runs, total, at };
 }
 
 /** The records of a normalised definition, in a fixed order. */
