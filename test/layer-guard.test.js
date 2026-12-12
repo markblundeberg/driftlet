@@ -6,8 +6,9 @@ import { compile } from '../src/index.js';
 import { check } from '../src/kit.js';
 import { compile as build } from '../src/compile.js';
 import { solve } from '../src/steady.js';
+import { solution } from '../src/readout.js';
 import { EPS0, FARADAY as F } from '../src/constants.js';
-import { T, RT, VT, saltCell } from './diffuse-fixtures.js';
+import { T, RT, VT, saltCell, CACL2 } from './diffuse-fixtures.js';
 
 const epsr = 78.4, eps = epsr * EPS0, c = 100, D = 1e-9, L = 1e-3;
 const lambda = Math.sqrt(eps * RT / (2 * F * F * c)), tau = lambda * L / (2 * D);
@@ -80,8 +81,23 @@ test('overlapping layers retain the interior field in the pressure balance', () 
   for (const x of w) assert.ok(Math.abs(x.pressureRatio - charge(coarse) / support) < 1e-7, x.message);
 });
 
+test('a blocking face in a 2:1 salt compares each side with its own osmotic pressure', () => {
+  // Each bath fixes its total concentration at 30 mol/m³, many Debye lengths away.
+  for (const reversed of [true, false]) {
+    const model = build(saltCell({ ions: CACL2(), V: 0.0005, analytic: false, reversed }));
+    const s = solve(model, null), w = layers(s), r = solution(model, s.state);
+    const q = Math.abs(r.faceReadouts[0].displacement);
+    assert.equal(w.length, 2);
+    for (const x of w) {
+      const excess = r.c['Ca2+'][x.node] + r.c['Cl-'][x.node] - 30;
+      const support = Math.sqrt(2 * 78.3 * EPS0 * RT * excess);
+      assert.ok(Math.abs(x.pressureRatio * support / q - 1) < 1e-7, x.message);
+    }
+  }
+});
+
 test('zero charge, round-off, neutral bulk and analytic layers stay quiet, and nonideal layers get no ideal pressure', () => {
-  for (const V of [0, 1e-16]) assert.deepEqual(layers(cell(V).solve()), []);
+  for (const V of [0, 1e-16, 1e-12]) assert.deepEqual(layers(cell(V).solve()), []);
   assert.deepEqual(layers(solve(build(saltCell()), null)), []);
   const w = layers(cell(0.0001, { statistics: [{ type: 'lattice', species: ['Na+', 'Cl-'], cMax: 5000 }] }).solve());
   assert.equal(w.length, 2);
@@ -119,4 +135,27 @@ test('check fails the transient grid with nearly all the charge in one long half
     assert.equal(report.ok, false);
     assert.ok(check(a, { refine: false }).ok);
   }
+});
+
+test('a 1 mV step still charges too fast on cells 30 Debye lengths wide', () => {
+  const V = 0.001, coarse = cell(V, { grid: { hmin: 30 * lambda, hmax: L / 20 } }), resolved = cell(V, { grid: fine });
+  let a = coarse.solve({ V: { right: 0 } }), b = resolved.solve({ V: { right: 0 } });
+  for (const [t, expected] of [[0.3, 0.146], [1, 0.53]]) {
+    const step = (d, from) => d.advance({ from, to: t * tau, V: { right: V }, rtol: 1e-5 });
+    a = step(coarse, a); b = step(resolved, b);
+    assert.deepEqual(layers(b), []);
+    const linear = eps * V / (2 * lambda) * -Math.expm1(-t);
+    assert.ok(Math.abs(charge(b) / linear - 1) < 0.002);
+    assert.ok(Math.abs(charge(a) / charge(b) - 1 - expected) < 0.003);
+    assert.equal(layers(a).length, 2);
+    assert.equal(check(a).items.find((it) => it.name === 'grid').ok, false);
+  }
+  // On a uniform grid the decaying root of the linear Debye equation, including
+  // the wall half-box, gives C_h/C = √(1 + (h/2λ)²).
+  const small = 1e-5, r = cell(small, { length: 300 * lambda, grid: { minCells: 10 } }).solve();
+  const ratio = Math.hypot(1, 15);
+  assert.ok(Math.abs(charge(r) / (eps * small / (2 * lambda)) - ratio) < 1e-5);
+  const w = layers(r);
+  assert.equal(w.length, 2);
+  for (const x of w) assert.ok(Math.abs(x.pressureRatio - ratio) < 1e-5, x.message);
 });
