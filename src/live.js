@@ -315,6 +315,9 @@ export function live(def, opts) {
         if (from && edited && from !== good && nextDrive === drive && transient(good)) {
           r = from;
           start = 'carried';
+        } else if (from !== good && from?.warnings.some((w) => w.amounts) && (r = await next.solve(ctl)).ok) {
+          // (an amount the carry couldn't keep: at a steady state the device's own start has the right one)
+          start = 'cold';
         } else if (from) {
           r = await next.solve({ from, ...ctl });
           start = edited ? 'carried' : 'from';
