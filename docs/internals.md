@@ -1784,10 +1784,19 @@ variant that switched that terminal itself), so a solve that names nothing keeps
 | a face's structure (a dipole, a capacitance) | levels and amounts as above; φ̂ by Gauss | its own unknowns by name |
 | a species, region or port added or removed; regions reordered or renamed; any unknown with no counterpart | refused, by name | the reason says what carry would have to invent or destroy |
 
-Rule 2: each stretch the new drive conserves gets back the old stores' amounts summed by what their
-rows mean (a region and a species, held boxes included), its levels shifted together, jointly with
-φ̂ at every strictly neutral node held to its box's neutrality (one Newton solve over the stretches,
-φ̂'s diagonal eliminated). Rule 3: the step's own projection onto the algebraic rows
+Rule 2: each stretch the new drive conserves gets back the old amounts that lie where its boxes do,
+its levels shifted together, jointly with φ̂ at every strictly neutral node held to its box's
+neutrality (one Newton solve over the stretches, φ̂'s diagonal eliminated). A place in a region (or
+along a port's window, for its surface species) is the fraction of the volume before it, and an old
+box's amount is spread evenly over the new boxes it overlaps, so a place's shares sum to its old total
+whatever stretches divide it. A stretch that is a whole region takes the whole total, held boxes
+included where no contact holds them now; a species that doesn't move (a trap's two states, a fixed
+ion, a redox site) is a stretch a box, and keeps its density; a box a contact holds at a driven current
+is left to the terminal. On a graded density the even spread is the old grid's sampling, half a cell
+off at most: the next solve conserves what it was handed. Those one-box stretches would each be a
+column of differences and a row of the dense solve (2 s a carry at 600 nodes); where the box's store is
+ideal and its φ̂ isn't one of the neutral unknowns, its level moves by ln(target/amount) alone
+(`shiftAlone`), and the Newton solve keeps the rest. Rule 3: the step's own projection onto the algebraic rows
 (step-start.js `projectStart`, before = the carried state, its `levels` option holding an open
 stretch's levels): every box keeps its amount to 128 ulps, and a terminal driven by a current or
 behind R its stored charge. One held at a voltage keeps its V, and its stored charge is what Gauss

@@ -44,13 +44,19 @@
 //      unknowns are refused there (planned). The
 //      carried error is dropped (a lost estimate).
 //   2. Each stretch the new device conserves (a weight in one of its drive's conserved
-//      combinations) gets back its amount in the old state: the old stores' amounts summed by what
-//      their rows mean (a region and species, a face's adsorbate, a port's surface species), over
-//      every one the stretch now holds. Its levels are shifted together until it does, jointly
-//      with φ̂ at each strictly neutral (ε = 0) node held to its box's neutrality: one Newton solve.
+//      combinations) gets back its amount in the old state: the old amounts that lie where its own
+//      boxes do. In a region (or a port's window, for its surface species) a place is matched by the
+//      fraction of the volume before it, and an old box's amount is spread evenly over the new
+//      boxes it overlaps; a face's own (an adsorbate) by name. So one stretch over a whole region
+//      takes the region's total; a species that doesn't move (a trap, a fixed ion, a redox site), a
+//      stretch a box, keeps its density; and a box a contact holds is its terminal's, not the
+//      stretch's beside it. The shares of a place sum to its old total. A stretch's levels are
+//      shifted together until it holds its amount, jointly with φ̂ at each strictly neutral
+//      (ε = 0) node held to its box's neutrality: one Newton solve, but for the stretches of one
+//      ideal box away from those nodes, each in closed form (shiftAlone).
 //      Elsewhere levels are as interpolated. (So a region open to a bath keeps its levels, a sealed
-//      one its amounts, a sealed region made longer the same amount at a lower concentration: an
-//      edit can't make or destroy matter.)
+//      one its amounts, a sealed region made longer the same amount at a lower concentration, its
+//      fixed species too: an edit can't make or destroy matter.)
 //   2a. Onto a new cross-section (an edit of geometry), what the state means per unit of section is
 //      kept: the old state is read in the new section first (inSection: the old definition and grid
 //      compiled with the new geometry), so rules 2–3 keep each box's concentration (its amount
@@ -746,22 +752,94 @@ function currentOf(model, state, name) {
   return I;
 }
 
+// --- the places a species' amount is spread over, box by box: a region's, a port's surface along its window
+const placeName = (model, st) => `eta:${speciesName(model.spec, st.species)}@${model.spec.regions[model.spec.grid.nodeRegion[st.box]].name}`;
+// { places: name → its boxes in order [{ box, row, lo, hi, amount }], boxOf(store) }: each box's extent the share
+// of the place's measure (a region's volume) before and past it, 0 to 1; amount two words, to be summed into
+function placesOf(model, means) {
+  const L = model.layout, places = new Map(), at = new Map();
+  for (const st of L.stores) {
+    if (st.of !== 'species' || st.isotherm || !(st.box >= 0) || !(st.measure > 0)) continue;
+    const m = /^port:/.test(st.record) && st.row < L.n ? means.of[st.row] : null;
+    const name = /^region:/.test(st.record) ? placeName(model, st) : m?.region !== undefined ? groupOf(m) : null;
+    if (name === null) continue;
+    if (!places.has(name)) places.set(name, []);
+    const b = { box: st.box, row: st.row, measure: st.measure, lo: 0, hi: 0, amount: new Float64Array(2) };
+    places.get(name).push(b);
+    at.set(st, b);
+  }
+  for (const boxes of places.values()) {
+    boxes.sort((a, b) => a.box - b.box);
+    let sum = 0;
+    const total = boxes.reduce((v, b) => v + b.measure, 0);
+    boxes.forEach((b, k) => { b.lo = sum / total; sum += b.measure; b.hi = k === boxes.length - 1 ? 1 : sum / total; });
+  }
+  return { places, boxOf: (st) => at.get(st) };
+}
+
+// Adds to two the old amount that lies in those of the new boxes take(b) picks: all of it where it picks them
+// all, else each old box's spread evenly over the new boxes it overlaps.
+function addShare(two, was, now, take) {
+  if (now.every(take)) { for (const o of was) addTerm(two, 1, o.amount[0], o.amount[1]); return; }
+  let first = 0;
+  for (const b of now) {
+    while (first < was.length - 1 && was[first].hi <= b.lo) first++;
+    if (!take(b)) continue;
+    for (let k = first; k < was.length && was[k].lo < b.hi; k++) {
+      const o = was[k], part = Math.min((Math.min(b.hi, o.hi) - Math.max(b.lo, o.lo)) / (o.hi - o.lo), 1);
+      if (part > 0) addTerm(two, part, o.amount[0], o.amount[1]);
+    }
+  }
+}
+
+// The closed stretches that are one box's ideal store (a trap's, a fixed ion's: one a node), shifted by
+// ln(target/amount) each and taken from closed: nothing else there moves, and nothing else reads their levels
+// (so rule 2's solve isn't a column and a row for each).
+function shiftAlone(model, closed, neutral, u, uLo, drive) {
+  const L = model.layout, readers = new Map(), ws = sample(model).ws, two = new Float64Array(2);
+  for (const st of L.stores) for (const q of st.inputs) for (const slot of q.form.slots) {
+    if (!readers.has(slot)) readers.set(slot, new Set());
+    readers.get(slot).add(st);
+  }
+  const alone = [];
+  for (let k = closed.length - 1; k >= 0; k--) {
+    const { s, target, rows } = closed[k], [st, more] = rows.length === 1 && model.facts.stretches.lists[s].length === 1 ? readers.get(rows[0]) ?? [] : [];
+    if (!st || more || st.law !== ideal || st.row !== rows[0] || !(target > 0) || st.inputs[0].form.slots.some((q) => neutral.has(q))) continue;
+    alone.push({ st, row: rows[0], target });
+    closed.splice(k, 1);
+  }
+  for (let it = 0; alone.length && it < 8; it++) {
+    evaluate(model, u, uLo, drive, ws);
+    let met = true;
+    for (const { st, row, target } of alone) {
+      const a = ws.amount[st.index];
+      need(a > 0 && a < Infinity, `the amount of ${named(model.spec, L.keys[row])} in the new device is ${a}: its level can't be shifted to keep ${target}`);
+      if (Math.abs(a - target) <= (64 + Math.abs(Math.log(target / st.params[0]))) * Number.EPSILON * target) continue; // (its level to an ulp of itself)
+      met = false;
+      two[0] = u[row]; two[1] = uLo[row];
+      addTerm(two, 1, Math.log(target / a), 0);
+      u[row] = two[0]; uLo[row] = two[1];
+    }
+    if (met) return;
+  }
+  need(!alone.length, `restoring the amounts of ${alone.slice(0, 3).map(({ row }) => named(model.spec, L.keys[row])).join(', ')} did not converge`);
+}
+
 // Rule 2: each conserved stretch's old amount, its levels shifted together, jointly with φ̂ at each
 // strictly neutral node held to its box's neutrality (one Newton solve, its Jacobian by differences,
 // φ̂'s diagonal eliminated: a Schur complement over the stretches)
 function restoreAmounts(model, old, state, oldDrive, u, uLo, drive, from, to) {
   const L = model.layout, D = model.facts, OL = old.layout;
-  // the old amounts by what their rows mean
-  const ows = evaluate(old, state.u, state.uLo, oldDrive, sample(old).ws);
-  const byGroup = new Map();
-  // (a held box's too, its readback's species at its node: a bath's edge box is the region's, and a
-  // bath replaced by a seal keeps what it held)
-  const heldGroup = (rb) => (rb.kind === 'supply' && rb.node >= 0 ? groupOf(meaningOf(old, rb.key)) : null);
+  // the old amounts: a place's by box, a face's or a conductor's by what their rows mean
+  const ows = evaluate(old, state.u, state.uLo, oldDrive, sample(old).ws), was = placesOf(old, from), now = placesOf(model, to), byGroup = new Map();
   for (const st of OL.stores) {
-    let g = null;
-    if (st.row >= 0 && st.row < OL.n && OL.rowKind[st.row] === 'balance') g = groupOf(from.of[st.row]);
-    else if (st.row >= OL.n && st.of === 'species') g = heldGroup(OL.readbacks[st.row - OL.n]);
-    if (g === null) continue;
+    const solved = st.row >= 0 && st.row < OL.n && OL.rowKind[st.row] === 'balance';
+    if (!solved && !(st.row >= OL.n && st.of === 'species' && OL.readbacks[st.row - OL.n].kind === 'supply')) continue;
+    // (a diffuse layer's excess is its edge box's)
+    const box = was.boxOf(st) ?? (st.isotherm ? was.places.get(placeName(old, st))?.find((x) => x.box === st.box) : null);
+    if (box) { addTerm(box.amount, 1, ows.amount[st.index], 0); continue; }
+    if (!solved) continue;
+    const g = groupOf(from.of[st.row]);
     if (!byGroup.has(g)) byGroup.set(g, new Float64Array(2));
     addTerm(byGroup.get(g), 1, ows.amount[st.index], 0);
   }
@@ -772,23 +850,29 @@ function restoreAmounts(model, old, state, oldDrive, u, uLo, drive, from, to) {
   // to restore and no level that moves one; refused, every edit and regrid of a battery would fail)
   const storing = new Uint8Array(D.ns);
   for (const st of L.stores) if (st.row >= 0 && st.row < L.n) storing[D.stretches.id[st.row]] = 1;
-  const closed = [];
+  const closed = [], holds = (g) => byGroup.has(g) || was.places.has(g);
+  const placesIn = Array.from({ length: D.ns }, () => new Set());
+  for (const [g, boxes] of now.places) for (const { row } of boxes) if (row < L.n) placesIn[D.stretches.id[row]].add(g);
   for (let s = 0; s < D.ns; s++) {
     if (!conserved[s]) continue;
-    const groups = new Set(D.stretches.lists[s].map((r) => groupOf(to.of[r])));
+    const rows = D.stretches.lists[s], groups = new Set(rows.map((r) => groupOf(to.of[r])));
     if (!storing[s]) {
-      for (const g of groups) need(!byGroup.has(g), `${named(model.spec, JSON.stringify(g))} held an amount in the state that the new device stores nowhere: carry would have to destroy it`);
+      for (const g of groups) need(!holds(g), `${named(model.spec, JSON.stringify(g))} held an amount in the state that the new device stores nowhere: carry would have to destroy it`);
       continue;
     }
     const two = new Float64Array(2);
+    // (a row a face's tie shares is named by its left node, and stores in both regions' boxes)
+    for (const g of placesIn[s]) groups.add(g);
     for (const g of groups) {
-      need(byGroup.has(g), `${JSON.stringify(g)} is sealed in the new device, and the state holds no amount of it to keep: carry would have to invent it`);
-      addTerm(two, 1, byGroup.get(g)[0], byGroup.get(g)[1]);
+      need(holds(g), `${JSON.stringify(g)} is sealed in the new device, and the state holds no amount of it to keep: carry would have to invent it`);
+      if (byGroup.has(g)) addTerm(two, 1, byGroup.get(g)[0], byGroup.get(g)[1]);
+      if (was.places.has(g) && now.places.has(g)) addShare(two, was.places.get(g), now.places.get(g), (b) => b.row < L.n && D.stretches.id[b.row] === s);
     }
-    closed.push({ s, target: two[0] + two[1], rows: D.stretches.lists[s].filter((r) => L.kind[r] === 'level') });
+    closed.push({ s, target: two[0] + two[1], rows: rows.filter((r) => L.kind[r] === 'level') });
   }
   const neutral = [];
   for (let s = 0; s < L.n; s++) if (L.kind[s] === 'phi' && L.rowKind[s] === 'neutrality') neutral.push(s);
+  shiftAlone(model, closed, new Set(neutral), u, uLo, drive);
   if (!closed.length && !neutral.length) return;
   const k = closed.length, nN = neutral.length, ws = sample(model).ws;
   const at = new Int32Array(L.n).fill(-1);
