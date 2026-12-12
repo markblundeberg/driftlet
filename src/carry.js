@@ -956,25 +956,36 @@ function totalsOf({ old, state, drive }) {
 // How each total stands to what c0 makes (state.recipe, by name): how much more it is, over the shape's section, or null: a history. Asked once, of a state that has
 // none, whether it is c0's still: to a part in a hundred of what c0 makes, or of its sample on these nodes, a cold start's own. Kept from then on, through carries, solves and
 // frames, as long as the total is what it says; and asked again of none, since on other nodes or in another section the same amounts look like neither.
-// One that isn't a total here is a history from here on, its ions having gone out or mixed with others, but for one that can't move here, which keeps its answer. One that is new is
-// the sum of those that made it up (two regions joined, two species a reaction links), and where it isn't, a history: some of it came from outside, or was mixed with more.
+// One that isn't a total here, nor made up of those that are, is a history from here on, its ions having gone out or mixed with others, but for one that can't move here, which keeps its
+// answer. One that is new is what those that make it up are, each as often as it counts them (two regions joined, 2 A = B switched on), and where they don't, a history: some of it
+// came from outside, or was mixed with more.
 function recipeOf({ old, state, drive, from }) {
-  const sums = totalsOf({ old, state, drive }), had = state.recipe, out = {}, s = girth(old), lines = (key) => key.split('\n');
+  const sums = totalsOf({ old, state, drive }), had = state.recipe, out = {}, s = girth(old), laws = keptOf(old).conserved.map((v) => writtenLaw(old, from, v)).filter(({ moves }) => moves);
+  if (!had) { for (const { w, key, cold, made } of laws) { const { sum, gross } = sums(w); out[key] = Number.isFinite(made) && Math.min(Math.abs(sum - made), Math.abs(sum - cold)) <= 1e-2 * gross ? (sum - made) / s : null; } return out; }
   const { regions, species, materials } = old.spec, stopped = new Set(regions.flatMap((reg) => species.filter((q, i) => !materials[reg.material].ms && materials[reg.material].D?.[i] === 0).map((q) => `${q.name}@${reg.name}`)));
-  for (const [key, o] of Object.entries(had ?? {})) out[key] = lines(key).some((x) => stopped.has(x.slice(x.indexOf('·') + 1))) ? o : null;
-  const joined = (key) => {
-    const left = new Set(lines(key));
-    let sum = 0;
-    for (const [part, o] of Object.entries(had)) if (o !== null && lines(part).every((x) => left.has(x))) { sum += o; for (const x of lines(part)) left.delete(x); }
-    return left.size ? null : sum;
-  };
-  for (const { w, key, moves, cold, made } of keptOf(old).conserved.map((v) => writtenLaw(old, from, v))) if (moves) {
-    const { sum, gross } = sums(w);
-    if (!had) { out[key] = Number.isFinite(made) && Math.min(Math.abs(sum - made), Math.abs(sum - cold)) <= 1e-2 * gross ? (sum - made) / s : null; continue; }
-    const o = key in had ? had[key] : joined(key);
+  const live = Object.entries(had).filter(([, o]) => o !== null), here = laws.map(({ key }) => [key, 1]);
+  for (const [key, o] of Object.entries(had)) out[key] = o !== null && ([...countsOf(key).keys()].some((x) => stopped.has(x)) || madeUpOf(key, here) !== null) ? o : null;
+  for (const { w, key, made } of laws) {
+    const { sum, gross } = sums(w), o = had[key] ?? madeUpOf(key, live);
     out[key] = o !== null && Math.abs(sum - (made + o * s)) <= 1e-6 * gross ? o : null;
   }
   return out;
+}
+// what a combination's name counts: how often each species in each region, and each terminal
+const countsOf = (key) => new Map(key.split('\n').map((x) => [x.slice(x.indexOf('·') + 1), Number(x.slice(0, x.indexOf('·')))]));
+// Σ a·value over the named ones, [name, value], that add up to key, each a times; null where none do
+function madeUpOf(key, named) {
+  const want = countsOf(key), rows = [...new Set([...want.keys(), ...named.flatMap(([n]) => [...countsOf(n).keys()])])], A = rows.map((x) => [...named.map(([n]) => countsOf(n).get(x) ?? 0), want.get(x) ?? 0]), n = named.length, at = [];
+  for (let c = 0, r = 0; c < n && r < A.length; c++) {
+    let p = r;
+    for (let q = r + 1; q < A.length; q++) if (Math.abs(A[q][c]) > Math.abs(A[p][c])) p = q;
+    if (Math.abs(A[p][c]) < 1e-9) continue;
+    [A[r], A[p]] = [A[p], A[r]];
+    for (let q = 0; q < A.length; q++) if (q !== r) { const f = A[q][c] / A[r][c]; if (f) for (let e = c; e <= n; e++) A[q][e] -= f * A[r][e]; }
+    at.push(c); r++;
+  }
+  if (A.slice(at.length).some((row) => Math.abs(row[n]) > 1e-9)) return null;
+  return at.reduce((v, c, r) => v + (A[r][n] / A[r][c]) * named[c][1], 0);
 }
 // (a section the shape alone gives, whatever the lengths: a length brings none of the difference)
 const girth = ({ spec: { geometry } }) => { if (!geometry || geometry.type === 'planar') return 1; const A = crossSection(geometry), x = geometry.x; return x ? A.integral(x[0], x.at(-1)) / (x.at(-1) - x[0]) : A.at(0); };

@@ -310,3 +310,13 @@ test('two chambers with a pulse each: joined while sealed they hold both doses, 
   const c = (1 + 0.18 * 10 + 1 + 0.18 * 19) / 2; // (the mean of both, where a guess would take it for the recipe's)
   const s = go([{ 'contacts/left': bath({ 'K+': c, 'Cl-': c }, { reference: 'phi', V: 0 }) }, join, { 'contacts/left': plate(0) }, { geometry: neck(4) }]); for (const v of s.c['K+']) if (Number.isFinite(v)) same(v, c, 1e-6, 'the bath\'s');
 });
+
+test('a narrowed pore where 2 A = B is switched on, and its width put back: A + 2B is what it was, on cells that see the pulses whole and on cells that don\'t', () => {
+  const L = 1e-6, pulse = { x: [0, 0.32 * L, 0.5 * L, 0.68 * L, L], values: [1, 1, 11, 1, 1] }, neck = (f) => ({ area: { x: [0, 0.4, 0.5, 0.6, 1].map((x) => x * L), values: [1, 1, f, 1, 1].map((v) => v * 1e-12) } });
+  for (const n of [13, 50]) {
+    const dev = compile({ T: 300, species: [{ name: 'A', z: 0 }, { name: 'B', z: 0 }], materials: { w: { epsr: 78, species: { A: ion(1e-9), B: ion(1e-9) } } }, regions: [{ name: 'a', material: 'w', length: L, c0: { A: pulse, B: pulse } }], contacts: { left: plate(0), right: plate(0) }, geometry: neck(1), grid: { hmin: L / n, hmax: L / n, ratio: 1, minCells: n } });
+    let d = dev, s = ok(dev.solve()); const dose = (r) => node(r, 'A') + 2 * node(r, 'B'), was = dose(s);
+    for (const e of [{ geometry: neck(0.25) }, { bulkReactions: [{ equation: '2 A = B', kf: { w: 1000 } }] }, { geometry: neck(1) }]) { d = d.edit(e); s = ok(d.solve({ from: ok(d.carry(s)) })); }
+    assert.ok(Math.abs(node(s, 'A') / 1000 * (node(s, 'A') / 1000) / (node(s, 'B') / 1000) - 1) < 1e-6, 'the reaction at rest'); same(dose(s), was, 1e-9, `${n} cells`);
+  }
+});
