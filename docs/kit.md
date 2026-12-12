@@ -812,7 +812,8 @@ with no finer grid, so `check(r, { refine: false })` gives it in a few milliseco
 `gridErrors.trust` says what it's worth. `'about'`: the error, to a few percent of itself on a grid that
 resolves its layers, and to a fifth as a wall's first cell nears a Debye length (an error over a tenth of
 the reading is itself rough: 11% said, 18% true, where a reaction runs inside one cell). `'at least'`: past
-that the estimate falls short, so it's a floor. Past three Debye lengths `gridErrors` is `null`, and the
+that the estimate falls short, so it's a floor. Past three Debye lengths, or where a species runs out
+within a cell (a limiting current's or a fast reaction's thin layer), `gridErrors` is `null`, and the
 grid item says so in words; it is `null` too, with the reason there, for a device with a term it has no
 estimate for (a port, a statistics model, a varying cross-section, a flow, a host).
 

@@ -16,16 +16,18 @@
 // reading left over from two parts' opposite errors can even change sign); past that, or where the correction is past
 // 1 RT, they mean nothing.
 // gridWarning(model, state, estimate, definition) → { code: 'grid.error', … } or null: a flow (a current, a
-// supply, a reaction's total) or a voltage off by more than FLOW_ERROR of its scale. A charge never speaks: on a
+// supply, a reaction's total) or a voltage off by more than FLOW_ERROR of its scale, or, where the estimate is
+// worth no number, put over UNSURE off by it, in words alone. A charge never speaks: on a
 // grid that has every current right a region's can be 3% off, and no page reads it.
-// said(reading, trust) → its error in a sentence's words. It reads the state and writes nothing.
+// said(reading, trust) → its error in a sentence's words; unsaid(model, estimate) → why there is no number, where
+// trust is 'none'. They read the state and write nothing.
 import { FARADAY } from './constants.js';
 import { evaluateState, workspace } from './assemble.js';
 import { solutionParts } from './readout.js';
 import { DEFAULTS, defaultSpacing, finerGrid, gridGiven } from './grid.js';
 import { wording } from './names.js';
 
-export const WORTH = Object.freeze({ about: 1, least: 3 }), FLOW_ERROR = 1e-2;
+export const WORTH = Object.freeze({ about: 1, least: 3 }), FLOW_ERROR = 1e-2, UNSURE = 5e-2;
 // (the error a suggested grid aims at, half the bar, the estimate reading low as a wall's cells lengthen; and the
 // finest one it suggests in one go)
 const AIM = 5e-3, FINEST = 8;
@@ -106,6 +108,15 @@ export function gridReadings(model, state, estimate) {
 
 // The size of a reading's error as a person would say it: a share of the reading itself, corrected; in its own
 // units where it is small beside its scale (a cell near open circuit) or a voltage, whose zero is a choice.
+// Why an estimate is worth no number: a layer of charge inside the end cell, or a level its correction moves by over
+// 1 RT, a species that runs nearly out within a cell (a reaction's or a limiting current's thin layer).
+export function unsaid({ layout: L, spec }, { bow, correction }) {
+  const { at } = wording(spec), layer = !(Math.max(bow.end, bow.debye) < WORTH.least);
+  let node = bow.node, most = 0;
+  if (!layer) for (let k = 0; k < L.n; k++) if ((L.kind[k] === 'level' || L.kind[k] === 'phi') && L.node[k] >= 0 && Math.abs(correction[k]) > most) { most = Math.abs(correction[k]); node = L.node[k]; }
+  return { node, words: `the cells${node >= 0 ? ` at ${at(node)}` : ''} are too long for ${layer ? 'the layer of charge there' : 'a concentration that falls away within one of them'}` };
+}
+
 const round = (v, digits, down) => { const [m, e] = v.toExponential(down ? 12 : digits - 1).split('e'); return Number(`${down ? Math.trunc(+m) : m}e${e}`); };
 export function said({ kind, value, error, scale, unit }, trust) {
   const atLeast = trust === 'at least', size = (v) => `${trust} ${round(Math.abs(v), 2, atLeast)}`, true_ = value - error;
@@ -125,14 +136,15 @@ function advice(def, f) {
 
 export function gridWarning(model, state, estimate, definition) {
   if (!estimate?.ok) return null;
-  const flows = gridReadings(model, state, estimate).filter((r) => FLOWS.has(r.kind) && Math.abs(r.relative) > FLOW_ERROR);
+  const trust = trustOf(estimate), bar = trust === 'none' ? UNSURE : FLOW_ERROR;
+  const flows = gridReadings(model, state, estimate).filter((r) => FLOWS.has(r.kind) && Math.abs(r.relative) > bar);
   if (!flows.length) return null;
-  const worst = flows.reduce((a, b) => (Math.abs(b.relative) > Math.abs(a.relative) * (1 + 1e-9) ? b : a)), trust = trustOf(estimate);
+  const worst = flows.reduce((a, b) => (Math.abs(b.relative) > Math.abs(a.relative) * (1 + 1e-9) ? b : a));
   const where = worst.name, more = flows.length - 1;
   if (trust === 'none') {
-    const at = estimate.bow.node >= 0 ? ` at ${wording(model.spec).at(estimate.bow.node)}` : '';
-    return { code: 'grid.error', where, reading: worst.key, trust, node: estimate.bow.node, severity: Math.abs(worst.relative),
-      message: `this grid is too coarse for the answer: the cells${at} are too long for the layer of charge there, so ${worst.name} may be well off, by an amount that can't be estimated on this grid. Give that region a finer hmin (a quarter of this one to start with), and see that check(r) passes` };
+    const { node, words } = unsaid(model, estimate);
+    return { code: 'grid.error', where, reading: worst.key, trust, node, severity: Math.abs(worst.relative),
+      message: `this grid is too coarse for the answer: ${words}, so ${worst.name} may be well off, by an amount that can't be estimated on this grid. Give that region a finer hmin (a quarter of this one to start with), and see that check(r) passes` };
   }
   const asked = Math.max(2, Math.ceil(Math.sqrt(Math.abs(worst.relative) / AIM))), finer = Math.min(asked, FINEST);
   return { code: 'grid.error', where, reading: worst.key, value: worst.value, error: worst.error, relative: worst.relative, unit: worst.unit, trust, severity: Math.abs(worst.relative),

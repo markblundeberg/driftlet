@@ -1358,7 +1358,10 @@ cell of $`4.8\,\lambda_D`$ has a plate charge 159% high, read as 93%, at a bow o
 $`h/\lambda_D`$ at the wall the estimate over the error falls on one curve from 1 mV to 0.2 V: 1.00 at 0.1,
 0.9 at 1, 0.77 at 2, 0.55 at 5, 0.5 at 10. Over every page's and stress device's cold solve, where both are under
 1, nine readings in ten are within a fifth of the error. So `grid-voice.js` gives the number while
-the larger is under 1, "at least" the number to 3, and words past it. A reading that is the small
+the larger is under 1, "at least" the number to 3, and words past it. Words too where `largest` passes 1
+with no charge about, a species running out within a cell: the estimate read 1.5% for 0.6% on a stack near
+its limiting current and 42% for 87% on a reaction layer inside one cell, so `grid.error` speaks there only
+past 5%. A reading that is the small
 difference of two parts' errors can be wrong in sign before that (echem 11's current, 0.6% off, at a bow of
 1.9). `bow.inside` does no such harm at the values a depletion region reaches.
 

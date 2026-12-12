@@ -103,7 +103,7 @@ test('a layer in a wide first cell: the number to a tenth where the cell is unde
   }
   const past = ok(salt(0.2, 5).solve()), report = check(past, { order: false });
   assert.equal(report.gridErrors, null);
-  assert.match(item(report).summary, /This grid's own error can't be estimated: the cells at a wall are too long for the layer of charge there/);
+  assert.match(item(report).summary, /This grid's own error can't be estimated: the cells at x = .* are too long for the layer of charge there/);
   assert.doesNotMatch(item(report).summary, /% too/);
 });
 
@@ -172,11 +172,21 @@ test('past three Debye lengths, or one RT of correction, a warning has words and
   assert.deepEqual([size(0.9, 0.9), size(1.1, 0), size(0, 1.1), size(2.9, 2.9), size(3.1, 0), size(0, 3.1), size(0, 0, 1.2), size(NaN, 0)], ['about', 'at least', 'at least', 'at least', 'none', 'none', 'none', 'none']);
   // (grid.debye speaks first wherever these devices reach that: an estimate made to)
   const dev = compile(noGrid(perovskiteCell())), r = ok(dev.solve()), { model } = ownerOf(r);
-  const readings = new Map([['right current', { kind: 'current', error: -200, unit: 'A/m²' }]]), w = gridWarning(model, r.state, { ok: true, readings, largest: 0.2, bow: { end: 8, inside: 0, node: 110, debye: 2 } }, dev.definition);
+  const layered = (error) => gridWarning(model, r.state, { ok: true, readings: new Map([['right current', { kind: 'current', error, unit: 'A/m²' }]]), largest: 0.2, bow: { end: 8, inside: 0, node: 110, debye: 2 } }, dev.definition), w = layered(-400);
   assert.equal(w.trust, 'none');
   assert.equal(w.error, undefined); assert.equal(w.regrid, undefined);
   assert.match(w.message, /the cells at x = .*region 'spiro-OMeTAD'\) are too long for the layer of charge there, so the right contact's current may be well off/);
   assert.doesNotMatch(w.message, /%/);
+  // (its size is a guess, so a small one isn't raised)
+  assert.equal(layered(-150), null);
+  // and where a species runs out within a cell, with no charge about: A = B, its reaction layer √(D/k) 0.3 µm in 20 µm cells
+  const film2 = (cell) => compile({ T: 300, species: [{ name: 'A', z: 0 }, { name: 'B', z: 0 }], materials: { w: { epsr: 0, species: { A: { D: 1e-9, cRef: 1, mu0: 0 }, B: { D: 1e-9, cRef: 1, mu0: -2e4 } } } }, regions: [{ name: 'w', material: 'w', length: 1e-4, c0: { A: 1e-6, B: 1e-6 } }],
+    contacts: { right: { species: { A: { type: 'equilibrium', mu: 0 }, B: { type: 'equilibrium', mu: -2e4 - GAS_CONSTANT * 300 * Math.log(1e6) } } } }, bulkReactions: [{ equation: 'A = B', kf: { w: 1e4 } }], grid: { hmin: cell, hmax: 2e-5 } }).solve();
+  const q = ok(film2(2e-5)), v = said(q), right = ok(film2(1e-8)).terminals.right.supply.A;
+  assert.ok(q.terminals.right.supply.A > 5 * right, 'well off');
+  assert.equal(v.trust, 'none');
+  assert.match(v.message, /the cells at x = .*region 'w'.* are too long for a concentration that falls away within one of them, so .* may be well off/);
+  assert.match(item(check(q, { order: false })).summary, /can't be estimated: the cells at x = .* are too long for a concentration that falls away within one of them/);
 });
 
 test('a Worker\'s result: the warning posted with its regrid, the errors checked here', { timeout: 60000 }, async () => {

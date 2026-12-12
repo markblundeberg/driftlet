@@ -86,7 +86,7 @@ import { floors } from './row-floor.js';
 import { finerGrid } from './grid.js';
 import { newton, ACCEPTED } from './steady.js';
 import { gridError } from './grid-error.js';
-import { gridReadings, trustOf, said } from './grid-voice.js';
+import { gridReadings, trustOf, said, unsaid } from './grid-voice.js';
 import { KitError, need, isObj, options } from './kit-error.js';
 
 const sig = (v, p = 3) => (v === 0 || !Number.isFinite(v) ? String(v) : Math.abs(v) >= 1e4 || Math.abs(v) < 1e-2 ? v.toExponential(p - 1) : String(+v.toPrecision(p)));
@@ -564,7 +564,7 @@ function refusedFine(o, tol) {
 
 // The grid's own error in each reading (grid-error.js), from the state alone: Newton once more from it (it is
 // steady, so this takes the factor and no step), the estimate read from that factor. { trust, readings (by
-// key: grid-voice.js gridReadings), est (gridError's), errors (the report's gridErrors) } or { reason }.
+// key: grid-voice.js gridReadings), est (gridError's), words (why no number, where trust is 'none'), errors (the report's gridErrors) } or { reason }.
 function gridEstimate(owner, model, state) {
   let est = null;
   try {
@@ -574,7 +574,7 @@ function gridEstimate(owner, model, state) {
     const n = newton(model, state, state.controls, { [ACCEPTED]: (a) => { est = gridError(a, { cold }); } });
     if (!n.ok || !est?.ok) return { reason: est?.reason ?? `no estimate: ${n.reason}` };
     const trust = trustOf(est), readings = gridReadings(model, state, est);
-    return { est, trust, readings, errors: trust === 'none' ? null : shapedErrors(model, readings, trust) };
+    return { est, trust, readings, ...(trust === 'none' && { words: unsaid(model, est).words }), errors: trust === 'none' ? null : shapedErrors(model, readings, trust) };
   } catch (error) {
     return { reason: `no estimate: ${error.message}` };
   }
@@ -598,7 +598,7 @@ function compared(estimate, finer, tol) {
   const say = (words, fails = false) => ({ words, fails });
   if (estimate.reason) return say(`. This grid's own error isn't estimated (${estimate.reason.replace(/^no estimate: /, '')})`);
   const { trust, est, readings } = estimate;
-  if (trust === 'none') return say(". This grid's own error can't be estimated: the cells at a wall are too long for the layer of charge there. Go by the finer solve, which may itself be off");
+  if (trust === 'none') return say(`. This grid's own error can't be estimated: ${estimate.words}. Go by the finer solve, which may itself be off`);
   const real = readings.filter((q) => Number.isFinite(q.relative));
   if (!real.length) return say('');
   const worst = real.reduce((m, q) => (Math.abs(q.relative) > Math.abs(m.relative) ? q : m));
