@@ -24,7 +24,16 @@ held at a current, should update.
 
 - **An E° slider written as an ion's `mu0` beside a bath** rescaled the ions (Fe³⁺ at an electrode went from 5 to 0.74 mM for 50 mV) and
   showed a second of drift that isn't there. It now reads as the same edit written in the reaction: the voltage jumps, the
-  concentrations stay. What a bath feeds keeps its levels as they stand to the bath's.
+  concentrations stay. So does a bath read by another electrode, or written out as its links.
+
+- **A temperature slider on a solution beside its bath** (T and the materials for it, in one edit) could rescale its ions, K⁺ from 10 mM to 1.6, and which side of a Donnan
+  face it favoured depended on which way round the device was written. Every concentration now stays. A solution with
+  activity coefficients can be carried across a temperature too, where it was refused.
+
+- **A membrane whose capacitance is edited keeps its charge at open circuit**: doubled, V_m halves and the leaks bring it back over milliseconds, where it used to stay put. Ions behind a
+  membrane's leak keep their amounts.
+
+- **Strictly neutral water (ε = 0) at a held current** showed the old voltage for one frame after an edit of a diffusivity or a length. It shows the new one.
 
 - **Far fewer refusals.** Of 1173 regrids and edits of random devices, 225 were refused, and none is now. A cell at
   open circuit no longer starts volts or kilovolts from its answer after a regrid.

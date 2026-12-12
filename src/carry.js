@@ -35,14 +35,9 @@
 //      names. A terminal voltage the old device held as a drive is that drive's value. Anything else
 //      with no counterpart is refused, naming what carry would have had to invent; so are a species,
 //      a region or a port added or removed, and regions reordered.
-//   1a. Across a change of T the unknowns' thermal units change (η = μ̄/RT, φ̂ = φ/V_T), so the old
-//      state is first put in the new T's units by what it means (atTemperature): each node's
-//      composition (a level keeps its store's ζ = η − zφ̂ − μ°/RT), φ within a region and a terminal's
-//      V in volts, and a conductor's carrier its μ̄. Levels use the new material's μ° and a Donnan
-//      face's jump follows T and the new μ° difference at the carried composition. Gates and
-//      multipliers are copied. A species under a statistics model and a Maxwell–Stefan mixture's
-//      unknowns are refused there (planned). The
-//      carried error is dropped (a lost estimate).
+//   1a. Across a change of T the unknowns' thermal units change (η = μ̄/RT, φ̂ = φ/V_T), so the old state's potentials are first put in the new
+//      T's in volts and its levels in J/mol (inUnitsOf). What its boxes hold is then put there as for any other edit (2), so T and
+//      a μ° carry alike in one edit or two. (A Maxwell–Stefan mixture's flow is refused there: planned.) The carried error is dropped (a lost estimate).
 //   2. What can't change in no time is the amount in each place; levels, φ and a driven terminal's voltage can. So
 //      every store's amount is the old one's, box by box (a region's species, a trap, a port's surface, by place; a
 //      face's own, an adsorbate, by name), and φ̂, the levels and the voltages follow from it on the new device's
@@ -51,16 +46,15 @@
 //      (A length is no process: 2d. A fixed charge edited beside sealed ions is
 //      a net charge, with its field: none has had time to go to it. Where the field can't be put on the rows, or the
 //      region is strictly neutral, the carry is refused, naming the charge.) But:
-//      - a stretch a reservoir feeds, a contact or port held at a voltage, keeps its levels instead, as they stand to the reservoir's own:
-//        the reservoir supplies what they then hold at once. Where an edit of the material moves a bath's level (a μ° under a bath given by
-//        its composition), the stretch's go with it and its concentrations stay; a bath of another composition moves nothing until the transient
-//        brings it (reservoirShift). A neutral species makes no field, so it keeps its amounts wherever it's fed from. (Through a face it passes by a rate too, a membrane's leak or a heterojunction's emission:
-//        those differ only in how fast, and a doping edited beyond the second needs its carriers there.)
-//      - so do ions a driven contact passes several of, a salt's both, the salt being the contact's to give, but for their
-//        net charge, which is kept, the levels and the contact's voltage shifted together for it; and ones a
-//        driven contact passes that a reservoir feeds too, itself or through a reaction (holes at an open contact, recombining
-//        with electrons the other one feeds): its voltage is then kept with the level it holds them at. So they are
-//        carried alike at a held voltage and at its current. (classesOf)
+//      - an ion a reservoir feeds, a contact or port held at a voltage, with nothing but diffusion between, is carried at the level that
+//        holds its amount (follow), so that beside its reservoir it can screen: its boxes' amounts then move only as φ̂ asks on the new rows. φ̂ goes
+//        with the contact's, which is read in the contact's own box: to where the ions held there have the net charge they had, whatever
+//        was edited (the bath, its electrode, the material) and however the bath is written. At an end held at a voltage φ̂ goes there, and by
+//        place between two such ends; at one a current or a source behind R drives, φ̂ stays and V̂ goes the other way. Behind a membrane's leak an ion keeps
+//        its amounts, as behind a wall.
+//      - electrons and holes a contact feeds, itself or through recombination, keep their levels, and a wire that drives them its voltage (pinned). Their
+//        amounts kept instead are right too, and raise nothing like a kilovolt, but the dielectric time then has to be stepped through after every edit,
+//        with currents of 1e7 A/m² in the first frame, and a steady solve starts far from its answer. (classesOf)
 //   2a. Onto new nodes (another grid; a length that changes the number of cells) the old device is put on them first, as it
 //      is (onNodes), so that what changes there is the grid's error alone, and any edit then goes from node to node by
 //      2. In that first step each ion that moves keeps its levels, as mapped, not its boxes' amounts: the interpolations of two
@@ -75,19 +69,21 @@
 //      compiled with the new geometry), so rules 2–3 keep each box's concentration (its amount
 //      ∫A dx over it), a plate's charge per area, and a held current's density and a series R per
 //      area (each terminal's section ratio: a contact's at its end, a port's over its window).
-//   2c. Every total the drive conserves is compared at the end with the old state's, in the new section and lengths (ledgerOf), and one that moved by more than
+//   2c. Every total the drive conserves is compared at the end with what it should be: c0's, summed from the new definition over the new device's boxes, where it was
+//      c0's, else the old state's in the new section and lengths (ledgerOf). One that misses it by more than
 //      1e-9 of its terms said: amounts [{ what, before, after }], what as r.amounts labels it, on the 'carry.charge' warning
 //      where there is one, else on 'carry.amount'. A new device that reads the state as the old one did, bit for bit
 //      (an edit of a diffusivity, a rate: sameReadings), has it as it is.
-//   2d. Onto new lengths, a longer region holds more of the same material, a shorter one less: what its definition gives per volume (its
-//      fixed charge) comes with the length, so what it holds must too, or the difference is a net charge nobody put there. The old state's
-//      amounts are put in the new lengths first (lengthened), and rules 2 and 3 keep those. Everything keeps its concentration, the
-//      profile stretched with the region, but for two things. A sealed ion's total changes by what the definition's c0 puts in the new length,
-//      where the totals it counts in are still c0's, so that the new device holds what its own cold start would, wherever the ions
-//      went and however often a length went out and back. (Else by the region's mean, neutral as it stands.) And
-//      a box's net charge stays what it was, the new material being neutral: the field at every place is the old one's. (A
-//      layer's charge stretched with it would leave, at a held current, a field of volts through the bulk.) Where
-//      a shorter region would give up ions that aren't there (a couple's spent half), the totals that miss are said (2c).
+//   2d. Onto new lengths, or a new cross-section, a longer region holds more of the same material, a shorter one less: the definition writes densities, so its
+//      fixed charge comes with the length, and what it holds must too, or the difference is a net charge nobody put there. The old state's amounts are put in the
+//      new device first (restock), and rules 2 and 3 keep those. Each total nothing changes (a combination over stretches: an ion sealed in, a pair that reacts, sites and
+//      what sits on them) that is still what c0 makes it in the state, read once on the state's own nodes, is put at what c0 makes it on the new
+//      device's (writtenTotals): a cold start's, wherever the ions went and however often a length went out and back. What can't move isn't moved. The
+//      rest is the stretched profile, every concentration as it was, and no more than the totals and charges need: one multiplier for each total,
+//      so that a reaction at equilibrium stays there, and one ψ in each box for its net charge, which stays what it was, the new
+//      material being neutral. (A layer's charge stretched with it would leave, at a held current, volts through the bulk.) A total that isn't c0's any
+//      more is the stretched profile's. Where the totals ask another charge than the boxes' have (walls of another area), the layers at a wall held at a voltage make it up;
+//      and what still can't be had is said (2c).
 //   3. The state is then put on the new device's algebraic rows (Gauss, faces, terminals) as a
 //      transient's jump is (step-start.js projectStart, before = the carried state): every box keeps
 //      its amount to 128 ulps (2's fed ions their levels), every terminal driven by a current or behind R its
@@ -108,6 +104,8 @@
 //      fixed charge the change moved, and, for an edit, what each species gained or lost: a stretch
 //      open to a reservoir keeps its levels (rule 2), so its reservoir supplied the charge's counterpart
 //      at once, and the transient that would have brought it is skipped).
+//   3a. In a strictly neutral region (ε = 0) no row of rule 3 sets φ̂ along it, the currents do: at a driven end the carried state is one
+//      backward-Euler step on, of no length to speak of (instant), so its V̂ is the new device's own.
 //   4. Clock kept. Its laws' targets are its own amounts' (each conserved combination of the new
 //      drive), its controls and drive sample the old ones by terminal name. The BDF2 history, the
 //      last step's terminal currents and tie fluxes are not carried: the next advance starts with a
@@ -493,7 +491,9 @@ function carryBetween(model, old, state, shaped = old) {
 // Across a temperature change (an edit of T) the unknowns are in other thermal units (η = μ̄/RT, φ̂ = φ/V_T): the state's potentials in
 // volts and its levels in J/mol, s the old T over the new. What its boxes hold is put there after, as for any other edit, so an ion's level here is where its
 // amount is looked for from, and a carrier's, kept, is the level its contacts hold it near.
-function inUnitsOf(OL, state, s) {
+function inUnitsOf({ layout: OL, spec }, state, s) {
+  const flow = OL.kind.findIndex((kind) => ['velocity', 'compression', 'pressure'].includes(kind));
+  need(flow < 0, `a carry across a temperature change (${spec.T} K to ${spec.T / s} K) can't put ${flow < 0 ? '' : named(spec, OL.keys[flow])} in the new temperature's units (a Maxwell–Stefan mixture's: planned): solve the edited device afresh`);
   return { u: state.u.map((v, r) => (['V', 'phi', 'level'].includes(OL.kind[r]) ? (v + state.uLo[r]) * s : v + state.uLo[r])), uLo: new Float64Array(OL.n) };
 }
 
@@ -529,11 +529,11 @@ function carryRun(model, old, state, shaped = old) {
   if (!switchOnly) compareDevices(old, model);
   const oldDrive = state.driveSample instanceof Float64Array ? state.driveSample : old.driveSample(state.controls ?? {});
   const from = meanings(old), to = meanings(model);
-  // (across a temperature change, the old state in the new T's units: atTemperature, above; its
+  // (across a temperature change, the old state in the new T's units: inUnitsOf, above; its
   // carried error, a measure in the old units, is dropped, as a lost estimate. The old device's own
   // readings below (its amounts, its charges) read the state as it was)
   const sT = switchOnly ? 1 : old.spec.T / model.spec.T;
-  const src = sT === 1 ? state : inUnitsOf(OL, state, sT);
+  const src = sT === 1 ? state : inUnitsOf(old, state, sT);
   const scaledDrive = (j) => (sT !== 1 && old.terminals[j].drive !== 'I' ? oldDrive[j] * sT : oldDrive[j]);
   if (sT !== 1) state = { ...state, carried: undefined };
   const u = new Float64Array(L.n), uLo = new Float64Array(L.n), two = new Float64Array(2);
@@ -605,7 +605,7 @@ function carryRun(model, old, state, shaped = old) {
         const on = oldAmountsOf(mid, shaped, state, oldDrive, from, means);
         restock(mid, shaped, from, on, writtenTotals(mid, means, before), false);
         at = { old: mid, state: settle(mid, at, means, m.u, m.uLo, midDrive, false, on), drive: midDrive, from: means };
-        const again = sT === 1 ? at.state : inUnitsOf(mid.layout, at.state, sT);
+        const again = sT === 1 ? at.state : inUnitsOf(mid, at.state, sT);
         mapOnto(model, to, mid, means, again, (j) => (sT !== 1 && mid.terminals[j].drive !== 'I' ? midDrive[j] * sT : midDrive[j]), u, uLo);
       }
       // the edit, from node to node (rule 2)
@@ -1270,7 +1270,6 @@ function settle(model, at, to, u, uLo, drive, place, had = oldAmountsOf(model, a
   const levels = new Uint8Array(L.n);
   for (let r = 0; r < L.n; r++) if (L.kind[r] === 'level' && classes.level(r)) levels[r] = 1;
   for (const { rows } of floatingConductors(model)) for (const row of rows) levels[row] = 0;
-  // (across a change of T the concentrations and voltages are what's kept: atTemperature)
   if (place) follow(model, at, had, levels, u, uLo, drive);
   const amounts = amountsFor(model, had, to, classes.level, place), charges = chargeTargets(model, total, classes.pinned, place);
   // the laws, read off the state put on the rows with each of moves' slots shifted by y

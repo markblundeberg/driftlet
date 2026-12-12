@@ -1946,20 +1946,14 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   one total; one the new device can't hold refuses the carry, with both numbers. (A conserved total that
   moved in any other way is named in a warning, `carry.amount`: `live()` then solves a steady state afresh.) Across a change of `T` the composition is kept at every node
   and the potentials in volts (a held terminal's V, φ within a region), a Donnan face's jump
-  scaling with T as Donnan's does at a fixed composition; a species under a statistics model (whose
-  excess moves with T) is refused there, as planned. What has no match starts cold, said in the warning
+  scaling with T as Donnan's does at a fixed composition; a Maxwell–Stefan mixture is refused
+  there, as planned. What has no match starts cold, said in the warning
   `carry.restart` (`r.restarted`); a held voltage's stored charge that the carry moved is said in
-  `carry.charge`. A stretch open to a reservoir (a bath, an ohmic contact at a voltage), through a membrane too, keeps its levels instead, as they stand to the reservoir's (a `mu0` edited
-  under a bath given by its composition moves both, so the concentrations stay). A neutral species keeps its amounts even there; an
-  ion or a carrier fed only through a slow leak is put in place at once all the same, since only its rate tells it from a contact. So a
-  carry onto an edit of the device puts what the reservoir would supply in place at once, and skips
-  the transient that brings it (an edit of the bath's own composition is the exception: the carried
-  state keeps the old solution inside and the new one at the bath, and `advance` shows it diffusing
-  in): narrowing a held gate's window over a salt solution by half moves its charge to the
-  bath's ions at the carry, where the cell would take a microsecond to charge through the solution
-  and its salt longer to settle (`carry.charge` names each species' supply). To see that transient,
-  make the change as a drive and advance from the state before it: the gate as two ports, the half
-  to remove stepped to its zero-charge voltage, ends on the carried state's steady state. The state keeps its drive and its clock: each terminal its kind and value (held at
+  `carry.charge`. An edit takes no time, so it brings no ion in: a bath edited to another composition holds it at once, and the film beside it holds what it
+  held until `advance` shows the rest diffusing in; a membrane whose capacitance is edited at open circuit keeps its charge. (Beside a contact held at a voltage, the ions it feeds
+  do screen at once, within their layers: a gate's half removed over a salt solution is answered by the bath's ions at the carry, where the cell would take a microsecond. To see that
+  transient, make the change as a drive and advance from the state before it: the gate as two ports, the half to remove stepped to its zero-charge voltage.)
+  Electrons and holes that a contact feeds are there at once: what would bring them, the dielectric time, is shorter than any frame a page shows. `carry.charge` names what each species was supplied. The state keeps its drive and its clock: each terminal its kind and value (held at
   a voltage, at a current, or at a source behind R), so a solve from it that names nothing solves
   the new device at the state's own drive, as `solve({ from })` does on its own device.
   ([Internals](internals.md#carry-regrid-and-edit) has the rules.)

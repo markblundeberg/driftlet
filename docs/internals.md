@@ -1826,7 +1826,7 @@ variant that switched that terminal itself), so a solve that names nothing keeps
 | nothing (the same key) | the state itself | returned as it is |
 | a drive's kind (a variant) | everything, exactly; a steady state stays steady (not its `errorBound`, which bounded the other problem's root: a solve bounds it again) | the new terminal's V the old drive's; the switched drive the state's own: I its readout current, V its voltage, a source behind R at V + I·R |
 | the grid | a node's unknowns at its place: region by name, fraction along it; every conserved stretch's amount; a face's, port's and terminal's own unknowns by name | linear between old nodes, copied (both words) at one; then rule 2 and 3 below |
-| a region's length | the same, by fraction | every concentration, the profile stretched with the region; a sealed stretch's totals go to what a cold start of the new device holds, each box's net charge stays; an open one its levels (rule 2d) |
+| a region's length | the same, by fraction | every concentration, the profile stretched with the region; a sealed total still c0's goes to what a cold start of the new device holds, and each box's net charge stays (rule 2d) |
 | a material constant (ε, D, μ°, statistics) | levels where the stretch is open, amounts where it is sealed | rule 2 and 3 |
 | a contact's kind (a bath ⇄ a plate) | as above, by what the new device conserves | a bath's held edge box counts in what a seal then keeps |
 | a reaction added or removed | each stretch's amount where the new drive conserves it | the new combinations' targets the carried amounts' |
@@ -1837,25 +1837,31 @@ Rule 2: what can't change in no time is the amount in each place. Every store's 
 one's, box by box, at any drive, and φ, the levels and the driven voltages follow from them on the new
 device's rows. (Keep an ion's level instead and let φ move, and the ion has drifted: a perovskite cell's
 vacancies, of D 1e-17 m²/s, crossed it in the carry of a doping edit at open circuit, every total exact and V_oc
-55 mV off.) Two kinds of ion keep their levels all the same: one a reservoir at a voltage feeds, which the reservoir
-supplies at once, and one a driven contact passes beside another, a salt's, whose net charge alone is kept.
-Holes at an open contact, recombining with electrons the other contact feeds, are the first kind too, so that a frame is carried
-alike at its held voltage and at its current (`classesOf`). A membrane's leak counts as a feed, since nothing but its rate tells it
-from a heterojunction's emission: an edit of a membrane's capacitance keeps its voltage, not its charge.
+55 mV off.) An ion that a contact held at a voltage feeds, with
+nothing but diffusion between, has to be able to screen, so it is carried at the level that holds its amount, beside a φ that goes with
+the contact's (`follow`). Where that φ goes is read in the contact's own box: to where the ions it holds have the net charge they had. Nothing in that
+asks what was edited or how it was written, so a bath by its composition and the same links written out carry alike, as do a μ° under a bath and the
+same shift in the reaction, a reference electrode, and a temperature with its materials. Where a current drives the contact, φ stays and V goes the other
+way, so a wire's change of reference moves V by just that and no ion. Behind a membrane's leak an ion keeps its amounts, as behind a wall, so a patch whose
+capacitance doubles keeps its charge at open circuit and halves its voltage.
 
-A fed stretch keeps its levels as they stand to its reservoir's (`reservoirShift`). A bath given by its composition has its level set by the
-material beside it, so a μ° edited there moves both, and the concentrations stay: an E° slider spelled in an ion's μ° reads as the
-same slider spelled in the reaction. What the bath holds is the bath's, and moves nothing at the carry: a contact's link carries `standard`, its level less
-what its composition makes of it, to tell the two. A neutral species makes no field, so nothing needs its level, and it keeps its amount.
+Electrons and holes keep their levels. It isn't a matter of right: keep their amounts and the kilovolts don't come, as long as a doping brings its carriers with it.
+But the state then starts a dielectric time away from anything a page shows. On an npn transistor a steady solve from it took 128 iterations for 6, a frame after it five times
+the steps, and the first instant read 10⁷ A/m².
 
 A length (rule 2d) isn't something the ions go through. The definition writes densities, so a longer region brings its fixed charge, and
 its ions have to come with it: kept as they were, 20 nm more of a perovskite held a net charge of 0.05 C/m², which the contacts' carriers hid, and J_sc fell from
-221 to 42 A/m² with every book balanced. `lengthened` therefore rewrites the old state's amounts in the new lengths, and the edit then goes node to node as any other. Three
-things fix them. Each sealed stretch's total goes up by what c0 puts in the new length, if the conserved totals it counts in are still c0's; that is the cold start's own
-total, so it holds nothing of the path (two regions dragged there at one bias and back at another return to rounding, where "the concentration there now" would pile up the difference).
-Each box keeps its net charge, so the field is the old one's everywhere and nothing is left to relax through the bulk. And the profile is the stretched one, as near as those
-two allow: $`c\,e^{\lambda - z\psi}`$, one $`\lambda`$ per ion for its total and one $`\psi`$ per box for its charge (`balance`, Newton's method on the few $`\lambda`$). The charge a box
-keeps is the lesser of its net charge and of the sealed ions' own departure from the new material, so a dopant stays uniform through a depletion layer, whose charge is the carriers' absence.
+221 to 42 A/m² with every book balanced. `restock` puts the old state's amounts in the new lengths, and the edit then goes node to node as any other. One question is asked, once,
+of the state on its own nodes: is each total nothing changes still what c0 made it (`writtenTotals`)? Those are put at what c0 makes of the new device, summed
+from its definition box by box, so a cell holds what its own cold start would, whatever the path. (Asked after the state had been put on
+new nodes, a graded film's total read 17 ppm off c0's, was taken for one with a history, and came out a fifth short.) The profile is the stretched one, and as near to it
+as those totals and each box's net charge allow: $`c\,e^{\Sigma x\lambda - z\psi}`$, one $`\lambda`$ per total, with $`x`$ what the species counts in it, and one
+$`\psi`$ per box. The $`\lambda`$ are per total and not per species so that a pair at equilibrium stays there: lengthened with each isomer given its own c0,
+a film at rest started to react. An ion that can't move takes no $`\psi`$, so a background of them is carried as the same charge written `fixedCharge`.
+
+What the tests of a carry kept missing, two reviewers found in an hour each, and it was always one kind of thing: the same device and edit, said another way, gave
+another answer. `npm run carry` asks that of random small devices (species in reverse, a bath or its links, two halves of an edit, two edits in either order, there and
+back, a nanokelvin more), and whether an instant edit moved what no instant can.
 
 Onto new nodes (rule 2a) the old device is put on them first, unedited (`onNodes`, compiled on the new
 device's cells), and the edit then goes node to node. The first step is the one place where levels are kept for the
