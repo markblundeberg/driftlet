@@ -104,15 +104,15 @@ test('redox sites keep their amounts, each state\'s, through an edit that moves 
   }
 });
 
-test('through a length, the species listed in reverse, there and back, each region keeps its own traps to rounding', () => {
+test('through a length, the species listed in reverse, there and back, each region keeps its own traps at their density, to rounding', () => {
   const dev = compile(diode({ more: 3 })), r = ok(dev.solve()), was = totals(r, ['X0', 'X-']), sites = ['X0', 'X-'];
   near(was[1], 3 * Nt * 1e-6, 1e-12, 'the p side holds three times the density');
-  const keeps = (q, what) => totals(ok(q), sites).forEach((v, j) => near(v, was[j], 1e-13, `${what}: region ${j}`));
+  const keeps = (q, what, f = [1, 1]) => totals(ok(q), sites).forEach((v, j) => near(v, f[j] * was[j], 1e-13, `${what}: region ${j}`));
   const long = dev.edit({ 'regions/p/length': 2e-6 }), short = dev.edit({ 'regions/n/length': 0.7e-6 });
-  for (const [what, d] of [['p twice as long', long], ['n shorter', short], ['in reverse', dev.edit({ species: [...dev.definition.species].reverse() })]]) { keeps(d.carry(r), what); keeps(d.solve({ from: d.carry(r) }), `${what}, solved`); }
-  // (twice as long, every box's traps half as dense)
+  for (const [what, d, f] of [['p twice as long', long, [1, 2]], ['n shorter', short, [0.7, 1]], ['in reverse', dev.edit({ species: [...dev.definition.species].reverse() })]]) { keeps(d.carry(r), what, f); keeps(d.solve({ from: d.carry(r) }), `${what}, solved`, f); }
+  // (twice as long, every box's traps as dense as they were)
   const c = long.carry(r), p = c.x.findIndex((x, k) => k && x === c.x[k - 1]);
-  for (let k = 0; k < c.x.length; k++) near(sum(c, sites, k), k < p ? Nt : 1.5 * Nt, 1e-12, `node ${k}`);
+  for (let k = 0; k < c.x.length; k++) near(sum(c, sites, k), k < p ? Nt : 3 * Nt, 1e-12, `node ${k}`);
   const fine = dev.regrid({ hmin: 1e-9, hmax: 2e-8, ratio: 1.1 }), back = ok(dev.solve({ from: dev.carry(fine.carry(r)) }));
   keeps(back, 'there and back');
   near(back.terminals.right.current, r.terminals.right.current, 1e-10, 'there and back: the current');

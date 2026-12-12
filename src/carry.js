@@ -957,7 +957,7 @@ function lengthened(model, old, had, to) {
 // and whatever they have become. Else the region's mean as it stands; and where such an ion passes out of the region (to another, an electrode, a
 // reaction), so that the region needn't hold its share, the means shifted as φ would shift them until what the region gets is neutral.
 const volumeOf = (o) => o.held[0] + o.held[1] - (o.excess ?? 0);
-function broughtIn(model, old, { was }, net, ions, laws) {
+function broughtIn(model, old, { was, grown }, net, ions, laws) {
   const { grid, regions } = old.spec, D = model.facts, sum = (xs, f) => xs.reduce((v, x) => v + f(x), 0);
   const written = ({ spec }, { region, boxes, list }, g) => c0At(spec.regions[region], (spec === old.spec ? list : boxes)[0].st.species, spec.grid.x[g]);
   const cold = (device, parts, take = () => true) => sum(parts, (q) => sum(q[device === old ? 'list' : 'boxes'].filter((_, k) => take(q.boxes[k])), (o) => written(device, q, o.box) * o.measure));
@@ -977,17 +977,16 @@ function broughtIn(model, old, { was }, net, ions, laws) {
   regions.forEach((_, r) => {
     const here = ions.flatMap((ion) => ion.parts.filter((q) => q.region === r).map((q) => ({ ion, q, mean: sum(q.list, (o) => o.held[0] + o.held[1]) / sum(q.list, (o) => o.measure) }))), charged = here.filter(({ ion }) => ion.z);
     if (!here.length) return;
-    const V = sum(here[0].q.list, (o) => o.measure);
-    let charge = 0;
-    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) charge += net[g] / V;
-    for (const boxes of was.places.values()) for (const { st, box, excess } of boxes) if (excess && grid.nodeRegion[box] === r) charge += (st.charge * excess) / V;
-    const c0 = ({ ion }) => ion.counted && ion.written, shifted = charged.filter((x) => x.ion.passes && !c0(x)), kept = charged.filter(c0);
-    const want = sum(shifted, ({ ion, mean }) => ion.z * mean) - charge - sum(kept, ({ ion, q, mean }) => ion.z * (cold(old, [q]) / V - mean));
-    let shift = shiftFor(shifted.map(({ ion, mean }) => [mean, ion.z]), want), asIs = false;
-    if (shifted.length && shift === null) {
-      const all = charged.filter(({ ion }) => ion.passes);
-      asIs = true; shift = shiftFor(all.map(({ ion, mean }) => [mean, ion.z]), sum(all, ({ ion, mean }) => ion.z * mean) - charge) ?? 0;
-    }
+    // (the charge everything else brings: the region's, box by box, but these ions')
+    const more = sum(here[0].q.list, (o) => (grown[o.box] - 1) * o.measure), brought = (q) => sum(q.list, (o) => (grown[o.box] - 1) * (o.held[0] + o.held[1]));
+    let other = -sum(charged, ({ ion, q }) => ion.z * brought(q));
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) other += (grown[g] - 1) * net[g];
+    for (const boxes of was.places.values()) for (const { st, box, excess } of boxes) if (excess && grid.nodeRegion[box] === r) other += st.charge * (grown[box] - 1) * excess;
+    const c0 = ({ ion }) => ion.counted && ion.written, V = sum(here[0].q.list, (o) => o.measure);
+    const shiftOf = (free) => shiftFor(free.map(({ ion, mean }) => [mean, ion.z]), -other / more - sum(charged.filter((x) => !free.includes(x)), (x) => x.ion.z * (c0(x) ? cold(old, [x.q]) / V : x.mean)));
+    let asIs = false, shift = more ? shiftOf(charged.filter((x) => x.ion.passes && !c0(x))) : 0;
+    if (shift === null && charged.some((x) => x.ion.passes && !c0(x))) { asIs = true; shift = shiftOf(charged.filter(({ ion }) => ion.passes)); }
+    shift ??= 0;
     for (const { ion, q, mean } of here) {
       const made = c0({ ion }) && !(asIs && ion.z), c = ion.passes && ion.z ? mean * Math.exp(-ion.z * shift) : mean;
       q.list.forEach((o, k) => { const m = q.boxes[k].measure; o.adds = made ? written(model, q, o.box) * m - written(old, q, o.box) * o.measure : (m - o.measure) * c; });

@@ -190,9 +190,9 @@ test('every edit kind carries by its rule: a length, a material constant, a cont
   const salt = compile(fx.salt({ V: 0.1 })), ss = solve(salt, null).state;
   const diode = compile(fx.diode({ Va: 0.3 })), ds = solve(diode, null).state;
   const iso = compile(fx.isomers()), is = solve(iso, null).state;
-  const sealedAmounts = (m0, s0, m1, s1) => {
+  const sealedAmounts = (m0, s0, m1, s1, f = 1) => {
     const a = amountsOf(m0, s0), b = amountsOf(m1, s1);
-    for (const k of conservedStretches(m1)) assert.ok(Math.abs(b[k] - a[k]) <= sumRounding(m1, k) * a[k], `stretch ${k}: ${a[k]} → ${b[k]}`);
+    for (const k of conservedStretches(m1)) assert.ok(Math.abs(b[k] - f * a[k]) <= sumRounding(m1, k) * b[k], `stretch ${k}: ${a[k]} → ${b[k]}`);
   };
   const levelAt = (m, s, name, region, w) => {
     const sol = solution(m, s), { grid } = m.spec, r = m.spec.regions.findIndex((x) => x.name === region);
@@ -201,15 +201,14 @@ test('every edit kind carries by its rule: a length, a material constant, a cont
     while (g < hi && grid.x[g + 1] <= x) g++;
     return sol.mu[name][g];
   };
-  // a sealed region made twice as long: the same amounts, half the concentration
+  // a sealed region made twice as long: twice the amounts, the concentration it had, as a cold cell that long
   {
     const e = edit(salt, { 'regions/0/length': 2e-6 }), c = carry(e, ss);
     assert.ok(c.ok, c.reason);
-    sealedAmounts(salt, ss, e, c.state);
-    const half = compile(fx.salt({ V: 0.1, L: 2e-6, c0: 0.5 })), r = solve(e, c.state), cold = solve(half, null);
+    sealedAmounts(salt, ss, e, c.state, 2);
+    const r = solve(e, c.state), cold = solve(e, null);
     assert.ok(r.ok && cold.ok);
-    assert.equal(half.spec.grid.nNodes, e.spec.grid.nNodes);
-    assert.ok(Math.abs(solution(e, r.state).c['Na+'][40] - solution(half, cold.state).c['Na+'][40]) <= 1e-9 * 0.5, 'as a cold cell at c0/2');
+    assert.ok(Math.abs(solution(e, r.state).c['Na+'][40] - solution(e, cold.state).c['Na+'][40]) <= 1e-9, 'as a cold cell');
   }
   // a material constant in a sealed cell (ε, μ°): its amounts kept
   for (const patch of [{ 'materials/water/epsr': 40 }, { 'materials/water/species/Na+/mu0': 1000 }]) {
@@ -445,17 +444,19 @@ test('F7: rule 3 at a held voltage: a plate\'s charge moved by the carry is reco
     }
     assert.match(w.message, /held at a voltage/);
   }
-  // a sealed n slab between plates at 0 V made twice as long: its electrons kept, its donors doubled,
+  // a sealed n slab between plates at 0 V, its donors doubled and its electrons kept (made twice as long, it brings both),
   // so it carries +1.6e-3 C/m², −8.0e-4 on each plate and 3.9 V across it; a cold start is flat
   const plate = (V) => ({ V, phi: { type: 'capacitive', C: 0.01 }, zeroCharge: 0 });
   const ND = fx.perCm3(1e16), F = 96485.33212;
   const slab = compile({ T: 300, species: [{ name: 'e-', z: -1 }], materials: { Si: fx.silicon(['e-']) }, regions: [{ name: 'n', material: 'Si', length: 1e-6, fixedCharge: ND * F, c0: { 'e-': ND } }], contacts: { left: plate(0), right: plate(0) } });
-  const ss = solve(slab, null).state, long = edit(slab, { 'regions/n/length': 2e-6 }), c = carry(long, ss);
+  const ss = solve(slab, null).state, long = carry(edit(slab, { 'regions/n/length': 2e-6 }), ss), c = carry(edit(slab, { 'regions/n/fixedCharge': 2 * ND * F }), ss);
+  assert.ok(long.ok && !long.warnings.length, JSON.stringify(long.warnings));
   assert.ok(c.ok, c.reason);
   const w = c.warnings.find((x) => x.code === 'carry.charge');
   assert.ok(w, `no word: ${JSON.stringify(c.warnings)}`);
   assert.match(w.message, /region 'n''s fixed charge goes from 1\.6\d*e-3 to 3\.2\d*e-3 C\/m²/);
   assert.match(w.message, /a cold start of the new device/);
+  assert.deepEqual(w.regions, ['n'], 'what it leaves charged, by name');
   assert.ok(Math.abs(c.carried.charges.left.after + 8.0e-4) <= 2e-5, `left plate ${c.carried.charges.left.after}`);
   // a regrid that moves a contact's charge by less than 1e-9 of the device's says nothing (the diode's
   // ohmic contact boxes: 1.42e-13 C/m², moved 2e-16, against 6e-3 C/m² of charge in the device)

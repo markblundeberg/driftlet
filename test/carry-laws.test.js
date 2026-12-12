@@ -49,7 +49,7 @@ function film({ left, right, epsr = 78, end, z, ball, bound }) {
   } };
 }
 
-test('a driven contact: free ions, ions in its box and charge on its plate together, unchanged by every regrid and edit, none refused', () => {
+test('a driven contact: free ions, ions in its box and charge on its plate together, unchanged by every regrid and edit but for what a length brings, none refused', () => {
   let judged = 0, worst = { off: 0 };
   for (const left of ['anion', 'plate']) for (const right of ['uncharged', 'pinned']) for (const end of ['flat', 'barrier', 'well']) for (const [z, ball, bound] of [[1, false, false], [2, false, true], [1, true, true], [2, true, false]]) for (const epsr of left === 'plate' || right === 'pinned' ? [78] : [78, 0]) {
     const { M, def } = film({ left, right, epsr, end, z, ball, bound }), dev = compile(def), at = ok(dev.solve({ V: { right: 0.01 } })), r0 = ball ? R0 : undefined;
@@ -58,9 +58,14 @@ test('a driven contact: free ions, ions in its box and charge on its plate toget
     const open = ok(dev.solve({ from: at, I: { right: 0 } }));
     for (const [how, r] of [['open', open], ['charging', ok(dev.advance({ from: at, by: 1e-7, I: { right: ball ? 1e-12 : 50 }, promise: false }))], ['behind R', ok(dev.advance({ from: open, by: 1e-8, V: { right: 0.02 }, R: { right: ball ? 1e12 : 1e-3 }, promise: false }))]]) for (const [way, make] of Object.entries(ways)) {
       const what = `${left}, ${right}, ε ${epsr}, ${end}, z ${z}${ball ? ', ball' : ''}${bound ? ', bound' : ''}, ${how}, ${way}`, c = ok(make().carry(r), what), before = law(r), after = law(c), size = amounts(r, r0)[M];
+      // (in a ball each shell grows by its own share, so a bath's anions there bring theirs by where they are, 1e-6 off their mean)
+      // (a longer film brings more of what it is made of, and no charge: its sites and its sealed salt at their concentrations, the cation
+      // as many as the anions it comes with, whatever the contact's plate holds)
+      const f = { longer: 1.7, shorter: 0.6 }[way];
+      if (f) { const v = (x) => (ball ? (R0 + x * L) * (R0 + x * L) * (R0 + x * L) - R0 * R0 * R0 : x), more = v(f) / v(1) - 1, X = amounts(r, r0)['X-']; before.ion += (more * X) / z; for (const k of ['sites', 'X-']) if (k in before) before[k] *= 1 + more; }
       judged++;
       assert.ok(!c.warnings.some((w) => w.amounts), `${what}: no amount said to have moved`);
-      for (const k of Object.keys(before)) { const off = Math.abs(after[k] - before[k]) / Math.max(size, Math.abs(before[k])); if (off > worst.off) worst = { off, what: `${what}: ${k}` }; assert.ok(off <= 1e-11, `${what}: ${k} ${before[k]} → ${after[k]} (${off.toExponential(2)})`); }
+      for (const k of Object.keys(before)) { const off = Math.abs(after[k] - before[k]) / Math.max(size, Math.abs(before[k])); if (off > worst.off) worst = { off, what: `${what}: ${k}` }; assert.ok(off <= (f && ball && left === 'anion' ? 1e-5 : 1e-11), `${what}: ${k} ${before[k]} → ${after[k]} (${off.toExponential(2)})`); }
     }
   }
   assert.ok(judged >= 900, `${judged} judged; worst ${JSON.stringify(worst)}`);
@@ -81,9 +86,10 @@ test('at open circuit a carry lands on the voltage its ions set: through a barri
   for (const [what, q] of [['carried', c], ['solved', s]]) { near(q.terminals.right.V, V, 1e-9, `${what}: V`); near(amounts(q)['M+'], amounts(r)['M+'], 1e-12, `${what}: M+`); }
   assert.ok(Math.abs(ok(fine.solve({ from: fine.carry(s) })).terminals.right.V) < 1e-12, 'and back to 0');
   const plain = compile(selective({ hmin: 1e-9, hmax: 1e-9 })), p = opened(plain);
-  for (const [what, patch, want] of [['twice as long', { 'regions/el/length': 4e-8 }, -2 * VT * Math.log(2)], ['μ° lower', { 'materials/w/species/M+/mu0': -5000 }, -5000 / FARADAY], ['μ° much higher', { 'materials/w/species/M+/mu0': 1e5 }, 1e5 / FARADAY]]) {
+  for (const [what, patch, want] of [['twice as long', { 'regions/el/length': 4e-8 }, 0], ['μ° lower', { 'materials/w/species/M+/mu0': -5000 }, -5000 / FARADAY], ['μ° much higher', { 'materials/w/species/M+/mu0': 1e5 }, 1e5 / FARADAY]]) {
     const next = plain.edit(patch), q = ok(next.carry(p));
-    near(q.terminals.right.V, want, 1e-9, `${what}, carried`); near(ok(next.solve({ from: q })).terminals.right.V, want, 1e-9, `${what}, solved`); near(amounts(q)['M+'], amounts(p)['M+'], 1e-12, `${what}: M+`);
+    for (const [how, r] of [['carried', q], ['solved', ok(next.solve({ from: q }))]]) assert.ok(Math.abs(r.terminals.right.V - want) <= 1e-9 * (Math.abs(want) || 1), `${what}, ${how}: ${r.terminals.right.V} against ${want}`);
+    near(amounts(q)['M+'], amounts(p)['M+'] * (want ? 1 : 2), 1e-12, `${what}: M+`);
   }
 });
 
@@ -120,15 +126,15 @@ test('stress cells, held at a voltage, at a current and open: each sealed ion\'s
     if (!r.ok) continue;
     // (an ion no contact passes and no reaction makes)
     const { spec } = ownerOf(r).model, used = JSON.stringify([def.contacts, def.interfaces, def.bulkReactions, def.ports]);
-    const sealed = spec.species.filter((s) => s.z !== 0 && !used.includes(`"${s.name}"`) && !used.includes(`${s.name} `)).map((s) => s.name).filter((n) => r.c[n]?.some(Number.isFinite) && !Object.values(dev.definition.materials).some((m) => m.conductor?.species === n));
+    const sealed = spec.species.filter((s) => s.z !== 0 && !used.includes(s.name)).map((s) => s.name).filter((n) => r.c[n]?.some(Number.isFinite) && !Object.values(dev.definition.materials).some((m) => m.conductor?.species === n));
     const wet = def.regions.filter((q) => !dev.definition.materials[q.material].conductor);
-    for (const s of [r, dev.solve({ from: r, I: { [plan.side]: r.terminals[plan.side].current } }), dev.solve({ from: r, I: { [plan.side]: 0 } })]) for (const next of [dev.regrid({ regions: Object.fromEntries(wet.map((q) => [q.name, { hmin: q.length / 500, hmax: q.length / 30 }])) }), dev.edit({ [`regions/${wet[0].name}/length`]: 1.3 * wet[0].length })]) {
+    for (const s of [r, dev.solve({ from: r, I: { [plan.side]: r.terminals[plan.side].current } }), dev.solve({ from: r, I: { [plan.side]: 0 } })]) for (const [f, next] of [[1, dev.regrid({ regions: Object.fromEntries(wet.map((q) => [q.name, { hmin: q.length / 500, hmax: q.length / 30 }])) })], ...(wet.length === 1 ? [[1.3, dev.edit({ [`regions/${wet[0].name}/length`]: 1.3 * wet[0].length })]] : [])]) {
       if (!s.ok) continue;
       const c = next.carry(s);
       if (!c.ok) continue;
       const a = amounts(s), b = amounts(c);
       if (Object.keys(r.interfaces).some((f) => Object.keys(r.interfaces[f].diffuse ?? {}).length)) continue; // (an analytic layer holds ions no profile shows)
-      for (const n of sealed) { judged++; near(b[n], a[n], 1e-11, `${family} ${k}: ${n}`); }
+      for (const n of sealed) { judged++; near(b[n], f * a[n], 1e-11, `${family} ${k}, length ×${f}: ${n}`); }
     }
   }
   assert.ok(judged >= 40, `${judged} amounts judged`);

@@ -197,13 +197,13 @@ test('a fixed charge edited beside sealed ions, which can\'t have moved to it: a
   assert.ok(!q.ok); assert.match(q.reason, /the edit charges the strictly neutral region 'water' \(ε = 0.*whose ions are sealed/);
 });
 
-test('silver in strictly neutral water at rest, its faces near their zero of charge: lengthened, the same salt in more water and no voltage', () => {
+test('silver in strictly neutral water at rest, its faces near their zero of charge: lengthened, more of the same solution and no voltage', () => {
   const silver = half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 }), face = { capacitance: { C: 0.2, zeroCharge: { E: 0, vs: { ...silver, at: { 'Ag+': 10 } } } }, diffuse: { epsr: 78.3 }, reactions: [{ ...silver, k0: 1e-2, alpha: 0.5 }] };
   const dev = compile({ T: 298.15, library: [aqueous(['Ag+', 'NO3-'], { epsr: 0 }), metal('Ag')], regions: [{ name: 'left', material: 'Ag', length: 2e-6 }, { name: 'cell', material: 'water', length: 20e-6, c0: { 'Ag+': 10, 'NO3-': 10 } }, { name: 'right', material: 'Ag', length: 2e-6 }],
     interfaces: { 'left|cell': face, 'cell|right': face }, contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0.2 }) }, grid: { hmin: 1e-8, hmax: 5e-7 } });
   const s = ok(dev.solve({ from: ok(dev.solve()), I: { right: 0 } }));
   for (const f of [1.0001, 1.1]) {
     const c = ok(dev.edit({ 'regions/cell/length': f * 20e-6 }).carry(s), `×${f}`);
-    near(c.terminals.right.V, 0, 1e-12, 'V'); for (const n of ['Ag+', 'NO3-']) c.c[n].forEach((v) => { if (Number.isFinite(v)) near(v, 10 / f, 1e-9, n); });
+    near(c.terminals.right.V, 0, 1e-12, 'V'); for (const n of ['Ag+', 'NO3-']) c.c[n].forEach((v) => { if (Number.isFinite(v)) near(v, 10, 1e-9, n); });
   }
 });
