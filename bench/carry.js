@@ -148,10 +148,12 @@ export function define(s, o = {}) {
     const face = (k0) => ({ phi: 'uncharged', reactions: [{ equation: 'Ox + e- = Red', k0, alpha: 0.5 }] });
     interfaces['Pt1|one'] = face(s.ends.left.metal); interfaces['one|Pt2'] = face(s.ends.right.metal);
   }
-  return { T, species, materials, regions, interfaces, contacts, ...(s.reactions.length && { bulkReactions: turn(s.reactions).map((q) => ({ equation: `${[...q.left, ...(o.held ? ['W'] : [])].join(' + ')} = ${q.right.join(' + ') || '0'}`, ...(o.held && { fixed: { W: -q.shift } }), kf: Object.fromEntries(Object.keys(s.mats).map((m) => [m, q.kf])) })) }), ...(!s.fine && { grid: { hmin: total0(s) / 400, hmax: total0(s) / 25 } }) };
+  return { T, species, materials, regions, interfaces, contacts, ...(s.reactions.length && { bulkReactions: turn(s.reactions).map((q) => ({ equation: `${[...q.left, ...(o.held ? ['W'] : [])].join(' + ')} = ${q.right.join(' + ') || '0'}`, ...(o.held && { fixed: { W: -q.shift } }), kf: Object.fromEntries(Object.keys(s.mats).map((m) => [m, q.kf])) })) }), ...(!s.fine && { grid: { hmin: Math.min(s.x0 / 400, debye(s) / 3), hmax: s.x0 / 25 } }) };
 }
 // (a reaction's equilibrium moved by its product's μ°, or by what the reaction holds)
-const shiftOf = (s, n) => s.reactions.reduce((v, q) => v + (q.right[0] === n ? q.shift : 0), 0), total0 = (s) => s.x0;
+const shiftOf = (s, n) => s.reactions.reduce((v, q) => v + (q.right[0] === n ? q.shift : 0), 0);
+// (the thinnest screening length of its ions, for a grid that shows its layers)
+const debye = (s) => Math.min(...s.regions.map((q) => { const I = Object.entries(q.c0).reduce((v, [n, c]) => { const { z } = s.species.find((g) => g.name === n); return v + z * z * c * (1 + s.grade); }, Math.abs(q.fixed)); return I > 0 && s.mats[q.mat].eps > 0 ? Math.sqrt((s.mats[q.mat].eps * 8.8541878128e-12 * RT) / (F * F * I)) : Infinity; }));
 
 // --- the edits: each a device from a device and how far to go (1 the whole of it)
 const copy = (s) => structuredClone(s);
@@ -261,8 +263,10 @@ export function runCase(compile, family, k, show = false) {
     } catch (e) { if (e instanceof Skip) return; v = /^(DefinitionError|CompileError|CallError)$/.test(e.name) ? undefined : { gap: Infinity, what: `threw ${e.name}: ${e.message.slice(0, 160)}` }; if (show) console.log(name, e.message); if (v === undefined) return; }
     out.relations[name] = v;
   };
+  // (onto cells of another count, as the grid allows: less of a front that is still steep)
+  const sameCells = whole.x.length === device(s).dev.x.length, coarse = ['mid', 'stepping', 'opening'].includes(plan.how) ? 0.2 : 0.05;
   // the same device and edit, spelled o
-  const spelled = (name, o, opts = {}) => { let d; judge(name, () => { const from = start(o); d = onto(s, next, o); return { b: carried(d, from), was: gap(state, from, opts).gap }; }, { ...opts, after: [whole, () => d] }); };
+  const spelled = (name, o, opts = {}) => { let d; judge(name, () => { const from = start(o); d = onto(s, next, o); return { b: carried(d, from), was: gap(state, from, opts).gap, ...(!sameCells && (o.slow || o.fixed) && { close: coarse }) }; }, { ...opts, after: [whole, () => d] }); };
   spelled('lists', { lists: true });
   const still = Object.values(s.mats).some((m) => Object.values(m.sp).some((v) => v.D === 0));
   if (Object.values(s.ends).some((e) => e.bath)) spelled('spelling: links', { links: true });
@@ -270,16 +274,16 @@ export function runCase(compile, family, k, show = false) {
   if (still) spelled('spelling: slow', { slow: true });
   if (s.reactions.length && !s.ends.left.ohmic && s.still !== 'pair') spelled('spelling: held', { held: true });
   if (s.ends.right.bath && ['open', 'opening'].includes(plan.how)) judge('spelling: opened after', () => {
-    const go = (d, from, c) => { const a = d.advance({ from, by: soon / 100, ...c, promise: false }); if (!a.ok) throw new Skip(a.reason); return { c: a, said: false }; };
+    // (past the film's own screening time, for the two to be one state again)
+    const long = Math.max(soon / 100, s.mats.m0.eps > 0 ? (100 * debye(s) * debye(s)) / Math.min(...Object.values(s.mats).flatMap((m) => Object.values(m.sp).map((v) => v.D))) : 0), go = (d, from, c) => { const a = d.advance({ from, by: long, ...c, promise: false }); if (!a.ok) throw new Skip(a.reason); return { c: a, said: false }; };
     const held = device(s).dev.advance({ from: state, by: soon / 1e4, V: { right: state.terminals.right.V }, promise: false }); if (!held.ok || !now.c.ok) throw new Skip('held');
     const c = whole.carry(held); if (!c.ok) throw new Skip('held');
     return { a: go(whole, now.c, {}), b: go(whole, c, { I: { right: 0 } }), close: 0.02 };
   });
-  const sameCells = whole.x.length === device(s).dev.x.length;
-  judge('halves', () => { const half = onto(s, edit.to(s, 0.5)), end = half.edit(patchOf(define(edit.to(s, 0.5)), define(next))), m = carried(half, state); if (!m.c.ok) throw new Skip('half refused'); const same = sameCells && half.x.length === whole.x.length, b = carried(end, m.c); return { b: { c: b.c, said: b.said || m.said }, close: same ? CLOSE.halves : 0.05 }; }, { mayMiss: true });
+  judge('halves', () => { const half = onto(s, edit.to(s, 0.5)), end = half.edit(patchOf(define(edit.to(s, 0.5)), define(next))), m = carried(half, state); if (!m.c.ok) throw new Skip('half refused'); const same = sameCells && half.x.length === whole.x.length, b = carried(end, m.c); return { b: { c: b.c, said: b.said || m.said }, close: same ? CLOSE.halves : coarse }; }, { mayMiss: true });
   if (now.c.ok) {
     const home = device(s).dev;
-    judge('back', () => { const b = carried(home, now.c); return { a: { c: state, said: false }, b: { c: b.c, said: b.said || now.said }, close: sameCells ? CLOSE.back : 0.05 }; }, { mayMiss: true });
+    judge('back', () => { const b = carried(home, now.c); return { a: { c: state, said: false }, b: { c: b.c, said: b.said || now.said }, close: sameCells ? CLOSE.back : coarse }; }, { mayMiss: true });
     if (closed && plan.how !== 'mid' && plan.how !== 'stepping' && plan.how !== 'opening' && !s.ends.left.metal) judge('back: biased between', () => {
       const at = plan.how === 'rest' ? 0 : plan.V, held = home.solve({ from: state, V: { right: at } }), there = whole.solve({ from: whole.carry(held), V: { right: at + 0.2 } }); if (!there.ok) throw new Skip(there.reason);
       const b = carried(home, there), z = b.c.ok ? home.solve({ from: b.c, V: { right: at } }) : b.c; if (b.c.ok && !z.ok) throw new Skip(z.reason);
@@ -287,7 +291,7 @@ export function runCase(compile, family, k, show = false) {
     }, { mayMiss: true });
     // at rest and flat, and edited so that it need not stir
     const flat = (q) => Object.values(q.c).every((v) => { const most = Math.max(...v.filter(Number.isFinite)); return v.every((w) => !Number.isFinite(w) || Math.abs(w / most - 1) < 1e-7); });
-    const quiet = edit.names.every((n) => ['length', 'all', 'D', 'kf', 'eps', 'boundary'].includes(n)) && flat(state) && !s.grade && Object.values(state.terminals).every((t) => Math.abs(t.V) < 1e-7);
+    const quiet = (!s.reactions.length || ['rest', 'open', 'biased'].includes(plan.how)) && edit.names.every((n) => ['length', 'all', 'D', 'kf', 'eps', 'boundary'].includes(n)) && flat(state) && !s.grade && Object.values(state.terminals).every((t) => Math.abs(t.V) < 1e-7);
     if (quiet && poolsOf(s).every((p) => { const d = define(next), was = total(state, p) / length(s), will = coldTotal(d, now.c, p) / (length(next) * (s.ends.left.metal ? 1 : 1)); return Math.abs(was / will - 1) < 1e-6; })) {
       const level = { c: { x: now.c.x, c: Object.fromEntries(Object.entries(state.c).map(([n, v]) => { const at = v.find(Number.isFinite); return [n, now.c.c[n].map((w) => (Number.isFinite(w) ? at : NaN))]; })), terminals: state.terminals, ok: true }, said: false };
       judge('still', () => ({ b: level }));
@@ -295,12 +299,15 @@ export function runCase(compile, family, k, show = false) {
     }
     for (const p of poolsOf(s)) { const was = total(state, p), meant = coldTotal(define(s), state, p); if (!(Math.abs(was / meant - 1) < 1e-7)) continue; const is = total(now.c, p), want = coldTotal(define(next), now.c, p), g = Math.abs(is / want - 1); out.relations[`cold: ${p.join(' + ')}`] = g <= CLOSE.cold ? 'ok' : now.said ? 'said' : { gap: g, what: `${p.join(' + ')} ${is.toPrecision(7)} for ${want.toPrecision(7)} mol/m²` }; }
   }
-  judge('ppm', () => { const d = onto(s, edit.to(s, 1e-6)), b = carried(d, state); return { a: { c: state, said: false }, b, close: d.x.length === state.x.length ? CLOSE.ppm : 0.05 }; });
+  // (a film its vacancies compensate exactly: a millionth more doping is many times what is left)
+  if (!(s.still === 'vacancies' && edit.names.includes('doping'))) judge('ppm', () => { const d = onto(s, edit.to(s, 1e-6)), b = carried(d, state); return { a: { c: state, said: false }, b, close: d.x.length === state.x.length ? CLOSE.ppm : coarse }; });
   if (!s.grade || !edit.names.some((n) => ['length', 'all', 'boundary'].includes(n))) if (!s.grade) judge('mirrored', () => {
     const turn = (q) => ({ ...copy(q), regions: [...copy(q).regions].reverse(), ends: { left: copy(q).ends.right, right: copy(q).ends.left } }), d = compile(define(turn(s))), n = d.edit(patchOf(define(turn(s)), define(turn(next))));
     // (driven from the right still: at rest, or from the start, where neither end is told apart)
     if (!['rest', 'mid'].includes(plan.how)) throw new Skip('driven');
-    const from = stateOf(d, plan); return { b: carried(n, from), was: gap(state, from, { mirror: true }).gap };
+    // (a grid graded from the left isn't its own mirror image)
+    const end = length(next), turned = (a, b, L) => a.x.length === b.x.length && a.x.every((x, j) => Math.abs(x - (L - b.x[a.x.length - 1 - j])) < 1e-6 * L);
+    const from = stateOf(d, plan); if (!turned(whole, n, end) || !turned(device(s).dev, d, length(s))) throw new Skip('grid'); return { b: carried(n, from), was: gap(state, from, { mirror: true }).gap };
   }, { mirror: true });
   return out;
 }

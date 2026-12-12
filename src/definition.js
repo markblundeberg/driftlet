@@ -1362,8 +1362,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     // charged species of the bath, its own electrode, or a kit electrode { ion, offset } (AgAgCl at the
     // device's T), the port's V that electrode's reading less the bath's offset. shift = φ_outside − V,
     // so each linked charged species sits at its level there.
-    let shift = 0, shiftMade = 0;
-    const madeBy = (i) => RT * Math.log(bath.get(i)); // (its composition's part, as a contact's bath has it)
+    let shift = 0;
     if (bath && pdef.bath.reference !== undefined && pdef.bath.reference !== 'phi') {
       const rp = `${path}.bath.reference`, raw = pdef.bath.reference;
       need(typeof raw === 'string' || (isObject(raw) && typeof raw.ion === 'string' && typeof raw.offset === 'number'), `${rp}: a species of the bath ('Cl-'), a kit electrode { ion, offset } (AgAgCl, SHE) or 'phi', got ${shown(raw)}`);
@@ -1377,7 +1376,6 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       need(r !== undefined && bath.has(r) && species[r].z !== 0, `${rp}: '${ion}' must be a charged species of the bath (${[...bath.keys()].filter((i) => species[i].z !== 0).map((i) => species[i].name).join(', ')})`);
       const offset = pdef.bath.offset === undefined ? 0 : finite(pdef.bath.offset, `${path}.bath.offset (V)`);
       shift = electrode + offset - bathLevel(r, rp) / (species[r].z * FARADAY);
-      shiftMade = -madeBy(r) / (species[r].z * FARADAY);
     } else if (bath) need(pdef.bath.offset === undefined, `${path}.bath.offset: an offset places a reference species, and a bath read as φ has none`);
     // species links
     need(pdef.species === undefined || isObject(pdef.species), `${path}.species must map species names to links ('equilibrium', { type: 'conductance', G }, { type: 'exchange', k })`);
@@ -1399,14 +1397,12 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
         need(link.type !== 'conductance', `${lpath}: a neutral species exchanges by { type: 'exchange', k, mu } (a conductance carries charge)`);
         need(link.offset === undefined, `${lpath}.offset: a neutral species' level outside is its μ, not an offset from a voltage`);
         out.mu = finite(link.mu ?? fromBath, `${lpath}.mu (the outside's μ, J/mol${bath ? `; or give '${sname}' in the bath` : ''})`);
-        if (fromBath !== undefined) out.standard = out.mu - madeBy(i);
       } else {
         need(link.type !== 'exchange', `${lpath}: a charged species passes by { type: 'conductance', G } (an exchange is a neutral species')`);
         need(link.mu === undefined, `${lpath}.mu: a charged species' level outside is an offset from the port's voltage, not a μ`);
         const o = link.offset ?? (fromBath !== undefined ? fromBath / (z * FARADAY) + shift : !bath && i === terminal ? offset : undefined);
         need(o !== undefined, bath ? `${lpath}: give '${sname}' in the bath (or an offset, V_i − V)` : `${lpath}.offset: give V_i − V (V); only the terminal species defaults (to the port's offset)`);
         out.offset = finite(o, `${lpath}.offset (V_i − V, V)`);
-        if (link.offset === undefined && fromBath !== undefined) out.standard = out.offset - madeBy(i) / (z * FARADAY) - shiftMade;
       }
       // (on a wire, G is per area, S/m², a resistance R·A to the port as G = 1/(R·A), spread over its length)
       if (link.type === 'conductance') out.G = wire ? positive(link.G, `${lpath}.G (S/m² on a conductor)`) / reg.length : positive(link.G, `${lpath}.G (S/m³)`);
@@ -1575,10 +1571,7 @@ function dataTemperature(mat, name, path, T, defaulted) {
 // equilibrium link's: a charged species' an offset from the terminal's V (0 by default for the
 // terminal species alone), a neutral one's its μ.
 const CONTACT_LINKS = ['equilibrium', 'blocked', 'conductance', 'exchange', 'velocity'];
-// (standard: a bath's level less what its composition makes of it, in the level's own unit, which a carry reads to tell an edit of the
-// material from one of the bath)
-const CONTACT_LINK_FIELDS = { equilibrium: ['type', 'offset', 'mu', 'standard'], blocked: ['type'], conductance: ['type', 'G', 'offset'], exchange: ['type', 'k', 'mu'], velocity: ['type', 'v', 'offset', 'mu'] };
-const standardOf = (link, lpath) => (link.standard === undefined ? {} : { standard: finite(link.standard, `${lpath}.standard`) });
+const CONTACT_LINK_FIELDS = { equilibrium: ['type', 'offset', 'mu'], blocked: ['type'], conductance: ['type', 'G', 'offset'], exchange: ['type', 'k', 'mu'], velocity: ['type', 'v', 'offset', 'mu'] };
 function rateLink(link, lpath, sname, z, isTerminal, mat, i) {
   // (a conductor's carrier has no density to pass at a rate, its excess zero in the bulk: v·c·(…) passes
   // nothing at any v; and a conductance at its contact is a series resistance R = 1/G behind the terminal's
@@ -1984,12 +1977,12 @@ export function normalize(def, cells = null) {
         }
         if (species[i].z === 0) {
           need(link.offset === undefined, `${lpath}.offset: a neutral species is held at its μ, not by an offset`);
-          links[i] = { type: 'equilibrium', mu: finite(link.mu, `${lpath}.mu (a neutral species is held at its μ̄, J/mol)`), ...standardOf(link, lpath) };
+          links[i] = { type: 'equilibrium', mu: finite(link.mu, `${lpath}.mu (a neutral species is held at its μ̄, J/mol)`) };
         } else {
           need(link.mu === undefined, `${lpath}: a charged species is held by an offset from the terminal voltage, not by mu`);
           const offset = link.offset ?? (terminal === i ? 0 : undefined);
           need(offset !== undefined, `${lpath}.offset: give V_i − V_terminal (V) for this species; only the terminal species defaults to 0`);
-          links[i] = { type: 'equilibrium', offset: finite(offset, `${lpath}.offset`), ...standardOf(link, lpath) };
+          links[i] = { type: 'equilibrium', offset: finite(offset, `${lpath}.offset`) };
         }
       }
     }

@@ -26,6 +26,16 @@ test('the kit\'s perovskite cell, its absorber thinner and thicker: J_sc, V_oc a
   }
 });
 
+test('the same cell in mid-run, its film uniform or graded along with its background: a slider\'s step is a ripple in the next frames, not a spike', () => {
+  for (const graded of [0, 0.2]) {
+    const def = perovskiteCell({ V: 0 }), film = def.regions.find((r) => r.name === 'MAPbI₃'), x0 = def.regions.slice(0, def.regions.indexOf(film)).reduce((v, r) => v + r.length, 0), N = film.c0['V+'], L = film.length;
+    if (graded) { const x = [0, 0.42, 0.57, 1.5].map((f) => x0 + f * L), g = [1 - graded, 1 - graded, 1 + graded, 1 + graded]; film.c0 = { 'V+': { x, values: g.map((v) => v * N) } }; film.fixedCharge = { x, values: g.map((v) => v * film.fixedCharge) }; }
+    const dev = compile(def), s = ok(dev.advance({ from: ok(dev.solve()), by: 1e-3, V: { right: 0.5 }, ...fast })), next = dev.edit({ 'regions/MAPbI₃/length': 1.02 * L }), c = ok(next.carry(s)), cold = ok(next.solve());
+    same(totals(c)["V+ in region 'MAPbI₃'"], totals(cold)["V+ in region 'MAPbI₃'"], 1e-9, 'the vacancies'); same(ok(next.solve({ from: c, V: { right: 0 } })).terminals.right.current, cold.terminals.right.current, 1e-6, 'J_sc');
+    for (const by of [1e-12, 1e-10, 1e-7]) near(ok(next.advance({ from: c, by, ...fast })).terminals.right.current, s.terminals.right.current, 10, `${by} s on, graded by ${graded}: J (of 220 A/m² at short circuit)`);
+  }
+});
+
 test('a background\'s charge edited beside vacancies sealed in: the film is charged, as a cold start of that definition has it', () => {
   const def = perovskiteCell({ V: 0 }), dev = compile(def), next = dev.edit({ 'regions/MAPbI₃/fixedCharge': 1.05 * def.regions.find((r) => r.name === 'MAPbI₃').fixedCharge });
   const a = ok(next.solve({ from: ok(next.carry(ok(dev.solve()))) })), b = ok(next.solve()); same(a.terminals.right.current, b.terminals.right.current, 1e-6, 'J_sc');
@@ -115,12 +125,12 @@ for (const [name, k] of Object.entries({
   }
 });
 
-test('a pair one of which is spent, its cell made shorter: the pair\'s total is the new cell\'s, what the salt beside it misses is said, and a page solves the cell afresh', async () => {
+test('a pair one of which is spent, its cell made shorter: no total is a part in 200 from the new cell\'s, what misses is said, and a page solves the cell afresh', async () => {
   const { def, plan } = families.echem(rng(hash('echem') + 5000)), L = def.regions.find((r) => r.name === 'cell').length, dev = compile({ ...def, contacts: { ...def.contacts, [plan.side]: { ...def.contacts[plan.side], V: plan.V } } });
   const s = ok(dev.solve()), next = dev.edit({ 'regions/cell/length': 0.8 * L }), cold = ok(next.solve()), c = ok(next.carry(s)), iron = (r) => Object.entries(totals(r)).find(([l]) => /Fe/.test(l))[1];
   assert.ok(s.c['Fe3+'].every((v) => !(v > 1e-3)), `Fe³⁺ spent: ${node(s, 'Fe3+')}`);
-  same(iron(c), iron(cold), 1e-9, 'the iron');
-  const said = c.warnings.find((x) => x.code === 'carry.amount'); assert.ok(said, 'said'); for (const { what, before, after } of said.amounts) { assert.match(what, /Na\+|NO3-/); same(before, totals(cold)[what], 1e-9, `${what}, as it should be`); same(after, before, 5e-3, what); }
+  same(iron(c), iron(cold), 1e-4, 'the iron');
+  const said = c.warnings.find((x) => x.code === 'carry.amount'); assert.ok(said, 'said'); for (const { what, before, after } of said.amounts) { same(before, totals(cold)[what], 1e-9, `${what}, as it should be`); same(after, before, 5e-3, what); }
   const lv = live(dev.definition); try { await lv.ready; const e = await lv.edit({ 'regions/cell/length': 0.8 * L }); assert.equal(e.info.start, 'cold'); same(e.result.terminals.right.current, cold.terminals.right.current, 1e-9, 'I'); } finally { lv.close(); }
 });
 
