@@ -902,12 +902,12 @@ const PANELS = 1024, makes = new WeakMap();
 function madeOf(model) {
   if (makes.has(model)) return makes.get(model);
   const { grid, regions, species, geometry } = model.spec, L = model.layout, out = new Map(), kept = new Set(), area = geometry && geometry.type !== 'planar' ? crossSection(geometry).at : () => 1, seen = new Map();
-  for (const w of keptOf(model).conserved) { const share = shareOfStore(model, w); for (const st of L.stores) if (st.of === 'species' && share(st)) kept.add(`${species[st.species].name}@${regions[grid.nodeRegion[st.box]].name}`); }
+  for (const w of keptOf(model).conserved) { const share = shareOfStore(model, w); for (const st of L.stores) if (st.of === 'species' && !st.isotherm && /^region:/.test(st.record) && share(st)) kept.add(`${species[st.species].name}@${regions[grid.nodeRegion[st.box]].name}`); }
   regions.forEach((reg, r) => {
     const a = grid.x[grid.regionStart[r]], b = grid.x[grid.regionEnd[r]], size = grid.vol.slice(grid.regionStart[r], grid.regionEnd[r] + 1).reduce((v, x) => v + x, 0);
     const whole = (at, cuts = []) => {
       if (!at) return NaN;
-      const ends = [a, ...Array.from(cuts).filter((x) => x > a && x < b), b];
+      const ends = [a, ...[...new Set([...cuts, ...(geometry?.x ?? [])])].filter((x) => x > a && x < b).sort((p, q) => p - q), b]; // (each piece a cubic at most: a line of c0 through a sphere's shell)
       let sum = 0;
       for (let k = 1; k < ends.length; k++) { const n = cuts.length ? 2 : PANELS, h = (ends[k] - ends[k - 1]) / n; for (let j = 0; j < n; j++) { const x = ends[k - 1] + j * h; sum += (h / 6) * (at(x) * area(x) + 4 * at(x + h / 2) * area(x + h / 2) + at(x + h) * area(x + h)); } }
       return sum;
@@ -953,11 +953,13 @@ function totalsOf({ old, state, drive }) {
   return (w) => { let sum = 0, gross = 0; for (const [q, x] of w) { sum += x * amounts[q]; gross += Math.abs(x * amounts[q]); } return { sum, gross }; };
 }
 // What each total that nothing changes is to be in the new device, by name, where it is still c0's: what it is, and what c0 makes there more than it made here.
-// (Still c0's: to a part in a hundred of what c0 makes, or of its sample on these nodes. The difference is kept, so one that isn't quite loses nothing by it.)
+// (Still c0's: to a part in a hundred of what c0 makes, or of its sample on these nodes. The difference is kept, so one that isn't quite loses nothing by it.
+// Into another cross-section on the same nodes, its samples: every concentration is kept there, and they are weighed alike.)
 function writtenTotals(model, to, at) {
-  const { old, from } = at, sums = totalsOf(at), was = new Map(), totals = new Map(), alike = deepSame(old.spec.geometry, model.spec.geometry);
-  for (const { w, key, moves, cold, made } of keptOf(old).conserved.map((v) => writtenLaw(old, from, v))) { const { sum, gross } = sums(w); if (moves && Math.min(Math.abs(sum - made), Math.abs(sum - cold)) <= 1e-2 * gross) was.set(key, [sum, made]); }
-  for (const { key, made } of keptOf(model).conserved.map((w) => writtenLaw(model, to, w))) if (was.has(key) && made > 0) { const [sum, then] = was.get(key), total = alike ? made + (sum - then) : made * (sum / then); if (total > 1e-2 * made) totals.set(key, total); }
+  const { old, from } = at, sums = totalsOf(at), was = new Map(), totals = new Map(), alike = deepSame(old.spec.geometry, model.spec.geometry), sampled = !alike && sameNodes(old, model);
+  for (const { w, key, moves, cold, made } of keptOf(old).conserved.map((v) => writtenLaw(old, from, v))) { const { sum, gross } = sums(w); if (moves && Math.min(Math.abs(sum - made), Math.abs(sum - cold)) <= 1e-2 * gross) was.set(key, [sum, sampled ? cold : made]); }
+  for (const { key, ...law } of keptOf(model).conserved.map((w) => writtenLaw(model, to, w))) if (was.has(key) && law.made > 0) {
+    const made = sampled ? law.cold : law.made; const [sum, then] = was.get(key), total = alike ? made + (sum - then) : made * (sum / then); if (total > 1e-2 * made) totals.set(key, total); }
   return totals;
 }
 // The same on other nodes alone: what it is, but for what a fixed charge's sample there asks (madeOf)
@@ -1304,7 +1306,7 @@ function start(model, amounts, charges, u, uLo, drive) {
 // with the reservoir's. Where a contact's φ goes is read in its own box: until the ions it holds there have the net charge they had (a carrier's contact,
 // with its level). At an end held at a voltage φ goes there, and by place between two; where a current or a source behind R drives,
 // φ stays and V̂ goes the other way. The metals beside go along.
-const carrier = (spec, i) => ['e-', 'h+'].includes(spec.species[i].name) || spec.materials.some((m) => m.band?.[i]);
+const carrier = (spec, i) => ['e-', 'h+'].includes(spec.species[i]?.name) || spec.materials.some((m) => m.band?.[i]);
 function follow(model, { old, state, drive: was0 }, { was, now }, levels, u, uLo, drive) {
   const L = model.layout, { grid, regions, materials, ports, species } = model.spec, acc = new Float64Array(2), wet = (g) => !materials[regions[grid.nodeRegion[g]].material].conductor, by = (slot, d) => { acc[0] = u[slot]; acc[1] = uLo[slot]; addTerm(acc, 1, d, 0); u[slot] = acc[0]; uLo[slot] = acc[1]; };
   const nodeOf = ({ name }) => (name === 'left' ? 0 : name === 'right' ? grid.nNodes - 1 : ports.find((p) => p.name === name)?.nodes?.at(0)?.g ?? 0), of = (o) => { const a = o.held ?? o.amount; return a[0] + a[1]; };
@@ -1385,8 +1387,15 @@ function settle(model, at, to, u, uLo, drive, place, had = oldAmountsOf(model, a
     const i = asked.reduce((m, g, k) => (Math.abs(met.short[k]) / g.gross > Math.abs(met.short[m]) / asked[m].gross ? k : m), 0), unit = model.spec.geometry.type === 'planar' ? 'mol/m²' : 'mol', digits = (x) => Number(x.toPrecision(5)).toExponential();
     need(false, `the new device can't be put at the amounts the state holds: ${amountLabels(model)(asked[i].w).label} is ${digits(asked[i].total)} ${unit} in the state, and the nearest the carry comes is ${digits(asked[i].total - met.short[i])}. Solve the new device afresh, from no state`);
   }
-  // (again: the same amounts and charges, from other φ̂, V̂ and the levels with them)
-  return { ...met.done, again: (x) => { start(model, amounts, charges, x.u, x.uLo, drive); return project(model, x.u, x.uLo, drive, levels, amounts, charges, new Map(classes.pinned.map((t) => [t, x.u[L.terminalSlot[t]] + x.uLo[L.terminalSlot[t]]]))); } };
+  // (again: every amount as it came out, and the charges, from other φ̂, V̂ and the levels with them)
+  return { ...met.done, again: (x) => {
+    const ws = evaluate(model, met.done.u, met.done.uLo, drive, sample(model).ws), all = Float64Array.from(amounts), none = new Uint8Array(L.n);
+    for (const st of L.stores) if (st.row >= 0 && st.row < L.n && levels[st.row] && Number.isNaN(all[st.index])) all[st.index] = ws.amount[st.index];
+    for (let r = 0; r < L.n; r++) if (levels[r] && !L.stores.some((st) => st.row === r && Number.isFinite(all[st.index]))) none[r] = 1;
+    start(model, all, charges, x.u, x.uLo, drive);
+    restoreCharges(model, at.old, at.state, at.drive, x.u, x.uLo, drive, at.from, to, none);
+    return project(model, x.u, x.uLo, drive, none, all, charges, new Map(classes.pinned.map((t) => [t, x.u[L.terminalSlot[t]] + x.uLo[L.terminalSlot[t]]])));
+  } };
 }
 // (how far of its terms a conserved total may move: past the rounding of its own sums and the projection's)
 const LAW_KEPT = 1e-9;
@@ -1591,7 +1600,7 @@ function restoreCharges(model, shaped, state, oldDrive, u, uLo, drive, from, to,
   const k = kept.length;
   if (!k) return false;
   const h = 1e-7, r = new Float64Array(k), A = kept.map(() => new Float64Array(k));
-  for (let it = 0; it < 60; it++) {
+  for (let it = 0, last = Infinity; it < 60; it++) {
     evaluate(model, u, uLo, drive, ws);
     const base = kept.map((c) => c.read(ws));
     kept.forEach((c, i) => {
@@ -1603,7 +1612,9 @@ function restoreCharges(model, shaped, state, oldDrive, u, uLo, drive, from, to,
     let worst = 0;
     // (to the projection's tolerance, against the charge and what one RT of its V̂ moves)
     kept.forEach((c, i) => { r[i] = base[i] - c.target; worst = Math.max(worst, Math.abs(r[i]) / (PROJECT.rowTol * (Math.abs(c.target) + Math.abs(A[i][i])) + Number.MIN_VALUE)); });
-    if (worst <= 1) return true;
+    // (and as far under it as it goes: a slider's next edit keeps what this one left)
+    if (worst <= 0.02 || (worst <= 1 && worst > 0.5 * last)) return true;
+    last = worst;
     const dd = solveDense(A, Float64Array.from(r, (v) => -v));
     need(dd, `the old state's ${kept.map((c) => c.what).join(', ')} can't be kept by moving ${k > 1 ? 'their' : 'its'} voltage (it doesn't change with it)`);
     let big = 0;

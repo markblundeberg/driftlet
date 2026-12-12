@@ -252,3 +252,19 @@ test('an ion adsorbed on an electrode, its energy edited: the coverage is what i
     assert.ok(theta(s) > 0.01); for (const at of [s, ok(dev.solve({ from: s, I: { left: 0 } }))]) { const c = ok(next.carry(at)); same(theta(c), theta(at), 1e-9, `k = ${k}: θ`); }
   }
 });
+
+test('a pore made wider or narrower in its middle, its salt the same throughout: every concentration stays, its c0 a number or a table of two points', () => {
+  const L = 1e-6, at = [0, 0.4, 0.5, 0.6, 1].map((f) => f * L), neck = (f) => ({ area: { x: at, values: [1, 1, f, 1, 1].map((v) => v * 1e-12) } });
+  for (const c0 of [10, { x: [0, L], values: [10, 10] }]) {
+    const dev = compile({ T: 300, geometry: neck(1), species: [{ name: 'K+', z: 1 }, { name: 'Cl-', z: -1 }], materials: { w: { epsr: 78, species: { 'K+': ion(1e-9), 'Cl-': ion(1e-9) } } }, regions: [{ name: 'a', material: 'w', length: L, c0: { 'K+': c0, 'Cl-': c0 } }], contacts: { left: plate(0), right: plate(0) }, grid: { hmin: L / 40, hmax: L / 40, ratio: 1 } }), s = ok(dev.solve());
+    for (const f of [0.25, 4]) for (const n of ['K+', 'Cl-']) ok(dev.edit({ geometry: neck(f) }).carry(s)).c[n].forEach((v, k) => same(v, 10, 1e-9, `middle ×${f}: ${n} at node ${k}`));
+  }
+});
+
+test('a silver cell at a held current, one electrode\'s capacitance nudged to and fro: the next frame goes on from every carried state', () => {
+  const dev0 = silverCell(), path = 'interfaces/anode|cell/capacitance/C', at = ok(dev0.solve());
+  for (const f of [1.01, 1.5]) {
+    let dev = dev0, s = ok(dev0.solve({ from: at, I: { right: at.terminals.right.current } }));
+    for (let k = 0; k < 12; k++) { dev = dev.edit({ [path]: 0.2 * (k % 2 ? 1 : f) }); s = ok(dev.carry(s), `×${f}, edit ${k}`); ok(dev.advance({ from: s, by: 1e-9, ...fast }), `×${f}, after edit ${k}`); }
+  }
+});

@@ -516,7 +516,9 @@ test('an edit of T and μ° carries the composition: each node\'s c, a held V, �
     const c = dev.edit({ T: 310, 'materials/water': warm.materials.water, 'materials/cellwater': warm.materials.cellwater }).carry(s);
     assert.equal(c.ok, true, c.reason);
     for (const k of ['K+', 'Cl-']) s.c[k].forEach((v, g) => assert.ok(Math.abs(c.c[k][g] / v - 1) < 1e-12, `${what}: ${k} at node ${g}, ${c.c[k][g]} against ${v}`));
-    s.phi.forEach((v, g) => { if (s.region[g] === s.region[0]) assert.ok(Math.abs((c.phi[g] - c.phi[0]) - (v - s.phi[0])) < 1e-12, `${what}: φ at node ${g}`); });
+    // (strictly neutral, with a current through it: φ is what the currents make it at the new T, the next frame's. With none, flat)
+    const next = dev.edit({ T: 310, 'materials/water': warm.materials.water, 'materials/cellwater': warm.materials.cellwater }).advance({ from: c, by: 1e-9, promise: false });
+    s.phi.forEach((v, g) => { if (s.region[g] === s.region[0]) assert.ok(Math.abs((c.phi[g] - c.phi[0]) - (next.phi[g] - next.phi[0])) < 1e-7, `${what}: φ at node ${g}`); });
     if (what === 'two baths at 20 mV') assert.ok(Math.abs(c.terminals.right.V - 0.02) < 1e-15, `${what}: V ${c.terminals.right.V}`);
     else {
       // For the tied Cl⁻, φ_R − φ_L also gains Δμ°_R/F when the cell's μ° rises.

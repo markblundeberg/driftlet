@@ -129,6 +129,7 @@ export const families = {
     const species = [{ name: 'Ox', z: 1 }, { name: 'Red', z: 0 }, { name: 'K+', z: 1 }, { name: 'X-', z: -1 }], s = base(r, { species, regions: 1, eps: 0, L: [2e-6, 5e-5] });
     const [q] = s.regions; q.c0 = { Ox: round(log(r, 0.5, 20)), Red: round(log(r, 0.5, 20)), 'K+': round(log(r, 10, 500)) }; q.c0['X-'] = q.c0.Ox + q.c0['K+'];
     s.ends = { left: { metal: round(log(r, 1e-6, 1e-3)) }, right: { metal: round(log(r, 1e-6, 1e-3)) } };
+    if (r() < 0.6) for (const e of Object.values(s.ends)) Object.assign(e, { C: round(log(r, 0.05, 0.5)), zero: round(between(r, -0.2, 0.2)) }); // (a double layer at each metal)
     s.pools = [['Ox', 'Red'], ['K+'], ['X-']];
     return s;
   },
@@ -177,8 +178,8 @@ export function define(s, o = {}) {
   const contacts = { left: end('left'), right: end('right') };
   if (s.ends.left.metal) {
     regions.unshift({ name: 'Pt1', material: 'Pt', length: 1e-6 }); regions.push({ name: 'Pt2', material: 'Pt', length: 1e-6 });
-    const face = (k0) => ({ phi: 'uncharged', reactions: [{ equation: 'Ox + e- = Red', k0: k0 * (o.gauge ? 3 : 1), alpha: 0.5 }] }); // (its rate goes as k₀/cRef)
-    interfaces['Pt1|one'] = face(s.ends.left.metal); interfaces['one|Pt2'] = face(s.ends.right.metal);
+    const face = ({ metal: k0, C, zero }) => ({ ...(C ? { capacitance: { C, zeroCharge: zero }, diffuse: { epsr: 78 } } : { phi: 'uncharged' }), reactions: [{ equation: 'Ox + e- = Red', k0: k0 * (o.gauge ? 3 : 1), alpha: 0.5 }] }); // (its rate goes as k₀/cRef)
+    interfaces['Pt1|one'] = face(s.ends.left); interfaces['one|Pt2'] = face(s.ends.right);
   }
   const def = { T: s.T ?? T, ...(s.r0 && { geometry: { type: 'cylindrical', r0: s.r0 } }), species, materials, regions, interfaces, contacts, ...(s.reactions.length && !o.none && { bulkReactions: turn(s.reactions).map((q) => ({ equation: `${[...q.left, ...(o.held ? ['W'] : [])].join(' + ')} = ${q.right.join(' + ') || '0'}`, ...(o.held && { fixed: { W: -q.shift } }), kf: Object.fromEntries(Object.keys(s.mats).map((m) => [m, q.kf * (o.still ? 1e-30 : 1)])) })) }), ...(!s.fine && { grid: { hmin: Math.min(s.x0 / 400, debye(s) / 3), hmax: s.x0 / 25 } }) };
   // (a band's carrier is one by its band, whatever its name)
@@ -195,6 +196,7 @@ const copy = (s) => structuredClone(s);
 export function editOf(r, s) {
   const mobile = s.species.filter((q) => Object.values(s.mats).every((m) => m.sp[q.name].D > 1e-30)), kinds = { length: 5, D: 1, eps: 1, ...(mobile.length && { mu: 2, cRef: 1 }), ...(s.regions.length > 1 && { boundary: 3, all: 1 }) };
   if (s.ends.right.plate) Object.assign(kinds, { C: 1, zero: 1 });
+  if (s.ends.left.C) Object.assign(kinds, { layer: 4 });
   if (s.ends.right.bath) Object.assign(kinds, { salt: 4, ...(s.ends.right.reference !== 'phi' && { wire: 3 }) });
   if (s.reactions.length && !s.ends.left.ohmic) Object.assign(kinds, { K: 2, kf: 1 });
   if (s.mats.m0.eps === 0) delete kinds.eps;
@@ -210,7 +212,7 @@ export function editOf(r, s) {
       boundary: (q, t) => { const [a, b] = [q.regions[Math.min(k, q.regions.length - 2)], q.regions[Math.min(k, q.regions.length - 2) + 1]], move = t * (u * 1.6 - 0.8) * (u < 0.5 ? a.L : b.L); a.L += move; b.L -= move; },
       D: (q, t) => { q.mats[m].sp[sp].D *= f ** t; }, eps: (q, t) => { q.mats[m].eps *= f ** t; },
       mu: (q, t) => { for (const g of everywhere ? Object.keys(q.mats) : [m]) q.mats[g].sp[sp].mu0 += t * d; }, cRef: (q, t) => { for (const g of everywhere ? Object.keys(q.mats) : [m]) q.mats[g].sp[sp].cRef *= f ** t; },
-      C: (q, t) => { q.ends.right.plate *= f ** t; }, zero: (q, t) => { q.ends.right.zero = (q.ends.right.zero ?? 0) + (t * d) / 40000; },
+      C: (q, t) => { q.ends.right.plate *= f ** t; }, layer: (q, t) => { q.ends[u < 0.5 ? 'left' : 'right'].C *= f ** t; }, zero: (q, t) => { q.ends.right.zero = (q.ends.right.zero ?? 0) + (t * d) / 40000; },
       salt: (q, t) => { for (const n of Object.keys(q.ends.right.bath)) q.ends.right.bath[n] *= f ** t; }, wire: (q, t) => { q.ends.right.offset += (t * d) / 40000; },
       K: (q, t) => { q.reactions[0].shift += t * d; }, kf: (q, t) => { q.reactions[0].kf *= f ** t; }, doping: (q, t) => { const g = q.regions[k]; g.fixed *= f ** t; }, T: (q, t) => { q.T = T + t * (u * 60 - 20); }, geometry: (q, t) => { if (t) q.r0 = s.x0 * (0.3 + 3 * u); }, membrane: (q, t) => { q.face.C *= f ** t; }, leak: (q, t) => { q.face.G[sp] *= f ** (3 * t); },
     })[kind];
@@ -382,7 +384,7 @@ export function runCase(compile, family, k, show = false) {
       const pile = (r) => { const x = [], c = Object.fromEntries(Object.keys(r.c).filter((n) => n !== 'e-' && n !== 'h+').map((n) => [n, []])); r.x.forEach((v, k) => { const w = ((r.region[k - 1] === r.region[k] ? v - r.x[k - 1] : 0) + (r.region[k + 1] === r.region[k] ? r.x[k + 1] - v : 0)) / 2, join = k && r.x[k - 1] === v; if (!join) x.push(v); for (const n of Object.keys(c)) { const a = (k === 0 && s.ends.left.bath) || (k === r.x.length - 1 && s.ends.right.bath) ? NaN : r.c[n][k] * w; if (join) c[n][x.length - 1] = [c[n][x.length - 1], a].filter(Number.isFinite).reduce((p, q) => p + q, 0); else c[n].push(a); } }); return { x, c, terminals: {}, ok: true }; };
       return { a: { c: pile(now.c) }, b: { c: pile(state) } };
     }, { volts: false });
-    judge('quench: the next frame', () => { const a = whole.advance({ from: now.c, by: Math.min(1e-12, soon * 1e-6), promise: false, numerics: { maxAttempts: 2000 } }); if (!a.ok) throw new Skip(a.reason); return { b: { c: a }, close: 0.01 }; });
+    judge('quench: the next frame', () => { const a = whole.advance({ from: now.c, by: Math.min(1e-12, soon * 1e-6), promise: false, numerics: { maxAttempts: 2000 } }); if (!a.ok) { if (device(s).dev.advance({ from: state, by: Math.min(1e-12, soon * 1e-6), promise: false, numerics: { maxAttempts: 2000 } }).ok) throw new Error(`the next frame refuses: ${a.reason}`); throw new Skip(a.reason); } return { b: { c: a }, close: 0.01 }; });
   }
   judge('limits: a nanokelvin', () => ({ b: carried(onto(s, { ...next, T: (next.T ?? T) + 1e-9 }), state) }));
   const limit = (name, a, b) => judge(name, () => ({ a: carried(onto(s, next, a), start(a)), b: carried(onto(s, next, b), start(b)), was: gap(start(a), start(b)).gap }));

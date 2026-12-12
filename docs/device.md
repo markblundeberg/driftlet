@@ -1945,7 +1945,7 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   the last.) At a held current or behind a resistance, the ions, those at the contact and the charge it stores are kept as
   one total; one the new device can't hold refuses the carry, with both numbers. (A conserved total that
   moved in any other way is named in a warning, `carry.amount`: `live()` then solves a steady state afresh.) Across a change of `T` the composition is kept at every node
-  and the potentials in volts (a held terminal's V, φ within a region), a Donnan face's jump
+  and the potentials in volts (a held terminal's V, φ within a region but for a strictly neutral one, where the currents set it), a Donnan face's jump
   scaling with T as Donnan's does at a fixed composition; a Maxwell–Stefan mixture is refused
   there, as planned. What has no match starts cold, said in the warning
   `carry.restart` (`r.restarted`); a held voltage's stored charge that the carry moved is said in
