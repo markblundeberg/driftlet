@@ -112,7 +112,10 @@ test('a supercapacitor on the default grid, its double layers a thousandth of a 
     const report = check(r, { order: false }), w = r.warnings.find((x) => x.code === 'grid.error');
     assert.equal(report.gridErrors.trust, 'about');
     near(report.gridErrors.terminals.right.charge, q - truth, 0.02, 'said by check');
-    assert.equal(report.items.find((i) => i.name === 'grid').ok, false);
+    const item = report.items.find((i) => i.name === 'grid');
+    assert.equal(item.ok, false);
+    if (c >= 100) assert.ok(item.details.diffs.every((d) => d.rel < 1e-3), 'a grid twice as fine is blind to it');
+    assert.match(item.summary, /Believe the estimate: a layer of charge inside one cell looks much the same from a cell half as long$/);
     assert.ok(w, r.warnings.map((x) => x.code).join());
     assert.match(w.reading, /^(left|right) charge$/);
     near(Math.abs(w.error), q - truth, 0.02, 'said by the solve');
@@ -174,6 +177,17 @@ test('a charge is warned of at a blocking contact, which has nothing else to rea
   si.contacts.left = { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, capacitance: { C: 10, zeroCharge: vacuumZeroCharge(si, 5.0, { material: 'Si', anchor: 'e-', offset: 4.05 }) } };
   const c = charge(estimated(compile(si), {}));
   assert.ok(c.off > 0.05, `${c.off}`); assert.equal(c.warned, undefined);
+});
+
+test('what it misses: recombination inside a diode\'s depletion layer, on cells as long as a third of it; check believes the finer solve', () => {
+  const tau = 1e-9, diode = { T: 300, library: [semiconductor('Si')], regions: [{ name: 's', material: 'Si', length: 2e-6, donors: units.perCm3(1e16) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: -0.35 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }], grid: { hmin: 1.2e-7, hmax: 1.5e-7 } };
+  diode.contacts.left = { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, capacitance: { C: 10, zeroCharge: vacuumZeroCharge(diode, 4.85, { material: 'Si', anchor: 'e-', offset: 4.05 }) } };
+  const dev = compile(diode), { r, est, readings } = estimated(dev, {}), truth = dev.regrid({ hmin: 2e-9, hmax: 2e-8, ratio: 1.1 }).solve().bulkReactions[0].total, q = readings.get('bulk 0');
+  assert.ok(est.layers.length === 1 && trustOf(est) === 'about');
+  assert.ok(Math.abs(q.error) < 0.5 * Math.abs(q.value - truth), `${q.error} of ${q.value - truth}`);
+  const item = check(r, { order: false }).items.find((i) => i.name === 'grid');
+  assert.equal(item.ok, false);
+  assert.match(item.summary, /Believe the change, or compare with a cold solve on each grid: the estimate can miss a reaction that runs inside the layer of charge$/);
 });
 
 test('a silver electrode refined three times over: the cell\'s own solution hands over to the expansion, one sign throughout', () => {

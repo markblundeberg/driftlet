@@ -165,17 +165,25 @@ What's been measured:
 The laws hold on any grid, so nothing in a result's books says the grid is too coarse
 ([why](numerics.md#grid-error)). For a steady state, driftlet estimates it from the answer itself:
 [`check(r).gridErrors`](kit.md#how-far-off-the-grid-is) is each reading's signed error, and a cold solve
-warns, `grid.error`, where a current, voltage, supply or reaction total is off by over 1%. What's been measured (11
-December 2026, each estimate against the same device on cells 8 times finer, or 16 where 4 and 8 disagreed):
+warns, `grid.error`, where a current, voltage, supply or reaction total is off by over 1%, or a blocking contact's charge. What's been measured (12
+December 2026, each estimate against the same device on cells 8 and 16 times finer, extrapolated, or 16 and 32 where those hadn't settled):
 
-- **Random devices.** Stress's grid checks are 197 steady states, and 176 have an estimate (the rest have a port).
-  On the 143 whose wall cells are bent by under $`kT/e`$ it found every one of the 50 readings that were over 1% off, with the right sign, and
-  raised no false alarm; the estimate's median is 1.01 times the error. On the 25 with a layer packed into the first cell it
-  missed 22 readings of 74 and had the sign of 12 wrong, which is why those get "at least", or words and no number.
-- **Every page, docs example and stress device, solved cold**, at its sliders' ends, on its own grid and with the grid taken away: 1,169 solves.
-  `grid.error` spoke on five, each rightly. Of the 37 others with a flow off by over 1%, 31 already had
-  `grid.debye`, and 6 have a term it has no estimate for.
-- **The pages' own grids.** No current, voltage, supply or reaction total on a demo or in the docs is more than 1.2% off.
+- **Random devices.** 591 cold solves: 90 devices from each of five stress families (electrodes, cells, junctions,
+  semiconductors, MOS capacitors), as many membranes of fixed charge, and salt cells between two plates, their
+  first cells from a tenth of a Debye length to a hundred and more. 195 have a reading off by over 1%. Of each one's worst reading, 189 are
+  said to within a tenth of the error, up to a region's charge seven times too high. Five of the rest are junctions between strictly neutral
+  solutions, said at a third to two thirds of their error, and one is an electrode whose current is off by 3%, which the estimate puts at
+  4.6% and gives in words only. No reading that was right was called wrong. With every cell twice as long (501 devices): 239 of 244, and
+  again none called wrong.
+- **Kinds made to fool it.** Ions that bind each other inside a double layer (90 devices): 49 of 51 to within a tenth, and one device of the 90
+  had a supply called 1% off that was right. Schottky diodes, lit and dark, with the depletion layer on few cells (90 devices): 59 of 79
+  to within a tenth. What it misses there is recombination inside the layer, sometimes nearly all of its error, and it
+  says `'about'` all the same. `check(r)`'s finer solve is the test of that: where the two part, the report says so.
+- **Every page and docs example, solved cold**, at its sliders' ends, on its own grid and with the grid taken away: 730 solves.
+  `grid.error` spoke on none of the first and four of the second, each rightly. Of the 7 others with a flow off by over 1%, 6 have
+  a term it has no estimate for (eddy mixing, a port) and one already had `grid.debye`.
+- **The pages' own grids.** No current, voltage, supply or reaction total on a demo or in the docs is more than 1.2% off, but for a sodium supply
+  across the junction demo's salt bridge, 1.7%.
 - **The default grid isn't a guarantee.** It suits most devices, but `perovskiteCell()` without the `grid` the kit gives it reads its
   current 4.9% low, and says so. Give a thin layer its own `hmin`.
 

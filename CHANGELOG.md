@@ -5,6 +5,17 @@ major version.
 
 ## Unreleased
 
+- **A double layer thinner than its cell is now sized, not just flagged.** A supercapacitor (1 mm of 0.1 M NaCl between two
+  plates, the default grid) reads its charge 27% high, and `check(r).ok` was `true`: a grid twice as fine agrees with it to 0.05%,
+  both blind to the layer. The estimate now solves such a cell again, on a mesh of its own, so `grid.error` says "about 27% too
+  large" and `check(r)` fails. The same goes for an electrode's current through an unresolved layer: on random devices the worst reading is
+  said to within a tenth of its error on 189 of 195, where it was 43 ([how](docs/numerics.md#grid-error), [how
+  well](docs/reliability.md#accurate-in-space)).
+- **What you may see differently in `grid.error`**: it speaks beside `grid.debye` where it has a number; it warns of a
+  blocking contact's charge; and where a layer lies inside a cell its `regrid` gives that region the `hmin` the layer
+  needs, rather than cutting every cell. A cold solve that warns `solve.unbounded` could lose its estimate, and doesn't now.
+- About a millisecond more on a cold solve with such a layer (4 at most on the devices tried), and nothing on one without.
+
 - **A galvanic cell solves at open circuit from a cold start.** `Zn | ZnSO₄ ⋮ CuSO₄ | Cu`, sulfate alone crossing, refused
   `solve({ I: { right: 0 } })` at almost any concentration ("Newton stalled …"), and refused a cold `advance` too. The far side of the separator had nothing to start its φ from
   but the ion that crosses, which wasn't read. It is now: 1.1015 V, and Nernst's voltage to 1 µV for zinc, copper and silver in
