@@ -1914,7 +1914,10 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   physical, each value by what it means: a region by its name, a species by its name, a face by
   the regions on its two sides, a gate or a surface species by its name, a terminal by its name;
   closed amounts are kept in moles, and a species that doesn't move (a trap, a fixed ion) keeps its
-  amount place by place. Across a change of `T` the composition is kept at every node
+  amount place by place. A grid of other cells averages a profile of it over them, so a length slider that
+  changes the number of cells back and forth flattens a sharp peak a little each time: carry each move
+  from the state you started with, not from the last. At a held current the ions and the charge they
+  came in on are kept together. Across a change of `T` the composition is kept at every node
   and the potentials in volts (a held terminal's V, φ within a region), a Donnan face's jump
   scaling with T as Donnan's does at a fixed composition; a species under a statistics model (whose
   excess moves with T) is refused there, as planned. What has no match starts cold, said in the warning
