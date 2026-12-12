@@ -255,11 +255,19 @@ for (const i of inputs) i.addEventListener('input', () => (i.id === 'V' || i.id 
 for (const i of inputs) i.addEventListener('change', () => (i.id === 'V' || i.id === 'open' ? null : (sweep(), redefine())));
 sweep();
 
+// The channel a result is of, read from the result and its device: while a new one solves, the sliders are
+// already ahead of it, and a sweep just in draws the old one.
+function shown(sol) {
+  const c = sol.c['K+'], x = sol.x, pore = dev.device.definition.regions.slice(1, 3).map((r) => -r.fixedCharge / FARADAY);
+  const x0 = x[sol.region.indexOf(1)], x1 = x[sol.region.lastIndexOf(2)];
+  return { cl: c[0], cr: c.at(-1), X: pore[0], L: x1 - x0, halves: pore, pattern: ['uniform', 'half', 'bipolar'].find((k) => halves(pore[0], k).every((X, i) => X === pore[i])), x0, x1 };
+}
+
 function draw(sol, info) {
   // (null on a failure before any result: live's onresult says so in info; then there's nothing to draw)
   if (!sol) return say(info?.reason ?? 'no result');
   if (!sweeps) return; // (the sweeps not yet in: drawn again when they are)
-  const p = params(), [X1, X2] = halves(p.X, p.pattern);
+  const p = shown(sol), [X1, X2] = p.halves;
   el('clOut').textContent = mM(p.cl);
   el('crOut').textContent = mM(p.cr);
   el('XOut').textContent = `−${mM(p.X)}, σ ≈ −${((p.X * FARADAY * 10e-9) / 4 * 1000).toPrecision(2)} mC/m²`; // X = 4σ/(F d), d = 10 nm
@@ -272,7 +280,7 @@ function draw(sol, info) {
   el('status').textContent = el('open').checked
     ? `zero-current voltage ${(1000 * V).toFixed(1)} mV between Ag/AgCl electrodes · a perfectly K⁺-selective channel: ${(2000 * VT * Math.log(p.cl / p.cr)).toFixed(1)} mV, an uncharged one (a liquid junction, 2t₊V_T ln(c₁/c₂)): ${((2000 * VT * Math.log(p.cl / p.cr) * D['K+']) / (D['K+'] + D['Cl-'])).toFixed(1)} mV`
     : `${(1000 * V).toFixed(0)} mV · ${((-I * AREA) / 1e-12).toFixed(2)} pA through the channel: K⁺ carries ${((-IK * AREA) / 1e-12).toFixed(2).replace('-', '−')} pA, Cl⁻ ${((-ICl * AREA) / 1e-12).toFixed(2).replace('-', '−')} pA`;
-  const x0 = access(p.cl), x1 = x0 + p.L, pad = Math.max(10e-9, 0.25 * (x1 - x0)), xlim = [x0 - pad, x1 + pad];
+  const { x0, x1 } = p, pad = Math.max(10e-9, 0.25 * (x1 - x0)), xlim = [x0 - pad, x1 + pad];
   const signed = (x) => (x === 0 ? '0' : `${x > 0 ? '−' : '+'}${mM(Math.abs(x))}`); // X is negative charge
   const charges = X1 === X2 ? `${signed(X1)} of wall charge` : `${signed(X1)} | ${signed(X2)} of wall charge`;
   levels(el('levels'), sol, { title: `species voltages and standard levels through the channel (${charges})`, shifts: { 'K+': 4.35 }, xlim });
@@ -297,14 +305,13 @@ function draw(sol, info) {
       { x: gc.c, y: gc.G, color: colors[0], marker: true, label: 'this channel' },
     ],
   });
-  audit(sol);
+  audit(sol, p);
 }
 
 // The kit's checks on the state drawn, when their panel is opened: each ion's ledger, the second
 // law's book, and a grid twice as fine.
 const checks = checksPanel(el('checks'), check);
-function audit(sol) {
-  const p = params();
+function audit(sol, p) {
   checks(sol, `the channel at ${mM(p.cl)} | ${mM(p.cr)}, −${mM(p.X)} of wall charge (${p.pattern}), ${+(p.L * 1e9).toPrecision(2)} nm, ${el('open').checked ? 'no current' : `${el('V').value} mV`}`);
 }
 showCode();
