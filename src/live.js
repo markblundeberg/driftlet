@@ -304,6 +304,8 @@ export function live(def, opts) {
         } else if (from) {
           r = await next.solve({ from, ...ctl });
           start = edited ? 'carried' : 'from';
+          // (an amount the carry couldn't keep, the solve from it keeps as it is, and can't know: said here)
+          if (r.ok && edited) for (const w of from.warnings ?? []) if (w.amounts) r.warnings.push(w);
         }
       }
       // cold: the device's own start, at the whole drive

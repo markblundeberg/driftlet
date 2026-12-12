@@ -79,7 +79,8 @@
 // covering under half its region: a profile is in device x), 'transport.doping-mobility' (lightly doped
 // Si mobility at 10¹⁷ cm⁻³ of dopants or more), 'units.D' (a definition's D over 1 m²/s),
 // 'carry.charge' (a held voltage's stored
-// charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
+// charge moved by a carry, its before and after, and amounts as carry.amount's), 'carry.amount' (a conserved total the
+// carry couldn't keep, at a held current: amounts, each what, before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
 // warnings"); none where nothing is past its threshold.
 // Controls: { V: { terminal: volts }, I: { terminal: A/m² into the device }, R: { terminal: Ω·m² } };
 // in advance a V or I may be a waveform, { t, values, repeat? } (the kit's pulse, square, triangle,
