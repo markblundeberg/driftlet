@@ -1442,12 +1442,15 @@ function project(model, u, uLo, drive, levels, amounts, charges, pins) {
   const gain = { charges: new Map([...charges].map(([t, target]) => [t, target - before.ws.S[L.terminalSlot[t]]])), amounts: Float64Array.from(amounts, (v, k) => (Number.isFinite(v) ? v - before.ws.amount[k] : 0)) };
   const why = projectStart(model, x, stepNewton(model, PROJECT, diagnostics), before, storagePlan(model), pins.size ? pins : null, levels, false, gain);
   need(!why, `putting the carried state on the new device's algebraic rows (Gauss, its faces, its terminals) at its amounts: ${why}`);
-  // (a strictly neutral box holds no charge: where every ion in it keeps its amount, one the edit made can't be matched there)
-  const { grid, regions, materials } = model.spec;
+  // (a strictly neutral box holds no charge: where every ion in it keeps its amount, one the edit made can't be matched there.
+  // Measured in the box's own ions: a face near its zero of charge leaves the row itself no scale)
+  const { grid, regions, materials } = model.spec, ions = new Float64Array(grid.nNodes);
+  for (const st of L.stores) if (st.charge) ions[st.box] += Math.abs(st.charge * x.ws.amount[st.index]);
   for (let r = 0; r < L.n; r++) {
     const g = L.node[r], reg = L.kind[r] === 'phi' && g >= 0 ? regions[grid.nodeRegion[g]] : null;
     if (!reg || materials[reg.material].conductor || materials[reg.material].epsr !== 0) continue;
-    need(Math.abs(x.ws.F[r]) <= 1e-8 * x.ws.scale[r], `the edit charges the strictly neutral region '${reg.name}' (ε = 0, at x = ${grid.x[g]} m by ${(Math.abs(x.ws.F[r]) / x.ws.scale[r]).toPrecision(2)} of its ions), whose ions are sealed and can't have moved to match it: solve the new device afresh, or give the region its ε`);
+    const off = Math.abs(x.ws.F[r]), all = Math.max(ions[g], x.ws.scale[r]);
+    need(off <= 1e-8 * all, `the edit charges the strictly neutral region '${reg.name}' (ε = 0, at x = ${grid.x[g]} m by ${(off / all).toPrecision(2)} of its ions), whose ions are sealed and can't have moved to match it: solve the new device afresh, or give the region its ε`);
   }
   return { u: Float64Array.from(x.u), uLo: Float64Array.from(x.uLo) };
 }
