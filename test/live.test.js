@@ -410,3 +410,33 @@ test("live's set, edit, define and advance refuse a second argument, which they 
     lv.close();
   }
 });
+
+test('an edit that can\'t be carried in the middle of a transient: the last frame stays, and its device, with the reason; never a cold solve, here or in a Worker', async () => {
+  // a film whose one tap holds it all, charged by a current pulse; made longer, it has levels past the tap that no frame holds
+  const ion = { D: 1e-9, cRef: 10, mu0: 0 }, L = 4e-8, def = { T: 300, species: [{ name: 'M+', z: 1 }, { name: 'X-', z: -1 }], materials: { w: { epsr: 78, species: { 'M+': ion, 'X-': ion } } }, regions: [{ name: 'el', material: 'w', length: L, c0: { 'M+': 10, 'X-': 10 } }],
+    contacts: { left: { capacitance: { C: 0.05, zeroCharge: 0 }, V: 0 }, right: { capacitance: { C: 0.05, zeroCharge: 0 }, V: 0 } }, ports: { tap: { region: 'el', window: [0, L], terminal: 'M+', species: { 'M+': 'equilibrium' }, V: 0 } }, grid: { minCells: 20 } };
+  const longer = { 'regions/el/length': 1.5 * L };
+  for (const opts of [{}, { worker: nodeWorker }]) {
+    const seen = [], lv = live(def, { ...opts, onresult: (r, info) => seen.push(info) });
+    try {
+      await lv.ready;
+      const frame = await within(lv.advance({ I: { tap: 1000 }, by: 1e-5 })), held = lv.device;
+      // (by itself, then queued with a set() behind a step that is running: one batch)
+      for (const change of [() => lv.edit(longer), () => { lv.edit(longer); const e = lv.edit(longer); lv.set({ V: { left: 0 } }); return e; }]) {
+        const { result, info } = await within(change());
+        assert.equal(info.failed, true);
+        assert.match(info.reason, /the edit can't be carried on from this frame \(carry: the new device has the level of M\+ .*\), so the transient stays as it was/);
+        assert.equal(result, frame.result, 'the last frame');
+        assert.equal(lv.device, held, 'on its device');
+      }
+      assert.equal(seen.at(-1).failed, true);
+      // the pulse goes on: I·t in, over two frames
+      const next = await within(lv.advance({ by: 1e-5 }));
+      near(next.result.time, 2e-5, 1e-9, 'the clock'); near(next.result.terminals.tap.current, 1000, 1e-9, 'the current');
+      // (the same edit at rest, where no history is lost, is solved cold and says so)
+      await within(lv.define(def));
+      const rest = await within(lv.edit(longer));
+      assert.ok(!rest.info.failed && rest.info.start === 'cold', JSON.stringify(rest.info));
+    } finally { lv.close(); }
+  }
+});
