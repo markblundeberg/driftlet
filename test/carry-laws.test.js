@@ -118,6 +118,13 @@ test('check() at open circuit doesn\'t blame the grid, or the device, for an amo
   const dev = compile({ ...selective, contacts: { ...selective.contacts, left: { capacitance: { C: 0.05, zeroCharge: 0 }, V: 0 } } });
   const r = ok(dev.solve({ from: ok(dev.solve({ V: { right: 0.05 } })), I: { right: 0 } })), report = check(r);
   for (const name of ['grid', 'order']) { const i = report.items.find((q) => q.name === name); assert.equal(i.ok, null, i.summary); assert.match(i.summary, /the carry there changed what the device conserves \(M\+ in region 'el'.*not judged/); }
+  // (what the state itself shows of its grid needs no carry. Truth: 16 times the cells, at the voltage where its film
+  // holds the same total)
+  const fine = dev.regrid({ hmin: 1e-9 / 16, hmax: 1e-9 / 16 }), total = (q) => q.amounts.find((a) => a.label.startsWith('M+')).amount;
+  let a = 0.04, b = 0.06;
+  for (let k = 0; k < 30; k++) { const V = (a + b) / 2; if (total(ok(fine.solve({ from: ok(fine.solve({ V: { right: V } })), I: { right: 0 } }))) < total(r)) a = V; else b = V; }
+  near(report.gridErrors.terminals.right.V, r.terminals.right.V - a, 0.1, 'how far off the grid makes V');
+  assert.match(report.items.find((q) => q.name === 'grid').summary, /By this grid's own estimate the worst is the right contact's voltage, about .* mV too low: that is from this state alone, and stands/);
 });
 
 test('stress cells, held at a voltage, at a current and open: each sealed ion\'s amount through a regrid and an edit', () => {

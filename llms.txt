@@ -138,9 +138,9 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
 - **Check before trusting, early.** Log `describe(def)` (kit: a summary that flags unit slips
   orders of magnitude off, D in cm²/s, μ° in eV, doping per cm³, and unresolved double layers) and
   `check(r).text` (kit): each species' ledger, the second law's power book, the same device on a
-  grid twice as fine (a FAIL means refine). Draw the closed-form answer alongside wherever a
-  textbook limit exists, as the templates do: a solver's output looks authoritative even when an
-  input is wrong, and a mismatch is the cheapest catch.
+  grid twice as fine (a FAIL means refine). Subtracting two results, subtract their
+  `check(r).gridErrors` too (signed, in `r`'s shape): two good currents can leave a bad gain. Draw
+  the closed-form answer alongside wherever a textbook limit exists, as the templates do.
 - **Run every control at both ends** before calling a page done, and every select option with its
   own controls: a refusal at a slider's end is a fact the page should state, or the slider's range
   should stop short of it.

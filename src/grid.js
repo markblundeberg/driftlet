@@ -21,6 +21,23 @@ export const defaultSpacing = (length) => ({ hmin: length / 1000, hmax: length /
 // Whether grid options give any (a field given as undefined is not given): `grid: {}` turned the
 // default grading off, 8 uniform cells for 54 graded ones, unwarned (Astra's third pass).
 export const gridGiven = (o) => o !== null && typeof o === 'object' && Object.values(o).some((v) => v !== undefined);
+// The regions argument of a regrid that cuts every cell f-fold: each region that isn't a wire (one cell; a
+// host's inserted species diffuse on its grid, so it has one) at its own options' hmin, hmax, hLeft and hRight
+// over f, the f-th root of its ratio and f times its minCells, or the default spacing's where no grid is given.
+// def the definition, spec its normalised form (definition.js).
+export function finerGrid(def, spec, f) {
+  const out = {}, defined = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined));
+  def.regions.forEach((reg, r) => {
+    const mat = spec.materials[spec.regions[r].material];
+    if (mat?.conductor && !mat.inserted) return;
+    const g = { ...defined(def.grid), ...defined(reg.grid) };
+    if (!gridGiven(def.grid) && !gridGiven(reg.grid)) Object.assign(g, defaultSpacing(reg.length));
+    const o = { ratio: f === 2 ? Math.sqrt(g.ratio ?? DEFAULTS.ratio) : Math.exp(Math.log(g.ratio ?? DEFAULTS.ratio) / f), minCells: f * (g.minCells ?? DEFAULTS.minCells) };
+    for (const k of ['hmin', 'hmax', 'hLeft', 'hRight']) if (g[k] !== undefined) o[k] = g[k] / f;
+    out[reg.name] = o;
+  });
+  return out;
+}
 const MAX_CELLS = 1e6; // a live demo's grid has hundreds to thousands
 
 /**

@@ -30,7 +30,7 @@
 
 /**
  * A note a result carries: something past its threshold that is likely not what was meant, or a
- * caveat on the answer. `code` is stable, to filter on ('grid.debye', 'cold.sealed',
+ * caveat on the answer. `code` is stable, to filter on ('grid.error', 'cold.sealed',
  * 'advance.budget', …: docs/internals.md, "Messages, warnings"); some codes carry their numbers
  * beside the message (advance.budget: time, to, budgetMs, elapsed; advance.state-error: a returned
  * state's carried error over 3× its scale, its ratio, error, scale, time and carriedIn, where naming

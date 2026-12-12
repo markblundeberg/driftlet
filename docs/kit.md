@@ -734,7 +734,11 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
   about half the error. With nothing above its floor to
   compare it's `?`. Where the finer grid can't be solved it's `?` too, unless its refusal shows
   this grid's state lies past a limit (a limiting current, say) that the finer grid stops short
-  of, which fails. It costs a solve, so run it once, not on every slider move.
+  of, which fails. It costs a solve, so run it once, not on every slider move. Beside the change it says
+  what this grid's own estimate makes of its worst reading (below), and, where the two part, which to
+  believe: the estimate where it's over twice `tol` and the change missed it, which fails the item (a
+  profile in `c0` with a peak between two nodes, which the finer grid is handed as the coarse one
+  sampled it; a first-order drift); the change where the cells at a wall are long for the layer there.
 - **order**, in a steady state of more than one species (unless `refine: false` or
   `order: false`): the device with its species listed in reverse, solved again. The same physics
   must give the same steady state: each terminal's voltage and current, each species' amount.
@@ -747,12 +751,16 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
   terminal's charge with what it exchanges) at the state the call stepped from and at `r`, changed
   by exactly what a current drive prescribes. Where every amount is open to a held voltage or
   reacts, there's nothing to conserve, and it says so.
-- **grid**, in a transient, is `?`, not checked: the answer there depends on the whole run, so run
-  it again yourself on a grid twice as fine.
+- **grid**, in a transient, fails if the wall half-cell alone screens the wall charge to within
+  1% and the cell is wider than the local Debye length. Two coarse grids can agree even as both
+  miss the charging curve. Rerun from the start with `hmin` well below that length. Otherwise
+  the item is `?` because checking the whole history takes a second run on a finer grid.
+  As in a steady state, `refine: false` skips this item.
 
-It returns `{ ok, items, text }`: `ok` when nothing failed, an item per check
-(`{ name, ok, summary, details }`, with `ok: null` for a prompt to look), and `text`, a line per
-check marked `ok`, `FAIL` or `?`, ready to log or put on the page.
+It returns `{ ok, items, text, gridErrors }`: `ok` when nothing failed, an item per check
+(`{ name, ok, summary, details }`, with `ok: null` for a prompt to look), `text`, a line per
+check marked `ok`, `FAIL` or `?`, ready to log or put on the page, and `gridErrors`, how far each
+reading of a steady state is off on this grid ([below](#how-far-off-the-grid-is)).
 
 ```js
 import { compile, units } from 'driftlet';
@@ -788,8 +796,55 @@ console.log(report.text); // => ok   result, ok   balance, ok   power, FAIL grid
 // ok   order: the same steady state with the species listed in reverse (solved cold)
 ```
 
-The currents are fine on this grid; it's the base's depletion charge that is 2% off. At
-`hmin: units.nm(0.5)` the same check passes, its largest change 8.5e-3.
+The currents are fine on this grid; it's the base's depletion charge that is off, by 3% (a grid twice as
+fine takes three quarters of that away). At `hmin: units.nm(0.5)` the same check passes, its largest
+change 8.5e-3.
+
+### How far off the grid is
+
+`check(r).gridErrors` is the grid's error in each reading of a steady state, the grid's value less the
+continuum's, signed, in the reading's own unit, and in the result's own shape:
+`gridErrors.terminals.right.current` is how far `r.terminals.right.current` is off. It has each
+terminal's `V`, `current`, `charge` and `supply`, and the `total` of each of `bulkReactions`, `light` and
+`interfaces['A|B'].rates`. It's an estimate made from the state alone ([how](internals.md#the-grids-error)),
+with no finer grid, so `check(r, { refine: false })` gives it in a few milliseconds.
+
+`gridErrors.trust` says what it's worth. `'about'`: the error, to a few percent of itself on a grid that
+resolves its layers, and to a fifth as a wall's first cell nears a Debye length (an error over a tenth of
+the reading is itself rough: 11% said, 18% true, where a reaction runs inside one cell). `'at least'`: past
+that the estimate falls short, so it's a floor. Past three Debye lengths, or where a species runs out
+within a cell (a limiting current's or a fast reaction's thin layer), `gridErrors` is `null`, and the
+grid item says so in words; it is `null` too, with the reason there, for a device with a term it has no
+estimate for (a port, a statistics model, a varying cross-section, a flow, a host).
+
+A signed error can be carried through arithmetic, as a percentage can't. Say you want a photoconductor's
+gain: the extra current under light, per photon absorbed. Each current below is right to
+5 parts in a million on this grid. But the extra is only a ten-thousandth of them, and it's 4% off:
+
+```js
+import { compile, units, FARADAY } from 'driftlet';
+import { ohmic, semiconductor, check } from 'driftlet/kit';
+
+// 300 µm of n-type silicon at 10 V, lit evenly and weakly: 1e-3 of its doping in pairs, living 1 µs
+const N = units.perCm3(1e15), tau = 1e-6;
+const bar = (rate) => compile({
+  T: 300,
+  library: [semiconductor('Si')],
+  regions: [{ name: 'bar', material: 'Si', length: units.um(300), donors: N }],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 10 }) },
+  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1 / (tau * N) } }],
+  light: { lamp: { material: 'Si', rate } },
+}).solve();
+const lit = bar((1e-3 * N) / tau), dark = bar(0), photons = FARADAY * lit.light.lamp.total; // A/m²
+const current = (r) => r.terminals.right.current, off = (r) => check(r, { refine: false }).gridErrors.terminals.right.current;
+
+const gain = (current(lit) - current(dark)) / photons, error = (off(lit) - off(dark)) / photons;
+console.log(gain.toFixed(3), error.toFixed(3), (gain - error).toFixed(3)); // => 2.104, 0.085, 2.019 (on a grid 480 times finer, 2.018)
+console.log(lit.warnings.map((w) => w.code).join()); // => grid.drift
+```
+
+Correct a number on the page this way and say you did, or take the finer grid (`grid: { hmax: units.um(1) }`
+leaves 0.1%) and keep the subtraction as the check on it.
 
 ## Where the power goes
 

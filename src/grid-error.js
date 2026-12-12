@@ -1,5 +1,5 @@
-// The grid's error in a steady solution's readings, estimated from the solution itself (internal: no
-// verb, result or kit call reads it).
+// The grid's error in a steady solution's readings, estimated from the solution itself (grid-voice.js says it:
+// a cold solve's warning grid.error, check(r)'s gridErrors).
 //
 // CONTRACT
 //
@@ -15,12 +15,14 @@
 //   total, mol/(m²·s)), `<record> stored` (the charge a region's, face's, or contact's stores hold, C/m²).
 // correction: e, the continuum's unknowns less the grid's; largest, its largest level or φ̂ (RT): past ~1 the
 //   linearisation means nothing.
-// bow: { end, inside }, the largest h²|ρ|/ε (RT/F) of a cell at a region's end and of one inside: how far the
-//   charge at its node bends φ across it, the size the expansion below is in. At an end, where a layer is
-//   steepest and a box has one neighbour, the estimate falls short of the error as this grows (internals.md);
-//   inside, a depletion region's of 1 does no harm.
+// bow: { end, inside, node, debye }, the sizes the expansion below is in, at the region ends that carry charge, where a
+//   layer is steepest and a box has one neighbour: end, the largest h²|ρ|/ε (RT/F) there (at node), how far the
+//   charge bends φ across the cell; debye, the largest h over the node's own Debye length. The estimate falls short
+//   of the error as either grows (internals.md): the first shrinks with the drive, the second doesn't, and nor does
+//   a layer's relative error. inside, h²|ρ|/ε at its largest elsewhere: a depletion region's of 1 does no harm.
 // target: 'kept' (a conserved amount is the solved state's own; its value is taken as the question's), or
-//   'c0' with cold: true, where a cold start's amount is compared with the definition's c0 integrated.
+//   'c0' with cold: true, where a cold start's amount is compared with the definition's c0 integrated; an amount
+//   kept within one box (a trap's states, fixed sites) box by box, the rates of what its sites do with it.
 // A device with a term this module has no defect for declines whole: declined lists why, by name.
 //
 // The method (defect correction, used to report and never to correct). The continuum solution U, put into
@@ -206,10 +208,10 @@ function mapOf(model) {
 
 /** What the solved quantities miss, at the state ws evaluates: b per channel, a per store (each a true
  * value less the grid's), and charge per node, the fixed charge's moment where no store holds one. */
-export function primitives(model, state, ws) {
+export function primitives(model, state, ws, sites = null) {
   const { spec, layout: L, RT } = model, { grid, species, regions, materials } = spec, M = mapOf(model), { ns } = M;
   const b = new Float64Array(L.channels.length), a = new Float64Array(L.stores.length), charge = new Float64Array(grid.nNodes);
-  const bow = { end: 0, inside: 0 };
+  const bow = { end: 0, inside: 0, node: -1, debye: 0 }, ends = [];
   const acc = new Float64Array(2), V = state.driveSample;
   // each bulk reaction's rate per volume at its nodes, and the species' smooth sources there
   const s = new Float64Array(grid.nNodes * ns), runs = new Map();
@@ -221,13 +223,20 @@ export function primitives(model, state, ws) {
     const run = runs.get(key);
     run.rate[g - grid.regionStart[run.r]] = r; run.list.push(c);
   }
+  // Σ over a box of what is spread as the sites there are: v per volume at each of a region's nodes, its moment as a
+  // share of the sites' and the sites' own miss (siteMisses); of(g): the site law the quantity goes as, if any.
+  const spread = (r, values, of, put) => {
+    const g0 = grid.regionStart[r], at = Array.from(values, (_, k) => of(g0 + k)), on = at.some(Boolean), d = derivatives(grid.segLength.subarray(g0, grid.regionEnd[r]), on ? values.map((v, k) => (at[k] ? v / at[k].density : v)) : values);
+    values.forEach((v, k) => put(k, moment(r, k, d) * (at[k]?.density ?? 1) + (at[k] ? v * grid.vol[g0 + k] * at[k].miss : 0)));
+  };
   const moment = (r, k, d) => {
     const g0 = grid.regionStart[r], last = grid.regionEnd[r] - g0;
     return boxMoment(k > 0 ? grid.segLength[g0 + k - 1] : 0, k < last ? grid.segLength[g0 + k] : 0, d.d1[k], d.d2[k]);
   };
   for (const { r, rate, list } of runs.values()) {
-    const d = derivatives(grid.segLength.subarray(grid.regionStart[r], grid.regionEnd[r]), rate);
-    for (const c of list) b[c.index] = moment(r, +c.id.slice(c.id.indexOf('@') + 1) - grid.regionStart[r], d);
+    const channels = new Map(list.map((c) => [+c.id.slice(c.id.indexOf('@') + 1) - grid.regionStart[r], c])), any = list[0];
+    const taking = M.bulk.find(({ c }) => c === any).ends.map(([i]) => i);
+    spread(r, rate, (g) => sites?.(g, taking), (k, v) => { const c = channels.get(k); if (c) b[c.index] = v; });
   }
   regions.forEach((reg, r) => {
     const mat = materials[reg.material];
@@ -237,8 +246,7 @@ export function primitives(model, state, ws) {
     const c = new Map(here.map((i) => [i, Float64Array.from({ length: m }, (_, k) => ws.amount[M.store[(g0 + k) * ns + i]] / grid.vol[g0 + k])]));
     const epsHat = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY);
     for (const i of here) {
-      const d = derivatives(h, c.get(i));
-      for (let k = 0; k < m; k++) a[M.store[(g0 + k) * ns + i]] = moment(r, k, d);
+      spread(r, c.get(i), (g) => sites?.(g, [i]), (k, v) => { a[M.store[(g0 + k) * ns + i]] = v; });
     }
     const table = reg.fixedProfile, fixed = (x) => (table ? profileAt(table, x) : reg.fixedCharge) / FARADAY;
     if (table && epsHat > 0) for (let k = 0; k < m; k++) {
@@ -249,6 +257,12 @@ export function primitives(model, state, ws) {
     // (strictly neutral: the charge no flux carries, the immobile species' and the table's)
     const still = Float64Array.from({ length: m }, (_, k) => ions.reduce((t, i) => (mat.D[i] > 0 ? t : t + z(i) * c.get(i)[k]), 0));
     const bent = derivatives(h, still).d2;
+    if (epsHat > 0) {
+      const net = (k) => ions.reduce((t, i) => t + z(i) * c.get(i)[k], 0) + fixed(grid.x[g0 + k]);
+      let held = 0, content = 0;
+      for (let k = 0; k < m; k++) { held += Math.abs(net(k)) * grid.vol[g0 + k]; content += ions.reduce((t, i) => t + Math.abs(z(i)) * c.get(i)[k], 0) * grid.vol[g0 + k]; }
+      for (const [k, hk] of [[0, h[0]], [m - 1, h[m - 2]]]) ends.push({ node: g0 + k, charge: Math.abs(net(k)) * grid.vol[g0 + k], held, content, debye: hk * Math.sqrt(ions.reduce((t, i) => t + z(i) * z(i) * c.get(i)[k], 0) / epsHat) });
+    }
     const lights = (spec.light ?? []).filter((lt) => lt.material === reg.material).map((lt) => ({ lt, beam: lightBeam(spec, lt) }));
     for (let k = 0; k < m - 1; k++) {
       const g = g0 + k, hk = h[k], x0 = grid.x[g], x1 = grid.x[g + 1];
@@ -262,6 +276,7 @@ export function primitives(model, state, ws) {
         // (the expansion's size: how far each node's charge bows φ̂ over the cell)
         for (const q of [k, k + 1]) {
           const size = (hk * hk * Math.abs(mobile(q) + fixed(grid.x[g0 + q]))) / epsHat, at = q === 0 || q === m - 1 ? 'end' : 'inside';
+          if (at === 'end' && size > bow.end) bow.node = g0 + q;
           bow[at] = Math.max(bow[at], size);
         }
         // the fixed charge's share of the displacement, its table's kinks and all
@@ -300,6 +315,9 @@ export function primitives(model, state, ws) {
       }
     }
   });
+  // (an end whose box holds no charge to speak of, a neutral contact's, has no layer, whatever its Debye length)
+  const most = ends.reduce((v, q) => Math.max(v, q.held), 0), content = ends.reduce((v, q) => v + q.content / 2, 0);
+  for (const q of ends) if (q.charge > 1e-2 * most && q.charge > 1e-9 * content) bow.debye = Math.max(bow.debye, q.debye);
   return { b, a, charge, bow };
 }
 
@@ -348,22 +366,46 @@ export function lawDefect(model, laws, a, raw, target = null) {
   });
 }
 
+// The definition's c0 of a store's species, integrated over its box; NaN where it is one number (the seed is exact).
+// (a c0 may be any function of x: 32 midpoints a box, and a table's own points)
+function seedIntegral(spec, st) {
+  const { grid, regions } = spec, g = st.box, r = grid.nodeRegion[g], p = regions[r].c0Profile?.[st.species];
+  if (!p || !Number.isFinite(st.seed)) return NaN;
+  const x = grid.x[g], lo = g > grid.regionStart[r] ? x - grid.segLength[g - 1] / 2 : x, hi = g < grid.regionEnd[r] ? x + grid.segLength[g] / 2 : x;
+  if (p.x) return tableMoment(p, lo, hi);
+  let sum = 0;
+  for (let q = 0; q < 32; q++) sum += (c0At(regions[r], st.species, lo + ((hi - lo) * (q + 0.5)) / 32) * (hi - lo)) / 32;
+  return sum;
+}
+
 // What a cold start's amounts miss of the definition's c0, per stretch and terminal (steady.js seedTotal).
 function seedMiss(model) {
-  const { spec, layout: L, facts: D } = model, { grid, regions } = spec, out = new Float64Array(D.ns + D.nt);
+  const { spec, layout: L, facts: D } = model, out = new Float64Array(D.ns + D.nt);
   for (const st of L.stores) {
-    if (st.row < 0 || !/^region:/.test(st.record) || !Number.isFinite(st.seed)) continue;
-    const r = grid.nodeRegion[st.box], p = regions[r].c0Profile?.[st.species];
-    if (!p) continue;
-    const g = st.box, x = grid.x[g], lo = g > grid.regionStart[r] ? x - grid.segLength[g - 1] / 2 : x, hi = g < grid.regionEnd[r] ? x + grid.segLength[g] / 2 : x;
-    // (a c0 may be any function of x: 32 midpoints a box, and a table's own points)
-    let sum = 0;
-    if (p.x) sum = tableMoment(p, lo, hi);
-    else for (let q = 0; q < 32; q++) sum += (c0At(regions[r], st.species, lo + ((hi - lo) * (q + 0.5)) / 32) * (hi - lo)) / 32;
-    const miss = sum - st.seed;
+    if (st.row < 0 || !/^region:/.test(st.record)) continue;
+    const miss = seedIntegral(spec, st) - st.seed;
+    if (!Number.isFinite(miss)) continue;
     if (st.row < L.n) out[D.stretches.id[st.row]] += miss; else out[D.ns + L.readbacks[st.row - L.n].terminal] += st.charge * miss;
   }
   return out;
+}
+
+// The amounts a cold start keeps within one box (a trap's states, a catalyst's sites): at each point they are the
+// definition's, so at a node the grid has them right, and between nodes it has what the node holds. → (box, species)
+// → { density (mol/m³ at the node), miss: the definition's amount over the box, over the node's, less 1 } of the law
+// one of the species is in, or undefined. Such a box's stores, and the rates of what its sites take part in, go as them.
+function siteMisses(model, laws) {
+  const { spec, layout: L } = model, { grid } = spec, at = new Map();
+  for (const { terms, w } of laws) {
+    const stores = terms.map(({ store }) => store), box = stores[0]?.box;
+    if (box === undefined || stores.some((st) => st.box !== box || !/^region:/.test(st.record) || !(st.row < L.n))) continue;
+    const weight = new Map(w);
+    let seed = 0, whole = 0;
+    for (const st of stores) { const x = weight.get(model.facts.stretches.id[st.row]) ?? 0, v = seedIntegral(spec, st); seed += x * st.seed; whole += x * (Number.isFinite(v) ? v : st.seed); }
+    if (!(seed > 0) || whole === seed) continue;
+    for (const st of stores) at.set(`${box}:${st.species}`, { density: seed / grid.vol[box], miss: whole / seed - 1 });
+  }
+  return at.size ? (g, of) => { for (const i of of) { const q = at.get(`${g}:${i}`); if (q) return q; } return undefined; } : null;
 }
 
 /** J·e = τ, on the rows the live factor was made of: border.pack (steady.js) with b in the rates' place. Each
@@ -392,7 +434,7 @@ export function solveDefect({ model, ws, laws, op, plan, border, opts }, { b }, 
 export function gridError(accepted, { cold = false } = {}) {
   const { model, state, ws, laws } = accepted, L = model.layout, M = mapOf(model);
   if (M.declined.length) return { ok: false, reason: `no estimate: ${M.declined.join('; ')}`, declined: M.declined };
-  const p = primitives(model, state, ws);
+  const p = primitives(model, state, ws, cold ? siteMisses(model, laws) : null);
   const moment = [];
   p.charge.forEach((v, g) => { if (v !== 0 && M.gauss[g] >= 0) moment.push([M.gauss[g], v]); });
   const { raw, assembled } = assembleDefect(L, p, moment);

@@ -166,6 +166,7 @@ export { KitError };
 /** @typedef {import('./types.js').Readouts} Readouts */
 /** @typedef {import('./traces.js').Trace} LevelTrace */
 /** @typedef {import('./check.js').CheckReport} CheckReport */
+/** @typedef {import('./check.js').GridErrors} GridErrors */
 /** @typedef {import('./particles.js').Swarm} Swarm */
 /** @typedef {import('./polarization.js').Polarization} Polarization */
 /** @typedef {import('./dissipation.js').Dissipation} Dissipation */
