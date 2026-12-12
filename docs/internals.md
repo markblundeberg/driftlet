@@ -52,7 +52,7 @@ reference.
 | records → model | `compile.js`, `layout.js` (slots, rows, blocks, second-law kinds), `ties.js` (face ties), `alignment.js` (a neutral plate's alignment), `facts.js` (conserved combinations, by `integer.js`'s exact algebra), `probe.js` (the records' self-checks and the second law's ledger), `names.js` (internal keys → the definition's names) |
 | arithmetic | `constants.js` (physical constants, SI), `forms.js`, `dual.js`, `storage.js`, `row-floor.js`, `pow.js`, `kernels/sum.js`, `kernels/state.js`, `kernels/path.js`, `kernels/dense.js` |
 | the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `terminal-cuts.js`, `clusters.js` |
-| steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading; internal) |
+| steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`) |
 | time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js` |
 | small signal and stability | `impedance.js`, `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
@@ -1313,8 +1313,9 @@ where those probes fail. The retry must pass all of the checks to return a state
 ### The grid's error
 
 `grid-error.js` estimates how far each reading of a steady solution is from the continuum's, sign and
-all, from the solution and the factor Newton left. Nothing public reads it. A caller inside the house
-passes an observer under the symbol `ACCEPTED` (steady.js) among `solve`'s options; Newton calls it at each
+all, from the solution and the factor Newton left. `grid-voice.js` reads it for a page: a cold solve's
+warning `grid.error` (api.js), from the factor the solve already holds, and `check(r)`'s `gridErrors` (check.js),
+from one more Newton run at the state. A caller passes an observer under the symbol `ACCEPTED` (steady.js) among `solve`'s options; Newton calls it at each
 state it accepts, with the live factor and the rows that factor was made of, after its result is made.
 A solve with an observer returns the same bits as one without. `gridError(accepted)` is the estimate.
 
@@ -1340,13 +1341,26 @@ pinned φ's charge are readings with defects of their own, and leaving those out
 a cubic potential over its fixed charge solves exactly at every node, and both its plates' charges are off.
 
 A conserved amount is the solved state's own (`target: 'kept'`). With `cold: true` the estimate also counts
-what the seeds at the nodes miss of the definition's `c0`, which no reading of the final state can show.
+what the seeds at the nodes miss of the definition's `c0`, which no reading of the final state can show,
+nor a finer grid the state is carried to: a carry keeps the sample. An amount kept within one box (a trap's
+states, a catalyst's sites) is the definition's at every point, so the grid has it right at the node and
+misses what lies between. Its box's stores, and the rates its sites take part in, then go as
+the sites: their defect is the definition's integral over the box against the node's value, with the smooth
+moment above taken of the rate per site. On a film whose sites peak between two nodes, where the grid gives a
+rate 3.16 times low, it reads −76% of it for −68%, and −19.5% for −19.2% at a tenth of the peak.
 
 It is first order in the correction, so two sizes come with it. `largest` is the largest correction to a
-level or φ̂, in $`kT`$: past about 1 it means nothing. `bow` is $`h^2|\rho|/\varepsilon`$ in $`kT/e`$, how far a node's
-charge bends φ across its cell. At a region's end, where a layer is steepest, the estimate falls short as
-`bow.end` grows: over stress's devices nine readings in ten are within a tenth of the error below 0.2; it is about 0.6 of it near 1 and
-a quarter near 10. `bow.inside` does no such harm at the values a depletion region reaches.
+level or φ̂, in $`kT`$: past about 1 it means nothing. And at the region ends that carry charge, where a layer
+is steepest, the expansion is in two lengths: `bow.end`, $`h^2|\rho|/\varepsilon`$ in $`kT/e`$, how far a node's
+charge bends φ across its cell, and `bow.debye`, $`h`$ over the node's own Debye length. The first
+shrinks with the drive, and a layer's relative error doesn't: a blocking salt cell at 1 mV with a first
+cell of $`4.8\,\lambda_D`$ has a plate charge 159% high, read as 93%, at a bow of 0.45. In
+$`h/\lambda_D`$ at the wall the estimate over the error falls on one curve from 1 mV to 0.2 V: 1.00 at 0.1,
+0.9 at 1, 0.77 at 2, 0.55 at 5, 0.5 at 10. Over every page's and stress device's cold solve, where both are under
+1, nine readings in ten are within a fifth of the error. So `grid-voice.js` gives the number while
+the larger is under 1, "at least" the number to 3, and words past it. A reading that is the small
+difference of two parts' errors can be wrong in sign before that (echem 11's current, 0.6% off, at a bow of
+1.9). `bow.inside` does no such harm at the values a depletion region reaches.
 
 A device with a term this has no defect for declines whole and names it: a varying cross-section, a
 statistics model, Maxwell–Stefan, a flow, eddy mixing, a host, a port, a curved μ° grade, or a graded D, ε
@@ -1664,7 +1678,9 @@ Every verb's result carries `warnings`, an array ([] where there are none, ok or
 (`statistics.debye-huckel`; `statistics.degenerate`, a band carrier, a species its material marks
 `band: 'conduction' | 'valence'` as semiconductor() does, past a quarter of its c_ref;
 `statistics.concentrated`, a solution's ideal solutes summing past 10 mol/L at a node, the ceiling a
-real solution has and an ideal one doesn't; and `grid.debye`, a layer the grid doesn't resolve: every non-neutral
+real solution has and an ideal one doesn't; `grid.error`, on a cold `solve()` alone (api.js
+`withGridError`), a flow or a voltage the grid puts off by more than 1% of its own ledger's scale, by the
+estimate in [the grid's error](#the-grids-error), silent beside `grid.debye` and `grid.drift`; and `grid.debye`, a layer the grid doesn't resolve: every non-neutral
 run of nodes, a contact's plate, a face's side, a junction or a depletion edge, read at its wall
 or its worst node, its cell over its local Debye length, warned of where its kind's measured error
 law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at a junction, passes 1% or

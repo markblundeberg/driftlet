@@ -1788,7 +1788,7 @@ export function normalize(def) {
         const i = speciesIndex.get(sname);
         need(mat.present[i], `${path}.c0.${sname}: '${sname}' is absent from '${mat.name}'`);
         if (typeof v === 'function') c0Profile[i] = { at: v };
-        else if (isObject(v)) { const p = profile(v, `${path}.c0.${sname}`, 'concentrations (mol/m³)', (y) => y > 0, 'a concentration > 0'); c0Profile[i] = { at: (x) => profileAt(p, x) }; }
+        else if (isObject(v)) { const p = profile(v, `${path}.c0.${sname}`, 'concentrations (mol/m³)', (y) => y > 0, 'a concentration > 0'); c0Profile[i] = { ...p, at: (x) => profileAt(p, x) }; }
         else c0[i] = positive(v, `${path}.c0.${sname} (mol/m³, a number or a profile { x, values })`);
       }
     }

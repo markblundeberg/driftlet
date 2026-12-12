@@ -1417,8 +1417,18 @@ the nodes' positions. A conductor region is one cell.
 
 The grid is never refined automatically. `dev.regrid(grid)` makes the same device on another
 grid. For a steady state, the kit's `check(r)` compares the result with the device regridded
-twice as fine. For a transient, [check the whole run](kit.md#checking-a-result) on a finer grid.
+twice as fine, and says how far off each reading is on this one
+([`gridErrors`](kit.md#how-far-off-the-grid-is)). For a transient,
+[check the whole run](kit.md#checking-a-result) on a finer grid.
 
+- **A cold solve says where its grid makes a reading wrong**, code `grid.error`: a current, a
+  voltage, a supply or a reaction's total off by more than 1%, with which way and about how much
+  ("makes the right contact's current about 8% too small"), estimated from the solution itself
+  ([how](internals.md#the-grids-error)). The warning carries `error` (signed, in the reading's unit)
+  and `regrid`, a grid that should bring it under 1%, ready for `dev.regrid(warning.regrid)`. A
+  stored charge off by as much isn't warned of (`gridErrors` has it). A solve from a state, a
+  slider's, isn't judged, so read the warnings of the page's first solve. And where one of the two
+  warnings below has already said the grid is too coarse, this one is silent.
 - **A double layer or junction the grid doesn't resolve is warned of**, code `grid.debye`, where
   its cell against its local Debye length passes the point at which that kind of layer was
   measured to be 1% off; `r.gridLayers` lists every charged layer with its cell, Debye length

@@ -556,7 +556,13 @@ export function usage({ driftlet, kit, plot }) {
   for (const w of kit.unitWarnings({ ...diodeDef, T: 3 })) keys(w, { code: 1, message: 1, where: 1 }, 'unitWarnings[]');
   str(kit.describe(diodeDef), 'describe');
   const report = kit.check(on);
-  keys(report, { ok: 1, items: 1, text: 1 }, 'check');
+  keys(report, { ok: 1, items: 1, text: 1, gridErrors: 1 }, 'check');
+  const errors = report.gridErrors;
+  need(errors, 'check.gridErrors: null for a diode');
+  keys(errors, { trust: 1, terminals: 1, bulkReactions: 1, light: 1, interfaces: 1 }, 'check.gridErrors');
+  str(errors.trust, 'check.gridErrors.trust');
+  for (const e of Object.values(errors.terminals)) { keys(e, { V: 1, current: 1, charge: 1, supply: 1 }, 'check.gridErrors.terminals.*'); num(e.current, 'check.gridErrors.terminals.*.current'); }
+  for (const e of [...errors.bulkReactions, ...Object.values(errors.light), ...Object.values(errors.interfaces).flatMap((f) => f.rates)]) num(e.total, 'check.gridErrors.*.total');
   for (const it of report.items) {
     keys(it, { name: 1, ok: 1, summary: 1, details: 0 }, 'check.items[]');
     need(it.ok === null || typeof it.ok === 'boolean', 'check.items[].ok');

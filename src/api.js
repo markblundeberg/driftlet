@@ -55,7 +55,8 @@
 // the device (a diode with its p side on the right is forward biased at right.V > left.V, its current
 // into the right terminal positive). A terminal nothing passes (a sealed end, a port of neutral species)
 // takes no drive, Z or branch; nor does the only terminal anything passes beside sealed ends (its
-// current 0 by charge conservation, its V a gauge), which holds V = 0. Warnings carry a code to filter on: 'grid.debye' (a layer the grid
+// current 0 by charge conservation, its V a gauge), which holds V = 0. Warnings carry a code to filter on: 'grid.error' (a cold solve's
+// current, voltage, supply or reaction off by over 1% on its grid, by how much and which way: grid-voice.js), 'grid.debye' (a layer the grid
 // doesn't resolve past its kind's measured 1% error), 'grid.drift' (a varying flux drifting through cells
 // longer than kT/(qE): conditions.js), 'cold.sealed', 'statistics.debye-huckel',
 // 'statistics.degenerate', 'statistics.concentrated' (an ideal solution's solutes past 10 mol/L at a node:
@@ -719,7 +720,7 @@ function withGridError(raw, accepted, def) {
   let warning = null;
   try {
     const ws = evaluateState(accepted.model, v, accepted.state.uLo, accepted.state.driveSample, workspace(accepted.model));
-    warning = gridWarning(accepted.model, accepted.state, gridError({ ...accepted, ws }), def);
+    warning = gridWarning(accepted.model, accepted.state, gridError({ ...accepted, ws }, { cold: true }), def);
   } catch { return raw; }
   return warning ? { ...raw, warnings: [...(raw.warnings ?? []), warning] } : raw;
 }
