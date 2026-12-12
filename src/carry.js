@@ -928,7 +928,7 @@ function lengthened(model, old, had, to) {
     if (/^port:/.test(boxes[0].st.record) || (was.still.has(g) && [...qs].some((q) => reacts.has(q))) || old.spec.materials[old.spec.regions[region].material].conductor) continue;
     // (passes: to another region, an electrode or a reaction, so what is here needn't be neutral with the rest)
     const part = { boxes, list, qs, z: boxes[0].st.charge, region, passes: [...qs].some((q) => changes.has(q)) || boxes.some((b) => b.row >= L.n) };
-    if ([...qs].some((q) => classes.open.has(q) && !inLaw.has(q))) { fed.push(part); continue; }
+    if ([...qs].some((q) => classes.open.has(q) && !inLaw.has(q)) || (!qs.size && boxes.every((b) => model.terminals[L.readbacks[b.row - L.n].terminal]?.drive === 'V'))) { fed.push(part); continue; }
     root.set(g, g); parts.set(g, part);
     for (const q of qs) { if (root.has(q)) root.set(find(g), find(q)); else root.set(q, g); }
   }
