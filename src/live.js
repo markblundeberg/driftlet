@@ -79,6 +79,7 @@ function merged(drive, c) {
   }
   return out;
 }
+const sameDrive = (a, b) => KINDS.every((k) => Object.keys({ ...a[k], ...b[k] }).every((t) => a[k][t] === b[k][t]));
 const callControls = (drive) => Object.fromEntries(KINDS.filter((k) => Object.keys(drive[k]).length).map((k) => [k, drive[k]]));
 
 /**
@@ -267,19 +268,21 @@ export function live(def, opts) {
     // side collects it: a FinalizationRegistry may wait for a major collection, which a page that
     // allocates little seldom runs, while each device in the worker holds its compiled model)
     const drop = (d) => { if (!local && d !== device) d.release(); };
+    let waiting = null; // (edits refused so far, to be tried with the next: two that only make sense together, a bath's ions, a T and its materials)
     for (const [k, j] of batch.entries()) {
       if (j.kind === 'set') {
         const why = controlsError(j.arg, next.terminals);
         if (why) errors[k] = why;
-        else nextDrive = merged(nextDrive, j.arg);
+        else { const to = merged(nextDrive, j.arg); if (!sameDrive(to, nextDrive)) nextDrive = to; }
       } else {
         try {
           const was = next;
-          next = await next.edit(j.arg);
+          try { next = await was.edit(waiting ? { ...waiting.patch, ...j.arg } : j.arg); for (const q of waiting?.at ?? []) errors[q] = undefined; waiting = null; } catch (error) { if (!waiting) throw error; next = await was.edit(j.arg); }
           drop(was);
           edited = true;
         } catch (error) {
           errors[k] = `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}`;
+          if (isObj(j.arg)) waiting = { patch: { ...waiting?.patch, ...j.arg }, at: [...(waiting?.at ?? []), k] };
         }
       }
     }
@@ -330,7 +333,7 @@ export function live(def, opts) {
         const warm = r;
         r = await next.solve(ctl);
         start = 'cold';
-        if (!r.ok) { drop(next); return { errors, reason: warm ? `${warm.reason}; and from cold: ${r.reason}` : r.reason }; }
+        if (!r.ok) { drop(next); return { errors, reason: warm && warm.reason !== r.reason ? `${warm.reason}; and from cold: ${r.reason}` : r.reason }; }
       }
     } catch (error) {
       // (a wrong drive: the solve's own refusal, a CallError naming the fix)

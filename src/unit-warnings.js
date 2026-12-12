@@ -16,15 +16,17 @@
 // (charged, not e⁻ or h⁺) > 1e-7; μ° ≠ 0
 // under 2000 J/mol (eV or kJ/mol typed in) or over 1e7; ε_r in (0, 1); a conductivity over 1e9 S/m;
 // a length of 1 m or more (1.x's was over 1 m: 1 typed for 1 µm went by) or under 1e-10 m; a fixed
-// charge over 1e10 C/m³; a capacitance over 10 F/m², a membrane's (with species crossing it by G or P,
+// charge over 1e10 C/m³, or one whose number is like the ions' (within 100×) and whose charge is under a thousandth of theirs (mol/m³ typed in); a capacitance over 10 F/m², a membrane's (with species crossing it by G or P,
 // or gates) over 0.1 F/m² (µF/cm² typed in; new in 2.0); an
 // electrode reaction's k0 over 10 mol/(m²·s) (only where e⁻ takes part, at a face with a conductor
 // on a side or sides unknown: a splitting exciton's k0 is a velocity times cRef); λ in (0, 1000)
 // J/mol (eV typed in); a port's area in (0, 100) m²/m³ (cm²/cm³ typed in); a terminal's V over 50 V.
+// Hodgkin and Huxley's gates (by their voltages) at rates for another temperature than the device's (code 'units.gates').
 // A light source's flux over 10 mol/(m²·s) (about 1400 suns by AM1.5G photon count).
 import { FARADAY, AVOGADRO } from './constants.js';
 import { isObj, KitError } from './kit-error.js';
 import { solarPhotonFlux } from './sunlight.js';
+import { HH_T, HH_GATES } from './hh.js';
 
 const fmt = (v) => (Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(2) : String(+v.toPrecision(3)));
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -110,6 +112,8 @@ export function unitWarnings(def) {
     for (const [m, law] of Object.entries(isObj(rx?.srh) ? rx.srh : {})) if (isObj(law) && law.n1 !== undefined) conc(`bulkReactions[${k}].srh${key(m)}.n1`, law.n1);
   });
   const regions = Array.isArray(def.regions) ? def.regions : [];
+  // (the ions about, to weigh a fixed charge by: a region's, a bath's)
+  const around = Math.max(0, ...[...regions.map((g) => g?.c0), ...['left', 'right'].map((side) => def.contacts?.[side]?.bath?.c), ...Object.values(isObj(def.ports) ? def.ports : {}).map((p) => p?.bath?.c)].flatMap((c) => (isObj(c) ? Object.entries(c).filter(([n]) => charges.get(n)).map(([, v]) => largest(v)) : [])).filter(Number.isFinite));
   const starts = [0];
   for (const reg of regions) starts.push(starts.at(-1) + (isObj(reg) && reg.length > 0 ? reg.length : 0));
   regions.forEach((reg, r) => {
@@ -119,6 +123,7 @@ export function unitWarnings(def) {
     if (reg.length > 0 && reg.length < 1e-10) warn('length', `${path}.length`, `${fmt(reg.length)} m is less than an atom; lengths are m`);
     const q = largest(reg.fixedCharge);
     if (q > 1e10) warn('charge', `${path}.fixedCharge`, `${fmt(q)} C/m³ is over 6e22 cm⁻³ of charge; fixedCharge is C/m³ (units.perCm3(N) * FARADAY)`);
+    if (q > 0 && q < 100 * around && q > 0.01 * around && q / FARADAY < 1e-3 * around) warn('charge', `${path}.fixedCharge`, `${fmt(q)} C/m³ is ${fmt(q / FARADAY)} mol/m³ of charge beside ions at ${fmt(around)} mol/m³, too little to do anything; fixedCharge is C/m³, so ${fmt(q)} mol/m³ of fixed charge is ${fmt(q)} * FARADAY`);
     // (donors and acceptors are mol/m³ in 2.0: 1e17 typed for 1e17 cm⁻³ is 6e5 times too large)
     for (const k of ['donors', 'acceptors']) if (reg[k] !== undefined) conc(`${path}.${k}`, largest(reg[k]));
     for (const [sname, c] of Object.entries(isObj(reg.c0) ? reg.c0 : {})) conc(`${path}.c0${key(sname)}${isTable(c) ? '.values' : ''}`, largest(c));
@@ -141,6 +146,13 @@ export function unitWarnings(def) {
       if (isNum(rx.lambda) && rx.lambda > 0 && rx.lambda < 1000) warn('lambda', `${path}.reactions[${k}].lambda`, `${fmt(rx.lambda)} J/mol is ${fmt(rx.lambda / FARADAY)} eV; lambda is J/mol (units.eV(0.5) for 0.5 eV)`);
     });
   };
+  // Hodgkin and Huxley's gates, known by their voltages: their rates say what temperature they are for
+  const gated = (path, o) => {
+    if (!isObj(o?.gates) || !isNum(def.T)) return;
+    const at = Object.entries(HH_GATES).flatMap(([k, g]) => ['alpha', 'beta'].flatMap((d) => { const r = o.gates[k]?.[d]; return isObj(r) && r.rate > 0 && Math.abs(r.midpoint - g[d].midpoint) < 1e-9 && Math.abs(r.scale - g[d].scale) < 1e-9 ? [HH_T + (10 * Math.log(r.rate / g[d].rate)) / Math.log(3)] : []; }));
+    const T = at[0];
+    if (at.length === 6 && at.every((t) => Math.abs(t - T) < 0.01) && Math.abs(T - def.T) > 0.5) warn('gates', `${path}.gates`, `Hodgkin and Huxley's rates at ${fmt(T)} K, in a device at ${fmt(def.T)} K, where they are ${fmt(3 ** (Math.abs(def.T - T) / 10))} times ${def.T > T ? 'faster' : 'slower'}; write the gates of hodgkinHuxley({ T: ${def.T} }), in the same edit as T`);
+  };
   // faces: keyed 'A|B' (regions by name), or the positional array
   const regionMaterial = (name) => materials[regions.find((g) => isObj(g) && g.name === name)?.material];
   const faces = Array.isArray(def.interfaces)
@@ -148,6 +160,7 @@ export function unitWarnings(def) {
     : Object.entries(isObj(def.interfaces) ? def.interfaces : {}).map(([name, f]) => ({ f, path: `interfaces[${JSON.stringify(name)}]`, sides: name.split('|').map(regionMaterial) }));
   for (const { f, path, sides } of faces) {
     if (!isObj(f)) continue;
+    gated(path, f);
     capacitance(`${path}.capacitance.C`, f.capacitance?.C, membraneLike(f));
     // (an exchange current is an electrode's: a metal on one side, or sides not known)
     if (sides.length !== 2 || sides.some((m) => m === undefined || isObj(m?.conductor))) kinetics(path, f.reactions);
@@ -163,6 +176,7 @@ export function unitWarnings(def) {
   for (const [name, p] of Object.entries(isObj(def.ports) ? def.ports : {})) {
     if (!isObj(p)) continue;
     const path = `ports${key(name)}`;
+    gated(path, p);
     capacitance(`${path}.capacitance.C`, p.capacitance?.C, membraneLike(p));
     kinetics(path, p.reactions);
     // (an area per volume typed in cm²/cm³ is 100 times too small: a mesh at 10 cm²/cm³ went by)

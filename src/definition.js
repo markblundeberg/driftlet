@@ -318,7 +318,7 @@ function donnanFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
   const free = (k) => `${path}.${k}: a Donnan face (phi: 'neutral') has a free φ jump, set by each side's charge, so an alignment would have no effect: give none (or a pinned face, its dipole the jump)`;
   for (const k of ['dipole', 'step', 'gaps']) need(idef[k] === undefined, free(k));
   need(idef.sheetCharge === undefined, `${path}.sheetCharge: a Donnan face (phi: 'neutral') holds no charge; a charge on a face is a pinned face's plane (beside a side with a φ) or a capacitive face's`);
-  need(idef.reactions === undefined, `${path}.reactions: a reaction across a Donnan face (phi: 'neutral') is not built yet; across a pinned face (an alignment, dipole or step) it is`);
+  need(idef.reactions === undefined, `${path}.reactions: a reaction across a Donnan face (phi: 'neutral') is not built yet; across a pinned face (an alignment, dipole or step) it is. One species crossing needs no reaction: species: { name: { type: 'conductance', G } } (S/m²) works here`);
   fields(idef, path, ['phi', 'species', 'planes'], ['reactions', 'gates', 'diffuse', 'surface', 'zeroCharge', 'inner']);
   if (idef.phi !== undefined) {
     const phi = typeof idef.phi === 'string' ? { type: idef.phi } : idef.phi;
@@ -1899,7 +1899,7 @@ export function normalize(def, cells = null) {
       faces.push(donnanFace(idef, path, f, matL, matR, regions, species, speciesIndex));
       continue;
     }
-    need(phiFree || (!neutralSide(matL) && !neutralSide(matR)), `${path}: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face doesn't hold, and ε = 0 has no field to put it in a layer): give it phi: 'neutral' (a Donnan face: no charge, a free jump), or a capacitive φ law with a diffuse layer ({ phi: { type: 'capacitive', C }, diffuse: { epsr } }). (Between two sides of neutral species alone at ε = 0 it is a face of links)`);
+    need(phiFree || (!neutralSide(matL) && !neutralSide(matR)), `${path}: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face doesn't hold, and ε = 0 has no field to put it in a layer): give it phi: 'neutral' (a Donnan face: no charge, a free jump), or a capacitive φ law with a diffuse layer ({ phi: { type: 'capacitive', C }, diffuse: { epsr } }, zeroCharge only where a side is a conductor). (Between two sides of neutral species alone at ε = 0 it is a face of links)`);
     const phi = idef.phi === undefined ? 'pinned' : idef.phi;
     need(phi === 'pinned' || (isObject(phi) && phi.type === 'pinned' && Object.keys(phi).length === 1),
       `${path}.phi: 'pinned' (a dipole or step), 'neutral' (a Donnan face) or { type: 'capacitive', C }`);
