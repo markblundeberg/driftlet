@@ -428,6 +428,9 @@ function compareDevices(old, now) {
 // --- carry
 
 const PROJECT = { rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, maxIterations: 24 };
+// The projection's Newton at its floor (step-newton.js), RT: every box at its amount in a strong neutral salt, φ there is held by the
+// charge on its walls alone, against the rounding of the ions' sums. It speaks only where every row already passes.
+const FLOOR = 1e-6;
 
 export function carry(model, state, { from } = {}) {
   try {
@@ -1450,7 +1453,8 @@ function project(model, u, uLo, drive, levels, amounts, charges, pins) {
   x.V.set(drive);
   const diagnostics = { iterations: 0, factorizations: 0 }, implied = new Float64Array(L.n);
   const gain = { charges: new Map([...charges].map(([t, target]) => [t, target - before.ws.S[L.terminalSlot[t]]])), amounts: Float64Array.from(amounts, (v, k) => (Number.isFinite(v) ? v - before.ws.amount[k] : 0)) };
-  const why = projectStart(model, x, stepNewton(model, PROJECT, diagnostics), before, storagePlan(model), pins.size ? pins : null, levels, false, implied, gain);
+  const newton = stepNewton(model, PROJECT, diagnostics);
+  const why = projectStart(model, x, (equation, at) => newton(equation, at, FLOOR), before, storagePlan(model), pins.size ? pins : null, levels, false, implied, gain);
   need(!why, `putting the carried state on the new device's algebraic rows (Gauss, its faces, its terminals) at its amounts: ${why}`);
   // (a strictly neutral box holds no charge: where every ion in it keeps its amount, one the edit made can't be matched there.
   // Measured in the box's own ions: a face near its zero of charge leaves the row itself no scale)
