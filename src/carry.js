@@ -615,7 +615,7 @@ function carryRun(model, old, state, shaped = old) {
       if (!(sT === 1 && shaped === old && sameReadings(model, at.old, had.ows, u, uLo, drive))) out = settle(model, at, to, u, uLo, drive, true, had);
     }
     // (held to what c0 makes of it, summed from the definition, where it is c0's; else to what the state had)
-    laws = keptOf(model).conserved.map((w) => { const law = whole(w); return { ...law, total: written.totals.get(writtenLaw(model, to, w).key) ?? law.total }; });
+    laws = keptOf(model).conserved.map((w) => { const law = whole(w), { key, moves, cold } = writtenLaw(model, to, w); return { ...law, total: (moves ? written.totals.get(key) : written.fixed.get(key) && cold) || law.total }; });
   }
   // the laws' targets: the carried state's own amounts, by the new drive's conserved combinations
   const ws = evaluate(model, out.u, out.uLo, drive, sample(model).ws), gaussAllowance = allowanceOf(model, out, at ?? { old, state }, ws);

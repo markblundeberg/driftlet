@@ -125,14 +125,14 @@ function supplied(height) {
   }
   return (0.5e-9 * du) / u;
 }
-test('a peak of sites between the nodes, which a carry to any finer grid can\'t show: a cold solve knows the c0 it sampled, warns, and check() fails what it passed', () => {
+test('a peak of sites between the nodes: a cold solve knows the c0 it sampled, warns, and check()\'s finer solve, which reads c0 afresh, agrees', () => {
   for (const [height, tol] of [[2, 0.1], [20, 0.1], [200, 0.2]]) {
     const r = ok(film(height, 20).solve()), report = check(r), off = r.terminals.right.supply.A - supplied(height);
     near(report.gridErrors.terminals.right.supply.A, off, tol, `height ${height}`);
     assert.ok(said(r) && said(r).error * Math.sign(said(r).value) < 0, JSON.stringify(r.warnings));
     assert.equal(item(report).ok, false);
-    assert.ok(item(report).details.diffs.every((d) => d.rel < 1e-3), 'the finer grid, carried to, sees nothing');
-    assert.match(item(report).summary, /Believe the estimate: the finer solve was given this grid's own sample of the definition's c0/);
+    assert.ok(item(report).details.diffs.some((d) => d.rel > 0.01), 'the finer grid, carried to, sees it');
+    assert.match(item(report).summary, /% too small, and the finer solve agrees|This grid's own sample of the definition's c0 misses some of it, which the finer grid reads afresh/);
   }
   // half a percent of it: nothing said
   assert.deepEqual(ok(film(0.5, 20).solve()).warnings, []);
