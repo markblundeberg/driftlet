@@ -485,9 +485,9 @@ test('F8: a kind switch keeps a steady state steady but not its error bound, whi
 // fixed composition is (RT/zF)·ln(c_L/c_R), scaled with T. An open stretch between two baths at 20 mV
 // (its steady profile), and a cell behind a Donnan face that blocks its K⁺ (its amount closed) and ties
 // its Cl⁻: each node's c to 1e-12, the terminal's V, φ across the open stretch to 1e-12 V, the cell's
-// jump scaled (a solve at 310 K's, to 1e-12 V); and a species under a statistics model, whose excess
-// moves with T, refused by name.
-test('an edit of T and μ° carries the composition: each node\'s c, a held V, φ within a region, a Donnan jump at the kept composition; under a statistics model refused', async () => {
+// jump scaled (a solve at 310 K's, to 1e-12 V); and a species under a statistics model, whose
+// excess moves with T, at its concentration too.
+test('an edit of T and μ° carries the composition: each node\'s c, a held V, φ within a region, a Donnan jump at the kept composition; under a statistics model too', async () => {
   const { compile: compileFacade } = await import('../src/index.js');
   const { bath, aqueous } = await import('../src/kit.js');
   const water = (T, statistics) => { const w = aqueous(['K+', 'Cl-'], { epsr: 0, T }).materials.water; return statistics ? { ...w, statistics } : w; };
@@ -532,9 +532,9 @@ test('an edit of T and μ° carries the composition: each node\'s c, a held V, �
   const dh = [{ type: 'debye-huckel', species: ['K+', 'Cl-'], epsr: 78.4, a: 0 }];
   const devDH = compileFacade({ ...between(280), materials: { water: water(280, dh), cellwater: water(280) }, contacts: { left: bath({ 'K+': 100, 'Cl-': 100 }, { reference: 'Cl-', V: 0 }), right: bath({ 'K+': 50, 'Cl-': 50 }, { reference: 'Cl-', V: 0.02 }) } }), sDH = devDH.solve();
   assert.equal(sDH.ok, true, sDH.reason);
-  const refused = devDH.edit({ T: 310, 'materials/water': water(310, dh), 'materials/cellwater': water(310) }).carry(sDH);
-  assert.equal(refused.ok, false);
-  assert.match(refused.reason, /a carry across a temperature change \(280 K to 310 K\) keeps each node's composition and its potentials in volts, and can't for the level of K\+ at x = 98\.43 nm .*under a statistics model, whose excess moves with T/);
+  const warm = devDH.edit({ T: 310, 'materials/water': water(310, dh), 'materials/cellwater': water(310) }).carry(sDH);
+  assert.equal(warm.ok, true, warm.reason);
+  for (const k of ['K+', 'Cl-']) sDH.c[k].forEach((v, g) => assert.ok(Math.abs(warm.c[k][g] / v - 1) < 1e-3, `Debye–Hückel: ${k} at node ${g}, ${warm.c[k][g]} against ${v}`));
 });
 
 // The battery template's particle (host-fixtures.js batteryParticle): a conductor host under a held
@@ -657,7 +657,8 @@ test('a carry onto a new cross-section keeps what a state means per unit of it: 
   const a = graded.advance({ by: 1e-12 }), ca = graded.edit({ geometry: ramp }).carry(a);
   assert.ok(ca.ok, ca.reason);
   assert.ok(a.c.X[0] / a.c.X.at(-1) > 3, 'a profile');
-  assert.ok(worst(ca.c.X, a.c.X) <= 1e-12, `profile: ${ca.c.X} from ${a.c.X}`);
+  // (its total still c0's, it is held to what c0 makes of it in the new section)
+  assert.ok(worst(ca.c.X, a.c.X) <= 2e-5, `profile: ${ca.c.X} from ${a.c.X}`);
   // a held current and a series R: a total through the new section, the same density (a salt cell
   // between Na⁺ electrodes, 1 µm²): its V is the planar state's, as 1e-6 A through 1 µm² solved cold
   const salt = (geometry) => ({ T: 298.15, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],

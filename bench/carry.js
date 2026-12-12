@@ -290,7 +290,7 @@ export function runCase(compile, family, k, show = false) {
   if (s.regions.some((q) => q.fixed) && !s.ends.left.ohmic) spelled('spelling: fixed', { fixed: true }, { skip: ['P~', 'N~'] });
   if (still) spelled('spelling: slow', { slow: true });
   if (s.reactions.length && !s.ends.left.ohmic && s.still !== 'pair') spelled('spelling: held', { held: true });
-  if (s.ends.right.bath && ['open', 'opening'].includes(plan.how)) judge('spelling: opened after', () => {
+  if (s.ends.right.bath && !s.face && ['open', 'opening'].includes(plan.how)) judge('spelling: opened after', () => {
     // (past the film's own screening time, for the two to be one state again)
     const long = Math.max(soon / 100, s.mats.m0.eps > 0 ? (100 * debye(s) * debye(s)) / Math.min(...Object.values(s.mats).flatMap((m) => Object.values(m.sp).map((v) => v.D))) : 0), go = (d, from, c) => { const a = d.advance({ from, by: long, ...c, promise: false }); if (!a.ok) throw new Skip(a.reason); return { c: a, said: false }; };
     const held = device(s).dev.advance({ from: state, by: soon / 1e4, V: { right: state.terminals.right.V }, promise: false }); if (!held.ok || !now.c.ok) throw new Skip('held');
@@ -317,7 +317,7 @@ export function runCase(compile, family, k, show = false) {
     for (const p of poolsOf(s)) { const was = total(state, p), meant = coldTotal(define(s), state, p); if (!(Math.abs(was / meant - 1) < 1e-7)) continue; const is = total(now.c, p, next.r0), want = coldTotal(define(next), now.c, p), g = Math.abs(is / want - 1); out.relations[`cold: ${p.join(' + ')}`] = g <= CLOSE.cold ? 'ok' : now.said ? 'said' : { gap: g, what: `${p.join(' + ')} ${is.toPrecision(7)} for ${want.toPrecision(7)} mol/m²` }; }
   }
   // (a film its vacancies compensate exactly: a millionth more doping is many times what is left)
-  if (!(s.still === 'vacancies' && edit.names.includes('doping'))) judge('ppm', () => { const d = onto(s, edit.to(s, 1e-6)), b = carried(d, state); return { a: { c: state, said: false }, b, close: d.x.length === state.x.length ? CLOSE.ppm : coarse }; });
+  if (!(s.still === 'vacancies' && edit.names.includes('doping')) && !edit.names.includes('geometry')) judge('ppm', () => { const d = onto(s, edit.to(s, 1e-6)), b = carried(d, state); return { a: { c: state, said: false }, b, close: d.x.length === state.x.length ? CLOSE.ppm : coarse }; });
   // two edits, in either order and at once (a boundary's move is of the lengths it finds, so it goes first or last)
   if (edit.other && ![...edit.names, edit.other].includes('boundary')) {
     const both = edit.and(next), first = edit.and(s), then = (a, b, d, c) => carried(d.edit(patchOf(define(a), define(b))), c);

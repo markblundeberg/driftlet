@@ -940,6 +940,10 @@ function restock(model, old, from, had, { totals, fixed }, onto) {
   // (charge: by how much each box's ions are to make up, past f·b; missing: each total's)
   const line = [...boxes].sort((p, q) => p[0] - q[0]).map(([, b]) => b);
   for (const b of line) { b.in.ions = b.in.filter((e) => e.w); b.charge += b.in.ions.reduce((v, e) => v + e.z * e.b, 0); }
+  // (whose charge can change: a layer's beside a wall held at a voltage, which takes up the rest; every layer's where none is)
+  const free = new Map(model.terminals.map((t) => [t.name, t.drive === 'V'])), whole = grid.x.at(-1);
+  for (const [g, b] of boxes) b.gives = Math.abs(b.net) * (free.get(grid.x[g] < whole / 2 ? 'left' : 'right') ? 1 : 0);
+  if (!line.some((b) => b.gives)) for (const b of line) b.gives = Math.abs(b.net);
   // a box whose ions are all of one sign and can't give what is taken has its neighbour give it
   let owed = 0;
   for (const along of [line, [...line].reverse()]) for (const b of along) {
@@ -951,11 +955,11 @@ function restock(model, old, from, had, { totals, fixed }, onto) {
     if (sign * b.charge < least) { owed = b.charge - sign * least; b.charge = sign * least; }
   }
   const m = asked.length, size = asked.map(({ key }) => totals.get(key));
-  // { y: each λ, and the share by which every box's net charge grows }, the amounts there, and what each total lacks
+  // { y: each λ, and how much of its charge each such layer gains }, the amounts there, and what each total lacks
   const put = (y) => {
     for (const b of line) {
       for (const e of b.in) e.a = e.x ? e.b * Math.exp(e.x.reduce((v, x, i) => v + x * y[i], 0)) : e.b;
-      const { ions } = b.in, psi = ions.length ? shiftFor(ions.map((e) => [e.a, e.z, e.w]), b.charge + y[m] * b.net) ?? 0 : 0;
+      const { ions } = b.in, psi = ions.length ? shiftFor(ions.map((e) => [e.a, e.z, e.w]), b.charge + y[m] * b.gives) ?? 0 : 0;
       for (const e of ions) e.a *= Math.exp(-e.z * e.w * psi);
     }
     const lacks = missing.map((v, i) => parts.reduce((t, e) => t - (e.x ? e.x[i] * (e.a - e.b) : 0), v));
@@ -966,9 +970,9 @@ function restock(model, old, from, had, { totals, fixed }, onto) {
     for (let it = 0, last = Infinity; it < 60 && on.far > 1e-14 && !(on.far <= 1e-11 && on.far > 0.5 * last); it++) {
       const J = Array.from({ length: m + 1 }, () => new Float64Array(m + 1));
       last = on.far;
-      for (const { in: list, net } of line) {
+      for (const { in: list, gives } of line) {
         const S = list.ions.reduce((v, e) => v + e.z * e.z * e.w * e.a, 0), to = asked.map((_, j) => list.ions.reduce((v, e) => v + (e.x ? e.x[j] * e.z * e.a : 0), 0) / (S || 1));
-        for (const e of list) if (e.x) for (let i = 0; i < m; i++) if (e.x[i]) { for (let j = 0; j < m; j++) J[i][j] += e.x[i] * e.a * (e.x[j] - e.z * e.w * to[j]); if (layers && S) J[i][m] += (e.x[i] * e.z * e.w * e.a * net) / S; }
+        for (const e of list) if (e.x) for (let i = 0; i < m; i++) if (e.x[i]) { for (let j = 0; j < m; j++) J[i][j] += e.x[i] * e.a * (e.x[j] - e.z * e.w * to[j]); if (layers && S) J[i][m] += (e.x[i] * e.z * e.w * e.a * gives) / S; }
       }
       const step = solveSpare(J, [...on.lacks, 0], [...size, 1], 1e-12), big = step.reduce((v, x) => Math.max(v, Math.abs(x)), 0);
       if (!(big > 0)) break;
@@ -1140,7 +1144,16 @@ function makeClasses(model, { driven, member }, place) {
   for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'balance' && L.kind[r] === 'level' && ends.has(L.node[r])) beside[r] = 1;
   // (a neutral species makes no field, so nothing needs its level kept: its amount stays, and its reservoir brings the rest in its own time)
   if (place) for (const q of [...open]) if (D.stretches.lists[q].every((row) => !L.gauge[row] && L.kind[row] === 'level')) open.delete(q);
-  const level = (row) => L.rowKind[row] === 'balance' && open.has(D.stretches.id[row]) && !beside[row];
+  // (node to node an ion's level is kept only where its reservoir reaches it with nothing but diffusion between: behind a membrane's leak it keeps its
+  // amounts, as behind a wall. Carriers are let through: a transistor's base and collector want theirs whatever the emission between)
+  const reach = new Map();
+  if (place) for (const { channel, col, terminals } of D.columns) for (const t of terminals) if (model.terminals[t].drive === 'V') for (const q of col.keys()) if (q < D.ns && open.has(q)) {
+    const i = L.species[D.stretches.lists[q][0]], { name } = model.terminals[t], { faces, ports, regions } = model.spec, r = name === 'left' ? 0 : name === 'right' ? regions.length - 1 : ports.find((p) => p.name === name).region;
+    if (carrier(model.spec, i)) continue;
+    if (!reach.has(q)) reach.set(q, new Set());
+    for (const step of [-1, 1]) for (let k = r; k >= 0 && k < regions.length; k += step) { reach.get(q).add(k); const f = faces[step < 0 ? k - 1 : k]; if (!f || typeof f.links?.[i] === 'object') break; }
+  }
+  const level = (row) => L.rowKind[row] === 'balance' && open.has(D.stretches.id[row]) && !beside[row] && (reach.get(D.stretches.id[row])?.has(nodeRegion[L.node[row]]) ?? true);
   return { laws, open, pinned, level, media: media.filter((m) => !screened(m)) };
 }
 
@@ -1240,9 +1253,10 @@ function follow(model, { old, state, drive: was0 }, { was, now }, levels, u, uLo
   for (let r = 0; r < L.n; r++) { const g = L.node[r]; if (g >= 0 && (L.kind[r] === 'phi' || (L.kind[r] === 'level' && !wet(g)))) by(r, (L.kind[r] === 'phi' ? 1 : L.gauge[r]) * lift[g]); }
   model.terminals.forEach((t, k) => { if (L.terminalSlot[k] >= 0 && t.drive !== 'V') by(L.terminalSlot[k], lift[nodeOf(t)] - moved[k]); });
   // (a level two boxes share, one on each side of a face: what the two held between them)
-  for (let it = 0; it < 4; it++) {
+  for (let it = 0, far = 1; it < 30 && far > 1e-13; it++) {
     const { amount: is } = evaluate(model, u, uLo, drive, sample(model).ws);
-    for (const [row, list] of rows) { const d = Math.log(list.reduce((v, e) => v + e.want, 0) / list.reduce((v, e) => v + is[e.st.index], 0)); if (levels[row] && Number.isFinite(d)) by(row, d); }
+    far = 0;
+    for (const [row, list] of rows) { const d = Math.log(list.reduce((v, e) => v + e.want, 0) / list.reduce((v, e) => v + is[e.st.index], 0)); if (levels[row] && Number.isFinite(d)) { by(row, d); far = Math.max(far, Math.abs(d)); } }
   }
 }
 

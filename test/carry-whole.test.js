@@ -180,7 +180,7 @@ test('there and back: random cells of up to a millimetre, carried to a finer gri
   let home = 0;
   for (const family of ['cell', 'echem']) for (let k = 0; k < 24; k += 1) {
     const { def, plan } = families[family](rng(hash(family) + k)), dev = compile(def), r = dev.solve({ V: { [plan.side]: plan.V } });
-    if (!r.ok) continue;
+    if (!r.ok || Math.abs(r.terminals[plan.side].current) > 1e12) continue; // (a state no cell is in: 1e26 A/m²)
     const D = dev.definition, wet = D.regions.filter((q) => !D.materials[q.material].conductor), m = wet[0].material, [name, sp] = Object.entries(D.materials[m].species).find(([, v]) => v.D > 0);
     const finer = dev.regrid({ regions: Object.fromEntries(wet.map((q) => [q.name, { hmin: q.length / 1500, hmax: q.length / 30 }])) }), up = finer.edit({ [`materials/${m}/species/${name}/mu0`]: (sp.mu0 ?? 0) + 800 }), longer = up.edit({ [`regions/${wet[0].name}/length`]: 1.2 * wet[0].length });
     for (const I of [r.terminals[plan.side].current, 0]) {
