@@ -27,9 +27,9 @@ script.
 From a CDN, pin the version you tested against:
 
 ```js nocheck
-import { compile, units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/index.js';
-import { ohmic, bath, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/kit.js';
-import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/plot.js';
+import { compile, units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.1/dist/index.js';
+import { ohmic, bath, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.1/dist/kit.js';
+import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.1/dist/plot.js';
 ```
 
 `dist/` is a bundle the entries share; `src/` in its place loads the same code unbundled, module by
@@ -58,9 +58,9 @@ fixed `range` keeps its axis still.
 <span id="readout"></span>
 <div id="figure"></div>
 <script type="module">
-import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/index.js';
-import { ohmic, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/kit.js';
-import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.0/dist/plot.js';
+import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.1/dist/index.js';
+import { ohmic, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.1/dist/kit.js';
+import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.2.1/dist/plot.js';
 
 const def = {
   T: 300,
