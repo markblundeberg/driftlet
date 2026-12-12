@@ -3,6 +3,14 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- **`describe(def)` says what several electrons in one step do to a Tafel plot.** Butler–Volmer passes an equation's n
+  electrons together, so water splitting written as its four-electron equation climbs a decade of current every 30 mV at the default
+  `alpha`, where oxygen is measured near 120, and nothing said so. Each such reaction's line now gives its two slopes, and one left
+  at the default is warned of, with the `alpha` that gives a measured slope. llms.txt says it too, along with what a contact that
+  passes both carriers does to an LED (99% of its current recombines there) and how to set Fermi–Dirac statistics.
+
 ## 2.3.0 (2026-12-12)
 
 - **A cold solve says when its grid makes a reading wrong**: warning `grid.error`, where a current, a

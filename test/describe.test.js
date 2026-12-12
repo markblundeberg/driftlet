@@ -2,8 +2,8 @@
 // closed forms: a Debye length √(εRT/(F²Σz²c)), L²/D, a bath's level (μ° + RT ln(c/c_ref))/(zF).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FARADAY, GAS_CONSTANT, EPS0, DefinitionError } from '../src/index.js';
-import { describe, semiconductor, ohmic, bath, aqueous, metal, IONS, units } from '../src/kit.js';
+import { compile, FARADAY, GAS_CONSTANT, EPS0, DefinitionError } from '../src/index.js';
+import { describe, semiconductor, ohmic, bath, aqueous, metal, half, waterMu0, IONS, units } from '../src/kit.js';
 
 const Si = semiconductor('Si');
 const pn = (grid = { hmin: 1e-9, hmax: 20e-9 }) => ({
@@ -103,4 +103,27 @@ test("describe() reads a bath-fed region's Debye length from its bath", () => {
   const lambda = debye(lib.materials.water.epsr, 2, 298.15);
   assert.ok(text.includes(`Debye length ${+(lambda * 1e9).toPrecision(3)} nm`), text);
   assert.match(text, /coarser than the Debye length/);
+});
+
+// Butler–Volmer passes an equation's n electrons in one step, e^{α n Fη/RT}: water splitting written as its four-electron
+// equation climbs a decade every 30 mV at the default α, where O₂ is measured near 120. Said before a page teaches it
+test('several electrons in one step: the Tafel slopes they give, a warning where alpha was left out, and its advice gives the slope asked for', () => {
+  const oer = { ...half('2 H2O = O2(g) + 4 H+ + 4 e-', { H2O: waterMu0(298.15), 'O2(g)': 0 }), k0: 1e-10 }, her = { ...half('2 H+ + 2 e- = H2(g)', { 'H2(g)': 0 }), k0: 0.1, alpha: 0.25 };
+  const def = (alpha) => ({
+    T: 298.15, library: [aqueous(['H+', 'ClO4-'], { epsr: 0 }), metal('Pt')],
+    regions: [{ name: 'cat', material: 'Pt', length: 1e-6 }, { name: 'acid', material: 'water', length: 1e-5, c0: { 'H+': 1000, 'ClO4-': 1000 } }, { name: 'ano', material: 'Pt', length: 1e-6 }],
+    interfaces: { 'cat|acid': { phi: 'uncharged', reactions: [her] }, 'acid|ano': { phi: 'uncharged', reactions: [{ ...oer, ...(alpha && { alpha }) }] } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 1.23 }) },
+  });
+  const text = describe(def());
+  assert.match(text, /α 0\.5, 4 electrons in one step: 29\.6 mV\/decade as written, 29\.6 mV\/decade back/);
+  assert.match(text, /α 0\.25, 2 electrons in one step: 118 mV\/decade as written, 39\.4 mV\/decade back/);
+  const [advice, ...others] = text.split('\n').filter((l) => /default alpha/.test(l));
+  assert.equal(others.length, 0); // (the hydrogen electrode's alpha was given)
+  const alpha = +/: ([\d.]+) for 120 mV/.exec(advice)[1];
+  assert.doesNotMatch(describe(def(alpha)), /default alpha/);
+  // the anode's overpotential over two decades of current, the cathode's and the acid's share taken off at the metal's own face
+  const dev = compile(def(alpha)), at = (I, from) => { const r = dev.solve({ ...(from && { from }), I: { right: I } }); assert.ok(r.ok, r.reason); return r; };
+  const a = at(0.1), b = at(10, a), eta = (r) => { const k = r.x.indexOf(r.x.at(-1) - 1e-6); return r.terminals.right.V - r.phi[k]; };
+  assert.ok(Math.abs((eta(b) - eta(a)) / 2 - 0.12) < 1e-3, `${eta(b) - eta(a)} V over two decades`);
 });

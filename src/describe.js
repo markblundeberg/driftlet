@@ -177,8 +177,17 @@ export function describe(def) {
         const l = fc.links[i], t = linkType(l);
         return t === 'permeability' ? [`${sp.name} ${num(l.P)} m/s`] : t === 'conductance' ? [`${sp.name} ${num(l.G)} S/m²`] : [];
       });
-      const kinetics = (rx) => (rx.srh ? ' (SRH)' : isObj(rx.saturating) ? ` (${saturatingText(rx.saturating)})` : rx.lambda !== undefined ? ` (Marcus–Hush–Chidsey, λ ${num(rx.lambda / FARADAY)} eV)` : rx.k0 !== undefined ? ` (Butler–Volmer, k0 ${num(rx.k0)} mol/(m²·s), α ${rx.alpha ?? 0.5})` : '');
-      const rx = (given.reactions ?? []).map((x) => (x.equation ?? '?') + kinetics(x));
+      // (Butler–Volmer passes all n electrons of the equation in one step, its exponent α·n: with α left at 0.5, four climb a decade every 30 mV,
+      // where a mechanism's measured slope is often 40 to 120)
+      const steep = (rx, made) => {
+        const n = (made?.nu ?? []).reduce((sum, { i, nu, plane }) => (plane === 'metal' ? sum + Math.abs(nu * species[i].z) : sum), 0), decade = (Math.LN10 * RT) / FARADAY;
+        if (!(n > 1)) return '';
+        const alpha = rx.alpha ?? 0.5, slope = (a) => (a > 0 ? `${num((1000 * decade) / (a * n))} mV/decade` : 'no slope');
+        if (rx.alpha === undefined) warnings.push(`interfaces['${left}|${right}'], ${rx.equation}: its ${num(n)} electrons pass in one step at the default alpha, 0.5, so the current climbs a decade every ${num((1000 * decade) / (0.5 * n))} mV. A measured Tafel slope b, in V per decade, gives alpha = ${num(decade / n)}/b for the direction as written: ${num(decade / (0.12 * n))} for 120 mV`);
+        return `, ${num(n)} electrons in one step: ${slope(alpha)} as written, ${slope(1 - alpha)} back`;
+      };
+      const kinetics = (rx, k) => (rx.srh ? ' (SRH)' : isObj(rx.saturating) ? ` (${saturatingText(rx.saturating)})` : rx.lambda !== undefined ? ` (Marcus–Hush–Chidsey, λ ${num(rx.lambda / FARADAY)} eV)` : rx.k0 !== undefined ? ` (Butler–Volmer, k0 ${num(rx.k0)} mol/(m²·s), α ${rx.alpha ?? 0.5}${steep(rx, fc.reactions?.[k])})` : '');
+      const rx = (given.reactions ?? []).map((x, k) => (x.equation ?? '?') + kinetics(x, k));
       const gates = Object.keys(given.gates ?? {});
       lines.push(`  ${label}: ${law}${align}${diffuse}${lawsOf.length ? `; crossing by a law: ${lawsOf.join(', ')}` : ''}${blocked.length ? `; blocked: ${blocked.join(', ')}` : ''}${rx.length ? `; reactions: ${rx.join('; ')}` : ''}${gates.length ? `; gates: ${gates.join(', ')}` : ''}`);
     });

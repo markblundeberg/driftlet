@@ -117,17 +117,15 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
   few tens, so one solve a move is fine on the page's thread; a sweep a move (an I–V curve of ~100
   points redrawn as the light changes) takes 300–500 ms there, and the slider lags. Move it to a Web
   Worker: `live(def, { worker: true, onresult })`, or for a sweep `dev = await compileInWorker(def)`
-  (`driftlet/worker`, from the CDN `…/dist/worker.js`; the solar template ends with one), the same device with every method a promise
-  and results that take every helper. Write the sweep once with `await` (`s = await dev.solve({
-  from: s, V })` in a loop): it runs on compile()'s device too, so Node can test it. A point that is
-  new hardware is `await dev.edit(patch)` in the same Worker (a new Worker takes ~0.2 s), freed
-  after with `.release()`; a new `c0` needs a compile. A slider moved while a sweep solves asks for
+  (`driftlet/worker`, from the CDN `…/dist/worker.js`; the solar template ends with one), the same device with every method a promise.
+  Write the sweep with `await` (`s = await dev.solve({ from: s, V })` in a loop): it runs on
+  compile()'s device too, so Node can test it. New hardware is `await dev.edit(patch)` in the same
+  Worker, freed after with `.release()`; a new `c0` needs a compile. A slider moved while a sweep solves asks for
   one more, at its latest value: `if (busy) return void (again = true); busy = true; try { do {
   again = false; await redraw(); } while (again); } finally { busy = false; }`, redraw putting its
   own errors on the page (a whole page:
-  https://marklundeberg.com/driftlet/demos/solar-starter.html). driftlet/worker loads from the CDN
-  and runs in a sandboxed frame and a chat's canvas (Chrome, Firefox, WebKitGTK); where a page's
-  policy refuses it, fall back: `try { dev = await compileInWorker(def) } catch { dev = compile(def) }`. `check(r)` on a worker's
+  https://marklundeberg.com/driftlet/demos/solar-starter.html). It runs in a sandboxed frame and a chat's
+  canvas; where a page's policy refuses it, fall back: `try { dev = await compileInWorker(def) } catch { dev = compile(def) }`. `check(r)` on a worker's
   result compiles and solves on the page's thread: run it once, not every move. Animate a transient
   a frame at a time, one `advance({ …, budgetMs: 10, promise: false })` per `requestAnimationFrame`
   (Transients).
@@ -156,8 +154,8 @@ Errors say what to give. Beyond those:
   (warning `cold.sealed`). `from: undefined` is an error, so a loop never restarts cold by accident.
 - **A cold start far from where it settles.** A metal held 0.8 V off its rest, say, can refuse in
   solver words ("Newton stalled …"). Start near it (the stirred-solution template's contact sits at
-  0.5 V, beside its 0.513 V rest), solve, and move on from that state. Where a jump in a drive is
-  refused, the message names the remedy: ramp it over a short time (`ramp({ from, to, duration })`).
+  0.5 V, beside its 0.513 V rest), solve, and move on from there. A jump in a drive that's
+  refused: ramp it over a short time (`ramp({ from, to, duration })`).
 - **A current past what the device can pass** (a limiting current, a full surface) refuses, in
   words about the solver's ramp or a singular system rather than "past the limiting current". Keep
   a current slider below the limit, or compute and state the limit (F·D·c/L for one reactant).
@@ -188,11 +186,9 @@ Errors say what to give. Beyond those:
   `dev.edit({ T: 350, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si })`.
 - **A steady solve of a closed cell where every ion can cross** is complete mixing. To watch a
   junction or a salt bridge form, `advance()` from the unmixed `c0` (cold), a species one solution
-  holds none of given a trace (1e-6 mol/m³ beside 0.1 M runs; 1e-2 runs about twice as fast, the
-  voltage a few hundredths of a mV off). Row 0 is the step as one cell holds it (the junction's voltage
-  at equal concentrations; else it reaches it in about hmin²/D, the mesh's time). If the first
-  steps stall beside a 1 M step one cell wide, spread the step over a few cells (a `c0` table) or give
-  it coarser cells (`hmin` 10 µm): the voltage moves by under 0.01 mV.
+  holds none of given a trace (1e-6 mol/m³). The junction's voltage is there once the step has
+  spread over a few cells, about hmin²/D. If the first steps stall beside a 1 M step one cell wide,
+  spread it over a few cells (a `c0` table) or give it coarser ones (`hmin` 10 µm).
 
 ## What it won't do
 
@@ -209,7 +205,8 @@ the field, a tunnelling estimate) is a model on top of it: label it as one.
   (~0.1 µm for electrons in GaAs), drift–diffusion overstates the current.
 - **One uniform temperature**, and no optics beyond Beer–Lambert absorption.
 - **Heavy doping**: dopants are fully ionised fixed charge, with no band-gap narrowing (give a
-  heavily doped layer's band data yourself; Fermi–Dirac statistics are there).
+  heavily doped layer's band data yourself). Past N_c or N_v (warning `statistics.degenerate`; 1e18 cm⁻³
+  in n-GaAs) set `lib.materials.GaAs.statistics = [{ type: 'fermi-dirac', species: ['e-', 'h+'] }]`.
 - **Ideal solutions have no ceiling**: no solubility, salt film or passivation, and ideal activities
   unless a material says otherwise (`debye-huckel`, `lattice`). Past 10 mol/L of solutes a result
   warns (`statistics.concentrated`); a slider that drives a surface there needs a smaller range.
@@ -242,7 +239,7 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   material carries the T its data are for, and a device at another T is refused, naming the call
   that makes the material at yours. Silicon's N_c, N_v and gap are Green's (1990): n_i =
   1.07×10¹⁰ cm⁻³ at 300 K. In a material, `species['e-'].cRef` and `['h+'].cRef` are N_c and N_v
-  (mol/m³), and h⁺'s `mu0` is the gap (e⁻'s is 0, so −Fφ is E_c); the mobilities are lightly doped
+  (mol/m³; `aqueous`'s cRef, 1000, sits in its `species` list), and h⁺'s `mu0` is the gap (e⁻'s is 0, so −Fφ is E_c); the mobilities are lightly doped
   ones. A piece is plain data, to add a species to (`lib.species.push(…)`). An insulator is a
   material with no species, `materials: { SiO2: { epsr: 3.9, species: {} } }`; a conductor is
   `{ conductor: { species: 'e-', conductivity } }` (what `metal()` writes). Only μ° differences
@@ -271,7 +268,9 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   An electrode is a metal region with `reactions` at its face, behind a contact holding the metal's
   electrons, `ohmic({ carriers: ['e-'], V })`.
 - **Contacts.** `ohmic({ carriers, V | I | R, phi })` holds each carrier (default e⁻ and h⁺) in
-  equilibrium with a metal. `bath(c, { reference, V | I | R, offset, sealed, material })` holds a
+  equilibrium with a metal, so a minority carrier that reaches it recombines there: in an LED or a
+  thin diode that's nearly the whole current (`check(r).text` says how much). Let each contact pass one carrier,
+  `ohmic({ carriers: ['e-'], V: 0, phi: 'uncharged' })` on the n side and `['h+']` on the p. `bath(c, { reference, V | I | R, offset, sealed, material })` holds a
   composition, read through a named `reference`: a species of the bath (`'Cl-'`: that ion's own
   level, which cancels between two alike), a kit electrode (`AgAgCl`, `SHE`: that wire dipped in
   the bath at the device's T), or `'phi'` (an ideal salt bridge, the membrane-potential convention, exact only between
@@ -302,8 +301,11 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   pair. A flux of 0 is dark. Kit's `solarPhotonFlux(Eg)` gives AM1.5G flux above Eg in eV.
 - **Electrode kinetics.** A face reaction's `k0` (mol/(m²·s)) is its rate with every participant
   at cRef: i₀ = nF·k0 there, and k0 = k°·cRef for a textbook k° in m/s (1 cm/s at 1 M is `k0: 10`).
-  Butler–Volmer by default (`alpha` 0.5); `lambda: units.eV(0.5)` makes it Marcus–Hush–Chidsey. A
-  pump's or a transporter's saturating kinetics are `saturating: { vmax, K }` in place of `k0`
+  Butler–Volmer by default (`alpha` 0.5); `lambda: units.eV(0.5)` makes it Marcus–Hush–Chidsey.
+  **The equation's n electrons all pass in one step**, so the current climbs a decade every
+  59/(alpha·n) mV in the direction written: 30 mV for four at 0.5. Water splitting, O₂ reduction and
+  metal plating go one electron at a time: from a measured Tafel slope b (V/decade), write
+  `alpha: 0.0592/(n*b)`, 0.123 for O₂ at 120 mV. A pump's or a transporter's saturating kinetics are `saturating: { vmax, K }` in place of `k0`
   (below `vmax`, and stopping where the free energy it spends runs out: docs/device.md).
 - **Grids** grade geometrically from `hmin` at each region's ends up to `hmax`, neighbours differing
   by at most `ratio` (1.2): put `hmin` below the shortest length that matters (a Debye length, a
