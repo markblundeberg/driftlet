@@ -71,6 +71,19 @@ test('a background written as a table along the device, its film made longer: th
   for (const f of [1.1, 0.95]) { const next = dev.edit({ 'regions/film/length': f * 1e-6 }), c = ok(next.carry(ok(dev.solve({ from: ok(dev.solve()), I: { right: 0 } })))), cold = ok(next.solve({ from: ok(next.solve()), I: { right: 0 } })); for (const [k, v] of Object.entries(totals(cold))) if (/V\+/.test(k)) same(totals(c)[k], v, 1e-9, k); near(c.terminals.right.V, cold.terminals.right.V, 0.02, `×${f}: V`); near(Math.max(...c.phi) - Math.min(...c.phi), Math.max(...cold.phi) - Math.min(...cold.phi), 0.02, `×${f}: φ's span`); }
 });
 
+test('a film shortened by nearly half while one wall is stripped of its ions, at its voltage and open: what the layer can\'t give its neighbours do, and it comes back whole', () => {
+  const dev = compile({ T: 300, species: [{ name: 'M+', z: 1 }], materials: { w: { epsr: 30, species: { 'M+': ion(1e-9) } } }, regions: [{ name: 'a', material: 'w', length: 1e-7, fixedCharge: -50 * FARADAY, c0: { 'M+': 50 } }], contacts: { left: plate(0), right: plate(2) }, grid: { hmin: 2e-10, hmax: 3e-9 } });
+  const held = ok(dev.solve()), free = ok(dev.solve({ from: held, I: { right: 0 } })), M = (r) => totals(r)["M+ in region 'a'"];
+  assert.ok(Math.min(...held.c['M+']) < 1e-9, 'stripped');
+  for (const f of [0.6, 0.9, 1.3]) for (const s of [held, free]) { const next = dev.edit({ 'regions/a/length': f * 1e-7 }), c = ok(next.carry(s), `×${f}`); same(M(c), f * M(s), 1e-12, `×${f}: M⁺`); near(c.terminals.right.V, 2, 0.35, `×${f}: V`); same(M(ok(dev.carry(c))), M(s), 1e-12, `×${f} and back`); same(ok(next.solve({ from: c, V: { right: 2 } })).terminals.right.charge, ok(next.solve()).terminals.right.charge, 1e-6, `×${f}: the wall's charge`); }
+});
+
+test('a film of salt one contact feeds the cation of, its length edited at its voltage and open: one profile either way, and the voltage it had', () => {
+  const dev = compile({ T: 300, species: [{ name: 'M+', z: 1 }, { name: 'X-', z: -1 }], materials: { w: { epsr: 78, species: { 'M+': ion(1e-9), 'X-': ion(1e-9) } } }, regions: [{ name: 'a', material: 'w', length: 1e-7, c0: { 'M+': 10, 'X-': 10 } }], contacts: { left: { terminal: 'M+', species: { 'M+': 'equilibrium' }, phi: 'uncharged', V: 0 }, right: plate(0.2) }, grid: { hmin: 2e-10, hmax: 3e-9 } });
+  const held = ok(dev.solve()), open = ok(dev.solve({ from: held, I: { right: 0 } }));
+  for (const f of [1.2, 0.8]) { const next = dev.edit({ 'regions/a/length': f * 1e-7 }), [a, b] = [held, open].map((s) => ok(next.carry(s))); a.c['X-'].forEach((v, k) => same(v, b.c['X-'][k], 3e-4, `×${f}, node ${k}`)); near(b.terminals.right.V, 0.2, 2e-4, `×${f}: V`); }
+});
+
 // Ions sealed across two regions, which share them as the bias has it
 const pair = ({ names, a, b, qa = 0, qb = 0, mu = 0, L }) => compile({ T: 300, species: names.map(([name, z]) => ({ name, z })), materials: Object.fromEntries([['a', 0], ['b', mu]].map(([m, v]) => [m, { epsr: 78, species: Object.fromEntries(names.map(([n, z]) => [n, ion(1e-9, z > 0 ? v : 0)])) }])),
   regions: [{ name: 'A', material: 'a', length: L, c0: a, fixedCharge: qa * FARADAY }, { name: 'B', material: 'b', length: L, c0: b, fixedCharge: qb * FARADAY }], interfaces: { 'A|B': { dipole: 0, species: Object.fromEntries(names.map(([n]) => [n, 'equilibrium'])) } }, contacts: { left: plate(0), right: plate(0) }, grid: { hmin: 2e-10, hmax: L / 30 } });
