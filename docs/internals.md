@@ -1352,6 +1352,34 @@ A device with a term this has no defect for declines whole and names it: a varyi
 statistics model, Maxwell–Stefan, a flow, eddy mixing, a host, a port, a curved μ° grade, or a graded D, ε
 or c_ref.
 
+#### Screening charge in a wall box
+
+`conditions.js` reads the wall directly. A run of nodes with net charge above 1% of gross
+charge still counts as a layer. At a pinned or capacitive contact or a capacitive or conductor
+face, the wall box can hold the entire screening charge even below that threshold. With
+$`D_{1/2}`$ the first segment's displacement directed into the region and $`q`$ the signed
+box charge (both integrated over the cross-section), Gauss gives the wall displacement
+$`Q = D_{1/2} - q`$. The warning's `boxFraction` is $`-q/Q`$. Above 1% and with net charge
+above $`10^{-9}`$ of gross, a weak wall counts separately so it cannot join adjacent runs.
+A cell wider than the local Debye length with this fraction within 1% of unity is `boxed`,
+enough to fail the transient grid item even though checking the curve takes another run.
+
+A second test applies at rest in a planar, uniform ideal electrolyte with mobile ions and
+a blocking wall. It skips fixed charge, flow, mixing, ports, sources and reactive walls.
+The pressure balance gives the wall charge supported by the computed ion profile,
+
+```math
+Q_\Pi^2 = D_b^2 + 2\varepsilon RT\sum_i (c_{i,w} - c_{i,b}).
+```
+
+Here $`b`$ is an interior node halfway along the node list. Reconstruct $`D_b`$ from the
+adjacent segment and its half-cell of charge. Omitting the field would mistake overlapping
+layers for an error. To keep small differences, write $`c_{i,w}=c_{i,b}\exp(z_i t)`$
+and sum the linear term $`t\sum_i z_i c_{i,b}`$ separately. A `pressureRatio` of
+$`|Q|/Q_\Pi > 1.01`$ also warns. The warning's `error` remains the empirical cell law.
+The pressure test can see the effect of grading beyond the first cell. It estimates no
+terminal error and makes no equilibrium assumption during charging.
+
 ### Linear stability
 
 Call `stability(model, state, { modes, shifts, dimension })` from `src/stability.js` after
@@ -1639,7 +1667,8 @@ Every verb's result carries `warnings`, an array ([] where there are none, ok or
 real solution has and an ideal one doesn't; and `grid.debye`, a layer the grid doesn't resolve: every non-neutral
 run of nodes, a contact's plate, a face's side, a junction or a depletion edge, read at its wall
 or its worst node, its cell over its local Debye length, warned of where its kind's measured error
-law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at a junction, passes 1%;
+law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at a junction, passes 1% or
+[the pressure test](#screening-charge-in-a-wall-box) finds excess charge.
 `solution().gridLayers` lists them all; and `grid.drift`, a species whose flux varies through cells
 of drift Pe > 1 in kT, Scharfetter–Gummel's flux error λ(Pe)·s·h carried to the concentration it moves
 in the cell's residence time c·(cell volume)/N₁ (N₁ its one-way flux, with a region's eddy mixing beside),
