@@ -946,7 +946,7 @@ function writtenLaw(model, means, w) {
     addTerm(two, x * st.measure, c0At(reg, st.species, grid.x[st.box]), 0);
   }
   for (const [at, x] of parts) { const of = madeOf(model).get(at); made += x * ((of?.whole ?? NaN) + (of?.beside ?? 0)); beside += x * (of?.beside ?? 0); }
-  return { w, key: [...name].sort().join(' '), moves, charged, cold: known ? two[0] + two[1] : NaN, made: known ? made : NaN, beside };
+  return { w, key: [...name].sort().join('\n'), parts, moves, charged, cold: known ? two[0] + two[1] : NaN, made: known ? made : NaN, beside };
 }
 // a state's total of a combination over its stretches and terminals, and its terms' sizes summed
 function totalsOf({ old, state, drive }) {
@@ -956,10 +956,12 @@ function totalsOf({ old, state, drive }) {
 // How each total stands to what c0 makes (state.recipe, by name): how much more it is, over the shape's section, or null: a history. Asked once, of a state that has
 // none, whether it is c0's still: to a part in a hundred of what c0 makes, or of its sample on these nodes, a cold start's own. Kept from then on, through carries, solves and
 // frames, as long as the total is what it says; and asked again of none, since on other nodes or in another section the same amounts look like neither.
+// One that isn't a total for a while (an ion whose D is 0, a contact opened) keeps its answer, which then holds or doesn't. One that is new is asked where all it counts was c0's, sealed (two
+// regions joined), and is a history where any of it came from outside.
 function recipeOf({ old, state, drive, from }) {
-  const sums = totalsOf({ old, state, drive }), out = {}, s = girth(old);
-  for (const { w, key, moves, cold, made } of keptOf(old).conserved.map((v) => writtenLaw(old, from, v))) if (moves) {
-    const { sum, gross } = sums(w), o = state.recipe?.[key];
+  const sums = totalsOf({ old, state, drive }), had = state.recipe, out = { ...had }, s = girth(old), ours = new Set(Object.entries(had ?? {}).filter(([, o]) => o !== null).flatMap(([key]) => key.split('\n').map((x) => x.slice(x.indexOf('·') + 1))));
+  for (const { w, key, parts, moves, cold, made } of keptOf(old).conserved.map((v) => writtenLaw(old, from, v))) if (moves) {
+    const { sum, gross } = sums(w), o = had?.[key] ?? (had && (key in had || [...parts.keys()].some((x) => !ours.has(x))) ? null : undefined);
     if (o === undefined) out[key] = Number.isFinite(made) && Math.min(Math.abs(sum - made), Math.abs(sum - cold)) <= 1e-2 * gross ? (sum - made) / s : null;
     else out[key] = o !== null && Math.abs(sum - (made + o * s)) <= 1e-6 * gross ? o : null;
   }

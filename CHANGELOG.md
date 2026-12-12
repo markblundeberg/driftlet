@@ -49,6 +49,7 @@ held at a current, should update.
   a background edited beside sealed ions: its `c0` has to balance the new charge.
 
 - A length slider that changes the number of grid cells costs 1.2 to 2 times what it did.
+
 - **A galvanic cell solves at open circuit from a cold start.** `Zn | ZnSO₄ ⋮ CuSO₄ | Cu`, sulfate alone crossing, refused
   `solve({ I: { right: 0 } })` at almost any concentration ("Newton stalled …"), and refused a cold `advance` too. The far side of the separator had nothing to start its φ from
   but the ion that crosses, which wasn't read. It is now: 1.1015 V, and Nernst's voltage to 1 µV for zinc, copper and silver in

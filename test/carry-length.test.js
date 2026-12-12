@@ -287,3 +287,15 @@ test('a mixed pulse on 13 cells, which see less of it than there is: a pore\'s m
   for (let k = 0; k < 40; k++) { d = d.edit(edits[k % 4]); const c = ok(d.carry(s), `edit ${k}`); s = ok(k % 3 ? d.solve({ from: c }) : d.advance({ from: c, by: 1e-5, ...fast }), `edit ${k}`); }
   for (const sp of ['K+', 'Cl-']) s.c[sp].forEach((v, k) => same(v, was, 1e-9, `${sp} at node ${k}`));
 });
+
+test('the same pulse: its ions stopped and let go again remember their dose; and a film that a bath has filled, sealed again, is the bath\'s, at 2.82828 mM as at 2.82829', () => {
+  const L = 1e-6, pulse = { x: [0, 0.32 * L, 0.5 * L, 0.68 * L, L], values: [1, 1, 11, 1, 1] }, neck = (f) => ({ area: { x: [0, 0.4, 0.5, 0.6, 1].map((x) => x * L), values: [1, 1, f, 1, 1].map((v) => v * 1e-12) } });
+  const dev = compile({ T: 300, species: [{ name: 'K+', z: 1 }, { name: 'Cl-', z: -1 }], materials: { w: { epsr: 78, species: { 'K+': ion(1e-9), 'Cl-': ion(1e-9) } } }, regions: [{ name: 'a', material: 'w', length: L, c0: { 'K+': pulse, 'Cl-': pulse } }], contacts: { left: plate(0), right: plate(0) }, geometry: neck(1), grid: { hmin: L / 13, hmax: L / 13, ratio: 1, minCells: 13 } });
+  const s0 = ok(dev.solve()), was = node(s0, 'K+'), D = (v) => ({ 'materials/w/species/K+/D': v, 'materials/w/species/Cl-/D': v });
+  const go = (edits, d = dev, s = s0) => { for (const e of edits) { d = d.edit(e); s = ok(d.carry(s)); } return { d, s }; };
+  const thawed = go([{ geometry: neck(0.25) }, D(0), D(1e-9), { geometry: neck(1) }]).s; for (const v of thawed.c['K+']) same(v, was, 1e-9, 'stopped and let go');
+  for (const c of [2.82828, 2.82829]) {
+    const open = go([{ 'contacts/right': bath({ 'K+': c, 'Cl-': c }, { reference: 'phi', V: 0 }) }]), full = ok(open.d.solve({ from: open.s })), shut = go([{ 'contacts/right': plate(0) }, { geometry: neck(0.25) }], open.d, full).s;
+    for (const v of shut.c['K+']) same(v, c, 1e-6, `${c} mM, sealed and narrowed`);
+  }
+});
