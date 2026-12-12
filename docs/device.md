@@ -1457,9 +1457,12 @@ twice as fine, and says how far off each reading is on this one
   depletion layer): the error then follows the grading, not `hmin`.
 - **A homogeneous reaction feeding an electrode** (a CE mechanism) works within its reaction
   layer, $`\sqrt{D/k}`$: give it cells a fraction of that.
-- **In a transient, a diffusion layer grows from the electrode as $`\sqrt{Dt}`$**, through cells
-  up to `hmax` wide, and nothing warns while they're coarse: give `hmax` a small fraction of
-  $`\sqrt{Dt}`$ at the earliest time that matters.
+- **In a transient, a diffusion layer grows from the electrode as $`\sqrt{Dt}`$**, so give `hmin` a
+  small fraction of $`\sqrt{Dt}`$ at the earliest time that matters (half of it reads the current about
+  1% low), and `hmax` one at the times the layer has reached the middle. While the front is still
+  inside the first cell at a contact or a reacting face, the current there can read far too small, and
+  the result says so, code `grid.front`. It judges the moment a call ends at, so a trace's first rows
+  (`record`) may have been taken before the front was resolved with nothing said.
 - **An analytic diffuse layer wants the opposite**: an edge cell *wider* than what the layer
   excludes ([above](#interfaces)).
 

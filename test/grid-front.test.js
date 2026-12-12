@@ -1,0 +1,80 @@
+// A front still inside a surface's first cell, where the grid can't show how steep it is (conditions.js trapped):
+// said while the flux is off, against Cottrell's and Sand's laws, and not said once it isn't.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile } from '../src/index.js';
+import { check, ohmic } from '../src/kit.js';
+import { FARADAY as F, GAS_CONSTANT as R } from '../src/constants.js';
+import { feSpecies, metal } from './electrode-fixtures.js';
+
+const T = 298.15, D = 1e-9, L = 1e-3;
+const mu = (c) => ({ type: 'equilibrium', mu: R * T * Math.log(c) });
+// a neutral solute, 1 mol/m³, held at c at one end (sealed at the other)
+function film(c, { side = 'left', grid, geometry, species = ['X'], other, bulkReactions } = {}) {
+  const at = Object.fromEntries(species.map((s, k) => [s, mu(k ? 1.5 : c)]));
+  return compile({ T, species: species.map((name) => ({ name, z: 0, cRef: 1 })), geometry, grid, bulkReactions,
+    materials: { w: { epsr: 0, species: Object.fromEntries(species.map((s) => [s, { D, mu0: 0 }])) } },
+    regions: [{ name: 'w', material: 'w', length: L, c0: Object.fromEntries(species.map((s, k) => [s, k ? 1e-6 : 1])) }],
+    contacts: { [side]: { species: at }, ...(other && { [side === 'left' ? 'right' : 'left']: { species: at } }) } });
+}
+const fronts = (r) => { assert.ok(r.ok, r.reason); return r.warnings.filter((w) => w.code === 'grid.front'); };
+
+test('after a concentration step it speaks while the current is off against Cottrell, and stops as the error does', () => {
+  for (const [side, sign] of [['left', 1], ['right', 1]]) for (const grid of [undefined, { hmin: 2e-7, hmax: 2e-5, ratio: 1.2 }]) {
+    const dev = film(1e-6, { side, grid });
+    let r, spoke = 0, silent = 0;
+    for (const to of [1e-6, 1e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 1]) {
+      r = dev.advance({ ...(r && { from: r }), to });
+      const [w, ...rest] = fronts(r), low = 1 - (Math.abs(r.terminals[side].supply.X) * sign) / Math.sqrt(D / (Math.PI * to));
+      assert.equal(rest.length, 0);
+      assert.equal(w !== undefined, low > 0.06, `${side}, ${to} s: ${(100 * low).toFixed(1)}% low, ${w?.message ?? 'nothing said'}`);
+      if (w) { spoke++; assert.equal(w.side, side); assert.equal(w.species, 'X'); assert.match(w.message, /X's front is still inside the first cell at .*region 'w'.*hmin/); } else silent++;
+      const grid_ = check(r).items.find((q) => q.name === 'grid');
+      assert.equal(grid_.ok, w ? false : null, grid_.summary);
+    }
+    assert.ok(spoke >= 2 && silent >= 3, `${spoke} ${silent}`);
+  }
+});
+
+test('an electrode after a voltage step, and after a step of its current, beside cells ten times shorter: each said while it is off', () => {
+  const c = 1, sp = { D, mu0: 0 }, face = { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e2, alpha: 0.5 }] };
+  const metalContact = ohmic({ carriers: ['e-'], V: 0 });
+  const [coarse, fine] = [1, 0.1].map((f) => compile({ T, species: feSpecies(),
+    materials: { water: { epsr: 0, species: { 'Fe3+': sp, 'Fe2+': sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 1e-4, c0: { 'Fe3+': c, 'Fe2+': c, 'Na+': 1000, 'Cl-': 1005 } }, { name: 'Pt2', material: 'Pt', length: 1e-6 }],
+    interfaces: { 'Pt|water': face, 'water|Pt2': face }, contacts: { left: metalContact, right: metalContact }, grid: { hmin: f * 5e-7, hmax: 2e-6, ratio: 1.1 } }));
+  const rest = [coarse.solve(), fine.solve()];
+  for (const t of [1e-5, 1e-4, 1e-2]) {
+    const step = [coarse, fine].map((d, k) => d.advance({ from: rest[k], by: t, V: { left: 0.6 } })), [i, ref] = step.map((r) => r.terminals.left.current), low = 1 - i / ref;
+    assert.equal(fronts(step[1]).length, 0);
+    assert.equal(fronts(step[0]).length, low > 0.06 ? 2 : 0, `${t} s: the current ${(100 * low).toFixed(1)}% low`);
+    // (the voltage a current held from here takes, through the concentrations at the electrodes)
+    const I = 0.3 * F * c * Math.sqrt(D / t), held = [coarse, fine].map((d, k) => d.advance({ from: rest[k], by: t, I: { left: I } })), short = 1 - held[0].terminals.left.V / held[1].terminals.left.V;
+    assert.equal(fronts(held[0]).length, short > 0.1 ? 2 : 0, `${t} s at a held current: the voltage ${(100 * short).toFixed(1)}% low`);
+    assert.equal(fronts(held[1]).length, 0);
+  }
+});
+
+test('not said: at a steady state, at a flux\'s turning point, for a step of 3%, or for a trace beside a main flux', () => {
+  assert.deepEqual(fronts(film(1e-6, { other: true }).solve({})), []);
+  assert.deepEqual(fronts(film(0.97).advance({ to: 1e-5 })), [], 'a step of 3%');
+  assert.equal(fronts(film(0.5).advance({ to: 1e-5 })).length, 1, 'and one of half');
+  // two species stepping together: one warning a surface
+  assert.equal(fronts(film(1e-6, { species: ['X', 'Y'] }).advance({ to: 1e-5 })).length, 1);
+  // X diffusing steadily through the film, and a trace of Y, a thousandth of its flux, stepping at its inlet
+  const both = (y) => compile({ T, species: [{ name: 'X', z: 0, cRef: 1 }, { name: 'Y', z: 0, cRef: 1 }], materials: { w: { epsr: 0, species: { X: { D, mu0: 0 }, Y: { D, mu0: 0 } } } },
+    regions: [{ name: 'w', material: 'w', length: L, c0: { X: { x: [0, L], values: [1, 1e-6] }, Y: 1e-12 } }],
+    contacts: { left: { species: { X: mu(1), Y: mu(y) } }, right: { species: { X: mu(1e-6), Y: mu(1e-12) } } } });
+  assert.deepEqual(fronts(both(1e-5).advance({ to: 1e-5 })), []);
+  assert.equal(fronts(both(1e-1).advance({ to: 1e-5 })).length, 1, 'and as a main flux it is said');
+  // X made evenly between two held ends, on two cells: the fluxes either side of the middle node run apart, a
+  // turning point and not a front (exact on any grid)
+  const lit = (right) => compile({ T, species: [{ name: 'X', z: 0, cRef: 1 }], materials: { w: { epsr: 0, species: { X: { D, mu0: 0 } } } }, regions: [{ name: 'w', material: 'w', length: L, c0: { X: 1 } }],
+    contacts: { left: { species: { X: mu(1) } }, ...(right && { right: { species: { X: mu(1) } } }) }, grid: { hmin: L / 2, hmax: L / 2, minCells: 2 }, light: { lamp: { material: 'w', makes: 'X', rate: 1e-2 } } });
+  const turning = lit(true).advance({ to: 1e3 });
+  assert.equal(turning.x.length, 3);
+  assert.deepEqual(fronts(turning), []);
+  // and with its right end sealed, two thirds of the left's flux is made in the next box: at rest that is the steady
+  // estimate's to judge (grid.error)
+  assert.deepEqual(fronts(lit(false).solve()), []);
+});

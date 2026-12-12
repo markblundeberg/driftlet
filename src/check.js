@@ -182,8 +182,9 @@ export function check(r, opts) {
     if (refine && order && model.spec.species.length > 1) items.push(orderCheck(owner, r, sol, book));
   } else {
     items.push(conservation(owner, r));
-    const wall = refine && sol.warnings.find((w) => w.code === 'grid.debye' && w.boxed);
+    const wall = refine && sol.warnings.find((w) => w.code === 'grid.debye' && w.boxed), front = refine && sol.warnings.find((w) => w.code === 'grid.front');
     if (wall) items.push({ name: 'grid', ok: false, summary: `${wall.where}: the wall half-cell alone screens the wall charge to within 1% in a cell ${sig(wall.resolution, 3)} Debye lengths wide. Rerun with hmin well below ${sig(wall.debye, 3)} m to resolve the layer` });
+    else if (front) items.push({ name: 'grid', ok: false, summary: `${front.where}: ${front.species}'s front is still inside the first cell, ${sig(front.cell, 3)} m long, so the flux there isn't resolved at this moment. Rerun with a finer hmin, or judge it once the front is a few cells deep` });
     else if (refine) items.push({ name: 'grid', ok: null, summary: 'not checked in a transient: its answer depends on its whole run, so run it again on a grid twice as fine (dev.regrid, hmin and hmax halved) with a tighter rtol, and compare' });
   }
   return out();

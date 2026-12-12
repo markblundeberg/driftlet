@@ -1692,7 +1692,8 @@ law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at 
 of drift Pe > 1 in kT, Scharfetter–Gummel's flux error λ(Pe)·s·h carried to the concentration it moves
 in the cell's residence time c·(cell volume)/N₁ (N₁ its one-way flux, with a region's eddy mixing beside),
 or in a stepped state's time since 0 if shorter, summed over the region past 1% of the species' amount
-there), a cold start that set a terminal's charge, conserved under
+there; and `grid.front`, in a transient, a contact or a reacting face whose first cell passes on less than half of
+the flux that crosses it, the front still inside: conditions.js `trapped`), a cold start that set a terminal's charge, conserved under
 a held current, to 0 (`cold.sealed`; a sealed stretch's amount is the c0 it gave, no news), a converged state with no error bound
 (`solve.unbounded`), a steady state frozen rather than at rest, a reaction 10 RT or more from
 equilibrium whose stretch nothing supplies freely and whose rates don't cancel, passing on the rows'

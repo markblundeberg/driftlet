@@ -58,7 +58,8 @@
 // current 0 by charge conservation, its V a gauge), which holds V = 0. Warnings carry a code to filter on: 'grid.error' (a cold solve's
 // current, voltage, supply or reaction off by over 1% on its grid, by how much and which way: grid-voice.js), 'grid.debye' (a layer the grid
 // doesn't resolve past its kind's measured 1% error), 'grid.drift' (a varying flux drifting through cells
-// longer than kT/(qE): conditions.js), 'cold.sealed', 'statistics.debye-huckel',
+// longer than kT/(qE): conditions.js), 'grid.front' (in a transient, a front still inside a contact's or a reacting face's
+// first cell, its flux unresolved: conditions.js), 'cold.sealed', 'statistics.debye-huckel',
 // 'statistics.degenerate', 'statistics.concentrated' (an ideal solution's solutes past 10 mol/L at a node:
 // conditions.js), 'solve.unbounded', 'solve.frozen' (a reaction far from equilibrium that nothing balances, at a
 // rate below the solve's resolution: steady.js frozenReactions), 'advance.change-floor', 'advance.runaway' (a held current

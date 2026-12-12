@@ -13,6 +13,8 @@
 // floor the row has had since its residual was set absolutely, and the restart holds the row to that.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { compile } from '../src/index.js';
+import { ohmic } from '../src/kit.js';
 import { internalsOf } from '../src/api.js';
 import { electrode } from './bistable-fixtures.js';
 
@@ -78,4 +80,34 @@ test('advance: a stepped state with its plane moved 1e-10 RT off is still refuse
   const r = dev.advance({ from: state, to: s.time + 1 / 60, V: { left: -1.6 }, R: { left: 0.1 }, rtol: 1e-4, budgetMs: 0 });
   assert.equal(r.ok, false);
   assert.match(r.reason, /the starting state is algebraically inconsistent at φ/);
+});
+
+// At a jump a closed cluster's charge is fixed by the amounts it keeps, so one of its Gauss rows follows from the
+// others and leaves the equations (step-start.js). What is left on it is their rounding, 1e-19 mol/m² for 1 M of salt
+// in 1 µm boxes, where the plane's own floor at its zero of charge is 3e-20: a constant current put through this cell
+// ran to its end and was then refused as "algebraically inconsistent at φ at the plane of face 'Pt|water'", at every
+// current, on cells of 1 µm and not of 0.5
+test('advance: a constant current through an electrode cell from its zero of charge, its salt\'s rounding over the plane\'s floor', () => {
+  const ion = { D: 1e-9, mu0: 0 }, face = { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e2, alpha: 0.5 }] };
+  const cell = (h, salt) => compile({ T: 298.15, species: [['Fe3+', 3], ['Fe2+', 2], ['Na+', 1], ['Cl-', -1], ['e-', -1]].map(([name, z]) => ({ name, z, ...(name !== 'e-' && { cRef: 1000 }) })),
+    materials: { water: { epsr: 0, species: { 'Fe3+': ion, 'Fe2+': ion, 'Na+': ion, 'Cl-': ion } }, Pt: { conductor: { species: 'e-', conductivity: 9.5e6 } } },
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 1e-4, c0: { 'Fe3+': 1, 'Fe2+': 1, 'Na+': salt, 'Cl-': salt + 5 } }, { name: 'Pt2', material: 'Pt', length: 1e-6 }],
+    interfaces: { 'Pt|water': face, 'water|Pt2': face }, contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0 }) },
+    grid: { hmin: h, hmax: Math.max(h, 2e-6), ratio: 1.1 } });
+  const V = [];
+  for (const [h, salt] of [[1e-7, 1000], [1e-6, 1000], [3e-6, 1000], [3e-6, 5000]]) {
+    const dev = cell(h, salt), rest = dev.solve(), r = dev.advance({ from: rest, by: 1e-2, I: { left: 19 } });
+    assert.ok(r.ok, `cells of ${h} m, ${salt} mol/m³: ${r.reason}`);
+    if (salt === 1000) V.push(r.terminals.left.V);
+    // and from there in frames, the current reversed now and then, then left open
+    let s = r;
+    for (let k = 0; k < 12; k++) {
+      s = dev.advance({ from: s, by: 1e-4 * (k + 1), I: { left: k % 4 === 3 ? -19 : 19 } });
+      assert.ok(s.ok, `frame ${k}: ${s.reason}`);
+    }
+    const open = dev.advance({ from: s, by: 1e-2, I: { left: 0 } });
+    assert.ok(open.ok, open.reason);
+  }
+  // (the same voltage as on cells ten times shorter, to what their grids differ by)
+  assert.ok(Math.abs(V[1] / V[0] - 1) < 0.02, V.join(' '));
 });

@@ -191,7 +191,11 @@ export function chargelessTerminal(model, t) {
 // (step-equation.js gaussIncrements, the stable form's), the sample's residual carried, not repaired: read
 // absolutely, the repair moved the mode ε alone holds by ε_mach·Δx·ℓ/λ_D² RT at any jump (advance's head).
 // A carry's sample, mapped onto a new grid, isn't consistent there, and its projection stays absolute.
-export function projectStart(model, x, newton, before, changes, pins = null, levels = null, differenced = false) {
+// implied (Float64Array(n), filled): each closed cluster's Gauss row that its continuity replaced, so one no
+// equation here sets, at how far the cluster's other rows leave it: their rounding, the amounts' kept to
+// 128ε (check, below) of every store's in the cluster. 1 M of salt in 1 µm boxes rounds at 1e-19 mol/m² and a
+// plane's own floor beside it is 3e-20, so it isn't judged by that (advance.js, the allowance).
+export function projectStart(model, x, newton, before, changes, pins = null, levels = null, differenced = false, implied = null) {
   const L = model.layout, D = model.facts, acc = new Float64Array(2);
   if (before) {
     x.u.set(before.u);
@@ -568,6 +572,10 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     },
   };
   const why = newton(equation, x);
+  if (!why && implied) for (const { g, gauss } of Crows) {
+    if (L.kind[g] !== 'phi' || !gauss) continue;
+    for (const q of gauss) implied[g] += 128 * Number.EPSILON * x.ws.scale[q];
+  }
   if (why || before) return why;
   // (cold: a closed cluster's Gauss row, replaced by its continuity, holds only if the seeds it keeps
   // are neutral. Where c0 isn't, Σ z·c0 ≠ 0 in a strictly neutral region, the projection kept the seeds

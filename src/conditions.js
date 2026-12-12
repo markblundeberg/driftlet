@@ -85,7 +85,9 @@
 // each Maxwell–Stefan region whose compression has moved ('mixture.compression': compression =
 // ε, severity |ε|; compressed, below), and each region and species whose varying flux drifts through
 // cells longer than kT/(qE) ('grid.drift': species, node, x, cell, drift (Pe), field, hmax, diffusion,
-// error = severity; drifting, below).
+// error = severity; drifting, below), and, in a transient (elapsed finite), each contact or reacting face
+// whose supply or reaction a first cell keeps ('grid.front': species, side, node, x, cell, share =
+// severity; trapped, below).
 // The drivers return them as warnings (solve and newton at their state, advance at its end, branch
 // the worst over its points, impedance and stability at the state they read) and solution() as
 // warnings: never a refusal.
@@ -342,6 +344,7 @@ export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   for (const w of compressed(model, u, uLo)) out.push(w);
   for (const w of unresolved(model, u, uLo, Vhat, elapsed)) out.push(w);
   for (const w of drifting(model, u, uLo, Vhat, elapsed)) out.push(w);
+  if (elapsed < Infinity) for (const w of trapped(model, u, uLo, Vhat)) out.push(w);
   // (in the definition's names, as every verb's are: names.js)
   for (const w of out) { w.message = named(model.spec, w.message); w.where = named(model.spec, w.where); if (w.record !== undefined) w.record = named(model.spec, w.record); }
   return out;
@@ -657,6 +660,63 @@ function drifting(model, u, uLo, Vhat, elapsed) {
     out.push({
       code: 'grid.drift', where: `region:${r}`, record: `segments:${r}`, species: name, node: g, x: grid.x[g], cell: h, drift: worst.P, field, length, hmax, diffusion, error, severity: error,
       message: `region:${r}: ${name} drifts through cells of ${m(h)} m at ${worst.P.toPrecision(2)} kT each (${by}) where its flux varies, worst at x = ${m(grid.x[g])} m. Scharfetter–Gummel is first order there: it acts as a diffusion ${diffusion.toPrecision(2)} times ${name}'s own along the drift (a moving packet spreads too fast, a profile swept out sits upstream), moving about ${(100 * error).toPrecision(2)}% of the region's ${name}. An hmax of ${m(hmax)} m there should bring that to ${100 * DRIFT_AIM}% (cells shorter than ${m(length)} m make it second order): dev.regrid, then compare`,
+    });
+  }
+  return out;
+}
+
+// Where a front is still inside a surface's first cell. Just after a step at a surface (a concentration, a
+// voltage, a current) the profile there is √(Dt) deep, and on a cell longer than that the gradient is the
+// step over the cell: too small at a surface held at a concentration, and at one a reaction or a current
+// sets, the concentration beside it moves too little. Its books close, so only the fluxes show it: of what
+// crosses the first cell, N₀, the box past it keeps the share 1 − N₁/N₀ and passes N₁ on. Judged in a
+// transient, at a region's ends where something is read (what a contact supplies, what a face's reaction or
+// adsorption takes), past FRONT_SHARE; where N₁ runs against N₀ it is a flux's turning point, not a front. Left
+// alone: a step that moves the concentration by little (N₀ below FRONT_STEP of what the cell carries one way: 5%
+// of c is 1.3 mV),
+// and a species whose flux is under FRONT_MAIN of the largest at that surface (a trace's).
+// Measured: Cottrell's step reads its flux at 0.95 of exact at a share of 0.44, 0.78 at 0.78, 0.53 at 0.92
+// and 0.18 at 0.99, so FRONT_SHARE is about 6% low. It judges the moment: the error goes as the front leaves
+// the cell, and so does this. A steady state's (a reaction layer thinner than the cell) is grid-voice.js's.
+const FRONT_SHARE = 0.5, FRONT_STEP = 0.05, FRONT_MAIN = 0.05;
+const surfaceCache = new WeakMap();
+// the (node, species) pairs a reading at a surface takes
+function surfacesOf(model) {
+  if (!surfaceCache.has(model)) {
+    const { layout: L } = model, out = new Set();
+    for (const rb of L.readbacks) if (rb.kind === 'supply' && rb.node >= 0) out.add(`${rb.node}:${rb.species}`);
+    for (const c of L.channels) if (/^(bv\d+|adsorb|clink)@/.test(c.id)) for (const { row } of c.ends) if (row < L.n && L.node[row] >= 0) out.add(`${L.node[row]}:${L.species[row]}`);
+    surfaceCache.set(model, out);
+  }
+  return surfaceCache.get(model);
+}
+function trapped(model, u, uLo, Vhat) {
+  const at = driftCells(model), surfaces = surfacesOf(model);
+  if (!at.groups.length || !surfaces.size) return [];
+  at.ws ??= workspace(model);
+  evaluateState(model, u, uLo, Vhat, at.ws);
+  const { grid, species } = model.spec, acc = new Float64Array(2), ends = new Map();
+  for (const { r, i, cells } of at.groups) {
+    for (const [side, k, next, node] of [['left', 0, 1, cells[0].g], ['right', cells.length - 1, cells.length - 2, cells[cells.length - 1].g + 1]]) {
+      if (!surfaces.has(`${node}:${i}`)) continue;
+      const { c, g } = cells[k], x = c.inputs.map((q) => affine(q, u, uLo, Vhat, acc)), a = c.affinity.input < 0 ? x.length + c.affinity.input : c.affinity.input;
+      const N = at.ws.rate[c.index] * c.scale, past = at.ws.rate[cells[next].c.index] * cells[next].c.scale;
+      c.law.value(c.params, x, at.slope);
+      const key = `${r}:${side}`, end = ends.get(key) ?? { most: 0, fronts: [] };
+      ends.set(key, end);
+      end.most = Math.max(end.most, Math.abs(N));
+      const share = 1 - past / N;
+      if (share > FRONT_SHARE && share <= 1 && Math.abs(N) > FRONT_STEP * Math.abs(at.slope[a] * c.scale)) end.fronts.push({ r, i, side, node, N: Math.abs(N), share, cell: grid.segLength[g] });
+    }
+  }
+  const out = [];
+  for (const { most, fronts } of ends.values()) {
+    const worst = fronts.filter((f) => f.N > FRONT_MAIN * most).reduce((m, f) => (m?.share >= f.share ? m : f), null);
+    if (!worst) continue;
+    const { r, i, side, node, share, cell } = worst, name = species[i].name, m = (v) => Number(v.toPrecision(2)).toExponential();
+    out.push({
+      code: 'grid.front', where: nodeWords(model.spec, node), record: `segments:${r}`, species: name, side, node, x: grid.x[node], cell, share, severity: share,
+      message: `region:${r}: at this moment ${name}'s front is still inside the first cell at ${nodeWords(model.spec, node)}, ${m(cell)} m long, so the grid can't show how steep it is: the flux there reads too small (a current just after a concentration step, by anything up to all of it), or, where the current is set, the concentration there has moved too little. It passes once the front is a few cells deep. If this moment matters, give the region a finer hmin (a quarter of this one to start with) and compare`,
     });
   }
   return out;

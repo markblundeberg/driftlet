@@ -23,6 +23,15 @@ major version.
   holds the whole layer. At a blocking wall at rest the warning also carries `pressureRatio`, the wall's charge against what its ions' pressure
   can support.
 
+- **A front still inside the first cell is warned of** (`grid.front`), at a contact or a reacting face in a transient. Just after
+  a concentration step the profile is thinner than any cell: at 0.1 ms, a 1 mm cell on the default grid read its
+  current 47% low, with nothing said. The warning goes once the front is a few cells deep, as the error does.
+
+- **Fixed: a constant current through an electrode cell was refused** at the end of its run, "algebraically inconsistent
+  … a carried Gauss residual that drifted", where the electrode started at its zero of charge beside a strong electrolyte (1 M on
+  1 µm cells, and not on finer ones). The residual was the salt's own rounding, held to the double layer's far smaller
+  floor.
+
 - **Docs**: [Grid error](docs/numerics.md#grid-error), why every book can balance on a wrong answer.
 
 ## 2.2.1 (2026-12-12)

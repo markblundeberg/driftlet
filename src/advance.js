@@ -943,13 +943,18 @@ function attemptRun(model, state, drive, options, control, leases) {
   // The allowance grows at every accepted state (and the start's, and a jump's projection), and the state a
   // call returns is qualified against it before it is returned, so a state advance returns ok is one advance
   // accepts; a residual past it is a drift the steps made, named in the call that made it. A state without
-  // one (a solve's, a carry's, a cold start's) brings none. test/advance-carried-gauss.test.js
+  // one (a solve's, a carry's, a cold start's) brings none. A row a projection took out of its equations, a
+  // closed cluster's, has the residual the cluster's other rows leave it, which its own floor doesn't know
+  // of: within their rounding (implied, step-start.js), what it came out with is its allowance too.
+  // test/advance-carried-gauss.test.js
   const carried = new Uint8Array(L.n);
   for (const r of carriedGaussRows(model)) carried[r] = 1;
-  const allowance = new Float64Array(L.n);
-  function allow(ws) {
+  const allowance = new Float64Array(L.n), implied = new Float64Array(L.n);
+  function allow(ws, projected = false) {
     for (let r = 0; r < L.n; r++) {
-      if (carried[r]) allowance[r] = Math.max(allowance[r], opts.rowTol * ws.scale[r] + opts.levelTol * ws.rowJ[r]);
+      if (!carried[r]) continue;
+      const floor = opts.rowTol * ws.scale[r] + opts.levelTol * ws.rowJ[r], left = Math.abs(ws.F[r]);
+      allowance[r] = Math.max(allowance[r], projected && left <= implied[r] ? left + floor : floor);
     }
   }
   function qualify(point) {
@@ -978,7 +983,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     sampleDrive(nextV, t0, 'right');
     if (!state) {
       old.V.set(nextV);
-      const reason = projectStart(model, old, project, undefined, undefined, pins);
+      const reason = projectStart(model, old, project, undefined, undefined, pins, null, false, implied);
       // (from the cold guess it is a solve of its own, no continuation in it, which a large bias defeats (a
       // plate at −1 V on a slab, its depletion to set); steady's policy takes it, and advance continues from
       // its state)
@@ -987,7 +992,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       const coldInadmissible = admissible(model, old.u, old.uLo, old.V);
       if (coldInadmissible) return fail(`the Gauss-consistent start: ${coldInadmissible}`);
       evaluateState(model, old.u, old.uLo, old.V, old.ws);
-      allow(old.ws);
+      allow(old.ws, true);
     } else {
       if (state.driveSample !== undefined) {
         if (!(state.driveSample instanceof Float64Array) || state.driveSample.length !== nextV.length ||
@@ -1467,7 +1472,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     candidate.V.set(nextV);
     // (the jump takes Gauss's stable form, and the steps after it keep it: the head, "At a voltage jump")
     if (!preferAnchor && eqn.anchorGauss()) preferAnchor = true;
-    const why = projectStart(model, candidate, project, old, changes, null, null, preferAnchor);
+    const why = projectStart(model, candidate, project, old, changes, null, null, preferAnchor, implied.fill(0));
     if (why) return why;
     changes(old, candidate, dStore, dPlate);
     const held = new Float64Array(nextV.length);
@@ -1498,7 +1503,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     stepChargeValid = false;
     const spare = old;
     old = candidate; candidate = spare;
-    allow(old.ws);
+    allow(old.ws, true);
     dtLast = 0;
     switched = false;
     // (the projected state is the steps' start: its excursion counts, and its levels' weights)
