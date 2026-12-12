@@ -179,6 +179,18 @@ test('a charge is warned of at a blocking contact, which has nothing else to rea
   assert.ok(c.off > 0.05, `${c.off}`); assert.equal(c.warned, undefined);
 });
 
+test('a plate with no charge to speak of, beside one that has, is no alarm, though its few are all the grid\'s', () => {
+  // φ = V_T(x/L)³ over the fixed charge that makes it: none on the left plate, 3εV_T/L on the right. The grid puts h²/L² of εV_T/L on the left.
+  const L = 1e-6, vt = (GAS_CONSTANT * 300) / F, eps = 10 * EPS0, plate = (V) => ({ V, phi: { type: 'pinned', zeroCharge: 0 } });
+  for (const [cells, warned] of [[10, false], [4, true]]) {
+    const r = compile({ T: 300, species: [{ name: 'X', z: 0 }], materials: { m: { epsr: 10, species: { X: { D: 1e-9, mu0: 0, cRef: 1 } } } }, regions: [{ name: 'film', material: 'm', length: L, c0: { X: 1 }, fixedCharge: { x: [0, L], values: [0, (-6 * eps * vt) / (L * L)] } }], contacts: { left: plate(0), right: plate(vt) }, grid: { hmax: L / cells, minCells: cells } }).solve(), unit = (eps * vt) / L;
+    assert.ok(r.ok, r.reason);
+    near(Math.abs(r.terminals.left.charge), unit / (cells * cells), 1e-6, 'the left plate\'s, all of it error'); near(Math.abs(r.terminals.right.charge), 3 * unit, 0.03, 'the right plate\'s');
+    near(Math.abs(check(r, { refine: false }).gridErrors.terminals.left.charge), unit / (cells * cells), 1e-6, 'check has it');
+    assert.equal(r.warnings.some((w) => w.code === 'grid.error'), warned, `${cells} cells`);
+  }
+});
+
 test('what it misses: recombination inside a diode\'s depletion layer, on cells as long as a third of it; check believes the finer solve', () => {
   const tau = 1e-9, diode = { T: 300, library: [semiconductor('Si')], regions: [{ name: 's', material: 'Si', length: 2e-6, donors: units.perCm3(1e16) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: -0.35 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }], grid: { hmin: 1.2e-7, hmax: 1.5e-7 } };
   diode.contacts.left = { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, capacitance: { C: 10, zeroCharge: vacuumZeroCharge(diode, 4.85, { material: 'Si', anchor: 'e-', offset: 4.05 }) } };
