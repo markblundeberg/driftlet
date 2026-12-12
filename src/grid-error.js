@@ -13,13 +13,18 @@
 //   `<terminal> current` (A/m²), `<terminal> V` (V), `<terminal> charge` (C/m²),
 //   `<terminal> supply <species>` (mol/(m²·s)), `bulk <k>`, `face <f>:<k>` and `light <name>` (a process's
 //   total, mol/(m²·s)), `<record> stored` (the charge a region's, face's, or contact's stores hold, C/m²).
-// correction: e, the continuum's unknowns less the grid's; largest, its largest level or φ̂ (RT): past ~1 the
-//   linearisation means nothing.
-// bow: { end, inside, node, debye }, the sizes the expansion below is in, at the region ends that carry charge, where a
+// layers: [{ region, node, debye }], where a layer of charge is thinner than the end cell that holds it (wall-cell.js):
+//   the expansion has nothing to go by there, and the cell's own solution takes its place. debye: the shortest
+//   Debye length (m) the layer has once corrected.
+// correction: e, the continuum's unknowns less the grid's; largest, its largest level or φ̂ (RT), or, with cells
+//   solved again, its largest change of ln c at the other cells' nodes: past ~1 the linearisation means
+//   nothing. node: where (−1: nowhere).
+// bow: { end, inside, node, debye, past }, the sizes the expansion below is in, at the region ends that carry charge, where a
 //   layer is steepest and a box has one neighbour: end, the largest h²|ρ|/ε (RT/F) there (at node), how far the
 //   charge bends φ across the cell; debye, the largest h over the node's own Debye length. The estimate falls short
 //   of the error as either grows (internals.md): the first shrinks with the drive, the second doesn't, and nor does
 //   a layer's relative error. inside, h²|ρ|/ε at its largest elsewhere: a depletion region's of 1 does no harm.
+//   past, end's twin in a region whose end cells were solved again: the cells beside those.
 // target: 'kept' (a conserved amount is the solved state's own; its value is taken as the question's), or
 //   'c0' with cold: true, where a cold start's amount is compared with the definition's c0 integrated; an amount
 //   kept within one box (a trap's states, fixed sites) box by box, the rates of what its sites do with it.
@@ -47,6 +52,7 @@ import { profileAt, c0At } from './definition.js';
 import { lightBeam } from './features.js';
 import { forcedCurrent } from './facts.js';
 import { floors } from './row-floor.js';
+import { layeredCells, swapCells } from './wall-cell.js';
 
 // λ(P)/P = W and λ for a segment's drift P. (below |P| = 1/2 by series: the closed form's two terms cancel)
 export function moments(P) {
@@ -207,11 +213,13 @@ function mapOf(model) {
 }
 
 /** What the solved quantities miss, at the state ws evaluates: b per channel, a per store (each a true
- * value less the grid's), and charge per node, the fixed charge's moment where no store holds one. */
-export function primitives(model, state, ws, sites = null) {
+ * value less the grid's), and charge per node, the fixed charge's moment where no store holds one. cut: the nodes
+ * [from, to] a region keeps, the cells outside them solved again (wall-cell.js): those get their smooth sources
+ * alone here, and a box at from or to the half inside. */
+export function primitives(model, state, ws, sites = null, cut = null) {
   const { spec, layout: L, RT } = model, { grid, species, regions, materials } = spec, M = mapOf(model), { ns } = M;
   const b = new Float64Array(L.channels.length), a = new Float64Array(L.stores.length), charge = new Float64Array(grid.nNodes);
-  const bow = { end: 0, inside: 0, node: -1, debye: 0 }, ends = [];
+  const bow = { end: 0, inside: 0, node: -1, debye: 0, past: 0 }, ends = [];
   const acc = new Float64Array(2), V = state.driveSample;
   // each bulk reaction's rate per volume at its nodes, and the species' smooth sources there
   const s = new Float64Array(grid.nNodes * ns), runs = new Map();
@@ -223,20 +231,16 @@ export function primitives(model, state, ws, sites = null) {
     const run = runs.get(key);
     run.rate[g - grid.regionStart[run.r]] = r; run.list.push(c);
   }
-  // Σ over a box of what is spread as the sites there are: v per volume at each of a region's nodes, its moment as a
+  // Σ over a box of what is spread as the sites there are: v per volume at each node from g0 on, its moment as a
   // share of the sites' and the sites' own miss (siteMisses); of(g): the site law the quantity goes as, if any.
-  const spread = (r, values, of, put) => {
-    const g0 = grid.regionStart[r], at = Array.from(values, (_, k) => of(g0 + k)), on = at.some(Boolean), d = derivatives(grid.segLength.subarray(g0, grid.regionEnd[r]), on ? values.map((v, k) => (at[k] ? v / at[k].density : v)) : values);
-    values.forEach((v, k) => put(k, moment(r, k, d) * (at[k]?.density ?? 1) + (at[k] ? v * grid.vol[g0 + k] * at[k].miss : 0)));
-  };
-  const moment = (r, k, d) => {
-    const g0 = grid.regionStart[r], last = grid.regionEnd[r] - g0;
-    return boxMoment(k > 0 ? grid.segLength[g0 + k - 1] : 0, k < last ? grid.segLength[g0 + k] : 0, d.d1[k], d.d2[k]);
+  const spread = (g0, values, of, put) => {
+    const last = values.length - 1, h = grid.segLength.subarray(g0, g0 + last), at = Array.from(values, (_, k) => of(g0 + k)), on = at.some(Boolean), d = derivatives(h, on ? values.map((v, k) => (at[k] ? v / at[k].density : v)) : values);
+    values.forEach((v, k) => put(k, boxMoment(k > 0 ? h[k - 1] : 0, k < last ? h[k] : 0, d.d1[k], d.d2[k]) * (at[k]?.density ?? 1) + (at[k] ? v * grid.vol[g0 + k] * at[k].miss : 0)));
   };
   for (const { r, rate, list } of runs.values()) {
     const channels = new Map(list.map((c) => [+c.id.slice(c.id.indexOf('@') + 1) - grid.regionStart[r], c])), any = list[0];
     const taking = M.bulk.find(({ c }) => c === any).ends.map(([i]) => i);
-    spread(r, rate, (g) => sites?.(g, taking), (k, v) => { const c = channels.get(k); if (c) b[c.index] = v; });
+    spread(grid.regionStart[r], rate, (g) => sites?.(g, taking), (k, v) => { const c = channels.get(k); if (c) b[c.index] = v; });
   }
   regions.forEach((reg, r) => {
     const mat = materials[reg.material];
@@ -245,8 +249,9 @@ export function primitives(model, state, ws, sites = null) {
     const here = species.map((_, i) => i).filter((i) => M.store[g0 * ns + i] >= 0);
     const c = new Map(here.map((i) => [i, Float64Array.from({ length: m }, (_, k) => ws.amount[M.store[(g0 + k) * ns + i]] / grid.vol[g0 + k])]));
     const epsHat = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY);
+    const own = cut?.[r], [k0, k1] = own ? [own[0] - g0, own[1] - g0] : [0, m - 1];
     for (const i of here) {
-      spread(r, c.get(i), (g) => sites?.(g, [i]), (k, v) => { a[M.store[(g0 + k) * ns + i]] = v; });
+      spread(g0 + k0, c.get(i).subarray(k0, k1 + 1), (g) => sites?.(g, [i]), (k, v) => { a[M.store[(g0 + k0 + k) * ns + i]] = v; });
     }
     const table = reg.fixedProfile, fixed = (x) => (table ? profileAt(table, x) : reg.fixedCharge) / FARADAY;
     if (table && epsHat > 0) for (let k = 0; k < m; k++) {
@@ -261,7 +266,7 @@ export function primitives(model, state, ws, sites = null) {
       const net = (k) => ions.reduce((t, i) => t + z(i) * c.get(i)[k], 0) + fixed(grid.x[g0 + k]);
       let held = 0, content = 0;
       for (let k = 0; k < m; k++) { held += Math.abs(net(k)) * grid.vol[g0 + k]; content += ions.reduce((t, i) => t + Math.abs(z(i)) * c.get(i)[k], 0) * grid.vol[g0 + k]; }
-      for (const [k, hk] of [[0, h[0]], [m - 1, h[m - 2]]]) ends.push({ node: g0 + k, charge: Math.abs(net(k)) * grid.vol[g0 + k], held, content, debye: hk * Math.sqrt(ions.reduce((t, i) => t + z(i) * z(i) * c.get(i)[k], 0) / epsHat) });
+      if (!own) for (const [k, hk] of [[0, h[0]], [m - 1, h[m - 2]]]) ends.push({ node: g0 + k, charge: Math.abs(net(k)) * grid.vol[g0 + k], held, content, debye: hk * Math.sqrt(ions.reduce((t, i) => t + z(i) * z(i) * c.get(i)[k], 0) / epsHat) });
     }
     const lights = (spec.light ?? []).filter((lt) => lt.material === reg.material).map((lt) => ({ lt, beam: lightBeam(spec, lt) }));
     for (let k = 0; k < m - 1; k++) {
@@ -270,20 +275,20 @@ export function primitives(model, state, ws, sites = null) {
       const mean = (i) => (s[g * ns + i] + s[(g + 1) * ns + i]) / 2, slope = (i) => (s[(g + 1) * ns + i] - s[g * ns + i]) / hk;
       let curve = 0; // φ̂″ at the middle
       const drift = (i) => affine(L.channels[M.flux[g * ns + i]].inputs[3], state.u, state.uLo, V, acc);
-      if (epsHat > 0) {
+      if (epsHat > 0 && k >= k0 && k < k1) {
         const mobile = (q) => ions.reduce((t, i) => t + z(i) * c.get(i)[q], 0), qL = mobile(k), qR = mobile(k + 1);
         curve = -((qL + qR) / 2 + fixed((x0 + x1) / 2)) / epsHat;
         // (the expansion's size: how far each node's charge bows φ̂ over the cell)
         for (const q of [k, k + 1]) {
-          const size = (hk * hk * Math.abs(mobile(q) + fixed(grid.x[g0 + q]))) / epsHat, at = q === 0 || q === m - 1 ? 'end' : 'inside';
-          if (at === 'end' && size > bow.end) bow.node = g0 + q;
+          const size = (hk * hk * Math.abs(mobile(q) + fixed(grid.x[g0 + q]))) / epsHat, at = q !== k0 && q !== k1 ? 'inside' : own ? 'past' : 'end';
+          if (at !== 'inside' && size > Math.max(bow.end, bow.past)) bow.node = g0 + q;
           bow[at] = Math.max(bow[at], size);
         }
         // the fixed charge's share of the displacement, its table's kinks and all
         const mid = (x0 + x1) / 2;
         const doped = table ? (tableMoment(table, mid, x1, 1, x1) + tableMoment(table, x0, mid, 1, x0)) / (hk * FARADAY) : 0;
         b[M.disp[g]] = (-hk * (qR - qL)) / 24 + doped;
-      } else if (ions.length) {
+      } else if (ions.length && !(epsHat > 0)) {
         // Σ z_i c_i + held = 0 at every point and c_i′ = −N_i/D_i − c_i·ψ_i′ give φ̂′, and once more φ̂″
         let S = 0, G = 0, G1 = 0, Mu = 0;
         const fluxOf = (i) => ws.rate[M.flux[g * ns + i]], mob = ions.filter((i) => mat.D[i] > 0), m1 = new Map();
@@ -332,20 +337,21 @@ function beamDefect({ from, to, alpha, runs, at, total }, x0, h, P) {
 }
 
 /** τ on every physical row (the n solved rows, then the readbacks), from b, a and charge: before a
- * terminal's row takes its supplies (raw), and after (assembled). */
-export function assembleDefect(L, { b, a }, fixedMoment = []) {
+ * terminal's row takes its supplies (raw), and after (assembled). channels, stores: those that miss anything. */
+export function assembleDefect(L, { b, a }, fixedMoment = [], channels = L.channels, stores = L.stores) {
   const n = L.n, hi = new Float64Array(L.nRows ?? n + L.readbacks.length), lo = new Float64Array(hi.length), two = new Float64Array(2);
   const add = (r, w, v, vLo = 0) => { two[0] = hi[r]; two[1] = lo[r]; addTerm(two, w, v, vLo); hi[r] = two[0]; lo[r] = two[1]; };
-  for (const c of L.channels) if (c.slot < 0 && b[c.index] !== 0) for (const e of c.ends) add(e.row, e.nu, b[c.index]);
-  for (const st of L.stores) if (st.gauss >= 0 && a[st.index] !== 0) add(st.gauss, st.charge, a[st.index]);
+  for (const c of channels) if (c.slot < 0 && b[c.index] !== 0) for (const e of c.ends) add(e.row, e.nu, b[c.index]);
+  for (const st of stores) if (st.gauss >= 0 && a[st.index] !== 0) add(st.gauss, st.charge, a[st.index]);
   for (const [row, v] of fixedMoment) add(row, 1, v);
-  const raw = Float64Array.from(hi, (v, r) => v + lo[r]);
+  // (filled by loops: from's callback costs more than the solve, and a swapped cell asks for ten of these)
+  const rounded = (length) => { const v = new Float64Array(length); for (let r = 0; r < length; r++) v[r] = hi[r] + lo[r]; return v; }, raw = rounded(hi.length);
   L.terminalSlot.forEach((ts, t) => {
     if (ts < 0) return;
     for (const rb of L.readbacks) if (rb.terminal === t && rb.kind === 'supply') add(ts, rb.gauge, hi[rb.index], lo[rb.index]);
     for (const [r, w] of L.terminalFold[t]) add(ts, w, hi[r], lo[r]);
   });
-  return { raw, assembled: Float64Array.from({ length: n }, (_, r) => hi[r] + lo[r]) };
+  return { raw, assembled: rounded(n) };
 }
 
 /** Each law's row: what its target misses (target, zero where the amount is the question's own) less what its
@@ -413,7 +419,8 @@ function siteMisses(model, laws) {
 export function solveDefect({ model, ws, laws, op, plan, border, opts }, { b }, assembled, tauLaw) {
   const L = model.layout, n = L.n, rhs = new Float64Array(plan.size), out = new Float64Array(plan.size);
   const none = new Float64Array(n); // (a slot's transfer is an unknown: it misses nothing)
-  const balance = Float64Array.from(assembled, (v) => -v);
+  const balance = new Float64Array(n);
+  for (let r = 0; r < n; r++) balance[r] = -assembled[r];
   if (border) border.pack({ F: balance, rate: b }, none, none, tauLaw, rhs);
   else plan.packRhs(assembled, tauLaw, rhs);
   const solve = (atol) => op.solve(rhs, out, { rtol: 1e-12, atol, xtol: Infinity, allowRefactor: false });
@@ -434,18 +441,41 @@ export function solveDefect({ model, ws, laws, op, plan, border, opts }, { b }, 
 export function gridError(accepted, { cold = false } = {}) {
   const { model, state, ws, laws } = accepted, L = model.layout, M = mapOf(model);
   if (M.declined.length) return { ok: false, reason: `no estimate: ${M.declined.join('; ')}`, declined: M.declined };
-  const p = primitives(model, state, ws, cold ? siteMisses(model, laws) : null);
-  const moment = [];
-  p.charge.forEach((v, g) => { if (v !== 0 && M.gauss[g] >= 0) moment.push([M.gauss[g], v]); });
-  const { raw, assembled } = assembleDefect(L, p, moment);
-  for (const r of M.neutral) { raw[r] = 0; if (r < L.n) assembled[r] = 0; }
-  const tauLaw = lawDefect(model, laws, p.a, raw, cold ? seedMiss(model) : null);
-  const solved = solveDefect(accepted, p, assembled, tauLaw);
-  if (solved.reason) return { ok: false, reason: `no estimate: ${solved.reason}`, declined: ['the linear solve'] };
-  const { e } = solved;
-  let largest = 0;
-  for (let k = 0; k < L.n; k++) if (L.kind[k] === 'level' || L.kind[k] === 'phi' || L.kind[k] === 'V') largest = Math.max(largest, Math.abs(e[k]));
-  return { ok: true, readings: readingErrors(accepted, p, raw, e), largest, bow: p.bow, target: cold ? 'c0' : 'kept', correction: e };
+  const sites = cold ? siteMisses(model, laws) : null, target = cold ? seedMiss(model) : null;
+  // e for what a set of primitives misses (held: the amounts the laws count, where they aren't the rows' own)
+  const correct = (p, { moment = [], target = null, held = p.a, channels, stores } = {}) => {
+    const { raw, assembled } = assembleDefect(L, p, moment, channels, stores);
+    for (const r of M.neutral) { raw[r] = 0; if (r < L.n) assembled[r] = 0; }
+    return { raw, ...solveDefect(accepted, p, assembled, lawDefect(model, laws, held, raw, target)) };
+  };
+  const all = (p) => { const moment = []; p.charge.forEach((v, g) => { if (v !== 0 && M.gauss[g] >= 0) moment.push([M.gauss[g], v]); }); return correct(p, { moment, target }); };
+  const cells = layeredCells(model, ws, M);
+  let p = null;
+  if (cells.length) {
+    p = primitives(model, state, ws, sites, cells.kept);
+    const none = { a: new Float64Array(L.stores.length), b: new Float64Array(L.channels.length) }, flat = new Float64Array(L.n + L.readbacks.length), one = (like, q) => { const v = like.slice(); if (q) v[q.index] = 1; return v; };
+    // (one mol of a Gauss row's charge, of an amount as the laws count it, or of a channel's transfer)
+    const push = ({ row, store, channel }) => correct({ a: none.a, b: one(none.b, channel) }, { moment: row === undefined ? [] : [[row, 1]], held: one(none.a, store), channels: channel ? [channel] : [], stores: [] }).e;
+    if (!swapCells(accepted, p, cells, { start: () => all(p).e, push, counted: (store) => lawDefect(model, laws, one(none.a, store), flat) })) p = null;
+  }
+  const layers = [];
+  const swapped = p !== null;
+  p ??= primitives(model, state, ws, sites);
+  const { raw, e, reason } = all(p);
+  if (reason) return { ok: false, reason: `no estimate: ${reason}`, declined: ['the linear solve'] };
+  // how far the linear part goes
+  let largest = 0, node = -1;
+  const reach = (v, g) => { if (Math.abs(v) > largest) { largest = Math.abs(v); if (g >= 0) node = g; } };
+  if (swapped) {
+    const solved = new Set(cells.map((q) => q.outer)), acc = new Float64Array(2), shift = (st) => evaluateForm(st.inputs[0].form, e, null, acc);
+    for (const st of L.stores) if (M.store[st.box * M.ns + st.species] === st.index && st.law === ideal && !solved.has(st.box)) reach(shift(st), st.box);
+    for (const { region, outer, eps, z, left, right } of cells) {
+      const length = (list) => Math.sqrt(eps / list.reduce((t, st, i) => t + (z[i] * z[i] * ws.amount[st.index] * Math.exp(shift(st))) / model.spec.grid.vol[st.box], 0));
+      const debye = Math.min(length(left), length(right)), at = layers.find((q) => q.region === region);
+      if (!at) layers.push({ region, node: outer, debye }); else if (debye < at.debye) Object.assign(at, { node: outer, debye });
+    }
+  } else for (let k = 0; k < L.n; k++) if (L.kind[k] === 'level' || L.kind[k] === 'phi' || L.kind[k] === 'V') reach(e[k], L.node[k]);
+  return { ok: true, readings: readingErrors(accepted, p, raw, e), largest, node, bow: p.bow, target: cold ? 'c0' : 'kept', correction: e, layers };
 }
 
 // Each reading's signed error: its own defect less its change along e.

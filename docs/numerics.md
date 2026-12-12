@@ -835,11 +835,25 @@ same error is a millionth of the terminal current, because the gain is a small d
 currents. That's why the errors are given signed and in the reading's unit, so that [they can be
 subtracted too](kit.md#how-far-off-the-grid-is).
 
-**Where it stops.** The estimate is first order, and its terms are read from the coarse answer. Where a
-double layer is thinner than the wall's first cell, that answer hardly shows the layer, and the estimate
-falls short: 0.9 of the error at $`h = \lambda_D`$, a little over half at $`5\,\lambda_D`$. So past $`\lambda_D`$, or where the
-charge bends $`\phi`$ by more than $`kT/e`$ across that cell, it's reported as "at least", then in words only.
-[Reliability](reliability.md#accurate-in-space) has the score.
+**A layer inside one cell.** These terms are an expansion read from the coarse answer, and where a double layer is
+thinner than the wall's first cell that answer hardly shows the layer: the expansion gives 0.9 of the error at
+$`h = \lambda_D`$ and a little over half at $`5\,\lambda_D`$. So there the cell is solved again, on a mesh of its own,
+Poisson's equation and the ions' constant fluxes between the values its two nodes have. The rest of the device sees
+only two things of a cell. One is each ion's amount, weighed toward one end and toward the other:
+
+```math
+\int_0^h \Big(1 - \frac{x}{h}\Big)\,c_i\,dx , \qquad \int_0^h \frac{x}{h}\,c_i\,dx ,
+```
+
+where the grid takes $`h c_i/2`$ at each node. The other is its flux. With the true ones in the grid's place the wall
+moves, and with it the cell's own ends, so a small Newton finds where the cell, the reactions at its wall and
+the device behind them agree ([how](internals.md#a-layer-inside-one-cell)). Take a supercapacitor: 1 mm of 0.1 M
+NaCl between two 0.2 F/m² plates, at 0.2 V on the default grid, each double layer a thousandth of a cell. Its charge is 26.7% high, by
+Gouy, Chapman and Stern's formula, and the estimate says 26.7%. A grid twice as fine moves it 0.05%.
+
+**Where it stops.** The device outside those cells is still linear about the coarse answer. Where the charge in the cells that are
+left bends $`\phi`$ by more than $`3\,kT/e`$ across one, or a concentration there must change $`e`$-fold, the estimate is
+given in words only. [Reliability](reliability.md#accurate-in-space) has the score.
 
 **A layer's own test.** At rest, in a uniform planar ideal electrolyte with no fixed charge, the ions' osmotic
 pressure less the field's stress is the same everywhere between two walls (Ben-Yaakov and Andelman 2010, eq. 4).

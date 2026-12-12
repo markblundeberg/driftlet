@@ -1425,10 +1425,12 @@ twice as fine, and says how far off each reading is on this one
   voltage, a supply or a reaction's total off by more than 1%, with which way and about how much
   ("makes the right contact's current about 8% too small"), estimated from the solution itself
   ([how](internals.md#the-grids-error)). The warning carries `error` (signed, in the reading's unit)
-  and `regrid`, a grid that should bring it under 1%, ready for `dev.regrid(warning.regrid)`. A
-  stored charge off by as much isn't warned of (`gridErrors` has it). A solve from a state, a
-  slider's, isn't judged, so read the warnings of the page's first solve. And where one of the two
-  warnings below has already said the grid is too coarse, this one is silent.
+  and `regrid`, a grid that should bring it under 1%, ready for `dev.regrid(warning.regrid)`. Where a
+  double layer lies inside one cell, that grid gives it the `hmin` it needs. A blocking contact's charge is warned of
+  too, since in a steady state it has nothing else to read. Any other
+  stored charge isn't (`gridErrors` has it). A solve from a state, a
+  slider's, isn't judged, so read the warnings of the page's first solve. Beside `grid.drift`, below,
+  which has already said the grid is too coarse, this one is silent.
 - **A double layer or junction the grid doesn't resolve is warned of**, code `grid.debye`, where
   its cell against its local Debye length passes the point at which that kind of layer was
   measured to be 1% off; `r.gridLayers` lists every charged layer with its cell, Debye length

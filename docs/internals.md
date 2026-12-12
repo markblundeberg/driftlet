@@ -52,7 +52,7 @@ reference.
 | records → model | `compile.js`, `layout.js` (slots, rows, blocks, second-law kinds), `ties.js` (face ties), `alignment.js` (a neutral plate's alignment), `facts.js` (conserved combinations, by `integer.js`'s exact algebra), `probe.js` (the records' self-checks and the second law's ledger), `names.js` (internal keys → the definition's names) |
 | arithmetic | `constants.js` (physical constants, SI), `forms.js`, `dual.js`, `storage.js`, `row-floor.js`, `pow.js`, `kernels/sum.js`, `kernels/state.js`, `kernels/path.js`, `kernels/dense.js` |
 | the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `terminal-cuts.js`, `clusters.js` |
-| steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`) |
+| steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`) |
 | time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js` |
 | small signal and stability | `impedance.js`, `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
@@ -1351,7 +1351,8 @@ rate 3.16 times low, it reads −76% of it for −68%, and −19.5% for −19.2%
 
 It is first order in the correction, so two sizes come with it. `largest` is the largest correction to a
 level or φ̂, in $`kT`$: past about 1 it means nothing. And at the region ends that carry charge, where a layer
-is steepest, the expansion is in two lengths: `bow.end`, $`h^2|\rho|/\varepsilon`$ in $`kT/e`$, how far a node's
+is steepest, the expansion is in two lengths (these are the sizes of a wall whose cells aren't
+[solved again](#a-layer-inside-one-cell)): `bow.end`, $`h^2|\rho|/\varepsilon`$ in $`kT/e`$, how far a node's
 charge bends φ across its cell, and `bow.debye`, $`h`$ over the node's own Debye length. The first
 shrinks with the drive, and a layer's relative error doesn't: a blocking salt cell at 1 mV with a first
 cell of $`4.8\,\lambda_D`$ has a plate charge 159% high, read as 93%, at a bow of 0.45. In
@@ -1368,6 +1369,52 @@ difference of two parts' errors can be wrong in sign before that (echem 11's cur
 A device with a term this has no defect for declines whole and names it: a varying cross-section, a
 statistics model, Maxwell–Stefan, a flow, eddy mixing, a host, a port, a curved μ° grade, or a graded D, ε
 or c_ref.
+
+#### A layer inside one cell
+
+Where either of those two sizes passes 0.5 in a region's end cell, `wall-cell.js` solves the cell again instead of
+expanding it, and the next cell in too if that one passes as well (two at most at each end, and two left
+between). Everything the device outside sees of a cell is in each species' two hat moments and its flux:
+integrating $`-\hat\varepsilon\hat\varphi'' = \rho/F`$ against $`1 - x/h`$ and $`x/h`$ gives
+
+```math
+-\hat\varepsilon\hat\varphi'(0) = -\hat\varepsilon\frac{\Delta\hat\varphi}{h} - \int_0^h \Big(1-\frac{x}{h}\Big)\frac{\rho}{F}\,dx , \qquad
+-\hat\varepsilon\hat\varphi'(h) = -\hat\varepsilon\frac{\Delta\hat\varphi}{h} + \int_0^h \frac{x}{h}\,\frac{\rho}{F}\,dx ,
+```
+
+the grid's own two Gauss rows with the moments where it has $`h c_i/2`$. The hats sum to 1, so the moments
+keep the inventory too. `solveCell` finds them, given the concentrations at the two nodes and the drop between. In
+steady state each ion's flux is constant, so at a profile $`\hat\varphi`$ its concentration is
+
+```math
+c_i = e^{-z_i\hat\varphi}\big[(1 - s_i)\,a_i(0) + s_i\,a_i(h)\big] , \qquad a_i = c_i e^{z_i\hat\varphi} , \qquad
+s_i(x) = \int_0^x e^{z_i\hat\varphi} \Big/ \int_0^h e^{z_i\hat\varphi} ,
+```
+
+and Newton on Poisson's equation, $`s_i`$ brought up to date at each step, has only a tridiagonal to solve. The
+mesh starts at 0.15 of each end's Debye length and grows by a fifth a cell, which gives Gouy and Chapman's charge to 0.6%
+from half a Debye length to a thousand, at 1 to 45 kT/e. The equilibrium profile, with every $`a_i`$ taken from the wall, would need no
+mesh: one quadrature gives it. But a current through the cell makes that moment at the inner node wrong by $`O(h^2)`$,
+more than the expansion misses on a fine grid, and stress's echem 11 spends 1.15 kT of silver's level in its first cell.
+
+The cell's terms then depend on the correction itself, $`e`$, since its ends move. `swapCells` takes out what
+the expansion had in those cells (both half-moments, the displacement's charge and the flux's bow, but not its
+sources), and puts in the cell's values at $`u + e`$ less the grid's, whose rows $`J`$ already holds to first order. The node
+the two meet at keeps its other half-moment, from a parabola through the kept nodes alone: without it
+echem 11's current on cells half as long reads 0.57 of its error, with it 0.95. What a reaction's rate, or an adsorbed layer, at that wall adds by its curvature
+is a term of the same kind, the rate at the corrected wall less its tangent: on an electrode whose current the grid puts 3.5 times high (echem 55), the
+tangent alone reads 1.7 times the error. All these push the device in few ways (a Gauss row's charge, a conserved amount, a channel's
+transfer: 2 to 10, 20 in a membrane between two baths), so one solve on the live factor for each gives a small dense
+Newton in how hard each is pushed. If it fails, the expansion stands and says what it can.
+
+Such a device's `trust` is read from the cells that are left: 'about' while the charge bends φ there by under
+$`3\,kT/e`$ (`bow.past`) and no kept node's $`\ln c`$ moves by 1, else 'none'. Their length over the Debye length predicts nothing.
+[How well](reliability.md#accurate-in-space). A region stays with the expansion if it has a graded property, a table of fixed charge, a species
+that doesn't move, or under four cells. A bulk reaction's defects are the expansion's even in a swapped cell, so one
+whose rate changes greatly inside it, recombination in a Schottky diode's depletion layer, can be read far too low.
+
+The split by segment, with both ends' moments and the kept half, is Astra's (OpenAI Codex), who proved it for the linear layer; taking the
+cell's nonlinear solution at its own moving ends, and scoring it on devices it hadn't seen, is Neon's (Google Gemini).
 
 #### Screening charge in a wall box
 
@@ -1682,8 +1729,8 @@ Every verb's result carries `warnings`, an array ([] where there are none, ok or
 `band: 'conduction' | 'valence'` as semiconductor() does, past a quarter of its c_ref;
 `statistics.concentrated`, a solution's ideal solutes summing past 10 mol/L at a node, the ceiling a
 real solution has and an ideal one doesn't; `grid.error`, on a cold `solve()` alone (api.js
-`withGridError`), a flow or a voltage the grid puts off by more than 1% of its own ledger's scale, by the
-estimate in [the grid's error](#the-grids-error), silent beside `grid.debye` and `grid.drift`; and `grid.debye`, a layer the grid doesn't resolve: every non-neutral
+`withGridError`), a flow, a voltage or a blocking contact's charge the grid puts off by more than 1% of its own scale, by the
+estimate in [the grid's error](#the-grids-error), silent beside `grid.drift`, and beside `grid.debye` where it has no number; and `grid.debye`, a layer the grid doesn't resolve: every non-neutral
 run of nodes, a contact's plate, a face's side, a junction or a depletion edge, read at its wall
 or its worst node, its cell over its local Debye length, warned of where its kind's measured error
 law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at a junction, passes 1% or

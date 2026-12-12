@@ -537,7 +537,7 @@ function unresolved(model, u, uLo, Vhat, elapsed) {
     const p = l.from === l.to ? 4 : digits(x[l.from], x[l.to]), m = (v) => Number(v.toPrecision(p)), span = l.from === l.to ? `node ${l.node}` : `nodes ${l.from}–${l.to}, x = ${m(x[l.from])} to ${m(x[l.to])} m`;
     // (the law was measured to an order of magnitude past resolution 1; past 10% its number means nothing, as
     // '0.0012·49² = 2.9e+2%' would say of Donnan layers whose E is right to 0.04%)
-    const size = l.error <= UNRESOLVED ? `carries an error of about ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}² = ${(100 * l.error).toPrecision(2)}%` : `is unresolved there: the error law measured for such layers would give ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}², past ${100 * UNRESOLVED}%, beyond where it was measured, so its error isn't estimated (it may be anything up to the reading's own size)`;
+    const size = l.error <= UNRESOLVED ? `carries an error of about ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}² = ${(100 * l.error).toPrecision(2)}%` : `is unresolved there: the error law measured for such layers would give ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}², past ${100 * UNRESOLVED}%, beyond where it was measured, so it can't size this error (which may be anything up to the reading's own size)`;
     const lead = `a layer the grid doesn't resolve (${span}): at its ${l.readAt === 'wall' ? 'wall' : 'worst node'} the cell, ${l.cell.toPrecision(3)} m, is ${l.resolution.toPrecision(3)} times the local Debye length (${l.debye.toPrecision(3)} m)`;
     const boxed = Math.abs(boxFraction - 1) < ACCURACY && l.resolution > 1;
     const balance = ratio > 1 + ACCURACY

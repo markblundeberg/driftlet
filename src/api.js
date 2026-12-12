@@ -712,19 +712,24 @@ export const devicePrototype = new Proxy(Object.freeze({}), {
   },
 });
 
-// A cold solve's result with the grid's warning, where one is due: never beside grid.debye or grid.drift, which
-// say the grid is too coarse already and why. The estimate is an extra: where it can't be made, nothing is said.
+// A cold solve's result with the grid's warning, where one is due: never beside grid.drift, which says the grid is
+// too coarse already and why, and beside grid.debye, which can't say how far a reading is off, only with a number.
+// The estimate is an extra: where it can't be made, nothing is said.
 function withGridError(raw, accepted, def) {
-  if ((raw.warnings ?? []).some((w) => w.code === 'grid.debye' || w.code === 'grid.drift')) return raw;
+  const said = (code) => (raw.warnings ?? []).some((w) => w.code === code);
+  if (said('grid.drift')) return raw;
   // (the policy can return a state before the last one it accepted: the factor is another's)
   const { u } = raw.state, v = accepted.state.u;
   if (u.length !== v.length || !u.every((x, k) => Math.abs(x - v[k]) <= 1e-6)) return raw;
   let warning = null;
+  const judge = (a) => { warning = gridWarning(a.model, a.state, gridError({ ...a, ws: evaluateState(a.model, a.state.u, a.state.uLo, a.state.driveSample, workspace(a.model)) }, { cold: true }), def); };
   try {
-    const ws = evaluateState(accepted.model, v, accepted.state.uLo, accepted.state.driveSample, workspace(accepted.model));
-    warning = gridWarning(accepted.model, accepted.state, gridError({ ...accepted, ws }, { cold: true }), def);
+    let live = true;
+    try { accepted.op.diagnostics; } catch { live = false; }
+    // (a pass that came after and was refused has taken the factor: Newton from the state makes it again)
+    if (live) judge(accepted); else newton2(accepted.model, accepted.state, accepted.state.controls, { [ACCEPTED]: judge });
   } catch { return raw; }
-  return warning ? { ...raw, warnings: [...(raw.warnings ?? []), warning] } : raw;
+  return warning && !(warning.trust === 'none' && said('grid.debye')) ? { ...raw, warnings: [...(raw.warnings ?? []), warning] } : raw;
 }
 
 /**

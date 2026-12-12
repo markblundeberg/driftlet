@@ -206,14 +206,14 @@ test('a face\'s ties shared or kept as multipliers: one estimate', () => {
   assert.ok(Math.abs(errors[0].get('left current').error) > 0);
 });
 
-test('an electrode\'s current through its diffuse layer: the estimate within a fifth of a 7% error where the wall cell bends φ by 0.3 kT/e, and within 3% two refinements on', () => {
+test('an electrode\'s current through its diffuse layer: within 6% of a 7% error, its wall cells solved again, and within 3% two refinements on, where none is', () => {
   // stress's echem 6: copper in 37 mM CuCl₂, 39 mV across 155 µm, the layers on cells a ninth of λ_D. The
   // current is the Frumkin factor's, 17 times more wrong than the charge that sets it.
   const { def, plan } = families.echem(rng(hash('echem') + 6)), call = { V: { right: plan.V } };
   const at = (f) => compile({ ...def, grid: { hmin: def.grid.hmin / f, hmax: def.grid.hmax / f, ratio: def.grid.ratio ** (1 / f) } });
   const runs = [1, 4].map((f) => estimated(at(f), call)), far = [8, 16].map((f) => at(f).solve(call).terminals.right.current), limit = far[1] + (far[1] - far[0]) / 3;
-  const [coarse, finer] = runs.map(({ r, error, est }) => ({ off: r.terminals.right.current / limit - 1, said: error('right current') / limit, bow: est.bow.end, faces: [error('face 0:0'), error('face 1:0')] }));
-  near(coarse.off, 0.0746, 0.0005); near(coarse.said, coarse.off, 0.2 * coarse.off); near(coarse.bow, 0.33, 0.01);
+  const [coarse, finer] = runs.map(({ r, error, est }) => ({ off: r.terminals.right.current / limit - 1, said: error('right current') / limit, layers: est.layers.length, faces: [error('face 0:0'), error('face 1:0')] }));
+  near(coarse.off, 0.0746, 0.0005); near(coarse.said, coarse.off, 0.06 * coarse.off); assert.deepEqual([coarse.layers, finer.layers], [1, 0]);
   near(finer.said, finer.off, 0.03 * finer.off);
   // Cu²⁺ + 2 e⁻: each face passes the terminal's current, its error and all
   for (const f of finer.faces) near(Math.abs(f) * 2 * F, Math.abs(finer.said * limit), 1e-6 * Math.abs(finer.said * limit));
