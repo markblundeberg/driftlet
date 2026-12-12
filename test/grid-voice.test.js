@@ -179,6 +179,8 @@ test('no estimate, no number: a device with a term it has none for, and a transi
 test('past three Debye lengths, or one RT of correction, a warning has words and no number; the sizes\' cuts', () => {
   const size = (end, debye, largest = 0.1) => trustOf({ bow: { end, debye, inside: 50 }, largest });
   assert.deepEqual([size(0.9, 0.9), size(1.1, 0), size(0, 1.1), size(2.9, 2.9), size(3.1, 0), size(0, 3.1), size(0, 0, 1.2), size(NaN, 0)], ['about', 'at least', 'at least', 'at least', 'none', 'none', 'none', 'none']);
+  // (beside a cell solved again, how far the charge bends φ alone)
+  assert.deepEqual([2.9, 3.1, NaN].map((past) => trustOf({ bow: { end: 0, debye: 0, inside: 50, past }, largest: 0.1 })), ['about', 'none', 'none']);
   // (grid.debye speaks first wherever these devices reach that: an estimate made to)
   const dev = compile(noGrid(perovskiteCell())), r = ok(dev.solve()), { model } = ownerOf(r);
   const layered = (error) => gridWarning(model, r.state, { ok: true, readings: new Map([['right current', { kind: 'current', error, unit: 'A/m²' }]]), largest: 0.2, bow: { end: 8, inside: 0, node: 110, debye: 2 } }, dev.definition), w = layered(-400);

@@ -344,13 +344,14 @@ export function assembleDefect(L, { b, a }, fixedMoment = [], channels = L.chann
   for (const c of channels) if (c.slot < 0 && b[c.index] !== 0) for (const e of c.ends) add(e.row, e.nu, b[c.index]);
   for (const st of stores) if (st.gauss >= 0 && a[st.index] !== 0) add(st.gauss, st.charge, a[st.index]);
   for (const [row, v] of fixedMoment) add(row, 1, v);
-  const raw = Float64Array.from(hi, (v, r) => v + lo[r]);
+  // (filled by loops: from's callback costs more than the solve, and a swapped cell asks for ten of these)
+  const rounded = (length) => { const v = new Float64Array(length); for (let r = 0; r < length; r++) v[r] = hi[r] + lo[r]; return v; }, raw = rounded(hi.length);
   L.terminalSlot.forEach((ts, t) => {
     if (ts < 0) return;
     for (const rb of L.readbacks) if (rb.terminal === t && rb.kind === 'supply') add(ts, rb.gauge, hi[rb.index], lo[rb.index]);
     for (const [r, w] of L.terminalFold[t]) add(ts, w, hi[r], lo[r]);
   });
-  return { raw, assembled: Float64Array.from({ length: n }, (_, r) => hi[r] + lo[r]) };
+  return { raw, assembled: rounded(n) };
 }
 
 /** Each law's row: what its target misses (target, zero where the amount is the question's own) less what its
@@ -418,7 +419,8 @@ function siteMisses(model, laws) {
 export function solveDefect({ model, ws, laws, op, plan, border, opts }, { b }, assembled, tauLaw) {
   const L = model.layout, n = L.n, rhs = new Float64Array(plan.size), out = new Float64Array(plan.size);
   const none = new Float64Array(n); // (a slot's transfer is an unknown: it misses nothing)
-  const balance = Float64Array.from(assembled, (v) => -v);
+  const balance = new Float64Array(n);
+  for (let r = 0; r < n; r++) balance[r] = -assembled[r];
   if (border) border.pack({ F: balance, rate: b }, none, none, tauLaw, rhs);
   else plan.packRhs(assembled, tauLaw, rhs);
   const solve = (atol) => op.solve(rhs, out, { rtol: 1e-12, atol, xtol: Infinity, allowRefactor: false });

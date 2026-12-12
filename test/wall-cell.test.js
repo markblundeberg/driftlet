@@ -162,7 +162,7 @@ test('and where the grid is right, it says so: layers in a cell that move no rea
   assert.equal(solved, 13);
 });
 
-test('a charge is warned of where a blocking contact\'s is all there is to read, and nowhere else: check has it', () => {
+test('a charge is warned of at a blocking contact, which has nothing else to read, and nowhere else: check has it', () => {
   const charge = ({ r, est, readings }) => ({ off: Math.max(...['left', 'right'].map((t) => Math.abs(readings.get(`${t} charge`).relative) || 0)), trust: trustOf(est), warned: r.warnings.find((w) => w.code === 'grid.error')?.reading });
   // stress's cell 3, a current between two baths, and its cell 5, a bath and a blocking plate
   const moving = device('cell', 3), still = device('cell', 5);

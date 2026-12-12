@@ -18,9 +18,9 @@
 // in the cells beside them bends φ by under WORTH.least. And nothing, where the linear part's correction is past 1 RT.
 // gridWarning(model, state, estimate, definition) → { code: 'grid.error', … } or null: a flow (a current, a
 // supply, a reaction's total) or a voltage off by more than FLOW_ERROR of its scale, or, where the estimate is
-// worth no number, put over UNSURE off by it, in words alone. A charge speaks where it is all there is to read: a
-// blocking contact's, in a device at rest. Elsewhere it doesn't: on a grid that has every current right a
-// region's can be 3% off, and no page reads it. (Its layers: the hmin their region needs, in regrid and in words.)
+// worth no number, put over UNSURE off by it, in words alone. A charge speaks at a blocking contact, which has
+// nothing else to read in a steady state. Elsewhere it doesn't: on a grid that has every current right a region's
+// can be 3% off, and no page reads it. (With layers: the hmin their regions need, in regrid and in words.)
 // said(reading, trust) → its error in a sentence's words; unsaid(model, estimate) → why there is no number, where
 // trust is 'none'. They read the state and write nothing.
 import { FARADAY } from './constants.js';
@@ -149,9 +149,8 @@ function layeredGrid(def, spec, layers) {
 export function gridWarning(model, state, estimate, definition) {
   if (!estimate?.ok) return null;
   const trust = trustOf(estimate), bar = trust === 'none' ? UNSURE : FLOW_ERROR, all = gridReadings(model, state, estimate);
-  // (at rest, what a contact that passes nothing has to read is its charge)
-  const rest = !all.some((r) => r.kind !== 'voltage' && FLOWS.has(r.kind) && Number.isFinite(r.scale)), blocks = (name) => !all.some((r) => r.key.startsWith(`${name} supply `));
-  const read = (r) => FLOWS.has(r.kind) || (rest && r.kind === 'charge' && blocks(r.key.replace(/ charge$/, '')));
+  // (a contact that passes nothing has its charge to read)
+  const blocks = (name) => !all.some((r) => r.key.startsWith(`${name} supply `)), read = (r) => FLOWS.has(r.kind) || (r.kind === 'charge' && blocks(r.key.replace(/ charge$/, '')));
   const off = all.filter((r) => read(r) && Math.abs(r.relative) > bar);
   if (!off.length) return null;
   const worst = off.reduce((a, b) => (Math.abs(b.relative) > Math.abs(a.relative) * (1 + 1e-9) ? b : a)), { layers = [] } = estimate;
