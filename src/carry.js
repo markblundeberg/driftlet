@@ -688,12 +688,15 @@ function carryRun(model, old, state, shaped = old) {
   }
   // rule 2b: each conserved total against the old state's, named and summed as r.amounts has it (a node's immobile
   // stores with the others of their name), and the species in those that moved
+  // (and against the device's ions, 1e-3 of them: a plate's own charge, a law where it blocks, may be a rounded zero)
+  let ions = 0;
+  if (laws.length) for (const st of L.stores) if (st.charge) ions += Math.abs(st.charge * ws.amount[st.index]);
   const byName = new Map(), madeOrLost = new Set(), words = laws.length ? amountLabels(model) : null;
   for (const { w, total, gross } of laws) {
     two.fill(0);
     let size = 0;
     for (const [q, x] of w) if (x) { addTerm(two, x, amounts[q], 0); size += Math.abs(x * amounts[q]); }
-    const after = two[0] + two[1], moved = !(Math.abs(after - total) <= LAW_KEPT * Math.max(gross, size)), { label, single } = words(w), name = `${single ? 'node:' : 'whole:'}${label}`;
+    const after = two[0] + two[1], moved = !(Math.abs(after - total) <= LAW_KEPT * Math.max(gross, size, 1e-3 * ions)), { label, single } = words(w), name = `${single ? 'node:' : 'whole:'}${label}`;
     if (!byName.has(name)) byName.set(name, { label, single, nodes: 0, before: 0, after: 0, moved: false });
     const e = byName.get(name);
     e.nodes++; e.before += total; e.after += after; e.moved ||= moved;

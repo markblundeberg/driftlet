@@ -168,3 +168,12 @@ test('diodes and MOS stacks at the current they pass carry through a regrid and 
   }
   assert.ok(judged >= 40, `${judged} judged`);
 });
+
+test('a plate at its point of zero charge, on wall cells of 1e-15 m: carried at open circuit through every length, and its rounded zero said to be nothing', () => {
+  // (demos/double-layer.html's cell: a blocking, pinned plate whose charge, 1e-17 C/m², is what a field times ε/h rounds to there)
+  const debye = 9.6e-10, dev = compile({ T, species: [{ name: 'M+', z: 1 }, { name: 'X-', z: -1 }], materials: { w: { epsr: 78, species: { 'M+': ion(1e-9), 'X-': ion(1e-9) } } }, regions: [{ name: 'el', material: 'w', length: 30 * debye, c0: { 'M+': 10, 'X-': 10 } }],
+    contacts: { left: { phi: { type: 'pinned', zeroCharge: 0 }, V: 0 }, right: { terminal: 'X-', species: { 'M+': { type: 'equilibrium', offset: 0 }, 'X-': 'equilibrium' }, phi: 'bulk', V: 0 } }, grid: { hmin: 1e-15, hmax: debye / 3, ratio: 1.2 } });
+  const r = ok(dev.solve({ from: ok(dev.solve()), I: { left: 0 } }));
+  assert.ok(Math.abs(r.terminals.left.charge) < 1e-12, `${r.terminals.left.charge} C/m²`);
+  for (const f of [1.0001, 1.01, 1.05, 1.1, 1.3]) { const c = ok(dev.edit({ 'regions/el/length': 30 * debye * f }).carry(r), `${f}`); assert.ok(!c.warnings.some((w) => w.amounts), `${f}: ${c.warnings.map((w) => w.message)}`); assert.ok(Math.abs(c.terminals.left.V - r.terminals.left.V) < 1e-9 * VT, `${f}: ${c.terminals.left.V} V`); }
+});

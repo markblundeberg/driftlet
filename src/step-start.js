@@ -344,6 +344,9 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     let capacitance = 0;
     const sw = (before ?? x).ws;
     for (const st of L.stores) if (st.terminal === t) for (let k = 0; k < st.inputs.length; k++) capacitance += Math.abs(st.charge * sw.slopes[st.offset + k]);
+    // (and, where a carry asks for a charge, a pinned plate's, read from the field in its first cell: ε/h of that cell, against
+    // which a charge near zero on a wall cell of 1e-15 m is rounding)
+    if (gain) for (const rb of L.readbacks) if (rb.kind === 'charge' && rb.terminal === t) capacitance += sw.rowJr[rb.index - L.n];
     Trows.push({ ts, t, stencils, held, gauge: held.map((st) => rows.get(st.row)), target: x.ws.S[ts], capacitance });
     for (const j of stencils) {
       const f = L.stencils.M[j].form;
