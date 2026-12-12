@@ -40,7 +40,7 @@
 //   drive (steady's diagnostics.runaway), r's drive itself changes by 1 − f between the grids: over tol,
 //   false (r is the coarser grid's own state, past a limit such as a limiting current that the finer
 //   grid stops short of); within it, or any other refusal, null. Where the carry couldn't keep a conserved
-//   amount (carry.js rule 2b: at a held current) the two aren't one state: over tol is null, said (and in order).
+//   amount (carry.js rule 2c) the two aren't one state: over tol is null, said (and in order).
 //   Compared: every terminal's current, every ledger term (a
 //   terminal's supply of each species, each reaction's total, light, face links; a species that doesn't
 //   move has a ledger a box, summed over its region, as the text shows them), each floating
@@ -623,7 +623,7 @@ function compared(estimate, finer, tol) {
   less && Math.abs(q.relative) > 2 * tol);
 }
 
-// What a carry that couldn't keep a conserved amount (carry.js rule 2b) leaves a comparison worth: nothing, said
+// What a carry that couldn't keep a conserved amount (carry.js rule 2c) leaves a comparison worth: nothing, said
 function movedSaid(carried) {
   const [m] = carried.warnings.flatMap((w) => w.amounts ?? []);
   return m ? `but the carry there changed what the device conserves (${m.what}, ${sig(m.before, 5)} → ${sig(m.after, 5)}), so the two aren't one state: not judged. Hold the terminal at its voltage and check that` : null;

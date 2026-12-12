@@ -97,13 +97,13 @@ export function copyDefinition(v) {
   return v;
 }
 
-export function compile(def, { records: rewrite, checkGauge = true, ties = envTies ?? 'shared' } = {}) {
+export function compile(def, { records: rewrite, checkGauge = true, ties = envTies ?? 'shared', cells = null } = {}) {
   if (!['multipliers', 'grouped', 'shared'].includes(ties)) throw new RangeError(`compile: ties must be 'multipliers', 'grouped' or 'shared', got ${JSON.stringify(ties)}`);
   // (a refusal past normalize, in the records' keys, is named in the definition's: names.js;
   // normalize's own name their definition paths already)
   let spec;
   try {
-    spec = normalize(def);
+    spec = normalize(def, cells);
     return compileSpec(copyDefinition(def), spec, { rewrite, checkGauge, ties });
   } catch (error) {
     throw namedError(spec, error);

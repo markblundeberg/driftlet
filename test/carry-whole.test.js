@@ -124,8 +124,10 @@ test('an edit of what no state reads, a diffusivity or a rate, leaves every numb
     let n = 0;
     for (const patch of [{ 'materials/w/species/M+/D': 2e-9 }, ...(opts.bound ? [{ 'bulkReactions/0/kf': { w: 1e5 } }] : [])]) for (const [how, s] of states(dev, held, V)) {
       const c = ok(dev.edit(patch).carry(s), `${what}, ${how}`);
-      const same = (a, b) => Object.is(a, b) || (how === 'held at V' && Math.abs(a - b) <= 1e-12 * Math.max(Math.abs(b), 1e-2));
+      // (a neutral film's φ is what makes its ions' currents one, so a D does move it, at rest by rounding)
+      const same = (a, b) => Object.is(a, b) || (opts.epsr === 0 && Math.abs(a - b) <= 1e-11 * Math.max(Math.abs(b), 1e-2));
       for (const k of Object.keys(s.c)) c.c[k].forEach((v, g) => assert.ok(same(v, s.c[k][g]), `${what}, ${how}: ${k} at node ${g}, ${s.c[k][g]} → ${v}`));
+      if (opts.epsr === 0 && how !== 'held at V' && how !== 'open') { n++; continue; } // (passing a current, its φ and V are the new D's)
       c.phi.forEach((v, g) => assert.ok(same(v, s.phi[g]), `${what}, ${how}: φ at node ${g}, ${s.phi[g]} → ${v}`));
       for (const t of Object.keys(s.terminals)) assert.ok(same(c.terminals[t].V, s.terminals[t].V) && same(c.terminals[t].charge, s.terminals[t].charge), `${what}, ${how}: ${t}, ${s.terminals[t].V} V → ${c.terminals[t].V}`);
       n++;
@@ -172,7 +174,7 @@ test('an edit of size ε moves the state by O(ε): ten times smaller, ten times 
   assert.ok(judged >= 140, `${judged}`);
 });
 
-test('there and back: random cells of up to a millimetre, carried to a finer grid, another μ°, a longer region and home, read the voltage they left with', () => {
+test('there and back: random cells of up to a millimetre, carried to a finer grid, another μ°, a longer region and home, read the voltage they left with, to what their layers haven\'t relaxed of the edits', () => {
   // (a difference of 1e-6 between two ions' totals, left as charge through the bulk, is volts across a millimetre:
   // each ion's amount kept box by box, one of these came home 9 kV off with every total right)
   let home = 0;
@@ -188,7 +190,11 @@ test('there and back: random cells of up to a millimetre, carried to a finer gri
       for (const d of [finer, up, longer, dev]) { q = d.carry(q); if (!q.ok) break; }
       if (!q.ok) { assert.match(q.reason, /Newton exceeded 24 iterations at φ/, `${family} ${k}`); continue; } // (cell 10: its layers on the coarse grid, at a held voltage too)
       home++;
-      assert.ok(Math.abs(q.terminals[plan.side].V - s.terminals[plan.side].V) < 2e-5, `${family} ${k}, I ${I}: ${s.terminals[plan.side].V} → ${q.terminals[plan.side].V} V`);
+      const off = (r) => Math.abs(r.terminals[plan.side].V - s.terminals[plan.side].V), what = `${family} ${k}, I ${I}: ${s.terminals[plan.side].V} V`;
+      assert.ok(off(q) < 1e-2, `${what} → ${q.terminals[plan.side].V}`);
+      assert.ok(off(ok(dev.solve({ from: q }))) < 1e-9, `${what}, solved: off by ${off(dev.solve({ from: q }))}`);
+      const grid = finer.carry(s), there = grid.ok && dev.carry(grid);
+      if (there.ok) assert.ok(off(there) < 1e-5, `${what}, to the finer grid and back: off by ${off(there)}`);
     }
   }
   assert.ok(home >= 50, `${home} came home`);

@@ -1616,7 +1616,8 @@ function uncharged(def, species, materials) {
   return !(def.ports ?? []).some((p) => p?.capacitance !== undefined);
 }
 
-export function normalize(def) {
+// cells: each region's cell lengths, left to right, in place of its grid options (carry.js: a device on another's nodes)
+export function normalize(def, cells = null) {
   need(isObject(def), 'device: the definition must be an object');
   fields(def, 'device', ['T', 'species', 'materials', 'regions', 'interfaces', 'bulkReactions', 'contacts', 'grid', 'ports', 'geometry', 'light'], []);
   const geometry = geometryOf(def.geometry);
@@ -1815,7 +1816,7 @@ export function normalize(def) {
   }
   let grid;
   try {
-    grid = applyGeometry(buildGrid(regions, def.grid ?? {}), geometry);
+    grid = applyGeometry(buildGrid(cells ? regions.map((reg, r) => ({ ...reg, cells: cells[r] })) : regions, def.grid ?? {}), geometry);
   } catch (error) {
     throw new SliceError(`grid: ${error.message}`);
   }

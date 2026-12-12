@@ -304,7 +304,7 @@ export function live(def, opts) {
           // definition's. The last frame stays, and the device it is of)
           if (!from && transient(good)) {
             drop(next);
-            return { errors, reason: `the edit can't be carried on from this frame (${why}), so the transient stays as it was, on the device before the edit: make the change in smaller steps, or start the edited device afresh with define()` };
+            return { errors, reason: `the edit can't be carried on from this frame (${why}), so the transient stays as it was, on the device before the edit: start the edited device afresh with define()` };
           }
         }
         // (a transient frame's state, edited and carried, is the transient's: returned as carried, the

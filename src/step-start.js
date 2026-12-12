@@ -191,8 +191,9 @@ export function chargelessTerminal(model, t) {
 // (step-equation.js gaussIncrements, the stable form's), the sample's residual carried, not repaired: read
 // absolutely, the repair moved the mode ε alone holds by ε_mach·Δx·ℓ/λ_D² RT at any jump (advance's head).
 // A carry's sample, mapped onto a new grid, isn't consistent there, and its projection stays absolute.
-// gain (a carry's: Map terminal → mol/m²): how much more a driven terminal's charge is to come out than the sample's,
-// which the new device's contact laws make of unknowns that aren't on its rows yet.
+// gain (a carry's: { charges: Map terminal → mol/m², amounts: Float64Array over the stores }): how much more a driven
+// terminal's charge and each store's amount are to come out than the sample's, which the new device's laws make of
+// unknowns that aren't on its rows yet.
 export function projectStart(model, x, newton, before, changes, pins = null, levels = null, differenced = false, gain = null) {
   const L = model.layout, D = model.facts, acc = new Float64Array(2);
   if (before) {
@@ -518,7 +519,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         if (before) {
           let d = plate[t];
           held.forEach((st, k) => { d += gauge[k] * increment[st.index]; });
-          F[ts] = d - (gain?.get(t) ?? 0);
+          F[ts] = d - (gain?.charges.get(t) ?? 0);
         } else F[ts] = ws.S[ts] - target;
         scale[ts] = Math.abs(target) + Math.abs(ws.S[ts]) + capacitance;
         sensitivity[ts] = Math.abs(ws.S[ts]);
@@ -529,7 +530,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         scale[row] = Math.abs(target) + capacity;
         for (let k = 0; k < stores.length; k++) {
           const amount = ws.amount[stores[k].index];
-          F[row] += before ? increment[stores[k].index] : amount - targets[k];
+          F[row] += before ? increment[stores[k].index] - (gain ? gain.amounts[stores[k].index] : 0) : amount - targets[k];
           scale[row] += Math.abs(amount);
           sensitivity[row] += Math.abs(amount);
         }

@@ -1832,40 +1832,39 @@ variant that switched that terminal itself), so a solve that names nothing keeps
 | a face's structure (a dipole, a capacitance) | levels and amounts as above; φ̂ by Gauss | its own unknowns by name |
 | a species, region or port added or removed; regions reordered or renamed; any unknown with no counterpart | refused, by name | the reason says what carry would have to invent or destroy |
 
-Rule 2: each stretch the new drive conserves gets back its amount in the old state, its levels shifted
-together, jointly with φ̂ at every strictly neutral node held to its box's neutrality (one Newton solve
-over the stretches, φ̂'s diagonal eliminated). A stretch of a species that moves gets the old stores'
-amounts summed by what their rows mean (a region and a species, held boxes included). A species that
-doesn't (a trap's two states, a fixed ion, a redox site, a port's surface) is a stretch a box, and each
-box gets the amount that lay where it does: a place in a region (or along a port's window) is the
-fraction of the volume before it, and an old box's amount is spread evenly over the new boxes it
-overlaps, so a place's shares sum to its old total and a trap keeps its density. (Given the region's total,
-as a moving one is, every box would hold it all.) On a graded density the even spread is the old grid's sampling, half a cell
-off at most: the next solve conserves what it was handed. Those one-box stretches would each be a
-column of differences and a row of the dense solve (2 s a carry at 600 nodes); where the box's store is
-ideal and its φ̂ isn't one of the neutral unknowns, its level moves by ln(target/amount) alone
-(`shiftAlone`), and the Newton solve keeps the rest.
+Rule 2: what can't change in no time is the amount in each place. Every store's amount is the old
+one's, box by box, at any drive, and φ, the levels and the driven voltages follow from them on the new
+device's rows. (Keep an ion's level instead and let φ move, and the ion has drifted: a perovskite cell's
+vacancies, of D 1e-17 m²/s, crossed it in the carry of a doping edit at open circuit, every total exact and V_oc
+55 mV off.) Two kinds of ion keep their levels all the same: one a reservoir at a voltage feeds, which the reservoir
+supplies at once, and one a driven contact passes beside another, a salt's, whose net charge alone is kept.
+Holes at an open contact, recombining with electrons the other contact feeds, are the first kind too, so that a frame is carried
+alike at its held voltage and at its current (`classesOf`). A membrane's leak counts as a feed, since nothing but its rate tells it
+from a heterojunction's emission: an edit of a membrane's capacitance keeps its voltage, not its charge.
 
-Rule 2b: where a terminal is held at a current or behind a resistance, the conserved whole is the stretch,
-the boxes of the contacts that feed it and what those store. Rule 2's way of meeting it fails there twice. The box holds
-what its voltage and the new device's laws give it, so a total met without it is off by its share. And
-each ion's amount met box by box, at the φ it was mapped with, leaves two ions' totals a part in 10⁶ apart as charge
-through the bulk: with every total exact, a 100 µm cell regridded at open circuit started at −4 kV. So the
-moving ions keep their levels there instead, φ follows by Gauss and they screen one another, and each conserved
-total gets one unknown λ: the levels of its stretches, weighed as it weighs them, move together by λ, and with them
-the voltage of a contact that stores no charge of its own (`groupsOf`). Along such a direction no exchange
-with a contact changes its affinity, so two contacts on one stretch stay equal and a uniform change of μ° is a shift of V alone.
-Newton finds the λs on the projected state, its slopes by differences (`meetLaws`), an ion's total on its logarithm: 5 to 15 projections of
+Onto new nodes (rule 2a) the old device is put on them first, unedited (`onNodes`, compiled on the new
+device's cells), and the edit then goes node to node. The first step is the one place where levels are kept for the
+ions that move: each ion's amounts interpolated by themselves leave two ions a part in 10⁶ apart as charge through
+the bulk, and with every total exact a 100 µm cell regridded at open circuit started at −4 kV. At kept levels φ
+follows by Gauss and they screen one another, and since nothing but the grid has changed, what they move is its error.
+Each conserved total then gets one unknown λ: the levels of its stretches, weighed as it weighs them, move
+together by λ, and with them the voltage of a contact that stores no charge of its own. Along such a direction no
+exchange with a contact changes its affinity, so two contacts on one stretch stay equal. Newton finds the λs on the
+projected state, its slopes by differences (`meetLaws`), an ion's total on its logarithm: 5 to 15 projections of
 2 to 4 ms. One direction is stiff: every ion of a medium shifted by its charge number, φ with them, changes
 nothing but the charge on the walls, 1e-5 to 1e-9 of the ions, and differences along one ion's own shift can't show
 it. So each medium's net charge is an unknown and an equation in place of its largest ion's (`movesOf`). Where the medium is
-strictly neutral that charge answers to nothing and is skipped; where a reservoir's ion screens the others it isn't stiff, and isn't used. A contact that passes a salt's both ions keeps only their net charge, and one
-that a reservoir at a voltage feeds across the device keeps nothing: their levels and voltage stay. A total that can't
-be met to 1e-9 refuses the carry. Every conserved total is compared at the end, at any drive,
-by place in the old state (`ledgerOf`), and one that moved past 1e-9 of its terms is said: `amounts`, under r.amounts's labels, on the
-`carry.charge` warning or on one of its own, `carry.amount`. test/carry-whole.test.js holds what those totals can't see:
-the mirrored device, the order of the lists, an edit that changes nothing, a uniform μ°, an edit of size ε, and
-there and back. Rule 3: the step's own projection onto the algebraic rows
+strictly neutral that charge answers to nothing and is skipped; where a reservoir's ion screens the others it isn't stiff, and isn't used.
+A species that doesn't move (a trap's two states, a fixed ion, a redox site, a port's surface) is spread by place: an old box's
+amount evenly over the new boxes it overlaps, so a place's shares sum to its old total and a trap keeps its density,
+half an old cell off at most where that is graded.
+
+A total that can't be met to 1e-9 refuses the carry, as does a fixed charge edited beside sealed ions where its field can't
+be put on the rows, naming the charge. Every conserved total is compared at the end (`ledgerOf`), and one that moved past 1e-9 of its
+terms is said: `amounts`, under r.amounts's labels, on the `carry.charge` warning or on one of its own, `carry.amount`.
+test/carry-laws.test.js has the totals; test/carry-place.test.js what they can't see of the places (one state carried at two
+wires, two spellings of one device, D → 0, a frame that agrees with itself); test/carry-whole.test.js the rest (the mirrored
+device, the order of the lists, an edit that changes nothing, a uniform μ°, an edit of size ε, there and back). Rule 3: the step's own projection onto the algebraic rows
 (step-start.js `projectStart`, before = the carried state, its `levels` option holding an open
 stretch's levels): every box keeps its amount to 128 ulps, and a terminal driven by a current or
 behind R its stored charge. One held at a voltage keeps its V, and its stored charge is what Gauss

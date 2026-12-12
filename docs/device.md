@@ -1932,18 +1932,20 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   advance from, not yet a solution (its readouts show the mapped state). What's carried is
   physical, each value by what it means: a region by its name, a species by its name, a face by
   the regions on its two sides, a gate or a surface species by its name, a terminal by its name;
-  closed amounts are kept in moles, and a species that doesn't move (a trap, a fixed ion) keeps its
-  amount place by place. A grid of other cells averages a profile of it over them, so a length slider that
-  changes the number of cells back and forth flattens a sharp peak a little each time: carry each move
-  from the state you started with, not from the last. At a held current
-  (open circuit too) or behind a resistance, the ions, those at the contact and the charge it stores are kept as
-  one total, the contact's voltage following; one the new device can't hold refuses the carry, with both numbers. (A conserved total that
+  every amount stays where it is, box by box, whatever the edit and however the device is driven: no ion has had time to
+  move, so φ, the levels and a driven terminal's voltage are what jump. A longer region holds as many ions at a lower
+  concentration; a partition coefficient (a `mu0`, a `cRef`) edited in one region moves nothing through its face until
+  you advance. Onto a grid of other cells the state is interpolated, each region's totals kept. (A species
+  that doesn't move, a trap or a fixed ion, is averaged over the new cells, so a length slider that changes their
+  number back and forth flattens a sharp peak a little each time: carry each move from the state you started with, not from
+  the last.) At a held current or behind a resistance, the ions, those at the contact and the charge it stores are kept as
+  one total; one the new device can't hold refuses the carry, with both numbers. (A conserved total that
   moved in any other way is named in a warning, `carry.amount`.) Across a change of `T` the composition is kept at every node
   and the potentials in volts (a held terminal's V, φ within a region), a Donnan face's jump
   scaling with T as Donnan's does at a fixed composition; a species under a statistics model (whose
   excess moves with T) is refused there, as planned. What has no match starts cold, said in the warning
   `carry.restart` (`r.restarted`); a held voltage's stored charge that the carry moved is said in
-  `carry.charge`. A stretch open to a reservoir (a bath, an ohmic contact) keeps its levels, so a
+  `carry.charge`. A stretch open to a reservoir (a bath, an ohmic contact at a voltage), through a membrane too, keeps its levels instead, so a
   carry onto an edit of the device puts what the reservoir would supply in place at once, and skips
   the transient that brings it (an edit of the bath's own composition is the exception: the carried
   state keeps the old solution inside and the new one at the bath, and `advance` shows it diffusing
