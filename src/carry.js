@@ -1346,6 +1346,31 @@ function keepLevels(model, { old, state, drive: oldDrive }, pinned, shift, u, uL
   }
 }
 
+// φ̂ where levels moved with their reservoir's: what leaves the concentrations as they were, each box's ions weighing in by what they screen
+// (a bath read by another electrode moves every level by its z times that: volts, from which the projection's Newton can't come back)
+function liftPhi(model, { was, now }, moved, u, uLo, drive) {
+  const L = model.layout, { amount } = evaluate(model, u, uLo, drive, sample(model).ws), sum = new Float64Array(model.spec.grid.nNodes), size = new Float64Array(sum.length);
+  for (const [g, boxes] of now.places) if (was.places.has(g) && boxes[0].st.charge && boxes.some(({ row }) => row < L.n && moved[row])) boxes.forEach(({ st, box }, k) => {
+    const z = st.charge, o = was.places.get(g)[k].amount, c = o[0] + o[1], far = Math.log(amount[st.index] / c);
+    if (Number.isFinite(far)) { sum[box] += z * c * far; size[box] += z * z * c; }
+  });
+  const lift = sum.map((v, g) => (size[g] > 0 ? v / size[g] : 0)), { grid, regions, materials, ports } = model.spec, last = regions.length - 1;
+  // (the metals beside, out to a wire a current drives, and that wire's voltage with them)
+  for (const [ends, side] of [[regions.map((_, r) => r), 'right'], [regions.map((_, r) => last - r), 'left']]) {
+    const t = model.terminals.findIndex((q) => q.name === side), [far, near] = side === 'right' ? [grid.regionEnd, grid.regionStart] : [grid.regionStart, grid.regionEnd];
+    if (t < 0 || L.terminalSlot[t] < 0) continue;
+    const wet = ends.map((r) => !materials[regions[r].material].conductor).lastIndexOf(true), by = wet < 0 ? 0 : lift[far[ends[wet]]];
+    if (!by) continue;
+    for (const r of ends.slice(wet + 1)) for (let g = Math.min(near[r], far[r]); g <= Math.max(near[r], far[r]); g++) lift[g] = by;
+    u[L.terminalSlot[t]] += by;
+  }
+  for (const p of ports) { const ts = L.terminalSlot[model.terminals.findIndex((q) => q.name === p.name)]; if (ts >= 0 && p.nodes?.length) u[ts] += lift[p.nodes[p.nodes.length >> 1].g]; }
+  for (let r = 0; r < L.n; r++) {
+    const g = L.node[r];
+    if (g >= 0 && lift[g]) { if (L.kind[r] === 'phi') u[r] += lift[g]; else if (L.kind[r] === 'level' && materials[regions[grid.nodeRegion[g]].material].conductor) u[r] += L.gauge[r] * lift[g]; }
+  }
+}
+
 // Rule 2: model's state, from unknowns u that mean what the old state's do, with what each box stored in it (place), or, on new
 // nodes, what each stretch did. at: the old device, its state, drive sample and meanings.
 function settle(model, at, to, u, uLo, drive, place, had = oldAmountsOf(model, at.old, at.state, at.drive, at.from, to)) {
@@ -1360,6 +1385,7 @@ function settle(model, at, to, u, uLo, drive, place, had = oldAmountsOf(model, a
   if (place && at.old.spec.T === model.spec.T) {
     const shift = reservoirShift(model, at.old, classes.open);
     for (let r = 0; r < L.n; r++) if (shift.rows[r] && levels[r]) { two[0] = u[r]; two[1] = uLo[r]; addTerm(two, 1, shift.rows[r], 0); u[r] = two[0]; uLo[r] = two[1]; }
+    if (shift.rows.some((v) => v !== 0)) liftPhi(model, had, shift.rows, u, uLo, drive);
     keepLevels(model, at, classes.pinned, shift, u, uLo, drive);
   }
   const amounts = amountsFor(model, had, to, classes.level, place), charges = chargeTargets(model, total, classes.pinned, place);

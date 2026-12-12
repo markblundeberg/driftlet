@@ -1,0 +1,132 @@
+// A region made longer or shorter holds more, or less, of the same material (src/carry.js rule 2d): what a page's
+// thickness slider shows is what a cold start of the edited device would, and a slider dragged there and back leaves nothing behind. And what a
+// reservoir feeds is carried beside the reservoir's own level (rule 2).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile, units, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { families, rng, hash } from '../bench/families.js';
+import { perovskiteCell, ohmic, bath, half, metal, aqueous, AgAgCl, live } from '../src/kit.js';
+
+const ok = (r, what = '') => { assert.ok(r.ok, `${what}: ${r.reason}`); return r; };
+const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} against ${b} (allowed ${tol})`);
+const same = (a, b, tol, what) => near(a, b, tol * Math.abs(b), what);
+const ion = (D, mu0 = 0) => ({ D, mu0, cRef: 1000 }), fast = { promise: false };
+const totals = (r) => Object.fromEntries(r.amounts.map((a) => [a.label, a.amount]));
+const node = (r, n) => r.c[n].find(Number.isFinite);
+
+test('the kit\'s perovskite cell, its absorber thinner and thicker: J_sc, V_oc and the most power it gives are the new cell\'s own', () => {
+  const def = perovskiteCell({ V: 0 }), dev = compile(def), s = ok(dev.solve()), L = def.regions.find((r) => r.name === 'MAPbI₃').length;
+  for (const f of [0.95, 1.05, 1.25]) {
+    const next = dev.edit({ 'regions/MAPbI₃/length': f * L }), c = ok(next.carry(s)), [a, b] = [c, undefined].map((from) => ok(next.solve(from ? { from } : {}))), [oa, ob] = [a, b].map((from) => ok(next.solve({ from, I: { right: 0 } })));
+    assert.deepEqual(c.warnings.filter((w) => w.amounts || w.regions), [], `×${f}: nothing to say`);
+    same(a.terminals.right.current, b.terminals.right.current, 1e-6, `×${f}: J_sc`); near(oa.terminals.right.V, ob.terminals.right.V, 1e-7, `×${f}: V_oc`);
+    const power = (from) => Math.max(...[0.85, 0.95, 1].map((V) => { const r = ok(next.solve({ from, V: { right: V } })); return -V * r.terminals.right.current; }));
+    same(power(a), power(b), 1e-6, `×${f}: P`);
+  }
+});
+
+test('a diode its traps limit (J ∝ L⁻³ and steeper), made half as thick again: the traps at their density, the current the new diode\'s', () => {
+  const T = 300, Nv = units.perCm3(1e21), Nt = units.perCm3(1e17), contact = (b, V) => ({ V, terminal: 'h+', species: { 'h+': 'equilibrium' }, phi: { type: 'pinned', zeroCharge: -b } });
+  const dev = compile({ T, species: [{ name: 'h+', z: 1, cRef: Nv }, { name: 'T0', z: 0, cRef: 1 }, { name: 'T+', z: 1, cRef: 1 }], materials: { org: { epsr: 3, species: { 'h+': { D: (1e-8 * GAS_CONSTANT * T) / FARADAY, mu0: 0 }, T0: { D: 0, mu0: 0 }, 'T+': { D: 0, mu0: -units.eV(0.45) } } } },
+    regions: [{ name: 'layer', material: 'org', length: 1e-7, c0: { T0: Nt / 2, 'T+': Nt / 2 } }], contacts: { left: contact(0, 3), right: contact(0.5, 0) }, bulkReactions: [{ equation: 'h+ + T0 = T+', kf: { org: 1e6 } }], grid: { hmin: 1e-11, hmax: 1e-9, ratio: 1.15 } });
+  const thick = dev.edit({ 'regions/layer/length': 1.5e-7 }), a = ok(thick.solve({ from: ok(thick.carry(ok(dev.solve()))) })), b = ok(thick.solve());
+  same(a.terminals.left.current, b.terminals.left.current, 1e-6, 'J'); const m = a.x.length >> 1; same(a.c.T0[m] + a.c['T+'][m], Nt, 1e-9, 'the traps\' density');
+});
+
+// silver in dilute nitric silver nitrate, strictly neutral, each face with its double layer below the grid
+const silverCell = () => {
+  const silver = half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 }), face = { capacitance: { C: 0.2, zeroCharge: 0.1 }, diffuse: { epsr: 78.4 }, reactions: [{ ...silver, k0: 1e-3, alpha: 0.5 }] };
+  return compile({ T: 298.15, library: [aqueous(['H+', 'Ag+', 'NO3-'], { epsr: 0 }), metal('Ag')], regions: [{ name: 'anode', material: 'Ag', length: 1e-6 }, { name: 'cell', material: 'water', length: 20e-6, c0: { 'H+': 1, 'Ag+': 10, 'NO3-': 11 } }, { name: 'cathode', material: 'Ag', length: 1e-6 }],
+    interfaces: { 'anode|cell': face, 'cell|cathode': face }, contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0.05 }) }, grid: { hmin: 0.1e-6, hmax: 1e-6 } });
+};
+test('a silver cell lengthened while it runs, at its voltage and its current: the new cell\'s nitrate and current', () => {
+  const dev = silverCell(), s = ok(dev.solve()), next = dev.edit({ 'regions/cell/length': 22e-6 }), cold = ok(next.solve());
+  const V = ok(next.solve({ from: ok(next.carry(s)) })), I = ok(next.solve({ from: ok(next.carry(ok(dev.solve({ from: s, I: { right: s.terminals.right.current } })))), V: { right: 0.05 } }));
+  for (const [how, r] of [['at its voltage', V], ['at its current', I]]) { same(r.terminals.right.current, cold.terminals.right.current, 1e-6, `${how}: I`); for (const [k, v] of Object.entries(totals(cold))) same(totals(r)[k], v, 1e-9, `${how}: ${k}`); }
+});
+
+test('lithium | a solid electrolyte of one ion | lithium, its thickness edited in mid-run: carried, from 0.05% to 10%, and on to the new cell\'s current', () => {
+  const face = { phi: 'uncharged', reactions: [{ ...half('Li+ + e- = Li(s)', { 'Li(s)': 0 }), k0: 1e-3 }] }, L = 20e-6;
+  const dev = compile({ T: 300, species: [{ name: 'e-', z: -1 }, { name: 'Li+', z: 1 }], materials: { Li: { conductor: { species: 'e-', conductivity: 1e7 } }, se: { epsr: 0, species: { 'Li+': ion(1e-12) } } }, regions: [{ name: 'a', material: 'Li', length: 1e-6 }, { name: 'se', material: 'se', length: L, fixedCharge: -1000 * FARADAY, c0: { 'Li+': 1000 } }, { name: 'b', material: 'Li', length: 1e-6 }],
+    interfaces: { 'a|se': face, 'se|b': face }, contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0.05 }) }, grid: { hmin: 5e-8, hmax: 1e-6 } });
+  const mid = ok(dev.advance({ from: ok(dev.solve()), by: 1, ...fast }));
+  for (const f of [1.0005, 1.02, 1.1]) { const next = dev.edit({ 'regions/se/length': f * L }), c = ok(next.carry(mid), `×${f}`); same(node(c, 'Li+'), 1000, 1e-9, 'its Li⁺'); same(ok(next.advance({ from: c, by: 1, ...fast })).terminals.right.current, ok(next.solve()).terminals.right.current, 1e-6, `×${f}: I`); }
+});
+
+// Ions sealed across two regions, which share them as the bias has it
+const plate = (V) => ({ V, capacitance: { C: 0.1, zeroCharge: 0 } });
+const pair = ({ names, a, b, qa = 0, qb = 0, mu = 0, L }) => compile({ T: 300, species: names.map(([name, z]) => ({ name, z })), materials: Object.fromEntries([['a', 0], ['b', mu]].map(([m, v]) => [m, { epsr: 78, species: Object.fromEntries(names.map(([n, z]) => [n, ion(1e-9, z > 0 ? v : 0)])) }])),
+  regions: [{ name: 'A', material: 'a', length: L, c0: a, fixedCharge: qa * FARADAY }, { name: 'B', material: 'b', length: L, c0: b, fixedCharge: qb * FARADAY }], interfaces: { 'A|B': { dipole: 0, species: Object.fromEntries(names.map(([n]) => [n, 'equilibrium'])) } }, contacts: { left: plate(0), right: plate(0) }, grid: { hmin: 2e-10, hmax: L / 30 } });
+const cation = [['M+', 1]], salt = [['M+', 1], ['X-', -1]];
+for (const [name, k] of Object.entries({
+  'one ion over two backgrounds': { names: cation, a: { 'M+': 100 }, b: { 'M+': 40 }, qa: -100, qb: -40 },
+  'a salt, less soluble on one side': { names: salt, a: { 'M+': 10, 'X-': 10 }, b: { 'M+': 10, 'X-': 10 }, mu: 2000 },
+  'a salt put in at 10 and 100 mM, mixed since': { names: salt, a: { 'M+': 10, 'X-': 10 }, b: { 'M+': 100, 'X-': 100 } },
+  'two cations beside a charged film': { names: [['M+', 1], ['K+', 1], ['X-', -1]], a: { 'M+': 10, 'K+': 5, 'X-': 15 }, b: { 'M+': 60, 'K+': 50, 'X-': 10 }, qb: -100 },
+})) test(`ions sealed across two regions, one lengthened at one bias and shortened at another, three times over: ${name}`, () => {
+  for (const L of [2e-7, 1e-5]) {
+    const dev = pair({ ...k, L }), s0 = ok(dev.solve()), here = totals(s0), mid = ok(dev.advance({ by: (L * L) / 1e-9 / 20, I: { right: 0 }, ...fast }));
+    for (const f of [1.1, 0.8]) {
+      const next = dev.edit({ 'regions/A/length': f * L }), there = totals(ok(next.solve()));
+      let s = ok(dev.solve({ from: s0, V: { right: 0.3 } }));
+      for (let turn = 0; turn < 3; turn++) {
+        const c = ok(next.carry(s), `×${f}`); for (const [w, v] of Object.entries(there)) same(totals(c)[w], v, 1e-12, `×${f}, there ${turn}: ${w}, against the cold cell's`);
+        s = ok(dev.solve({ from: ok(dev.carry(ok(next.solve({ from: c, V: { right: -0.3 } })))), V: { right: 0.3 } })); for (const [w, v] of Object.entries(here)) same(totals(s)[w], v, 1e-12, `×${f}, back ${turn}: ${w}`);
+      }
+      // (no net charge: in mid-run at open circuit, over 10 µm, one ion in a million would be volts)
+      near(ok(next.carry(mid)).terminals.right.V, mid.terminals.right.V, 0.01, `×${f}, in mid-run: V`);
+    }
+  }
+});
+
+test('a pair one of which is spent, its cell made shorter: the pair\'s total is the new cell\'s, what the salt beside it misses is said, and a page solves the cell afresh', async () => {
+  const { def, plan } = families.echem(rng(hash('echem') + 5000)), L = def.regions.find((r) => r.name === 'cell').length, dev = compile({ ...def, contacts: { ...def.contacts, [plan.side]: { ...def.contacts[plan.side], V: plan.V } } });
+  const s = ok(dev.solve()), next = dev.edit({ 'regions/cell/length': 0.8 * L }), cold = ok(next.solve()), c = ok(next.carry(s)), iron = (r) => Object.entries(totals(r)).find(([l]) => /Fe/.test(l))[1];
+  assert.ok(s.c['Fe3+'].every((v) => !(v > 1e-3)), `Fe³⁺ spent: ${node(s, 'Fe3+')}`);
+  same(iron(c), iron(cold), 1e-9, 'the iron');
+  const said = c.warnings.find((x) => x.code === 'carry.amount'); assert.ok(said, 'said'); for (const { what, before, after } of said.amounts) { assert.match(what, /Na\+|NO3-/); same(before, totals(cold)[what], 1e-9, `${what}, as it should be`); same(after, before, 5e-3, what); }
+  const lv = live(dev.definition); try { await lv.ready; const e = await lv.edit({ 'regions/cell/length': 0.8 * L }); assert.equal(e.info.start, 'cold'); same(e.result.terminals.right.current, cold.terminals.right.current, 1e-9, 'I'); } finally { lv.close(); }
+});
+
+// llms.txt's stirred electrode: Fe³⁺ and Fe²⁺ from a bath, E° written in the ion's μ° or in the reaction
+const stirred = (X = 0) => { const bulk = { 'K+': 500, 'Cl-': 535, 'Fe3+': 5, 'Fe2+': 10 }, rx = half('Fe3+ + e- + X = Fe2+', { X });
+  return { T: 298.15, library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')], regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'layer', material: 'water', length: 20e-6, c0: bulk }], interfaces: { 'Pt|layer': { phi: 'uncharged', reactions: [{ ...rx, k0: 1e-3 }] } }, contacts: { left: ohmic({ carriers: ['e-'], V: 0.5 }), right: bath(bulk, { reference: AgAgCl, V: 0 }) }, grid: { hmin: 1e-8, hmax: 1e-6 } }; };
+test('E° edited beside a bath, written in the ion\'s μ° or in the reaction: V jumps by it, no ion moves, and the run goes on', () => {
+  const dev = compile(stirred()), m0 = dev.definition.materials.water.species['Fe3+'].mu0, rest = ok(dev.solve({ I: { left: 0 } })), run = ok(dev.advance({ from: rest, by: 0.01, I: { left: 20 }, ...fast }));
+  for (const mV of [50, -5, 5]) { const X = (mV * FARADAY) / 1000, ways = [dev.edit({ 'materials/water/species/Fe3+/mu0': m0 + X }), dev.edit({ 'interfaces/Pt|layer/reactions': stirred(X).interfaces['Pt|layer'].reactions })];
+    for (const [what, s] of [['at rest', rest], ['in mid-run', run]]) for (const [k, next] of ways.entries()) {
+      const c = ok(next.carry(s)), on = ok(next.advance({ from: c, by: 0.01, ...fast })), want = s.terminals.left.V + mV / 1000;
+      near(c.terminals.left.V, want, 1e-6, `${mV} mV ${what}, way ${k}: V`); for (const n of ['Fe3+', 'Fe2+', 'K+', 'Cl-']) c.c[n].forEach((v, g) => { if (Number.isFinite(v)) same(v, s.c[n][g], 1e-9, n); });
+      near(on.terminals.left.V, ok(dev.advance({ from: s, by: 0.01, ...fast })).terminals.left.V + mV / 1000, 1e-6, `${mV} mV ${what}, way ${k}: V 10 ms on`);
+    } }
+  // (the bath read by another electrode: the voltage by as much as the two differ, and nothing moves)
+  const bulk = stirred().contacts.right.bath.c, wire = ok(dev.edit({ 'contacts/right': bath(bulk, { reference: 'Cl-', V: 0 }) }).carry(run));
+  near(run.terminals.left.V - wire.terminals.left.V, wire.phi[2] * -1 + run.phi[2], 1e-9, 'V, and φ in the solution'); assert.ok(Math.abs(wire.terminals.left.V - run.terminals.left.V) > 1); same(node(wire, 'Fe3+'), node(run, 'Fe3+'), 1e-9, 'Fe³⁺');
+  // (a bath of another composition is the reservoir's change, not the material's: what is beside it stays, and the bath's ions come in their time)
+  same(node(ok(dev.edit({ 'contacts/right': bath({ 'K+': 500, 'Cl-': 550, 'Fe3+': 10, 'Fe2+': 10 }, { reference: AgAgCl, V: 0 }) }).carry(rest)), 'Fe3+'), 5, 1e-9, 'Fe³⁺ at the electrode, the bath\'s doubled');
+});
+
+test('a gas a bath feeds through a film, its solubility tripled in mid-run: none has had time to come', () => {
+  const T = 298.15, mu = (c) => GAS_CONSTANT * T * Math.log(c / 1000), gas = (mu0) => ({ T, species: [{ name: 'O2', z: 0 }, { name: 'K+', z: 1 }, { name: 'Cl-', z: -1 }], materials: { film: { epsr: 0, species: { O2: ion(1e-11, mu0), 'K+': ion(1e-9), 'Cl-': ion(1e-9) } } }, regions: [{ name: 'film', material: 'film', length: 1e-4, c0: { O2: 1e-3, 'K+': 10, 'Cl-': 10 } }],
+    contacts: { left: { terminal: 'K+', phi: 'bulk', species: { 'K+': 'equilibrium', 'Cl-': { type: 'equilibrium', offset: 0.05 }, O2: { type: 'equilibrium', mu: mu(1) } }, V: 0 }, right: { terminal: 'K+', phi: 'bulk', species: { 'K+': 'equilibrium', 'Cl-': { type: 'equilibrium', offset: 0.05 }, O2: 'blocked' }, V: 0 } }, grid: { hmin: 1e-7, hmax: 2e-6 } });
+  const dev = compile(gas(0)), s = ok(dev.advance({ by: 50, ...fast })), next = dev.edit({ 'materials/film/species/O2/mu0': mu(1000 / 3) }), c = ok(next.carry(s)), inside = (r) => r.c.O2.map((v, k) => [v, k]).slice(1);
+  for (const [v, k] of inside(c)) same(v, s.c.O2[k], 1e-9, `node ${k}`); same(c.c.O2[0], 3 * s.c.O2[0], 1e-9, 'at the bath');
+});
+
+test('the corrosion drop of docs/templates.md, its double layer in half-molar salt, edited as it runs: φ is held by a charge the ions\' sums hardly show, and every edit is carried', () => {
+  const T = 298.15, RT = GAS_CONSTANT * T, R = 3e-3, height = (r) => Math.max(1e-3 * (1 - (r / R) * (r / R)), 2e-5), lib = aqueous(['Na+', 'Cl-', 'Fe2+', 'OH-', 'H+'], { epsr: 0 }), H2O = -237129;
+  lib.species.push({ name: 'O2', z: 0, cRef: 1000 }, { name: 'e-', z: -1 }); lib.materials.water.species.O2 = { D: 2e-9, mu0: 16.4e3 };
+  const rings = [0, 1, 2, 3, 4, 5].map((k) => ({ name: `ring${k}`, r: ((k + 0.5) / 6) * R })), per = (f) => Object.fromEntries(rings.map((q) => [q.name, f(q)])), x = Array.from({ length: 61 }, (_, j) => (j / 60) * R), rx = (k0) => [{ equation: 'Fe2+ + 2 e- = Fe(s)', fixed: { 'Fe(s)': 0 }, k0, alpha: 0.5 }, { equation: 'O2 + 2 H2O + 4 e- = 4 OH-', fixed: { H2O }, k0: 3e-9, alpha: 0.125 }];
+  for (const { name } of rings) lib.materials[name] = lib.materials.water;
+  const dev = compile({ T, library: [lib], geometry: { area: { x, values: x.map((r) => 2 * Math.PI * r * height(r)) } }, regions: rings.map(({ name }) => ({ name, material: name, length: R / 6, c0: { 'Na+': 500, 'Cl-': 500 + 2e-6, 'Fe2+': 1e-6, 'OH-': 1e-4, 'H+': 1e-4, O2: 0.26 } })),
+    bulkReactions: [{ equation: 'H+ + OH- = H2O', fixed: { H2O }, kf: per(() => 1.4e8) }, { equation: 'Air = O2', fixed: { Air: 16.4e3 + RT * Math.log(0.26 / 1000) }, kf: per(({ r }) => (2e-9 * 0.26) / (height(r) * height(r))) }],
+    ports: per(({ name, r }) => ({ region: name, terminal: 'e-', V: 0, area: 1 / height(r), capacitance: { C: 0.2, zeroCharge: -0.4 }, reactions: rx(5e-6) })), grid: { hmin: 5e-6, hmax: 60e-6, ratio: 1.2 } });
+  const all = (path, v) => Object.fromEntries(rings.map(({ name }) => [`ports/${name}/${path}`, v])), edits = [all('reactions', rx(1e-5)), all('capacitance/C', 0.3), all('capacitance/zeroCharge', -0.35), { 'materials/ring0/species/Cl-/mu0': (dev.definition.materials.ring0.species['Cl-'].mu0 ?? 0) + 1 }, { 'regions/ring5/length': 5.1e-4 }].map((p) => dev.edit(p));
+  const salt = (r) => Object.entries(totals(r)).filter(([l]) => /Na|Cl/.test(l)).map(([, v]) => v), landed = salt(ok(edits[4].advance({ by: 1e-6, ...fast })));
+  assert.equal(landed.length, 2);
+  let s = null;
+  for (const to of [0.1, 1, 3, 10, 30, 60, 120, 300, 600, 1200, 2400, 3600]) {
+    s = ok(dev.advance({ ...(s && { from: s }), to }));
+    edits.forEach((next, k) => { const c = ok(next.carry(s), `${to} s, edit ${k}`); if (k === 4) salt(c).forEach((v, q) => same(v, landed[q], 1e-9, `${to} s, the rim's ring longer: the salt of a drop landed so`)); });
+  }
+});
