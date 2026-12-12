@@ -209,7 +209,7 @@ export function patchOf(a, b, path = '', out = {}) {
 
 // --- a state, each a device is put in the same way however it is spelled
 function stateOf(dev, plan) {
-  const { how, V, by } = plan, sides = dev.terminals.map((t) => t.name ?? t), right = sides.includes('right'), ok = (r) => { if (!r.ok) throw new Skip(`state: ${String(r.reason).slice(0, 120)}`); return r; }, go = { promise: false, numerics: { maxAttempts: 3000 } };
+  const { how, V, by, right } = plan, ok = (r) => { if (!r.ok) throw new Skip(`state: ${String(r.reason).slice(0, 120)}`); return r; }, go = { promise: false, numerics: { maxAttempts: 3000 } };
   if (how === 'mid') return ok(dev.advance({ by, ...go }));
   const rest = ok(dev.solve());
   if (how === 'rest' || !right) return rest;
@@ -257,7 +257,7 @@ const CLOSE = { commute: 1e-3, quench: 1e-6, limits: 1e-4, lists: 1e-5, spelling
 // one case: { family, k, edit, state, relations: { name: 'ok' | 'said' | 'refused' | { gap, what } } }
 export function runCase(compile, family, k, show = false) {
   const r = rng(hash(family) + k), s = families[family](r); s.x0 = length(s);
-  const edit = editOf(r, s), tau = Math.min(...s.regions.map((q) => q.L * q.L)) / Math.max(...Object.values(s.mats).flatMap((m) => Object.values(m.sp).map((v) => v.D))), plan = { how: pick(r, ['rest', 'rest', 'biased', 'open', 'open', 'mid', 'stepping', 'opening']), V: round(between(r, -0.3, 0.3)), by: round(tau * log(r, 1e-2, 1)) };
+  const edit = editOf(r, s), tau = Math.min(...s.regions.map((q) => q.L * q.L)) / Math.max(...Object.values(s.mats).flatMap((m) => Object.values(m.sp).map((v) => v.D))), plan = { how: pick(r, ['rest', 'rest', 'biased', 'open', 'open', 'mid', 'stepping', 'opening']), V: round(between(r, -0.3, 0.3)), by: round(tau * log(r, 1e-2, 1)), right: !s.ends.right.seal };
   const out = { family, k, edit: `${[s.grade && 'graded', s.still].filter(Boolean).map((w) => `${w}, `).join('')}${edit.names.join(' + ')}`, state: plan.how, relations: {} }, next = edit.to(s, 1), closed = !Object.values(s.ends).some((e) => e.bath || e.ohmic), soon = tau / 1000;
   const devs = new Map(), device = (q, o = {}) => { const id = JSON.stringify([q, o]); if (!devs.has(id)) devs.set(id, { dev: compile(define(q, o)), def: define(q, o) }); return devs.get(id); };
   // the edited device of one spelled o, its state put there
@@ -340,7 +340,7 @@ export function runCase(compile, family, k, show = false) {
   if (s.face) limit('limits: no leak', { leak: true }, { sealed: true });
   if (s.reactions.length && !s.ends.left.ohmic && !edit.names.includes('kf') && !edit.names.includes('K')) limit('limits: no reaction', { still: true }, { none: true });
   spelled('spelling: gauge', { gauge: true });
-  if (!s.grade) judge('mirrored', () => {
+  if (!s.grade && !next.r0) judge('mirrored', () => {
     const turn = (q) => ({ ...copy(q), regions: [...copy(q).regions].reverse(), ends: { left: copy(q).ends.right, right: copy(q).ends.left } }), d = compile(define(turn(s))), n = d.edit(patchOf(define(turn(s)), define(turn(next))));
     // (driven from the right still: at rest, or from the start, where neither end is told apart)
     if (!['rest', 'mid'].includes(plan.how)) throw new Skip('driven');

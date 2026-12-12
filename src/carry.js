@@ -716,7 +716,7 @@ function carryRun(model, old, state, shaped = old) {
   };
   // Rule 3a: in strictly neutral water at a driven end nothing stores a charge, so φ and V̂ answer to the currents: one step of no length to speak of
   if (!switchOnly && strict(model) && model.terminals.some((t) => t.drive !== 'V')) {
-    const at = state.time ?? 0, on = advance(model, { ...next, time: 0, carried: undefined }, {}, { t0: 0, t1: instant(model), promise: false, maxAttempts: 100 });
+    const t1 = instant(model), on = advance(model, { ...next, time: 0, carried: undefined }, {}, { t0: 0, t1, initialStep: t1, promise: false, rtol: 0.1, atol: 10, maxAttempts: 4 });
     if (on.ok) { next.u = on.state.u; next.uLo = on.state.uLo; if (on.state.terminals) next.terminals = on.state.terminals; }
   }
   return { ok: true, state: next, warnings, carried: { exact: switchOnly || exact, switched: switchOnly, ...(Object.keys(charges).length && { charges }) } };
