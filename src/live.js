@@ -333,7 +333,7 @@ export function live(def, opts) {
         const warm = r;
         r = await next.solve(ctl);
         start = 'cold';
-        if (!r.ok) { drop(next); return { errors, reason: warm && warm.reason !== r.reason ? `${warm.reason}; and from cold: ${r.reason}` : r.reason }; }
+        if (!r.ok) { drop(next); return { errors, reason: !warm ? r.reason : `${warm.reason}; and from cold${warm.reason === r.reason ? ', the same' : `: ${r.reason}`}` }; }
       }
     } catch (error) {
       // (a wrong drive: the solve's own refusal, a CallError naming the fix)
