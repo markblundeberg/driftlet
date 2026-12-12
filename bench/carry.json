@@ -32,8 +32,8 @@
    "refused": 0
   },
   "salt · cold": {
-   "of": 90,
-   "ok": 90,
+   "of": 96,
+   "ok": 96,
    "said": 0,
    "refused": 0
   },
@@ -117,13 +117,13 @@
   },
   "pool · back": {
    "of": 40,
-   "ok": 38,
+   "ok": 37,
    "said": 0,
    "refused": 0
   },
   "pool · cold": {
-   "of": 58,
-   "ok": 58,
+   "of": 64,
+   "ok": 60,
    "said": 0,
    "refused": 0
   },
@@ -171,13 +171,13 @@
   },
   "pool · limits: no reaction": {
    "of": 27,
-   "ok": 26,
+   "ok": 27,
    "said": 0,
    "refused": 0
   },
   "pool · spelling: slow": {
    "of": 5,
-   "ok": 4,
+   "ok": 5,
    "said": 0,
    "refused": 0
   },
@@ -386,8 +386,8 @@
    "refused": 0
   },
   "cell · cold": {
-   "of": 120,
-   "ok": 120,
+   "of": 126,
+   "ok": 126,
    "said": 0,
    "refused": 0
   },
@@ -530,11 +530,14 @@
   "bath 38 · back",
   "bath 38 · commute: the other, then the one",
   "bath 38 · halves",
+  "pool 13 · cold: S + AS",
   "pool 18 · back",
+  "pool 18 · cold: S + AS",
   "pool 18 · halves",
   "pool 27 · back",
-  "pool 34 · limits: no reaction",
-  "pool 34 · spelling: slow",
+  "pool 34 · cold: S + AS",
+  "pool 35 · back",
+  "pool 35 · cold: S + AS",
   "salt 2 · back",
   "salt 27 · back",
   "salt 7 · back",

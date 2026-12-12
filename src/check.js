@@ -55,8 +55,8 @@
 //   about half. Nothing above its floor: null, "the grid is unchecked".
 //   Beside it, the grid's error as the state itself shows it (grid-error.js, grid-voice.js: Newton once more from
 //   the state, refine or not): its worst reading in words, and where it and the change part by over half of the
-//   larger, which to believe. Where it is over 2·tol and the change passed, false: the change
-//   falls short at first order. (What the coarse grid missed of a c0 profile, a peak between two nodes, the finer one reads afresh.) Where the
+//   larger, which to believe. Where it is over 2·tol and the change passed, false: the change can't see what the
+//   coarse grid sampled wrong (a c0 profile's peak between two nodes), and falls short at first order. Where the
 //   carry there moved a conserved amount it judges alone, false over 2·tol.
 //   details.errors has each reading (grid-voice.js gridReadings); the report's gridErrors the same
 //   numbers in the result's shape, null where there is no estimate or it means nothing.
@@ -617,8 +617,8 @@ function compared(estimate, finer, tol) {
   if (!apart.length) return say(`${own}, and the finer solve agrees`);
   const q = apart.reduce((m, x) => (size(x) > size(m) ? x : m)), less = Math.abs(q.change) < Math.abs(q.relative);
   const both = `. The two part over ${q.name}: ${said(q, trust)} by the estimate, ${said({ ...q, error: (4 / 3) * q.change * q.scale }, 'about')} by the finer solve's change. `;
-  return say(own + both + (est.target === 'c0' ? "This grid's own sample of the definition's c0 misses some of it, which the finer grid reads afresh" : less
-    ? 'Believe the estimate: the change falls short of the error where the scheme is first order'
+  return say(own + both + (less
+    ? `Believe the estimate: ${est.target === 'c0' ? "the finer solve was given this grid's own sample of the definition's c0, so it can't show what the sample missed (solve the finer device cold to see it)" : 'the change falls short of the error where the scheme is first order'}`
     : trust === 'at least' ? 'Believe the change: the cells at a wall are long for the layer there, where the estimate falls short'
       : "That is more than these cells' error, so the finer solve is likely another steady state: compare with a cold solve on each grid"),
   less && Math.abs(q.relative) > 2 * tol);

@@ -1852,9 +1852,9 @@ the steps, and the first instant read 10⁷ A/m².
 A length (rule 2d) isn't something the ions go through. The definition writes densities, so a longer region brings its fixed charge, and
 its ions have to come with it: kept as they were, 20 nm more of a perovskite held a net charge of 0.05 C/m², which the contacts' carriers hid, and J_sc fell from
 221 to 42 A/m² with every book balanced. `restock` puts the old state's amounts in the new lengths, and the edit then goes node to node as any other. One question is asked, once,
-of the state on its own nodes: is each total nothing changes still what c0 made it (`writtenTotals`)? Those are put at what c0 makes of the new device, summed
-from its definition box by box, so a cell holds what its own cold start would, whatever the path. (Asked after the state had been put on
-new nodes, a graded film's total read 17 ppm off c0's, was taken for one with a history, and came out a fifth short.) The profile is the stretched one, and as near to it
+of the state on its own nodes: is each total nothing changes still what c0 made it (`writtenTotals`)? Those change by what c0 makes of the new device beside what it made of the old, each summed
+from its definition box by box, so a cell holds what its own cold start would, whatever the path. Another grid's sample of a profile is off by parts in a million and is still
+c0's; its offset goes along. (Held to equality instead, and asked after the state had been put on new nodes, a graded film's total was taken for one with a history and came out a fifth short.) The profile is the stretched one, and as near to it
 as those totals and each box's net charge allow: $`c\,e^{\Sigma x\lambda - z\psi}`$, one $`\lambda`$ per total, with $`x`$ what the species counts in it, and one
 $`\psi`$ per box. The $`\lambda`$ are per total and not per species so that a pair at equilibrium stays there: lengthened with each isomer given its own c0,
 a film at rest started to react. An ion that can't move takes no $`\psi`$, so a background of them is carried as the same charge written `fixedCharge`.

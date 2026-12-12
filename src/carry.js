@@ -77,8 +77,10 @@
 //   2d. Onto new lengths, or a new cross-section, a longer region holds more of the same material, a shorter one less: the definition writes densities, so its
 //      fixed charge comes with the length, and what it holds must too, or the difference is a net charge nobody put there. The old state's amounts are put in the
 //      new device first (restock), and rules 2 and 3 keep those. Each total nothing changes (a combination over stretches: an ion sealed in, a pair that reacts, sites and
-//      what sits on them) that is still what c0 makes it in the state, read once on the state's own nodes, is put at what c0 makes it on the new
-//      device's (writtenTotals): a cold start's, wherever the ions went and however often a length went out and back. What can't move isn't moved. The
+//      what sits on them) that is still what c0 makes it in the state, read once on the state's own nodes, changes by what c0 makes on the new device's nodes beside
+//      what it made there (writtenTotals): a cold start's, wherever the ions went and however often a length went out and back. (Still c0's: to a part in a
+//      thousand, and the difference kept, so a state some other grid sampled c0 for is no history.) Onto new nodes alone the same goes for a total that counts ions, since the
+//      fixed charge beside them is read afresh there; a neutral one is kept. What can't move isn't moved. The
 //      rest is the stretched profile, every concentration as it was, and no more than the totals and charges need: one multiplier for each total,
 //      so that a reaction at equilibrium stays there, and one ψ in each box for its net charge, which stays what it was, the new
 //      material being neutral. (A layer's charge stretched with it would leave, at a held current, volts through the bulk.) A total that isn't c0's any
@@ -588,10 +590,11 @@ function carryRun(model, old, state, shaped = old) {
     // rule 5: nothing moves
   } else {
     at = { old: shaped, state, drive: oldDrive, from };
-    const same = sameNodes(model, shaped), before = { old, state, drive: oldDrive, from }, written = writtenTotals(model, to, before);
-    if (!same && sT === 1 && sameButGrid(shaped.definition, model.definition)) {
+    const same = sameNodes(model, shaped), before = { old, state, drive: oldDrive, from }, regrid = !same && sT === 1 && sameButGrid(shaped.definition, model.definition), written = writtenTotals(model, to, before, !regrid), backed = backgrounds(before);
+    if (regrid) {
       // a regrid alone (rule 2a): the new device is the old one on other nodes
       const on = oldAmountsOf(model, shaped, state, oldDrive, from, to);
+      on.backed = backed;
       restock(model, shaped, from, on, written, false);
       whole = ledgerOf(model, shaped, on, to, false);
       out = settle(model, at, to, u, uLo, drive, false, on);
@@ -603,7 +606,8 @@ function carryRun(model, old, state, shaped = old) {
         const { invented: none } = mapOnto(mid, means, old, from, state, (j) => oldDrive[j], m.u, m.uLo);
         need(!none.length, `on the new device's nodes the old one has ${none.slice(0, 3).map((k) => named(mid.spec, k)).join('; ')}, which the state has nothing to say about`);
         const on = oldAmountsOf(mid, shaped, state, oldDrive, from, means);
-        restock(mid, shaped, from, on, writtenTotals(mid, means, before), false);
+        on.backed = backed;
+        restock(mid, shaped, from, on, writtenTotals(mid, means, before, false), false);
         at = { old: mid, state: settle(mid, at, means, m.u, m.uLo, midDrive, false, on), drive: midDrive, from: means };
         const again = sT === 1 ? at.state : inUnitsOf(mid, at.state, sT);
         mapOnto(model, to, mid, means, again, (j) => (sT !== 1 && mid.terminals[j].drive !== 'I' ? midDrive[j] * sT : midDrive[j]), u, uLo);
@@ -615,7 +619,7 @@ function carryRun(model, old, state, shaped = old) {
       if (!(sT === 1 && shaped === old && sameReadings(model, at.old, had.ows, u, uLo, drive))) out = settle(model, at, to, u, uLo, drive, true, had);
     }
     // (held to what c0 makes of it, summed from the definition, where it is c0's; else to what the state had)
-    laws = keptOf(model).conserved.map((w) => { const law = whole(w), { key, moves, cold } = writtenLaw(model, to, w); return { ...law, total: (moves ? written.totals.get(key) : written.fixed.get(key) && cold) || law.total }; });
+    laws = keptOf(model).conserved.map((w) => { const law = whole(w), { key, moves, cold } = writtenLaw(model, to, w); return { ...law, total: moves ? written.get(key) ?? law.total : regrid && backed.has(key) ? cold : law.total }; });
   }
   // the laws' targets: the carried state's own amounts, by the new drive's conserved combinations
   const ws = evaluate(model, out.u, out.uLo, drive, sample(model).ws), gaussAllowance = allowanceOf(model, out, at ?? { old, state }, ws);
@@ -871,32 +875,44 @@ function shareOfStore(model, w) {
   const of = new Map(w), { layout: L, facts: D } = model;
   return (st) => { if (st.row < L.n) return (st.row >= 0 && of.get(D.stretches.id[st.row])) || 0; const rb = L.readbacks[st.row - L.n]; return (rb.gauge && of.get(D.ns + rb.terminal) * rb.gauge) || 0; };
 }
-// The combination's name on any nodes, its total by c0 (NaN where c0 doesn't say), and whether any of it moves
+// The combination's name on any nodes, its total by c0 (NaN where c0 doesn't say), whether any of it moves, and whether it counts an ion
 function writtenLaw(model, means, w) {
   const share = shareOfStore(model, w), { grid, regions } = model.spec, name = new Set(w.filter(([q]) => q >= model.facts.ns).map(([q, x]) => `${x}·${model.terminals[q - model.facts.ns].name}`)), two = new Float64Array(2);
-  let moves = false, known = true;
+  let moves = false, known = true, charged = false;
   for (const st of model.layout.stores) {
     const x = st.of === 'species' && !st.isotherm ? share(st) : 0;
     if (!x) continue;
     if (!/^region:/.test(st.record)) { known = false; continue; }
     const reg = regions[grid.nodeRegion[st.box]];
-    name.add(`${x}·${speciesName(model.spec, st.species)}@${reg.name}`); moves ||= !still(model, st);
+    name.add(`${x}·${speciesName(model.spec, st.species)}@${reg.name}`); moves ||= !still(model, st); charged ||= st.charge !== 0;
     addTerm(two, x * st.measure, c0At(reg, st.species, grid.x[st.box]), 0);
   }
-  return { w, key: [...name].sort().join(' '), moves, cold: known ? two[0] + two[1] : NaN };
+  return { w, key: [...name].sort().join(' '), moves, charged, cold: known ? two[0] + two[1] : NaN };
 }
-// The totals to have in the new device, by name: c0's, of those that are c0's in the state, read on its own nodes; and (fixed)
-// the names of those each box has of its own, of what can't move, that are c0's in every box
-function writtenTotals(model, to, { old, state, drive, from }) {
-  const OL = old.layout, ows = evaluate(old, state.u, state.uLo, drive, sample(old).ws), { amounts } = stateFacts(OL, old.facts, ows), was = new Set(), totals = new Map(), fixed = new Map();
-  for (const law of keptOf(old).conserved.map((w) => writtenLaw(old, from, w))) {
+// What each total that nothing changes is to be in the new device, by name: what it is, and what c0 makes there more than it made here, where
+// it is still c0's (to a part in a thousand: a grid's sample of a profile, not a history). Read on the state's own nodes. onto: on as many nodes; else a total
+// that counts no ion stays (only an ion's is beside a fixed charge, which is read afresh on any nodes)
+function writtenTotals(model, to, { old, state, drive, from }, onto) {
+  const ows = evaluate(old, state.u, state.uLo, drive, sample(old).ws), { amounts } = stateFacts(old.layout, old.facts, ows), was = new Map(), totals = new Map(), alike = deepSame(old.spec.geometry, model.spec.geometry);
+  for (const { w, key, moves, cold } of keptOf(old).conserved.map((v) => writtenLaw(old, from, v))) {
     let sum = 0, gross = 0;
-    for (const [q, x] of law.w) { sum += x * amounts[q]; gross += Math.abs(x * amounts[q]); }
-    const written = Math.abs(sum - law.cold) <= LAW_KEPT * gross;
-    if (law.moves) { if (written) was.add(law.key); } else fixed.set(law.key, written && (fixed.get(law.key) ?? true));
+    for (const [q, x] of w) { sum += x * amounts[q]; gross += Math.abs(x * amounts[q]); }
+    if (moves && Math.abs(sum - cold) <= 1e-3 * gross) was.set(key, [sum, cold]);
   }
-  for (const law of keptOf(model).conserved.map((w) => writtenLaw(model, to, w))) if (was.has(law.key) && law.cold > 0) totals.set(law.key, law.cold);
-  return { totals, fixed };
+  for (const { key, cold, charged } of keptOf(model).conserved.map((w) => writtenLaw(model, to, w))) if (was.has(key) && cold > 0 && (onto || charged)) { const [sum, then] = was.get(key); totals.set(key, alike ? cold + (sum - then) : cold * (sum / then)); }
+  return totals;
+}
+
+// Of the totals each box has of its own, the names of those that count an ion and are c0's in every box
+function backgrounds({ old, state, drive, from }) {
+  const { amount } = evaluate(old, state.u, state.uLo, drive, sample(old).ws), out = new Set(), off = new Set();
+  for (const { w, key, moves, charged, cold } of keptOf(old).conserved.map((v) => writtenLaw(old, from, v))) if (!moves && charged) {
+    const share = shareOfStore(old, w);
+    out.add(key);
+    if (!(Math.abs(old.layout.stores.reduce((v, st) => v + (st.of === 'species' && !st.isotherm ? share(st) * amount[st.index] : 0), 0) - cold) <= 1e-9 * cold)) off.add(key);
+  }
+  for (const key of off) out.delete(key);
+  return out;
 }
 
 // Rule 2d. The old state's amounts (had), each box grown as the new device has it (its nodes the new one's; or, onto other nodes, as it was), put at the
@@ -905,18 +921,17 @@ function writtenTotals(model, to, { old, state, drive, from }) {
 // what it was: the new material comes neutral. Fed ions and carriers count in that, and w is 1 for an ion that can cross its region in years, and falls to
 // 0 with its D: one that barely moves is carried as one that can't.
 const YEARS = 1e9; // s
-function restock(model, old, from, had, { totals, fixed }, onto) {
+function restock(model, old, from, had, totals, onto) {
   const { was, now, ows } = had, L = old.layout, n = L.n, { grid, regions, materials } = old.spec, next = model.spec, grown = grid.vol.map((v, g) => (onto && v > 0 ? next.grid.vol[g] / v : 1));
   const laws = keptOf(old).conserved.map((w) => writtenLaw(old, from, w)), asked = laws.filter((law) => totals.has(law.key)), shares = asked.map(({ w }) => shareOfStore(old, w)), boxes = new Map(), tied = new Map(old.spec.faces.flatMap((fc, f) => (fc.links?.some((l, i) => l === 'equilibrium' && old.spec.species[i].z) ? [[grid.regionStart[f + 1], grid.regionEnd[f]]] : []))), at = (b) => { const g = tied.get(b) ?? b; if (!boxes.has(g)) boxes.set(g, { in: [], charge: 0, net: 0 }); return boxes.get(g); };
-  if (!onto) had.fixed0 = fixed;
   if (grown.every((f) => f === 1) && !asked.length) return;
-  // (a dopant, a site and what sits on it: what can't move has its totals box by box, kept as they are, or c0's where they were)
+  // (a dopant, a site and what sits on it: what can't move has its totals box by box, each as it was, but for what c0 is there now beside what it was)
   const apart = new Map(), cells = new Map();
   for (const [g, list] of was.places) list.forEach((o, k) => { const q = old.facts.stretches.id[o.row]; if (o.row < n) cells.set(q, [...(cells.get(q) ?? []), { o, to: now.places.get(g)?.[k] }]); });
-  for (const { w, key, moves } of laws) if (!moves) {
-    let has = 0, c0 = 0;
-    if (onto && fixed.get(key)) for (const [q, x] of w) for (const { o, to } of cells.get(q)) { has += x * grown[o.box] * (o.amount[0] + o.amount[1]); c0 += x * to.measure * c0At(next.regions[next.grid.nodeRegion[to.box]], to.st.species, next.grid.x[to.box]); }
-    for (const [q] of w) apart.set(q, has > 0 && c0 > 0 ? c0 / has : 1);
+  for (const { w, moves } of laws) if (!moves) {
+    let then = 0, c0 = 0;
+    if (onto) for (const [q, x] of w) for (const { o, to } of cells.get(q) ?? []) { then += x * o.measure * grown[o.box] * c0At(regions[grid.nodeRegion[o.box]], o.st.species, grid.x[o.box]); c0 += x * to.measure * c0At(next.regions[next.grid.nodeRegion[to.box]], to.st.species, next.grid.x[to.box]); }
+    for (const [q] of w) apart.set(q, then > 0 && c0 > 0 ? c0 / then : 1);
   }
   const { amounts } = stateFacts(L, old.facts, ows), missing = asked.map(({ key, w }) => totals.get(key) - w.reduce((v, [q, x]) => v + x * amounts[q], 0));
   had.fixed = new Float64Array(grid.nNodes);
@@ -1159,7 +1174,7 @@ function makeClasses(model, { driven, member }, place) {
 
 // Every kept store's amount in the new device (NaN: not kept, its stretch open): its box's, from the same box (place) or
 // spread by place over new ones; a face's own, an adsorbate's, by name.
-function amountsFor(model, { byGroup, was, now, fixed0: fixed }, to, level, place) {
+function amountsFor(model, { byGroup, was, now, backed }, to, level, place) {
   const L = model.layout, out = new Float64Array(L.stores.length).fill(NaN), two = new Float64Array(2), named2 = new Set();
   const kept = (row) => row >= 0 && row < L.n && L.rowKind[row] === 'balance' && !level(row);
   const invent = (g) => `${JSON.stringify(g)} is sealed in the new device, and the state holds no amount of it to keep: carry would have to invent it`;
@@ -1183,10 +1198,10 @@ function amountsFor(model, { byGroup, was, now, fixed0: fixed }, to, level, plac
     out[st.index] = named2.has(g) ? 0 : byGroup.get(g)[0] + byGroup.get(g)[1];
     named2.add(g);
   }
-  // (onto new nodes, what can't move and is c0's still: c0's there, as a fixed charge is)
-  if (fixed) for (const law of keptOf(model).conserved.map((w) => writtenLaw(model, to, w))) if (!law.moves && fixed.get(law.key)) {
+  // (onto new nodes, ions that can't move and are c0's still: c0's there, as a fixed charge is)
+  if (!place) for (const law of keptOf(model).conserved.map((w) => writtenLaw(model, to, w))) if (!law.moves && law.charged && law.cold > 0) {
     const share = shareOfStore(model, law.w), on = L.stores.filter((st) => Number.isFinite(out[st.index]) && !st.isotherm && share(st)), has = on.reduce((v, st) => v + share(st) * out[st.index], 0);
-    if (has > 0 && law.cold > 0) for (const st of on) out[st.index] *= law.cold / has;
+    if (backed?.has(law.key)) for (const st of on) out[st.index] *= law.cold / has;
   }
   return out;
 }

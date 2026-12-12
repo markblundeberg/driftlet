@@ -42,8 +42,6 @@ held at a current, should update.
   to solve afresh without a word, the clock back at 0. At rest it still solves afresh, and now does so where a carry says it missed
   an amount.
 
-- **A regrid reads a `c0` written as a profile afresh** on the new cells, while the device still holds what `c0` gave it. So `check(r)`'s finer solve now sees a peak the coarse grid had missed.
-
 - A neutral species (a dissolved gas, an exciton) keeps its amount through an edit even where a bath feeds it. `carry.charge` no longer says a cold start would neutralize
   a background edited beside sealed ions: its `c0` has to balance the new charge.
 

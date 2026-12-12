@@ -737,7 +737,8 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
   of, which fails. It costs a solve, so run it once, not on every slider move. Beside the change it says
   what this grid's own estimate makes of its worst reading (below), and, where the two part, which to
   believe: the estimate where it's over twice `tol` and the change missed it, which fails the item (a
-  first-order drift); the change where the cells at a wall are long for the layer there.
+  profile in `c0` with a peak between two nodes, which the finer grid is handed as the coarse one
+  sampled it; a first-order drift); the change where the cells at a wall are long for the layer there.
 - **order**, in a steady state of more than one species (unless `refine: false` or
   `order: false`): the device with its species listed in reverse, solved again. The same physics
   must give the same steady state: each terminal's voltage and current, each species' amount.

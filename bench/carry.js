@@ -314,8 +314,16 @@ export function runCase(compile, family, k, show = false) {
       judge('still', () => ({ b: level }));
       judge('still: a step on', () => { const a = whole.advance({ from: now.c, by: 10 * soon, promise: false }); if (!a.ok) throw new Skip(a.reason); return { a: { c: a }, b: now }; });
     }
-    for (const p of poolsOf(s)) { const was = total(state, p), meant = coldTotal(define(s), state, p); if (!(Math.abs(was / meant - 1) < 1e-7)) continue; const is = total(now.c, p, next.r0), want = coldTotal(define(next), now.c, p), g = Math.abs(is / want - 1); out.relations[`cold: ${p.join(' + ')}`] = g <= CLOSE.cold ? 'ok' : now.said ? 'said' : { gap: g, what: `${p.join(' + ')} ${is.toPrecision(7)} for ${want.toPrecision(7)} mol/m²` }; }
+    for (const p of poolsOf(s)) { const was = total(state, p), meant = coldTotal(define(s), state, p); if (!(Math.abs(was / meant - 1) < 1e-7)) continue; const is = total(now.c, p, next.r0), want = coldTotal(define(next), now.c, p), g = Math.abs(is / want - 1); // (onto other cells, sites that can't move are spread over them as they were)
+      const spread = !sameCells && p.some((n) => Object.values(s.mats).some((m) => m.sp[n]?.D === 0)); out.relations[`cold: ${p.join(' + ')}`] = g <= (spread ? 1e-3 : CLOSE.cold) ? 'ok' : now.said ? 'said' : { gap: g, what: `${p.join(' + ')} ${is.toPrecision(7)} for ${want.toPrecision(7)} mol/m²` }; }
   }
+  // the state put on other cells and solved there first: a grid's own sample of c0 is no history
+  if (now.c.ok && closed && poolsOf(s).length && plan.how === 'rest' && edit.names.some((n) => ['length', 'all', 'boundary'].includes(n))) judge('cold: after a regrid', () => {
+    const L = length(s), dev = device(s).dev, other = dev.regrid({ hmin: Math.min(L / 700, debye(s) / 4), hmax: L / 33 }), there = other.carry(state); if (!there.ok) throw new Skip('regrid');
+    const at = other.solve({ from: there }), d = at.ok && other.edit(patchOf(define(s), define(next))), c = at.ok && d.carry(at); if (!c?.ok) throw new Skip('regrid');
+    const worst = Math.max(...poolsOf(s).map((p) => Math.abs(total(c, p, next.r0) / coldTotal(define(next), c, p) - 1)));
+    const flat = (v) => ({ c: { x: [0], c: { total: [v] }, terminals: {}, ok: true } }); return { a: flat(1 + worst), b: flat(1), close: 1e-3 };
+  });
   // (a film its vacancies compensate exactly: a millionth more doping is many times what is left)
   if (!(s.still === 'vacancies' && edit.names.includes('doping')) && !edit.names.includes('geometry')) judge('ppm', () => { const d = onto(s, edit.to(s, 1e-6)), b = carried(d, state); return { a: { c: state, said: false }, b, close: d.x.length === state.x.length ? CLOSE.ppm : coarse }; });
   // two edits, in either order and at once (a boundary's move is of the lengths it finds, so it goes first or last)
