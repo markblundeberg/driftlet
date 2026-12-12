@@ -25,6 +25,11 @@ test('the kit\'s perovskite cell, its absorber thinner and thicker: J_sc, V_oc a
   }
 });
 
+test('a background\'s charge edited beside vacancies sealed in: the film is charged, as a cold start of that definition has it', () => {
+  const def = perovskiteCell({ V: 0 }), dev = compile(def), next = dev.edit({ 'regions/MAPbI₃/fixedCharge': 1.05 * def.regions.find((r) => r.name === 'MAPbI₃').fixedCharge });
+  const a = ok(next.solve({ from: ok(next.carry(ok(dev.solve()))) })), b = ok(next.solve()); same(a.terminals.right.current, b.terminals.right.current, 1e-6, 'J_sc');
+});
+
 test('a diode its traps limit (J ∝ L⁻³ and steeper), made half as thick again: the traps at their density, the current the new diode\'s', () => {
   const T = 300, Nv = units.perCm3(1e21), Nt = units.perCm3(1e17), contact = (b, V) => ({ V, terminal: 'h+', species: { 'h+': 'equilibrium' }, phi: { type: 'pinned', zeroCharge: -b } });
   const dev = compile({ T, species: [{ name: 'h+', z: 1, cRef: Nv }, { name: 'T0', z: 0, cRef: 1 }, { name: 'T+', z: 1, cRef: 1 }], materials: { org: { epsr: 3, species: { 'h+': { D: (1e-8 * GAS_CONSTANT * T) / FARADAY, mu0: 0 }, T0: { D: 0, mu0: 0 }, 'T+': { D: 0, mu0: -units.eV(0.45) } } } },

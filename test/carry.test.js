@@ -445,7 +445,7 @@ test('F7: rule 3 at a held voltage: a plate\'s charge moved by the carry is reco
     assert.match(w.message, /held at a voltage/);
   }
   // a sealed n slab between plates at 0 V, its donors doubled and its electrons kept (made twice as long, it brings both),
-  // so it carries +1.6e-3 C/m², −8.0e-4 on each plate and 3.9 V across it; a cold start is flat
+  // so it carries +1.6e-3 C/m², −8.0e-4 on each plate and 3.9 V across it, as a cold start of that definition, its c0 as it was
   const plate = (V) => ({ V, phi: { type: 'capacitive', C: 0.01 }, zeroCharge: 0 });
   const ND = fx.perCm3(1e16), F = 96485.33212;
   const slab = compile({ T: 300, species: [{ name: 'e-', z: -1 }], materials: { Si: fx.silicon(['e-']) }, regions: [{ name: 'n', material: 'Si', length: 1e-6, fixedCharge: ND * F, c0: { 'e-': ND } }], contacts: { left: plate(0), right: plate(0) } });
@@ -455,9 +455,10 @@ test('F7: rule 3 at a held voltage: a plate\'s charge moved by the carry is reco
   const w = c.warnings.find((x) => x.code === 'carry.charge');
   assert.ok(w, `no word: ${JSON.stringify(c.warnings)}`);
   assert.match(w.message, /region 'n''s fixed charge goes from 1\.6\d*e-3 to 3\.2\d*e-3 C\/m²/);
-  assert.match(w.message, /a cold start of the new device/);
-  assert.deepEqual(w.regions, ['n'], 'what it leaves charged, by name');
+  assert.match(w.message, /give its sealed ions the c0 that balances the new charge/);
   assert.ok(Math.abs(c.carried.charges.left.after + 8.0e-4) <= 2e-5, `left plate ${c.carried.charges.left.after}`);
+  const charged = edit(slab, { 'regions/n/fixedCharge': 2 * ND * F }), coldPlate = solution(charged, solve(charged, null).state).terminals.left.charge;
+  assert.ok(Math.abs(coldPlate - c.carried.charges.left.after) <= 2e-5, `a cold start's left plate ${coldPlate}`);
   // a regrid that moves a contact's charge by less than 1e-9 of the device's says nothing (the diode's
   // ohmic contact boxes: 1.42e-13 C/m², moved 2e-16, against 6e-3 C/m² of charge in the device)
   const d = compile(fx.diode()), ds = solve(d, null, { V: { left: 0.3 } }).state, cd = carry(regrid(d, { hmin: 1e-9, hmax: 2e-8 }), ds);

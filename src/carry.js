@@ -105,7 +105,7 @@
 //      net charge, held against the plates). Each that moves by more than 1e-9 of the larger of its
 //      own charge and the device's gross charge (Σ|charge| over its stores) is recorded (carried.charges
 //      { name: { before, after } }, C/m²) and said (warning 'carry.charge', naming each region whose
-//      fixed charge the change moved, in regions those whose sealed ions leave it charged for good, and, for an edit, what each species gained or lost: a stretch
+//      fixed charge the change moved, and, for an edit, what each species gained or lost: a stretch
 //      open to a reservoir keeps its levels (rule 2), so its reservoir supplied the charge's counterpart
 //      at once, and the transient that would have brought it is skipped).
 //   4. Clock kept. Its laws' targets are its own amounts' (each conserved combination of the new
@@ -742,8 +742,6 @@ function carryRun(model, old, state, shaped = old) {
       // (in the new lengths: a longer region brings its own)
       const fixedOld = had ? fixedCharges(at.old, had.ows, had.grown) : fixedCharges(shaped, ows), fixedNew = fixedCharges(model, ws);
       const changed = [...fixedNew].filter(([r, q]) => fixedOld.has(r) && !(Math.abs(q - fixedOld.get(r)) <= 1e-9 * Math.max(Math.abs(q), Math.abs(fixedOld.get(r)))));
-      // (those with ions no reservoir or reaction can ever bring the rest of: what the edit charged stays so)
-      const stays = changed.map(([r]) => r).filter((r) => sealedIn(model, r));
       const digits = (x) => Number(x.toPrecision(4)).toExponential();
       // (an edit's moved charge is matched by what the open stretches gained or lost, their levels kept
       // (rule 2): their reservoirs supplied it at once, where the device would have taken a transient)
@@ -751,8 +749,8 @@ function carryRun(model, old, state, shaped = old) {
       const supplied = regridOnly ? [] : suppliedAtOnce(model, ws, shaped, ows, had).filter(([name]) => !madeOrLost.has(name));
       const amountUnit = unit === 'C' ? 'mol' : 'mol/m²';
       warnings.push({
-        code: 'carry.charge', terminals: charges, ...(stays.length && { regions: stays }),
-        message: `the carry moved the stored charge of ${moved.map((n) => `${n} (${digits(charges[n].before)} → ${digits(charges[n].after)} ${unit})`).join(', ')}, held at a voltage: its charge is what Gauss makes of the carried state, not kept${changed.length ? `; region ${changed.map(([r, q]) => `'${r}''s fixed charge goes from ${digits(fixedOld.get(r))} to ${digits(q)} ${unit}`).join(', ')} while its sealed amounts are kept, so the difference is its net charge, held against the terminals (a cold start of the new device would neutralize it with c0)` : regridOnly ? ' (a regrid moves a charge profile by its grid error)' : ''}${supplied.length ? `; the stretches open to a reservoir keep their levels in a carry, so their reservoirs supplied ${supplied.map(([name, d]) => `${name} ${d > 0 ? '+' : ''}${digits(d)}`).join(', ')} ${amountUnit} at once, and the transient that would bring it (the charge flowing through the device to its new place) is skipped: to see it, advance the state from before the edit under a drive that makes the change (a gate written as two ports, the part removed stepped to its zero-charge voltage)` : ''}`,
+        code: 'carry.charge', terminals: charges,
+        message: `the carry moved the stored charge of ${moved.map((n) => `${n} (${digits(charges[n].before)} → ${digits(charges[n].after)} ${unit})`).join(', ')}, held at a voltage: its charge is what Gauss makes of the carried state, not kept${changed.length ? `; region ${changed.map(([r, q]) => `'${r}''s fixed charge goes from ${digits(fixedOld.get(r))} to ${digits(q)} ${unit}`).join(', ')} while its sealed amounts are kept, so the difference is its net charge, held against the terminals (to have it neutral, give its sealed ions the c0 that balances the new charge, and solve afresh)` : regridOnly ? ' (a regrid moves a charge profile by its grid error)' : ''}${supplied.length ? `; the stretches open to a reservoir keep their levels in a carry, so their reservoirs supplied ${supplied.map(([name, d]) => `${name} ${d > 0 ? '+' : ''}${digits(d)}`).join(', ')} ${amountUnit} at once, and the transient that would bring it (the charge flowing through the device to its new place) is skipped: to see it, advance the state from before the edit under a drive that makes the change (a gate written as two ports, the part removed stepped to its zero-charge voltage)` : ''}`,
       });
     }
   }
@@ -824,11 +822,6 @@ function suppliedAtOnce(model, ws, old, ows, had) {
   if (had?.grown) for (const boxes of had.was.places.values()) for (const { st, amount, held } of boxes) if (held) { const { name } = old.spec.species[st.species]; before.set(name, before.get(name) + (amount[0] - held[0]) + (amount[1] - held[1])); }
   return [...after].filter(([name, a]) => before.has(name) && !(Math.abs(a - before.get(name)) <= 1e-9 * Math.max(Math.abs(a), Math.abs(before.get(name)))))
     .map(([name, a]) => [name, a - before.get(name)]);
-}
-// whether a region holds an ion whose total nothing in the device changes
-function sealedIn(model, name) {
-  const { member } = keptOf(model), L = model.layout, { grid, regions } = model.spec;
-  return model.facts.stretches.lists.some((rows, q) => member[q] && rows.some((row) => L.gauge[row] && L.node[row] >= 0 && regions[grid.nodeRegion[L.node[row]]].name === name));
 }
 // whether two definitions differ only in their grids (a regrid's pair)
 function sameButGrid(a, b) {
