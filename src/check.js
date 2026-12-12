@@ -39,7 +39,9 @@
 //   drive ramp having run a species toward zero concentration and stalled at a fraction f of r's
 //   drive (steady's diagnostics.runaway), r's drive itself changes by 1 − f between the grids: over tol,
 //   false (r is the coarser grid's own state, past a limit such as a limiting current that the finer
-//   grid stops short of); within it, or any other refusal, null. Compared: every terminal's current, every ledger term (a
+//   grid stops short of); within it, or any other refusal, null. Where the carry couldn't keep a conserved
+//   amount (carry.js rule 2b: at a held current) the two aren't one state: over tol is null, said (and in order).
+//   Compared: every terminal's current, every ledger term (a
 //   terminal's supply of each species, each reaction's total, light, face links; a species that doesn't
 //   move has a ledger a box, summed over its region, as the text shows them), each floating
 //   terminal's voltage (against the span of the terminals' and V_T), each record's stored charge
@@ -551,17 +553,24 @@ function refusedFine(o, tol) {
   };
 }
 
+// What a carry that couldn't keep a conserved amount (carry.js rule 2b) leaves a comparison worth: nothing, said
+function movedSaid(carried) {
+  const [m] = carried.warnings.flatMap((w) => w.amounts ?? []);
+  return m ? `but the carry there changed what the device conserves (${m.what}, ${sig(m.before, 5)} → ${sig(m.after, 5)}), so the two aren't one state: not judged. Hold the terminal at its voltage and check that` : null;
+}
+
 function gridCheck(owner, r, sol, book, tol) {
   const device = owner.local ?? owner.device, def = device.definition, state = r.state, model = variantOf(owner.model, state), u = units(model);
   const regions = fineGrid(def, model.spec);
-  let fine, other, first;
+  let fine, other, first, moved = null;
   try {
     fine = device.regrid({ regions });
     const carried = fine.carry(r);
-    if (carried.ok) other = first = fine.solve({ from: carried });
+    if (carried.ok) { other = first = fine.solve({ from: carried }); moved = movedSaid(carried); }
     if (!other?.ok) {
       if (!coldHolds(device, state, model)) return refusedFine(first, tol) ?? { name: 'grid', ok: null, summary: `couldn't solve from this state on a grid twice as fine (${other?.reason ?? carried.reason}), and from cold it would hold the definition's amounts, not this state's: check resolution by hand` };
       other = fine.solve(controlsOfState(state, model));
+      moved = null;
     }
   } catch (error) {
     return { name: 'grid', ok: null, summary: `couldn't solve the device on a grid twice as fine (${error.message})` };
@@ -624,6 +633,7 @@ function gridCheck(owner, r, sol, book, tol) {
   if (!(nodes[1] > nodes[0])) return { name: 'grid', ok: null, summary: `the grid twice as fine has no more nodes than this one (${nodes[0]} → ${nodes[1]}): the grid is unchecked`, details: { diffs, nodes, grids: regions } };
   if (!worst) return { name: 'grid', ok: null, summary: 'nothing to compare (no current, flux, charge or floating voltage above round-off): the grid is unchecked', details: { diffs, nodes, grids: regions } };
   const ok = worst.rel <= tol;
+  if (!ok && moved) return { name: 'grid', ok: null, summary: `on a grid twice as fine (${nodes[0]} → ${nodes[1]} nodes), ${worst.what} changes by ${sig(worst.rel, 2)}, ${moved}`, details: { diffs, nodes, grids: regions } };
   return {
     name: 'grid', ok,
     summary: `on a grid twice as fine (${nodes[0]} → ${nodes[1]} nodes), the largest change is ${worst.what}, ${sig(worst.a, 5)} → ${sig(worst.b, 5)} ${worst.unit} (${sig(worst.rel, 2)}${ok ? '' : `, over ${sig(tol, 1)}: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest`})`,
@@ -648,7 +658,7 @@ function amountsOf(model, sol) {
 
 function orderCheck(owner, r, sol, book) {
   const device = owner.local ?? owner.device, def = device.definition, state = r.state, model = variantOf(owner.model, state), ctl = controlsOfState(state, model), u = units(model);
-  let reversed, b, a = null, via;
+  let reversed, b, a = null, via, moved = null;
   try {
     reversed = device.edit({ species: [...def.species].reverse() });
     // r's conserved amounts a cold start's (none, or the same as a cold solve's): solved cold, the
@@ -660,7 +670,9 @@ function orderCheck(owner, r, sol, book) {
     }
     if (history) {
       via = 'from this state carried to it';
-      b = reversed.solve({ from: reversed.carry(r) });
+      const carried = reversed.carry(r);
+      if (carried.ok) moved = movedSaid(carried);
+      b = reversed.solve({ from: carried });
     } else {
       via = 'solved cold';
       b = reversed.solve(ctl);
@@ -692,6 +704,7 @@ function orderCheck(owner, r, sol, book) {
   const worst = compare(sol, other), said = (w) => `${w.what} ${sig(w.a, 6)} → ${sig(w.b, 6)} ${w.unit}`;
   if (!(worst.rel > 1)) return { name: 'order', ok: true, summary: `the same steady state with the species listed in reverse (${via})`, details: { worst } };
   if (!(worst.rel > 1e3)) return { name: 'order', ok: null, summary: `listed in reverse (${via}), the species give nearly the same steady state (${said(worst)}): not to round-off, so some weakly held part is not quite steady in one of them`, details: { worst } };
+  if (moved) return { name: 'order', ok: null, summary: `listed in reverse (${via}), the species give ${said(worst)}, ${moved}`, details: { worst } };
   // beyond: which of the two does a cold solve as listed agree with?
   if (via === 'solved cold') {
     try { a ??= device.solve(ctl); } catch { a = null; }

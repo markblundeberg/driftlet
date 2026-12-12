@@ -682,19 +682,32 @@ function reactionRates(model, ws) {
 // stretch excludes its held end boxes), stay solution().amounts, internal, for the tests and the conservation
 // check (check.js).
 function conservedAmounts(model, state, amounts) {
-  const { spec, layout: L, facts: D } = model, { grid } = spec, w = wording(spec);
   let drive;
   try { drive = model.drive(state.controls ?? {}); } catch { return []; }
+  const out = new Map(), words = amountLabels(model);
+  drive.conserved.forEach((wt, k) => {
+    let amount = 0;
+    for (const [s, x] of wt) if (x) amount += x * amounts[s];
+    const { label, single } = words(wt), closed = !drive.prescribed[k]?.length;
+    const key = `${single ? 'node:' : 'whole:'}${label}:${closed}`;
+    const e = out.get(key);
+    if (e) { e.amount += amount; e.nodes++; } else out.set(key, { label, amount, closed, nodes: 1, single });
+  });
+  // (the label grid-invariant: one naming the node count would change with a regrid)
+  return [...out.values()].map(({ label, amount, closed, nodes, single }) => ({ label: single ? summedLabel(label, nodes) : label, amount, closed }));
+}
+export const summedLabel = (label, nodes) => (nodes > 1 ? `${label} (each node's own, summed)` : label);
+// amountLabels(model) → (a conserved combination) → { label, single }: those labels, a carry's warning's too (carry.js);
+// single, one node's immobile stores, the same label on each node
+export function amountLabels(model) {
+  const { spec, layout: L, facts: D } = model, { grid } = spec, w = wording(spec);
   const regionsOf = (s) => [...new Set((D.stretches.lists?.[s] ?? []).map((row) => grid.nodeRegion[L.node[row]]))].sort((a, b) => a - b);
   const nodesOf = (s) => new Set((D.stretches.lists?.[s] ?? []).map((row) => L.node[row]));
   const coef = (x, first) => `${x < 0 ? (first ? '−' : ' − ') : first ? '' : ' + '}${Math.abs(x) === 1 ? '' : `${Math.abs(x)}·`}`;
-  const out = new Map();
-  drive.conserved.forEach((wt, k) => {
-    let amount = 0;
+  return (wt) => {
     const groups = new Map(), charges = [], nodes = new Set();
     for (const [s, x] of wt) {
       if (!x) continue;
-      amount += x * amounts[s];
       if (s >= D.ns) { charges.push([x, model.terminals[s - D.ns].name]); continue; }
       const rs = regionsOf(s), key = rs.join(',');
       if (!groups.has(key)) groups.set(key, { rs, terms: [] });
@@ -708,16 +721,10 @@ function conservedAmounts(model, state, amounts) {
     });
     // (a terminal's charge counted as Q/F, mol/m² beside the amounts: r.terminals[name].charge is Q in C/m²,
     // and a label reading "the charge on" would send a hand check F times off)
-    const label0 = parts.join('') + charges.map(([x, name]) => { const c = coef(x, first); first = false; return `${c}Q/F on ${w.terminal(name)}`; }).join('');
+    const label = parts.join('') + charges.map(([x, name]) => { const c = coef(x, first); first = false; return `${c}Q/F on ${w.terminal(name)}`; }).join('');
     // (one node's immobile stores, the same label on each node: summed by region)
-    const single = nodes.size === 1 && !charges.length && [...groups.values()].every(({ rs }) => rs.length === 1);
-    const closed = !drive.prescribed[k]?.length;
-    const key = `${single ? 'node:' : 'whole:'}${label0}:${closed}`;
-    const e = out.get(key);
-    if (e) { e.amount += amount; e.nodes++; } else out.set(key, { label: label0, amount, closed, nodes: 1, single });
-  });
-  // (the label grid-invariant: one naming the node count would change with a regrid)
-  return [...out.values()].map(({ label, amount, closed, nodes, single }) => ({ label: single && nodes > 1 ? `${label} (each node's own, summed)` : label, amount, closed }));
+    return { label, single: nodes.size === 1 && !charges.length && [...groups.values()].every(({ rs }) => rs.length === 1) };
+  };
 }
 
 // A node's transport, read from the model: the mixture's L (N = −L·∇η, its species' own Nernst–Planck

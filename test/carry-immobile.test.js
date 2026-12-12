@@ -167,26 +167,16 @@ test('a port\'s surface film in a sealed region keeps its coverage, node by node
   }
 });
 
-test('an ion a driven contact feeds keeps its amount beside the box that contact holds', () => {
-  // (the held box is the terminal's: counted in with the region's, the bulk gains it and the plate its charge)
-  const ions = (D) => ({ 'M+': { D, cRef: 1000, mu0: 0 }, 'X-': { D: 1e-9, cRef: 1000, mu0: 0 } }), drive = { I: { left: 0.5 } };
-  const dev = compile({ T: 300, species: [{ name: 'M+', z: 1 }, { name: 'X-', z: -1 }], materials: { w: { epsr: 78, species: ions(1e-9) } }, regions: [{ name: 'el', material: 'w', length: 1e-6, c0: { 'M+': 10, 'X-': 10 } }],
-    contacts: { left: { terminal: 'M+', species: { 'M+': 'equilibrium' }, phi: 'uncharged', V: 0 }, right: { capacitance: { C: 0.1, zeroCharge: 0 }, V: 0 } }, grid: { hmin: 5e-9, hmax: 1e-7 } });
-  const r = ok(dev.advance({ by: 1e-4, ...drive })), next = dev.edit({ 'materials/w/species/M+/D': 1.1e-9 }), c = ok(next.carry(r));
-  near(totals(c, ['M+'])[0], totals(r, ['M+'])[0], 1e-12, 'M+');
-  near(c.terminals.right.charge, -0.5 * 1e-4, 1e-9, 'the plate\'s charge, I·t');
-  assert.deepEqual(c.warnings.map((w) => w.code), ['carry.restart']);
-  near(ok(next.advance({ from: c, by: 1e-4, ...drive })).terminals.right.charge, -0.5 * 2e-4, 1e-9, 'and after as long again');
-});
-
-test('a cell at open circuit against a blocking plate, regridded: the voltage that holds the same plate charge', () => {
-  const def = { T: 300, species: [{ name: 'M+', z: 1 }, { name: 'X-', z: -1 }], materials: { w: { epsr: 78, species: { 'M+': { D: 1e-9, cRef: 1000, mu0: 0 }, 'X-': { D: 1e-9, cRef: 1000, mu0: 0 } } } }, regions: [{ name: 'el', material: 'w', length: 1e-7, c0: { 'M+': 10, 'X-': 10 } }],
-    contacts: { left: { capacitance: { C: 0.1, zeroCharge: 0 }, V: 0 }, right: { terminal: 'M+', species: { 'M+': 'equilibrium' }, phi: 'uncharged', V: 0 } }, grid: { hmin: 2e-10, hmax: 5e-9 } };
-  const dev = compile(def), open = ok(dev.solve({ from: ok(dev.solve({ V: { right: -0.05 } })), I: { right: 0 } })), Q = open.terminals.left.charge;
-  assert.ok(Math.abs(Q) > 1e-4, `a charged plate: ${Q} C/m²`);
-  const next = dev.regrid({ hmin: 4e-10, hmax: 1e-8 }), s = ok(next.solve({ from: next.carry(open) }));
-  near(s.terminals.left.charge, Q, 1e-9, 'the plate\'s charge');
-  // (a second route: held at a voltage, from the definition's amounts, at the voltage the open circuit read)
-  near(ok(next.solve({ V: { right: s.terminals.right.V } })).terminals.left.charge, Q, 1e-7, 'held there from cold');
-  assert.ok(Math.abs(s.terminals.right.V - open.terminals.right.V) < 1e-3, `${open.terminals.right.V} → ${s.terminals.right.V} V`);
+test('traps at the current their diode passes: a carry beside a pinned contact, whose voltage moves to keep its charge, leaves every box its own', () => {
+  // (that contact's φ goes with its voltage, and the traps of its box with φ: set again after it)
+  for (const zeroCharge of ['neutral', 0.3]) {
+    const pinned = (V) => ohmic({ V, phi: { type: 'pinned', zeroCharge } }), def = { ...diode(), contacts: { left: pinned(0), right: pinned(0.3) } };
+    const dev = compile(def), at = ok(dev.solve()), I = { right: at.terminals.right.current }, r = ok(dev.solve({ from: at, I }));
+    for (const [what, next] of [['a doping', dev.edit({ 'regions/p/acceptors': 1.2 * NA })], ['finer', dev.regrid({ hmin: 1e-9, hmax: 2e-8 })], ['μ°', dev.edit({ 'materials/Si/species/h+/mu0': dev.definition.materials.Si.species['h+'].mu0 + 3000 })]]) {
+      const c = ok(next.carry(r)), cold = ok(next.solve({ from: ok(next.solve()), I }));
+      for (let k = 0; k < c.x.length; k++) near(sum(c, ['X0', 'X-'], k), Nt, 1e-12, `${zeroCharge}, ${what}, node ${k}`);
+      assert.ok(!c.warnings.some((w) => w.amounts), `${what}: no amount said to have moved`);
+      near(ok(next.solve({ from: c })).terminals.right.V, cold.terminals.right.V, 1e-9, `${zeroCharge}, ${what}: V`);
+    }
+  }
 });

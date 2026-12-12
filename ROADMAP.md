@@ -196,6 +196,10 @@ rows marked **2.x**, and in the entries below.
   - carry: two floating conductors at once, and a wire's port onto a new cross-section, are read,
     not run; nor are the refusal of an amount the edited device can't hold, and a warning through a
     Worker.
+  - **carry at a held current doesn't keep the conserved whole** (the free ions, the contact's box and the
+    terminal's charge), only says what moved (src/carry.js rule 2b). What a fix has to meet: every law at
+    once, those without a terminal too; all the uncharged contacts of a stretch moving together; a
+    terminal that holds a whole stretch moving alone; and `live()` not starting cold in mid-transient unsaid.
   - the kit: `hysteresis` reads P_max at sampled points; face SRH's p₁ follows an edited dipole,
     where IonMonger's wouldn't; a gathered trace cut by a budget has rows that depend on the frames;
     `dissipation(r)` isn't tried at a phone's width, through a Worker, or on an isotherm layer under

@@ -1784,26 +1784,31 @@ variant that switched that terminal itself), so a solve that names nothing keeps
 | a face's structure (a dipole, a capacitance) | levels and amounts as above; φ̂ by Gauss | its own unknowns by name |
 | a species, region or port added or removed; regions reordered or renamed; any unknown with no counterpart | refused, by name | the reason says what carry would have to invent or destroy |
 
-Rule 2: each stretch the new drive conserves gets back the old amounts that lie where its boxes do,
-its levels shifted together, jointly with φ̂ at every strictly neutral node held to its box's
-neutrality (one Newton solve over the stretches, φ̂'s diagonal eliminated). A place in a region (or
-along a port's window, for its surface species) is the fraction of the volume before it, and an old
-box's amount is spread evenly over the new boxes it overlaps, so a place's shares sum to its old total
-whatever stretches divide it. A stretch that is a whole region takes the whole total, held boxes
-included where no contact holds them now; a species that doesn't move (a trap's two states, a fixed
-ion, a redox site) is a stretch a box, and keeps its density. At a held current the law is a whole: the
-stretch, the box of the contact that feeds it and the terminal's charge. The box holds what its voltage
-and the new device give it, so nothing that keeps the three apart keeps their sum: a barrier that only the
-last node of 40 samples leaves the last box of 8 empty, and the ions that lay there must go to the
-stretch. An uncharged contact's voltage therefore moves with its stretch's levels, as in equilibrium, one
-total for both; beside a plate, whose charge is kept, the stretch takes up the difference, read off the
-projected state until the whole is kept (`keepingLaws`), or the carry is refused, naming the law. The kept
-charges are met in the same solve as the amounts, since a pinned end's φ̂ moves with its V̂ and the ions
-in its box with it. On a graded density the even spread is the old grid's sampling, half a cell
+Rule 2: each stretch the new drive conserves gets back its amount in the old state, its levels shifted
+together, jointly with φ̂ at every strictly neutral node held to its box's neutrality (one Newton solve
+over the stretches, φ̂'s diagonal eliminated). A stretch of a species that moves gets the old stores'
+amounts summed by what their rows mean (a region and a species, held boxes included). A species that
+doesn't (a trap's two states, a fixed ion, a redox site, a port's surface) is a stretch a box, and each
+box gets the amount that lay where it does: a place in a region (or along a port's window) is the
+fraction of the volume before it, and an old box's amount is spread evenly over the new boxes it
+overlaps, so a place's shares sum to its old total and a trap keeps its density. (Given the region's total,
+as a moving one is, every box would hold it all.) On a graded density the even spread is the old grid's sampling, half a cell
 off at most: the next solve conserves what it was handed. Those one-box stretches would each be a
 column of differences and a row of the dense solve (2 s a carry at 600 nodes); where the box's store is
 ideal and its φ̂ isn't one of the neutral unknowns, its level moves by ln(target/amount) alone
-(`shiftAlone`), and the Newton solve keeps the rest. Rule 3: the step's own projection onto the algebraic rows
+(`shiftAlone`), and the Newton solve keeps the rest. They are set once more after the kept charges, since a
+pinned contact's φ̂ moves with its V̂ and what its box holds with it.
+
+Rule 2b: at a held current the conserved whole is the stretch, the box of the contact that feeds it and
+the terminal's charge, and rule 2 doesn't keep it. The stretch takes its region's total, the held box's
+share in it, and that box holds again what its voltage gives it: one end box too much, about 1% on a film of 40
+cells. An edit of μ° changes what the box holds by its Boltzmann factor, and a pinned end's charge,
+kept, moves φ̂ under a sealed ion's amount. So every conserved total is read by place in the old state
+(`lawsOf`: the stretches' boxes, the terminals', their charges) and compared with the carried state's, and
+one that moved past 1e-9 of its terms is said: `amounts`, under r.amounts's labels, on the `carry.charge`
+warning or on one of its own, `carry.amount`. `live()` passes it on past the solve it makes from the carried
+state, and `check()`, whose grid and order items carry a state that holds a current, returns null rather than
+false where its own carry moved one. Rule 3: the step's own projection onto the algebraic rows
 (step-start.js `projectStart`, before = the carried state, its `levels` option holding an open
 stretch's levels): every box keeps its amount to 128 ulps, and a terminal driven by a current or
 behind R its stored charge. One held at a voltage keeps its V, and its stored charge is what Gauss
