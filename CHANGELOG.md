@@ -3,7 +3,7 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
-## Unreleased
+## 2.3.0 (2026-12-12)
 
 - **A cold solve says when its grid makes a reading wrong**: warning `grid.error`, where a current, a
   voltage, a supply or a reaction's total is off by over 1%, with which way, about how much, and a
