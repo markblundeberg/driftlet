@@ -157,7 +157,7 @@ What's been measured:
   devices (salts, reacting pools and binding sites, baths, membranes and axons, redox cells, semiconductors), 309 pass
   all they are asked and 11 miss something, by 11% of one concentration at one node beside a steep front at most; 2.3.0
   missed in 142. In a longer run (1200) the largest misses are a cross-section and a length edited together at open circuit, whose
-  voltage depends on which comes first by up to 27 mV.
+  voltage depends on which comes first, or on having gone out and back, by up to 30 mV.
 - **Where it doesn't hold.** On a limit cycle the phase error grows with time (the Brusselator's
   cycle ran fast by 8e-5 of t at the default `rtol`; the state's carried error says so,
   `advance.state-error`, once past 3×). A growing mode started near its unstable steady state can
