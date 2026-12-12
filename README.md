@@ -277,6 +277,7 @@ npm test           # the validation suite
 npm run bench      # the solver's work counters against bench/baseline.json (--check, --save)
 npm run stress     # random devices, every result checked
 npm run promise    # random transients, each held to advance's promise against finer references
+npm run carry      # random edits, each carried state judged by saying the edit another way
 npm run types      # TypeScript declarations from the JSDoc (fetches TypeScript via npx)
 npm run smoke      # every demo in headless Chrome, every control to its extremes (CHROME=… to choose)
 npm run shots      # retake the demos' screenshots, each caught at a set state

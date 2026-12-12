@@ -28,8 +28,9 @@ fork of driftlet for its own use.
   `npm run bench -- --check` (the five drivers' deterministic work counters, matrix factorisations
   and the like, against bench/baseline.json: one more than 2% over its baseline fails; a change
   that moves one re-saves it with `--save` in the same commit), `npm run types` with a strict check
-  of the declarations, `npm run stress -- --check` (random devices, every result judged) and
-  `npm run promise -- --check` (random transients, each held to advance's promise). A CDN pin in the README and llms.txt follows `version` in
+  of the declarations, `npm run stress -- --check` (random devices, every result judged),
+  `npm run promise -- --check` (random transients, each held to advance's promise) and
+  `npm run carry -- --check` (random edits, each carried state judged by saying the edit another way). A CDN pin in the README and llms.txt follows `version` in
   package.json, and a test checks it: leave both to the release.
 - **Why driftlet exists:** someone asks their AI to explain a device (a solar cell, a battery, a
   nerve), and the AI answers with a live simulator that works the first time. The code is written
