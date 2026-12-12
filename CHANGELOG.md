@@ -6,7 +6,7 @@ major version.
 ## 2.2.1 (2026-12-11)
 
 Fixes wrong answers that 2.0.0 to 2.2.0 gave without a useful warning. If a page edits, regrids or
-carries a device with traps, or one held at a current against a blocking plate, update it.
+carries a device with traps, or one held at a current (open circuit included), update it.
 
 - **Carrying a state multiplied a device's traps.** `carry`, and so `live().edit` and a solve from a
   regridded state, gave each grid box of a species that doesn't move (a `trap()`'s states, a fixed
@@ -15,9 +15,15 @@ carries a device with traps, or one held at a current against a blocking plate, 
   31, and each further edit compounded it. Each box now takes the amount that lay where it does. A
   trap slider is faster too: a carry on 150 nodes took about 140 ms and takes 27.
 
-- **A carried cell at a held current kept too much.** The box a contact holds was counted with the
-  solution beside it, so a cell at open circuit against a blocking plate could come out of a regrid
-  at another voltage (+0.39 V for −0.06 in one case), with only `carry.charge` to hint at it.
+- **A cell carried at a held current could gain or lose ions.** At open circuit, say, the ions in the
+  solution, those in the contact's box and the charge on the electrode are kept as one amount, and the
+  carry kept them separately or counted a box twice: an edit of an ion's μ° made 16% more of it, and a
+  regrid of a cell against a blocking plate came out at +0.39 V for −0.06. The whole is now kept, to
+  rounding, or the carry says which amount the new device can't hold.
+
+- **Two smaller faults in a carry.** An adsorbate replaced by another species on the same sites kept its
+  amount under the new name (it's refused now), and a change of T that also changed a `cRef` scaled the
+  concentrations by the ratio.
 
 - **`check(r)` failed correct devices with traps.** Its grid item compared one trap box on each grid;
   it now sums them by region, as its text does.
