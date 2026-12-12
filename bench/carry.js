@@ -12,6 +12,10 @@
 //   cold      each total nothing changes, where it was what c0 makes it: what c0 makes of the new device, summed here from the
 //             definition over the new device's own cells
 //   ppm       an edit a millionth as large moves nothing to speak of
+//   commute   two edits, one and then the other, the other and then the one, or both at once
+//   quench    an edit that is no more or less material takes no time: what each box stores is what it stored, read box by box from the
+//             results (the truth of one backward-Euler step as it shrinks to nothing), and the frame after it, a picosecond on, reads the same
+//   limits    with a nanokelvin more; a leak of nothing and a wall; a reaction of no rate and none
 //
 // A relation fails by its gap: the largest difference of a voltage (or φ) in 25 mV and of a species' concentration in its own
 // largest. A carry that refuses, or says by carry.amount that it missed a total, is counted as that, and fails only where the other
@@ -94,6 +98,14 @@ export const families = {
     if (fixed && n === 3) s.regions[1].fixed = -10;
     return s;
   },
+  // a membrane between two baths: a capacitance, and a conductance for each ion it passes
+  membrane(r) {
+    const species = [{ name: 'Na+', z: 1 }, { name: 'K+', z: 1 }, { name: 'Cl-', z: -1 }], s = base(r, { species, regions: 2, eps: 0, L: [2e-7, 5e-6] }), mix = () => { const x = Math.ceil(log(r, 20, 400)), k = Math.ceil(x * between(r, 0.05, 0.9)); return { 'Na+': x, 'K+': k, 'Cl-': x + k }; };
+    const [a, b] = [mix(), mix()]; s.regions[0].c0 = a; s.regions[1].c0 = b; s.grade = 0; s.regions.forEach((q) => { q.mat = 'm0'; });
+    s.face = { C: round(log(r, 5e-3, 5e-2)), G: { 'Na+': round(log(r, 0.1, 100)), 'K+': round(log(r, 0.1, 100)), 'Cl-': round(log(r, 0.1, 100)) } };
+    s.ends = { left: { bath: { ...a }, reference: 'phi', offset: 0 }, right: r() < 0.5 ? { bath: { ...b }, reference: 'phi', offset: 0 } : { seal: true } };
+    return s;
+  },
   // a couple and its salt between two electrodes, strictly neutral
   cell(r) {
     const species = [{ name: 'Ox', z: 1 }, { name: 'Red', z: 0 }, { name: 'K+', z: 1 }, { name: 'X-', z: -1 }], s = base(r, { species, regions: 1, eps: 0, L: [2e-6, 5e-5] });
@@ -124,21 +136,23 @@ export function define(s, o = {}) {
   const graded = (v, sign = 1) => (s.grade ? { x: [0, 0.35 * s.x0, 0.55 * s.x0, 10 * s.x0], values: [1 - s.grade, 1 - s.grade, 1 + s.grade, 1 + s.grade].map((g) => sign * g * v) } : sign * v);
   const signs = [...new Set(s.regions.map((q) => Math.sign(q.fixed)).filter(Boolean))], ions = o.fixed ? signs.map((z) => ({ name: z > 0 ? 'P~' : 'N~', z })) : [];
   const species = turn([...s.species, ...ions, ...(s.ends.left.metal ? [{ name: 'e-', z: -1 }] : [])]);
-  const materials = Object.fromEntries(turn(Object.entries(s.mats)).map(([m, { eps, sp }]) => [m, { epsr: eps, species: Object.fromEntries(turn([...Object.entries(sp).map(([n, v]) => [n, { ...v, D: v.D === 0 && o.slow ? 1e-40 : v.D, mu0: v.mu0 + (o.held ? 0 : shiftOf(s, n)) }]), ...ions.map(({ name }) => [name, { D: 0, mu0: 0, cRef: 1000 }])])) }]));
+  const materials = Object.fromEntries(turn(Object.entries(s.mats)).map(([m, { eps, sp }]) => [m, { epsr: eps, species: Object.fromEntries(turn([...Object.entries(sp).map(([n, v]) => [n, { ...v, D: v.D === 0 && o.slow ? 1e-40 : v.D, mu0: v.mu0 + (o.held ? 0 : shiftOf(s, n)) + (o.gauge ? R * (s.T ?? T) * Math.log(3) : 0), cRef: v.cRef * (o.gauge ? 3 : 1) }]), ...ions.map(({ name }) => [name, { D: 0, mu0: 0, cRef: 1000 }])])) }]));
   if (s.ends.left.metal) materials.Pt = { conductor: { species: 'e-', conductivity: 9e6 } };
   const regions = s.regions.map((q) => ({ name: q.name, material: q.mat, length: q.L, ...(q.fixed && !o.fixed && { fixedCharge: graded(Math.abs(q.fixed) * F, Math.sign(q.fixed)) }),
     c0: Object.fromEntries(turn([...Object.entries(q.c0).map(([n, v]) => [n, graded(v)]), ...ions.filter(({ z }) => z * q.fixed > 0).map(({ name }) => [name, graded(Math.abs(q.fixed))]), ...ions.filter(({ z }) => !(z * q.fixed > 0)).map(({ name }) => [name, 1e-12])])) }));
   if (s.ends.left.ohmic) for (const q of regions) { if (s.species.length === 2) delete q.c0; }
   const wet = regions.map((q) => q.name), interfaces = {};
   for (let k = 1; k < wet.length; k++) interfaces[`${wet[k - 1]}|${wet[k]}`] = { ...(s.mats.m0.eps === 0 ? { phi: 'uncharged' } : s.regions[k - 1].mat !== s.regions[k].mat && { dipole: 0 }), species: Object.fromEntries([...names, ...ions.map((q) => q.name)].map((n) => [n, s.blocked.includes(n) || ions.some((q) => q.name === n) ? 'blocked' : 'equilibrium'])) };
+  if (s.face) interfaces['one|two'] = { capacitance: { C: s.face.C }, diffuse: { epsr: 78 }, species: Object.fromEntries(names.map((n) => [n, o.sealed ? 'blocked' : { type: 'conductance', G: s.face.G[n] * (o.leak ? 1e-30 : 1) }])) };
   const end = (side) => {
     const e = s.ends[side];
+    if (e.seal) return { species: Object.fromEntries(names.map((n) => [n, 'blocked'])), phi: 'uncharged', V: 0 };
     if (e.plate) return { capacitance: { C: e.plate, zeroCharge: e.zero ?? 0 }, V: 0 };
     if (e.ohmic) return { terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: 'uncharged', V: 0 };
     if (e.metal) return { terminal: 'e-', species: { 'e-': 'equilibrium' }, V: 0 };
     const c = e.bath, ref = e.reference;
     if (!o.links) return { bath: { c: Object.fromEntries(turn(Object.entries(c))), reference: ref, ...(ref !== 'phi' && e.offset && { offset: e.offset }) }, phi: 'uncharged', V: 0 };
-    const mat = s.mats[(side === 'left' ? s.regions[0] : s.regions.at(-1)).mat].sp, level = (n) => mat[n].mu0 + shiftOf(s, n) + RT * Math.log(c[n] / mat[n].cRef), z = (n) => s.species.find((q) => q.name === n).z;
+    const mat = s.mats[(side === 'left' ? s.regions[0] : s.regions.at(-1)).mat].sp, level = (n) => mat[n].mu0 + shiftOf(s, n) + R * (s.T ?? T) * Math.log(c[n] / mat[n].cRef), z = (n) => s.species.find((q) => q.name === n).z;
     const zero = ref === 'phi' ? 0 : level(ref) / (z(ref) * F) - e.offset;
     return { terminal: ref === 'phi' ? names.find((n) => z(n)) : ref, species: Object.fromEntries(turn(Object.keys(c)).map((n) => [n, z(n) ? { type: 'equilibrium', offset: level(n) / (z(n) * F) - zero } : { type: 'equilibrium', mu: level(n) }])), phi: 'uncharged', V: 0 };
   };
@@ -148,7 +162,7 @@ export function define(s, o = {}) {
     const face = (k0) => ({ phi: 'uncharged', reactions: [{ equation: 'Ox + e- = Red', k0, alpha: 0.5 }] });
     interfaces['Pt1|one'] = face(s.ends.left.metal); interfaces['one|Pt2'] = face(s.ends.right.metal);
   }
-  return { T, species, materials, regions, interfaces, contacts, ...(s.reactions.length && { bulkReactions: turn(s.reactions).map((q) => ({ equation: `${[...q.left, ...(o.held ? ['W'] : [])].join(' + ')} = ${q.right.join(' + ') || '0'}`, ...(o.held && { fixed: { W: -q.shift } }), kf: Object.fromEntries(Object.keys(s.mats).map((m) => [m, q.kf])) })) }), ...(!s.fine && { grid: { hmin: Math.min(s.x0 / 400, debye(s) / 3), hmax: s.x0 / 25 } }) };
+  return { T: s.T ?? T, ...(s.r0 && { geometry: { type: 'cylindrical', r0: s.r0 } }), species, materials, regions, interfaces, contacts, ...(s.reactions.length && !o.none && { bulkReactions: turn(s.reactions).map((q) => ({ equation: `${[...q.left, ...(o.held ? ['W'] : [])].join(' + ')} = ${q.right.join(' + ') || '0'}`, ...(o.held && { fixed: { W: -q.shift } }), kf: Object.fromEntries(Object.keys(s.mats).map((m) => [m, q.kf * (o.still ? 1e-30 : 1)])) })) }), ...(!s.fine && { grid: { hmin: Math.min(s.x0 / 400, debye(s) / 3), hmax: s.x0 / 25 } }) };
 }
 // (a reaction's equilibrium moved by its product's μ°, or by what the reaction holds)
 const shiftOf = (s, n) => s.reactions.reduce((v, q) => v + (q.right[0] === n ? q.shift : 0), 0);
@@ -163,8 +177,11 @@ export function editOf(r, s) {
   if (s.ends.right.bath) Object.assign(kinds, { salt: 4, ...(s.ends.right.reference !== 'phi' && { wire: 3 }) });
   if (s.reactions.length && !s.ends.left.ohmic) Object.assign(kinds, { K: 2, kf: 1 });
   if (s.mats.m0.eps === 0) delete kinds.eps;
+  if (!s.ends.left.ohmic) kinds.T = 2;
+  if (s.ends.left.plate && s.ends.right.plate && !s.grade) kinds.geometry = 1;
+  if (s.face) Object.assign(kinds, { membrane: 4, leak: 2, boundary: 0, all: 0 });
   if (s.ends.left.ohmic) Object.assign(kinds, { doping: 3, boundary: 0 });
-  const bag = Object.entries(kinds).flatMap(([k, n]) => Array(n).fill(k)), names = r() < 0.15 ? [pick(r, bag), pick(r, bag)] : [pick(r, bag)];
+  const bag = Object.entries(kinds).flatMap(([k, n]) => Array(n).fill(k)), names = r() < 0.15 ? [pick(r, bag), pick(r, bag)] : [pick(r, bag)], other = pick(r, bag.filter((n) => !names.includes(n)));
   const one = (kind) => {
     const k = Math.floor(r() * s.regions.length), f = round(pick(r, [between(r, 0.5, 0.95), between(r, 1.05, 2)])), sp = (mobile.length ? pick(r, mobile) : s.species[0]).name, m = pick(r, Object.keys(s.mats)), d = round(between(r, -4000, 4000)), everywhere = r() < 0.5, u = r();
     return ({
@@ -174,10 +191,10 @@ export function editOf(r, s) {
       mu: (q, t) => { for (const g of everywhere ? Object.keys(q.mats) : [m]) q.mats[g].sp[sp].mu0 += t * d; }, cRef: (q, t) => { for (const g of everywhere ? Object.keys(q.mats) : [m]) q.mats[g].sp[sp].cRef *= f ** t; },
       C: (q, t) => { q.ends.right.plate *= f ** t; }, zero: (q, t) => { q.ends.right.zero = (q.ends.right.zero ?? 0) + (t * d) / 40000; },
       salt: (q, t) => { for (const n of Object.keys(q.ends.right.bath)) q.ends.right.bath[n] *= f ** t; }, wire: (q, t) => { q.ends.right.offset += (t * d) / 40000; },
-      K: (q, t) => { q.reactions[0].shift += t * d; }, kf: (q, t) => { q.reactions[0].kf *= f ** t; }, doping: (q, t) => { const g = q.regions[k]; g.fixed *= f ** t; },
+      K: (q, t) => { q.reactions[0].shift += t * d; }, kf: (q, t) => { q.reactions[0].kf *= f ** t; }, doping: (q, t) => { const g = q.regions[k]; g.fixed *= f ** t; }, T: (q, t) => { q.T = T + t * (u * 60 - 20); }, geometry: (q, t) => { if (t) q.r0 = s.x0 * (0.3 + 3 * u); }, membrane: (q, t) => { q.face.C *= f ** t; }, leak: (q, t) => { q.face.G[sp] *= f ** (3 * t); },
     })[kind];
-  }, parts = names.map(one);
-  return { names, to: (q, t) => { const out = copy(q); for (const p of parts) p(out, t); return out; } };
+  }, parts = names.map(one), too = other && one(other);
+  return { names, other, to: (q, t) => { const out = copy(q); for (const p of parts) p(out, t); return out; }, and: (q) => { const out = copy(q); too(out, 1); return out; } };
 }
 
 // the patch between two definitions: the paths whose values differ
@@ -220,23 +237,23 @@ export function gap(a, b, { mirror = false, skip = [], volts = true } = {}) {
 }
 
 // ∫ over the device of a combination of species, from a function of (species, node, region); the definition's c0, or a result's c
-function integral(x, region, value) {
+function integral(x, region, value, r0) {
   let sum = 0;
   for (let k = 0; k < x.length; k++) {
     const before = k > 0 && region[k - 1] === region[k] ? (x[k] - x[k - 1]) / 2 : 0, after = k < x.length - 1 && region[k + 1] === region[k] ? (x[k + 1] - x[k]) / 2 : 0;
-    const v = value(k); if (Number.isFinite(v)) sum += v * (before + after);
+    const v = value(k); if (Number.isFinite(v)) sum += v * (before + after) * (r0 ? r0 + x[k] + (after - before) / 2 : 1);
   }
   return sum;
 }
 const tableAt = (v, x) => { if (typeof v === 'number') return v; let k = 0; while (k < v.x.length - 2 && v.x[k + 1] <= x) k++; const f = Math.min(Math.max((x - v.x[k]) / (v.x[k + 1] - v.x[k]), 0), 1); return v.values[k] + f * (v.values[k + 1] - v.values[k]); };
-const coldTotal = (def, r, names) => integral(r.x, r.region, (k) => names.reduce((v, n) => { const c = def.regions[r.region[k]].c0?.[n]; return c === undefined ? v : v + tableAt(c, r.x[k]); }, 0));
-const total = (r, names) => integral(r.x, r.region, (k) => names.reduce((v, n) => v + (r.c[n]?.[k] || 0), 0));
+const coldTotal = (def, r, names) => integral(r.x, r.region, (k) => names.reduce((v, n) => { const c = def.regions[r.region[k]].c0?.[n]; return c === undefined ? v : v + tableAt(c, r.x[k]); }, 0), def.geometry?.r0);
+const total = (r, names, r0) => integral(r.x, r.region, (k) => names.reduce((v, n) => v + (r.c[n]?.[k] || 0), 0), r0);
 function poolsOf(s) {
   const passes = new Set(Object.values(s.ends).flatMap((e) => Object.keys(e.bath ?? {}))), pools = s.pools ?? (!s.reactions.length ? s.species.map((q) => [q.name]) : s.still === 'isomers' ? [['A', 'B']] : s.still === 'sites' ? [['A', 'AS'], ['S', 'AS']] : [['M+', 'MX'], ['X-', 'MX']]);
   return pools.filter((p) => !p.some((n) => passes.has(n)));
 }
 
-const CLOSE = { lists: 1e-5, spelling: 1e-3, halves: 1e-3, back: 1e-4, still: 1e-5, mirrored: 1e-4, cold: 1e-6, ppm: 1e-3 };
+const CLOSE = { commute: 1e-3, quench: 1e-6, limits: 1e-4, lists: 1e-5, spelling: 1e-3, halves: 1e-3, back: 1e-4, still: 1e-5, mirrored: 1e-4, cold: 1e-6, ppm: 1e-3 };
 // one case: { family, k, edit, state, relations: { name: 'ok' | 'said' | 'refused' | { gap, what } } }
 export function runCase(compile, family, k, show = false) {
   const r = rng(hash(family) + k), s = families[family](r); s.x0 = length(s);
@@ -297,11 +314,33 @@ export function runCase(compile, family, k, show = false) {
       judge('still', () => ({ b: level }));
       judge('still: a step on', () => { const a = whole.advance({ from: now.c, by: 10 * soon, promise: false }); if (!a.ok) throw new Skip(a.reason); return { a: { c: a }, b: now }; });
     }
-    for (const p of poolsOf(s)) { const was = total(state, p), meant = coldTotal(define(s), state, p); if (!(Math.abs(was / meant - 1) < 1e-7)) continue; const is = total(now.c, p), want = coldTotal(define(next), now.c, p), g = Math.abs(is / want - 1); out.relations[`cold: ${p.join(' + ')}`] = g <= CLOSE.cold ? 'ok' : now.said ? 'said' : { gap: g, what: `${p.join(' + ')} ${is.toPrecision(7)} for ${want.toPrecision(7)} mol/m²` }; }
+    for (const p of poolsOf(s)) { const was = total(state, p), meant = coldTotal(define(s), state, p); if (!(Math.abs(was / meant - 1) < 1e-7)) continue; const is = total(now.c, p, next.r0), want = coldTotal(define(next), now.c, p), g = Math.abs(is / want - 1); out.relations[`cold: ${p.join(' + ')}`] = g <= CLOSE.cold ? 'ok' : now.said ? 'said' : { gap: g, what: `${p.join(' + ')} ${is.toPrecision(7)} for ${want.toPrecision(7)} mol/m²` }; }
   }
   // (a film its vacancies compensate exactly: a millionth more doping is many times what is left)
   if (!(s.still === 'vacancies' && edit.names.includes('doping'))) judge('ppm', () => { const d = onto(s, edit.to(s, 1e-6)), b = carried(d, state); return { a: { c: state, said: false }, b, close: d.x.length === state.x.length ? CLOSE.ppm : coarse }; });
-  if (!s.grade || !edit.names.some((n) => ['length', 'all', 'boundary'].includes(n))) if (!s.grade) judge('mirrored', () => {
+  // two edits, in either order and at once (a boundary's move is of the lengths it finds, so it goes first or last)
+  if (edit.other && ![...edit.names, edit.other].includes('boundary')) {
+    const both = edit.and(next), first = edit.and(s), then = (a, b, d, c) => carried(d.edit(patchOf(define(a), define(b))), c);
+    const chain = (mid) => { const d = onto(s, mid), m = carried(d, state); if (!m.c.ok) throw new Skip('refused between'); const e = then(mid, both, d, m.c); return { c: e.c, said: e.said || m.said }; };
+    const at = () => { const c = carried(onto(s, both), state); return { c, close: !c.c.ok || (c.c.x.length === state.x.length) ? CLOSE.commute : coarse }; };
+    out.edit += ` (and ${edit.other})`;
+    judge('commute: one, then the other', () => { const { c, close } = at(); return { a: chain(next), b: c, close }; }, { mayMiss: true });
+    judge('commute: the other, then the one', () => { const { c, close } = at(); return { a: chain(first), b: c, close }; }, { mayMiss: true });
+  }
+  if (now.c.ok) {
+    // (a carrier is let through: its contacts bring it within any step a page shows)
+    if (sameCells && !edit.names.some((n) => ['length', 'all', 'boundary', 'geometry', 'doping'].includes(n))) judge('quench', () => {
+      const pile = (r) => { const x = [], c = Object.fromEntries(Object.keys(r.c).filter((n) => n !== 'e-' && n !== 'h+').map((n) => [n, []])); r.x.forEach((v, k) => { const w = ((r.region[k - 1] === r.region[k] ? v - r.x[k - 1] : 0) + (r.region[k + 1] === r.region[k] ? r.x[k + 1] - v : 0)) / 2, join = k && r.x[k - 1] === v; if (!join) x.push(v); for (const n of Object.keys(c)) { const a = (k === 0 && s.ends.left.bath) || (k === r.x.length - 1 && s.ends.right.bath) ? NaN : r.c[n][k] * w; if (join) c[n][x.length - 1] = [c[n][x.length - 1], a].filter(Number.isFinite).reduce((p, q) => p + q, 0); else c[n].push(a); } }); return { x, c, terminals: {}, ok: true }; };
+      return { a: { c: pile(now.c) }, b: { c: pile(state) } };
+    }, { volts: false });
+    judge('quench: the next frame', () => { const a = whole.advance({ from: now.c, by: Math.min(1e-12, soon * 1e-6), promise: false, numerics: { maxAttempts: 2000 } }); if (!a.ok) throw new Skip(a.reason); return { b: { c: a }, close: 0.01 }; });
+  }
+  judge('limits: a nanokelvin', () => ({ b: carried(onto(s, { ...next, T: (next.T ?? T) + 1e-9 }), state) }));
+  const limit = (name, a, b) => judge(name, () => ({ a: carried(onto(s, next, a), start(a)), b: carried(onto(s, next, b), start(b)), was: gap(start(a), start(b)).gap }));
+  if (s.face) limit('limits: no leak', { leak: true }, { sealed: true });
+  if (s.reactions.length && !s.ends.left.ohmic && !edit.names.includes('kf') && !edit.names.includes('K')) limit('limits: no reaction', { still: true }, { none: true });
+  spelled('spelling: gauge', { gauge: true });
+  if (!s.grade) judge('mirrored', () => {
     const turn = (q) => ({ ...copy(q), regions: [...copy(q).regions].reverse(), ends: { left: copy(q).ends.right, right: copy(q).ends.left } }), d = compile(define(turn(s))), n = d.edit(patchOf(define(turn(s)), define(turn(next))));
     // (driven from the right still: at rest, or from the start, where neither end is told apart)
     if (!['rest', 'mid'].includes(plan.how)) throw new Skip('driven');
