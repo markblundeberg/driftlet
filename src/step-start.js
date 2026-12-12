@@ -191,7 +191,9 @@ export function chargelessTerminal(model, t) {
 // (step-equation.js gaussIncrements, the stable form's), the sample's residual carried, not repaired: read
 // absolutely, the repair moved the mode ε alone holds by ε_mach·Δx·ℓ/λ_D² RT at any jump (advance's head).
 // A carry's sample, mapped onto a new grid, isn't consistent there, and its projection stays absolute.
-export function projectStart(model, x, newton, before, changes, pins = null, levels = null, differenced = false) {
+// gain (a carry's: Map terminal → mol/m²): how much more a driven terminal's charge is to come out than the sample's,
+// which the new device's contact laws make of unknowns that aren't on its rows yet.
+export function projectStart(model, x, newton, before, changes, pins = null, levels = null, differenced = false, gain = null) {
   const L = model.layout, D = model.facts, acc = new Float64Array(2);
   if (before) {
     x.u.set(before.u);
@@ -513,7 +515,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         if (before) {
           let d = plate[t];
           held.forEach((st, k) => { d += gauge[k] * increment[st.index]; });
-          F[ts] = d;
+          F[ts] = d - (gain?.get(t) ?? 0);
         } else F[ts] = ws.S[ts] - target;
         scale[ts] = Math.abs(target) + Math.abs(ws.S[ts]) + capacitance;
         sensitivity[ts] = Math.abs(ws.S[ts]);

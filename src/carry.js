@@ -44,7 +44,7 @@
 //      unknowns are refused there (planned). The
 //      carried error is dropped (a lost estimate).
 //   2. Each stretch the new device conserves (a weight in one of its drive's conserved
-//      combinations) gets back its amount in the old state. One whose species moves there: the old stores'
+//      combinations) gets back its amount in the old state (2b: how, where a terminal is driven). One whose species moves there: the old stores'
 //      amounts summed by what their rows mean (a region and species, a face's adsorbate), held boxes included,
 //      over every one the stretch now holds. One that stands still (a species of D 0: a trap, a fixed ion, a
 //      redox site; a port's surface), a stretch a box: the old amount that lies where its box does, a
@@ -53,20 +53,27 @@
 //      and a trap keeps its density. A stretch's levels are shifted together until it holds its amount,
 //      jointly with φ̂ at each strictly neutral (ε = 0) node held to its box's neutrality: one Newton
 //      solve, but for the still stretches of one ideal box away from those nodes, each in closed form
-//      (shiftAlone), and set again after rule 3's charges, which move a pinned contact's φ̂ under its box.
+//      (shiftAlone).
 //      Elsewhere levels are as interpolated. (So a region open to a bath keeps its levels, a sealed
 //      one its amounts, a sealed region made longer the same amount at a lower concentration, its
 //      fixed species too: at held voltages an edit can't make or destroy matter.)
-//   2b. At a held current the device conserves a whole: what a stretch holds, what the box of the contact
-//      that feeds it holds and that terminal's stored charge. Rule 2 doesn't keep it: the stretch is given its
-//      region's total, held box included, and the box holds besides what its voltage and the new device's
-//      laws give it; and where rule 3 moves a pinned contact's φ̂ to keep its charge, a sealed ion's amount
-//      beside it moves too. So every conserved total, those no terminal enters too, is read in the old
-//      state by place (lawsOf) and compared with the carried state's, and each that moved by more than 1e-9 of its
-//      terms is said, never refused: amounts [{ what, before, after }], largest first, what as r.amounts labels
-//      it, on the 'carry.charge' warning where there is one, else on 'carry.amount'. (The state
-//      is a consistent start, of another amount of matter: a solve keeps it. The new device solved afresh
-//      has the definition's. Keeping the whole is ROADMAP's.)
+//   2b. Where a terminal is held at a current or behind R (it passes no impulse), what the device keeps is a
+//      whole: the ions in a stretch, those in the boxes of the contacts that feed it, and what those contacts
+//      store. And each ion's amount met box by box, at the φ̂ it was mapped with, would leave a small
+//      difference of two ions' totals as charge through the bulk (volts across a micrometre, kilovolts across a
+//      millimetre). So there the ions that move keep their levels, as mapped, not their boxes' amounts: φ̂ follows by
+//      Gauss, the ions screening one another, and the levels of each law's stretches are shifted together until
+//      its total, read off the state on its rows, is the old one (meetLaws, a medium's net charge an unknown and an
+//      equation of its own: movesOf). The laws (groupsOf): a sealed ion's own amount;
+//      a driven contact's ion with the ions in its boxes, its voltage moving with their levels where it stores no
+//      charge itself (two contacts of one stretch together, a port that holds every box by itself); where a contact passes
+//      several ions, only what their exchange with it can't change (a salt's net charge, the salt being the
+//      contact's to give); none where a contact at a voltage feeds the stretch too: its levels, and the driven
+//      contact's voltage, stay as they are. Totals are the old state's, by place (ledgerOf). One the device can't be put at
+//      to 1e-9 is refused, with both numbers; and every total the drive conserves is compared at the end, at
+//      any drive, one that moved by more said: amounts [{ what, before, after }], what as r.amounts labels it,
+//      on the 'carry.charge' warning where there is one, else on 'carry.amount'. An edit that changes nothing
+//      the state reads (a diffusivity, a rate) leaves it as it is, to the bit (sameReadings).
 //   2a. Onto a new cross-section (an edit of geometry), what the state means per unit of section is
 //      kept: the old state is read in the new section first (inSection: the old definition and grid
 //      compiled with the new geometry), so rules 2–3 keep each box's concentration (its amount
@@ -74,13 +81,15 @@
 //      area (each terminal's section ratio: a contact's at its end, a port's over its window).
 //   3. The state is then put on the new device's algebraic rows (Gauss, faces, terminals) as a
 //      transient's jump is (step-start.js projectStart, before = the carried state): every box keeps
-//      its amount to 128 ulps, and every terminal driven by a current or behind R its stored charge,
-//      as does every floating conductor (a metal no contact holds at a voltage through its own cell:
-//      its faces' charges summed). That charge is the old state's: before the projection each such
-//      terminal's V̂ (a conductor's face levels, together) is moved on the new device until it holds
-//      it to the projection's tolerance (restoreCharges), since an edit can change how the carried
-//      unknowns make it (a plate's C doubled at its carried V doubles its charge); one that moves
-//      anyway is refused, never said as moved.
+//      its amount to 128 ulps (2b's moving ions their levels), every terminal driven by a current or behind R its
+//      whole charge, its plate's and the ions' in its boxes, and every floating conductor (a metal no contact
+//      holds at a voltage through its own cell) its faces' charges summed. Those charges are the old state's: a
+//      plate that holds no box (and a conductor's face levels, together) has its V̂ moved on the new device
+//      before the projection until it stores it, to the projection's tolerance (restoreCharges), since an edit can change
+//      how the carried unknowns make it (a plate's C doubled at its carried V doubles its charge); one with
+//      boxes is given the total to keep (chargeTargets), so a pinned plate's own share follows its end box. A
+//      charge that moves anyway is refused, never said as moved. (A driven contact whose voltage 2b keeps stores
+//      what that makes.)
 //      A terminal held at a voltage keeps its V; its stored charge (a plate's, a pinned contact's) is
 //      what Gauss makes of the carried state there, so it can move (a regrid's charge profile, an edit
 //      of a sealed region's fixed charge: its electrons kept, its donors doubled, the difference its
@@ -142,9 +151,11 @@ import { evaluate, affine } from './assemble.js';
 import { ideal } from './constitutive.js';
 import { coverageStore } from './adsorption.js';
 import { tableStore } from './host.js';
-import { stateFacts } from './facts.js';
+import { stateFacts, driveFacts, weightOf } from './facts.js';
+import { leftNullSpace } from './integer.js';
 import { sample, stepNewton } from './step-newton.js';
 import { projectStart, floatingConductors, chargelessTerminal } from './step-start.js';
+import { floatingPlateSlots } from './clusters.js';
 import { storagePlan } from './storage.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
@@ -610,7 +621,7 @@ function carryRun(model, old, state, shaped = old) {
     return Vhat + (I * t.R) / VT; // (behind R: the source that drives the state's current through it)
   });
 
-  let out = { u, uLo }, laws = [];
+  let out = { u, uLo }, laws = [], whole = null;
   if (switchOnly) {
     // rule 5: nothing moves
   } else {
@@ -620,11 +631,40 @@ function carryRun(model, old, state, shaped = old) {
     const levels = openRows(model);
     for (const { rows } of floatingConductors(model)) for (const row of rows) levels[row] = 0;
     const had = oldAmountsOf(model, shaped, state, oldDrive, from, to);
-    laws = lawsOf(model, shaped, had, to);
-    const alone = restoreAmounts(model, had, u, uLo, drive, to), charge = () => restoreCharges(model, shaped, state, oldDrive, u, uLo, drive, from, to, levels);
-    // (a pinned contact's φ̂ goes with its V̂, and with it what a box that stands still there holds: set again)
-    for (let it = 0; charge() && it < 8 && shiftTo(model, alone, u, uLo, drive); it++);
-    out = project(model, u, uLo, drive, levels);
+    const total = ledgerOf(model, shaped, had, to), { conserved, driven } = keptOf(model);
+    laws = conserved.map(total);
+    whole = total;
+    if (!(driven.length && exact && sameReadings(model, shaped, had.ows, u, uLo, drive))) {
+      const groups = driven.length ? groupsOf(model) : null, charges = driven.length ? chargeTargets(model, total) : null;
+      // the laws, read off the state put on the rows with each of moves' slots shifted by y
+      const asked = groups ? groups.laws.map((g) => ({ ...g, ...total(g.w) })) : [], moves = groups ? movesOf(groups, asked, total) : [];
+      let last = null;
+      const kept = new Set(groups?.pinned.map((t) => L.terminalSlot[t]));
+      const put = (y) => {
+        const at = { u: Float64Array.from(u), uLo: Float64Array.from(uLo) };
+        // (φ̂, and each V̂ the projection sets, from the trial before, φ̂ lifted with a medium's levels: from the mapped one a trial can
+        // fail a hair from the answer)
+        if (last) for (let q = 0; q < L.n; q++) if (L.kind[q] === 'phi' || (L.kind[q] === 'V' && !kept.has(q))) { at.u[q] = last.u[q]; at.uLo[q] = last.uLo[q]; }
+        moves.forEach(({ dirs, phi }, i) => {
+          if (y[i]) for (const [slot, x] of dirs) { two[0] = at.u[slot]; two[1] = at.uLo[slot]; addTerm(two, 1, x * y[i], 0); at.u[slot] = two[0]; at.uLo[slot] = two[1]; }
+          for (const slot of phi) at.u[slot] += y[i] - (last?.y[i] ?? 0);
+        });
+        restoreAmounts(model, had, total, at.u, at.uLo, drive, to);
+        restoreCharges(model, shaped, state, oldDrive, at.u, at.uLo, drive, from, to, levels);
+        const done = project(model, at.u, at.uLo, drive, levels, charges, groups && new Map(groups.pinned.map((t) => [t, at.u[L.terminalSlot[t]] + at.uLo[L.terminalSlot[t]]])));
+        last = { ...done, y };
+        if (!asked.length) return { done, worst: 0 };
+        const { amounts } = stateFacts(L, model.facts, evaluate(model, done.u, done.uLo, drive, sample(model).ws));
+        const shortOf = ({ w, total: was }) => { two[0] = was; two[1] = 0; for (const [q, x] of w) addTerm(two, -x, amounts[q], 0); return two[0] + two[1]; }, short = Float64Array.from(asked, shortOf);
+        return { done, short, of: Float64Array.from(moves, shortOf), worst: short.reduce((m, v, i) => Math.max(m, Math.abs(v) / (asked[i].gross || Number.MIN_VALUE)), 0) };
+      };
+      const met = meetLaws(put, moves);
+      if (met.worst > LAW_KEPT) {
+        const i = asked.reduce((m, g, k) => (Math.abs(met.short[k]) / g.gross > Math.abs(met.short[m]) / asked[m].gross ? k : m), 0), unit = model.spec.geometry.type === 'planar' ? 'mol/m²' : 'mol', at = (x) => Number(x.toPrecision(5)).toExponential();
+        need(false, `the new device can't be put at the amounts the state holds: ${amountLabels(model)(asked[i].w).label} is ${at(asked[i].total)} ${unit} in the state, and the nearest the carry comes is ${at(asked[i].total - met.short[i])}. Solve the new device afresh, from no state, or make the change in smaller steps`);
+      }
+      out = met.done;
+    }
   }
   // the laws' targets: the carried state's own amounts, by the new drive's conserved combinations
   const ws = evaluate(model, out.u, out.uLo, drive, sample(model).ws);
@@ -675,13 +715,18 @@ function carryRun(model, old, state, shaped = old) {
       // (past 1e-9 of the larger of its own charge and the device's gross charge: an ohmic contact's
       // box, 1.4e-13 C/m² in a diode whose charges are 6e-3, moves 2e-16 on a regrid, unsaid)
       const floor = 1e-9 * Math.max(Math.abs(before), Math.abs(after), FARADAY * gross);
-      if (!(Math.abs(after - before) <= floor)) { charges[t.name] = { before, after }; moved.push(t.name); }
+      if (Math.abs(after - before) <= floor) return;
+      // (driven by a current or behind R, what a terminal keeps is its whole charge, the ions in its boxes with it:
+      // a pinned plate's own share follows its end box. Anything else that moved is a carry's fault, never a
+      // word about the physics)
+      if (t.drive !== 'V') {
+        const { total: was, gross: size } = whole([[model.facts.ns + k, 1]]), is = amounts[model.facts.ns + k];
+        need(uncharged(model, k) || groupsOf(model).pinned.includes(k) || Math.abs(is - was) <= LAW_KEPT * Math.max(size, Math.abs(is)) + floor / FARADAY, `${t.name}'s stored charge (${FARADAY * was} → ${FARADAY * is} ${model.spec.geometry.type === 'planar' ? 'C/m²' : 'C'}, the ions in its boxes with it) moved, though it is driven by a current or behind R, which keeps it: the carry couldn't keep it`);
+        return;
+      }
+      charges[t.name] = { before, after }; moved.push(t.name);
     });
-    // (a terminal driven by a current or behind R keeps its charge, restoreCharges: one that moved
-    // would be a carry's fault, never a word about the physics)
     const unit = model.spec.geometry.type === 'planar' ? 'C/m²' : 'C';
-    const lost = moved.filter((n) => model.terminals.find((t) => t.name === n).drive !== 'V');
-    need(!lost.length, `${lost.map((n) => `${n}'s stored charge (${charges[n].before} → ${charges[n].after} ${unit})`).join(', ')} moved, though ${lost.length > 1 ? 'they are' : 'it is'} driven by a current or behind R, which keeps it: the carry couldn't keep it`);
     if (moved.length) {
       const fixedOld = fixedCharges(shaped, ows), fixedNew = fixedCharges(model, ws);
       const changed = [...fixedNew].filter(([r, q]) => fixedOld.has(r) && !(Math.abs(q - fixedOld.get(r)) <= 1e-9 * Math.max(Math.abs(q), Math.abs(fixedOld.get(r)))));
@@ -841,7 +886,7 @@ function addShare(two, was, now, take) {
 // ln(target/amount) each and taken from closed: nothing else there moves, and nothing else reads their levels
 // (so rule 2's solve isn't a column and a row for each).
 function shiftAlone(model, closed, neutral, u, uLo, drive) {
-  const L = model.layout, readers = new Map();
+  const L = model.layout, readers = new Map(), ws = sample(model).ws, two = new Float64Array(2);
   for (const st of L.stores) for (const q of st.inputs) for (const slot of q.form.slots) {
     if (!readers.has(slot)) readers.set(slot, new Set());
     readers.get(slot).add(st);
@@ -853,12 +898,6 @@ function shiftAlone(model, closed, neutral, u, uLo, drive) {
     alone.push({ st, row: rows[0], target });
     closed.splice(k, 1);
   }
-  shiftTo(model, alone, u, uLo, drive);
-  return alone;
-}
-// Each of those boxes to its target: whether any had to move
-function shiftTo(model, alone, u, uLo, drive) {
-  const L = model.layout, ws = sample(model).ws, two = new Float64Array(2);
   for (let it = 0; alone.length && it < 8; it++) {
     evaluate(model, u, uLo, drive, ws);
     let met = true;
@@ -871,10 +910,9 @@ function shiftTo(model, alone, u, uLo, drive) {
       addTerm(two, 1, Math.log(target / a), 0);
       u[row] = two[0]; uLo[row] = two[1];
     }
-    if (met) return it > 0;
+    if (met) return;
   }
   need(!alone.length, `restoring the amounts of ${alone.slice(0, 3).map(({ row }) => named(model.spec, L.keys[row])).join(', ')} did not converge`);
-  return false;
 }
 
 // The old state's amounts: ows, its stores as evaluated; byGroup, what each region and species, face or conductor
@@ -897,10 +935,10 @@ function oldAmountsOf(model, old, state, oldDrive, from, to) {
   return { ows, byGroup, was, now };
 }
 
-// Each conserved combination of the new drive with its total in the old state, by place: { w, total, gross }, gross
-// its terms' sizes summed. A stretch's term is what lay in its own boxes; a terminal's is its stored charge and what lay
-// in the boxes it holds now.
-function lawsOf(model, old, { ows, byGroup, was, now }, to) {
+// The old state read by place: (w) → { w, total, gross }, a combination over the new device's stretches and
+// terminals (facts.js's pairs) with its total in the old state, gross its terms' sizes summed. A stretch's term is
+// what lay in its own boxes; a terminal's is its stored charge and what lay in the boxes it holds now.
+function ledgerOf(model, old, { ows, byGroup, was, now }, to) {
   const L = model.layout, OL = old.layout, D = model.facts, charges = stateFacts(OL, old.facts, ows).amounts, shares = new Map();
   const lay = (pick) => { const two = new Float64Array(2); for (const [g, boxes] of now.places) if (was.places.has(g) && boxes.some(pick)) addShare(two, was.places.get(g), boxes, pick); return two; };
   const shareOf = (s) => {
@@ -911,7 +949,7 @@ function lawsOf(model, old, { ows, byGroup, was, now }, to) {
     }
     return shares.get(s);
   };
-  return model.drive().conserved.map((w) => {
+  return (w) => {
     const two = new Float64Array(2);
     let gross = 0;
     const add = (x, hi, lo = 0) => { addTerm(two, x, hi, lo); gross += Math.abs(x * (hi + lo)); };
@@ -927,7 +965,98 @@ function lawsOf(model, old, { ows, byGroup, was, now }, to) {
       for (const rb of L.readbacks) if (rb.terminal === t && rb.gauge) { const v = lay((b) => b.row >= L.n && L.readbacks[b.row - L.n] === rb); add(x * rb.gauge, v[0], v[1]); }
     }
     return { w, total: two[0] + two[1], gross };
-  });
+  };
+}
+
+// What nothing instantaneous changes, the terminals behind a resistance passing no impulse either: { conserved, the
+// drive's combinations with each such terminal's current taken as held; driven, the terminals held at a
+// current or behind R }
+const keptFacts = new WeakMap();
+function keptOf(model) {
+  if (!keptFacts.has(model)) {
+    const driven = model.terminals.map((t, k) => (t.drive === 'V' ? -1 : k)).filter((k) => k >= 0);
+    const conserved = model.terminals.some((t) => t.drive === 'R') ? driveFacts(model.layout, model.facts, { kind: Object.fromEntries(model.terminals.map((t) => [t.name, t.drive === 'V' ? 'V' : 'I'])) }).conserved : model.drive().conserved;
+    const member = new Uint8Array(model.facts.ns + model.facts.nt); // (of the stretches, then the terminals: in any of them)
+    for (const w of conserved) for (const [s, x] of w) if (x !== 0) member[s] = 1;
+    keptFacts.set(model, { conserved, member, driven });
+  }
+  return keptFacts.get(model);
+}
+
+// A driven terminal that holds boxes, and one of those with no charge of its own: an uncharged contact's, a port's
+// tap (its whole charge the ions in its boxes), an end held neutral in a strictly neutral region
+const holdsBoxes = (L, t) => L.terminalSlot[t] >= 0 && !L.terminalFold[t].length && L.readbacks.some((rb) => rb.kind === 'supply' && rb.terminal === t && rb.node >= 0);
+const uncharged = (model, t) => chargelessTerminal(model, t) || (!model.layout.stores.some((st) => st.terminal === t) && !model.layout.readbacks.some((rb) => rb.kind === 'charge' && rb.terminal === t));
+// Rule 2b, where a terminal is driven: what moves keeps its levels, shifted together, until its totals are met.
+// Each driven terminal that holds boxes is joined with the stretches and the other such terminals its boxes
+// exchange ions with: a group, whose laws are the combinations none of those exchanges changes. A moving stretch
+// in no group is sealed, a law to itself. { laws [{ w, dirs }], open (the stretches whose levels are kept, not each
+// box's amount), pinned (the terminals whose voltage is kept with them) }:
+//   w: the combination, less a terminal with a charge of its own where the law has one stretch (it keeps that whole:
+//     chargeTargets); where a law spans several, a contact that passes a salt's both ions, only their net charge is
+//     kept, the salt being the contact's to give;
+//   dirs: the slots (levels, V̂s) that move together for it and by how much: along w every exchange keeps its
+//     affinity, so an uncharged contact's voltage goes with the levels of the stretch it feeds, two of them together.
+// A group a reservoir at a voltage feeds has no law: its levels and voltages stay.
+function groupsOf(model) {
+  const kept = keptOf(model);
+  return (kept.groups ??= makeGroups(model, kept));
+}
+function makeGroups(model, { member, driven }) {
+  const L = model.layout, D = model.facts, on = new Set(driven.filter((t) => holdsBoxes(L, t)));
+  const root = new Map(), find = (q) => { while (root.get(q) !== q) q = root.get(q); return q; }, at = (q) => { if (!root.has(q)) root.set(q, q); return find(q); };
+  for (const t of on) at(D.ns + t); // (one that holds every box its ion has is a group alone)
+  // the exchanges: a species' transfer between a held box and the stretch, or another terminal's box, beside it
+  // (one at a voltage is a reservoir, and doesn't join)
+  const columns = [];
+  for (const { channel, col, terminals } of D.columns) {
+    const species = new Set([...channel.rows].map((row) => L.species[row]).concat(channel.readback.map(({ h }) => L.readbacks[h].species)));
+    if (!terminals.length || channel.ends.length !== 2 || species.size !== 1 || !terminals.every((t) => on.has(t)) || !channel.readback.every(({ h }) => L.readbacks[h].node >= 0) || !col.size) continue;
+    const [first, ...others] = col.keys();
+    for (const q of others) root.set(at(q), at(first));
+    at(first);
+    columns.push(col);
+  }
+  const groups = new Map();
+  for (const q of root.keys()) { const g = find(q); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(q); }
+  const laws = [], open = new Set(), pinned = [], levelsOf = (q) => D.stretches.lists[q].filter((row) => L.kind[row] === 'level');
+  for (const members of groups.values()) {
+    const of = new Map(members.map((q, k) => [q, k]));
+    // (a stretch or a box a reservoir feeds besides, which nothing conserves, takes part in none)
+    const all = [...columns.filter((col) => [...col.keys()].every((q) => of.has(q))).map((col) => new Map([...col].map(([q, x]) => [of.get(q), x]))), ...members.filter((q) => !member[q]).map((q) => new Map([[of.get(q), 1]]))];
+    const own = leftNullSpace({ rows: members.length, columns: all }, { pairs: true }).map((pairs) => pairs.map(([k, x]) => [members[k], x]).sort((a, b) => a[0] - b[0]));
+    const whole = own.length === 0 || own.some((w) => w.filter(([q]) => q < D.ns).length > 1);
+    for (const q of members) { if (q < D.ns) open.add(q); else if (whole || uncharged(model, q - D.ns)) pinned.push(q - D.ns); }
+    for (const w0 of own) {
+      const w = whole ? w0 : w0.filter(([q]) => q < D.ns || uncharged(model, q - D.ns));
+      if (w.length) laws.push({ w, dirs: w.flatMap(([q, x]) => (q < D.ns ? levelsOf(q).map((row) => [row, x]) : [[L.terminalSlot[q - D.ns], x]])) });
+    }
+  }
+  // (the sealed ones that move: ions a transfer carries between boxes, in a medium with no volume closure)
+  const moves = new Uint8Array(D.ns);
+  for (const c of L.channels) if (c.carries === 'species' && c.rows.length === 2 && D.stretches.id[c.rows[0]] >= 0 && D.stretches.id[c.rows[0]] === D.stretches.id[c.rows[1]] && L.node[c.rows[0]] !== L.node[c.rows[1]]) moves[D.stretches.id[c.rows[0]]] = 1;
+  const closing = new Set((L.closures ?? []).flatMap((cl) => [cl.free, ...cl.stores.map(({ store }) => store.row)]).filter((row) => row >= 0 && row < L.n).map((row) => D.stretches.id[row]));
+  for (let q = 0; q < D.ns; q++) {
+    const rows = D.stretches.lists[q];
+    if (!member[q] || open.has(q) || !moves[q] || closing.has(q) || !rows.every((row) => L.kind[row] === 'level' && !model.spec.materials[model.spec.regions[model.spec.grid.nodeRegion[L.node[row]]].material].conductor)) continue;
+    open.add(q);
+    laws.push({ w: [[q, 1]], dirs: rows.map((row) => [row, 1]) });
+  }
+  // (each medium's charged laws together: the charge number each counts its stretches' ions by, and the φ̂s there)
+  const { nodeRegion } = model.spec.grid, regionsOf = (law) => new Set(law.w.flatMap(([q]) => (q < D.ns ? D.stretches.lists[q].map((row) => nodeRegion[L.node[row]]) : L.readbacks.filter((rb) => rb.terminal === q - D.ns && rb.node >= 0).map((rb) => nodeRegion[rb.node]))));
+  const media = [];
+  for (const law of laws) {
+    const [s, x] = law.w.find(([q]) => q < D.ns) ?? [-1, 1];
+    law.z = s < 0 ? 1 / law.w[0][1] : L.gauge[D.stretches.lists[s][0]] / x;
+    if (!law.z) continue;
+    const mine = { laws: [law], regions: regionsOf(law) };
+    for (let k = media.length - 1; k >= 0; k--) if ([...mine.regions].some((g) => media[k].regions.has(g))) { for (const g of media[k].laws) mine.laws.push(g); for (const g of media[k].regions) mine.regions.add(g); media.splice(k, 1); }
+    media.push(mine);
+  }
+  for (const m of media) { m.phi = []; for (let q = 0; q < L.n; q++) if (L.kind[q] === 'phi' && L.node[q] >= 0 && m.regions.has(nodeRegion[L.node[q]])) m.phi.push(q); }
+  // (not where an ion no law counts, a reservoir's, is there to screen the others: their charge isn't the walls' alone)
+  const screened = (m) => { for (let q = 0; q < D.ns; q++) { const row = D.stretches.lists[q][0]; if ((open.has(q) || !member[q]) && L.gauge[row] && m.regions.has(nodeRegion[L.node[row]]) && !m.laws.some((law) => law.w.some(([k]) => k === q))) return true; } return false; };
+  return { laws, open, pinned, media: media.filter((m) => !screened(m)) };
 }
 
 // (how far of its terms a conserved total may move unsaid: past the rounding of its own sums and the projection's)
@@ -936,10 +1065,8 @@ const LAW_KEPT = 1e-9;
 // Rule 2: each conserved stretch's old amount, its levels shifted together, jointly with φ̂ at each
 // strictly neutral node held to its box's neutrality (one Newton solve, its Jacobian by differences,
 // φ̂'s diagonal eliminated: a Schur complement over the stretches)
-function restoreAmounts(model, { byGroup, was, now }, u, uLo, drive, to) {
-  const L = model.layout, D = model.facts;
-  const conserved = new Uint8Array(D.ns);
-  for (const w of model.drive().conserved) for (const [s, x] of w) if (s < D.ns && x !== 0) conserved[s] = 1;
+function restoreAmounts(model, { byGroup, was, now }, total, u, uLo, drive, to) {
+  const L = model.layout, D = model.facts, { member: conserved, driven } = keptOf(model), groups = driven.length ? groupsOf(model) : null;
   // (the stretches that store anything in the new device: a conductor's carrier stores none, its electrons'
   // amount the terminal's charge, so a conserved stretch of it alone, as under a held current, has no amount
   // to restore and no level that moves one; refused, every edit and regrid of a battery would fail)
@@ -948,26 +1075,27 @@ function restoreAmounts(model, { byGroup, was, now }, u, uLo, drive, to) {
   const closed = [], placesIn = Array.from({ length: D.ns }, () => new Set());
   for (const [g, boxes] of now.places) if (now.still.has(g)) for (const { row } of boxes) if (row < L.n) placesIn[D.stretches.id[row]].add(g);
   for (let s = 0; s < D.ns; s++) {
-    if (!conserved[s]) continue;
-    const rows = D.stretches.lists[s], groups = new Set(rows.map((r) => groupOf(to.of[r])));
+    if (!conserved[s] || groups?.open.has(s)) continue;
+    const rows = D.stretches.lists[s], held = new Set(rows.map((r) => groupOf(to.of[r])));
     if (!storing[s]) {
-      for (const g of groups) need(!byGroup.has(g), `${named(model.spec, JSON.stringify(g))} held an amount in the state that the new device stores nowhere: carry would have to destroy it`);
+      for (const g of held) need(!byGroup.has(g), `${named(model.spec, JSON.stringify(g))} held an amount in the state that the new device stores nowhere: carry would have to destroy it`);
       continue;
     }
     const two = new Float64Array(2);
     // (a row a face's tie shares is named by its left node, and stores in both regions' boxes)
-    for (const g of placesIn[s]) groups.add(g);
-    for (const g of groups) {
+    for (const g of placesIn[s]) held.add(g);
+    for (const g of held) {
       need(byGroup.has(g), `${JSON.stringify(g)} is sealed in the new device, and the state holds no amount of it to keep: carry would have to invent it`);
       if (placesIn[s].has(g) && was.places.has(g)) addShare(two, was.places.get(g), now.places.get(g), (b) => b.row < L.n && D.stretches.id[b.row] === s);
       else addTerm(two, 1, byGroup.get(g)[0], byGroup.get(g)[1]);
     }
-    closed.push({ s, target: two[0] + two[1], rows: rows.filter((r) => L.kind[r] === 'level'), still: placesIn[s].size > 0 });
+    // (beside a driven terminal's boxes, its own share of the place, not the whole)
+    closed.push({ s, target: driven.length ? total([[s, 1]]).total : two[0] + two[1], rows: rows.filter((r) => L.kind[r] === 'level'), still: placesIn[s].size > 0 });
   }
   const neutral = [];
   for (let s = 0; s < L.n; s++) if (L.kind[s] === 'phi' && L.rowKind[s] === 'neutrality') neutral.push(s);
-  const alone = shiftAlone(model, closed, new Set(neutral), u, uLo, drive);
-  if (!closed.length && !neutral.length) return alone;
+  shiftAlone(model, closed, new Set(neutral), u, uLo, drive);
+  if (!closed.length && !neutral.length) return;
   const k = closed.length, nN = neutral.length, ws = sample(model).ws;
   const at = new Int32Array(L.n).fill(-1);
   neutral.forEach((s, j) => { at[s] = j; });
@@ -984,7 +1112,7 @@ function restoreAmounts(model, { byGroup, was, now }, u, uLo, drive, to) {
     let worst = 0;
     closed.forEach((c, i) => { r[i] = a[c.s] - c.target; worst = Math.max(worst, Math.abs(r[i]) / (64 * Number.EPSILON * Math.abs(c.target) + Number.MIN_VALUE)); });
     neutral.forEach((s, j) => { F[j] = ws.F[s]; worst = Math.max(worst, Math.abs(F[j]) / (PROJECT.rowTol * ws.scale[s] + Number.MIN_VALUE)); });
-    if (worst <= 1) return alone;
+    if (worst <= 1) return;
     const base = Float64Array.from(ws.amount), baseF = Float64Array.from(neutral, (s) => ws.F[s]), baseA = Float64Array.from(a);
     // columns for each stretch's shift
     const A = closed.map(() => new Float64Array(k)), C = Array.from({ length: nN }, () => new Float64Array(k));
@@ -1034,6 +1162,93 @@ function restoreAmounts(model, { byGroup, was, now }, u, uLo, drive, to) {
     neutral.forEach((s, j) => { u[s] += lambda * dphi[j]; });
   }
   throw new CarryError(`restoring the closed amounts${neutral.length ? ' at neutrality' : ''} did not converge in 60 iterations`);
+}
+
+// The unknowns and equations the laws are met in, as many as the laws: [{ w, total, gross, dirs, phi, charge }]. Each medium's
+// largest charged law gives way to the medium's net charge (charge: true), and its shift to every ion's there together by
+// its charge number, φ̂ with them (phi). Along that nothing changes but the charge on the walls, 1e-5 to 1e-9 of the ions,
+// which a difference along one ion's own shift, good to a few percent of that ion, can't show.
+function movesOf({ media }, asked, total) {
+  const gone = new Set(), charges = media.map(({ laws, phi }) => {
+    const on = asked.filter((a) => laws.some((g) => g.w === a.w)), most = on.reduce((m, a) => (a.gross > m.gross ? a : m)), w = new Map();
+    gone.add(most);
+    for (const a of on) for (const [q, x] of a.w) w.set(q, (w.get(q) ?? 0) + a.z * x);
+    const pairs = [...w].filter(([, x]) => x !== 0).sort((a, b) => a[0] - b[0]);
+    return { w: pairs, ...total(pairs), dirs: on.flatMap((a) => a.dirs.map(([slot, x]) => [slot, a.z * x])), phi, charge: true };
+  });
+  return [...asked.filter((a) => !gone.has(a)).map((a) => ({ ...a, phi: [], charge: false })), ...charges];
+}
+
+// The laws met on the projected state. put(y) → { done, short, of, worst }, y each of moves' shift (RT), of what each of
+// their totals is short. Newton's method, its slopes by differences, then Broyden's: an amount on the logarithm of what it
+// has over what it should (it goes as the exponential of its shift), a combination of them on its share of its terms, and
+// a net charge over its own slope, so in RT. One that answers to nothing (a strictly neutral medium's, whose charge
+// follows from its ions' totals) isn't taken. A step that can't be put on the rows, or brings nothing closer, is
+// halved. The best it finds is returned.
+const STEP = 0.05, LIFT = 0.5, DEAF = 1e-12, REACH = 20; // (RT, an ion's and a medium's difference; of a medium's ions; RT, an ion's largest step)
+function meetLaws(put, moves) {
+  const n = moves.length, amount = moves.map(({ w, total, charge }) => !charge && total > 0 && w.every(([, x]) => x > 0)), slope = new Float64Array(n).fill(1);
+  const off = (q) => Float64Array.from(q.of, (v, i) => (moves[i].charge ? (slope[i] ? v / slope[i] : 0) : amount[i] ? -Math.log1p(-Math.min(v / moves[i].total, 1 - 1e-12)) : v / (moves[i].gross || 1)));
+  const size = (f) => Math.sqrt(f.reduce((t, v) => t + v * v, 0)), met = (q) => q.worst <= 1e-12 && moves.every((m, i) => !m.charge || Math.abs(q.of[i]) <= Math.max(1e-7 * slope[i], 1e-14 * m.gross));
+  const tried = (z) => { try { return put(z); } catch (error) { if (error instanceof CarryError) return null; throw error; } };
+  let x = new Float64Array(n), at = put(x), best = at, J = null, stuck = 0;
+  if (!n) return at;
+  for (let it = 0; it < 40 && stuck < 5; it++) {
+    const fresh = !J;
+    if (fresh) {
+      if (it && met(at)) return at;
+      const columns = [];
+      for (let k = 0; k < n; k++) {
+        let h = moves[k].charge ? LIFT : STEP, q = null;
+        for (let half = 0; half < 4 && !q; half++) { const z = Float64Array.from(x); z[k] += h; q = tried(z); if (!q) h /= -2; }
+        if (!q) return best;
+        columns.push([q, h]);
+        if (moves[k].charge) { const v = Math.abs(q.of[k] - at.of[k]) / Math.abs(h); slope[k] = v > DEAF * moves[k].gross ? v : 0; }
+      }
+      const f = off(at);
+      J = Array.from({ length: n }, () => new Float64Array(n));
+      columns.forEach(([q, h], k) => { const g = off(q); for (let i = 0; i < n; i++) J[i][k] = (g[i] - f[i]) / h; });
+    }
+    if (met(at)) return at;
+    const f = off(at), dx = solveSpare(J, Float64Array.from(f, (v) => -v), slope.map(() => 1), 1e-9);
+    let big = 0, q = null, g = null, cut = 1;
+    dx.forEach((v, k) => { if (!moves[k].charge) big = Math.max(big, Math.abs(v)); });
+    if (dx.every((v) => v === 0)) break;
+    if (big > REACH) cut = REACH / big;
+    for (let half = 0; half < 8; half++, cut /= 2) {
+      q = tried(Float64Array.from(x, (v, k) => v + cut * dx[k]));
+      if (q && (size(g = off(q)) < size(f) || q.worst < at.worst)) break;
+      q = null;
+    }
+    if (!q) { if (fresh) break; J = null; continue; }
+    const step = dx.map((v) => cut * v), norm = step.reduce((t, v) => t + v * v, 0);
+    for (let i = 0; i < n; i++) { let miss = g[i] - f[i]; for (let k = 0; k < n; k++) miss -= J[i][k] * step[k]; for (let k = 0; k < n; k++) J[i][k] += (miss * step[k]) / norm; }
+    stuck = q.worst < 0.9 * best.worst || size(g) < Math.max(0.5 * size(f), size(f) - 1) ? 0 : stuck + 1;
+    if (size(g) > 0.3 * size(f)) J = null;
+    x = x.map((v, k) => v + step[k]); at = q;
+    if (q.worst <= best.worst) best = q;
+  }
+  return best;
+}
+
+// Gaussian elimination, rows and columns both pivoted, M's rows in units of size; what is left below least is no
+// equation, and its unknowns stay 0
+function solveSpare(M, b, size, least) {
+  const n = b.length, A = M.map((row, i) => Float64Array.from(row, (v) => v / (size[i] || 1))), y = Float64Array.from(b, (v, i) => v / (size[i] || 1)), x = new Float64Array(n), order = Array.from({ length: n }, (_, i) => i);
+  let rank = n;
+  for (let c = 0; c < n; c++) {
+    let pr = c, pc = c;
+    for (let r = c; r < n; r++) for (let q = c; q < n; q++) if (Math.abs(A[r][q]) > Math.abs(A[pr][pc])) { pr = r; pc = q; }
+    if (!(Math.abs(A[pr][pc]) > least)) { rank = c; break; }
+    [A[c], A[pr]] = [A[pr], A[c]]; [y[c], y[pr]] = [y[pr], y[c]];
+    if (pc !== c) { for (const row of A) [row[c], row[pc]] = [row[pc], row[c]]; [order[c], order[pc]] = [order[pc], order[c]]; }
+    for (let r = c + 1; r < n; r++) {
+      const f = A[r][c] / A[c][c];
+      if (f !== 0) { for (let q = c; q < n; q++) A[r][q] -= f * A[c][q]; y[r] -= f * y[c]; }
+    }
+  }
+  for (let r = rank - 1; r >= 0; r--) { let v = y[r]; for (let q = r + 1; q < rank; q++) v -= A[r][q] * x[order[q]]; x[order[r]] = v / A[r][r]; }
+  return x;
 }
 
 // The old device in model's cross-section: its own definition and grid, compiled with model's geometry. A
@@ -1099,7 +1314,7 @@ function restoreCharges(model, shaped, state, oldDrive, u, uLo, drive, from, to,
   const kept = [];
   model.terminals.forEach((t, k) => {
     const ts = L.terminalSlot[k], j = shaped.terminals.findIndex((q) => q.name === t.name);
-    if (t.drive === 'V' || ts < 0 || j < 0 || L.terminalFold[k].length || chargelessTerminal(model, k)) return;
+    if (t.drive === 'V' || ts < 0 || j < 0 || L.terminalFold[k].length || !floatingPlateSlots(L).has(k)) return;
     kept.push({ what: `${t.name}'s stored charge`, rows: [ts], target: ows.Q[j], read: (w) => w.Q[k] });
   });
   for (const { rows, stores } of floatingConductors(model, levels)) {
@@ -1163,20 +1378,37 @@ function solveDense(M, b) {
 // the carried state itself)
 // the level rows of the stretches the new drive conserves nothing of (open to a reservoir)
 function openRows(model) {
-  const L = model.layout, D = model.facts, open = new Uint8Array(L.n);
-  const conserved = new Uint8Array(D.ns);
-  for (const w of model.drive().conserved) for (const [s, x] of w) if (s < D.ns && x !== 0) conserved[s] = 1;
-  for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'balance' && L.kind[r] === 'level' && D.stretches.id[r] >= 0 && !conserved[D.stretches.id[r]]) open[r] = 1;
+  const L = model.layout, D = model.facts, { member, driven } = keptOf(model), open = new Uint8Array(L.n), loose = driven.length ? groupsOf(model).open : null;
+  for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'balance' && L.kind[r] === 'level' && D.stretches.id[r] >= 0 && (!member[D.stretches.id[r]] || loose?.has(D.stretches.id[r]))) open[r] = 1;
   return open;
 }
 
-function project(model, u, uLo, drive, levels) {
+// targets: each driven terminal's whole charge (its plate's and its boxes'), by place, where the projection is to
+// keep that and not the one it is handed; one uncharged has it from rule 2b, a plate with no box from restoreCharges
+function chargeTargets(model, total) {
+  const L = model.layout, D = model.facts, plates = floatingPlateSlots(L), out = new Map();
+  const { driven } = keptOf(model), pinned = new Set(groupsOf(model).pinned);
+  for (const t of driven) if (!pinned.has(t) && L.terminalSlot[t] >= 0 && !L.terminalFold[t].length && !plates.has(t) && !uncharged(model, t)) out.set(t, total([[D.ns + t, 1]]).total);
+  return out;
+}
+
+// Whether the new device reads the old state's unknowns, node for node, as the old one did: every store's amount and
+// every algebraic row's residual the same bits. Then the state is the new device's as it stands.
+function sameReadings(model, old, ows, u, uLo, drive) {
+  const L = model.layout, OL = old.layout;
+  if (L.n !== OL.n || L.stores.length !== OL.stores.length || L.keys.some((k, i) => k !== OL.keys[i])) return false;
+  const ws = evaluate(model, u, uLo, drive, sample(model).ws);
+  return ws.amount.every((v, i) => Object.is(v, ows.amount[i])) && ws.Q.every((v, i) => Object.is(v, ows.Q[i])) && L.rowKind.every((kind, r) => kind === 'balance' || L.kind[r] === 'V' || Object.is(ws.F[r], ows.F[r]));
+}
+
+function project(model, u, uLo, drive, levels, charges = null, pins = null) {
   const before = sample(model), x = sample(model);
   before.u.set(u); before.uLo.set(uLo); before.V.set(drive);
   evaluate(model, before.u, before.uLo, before.V, before.ws);
   x.V.set(drive);
   const diagnostics = { iterations: 0, factorizations: 0 };
-  const why = projectStart(model, x, stepNewton(model, PROJECT, diagnostics), before, storagePlan(model), null, levels);
+  const gain = charges && new Map([...charges].map(([t, target]) => [t, target - before.ws.S[model.layout.terminalSlot[t]]]));
+  const why = projectStart(model, x, stepNewton(model, PROJECT, diagnostics), before, storagePlan(model), pins?.size ? pins : null, levels, false, gain);
   need(!why, `putting the carried state on the new device's algebraic rows (Gauss, its faces, its terminals) at its amounts: ${why}`);
   return { u: Float64Array.from(x.u), uLo: Float64Array.from(x.uLo) };
 }

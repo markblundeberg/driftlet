@@ -1844,19 +1844,28 @@ as a moving one is, every box would hold it all.) On a graded density the even s
 off at most: the next solve conserves what it was handed. Those one-box stretches would each be a
 column of differences and a row of the dense solve (2 s a carry at 600 nodes); where the box's store is
 ideal and its φ̂ isn't one of the neutral unknowns, its level moves by ln(target/amount) alone
-(`shiftAlone`), and the Newton solve keeps the rest. They are set once more after the kept charges, since a
-pinned contact's φ̂ moves with its V̂ and what its box holds with it.
+(`shiftAlone`), and the Newton solve keeps the rest.
 
-Rule 2b: at a held current the conserved whole is the stretch, the box of the contact that feeds it and
-the terminal's charge, and rule 2 doesn't keep it. The stretch takes its region's total, the held box's
-share in it, and that box holds again what its voltage gives it: one end box too much, about 1% on a film of 40
-cells. An edit of μ° changes what the box holds by its Boltzmann factor, and a pinned end's charge,
-kept, moves φ̂ under a sealed ion's amount. So every conserved total is read by place in the old state
-(`lawsOf`: the stretches' boxes, the terminals', their charges) and compared with the carried state's, and
-one that moved past 1e-9 of its terms is said: `amounts`, under r.amounts's labels, on the `carry.charge`
-warning or on one of its own, `carry.amount`. `live()` passes it on past the solve it makes from the carried
-state, and `check()`, whose grid and order items carry a state that holds a current, returns null rather than
-false where its own carry moved one. Rule 3: the step's own projection onto the algebraic rows
+Rule 2b: where a terminal is held at a current or behind a resistance, the conserved whole is the stretch,
+the boxes of the contacts that feed it and what those store. Rule 2's way of meeting it fails there twice. The box holds
+what its voltage and the new device's laws give it, so a total met without it is off by its share. And
+each ion's amount met box by box, at the φ it was mapped with, leaves two ions' totals a part in 10⁶ apart as charge
+through the bulk: with every total exact, a 100 µm cell regridded at open circuit started at −4 kV. So the
+moving ions keep their levels there instead, φ follows by Gauss and they screen one another, and each conserved
+total gets one unknown λ: the levels of its stretches, weighed as it weighs them, move together by λ, and with them
+the voltage of a contact that stores no charge of its own (`groupsOf`). Along such a direction no exchange
+with a contact changes its affinity, so two contacts on one stretch stay equal and a uniform change of μ° is a shift of V alone.
+Newton finds the λs on the projected state, its slopes by differences (`meetLaws`), an ion's total on its logarithm: 5 to 15 projections of
+2 to 4 ms. One direction is stiff: every ion of a medium shifted by its charge number, φ with them, changes
+nothing but the charge on the walls, 1e-5 to 1e-9 of the ions, and differences along one ion's own shift can't show
+it. So each medium's net charge is an unknown and an equation in place of its largest ion's (`movesOf`). Where the medium is
+strictly neutral that charge answers to nothing and is skipped; where a reservoir's ion screens the others it isn't stiff, and isn't used. A contact that passes a salt's both ions keeps only their net charge, and one
+that a reservoir at a voltage feeds across the device keeps nothing: their levels and voltage stay. A total that can't
+be met to 1e-9 refuses the carry. Every conserved total is compared at the end, at any drive,
+by place in the old state (`ledgerOf`), and one that moved past 1e-9 of its terms is said: `amounts`, under r.amounts's labels, on the
+`carry.charge` warning or on one of its own, `carry.amount`. test/carry-whole.test.js holds what those totals can't see:
+the mirrored device, the order of the lists, an edit that changes nothing, a uniform μ°, an edit of size ε, and
+there and back. Rule 3: the step's own projection onto the algebraic rows
 (step-start.js `projectStart`, before = the carried state, its `levels` option holding an open
 stretch's levels): every box keeps its amount to 128 ulps, and a terminal driven by a current or
 behind R its stored charge. One held at a voltage keeps its V, and its stored charge is what Gauss

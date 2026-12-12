@@ -1936,10 +1936,9 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   amount place by place. A grid of other cells averages a profile of it over them, so a length slider that
   changes the number of cells back and forth flattens a sharp peak a little each time: carry each move
   from the state you started with, not from the last. At a held current
-  (open circuit too) a carry can't keep every total: the ions beside a contact that holds a current can come out a few
-  percent off, sometimes far more, and a solve from that state keeps it so. It says so, naming each amount with its before and after
-  (`carry.amount`, or `amounts` on `carry.charge`; `live()`'s edits pass it on): then solve the new device
-  afresh, from no state, or hold the terminal at its voltage across the edit. Across a change of `T` the composition is kept at every node
+  (open circuit too) or behind a resistance, the ions, those at the contact and the charge it stores are kept as
+  one total, the contact's voltage following; one the new device can't hold refuses the carry, with both numbers. (A conserved total that
+  moved in any other way is named in a warning, `carry.amount`.) Across a change of `T` the composition is kept at every node
   and the potentials in volts (a held terminal's V, φ within a region), a Donnan face's jump
   scaling with T as Donnan's does at a fixed composition; a species under a statistics model (whose
   excess moves with T) is refused there, as planned. What has no match starts cold, said in the warning
