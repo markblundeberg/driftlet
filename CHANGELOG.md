@@ -3,6 +3,41 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+A state carried onto an edited or regridded device (`carry`, `regrid`, `edit`, and every `live().edit`) now starts from the
+right place. Several of these were wrong with `ok: true`, so a page with a thickness slider, or one that edits a device
+held at a current, should update.
+
+- **A thickness slider read the wrong current.** Lengthening a region kept the number of its sealed ions and traps, but its fixed
+  charge, written as a density, came with the length, and the difference was a net charge nobody had put there.
+  `perovskiteCell()` made 5% thicker and solved from the last state read its short-circuit current as 42 A/m² for 221, and 5% thinner
+  its best power as 3 W/m² for 201, with nothing said. **A longer region now holds more of the same material**: its sealed ions, traps
+  and fixed charge keep their concentrations, and a sealed cell's totals are those a cold start of the new
+  device would have, however often the slider goes out and back. A page that relied on a longer region diluting its ions will read
+  differently: that's the one change of meaning here.
+
+- **An edit in the middle of a transient moves no ion.** What can't change in no time is the amount in each place; φ, the levels
+  and a driven terminal's voltage can. At open circuit, raising the ε of a perovskite, or a dipole at its
+  face, used to move slow vacancies across the film at once. An edit now carries alike at a held voltage, at a held current and behind a
+  resistance, and 2.2.1's fault there, ions gained or lost (`carry.amount`), is mended.
+
+- **An E° slider written as an ion's `mu0` beside a bath** rescaled the ions (Fe³⁺ at an electrode went from 5 to 0.74 mM for 50 mV) and
+  showed a second of drift that isn't there. It now reads as the same edit written in the reaction: the voltage jumps, the
+  concentrations stay. What a bath feeds keeps its levels as they stand to the bath's.
+
+- **Far fewer refusals.** Of 1173 regrids and edits of random devices, 225 were refused, and none is now. A cell at
+  open circuit no longer starts volts or kilovolts from its answer after a regrid.
+
+- **`live()` keeps a transient it can't carry**: the last frame and its device stay, with `info.failed` and the reason, where it used
+  to solve afresh without a word, the clock back at 0. At rest it still solves afresh, and now does so where a carry says it missed
+  an amount.
+
+- A neutral species (a dissolved gas, an exciton) keeps its amount through an edit even where a bath feeds it. `carry.charge` no longer says a cold start would neutralize
+  a background edited beside sealed ions: its `c0` has to balance the new charge.
+
+- A length slider that changes the number of grid cells costs 1.2 to 2 times what it did.
+
 ## 2.3.0 (2026-12-12)
 
 - **A cold solve says when its grid makes a reading wrong**: warning `grid.error`, where a current, a
