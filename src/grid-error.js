@@ -1,5 +1,5 @@
-// The grid's error in a steady solution's readings, estimated from the solution itself (internal: no
-// verb, result or kit call reads it).
+// The grid's error in a steady solution's readings, estimated from the solution itself (grid-voice.js says it:
+// a cold solve's warning grid.error, check(r)'s gridErrors).
 //
 // CONTRACT
 //
@@ -15,7 +15,7 @@
 //   total, mol/(m²·s)), `<record> stored` (the charge a region's, face's, or contact's stores hold, C/m²).
 // correction: e, the continuum's unknowns less the grid's; largest, its largest level or φ̂ (RT): past ~1 the
 //   linearisation means nothing.
-// bow: { end, inside }, the largest h²|ρ|/ε (RT/F) of a cell at a region's end and of one inside: how far the
+// bow: { end, inside, node }, the largest h²|ρ|/ε (RT/F) of a cell at a region's end (at node) and of one inside: how far the
 //   charge at its node bends φ across it, the size the expansion below is in. At an end, where a layer is
 //   steepest and a box has one neighbour, the estimate falls short of the error as this grows (internals.md);
 //   inside, a depletion region's of 1 does no harm.
@@ -209,7 +209,7 @@ function mapOf(model) {
 export function primitives(model, state, ws) {
   const { spec, layout: L, RT } = model, { grid, species, regions, materials } = spec, M = mapOf(model), { ns } = M;
   const b = new Float64Array(L.channels.length), a = new Float64Array(L.stores.length), charge = new Float64Array(grid.nNodes);
-  const bow = { end: 0, inside: 0 };
+  const bow = { end: 0, inside: 0, node: -1, debye: 0 }, ends = [];
   const acc = new Float64Array(2), V = state.driveSample;
   // each bulk reaction's rate per volume at its nodes, and the species' smooth sources there
   const s = new Float64Array(grid.nNodes * ns), runs = new Map();
@@ -249,6 +249,12 @@ export function primitives(model, state, ws) {
     // (strictly neutral: the charge no flux carries, the immobile species' and the table's)
     const still = Float64Array.from({ length: m }, (_, k) => ions.reduce((t, i) => (mat.D[i] > 0 ? t : t + z(i) * c.get(i)[k]), 0));
     const bent = derivatives(h, still).d2;
+    if (epsHat > 0) {
+      const net = (k) => ions.reduce((t, i) => t + z(i) * c.get(i)[k], 0) + fixed(grid.x[g0 + k]);
+      let held = 0, content = 0;
+      for (let k = 0; k < m; k++) { held += Math.abs(net(k)) * grid.vol[g0 + k]; content += ions.reduce((t, i) => t + Math.abs(z(i)) * c.get(i)[k], 0) * grid.vol[g0 + k]; }
+      for (const [k, hk] of [[0, h[0]], [m - 1, h[m - 2]]]) ends.push({ node: g0 + k, charge: Math.abs(net(k)) * grid.vol[g0 + k], held, content, debye: hk * Math.sqrt(ions.reduce((t, i) => t + z(i) * z(i) * c.get(i)[k], 0) / epsHat) });
+    }
     const lights = (spec.light ?? []).filter((lt) => lt.material === reg.material).map((lt) => ({ lt, beam: lightBeam(spec, lt) }));
     for (let k = 0; k < m - 1; k++) {
       const g = g0 + k, hk = h[k], x0 = grid.x[g], x1 = grid.x[g + 1];
@@ -262,6 +268,7 @@ export function primitives(model, state, ws) {
         // (the expansion's size: how far each node's charge bows φ̂ over the cell)
         for (const q of [k, k + 1]) {
           const size = (hk * hk * Math.abs(mobile(q) + fixed(grid.x[g0 + q]))) / epsHat, at = q === 0 || q === m - 1 ? 'end' : 'inside';
+          if (at === 'end' && size > bow.end) bow.node = g0 + q;
           bow[at] = Math.max(bow[at], size);
         }
         // the fixed charge's share of the displacement, its table's kinks and all
@@ -300,6 +307,9 @@ export function primitives(model, state, ws) {
       }
     }
   });
+  // (an end whose box holds no charge to speak of, a neutral contact's, has no layer, whatever its Debye length)
+  const most = ends.reduce((v, q) => Math.max(v, q.held), 0), content = ends.reduce((v, q) => v + q.content / 2, 0);
+  for (const q of ends) if (q.charge > 1e-2 * most && q.charge > 1e-9 * content) bow.debye = Math.max(bow.debye, q.debye);
   return { b, a, charge, bow };
 }
 

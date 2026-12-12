@@ -126,7 +126,10 @@
 // Device (1.x's entry point) is a stub that throws its rename; so are DeviceError and
 // SolverError, made or asked of an error (instanceof).
 import { compile as compile2 } from './compile.js';
-import { solve as solve2, newton as newton2, SOLVE_KEYS } from './steady.js';
+import { solve as solve2, newton as newton2, SOLVE_KEYS, ACCEPTED } from './steady.js';
+import { evaluateState, workspace } from './assemble.js';
+import { gridError } from './grid-error.js';
+import { gridWarning } from './grid-voice.js';
 import { advance as advance2, ADVANCE_KEYS, clockSpanProblem } from './advance.js';
 import { impedance as impedance2, IMPEDANCE_KEYS } from './impedance.js';
 import { stability as stability2, STABILITY_KEYS } from './stability.js';
@@ -705,6 +708,22 @@ export const devicePrototype = new Proxy(Object.freeze({}), {
     return Reflect.set(target, key, value, receiver);
   },
 });
+
+// A cold solve's result with the grid's warning, where one is due: never beside grid.debye or grid.drift, which
+// say the grid is too coarse already and why. The estimate is an extra: where it can't be made, nothing is said.
+function withGridError(raw, accepted, def) {
+  if ((raw.warnings ?? []).some((w) => w.code === 'grid.debye' || w.code === 'grid.drift')) return raw;
+  // (the policy can return a state before the last one it accepted: the factor is another's)
+  const { u } = raw.state, v = accepted.state.u;
+  if (u.length !== v.length || !u.every((x, k) => Math.abs(x - v[k]) <= 1e-6)) return raw;
+  let warning = null;
+  try {
+    const ws = evaluateState(accepted.model, v, accepted.state.uLo, accepted.state.driveSample, workspace(accepted.model));
+    warning = gridWarning(accepted.model, accepted.state, gridError({ ...accepted, ws }), def);
+  } catch { return raw; }
+  return warning ? { ...raw, warnings: [...(raw.warnings ?? []), warning] } : raw;
+}
+
 /**
  * A compiled device: immutable, holding no state. Writes of new fields explain where to keep it.
  * Each verb takes one options object and returns one
@@ -797,7 +816,12 @@ export class CompiledDevice {
     need(opts.newtonOnly === undefined || typeof opts.newtonOnly === 'boolean', 'solve: newtonOnly is true or false');
     const from = this.#from(opts, 'solve'), { ctl } = controlsOf('solve', opts, this.terminals, { dead: this.#dead, lone: this.#lone }), numerics = { ...numericsOf('solve', opts.numerics), ...budget };
     need(!opts.newtonOnly || from, 'solve: newtonOnly converges from a state or says why: give from (a cold start is the full policy, solve() without newtonOnly)');
-    const raw = calling('solve', this.#meta, () => (opts.newtonOnly ? newton2 : solve2)(this.#model, from, ctl, numerics));
+    // (a cold solve's last accepted state, its factor still held: what the grid's estimate is read from)
+    const own = numerics[ACCEPTED];
+    let last = null;
+    if (!from) numerics[ACCEPTED] = (a) => { last = a; own?.(a); };
+    let raw = calling('solve', this.#meta, () => (opts.newtonOnly ? newton2 : solve2)(this.#model, from, ctl, numerics));
+    if (raw.ok && last) raw = withGridError(raw, last, this.#def);
     // (done: false where its budget was spent before it converged, which is no refusal: its reason says so)
     const spent = !raw.ok && !!raw.diagnostics?.budget?.spent;
     const r = this.#result('solve', raw, { ...(raw.ok && { state: raw.state }), start: from ? 'from' : 'cold', ...(raw.ok ? { done: true } : spent && { done: false }) }, { from, controls: ctl });

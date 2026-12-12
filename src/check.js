@@ -77,7 +77,10 @@ import { stateFacts, describeCombination } from './facts.js';
 import { unitWarnings } from './unit-warnings.js';
 import { FARADAY } from './constants.js';
 import { floors } from './row-floor.js';
-import { DEFAULTS, defaultSpacing, gridGiven } from './grid.js';
+import { finerGrid } from './grid.js';
+import { newton, ACCEPTED } from './steady.js';
+import { gridError } from './grid-error.js';
+import { gridReadings, trustOf, said } from './grid-voice.js';
 import { KitError, need, isObj, options } from './kit-error.js';
 
 const sig = (v, p = 3) => (v === 0 || !Number.isFinite(v) ? String(v) : Math.abs(v) >= 1e4 || Math.abs(v) < 1e-2 ? v.toExponential(p - 1) : String(+v.toPrecision(p)));
@@ -119,11 +122,12 @@ export function check(r, opts) {
   need(owner, `check: this ${r.kind} result is a copy (spread, cloned or posted), which no longer knows its device: check the result the call returned`);
 
   const items = [];
+  let estimate = null;
   const out = () => {
     const ok = items.every((it) => it.ok !== false);
     const mark = (it) => (it.ok === true ? 'ok  ' : it.ok === false ? 'FAIL' : '?   ');
     const text = items.map((it) => `${mark(it)} ${it.name}: ${it.summary}${it.details?.lines?.length ? `\n${it.details.lines.map((l) => `       ${l}`).join('\n')}` : ''}`).join('\n');
-    return { ok, items, text };
+    return { ok, items, text, gridErrors: estimate?.errors ?? null };
   };
   if (!r.ok) {
     items.push({ name: 'result', ok: false, summary: `the ${r.kind} failed, so there is no answer to check: ${r.reason}` });
@@ -149,7 +153,11 @@ export function check(r, opts) {
     const book = balance(model, state, sol);
     items.push(book.item);
     items.push(power(model, state));
-    if (refine) items.push(gridCheck(owner, r, sol, book, tol));
+    estimate = gridEstimate(model, state);
+    if (refine) {
+      const finer = {}, item = gridCheck(owner, r, sol, book, tol, finer), errors = estimate.trust !== 'none' && estimate.readings;
+      items.push({ ...item, summary: item.summary + compared(estimate, finer, tol), ...(errors && { details: { ...item.details, errors } }) });
+    }
     if (refine && order && model.spec.species.length > 1) items.push(orderCheck(owner, r, sol, book));
   } else {
     items.push(conservation(owner, r));
@@ -468,23 +476,6 @@ function power(model, state) {
 }
 
 // --- the grid twice as fine
-function fineGrid(def, spec) {
-  const out = {};
-  def.regions.forEach((reg, r) => {
-    // (a wire, one cell, has no grid to refine; a host's inserted species diffuse on its grid, which
-    // isn't skipped with the wires, or a grid would be compared with itself: '58 → 58 nodes … ok')
-    const sr = spec.regions[r], mat = spec.materials[sr.material];
-    if (mat?.conductor && !mat.inserted) return;
-    const defined = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined));
-    const g = { ...defined(def.grid), ...defined(reg.grid) };
-    if (!gridGiven(def.grid) && !gridGiven(reg.grid)) Object.assign(g, defaultSpacing(reg.length));
-    const f = { ratio: Math.sqrt(g.ratio ?? DEFAULTS.ratio), minCells: 2 * (g.minCells ?? DEFAULTS.minCells) };
-    for (const k of ['hmin', 'hmax', 'hLeft', 'hRight']) if (g[k] !== undefined) f[k] = g[k] / 2;
-    out[reg.name] = f;
-  });
-  return out;
-}
-
 // (the state's drive, as a call names it: each terminal but one that passes nothing, a sealed end or a
 // port of neutral species, which a call refuses to drive and the state holds at 0 by structure; named,
 // the order item on a device sealed at its far end would read '?')
@@ -551,9 +542,60 @@ function refusedFine(o, tol) {
   };
 }
 
-function gridCheck(owner, r, sol, book, tol) {
+// The grid's own error in each reading (grid-error.js), from the state alone: Newton once more from it (it is
+// steady, so this takes the factor and no step), the estimate read from that factor. { trust, readings (by
+// key: grid-voice.js gridReadings), est (gridError's), errors (the report's gridErrors) } or { reason }.
+function gridEstimate(model, state) {
+  let est = null;
+  try {
+    const n = newton(model, state, state.controls, { [ACCEPTED]: (a) => { est = gridError(a); } });
+    if (!n.ok || !est?.ok) return { reason: est?.reason ?? `no estimate: ${n.reason}` };
+    const trust = trustOf(est), readings = gridReadings(model, state, est);
+    return { est, trust, readings, errors: trust === 'none' ? null : shapedErrors(model, readings, trust) };
+  } catch (error) {
+    return { reason: `no estimate: ${error.message}` };
+  }
+}
+// the errors in the result's own shape: gridErrors.terminals.right.current is how far r.terminals.right.current is off
+function shapedErrors(model, readings, trust) {
+  const { spec } = model, of = new Map(readings.map((q) => [q.key, q.error])), at = (key) => of.get(key) ?? 0;
+  return {
+    trust,
+    terminals: Object.fromEntries(model.terminals.map(({ name }) => [name, { V: at(`${name} V`), current: at(`${name} current`), charge: at(`${name} charge`),
+      supply: Object.fromEntries(readings.filter((q) => q.kind === 'supply' && q.key.startsWith(`${name} supply `)).map((q) => [q.key.slice(name.length + 8), q.error])) }])),
+    bulkReactions: spec.reactions.map((_, k) => ({ total: at(`bulk ${k}`) })),
+    light: Object.fromEntries((spec.light ?? []).map(({ name }) => [name, { total: at(`light ${name}`) }])),
+    interfaces: Object.fromEntries(spec.faces.filter((fc) => fc.reactions?.length).map((fc) => [fc.name, { rates: fc.reactions.map((_, k) => ({ total: at(`face ${spec.faces.indexOf(fc)}:${k}`) })) }])),
+  };
+}
+// The estimate beside the finer solve (finer, its { model, state }; empty where it gave none), in words: its worst
+// reading, and where the two part, which to believe. Halving the cells of a second-order scheme moves a reading
+// by 3/4 of its error.
+function compared(estimate, finer, tol) {
+  if (estimate.reason) return `. This grid's own error isn't estimated (${estimate.reason.replace(/^no estimate: /, '')})`;
+  const { trust, est, readings } = estimate;
+  if (trust === 'none') return `. This grid's own error can't be estimated: the cells at a wall are too long for the layer of charge there. Go by the finer solve, which may itself be off`;
+  const real = readings.filter((q) => Number.isFinite(q.relative));
+  if (!real.length) return '';
+  const worst = real.reduce((m, q) => (Math.abs(q.relative) > Math.abs(m.relative) ? q : m));
+  if (!(Math.abs(worst.relative) > 1e-9)) return '';
+  const own = `. By this grid's own estimate the worst is ${worst.name}, ${said(worst, trust)}`;
+  if (!finer.state) return own;
+  const b = new Map(gridReadings(finer.model, finer.state, est).map((q) => [q.key, q.value]));
+  const rows = real.map((q) => ({ ...q, change: (q.value - b.get(q.key)) / q.scale })), size = (q) => Math.max(Math.abs(q.relative), (4 / 3) * Math.abs(q.change));
+  // (apart by over half of the larger, where that is past half of tol)
+  const apart = rows.filter((q) => size(q) > tol / 2 && Math.abs(q.relative - (4 / 3) * q.change) > 0.5 * size(q));
+  if (!apart.length) return `${own}, and the finer solve agrees`;
+  const q = apart.reduce((m, x) => (size(x) > size(m) ? x : m)), less = Math.abs(q.change) < Math.abs(q.relative);
+  const both = `. The two part over ${q.name}: ${said(q, trust)} by the estimate, ${said({ ...q, error: (4 / 3) * q.change * q.scale }, 'about')} by the finer solve's change. `;
+  return own + both + (trust === 'at least' ? 'Believe the change: the cells at a wall are long for the layer there, where the estimate falls short'
+    : less ? 'Believe the estimate: the change falls short of the error where the scheme is first order'
+      : "That is more than these cells' error, so the finer solve is likely another steady state: compare with a cold solve on each grid");
+}
+
+function gridCheck(owner, r, sol, book, tol, finer) {
   const device = owner.local ?? owner.device, def = device.definition, state = r.state, model = variantOf(owner.model, state), u = units(model);
-  const regions = fineGrid(def, model.spec);
+  const regions = finerGrid(def, model.spec, 2);
   let fine, other, first;
   try {
     fine = device.regrid({ regions });
@@ -568,6 +610,7 @@ function gridCheck(owner, r, sol, book, tol) {
   }
   if (!other.ok) return refusedFine(first, tol) ?? refusedFine(other, tol) ?? { name: 'grid', ok: null, summary: `the device on a grid twice as fine didn't solve (${other.reason}): check resolution by hand` };
   const fineModel = variantOf(ownerOf(other).model, other.state), fineSol = solution(fineModel, other.state);
+  Object.assign(finer, { model: fineModel, state: other.state });
   const fineBook = balance(fineModel, other.state, fineSol);
   const diffs = [];
   // floors: 1e-16 of what the charged species carry outside metals (with them, where nothing else

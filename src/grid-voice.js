@@ -1,0 +1,134 @@
+// The grid's error in words and numbers a page can use: grid-error.js's estimate, each reading beside its value
+// and the scale it is judged on, for a cold solve's warning (api.js) and for check(r) (check.js).
+//
+// CONTRACT
+//
+// gridReadings(model, state, estimate) → [{ key, kind, name, value, error, scale, relative, unit }], one per reading of
+// the estimate (gridError's, ok: true). error is the grid's value less the continuum's, signed, in the reading's
+// unit; relative, error over scale, NaN where the reading is round-off. The scales are check()'s: a species' own
+// ledger for what a terminal supplies of it (the largest of its supplies and reactions), the least of its species'
+// ledgers for a reaction or a light, the largest current a ledger carries for a current, the span of the
+// terminals' voltages (at least RT/F) for a voltage, and its own size for a charge, above a thousandth of the
+// device's largest. A ledger whose terms are round-off of what its channels carry one way has none.
+// trustOf(estimate) → 'about', 'at least' or 'none': what its numbers are worth, by the bow of a region's end cell
+// (grid-error.js). Under BOW.about they are the error; to BOW.least they fall short of it; past that, or where the
+// correction is past 1 RT, they mean nothing.
+// gridWarning(model, state, estimate, definition) → { code: 'grid.error', … } or null: a flow (a current, a
+// supply, a reaction's total) or a voltage off by more than FLOW_ERROR of its scale. A charge never speaks: on a
+// grid that has every current right a region's can be 3% off, and no page reads it.
+// said(reading, trust) → its error in a sentence's words. It reads the state and writes nothing.
+import { FARADAY } from './constants.js';
+import { evaluateState, workspace } from './assemble.js';
+import { solutionParts } from './readout.js';
+import { DEFAULTS, defaultSpacing, finerGrid, gridGiven } from './grid.js';
+import { wording } from './names.js';
+
+export const BOW = Object.freeze({ about: 1, least: 3 }), FLOW_ERROR = 1e-2;
+const AIM = 5e-3; // (the error a suggested grid aims at: half the bar, the estimate reading low as the bow nears 1)
+const FLOWS = new Set(['current', 'voltage', 'supply', 'reaction']);
+
+export const trustOf = ({ bow, largest }) => (!(bow.end < BOW.least) || !(largest < 1) ? 'none' : bow.end < BOW.about ? 'about' : 'at least');
+
+// Each species' ledger over the whole device: its terms by process, the largest (size), and whether they are
+// more than round-off: above 1e-10 of what its channels carry one way, or smaller and closed.
+function ledgers(model, state, ws) {
+  const { layout: L, spec } = model, n = L.n, species = (row) => (row < n ? L.species[row] : L.readbacks[row - n].species);
+  const out = spec.species.map(() => ({ terms: new Map(), gross: 0 }));
+  const add = (i, what, v) => { if (out[i]) out[i].terms.set(what, (out[i].terms.get(what) ?? 0) + v); };
+  for (const c of L.channels) {
+    if (c.carries !== 'species') continue;
+    const rate = c.slot >= 0 ? state.u[c.slot] + state.uLo[c.slot] : ws.rate[c.index], what = processOf(c);
+    let gross = Math.abs(rate);
+    for (let k = 0; k < c.inputs.length; k++) gross = Math.max(gross, Math.abs(ws.slopes[c.offset + k]));
+    for (const e of c.ends) {
+      const i = species(e.row);
+      if (!out[i]) continue;
+      out[i].gross += Math.abs(e.nu) * gross;
+      if (what !== null) add(i, what, e.nu * rate);
+    }
+  }
+  for (const rb of L.readbacks) if (rb.kind === 'supply') add(rb.species, `supply ${rb.terminal}`, ws.R[rb.index - n]);
+  for (const l of out) {
+    const terms = [...l.terms.values()];
+    l.size = terms.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    l.real = l.size > 1e-10 * l.gross || (l.size > 1e-22 * l.gross && Math.abs(terms.reduce((s, v) => s + v, 0)) <= 1e-6 * l.size);
+  }
+  return out;
+}
+// a channel's process, by grid-error.js's keys; null for what moves a species along x or across a face
+function processOf(c) {
+  let m;
+  if ((m = /^rx(\d+)@/.exec(c.id))) return `bulk ${m[1]}`;
+  if ((m = /^bv(\d+)@(\d+)$/.exec(c.id))) return `face ${m[2]}:${m[1]}`;
+  if ((m = /^light@(.*):\d+$/.exec(c.id))) return `light ${m[1]}`;
+  return /^(contact|port):/.test(c.record) ? c.record : null;
+}
+
+const owner = (name) => (name === 'left' || name === 'right' ? `the ${name} contact` : `port '${name}'`);
+
+export function gridReadings(model, state, estimate) {
+  const { spec, layout: L } = model, ws = evaluateState(model, state.u, state.uLo, state.driveSample ?? model.driveSample(state.controls ?? {}), workspace(model));
+  const read = solutionParts(model, state), books = ledgers(model, state, ws), words = wording(spec);
+  const real = (i) => (books[i]?.real ? books[i].size : NaN);
+  const carried = spec.species.reduce((m, s, i) => (s.z !== 0 && books[i].real ? Math.max(m, FARADAY * Math.abs(s.z) * books[i].size) : m), 0);
+  const volts = Object.values(read.terminals).map((t) => t.V).filter(Number.isFinite), span = volts.reduce((m, v) => Math.max(m, v), -Infinity) - volts.reduce((m, v) => Math.min(m, v), Infinity);
+  // the charge each record stores, and the floor a charge is read above
+  const stored = new Map();
+  let content = 0;
+  for (const st of L.stores) if ((st.gauss >= 0 || st.terminal >= 0) && st.charge) {
+    const q = FARADAY * st.charge * ws.amount[st.index];
+    stored.set(st.record, (stored.get(st.record) ?? 0) + q);
+    content += Math.abs(q);
+  }
+  const largest = [...stored.values()].reduce((m, q) => Math.max(m, Math.abs(q)), 0), floor = Math.max(1e-3 * largest, 1e-9 * content);
+  const least = (key) => { const of = books.filter((b) => b.real && b.terms.has(key)).map((b) => b.size); return of.length ? of.reduce((a, b) => Math.min(a, b)) : NaN; };
+  const place = (record) => { const m = /^(region|face):(\d+)$/.exec(record); return m ? words[m[1]](+m[2]) : owner(record.replace(/^\w+:/, '')); };
+  return [...estimate.readings].map(([key, { kind, error, unit }]) => {
+    let m, value, name, scale;
+    if ((m = /^(.*) current$/.exec(key))) { value = read.terminals[m[1]].current; name = `${owner(m[1])}'s current`; scale = carried > 0 ? Math.max(carried, Math.abs(value)) : NaN; }
+    else if ((m = /^(.*) V$/.exec(key))) { value = read.terminals[m[1]].V; name = `${owner(m[1])}'s voltage`; scale = Math.max(model.VT, span); }
+    else if ((m = /^(.*) charge$/.exec(key))) { value = read.terminals[m[1]].charge; name = `${owner(m[1])}'s charge`; scale = Math.abs(value) > floor ? Math.abs(value) : NaN; }
+    else if ((m = /^(.*) supply (.*)$/.exec(key))) { value = read.terminals[m[1]].supply[m[2]]; name = `the ${m[2]} ${owner(m[1])} supplies`; scale = real(spec.species.findIndex((s) => s.name === m[2])); }
+    else if ((m = /^bulk (\d+)$/.exec(key))) { const r = read.bulkReactions[+m[1]]; value = r.total; name = `the total of ${r.equation ?? r.path}`; scale = least(key); }
+    else if ((m = /^face (\d+):(\d+)$/.exec(key))) { const r = read.faceReactions.find((q) => q.face === +m[1] && q.reaction === +m[2]); value = r.total; name = `the total of ${r.equation ?? `reaction ${m[2]}`} at ${words.face(+m[1])}`; scale = least(key); }
+    else if ((m = /^light (.*)$/.exec(key))) { value = read.light[m[1]].total; name = `the total of light '${m[1]}'`; scale = least(key); }
+    else { const record = key.replace(/ stored$/, ''); value = stored.get(record) ?? 0; name = `the charge ${/^(region|face):/.test(record) ? `in ${place(record)}` : `on ${place(record)}`}`; scale = Math.abs(value) > floor ? Math.abs(value) : NaN; }
+    return { key, kind, name, value, error, scale, relative: error / scale, unit };
+  });
+}
+
+// The size of a reading's error as a person would say it: a share of the reading itself, corrected; in its own
+// units where it is small beside its scale (a cell near open circuit) or a voltage, whose zero is a choice.
+const round = (v, digits, down) => { const [m, e] = v.toExponential(down ? 12 : digits - 1).split('e'); return Number(`${down ? Math.trunc(+m) : m}e${e}`); };
+export function said({ kind, value, error, scale, unit }, trust) {
+  const atLeast = trust === 'at least', size = (v) => `${trust} ${round(Math.abs(v), 2, atLeast)}`, true_ = value - error;
+  if (kind === 'voltage') return `${Math.abs(error) < 0.1 ? `${size(1e3 * error)} mV` : `${size(error)} V`} too ${error > 0 ? 'high' : 'low'}`;
+  if (Math.abs(true_) > 0.5 * scale && true_ * value > 0) return `${size((100 * error) / true_)}% too ${error * value > 0 ? 'large' : 'small'}`;
+  return `${size(error)} ${unit} too ${error > 0 ? 'high' : 'low'}`;
+}
+
+// How to cut every cell f-fold, in the terms the definition gave its grid in
+function advice(def, f) {
+  const own = def.regions.filter((r) => gridGiven(r.grid)).length, m = (v) => Number((v / f).toPrecision(2)).toExponential(), ratio = (r = DEFAULTS.ratio) => Number((1 + (r - 1) / f).toPrecision(3));
+  if (own) return `dev.regrid(warning.regrid), or each hmin and hmax in the definition divided by ${f}`;
+  if (gridGiven(def.grid)) return `dev.regrid(warning.regrid), or grid: { ${[...['hmin', 'hmax', 'hLeft', 'hRight'].filter((k) => def.grid[k] !== undefined).map((k) => `${k}: ${m(def.grid[k])}`), `ratio: ${ratio(def.grid.ratio)}`].join(', ')} }`;
+  const d = defaultSpacing(1), by = (v) => Math.round(f / v);
+  return `dev.regrid(warning.regrid), or in each region grid: { hmin: length/${by(d.hmin)}, hmax: length/${by(d.hmax)}, ratio: ${ratio()} } (no grid was given, and the default is hmin: length/${by(d.hmin) / f}, hmax: length/${by(d.hmax) / f})`;
+}
+
+export function gridWarning(model, state, estimate, definition) {
+  if (!estimate?.ok) return null;
+  const flows = gridReadings(model, state, estimate).filter((r) => FLOWS.has(r.kind) && Math.abs(r.relative) > FLOW_ERROR);
+  if (!flows.length) return null;
+  const worst = flows.reduce((a, b) => (Math.abs(b.relative) > Math.abs(a.relative) * (1 + 1e-9) ? b : a)), trust = trustOf(estimate), bow = estimate.bow.end;
+  const where = worst.name, more = flows.length - 1;
+  if (trust === 'none') {
+    const at = estimate.bow.node >= 0 ? ` at ${wording(model.spec).at(estimate.bow.node)}` : '';
+    return { code: 'grid.error', where, reading: worst.key, trust, bow, node: estimate.bow.node, severity: Math.abs(worst.relative),
+      message: `this grid is too coarse for the answer: the cells${at} are too long for the layer of charge there, so ${worst.name} may be well off, by an amount that can't be estimated on this grid. Give that region a finer hmin (a quarter of this one to start with), and see that check(r) passes` };
+  }
+  const finer = Math.max(2, Math.ceil(Math.sqrt(Math.abs(worst.relative) / AIM)));
+  return { code: 'grid.error', where, reading: worst.key, value: worst.value, error: worst.error, relative: worst.relative, unit: worst.unit, trust, bow, severity: Math.abs(worst.relative),
+    finer, regrid: { regions: finerGrid(definition, model.spec, finer) },
+    message: `this grid is too coarse for the answer: it makes ${worst.name} ${said(worst, trust)}${more ? ` (and ${more} more reading${more > 1 ? 's' : ''} off by over ${100 * FLOW_ERROR}%)` : ''}. Cells ${finer} times shorter should bring that under ${100 * FLOW_ERROR}%: ${advice(definition, finer)}` };
+}
