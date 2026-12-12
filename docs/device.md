@@ -1913,7 +1913,8 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   advance from, not yet a solution (its readouts show the mapped state). What's carried is
   physical, each value by what it means: a region by its name, a species by its name, a face by
   the regions on its two sides, a gate or a surface species by its name, a terminal by its name;
-  closed amounts are kept in moles. Across a change of `T` the composition is kept at every node
+  closed amounts are kept in moles, and a species that doesn't move (a trap, a fixed ion) keeps its
+  amount place by place. Across a change of `T` the composition is kept at every node
   and the potentials in volts (a held terminal's V, φ within a region), a Donnan face's jump
   scaling with T as Donnan's does at a fixed composition; a species under a statistics model (whose
   excess moves with T) is refused there, as planned. What has no match starts cold, said in the warning

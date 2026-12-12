@@ -40,7 +40,8 @@
 //   drive (steady's diagnostics.runaway), r's drive itself changes by 1 − f between the grids: over tol,
 //   false (r is the coarser grid's own state, past a limit such as a limiting current that the finer
 //   grid stops short of); within it, or any other refusal, null. Compared: every terminal's current, every ledger term (a
-//   terminal's supply of each species, each reaction's total, light, face links), each floating
+//   terminal's supply of each species, each reaction's total, light, face links; a species that doesn't
+//   move has a ledger a box, summed over its region, as the text shows them), each floating
 //   terminal's voltage (against the span of the terminals' and V_T), each record's stored charge
 //   (a region's, a face's layers and surface, a plate's, a port's). Each must agree to tol (relative,
 //   1e-2 by default, a plot's accuracy), above floors at round-off (1e-16 of what the species could
@@ -297,6 +298,19 @@ function naturalScales(model, sol, gross, conductors = true) {
   return S;
 }
 
+// The ledgers of one title (a species that doesn't move, a trap's: a box each in its region) as one, its terms summed.
+function gathered(ledgers) {
+  const by = new Map();
+  for (const l of ledgers) {
+    if (!by.has(l.title)) by.set(l.title, { title: l.title, species: l.species, z: l.z, moving: false, boxes: 0, rates: new Map() });
+    const all = by.get(l.title);
+    all.moving ||= l.moving;
+    all.boxes++;
+    for (const { what, rate } of l.terms) all.rates.set(what, (all.rates.get(what) ?? 0) + rate);
+  }
+  return [...by.values()].map(({ rates, ...l }) => ({ ...l, terms: [...rates].map(([what, rate]) => ({ what, rate })) }));
+}
+
 const ROW_FLOOR = { rtol: 1e-11, atolRT: 1e-13 };
 function balance(model, state, sol) {
   const L = model.layout, { spec } = model, u = units(model);
@@ -391,8 +405,10 @@ function balance(model, state, sol) {
       else if (Math.abs(sum(l)) <= l.floor) { if (!floored || Math.abs(sum(l)) / l.floor > Math.abs(sum(floored)) / floored.floor) floored = l; }
       else worstPast = Math.max(worstPast, Number.isFinite(l.residual) ? Math.abs(l.residual) : Infinity);
     }
-    const shown = l.termList.filter((t) => Math.abs(t.rate) > 1e-6 * size(l)).sort((a, b) => Math.abs(b.rate) - Math.abs(a.rate));
-    lines.push(`${l.title}: ${shown.map((t) => `${t.what}: ${t.rate > 0 ? '+' : ''}${sig(t.rate)}${amp(l, t.rate)}`).join('; ')}`);
+  }
+  for (const l of gathered(moving.map((l) => ({ ...l, terms: l.termList })))) {
+    const most = maxOf(l.terms, (t) => (Number.isFinite(t.rate) ? Math.abs(t.rate) : 0), 0), shown = l.terms.filter((t) => Math.abs(t.rate) > 1e-6 * most).sort((a, b) => Math.abs(b.rate) - Math.abs(a.rate));
+    lines.push(`${l.title}${l.boxes > 1 ? ` (${l.boxes} boxes, summed)` : ''}: ${shown.map((t) => `${t.what}: ${t.rate > 0 ? '+' : ''}${sig(t.rate)}${amp(l, t.rate)}`).join('; ')}`);
   }
   const ok = worstPast > 0 || broken.length > 0 ? false : unjudged ? null : true;
   const flooredSaid = floored && `, ${floored.title}'s ${sig(Math.abs(sum(floored)), 2)} ${u.rate} within the solve's own tolerance on its rows, ${sig(floored.floor, 2)}`;
@@ -574,8 +590,9 @@ function gridCheck(owner, r, sol, book, tol) {
     const own = l.moving ? maxOf(l.terms, (t) => (Number.isFinite(t.rate) ? Math.abs(t.rate) : 0), 0) : grossI / (FARADAY * Math.abs(z));
     return Math.max(floorN, 1e-6 * own);
   };
-  const fineByTitle = new Map(fineBook.ledgers.map((l) => [l.title, l]));
-  for (const l of book.ledgers) {
+  // (an immobile species' boxes, each a ledger of its own, gathered by region: a box has no counterpart on another grid)
+  const fineByTitle = new Map(gathered(fineBook.ledgers).map((l) => [l.title, l]));
+  for (const l of gathered(book.ledgers)) {
     const m = fineByTitle.get(l.title), i = sp.findIndex((s) => s.name === l.species);
     if (!m) continue;
     const floor = i >= 0 ? speciesFloor(i, l) : floorN;
