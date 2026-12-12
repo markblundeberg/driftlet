@@ -38,6 +38,7 @@
     "test": "node tools/shard-test.js --run",
     "bench": "node bench/bench.js",
     "stress": "node bench/stress.js",
+    "carry": "node bench/carry.js",
     "promise": "node bench/promise.js",
     "smoke": "node tools/smoke.js",
     "shots": "node tools/shots.js",

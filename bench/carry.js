@@ -1,0 +1,342 @@
+// carry: random small teaching devices, random edits, and what dev.carry makes of them, judged with no reference
+// answer: the same thing said another way has to give the same answer. Every case comes from its family and index alone.
+//
+//   lists     species, reactions and materials listed in reverse
+//   spelling  a bath by its composition, or the same links written out; a fixed charge, or an ion with D = 0; an ion of D 1e-40 for one of D 0;
+//             an equilibrium constant moved by a species' μ° or by a participant the reaction holds; an open bath edited,
+//             or edited at the voltage it had and then opened
+//   halves    an edit, or two halves of it
+//   back      there and back, at rest and, in a closed cell, with a bias between
+//   still     a uniform film at rest, edited so that nothing in it need move: it doesn't, nor does an advance after it
+//   mirrored  the device turned round
+//   cold      each total nothing changes, where it was what c0 makes it: what c0 makes of the new device, summed here from the
+//             definition over the new device's own cells
+//   ppm       an edit a millionth as large moves nothing to speak of
+//
+// A relation fails by its gap: the largest difference of a voltage (or φ) in 25 mV and of a species' concentration in its own
+// largest. A carry that refuses, or says by carry.amount that it missed a total, is counted as that, and fails only where the other
+// way of saying it did neither.
+//
+//   npm run carry                        every family, 40 cases each
+//   npm run carry -- --n 200 --jobs 4    more cases, four at a time
+//   npm run carry -- pool 17             one case: its device, its edit and each relation's gap
+//   npm run carry -- --save              write the summary as bench/carry.json
+//   npm run carry -- --check             every family at the summary's n; fails (exit 1) on a failure the summary doesn't list
+//   npm run carry -- --tree path         the src of another tree
+import { readFileSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+
+const T = 298.15, F = 96485.33212331001, R = 8.31446261815324, RT = R * T, VT = RT / F;
+export const hash = (s) => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// --- a device as this file writes it: regions { name, mat, L, fixed (mol/m³ of charge), c0 { species: mol/m³ } }, mats { eps, sp { D, mu0, cRef } },
+// reactions { left, right, kf, shift }, ends { plate | bath | ohmic }, grade (a factor along the device on every c0 and fixed charge)
+const pick = (r, xs) => xs[Math.floor(r() * xs.length)], between = (r, a, b) => a + (b - a) * r(), log = (r, a, b) => a * Math.exp(Math.log(b / a) * r());
+const round = (v) => Number(v.toPrecision(4));
+const REGION = ['one', 'two', 'three'];
+function base(r, { species, regions = 1, eps, L = [5e-8, 2e-6] }) {
+  const D = log(r, 1e-11, 2e-9), same = r() < 0.5, alike = r() < 0.4, mats = {};
+  const sp = () => Object.fromEntries(species.map((s) => [s.name, { D: s.still ? 0 : s.slow ? 1e-40 : round(D * (r() < 0.5 ? 1 : log(r, 0.3, 3))), mu0: s.mu0 ?? 0, cRef: s.cRef ?? 1000 }]));
+  const first = sp(), out = [];
+  for (let k = 0; k < regions; k++) {
+    const mat = same || alike ? 'm0' : `m${k}`;
+    mats[mat] ??= { eps, sp: Object.fromEntries(Object.entries(first).map(([n, v]) => [n, { ...v, ...(k && v.D > 1e-30 && r() < 0.5 && { mu0: round(v.mu0 + between(r, -3000, 3000)) }) }])) };
+    out.push({ name: REGION[k], mat, L: round(log(r, ...L)), fixed: 0, c0: {} });
+  }
+  return { species: species.map(({ name, z }) => ({ name, z })), mats, regions: out, reactions: [], ends: { left: { plate: 0.1 }, right: { plate: round(log(r, 0.02, 0.5)) } }, grade: r() < 0.3 ? round(between(r, 0.1, 0.6)) : 0, fine: r() < 0.5, blocked: [], alike };
+}
+// (one composition throughout)
+const level = (s) => { if (s.alike) for (const q of s.regions) { q.c0 = { ...s.regions[0].c0 }; q.fixed = s.regions[0].fixed; } return s; };
+const length = (s) => s.regions.reduce((v, q) => v + q.L, 0);
+
+export const families = {
+  // salts between plates: a third ion, a background that can't move, ions the faces block or pass
+  salt(r) {
+    const third = r() < 0.4, fixed = r() < 0.5, one = fixed && r() < 0.5, n = pick(r, [1, 1, 2, 3]);
+    const species = [{ name: 'M+', z: 1 }, ...(one ? [] : [{ name: 'X-', z: -1 }]), ...(third ? [{ name: 'K+', z: pick(r, [1, 2]) }] : [])], s = base(r, { species, regions: n, eps: pick(r, [20, 78]) });
+    for (const q of s.regions) {
+      const f = fixed ? -round(log(r, 1, 100)) : 0, x = one ? 0 : round(log(r, 1, 100)), need = x - f, k = third ? round(between(r, 0.1, 0.9) * need) : 0, zk = s.species.at(-1).z;
+      q.fixed = f; if (!one) q.c0['X-'] = x;
+      if (third) q.c0['K+'] = k / zk;
+      q.c0['M+'] = need - k;
+    }
+    if (n > 1 && r() < 0.3) s.blocked = [pick(r, s.species).name];
+    return level(s);
+  },
+  // neutral or charged pairs in equilibrium, and association, between walls; a site that can't move
+  pool(r) {
+    const kind = pick(r, ['isomers', 'isomers', 'sites', 'sites', 'pair', 'alone']), n = pick(r, [1, 1, 2, 2, 3]), still = kind === 'sites';
+    const species = { isomers: [{ name: 'A', z: 0 }, { name: 'B', z: 0, still: r() < 0.3 }], sites: [{ name: 'A', z: 0 }, { name: 'S', z: 0, still }, { name: 'AS', z: 0, still }], pair: [{ name: 'M+', z: 1 }, { name: 'X-', z: -1 }, { name: 'MX', z: 0 }], alone: [{ name: 'A', z: 0 }] }[kind];
+    const s = base(r, { species, regions: n, eps: 78 }), shift = round(between(r, -6000, 6000));
+    for (const m of Object.values(s.mats)) for (const v of Object.values(m.sp)) v.cRef = 10;
+    if (kind !== 'alone') s.reactions = [{ left: kind === 'isomers' ? ['A'] : kind === 'sites' ? ['A', 'S'] : ['M+', 'X-'], right: [species.at(-1).name], kf: kind === 'isomers' ? 1 : 0.1, shift }];
+    for (const q of s.regions) { for (const { name } of species) q.c0[name] = round(log(r, 1, 50)); if (kind === 'pair') q.c0['X-'] = q.c0['M+']; if (still) { q.c0.S = species.length * 5; } }
+    s.still = kind;
+    return level(s);
+  },
+  // a film between two baths, or a bath and a plate; its own fixed charge
+  bath(r) {
+    const third = r() < 0.4, n = pick(r, [1, 1, 2]), fixed = r() < 0.3, species = [{ name: 'K+', z: 1 }, { name: 'Cl-', z: -1 }, ...(third ? [{ name: pick(r, ['Na+', 'Ca2+']), z: 1 }] : [])];
+    if (third && species[2].name === 'Ca2+') species[2].z = 2;
+    if (r() < 0.2) species.push({ name: 'G', z: 0 });
+    const s = base(r, { species, regions: n, eps: pick(r, [0, 0, 78]), L: [5e-8, 5e-6] }), mix = () => { const x = Math.ceil(log(r, 2, 200)), k = third ? Math.round(x * between(r, 0.1, 0.9)) : 0; return { 'K+': x - k, 'Cl-': x - k + k * (species[2]?.z ?? 0), ...(third && { [species[2].name]: Math.max(k, 1e-6) }), ...(species.at(-1).z === 0 && { G: round(log(r, 0.1, 10)) }) }; };
+    const bath = () => ({ bath: mix(), reference: pick(r, ['phi', 'Cl-', 'K+']), offset: 0 });
+    s.ends = { left: bath(), right: s.mats.m0.eps > 0 && r() < 0.3 ? { plate: 0.1 } : bath() };
+    if (s.ends.right.bath) { const ph = [s.ends.left, s.ends.right].some((e) => e.reference === 'phi'); if (ph) for (const e of Object.values(s.ends)) e.reference = 'phi'; if (s.regions.at(-1).mat !== 'm0' && ph) for (const e of Object.values(s.ends)) e.reference = 'Cl-'; }
+    s.grade = 0;
+    for (const q of s.regions) q.c0 = { ...s.ends.left.bath };
+    if (fixed && n === 3) s.regions[1].fixed = -10;
+    return s;
+  },
+  // a couple and its salt between two electrodes, strictly neutral
+  cell(r) {
+    const species = [{ name: 'Ox', z: 1 }, { name: 'Red', z: 0 }, { name: 'K+', z: 1 }, { name: 'X-', z: -1 }], s = base(r, { species, regions: 1, eps: 0, L: [2e-6, 5e-5] });
+    const [q] = s.regions; q.c0 = { Ox: round(log(r, 0.5, 20)), Red: round(log(r, 0.5, 20)), 'K+': round(log(r, 10, 500)) }; q.c0['X-'] = q.c0.Ox + q.c0['K+'];
+    s.ends = { left: { metal: round(log(r, 1e-6, 1e-3)) }, right: { metal: round(log(r, 1e-6, 1e-3)) } };
+    s.pools = [['Ox', 'Red'], ['K+'], ['X-']];
+    return s;
+  },
+  // electrons and holes between ohmic contacts, a dopant that may be an ion, vacancies in a background, a trap
+  semi(r) {
+    const kind = pick(r, ['ion dopant', 'vacancies', 'plain', 'trap']), n = kind === 'vacancies' ? 1 : 2, species = [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }, ...(kind === 'plain' ? [] : kind === 'trap' ? [{ name: 'T0', z: 0, still: true, cRef: 1 }, { name: 'T-', z: -1, still: true, cRef: 1 }] : [{ name: 'V+', z: 1, slow: kind === 'ion dopant', cRef: 1 }])];
+    const s = base(r, { species, regions: n, eps: 12, L: [2e-7, 1e-6] }), Nc = 40, gap = round(between(r, 0.9, 1.4));
+    for (const m of Object.values(s.mats)) { Object.assign(m.sp['e-'], { D: 2e-3, cRef: Nc, mu0: 0 }); Object.assign(m.sp['h+'], { D: 1e-3, cRef: Nc, mu0: round(gap * F) }); if (m.sp['V+']) m.sp['V+'].D = kind === 'vacancies' ? 1e-15 : 1e-40; if (m.sp['V+']) m.sp['V+'].mu0 = 0; if (m.sp['T-']) { m.sp.T0.mu0 = 0; m.sp['T-'].mu0 = -round(0.4 * F); } }
+    const N = round(log(r, 1e-3, 5e-2));
+    s.regions.forEach((q, k) => { q.fixed = kind === 'vacancies' ? -N : k ? -N : kind === 'plain' || kind === 'trap' ? N : 0; if (kind === 'trap') { q.c0.T0 = N / 20; q.c0['T-'] = N / 20; } if (kind === 'vacancies') q.c0['V+'] = N; if (kind === 'ion dopant') q.c0['V+'] = k ? 1e-6 * N : N; });
+    s.ends = { left: { ohmic: true }, right: { ohmic: true } };
+    if (kind === 'ion dopant') s.grade = 0;
+    s.still = kind;
+    s.reactions = [{ left: ['e-', 'h+'], right: [], kf: 1e7, shift: 0 }, ...(kind === 'trap' ? [{ left: ['e-', 'T0'], right: ['T-'], kf: 1e6, shift: 0 }] : [])];
+    s.pools = kind === 'plain' ? [] : kind === 'trap' ? [['T0', 'T-']] : [['V+']];
+    return s;
+  },
+};
+
+// the definition, as o says it: reversed lists, links for a bath, the fixed charge an ion, the still ions slow, the reaction's shift held
+export function define(s, o = {}) {
+  const turn = (xs) => (o.lists ? [...xs].reverse() : xs), total = length(s), names = s.species.map((q) => q.name);
+  const graded = (v, sign = 1) => (s.grade ? { x: [0, 0.35 * s.x0, 0.55 * s.x0, 10 * s.x0], values: [1 - s.grade, 1 - s.grade, 1 + s.grade, 1 + s.grade].map((g) => sign * g * v) } : sign * v);
+  const signs = [...new Set(s.regions.map((q) => Math.sign(q.fixed)).filter(Boolean))], ions = o.fixed ? signs.map((z) => ({ name: z > 0 ? 'P~' : 'N~', z })) : [];
+  const species = turn([...s.species, ...ions, ...(s.ends.left.metal ? [{ name: 'e-', z: -1 }] : [])]);
+  const materials = Object.fromEntries(turn(Object.entries(s.mats)).map(([m, { eps, sp }]) => [m, { epsr: eps, species: Object.fromEntries(turn([...Object.entries(sp).map(([n, v]) => [n, { ...v, D: v.D === 0 && o.slow ? 1e-40 : v.D, mu0: v.mu0 + (o.held ? 0 : shiftOf(s, n)) }]), ...ions.map(({ name }) => [name, { D: 0, mu0: 0, cRef: 1000 }])])) }]));
+  if (s.ends.left.metal) materials.Pt = { conductor: { species: 'e-', conductivity: 9e6 } };
+  const regions = s.regions.map((q) => ({ name: q.name, material: q.mat, length: q.L, ...(q.fixed && !o.fixed && { fixedCharge: graded(Math.abs(q.fixed) * F, Math.sign(q.fixed)) }),
+    c0: Object.fromEntries(turn([...Object.entries(q.c0).map(([n, v]) => [n, graded(v)]), ...ions.filter(({ z }) => z * q.fixed > 0).map(({ name }) => [name, graded(Math.abs(q.fixed))]), ...ions.filter(({ z }) => !(z * q.fixed > 0)).map(({ name }) => [name, 1e-12])])) }));
+  if (s.ends.left.ohmic) for (const q of regions) { if (s.species.length === 2) delete q.c0; }
+  const wet = regions.map((q) => q.name), interfaces = {};
+  for (let k = 1; k < wet.length; k++) interfaces[`${wet[k - 1]}|${wet[k]}`] = { ...(s.mats.m0.eps === 0 ? { phi: 'uncharged' } : s.regions[k - 1].mat !== s.regions[k].mat && { dipole: 0 }), species: Object.fromEntries([...names, ...ions.map((q) => q.name)].map((n) => [n, s.blocked.includes(n) || ions.some((q) => q.name === n) ? 'blocked' : 'equilibrium'])) };
+  const end = (side) => {
+    const e = s.ends[side];
+    if (e.plate) return { capacitance: { C: e.plate, zeroCharge: e.zero ?? 0 }, V: 0 };
+    if (e.ohmic) return { terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: 'uncharged', V: 0 };
+    if (e.metal) return { terminal: 'e-', species: { 'e-': 'equilibrium' }, V: 0 };
+    const c = e.bath, ref = e.reference;
+    if (!o.links) return { bath: { c: Object.fromEntries(turn(Object.entries(c))), reference: ref, ...(ref !== 'phi' && e.offset && { offset: e.offset }) }, phi: 'uncharged', V: 0 };
+    const mat = s.mats[(side === 'left' ? s.regions[0] : s.regions.at(-1)).mat].sp, level = (n) => mat[n].mu0 + shiftOf(s, n) + RT * Math.log(c[n] / mat[n].cRef), z = (n) => s.species.find((q) => q.name === n).z;
+    const zero = ref === 'phi' ? 0 : level(ref) / (z(ref) * F) - e.offset;
+    return { terminal: ref === 'phi' ? names.find((n) => z(n)) : ref, species: Object.fromEntries(turn(Object.keys(c)).map((n) => [n, z(n) ? { type: 'equilibrium', offset: level(n) / (z(n) * F) - zero } : { type: 'equilibrium', mu: level(n) }])), phi: 'uncharged', V: 0 };
+  };
+  const contacts = { left: end('left'), right: end('right') };
+  if (s.ends.left.metal) {
+    regions.unshift({ name: 'Pt1', material: 'Pt', length: 1e-6 }); regions.push({ name: 'Pt2', material: 'Pt', length: 1e-6 });
+    const face = (k0) => ({ phi: 'uncharged', reactions: [{ equation: 'Ox + e- = Red', k0, alpha: 0.5 }] });
+    interfaces['Pt1|one'] = face(s.ends.left.metal); interfaces['one|Pt2'] = face(s.ends.right.metal);
+  }
+  return { T, species, materials, regions, interfaces, contacts, ...(s.reactions.length && { bulkReactions: turn(s.reactions).map((q) => ({ equation: `${[...q.left, ...(o.held ? ['W'] : [])].join(' + ')} = ${q.right.join(' + ') || '0'}`, ...(o.held && { fixed: { W: -q.shift } }), kf: Object.fromEntries(Object.keys(s.mats).map((m) => [m, q.kf])) })) }), ...(!s.fine && { grid: { hmin: total0(s) / 400, hmax: total0(s) / 25 } }) };
+}
+// (a reaction's equilibrium moved by its product's μ°, or by what the reaction holds)
+const shiftOf = (s, n) => s.reactions.reduce((v, q) => v + (q.right[0] === n ? q.shift : 0), 0), total0 = (s) => s.x0;
+
+// --- the edits: each a device from a device and how far to go (1 the whole of it)
+const copy = (s) => structuredClone(s);
+export function editOf(r, s) {
+  const mobile = s.species.filter((q) => Object.values(s.mats).every((m) => m.sp[q.name].D > 1e-30)), kinds = { length: 5, D: 1, eps: 1, ...(mobile.length && { mu: 2, cRef: 1 }), ...(s.regions.length > 1 && { boundary: 3, all: 1 }) };
+  if (s.ends.right.plate) Object.assign(kinds, { C: 1, zero: 1 });
+  if (s.ends.right.bath) Object.assign(kinds, { salt: 4, ...(s.ends.right.reference !== 'phi' && { wire: 3 }) });
+  if (s.reactions.length && !s.ends.left.ohmic) Object.assign(kinds, { K: 2, kf: 1 });
+  if (s.mats.m0.eps === 0) delete kinds.eps;
+  if (s.ends.left.ohmic) Object.assign(kinds, { doping: 3, boundary: 0 });
+  const bag = Object.entries(kinds).flatMap(([k, n]) => Array(n).fill(k)), names = r() < 0.15 ? [pick(r, bag), pick(r, bag)] : [pick(r, bag)];
+  const one = (kind) => {
+    const k = Math.floor(r() * s.regions.length), f = round(pick(r, [between(r, 0.5, 0.95), between(r, 1.05, 2)])), sp = (mobile.length ? pick(r, mobile) : s.species[0]).name, m = pick(r, Object.keys(s.mats)), d = round(between(r, -4000, 4000)), everywhere = r() < 0.5, u = r();
+    return ({
+      length: (q, t) => { q.regions[k].L *= f ** t; }, all: (q, t) => { for (const g of q.regions) g.L *= f ** t; },
+      boundary: (q, t) => { const [a, b] = [q.regions[Math.min(k, q.regions.length - 2)], q.regions[Math.min(k, q.regions.length - 2) + 1]], move = t * (u * 1.6 - 0.8) * (u < 0.5 ? a.L : b.L); a.L += move; b.L -= move; },
+      D: (q, t) => { q.mats[m].sp[sp].D *= f ** t; }, eps: (q, t) => { q.mats[m].eps *= f ** t; },
+      mu: (q, t) => { for (const g of everywhere ? Object.keys(q.mats) : [m]) q.mats[g].sp[sp].mu0 += t * d; }, cRef: (q, t) => { for (const g of everywhere ? Object.keys(q.mats) : [m]) q.mats[g].sp[sp].cRef *= f ** t; },
+      C: (q, t) => { q.ends.right.plate *= f ** t; }, zero: (q, t) => { q.ends.right.zero = (q.ends.right.zero ?? 0) + (t * d) / 40000; },
+      salt: (q, t) => { for (const n of Object.keys(q.ends.right.bath)) q.ends.right.bath[n] *= f ** t; }, wire: (q, t) => { q.ends.right.offset += (t * d) / 40000; },
+      K: (q, t) => { q.reactions[0].shift += t * d; }, kf: (q, t) => { q.reactions[0].kf *= f ** t; }, doping: (q, t) => { const g = q.regions[k]; g.fixed *= f ** t; },
+    })[kind];
+  }, parts = names.map(one);
+  return { names, to: (q, t) => { const out = copy(q); for (const p of parts) p(out, t); return out; } };
+}
+
+// the patch between two definitions: the paths whose values differ
+export function patchOf(a, b, path = '', out = {}) {
+  const named = (v) => Array.isArray(v) && v.every((q) => q && typeof q === 'object' && q.name !== undefined);
+  if (JSON.stringify(a) === JSON.stringify(b)) return out;
+  if (path === 'bulkReactions' || /\/c0$|\/fixedCharge$|\/species\/[^/]+$/.test(path) && !/^materials/.test(path) || a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || (Array.isArray(a) && !named(a))) { out[path] = b; return out; }
+  const at = (v) => (named(v) ? Object.fromEntries(v.map((q) => [q.name, q])) : v), A = at(a), B = at(b);
+  for (const k of Object.keys(B)) patchOf(A[k], B[k], path ? `${path}/${k}` : k, out);
+  return out;
+}
+
+// --- a state, each a device is put in the same way however it is spelled
+function stateOf(dev, plan) {
+  const { how, V, by } = plan, sides = dev.terminals.map((t) => t.name ?? t), right = sides.includes('right'), ok = (r) => { if (!r.ok) throw new Skip(`state: ${String(r.reason).slice(0, 120)}`); return r; }, go = { promise: false, numerics: { maxAttempts: 3000 } };
+  if (how === 'mid') return ok(dev.advance({ by, ...go }));
+  const rest = ok(dev.solve());
+  if (how === 'rest' || !right) return rest;
+  const on = ok(dev.solve({ from: rest, V: { right: V } }));
+  if (how === 'biased') return on;
+  if (how === 'open') return ok(dev.solve({ from: on, I: { right: 0 } }));
+  return ok(dev.advance({ from: how === 'opening' ? on : rest, by, ...(how === 'opening' ? { I: { right: 0 } } : { V: { right: V } }), ...go }));
+}
+class Skip extends Error {}
+
+// the largest difference between two results at one set of nodes (b turned round: mirrored)
+export function gap(a, b, { mirror = false, skip = [], volts = true } = {}) {
+  if (a.x.length !== b.x.length) return { gap: NaN, what: `${a.x.length} and ${b.x.length} nodes` };
+  const n = a.x.length, out = { gap: 0, what: 'nothing' }, see = (g, what) => { if (g > out.gap || Number.isNaN(g)) { out.gap = g; out.what = what; } };
+  const at = (k) => (mirror ? n - 1 - k : k), show = (v) => Number(v.toPrecision(6));
+  const all = Math.max(...Object.keys(a.c).flatMap((s) => (b.c[s] ? a.c[s].filter(Number.isFinite) : [])));
+  for (const s of Object.keys(a.c)) {
+    if (skip.includes(s) || !b.c[s]) continue;
+    // (a species a hundred-thousandth of the rest weighs as that much)
+    const most = Math.max(1e-5 * all, ...a.c[s].filter(Number.isFinite), ...b.c[s].filter(Number.isFinite));
+    a.c[s].forEach((v, k) => { const w = b.c[s][at(k)]; if (Number.isFinite(v) && Number.isFinite(w)) see(Math.abs(v - w) / most, `${s} ${show(v)} for ${show(w)} mol/m³ at node ${k}`); });
+  }
+  if (volts) for (const t of Object.keys(a.terminals)) { const u = mirror ? { left: 'right', right: 'left' }[t] : t, d = a.terminals[t].V - (mirror ? b.terminals[u].V : b.terminals[t].V); see(Math.abs(d) / 0.025, `V ${t} ${show(a.terminals[t].V)} for ${show(b.terminals[u].V)} V`); }
+  return out;
+}
+
+// ∫ over the device of a combination of species, from a function of (species, node, region); the definition's c0, or a result's c
+function integral(x, region, value) {
+  let sum = 0;
+  for (let k = 0; k < x.length; k++) {
+    const before = k > 0 && region[k - 1] === region[k] ? (x[k] - x[k - 1]) / 2 : 0, after = k < x.length - 1 && region[k + 1] === region[k] ? (x[k + 1] - x[k]) / 2 : 0;
+    const v = value(k); if (Number.isFinite(v)) sum += v * (before + after);
+  }
+  return sum;
+}
+const tableAt = (v, x) => { if (typeof v === 'number') return v; let k = 0; while (k < v.x.length - 2 && v.x[k + 1] <= x) k++; const f = Math.min(Math.max((x - v.x[k]) / (v.x[k + 1] - v.x[k]), 0), 1); return v.values[k] + f * (v.values[k + 1] - v.values[k]); };
+const coldTotal = (def, r, names) => integral(r.x, r.region, (k) => names.reduce((v, n) => { const c = def.regions[r.region[k]].c0?.[n]; return c === undefined ? v : v + tableAt(c, r.x[k]); }, 0));
+const total = (r, names) => integral(r.x, r.region, (k) => names.reduce((v, n) => v + (r.c[n]?.[k] || 0), 0));
+function poolsOf(s) {
+  const passes = new Set(Object.values(s.ends).flatMap((e) => Object.keys(e.bath ?? {}))), pools = s.pools ?? (!s.reactions.length ? s.species.map((q) => [q.name]) : s.still === 'isomers' ? [['A', 'B']] : s.still === 'sites' ? [['A', 'AS'], ['S', 'AS']] : [['M+', 'MX'], ['X-', 'MX']]);
+  return pools.filter((p) => !p.some((n) => passes.has(n)));
+}
+
+const CLOSE = { lists: 1e-5, spelling: 1e-3, halves: 1e-3, back: 1e-4, still: 1e-5, mirrored: 1e-4, cold: 1e-6, ppm: 1e-3 };
+// one case: { family, k, edit, state, relations: { name: 'ok' | 'said' | 'refused' | { gap, what } } }
+export function runCase(compile, family, k, show = false) {
+  const r = rng(hash(family) + k), s = families[family](r); s.x0 = length(s);
+  const edit = editOf(r, s), tau = Math.min(...s.regions.map((q) => q.L * q.L)) / Math.max(...Object.values(s.mats).flatMap((m) => Object.values(m.sp).map((v) => v.D))), plan = { how: pick(r, ['rest', 'rest', 'biased', 'open', 'open', 'mid', 'stepping', 'opening']), V: round(between(r, -0.3, 0.3)), by: round(tau * log(r, 1e-2, 1)) };
+  const out = { family, k, edit: `${[s.grade && 'graded', s.still].filter(Boolean).map((w) => `${w}, `).join('')}${edit.names.join(' + ')}`, state: plan.how, relations: {} }, next = edit.to(s, 1), closed = !Object.values(s.ends).some((e) => e.bath || e.ohmic), soon = tau / 1000;
+  const devs = new Map(), device = (q, o = {}) => { const id = JSON.stringify([q, o]); if (!devs.has(id)) devs.set(id, { dev: compile(define(q, o)), def: define(q, o) }); return devs.get(id); };
+  // the edited device of one spelled o, its state put there
+  const onto = (q, to, o = {}) => { const d = device(q, o); return d.dev.edit(patchOf(d.def, define(to, o))); }, start = (o = {}) => stateOf(device(s, o).dev, plan);
+  const carried = (dev, from) => { const c = dev.carry(from); return { c, said: c.ok && c.warnings.some((w) => w.amounts) }; };
+  let state, whole, now;
+  try { state = start(); whole = onto(s, next); now = carried(whole, state); } catch (e) { if (show) console.log(e); return { ...out, skipped: `${e.constructor.name}: ${e.message}`.slice(0, 200) }; }
+  if (show) { console.log(JSON.stringify(define(s), null, 1)); console.log(out.edit, JSON.stringify(patchOf(define(s), define(next))), JSON.stringify(plan)); console.log(now.c.ok ? now.c.warnings.map((w) => w.message) : now.c.reason); }
+  // (a and b: two ways' carries, as close as their states were, or close; on cells of another count, as the grid allows)
+  const judge = (name, way, opts = {}) => {
+    let v;
+    try {
+      const { a = now, b, was = 0, close = CLOSE[name.split(':')[0]] } = way();
+      if (!a.c.ok || !b.c.ok) v = a.c.ok === b.c.ok ? 'refused' : { gap: Infinity, what: `refused one way: ${(a.c.ok ? b : a).c.reason.slice(0, 160)}` };
+      else {
+        const g = gap(a.c, b.c, opts), far = Math.max(close, 30 * was);
+        v = g.gap <= far ? 'ok' : Number.isNaN(g.gap) ? { gap: Infinity, what: g.what } : (a.said || b.said) && opts.mayMiss ? 'said' : g;
+        if (v === 'ok' && opts.after) { const go = (d, c) => d.advance({ from: c, by: soon, promise: false, numerics: { maxAttempts: 2000 } }), [x, y] = [go(opts.after[0], a.c), go(opts.after[1](), b.c)]; if (x.ok && y.ok) { const h = gap(x, y, opts); if (!(h.gap <= Math.max(10 * close, 30 * was))) v = { gap: h.gap, what: `a step on: ${h.what}` }; } }
+      }
+    } catch (e) { if (e instanceof Skip) return; v = /^(DefinitionError|CompileError|CallError)$/.test(e.name) ? undefined : { gap: Infinity, what: `threw ${e.name}: ${e.message.slice(0, 160)}` }; if (show) console.log(name, e.message); if (v === undefined) return; }
+    out.relations[name] = v;
+  };
+  // the same device and edit, spelled o
+  const spelled = (name, o, opts = {}) => { let d; judge(name, () => { const from = start(o); d = onto(s, next, o); return { b: carried(d, from), was: gap(state, from, opts).gap }; }, { ...opts, after: [whole, () => d] }); };
+  spelled('lists', { lists: true });
+  const still = Object.values(s.mats).some((m) => Object.values(m.sp).some((v) => v.D === 0));
+  if (Object.values(s.ends).some((e) => e.bath)) spelled('spelling: links', { links: true });
+  if (s.regions.some((q) => q.fixed) && !s.ends.left.ohmic) spelled('spelling: fixed', { fixed: true }, { skip: ['P~', 'N~'] });
+  if (still) spelled('spelling: slow', { slow: true });
+  if (s.reactions.length && !s.ends.left.ohmic && s.still !== 'pair') spelled('spelling: held', { held: true });
+  if (s.ends.right.bath && ['open', 'opening'].includes(plan.how)) judge('spelling: opened after', () => {
+    const go = (d, from, c) => { const a = d.advance({ from, by: soon / 100, ...c, promise: false }); if (!a.ok) throw new Skip(a.reason); return { c: a, said: false }; };
+    const held = device(s).dev.advance({ from: state, by: soon / 1e4, V: { right: state.terminals.right.V }, promise: false }); if (!held.ok || !now.c.ok) throw new Skip('held');
+    const c = whole.carry(held); if (!c.ok) throw new Skip('held');
+    return { a: go(whole, now.c, {}), b: go(whole, c, { I: { right: 0 } }), close: 0.02 };
+  });
+  const sameCells = whole.x.length === device(s).dev.x.length;
+  judge('halves', () => { const half = onto(s, edit.to(s, 0.5)), end = half.edit(patchOf(define(edit.to(s, 0.5)), define(next))), m = carried(half, state); if (!m.c.ok) throw new Skip('half refused'); const same = sameCells && half.x.length === whole.x.length, b = carried(end, m.c); return { b: { c: b.c, said: b.said || m.said }, close: same ? CLOSE.halves : 0.05 }; }, { mayMiss: true });
+  if (now.c.ok) {
+    const home = device(s).dev;
+    judge('back', () => { const b = carried(home, now.c); return { a: { c: state, said: false }, b: { c: b.c, said: b.said || now.said }, close: sameCells ? CLOSE.back : 0.05 }; }, { mayMiss: true });
+    if (closed && plan.how !== 'mid' && plan.how !== 'stepping' && plan.how !== 'opening' && !s.ends.left.metal) judge('back: biased between', () => {
+      const at = plan.how === 'rest' ? 0 : plan.V, held = home.solve({ from: state, V: { right: at } }), there = whole.solve({ from: whole.carry(held), V: { right: at + 0.2 } }); if (!there.ok) throw new Skip(there.reason);
+      const b = carried(home, there), z = b.c.ok ? home.solve({ from: b.c, V: { right: at } }) : b.c; if (b.c.ok && !z.ok) throw new Skip(z.reason);
+      return { a: { c: held, said: false }, b: { c: z, said: b.said }, close: 1e-4 };
+    }, { mayMiss: true });
+    // at rest and flat, and edited so that it need not stir
+    const flat = (q) => Object.values(q.c).every((v) => { const most = Math.max(...v.filter(Number.isFinite)); return v.every((w) => !Number.isFinite(w) || Math.abs(w / most - 1) < 1e-7); });
+    const quiet = edit.names.every((n) => ['length', 'all', 'D', 'kf', 'eps', 'boundary'].includes(n)) && flat(state) && !s.grade && Object.values(state.terminals).every((t) => Math.abs(t.V) < 1e-7);
+    if (quiet && poolsOf(s).every((p) => { const d = define(next), was = total(state, p) / length(s), will = coldTotal(d, now.c, p) / (length(next) * (s.ends.left.metal ? 1 : 1)); return Math.abs(was / will - 1) < 1e-6; })) {
+      const level = { c: { x: now.c.x, c: Object.fromEntries(Object.entries(state.c).map(([n, v]) => { const at = v.find(Number.isFinite); return [n, now.c.c[n].map((w) => (Number.isFinite(w) ? at : NaN))]; })), terminals: state.terminals, ok: true }, said: false };
+      judge('still', () => ({ b: level }));
+      judge('still: a step on', () => { const a = whole.advance({ from: now.c, by: 10 * soon, promise: false }); if (!a.ok) throw new Skip(a.reason); return { a: { c: a }, b: now }; });
+    }
+    for (const p of poolsOf(s)) { const was = total(state, p), meant = coldTotal(define(s), state, p); if (!(Math.abs(was / meant - 1) < 1e-7)) continue; const is = total(now.c, p), want = coldTotal(define(next), now.c, p), g = Math.abs(is / want - 1); out.relations[`cold: ${p.join(' + ')}`] = g <= CLOSE.cold ? 'ok' : now.said ? 'said' : { gap: g, what: `${p.join(' + ')} ${is.toPrecision(7)} for ${want.toPrecision(7)} mol/m²` }; }
+  }
+  judge('ppm', () => { const d = onto(s, edit.to(s, 1e-6)), b = carried(d, state); return { a: { c: state, said: false }, b, close: d.x.length === state.x.length ? CLOSE.ppm : 0.05 }; });
+  if (!s.grade || !edit.names.some((n) => ['length', 'all', 'boundary'].includes(n))) if (!s.grade) judge('mirrored', () => {
+    const turn = (q) => ({ ...copy(q), regions: [...copy(q).regions].reverse(), ends: { left: copy(q).ends.right, right: copy(q).ends.left } }), d = compile(define(turn(s))), n = d.edit(patchOf(define(turn(s)), define(turn(next))));
+    // (driven from the right still: at rest, or from the start, where neither end is told apart)
+    if (!['rest', 'mid'].includes(plan.how)) throw new Skip('driven');
+    const from = stateOf(d, plan); return { b: carried(n, from), was: gap(state, from, { mirror: true }).gap };
+  }, { mirror: true });
+  return out;
+}
+
+// --- run
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const argv = process.argv.slice(2), flag = (name, or) => { const k = argv.indexOf(`--${name}`); return k < 0 ? or : argv[k + 1]; }, has = (name) => argv.includes(`--${name}`);
+  const file = new URL('./carry.json', import.meta.url), saved = has('check') ? JSON.parse(readFileSync(file, 'utf8')) : null, N = +flag('n', saved?.n ?? 40), jobs = +flag('jobs', 1), words = argv.filter((a, k) => !a.startsWith('--') && !['--n', '--jobs', '--tree', '--shard'].includes(argv[k - 1]));
+  const tree = flag('tree'), { compile } = await import(tree ? pathToFileURL(resolve(tree, 'src/index.js')).href : '../src/index.js');
+  if (words.length > 1) { const v = runCase(compile, words[0], +words[1], true); console.log(JSON.stringify(v, null, 1)); process.exit(0); }
+  const names = words.length ? [words[0]] : Object.keys(families), cases = names.flatMap((f) => Array.from({ length: N }, (_, k) => [f, k]));
+  let results = [];
+  if (flag('shard')) { const [a, b] = flag('shard').split('/').map(Number); for (const [k, [f, i]] of cases.entries()) if (k % b === a) process.stdout.write(`${JSON.stringify(runCase(compile, f, i))}\n`); process.exit(0); }
+  const t0 = performance.now();
+  if (jobs > 1) results = (await Promise.all(Array.from({ length: jobs }, (_, a) => new Promise((done, fail) => { let text = ''; const p = spawn(process.execPath, [fileURLToPath(import.meta.url), ...words, '--n', String(N), '--shard', `${a}/${jobs}`, ...(tree ? ['--tree', tree] : [])], { stdio: ['ignore', 'pipe', 'inherit'] }); p.stdout.on('data', (d) => { text += d; }); p.on('close', (code) => (code ? fail(new Error(`a worker ended with ${code}`)) : done(text.trim().split('\n').map((l) => JSON.parse(l))))); })))).flat().sort((a, b) => names.indexOf(a.family) - names.indexOf(b.family) || a.k - b.k);
+  else results = cases.map(([f, k]) => runCase(compile, f, k));
+  const tally = {}, failures = [], skipped = results.filter((q) => q.skipped);
+  for (const { family, k, edit, state, relations } of results) for (const [name, v] of Object.entries(relations)) {
+    const key = `${family} · ${name.replace(/^cold: .*/, 'cold')}`, t = (tally[key] ??= { of: 0, ok: 0, said: 0, refused: 0 });
+    t.of++; if (typeof v === 'string') t[v]++; else failures.push({ id: `${family} ${k} · ${name}`, edit, state, ...v, gap: v.gap === Infinity ? 'refused or threw' : Number(v.gap.toPrecision(3)) });
+  }
+  const wide = Math.max(...Object.keys(tally).map((q) => q.length));
+  for (const [key, t] of Object.entries(tally)) console.log(`${key.padEnd(wide)}  ${String(t.ok).padStart(4)} / ${t.of}${t.said ? `  ${t.said} said` : ''}${t.refused ? `  ${t.refused} refused both ways` : ''}`);
+  const dead = names.filter((f) => results.every((q) => q.family !== f || q.skipped));
+  console.log(`\n${failures.length} failures in ${new Set(failures.map((f) => f.id.split(' · ')[0])).size} of ${results.length} cases, ${skipped.length} skipped, ${((performance.now() - t0) / 1000).toFixed(0)} s`);
+  if (has('skips')) for (const q of skipped) console.log(`  ${q.family} ${q.k}: ${q.skipped}`);
+  const line = (f) => `  ${f.id} (${f.edit}, ${f.state}): ${f.gap}: ${f.what}`;
+  if (dead.length) { console.log(`Families none of whose cases ran, so nothing in them is judged: ${dead.join(', ')}`); process.exitCode = 1; }
+  if (saved) {
+    const known = new Set(saved.failures), fresh = failures.filter((f) => !known.has(f.id)), now = new Set(failures.map((f) => f.id)), mended = saved.failures.filter((id) => !now.has(id));
+    // (a judge that judges less finds less)
+    const thin = words.length ? [] : Object.entries(saved.tally).filter(([key, t]) => (tally[key]?.of ?? 0) < 0.9 * t.of).map(([key]) => key);
+    if (mended.length) console.log(`Passing now, failing in bench/carry.json (save the summary): ${mended.join('; ')}`);
+    if (thin.length) { console.log(`Judged less often than the summary has it: ${thin.join('; ')}`); process.exitCode = 1; }
+    if (fresh.length) { console.log(`New failures:\n${fresh.map(line).join('\n')}`); process.exitCode = 1; } else console.log("No failures beyond bench/carry.json's.");
+  } else if (failures.length) console.log(`Failures (rerun one: npm run carry -- <family> <case>), the largest first:\n${failures.sort((a, b) => (Number.isFinite(+b.gap) ? +b.gap : 1e9) - (Number.isFinite(+a.gap) ? +a.gap : 1e9)).map(line).join('\n')}`);
+  if (has('save') && !dead.length) { writeFileSync(file, `${JSON.stringify({ n: N, tally, failures: failures.map((f) => f.id).sort() }, null, 1)}\n`); console.log('Saved bench/carry.json'); }
+  process.exit();
+}
