@@ -438,7 +438,7 @@ function compareDevices(old, now) {
 
 // --- carry
 
-const PROJECT = { rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, maxIterations: 24 };
+const PROJECT = { rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, maxIterations: 60 };
 // The projection's Newton at its floor (step-newton.js), RT: every box at its amount in a strong neutral salt, φ there is held by the
 // charge on its walls alone, against the rounding of the ions' sums. It speaks only where every row already passes.
 const FLOOR = 1e-6;
@@ -489,73 +489,11 @@ function carryBetween(model, old, state, shaped = old) {
   }
 }
 
-// Across a temperature change (an edit of T) a state means its composition and its potentials in volts,
-// not its unknowns, which are in thermal units (η = μ̄/RT, φ̂ = φ/V_T): copied as they are, a salt beside
-// its bath would come out at another concentration, and every frame after a temperature slider's edit
-// would be a diffusion from the bath. So each node keeps its ζ = η − zφ̂ − μ°/RT (its composition), φ and a
-// terminal's V keep their volts, and the level is rebuilt with the new material's μ° (which move with T
-// for the kit's aqueous data). Gates and rates keep their values; what a composition can't carry (a
-// statistics model's excess, a Maxwell–Stefan mixture) is refused below.
-function atTemperature(old, model, state, oldDrive, s) {
-  const OL = old.layout, u = new Float64Array(OL.n), acc = new Float64Array(2), cannot = [];
-  const sp = old.spec, next = model.spec, { grid } = sp;
-  const nextSpecies = sp.species.map(({ name }) => next.speciesIndex.get(name));
-  const mu0At = (spec, reg, i, x) => {
-    const grade = reg.grade?.[i]?.mu0;
-    return grade ? profileAt(grade, x) : spec.materials[reg.material].mu0[i];
-  };
-  const cRefAt = (spec, reg, i, x) => { const grade = reg.grade?.[i]?.cRef; return grade ? profileAt(grade, x) : spec.materials[reg.material].cRef[i]; };
-  // what a level gains at a kept concentration: μ°/RT's change, and ln c_ref's (ζ = ln c/c_ref)
-  const mu0Shift = (g, i) => {
-    const r = grid.nodeRegion[g], before = sp.regions[r], after = next.regions[r];
-    const x = grid.x[g], x0 = grid.x[grid.regionStart[r]], nx0 = next.grid.x[next.grid.regionStart[r]];
-    const nx = nx0 + ((x - x0) / before.length) * after.length;
-    return (mu0At(next, after, nextSpecies[i], nx) - mu0At(sp, before, i, x)) / model.RT + Math.log(cRefAt(sp, before, i, x) / cRefAt(next, after, nextSpecies[i], nx));
-  };
-  // At a Donnan tie the tied ions share one level, so the jump in thermal units is
-  // (ζ_L − ζ_R + (μ°_L − μ°_R)/RT)/z and moves with T and μ°; kept in volts, the far side's levels would
-  // meet the near side's nowhere. Its change beyond the old volts goes to each region after the face.
-  const zetaAt = (g, i) => {
-    const st = OL.stores.find((q) => q.box === g && q.species === i && !q.isotherm && q.law === ideal);
-    return st ? affine(st.inputs[0], state.u, state.uLo, oldDrive, acc) : NaN;
-  };
-  const offset = new Float64Array(sp.regions.length);
-  sp.faces.forEach((fc, f) => {
-    offset[f + 1] = offset[f];
-    if (fc.structure !== 'donnan') return;
-    const i = fc.links.findIndex((l, q) => l === 'equilibrium' && sp.species[q].z !== 0);
-    if (i < 0) return;
-    const left = grid.regionEnd[f], right = grid.regionStart[f + 1];
-    const d = ((1 - s) * (zetaAt(left, i) - zetaAt(right, i)) + mu0Shift(left, i) - mu0Shift(right, i)) / sp.species[i].z;
-    if (Number.isFinite(d)) offset[f + 1] += d;
-  });
-  const regionOfSlot = (r) => { const node = OL.node?.[r]; return node >= 0 ? grid.nodeRegion[node] : -1; };
-  // (a level's own store: a diffuse layer's excess on the same row is its isotherm's, an equilibrium
-  // of the state at either T, and follows)
-  const storesOf = new Map();
-  for (const st of OL.stores) if (st.row >= 0 && st.row < OL.n && !st.isotherm) { if (!storesOf.has(st.row)) storesOf.set(st.row, []); storesOf.get(st.row).push(st); }
-  const conductorNode = (key) => { const m = /^eta@(\d+):/.exec(key); return m && old.spec.materials[old.spec.regions[old.spec.grid.nodeRegion[+m[1]]].material].conductor; };
-  for (let r = 0; r < OL.n; r++) {
-    const v = state.u[r] + state.uLo[r], kind = OL.kind[r];
-    if (kind === 'V') { u[r] = v * s; continue; }
-    if (kind === 'phi') { const g = regionOfSlot(r); u[r] = v * s + (g >= 0 ? offset[g] : 0); continue; }
-    if (kind !== 'level') {
-      if (kind === 'velocity' || kind === 'compression' || kind === 'pressure') cannot.push(r);
-      u[r] = v;
-      continue;
-    }
-    const list = storesOf.get(r);
-    if (!list) { if (conductorNode(OL.keys[r])) u[r] = v * s; else cannot.push(r); continue; }
-    const plain = (st) => [ideal, coverageStore, tableStore].includes(st.law) && st.inputs.length === 1 && !st.inputs[0].drive.length && st.inputs[0].form.slots.every((q) => q === r || OL.kind[q] === 'phi');
-    // (a level two edges share, a shared tie's across a face, is either side's: with the jump's offset
-    // their two readings agree)
-    if (!list.every(plain)) { cannot.push(r); continue; }
-    const st = list[0], zeta = affine(st.inputs[0], state.u, state.uLo, oldDrive, acc), z = sp.species[OL.species[r]]?.z ?? 0;
-    const shift = st.law === ideal ? mu0Shift(st.box, st.species) : 0;
-    u[r] = zeta + s * (v - zeta) + z * offset[grid.nodeRegion[st.box]] + shift;
-  }
-  need(!cannot.length, `a carry across a temperature change (${old.spec.T} K to ${old.spec.T / s} K) keeps each node's composition and its potentials in volts, and can't for ${cannot.slice(0, 3).map((r) => named(old.spec, OL.keys[r])).join('; ')}${cannot.length > 3 ? ` and ${cannot.length - 3} more` : ''} (under a statistics model, whose excess moves with T, or a Maxwell–Stefan mixture's: planned): solve the edited device afresh`);
-  return u;
+// Across a temperature change (an edit of T) the unknowns are in other thermal units (η = μ̄/RT, φ̂ = φ/V_T): the state's potentials in
+// volts and its levels in J/mol, s the old T over the new. What its boxes hold is put there after, as for any other edit, so an ion's level here is where its
+// amount is looked for from, and a carrier's, kept, is the level its contacts hold it near.
+function inUnitsOf(OL, state, s) {
+  return { u: state.u.map((v, r) => (['V', 'phi', 'level'].includes(OL.kind[r]) ? (v + state.uLo[r]) * s : v + state.uLo[r])), uLo: new Float64Array(OL.n) };
 }
 
 // model's unknowns from old's by meaning (rule 1), into u and uLo: a node's along its region, a name's by name, a terminal's
@@ -594,7 +532,7 @@ function carryRun(model, old, state, shaped = old) {
   // carried error, a measure in the old units, is dropped, as a lost estimate. The old device's own
   // readings below (its amounts, its charges) read the state as it was)
   const sT = switchOnly ? 1 : old.spec.T / model.spec.T;
-  const src = sT === 1 ? state : { u: atTemperature(old, model, state, oldDrive, sT), uLo: new Float64Array(OL.n) };
+  const src = sT === 1 ? state : inUnitsOf(OL, state, sT);
   const scaledDrive = (j) => (sT !== 1 && old.terminals[j].drive !== 'I' ? oldDrive[j] * sT : oldDrive[j]);
   if (sT !== 1) state = { ...state, carried: undefined };
   const u = new Float64Array(L.n), uLo = new Float64Array(L.n), two = new Float64Array(2);
@@ -649,7 +587,7 @@ function carryRun(model, old, state, shaped = old) {
     // rule 5: nothing moves
   } else {
     at = { old: shaped, state, drive: oldDrive, from };
-    const same = sameNodes(model, shaped), written = writtenTotals(model, to, at);
+    const same = sameNodes(model, shaped), before = { old, state, drive: oldDrive, from }, written = writtenTotals(model, to, before);
     if (!same && sT === 1 && sameButGrid(shaped.definition, model.definition)) {
       // a regrid alone (rule 2a): the new device is the old one on other nodes
       const on = oldAmountsOf(model, shaped, state, oldDrive, from, to);
@@ -664,14 +602,14 @@ function carryRun(model, old, state, shaped = old) {
         const { invented: none } = mapOnto(mid, means, old, from, state, (j) => oldDrive[j], m.u, m.uLo);
         need(!none.length, `on the new device's nodes the old one has ${none.slice(0, 3).map((k) => named(mid.spec, k)).join('; ')}, which the state has nothing to say about`);
         const on = oldAmountsOf(mid, shaped, state, oldDrive, from, means);
-        restock(mid, shaped, from, on, writtenTotals(mid, means, at), false);
+        restock(mid, shaped, from, on, writtenTotals(mid, means, before), false);
         at = { old: mid, state: settle(mid, at, means, m.u, m.uLo, midDrive, false, on), drive: midDrive, from: means };
-        const again = sT === 1 ? at.state : { u: atTemperature(mid, model, at.state, midDrive, sT), uLo: new Float64Array(mid.layout.n) };
+        const again = sT === 1 ? at.state : inUnitsOf(mid.layout, at.state, sT);
         mapOnto(model, to, mid, means, again, (j) => (sT !== 1 && mid.terminals[j].drive !== 'I' ? midDrive[j] * sT : midDrive[j]), u, uLo);
       }
       // the edit, from node to node (rule 2)
       had = oldAmountsOf(model, at.old, at.state, at.drive, at.from, to);
-      if (model.spec.regions.some((reg, r) => reg.length !== old.spec.regions[r].length)) restock(model, at.old, at.from, had, written, true);
+      if (shaped !== old || model.spec.regions.some((reg, r) => reg.length !== old.spec.regions[r].length)) restock(model, at.old, at.from, had, written, true);
       whole = ledgerOf(model, at.old, had, to, true);
       if (!(sT === 1 && sameReadings(model, at.old, had.ows, u, uLo, drive))) out = settle(model, at, to, u, uLo, drive, true, had);
     }
@@ -1254,52 +1192,32 @@ function start(model, amounts, charges, u, uLo, drive) {
   }
 }
 
-// How far an ion's standard level moved at a node, RT (μ°/RT − ln c_ref; the old device on the same nodes)
-function standard({ spec, RT }, i, g) {
-  const reg = spec.regions[spec.grid.nodeRegion[g]], mat = spec.materials[reg.material], at = (key) => (reg.grade?.[i]?.[key] ? profileAt(reg.grade[i][key], spec.grid.x[g]) : mat[key][i]);
-  return mat.conductor ? 0 : at('mu0') / RT - Math.log(at('cRef'));
-}
-// The reservoirs an edit moved (a contact's or a port's, which passes ions at levels): by terminal, how far the φ it holds moved beside its V. That φ is
-// where its ions are neutral in the end's material, with what else was in its box. One whose levels are as they were isn't
-// here, whatever the material beside it did.
-function reservoirs(model, { old }, ows) {
-  const out = new Map(), nodeOf = ({ spec: { grid, ports } }, name) => (name === 'left' ? 0 : name === 'right' ? grid.nNodes - 1 : ports.find((p) => p.name === name)?.nodes?.at(0)?.g ?? 0);
-  model.terminals.forEach(({ name }, t) => {
-    const g = nodeOf(old, name), [then, now] = [old, model].map((m) => new Map(((m.spec.contacts[name] ?? m.spec.ports.find((p) => p.name === name))?.links ?? []).flatMap((l, i) => { const { name: ion, z } = m.spec.species[i]; return l && l.offset !== undefined && z ? [[ion, { z, level: (z * l.offset) / m.VT, free: (z * l.offset) / m.VT - standard(m, i, nodeOf(m, name)) }]] : []; })));
-    if (!then.size || then.size !== now.size || [...then].every(([ion, a]) => a.level === now.get(ion)?.level)) return;
-    let rest = 0;
-    for (const st of old.layout.stores) if (st.box === g && !st.isotherm && (/^fixed@/.test(st.id) || (st.of === 'species' && !then.has(old.spec.species[st.species].name)))) rest += (st.charge * ows.amount[st.index]) / st.measure;
-    // (φ from where the first ion would be at 1 mol/m³, so that no exponential overflows; a metal's, its carrier's level)
-    const [a, b] = [then, now].map((ions) => { const list = [...ions.values()], from = list[0].free / list[0].z, psi = old.spec.materials[old.spec.regions[old.spec.grid.nodeRegion[g]].material].conductor ? 0 : shiftFor(list.map((v) => [Math.exp(v.free - v.z * from), v.z]), -rest); return psi === null ? NaN : from + psi; });
-    if (Number.isFinite(b - a)) out.set(t, b - a);
+// What a reservoir feeds, after an edit: its carriers keep their levels; its ions hold what they held, at the level that holds it there, beside a φ that goes
+// with the reservoir's. Where a contact's φ goes is read in its own box: until the ions it holds there have the net charge they had (a carrier's contact,
+// with its level). At an end held at a voltage φ goes there, and by place between two; where a current or a source behind R drives,
+// φ stays and V̂ goes the other way. The metals beside go along.
+const carrier = (spec, i) => ['e-', 'h+'].includes(spec.species[i].name);
+function follow(model, { old, state, drive: was0 }, { was, now }, levels, u, uLo, drive) {
+  const L = model.layout, { grid, regions, materials, ports, species } = model.spec, acc = new Float64Array(2), wet = (g) => !materials[regions[grid.nodeRegion[g]].material].conductor, by = (slot, d) => { acc[0] = u[slot]; acc[1] = uLo[slot]; addTerm(acc, 1, d, 0); u[slot] = acc[0]; uLo[slot] = acc[1]; };
+  const nodeOf = ({ name }) => (name === 'left' ? 0 : name === 'right' ? grid.nNodes - 1 : ports.find((p) => p.name === name)?.nodes?.at(0)?.g ?? 0), of = (o) => { const a = o.held ?? o.amount; return a[0] + a[1]; };
+  const { amount } = evaluate(model, u, uLo, drive, sample(model).ws), boxes = model.terminals.map(() => []);
+  for (const [name, list] of now.places) if (was.places.has(name)) list.forEach(({ st, row }, k) => { const rb = row >= L.n && L.readbacks[row - L.n], o = was.places.get(name)[k]; if (rb && st.charge) boxes[rb.terminal].push({ i: st.species, z: st.charge, a: amount[st.index], q: (st.charge * of(o) * st.measure) / o.measure }); });
+  const moved = model.terminals.map((t, k) => {
+    const ions = boxes[k], held = (m, name) => m.layout.holds.find((h) => !h.neutral && h.kind === 'level' && m.terminals[h.terminal]?.name === name && m.layout.readbacks[h.readback].gauge);
+    if (ions.length && !ions.every(({ i }) => carrier(model.spec, i))) return shiftFor(ions.map(({ a, z }) => [a, z]), ions.reduce((v, { q }) => v + q, 0)) ?? 0;
+    const [a, b] = [held(old, t.name), held(model, t.name)];
+    return a && b ? (affine(b.level, u, uLo, drive, acc) - affine(a.level, state.u, state.uLo, was0, acc) * (old.spec.T / model.spec.T)) / model.layout.readbacks[b.readback].gauge : 0;
   });
-  return out;
-}
-
-// Where an edit moved a reservoir, what it feeds holds what it held: its levels go with the material's own, and with φ, which goes with the reservoir's at
-// each end held at a voltage, and by place between. One a current or a source behind R drives moves its V̂ instead, its φ where it was. The metals beside
-// go along, for the projection to start near.
-function follow(model, at, had, levels, u, uLo) {
-  const moved = reservoirs(model, at, had.ows);
-  if (!moved.size) return;
-  const { layout: L, facts: D } = model, { grid, regions, ports, species, materials, contacts } = model.spec, end = grid.nNodes - 1, two = new Float64Array(2), by = (slot, d) => { two[0] = u[slot]; two[1] = uLo[slot]; addTerm(two, 1, d, 0); u[slot] = two[0]; uLo[slot] = two[1]; };
-  const wet = (g) => !materials[regions[grid.nodeRegion[g]].material].conductor, held = (t) => model.terminals[t].drive === 'V';
-  const nodeOf = (t) => { const { name } = model.terminals[t]; return name === 'left' ? 0 : name === 'right' ? end : ports.find((p) => p.name === name).nodes?.at(0)?.g ?? 0; };
-  const ends = model.terminals.map(({ name }, t) => ({ t, g: nodeOf(t), passes: (contacts[name] ?? ports.find((p) => p.name === name))?.links?.some((l, i) => l?.offset !== undefined && species[i].z) })).filter(({ g, passes }) => passes && wet(g)).map(({ t, g }) => ({ x: grid.x[g], d: held(t) ? moved.get(t) ?? 0 : 0 })).sort((a, b) => a.x - b.x);
+  const ends = model.terminals.flatMap((t, k) => (wet(nodeOf(t)) && boxes[k].length ? [{ x: grid.x[nodeOf(t)], d: t.drive === 'V' ? moved[k] : 0 }] : [])).sort((a, b) => a.x - b.x);
   const lift = grid.x.map((x) => { const k = ends.findIndex((e) => e.x >= x), b = ends[k], a = ends[k < 0 ? ends.length - 1 : k - 1]; return !a && !b ? 0 : !a || !b ? (a ?? b).d : a.d + ((b.d - a.d) * (x - a.x)) / (b.x - a.x || 1); });
-  for (let r = 0; r < L.n; r++) {
-    const g = L.node[r];
-    if (g < 0) continue;
-    if (L.kind[r] === 'phi') by(r, lift[g]); else if (!wet(g) && L.kind[r] === 'level') by(r, L.gauge[r] * lift[g]);
-  }
+  for (let r = 0; r < L.n; r++) { const g = L.node[r]; if (g >= 0 && (L.kind[r] === 'phi' || (L.kind[r] === 'level' && !wet(g)))) by(r, (L.kind[r] === 'phi' ? 1 : L.gauge[r]) * lift[g]); }
+  model.terminals.forEach((t, k) => { if (L.terminalSlot[k] >= 0 && t.drive !== 'V') by(L.terminalSlot[k], lift[nodeOf(t)] - moved[k]); });
   // (a level two boxes share, one on each side of a face: what the two held between them)
-  const shared = new Map();
-  for (const [g, boxes] of had.now.places) boxes.forEach(({ row }, k) => { if (row < L.n && levels[row] && L.gauge[row] && had.was.places.has(g)) shared.set(row, [...(shared.get(row) ?? []), had.was.places.get(g)[k]]); });
-  for (const [row, boxes] of shared) {
-    const i = L.species[row], was = at.old.spec.speciesIndex.get(species[i].name), sum = (f) => boxes.reduce((v, o) => v + (o.amount[0] + o.amount[1]) * f(o), 0), move = ({ box }) => standard(model, i, box) - standard(at.old, was, box);
-    by(row, L.gauge[row] * lift[L.node[row]] + (boxes.length > 1 ? -Math.log(sum((o) => Math.exp(-move(o))) / sum(() => 1)) : move(boxes[0])));
+  for (let it = 0; it < 4; it++) {
+    const { amount: is } = evaluate(model, u, uLo, drive, sample(model).ws), sums = new Map();
+    for (const [name, list] of now.places) if (was.places.has(name)) list.forEach(({ st, row }, k) => { if (row >= L.n || !levels[row] || carrier(model.spec, st.species)) return; const v = sums.get(row) ?? [0, 0], o = was.places.get(name)[k].amount; v[0] += is[st.index]; v[1] += o[0] + o[1]; sums.set(row, v); });
+    for (const [row, [has, want]] of sums) if (has > 0 && has < Infinity && want > 0) by(row, Math.log(want / has));
   }
-  model.terminals.forEach((_, t) => { if (L.terminalSlot[t] >= 0 && !held(t)) by(L.terminalSlot[t], lift[nodeOf(t)] - (moved.get(t) ?? 0)); });
 }
 
 // Rule 2: model's state, from unknowns u that mean what the old state's do, with what each box stored in it (place), or, on new
@@ -1313,7 +1231,7 @@ function settle(model, at, to, u, uLo, drive, place, had = oldAmountsOf(model, a
   for (let r = 0; r < L.n; r++) if (L.kind[r] === 'level' && classes.level(r)) levels[r] = 1;
   for (const { rows } of floatingConductors(model)) for (const row of rows) levels[row] = 0;
   // (across a change of T the concentrations and voltages are what's kept: atTemperature)
-  if (place && at.old.spec.T === model.spec.T) follow(model, at, had, levels, u, uLo);
+  if (place) follow(model, at, had, levels, u, uLo, drive);
   const amounts = amountsFor(model, had, to, classes.level, place), charges = chargeTargets(model, total, classes.pinned, place);
   // the laws, read off the state put on the rows with each of moves' slots shifted by y
   const asked = classes.laws.map((g) => ({ ...g, ...total(g.w) })), moves = movesOf(classes, asked, total);
