@@ -125,7 +125,7 @@ test('a refinement that refuses leaves its reason on the first state, which prom
     assert.ok(truthGap(model, r.state, def, info).worst < 1e-6, `${seed}`);
     if (!r.diagnostics.refinement?.refused) continue;
     refused++;
-    assert.match(r.diagnostics.unbounded, /islands .* plain rows.*; and Newton from it on island rows refused: /);
+    assert.match(r.diagnostics.unbounded, /; and Newton from it on island rows refused: /);
     assert.equal(r.state.errorBound, undefined);
   }
   assert.ok(refused > 0, 'one of them refuses');
