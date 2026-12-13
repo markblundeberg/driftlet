@@ -196,12 +196,15 @@ function drawnValue(kin) {
       const edge = -1 / (nu(k) * S.kap[k]);
       if (nu(k) > 0) lo = Math.max(lo, edge); else hi = Math.min(hi, edge);
     }
-    let r = rbar > lo && rbar < hi ? rbar : (lo + hi) / 2;
+    let r = rbar > lo && rbar < hi ? rbar : (lo + hi) / 2, width = hi - lo;
     for (let it = 0; it < 200; it++) {
       const q = parts(r);
       if (q.g > 0) hi = r; else if (q.g < 0) lo = r; else break;
       let next = r - q.g / q.dg;
-      if (!(next > lo && next < hi)) next = (lo + hi) / 2;
+      // (a two-cycle inside the bracket: statistics.js regularOccupancy)
+      const stalled = it >= 12 && it % 4 === 3 && hi - lo > 0.5 * width;
+      if (it % 4 === 3) width = hi - lo;
+      if (stalled || !(next > lo && next < hi)) next = (lo + hi) / 2;
       if (Math.abs(next - r) <= 4 * Number.EPSILON * Math.abs(r) || hi - lo <= 4 * Number.EPSILON * Math.abs(r)) { r = next; break; }
       r = next;
     }

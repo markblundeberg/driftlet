@@ -76,12 +76,15 @@ export function rkOccupancy(zeta, M, out) {
   const g0 = rkG(M, off, n, 0);
   let y = t;
   if (n > 0) {
-    let lo = -Infinity, hi = Infinity;
-    for (let k = 0; k < 200; k++) {
+    let lo = -Infinity, hi = Infinity, width = Infinity;
+    for (let k = 0; k < 300; k++) {
       const x = sig(y), w = sig(-y), f = y + rkG(M, off, n, x) - g0 - t, d = 1 + x * w * rkGp(M, off, n, x);
       if (f > 0) hi = y; else lo = y;
       let next = y - f / d;
-      if (!(next > lo && next < hi)) next = Number.isFinite(lo) && Number.isFinite(hi) ? 0.5 * (lo + hi) : y - Math.sign(f) * Math.max(1, Math.abs(f));
+      // (a two-cycle inside the bracket: regularOccupancy, below)
+      const stalled = k >= 12 && k % 4 === 3 && hi - lo > 0.5 * width;
+      if (k % 4 === 3) width = hi - lo;
+      if (stalled || !(next > lo && next < hi)) next = Number.isFinite(lo) && Number.isFinite(hi) ? 0.5 * (lo + hi) : y - Math.sign(f) * Math.max(1, Math.abs(f));
       if (Math.abs(next - y) <= 2 * Number.EPSILON * Math.max(1, Math.abs(y))) { y = next; break; }
       y = next;
     }

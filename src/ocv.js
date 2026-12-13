@@ -22,8 +22,8 @@
 // tableZeta(p, o, θ, out) → out [ζ, dζ/dθ], its table at p[o…].
 // tableCoverage(p, o, ζ, out) → out [θ, 1 − θ, dθ/dζ]: Newton in y on y + r(θ(y)) = ζ, kept strictly
 //   inside the bracket y ∈ [ζ − r_max, ζ − r_min] (r_min, r_max r's least and most over [0, 1]: the
-//   knots', the linear ends' at 0 and 1, and a fine sampling), bisecting where a step leaves it, to
-//   the last bit. dθ/dζ = θ(1 − θ)/(1 + θ(1 − θ)·r′(θ)) > 0.
+//   knots', the linear ends' at 0 and 1, and a fine sampling), bisecting where a step leaves it or the
+//   bracket stops shrinking, to the last bit. dθ/dζ = θ(1 − θ)/(1 + θ(1 − θ)·r′(θ)) > 0.
 import { FARADAY } from './constants.js';
 
 const sig = (y) => (y >= 0 ? 1 / (1 + Math.exp(-y)) : Math.exp(y) / (1 + Math.exp(y)));
@@ -56,7 +56,7 @@ export function tableZeta(p, o, x, out = new Float64Array(2)) {
 
 export function tableCoverage(p, o, zeta, out) {
   const N = p[o], lo0 = zeta - p[o + 1 + 3 * N + 1], hi0 = zeta - p[o + 1 + 3 * N];
-  let lo = lo0, hi = hi0, y = Math.min(Math.max(zeta - residual(p, o, 0.5, rq)[0], lo), hi);
+  let lo = lo0, hi = hi0, width = hi - lo, y = Math.min(Math.max(zeta - residual(p, o, 0.5, rq)[0], lo), hi);
   for (let k = 0; k < 200; k++) {
     const th = sig(y), u = sig(-y);
     residual(p, o, th, rq);
@@ -64,7 +64,11 @@ export function tableCoverage(p, o, zeta, out) {
     if (f > 0) hi = Math.min(hi, y); else if (f < 0) lo = Math.max(lo, y); else break;
     const dy = f / d, next = y - dy;
     if (Math.abs(dy) <= 1e-15 * Math.max(1, Math.abs(next)) && next >= lo && next <= hi) { y = next; break; }
-    y = next > lo && next < hi ? next : 0.5 * (lo + hi);
+    // (a step inside the bracket can still be a two-cycle's, its ends creeping: statistics.js regularOccupancy. Past 12
+    // rounds the bracket halves every four, or it's halved here)
+    const stalled = k >= 12 && k % 4 === 3 && hi - lo > 0.5 * width;
+    if (k % 4 === 3) width = hi - lo;
+    y = next > lo && next < hi && !stalled ? next : 0.5 * (lo + hi);
     if (hi - lo <= 2 * Number.EPSILON * Math.max(1, Math.abs(y))) break;
   }
   const th = sig(y), u = sig(-y);

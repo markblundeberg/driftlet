@@ -23,6 +23,8 @@ import { compileInWorker } from '../src/worker.js';
 import { nodeWorker } from './worker-fixtures.js';
 import { slab, RT, VT } from './host-fixtures.js';
 import { FARADAY as F } from '../src/constants.js';
+import { rkConvex, rkOccupancy } from '../src/statistics.js';
+import { rng, hash } from '../bench/families.js';
 
 const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
 const fail = (m) => { throw new Error(m); };
@@ -152,6 +154,36 @@ test('the inversion: θ → ζ → θ to its last bits, inside the knots and bey
   }
 });
 
+// Newton on these inversions can hop between two points inside its bracket for ever, and gave back whichever it was on after
+// 200 rounds: a layered oxide's table (E = 4.45 − x less the ideal term) read a filling up to 0.12 off at one level in 3000,
+// and a three-term Redlich–Kister host up to 0.87. Both at random fillings, the level the closed form's.
+test('no level is inverted wrongly: a sloping table and a Redlich–Kister host at random fillings', () => {
+  const r = rng(hash('inversions')), out = new Float64Array(3), zeta = new Float64Array(2);
+  const E = (x) => 4.45 - x - VT * Math.log(x / (1 - x)), x = Array.from({ length: 99 }, (_, k) => (k + 1) / 100), p = ocvTable({ x, E: x.map(E) }, -E(0.5) * F, RT, 'ocv', (m) => assert.fail(m));
+  const A = [-11.7, -1.19, -3.55], M = [4, 1, 1, 1, 3, ...A], g = (v) => { const u = 1 - 2 * v; return u * (A[0] + u * (A[1] + u * A[2])) - ((1 - u * u) / 2) * (A[1] + 2 * u * A[2]); };
+  assert.ok(rkConvex(A).least > 0);
+  for (let k = 0; k < 60000; k++) {
+    const v = r.u(0.001, 0.999);
+    tableCoverage(p, 0, tableZeta(p, 0, v, zeta)[0], out);
+    assert.ok(Math.abs(out[0] - v) < 1e-12, `the table at ${v}: ${out[0]}`);
+    rkOccupancy(Math.log(v / (1 - v)) + g(v) - g(0), M, out);
+    assert.ok(Math.abs(out[0] - v) < 1e-9, `Redlich–Kister at ${v}: ${out[0]}`);
+  }
+});
+// The page that met it: a particle of that oxide, charged at a constant current to a cutoff, held there, then discharged and
+// charged again slowly, in frames of half a minute. It stalled ten minutes in.
+test('a battery particle on a sloping table cycles in frames, no step of it stalled', () => {
+  const R = 5e-6, cMax = 50000, skin = 1e-8, E = (x) => 4.45 - x - VT * Math.log(x / (1 - x)), x = Array.from({ length: 99 }, (_, k) => (k + 1) / 100), one = (0.65 * F * cMax * (4 / 3) * Math.PI * R ** 3) / 3600;
+  const dev = compile2({ T: 298.15, species: [{ name: 'Li', z: 0 }, { name: 'e-', z: -1 }, { name: 'Li+', z: 1 }], materials: { host: { conductor: { species: 'e-', conductivity: 100 }, inserted: { Li: { D: 4e-16, mu0: -E(0.5) * F, cMax, ocv: { x, E: x.map(E) } } } } }, geometry: { type: 'spherical', r0: 0 },
+    regions: [{ name: 'particle', material: 'host', length: R, c0: { Li: 0.9 * cMax } }], contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, I: 0 } }, grid: { hmin: R / 400, hmax: R / 40 },
+    ports: { electrolyte: { region: 'particle', window: [R - skin, R], terminal: 'Li+', area: 1 / skin, V: 0, reactions: [{ equation: 'Li+ + e- = Li', k0: 0.05 }] } } });
+  let s = dev.solve(), refused = 0;
+  for (const call of [{ I: { right: one }, until: { V: { right: { above: 4.2 } } } }, { V: { right: 4.2 }, until: { current: { right: { below: one / 20 } } } }, { I: { right: -one / 2 }, until: { V: { right: { below: 3.3 } } } }, { I: { right: one / 5 }, until: { V: { right: { above: 3.7 } } } }]) {
+    for (let k = 0; k < 900; k++) { s = dev.advance({ from: s, by: 30, promise: false, ...call }); assert.ok(s.ok, s.detail); refused += s.diagnostics.rejected; if (s.stopped) break; }
+    assert.ok(s.stopped, JSON.stringify(call));
+  }
+  assert.ok(refused <= 20, `${refused} steps taken over`);
+});
 test('the host on a table through the probes: the second law, its laws\' derivatives, its stores', () => {
   const m = compile(tabled({ theta: 0.4, grid: GRID }, (t) => (-RT * zTrue(t)) / F));
   for (const v of [P.secondLaw(m, { samples: 8 }), P.derivatives(m, { samples: 4 })]) assert.deepEqual(v, []);
