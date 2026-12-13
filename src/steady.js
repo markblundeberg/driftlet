@@ -1067,6 +1067,37 @@ function runNewton(model, start, controls, options, flags) {
     if (options?.tally && out) { options.tally.runs++; options.tally.iterations += out.diagnostics?.iterations ?? 0; options.tally.factorizations += out.diagnostics?.factorizations ?? 0; }
   }
 }
+// The step in densities (options.densities, a retry's: inDensities, below). Newton's δ scaled whole has no good
+// length where a minority carrier's level has to climb an exponential: what a face puts into a depleted layer is
+// carried off by a conductance that grows as the carrier's own density, 1e20 times too small at the start, so δ asks
+// the level for 1e20 RT, the cap on the step freezes φ̂ with everything else, and θ stays at 1 however short the step.
+// In its density the same row is linear. So each level takes what δ asks of its density's logarithm, y = δη − z·δφ̂,
+// as that density would grow under a linear row, by ln y past e-fold (1 + ln y, slope 1 at y = 1), and by no more than
+// one e-fold down, a density asked below zero being φ̂'s share of δ overshooting; φ̂, the voltages and every other
+// unknown take λδ. Within one e-fold it is Newton's own step, so the finish is Newton's. potential(δ): the largest
+// change in φ̂ and the voltages, which the cap on a step is for; size(δ): the natural norm of the step it makes;
+// step(δ, λ): that step; bent: whether the last one made wasn't λδ.
+function densityStep(model) {
+  const L = model.layout, n = L.n, out = new Float64Array(n), phi = new Int32Array(n).fill(-1), z = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    const slot = L.kind[k] === 'level' && L.node[k] >= 0 && L.species[k] >= 0 ? L.slotOf.get(`phi@${L.node[k]}`) : undefined;
+    if (slot !== undefined) { phi[k] = slot; z[k] = model.spec.species[L.species[k]].z; }
+  }
+  const self = { bent: false, potential, size: (d) => { let big = potential(d); for (let k = 0; k < n; k++) if (L.kind[k] === 'level') big = Math.max(big, Math.abs(level(d, k, 1))); return big; }, step };
+  function potential(d) { let big = 0; for (let k = 0; k < n; k++) if (L.kind[k] === 'phi' || L.kind[k] === 'V') big = Math.max(big, Math.abs(d[k])); return big; }
+  function level(d, k, lambda) {
+    const moved = phi[k] >= 0 ? lambda * z[k] * d[phi[k]] : 0, y = lambda * d[k] - moved;
+    if (y >= -1 && y <= 1) return lambda * d[k];
+    self.bent = true;
+    return moved + (y > 1 ? 1 + Math.log(y) : -1);
+  }
+  function step(d, lambda) {
+    self.bent = false;
+    for (let k = 0; k < n; k++) out[k] = L.kind[k] === 'level' ? level(d, k, lambda) : lambda * d[k];
+    return out;
+  }
+  return self;
+}
 function leasedNewton(model, start, controls, options, { useIslands = false, probeIslands = false, correctionTol } = {}, held) {
   const opts = { ...OPTIONS, ...options };
   const stopTol = correctionTol ?? opts.stepTol;
@@ -1131,6 +1162,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     for (let k = 0; k < L.n; k++) if (potential[k]) big = Math.max(big, Math.abs(v[k]));
     return big;
   };
+  const densities = opts.densities ? densityStep(model) : null;
   let stalled = 0, previousSize, atFloor = null;
   // (the stagnation exit's window: each iteration's worst ratio, and the damped run it ends)
   const window = Math.max(STAGNATION_RUN, Math.ceil(opts.maxIterations / 4)), ratios = new Float64Array(window + 1);
@@ -1296,12 +1328,15 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       opts[ACCEPTED]?.({ model, state, ws, laws, op, plan, border, drive, opts, cold });
       return result;
     }
-    let lambda = Math.min(1, opts.maxStep / size);
+    const asked = densities ? densities.size(delta) : size;
+    let lambda = Math.min(1, opts.maxStep / (densities ? densities.potential(delta) : size));
     const first = lambda;
-    let accepted = false, tm, theta = NaN;
+    let accepted = false, tm, theta = NaN, bent = false;
     for (; lambda >= opts.minDamping * first; lambda /= 2) {
       tu.set(u); tuLo.set(uLo);
-      addToState(tu, tuLo, delta.subarray(0, L.n), lambda);
+      if (densities) addToState(tu, tuLo, densities.step(delta, lambda));
+      else addToState(tu, tuLo, delta.subarray(0, L.n), lambda);
+      bent = densities?.bent === true;
       evaluate(model, tu, tuLo, Vhat, trial);
       if (!finite(trial)) { theta = Infinity; continue; } // an overflowing trial is a rejected one
       tm = measure(model, trial, laws, targets, replaced, opts);
@@ -1316,7 +1351,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       // substitution, and where it wouldn't, only θ moves, which steers the damping; every direction is still
       // measured. Where the direction needed refining, so does the trial)
       const ok = exact ? unmeasured(op, rhs, simplified) : direction(op, rhs, simplified, atol, opts);
-      theta = typeof ok === 'string' ? Infinity : norm(simplified) / size;
+      theta = typeof ok === 'string' ? Infinity : (densities ? densities.size(simplified) : norm(simplified)) / asked;
       if (opts.trace) opts.trace({ it, lambda, theta, worst: tm.worst, delta });
       // (a step too small for 1 − λ/4 to differ from 1 can't show a contraction: it's no step. Passed, a slow
       // mode's direction growing a hundredfold an iteration would creep on at λ near 1e-300 until the solve
@@ -1335,7 +1370,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
         return { ok: false, fault: NOT_FOUND, reason: `Newton stalled at iteration ${it}: no step down to ${lambda.toExponential(1)} of the full one shrinks the correction (θ ${theta.toPrecision(3)}); worst row ${m.worst.row}, residual ${m.worst.F}`, diagnostics };
       }
     } else stalled = 0;
-    previousSize = accepted && lambda === 1 ? size : undefined;
+    previousSize = accepted && lambda === 1 && !bent ? size : undefined;
     diagnostics.factorizations = (diagnostics.factorizations ?? 0) + op.diagnostics.factorizations;
     diagnostics.refinementSteps = (diagnostics.refinementSteps ?? 0) + op.diagnostics.refinementSteps;
     u.set(tu); uLo.set(tuLo);
@@ -1438,12 +1473,76 @@ function policy(model, state, controls, options) {
     if (m?.ok) result = m;
     else if (m) result = { ...result, reason: `${result.reason}; and ${m.reason}` };
   }
+  if (!result.ok && options.identities !== false && startless(result)) {
+    const g = fromDensities(model, state, controls, options) ?? fromOpenCircuit(model, state, controls, options);
+    if (g?.ok) result = g;
+    else if (g) result = { ...result, reason: `${result.reason}; and ${g.reason}`, ...(g.fault && { fault: g.fault }) };
+  }
   if (!result.ok) result = { ...result, reason: `${result.reason}${atSource(model, controls)}` };
   const out = options.identities === false ? result : bounded(model, result, controls, options);
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
   const left = out.ok && outside(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
   if (left) return { ok: false, reason: left.why, fault: left.fault, diagnostics: out.diagnostics };
   return { ...out, warnings: steadyWarnings(model, out, { cold: !state, controls }) };
+}
+
+// Whether a refusal is a start's and not the drive's, which the two retries below are for: Newton's (no limit of the
+// model's own forms met: a Debye–Hückel fold, a start that can't be made), no state at rest found or a ramp that never
+// got off it. A ramp that went some way and stalled met something there, most often a limiting current, and neither
+// retry gets past one: it only doubles the time a slider waits to be told.
+const startless = ({ fault, diagnostics }) => (fault?.kind === 'newton' || fault?.kind === 'unverified' || (fault?.kind === 'ramp' && !fault.passed)) && !(diagnostics.rampStalled > 1e-2);
+
+// The cold start, its retries and its ramp once more, Newton's steps taken in densities (densityStep): where a level
+// has an exponential to climb that the cap on a step otherwise never lets it (a lit photoelectrode at 0 V, its face's
+// reaction feeding electrons into the accumulation layer's depleted ones, θ 1 at every damping). A result, or null.
+function fromDensities(model, state, controls, options) {
+  const r = steadyOrIslands(model, state, controls, { ...options, densities: true });
+  return r.ok ? { ...r, diagnostics: { ...r.diagnostics, densities: true } } : null;
+}
+
+// A walk in the held voltages from the device's open circuit, where no start at the voltages asked converges: the same
+// device with every held terminal but the first at no current (its drive variant, carry.js), solved cold, which sets
+// those voltages where the device would put them itself, and from there the voltages moved together in a line to the
+// ones asked, at most WALK_STEP volts at a time, halved where Newton fails, doubled where it doesn't, each step from
+// the line through the last two. Where the device has several steady states at the voltages asked, this is the one its
+// open circuit leads to as the supply is turned up: the one a bench would show. Only terminals a steady current can
+// pass are let go (a plate, or a host whose ion has no way out, has its charge, not its voltage, from its own rest).
+// It stops at WALK_FAILS failed steps or WALK_RUNS runs. A result, or a reason saying how far it got, or null where
+// there is nothing to let go or no open circuit found.
+const WALK_STEP = 0.2, WALK_FAILS = 7, WALK_RUNS = 60;
+function fromOpenCircuit(model, state, controls, options) {
+  const kinds = model.drive(controls).terminalKinds, first = kinds.indexOf('V');
+  const loose = kinds.flatMap((k, t) => (k === 'V' && t !== first && !forcedCurrent(model.layout, model.facts, kinds.map((q, j) => (j === t ? 'I' : q === 'I' ? 'I' : 'V')), t) ? [t] : []));
+  if (first < 0 || !loose.length) return null;
+  const full = model.controlsOf(model.driveSample(controls)), names = loose.map((t) => model.terminals[t].name), asked = names.map((n) => full.V[n]);
+  const open = { ...full, V: Object.fromEntries(Object.entries(full.V).filter(([n]) => !names.includes(n))), I: { ...full.I, ...Object.fromEntries(names.map((n) => [n, 0])) } };
+  const at = atCall(model, state, open, null);
+  if (at.reason) return null;
+  let rest = steadyOrIslands(at.model, at.state, at.controls, options);
+  if (!rest.ok && startless(rest)) rest = steadyOrIslands(at.model, at.state, at.controls, { ...options, densities: true });
+  if (!rest.ok) return null;
+  const { u, uLo } = rest.state, from = loose.map((t) => { const s = at.model.layout.terminalSlot[t]; return (u[s] + uLo[s]) * model.VT; });
+  const there = (f) => ({ ...full, V: { ...full.V, ...Object.fromEntries(names.map((n, j) => [n, f === 1 ? asked[j] : from[j] + f * (asked[j] - from[j])])) } });
+  const back = atCall(at.model, rest.state, there(0), null);
+  if (back.reason) return null;
+  const span = asked.reduce((most, v, j) => Math.max(most, Math.abs(v - from[j])), 0), words = (f) => names.map((n, j) => `${n} at ${(from[j] + f * (asked[j] - from[j])).toPrecision(4)} V`).join(', ');
+  let here = { f: 0, state: back.state }, before = null, step = span > 0 ? Math.min(1, WALK_STEP / span) : 1, runs = 0, fails = 0, last;
+  while (here.f < 1 && runs < WALK_RUNS && fails < WALK_FAILS) {
+    const f = Math.min(1, here.f + step), c = there(f), go = (start, o) => { runs++; return runNewton(model, start, c, o); };
+    let r = null;
+    if (before) {
+      const v = Float64Array.from(here.state.u), vLo = Float64Array.from(here.state.uLo), lean = v.map((x, k) => x - before.state.u[k] + (vLo[k] - before.state.uLo[k]));
+      addToState(v, vLo, lean, (f - here.f) / (here.f - before.f));
+      r = go({ ...here.state, u: v, uLo: vLo }, options);
+    }
+    if (!r?.ok) r = go(here.state, options);
+    if (!r.ok) r = go(here.state, { ...options, densities: true });
+    if (!r.ok) { last = r; step = (f - here.f) / 2; fails++; continue; }
+    before = here; here = { f, state: r.state, r };
+    step = Math.min(2 * step, WALK_STEP / span);
+  }
+  if (here.f === 1) return { ...here.r, diagnostics: { ...here.r.diagnostics, openCircuit: { V: Object.fromEntries(names.map((n, j) => [n, from[j]])), runs } } };
+  return { ok: false, reason: `a walk from its open circuit (${words(0)}) stalled with ${words(here.f)}: ${last ? last.reason : `${runs} runs spent`}` };
 }
 
 // A march in the voltage, where the policy above refused a terminal held at a current (a floating

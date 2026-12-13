@@ -940,7 +940,13 @@ function attemptRun(model, state, drive, options, control, leases) {
   const tiesBefore = new Float64Array(coarseTies.length);
   let tiesBeforeOk = false;
   const impulses = [];
-  const project = stepNewton(model, opts, diagnostics);
+  const stepRtol = opts.rtol * (control.tolerance ?? 1), kappa = opts.errorControl === 'global' ? Math.sqrt(stepRtol) : 1;
+  // Newton's floor (step-newton.js), in a step and in a projection: where Newton would exceed maxIterations, a
+  // correction that stalled with its rows passing is accepted within a hundredth of the step's own tolerance on a
+  // potential, κ(atol + rtol) thermal units, and never over 1e-6. (A jump meets it as a step does: in a strictly
+  // neutral axon cut into regions the face's φ̂ rounds at 2e-9 RT, over stepTol, however the projection is solved)
+  const newtonFloor = Math.min(1e-6, 1e-2 * kappa * (opts.atol + stepRtol));
+  const projection = stepNewton(model, opts, diagnostics), project = (equation, x) => projection(equation, x, newtonFloor);
   // (the first-form mode, preferAnchor (solveStep, below), comes in with the state's history: a chain of
   // calls re-entering on the ordinary rows would take them to their rounding before each call's first stall)
   let cutNewton, preferIslands = false, preferAnchor = state?.history?.gaussFirst === true, anchorMissed = false;
@@ -997,8 +1003,10 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!state) {
       old.V.set(nextV);
       // (failed, once more from where the ions that cross between compartments put each one's φ̂: start.js 3a′)
-      let reason = projectStart(model, old, project, undefined, undefined, pins, null, false, implied);
-      if (reason && !projectStart(model, old, project, undefined, undefined, pins, null, false, implied.fill(0), null, true)) reason = null;
+      // (and last, the first start again, let converge at its rows' rounding as a step may)
+      let reason = projectStart(model, old, projection, undefined, undefined, pins, null, false, implied);
+      if (reason && !projectStart(model, old, projection, undefined, undefined, pins, null, false, implied.fill(0), null, true)) reason = null;
+      if (reason?.startsWith('Newton exceeded') && !projectStart(model, old, project, undefined, undefined, pins, null, false, implied.fill(0))) reason = null;
       // (from the cold guess it is a solve of its own, no continuation in it, which a large bias defeats (a
       // plate at −1 V on a slab, its depletion to set); steady's policy takes it, and advance continues from
       // its state)
@@ -1641,12 +1649,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const byChange = opts.errorScale === 'change';
   // each step's local tolerance, κ·rtol: κ = √rtol makes the error at the end proportional to rtol (the head);
   // (A rerun for a floating V, advanceRun, steps as at rtol·control.tolerance, its promise still rtol's.)
-  const stepRtol = opts.rtol * (control.tolerance ?? 1);
-  const kappa = opts.errorControl === 'global' ? Math.sqrt(stepRtol) : 1, rtolL = kappa * stepRtol;
-  // Newton's floor in a step (step-newton.js): where Newton would exceed maxIterations, a correction that
-  // stalled with its rows passing is accepted within a hundredth of the step's own tolerance on a potential,
-  // κ(atol + rtol) thermal units, and never over 1e-6 (a projection's has none)
-  const newtonFloor = Math.min(1e-6, 1e-2 * kappa * (opts.atol + stepRtol));
+  const rtolL = kappa * stepRtol;
   // the norm's state part between two samples, b against a (potentials in thermal units, each stored
   // amount against its own scale; byChange's change is c's since the step's start)
   // (e: b's own error, a = b − e, read to first order: each potential's gap e itself, each store's change
