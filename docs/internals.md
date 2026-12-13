@@ -916,8 +916,8 @@ each stretch's balance, slow processes, one flux along each stretch).
 5. homotopies in the light, then in the faces' zero-charge offsets, then a march in V to a held
    current or a load line;
 6. `lastly`, only where no start was found, or a held current's ramp stalled with nothing used up:
-   at its source's voltage, in densities, from its other end, a walk from where it does solve, the march again
-   from any start that solves;
+   at its source's voltage, a walk from the state given, in densities, from its other end, a walk from where
+   it does solve cold, the march again from any start that solves;
 7. once certified, a refinement where the finish doesn't bound the state (`bounded`).
 
 **The cold start.**
@@ -942,8 +942,9 @@ each stretch's balance, slow processes, one flux along each stretch).
 - *At its source* (`atItsSource`). Behind a resistance that no steady current can pass, V is in no row
   to better than Kirchhoff's resolution times R, a tenth of a volt at 1e9 Ω·m² with every check
   passing, so those are solved held, and no other retry is for them.
-- *The walk* (`fromElsewhere`) starts at the open circuit, which a device finds by itself, then at shares of the way
-  from equal voltages, then half a volt to a side.
+- *The walk* starts at the state given (`fromState`), so the answer stays on its branch; cold (`fromElsewhere`), at
+  the open circuit, which a device finds by itself, then at shares of the way from equal voltages, then half a
+  volt to a side.
 
 **The march** runs where the ramp stalled before a hundredth of a held current, and at any fraction
 behind a resistance: a wide gap's junction is 0.3 V from its rest at 1e-4 of its current. Where

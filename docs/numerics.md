@@ -538,12 +538,11 @@ solve](internals.md#steady-solve)):
 6. Where none of that found a start (not where a ramp met a limit), the last retries, within a fixed
    amount of work, so that a setting with no answer is still told in time. A terminal behind a
    resistance that no steady current can pass is solved held at its source's voltage, where it rests.
-   Then the cold start again with Newton's steps **taken in densities**: a level whose own correction
+   From a state, **a walk** to the drive asked, in steps of at most 0.2 V. Then the cold start again with Newton's steps **taken in densities**: a level whose own correction
    is past one thermal unit moves by the logarithm of what its density would grow by. (A face that
    puts electrons into a layer holding none asks their level for $`10^{20}\,V_T`$, and the cap on a
    step then holds everything else still.) Then a cell at a held current solved **from its other
-   end**, and then **a walk** in the held voltages, from the device's open circuit, or a nearby drive that
-   solves, in steps of at most 0.2 V. Where the device has several steady states, the walk's is the one
+   end**, and then the walk from the device's open circuit, or a nearby drive that solves. Where the device has several steady states, the walk's is the one
    its open circuit leads to as the supply is turned up. `diagnostics` says which: `atSource`,
    `densities`, `otherEnd`, or `walk` (`{ from, runs }`).
 

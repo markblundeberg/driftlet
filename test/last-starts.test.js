@@ -45,11 +45,16 @@ test('where no start at the voltage asked solves, solve() walks there from one t
   // (a gap of 3.2 eV, carriers that live 10 ps: cold, it solves from 0.3 to 1.1 V alone)
   const dev = photocathode({ eg: 3.2, tau: 1e-11 }), far = dev.solve({ V: { right: -1.8 } });
   assert.equal(far.ok, true, far.detail);
-  assert.ok(far.diagnostics.walk?.runs < 30 && Number.isFinite(far.diagnostics.walk.from.right), JSON.stringify(far.diagnostics.walk));
+  assert.ok(far.diagnostics.walk?.runs < 30 && Number.isFinite(far.diagnostics.walk.from.V.right), JSON.stringify(far.diagnostics.walk));
   let s = dev.solve({ V: { right: -1 } });
   for (let k = 1; k <= 16 && s.ok; k++) s = dev.solve({ from: s, V: { right: -(1 + 0.05 * k) } });
   assert.equal(s.ok, true, s.detail);
   assert.ok(apart(far, s) < 1e-7, `${apart(far, s)} RT from 0.05 V steps'`);
+  // (and from the state given, where one is: the branch it is on)
+  const near = dev.solve({ V: { right: -1 } }), on = dev.solve({ from: near, V: { right: -1.8 } });
+  assert.equal(on.ok, true, on.detail);
+  if (on.diagnostics.walk) assert.ok(Math.abs(on.diagnostics.walk.from.V.right + 1) < 1e-12, JSON.stringify(on.diagnostics.walk));
+  assert.ok(apart(on, s) < 1e-7);
 });
 
 test('a cell at open circuit solves from whichever electrode is the open one', () => {
@@ -81,6 +86,6 @@ test('a setting with no steady state is refused within a bounded amount of work'
   for (const [name, dev, call] of [['an open gate', tft, { I: { gate: 0 } }], ['2 V on a cell whose copper runs out', drawn('cell', 2009).dev, { V: { right: 2 } }]]) {
     const r = dev.solve(call);
     assert.equal(r.ok, false, name);
-    assert.ok(r.diagnostics.iterations < 2600, `${name}: ${r.diagnostics.iterations} iterations`);
+    assert.ok(r.diagnostics.iterations < 2000, `${name}: ${r.diagnostics.iterations} iterations`);
   }
 });

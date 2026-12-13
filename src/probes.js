@@ -18,7 +18,8 @@
 // present on one side only), and where both have it the one on the left. Where the two sides were read apart at any
 // recorded time, by more than APART, read.sides() → warnings [{ code: 'record.face', … }] says which was read and
 // what the other had; where they weren't (one material cut in two), there is nothing to choose and nothing said. A
-// point past an end by rounding alone (a sum of steps that comes out an ulp long) is the end. A species absent from
+// point past an end, or past the end of the region it names, by rounding alone (a sum of steps that comes out an ulp
+// long) is that end. A species absent from
 // the region read, a quantity of a neutral species' V, a point outside the device and an unknown key are refused by
 // name; so is 1.x's numbered face (2.0 names a face 'A|B').
 import { solutionParts, faceEntryKind } from './readout.js';
@@ -37,7 +38,7 @@ export function probeReader(model, probes, fail) {
   need(Array.isArray(probes) && probes.length > 0, 'advance: record.probes is a list of probes, e.g. [{ x: 1e-6, species: \'K+\' }, { x: 0, quantity: \'phi\' }, { interface: \'A|B\', gate: \'m\' }]');
   const { spec, layout: L } = model, { grid, species, regions, faces } = spec;
   const speciesNames = species.map((sp) => sp.name), faceNames = faces.map((f) => f.name);
-  const apart = new Map(); // (by probe: a face's two readings where they were farthest from alike first, as read)
+  const apart = new Map(); // (by probe: a face's two readings, the first time they were apart)
   const plan = probes.map((p, k) => {
     const path = `advance: record.probes[${k}]`;
     need(isObj(p), `${path} is an object: { x, species, quantity, region } or { interface, flux | gate }`);
@@ -100,7 +101,7 @@ export function probeReader(model, probes, fail) {
       need(quantity !== 'V' || species[i].z !== 0, `${path}: '${p.species}' is neutral, so it has no voltage: read 'c' or 'mu'`);
     }
     const x = grid.x, last = x[grid.nNodes - 1];
-    const at = typeof p.x === 'number' && p.x < 0 && p.x >= -ROUNDING * last ? 0 : p.x > last && p.x <= last * (1 + ROUNDING) ? last : p.x;
+    let at = typeof p.x === 'number' && p.x < 0 && p.x >= -ROUNDING * last ? 0 : p.x > last && p.x <= last * (1 + ROUNDING) ? last : p.x;
     need(typeof p.x === 'number' && at >= 0 && at <= last, `${path}.x (${typeof p.x === 'number' ? `${p.x} m` : JSON.stringify(p.x)}) is outside the device (0 to ${last} m)${typeof p.x === 'number' ? '' : ': a position in m'}`);
     const inside = (r) => at >= x[grid.regionStart[r]] && at <= x[grid.regionEnd[r]];
     const present = (r) => (i < 0 ? true : !!spec.materials[regions[r].material].present[i]);
@@ -108,6 +109,8 @@ export function probeReader(model, probes, fail) {
     if (p.region !== undefined) {
       r = typeof p.region === 'string' ? regions.findIndex((reg) => reg.name === p.region) : -1;
       need(r >= 0, `${path}.region is a region's name (${regions.map((reg) => reg.name).join(', ')}), got ${JSON.stringify(p.region)}`);
+      const [lo, hi] = [x[grid.regionStart[r]], x[grid.regionEnd[r]]];
+      if (at < lo && at >= lo - ROUNDING * last) at = lo; else if (at > hi && at <= hi + ROUNDING * last) at = hi;
       need(inside(r), `${path}.x (${p.x} m) is outside region ${JSON.stringify(p.region)}`);
     } else {
       const sides = regions.flatMap((_, q) => (inside(q) ? [q] : [])), able = sides.filter(present);
