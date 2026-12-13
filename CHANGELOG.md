@@ -38,7 +38,9 @@ held at a current, should update.
 - **An ion adsorbed on an electrode keeps its coverage through an edit** of its energy, as everything stored does. It used to jump at once (6.9% to 12.6% for 10 kJ/mol), however slowly it is
   exchanged, and at open circuit take the voltage with it.
 
-- **Far fewer refusals.** Of 1173 regrids and edits of random devices, 225 were refused, and none is now. A cell at
+- **Far fewer refusals.** Of 5146 cases (a device from the docs or at random, at rest, at a held current or behind a resistance, and one edit), 2.3.0 carried the state and
+  stepped on from it in 4705, this version in 5056. Fourteen that went on before don't now: a MOS capacitor's bulk lengthened while its contact is open or behind a
+  resistance, where 2.3.0 went on from a voltage 1.7 V off, and a few cells behind a resistance. `live()` then keeps the frame it has, and says why. A cell at
   open circuit no longer starts volts or kilovolts from its answer after a regrid.
 
 - **`live()` keeps a transient it can't carry**: the last frame and its device stay, with `info.failed` and the reason, where it used

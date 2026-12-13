@@ -730,15 +730,21 @@ function carryRun(model, old, state, shaped = old) {
   // Rule 3a: nothing stores a charge there, so φ and V̂ answer to the currents. They are one step's, of no length to speak of, and they alone: every
   // amount stays, its level with the φ beside it, and the state goes on the rows again
   if (stepped && out.again) {
-    const t1 = instant(model), on = advance(model, { ...next, time: 0, carried: undefined }, {}, { t0: 0, t1, initialStep: t1, promise: false, rtol: 0.1, atol: 10, maxAttempts: 4 });
+    const t1 = instant(model), step = (from) => advance(model, { ...from, time: 0, carried: undefined }, {}, { t0: 0, t1, initialStep: t1, promise: false, rtol: 0.1, atol: 10, maxAttempts: 4 }), on = step(next);
     if (on.ok) {
       const by = new Float64Array(model.spec.grid.nNodes), x = { u: Float64Array.from(on.state.u), uLo: Float64Array.from(on.state.uLo) };
       for (let r = 0; r < L.n; r++) if (L.kind[r] === 'phi' && L.node[r] >= 0) by[L.node[r]] = x.u[r] - out.u[r] + (x.uLo[r] - out.uLo[r]);
       for (let r = 0; r < L.n; r++) if (L.kind[r] !== 'phi' && L.kind[r] !== 'V' && L.node[r] >= 0) { two[0] = out.u[r]; two[1] = out.uLo[r]; if (L.kind[r] === 'level') addTerm(two, 1, L.gauge[r] * by[L.node[r]], 0); x.u[r] = two[0]; x.uLo[r] = two[1]; }
       try {
-        const done = out.again(x), allowance = allowanceOf(model, done, at, evaluate(model, done.u, done.uLo, drive, sample(model).ws));
-        next.u = done.u; next.uLo = done.uLo; delete next.gaussAllowance; if (allowance) next.gaussAllowance = allowance;
-        if (on.state.terminals) next.terminals = on.state.terminals;
+        const done = out.again(x), ws = evaluate(model, done.u, done.uLo, drive, sample(model).ws), allowance = allowanceOf(model, done, at, ws);
+        // (only where it is on the rows as advance asks them of a start, and a step goes on from it: a port's plate stores in every box, and what the step moved
+        // there can stay a residual. Else the state as it was, whose φ the next step sets)
+        const put = { ...next, u: done.u, uLo: done.uLo, gaussAllowance: allowance ?? undefined, ...(on.state.terminals && { terminals: on.state.terminals }) };
+        if (ws.F.every((f, r) => ['balance', 'terminal', 'state'].includes(L.rowKind[r]) || Math.abs(f) <= Math.max(PROJECT.rowTol * ws.scale[r] + PROJECT.levelTol * ws.rowJ[r], allowance?.[r] ?? 0) + Number.MIN_VALUE) && step(put).ok) {
+          Object.assign(next, put);
+          if (!allowance) delete next.gaussAllowance;
+          if (on.state.terminals) for (let k = warnings.length; k--;) if (warnings[k].code === 'carry.current') warnings.splice(k, 1);
+        }
       } catch (error) { if (!(error instanceof CarryError)) throw error; }
     }
   }

@@ -107,3 +107,14 @@ test('carry keeps a port\'s current drive: a BJT\'s base held at I across a regr
   near(r.terminals.base.current, Ib, 1e-9, 'the base current');
   near(r.terminals.base.V, cold.terminals.base.V, 1e-8, 'the base voltage, against the regridded device at that current solved cold');
 });
+
+test('two strictly neutral rooms no ion passes between, a porous plate filling one, at a held current and behind a resistance: its area edited, the next step goes on', () => {
+  const L = 1e-5, dev = compile({ T: 300, species: [['K+', 1], ['Cl-', -1], ['M+', 1]].map(([name, z]) => ({ name, z, cRef: 1000 })).concat({ name: 'e-', z: -1 }), materials: { water: { epsr: 0, species: { 'K+': { D: 1.96e-9, mu0: -283000 }, 'Cl-': { D: 2.03e-9, mu0: -131000 }, 'M+': { D: 1e-9, mu0: 70000 } } } },
+    regions: [{ name: 'r0', material: 'water', length: L, c0: { 'K+': 30, 'M+': 50, 'Cl-': 80 } }, { name: 'r1', material: 'water', length: L, c0: { 'K+': 20, 'M+': 60, 'Cl-': 80 } }], interfaces: { 'r0|r1': { phi: 'uncharged', species: {} } }, contacts: { left: { bath: { c: { 'K+': 20, 'Cl-': 20 }, reference: 'Cl-', sealed: ['M+'] }, V: 0 }, right: { phi: 'uncharged' } },
+    ports: { el: { region: 'r1', window: [L, 2 * L], terminal: 'e-', I: 0, area: 4e4, capacitance: { C: 0.3, zeroCharge: 0 }, reactions: [{ equation: 'M+ + e- = M(s)', fixed: { 'M(s)': 0 }, k0: 2e-8, alpha: 0.5 }] } }, grid: { hmin: 4e-7, hmax: 3e-6 } });
+  const ok = (r, what) => { assert.ok(r.ok, `${what}: ${r.reason}`); return r; }, s = ok(dev.solve(), 'at rest'), next = dev.edit({ 'ports/el/area': 5e4 });
+  for (const [what, from] of [['open', s], ['1 A/m²', ok(dev.advance({ from: s, by: 1e-9, I: { el: 1 } }), '1 A/m²')], ['behind R', ok(dev.advance({ from: s, by: 1e-9, V: { el: s.terminals.el.V + 0.01 }, R: { el: 1e-3 } }), 'behind R')]]) {
+    const c = ok(next.carry(from), what), V = c.terminals.el.V; for (const by of [1e-12, 1e-10]) ok(next.advance({ from: c, by, promise: false }), `${what}, ${by} s on`);
+    assert.ok(Math.abs(V - from.terminals.el.V) < 0.2, `${what}: V ${V}`);
+  }
+});
