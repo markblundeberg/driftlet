@@ -250,7 +250,9 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
           propose(x, lambda);
           const ratio = measure(eqn, trial, next, limit);
           if (ratio === Infinity) continue;
-          const bar = 1 - lambda / 4;
+          // (below λ ~ 1e-12 a share of λ/4 is under rounding, or near it: a step that short, toward where an exponential takes over,
+          // is asked for a part in 1e12, which one that has got halfway there gives, the correction it began with under 1e24 RT)
+          const bar = 1 - Math.max(lambda / 4, lambda < 1 && eqn.halvings ? 1e-12 : 0);
           if (ratio > 1 || lambda < 1) {
             try {
               const report = op.solve(next, other, refined ? solveOptions : quickOptions);

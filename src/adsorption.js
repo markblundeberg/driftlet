@@ -28,7 +28,7 @@
 // Their duals are first order, from the analytic gradient.
 
 import { regularOccupancy } from './statistics.js';
-import { pathChange } from './kernels/path.js';
+import { occupancyChange } from './kernels/path.js';
 
 /** θ and dθ/dζ at ζ, for Frumkin's g (> −4), into out [θ, 1 − θ, dθ/dζ]: Redlich–Kister's regular
  * solution on its own sites (statistics.js regularOccupancy, one solver), A = [Ω], Ω = −g·RT/2, c_ref = c_max. */
@@ -41,6 +41,12 @@ function dualOf(value, grad, X, out) {
   out.fill(0);
   out[0] = value;
   for (let k = 0; k < grad.length; k++) for (let q = 1; q < out.length; q++) out[q] += grad[k] * X[k][q];
+  return out;
+}
+
+/** g·θ's rise over d from any θ, and its slope (kernels/path.js occupancyChange), g at p[o]. */
+export function frumkinRise(p, o, x, d, out) {
+  out[0] = p[o] * d; out[1] = p[o];
   return out;
 }
 
@@ -62,7 +68,7 @@ export const coverageStore = Object.freeze({
   },
   pathChange: true,
   change(p, dx, before, after, x0) {
-    return pathChange(coverageStore.value, p, x0, dx, before, after);
+    return x0 ? p[0] * occupancyChange(frumkinRise, p, 1, coverage(x0[0], p[1], cv), dx[0], (after - before) / p[0]) : after - before;
   },
 });
 

@@ -327,10 +327,13 @@ const special = {
   // a store's finite change over a step
   change: (r) => {
     const kind = r.pick(['ideal', 'coverage', 'table-amount', 'model-amount']), q = kind === 'ideal' ? (() => { const s = r.log(-12, 0); return { law: C.ideal, p: arr(s), x: arr(zeta(r)), f: ([z]) => mul(s, exp(z)) }; })() : explicit[kind](r), n = q.x.length, size = r.log(-17, r.chance(0.2) ? 1 : -1), dx = Float64Array.from(q.x, () => r.u(-1, 1) * size), s = new Float64Array(n), x1 = q.x.map((v, k) => v + dx[k]);
-    if (q.slow || q.stiff > 10 || (q.stiff && size > 1e-3) || (kind === 'coverage' && q.p[1] < -3.5)) return { at: { kind }, said: [], skipped: true };
-    const before = q.law.value(q.p, q.x, s), slopes = Float64Array.from(s), after = q.law.value(q.p, x1, s), got = q.law.change(q.p, dx, before, after, q.x), X = Array.from(q.x, big), so = num(sub(q.f(X.map((v, k) => add(v, dx[k]))), q.f(X)));
+    const before = q.law.value(q.p, q.x, s), slopes = Float64Array.from(s), after = q.law.value(q.p, x1, s);
+    const got = q.law.change(q.p, dx, before, after, q.x), X = Array.from(q.x, big), debye = kind === 'model-amount' && q.p[2] === S.KIND.debyeHuckel;
+    let so;
+    try { so = q.slow ? NaN : num(sub(q.f(X.map((v, k) => add(v, dx[k]))), q.f(X))); } catch (e) { if (!debye) throw e; so = NaN; } // (a step past Debye–Hückel's fold has no amount at its end)
+    if (Number.isNaN(so)) return { at: { kind }, said: [], skipped: true };
     const gross = dx.reduce((t, d, k) => t + Math.abs(d) * Math.max(Math.abs(slopes[k]), Math.abs(s[k])), 0);
-    return { at: { kind, p: [...q.p], x: [...q.x], dx: [...dx] }, bound: 1e-7, said: [['change', got, so, gross * (1 + Math.max(...q.x.map(Math.abs))) * (q.stiff ?? 1) + 1e-6 * Math.abs(before) + 1e-300]] }; // (and the amounts' own rounding, past a step of 3e-3)
+    return { at: { kind, p: [...q.p], x: [...q.x], dx: [...dx] }, bound: 1e-8, said: [['change', got, so, gross * (1 + Math.max(...q.x.map(Math.abs))) * (q.stiff ?? 1) + 1e-6 * Math.abs(before) + 1e-300]] }; // (and the amounts' own rounding, past a step of 3e-3)
   },
   // an amount's level, the cold start's seed
   'model-inverse': (r) => {

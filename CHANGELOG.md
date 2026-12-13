@@ -75,6 +75,11 @@ major version.
   the charge's counter-ions in its diffuse layer, drawn from the cell beside it.
 - **A current set at a sluggish electrode starts.** A battery nearly empty, or with a small `k0`, set charging from rest was refused at once
   ("the voltage jump at t=0: Newton stalled"): its voltage moves by half a volt in that instant, and now does.
+- **A battery holds exactly the lithium its current brought, and no longer stalls on a steep curve.** Where a host's `ocv` table has a corner at a
+  point, a sharp drop or a nearly flat stretch, each time step stored a little more or less lithium than had passed: 10⁻⁹ to 10⁻⁶ of the sites a leg
+  for one random battery in ten, 6·10⁻⁴ at worst; and one in a hundred was refused partway, or took thousands of steps. The charge now closes to
+  rounding and they run. The same for Frumkin's isotherm near g = −4 (a host's `g`, an adsorbed ion's), a sharp `redlich-kister`
+  and `debye-huckel` near its limit. A current switched on at a filling where the reaction is very slow (above such a drop) starts too.
 - **Vapours through a stagnant gas solve** (`maxwellStefan`, three gases or more, two held at one end and the third blocked there): the
   textbook's acetone and methanol rising through air was refused, asking for a smaller `c0` whatever it was.
 - **`debye-huckel` starts nearer its limit.** A 2:1 or 3:1 salt past some 50 mM by the limiting law (`a` 0), or less in a solvent of lower

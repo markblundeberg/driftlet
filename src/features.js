@@ -1009,10 +1009,13 @@ function contact(spec, side) {
     // row reads the current at the conductor's face, not through its conductance
     const mat = spec.materials[spec.regions[r].material];
     if (mat.conductor) {
-      const i = mat.conductor.species, rows = [];
-      // (its solved nodes: not the device's end nodes, which a contact holds)
+      const i = mat.conductor.species, rows = [], end = side === 'left' ? grid.nNodes - 1 : 0, far = side === 'left' ? 'right' : 'left';
+      // (its solved nodes: not the device's end nodes, which a contact holds. An end it reaches with no contact on it, a particle's fed
+      // through a port, is solved too, and is left out by name: the row then keeps its last link, through which a steady state
+      // reads its rest however fast the reaction, where the reaction's own terms would cancel to rounding; a jump adds it, step-start.js)
       for (let k = grid.regionStart[r]; k <= grid.regionEnd[r]; k++) if (k !== 0 && k !== grid.nNodes - 1) rows.push([key.eta(k, i), species[i].z]);
-      terminalRows = { terminal: side, rows };
+      const open = end >= grid.regionStart[r] && end <= grid.regionEnd[r] && contacts[far].links[i].type !== 'equilibrium';
+      terminalRows = { terminal: side, rows, ...(open && { end: [key.eta(end, i), species[i].z] }) };
     }
   }
   return { id: `contact:${side}`, unknowns, channels, stores, holds, ties: [], ...(terminalRows && { terminalRows }) };
