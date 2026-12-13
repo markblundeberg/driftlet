@@ -590,6 +590,9 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         }
       }
     },
+    // A held current set through a reaction: from where it passes e^{−20} of it, Newton's first correction is the current over that conductance, 1e5 RT and more, and no
+    // store's input (reach, below) says so. Its line search goes on down to where the exponential is met.
+    halvings: 48,
     // how far a correction moves the laws' inputs (each an affine form of the unknowns: ζ, a
     // level difference, a potential drop), its largest: a jump moves every potential together,
     // by up to ΔV/V_T, but the amounts it keeps fix each ζ, and the drop across a segment is a

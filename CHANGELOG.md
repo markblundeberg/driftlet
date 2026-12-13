@@ -10,6 +10,8 @@ major version.
 - **A membrane that holds a charge starts from its solutions.** With a `sheetCharge`, or an ion adsorbed on it (`inner`), between strictly
   neutral solutions, a cold `advance()` (how a cell without a pump is started) was refused, calling a neutral `c0` charged. It now starts with
   the charge's counter-ions in its diffuse layer, drawn from the cell beside it.
+- **A current set at a sluggish electrode starts.** A battery nearly empty, or with a small `k0`, set charging from rest was refused at once
+  ("the voltage jump at t=0: Newton stalled"): its voltage moves by half a volt in that instant, and now does.
 
 ## 2.7.0 (2026-12-13)
 
