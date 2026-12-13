@@ -437,7 +437,7 @@ test('demos/mos.html: the C–V curves against the ideal ones, where the inversi
   assert.ok(strong > 0.014 && strong < 0.018 && past > strong, `just past threshold ${past} Hz, at 1 V ${strong} Hz`);
   // the corner over the lifetime slider, at 1 V: tenfold a decade to 0.1 µs, then flattening onto what diffusion
   // from the back contact gives, 5 mHz through this half micron of silicon and 0.4 through 5 µm
-  says(text('mos.html'), "Shorter lifetimes move it up, tenfold per decade of τ below about 0.1 µs. At long ones, or with no generation at all (the slider's top end), the electrons can only diffuse in from the back contact, and it stays at a few millihertz: that much only because this silicon is half a micron thick (at 5 µm, 0.4 mHz).");
+  says(text('mos.html'), "Shorter lifetimes move it up, tenfold per decade of τ below about 0.1 µs. At long ones, or with no generation at all (the slider's top end), the electrons can only diffuse in from the back contact: a few millihertz through this half micron of silicon, 0.4 mHz through 5 µm.");
   const at1 = [];
   for (const tau of [1e-9, 1e-8, 1e-7, 1e-5, 0]) at1.push(corner(await sweep(NA, tau), 1));
   const [f9, f8, f7, f5, none] = at1;

@@ -210,7 +210,7 @@ test('demos/double-layer.html: both layers against Gouy–Chapman and Kilic–Ba
   }
   // ψ isn't the electrode's potential: the page's own layer behind a compact one of 20 µF/cm², driven from
   // its zero charge, against the two in series by hand, C(E − ψ) = q(ψ)
-  says(text('double-layer.html'), "that compact (Stern) layer, some 20 µF/cm², is in series: in 0.1 M salt, 0.1 V from the potential of zero charge leaves ψ near 20 mV, and ψ = 0.3 V takes about 2 V.");
+  says(text('double-layer.html'), "A real electrode's compact (Stern) layer, some 20 µF/cm², is in series and takes most of what you apply: in 0.1 M salt, 0.1 V from the potential of zero charge leaves ψ near 20 mV, and ψ = 0.3 V takes about 2 V.");
   const { def } = await pageTheory(text('double-layer.html'), ['def']), { compile } = await import('../src/index.js'), C = 0.2, cMax = sites(0.7e-9);
   const series = (E, q) => { let [lo, hi] = [0, E]; for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; if (C * (E - m) > q(m)) lo = m; else hi = m; } return lo; };
   for (const [E, m, want] of [[0.1, 0, 0.02], [0.1, cMax, 0.02], [0.3 + kba(0.3, 100, cMax) / C, cMax, 0.3]]) {
@@ -321,7 +321,7 @@ test('demos/daniell.html: the bridged cell against the numbers the page gives', 
   assert.ok([mid(hour, 'anolyte'), mid(hour, 'catholyte')].every((c) => c > 180 && c < 240), `${mid(hour, 'anolyte')}, ${mid(hour, 'catholyte')} mM`);
   // at the page's load the bridged cell's voltage climbs for hours (0.59 V to 0.81 at 5 h, over by 10 h),
   // and the pot's only falls
-  says(text('daniell.html'), "With the bridge the voltage climbs for hours before it falls, and that's the tube, not the chemistry: it's narrow, and floods with the bridge's KCl, conducting better and better. With the porous pot it only falls.");
+  says(text('daniell.html'), "With the bridge the voltage climbs for hours before it falls: that's this narrow tube, not the chemistry, flooding with KCl and conducting better and better. With the porous pot it only falls.");
   const volt = (r) => r.terminals.right.V - r.terminals.left.V, course = (d, from, hours) => { let r = from; return hours.map((h) => volt((r = discharge(d, r, h * 3600, 10 ** -1.5)))); };
   const climb = course(dev, start, [0.1, 1, 3, 5, 10]), pot = compile(cell('pot')), fall = course(pot, begin(pot), [0.1, 1, 3, 5, 10, 14]);
   assert.ok(climb.slice(1, 4).every((v, k) => v > climb[k] + 0.01) && climb[4] < climb[3] - 0.01, `the bridge's, at 0.1, 1, 3, 5, 10 h: ${climb} V`);

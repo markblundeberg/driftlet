@@ -48,8 +48,7 @@
     the ideal low- and high-frequency C–V curves, and the bands bending at the surface, from accumulation
     through depletion to inversion. Slow enough, the inversion layer's electrons follow the gate and the
     capacitance climbs back toward C<sub>ox</sub>; faster, they can't arrive in time, and it stays low. How fast
-    they arrive is set by generation in the silicon (its minority lifetime), or, if that's slower still, by
-    diffusion from its back contact. (More about the model below.)</p>
+    they arrive is set by generation in the silicon (its minority lifetime). (More about the model below.)</p>
   <div class="controls" id="controls">
     <label>gate V <input id="V" type="range" min="-3" max="2" step="0.05" value="0.8"><output id="Vout"></output></label>
     <label>frequency <input id="f" type="range" min="-5" max="6" step="0.05" value="3"><output id="fout"></output></label>
@@ -104,10 +103,9 @@
     you're at: in inversion, a step from one curve to the other, at the frequency where generation can just
     keep the layer filled. Shorter lifetimes move it up, tenfold per decade of τ below about 0.1 µs. At long
     ones, or with no generation at all (the slider's top end), the electrons can only diffuse in from the back
-    contact, and it stays at a few millihertz: that much only because this silicon is half a micron thick (at 5
-    µm, 0.4 mHz). The frequency is the small signal's alone; the bias waits until the layer has filled. Sweep
-    the bias faster than that and the silicon goes into deep depletion instead, as on <a
-    href="mott-schottky.html">the Mott–Schottky page</a>.</p>
+    contact: a few millihertz through this half micron of silicon, 0.4 mHz through 5 µm. The frequency is the
+    small signal's alone; the bias waits until the layer has filled. Swept faster, it would put the silicon into
+    deep depletion instead, as on <a href="mott-schottky.html">the Mott–Schottky page</a>.</p>
   <p>The third chart says where the silicon answers the gate's AC charge: the in-phase part of
     −F(δp − δn), gathered from the oxide inward (on a log scale of depth) and divided by C<sub>ox</sub>δV, so
     that deep in the bulk it reaches the capacitance itself. In inversion at low frequency the electrons

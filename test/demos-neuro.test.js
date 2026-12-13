@@ -25,7 +25,7 @@ test('demos/cell.html: Mullins–Noda and Cl⁻ at Nernst at the sliders\' corne
   }
   // each step's sign: cations leak down it (K⁺ out, its step up into the cell; Na⁺ in); and the start's numbers: Na⁺'s
   // nine times K⁺'s, the leaks (the pump's, the other way) 3 : 2, the permeabilities 25 : 1
-  says(text('cell.html'), "a step's sign says which way that ion leaks (cations down it, anions up), and its size how hard it's pushed, not how fast it goes: at the start Na⁺'s step is nine times K⁺'s, yet it leaks only 1.5 times as fast, through 25 times less permeability.", "Inside are 142 mM of anions that can't cross (proteins, phosphates, A⁻); outside, 40 mM.");
+  says(text('cell.html'), "a step's sign says which way that ion leaks (cations down it, anions up), and its size how hard it's pushed, not how fast it goes: at the start Na⁺'s step is nine times K⁺'s and its leak only 1.5 times, its permeability being 25 times less.", "Inside are 142 mM of anions that can't cross (proteins, phosphates, A⁻); outside, 40 mM.");
   for (const p of states) {
     const { Vm, o, i } = read(compile(cell(p)).solve()), na = Vm - nernst('Na+', o, i), k = Vm - nernst('K+', o, i);
     assert.ok(na < 0 && k > 0, `${JSON.stringify(p)}: steps ${na}, ${k} V`); // (so Na⁺ leaks in, K⁺ out, against the pump, forward above)

@@ -409,7 +409,7 @@ test('demos/bistable.html: its folds are where the load line is tangent, and the
 // draws them solid, labelled 'no growing disturbance found' rather than 'stable'.
 test('demos/bistable.html: behind R the outer branches have no growing mode found, come back from a kick, and the page says no more; its start shows every crossing', async () => {
   const { electrode, traceJob, settle, topCrossing, E0, E1, U1, Etop, compile } = await pageTheory(text('bistable.html'), ['electrode', 'traceJob', 'settle', 'topCrossing', 'E0', 'E1', 'U1', 'Etop', 'compile']);
-  says(text('bistable.html'), 'The traced states are dashed where driftlet finds a small disturbance that grows, and solid where every one it finds dies away.', 'to call it stable takes knowing there\'s none, which driftlet can show here under a potentiostat but not behind a resistor. So there the solid lines say only that it found none.');
+  says(text('bistable.html'), 'The traced states are dashed where driftlet finds a small disturbance that grows, and solid where every one it finds dies away.', 'calling it stable takes showing there\'s none, which stability() can do here under a potentiostat but not behind a resistor, where the solid lines say only that it found none.');
   const t = traceJob(electrode, 0.1, E0, U1), first = t.events.find((e) => e.kind === 'hopf');
   // (the busy branch before its Hopf point: the trace's first stretch, from E0 down; the middle branch
   // comes back up through the same U, unstable)
@@ -438,7 +438,7 @@ test('demos/bistable.html: behind R the outer branches have no growing mode foun
   const crossings = (U, R) => bare.points.flatMap((p, k) => (k > 0 && (p.i - (p.E - U) / R) * (bare.points[k - 1].i - (bare.points[k - 1].E - U) / R) < 0 ? [p.E] : []));
   assert.equal(crossings(U, R).length, 3, `${crossings(U, R)}`);
   assert.ok(crossings(U, R).every((E) => E > E1 && E < E0));
-  // "Past about +0.6 V, where the top of the sliders puts the busy state"; and at every corner of them the axis
+  // "Past about +0.6 V, where the top of the sliders puts it"; and at every corner of them the axis
   // reaches the top crossing, on the traced curve
   const max = (id) => Number(new RegExp(`id="${id}"[^>]*max="([^"]*)"`).exec(html)[1]), top = topCrossing(bare, max('U'), 10 ** max('R'));
   assert.ok(top > 0.6 && top < Etop, `the top crossing ${top} V`);
