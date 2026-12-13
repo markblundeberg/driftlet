@@ -1430,7 +1430,8 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
         const one = new Float64Array(L.n + (border?.fixed.length ?? 0)), x = new Float64Array(plan.size);
         one[L.n + i] = 1;
         plan.packRhs(one, new Float64Array(laws.length), rhs);
-        return typeof direction(op, rhs, x, atol, opts) === 'string' ? null : x;
+        // (to its relative tolerance alone: a unit of flow can be far under the rows' own)
+        return typeof direction(op, rhs, x, new Float64Array(plan.size), opts) === 'string' ? null : x;
       }) : null;
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), ...(start.recipe && { recipe: start.recipe }), controls: model.controlsOf(Vhat) };
       // (ws is the evaluation at (u, uLo, V̂): its warnings and readouts read it again)
@@ -1815,8 +1816,10 @@ export function steadyWarnings(model, out, { cold = false, controls = {} } = {})
     warnings.push({ code: 'solve.unbounded', ...(small && { note: true }), message: small ? `Every balance closes, and what is left to solve is about ${mV}, less than a page shows. Nothing to change.`
       : `Every balance closes, but ${within === null ? 'how far a voltage or level in it is still off couldn\'t be told' : `a voltage or level in it may still be off by about ${mV}`}. Before trusting a reading, compare it with a solve from a nearby drive (from: r), or on a finer grid.`, detail: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
   }
-  // (a steady state out of reach: a note where it takes under a year, which a page's reader may wait for)
-  if (out.diagnostics?.slowest) {
+  // (a steady state out of reach: a note where it takes under a year, which a page's reader may wait for. Not beside a
+  // concentration no solution has, or cells that don't hold their ions' fluxes: the leak that sets the time is then the
+  // grid's, 3.5e14 years for a salt that settles in 20 ms)
+  if (out.diagnostics?.slowest && !warnings.some((w) => ['statistics.concentrated', 'grid.depleted', 'grid.drift'].includes(w.code))) {
     const { time, species, node } = out.diagnostics.slowest, names = species.map((i) => speciesLabel(model.spec, i)), where = wording(model.spec).region(model.spec.grid.nodeRegion[node]);
     warnings.push({ code: 'solve.slow', where, time, ...(time < YEAR && { note: true }), message: `Only very slow flows set the ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} in ${where}: this is the steady state, and the device would need ${figTime(time)} to reach it. Over a much shorter time they stay near where they began, which advance({ by: … }) shows.`,
       detail: `a steady state solved for with the summed balance of ${out.diagnostics.slowParts > 1 ? `${out.diagnostics.slowParts} parts` : 'a part'} only slow flows reach (a slow reaction, or what leaks through a barrier); the slowest, ${names.join(' + ')} in ${where}, relaxes in ${time.toExponential(1)} s, its amounts over what one more mol/(m²·s) moves them by` });

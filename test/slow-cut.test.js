@@ -9,8 +9,8 @@ import { solution } from '../src/readout.js';
 import { slowCut } from '../src/slow-cut.js';
 import { plainly } from '../src/refusals.js';
 import { named } from '../src/names.js';
-import { compile as compilePublic } from '../src/index.js';
-import { rng } from '../bench/families.js';
+import { compile as compilePublic, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { families, hash, rng } from '../bench/families.js';
 import { draw, truthGap, RT, Vt } from './film-stacks.js';
 import { endless } from './endless-fixtures.js';
 import { problems } from './page-words.js';
@@ -89,6 +89,21 @@ test('films an older check refuses: solved for from the state it refused, at the
     const gap = truthGap(m, r.state, def, info);
     assert.ok(gap.worst < 1e-7, `${seed}: ${gap.worst} RT off at ${gap.where}`);
   }
+});
+
+// A device of bench's the last resort answers, and shouldn't be believed: a Zn electrode whose mu0 puts 5e28 mol/L of Zn(OH)₂
+// beside it. The answer is the model's all the same, a binary salt's diffusion between its ends: I = z₊F·D₊(1 + z₊/|z₋|)·Δc/L.
+test('an ordinary cell the last resort answers carries its closed-form current, says its salt isn\'t real, and no years', () => {
+  const { def, plan } = families.cell(rng(hash('cell') + 4)), dev = compilePublic(def), r = dev.solve({ from: dev.solve(), V: { right: plan.V } });
+  assert.ok(r.ok, r.reason);
+  assert.equal(r.diagnostics.mended, true);
+  // (c beside the electrode, by hand: Zn²⁺ at the metal's 0 V, OH⁻ at the bath's −F·V, blocked and so flat, and 2c of it)
+  const { 'Zn2+': zn, 'OH-': oh } = def.library[0].materials.water.species, RT300 = GAS_CONSTANT * 300;
+  const c = 1000 * Math.cbrt(Math.exp((-zn.mu0 + 2 * (-FARADAY * plan.V - oh.mu0)) / RT300) / 4), I = (2 * FARADAY * zn.D * 3 * c) / def.regions[0].length;
+  assert.ok(Math.abs(r.c['Zn2+'][0] / c - 1) < 1e-6, `${r.c['Zn2+'][0]} mol/m³ for ${c}`);
+  assert.ok(Math.abs(r.terminals.left.current / I - 1) < 5e-3, `${r.terminals.left.current} for ${I}`); // (its cells by the bath too long by 0.3%)
+  assert.ok(r.warnings.some((w) => w.code === 'statistics.concentrated'));
+  assert.ok(!r.warnings.some((w) => w.code === 'solve.slow'));
 });
 
 // The other side: where there is no steady state, none is found, whichever part is solved for. (How each has none is
