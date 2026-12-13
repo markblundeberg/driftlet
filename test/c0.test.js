@@ -131,10 +131,10 @@ test('a level only reactions reach starts at its c0: the Brusselator\'s cold sol
   }
   const bare = brusselatorDef(1.5);
   for (const k of ['X', 'Y', 'W']) delete bare.regions[0].c0[k];
-  const t0 = performance.now(), r = solve(compile(bare), null), ms = performance.now() - t0;
+  const r = solve(compile(bare), null);
   assert.equal(r.ok, false);
   assert.match(r.reason, /The cold start put 'X', 'W', 'Y' at a reaction's zero affinity with the held levels \(no c0 for them\).*give them c0, a guess at the steady state/);
-  assert.ok(ms < 2000, `refused in ${ms.toFixed(0)} ms`);
+  assert.ok(r.diagnostics.iterations < 2000, `refused in ${r.diagnostics.iterations} iterations`); // (1424: the starts' retries)
 });
 
 // The same refusal names a species no c0 would move without asking for one: bench's react 249 (a port
