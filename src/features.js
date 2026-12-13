@@ -1263,29 +1263,29 @@ function port(spec, k) {
   return { id: `port:${name}`, unknowns, channels, stores, holds, ties: [] };
 }
 
-// A light (definition.js lightOf): at each node of its material whose box reaches into [from, to], a driven
-// channel making its species at the rate the light deposits in the box's part of it (mol/s; mol/(m²·s)
+// A light (definition.js lightOf): at each node of a material that takes it whose box reaches into [from, to], a
+// driven channel making its species at the rate the light deposits in the box's part of it (mol/s; mol/(m²·s)
 // planar), its work the light's, named: constant (r ≠ 0 at A = 0), so the second-law ledger counts what it
 // brings in at the made species' levels (probe.js ledger). Beer–Lambert's flux Φ is per area at the face it
 // enters by, and through a cross-section the beam spreads or converges with it, its photons conserved:
-// A(x)·Φ(x) = A_entry·Φ·e^{−α·depth}, so each box takes A_entry times the planar closed form,
-// Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), and the light makes A_entry·Φ·(1 − e^{−α·d}) on any grid, d its
-// material's length in [from, to]. Its depth is optical: the path through its own material alone, every other
-// region transparent to it, so a window in front passes the beam intact (counted from where it enters, the
-// window would take photons absorbed nowhere), and two runs of its material share one beam. What it doesn't
-// absorb leaves the device. (G per volume times A(x) would not conserve photons: many pairs per absorbed
+// A(x)·Φ(x) = A_entry·Φ·e^{−τ(x)}, τ the optical depth between the entry and x, Σ α_m × the length of material m
+// on the way, so each box takes A_entry times the planar closed form, Φ·(e^{−τ(a)} − e^{−τ(b)}), and the light
+// makes A_entry·Φ·(1 − e^{−τ}) on any grid. A material its alpha doesn't name is transparent to it, so a window in
+// front passes the beam intact, and runs of one material, or of several, share one beam. What isn't
+// absorbed leaves the device. (G per volume times A(x) would not conserve photons: many pairs per absorbed
 // photon lit outward from a small r₀, under one lit inward.) A uniform rate is per volume, rate·∫A dx over
 // the box.
 function light(spec, k) {
-  const { grid, regions } = spec, lt = spec.light[k], channels = [], { total } = lightBeam(spec, lt);
+  const { grid, regions } = spec, lt = spec.light[k], channels = [];
   regions.forEach((reg, r) => {
-    if (reg.material !== lt.material) return;
+    const beam = lightBeam(spec, lt, reg.material);
+    if (!beam) return;
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
       const lo = g === grid.regionStart[r] ? grid.x[g] : grid.x[g] - grid.segLength[g - 1] / 2;
       const hi = g === grid.regionEnd[r] ? grid.x[g] : grid.x[g] + grid.segLength[g] / 2;
       const a = Math.max(lo, lt.from), b = Math.min(hi, lt.to);
       if (!(b > a)) continue;
-      const rate = total(a, b);
+      const rate = beam.total(a, b);
       if (!(rate > 0)) continue;
       channels.push({
         id: `light@${lt.name}:${g}`, carries: 'species', secondLaw: 'driven', work: { by: 'light', name: `light '${lt.name}'` },
@@ -1296,26 +1296,38 @@ function light(spec, k) {
   return { id: `light:${lt.name}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
 }
 
-// A light's beam: runs, its material's runs within [from, to]; total(a, b), what it makes in a box [a, b] of one
-// run; at(x), what it makes per volume at x inside a run and that rate's slope (planar: grid-error.js).
-export function lightBeam({ grid, regions, geometry }, lt) {
-  const A = geometry && geometry.type !== 'planar' ? crossSection(geometry) : null;
-  const entry = A ? A.at(lt.toward === '+x' ? lt.from : lt.to) : 1;
-  // the optical depth at x is the runs' length between the entry and x
-  const runs = regions.flatMap((reg, r) => (reg.material === lt.material ? [[Math.max(grid.x[grid.regionStart[r]], lt.from), Math.min(grid.x[grid.regionEnd[r]], lt.to)]] : [])).filter(([a, b]) => b > a);
-  const depth = (x) => runs.reduce((q, [a, b]) => q + (lt.toward === '+x' ? Math.max(0, Math.min(b, x) - a) : Math.max(0, b - Math.max(a, x))), 0);
+// A light as one of its materials takes it (null for a material it doesn't light): alpha and runs, that material's
+// own, the runs clipped to [from, to]; total(a, b), what it makes in a box [a, b] of one run; at(x), what it makes
+// per volume at x inside a run and that rate's slope (planar: grid-error.js).
+export function lightBeam(spec, lt, material) {
+  const own = lt.absorbs.find((q) => q.material === material);
+  if (!own) return null;
+  const { geometry } = spec, { alpha } = own, A = geometry && geometry.type !== 'planar' ? crossSection(geometry) : null;
+  const depth = opticalDepth(spec, lt), entry = A ? A.at(lt.toward === '+x' ? lt.from : lt.to) : 1;
   const total = (a, b) => {
     if (lt.kind === 'uniform') return lt.rate * (A ? A.integral(a, b) : b - a);
-    // Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), the box in one run, times the entry's cross-section
-    const near = depth(lt.toward === '+x' ? a : b);
-    return entry * lt.flux * Math.exp(-lt.alpha * near) * -Math.expm1(-lt.alpha * (b - a));
+    // Φ·(e^{−τ(a)} − e^{−τ(b)}), the box in one run, times the entry's cross-section
+    return entry * lt.flux * Math.exp(-depth(lt.toward === '+x' ? a : b)) * -Math.expm1(-alpha * (b - a));
   };
   const at = (x) => {
     if (lt.kind === 'uniform') return { value: lt.rate, slope: 0 };
-    const value = lt.alpha * lt.flux * Math.exp(-lt.alpha * depth(x));
-    return { value, slope: (lt.toward === '+x' ? -1 : 1) * lt.alpha * value };
+    const value = alpha * lt.flux * Math.exp(-depth(x));
+    return { value, slope: (lt.toward === '+x' ? -1 : 1) * alpha * value };
   };
-  return { from: lt.from, to: lt.to, alpha: lt.kind === 'uniform' ? 0 : lt.alpha, runs, total, at };
+  return { from: lt.from, to: lt.to, alpha, runs: runsOf(spec, lt, material), total, at };
+}
+
+// a material's runs within a light's [from, to]
+const runsOf = ({ grid, regions }, lt, material) => regions.flatMap((reg, r) => (reg.material === material ? [[Math.max(grid.x[grid.regionStart[r]], lt.from), Math.min(grid.x[grid.regionEnd[r]], lt.to)]] : [])).filter(([a, b]) => b > a);
+// τ(x): each material's α times the length of it between a beam's entry and x
+function opticalDepth(spec, lt) {
+  const each = lt.absorbs.map(({ material, alpha }) => ({ alpha, runs: runsOf(spec, lt, material) }));
+  return (x) => each.reduce((t, { alpha, runs }) => t + alpha * runs.reduce((q, [a, b]) => q + (lt.toward === '+x' ? Math.max(0, Math.min(b, x) - a) : Math.max(0, b - Math.max(a, x))), 0), 0);
+}
+/** What of a beam leaves the device unabsorbed (mol/(m²·s), or mol/s through a cross-section), at its definition's flux. */
+export function transmitted(spec, lt) {
+  const { geometry } = spec, A = geometry && geometry.type !== 'planar' ? crossSection(geometry) : null;
+  return (A ? A.at(lt.toward === '+x' ? lt.from : lt.to) : 1) * lt.flux * Math.exp(-opticalDepth(spec, lt)(lt.toward === '+x' ? lt.to : lt.from));
 }
 
 /** The records of a normalised definition, in a fixed order. */

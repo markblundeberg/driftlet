@@ -115,7 +115,7 @@ function readouts(r, at) {
   arr(r.region, `${at}.region`);
   for (const k of /** @type {const} */ (['mu', 'c', 'V', 'Vstd', 'muStd', 'flux'])) arrs(r[k], `${at}.${k}`);
   for (const a of r.amounts) { keys(a, { label: 1, amount: 1, closed: 1 }, `${at}.amounts[]`); str(a.label, `${at}.amounts[].label`); num(a.amount, `${at}.amounts[].amount`); bool(a.closed, `${at}.amounts[].closed`); }
-  for (const [name, l] of Object.entries(r.light)) { keys(l, { rate: 1, total: 1, multiple: 1 }, `${at}.light.${name}`); arr(l.rate, `${at}.light.${name}.rate`); num(l.total, `${at}.light.${name}.total`); num(l.multiple, `${at}.light.${name}.multiple`); }
+  for (const [name, l] of Object.entries(r.light)) { keys(l, { rate: 1, total: 1, multiple: 1, absorbed: 0, transmitted: 0 }, `${at}.light.${name}`); if (l.absorbed) nums(l.absorbed, `${at}.light.${name}.absorbed`); if (l.transmitted !== undefined) num(l.transmitted, `${at}.light.${name}.transmitted`); arr(l.rate, `${at}.light.${name}.rate`); num(l.total, `${at}.light.${name}.total`); num(l.multiple, `${at}.light.${name}.multiple`); }
   num(r.time, `${at}.time`);
   for (const [name, t] of Object.entries(r.terminals)) {
     const tp = `${at}.terminals.${name}`;
@@ -1090,6 +1090,9 @@ export function variants({ driftlet, kit }) {
   const reference = { string: 'Cl-', object: { ion: kit.AgAgCl.ion, offset: kit.AgAgCl.offset } };
   variantsHeld('BathDef.reference', reference, (ref) => run(salt({ contacts: { left: bath({ 'K+': 100, 'Cl-': 100 }, { reference: ref, V: 0 }), right: bath({ 'K+': 10, 'Cl-': 10 }, { reference: ref, I: 0 }) } })));
 
+  /** @type {Probes<NonNullable<import('driftlet').LightDef['alpha']>>} */
+  const alpha = { number: 1e5, object: { Si: 1e5 } };
+  variantsHeld('LightDef.alpha', alpha, (a) => run(diode({ light: { sun: typeof a === 'number' ? { material: 'Si', flux: 1e-3, alpha: a } : { flux: 1e-3, alpha: a } } })), ['object']);
   /** @type {Probes<import('driftlet').LightDef['toward']>} */
   const toward = { '+x': '+x', '-x': '-x' };
   variantsHeld('LightDef.toward', toward, (to) => run(diode({ light: { sun: { material: 'Si', flux: 1e-3, alpha: 1e5, toward: to } } })));

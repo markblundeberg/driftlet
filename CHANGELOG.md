@@ -57,6 +57,18 @@ major version.
 - **Silicon's sunlight on another semiconductor warns** (`light.silicon`): `siliconSunlight({ material: 'GaAs' })` gave GaAs 40 mA/cm² of pairs, and
   the most it can have is 31.9.
 - **`describe()`'s dielectric relaxation time** is ε/σ. A p-type layer's was too short, 3 times in silicon and 21 in GaAs.
+- **One beam through several materials is one light source:** `light: { blue: { flux: 1e-3, alpha: { AlGaAs: 2e7, GaAs: 1e6 } } }`, each
+  material's α and no `material`. It is absorbed along its path, so what a window layer takes doesn't reach the layer behind it, and a
+  thickness slider on either moves both. Written as the documentation had it, one source for each material, each took the whole beam,
+  and a photon made up to two pairs with nothing said. That spelling means two beams, as it did, and now asks whether you meant one
+  (`definition.beam-twice`, in `describe()` and on the result). A beam's result also says where its photons went: `r.light.blue.absorbed`,
+  by region, and `transmitted`.
+- **Light works under Fermi–Dirac statistics,** and every other statistics model. A lit, heavily doped cell warned that its carriers were too
+  dense for Boltzmann statistics and said to use Fermi–Dirac, which any light in that material then refused.
+- **A contact's barrier written with the wrong sign, or from the wrong band's edge, says so** (`definition.barrier`): `zeroCharge: -0.85` put
+  10¹⁴ times what silicon's band holds at the plate, and two warnings blamed the statistics and the grid. The documentation now says what
+  a barrier is on p-type silicon: `zeroCharge: E_g − φ_B`. There the n-type φ_B makes a barrier 0.8 V high out of one of 0.3, unwarned still:
+  that is a device too.
 
 ## 2.7.0 (2026-12-13)
 

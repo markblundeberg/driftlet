@@ -28,7 +28,7 @@ On a page, show the result's warnings beside the answer. After checking `r.ok`, 
 ## a Schottky diode
 
 A barrier pinned at the metal (`phi: { type: 'pinned', zeroCharge }`, `zeroCharge` the barrier
-height for Si, whose $`\mu^\circ_{\mathrm{e}^-}`$ is 0), crossed at the emission velocity: a
+height on n-Si, whose $`\mu^\circ_{\mathrm{e}^-}`$ is 0, and $`E_g`$ less it on p-Si), crossed at the emission velocity: a
 `velocity` link, $`N_{\mathrm{in}} = v\,(c_{\mathrm{eq}} - c)`$ ([contacts](device.md#contacts)). With
 `'equilibrium'` links (an infinite velocity) it's the diffusion theory instead, 21 to 27 times the
 current here.

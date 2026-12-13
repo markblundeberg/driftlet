@@ -17,7 +17,8 @@ below adds to it.
 - **A light that answers in frequency, and in colour.** `light` is a drive of the call, but
   `impedance` excites terminals alone: light-modulated spectra (IMPS, IMVS) need a right-hand side
   from the light's entry in the drive sample, and a name for what they return. A beam's `alpha` is
-  still hardware, an edit.
+  still hardware, an edit, and a layer that absorbs and makes no pairs (a metal, a contact layer of one carrier)
+  can't take its share of one.
 - **`until` at a point inside the device** (a concentration, φ across a membrane), read as
   `record.probes` are: it stops at a terminal's V or current alone.
 - **`record: 'steps'`, and extensions** (`compile(def, { extensions })`): a trace at every
@@ -44,7 +45,7 @@ below adds to it.
   semiconducting host, its carrier with statistics of its own; a transition state that feels a share
   of the interaction g, where today only the vacancy does.
 - **src statistics.** Custom models (an extension, above); a warning where an ion is left out of
-  Debye–Hückel's κ, or where its single-ion split shows on ε > 0; flow, mixing, light and
+  Debye–Hückel's κ, or where its single-ion split shows on ε > 0; flow, mixing and
   Maxwell–Stefan under a model (its K in place of C in the friction, its thermodynamic factor in the
   drive). Gaussian and exponential densities of states, for organic semiconductors. Several models
   on one species (crowding plus activity). A graded c_ref under the lattice or Debye–Hückel.
@@ -60,8 +61,6 @@ below adds to it.
   viscous drag, Darcy flow; a moving boundary; a face passing every species; a pressure readout (p̃
   is an unknown already). The mass frame needs conserved combinations with weights that aren't
   integers.
-- **Light through several materials as one source,** today one entry per material, each given the
-  flux that reaches it.
 - **What a device says of itself.** `describe()` with the built-in and open-circuit potentials (they
   need a solve) and n_i; each terminal against SHE in a result; a trap level given against a band
   edge (SRH takes n₁); half-reactions as vacuum anchors.
