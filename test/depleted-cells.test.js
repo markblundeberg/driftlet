@@ -141,7 +141,8 @@ test('an analytic layer\'s plane past what a solution holds is named with Graham
   const dev = compile({ T, library: [aqueous(Object.keys(bulk), { epsr: 0 }), metal('Au')], regions: [{ name: 'Au', material: 'Au', length: 1e-6 }, { name: 'water', material: 'water', length: 1e-5, c0: bulk }],
     interfaces: { 'Au|water': { capacitance: { C, zeroCharge: 0 }, diffuse: { epsr: 78.4 } } }, contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath(bulk, { reference: 'phi', V: 0 }) } });
   const at = (V) => ok(dev.solve({ from: ok(dev.solve()), V: { left: V } })), plane = (r) => r.warnings.filter((w) => w.code === 'statistics.concentrated');
-  assert.deepEqual(plane(at(0.1)), []);
+  // (0.3 V: 9.8 mol/L, an ordinary layer)
+  for (const V of [0.1, 0.3]) assert.deepEqual(plane(at(V)), []);
   for (const V of [0.6, 1]) {
     const r = at(V), [w] = plane(r), q = r.electrodes['Au|water'].charge;
     // the contact theorem: Σc at the plane, less the bulk's, is q²/(2εRT)

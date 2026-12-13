@@ -1308,7 +1308,7 @@ code there, and below. A warning is never a refusal.
 | `grid.front` | a transient: a surface's first cell keeps over half the flux that crosses it | |
 | `statistics.debye-huckel` | \|ln γ\| or κa past 1 | |
 | `statistics.degenerate` | an ideal band carrier past a quarter of its c_ref | |
-| `statistics.concentrated` | an ideal solution's solutes past 10 mol/L at a node, or at an analytic layer's plane | |
+| `statistics.concentrated` | an ideal solution's solutes past 10 mol/L at a node, or past 20 at an analytic layer's plane | |
 | `mixture.compression` | a Maxwell–Stefan region's ε past 1e-6 (a liquid), 1e-2 (a gas) | |
 | `cold.sealed` | a cold start set a charge that a held current conserves to 0 | |
 | `solve.unbounded` | a converged state with no error bound | where what's left is small |
