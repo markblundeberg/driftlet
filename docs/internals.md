@@ -855,8 +855,7 @@ most steps.
 - **The trial is judged before the state it reaches.** That state may be one the device can't go to (a
   lattice full), which a cutoff is there to avoid.
 - **A sliver is avoided, not mended:** where the last three readings put the crossing under 2.2
-  steps off, two even steps reach it, as for a record's time. The proposal goes on in
-  `history.next`, within BDF2's ratio of the last step.
+  steps off, two even steps reach it, as for a record's time.
 - **A budget waits for a search under way.** Cut there, each frame of one attempt would begin it
   again.
 - **The stall rule counts progress toward the moment,** by the readings' mean rate, where that is nearer than

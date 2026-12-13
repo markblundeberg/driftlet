@@ -64,6 +64,18 @@ test('an RC: the plate reaches a level at RC·ln(V/(V − level)), and its curre
     near(I.terminals.right.current, 5e-4, 0.011 * RTOL * 5e-4, 'the current at the moment');
     near(I.time, tau * Math.log(100), 3e-3 * tau, 'the time to a hundredth');
   }
+  // (and in a call of ages, whose clock at its end ticks in taus)
+  const long = ran(plate.advance({ from: bare, by: 1e15 * tau, ...behindR(0.5), until: { V: { right: 0.25 } } }));
+  atLevel(long, 0.25);
+  near(long.time, tau * Math.log(2), 5e-4 * tau, 'the time to half, in a long call');
+});
+
+test('the step that ends on a moment is no sliver: two even ones reach it', () => {
+  // (a sliver's reading is far coarser, and the step after it can't follow on BDF2's formula)
+  for (const promise of [true, false]) for (let k = 0; k < 30; k++) {
+    const r = ran(plate.advance({ from: bare, by: 100 * tau, ...behindR(0.5), until: { V: { right: 0.05 + (0.4 * k) / 30 } }, promise }));
+    assert.ok(r.state.lastStep > 0.8 * r.state.history.milne.step, `to ${0.05 + (0.4 * k) / 30} V, its last steps ${r.state.history.milne.step} and ${r.state.lastStep} s`);
+  }
 });
 
 test('a thin host at a constant current reaches a cutoff after ΔQ/I', () => {
@@ -111,6 +123,8 @@ test('a cutoff a millisecond before the surface fills stops there, where the run
       assert.ok(!r.warnings.some((w) => /runaway|state-error/.test(w.code)), r.warnings.map((w) => w.message).join());
       return r;
     });
+    // (between the two, a retake can fail where the trial it began from passed, and the steps go on from a shorter one)
+    for (const level of [3.72, 3.71, 3.7, 3.69]) atLevel(ran(dev.advance({ ...drive, until: { V: { right: level } }, promise }), `to ${level} V, promise ${promise}`), level);
     // (the sites left at the two, 1 in 17,000 and 1 in 830,000, put the fill on the line through them)
     const full = b.time + ((b.time - a.time) * free(3.65)) / (free(3.75) - free(3.65));
     assert.ok(full - a.time > 5e-4 && full - a.time < 2e-3 && full - b.time < 5e-5, `${full - a.time} s and ${full - b.time} s before it is full`);
@@ -124,7 +138,7 @@ test('a level passed and come back from inside one step is met on the way up, at
   const K = up - 2 * a * tau, V = (u) => a * (2 * tau - u) + K * Math.exp(-u / tau), top = tau * Math.log(-K / (a * tau)), peak = V(top);
   const run = (level, extra) => ran(plate.advance({ from: bare, by: 1.9 * tau, V: { right: wave }, R: { right: R }, until: { V: { right: level } }, ...extra }));
   for (const promise of [true, false]) {
-    for (const under of [2e-3, 2e-4]) {
+    for (const under of [2e-3, 2e-4, 1e-4, 8e-5, 6e-5, 4e-5]) { // (the last, under two of rtol's scales)
       let lo = 0, hi = top;
       for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; if (V(m) < peak - under) lo = m; else hi = m; }
       const r = run(peak - under, { promise });
@@ -135,6 +149,12 @@ test('a level passed and come back from inside one step is met on the way up, at
     }
     assert.equal(run(peak + 2e-4, { promise }).stopped, null, 'over the peak');
   }
+  // (in steps so long that every one of them ends under the level: between the highest end and the top of the parabola
+  // through it and its neighbours)
+  const long = { by: 1.9 * tau, V: { right: wave }, R: { right: R }, step: tau / 5 }, y = ran(plate.advance({ from: bare, ...long, record: { every: tau / 5 } })).trace.terminals.right.V;
+  const k = y.indexOf(Math.max(...y)), [p, q, r3] = [y[k - 1], y[k], y[k + 1]], over = (r3 - p) * (r3 - p) / (8 * (2 * q - p - r3));
+  assert.ok(over > 10 * RTOL * VT, `a top ${over} V over every step's end`);
+  atLevel(ran(plate.advance({ from: bare, ...long, until: { V: { right: q + over / 2 } } })), q + over / 2);
   // (and a drive that only touches its level: the corner itself)
   const touch = ran(plate.advance({ from: bare, by: 1.9 * tau, V: { right: wave }, until: { V: { right: 0.5 } } }));
   assert.equal(touch.time, tau);
@@ -190,8 +210,10 @@ test('several conditions: the first to happen; one at the very end of by; none',
   const first = ran(plate.advance({ from: bare, by: 100 * tau, ...behindR(0.5), until: { V: { right: 0.3 }, current: { right: 0.03 } } }));
   assert.equal(first.stopped.current, 'right'); // (0.03 A/m² at V = 0.2)
   near(first.terminals.right.V, 0.2, 2 * RTOL * VT, 'V at that current');
-  const two = ran(plate.advance({ from: bare, by: 100 * tau, ...behindR(0.5), until: { V: { right: 0.2 }, current: { right: 0.0299 } } }));
-  assert.equal(two.stopped.V, 'right', 'V first by a hair, both in one step');
+  // (both in one long step, a few mV apart, listed either way round: the first in time)
+  for (const right of [0.0298, 0.0295, 0.0292, 0.0288]) for (const until of [{ V: { right: 0.2 }, current: { right } }, { current: { right }, V: { right: 0.2 } }]) {
+    assert.equal(ran(plate.advance({ from: bare, by: 100 * tau, ...behindR(0.5), step: tau / 5, until })).stopped.V, 'right', `and ${right} A/m²`);
+  }
   const end = ran(plate.advance({ from: bare, to: tau, V: { right: triangle({ from: 0, to: 0.5, period: 2 * tau }) }, until: { V: { right: 0.5 } } }));
   assert.deepEqual([end.stopped?.time, end.done], [tau, true]);
   const none = ran(plate.advance({ from: bare, by: tau, ...behindR(0.5), until: { V: { right: 0.45 } } }));
@@ -204,6 +226,26 @@ test('a condition that isn\'t met changes nothing: the state, to the bit, is the
     const a = run({ promise }), b = run({ promise, until: { V: { right: 0.45 }, current: { right: { below: 0 } } } });
     assert.deepEqual(b.state, a.state);
   }
+});
+
+test('bench\'s devices at a held current, stopped halfway along their V: at the time their own finely recorded run passes it, and on to its end', async () => {
+  const { families, hash, rng } = await import('../bench/families.js');
+  let judged = 0;
+  for (const [family, k] of [['semi', 0], ['semi', 5], ['mos', 1], ['mos', 2], ['cell', 1], ['echem', 7], ['react', 2]]) {
+    const { def, plan } = families[family](rng(hash(family) + k)), dev = compile(def), side = plan.side ?? 'right', from = ran(dev.solve()), scale = (RTOL * GAS_CONSTANT * def.T) / F;
+    const held = ran(dev.solve({ from, V: { [side]: from.terminals[side].V + 0.1 } })), drive = { from: held, I: { [side]: 0 }, by: plan.t };
+    const whole = ran(dev.advance({ ...drive, record: { times: Array.from({ length: 160 }, (_, j) => plan.t * 10 ** ((j - 159) / 20)) } })), { t, terminals } = whole.trace, V = terminals[side].V;
+    const level = (V[0] + V.at(-1)) / 2, j = V.findIndex((v) => (v - level) * (V[0] - level) <= 0);
+    if (!(Math.abs(V[0] - level) > 50 * scale && j > 2 && j < V.length - 2)) continue;
+    judged++;
+    const r = ran(dev.advance({ ...drive, until: { V: { [side]: level } } }), `${family} ${k}`), on = ran(dev.advance({ ...drive, by: undefined, to: plan.t, from: r }), `${family} ${k}, on`);
+    near(r.terminals[side].V, level, 0.011 * scale, `${family} ${k}: V`);
+    // (the trace in ln t between its rows, by the cubic through four of them)
+    const at = (x) => { let sum = 0; for (let a = j - 2; a < j + 2; a++) { let w = V[a]; for (let b = j - 2; b < j + 2; b++) if (b !== a) w *= Math.log(x / t[b]) / Math.log(t[a] / t[b]); sum += w; } return sum; };
+    near(at(r.time), level, 3 * scale + 1e-3 * Math.abs(V[j] - V[j - 1]), `${family} ${k}: its trace at the moment`);
+    near(on.terminals[side].V, whole.terminals[side].V, 3 * scale, `${family} ${k}: gone on to the end`);
+  }
+  assert.ok(judged >= 5, `${judged} judged`);
 });
 
 test('stopped and gone on from is the run that never stopped, within rtol: a host across its cutoff, the salt, the plate', () => {
@@ -274,5 +316,7 @@ test('what can\'t be a condition is refused, saying what is', () => {
   const on = ran(plate.advance({ from: bare, by: tau, I: { right: 0.01 } }));
   refused({ current: { right: 1 } }, /holds right's current/, { from: on, V: {}, R: {} });
   assert.ok(ran(plate.advance({ from: on, by: 100 * tau, until: { V: { right: 1 } } })).stopped);
+  const sealed = host();
+  assert.throws(() => sealed.dev.advance({ from: sealed.rest, by: 1, until: { current: { left: 1 } } }), /until\.current\.left: nothing passes it: .*, so its current is 0 throughout/);
   assert.ok(ran(plate.advance({ from: bare, by: 3 * tau, V: { right: square({ low: 0, high: 1, period: tau }) }, until: { V: { right: 0.5 } } })).stopped, 'a waveform does get there');
 });

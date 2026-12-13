@@ -7,8 +7,8 @@
 // { level, when }, when 'reaches' (the reading arrives at the level from the side it is on), 'below' or 'above' (the
 // reading is there); scales[k] is what its reading is promised to, in its own unit.
 //   begin(now, before)  the readings where steps begin (the call's start, or just after a jump, before the readings
-//                       just before it) → the index of a condition met there, or −1. A reading that
-//                       isn't a number is not known there (a current at a jump): its condition begins at the next step's end
+//                       just before it) → the index of a condition met there, or −1. A reading that isn't a number is
+//                       not known there (a current at a jump): its condition begins at the next step's end
 //   ahead(step)         how far on, within 2.2 steps, the past readings say a condition will be met, or Infinity
 //   judge(h, values, grain)  a step of h from the last commit that passed its own checks, the readings at its end →
 //                       null: nothing met in it, commit it; { stop: k, rate }: condition k is met at its end, commit it
@@ -127,7 +127,7 @@ export function watcher(conditions, scales) {
     if (back && meets(trial) < 0) return null;
     if (hi) {
       // (at the level: on it as near as asked, from either side; or what is left between the sides is the clock's)
-      const near = rounds > 6 ? 1 : CLOSE;
+      const near = rounds > 12 ? 1 : CLOSE;
       let best = Infinity, which = -1;
       for (let k = 0; k < n; k++) {
         if (!(left(k, hi.v) <= 0)) continue;

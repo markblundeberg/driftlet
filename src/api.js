@@ -408,7 +408,7 @@ function controlsOf(verb, opts, terminals, { waves = false, dead = [], lone = nu
 // advance's until → the conditions as advance.js takes them, [{ of: 'V' | 'current', terminal (its index), level,
 // when: 'reaches' | 'below' | 'above' }]. held(name): 'V' or 'I' where the call holds that drive at a number
 const UNTIL = 'until is { V: { terminal: volts } } or { current: { terminal: A/m² } }: a terminal\'s reading and the level to stop at, e.g. until: { V: { right: 3 } }, or { below: 3 } or { above: 3 } in the number\'s place, met at once where it is already past';
-function untilOf(until, terminals, held) {
+function untilOf(until, terminals, held, dead) {
   need(isObj(until), `advance: ${UNTIL}${typeof until === 'function' ? ' (data, not a function: it goes to a Worker)' : ''}`);
   const out = [];
   for (const [of, part] of Object.entries(until)) {
@@ -422,6 +422,7 @@ function untilOf(until, terminals, held) {
       const value = isObj(level) ? level[keys[0]] : level;
       need(typeof value === 'number' && Number.isFinite(value), `${path}${keys[0] ? `.${keys[0]}` : ''} must be a finite number, got ${JSON.stringify(value) ?? String(value)}`);
       need(held(name) !== (of === 'V' ? 'V' : 'I'), `${path}: this call holds ${name}'s ${of === 'V' ? 'voltage' : 'current'} at one value, so it never gets anywhere: stop at its ${of === 'V' ? 'current, until: { current: … }' : 'voltage, until: { V: … }'}`);
+      need(of === 'V' || !dead.includes(name), `${path}: ${DEAD}, so its current is 0 throughout`);
       out.push({ of, terminal, level: value, when: keys[0] ?? 'reaches' });
     }
   }
@@ -939,7 +940,7 @@ export class CompiledDevice {
       const own = named(from?.controls) ?? [this.#model.terminals.find((t) => t.name === name).drive], now = named(ctl) ?? own;
       return now[0] === 'V' && own[0] === 'R' && ctl.R?.[name] === undefined ? 'R' : isWave(now[1]) ? 'wave' : now[0];
     };
-    const until = opts.until === undefined ? undefined : untilOf(opts.until, this.terminals, heldAt);
+    const until = opts.until === undefined ? undefined : untilOf(opts.until, this.terminals, heldAt, this.#dead);
     const options = { ...numericsOf('advance', opts.numerics), t1, ...budget, ...(until && { until }) };
     for (const k of ['rtol', 'maxStep', 'method', 'step']) if (opts[k] !== undefined) options[k] = opts[k];
     // (promise: false, a demo's: per-step control at rtol, as 1.x's pages ran, the currents from the steps'

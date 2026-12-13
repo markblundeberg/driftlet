@@ -3383,8 +3383,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
         // (a budget stop or a completed per-step frame carries the proposal separately from the
         // accepted step. A completed frame ending on a breakpoint leaves a fresh start.)
-        // (a moment met ends on a step cut to it: the proposal goes on, within BDF2's ratio of that step)
-        ...(!fixed && (budgetStop || ((!promised || met) && accepted && !atBreakpoint)) && { next: met ? Math.min(step, 2 * dtLast) : step }),
+        ...(!fixed && (budgetStop || (!promised && accepted && !atBreakpoint)) && { next: step }),
         ...(budgetStop && !fixed && typeof drive === 'function' && opts.linearDrive !== true && { cap: maxStep }),
         wobble: { turns: [...turns], sign: turnSign, since: sinceTurn, flip: lastFlip, period, ...(checked && { checked }) },
         ...(preferAnchor && { gaussFirst: true }),

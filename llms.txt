@@ -370,29 +370,27 @@ node by node: a state it didn't simulate reaching (a packet already injected, a 
 - **The accuracy promise.** By default `rtol` (1e-3) is promised at the time a call returns: each
   terminal current within rtol of itself, each stored amount too, carried through a chain of calls.
   `promise: false` is per-step control at `rtol`, no error estimate, fewer steps: for a page's
-  animation (a record time inside a step is then read from the step's interpolant).
+  animation (record times inside a step are interpolated).
 - **A drive or an edit mid-run** goes in the next `advance({ from, … })`: `live().set()` solves for the steady state, which
-  skips the transient (docs/templates.md's battery electrolyte changes both while it runs).
+  skips the transient (docs/templates.md's battery electrolyte).
 - **A frame at a time.** `budgetMs` stops a call between steps when the wall time is spent:
   `ok: true`, `done: false`, the state and trace so far, warning `advance.budget`. Continue with
   the same call, its drive named again (`advance({ from: r, to, V: { left: wave }, budgetMs })`; a
   waveform left out is held where the frame stopped), and the same `record.times` every frame. A
-  budget bounds a frame's work, not its pace: to play at a watchable speed, set each frame's `to`
-  from the wall clock (`to: t0 + speed · elapsed`), or a fast machine runs the whole sweep in a
-  second. A cold `solve()` can't be cut by a budget: start the animation from a solved state.
+  budget bounds a frame's work, not its pace: to play it at a speed, set each frame's `to`
+  from the wall clock (`to: t0 + speed · elapsed`), or a fast machine runs it all in a second. A cold `solve()` can't be cut by a budget: start the animation from a solved state.
   Under the promise, each record time is a step that lands on it, so a fine record grid sets the
   work: record coarsely, or animate with `promise: false`.
 - **The clock is the state's.** A waveform's `t` are absolute, so a second `advance` handed the
   same `pulse` finds it in the past (warning `advance.past-waveform`): `shift(wave, r)` starts it at
   a result's time; `retime(r, 0)` moves a state's clock near zero.
-- **Stop when it happens.** `until: { V: { right: { below: 3 } } }` (`above`; a bare number, reached from
-  either side) or `until: { current: { right: 0.1 } }` ends the call on that moment, or at `by`.
-  `r.stopped` is `{ V: 'right', at: 3, time }`, or `null`; go on from `r`.
-- **Storage.** A device that only stores what comes in (a host filling at a current, a gate
-  charging) has no steady state at that current: `solve()` refuses; `advance()` it. At
-  `I: 0`, `solve({ from })` keeps the charge the state holds (a battery's). Held at a voltage, a closed
-  battery's steady state is the dead one, I = 0, its ions at rest there: to draw its discharge or
-  its I–V curve, `advance()` from the rest.
+- **Stop when it happens.** `until: { V: { right: { below: 3 } } }` (`above`; or a number, from either side)
+  or `until: { current: { right: 0.1 } }` ends the call on that moment, or at `by`. `r.stopped` is
+  `{ V: 'right', at: 3, time }` or `null`; go on from `r`.
+- **Storage.** A device that only stores what comes in (a host filling, a gate charging) has
+  no steady state at a current: `solve()` refuses; `advance()` it. At `I: 0`, `solve({ from })` keeps
+  the charge the state holds (a battery's). Held at a voltage, a closed battery's steady state is the
+  dead one, I = 0: draw its discharge or I–V curve by `advance()` from rest.
 - **Other verbs**, each from a steady state you pass. `dev.impedance({ from, terminal, f })` is the
   small-signal Z(f), in Ω·m²: `{ f, Z: { re, im }, Y, currents }`, arrays over the frequencies
   (`Z.re[k]`). `dev.stability({ from })` asks whether it would stay: `verdict` `'stable'`,
