@@ -85,11 +85,6 @@ first.
   cells of a 100 µm cell it read 33% high at 2 V, on twenty 15%. `grid.depleted` reads the ideal ions' own sum, and here
   the solvent's friction stands in D's place: the ions' friction with one another cancels in the sum, so the same
   accounting should hold with c_S/(c_T·Đ_iS). `check(r)`'s finer solve shows it.
-- **A slow part an older check finds first is refused, not solved.** A film behind a barrier that only slow
-  reactions feed is found and solved for where every other identity passes (slow-cut.js). Where one of them sees
-  the imbalance first (Kirchhoff, a stretch's flux, slow processes), `solve` refuses as it always has, about one in
-  twelve of random stacks of films. The same repair, tried there once everything else had refused, took 33 refusals of
-  200 stacks down to 22, every answer right, but it turns refusals the suite holds into answers.
 - **An electrode cell at open circuit, cold.** Three of the ten that bench's stress run opens refuse
   `I: 0` from nothing (echem 14, 23 and 39 in bench/stress.json), their right terminal the open one.
   The same cells solve with the left one open, so it's the start's fault, not the device's. A cell

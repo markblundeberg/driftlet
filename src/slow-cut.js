@@ -11,13 +11,15 @@
 // rate is summed, so neither its size nor its width covers the gap. It is a statement about the rates alone: passing it
 // says neither that the state is the only one nor that a transient gets there.
 //
-// slowCut(L, u, ws, { relative, level, velocity, more, spare }) → { status, … }, at the evaluated state ws. A rate's
+// slowCut(L, u, ws, { relative, level, velocity, more, sharp, spare }) → { status, … }, at the evaluated state ws. A rate's
 // width is relative·|R|, + level·(its conductance to the levels and φ̂ it reads), + what each velocity it reads is known
 // to (velocity: slot → its resolution), + more()'s entry; a multiplier's is infinite, as it takes whatever its rows
 // leave it. more() → an array over incidence(L).channels, called only where the widths without it don't already do:
 // they are the narrower, so what they pass stands. spare: the rows whose balance the others' imply (a conservation
 // law's, its combination over the boxes alone), which are left out. status:
-//   'covered'    such a δR was found, so no weighting whatever fails;
+//   'covered'    such a δR was found, so no weighting whatever fails. blurred, beside it: a witness against far narrower
+//                widths, sharp's ({ relative, level, velocity }), its levels off RT or more from where its balance
+//                closes, off past sharp.off: too little for the caller's widths, and too much for a promise;
 //   'fail'       the witness: rows and weights (coprime integers, the first positive), cut [[j, a_j]], gap = Σ a_j R_j
 //                and allowed = Σ |a_j| d_j;
 //   'undecided'  neither (why): the correction tried doesn't fit, which proves nothing, the elimination filled in past
@@ -109,8 +111,9 @@ export function slowCut(L, u, ws, { relative, level, velocity, more, sharp, spar
   return far.status === 'fail' ? { ...found, blurred: far } : found;
 }
 
-// How far a witness's levels are from where its balance closes, to first order: its gap over what moving them all as one
-// (each by its weight: what its fast reactions leave free) does to it. Infinity where nothing in the cut reads them.
+// How far a witness's levels are from where its balance closes, at least: its gap over what moving them all as one (each by
+// its weight: what its fast reactions leave free) does to it, to first order. (At least: a part that reaches through a
+// barrier moves less than as one, and a film's own distance can be tens of times this.) Infinity where nothing in the cut reads them.
 function offBy({ terms, slope, weight, on, scale }, slopes, { rows, weights, cut, gap }) {
   const of = new Map(rows.map((r, k) => [r, weights[k]]));
   let pull = 0;

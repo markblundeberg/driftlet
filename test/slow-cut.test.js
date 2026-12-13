@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/compile.js';
-import { solve } from '../src/steady.js';
+import { newton, solve } from '../src/steady.js';
 import { solution } from '../src/readout.js';
 import { slowCut } from '../src/slow-cut.js';
 import { plainly } from '../src/refusals.js';
@@ -12,6 +12,7 @@ import { named } from '../src/names.js';
 import { compile as compilePublic } from '../src/index.js';
 import { rng } from '../bench/families.js';
 import { draw, truthGap, RT, Vt } from './film-stacks.js';
+import { endless } from './endless-fixtures.js';
 import { problems } from './page-words.js';
 
 // The verdict itself, on small random balances: 3 boxes, 4 to 9 channels of one to three ends in integers, rates and
@@ -75,6 +76,49 @@ test('films that stayed at the cold start come to the levels of their network', 
     parts = Math.max(parts, r.diagnostics.slowParts);
   }
   assert.ok(parts >= 2, 'and one of them hides two');
+});
+
+// Stacks where an older check sees the imbalance first (a stretch's flux, the slow processes) and every start is refused:
+// solve's last resort goes on from the state refused. 1231, 1245 and 402 and the rest, each right by its network.
+test('films an older check refuses: solved for from the state it refused, at the levels of their network', () => {
+  for (const seed of [15, 18, 20, 63, 74, 402, 800, 852, 1231, 1245]) {
+    const { def, info } = draw(seed), m = compile(def), r = solve(m, null, {});
+    assert.ok(r.ok, `${seed}: ${r.reason}`);
+    assert.equal(r.diagnostics.mended, true, `${seed}`);
+    assert.ok(r.diagnostics.slowParts >= 1, `${seed}`);
+    const gap = truthGap(m, r.state, def, info);
+    assert.ok(gap.worst < 1e-7, `${seed}: ${gap.worst} RT off at ${gap.where}`);
+  }
+});
+
+// The other side: where there is no steady state, none is found, whichever part is solved for. (How each has none is
+// the fixture's: a source nothing takes up, or a current past what diffusion carries.)
+test('a device with no steady state stays refused', () => {
+  for (const [kind, seeds] of Object.entries({ limit: [0, 1], made: [0, 1, 2, 3, 4, 5, 6, 7], half: [0, 1, 2, 3, 4, 5], holes: [0, 1, 2], starved: [0, 1, 2, 3, 4, 5, 6, 7] })) {
+    for (const seed of seeds) {
+      const { def, call } = endless[kind](rng(seed * 7919 + 13)), r = compilePublic(def).solve(call);
+      assert.equal(r.ok, false, `${kind} ${seed}: answered`);
+      assert.match(r.code, /^(solve\.(not-found|unverified|slow)|limit\.depleted)$/, `${kind} ${seed}: ${r.reason}`);
+    }
+  }
+});
+
+// A bound is read off the last correction, which is as blind to a slow part's level as the rows. Stack 406 came back 2.8e-7
+// RT off under a bound of 2e-8, every check passing at its width, and 2452 2.7e-8 off: the refinement solves for the part.
+test('a bound holds where a slow part is nearly right', () => {
+  for (const seed of [406, 2452]) {
+    const { def, info } = draw(seed), m = compile(def), r = solve(m, null, {});
+    assert.ok(r.ok, r.reason);
+    const gap = truthGap(m, r.state, def, info);
+    assert.ok(r.state.errorBound, `${seed}: ${r.diagnostics.unbounded}`);
+    assert.ok(gap.worst <= r.state.errorBound / 10, `${seed}: ${gap.worst} RT off at ${gap.where}, bound ${r.state.errorBound}`);
+  }
+  // (and one run alone, which refines nothing, says how far off it is, and promises nothing: the network's 2.77e-7)
+  const { def, info } = draw(406), m = compile(def), whole = solve(m, null, {}), off = { ...whole.state, u: Float64Array.from(whole.state.u) };
+  for (let k = 0; k < m.layout.n; k++) if (['B', 'C'].includes(m.spec.species[m.layout.species[k]]?.name) && m.spec.grid.nodeRegion[m.layout.node[k]] === 0) off.u[k] += 2.77e-7;
+  const r = newton(m, off, {});
+  assert.ok(r.ok && !r.state.errorBound, r.reason ?? 'bounded');
+  assert.ok(Math.abs(r.diagnostics.slowOff / truthGap(m, r.state, def, info).worst - 1) < 0.1, `${r.diagnostics.slowOff} said`);
 });
 
 test('random stacks: the network\'s levels, or refused', () => {

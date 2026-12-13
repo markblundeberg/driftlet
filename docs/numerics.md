@@ -501,6 +501,7 @@ In $`a`$ every fast process inside the part has cancelled, in integers, before a
 cover the gap. Where some $`w`$ fails, its weighted balance becomes a row of its own, as an island's does, Newton goes
 on from there, and everything is judged again: the film comes to the levels its slow feeds set. Where that fails
 too, the solve refuses (`solve.slow`), naming the part, what feeds it, and how long it would take to settle.
+A state one of the three refused goes the same way, once nothing else has worked.
 
 **What an ok result promises** is `state.errorBound`, 2·`stepTol`: every potential within it of the
 root, where the last correction was solved on rows that see every island's level and the finish was
@@ -508,7 +509,8 @@ quadratic (the last full step contracted by 1e-2 or less, or the correction is u
 `stepTol`). It's an a posteriori estimate of a contracting iteration, not a proof. Otherwise
 `solve()` refines once more from the certified state, and where that doesn't bound it either, the
 result says why (`solve.unbounded`); a run whose corrections met the rows' rounding floor bounds
-nothing, however its last correction came out. Newton also ends a run that has stopped making
+nothing, however its last correction came out; nor does one that leaves a slow part's balance open by more than the
+promise takes, until the refinement has solved for that part. Newton also ends a run that has stopped making
 progress: 56 iterations in a row with a row failing, each step cut to 1/16 or less, over which the
 worst residual didn't halve (of 27,564 Newton runs in test and stress, the longest such stretch in
 one that went on to converge was 28: src/steady.js).

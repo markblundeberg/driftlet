@@ -42,7 +42,9 @@
 // reach, inside a stretch or across several, is a set of boxes whose summed balance doesn't close.
 // Newton then goes on with that sum as a row (an island's: diagnostics.slowParts, how many), every
 // check again after it, and refuses where that fails. Where neither such a set nor a proof of none is
-// found, the state is unbounded, saying so. If Kirchhoff fails, try the polish once
+// found, the state is unbounded, saying so; and so it is where a part's balance closes for the checks
+// but not for the promise, which the last correction can't see (diagnostics.slowOff, RT): the refinement
+// then solves for that part. If Kirchhoff fails, try the polish once
 // more on the same factor and right-hand side with no linear row allowances and a two-word direction.
 // Keep that step only if it's below stepTol and passes the original identity tests and every row.
 // Otherwise the first identity that failed is the reason
@@ -103,6 +105,9 @@
 // the model has light, a homotopy in the light (lightHomotopy): every light's rate (and every bulk
 // reaction's that a fixed participant alone feeds, a photon reservoir's) scaled from 1e-30 up to its own, solveSteady (the charge homotopy its fallback) at the dimmest, then Newton warm from
 // each stage (diagnostics.light: its stages and the last scale reached).
+// Refused after all that, where a run at these controls passed every row and an identity then refused its state, the
+// last resort (lastParts): Newton on from that state, each part of the device that doesn't balance on a row of its own
+// (diagnostics.mended).
 // After this policy certifies the requested drive, a result whose finish doesn't bound its state
 // is refined (bounded()): Newton again from the certified state, on island rows wherever it has
 // islands, to a correction RESOLVED·stepTol, the damped step and every check applying again. Its
@@ -1404,7 +1409,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       // (ws is the evaluation at (u, uLo, V̂): its warnings and readouts read it again)
       rememberEvaluation(model, u, uLo, Vhat, ws);
       const result = { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: finishSize, finish, ...(border?.cuts.length && { cuts: border.cuts }), ...(atFloor && { floor: atFloor }),
-        ...(unbounded && { unbounded: unbounded.why, within: unbounded.within }), ...(k && { unchecked: k }), ...(slow.parts.length && { slowParts: slow.parts.length }) } };
+        ...(unbounded && { unbounded: unbounded.why, within: unbounded.within }), ...(k && { unchecked: k }), ...(slow.parts.length && { slowParts: slow.parts.length }), ...(blurred && { slowOff: blurred.off }) } };
       if (slow.parts.length) partsOf.set(state.u, slow.parts);
       opts[ACCEPTED]?.({ model, state, ws, laws, op, plan, border, drive, opts, cold });
       return result;
@@ -1571,7 +1576,6 @@ function lastParts(model, unsettled, controls, options) {
   const at = unsettled.filter((x) => x.controls === controls), capped = { ...options, maxIterations: Math.min(LAST_ITERATIONS, options.maxIterations ?? Infinity) };
   for (const { state } of at.length > 1 ? [at.at(-1), at[0]] : at) {
     const r = runNewton(model, state, controls, capped, { mend: true });
-    globalThis.LAST?.(r);
     if (r.ok) return { ...r, diagnostics: { ...r.diagnostics, mended: true } };
   }
   return null;

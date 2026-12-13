@@ -925,7 +925,9 @@ each stretch's balance, slow processes, one flux along each stretch, no slow par
    probe failed;
 5. homotopies in the light, then in the faces' zero-charge offsets, then a march in V to a held
    current or a load line;
-6. once certified, a refinement where the finish doesn't bound the state (`bounded`).
+6. the last resort (`lastParts`): where a run at these controls passed every row and an identity refused
+   its state, Newton on from that state with each slow part (below) on a row of its own;
+7. once certified, a refinement where the finish doesn't bound the state (`bounded`).
 
 **The cold start.**
 - A terminal whose V is an unknown starts where its levels put it (`floatingVoltages`): the open
@@ -972,6 +974,17 @@ of a warm solve; where a way is too narrow, it eliminates the channels widest fi
 a row that then fails is the part, with its weights. Its weighted balance goes in as an island's row and Newton
 goes on, one part after another (two barriers hide two); where that run fails, `solve.slow`. A conservation law's row is left out of the question, its balance being the
 others' to imply. A state the check can't decide carries no `errorBound`.
+- **Where an older check sees the imbalance first** (Kirchhoff, a stretch, slow processes), the same repair is
+  the last resort, from the state refused, 100 iterations at most. It turns four in five of those refusals of
+  random stacks into answers. It finds no state where there is none: 300 devices drawn without one (past a
+  limiting current; made or lit in a sealed film; ions or holes with no way out), each with slow films in it, are
+  refused as before. **Rejected: the whole policy again with it on:** two refusals in 200 more, at the price
+  of a second policy on every one.
+- **The promise is judged more sharply than the state.** The last correction is as blind to a part's level as the
+  rows, so a bound read off it can be false. The same question is asked at widths far under a thousandth of the promise,
+  and a part that fails there takes the bound away until the refinement has solved for it. **Rejected: at a tenth of
+  the promise:** each flux's width counts both its ends, and a film beside a richer one was 27 times further off
+  than its widths said.
 - **Rejected: the elimination on every solve.** With complexes in every box it was a seventh of a warm solve.
 - **Rejected: skipping it where the state has an `errorBound`.** A film's level was 15.6 RT off under one of
   2e-8, on island rows: the islands a strength finds needn't be the part.
