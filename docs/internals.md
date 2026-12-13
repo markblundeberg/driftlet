@@ -815,96 +815,71 @@ advance-rest.test.js, speed.test.js.
 
 ### Steady solve
 
-`solve` tries the supplied state, then a cold start, then a voltage ramp from equilibrium.
-A terminal whose V is an unknown (held at a current, or behind a resistance where another terminal
-holds a voltage) starts where the cold start can read it from the levels it reaches without that
-terminal (start.js floatingVoltages: a first pass with the terminal's own holds left out, its
-withheld stretches placed by the reactions that chain to them, at zero affinity, and by sealed
-inventories, a second chain after those; behind R a reaction's open circuit is read before an
-inventory's, which only a held current conserves; where no stretch of its own is reached, the
-voltages at which the channels into its held box are at zero affinity, transport into the box
-before reactions inside it, which read levels taken from c0). Behind R that is the large-R end, the
-open circuit (a Li stack's far face had started n·130 RT from its couple at its source's voltage,
-and bistable's mercury refused cold at every source); where Newton fails from it, the start without
-it, the held terminal's V or the source's, is tried once. Not where no steady current can pass the
-terminal (facts.js `forcedCurrent`: taken as held, its charge enters a conserved amount no other
-held current does): its V is then its source's, and the steady start begins there; a refusal says
-so, naming the amount (advance's start at t = 0 still floats it, its plate uncharged).
-At a floating, single-ion contact a failed cold solve can retry from the voltage that matches its ion's
-held electrochemical potential at another reservoir. Distinct reference ions give different terminal
-voltages even in equilibrium. Newton still solves the requested current and every conserved amount.
-A cold start whose Newton fails is retried once from the definition's seeds where it set levels at a
-reaction's zero affinity, and once from concentrations mixed linearly between the holds where a
-stretch is held at two places at different concentrations with no reaction on it and no fixed charge in its
-boxes, unless they are a strictly neutral region's (a junction's ions between two baths, a salt bridge's
-charged frit: tier 1's linear levels mix their concentrations geometrically, and a 1 nM trace's level
-there asked Newton for a 9e5 RT correction; start.js tier 2c). Where such a stretch's holds span three
-decades or more, the mixed start goes first and the plain one after it (the frit stalled from the plain
-start at 11 of junction.html's 15 cells, a third of each cell's time); where that fails too, the refusal names the species, their span in decades and the staged route
-(edit + carry from a larger trace). Where the start set a charged level at a reaction's zero
-affinity in a box whose φ̂ tier 2 chose without it, it is retried with φ̂ by that box's bulk
-neutrality (start.js tier 3a: a fuzzer's cell put A⁺ at 2e11 mol/m³ against F⁻'s 469 in strictly
-neutral water), and where that converges and an identity refuses, once more from the voltages Newton
-found at the terminals whose V is an unknown, so a slow couple chained from a floating electrode
-starts at rest (`diagnostics.neutralStart`). Each ramp step's Newton starts from the line through
-the last two accepted points, and from the last point where that fails: from the last point alone a
-contact's held levels jump by the step while the interior's don't, and Newton's first correction of
-that exponential residual is e^Δ − 1, not Δ (the HBT's ramp took 132 stages, now 10). A current held at a strictly neutral bulk contact can conserve an ion pool, including the held
-end half-cell. The time derivative of that half-cell's charge enters the terminal supply. The bulk
-contact's Gauss readback vanishes under neutrality when no displacement enters. A current read
-at a cut may only sum balance rows that a conservation law has left in place.
+`newton` is one run and returns a certified state or a reason; `solve` is the policy around it. Both
+are in steady.js, whose head has Newton's tests and the identities each result passes (Kirchhoff,
+each stretch's balance, slow processes, one flux along each stretch).
 
-A ramp step that fails is halved from the step it took, so a step clipped at the controls isn't
-tried again unchanged (the Fe cell past its fold tried f = 0.875 → 1 three times, 400 identical
-iterations each). Newton ends a run that has stopped making progress: 56 iterations in a row (or a
-quarter of `maxIterations`, where that's more), each with a row failing and its step cut to 1/16 of the
-full one or less, over which the worst residual against its tolerance didn't halve
-(`diagnostics.stagnated`). Of every Newton run in test and stress (27,564), the longest such run in
-one that went on to converge is 28 iterations (the open base held at its emitter's current, cold: then
-a full step and a quadratic finish); the window is twice that. It doesn't touch a run whose full steps
-keep moving the state with its worst ratio pinned (a level walking toward an exhausted concentration
-2 RT an iteration, as in the Stefan cell past its limit): a run converged after 140 such iterations,
-and nothing local tells it from one whose root is at infinity.
+**The order solve tries,** each stage only where the last failed:
+1. the supplied state;
+2. cold (start.js), then its retries: from the held terminal's V in place of a floating one's; a
+   floating single-ion contact's V matched to its ion elsewhere; a reaction's levels from the c0
+   seeds; a far compartment by the ion that crosses to it; concentrations mixed linearly between two
+   holds; φ̂ by neutrality where a reaction set a charged level (`neutralStart`). A frozen answer
+   starts once more with its face planes balanced;
+3. a ramp from equal voltages, or from the definition's own drive, taking island rows where it
+   stalls;
+4. all of that on island rows, where an identity refused after a first probe failed;
+5. homotopies in the light, then in the faces' zero-charge offsets, then a march in V to a held
+   current;
+6. once certified, a refinement where the finish doesn't bound the state (`bounded`).
 
-Inside a
-Newton run, a linear solve that fails on a factor that did factor is refactored at the other
-exchange budgets (1, 8, 16) before Newton refuses, where no island row takes it.
-If the ramp stalls before reaching the global identities on weakly coupled balance rows,
-it retries from the last certified point with the island row transformation used by
-impedance. The summed right-hand
-side uses only channels with a net transfer across the island boundary. This resolves
-the floating level even when the internal balance rows span many more digits than its
-leaks. The Newton damping, physical row tolerances and final identities still apply.
-`stepTol` limits the largest potential correction in thermal units before the final
-polish. What an ok result promises is `state.errorBound`, 2·`stepTol`: every potential
-within it of the steady state. It is given when the last correction was solved on rows that
-see every island's level (island rows, or no island at the state) and the finish was
-quadratic: the last full step contracted by 1e-2 or less, or the correction is under 1e-3 of
-`stepTol`, or it is a single correction on a factor that passed its probe. Otherwise
-`diagnostics.unbounded` names the reason and the state carries no bound. A run whose corrections met
-its rows' rounding floor (six full steps with every row passing, the corrections not shrinking and
-undoing each other, within what 4 ulps of every row's terms ask for, on plain rows with no island:
-`diagnostics.floor`) is unbounded however its last correction came out, and on the last iteration
-Newton has it takes the state as it stands, every check applying (two tethered couples at a bare
-fraction of 2e-15: their common mode is known to u/b, 0.05 RT). `solve` then runs
-Newton again from the certified point on island rows where it has islands, to a correction
-of 1e-3 of `stepTol`, with every check, and returns that state if it certifies
-(`diagnostics.refinement`), else the first with the reason (a state at its floor isn't refined, and a
-refinement that meets one stops there). `newton()` judges its finish
-and doesn't refine. The bound is an a posteriori estimate of a contracting iteration, not a
-proof, and it can't see a level that a factor which failed its probe misses where no island
-is found. `stabilityError` reads `errorBound` and nothing else; a state without one gets an
-unbounded state term. Branch's corrected points carry their corrector's bound, and its
-landings are refined as `solve`'s results are.
-Inside any Newton run, a refused direction (a factor the operator refuses, or a refined solve
-that doesn't come back ok) at a state with islands is retried on the same island rows, and
-the run keeps them to its end (`diagnostics.islandRows`). An equilibrium has no ramp, so this
-is what solves a dead-end well behind a barrier cold: its factor was refused at scattered
-barrier heights with either kind of face tie.
-If the ordinary solve policy reaches the global checks after a failed first matrix
-probe and an identity vetoes the result, `solve` repeats the policy with island rows
-where those probes fail. The retry must pass all of the checks to return a state
-(`diagnostics.probeIslandRetry`).
+**The cold start.**
+- A terminal whose V is an unknown starts where its levels put it (`floatingVoltages`): the open
+  circuit of the reactions that chain to it first, a sealed inventory's last, as only a held current
+  conserves that. **Rejected: starting it at its source's V, or another terminal's** (now the
+  fallback): tens of RT or more from its couple. Where no steady current can pass it (facts.js
+  `forcedCurrent`), its V is its source's.
+- Where a stretch's two holds span three decades, the mixed start goes first. **Rejected: the plain
+  one first:** linear levels mix concentrations geometrically, and a trace's level starts far enough
+  off to stall Newton. The refusal then names the staged route (edit and carry from a larger trace).
+
+**The ramp.**
+- Each step's Newton starts on the line through the last two accepted points. **Rejected: from the
+  last point alone** (now the fallback): a contact's held levels jump and the interior's don't, and
+  Newton's first correction of that exponential residual is e^Δ − 1, not Δ. A transistor's ramp took
+  132 stages for 10.
+- A step that fails is halved from the step *taken*. **Rejected: from the step asked for:** clipped
+  at the target, it's the same trial again.
+- A step that ran a species toward zero concentration sets a ceiling, tried once more from just
+  below it.
+
+**Newton's exits.**
+- *Stagnation:* 56 iterations in a row (or a quarter of `maxIterations`), each with a row failing
+  and its step cut to 1/16 or less, over which the worst residual didn't halve. The longest such run
+  that went on to converge is 28. **Rejected: stopping runs whose full steps keep moving a level,**
+  too: one converged after 140, and nothing local tells it from one whose root is at infinity.
+- *A rounding floor:* six full steps, every row passing, whose corrections undo each other, are
+  taken only on the last iteration and leave the state unbounded. **Rejected: taking it as soon as
+  it's met,** which Kirchhoff can refuse by chance at an equilibrium.
+- A factor that fails is retried at other exchange budgets (1, 8, 16); a refused direction at a
+  state with islands goes to island rows (the summed balance of a region only leaks connect), and
+  the run keeps them.
+
+**What an ok result promises** is `state.errorBound`, 2·`stepTol`: every potential within it of the
+steady state. It's given when the last correction was solved on rows that see every island's level
+and the finish was quadratic (a contraction of 1e-2 or less, or a correction under 1e-3 of
+`stepTol`, or a single one on a probed factor). Otherwise `diagnostics.unbounded` says why and solve
+refines once on island rows. It's an estimate of a contracting iteration, not a proof, and can't see
+a level that a factor which failed its probe misses where no island is found. It says nothing of the
+grid.
+
+At a strictly neutral bulk contact a held current can conserve an ion pool, the held end's half-cell
+included. A current read at a cut may only sum balance rows that a conservation law has left in
+place.
+
+Tests: solve.test.js, steady-bound.test.js, rounding-floor.test.js, cold-starts.test.js,
+cold-electrode.test.js, cold-held-current.test.js, floating-start.test.js, galvanic-start.test.js,
+light-homotopy.test.js, hbt.test.js, solve-work.test.js.
 
 ### The grid's error
 
