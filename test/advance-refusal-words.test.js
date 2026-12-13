@@ -17,8 +17,8 @@
 // C2. A current over its promise after a jump that no rerun reaches (react 65): its words name currentAtol.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compile, units } from '../src/index.js';
-import { ohmic, semiconductor, trap, trapC0 } from '../src/kit.js';
+import { compile } from '../src/index.js';
+import { families, rng, hash } from '../bench/families.js';
 import { drawn } from './refusal-fixtures.js';
 
 // a drawn chain at advance's defaults (its own rtol and numerics), each call from the last; extra numerics
@@ -126,20 +126,10 @@ test('a current over its promise that no rerun brings down names what holds it: 
   assert.ok(fixed.ok, `call ${fixed.n}: ${fixed.r?.reason}`);
 });
 
-// A cold call at a held current starts from the device at rest; where no rest is found (here the rest of a p–n–p of gallium arsenide with a trap, its base fed by leakage
-// alone) it says so. In 2.6.0 and 2.7.0 it threw "Cannot access 'time' before initialization": the refusal read how far the run had got before there was a run.
+// A cold call at a held current starts from the device at rest; where no rest is found (stress's react 3: solutions that complex in three regions, an electrode in one at no
+// current) it says so. In 2.6.0 and 2.7.0 it threw "Cannot access 'time' before initialization": the refusal read how far the run had got before there was a run.
 test('a cold call whose device finds no rest refuses, in words', () => {
-  const lib = semiconductor('GaAs'), t = trap(lib, { density: units.perCm3(1e15), tauN: 4e-9, tauP: 4e-9 }), doped = [['p', 5e17, 8e-7], ['n', 1e17, 3e-7], ['p', 5e17, 5e-7]];
-  const hold = { ...ohmic({ V: 0 }), phi: { type: 'pinned', zeroCharge: 'neutral' } };
-  const device = (drive) => compile({
-    T: 300, library: [t.library], bulkReactions: t.bulkReactions,
-    regions: doped.map(([type, N, length], k) => { const dope = { [type === 'n' ? 'donors' : 'acceptors']: units.perCm3(N) }; return { name: `L${k}`, material: 'GaAs', length, ...dope, c0: trapC0(t, dope) }; }),
-    contacts: { left: hold, right: { ...hold, V: undefined, ...drive } },
-  });
-  let refused = 0;
-  for (const drive of [{ I: 1 }, { V: 0.1, R: 1 }]) {
-    const r = device(drive).advance({ by: 1e-9 });
-    if (!r.ok) { refused++; assert.ok(typeof r.reason === 'string' && r.reason.length > 20, r.reason); }
-  }
-  assert.ok(refused > 0, 'this device has a rest now: this test needs one that has none');
+  const r = compile(families.react(rng(hash('react') + 3)).def).advance({ by: 0, promise: false });
+  assert.ok(!r.ok, 'this device has a rest now: this test needs one that has none');
+  assert.match(r.reason, /couldn't find this device at rest, with no current, where a cold run at a held current starts/);
 });

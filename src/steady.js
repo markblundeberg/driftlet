@@ -1416,9 +1416,10 @@ function warmStage(model, state, controls, options, islands) {
 }
 
 function policy(model, state, controls, options) {
-  // (where a terminal's V is the unknown and no identity refused, the march below goes before the island rows' retry: that is the whole policy again, its ramp with it)
+  // (where a terminal's V is the unknown and the drive's ramp stalled, so that no homotopy below applies, the march goes before the island rows' retry: that is the whole
+  // policy again, its ramp with it)
   let result = solveSteady(model, state, controls, options), marched = null;
-  if (!result.ok && !result.diagnostics.identities && options.identities !== false && marchable(model, result)) { marched = voltageMarch(model, state, controls, options); if (marched?.ok) result = marched; }
+  if (!result.ok && !result.diagnostics.identities && options.identities !== false && result.diagnostics.rampStalled !== undefined && marchable(model, result)) { marched = voltageMarch(model, state, controls, options); if (marched?.ok) result = marched; }
   if (!result.ok) result = islandRetry(result, (p) => solveSteady(model, state, controls, options, p), options);
   // (only where the policy found no state at rest: a ramp that stalls on its way from one, as at a
   // held current past a fold, is no start's to mend)
