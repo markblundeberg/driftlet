@@ -242,7 +242,7 @@ and a space (`2 e-`); names may start with digits (`3He`).
   2 H⁺ + 2 e⁻ ⇌ H₂ with $`\mu_{\mathrm{H_2}} = 0`$. What chemists call SHE is its standard level,
   `level(r, SHE, { standard: true })`, $`\phi`$ at every T with kit aqueous data. Its level in the solution as it is,
   `level(r, SHE)`, is the proton's, `r.V['H+']`: the reversible hydrogen electrode, 59 mV lower per pH
-  unit. `RHE` is the same object under that name. `AgAgCl` is
+  unit. `RHE` is the same electrode under that name. `AgAgCl` is
   AgCl + e⁻ ⇌ Ag + Cl⁻, a wire in the solution's own chloride (not the saturated-KCl electrode, 0.197 V). The object's fields give the offset and AgCl's μ° at 25 °C
   (1.13788 V and −109.789 kJ/mol). As a reference, it uses the device's T between 0 and 50 °C,
   including in a port's bath, `level(r, AgAgCl)`, `traces()` and
