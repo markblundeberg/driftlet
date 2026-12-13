@@ -209,7 +209,7 @@ test('a gas a bath feeds through a film, its solubility tripled in mid-run: none
   for (const [v, k] of inside(c)) same(v, s.c.O2[k], 1e-9, `node ${k}`); same(c.c.O2[0], 3 * s.c.O2[0], 1e-9, 'at the bath');
 });
 
-test('the corrosion drop of docs/templates.md, its double layer in half-molar salt, edited as it runs: φ is held by a charge the ions\' sums hardly show, and every edit is carried', () => {
+test('the corrosion drop of docs/templates-electrochemistry.md, its double layer in half-molar salt, edited as it runs: φ is held by a charge the ions\' sums hardly show, and every edit is carried', () => {
   const T = 298.15, RT = GAS_CONSTANT * T, R = 3e-3, height = (r) => Math.max(1e-3 * (1 - (r / R) * (r / R)), 2e-5), lib = aqueous(['Na+', 'Cl-', 'Fe2+', 'OH-', 'H+'], { epsr: 0 }), H2O = -237129;
   lib.species.push({ name: 'O2', z: 0, cRef: 1000 }, { name: 'e-', z: -1 }); lib.materials.water.species.O2 = { D: 2e-9, mu0: 16.4e3 };
   const rings = [0, 1, 2, 3, 4, 5].map((k) => ({ name: `ring${k}`, r: ((k + 0.5) / 6) * R })), per = (f) => Object.fromEntries(rings.map((q) => [q.name, f(q)])), x = Array.from({ length: 61 }, (_, j) => (j / 60) * R), rx = (k0) => [{ equation: 'Fe2+ + 2 e- = Fe(s)', fixed: { 'Fe(s)': 0 }, k0, alpha: 0.5 }, { equation: 'O2 + 2 H2O + 4 e- = 4 OH-', fixed: { H2O }, k0: 3e-9, alpha: 0.125 }];

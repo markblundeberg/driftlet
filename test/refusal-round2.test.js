@@ -161,7 +161,7 @@ test('messages the docs ports found, each saying what its user can do: \'bulk\' 
   const { aqueous, bath, ohmic, semiconductor, metal, AgAgCl, tabulate, vacuumDipole } = kit;
   const defError = (re) => (e) => e.name === 'DefinitionError' && re.test(e.message);
   const INTERNAL = /src|slice|\b2B\b|a0-face|design|internals\.md|the draft/;
-  // 'bulk' at the end of a strictly neutral film of electrons under a gate (templates.md's TFT): it said
+  // 'bulk' at the end of a strictly neutral film of electrons under a gate (templates-semiconductors.md's TFT): it said
   // "Use phi: 'pinned'", which ε = 0 refuses; 'uncharged' is what holds there
   const T = 300, VT = (GAS_CONSTANT * T) / FARADAY;
   const tft = (phi) => compile({ T, species: [{ name: 'e-', z: -1, cRef: 46 }], materials: { film: { epsr: 0, species: { 'e-': { D: 1e-3 * VT, mu0: 0 } } } },

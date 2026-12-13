@@ -39,7 +39,7 @@ experiment's, see [against experiment](experiments.md).
 Each result can check itself too: `check(r)` from `driftlet/kit` balances every species' ledger,
 the second law's book (which sees a state that isn't steady inside, where the ledgers'
 transport telescopes away), the conserved amounts of a transient, and the grid (the device
-regridded twice as fine) and the species' order ([checking a result](kit.md#checking-a-result)).
+regridded twice as fine) and the species' order ([checking a result](checking.md#checking-a-result)).
 
 ### The validation table
 
@@ -97,7 +97,7 @@ speed in the suite checks the model against the cable equation; against the squi
 ## Accurate in time: advance's promise
 
 A transient's accuracy is a promise of `advance`'s, stated at its head (src/advance.js) and
-summarised in [device](device.md#advance): at the time a call returns, each terminal current
+summarised in [device](running.md#advance): at the time a call returns, each terminal current
 within `rtol` of itself, each stored amount within `rtol` of itself, each potential within
 (`rtol` + atol) RT (or, once it has moved over 40 RT, `rtol`/40 of its largest excursion), each
 held to 3×. A current or floating voltage past it refuses the call; a state past it comes back
@@ -179,7 +179,7 @@ What's been measured:
 
 The laws hold on any grid, so nothing in a result's books says the grid is too coarse
 ([why](numerics.md#grid-error)). For a steady state, driftlet estimates it from the answer itself:
-[`check(r).gridErrors`](kit.md#how-far-off-the-grid-is) is each reading's signed error, and a cold solve
+[`check(r).gridErrors`](checking.md#how-far-off-the-grid-is) is each reading's signed error, and a cold solve
 warns, `grid.error`, where a current, voltage, supply or reaction total is off by over 1%, or a blocking contact's charge. What's been measured (12
 December 2026, each estimate against the same device on cells 8 and 16 times finer, extrapolated, or 16 and 32 where those hadn't settled):
 
