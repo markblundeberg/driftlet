@@ -160,8 +160,8 @@ What's been measured:
   voltage depends on which comes first, or on having gone out and back, by up to 30 mV.
 - **Whether a slider goes on**, `npm run goes-on` (bench/goes-on.js), in CI: the fuzzer above judges what a carry makes, this that
   there is one. The examples' devices on these pages and the stress families', at rest, at held currents and behind resistances, each with a tenth
-  more length, half as much D again, a capacitance, a rate, a μ°: does the state carry, and does the next nanosecond run from it? 2872
-  of 2938 do. The 66 that don't are one device's, the corrosion drop of docs/templates.md edited from its steady state. `--against path` sets two versions
+  more length, half as much D again, a capacitance, a rate, a μ°: does the state carry, and does the next nanosecond run from it? All
+  2872 cases do, from every state the device's own steps go on from (a drop that corrodes for ever has a steady state, at 10¹² mol/m³ of Fe²⁺, that nothing steps from). `--against path` sets two versions
   side by side: who goes where the other doesn't, and how far apart the voltages and currents are where both go.
 - **Where it doesn't hold.** On a limit cycle the phase error grows with time (the Brusselator's
   cycle ran fast by 8e-5 of t at the default `rtol`; the state's carried error says so,

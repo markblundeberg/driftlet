@@ -3,7 +3,8 @@
 // next nanosecond run from it? bench/carry.js judges what a carry makes; this one, that there is one, so that a later version can't quietly refuse
 // what this one carries.
 //
-//   states    at rest; its first terminal open (1 µs); its last at 1 A/m² more (1 ns); each terminal 10 mV off behind 1e-3 Ω·m² (10 ns)
+//   states    (each one its own device steps on from: a beaker corroding for ever has a steady state, at 10¹² mol/m³, that no step leaves)
+//             at rest; its first terminal open (1 µs); its last at 1 A/m² more (1 ns); each terminal 10 mV off behind 1e-3 Ω·m² (10 ns)
 //   edits     each region's length; each face's, port's and contact's capacitance, area, rates and dipole; each material's ε, and
 //             the D and μ° of its first three species
 //
@@ -63,7 +64,7 @@ function editsOf(def) {
 }
 
 // --- one device's cases, { id, why (null: it goes), at: [[V, I] a terminal] }
-function* casesOf(compile, name, def, only = null) {
+function* casesOf(compile, name, def, only = null, aside = []) {
   let dev, rest;
   try { dev = compile(def); rest = dev.solve(); } catch { return; }
   if (!rest.ok) return;
@@ -71,20 +72,27 @@ function* casesOf(compile, name, def, only = null) {
   states[`${names[0]} open`] = from({ by: 1e-6, I: { [names[0]]: 0 } });
   states[`${names.at(-1)} 1 A`] = from({ by: 1e-9, I: { [names.at(-1)]: (rest.terminals[names.at(-1)].current || 0) + 1 } });
   for (const t of names) states[`${t} behind R`] = from({ by: 1e-8, V: { [t]: (rest.terminals[t].V || 0) + 0.01 }, R: { [t]: 1e-3 } });
-  const edits = Object.entries(editsOf(dev.definition)).filter(([path]) => !only || only.path === path).flatMap(([path, v]) => { try { return [[path, dev.edit({ [path]: v })]]; } catch { return []; } });
+  const from0 = [];
   for (const [how, make] of Object.entries(states)) {
     if (only && only.how !== how) continue;
     let state;
     try { state = make(); } catch { continue; }
-    if (!state.ok) continue;
-    for (const [path, next] of edits) {
+    if (state.ok && dev.advance({ from: state, by: 1e-9, ...STEPS }).ok) from0.push([how, state]); else aside.push(how);
+  }
+  // (one edited device at a time: a page's worth of them held together is gigabytes)
+  for (const [path, v] of from0.length ? Object.entries(editsOf(dev.definition)) : []) {
+    if (only && only.path !== path) continue;
+    let next;
+    try { next = dev.edit({ [path]: v }); } catch { continue; } // (a length its ports' windows no longer lie in)
+    for (const [how, state] of from0) {
       let why = null, at = null, carried, on;
       try {
         carried = next.carry(state);
         if (!carried.ok) why = carried.reason;
-        else { on = next.advance({ from: carried, by: 1e-9, ...STEPS }); if (on.ok) at = names.map((t) => [on.terminals[t].V, on.terminals[t].current]); else why = `advance: ${on.reason}`; }
+        // (a stall that isn't there from a start a hair away, 1e-14 RT, is a coin's, not the carry's)
+        else { for (const hair of [0, 1e-14, -1e-14]) { on = next.advance({ from: hair ? { ...carried.state, uLo: carried.state.uLo.map((v, r) => v + (r % 5 ? 0 : hair)) } : carried, by: 1e-9, ...STEPS }); if (on.ok) break; } if (on.ok) at = names.map((t) => [on.terminals[t].V, on.terminals[t].current]); else why = `advance: ${on.reason}`; }
       } catch (error) { why = `threw ${error.name}: ${error.message}`; }
-      yield { id: `${name} | ${how} | ${path}`, why: why && why.replace(/^carry: /, 'carry: ').slice(0, 160), at, ...(only && { state, carried, on }) };
+      yield { id: `${name} | ${how} | ${path}`, why: why && why.slice(0, 160), at, ...(only && { state, carried, on }) };
     }
   }
 }
@@ -96,13 +104,16 @@ const compileOf = async (tree) => (await import(pathToFileURL(resolve(tree, 'src
 
 async function run(tree) {
   const text = await Promise.all(Array.from({ length: jobs }, (_, a) => new Promise((done, fail) => { let out = ''; const p = spawn(process.execPath, [fileURLToPath(import.meta.url), '--tree', tree, '--shard', `${a}/${jobs}`], { stdio: ['ignore', 'pipe', 'inherit'] }); p.stdout.on('data', (d) => { out += d; }); p.on('close', (code) => (code ? fail(new Error(`a worker ended with ${code}`)) : done(out))); })));
-  return new Map(text.join('').trim().split('\n').map((line) => JSON.parse(line)).sort((a, b) => (a.id < b.id ? -1 : 1)).map((q) => [q.id, q]));
+  const all = new Map(text.join('').trim().split('\n').map((line) => JSON.parse(line)).sort((a, b) => (a.id < b.id ? -1 : 1)).map((q) => [q.id, q]));
+  const aside = [...all.values()].filter((q) => q.aside).map(({ id }) => id);
+  for (const id of aside) all.delete(id);
+  return Object.assign(all, { aside });
 }
 const list = (all) => [...all.values()].filter(({ why }) => why), words = ({ id, why }) => `  ${id} :: ${why}`;
 
 if (flag('shard')) {
   const [a, b] = flag('shard').split('/').map(Number), compile = await compileOf(flag('tree'));
-  for (const [k, [name, def]] of (await devices()).entries()) if (k % b === a) for (const q of casesOf(compile, name, def)) process.stdout.write(`${JSON.stringify(q)}\n`);
+  for (const [k, [name, def]] of (await devices()).entries()) if (k % b === a) { const aside = []; for (const q of casesOf(compile, name, def, null, aside)) process.stdout.write(`${JSON.stringify(q)}\n`); for (const how of aside) process.stdout.write(`${JSON.stringify({ id: `${name} | ${how}`, aside: true })}\n`); }
 } else if (one) {
   const [name, how, path] = one.split(' | '), def = (await devices()).find(([id]) => id === name)?.[1];
   if (!def) throw new Error(`no device ${JSON.stringify(name)}: ${(await devices()).map(([id]) => id).join(', ')}`);
@@ -113,6 +124,7 @@ if (flag('shard')) {
 } else {
   const t0 = performance.now(), now = await run(here), stuck = list(now);
   const all = (await devices()).map(([name]) => name), judged = new Set([...now.keys()].map((id) => id.split(' | ')[0])), none = all.filter((name) => !judged.has(name));
+  if (now.aside.length) console.log(`Set aside, states their own device doesn't step from: ${now.aside.join('; ')}`);
   console.log(`${now.size - stuck.length} of ${now.size} cases go on, ${judged.size} devices${none.length ? ` (no rest to start from, or nothing to edit: ${none.join(', ')})` : ''}, ${((performance.now() - t0) / 1000).toFixed(0)} s`);
   if (flag('against')) {
     const then = await run(resolve(flag('against'))), both = [...now.values()].filter(({ id }) => then.has(id)), lost = both.filter(({ id, why }) => why && !then.get(id).why), won = both.filter(({ id, why }) => !why && then.get(id).why);

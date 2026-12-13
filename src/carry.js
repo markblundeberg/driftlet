@@ -1127,7 +1127,8 @@ function restock(model, old, from, had, totals, onto) {
   };
   // (totals that ask another charge than the boxes' have the layers grow by a share, as walls of another area do; and where that can't be, the
   // charges, and what that misses is said)
-  if (!(meet(false).far <= LAW_KEPT) && !(meet(true).far <= LAW_KEPT)) put(new Float64Array(m + 1));
+  const plain = meet(false).far;
+  if (!(plain <= 1e-12)) { const grown = meet(true).far; if (!(grown <= LAW_KEPT && grown < plain)) { if (plain <= LAW_KEPT) meet(false); else put(new Float64Array(m + 1)); } }
   for (const { o, a, excess, x, w } of parts) if (x || w) { o.amount.fill(0); addTerm(o.amount, 1, a, 0); addTerm(o.amount, 1, excess, 0); }
 }
 
@@ -1443,7 +1444,7 @@ function settle(model, at, to, u, uLo, drive, place, had = oldAmountsOf(model, a
   };
   let met;
   // (on its way to an edit that writes every one of these totals afresh, near is enough)
-  const near = written?.size && asked.every(({ w }) => written.has(writtenLaw(model, to, w).key)) ? 1e-6 : 0;
+  const near = written?.size && asked.every(({ w }) => written.has(writtenLaw(model, to, w).key)) ? LAW_KEPT : 0;
   try { met = meetLaws(put, moves, near); } catch (error) {
     // (a fixed charge the edit made, beside ions that can't have moved to it, is a field: over a thick region, hundreds of volts)
     const was = fixedCharges(at.old, had.ows, had.fixed), made = [...fixedCharges(model, evaluate(model, u, uLo, drive, sample(model).ws))].filter(([r, q]) => Math.abs(q - (was.get(r) ?? 0)) > 1e-9 * Math.max(Math.abs(q), Math.abs(was.get(r) ?? 0)));
