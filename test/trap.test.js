@@ -204,3 +204,29 @@ test('trap(): a pn junction with its traps follows a ramp to 0.05 V over 1 µs a
   for (const k of ['X-', 'X0']) assert.ok(worst(run, fixed, k) < 1e-4, `${k}: ${worst(run, fixed, k)}`);
   relaxes(ramp);
 });
+
+// A layer between two of the other type, with no contact of its own: a gallium arsenide p–n–p with a trap in it, its base's electrons fed only over two barriers of 1.3 eV.
+// At 2.7.0 half of such stacks had no steady state found, at rest too, where the answer is known: every carrier's level flat, and each trap full as 1/(1 + n₁/n).
+test('trap(): a p–n–p and an n–p–n of GaAs, base floating: at rest an equilibrium, each trap filled as its electrons say; biased, its ledgers close', () => {
+  const T = 300, RT = GAS_CONSTANT * T, lib = semiconductor('GaAs'), sp = lib.materials.GaAs.species, ni = Math.sqrt(sp['e-'].cRef * sp['h+'].cRef * Math.exp(-(sp['e-'].mu0 + sp['h+'].mu0) / RT));
+  const hold = { ...ohmic({ V: 0 }), phi: { type: 'pinned', zeroCharge: 'neutral' } };
+  let solved = 0;
+  for (const layers of [[['p', 5e17, 8e-7], ['n', 1e17, 3e-7], ['p', 5e17, 5e-7]], [['p', 5e18, 8e-7], ['n', 4e17, 1.5e-7], ['p', 3e15, 5e-7]], [['n', 1e18, 5e-7], ['p', 1e17, 2e-7], ['n', 1e16, 1e-6]]]) {
+    for (const charge of ['acceptor', 'donor']) for (const n1 of [ni, 1e3 * ni]) for (const density of [1e14, 1e15]) {
+      const t = trap(lib, { density: units.perCm3(density), tauN: 4e-9, tauP: 4e-9, n1, charge });
+      const dev = compile({ T, library: [t.library], bulkReactions: t.bulkReactions, contacts: { left: hold, right: hold },
+        regions: layers.map(([type, N, length], k) => { const dope = { [type === 'n' ? 'donors' : 'acceptors']: units.perCm3(N) }; return { name: `L${k}`, material: 'GaAs', length, ...dope, c0: trapC0(t, dope) }; }) });
+      const what = `${layers.map(([type, N]) => type + N).join('/')}, ${density} cm⁻³ ${charge} at ${n1 / ni} n_i`, r = dev.solve();
+      assert.ok(r.ok, `${what}: ${r.reason}`);
+      for (const n of ['e-', 'h+']) { const mu = r.mu[n].filter(Number.isFinite); assert.ok(Math.max(...mu) - Math.min(...mu) < 1e-6 * RT, `${what}: ${n}'s level varies by ${(Math.max(...mu) - Math.min(...mu)) / RT} RT`); }
+      const { full } = t.trap;
+      r.c[full].forEach((c, k) => { const f = 1 / (1 + n1 / r.c['e-'][k]); assert.ok(Math.abs(c / t.trap.density - f) < 1e-6, `${what}: at node ${k} ${c / t.trap.density} full, its electrons say ${f}`); });
+      const biased = dev.solve({ V: { right: 0.3 } });
+      assert.ok(biased.ok, `${what}, 0.3 V: ${biased.reason}`);
+      const I = [biased.terminals.left.current, biased.terminals.right.current];
+      assert.ok(Math.abs(I[0] + I[1]) <= 1e-6 * Math.abs(I[0]) + 1e-12, `${what}: ${I} A/m² in and out`);
+      solved++;
+    }
+  }
+  assert.equal(solved, 24);
+});

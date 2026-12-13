@@ -1387,14 +1387,16 @@ function solveRun(model, state, controls = {}, options = {}) {
       diagnostics: { budget: { budgetMs: ms, elapsed: budget.elapsed, rounds: budget.rounds, spent: true } } }, tally);
   }
 }
-// The policy's retry on the island rows: a run an identity check refused after its first factor's probe
-// failed, once more with the island rows wherever a run's first probe fails (again(true)), kept only where it
-// passes every check; else the first refusal. Both homotopies below take it at their start, and warmStage's
+// The policy's retry on the island rows: a run refused, by an identity check or by a stall, after its first
+// factor's probe failed, once more with the island rows wherever a run's first probe fails (again(true)), kept
+// only where it passes every check; else the first refusal. (A stall: a region only leaks feed, a p–n–p's base
+// with no contact of its own and a trap in it, has its level in no plain row to more than rounding, and Newton
+// wanders there at 0.1 RT, its steps cut to nothing.) Both homotopies below take it at their start, and warmStage's
 // at each stage after: a lit bar whose undoped channel's levels are set only by leaks to its p⁺ ends is
 // refused by Kirchhoff on plain rows at the light's dimmest stage and at each warm stage after it (one
 // iteration, the channel left where it was), so the homotopy would never ramp; on the island rows it does.
 function islandRetry(first, again, options) {
-  if (first.ok || !first.diagnostics.identities || first.diagnostics.matrix !== FAILED_PROBE || options.identities === false) return first;
+  if (first.ok || first.diagnostics.matrix !== FAILED_PROBE || options.identities === false) return first;
   const retry = again(true);
   return retry.ok ? { ...retry, diagnostics: { ...retry.diagnostics, probeIslandRetry: true } } : first;
 }

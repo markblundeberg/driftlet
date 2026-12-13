@@ -25,6 +25,8 @@ major version.
   threw "Cannot access 'time' before initialization" (since 2.6.0) in place of a refusal.
 - **A diode at a held current, or behind a resistance, solves cold** where its current is nothing until most of a volt: a gallium arsenide
   one with a surface velocity at a contact was refused at any current it passes, though it solved at the voltage.
+- **A floating base with traps solves.** A p–n–p or n–p–n of a wide-gap semiconductor whose middle layer has no contact, with a `trap()` in
+  it, had no steady state found in half of the cases tried, even at zero bias.
 
 ## 2.7.0 (2026-12-13)
 
