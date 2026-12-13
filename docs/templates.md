@@ -427,12 +427,12 @@ for (const C of [0.2, 2, 20]) {
     halfway = `, halfway Δc ${(s.c.Li.at(-1) - s.c.Li[0]).toFixed(0)}, qR/2D ${((q * R) / (2 * D)).toFixed(0)}`;
     s = run(s, 7200 / C);
   }
-  console.log(`${C}C: ${((100 * (-I * s.time)) / Q / (xEnd - x0)).toFixed(0)}% of the capacity${halfway}`); // => 100%, 1015, 1019, 91%, 10138, 10185, 39%
+  console.log(`${C}C: ${((100 * (-I * s.time)) / Q / (xEnd - x0)).toFixed(0)}% of the capacity${halfway}`); // => 99%, 1015, 1019, 91%, 10138, 10185, 38%
 }
 ```
 
 At 20C the surface fills while most of the particle is still empty, so the voltage reaches the
-cutoff at 39%. The `mu0` matters: left at 0, 4 V from the curve, the reaction's exchange rate is
+cutoff at 38%. The `mu0` matters: left at 0, 4 V from the curve, the reaction's exchange rate is
 about e⁻⁷⁸ of `k0`, nothing can pass, and the first `advance` refuses at t = 0, naming the `mu0`
 (`advance.jump`).
 

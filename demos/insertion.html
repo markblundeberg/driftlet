@@ -122,16 +122,18 @@ function cycler(Om, C) {
   const run = { dev, I, sign: -1, cutoffs: [E(0.99, Om), E(0.01, Om)], x: [], V: [], q: x0 * Q, turns: [0], halves: 0, state: dev.solve() };
   if (!run.state.ok) throw new Error(run.state.reason);
   run.slice = (dt, budgetMs) => {
-    // (a point of the curve every 1/500 of a charge at the most. Each step's own accuracy, as an animation runs: promise: false)
-    const t0 = run.state.time, [low, high] = run.cutoffs, s = dev.advance({
-      from: run.state, to: t0 + Math.min(Q / I / 500, dt), I: { right: run.sign * I }, promise: false, budgetMs,
+    // (each step's own accuracy, as an animation runs: promise: false)
+    const { state: from, q: q0 } = run, [low, high] = run.cutoffs;
+    const s = dev.advance({
+      from, to: from.time + Math.min(Q / I / 150, dt), I: { right: run.sign * I }, promise: false, budgetMs, record: { every: Q / I / 750 },
       until: { V: { right: run.sign < 0 ? { below: low } : { above: high } } },
     });
     if (!s.ok) return s;
-    run.q -= run.sign * I * (s.time - t0); // the charge in: Li⁺ in from the electrolyte while filling
+    const charged = (t) => q0 - run.sign * I * (t - from.time); // Li⁺ in from the electrolyte while filling
     run.state = s;
-    run.x.push(run.q / Q);
-    run.V.push(volts(s));
+    run.q = charged(s.time);
+    run.x.push(...s.trace.t.slice(1).map((t) => charged(t) / Q));
+    run.V.push(...s.trace.terminals.right.V.slice(1)); // (the electrolyte's Li is held at 0 V)
     if (s.stopped) {
       run.sign = -run.sign;
       run.halves++;

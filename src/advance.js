@@ -429,6 +429,10 @@
 // (api.js), which moves a state's clock near zero, its history with it, where a short duration is
 // represented. For to and record's explicit times the caller passes absolute numbers, already rounded by
 // JavaScript.
+// options.until, [{ of: 'V' | 'current', terminal, level, when }] (until.js), ends the call at the first moment a
+// condition is met, t1 otherwise: the result's stopped is { V | current: the terminal, at: the level, time,
+// timeError? }, or null. The step that meets one is taken over to end there, so the state is a step's, its history and
+// its carried error as at any end.
 // Each interval owns its work arrays.
 import { excursions } from './excursion.js';
 import { told, namedError, named, nodeWords } from './names.js';
@@ -2768,8 +2772,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     // as within its scale: advance-promise.test.js)
     const gap = limit - tau, even = !fixed && gap > step && gap < 2 * step;
     // (so too a condition the readings say is under two steps away; and a step taken over to end where one is met)
-    const due = watch && !fixed && !(sought > 0) ? watch.ahead(step) : Infinity, halfway2 = due > step && due / 2 < (even ? gap / 2 : step);
-    const proposal = sought > 0 ? tau + sought : fixed ? segmentStart + stepIndex * step : halfway2 ? tau + due / 2 : even ? tau + gap / 2 : tau + step, intended = step;
+    const due = watch && !fixed && !(sought > 0) ? watch.ahead(step) : Infinity, nearly = due > step && due / 2 < (even ? gap / 2 : step);
+    const proposal = sought > 0 ? tau + sought : fixed ? segmentStart + stepIndex * step : nearly ? tau + due / 2 : even ? tau + gap / 2 : tau + step, intended = step;
     // limit carries the rounding of limitAbs − origin, so a step that ends within it ends there.
     const rounding = 4 * Number.EPSILON * Math.max(Math.abs(limitAbs), Math.abs(origin), Math.abs(tau));
     const endTau = proposal >= limit - rounding ? limit : proposal;
@@ -2878,7 +2882,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const stalled = recordStall(attempts, false, h);
     if (stalled) return stalled;
     diagnostics.accepted++;
-    const cut = sought > 0 || halfway2;
+    const cut = sought > 0 || nearly;
     if (watch) { const k = watch.commit(h, watched); if (k >= 0 && !met) met = { k }; sought = 0; }
     rejecting = 0;
     jumpedOnly = false;

@@ -316,7 +316,7 @@ export function usage({ driftlet, kit, plot }) {
     record: { every: 2e-10, probes: [{ x: 1.5e-6, species: 'e-', quantity: 'c' }, { x: 5e-7, quantity: 'phi' }, { interface: 'n|p', flux: 'e-' }] },
   });
   need(run.ok, run.reason ?? '');
-  keys(run, { ...ENVELOPE, ...READOUTS, state: 1, start: 1, done: 0, trace: 1, impulses: 0 }, 'advance');
+  keys(run, { ...ENVELOPE, ...READOUTS, state: 1, start: 1, done: 0, stopped: 0, trace: 1, impulses: 0 }, 'advance');
   envelope(run, 'advance');
   state(run.state, 'advance.state');
   readouts(run, 'advance');
@@ -332,8 +332,15 @@ export function usage({ driftlet, kit, plot }) {
   for (const p of run.trace.probes ?? []) arr(p, 'advance.trace.probes[]');
   need(run.trace.probes?.length === 3, 'three probes');
   const quick = diode.advance({ from: on, by: 1e-9, promise: false, budgetMs: 0 });
-  keys(quick, { ...ENVELOPE, ...READOUTS, state: 1, start: 1, done: 0, trace: 1, impulses: 0 }, 'advance (budget)');
+  keys(quick, { ...ENVELOPE, ...READOUTS, state: 1, start: 1, done: 0, stopped: 0, trace: 1, impulses: 0 }, 'advance (budget)');
   throws(() => quick.trace, 'ResultError', 'advance.trace without record');
+  const rise = diode.advance({ from: on, by: 1e-9, V: { right: kit.ramp({ from: 0.4, to: 0.45, duration: 1e-9 }) }, until: { V: { right: 0.42 }, current: { right: { above: 1e30 }, left: { below: -1e30 } } } });
+  need(rise.ok && !!rise.stopped, rise.reason ?? 'a ramp reaches a level on it');
+  if (rise.stopped) {
+    keys(rise.stopped, { V: 0, current: 0, at: 1, time: 1, timeError: 0 }, 'advance.stopped');
+    need(rise.stopped.V === 'right', 'advance.stopped.V names the terminal');
+    num(rise.stopped.at, 'advance.stopped.at'); num(rise.stopped.time, 'advance.stopped.time');
+  }
   // a jump's impulses: per terminal { charge, displacement, storage } (declared Record<string, number>
   // until the docs-device port read one: its item 10)
   const jump = diode.advance({ from: on, by: 1e-9, V: { right: { t: [0, 5e-10, 5e-10], values: [0.4, 0.4, 0.35] } }, record: { every: 5e-10 } });
@@ -884,12 +891,12 @@ export function optionKeys({ driftlet, kit, plot }) {
   const band = { ...chart, ...traces };
   optionsHeld('bandDiagram', band, { width: 300, energy: true }, (o) => plot.bandDiagram(eq, o));
 
-  // the verbs (a refused option names the verb's list; 'until', planned, is refused by name)
+  // the verbs (a refused option names the verb's list; a planned one is refused by name)
   /** @type {KeyPlan<import('driftlet').SolveOptions>} */
   const solve = { from: 0, V: 0, I: 0, R: 0, light: 0, newtonOnly: 0, budgetMs: 0, numerics: 0 };
   optionsHeld('solve', solve, { from: eq, V: { right: 0.1 } }, (o) => dev.solve(o));
   /** @type {KeyPlan<import('driftlet').AdvanceOptions>} */
-  const advance = { from: 0, by: 0, to: 0, V: 0, I: 0, R: 0, light: 0, record: 0, rtol: 0, maxStep: 0, method: 0, step: 0, budgetMs: 0, promise: 0, numerics: 0 };
+  const advance = { from: 0, by: 0, to: 0, V: 0, I: 0, R: 0, light: 0, until: 0, record: 0, rtol: 0, maxStep: 0, method: 0, step: 0, budgetMs: 0, promise: 0, numerics: 0 };
   optionsHeld('advance', advance, null, (o) => dev.advance(o));
   /** @type {KeyPlan<import('driftlet').ImpedanceOptions>} */
   const impedance = { from: 1, terminal: 0, f: 0, omega: 0, rates: 0, profiles: 0, numerics: 0 };

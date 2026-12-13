@@ -1784,11 +1784,12 @@ console.log(`then ${((held.time - full.time) * 1e3).toFixed(3)} ms to a tenth; R
   the level (where a call before stopped), a limit is met if the reading goes on past it, and a number isn't
   met again until the reading has left and come back, so turning the current round there runs on.
 - **Several conditions** stop at the first to happen: `until: { V: { right: { below: 3 }, gate: 1 } }`.
-- **How good the moment is.** The run ends on a step of its own, the one that reached the level taken
-  over to end there, so the state is as good as any and going on from it is the run that never stopped.
-  V is the level to a hundredth of what `rtol` promises. The time is only as good as V is steep: an
-  error δV (25 µV at the default `rtol`) is δV over the slope in time, microseconds at a battery's cutoff and
-  minutes on its plateau. `stopped.timeError` is the estimate, s (with the promise on).
+- **How good the moment is.** The step that reaches the level is taken over to end there, so the state is
+  one the run passes through, and going on from it is the run that never stopped. V is the level to about a
+  hundredth of what `rtol` promises, and so is a current. The time is as good as the steps that led there:
+  `stopped.timeError` (s, with the promise on) estimates how far off it is. It's small where the reading is
+  steep, under a millisecond at the foot of a battery's discharge, and large where the reading crawls, since
+  25 µV of V (`rtol`'s share) is then a long time: a level on a plateau says little of when.
 - A level passed and come back from within one step is found. One passed by less than `rtol`'s scale may
   not be, and one only approached (a relaxation's end value) isn't reached: ask for 99% of it.
 - **Near a limit of the device,** a lattice filling or a salt running out, V dives in the last milliseconds
