@@ -147,7 +147,7 @@
       "unsure": 0
     },
     "cell: grid": {
-      "ok": 39,
+      "ok": 38,
       "of": 40,
       "unsure": 0
     },
@@ -382,6 +382,7 @@
     "semi 6 · grid: on a grid twice as fine (243 → 479 nodes), the largest change is region 'L1' charge, 1.3592e-5 → 1.4145e-5 C/m² (0.039, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the charge in region 'L1', about 5.2% too small, and the finer solve agrees",
     "semi 23 · grid: on a grid twice as fine (138 → 273 nodes), the largest change is the left contact's charge, -0.029409 → -0.02787 C/m² (0.052, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the left contact's charge, about 7.8% too large, and the finer solve agrees",
     "cell 3 · grid: on a grid twice as fine (81 → 159 nodes), the largest change is region 'cell' charge, 1.6897e-3 → 1.7144e-3 C/m² (0.014, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the right contact's charge, about 1.8% too small, and the finer solve agrees",
+    "cell 28 · grid: on a grid twice as fine (77 → 152 nodes), the largest change is region 'cell' charge, -0.12583 → -0.12477 C/m² (8.4e-3). By this grid's own estimate the worst is the left contact's charge, about 2.1% too large, and the finer solve agrees: that is over 0.02, so refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest",
     "echem 1 · grid: on a grid twice as fine (175 → 344 nodes), the largest change is right current, -68.355 → -76.14 A/m² (0.1, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the left contact's supply of e-, about 21% too small, and the finer solve agrees",
     "echem 3 · grid: on a grid twice as fine (233 → 460 nodes), the largest change is Fe3+: Fe3+ + e- = Fe2+ at face 'cell|counter', 2.1355e-9 → 1.7663e-9 mol/(m²·s) (0.17, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the total of Fe3+ + e- = Fe2+ at face 'metal|cell', about 33% too large, and the finer solve agrees",
     "echem 6 · grid: on a grid twice as fine (171 → 335 nodes), the largest change is e- in metal: Cu2+ + 2 e- = Cu(s) at face 'metal|cell', -5.0083e-5 → -4.7595e-5 mol/(m²·s) (0.05, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the total of Cu2+ + 2 e- = Cu(s) at face 'cell|counter', about 7.1% too large, and the finer solve agrees",
