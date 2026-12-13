@@ -495,6 +495,8 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     // fixed); a layer holding one sign only (holes alone between two plates) can't screen, and
     // starts on Laplace's line instead, whose concentrations stay those of its ends
     u[g] = mobile.length && both ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
+    // (a plate's own box, whose charge no composition short of Debye–Hückel's fold would balance: the fall-back may have none at all where the last box's φ̂ has)
+    if (Number.isFinite(lastRoot) && levelled.some((st) => Number.isNaN(storeAmount(st)))) u[g] = lastRoot;
     known[g] = 1;
     fellBack.add(g);
     if (!levelled.length) blind.add(g); else blind.delete(g);

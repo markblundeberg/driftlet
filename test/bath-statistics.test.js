@@ -158,3 +158,16 @@ test('a 2:1 salt by the limiting law between two baths solves to 100 mM, the ope
     assert.ok(Math.abs(Math.abs(r.terminals.right.V) / Math.abs(V) - 1) < 2e-3, `${c1} | ${c2} mM at ε ${epsr}: ${r.terminals.right.V} V, the activities' ${V}`);
   }
 });
+// Beside a blocking plate the start's last box counts the plate's own charge, which no composition short of the fold balances in one cell: it fell back to the plate's φ̂,
+// where a solvent of ε 36 has none for a tenth of a millimolar, and the cell had no start.
+test('a dilute salt by the limiting law between a bath and a plate solves in a solvent of lower permittivity, as it does with ideal ions', () => {
+  for (const c of [0.1, 1, 10]) {
+    const make = (statistics) => compile({ T, species: [{ name: 'M+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }], materials: { w: { epsr: 36, species: { 'M+': { D: 1e-9, mu0: 0 }, 'X-': { D: 1e-9, mu0: 0 } }, ...(statistics && { statistics }) } },
+      regions: [{ name: 's', material: 'w', length: 1e-7 }], contacts: { left: bath({ 'M+': c, 'X-': c }, { reference: 'X-', V: 0 }), right: { V: 0, capacitance: { C: 0.2, zeroCharge: 0 } } } });
+    const r = make([{ type: 'debye-huckel', species: ['M+', 'X-'] }]).solve(), ideal = make().solve();
+    assert.ok(r.ok, `${c} mol/m³: ${r.reason}`);
+    // (the ions held closer by each other's cloud: a layer of more charge at one voltage, by some tens of percent where it crowds)
+    const more = r.terminals.right.charge / ideal.terminals.right.charge;
+    assert.ok(more > 1 && more < 1.35, `${c} mol/m³: the plate's charge ${more} times that with ideal ions`);
+  }
+});
