@@ -106,7 +106,7 @@ test('a drive\'s kind is a control of the call (D3): I on a terminal held at V, 
   assert.ok(Math.abs(behind.terminals.right.V - 0.4) < 1e-6, `${behind.terminals.right.V}`);
   callError(() => dev.solve({ from: on, V: { right: 0.4 }, I: { right: 1 } }), /^solve: terminal right is named in V and in I/);
   callError(() => dev.solve({ V: { rigth: 0.4 } }), /^solve: V\.rigth: no terminal "rigth" \(this device has left, right\)/);
-  callError(() => dev.solve({ light: { sun: 1 } }), /^solve: light as a control of the call \(light: \{ sun: flux \}\) is planned, not built yet/);
+  callError(() => dev.solve({ light: { sun: 1 } }), /^solve: light: this device has no light to turn/);
 });
 
 test('impedance, stability and branch read a steady state they are given, and never solve one', () => {

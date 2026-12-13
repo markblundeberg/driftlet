@@ -89,6 +89,7 @@ function state(s, at) {
   f64(s.u, `${at}.u`);
   f64(s.uLo, `${at}.uLo`);
   for (const k of /** @type {const} */ (['V', 'I', 'R'])) if (s.controls[k] !== undefined) nums(s.controls[k] ?? {}, `${at}.controls.${k}`);
+  if (s.controls.light !== undefined) nums(s.controls.light, `${at}.controls.light`);
   if (s.time !== undefined) num(s.time, `${at}.time`);
   if (s.errorBound !== undefined) num(s.errorBound, `${at}.errorBound`);
 }
@@ -114,7 +115,7 @@ function readouts(r, at) {
   arr(r.region, `${at}.region`);
   for (const k of /** @type {const} */ (['mu', 'c', 'V', 'Vstd', 'muStd', 'flux'])) arrs(r[k], `${at}.${k}`);
   for (const a of r.amounts) { keys(a, { label: 1, amount: 1, closed: 1 }, `${at}.amounts[]`); str(a.label, `${at}.amounts[].label`); num(a.amount, `${at}.amounts[].amount`); bool(a.closed, `${at}.amounts[].closed`); }
-  for (const [name, l] of Object.entries(r.light)) { keys(l, { rate: 1, total: 1 }, `${at}.light.${name}`); arr(l.rate, `${at}.light.${name}.rate`); num(l.total, `${at}.light.${name}.total`); }
+  for (const [name, l] of Object.entries(r.light)) { keys(l, { rate: 1, total: 1, multiple: 1 }, `${at}.light.${name}`); arr(l.rate, `${at}.light.${name}.rate`); num(l.total, `${at}.light.${name}.total`); num(l.multiple, `${at}.light.${name}.multiple`); }
   num(r.time, `${at}.time`);
   for (const [name, t] of Object.entries(r.terminals)) {
     const tp = `${at}.terminals.${name}`;
@@ -320,7 +321,7 @@ export function usage({ driftlet, kit, plot }) {
   state(run.state, 'advance.state');
   readouts(run, 'advance');
   if (run.done !== undefined) bool(run.done, 'advance.done');
-  keys(run.trace, { t: 1, terminals: 1, total: 1, impulses: 1, probes: 0 }, 'advance.trace');
+  keys(run.trace, { t: 1, terminals: 1, light: 0, total: 1, impulses: 1, probes: 0 }, 'advance.trace');
   arr(run.trace.t, 'advance.trace.t');
   for (const [name, t] of Object.entries(run.trace.terminals)) {
     keys(t, { V: 1, current: 1, passed: 1, currentError: 0, currentResolution: 0, currentScale: 0 }, `advance.trace.terminals.${name}`);
@@ -360,8 +361,13 @@ export function usage({ driftlet, kit, plot }) {
   const later = driftlet.retime(run, 5);
   state(later, 'retime');
   need(later.time === 5, 'retime: its time');
-  const lit = compile({ ...diodeDef, light: { sun: { material: 'Si', flux: 1e-3, alpha: 1e5, toward: '+x' } } }).solve();
+  const litDiode = compile({ ...diodeDef, light: { sun: { material: 'Si', flux: 1e-3, alpha: 1e5, toward: '+x' } } }), lit = litDiode.solve();
   solved(lit, 'a lit diode');
+  solved(litDiode.solve({ from: lit, light: 0.5 }), 'at half the light');
+  solved(litDiode.solve({ light: { sun: 0.1 } }), 'at a tenth of one source');
+  const flash = litDiode.advance({ from: lit, by: 1e-9, light: { sun: kit.pulse({ width: 5e-10, amplitude: 1 }) }, record: { every: 5e-10 } });
+  for (const l of Object.values(flash.trace.light ?? {})) arr(l.multiple, 'advance.trace.light.sun.multiple');
+  need(litDiode.advance({ from: flash, by: 1e-9, light: kit.ramp({ from: 0, to: 1, duration: 1e-9 }) }).ok, 'a waveform for every source');
   const thick = diode.edit({ 'regions/n/length': units.um(2) });
   solved(thick.solve(), 'an edited device');
 
@@ -878,12 +884,12 @@ export function optionKeys({ driftlet, kit, plot }) {
   const band = { ...chart, ...traces };
   optionsHeld('bandDiagram', band, { width: 300, energy: true }, (o) => plot.bandDiagram(eq, o));
 
-  // the verbs (a refused option names the verb's list; 'light' and 'until', planned, are refused by name)
+  // the verbs (a refused option names the verb's list; 'until', planned, is refused by name)
   /** @type {KeyPlan<import('driftlet').SolveOptions>} */
-  const solve = { from: 0, V: 0, I: 0, R: 0, newtonOnly: 0, budgetMs: 0, numerics: 0 };
+  const solve = { from: 0, V: 0, I: 0, R: 0, light: 0, newtonOnly: 0, budgetMs: 0, numerics: 0 };
   optionsHeld('solve', solve, { from: eq, V: { right: 0.1 } }, (o) => dev.solve(o));
   /** @type {KeyPlan<import('driftlet').AdvanceOptions>} */
-  const advance = { from: 0, by: 0, to: 0, V: 0, I: 0, R: 0, record: 0, rtol: 0, maxStep: 0, method: 0, step: 0, budgetMs: 0, promise: 0, numerics: 0 };
+  const advance = { from: 0, by: 0, to: 0, V: 0, I: 0, R: 0, light: 0, record: 0, rtol: 0, maxStep: 0, method: 0, step: 0, budgetMs: 0, promise: 0, numerics: 0 };
   optionsHeld('advance', advance, null, (o) => dev.advance(o));
   /** @type {KeyPlan<import('driftlet').ImpedanceOptions>} */
   const impedance = { from: 1, terminal: 0, f: 0, omega: 0, rates: 0, profiles: 0, numerics: 0 };

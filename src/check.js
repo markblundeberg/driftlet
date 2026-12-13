@@ -478,7 +478,7 @@ function power(model, state) {
   let carried = 0, level = 0;
   for (const c of L.channels) if (c.carries === 'species') for (const e of c.ends) carried += gross[c.index] * Math.abs(e.nu);
   for (let row = 0; row < L.n; row++) if (L.rowKind[row] === 'balance' && Number.isFinite(state.u[row])) level = Math.max(level, Math.abs(state.u[row]));
-  for (const v of Vhat ?? []) if (Number.isFinite(v)) level = Math.max(level, Math.abs(v));
+  for (const v of Vhat.subarray(0, model.terminals.length)) if (Number.isFinite(v)) level = Math.max(level, Math.abs(v));
   const floor = Math.max(1e-12 * b.scale, 1e-12 * carried * (1 + level) * model.RT);
   // (an equilibrium's powers are round-off, and so is their residual, as large as they are; a book under
   // the floor that closes to 1e-6 of itself is a real one the floor overestimates: a lit cell's on a 0.5 nm
@@ -512,6 +512,7 @@ const controlsOfState = (state, model) => {
     const kept = Object.entries(c[k] ?? {}).filter(([name]) => !dead.has(name));
     if (kept.length) out[k] = Object.fromEntries(kept);
   }
+  if (c.light) out.light = { ...c.light };
   return out;
 };
 
@@ -799,13 +800,15 @@ function orderCheck(owner, r, sol, book) {
 function conservation(owner, r) {
   const { from, controls = {}, waves = [], t0 = 0, t1 } = owner, device = owner.local ?? owner.device, model = variantOf(owner.model, r.state);
   if (r.kind !== 'advance') return { name: 'conservation', ok: null, summary: `a ${r.kind}'s stepped state: what it conserves is checked on the advance that made it` };
-  const D = model.facts, drive = model.drive(r.state.controls ?? {});
+  // (a light on at any time in the call made what it makes: what is conserved is the lit device's, unless it was
+  // off throughout)
+  const lit = waves.some((w) => w.k === 'light') ? model.whole : model, D = lit.facts, drive = lit.drive(r.state.controls ?? {});
   if (!drive.conserved?.length) return { name: 'conservation', ok: true, summary: 'nothing to conserve (every amount is open to a terminal held at a voltage, or reacts)' };
   let start = from;
   if (!start) {
     // the definition's cold start at the call's drive: an advance of no duration
     const call = {};
-    for (const k of ['V', 'I', 'R']) if (controls[k]) call[k] = { ...controls[k] };
+    for (const k of ['V', 'I', 'R', 'light']) if (controls[k]) call[k] = { ...controls[k] };
     for (const { k, name, w } of waves) (call[k] ??= {})[name] = w;
     let s0;
     try { s0 = device.advance({ by: 0, ...call }); } catch (error) { return { name: 'conservation', ok: null, summary: `couldn't make the cold start to compare with (${error.message})` }; }

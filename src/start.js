@@ -182,7 +182,7 @@ function sites(model, u, uLo, Vhat, known, seeded, X, slope) {
       let p = 0;
       for (const [c, nu] of into) {
         for (let k = 0; k < c.inputs.length; k++) X[k] = affine(c.inputs[k], u, uLo, Vhat, acc);
-        p += nu * c.law.value(c.params, X.subarray(0, c.inputs.length), slope);
+        p += nu * c.law.value(c.params, X.subarray(0, c.inputs.length), slope) * (c.lamp >= 0 ? Vhat[c.lamp] : 1);
       }
       return -p;
     };

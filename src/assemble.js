@@ -1,5 +1,6 @@
 // One assembler for every channel, store, hold and tie. At a trial
-// point (u, uLo) and drive V̂ (terminal voltages over V_T), evaluate(model, u, uLo, Vhat, ws):
+// point (u, uLo) and drive V̂ (the sample model.driveSample makes: each terminal's voltage over V_T or
+// current over F, then each light's multiple), evaluate(model, u, uLo, Vhat, ws):
 //   - evaluates each channel's rate and each store's amount from their affine inputs (sums kept
 //     compensated, with the low words: a difference of levels keeps its digits; a held level is
 //     already its hold's drive term and constant in every input, layout.js);
@@ -147,6 +148,7 @@ function kernelOf(L) {
     stores: L.stores.length, stIndex: Int32Array.from(L.stores, (st) => st.index), stRow: Int32Array.from(L.stores, (st) => st.row),
     stGauss: Int32Array.from(L.stores, (st) => st.gauss), stCharge: Float64Array.from(L.stores, (st) => st.charge), stTerminal: Int32Array.from(L.stores, (st) => st.terminal),
     jStart, jRow, jW, jrStart, jrRow, jrW,
+    lamps: Int32Array.from(L.channels.filter((c) => c.lamp >= 0 && c.law), (c) => c.index), lampDrive: Int32Array.from(L.channels.filter((c) => c.lamp >= 0 && c.law), (c) => c.lamp),
   };
   kernels.set(L, K);
   return K;
@@ -200,6 +202,8 @@ export function evaluateLaws(model, u, uLo, Vhat, ws) {
     const o = offset[r];
     for (let k = 0; k < m; k++) slopes[o + k] = slope[k];
   }
+  // (each light's channels at the sample's multiple of the definition's rate)
+  for (let j = 0; j < K.lamps.length; j++) rate[K.lamps[j]] *= Vhat[K.lampDrive[j]];
 }
 
 // Accumulate one physical contribution, including a slot's low word when available.

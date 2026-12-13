@@ -36,6 +36,7 @@
 //     a cluster is anchored where some input's electrical gauge weight Σ w·gauge over its slots is
 //     nonzero (it reads a potential against a terminal's V, a held level's drive term), else φ̂
 //     floats there, which compile refuses.
+import { addTerm } from './kernels/sum.js';
 import { conservedBasis, leftNullSpace } from './integer.js';
 import { CompileError } from './layout.js';
 
@@ -280,11 +281,11 @@ export function describeCombination(model, w, D = model.facts) {
 // would put in has no way out (a blocking plate at the far end, its own plate, a species it exchanges
 // blocked inside). Behind a resistance its V is then its source's, nothing dropping across R. (kinds: each
 // terminal's 'V' or 'I',
-// the drive's; kept per layout)
+// the drive's; kept per definition facts, which a light off changes: darkFacts)
 const forcedKept = new WeakMap();
 export function forcedCurrent(L, D, kinds, t) {
-  let kept = forcedKept.get(L);
-  if (!kept) forcedKept.set(L, (kept = new Map()));
+  let kept = forcedKept.get(D);
+  if (!kept) forcedKept.set(D, (kept = new Map()));
   const key = `${t} ${kinds.join(',')}`;
   if (!kept.has(key)) {
     const asked = Object.fromEntries(L.terminals.map((term, j) => [term.name, j === t ? 'I' : kinds[j] === 'I' ? 'I' : 'V']));
@@ -325,6 +326,25 @@ export function driveFacts(L, D, drive) {
   // through it; the identity that would balance a process against the known current is not built)
   const columnsOfTerminals = kinds.map((k, t) => t);
   return { kinds, conserved: basis, dimension, nonnegative, moieties: extreme, prescribed, reached, groups: columnGroups(D, columnsOfTerminals, L) };
+}
+
+// The definition's facts with the lights `off` (their entries in the drive sample) dark: without their
+// columns, so a species only they make is conserved, as on the device without them. D itself where that
+// conserves nothing more under any drive: every light's column a combination of the others'.
+export function darkFacts(D, off) {
+  const columns = D.columns.filter(({ channel }) => !off.has(channel.lamp));
+  if (columns.length === D.columns.length) return D;
+  const free = (list) => leftNullSpace({ rows: D.ns + D.nt, columns: list.map(({ col }) => col) }, { pairs: true }).length;
+  return free(columns) === free(D.columns) ? D : { ...D, columns };
+}
+
+// Each conserved combination's total at a state's amounts (stateFacts'): a law's targets.
+export function conservedTotals(conserved, amounts, two = new Float64Array(2)) {
+  return Float64Array.from(conserved, (w) => {
+    two.fill(0);
+    for (const [s, x] of w) if (x) addTerm(two, x, amounts[s], 0);
+    return two[0] + two[1];
+  });
 }
 
 // The columns grouped by process: a reaction's channels are one group wherever they run (one net

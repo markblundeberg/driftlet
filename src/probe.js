@@ -112,7 +112,7 @@ function randomState(model, rand, span) {
     const b = L.kind[s] === 'state' ? bounds.get(s) : null;
     u[s] = b ? b[0] + (b[1] - b[0]) * rand() : (2 * rand() - 1) * (L.kind[s] === 'phi' || L.kind[s] === 'level' || L.kind[s] === 'V' ? span : 1e-3);
   }
-  const Vhat = Float64Array.from(model.terminals, () => (2 * rand() - 1) * span);
+  const Vhat = Float64Array.from({ length: model.layout.drives }, (_, k) => (k < model.terminals.length ? (2 * rand() - 1) * span : 1)); // (each light at its definition's)
   return { u, uLo, Vhat };
 }
 
@@ -287,7 +287,7 @@ export function electricalGauge(model, { samples = 16, seed = 2, span = 20 } = {
     // (a terminal driven by a current keeps its current: only voltages move; its V is an unknown,
     // of gauge 1, so it moves with u)
     const kinds = model.drive().terminalKinds;
-    const u2 = u.map((v, j) => v + L.gauge[j] * s), V2 = Vhat.map((v, t) => (kinds[t] === 'I' ? v : v + s));
+    const u2 = u.map((v, j) => v + L.gauge[j] * s), V2 = Vhat.map((v, t) => (kinds[t] === 'I' || t >= kinds.length ? v : v + s)); // (a light's multiple has no gauge)
     const b = evaluate(model, u2, uLo, V2, workspace(model));
     compare(model, snapshot(a, u), snapshot(b, u2), a, `shift ${s.toFixed(3)}`, out, s);
   }

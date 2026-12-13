@@ -268,7 +268,7 @@ export function primitives(model, state, ws, sites = null, cut = null) {
       for (let k = 0; k < m; k++) { held += Math.abs(net(k)) * grid.vol[g0 + k]; content += ions.reduce((t, i) => t + Math.abs(z(i)) * c.get(i)[k], 0) * grid.vol[g0 + k]; }
       if (!own) for (const [k, hk] of [[0, h[0]], [m - 1, h[m - 2]]]) ends.push({ node: g0 + k, charge: Math.abs(net(k)) * grid.vol[g0 + k], held, content, debye: hk * Math.sqrt(ions.reduce((t, i) => t + z(i) * z(i) * c.get(i)[k], 0) / epsHat) });
     }
-    const lights = (spec.light ?? []).filter((lt) => lt.material === reg.material).map((lt) => ({ lt, beam: lightBeam(spec, lt) }));
+    const lights = (spec.light ?? []).filter((lt) => lt.material === reg.material).map((lt) => ({ lt, beam: lightBeam(spec, lt), multiple: V[model.terminals.length + L.lights.indexOf(lt.name)] }));
     for (let k = 0; k < m - 1; k++) {
       const g = g0 + k, hk = h[k], x0 = grid.x[g], x1 = grid.x[g + 1];
       // the sources at the segment's middle and their slopes across it
@@ -313,9 +313,9 @@ export function primitives(model, state, ws, sites = null, cut = null) {
         if (ci < 0) continue;
         const P = drift(i);
         b[ci] = fluxDefect(hk, ws.rate[ci], P, z(i) * curve, mean(i), slope(i));
-        for (const { lt, beam } of lights) {
+        for (const { lt, beam, multiple } of lights) {
           const nu = lt.makes.reduce((t, q) => (q.i === i ? t + q.nu : t), 0);
-          if (nu) b[ci] += nu * beamDefect(beam, x0, hk, P);
+          if (nu) b[ci] += nu * multiple * beamDefect(beam, x0, hk, P);
         }
       }
     }

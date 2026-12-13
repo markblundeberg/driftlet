@@ -37,7 +37,7 @@ export function sample(model) {
   return {
     u: new Float64Array(model.layout.n),
     uLo: new Float64Array(model.layout.n),
-    V: new Float64Array(model.terminals.length),
+    V: new Float64Array(model.layout.drives),
     ws: workspace(model),
   };
 }

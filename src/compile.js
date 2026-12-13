@@ -32,28 +32,44 @@
 // compile. A state's controls (controlsOf) name each terminal's kind: V, I by name, and R by name
 // with its resistance where a source is behind one; a call's controls may name R too (carry.js
 // switches the variant; the model's own drive sample accepts only its own R, 0 for a held V).
+//
+// Light is a drive too: controls.light, { name: multiple of the definition's }, each 1 where it isn't named
+// and left out of controlsOf where every one is 1 (the definition's light, a state's from before light was a
+// control). The drive sample holds the multiples after the terminals' entries (layout.drives of them in all,
+// a channel's its c.lamp), so whatever evaluates the model at a state's sample reads its light.
+// at(controls) is the model as the drive leaves it: this one, or, where a light at 0 is all that made a
+// species, a view of it whose facts conserve that species (facts.js darkFacts), as the device without the
+// light does. A view shares the layout and the key, so a state is of both, read at its own controls; whole is
+// the model itself.
 import { normalize, SliceError } from './definition.js';
 import { records as featureRecords } from './features.js';
 import { alignNeutral } from './alignment.js';
 import { layout, CompileError } from './layout.js';
-import { definitionFacts, driveFacts } from './facts.js';
+import { definitionFacts, driveFacts, darkFacts } from './facts.js';
 import { shareTies, interfaceBlocks } from './ties.js';
 import { FARADAY } from './constants.js';
 import { unscaled } from './unscale.js';
 import { named, namedError } from './names.js';
 
-// Controls name only what the device has: { V: { name: volts }, I: { name: A/m² }, kind } (kind:
+// Controls name only what the device has: { V: { name: volts }, I: { name: A/m² }, light: { name: × }, kind } (kind:
 // what a caller expects each terminal's drive to be, checked against the definition's). A key that
 // names no terminal, a terminal named in both V and I, or a top-level key beside those is refused by
 // name (accepted, controls.I.lfet = 7 would change nothing, silently).
-function checkControls(controls, terminals) {
+function checkControls(controls, terminals, lights) {
   if (controls === null || typeof controls !== 'object') throw new RangeError('controls must be an object ({ V: { name: volts }, I: { name: A/m² } })');
   const names = terminals.map((t) => t.name);
   for (const key of Object.keys(controls)) {
-    if (!['V', 'I', 'R', 'kind'].includes(key)) throw new RangeError(`controls.${key}: controls take V (volts), I (A/m²), R (Ω·m², a source V behind it) and kind, by terminal`);
+    if (!['V', 'I', 'R', 'light', 'kind'].includes(key)) throw new RangeError(`controls.${key}: controls take V (volts), I (A/m²), R (Ω·m², a source V behind it) and kind, by terminal, and light (a multiple of the definition's), by source`);
     const part = controls[key];
     if (part === undefined) continue;
-    if (part === null || typeof part !== 'object') throw new RangeError(`controls.${key} must be an object by terminal name`);
+    if (part === null || typeof part !== 'object') throw new RangeError(`controls.${key} must be an object by ${key === 'light' ? 'light' : 'terminal'} name`);
+    if (key === 'light') {
+      for (const [name, x] of Object.entries(part)) {
+        if (!lights.includes(name)) throw new RangeError(`controls.light.${name}: no light ${JSON.stringify(name)} (this device has ${lights.join(', ') || 'none'})`);
+        if (!(typeof x === 'number' && Number.isFinite(x) && x >= 0)) throw new RangeError(`controls.light.${name}: a multiple of the definition's light, a number ≥ 0 (1 is the definition, 0 is dark), got ${x}`);
+      }
+      continue;
+    }
     for (const name of Object.keys(part)) {
       if (!names.includes(name)) throw new RangeError(`controls.${key}.${name}: no terminal ${JSON.stringify(name)} (this device has ${names.join(', ')})`);
     }
@@ -142,7 +158,8 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
   if (ties !== 'multipliers') ({ records: recs, blockOrder } = interfaceBlocks(spec, recs, blockOrder));
   const terminals = [...['left', 'right'].map((name) => spec.contacts[name]).map((c) => ({ name: c.side, drive: c.drive, V: c.V, I: c.I, R: c.R, passes: c.passes })),
     ...spec.ports.map((p) => ({ name: p.name, drive: p.drive, V: p.V, I: p.I, R: p.R, port: true, passes: p.passes }))];
-  const L = layout(recs, blockOrder, terminals, { checkGauge, straddling });
+  const lights = (spec.light ?? []).map(({ name }) => name);
+  const L = layout(recs, blockOrder, terminals, { checkGauge, straddling, lights });
   // (a conductor alone between two voltage-held contacts: both its nodes held, nothing to solve;
   // before, every driver threw a bare 'operator: invalid layout')
   if (L.n === 0) throw new CompileError(`nothing to solve: every unknown is held by a contact (${spec.regions.length === 1 && spec.materials[spec.regions[0].material].conductor ? 'a conductor between two contacts held at a voltage carries its ohmic current, σ·ΔV/L' : 'every node is a contact\'s'}): drive one contact by a current, or through a resistance`);
@@ -156,7 +173,24 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
       throw new CompileError(`the electrostatic potential floats over ${L.keys[c.members[0]]} … ${L.keys[c.members.at(-1)]}: nothing there is held against a terminal (hold a charged species' level, or give a contact a bulk, pinned or capacitive φ law; for a closed beaker, one end reading an ion it holds, the kit's ohmic({ carriers: ['Na+'], V: 0 }): alone, it passes no current)${why}`);
     }
   }
-  const drives = new Map();
+  // the drive's facts, from the definition's (D: a view's, at below): each terminal's kind is the definition's
+  // (V, I, or V behind R; a series resistance leaves the current free, as a held voltage does)
+  const driver = (D) => {
+    const drives = new Map();
+    return (controls = {}) => {
+      checkControls(controls, terminals, lights);
+      for (const t of terminals) {
+        const asked = controls.kind?.[t.name];
+        if (asked !== undefined && asked !== t.drive) throw new CompileError(`contacts.${t.name}: driven by ${DRIVE_NAME[t.drive]} in its definition, not by ${DRIVE_NAME[asked] ?? JSON.stringify(asked)}: a terminal's drive is its definition's (compile the device with ${asked === 'I' ? 'I' : asked === 'R' ? 'V and R' : 'V'} on that contact)`);
+      }
+      const kinds = Object.fromEntries(terminals.map((t) => [t.name, t.drive === 'I' ? 'I' : 'V']));
+      const k = JSON.stringify(kinds);
+      if (!drives.has(k)) drives.set(k, Object.freeze({ ...driveFacts(L, D, { kind: kinds }), terminalKinds: terminals.map((t) => t.drive) }));
+      return drives.get(k);
+    };
+  };
+  // (the lights that make anything: one the definition leaves dark has no channel)
+  const lit = new Set(L.channels.map((c) => c.lamp).filter((k) => k >= 0)), views = new Map();
   let key = null;
   const model = {
     // (the records too: two models of one definition whose records differ are two models. Made when first asked: a device a carry
@@ -174,22 +208,23 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
     // a message's internal keys in this definition's names (names.js; every verb's reason and
     // warnings already are)
     named: (text) => named(spec, text),
-    // the drive's facts: each terminal's kind is the definition's (V, I, or V behind R; a
-    // series resistance leaves the current free, as a held voltage does)
-    drive(controls = {}) {
-      checkControls(controls, terminals);
-      for (const t of terminals) {
-        const asked = controls.kind?.[t.name];
-        if (asked !== undefined && asked !== t.drive) throw new CompileError(`contacts.${t.name}: driven by ${DRIVE_NAME[t.drive]} in its definition, not by ${DRIVE_NAME[asked] ?? JSON.stringify(asked)}: a terminal's drive is its definition's (compile the device with ${asked === 'I' ? 'I' : asked === 'R' ? 'V and R' : 'V'} on that contact)`);
+    drive: driver(facts),
+    get whole() { return model; },
+    // the model with the lights the controls hold at 0 dark (the head)
+    at(controls) {
+      const off = lights.map((name, k) => (controls?.light?.[name] === 0 ? terminals.length + k : -1)).filter((k) => lit.has(k));
+      if (!off.length) return model;
+      const k = off.join();
+      if (!views.has(k)) {
+        const D = darkFacts(facts, new Set(off));
+        views.set(k, D === facts ? model : Object.freeze({ ...model, facts: D, drive: driver(D), whole: model }));
       }
-      const kinds = Object.fromEntries(terminals.map((t) => [t.name, t.drive === 'I' ? 'I' : 'V']));
-      const k = JSON.stringify(kinds);
-      if (!drives.has(k)) drives.set(k, Object.freeze({ ...driveFacts(L, facts, { kind: kinds }), terminalKinds: terminals.map((t) => t.drive) }));
-      return drives.get(k);
+      return views.get(k);
     },
     // the drive sample: per terminal what's driven, in the units its inputs read it in: a held
     // voltage's V̂ = V/V_T, a source's behind R likewise, a held current's I/F (mol/(m²·s));
     // controls { V: { name: volts }, I: { name: A/m² } }, each defaulting to the definition's
+    // (and each light's multiple after them, 1 where controls.light doesn't name it)
     // and back: the controls a drive sample is
     // (and R by terminal where a source is behind one: a state's controls name its every terminal's
     // kind, so a verb can tell which drive variant the state is of, carry.js)
@@ -197,11 +232,12 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
       const V = {}, I = {}, R = {};
       // (each the value that scales to the sample with the shortest decimal: 0.5 V reads 0.5, unscale.js)
       terminals.forEach((t, k) => { if (t.drive === 'I') I[t.name] = unscaled(sample[k], FARADAY); else V[t.name] = unscaled(sample[k], spec.VT); if (t.drive === 'R') R[t.name] = t.R; });
-      return { V, ...(Object.keys(I).length && { I }), ...(Object.keys(R).length && { R }) };
+      const light = Object.fromEntries(lights.map((name, k) => [name, sample[terminals.length + k]]));
+      return { V, ...(Object.keys(I).length && { I }), ...(Object.keys(R).length && { R }), ...(Object.values(light).some((x) => x !== 1) && { light }) };
     },
     driveSample(controls = {}) {
-      checkControls(controls, terminals);
-      return Float64Array.from(terminals, (t) => {
+      checkControls(controls, terminals, lights);
+      const of = (t) => {
         // (R names the drive's kind with its value: this model's, or another variant's, which the verbs
         // switch to before they get here, carry.js; R: 0 is a held voltage)
         const R = controls.R?.[t.name];
@@ -216,7 +252,8 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
         const V = controls.V?.[t.name] ?? t.V;
         if (!Number.isFinite(V)) throw new RangeError(`controls.V.${t.name}: a voltage must be finite, got ${V}`);
         return V / spec.VT;
-      });
+      };
+      return Float64Array.from([...terminals.map(of), ...lights.map((name) => controls.light?.[name] ?? 1)]);
     },
   };
   return Object.freeze(model);

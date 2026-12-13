@@ -192,15 +192,15 @@ test('a call from a state its call left inside a waveform, naming none of its te
   assert.equal(dropped(dev.advance({ from: held, by: 1e-9 })).length, 0, 'said once');
 });
 
-test('a verb\'s "not an option" list leaves out what it refuses as planned (light, until), and the planned ones say "planned, not built yet", not the draft\'s or src\'s', async () => {
+test('a verb\'s "not an option" list leaves out what it refuses as planned (until), and the planned ones say "planned, not built yet", not the draft\'s or src\'s', async () => {
   const { compile, units } = await import('../src/index.js');
   const { ohmic, semiconductor } = kit;
   const dev = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) } });
   const message = (f) => { try { f(); } catch (e) { return e.message; } assert.fail('not refused'); };
   const s = message(() => dev.solve({ bogus: 1 })), a = message(() => dev.advance({ by: 1e-9, bogus: 1 }));
-  assert.match(s, /^solve: "bogus" is not an option \(solve takes from, V, I, R, newtonOnly, budgetMs, numerics\)$/);
-  assert.match(a, /^advance: "bogus" is not an option \(advance takes from, by, to, V, I, R, record, rtol, maxStep, method, step, budgetMs, numerics, promise\)$/);
-  for (const m of [message(() => dev.solve({ light: { sun: 1 } })), message(() => dev.advance({ by: 1e-9, until: {} })), message(() => dev.advance({ by: 1e-9, record: 'steps' })), message(() => compile({}, { extensions: {} }))]) {
+  assert.match(s, /^solve: "bogus" is not an option \(solve takes from, V, I, R, light, newtonOnly, budgetMs, numerics\)$/);
+  assert.match(a, /^advance: "bogus" is not an option \(advance takes from, by, to, V, I, R, light, record, rtol, maxStep, method, step, budgetMs, numerics, promise\)$/);
+  for (const m of [message(() => dev.advance({ by: 1e-9, until: {} })), message(() => dev.advance({ by: 1e-9, record: 'steps' })), message(() => compile({}, { extensions: {} }))]) {
     assert.match(m, /planned, not built yet/);
     assert.doesNotMatch(m, /src|the draft's/);
   }
