@@ -21,7 +21,7 @@
 // worth no number, put over UNSURE off by it, in words alone. A charge speaks at a blocking contact, which has
 // nothing else to read in a steady state, where it is off by that share of the largest any terminal holds too. Elsewhere it doesn't: on a grid that has every current right a region's
 // can be 3% off, and no page reads it. (With layers: the hmin their regions need, in regrid and in words.)
-// said(reading, trust) → its error in a sentence's words; unsaid(model, estimate) → why there is no number, where
+// said(reading, trust) → its error in a sentence's words ('560 times too large', of either sign, where it is most of the reading); unsaid(model, estimate) → why there is no number, where
 // trust is 'none'. They read the state and write nothing.
 import { FARADAY } from './constants.js';
 import { evaluateState, workspace } from './assemble.js';
@@ -124,6 +124,8 @@ const round = (v, digits, down) => { const [m, e] = v.toExponential(down ? 12 : 
 export function said({ kind, value, error, scale, unit }, trust) {
   const atLeast = trust === 'at least', size = (v) => `${trust} ${round(Math.abs(v), 2, atLeast)}`, true_ = value - error;
   if (kind === 'voltage') return `${Math.abs(error) < 0.1 ? `${size(1e3 * error)} mV` : `${size(error)} V`} too ${error > 0 ? 'high' : 'low'}`;
+  const times = value / true_;
+  if (Math.abs(value) >= scale && (times > 2 || (times > 0 && times < 0.5))) return `${size(Math.max(times, 1 / times))} times too ${times > 1 ? 'large' : 'small'}`;
   if (Math.abs(true_) > 0.5 * scale && true_ * value > 0) return `${size((100 * error) / true_)}% too ${error * value > 0 ? 'large' : 'small'}`;
   return `${size(error)} ${unit} too ${error > 0 ? 'high' : 'low'}`;
 }
@@ -141,13 +143,13 @@ function advice(def, f, plain) {
 }
 
 // The grid a layer inside a cell needs: its region's own options, from hmin at the walls.
-function layeredGrid(def, spec, layers) {
+export function layeredGrid(def, spec, layers) {
   const regions = {}, own = finerGrid(def, spec, 1), num = (v) => Number(v.toPrecision(2));
   for (const { region, debye } of layers) {
-    const { name } = spec.regions[region], { hmin, hmax, ratio, minCells } = own[name];
+    const { name } = def.regions[region], { hmin, hmax, ratio, minCells } = own[name];
     regions[name] = { hmin: Math.min(num(IN_LAYER * debye), hmin ?? Infinity), ...(hmax !== undefined && { hmax }), ratio: Math.min(GROWTH, num(ratio)), minCells };
   }
-  return { regions, short: Object.entries(regions).map(([name, { hmin, hmax, ratio }]) => `hmin: ${hmin.toExponential()}, ${gridGiven(def.grid) || gridGiven(def.regions.find((r) => r.name === name).grid) ? '' : `hmax: ${num(hmax).toExponential()}, `}ratio: ${ratio} in ${layers.length > 1 ? `region '${name}'` : 'that region'}`).join(' and '), words: Object.entries(regions).map(([name, { hmin, hmax, ratio }]) => `in region '${name}' grid: { hmin: ${hmin.toExponential()}${hmax === undefined ? '' : `, hmax: ${num(hmax).toExponential()}`}, ratio: ${ratio} }`).join(' and ') };
+  return { regions, short: Object.entries(regions).map(([name, { hmin, hmax, ratio }]) => `hmin: ${hmin.toExponential()}, ${gridGiven(def.grid) || gridGiven(def.regions.find((r) => `${r.name}` === name).grid) ? '' : `hmax: ${num(hmax).toExponential()}, `}ratio: ${ratio} in ${layers.length > 1 ? `region '${name}'` : 'that region'}`).join(' and '), words: Object.entries(regions).map(([name, { hmin, hmax, ratio }]) => `in region '${name}' grid: { hmin: ${hmin.toExponential()}${hmax === undefined ? '' : `, hmax: ${num(hmax).toExponential()}`}, ratio: ${ratio} }`).join(' and ') };
 }
 
 export function gridWarning(model, state, estimate, definition) {

@@ -3,7 +3,7 @@
 //
 // CONTRACT
 //
-// check(r, { refine = true, tol = 1e-2, order = true }) → { ok, items, text, gridErrors }. r is a result a
+// check(r, { refine = true, tol = 1e-2, order = true, stability = refine }) → { ok, items, text, gridErrors }. r is a result a
 // device's call returned (the result knows its device: api.js ownerOf; a Worker's, driftlet/worker,
 // solved again on the device compiled on this thread, owner.local), with a state: a solve's, an
 // advance's, a branch's (its end) or a carry's. Anything else is refused by a KitError naming the fix:
@@ -31,6 +31,10 @@
 //   bring in, at the levels they hold, = what the channels dissipate, to 1e-6 of the gross power.
 //   Unlike the species ledgers, whose interior transport telescopes away, it weighs every box's
 //   balance by its level, so a state that isn't steady inside fails it too.
+// - stability (with stability; a steady state): stability()'s verdict at the state's own drive, its leading mode asked for
+//   alone. Unstable fails, with how fast the device would leave; undecided is null (contour: true, which can settle it,
+//   takes a few times as long as the whole check). It costs about a fifth of a check, so with refine: false, a check cheap
+//   enough for every move, it is left out unless asked for.
 // - grid (with refine; a steady state): the device regridded twice as fine (dev.regrid: each region
 //   that isn't a conductor at half its hmin, hmax, hLeft and hRight, √ of its ratio, twice its
 //   minCells; a region given no grid options at its default spacing's halves), r's state carried to
@@ -41,7 +45,7 @@
 //   false (r is the coarser grid's own state, past a limit such as a limiting current that the finer
 //   grid stops short of); within it, or any other refusal, null. Where the carry couldn't keep a conserved
 //   amount (carry.js rule 2c) the two aren't one state: over tol is null, said (and in order).
-//   Compared: every terminal's current, every ledger term (a
+//   Compared: every terminal's current and charge, every ledger term (a
 //   terminal's supply of each species, each reaction's total, light, face links; a species that doesn't
 //   move has a ledger a box, summed over its region, as the text shows them), each floating
 //   terminal's voltage (against the span of the terminals' and V_T), each record's stored charge
@@ -55,7 +59,8 @@
 //   about half. Nothing above its floor: null, "the grid is unchecked".
 //   Beside it, the grid's error as the state itself shows it (grid-error.js, grid-voice.js: Newton once more from
 //   the state, refine or not): its worst reading in words, and where it and the change part by over half of the
-//   larger, which to believe. Where it is over 2·tol and the change passed, false: the change can't see what the
+//   larger, which to believe. Where it is over 2·tol and the change passed, false, whether the two agree (both then say
+//   the error is past tol) or part: the change can't see what the
 //   coarse grid sampled wrong (a c0 profile's peak between two nodes), and falls short at first order. Where the
 //   carry there moved a conserved amount it judges alone, false over 2·tol.
 //   details.errors has each reading (grid-voice.js gridReadings); the report's gridErrors the same
@@ -89,6 +94,8 @@ import { floors } from './row-floor.js';
 import { finerGrid } from './grid.js';
 import { newton, ACCEPTED } from './steady.js';
 import { gridError } from './grid-error.js';
+import { stability } from './stability.js';
+import { fig } from './plain-words.js';
 import { gridReadings, trustOf, said, unsaid } from './grid-voice.js';
 import { KitError, need, isObj, options } from './kit-error.js';
 
@@ -124,7 +131,7 @@ const ONE_X = "check takes a result in 2.0: check(r) (1.x's check(dev, sol) took
  * @overload
  * @param {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult} r
  *   a result a device's call returned (not a copy: it must know its device)
- * @param {{ refine?: boolean, tol?: number, order?: boolean }} [opts] refine true, tol 1e-2, order true by default
+ * @param {{ refine?: boolean, tol?: number, order?: boolean, stability?: boolean }} [opts] refine true, tol 1e-2, order true, stability refine's by default
  * @returns {CheckReport}
  */
 /** @param {any} r @param {any} [opts] */
@@ -132,9 +139,9 @@ export function check(r, opts) {
   need(arguments.length <= 2 && !(isObj(r) && typeof r.solve === 'function' && r.kind === undefined), ONE_X);
   need(isObj(r) && typeof r.kind === 'string', "check takes a result in 2.0: check(r), r = dev.solve(…) (or an advance's, a branch's, a carry's)");
   need(opts === undefined || isObj(opts), ONE_X);
-  options('check', opts, ['refine', 'tol', 'order']);
-  const { refine = true, tol = 1e-2, order = true } = opts ?? {};
-  need(typeof refine === 'boolean' && typeof order === 'boolean', 'check: refine and order are true or false');
+  options('check', opts, ['refine', 'tol', 'order', 'stability']);
+  const { refine = true, tol = 1e-2, order = true, stability: settles = refine } = opts ?? {};
+  need(typeof refine === 'boolean' && typeof order === 'boolean' && typeof settles === 'boolean', 'check: refine, order and stability are true or false');
   need(typeof tol === 'number' && tol > 0 && Number.isFinite(tol), `check: tol is a relative tolerance > 0 (1e-2 by default), got ${tol}`);
   need(!['impedance', 'stability'].includes(r.kind), `check: a${r.kind === 'impedance' ? 'n' : ''} ${r.kind} result reads the state it was given and holds none: check that state's result (the solve it came from)`);
   need(STATE_KINDS.includes(r.kind), `check: a '${r.kind}' result: check reads a solve's, an advance's, a branch's or a carry's`);
@@ -174,9 +181,10 @@ export function check(r, opts) {
     const book = balance(model, state, sol);
     items.push(book.item);
     items.push(power(model, state));
+    if (settles) items.push(staying(owner.model, state));
     estimate = gridEstimate(owner, model, state);
     if (refine) {
-      const finer = {}, item = gridCheck(owner, r, sol, book, tol, finer), errors = estimate.trust !== 'none' && estimate.readings, said = compared(estimate, finer, tol);
+      const finer = {}, item = gridCheck(owner, r, sol, book, tol, finer), errors = estimate.trust !== 'none' && estimate.readings, said = compared(estimate, finer, tol, item.ok === false);
       items.push({ ...item, ...(said.fails && item.ok !== false && { ok: false }), summary: item.summary + said.words, ...(errors && { details: { ...item.details, errors } }) });
     }
     if (refine && order && model.spec.species.length > 1) items.push(orderCheck(owner, r, sol, book));
@@ -501,6 +509,17 @@ function power(model, state) {
   };
 }
 
+// --- whether the device would stay in it
+function staying(model, state) {
+  const name = 'stability', s = stability(model, state, { modes: 1 }), lead = s.modes[0]?.lambda, details = { verdict: s.verdict, modes: s.modes.map(({ lambda, error }) => ({ re: lambda.re, im: lambda.im, error })), reason: s.reason };
+  const time = (v) => { const [k, u] = v >= 1 ? [1, 's'] : v >= 1e-3 ? [1e3, 'ms'] : v >= 1e-6 ? [1e6, 'µs'] : v >= 1e-9 ? [1e9, 'ns'] : [1e12, 'ps']; return `${fig(v * k)} ${u}`; };
+  if (s.verdict === 'unstable') {
+    return { name, ok: false, details, summary: `the device would leave this state within about ${time(1 / lead.re)}: with its terminals held as they are, a small disturbance grows 2.7 times in that time${lead.im ? `, swinging at ${fig(Math.abs(lead.im) / (2 * Math.PI))} Hz` : ''}. It is a steady state, but not one a real device stays in (the middle leg of a folded curve is made of these). advance from another state (rest, say) shows where the device goes` };
+  }
+  if (s.verdict === 'stable') return { name, ok: true, details, summary: `the device stays in this state${s.window?.modesResolved && lead?.re < 0 ? `: a small disturbance dies out, the slowest over about ${time(-1 / lead.re)}` : ''}` };
+  return { name, ok: null, details, summary: 'not decided: no small disturbance that grows was found, but one may have been missed. dev.stability({ from: r, contour: true }) counts them, in a few times this check\'s time' };
+}
+
 // --- the grid twice as fine
 // (the state's drive, as a call names it: each terminal but one that passes nothing, a sealed end or a
 // port of neutral species, which a call refuses to drive and the state holds at 0 by structure; named,
@@ -601,7 +620,7 @@ function shapedErrors(model, readings, trust) {
 // The estimate beside the finer solve (finer, its { model, state }; empty where it gave none): { words, its worst
 // reading and, where the two part, which to believe; fails, the estimate over twice tol where the finer solve passed }.
 // Halving the cells of a second-order scheme moves a reading by 3/4 of its error.
-function compared(estimate, finer, tol) {
+function compared(estimate, finer, tol, failed) {
   const say = (words, fails = false) => ({ words, fails });
   if (estimate.reason) return say(`. This grid's own error isn't estimated (${estimate.reason.replace(/^no estimate: /, '')})`);
   const { trust, est, readings } = estimate;
@@ -617,7 +636,10 @@ function compared(estimate, finer, tol) {
   const rows = real.map((q) => ({ ...q, change: (q.value - b.get(q.key)) / q.scale })), size = (q) => Math.max(Math.abs(q.relative), (4 / 3) * Math.abs(q.change));
   // (apart by over half of the larger, where that is past half of tol)
   const apart = rows.filter((q) => size(q) > tol / 2 && Math.abs(q.relative - (4 / 3) * q.change) > 0.5 * size(q));
-  if (!apart.length) return say(`${own}, and the finer solve agrees`);
+  if (!apart.length) {
+    const over = Math.abs(worst.relative) > 2 * tol;
+    return say(`${own}, and the finer solve agrees${over && !failed ? `: that is over ${sig(2 * tol, 1)}, so refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest` : ''}`, over);
+  }
   const q = apart.reduce((m, x) => (size(x) > size(m) ? x : m)), less = Math.abs(q.change) < Math.abs(q.relative);
   const both = `. The two part over ${q.name}: ${said(q, trust)} by the estimate, ${said({ ...q, error: (4 / 3) * q.change * q.scale }, 'about')} by the finer solve's change. `;
   return say(own + both + (less
@@ -697,6 +719,11 @@ function gridCheck(owner, r, sol, book, tol, finer) {
   });
   // the charge each record holds, against itself, a floor at a thousandth of the largest and 1e-9 of the gross
   const qa = charges(model, book.ws), qb = charges(fineModel, fineBook.ws);
+  // (and each terminal's own, a plate's whose φ is pinned held by no store)
+  for (const t of model.terminals) {
+    const what = t.name === 'left' || t.name === 'right' ? `the ${t.name} contact's charge` : `port '${t.name}' charge`, a = sol.terminals[t.name]?.charge, b = fineSol.terminals[t.name]?.charge;
+    if (Number.isFinite(a) && Number.isFinite(b)) { qa.by.set(what, a); qb.by.set(what, b); }
+  }
   const scaleQ = Math.max(maxOf(qa.by.values(), Math.abs, 0), maxOf(qb.by.values(), Math.abs, 0));
   const floorQ = Math.max(1e-3 * scaleQ, 1e-9 * qa.content);
   if (scaleQ > floorQ) for (const [what, a] of qa.by) {

@@ -66,15 +66,17 @@ console.log(`I = ${r.terminals.right.current.toFixed(1)} A/m²`); // => I = 2198
   - a species of the bath (`'Cl-'`): the terminal's voltage is that ion's level. That's an
     electrode reversible to the ion whose other participants are elements in their standard
     states (for Cl⁻ a chlorine electrode), which is all one needs between two alike.
-  - a kit electrode (`AgAgCl`, `SHE`): the terminal's voltage is that electrode's wire, dipped in
-    the bath. An Ag/AgCl wire sits $`-\mu^\circ_{\mathrm{AgCl}}/F`$ below the chloride
+  - a kit electrode (`AgAgCl`, `RHE`): the terminal's voltage is that electrode's wire, dipped in
+    the bath, at the bath's own chloride or pH. An Ag/AgCl wire sits $`-\mu^\circ_{\mathrm{AgCl}}/F`$ below the chloride
     level at the device's temperature (1.138 V at 25 °C).
   - `'phi'`: the terminal's voltage is the bath's φ, an ideal salt bridge, the convention of
     membrane potentials. It's exact only between ideal solutions of one material, so every bath
     of the device must then be read so, and 2.0 refuses it elsewhere.
 
-  `offset` (V) places the reference species relative to the terminal, its level at V + `offset`
-  (to read a solution against SHE, say); it adds to a kit electrode's own.
+  `offset` (V) places the reference species relative to the terminal, its level at V + `offset`; it adds to
+  a kit electrode's own. To read against SHE, `{ reference: SHE, offset }` with `offset` the proton's
+  (RT/F) ln a (−0.414 V at pH 7): without it `SHE` in a bath off 1 M H⁺ is an RHE, and the result
+  warns, `definition.she`, giving the number. With kit aqueous data `'phi'` is the SHE scale too.
 - **Every species that moves in the end region is in `c` or in `sealed`.** A bath is a reservoir,
   so a species it holds none of is given as a trace (1e-6 of the rest or so, with its
   counter-ions' share), which holds it near zero there. `sealed: ['K+']` says instead that the bath
@@ -235,12 +237,14 @@ and a space (`2 e-`); names may start with digits (`3He`).
   [reading level diagrams](visualization.md)). With `{ standard: true }` every species is at its
   reference concentration instead, at its standard level $`\mu^\circ + zF\phi`$ (`r.muStd`; a
   neutral species' $`\mu^\circ`$ alone).
-- **`SHE`** and **`AgAgCl`** are the kit's reference electrodes, each `{ equation, fixed, ion,
+- **`SHE`**, **`RHE`** and **`AgAgCl`** are the kit's reference electrodes, each `{ equation, fixed, ion,
   offset }`: the couple with its solids' and gas's μ, the ion it exchanges, and that ion's level
   above the wire's electrons. `SHE` is
-  2 H⁺ + 2 e⁻ ⇌ H₂ with $`\mu_{\mathrm{H_2}} = 0`$, so its level is the proton's,
-  `r.V['H+']`, and with kit aqueous data its standard level is $`\phi`$ at every T. `AgAgCl` is
-  AgCl + e⁻ ⇌ Ag + Cl⁻. The object's fields give the offset and AgCl's μ° at 25 °C
+  2 H⁺ + 2 e⁻ ⇌ H₂ with $`\mu_{\mathrm{H_2}} = 0`$. What chemists call SHE is its standard level,
+  `level(r, SHE, { standard: true })`, $`\phi`$ at every T with kit aqueous data. Its level in the solution as it is,
+  `level(r, SHE)`, is the proton's, `r.V['H+']`: the reversible hydrogen electrode, 59 mV lower per pH
+  unit. `RHE` is the same electrode under that name. `AgAgCl` is
+  AgCl + e⁻ ⇌ Ag + Cl⁻, a wire in the solution's own chloride (not the saturated-KCl electrode, 0.197 V). The object's fields give the offset and AgCl's μ° at 25 °C
   (1.13788 V and −109.789 kJ/mol). As a reference, it uses the device's T between 0 and 50 °C,
   including in a port's bath, `level(r, AgAgCl)`, `traces()` and
   `zeroCharge: { E, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }`. Outside that range, or in
@@ -295,7 +299,7 @@ A chemical step at a face (`2 H = H2` beside `H+ + e- = H`) comes back too, with
 current, and a level of NaN. The net `current` is their sum. Plotting log|current| against V gives
 the Evans diagram. The net crosses zero at the spot's open-circuit potential, between the couples'
 levels, and the metal's actual level is where the solve put it. Against SHE, subtract
-`level(r, SHE)` at the spot.
+`level(r, SHE, { standard: true })` at the spot; `level(r, RHE)` gives the RHE scale.
 
 The rates are the solver's own compiled laws with the metal's level moved, so at the result's
 level each is the result's to the last bit, a fast couple's near-equilibrium remainder too, and a
@@ -414,7 +418,7 @@ terminal's `V` or `I`, or a [`light`](device.md#light), in `advance()`'s control
   so a paced loop that hands every frame the whole wave hears it once); `shift` is the spelling for
   "from now". The other way round, a frame that stops inside a wave and a next call that doesn't
   name it hold the wave at its value there (warning `advance.waveform-dropped`): hand every frame
-  the wave. Late on the clock a short
+  the wave, until it has ended. Late on the clock a short
   segment can't be placed: at $`t = 10^9`$ s the clock's resolution is 0.12 µs, so a 10 ns ramp
   would round to a step, and `shift` refuses any segment it would move by more than $`10^{-3}`$ of
   its length (run such a transient on a clock near zero).
@@ -699,7 +703,7 @@ console.log(unitWarnings(def)[0].code); // => units.D
 
 ## Checking a result
 
-`check(r, { refine, tol, order })` checks a result, and says what it compared, so a page can show
+`check(r, { refine, tol, order, stability })` checks a result, and says what it compared, so a page can show
 that its numbers hold up. Each verdict rests on a second route to the same numbers, never on the
 call's own say-so. `r` is the result a `solve`, an `advance`, a `branch` or a `carry` returned (a
 result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev, sol)`).
@@ -726,9 +730,14 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
   at the levels they hold, must equal what the channels dissipate. The species ledgers can't see a
   state that isn't steady inside, because their interior transport telescopes away; this one weighs
   every box's balance by its level, so it can.
+- **stability**, in a steady state (unless `refine: false` or `stability: false`): whether the device would
+  stay in it, by `dev.stability`. A steady state it would leave fails, with how soon ("within about 3.5 ms: … a small
+  disturbance grows 2.7 times in that time, swinging at 87 Hz"): an axon held past the current it fires at has one,
+  and so does every point on the middle leg of a folded curve, where a FAIL is what you'd expect. `?` where it can't
+  be decided; `dev.stability({ from: r, contour: true })` often can, in a few times the time.
 - **grid**, in a steady state (unless `refine: false`): the device regridded twice as fine
   (`dev.regrid`: half of each `hmin` and `hmax`, the square root of each `ratio`), the state
-  carried there and solved. These must agree to `tol`: every terminal's current; every ledger
+  carried there and solved. These must agree to `tol`: every terminal's current and charge; every ledger
   term (each terminal's supply of each species, each reaction's total, light, face links); each
   floating terminal's voltage (against the span of the terminals' voltages or the thermal voltage,
   so it doesn't matter where 0 V is); and each stored charge (a region's, a face's layers and
@@ -743,9 +752,9 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
   this grid's state lies past a limit (a limiting current, say) that the finer grid stops short
   of, which fails. It costs a solve, so run it once, not on every slider move. Beside the change it says
   what this grid's own estimate makes of its worst reading (below), and, where the two part, which to
-  believe: the estimate where it's over twice `tol` and the change missed it, which fails the item (a
+  believe. Over twice `tol` the estimate fails the item, whether the change bears it out or missed it (a
   profile in `c0` with a peak between two nodes, which the finer grid is handed as the coarse one
-  sampled it; a first-order drift); the change where the cells at a wall are long for the layer there.
+  sampled it; a first-order drift). The change is the one to believe where the cells at a wall are long for the layer there.
 - **order**, in a steady state of more than one species (unless `refine: false` or
   `order: false`): the device with its species listed in reverse, solved again. The same physics
   must give the same steady state: each terminal's voltage and current, each species' amount.
@@ -788,7 +797,7 @@ const dev = compile({
 });
 const report = check(dev.solve());
 console.log(report.ok); // => false
-console.log(report.text); // => ok   result, ok   balance, ok   power, FAIL grid, ok   order
+console.log(report.text); // => ok   result, ok   balance, ok   power, ok   stability, FAIL grid, ok   order
 // ok   result: a steady state, the solve's
 // ?    warnings: 1: e- at x = 292.4 nm in region 'emitter' is too dense for Boltzmann statistics, which count
 //      1.1 times too many there: a voltage can be off by 3.2 mV. Give Si statistics: [{ type: 'fermi-dirac',
@@ -797,6 +806,7 @@ console.log(report.text); // => ok   result, ok   balance, ok   power, FAIL grid
 //        e-: light 'sun': +2.99e-3 (289 A/m²); left contact: -1.94e-3 (-188 A/m²); right contact: -6.18e-4 (-59.7 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²)
 //        h+: light 'sun': +2.99e-3 (289 A/m²); right contact: -2.48e-3 (-239 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²); left contact: -8.23e-5 (-7.94 A/m²)
 // ok   power: what comes in (light 'sun' 146, the right terminal -89.8) is what is dissipated, 56.1 W/m², to 9e-16
+// ok   stability: the device stays in this state: a small disturbance dies out, the slowest over about 840 ns
 // FAIL grid: on a grid twice as fine (172 → 339 nodes), the largest change is region 'base' charge,
 //      -1.8674e-3 → -1.8273e-3 C/m² (0.021, over 0.01: refine the grid (dev.regrid: hmin, hmax), most
 //      likely where profiles are steepest)
@@ -980,7 +990,8 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
 ```
 
 - **`set(controls)`** is a drive, `{ V, I, R }` by terminal and `light`, as a verb's controls, merged into the
-  drive the device holds. It's a warm solve from the last good state, with no recompile; if that
+  drive the device holds: what the last `set()`s named, or the last `advance()` since (a waveform at its value where the frame
+  stopped). It's a warm solve from the last good state, with no recompile; if that
   fails, a cold solve at the whole drive. Naming `I` at a terminal held at `V` switches it, and
   naming `V` switches it back: `set({ I: { right: 0 } })` disconnects the right one, a gate or a
   charged plate then keeping its charge through every `edit()` while its voltage moves, and

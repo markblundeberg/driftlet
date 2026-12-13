@@ -59,7 +59,8 @@ test('N1: a steady state that holds a reaction far from equilibrium because noth
   const dev = compile(cell()), root = internalsOf(dev).model;
   const held = dev.solve({ V: { left: 2.8242797822700827 } });
   assert.ok(held.ok, held.reason);
-  assert.deepEqual(held.warnings.map((w) => w.code), [], 'held at a voltage: steady');
+  // (2.8 V from its rest: more ions at the layer's plane than a solution holds, and nothing of a frozen state)
+  assert.deepEqual(held.warnings.map((w) => w.code), ['statistics.concentrated'], 'held at a voltage: steady');
   assert.ok(held.interfaces['Pt|water'].bare < 1e-50, `bare ${held.interfaces['Pt|water'].bare}`);
   const floating = dev.advance({ from: held, by: 0, I: { left: 0 } });
   assert.ok(floating.ok, floating.reason);
@@ -70,6 +71,6 @@ test('N1: a steady state that holds a reaction far from equilibrium because noth
   assert.ok(Math.abs(w.rate) < 1e-40, `its rate ${w.rate}`);
   assert.match(w.detail, /reactions\[1\] of face 'Pt\|water' \(Fe3\+ \+ e- = Fe2\+\) sits 13\d RT from equilibrium/);
   assert.match(w.detail, /a frozen state, not the rest, and the voltage of 'left', at a held current, is where the start left its charge/);
-  assert.deepEqual(said(held).map((x) => x.code), [], 'held: no word');
+  assert.ok(!said(held).some((x) => x.code === 'solve.frozen'), 'held: no word');
   assert.deepEqual(said(dev.solve()).map((x) => x.code), [], 'the rest: no word');
 });

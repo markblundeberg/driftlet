@@ -17,7 +17,8 @@ below adds to it.
 - **A light that answers in frequency, and in colour.** `light` is a drive of the call, but
   `impedance` excites terminals alone: light-modulated spectra (IMPS, IMVS) need a right-hand side
   from the light's entry in the drive sample, and a name for what they return. A beam's `alpha` is
-  still hardware, an edit.
+  still hardware, an edit, and a layer that absorbs and makes no pairs (a metal, a contact layer of one carrier)
+  can't take its share of one.
 - **`until` at a point inside the device** (a concentration, φ across a membrane), read as
   `record.probes` are: it stops at a terminal's V or current alone.
 - **`record: 'steps'`, and extensions** (`compile(def, { extensions })`): a trace at every
@@ -44,7 +45,7 @@ below adds to it.
   semiconducting host, its carrier with statistics of its own; a transition state that feels a share
   of the interaction g, where today only the vacancy does.
 - **src statistics.** Custom models (an extension, above); a warning where an ion is left out of
-  Debye–Hückel's κ, or where its single-ion split shows on ε > 0; flow, mixing, light and
+  Debye–Hückel's κ, or where its single-ion split shows on ε > 0; flow, mixing and
   Maxwell–Stefan under a model (its K in place of C in the friction, its thermodynamic factor in the
   drive). Gaussian and exponential densities of states, for organic semiconductors. Several models
   on one species (crowding plus activity). A graded c_ref under the lattice or Debye–Hückel.
@@ -60,8 +61,6 @@ below adds to it.
   viscous drag, Darcy flow; a moving boundary; a face passing every species; a pressure readout (p̃
   is an unknown already). The mass frame needs conserved combinations with weights that aren't
   integers.
-- **Light through several materials as one source,** today one entry per material, each given the
-  flux that reaches it.
 - **What a device says of itself.** `describe()` with the built-in and open-circuit potentials (they
   need a solve) and n_i; each terminal against SHE in a result; a trap level given against a band
   edge (SRH takes n₁); half-reactions as vacuum anchors.
@@ -80,7 +79,7 @@ below adds to it.
 ### Where the solver still refuses or says less than it should
 
 Each is loud: a refusal, a warning or an `undecided`, never a wrong answer without one, but for the
-first.
+first two.
 
 - **A slow mode behind a barrier inside one stretch passes as steady.** Two films joined through a
   high barrier, a slow reaction in one: its species stay where the cold start put them, and `solve`
@@ -88,6 +87,10 @@ first.
   and a stretch runs through any barrier. Refusing it needs stretches split at slow transfers;
   reaching it needs the film's balance on rows whose floors are its external channels', since its
   sources (1e-29) sit far under its internal transport's.
+- **A concentrated (Maxwell–Stefan) electrolyte's limiting current creeps on coarse cells, unwarned.** On ten
+  cells of a 100 µm cell it read 33% high at 2 V, on twenty 15%. `grid.depleted` reads the ideal ions' own sum, and here
+  the solvent's friction stands in D's place: the ions' friction with one another cancels in the sum, so the same
+  accounting should hold with c_S/(c_T·Đ_iS). `check(r)`'s finer solve shows it.
 - **A held current past what a junction saturates at** is told slowly: the march in its voltage goes
   its whole 120 steps, 6 V, before it says so (a lit GaAs stack asked for three times what it gives:
   3 minutes). A plateau isn't proof of a limit, since a cell's photocurrent is one until it turns on.
@@ -95,8 +98,9 @@ first.
   refused by name. Its conserved charge telescopes to the gate's, and the law's row makes the system
   singular; probably the body's floating level needs an island's treatment.
 - **`undecided` where the answer is stable.** The dissipation certificate fails near a regenerative
-  device's folds (a thyristor, bistable's outer branches behind R) and with active gates, and
-  `contour: true` refuses every ε = 0 device, as its matrix at infinity is singular by its index.
+  device's folds (a thyristor, bistable's outer branches behind R) and with active gates.
+  `contour: true` decides the gated ones (the squid membrane at rest, 124 modes, in 2 s); it still refuses an ε = 0
+  region whose amounts are closed, and an electrode's face, whose matrix at infinity is singular.
   Behind R, a Nyquist count of 1 + R·Y(iω) is the honest route.
 - **The thyristor's leading mode at a held current** is dropped for the wrong reason: near a pole
   the factor is good, but the solve's forward estimate can't shrink along the mode itself, so the
@@ -162,6 +166,14 @@ measured whether it shares them.
   equilibrium stays exact. Not a bare current–overpotential curve, which loses the concentrations
   and can break detailed balance.
 - **Non-isothermal transport** (Soret, Seebeck, a heat equation), which stays local.
+- **For a major: a flux law for a neutral salt that runs out.** Scharfetter–Gummel holds the field constant in a cell;
+  in a strictly neutral one it goes as 1/c, so a limiting current on coarse cells reads too large (the warning
+  `grid.depleted` says by how much). For ions of one |z| and no fixed charge Planck's field is exact: Σc is linear in a cell and φ̂ linear in
+  ln Σc, so $`N_i h/D_i = (c_0 - c_1 e^{z\Delta\hat\varphi})\,/\,\langle e^{z\hat\varphi}\rangle`$ with
+  $`\langle e^{z\hat\varphi}\rangle = (\rho^{p+1} - 1)/((p+1)(\rho - 1))`$, $`\rho`$ the ratio of the ends' Σc and
+  $`p = z\Delta\hat\varphi/\ln\rho`$: SG again as ρ → 1, still two nodes, zero at equilibrium, and exact for the
+  ambipolar profile on any grid (to 4e-14 of an integration of four ions, in a cell alone; not built). It moves today's results, each ion's flux comes to read every
+  ion at both ends, and mixed valences, a membrane's fixed charge and statistics need a form of their own.
 - **For a major:** the band data's keys (`Eg`, `Nc` in eV and cm⁻³ under bare names, where the kit
   is SI), and moving out of the core what few pages use and every path pays for.
 

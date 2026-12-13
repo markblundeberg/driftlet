@@ -278,6 +278,7 @@ npm run bench      # the solver's work counters against bench/baseline.json (--c
 npm run stress     # random devices, every result checked
 npm run promise    # random transients, each held to advance's promise against finer references
 npm run carry      # random edits, each carried state judged by saying the edit another way
+npm run cuts       # random transients run whole, in frames, slices, clones, a Worker and live(): one answer
 npm run goes-on    # the docs' devices edited as a slider does: each carries, and steps on (--check, --save, --against)
 npm run types      # TypeScript declarations from the JSDoc (fetches TypeScript via npx)
 npm run smoke      # every demo in headless Chrome, every control to its extremes (CHROME=… to choose)

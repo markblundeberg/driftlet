@@ -140,7 +140,8 @@ test('a doping slider on a trap device: live() here and in a Worker, five edits 
 
 test('check() passes docs/kit.md\'s trap device, its boxes\' ledgers gathered by region: the grid item compares each region\'s trapping', () => {
   const r = ok(compile(diode({ grid: { hmin: 1e-9, hmax: 2e-8 } })).solve()), report = check(r), item = (n) => report.items.find((i) => i.name === n);
-  assert.ok(report.ok && report.items.every((i) => i.ok === true), report.text);
+  // (a trap under bias: no certificate decides its stability, and none of its modes grows)
+  assert.ok(report.ok && report.items.every((i) => i.ok === true || (i.name === 'stability' && i.ok === null)), report.text);
   const d = item('grid').details.diffs.find((q) => q.what === 'X0 in p: e- + X0 = X-');
   // (each pair trapped on the p side: the region's share of the recombination, by the profiles)
   const rate = r.bulkReactions[0].rate, p = r.x.findIndex((x, k) => k && x === r.x[k - 1]);

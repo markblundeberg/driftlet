@@ -70,8 +70,58 @@ function contourPlan(model, p) {
   return exact ? compileOperator({ sizes: L.sizes, border: L.border + p.islands.length, J, M, fixed, laws }) : p.plan;
 }
 
+// In a strictly neutral region (ε = 0) φ̂ holds no field: it is what keeps Σ z_i·n_i fixed, so the rows' leading
+// matrix is singular there (the charge the balances store is a row of its own) and nothing could be said at infinity.
+// One balance a node is written as the charge's instead, Σ z_i·(balance i) + s·(the node's charge row, minus the
+// charge): the storage the two share cancels term by term, and what is left is the current's own continuity. Across a
+// face with a gap (a membrane, an electrode's layer) the two sides' charges are each other's, and one of them is
+// written as their sum. Row operations, their determinant a constant, so the zeros stay where they are. A node a law
+// or an island has a row of is left alone.
+function chargeRows(model, p, entries) {
+  const L = model.layout, { grid, regions, materials, faces } = model.spec, taken = new Set(p.lawRows), at = new Map(), charge = new Map();
+  for (const { rows } of p.islands) for (const r of rows) taken.add(r);
+  // (a storage that cancels to rounding in every term, a contact's neutral box's, is none)
+  const none = (list) => list.every(([, , m, , em]) => Math.abs(m) <= em);
+  entries.forEach((list, r) => { if (none(list)) entries[r] = list.map(([c, j, , ej]) => [c, j, 0, ej, 0]); });
+  for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'balance' && L.gauge[r] !== 0 && L.node[r] >= 0) { if (!at.has(L.node[r])) at.set(L.node[r], []); at.get(L.node[r]).push(r); }
+  // Σ w·row over parts [r, w], an algebraic row (no storage) multiplied by s: its entries where no storage is left, or null
+  const algebraic = (r) => entries[r].every(([, , m, , em]) => m === 0 && em === 0);
+  const combine = (parts) => {
+    const sum = new Map();
+    for (const [r, w] of parts) {
+      const lift = algebraic(r), a = Math.abs(w);
+      for (const [c, j, m, ej, em] of entries[r]) {
+        const t = sum.get(c) ?? [0, 0, 0, 0, 0];
+        if (lift) { t[1] += w * j; t[3] += a * ej; t[4] += a * Math.abs(j); } else { t[0] += w * j; t[1] += w * m; t[2] += a * (ej + 4 * EPS * Math.abs(j)); t[3] += a * em; t[4] += a * Math.abs(m); }
+        sum.set(c, t);
+      }
+    }
+    return [...sum].map(([c, [j, m, ej, em, size]]) => (Math.abs(m) <= 16 * EPS * size + em ? [c, j, 0, ej + 4 * EPS * Math.abs(j), 0] : [c, j, m, ej + 4 * EPS * Math.abs(j), em + 8 * EPS * size])).filter(([, ...t]) => t.some((v) => v !== 0));
+  };
+  for (let q = 0; q < L.n; q++) {
+    const g = L.node[q], rows = at.get(g);
+    if (L.keys[q] !== `phi@${g}` || !rows || rows.some((r) => taken.has(r)) || materials[regions[grid.nodeRegion[g]].material].epsr > 0 || !algebraic(q)) continue;
+    const own = (r) => Math.abs(entries[r].find(([c]) => c === r)?.[2] ?? 0), into = rows.reduce((a, b) => (own(b) > own(a) ? b : a));
+    // (a face whose sides share their levels has one set of balances for two nodes' amounts: both their charge rows)
+    const shared = [g - 1, g + 1].filter((k) => grid.nodeRegion[k] !== undefined && grid.nodeRegion[k] !== grid.nodeRegion[g] && !at.has(k)).map((k) => L.slotOf.get(`phi@${k}`)).filter((k) => k >= 0 && algebraic(k));
+    entries[into] = combine([...rows.map((r) => [r, L.gauge[r]]), [q, 1], ...shared.map((k) => [k, 1])]);
+    charge.set(g, into);
+  }
+  faces.forEach((_, f) => {
+    const sides = [grid.regionEnd[f], grid.regionStart[f + 1]].map((g) => charge.get(g) ?? (materials[regions[grid.nodeRegion[g]].material].conductor && at.get(g)?.length === 1 && !taken.has(at.get(g)[0]) ? at.get(g)[0] : -1));
+    if (sides.some((r) => r < 0 || algebraic(r))) return;
+    const own = []; // (the face's own rows that hold a charge: its planes')
+    for (const { slot } of L.faces.find((fc) => fc.index === f)?.unknowns ?? []) if (slot >= 0 && algebraic(slot) && !own.includes(slot)) own.push(slot);
+    for (let mask = 0; mask < 1 << Math.min(own.length, 6); mask++) for (const w of [1, -1]) {
+      const sum = combine([[sides[0], 1], [sides[1], 1], ...own.filter((_, k) => mask & (1 << k)).map((r) => [r, w])]);
+      if (sum.every(([, , m]) => m === 0)) { entries[sides[1]] = sum; return; }
+    }
+  });
+  return entries;
+}
+
 function contourEntries(model, p) {
-  const entries = contourPlan(model, p).bind({ ...p.values, b: [0, 1] }).entryEnclosures();
+  const entries = chargeRows(model, p, contourPlan(model, p).bind({ ...p.values, b: [0, 1] }).entryEnclosures());
   const L = model.layout, order = new Int32Array(entries.length);
   // Eliminate independent groups at each level of the chain. Leave a
   // face multiplier and its adjacent nodes together so its matching

@@ -175,6 +175,7 @@ import { pairResolution, lendFlow } from './row-floor.js';
 import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './linear-analysis.js';
 import { slotReadouts, impedanceShapes } from './mode-shapes.js';
 import { fig } from './plain-words.js';
+import { signalLayers, layerCharge, signalError, signalWarning, SIGNAL_ERROR } from './signal-layer.js';
 
 const OPTIONS = {
   terminals: ['right'], profiles: false, laws: true, probe: true, rtol: 1e-13, xtol: 1e-12, maxSteps: 8, currentTol: 1e-6,
@@ -275,7 +276,7 @@ function refuse(reason, fault) {
 // in (readout.js neutralBulk: κ/ε at its least conductive node), which the model leaves out: there an
 // admittance isn't the resolved one's (on 10 mol/m³ NaCl, 9% off at a tenth of the onset and 68% at it). A
 // tenth of the onset is the line.
-function impedanceWarnings(model, state, out) {
+function impedanceWarnings(model, state, out, signal) {
   const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
   const warnings = cautions(model, state.u, state.uLo, Vhat);
   if (model.layers?.length) {
@@ -288,6 +289,11 @@ function impedanceWarnings(model, state, out) {
         detail: `region:${b.region} is strictly neutral (ε = 0), and its own displacement, which the model leaves out, sets in near κ/ε = ${b.onset.toPrecision(3)} rad/s; the highest rate asked, ${top.toPrecision(3)} rad/s, is past a tenth of that, where the admittance isn't a resolved bulk's (9% off at a tenth, 68% at the onset, in the case measured): resolve the region (ε > 0) for those frequencies` });
     }
   }
+  if (signal?.worst) {
+    const { worst, upTo, layers } = signal, hertz = (w) => `${fig(w / (2 * Math.PI))} Hz`, laplace = !!out.s;
+    const layered = signalWarning(model, layers, worst, warnings, { what: 'the impedance reads', reads: ['small', 'large'], at: laplace ? '' : ` at ${hertz(worst.omega)}`, more: laplace || !(upTo > worst.omega) ? '' : `, and is over ${100 * SIGNAL_ERROR}% off up to ${hertz(upTo)}` });
+    if (layered) warnings.push(layered);
+  }
   return warnings;
 }
 
@@ -298,8 +304,8 @@ export function impedance(model, state, options) {
     const at = atCall(model, state, {}, 'impedance');
     if (at.reason) return told(model?.spec, refuse(at.reason));
     ({ model, state } = at);
-    const out = impedanceRun(model, state, options);
-    return told(model?.spec, out.omega ? { ...out, warnings: impedanceWarnings(model, state, out) } : out);
+    const { signal, ...out } = impedanceRun(model, state, options);
+    return told(model?.spec, out.omega ? { ...out, warnings: impedanceWarnings(model, state, out, signal) } : out);
   } catch (error) {
     throw namedError(model?.spec, error);
   }
@@ -596,7 +602,7 @@ function impedanceRun(model, state, options = {}) {
   const lawRe = new Float64Array(laws.length), lawIm = new Float64Array(laws.length);
   const Zdirect = new Float64Array(2);
   const points = new Array(m);
-  const diagnostics = { laws: laws.length, islands: islands.map((isl) => ({ rows: isl.rows.length, pin: L.keys[isl.pin] })), readings: readings.map((r) => r.at), factorizations: 0, refinementSteps: 0, exchanges: 0, readbacks: readbackCurrents };
+  const diagnostics = { laws: laws.length, islands: islands.map((isl) => ({ rows: isl.rows.length, pin: L.keys[isl.pin] })), readings: readings.map((r) => r.at), factorizations: 0, refinementSteps: 0, exchanges: 0, signalError: 0, readbacks: readbackCurrents };
 
   // every reading at (x + xLo, e_b), with its gross and its resolution (|d| through the same terms)
   function read(sr, si, sAbs) {
@@ -691,6 +697,21 @@ function impedanceRun(model, state, options = {}) {
     return impedanceShapes(model, { phi, mu, c, slots, lo, amounts, storage, pins }, b, kinds[b], charges);
   };
   const zq = new Float64Array(2);
+  // How far the layers of charge the response drives put Z off where the grid is too coarse for them (signal-layer.js):
+  // its worst frequency's, and the highest it passes SIGNAL_ERROR at. (At a rate left of the axis Z can be at a pole, its
+  // share of anything there no error: not judged.)
+  const layers = k === 1 ? signalLayers(model, ws) : [], signal = { layers, worst: null, upTo: 0 }, held0 = held[0];
+  const judgeLayers = (q, sr, w) => {
+    const over = [sr, w], dr = held0 >= 0 ? x.re[held0] + xLo.re[held0] : 1, di = held0 >= 0 ? x.im[held0] + xLo.im[held0] : 0;
+    cdiv(1, 0, dr, di, zq);
+    const [a, b] = zq, per = FARADAY / model.VT, charges = layers.map((layer) => { const [re, im] = layerCharge(layer, ws, x, xLo, n); return [per * (re * a - im * b), per * (re * b + im * a)]; });
+    cdiv(Y.re[q], Y.im[q], over[0], over[1], zq);
+    const e = signalError(layers, charges, [zq[0], zq[1]]), size = Math.hypot(e.re, e.im);
+    diagnostics.signalError = Math.max(diagnostics.signalError, size);
+    if (!(size > SIGNAL_ERROR)) return;
+    signal.upTo = Math.max(signal.upTo, w);
+    if (!(size <= signal.worst?.size)) signal.worst = { ...e, size, omega: w };
+  };
   const causes = []; // (a failed point's cause, where it is a known one: 'dc', 'slow', 'still', or { behind } the terminal's name)
   for (let q = 0; q < m; q++) {
     const w = omega[q], sr = rateRe?.[q] ?? 0, sAbs = rateRe ? Math.hypot(sr, w) : w;
@@ -890,6 +911,7 @@ function impedanceRun(model, state, options = {}) {
         Y.im[(q * k + a) * k + col] = currents.im[(q * nt + driven[a]) * k + col];
       }
     }
+    if (layers.length && sAbs > 0 && sr >= 0) judgeLayers(q, sr, w);
     if (Z && held[0] >= 0) { Z.re[q] = Zdirect[0]; Z.im[q] = Zdirect[1]; } // (δV/δI itself)
     else if (Z) {
       const yr = Y.re[q], yi = Y.im[q];
@@ -906,7 +928,7 @@ function impedanceRun(model, state, options = {}) {
       }
     }
   }
-  const out = { ok: points.every((p) => p.ok), omega, terminals: driven.map((t) => model.terminals[t].name), Y, currents, points, diagnostics };
+  const out = { signal, ok: points.every((p) => p.ok), omega, terminals: driven.map((t) => model.terminals[t].name), Y, currents, points, diagnostics };
   // (why, where a point failed: the first's reason, and how many; without it the public result said only
   // "impedance: refused")
   const failed = points.filter((p) => !p.ok);

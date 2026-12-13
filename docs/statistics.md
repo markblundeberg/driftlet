@@ -175,7 +175,7 @@ resolved double layers depend on the convention.
 At a [bath contact](device.md#contacts), the material's model gives the excess at the reservoir
 composition. What an electrolyte under a model can't have yet, each refused by name: a port's
 bath through the model, a face's analytic diffuse layer beside it, a graded ε under Debye–Hückel, Maxwell–Stefan
-transport, a flow or eddy mixing, light into a modelled species, and a permeability at a pinned
+transport, a flow or eddy mixing, and a permeability at a pinned
 face. Only an ideal or Fermi–Dirac species' `cRef` can be graded.
 
 ## Insertion hosts

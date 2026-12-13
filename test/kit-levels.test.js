@@ -13,7 +13,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/index.js';
-import { aqueous, metal, ohmic, bath, half, level, AgAgCl, SHE, IONS, units } from '../src/kit.js';
+import { aqueous, metal, ohmic, bath, half, level, AgAgCl, SHE, RHE, IONS, units } from '../src/kit.js';
 import { FARADAY, GAS_CONSTANT } from '../src/constants.js';
 
 const kitError = (fn, re) => assert.throws(fn, (e) => { assert.equal(e.name, 'KitError', e.message); assert.match(e.message, re); return true; });
@@ -153,4 +153,34 @@ test("a participant's charge is read from the result (at μ̄ = 0 exactly everyw
   const std = level(n, chlorine, { standard: true });
   assert.ok(Math.abs(std[0] - (2 * (-131.2e3 - FARADAY * n.phi[0]) - 6.94e3) / (-2 * FARADAY)) < 1e-12, `${std[0]}`);
   assert.ok(units.eV(1) === FARADAY);
+});
+
+test("SHE dipped in a bath is an RHE: Fe³⁺/Fe²⁺'s E moves 59 mV a pH unit against it, warned of with the offset that reads SHE; RHE, 1 M acid and a cell of hydrogen electrodes say nothing", () => {
+  const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY, E = (IONS['Fe2+'].mu0 - IONS['Fe3+'].mu0) / -FARADAY + VT * Math.log(0.5);
+  const run = (cH, reference) => {
+    const b = { 'K+': 100, 'H+': cH, 'Cl-': 135 + cH, 'Fe3+': 5, 'Fe2+': 10 };
+    const dev = compile({ T, library: [aqueous(Object.keys(b), { epsr: 0 }), metal('Pt')], regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'layer', material: 'water', length: 2e-5, c0: b }],
+      interfaces: { 'Pt|layer': { phi: 'uncharged', reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 1e-3 }] } }, contacts: { left: ohmic({ carriers: ['e-'], I: 0 }), right: bath(b, { ...reference, V: 0 }) } });
+    const r = dev.solve();
+    assert.ok(r.ok, r.reason);
+    return { r, V: r.terminals.left.V, she: r.warnings.filter((w) => w.code === 'definition.she') };
+  };
+  for (const pH of [3, 7]) {
+    const cH = 1000 * 10 ** -pH, a = run(cH, { reference: SHE }), [w] = a.she, shift = VT * Math.log(10) * pH;
+    assert.ok(Math.abs(a.V - E - shift) < 1e-6, `${a.V}`);
+    assert.ok(Math.abs(w.offset + shift) < 1e-12);
+    const b = run(cH, { reference: SHE, offset: w.offset }), h = run(cH, { reference: RHE });
+    assert.ok(Math.abs(b.V - E) < 1e-6, `${b.V}`);
+    assert.equal(h.V, a.V);
+    assert.deepEqual([b.she, h.she], [[], []]);
+    assert.deepEqual(level(a.r, RHE), level(a.r, SHE));
+  }
+  assert.deepEqual(run(1000, { reference: SHE }).she, []);
+  const b = { 'H+': 1, 'Cl-': 1 }, cell = compile({ T, library: [aqueous(['H+', 'Cl-'], { epsr: 0 })], regions: [{ name: 'acid', material: 'water', length: 1e-5, c0: b }], contacts: { left: bath(b, { reference: SHE, V: 0 }), right: bath(b, { reference: SHE, V: 0 }) } }).solve();
+  assert.deepEqual(cell.warnings, []);
+  // and a port's bath, its wire read against the water's φ
+  const c = { 'K+': 100, 'H+': 1e-4, 'Cl-': 100.0001 }, port = compile({ T, library: [aqueous(Object.keys(c), { epsr: 0 })], regions: [{ name: 'w', material: 'water', length: 1e-5, c0: c }], contacts: { left: bath(c, { reference: 'Cl-', V: 0 }) },
+    ports: { ref: { region: 'w', window: [0, 1e-5], terminal: 'H+', bath: { c, reference: SHE }, species: { 'H+': { type: 'conductance', G: 1e6 } }, I: 0 } } }).solve(), [w] = port.warnings;
+  assert.equal(w.where, 'ports.ref.bath.reference');
+  assert.ok(Math.abs(port.terminals.ref.V - port.phi[0] - w.offset) < 1e-9 && Math.abs(w.offset + 7 * VT * Math.log(10)) < 1e-9, `${w.offset}`);
 });
