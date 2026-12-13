@@ -174,6 +174,7 @@ import { FARADAY } from './constants.js';
 import { pairResolution, lendFlow } from './row-floor.js';
 import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './linear-analysis.js';
 import { slotReadouts, impedanceShapes } from './mode-shapes.js';
+import { fig } from './plain-words.js';
 
 const OPTIONS = {
   terminals: ['right'], profiles: false, laws: true, probe: true, rtol: 1e-13, xtol: 1e-12, maxSteps: 8, currentTol: 1e-6,
@@ -283,7 +284,8 @@ function impedanceWarnings(model, state, out) {
     for (const b of solution(model, state).neutralBulk) {
       if (!(top > 0.1 * b.onset)) continue;
       warnings.push({ code: 'impedance.neutral-bulk', region: b.name, onset: b.onset, where: `region:${b.region}`,
-        message: `region:${b.region} is strictly neutral (ε = 0), and its own displacement, which the model leaves out, sets in near κ/ε = ${b.onset.toPrecision(3)} rad/s; the highest rate asked, ${top.toPrecision(3)} rad/s, is past a tenth of that, where the admittance isn't a resolved bulk's (9% off at a tenth, 68% at the onset, in the case measured): resolve the region (ε > 0) for those frequencies` });
+        message: `Above about ${fig((0.095 * b.onset) / (2 * Math.PI))} Hz the impedance is off, by some 10% there and more beyond: region:${b.region} has epsr: 0, which leaves out its own capacitance. Stop below that frequency, or give its material an epsr.`,
+        detail: `region:${b.region} is strictly neutral (ε = 0), and its own displacement, which the model leaves out, sets in near κ/ε = ${b.onset.toPrecision(3)} rad/s; the highest rate asked, ${top.toPrecision(3)} rad/s, is past a tenth of that, where the admittance isn't a resolved bulk's (9% off at a tenth, 68% at the onset, in the case measured): resolve the region (ε > 0) for those frequencies` });
     }
   }
   return warnings;

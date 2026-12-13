@@ -195,3 +195,10 @@ export function modeShapes(model, mode) {
   }
   return { profile, left: y && !unmapped.length ? left : null, unmapped };
 }
+
+// the warning where a mode's left is null (stability.left): a store no readout names, or a left no double holds
+export function leftMissing(unmapped, nulls) {
+  const detail = unmapped.length ? `every mode's left is null: the device stores on rows no readout names (${unmapped.join(', ')}), so a left in the readouts would pair with its profile short of 1`
+    : nulls ? `${nulls} mode${nulls > 1 ? 's have' : ' has'} a null left: normalised against its profile (left·profile = 1), it isn't representable in doubles` : null;
+  return detail && { code: 'stability.left', note: true, message: 'The verdict and the modes stand. Only mode.left, what each mode answers to, is null here; nothing to change unless you read it.', detail };
+}

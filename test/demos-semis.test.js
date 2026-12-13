@@ -124,7 +124,7 @@ test("demos/solar.html: check() at open circuit books every pair and the light's
   // "the emitter's electrons, at 10¹⁹ cm⁻³, are a third of the way to the conduction band's effective
   // density of states ... (there they overstate the density by 12% against Fermi–Dirac's)"
   assert.equal(item('warnings').ok, null);
-  assert.match(report.text, /region 'n⁺': e- reaches 0\.3\d\d of its cRef .* 1\.12 times Fermi–Dirac's/);
+  assert.match(report.text, /e- at .* in region 'n⁺' is too dense for Boltzmann statistics, which count 1\.1 times too many there/);
 });
 
 // "Where the light's power goes ... each photon absorbed carries ħω, 59.8 mW/cm² at the page's start
@@ -376,8 +376,8 @@ test("demos/hbt.html: the base transit time is Kroemer's, as the page says", asy
   // subcollector's 0.64 of GaAs's), and the simulation says so: there Boltzmann's density is 1.2 times
   // Fermi–Dirac's. The base … is within them."
   const said = solved(0.08, 1.1).warnings.filter((w) => w.code === 'statistics.degenerate');
-  assert.deepEqual(said.map((w) => /region '([^']+)'/.exec(w.message)[1]), ['emitter', 'emitter grade', 'subcollector']);
-  assert.deepEqual(said.filter((w) => /'(emitter|subcollector)':/.test(w.message)).map((w) => [/reaches ([\d.]+)/.exec(w.message)[1], /is ([\d.]+) times/.exec(w.message)[1]]), [['0.662', '1.21'], ['0.638', '1.20']]);
+  assert.deepEqual(said.map((w) => /region '([^']+)'/.exec(w.detail)[1]), ['emitter', 'emitter grade', 'subcollector']);
+  assert.deepEqual(said.filter((w) => /'(emitter|subcollector)':/.test(w.detail)).map((w) => [/reaches ([\d.]+)/.exec(w.detail)[1], /is ([\d.]+) times/.exec(w.detail)[1]]), [['0.662', '1.21'], ['0.638', '1.20']]);
 });
 
 test('demos/mos.html: the C–V curves against the ideal ones, where the inversion layer stops keeping up, and the anchoring of φ, as the page says', async () => {

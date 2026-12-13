@@ -124,7 +124,7 @@ test('D15: a V→I switch the call names adds no warning; a carry onto a new dev
   const fine = dev.regrid({ hmin: 1e-9, hmax: 10e-9 });
   const carried = fine.carry(moving);
   assert.equal(carried.restarted, true);
-  assert.ok(carried.warnings.some((w) => w.code === 'carry.restart' && /onto a new device/.test(w.message)));
+  assert.ok(carried.warnings.some((w) => w.code === 'carry.restart' && /onto a new device/.test(w.detail)));
 });
 
 // a 1 µm + 1 µm silicon p-n diode (api-examples'), ohmic both ends

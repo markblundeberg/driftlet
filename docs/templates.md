@@ -5,7 +5,7 @@ suite and prints its closed-form check beside what it computes. The definitions 
 the [device reference](device.md) describes, and the helpers are the [kit](kit.md)'s.
 
 On a page, show the result's warnings beside the answer. After checking `r.ok`, append
-`r.warnings.map(w => w.message).join(' · ')` to the readout when there are warnings.
+`r.warnings.filter(w => !w.note).map(w => w.message).join(' · ')` to the readout when there are warnings.
 
 - semiconductors: [a Schottky diode](#a-schottky-diode), [a MOS capacitor](#a-mos-capacitor),
   [a thin-film transistor](#a-thin-film-transistor-a-capacitance-along-a-channel),

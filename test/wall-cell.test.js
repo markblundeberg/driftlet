@@ -119,7 +119,7 @@ test('a supercapacitor on the default grid, its double layers a thousandth of a 
     assert.ok(w, r.warnings.map((x) => x.code).join());
     assert.match(w.reading, /^(left|right) charge$/);
     near(Math.abs(w.error), q - truth, 0.02, 'said by the solve');
-    assert.match(w.message, /the (left|right) contact's charge about .* too (large|high|low) .*\. A layer of charge lies inside the cell at x = .* in region 'gap' grid: \{ hmin: .*, hmax: 5e-5, ratio: 1\.2 \}$/);
+    assert.match(w.detail, /the (left|right) contact's charge about .* too (large|high|low) .*\. A layer of charge lies inside the cell at x = .* in region 'gap' grid: \{ hmin: .*, hmax: 5e-5, ratio: 1\.2 \}$/);
     const mended = dev.regrid(w.regrid).solve();
     assert.ok(mended.ok && mended.x.length < 200, mended.reason);
     near(mended.terminals.right.charge, truth, 0.01, 'on the grid it asks for');

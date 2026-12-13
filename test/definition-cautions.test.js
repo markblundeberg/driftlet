@@ -51,7 +51,7 @@ test('a cm²/s diffusivity entered as m²/s warns on the answer without rescalin
   assert.ok(Math.abs(r.terminals.right.current / current - 1) < 1e-10);
   assert.deepEqual(byCode(r, 'units.D').map((w) => w.where), [at]);
   assert.match(r.warnings.find((w) => w.where === at).message, /units\.cm2PerS/);
-  assert.equal(describe(def).match(/beyond any room-temperature material's/g)?.length, 1);
+  assert.equal(describe(def).match(/faster than any real material's/g)?.length, 1);
   const fixed = dev.edit({ 'materials/epitaxy/species/e-/D': units.cm2PerS(D) });
   const corrected = bias(fixed);
   assert.equal(byCode(corrected, 'units.D').length, 0);

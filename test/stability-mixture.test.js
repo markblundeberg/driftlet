@@ -234,6 +234,6 @@ test('a sealed liquid exchanging an ion that takes room: its store stays convex 
   assert.ok(c.modes[0].lambda.re > 1e-3, JSON.stringify(c.modes[0].lambda));
   const w = c.warnings.find((x) => x.code === 'stability.compression');
   assert.ok(w, JSON.stringify(c.warnings));
-  assert.match(w.message, /the verdict is unstable, and the stored amounts' free energy curves down in 1 direction, each along its liquid's compression ε \(held at 0, the form has none\): this model gives ε no energy/);
+  assert.match(w.detail, /the verdict is unstable, and the stored amounts' free energy curves down in 1 direction, each along its liquid's compression ε \(held at 0, the form has none\): this model gives ε no energy/);
   assert.match(c.diagnostics.dissipation.reason, /not convex here \(1 direction\), each along its liquid's compression ε/);
 });

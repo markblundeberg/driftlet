@@ -49,7 +49,7 @@ test('advance budgetMs: a spent budget returns the state reached, done false, an
   assert.equal(first.state.status, 'stepped');
   const said = first.warnings.find((w) => w.code === 'advance.budget');
   assert.ok(said, JSON.stringify(first.warnings));
-  assert.match(said.message, /^budget spent, not refused: the call stopped at t=\S+ s of to=\S+ s after \S+ ms \(budgetMs 0\); the state reached is returned \(done: false\): continue with advance\(\{ from: r, to, budgetMs \}\)/);
+  assert.match(said.detail, /^budget spent, not refused: the call stopped at t=\S+ s of to=\S+ s after \S+ ms \(budgetMs 0\); the state reached is returned \(done: false\): continue with advance\(\{ from: r, to, budgetMs \}\)/);
   assert.equal(said.time, first.time);
   assert.equal(first.diagnostics.budget.budgetMs, 0);
   // its readouts are of the state reached, at its time
@@ -205,7 +205,7 @@ test('a budgeted rejection returns a resumable frame at the same time, even at z
     assert.equal(frame.time, 0);
     assert.equal(frame.diagnostics.rejected, 1);
     assert.equal(frame.diagnostics.accepted, 0);
-    assert.ok(frame.warnings.some(({ message }) => /budget spent, not refused.*No step was accepted.*local error ratio/.test(message)));
+    assert.ok(frame.warnings.some(({ detail }) => /budget spent, not refused.*No step was accepted.*local error ratio/.test(detail)));
     assert.deepEqual(frame.trace.t, [0]);
   }
   assert.equal(clock.reads, 4);

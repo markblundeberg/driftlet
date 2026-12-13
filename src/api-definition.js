@@ -77,6 +77,7 @@ import { semiconductor } from './data.js';
 import { nearest } from './options.js';
 import { bathExcesses, electrodeDisagrees } from './definition.js';
 import { referenceAt } from './aqueous-data.js';
+import { fig } from './plain-words.js';
 
 /** compile()'s refusal of a definition: its message starts with the path of the offending field and names the fix. */
 export class DefinitionError extends Error {
@@ -153,7 +154,8 @@ function profileWarnings(def) {
     const a = starts[t.r], b = a + def.regions[t.r].length, reg = def.regions[t.r];
     out.push({
       code: 'definition.profile', where: t.path, region: reg.name, share,
-      message: `${t.path}: its table runs over x = ${t.v.x[0]} to ${t.v.x.at(-1)} m, ${(100 * share).toPrecision(2)}% of region '${reg.name}' (x = ${a} to ${b} m): a profile is in device x, held at its end values beyond them, so the rest of the region takes ${t.v.x[0] >= b ? 'its first value' : 'its last value'}. If it was written in the region's own x, shift it by the region's start: x: table.x.map((x) => x + ${a})`,
+      message: `The table ${t.path} covers ${fig(100 * share)}% of region '${reg.name}' (x = ${fig(a, 4)} to ${fig(b, 4)} m); the rest just takes its ${t.v.x[0] >= b ? 'first' : 'last'} value. Tables are in the device's x: if you wrote this one from the region's start, add ${fig(a, 15)} to each x.`,
+      detail: `${t.path}: its table runs over x = ${t.v.x[0]} to ${t.v.x.at(-1)} m, ${(100 * share).toPrecision(2)}% of region '${reg.name}' (x = ${a} to ${b} m): a profile is in device x, held at its end values beyond them, so the rest of the region takes ${t.v.x[0] >= b ? 'its first value' : 'its last value'}. If it was written in the region's own x, shift it by the region's start: x: table.x.map((x) => x + ${a})`,
     });
   }
   return out;

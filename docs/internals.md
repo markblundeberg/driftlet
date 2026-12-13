@@ -52,7 +52,7 @@ reference.
 | records → model | `compile.js`, `layout.js` (slots, rows, blocks, second-law kinds), `ties.js` (face ties), `alignment.js` (a neutral plate's alignment), `facts.js` (conserved combinations, by `integer.js`'s exact algebra), `probe.js` (the records' self-checks and the second law's ledger), `names.js` (internal keys → the definition's names) |
 | arithmetic | `constants.js` (physical constants, SI), `forms.js`, `dual.js`, `storage.js`, `row-floor.js`, `pow.js`, `kernels/sum.js`, `kernels/state.js`, `kernels/path.js`, `kernels/dense.js` |
 | the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `terminal-cuts.js`, `clusters.js` |
-| steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`) |
+| steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`), `plain-words.js` (a warning's numbers and places as a reader takes them) |
 | time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js` |
 | small signal and stability | `impedance.js`, `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
@@ -1724,7 +1724,17 @@ deplete a species, as in the iron cell in test/electrode.test.js. The contact ca
 single supplied carrier's amount at the contact against its amount at the start of the call.
 
 Every verb's result carries `warnings`, an array ([] where there are none, ok or refused) of
-`{ code, message, where?, …its numbers }`: conditions.js cautions at the state it reads
+`{ code, message, detail, where?, note?, …its numbers }`. A page shows `message` to a reader who can't check it, so it
+says what on the page may be wrong, sized, and what its author can write to change that, in one or two plain
+sentences. `detail` is the rest: the measure, its threshold, how it was read. `note: true` is one with nothing in it for
+a reader: `advance.budget` on a clean stop and `branch.budget`, `carry.restart`, `advance.gauss-fallback`,
+`advance.change-floor` and `stability.left` always; `carry.charge` on a regrid alone; `advance.state-error` and
+`advance.current-resolution` where the error is under 1% of the amount or the current (0.01 RT of a level or a voltage), and
+`solve.unbounded` where what is left to solve is; `grid.debye` on a cold solve whose `grid.error` sizes the same region's
+layer, and both in a region crowded past twice the 10 mol/L of `statistics.concentrated`, where a layer is
+thinner than an atom and no finer grid catches it. Each message is held to its length and its words, and its advice is followed on
+a small device of its own, the numbers read from the message, until the warning goes (test/warning-words.test.js).
+The codes: conditions.js cautions at the state it reads
 (`statistics.debye-huckel`; `statistics.degenerate`, a band carrier, a species its material marks
 `band: 'conduction' | 'valence'` as semiconductor() does, past a quarter of its c_ref;
 `statistics.concentrated`, a solution's ideal solutes summing past 10 mol/L at a node, the ceiling a
@@ -1933,7 +1943,7 @@ half an old cell off at most where that is graded.
 
 A total that can't be met to 1e-9 refuses the carry, as does a fixed charge edited beside sealed ions where its field can't
 be put on the rows, naming the charge. Every conserved total is compared at the end (`ledgerOf`), and one that moved past 1e-9 of its
-terms is said: `amounts`, under r.amounts's labels, on the `carry.charge` warning or on one of its own, `carry.amount`.
+terms is said, `carry.amount`: `amounts`, under r.amounts's labels (on `carry.charge` too, where the charge moved with it).
 test/carry-laws.test.js has the totals; test/carry-place.test.js what they can't see of the places (one state carried at two
 wires, two spellings of one device, D → 0, a frame that agrees with itself); test/carry-whole.test.js the rest (the mirrored
 device, the order of the lists, an edit that changes nothing, a uniform μ°, an edit of size ε, there and back). Rule 3: the step's own projection onto the algebraic rows

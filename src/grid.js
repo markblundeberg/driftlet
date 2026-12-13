@@ -78,6 +78,30 @@ export function taperedCells(length, { hmin, hmax, ratio = DEFAULTS.ratio, minCe
   return cells;
 }
 
+// The sentence that gives a node's region cells of `to` metres there: the option that sets them, hmin (or the end's own
+// hLeft, hRight) at a region's end and hmax inside it, both where `to` is shorter than the region's finest; and,
+// where no grid is given, the default's other one beside it, since a grid given with one option alone loses the default
+// spacing. The sentence before it names the region. def: the definition, spec: its normalised form. whole: every cell of the region that
+// long is too long, not the one node's.
+export function cutCells(def, { grid }, node, to, whole = false) {
+  const r = grid.nodeRegion[node], a = grid.regionStart[r], b = grid.regionEnd[r];
+  let least = Infinity;
+  for (let g = a; g < b; g++) least = Math.min(least, grid.segLength[g]);
+  const own = { ...def.grid, ...def.regions[r].grid }, value = Number(to.toPrecision(2)), middle = whole || (node > a && node < b);
+  if (!gridGiven(own)) {
+    const d = defaultSpacing(def.regions[r].length), few = (v) => Number(v.toPrecision(2));
+    return `Give that region grid: { hmin: ${middle ? few(Math.min(d.hmin, value)) : value}, hmax: ${middle ? value : few(d.hmax)} }`;
+  }
+  const end = node === a && own.hLeft !== undefined ? 'hLeft' : node === b && own.hRight !== undefined ? 'hRight' : 'hmin';
+  return `Set ${!middle ? end : value < least ? 'hmin and hmax' : 'hmax'}: ${value} in that region's grid`;
+}
+
+// The same for cells that grow too fast away from a wall: a quarter of the growth (their first cell keeps its part of the error).
+export function growSlower(def, { grid }, node) {
+  const reg = def.regions[grid.nodeRegion[node]], own = { ...def.grid, ...reg.grid }, ratio = `ratio: ${Number((1 + ((own.ratio ?? DEFAULTS.ratio) - 1) / 4).toPrecision(3))}`, d = defaultSpacing(reg.length);
+  return gridGiven(own) ? `Set ${ratio} in that region's grid` : `Give that region grid: { hmin: ${Number(d.hmin.toPrecision(2))}, hmax: ${Number(d.hmax.toPrecision(2))}, ${ratio} }`;
+}
+
 /**
  * Build the device grid.
  * @param {{length: number, grid?: object, cells?: number[]}[]} regions in order, left to right

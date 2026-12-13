@@ -39,7 +39,7 @@ test('a lost estimate refuses by name under the promise, and is a named warning 
   assert.match(r.reason, /port 'electrode'.*: their currents have no error estimate \(carried in: .*stalled\), so the promise on them can't be kept: the state carries the loss on/);
   const f = ran(advance(m, lost, c, { t1: 1e-6, step: 1e-7 }), 'fixed steps');
   const w = f.warnings.find((x) => x.code === 'advance.estimate-lost');
-  assert.ok(w && w.terminals.includes('electrode') && /no promise is checked under fixed steps/.test(w.message), JSON.stringify(f.warnings));
+  assert.ok(w && w.terminals.includes('electrode') && /no promise is checked under fixed steps/.test(w.detail), JSON.stringify(f.warnings));
 });
 
 // F1. A drive-kind switch dropped state.carried: after a coarse fixed-step first call (its estimate
@@ -77,7 +77,7 @@ test('a drive-kind switch keeps the carried error: carried V → I → V, or R n
     // advance.current-resolution, the current good to about its error: 2.0/advance-edges)
     const w = R.warnings.find((x) => x.code === 'advance.current-resolution');
     assert.ok(w && w.ratio > 3 && Math.abs(w.error) > w.resolution, `said: ${JSON.stringify(R.warnings.map((x) => x.code))}`);
-    assert.match(w.message, /good to about 0\.007\d* A\/m², not to rtol/);
+    assert.match(w.detail, /good to about 0\.007\d* A\/m², not to rtol/);
   }
 });
 

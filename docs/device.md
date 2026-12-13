@@ -1423,7 +1423,7 @@ twice as fine, and says how far off each reading is on this one
 
 - **A cold solve says where its grid makes a reading wrong**, code `grid.error`: a current, a
   voltage, a supply or a reaction's total off by more than 1%, with which way and about how much
-  ("makes the right contact's current about 8% too small"), estimated from the solution itself
+  ("the right contact's current reads about 8% too small"), estimated from the solution itself
   ([how](internals.md#the-grids-error)). The warning carries `error` (signed, in the reading's unit)
   and `regrid`, a grid that should bring it under 1%, ready for `dev.regrid(warning.regrid)`. Where a
   double layer lies inside one cell, that grid gives it the `hmin` it needs. A blocking contact's charge is warned of
@@ -1545,8 +1545,11 @@ Every verb takes one options object and returns one **result**:
   `'steady'` (a solve's, a branch's point), `'stepped'` (an advance's) or `'carried'`;
   `state.time` is its clock and `state.controls` the drive it holds. `impedance`, `stability` and
   `branch` need a steady state, and never solve one for you.
-- **`warnings`** is an array of `{ code, message, where? }`, `[]` where nothing is past its
-  threshold: something likely not what was meant, or a caveat on the answer. Filter on `code`
+- **`warnings`** is an array of `{ code, message, detail, where?, note? }`, `[]` where nothing is past its
+  threshold: something likely not what was meant, or a caveat on the answer. `message` is for a page to
+  show: what on it may be wrong, with a size and a unit, and what its author can change. `detail` is the
+  measure behind it. `note: true` marks one with nothing in it for a reader (a budget's clean stop, a
+  carry's fresh start, an error smaller than a plot shows), which a page leaves out. Filter on `code`
   (`'grid.debye'`, `'cold.sealed'`, `'advance.budget'`, …:
   [internals](internals.md#names-warnings-and-readouts) lists them).
 - **`numerics`** holds each verb's solver internals by name; an unknown one is refused with the
@@ -1969,7 +1972,7 @@ A solve's, an advance's and a carry's result read the state they hold. Each read
 first read, as plain arrays and objects. Per node: indexed as `dev.x`; a face's two sides are two
 nodes at one x.
 
-Show `r.warnings.map(w => w.message)` alongside a successful result. A warning can describe a
+Show `r.warnings.filter(w => !w.note).map(w => w.message)` alongside a successful result. A warning can describe a
 limit of the model at that state or a likely input slip, such as a diffusivity over 1 m²/s
 (`units.D`, with its path in the merged definition).
 

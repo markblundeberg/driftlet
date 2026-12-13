@@ -65,7 +65,7 @@ test('Haynes–Shockley in silicon at 100 V/cm: on cells of 7.7 kT the packet sp
     assert.equal(w.length, 1, JSON.stringify(w.map((x) => x.message)));
     const [x] = w;
     assert.equal(x.species, 'h+');
-    assert.match(x.message, /^region 'bar': h\+ drifts through cells of 2e-5 m at 7\.7 kT each \(a field of 1e\+4 V\/m: kT\/\(qE\) is 2\.6e-6 m\)/);
+    assert.match(x.detail, /^region 'bar': h\+ drifts through cells of 2e-5 m at 7\.7 kT each \(a field of 1e\+4 V\/m: kT\/\(qE\) is 2\.6e-6 m\)/);
     assert.ok(Math.abs(x.field / E - 1) < 1e-2, `field ${x.field}`);
     assert.ok(Math.abs(x.diffusion / enhancement(Pe) - 1) < 1e-2, `the diffusion it names, ${x.diffusion}, is the spreading measured`);
     // the hmax it names is under kT/(qE): on it the scheme is second order, the spread within 10% of D*

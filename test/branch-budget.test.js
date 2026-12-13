@@ -95,7 +95,7 @@ test('branch budgetMs through the facade: done false, the points so far, "budget
   assert.equal(first.state, first.points[1].state);
   const said = first.warnings.find((w) => w.code === 'branch.budget');
   assert.ok(said, JSON.stringify(first.warnings));
-  assert.match(said.message, /^budget spent, not refused: the trace stopped at V = \S+ V \(point 1 of the trace\) after 1 ms \(budgetMs 0\), short of to \(0\.5 V\); its points so far are returned \(done: false\): continue from the last point along the same parameter with branch\(\{ from: br, terminal: 'right', to: 0\.5, budgetMs \}\)/);
+  assert.match(said.detail, /^budget spent, not refused: the trace stopped at V = \S+ V \(point 1 of the trace\) after 1 ms \(budgetMs 0\), short of to \(0\.5 V\); its points so far are returned \(done: false\): continue from the last point along the same parameter with branch\(\{ from: br, terminal: 'right', to: 0\.5, budgetMs \}\)/);
   assert.equal(first.events.at(-1).kind, 'end');
   assert.match(first.end, /^budget spent at /);
   // the chain through the facade: from: br each time

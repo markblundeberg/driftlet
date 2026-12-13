@@ -37,7 +37,7 @@ test('a contact\'s plate: the blocking salt cell at 0.1 V, resolved silent, at 2
     if (!warns) { assert.ok(err < 0.01, `resolved: ${err}`); continue; }
     assert.ok(w.every((x) => x.kind === 'plate') && w.length === 2, 'both plates');
     assert.ok(w[0].error >= err && err > 0.3, `estimate ${w[0].error} against the error ${err}`);
-    assert.match(w[0].message, /^a layer the grid doesn't resolve \(nodes? 0[^)]*\): at its wall the cell, [0-9.e-]+ m, is [0-9.]+ times the local Debye length .*\(a plate's charge/);
+    assert.match(w[0].detail, /^a layer the grid doesn't resolve \(nodes? 0[^)]*\): at its wall the cell, [0-9.e-]+ m, is [0-9.]+ times the local Debye length .*\(a plate's charge/);
     assert.deepEqual(sol.gridLayers.map((l) => l.kind), ['plate', 'plate'], 'solution() reads the same layers');
   }
 });

@@ -40,7 +40,7 @@ test('a host whose mu0 sits volts above its OCV curve: a warning on every result
   assert.ok(w, `warnings: ${JSON.stringify(rest.warnings.map((x) => x.code))}`);
   assert.ok(Math.abs(w.zeta + 4 / VT) < 1e-6, `ζ(½) ${w.zeta} against −4 V/V_T = ${-4 / VT}`);
   const given = Math.round(-4 * FARADAY);
-  assert.match(w.message, new RegExp(`mu0: ${given}$`));
+  assert.match(w.detail, new RegExp(`mu0: ${given}$`));
   const step = far.advance({ from: rest, by: 180, I: { right: current(0.2) } });
   assert.ok(!step.ok && /mu0 sits 4\.00 V above its ocv curve/.test(step.reason) && !/ramp the drive/.test(step.reason), step.reason);
   // (the advice: mu0 as the warning gives it)

@@ -43,7 +43,7 @@ test('a cold solve says a current 5% low: the perovskite cell on the default gri
   const current = { 'left current': -1, 'right current': 1 }[w.reading];
   assert.ok(current, w.reading);
   assert.ok(w.error * current < 0 && w.error * current > 1.1 * (I - fine) && w.error * current < 0.9 * (I - fine), `${w.error} of ${I - fine}`);
-assert.match(w.message, /^this grid is too coarse for the answer: it makes the (left|right) contact's current about 4\.\d% too small .* A layer of charge lies inside the cell at x = 500 nm \(node 110, the left end of region 'spiro-OMeTAD'\): give it cells of its own, dev\.regrid\(warning\.regrid\), or in region 'spiro-OMeTAD' grid: \{ hmin: .*, hmax: 1e-8, ratio: 1\.2 \}$/);
+assert.match(w.detail, /^this grid is too coarse for the answer: it makes the (left|right) contact's current about 4\.\d% too small .* A layer of charge lies inside the cell at x = 500 nm \(node 110, the left end of region 'spiro-OMeTAD'\): give it cells of its own, dev\.regrid\(warning\.regrid\), or in region 'spiro-OMeTAD' grid: \{ hmin: .*, hmax: 1e-8, ratio: 1\.2 \}$/);
   const mended = ok(dev.regrid(w.regrid).solve());
   near(mended.terminals.right.current, fine, 0.01, 'regridded as it says');
   assert.equal(said(mended), undefined);
@@ -61,7 +61,7 @@ test('a grid that is right says nothing, one a drift\'s warning has spoken for s
   // a cell whose reaction the grid puts 3% off beside a layer it doesn't resolve: grid.debye names the layer, grid.error the reading
   const { def, plan } = families.echem(rng(hash('echem') + 19)), cell = compile(def), V = ok(cell.solve({ I: { [plan.side]: 0 } })).terminals[plan.side].V, r = ok(cell.solve({ V: { [plan.side]: V + plan.V } }));
   assert.deepEqual(r.warnings.map((w) => w.code), ['grid.debye', 'grid.error']);
-  assert.match(said(r).message, /makes the left contact's supply of e- about 3(\.\d)?% too (large|small)/);
+  assert.match(said(r).detail, /makes the left contact's supply of e- about 3(\.\d)?% too (large|small)/);
   assert.ok(item(check(r, { order: false })).details.errors.some((q) => q.kind === 'reaction' && Math.abs(q.relative) > 0.02));
 });
 
@@ -186,8 +186,8 @@ test('past three Debye lengths, or one RT of correction, a warning has words and
   const layered = (error) => gridWarning(model, r.state, { ok: true, readings: new Map([['right current', { kind: 'current', error, unit: 'A/m²' }]]), largest: 0.2, bow: { end: 8, inside: 0, node: 110, debye: 2 } }, dev.definition), w = layered(-400);
   assert.equal(w.trust, 'none');
   assert.equal(w.error, undefined); assert.equal(w.regrid, undefined);
-  assert.match(w.message, /the cells at x = .*region 'spiro-OMeTAD'\) are too long for the layer of charge there, so the right contact's current may be well off/);
-  assert.doesNotMatch(w.message, /%/);
+  assert.match(w.detail, /the cells at x = .*region 'spiro-OMeTAD'\) are too long for the layer of charge there, so the right contact's current may be well off/);
+  assert.doesNotMatch(w.detail, /%/);
   // (its size is a guess, so a small one isn't raised)
   assert.equal(layered(-150), null);
   // and where a species runs out within a cell, with no charge about: A = B, its reaction layer √(D/k) 0.3 µm in 20 µm cells
@@ -196,7 +196,7 @@ test('past three Debye lengths, or one RT of correction, a warning has words and
   const q = ok(film2(2e-5)), v = said(q), right = ok(film2(1e-8)).terminals.right.supply.A;
   assert.ok(q.terminals.right.supply.A > 5 * right, 'well off');
   assert.equal(v.trust, 'none');
-  assert.match(v.message, /the cells at x = .*region 'w'.* are too long for a concentration that falls away within one of them, so .* may be well off/);
+  assert.match(v.detail, /the cells at x = .*region 'w'.* are too long for a concentration that falls away within one of them, so .* may be well off/);
   assert.match(item(check(q, { order: false })).summary, /can't be estimated: the cells at x = .* are too long for a concentration that falls away within one of them/);
 });
 

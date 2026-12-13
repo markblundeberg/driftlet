@@ -689,7 +689,7 @@ const def = {
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
   grid: { hmin: 1e-9, hmax: 20e-9 },
 };
-console.log(describe(def)); // => 2 regions, donor-like 1.00e+17 cm⁻³, Debye length 13 nm, 36 m²/s is beyond any room-temperature material's
+console.log(describe(def)); // => 2 regions, donor-like 1.00e+17 cm⁻³, Debye length 13 nm, 36 m²/s is faster than any real material's
 console.log(unitWarnings(def)[0].code); // => units.D
 ```
 
@@ -704,7 +704,7 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
   checked. A carried state is a start, not a solution, and fails too: solve from it, then check.
 - **warnings**: the result's warnings (unresolved double layers, steep profiles, statistics past
   where they hold) and the definition's likely unit slips. They're heuristics, so they're marked
-  `?`, a prompt to look, and don't fail the check.
+  `?`, a prompt to look, and don't fail the check; one marked `note` is listed and leaves it `ok`.
 - **balance**, in a steady state: each species' ledger, what comes in through each terminal and
   what each reaction, light or link makes or uses, in mol/(m²·s) and for a charged species as a
   current. The terms must sum to zero, to 1e-6 of the largest, or else within what the solve itself
@@ -786,9 +786,9 @@ const report = check(dev.solve());
 console.log(report.ok); // => false
 console.log(report.text); // => ok   result, ok   balance, ok   power, FAIL grid, ok   order
 // ok   result: a steady state, the solve's
-// ?    warnings: 2: region 'emitter': ionized dopants reach 1.00e+19 cm⁻³, but Si still uses its lightly doped
-//      mobility (e- and h+) … · region 'emitter': e- reaches 0.350 of its cRef … give the material
-//      Fermi–Dirac statistics for its e-, or ask whether this state is physical
+// ?    warnings: 1: e- at x = 292.4 nm in region 'emitter' is too dense for Boltzmann statistics, which count
+//      1.1 times too many there: a voltage can be off by 3.2 mV. Give Si statistics: [{ type: 'fermi-dirac',
+//      species: ['e-'] }], or a lower doping or drive.
 // ok   balance: 2 ledgers sum to zero (to 1e-16): each species' sources and sinks, mol/(m²·s), + in or made
 //        e-: light 'sun': +2.99e-3 (289 A/m²); left contact: -1.94e-3 (-188 A/m²); right contact: -6.18e-4 (-59.7 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²)
 //        h+: light 'sun': +2.99e-3 (289 A/m²); right contact: -2.48e-3 (-239 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²); left contact: -8.23e-5 (-7.94 A/m²)

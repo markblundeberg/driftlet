@@ -68,8 +68,8 @@ test('N1: a steady state that holds a reaction far from equilibrium because noth
   assert.ok(w, `unsaid: ${JSON.stringify(said(floating))}`);
   assert.ok(Math.abs(w.affinity) > 130 && Math.abs(w.affinity) < 140, `its affinity ${w.affinity} RT`);
   assert.ok(Math.abs(w.rate) < 1e-40, `its rate ${w.rate}`);
-  assert.match(w.message, /reactions\[1\] of face 'Pt\|water' \(Fe3\+ \+ e- = Fe2\+\) sits 13\d RT from equilibrium/);
-  assert.match(w.message, /a frozen state, not the rest, and the voltage of 'left', at a held current, is where the start left its charge/);
+  assert.match(w.detail, /reactions\[1\] of face 'Pt\|water' \(Fe3\+ \+ e- = Fe2\+\) sits 13\d RT from equilibrium/);
+  assert.match(w.detail, /a frozen state, not the rest, and the voltage of 'left', at a held current, is where the start left its charge/);
   assert.deepEqual(said(held).map((x) => x.code), [], 'held: no word');
   assert.deepEqual(said(dev.solve()).map((x) => x.code), [], 'the rest: no word');
 });

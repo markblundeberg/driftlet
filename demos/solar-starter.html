@@ -108,7 +108,7 @@ async function show(G) {
     const light = await curve(lit), Jsc = light.y[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
     const mpp = Math.max(...volts.map((V, k) =&gt; V * light.y[k])); // mW/cm²
     const superposed = (await atCurrent(darkCell, Jsc * 10)).terminals.right.V; // the dark cell, driven at J_sc: where superposition puts V_oc
-    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²` + open.warnings.map((w) =&gt; ` · Warning: ${w.message}`).join('');
+    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²` + open.warnings.filter((w) =&gt; !w.note).map((w) =&gt; ` · Warning: ${w.message}`).join('');
     document.getElementById('figure').innerHTML = plot(light, Jsc, Voc);
   } catch (e) {
     readout.textContent = `no answer at G = ${G}: ${e.message}`; // a solve that fails says why when read
@@ -192,7 +192,7 @@ async function show(G) {
     const light = await curve(lit), Jsc = light.y[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
     const mpp = Math.max(...volts.map((V, k) => V * light.y[k])); // mW/cm²
     const superposed = (await atCurrent(darkCell, Jsc * 10)).terminals.right.V; // the dark cell, driven at J_sc: where superposition puts V_oc
-    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²` + open.warnings.map((w) => ` · Warning: ${w.message}`).join('');
+    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²` + open.warnings.filter((w) => !w.note).map((w) => ` · Warning: ${w.message}`).join('');
     document.getElementById('figure').innerHTML = plot(light, Jsc, Voc);
   } catch (e) {
     readout.textContent = `no answer at G = ${G}: ${e.message}`; // a solve that fails says why when read

@@ -35,7 +35,7 @@ test('advance.runaway inside a budget: its limiting current\'s solve takes what 
   assert.ok(w, `no advance.runaway: ${r.warnings.map((x) => x.code)}`);
   assert.equal(w.limit, null);
   assert.equal(w.limitUnread, 'budget');
-  assert.match(w.message, /its limiting current unestimated: the call's budget \(budgetMs 1500\) was spent first/);
+  assert.match(w.detail, /its limiting current unestimated: the call's budget \(budgetMs 1500\) was spent first/);
   // (strict: past its budget by one Newton iteration at most, ~5 ms here; before, 5.5 s)
   assert.ok(ms < budgetMs + 500, `${ms.toFixed(0)} ms for budgetMs ${budgetMs}`);
 });

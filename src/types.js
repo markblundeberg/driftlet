@@ -29,13 +29,15 @@
  */
 
 /**
- * A note a result carries: something past its threshold that is likely not what was meant, or a
- * caveat on the answer. `code` is stable, to filter on ('grid.error', 'cold.sealed',
+ * What a result says of itself: something past its threshold that is likely not what was meant, or a
+ * caveat on the answer. `message` is for a page to show: what on it may be wrong, and what its author can
+ * change. `detail` is the measure behind it. `note` true: nothing a reader sees is wrong and nothing is
+ * asked, so a page leaves it out (`r.warnings.filter((w) => !w.note)`). `code` is stable, to filter on ('grid.error', 'cold.sealed',
  * 'advance.budget', …: docs/internals.md, "Messages, warnings"); some codes carry their numbers
  * beside the message (advance.budget: time, to, budgetMs, elapsed; advance.state-error: a returned
  * state's carried error over 3× its scale, its ratio, error, scale, time and carriedIn, where naming
  * the row or store).
- * @typedef {{ code: string, message: string, where?: string, [detail: string]: unknown }} Warning
+ * @typedef {{ code: string, message: string, detail?: string, note?: boolean, where?: string, [number: string]: unknown }} Warning
  */
 
 // --- the definition

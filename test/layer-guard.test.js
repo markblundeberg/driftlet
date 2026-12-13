@@ -50,7 +50,7 @@ test('weak blocking layers at rest are judged against Gouy–Chapman, even behin
     assert.equal(w.length, 2);
     for (const x of w) {
       assert.ok(Math.abs(x.pressureRatio - 499.1) < 0.1, x.message);
-      assert.match(x.message, /499 times.*pressure.*layer.*terminal/i);
+      assert.match(x.detail, /499 times.*pressure.*layer.*terminal/i);
     }
   }
 });
@@ -64,7 +64,7 @@ test('a graded grid can miss 1% even where its wall cell alone looks fine', () =
     assert.equal(w.length, ratio === 1.2 ? 2 : 0);
     for (const x of w) {
       assert.ok(x.error < 0.01 && Math.abs(x.pressureRatio - 1 - error) < 1e-6);
-      assert.match(x.message, /grid ratio/);
+      assert.match(x.detail, /grid ratio/);
     }
   }
 });
@@ -101,7 +101,7 @@ test('zero charge, round-off, neutral bulk and analytic layers stay quiet, and n
   assert.deepEqual(layers(solve(build(saltCell()), null)), []);
   const w = layers(cell(0.0001, { statistics: [{ type: 'lattice', species: ['Na+', 'Cl-'], cMax: 5000 }] }).solve());
   assert.equal(w.length, 2);
-  for (const x of w) assert.ok(x.pressureRatio === undefined && !/pressure/.test(x.message));
+  for (const x of w) assert.ok(x.pressureRatio === undefined && !/pressure/.test(x.detail));
 });
 
 test('the step charges a single box long before its net charge reaches 1% of gross', () => {
