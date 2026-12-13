@@ -278,6 +278,29 @@ that says why, or the grid check finding a result off by more than 1%:
 same voltage passes, to 2e-11; its ledgers, below the solve's own tolerance on their rows, are a
 flow too small for `check(r)` to judge, which says so.)
 
+Those six are 1.x's, and name few of the laws a definition can. Eight more draw the rest, as a page
+would have them, flat or as a wire, a ball or a tapering film (2.8 on; bench/families.js, `wider`):
+
+| Family | What's drawn |
+|---|---|
+| Insertion hosts | a battery's particle or film: its voltage curve in 5 to 200 points shaped like graphite's, a layered oxide's, a spinel's, or Frumkin's isotherm; charged to a cutoff, held, discharged and charged again in a page's frames |
+| Membranes | two salines and a membrane with permeabilities, a pump, Hodgkin and Huxley's gates, an adsorbed ion or a fixed charge; its inside held or sealed |
+| Electrodes, further | Fe³⁺/Fe²⁺, ferri/ferrocyanide, ferrocene, a quinone; Butler–Volmer, Marcus–Hush–Chidsey or saturating rates; chloride adsorbing, or a couple tethered to the metal |
+| Crowded solutions | ions on a lattice against a plate to 1.5 V, Debye–Hückel's in water and in solvents of ε 25–36, a solute with a Redlich–Kister excess |
+| Mixtures | three gases by Maxwell–Stefan between reservoirs or sealed, and a lithium salt in its solvent |
+| Graded cells | Si or GaAs with traps, SRH and Auger, Fermi–Dirac carriers, a graded gap, a surface velocity; lit or dark |
+| Porous electrodes | iron passivating under a film, hydrogen made on adsorbed hydrogen, an axon |
+| Flows | salts carried and stirred between two baths, Péclet numbers to 50 |
+
+A host's run is judged by what passed (what it holds, to 1e-6 of its sites) and by its curve (its
+voltage at rest after each leg, to 1 µV). CI runs six cases of each; `npm run stress -- --n 0 --wider
+100 --jobs 4` runs a hundred, some ten minutes. @WIDE@
+
+Under the devices, `npm run laws` asks each constitutive law alone: its value, slopes, inverse and
+finite change at random points over the range a definition allows, its stiff ends among them, against
+its formula in 240-bit arithmetic (bench/laws.js; a few hundred points a law in the suite). `npm run
+covers -- --gaps` lists the laws and the definition's fields that no random device draws.
+
 The stress test hasn't been run at 500 cases a family, the size 1.26.0's ran (16,379 of 16,381
 passing there). Its CI runs `npm run stress -- --check`: any scenario failing that passes in the summary
 fails the build.
