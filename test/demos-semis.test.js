@@ -463,7 +463,7 @@ test('demos/mos.html: the C–V curves against the ideal ones, where the inversi
     });
     assert.deepEqual(over.map(([n]) => n), [1.3, 2.4, 2.4]);
     assert.ok(over.slice(1).every(([, mV]) => mV > 45 && mV < 60), `${over} mV`);
-    assert.match((await runPage(text('mos.html'))).texts.Q, /driftlet warns: .* too dense for Boltzmann statistics, which count 1\.3 times too many/);
+    assert.match((await runPage(text('mos.html'))).texts.Q, /driftlet warns: .* too dense for the Boltzmann statistics used there, which count 1\.3 times too many/);
   }
   // "Any choice gives the same physics, once the gate's zeroCharge … changes to match: the
   // capacitance comes out the same to every digit" (the library's anchoring: φ on the band edge, no
