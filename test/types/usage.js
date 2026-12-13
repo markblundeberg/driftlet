@@ -369,7 +369,7 @@ export function usage({ driftlet, kit, plot }) {
   const failed = diode.solve({ from: eq, V: { right: 3 }, newtonOnly: true, numerics: { maxIterations: 2 } });
   need(!failed.ok, 'a Newton run of 2 iterations to 3 V fails');
   keys(failed, { ...ENVELOPE, ...READOUTS, state: 1, start: 1, done: 0 }, 'failed solve');
-  need(failed.reason !== undefined, 'a failed result says why');
+  need(failed.reason !== undefined && failed.code !== undefined && failed.detail !== undefined, 'a failed result says why');
   str(failed.reason, 'failed.reason');
   str(failed.code, 'failed.code');
   str(failed.detail, 'failed.detail');
