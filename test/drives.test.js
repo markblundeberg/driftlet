@@ -375,7 +375,8 @@ test('the small ones: a law the slice can\'t write is a reason, a gate behind R 
   const step = advance(gm, gs.state, { V: { right: 0.801 } }, { t1: tau });
   assert.ok(step.ok, step.reason);
   near(solution(gm, step.state).terminals.right.V - 0.8, 1e-3 * (1 - Math.exp(-1)), 2e-3, 'at t = RC the gate is 1 − 1/e of the way');
-  // the switch held just past its current fold (4.0568e8 A/m²): refused, the reason pointing at the fold
+  // the switch held just past its current fold (4.0568e8 A/m²): that leg's end, found by its ramp; a source pushed past
+  // it goes to the other leg, where the march in its voltage finds it, at the voltage and current a held voltage has there
   // (its ramp's step, halved where a trial fails, is the step taken: clipped at the controls, the step
   // asked for went on reaching past them, and 24 of its 61 Newton runs repeated a failed trial exactly,
   // 4,800 iterations; 18,916 factorizations before, 9,316 after (8,738 with the stagnation exit), where
@@ -383,12 +384,20 @@ test('the small ones: a law the slice can\'t write is a reason, a gate behind R 
   const S = switchDevice({}), sm = compile(drive(S.def, 'right', { I: 4.05685e8 }), { records: S.records });
   resetOperatorWork();
   const past = solve(sm, null), factorizations = operatorWork.factorizations;
-  assert.equal(past.ok, false);
-  assert.match(past.reason, /a current fold .* likely lies just past the stall/);
+  assert.equal(past.ok, true, past.reason);
+  const V = solution(sm, past.state).terminals.right.V, vs = compile(drive(S.def, 'right', { V }), { records: S.records });
+  let up = solve(vs, null, { V: { right: 0 } });
+  for (let k = 1; k <= 40; k++) up = solve(vs, up.state, { V: { right: (V * k) / 40 } });
+  assert.ok(V > 1 && Math.abs(solution(vs, up.state).terminals.right.current / 4.05685e8 - 1) < 1e-6, `${V} V: ${solution(vs, up.state).terminals.right.current} A/m² held there`);
+  assert.equal(stability(sm, past.state).verdict, 'stable');
+  // (without the march, identities: false, the ramp's own refusal, its reason pointing at the fold)
+  const beyond = solve(sm, null, {}, { identities: false });
+  assert.equal(beyond.ok, false);
+  assert.match(beyond.reason, /a current fold .* likely lies just past the stall/);
   // (and no runaway named: its runs fail at the cap with nothing run toward zero, each species' least
   // over its most within tenfold of where the step started, where the Stefan cell past its limit fell
   // 1e-11 and more: a turning point is no depletion, and the ramp bisects to it as before)
-  assert.ok(past.diagnostics.runaway === undefined && !/toward zero concentration/.test(past.reason), JSON.stringify(past.diagnostics.runaway));
+  assert.ok(beyond.diagnostics.runaway === undefined && !/toward zero concentration/.test(beyond.reason), JSON.stringify(beyond.diagnostics.runaway));
   assert.ok(factorizations <= 12000, `${factorizations} factorizations (18,916 with the repeats)`);
 });
 

@@ -66,7 +66,7 @@ test('a K⁺ cell loaded to 0 V through R from its open circuit 4.5 V away: near
   }
 });
 
-test('behind R where no steady current can pass, the start stays at the source, and a refusal says the terminal is the cell held there (react 23, its K⁺ blocked from the bath)', async () => {
+test('behind R where no steady current can pass, the start stays at the source, the state is the cell held there, and a refusal says so (react 23, its K⁺ blocked from the bath)', async () => {
   const { internalsOf } = await import('../src/api.js');
   const { atCall } = await import('../src/carry.js');
   const { coldStart } = await import('../src/start.js');
@@ -75,11 +75,14 @@ test('behind R where no steady current can pass, the start stays at the source, 
   const start = coldStart(model, model.driveSample(at.controls));
   assert.equal(start.floated, undefined, 'not floated to its open circuit');
   assert.equal(start.u[model.layout.terminalSlot[model.terminals.findIndex((q) => q.name === side)]], 0, 'the start at the source');
-  const r = dev.solve(controls);
-  // (held at 0 V, 4.47 V above its open circuit, K⁺Cl⁻ in r1 would be ~1e39 mol/m³ as an ideal solution:
-  // the held cell refuses too, and so does this, saying why its V is its source's)
-  assert.equal(r.ok, false);
-  assert.match(r.detail, /No steady current can pass 'right': the amount K\+ in r1 changes only by its current, so what it would put in has no way out, and at a steady state nothing drops across its resistance: its V is its source's, 0 V, and this is the device held there/);
+  // (held at 0 V, 4.47 V above its open circuit, K⁺Cl⁻ in r1 is ~1e39 mol/m³ as an ideal solution, which it says)
+  const r = ran(dev.solve(controls), 'react 23 loaded to 0 V');
+  assert.ok(Math.abs(r.terminals[side].V) < 1e-12, `${r.terminals[side].V} V`);
+  assert.ok(r.warnings.some((w) => w.code === 'statistics.concentrated'));
+  // (a refusal there, the policy's without its retries, says why its V is its source's)
+  const { solve } = await import('../src/steady.js'), refused = solve(model, null, at.controls, { identities: false });
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /No steady current can pass 'right': the amount K\+ in r1 changes only by its current, so what it would put in has no way out, and at a steady state nothing drops across its resistance: its V is its source's, 0 V, and this is the device held there/);
 });
 
 // An advance behind R from a null start: the device at rest with the terminal open, its plate as c0 left

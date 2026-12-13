@@ -543,7 +543,8 @@ solve](internals.md#steady-solve)):
    puts electrons into a layer holding none asks their level for $`10^{20}\,V_T`$, and the cap on a
    step then holds everything else still.) Then a cell at a held current solved **from its other
    end**, and then the walk from the device's open circuit, or a nearby drive that solves. Where the device has several steady states, the walk's is the one
-   its open circuit leads to as the supply is turned up. `diagnostics` says which: `atSource`,
+   its open circuit leads to as the supply is turned up. A held current past the fold a current ramp
+   stalls at (a switch's) is marched in its voltage again, onto the leg a source would jump to. `diagnostics` says which: `atSource`,
    `densities`, `otherEnd`, or `walk` (`{ from, runs }`).
 
 Each stage ends in the same Newton and the same identities; none returns a state at another drive or
