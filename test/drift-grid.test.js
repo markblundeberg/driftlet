@@ -171,3 +171,17 @@ test("a diode just after a voltage jump doesn't trip grid.drift: its fluxes are 
   assert.deepEqual(drift(a).map((w) => w.message), []);
 });
 
+test('a reverse-biased diode whose depletion layer generates trips grid.drift, and the words are a steady state\'s: a current, no moving packet', () => {
+  // SRH pairs swept out through cells of many kT: the current is 2.2% low on the default grid, against one of 20 nm cells
+  const N = units.perCm3(1e16), diode = (grid) => compile({
+    T, library: [semiconductor('Si')],
+    regions: [{ name: 'p', material: 'Si', length: 2e-6, acceptors: N }, { name: 'n', material: 'Si', length: 2e-6, donors: N }],
+    bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-6, tauP: 1e-6 } } }],
+    contacts: { left: ohmic({ V: -5 }), right: ohmic({ V: 0 }) }, ...(grid && { grid }),
+  }).solve();
+  const r = diode(), fine = diode({ hmin: 20e-9, hmax: 20e-9 }), off = Math.abs(r.terminals.right.current / fine.terminals.right.current - 1), [w] = drift(r);
+  assert.ok(off > 0.01 && w && off < 3 * w.error && off > w.error / 3, `${off} off, said ${w?.error}`);
+  assert.match(w.message, /% of it sits in the wrong place, and a current it carries can be off by about as much\. /);
+  assert.doesNotMatch(w.message, /packet/);
+  assert.deepEqual(drift(fine), []);
+});

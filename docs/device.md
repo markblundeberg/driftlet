@@ -1466,7 +1466,8 @@ twice as fine, and says how far off each reading is on this one
   extra diffusion along the drift, $`(\mathrm{Pe}/2)\coth(\mathrm{Pe}/2)`$ times the real one for
   a cell of drift $`\mathrm{Pe}`$ in kT. The warning names the region, species, field and an `hmax`
   that would do. A depletion region's flux is nearly constant, which the scheme is exact for, so a
-  junction doesn't trip it. In a transient it judges the moment, not the history: a packet
+  junction mostly doesn't trip it; what is generated inside one is swept out through its long cells,
+  so a reverse-biased one can (a Si diode at −5 V with SRH, its current 2% low). In a transient it judges the moment, not the history: a packet
   keeps the width it was wrongly given, but the warning shrinks and can stop as it flattens, so heed
   even one from early in the run.
 - **Grade toward wherever a profile is steep**: double layers, and electrodes where a species is
@@ -1829,10 +1830,13 @@ Notes:
 - **A terminal driven by a current is measured about the state its drive holds**:
   `dev.impedance({ from: dev.solve({ from, I: { right: 0 } }), f })` is the open-circuit
   impedance. Behind a resistance, `Y` is per volt of the source: the resistance is in series.
-- **The grid must resolve how far the signal reaches, and nothing warns of it.** In a porous
+- **A double layer's capacitance wants cells inside its Debye length, and where it lacks them the result says
+  how far off it is**, code `grid.debye`: "the impedance reads 400 times too small at 1 Hz, and is over 2% off up
+  to 10000 Hz", with a `regrid` that mends it. A plate at its zero of charge holds no layer for a `solve` to warn of,
+  and all of one in its response, so read this call's own `warnings`. `stability()` says the same of a mode such a layer slows.
+- **The grid must also resolve how far the signal reaches, and nothing warns of that.** In a porous
   electrode, $`\sqrt{\kappa/(\omega C a)}`$; at an electrode, the diffusion length
-  $`\sqrt{2D/\omega}`$ at the highest frequency; and a double layer's capacitance wants cells
-  well inside its Debye length.
+  $`\sqrt{2D/\omega}`$ at the highest frequency.
 - **A strictly neutral bulk has no displacement current of its own.** Above the frequency where
   it would set in (`r.neutralBulk` reads it), a warning says so, code `impedance.neutral-bulk`.
 - **The response inside, `profiles: true`.** Each point's `profile` holds the complex small
@@ -1875,7 +1879,7 @@ console.log(st.verdict, st.modes[0].re.toFixed(1)); // => stable, -9743.4
 | `from` | required | a steady state |
 | `modes` | 4 | how many of the rightmost modes to return |
 | `shifts` | chosen from the device's own rates | `[{ re, im }]` (1/s) to search near: a frequency f is `{ re: 0, im: 2πf }`, for an oscillation hidden behind slower real modes |
-| `contour` | `false` | `true`: count the growing modes inside a contour, a second route to the verdict (its budget `numerics.contourBudget`) |
+| `contour` | `false` | `true`: count the growing modes inside a contour, a second route to the verdict, often where the others can't decide (an axon's rest). It takes seconds (its budget `numerics.contourBudget`) |
 
 | result field | what it holds |
 |---|---|
@@ -1946,7 +1950,7 @@ console.log(br.end, br.events.map((e) => e.kind).join(), last.stability.verdict,
 | result field | what it holds |
 |---|---|
 | `points` | `[{ V, I?, terminals: { name: { V, current } }, dIdV, stability, growing, state }, …]`: each a certified steady state with its `state`, so `dev.solve({ from: br.points[k].state })` reads everything there |
-| `events` | `[{ kind: 'fold' \| 'hopf' \| 'mismatch' \| 'end', V, … }]`: where stability is gained or lost, and where the branch ended |
+| `events` | `[{ kind: 'fold' \| 'hopf' \| 'mismatch' \| 'end', V, I, … }]`: where stability is gained or lost, and where the branch ended; `V` and `I` are the terminal's there |
 | `end` | why the trace stopped, in words |
 | `state` | its last point's, so `from: br` starts where the branch ended |
 | `done` | `false` where `budgetMs` stopped it short of `to` |

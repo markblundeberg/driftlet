@@ -3,8 +3,8 @@
 // here, Gouy–Chapman with its salt conserved, and the photoconductor's gain on Astra's grid of h_max L/9600.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compile, units, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { ohmic, semiconductor, perovskiteCell, check } from '../src/kit.js';
+import { compile, units, FARADAY, GAS_CONSTANT, EPS0 } from '../src/index.js';
+import { aqueous, ohmic, semiconductor, perovskiteCell, check } from '../src/kit.js';
 import { compile as compileCore } from '../src/compile.js';
 import { solve as solveCore } from '../src/steady.js';
 import { ownerOf } from '../src/api.js';
@@ -208,4 +208,36 @@ test('a Worker\'s result: the warning posted with its regrid, the errors checked
     near(check(r, { refine: false }).gridErrors.terminals.right.current, check(here, { refine: false }).gridErrors.terminals.right.current, 1e-9, 'its current\'s error');
     assert.equal(said(ok(await (await dev.regrid(w.regrid)).solve())), undefined);
   } finally { dev.close(); }
+});
+
+test('a plate\'s charge many times off fails check() where the finer solve agrees, said in times and not by its sign', () => {
+  // 0.1 M KCl between two pinned plates 1 mm apart, 50 mV, the default grid: the charge is h/2λ too large, against Gouy and Chapman's
+  const T = 298.15, RT = GAS_CONSTANT * T, c = 100, lib = aqueous(['K+', 'Cl-']), eps = lib.materials.water.epsr * EPS0, plate = { V: 0, phi: { type: 'pinned', zeroCharge: 0 } };
+  const dev = compile({ T, library: [lib], regions: [{ name: 'cell', material: 'water', length: 1e-3, c0: { 'K+': c, 'Cl-': c } }], contacts: { left: plate, right: plate } });
+  const r = ok(dev.solve({ V: { right: 0.05 } })), want = Math.sqrt(8 * eps * RT * c) * Math.sinh((FARADAY * 0.05) / (4 * RT)), times = r.terminals.right.charge / want;
+  assert.ok(times > 500, `${times}`);
+  const report = check(r, { order: false }), grid = item(report);
+  assert.equal(report.ok, false);
+  assert.equal(grid.ok, false);
+  assert.ok(grid.details.diffs.some((d) => /the left contact's charge/.test(d.what)), 'the plates\' charges are compared');
+  assert.match(grid.summary, /contact's charge, about 560 times too large, and the finer solve agrees/);
+  // (a negative charge too large isn't "too low")
+  const warned = said(ok(dev.solve({ V: { right: -0.05 } })));
+  assert.match(warned.message, /contact's charge reads about 560 times too large/);
+  // the grid the warning asks for: right, and passed
+  const mended = ok(dev.regrid(warned.regrid).solve({ V: { right: 0.05 } }));
+  near(mended.terminals.right.charge, want, 1e-2, 'mended');
+  assert.equal(check(mended, { order: false }).ok, true);
+});
+
+test('a reading off by over twice tol fails check() where the estimate and the finer solve agree on it, though the change alone is under tol', () => {
+  // a gate on p-Si in strong inversion, 5 nm cells at the wall: its charge 2.1% high against 0.05 nm ones, 0.95% on a grid twice as fine
+  const mos = (grid) => compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e17) }],
+    contacts: { left: { V: 0, capacitance: { C: 3.45e-3, zeroCharge: 0.3 } }, right: ohmic({ V: 0 }) }, grid }).solve({ V: { left: 1.5 } });
+  const r = ok(mos({ hmin: 5e-9, hmax: 50e-9 })), fine = ok(mos({ hmin: 5e-11, hmax: 5e-9, ratio: 1.1 })), off = r.terminals.left.charge / fine.terminals.left.charge - 1;
+  assert.ok(off > 0.02 && off < 0.023, `${off}`);
+  const grid = item(check(r, { order: false }));
+  assert.ok(grid.details.diffs.every((d) => d.rel < 0.01), 'the change passes tol');
+  assert.equal(grid.ok, false, grid.summary);
+  assert.match(grid.summary, /about 2\.1% too large, and the finer solve agrees: that is over 0\.02, so refine the grid/);
 });

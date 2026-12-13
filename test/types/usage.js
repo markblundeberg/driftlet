@@ -850,7 +850,7 @@ export function optionKeys({ driftlet, kit, plot }) {
   const update = { resample: 0 };
   optionsHeld('particles update', update, { resample: true }, (o) => swarm.update(eq, o));
   /** @type {OptionsPlan<Kit['check'], 1>} */
-  const check = { refine: 0, tol: 0, order: 0 };
+  const check = { refine: 0, tol: 0, order: 0, stability: 0 };
   optionsHeld('check', check, null, (o) => kit.check(eq, o));
   /** @type {OptionsPlan<Kit['traces'], 1>} */
   const traces = { species: 0, standard: 0, phi: 0, energy: 0, levels: 0, labels: 0, shifts: 0, definition: 0 };

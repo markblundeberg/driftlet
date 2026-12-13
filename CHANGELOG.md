@@ -3,6 +3,25 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- **An impedance says where its grid is too coarse, and how far off it is.** A plate at its zero of charge holds no double
+  layer, so nothing warned of one, yet its capacitance is all in the response: on the default grid a blocking cell of 0.1 M salt,
+  1 mm long, read its capacitance 450 times too large in silence, and a Stern electrode lost the minimum of its C–V curve.
+  `impedance()` now reads the layers its own signal charges and warns (`grid.debye`, `signal: true`) where they put Z off by over 2%:
+  "the impedance reads 400 times too small at 1 Hz, and is over 2% off up to 10000 Hz", with the `regrid` that mends it. The size
+  is Macdonald's closed form's to 1%. `stability()` says the same of a mode such a layer slows.
+- **`check(r)` asks whether the device would stay in the state** (item `stability`). An axon held at a current it fires at solves to
+  a smooth steady curve, every other item right, and no axon would sit there: that now fails, with how soon it would leave. Undecided is `?`
+  and fails nothing. It adds about a fifth to a check's time; `refine: false` leaves it out, as does `stability: false`.
+- **`check(r)` compares each terminal's charge,** and fails where the grid's own estimate puts a reading off by over twice `tol`, also where the
+  finer solve agrees. A plate's charge 560 times too large passed, with both saying so. A check that passed may now fail: the reading was off.
+- **`stability({ contour: true })` counts the growing modes of strictly neutral (ε = 0) devices** open to a bath, the squid axon's membrane among them:
+  a page can show where it is stable before it fires, not only where it isn't.
+- **A weakly charged plate's charge has its error sized** (`grid.error`), at a millivolt and below too.
+- Every event of a branch has its terminal's `I` beside its `V`. A charge far off is said to be so many times too large or small, whatever its sign.
+  `grid.drift` on a steady state speaks of the current, not of a moving packet.
+
 ## 2.7.0 (2026-12-13)
 
 Light you can turn like a voltage, runs that stop when something happens, and a battery bug fixed: with a voltage table of your own,

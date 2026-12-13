@@ -139,7 +139,7 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
 - **Check before trusting, early.** Log `describe(def)` (kit: a summary that flags unit slips
   orders of magnitude off, D in cm²/s, μ° in eV, doping per cm³, and unresolved double layers) and
   `check(r).text` (kit): each species' ledger, the second law's power book, the same device on a
-  grid twice as fine (a FAIL means refine). Subtracting two results, subtract their
+  grid twice as fine (a FAIL means refine), whether the state is stable. Subtracting two results, subtract their
   `check(r).gridErrors` too (signed, in `r`'s shape): two good currents can leave a bad gain. Draw
   the closed-form answer alongside wherever a textbook limit exists, as the templates do.
 - **Run every control at both ends** before calling a page done, and every select option with its
@@ -176,7 +176,7 @@ Errors say what to give. Beyond those:
   read `.rate` (arithmetic on the entry throws).
 - **A grid refused for a double layer.** A face's analytic diffuse layer needs its edge cell wider
   than the layer's exclusion: the refusal says what to write, a *longer* cell there.
-  A resolved double layer (ε > 0) wants cells inside its Debye length (warning `grid.debye`).
+  A resolved double layer (ε > 0) wants cells inside its Debye length (`grid.debye`, in `impedance`'s own warnings too).
 - **`'bulk'` beside a blocked species.** An end held neutral by `phi: 'bulk'` (the kit's contacts'
   default) is refused where a charged species there isn't held in equilibrium (`ohmic({ carriers:
   ['e-'] })` on silicon with holes, an electrode's spectator ion): give the plate it names,

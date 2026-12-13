@@ -684,7 +684,7 @@ function drifting(model, u, uLo, Vhat, elapsed) {
     const by = Number.isFinite(field) ? `a field of ${m(field)} V/m: kT/(${Math.abs(z) === 1 ? '' : Math.abs(z)}qE) is ${m(length)} m` : `a flow: D/v is ${m(length)} m`;
     out.push({
       code: 'grid.drift', where: `region:${r}`, record: `segments:${r}`, species: name, node: g, x: grid.x[g], cell: h, drift: worst.P, field, length, hmax, diffusion, error, severity: error,
-      message: `The cells in region:${r} are too long for ${name} moving this fast: about ${fig(100 * error)}% of it sits in the wrong place, and a moving packet spreads ${fig(diffusion)} times too fast. ${cutCells(model.definition, model.spec, g, hmax, true)}.`,
+      message: `The cells in region:${r} are too long for ${name} moving this fast: about ${fig(100 * error)}% of it sits in the wrong place, and ${elapsed === Infinity ? 'a current it carries can be off by about as much' : `a moving packet spreads ${fig(diffusion)} times too fast`}. ${cutCells(model.definition, model.spec, g, hmax, true)}.`,
       detail: `region:${r}: ${name} drifts through cells of ${m(h)} m at ${worst.P.toPrecision(2)} kT each (${by}) where its flux varies, worst at x = ${m(grid.x[g])} m. Scharfetter–Gummel is first order there: it acts as a diffusion ${diffusion.toPrecision(2)} times ${name}'s own along the drift (a moving packet spreads too fast, a profile swept out sits upstream), moving about ${(100 * error).toPrecision(2)}% of the region's ${name}. An hmax of ${m(hmax)} m there should bring that to ${100 * DRIFT_AIM}% (cells shorter than ${m(length)} m make it second order): dev.regrid, then compare`,
     });
   }

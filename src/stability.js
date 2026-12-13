@@ -80,6 +80,9 @@ import { addTerm } from './kernels/sum.js';
 import { stabilityError } from './stability-error.js';
 import { slotReadouts } from './mode-shapes.js';
 import { assessContour, contourCount } from './stability-contour.js';
+import { signalLayers, layerCharge, signalError, signalWarning, SIGNAL_ERROR } from './signal-layer.js';
+import { evaluate, workspace } from './assemble.js';
+import { FARADAY } from './constants.js';
 import { dissipationForms, dissipationInertia, storageInertia } from './storage-inertia.js';
 
 const EPS = Number.EPSILON;
@@ -841,10 +844,28 @@ export function stability(model, state, options) {
     const out = stabilityRun(model, state, options);
     // (what the model can't describe at the state it reads: conditions.js cautions)
     const read = state?.u instanceof Float64Array && state.modelKey === model.key;
-    return told(model?.spec, read ? { ...out, warnings: [...cautions(model, state.u, state.uLo, state.driveSample ?? model.driveSample(state.controls ?? {})), ...(out.warnings ?? [])] } : out);
+    const warnings = read ? cautions(model, state.u, state.uLo, state.driveSample ?? model.driveSample(state.controls ?? {})) : [], slow = read && layeredModes(model, state, out.modes, warnings);
+    return told(model?.spec, read ? { ...out, warnings: [...warnings, ...(slow ? [slow] : []), ...(out.warnings ?? [])] } : out);
   } catch (error) {
     throw namedError(model?.spec, error);
   }
+}
+
+// The modes a layer of charge the grid doesn't resolve slows (signal-layer.js): each layer's charge in the mode over the
+// free energy the mode stores, Σ δlevel·δamount over the rows that store (a gate's own state apart). The worst, said.
+function layeredModes(model, state, modes, told) {
+  if (!modes.length || !state.driveSample) return null;
+  const L = model.layout, ws = evaluate(model, state.u, state.uLo, state.driveSample, workspace(model)), layers = signalLayers(model, ws), stores = (r) => L.kind[r] === 'level' || L.kind[r] === 'V';
+  if (!layers.length) return null;
+  let worst = null;
+  for (const { lambda, profile: { slots, lo } } of modes) {
+    const dot = (f, part, only = () => true) => { let v = 0; f.slots.forEach((r, k) => { if (only(r)) v += f.weights[k] * (slots[part][r] + lo[part][r]); }); return v; };
+    let stored = 0;
+    L.stencils.M.forEach(({ scatter, form }, j) => { stored += ws.coefM[j] * (dot(scatter, 're', stores) * dot(form, 're') + dot(scatter, 'im', stores) * dot(form, 'im')); });
+    const e = signalError(layers, layers.map((layer) => layerCharge(layer, ws, slots, lo, -1).map((v) => FARADAY * v)), [model.RT * stored, 0]), size = Math.hypot(e.re, e.im);
+    if (size > SIGNAL_ERROR && !(size <= worst?.size)) worst = { ...e, size, rate: lambda.re };
+  }
+  return worst && signalWarning(model, layers, worst, told, { what: `the mode at ${worst.rate.toPrecision(3)} per second reads`, smaller: 'slow' });
 }
 
 export const STABILITY_KEYS = new Set([...Object.keys(DEFAULTS), 'shifts', 'block', 'dimension', 'purify', 'traceArnoldi']);
@@ -1131,7 +1152,7 @@ function runStability(model, state, options, cache) {
   const decided = verdict !== 'undecided';
   let reason = resolved && decided && (window.rightmost || opts.contour || dissipative) ? undefined
     : (opts.contour || dissipative) && decided ? `the verdict is ${verdict}. Mode search: ${window.modeReason}`
-    : diagnostics.contour?.reason ?? window.modeReason ?? unconvex ?? (!window.rightmost
+    : (diagnostics.contour?.reason && `the contour count ran and couldn't say: ${diagnostics.contour.reason}`) ?? window.modeReason ?? unconvex ?? (!window.rightmost
       ? 'the bounded search may miss modes farther right. Try a larger dimension or shifts on additional rate scales.'
       : 'the rightmost sign is unresolved within its reported error');
   // (undecided: each certificate tried and why it failed, and what's left to try)
