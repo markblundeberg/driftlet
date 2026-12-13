@@ -76,9 +76,13 @@ test('quiet where the flux law is right: supporting salt, a drop with no gradien
   // 20 V down a uniform solution, 80 RT a cell
   const u = { 'K+': 10, 'Cl-': 10 }, bar = compile({ T, library: [aqueous(Object.keys(u), { epsr: 0 })], regions: [{ name: 'bar', material: 'water', length: 1e-3, c0: u }], contacts: { left: bath(u, { reference: 'phi', V: 0 }), right: bath(u, { reference: 'phi', V: 0 }) }, grid: { minCells: 10 } });
   assert.equal(said(ok(bar.solve({ V: { left: 20 } }))), undefined);
-  // a fixed charge that falls steeply along the region, at rest: the ions follow it
-  const X = { x: [0, 4e-5, 5e-5, 1e-4], values: [-300 * FARADAY, -300 * FARADAY, 0, 0] }, gel = compile({ T, library: [aqueous(Object.keys(u), { epsr: 0 })], regions: [{ name: 'gel', material: 'water', length: 1e-4, fixedCharge: X, c0: u }], contacts: { right: bath(u, { reference: 'phi', V: 0 }) }, grid: { minCells: 12 } });
-  assert.equal(said(ok(gel.solve())), undefined);
+  // a fixed charge that rises and falls within the region, at rest and a millivolt from it: the ions follow it, most of its step in one cell
+  const X = { x: [0, 4e-5, 4.5e-5, 5.5e-5, 6e-5, 1e-4], values: [0, 0, -300, -300, 0, 0].map((x) => x * FARADAY) }, gel = compile({ T, library: [aqueous(Object.keys(u), { epsr: 0 })], regions: [{ name: 'gel', material: 'water', length: 1e-4, fixedCharge: X, c0: u }], contacts: { left: bath(u, { reference: 'phi', V: 0 }), right: bath(u, { reference: 'phi', V: 0 }) }, grid: { minCells: 20 } });
+  for (const V of [0, 1e-3]) assert.equal(said(ok(gel.solve({ V: { left: V } }))), undefined, `${V} V across the gel`);
+  // ions adsorbed at the region's edge aren't in its salt: a membrane passing a little current past them
+  const thin = { 'Na+': 10, 'Cl-': 10 }, skin = compile({ T, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }], materials: { salt: { epsr: 0, species: { 'Na+': { D: 1e-9, mu0: 0 }, 'Cl-': { D: 1e-9, mu0: 0 } } } }, regions: ['a', 'b'].map((name) => ({ name, material: 'salt', length: 1e-6, c0: thin })),
+    interfaces: { 'a|b': { capacitance: { C: 0.2 }, diffuse: { epsr: 78.3 }, inner: { right: { C: 0.8, adsorbates: { 'Cl-': { mu0: -6000, sites: 1e-6, k: 1 } } } }, species: { 'Na+': { type: 'conductance', G: 50 }, 'Cl-': 'blocked' } } }, contacts: { left: bath(thin, { reference: 'phi', V: 0 }), right: bath(thin, { reference: 'phi', V: 0.1 }) }, grid: { hmin: 5e-8, hmax: 1e-7 } });
+  assert.equal(said(ok(skin.solve())), undefined);
   // a third ion that can't move, D 0 or 1e-40, is the same device, and a salt beside it runs out as one
   const [still, slow] = [0, 1e-40].map((D) => { const d = compile({ T, species: [{ name: 'M', z: 1, cRef: 1000 }, { name: 'X', z: -1, cRef: 1000 }, { name: 'P', z: -1, cRef: 1000 }], materials: { water: { epsr: 0, species: { M: { D: 1e-9, mu0: 0 }, X: { D: 2e-9, mu0: 0 }, P: { D, mu0: 0 } } } },
     regions: [{ name: 'layer', material: 'water', length: 2e-5, c0: { M: 10.1, X: 10, P: 0.1 } }], contacts: { left: { V: 0, terminal: 'M', species: { M: 'equilibrium', X: 'blocked', P: 'blocked' }, phi: 'bulk' }, right: { ...bath({ M: 10.1, X: 10, P: 0.1 }, { reference: 'phi', V: 0 }) } }, grid: { minCells: 10 } }); return said(ok(d.advance({ from: ok(d.advance({ by: 1e-6, promise: false })), by: 5, V: { left: -1 }, promise: false }))); });

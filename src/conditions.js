@@ -740,7 +740,7 @@ function neutralCells(model) {
     });
     if (out.length) {
       for (const c of L.channels) if (/^(sg|mix)@/.test(c.id)) channels.set(c.id, c);
-      for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.measure > 0 && st.species >= 0 && st.box >= 0) stores.set(`${st.box}:${st.species}`, st);
+      for (const st of L.stores) if (/^region:/.test(st.record) && st.of === 'species' && st.measure > 0) stores.set(`${st.box}:${st.species}`, st);
     }
     for (const { r, mat, reg, moving, cells } of out) {
       const mix = reg.mixing > 0 ? reg.mixing : 0;
@@ -870,14 +870,14 @@ function trapped(model, u, uLo, Vhat) {
   return out;
 }
 
-// An analytic layer's ions run out at its edge by what flows there: under DRAINED of their most in its region, where
-// the region's fluxes ask for half that fall or more. A layer past its form there is a limiting current's doing, its Debye length growing
+// An analytic layer's ions run out at its edge: all that count there under DRAINED of their most in its region, which in a
+// neutral region only a flow keeps so. A layer past its form there is a limiting current's doing, its Debye length growing
 // without bound, and no cell mends it. { species, left (the least share left), current (A/m², or A through a
 // cross-section, less what the grid has made of it) } or null.
 const DRAINED = 1e-2;
 function drained(model, layer, u, uLo, Vhat) {
   const { grid } = model.spec, e = layer.edge, here = thinned(model, u, uLo, Vhat).find((q) => q.r === grid.nodeRegion[e]), cell = here?.cells.find(({ g }) => g === e || g + 1 === e);
-  if (!cell || !(here.asked > 0.5 * here.content)) return null;
+  if (!cell) return null;
   const { ws } = neutralCells(model), conc = (st) => ws.amount[st.index] / st.measure, side = cell.g === e ? 0 : 1;
   const share = cell.ions.map((_, k) => conc(cell.ions[k].at[side]) / here.cells.reduce((m, q) => Math.max(m, conc(q.ions[k].at[0]), conc(q.ions[k].at[1])), 0)), gone = cell.ions.filter((_, k) => share[k] < DRAINED);
   if (!gone.length || cell.ions.some((q, k) => share[k] >= DRAINED && Math.abs(q.z) * conc(q.at[side]) > DRAINED * here.content)) return null;
