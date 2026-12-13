@@ -860,11 +860,15 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
   // 6. a mixture's closures: the free species' amount its closure leaves, Σ w·n + Σ w·u + constant = 0
   for (const cl of closures) {
     if (cl.free < 0) continue; // (a relation: tier 7)
-    const own = cl.stores.find(({ store }) => store.row === cl.free);
-    let rest = cl.constant;
-    for (const { store, w } of cl.stores) if (store !== own.store) rest += w * storeAmount(store);
-    for (const [t, w] of cl.terms) rest += w * (u[t] + uLo[t]);
-    const amount = -rest / own.w, st = own.store, f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
+    const own = cl.stores.find(({ store }) => store.row === cl.free), sum = (pick) => cl.stores.reduce((t, { store, w }) => (store !== own.store && pick(store) ? t + w * storeAmount(store) : t), 0);
+    let given = cl.constant;
+    for (const [t, w] of cl.terms) given += w * (u[t] + uLo[t]);
+    const loose = (st) => st.row < n && st.law.name === 'ideal';
+    // (what a contact holds there, and what is guessed: a level carried from the far end, where that species is most of the mixture, may ask for more room than the held ones
+    // leave, acetone and methanol below stagnant air. The guessed ones then share the room with the free species, half of it theirs)
+    const room = -(given + sum((st) => !loose(st))), asked = sum(loose), crowded = room > 0 && asked >= room;
+    if (crowded) for (const { store } of cl.stores) if (store !== own.store && loose(store)) { const f = store.inputs[0].form, j = Array.from(f.slots).indexOf(store.row); u[store.row] += Math.log(room / (2 * asked)) / f.weights[j]; }
+    const amount = (room - (crowded ? room / 2 : asked)) / own.w, st = own.store, f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
     if (!(amount > 0)) throw new StartError(`${st.record}: the other species at node ${L.node[st.row]} fill its closure's volume (${st.id}'s amount there would be ${amount.toPrecision(3)}): a starting composition the closure can't hold`, { how: 'crowded', node: st.box });
     u[st.row] = 0;
     const others = affine(st.inputs[0], u, uLo, Vhat, acc);

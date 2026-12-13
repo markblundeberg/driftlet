@@ -12,6 +12,8 @@ major version.
   the charge's counter-ions in its diffuse layer, drawn from the cell beside it.
 - **A current set at a sluggish electrode starts.** A battery nearly empty, or with a small `k0`, set charging from rest was refused at once
   ("the voltage jump at t=0: Newton stalled"): its voltage moves by half a volt in that instant, and now does.
+- **Vapours through a stagnant gas solve** (`maxwellStefan`, three gases or more, two held at one end and the third blocked there): the
+  textbook's acetone and methanol rising through air was refused, asking for a smaller `c0` whatever it was.
 
 ## 2.7.0 (2026-12-13)
 
