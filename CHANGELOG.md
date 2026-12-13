@@ -284,7 +284,7 @@ held at a current, should update.
 
 - **`check(r).gridErrors`: each reading's grid error, signed**, in the result's own shape and units, so
   it can be carried through a subtraction: a photoconductor's two currents can each be right to a few parts in a
-  million and its gain 4% off ([example](docs/kit.md#how-far-off-the-grid-is)). `check()`'s grid item now fails
+  million and its gain 4% off ([example](docs/checking.md#how-far-off-the-grid-is)). `check()`'s grid item now fails
   where the estimate is over twice `tol` and the finer solve couldn't see it, as with a `c0` that peaks between two nodes.
 
 - **A double layer charging on a coarse grid is warned of** (`grid.debye`). A 1 mm salt cell on the default grid
@@ -525,7 +525,7 @@ few answers move with no error at all (the last item): read that one even if you
 - **Carry by stated rules**: a closed amount kept in moles, a stretch open to a reservoir kept at its
   levels, a current-held terminal's and a floating conductor's charge kept, a new cross-section read
   per unit of section, a change of `T` at the same composition; what it would have to invent or
-  destroy is refused by name ([regrid, edit and carry](docs/device.md#regrid-edit-and-carry)).
+  destroy is refused by name ([regrid, edit and carry](docs/running.md#regrid-edit-and-carry)).
 - **Readouts**: each terminal's stored `charge` and its `supply` by species; `r.amounts`, what the
   device conserves at its drive; `r.light`; impedance's `currents`, every terminal's per volt of the
   excited one (a transistor's g_m), and `profiles: true`, the response inside the device per volt;

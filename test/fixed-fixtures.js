@@ -132,7 +132,7 @@ export function iron(I) {
 // --- H₂ evolution into a gas at a set pressure: her()'s Volmer–Heyrovsky through H_ads, with H₂ fixed at
 // μ in place of dissolved and held. Each node's coverage is herBare's closed form at a_H₂ = e^{μ/RT}:
 // exact per node, whatever the film's transport does. A fixed participant stands at activity 1 in the
-// rate's prefactor (1.x's convention, docs/device.md: as a conductor's carrier), where a dissolved H₂
+// rate's prefactor (1.x's convention, docs/faces.md: as a conductor's carrier), where a dissolved H₂
 // stood at a_H₂^α, so for the same rates k₀ here is the dissolved one's k₂ times a_H₂^α₂.
 export function herFixed({ V, mu0, muH2 }) {
   const d = her({ V, mu0 });

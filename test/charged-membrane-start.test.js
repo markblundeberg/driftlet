@@ -6,7 +6,7 @@ import { FARADAY, GAS_CONSTANT, EPS0 } from '../src/constants.js';
 
 const ok = (r) => (assert.ok(r.ok, r.reason), r);
 
-// A cold advance() is how a cell without a pump is started (device.md, "Membranes"). At 2.7.0 one whose membrane held a fixed charge, or an ion adsorbed on it, between
+// A cold advance() is how a cell without a pump is started (faces.md, "Membranes"). At 2.7.0 one whose membrane held a fixed charge, or an ion adsorbed on it, between
 // strictly neutral solutions was refused: "the c0 written is charged … (Σ z·c 1.67e-13 mol/m³ there)", of a neutral c0. The charge's counter-ions start in its layer.
 test('a cell whose membrane holds a charge starts cold from its c0: the charge screened by its own layer (Grahame), and the same rest as solve finds', () => {
   const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY, sea = { 'Na+': 145, 'K+': 5, 'Cl-': 150 }, cyto = { 'Na+': 10, 'K+': 140, 'Cl-': 150 }, level = aqueous(['K+'], { epsr: 0, T }).materials.water.species['K+'].mu0;

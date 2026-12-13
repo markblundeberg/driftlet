@@ -786,7 +786,7 @@ function membraneFace(spec, f) {
     const zetaAt = (E, P, m, j = i) => ({ terms: [[key.eta(E, j), 1], [P, -species[j].z], ...lambdaTerm(E, j, materials[regions[m].material])], constant: -materials[regions[m].material].mu0[j] / RT, drive: [], refs: [[j, -1]] });
     const zL = zetaAt(L, planeOf[0], f), zR = zetaAt(R, planeOf[1], f + 1);
     const d = { terms: [...e, ...zL.terms, ...zR.terms.map(([k, w]) => [k, -w])], constant: zL.constant - zR.constant, drive: [], refs: [[i, -1], [i, 1]] };
-    // under a model on either side, at the planes' concentrations (device.md), each side's model's ζ at its
+    // under a model on either side, at the planes' concentrations (faces.md), each side's model's ζ at its
     // plane and its excess in the drift (statistics.js sgExcess); read as e^ζ the flux would be the
     // activities', not the concentrations'
     const [mL, mR] = [materials[regions[f].material], materials[regions[f + 1].material]];

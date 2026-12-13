@@ -14,10 +14,10 @@ options object, starts from the state you pass as `from`, and returns one result
 
 Read on in order: a first page, the rules that keep a page right, how a device is written and
 read, transients, level diagrams, then the template nearest your device (a pn junction, a solar
-cell, an electrode in a stirred solution; docs/templates.md has 23 more, named at the end). Every
+cell, an electrode in a stirred solution; docs/templates-*.md have 23 more, named at the end). Every
 code block runs in the test suite and prints its closed-form check; a number after `// =>` is what that
-line prints, which a test holds it to. The references are in docs/: device.md (the definition,
-calls and results), kit.md, conventions.md, visualization.md, alignment.md, statistics.md,
+line prints, which a test holds it to. The references are in docs/: definition.md, faces.md, terminals.md (how a device is
+written), running.md (calls and results), impedance.md, kit.md, checking.md, pages.md (charts, sliders, Workers), conventions.md, visualization.md, alignment.md, statistics.md,
 data.md, reliability.md (validation, known limits), experiments.md, and migration.md for a 1.x
 script.
 
@@ -134,7 +134,7 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
 - **Nothing that carries physics is defaulted**: the temperature `T`, the alignment at a face
   between two materials, a metal's `zeroCharge` behind a capacitor, a bath's `reference`, the amount of anything a
   contact doesn't feed (`c0`). The error names the path and what to give, and an unknown or
-  misspelt key is refused with the nearest spelling. (Kinetic details have defaults: docs/device.md.)
+  misspelt key is refused with the nearest spelling. (Kinetic details have defaults: docs/faces.md.)
 - **Check before trusting, early.** Log `describe(def)` (kit: a summary that flags unit slips
   orders of magnitude off, D in cm²/s, μ° in eV, doping per cm³, and unresolved double layers) and
   `check(r).text` (kit): each species' ledger, the second law's power book, the same device on a
@@ -282,7 +282,7 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   ideal solutions of one material). Every species that moves in the end region is in `c` (a trace,
   1e-6 or so, for one the bath holds none of) or in `sealed`. A closed beaker is refused until something measures
   φ: give one end an ion it holds, `ohmic({ carriers: ['Na+'], V: 0 })` (alone, it passes no current). A plain object works too (`terminal`,
-  each species' link and `offset`): docs/templates.md's Schottky barrier, `zeroCharge` φ_B on n-Si, E_g − φ_B on p-Si.
+  each species' link and `offset`): docs/templates-semiconductors.md's Schottky barrier, `zeroCharge` φ_B on n-Si, E_g − φ_B on p-Si.
 - **Ports** are terminals attached sideways to a window `[x0, x1]` (device x) of one region: a
   source or drain, an injector, a reference electrode (`I: 0`), an electrode spread through a film,
   a gate along a channel, an axon's membrane, an insertion host's electrolyte.
@@ -314,7 +314,7 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   59/(alpha·n) mV in the direction written: 30 mV for four at 0.5. Water splitting, O₂ reduction and
   metal plating go one electron at a time: from a measured Tafel slope b (V/decade), write
   `alpha: 0.0592/(n*b)`, 0.123 for O₂ at 120 mV. A pump's or a transporter's saturating kinetics are `saturating: { vmax, K }` in place of `k0`
-  (below `vmax`, and stopping where the free energy it spends runs out: docs/device.md).
+  (below `vmax`, and stopping where the free energy it spends runs out: docs/faces.md).
 - **Grids** grade geometrically from `hmin` at each region's ends up to `hmax`, neighbours differing
   by at most `ratio` (1.2): put `hmin` below the shortest length that matters (a Debye length, a
   depletion edge, a salt running out, a diffusion length at the fastest time you read), and lower `ratio` (1.05–1.1)
@@ -371,7 +371,7 @@ node by node: a state it didn't simulate reaching (a packet already injected, a 
   `promise: false` is per-step control at `rtol`, no error estimate, fewer steps: for a page's
   animation (record times in a step are interpolated).
 - **A drive or an edit mid-run** goes in the next `advance({ from, … })`: `live().set()` solves for the steady state, which
-  skips the transient (docs/templates.md's battery electrolyte).
+  skips the transient (docs/templates-electrochemistry.md's battery electrolyte).
 - **A frame at a time.** `budgetMs` stops a call between steps when the wall time is spent:
   `ok: true`, `done: false`, the state and trace so far, warning `advance.budget`. Continue with
   the same call, its drive named again (`advance({ from: r, to, V: { left: wave }, budgetMs })`; a
@@ -463,7 +463,7 @@ What `bandDiagram()` and `traces()` draw, and how to explain it (docs/visualizat
   an x). `bandDiagram(r, opts)` takes `traces`' options and `xlim` (a window, m), `range`, `title`,
   `ylabel`, `width`, `height`. For an explainer, `particles(r, { weight, cap })` (kit) draws a
   result as dots hopping at its rates, agreeing with it on average; say on the page that they
-  sample the continuum solution (docs/kit.md).
+  sample the continuum solution (docs/pages.md).
 
 ## Template: a semiconductor junction
 
@@ -614,7 +614,7 @@ for (let k = 1; k < t.length; k++) {
 }
 ```
 
-More in docs/templates.md:
+More, whole devices, in docs/templates-semiconductors.md, templates-electrochemistry.md and templates-physiology.md:
 
 - **Semiconductors**: a Schottky diode, a MOS capacitor's C–V, a thin-film transistor, traps in a
   layer of holes, a lamp switched off (the photovoltage's decay), a light-emitting diode (the pairs

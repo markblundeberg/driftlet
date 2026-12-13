@@ -33,7 +33,7 @@ this page is what they mean.
    interface's alignment is independent, even when the same pair of materials meets twice
    (e.g. with different adsorbates). When vacuum-level estimates are all you have, helpers in
    `driftlet/kit` turn anchors and offsets into an alignment (see the
-   [alignment guide](alignment.md)). A [graded region](device.md#graded-regions) is the same
+   [alignment guide](alignment.md)). A [graded region](definition.md#graded-regions) is the same
    thing spread out. Physically, $`\phi`$'s freedom there is a whole function, absorbed by a
    built-in displacement as a face's dipole absorbs a step; driftlet takes that displacement
    only at faces, so within a region its freedom is a constant, and how a grading splits
@@ -160,7 +160,7 @@ planned`).
 A **material** holds bulk properties ($`\varepsilon`$, and $`D`$, $`\mu^\circ`$, $`c_{\mathrm{ref}}`$ per
 species). A **region** is a material plus a length, fixed charge and starting composition. Every
 **interface** between different materials takes exactly one alignment (see principle 3, and
-[interfaces](device.md#interfaces) for its two spellings, `dipole` and `step`), unless its law is
+[interfaces](faces.md#interfaces) for its two spellings, `dipole` and `step`), unless its law is
 `'uncharged'`, where an alignment would have no effect and is refused. The electrostatic laws:
 
 - `phi: 'pinned'` (the default): $`\phi`$ jumps by exactly the alignment, and the double layers on
@@ -177,10 +177,10 @@ is its carrier's (a metal's Fermi level), it has no $`\phi`$ (`r.phi` reads `NaN
 face beside it is either a double layer, a capacitor that ties the other side's $`\phi`$ to that level,
 `capacitance: { C, zeroCharge }`, its `zeroCharge` the alignment, or uncharged, `phi: 'uncharged'`,
 its $`C \to 0`$ limit: no charge, $`D = 0`$, and $`V_F - \phi`$ free, the face's reactions its only law
-(see the [device reference](device.md#faces-next-to-a-conductor)); neither is a default. Nothing
+(see the [device reference](faces.md#faces-next-to-a-conductor)); neither is a default. Nothing
 crosses a metal's face but by a reaction. 2.0 doesn't build a face between two conductors, or a
 conductor's carrier crossing into the next region (each refused by name): a metal against a
-semiconductor is a [contact](device.md#contacts). A metal region beside a semiconductor blocks its
+semiconductor is a [contact](terminals.md#contacts). A metal region beside a semiconductor blocks its
 electrons at the face, and that is written, `species: { 'e-': 'blocked' }` (a gate, an insulator's
 capacitance); left out, it is refused, naming the contact.
 
@@ -199,7 +199,7 @@ $`V_i = V + \mathtt{offset}_i`$, which the external circuit slides by the **term
 (the voltage of a named terminal species). The laws joining it to the device are those of internal
 faces, with the outside phase as the other side: for species `'equilibrium'`, `'blocked'`,
 `conductance`, `exchange` and `velocity`; for $`\phi`$, `'bulk'`, `'uncharged'`, `pinned` and
-`capacitance` (the [device reference](device.md#contacts) has each). Contacts carry no reactions:
+`capacitance` (the [device reference](terminals.md#contacts) has each). Contacts carry no reactions:
 an electrode is a conductor region with reactions at its face, behind a contact that holds its
 electrons.
 
@@ -222,7 +222,7 @@ electrons.
   Cl⁻), a kit electrode, or `'phi'` where that's exact. A reference electrode is one more rung of
   the ladder: an Ag/AgCl wire sits a constant offset from its ion
   ($`-\mu^\circ_{\mathrm{AgCl}}/F`$ = 1.138 V below Cl⁻), and `bath(c, { reference: AgAgCl, V })`
-  makes V that wire's voltage. A contact bath includes its material's [excess chemical potentials](device.md#contacts)
+  makes V that wire's voltage. A contact bath includes its material's [excess chemical potentials](terminals.md#contacts)
   at the bath composition.
 - **Gates and Stern layers** are a capacitor to a conductor at the terminal voltage,
   `capacitance: { C, zeroCharge }`. Its `zeroCharge` is the value of $`V - \phi_{\mathrm{edge}}`$
@@ -278,7 +278,7 @@ $`\phi`$ exactly). So with ion $`\mu^\circ`$ from such tables, $`V - \phi`$ in a
 against SHE, and a metal's numeric `zeroCharge` ($`V - \phi`$ at zero charge, a pzc) reads directly
 on the SHE scale. A measured pzc can also be given against a named couple,
 `zeroCharge: { E, vs: { equation, fixed, at } }`, which doesn't depend on how the solution's
-$`\mu^\circ`$ were anchored ([faces next to a conductor](device.md#faces-next-to-a-conductor)).
+$`\mu^\circ`$ were anchored ([faces next to a conductor](faces.md#faces-next-to-a-conductor)).
 
 ## Terminals and signs
 
@@ -294,7 +294,7 @@ $`\mu^\circ`$ were anchored ([faces next to a conductor](device.md#faces-next-to
 - The voltage across the device is `r.terminals.right.V − r.terminals.left.V`. (1.x's `current`,
   the right contact's toward +x, and `terminalVoltage` are gone; reading them throws their 2.0
   form.)
-- The [device reference](device.md#terminals) has the drives: `V`, `I`, and `V` behind `R`, each a
+- The [device reference](terminals.md#terminals) has the drives: `V`, `I`, and `V` behind `R`, each a
   control of the call.
 
 ## Units

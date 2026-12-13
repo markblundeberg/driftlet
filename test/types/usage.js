@@ -273,7 +273,7 @@ export function usage({ driftlet, kit, plot }) {
 
   const st = diode.stability({ from: on });
   keys(st, { ...ENVELOPE, verdict: 1, modes: 1, window: 1 }, 'stability');
-  // (device.md: read modes[0] as the leading mode only where the window says modesResolved; its
+  // (impedance.md: read modes[0] as the leading mode only where the window says modesResolved; its
   // declaration is held in test/types.test.js, since a result's index signature reads any key as any)
   if (st.window) need(typeof st.window.modesResolved === 'boolean', 'stability.window.modesResolved is a boolean');
   oneOf(st.verdict, ['stable', 'unstable', 'undecided'], 'stability.verdict');

@@ -664,7 +664,7 @@ function weights(P, sources) {
   return { w, most, counts, carried: true };
 }
 // which terminals are driven by a voltage (held, or a source behind R) at a call: its controls, else the
-// definition's own drive (a contact or port that gives neither V nor I is held at V 0: docs/device.md)
+// definition's own drive (a contact or port that gives neither V nor I is held at V 0: docs/terminals.md)
 function sourcesOf(def, terminals, controls) {
   const given = (name) => {
     const c = def.contacts?.[name] ?? (Array.isArray(def.ports) ? def.ports.find((p) => p.name === name) : def.ports?.[name]);

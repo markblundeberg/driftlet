@@ -1830,7 +1830,7 @@ function turnsBack(trail) {
 // lights' own rates, restored exactly, so every check is the true model's. null where the model has no light;
 // else the result, diagnostics.light { stages, scale } (the last scale reached), and what (the words its
 // refusal names it by). A bulk reaction fed by a fixed participant alone (features.js generation: photon = e⁻
-// + h⁺ from a photon reservoir at 3 eV, device.md's spelling of a lamp) is a light too, its rate linear in
+// + h⁺ from a photon reservoir at 3 eV, definition.md's spelling of a lamp) is a light too, its rate linear in
 // its prefactor: without it a silicon cell under that generation stalls at the junction where the same rate
 // as light solves.
 const LIGHT_FROM = 1e-30;

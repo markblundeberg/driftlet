@@ -146,7 +146,7 @@ Ionisation energies on `'h+'` give the same thing from the other band.
 n-type barrier $`\phi_B = W - \chi`$. With the metal as a contact, a pinned law
 `phi: { type: 'pinned', zeroCharge: vacuumZeroCharge(def, W, { material, anchor: 'e-', offset: χ }) }`
 puts the semiconductor's surface electron density at $`N_c e^{-\phi_B/kT}`$ (the second example);
-give the carriers `velocity` links for thermionic emission ([contacts](device.md#contacts)). With the
+give the carriers `velocity` links for thermionic emission ([contacts](terminals.md#contacts)). With the
 metal as a region, the face is `capacitance: { C, zeroCharge }` with the same `zeroCharge`, and no
 carrier crosses it: that's the gate below, not a diode.
 
@@ -209,4 +209,4 @@ metal–solvent terms (orientation, chemisorption) are often a few tenths of a v
 Whenever a measured offset, barrier, flat-band voltage or pzc exists, use it instead:
 `step`, `dipole` and `zeroCharge` take measured values directly, and a pzc measured against a
 reference electrode goes in as `zeroCharge: { E, vs: { equation, fixed, at } }`
-([faces next to a conductor](device.md#faces-next-to-a-conductor)).
+([faces next to a conductor](faces.md#faces-next-to-a-conductor)).

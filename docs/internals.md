@@ -293,7 +293,7 @@ and a jump's projection keeps that amount.
   port, across an analytic layer, for an adsorbate's exchange and a membrane's permeability
   (features.js `planeKinetics`). **Rejected: activities in the prefactor** (generalised Planck),
   which a lattice takes orders of magnitude from the documented form; the choice is argued in
-  [device](device.md#bulk-reactions). The one exception is a [host's insertion](#insertion-hosts).
+  [device](definition.md#bulk-reactions). The one exception is a [host's insertion](#insertion-hosts).
 - **Each law is written from its larger one-way rate,** so at a < 0 as n p e^(−a)·expm1(a).
   **Rejected: the forward rate × (1 − e^(−a)) throughout:** the forward rate goes denormal against
   an overflowing e^(−a) well before −700 RT.
