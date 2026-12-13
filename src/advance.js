@@ -429,6 +429,10 @@
 // (api.js), which moves a state's clock near zero, its history with it, where a short duration is
 // represented. For to and record's explicit times the caller passes absolute numbers, already rounded by
 // JavaScript.
+// options.until, [{ of: 'V' | 'current', terminal, level, when }] (until.js), ends the call at the first moment a
+// condition is met, t1 otherwise: the result's stopped is { V | current: the terminal, at: the level, time,
+// timeError? }, or null. The step that meets one is taken over to end there, so the state is a step's, its history and
+// its carried error as at any end.
 // Each interval owns its work arrays.
 import { excursions } from './excursion.js';
 import { told, namedError, named, nodeWords } from './names.js';
@@ -444,6 +448,7 @@ import { sample, stepNewton } from './step-newton.js';
 import { projectStart, conductorLink, chargelessTerminal } from './step-start.js';
 import { storagePlan } from './storage.js';
 import { stepEquation, carriedGaussRows } from './step-equation.js';
+import { watcher } from './until.js';
 import { stateFacts, conservedTotals } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
@@ -2546,7 +2551,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     stallDt[idx] = dtVal;
     if (isWhy) stallWhy++;
     if (attempts < STALL_WINDOW - 1 || stallWhy < STALL_REJECTS) return null;
-    const oldest = (attempts + 1) % STALL_WINDOW, t0w = stallTime[oldest], rem = t1 - t0w;
+    const oldest = (attempts + 1) % STALL_WINDOW, t0w = stallTime[oldest], rem = Math.min(t1, time + (watch ? watch.foreseen() : Infinity)) - t0w;
     if (!(rem > 0) || time - t0w >= STALL_PROGRESS * rem) return null;
     let max1 = 0, max2 = 0;
     for (let k = 0; k < STALL_HALF; k++) {
@@ -2681,17 +2686,48 @@ function attemptRun(model, state, drive, options, control, leases) {
     return `${counts}${rerun}: the steps were being accepted, and the budget, not a failing step, stopped the call${steps}: ${loosen ? `${loosen}; or ` : ''}a larger numerics.maxAttempts reaches further, or a looser rtol, the steps going about as rtol^(−1/2)${paused}`;
   }
   let jumpedOnly = false;
-  if (switched && !(time < t1)) {
-    const failed = jumpHere(0);
-    if (failed) return failed;
+  // ---- until (src/until.js): each condition's reading, at a state the steps reached ----
+  // (a V: its unknown, or the drive's where held. A current: the drive's where held; under the promise the state's
+  // reading, as the result's; else the step's ledger's)
+  let met = null, sought = 0;
+  const watch = opts.until ? watcher(opts.until, opts.until.map((c) => (c.of === 'V' ? (opts.rtol + opts.atol) * model.VT : opts.rtol * Math.abs(c.level) + currentAtol[c.terminal]))) : null;
+  const watched = new Float64Array(opts.until?.length ?? 0), untilI = new Float64Array(nT);
+  const currents = watch && opts.until.some((c) => c.of === 'current' && kinds[c.terminal] !== 'I');
+  function watching(point, current) {
+    opts.until.forEach(({ of, terminal: t }, k) => {
+      const ts = L.terminalSlot[t];
+      watched[k] = of === 'V' ? (ts >= 0 ? (point.u[ts] + point.uLo[ts]) * model.VT : unscaled(point.V[t], model.VT)) : kinds[t] === 'I' ? point.V[t] * FARADAY : current[t];
+    });
+    return watched;
   }
+  // (the readings where steps begin; before: those just before a jump, whose voltages alone it can take across a level.
+  // A current passes an impulse there, its reading at that instant may be a metal's own femtoseconds, and it is watched
+  // from the end of the step after)
+  function watchFrom(before = null) {
+    if (currents && before) untilI.fill(NaN);
+    else if (currents) {
+      const stored = promised ? null : storedReading();
+      if (promised && readable) untilI.set(readLast);
+      else if (stored) untilI.set(stored);
+      else if (promised || !(refreshReading(old, apart()) && (apart().read(old, untilI, rateAfter(time)), true))) untilI.fill(NaN);
+    }
+    const k = watch.begin(watching(old, untilI), before);
+    if (k >= 0) met = { k };
+  }
+  const beforeJump = () => (watch ? Float64Array.from(watching(old, untilI.fill(NaN))) : null);
+  if (switched && !(time < t1)) {
+    const before = beforeJump(), failed = jumpHere(0);
+    if (failed) return failed;
+    if (watch) watchFrom(before);
+  } else if (watch && !switched) watchFrom();
   // (the trace's row at t0⁺: here where no step follows, else after the first pass's jump, below)
-  if (trace && !(time < t1)) recordStart();
-  for (let attempts = 0; time < t1; attempts++) {
+  if (trace && (met || !(time < t1))) recordStart();
+  for (let attempts = 0; time < t1 && !met; attempts++) {
     if (retry && rejecting >= opts.maxAttempts) {
       return stepFail(`step budget exhausted at t=${time} after ${rejecting} consecutive rejected attempts across frames${lastRejection()}`);
     }
-    if (control.budget && attempts > 0) {
+    // (a moment being sought is found first: a frame would begin the search again, and none might end it)
+    if (control.budget && attempts > 0 && !(sought > 0)) {
       const { ms, start } = control.budget, elapsed = wallClock() - start;
       if (elapsed > ms) {
         if (diagnostics.accepted > 0 && dtLast > 0 && !(older.time < time)) {
@@ -2721,8 +2757,11 @@ function attemptRun(model, state, drive, options, control, leases) {
     const hBefore = dtLast, edgeAbs = edges[edge] ?? t1, landing = !denseTrace && recorded !== null && trace.next < recorded.length && recorded[trace.next] < edgeAbs;
     const limitAbs = landing ? recorded[trace.next] : edgeAbs, limit = limitAbs - origin;
     if (switched) {
-      const failed = jumpHere(limit - tau);
+      const before = beforeJump(), failed = jumpHere(limit - tau);
       if (failed) return failed;
+      if (watch) watchFrom(before);
+      // (met in the jump: the trace ends on the state just after it)
+      if (met) { if (trace) recordStart(); break; }
     }
     if (trace && !startRecorded) recordStart();
     // (approaching a record time less than two steps away, two even steps reach it, not a step and a sliver:
@@ -2732,7 +2771,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     // scale, is its last step's equation's, and a sliver's is far coarser, enough to pass a current well off
     // as within its scale: advance-promise.test.js)
     const gap = limit - tau, even = !fixed && gap > step && gap < 2 * step;
-    const proposal = fixed ? segmentStart + stepIndex * step : even ? tau + gap / 2 : tau + step, intended = step;
+    // (so too a condition the readings say is under two steps away; and a step taken over to end where one is met)
+    const due = watch && !fixed && !(sought > 0) ? watch.ahead(step) : Infinity, nearly = due > step && due / 2 < (even ? gap / 2 : step);
+    const proposal = sought > 0 ? tau + sought : fixed ? segmentStart + stepIndex * step : nearly ? tau + due / 2 : even ? tau + gap / 2 : tau + step, intended = step;
     // limit carries the rounding of limitAbs − origin, so a step that ends within it ends there.
     const rounding = 4 * Number.EPSILON * Math.max(Math.abs(limitAbs), Math.abs(origin), Math.abs(tau));
     const endTau = proposal >= limit - rounding ? limit : proposal;
@@ -2786,6 +2827,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     diagnostics.lastError = fixed ? null : error;
     if (why || !(error <= 1)) {
+      if (sought > 0) { watch.refused(); sought = 0; }
       diagnostics.rejected++;
       rejecting++;
       const problem = why ?? `local error ratio ${error.toPrecision(3)}`;
@@ -2816,6 +2858,20 @@ function attemptRun(model, state, drive, options, control, leases) {
       step = h / 2;
       continue;
     }
+    // (a condition met inside the step: the step over again, to end there. Before the step's end is judged: it may lie
+    // past where the device can go, a cutoff's whole point)
+    if (watch) {
+      if (currents) { if (promised && readable) sc.read(candidate, untilI, driveRate(old.V, candidate.V, h)); else untilI.set(coarseI); }
+      const seen = watch.judge(h, watching(candidate, untilI), 4 * Number.EPSILON * tau + 1e-12 * h);
+      if (seen?.again) {
+        sought = seen.again;
+        diagnostics.sought = (diagnostics.sought ?? 0) + 1;
+        const stalled = recordStall(attempts, false, 0);
+        if (stalled) return stalled;
+        continue;
+      }
+      if (seen) met = { k: seen.stop, rate: seen.rate };
+    }
     // every accepted state meets the conditions no row says (a diffuse layer's mesh condition,
     // conditions.js): a path that leaves the admissible region is refused where it leaves, by name, never
     // accepted. Checked only at the start, a run would pass or fail by where the caller split it, and with
@@ -2826,6 +2882,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     const stalled = recordStall(attempts, false, h);
     if (stalled) return stalled;
     diagnostics.accepted++;
+    const cut = sought > 0 || nearly;
+    if (watch) { const k = watch.commit(h, watched); if (k >= 0 && !met) met = { k }; sought = 0; }
     rejecting = 0;
     jumpedOnly = false;
     if (open?.trigger) diagnostics.opening = { from: open.from, tried: open.tried.length, step: h, grown: h > open.trigger[0].h };
@@ -2945,6 +3003,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     // step end where this one did)
     if (!(fixed && landed && Math.abs(endTau - proposal) > rounding)) stepIndex++;
     if (stepWatch.ends) stepWatch.ends.push(end);
+    // (a record ends on the moment)
+    if (met && recorded && recorded[trace.next] !== end) recorded.splice(trace.next, 0, end);
     const readsBefore = diagnostics.landingReadings ?? 0;
     if (recorded) record(h, qStep, denseTrace, hBefore);
     if (denseState) { tiesBefore.set(coarseTies); tiesBeforeOk = true; }
@@ -2979,6 +3039,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       origin = time;
       tau = 0;
       opened();
+      if (watch) watch.corner();
       if (time < t1) {
         try {
           sampleDrive(nextV, time, 'right');
@@ -2999,7 +3060,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       step = Math.min(maxStep, Math.max(opts.minStep, h * Math.max(0.5, Math.min(2, 0.75 * ratio))));
       // (a step shortened for a landing, including a per-step frame's endpoint, says nothing against
       // the proposal where the error asks for no smaller step)
-      const clipped = landed || even || (!promised && time === t1);
+      const clipped = landed || even || cut || (!promised && time === t1);
       if (clipped && h < intended && 0.75 * ratio >= 1) step = Math.max(step, Math.min(maxStep, intended));
       // the e-fold cap (control.cap, the head): BDF2 loses z²/3 of a decaying mode per e-fold, z = h over
       // the scale's e-fold time, z²/(3·rtol) of the scale; z ≤ f·√(72·rtol)/(E + 8) keeps the sum since
@@ -3159,7 +3220,41 @@ function attemptRun(model, state, drive, options, control, leases) {
 
   const terminals = {};
   const accepted = diagnostics.accepted !== 0 && !jumpedOnly;
-  const reading = accepted && promised ? finalReading() : null;
+  // A moment's time is set by the reading that met it, and is off by that reading's error over its slope
+  // (stopped.timeError). Where the device changes fast there (a lattice about to fill), that little time is most of E at
+  // this instant: E's part along the trajectory, ẋ·δt. The state is then judged, and carried on, as the trajectory's own
+  // at its moment, δt from this reading of the clock: E less that part, taken only where it is what puts a reading over
+  // its scale. (Not under a drive in time, whose clock is its own.)
+  let timeError;
+  function atItsMoment(read) {
+    const { of, terminal: t } = opts.until[met.k], ts = L.terminalSlot[t];
+    if (!met.rate || carryLost || (of === 'V' ? ts < 0 : kinds[t] === 'I')) return read;
+    const along = (v) => { if (of === 'V') return v[ts]; let s = 0; for (let k = 0; k < L.n; k++) s += grads[t][k] * v[k]; return s; };
+    timeError = Math.abs(of === 'V' ? (E[ts] * model.VT) / met.rate : (read?.error[t] ?? NaN) / met.rate);
+    const worst = (q) => {
+      let w = 0;
+      if (q) for (let k = 0; k < nT; k++) { const r = Math.abs(q.error[k]) / scaleOf(q.current[k], k, q.resolution[k]); if (r > w) w = r; }
+      L.terminalSlot.forEach((slot) => { if (slot >= 0) w = Math.max(w, Math.abs(E[slot]) / potTol(slot)); });
+      const big = largest(E), s = big > 0 ? 0.5 * inversePower(1e6 * big) : 0;
+      return big > 0 ? Math.max(w, statesCarried(old, perturbed(probeB, old, E, s), s).ratio) : w;
+    };
+    const was = fixed || typeof drive === 'function' || opts.errorControl !== 'global' ? 0 : worst(read);
+    if (!(was > 2)) return read;
+    const q = lastInfo.older ? lastInfo.h / lastInfo.last : 0, a = (1 + 2 * q) / (1 + q), b = (q * q) / (1 + q), motion = new Float64Array(L.n);
+    for (let k = 0; k < L.n; k++) {
+      const step = (old.u[k] - older.u[k]) + (old.uLo[k] - older.uLo[k]);
+      motion[k] = a * step - (q > 0 ? b * ((older.u[k] - candidate.u[k]) + (older.uLo[k] - candidate.uLo[k])) : 0);
+    }
+    const whole = along(motion);
+    if (!whole) return read;
+    const kept = [E, Eprevious, Ein, EinPrevious].map((v) => [v, Float64Array.from(v), along(v) / whole]);
+    for (const [v, , part] of kept) for (let k = 0; k < L.n; k++) v[k] -= part * motion[k];
+    const again = read && finalReading();
+    if (worst(again) < was) { diagnostics.atItsMoment = was; return again; }
+    for (const [v, was0] of kept) v.set(was0);
+    return read && finalReading();
+  }
+  const read = accepted && promised ? finalReading() : null, reading = met && accepted && promised ? atItsMoment(read) : read;
   const controls = model.controlsOf(old.V);
   // (a call of no duration that jumped: the state's reading just after the jump, with no step's ledger or
   // resolution, and its error the carried one's through the jump; the impulse is state.impulses)
@@ -3207,6 +3302,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const voltage = worstVoltage && { ...worstVoltage, carriedIn: carriedInV };
     diagnostics.currentPromise = { ...worst, carriedIn, efolds, efoldsIn, ...(voltage && { voltage }), ...(carryBound > 0 && { carryBound }), ...(control.cap && { capFactor }), ...((carryLost ?? readingLost) && { lost: carryLost ?? readingLost }), ...(worstState && { state: worstState }) };
   }
+  const stopped = met && { [opts.until[met.k].of]: model.terminals[opts.until[met.k].terminal].name, at: opts.until[met.k].level, time, ...(Number.isFinite(timeError) && { timeError }) };
   const { amounts } = stateFacts(L, model.facts, old.ws), two = old.ws.two;
   const targets = conservedTotals(model.at(controls).drive().conserved, amounts, two);
   // (its final state's: conditions.js; steps whose accuracy was the step Newton's floor, not rtol's;
@@ -3238,9 +3334,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (diagnostics.changeFloor) warnings.push({ code: 'advance.change-floor', steps: diagnostics.changeFloor, note: true, message: `In ${diagnostics.changeFloor} of ${diagnostics.accepted} time steps the amounts changed by less than arithmetic can follow to rtol. Nothing to change on a page.`, detail: `${diagnostics.changeFloor} of its ${diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution (64·levelTol of each amount), not by rtol of their change (errorScale 'change'): the accuracy there is that floor's` });
   const held = cold ? chargedAtRest(model) : [];
   if (held.length) warnings.push(coldCharge(held));
+  // (nor a runaway's at a voltage the call was to stop at: stopping there is what it advises)
   // (not at a budget's stop: each may take a solve, seconds on a redox cell for the runaway's, a frame's work
   // many times over; the call that reaches to judges its own end)
-  const runaway = accepted && !budgetStop && runawayWarning(warnings.some((w) => w.code === 'grid.debye'));
+  const runaway = accepted && !budgetStop && !(met && opts.until[met.k].of === 'V') && runawayWarning(warnings.some((w) => w.code === 'grid.debye'));
   if (runaway) warnings.push(runaway);
   const unstable = accepted && !budgetStop && restCheck();
   if (unstable) warnings.push(unstable);
@@ -3261,6 +3358,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   return {
     ok: true, diagnostics, warnings,
     ...(trace && { trace: traceOut() }),
+    ...(watch && { stopped }),
     state: {
       modelKey: model.key, u: old.u, uLo: old.uLo, time, controls, driveSample: old.V, targets,
       ...(carried.includes(1) && { gaussAllowance: Float64Array.from(allowance) }),
@@ -3301,7 +3399,7 @@ function attemptRun(model, state, drive, options, control, leases) {
 // (for tests: where ends is an array, each accepted step's end time is pushed to it, the times a trace's
 // interpolants span under promise: false; null by default, nothing kept)
 export const stepWatch = { ends: null };
-export const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step', 'initialStep', 'breakpoints', 'record', 'chordFinish', 'budgetMs', 'linearDrive']);
+export const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step', 'initialStep', 'breakpoints', 'record', 'chordFinish', 'budgetMs', 'linearDrive', 'until']);
 // budgetMs (the call's wall-time budget, an animation frame's): one clock for the call and its reruns, read
 // only where a finite budget is given (none, or Infinity: never read, the call as without it). A finite
 // budget is checked between attempts, including rejected ones. The first attempt runs whole (with a null
@@ -3494,7 +3592,7 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
     if (!(again && again.ratio > 3 && second.diagnostics.largestStep > 0) || stopped(second)) break;
     // (aimed at 1× its scale, not 2×: aimed at 2, the rough h² law lands near or past the promised 3)
     const maxStep = Math.min(options.maxStep ?? Infinity, 0.9 * Math.sqrt(1 / again.ratio) * second.diagnostics.largestStep);
-    const span = options.t1 - (options.t0 ?? state?.time ?? 0), steps = span / maxStep, allowed = options.maxAttempts ?? OPTIONS.maxAttempts;
+    const span = (second.stopped?.time ?? options.t1) - (options.t0 ?? state?.time ?? 0), steps = span / maxStep, allowed = options.maxAttempts ?? OPTIONS.maxAttempts;
     if (!budget && steps > allowed) { unreached = { maxStep, steps, allowed, span }; break; }
     runs.push(second);
     second = attempt(model, state, drive, { ...options, maxStep, minStep: Math.min(options.minStep ?? 0, maxStep) }, { cap: true, tighten, tolerance, budget, rerunOf });

@@ -10,8 +10,8 @@
 // Its verbs each take one options object and return one envelope (a result):
 //   { kind, ok, reason?, warnings: [{ code, message, detail, where?, note? }], diagnostics, state?, start?, …readouts }
 //   solve({ from?, V?, I?, R?, light?, newtonOnly?, budgetMs?, numerics? })  state 'steady', done
-//   advance({ from?, by | to, V?, I?, R?, light?, record?, rtol?, maxStep?, method?, step?, budgetMs?, promise?, numerics? })
-//                                                                  state 'stepped', done, trace with record
+//   advance({ from?, by | to, until?, V?, I?, R?, light?, record?, rtol?, maxStep?, method?, step?, budgetMs?, promise?, numerics? })
+//                                                                  state 'stepped', done, trace with record, stopped with until
 //   impedance({ from, terminal = 'right', f | omega | rates, profiles?, numerics? })   f, omega, Z, Y, currents, points
 //                                                                  (currents: every terminal's, by name, per volt of the excited one's;
 //                                                                  profiles: true, each points[k].profile, the response inside)
@@ -259,8 +259,6 @@ function budgetOf(verb, opts) {
   return opts.budgetMs === undefined ? {} : { budgetMs: opts.budgetMs };
 }
 
-// options a verb names so as to refuse them by name, planned and not built: not offered in its list
-const PLANNED = ['until'];
 function checkOptions(verb, opts, known, spec) {
   need(opts === undefined || isObj(opts), `${verb} takes one options object in 2.0, ${verb}({ … })${verb === 'advance' ? ": advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)" : verb === 'impedance' ? ": impedance({ from, f: [...] }) about a steady state (from: dev.solve(…); 2.0 doesn't solve one for you)" : ''}`);
   for (const k of Object.keys(opts ?? {})) {
@@ -275,14 +273,13 @@ function checkOptions(verb, opts, known, spec) {
       const inner = nearest(k, new Set(numericsAllowed(verb)));
       if (inner) near = `numerics.${inner.split(' ')[0]}`;
     }
-    // (the list leaves out what is planned and refused by name when given: until)
-    need(false, named(spec, `${verb}: ${JSON.stringify(k)} is not an option${near ? `: did you mean ${near}?` : ''} (${verb} takes ${known.filter((o) => !PLANNED.includes(o)).join(', ')})`));
+    need(false, named(spec, `${verb}: ${JSON.stringify(k)} is not an option${near ? `: did you mean ${near}?` : ''} (${verb} takes ${known.join(', ')})`));
   }
 }
 
 // numerics: a verb's solver internals, by name (src's options less what the call sets itself)
 const RESERVED = {
-  solve: ['identities', 'traceCuts', 'trace', 'budgetMs', 'budgetStrict'], advance: ['t0', 't1', 'breakpoints', 'record', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'linearDrive'],
+  solve: ['identities', 'traceCuts', 'trace', 'budgetMs', 'budgetStrict'], advance: ['t0', 't1', 'breakpoints', 'record', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'linearDrive', 'until'],
   impedance: ['terminals', 'omegas', 'rates', 'trace', 'response', 'profiles'], stability: ['modes', 'shifts', 'contour', 'traceArnoldi'], branch: ['terminal', 'to', 'trace', 'budgetMs', 'stability'],
 };
 const SRC2_KEYS = { solve: SOLVE_KEYS, advance: ADVANCE_KEYS, impedance: IMPEDANCE_KEYS, stability: STABILITY_KEYS, branch: BRANCH_KEYS };
@@ -406,6 +403,31 @@ function controlsOf(verb, opts, terminals, { waves = false, dead = [], lone = nu
   }
   for (const name of terminals) need(!(ctl.V?.[name] !== undefined && ctl.I?.[name] !== undefined), `${verb}: terminal ${name} is named in V and in I: a terminal holds one drive (a voltage, a current, or a voltage behind R)`);
   return { ctl, waves: list };
+}
+
+// advance's until → the conditions as advance.js takes them, [{ of: 'V' | 'current', terminal (its index), level,
+// when: 'reaches' | 'below' | 'above' }]. held(name): 'V' or 'I' where the call holds that drive at a number
+const UNTIL = 'until is { V: { terminal: volts } } or { current: { terminal: A/m² } }: a terminal\'s reading and the level to stop at, e.g. until: { V: { right: 3 } }, or { below: 3 } or { above: 3 } in the number\'s place, met at once where it is already past';
+function untilOf(until, terminals, held, dead) {
+  need(isObj(until), `advance: ${UNTIL}${typeof until === 'function' ? ' (data, not a function: it goes to a Worker)' : ''}`);
+  const out = [];
+  for (const [of, part] of Object.entries(until)) {
+    need(of !== 'I', "advance: until.I: I is what a call holds; the current a run is to stop at is until: { current: { … } }, as r.terminals reads it");
+    need(of === 'V' || of === 'current', `advance: until.${of}: ${UNTIL}`);
+    need(isObj(part) && Object.keys(part).length > 0, `advance: until.${of} is { terminal: level } by name, e.g. until: { ${of}: { right: ${of === 'V' ? 3 : 0.1} } }`);
+    for (const [name, level] of Object.entries(part)) {
+      const path = `advance: until.${of}.${name}`, terminal = terminals.indexOf(name), keys = isObj(level) ? Object.keys(level) : [];
+      need(terminal >= 0, `${path}: no terminal ${JSON.stringify(name)} (this device has ${terminals.join(', ')})`);
+      need(typeof level === 'number' || (keys.length === 1 && (keys[0] === 'below' || keys[0] === 'above')), `${path} is a level (${of === 'V' ? 'V' : 'A/m², into the device'}), or one of { below: level } and { above: level }, got ${JSON.stringify(level) ?? String(level)}`);
+      const value = isObj(level) ? level[keys[0]] : level;
+      need(typeof value === 'number' && Number.isFinite(value), `${path}${keys[0] ? `.${keys[0]}` : ''} must be a finite number, got ${JSON.stringify(value) ?? String(value)}`);
+      need(held(name) !== (of === 'V' ? 'V' : 'I'), `${path}: this call holds ${name}'s ${of === 'V' ? 'voltage' : 'current'} at one value, so it never gets anywhere: stop at its ${of === 'V' ? 'current, until: { current: … }' : 'voltage, until: { V: … }'}`);
+      need(of === 'V' || !dead.includes(name), `${path}: ${DEAD}, so its current is 0 throughout`);
+      out.push({ of, terminal, level: value, when: keys[0] ?? 'reaches' });
+    }
+  }
+  need(out.length > 0, `advance: ${UNTIL}`);
+  return out;
 }
 
 // --- results
@@ -891,7 +913,8 @@ export class CompiledDevice {
 
   /**
    * Steps in time, by a duration (by) or to a time on the state's clock (to), under the call's
-   * controls (a V or I may be a waveform); record gives a trace.
+   * controls (a V or I may be a waveform); record gives a trace, and until stops it when a terminal's
+   * V or current gets to a level.
    * @param {AdvanceOptions} opts
    * @returns {AdvanceResult}
    */
@@ -899,7 +922,6 @@ export class CompiledDevice {
     need(isObj(opts), "advance takes one options object in 2.0: advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)");
     checkOptions('advance', opts, ['from', 'by', 'to', 'V', 'I', 'R', 'light', 'record', 'until', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'numerics', 'promise'], this.#model.spec);
     need(arguments.length <= 1, 'advance takes one options object, with every option in it: dev.advance({ from: r, by: 1e-3, V: { right: 0.4 } }) (a second argument would be ignored)');
-    need(opts.until === undefined, "advance: until (stop at an event, a cut-off) is planned, not built yet: advance to a time and read the trace");
     const budget = budgetOf('advance', opts);
     const from = this.#from(opts, 'advance');
     // (a cold start begins at the c0 written: one off neutrality in a strictly neutral region can't be
@@ -912,7 +934,14 @@ export class CompiledDevice {
     if (opts.by !== undefined) need(typeof opts.by === 'number' && Number.isFinite(opts.by) && opts.by >= 0, `advance: by is a duration ≥ 0 (s), got ${opts.by}`);
     else need(typeof opts.to === 'number' && Number.isFinite(opts.to) && opts.to >= t0, `advance: to is a time on the state's clock, no earlier than its ${t0} s, got ${opts.to}${typeof opts.to === 'number' && opts.to < t0 ? ` (for a duration, by: ${opts.to})` : ''}`);
     accuracyOf(opts);
-    const options = { ...numericsOf('advance', opts.numerics), t1, ...budget };
+    // (what each terminal is held at by a number: named here, else as the state has it, else as the definition does)
+    const heldAt = (name) => {
+      const named = (c) => (c?.I?.[name] !== undefined ? ['I', c.I[name]] : (c?.R?.[name] ?? 0) !== 0 ? ['R'] : c?.V?.[name] !== undefined || c?.R?.[name] === 0 ? ['V', c.V?.[name]] : null);
+      const own = named(from?.controls) ?? [this.#model.terminals.find((t) => t.name === name).drive], now = named(ctl) ?? own;
+      return now[0] === 'V' && own[0] === 'R' && ctl.R?.[name] === undefined ? 'R' : isWave(now[1]) ? 'wave' : now[0];
+    };
+    const until = opts.until === undefined ? undefined : untilOf(opts.until, this.terminals, heldAt, this.#dead);
+    const options = { ...numericsOf('advance', opts.numerics), t1, ...budget, ...(until && { until }) };
     for (const k of ['rtol', 'maxStep', 'method', 'step']) if (opts[k] !== undefined) options[k] = opts[k];
     // (promise: false, a demo's: per-step control at rtol, as 1.x's pages ran, the currents from the steps'
     // ledger, a record time inside a step read from its interpolant, no error estimate carried or read; the
@@ -978,6 +1007,7 @@ export class CompiledDevice {
     if (raw.ok) extra.state = raw.state;
     const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to').replace(/\brecord\.at\b/g, 'record.times'), this.#meta) }, extra, { from, controls: ctl, waves, t0, t1 });
     // (done: false where its budget stopped it short of to, the state reached returned: warning advance.budget)
+    if (raw.ok && until) Object.defineProperty(r, 'stopped', { value: raw.stopped, enumerable: true });
     if (raw.ok) Object.defineProperty(r, 'done', { value: !raw.diagnostics?.budget?.stopped, enumerable: true });
     if (raw.ok && raw.state?.impulses) Object.defineProperty(r, 'impulses', { value: raw.state.impulses, enumerable: true });
     if (r.trace) retiredTrace(r.trace);

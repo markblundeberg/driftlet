@@ -122,24 +122,22 @@ function cycler(Om, C) {
   const run = { dev, I, sign: -1, cutoffs: [E(0.99, Om), E(0.01, Om)], x: [], V: [], q: x0 * Q, turns: [0], halves: 0, state: dev.solve() };
   if (!run.state.ok) throw new Error(run.state.reason);
   run.slice = (dt, budgetMs) => {
-    // Short enough to catch a cutoff: the voltage diverges as the surface fills or runs dry, so a
-    // slice moves it by at most about 5 mV, judging by the last one. (Each step's own accuracy, as an
-    // animation runs: promise: false.)
-    const s0 = run.state, t0 = s0.time;
-    const s = dev.advance({ from: s0, to: t0 + Math.min(Q / I / 150, run.dtE ?? Infinity, dt), I: { right: run.sign * I }, promise: false, budgetMs });
+    // (each step's own accuracy, as an animation runs: promise: false)
+    const { state: from, q: q0 } = run, [low, high] = run.cutoffs;
+    const s = dev.advance({
+      from, to: from.time + Math.min(Q / I / 150, dt), I: { right: run.sign * I }, promise: false, budgetMs, record: { every: Q / I / 750 },
+      until: { V: { right: run.sign < 0 ? { below: low } : { above: high } } },
+    });
     if (!s.ok) return s;
+    const charged = (t) => q0 - run.sign * I * (t - from.time); // Li⁺ in from the electrolyte while filling
     run.state = s;
-    run.q -= run.sign * I * (s.time - t0); // the charge in: Li⁺ in from the electrolyte while filling
-    run.x.push(run.q / Q);
-    run.V.push(volts(s));
-    const Ev = volts(s), [low, high] = run.cutoffs;
-    if (s.time > t0) run.dtE = Math.abs(Ev - (run.E ?? Ev)) > 0 ? (0.005 * (s.time - t0)) / Math.abs(Ev - run.E) : Infinity;
-    run.E = Ev;
-    if ((run.sign < 0 && Ev <= low) || (run.sign > 0 && Ev >= high)) {
+    run.q = charged(s.time);
+    run.x.push(...s.trace.t.slice(1).map((t) => charged(t) / Q));
+    run.V.push(...s.trace.terminals.right.V.slice(1)); // (the electrolyte's Li is held at 0 V)
+    if (s.stopped) {
       run.sign = -run.sign;
       run.halves++;
       run.turns.push(run.x.length);
-      run.dtE = Infinity;
       // Keep the last three cycles (six half-cycles).
       if (run.turns.length > 7) {
         const drop = run.turns[run.turns.length - 7];
@@ -201,8 +199,8 @@ function start() {
   running = true;
 }
 
-// Playback: a full charge's worth of time over a chosen wall-clock time, in slices short enough
-// to catch each cutoff; "as fast as it solves" advances as far as 12 ms of computing allows.
+// Playback: a full charge's worth of time over a chosen wall-clock time; "as fast as it solves"
+// takes a slice a frame.
 const pace = document.getElementById('pace');
 fromQuery(pace);
 let lastFrame;

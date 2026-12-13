@@ -39,6 +39,8 @@ export { ELEMENTARY_CHARGE, AVOGADRO, BOLTZMANN, FARADAY, GAS_CONSTANT, EPS0 } f
 /** @typedef {import('./types.js').Probe} Probe */
 /** @typedef {import('./types.js').SolveOptions} SolveOptions */
 /** @typedef {import('./types.js').AdvanceOptions} AdvanceOptions */
+/** @typedef {import('./types.js').Until} Until */
+/** @typedef {import('./types.js').Level} Level */
 /** @typedef {import('./types.js').ImpedanceOptions} ImpedanceOptions */
 /** @typedef {import('./types.js').StabilityOptions} StabilityOptions */
 /** @typedef {import('./types.js').BranchOptions} BranchOptions */

@@ -55,7 +55,7 @@ reference.
 | arithmetic | `constants.js` (physical constants, SI), `forms.js`, `dual.js`, `storage.js`, `row-floor.js`, `pow.js`, `kernels/sum.js`, `kernels/state.js`, `kernels/path.js`, `kernels/dense.js` |
 | the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `terminal-cuts.js`, `clusters.js` |
 | steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`), `refusals.js` (a refusal's plain reason and its code, from the facts the solver hands up), `plain-words.js` (a warning's numbers and places as a reader takes them) |
-| time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js` |
+| time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js`, `until.js` (where a step met a condition) |
 | small signal and stability | `impedance.js`, `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
 | reading a state | `readout.js` (`solution()`), `probes.js` (`record.probes`), `unscale.js` |
@@ -686,6 +686,7 @@ what `rtol` promises and how; this section is how the pieces fit and what was tr
 | a store's change over a step | storage.js |
 | a terminal's current from the state | state-current.js |
 | each potential's largest motion, for its tolerance | excursion.js |
+| where a step met a condition (`until`) | until.js |
 
 **The rows.** A balance row is a·ΔS − b·ΔS_old + h·F; every other row keeps its own units. A store's
 change is a stable finite difference (a dilute amount times `expm1`); only the Jacobian uses its
@@ -843,6 +844,34 @@ A step that still fails, or whose error is too large, is halved. The exception i
 tries (the opening): where a shorter one reads no better, the step is grown instead, as what it
 reads is then its own rounding, which goes as 1/h. Only once the call gives up does it
 look for a reason to name (a carrier run out, depletion.js; a voltage with no steady state).
+
+#### Stopping at a moment
+
+`until`'s conditions are watched on the numerical solution itself (until.js): a trial step that passes
+its own checks and ends past a level isn't accepted but taken over from its start, to end where the
+readings' polynomial puts the crossing, until the reading is within a hundredth of its scale. So the
+state returned is a step's, its history and carried error as at any call's end. One retake does on
+most steps.
+- **The trial is judged before the state it reaches.** That state may be one the device can't go to (a
+  lattice full), which a cutoff is there to avoid.
+- **A sliver is avoided, not mended:** where the last three readings put the crossing under 2.2
+  steps off, two even steps reach it, as for a record's time.
+- **A budget waits for a search under way.** Cut there, each frame of one attempt would begin it
+  again.
+- **The stall rule counts progress toward the moment,** by the readings' mean rate, where that is nearer than
+  `by`: in a call of hours every step before a surface fills is none.
+- **The moment's error is its time's.** Where V dives, a δt of microseconds is most of E: E's part along
+  the trajectory, ẋ·δt with δt = E_V/V̇. Where E puts a reading past 2× its scale and E less that part
+  doesn't, the state is judged and carried as the trajectory's at its moment, and
+  `stopped.timeError` is the δt. **Rejected: judging it at the time alone:** a lattice's cutoff 1 ms before
+  it filled was 59× over for 0.07 ms, and the reruns that tried to mend that stalled. Not under a
+  drive in time, whose clock the shift would be against.
+- **A current's side is read at the end of the step after a jump.** At the jump itself it can read 0 or
+  anything, a metal charging in 1e-19 s.
+- What isn't caught: a peak past the level by under a scale, inside one step. A fixed step that can't be taken
+  refuses, as without `until`.
+
+Tests: until.test.js.
 
 #### The clock
 

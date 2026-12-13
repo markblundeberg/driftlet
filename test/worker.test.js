@@ -66,6 +66,9 @@ test('every verb through the worker is the device here, to the last bit: solve, 
     assert.equal(a3.ok, true, a3.reason);
     same(a3, b3, 'advance, recorded');
     same(await there.advance({ from: a2, by: 1e-10 }), here.advance({ from: b2, by: 1e-10 }), 'advance, its trace unrecorded (a throwing getter)');
+    const stop = { by: 1e-5, I: { right: 0 }, until: { V: { right: { below: 0.35 } } } }, a4 = await there.advance({ from: a2, ...stop }), b4 = here.advance({ from: b2, ...stop });
+    assert.equal(b4.stopped?.V, 'right', b4.reason);
+    same(a4, b4, 'advance, stopped where until is met');
     // a new grid and a hardware change, in the same worker; each carries this device's states
     const [fineThere, editThere] = await Promise.all([there.regrid({ hmax: units.nm(25) }), there.edit({ 'regions/n/donors': units.perCm3(2e17) })]);
     const fineHere = here.regrid({ hmax: units.nm(25) }), editHere = here.edit({ 'regions/n/donors': units.perCm3(2e17) });
@@ -74,6 +77,17 @@ test('every verb through the worker is the device here, to the last bit: solve, 
     const c = await editThere.carry(a2.state), d = editHere.carry(b2.state);
     same(c, d, 'carry onto an edit');
     same(await editThere.solve({ from: c }), editHere.solve({ from: d }), 'solved from the carried state');
+  } finally {
+    there.close();
+  }
+});
+
+test('a light turned by name through the worker is the one turned here', async () => {
+  const def = { ...diode(), light: { sun: { material: 'Si', flux: 1e-3, alpha: 1e6 }, lamp: { material: 'Si', rate: 10 } } }, there = await compileInWorker(def, { worker: nodeWorker });
+  try {
+    const call = { light: { lamp: 0.5 }, V: { right: 0.2 } }, b = compile(def).solve(call);
+    assert.equal(b.light.lamp.multiple, 0.5, b.reason);
+    same(await there.solve(call), b, 'half the lamp');
   } finally {
     there.close();
   }

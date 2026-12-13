@@ -11,6 +11,12 @@ major version.
   (`live.set({ light })`) is then a warm solve on the same device, as a voltage's is, where it was an edit, a compile and a carry. An edit of
   the flux works as it did, and at light 1 nothing has changed. New template: a lamp switched off, the photovoltage decaying at its
   lifetime's slope (templates.md).
+- **A run stops when something happens.** `dev.advance({ from, I: { right: -10 }, by: 7200, until: { V: { right: { below: 3 } } } })`
+  discharges to 3 V and ends there, on the moment: a terminal's `V` or its `current`, a limit (`below`, `above`) or a level to reach from
+  either side, several at once. `r.stopped` says which and when, or is `null`. The state is one to go on from, so charge, hold and
+  discharge are three calls. A page that advanced in short slices and looked after each could miss a cutoff by tens of mV, or
+  run past it to where the cell can't go and be refused; the cutoff is now V to a hundredth of what `rtol` asks, and what lies past it
+  isn't met (device.md, "Stopping when something happens").
 
 ## 2.6.0 (2026-12-13)
 

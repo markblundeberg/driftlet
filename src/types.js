@@ -286,6 +286,13 @@
  */
 
 /**
+ * advance()'s until, by terminal: a level (V, or A/m² into the device) its V or current is to reach, from whichever
+ * side it starts; or a limit, met at once where it is already past it. The first to happen stops the run.
+ * @typedef {number | { below: number } | { above: number }} Level
+ * @typedef {{ V?: Record<string, Level>, current?: Record<string, Level> }} Until
+ */
+
+/**
  * advance() takes by (a duration, s) or to (a time on the state's clock, s), one of them. record
  * gives a trace at every Δt or at the listed times, with probes: times records those in the call's span
  * (after its start, to its end; one within the clock's rounding of the end is the end) and skips the
@@ -303,8 +310,8 @@
  * where a trace stands in for zero. It doesn't reach a surface store (mol/m²), and a species a map leaves out
  * is judged as with no floor given. maxStep, step (a fixed step), method ('bdf2' or 'be'); promise: false is a
  * demo's per-step control, with no error estimate, each record time inside a step read from its
- * interpolant.
- * @typedef {AdvanceControls & { from?: From, by?: number, to?: number,
+ * interpolant. until stops the run when a terminal's V or current gets to a level, by by or to at the latest.
+ * @typedef {AdvanceControls & { from?: From, by?: number, to?: number, until?: Until,
  *   record?: { every: number, probes?: Probe[] } | { times: number[], probes?: Probe[] },
  *   rtol?: number, maxStep?: number, method?: 'bdf2' | 'be', step?: number, budgetMs?: number, promise?: boolean, numerics?: Numerics }} AdvanceOptions
  */
@@ -496,8 +503,11 @@
  * advance(): the state reached and its readouts. done is false where budgetMs stopped it short of
  * to (ok true). If the frame stopped after a rejected attempt, its next trial is carried by state
  * and can be resumed even if time stayed the same. trace throws a ResultError where record wasn't
- * given. impulses gives the charge passed by any drive jump in the call.
+ * given. impulses gives the charge passed by any drive jump in the call. stopped, where until was given: the
+ * condition met, its terminal named under V or current, with its level (at), the time, and how well that is
+ * known (timeError, s, under the promise); null where none was met.
  * @typedef {Envelope<'advance'> & Readouts & { state: State, start: 'cold' | 'from', done?: boolean, trace: AdvanceTrace,
+ *   stopped?: { V?: string, current?: string, at: number, time: number, timeError?: number } | null,
  *   impulses?: Impulse[] }} AdvanceResult
  */
 
