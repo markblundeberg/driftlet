@@ -370,8 +370,15 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
   const Trows = [], { terminalSlot } = L;
   // (a terminal behind a conductor, its row folded: the metal's charge is its face node's store,
   // held there, so the terminal's own row is the unfolded one, the current through the metal, an
-  // algebraic row: at a jump its V moves by the metal's ohmic drop alone)
-  const unfold = terminalSlot.map((ts, t) => ts >= 0 && L.terminalFold[t].length > 0);
+  // algebraic row: at a jump its V moves by the metal's ohmic drop alone. A conductor that reaches an end with no contact on it,
+  // an insertion host fed through a port, stores nothing and has no face: there the row is folded whole, that end's balance
+  // in it too, and reads the reaction. Through the metal a reaction 1e15 times slower than it would be lost, the matrix singular)
+  // (summed here channel by channel, not from layout's copies, so that the metal's links cancel before the reaction is added)
+  const unfold = terminalSlot.map((ts, t) => ts >= 0 && L.terminalFold[t].length > 0), into = new Map();
+  terminalSlot.forEach((ts, t) => {
+    const all = ts >= 0 && L.terminalEnd[t] ? [...L.terminalFold[t], L.terminalEnd[t]] : [];
+    if (all.every(([r]) => keep[r])) for (const [r, w] of all) into.set(r, [ts, w]);
+  });
   // (a terminal that stores nothing, a wire's, whose boxes hold no amount and no plate, keeps its
   // physical row, the current's balance: a storage target there was the identity 0 = 0, and every
   // step of a lone wire was refused, "singular Schur complement")
@@ -503,6 +510,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
       const row = slots[k];
       if (keep[row] || (isLink && owner[row] < 0)) onto.set(row, (onto.get(row) ?? 0) + weights[k]);
       else if (cont.has(row)) { const [g, z] = cont.get(row); onto.set(g, (onto.get(g) ?? 0) + z * weights[k]); }
+      if (into.has(row)) { const [ts, w] = into.get(row); onto.set(ts, (onto.get(ts) ?? 0) + w * weights[k]); }
     }
     const rows = [...onto.keys()], w = rows.map((r) => onto.get(r));
     if (rows.length) {
@@ -524,6 +532,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         sensitivity[r] = keep[r] ? ws.rowJ[r] : 0;
       }
       terminalSlot.forEach((ts, t) => { if (unfold[t]) for (const [r, w] of L.terminalFold[t]) F[ts] -= w * ws.F[r]; });
+      for (const [r, [ts, w]] of into) F[ts] += w * ws.F[r];
       for (const c of links.values()) {
         const rate = u[c.slot] + uLo[c.slot];
         for (let k = 0; k < c.rows.length; k++) {
@@ -590,9 +599,9 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         }
       }
     },
-    // A held current set through a reaction: from where it passes e^{−20} of it, Newton's first correction is the current over that conductance, 1e5 RT and more, and no
-    // store's input (reach, below) says so. Its line search goes on down to where the exponential is met.
-    halvings: 48,
+    // A held current set through a reaction: from where it passes e^{−20} of it, Newton's first correction is the current over that conductance, 1e5 RT and more (1e18, a
+    // host above a cliff of its voltage curve), and no store's input (reach, below) says so. Its line search goes on down to where the exponential is met.
+    halvings: 72,
     // how far a correction moves the laws' inputs (each an affine form of the unknowns: ζ, a
     // level difference, a potential drop), its largest: a jump moves every potential together,
     // by up to ΔV/V_T, but the amounts it keeps fix each ζ, and the drop across a segment is a

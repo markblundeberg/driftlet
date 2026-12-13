@@ -739,10 +739,10 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   // resolved, not through a conductance 1e8 times the face's own terms (which cancelled to working
   // precision there: the Fe³⁺/Fe²⁺ cell at a held I = 0 was singular).
   const folded = new Map(), foldJ = []; // solved row → [terminal slot, w]; the J copies it made
-  const foldOf = terminals.map(() => []);
+  const foldOf = terminals.map(() => []), foldEnd = terminals.map(() => null); // (a conductor's far end with no contact on it: [its row, w], not folded)
   for (const rec of records) {
     if (!rec.terminalRows) continue;
-    const { terminal, rows } = rec.terminalRows, t = terminalIndex.get(terminal), where = `${rec.id} › terminalRows`;
+    const { terminal, rows, end } = rec.terminalRows, t = terminalIndex.get(terminal), where = `${rec.id} › terminalRows`;
     need(t !== undefined && terminalSlot[t] >= 0, () => `${where}: terminal ${terminal} has no row of its own (held at a voltage)`);
     for (const [k, w] of rows) {
       need(slotOf.has(k) && rowKind[slotOf.get(k)] === 'balance', () => `${where}: ${k} is not a solved balance row`);
@@ -751,6 +751,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       folded.set(slotOf.get(k), [terminalSlot[t], w]);
       foldOf[t].push([slotOf.get(k), w]);
     }
+    if (end) foldEnd[t] = [slotOf.get(end[0]), end[1]];
   }
   if (terminalSlot.some((s) => s >= 0)) {
     const toTerminal = (t) => (terminalSlot[t] >= 0 ? [terminalSlot[t], 1] : null);
@@ -798,7 +799,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   }
   return {
     n, nRows, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder: kept.map((k) => blockOrder[k]), terminals, lights, drives: terminals.length + lights.length, border: n - sizes.reduce((a, b) => a + b, 0),
-    channels, stores, holds, ties, closures, faces, readbacks, chargeReadbacks, terminalSlot, terminalFold: foldOf, held: new Set(held.keys()), chargeBox, slopeCount,
+    channels, stores, holds, ties, closures, faces, readbacks, chargeReadbacks, terminalSlot, terminalFold: foldOf, terminalEnd: foldEnd, held: new Set(held.keys()), chargeBox, slopeCount,
     arity: Math.max(channels.reduce((m, c) => Math.max(m, c.inputs?.length ?? 0), 1), stores.reduce((m, st) => Math.max(m, st.inputs.length), 1)),
     stencils: {
       J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ: potentialWeight(J), foldJ: Int32Array.from(foldJ), M, srcM: Int32Array.from(srcM), multM: Float64Array.from(multM),
