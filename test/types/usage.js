@@ -466,7 +466,7 @@ export function usage({ driftlet, kit, plot }) {
   }
   // where the power goes in that steady state: every part and sheet found by its plain fields
   const book = kit.dissipation(rest);
-  keys(book, { total: 1, unit: 1, input: 1, out: 1, ties: 1, residual: 1, scale: 1, parts: 1, byMechanism: 1, byPlace: 1, profile: 1 }, 'dissipation');
+  keys(book, { total: 1, unit: 1, input: 1, out: 1, stored: 1, run: 1, ties: 1, residual: 1, scale: 1, parts: 1, byMechanism: 1, byPlace: 1, profile: 1 }, 'dissipation');
   oneOf(book.unit, ['W/m²', 'W/m', 'W'], 'dissipation.unit');
   num(book.total, 'dissipation.total');
   for (const x of book.input) { keys(x, { work: 1, power: 1 }, 'dissipation.input[]'); num(x.power, 'dissipation.input[].power'); }
@@ -478,6 +478,18 @@ export function usage({ driftlet, kit, plot }) {
     arr(m.density, 'dissipation.byMechanism[].density');
   }
   for (const p of book.byPlace) { keys(p, { label: 1, at: 1, power: 1 }, 'dissipation.byPlace[]'); oneOf(p.at, ['region', 'interface', 'contact', 'port'], 'dissipation.byPlace[].at'); }
+  // while it moves: what the stores take up, and the run's joules
+  const moving = kit.dissipation(cv), joules = moving.run, storePlan = /** @type {const} */ ({ label: 1, store: 1, species: 0, region: 0, interface: 0, contact: 0, port: 0 });
+  keys(moving.stored, { total: 1, parts: 1 }, 'dissipation.stored');
+  for (const p of moving.stored.parts) { keys(p, { ...storePlan, power: 1 }, 'dissipation.stored.parts[]'); num(p.power, 'dissipation.stored.parts[].power'); oneOf(p.store, ['chemical', 'field', 'capacitor'], 'dissipation.stored.parts[].store'); }
+  keys(joules, { from: 1, to: 1, unit: 1, total: 1, input: 1, out: 1, stored: 1, stepError: 1, ties: 1, residual: 1, scale: 1, parts: 1, byMechanism: 1, byPlace: 1 }, 'dissipation.run');
+  oneOf(joules.unit, ['J/m²', 'J/m', 'J'], 'dissipation.run.unit');
+  for (const v of [joules.from, joules.to, joules.total, joules.stepError, joules.stored.total]) num(v, 'dissipation.run');
+  for (const x of joules.out) { keys(x, { terminal: 1, energy: 1, electrical: 1, chemical: 1 }, 'dissipation.run.out[]'); num(x.energy, 'dissipation.run.out[].energy'); }
+  for (const p of joules.stored.parts) { keys(p, { ...storePlan, energy: 1 }, 'dissipation.run.stored.parts[]'); num(p.energy, 'dissipation.run.stored.parts[].energy'); }
+  for (const p of joules.parts) { keys(p, { label: 1, mechanism: 1, energy: 1, species: 0, equation: 0, coupled: 0, members: 0, region: 0, interface: 0, contact: 0, port: 0, record: 0 }, 'dissipation.run.parts[]'); num(p.energy, 'dissipation.run.parts[].energy'); }
+  for (const m of joules.byMechanism) keys(m, { label: 1, mechanism: 1, species: 0, equation: 0, coupled: 0, at: 1, energy: 1 }, 'dissipation.run.byMechanism[]');
+  for (const p of joules.byPlace) keys(p, { label: 1, at: 1, energy: 1 }, 'dissipation.run.byPlace[]');
   // (a sheet's place is its byPlace entry's label, so the two are found by one string)
   for (const sh of book.profile.sheets) need(book.byPlace.some((p) => p.label === sh.place), `dissipation.profile.sheets[].place ${JSON.stringify(sh.place)} is a byPlace label`);
   keys(book.profile, { x: 1, volume: 1, density: 1, sheets: 1 }, 'dissipation.profile');
