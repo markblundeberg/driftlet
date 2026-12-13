@@ -457,6 +457,7 @@ import { unscaled } from './unscale.js';
 import { solve, chargedAtRest, coldCharge, exhaustedReactant, usedUp } from './steady.js';
 import { stability } from './stability.js';
 import { stateCurrent } from './state-current.js';
+import { energyMeter } from './energy.js';
 import { solution } from './readout.js';
 import { c0At, c0Given, c0Shaped } from './definition.js';
 import { VISIBLE, fig, figVolts } from './plain-words.js';
@@ -952,7 +953,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (the first-form mode, preferAnchor (solveStep, below), comes in with the state's history: a chain of
   // calls re-entering on the ordinary rows would take them to their rounding before each call's first stall)
   let cutNewton, preferIslands = false, preferAnchor = state?.history?.gaussFirst === true, anchorMissed = false;
-  let changes, eqn, dtLast = 0, lastStep = 0, switched = false, relit = false, lastTried = Infinity;
+  let changes, eqn, energy, dtLast = 0, lastStep = 0, switched = false, relit = false, lastTried = Infinity;
   let open = null, opening = null; // (the opening, and the last one's once a step was accepted below where it began: openingNext, below)
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
   // Each carried Gauss row's allowance (state.gaussAllowance, per row, 0 elsewhere): the largest floor,
@@ -1056,6 +1057,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       }
     }
     changes = storagePlan(model);
+    energy = energyMeter(model, state?.energy, t0);
     eqn = stepEquation(model, model.drive(), changes, opts, diagnostics);
     leases.push(eqn);
     // (and with a start no step produced, a solve's, a cold start's, a carry's or a caller's state, no
@@ -1519,6 +1521,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     if (!(Math.abs(net) <= opts.balanceTol * gross + roundoff + Number.MIN_VALUE)) return 'the jump charges do not balance';
     impulses.push({ time, terminals });
+    energy.jump(old, candidate, dStore, model.terminals.map((t) => terminals[t.name].charge));
     if (recorded) {
       for (let k = 0; k < nT; k++) trace.passedNow[k] += terminals[model.terminals[k].name].charge;
       trace.havePrev = false; // (the jump's charge is no step's: the next is BE)
@@ -3041,6 +3044,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (recorded) record(h, qStep, denseTrace, hBefore);
     if (denseState) { tiesBefore.set(coarseTies); tiesBeforeOk = true; }
     bookCharge(h, qStep);
+    if (!milne) changes(older, old, dStore, dPlate);
+    energy.step(older, old, h, qStep, milne ? stored[0] : dStore, coarseI);
     // (a breakpoint a hair before the call's end or a landing: the reading there follows a sliver step, and
     // its resolution, which the promise counts in the scale, is that sliver's, far coarser than a step's and
     // far coarser than the readings really scatter. The reading at the breakpoint, the end of a real step, is
@@ -3387,6 +3392,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const olderUnqualified = qualify(older);
     if (olderUnqualified) return fail(`the state before the last step, at t=${older.time}, ${olderUnqualified}, past the largest floor its row has had since the call's start (a carried Gauss residual that drifted)`, heldFault() ?? { kind: 'drifted' });
   }
+  const booked = energy.out(); // (energy.js: the run's energies, and the last step's powers)
   return {
     ok: true, diagnostics, warnings,
     ...(trace && { trace: traceOut() }),
@@ -3402,6 +3408,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       }),
       ...(coarseTies.length && (accepted ? { ties: Float64Array.from(coarseTies) } : !jumpedOnly && state?.ties && { ties: Float64Array.from(state.ties) })),
       ...(impulses.length && { impulses }),
+      ...(booked && { energy: booked }),
       ...(watch && { watched: watch.memory(!!met) }),
       ...(budgetStop && rejecting > 0 && { stepRetry: { next: step, cap: maxStep, rejected: rejecting,
         problem: diagnostics.lastRejection, open, anchorMissed, settings: retrySettings() } }),

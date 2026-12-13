@@ -333,8 +333,8 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   total }`), `diffuse`, `gates`, `theta`; a metal's charge `r.electrodes['A|B'].charge`; a port
   along its window `r.ports[name]` (`nodeCurrent`, `Vm`, `gates`). `check(r).text` prints each
   species' whole ledger, and `dissipation(r)` the power's
-  (each terminal's `out` is `electrical`, −I·V, plus `chemical`, what a bath's ions carry beyond it:
-  what a supply puts in is −Σ electrical, not −Σ out).
+  (a terminal's `out` is `electrical`, −I·V, plus `chemical`, its bath's ions' beyond it: a supply
+  puts in −Σ electrical; of an advance, also `stored`, and the joules so far, `run`).
 - **Profiles**, plain arrays on `r.x`: `r.phi`, and per species `r.c[name]`, `r.mu[name]` (μ̄),
   `r.V[name]` (the species voltage μ̄/(zF): a quasi-Fermi level for e⁻ and h⁺), `r.Vstd[name]` (the
   standard level: a band edge; in volts E_c's line is the lower one, since E = −V) and

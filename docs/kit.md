@@ -861,7 +861,8 @@ leaves 0.1%) and keep the subtraction as the check on it.
 ## Where the power goes
 
 `dissipation(r)` splits the book that `check()`'s power item keeps: in a steady state, what the
-terminals and any light bring in is what the channels dissipate. Each channel's share is its flux
+terminals and any light bring in is what the channels dissipate. (While a state moves, its stores
+take some up or give some back: [below](#while-it-moves).) Each channel's share is its flux
 times the drop in electrochemical potential it runs down, $`r\,A`$, never negative. A learner can
 ask where a solar cell's light goes (recombination in the bulk, at a contact, carriers running
 down their quasi-Fermi levels, the power delivered), or why a battery heats (the electrolyte's
@@ -968,10 +969,58 @@ What the book counts:
   surface velocity is a `transfer` part, a sheet at the contact.
 - **The device's edge.** What leaves at a terminal is counted at the device's edge, inside a
   drive's series resistance `R`, whose I²R is outside the book.
-- **Steady states only.** A transient's book also needs the free energy each store is taking up
-  (Σ μ̄·dn/dt) and, for a stepped state, the time scheme's own remainder, which a state doesn't
-  carry, so a transient is refused, saying so; `dev.solve({ from: r })` finds a steady state at the
-  same drive. The result must be the one the call returned: a copy no longer knows its device.
+- **The result itself.** It must be the one the call returned: a copy no longer knows its device.
+
+### While it moves
+
+Of an `advance()`'s result, the same call answers for a battery charging, a capacitor discharging or a
+nerve firing. Two fields carry what a steady state doesn't have:
+
+- `stored`, `{ total, parts }`: the power each store of free energy is taking up at that instant
+  (negative: giving back). A part is `{ label, store, power, … }`: `'chemical'` is a species in a region
+  or on a surface (`species`, `region`, …), `'field'` the electric field in a region, `'capacitor'` a
+  membrane's, a plate's or an electrode's charge, or a double layer. Now `input = total + Σ out +
+  stored.total` (with `ties` and `residual`, round-off), so a bar chart of what is burnt, stored and
+  delivered adds up on every frame. A steady state's `stored.total` is 0.
+- `run`: the same book in joules (J/m²), summed over every step since the run began, at `run.from` on
+  the state's clock. Each entry has an `energy` in place of a `power`, and `run.stored` is the free energy
+  gained since the start: what is left in the device. The run goes on through a chain of `advance()`
+  calls, a switch from `V` to `I` included, so a frame loop reads it without adding anything up; a
+  `solve()`, an `edit()` or a `regrid()` begins a new one.
+
+A run has two entries of its own:
+
+- **A jump** (`mechanism: 'jump'`, its place `'the circuit'`) is what was lost at the instant the drive
+  stepped. A source that charges a capacitor at once does twice the work the capacitor keeps. The other
+  half goes in whatever the charge crossed, however small its resistance.
+- **`stepError`** is what the time steps leave between the joules they passed and the change in what is
+  stored. It's the run's honest error bar: a thousandth of the dissipation or less at the default
+  `rtol`, smaller with a tighter one, and of either sign. Draw it if you draw the rest.
+
+```js
+import { compile, units } from 'driftlet';
+import { aqueous, dissipation } from 'driftlet/kit';
+
+// Salt water between two blocking plates: charge them at once, or slowly, and see what it costs.
+const salt = { 'Na+': 100, 'Cl-': 100 }, plate = { V: 0, capacitance: { C: 0.2, zeroCharge: 0 }, species: { 'Na+': 'blocked', 'Cl-': 'blocked' } };
+const dev = compile({
+  T: 298.15,
+  library: [aqueous(['Na+', 'Cl-'])],
+  regions: [{ name: 'water', material: 'water', length: units.um(1), c0: salt }],
+  contacts: { left: plate, right: plate },
+  grid: { hmin: units.nm(0.3), hmax: units.nm(50) },
+});
+const rest = dev.solve(), uJ = (x) => (1e6 * x).toFixed(1);
+const atOnce = dev.advance({ from: rest, by: 2e-4, V: { right: 0.1 } });
+const slowly = dev.advance({ from: rest, by: 2e-4, V: { right: { t: [0, 1e-4], values: [0, 0.1] } } });
+for (const r of [atOnce, slowly]) {
+  const { run } = dissipation(r), work = -run.out.reduce((a, t) => a + t.electrical, 0);
+  console.log(`${uJ(work)} µJ/m² put in, ${uJ(run.stored.total)} stored, ${uJ(run.total)} lost, ${uJ(run.stepError)} the steps' error`); // => 787.3, 394.0 stored, 393.7 lost, 394.5, 394.0 stored, 0.5 lost
+}
+```
+
+A species' chemical part counts its μ° with its amount, so where an ion enters at a bath that part and
+the terminal's `chemical` move together with the μ° table, and the book's other terms don't.
 
 ## Live demos
 

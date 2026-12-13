@@ -5,6 +5,12 @@ major version.
 
 ## Unreleased
 
+- **`dissipation(r)` answers while the device moves.** An `advance()`'s result was refused; now a battery charging or a nerve firing shows where
+  its power goes on every frame: what each layer, reaction and contact burns, as before, and beside it `stored`, what each species, field and
+  capacitor takes up or gives back. `run` is the same book in joules since the run began, along a chain of calls: into the wires, into each
+  layer, and left in the device. A drive that jumps onto a capacitor loses half the source's work at once, and says so, and `stepError` is what
+  the time steps themselves leave, the run's error bar. Every `advance()` takes about 3% longer for it. See
+  [while it moves](docs/kit.md#while-it-moves).
 - **A limiting current that creeps past its limit says so.** In a strictly neutral salt with nothing else to carry the current (a lone
   AgNO₃, the water beside an ion-exchange membrane, a battery's electrolyte), coarse cells let more through than the solution could: on
   cells a tenth of the layer the "plateau" read 11% high at 1 V and went on climbing, with no word from a sweep or a run (only a first, cold solve

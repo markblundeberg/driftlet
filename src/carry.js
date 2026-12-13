@@ -183,6 +183,7 @@ import { solution, amountLabels, summedLabel } from './readout.js';
 import { stepEquation, carriedGaussRows } from './step-equation.js';
 import { stateCurrent } from './state-current.js';
 import { advance } from './advance.js';
+import { energyOnto } from './energy.js';
 
 const GRID_KEYS = ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight'];
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -746,6 +747,8 @@ function carryRun(model, old, state, shaped = old) {
     // (rule 4: Gauss's stable form, where the state's steps were in it)
     ...(!steady && state.history?.gaussFirst === true && { history: { gaussFirst: true } }),
     ...(gaussAllowance && { gaussAllowance }),
+    // (a switch of a terminal's drive is the same device, so its run goes on; an edit's or a regrid's begins one)
+    ...(switchOnly && state.energy && { energy: energyOnto(model, old, state.energy) }),
     ...(E ? { carried: { E, efolds: was.efolds ?? 0, ...(was2 && !colOf.includes(-1) && { excursion: { from: exFrom, refs: exRefs, most: exMost } }), ...(was.capped && { capped: true }) } } : was?.lost ? { carried: { lost: was.lost } } : was?.unpromised && { carried: { unpromised: true } }),
   };
   // Rule 3a: nothing stores a charge there, so φ and V̂ answer to the currents. They are one step's, of no length to speak of, and they alone: every

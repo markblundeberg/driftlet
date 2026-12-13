@@ -107,10 +107,11 @@
 // - polarization(r, { interface: 'A|B' } | { port, x }, V, { surface }) (polarization.js) → an
 //   electrode's curves at levels V with the solution beside it held: each reaction's compiled law with
 //   the metal's level moved, r's own rate to the bit at its level; the surface held or in equilibrium.
-// - dissipation(r) (dissipation.js, its contract there) → where the power goes in a steady state: the
-//   second law's book (probe.js ledger, check()'s power item) split by mechanism (each species'
-//   transport, each reaction, each face's transfer) and place, and along x (W/m³ per node, a face's
-//   part a sheet at its x), the parts summing to the book's total; a transient refused, saying why.
+// - dissipation(r) (dissipation.js, its contract there) → where the power goes: the second law's book
+//   (probe.js ledger, check()'s power item) split by mechanism (each species' transport, each reaction,
+//   each face's transfer) and place, and along x (W/m³ per node, a face's part a sheet at its x), the
+//   parts summing to the book's total; for an advance's state also what each store takes up (stored), and
+//   the energies of the run so far (run).
 // - particles(r, { species, dots, weight, cap, cells, random }) (particles.js) → a swarm of dots that
 //   samples r's concentrations, fluxes and reactions' one-way rates; .step(dt), .update(r).
 //   Both read the result's compiled device (they solve nothing), so a copy of a result is refused (a
@@ -173,6 +174,8 @@ export { KitError };
 /** @typedef {import('./polarization.js').Polarization} Polarization */
 /** @typedef {import('./dissipation.js').Dissipation} Dissipation */
 /** @typedef {import('./dissipation.js').DissipationPart} DissipationPart */
+/** @typedef {import('./dissipation.js').DissipationRun} DissipationRun */
+/** @typedef {import('./dissipation.js').EnergyStore} EnergyStore */
 /** @typedef {import('./live.js').Live} Live */
 /** @typedef {import('./live.js').LiveResult} LiveResult */
 /** @typedef {import('./live.js').LiveInfo} LiveInfo */

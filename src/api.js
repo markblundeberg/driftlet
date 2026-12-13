@@ -752,6 +752,7 @@ export function retime(from, t) {
   }
   if (s.waves?.on) out.waves = { ...s.waves, on: s.waves.on.map((w) => ({ ...w, to: w.to === null ? null : by(w.to) })) };
   if (s.stepRetry?.open) out.stepRetry = { ...s.stepRetry, open: { ...s.stepRetry.open, from: t } };
+  if (Number.isFinite(s.energy?.from)) out.energy = { ...s.energy, from: by(s.energy.from) };
   if (Array.isArray(s.impulses)) out.impulses = s.impulses.map((p) => ({ ...p, time: p.time === was ? t : by(p.time) }));
   // (the same state on another clock: its device's, for carry)
   const owner = ownerOfState(s);

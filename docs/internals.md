@@ -55,7 +55,7 @@ reference.
 | arithmetic | `constants.js` (physical constants, SI), `forms.js`, `dual.js`, `storage.js`, `row-floor.js`, `pow.js`, `kernels/sum.js`, `kernels/state.js`, `kernels/path.js`, `kernels/dense.js` |
 | the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `terminal-cuts.js`, `clusters.js` |
 | steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`), `refusals.js` (a refusal's plain reason and its code, from the facts the solver hands up), `plain-words.js` (a warning's numbers and places as a reader takes them) |
-| time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js`, `until.js` (where a step met a condition) |
+| time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js`, `until.js` (where a step met a condition), `energy.js` (what the stores take up, and the run's energies) |
 | small signal and stability | `impedance.js`, `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
 | reading a state | `readout.js` (`solution()`), `probes.js` (`record.probes`), `unscale.js` |
@@ -691,6 +691,7 @@ what `rtol` promises and how; this section is how the pieces fit and what was tr
 | a terminal's current from the state | state-current.js |
 | each potential's largest motion, for its tolerance | excursion.js |
 | where a step met a condition (`until`) | until.js |
+| where the energy goes (the kit's `dissipation(r)`) | energy.js |
 
 **The rows.** A balance row is a·ΔS − b·ΔS_old + h·F; every other row keeps its own units. A store's
 change is a stable finite difference (a dilute amount times `expm1`); only the Jacobian uses its
@@ -896,6 +897,18 @@ length, not accuracy. Step ends within 4ε|t| of a breakpoint or the end land on
 under half a step before a landing has its own reading judged, since the reading after that sliver
 carries the sliver's coarse resolution.
 
+**Where the energy goes** (energy.js, whose head has the identities). At a state a step reached, input =
+dissipation + out + what the stores take up, Σ Ξ·D_h X, to rounding, since D_h X is what the rows balance.
+Each accepted step also adds its powers to the run's sums, carried in `state.energy`, with the recursion
+that sums a charge, so the run closes too; there the stores' change of free energy is a state's, and what
+the formula leaves between the two is `stepError`. Every advance pays for it: about 3% of its steps' time
+(up to 7% beside an analytic diffuse layer), and one vector of the stores' last changes in the state, a
+tenth of it.
+- A new store needs nothing here if its law gives its slopes and its record its row and Gauss row: its Ξ
+  is read off those, and its share of `stepError` is a quadrature of the slopes.
+- The book closes whatever that quadrature gives, since it enters `stored` and `stepError` alike. What
+  checks it is that ΔF is a state's: round a closed path it is 0 (energy.test.js).
+
 Without external work BE dissipates the model's free energy; BDF2 can raise it on a step. Fixed
 steps (`step`) take no promise. Use `maxStep` for a feature of a drive function narrower than its
 sampling.
@@ -903,7 +916,7 @@ sampling.
 Tests: advance.test.js, advance-promise.test.js, advance-milne.test.js, advance-voltage.test.js,
 advance-states.test.js, advance-kink.test.js, advance-crossing.test.js, advance-current.test.js,
 state-current.test.js, reading-lost.test.js, excursion.test.js, advance-promise-off.test.js,
-advance-rest.test.js, speed.test.js.
+advance-rest.test.js, energy.test.js, speed.test.js.
 
 ### Steady solve
 
