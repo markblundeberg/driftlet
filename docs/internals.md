@@ -1,42 +1,44 @@
 # Internals
 
-A map of the source for anyone reading or reviewing it: what each module is for, what it
-assumes, and the rule that a module states its contract. The user-facing
-reference is the other docs; this one is about the code.
+A map of src/ for anyone changing it: what each part is and how it meets its neighbours, what must
+stay true and why, what was tried and rejected, and where it's tested. Read [where things
+live](#where-things-live) and the section you need. The user-facing reference is the other docs, and
+a module's own head comment is its fuller one; this page has what spans modules.
+
+A line marked **Rejected** is a thing somebody built or measured and took out, with the reason. The
+tag `v2.4.0` keeps this page as it was before it was cut down, with how each fault was found and
+what it measured (its last form is at commit `1f8aa0e9`).
 
 ## The rule: a module states its contract
 
-A module whose correctness can't be seen from its call sites says at its head what it reads,
-what it returns or writes, and what must hold of the result, so that it can be checked on its
-own, without the rest of the library in mind. Where the contract and the code disagree, one of
-them is wrong: fix both, with a test, in the same commit.
-
-Such a module says so under a `// CONTRACT` heading at its head (`grep -rl '^// CONTRACT' src`), among
-them `api.js`, `carry.js`, `check.js`, `diffuse.js`, `statistics.js` and `worker.js`. The sections
-below walk through the modules, from the arithmetic up to the public API.
+A module whose correctness can't be seen from its call sites says at its head, under `// CONTRACT`
+(`grep -rl '^// CONTRACT' src` lists them), what it reads, what it returns or writes, and what must
+hold of the result, so that it can be checked on its own. Where the contract and the code disagree,
+one of them is wrong: fix both, with a test, in the same commit.
 
 ## Two definitions
 
 A device is defined twice. The public definition ([device](device.md)) is what a user writes;
-`src/api-definition.js` translates it into src's own definition, which `src/compile.js` and
-`src/definition.js` read ([the public API](#the-public-api-the-facade) has the translation). src's
-definition keeps driftlet 1.x's spellings where the public one renamed or regrouped them, so a
-contributor reading src meets those: a capacitive face or contact is `phi: { type: 'capacitive', C }`
-with a `zeroCharge` beside it (public `capacitance: { C, zeroCharge }`), an uncharged contact or face
-is `'neutral'` (public `'uncharged'`), ports are an array with `from` and `to` (public: keyed by
-name, with a `window`), `donors` and `acceptors` arrive as `fixedCharge`, and a contact's `bath` as
-links with offsets. The sections below name src's keys where they differ. Most keys
-(`statistics`, `grade`, `geometry`, `mixing`, `c0`, `sheetCharge`, `fixedCharge`) have one spelling
-in both.
+`src/api-definition.js` translates it into src's own, which `src/compile.js` and `src/definition.js`
+read ([the public API](#the-public-api-the-facade)). src's keeps driftlet 1.x's spellings where the
+public one renamed or regrouped them:
 
-Some tests compare against driftlet 1.26.0, as a second implementation of the same physics: they
-say so, and `tools/oracle` replays 1.26.0's own suite (see [reviewing one
-module](#reviewing-one-module)). 1.26.0's source is at the tag `v1.26.0`.
+| src | public |
+| --- | --- |
+| `phi: { type: 'capacitive', C }` with a `zeroCharge` beside it | `capacitance: { C, zeroCharge }` |
+| a contact's or face's `phi: 'neutral'` | `'uncharged'` |
+| `ports`, `light`: arrays, a port's `from` and `to` in its region | keyed by name, a port's `window` in device x |
+| `fixedCharge` | `donors`, `acceptors` (or `fixedCharge`) |
+| a contact's links with offsets | `bath: { c, reference }` |
 
-Two names in the tree are the build's, kept. `test/slice-*.test.js` were the first tests of 2.0's
-tree (the build called it the slice); they test src/ like any other. src's own refusals throw
-`SliceError` (definition.js), `CompileError` or `CarryError`, which the facade turns into the public
-`DefinitionError` at compile and a `CallError` in a call (api.js `calling`), in the public spelling.
+The sections below name src's keys where they differ. src's own refusals throw `SliceError`
+(definition.js), `CompileError` or `CarryError`; the facade turns them into the public
+`DefinitionError` or `CallError`, in the public spelling. "Slice" in those names and in
+`test/slice-*.test.js` is what the build called 2.0's tree.
+
+Some tests compare against driftlet 1.26.0, a second implementation of the same physics (its source
+is at the tag `v1.26.0`): they say so, and `tools/oracle` replays its own suite ([reviewing one
+module](#reviewing-one-module)).
 
 ## Where things live
 
@@ -63,65 +65,71 @@ reference.
 
 ## The numerical foundation
 
-- `forms.js` evaluates indexed sums from high and low words. Each constitutive input can carry
-  a difference or an affinity as one form. `dual.js` differentiates scalar expressions in a
-  fixed set of these local inputs using caller-owned registers.
-- `operator.js` compiles row scatters and input forms once, into flat index arrays and, per
-  exchange layout, the destination of every expanded entry. Binding fills the plan's one
-  coefficient array (imaginary parts only when a weight has one), so a later bind expires the
-  operator bound before. Its action contracts each form before multiplying by its coefficient,
-  keeping the roundings of the form, of that product and of the scatter. Its adjoint reverses the
-  maps and conjugates the weights. `solve` refines a (hi, lo) iterate against that action. It
-  stops on a forward estimate as well as on the rows, and returns its best iterate with the numbers
-  it measured and a reason; each row may have its own `atol`, in that row's units. Asked
-  (`refine: false`), it returns the factor's answer from one substitution, nothing measured. A law takes
-  its row through a border scalar `y`, or, if it is node-local (`local: true`), is written into the
-  row itself. `plan.storage()` applies the storage part alone.
-- `border.js` lays out one exchange (interior, border, promoted slots) and holds its factor
-  storage, made once and refilled by each expansion. Each row is divided by the power of two
-  nearest its largest entry, for the factorization only (row equilibration). The interior is block
-  LU with static pivots
-  and the reverse sweep. The border is a Schur complement formed beside the magnitudes it cancels.
-  The kernel measures the digits each pivot lost: a pivot that lost 14 exchanges its slot into the
-  border, and a factor still losing 15 is refused as singular. Per-pivot digits miss rounding
-  that accumulates across blocks, so `factor` also refines one generic right-hand side, which a
-  singular operator cannot satisfy, and moves the slot `A⁻¹B` amplifies most into the border
-  when that fails. Forward, transpose and adjoint solves share those factors.
+An operator is a set of sparse row scatters and input forms. It's applied exactly (each form
+contracted before it meets its coefficient) and expanded into a factor; `solve` refines a (hi, lo)
+iterate against the exact action, so the factor only has to be good enough to converge.
+`operator.js`'s head is the reference, `border.js` holds the factor's storage, and `forms.js` and
+`dual.js` evaluate the forms and differentiate the laws.
+
+- **Bind expires.** A plan holds one coefficient array, so binding it again expires the operator
+  bound before. Compile the plan twice for two live operators.
+- **Physical rows stay physical.** Each row is divided by a power of two for the factorization
+  alone; the action, the residuals and each row's `atol` are in the row's own units.
+- **A conserved law** takes its row through a border unknown `y`, or, if it reads its own block and
+  neighbours only, is written into the row (`local: true`), so that the border doesn't grow with the
+  mesh.
+- **Pivots.** The interior is block LU with static pivots. A pivot that lost 14 digits moves its
+  slot into the border, whose Schur complement is formed beside the magnitudes it cancels; a factor
+  still losing 15 is refused as singular.
+- **Rejected: trusting the pivots' digits alone.** They miss rounding that accumulates across
+  blocks, and they flag regular operators too. So `factor` also refines one generic right-hand side,
+  which a singular operator can't satisfy, and where that fails moves the slot `A⁻¹B` amplifies most
+  into the border.
+
+Tests: operator.test.js, operator-scaling.test.js, operator-kernels.test.js,
+blockTridiagonal.test.js, arithmetic.test.js.
 
 ### Faces
 
-A face is the cross-section between two regions, read left to right. `interfaces` names faces by their regions' names, `'p|n'`, or by
-position as an array. Its definition is k planes, each with a name and a fixed charge, and k + 1
-gaps between the neighbours of the left edge, the planes and the right edge. Each gap has a
-dipole and, optionally, a capacitance; a gap without one is thin, and φ steps by its dipole alone.
-driftlet builds one such structure, `'pinned'`: one plane with no charge and thin gaps, so φ is
-continuous except for the gaps' summed dipole. A face-level `dipole` or `step` is that structure's
-spelling. Other structures (no plane, several, a capacitive gap, a plane's adsorbates or diffuse
-layer) are refused by name as planned. Adding one means a case in `definition.js` (`faceStack`) and
-in `features.js` (`face`), not a reshape. A charged plane is built: its fixed charge (the face's
-`sheetCharge`, or the plane's `fixedCharge`) is a constant store of σ·A/F in the plane's Gauss row,
-booked in its right edge's box (`features.js` `sheet`); a membrane's sits on its right plate, at that
-side's outer plane, and a metal's face refuses one (its charge is its capacitance's).
+A face is the cross-section between two regions, read left to right: k planes, each with a name and
+a fixed charge, and k + 1 gaps between the left edge, the planes and the right edge. A gap has a
+dipole and, optionally, a capacitance; without one it's thin, and φ steps by its dipole alone. Its
+`structure` is one of
+- `'pinned'`: k = 1, thin gaps, so φ is continuous but for the summed `dipole` (or `step`);
+- `'donnan'`: k = 0, no charge, φ's step free;
+- `'capacitive'` ([a membrane](#membranes-and-gates)): k = 2, the capacitance in the middle gap,
+  with [diffuse layers](#diffuse-layers) and [inner planes](#inner-planes-and-adsorbates) on its
+  sides;
+- `'conductor'` ([an electrode](#electrodes)).
 
-The face's record lists its unknowns, typed. Each entry gives its kind, the planes it sits on, its
-second-law kind and whether its tie is a multiplier or shared. A pinned face's are the
-multipliers `D` and `flux`, or, once `ties.js` shares a tie, the shared `phi` or `level`, which is
-the left edge's unknown. `layout.js` resolves the list into `L.faces`: each entry's slot, the stores
-its row books, and its block. Once ties are shared that block is the interface block, the left
-node, the face and the right node together; with multipliers it is the face's own. An entry
-outside that block, or one not of the kind it says, is refused. Facts and readout read a face
-through this list alone.
+A pinned face of several planes, or one with a capacitive gap, is refused by name as planned. **To
+add a structure,** add a case to `faceStack` (definition.js) and to `face` (features.js); nothing
+else should need one. A plane's fixed charge is a constant store in its Gauss row, booked in its
+right edge's box (a membrane's on its right plate; a metal's face refuses one, as its charge is its
+capacitance's).
 
-Every channel declares its second-law kind (`secondLaw`), and compile refuses an undeclared one
-or one that contradicts what the channel is. `probe.js` `byKind` runs each kind's own check:
-- `dissipative` (SG fluxes, reactions, a coupled group's members): r·A > 0 away from A = 0, and
-  r = 0 at it;
-- `store` (a displacement, and every species store): the Jacobian of what it books on its rows,
-  in those rows' own levels, is symmetric, checked by duals;
+**The typed list.** A face's record lists its unknowns: each entry's kind, planes, second-law kind,
+and whether its tie is a multiplier or shared. layout.js resolves the list into `L.faces` (slot,
+stores, block) and refuses an entry outside the face's block or not of its kind. Facts and readouts
+read a face through this list alone.
+
+**Ties** (ties.js). By default an equal level, or φ's dipole step, is shared: R's unknown becomes
+L's and the two sides' rows are summed, so the face is index 1, in one block with its two nodes, and
+the link's flux is read back from one side's balance. A tie another law reads, or one of several
+species, stays a multiplier, named in `model.keptTies`. `compile(def, { ties: 'multipliers' })`
+makes every tie one (index 2 at a level tie): the twin to check against.
+
+**Every channel declares its second-law kind** (`secondLaw`). compile refuses an undeclared one, or
+one that contradicts what the channel is, and probe.js `byKind` runs each kind's check:
+- `dissipative` (a flux, a reaction, a coupled group's members together): r·A > 0 off A = 0, r = 0
+  at it;
+- `store` (a displacement, and every species store): what it books has a symmetric Jacobian in its
+  rows' own levels;
 - `tie` (an ideal link kept as a multiplier): layout's conjugacy;
-- `exchange` (with a declared reservoir): it names what does its work;
-- `modulating` (a gate): its bounds are held and its conductance is
-  nonnegative.
+- `driven` (a light, a flow, a current source): it names what does its work;
+- `modulating` (a gate): its bounds hold and its conductance is nonnegative.
+
+Tests: faces.test.js, ties.test.js, donnan.test.js, sheet-charge.test.js, secondlaw.test.js.
 
 ### Drives
 
