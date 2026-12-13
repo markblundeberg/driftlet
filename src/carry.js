@@ -1554,7 +1554,8 @@ function onNodes(old, shaped, model, grows) {
   for (const reg of def.regions) if (reg && typeof reg === 'object') delete reg.grid;
   let mid;
   try {
-    mid = keptDrive(compile(def, { ...shaped.options, cells }), old, shaped);
+    mid = compile(def, { ...shaped.options, cells });
+    if (!mid.terminals.every((t, k) => sameKind(kindOf(t), kindOf(old.terminals[k])))) mid = keptDrive(mid, old, shaped);
   } catch (error) {
     if (!(error instanceof Error) || !['SliceError', 'CompileError', 'RangeError'].includes(error.name)) throw error;
     need(false, `onto new nodes a carry puts the old device there first, and it doesn't compile on them (${error.message})`);
