@@ -49,9 +49,9 @@ const CASES = {
   'limit.depleted, steady': { code: 'limit.depleted', make: () => { const dev = salt(), from = ok(dev.solve()), r = dev.solve({ from, I: { right: 200 } }); return { r, heed: () => [dev.solve({ from, I: held(r) }), dev.solve({ I: held(r) })] }; } },
   ...Object.fromEntries([true, false].map((promise) => [`limit.depleted, promise ${promise}`, { code: 'limit.depleted', make: () => { const dev = salt(), from = ok(dev.solve()), r = dev.advance({ from, by: 15, I: { right: 300 }, promise }); return { r, heed: () => [dev.advance({ from, by: 15, I: held(r), promise }), dev.advance({ from, to: said(r, 'to'), I: { right: 300 }, promise })] }; } }])),
   'limit.depleted, an electrode': { code: 'limit.depleted', make: () => { const dev = iron(), from = ok(dev.solve()), r = dev.solve({ from, I: { left: -5 } }); return { r, heed: () => dev.solve({ from, I: held(r) }) }; } },
-  // (stopped by its double layer's cell, which the missing reactant leaves to carry the current: the layer is what
-  // fails, and the current why)
-  'limit.depleted, an electrode in time': { code: 'limit.depleted', make: () => { const dev = iron({ L: 1.1e-4 }), from = ok(dev.solve()), by = 60, r = dev.advance({ from, by, I: { left: -2.2 }, promise: false }); return { r, heed: () => [dev.advance({ from, by, I: held(r), promise: false }), dev.advance({ from, to: said(r, 'to'), I: { left: -2.2 }, promise: false })] }; } },
+  // (stopped by its double layer, which the missing reactant leaves to carry the current: the layer is what fails, and
+  // the current why. V had run off volts by then, so no earlier time is offered)
+  'limit.depleted, an electrode in time': { code: 'limit.depleted', make: () => { const dev = iron({ L: 1.1e-4 }), from = ok(dev.solve()), by = 60, r = dev.advance({ from, by, I: { left: -2.2 }, promise: false }); assert.doesNotMatch(r.reason, /stop sooner/); return { r, heed: () => dev.advance({ from, by, I: held(r), promise: false }) }; } },
   'steady.charging': { make: () => { const dev = cell(), r = dev.solve({ I: { right: 1 } }); return { r, heed: () => [dev.solve({ I: held(r) }), dev.advance({ from: ok(dev.solve()), I: { right: 1 }, by: 1e-3 })] }; } },
   'solve.not-found': { make: () => { const dev = diode(), from = ok(dev.solve()), r = dev.solve({ from, I: { right: -1 } }); return { r, heed: () => { assert.match(r.reason, /Hold the voltage instead, V: \{ right: … \}/); return dev.solve({ from, V: { right: -1 } }); } }; } },
   'solve.not-found, Newton alone': { code: 'solve.not-found', make: () => { const dev = diode(), from = ok(dev.solve()), r = dev.solve({ from, V: { right: 5 }, newtonOnly: true }); return { r, heed: () => { let s = from; for (let V = 0.05; V < 5.01; V += 0.05) s = ok(dev.solve({ from: s, V: { right: V }, newtonOnly: true }), `${V} V`); return s; } }; } },
@@ -87,7 +87,7 @@ test('every kind of refusal: its length, its words, something to write', () => {
   const model = compileCore(saltCell({ ions: NACL(10), V: 0.01, L: 1e-6, grid: { hmin: 1e-8, hmax: 1e-7 } })), i = 1, node = 0, face = { kind: 'layer', face: 'a|b', side: 'right', region: 0 };
   const held = { terminal: 'electrolyte', current: -123.456, time: 1234.5, to: 2000, species: [0, 1], node: 3 };
   const FAULTS = [{ kind: 'newton', guessed: [0, 1] }, { kind: 'newton', wide: [0], decades: 12.3 }, { kind: 'unverified' }, ...['c0', 'crowded', 'level', 'statistics', undefined].map((how) => ({ kind: 'start', how, species: i, node })), { kind: 'rest' }, { kind: 'state' }, { kind: 'unsteady' }, { kind: 'unsupported' },
-    { kind: 'depleted', ...held }, { kind: 'full', full: true, ...held, most: 12.3 }, { kind: 'full', full: false, ...held }, { kind: 'runaway', ...held, from: 0.5, to: -35.9, unread: true }, { kind: 'runaway', ...held, from: 0.5, to: -35.9 }, { kind: 'lost', time: 0, cold: true, shaped: true }, { kind: 'lost', time: 0, cold: true }, { kind: 'lost', time: 1e-9 }, { kind: 'drifted', time: 10.97 }, { kind: 'attempts', attempts: 20000, time: 1e-3, to: 2 },
+    { kind: 'depleted', ...held }, { kind: 'full', full: true, ...held, most: 12.3 }, { kind: 'full', full: false, ...held }, { kind: 'runaway', ...held, from: 0.5, to: -35.9, unread: true }, { kind: 'runaway', ...held, from: 0.5, to: -35.9 }, { kind: 'lost', time: 0, cold: true, shaped: true }, { kind: 'lost', time: 0, cold: true }, { kind: 'lost', time: 1e-9 }, { kind: 'lost', ...held }, { kind: 'depleted', ...held, limit: -61.7, slow: true }, { kind: 'drifted', time: 10.97 }, { kind: 'attempts', attempts: 20000, time: 1e-3, to: 2 },
     { kind: 'jump', time: 0, terminals: [{ name: 'right', from: 0, to: 5, kind: 'V' }] }, { kind: 'jump', time: 0, terminals: [] }, ...['current', 'voltage'].flatMap((what) => [true, false].map((carriedIn) => ({ kind: 'accuracy', what, terminal: 'right', error: 1.234e-3, time: 2.5, rtol: 1e-3, carriedIn }))), { kind: 'unestimated', terminals: ['left', 'right'], carried: true },
     { kind: 'fold' }, { ...face, how: 'cell', key: 'hLeft', cell: 1e-9, want: 2e-9, drop: 0.2 }, { ...face, how: 'drop', drop: 0.43 }, { ...face, how: 'reach', debye: 1e-7, span: 2e-7, held: true }, { ...face, how: 'curved', debye: 1e-9, radius: 1e-8 },
     { kind: 'points', failed: 1, of: 1, omega: 6.28 }, { kind: 'points', failed: 2, of: 4, omega: 6.28, cause: { behind: 'right' } }, { kind: 'points', failed: 2, of: 4, omega: 6.28, rate: 1, cause: 'still' }, { kind: 'undecided' }, { kind: 'undecided', contour: true }, { kind: 'modes', verdict: 'stable', asked: 4 }, { kind: 'search' },
@@ -140,6 +140,11 @@ test('a limit named is one: an answer 5% under it, none 5% over, and none past i
   let s = from, most = 0;
   for (let k = 1; k <= 20; k++) { const v = dev.solve({ from: s, V: { right: from.terminals.right.V + 0.1 * k } }); if (!v.ok) break; s = v; most = Math.max(most, v.terminals.right.current); }
   assert.ok(most > 0.9 * about && most < 1.01 * about, `${most} at a held voltage, ${about} named`);
+});
+test('a reactant scarce before the run began isn\'t what stopped it', () => {
+  const dev = compile(families.echem(rng(hash('echem') + 19)).def), r = dev.advance({ from: ok(dev.solve({ I: { right: 0 } })), I: { right: 4320 }, by: 1, promise: false });
+  assert.equal(r.code, 'advance.stopped', r.reason);
+  assert.doesNotMatch(r.reason, /Fe3\+/);
 });
 test('a current stopped by its double layer, not by its ions, says so: the limit further on is none to hold', () => {
   const dev = compile(families.echem(rng(hash('echem') + 2)).def), from = ok(dev.solve({ I: { right: 0 } })), x = dev.solve({ from, I: { right: 59 } });

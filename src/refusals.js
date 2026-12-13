@@ -78,8 +78,11 @@ const notFound = (text) => ({ code: 'solve.not-found', reason: `driftlet couldn'
 const SAYS = {
   // --- the device's own limits
   depleted(f, c) {
-    const hold = f.limit ? `Hold I: { ${key(f.terminal)}: ${fig(within(f.limit, 0.9))} }` : 'Hold a smaller current';
-    return { code: 'limit.depleted', reason: `The run stopped at t = ${fig(f.time, 3)} s: the ${c.names(f.species)} ${c.at(f)} had run out. ${c.current(f.current)} at '${f.terminal}' is more than arrives there for long${f.limit ? ` (about ${c.current(f.limit)} does)` : ''}. ${hold}${sooner(f)}.` };
+    // (one room of ions: what passes steadily passes from the start. Beside another, or behind parts that trade slowly, a run
+    // in time can empty a place the steady state refills)
+    const rooms = c.spec.regions.filter((r) => !c.spec.materials[r.material].conductor).length;
+    const hold = f.limit && !f.slow && rooms === 1 ? `Hold I: { ${key(f.terminal)}: ${fig(within(f.limit, 0.9))} }` : 'Hold a smaller current';
+    return { code: 'limit.depleted', reason: `The run stopped at t = ${fig(f.time, 3)} s: the ${c.names(f.species)} ${c.at(f)} had run out. ${c.current(f.current)} at '${f.terminal}' is more than can arrive for long${f.limit ? ` (about ${c.current(f.limit)} can, steadily)` : ''}. ${hold}${sooner(f)}.` };
   },
   full(f, c) {
     const what = c.names(f.species), where = spots(c.w.at(f.node));
@@ -121,6 +124,7 @@ const SAYS = {
 
   // --- steps in time
   lost(f, c) {
+    if (f.species) return { code: 'advance.stopped', reason: `driftlet couldn't take this run past t = ${fig(f.time, 4)} s: its time steps stopped working there. By then the ${c.names(f.species)} ${c.at(f)} ${f.species.length > 1 ? 'were' : 'was'} nearly gone, which may be why. Hold a smaller current${sooner(f)}.` };
     const next = f.cold ? (f.shaped ? SHAPED : SOLVED) : `Change the drive more gently (the kit's ramp)${sooner(f)}, or try a finer grid`;
     return { code: 'advance.stopped', reason: `driftlet couldn't ${f.time > 0 ? `take this run past t = ${fig(f.time, 4)} s` : 'get this run started'}: its time steps stopped working there, which isn't a finding about the device. ${next}.` };
   },

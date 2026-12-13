@@ -446,7 +446,7 @@ import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { unscaled } from './unscale.js';
-import { solve, chargedAtRest, coldCharge, exhaustedReactant } from './steady.js';
+import { solve, chargedAtRest, coldCharge, exhaustedReactant, usedUp } from './steady.js';
 import { stability } from './stability.js';
 import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
@@ -2217,6 +2217,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // Gather the call's initial concentrations once. A contact passing a single charged species
   // can lose its supply even if the concentration falls everywhere by the same factor.
   const carrierStart = heldI.some(Boolean) ? leastOfMost(model, old.ws) : null, amountStart = heldI.some(Boolean) ? Float64Array.from(old.ws.amount) : null;
+  const atStart = heldI.some(Boolean) ? { u: Float64Array.from(old.u), uLo: Float64Array.from(old.uLo), driveSample: Float64Array.from(old.V) } : null;
   const carriers = heldI.map((held, t) => held ? L.stores.filter((st) => st.of === 'species' && st.charge !== 0 && st.row >= L.n
     && L.readbacks[st.row - L.n].kind === 'supply' && L.readbacks[st.row - L.n].terminal === t && L.readbacks[st.row - L.n].node >= 0)
     .map((st) => ({ st, from: old.ws.amount[st.index] })) : []);
@@ -2308,19 +2309,22 @@ function attemptRun(model, state, drive, options, control, leases) {
   function heldFault() {
     const t = heldI.findIndex((held, k) => held && old.V[k] !== 0);
     if (t < 0) return null;
-    // (far: V had run over a volt by nine tenths of the time, so a run stopped there is in the run-away too, where the
-    // steps of another can fail sooner: no time to offer)
-    const late = trail.find((p) => p.time >= t0 + 0.9 * (time - t0)), far = !!late && Math.abs(late.V[t] - trail[0].V[t]) > 1;
+    // (far: V had run over a volt before nineteen twentieths of the time, so a run stopped at nine tenths is in the
+    // run-away too, where the steps of another can fail sooner: no time to offer)
+    const late = trail.findLast((p) => p.time <= t0 + 0.95 * (time - t0)), far = !!late && Math.abs(late.V[t] - trail[0].V[t]) > 1;
     const about = { terminal: model.terminals[t].name, current: old.V[t] * FARADAY, far };
     const full = fullSurface(old), sat = full && L.stores.find((st) => st.id === full.id);
     if (sat && (old.ws.amount[sat.index] - amountStart[sat.index]) * (full.full ? 1 : -1) > 0) return { kind: 'full', full: full.full, ...about, species: [sat.species], node: sat.box, most: full.IMax };
-    const site = exhaustedReactant(model, { u: old.u, uLo: old.uLo, driveSample: old.V }), now = leastOfMost(model, old.ws);
+    const site = usedUp(model, atStart, { u: old.u, uLo: old.uLo, driveSample: old.V }), now = leastOfMost(model, old.ws);
     const [carrier] = carriers[t], alone = carriers[t].length === 1 && fellTowardZero(carrier.from, old.ws.amount[carrier.st.index]);
     if (!site && !alone && !away && !now.ratio.some((x) => x <= 1e-3)) return null;
     const steady = steadyHere();
-    if (steady.ok) return null;
+    // (what went during the call, seen beside a stop it isn't known to have caused)
+    const low = () => { const d = site ? null : ranDown(carrierStart, now), s = d && alike(model, carrierStart, now, d); return site ? { species: [site.i], where: site.where, ratio: site.ratio } : s && !s.band ? { species: s.species, node: s.box, ratio: s.to } : null; };
+    const seen = () => { const l = low(); return l && { kind: 'lost', ...about, ...l }; };
+    if (steady.ok) return seen();
     const ramp = steady.fault?.kind === 'ramp' && steady.fault.limited ? steady.fault : null, limit = ramp && ramp.at.I?.[about.terminal];
-    const from = ramp && Number.isFinite(limit) && limit !== 0 && { limit };
+    const from = ramp && Number.isFinite(limit) && limit !== 0 && { limit, slow: ramp.slow };
     if (site && ramp?.electrode && ramp.electrode.i === site.i && ramp.electrode.where === site.where) return { kind: 'depleted', ...about, species: [site.i], where: site.where, ratio: site.ratio, ...from };
     // (in the same place: a space-charge layer's emptiest node isn't the same one in a transient as at rest, nor the first of
     // its ions to go)
@@ -2330,9 +2334,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (there.length) return { kind: 'depleted', ...about, species: there, node: now.box[there[0]], ratio: now.ratio[there[0]], ...from };
     const band = (st) => !!model.spec.materials[model.spec.regions[model.spec.grid.nodeRegion[st.box]].material].band?.[st.species];
     if (alone && !band(carrier.st)) return { kind: 'depleted', ...about, species: [carrier.st.species], node: carrier.st.box, ratio: old.ws.amount[carrier.st.index] / carrier.from, ...from };
-    if (!away) return null;
-    const low = site ? { species: [site.i], where: site.where, ratio: site.ratio } : ((d) => d && { species: alike(model, carrierStart, now, d).species, node: d.box, ratio: d.to })(ranDown(carrierStart, now));
-    return { kind: 'runaway', ...about, from: away.from, to: away.to, since: away.since, ...low, unread: !!steady.diagnostics?.budget?.spent };
+    if (!away) return seen();
+    return { kind: 'runaway', ...about, from: away.from, to: away.to, since: away.since, ...low(), unread: !!steady.diagnostics?.budget?.spent };
   }
   // (that account in the reason, where nothing in it said so)
   const aside = (held) => (!held || told || held.kind !== 'depleted' ? '' : `. The held current is the likelier cause: ${held.species.map((i) => model.spec.species[i].name).join(' and ')} at ${held.where ?? nodeWords(model.spec, held.node)}, down to ${held.ratio.toExponential(2)}${held.limit ? `, where the steady ramp to this current runs out too, at ${held.limit.toPrecision(4)} of ${held.current.toPrecision(4)} ${model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²'}` : ''}`);
