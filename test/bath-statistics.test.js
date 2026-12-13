@@ -72,7 +72,7 @@ test('a bath of its own lattice material uses the shared vacancy fraction before
 test('the double-layer demo’s explicit offsets and a lattice bath give the same profile', async () => {
   const html = readFileSync(new URL('../demos/double-layer.html', import.meta.url), 'utf8');
   const { def, sites } = await pageTheory(html, ['def', 'sites']);
-  const c = 170, raw = def(c, sites(0.83e-9));
+  const c = 170, raw = def(c, sites(0.83e-9), 10); // (a compact layer so large that the ions take nearly all of E)
   const { left, right } = raw.contacts;
   const heldRight = bath(salt(c), { reference: 'Cl-', V: right.species['Cl-'].offset });
   const compare = (definition) => {

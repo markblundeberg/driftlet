@@ -95,7 +95,7 @@ states, and it's exact in closed form.
 
 When to give it: where a band carrier under ideal statistics passes a quarter of its
 $`c_{\mathrm{ref}}`$, every result warns (`statistics.degenerate`, as above, with the ratio, the place
-and how far Boltzmann's concentration is off there: 8.5% at a quarter). A band carrier is a
+and how far Boltzmann's concentration is off there: 8.5% at a quarter), as a note while its voltages are within 5 mV. A band carrier is a
 species its material marks `band: 'conduction'` or `'valence'`, as `semiconductor()` does,
 whatever its name.
 

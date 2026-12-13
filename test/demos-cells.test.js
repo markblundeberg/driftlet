@@ -187,40 +187,34 @@ test('demos/membrane.html: the cell against Teorell–Meyer–Sievers at the sli
   }
 });
 
-test('demos/double-layer.html: both layers against Gouy–Chapman and Kilic–Bazant–Ajdari, as the page says', async () => {
-  const { layers, at, sites, gouyChapman, kba } = await pageTheory(text('double-layer.html'), ['layers', 'at', 'sites', 'gouyChapman', 'kba']);
-  // the slider's corners (salt 1 mM to 0.32 M, ions 0.2 to 1.2 nm) and its start
-  for (const [c, a] of [[100, 0.7], [1, 0.2], [1, 1.2], [10 ** 2.5, 0.2], [10 ** 2.5, 1.2]]) {
-    const cMax = sites(a * 1e-9), { ideal, crowded } = await layers(c, cMax);
-    // "Both simulations (points) are drawn against their closed-form theory (lines)": each point to 0.1%
-    const worst = (layer, th) => Math.max(...layer.curve.x.map((v, k) => Math.abs(layer.curve.y[k] - th(v)) / Math.max(Math.abs(th(v)), 1e-3 * Math.abs(th(0.5)))));
-    assert.ok(worst(ideal, (v) => gouyChapman(v, c)) < 1e-3, `${c} mM, ${a} nm: Gouy–Chapman to ${worst(ideal, (v) => gouyChapman(v, c))}`);
-    assert.ok(worst(crowded, (v) => kba(v, c, cMax)) < 1e-3, `${c} mM, ${a} nm: Kilic–Bazant–Ajdari to ${worst(crowded, (v) => kba(v, c, cMax))}`);
-    // (the port's own statement: each bulk holds its ions at their levels with φ = 0, so the electrode's V
-    // is ψ with no probe solve, the crowded bulk's activity in its offsets: φ at the far end is 0)
-    for (const layer of [ideal, crowded]) assert.ok(Math.abs((await at(layer, 0)).phi.at(-1)) < 1e-12, `${c} mM, ${a} nm: the bulk's φ ${(await at(layer, 0)).phi.at(-1)} V`);
-    // "by half a volt the counter-ions at the wall would be packed 10⁸ times denser than in the bulk";
-    // "on a lattice ... the counter-ions saturate at one per a³ instead"
-    const wall = (await at(ideal, 0.5)).c['Cl-'][0] / c;
-    assert.ok(wall > 1e8 && wall < 1e9, `${c} mM: ${wall} times the bulk at the wall`);
-    for (const [v, ion] of [[0.5, 'Cl-'], [-0.5, 'Na+']]) {
-      const full = (await at(crowded, v)).c[ion][0] / cMax;
-      assert.ok(full > 0.99 && full < 1, `${c} mM, ${a} nm, ψ ${v}: ${ion} at ${full} of the lattice at the wall`);
+test('demos/double-layer.html: both layers behind the compact one against Gouy–Chapman and Kilic–Bazant–Ajdari, as the page says', async () => {
+  const { layers, at, sites, behind, gouyChapman, kba } = await pageTheory(text('double-layer.html'), ['layers', 'at', 'sites', 'behind', 'gouyChapman', 'kba']);
+  // the sliders' corners (salt 1 mM to 0.32 M, ions 0.2 to 1.2 nm, C 5 to 1000 µF/cm²) and the start: the electrode's
+  // charge to 0.1%, and ψ to 0.1 mV, of each theory in series with C
+  const q0 = { crowded: (c, cMax) => (v) => kba(v, c, cMax), ideal: (c) => (v) => gouyChapman(v, c) };
+  for (const [c, a, C] of [[100, 0.7, 0.2], [1, 0.2, 10], [1, 1.2, 0.05], [10 ** 2.5, 0.2, 0.05], [10 ** 2.5, 1.2, 10]]) {
+    const cMax = sites(a * 1e-9), pair = await layers(c, cMax, C), where = `${c} mM, ${a} nm, ${100 * C} µF/cm²`;
+    for (const kind of ['ideal', 'crowded']) {
+      const { curve, psi } = pair[kind], q = q0[kind](c, cMax), top = Math.max(...curve.y);
+      curve.x.forEach((E, k) => {
+        const p = behind(E, C, q);
+        assert.ok(Math.abs(psi[k] - p) < 1e-4, `${where}, ${kind} at ${E} V: ψ ${psi[k]}, the theory's ${p}`);
+        assert.ok(Math.abs(curve.y[k] - Math.sign(E) * q(Math.abs(p))) < 1e-3 * top, `${where}, ${kind} at ${E} V: ${curve.y[k]} C/m²`);
+        // (and by the definition of the compact layer: its charge is C times its own drop)
+        assert.ok(Math.abs(curve.y[k] - C * (E - psi[k])) < 1e-6 * top, `${where}, ${kind} at ${E} V: C(E − ψ) ${C * (E - psi[k])}`);
+      });
+      // (the bulk holds its ions at their levels with φ = 0, so the electrode's V is E)
+      assert.ok(Math.abs((await at(pair[kind], 0)).phi.at(-1)) < 1e-12, `${where}: the bulk's φ`);
     }
   }
-  // ψ isn't the electrode's potential: the page's own layer behind a compact one of 20 µF/cm², driven from
-  // its zero charge, against the two in series by hand, C(E − ψ) = q(ψ)
-  says(text('double-layer.html'), "A real electrode's compact (Stern) layer, some 20 µF/cm², is in series and takes most of what you apply: in 0.1 M salt, 0.1 V from the potential of zero charge leaves ψ near 20 mV, and ψ = 0.3 V takes about 2 V.");
-  const { def } = await pageTheory(text('double-layer.html'), ['def']), { compile } = await import('../src/index.js'), C = 0.2, cMax = sites(0.7e-9);
-  const series = (E, q) => { let [lo, hi] = [0, E]; for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; if (C * (E - m) > q(m)) lo = m; else hi = m; } return lo; };
-  for (const [E, m, want] of [[0.1, 0, 0.02], [0.1, cMax, 0.02], [0.3 + kba(0.3, 100, cMax) / C, cMax, 0.3]]) {
-    const d = def(100, m), dev = compile({ ...d, contacts: { ...d.contacts, left: { V: 0, capacitance: { C, zeroCharge: 0 } } } });
-    let s = dev.solve();
-    for (let k = 1; k <= 8; k++) s = dev.solve({ from: s, V: { left: (E * k) / 8 } });
-    const hand = series(E, (v) => (m ? kba(v, 100, m) : gouyChapman(v, 100)));
-    assert.ok(Math.abs(s.phi[0] - want) < 2e-3 && Math.abs(s.phi[0] - hand) < 2e-4, `${E} V behind 20 µF/cm²: ψ ${s.phi[0]}, by hand ${hand}`);
-  }
-  assert.equal(((0.3 + kba(0.3, 100, cMax) / C)).toFixed(0), '2');
+  says(text('double-layer.html'), "At a typical 20 µF/cm², in 0.1 M salt, ψ is about 20 mV of the first 0.1 V and 85 mV of 0.5 V, so crowding hardly shows in the charge: 3% at 1 V. Turn C up and the theories part: the ideal ions' charge runs away, while the crowded layer fills and takes nearly all of E.");
+  const cMax = sites(0.7e-9), start = await layers(100, cMax, 0.2), psi = async (l, E) => (await at(l, E)).phi[0], q = async (l, E) => (await at(l, E)).terminals.left.charge;
+  assert.equal((1000 * (await psi(start.crowded, 0.1))).toFixed(0), '21');
+  assert.equal((1000 * (await psi(start.crowded, 0.5))).toFixed(0), '85');
+  assert.equal((100 * (1 - (await q(start.crowded, 1)) / (await q(start.ideal, 1)))).toFixed(0), '3');
+  const open = await layers(100, cMax, 10);
+  assert.ok((await psi(open.crowded, 1)) > 0.9 && (await at(open.crowded, 1)).c['Cl-'][0] / cMax > 0.99, `at 1000 µF/cm²: ψ ${await psi(open.crowded, 1)} of 1 V`);
+  assert.ok((await q(open.ideal, 1)) > 8 * (await q(open.crowded, 1)), `${await q(open.ideal, 1)} against ${await q(open.crowded, 1)} C/m²`);
 });
 
 test('demos/double-layer-starter.html: its checks hold, as the page says', async () => {
@@ -296,61 +290,55 @@ test('demos/channel.html draws the channel a result is of, not the one the slide
   assert.ok(svgs.conc && svgs.rho, `drawn: ${Object.keys(svgs)}`);
 });
 
-test('demos/daniell.html: the bridged cell against the numbers the page gives', async () => {
-  const { compile, FARADAY } = await import('../src/index.js');
+test('demos/daniell.html: the cell holds its voltage until the copper runs out, the bridge leaking salt and the pot copper, as the page says', async () => {
+  const { compile, FARADAY, GAS_CONSTANT } = await import('../src/index.js');
   const { henderson, IONS } = await import('../src/kit.js');
-  const { cell, begin, discharge, copperLeft, capacity, emf0, zincV, anolyte, catholyte, bridge, arm, span } = await pageTheory(text('daniell.html'), ['cell', 'begin', 'discharge', 'copperLeft', 'capacity', 'emf0', 'zincV', 'anolyte', 'catholyte', 'bridge', 'arm', 'span']);
-  // "1.10 V apart"; "in this tube the bridge holds 15 times the salt of each solution"
-  assert.ok(Math.abs(emf0 - 1.10) < 0.005 && Math.abs((bridge['K+'] * span) / (anolyte['Zn2+'] * arm) - 15) < 1e-12, `${emf0}`);
-  const dev = compile(cell('bridge')), names = dev.definition.regions.map((r) => r.name);
+  const { cell, begin, discharge, copperLeft, capacity, volume, emf0, zincV, anolyte, catholyte, bridge, arm, span, sheet, bore } = await pageTheory(text('daniell.html'), ['cell', 'begin', 'discharge', 'copperLeft', 'capacity', 'volume', 'emf0', 'zincV', 'anolyte', 'catholyte', 'bridge', 'arm', 'span', 'sheet', 'bore']);
+  const page = text('daniell.html'), dev = compile(cell('bridge')), names = dev.definition.regions.map((r) => r.name);
   const node = (r, name, end) => (end === 'first' ? r.region.indexOf(names.indexOf(name)) : r.region.lastIndexOf(names.indexOf(name)));
-  const start = begin(dev);
-  // the start: the zinc held at its couple's level on the SHE scale, so the anolyte's φ starts near 0, not
-  // 0.79 V off (−84 mV after the first µs: the zinc's overpotential as it dissolves to plate the trace of Cu²⁺
-  // at once), the zinc's face holding no double layer
-  assert.ok(start.ok && start.terminals.left.V === zincV && Math.abs(start.phi[node(start, 'anolyte', 'last')]) < 0.1 && start.electrodes['Zn|anolyte'].charge === 0, `φ ${start.phi[node(start, 'anolyte', 'last')]} V`);
-  // "at open circuit, as the junctions form, φ steps by +1.05 mV at the zinc side's junction and −0.89 mV at
-  // the copper side's (Henderson's formula gives +0.98 and −1.00 mV for these solutions)" (1.x's, measured
-  // the same way: +1.052 and −0.888 mV)
-  const zincSide = start.phi[node(start, 'salt bridge', 'first')] - start.phi[node(start, 'anolyte', 'last')];
-  const copperSide = start.phi[node(start, 'catholyte', 'first')] - start.phi[node(start, 'salt bridge', 'last')];
-  assert.ok(Math.abs(zincSide - 1.05e-3) < 5e-6 && Math.abs(copperSide + 0.89e-3) < 5e-6, `${zincSide}, ${copperSide}`);
-  assert.deepEqual([henderson(anolyte, bridge, IONS), henderson(bridge, catholyte, IONS)].map((v) => (1e3 * v).toFixed(2)), ['0.98', '-1.00']); // (+0.9849: the page said 0.99 on 1.x)
-  // "within the hour it has flooded both with about 0.2 M KCl", at the page's load
-  const hour = discharge(dev, start, 3600, 10 ** -1.5), mid = (r, name) => r.c['K+'][(node(r, name, 'first') + node(r, name, 'last')) >> 1];
-  assert.ok([mid(hour, 'anolyte'), mid(hour, 'catholyte')].every((c) => c > 180 && c < 240), `${mid(hour, 'anolyte')}, ${mid(hour, 'catholyte')} mM`);
-  // at the page's load the bridged cell's voltage climbs for hours (0.59 V to 0.81 at 5 h, over by 10 h),
-  // and the pot's only falls
-  says(text('daniell.html'), "With the bridge the voltage climbs for hours before it falls: that's this narrow tube, not the chemistry, flooding with KCl and conducting better and better. With the porous pot it only falls.");
-  const volt = (r) => r.terminals.right.V - r.terminals.left.V, course = (d, from, hours) => { let r = from; return hours.map((h) => volt((r = discharge(d, r, h * 3600, 10 ** -1.5)))); };
-  const climb = course(dev, start, [0.1, 1, 3, 5, 10]), pot = compile(cell('pot')), fall = course(pot, begin(pot), [0.1, 1, 3, 5, 10, 14]);
-  assert.ok(climb.slice(1, 4).every((v, k) => v > climb[k] + 0.01) && climb[4] < climb[3] - 0.01, `the bridge's, at 0.1, 1, 3, 5, 10 h: ${climb} V`);
-  assert.ok(fall.slice(1).every((v, k) => v < fall[k] + 1e-4) && fall[5] < fall[0] - 0.03, `the pot's, to 14 h: ${fall} V`);
-  // the heavier the load, the more of the voltage the tube's resistance takes: at the slider's heaviest, 36 mV at 10 s, 67 mV at an hour
-  const heavy = discharge(dev, start, 3600, 1e-3), Vh = heavy.trace.terminals.right.V.map((V, k) => V - heavy.trace.terminals.left.V[k]);
-  const at10 = Vh[heavy.trace.t.findIndex((t) => t >= 10 - 1e-9)];
-  assert.ok(Math.abs(at10 - 0.036) < 0.002 && Math.abs(Vh.at(-1) - 0.067) < 0.002, `${at10} V at 10 s, ${Vh.at(-1)} V at an hour`);
-  // (the stirred solutions on cells of 2 mm, the current's field drifting their trace of Cu²⁺ 1.7 kT a cell:
-  // the eddy mixing beside it, D_mix 1e-4 m²/s, restores its profile within seconds, so no grid.drift; here,
-  // and each day of the ten below)
-  for (const r of [hour, heavy]) assert.deepEqual(r.warnings.filter((w) => w.code === 'grid.drift').map((w) => w.message), []);
-  // "at the lightest load here, over ten days, the bridged cell loses about a fifth of its charge this way"
-  // (to Cu²⁺ plating onto the zinc): 0.185 of the capacity, flat by day 7 (1.x's 0.1848)
-  const cu0 = copperLeft(start);
-  let s = start, q = 0;
-  for (let d = 1; d <= 10; d++) {
-    s = discharge(dev, s, d * 86400, 1);
-    assert.deepEqual(s.warnings.filter((w) => w.code === 'grid.drift').map((w) => w.message), [], `day ${d}`);
-    q -= s.trace.total.right;
+  const mid = (r, name, sp) => r.c[sp][(node(r, name, 'first') + node(r, name, 'last')) >> 1], volt = (r) => r.terminals.right.V - r.terminals.left.V;
+  says(page, 'Each beaker holds 52 mL of 0.1 M ZnSO₄ or CuSO₄, stirred, its sheet of metal (25 cm²) 4 cm from the separator. The bridge is 10 cm of unstirred 3 M KCl in a tube of 1 cm² bore.');
+  assert.ok(Math.abs(emf0 - 1.10) < 0.005 && Math.abs(volume * 1e6 - 52) < 0.01 && sheet === 25e-4 && bore === 1e-4 && arm === 0.04 && span === 0.1, `${emf0} V, ${volume} m³`);
+  const start = begin(dev), cu0 = copperLeft(start, 'bridge');
+  // (the zinc held at its couple's level on the SHE scale, its face without a double layer; the copper counted, the charge it's worth)
+  assert.ok(start.ok && start.terminals.left.V === zincV && start.electrodes['Zn|anolyte'].charge === 0 && Math.abs((2 * FARADAY * cu0) / capacity - 1) < 2e-3, `${2 * FARADAY * cu0} C of ${capacity}`);
+  // at open circuit, a second in, the two junctions (from each solution's bulk to the bridge's middle) against Henderson
+  says(page, "at open circuit φ steps up by about 1 mV at the zinc side's junction and down by as much at the copper side's, as Henderson's formula has it (+0.98 and −1.00 mV)");
+  {
+    const r = dev.advance({ from: start, to: 1, I: { right: 0 }, promise: false }), at = (name) => r.phi[(node(r, name, 'first') + node(r, name, 'last')) >> 1];
+    const H = [henderson(anolyte, bridge, IONS), henderson(bridge, catholyte, IONS)], got = [at('salt bridge') - at('anolyte'), at('catholyte') - at('salt bridge')];
+    assert.deepEqual(H.map((v) => (1e3 * v).toFixed(2)), ['0.98', '-1.00']);
+    got.forEach((v, k) => assert.ok(Math.abs(v - H[k]) < 1e-4, `${1e3 * v} mV, Henderson ${1e3 * H[k]}`));
   }
-  const plated = 2 * FARADAY * (cu0 - copperLeft(s)) - q;
-  assert.ok(Math.abs(plated / capacity - 0.185) < 0.003 && s.terminals.right.V - s.terminals.left.V < 1e-3, `${plated / capacity} of the capacity plated, ${q / capacity} delivered`);
-  // "... and the potted one about a twentieth": 0.046
-  let p = begin(pot), qp = 0;
-  const cup = copperLeft(p);
-  for (let d = 1; d <= 10; d++) qp -= (p = discharge(pot, p, d * 86400, 1)).trace.total.right;
-  const lost = (2 * FARADAY * (cup - copperLeft(p)) - qp) / capacity;
-  assert.ok(Math.abs(lost - 0.046) < 0.004, `the pot: ${lost} of the capacity plated`);
+  // the voltage at the starting load: the couples' 1.10 V less the drop through the ions' own resistance, by hand
+  // (each solution narrowing evenly from the sheet to the bore, and the bridge), within 10 mV; then "easing down a little,
+  // until the copper runs out": 0.67 V to 0.62 at 36 h, gone by 48 with all the charge delivered
+  says(page, 'The voltage holds, easing down a little, until the copper runs out.', 'it conducts better than the bridge, but lets copper through');
+  const course = (d, from, R, hours) => { let r = from, q = 0; const V = [], rs = []; for (const h of hours) { r = discharge(d, r, h * 3600, R); assert.ok(r.ok, r.reason); assert.deepEqual(r.warnings.filter((w) => !w.note).map((w) => w.message), [], `${h} h`); q -= r.trace.total.right; V.push(volt(r)); rs.push(r); } return { V, q, rs, end: r }; };
+  const b = course(dev, start, 100, [0.1, 1, 10, 24, 36, 48]);
+  const kappa = (c) => (FARADAY * FARADAY / (GAS_CONSTANT * 298.15)) * Object.keys(c).reduce((t, n) => t + IONS[n].z ** 2 * IONS[n].D * c[n], 0), cone = (c) => (arm * Math.log(sheet / bore)) / ((sheet - bore) * kappa(c));
+  const inside = cone(anolyte) + cone(catholyte) + span / (bore * kappa(bridge)), byHand = (emf0 * 100) / (100 + inside);
+  assert.ok(Math.abs(b.V[0] - byHand) < 0.015, `${b.V[0]} V at 0.1 h, by hand ${byHand} (${inside} Ω inside)`);
+  assert.ok(b.V.slice(1, 5).every((v, k) => v < b.V[k]) && b.V[0] - b.V[4] < 0.06 && b.V[5] < 1e-3 && Math.abs(b.q / capacity - 1) < 3e-3, `the bridge's: ${b.V} V, ${b.q / capacity} delivered`);
+  const pot = compile(cell('pot')), p0 = begin(pot), p = course(pot, p0, 100, [0.1, 1, 10, 24, 36, 48]);
+  assert.ok(p.V.slice(1, 5).every((v, k) => v < p.V[k]) && p.V[3] > 0.74 && p.V[5] < 1e-3 && p.V.slice(0, 5).every((v, k) => v > b.V[k] + 0.05), `the pot's: ${p.V} V`);
+  // the bridge's leak: K⁺ in the zinc's solution; and over both, the salt a bridge 3 M strong gives two well-stirred
+  // baths by diffusion alone, 2c√(Dt/π) from each end (a day, at the lightest load, less what its frits hold back)
+  says(page, "the zinc's holds 13 mM of K⁺ after an hour and 41 after a day, at the starting load", 'The metal ions have 10 cm to go, so the copper is used up long before any of it reaches the zinc.');
+  assert.deepEqual([b.rs[1], b.rs[3]].map((r) => mid(r, 'anolyte', 'K+').toFixed(0)), ['13', '41']);
+  const light = course(dev, start, 1000, [24, 120, 240, 300]), day = light.rs[0], D = (2 * IONS['K+'].D * IONS['Cl-'].D) / (IONS['K+'].D + IONS['Cl-'].D);
+  const given = (mid(day, 'anolyte', 'K+') + mid(day, 'catholyte', 'K+')) / 2, free = (2 * 3000 * Math.sqrt((D * 86400) / Math.PI) * bore) / volume;
+  assert.ok(given / free > 0.85 && given / free < 1, `${given} mM of K⁺ a beaker in a day, ${free} by diffusion alone`);
+  // the copper that plates straight onto the zinc, of all there is: none through the bridge, even over ten days; through
+  // the pot "none at 100 Ω, 7% at 1 kΩ, over ten days"
+  says(page, 'the slower the discharge, the bigger its share: none at 100 Ω, 7% at 1 kΩ, over ten days.');
+  const lost = (run, from, kind) => (2 * FARADAY * (copperLeft(from, kind) - copperLeft(run.end, kind)) - run.q) / capacity;
+  const slow = course(pot, p0, 1000, [24, 120, 240, 300]);
+  assert.ok(Math.abs(lost(b, start, 'bridge')) < 1e-3 && Math.abs(lost(light, start, 'bridge')) < 1e-3 && Math.abs(lost(p, p0, 'pot')) < 1e-3, `lost: ${[lost(b, start, 'bridge'), lost(light, start, 'bridge'), lost(p, p0, 'pot')]}`);
+  assert.ok(Math.abs(lost(slow, p0, 'pot') - 0.07) < 0.005 && light.V[2] > 0.9 && slow.V[2] > 0.9 && slow.V[3] < 0.01, `the pot at 1 kΩ: ${lost(slow, p0, 'pot')}; ${light.V}; ${slow.V}`);
+  // at the heaviest load both still hold, and no cell is too long for what moves through it (asserted in course())
+  const heavy = course(dev, start, 10, [0.1, 5, 14]);
+  assert.ok(heavy.V[0] < 0.16 && heavy.V[2] > 0.13, `${heavy.V}`);
 });
 
 test('demos/charging-starter.html: every offered step stays below the ideal-solution caution and passes the charging checks', async () => {
@@ -418,8 +406,7 @@ test('demos/charging-starter.html: every offered step stays below the ideal-solu
 
 test('demos/insertion.html: the cycle against the regular solution, its diffusivity and the lithium counted, as the page says', async () => {
   const { compile, FARADAY } = await import('../src/index.js');
-  const { polarization } = await import('../src/kit.js');
-  const { cycler, host, E, volts, liLevel, Q, cMax, RT, L } = await pageTheory(text('insertion.html'), ['cycler', 'host', 'E', 'volts', 'liLevel', 'Q', 'cMax', 'RT', 'L']);
+  const { cycler, host, E, volts, liLevel, Q, cMax, RT, L, k0 } = await pageTheory(text('insertion.html'), ['cycler', 'host', 'E', 'volts', 'liLevel', 'Q', 'cMax', 'RT', 'L', 'k0']);
   const turns = (C, OmRT, n) => {
     const run = cycler(OmRT * RT, C), at = [];
     while (run.halves < n) {
@@ -449,18 +436,27 @@ test('demos/insertion.html: the cycle against the regular solution, its diffusiv
   // "Slowly, ... the host fills and empties almost completely": at 0.1 C, past 94% and back below 6%
   const slow = turns(0.1, 1.2, 2).at;
   assert.ok(slow[0] > 0.94 && slow[1] < 0.06, `${slow}`);
-  // "Faster, ... a cutoff arrives early": at 10 C the first fill turns below 10%
-  const fast = turns(10, 1.2, 1).at;
-  assert.ok(fast[0] < 0.1, `${fast}`);
+  // "Faster, ... a cutoff arrives early": at 3.2 C, the slider's top, the first fill turns near 10%, and every Ω still cycles
+  const fast = turns(10 ** 0.5, 1.2, 1).at;
+  assert.ok(fast[0] < 0.12, `${fast}`);
+  for (const OmRT of [0, 1.9]) { const w = turns(10 ** 0.5, OmRT, 2).at; assert.ok(w[0] - w[1] > 0.004, `Ω/RT ${OmRT}: ${w}`); }
+  // what the reaction costs: the surface's own OCV less the voltage while it fills, 2V_T·asinh(i/2i₀), i₀ = F·k0·√(x(1 − x))
+  says(text('insertion.html'), 'at the rate measured for NMC811 (Chen et al., J. Electrochem. Soc. 167, 080534, 2020), which costs a few mV at the start and some 25 at the top rate.');
+  for (const [C, lo, hi] of [[0.5, 3, 8], [10 ** 0.5, 22, 45]]) {
+    const run = cycler(0, C);
+    while (run.q < 0.15 * Q) run.slice(Infinity, Infinity);
+    const s = run.state, x = s.c.Li[0] / cMax, cost = E(x, 0) - volts(s), i = (C * Q) / 3600, i0 = FARADAY * k0 * Math.sqrt(x * (1 - x)), want = ((2 * RT) / FARADAY) * Math.asinh(i / (2 * i0));
+    assert.ok(Math.abs(cost / want - 1) < 0.05 && 1000 * cost > lo && 1000 * cost < hi, `${C} C: ${1000 * cost} mV at the surface (${x} full), by hand ${1000 * want}`);
+  }
   // "from empty, at high rates, each cycle stores a little more than it gives back, and the mean filling
-  // ratchets up over many cycles toward half full, where the loop settles": at 2 C each turn above the
+  // ratchets up over many cycles toward half full, near where the loop settles": at 2 C each turn above the
   // last of its kind; at 0.5 C, the page's default (diffusion's time L²/D is 1.1 hours), settled about 0.5 by
   // the third cycle
   const up = turns(2, 1.2, 8).at;
   for (let k = 2; k < up.length; k++) assert.ok(up[k] > up[k - 2] && up[k] < 0.5, `${up}`);
   assert.equal(text('insertion.html').match(/id="rate"[^>]*value="([^"]*)"/)[1], String(Math.log10(0.5).toFixed(1)), 'the default rate is 0.5 C');
   const half = turns(0.5, 1.2, 8).at;
-  assert.ok(Math.abs((half[6] + half[7]) / 2 - 0.5) < 0.005 && Math.abs(half[7] - half[5]) < 0.005, `${half}`);
+  assert.ok(Math.abs((half[6] + half[7]) / 2 - 0.5) < 0.02 && Math.abs(half[7] - half[5]) < 0.005, `${half}`);
   // "its chemical diffusivity is D(1 − 2x(1 − x)Ω/RT) ... the same filling as emptying": the host's
   // impedance at rest at x, at 0.01 Hz × D_chem/D (a diffusion length √(D_chem/ω) of L/16), against the finite-length
   // Warburg of that diffusivity, Z_W = (−dE/dx)/(F c_max √(iω D_chem))·coth(ℓ√(iω/D_chem)), blocked at the
@@ -477,6 +473,7 @@ test('demos/insertion.html: the cycle against the regular solution, its diffusiv
     for (const x of [0.2, 0.5, 0.8]) {
       const def = host(OmRT * RT);
       def.regions[0].c0 = { Li: x * cMax };
+      def.ports.electrolyte.reactions = [{ ...def.ports.electrolyte.reactions[0], k0: 1 }]; // (the diffusion alone: a reaction too fast to count)
       def.contacts.right.V = E(x, OmRT * RT);
       const g = -2 * OmRT, Dchem = D * (1 + g * x * (1 - x)), w = 2 * Math.PI * 0.01 * (Dchem / D);
       const dev = compile(def), r = dev.solve(), z = dev.impedance({ from: r, terminal: 'right', omega: [w] });
@@ -489,15 +486,6 @@ test('demos/insertion.html: the cycle against the regular solution, its diffusiv
       const [re, im] = [z.Z.re[0], z.Z.im[0]];
       assert.ok(Math.abs(re / (yr / n) - 1) < 5e-3 && Math.abs(im / (-yi / n) - 1) < 5e-3, `Ω/RT ${OmRT}, x ${x}: Z ${re} ${im}i against ${yr / n} ${-yi / n}i`);
     }
-  }
-  // "through a reaction at the surface fast enough not to matter here": at the cutoffs' 1% and 99% and
-  // the strongest Ω, 10 C (10.7 A/m²) moves the port's level by less than 0.2 mV
-  for (const x of [0.01, 0.99]) {
-    const def = host(1.9 * RT);
-    def.regions[0].c0 = { Li: x * cMax };
-    def.contacts.right.V = E(x, 1.9 * RT);
-    const r = compile(def).solve(), p = polarization(r, { port: 'electrolyte', x: 0 }, [-2e-4, 2e-4]);
-    assert.ok(Math.min(...p.current.map(Math.abs)) > (10 * Q) / 3600, `x ${x}: ${p.current} A/m² at ±0.2 mV`);
   }
 });
 

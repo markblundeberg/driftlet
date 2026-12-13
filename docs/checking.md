@@ -14,7 +14,7 @@ a reference ion says where its SHE level sits against the terminal voltage: 1.37
 (dielectric relaxation, diffusion across each region). It ends with warnings:
 
 - numbers that look like unit slips. `unitWarnings(def)` gives these alone, as
-  `[{ code, message, where }]`, `where` the number's path in the definition as written: a D beyond
+  `[{ code, message, fix, where }]`, `where` the number's path in the definition as written, `fix` what to write there: a D beyond
   1 m²/s (cm²/s?), a nonzero $`\mu^\circ`$ under 2000 J/mol (eV or kJ/mol?), a capacitance over
   10 F/m² (µF/cm²?), a concentration over 1000 M, lengths over a metre or under an atom, a T
   under 60 K (°C?), a light's flux over 10 mol/(m²·s), and so on. A diffusivity above 1 m²/s
@@ -47,7 +47,7 @@ const def = {
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
   grid: { hmin: 1e-9, hmax: 20e-9 },
 };
-console.log(describe(def)); // => 2 regions, donor-like 1.00e+17 cm⁻³, Debye length 13 nm, 36 m²/s is faster than any real material's
+console.log(describe(def)); // => 2 regions, donor-like 1.00e+17 cm⁻³, Debye length 13 nm, something here spreads at 36 m²/s, faster than in any real material
 console.log(unitWarnings(def)[0].code); // => units.D
 ```
 
@@ -149,9 +149,9 @@ const report = check(dev.solve());
 console.log(report.ok); // => false
 console.log(report.text); // => ok   result, ok   balance, ok   power, ok   stability, FAIL grid, ok   order
 // ok   result: a steady state, the solve's
-// ?    warnings: 1: e- at x = 292.4 nm in region 'emitter' is too dense for Boltzmann statistics, which count
-//      1.1 times too many there: a voltage can be off by 3.2 mV. Give Si statistics: [{ type: 'fermi-dirac',
-//      species: ['e-'] }], or a lower doping or drive.
+// ok   warnings: none (and to note: Voltages can be off by 3.2 mV: e- at x = 292.4 nm in region 'emitter' is too
+//      dense for the Boltzmann statistics used there, which count 1.1 times too many. (statistics.degenerate) Give
+//      Si statistics: [{ type: 'fermi-dirac', species: ['e-'] }] (beside any it has), or a lower doping or drive.)
 // ok   balance: 2 ledgers sum to zero (to 1e-16): each species' sources and sinks, mol/(m²·s), + in or made
 //        e-: light 'sun': +2.99e-3 (289 A/m²); left contact: -1.94e-3 (-188 A/m²); right contact: -6.18e-4 (-59.7 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²)
 //        h+: light 'sun': +2.99e-3 (289 A/m²); right contact: -2.48e-3 (-239 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²); left contact: -8.23e-5 (-7.94 A/m²)
@@ -217,7 +217,8 @@ leaves 0.1%) and keep the subtraction as the check on it.
 ## Where the power goes
 
 `dissipation(r)` splits the book that `check()`'s power item keeps: in a steady state, what the
-terminals and any light bring in is what the channels dissipate. Each channel's share is its flux
+terminals and any light bring in is what the channels dissipate. (While a state moves, its stores
+take some up or give some back: [below](#while-it-moves).) Each channel's share is its flux
 times the drop in electrochemical potential it runs down, $`r\,A`$, never negative. A learner can
 ask where a solar cell's light goes (recombination in the bulk, at a contact, carriers running
 down their quasi-Fermi levels, the power delivered), or why a battery heats (the electrolyte's
@@ -324,7 +325,61 @@ What the book counts:
   surface velocity is a `transfer` part, a sheet at the contact.
 - **The device's edge.** What leaves at a terminal is counted at the device's edge, inside a
   drive's series resistance `R`, whose I²R is outside the book.
-- **Steady states only.** A transient's book also needs the free energy each store is taking up
-  (Σ μ̄·dn/dt) and, for a stepped state, the time scheme's own remainder, which a state doesn't
-  carry, so a transient is refused, saying so; `dev.solve({ from: r })` finds a steady state at the
-  same drive. The result must be the one the call returned: a copy no longer knows its device.
+- **The result itself.** It must be the one the call returned: a copy no longer knows its device.
+
+### While it moves
+
+Of an `advance()`'s result, the same call answers for a battery charging, a capacitor discharging or a
+nerve firing. Two fields carry what a steady state doesn't have:
+
+- `stored`, `{ total, parts }`: the power each store of free energy is taking up at that instant
+  (negative: giving back). A part is `{ label, store, power, … }`: `'chemical'` is a species in a region
+  or on a surface (`species`, `region`, …), `'field'` the electric field in a region, `'capacitor'` a
+  membrane's, a plate's or an electrode's charge, or a double layer. Now `input = total + Σ out +
+  stored.total` (with `ties` and `residual`, round-off and the solver's own tolerance), so a bar chart of what is burnt, stored and
+  delivered adds up on every frame. A steady state's `stored.total` is 0.
+- `run`: the same book in joules (J/m²), summed over every step since the run began, at `run.from` on
+  the state's clock. Each entry has an `energy` in place of a `power`, and `run.stored` is the free energy
+  gained since the start: what is left in the device. The run goes on through a chain of `advance()`
+  calls, a switch from `V` to `I` included, so a frame loop reads it without adding anything up; a
+  `solve()`, an `edit()` or a `regrid()` begins a new one.
+
+A run has two entries of its own:
+
+- **A jump** (`mechanism: 'jump'`, its place `'the circuit'`) is what was lost at the instant the drive
+  stepped. A source that charges a capacitor at once does twice the work the capacitor keeps. The other
+  half goes in whatever the charge crossed, however small its resistance.
+- **`stepError`** is what the time steps leave between the joules they passed and the change in what is
+  stored, of either sign: the run's honest error bar. At the default `rtol` it's mostly about a thousandth
+  of what is lost. Where little is lost beside what moves (a battery charged gently), or the steps
+  are loose, it can be a tenth of it or more: draw it beside the rest, and tighten `rtol` to shrink it.
+
+```js
+import { compile, units } from 'driftlet';
+import { aqueous, dissipation } from 'driftlet/kit';
+
+// Salt water between two blocking plates: charge them at once, or slowly, and see what it costs.
+const salt = { 'Na+': 100, 'Cl-': 100 }, plate = { V: 0, capacitance: { C: 0.2, zeroCharge: 0 }, species: { 'Na+': 'blocked', 'Cl-': 'blocked' } };
+const dev = compile({
+  T: 298.15,
+  library: [aqueous(['Na+', 'Cl-'])],
+  regions: [{ name: 'water', material: 'water', length: units.um(1), c0: salt }],
+  contacts: { left: plate, right: plate },
+  grid: { hmin: units.nm(0.3), hmax: units.nm(50) },
+});
+const rest = dev.solve(), uJ = (x) => (1e6 * x).toFixed(1);
+const atOnce = dev.advance({ from: rest, by: 2e-4, V: { right: 0.1 } });
+const slowly = dev.advance({ from: rest, by: 2e-4, V: { right: { t: [0, 1e-4], values: [0, 0.1] } } });
+for (const r of [atOnce, slowly]) {
+  const { run } = dissipation(r), work = -run.out.reduce((a, t) => a + t.electrical, 0);
+  console.log(`${uJ(work)} µJ/m² put in, ${uJ(run.stored.total)} stored, ${uJ(run.total)} lost, ${uJ(run.stepError)} the steps' error`); // => 787.3, 394.0 stored, 393.7 lost, 394.5, 394.0 stored, 0.5 lost
+}
+```
+
+Charged at once, half the work is lost; over 100 µs, long beside the cell's charging time, almost none is.
+
+Beside a bath, `stored.total` alone isn't a physical number. A species' part counts its μ° with its
+amount, so an ion that comes in from a bath carries its μ° from the terminal's `chemical` into `stored`.
+Only their sum is free of the μ° table: read `stored.total + Σ chemical` there (a membrane discharging
+between two baths gives up exactly what it burns). In a sealed device, a capacitor or a whole battery,
+`stored.total` is what it holds.

@@ -19,11 +19,12 @@ const next = fine.solve({ from: fine.carry(on) });          // a state moves to 
 ```
 
 Every verb takes one options object and returns one **result**:
-`{ kind, ok, reason?, code?, detail?, warnings, diagnostics, state?, …readouts }`.
+`{ kind, ok, reason?, code?, fix?, detail?, warnings, diagnostics, state?, …readouts }`.
 
 - **`ok`** is the test. Where it is false, `reason` says why in a sentence or two for the page's
-  reader: what the device can't do, or what driftlet couldn't find, and what to change. `code` is its kind
-  (`'limit.depleted'`, `'solve.not-found'`, `'grid.layer'`, …: [internals](internals.md#names-warnings-and-readouts)
+  reader: what the device can't do, or what driftlet couldn't find. `fix` is what its author can change, in
+  driftlet's own spelling. `code`, which ends the reason too, is its kind
+  (`'limit.depleted'`, `'solve.not-found'`, `'grid.layer'`, …: [codes](codes.md)
   lists them), for a page to act on, and `detail` the solver's own account, whole. A cause is named only
   where the state shows it: `solve.not-found` says an answer wasn't found, not that there is none.
   Reading the result's `state` or a readout throws a `ResultError` with the reason.
@@ -35,13 +36,12 @@ Every verb takes one options object and returns one **result**:
   `'steady'` (a solve's, a branch's point), `'stepped'` (an advance's) or `'carried'`;
   `state.time` is its clock and `state.controls` the drive it holds. `impedance`, `stability` and
   `branch` need a steady state, and never solve one for you.
-- **`warnings`** is an array of `{ code, message, detail, where?, note? }`, `[]` where nothing is past its
+- **`warnings`** is an array of `{ code, message, fix?, detail, where?, note? }`, `[]` where nothing is past its
   threshold: something likely not what was meant, or a caveat on the answer. `message` is for a page to
-  show: what on it may be wrong, with a size and a unit, and what its author can change. `detail` is the
-  measure behind it. `note: true` marks one with nothing in it for a reader (a budget's clean stop, a
+  show: what on it can't be trusted, and by how much, in no code but its own at the end, `(grid.error)`. `fix`
+  is for its author: what to write to change that. `detail` is the measure behind it. `note: true` marks one with nothing in it for a reader (a budget's clean stop, a
   carry's fresh start, an error smaller than a plot shows), which a page leaves out. Filter on `code`
-  (`'grid.debye'`, `'cold.sealed'`, `'advance.budget'`, …:
-  [internals](internals.md#names-warnings-and-readouts) lists them).
+  (`'grid.debye'`, `'cold.sealed'`, `'advance.budget'`, …: [codes](codes.md) lists them).
 - **`numerics`** holds each verb's solver internals by name; an unknown one is refused with the
   list. The knobs that are the call's own (`rtol`, `maxStep`, `budgetMs`) are at the top level.
 
@@ -353,13 +353,13 @@ A solve's, an advance's and a carry's result read the state they hold. Each read
 first read, as plain arrays and objects. Per node: indexed as `dev.x`; a face's two sides are two
 nodes at one x.
 
-Show `r.warnings.filter(w => !w.note).map(w => w.message)` alongside a successful result. A warning can describe a
+Show the kit's [`statusLine(r)`](pages.md#the-status-line) beside every result. A warning can describe a
 limit of the model at that state or a likely input slip, such as a diffusivity over 1 m²/s
 (`units.D`, with its path in the merged definition).
 
 | Field | Contents |
 |---|---|
-| `kind`, `ok`, `reason`, `code`, `detail`, `warnings`, `diagnostics` | the verb, the test, why not (for the page, its kind, and the solver's own account), the caveats, the solver's own numbers (`diagnostics.iterations`; `.accepted`, `.rejected`) |
+| `kind`, `ok`, `reason`, `code`, `fix`, `detail`, `warnings`, `diagnostics` | the verb, the test, why not (for the page, its kind, what its author can change, and the solver's own account), the caveats, the solver's own numbers (`diagnostics.iterations`; `.accepted`, `.rejected`) |
 | `species` | the device's species, `[{ name, z }]` in the definition's order (every result, plain data: a page typesets a name and reads its charge from it) |
 | `state`, `start`, `done`, `time` | the state (`status`, `time`, `controls`), `'cold'` or `'from'`, whether a budget stopped it, the state's clock (s) |
 | `x`, `region` | node positions (m) and each node's region index |

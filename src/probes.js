@@ -141,7 +141,8 @@ export function probeReader(model, probes, fail) {
   read.sides = () => [...apart].map(([k, { x, quantity, species: name, here, there, regions: [a, b] }]) => {
     const what = quantity === 'phi' ? 'φ' : quantity === 'c' ? name : quantity === 'V' ? `${name}'s voltage` : `${name}'s μ̄`, unit = quantity === 'c' ? 'mol/m³' : 'J/mol';
     const [here3, there3] = quantity === 'V' || quantity === 'phi' ? [figVolts(here), figVolts(there)] : [`${fig(here, 3)} ${unit}`, `${fig(there, 3)} ${unit}`];
-    return { code: 'record.face', where: `record.probes[${k}]`, probe: k, message: `${what} is read at ${figLength(x)}, right on the boundary of '${a}' and '${b}', where its two sides differ: ${here3} in '${a}', the side shown, and ${there3} in '${b}'. region: '${b}' in the probe shows the other.`,
+    return { code: 'record.face', where: `record.probes[${k}]`, probe: k, message: `${what} is read at ${figLength(x)}, right on the boundary of '${a}' and '${b}', where its two sides differ: ${here3} in '${a}', the side shown, and ${there3} in '${b}'.`,
+      fix: `Name the side in the probe: region: '${b}' reads the other one, region: '${a}' this one, and then nothing is said.`,
       detail: `record.probes[${k}] at x = ${x} m names no region, and both sides of the face have the quantity: the left one is read (${here} against ${there} where they first differed)` };
   });
   return read;

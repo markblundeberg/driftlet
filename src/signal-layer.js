@@ -129,12 +129,13 @@ export function signalWarning(model, layers, { each }, told, { what, reads: [und
   const most = quiet.reduce((m, l) => Math.max(m, l.share), 0), off = quiet.filter((l) => l.share > 0.1 * most).sort((a, b) => b.share - a.share), [worst] = off;
   const times = Math.hypot(1 + re, im), error = Math.hypot(re, im), place = (l) => spots(wording(spec).at(l.node));
   const by = times > 1.5 || times < 1 / 1.5 ? `${fig(Math.max(times, 1 / times))} times too ${times > 1 ? under : above}` : `about ${fig(100 * error)}% off`;
-  const { regions, words, short } = layeredGrid(definition, spec, off);
+  const { regions, words } = layeredGrid(definition, spec, off);
   const w = {
     code: 'grid.debye', signal: true, where: `the layer at ${wording(spec).at(worst.node)}`, kind: 'signal', node: worst.node, x: spec.grid.x[worst.node], cell: worst.cell, debye: worst.debye, resolution: worst.cell / worst.debye, error, severity: worst.cell / worst.debye, regrid: { regions },
-    message: `The ${figLength(worst.cell)} cells at ${place(worst)}${off.length > 1 ? ` and at ${place(off[1])}` : ''} are too long for the layer of charge a small signal drives there, about ${figLength(worst.debye)} thick: ${what} ${by}${at}${more}. Use dev.regrid(warning.regrid), or ${short}.`,
+    message: `${what} ${by}${at}${more}: the grid this was calculated on is too coarse for the layer of charge a small signal drives at ${place(worst)}${off.length > 1 ? ` and at ${place(off[1])}` : ''}, about ${figLength(worst.debye)} thick.`,
+    fix: `Use dev.regrid(warning.regrid), or ${words}.`,
     detail: `a layer the grid doesn't resolve, in the response: ${off.map((l) => `at ${wording(spec).at(l.node)} the cell, ${l.cell.toPrecision(3)} m, is ${(l.cell / l.debye).toPrecision(3)} times the local Debye length (${l.debye.toPrecision(3)} m), and the layer's capacitance on this grid is ${(l.exact / l.grid).toPrecision(3)} times a resolved one's`).join('; ')}. The state may hold no charge there, and solve well; what a small signal charges is off with it (here to first order in the layer's share of the response: docs/internals.md, "A layer only the signal charges"): ${words}`,
   };
-  w.message = named(spec, w.message); w.detail = named(spec, w.detail); w.where = named(spec, w.where);
+  w.message = named(spec, w.message); w.fix = named(spec, w.fix); w.detail = named(spec, w.detail); w.where = named(spec, w.where);
   return w;
 }

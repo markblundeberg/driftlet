@@ -74,8 +74,8 @@ const throws = (f, name, at) => {
 };
 
 // --- the plans: each type's keys, 1 required, 0 optional
-/** @type {KeyPlan<Pick<SolveResult, 'kind' | 'ok' | 'reason' | 'code' | 'detail' | 'warnings' | 'diagnostics' | 'species'>>} */
-const ENVELOPE = { kind: 1, ok: 1, reason: 0, code: 0, detail: 0, warnings: 1, diagnostics: 1, species: 1 };
+/** @type {KeyPlan<Pick<SolveResult, 'kind' | 'ok' | 'reason' | 'code' | 'fix' | 'detail' | 'warnings' | 'diagnostics' | 'species'>>} */
+const ENVELOPE = { kind: 1, ok: 1, reason: 0, code: 0, fix: 0, detail: 0, warnings: 1, diagnostics: 1, species: 1 };
 /** @type {KeyPlan<Readouts>} */
 const READOUTS = {
   x: 1, phi: 1, mu: 1, c: 1, V: 1, Vstd: 1, muStd: 1, flux: 1, region: 1, terminals: 1, interfaces: 1, ports: 1, bulkReactions: 1, light: 1, amounts: 1,
@@ -382,10 +382,10 @@ export function usage({ driftlet, kit, plot }) {
   const failed = diode.solve({ from: eq, V: { right: 3 }, newtonOnly: true, numerics: { maxIterations: 2 } });
   need(!failed.ok, 'a Newton run of 2 iterations to 3 V fails');
   keys(failed, { ...ENVELOPE, ...READOUTS, state: 1, start: 1, done: 0 }, 'failed solve');
-  need(failed.reason !== undefined && failed.code !== undefined && failed.detail !== undefined, 'a failed result says why');
+  need(failed.reason !== undefined && failed.code !== undefined && failed.fix !== undefined && failed.detail !== undefined, 'a failed result says why');
   str(failed.reason, 'failed.reason');
   str(failed.code, 'failed.code');
-  str(failed.detail, 'failed.detail');
+  str(failed.detail, 'failed.detail'); str(failed.fix, 'failed.fix'); str(kit.statusLine(failed, null), 'statusLine');
   throws(() => failed.state, 'ResultError', 'failed.state');
   throws(() => failed.terminals, 'ResultError', 'failed.terminals');
 
@@ -466,7 +466,7 @@ export function usage({ driftlet, kit, plot }) {
   }
   // where the power goes in that steady state: every part and sheet found by its plain fields
   const book = kit.dissipation(rest);
-  keys(book, { total: 1, unit: 1, input: 1, out: 1, ties: 1, residual: 1, scale: 1, parts: 1, byMechanism: 1, byPlace: 1, profile: 1 }, 'dissipation');
+  keys(book, { total: 1, unit: 1, input: 1, out: 1, stored: 1, run: 1, ties: 1, residual: 1, scale: 1, parts: 1, byMechanism: 1, byPlace: 1, profile: 1 }, 'dissipation');
   oneOf(book.unit, ['W/m²', 'W/m', 'W'], 'dissipation.unit');
   num(book.total, 'dissipation.total');
   for (const x of book.input) { keys(x, { work: 1, power: 1 }, 'dissipation.input[]'); num(x.power, 'dissipation.input[].power'); }
@@ -478,6 +478,18 @@ export function usage({ driftlet, kit, plot }) {
     arr(m.density, 'dissipation.byMechanism[].density');
   }
   for (const p of book.byPlace) { keys(p, { label: 1, at: 1, power: 1 }, 'dissipation.byPlace[]'); oneOf(p.at, ['region', 'interface', 'contact', 'port'], 'dissipation.byPlace[].at'); }
+  // while it moves: what the stores take up, and the run's joules
+  const moving = kit.dissipation(cv), joules = moving.run, storePlan = /** @type {const} */ ({ label: 1, store: 1, species: 0, region: 0, interface: 0, contact: 0, port: 0 });
+  keys(moving.stored, { total: 1, parts: 1 }, 'dissipation.stored');
+  for (const p of moving.stored.parts) { keys(p, { ...storePlan, power: 1 }, 'dissipation.stored.parts[]'); num(p.power, 'dissipation.stored.parts[].power'); oneOf(p.store, ['chemical', 'field', 'capacitor'], 'dissipation.stored.parts[].store'); }
+  keys(joules, { from: 1, to: 1, unit: 1, total: 1, input: 1, out: 1, stored: 1, stepError: 1, ties: 1, residual: 1, scale: 1, parts: 1, byMechanism: 1, byPlace: 1 }, 'dissipation.run');
+  oneOf(joules.unit, ['J/m²', 'J/m', 'J'], 'dissipation.run.unit');
+  for (const v of [joules.from, joules.to, joules.total, joules.stepError, joules.stored.total]) num(v, 'dissipation.run');
+  for (const x of joules.out) { keys(x, { terminal: 1, energy: 1, electrical: 1, chemical: 1 }, 'dissipation.run.out[]'); num(x.energy, 'dissipation.run.out[].energy'); }
+  for (const p of joules.stored.parts) { keys(p, { ...storePlan, energy: 1 }, 'dissipation.run.stored.parts[]'); num(p.energy, 'dissipation.run.stored.parts[].energy'); }
+  for (const p of joules.parts) { keys(p, { label: 1, mechanism: 1, energy: 1, species: 0, equation: 0, coupled: 0, members: 0, region: 0, interface: 0, contact: 0, port: 0, record: 0 }, 'dissipation.run.parts[]'); num(p.energy, 'dissipation.run.parts[].energy'); }
+  for (const m of joules.byMechanism) keys(m, { label: 1, mechanism: 1, species: 0, equation: 0, coupled: 0, at: 1, energy: 1 }, 'dissipation.run.byMechanism[]');
+  for (const p of joules.byPlace) keys(p, { label: 1, at: 1, energy: 1 }, 'dissipation.run.byPlace[]');
   // (a sheet's place is its byPlace entry's label, so the two are found by one string)
   for (const sh of book.profile.sheets) need(book.byPlace.some((p) => p.label === sh.place), `dissipation.profile.sheets[].place ${JSON.stringify(sh.place)} is a byPlace label`);
   keys(book.profile, { x: 1, volume: 1, density: 1, sheets: 1 }, 'dissipation.profile');
@@ -569,7 +581,7 @@ export function usage({ driftlet, kit, plot }) {
   keys(t, { library: 1, bulkReactions: 1, c0: 1, trap: 1 }, 'trap');
   keys(t.trap, { name: 1, material: 1, empty: 1, full: 1, density: 1, n1: 1, ni: 1 }, 'trap().trap');
   nums(kit.trapC0(t, { donors: units.perCm3(1e16) }), 'trapC0');
-  for (const w of kit.unitWarnings({ ...diodeDef, T: 3 })) keys(w, { code: 1, message: 1, where: 1 }, 'unitWarnings[]');
+  for (const w of kit.unitWarnings({ ...diodeDef, T: 3 })) keys(w, { code: 1, message: 1, fix: 1, where: 1 }, 'unitWarnings[]');
   str(kit.describe(diodeDef), 'describe');
   const report = kit.check(on);
   keys(report, { ok: 1, items: 1, text: 1, gridErrors: 1 }, 'check');

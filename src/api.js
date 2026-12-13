@@ -8,7 +8,7 @@
 //   dev.definition (a copy of the definition, its library merged), dev.terminals (names),
 //   dev.x (node positions, m), dev.gating ({ 'A|B': { k, inside, voltage } } per gated face).
 // Its verbs each take one options object and return one envelope (a result):
-//   { kind, ok, reason?, warnings: [{ code, message, detail, where?, note? }], diagnostics, state?, start?, …readouts }
+//   { kind, ok, reason?, warnings: [{ code, message, fix?, detail, where?, note? }], diagnostics, state?, start?, …readouts }
 //   solve({ from?, V?, I?, R?, light?, newtonOnly?, budgetMs?, numerics? })  state 'steady', done
 //   advance({ from?, by | to, until?, V?, I?, R?, light?, record?, rtol?, maxStep?, method?, step?, budgetMs?, promise?, numerics? })
 //                                                                  state 'stepped', done, trace with record, stopped with until
@@ -100,7 +100,7 @@
 // accepted, and the next trial is carried by the state. Resume with advance({ from: r, to, budgetMs }).
 // Steps below the absolute clock's resolution can refuse for underflow. solve's first Newton round
 // is whole, and a budget spent after it returns ok:
-// false, done: false, its reason "budget spent, not refused" and no state (a solve's work before it
+// false, done: false, its detail "budget spent, not refused" and no state (a solve's work before it
 // converges is no state). branch stops between steps, at a point a continuation can start from (its
 // stability mark decided, certified at fixed drive): ok: true, done: false, its points so far, the
 // warning 'branch.budget'; its last point's state carries the trace's own (tangent, step, the start's
@@ -137,7 +137,7 @@ import { compile as compile2 } from './compile.js';
 import { solve as solve2, newton as newton2, SOLVE_KEYS, ACCEPTED } from './steady.js';
 import { evaluateState, workspace } from './assemble.js';
 import { gridError } from './grid-error.js';
-import { gridWarning } from './grid-voice.js';
+import { gridVerdict, FLOW_ERROR } from './grid-voice.js';
 import { aside, crowded } from './conditions.js';
 import { advance as advance2, ADVANCE_KEYS, clockSpanProblem, clockResolution } from './advance.js';
 import { impedance as impedance2, IMPEDANCE_KEYS } from './impedance.js';
@@ -152,7 +152,7 @@ import { translate, respell, DefinitionError, isObj, isWave, editDefinition, reg
 import { extremeDiffusivityWarnings, siliconLightWarnings } from './unit-warnings.js';
 import { c0OffNeutral } from './definition.js';
 import { probeReader } from './probes.js';
-import { fig } from './plain-words.js';
+import { VISIBLE, fig, spots, coded } from './plain-words.js';
 import { plainly } from './refusals.js';
 
 /** @typedef {import('./types.js').Definition} Definition */
@@ -570,20 +570,23 @@ function currentsOf(raw, model) {
 function retiredReads(r) {
   for (const [k, msg] of Object.entries(RETIRED_READS)) if (!(k in r)) Object.defineProperty(r, k, { get() { throw new ResultError(msg); }, enumerable: false, configurable: true });
 }
-const respelled = (w, meta) => ({ ...w, message: respell(w.message, meta), ...(w.detail !== undefined && { detail: respell(w.detail, meta) }) });
-// why a call has no answer (or a stability() no verdict): reason for the page, code its kind, detail the solver's own
-// words whole (refusals.js)
+const respelled = (w, meta) => ({ ...w, message: respell(w.message, meta), ...(w.fix !== undefined && { fix: respell(w.fix, meta) }), ...(w.detail !== undefined && { detail: respell(w.detail, meta) }) });
+// (as a page gets it: its code after its message)
+const shown = (w) => ({ ...w, message: coded(w.message, w.code) });
+// why a call has no answer (or a stability() no verdict): reason for the page, code its kind, fix for its author, detail the
+// solver's own words whole (refusals.js)
 function because(kind, raw, meta, model) {
-  const { code, reason } = plainly(kind, raw, model, meta?.merged);
-  const r = { reason: respell(reason, meta), code, detail: respell(raw.reason, meta) };
-  observed({ kind: 'page', code, text: r.reason, detail: r.detail });
+  const { code, reason, fix } = plainly(kind, raw, model, meta?.merged);
+  const r = { reason: coded(respell(reason, meta), code), code, fix: respell(fix, meta), detail: respell(raw.reason, meta) };
+  observed({ kind: 'page', code, text: r.reason, fix: r.fix, detail: r.detail });
   return r;
 }
 function envelope(kind, raw, meta, model, extra = {}) {
   const r = { kind, ok: !!raw.ok };
   if (!raw.ok || raw.reason) Object.assign(r, because(kind, { ...raw, reason: raw.reason ?? `${kind}: refused` }, meta, model));
   // The definition's own cautions go on every result.
-  r.warnings = [...(meta?.warnings ?? []).map((w) => ({ ...w })), ...(raw.warnings ?? []).map((w) => respelled(w, meta))];
+  r.warnings = [...(meta?.warnings ?? []), ...(raw.warnings ?? []).map((w) => respelled(w, meta))].map(shown);
+  for (const { code, message, fix, note, detail } of r.warnings) observed({ kind: 'page', code, text: message, fix, note, detail });
   r.diagnostics = raw.diagnostics ?? {};
   Object.assign(r, extra);
   if (!raw.ok) Object.defineProperty(r, 'state', { get() { return failedRead(r, 'state'); }, enumerable: false });
@@ -753,6 +756,7 @@ export function retime(from, t) {
   }
   if (s.waves?.on) out.waves = { ...s.waves, on: s.waves.on.map((w) => ({ ...w, to: w.to === null ? null : by(w.to) })) };
   if (s.stepRetry?.open) out.stepRetry = { ...s.stepRetry, open: { ...s.stepRetry.open, from: t } };
+  if (Number.isFinite(s.energy?.from)) out.energy = { ...s.energy, from: by(s.energy.from) };
   if (Array.isArray(s.impulses)) out.impulses = s.impulses.map((p) => ({ ...p, time: p.time === was ? t : by(p.time) }));
   // (the same state on another clock: its device's, for carry)
   const owner = ownerOfState(s);
@@ -811,29 +815,43 @@ export const devicePrototype = new Proxy(Object.freeze({}), {
   },
 });
 
-// A cold solve's result with the grid's warning, where one is due: never beside grid.drift, which says the grid is
-// too coarse already and why, and beside grid.debye, which can't say how far a reading is off, only with a number.
-// The estimate is an extra: where it can't be made, nothing is said.
-function withGridError(raw, accepted, def) {
-  const said = (code) => (raw.warnings ?? []).some((w) => w.code === code);
-  if (said('grid.drift')) return raw;
+// A solve's result with the grid's own estimate of its error (grid-error.js): a cold one's warning grid.error, where a reading is off; and,
+// warm or cold, its word on grid.debye and grid.drift, rules of thumb about the same grid, which it overrules where it has judged what they
+// doubt (gridVerdict) and the place they doubt is drawn thinner than a line. A warm solve with neither isn't judged: a slider's first solve
+// was. The estimate is an extra: where it can't be made, nothing changes.
+const THUMB = (w) => !w.note && (w.code === 'grid.debye' || w.code === 'grid.drift');
+function withGridError(raw, accepted, def, cold) {
+  const told = raw.warnings ?? [], said = (code) => told.some((w) => w.code === code);
+  if (!cold && !told.some(THUMB)) return raw;
   // (the policy can return a state before the last one it accepted: the factor is another's)
   const { u } = raw.state, v = accepted.state.u;
   if (u.length !== v.length || !u.every((x, k) => Math.abs(x - v[k]) <= 1e-6)) return raw;
-  let warning = null;
-  const judge = (a) => { warning = gridWarning(a.model, a.state, gridError({ ...a, ws: evaluateState(a.model, a.state.u, a.state.uLo, a.state.driveSample, workspace(a.model)) }, { cold: true }), def); };
+  let verdict = null;
+  const judge = (a) => { verdict = gridVerdict(a.model, a.state, gridError({ ...a, ws: evaluateState(a.model, a.state.u, a.state.uLo, a.state.driveSample, workspace(a.model)) }, { cold }), def); };
   try {
     let live = true;
     try { accepted.op.diagnostics; } catch { live = false; }
     // (a pass that came after and was refused has taken the factor: Newton from the state makes it again)
     if (live) judge(accepted); else newton2(accepted.model, accepted.state, accepted.state.controls, { [ACCEPTED]: judge });
   } catch { return raw; }
-  // (grid.depleted sizes it itself, where the estimate, linear, can't)
-  if (!warning || (warning.trust === 'none' && (said('grid.debye') || said('grid.depleted')))) return raw;
+  if (!verdict) return raw;
+  const { spec } = accepted.model, { grid, regions } = spec, at = (w) => grid.nodeRegion[w.node], { flows, charges, reacting } = verdict;
+  // (grid.debye, grid.drift and grid.depleted say themselves that a grid is too coarse, where the estimate, linear, can't say by how much)
+  const warning = verdict.warning?.trust === 'none' && ['grid.debye', 'grid.drift', 'grid.depleted'].some(said) ? null : verdict.warning;
+  // (what is drawn wrong, and over how much of its region: a layer's shape within its cell, a swept profile by the scheme's shift)
+  const thin = (w) => (w.code === 'grid.drift' ? w.shift : w.cell / 2) <= VISIBLE * regions[at(w)].length;
+  // (and a layer something reacts in has a peak there that the estimate, reading few cells, can miss whole)
+  const still = (w) => w.code === 'grid.drift' || reacting(w.span) <= VISIBLE;
+  const overruled = (w) => THUMB(w) && (warning || thin(w)) && (w.kind === 'plate' ? charges : flows) && (warning || still(w));
   // (a reading's error, sized, beside the layers that make it: a page needs one of the two, and the next solve judges the new grid)
-  const { spec } = accepted.model, told = raw.warnings ?? [], at = (w) => spec.grid.nodeRegion[w.node], sized = (w) => (w.code === 'grid.debye' || w.code === 'grid.depleted') && !w.note && warning.trust !== 'none' && warning.regrid.regions[spec.regions[at(w)].name];
+  const sized = (w) => warning && (w.code === 'grid.debye' || w.code === 'grid.depleted') && !w.note && warning.trust !== 'none' && warning.regrid.regions[regions[at(w)].name];
+  const beside = (w) => (sized(w) || (overruled(w) && warning) ? { ...w, note: true } : overruled(w) ? { ...w, note: true,
+    message: `${w.code === 'grid.drift' ? `About ${fig(100 * w.error)}% of the ${w.species} in ${w.where} is drawn in the wrong place, by less than a line's width` : `The grid this was calculated on is coarse for ${spots(w.where)}, which is drawn thinner than a line`}. No current, voltage or reaction here is off by over ${100 * FLOW_ERROR}% for it${w.kind === 'plate' ? ', nor any charge' : ''}.`,
+    detail: `${w.detail}. The grid's own estimate (check(r)'s gridErrors) puts every reading within ${100 * FLOW_ERROR}% all the same` } : w);
+  const warnings = told.map(beside);
+  if (!warning) return { ...raw, warnings };
   const packed = crowded(told), past = warning.node >= 0 ? packed.has(wording(spec).region(at(warning))) : packed.size > 0;
-  return { ...raw, warnings: [...told.map((w) => (sized(w) ? { ...w, note: true, message: `${w.message.slice(0, w.message.search(/(?<=[.:]) (Set|Give) /) >>> 0)} The grid warning beside this one mends it.` } : w)), past ? aside(warning) : warning] };
+  return { ...raw, warnings: [...warnings, past ? aside(warning) : warning] };
 }
 
 /**
@@ -928,12 +946,12 @@ export class CompiledDevice {
     need(opts.newtonOnly === undefined || typeof opts.newtonOnly === 'boolean', 'solve: newtonOnly is true or false');
     const from = this.#from(opts, 'solve'), { ctl: named } = controlsOf('solve', opts, this.terminals, { dead: this.#dead, lone: this.#lone, sources: lightSources(this.#def.light) }), ctl = lastOf(from, named), numerics = { ...numericsOf('solve', opts.numerics), ...budget };
     need(!opts.newtonOnly || from, 'solve: newtonOnly converges from a state or says why: give from (a cold start is the full policy, solve() without newtonOnly)');
-    // (a cold solve's last accepted state, its factor still held: what the grid's estimate is read from)
+    // (its last accepted state, the factor still held: what the grid's estimate is read from)
     const own = numerics[ACCEPTED];
     let last = null;
-    if (!from) numerics[ACCEPTED] = (a) => { last = a; own?.(a); };
+    numerics[ACCEPTED] = (a) => { last = a; own?.(a); };
     let raw = calling('solve', this.#meta, () => (opts.newtonOnly ? newton2 : solve2)(this.#model, from, ctl, numerics));
-    if (raw.ok && last) raw = withGridError(raw, last, this.#def);
+    if (raw.ok && last) raw = withGridError(raw, last, this.#def, !from);
     // (done: false where its budget was spent before it converged, which is no refusal: its reason says so)
     const spent = !raw.ok && !!raw.diagnostics?.budget?.spent;
     const r = this.#result('solve', raw, { ...(raw.ok && { state: raw.state }), start: from ? 'from' : 'cold', ...(raw.ok ? { done: true } : spent && { done: false }) }, { from, controls: ctl });
@@ -1020,11 +1038,11 @@ export class CompiledDevice {
     // the state already holds its last value: else the call applies its last edge)
     const held = (k, name) => from?.controls?.[k]?.[name] ?? (from && k === 'light' ? 1 : undefined);
     // (what a wave drives, and its value there, in words)
-    const driven = (k, name) => (k === 'light' ? `light '${name}'` : `'${name}'`), amount = (k, v) => `${fig(v, 4)} ${k === 'I' ? 'A/m²' : k === 'R' ? 'Ω·m²' : k === 'light' ? 'times its definition' : 'V'}`;
+    const driven = (k, name) => (k === 'light' ? `light '${name}'` : `'${name}'`), amount = (k, v) => `${fig(v, 4)} ${k === 'I' ? 'A/m²' : k === 'R' ? 'Ω·m²' : k === 'light' ? 'times the strength given' : 'V'}`;
     const past = waves.filter(({ k, name, w }) => !w.repeat && (w.t.at(-1) < t0 || (w.t.at(-1) === t0 && held(k, name) === w.values.at(-1))) && w.values.some((v) => v !== w.values[0]));
     const keyOf = ({ k, name, w }) => `${k}.${name} ${digest(JSON.stringify([w.t, w.values]))}`, said = from?.waves?.said ?? [];
     const fresh = past.filter((p) => !said.includes(keyOf(p)));
-    if (raw.ok && fresh.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...fresh.map(({ k, name, w }) => ({ code: 'advance.past-waveform', message: `The waveform on ${driven(k, name)} ended at t = ${fig(w.t.at(-1), 4)} s, before this call began (t = ${fig(t0, 4)} s), so ${driven(k, name)} just stays at ${amount(k, w.values.at(-1))}. To start the wave now, pass shift(wave, r).`, detail: `${k}.${name}: the waveform ends at t=${w.t.at(-1)} s, no later than this call's start at t=${t0} s on the state's clock, so it holds its last value, ${w.values.at(-1)}, throughout: the clock is absolute, so if you meant it to start now, shift(wave, r) starts a wave at r's time (said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing)`, where: `${k}.${name}` }))] };
+    if (raw.ok && fresh.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...fresh.map(({ k, name, w }) => ({ code: 'advance.past-waveform', message: `The waveform on ${driven(k, name)} ended at t = ${fig(w.t.at(-1), 4)} s, before this part of the run began (t = ${fig(t0, 4)} s), so ${driven(k, name)} just stays at ${amount(k, w.values.at(-1))}.`, fix: 'To start the wave now, pass shift(wave, r).', detail: `${k}.${name}: the waveform ends at t=${w.t.at(-1)} s, no later than this call's start at t=${t0} s on the state's clock, so it holds its last value, ${w.values.at(-1)}, throughout: the clock is absolute, so if you meant it to start now, shift(wave, r) starts a wave at r's time (said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing)`, where: `${k}.${name}` }))] };
     const sides = raw.ok ? options.record?.probe?.sides() ?? [] : [];
     if (sides.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...sides] };
     if (raw.ok) {
@@ -1034,7 +1052,7 @@ export class CompiledDevice {
       const all = [...new Set([...said, ...past.map(keyOf)])];
       if (on.length || ended.length || all.length) raw.state.waves = { ...(on.length && { on }), ...(ended.length && { ended }), ...(all.length && { said: all }) };
       const dropped = (from?.waves?.on ?? []).filter(({ k, name }) => !(k === 'light' ? ['light'] : ['V', 'I', 'R']).some((kind) => ctl[kind]?.[name] !== undefined));
-      if (dropped.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...dropped.map(({ k, name, to }) => ({ code: 'advance.waveform-dropped', message: `${k === 'light' ? `Light '${name}'` : `'${name}'`} was following a waveform, and this call doesn't name it, so it just stays at ${amount(k, held(k, name))}. Pass the wave again, ${k}: { ${name}: wave }, or name the value to hold.`, detail: `${k}.${name}: the call this state came from drove it by a waveform that goes on ${to === null ? '(it repeats)' : `to t=${to} s`} past where that call stopped, t=${t0} s, and this call doesn't name ${name}, so it holds the wave's value there, ${held(k, name)}, throughout: to continue the wave, pass it again (advance({ from: r, to, ${k}: { ${name}: wave }, budgetMs }), as each frame of a loop does); to hold it, name the value (${k}: { ${name}: ${held(k, name)} })`, where: `${k}.${name}` }))] };
+      if (dropped.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...dropped.map(({ k, name, to }) => ({ code: 'advance.waveform-dropped', message: `${k === 'light' ? `Light '${name}'` : `'${name}'`} was following a waveform and has stopped: it just stays at ${amount(k, held(k, name))}.`, fix: `This call doesn't name it: pass the wave again, ${k}: { ${name}: wave }, or name the value to hold.`, detail: `${k}.${name}: the call this state came from drove it by a waveform that goes on ${to === null ? '(it repeats)' : `to t=${to} s`} past where that call stopped, t=${t0} s, and this call doesn't name ${name}, so it holds the wave's value there, ${held(k, name)}, throughout: to continue the wave, pass it again (advance({ from: r, to, ${k}: { ${name}: wave }, budgetMs }), as each frame of a loop does); to hold it, name the value (${k}: { ${name}: ${held(k, name)} })`, where: `${k}.${name}` }))] };
     }
     const extra = { start: from ? 'from' : 'cold', ...(raw.trace && { trace: traceOf(raw.trace, opts.record?.probes?.length) }) };
     if (raw.ok) extra.state = raw.state;

@@ -426,7 +426,8 @@ test('an edit that can\'t be carried in the middle of a transient: the last fram
       for (const change of [() => lv.edit(longer), () => { lv.edit(longer); const e = lv.edit(longer); lv.set({ V: { left: 0 } }); return e; }]) {
         const { result, info } = await within(change());
         assert.equal(info.failed, true);
-        assert.match(info.reason, /the edit can't be carried on from this frame \(carry: the new device has the level of M\+ .*\), so the transient stays as it was/);
+        assert.match(info.reason, /^That change can't be carried into a run under way, so the run stays as it was before it\. \(carry\.not-found\)$/);
+        assert.match(info.fix, /the edit can't be carried on from this frame \(carry: the new device has the level of M\+ .*\): start the edited device afresh with define\(\)\.$/i);
         assert.equal(result, frame.result, 'the last frame');
         assert.equal(lv.device, held, 'on its device');
       }

@@ -13,6 +13,7 @@ import { compile as compilePublic } from '../src/index.js';
 import { rng } from '../bench/families.js';
 import { draw, truthGap, RT, Vt } from './film-stacks.js';
 import { problems } from './page-words.js';
+import { coded } from '../src/plain-words.js';
 
 // The verdict itself, on small random balances: 3 boxes, 4 to 9 channels of one to three ends in integers, rates and
 // widths small integers, so every sum is exact. The oracle: the balances the widths allow are a zonotope, and a point is
@@ -181,9 +182,9 @@ test('what it says: the species, the place, what feeds it and how long, and a pa
   assert.doesNotMatch(said, /bulkReactions\[2\]/, 'the fast one has cancelled');
   assert.match(said, /takes 6\.\de\+18 s/); // (two species at e^−5 of 1000 mol/m³ in 100 nm, 1.35e-6 mol/m², over 1.95e-25 mol/(m²·s))
   for (const verb of ['solve', 'advance']) for (const fault of [{ kind: 'slow', species: [1, 2], node: 3, time: 1.7e17 }, { kind: 'slow', species: [1], node: 3, time: 1234 }]) {
-    const { code, reason } = plainly(verb, { reason: 'the solver', fault }, m);
+    const { code, reason, fix } = plainly(verb, { reason: 'the solver', fault }, m);
     assert.equal(code, 'solve.slow');
-    assert.deepEqual(problems({ message: reason, detail: 'the solver' }), [], reason);
+    assert.deepEqual(problems({ code, message: coded(reason, code), fix, detail: 'the solver' }), [], reason);
     assert.match(reason, fault.time > 1e6 ? /the B and C in region 'film1': about 5.4e9 years/ : /the B in region 'film1': about 1200 s/);
   }
 });

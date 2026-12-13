@@ -36,6 +36,7 @@
 <button id="again">play again</button>
 <div id="readout"></div>
 <div id="figure"></div>
+<small id="status"></small>
   </div>
   <h2>Checks before you build on it</h2>
   <p>After a 5 mV step, the charge still to come falls as e^(−t/τ) from τ to 3 τ, with τ within 0.2% of
@@ -57,9 +58,10 @@
 &lt;button id="again"&gt;play again&lt;/button&gt;
 &lt;div id="readout"&gt;&lt;/div&gt;
 &lt;div id="figure"&gt;&lt;/div&gt;
+&lt;small id="status"&gt;&lt;/small&gt;
 &lt;script type="module"&gt;
 import { compile, EPS0, FARADAY, GAS_CONSTANT } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/index.js';
-import { bath, aqueous, WATER_EPSR } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
+import { bath, aqueous, WATER_EPSR, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
 import { lineChart } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/plot.js';
 
 // 0.1 M NaCl between a blocking electrode and the bulk solution 30 Debye lengths away (Poisson with
@@ -117,13 +119,13 @@ function play() {
     // On to the next time, as far as 12 ms of computing goes (each step's own accuracy, as an animation
     // runs: promise: false); the step applied at the start, from rest.
     const sol = device.advance({ from: state, to: step.t0 + times[k], V: { left: step.V }, budgetMs: 12, promise: false });
-    if (!sol.ok) return void (document.getElementById('readout').textContent = `no solution here: ${sol.reason}`);
+    document.getElementById('status').textContent = statusLine(sol); // ('' for a frame that spends its budget, which resumes below)
+    if (!sol.ok) return;
     state = sol;
     const q = (sol.terminals.left.charge - step.D0) / step.Q, t = sol.time - step.t0;
     if (t &gt; 0) seen.push([t, q]);
     if (sol.done) k++;
-    // A frame that spends its budget resumes below. Show warnings that still need attention.
-    document.getElementById('readout').textContent = `ψ = ${(psi * 1000).toFixed(0)} mV, t = ${t &lt; 100 * tau ? (t / tau).toPrecision(3) : (t / tau).toFixed(0)} τ: electrode charge ${(q * 100).toFixed(1)}% of ${step.Q.toPrecision(4)} C/m² (Gouy–Chapman: ${gouyChapman(psi).toPrecision(4)})` + sol.warnings.filter((w) =&gt; !w.note).map((w) =&gt; ` · Warning: ${w.message}`).join('');
+    document.getElementById('readout').textContent = `ψ = ${(psi * 1000).toFixed(0)} mV, t = ${t &lt; 100 * tau ? (t / tau).toPrecision(3) : (t / tau).toFixed(0)} τ: electrode charge ${(q * 100).toFixed(1)}% of ${step.Q.toPrecision(4)} C/m² (Gouy–Chapman: ${gouyChapman(psi).toPrecision(4)})`;
     document.getElementById('figure').innerHTML = plots(sol, step, psi, seen);
     if (k &lt; times.length) requestAnimationFrame(frame);
   };
@@ -141,7 +143,7 @@ play();
 </main>
 <script type="module">
 import { compile, EPS0, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { bath, aqueous, WATER_EPSR } from '../src/kit.js';
+import { bath, aqueous, WATER_EPSR, statusLine } from '../src/kit.js';
 import { lineChart } from '../src/plot.js';
 
 // 0.1 M NaCl between a blocking electrode and the bulk solution 30 Debye lengths away (Poisson with
@@ -199,13 +201,13 @@ function play() {
     // On to the next time, as far as 12 ms of computing goes (each step's own accuracy, as an animation
     // runs: promise: false); the step applied at the start, from rest.
     const sol = device.advance({ from: state, to: step.t0 + times[k], V: { left: step.V }, budgetMs: 12, promise: false });
-    if (!sol.ok) return void (document.getElementById('readout').textContent = `no solution here: ${sol.reason}`);
+    document.getElementById('status').textContent = statusLine(sol); // ('' for a frame that spends its budget, which resumes below)
+    if (!sol.ok) return;
     state = sol;
     const q = (sol.terminals.left.charge - step.D0) / step.Q, t = sol.time - step.t0;
     if (t > 0) seen.push([t, q]);
     if (sol.done) k++;
-    // A frame that spends its budget resumes below. Show warnings that still need attention.
-    document.getElementById('readout').textContent = `ψ = ${(psi * 1000).toFixed(0)} mV, t = ${t < 100 * tau ? (t / tau).toPrecision(3) : (t / tau).toFixed(0)} τ: electrode charge ${(q * 100).toFixed(1)}% of ${step.Q.toPrecision(4)} C/m² (Gouy–Chapman: ${gouyChapman(psi).toPrecision(4)})` + sol.warnings.filter((w) => !w.note).map((w) => ` · Warning: ${w.message}`).join('');
+    document.getElementById('readout').textContent = `ψ = ${(psi * 1000).toFixed(0)} mV, t = ${t < 100 * tau ? (t / tau).toPrecision(3) : (t / tau).toFixed(0)} τ: electrode charge ${(q * 100).toFixed(1)}% of ${step.Q.toPrecision(4)} C/m² (Gouy–Chapman: ${gouyChapman(psi).toPrecision(4)})`;
     document.getElementById('figure').innerHTML = plots(sol, step, psi, seen);
     if (k < times.length) requestAnimationFrame(frame);
   };

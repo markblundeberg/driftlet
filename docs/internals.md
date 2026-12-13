@@ -55,12 +55,12 @@ reference.
 | arithmetic | `constants.js` (physical constants, SI), `forms.js`, `dual.js`, `storage.js`, `row-floor.js`, `pow.js`, `kernels/sum.js`, `kernels/state.js`, `kernels/path.js`, `kernels/dense.js` |
 | the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `slow-cut.js` (a part only slow flows reach), `terminal-cuts.js`, `clusters.js` |
 | steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`), `refusals.js` (a refusal's plain reason and its code, from the facts the solver hands up), `plain-words.js` (a warning's numbers and places as a reader takes them) |
-| time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js`, `until.js` (where a step met a condition) |
+| time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js`, `until.js` (where a step met a condition), `energy.js` (what the stores take up, and the run's energies) |
 | small signal and stability | `impedance.js`, `signal-layer.js` (the layers a response charges, and the grid's error in them), `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
 | reading a state | `readout.js` (`solution()`), `probes.js` (`record.probes`), `unscale.js` |
 | across devices | `carry.js` (drive variants, `regrid`, `edit`, `carry`) |
-| the kit (driftlet/kit, driftlet/plot) | `kit.js`, `aqueous-data.js` (μ° of the aqueous ions, water and AgCl at T), `sunlight.js` (AM1.5G flux and silicon beams), `kit-error.js`, `check.js`, `describe.js`, `unit-warnings.js`, `hh.js` (Hodgkin and Huxley's rates), `dissipation.js`, `junction.js`, `level.js`, `polarization.js`, `particles.js`, `perovskite.js`, `traces.js`, `plot.js`, `live.js` |
+| the kit (driftlet/kit, driftlet/plot) | `kit.js`, `aqueous-data.js` (μ° of the aqueous ions, water and AgCl at T), `sunlight.js` (AM1.5G flux and silicon beams), `kit-error.js`, `check.js`, `describe.js`, `unit-warnings.js`, `hh.js` (Hodgkin and Huxley's rates), `dissipation.js`, `junction.js`, `level.js`, `polarization.js`, `particles.js`, `perovskite.js`, `traces.js`, `plot.js`, `live.js`, `status-line.js` |
 | measurement only | `ladders.js` (retry counters; nothing reads them to decide anything) |
 
 ## The numerical foundation
@@ -693,6 +693,7 @@ what `rtol` promises and how; this section is how the pieces fit and what was tr
 | a terminal's current from the state | state-current.js |
 | each potential's largest motion, for its tolerance | excursion.js |
 | where a step met a condition (`until`) | until.js |
+| where the energy goes (the kit's `dissipation(r)`) | energy.js |
 
 **The rows.** A balance row is a·ΔS − b·ΔS_old + h·F; every other row keeps its own units. A store's
 change is a stable finite difference (a dilute amount times `expm1`); only the Jacobian uses its
@@ -898,6 +899,18 @@ length, not accuracy. Step ends within 4ε|t| of a breakpoint or the end land on
 under half a step before a landing has its own reading judged, since the reading after that sliver
 carries the sliver's coarse resolution.
 
+**Where the energy goes** (energy.js, whose head has the identities). At a state a step reached, input =
+dissipation + out + what the stores take up, Σ Ξ·D_h X, to rounding, since D_h X is what the rows balance.
+Each accepted step also adds its powers to the run's sums, carried in `state.energy`, with the recursion
+that sums a charge, so the run closes too; there the stores' change of free energy is a state's, and what
+the formula leaves between the two is `stepError`. Every advance pays for it: about 3% of its time (up to
+6% where its steps are cheapest, under `promise: false`), and one vector of the stores' last changes in
+the state, a tenth of it.
+- A new store needs nothing here if its law gives its slopes and its record its row and Gauss row: its Ξ
+  is read off those, and its share of `stepError` is a quadrature of the slopes.
+- The book closes whatever that quadrature gives, since it enters `stored` and `stepError` alike. What
+  checks it is that ΔF is a state's: round a closed path it is 0 (energy.test.js).
+
 Without external work BE dissipates the model's free energy; BDF2 can raise it on a step. Fixed
 steps (`step`) take no promise. Use `maxStep` for a feature of a drive function narrower than its
 sampling.
@@ -905,7 +918,7 @@ sampling.
 Tests: advance.test.js, advance-promise.test.js, advance-milne.test.js, advance-voltage.test.js,
 advance-states.test.js, advance-kink.test.js, advance-crossing.test.js, advance-current.test.js,
 state-current.test.js, reading-lost.test.js, excursion.test.js, advance-promise-off.test.js,
-advance-rest.test.js, speed.test.js.
+advance-rest.test.js, energy.test.js, speed.test.js.
 
 ### Steady solve
 
@@ -1333,7 +1346,7 @@ least concentration over its most fell 1000-fold (depletion.js, the test steady'
 For an interior site the steady ramp must show the same depletion at the same box, since V's motion
 past a fold can itself deplete a species.
 
-**Refusals.** A failed result has two texts: `reason`, for a page's reader, and `detail`, the solver's
+**Refusals.** A failed result has three texts: `reason`, for a page's reader, `fix`, for its author, and `detail`, the solver's
 account. A verb of src says what it knows in `fault`, facts by index beside its reason
 (`{ kind: 'ramp', fraction, ranOut, … }`), and the facade words it (refusals.js), never by reading the
 solver's prose. A refusal without a fault is the call's own (`call.refused`), in its own words. What a
@@ -1352,7 +1365,7 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 | `branch.start`, `branch.stopped`, `branch.steps`, `branch.mismatch` | the trace can't start, is lost, spends its steps, or its marks don't add up |
 | `from.unsteady`, `carry.not-found`, `drive.unsupported`, `call.refused` | a state that isn't steady enough; a carry that found no state; a current held at a kind of contact not yet solved; the call itself |
 
-refusal-words.test.js makes the kinds happen, holds each reason to its length and words, does what it
+refusal-words.test.js makes the kinds happen, holds each reason to its length and words, does what its `fix`
 says on the same device, and holds `limit.depleted` to closed-form limiting currents: add a new kind there.
 
 **`solution()`** (readout.js's head lists it) evaluates every readout from the channels and stores
@@ -1380,22 +1393,29 @@ advance-runaway-names.test.js, refusal-words.test.js, options.test.js.
 #### Messages, warnings
 
 Every result carries `warnings`, `[]` where there are none, of
-`{ code, message, detail, where?, note?, …its numbers }`. A page shows `message` to a reader who
-can't check it, so it says what on the page may be wrong, sized, and what its author can write to
-change that, in one or two plain sentences. `detail` is the measure, its threshold and how it was
-read. `note: true` is one with nothing in it for a reader. warning-words.test.js holds each message
-to its length and words, and follows its advice on a small device until the warning goes: add a new
-code there, and below. A warning is never a refusal.
+`{ code, message, fix?, detail, where?, note?, …its numbers }`. Two readers, two texts: a page shows `message` to a
+learner who can't check it, so it says what on the screen can't be trusted, and by how much, in one or two plain sentences,
+without an option's name; `fix` is what its author can write to change that. The author often sees nothing but the page, so
+`message` (and a refusal's `reason`) ends in its code, put there once, at the facade's exit (api.js `shown`, `because`), and
+codes.md says what each code asks for. `detail` is the measure, its threshold and how it was read.
+`note: true` is one where nothing a reader sees is wrong: a note begins where a plot would stop showing it, about a line's width,
+1% of a reading (plain-words.js `VISIBLE`) or 5 mV of a voltage on an axis of a volt (`VISIBLE_VOLTS`).
+warning-words.test.js holds each message to its length and words, and follows its fix on a small device until the warning goes: add
+a new code there, below, and in codes.md. A warning is never a refusal.
+
+- **Rejected: the code on the page only where the page adds it.** Of 24 pages written from llms.txt, 19 showed `message` bare,
+  5 no warning at all, and 21 threw `new Error(r.reason)`, where a `code` beside it is lost.
+- **Rejected: the fix as data** (a patch to apply). Half of them are a choice (a lower doping, or other statistics), which no patch makes.
 
 | Code | Said where | note |
 | --- | --- | --- |
-| `grid.error` | a cold `solve()`: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); silent beside `grid.drift`, and beside `grid.debye` or `grid.depleted` where it has no number | crowded |
-| `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box); from `impedance()` and `stability()`, one [only the signal charges](#a-layer-only-the-signal-charges) | where `grid.error` sizes it; crowded |
-| `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | |
+| `grid.error` | a cold `solve()`: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); and any steady solve where `grid.debye` or `grid.drift` speaks; silent beside those and `grid.depleted` where it has no number | crowded |
+| `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box); from `impedance()` and `stability()`, one [only the signal charges](#a-layer-only-the-signal-charges) | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate); crowded |
+| `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate) |
 | `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the concentration its fluxes should use up, Σ\|N\|h/D, and the cells don't, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
 | `grid.front` | a transient: a surface's first cell keeps over half the flux that crosses it | |
 | `statistics.debye-huckel` | \|ln γ\| or κa past 1 | |
-| `statistics.degenerate` | an ideal band carrier past a quarter of its c_ref | |
+| `statistics.degenerate` | an ideal band carrier past a quarter of its c_ref | its voltage off by 5 mV or less |
 | `statistics.concentrated` | an ideal solution's solutes past 10 mol/L at a node, or past 20 at an analytic layer's plane | |
 | `mixture.compression` | a Maxwell–Stefan region's ε past 1e-6 (a liquid), 1e-2 (a gas) | |
 | `cold.sealed` | a cold start set a charge that a held current conserves to 0 | |
@@ -1408,7 +1428,7 @@ code there, and below. A warning is never a refusal.
 | `advance.accuracy` | a current or a floating V over 3× its scale by what earlier calls left | under 1% (of the current, or of V_T) |
 | `advance.current-resolution` | a current within the promise only through the resolution its scale adds | under 1% |
 | `advance.current-unestimated`, `advance.estimate-lost` | a current with no error estimate, or one lost, where no promise refuses it | |
-| `advance.split-unread` | a source's terminal whose conduction and displacement couldn't be told apart | |
+| `advance.split-unread` | a source's terminal whose conduction and displacement couldn't be told apart: NaN, and the current stands | always |
 | `advance.gauss-fallback` | steps back on Gauss's ordinary rows, whose rounding the promise can't see | always |
 | `advance.change-floor` | steps on `errorScale: 'change'`'s floor | always |
 | `record.face` | a probe on a face, with no `region`, where the two sides were read apart (1e-6 of a concentration, 1 µV) | |
@@ -1420,10 +1440,10 @@ code there, and below. A warning is never a refusal.
 | `stability.compression` | a verdict other than 'stable' beside a store that curves down only along a sealed liquid's ε | |
 | `stability.left` | a mode's `left` null | always |
 | `carry.restart` | the BDF2 history isn't carried | always |
-| `carry.charge`, `carry.amount` | a held voltage's stored charge, or a conserved total, the carry moved past 1e-9 | `carry.charge` on a regrid |
+| `carry.charge`, `carry.amount` | a held voltage's stored charge, or a conserved total, the carry moved past 1e-9 | `carry.charge` on a regrid, or by 1% or less (a conserved amount never: edits add up) |
 | `carry.current` | the carried state's current couldn't be read | |
 | `definition.profile` | a table covering under half its region | |
-| `definition.mu0T` | μ° for another temperature, where something reads them | |
+| `definition.mu0T` | μ° for another temperature, where something reads them | within 2 K (some 5 mV) |
 | `definition.adsorbate-mu0` | an inner plane's adsorbate 20 RT or more above its dissolved ion's μ°: an adsorption energy written alone | |
 | `definition.she` | the kit's `SHE` as the reference of a bath whose H⁺ is over 5 mV off unit activity, beside a terminal that isn't a hydrogen electrode | |
 | `definition.host-mu0` | an OCV table whose μ at half full is 20 RT or more below the species' `mu0`, so the rate read against it is tiny | |
@@ -1438,7 +1458,19 @@ code there, and below. A warning is never a refusal.
 atom and no finer grid catches it.) The `grid.*` and `statistics.*` laws and their measurements are
 in conditions.js, beside each constant.
 
-Tests: warnings.test.js, warning-words.test.js, definition-cautions.test.js.
+##### A rule of thumb and the estimate
+
+`grid.debye` and `grid.drift` read a cell against a layer's thickness or a drift: rules that know no answer, worst cases measured on
+other devices. At a steady state [the grid's estimate](#the-grids-error) knows this one's, so the facade asks it wherever one speaks, warm
+too (api.js `withGridError`). Where it has judged what they doubt, every flow within 1% (or the one that isn't named by `grid.error`),
+and for a plate every charge too, the rule becomes a note, if what is drawn wrong, half a cell of a layer or the
+scheme's shift of a swept profile, is under 1% of its region: a line's width. Elsewhere it speaks as it did: an estimate past its
+own range, a plate's charge, a layer that fills the plot, a transient; and a layer where a bulk reaction passes over 1% of a
+species' ledger, whose peak on few cells the estimate can miss (a depletion layer's recombination: a current 3 to 7% off, called right).
+It costs a warm solve some 2 ms on 110 nodes, where a rule speaks and nowhere else. rules-overruled.test.js holds all this on random
+devices against finer grids.
+
+Tests: warnings.test.js, warning-words.test.js, rules-overruled.test.js, status-line.test.js, definition-cautions.test.js.
 
 ### What a state holds
 

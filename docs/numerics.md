@@ -823,10 +823,18 @@ the same carry, exactly.
   (with a light's or a pump's work beside it). So input = dissipation + what leaves at the
   terminals is an identity of the discrete equations, closing to the rows' residuals, with each
   channel's term $`r\,A \ge 0`$ by its law (src/probe.js `ledger`; the kit's `dissipation(r)` splits it
-  by mechanism and place, [kit](kit.md)). Without external work, backward Euler lowers the convex
+  by mechanism and place, [checking](checking.md#where-the-power-goes)). Without external work, backward Euler lowers the convex
   free energy (the field's and the plates' included) on every step: by convexity its change is at
   most the new levels times the step's change of amounts, which is $`-h`$ times the dissipation. BDF2
   can raise it on a step.
+- **While a state moves** the stores take up free energy too. Pairing each balance with its level and the
+  step's own derivative $`D_h`$ of each Gauss row with its $`\hat\phi`$, input = dissipation + out +
+  $`\sum_j \Xi_j\,D_h X_j`$ holds to rounding at every step, $`\Xi_j = \partial F/\partial X_j`$ what a
+  store's amount $`X_j`$ costs to add to. Over a step the stores' free energy changes by
+  $`\Xi_j\,\Delta X_j - B_j`$, with $`B_j = \int_0^1 (1-s)\,\Delta x\,K\,\Delta x\,ds \ge 0`$ from its law's
+  slopes $`K`$, so a run's joules close with one term more, the time steps' own error (`stepError`):
+  first order and positive under backward Euler, second order and of either sign under BDF2. At a jump of
+  the drive the same $`B`$ is the half of the work that is lost at once (src/energy.js).
 
 ## Grid error
 

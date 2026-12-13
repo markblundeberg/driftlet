@@ -98,7 +98,7 @@ console.log(on.ok, 'current (A/m²):', on.terminals.right.current.toFixed(2)); /
 ```
 
 The n side uses the lightly doped silicon mobility, so the current is illustrative.
-`on.warnings` flags it at this doping. Give a measured diffusivity with a region's
+The kit's `describe(def)` flags it at this doping. Give a measured diffusivity with a region's
 `grade.species` to model a particular wafer.
 
 ## An electrochemical cell

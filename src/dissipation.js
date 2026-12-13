@@ -1,18 +1,31 @@
-// dissipation(r): where the power goes in a steady state, for the kit. The second law's book that
-// probe.js ledger keeps for check()'s power item, split by mechanism, by place and along x.
+// dissipation(r): where the power goes, for the kit, in a steady state or while one moves. The second law's
+// book that probe.js ledger keeps for check()'s power item, split by mechanism, by place and along x, and
+// for a state advance stepped to, with what its stores take up and the run's energies (energy.js).
 //
 // CONTRACT
 //
-// - r: a steady result a device's call returned (a solve's, or an advance's, a branch's or a carry's
-//   whose state Newton certified steady). A transient is refused, with ledger's reason: its book needs
-//   each store's rate of change (Σ μ̄·dn/dt, the free energy the stores take up) and, for a stepped
-//   state, the scheme's own remainder, neither of which a state carries (that would be a transient
-//   dissipation(r): the step's stores before and after, and the scheme's numerical dissipation, which
-//   for BDF2 is not sign-definite). Refused too: a failed result, a copy (spread, cloned or posted: it
-//   no longer knows its device), an impedance's or a stability's (they hold no state).
+// - r: a result a device's call returned, with a steady state (a solve's, a branch's, a carry's) or a
+//   stepped one (an advance's). Refused: a start (carried, initial); the state just after a jump, no step
+//   behind it; a failed result, a copy (spread, cloned or posted: it no longer knows its device), an
+//   impedance's or a stability's (they hold no state).
+// - A stepped state's book: total, parts and profile are the channels' at that state, as a steady one's;
+//   stored, what each store takes up (energy.js (1): Ξ_j·D_h X_j, the step's own derivative); out by the
+//   same step's supplies and displacements, its electrical −I·V at the step's ledger current. input = total
+//   + ties + Σ out + stored.total + residual, the residual rounding and Newton's. A steady state's stored
+//   is { total: 0, parts: [] }.
+// - run: the same book in J since the run began (run.from, the state's clock), each power summed as the
+//   steps sum a charge, with stored the change of free energy, what a jump of the drive lost at once
+//   (mechanism 'jump', at: 'circuit': in no channel of the device), and stepError, what the time steps'
+//   formula leaves between the two (energy.js (2), (3)). It goes on along a chain of advances and a switch
+//   of drive; a solve, an edit and a regrid begin one, and a steady state's reads empty, from = to.
+// - A stored part is one kind of store at a place: 'chemical' (a species in a region, or on a surface),
+//   'field' (the field in a region), 'capacitor' (a face's, a plate's, an electrode's, a diffuse layer with
+//   its ions, which is one isotherm's). A species' includes its μ° times its change of amount, so beside a
+//   bath stored.total moves with the μ° table and only stored.total + Σ chemical doesn't; in a sealed
+//   device it doesn't either, a reaction's Σν·μ° being the definition's own.
 // - The book is ledger's, term by term: ledger(model, state, visit) hands each species channel's
 //   terms to visit, and the parts here are those terms grouped, so Σ parts = ledger's dissipation to
-//   rounding (one sum, regrouped). input, out, ties and residual are ledger's as it names them:
+//   rounding (one sum, regrouped). At a steady state input, out, ties and residual are ledger's as it names them:
 //   input = total + ties + Σ out + residual, the residual round-off at a steady state. Each out entry
 //   { terminal, power } also carries electrical (−I·V at the terminal's reading) and chemical (power −
 //   electrical: a bath's ions' free energy beyond it): terminalWork, below.
@@ -54,7 +67,8 @@
 //   pairs thermalise, and isn't in this book.
 import { ownerOf, fromAnotherCopy, anotherCopy } from './api.js';
 import { stateModel } from './carry.js';
-import { ledger } from './probe.js';
+import { ledger, channelBook } from './probe.js';
+import { energyPlan } from './energy.js';
 import { solution } from './readout.js';
 import { crossSection } from './grid.js';
 import { typeset } from './traces.js';
@@ -76,9 +90,26 @@ export const CHANNEL_KINDS = Object.freeze({
  *   region?: string, interface?: string, contact?: 'left' | 'right', port?: string, record?: string }} DissipationPart
  */
 /**
- * Where the power goes in a steady state (dissipation(r)).
+ * A store of free energy: what it is, and where.
+ * @typedef {{ label: string, store: 'chemical' | 'field' | 'capacitor', species?: string,
+ *   region?: string, interface?: string, contact?: 'left' | 'right', port?: string }} EnergyStore
+ */
+/**
+ * The run's energies, since run.from (s, the state's clock): where the joules went, and what is left.
+ * @typedef {{ from: number, to: number, unit: 'J/m²' | 'J/m' | 'J', total: number,
+ *   input: { work: string, energy: number }[], out: { terminal: string, energy: number, electrical: number, chemical: number }[],
+ *   stored: { total: number, parts: (EnergyStore & { energy: number })[] }, stepError: number, ties: number, residual: number, scale: number,
+ *   parts: (Omit<DissipationPart, 'power' | 'mechanism' | 'members'> & { mechanism: DissipationPart['mechanism'] | 'jump', energy: number, members?: { species: string, energy: number }[] })[],
+ *   byMechanism: { label: string, mechanism: string, species?: string | string[], equation?: string, coupled?: 'maxwell-stefan' | 'mixing',
+ *     at: 'region' | 'interface' | 'contact' | 'port' | 'circuit', energy: number }[],
+ *   byPlace: { label: string, at: 'region' | 'interface' | 'contact' | 'port' | 'circuit', energy: number }[] }} DissipationRun
+ */
+/**
+ * Where the power goes (dissipation(r)): at a steady state, or at one advance stepped to.
  * @typedef {{ total: number, unit: 'W/m²' | 'W/m' | 'W',
- *   input: { work: string, power: number }[], out: { terminal: string, power: number, electrical: number, chemical: number }[], ties: number, residual: number, scale: number,
+ *   input: { work: string, power: number }[], out: { terminal: string, power: number, electrical: number, chemical: number }[],
+ *   stored: { total: number, parts: (EnergyStore & { power: number })[] }, ties: number, residual: number, scale: number,
+ *   run: DissipationRun,
  *   parts: DissipationPart[],
  *   byMechanism: { label: string, mechanism: string, species?: string | string[], equation?: string, coupled?: 'maxwell-stefan' | 'mixing',
  *     at: 'region' | 'interface' | 'contact' | 'port', power: number, density: number[] }[],
@@ -87,27 +118,26 @@ export const CHANNEL_KINDS = Object.freeze({
  *     sheets: ({ x: number, place: string } & DissipationPart)[] } }} Dissipation
  */
 /**
- * Where the power goes in a steady state: the second law's book (check()'s power item) split by
- * mechanism, by place and along x.
+ * Where the power goes: the second law's book (check()'s power item) split by mechanism, by place and
+ * along x, with what the stores take up while the state moves, and the run's energies.
  * @overload
  * @param {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult} r
- *   a steady result a device's call returned (it must know its device)
+ *   a result a device's call returned (it must know its device)
  * @returns {Dissipation}
  */
 /** @param {any} r */
 export function dissipation(r) {
   need(arguments.length === 1, 'dissipation(r) takes the result alone');
-  need(isObj(r) && typeof r.kind === 'string', 'dissipation takes a result: dissipation(r), r = dev.solve(…) (or a steady advance\'s, branch\'s or carry\'s)');
+  need(isObj(r) && typeof r.kind === 'string', 'dissipation takes a result: dissipation(r), r = dev.solve(…) or dev.advance(…) (or a branch\'s or a carry\'s)');
   need(!['impedance', 'stability'].includes(r.kind), `dissipation: a${r.kind === 'impedance' ? 'n' : ''} ${r.kind} result reads the state it was given and holds none: pass that state's result (the solve it came from)`);
   need(STATE_KINDS.includes(r.kind), `dissipation: a '${r.kind}' result: it reads a solve's, an advance's, a branch's or a carry's`);
   need(r.ok, `dissipation: the ${r.kind} failed, so it has no state to read: ${r.reason}`);
   const owner = ownerOf(r);
   if (!owner && fromAnotherCopy(r)) throw new KitError(anotherCopy('dissipation', r));
   need(owner, `dissipation: this ${r.kind} result is a copy (spread, cloned or posted), which no longer knows its device: pass the result the call returned`);
-  const state = r.state, model = stateModel(owner.model, state) ?? owner.model;
-  if (state?.status !== 'steady') {
-    need(false, `dissipation: ${state?.status === 'carried' || state?.status === 'initial' ? `a${state.status === 'initial' ? 'n' : ''} ${state.status} state is a start, not a solution: solve from it (dev.solve({ from: r })), then read that` : `the state is a transient (status ${JSON.stringify(state?.status)}), and its book needs each store's rate of change, the free energy the stores take up, which a stepped state doesn't carry: read a steady state (dev.solve({ from: r }) holds the drive where it is and finds one)`}`);
-  }
+  const state = r.state, model = stateModel(owner.model, state) ?? owner.model, status = state?.status;
+  need(status === 'steady' || status === 'stepped', `dissipation: a${status === 'initial' ? 'n' : ''} ${status} state is a start, not a solution: solve from it (dev.solve({ from: r })) or step on from it (dev.advance({ from: r, by: dt })), then read that`);
+  need(status === 'steady' || state.energy?.power, 'dissipation: this is the state just after a jump of the drive, with no time step behind it, so how fast its stores take up energy isn\'t known yet: advance on from it (dev.advance({ from: r, by: dt })) and read that; its run counts the jump');
   return split(model, state);
 }
 
@@ -221,7 +251,7 @@ export function split(model, state) {
     a[g] += p;
   };
 
-  const book = ledger(model, state, (c, terms) => {
+  const moving = state.status === 'stepped', visit = (c, terms) => {
     if (!terms.dissipated) return;
     const p = terms.dissipated, info = partOf(c);
     let part = parts.get(info.key);
@@ -255,8 +285,10 @@ export function split(model, state) {
       at[g] += q;
       addSeries(label, g, q);
     });
-  });
-  need(book.ok, `dissipation: ${book.reason?.replace(/^ledger: /, '')}`);
+  };
+  const book = moving ? channelBook(model, state, visit) : ledger(model, state, visit);
+  need(moving || book.ok, `dissipation: ${book.reason?.replace(/^ledger: /, '')}`);
+  const energies = energyBook(model, state, partOf, { placeOf, placeName, placeLabel, mechLabel, pretty, nameOf, regionName }, unit);
 
   // a box with no volume (a doubled node's, at a face) holds nothing a support puts there; any power
   // it did get would be a sheet at its x
@@ -287,9 +319,12 @@ export function split(model, state) {
       ...(members && { species: [...members.keys()], members: [...members].map(([s, q]) => ({ species: s, power: q })) }),
     };
   });
+  const { stored, out, run } = energies, total = book.dissipation;
   return {
-    total: book.dissipation, unit,
-    input: book.input, out: terminalWork(model, state, book.out), ties: book.ties, residual: book.residual, scale: book.scale,
+    total, unit,
+    input: book.input, out: out ?? terminalWork(model, state, book.out), stored, ties: book.ties,
+    ...(moving ? { residual: sum(book.input) - total - book.ties - sum(out) - stored.total, scale: book.scale + out.reduce((a, x) => a + Math.abs(x.electrical) + Math.abs(x.chemical), 0) + stored.parts.reduce((a, x) => a + Math.abs(x.power), 0) }
+      : { residual: book.residual, scale: book.scale }),
     parts: partList,
     byMechanism: [...byMechanism.values()],
     byPlace: [...byPlace.values()],
@@ -301,8 +336,74 @@ export function split(model, state) {
         return { x, label: `${what} ${placeLabel(info)}`, ...fields, place: placeName(info), power };
       }),
     },
+    run,
   };
 }
+const sum = (list, k = 'power') => list.reduce((a, x) => a + x[k], 0);
+
+// The stores' side of a moving state's book, and its run's (energy.js, whose entries these name): stored
+// and out at the state, or nothing taken up at a steady one, whose out is ledger's; run, the energies since
+// the run began, empty at a steady state (it starts the next run).
+function energyBook(model, state, partOf, names, unit) {
+  const { spec } = model, { entries } = energyPlan(model), e = state.energy ?? null;
+  const { placeOf, placeName, placeLabel, mechLabel, pretty, nameOf, regionName } = names;
+  // (a surface's species are the electrode's own, past the device's: names.js)
+  const onSurface = [...(spec.faces ?? []), ...(spec.ports ?? [])].flatMap((q) => q.surface ?? []);
+  const called = (s) => (s < spec.species.length ? nameOf(s) : onSurface.find((q) => q.index === s).name), shown = (s) => (s < spec.species.length ? pretty(s) : called(s));
+  const of = (kind) => entries.flatMap((x, k) => (x.kind === kind ? [[x, k]] : []));
+  // a store as a page names it: what it is, where, and of which species
+  const storeOf = ({ record }) => {
+    const [kind, ...rest] = record.record.split(':'), tail = rest.join(':'), id = /^[A-Za-z]+/.exec(record.id)[0], s = record.of === 'species' ? speciesAt(model, record.row) : -1;
+    const place = kind === 'region' || kind === 'segments' ? { region: regionName(+tail) } : kind === 'face' ? { interface: spec.faces[+tail].name } : kind === 'contact' ? { contact: tail } : { port: tail };
+    const named = (store, what, species) => ({ key: `${store}|${what}|${placeOf(place)}`, label: `${what} ${placeLabel(place)}`, store, ...(species && { species: called(s) }), ...place });
+    if (kind === 'segments') return named('field', 'electric field');
+    if (id === 'diffuse') return named('capacitor', 'diffuse layer');
+    if (record.of !== 'species') return named('capacitor', id === 'innerC' ? 'inner plane\'s capacitance' : id === 'face' ? 'dipole step' : id === 'plate' || id === 'pcap' ? 'plate' : 'capacitance');
+    if (id === 'surface') return named('capacitor', 'electrode\'s charge');
+    return named('chemical', kind === 'region' ? pretty(s) : `${shown(s)} on the surface`, true);
+  };
+  const storedOf = (v, k) => {
+    const parts = new Map();
+    for (const [x, j] of of('stored')) {
+      const { key, ...fields } = storeOf(x), q = parts.get(key);
+      if (q) q[k] += v[j]; else parts.set(key, { ...fields, [k]: v[j] });
+    }
+    // (a dipole step that nothing crossed isn't a store)
+    const list = [...parts.values()].filter((q) => q.store !== 'capacitor' || !q.label.startsWith('dipole step') || q[k] !== 0);
+    return { total: sum(list, k), parts: list };
+  };
+  const outOf = (v, k) => model.terminals.map(({ name }, t) => {
+    const { electrical, chemical } = energyPlan(model), el = v[electrical[t]], ch = v[chemical[t]];
+    return { terminal: name, [k]: el + ch, electrical: el, chemical: ch };
+  });
+  const time = state.time ?? 0, joules = { 'W/m²': 'J/m²', 'W/m': 'J/m', W: 'J' }[unit];
+  const v = e?.run ?? new Float64Array(entries.length), kept = e?.stored ?? v, jump = e?.jump ?? 0;
+  const parts = new Map(), byMechanism = new Map(), byPlace = new Map();
+  const into = (map, key, fields, energy) => { const q = map.get(key); if (q) q.energy += energy; else map.set(key, { ...fields, energy }); };
+  for (const [x, j] of of('loss')) {
+    const info = partOf(x.record), { key, what, at, group, ...fields } = info, s = speciesAt(model, x.record.ends[0].row);
+    into(parts, key, { label: `${what} ${placeLabel(info)}`, ...fields, ...(group && { species: [], members: [] }) }, v[j]);
+    if (group) { const q = parts.get(key); q.species.push(nameOf(s)); q.members.push({ species: nameOf(s), energy: v[j] }); }
+    into(byMechanism, mechLabel(info), { label: mechLabel(info), mechanism: info.mechanism, ...(info.species !== undefined && { species: info.species }), ...(info.equation !== undefined && { equation: info.equation }), ...(info.coupled !== undefined && { coupled: info.coupled }), at }, v[j]);
+    into(byPlace, placeOf(info), { label: placeName(info), at }, v[j]);
+  }
+  // (what a jump of the drive lost: in no channel of the device, whatever the charge crossed at once; a jump
+  // that moved no charge, a current's, loses round-off)
+  if (jump > 1e-12 * (e?.scale ?? 0)) {
+    into(parts, 'jump', { label: 'lost at once, in a jump of the drive', mechanism: 'jump' }, jump);
+    into(byMechanism, 'jump', { label: 'lost at once, in a jump of the drive', mechanism: 'jump', at: 'circuit' }, jump);
+    into(byPlace, 'circuit', { label: 'the circuit', at: 'circuit' }, jump);
+  }
+  const run = { from: e ? e.from : time, to: time, unit: joules, total: sum([...parts.values()], 'energy'),
+    input: of('input').map(([x, j]) => ({ work: x.key.slice('input|'.length), energy: v[j] })), out: outOf(v, 'energy'), stored: storedOf(kept, 'energy'),
+    stepError: of('stored').reduce((a, [, j]) => a + v[j] - kept[j], 0), ties: of('tie').reduce((a, [, j]) => a + v[j], 0) };
+  return {
+    run: { ...run, residual: sum(run.input, 'energy') - run.total - run.ties - sum(run.out, 'energy') - run.stored.total - run.stepError, scale: e?.scale ?? 0,
+      parts: [...parts.values()], byMechanism: [...byMechanism.values()], byPlace: [...byPlace.values()] },
+    ...(state.status === 'stepped' ? { out: outOf(e.power, 'power'), stored: storedOf(e.power, 'power') } : { stored: { total: 0, parts: [] } }),
+  };
+}
+const speciesAt = ({ layout: L }, row) => (row < L.n ? L.species[row] : L.readbacks[row - L.n].species);
 
 
 

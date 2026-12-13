@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../tools/repo.js';
-import { pageTheory, says } from '../tools/demo-page.js';
+import { pageTheory, runPage, says } from '../tools/demo-page.js';
 
 const demos = join(root, 'demos');
 const text = (f) => readFileSync(join(demos, f), 'utf8');
@@ -123,7 +123,7 @@ test('demos/solar.html: the cell against collection theory, superposition and th
   }
 });
 
-test("demos/solar.html: check() at open circuit books every pair and the light's power, and warns of the emitter's statistics, as the page says", async () => {
+test("demos/solar.html: check() at open circuit books every pair and the light's power, and notes the emitter's statistics, as the page says", async () => {
   const { curve, operating, cell, compile } = await pageTheory(text('solar.html'), ['curve', 'operating', 'cell', 'compile']);
   const { check } = await import('../src/kit.js');
   const lifetime = 10 ** -6.2, dark = (await curve(compile(cell(0, 400, 0, lifetime)))).J;
@@ -133,8 +133,8 @@ test("demos/solar.html: check() at open circuit books every pair and the light's
   assert.equal(item('power').ok, true, item('power').summary);
   // "the emitter's electrons, at 10¹⁹ cm⁻³, are a third of the way to the conduction band's effective
   // density of states ... (there they overstate the density by 12% against Fermi–Dirac's)"
-  assert.equal(item('warnings').ok, null);
-  assert.match(report.text, /e- at .* in region 'n⁺' is too dense for Boltzmann statistics, which count 1\.1 times too many there/);
+  assert.equal(item('warnings').ok, true); // (a note: 3 mV, on an axis of a volt)
+  assert.match(report.text, /e- at .* in region 'n⁺' is too dense for the Boltzmann statistics used there, which count 1\.1 times too many/);
 });
 
 // "Where the light's power goes ... each photon absorbed carries ħω, 59.8 mW/cm² at the page's start
@@ -453,7 +453,7 @@ test('demos/mos.html: the C–V curves against the ideal ones, where the inversi
   const deep = cornerOf(thick);
   assert.ok(deep > 3e-4 && deep < 5.5e-4, `5 µm of silicon, no generation: ${deep} Hz`);
   // Boltzmann's overcount, as driftlet's own warning has it: 1.3 times at the page's start, 2.4 at the gate's ends
-  says(text('mos.html'), "Its Boltzmann statistics overcount the carriers packed at the surface: 1.3 times at the start, and 2.4 at the gate's ends, worth some 50 mV of bias.");
+  says(text('mos.html'), "Its Boltzmann statistics overcount the carriers packed at the surface, as driftlet warns above the plots: 1.3 times at the start, 2.4 at the gate's ends.");
   {
     const d = compile(mos(NA, 1e-6)), over = [0.8, -3, 2].map((V) => {
       let r = d.solve();
@@ -463,6 +463,7 @@ test('demos/mos.html: the C–V curves against the ideal ones, where the inversi
     });
     assert.deepEqual(over.map(([n]) => n), [1.3, 2.4, 2.4]);
     assert.ok(over.slice(1).every(([, mV]) => mV > 45 && mV < 60), `${over} mV`);
+    assert.match((await runPage(text('mos.html'))).texts.Q, /driftlet warns: .* too dense for Boltzmann statistics, which count 1\.3 times too many/);
   }
   // "Any choice gives the same physics, once the gate's zeroCharge … changes to match: the
   // capacitance comes out the same to every digit" (the library's anchoring: φ on the band edge, no

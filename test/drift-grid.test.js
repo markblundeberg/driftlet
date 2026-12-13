@@ -181,7 +181,7 @@ test('a reverse-biased diode whose depletion layer generates trips grid.drift, a
   }).solve();
   const r = diode(), fine = diode({ hmin: 20e-9, hmax: 20e-9 }), off = Math.abs(r.terminals.right.current / fine.terminals.right.current - 1), [w] = drift(r);
   assert.ok(off > 0.01 && w && off < 3 * w.error && off > w.error / 3, `${off} off, said ${w?.error}`);
-  assert.match(w.message, /% of it sits in the wrong place, and a current it carries can be off by about as much\. /);
+  assert.match(w.message, /^About [\d.]+% of the h\+ in region 'n' is drawn in the wrong place, and a current it carries can be off by about as much: /);
   assert.doesNotMatch(w.message, /packet/);
   assert.deepEqual(drift(fine), []);
 });

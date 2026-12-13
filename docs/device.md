@@ -20,6 +20,8 @@ The reference is five pages, each short enough to read whole:
 - **[Impedance, stability and branches](impedance.md)**: [`impedance`](impedance.md#impedance),
   [`stability`](impedance.md#stability), [`branch`](impedance.md#branch).
 
+A code on a page, `(grid.error)`, is in [codes](codes.md), with what to write.
+
 The helpers are on three more: [the kit](kit.md) writes a definition's pieces, [checking](checking.md) judges a
 definition and an answer, and [pages](pages.md) has charts, sliders and Workers.
 Whole devices to start from are in [the templates](templates.md).

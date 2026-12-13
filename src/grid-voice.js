@@ -21,6 +21,11 @@
 // worth no number, put over UNSURE off by it, in words alone. A charge speaks at a blocking contact, which has
 // nothing else to read in a steady state, where it is off by that share of the largest any terminal holds too. Elsewhere it doesn't: on a grid that has every current right a region's
 // can be 3% off, and no page reads it. (With layers: the hmin their regions need, in regrid and in words.)
+// gridVerdict(…the same) → { warning, flows, charges, reacting }: gridWarning's, and what the estimate has judged well enough to overrule a
+// rule of thumb about the same grid (conditions.js grid.debye, grid.drift): flows, that every current, voltage, supply and
+// reaction is within FLOW_ERROR but for what warning says; charges, that every charge is too. reacting([from, to]) → the largest
+// share of a species' ledger that a bulk reaction passes at those nodes: what peaks inside a layer on few cells is where the estimate
+// misses most (a depletion layer's recombination), and says 'about' all the same.
 // said(reading, trust) → its error in a sentence's words ('560 times too large', of either sign, where it is most of the reading); unsaid(model, estimate) → why there is no number, where
 // trust is 'none'. They read the state and write nothing.
 import { FARADAY } from './constants.js';
@@ -120,6 +125,7 @@ export function unsaid({ spec }, { bow, node: worst }) {
   return { node, words: `the cells${node >= 0 ? ` at ${at(node)}` : ''} are too long for ${layer ? 'the layer of charge there' : 'a concentration that falls away within one of them'}` };
 }
 
+const upper = (s) => s.replace(/^./, (c) => c.toUpperCase());
 const round = (v, digits, down) => { const [m, e] = v.toExponential(down ? 12 : digits - 1).split('e'); return Number(`${down ? Math.trunc(+m) : m}e${e}`); };
 export function said({ kind, value, error, scale, unit }, trust) {
   const atLeast = trust === 'at least', size = (v) => `${trust} ${round(Math.abs(v), 2, atLeast)}`, true_ = value - error;
@@ -149,36 +155,55 @@ export function layeredGrid(def, spec, layers) {
     const { name } = def.regions[region], { hmin, hmax, ratio, minCells } = own[name];
     regions[name] = { hmin: Math.min(num(IN_LAYER * debye), hmin ?? Infinity), ...(hmax !== undefined && { hmax }), ratio: Math.min(GROWTH, num(ratio)), minCells };
   }
-  return { regions, short: Object.entries(regions).map(([name, { hmin, hmax, ratio }]) => `hmin: ${hmin.toExponential()}, ${gridGiven(def.grid) || gridGiven(def.regions.find((r) => `${r.name}` === name).grid) ? '' : `hmax: ${num(hmax).toExponential()}, `}ratio: ${ratio} in ${layers.length > 1 ? `region '${name}'` : 'that region'}`).join(' and '), words: Object.entries(regions).map(([name, { hmin, hmax, ratio }]) => `in region '${name}' grid: { hmin: ${hmin.toExponential()}${hmax === undefined ? '' : `, hmax: ${num(hmax).toExponential()}`}, ratio: ${ratio} }`).join(' and ') };
+  return { regions, words: Object.entries(regions).map(([name, { hmin, hmax, ratio }]) => `in region '${name}' grid: { hmin: ${hmin.toExponential()}${hmax === undefined ? '' : `, hmax: ${num(hmax).toExponential()}`}, ratio: ${ratio} }`).join(' and ') };
 }
 
-export function gridWarning(model, state, estimate, definition) {
-  if (!estimate?.ok) return null;
+export const gridWarning = (model, state, estimate, definition) => gridVerdict(model, state, estimate, definition).warning;
+export function gridVerdict(model, state, estimate, definition) {
+  if (!estimate?.ok) return { warning: null, flows: false, charges: false, reacting: () => Infinity };
   const trust = trustOf(estimate), bar = trust === 'none' ? UNSURE : FLOW_ERROR, all = gridReadings(model, state, estimate);
   // (a contact that passes nothing has its charge to read, on the scale of the largest a terminal holds: one near its zero of charge
   // is 100% off itself and no matter)
   const held = all.reduce((m, r) => (r.kind === 'charge' ? Math.max(m, Math.abs(r.value)) : m), 0), size = (r) => (r.kind === 'charge' ? Math.abs(r.error) / held : Math.abs(r.relative));
   const blocks = (name) => !all.some((r) => r.key.startsWith(`${name} supply `)), read = (r) => FLOWS.has(r.kind) || (r.kind === 'charge' && blocks(r.key.replace(/ charge$/, '')));
   const off = all.filter((r) => read(r) && Number.isFinite(r.relative) && Math.min(size(r), Math.abs(r.relative)) > bar);
-  if (!off.length) return null;
+  const flows = trust === 'about', charges = flows && all.every((r) => r.kind !== 'charge' || !(Math.abs(r.relative) > bar));
+  const reacting = ([from, to]) => {
+    const { bulkReactions } = solutionParts(model, state), { vol } = model.spec.grid;
+    let most = 0;
+    for (const r of all) {
+      const k = /^bulk (\d+)$/.exec(r.key);
+      if (!k || !Number.isFinite(r.relative)) continue;
+      const { rate } = bulkReactions[+k[1]];
+      let here = 0;
+      for (let g = from; g <= to; g++) if (rate[g]) here += Math.abs(rate[g]) * vol[g];
+      most = Math.max(most, here / r.scale);
+    }
+    return most;
+  };
+  return { warning: off.length ? warningOf(model, estimate, definition, { trust, off, size }) : null, flows, charges, reacting };
+}
+function warningOf(model, estimate, definition, { trust, off, size }) {
   const worst = off.reduce((a, b) => (Math.min(size(b), Math.abs(b.relative)) > Math.min(size(a), Math.abs(a.relative)) * (1 + 1e-9) ? b : a)), { layers = [] } = estimate;
   const where = worst.name, more = off.length - 1, severity = Math.abs(worst.relative);
   if (trust === 'none') {
     const { node, words } = unsaid(model, estimate), { grid } = model.spec, cell = node < 0 ? NaN : Math.max(grid.regionStart[grid.nodeRegion[node]] < node ? grid.segLength[node - 1] : 0, grid.regionEnd[grid.nodeRegion[node]] > node ? grid.segLength[node] : 0);
     return { code: 'grid.error', where, reading: worst.key, trust, node, severity,
-      message: `The grid is too coarse${node < 0 ? '' : ` at ${spots(wording(model.spec).at(node))}`}: ${worst.name} may be well off, by how much it can't say. ${node < 0 ? 'Divide every hmin, hmax and ratio - 1 by 4' : cutCells(definition, model.spec, node, cell / 4)}, and again until this goes or says how far off it is.`,
+      message: `${upper(worst.name)} may be well off, by how much this can't say: the grid it was calculated on is too coarse${node < 0 ? '' : ` at ${spots(wording(model.spec).at(node))}`}.`,
+      fix: `${node < 0 ? 'Divide every hmin, hmax and ratio - 1 by 4' : cutCells(definition, model.spec, node, cell / 4)}, and again until this goes or says how far off it is.`,
       detail: `this grid is too coarse for the answer: ${words}, so ${worst.name} may be well off, by an amount that can't be estimated on this grid. Give that region a finer hmin (a quarter of this one to start with), and see that check(r) passes` };
   }
-  const short = `${worst.name} reads ${said(worst, trust)}${more ? ` (${more} more ${more > 1 ? 'are' : 'is'} off too)` : ''}`;
+  const short = (at = '') => `${upper(worst.name)} reads ${said(worst, trust)}${more ? `, and ${more} more reading${more > 1 ? 's are' : ' is'} off too` : ''}: the grid this was calculated on is too coarse${at}.`;
   const lead = `this grid is too coarse for the answer: it makes ${worst.name} ${said(worst, trust)}${more ? ` (and ${more} more reading${more > 1 ? 's' : ''} off by over ${100 * FLOW_ERROR}%)` : ''}`;
   const found = { code: 'grid.error', where, reading: worst.key, value: worst.value, error: worst.error, relative: worst.relative, unit: worst.unit, trust, severity };
   if (layers.length) {
-    const { regions, words, short: cells } = layeredGrid(definition, model.spec, layers), { node } = layers[0];
-    return { ...found, node, regrid: { regions }, message: `The grid is too coarse at ${spots(wording(model.spec).at(node))}: ${short}. Use dev.regrid(warning.regrid), or ${cells}.`,
+    const { regions, words } = layeredGrid(definition, model.spec, layers), { node } = layers[0];
+    return { ...found, node, regrid: { regions }, message: short(` at ${spots(wording(model.spec).at(node))}`), fix: `Use dev.regrid(warning.regrid), or ${words}.`,
       detail: `${lead}. A layer of charge lies inside ${layers.length > 1 ? 'one cell in each of ' + layers.length + ' regions, one' : 'the cell'} at ${wording(model.spec).at(node)}: give it cells of its own, dev.regrid(warning.regrid), or ${words}` };
   }
   const asked = Math.max(2, Math.ceil(Math.sqrt(severity / AIM))), finer = Math.min(asked, FINEST);
   return { ...found, finer, regrid: { regions: finerGrid(definition, model.spec, finer) },
-    message: `The grid is too coarse: ${short}. Cells ${finer} times shorter ${finer < asked ? 'come closer' : `should bring that under ${100 * FLOW_ERROR}%`}: dev.regrid(warning.regrid), or ${advice(definition, finer, true)}.`,
+    message: short(),
+    fix: `Cells ${finer} times shorter ${finer < asked ? 'come closer' : `should bring that under ${100 * FLOW_ERROR}%`}: dev.regrid(warning.regrid), or ${advice(definition, finer, true)}.`,
     detail: `${lead}. ${finer < asked ? `Try cells ${finer} times shorter and solve again` : `Cells ${finer} times shorter should bring that under ${100 * FLOW_ERROR}%`}: ${advice(definition, finer)}` };
 }

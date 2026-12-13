@@ -50,8 +50,8 @@ A complete page: a silicon pn junction solved as the slider moves, with its band
 while one solves are solved together, once; each starts from the last good state, cold if that fails;
 `worker: true` takes it off the page's thread. `set(controls)` is a drive, `edit(patch)` a hardware change, the
 state carried, `define(def)` a new definition, solved cold, `advance(opts)` one frame of a transient.
-`onresult(result, info)` is called after every step, a failure too (`info.failed`, `info.reason`; `result` the
-last good one, null before any).
+`onresult(result, info)` is called after every step, a failure too (`info.failed`; `result` the last
+good one, null before any).
 
 ```html
 <!doctype html>
@@ -60,9 +60,10 @@ last good one, null before any).
 <label>bias <input id="V" type="range" min="-0.5" max="0.7" step="0.01" value="0"></label>
 <span id="readout"></span>
 <div id="figure"></div>
+<small id="status"></small>
 <script type="module">
 import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/index.js';
-import { ohmic, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
+import { ohmic, semiconductor, live, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
 import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/plot.js';
 
 const def = {
@@ -76,12 +77,13 @@ const def = {
   bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
   grid: { hmin: 1e-9, hmax: 20e-9 },
 };
-const slider = document.getElementById('V'), readout = document.getElementById('readout');
+const slider = document.getElementById('V'), readout = document.getElementById('readout'), status = document.getElementById('status');
 const dev = live(def, {
   onresult(r, info) {
-    if (info.failed) return void (readout.textContent = `no solution: ${info.reason}`); // (the figure keeps the last good one)
+    status.textContent = statusLine(info); // why no answer, or what can't be trusted here
+    if (info.failed) return; // (the figure keeps the last good one)
     document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
-    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n` + r.warnings.filter((w) => !w.note).map((w) => ` · Warning: ${w.message}`).join(''); // into the right contact, the p side's
+    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
   },
 });
 slider.addEventListener('input', () => dev.set({ V: { right: +slider.value } }));
@@ -106,13 +108,12 @@ colour scheme; a dark page declares `color-scheme: dark`.
   the right reads I > 0 at `right`, and a solar cell's photocurrent reads negative there. What belongs to a
   place in x is toward +x (`r.flux`, a face's `flux`). Everything is per m² of a planar device, a port's current
   too; with a `geometry` (a sphere, a cylinder, any cross-section A(x)) it's a total, in A.
-- **Test `r.ok` before drawing,** and show `r.reason` on the page when it's false (for its reader; `r.detail` is
-  for you, `r.code` the kind). A refusal is an answer (past a limiting current, a full battery): state it, never
+- **Test `r.ok` before drawing.** A refusal is an answer (past a limiting current, a full battery): state it, never
   a stale or blank picture, or a curve that skips the point without a word. A failed `advance` keeps the `trace`
-  it recorded, plausible rows: only `ok` says it failed. Wrap the drawing too:
-  `try { draw(r); } catch (e) { status.textContent = e.message; }`.
-- **Show `r.warnings`** (`[{ code, message, detail }]`) beside the answer: `message` is for the page, `detail`
-  for you. One with `note: true` asks nothing of anyone: leave it off, as above.
+  it recorded, plausible rows: only `ok` says it failed.
+- **Keep a small grey status line,** the kit's `statusLine(r)`, as above: `r.reason`, or what `r.warnings` say can't be
+  trusted, for a learner; `''` for none. What you can do, each one's `fix`, goes to the console; a code, `(grid.error)`, is in
+  docs/codes.md. Wrap the drawing too: `try { draw(r); } catch (e) { status.textContent = statusLine(e); }`.
 - **On a slider, never compile afresh.** A cold start has to find the answer from nothing, and may not; the last
   state is next door. A drive is a control (`dev.solve({ from: s, V })`). Hardware (a length, a rate, a doping,
   a bath) is an edit, and the state carried to it:
@@ -298,8 +299,8 @@ A definition is one plain object, JSON-able:
   (mol/(m³·s)) and over the device (mol/(m²·s); × F for a current), a beam's photons `absorbed` by region and
   `transmitted`. A face, `r.interfaces['A|B']`: `flux` (each species crossing, toward +x), `rates[k].rate`, `V`
   (a membrane's drop), `gates`; a metal's charge `r.electrodes['A|B'].charge`; a port along its window
-  `r.ports[name]` (`nodeCurrent`, `Vm`, `gates`). `dissipation(r)` says where the power went (what a supply puts
-  in is Σ I·V, its −Σ `electrical`).
+  `r.ports[name]` (`nodeCurrent`, `Vm`, `gates`). `dissipation(r)`: where the power goes (a supply's, −Σ
+  `electrical`), what's `stored`; `run`, in J.
 - **A state** is `r.state`, a plain value (`status`, `time`, `controls`): keep it, pass it as `from`, post it to
   a Worker. It belongs to its device: an edited or regridded one takes it by `newDev.carry(state)`. A copy of a
   result (spread, cloned, posted) keeps its readouts but not its device: pass `from: copy.state`.
@@ -519,7 +520,7 @@ console.log(`in ${seen.x.length > 100 ? 'many frames' : 'a few'}: ${s.terminals.
   `tabulate`, `units`, `IONS`, `H2O` (water's μ at 25 °C; `waterMu0(T)`), `solarPhotonFlux`, `siliconSunlight`;
   `half`, `level`, `polarization`; `pulse`, `square`, `triangle`, `ramp`, `shift`; `hodgkinHuxley({ T })`,
   `ghkCurrent`; `henderson`, `planck` (liquid junctions); `vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge`;
-  `describe`, `check`, `dissipation`; `live`, `traces`, `particles`; `perovskiteCell`. Its pages have the rest.
+  `describe`, `check`, `dissipation`; `live`, `statusLine`, `traces`, `particles`; `perovskiteCell`. Its pages have the rest.
 - `driftlet/plot`: `lineChart`, `terminalCurve`, `bandDiagram`, `levelChart`, `themeColor`.
 - `driftlet/worker`: `compileInWorker(def)`; `old.release()` frees a device an edit replaced (carry its states
   first).
