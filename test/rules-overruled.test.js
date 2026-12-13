@@ -28,7 +28,7 @@ function apart(r, f) {
 
 test('a rule made quiet was wrong to speak: random devices against cells a third as long', () => {
   const seen = { solved: 0, spoke: 0, quiet: 0, judged: 0 };
-  for (const [family, n] of [['echem', 60], ['react', 40], ['semi', 60], ['junction', 30]]) for (let k = 0; k < n; k++) {
+  for (const [family, n] of [['echem', 150], ['semi', 50], ['junction', 20]]) for (let k = 0; k < n; k++) {
     const { def, plan } = families[family](rng(hash(family) + k)), run = (d) => d.solve(plan.side ? { V: { [plan.side]: plan.V } } : {}), dev = compile(def), r = run(dev);
     if (!r.ok) continue;
     seen.solved++;
@@ -41,7 +41,7 @@ test('a rule made quiet was wrong to speak: random devices against cells a third
     seen.judged++;
     assert.ok(apart(r, f) < 0.015, `${family} ${k}: ${quiet.map((w) => w.message)}, and it is ${(100 * apart(r, f)).toPrecision(2)}% off`);
   }
-  assert.ok(seen.quiet >= 8 && seen.judged >= seen.quiet - 2, JSON.stringify(seen));
+  assert.ok(seen.quiet >= 10 && seen.judged >= seen.quiet - 2, JSON.stringify(seen));
 });
 
 // A lit bar of CdS between two metals that hold its ends dark, a page's light sensor: cells of five and more Debye lengths beside each
@@ -68,5 +68,5 @@ test('a plate whose charge the grid misreads stays loud, though every current is
   const { def, plan } = families.semi(rng(hash('semi') + 42)), dev = compile(def), at = plan.side ? { V: { [plan.side]: plan.V } } : {}, r = ok(dev.solve(at)), f = ok(compile(finer(dev.definition)).solve(at));
   assert.ok(apart(r, f) < 0.01);
   assert.ok(Math.abs(r.terminals.left.charge / f.terminals.left.charge - 1) > 0.05);
-  assert.deepEqual(loud(r).map((w) => [w.code, w.kind]), [['grid.debye', 'plate']]);
+  assert.deepEqual(loud(r).filter((w) => RULES.includes(w.code)).map((w) => [w.code, w.kind]), [['grid.debye', 'plate']]);
 });

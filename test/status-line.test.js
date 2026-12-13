@@ -26,9 +26,9 @@ test('nothing where nothing is wrong, and nothing of a note', () => {
 });
 
 test('what can\'t be trusted, in a learner\'s words, its fix to the console, once', () => {
-  const r = compile(diode(1e20)).solve(), [w] = r.warnings, { value, said } = heard(() => [statusLine(r), statusLine(r)]);
-  assert.deepEqual(r.warnings.map((x) => [x.code, x.note]), [['statistics.degenerate', undefined]]);
-  assert.deepEqual(value, [w.message, w.message]);
+  const r = compile(diode(1e20)).solve(), w = r.warnings.reduce((a, b) => (b.severity > a.severity ? b : a)), { value, said } = heard(() => [statusLine(r), statusLine(r)]);
+  assert.deepEqual([...new Set(r.warnings.filter((x) => !x.note).map((x) => x.code))], ['statistics.degenerate']);
+  assert.ok(value[0].startsWith(w.message) && value[0] === value[1], value[0]);
   assert.deepEqual(problems(w), []);
   assert.equal(said.length, 1); assert.ok(said[0][1].includes(w.fix) && said[0][1].includes(w.detail));
 });

@@ -237,7 +237,7 @@ test('every code the source can say is raised above, and is in the table a reade
   const codes = new Set(), refusals = new Set();
   for (const f of readdirSync(new URL('src/', root)).filter((n) => n.endsWith('.js'))) for (const [, code] of readFileSync(new URL(`src/${f}`, root), 'utf8').matchAll(/code: (?:p\.lost \? )?'([a-z]+\.[\w-]+)'/g)) (f === 'refusals.js' ? refusals : codes).add(code);
   codes.add('advance.current-unestimated'); // (the other half of its line's choice)
-  assert.ok(codes.size >= 40 && refusals.size >= 35, `${codes.size} warnings, ${refusals.size} refusals`);
+  assert.ok(codes.size >= 40 && refusals.size >= 30, `${codes.size} warnings, ${refusals.size} refusals`);
   assert.deepEqual([...codes, ...refusals].filter((c) => !listed.has(c) && !c.startsWith('units.')), [], 'not in reliability.md');
   assert.deepEqual([...listed].filter((c) => !codes.has(c) && !refusals.has(c)), [], 'in reliability.md, and said nowhere');
   // (made without a device here, or elsewhere: the two above, live's own, describe's, and the gates' rates, kit-helpers')

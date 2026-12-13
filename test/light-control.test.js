@@ -348,7 +348,7 @@ test('a waveform of light dropped by the next call, or over before it, is said a
   const a = ok(dev.advance({ from: dark, light: w, to: 2e-7 })), b = ok(dev.advance({ from: a, by: 1e-8 }));
   const said = b.warnings.find((x) => x.code === 'advance.waveform-dropped');
   assert.equal(said?.where, 'light.sun');
-  assert.match(said.message, /Pass the wave again, light: \{ sun: wave \}/);
+  assert.match(said.fix, /pass the wave again, light: \{ sun: wave \}/);
   assert.equal(b.light.sun.multiple, 1);
   assert.ok(!codes(ok(dev.advance({ from: a, light: w, by: 1e-8 }))).includes('advance.waveform-dropped'));
   const late = ok(dev.advance({ from: a, light: w, to: 1e-6 }));

@@ -648,7 +648,7 @@ More in docs/templates.md, one line each here:
     φ_right − φ_left (V) between two neutral solutions;
   - alignment: `vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge`;
   - checking: `describe`, `unitWarnings`, `check`, `dissipation`;
-  - pages: `live`, `traces`, `speciesRole`, `typeset`, `particles`;
+  - pages: `live`, `statusLine`, `traces`, `speciesRole`, `typeset`, `particles`;
   - curated: `perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`; and `KitError`.
 - `driftlet/plot`: `bandDiagram`, `levelChart` (profiles in x), `lineChart` and `terminalCurve` (an
   I–V curve, a transient), `labelParts`, `themeColor`, `THEME`.

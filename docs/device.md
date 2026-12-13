@@ -1515,6 +1515,9 @@ twice as fine, and says how far off each reading is on this one
   with what the ion pressure and interior field support. A mismatch above 1% can trigger the
   warning even on a grid whose first cell looks fine. This ratio measures the layer itself.
   With a capacitor in series the terminal charge may change much less.
+  It is a rule of thumb, worst cases measured on other devices: in a steady state the grid's own estimate judges what it doubts, and where
+  every current, voltage and reaction (and a plate's charge) is within 1% all the same, and the layer is drawn thinner than a
+  line, the warning is a note. So with `grid.drift`, next.
 - **A varying flux drifting through long cells is warned of**, code `grid.drift`: where a cell is
   longer than $`kT/(qE)`$ (2.6 µm at 100 V/cm) and the flux changes along it (a packet moving
   through a bar, light or recombination in a field), Scharfetter–Gummel is first order and acts as

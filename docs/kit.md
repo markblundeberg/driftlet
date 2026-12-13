@@ -799,9 +799,9 @@ const report = check(dev.solve());
 console.log(report.ok); // => false
 console.log(report.text); // => ok   result, ok   balance, ok   power, ok   stability, FAIL grid, ok   order
 // ok   result: a steady state, the solve's
-// ?    warnings: 1: e- at x = 292.4 nm in region 'emitter' is too dense for Boltzmann statistics, which count
-//      1.1 times too many there: a voltage can be off by 3.2 mV. Give Si statistics: [{ type: 'fermi-dirac',
-//      species: ['e-'] }], or a lower doping or drive.
+// ok   warnings: none (and to note: Voltages can be off by 3.2 mV: e- at x = 292.4 nm in region 'emitter' is too
+//      dense for the Boltzmann statistics used there, which count 1.1 times too many. (statistics.degenerate) Give
+//      Si statistics: [{ type: 'fermi-dirac', species: ['e-'] }] (beside any it has), or a lower doping or drive.)
 // ok   balance: 2 ledgers sum to zero (to 1e-16): each species' sources and sinks, mol/(m²·s), + in or made
 //        e-: light 'sun': +2.99e-3 (289 A/m²); left contact: -1.94e-3 (-188 A/m²); right contact: -6.18e-4 (-59.7 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²)
 //        h+: light 'sun': +2.99e-3 (289 A/m²); right contact: -2.48e-3 (-239 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²); left contact: -8.23e-5 (-7.94 A/m²)

@@ -162,7 +162,7 @@ test('what statistics.degenerate says to write on a lit cell can be written, and
   const si = semiconductor('Si'), dev = compile({ T, library: [si], regions: [{ name: 'n', material: 'Si', length: units.um(0.3), donors: units.perCm3(1e19) }, { name: 'p', material: 'Si', length: units.um(20), acceptors: units.perCm3(1e16) }],
     contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], light: siliconSunlight(), grid: { hmin: units.nm(1), hmax: units.um(1) } });
   const r = ok(dev.solve()), w = r.warnings.find((x) => x.code === 'statistics.degenerate');
-  assert.match(w.message, /Give Si statistics: \[\{ type: 'fermi-dirac', species: \['e-'\] \}\]/);
+  assert.match(w.fix, /Give Si statistics: \[\{ type: 'fermi-dirac', species: \['e-'\] \}\]/);
   const s = ok(dev.edit({ 'materials/Si/statistics': [{ type: 'fermi-dirac', species: ['e-'] }] }).solve());
   assert.deepEqual(codes(s), []);
   // (the emitter's field moves by mV; what a junction 20 µm deep collects hardly does)

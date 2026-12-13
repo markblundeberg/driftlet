@@ -103,7 +103,7 @@ export function unitWarnings(def) {
   if (!isObj(def)) return [];
   const out = [];
   // (what: 'A temperature of 20 K is …'; unit: what its number is in, and the helper that converts)
-  const warn = (code, where, what, unit) => out.push({ code: `units.${code}`, message: `${what}. Likely a slip in the page's units.`, fix: `${where}: ${unit}.`, where });
+  const warn = (code, where, what, unit, likely = "a slip in the page's units") => out.push({ code: `units.${code}`, message: `${what}. Likely ${likely}.`, fix: `${where}: ${unit}.`, where });
   if (isNum(def.T) && def.T < 60) warn('T', 'T', `A temperature of ${def.T} K is very cold`, "T is in kelvin (if that's °C, add 273.15)");
   if (isNum(def.T) && def.T > 5000) warn('T', 'T', `A temperature of ${def.T} K is hotter than any device`, 'T is in kelvin');
   const conc = (where, c) => {
@@ -178,7 +178,7 @@ export function unitWarnings(def) {
     if (!isObj(o?.gates) || !isNum(def.T)) return;
     const at = Object.entries(HH_GATES).flatMap(([k, g]) => ['alpha', 'beta'].flatMap((d) => { const r = o.gates[k]?.[d]; return isObj(r) && r.rate > 0 && Math.abs(r.midpoint - g[d].midpoint) < 1e-9 && Math.abs(r.scale - g[d].scale) < 1e-9 ? [HH_T + (10 * Math.log(r.rate / g[d].rate)) / Math.log(3)] : []; }));
     const T = at[0];
-    if (at.length === 6 && at.every((t) => Math.abs(t - T) < 0.01) && Math.abs(T - def.T) > 0.5) warn('gates', `${path}.gates`, `The gates open and close at Hodgkin and Huxley's rates for ${fmt(T)} K, in a device at ${fmt(def.T)} K, where they are ${fmt(powr(3, Math.abs(def.T - T) / 10))} times ${def.T > T ? 'faster' : 'slower'}`, `write the gates of hodgkinHuxley({ T: ${def.T} }), in the same edit as T`);
+    if (at.length === 6 && at.every((t) => Math.abs(t - T) < 0.01) && Math.abs(T - def.T) > 0.5) warn('gates', `${path}.gates`, `The gates open and close at Hodgkin and Huxley's rates for ${fmt(T)} K, in a device at ${fmt(def.T)} K, where they are ${fmt(powr(3, Math.abs(def.T - T) / 10))} times ${def.T > T ? 'faster' : 'slower'}`, `write the gates of hodgkinHuxley({ T: ${def.T} }), in the same edit as T`, 'one was changed without the other');
   };
   // faces: keyed 'A|B' (regions by name), or the positional array
   const regionMaterial = (name) => materials[regions.find((g) => isObj(g) && g.name === name)?.material];

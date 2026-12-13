@@ -99,7 +99,7 @@
 // accepted, and the next trial is carried by the state. Resume with advance({ from: r, to, budgetMs }).
 // Steps below the absolute clock's resolution can refuse for underflow. solve's first Newton round
 // is whole, and a budget spent after it returns ok:
-// false, done: false, its reason "budget spent, not refused" and no state (a solve's work before it
+// false, done: false, its detail "budget spent, not refused" and no state (a solve's work before it
 // converges is no state). branch stops between steps, at a point a continuation can start from (its
 // stability mark decided, certified at fixed drive): ok: true, done: false, its points so far, the
 // warning 'branch.budget'; its last point's state carries the trace's own (tangent, step, the start's
@@ -585,6 +585,7 @@ function envelope(kind, raw, meta, model, extra = {}) {
   if (!raw.ok || raw.reason) Object.assign(r, because(kind, { ...raw, reason: raw.reason ?? `${kind}: refused` }, meta, model));
   // The definition's own cautions go on every result.
   r.warnings = [...(meta?.warnings ?? []), ...(raw.warnings ?? []).map((w) => respelled(w, meta))].map(shown);
+  for (const { code, message, fix, note, detail } of r.warnings) observed({ kind: 'page', code, text: message, fix, note, detail });
   r.diagnostics = raw.diagnostics ?? {};
   Object.assign(r, extra);
   if (!raw.ok) Object.defineProperty(r, 'state', { get() { return failedRead(r, 'state'); }, enumerable: false });
@@ -1033,7 +1034,7 @@ export class CompiledDevice {
     // the state already holds its last value: else the call applies its last edge)
     const held = (k, name) => from?.controls?.[k]?.[name] ?? (from && k === 'light' ? 1 : undefined);
     // (what a wave drives, and its value there, in words)
-    const driven = (k, name) => (k === 'light' ? `light '${name}'` : `'${name}'`), amount = (k, v) => `${fig(v, 4)} ${k === 'I' ? 'A/m²' : k === 'R' ? 'Ω·m²' : k === 'light' ? 'times its definition' : 'V'}`;
+    const driven = (k, name) => (k === 'light' ? `light '${name}'` : `'${name}'`), amount = (k, v) => `${fig(v, 4)} ${k === 'I' ? 'A/m²' : k === 'R' ? 'Ω·m²' : k === 'light' ? 'times the strength given' : 'V'}`;
     const past = waves.filter(({ k, name, w }) => !w.repeat && (w.t.at(-1) < t0 || (w.t.at(-1) === t0 && held(k, name) === w.values.at(-1))) && w.values.some((v) => v !== w.values[0]));
     const keyOf = ({ k, name, w }) => `${k}.${name} ${digest(JSON.stringify([w.t, w.values]))}`, said = from?.waves?.said ?? [];
     const fresh = past.filter((p) => !said.includes(keyOf(p)));

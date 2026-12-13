@@ -20,7 +20,7 @@ const units = (def) => unitWarnings(def).map((w) => w.code);
 
 test('a membrane\'s fixed charge typed in mol/m³: it is said, with what to write; and written so, or a semiconductor\'s, nothing is', () => {
   const said = unitWarnings(gel(-100)); assert.deepEqual(said.map((w) => [w.code, w.where]), [['units.charge', 'regions[1].fixedCharge']]);
-  assert.match(said[0].message, /100 \* FARADAY/); assert.match(describe(gel(-100)), /fixedCharge is C\/m³/);
+  assert.match(said[0].fix, /100 \* FARADAY/); assert.match(describe(gel(-100)), /fixedCharge is C\/m³/);
   // (Donnan's, −25.69 mV·asinh(1): the number the slip hides)
   const r = ok(compile(gel(-100 * FARADAY)).solve()), k = r.region.findIndex((n, q) => q > 2 && r.region[q - 3] === n && r.x[q] > 1.4e-5); assert.ok(Math.abs(r.phi[k] - r.phi[0] + 0.0226448) < 1e-5, `${r.phi[k] - r.phi[0]}`);
   for (const q of [-100 * FARADAY, -1 * FARADAY, 0, undefined, { x: [0, 1e-5, 2e-5], values: [0, -10 * FARADAY, 0] }]) assert.deepEqual(units(gel(q)), [], String(q));
@@ -28,7 +28,8 @@ test('a membrane\'s fixed charge typed in mol/m³: it is said, with what to writ
 
 test('a nerve warmed without its gates: their temperature is said, and the one edit that takes both', () => {
   assert.deepEqual([units(axon(279.45)), units(axon(298.15)), units(axon(298.15, 279.45))], [[], [], ['units.gates']]);
-  assert.match(unitWarnings(axon(298.15, 279.45))[0].message, /279.* K, in a device at 298.* K, where they are 7\.8\d* times faster; write the gates of hodgkinHuxley\(\{ T: 298\.15 \}\)/);
+  const [w] = unitWarnings(axon(298.15, 279.45));
+  assert.match(w.message, /rates for 279.* K, in a device at 298.* K, where they are 7\.8\d* times faster\. /); assert.match(w.fix, /write the gates of hodgkinHuxley\(\{ T: 298\.15 \}\)/);
 });
 
 test('live(): two edits in one tick that only hold together are taken together, in either order, and one refused alone is refused still', async () => {
