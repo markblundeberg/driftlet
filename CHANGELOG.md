@@ -69,6 +69,8 @@ major version.
   10¹⁴ times what silicon's band holds at the plate, and two warnings blamed the statistics and the grid. The documentation now says what
   a barrier is on p-type silicon: `zeroCharge: E_g − φ_B`. There the n-type φ_B makes a barrier 0.8 V high out of one of 0.3, unwarned still:
   that is a device too.
+- **Six more templates** (docs/templates.md): a light-emitting diode, an ion-exchange membrane between two salts, a lit semiconductor in water, an
+  electrochromic film, a nerve given two kicks, and one axon with a stretch of its sodium channels blocked.
 
 ## 2.7.0 (2026-12-13)
 

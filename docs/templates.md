@@ -12,7 +12,8 @@ On a page, show the result's warnings beside the answer. After checking `r.ok`, 
 - semiconductors: [a Schottky diode](#a-schottky-diode), [a MOS capacitor](#a-mos-capacitor),
   [a thin-film transistor](#a-thin-film-transistor-a-capacitance-along-a-channel),
   [traps in a layer of holes alone](#traps-in-a-layer-of-holes-alone-a-space-charge-limited-diode),
-  [a lamp switched off](#a-lamp-switched-off-the-photovoltages-decay);
+  [a lamp switched off](#a-lamp-switched-off-the-photovoltages-decay),
+  [a light-emitting diode](#a-light-emitting-diode);
 - electrochemistry: [two silver electrodes](#two-silver-electrodes-in-silver-nitrate),
   [a battery's electrolyte at a current](#a-batterys-electrolyte-at-a-current-changed-while-it-runs) (its cell edited mid-run),
   [a cyclic voltammogram](#a-cyclic-voltammogram), [a battery particle discharging](#a-battery-particle-discharging),
@@ -20,10 +21,15 @@ On a page, show the result's warnings beside the answer. After checking `r.ok`, 
   (an electrode spread through a film, and a cross-section that varies),
   [an electrode's double-layer capacitance](#an-electrodes-double-layer-capacitance-gouychapmanstern),
   [a semiconductor electrode's Mott–Schottky plot](#a-semiconductor-electrodes-mottschottky-plot),
-  [a concentration cell with transference](#a-concentration-cell-with-transference);
+  [a lit semiconductor in water](#a-lit-semiconductor-in-water) (a photoelectrode),
+  [a concentration cell with transference](#a-concentration-cell-with-transference),
+  [an ion-exchange membrane between two salts](#an-ion-exchange-membrane-between-two-salts),
+  [a film that ions and electrons enter](#a-film-that-ions-and-electrons-enter-electrochromic) (electrochromic);
 - physiology: [a cell membrane's resting potential](#a-cell-membranes-resting-potential),
-  [a voltage clamp](#a-voltage-clamp), [an action potential](#an-action-potential-ghk-channels),
-  [one travelling along an axon](#an-action-potential-travelling-along-an-axon).
+  [a voltage clamp](#a-voltage-clamp), [a nerve given two kicks](#a-nerve-given-two-kicks) (the refractory period),
+  [an action potential](#an-action-potential-ghk-channels),
+  [one travelling along an axon](#an-action-potential-travelling-along-an-axon),
+  [an axon with a stretch blocked](#one-axon-several-ports-a-stretch-with-its-sodium-channels-blocked).
 
 ## a Schottky diode
 
@@ -254,6 +260,73 @@ For a lamp that flashes or is chopped, `light` takes the waveforms a voltage doe
 `light: { lamp: pulse({ width: 1e-6, amplitude: 1 }) }`, or `square(…)`. A real junction's decay bends
 away from these lines at low voltage, where its depletion layer gives back the charge it stored: add the junction and
 it does.
+
+## a light-emitting diode
+
+A thin layer of smaller gap between an n-type and a p-type cladding: the steps at its faces hold both
+carriers in, and the pairs that meet there do one of three things. Those that meet directly (`kf`, a rate
+$`Bnp`$) make light; those caught by a defect (`srh`) or a third carrier (`auger`) make heat. With as many
+holes as electrons, N of each, the share that shines is the textbook $`BN^2/(AN + BN^2 + CN^3)`$: it climbs
+with the current as pairs outrun the defects, then droops. The voltage goes with the gap: here blue needs
+0.8 V more than red, the 0.8 eV between their gaps, with nothing else changed.
+
+```js
+import { compile, units, FARADAY } from 'driftlet';
+import { ohmic } from 'driftlet/kit';
+
+const T = 300, d = units.nm(20), tau = 50e-9; // the layer that shines; each carrier's lifetime at its defects, chosen
+const B = units.cm3PerS(2e-11), C = units.cm6PerS(1.7e-30); // radiative, chosen; Auger, InGaN's (Shen et al., Appl. Phys. Lett. 91, 141101 (2007), 1.4 to 2.0e-30; from memory, not opened)
+const nitride = (Eg) => ({ // the levels, mobilities and ε are round numbers near GaN's
+  epsr: 9.5, statistics: [{ type: 'fermi-dirac', species: ['e-', 'h+'] }], // the layer fills past N_c
+  species: {
+    'e-': { D: units.cm2PerS(5), mu0: 0, cRef: units.perCm3(2.3e18) },
+    'h+': { D: units.cm2PerS(0.3), mu0: units.eV(Eg), cRef: units.perCm3(2e19) },
+  },
+});
+const led = (Eg) => compile({
+  T,
+  species: [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }],
+  materials: { layer: nitride(Eg), cladding: nitride(Eg + 0.5) },
+  regions: [
+    { name: 'n', material: 'cladding', length: units.nm(100), donors: units.perCm3(3e18) },
+    { name: 'layer', material: 'layer', length: d },
+    { name: 'p', material: 'cladding', length: units.nm(100), acceptors: units.perCm3(3e18) },
+  ],
+  // half of the extra gap is a step in the conduction band (right minus left), the rest in the valence band
+  interfaces: { 'n|layer': { step: { species: 'e-', value: units.eV(-0.25) } }, 'layer|p': { step: { species: 'e-', value: units.eV(0.25) } } },
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+  bulkReactions: [
+    { equation: 'e- + h+ = 0', kf: { layer: B } }, // light
+    { equation: 'e- + h+ = 0', srh: { layer: { tauN: tau, tauP: tau } } }, // heat, at a defect
+    { equation: 'e- + h+ = 0', auger: { layer: { Cn: C / 2, Cp: C / 2 } } }, // heat, to a third carrier
+  ],
+  grid: { hmin: units.nm(0.25), hmax: units.nm(5) },
+});
+const shining = (J) => { // the textbook's share, N by bisection: AN + BN² + CN³ = J/(Fd), A = 1/(τn + τp)
+  let lo = 0, hi = 1e3;
+  for (let k = 0; k < 60; k++) { const N = (lo + hi) / 2; if (N / (2 * tau) + B * N ** 2 + C * N ** 3 < J / (FARADAY * d)) lo = N; else hi = N; }
+  return (B * lo ** 2 * FARADAY * d) / J;
+};
+for (const [colour, Eg] of [['red', 1.9], ['blue', 2.7]]) {
+  const s = led(Eg).solve({ I: { right: 1e5 } }); // 10 A/cm²
+  console.log(`${colour}, ${(1240 / Eg).toFixed(0)} nm: ${s.terminals.right.V.toFixed(3)} V for a gap of ${Eg} eV`); // => 653 nm, 1.809 V, 459 nm, 2.609 V
+}
+let s;
+const blue = led(2.7);
+for (const J of [1e4, 1e5, 1e6, 1e7]) { // 1 to 1000 A/cm²
+  s = blue.solve({ ...(s && { from: s }), I: { right: J } });
+  console.log(`${J / 1e4} A/cm²: ${((100 * FARADAY * s.bulkReactions[0].total) / J).toFixed(1)}% of the pairs make light, ABC ${(100 * shining(J)).toFixed(1)}%`); // => 47.2%, 30.1%, 65.7%, 62.9%, 68.6%, 69.8%, 53.8%, 54.4%
+}
+```
+
+Below some 10 A/cm² the n side leaves more electrons in the layer than ABC counts, and more of the holes
+find one. The barriers matter: with one gap throughout (no steps), 0.3% of the pairs meet in the layer at 10
+A/cm², and the rest cross to the ohmic contacts. **At 10 A/cm² the voltage is below the gap, and that's
+right:** qV is a pair's free energy, and what the photon has beyond it comes from the lattice as heat. A
+lamp's own voltage is higher, its wires' and layers' resistance in series (`R` on the contact). The colour
+is yours to write, 1240 nm·eV over the gap. And this is the light made, not the light that gets out; a blue
+lamp's wells are 3 nm wide, where quantum levels and the crystal's polarisation fields (`sheetCharge`) move
+the numbers, and its droop has more than one proposed cause.
 
 ## two silver electrodes in silver nitrate
 
@@ -633,6 +706,69 @@ for (let k = 0; k < 24; k++) {
 console.log(`flat band: ${(V0 - VT).toFixed(4)} V from the intercept less kT/q, ${hi.toFixed(4)} V where the face holds no charge`); // => -0.1858 V from, -0.1858 V where
 ```
 
+## a lit semiconductor in water
+
+p-type silicon in acid, sunlit through it: light makes pairs, the field at the surface sends the electrons
+to the water, where they make hydrogen, and the holes go to the back contact. With `reference: RHE` the bath
+reads hydrogen's own potential, so a plain metal would start at 0 V. The dark electrode passes next to
+nothing, having no electrons to give; the lit one rests at the **photovoltage**, 0.58 V here, and passes its
+photocurrent at every potential well below. At rest the light's pairs all recombine, in the bulk and at the
+surface (velocity S), so the photovoltage is a solar cell's $`V_T \ln(J_{\mathrm{ph}}/J_0 + 1)`$, with
+$`J_0 = (F n_i^2/N_A)\,(S + (D_n/L_n)\coth(L/L_n))`$.
+
+```js
+import { compile, units, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { ohmic, bath, aqueous, semiconductor, siliconSunlight, RHE } from 'driftlet/kit';
+
+const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY, NA = units.perCm3(1e16), L = units.um(100), tau = 10e-6; // chosen
+const Si = semiconductor('Si', { T }), { 'e-': e, 'h+': h } = Si.materials.Si.species, acid = { 'H+': 1000, 'ClO4-': 1000 }; // 1 M
+const electrode = ({ k0, S }) => compile({
+  T,
+  library: [Si, aqueous(['H+', 'ClO4-'], { epsr: 0 })],
+  regions: [
+    { name: 'acid', material: 'water', length: units.um(5), c0: acid, grid: { hmin: 0.5e-6, hmax: 1e-6 } },
+    { name: 'Si', material: 'Si', length: L, acceptors: NA, grid: { hmin: units.nm(0.5), hmax: units.um(1) } },
+  ],
+  interfaces: {
+    'acid|Si': {
+      dipole: -0.39, capacitance: { C: 0.2 }, diffuse: { epsr: 78.4 }, // the band edges against the water: an estimate from electron affinities (docs/alignment.md), not data
+      reactions: [ // each in proportion to the carriers at the surface (alpha 0: the bands' edges stay put, so the drive moves the carriers)
+        { equation: 'e- + H+ = halfH2', fixed: { halfH2: 0 }, k0, alpha: 0 }, // hydrogen, at 1 bar
+        { equation: 'e- + h+ = 0', k0: (S * e.cRef * h.cRef) / NA, alpha: 0 }, // recombination at the surface, at a velocity S (m/s) where the holes are the doping's
+      ],
+    },
+  },
+  contacts: { left: bath(acid, { reference: RHE, V: 0 }), right: ohmic({ V: 0 }) }, // the silicon's V is its potential against RHE
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }],
+  light: siliconSunlight(), // one sun, from the left, through the water
+});
+const ni2 = e.cRef * h.cRef * Math.exp(-h.mu0 / (GAS_CONSTANT * T)), Ln = Math.sqrt(e.D * tau);
+const surfaces = { 'a good surface': { k0: 1, S: 1 }, 'a slower catalyst': { k0: 0.03, S: 1 }, 'a bad surface': { k0: 1, S: 1000 } }; // chosen
+for (const [name, p] of Object.entries(surfaces)) {
+  const dev = electrode(p), dark = dev.solve({ light: 0, I: { right: 0 } });
+  const rest = dev.solve({ from: dark, light: 1, I: { right: 0 } }); // the lit electrode at open circuit
+  let lit = rest, unlit = dark;
+  const J = [0.4, 0.3, 0.2, 0].map((V) => {
+    lit = dev.solve({ from: lit, V: { right: V } });
+    unlit = dev.solve({ from: unlit, V: { right: V } });
+    return [lit, unlit].map((s) => s.terminals.right.current);
+  });
+  const J0 = ((FARADAY * ni2) / NA) * (p.S + e.D / Ln / Math.tanh(L / Ln)), theory = VT * Math.log(-J.at(-1)[0] / J0 + 1);
+  console.log(`${name}: rest ${dark.terminals.right.V.toFixed(3)} V dark, ${rest.terminals.right.V.toFixed(3)} V lit (theory ${theory.toFixed(3)})`); // => 0.000 V dark, 0.577 V lit, 0.578, 0.000 V dark, 0.577 V lit, 0.578, 0.000 V dark, 0.496 V lit, 0.496
+  console.log(`  at 0.4, 0.3, 0.2 and 0 V: lit ${J.map(([j]) => j.toFixed(0)).join(', ')} A/m², dark within ${Math.max(...J.map(([, j]) => Math.abs(j))).toFixed(2)}`); // => -22, -262, -340, -343 A/m², -1, -30, -271, -343 A/m², -1, -42, -299, -342 A/m²
+}
+```
+
+Two things go wrong at a surface, and the curves tell them apart: a slower catalyst leaves the photovoltage
+alone and moves the curve, the electrons piling up until they react as fast as they come; recombination
+takes the photovoltage itself. **The photovoltage is all that light takes off the supply:** splitting water
+asks 1.23 V and what both electrodes' reactions ask besides, so with no supply at all the photovoltage would
+have to beat that, and no lamp gets silicon, with a 1.12 eV gap, there. For an n-type electrode making
+oxygen, turn it round: `donors`, and `h+` in the reaction. On a slider, start from the last state (`from`;
+for new hardware `edit`, then `carry`): started cold at a voltage far from rest, a device like this can
+refuse. Where a catalyst is so slow that the electrons crowd at the surface, the result warns
+(`statistics.degenerate`) and names the Fermi–Dirac statistics to give.
+
 ## a concentration cell with transference
 
 Two electrodes reversible to Cl⁻, one held and one at open circuit, with two strengths of HCl
@@ -673,6 +809,119 @@ for (const activity of [null, { type: 'debye-huckel', species: ['H+', 'Cl-'], ep
   console.log(`${activity ? 'Debye–Hückel' : 'ideal'}: ${(E * 1e3).toFixed(3)} mV, theory ${(theory * 1e3).toFixed(3)}; the junction's share ${((2 * tPlus - 1) / (2 * tPlus)).toFixed(4)}`); // => -97.122 mV, -97.123, -93.731 mV, -93.732
 }
 ```
+
+## an ion-exchange membrane between two salts
+
+A thick membrane is a region with `fixedCharge`, its faces to the water the default (a Donnan face between
+strictly neutral solutions). Its fixed anions are balanced by Na⁺, which crosses; Cl⁻ is nearly shut out. At
+rest it reads almost Nernst's voltage for the two salts, the dilute side positive. Driven, Na⁺ leaves the
+dilute side's still water faster than diffusion brings salt to the membrane's face, the concentration there
+falls in a straight line, and where it reaches nothing is the **limiting current**, with δ the still layer's
+thickness:
+
+```math
+J_{\mathrm{lim}} = \frac{2 F D_{\mathrm{Na}} c}{\delta} - F N_{\mathrm{Cl}}\left(1 + \frac{D_{\mathrm{Na}}}{D_{\mathrm{Cl}}}\right),
+```
+
+the first term a perfect membrane's, the second the leak's ($`N_{\mathrm{Cl}}`$, its flux in the current's
+direction, is negative).
+
+```js
+import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { bath, aqueous, IONS } from 'driftlet/kit';
+
+const T = 298.15, still = 100e-6, ions = ['Na+', 'Cl-'], salt = (c) => ({ 'Na+': c, 'Cl-': c });
+const lib = aqueous(ions, { epsr: 0 }); // strictly neutral
+// 1 M of fixed anions, ions a tenth as fast as in water: near a Nafion's, chosen
+lib.materials.membrane = { epsr: 0, species: Object.fromEntries(ions.map((s) => [s, { ...lib.materials.water.species[s], D: IONS[s].D / 10 }])) };
+const dev = compile({
+  T,
+  library: [lib],
+  regions: [
+    { name: 'dilute', material: 'water', length: still }, // the still water beside the membrane; the stirred salts are the baths
+    { name: 'membrane', material: 'membrane', length: 180e-6, fixedCharge: -1000 * FARADAY }, // C/m³
+    { name: 'strong', material: 'water', length: still },
+  ],
+  contacts: { left: bath(salt(10), { reference: 'phi', V: 0 }), right: bath(salt(100), { reference: 'phi', V: 0 }) }, // 10 and 100 mM
+  grid: { hmin: 0.1e-6, hmax: 5e-6 }, // fine where the salt runs out
+});
+let s = dev.solve({ I: { left: 0 } });
+console.log(`at rest ${(1e3 * s.terminals.left.V).toFixed(1)} mV, Nernst ${(((1e3 * GAS_CONSTANT * T) / FARADAY) * Math.log(10)).toFixed(1)}`); // => 56.5 mV, Nernst 59.2
+const face = s.region.indexOf(1) - 1; // the last node of the dilute water
+for (const V of [0, 0.1, 0.2, 0.3, 0.5, 1]) { // the dilute side positive: salt leaves it (electrodialysis). At 0 V, the salts drive the current themselves
+  s = dev.solve({ from: s, V: { left: V } });
+  console.log(`${V} V: ${s.terminals.left.current.toFixed(1)} A/m², ${s.c['Na+'][face].toFixed(2)} mM at the membrane`); // => -31.1 A/m², 22.46 mM, 14.0 A/m², 5.41 mM, 25.9 A/m², 0.93 mM, 28.0 A/m², 0.14 mM, 28.4 A/m², 0.00 mM, 28.4 A/m², 0.00 mM
+}
+const perfect = (2 * FARADAY * IONS['Na+'].D * 10) / still, leak = FARADAY * s.flux['Cl-'][0] * (1 + IONS['Na+'].D / IONS['Cl-'].D);
+console.log(`the limit: ${perfect.toFixed(1)} for a perfect membrane, ${(perfect - leak).toFixed(1)} with this one's leak`); // => 25.7 for a perfect membrane, 28.3 with
+```
+
+The membrane isn't what limits the current: the water beside it is, so stirring (a thinner layer) raises the
+limit and a better membrane doesn't. **Past the limit this curve is flat and a real one climbs again,** the
+water beside the membrane starting to swirl in the strong field (not 1D) and to split: say so where the
+plateau is drawn. An anion-exchange membrane is the same with `fixedCharge` positive; a cell of both,
+alternating, desalts. A bipolar membrane is one of each, back to back, with H⁺ and OH⁻ besides and an ε > 0
+where they meet. What it passes is set by how fast water breaks up in that seam, which the field and a
+catalyst speed up by a factor nothing here computes: at a factor you choose, its current climbs gently with
+the voltage, as the seam widens, with no sudden onset.
+
+## a film that ions and electrons enter (electrochromic)
+
+Tungsten oxide between a wire, which gives electrons and blocks Li⁺, and an electrolyte, which gives Li⁺ and
+blocks electrons. Each Li⁺ that comes in brings an electron round the circuit, and the blue is the
+electrons': **the tint is the charge passed**, $`T = T_0\,10^{-\eta Q}`$. Both carriers sit on the oxide's
+sites (`redlich-kister` for Li⁺, its `A` the slope of the voltage curve; `lattice` for the electrons), so a
+film filled to x rests at $`E(x) = E_0 - ax - 2V_T \ln(x/(1-x))`$ against the Li⁺ side. With electrons the
+faster, the film fills as fast as Li⁺ diffuses down that curve, $`D\,(F/RT)\,x\,|dE/dx|`$, 3 times its own D
+when clear and 20 when dark. Then `I: 0` disconnects it, and it holds.
+
+```js
+import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { ohmic } from 'driftlet/kit';
+
+const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY, L = 300e-9; // a 300 nm film
+const cMax = 25000, E0 = 2.8, a = 1, eta = 4e-3, T0 = 0.8; // sites (mol/m³), the curve (V against Li⁺/Li), m²/C of tint, the bare film: round numbers near WO3's, chosen
+const E = (x) => E0 - a * x - 2 * VT * Math.log(x / (1 - x));
+const dev = compile({
+  T,
+  species: [{ name: 'e-', z: -1, cRef: cMax }, { name: 'Li+', z: 1, cRef: cMax }],
+  materials: {
+    WO3: {
+      epsr: 0, // strictly neutral: an electron for every Li⁺
+      species: { 'e-': { D: 1e-11, mu0: 0 }, 'Li+': { D: 1e-16, mu0: -E0 * FARADAY } }, // chosen
+      statistics: [{ type: 'redlich-kister', species: ['Li+'], cMax, A: [(-a * FARADAY) / 2] }, { type: 'lattice', species: ['e-'], cMax }],
+    },
+  },
+  regions: [{ name: 'film', material: 'WO3', length: L, c0: { 'Li+': 0.01 * cMax, 'e-': 0.01 * cMax } }],
+  contacts: {
+    left: ohmic({ carriers: ['e-'], V: 3, phi: 'uncharged' }), // the wire, at 3 V: clear
+    right: { V: 0, terminal: 'Li+', species: { 'Li+': 'equilibrium', 'e-': 'blocked' }, phi: 'uncharged' }, // the electrolyte
+  },
+  grid: { hmin: 1e-9, hmax: 6e-9 },
+});
+let s = dev.solve();
+const clear = s.c['Li+'][0] / cMax;
+let Q = 0; // the charge passed since, C/m²
+const run = (by, drive) => {
+  s = dev.advance({ from: s, by, record: { every: by }, ...drive });
+  if (!s.ok) throw new Error(s.reason); // (a page shows it)
+  Q -= s.trace.total.left; // electrons in at the left are a negative current there
+  return `${(100 * T0 * 10 ** (-eta * Q)).toFixed(0)}% of the light, filled to ${(clear + Q / (FARADAY * cMax * L)).toFixed(3)}`;
+};
+console.log(`clear: filled to ${clear.toFixed(4)}, where the curve reads ${E(clear).toFixed(3)} V`); // => 0.0150, 3.000 V
+for (const by of [5, 15, 20]) console.log(`at 2.4 V, ${by} s more: ${run(by, { V: { left: 2.4 } })}`); // => 36% of the light, 0.138, 15% of the light, 0.260, 8% of the light, 0.352
+const held = run(3600, { I: { left: 0 } }), x = clear + Q / (FARADAY * cMax * L);
+console.log(`an hour disconnected: ${held}, at ${s.terminals.left.V.toFixed(3)} V; the curve ${E(x).toFixed(3)}`); // => 8% of the light, filled to 0.352, at 2.479 V
+```
+
+A separate integration of the same diffusion gives the same three fillings within 0.001. Disconnected, the
+tint stays while the voltage climbs back to the curve's, as the Li⁺ evens out through the film: **it's the
+charge that tints.** The voltage says how far it would go, the current how fast it's going. A real window
+fades over hours or days by what isn't here, electrons leaking through the electrolyte; and it has a second
+film that gives up the Li⁺ this one takes, so half the voltage story is the other film's. A whole pane
+darkens from its edges in, over minutes, because the clear conductor's sheet resistance is in the way:
+sideways, another problem. Any mixed conductor with one side that blocks ions and one that feeds them is
+this device.
 
 ## a cell membrane's resting potential
 
@@ -784,6 +1033,60 @@ The run reads each channel off a chain of short advances, each result's
 terminal current, `record: { every }`'s `trace.terminals.right.current`, is the three channels'
 sum with the membrane's charging.
 
+## a nerve given two kicks
+
+[The voltage clamp](#a-voltage-clamp)'s membrane with its inside let go (`I: 0`): a kick of current through
+it fires a spike, and for some milliseconds after, a second needs a harder kick, or none will do. Each
+threshold is found by bisection from the state the first spike left, a wait after the first kick began,
+"fired" meaning that V passes 0 mV once the kick is over.
+
+```js
+import { compile } from 'driftlet';
+import { bath, aqueous, hodgkinHuxley, pulse, shift } from 'driftlet/kit';
+
+const T = 279.45; // HH's 6.3 °C
+const out = { 'Na+': 440, 'K+': 20, 'Cl-': 450, 'A-': 10 }, inside = { 'Na+': 50, 'K+': 400, 'Cl-': 52, 'A-': 398 }; // squid, mM
+const water = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T });
+water.species.push({ name: 'A-', z: -1, cRef: 1000 });
+water.materials.water.species['A-'] = { D: 0.5e-9, mu0: 0 };
+const hh = hodgkinHuxley({ T });
+const dev = compile({
+  T,
+  library: [water],
+  regions: [{ name: 'out', material: 'water', length: 1e-6, c0: out }, { name: 'in', material: 'water', length: 1e-6, c0: inside }],
+  interfaces: { 'out|in': { capacitance: { C: 0.01 }, diffuse: { epsr: 85 }, gates: hh.gates, gating: { ...hh.gating, inside: 'in' }, species: { ...hh.species, 'A-': 'blocked' } } },
+  contacts: { left: bath(out, { reference: 'phi', V: 0 }), right: bath(inside, { reference: 'phi', I: 0 }) },
+  grid: { hmin: 20e-9, hmax: 0.2e-6 },
+});
+const kicked = (from, uA, by) => { // a 0.5 ms kick of uA (µA/cm²), starting now
+  const r = dev.advance({ from, by, I: { right: shift(pulse({ start: 0, width: 0.5e-3, amplitude: uA * 0.01 }), from) }, promise: false, record: { every: 0.05e-3 } });
+  if (!r.ok) throw new Error(r.reason);
+  return r;
+};
+const fires = (from, uA) => kicked(from, uA, 6e-3).trace.terminals.right.V.some((V, k) => k > 10 && V > 0); // (the kick ends at row 10)
+const threshold = (from) => {
+  let lo = 0, hi = 128;
+  if (!fires(from, hi)) return 'none up to 128';
+  while (hi - lo > 1) { const m = (lo + hi) / 2; if (fires(from, m)) hi = m; else lo = m; }
+  return hi;
+};
+const rest = dev.solve(); // between two baths, a true rest
+console.log(`at rest, ${(1e3 * rest.terminals.right.V).toFixed(1)} mV: ${threshold(rest)} µA/cm²`); // => -62.5 mV: 9 µA/cm²
+for (const wait of [5, 7, 8, 10, 12, 16]) { // ms after a first kick of 30 µA/cm²
+  const s = kicked(rest, 30, wait * 1e-3), { h, n } = s.interfaces['out|in'].gates;
+  console.log(`${wait} ms: ${threshold(s)} µA/cm²; h ${h.toFixed(2)}, n ${n.toFixed(2)}`); // => none up to 128, 102, 71, 39, 22, 7
+}
+```
+
+A separate integration of Hodgkin and Huxley's four equations gives these thresholds within the bisection's
+1 µA/cm². It also says which gate is in the way, by putting one back at its resting value just before the
+second kick. **In the squid's equations potassium does most of the blocking at 4 to 7 ms, not sodium's
+inactivation, the usual first explanation.** At 6 ms the threshold is about 200 µA/cm² as the spike left it,
+121 with h (sodium's inactivation) put back, 39 with n (potassium's gate), 25 with both, against 9 at rest.
+Both count, so name both. By 16 ms the second kick is easier than the first, the membrane swinging back past
+its rest. "None" is up to the kick you stop at: there's no sharp end to the refractory period, and a late
+spike can be a small one, so the 0 mV that counts as firing is a choice to state.
+
 ## an action potential (GHK channels)
 
 `hodgkinHuxley`'s channels are linear, $`g(V - E)`$, as Hodgkin and Huxley wrote them; real
@@ -846,7 +1149,8 @@ volume, so each `G` is times `area`, the membrane per volume, 2/a. Cable theory 
 comes out of the ions' drift. `ports.membrane.Vm[j]` and `ports.membrane.gates[name][j]` give the
 membrane at each node. Both ends are sealed, and the stimulus is a second port injecting K⁺ near
 one end, a current per volume (so a thinner axon needs it as $`1/a`$). A myelinated axon is
-regions, each with its own port (an internode's just a small capacitance).
+one region with several ports, each with its `window`, an internode's just a small capacitance
+([an axon in parts](#one-axon-several-ports-a-stretch-with-its-sodium-channels-blocked)).
 
 Nothing warns of a grid too coarse for the spike's front, so this template measures the speed on
 two: it comes out 3% low on 2 mm cells and 0.2% low on 0.5 mm, against 18.74 m/s on 0.125 mm
@@ -894,3 +1198,52 @@ console.log(`${speeds[0].toFixed(2)} m/s on 2 mm cells, ${speeds[1].toFixed(2)} 
 currents ([advance](device.md#advance)): the speed is read from φ, which no terminal reports. With
 the promise at rtol 1e-6 the same runs give 18.17 and 18.70 m/s (6 Dec 2026): the per-step tier is
 within 1e-3 here.
+
+## one axon, several ports: a stretch with its sodium channels blocked
+
+An axon that changes along its length (a drugged stretch, a node of Ranvier, a bare end) stays **one
+region**: give it one membrane port for each part, each with its `window`. The axoplasm has no faces then,
+and nothing to align or to say at them. Here a stretch from x = 20 mm has a share of its Na⁺ channels shut,
+and the question is whether the spike comes out at 55 mm.
+
+```js
+import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { hodgkinHuxley, pulse, shift } from 'driftlet/kit';
+
+const T = 291.65, VT = (GAS_CONSTANT * T) / FARADAY, a = 238e-6, area = 2 / a, L = 0.06; // the axon above
+const inside = { 'Na+': 50, 'K+': 400, 'Cl-': 52.5, 'A-': 397.5 }; // mM
+const outside = { 'Na+': 50 * Math.exp(0.05 / VT), 'K+': 400 * Math.exp(-0.077 / VT), 'Cl-': 52.5 * Math.exp(0.054387 / VT) };
+const D = 1 / 0.354 / ((FARADAY * FARADAY) / (GAS_CONSTANT * T)) / (50 + 400 + 52.5), sp = (d) => ({ D: d, mu0: 0 });
+const hh = hodgkinHuxley({ T });
+const membrane = (window, open = 1) => ({ // `open`: the share of Na⁺ channels left working
+  region: 'axon', window, V: 0, area, capacitance: { C: 0.01, zeroCharge: 0 }, bath: { c: outside, reference: 'phi' }, gates: hh.gates,
+  species: Object.fromEntries(Object.entries(hh.species).map(([ion, link]) => [ion, { ...link, G: link.G * area * (ion === 'Na+' ? open : 1) }])),
+});
+const axon = (length, open) => compile({
+  T,
+  species: Object.keys(inside).map((name) => ({ name, z: name.endsWith('+') ? 1 : -1, cRef: 1000 })),
+  materials: { axoplasm: { epsr: 0, species: { 'Na+': sp(D), 'K+': sp(D), 'Cl-': sp(D), 'A-': sp(1e-12) } } },
+  regions: [{ name: 'axon', material: 'axoplasm', length: L, c0: inside }],
+  ports: {
+    before: membrane([0, 0.02]), numb: membrane([0.02, 0.02 + length], open), after: membrane([0.02 + length, L]),
+    stim: { region: 'axon', window: [0, 1e-3], terminal: 'K+', species: { 'K+': { type: 'conductance', G: 1e6 } }, I: 0 },
+  },
+  grid: { hmin: 1e-3, hmax: 1e-3 },
+});
+for (const [length, open] of [[0.02, 1], [0.02, 0.4], [0.02, 0.3], [0.005, 0.001]]) {
+  const dev = axon(length, open), rest = dev.advance({ by: 30e-3, promise: false }); // settled, cold from the concentrations
+  const stim = shift(pulse({ start: 0, width: 0.2e-3, amplitude: 30 }), rest);
+  const run = dev.advance({ from: rest, by: 6e-3, I: { stim }, promise: false, record: { every: 0.02e-3, probes: [{ x: 0.055, quantity: 'phi' }] } });
+  if (!run.ok) throw new Error(run.reason);
+  const v = run.trace.probes[0], k = v.findIndex((V) => V > 0);
+  console.log(`${length * 1e3} mm with ${100 * open}% open: ${k < 0 ? 'stopped' : `through, at 55 mm after ${((run.trace.t[k] - rest.time) * 1e3).toFixed(2)} ms`}`); // => through, 3.32 ms, through, 3.86 ms, stopped, through, 3.76 ms
+}
+```
+
+A separate integration of the cable equation with Hodgkin and Huxley's gates puts the edge in the same
+place: a 20 mm stretch passes the spike with 34% of its channels open and stops it with 32%, a 10 mm one
+passes it at 30% and not at 20%, and 5 mm with none at all is jumped, the current from the live side
+reaching across (this axon's length constant is some 7 mm). So a block needs a dose and a length, which is
+the slip to avoid: channels shut isn't a spike stopped. The length scales as $`\sqrt a`$: by that rule 20 mm
+here is under 1 mm on a fibre 1 µm across. (Give a share of none as a small one: a conductance of 0 is
+refused.)

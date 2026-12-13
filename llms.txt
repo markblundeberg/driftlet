@@ -14,9 +14,8 @@ options object, starts from the state you pass as `from`, and returns one result
 
 Read on in order: a first page, the rules that keep a page right, how a device is written and
 read, transients, level diagrams, then the template nearest your device (a pn junction, a solar
-cell, an electrode in a stirred solution; docs/templates.md has sixteen more, from a MOS
-capacitor and a cyclic voltammogram to a battery particle and an action potential). Every code
-block runs in the test suite and prints its closed-form check; a number after `// =>` is what that
+cell, an electrode in a stirred solution; docs/templates.md has 23 more, named at the end). Every
+code block runs in the test suite and prints its closed-form check; a number after `// =>` is what that
 line prints, which a test holds it to. The references are in docs/: device.md (the definition,
 calls and results), kit.md, conventions.md, visualization.md, alignment.md, statistics.md,
 data.md, reliability.md (validation, known limits), experiments.md, and migration.md for a 1.x
@@ -615,20 +614,19 @@ for (let k = 1; k < t.length; k++) {
 }
 ```
 
-More in docs/templates.md, one line each here:
+More in docs/templates.md:
 
-- **A cell of two silver electrodes**: each face a double layer (a Stern capacitor and its diffuse
-  layer) carrying the silver couple, against Nernst through the couple's redox `level`.
-- **A cyclic voltammogram**: this electrode driven by `triangle({ from, to, period })` in a layer a
-  few hundred µm deep, against Randles–Ševčík; a slider's deep layer adds iR at fast scans.
-- **A battery particle discharging**: an insertion host's lithium on `cMax` sites by its OCV curve,
-  `until` a cutoff; its `mu0` must sit near the curve's μ, or nothing passes.
-- **A battery's electrolyte at a current**, its cell edited while it runs, against Sand's time.
-- **A lamp switched off**: a wafer's photovoltage decaying, its slope the carriers' lifetime.
-- **A cell membrane's resting potential**: a capacitor face crossed by permeabilities and a pump,
-  against Mullins–Noda; V_m = φ_in − φ_out is read from `r.phi` at the two ends.
-- **A MOS capacitor's C–V**: an oxide, a gate's capacitive face aligned from vacuum levels, and the
-  capacitance from `impedance`, against the flat-band Debye length.
+- **Semiconductors**: a Schottky diode, a MOS capacitor's C–V, a thin-film transistor, traps in a
+  layer of holes, a lamp switched off (the photovoltage's decay), a light-emitting diode (the pairs
+  that shine, its gap against its voltage).
+- **Electrochemistry**: two silver electrodes, a battery's electrolyte at a current, a cyclic
+  voltammogram, a battery particle discharging (its `mu0` must sit near the curve's μ, or nothing
+  passes), corrosion under a drop, a double layer's capacitance, a Mott–Schottky plot, a lit
+  semiconductor in water (dark and lit curves, the photovoltage), a concentration cell, an
+  ion-exchange membrane (its limiting current), an electrochromic film (ions and electrons enter).
+- **Physiology**: a cell membrane's rest (V_m = φ_in − φ_out, from `r.phi` at the two ends), a voltage
+  clamp, a nerve given two kicks (refractory), an action potential, one along an axon, an axon with a
+  stretch blocked (one region, several ports, each with its `window`).
 
 ## Exports
 
