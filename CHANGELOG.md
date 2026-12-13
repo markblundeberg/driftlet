@@ -7,6 +7,9 @@ major version.
 
 - **An electrode driven far past what its double layer lets through** (an analytic `diffuse` layer repelling the reactant) could stall: there
   the rate sits at the layer's limit, and its slopes were rounding, or `NaN` from some 16 decades past it. Both are right now, at any drive.
+- **A membrane that holds a charge starts from its solutions.** With a `sheetCharge`, or an ion adsorbed on it (`inner`), between strictly
+  neutral solutions, a cold `advance()` (how a cell without a pump is started) was refused, calling a neutral `c0` charged. It now starts with
+  the charge's counter-ions in its diffuse layer, drawn from the cell beside it.
 
 ## 2.7.0 (2026-12-13)
 

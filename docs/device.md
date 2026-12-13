@@ -190,6 +190,8 @@ regions: [
     (electrons follow an injected hole packet). That fill-in is right in a quasi-neutral bulk
     (it's what dielectric relaxation would do), not where the rest state carries charge: a packet
     laid into a junction starts with the junction itself unformed.
+    Beside a membrane that holds a charge (a `sheetCharge`, an adsorbed ion), an analytic `diffuse`
+    layer starts with that charge's counter-ions, drawn from the cell beside it.
   - **The grid isn't refined to fit a profile.** Where it's steeper than the cells under it, the
     start is the profile sampled at the nodes, something else, and nothing warns: give the
     region a grid that resolves it.

@@ -171,7 +171,7 @@ import { tableStore } from './host.js';
 import { stateFacts, driveFacts, weightOf, conservedTotals } from './facts.js';
 import { leftNullSpace } from './integer.js';
 import { sample, stepNewton } from './step-newton.js';
-import { projectStart, floatingConductors, chargelessTerminal, grounding } from './step-start.js';
+import { projectStart, floatingConductors, chargelessTerminal, grounding, shiftFor } from './step-start.js';
 import { floatingPlateSlots } from './clusters.js';
 import { storagePlan } from './storage.js';
 import { addTerm } from './kernels/sum.js';
@@ -1147,24 +1147,6 @@ function restock(model, old, from, had, totals, onto) {
   const plain = meet(false).far;
   if (!(plain <= 1e-12)) { const grown = meet(true).far; if (!(grown <= LAW_KEPT && grown < plain)) { if (plain <= LAW_KEPT) meet(false); else put(new Float64Array(m + 1)); } }
   for (const { o, a, excess, x, w } of parts) if (x || w) { o.amount.fill(0); addTerm(o.amount, 1, a, 0); addTerm(o.amount, 1, excess, 0); }
-}
-
-// ψ for which Σ z·b·exp(−zwψ) = want (b, w > 0): the sum falls as ψ rises. Newton's, kept between its bounds. Where no ψ does, null.
-function shiftFor(ions, want) {
-  if (!ions.length || (want <= 0 && ions.every(([, z]) => z > 0)) || (want >= 0 && ions.every(([, z]) => z < 0))) return null;
-  let psi = 0, lo = -700, hi = 700;
-  for (let it = 0; it < 200; it++) {
-    let f = -want, slope = 0, size = Math.abs(want);
-    for (const [b, z, w = 1] of ions) { const a = b * Math.exp(-z * w * psi); f += z * a; slope += z * z * w * a; size += Math.abs(z * a); }
-    if (Math.abs(f) <= 2 * Number.EPSILON * size) break;
-    if (f > 0) lo = psi; else hi = psi;
-    let to = psi + f / slope;
-    if (!(to > lo && to < hi)) to = 0.5 * (lo + hi);
-    if (Math.abs(to - psi) > 5) to = psi + 5 * Math.sign(to - psi);
-    if (to === psi) break;
-    psi = to;
-  }
-  return psi;
 }
 
 // The old state read by place: (w) → { w, total, gross }, a combination over the new device's stretches and

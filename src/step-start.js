@@ -198,6 +198,38 @@ function ground(model, x) {
   evaluate(model, x.u, x.uLo, x.V, x.ws);
 }
 
+// ψ for which Σ z·b·exp(−zwψ) = want (b, w > 0): the sum falls as ψ rises. Newton's, kept between its bounds. Where no ψ does, null.
+export function shiftFor(ions, want) {
+  if (!ions.length || (want <= 0 && ions.every(([, z]) => z > 0)) || (want >= 0 && ions.every(([, z]) => z < 0))) return null;
+  let psi = 0, lo = -700, hi = 700;
+  for (let it = 0; it < 200; it++) {
+    let f = -want, slope = 0, size = Math.abs(want);
+    for (const [b, z, w = 1] of ions) { const a = b * Math.exp(-z * w * psi); f += z * a; slope += z * z * w * a; size += Math.abs(z * a); }
+    if (Math.abs(f) <= 2 * Number.EPSILON * size) break;
+    if (f > 0) lo = psi; else hi = psi;
+    let to = psi + f / slope;
+    if (it >= 120 || !(to > lo && to < hi)) to = 0.5 * (lo + hi); // (past 120 rounds every one bisects, so that the cap is never an answer)
+    else if (Math.abs(to - psi) > 5) to = psi + 5 * Math.sign(to - psi);
+    if (to === psi) break;
+    psi = to;
+  }
+  return psi;
+}
+
+// Cold, beside a diffuse layer: a charge a face's plane holds of its own (a membrane's sheet, an adsorbed ion at its seed) starts with its counter-ions in the layer,
+// drawn from its edge box (the box's ions at the ψ that leaves them that much charge), as any conducting solution has them within a dielectric time. A c0 says what the
+// solution is, not its layers; and a closed cluster holds no net charge, so without them the start is none. Amends the edges' targets in Drows.
+function drawCounterIons(L, ws, gauss, Drows) {
+  const layered = new Map(L.stores.filter((st) => st.isotherm).map((st) => [st.box, st.gauss])), at = new Map(Drows.flatMap((d) => d.stores.map((st, k) => [st.index, [d, k]]))), own = new Map();
+  const start = (st) => { const q = at.get(st.index); return q ? q[0].targets[q[1]] : ws.amount[st.index]; };
+  for (const g of gauss) for (const st of L.chargeBox.get(g) ?? []) if (layered.has(st.box) && layered.get(st.box) !== g) own.set(st.box, (own.get(st.box) ?? 0) + st.charge * start(st));
+  for (const [box, charge] of own) {
+    const ions = (L.chargeBox.get(layered.get(box)) ?? []).filter((st) => !st.isotherm && at.has(st.index) && start(st) > 0), z = ions.map((st) => st.charge), was = ions.map(start);
+    const psi = shiftFor(was.map((n, j) => [n, z[j]]), was.reduce((t, n, j) => t + z[j] * n, -charge));
+    if (psi !== null) ions.forEach((st, j) => { const [d, k] = at.get(st.index), more = was[j] * Math.expm1(-z[j] * psi); d.targets[k] += more; d.target += more; });
+  }
+}
+
 // levels (a carry's, carry.js: Uint8Array over the solved rows, or null): from a sample before, each
 // compartment one of whose rows it marks keeps that row's level instead of its amount (a stretch open
 // to a reservoir, whose amount nothing conserves), its φ̂ found by Gauss at those levels.
@@ -406,6 +438,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
       frees: (st) => st.terminal >= 0 || (st.straddles && !islanded.has(st.index)) || (st.inputs.length > 0 && !(st.row >= 0 && st.row < L.n && kept.has(st.row))),
       counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < L.n && !keep[st.row],
     });
+    if (!before) for (const { gauss } of clusters) drawCounterIons(L, x.ws, gauss, Drows);
     for (const { row, sources, gauss } of clusters) {
       const g = sources.find(([r]) => L.kind[r] === 'V')?.[0] ?? row;
       if (g !== row) {
