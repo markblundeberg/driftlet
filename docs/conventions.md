@@ -56,7 +56,7 @@ const forward = (si) => compile({
     { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) },
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
-  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
   grid: { hmin: units.nm(1), hmax: units.nm(20) },
 }).solve({ V: { right: 0.5 } });
 
@@ -65,7 +65,7 @@ band['e-'].mu0 += -1 * FARADAY * s; // z = −1
 band['h+'].mu0 += +1 * FARADAY * s; // z = +1
 const a = forward(semiconductor('Si')), b = forward(moved);
 const apart = (u, v) => Math.max(...u.map((x, k) => Math.abs(x - v[k])));
-console.log(a.terminals.right.current.toFixed(4), b.terminals.right.current.toFixed(4)); // => 2198.3236, 2198.3236
+console.log(a.terminals.right.current.toFixed(4), b.terminals.right.current.toFixed(4)); // => 2206.8215, 2206.8215
 console.log((a.phi[0] - b.phi[0]).toFixed(4), apart(a.V['e-'], b.V['e-']) < 1e-12); // => 0.3000, true
 ```
 

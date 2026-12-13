@@ -32,7 +32,7 @@ const dev = compile({
     { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) },
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
-  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
   grid: { hmin: units.nm(1), hmax: units.nm(20) },
 });
 const r = dev.solve({ V: { right: 0.5 } }); // the p side at +0.5 V: forward bias

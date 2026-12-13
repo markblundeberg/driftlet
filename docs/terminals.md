@@ -211,11 +211,11 @@ const dev = compile({
     },
     right: ohmic({ V: 0 }),
   },
-  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
   grid: { hmin: units.nm(1), hmax: units.nm(40) },
 });
 const on = dev.solve({ from: dev.solve(), V: { left: 0.3 } }); // forward: the metal raised 0.3 V
-console.log(on.terminals.left.current.toFixed(1), on.terminals.left.links['e-']); // => 50.7, velocity
+console.log(on.terminals.left.current.toFixed(1), on.terminals.left.links['e-']); // => 50.8, velocity
 ```
 
 With $`v = A^* T^2/(F N_c)`$ ($`N_c`$ in mol/m³, the data library's `cRef` for e⁻) the forward

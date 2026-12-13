@@ -21,12 +21,12 @@ const dev = compile({
     { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) },
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
-  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
   grid: { hmin: units.nm(1), hmax: units.nm(20) },
 });
 const rest = dev.solve(); // cold: the definition's own start
 const on = dev.solve({ from: rest, V: { right: 0.5 } }); // from that state, the p side raised 0.5 V
-console.log(on.ok, on.terminals.right.current.toFixed(1), on.terminals.left.current.toFixed(1)); // => true, 2198.3, -2198.3
+console.log(on.ok, on.terminals.right.current.toFixed(1), on.terminals.left.current.toFixed(1)); // => true, 2206.8, -2206.8
 ```
 
 Three errors, each naming the fix:

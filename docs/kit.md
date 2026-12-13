@@ -32,12 +32,12 @@ const dev = compile({
     { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) },
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0.5 }) },
-  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
   grid: { hmin: units.nm(1), hmax: units.nm(20) },
 });
 console.log(JSON.stringify(ohmic({ V: 0.5 }))); // plain data: {"V":0.5,"terminal":"e-","phi":"bulk","species":{"e-":{"type":"equilibrium","offset":0},"h+":{…}}}
 const r = dev.solve();
-console.log(`I = ${r.terminals.right.current.toFixed(1)} A/m²`); // => I = 2198.3 A/m²
+console.log(`I = ${r.terminals.right.current.toFixed(1)} A/m²`); // => I = 2206.8 A/m²
 ```
 
 - **`ohmic({ carriers, V | I | R, phi })`** holds each carrier in equilibrium with a metal at the

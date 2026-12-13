@@ -290,14 +290,14 @@ const dev = compile({
     { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) },
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
-  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
   grid: { hmin: units.nm(5), hmax: units.nm(100) },
 });
 const on = dev.solve({ V: { right: 0.5 } });
 const fine = dev.regrid({ hmin: units.nm(2.5), hmax: units.nm(50) }); // same physics, a new grid
 const longer = dev.edit({ 'regions/n/length': units.um(2) }); // new hardware: '/'-paths by name
 const a = fine.solve({ from: fine.carry(on) }), b = longer.solve({ from: longer.carry(on) }); // each keeps on's drive
-console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', ')); // => 2605.2, 2604.8, 2288.2
+console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', ')); // => 2616.6, 2616.1, 2300.8
 ```
 
 - **`dev.regrid(grid)`**: the same device on another grid. The top-level options replace the

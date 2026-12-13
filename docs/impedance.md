@@ -134,12 +134,12 @@ const dev = compile({
     { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) },
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
-  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
   grid: { hmin: units.nm(5), hmax: units.nm(100) },
 });
 const br = dev.branch({ from: dev.solve(), terminal: 'right', to: 0.4 });
 const last = br.points.at(-1);
-console.log(br.end, br.events.map((e) => e.kind).join(), last.stability.verdict, last.terminals.right.current.toFixed(1)); // => reached to, end, stable, 56.3
+console.log(br.end, br.events.map((e) => e.kind).join(), last.stability.verdict, last.terminals.right.current.toFixed(1)); // => reached to, end, stable, 57.3
 ```
 
 | option | default | what it does |

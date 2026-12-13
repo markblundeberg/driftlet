@@ -69,14 +69,14 @@ const dev = live({
     { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) },
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
-  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
   grid: { hmin: 1e-9, hmax: 20e-9 },
 });
 for (const V of [0.1, 0.2, 0.3, 0.4]) dev.set({ V: { right: V } }); // as a slider would
 const { result, info } = await dev.set({ V: { right: 0.5 } });
-console.log(`I(0.5 V) = ${result.terminals.right.current.toFixed(1)} A/m², a ${info.start === 'from' ? 'warm' : info.start} solve`); // => 2198.3 A/m², a warm solve
+console.log(`I(0.5 V) = ${result.terminals.right.current.toFixed(1)} A/m², a ${info.start === 'from' ? 'warm' : info.start} solve`); // => 2206.8 A/m², a warm solve
 const longer = await dev.edit({ 'regions/n/length': 2e-6 });
-console.log(longer.info.start, longer.result.terminals.right.current.toFixed(1)); // => carried, 2170.9
+console.log(longer.info.start, longer.result.terminals.right.current.toFixed(1)); // => carried, 2179.3
 ```
 
 ## A device in a Worker: `driftlet/worker`
@@ -241,7 +241,7 @@ const svg = bandDiagram(r, { title: 'liquid junction', phi: true, xlim: [0, 1e-6
 console.log(svg.startsWith('<svg')); // => true (in a page: element.innerHTML = svg)
 ```
 
-A sweep of a silicon pn junction on a log axis, beside the ideal diode through its point at 0.3 V:
+A sweep of a silicon pn junction on a log axis, beside the ideal diode through its point at 0.5 V:
 
 ```js figure=diode-iv
 import { compile, units, FARADAY, GAS_CONSTANT } from 'driftlet';
@@ -256,7 +256,7 @@ const dev = compile({
     { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) },
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
-  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
   grid: { hmin: units.nm(1), hmax: units.nm(20) },
 });
 let s = dev.solve();
@@ -264,17 +264,19 @@ const sweep = []; // forward, the p side raised in 20 mV steps
 for (let k = 1; k <= 40; k++) sweep.push((s = dev.solve({ from: s, V: { right: 0.02 * k } })));
 const iv = terminalCurve(sweep, 'right', { label: 'drift–diffusion' });
 console.log(iv.ylabel); // => current into right (A/m²)
-// The ideal diode through the point at 0.3 V: J₀(e^{V/V_T} − 1), 60 mV a decade at 300 K.
-const VT = (GAS_CONSTANT * 300) / FARADAY, k = 14, J0 = iv.y[k] / Math.expm1(iv.x[k] / VT);
+// The ideal diode through the point at 0.5 V: J₀(e^{V/V_T} − 1), 60 mV a decade at 300 K.
+const VT = (GAS_CONSTANT * 300) / FARADAY, k = 24, J0 = iv.y[k] / Math.expm1(iv.x[k] / VT);
 const ideal = { x: iv.x, y: iv.x.map((V) => J0 * Math.expm1(V / VT)), dash: true, label: 'ideal diode' };
 const svg = lineChart([iv, ideal], { ylog: true, points: [{ x: iv.x[k], y: iv.y[k], label: 'fitted here' }] });
-console.log(`${(100 / Math.log10(iv.y[24] / iv.y[19])).toFixed(1)} mV a decade from 0.4 to 0.5 V`); // => 60.2
+const slope = (a, b) => ((1e3 * (iv.x[b] - iv.x[a])) / Math.log10(iv.y[b] / iv.y[a])).toFixed(1);
+console.log(`${slope(19, 24)} mV a decade from 0.4 to 0.5 V, ${slope(4, 9)} from 0.1 to 0.2 V`); // => 60.4 mV, 80.0 from
 ```
 
-![The current into a silicon pn junction's p side against its voltage from 0.02 to 0.8 V, the current on a log axis. The drift–diffusion curve runs straight at 60 mV a decade beside the dashed ideal diode fitted at 0.3 V, and bends below it past about 0.65 V, where the injected electrons approach the p side's doping.](figures/diode-iv.svg)
+![The current into a silicon pn junction's p side against its voltage from 0.02 to 0.8 V, the current on a log axis. Beside the dashed ideal diode fitted at 0.5 V, the drift–diffusion curve lies above it below about 0.3 V, where carriers recombine at traps inside the depletion layer, along it in the middle, and below it past about 0.65 V, where the injected electrons approach the p side's doping.](figures/diode-iv.svg)
 
 Through the middle the two lie together, at the ideal diode's slope, $`V_T \ln 10`$ or 60 mV a
-decade. Past about 0.65 V the simulated curve bends below: the electrons injected into the p side
+decade. Below about 0.3 V the simulated current is the larger: pairs recombine at traps inside the depletion
+layer (`srh`), which goes as $`e^{V/2V_T}`$, so the slope heads for 120 mV a decade, an ideality of 2. Past about 0.65 V it bends below: the electrons injected into the p side
 approach its doping (a third of it at 0.7 V, all of it by 0.76 V), which is high injection, and by
 0.8 V the slope is over 120 mV a decade.
 
