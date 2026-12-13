@@ -15,13 +15,13 @@
   },
   "salt · halves": {
    "of": 40,
-   "ok": 39,
+   "ok": 40,
    "said": 0,
    "refused": 0
   },
   "salt · back": {
    "of": 40,
-   "ok": 37,
+   "ok": 38,
    "said": 0,
    "refused": 0
   },
@@ -123,7 +123,7 @@
   },
   "pulse · back": {
    "of": 40,
-   "ok": 39,
+   "ok": 40,
    "said": 0,
    "refused": 0
   },
@@ -333,13 +333,13 @@
   },
   "bath · halves": {
    "of": 39,
-   "ok": 38,
+   "ok": 39,
    "said": 0,
    "refused": 0
   },
   "bath · back": {
    "of": 39,
-   "ok": 38,
+   "ok": 39,
    "said": 0,
    "refused": 0
   },
@@ -357,7 +357,7 @@
   },
   "bath · commute: the other, then the one": {
    "of": 36,
-   "ok": 34,
+   "ok": 36,
    "said": 0,
    "refused": 0
   },
@@ -741,7 +741,7 @@
   },
   "semi · halves": {
    "of": 37,
-   "ok": 36,
+   "ok": 37,
    "said": 0,
    "refused": 0
   },
@@ -820,10 +820,6 @@
  },
  "failures": {
   "bath 16 · quench": 0.000001,
-  "bath 33 · commute: the other, then the one": 0.0113,
-  "bath 38 · back": 0.0286,
-  "bath 38 · commute: the other, then the one": 0.0016,
-  "bath 38 · halves": 0.00491,
   "cell 29 · back": 0.00139,
   "cell 31 · quench": 0.0000244,
   "cell 6 · quench": 0.000053,
@@ -835,12 +831,8 @@
   "pool 34 · cold: S + AS": 0.0000126,
   "pool 35 · back": 0.00862,
   "pool 35 · cold: S + AS": 0.0000905,
-  "pulse 33 · back": 0.525,
-  "salt 2 · back": 0.000662,
   "salt 27 · back": 0.107,
   "salt 7 · back": 0.0133,
-  "salt 7 · halves": 0.0055,
-  "semi 29 · back": 0.0631,
-  "semi 29 · halves": 0.00148
+  "semi 29 · back": 0.0631
  }
 }

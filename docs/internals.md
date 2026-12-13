@@ -144,7 +144,9 @@ plate at the far end or the terminal's own, an end reads the series resistance a
 and the blocks solve the device at the terminal's V; read between nodes, it was ion fluxes
 cancelling, ~1e4 mol/(m²·s) per RT that round to ~1e-12 against 1/R's 2.7e-13 at 1e6 Ω·m², and
 Newton stalled on that rounding (bench's cell 13 behind 1e6 Ω·m²). Advance's steps (the step's storage changes in
-the sum) and branch's bordered system read it at a cut the same way (`terminal-cuts.js`). A
+the sum) and branch's bordered system read it at a cut the same way (`terminal-cuts.js`). Where no terminal is at a
+voltage, the one behind R reads the whole device with the far terminal's own row in the sum (`whole`): Kirchhoff's law, which the
+step's plan holds as a constant row, without h, and which a jump's projection applies itself (step-start.js `grounding`). A
 conductor's rows behind the contact are folded into the row in layout (`terminalRows`, below).
 When the folded terminal has no storage, a transient step uses its electrode balance directly.
 A remote cut would add electrolyte storage rounding to a row that already reads the reaction
@@ -1905,7 +1907,11 @@ so a cell holds what its own cold start would, whatever the path. What c0 makes 
 that two hundred see, and a film that has long since mixed doesn't care. So onto other nodes alone every total stays, with one exception. A graded fixed charge is read
 afresh on the new nodes, its sample is another charge by parts in a million, and the ions set beside it have to follow by that much, or a film with no carriers to hide it stands at
 kilovolts. They do, by that charge and no more (`resampled`), each in proportion to $`z^2c`$. Both are the device's own and not the path's, so a slider dragged through any grids and back leaves
-nothing behind. The profile is the stretched one, and as near to it
+nothing behind. The length itself goes in where the region is neutral (`cellsBefore`). Stretched whole, a MOS capacitor's depletion layer was a tenth wider and a tenth full of
+new dopants with their holes, where there can be none: at an open contact its voltage came out 0.14 V off, and the holes took the next step hundreds of tries to sweep out. A layer is as
+wide as its charge and voltage make it, so each old cell grows by $`e^{mw}`$, $`w`$ near 1 where the charge is a small part of the ions' and φ goes by little over a Debye length, and near 0 in
+a layer; only where the layers leave no room does everything stretch. Past a port's window the new piece is made of the neighbouring solution, neutral, and the electrode's charge
+stays in the window (`atWindows`). The profile is that lengthened one, and as near to it
 as those totals and each box's net charge allow: $`c\,e^{\Sigma x\lambda - z\psi}`$, one $`\lambda`$ per total, with $`x`$ what the species counts in it, and one
 $`\psi`$ per box. The $`\lambda`$ are per total and not per species so that a pair at equilibrium stays there: lengthened with each isomer given its own c0,
 a film at rest started to react. An ion that can't move takes no $`\psi`$, so a background of them is carried as the same charge written `fixedCharge`.
