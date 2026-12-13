@@ -18,17 +18,19 @@
 //   equilibrium F⁺ = F⁻ = F₀, detailed balance, so the dots settle into the concentration profile
 //   whatever F₀ is; F₀ sets only how fast they jitter. Between cells it's Scharfetter–Gummel's:
 //   F₀ = (D/h)√(c_K c_K+1)·(d/2)/sinh(d/2), d the step in ψ = μ̄/RT − ln c, which gives a dot in a flat
-//   potential the diffusivity D. Across a face a species crosses by permeability, the one-way fluxes
-//   are the face's own (r.interfaces[name].oneWay, Ussing's), so the dots crossing each way are
-//   counted as a tracer experiment would count them. A face the species doesn't pass is closed to it
-//   (a metal's face: nothing crosses it but by a reaction).
-// - Each reaction, bulk, at a face or at a port, makes and unmakes its participants' dots at its
-//   one-way rates, read from its compiled channel by detailed balance: F⁺ − F⁻ = r (its rate) and
+//   potential the diffusivity D. Where a link passes the species at a rate (a face's permeability or
+//   conductance; a contact's conductance, exchange or velocity), the one-way fluxes are the link's
+//   own, by detailed balance as a reaction's below: for a permeability r.interfaces[name].oneWay, for
+//   a velocity v·c_eq in and v·c out, for a conductance or an exchange (laws of the net alone) the
+//   pair of carriers crossing independently, Ussing's ratio. A face the species doesn't pass is
+//   closed to it (a metal's face: nothing crosses it but by a reaction).
+// - Each reaction, bulk, at a face or at a port, and each port's rate link, makes and unmakes its
+//   participants' dots at its one-way rates, read from its compiled channel by detailed balance: F⁺ − F⁻ = r (its rate) and
 //   F⁺/F⁻ = e^a (its affinity), so in equilibrium both go on, in balance (∂r/∂a each at a = 0, the
 //   exchange rate). Exact for a single step (mass action, Butler–Volmer, Marcus–Hush–Chidsey); for
 //   a composite law (SRH's two captures, a rate drawn across a diffuse layer) the step's effective
 //   pair. Whatever else the fluxes don't account for, ∂N/∂t − (J_in − J_out) less the reactions'
-//   net, is made or unmade in the cell (a light, a port's links), with ∂N/∂t from the last result
+//   net, is made or unmade in the cell (a light, a port's held level), with ∂N/∂t from the last result
 //   given if time has passed since.
 // - Where a species is dense, dots would crowd: a cell that would hold more than `cap` of them is
 //   drawn as a sea instead (its concentration, shaded), which holds no dots but exchanges them with
@@ -44,9 +46,10 @@ import { KitError, need, isObj, options } from './kit-error.js';
 const ONE_X = "particles takes a result in 2.0: particles(r, opts), r = dev.solve(…) (or an advance's, a branch's; 1.x took a solution)";
 
 // The result as the dots read it, 1.x's solution's fields: x, region, c, mu, D (per node), flux (per
-// segment, toward +x), T, time; each face's links and one-way fluxes, by the face's index (its left
-// region's); each contact's links and flux toward +x; and the reactions' one-way rates of making and
-// unmaking each species at each node (mol/(m²·s), through the cross-section).
+// segment, toward +x), T, time; each face's links, by the face's index (its left region's); each
+// contact's links and flux toward +x; a rate link's one-way fluxes there, oneWay[name] = [toward +x,
+// toward −x]; and the reactions' and port links' one-way rates of making and unmaking each species at
+// each node (mol/(m²·s), through the cross-section).
 function view(r, what) {
   need(!(isObj(r) && typeof r.solve === 'function' && r.kind === undefined), ONE_X);
   need(isObj(r) && typeof r.kind === 'string', `${what} takes a result (r = dev.solve(…), or an advance's, a carry's)`);
@@ -64,23 +67,30 @@ function view(r, what) {
     if (mat.conductor || !mat.present?.[i]) return NaN;
     return mat.ms ? NaN : gradedAt(mat, reg, grid.x[g]).D[i];
   })]));
-  const interfaces = spec.faces.map((fc) => ({ links: r.interfaces[fc.name]?.links ?? {}, oneWay: r.interfaces[fc.name]?.oneWay ?? {} }));
+  const interfaces = spec.faces.map((fc) => ({ links: r.interfaces[fc.name]?.links ?? {}, oneWay: {} }));
   const contacts = {};
   for (const side of ['left', 'right']) {
     const t = r.terminals[side];
-    contacts[side] = { links: t?.links ?? {}, flux: Object.fromEntries(Object.entries(t?.supply ?? {}).map(([nm, v]) => [nm, side === 'left' ? v : -v])) };
+    contacts[side] = { links: t?.links ?? {}, flux: Object.fromEntries(Object.entries(t?.supply ?? {}).map(([nm, v]) => [nm, side === 'left' ? v : -v])), oneWay: {} };
   }
-  // each reaction's one-way rates at each node, by detailed balance from its rate and affinity
+  // each reaction's and rate link's one-way rates, by detailed balance from its rate and affinity
   const made = Object.fromEntries(species.map((sp) => [sp.name, new Float64Array(nn)]));
   const unmade = Object.fromEntries(species.map((sp) => [sp.name, new Float64Array(nn)]));
   const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {}), acc = new Float64Array(2);
   for (const ch of L.channels) {
-    if (!/^(rx|bv|pbv)\d+@/.test(ch.id) || !ch.law || !ch.affinity) continue;
+    const link = /^(c?link)@(\w+):(\d+)$/.exec(ch.id);
+    if (!(link || /^((rx|bv|pbv)\d+|plink)@/.test(ch.id)) || !ch.law || !ch.affinity) continue;
     const x = ch.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), slope = new Float64Array(x.length);
     const k = ch.affinity.input, a = x[k] * ch.affinity.sign, rate = ch.law.value(ch.params, x, slope) * ch.scale;
     // (F⁺ = r/(1 − e^{−a}), F⁻ = F⁺ − r; near a = 0, ∂r/∂a)
     const fwd = Math.abs(a) > 1e-8 ? rate / -Math.expm1(-a) : slope[k] * ch.affinity.sign * ch.scale, bwd = fwd - rate;
     if (!(fwd >= 0 && bwd >= 0)) continue; // (a law with no one-way pair: its net is left to the cell's balance)
+    if (link) {
+      // (a face's from its left side to its right; a contact's into the device, toward −x at the right)
+      const [, type, at, i] = link;
+      (type === 'link' ? interfaces : contacts)[at].oneWay[species[i].name] = at === 'right' ? [bwd, fwd] : [fwd, bwd];
+      continue;
+    }
     for (const e of ch.ends) {
       const p = levelAt(L, e.row);
       if (!p || p.species >= species.length || !(e.stoich !== 0)) continue;
@@ -253,7 +263,7 @@ export function particles(r, opts) {
     const sea = Uint8Array.from(N, (n, K) => (on[K] && dense(n / w, K) ? 1 : 0));
     const psi = Float64Array.from(lattice, (cl, K) => mu[cl.mid] / RT - Math.log(N[K] / cl.h));
     // Boundary k: what lies to each side, its one-way fluxes (mol/(m²·s)), and whether it's a face
-    // with one-way fluxes of its own (a membrane), whose crossings between seas are events.
+    // crossed by a rate link (a membrane), whose crossings between seas are events.
     const left = new Uint8Array(nc + 1), right = new Uint8Array(nc + 1), face = new Uint8Array(nc + 1);
     const up = new Float64Array(nc + 1), down = new Float64Array(nc + 1);
     const pair = (k, net, F0) => {
@@ -270,7 +280,7 @@ export function particles(r, opts) {
           const itf = sol.interfaces[A.region];
           if (!itf.links[nm]) continue;
           [left[k], right[k]] = [side(k - 1), side(k)];
-          if (itf.oneWay?.[nm]) {
+          if (itf.oneWay[nm]) {
             face[k] = 1;
             [up[k], down[k]] = itf.oneWay[nm];
             continue;
@@ -283,18 +293,20 @@ export function particles(r, opts) {
       } else if (A || B) {
         // out of the cells: through a contact, or a face to a metal
         const cl = A ?? B, g = A ? A.b : B.a;
-        let net, open;
+        let net, open, own;
         if (g === 0 || g === nn - 1) {
           const ct = sol.contacts[g === 0 ? 'left' : 'right'];
           open = ct.links[nm] !== undefined;
           net = ct.flux[nm]; // toward +x at either end
+          own = ct.oneWay[nm];
         } else {
           open = sol.interfaces[A ? A.region : B.region - 1].links[nm] !== undefined;
           net = J[A ? g : g - 1];
         }
         if (!open) continue;
         [left[k], right[k]] = A ? [side(k - 1), OUTSIDE] : [OUTSIDE, side(k)];
-        pair(k, net, (2 * D[g] * Math.max(c[g], 0)) / cl.h);
+        if (own) [up[k], down[k]] = own;
+        else pair(k, net, (2 * D[g] * Math.max(c[g], 0)) / cl.h);
       }
     }
     // Made and unmade in each cell (mol/(m²·s)): by the reactions' one-way rates (view: so in

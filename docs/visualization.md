@@ -415,6 +415,17 @@ zero only because the convention says so. Electron levels carry no such constant
 the redox levels are drawn as electron levels: the conventions cancel out of
 $`V_{\mathrm{e}^-}(\mathrm{Ag}^+/\mathrm{Ag}) = V_{\mathrm{Ag}^+} - \mu_{\mathrm{Ag}}/F`$.
 
+### Dots, and what their traffic assumes
+
+`particles(r)` ([kit](kit.md#particles)) draws a result as dots. The result fixes the net flux
+everywhere; the traffic each way behind it takes a model. Inside a region that's diffusion's. At a
+link with a rate it's that each particle crosses on its own, which fixes both fluxes from the net:
+they stand as $`e^{A/RT}`$, $`A`$ the drop in $`\bar\mu`$ across the link (Ussing's ratio). A
+permeability and a surface velocity already say that. A conductance (Hodgkin and Huxley's, say)
+gives only the net, so its traffic, $`GRT/(z^2F^2)`$ each way at equilibrium, is the assumption's.
+In a real K⁺ channel the ions go through in file, and the ratio is steeper, to about the power 2.5
+in squid axon (A. L. Hodgkin and R. D. Keynes, J. Physiol. 128, 61 (1955)).
+
 These diagrams are developed at length, from what a voltmeter measures through semiconductors,
 electrolytes and electrochemical cells, in
 [Electrochemical species band diagrams](https://marklundeberg.com/esbd/).

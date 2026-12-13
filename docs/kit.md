@@ -1084,17 +1084,18 @@ keeps a page working, the same code running on either.
 mol/m²), hopping between the cells of a display lattice. The hops' one-way rates come from the
 result, so on average the dots fill each cell as its concentration does and cross each boundary,
 net, at its flux: they're a sample of the solution, not a separate model. Dots are made and unmade
-by each reaction's one-way rates, bulk, at a face or at a port (so in equilibrium generation and
-recombination both go on, in balance), and wherever else the flux diverges (light, a port's
-links), and enter and leave through the contacts and the faces their species cross. It takes a
+by each reaction's one-way rates, bulk, at a face or at a port, and by a port's links (so in
+equilibrium generation and recombination both go on, in balance), and wherever else the flux
+diverges (light, a level a port holds), and enter and leave through the contacts and the faces their species cross. It takes a
 planar device's result, the one the call returned (a copy is refused), and its species outside
 Maxwell–Stefan mixtures, which have no one D.
 
 - Across a boundary the one-way fluxes have the result's flux as their difference and
   Scharfetter–Gummel's exchange as their product, which gives a dot in a flat potential the
-  diffusivity D. A face crossed by permeability uses its own one-way fluxes (the result's
-  `oneWay`), so the dots crossing each way are Ussing's unidirectional fluxes, as a tracer
-  experiment counts them.
+  diffusivity D. Where a link passes the species at a rate (a membrane's permeability or
+  conductance; a contact's conductance, exchange or velocity), the dots cross at the link's own
+  one-way fluxes, Ussing's unidirectional fluxes, as a tracer experiment counts them
+  ([what that assumes](visualization.md#dots-and-what-their-traffic-assumes)).
 - Concentrations span decades, so one weight can't draw them all. A cell that would hold more
   than `cap` dots is a **sea** instead: drawn as shading, holding no dots, exchanging them with
   its neighbours as a contact's reservoir does. A junction then shows its majority carriers as
@@ -1122,7 +1123,7 @@ Maxwell–Stefan mixtures, which have no one D.
   (`{ species, kind, x, dir }`: `'in'`, `'out'`, `'made'`, `'unmade'`, `'cross'`) and
   `crossed[name]` (`{ up, down }`: dots across boundary k, at `cells[k].x0`, toward +x and −x,
   k = 0 … cells.length, counted until you zero them). A sea is a reservoir, not a sample: nothing
-  is counted between two seas (except through a permeable face) and nothing made or unmade in one
+  is counted between two seas (except through a membrane) and nothing made or unmade in one
   is an event.
 - It's a sample, so its averages are noisy in the usual ways. Successive steps are correlated
   over a hop time, h²/D for a cell h wide, so a cell's count averages to its expectation only
