@@ -883,137 +883,130 @@ light-homotopy.test.js, hbt.test.js, solve-work.test.js.
 
 ### The grid's error
 
-`grid-error.js` estimates how far each reading of a steady solution is from the continuum's, sign and
-all, from the solution and the factor Newton left. `grid-voice.js` reads it for a page: a cold solve's
-warning `grid.error` (api.js), from the factor the solve already holds, and `check(r)`'s `gridErrors` (check.js),
-from one more Newton run at the state. A caller passes an observer under the symbol `ACCEPTED` (steady.js) among `solve`'s options; Newton calls it at each
-state it accepts, with the live factor and the rows that factor was made of, after its result is made.
-A solve with an observer returns the same bits as one without. `gridError(accepted)` is the estimate.
+`grid-error.js` estimates how far each reading of a steady solution is from the continuum's, sign
+and all, from the solution and the factor Newton left (its head has the method). `grid-voice.js`
+says it: a cold solve's warning `grid.error` (api.js `withGridError`) and `check(r)`'s `gridErrors`.
+A caller passes an observer under the symbol `ACCEPTED` (steady.js); Newton calls it at each state
+it accepts, with the live factor, and the solve returns the same bits with one as without.
 
-Put the continuum solution $`U`$, sampled at the nodes, into the grid's equations $`F_h`$: it leaves a
-defect $`\tau = F_h(U)`$, so the correction $`e = U - u`$ solves $`J e = \tau`$, and a reading $`R`$ is off
-by $`\tau_R - R'e`$, with $`\tau_R`$ its own defect. Two arrays hold everything the grid misses, both
-true minus grid: $`b`$ per channel and $`a`$ per store.
+The continuum's solution U put into the grid's equations leaves a defect τ = F_h(U), so the
+correction e = U − u solves J·e = τ, and a reading R is off by τ_R − R′·e. Two arrays hold what the
+grid misses, both true minus grid: b per channel and a per store.
 
-- A box's integral of $`f`$ misses $`(h_R^2 - h_L^2)f'/8 + (h_R^3 + h_L^3)f''/48`$: a store's amount, a bulk
-  reaction's rate. A fixed charge's table and a light are integrated exactly.
+- A box's integral of $`f`$ misses $`(h_R^2 - h_L^2)f'/8 + (h_R^3 + h_L^3)f''/48`$: a store's
+  amount, a bulk reaction's rate. A fixed charge's table and a light are integrated exactly.
 - A segment's flux, at drift $`P`$ in $`kT`$, misses
   $`h^2\psi'' W N - \lambda h s - (\tfrac18 - W)h^2 s'`$ at its middle, with
   $`\lambda = \tfrac12\coth(P/2) - 1/P`$, $`W = \lambda/P`$, $`s`$ the species' sources there and
-  $`\psi'' = z\hat\varphi''`$. $`\hat\varphi''`$ is Gauss's law's; in a strictly neutral region it follows from
+  $`\psi'' = z\hat\varphi''`$, from Gauss's law, or in a strictly neutral region from
   $`\sum z_i c_i + \rho = 0`$ held at every point, with $`c_i' = -N_i/D_i - c_i\psi_i'`$.
-- A displacement misses $`-h^2 q'/24`$. A law at a point (a face's, a contact's, a plate's) misses nothing.
+- A displacement misses $`-h^2 q'/24`$. A law at a point (a face's, a contact's, a plate's) misses
+  nothing.
 
-A channel's end adds $`+\nu b`$ to its row and a charge $`+z a`$ to its Gauss row, held boxes included. The rows
-are then packed as Newton packs its residual (`makeRowPlan`'s `pack`, with $`b`$ in the rates' place), so an
-island's row and a terminal's cut sum the transfers that cross them and never their members. A law's row
-takes $`-\sum w a`$ over its amounts, a pinned plate's through its Gauss readback. A held box's balance and a
-pinned φ's charge are readings with defects of their own, and leaving those out can lose the whole answer:
-a cubic potential over its fixed charge solves exactly at every node, and both its plates' charges are off.
+A channel's end adds $`+\nu b`$ to its row and a charge $`+z a`$ to its Gauss row, held boxes
+included; the rows are packed as Newton packs its residual (`makeRowPlan`'s `pack`), so an island's
+row or a terminal's cut sums the transfers that cross it. A law's row takes $`-\sum w a`$. **Rejected:
+leaving out the held boxes' defects:** a held box's balance and a pinned φ's charge are readings
+too, and the whole answer can be there (a cubic potential over its fixed charge is exact at every
+node, with both plates' charges off).
 
-A conserved amount is the solved state's own (`target: 'kept'`). With `cold: true` the estimate also counts
-what the seeds at the nodes miss of the definition's `c0`, which no reading of the final state can show,
-nor a finer grid the state is carried to: a carry keeps the sample. An amount kept within one box (a trap's
-states, a catalyst's sites) is the definition's at every point, so the grid has it right at the node and
-misses what lies between. Its box's stores, and the rates its sites take part in, then go as
-the sites: their defect is the definition's integral over the box against the node's value, with the smooth
-moment above taken of the rate per site. On a film whose sites peak between two nodes, where the grid gives a
-rate 3.16 times low, it reads −76% of it for −68%, and −19.5% for −19.2% at a tenth of the peak.
+**Conserved amounts.** The target is the solved state's own amount (`'kept'`). With `cold: true` the
+estimate also counts what the seeds miss of the definition's c0, which no reading of the final state
+shows, nor a carry to a finer grid. An amount kept within one box (a trap's states, fixed sites) is
+the definition's at every point, so its defect is the integral over the box against the node's
+value, and the rates its sites take part in go with it.
 
-It is first order in the correction, so two sizes come with it. `largest` is the largest correction to a
-level or φ̂, in $`kT`$: past about 1 it means nothing. And at the region ends that carry charge, where a layer
-is steepest, the expansion is in two lengths (these are the sizes of a wall whose cells aren't
-[solved again](#a-layer-inside-one-cell)): `bow.end`, $`h^2|\rho|/\varepsilon`$ in $`kT/e`$, how far a node's
-charge bends φ across its cell, and `bow.debye`, $`h`$ over the node's own Debye length. The first
-shrinks with the drive, and a layer's relative error doesn't: a blocking salt cell at 1 mV with a first
-cell of $`4.8\,\lambda_D`$ has a plate charge 159% high, read as 93%, at a bow of 0.45. In
-$`h/\lambda_D`$ at the wall the estimate over the error falls on one curve from 1 mV to 0.2 V: 1.00 at 0.1,
-0.9 at 1, 0.77 at 2, 0.55 at 5, 0.5 at 10. Over every page's and stress device's cold solve, where both are under
-1, nine readings in ten are within a fifth of the error. So `grid-voice.js` gives the number while
-the larger is under 1, "at least" the number to 3, and words past it. Words too where `largest` passes 1
-with no charge about, a species running out within a cell: the estimate read 1.5% for 0.6% on a stack near
-its limiting current and 42% for 87% on a reaction layer inside one cell, so `grid.error` speaks there only
-past 5%. A reading that is the small
-difference of two parts' errors can be wrong in sign before that (echem 11's current, 0.6% off, at a bow of
-1.9). `bow.inside` does no such harm at the values a depletion region reaches.
+**What its numbers are worth** (`trustOf`). It is first order, in two lengths at the region ends
+that carry charge: `bow.end`, h²|ρ|/ε, how far a node's charge bends φ across its cell (kT/e), and
+`bow.debye`, h over the node's Debye length. Over the pages' and stress devices' cold solves, where
+both are under 1 nine readings in ten are within a fifth of the error. So: a number under 1, "at
+least" it to 3, words past that, or where `largest` (the largest level or φ̂ correction) passes 1
+RT. In words alone `grid.error` speaks only past 5%. **Rejected: `bow.end` alone:** it shrinks with
+the drive and a layer's relative error doesn't. A depletion region's `bow.inside` does no harm. A
+reading that is the small difference of two parts' errors can have the wrong sign before any of
+these.
 
 A device with a term this has no defect for declines whole and names it: a varying cross-section, a
-statistics model, Maxwell–Stefan, a flow, eddy mixing, a host, a port, a curved μ° grade, or a graded D, ε
-or c_ref.
+statistics model, Maxwell–Stefan, a flow, eddy mixing, a host, a port, a curved μ° grade, or a
+graded D, ε or c_ref.
+
+Tests: grid-error.test.js, grid-voice.test.js; how well it does,
+[reliability](reliability.md#accurate-in-space).
 
 #### A layer inside one cell
 
-Where either of those two sizes passes 0.5 in a region's end cell, `wall-cell.js` solves the cell again instead of
-expanding it, and the next cell in too if that one passes as well (two at most at each end, and two left
-between). Everything the device outside sees of a cell is in each species' two hat moments and its flux:
-integrating $`-\hat\varepsilon\hat\varphi'' = \rho/F`$ against $`1 - x/h`$ and $`x/h`$ gives
+Where either size passes 0.5 in a region's end cell, `wall-cell.js` solves the cell again instead of
+expanding it, and the next cell in if that one passes too (two at most at each end, two left
+between). All the device outside sees of a cell is each species' two hat moments and its flux, since
+Gauss's law against $`1 - x/h`$ and $`x/h`$ is
 
 ```math
 -\hat\varepsilon\hat\varphi'(0) = -\hat\varepsilon\frac{\Delta\hat\varphi}{h} - \int_0^h \Big(1-\frac{x}{h}\Big)\frac{\rho}{F}\,dx , \qquad
 -\hat\varepsilon\hat\varphi'(h) = -\hat\varepsilon\frac{\Delta\hat\varphi}{h} + \int_0^h \frac{x}{h}\,\frac{\rho}{F}\,dx ,
 ```
 
-the grid's own two Gauss rows with the moments where it has $`h c_i/2`$. The hats sum to 1, so the moments
-keep the inventory too. `solveCell` finds them, given the concentrations at the two nodes and the drop between. In
-steady state each ion's flux is constant, so at a profile $`\hat\varphi`$ its concentration is
+the grid's own two rows with the moments where it has $`h c_i/2`$ (the hats sum to 1, so they keep
+the inventory). `solveCell` finds them from the two nodes' concentrations and the drop, with each
+ion's flux constant:
 
 ```math
 c_i = e^{-z_i\hat\varphi}\big[(1 - s_i)\,a_i(0) + s_i\,a_i(h)\big] , \qquad a_i = c_i e^{z_i\hat\varphi} , \qquad
 s_i(x) = \int_0^x e^{z_i\hat\varphi} \Big/ \int_0^h e^{z_i\hat\varphi} ,
 ```
 
-and Newton on Poisson's equation, $`s_i`$ brought up to date at each step, has only a tridiagonal to solve. The
-mesh starts at 0.15 of each end's Debye length and grows by a fifth a cell, which gives Gouy and Chapman's charge to 0.6%
-from half a Debye length to a thousand, at 1 to 45 kT/e. The equilibrium profile, with every $`a_i`$ taken from the wall, would need no
-mesh: one quadrature gives it. But a current through the cell makes that moment at the inner node wrong by $`O(h^2)`$,
-more than the expansion misses on a fine grid, and stress's echem 11 spends 1.15 kT of silver's level in its first cell.
+by Newton on Poisson's equation, $`s_i`$ brought up to date at each step, a tridiagonal solve on a
+graded mesh.
+- **Rejected: the equilibrium profile,** every $`a_i`$ from the wall, which needs no mesh. A current
+  through the cell makes its moment at the inner node wrong by $`O(h^2)`$, more than the expansion
+  misses on a fine grid.
 
-The cell's terms then depend on the correction itself, $`e`$, since its ends move. `swapCells` takes out what
-the expansion had in those cells (both half-moments, the displacement's charge and the flux's bow, but not its
-sources), and puts in the cell's values at $`u + e`$ less the grid's, whose rows $`J`$ already holds to first order. The node
-the two meet at keeps its other half-moment, from a parabola through the kept nodes alone: without it
-echem 11's current on cells half as long reads 0.57 of its error, with it 0.95. What a reaction's rate, or an adsorbed layer, at that wall adds by its curvature
-is a term of the same kind, the rate at the corrected wall less its tangent: on an electrode whose current the grid puts 3.5 times high (echem 55), the
-tangent alone reads 1.7 times the error. All these push the device in few ways (a Gauss row's charge, a conserved amount, a channel's
-transfer: 2 to 10, 20 in a membrane between two baths), so one solve on the live factor for each gives a small dense
-Newton in how hard each is pushed. If it fails, the expansion stands and says what it can.
+The cell's terms then depend on the correction $`e`$ itself, since its ends move (`swapCells`). It
+takes out what the expansion had there (half-moments, displacement, the flux's bow, but not its
+sources) and puts in the cell's values at $`u + e`$ less the grid's. All of it pushes the device in
+few ways, so one solve on the live factor for each gives a small dense Newton in how hard each is
+pushed. If that fails, the expansion stands.
+- The node the two meet at keeps its other half-moment, from a parabola through the kept nodes
+  alone. **Rejected: leaving it out,** which reads about half the error.
+- A reaction's rate, or an adsorbed layer, at that wall is taken at the corrected wall. **Rejected:
+  its tangent alone,** off by 1.7 times where the grid's current was 3.5 times high.
+- **Rejected: judging such a device by its kept cells' length over the Debye length,** which
+  predicts nothing. Its trust is 'about' while the charge bends φ there by under 3 kT/e (`bow.past`)
+  and no kept node's ln c moves by 1, else 'none'.
 
-Such a device's `trust` is read from the cells that are left: 'about' while the charge bends φ there by under
-$`3\,kT/e`$ (`bow.past`) and no kept node's $`\ln c`$ moves by 1, else 'none'. Their length over the Debye length predicts nothing.
-[How well](reliability.md#accurate-in-space). A region stays with the expansion if it has a graded property, a table of fixed charge, a species
-that doesn't move, or under four cells. A bulk reaction's defects are the expansion's even in a swapped cell, so one
-whose rate changes greatly inside it, recombination in a Schottky diode's depletion layer, can be read far too low.
+A region stays with the expansion if it has a graded property, a table of fixed charge, a species
+that doesn't move, or under four cells. A bulk reaction's defects are the expansion's even in a
+swapped cell, so one whose rate changes greatly inside it (recombination in a Schottky diode's
+depletion layer) can be read far too low.
 
-The split by segment, with both ends' moments and the kept half, is Astra's (OpenAI Codex), who proved it for the linear layer; taking the
-cell's nonlinear solution at its own moving ends, and scoring it on devices it hadn't seen, is Neon's (Google Gemini).
+The split by segment, with both ends' moments and the kept half, is Astra's (OpenAI Codex), who
+proved it for the linear layer; taking the cell's nonlinear solution at its own moving ends, and
+scoring it on devices it hadn't seen, is Neon's (Google Gemini).
+
+Tests: wall-cell.test.js, stress-electrode-grid.test.js.
 
 #### Screening charge in a wall box
 
-`conditions.js` reads the wall directly. A run of nodes with net charge above 1% of gross
-charge still counts as a layer. At a pinned or capacitive contact or a capacitive or conductor
-face, the wall box can hold the entire screening charge even below that threshold. With
-$`D_{1/2}`$ the first segment's displacement directed into the region and $`q`$ the signed
-box charge (both integrated over the cross-section), Gauss gives the wall displacement
-$`Q = D_{1/2} - q`$. The warning's `boxFraction` is $`-q/Q`$. Above 1% and with net charge
-above $`10^{-9}`$ of gross, a weak wall counts separately so it cannot join adjacent runs.
-A cell wider than the local Debye length with this fraction within 1% of unity is `boxed`,
-enough to fail the transient grid item even though checking the curve takes another run.
+conditions.js also reads layers directly, for `grid.debye`. A run of nodes with net charge above 1%
+of gross is a layer. At a wall (a pinned or capacitive contact, a capacitive or conductor face) the
+end box can hold the whole screening charge under that threshold, so Gauss gives the wall
+displacement $`Q = D_{1/2} - q`$ from the first segment's displacement and the box's charge, and
+`boxFraction` $`= -q/Q`$ past 1% counts it. A cell wider than the Debye length with that fraction
+within 1% of 1 is `boxed`.
 
-A second test applies at rest in a planar, uniform ideal electrolyte with mobile ions and
-a blocking wall. It skips fixed charge, flow, mixing, ports, sources and reactive walls.
-The pressure balance gives the wall charge supported by the computed ion profile,
+A second test applies at rest in a planar, uniform, ideal electrolyte at a blocking wall (no fixed
+charge, flow, mixing, ports, sources or reactive walls). The pressure balance gives the charge the
+computed ion profile supports,
 
 ```math
-Q_\Pi^2 = D_b^2 + 2\varepsilon RT\sum_i (c_{i,w} - c_{i,b}).
+Q_\Pi^2 = D_b^2 + 2\varepsilon RT\sum_i (c_{i,w} - c_{i,b}) ,
 ```
 
-Here $`b`$ is an interior node halfway along the node list. Reconstruct $`D_b`$ from the
-adjacent segment and its half-cell of charge. Omitting the field would mistake overlapping
-layers for an error. To keep small differences, write $`c_{i,w}=c_{i,b}\exp(z_i t)`$
-and sum the linear term $`t\sum_i z_i c_{i,b}`$ separately. A `pressureRatio` of
-$`|Q|/Q_\Pi > 1.01`$ also warns. The warning's `error` remains the empirical cell law.
-The pressure test can see the effect of grading beyond the first cell. It estimates no
-terminal error and makes no equilibrium assumption during charging.
+$`b`$ a node halfway along, and $`|Q|/Q_\Pi > 1.01`$ (`pressureRatio`) warns too. It sees grading
+beyond the first cell. **Rejected: omitting $`D_b`$:** overlapping layers then read as an error. The
+sum is written in $`c_{i,w}=c_{i,b}\exp(z_i t)`$ with the linear term apart, to keep small
+differences. The warning's `error` stays the empirical cell law.
+
+Tests: grid-layers.test.js, drift-grid.test.js, grid-front.test.js.
 
 ### Linear stability
 
