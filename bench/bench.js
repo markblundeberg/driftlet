@@ -134,6 +134,7 @@ function driverCounters(r) {
   put('arnoldi', d.steps); put('refinements', d.refinements);
   put('inertia', d.storage?.work); // (stability's storage-inertia check: Σ m³ of its block LDLᵀs)
   put('dissipation', d.dissipation?.work); // (its dissipation certificate's, the bound's search included)
+  put('nyquist', d.nyquist?.work); // (the count at a driven terminal: its forms' Σ m³; its solves are the operator's)
   put('contour', d.contour?.attempts ?? d.contour?.segments);
   if (Array.isArray(r.points) && r.points[0]?.dIdV !== undefined) put('points', r.points.length);
   put('corrector', d.corrector); put('certifications', d.certifications);
@@ -189,7 +190,7 @@ const width = Math.max(...Object.keys(results).map((n) => n.length));
 for (const [name, r] of Object.entries(results)) {
   const b = base[name];
   if (r.failure) { console.log(`${name.padEnd(width)}  FAILED ${r.failure}`); worse.push(`${name}: ${r.failure}`); continue; }
-  const shown = ['factorizations', 'solves', 'refinementSteps', 'work', 'iterations', 'accepted', 'rejected', 'arnoldi', 'inertia', 'dissipation', 'points', 'corrector'].filter((k) => k in r).map((k) => `${short[k] ?? k} ${human(r[k])}`).join(', ');
+  const shown = ['factorizations', 'solves', 'refinementSteps', 'work', 'iterations', 'accepted', 'rejected', 'arnoldi', 'inertia', 'dissipation', 'nyquist', 'points', 'corrector'].filter((k) => k in r).map((k) => `${short[k] ?? k} ${human(r[k])}`).join(', ');
   const t = b?.ms ? ` (${r.ms > b.ms ? '+' : ''}${((100 * (r.ms - b.ms)) / b.ms).toFixed(0)}%)` : '';
   console.log(`${name.padEnd(width)}  ${String(r.ms).padStart(9)} ms${t.padEnd(7)}  ${shown}`);
   if (r.refused) console.log(`${''.padEnd(width)}  (refused: ${r.refused})`);

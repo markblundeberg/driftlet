@@ -2,8 +2,9 @@
 // from what that terminal sees (Nyquist's criterion):
 //
 //   nyquistCount(model, p, ws, cache, { errorAt, storage, budget, maxExchanges })
-//     → { unstable: number | null, terminal, behind (a resistance, not a current), reason?, centers?, radius? }, or null
-//     where no terminal is driven so. For a native device whose store is convex (storageInertia)
+//     → { unstable: number | null, terminal, behind (a resistance, not a current), reason?, centers?, radius?, work? }, or null
+//     where no terminal is driven so. For a native device whose store is convex (storageInertia). centers: the frequencies
+//     solved at, up to radius, rad/s; work: Σ m³ of its forms' pivot blocks
 //
 // Hold the terminal's V̂ at the state's own value. Where the dissipation form is positive definite on what is
 // left (storage-inertia.js), every mode of the held device decays, those the terminal can't see among them.
@@ -23,7 +24,6 @@
 //
 // null, with a reason, wherever one of these can't be shown.
 import { accretiveForm, dissipationForms } from './storage-inertia.js';
-import { factorPencil } from './linear-analysis.js';
 import { compileOperator } from './operator.js';
 import { vector } from './kernels/arnoldi.js';
 
@@ -63,11 +63,12 @@ function countAt(model, p, ws, cache, ts, { errorAt, budget, maxExchanges }) {
   const rhs = unit(ts), zero = () => vector(size, true), head = (v) => ({ re: v.re.subarray(0, n), im: v.im.subarray(0, n) });
   const x = zero(), xl = zero(), w = zero(), wl = zero(), Mx = zero(), Mw = zero(), r = zero();
   const squared = (form, f) => form.norm2((s) => f.re[s]) + form.norm2((s) => f.im[s]);
-  const stats = { centers: 0, radius: 0 };
+  const stats = { centers: 0, radius: 0, work: held.work };
 
   // the responses at iω, δV̂ = 1 in each, and F there with its slope and its bound over an interval
   function center(omega) {
-    const op = factorPencil(() => p.plan.bind({ ...p.values, b: omega === 0 ? 0 : [0, omega] }), { probe: true, maxExchanges });
+    // (one attempt, as the state's radius takes: where DC is singular, a reverse diode at its current, more only cost)
+    const op = p.plan.bind({ ...p.values, b: omega === 0 ? 0 : [0, omega] }).factor({ probe: true, maxExchanges });
     op.solve(rhs, x, { lo: xl });
     op.solveT(rhs, w, { lo: wl });
     const a = x.re[ts], b = x.im[ts], d = a * a + b * b, F = { re: a / d, im: -b / d };
@@ -111,6 +112,7 @@ function countAt(model, p, ws, cache, ts, { errorAt, budget, maxExchanges }) {
     if (!(value * SLACK > BARS * error)) return false;
     if (omega >= tryAt) {
       const next = accretiveForm(forms, { theta, omega });
+      stats.work += next.work ?? 0;
       if (next.ok) form = next;
       else if (!form) theta = THETAS[Math.min(++misses >> 1, THETAS.length - 1)];
       tryAt = AGAIN * omega;
