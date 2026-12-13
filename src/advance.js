@@ -450,7 +450,7 @@ import { solve, chargedAtRest, coldCharge, exhaustedReactant } from './steady.js
 import { stability } from './stability.js';
 import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
-import { c0Given, c0Shaped } from './definition.js';
+import { c0At, c0Given, c0Shaped } from './definition.js';
 import { VISIBLE, fig, figVolts } from './plain-words.js';
 import { fellTowardZero, leastOfMost, ranDown, rampDepletion } from './depletion.js';
 
@@ -2384,7 +2384,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       } else cut = true;
       return {
         code: 'advance.runaway', terminal: name, species: site.species, where: site.where, held: I, limit, ...(cut && { limitUnread: 'budget' }), rate: (trail.at(-1).V[t] - trail[k].V[t]) / (t1 - trail[k].time),
-        message: `'${name}' is held at ${fig(I, 3)} A/m², more than the ${site.species} that reaches it can carry${limit !== null ? ` (about ${fig(limit, 3)} A/m² on this grid)` : ''}: it runs out there, and the voltage runs away. Hold ${limit !== null ? `I: { ${name}: ${fig(0.9 * limit)} } or less` : 'a smaller current, or stop the run sooner'}.`,
+        message: `'${name}' is held at ${fig(I, 3)} A/m², a larger current than the ${site.species} that reaches it can carry${limit !== null ? ` (about ${fig(limit, 3)} A/m² on this grid)` : ''}: it runs out there, and the voltage runs away. Hold ${limit !== null ? `I: { ${name}: ${fig(0.9 * limit)} }, or one nearer 0` : 'a smaller current, or stop the run sooner'}.`,
         detail: `${name}'s held current, ${I?.toPrecision(4)} A/m², is past what the electrode can be supplied with` + (limit !== null ? `, past this grid's limiting current, about ${limit.toPrecision(4)} A/m² (where steady's ramp in the held current stalls on this grid: the continuum's moves with the grid and can lie well away from it${unresolved ? '; this grid doesn\'t resolve a double layer, grid.debye' : ''}; a finer grid, dev.regrid, shows where it lies)` : cut ? ` (its limiting current unestimated: ${spentWords()} on the steady ramp that finds it; a call without budgetMs says it)` : '') +
           `: ${site.species} at ${site.plane ? `the reaction plane of ${site.where} (its node refilled, the diffuse layer repelling it)` : site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the rest of the current charging the double layers, and ${name}'s V runs away: ` +
           `${V0.toPrecision(5)} V at t=${t0.toPrecision(3)} → ${V1.toPrecision(5)} V at t=${t1.toPrecision(4)}, its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before (the model's own transient: a held current below the limit settles)`,
@@ -3154,7 +3154,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   for (const [name, T] of Object.entries(terminals)) {
     if (!Number.isFinite(T.current) || (!Number.isNaN(T.conduction) && !Number.isNaN(T.displacement))) continue;
     warnings.push({ code: 'advance.split-unread', terminal: name, time,
-      message: `The current at '${name}' stands (${fig(T.current, 3)} A/m²), but how it splits into conduction and displacement at t = ${fig(time, 4)} s can't be read: both are NaN.${T.ledger ? ` Show r.terminals${/^[A-Za-z_$][\w$]*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`}.ledger, the split over the last step.` : ' Show the current alone.'}`,
+      message: `The current at '${name}' stands (${fig(T.current, 3)} A/m²), but how it splits into conduction and displacement at t = ${fig(time, 4)} s can't be read at this instant (both are NaN).${T.ledger ? ` Show r.terminals${/^[A-Za-z_$][\w$]*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`}.ledger, the split over the last step.` : ' Show the current alone.'}`,
       detail: `${name}'s conduction and displacement at t=${time} aren't read (its charge's Shockley–Ramo weight wasn't found there, and its conduction isn't its supplies' rates alone), so they are NaN; its current, ${T.current} A/m², is its source's and stands${T.ledger ? `, and r.terminals.${name}.ledger has the last step's split, averaged over that step (conduction ${T.ledger.conduction}, displacement ${T.ledger.displacement} A/m²)` : ''}` });
   }
   if (diagnostics.changeFloor) warnings.push({ code: 'advance.change-floor', steps: diagnostics.changeFloor, note: true, message: `In ${diagnostics.changeFloor} of ${diagnostics.accepted} time steps the amounts changed by less than arithmetic can follow to rtol. Nothing to change on a page.`, detail: `${diagnostics.changeFloor} of its ${diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution (64·levelTol of each amount), not by rtol of their change (errorScale 'change'): the accuracy there is that floor's` });
@@ -3256,7 +3256,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
     ...(p?.state?.ratio > 3 ? [says({ ...p.state, what: 'state' }, true).replace(/ at t=\S+ was /, ' is ')] : []),
   ];
   const worst = [...(p?.ratio > 3 ? [{ ...p, what: 'current' }] : []), ...(v?.ratio > 3 ? [{ ...v, what: 'voltage' }] : []), ...(p?.state?.ratio > 3 ? [{ ...p.state, what: 'state' }] : [])].map((q) => offBy(model, q)).find((q) => q.visible);
-  const message = worst ? `At t = ${fig(b.time, 4)} s ${worst.words}: a call cut short at ${b.budgetMs} ms can't redo its steps. Give every call a smaller rtol or larger budgetMs, or promise: false in an animation.`
+  const message = worst ? `At t = ${fig(b.time, 4)} s ${worst.words}: a call cut short at ${b.budgetMs} ms can't redo its steps. Give each call a larger budgetMs or smaller rtol, or promise: false for a rough frame.`
     : `Not finished: the time allowed (${b.budgetMs} ms) ran out at t = ${fig(b.time, 4)} s of ${b.to} s. Continue with advance({ from: r, to: ${b.to}, budgetMs }).`;
   const detail = `budget spent, not refused: the call stopped at t=${b.time} s of to=${b.to} s after ${Number(b.elapsed.toPrecision(3))} ms (budgetMs ${b.budgetMs}); the state reached is returned (done: false): continue with advance({ from: r, to, budgetMs })` +
     (r.diagnostics.accepted === 0 ? `. No step was accepted at t=${b.time}, the next trial is ${b.nextStep.toPrecision(3)} s (last rejection: ${r.diagnostics.lastRejection})` : '') +
@@ -3295,7 +3295,7 @@ function promisedRuns(model, state, drive, options, budget) {
   };
   const w = worst(first, true), v0 = first.diagnostics.currentPromise?.voltage;
   if (v0 && v0.ratio > 3 && v0.carriedIn > 3) return { ok: false, diagnostics: first.diagnostics, reason: `${says({ ...v0, what: 'voltage' })}, and ${v0.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${CARRIED_REMEDY}` };
-  if (!w || !(w.ratio > 2)) return stateSaid(model, first);
+  if (!w || !(w.ratio > 2)) return stateSaid(model, first, options);
   const runs = [first];
   let g = 1, last = first;
   while (runs.length < 3) {
@@ -3318,14 +3318,14 @@ function promisedRuns(model, state, drive, options, budget) {
   const p = d.currentPromise.voltage;
   const after = `after ${runs.length - 1 === 1 ? 'a rerun' : `${runs.length - 1} reruns`} stepping as at ${g.toPrecision(2)}× rtol (${w.ratio.toPrecision(3)}× before${w.what === 'voltage' ? '' : `${w.own ? ', its own error' : ''}, at ${w.row ?? w.store}`})`;
   if (p && p.ratio > 3) return { ok: false, diagnostics: d, reason: `${says({ ...p, what: 'voltage' })}, ${after}` };
-  return stateSaid(model, last, runs.length > 1 ? after : '');
+  return stateSaid(model, last, options, runs.length > 1 ? after : '');
 }
 // A returned state whose carried error is over 3× its scale, its reruns spent or none of this call's able
 // to remove it (carried in over 3×): a warning by name and ratio, the call ok, its currents and floating
 // V within their own promise (a state can be past it where they aren't: the Brusselator's phase on its
 // limit cycle, a trace's level). advance.state-error { where (the row or store, named), ratio, error, scale,
 // time, carriedIn }.
-function stateSaid(model, r, after = '') {
+function stateSaid(model, r, options, after = '') {
   const s = r.ok && r.diagnostics.currentPromise?.state;
   if (!s || !(s.ratio > 3)) return r;
   const carried = `${after ? `, ${after}` : ''}${s.carriedIn > 3 ? `, and ${s.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${s.own ? ` (this call's own: ${s.own.ratio.toPrecision(3)}×)` : ''}` : ''}`;
@@ -3334,10 +3334,17 @@ function stateSaid(model, r, after = '') {
   const remedy = s.floored
     ? 'its level was held only to concentrationAtol while its amount was under concentrationAtol/rtol, so a lower concentrationAtol holds it (a tighter rtol doesn\'t)'
     : 'a tighter rtol holds it (the error goes as rtol)';
-  const { words, visible } = offBy(model, { ...s, what: 'state' }), short = s.floored ? 'Give a smaller numerics: { concentrationAtol }' : s.carriedIn > 3 ? 'Run the calls before this one at a smaller rtol' : 'Run it again at a smaller rtol';
+  const { words, visible } = offBy(model, { ...s, what: 'state' }), atol = options.concentrationAtol, short = s.floored ? (typeof atol === 'number' ? `Run it again at numerics: { concentrationAtol: ${fig(Math.min(atol / 100, (0.1 * (options.rtol ?? OPTIONS.rtol)) * leastC0(model, s.row)))} } or smaller (it was ${fig(atol)})` : 'Run it again with a smaller numerics: { concentrationAtol } for it') : s.carriedIn > 3 ? 'Run the calls before this one at a smaller rtol' : 'Run it again at a smaller rtol';
   const message = `At t = ${fig(s.time, 4)} s ${words}, ${fig(s.ratio)} times what rtol asks${visible ? ` (the terminals' readings are within it). ${short}.` : `, though less than a plot shows. ${short} if it matters.`}`;
   const detail = `${says({ ...s, what: 'state' })}${carried}. The state is returned, its currents and floating voltages held to their own promise as ever; ${remedy}, and a call from this state carries it on`;
   return { ...r, warnings: [...(r.warnings ?? []), { code: 'advance.state-error', where: s.row ?? s.store, ratio: s.ratio, error: s.error, scale: s.scale, time: s.time, carriedIn: s.carriedIn, ...(s.floored && { floored: true }), ...(!visible && { note: true }), message, detail }] };
+}
+// the least a species' c0 is in the region of a level's row: what a floor has to lie under, rtol of it, to hold that level
+function leastC0(model, row) {
+  const [, g, i] = /^eta@(\d+):(\d+)$/.exec(row ?? '') ?? [], { grid, regions } = model.spec;
+  let least = Infinity;
+  if (i !== undefined) for (let k = 0, r = grid.nodeRegion[+g]; k < grid.nNodes; k++) if (grid.nodeRegion[k] === r) { const c = c0At(regions[r], +i, grid.x[k]); if (c > 0) least = Math.min(least, c); }
+  return least;
 }
 // An estimate in a reader's words and units, and whether its error is one a reader could see (VISIBLE: of a current or an
 // amount, or in thermal units of a voltage or a level).

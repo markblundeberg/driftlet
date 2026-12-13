@@ -88,6 +88,12 @@ export function cutCells(def, { grid }, node, to, whole = false) {
   let least = Infinity;
   for (let g = a; g < b; g++) least = Math.min(least, grid.segLength[g]);
   const own = { ...def.grid, ...def.regions[r].grid }, value = Number(to.toPrecision(2)), middle = whole || (node > a && node < b);
+  // (inside, but beside an end: a layer there, which cells that grow from the end cut without cutting the whole region)
+  const near = Math.min(grid.x[node] - grid.x[a], grid.x[b] - grid.x[node]);
+  if (!whole && node > a && node < b && near < 0.05 * def.regions[r].length && value < least) {
+    const d = defaultSpacing(def.regions[r].length), first = `hmin: ${Number((to / 2).toPrecision(2))}`, ratio = `ratio: ${Number((1 + Math.min(0.3, Math.max(0.03, to / (2 * near)))).toPrecision(3))}`;
+    return gridGiven(own) ? `Set ${first}, ${ratio} in that region's grid` : `Give that region grid: { ${first}, hmax: ${Number(d.hmax.toPrecision(2))}, ${ratio} }`;
+  }
   if (!gridGiven(own)) {
     const d = defaultSpacing(def.regions[r].length), few = (v) => Number(v.toPrecision(2));
     return `Give that region grid: { hmin: ${middle ? few(Math.min(d.hmin, value)) : value}, hmax: ${middle ? value : few(d.hmax)} }`;

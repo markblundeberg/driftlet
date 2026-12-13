@@ -123,7 +123,7 @@ const CASES = {
   'units.D': { make: () => { const run = (D) => diode((d) => { d.library[0].materials.Si.species['e-'].D = D; return d; }).solve(); return { r: run(36), heed: (w) => run(units.cm2PerS(Number(/units\.cm2PerS\(([\d.]+)\)/.exec(w.message)[1]))) }; } },
   'cold.sealed': { make: () => { const dev = cell({ right: plate({ I: 0 }) }); return { r: dev.solve(), heed: (w, r) => dev.solve({ from: ok(dev.solve({ V: { right: 0.1 } })), I: { right: 0 } }) }; } },
   'solve.frozen': { make: () => { const dev = floating(), held = ok(dev.solve({ V: { left: 2.8242797822700827 } })); return { r: steadyOf(dev, ok(dev.advance({ from: held, by: 0, I: { left: 0 } }))), heed: (w) => { const V = numberAfter(w.message, 'left'), s = ok(dev.solve({ from: ok(dev.solve({ V: { left: V } })), I: { left: 0 } })); assert.ok(Math.abs(s.terminals.left.V - V) < 1e-3, `it rests at ${s.terminals.left.V}, not ${V}`); return s; } }; } },
-  'solve.unbounded': { stays: 'it asks for a look, not a change: check(r) is that look', make: () => ({ r: tethered(2e-15).solve(), heed: (w, r) => { assert.match(w.message, /Run check\(r\)/); assert.equal(check(r).items.find((i) => i.name === 'balance').ok, true); return r; } }) },
+  'solve.unbounded': { stays: 'it asks for a look, not a change', make: () => ({ r: tethered(2e-15).solve(), heed: (w, r) => { assert.match(w.message, /compare it with a solve/); assert.equal(check(r).items.find((i) => i.name === 'balance').ok, true); return r; } }) },
   'advance.runaway': { make: () => { const dev = iron(T, aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 })), from = ok(dev.solve({ V: { left: 0.25 } })), D = IONS['Fe2+'].D, i = 277.5, run = (I, by) => dev.advance({ from, I: { left: I }, by }); return { r: run(i, 2 * Math.PI * D * ((10 * FARADAY) / (2 * i)) ** 2), heed: (w) => run(numberAfter(w.message.slice(w.message.indexOf('Hold')), 'left'), 10 * 50e-6 ** 2 / D) }; } },
   'advance.unstable-rest': { make: () => { const dev = brusselatorFilm(2.1, 1e-4); return { r: dev.advance({ to: 500 }), heed: (w) => { const r = dev.advance({ to: 200, maxStep: numberAfter(w.message, 'maxStep') }); assert.ok(Math.abs(r.c.X[4] - 1) > 0.05, 'it swings'); return r; } }; } },
   'advance.gauss-fallback': { note: true, make: () => { const dev = sharp(), from = ok(dev.advance({ by: 1e-9 })); return { r: dev.advance({ from, by: 4e-9, V: { left: ramp({ from: 0, to: 0.25, start: from.state.time, duration: 2e-9 }) }, numerics: { initialStep: 1.5e-9 } }) }; } },
@@ -133,7 +133,7 @@ const CASES = {
   // (a frame that inherits an error a plot would show: 'local' steps made it, and the frame can't rerun)
   'advance.budget, over what it promised': { make: () => { const dev = traces(), run = (rtol, more) => dev.advance({ from: ok(dev.advance({ to: 3e-4, rtol: 10 * rtol, numerics: { errorControl: 'local' } })), to: 1e-2, rtol, budgetMs: 0, numerics: { initialStep: 1e-6 }, ...more });
     return { r: run(3e-3), heed: () => { for (const s of [run(3e-4), run(3e-3, { promise: false })]) assert.deepEqual(ok(s).warnings.map((w) => [w.code, w.note]), [['advance.budget', true]]); return { ok: true, warnings: [] }; } }; } },
-  'advance.state-error': { make: () => { const dev = seed(), run = (more) => dev.advance({ to: 20, numerics: { concentrationAtol: 1e-20, ...more } }); return { r: run(), heed: (w) => { assert.match(w.message, /a smaller numerics: \{ concentrationAtol \}/); return run({ concentrationAtol: 1e-34 }); } }; } },
+  'advance.state-error': { make: () => { const dev = seed(), run = (more) => dev.advance({ to: 20, numerics: { concentrationAtol: 1e-20, ...more } }); return { r: run(), heed: (w) => { const at = numberAfter(w.message, 'concentrationAtol'); assert.ok(at > 0 && at <= 1e-22); return run({ concentrationAtol: at }); } }; } },
   'advance.state-error, too small to see': { note: true, make: () => { const dev = traces(), run = (rtol) => dev.advance({ from: ok(dev.advance({ to: 3e-4, rtol, numerics: { errorControl: 'local' } })), to: 3.05e-4 }); return { r: run(1e-3), heed: () => run(1e-4) }; } },
   'advance.current-resolution': { note: true, make: () => ({ r: chain('cell 42', drawn['cell 42'].rtol, 4) }) },
   'advance.past-waveform': { make: () => { const dev = diode(), a = ok(dev.advance({ from: ok(dev.solve()), by: 3e-9, V: { right: wave() } })), run = (V) => dev.advance({ from: a, by: 3e-9, V: { right: V } }); return { r: run(wave()), heed: () => run(shift(wave(), a)) }; } },
@@ -164,7 +164,7 @@ function exchanging(open = false) {
 const UNSIZED = new Set(['cold.sealed', 'advance.current-unestimated', 'advance.estimate-lost', 'carry.current', 'stability.compression']); // (nothing there has a size)
 const SOLVER = /\b(Newton|residuals?|RT|rows?|contraction|contracted|islands?|Jacobian|BDF2?|matrix|Gauss|Shockley|Ramo|Scharfetter|Gummel|errorBound|levelTol|errorScale|currentAtol|doubles|tangent|Euler|Frumkin|cRef|ulps?|quadrature|eigen\w+|factori[sz]ation|truncation|node \d+|κ|ε|ζ|φ|μ°|μ̄)(?![\w'])/;
 // what an author can write: an option, a field, a call, an argument
-const WRITES = /\w+: [\w{['-]|\w+\([^)]*\)|r\.\w+|\bcold \(no from\)|a contact holding|(a smaller current|Solve or advance once|narrower voltage range|maxStep|smaller rtol|change the drive in an advance|to each x)/;
+const WRITES = /\w+: [\w{['-]|\w+\([^)]*\)|r\.\w+|\bcold \(no from\)|a contact holding|(a smaller current|Solve or advance once|smaller voltage or current|narrower voltage range|maxStep|smaller rtol|change the drive in an advance|on a finer grid|to each x)/;
 
 export function problems(w, { unsized = false } = {}) {
   const out = [], words = w.message.trim().split(/\s+/).length;
@@ -222,3 +222,10 @@ for (const [name, { make, stays, note = false, turns = 1 }] of Object.entries(CA
     assert.equal(of(next).length > 0, stays !== undefined, `${stays ?? 'it goes'}: ${JSON.stringify(of(next).map((x) => x.message))}`);
   });
 }
+
+test('a current past the limit, plating: the words and the number point toward 0, not past it, and the current they name can be held', () => {
+  const bulk = { 'Na+': 500, 'Cl-': 520, 'Cu2+': 10 }, dev = compile({ T: 298.15, library: [kit.aqueous(['Na+', 'Cl-', 'Cu2+'], { epsr: 0 }), kit.metal('Cu')], regions: [{ name: 'Cu', material: 'Cu', length: 1e-6 }, { name: 'layer', material: 'water', length: 5e-5, c0: bulk }],
+    interfaces: { 'Cu|layer': { phi: 'uncharged', reactions: [{ ...kit.half('Cu2+ + 2 e- = Cu(s)', { 'Cu(s)': 0 }), k0: 1e-2, alpha: 0.5 }] } }, contacts: { left: kit.ohmic({ carriers: ['e-'], I: 0 }), right: kit.bath(bulk, { reference: kit.AgAgCl, V: 0 }) }, grid: { hmin: 2e-7, hmax: 2e-6 } });
+  const rest = dev.solve(), w = [0.05, 0.052, 0.053, 0.0535, 0.0538].map((by) => dev.advance({ from: rest, I: { left: -200 }, by }).warnings?.find((x) => x.code === 'advance.runaway')).find(Boolean); assert.ok(w, 'it runs away');
+  const hold = Number(/Hold I: \{ left: (-[\d.]+) \}, or one nearer 0/.exec(w.message)[1]), r = dev.advance({ from: rest, I: { left: hold }, by: 1 }); assert.ok(hold > -200 && hold < 0); assert.ok(r.ok && !r.warnings.some((x) => x.code === 'advance.runaway'), `at ${hold}`);
+});

@@ -736,7 +736,7 @@ function withGridError(raw, accepted, def) {
   // (a reading's error, sized, beside the layers that make it: a page needs one of the two, and the next solve judges the new grid)
   const { spec } = accepted.model, told = raw.warnings ?? [], at = (w) => spec.grid.nodeRegion[w.node], sized = (w) => w.code === 'grid.debye' && warning.trust !== 'none' && warning.regrid.regions[spec.regions[at(w)].name];
   const packed = crowded(told), past = warning.node >= 0 ? packed.has(wording(spec).region(at(warning))) : packed.size > 0;
-  return { ...raw, warnings: [...told.map((w) => (sized(w) ? { ...w, note: true } : w)), past ? aside(warning) : warning] };
+  return { ...raw, warnings: [...told.map((w) => (sized(w) ? { ...w, note: true, message: `${w.message.slice(0, w.message.search(/(?<=[.:]) (Set|Give) /) >>> 0)} The grid warning beside this one mends it.` } : w)), past ? aside(warning) : warning] };
 }
 
 /**

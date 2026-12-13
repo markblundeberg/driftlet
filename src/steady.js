@@ -1617,7 +1617,7 @@ export function steadyWarnings(model, out, { cold = false, controls = {} } = {})
   if (out.diagnostics?.unbounded) {
     const { within } = out.diagnostics, small = within !== null && within <= VISIBLE, mV = figVolts(within * model.VT);
     warnings.push({ code: 'solve.unbounded', ...(small && { note: true }), message: small ? `Every balance closes, and what is left to solve is about ${mV}, less than a page shows. Nothing to change.`
-      : `Every balance closes, but ${within === null ? 'how far a voltage or level in it is still off couldn\'t be told' : `a voltage or level in it may still be off by about ${mV}`}. Run check(r), and trust a reading it passes.`, detail: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
+      : `Every balance closes, but ${within === null ? 'how far a voltage or level in it is still off couldn\'t be told' : `a voltage or level in it may still be off by about ${mV}`}. Before trusting a reading, compare it with a solve from a nearby drive (from: r), or on a finer grid.`, detail: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
   }
   const held = cold ? chargedAtRest(model, controls) : [];
   if (held.length) warnings.push(coldCharge(held));

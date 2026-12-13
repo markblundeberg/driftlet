@@ -2378,7 +2378,7 @@ function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths
     if (!reads.length) return;
     out.push({
       code: 'definition.mu0T', where: `materials.${m.name}`, material: m.name, mu0T: m.mu0T, T, reads,
-      message: `The mu0 of ${m.name} are for ${m.mu0T} K and the device is at ${T} K, so reaction constants and electrode potentials are off, often by tenths of a millivolt per kelvin. Give it mu0 for ${T} K, with mu0T: ${T}.`,
+      message: `The standard potentials (mu0) of ${m.name} are for ${m.mu0T} K and the device is at ${T} K, so reaction constants and electrode potentials are off, often by tenths of a millivolt per kelvin. Give it mu0 for ${T} K, with mu0T: ${T}.`,
       detail: `materials.${m.name}: its μ° are for ${m.mu0T} K, but the device is at ${T} K, and ${reads.slice(0, 3).join(', ')}${reads.length > 3 ? ` and ${reads.length - 3} more` : ''} ${reads.length > 1 ? 'read' : 'reads'} them: ` +
         // (not "the constants are 298.15 K's": K = e^(−ΔG°/RT) is that ΔG° read at the device's T,
         // Kw at 37 °C 3.5e-14, neither 25 °C's 1.01e-14 nor 37 °C's own; 1.x's wording)
