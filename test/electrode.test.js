@@ -521,9 +521,14 @@ test('a face far from its zero charge: the cold solve refused is reached by a ho
   const r = solve(compile(thinCell(-0.5, { ...coarse, zc: 0.3 })), null), r0 = solve(compile(thinCell(-0.5, coarse)), null);
   assert.equal(r.ok, false);
   assert.match(r.reason, /^the stretch of the level of Fe3\+ .* doesn't balance at the converged rows.*; and a homotopy in the faces' zero-charge offsets: at λ = 0 \(no offset\): the stretch of the level of Fe3\+ .* doesn't balance/);
-  assert.equal(r0.ok, false);
+  // (there the steps in densities reach it. Nothing but the two faces limits it, so the current goes as k0, its level of
+  // the couple unmoved: a k0 1e18 times as large, solved as ever, says what both are)
+  assert.equal(r0.ok, true, r0.reason);
   assert.equal(r0.diagnostics.homotopy, undefined);
-  assert.doesNotMatch(r0.reason, /homotopy/);
+  const known = compile(thinCell(-0.5, { ...coarse, k0: 1e-12 })), [a, b] = [[compile(thinCell(-0.5, coarse)), r0], [known, solve(known, null)]].map(([m, q]) => solution(m, q.state));
+  assert.ok(Math.abs(a.terminals.right.current / b.terminals.right.current / 1e-18 - 1) < 1e-6, `${a.terminals.right.current} A/m² at k0 1e-30, ${b.terminals.right.current} at 1e-12`);
+  const couple = (s) => (s.mu['Fe3+'][10] - s.mu['Fe2+'][10]) / (Rg * 298.15);
+  assert.ok(Math.abs(couple(a) - couple(b)) < 1e-6, `${couple(a)} and ${couple(b)} RT`);
 });
 
 // A ramp that solved the rest state and stalled on its way (a held current past the Fe cell's

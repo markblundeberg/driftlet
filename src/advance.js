@@ -9,7 +9,8 @@
 // state is its seeds, projected as at a held voltage, each terminal whose V is an unknown (a held current's,
 // a source's behind R) pinned at its V at rest with that terminal open (diagnostics.start: 'seeds'; one that
 // stores nothing, chargelessTerminal, is algebraic: its V is solved from its current's balance at the seeds,
-// on its load line behind R, its rest V the guess, so row 0 is the c0's own state): a rest state would lose the
+// on its load line behind R, its rest V the guess, so row 0 is the c0's own state; where no rest is found, each is
+// pinned where the c0's own levels put it, seedVoltages): a rest state would lose the
 // composition written (a profile relaxes, a pump-less axon runs down), and the cold guess's V would leave a
 // charge on a plate that relaxes at the Debye time. Where no c0 is written, the null state is the device at
 // rest, solve's steady state with every such terminal open (I = 0) and the others at their drive at t0, and
@@ -447,6 +448,7 @@ import { sharedEntries } from './ties.js';
 import { evaluate, evaluateState, rememberEvaluation } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
 import { projectStart, conductorLink, chargelessTerminal } from './step-start.js';
+import { coldStart } from './start.js';
 import { storagePlan } from './storage.js';
 import { stepEquation, carriedGaussRows } from './step-equation.js';
 import { watcher } from './until.js';
@@ -724,6 +726,13 @@ const STEPS_HINT = {
 // cells under it)
 const C0_HINT = ' (the start is the c0 written, and a steady solve isn\'t it: solve() keeps each sealed stretch\'s total, not the shape c0 gives it, so a closed cell comes out mixed. Where the first steps stall beside a sharp step in c0, spread the step over a few cells as a c0 table, or give the grid coarser cells there, a larger hmin: either starts more gently)';
 const COLD_STEPS = 100;
+// each terminal whose V is an unknown at the voltage the c0 written gives it with no current (Map terminal → V̂), or null
+// where the start's chain finds none
+function seedVoltages(model, controls) {
+  let start;
+  try { start = coldStart(model, model.driveSample(controls), { seeds: true }); } catch (error) { if (error.name !== 'StartError') throw error; return null; }
+  return start.floated ? new Map(Array.from(model.layout.terminalSlot).flatMap((ts, t) => (ts >= 0 ? [[t, start.u[ts] + start.uLo[ts]]] : []))) : null;
+}
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
 // (in place of the jump's and the cold start's hints, where the definition's warning says why a held current
 // finds no voltage: a host's mu0 far above its OCV curve, its reaction's exchange rate a vanishing fraction
@@ -876,13 +885,17 @@ function attemptRun(model, state, drive, options, control, leases) {
     const rest0 = solve(model, null, open);
     // (behind R, the rest is the open variant's: carried back onto this model, its sources at the V it rests at)
     const rest = rest0.ok && behindR ? ((c) => (c.ok ? { ...rest0, state: c.state } : { ok: false, reason: c.reason }))(carryState(model, rest0.state)) : rest0;
-    if (!rest.ok) return fail(`a null start ${prepared ? 'from the c0 written pins each terminal driven by a current or through a resistance at its V at rest' : `${kinds.includes('I') ? 'at a held current' : ''}${kinds.includes('I') && behindR ? ' or ' : ''}${behindR ? 'behind a resistance' : ''}, with no c0 written, is the device at rest`} (${behindR ? 'each such terminal open' : 'a held current\'s terminal open'}, I = 0), and its steady solve refused: ${rest.reason}${behindR ? ' (a start of your own instead: a state held at a voltage, solve({ V: … }), whose charge is the one that voltage puts on it, then advance behind R from it)' : ''}`, { kind: 'rest', inner: rest.fault });
+    // (a rest that isn't found, with a c0 written, may be no rest at all: a little glucose an enzyme eats to the last
+    // molecule has no level when it is gone. The run needs only the voltage each open terminal has on the c0 written,
+    // and where the levels there give one (a couple's, at zero affinity: start.js floatingVoltages) that is its pin)
+    const atSeeds = !rest.ok && prepared && rest.fault?.kind !== 'charging' ? seedVoltages(model, c0) : null;
+    if (!rest.ok && !atSeeds) return fail(`a null start ${prepared ? 'from the c0 written pins each terminal driven by a current or through a resistance at its V at rest' : `${kinds.includes('I') ? 'at a held current' : ''}${kinds.includes('I') && behindR ? ' or ' : ''}${behindR ? 'behind a resistance' : ''}, with no c0 written, is the device at rest`} (${behindR ? 'each such terminal open' : 'a held current\'s terminal open'}, I = 0), and its steady solve refused: ${rest.reason}${behindR ? ' (a start of your own instead: a state held at a voltage, solve({ V: … }), whose charge is the one that voltage puts on it, then advance behind R from it)' : ''}`, { kind: 'rest', inner: rest.fault });
     if (prepared) {
       // (pinned, not left at the cold guess's V: that would put a charge on the plate that relaxes at the
       // Debye time, which on a salt cell at ε 78 neither the projection nor the first steps converge on. A
       // terminal that stores nothing takes its pin as the projection's guess alone, its V solved from its
       // current's balance at the seeds: step-start.js)
-      pins = new Map(Array.from(model.layout.terminalSlot).flatMap((ts, t) => (ts >= 0 ? [[t, rest.state.u[ts] + rest.state.uLo[ts]]] : [])));
+      pins = atSeeds ?? new Map(Array.from(model.layout.terminalSlot).flatMap((ts, t) => (ts >= 0 ? [[t, rest.state.u[ts] + rest.state.uLo[ts]]] : [])));
       diagnostics.start = 'seeds';
     } else {
       state = { ...rest.state, time: t0 };
@@ -949,7 +962,13 @@ function attemptRun(model, state, drive, options, control, leases) {
   const tiesBefore = new Float64Array(coarseTies.length);
   let tiesBeforeOk = false;
   const impulses = [];
-  const project = stepNewton(model, opts, diagnostics);
+  const stepRtol = opts.rtol * (control.tolerance ?? 1), kappa = opts.errorControl === 'global' ? Math.sqrt(stepRtol) : 1;
+  // Newton's floor (step-newton.js), in a step and in a projection: where Newton would exceed maxIterations, a
+  // correction that stalled with its rows passing is accepted within a hundredth of the step's own tolerance on a
+  // potential, κ(atol + rtol) thermal units, and never over 1e-6. (A jump meets it as a step does: in a strictly
+  // neutral axon cut into regions the face's φ̂ rounds at 2e-9 RT, over stepTol, however the projection is solved)
+  const newtonFloor = Math.min(1e-6, 1e-2 * kappa * (opts.atol + stepRtol));
+  const project = stepNewton(model, opts, diagnostics), projectFloored = (equation, x) => project(equation, x, newtonFloor);
   // (the first-form mode, preferAnchor (solveStep, below), comes in with the state's history: a chain of
   // calls re-entering on the ordinary rows would take them to their rounding before each call's first stall)
   let cutNewton, preferIslands = false, preferAnchor = state?.history?.gaussFirst === true, anchorMissed = false;
@@ -1006,8 +1025,10 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!state) {
       old.V.set(nextV);
       // (failed, once more from where the ions that cross between compartments put each one's φ̂: start.js 3a′)
+      // (and last, the first start again, let converge at its rows' rounding as a step may)
       let reason = projectStart(model, old, project, undefined, undefined, pins, null, false, implied);
       if (reason && !projectStart(model, old, project, undefined, undefined, pins, null, false, implied.fill(0), null, true)) reason = null;
+      if (reason?.startsWith('Newton exceeded') && !projectStart(model, old, projectFloored, undefined, undefined, pins, null, false, implied.fill(0))) reason = null;
       // (from the cold guess it is a solve of its own, no continuation in it, which a large bias defeats (a
       // plate at −1 V on a slab, its depletion to set); steady's policy takes it, and advance continues from
       // its state)
@@ -1388,7 +1409,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (the projection writes probeB and reads probeA: neither stands for an evaluation after it)
       evaluatedProbes.delete(probeA); evaluatedProbes.delete(probeB);
       probeB.V.set(after.V);
-      const why = projectStart(model, probeB, project, probeA, changes, null, null, preferAnchor);
+      const why = projectStart(model, probeB, projectFloored, probeA, changes, null, null, preferAnchor);
       if (!why) for (let k = 0; k < L.n; k++) v[k] = ((probeB.u[k] - after.u[k]) + (probeB.uLo[k] - after.uLo[k])) / s;
       return why;
     };
@@ -1497,7 +1518,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     candidate.V.set(nextV);
     // (the jump takes Gauss's stable form, and the steps after it keep it: the head, "At a voltage jump")
     if (!preferAnchor && eqn.anchorGauss()) preferAnchor = true;
-    const why = projectStart(model, candidate, project, old, changes, null, null, preferAnchor, implied.fill(0));
+    const why = projectStart(model, candidate, projectFloored, old, changes, null, null, preferAnchor, implied.fill(0));
     if (why) return why;
     changes(old, candidate, dStore, dPlate);
     const held = new Float64Array(nT);
@@ -1652,12 +1673,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const byChange = opts.errorScale === 'change';
   // each step's local tolerance, κ·rtol: κ = √rtol makes the error at the end proportional to rtol (the head);
   // (A rerun for a floating V, advanceRun, steps as at rtol·control.tolerance, its promise still rtol's.)
-  const stepRtol = opts.rtol * (control.tolerance ?? 1);
-  const kappa = opts.errorControl === 'global' ? Math.sqrt(stepRtol) : 1, rtolL = kappa * stepRtol;
-  // Newton's floor in a step (step-newton.js): where Newton would exceed maxIterations, a correction that
-  // stalled with its rows passing is accepted within a hundredth of the step's own tolerance on a potential,
-  // κ(atol + rtol) thermal units, and never over 1e-6 (a projection's has none)
-  const newtonFloor = Math.min(1e-6, 1e-2 * kappa * (opts.atol + stepRtol));
+  const rtolL = kappa * stepRtol;
   // the norm's state part between two samples, b against a (potentials in thermal units, each stored
   // amount against its own scale; byChange's change is c's since the step's start)
   // (e: b's own error, a = b − e, read to first order: each potential's gap e itself, each store's change

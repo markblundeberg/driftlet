@@ -320,9 +320,9 @@ A definition is one plain object, JSON-able:
 electrode template below has a page's frame loop.
 
 - **Nothing is recorded unless asked.** `record: { every: Δt }` or `{ times: [...] }` (clock times), with
-  `probes` beside either (`{ x, species }`, with `quantity: 'V'` or `'mu'`; `{ x, quantity: 'phi' }`;
+  `probes` beside (`{ x, species }`, `quantity: 'V'` or `'mu'`; `{ x, quantity: 'phi' }`; on a face, its left;
   `{ interface: 'A|B', flux: 'K+' }`), gives `r.trace`: `t`, `terminals[name].{ V, current, passed }`,
-  `probes[j]`. Row 0 is the call's start, just after a jump there: joining a chain's traces, drop each later
+  `probes[j]`. Row 0 is the start, after a jump there: joining a chain's traces, drop each later
   call's. `passed` is the charge since the call began, a jump's included (don't sum the currents); across calls,
   add each call's `r.trace.total[name]`, one number.
 - **The accuracy promise.** By default `rtol` (1e-3) is promised at the time a call returns: each terminal

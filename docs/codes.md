@@ -35,6 +35,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `advance.accuracy`, `advance.state-error`, `advance.current-resolution` | a smaller `rtol` in every call of the run, or `promise: false` where rough will do |
 | `advance.current-unestimated`, `advance.estimate-lost` | a second run to compare with |
 | `advance.unstable-rest` | the `maxStep` named, to see it swing |
+| `record.face` | `region` in the probe, the side it is to read |
 | `advance.past-waveform`, `advance.waveform-dropped` | `shift(wave, r)`; the wave again in every call |
 | `carry.charge`, `carry.amount`, `carry.current`, `carry.not-found`, `from.unsteady` | a solve before going on, or a cold one on the new device |
 | `layer.drop`, `layer.reach`, `layer.curved` | an `epsr` on that side in place of `diffuse`, so that the grid holds the layer; or more salt, less voltage |

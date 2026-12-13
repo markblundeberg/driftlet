@@ -5,6 +5,18 @@ major version.
 
 ## Unreleased
 
+- **`solve()` finds its way where it used to say "couldn't find a steady state here".** A semiconductor in water with no supply, a catalyst or
+  a carrier lifetime at the top of its slider, a photoanode in the dark, a cell at open circuit, a current past a switch's turning point: a fresh solve could refuse a setting
+  that small steps from a nearby one reached. It now takes those steps itself, and better ones first. On a page that met 611 refusals over 253
+  settings of its sliders there are none. A setting with no answer is still refused, after a little more work.
+- **A probe can sit on a face between two regions.** `record: { probes: [{ x, quantity: 'phi' }] }` refused a point that fell exactly on one, so an
+  axon cut into regions and read every millimetre showed nothing. The left side is read unless `region` names the other, and where the
+  two sides differ the warning `record.face` says what each has. A last probe a rounding past the device's end reads the end.
+- **A kick to an axon cut into regions** (`advance`, a current or voltage that jumps) was refused at some lengths of its pieces ("ramp it over a short
+  time instead"). The jump had been found; it was asked for more digits than it has.
+- **A cold `advance()` at no current starts though its rest can't be found.** A glucose strip with little glucose and little enzyme refused before its first
+  step, looking for the steady state of a fuel that burns away for good. It starts at the voltage its `c0` gives the open electrode.
+- **Behind a large resistance that no steady current can pass,** a solve loaded to a voltage far from open circuit gives the device at its source's voltage.
 - **`dissipation(r)` answers while the device moves.** An `advance()`'s result was refused; now a battery charging or a nerve firing shows where
   its power goes on every frame: what each layer, reaction and contact burns, as before, and beside it `stored`, what each species, field and
   capacitor takes up or gives back. `run` is the same book in joules since the run began, along a chain of calls: into the wires, into each
