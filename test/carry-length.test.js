@@ -95,6 +95,33 @@ test('a slider dragged out and back twenty times with no time between, a film\'s
   for (const n of ['K+', 'Cl-']) { const most = s.c[n].reduce((m, v) => Math.max(m, v), 0); s.c[n].forEach((v, g) => near(c.c[n][g], v, 1e-2 * most, `${n} at ${s.x[g]} m`)); }
 });
 
+test('a porous electrode in part of a region, the region made longer and shorter past it, however the cell is driven: the electrode keeps its ions and its charge, and what is new is neutral', () => {
+  const L = 1e-5, dev = (window) => compile({ T: 300, species: [{ name: 'K+', z: 1 }, { name: 'Cl-', z: -1 }, { name: 'M+', z: 1 }, { name: 'e-', z: -1 }], materials: { water: { epsr: 0, species: { 'K+': ion(2e-9, -283000), 'Cl-': ion(2e-9, -131000), 'M+': ion(1e-9, 70000) } } },
+    regions: [{ name: 'r0', material: 'water', length: L, c0: { 'K+': 30, 'M+': 50, 'Cl-': 80 } }, { name: 'r1', material: 'water', length: L, c0: { 'K+': 20, 'M+': 60, 'Cl-': 80 } }], interfaces: { 'r0|r1': { phi: 'uncharged', species: {} } }, contacts: { left: { bath: { c: { 'K+': 20, 'Cl-': 20 }, reference: 'Cl-', sealed: ['M+'] }, V: 0 }, right: { phi: 'uncharged' } },
+    ports: { el: { region: 'r1', window, terminal: 'e-', I: 0, area: 4e4, capacitance: { C: 0.3, zeroCharge: 0 }, reactions: [{ equation: 'M+ + e- = M(s)', fixed: { 'M(s)': 0 }, k0: 2e-8, alpha: 0.5 }] } }, grid: { hmin: 4e-7, hmax: 3e-6 } });
+  for (const window of [[L, 2 * L], [1.2 * L, 1.7 * L]]) {
+    const d = dev(window), s = ok(d.solve()), at = s.terminals.el.V, inside = (r, n) => { let sum = 0; for (let g = 1; g < r.x.length; g++) { const [a, b] = [Math.max(r.x[g - 1], window[0]), Math.min(r.x[g], window[1])]; if (b > a && r.region[g - 1] === 1) sum += (b - a) * 0.5 * (r.c[n][g - 1] + r.c[n][g]); } return sum; };
+    for (const [how, drive] of [['left at V', {}], ['left behind R', { V: { left: 0.01 }, R: { left: 1e-3 } }], ['left at 1 A/m², el at V', { I: { left: 1 }, V: { el: at } }], ['left and el behind R', { V: { left: 0.01, el: at }, R: { left: 1e-3, el: 1e-3 } }]]) {
+      const from = ok(d.advance({ from: s, by: 1e-8, ...drive, ...fast }), how);
+      for (const f of window[1] < 2 * L ? [1.1, 0.8, 1.5] : [1.1, 1.5]) {
+        const what = `${window}, ${how}, ×${f}`, next = d.edit({ 'regions/r1/length': f * L }), c = ok(next.carry(from), what), on = ok(next.advance({ from: c, by: 1e-9, ...fast }), what), back = ok(next.edit({ 'regions/r1/length': L }).carry(c), what);
+        if (drive.V?.el === undefined) same(c.terminals.el.charge, from.terminals.el.charge, 1e-9, `${what}: its charge`); near(on.terminals.el.V, from.terminals.el.V, 2e-3, `${what}: V`);
+        for (const n of ['K+', 'Cl-']) same(inside(c, n), inside(from, n), 2e-2, `${what}: ${n} in the electrode`);
+        near(back.terminals.el.V, from.terminals.el.V, 1e-5, `${what}: V, and back`);
+      }
+    }
+  }
+});
+
+test('no terminal at a voltage, one behind a resistance: a junction, of a semiconductor or of two salt solutions, lengthened, or an ion in it less soluble: each carried, the voltage what the currents make it', () => {
+  const liquid = compile({ T: 298.15, library: [aqueous(['Na+', 'Cl-'])], regions: [{ name: 'junction', material: 'water', length: 200e-9, c0: { 'Na+': 30, 'Cl-': 30 } }], contacts: { left: bath({ 'Na+': 100, 'Cl-': 100 }, { reference: 'Cl-', V: 0 }), right: bath({ 'Na+': 10, 'Cl-': 10 }, { reference: 'Cl-', I: 0 }) }, grid: { hmin: 2e-10, hmax: 5e-9 } });
+  const junction = compile(families.junction(rng(hash('junction') + 4)).def), L = junction.definition.regions.find((r) => r.name === 'a').length;
+  for (const [name, dev, patch] of [['a junction', junction, { 'regions/a/length': 1.1 * L }], ['a liquid junction', liquid, { 'materials/water/species/Na+/mu0': liquid.definition.materials.water.species['Na+'].mu0 + 500 }], ['a liquid junction', liquid, { 'regions/junction/length': 220e-9 }]]) {
+    const from = ok(dev.advance({ from: ok(dev.solve()), by: 1e-8, V: { left: 0.01 }, R: { left: 1e-3 }, ...fast })), next = dev.edit(patch), c = ok(next.carry(from), name), on = ok(next.advance({ from: c, by: 1e-9, ...fast }), name);
+    for (const r of [c, on]) { near(r.terminals.left.V, 0.01, 1e-7, `${name}: V`); near(r.terminals.right.V, from.terminals.right.V, 2e-3, `${name}: the open end's`); }
+  }
+});
+
 test('a transistor whose base is held all through by its wire, the base made thinner and thicker: the collector current is the new one\'s', () => {
   const n = units.perCm3(1e17), dev = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'emitter', material: 'Si', length: 3e-7, donors: 10 * n }, { name: 'base', material: 'Si', length: 2e-7, acceptors: n }, { name: 'collector', material: 'Si', length: 6e-7, donors: n / 10 }], bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
     contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 1 }) }, ports: { base: { region: 'base', terminal: 'h+', species: { 'h+': 'equilibrium' }, V: 0.6 } }, grid: { hmin: 5e-10, hmax: 2e-8 } });

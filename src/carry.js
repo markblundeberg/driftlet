@@ -78,7 +78,8 @@
 //      fixed charge comes with the length, and what it holds must too, or the difference is a net charge nobody put there. The length goes in, or comes out, where the region is
 //      neutral: a layer beside a face (a depletion, accumulation or double layer) is as wide as its charge and the voltage across it make it, whatever
 //      lies past it, so it keeps its cells' widths (cellsBefore; stretched with the region, a depletion layer would be handed carriers where there can be none,
-//      and at a contact held at a current or open its voltage would go by the stretch). The old state's amounts are put in the
+//      and at a contact held at a current or open its voltage would go by the stretch). Beside a port's window the length goes in past the window, which keeps what lay in it, and an
+//      electrode spread through it the ions that answer its charge, place for place (atWindows, restock). The old state's amounts are put in the
 //      new device first (restock), and rules 2 and 3 keep those. Each total nothing changes (a combination over stretches: an ion sealed in, a pair that reacts, sites and
 //      what sits on them) that is still what c0 makes it in the state changes by what c0 makes of the new device beside what it made of the old
 //      (writtenTotals): a cold start's, wherever the ions went and however often a length went out and back. (Still c0's: to a part in a hundred, asked once, and the difference
@@ -98,7 +99,8 @@
 //      plate that holds no box (and a conductor's face levels, together) has its V̂ moved on the new device
 //      before the projection until it stores it, to the projection's tolerance (restoreCharges), since an edit can change
 //      how the carried unknowns make it (a plate's C doubled at its carried V doubles its charge); one with
-//      boxes is given the total to keep (chargeTargets), so a pinned plate's own share follows its end box. A
+//      boxes is given the total to keep (chargeTargets), so a pinned plate's own share follows its end box. Where no terminal is at a voltage the charges
+//      say nothing of the whole device's level, which the currents set, and they are what they were: one terminal behind R keeps its V instead (groundless). A
 //      charge that moves anyway is refused, never said as moved. (A driven contact whose voltage 2 keeps stores
 //      what that makes.)
 //      A terminal held at a voltage keeps its V; its stored charge (a plate's, a pinned contact's) is
@@ -1068,6 +1070,16 @@ function restock(model, old, from, had, totals, onto) {
   const free = new Map(model.terminals.map((t) => [t.name, t.drive === 'V'])), whole = grid.x.at(-1);
   for (const [g, b] of boxes) b.gives = Math.abs(b.net) * (free.get(grid.x[g] < whole / 2 ? 'left' : 'right') ? 1 : 0);
   if (!line.some((b) => b.gives)) for (const b of line) b.gives = Math.abs(b.net);
+  // (a strictly neutral region's charge is what an electrode spread through a window of it holds there, so it goes with the window: as much on each length of it as was on that place, the
+  // whole as it was, and none past its ends)
+  const ML = model.layout, plates = onto ? next.ports.filter((p) => p.capacitance && next.materials[next.regions[p.region].material].epsr === 0) : [];
+  for (const p of plates) {
+    const was = new Map(old.spec.ports.find(({ name }) => name === p.name).nodes.map(({ g, w }) => [g, w])), now = new Map(p.nodes.map(({ g, w }) => [g, w])), on = [...new Set([...was.keys(), ...now.keys()])].sort((a, b) => a - b), share = on.map((g) => (now.get(g) ?? 0) / (was.get(g) ?? 0));
+    if (share.every((v) => Math.abs(v - share[0]) <= 1e-9 * share[0]) || plates.some((q) => q !== p && q.region === p.region) || on.some((g) => model.facts.chargeBoxes.get(ML.slotOf.get(`phi@${g}`))?.channels.length !== 0)) continue;
+    // (a box the window reaches only now has what the nearest it reached had)
+    const list = on.map(at), then = list.map((b) => b.net), held = on.flatMap((g, k) => (was.has(g) ? [k] : [])), to = on.map((g, k) => { const j = held.reduce((m, q) => (Math.abs(q - k) < Math.abs(m - k) ? q : m)); return (then[j] / was.get(on[j])) * (now.get(g) ?? 0); }), all = then.reduce((v, q) => v + q, 0) / to.reduce((v, q) => v + q, 0);
+    if (Number.isFinite(all)) list.forEach((b, k) => { b.charge += to[k] * all - then[k]; b.net = to[k] * all; });
+  }
   // a box whose ions are all of one sign and can't give what is taken has its neighbour give it
   let owed = 0;
   for (const along of [line, [...line].reverse()]) for (const b of along) {
@@ -1209,6 +1221,9 @@ function classesOf(model, place) {
   if (!kept.classes.has(place)) kept.classes.set(place, makeClasses(model, kept, place));
   return kept.classes.get(place);
 }
+// Where no terminal is held at a voltage, the charges kept say nothing of one level, the whole device's, on which no charge depends: the currents do, all
+// of them together, and they are what they were. So one terminal behind a resistance keeps its voltage, and its charge is what the others leave.
+const groundless = (model) => { const t = model.terminals.some(({ drive }) => drive === 'V') ? -1 : model.terminals.findIndex(({ drive }, k) => drive === 'R' && model.layout.terminalSlot[k] >= 0); return t < 0 ? [] : [t]; };
 function makeClasses(model, { driven, member }, place) {
   const L = model.layout, D = model.facts, { nodeRegion } = model.spec.grid, on = new Set(driven.filter((t) => holdsBoxes(L, t))), fed = new Set();
   const root = new Map(), find = (q) => { while (root.get(q) !== q) q = root.get(q); return q; }, at = (q) => { if (!root.has(q)) root.set(q, q); return find(q); };
@@ -1228,7 +1243,7 @@ function makeClasses(model, { driven, member }, place) {
   }
   const groups = new Map();
   for (const q of root.keys()) { const g = find(q); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(q); }
-  const laws = [], open = new Set([...fed].filter((q) => q < D.ns)), pinned = [], levelsOf = (q) => D.stretches.lists[q].filter((row) => L.kind[row] === 'level');
+  const laws = [], open = new Set([...fed].filter((q) => q < D.ns)), pinned = groundless(model), levelsOf = (q) => D.stretches.lists[q].filter((row) => L.kind[row] === 'level');
   const dirsOf = (w) => w.flatMap(([q, x]) => (q < D.ns ? levelsOf(q).map((row) => [row, x]) : [[L.terminalSlot[q - D.ns], x]]));
   // (what moves: ions a transfer carries between boxes, in a medium with no volume closure and not a conductor's)
   const goes = (r, i) => { const mat = model.spec.materials[model.spec.regions[r].material]; return mat.ms || mat.conductor || mat.D[i] > FROZEN; };
@@ -1459,8 +1474,8 @@ function sameNodes(a, b) {
 // share of every one. A region is neutral but for its layers, where the charge is a good part of the ions', or φ̂ goes by a good part of one RT in a Debye length. A
 // layer keeps its width: each old cell grows by exp(m·w), w its neutrality. Where the layers leave less than a fifth of the region, in the old device or the new, they grow
 // too, the more the less there is, and where nothing is neutral every cell alike. (And alike where a place has a meaning of its own: a fixed charge, or
-// ions that can't move, in other amounts here and there; a port's window.)
-const NEUTRAL = 0.02, STEEP = 0.5, ROOM = 0.2;
+// ions that can't move, in other amounts here and there.) A port's window is where it was written: what lay in it is in it, and what is new beside it is like what lay next to it.
+const NEUTRAL = 0.02, STEEP = 0.5, ROOM = 0.2, SLIVER = 1e-9;
 function cellsBefore(model, old, state, drive) {
   const { grid, regions, materials, ports } = old.spec, next = model.spec, L = old.layout, ws = evaluate(old, state.u, state.uLo, drive, sample(old).ws), n = grid.nNodes;
   const net = new Float64Array(n), gross = new Float64Array(n), ions = new Float64Array(n), set = new Float64Array(n), phi = new Float64Array(n);
@@ -1472,9 +1487,27 @@ function cellsBefore(model, old, state, drive) {
   }
   for (let r = 0; r < L.n; r++) if (L.kind[r] === 'phi' && L.node[r] >= 0) phi[L.node[r]] = state.u[r] + state.uLo[r];
   let any = false;
+  // (the new cells, read along the old region: was and now, the same places there and here)
+  const onto = (r, places, to, from) => {
+    if (!places) return null;
+    const { was, now } = places, b = next.grid.regionStart[r], count = next.grid.regionEnd[r] - b, full = now.at(-1);
+    let k = 0, y = 0, last = 0;
+    any = true;
+    return Array.from({ length: count }, (_, c) => {
+      y += next.grid.segLength[b + c];
+      const at = (y / to) * full;
+      while (k < now.length - 2 && now[k + 1] < at) k++;
+      const x = c === count - 1 ? from : was[k] + ((at - now[k]) * (was[k + 1] - was[k])) / (now[k + 1] - now[k]), cell = x - last;
+      last = x;
+      return cell;
+    });
+  };
   const out = regions.map((reg, r) => {
     const to = next.regions[r].length, from = reg.length, a = grid.regionStart[r], cells = grid.regionEnd[r] - a, mat = materials[reg.material];
-    if (to === from || mat.conductor || !(mat.epsr > 0) || reg.fixedProfile || next.regions[r].fixedProfile || ports.some((p) => p.region === r) || set.slice(a, a + cells + 1).some((c) => !(Math.abs(c - set[a]) <= 1e-6 * set[a]))) return null;
+    if (to === from || mat.conductor) return null;
+    const windows = ports.filter((p) => p.region === r);
+    if (windows.length) return onto(r, atWindows(windows, next.ports, from, to), to, from);
+    if (!(mat.epsr > 0) || reg.fixedProfile || next.regions[r].fixedProfile || set.slice(a, a + cells + 1).some((c) => !(Math.abs(c - set[a]) <= 1e-6 * set[a]))) return null;
     const h = Array.from({ length: cells }, (_, k) => grid.segLength[a + k]), half = (k, g) => { const on = net[g] / (gross[g] || 1); return on * on; };
     const free = h.map((x, k) => {
       const g = a + k, c = (ions[g] + ions[g + 1]) / (grid.vol[g] + grid.vol[g + 1]), fall = (phi[g + 1] - phi[g]) / x, debye2 = (mat.epsr * EPS0 * old.VT) / (FARADAY * c);
@@ -1487,12 +1520,19 @@ function cellsBefore(model, old, state, drive) {
     for (let it = 0; it < 100; it++) { let sum = -to, slope = 0; h.forEach((x, k) => { const e = x * Math.exp(m * w[k]); sum += e; slope += w[k] * e; }); const step = Math.max(-1, Math.min(1, -sum / slope)); m += step; if (Math.abs(step) < 1e-15) break; }
     const was = [0], now = [0];
     h.forEach((x, k) => { was.push(was[k] + x); now.push(now[k] + x * Math.exp(m * w[k])); });
-    const b = next.grid.regionStart[r], count = next.grid.regionEnd[r] - b, full = now[cells], at = (y) => { while (k0 < cells - 1 && now[k0 + 1] < y) k0++; return was[k0] + ((y - now[k0]) * h[k0]) / (now[k0 + 1] - now[k0]); };
-    let k0 = 0, y = 0, last = 0;
-    any = true;
-    return Array.from({ length: count }, (_, k) => { y += next.grid.segLength[b + k]; const x = k === count - 1 ? from : at((y / to) * full), cell = x - last; last = x; return cell; });
+    return onto(r, { was, now }, to, from);
   });
   return any ? out : null;
+}
+// The ends of a region and of its ports' windows, in the old device and the new, in order: { was, now }, or null where they keep their shares of it or their order is another
+function atWindows(windows, ports, from, to) {
+  const at = windows.flatMap((p) => { const q = ports.find(({ name }) => name === p.name); return [[p.from, q.from], [p.to, q.to]]; }).sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  if (at.every(([x, y]) => Math.abs(x / from - y / to) <= 1e-9) || at.some(([, y], k) => k && y < at[k - 1][1])) return null;
+  // (a piece with no length there or here has a sliver of its neighbour's: what is new is made of it, what is gone goes into it)
+  const was = [0], now = [0], put = (list, x, whole, left) => list.push(Math.min(Math.max(x, list.at(-1) + SLIVER * whole), whole * (1 - SLIVER * left)));
+  at.forEach(([x, y], k) => { if ((x > 0 || y > 0) && (x < from || y < to)) { put(was, x, from, at.length - k); put(now, y, to, at.length - k); } });
+  was.push(from); now.push(to);
+  return was.every((x, k) => !k || x > was[k - 1]) ? { was, now } : null;
 }
 // The old device, in the new one's cross-section (shaped), on the new one's nodes, its terminals driven as the state's are: what
 // a state goes onto before an edit. The last one made is kept (a slider's next move may have the same nodes).

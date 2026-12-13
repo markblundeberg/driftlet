@@ -491,7 +491,8 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         F[row] = accG[0] + accG[1];
       }
       for (const [g, stores] of incrementGauss) {
-        let delta = 0;
+        // (from a carry's sample, which isn't on the rows yet, with what it leaves there)
+        let delta = gain ? before.ws.F[g] : 0;
         for (const st of stores) delta -= st.charge * increment[st.index];
         F[g] = delta;
       }
@@ -572,6 +573,8 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         // A bath's charge is a sum of opposing ionic inventories. Bound its
         // roundoff using those inventories as well as the net charge.
         if (!continuity) held.forEach((st, k) => { size += Math.abs(gauge[k] * before.ws.amount[st.index]); });
+        // (and a carry's floating plate, its charge what continuity leaves of the amounts asked of the ions under it: theirs)
+        else if (gain) for (const c of Crows) if (c.g === ts) for (const q of c.gauss) for (const st of L.chargeBox.get(q) ?? []) size += Math.abs(st.charge * before.ws.amount[st.index]);
         if (Math.abs(change) > 128 * Number.EPSILON * size + Number.MIN_VALUE) return `the jump changes terminal ${model.terminals[t].name}'s charge (a held current, or a resistance, passes no impulse)`;
       }
       return null;
