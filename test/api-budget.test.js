@@ -205,7 +205,7 @@ test('a budgeted rejection returns a resumable frame at the same time, even at z
     assert.equal(frame.time, 0);
     assert.equal(frame.diagnostics.rejected, 1);
     assert.equal(frame.diagnostics.accepted, 0);
-    assert.ok(frame.warnings.some(({ message }) => /budget spent, not refused.*No step was accepted.*local error ratio/.test(message)));
+    assert.ok(frame.warnings.some(({ detail }) => /budget spent, not refused.*No step was accepted.*local error ratio/.test(detail)));
     assert.deepEqual(frame.trace.t, [0]);
   }
   assert.equal(clock.reads, 4);

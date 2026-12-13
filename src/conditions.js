@@ -94,11 +94,11 @@
 import { affine, evaluateState, workspace } from './assemble.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { FARADAY, EPS0 } from './constants.js';
-import { crossSection, cutCells } from './grid.js';
+import { crossSection, cutCells, growSlower } from './grid.js';
 import { dhMargin, dhState, DH_MARGIN, KIND } from './statistics.js';
 import { fermiHalf, fermiHalfInverse } from './fermi.js';
 import { named, nodeWords, wording } from './names.js';
-import { fig, figLength, spots } from './plain-words.js';
+import { fig, figLength, figVolts, spots } from './plain-words.js';
 import { gradedAt, profileAt } from './definition.js';
 
 // the worst of each kind and record over several states' cautions (branch's points)
@@ -331,7 +331,7 @@ export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
     const g = st.box, reg = regions[grid.nodeRegion[g]], name = species[st.species].name, over = ratio / fermiHalf(Math.log(ratio));
     out.push({
       code: 'statistics.degenerate', where: nodeWords(model.spec, g), record: st.record, node: g, x: grid.x[g], species: name, ratio, severity: ratio,
-      message: `${name} at ${nodeWords(model.spec, g)} is too dense for Boltzmann statistics, which count ${fig(over)} times too many there: a voltage can be off by ${fig((fermiHalfInverse(ratio) - Math.log(ratio)) * 1e3 * model.VT)} mV. Give ${model.spec.materials[reg.material].name} statistics: [{ type: 'fermi-dirac', species: ['${name}'] }], or a lower doping or drive.`,
+      message: `${name} at ${nodeWords(model.spec, g)} is too dense for Boltzmann statistics, which count ${fig(over)} times too many there: a voltage can be off by ${figVolts((fermiHalfInverse(ratio) - Math.log(ratio)) * model.VT)}. Give ${model.spec.materials[reg.material].name} statistics: [{ type: 'fermi-dirac', species: ['${name}'] }], or a lower doping or drive.`,
       detail: `region:${grid.nodeRegion[g]}: ${name} reaches ${ratio.toPrecision(3)} of its cRef (the band's effective density of states) at x = ${grid.x[g].toExponential(4)} m under Boltzmann statistics, past ${DEGENERATE}, where they no longer hold (at that level Boltzmann's concentration is ${over.toPrecision(3)} times Fermi–Dirac's): give the material Fermi–Dirac statistics for its ${name}, or ask whether this state is physical`,
     });
   }
@@ -566,13 +566,14 @@ function unresolved(model, u, uLo, Vhat, elapsed) {
       ? ` Reduce hmin and the grid ratio near this wall until the layer charge settles.`
       : `: give the region a finer hmin there (cells of ${(Math.sqrt(ACCURACY / LAYER_LAW[l.kind]) * l.debye).toPrecision(2)} m for ${100 * ACCURACY}%)`;
     // (what a reader sees of it, and a cell its law puts at half that error: a finer grid shows the wall denser, its Debye length shorter)
-    const cut = cutCells(model.definition, model.spec, l.node, Math.sqrt(ACCURACY / LAYER_LAW[l.kind] / 2) * l.debye), reads = KIND_READS[l.kind];
+    // (and where its first cell is short enough already, the pressure balance sees the ones after it)
+    const short = !(l.error > ACCURACY), cut = short ? growSlower(model.definition, model.spec, l.node) : cutCells(model.definition, model.spec, l.node, Math.sqrt(ACCURACY / LAYER_LAW[l.kind] / 2) * l.debye), reads = KIND_READS[l.kind];
     const off = ratio > 1 + ACCURACY ? `the charge on the wall and the ions drawn beside it disagree by ${ratio < 2 ? `${fig(100 * (ratio - 1))}%` : `a factor of ${fig(ratio)}`}`
       : boxed || l.error > UNRESOLVED ? `${reads} may be well off` : `${reads} may be off by about ${fig(100 * l.error)}%`;
     out.push({
       ...(boxFraction !== undefined && { boxFraction, boxed }), ...(ratio !== undefined && { pressureRatio: ratio }),
       code: 'grid.debye', where: `the layer at ${nodeWords(model.spec, l.node)}`, kind: l.kind, node: l.node, x: model.spec.grid.x[l.node], cell: l.cell, debye: l.debye, resolution: l.resolution, error: l.error, severity: l.resolution,
-      message: `The ${figLength(l.cell)} cells at ${nodeWords(model.spec, l.node)} are too long for the layer of charge there, about ${figLength(l.debye)} thick: ${off}. ${cut}.`,
+      message: `The ${short ? '' : `${figLength(l.cell)} `}cells at ${nodeWords(model.spec, l.node)} ${short ? 'lengthen too fast' : 'are too long'} for the layer of charge there, about ${figLength(l.debye)} thick: ${off}. ${cut}.`,
       detail: lead + balance + refine,
     });
   }

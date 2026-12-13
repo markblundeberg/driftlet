@@ -61,6 +61,24 @@ held at a current, should update.
   needs, rather than cutting every cell. A cold solve that warns `solve.unbounded` could lose its estimate, and doesn't now.
 - About a millisecond more on a cold solve with such a layer (4 at most on the devices tried), and nothing on one without.
 
+- **A warning reads as a sentence for the page's reader.** `r.warnings[k].message` was written for a solver's author, up to 206 words
+  of it. It now says what on the page may be wrong, with a size and a unit, and what to write to change that: "The grid is too
+  coarse at the left end of region 'cell': the left contact's current reads about 4.6% too small. Use
+  dev.regrid(warning.regrid), or hmin: 1.8e-11, ratio: 1.2 in that region." Everything a message said is in the new
+  `detail`. Every `code` and field is where it was; a page that matched a message's words should match its `code`.
+
+- **`note: true` marks a warning with nothing in it for a reader**: a frame that spent its `budgetMs`, a carry's restart, an error
+  smaller than a plot shows, a layer whose effect `grid.error` has already sized. Leave those off the page,
+  `r.warnings.filter((w) => !w.note).map((w) => w.message)`, as the starters and llms.txt now do: an animation no longer
+  flashes a warning on every frame. `check(r)` lists them and stays `ok` beside them.
+
+- **Grid advice that works when you follow it.** Where regions have grids of their own, `grid.error` said to divide each
+  `hmin` and `hmax` and left out `ratio`, and on some cells no amount of that brought the error down. A junction inside a region
+  is cut by `hmax`, not `hmin`. And where a solution is crowded far past what one can hold, no finer grid helps: the warnings now say to mend that first.
+
+- **An edit that moves both a charge and an ion total says two things**, `carry.charge` and `carry.amount`, not one inside the other.
+  `carry.charge` still carries `amounts`.
+
 - **A galvanic cell solves at open circuit from a cold start.** `Zn | ZnSO₄ ⋮ CuSO₄ | Cu`, sulfate alone crossing, refused
   `solve({ I: { right: 0 } })` at almost any concentration ("Newton stalled …"), and refused a cold `advance` too. The far side of the separator had nothing to start its φ from
   but the ion that crosses, which wasn't read. It is now: 1.1015 V, and Nernst's voltage to 1 µV for zinc, copper and silver in

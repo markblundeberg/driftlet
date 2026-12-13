@@ -124,7 +124,7 @@ test("demos/solar.html: check() at open circuit books every pair and the light's
   // "the emitter's electrons, at 10¹⁹ cm⁻³, are a third of the way to the conduction band's effective
   // density of states ... (there they overstate the density by 12% against Fermi–Dirac's)"
   assert.equal(item('warnings').ok, null);
-  assert.match(report.text, /region 'n⁺': e- reaches 0\.3\d\d of its cRef .* 1\.12 times Fermi–Dirac's/);
+  assert.match(report.text, /e- at .* in region 'n⁺' is too dense for Boltzmann statistics, which count 1\.1 times too many there/);
 });
 
 // "Where the light's power goes ... each photon absorbed carries ħω, 59.8 mW/cm² at the page's start

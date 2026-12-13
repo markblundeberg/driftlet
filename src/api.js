@@ -141,7 +141,7 @@ import { modeShapes, leftMissing } from './mode-shapes.js';
 import { branch as branch2, BRANCH_KEYS } from './branch.js';
 import { solutionParts as solutionParts2 } from './readout.js';
 import { carry as carry2, stateModel, familyHas } from './carry.js';
-import { named } from './names.js';
+import { named, wording } from './names.js';
 import { nearest, RENAMES } from './options.js';
 import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
 import { extremeDiffusivityWarnings } from './unit-warnings.js';
@@ -734,8 +734,9 @@ function withGridError(raw, accepted, def) {
   } catch { return raw; }
   if (!warning || (warning.trust === 'none' && said('grid.debye'))) return raw;
   // (a reading's error, sized, beside the layers that make it: a page needs one of the two, and the next solve judges the new grid)
-  const told = raw.warnings ?? [], sized = (w) => w.code === 'grid.debye' && warning.trust !== 'none' && warning.regrid.regions[accepted.model.spec.regions[accepted.model.spec.grid.nodeRegion[w.node]].name];
-  return { ...raw, warnings: [...told.map((w) => (sized(w) ? { ...w, note: true } : w)), crowded(told).size ? aside(warning) : warning] };
+  const { spec } = accepted.model, told = raw.warnings ?? [], at = (w) => spec.grid.nodeRegion[w.node], sized = (w) => w.code === 'grid.debye' && warning.trust !== 'none' && warning.regrid.regions[spec.regions[at(w)].name];
+  const packed = crowded(told), past = warning.node >= 0 ? packed.has(wording(spec).region(at(warning))) : packed.size > 0;
+  return { ...raw, warnings: [...told.map((w) => (sized(w) ? { ...w, note: true } : w)), past ? aside(warning) : warning] };
 }
 
 /**

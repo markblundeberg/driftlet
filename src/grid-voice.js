@@ -164,7 +164,7 @@ export function gridWarning(model, state, estimate, definition) {
   if (trust === 'none') {
     const { node, words } = unsaid(model, estimate), { grid } = model.spec, cell = node < 0 ? NaN : Math.max(grid.regionStart[grid.nodeRegion[node]] < node ? grid.segLength[node - 1] : 0, grid.regionEnd[grid.nodeRegion[node]] > node ? grid.segLength[node] : 0);
     return { code: 'grid.error', where, reading: worst.key, trust, node, severity,
-      message: `The grid is too coarse${node < 0 ? '' : ` at ${spots(wording(model.spec).at(node))}`}: ${worst.name} may be well off, by how much it can't say. ${node < 0 ? 'Divide every hmin and hmax by 4' : cutCells(definition, model.spec, node, cell / 4)}, and again until this goes or says how far off it is.`,
+      message: `The grid is too coarse${node < 0 ? '' : ` at ${spots(wording(model.spec).at(node))}`}: ${worst.name} may be well off, by how much it can't say. ${node < 0 ? 'Divide every hmin, hmax and ratio - 1 by 4' : cutCells(definition, model.spec, node, cell / 4)}, and again until this goes or says how far off it is.`,
       detail: `this grid is too coarse for the answer: ${words}, so ${worst.name} may be well off, by an amount that can't be estimated on this grid. Give that region a finer hmin (a quarter of this one to start with), and see that check(r) passes` };
   }
   const short = `${worst.name} reads ${said(worst, trust)}${more ? ` (${more} more ${more > 1 ? 'are' : 'is'} off too)` : ''}`;

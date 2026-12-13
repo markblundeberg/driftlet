@@ -451,7 +451,7 @@ import { stability } from './stability.js';
 import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
 import { c0Given, c0Shaped } from './definition.js';
-import { VISIBLE, fig } from './plain-words.js';
+import { VISIBLE, fig, figVolts } from './plain-words.js';
 import { fellTowardZero, leastOfMost, ranDown, rampDepletion } from './depletion.js';
 
 // the wall clock, for budgetMs alone (never read without one)
@@ -2384,7 +2384,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       } else cut = true;
       return {
         code: 'advance.runaway', terminal: name, species: site.species, where: site.where, held: I, limit, ...(cut && { limitUnread: 'budget' }), rate: (trail.at(-1).V[t] - trail[k].V[t]) / (t1 - trail[k].time),
-        message: `'${name}' is held at ${fig(I, 3)} A/m², more than ${site.species} can be brought there to carry${limit !== null ? ` (about ${fig(limit, 3)} A/m² on this grid)` : ''}: it is used up, and the voltage runs away. Hold ${limit !== null ? `I: { ${name}: ${fig(0.9 * limit)} } or less` : 'a smaller current, or stop the run sooner'}.`,
+        message: `'${name}' is held at ${fig(I, 3)} A/m², more than the ${site.species} that reaches it can carry${limit !== null ? ` (about ${fig(limit, 3)} A/m² on this grid)` : ''}: it runs out there, and the voltage runs away. Hold ${limit !== null ? `I: { ${name}: ${fig(0.9 * limit)} } or less` : 'a smaller current, or stop the run sooner'}.`,
         detail: `${name}'s held current, ${I?.toPrecision(4)} A/m², is past what the electrode can be supplied with` + (limit !== null ? `, past this grid's limiting current, about ${limit.toPrecision(4)} A/m² (where steady's ramp in the held current stalls on this grid: the continuum's moves with the grid and can lie well away from it${unresolved ? '; this grid doesn\'t resolve a double layer, grid.debye' : ''}; a finer grid, dev.regrid, shows where it lies)` : cut ? ` (its limiting current unestimated: ${spentWords()} on the steady ramp that finds it; a call without budgetMs says it)` : '') +
           `: ${site.species} at ${site.plane ? `the reaction plane of ${site.where} (its node refilled, the diffuse layer repelling it)` : site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the rest of the current charging the double layers, and ${name}'s V runs away: ` +
           `${V0.toPrecision(5)} V at t=${t0.toPrecision(3)} → ${V1.toPrecision(5)} V at t=${t1.toPrecision(4)}, its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before (the model's own transient: a held current below the limit settles)`,
@@ -3344,9 +3344,9 @@ function stateSaid(model, r, after = '') {
 function offBy(model, p) {
   const error = Math.abs(p.error), near = (what, size) => `${what} is off by about ${size}`;
   if (p.what === 'current') return { words: near(`the current at '${p.terminal}'`, `${fig(error)} A/m²`), visible: !(error <= VISIBLE * Math.abs(p.current)) };
-  if (p.what === 'voltage') return { words: near(`the voltage of '${p.terminal}'`, `${fig(error * 1e3)} mV`), visible: !(error <= VISIBLE * model.VT) };
+  if (p.what === 'voltage') return { words: near(`the voltage of '${p.terminal}'`, figVolts(error)), visible: !(error <= VISIBLE * model.VT) };
   if (p.store !== undefined) return { words: near(p.store, `${fig((100 * error) / p.size)}%`), visible: !(error <= VISIBLE * p.size) };
-  return { words: near(p.row, /^phi@/.test(p.row) ? `${fig(error * 1e3 * model.VT)} mV` : `${fig(error * model.spec.RT)} J/mol`), visible: !(error <= VISIBLE) };
+  return { words: near(p.row, /^phi@/.test(p.row) ? figVolts(error * model.VT) : `${fig(error * model.spec.RT)} J/mol`), visible: !(error <= VISIBLE) };
 }
 // What a floating V's or a state's estimate says against its scale (the reruns' and refusals' words):
 // a V in mV against (rtol + atol)·V_T (its weight past 40 RT of motion); a state's potential, a level or

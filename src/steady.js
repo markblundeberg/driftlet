@@ -58,8 +58,8 @@
 // q of that after it), or the correction is RESOLVED (1e-3 of stepTol, whatever the ratio), or it
 // is a single correction with no full step before it on a factor that passed its probe (the
 // first-order estimate |x − x*| ≈ |δ|). Otherwise diagnostics.unbounded says why, and the state
-// carries no errorBound (diagnostics.within: the error it measures all the same, RT, null where it measures
-// none). A correction at its rows' rounding floor bounds nothing either (FLOOR_RUN
+// carries no errorBound (diagnostics.within: the error it measures all the same, RT; null where it
+// measures none). A correction at its rows' rounding floor bounds nothing either (FLOOR_RUN
 // full steps with every row passing whose corrections stop shrinking, undo each other and sit within
 // what a few ulps of every row's terms ask for, on plain rows with no island: diagnostics.floor
 // { from, correction, rounding }): a run that met it is unbounded however its last correction came
@@ -130,7 +130,7 @@ import { leftNullSpace } from './integer.js';
 import { FARADAY } from './constants.js';
 import { ladders, countFactor } from './ladders.js';
 import { linear } from './constitutive.js';
-import { VISIBLE, fig } from './plain-words.js';
+import { VISIBLE, fig, figVolts } from './plain-words.js';
 
 export { floors };
 
@@ -1615,7 +1615,7 @@ export function steadyWarnings(model, out, { cold = false, controls = {} } = {})
   const still = frozenReactions(model, st);
   if (still) warnings.push(still);
   if (out.diagnostics?.unbounded) {
-    const { within } = out.diagnostics, small = within !== null && within <= VISIBLE, mV = `${fig(within * 1e3 * model.VT)} mV`;
+    const { within } = out.diagnostics, small = within !== null && within <= VISIBLE, mV = figVolts(within * model.VT);
     warnings.push({ code: 'solve.unbounded', ...(small && { note: true }), message: small ? `Every balance closes, and what is left to solve is about ${mV}, less than a page shows. Nothing to change.`
       : `Every balance closes, but ${within === null ? 'how far a voltage or level in it is still off couldn\'t be told' : `a voltage or level in it may still be off by about ${mV}`}. Run check(r), and trust a reading it passes.`, detail: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
   }
@@ -1643,7 +1643,9 @@ export function bounded(model, result, controls, options = {}) {
     return { ...result, diagnostics: { ...result.diagnostics, unbounded: `${first}; its refinement was cut short by the budget (budgetMs ${options.budget.ms})`, refinement: { from: first, budgetSpent: true } } };
   }
   if (!refined.ok) {
-    return { ...result, diagnostics: { ...result.diagnostics, unbounded: `${first}; and Newton from it on island rows refused: ${refined.reason}`, refinement: { from: first, refused: refined.reason } } };
+    // (at the rows' rounding floor it measured what the first couldn't)
+    const floor = refined.diagnostics?.floor;
+    return { ...result, diagnostics: { ...result.diagnostics, unbounded: `${first}; and Newton from it on island rows refused: ${refined.reason}`, ...(floor && { within: Math.max(floor.rounding, floor.correction) }), refinement: { from: first, refused: refined.reason } } };
   }
   // A refinement that took no step measured the first state's accurate correction below RESOLVED
   // of stepTol: the first state is within that, and is kept as it was (its polish would move it by

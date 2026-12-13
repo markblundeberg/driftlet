@@ -100,10 +100,13 @@ const CASES = {
   'grid.error': { make: () => { const { grid, ...def } = perovskiteCell(); return { r: compile({ ...def, regions: def.regions.map(({ grid: g, ...r }) => r) }).solve(), heed: regridded('grid.error', (d) => d.solve()) }; } },
   'grid.error, by its regrid': { make: () => { const dev = cell({ V: 0.2, hmin: 2e-9 }); return { r: dev.solve(), heed: (w) => dev.regrid(w.regrid).solve() }; } },
   'grid.error, every cell': { turns: 2, make: () => ({ r: layer({ hmin: 3e-8, hmax: 1e-6 }).solve(), heed: regridded('grid.error', (d) => d.solve()) }) },
+  // (its region given a grid of its own: cells cut without their ratio left it at 2.2% however often)
+  'grid.error, a region\'s own grid': { turns: 2, make: () => { const { def, plan } = families.echem(rng(hash('echem') + 126)), own = structuredClone(def), run = (d) => (d.solve ? d : compile(d)).solve({ V: { [plan.side]: plan.V } }); own.regions.find((r) => r.name === 'cell').grid = { ...def.grid, hmin: 1.5e-11, ratio: 1.2 }; return { r: run(own), heed: regridded('grid.error', run) }; } },
   'grid.error, past any number': { turns: 4, make: () => ({ r: layer().solve(), heed: regridded('grid.error', (d) => d.solve()) }) },
   // (cold, grid.error speaks beside it with the plate's charge and how far off it is, and it is a note: next)
   'grid.debye': { make: () => { const run = (d) => d.solve({ from: ok(d.solve()), V: { right: 0.02 } }); return { r: run(cell({ hmin: 4e-10 })), heed: regridded('grid.debye', run) }; } },
   'grid.debye, beside its number': { note: true, make: () => { const dev = cell({ V: 0.02, hmin: 4e-10 }); return { r: dev.solve(), heed: (w, r) => dev.regrid(r.warnings.find((x) => x.code === 'grid.error').regrid).solve() }; } },
+  'grid.debye, its first cell short enough': { make: () => { const run = (d) => d.solve({ from: ok(d.solve()), V: { right: 0.001 } }), slow = cell({ length: 1e-3 }).definition; slow.grid = { hmin: 0.24e-9, hmax: 5e-5, ratio: 1.2 }; return { r: run(compile(slow)), heed: regridded('grid.debye', run) }; } },
   'grid.debye, in a run': { make: () => { const run = (d) => d.advance({ from: ok(d.solve()), by: 1e-9, V: { right: 0.1 }, promise: false }); return { r: run(cell({ hmin: 2e-9 })), heed: regridded('grid.debye', run) }; } },
   'grid.drift': { make: () => { const run = (d) => d.solve({ V: { right: 100 } }); return { r: run(bar()), heed: regridded('grid.drift', run) }; } },
   'grid.front': { make: () => ({ r: film(1e-6).advance({ to: 1e-5 }), heed: regridded('grid.front', (d) => d.advance({ to: 1e-5 })) }) },
@@ -119,7 +122,7 @@ const CASES = {
   'definition.host-mu0': { make: () => ({ r: particle(0).solve(), heed: (w) => particle(numberAfter(w.message, 'mu0')).solve() }) },
   'units.D': { make: () => { const run = (D) => diode((d) => { d.library[0].materials.Si.species['e-'].D = D; return d; }).solve(); return { r: run(36), heed: (w) => run(units.cm2PerS(Number(/units\.cm2PerS\(([\d.]+)\)/.exec(w.message)[1]))) }; } },
   'cold.sealed': { make: () => { const dev = cell({ right: plate({ I: 0 }) }); return { r: dev.solve(), heed: (w, r) => dev.solve({ from: ok(dev.solve({ V: { right: 0.1 } })), I: { right: 0 } }) }; } },
-  'solve.frozen': { make: () => { const dev = floating(), held = ok(dev.solve({ V: { left: 2.8242797822700827 } })); return { r: steadyOf(dev, ok(dev.advance({ from: held, by: 0, I: { left: 0 } }))), heed: (w) => dev.solve({ from: ok(dev.solve({ V: { left: numberAfter(w.message, 'left') } })), I: { left: 0 } }) }; } },
+  'solve.frozen': { make: () => { const dev = floating(), held = ok(dev.solve({ V: { left: 2.8242797822700827 } })); return { r: steadyOf(dev, ok(dev.advance({ from: held, by: 0, I: { left: 0 } }))), heed: (w) => { const V = numberAfter(w.message, 'left'), s = ok(dev.solve({ from: ok(dev.solve({ V: { left: V } })), I: { left: 0 } })); assert.ok(Math.abs(s.terminals.left.V - V) < 1e-3, `it rests at ${s.terminals.left.V}, not ${V}`); return s; } }; } },
   'solve.unbounded': { stays: 'it asks for a look, not a change: check(r) is that look', make: () => ({ r: tethered(2e-15).solve(), heed: (w, r) => { assert.match(w.message, /Run check\(r\)/); assert.equal(check(r).items.find((i) => i.name === 'balance').ok, true); return r; } }) },
   'advance.runaway': { make: () => { const dev = iron(T, aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 })), from = ok(dev.solve({ V: { left: 0.25 } })), D = IONS['Fe2+'].D, i = 277.5, run = (I, by) => dev.advance({ from, I: { left: I }, by }); return { r: run(i, 2 * Math.PI * D * ((10 * FARADAY) / (2 * i)) ** 2), heed: (w) => run(numberAfter(w.message.slice(w.message.indexOf('Hold')), 'left'), 10 * 50e-6 ** 2 / D) }; } },
   'advance.unstable-rest': { make: () => { const dev = brusselatorFilm(2.1, 1e-4); return { r: dev.advance({ to: 500 }), heed: (w) => { const r = dev.advance({ to: 200, maxStep: numberAfter(w.message, 'maxStep') }); assert.ok(Math.abs(r.c.X[4] - 1) > 0.05, 'it swings'); return r; } }; } },
@@ -170,6 +173,24 @@ export function problems(w, { unsized = false } = {}) {
   if (!/^['A-Za-z]/.test(w.message) || !/[.!]$/.test(w.message)) out.push('not a sentence');
   return out;
 }
+
+// The same of devices nobody chose: bench's families, each grid warning's advice followed until nothing is said of the grid.
+test('random devices: what a grid warning says to write mends the grid, in three goes at most', () => {
+  const CODES = ['grid.error', 'grid.debye', 'grid.drift'], of = (r) => r.warnings.filter((w) => CODES.includes(w.code) && !w.note), goes = [0, 0, 0, 0];
+  let solved = 0;
+  for (const [family, n] of [['echem', 30], ['cell', 30], ['semi', 30]]) for (let k = 0; k < n; k++) {
+    const { def, plan } = families[family](rng(hash(family) + k)), run = (d) => compile(d).solve(plan.side ? { V: { [plan.side]: plan.V } } : {});
+    let r = run(def), d = def, go = 0;
+    if (!r.ok) continue;
+    solved++;
+    for (; of(r).length; go++) {
+      assert.ok(go < 3, `${family} ${k}: ${of(r).map((w) => w.message)}`);
+      d = of(r).reduce((x, w) => gridBy(x, w.message), d); r = ok(run(d));
+    }
+    goes[go]++;
+  }
+  assert.ok(solved > 80 && goes[1] + goes[2] + goes[3] > 15, `judged ${goes} (by goes) of ${solved} solved`);
+});
 
 for (const [name, { make, stays, note = false, turns = 1 }] of Object.entries(CASES)) {
   const code = name.split(',')[0];
