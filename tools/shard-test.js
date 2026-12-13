@@ -3,11 +3,12 @@
 //   node tools/shard-test.js --list 1/4         files in shard 1 of 4, longest-first
 //   node tools/shard-test.js --summary 4        per-shard file counts and weight totals
 //   node tools/shard-test.js --run [1/4] [-- …] run shard (or all test in LPT order) via node --expose-gc --test
+//   node tools/shard-test.js --weigh [--jobs N] time every file on its own, N at once (4), and save test/weights.json (a file that fails keeps its old one)
 //
 // Weights come from test/weights.json (milliseconds); any file absent from it weighs the mean of
 // the known weights, so newly added test files land cleanly without editing the weights file.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -82,8 +83,21 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (!list.length) process.exit(0);
     const r = spawnSync(process.execPath, ['--expose-gc', '--test', ...passthrough, ...list], { cwd: repoRoot, stdio: 'inherit' });
     process.exit(r.status ?? 1);
+  } else if (own[0] === '--weigh') {
+    const jobs = own[1] === '--jobs' ? Number(own[2]) : 4, { shards: [queue] } = shardFiles(files, 1, weights), took = {}, failed = [];
+    await Promise.all(Array.from({ length: jobs }, async () => {
+      for (let f; (f = queue.shift());) {
+        const t0 = performance.now(), code = await new Promise((done) => { spawn(process.execPath, ['--expose-gc', '--test', f], { cwd: repoRoot, stdio: 'ignore' }).on('close', done); });
+        took[f] = Math.round(performance.now() - t0);
+        if (code) failed.push(f);
+      }
+    }));
+    for (const f of failed) if (f in weights) took[f] = weights[f]; else delete took[f]; // (a failure's time says nothing)
+    writeFileSync(join(repoRoot, 'test', 'weights.json'), `${JSON.stringify(Object.fromEntries(Object.entries(took).sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))), null, 2)}\n`);
+    if (failed.length) { console.error(`failed, so not weighed: ${failed.join(', ')}`); process.exitCode = 1; }
+    console.log(`${files.length} files weighed, ${(Object.values(took).reduce((a, b) => a + b, 0) / 1000).toFixed(0)} s in all: test/weights.json`);
   } else {
-    console.error('usage: node tools/shard-test.js --list k/N | --summary N | --run [k/N] [-- <node --test flags>]');
+    console.error('usage: node tools/shard-test.js --list k/N | --summary N | --weigh [--jobs N] | --run [k/N] [-- <node --test flags>]');
     process.exit(2);
   }
 }

@@ -66,3 +66,9 @@ test('the docs name no file outside the repo, and internals.md no build stage', 
   });
   assert.deepEqual(found, []);
 });
+
+// Every agent that opens the repo loads AGENTS.md whole. A new rule takes an old one's place, or becomes a check.
+test('AGENTS.md stays under 5 kB', () => {
+  const size = readFileSync(join(root, 'AGENTS.md')).length;
+  assert.ok(size <= 5000, `${size} bytes: cut a rule, or turn one into a test`);
+});

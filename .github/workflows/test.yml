@@ -2,12 +2,32 @@ name: test
 
 on:
   push:
+    branches: ['**'] # no tags: release.yml asks that the tagged commit passed here already
   pull_request:
 
 jobs:
+  # A push of a commit that already passed here (master brought up to next) has nothing left to test.
+  passed:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      already: ${{ steps.ask.outputs.already }}
+    steps:
+      - id: ask
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # no answer, or an error: the tests run
+        run: |
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count || echo 0)
+          echo "already=$([ "$n" -gt 0 ] && echo yes || echo no)" | tee -a "$GITHUB_OUTPUT"
+
   # The suite: 4 LPT-weighted shards across Node 22, 24 and 26 (V8 differences between Node
   # versions caught real bugs). bench --check runs on shard 4 across all three Node versions.
   test:
+    needs: passed
+    if: needs.passed.outputs.already != 'yes'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false # each shard and Node version reports on its own
@@ -25,6 +45,8 @@ jobs:
 
   # The declarations: tsc once on Node 24 (no cross-V8 signal from TypeScript).
   types:
+    needs: passed
+    if: needs.passed.outputs.already != 'yes'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -36,6 +58,8 @@ jobs:
 
   # The demos in headless Chrome, every control moved, then driftlet in a real module Web Worker.
   demos:
+    needs: passed
+    if: needs.passed.outputs.already != 'yes'
     runs-on: ubuntu-latest # has Chrome
     steps:
       - uses: actions/checkout@v7
@@ -45,10 +69,12 @@ jobs:
       # four pages at once (a window each), for ubuntu-latest's four vCPUs: most of smoke's wall time is settle sleeps
       - run: npm run smoke -- --jobs 4
 
-  # The bundle (dist/, npm run build) as a page loads it: its consumer test, the docs' and demos'
-  # tests on it (tools/dist-test.js), then the demos in headless Chrome on it (DIST=1: src/'s entries
-  # served from dist/).
+  # The bundle (dist/, npm run build) as a page loads it: its consumer test and the docs' tests on it
+  # (tools/dist-test.js; the demos' tests too, minutes of physics, wait for release.yml), then the demos
+  # in headless Chrome on it (DIST=1: src/'s entries served from dist/).
   bundle:
+    needs: passed
+    if: needs.passed.outputs.already != 'yes'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -56,7 +82,7 @@ jobs:
         with:
           node-version: 24
       - run: npm run build
-      - run: npm run test:dist
+      - run: npm run test:dist -- --quick --jobs 4
       - run: npm run smoke -- --jobs 4
         env:
           DIST: '1'
@@ -65,6 +91,8 @@ jobs:
     # Random devices (bench/families.js) against bench/stress.json, each result judged by check(r)
     # and test/consistency.js, in a persistent chunk-1 LPT pool of four processes. Node 24:
     # bench/stress.json is saved on 22, and every verdict is the same under both.
+    needs: passed
+    if: needs.passed.outputs.already != 'yes'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -80,6 +108,8 @@ jobs:
     # a breach the summary doesn't list, or a case it judged that isn't judged now. Node 24, as stress: the
     # summary is saved on 22, and the verdicts are the same under both. In two shards (every other case),
     # about 430 CPU-s in all.
+    needs: passed
+    if: needs.passed.outputs.already != 'yes'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -96,6 +126,8 @@ jobs:
     # The carry's fuzzer (bench/carry.js) against bench/carry.json: random small devices and edits, each
     # carried state judged by saying the same edit another way (the lists in another order, in halves, there
     # and back, beside a cold start). Fails on a relation broken that the summary doesn't list.
+    needs: passed
+    if: needs.passed.outputs.already != 'yes'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

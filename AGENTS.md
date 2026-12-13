@@ -3,35 +3,32 @@
 Guide for coding agents working in this repo: one preparing a pull request, or one changing a
 fork of driftlet for its own use.
 
-- **Start with the docs:** [README](README.md), [docs/conventions.md](docs/conventions.md),
-  [docs/device.md](docs/device.md), [docs/statistics.md](docs/statistics.md),
-  [docs/numerics.md](docs/numerics.md), [docs/kit.md](docs/kit.md),
-  [docs/visualization.md](docs/visualization.md), [docs/data.md](docs/data.md),
-  [docs/reliability.md](docs/reliability.md), [docs/experiments.md](docs/experiments.md), [docs/templates.md](docs/templates.md) and [ROADMAP.md](ROADMAP.md). Keep them true as the code changes, since they're the reference.
-  For the source itself, [docs/internals.md](docs/internals.md): a module that states a contract at its
-  head (under `// CONTRACT`: src/carry.js, src/api.js) is changed with its contract and a test in the same commit. Math
-  in the docs is LaTeX for GitHub: inline as $`…`$ (the backticks keep markdown's emphasis rules
-  out of it; a bare $…$ breaks wherever a `_` or `*` pairs up), displays in ```math blocks; the
-  README stays Unicode, for npm.
-- **Constraints that don't bend:** pure-JS ES module, zero runtime dependencies, 1D,
-  block-tridiagonal Jacobian, runs in a Web Worker, loadable from jsdelivr.
-- **Tests are the deliverable.** Every physics feature lands with an analytic validation test
-  (the validation suite). Use node's built-in test runner (`node --test`), no test dependencies.
-  The demos have a browser smoke test, `npm run smoke` (headless Chrome, also in CI): run it after
-  touching a demo or anything they import. `npm run shots` retakes the screenshots (each page at
-  a set state, on virtual time, so unchanged pages come out byte-identical). A figure in the docs
-  is drawn by the example above it (a block fenced ```` ```js figure=NAME ````, its picture at
-  docs/figures/NAME.svg): after changing one, `npm run figures` and look at what changed.
-- **Contributing:** work on a branch and open a pull request against `master`; the owner reviews
-  it and cuts releases. Keep commits small and logically scoped. Before you open it, run
-  `npm test`, and `npm run smoke` if you touched a demo or anything one imports. CI also runs
-  `npm run bench -- --check` (the five drivers' deterministic work counters, matrix factorisations
-  and the like, against bench/baseline.json: one more than 2% over its baseline fails; a change
-  that moves one re-saves it with `--save` in the same commit), `npm run types` with a strict check
-  of the declarations, `npm run stress -- --check` (random devices, every result judged),
-  `npm run promise -- --check` (random transients, each held to advance's promise) and
-  `npm run carry -- --check` (random edits, each carried state judged by saying the edit another way). A CDN pin in the README and llms.txt follows `version` in
-  package.json, and a test checks it: leave both to the release.
+- **Read what your change touches,** not everything: the [README](README.md) and
+  [conventions](docs/conventions.md) first, then the page for your area ([device](docs/device.md),
+  [statistics](docs/statistics.md), [numerics](docs/numerics.md), [kit](docs/kit.md),
+  [visualization](docs/visualization.md), [data](docs/data.md), [reliability](docs/reliability.md),
+  [experiments](docs/experiments.md), [templates](docs/templates.md)), and for the source,
+  [internals](docs/internals.md), whose "Where things live" maps it. The docs are the reference: a
+  change that makes one untrue fixes it in the same commit, and so with a module's `// CONTRACT`.
+  Math in them is $`…`$ inline (a bare $…$ breaks on GitHub) and ```math blocks; the README's is Unicode, for npm.
+- **What doesn't bend:** pure-JS ES module, zero runtime dependencies, 1D, block-tridiagonal
+  Jacobian, runs in a Web Worker, loadable from jsdelivr. And 2.x's API is frozen: exports, options,
+  fields and warning codes may be added, but code that works today keeps working.
+- **Converge or say why.** A heuristic or a fallback is fine; a wrong answer without a warning never is.
+- **Tests are the deliverable.** A physics feature lands with an analytic validation test, under
+  node's own runner, and a fix with a test that fails without it: `npm run failfirst -- <rev>
+  test/<file>.test.js` shows that. How to check a change to the numerics is in
+  [internals](docs/internals.md#checking-a-change-to-the-numerics).
+- **Comments in src/** say what holds now, or why, in a line or two. What it used to do, and how
+  the bug was found, go in the commit message.
+- **Contributing:** work on a branch, in small commits, and open a pull request against `master`; the
+  owner reviews it and cuts releases (leave `version` and the CDN pins to those). CI runs everything.
+  Before you push: the tests of what you touched (`node --test test/<file>.test.js`; `npm test` is all
+  of them, some 15 minutes), `npm run bench -- --check`, and `npm run smoke` after touching a demo or
+  what one imports. A change that moves a saved baseline on purpose re-saves it (`--save`) in the
+  same commit, and says why. `npm run figures` redraws the docs' figures from the examples above them
+  (```` ```js figure=NAME ````), `npm run shots` the demos' screenshots: look at what changed.
+- **Rules here stay few:** one lives in one place, and once a check enforces it, its prose goes.
 - **Why driftlet exists:** someone asks their AI to explain a device (a solar cell, a battery, a
   nerve), and the AI answers with a live simulator that works the first time. The code is written
   by an AI, cold and in one shot, often without a console in view, and it's watched by a learner

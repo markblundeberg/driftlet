@@ -2085,7 +2085,7 @@ worker, under a page's `worker-src` (a chat canvas's allows `blob:` alone), and 
 the messages that arrive during that await, unless driftlet's own boot script holds them (it sets
 `driftletBoot`); the source map moves a line with it.
 
-dist/ is built by `prepublishOnly`, not committed. package.json's `exports` stay `src/`: Node and a
+dist/ is built when a version is published (release.yml; `prepublishOnly` by hand), not committed. package.json's `exports` stay `src/`: Node and a
 page's own bundler read the source, and a second path into the package would be a second copy of it
 (below). So dist/ is reached by URL, jsDelivr's `…/dist/index.js`, and not as `driftlet/dist/…`.
 
@@ -2101,7 +2101,8 @@ message, class and instanceof read as src's, the tarball carries dist/ whole) an
 demos' tests on dist/ through tools/dist-hook.js, which resolves `src/`'s entries to dist/'s and
 refuses any other module of `src/`. `DIST=1` serves the pages on dist/ for smoke, latency and shots
 (tools/serve.js), and `DELAY_MS` adds a round trip to each request, which localhost otherwise hides.
-CI's bundle job runs the build, test:dist and smoke on dist/.
+CI's bundle job runs the build, test:dist without the demos' tests (`--quick`) and smoke on dist/; the
+release runs test:dist whole.
 
 ## Reviewing one module
 
@@ -2118,3 +2119,21 @@ implementation, `tools/oracle` (1.26.0's suite recorded, then replayed on 1.26.0
 each 1.x call into the public API; tools/oracle/README.md has the commands). A move or refactor meant to
 change nothing changes none of their numbers, and `npm run shots` retakes the demos' screenshots
 byte for byte.
+
+## Checking a change to the numerics
+
+Say first what besides the suite would show it's right (a closed form, another of driftlet's routes to
+the same number, a finer grid), build that, and break it once to see it fail. Then, as they apply:
+
+- **An invariant** (a conserved total, a sign, two spellings of one device) is tested over many random
+  devices, from public results and not the code's own bookkeeping. Report the worst case and how
+  many refused, each beside the old code's: a fix can pass by refusing.
+- **A state moved or rebuilt** (a carry, a regrid) is compared with the same state taken another way:
+  at its held voltage and its held current, in one edit and in two, there and back. Every total can
+  be right and the physics wrong. Then take one more step from it.
+- **Every device we ship** runs: the docs' examples and the demos' have been where random ones don't go.
+- **A new warning** is logged everywhere the suite and bench's families trip it before its threshold
+  is settled, and read there as its user would.
+- **A check that passes** says how many cases it judged: one that judges fewer finds less.
+- **A rewrite** is compared with the last release over all of these before anyone reviews it, and the
+  reviewer gets the list of what should survive, what shouldn't, and what the next step must do.

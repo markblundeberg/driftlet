@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
   id-token: write # for OIDC
+  actions: read # to ask how this commit's tests went
 
 jobs:
   stage:
@@ -25,4 +26,14 @@ jobs:
       - run: npm install -g npm@11 # staged publishing needs npm 11.15 or later
       - name: The tag matches package.json
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
-      - run: npm stage publish # prepublishOnly runs the tests, builds the types and the bundle (dist/), and tests the bundle first
+      # test.yml ran on this very commit when its branch was pushed: the suite isn't run again here.
+      - name: The commit passed test.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count)
+          [ "$n" -gt 0 ] || { echo "No green test run on $GITHUB_SHA: push it to a branch, wait for green, then re-run this job"; exit 1; }
+      - run: npm run types
+      - run: npm run build
+      - run: npm run test:dist -- --jobs 4 # every consumer file, the demos' too
+      - run: npm stage publish --ignore-scripts # (prepublishOnly, for a publish by hand, would run the suite and build all this again)

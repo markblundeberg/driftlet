@@ -7,7 +7,9 @@
 // Exits 1 if either fails. Each file is listed by name, so one that starts reading an internal module
 // fails here, loudly (the hook refuses it), rather than leaving the set judged.
 //
-//   node tools/dist-test.js [--jobs N]    (default 2 test files at a time)
+//   node tools/dist-test.js [--jobs N] [--quick]    (default 2 test files at a time)
+//
+// --quick leaves out the demos' tests (CI runs it on every push; the release runs them all).
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { root } from './repo.js';
@@ -21,6 +23,7 @@ export const CONSUMERS = [
 
 const run = (argv) => spawnSync(process.execPath, argv, { cwd: root, stdio: 'inherit' }).status;
 const a = run(['--test', 'test/bundle/dist.test.js']);
-const b = run(['--expose-gc', '--import', './tools/dist-hook.js', '--test', `--test-concurrency=${jobs}`, ...CONSUMERS]);
-console.log(`dist: test/bundle/dist.test.js ${a === 0 ? 'passed' : 'FAILED'}; ${CONSUMERS.length} consumer files on dist/ ${b === 0 ? 'passed' : 'FAILED'} (${CONSUMERS.join(', ')})`);
+const consumers = args.includes('--quick') ? CONSUMERS.filter((f) => !/demos/.test(f)) : CONSUMERS;
+const b = run(['--expose-gc', '--import', './tools/dist-hook.js', '--test', `--test-concurrency=${jobs}`, ...consumers]);
+console.log(`dist: test/bundle/dist.test.js ${a === 0 ? 'passed' : 'FAILED'}; ${consumers.length} consumer files on dist/ ${b === 0 ? 'passed' : 'FAILED'} (${consumers.join(', ')})`);
 process.exitCode = a === 0 && b === 0 ? 0 : 1;
