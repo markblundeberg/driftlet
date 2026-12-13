@@ -471,7 +471,7 @@ A port's other parts, on the same window.
     which loses ε of the amount: near saturation that is above Newton's floor and every step stalls.
     **Rejected: Simpson's rule along the step** for these, which takes the slopes to vary over an RT:
     a table's turn at each of its points, and near a flat stretch within 1e-3 RT, so that steps booked
-    lithium no current brought (up to 6e-4 of the sites a cycle) and Newton stalled on a slope that
+    lithium no current brought (up to 6e-4 of the sites a charge) and Newton stalled on a slope that
     wasn't the change's. The other stores keep it, and take after − before where the two disagree by
     more than rounding (Debye–Hückel's, near its fold).
   - Known limits: a surface whose θ₀ a reaction sets solves to θ₀ ~ 1e-14; one whose sites nothing
