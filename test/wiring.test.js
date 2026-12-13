@@ -1,5 +1,5 @@
 // Every rate law's kinetic prefactor reads concentrations, wherever features.js wires it (docs/
-// internals.md "Statistics on the slice"; statistics.js inConcentrations): a bulk reaction, SRH and
+// internals.md "Bulk reactions and recombination"; statistics.js inConcentrations): a bulk reaction, SRH and
 // Auger, Butler–Volmer at a resolved face, drawn across an analytic layer, and through a port's
 // window (its surface's sites too), an adsorbate's exchange at an inner plane, and a membrane's
 // permeability (GHK at the planes' concentrations, device.md). Each device puts its participants

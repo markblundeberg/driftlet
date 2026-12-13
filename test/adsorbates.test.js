@@ -157,8 +157,7 @@ test('the triple layer through the probes and every driver; stable at equilibriu
     assert.equal(stability(m, s.state, { modes: 3 }).verdict, 'stable');
   }
   // a cell whose membrane passes Na⁺: a DC current through both layers and past the adsorbate. (Its
-  // exchange fast, k = 1e3: at k = 1e-3 the harness's advance is refused at its cut check, the
-  // adsorbate's slow tail ~1e-23 mol/m² against a tolerance scaled by flux, ROADMAP's Next.)
+  // exchange fast, k = 1e3.)
   const leaky = saltCell({ V: 0.1, inner: innerOf('Cl-', { mu0: -6000, sites: 1e-6, g: 2, k: 1e3 }), grid: { hmin: 5e-8, hmax: 1e-7 } });
   leaky.interfaces[0].species['Na+'] = { type: 'conductance', G: 50 };
   const lm = compile(leaky), r = checkConsistency(lm, solve(lm, null).state, { terminal: 'right' });

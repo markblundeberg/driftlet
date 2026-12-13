@@ -1749,7 +1749,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // A terminal's current is checked on the charge it passed, P: over a step ΔP = (h·I + b·ΔP₋₁)/a (record's
   // charge, BE's h·I), so a·ΔP − b·ΔP₋₁ = h·I, BDF2's own integral of the current, which errs as a state does
   // at any step ratio. The gap is ΔP against its predictor through the last three P's, judged against
-  // h·(currentAtol + κ·rtol·|I|) plus the charges' round-off, each step's F·chargeNoise (step-equation.js: a
+  // h·(currentAtol + rtol·|I|) plus the charges' round-off, each step's F·chargeNoise (step-equation.js: a
   // terminal's own terms' rounding and the Gauss rows' Newton residuals, in charge units, no 1/h; the
   // ledger's floor, every Gauss row's rounding, overstates it many times and would stall the accuracy at a
   // tight rtol). Not the currents themselves: each is F·ΔQ/h through BDF2's formula, whose bias −c(q)·h²·Q‴
@@ -1882,7 +1882,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       error = statesError(pred, candidate, candidate);
     }
     // (the currents on the charge each passed: checked on their readings instead, each one's error under e
-    // against currentAtol + κ·rtol·|I|, a current at its zero crossing comes back several times its scale,
+    // against currentAtol + rtol·|I|, a current at its zero crossing comes back several times its scale,
     // and its call reruns)
     // (P_c − P_p = ΔP + l₁·ΔP₁ + l₀·(ΔP₁ + ΔP₂), the weights summing to 1)
     // (the floor: each step's charge known to F·chargeNoise, step-equation.js: a terminal's own terms and the

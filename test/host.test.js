@@ -219,8 +219,7 @@ test('the host through the probes and every driver; stable at rest, its slowest 
   const b = branch(m, s.state, { terminal: 'electrolyte', to: def.ports[0].V + 0.05 });
   assert.ok(b.ok, b.reason);
   // the harness on the transmissive slab (Li held at the collector too: a DC path). (Blocked, its
-  // Y(0) is exactly 0, which no relative reading resolves, and advance's cut check refuses its slow
-  // tail, ROADMAP's Next)
+  // Y(0) is exactly 0, which no relative reading resolves)
   const tm = compile(slab({ theta: 0.4, g: 1, grid, held: true })), ts = solve(tm, null);
   const r = checkConsistency(tm, ts.state, { terminal: 'electrolyte' });
   assert.ok(r.ok && r.checks.every((c) => c.pass === true), r.checks.map((c) => `${c.name}: ${c.pass} ${c.note ?? ''}`).join('\n'));
