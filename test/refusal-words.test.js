@@ -152,6 +152,12 @@ test('a current carried on by a second reaction runs out of both reactants, and 
   ok(dev.solve({ from, I: { left: -4 * first } }));
   for (const x of [dev.solve({ from, I: { left: -22 * first } }), dev.advance({ from, I: { left: -22 * first }, by: 100, promise: false })]) { assert.equal(x.code, 'limit.depleted', x.reason); assert.match(x.reason, /Fe3\+ and A3\+ at face/); }
 });
+// A lattice filled by a negative current: the current it names has the held one's sign, so a page can copy it.
+test('a full surface names a current of the held one\'s sign', () => {
+  const dev = particle(0), r = dev.advance({ from: ok(dev.solve()), by: 1e5, I: { right: -1.2e-8 }, promise: false });
+  assert.equal(r.code, 'limit.full', r.reason);
+  assert.match(r.reason, /takes about -\d/);
+});
 test('a reactant scarce before the run began isn\'t what stopped it', () => {
   const dev = compile(families.echem(rng(hash('echem') + 19)).def), r = dev.advance({ from: ok(dev.solve({ I: { right: 0 } })), I: { right: 4320 }, by: 1, promise: false });
   assert.equal(r.code, 'advance.stopped', r.reason);

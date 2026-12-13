@@ -19,9 +19,11 @@ major version.
   current the second, finer ramp reached, not the first's.
 - **No more grid cells of 10⁵² m.** Past the voltage an analytic double layer can hold on any grid, the refusal says that, instead of a
   length; and where the region's `hmax` caps the cell it asks for, it names both options.
-
 - **`live(def, { worker: true })` works where a page refuses Workers**: the device runs on the page's thread instead of failing, and
   `info.worker` is false. A Worker the page passes itself still fails as it did.
+- **Documentation**, from three pages that agents wrote from it without running them: a template for a battery's electrolyte at a
+  current, its cell edited while it runs; how to disconnect a terminal (kit.md); the solar template's `curve(patch)` takes any edit; reactions edited by
+  their place, `'bulkReactions/0/kf/Si'`; and the sunlight's absorption table (data.md).
 
 ## 2.5.0 (2026-12-12)
 
