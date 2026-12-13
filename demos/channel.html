@@ -44,8 +44,8 @@
     conducts almost only K⁺, and goes on conducting when the salt is diluted a thousandfold. Both come from the
     K⁺ the wall's charge holds inside; the potential steps that keep it there, and Cl⁻ out, sit in layers of
     space charge at each mouth, and in dilute salt those layers are as long as the channel: the
-    two mouths' layers overlap, and there's no neutral inside. Put the charge on one half, or make the channel
-    bipolar, and it conducts better one way than the other, like a pn junction. Vary the salt on each side,
+    two mouths' layers overlap, and there's no neutral inside. Make the channel bipolar, its halves oppositely
+    charged, and it conducts far better one way than the other, like a pn junction. Vary the salt on each side,
     the charge and its pattern, the length and the voltage; long channels are checked against the
     Teorell–Meyer–Sievers theory. (More about the model below.)</p>
   <div class="controls">
@@ -104,8 +104,9 @@
     charged half, where K⁺ is the majority ion, is the p side (fixed acceptors, majority holes), and the
     positive half, with Cl⁻, the n side. Where they meet, a depletion layer holds the space charge, and the
     standard levels V°<sub>i</sub> bend across it by a built-in potential, just as band edges do. Reverse bias
-    widens it and leaves only the minority ions to carry a small, saturating current; forward bias floods it
-    with salt.</p>
+    (a positive voltage here) widens it and leaves only the minority ions to carry a small current, which levels
+    off once the channel is long beside that layer (try 100 nm; at 20 nm it's the whole channel); forward bias
+    (negative) floods it with salt.</p>
   <p>The level diagram draws each ion's species voltage V<sub>i</sub> = μ̄<sub>i</sub>/(z<sub>i</sub>F), with
     K⁺'s drawn 4.35 V higher to share the plot (⌇: they're that far apart only because each ion's μ° is
     counted from its elements, and no ion here answers to another's level), and their standard levels V°<sub>i</sub> (thin), which
@@ -116,12 +117,12 @@
     move, so the Donnan layers are unchanged). That leaves out the access resistance where the current
     spreads into each reservoir, about 1/(κd) for a pore d across, which for a pore this short is not small:
     6.7 GΩ in 1 mM KCl, against the default channel's own 1.5 GΩ, so a real pore this size passes several
-    times less current than here (the plateau above was measured in slits micrometres long, where access
-    resistance is negligible). Also left out: the channel's radial structure,
-    which matters once the Debye length is well below the radius (in strong salt). The same equations,
-    Poisson–Nernst–Planck theory, are used for biological ion channels (after Eisenberg and Chen), but
-    there a selectivity filter a couple of nanometres long holds a handful of ions in single file, and a
-    continuum of concentrations and a single permittivity are rough approximations.</p>
+    times less current than here (the plateau above was measured in slits millimetres long, where access
+    resistance is negligible). Also left out: the channel's radial structure, which matters once the Debye
+    length is well below the radius (in strong salt). The same equations, Poisson–Nernst–Planck theory, are used
+    for biological ion channels (after Eisenberg and Chen), but there a selectivity filter a couple of
+    nanometres long holds a handful of ions in single file, and a continuum of concentrations and a single
+    permittivity are rough approximations.</p>
 </main>
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';

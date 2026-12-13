@@ -86,30 +86,32 @@
     one of +1 with μ̄<sub>h⁺</sub> = −E<sub>Fp</sub>, which is exactly the usual drift–diffusion (van
     Roosbroeck) model, and generation and recombination are the reaction e⁻ + h⁺ ⇌ 0. (The same lines in
     volts and turned over are <a href="https://github.com/markblundeberg/driftlet/blob/master/docs/visualization.md">species voltages</a>, which earn
-    their place where ions share the diagram, as in the electrochemistry and perovskite demos.) Under light the quasi-Fermi levels split even at zero bias; at open circuit they split by
-    qV<sub>oc</sub> and no current flows.</p>
+    their place where ions share the diagram, as in the electrochemistry and perovskite demos.) Under light the
+    quasi-Fermi levels split even at zero bias; at open circuit they split by qV<sub>oc</sub> at the junction
+    and close up at each metal. No net current flows then, but electrons and holes still travel together, to
+    recombine in the base or at its contact.</p>
   <p>A pair is collected if its minority carrier reaches the junction before it recombines or reaches a
     contact, which is a sink here (no back-surface field, no front passivation). That chance η(x) is 1 in the
     depletion layer and falls off as sinh toward each contact, over a diffusion length: L<sub>n</sub> in the
     base and L<sub>p</sub> in the heavily doped emitter. The slider sets the same midgap
     Shockley–Read–Hall capture lifetimes throughout the silicon. The emitter is thin, and the model
-    leaves out doping-dependent mobility and Auger recombination, both important at that doping. So blue
-    light, absorbed in the emitter, is mostly lost to the front contact; red light, absorbed within a
-    diffusion length of the junction, is collected; and infrared is barely absorbed at all. The middle plot
-    draws G(x) and the part collected, G(x)η(x), whose area is J<sub>sc</sub>/q. With one colour, the spectral response plots
+    leaves out doping-dependent mobility and Auger recombination, both important at that doping. So violet
+    light, absorbed in the emitter, is mostly lost to the front contact (a fifth is collected at 400 nm, half by
+    440; real cells passivate the front to keep more); red light, absorbed within a diffusion length of the
+    junction, is collected; and infrared is barely absorbed at all. The middle plot draws G(x) and the part
+    collected, G(x)η(x), whose area is J<sub>sc</sub>/q. With one colour, the spectral response plots
     J<sub>sc</sub>/qΦ, the external quantum efficiency, at short circuit (so the bias doesn't enter) and the
-    present light (which, at low injection, doesn't matter either: the response is linear), simulated at
-    each colour against
-    ∫αe<sup>−αx</sup>η(x)dx, the generalisation of Gärtner's formula to this cell (from the depletion
-    approximation). The readout compares the simulated V<sub>oc</sub> with the zero of the dashed curve,
-    where the dark current balances J<sub>sc</sub>. This is the superposition principle. Under the plots,
-    the kit's <code>check()</code> audits the open-circuit state: where every
-    pair goes (nothing is collected, so each one recombines, in the base or at a contact, which is a sink
-    for both carriers), the power the light brings in against what is dissipated, and the same cell on a
-    grid twice as fine, whose currents and charges must agree to 1%. It also warns that the emitter's
-    electrons, at 10¹⁹ cm⁻³, are a third of the way to the conduction band's effective density of states,
-    past where the Boltzmann statistics this model uses hold well (there they overstate the density by 12%
-    against Fermi–Dirac's) and that the emitter uses the lightly doped mobility.</p>
+    present light (which, at low injection, doesn't matter either: the response is linear), simulated at each
+    colour against ∫αe<sup>−αx</sup>η(x)dx, the generalisation of Gärtner's formula to this cell (from the
+    depletion approximation). The readout compares the simulated V<sub>oc</sub> with the zero of the dashed
+    curve, where the dark current balances J<sub>sc</sub>. This is the superposition principle. Under the plots,
+    the kit's <code>check()</code> audits the open-circuit state: where every pair goes (nothing is collected,
+    so each one recombines, in the base or at a contact, which is a sink for both carriers), the power the light
+    brings in against what is dissipated, and the same cell on a grid twice as fine, whose currents and charges
+    must agree to 1%. It also warns that the emitter's electrons, at 10¹⁹ cm⁻³, are a third of the way to the
+    conduction band's effective density of states, past where the Boltzmann statistics this model uses hold well
+    (there they overstate the density by 12% against Fermi–Dirac's) and that the emitter uses the lightly doped
+    mobility.</p>
   <p>Under sunlight the bars start with the whole AM1.5G spectrum, 1000.37 W/m² at one sun.
     Photons below the 1.12 eV optical cutoff are unabsorbed in this model. Some above the cutoff
     reach the back of the silicon, especially near the gap. We price the absorbed photons at each
@@ -134,9 +136,9 @@
     delivered, to rounding. That's free energy lost, T times the entropy made, not heat where it's
     released: recombination's heat is about E<sub>g</sub> per pair, its book entry Δμ, and carriers
     crossing the junction or entering a contact also carry reversible (Peltier) heat. At short circuit
-    nothing is delivered, and the electrons' fall to the contacts takes most of what the pairs keep;
-    under blue light the holes made in the emitter run down to the front contact; past
-    V<sub>oc</sub> the terminal drives the cell, and the bars show what it brings in.</p>
+    nothing is delivered, and the electrons' fall through the junction takes most of what the pairs keep; under
+    blue light the holes made in the emitter run down to the front contact; past V<sub>oc</sub> the terminal
+    drives the cell, and the bars show what it brings in.</p>
 </main>
 <script type="module">
 import { compile, units, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';

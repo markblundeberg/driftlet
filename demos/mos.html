@@ -47,9 +47,8 @@
   <p>p-type silicon under 5 nm of oxide and a metal gate: its capacitance at the frequency you choose, against
     the ideal low- and high-frequency C–V curves, and the bands bending at the surface, from accumulation
     through depletion to inversion. Slow enough, the inversion layer's electrons follow the gate and the
-    capacitance climbs back toward C<sub>ox</sub>; faster, they can't arrive in time, and it stays low. How
-    fast they arrive is set by generation in the silicon (its minority lifetime). (More about the model
-    below.)</p>
+    capacitance climbs back toward C<sub>ox</sub>; faster, they can't arrive in time, and it stays low. How fast
+    they arrive is set by generation in the silicon (its minority lifetime). (More about the model below.)</p>
   <div class="controls" id="controls">
     <label>gate V <input id="V" type="range" min="-3" max="2" step="0.05" value="0.8"><output id="Vout"></output></label>
     <label>frequency <input id="f" type="range" min="-5" max="6" step="0.05" value="3"><output id="fout"></output></label>
@@ -102,21 +101,23 @@
     electrons can't be replaced at that speed but can still shift within the layer, which raises the
     capacitance a few percent above that ideal (a correction Brews worked out). The lower chart is the capacitance against frequency at the gate voltage
     you're at: in inversion, a step from one curve to the other, at the frequency where generation can just
-    keep the layer filled. Shorter lifetimes move it up, about tenfold per decade of τ; with no generation at
-    all (the slider's top end), the electrons can only diffuse in from the back contact, and it falls to a
-    few millihertz.</p>
+    keep the layer filled. Shorter lifetimes move it up, tenfold per decade of τ below about 0.1 µs. At long
+    ones, or with no generation at all (the slider's top end), the electrons can only diffuse in from the back
+    contact: a few millihertz through this half micron of silicon, 0.4 mHz through 5 µm. The frequency is the
+    small signal's alone; the bias waits until the layer has filled. Swept faster, it would put the silicon into
+    deep depletion instead, as on <a href="mott-schottky.html">the Mott–Schottky page</a>.</p>
   <p>The third chart says where the silicon answers the gate's AC charge: the in-phase part of
     −F(δp − δn), gathered from the oxide inward (on a log scale of depth) and divided by C<sub>ox</sub>δV, so
     that deep in the bulk it reaches the capacitance itself. In inversion at low frequency the electrons
-    take it all within a few nanometres of the surface; at high frequency the holes take it at the
-    depletion edge, ~100 nm down, while the electrons only shuffle within the layer, in and out again,
-    which is that few percent above the frozen ideal. In between, both, and a quadrature part (not
-    drawn) that is the loss as generation drags behind the gate. The step's frequency also depends on
-    the gate voltage: just past threshold the inversion layer is thin and takes little charge per volt,
-    so generation keeps it filled to a slightly higher frequency than in strong inversion (at τ = 1 µs,
-    ~0.02 Hz just past threshold against ~0.016 Hz at 1 V; the readout gives it at each gate voltage).
-    That's why, near that knee, the C–V curve rises a little just past threshold before settling to the
-    high-frequency one.</p>
+    take it all within a few nanometres of the surface; at high frequency the holes take it at the depletion
+    edge (~100 nm down at 10¹⁷ cm⁻³, three times that at 10¹⁶), while the electrons only shuffle within the
+    layer, in and out again, which is that few percent above the frozen ideal. In between, both, and a
+    quadrature part (not drawn) that is the loss as generation drags behind the gate. The step's frequency also
+    depends on the gate voltage: just past threshold the inversion layer is thin and takes little charge per
+    volt, so generation keeps it filled to a slightly higher frequency than in strong inversion (at τ = 1 µs,
+    ~0.02 Hz just past threshold against ~0.016 Hz at 1 V; the readout gives it at each gate voltage). That's
+    why, near that knee, the C–V curve rises a little just past threshold before settling to the high-frequency
+    one.</p>
   <p>Flat band is at the work-function difference between gate and silicon, V<sub>FB</sub> = −0.88 V at
     10¹⁷ cm⁻³ (with silicon's electron affinity, 4.05 eV, a gate of work function near 4.15 eV, about
     aluminium's), whatever the anchoring of φ: the gate's zeroCharge, the step into the oxide and φ in the
@@ -125,8 +126,10 @@
     2φ<sub>F</sub>. More doping widens the window between them and deepens the dip.</p>
   <p>It's an ideal capacitor, and classical: no fixed charge in the oxide and no traps at its interface
     (which shift and stretch real C–V curves), no quantum confinement of the carriers at the surface (at an
-    oxide this thin, it takes several percent off the capacitance in accumulation and strong inversion), and
-    no inversion layer beyond the gate's edge to feed it electrons from the side.</p>
+    oxide this thin, it takes several percent off the capacitance in accumulation and strong inversion), and no
+    inversion layer beyond the gate's edge to feed it electrons from the side. Its Boltzmann statistics
+    overcount the carriers packed at the surface: 1.3 times at the start, and 2.4 at the gate's ends, worth some
+    50 mV of bias.</p>
 </main>
 <script type="module">
 import { compile, EPS0, AVOGADRO, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
@@ -374,7 +377,7 @@ function draw(sol) {
       { x: depth, y: h, color: colors[3], dash: [2, 3], width: 1.5, label: 'holes' },
     ],
   });
-  const xlim = [Lsi - units.nm(150), Lsi + tox + units.nm(15)]; // the surface, the oxide and a little gate
+  const xlim = [Lsi - units.nm(Math.max(150, 120 * Math.sqrt(units.perCm3(1e17) / NA()))), Lsi + tox + units.nm(15)]; // the surface to past the depletion edge, the oxide and a little gate
   levels(document.getElementById('levels'), sol, {
     title: `bands, Fermi levels and φ near the oxide, gate at ${V.toFixed(2)} V`,
     energy: true,

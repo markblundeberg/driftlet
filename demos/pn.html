@@ -73,13 +73,14 @@
     Shockley–Read–Hall (SRH) traps. With a long lifetime the minority carriers'
     diffusion length L far exceeds the 1.5 µm layers: they cross to the contacts and recombine there (a short
     diode). With a short one, L shrinks below the layer thickness and they recombine inside (a long diode).
-    Shockley's law covers both, with the current J₀(e<sup>V/V<sub>T</sub></sup> − 1) and J₀ =
+    Shockley's diffusion current covers both, J₀(e<sup>V/V<sub>T</sub></sup> − 1) with J₀ =
     qn<sub>i</sub>²[D<sub>n</sub>/(N<sub>A</sub>L<sub>n</sub>) coth(W<sub>p</sub>/L<sub>n</sub>) +
-    D<sub>p</sub>/(N<sub>D</sub>L<sub>p</sub>) coth(W<sub>n</sub>/L<sub>p</sub>)] (dashed).
-    That diffusion current saturates in reverse. The simulated reverse current grows as the
-    depletion layer widens and more traps generate pairs. Those traps also add recombination
-    at small forward bias, especially at short lifetimes. With a long lifetime, series resistance
-    and rising injection bend the simulated current below the diffusion curve at high forward bias.</p>
+    D<sub>p</sub>/(N<sub>D</sub>L<sub>p</sub>) coth(W<sub>n</sub>/L<sub>p</sub>)] (dashed). That diffusion
+    current saturates in reverse. The simulated reverse current grows as the depletion layer widens and more
+    traps generate pairs. In forward bias the same traps recombine them. With a long lifetime that hardly shows;
+    with the shortest it takes over nearly the whole curve, which rises half as steeply (an ideality factor near
+    2) and meets Shockley's only near 0.65 V. At the top, series resistance and rising injection bend the
+    current below Shockley's at any lifetime.</p>
   <section class="illustration">
     <h2>The carriers, drawn as dots</h2>
     <p>An illustration of the solution above, not a separate simulation: driftlet solves for densities and
