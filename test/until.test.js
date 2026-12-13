@@ -224,7 +224,10 @@ test('a condition that isn\'t met changes nothing: the state, to the bit, is the
   const run = (extra) => ran(plate.advance({ from: bare, by: tau, ...behindR(0.5), ...extra }));
   for (const promise of [true, false]) {
     const a = run({ promise }), b = run({ promise, until: { V: { right: 0.45 }, current: { right: { below: 0 } } } });
-    assert.deepEqual(b.state, a.state);
+    // (but for what it knows of the conditions, for the next call)
+    const { watched, ...state } = b.state;
+    assert.deepEqual(watched.conditions.map(({ side }) => side), [-1, 1]);
+    assert.deepEqual(state, a.state);
   }
 });
 

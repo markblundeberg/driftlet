@@ -42,7 +42,8 @@
 // input between solves. With worker: true, where the page's policy or the browser refuses the Worker, the
 // device runs so instead, and info.worker is false. budgetMs bounds an advance frame; a solve runs to its answer (in a worker it
 // never blocks the page).
-import { compile, CallError, lightOf, lightSources } from './api.js';
+import { compile, CallError, controlsAfter, lightOf, lightSources } from './api.js';
+import { isWave } from './api-definition.js';
 import { startInWorker } from './worker-device.js';
 import { need, isObj, options } from './kit-error.js';
 
@@ -87,6 +88,11 @@ function merged(drive, c, device) {
   return out;
 }
 const DRIVES = [...KINDS, 'light'];
+// a frame's controls as it leaves them: each wave at its value where the frame stopped
+function left(o, state, device) {
+  const now = controlsAfter(state), light = o.light === undefined ? undefined : lightOf('live.advance', o.light, lightSources(device.definition.light), { waves: true });
+  return Object.fromEntries([...KINDS.map((k) => [k, o[k]]), ['light', light]].filter(([, part]) => part).map(([k, part]) => [k, Object.fromEntries(Object.entries(part).map(([name, v]) => [name, isWave(v) ? now[k][name] ?? 1 : v]))]));
+}
 const sameDrive = (a, b) => DRIVES.every((k) => Object.keys({ ...a[k], ...b[k] }).every((t) => a[k][t] === b[k][t]));
 const callControls = (drive) => Object.fromEntries(DRIVES.filter((k) => Object.keys(drive[k]).length).map((k) => [k, drive[k]]));
 
@@ -145,7 +151,8 @@ export function live(def, opts) {
   let local = !worker;
   let device = null, compileError = null, closed = false, last = null;
   const undriven = () => ({ V: {}, I: {}, R: {}, light: {} });
-  let drive = undriven();
+  // (drive: the controls in force; asked: those set() named, so that one that changes them is solved for)
+  let drive = undriven(), asked = undriven();
   let queue = [], busy = false;
   // (result and device read-only: a page that wrote lv.result would have been warmed from its own value)
   const api = /** @type {Live} */ ({
@@ -272,13 +279,13 @@ export function live(def, opts) {
     }
     const r = await next.solve();
     if (!r.ok) {
-      if (!device) { device = next; drive = undriven(); }
+      if (!device) { device = next; drive = undriven(); asked = undriven(); }
       else if (!local) next.close();
       return refused(r);
     }
     if (device && device !== next && !local) device.close();
     device = next;
-    drive = undriven();
+    drive = undriven(); asked = undriven();
     return { result: r, info: infoOf(r, 'cold') };
   }
 
@@ -289,7 +296,7 @@ export function live(def, opts) {
   async function changes(batch) {
     if (!device) return { error: compileError ? `${compileError.name ?? 'Error'}: ${compileError.message}` : 'the live device has no device' };
     const errors = batch.map(() => undefined);
-    let next = device, nextDrive = drive, edited = false;
+    let next = device, nextDrive = drive, nextAsked = asked, edited = false;
     // (an edited device no longer wanted, released in its worker at once rather than when the page's
     // side collects it: a FinalizationRegistry may wait for a major collection, which a page that
     // allocates little seldom runs, while each device in the worker holds its compiled model)
@@ -299,7 +306,7 @@ export function live(def, opts) {
       if (j.kind === 'set') {
         const why = controlsError(j.arg, next);
         if (why) errors[k] = why;
-        else { const to = merged(nextDrive, j.arg, next); if (!sameDrive(to, nextDrive)) nextDrive = to; }
+        else { const to = merged(nextDrive, j.arg, next); if (!sameDrive(to, nextDrive)) nextDrive = to; nextAsked = merged(nextAsked, j.arg, next); }
       } else {
         try {
           const was = next;
@@ -345,7 +352,7 @@ export function live(def, opts) {
         // no steady state at its held current, and the cold fallback would send its filling back to c0's).
         // And one an edit carried before (kind 'carry', which only this
         // branch returns), so a second edit of a paused transient carries as the first did)
-        if (from && edited && from !== good && nextDrive === drive && transient(good)) {
+        if (from && edited && from !== good && nextDrive === drive && sameDrive(nextAsked, asked) && transient(good)) {
           r = from;
           start = 'carried';
         } else if (from !== good && from?.warnings.some((w) => w.amounts) && (r = await next.solve(ctl)).ok) {
@@ -373,7 +380,7 @@ export function live(def, opts) {
     const was = device;
     device = next;
     if (!local && was !== next) was.release();
-    drive = nextDrive;
+    drive = nextDrive; asked = nextAsked;
     return { errors, result: r, info: infoOf(r, start) };
   }
 
@@ -392,6 +399,9 @@ export function live(def, opts) {
       return { error: `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}` };
     }
     if (!r.ok) return refused(r);
+    // (the controls it leaves in force are the device's, so a set() of another terminal's leaves them alone)
+    const to = merged(drive, left(o, r.state, device), device);
+    if (!sameDrive(to, drive)) drive = to;
     return { result: r, info: infoOf(r, 'stepped') };
   }
 

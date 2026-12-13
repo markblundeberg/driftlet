@@ -53,6 +53,25 @@ major version.
   10¹⁴ times what silicon's band holds at the plate, and two warnings blamed the statistics and the grid. The documentation now says what
   a barrier is on p-type silicon: `zeroCharge: E_g − φ_B`. There the n-type φ_B makes a barrier 0.8 V high out of one of 0.3, unwarned still:
   that is a device too.
+- **A cutoff stops a run however the run is called.** With `until`, a frame that happened to end within `rtol` of its level (26 µV)
+  forgot which side it came from, and the loop ran on past the cutoff without a word: a battery charged past its limit. A lamp switched
+  on just short of the level did the same inside one call. The state now carries what was watched, through frames, calls to times of
+  your own, clones, a Worker and a `carry`.
+- **A current limit already passed as a source is switched on** behind an `R` stops the run at that instant; it was found a
+  step late, or with a fixed `step` not at all.
+- **Two conditions met in one long step** stop at the first, also where its reading had come back by the step's end.
+- **A pulse that ends where the call does is over for the next call,** whether that names it or not (`solve` too). Left out, a lamp
+  pulsed to `to` stayed on.
+- **`live`: `set()` of one control leaves the others as the last frame left them.** It put back what the last `set()` had named: after
+  `advance({ V: { right: 0.7 } })`, moving the left slider sent the right one back to its old value.
+- **The warning for a waveform dropped half way** (`advance.waveform-dropped`) reaches a page from a Worker and from a cloned state too,
+  and `advance.past-waveform` is said once there.
+- **Square waves over several periods.** On a plate at a held voltage, a square of 1 ms refused at 10 ms ("its time steps stopped working"),
+  where the end of one period and the start of the next differ in their last digit.
+- **A short frame of a fast wave with a far `to`** took seconds listing the wave's edges; it takes a step's time. A wave too fast for a
+  late clock hung, and is refused (`advance.clock`).
+- **`check(r)`** called a run at a held current that stopped at a cutoff or a budget one where "matter or charge was made or lost": it
+  counted the current to the end asked for.
 
 ## 2.7.0 (2026-12-13)
 
