@@ -460,7 +460,7 @@ $`RT\ln(10)/(\alpha nF)`$ on the reduction side and $`RT\ln(10)/((1-\alpha)nF)`$
 A measured slope gives the product $`\alpha n`$ or $`(1-\alpha)n`$, respectively.
 For a textbook heterogeneous rate constant $`k^\circ`$ defined at a common $`c_\mathrm{ref}`$,
 convert cm/s to m/s and multiply by $`c_\mathrm{ref}`$ in mol/m³ to get `k0`. At 1 M,
-1 cm/s gives `k0: 10` mol/(m²·s). (Fe³⁺/Fe²⁺ on platinum is measured at 2e-3 to 3e-2 cm/s, and silver in Ag⁺ at
+1 cm/s gives `k0: 10` mol/(m²·s). (Fe³⁺/Fe²⁺ on platinum is measured at 1e-3 to 3e-2 cm/s, and silver in Ag⁺ at
 24 A/cm² for 1 M, $`k_0`$ = 2.5: N. Tanaka and R. Tamamushi's tables, Electrochim. Acta 9, 963 (1964).)
 
 **Marcus–Hush–Chidsey kinetics** replaces `alpha` with `lambda`, the reorganization energy (J/mol;
