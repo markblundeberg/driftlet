@@ -39,29 +39,39 @@ const kept = new WeakMap();
 export function incidence(L) {
   let s = kept.get(L);
   if (s) return s;
-  const channels = L.channels.filter((c) => c.carries === 'species' && c.rows.length > 0), m = channels.length, n = L.n;
-  const start = new Int32Array(m + 1);
-  channels.forEach((c, j) => { start[j + 1] = start[j] + c.rows.length; });
-  const row = new Int32Array(start[m]), nu = new Float64Array(start[m]);
-  let integer = true;
-  channels.forEach((c, j) => c.rows.forEach((r, k) => {
-    row[start[j] + k] = r; nu[start[j] + k] = c.stoich[k];
-    if (!Number.isSafeInteger(c.stoich[k])) integer = false;
-  }));
-  // (each channel's terms, flat: those on a level or φ̂ slot, its conductance Σ |slope·weight|, then those on a velocity's)
-  const terms = new Int32Array(2 * m + 1), slope = [], weight = [], on = [];
-  channels.forEach((c, j) => {
-    const take = (kinds) => c.inputs.forEach((x, k) => x.form.slots.forEach((v, q) => { if (kinds.includes(L.kind[v])) { slope.push(c.offset + k); weight.push(x.form.weights[q]); on.push(v); } }));
-    const law = !(c.slot >= 0) && c.law;
-    if (law) take(['level', 'phi']);
-    terms[2 * j + 1] = slope.length;
-    if (law) take(['velocity']);
-    terms[2 * j + 2] = slope.length;
-  });
+  // (plain loops: a page that compiles a device for each solve builds this each time)
+  const channels = [], n = L.n, kind = L.kind;
+  let entries = 0, count = 0, integer = true;
+  for (const c of L.channels) {
+    if (c.carries !== 'species' || !c.rows.length) continue;
+    channels.push(c);
+    entries += c.rows.length;
+    if (!(c.slot >= 0) && c.law) for (const x of c.inputs) count += x.form.slots.length;
+  }
+  // (terms: each channel's on a level or φ̂ slot, its conductance Σ |slope·weight|, then those on a velocity's)
+  const m = channels.length, start = new Int32Array(m + 1), row = new Int32Array(entries), nu = new Float64Array(entries);
+  const terms = new Int32Array(2 * m + 1), slope = new Int32Array(count), weight = new Float64Array(count), on = new Int32Array(count);
+  const index = new Int32Array(m), scale = new Float64Array(m), slot = new Int32Array(m), free = new Uint8Array(m);
+  let e = 0, q = 0;
+  for (let j = 0; j < m; j++) {
+    const c = channels[j], { rows, stoich, inputs } = c;
+    for (let k = 0; k < rows.length; k++, e++) { row[e] = rows[k]; nu[e] = stoich[k]; if (!Number.isSafeInteger(stoich[k])) integer = false; }
+    start[j + 1] = e;
+    index[j] = c.index; scale[j] = c.scale; slot[j] = c.slot >= 0 ? c.slot : -1; free[j] = c.slot >= 0 || !c.law ? 1 : 0;
+    for (let part = 1; part <= 2; part++) {
+      if (!free[j]) for (let k = 0; k < inputs.length; k++) {
+        const { slots, weights } = inputs[k].form;
+        for (let i = 0; i < slots.length; i++) {
+          const of = kind[slots[i]];
+          if (part === 1 ? of === 'level' || of === 'phi' : of === 'velocity') { slope[q] = c.offset + k; weight[q] = weights[i]; on[q++] = slots[i]; }
+        }
+      }
+      terms[2 * j + part] = q;
+    }
+  }
   s = {
-    channels, start, row, nu, integer, n, terms, slope: Int32Array.from(slope), weight: Float64Array.from(weight), on: Int32Array.from(on),
-    index: Int32Array.from(channels, (c) => c.index), scale: Float64Array.from(channels, (c) => c.scale), slot: Int32Array.from(channels, (c) => (c.slot >= 0 ? c.slot : -1)),
-    free: Uint8Array.from(channels, (c) => (c.slot >= 0 || !c.law ? 1 : 0)), rate: new Float64Array(m), width: new Float64Array(m), conductance: new Float64Array(m),
+    channels, start, row, nu, integer, n, terms, slope, weight, on, index, scale, slot, free,
+    rate: new Float64Array(m), width: new Float64Array(m), conductance: new Float64Array(m),
     parent: new Int32Array(n + 1), order: new Int32Array(m), bucket: new Int32Array(2049), sum: new Float64Array(n + 1), low: new Float64Array(n + 1),
     degree: new Int32Array(n + 1), edges: new Int32Array(n + 1), queue: new Int32Array(n + 1), grounded: new Uint8Array(n + 1),
   };
