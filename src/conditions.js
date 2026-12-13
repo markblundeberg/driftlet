@@ -322,7 +322,8 @@ function packedPlanes(model, u, uLo, Vhat) {
   const { spec } = model, acc = new Float64Array(2), out = [];
   for (const layer of model.layers ?? []) {
     const at = layerAt(model, layer, u, uLo, Vhat, acc), ions = at && model.layout.stores.filter((st) => st.isotherm === layer.iso).map((st, j) => [spec.species[st.species].name, at.c[j] * Math.exp(-at.z[j] * at.s)]).sort((a, b) => b[1] - a[1]), total = at ? ions.reduce((t, [, c]) => t + c, 0) : 0;
-    if (!(total > CONCENTRATED)) continue;
+    // (a solution past it already says so itself)
+    if (!(total > CONCENTRATED) || at.c.reduce((t, c) => t + c, 0) > CONCENTRATED) continue;
     const name = spec.faces[layer.face].name, drop = at.s * model.VT, main = ions.filter(([, c]) => c > 0.1 * total).map(([n]) => n).join(' and ');
     out.push({
       code: 'statistics.concentrated', where: `face '${name}'`, record: `layer:${layer.face}:${layer.side}`, node: layer.edge, x: spec.grid.x[layer.edge], total, species: Object.fromEntries(ions), severity: total / CONCENTRATED,
