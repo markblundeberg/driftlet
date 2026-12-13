@@ -81,7 +81,7 @@ const SAYS = {
   },
   full(f, c) {
     const what = c.names(f.species), where = spots(c.w.at(f.node));
-    return { code: 'limit.full', reason: `The ${what} sites at ${where} are ${f.full ? 'full' : 'empty'} at t = ${fig(f.time, 3)} s: ${c.current(f.current)} at '${f.terminal}' ${f.full ? 'puts it in' : 'takes it out'} faster than it spreads${f.most ? ` (at this filling, about ${c.current(f.most)})` : ''}. Hold a smaller current${sooner(f)}.` };
+    return { code: 'limit.full', reason: `The ${what} sites at ${where} are ${f.full ? 'full' : 'empty'} at t = ${fig(f.time, 3)} s: ${c.current(f.current)} at '${f.terminal}' ${f.full ? 'puts it in' : 'takes it out'} faster than it spreads${f.most ? ` (filled this far, it ${f.full ? 'takes' : 'gives'} about ${c.current(f.most)})` : ''}. Hold a smaller current${sooner(f)}.` };
   },
   charging(f) {
     const names = f.terminals.map((n) => `'${n}'`);
@@ -96,7 +96,7 @@ const SAYS = {
     const m = moved(f), one = m.length === 1 ? m[0] : null, gone = f.electrode ? { species: [f.electrode.i], where: f.electrode.where } : f.ranOut;
     const now = one ? `${one.k === 'I' ? c.current(one.to) : `${fig(one.to, 3)} V`} at '${one.name}'` : 'these settings', from = one ? fig(one.from, 3) : 'rest';
     const reached = one ? (one.k === 'I' ? c.current(one.at) : figVolts(one.at, 3)) : `${fig(100 * f.fraction)}% of the way`;
-    if (gone && f.limited && one?.k === 'I') return { code: 'limit.depleted', reason: `No steady state found for ${now}: as the current rises from ${from}, the ${c.names(gone.species)} ${c.at(gone)} ${gone.species.length > 1 ? 'run' : 'runs'} out at about ${reached}. Hold less, such as I: { ${key(one.name)}: ${fig(within(one.at, 0.9))} }, or use advance to watch it run out.` };
+    if (gone && f.limited && one?.k === 'I') return { code: 'limit.depleted', reason: `No steady state found for ${now}: as the current grows from ${from}, the ${c.names(gone.species)} ${c.at(gone)} ${gone.species.length > 1 ? 'run' : 'runs'} out at about ${reached}. Hold less, such as I: { ${key(one.name)}: ${fig(within(one.at, 0.9))} }, or use advance to watch it run out.` };
     // (a held current that a junction or a limit stops short of still has its voltage to hold)
     const other = one?.k === 'I' ? `Hold the voltage instead, V: { ${key(one.name)}: … }, and read the current` : 'Go there in small steps, each from the last result, dev.solve({ from: s, … })';
     if (!(Math.abs(f.fraction) >= 1e-3)) return notFound(`for ${now}: moving there from ${from} failed at once. There may still be one. ${other}, or try a finer grid.`);
@@ -108,9 +108,9 @@ const SAYS = {
     ? { code: 'advance.start', reason: `driftlet couldn't set this device going from its definition at these settings. ${f.shaped ? SHAPED : SOLVED}.` }
     : { code: 'solve.start', reason: f.how === 'c0' ? `Nothing reaches the ${c.names([f.species])} in ${c.region(f.node)}, so how much is there to start with has to be given: add it to that region's c0.`
       : f.how === 'crowded' ? `The amounts given in ${c.region(f.node)} already take up more room than it has. Give it smaller c0.`
-      : f.how === 'level' ? `The settings ask for more ${c.names([f.species])} ${c.at(f)} than any amount of matter. Check mu0, cRef and the voltages for a wrong unit or sign.`
+      : f.how === 'level' ? `The settings ask for more ${c.names([f.species])} ${c.at(f)} than any amount of matter. Check mu0 and the voltages for a wrong unit or sign.`
       : f.how === 'statistics' ? "driftlet couldn't make a first guess with this device's statistics. Solve it with statistics left out of its materials, then put them in with dev.edit and go on from that state: next.solve({ from: next.carry(r) })."
-      : "driftlet couldn't make a first guess for this device: no starting level fits the amounts sealed in it. Check its c0, mu0 and cRef for a wrong unit." }),
+      : "driftlet couldn't make a first guess for this device: no starting level fits the amounts sealed in it. Check its c0 and mu0 for a wrong unit." }),
   rest: () => ({ code: 'advance.start', reason: `driftlet couldn't find this device at rest, with no current, where a cold run at a held current starts. Give it a start: dev.advance({ from: dev.solve({ V: … }), … }).` }),
   state: () => ({ code: 'from.unsteady', reason: `The state given as from doesn't satisfy this device's equations, so a run can't start there. Settle it first: from: dev.solve({ from }).` }),
   unsteady: (f, c) => ({ code: 'from.unsteady', reason: `The state given as from isn't steady closely enough for ${c.verb}. Solve from it first: from: dev.solve({ from }).` }),
@@ -123,8 +123,8 @@ const SAYS = {
     return { code: 'advance.stopped', reason: `driftlet couldn't ${f.time > 0 ? `take this run past t = ${fig(f.time, 4)} s` : 'get this run started'}: its time steps stopped working there, which isn't a finding about the device. ${next}.` };
   },
   runaway(f, c) {
-    const low = f.species ? `, with the ${c.names(f.species)} ${c.at(f)} nearly gone` : '';
-    return { code: 'advance.runaway', reason: `The run stopped at t = ${fig(f.time, 4)} s with the voltage at '${f.terminal}' running away (${fig(f.from, 3)} to ${fig(f.to, 3)} V)${low}. ${f.unread ? '' : `No steady state was found for ${c.current(f.current)}. `}Hold a smaller current${sooner(f)}.` };
+    const low = f.species ? `, the ${c.names(f.species)} ${c.at(f)} nearly gone` : '';
+    return { code: 'advance.runaway', reason: `The run stopped at t = ${fig(f.time, 4)} s with the voltage at '${f.terminal}' running away (${fig(f.from, 3)} to ${fig(f.to, 3)} V)${low}. ${f.unread ? '' : `No steady state found for ${c.current(f.current)}. `}Hold a smaller current${sooner(f)}.` };
   },
   attempts: (f) => ({ code: 'advance.steps', reason: `Not finished: this run used up the ${fig(f.attempts, 6)} steps it is allowed at t = ${fig(f.time, 4)} of ${fig(f.to, 4)} s, its steps going well. ${f.lowered ? 'Leave numerics: { maxAttempts } out' : `Allow more, numerics: { maxAttempts: ${fig(10 * f.attempts, 3)} }`}, or give a larger rtol.` }),
   clock: (f) => ({ code: 'advance.clock', reason: `The clock reads ${fig(f.time, 4)} s, too late for times as short as this run asks. Start the clock again: dev.advance({ from: retime(r, 0), by: … }).` }),
@@ -135,7 +135,7 @@ const SAYS = {
   },
   accuracy(f, c) {
     const off = f.what === 'voltage' ? figVolts(f.error) : `${fig(f.error)} ${c.amps}`;
-    return { code: 'advance.accuracy', reason: `The ${f.what} at '${f.terminal}' may be off by ${off} at t = ${fig(f.time, 4)} s, more than rtol: ${fig(f.rtol)} allows, so the run isn't shown. ${f.carriedIn ? 'The error came in with from: run the calls before this one at a smaller rtol, or add' : 'Add'} promise: false for a run without this check.` };
+    return { code: 'advance.accuracy', reason: `The ${f.what} at '${f.terminal}' may be off by ${off} at t = ${fig(f.time, 4)} s, more than rtol: ${fig(f.rtol)} allows, so the run isn't shown. ${f.carriedIn ? 'It came in with from: run the calls before at a smaller rtol, or add' : 'Add'} promise: false for a run without this check.` };
   },
   unestimated: (f) => ({ code: 'advance.accuracy', reason: `driftlet couldn't tell how accurate the current at ${list(f.terminals.map((n) => `'${n}'`))} is${f.carried ? ', the estimate lost in an earlier call' : ''}, so the run isn't shown. Add promise: false for a run without this check${f.carried ? ', or start from dev.solve() again' : ''}.` }),
 
@@ -145,7 +145,7 @@ const SAYS = {
     const face = `The double layer at face '${f.face}'`, region = c.w.region(f.region);
     if (f.how === 'cell') return { code: 'grid.layer', reason: `The grid cell at face '${f.face}' is too short for the double layer it holds: ${figLength(f.cell)}, where ${figVolts(Math.abs(f.drop))} across the layer needs ${figLength(f.want)}. Give ${region} a grid with ${cellOf(f, c)}.` };
     if (f.how === 'drop') return { code: 'layer.drop', reason: `${face} ${f.passed ? 'passes' : 'has'} ${figVolts(Math.abs(f.drop))} across it, more than diffuse (a formula, not the grid) can describe here. Use a smaller voltage or current, or more salt, or give the material of ${region} an epsr, to resolve the layer on the grid.` };
-    if (f.how === 'reach') return { code: 'layer.reach', reason: `${face} is too thick for where it is: its Debye length is ${figLength(f.debye)}, with ${figLength(f.span)} of ${region} to spread in. Make the region longer, use more salt, or give its material an epsr to resolve the layer on the grid.` };
+    if (f.how === 'reach') return { code: 'layer.reach', reason: `${face} is too thick for where it is: its Debye length is ${figLength(f.debye)}, in ${figLength(f.span)} of ${region}. ${f.held ? 'Use a smaller current or more salt, make' : 'Use more salt, make'} the region longer, or give its material an epsr to resolve it on the grid.` };
     return { code: 'layer.curved', reason: `${face} is too curved for diffuse, a flat layer's formula: its Debye length is ${figLength(f.debye)} on a radius of ${figLength(f.radius)}. Use more salt, or give the material of ${region} an epsr, to resolve the layer on the grid.` };
   },
 
@@ -159,15 +159,16 @@ const SAYS = {
     return { code: 'impedance.not-found', reason: `driftlet couldn't work out the impedance at ${which}${why}. ${f.failed < f.of ? 'Leave such a frequency out of f' : 'Try a finer grid, dev.regrid({ … })'}.` };
   },
   undecided(f, c) {
-    const n = c.raw.modes?.length ?? 0;
-    return { code: 'stability.undecided', reason: `driftlet couldn't decide whether this steady state is stable: ${n ? `${n > 1 ? `none of the ${n} disturbances` : 'the one disturbance'} it checked ${n > 1 ? 'is' : "isn't"} sure to grow, but it may have missed one` : 'it found no disturbance it could check'}. ${f.contour ? 'Disturb it a little and advance to see' : 'contour: true counts the growing ones directly'}.` };
+    const modes = c.raw.modes ?? [], n = modes.length, grows = modes.some((m) => (m.lambda?.re ?? m.re) > 10 * m.error);
+    if (grows) return { code: 'stability.undecided', reason: "driftlet couldn't decide whether this steady state is stable: one disturbance it checked grows, but a second check says none can. Disturb the state a little, advance, and see whether it comes back." };
+    return { code: 'stability.undecided', reason: `driftlet couldn't decide whether this steady state is stable: ${n ? `${n > 1 ? `none of the ${n} disturbances` : 'the one disturbance'} it checked ${n > 1 ? 'is' : "isn't"} sure to grow, but it may have missed one` : 'it found no disturbance it could check'}. ${f.contour ? 'Disturb the state a little, advance, and see whether it comes back' : 'contour: true counts the growing ones directly'}.` };
   },
   modes: (f) => ({ code: 'stability.modes', reason: `The state is ${f.verdict}. ${f.resolved ? 'The modes listed are good, but one that dies away more slowly may be missing' : `Not all ${f.asked} modes asked for were found, so the list may have gaps`}: numerics: { dimension: 128 } searches wider.` }),
-  search: () => ({ code: 'stability.failed', reason: "driftlet couldn't judge whether this steady state is stable: its search failed here. Disturb the state a little and advance, to see whether it comes back." }),
-  stuck: (f) => ({ code: 'branch.start', reason: `driftlet can't follow the curve from here: ${f.steep ? 'the voltage changes too steeply with the current at this point. Follow it in the voltage, from a state held at V' : 'it turns back, or runs flat, right at this point. Start from a state a little to one side'}.` }),
+  search: () => ({ code: 'stability.failed', reason: "driftlet couldn't judge whether this steady state is stable: its search failed here. Disturb the state a little, advance, and see whether it comes back." }),
+  stuck: (f) => ({ code: 'branch.start', reason: `driftlet can't follow the curve from here: ${f.steep ? 'the voltage changes too steeply with the current at this point, or the curve turns back. Follow it in the voltage, from a state held at V: { … }' : `${f.steep === undefined ? "it couldn't find which way the curve goes" : 'the curve turns back, or runs flat, right at this point'}. Start from a state a little to one side, from: dev.solve({ … })`}.` }),
   steps: (f, c) => ({ code: 'branch.steps', reason: `Not finished: the curve used up its ${f.maxSteps} steps at ${branchAt(f, c)}. The ${f.points} points so far are in r.points. Allow more with numerics: { maxSteps: ${fig(10 * f.maxSteps, 3)} }, or choose a nearer to.` }),
   stopped: (f, c) => ({ code: 'branch.stopped', reason: `driftlet lost the curve at ${branchAt(f, c)}, on its way to ${fig(f.to, 3)} ${f.unit}${f.ranOut && !f.ranOut.band ? `, where the ${c.names(f.ranOut.species)} ${c.at(f.ranOut)} had run out` : '; it may go on'}. r.points has what it found before. ${f.ranOut && !f.ranOut.band ? `Stop short of it, at to: ${fig(within(f.reached, 0.95, 3), 3)}` : 'Try a finer grid, or a nearer to'}.` }),
-  mismatch: (f, c) => ({ code: 'branch.mismatch', reason: `The curve was followed to ${branchAt(f, c)}, but its stability changes near ${fig(f.at, 3)} V at a point driftlet couldn't place, so the stable and unstable marks there can't be trusted. Trace again with numerics: { maxDelta } smaller, or stability: false for the curve alone.` }),
+  mismatch: (f, c) => ({ code: 'branch.mismatch', reason: `The curve was followed to ${branchAt(f, c)}, but the count of growing disturbances doesn't add up near ${fig(f.at, 3)} V, so the stable and unstable marks there can't be trusted. Trace again with a smaller numerics: { maxDelta }, or stability: false for the curve alone.` }),
   unplaced: () => ({ code: 'carry.not-found', reason: "driftlet couldn't fit the old state onto the changed device. Make the change in smaller steps, carrying the state at each, or solve the new device from scratch: next.solve()." }),
   doping: (f) => ({ code: 'carry.not-found', reason: `The state can't be carried: the edit changes the fixed charge of ${list(f.regions.map((r) => `region '${r}'`))} more than its ions can answer at once. Solve the new device from scratch: next.solve().` }),
 };

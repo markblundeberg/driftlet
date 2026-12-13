@@ -2173,7 +2173,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       electrode = exhaustedReactant(model, base.state);
       limited = next - f <= 1e-2 * f && (!!electrode || !!fallen?.carries);
     }
-    const fault = past ? { ...past.fault, passed: true } : { kind: 'ramp', fraction: f, from: first, at: at(f), to: at(1), inner: r.fault, ranOut: fallen, electrode, limited, turning: !firstNamed && turnsBack(trail) !== null };
+    const fault = past ? { ...past.fault, passed: true, held: ramped >= 0 } : { kind: 'ramp', fraction: f, from: first, at: at(f), to: at(1), inner: r.fault, ranOut: fallen, electrode, limited, turning: !firstNamed && turnsBack(trail) !== null };
     if (firstRefusal) return { ...firstRefusal, fault };
     // (the first step that ran away, from where the species was still at a concentration, and the nearest)
     const pct = (x) => `${(100 * x).toFixed(2)}%`, one = firstNamed?.r.diagnostics.runaway;

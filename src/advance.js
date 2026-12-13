@@ -2797,7 +2797,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     // short steps the artefact mode grows to a stall
     // (a layer drained by a held current past what reaches it: the current's account, where the state shows one)
     const leaves = outside(model, candidate.u, candidate.uLo, candidate.V);
-    if (leaves) { const held = heldFault(); return fail(`the step ending at t=${end}: the state there ${leaves.why}${aside(held)}`, held ?? leaves.fault); }
+    if (leaves) { const held = heldFault(); return fail(`the step ending at t=${end}: the state there ${leaves.why}${aside(held)}`, held ?? { ...leaves.fault, held: heldI.some((x, t) => x && old.V[t] !== 0) }); }
     const stalled = recordStall(attempts, false, h);
     if (stalled) return stalled;
     diagnostics.accepted++;

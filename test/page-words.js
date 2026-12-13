@@ -4,7 +4,7 @@
 // words of the solver's, or of its papers'
 const SOLVER = /\b(Newton|residuals?|RT|rows?|contraction|contracted|islands?|Jacobian|BDF2?|matrix|Gauss|Shockley|Ramo|Scharfetter|Gummel|errorBound|levelTol|errorScale|currentAtol|doubles|tangent|Euler|Frumkin|cRef|ulps?|quadrature|eigen\w+|factori[sz]ation|truncation|node \d+|κ|ε|ζ|φ|μ°|μ̄)(?![\w'])/;
 // what an author can write: an option, a field, a call, an argument
-const WRITES = /\w+: [\w{['-]|\w+\([^)]*\)|r\.\w+|\bcold \(no from\)|a contact holding|(a smaller current|Solve or advance once|smaller voltage or current|narrower voltage range|maxStep|smaller rtol|change the drive in an advance|on a finer grid|to each x)/;
+const WRITES = /\w+: [\w{['-]|\w+\([^)]*\)|r\.\w+|\bcold \(no from\)|a contact holding|(a smaller current|Solve or advance once|smaller voltage or current|narrower voltage range|maxStep|smaller rtol|change the drive in an advance|on a finer grid|to each x|the kit's ramp|\b(?:c0|mu0|statistics)\b|out of f\b)/;
 
 export function problems(w, { unsized = false } = {}) {
   const out = [], words = w.message.trim().split(/\s+/).length;

@@ -7,7 +7,7 @@ major version.
 
 - **A refusal reads as a sentence for the page's reader.** Where a call can't answer, `r.reason` was the solver's own account, up to
   300 words of it. It now says what the device can't do, or what driftlet couldn't find, where, and what to write to change that: "No
-  steady state found for 200 A/m² at 'right': as the current rises from 0, the Li+ and X at the left end of region 'cell' run out at
+  steady state found for 200 A/m² at 'right': as the current grows from 0, the Li+ and X at the left end of region 'cell' run out at
   about 156 A/m². Hold less, such as I: { right: 140 }, or use advance to watch it run out." All it said before is in the new
   `r.detail`, and `r.code` is a stable name for the kind (`'limit.depleted'`, `'solve.not-found'`, …), so a page that matches the words of
   a reason should match the code. `live`'s `info` has both beside `info.reason`.

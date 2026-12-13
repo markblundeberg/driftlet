@@ -7,11 +7,8 @@ import assert from 'node:assert/strict';
 import { compile, retime, units, FARADAY as F, GAS_CONSTANT } from '../src/index.js';
 import * as kit from '../src/kit.js';
 import { compile as compileCore } from '../src/compile.js';
-import { solve as solveCore } from '../src/steady.js';
-import { branch as branchCore } from '../src/branch.js';
 import { plainly } from '../src/refusals.js';
 import { families, rng, hash } from '../bench/families.js';
-import { switchDevice } from './branch-fixtures.js';
 import { saltCell, NACL } from './diffuse-fixtures.js';
 import { problems } from './page-words.js';
 
@@ -79,10 +76,30 @@ for (const [name, { code = name, make, open }] of Object.entries(CASES)) {
     const { r, heed } = make();
     assert.equal(r.ok, !!open, r.reason);
     assert.equal(r.code, code, r.detail);
-    assert.deepEqual(problems({ message: r.reason, detail: r.detail }, { unsized: true, refusal: true }), [], r.reason);
+    assert.deepEqual(problems({ message: r.reason, detail: r.detail }, { unsized: true }), [], r.reason);
     for (const x of heed ? [heed()].flat() : []) ok(x, r.reason);
   });
 }
+
+// Every kind's words, those no small device here meets too: each from facts made up for it, held to the same.
+test('every kind of refusal: its length, its words, something to write', () => {
+  const model = compileCore(saltCell({ ions: NACL(10), V: 0.01, L: 1e-6, grid: { hmin: 1e-8, hmax: 1e-7 } })), i = 1, node = 0, face = { kind: 'layer', face: 'a|b', side: 'right', region: 0 };
+  const held = { terminal: 'electrolyte', current: -123.456, time: 1234.5, to: 2000, species: [0, 1], node: 3 };
+  const FAULTS = [{ kind: 'newton', guessed: [0, 1] }, { kind: 'newton', wide: [0], decades: 12.3 }, { kind: 'unverified' }, ...['c0', 'crowded', 'level', 'statistics', undefined].map((how) => ({ kind: 'start', how, species: i, node })), { kind: 'rest' }, { kind: 'state' }, { kind: 'unsteady' }, { kind: 'unsupported' },
+    { kind: 'depleted', ...held }, { kind: 'full', full: true, ...held, most: 12.3 }, { kind: 'full', full: false, ...held }, { kind: 'runaway', ...held, from: 0.5, to: -35.9, unread: true }, { kind: 'runaway', ...held, from: 0.5, to: -35.9 }, { kind: 'lost', time: 0, cold: true, shaped: true }, { kind: 'lost', time: 0, cold: true }, { kind: 'lost', time: 1e-9 }, { kind: 'attempts', attempts: 20000, time: 1e-3, to: 2 },
+    { kind: 'jump', time: 0, terminals: [{ name: 'right', from: 0, to: 5, kind: 'V' }] }, { kind: 'jump', time: 0, terminals: [] }, ...['current', 'voltage'].flatMap((what) => [true, false].map((carriedIn) => ({ kind: 'accuracy', what, terminal: 'right', error: 1.234e-3, time: 2.5, rtol: 1e-3, carriedIn }))), { kind: 'unestimated', terminals: ['left', 'right'], carried: true },
+    { kind: 'fold' }, { ...face, how: 'cell', key: 'hLeft', cell: 1e-9, want: 2e-9, drop: 0.2 }, { ...face, how: 'drop', drop: 0.43 }, { ...face, how: 'reach', debye: 1e-7, span: 2e-7, held: true }, { ...face, how: 'curved', debye: 1e-9, radius: 1e-8 },
+    { kind: 'points', failed: 1, of: 1, omega: 6.28 }, { kind: 'points', failed: 2, of: 4, omega: 6.28, cause: { behind: 'right' } }, { kind: 'points', failed: 2, of: 4, omega: 6.28, rate: 1, cause: 'still' }, { kind: 'undecided' }, { kind: 'undecided', contour: true }, { kind: 'modes', verdict: 'stable', asked: 4 }, { kind: 'search' },
+    { kind: 'stuck' }, { kind: 'stuck', steep: true }, { kind: 'stuck', steep: false }, { kind: 'stopped', reached: 0.5, to: 1, unit: 'V', terminal: 'right', points: 1 }, { kind: 'mismatch', reached: 0.5, at: 0.4, unit: 'V', terminal: 'right' }, { kind: 'unplaced' }, { kind: 'doping', regions: ['a', 'b'] }];
+  const bad = [];
+  for (const verb of ['solve', 'advance']) for (const fault of FAULTS) {
+    const { code, reason } = plainly(verb, { reason: 'the solver', fault, modes: [{ re: -1, error: 0 }, { re: -2, error: 0 }] }, model);
+    assert.match(code, /^[a-z]+\.[a-z-]+$/);
+    const wrong = problems({ message: reason, detail: 'the solver' }, { unsized: true }); if (wrong.length) bad.push(`${code}: ${wrong}: ${reason}`);
+    assert.doesNotMatch(reason, /undefined|NaN|null|  /, reason);
+  }
+  assert.deepEqual(bad, []);
+});
 
 // A named cause against what the solver never sees: the closed form of a steady limiting current, over random cells. At
 // twice it and at 5% over it, both refusals name what carries the current and a limit within 3% of the closed form (the
@@ -107,6 +124,27 @@ test('a depletion named is the closed-form limiting current, over random salts a
     }
   }
   assert.ok(seen.named >= 28, JSON.stringify(seen));
+});
+
+// Two bench devices with no closed form, against themselves. react 4, ions held back by a face between two rooms: traces go
+// first, and a ramp that lost Newton early named their going, 598 A/m², where a solve at 628 answers. echem 2, copper
+// plating at 59 A/m²: its double layer passes what diffuse holds before the copper runs out, so a current under the
+// copper's limit has no answer either, and the layer is what to say.
+test('a limit named is one: an answer 5% under it, none 5% over, and none past it held at a voltage', () => {
+  const dev = compile(families.react(rng(hash('react') + 4)).def), from = ok(dev.solve({ I: { right: 0 } })), x = dev.solve({ from, I: { right: 1590 } });
+  assert.equal(x.code, 'limit.depleted', x.reason);
+  const about = Number(/at about ([\d.]+)/.exec(x.reason)[1]);
+  ok(dev.solve({ from, I: { right: 0.95 * about } }));
+  assert.equal(dev.solve({ from, I: { right: 1.05 * about } }).ok, false, `${about} A/m² isn't the limit`);
+  let s = from, most = 0;
+  for (let k = 1; k <= 20; k++) { const v = dev.solve({ from: s, V: { right: from.terminals.right.V + 0.1 * k } }); if (!v.ok) break; s = v; most = Math.max(most, v.terminals.right.current); }
+  assert.ok(most > 0.9 * about && most < 1.01 * about, `${most} at a held voltage, ${about} named`);
+});
+test('a current stopped by its double layer, not by its ions, says so: the limit further on is none to hold', () => {
+  const dev = compile(families.echem(rng(hash('echem') + 2)).def), from = ok(dev.solve({ I: { right: 0 } })), x = dev.solve({ from, I: { right: 59 } });
+  assert.equal(x.code, 'layer.drop', x.reason);
+  assert.equal(dev.solve({ from, I: { right: 48 } }).code, 'layer.drop');
+  ok(dev.solve({ from, I: { right: 20 } }));
 });
 
 // The other side: a solver that fails for its own reasons names no cause. Each of these has an answer, found another way.
