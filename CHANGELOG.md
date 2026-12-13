@@ -13,9 +13,9 @@ major version.
 - **`statusLine(r)`** (driftlet/kit) is the line of text a page owes its reader: why there's no answer, or what can't be trusted in the one
   shown, `''` where nothing is wrong. It takes a result, `live()`'s `info` or a caught error, and logs each `fix` to the console.
 - **Fewer false alarms about the grid.** `grid.debye` and `grid.drift` are rules of thumb; at a steady state, warm solves too, the grid's
-  own error estimate now judges what they doubt. On random devices it found every current and voltage right in 31 of the 32 that
-  `grid.debye` alone called wrong, and a finer grid agreed each time: those are now notes. Where a reading is off, `grid.error` says by how much,
-  beside `grid.drift` too, and after a slider's move. A plate's charge still speaks.
+  own error estimate now judges what they doubt. Where it finds every current, voltage and reaction within 1%, they are notes: 29 of 109 on random
+  devices, each confirmed on a finer grid. Where a reading is off, `grid.error` says by how much, beside `grid.drift` too, and after a
+  slider's move. A plate's charge still speaks, and a layer that something reacts in.
 - **A note where no plot would show it:** Boltzmann statistics 5 mV off or less, standard potentials for a temperature within 2 K, a
   held charge an edit moved by 1% or less, a split of the current that can't be read.
 - **A limiting current that creeps past its limit says so.** In a strictly neutral salt with nothing else to carry the current (a lone

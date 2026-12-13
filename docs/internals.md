@@ -1408,8 +1408,10 @@ other devices. At a steady state [the grid's estimate](#the-grids-error) knows t
 too (api.js `withGridError`). Where it has judged what they doubt, every flow within 1% (or the one that isn't named by `grid.error`),
 and for a plate every charge too, the rule becomes a note, if what is drawn wrong, half a cell of a layer or the
 scheme's shift of a swept profile, is under 1% of its region: a line's width. Elsewhere it speaks as it did: an estimate past its
-own range, a plate's charge, a layer that fills the plot, a transient. rules-overruled.test.js holds that on random devices
-against a grid three times finer.
+own range, a plate's charge, a layer that fills the plot, a transient; and a layer where a bulk reaction passes over 1% of a
+species' ledger, whose peak on few cells the estimate can miss (a depletion layer's recombination: a current 3 to 7% off, called right).
+It costs a warm solve some 2 ms on 110 nodes, where a rule speaks and nowhere else. rules-overruled.test.js holds all this on random
+devices against finer grids.
 
 Tests: warnings.test.js, warning-words.test.js, rules-overruled.test.js, status-line.test.js, definition-cautions.test.js.
 

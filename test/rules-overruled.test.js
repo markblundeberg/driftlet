@@ -69,7 +69,7 @@ test('diodes that recombine inside their depletion layer: no warning is made qui
   const r = rng(hash('pnhunt')), P = units.perCm3, seen = { solved: 0, spoke: 0, quiet: 0, kept: 0 };
   const diode = (p, f) => compile({ T: 300, library: [semiconductor(p.mat)], regions: [{ name: 'a', material: p.mat, length: p.La, donors: P(p.Nd) }, ...(p.Li ? [{ name: 'i', material: p.mat, length: p.Li }] : []), { name: 'b', material: p.mat, length: p.Lb, acceptors: P(p.Na) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
     bulkReactions: [{ equation: 'e- + h+ = 0', srh: { [p.mat]: { tauN: p.tau, tauP: p.tau } } }], ...(p.lit && { light: { sun: { material: p.mat, flux: 3e-3, alpha: p.alpha } } }), grid: { hmin: p.hmin / f, hmax: p.hmax / f, ratio: 1 + 0.2 / f } }).solve({ V: { right: p.V } });
-  for (let k = 0; k < 150; k++) {
+  for (let k = 0; k < 300; k++) {
     const p = { mat: r.pick(['Si', 'GaAs', 'Ge']), Nd: r.log(15, 18), Na: r.log(15, 18), La: r.log(-6.5, -5), Lb: r.log(-6.5, -5), Li: r.pick([0, 0, r.log(-6.5, -5.5)]), tau: r.log(-10, -6), lit: r.pick([true, false]), alpha: r.log(4.5, 6.5), hmin: r.log(-8.3, -7), V: r.pick([-3, -1, 0.2, 0.4, 0.6]) };
     p.hmax = p.hmin * r.pick([1, 3, 10]);
     const s = diode(p, 1);
@@ -83,7 +83,7 @@ test('diodes that recombine inside their depletion layer: no warning is made qui
     seen.quiet++;
     assert.ok(Math.abs(s.terminals.right.current / f.terminals.right.current - 1) < 0.02, `${k}: ${s.terminals.right.current} against ${f.terminals.right.current}, ${JSON.stringify(p)}`);
   }
-  assert.ok(seen.solved > 140 && seen.quiet >= 3 && seen.kept > 40, JSON.stringify(seen));
+  assert.ok(seen.solved > 280 && seen.quiet >= 5 && seen.kept > 80, JSON.stringify(seen));
 });
 
 // A Schottky contact on cells of its own Debye length: the current is right to half a percent and its charge, a capacitance's, isn't.

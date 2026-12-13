@@ -210,8 +210,11 @@ draws such cells at 0 to 0.15 V through every verb: each reading over 5% off is 
 
 **Where a rule of thumb is overruled.** `grid.debye` and `grid.drift` read a cell against a layer or a drift, not an
 answer. At a steady state this estimate judges what they doubt: where it puts every current, voltage and reaction (and at a plate
-every charge) within 1%, and the place is drawn thinner than a line, they are notes. On 1,400 random devices (13 December 2026)
-OVERRULED
+every charge) within 1%, the place is drawn thinner than a line, and almost nothing reacts inside the layer, they are notes. On
+the 823 of `bench`'s random devices that solve cold (150 drawn from each of 14 families, 13 December 2026) one of them spoke on 109.
+`grid.error` gave the size on 53; 29 were made notes, and cells a third as long agree on all 29, the worst current 0.9% off; 23 are of
+layers past what a solution holds; 4 stay. Where the estimate sees least, 1,200 diodes that recombine inside their depletion layer: 41
+made notes, none over a current 2% off. Without the last condition, 4 of the first 300 were, by 3 to 7%.
 
 **Where it doesn't reach.** Transients have no estimate: run one again on a finer grid. A charging double
 layer whose cells are longer than its Debye length is warned of (`grid.debye`) from its first
