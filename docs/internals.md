@@ -235,9 +235,9 @@ on the electrolyte's):
   block, its amount a lattice store. A reaction reads each at θ/θ₀ and takes θ₀^(m+R) (m the bare
   sites its transition state holds, R its surface reactants' Σ|ν|), which is Langmuir kinetics,
   forward ∝ θ₀^m. A reaction with no carrier is a chemical step (no `alpha`).
-- Beside an analytic layer that factor scales k₀ inside the draw (`drawnOnSites`, draw.js). **Rejected:
-  θ₀^(m+R) on the drawn rate,** as `sited` puts it at a port: the drawn rate isn't linear in its
-  undrawn forward and backward rates.
+- Beside an analytic layer that factor scales k₀ inside the draw (`drawnOnSites`, draw.js).
+  **Rejected: θ₀^(m+R) on the drawn rate,** as `sited` puts it at a port: the drawn rate isn't
+  linear in its undrawn forward and backward rates.
 
 **zeroCharge against a reference,** `{ E, vs: { equation, at } }` (definition.js `zeroChargeOf`):
 the potential of zero charge against a couple in equilibrium in the solution at the composition
@@ -285,9 +285,9 @@ and a jump's projection keeps that amount.
   (features.js `planeKinetics`). **Rejected: activities in the prefactor** (generalised Planck),
   which a lattice takes orders of magnitude from the documented form; the choice is argued in
   [device](device.md#bulk-reactions). The one exception is a [host's insertion](#insertion-hosts).
-- **Each law is written from its larger one-way rate,** so at a < 0 as n p e^(−a)·expm1(a). **Rejected:
-  the forward rate × (1 − e^(−a)) throughout:** the forward rate goes denormal against an
-  overflowing e^(−a) well before −700 RT.
+- **Each law is written from its larger one-way rate,** so at a < 0 as n p e^(−a)·expm1(a).
+  **Rejected: the forward rate × (1 − e^(−a)) throughout:** the forward rate goes denormal against
+  an overflowing e^(−a) well before −700 RT.
 - wiring.test.js holds every rate law's prefactor to its documented form and refuses a species
   channel that no judge covers, so a new law needs a judge there.
 - A store straddles two nodes only where its record declares it (a conductor's surface charge),
@@ -309,13 +309,14 @@ modulating channel at α(V)(1 − x) − β(V)x. A gated link's law is its base 
 carries no gating charge, as Hodgkin and Huxley's don't. The cold start puts it at α/(α + β); a jump
 keeps it.
 
-- **A gate reads the membrane's own drop, −D/C:** the field its sensor sits in, and gauge-invariant. **Rejected:
-  reading the bath-to-bath voltage.** Hodgkin and Huxley's α, β and C_m are fits in that voltage, so
-  used unchanged they make another axon (its Hopf at 8.85 µA/cm², not the textbook's 9.78).
-  Translate them: midpoints and scales by the drop's share, C_m up so that it is the fitted one in
-  series with the layers (the facade's `gating: { voltage: 'bath-to-bath' }` does).
-- **Beside a strictly neutral side the face needs an analytic [layer](#diffuse-layers).** **Rejected:
-  holding the countercharge in the edge cell:** the membrane's capacitance would be set by the mesh.
+- **A gate reads the membrane's own drop, −D/C:** the field its sensor sits in, and gauge-invariant.
+  **Rejected: reading the bath-to-bath voltage.** Hodgkin and Huxley's α, β and C_m are fits in that
+  voltage, so used unchanged they make another axon (its Hopf at 8.85 µA/cm², not the textbook's
+  9.78). Translate them: midpoints and scales by the drop's share, C_m up so that it is the fitted
+  one in series with the layers (the facade's `gating: { voltage: 'bath-to-bath' }` does).
+- **Beside a strictly neutral side the face needs an analytic [layer](#diffuse-layers).**
+  **Rejected: holding the countercharge in the edge cell:** the membrane's capacitance would be set
+  by the mesh.
 
 Tests: membrane.test.js, axon.test.js, hh.test.js.
 
@@ -450,9 +451,9 @@ A port's other parts, on the same window.
   block (a species index past the device's, conserved as a species is). A reaction is times θ₀^(m −
   αΔ) (adsorption.js `sited`), Δ the sites it fills going forward, m = max(Δ, 0), so forward ∝ θ₀^m
   and backward ∝ θ₀^(m − Δ); a chemical step (Tafel's) is the same with α = 0.
-  - A step's change of a lattice store is its closed form (statistics.js `latticeChange`). **Rejected:
-    after − before,** which loses ε of the amount: near saturation that is above Newton's floor and
-    every step stalls.
+  - A step's change of a lattice store is its closed form (statistics.js `latticeChange`).
+    **Rejected: after − before,** which loses ε of the amount: near saturation that is above
+    Newton's floor and every step stalls.
   - Known limits: a surface whose θ₀ a reaction sets solves to θ₀ ~ 1e-14; one whose sites nothing
     fills or frees only to ε/stepTol ≈ 2e-8, as its conservation law holds θ₀ in its amounts' last
     digits (advance steps it lower). A held-current step onto a nearly saturated surface with no
@@ -613,9 +614,9 @@ liquid, Σ v̄_i c_i = 1.
 - **Levels are full potentials.** The ideal stores under a volume closure are Flory–Huggins athermal
   mixing: each potential is its store's level plus v̄_i·λ̂, λ̂ = p̂ − c_T. A liquid where two
   species or more take room has λ̃ = v̄_max·λ̂ as an unknown at each node, its row uniform
-  mechanical pressure; so a contact, a port or a face holds the potential the species has. **Rejected:
-  leaving λ̂ out of the levels:** 1.2% of a lithium cell's dissipation was booked to the pressure.
-  Two reservoirs at two pressures are refused.
+  mechanical pressure; so a contact, a port or a face holds the potential the species has.
+  **Rejected: leaving λ̂ out of the levels:** 1.2% of a lithium cell's dissipation was booked to the
+  pressure. Two reservoirs at two pressures are refused.
 - So "ideal" for a liquid is ideal per unit volume: a salt's thermodynamic factor is 1 − φ_e +
   φ_e·v̄_e/(ν·v̄_S), near 1 for a small salt in water and 3.2 for sucrose at 1 mol/L.
 - **Rejected: the matrix's frame** (Newman's, the solvent's potential from Gibbs–Duhem). It's
@@ -672,9 +673,9 @@ is refused at every step), and each store what the last correction moved it by, 
 rounding.
 
 **Closed charge clusters.** On a short step one Gauss row of a closed cluster becomes its charge
-continuity (clusters.js). With every terminal at a voltage it reads the charge rates alone. **Rejected:
-feeding the computed previous charge increment back into it:** that increment is round-off, and the
-row divides it by h. With a driven terminal it keeps the history term.
+continuity (clusters.js). With every terminal at a voltage it reads the charge rates alone.
+**Rejected: feeding the computed previous charge increment back into it:** that increment is
+round-off, and the row divides it by h. With a driven terminal it keeps the history term.
 
 **A jump** projects Gauss, ties and closures in one Newton solve at kept amounts, with no
 continuation; where it fails, the refusal says what reaches the drive instead (a ramp, or solve's
@@ -726,12 +727,12 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
   factor, which gives the potentials their share. **Rejected: the gap in the unknowns,** which
   misread it (a limit cycle's phase drifted 3× as fast). It's read as 1.5 times the step's local
   error, what a step commits at equal steps.
-- **The terminals' check is on the charge passed,** ΔP = (hI + bΔP₋₁)/a, which errs as a state does. **Rejected:
-  on the currents:** their differencing bias changes with the step ratio, at every landing of a
-  record, and their round-off goes as 1/h.
-- Under `'halves'` the current check counts the two solves' round-off floors in its scale. **Rejected:
-  subtracting them from the gap:** the ratio then jumps from 0 to several over a factor of 2 in h,
-  and the control chatters.
+- **The terminals' check is on the charge passed,** ΔP = (hI + bΔP₋₁)/a, which errs as a state does.
+  **Rejected: on the currents:** their differencing bias changes with the step ratio, at every
+  landing of a record, and their round-off goes as 1/h.
+- Under `'halves'` the current check counts the two solves' round-off floors in its scale.
+  **Rejected: subtracting them from the gap:** the ratio then jumps from 0 to several over a factor
+  of 2 in h, and the control chatters.
 - **Each step is held to κ·rtol, κ = √rtol,** since BDF2's accumulated error goes as the 2/3 power
   of the local tolerance. **Rejected: trying each call at κ = 1 first** and keeping it where the
   carried error allowed: it saved a few percent at loose rtol, cost 16% at 1e-6 and came out less
@@ -773,9 +774,9 @@ residual enters. The step's own reading, which closes its charge ledger exactly,
 - Where K is singular, each row the trajectory solves as a rate is read as one (a conductor's empty
   node, a closed cluster's continuity, a floating gate's window). A terminal that stores nothing has
   λ = 0.
-- Where every other terminal is a source, Kirchhoff gives the last one's current exactly. **Rejected:
-  its Ramo weight there:** the carried error's linearization needn't keep the device's charge zero,
-  and an open circuit read thousands of times its scale.
+- Where every other terminal is a source, Kirchhoff gives the last one's current exactly.
+  **Rejected: its Ramo weight there:** the carried error's linearization needn't keep the device's
+  charge zero, and an open circuit read thousands of times its scale.
 - λ is factored on the reading form's own plan (`useReading`). **Rejected: a step form's plan:**
   that expires the step's last factor, which the landing's resolution needs.
 
@@ -784,11 +785,11 @@ residual enters. The step's own reading, which closes its charge ledger exactly,
 It is `step-newton.js`'s head: an accepted trial hands on its evaluation, and only the correction
 Newton would stop on is refined.
 - **Its floor counts as convergence only where it would otherwise run out of iterations,** the rows
-  having passed for four and the corrections stalled under min(1e-6, 1e-2·κ(atol + rtol)). **Rejected:
-  at the first three such:** a slow linear tail (an open base's, 0.26 an iteration) was taken for a
-  floor. A projection's Newton has none.
-- **It starts from Milne's quadratic predictor only where the last one beat the linear start.** **Rejected:
-  always:** on a steady hold the quadratic amplifies a floating level's rounding.
+  having passed for four and the corrections stalled under min(1e-6, 1e-2·κ(atol + rtol)).
+  **Rejected: at the first three such:** a slow linear tail (an open base's, 0.26 an iteration) was
+  taken for a floor. A projection's Newton has none.
+- **It starts from Milne's quadratic predictor only where the last one beat the linear start.**
+  **Rejected: always:** on a steady hold the quadratic amplifies a floating level's rounding.
 - **`chordFinish` is off by default,** though it saves a third of the factorizations. It can certify
   a point a fresh factor wouldn't, where the Jacobian moved since the last: a cell held past its
   fold ran on to −163 V instead of saying V diverges.
@@ -905,10 +906,10 @@ grid misses, both true minus grid: b per channel and a per store.
 
 A channel's end adds $`+\nu b`$ to its row and a charge $`+z a`$ to its Gauss row, held boxes
 included; the rows are packed as Newton packs its residual (`makeRowPlan`'s `pack`), so an island's
-row or a terminal's cut sums the transfers that cross it. A law's row takes $`-\sum w a`$. **Rejected:
-leaving out the held boxes' defects:** a held box's balance and a pinned φ's charge are readings
-too, and the whole answer can be there (a cubic potential over its fixed charge is exact at every
-node, with both plates' charges off).
+row or a terminal's cut sums the transfers that cross it. A law's row takes $`-\sum w a`$.
+**Rejected: leaving out the held boxes' defects:** a held box's balance and a pinned φ's charge are
+readings too, and the whole answer can be there (a cubic potential over its fixed charge is exact at
+every node, with both plates' charges off).
 
 **Conserved amounts.** The target is the solved state's own amount (`'kept'`). With `cold: true` the
 estimate also counts what the seeds miss of the definition's c0, which no reading of the final state
@@ -1086,9 +1087,9 @@ there (and on the conserved amounts' constraints), every finite mode has
 $`\mathrm{Re}\lambda \le -\tau`$, and every allowed perturbation decays monotonically in Q's norm.
 It's Glansdorff and Prigogine's criterion: sufficient, never necessary, and it fails first where a
 drive's regeneration makes H indefinite, long before a mode grows.
-- `n_-(K) + n_0(K) - m = 0` decides it, from one factorization, less 1e-8 of the identity in scaled
-  variables, so a form definite only within rounding is no certificate. `rate` is the largest τ that
-  passed, on a grid that doesn't move with the mode list.
+- $`n_-(K) + n_0(K) - m = 0`$ decides it, from one factorization, less 1e-8 of the identity in
+  scaled variables, so a form definite only within rounding is no certificate. `rate` is the largest
+  τ that passed, on a grid that doesn't move with the mode list.
 - **A mixture's velocity** is a slot no algebraic row reads, so H is zero or indefinite in it.
   `dissipationForms` adds the closure's hidden constraint,
   $`\sum_k (w_k/t)(Jx)_k = \lambda\hat\varepsilon`$, one border unknown per compression, which pins
@@ -1101,8 +1102,8 @@ drive's regeneration makes H indefinite, long before a mode grows.
   for every weight from 1e-9 to 1e6, sodium's activation being regenerative.
 - It needs `model.native`, as a record's own law has no pairing known to be symmetric. The LDLᵀ is
   unpivoted and the pairing's skew part is taken as zero on the constraint space: both are measured
-  by the tests, against dense eigenvalues and null spaces, not proved or checked at run time. **Rejected
-  as that measure: max|S|/max|Q| entrywise,** which passed a wrong pairing; it's
+  by the tests, against dense eigenvalues and null spaces, not proved or checked at run time.
+  **Rejected as that measure: max|S|/max|Q| entrywise,** which passed a wrong pairing; it's
   $`\lVert Q^{-1/2} S Q^{-1/2}\rVert_2`$.
 
 **The contour count** (`contour: true`) counts roots in the open right half-plane by the
@@ -1115,10 +1116,10 @@ contradiction refuses the result. It refuses every ε = 0 device ([ROADMAP](../R
 
 A profile's φ, μ and c are read as a solve's are: a face's own plane is no node's, a shared tie's
 removed side reads the kept one's, and c is the node's own store. Each stored leaf is $`\delta n/d`$
-and the left's $`y_r d`$, so left·profile over every stored leaf is 1 for its own mode, exactly. **Rejected:
-a left whose pairing sums short:** a storing row no readout names makes every `left` null
-(`stability.left`). A leaf's d is the one thing the pairing can't check, so the tests hold each to
-its readout's derivative along the mode. Impedance's `profiles` use the same builder, per volt of
+and the left's $`y_r d`$, so left·profile over every stored leaf is 1 for its own mode, exactly.
+**Rejected: a left whose pairing sums short:** a storing row no readout names makes every `left`
+null (`stability.left`). A leaf's d is the one thing the pairing can't check, so the tests hold each
+to its readout's derivative along the mode. Impedance's `profiles` use the same builder, per volt of
 the driven terminal's δV; a response has no left.
 
 Impedance itself (impedance.js's head) takes `rates` in place of frequencies, to evaluate a response
@@ -1159,8 +1160,8 @@ reading). `passed` books each step's charge as its time formula implies it, (h·
 each jump's impulse whole.
 - **Rejected: refreshing the steps' own reader at a landing:** the steps then follow whether the
   call was recorded. A landing has a reader of its own.
-- Under `promise: false` a time inside a step is read from the step's interpolant, probes too. **Rejected:
-  landing on it:** a frame loop then steps at the record's grid.
+- Under `promise: false` a time inside a step is read from the step's interpolant, probes too.
+  **Rejected: landing on it:** a frame loop then steps at the record's grid.
 
 **Refused by name,** where a guess would run on: a material whose data are for another temperature
 (`dataTemperature`), a drive that jumps at a breakpoint without saying so by its side, `newton` from
@@ -1323,9 +1324,10 @@ charge edited beside sealed ions where its field can't be put on the rows.
 **A model's key** hashes the definition and the compiled records: a function by its source, but a
 library law by its name and `version`. **Bump a law's version when its values move:**
 law-versions.test.js evaluates each law its devices reach against a table of fingerprints, and fails
-where they moved and the version didn't. What its probes don't reach rests on the version alone. **Rejected:
-a key by every law's source,** where an edit that moves no number disowns every saved state; and **by
-the laws' values on probes at compile,** which costs every model and turns on a rounding.
+where they moved and the version didn't. What its probes don't reach rests on the version alone.
+**Rejected: a key by every law's source,** where an edit that moves no number disowns every saved
+state; and **by the laws' values on probes at compile,** which costs every model and turns on a
+rounding.
 
 **Checking a carry.** The same device and edit, said another way, must give the same answer: that is
 what totals can't see. `npm run carry` asks it of random devices (species reversed, a bath or its
@@ -1361,9 +1363,9 @@ holds across them:
 **Budgets** (`budgetMs`). The clock is read only when a budget is finite.
 - advance checks between attempts, the first whole, and returns `ok: true, done: false` with the
   state and trace so far. The state carries the control's next step and the call's step cap
-  (`history.next`, `history.cap`), so a chain of one-step frames is the straight call's steps. **Rejected:
-  a frame's own span/32 as its cap:** it shrinks toward `to`. A waveform takes no such cap at all,
-  being linear between breakpoints.
+  (`history.next`, `history.cap`), so a chain of one-step frames is the straight call's steps.
+  **Rejected: a frame's own span/32 as its cap:** it shrinks toward `to`. A waveform takes no such
+  cap at all, being linear between breakpoints.
 - No rerun starts after a budget's stop: the promise is judged at the state reached and said in the
   warning. Solves a call takes after its steps get what's left (`budgetStrict`), and a finding cut
   short is said unread.
