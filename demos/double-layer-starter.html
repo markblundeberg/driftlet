@@ -37,6 +37,7 @@
 <label><input id="crowd" type="checkbox"> ions take space (0.7 nm each)</label>
 <div id="readout"></div>
 <div id="figure"></div>
+<small id="status"></small>
   </div>
   <h2>Checks before you build on it</h2>
   <p>At ψ = 0.1 V, measured from the solution's own potential, the electrode holds 0.1272 C/m²
@@ -53,9 +54,10 @@
 &lt;label&gt;&lt;input id="crowd" type="checkbox"&gt; ions take space (0.7 nm each)&lt;/label&gt;
 &lt;div id="readout"&gt;&lt;/div&gt;
 &lt;div id="figure"&gt;&lt;/div&gt;
+&lt;small id="status"&gt;&lt;/small&gt;
 &lt;script type="module"&gt;
 import { compile, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/index.js';
-import { aqueous, bath, WATER_EPSR } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
+import { aqueous, bath, WATER_EPSR, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
 import { lineChart } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/plot.js';
 
 // 0.1 M NaCl against a blocking electrode: Poisson with both ions' Nernst–Planck transport, solved at each ψ.
@@ -103,11 +105,12 @@ function plot(sol) {
 function update() {
   const psi = +document.getElementById('psi').value, crowded = document.getElementById('crowd').checked;
   const sol = solveAt(crowded ? devices.crowded : devices.ideal, psi);
-  if (!sol.ok) return (document.getElementById('readout').textContent = `no solution here: ${sol.reason}`);
+  document.getElementById('status').textContent = statusLine(sol); // why there is no answer, or what can't be trusted in this one
+  if (!sol.ok) return;
   const sigma = sol.terminals.left.charge; // the electrode's charge per area, C/m²
   const theory = crowded ? ['Kilic–Bazant–Ajdari', kilicBazantAjdari(psi)] : ['Gouy–Chapman', gouyChapman(psi)];
   const wall = sol.c[psi &gt;= 0 ? 'Cl-' : 'Na+'][0] / 1000;
-  document.getElementById('readout').textContent = `ψ = ${psi.toFixed(2)} V: electrode charge ${sigma.toFixed(4)} C/m² (${theory[0]}: ${theory[1].toFixed(4)}), counter-ions at the wall ${wall.toPrecision(3)} M` + sol.warnings.filter((w) =&gt; !w.note).map((w) =&gt; ` · Warning: ${w.message}`).join('');
+  document.getElementById('readout').textContent = `ψ = ${psi.toFixed(2)} V: electrode charge ${sigma.toFixed(4)} C/m² (${theory[0]}: ${theory[1].toFixed(4)}), counter-ions at the wall ${wall.toPrecision(3)} M`;
   document.getElementById('figure').innerHTML = plot(sol);
 }
 document.getElementById('psi').addEventListener('input', update);
@@ -123,7 +126,7 @@ update();
 </main>
 <script type="module">
 import { compile, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
-import { aqueous, bath, WATER_EPSR } from '../src/kit.js';
+import { aqueous, bath, WATER_EPSR, statusLine } from '../src/kit.js';
 import { lineChart } from '../src/plot.js';
 
 // 0.1 M NaCl against a blocking electrode: Poisson with both ions' Nernst–Planck transport, solved at each ψ.
@@ -171,11 +174,12 @@ function plot(sol) {
 function update() {
   const psi = +document.getElementById('psi').value, crowded = document.getElementById('crowd').checked;
   const sol = solveAt(crowded ? devices.crowded : devices.ideal, psi);
-  if (!sol.ok) return (document.getElementById('readout').textContent = `no solution here: ${sol.reason}`);
+  document.getElementById('status').textContent = statusLine(sol); // why there is no answer, or what can't be trusted in this one
+  if (!sol.ok) return;
   const sigma = sol.terminals.left.charge; // the electrode's charge per area, C/m²
   const theory = crowded ? ['Kilic–Bazant–Ajdari', kilicBazantAjdari(psi)] : ['Gouy–Chapman', gouyChapman(psi)];
   const wall = sol.c[psi >= 0 ? 'Cl-' : 'Na+'][0] / 1000;
-  document.getElementById('readout').textContent = `ψ = ${psi.toFixed(2)} V: electrode charge ${sigma.toFixed(4)} C/m² (${theory[0]}: ${theory[1].toFixed(4)}), counter-ions at the wall ${wall.toPrecision(3)} M` + sol.warnings.filter((w) => !w.note).map((w) => ` · Warning: ${w.message}`).join('');
+  document.getElementById('readout').textContent = `ψ = ${psi.toFixed(2)} V: electrode charge ${sigma.toFixed(4)} C/m² (${theory[0]}: ${theory[1].toFixed(4)}), counter-ions at the wall ${wall.toPrecision(3)} M`;
   document.getElementById('figure').innerHTML = plot(sol);
 }
 document.getElementById('psi').addEventListener('input', update);

@@ -30,14 +30,14 @@
 
 /**
  * What a result says of itself: something past its threshold that is likely not what was meant, or a
- * caveat on the answer. `message` is for a page to show: what on it may be wrong, and what its author can
- * change. `detail` is the measure behind it. `note` true: nothing a reader sees is wrong and nothing is
- * asked, so a page leaves it out (`r.warnings.filter((w) => !w.note)`). `code` is stable, to filter on ('grid.error', 'cold.sealed',
+ * caveat on the answer. `message` is for a page to show: what on it can't be trusted, and by how much, its code at its
+ * end, '… (grid.error)'. `fix` is for the page's author: what to write to change that. `detail` is the measure behind
+ * it. `note` true: nothing a reader sees is wrong, so a page leaves it out. The kit's statusLine(r) does both. `code` is stable, to filter on ('grid.error', 'cold.sealed',
  * 'advance.budget', …: docs/internals.md, "Messages, warnings"); some codes carry their numbers
  * beside the message (advance.budget: time, to, budgetMs, elapsed; advance.state-error: a returned
  * state's carried error over 3× its scale, its ratio, error, scale, time and carriedIn, where naming
  * the row or store).
- * @typedef {{ code: string, message: string, detail?: string, note?: boolean, where?: string, [number: string]: unknown }} Warning
+ * @typedef {{ code: string, message: string, fix?: string, detail?: string, note?: boolean, where?: string, [number: string]: unknown }} Warning
  */
 
 // --- the definition
@@ -341,14 +341,14 @@
 
 /**
  * What every result carries. ok false: reason says why, in a sentence or two a page can show; code is
- * its kind, a stable name to act on ('limit.depleted', 'solve.not-found', …: docs/internals.md); detail is
+ * its kind, a stable name to act on ('limit.depleted', 'solve.not-found', …: docs/internals.md); fix is what the page's author can change; detail is
  * the solver's own account, whole. Each readout it lacks (and its state) throws a ResultError naming the
  * reason when read. diagnostics are the solver's own numbers by name
  * (each verb's; the ones named here are stable). species: the device's, { name, z } in the definition's
  * order (1.x's r.species). 1.x's readouts (r.current, r.converged,
  * r.terminalVoltage, r.contacts, …) throw their 2.0 rename.
  * @template {string} K
- * @typedef {{ kind: K, ok: boolean, reason?: string, code?: string, detail?: string, warnings: Warning[], diagnostics: Diagnostics, species: { name: string, z: number }[] }} Envelope
+ * @typedef {{ kind: K, ok: boolean, reason?: string, code?: string, fix?: string, detail?: string, warnings: Warning[], diagnostics: Diagnostics, species: { name: string, z: number }[] }} Envelope
  */
 
 /**

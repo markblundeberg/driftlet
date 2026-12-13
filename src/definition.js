@@ -50,7 +50,7 @@ import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { buildGrid, applyGeometry, crossSection, defaultSpacing, gridGiven } from './grid.js';
 import { ocvTable, tableZeta } from './ocv.js';
 import { mhcIntegral } from './kernels/marcus.js';
-import { fig } from './plain-words.js';
+import { VISIBLE_VOLTS, fig } from './plain-words.js';
 
 export class SliceError extends Error {
   constructor(message) {
@@ -2350,6 +2350,8 @@ function neutralContacts(ends, { species, reactions, ports, grid }) {
 // each such place (1.x's, src/device.js; docs/data.md). Where they cancel, nothing: a pump or a channel
 // moving the same ions between compartments of one water, a bath of the end's own material, SRH and
 // Auger in a semiconductor (which gives no mu0T). A graded region's μ° are the grade's, not compared.
+// (a couple's E° moves by some 2.5 mV a kelvin at most, ferrocyanide's: within MU0_NEAR of T, by under VISIBLE_VOLTS)
+const MU0_NEAR = VISIBLE_VOLTS / 2.5e-3;
 function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths }) {
   const out = [];
   materials.forEach((m, k) => {
@@ -2379,7 +2381,9 @@ function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths
     if (!reads.length) return;
     out.push({
       code: 'definition.mu0T', where: `materials.${m.name}`, material: m.name, mu0T: m.mu0T, T, reads,
-      message: `The standard potentials (mu0) of ${m.name} are for ${m.mu0T} K and the device is at ${T} K, so reaction constants and electrode potentials are off, often by tenths of a millivolt per kelvin. Give it mu0 for ${T} K, with mu0T: ${T}.`,
+      ...(Math.abs(m.mu0T - T) <= MU0_NEAR && { note: true }),
+      message: `Reaction constants and electrode potentials are off, often by tenths of a millivolt per kelvin: the standard potentials used for ${m.name} are for ${m.mu0T} K, and the device is at ${T} K.`,
+      fix: `Give ${m.name} mu0 for ${T} K, with mu0T: ${T}.`,
       detail: `materials.${m.name}: its μ° are for ${m.mu0T} K, but the device is at ${T} K, and ${reads.slice(0, 3).join(', ')}${reads.length > 3 ? ` and ${reads.length - 3} more` : ''} ${reads.length > 1 ? 'read' : 'reads'} them: ` +
         // (not "the constants are 298.15 K's": K = e^(−ΔG°/RT) is that ΔG° read at the device's T,
         // Kw at 37 °C 3.5e-14, neither 25 °C's 1.01e-14 nor 37 °C's own; 1.x's wording)
@@ -2409,7 +2413,8 @@ function hostWarnings({ RT, materials, regions, species }) {
       const name = species[j].name, where = `materials.${m.name}.inserted.${name}`, VT = RT / FARADAY;
       out.push({
         code: 'definition.host-mu0', where, material: m.name, species: name, zeta,
-        message: `The mu0 of ${name} is ${fig(-zeta * VT, 3)} V above its voltage curve, so a reaction that makes ${name} runs about 10^${Math.round(zeta / 2 / Math.LN10)} times as fast as its k0 says (at alpha 0.5), next to no current. In ${where}, set mu0: ${Math.round(m.mu0[j] + zeta * RT)}.`,
+        message: `A reaction that makes ${name} runs about 10^${Math.round(zeta / 2 / Math.LN10)} times as fast as it should here, next to no current: its standard potential is ${fig(-zeta * VT, 3)} V off its own voltage curve.`,
+        fix: `In ${where}, set mu0: ${Math.round(m.mu0[j] + zeta * RT)}, on its ocv curve (the rate is for alpha 0.5).`,
         detail: `${where}: its mu0 (${m.mu0[j]} J/mol) sits ${(-zeta * VT).toPrecision(3)} V (${(-zeta).toPrecision(4)} RT) above μ on its ocv curve at half full, μ(½) = ${(m.mu0[j] + zeta * RT).toPrecision(6)} J/mol. ` +
           `A reaction reads ${name}'s activity e^ζ against mu0, e^${zeta.toFixed(1)} at half full, so an electrode reaction making ${name} has an exchange rate about e^(α·${zeta.toFixed(1)}) of what it would have with mu0 on the curve (e^${(zeta / 2).toFixed(1)} at α = ½): it passes almost no current, and a held current asks a voltage far past the curve or finds none. ` +
           `If k0 was meant at the curve's own activities, give mu0 near μ(½) (for E against Li/Li⁺ with muRef 0, −F·E(½)): mu0: ${Math.round(m.mu0[j] + zeta * RT)}`,
@@ -2431,7 +2436,8 @@ function adsorbateWarnings({ RT, materials, regions, faces, species }) {
     const name = species[q.species].name, where = `face '${fc.name}'`, kJ = (v) => fig(v / 1e3, 4);
     out.push({
       code: 'definition.adsorbate-mu0', where, species: name, zeta: up,
-      message: `At ${where} the adsorbed ${name} has mu0 ${kJ(q.mu0)} kJ/mol, ${fig((q.mu0 - ion) / 1e3, 3)} above the dissolved ion's ${kJ(ion)}, so next to none adsorbs. An adsorbate's mu0 is on the ion's own scale: for an adsorption energy of ${kJ(q.mu0)} kJ/mol give mu0: ${fig(ion + q.mu0, 6)}.`,
+      message: `Next to no ${name} adsorbs at ${where}: its energy there is set ${fig((q.mu0 - ion) / 1e3, 3)} kJ/mol above the dissolved ion's, likely a slip in the page's numbers.`,
+      fix: `An adsorbate's mu0 (${kJ(q.mu0)} kJ/mol here) is on the ion's own scale (${kJ(ion)}): for an adsorption energy of ${kJ(q.mu0)} kJ/mol give mu0: ${fig(ion + q.mu0, 6)}.`,
       detail: `${where}: its inner plane's ${name} is at equilibrium where RT·(ln(θ/(1−θ)) + gθ) = RT·ln(c/c_ref) + μ°(dissolved) − mu0 − zF·(φ_plane − φ_solution), and mu0 − μ° = ${((q.mu0 - ion) / 1e3).toPrecision(4)} kJ/mol is ${up.toPrecision(3)} RT, so θ is about e^−${up.toFixed(0)} of c/c_ref with no field. mu0 is the dissolved ion's mu0 plus the adsorption energy (from c_ref to half the sites, no field, g 0)`,
     });
   }));
@@ -2468,7 +2474,8 @@ function barrierWarnings({ RT, species, materials, regions, contacts, grid }) {
     const litres = worst.lnM === null ? '' : `, so its plate holds ${worst.lnM < 690 ? fig(Math.exp(worst.lnM)) : 'over 1e299'} mol/L of it`;
     out.push({
       code: 'definition.barrier', where: `contacts.${side}.phi`, side, species: worst.name, barrier: worst.barrier, zeroCharge: zc,
-      message: `The ${side} contact's zeroCharge: ${fig(zc, 3)} makes a barrier of ${fig(worst.barrier, 3)} eV for ${worst.name}${litres}: likely its sign, or the other band's edge. In ${mat.name}, a barrier of B eV is zeroCharge: ${law}.`,
+      message: `The ${side} contact isn't physical: its barrier for ${worst.name} is ${fig(worst.barrier, 3)} eV, below zero${litres}. Likely a slip in the page's numbers.`,
+      fix: `The ${side} contact's zeroCharge: ${fig(zc, 3)} likely has the wrong sign, or counts from the other band's edge. In ${mat.name}, a barrier of B eV is zeroCharge: ${law}.`,
       detail: `contacts.${side}.phi: the plate's alignment and the metal's level put ${worst.name} at e^${((-worst.barrier * FARADAY) / RT).toFixed(1)} times its cRef at the edge, whatever the drive: c_edge = c_ref·exp((zF(offset + zeroCharge) − μ°)/RT), a barrier of ${worst.barrier.toPrecision(3)} eV, where ${worst.lnM === null ? `a Fermi–Dirac carrier warns past ${-INSIDE} eV` : "past 10⁶ mol/m³ a plate holds more than a solid has atoms"}. ` +
         `zeroCharge counts from the electrons' band edge where their μ° is 0: an n-type barrier φ_B is then zeroCharge: φ_B, and a p-type one E_g − φ_B where h⁺'s μ° is the gap (the library's). An accumulation this deep, if one is meant, needs the carrier's Fermi–Dirac or lattice statistics`,
     });
@@ -2502,7 +2509,8 @@ function beamWarnings({ def, light, materials, regions }) {
   const beam = `${keyed(g[0].name)}: { flux: ${fig(g[0].flux, 4)}, alpha: { ${alphas.join(', ')} }${g[0].toward === '-x' ? ", toward: '-x'" : ''} }`;
   return [{
     code: 'definition.beam-twice', where: g[0].path, lights: twice.map((q) => q.map((b) => b.name)), made, one,
-    message: `Lights ${g.map((b) => `'${b.name}' (${materials[b.material].name})`).join(' and ')} have the same flux, and each takes it whole, as if the other weren't there: ${fig(made)} pairs a photon${twice.length > 1 ? ` (with ${twice.length - 1} more like them)` : ''}, where one beam makes ${fig(one)}. As one beam: ${beam}.`,
+    message: `Lights ${g.map((b) => `'${b.name}' (${materials[b.material].name})`).join(' and ')} have the same flux, and each takes it whole, as if the other weren't there: ${fig(made)} pairs a photon${twice.length > 1 ? ` (with ${twice.length - 1} more like them)` : ''}, where one beam makes ${fig(one)}.`,
+    fix: `As one beam: ${beam}.`,
     detail: `${twice.map((q) => q.map((b) => b.path).join(' and ')).join('; ')}: a source with one material and a number for alpha passes every other material untouched, so each of these absorbs from the whole flux: ${made.toPrecision(4)} photons taken for each one sent, where one beam through both gives ${one.toPrecision(4)}. ` +
       `If they are one beam, write one source with each material's α (what the first takes doesn't reach the next); two sources are right for it only with the second's flux what the first leaves, Φ·e^(−αd), which a change of the first's thickness makes stale. If they are two colours, each let through by the other's material, say so and this goes: alpha: { ${alphas[0]} }, with no material`,
   }];

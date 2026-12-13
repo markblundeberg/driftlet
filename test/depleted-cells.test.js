@@ -42,7 +42,7 @@ test('its advice ends the creep: the same voltage on the cells it asks for is at
   const coarse = { hmin: 2e-6, hmax: 2e-6 }, first = salt({ grid: coarse }), r = ok(first.dev.solve({ from: first.rest, ...first.at(1) })), w = said(r);
   assert.ok(-r.terminals.left.current > 1.1 * first.limit, 'the plateau creeps');
   assert.deepEqual(w.species, ['M', 'X']);
-  const next = salt({ grid: { ...coarse, hmin: Number(/hmin: ([\d.e-]+)/.exec(w.message)[1]) } }), s = ok(next.dev.solve({ from: next.rest, ...next.at(1) }));
+  const next = salt({ grid: { ...coarse, hmin: Number(/hmin: ([\d.e-]+)/.exec(w.fix)[1]) } }), s = ok(next.dev.solve({ from: next.rest, ...next.at(1) }));
   near(-s.terminals.left.current / next.limit, 1, 0.01, 'at the limit');
   assert.equal(said(s), undefined);
 });
@@ -158,7 +158,7 @@ test('an adsorbate\'s mu0 written as an adsorption energy alone is named, with t
     interfaces: { 'Au|water': { capacitance: { C: 0.3, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, inner: { right: { C: 0.6, adsorbates: { 'Cl-': { mu0, sites: 1e-6, k: 1e-3 } } } } } }, contacts: { left: ohmic({ carriers: ['e-'], V: 0.3 }), right: bath(bulk, { reference: 'phi', V: 0 }) }, grid: { hmin: 1e-6, hmax: 1e-5 } }).solve());
   const wrong = run(-10e3), w = wrong.warnings.find((x) => x.code === 'definition.adsorbate-mu0'), theta = (r) => Object.values(r.interfaces['Au|water'].adsorbates)[0]['Cl-'].theta;
   assert.ok(theta(wrong) < 1e-15);
-  const meant = Number(/mu0: (-\d+)/.exec(w.message)[1]), right = run(meant);
+  const meant = Number(/mu0: (-\d+)/.exec(w.fix)[1]), right = run(meant);
   near(meant, ion - 10e3, 1, 'the mu0 meant');
   assert.ok(theta(right) > 0.5);
   for (const e of [-60e3, -10e3, 0, 20e3]) assert.ok(!run(ion + e).warnings.some((x) => x.code === 'definition.adsorbate-mu0'), `${e}`);

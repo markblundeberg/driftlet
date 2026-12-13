@@ -6,8 +6,8 @@ the [device reference](device.md) describes, and the helpers are the [kit](kit.m
 barrier that was measured has its source in a comment; the rest (sizes, dopings, lifetimes, lamps,
 rates without one) are chosen to show the effect.
 
-On a page, show the result's warnings beside the answer. After checking `r.ok`, append
-`r.warnings.filter(w => !w.note).map(w => w.message).join(' · ')` to the readout when there are warnings.
+On a page, keep a line for what can't be trusted: `status.textContent = statusLine(r)`
+([the kit's](kit.md#the-status-line)), after every result, an answer's or a failure's.
 
 - semiconductors: [a Schottky diode](#a-schottky-diode), [a MOS capacitor](#a-mos-capacitor),
   [a thin-film transistor](#a-thin-film-transistor-a-capacitance-along-a-channel),

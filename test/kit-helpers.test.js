@@ -5,8 +5,8 @@
 // 2.0 differs from 1.x here: the vacuum helpers read a 2.0 definition, its library pieces merged
 // (api-definition.js mergeLibrary), and refuse with a KitError; their numbers land in a 2.0 face's
 // dipole and a capacitance's zeroCharge, which mean what 1.x's did (φ_R − φ_L; V − φ_edge at zero
-// charge). unitWarnings returns 2.0's warnings, { code, message, where }, where 1.x returned strings
-// (each message still starts with its path), reads 2.0's spelling (library pieces, named regions,
+// charge). unitWarnings returns 2.0's warnings, { code, message, fix, where }, where 1.x returned strings
+// (each fix starts with its path), reads 2.0's spelling (library pieces, named regions,
 // donors and acceptors in mol/m³, faces keyed 'A|B', capacitance: { C }, ports keyed by name) and
 // adds a light source's flux.
 import { test } from 'node:test';
@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { compile } from '../src/index.js';
 import { ghkCurrent, vacuumLevel, vacuumDipole, vacuumZeroCharge, unitWarnings, ohmic, aqueous, metal, semiconductor, units, waterMu0, IONS } from '../src/kit.js';
 import { FARADAY, GAS_CONSTANT } from '../src/constants.js';
+import { problems } from './page-words.js';
 
 const V1 = JSON.parse(readFileSync(new URL('./fixtures/v126.json', import.meta.url), 'utf8')); // 1.26's answers (fixtures/v126.mjs)
 const kitError = (fn, re) => assert.throws(fn, (e) => { assert.equal(e.name, 'KitError', e.message); assert.match(e.message, re); return true; });
@@ -136,7 +137,8 @@ test("unitWarnings: a membrane's capacitance in µF/cm² (1 typed for 0.01 F/m²
   assert.deepEqual(face(0.01, P), [], 'a bilayer, 1 µF/cm²');
   const [w] = face(1, P);
   assert.equal(w?.code, 'units.capacitance');
-  assert.match(w.message, /^interfaces\["out\|in"\]\.capacitance\.C: 1 F\/m² is 100 µF\/cm² for a membrane .*units\.uFperCm2\(1\) is 0\.01/);
+  assert.match(w.message, /^A membrane's capacitance of 100 µF\/cm² is large/);
+  assert.match(w.fix, /^interfaces\["out\|in"\]\.capacitance\.C: .*units\.uFperCm2\(1\) is 0\.01/);
   assert.equal(face(1, { 'K+': { G: 3.6 } }).length, 1, 'by its conductance');
   assert.deepEqual(face(1), [], 'a capacitive face nothing crosses: a double layer, 100 µF/cm², is no slip');
   assert.deepEqual(face(1, { 'K+': 'blocked' }), [], 'nor one whose species are blocked');
@@ -146,15 +148,16 @@ test("unitWarnings: a membrane's capacitance in µF/cm² (1 typed for 0.01 F/m²
   assert.deepEqual(port(1).map((x) => x.where), ['ports.membrane.capacitance.C']);
   // a length: 1 typed for 1 µm was 'over a metre' only past it
   assert.deepEqual(unitWarnings({ regions: [{ name: 'Si', material: 'Si', length: 0.5 }] }), []);
-  assert.match(unitWarnings({ regions: [{ name: 'Si', material: 'Si', length: 1 }] })[0]?.message ?? '', /^regions\[0\]\.length: 1 m is a metre or more; lengths are m/);
+  assert.match(unitWarnings({ regions: [{ name: 'Si', material: 'Si', length: 1 }] })[0]?.fix ?? '', /^regions\[0\]\.length: lengths are m/);
 });
 
-test('unitWarnings: numbers that look like unit slips, as 2.0 warnings { code, message, where } at their paths as written', () => {
+test('unitWarnings: numbers that look like unit slips, as 2.0 warnings { code, message, fix, where } at their paths as written', () => {
   assert.deepEqual(unitWarnings(pn(silicon())), [], 'a clean diode');
   const slips = unitWarnings(pn(silicon({ D: 36, mu0: 4.05 })));
   assert.equal(slips.length, 2);
   assert.deepEqual(slips.map((w) => [w.code, w.where]), [['units.D', 'library[0].materials.Si.species["e-"].D'], ['units.mu0', 'library[0].materials.Si.species["e-"].mu0']]);
-  assert.match(slips[0].message, /^library\[0\]\.materials\.Si\.species\["e-"\]\.D: .*cm2PerS/);
+  assert.match(slips[0].message, /^Currents and times are far off: .* \(units\.D\)$/);
+  assert.match(slips[0].fix, /^library\[0\]\.materials\.Si\.species\["e-"\]\.D: .*cm2PerS/);
   assert.match(slips[1].message, /4\.05 J\/mol is small/);
   assert.deepEqual(unitWarnings({ ...pn(silicon({ D: 36, mu0: 4.05 })), T: 25 }).map((w) => w.code), ['units.T', 'units.D', 'units.mu0']);
   // the same quantities written at the top, and 2.0's doping in mol/m³: 1e17 typed for cm⁻³
@@ -175,7 +178,8 @@ test('unitWarnings: numbers that look like unit slips, as 2.0 warnings { code, m
     const w = more.find((x) => x.where === where);
     assert.ok(w, where);
     assert.equal(w.code, `units.${code}`, where);
-    assert.ok(w.message.startsWith(`${where}: `), w.message);
+    assert.ok(w.fix.startsWith(`${where}: `), w.fix);
+    assert.deepEqual(problems(w).filter((p) => p !== 'no detail'), [], w.message); // (its where and fix are all there is)
   }
   assert.equal(more.length, 20, more.map((w) => w.where).join(', '));
   // ions: D in cm²/s and μ° in kJ/mol, the commonest slips in electrochemistry; the kit's own tables none

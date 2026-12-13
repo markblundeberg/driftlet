@@ -664,7 +664,7 @@ a reference ion says where its SHE level sits against the terminal voltage: 1.37
 (dielectric relaxation, diffusion across each region). It ends with warnings:
 
 - numbers that look like unit slips. `unitWarnings(def)` gives these alone, as
-  `[{ code, message, where }]`, `where` the number's path in the definition as written: a D beyond
+  `[{ code, message, fix, where }]`, `where` the number's path in the definition as written, `fix` what to write there: a D beyond
   1 m²/s (cm²/s?), a nonzero $`\mu^\circ`$ under 2000 J/mol (eV or kJ/mol?), a capacitance over
   10 F/m² (µF/cm²?), a concentration over 1000 M, lengths over a metre or under an atom, a T
   under 60 K (°C?), a light's flux over 10 mol/(m²·s), and so on. A diffusivity above 1 m²/s
@@ -985,7 +985,10 @@ What the book counts:
 and draw what comes back:
 
 ```js nocheck
-const dev = live(def, { worker: true, onresult: (r, info) => (figure.innerHTML = bandDiagram(r)) });
+const dev = live(def, { worker: true, onresult(r, info) {
+  status.textContent = statusLine(info);
+  if (!info.failed) figure.innerHTML = bandDiagram(r);
+} });
 slider.oninput = () => dev.set({ V: { right: +slider.value } });
 ```
 
@@ -1010,11 +1013,11 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   `done: false`, and the next frame continues from there.
 - Each returns a promise of `{ result, info }`. `result` is always the last good one (`null`
   before any), so a failure leaves the page showing what it showed. `info` is
-  `{ ms, failed, start, worker, reason?, error?, warnings? }`: how long it took, where it started
+  `{ ms, failed, start, worker, reason?, fix?, error?, warnings? }`: how long it took, where it started
   (`'from'` warm, `'carried'`, `'cold'`, `'stepped'`), the reason whenever it failed, and
   `error` too for a wrong change, which is refused alone, or a closed device. `ready` is the first solve's promise, and
   `onresult(result, info)` is called after every step: with each new result, and on a failure with
-  the last good one and `info.failed` and `info.reason` (with the call's `code` and `detail`), so a page that listens only there sees a
+  the last good one and `info.failed` and `info.reason` (with the call's `code`, `fix` and `detail`), so a page that listens only there sees a
   failure (one that ignores `info.failed` redraws what it had; `result` is `null` before any).
 - Changes run one at a time. Queued `set()` and `edit()` calls run together, with edits in order
   and controls merged. For consecutive queued `define()` calls, only the latest definition is
@@ -1053,6 +1056,25 @@ console.log(`I(0.5 V) = ${result.terminals.right.current.toFixed(1)} A/m², a ${
 const longer = await dev.edit({ 'regions/n/length': 2e-6 });
 console.log(longer.info.start, longer.result.terminals.right.current.toFixed(1)); // => carried, 2170.9
 ```
+
+### The status line
+
+`statusLine(r)` is the one line of text a page owes its reader: why there is no answer (`r.reason`), or what can't
+be trusted in the one shown (the `message` of each of `r.warnings` that isn't a note, the worst of each code), `''`
+where nothing is wrong. Assign it after every result, so that it clears itself:
+
+```js nocheck
+status.textContent = statusLine(r);          // a result
+status.textContent = statusLine(info);       // live's, in onresult
+status.textContent = statusLine(dark, lit);  // several the page shows together
+try { draw(r); } catch (e) { status.textContent = statusLine(e); } // an error thrown
+```
+
+It is written for a learner: no code, no option's name, and how far off a reading is. What its author can do about it, each warning's
+`fix`, goes to the console, once a code; and the code ends each sentence, `(grid.error)`, so that a reader who pastes the line
+to whoever made the page has said which it is ([what each asks for](reliability.md#when-a-page-says-griderror)). Set it small and grey: most
+of what it says is a reading a few percent off. An error thrown is said to be the page's mistake, unless its message is a refusal's
+reason thrown on.
 
 ## A device in a Worker: `driftlet/worker`
 

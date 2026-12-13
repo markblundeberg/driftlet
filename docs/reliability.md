@@ -208,6 +208,11 @@ to some hundred, 192 of 360 impedances were off by over 2%, and each was sized t
 state that holds charge is rougher: on MOS capacitors it said 1.4 times what a finer grid showed. test/signal-layer.test.js
 draws such cells at 0 to 0.15 V through every verb: each reading over 5% off is warned of, or fails `check(r)`.
 
+**Where a rule of thumb is overruled.** `grid.debye` and `grid.drift` read a cell against a layer or a drift, not an
+answer. At a steady state this estimate judges what they doubt: where it puts every current, voltage and reaction (and at a plate
+every charge) within 1%, and the place is drawn thinner than a line, they are notes. On 1,400 random devices (13 December 2026)
+OVERRULED
+
 **Where it doesn't reach.** Transients have no estimate: run one again on a finer grid. A charging double
 layer whose cells are longer than its Debye length is warned of (`grid.debye`) from its first
 instants, but the size of its error isn't: a 1 mm cell of 0.1 M salt on the default grid reads its charge 50% high at one
@@ -347,6 +352,52 @@ A counter more than 2% worse fails; one that improves is re-saved in the same co
 solves on ~1,000 devices, for each conservation law's amount), a mutation run over its law modules,
 and a corpus of once-hard cases. They ran against 1.26.0's solver, and their findings are its own.
 
+## When a page says (grid.error)
+
+A warning's `message` and a refusal's `reason` are for the person at the page, and end in their code. A page
+often has no console in view, so the code is what a reader can pass on: below, what each asks the
+page's author for. The exact numbers are in the same warning's `fix` (a refusal's `r.fix`), which the kit's
+[`statusLine`](kit.md#the-status-line) logs.
+
+| Code | What to write |
+| --- | --- |
+| `grid.error`, `grid.drift`, `grid.debye` | a finer grid where the message says: `dev.regrid(w.regrid)` where the warning has a `regrid`, else that region's `grid: { hmin, hmax }`, at first a quarter of what they were |
+| `grid.depleted`, `grid.front` | the same, at the end it names: a smaller `hmin` there (a front also passes by itself) |
+| `grid.layer` | the other way: a longer first cell (`hLeft` or `hRight`, `hmin`) beside a face with `diffuse`, or an `epsr` and no `diffuse` |
+| `statistics.degenerate` | `statistics: [{ type: 'fermi-dirac', species: ['e-'] }]` on the material, or a lower doping |
+| `statistics.concentrated` | a smaller voltage or current, or less salt; in a solid, `statistics: [{ type: 'lattice', species, cMax }]` |
+| `statistics.debye-huckel`, `statistics.fold` | less salt, or a narrower voltage range |
+| `mixture.compression`, `stability.compression` | a contact holding every species, where the gas or liquid is closed in |
+| `definition.barrier` | a pinned contact's `zeroCharge`: the barrier for electrons, or the gap less the barrier for holes |
+| `definition.profile` | a table's `x` is the device's, not its region's |
+| `definition.mu0T` | `mu0` at the device's `T`, with `mu0T` beside it |
+| `definition.host-mu0`, `definition.adsorbate-mu0` | a `mu0` on the host's own `ocv` curve; an adsorbate's on the dissolved ion's scale |
+| `definition.she` | `bath(c, { reference: SHE, offset })`, or `reference: RHE` |
+| `definition.beam-twice` | one beam, `alpha: { material: α, … }`, for two that are one |
+| `units.…` | the number the fix names, through the kit's `units` |
+| `light.silicon` | a beam of the material's own: `flux: solarPhotonFlux(gap)`, `alpha` |
+| `transport.doping-mobility` | the region's `D` at its doping, in `grade` (said by `describe`, not on a result) |
+| `cold.sealed` | `from`: a result that holds the charge meant |
+| `solve.frozen`, `solve.unbounded` | a start nearer the rest: solve at the voltage named, then let go; a second solve to compare |
+| `solve.not-found`, `solve.unverified`, `solve.start` | nearer settings first, then `from` each in turn; `dev.edit` and `carry` for new hardware, never a new `compile`; a `c0` for what nothing supplies |
+| `solve.budget`, `advance.budget`, `branch.budget` | nothing is wrong: call again `from` what came back, or a larger `budgetMs` |
+| `limit.depleted`, `limit.full`, `steady.charging` | the device can't: an answer to show. Ask for less current, or run it with `advance` |
+| `advance.runaway` | a smaller current, or `until` a voltage |
+| `advance.start`, `advance.jump`, `advance.stopped`, `advance.drifted` | `from: dev.solve()`; a `ramp` for a step |
+| `advance.steps`, `advance.clock` | more `numerics: { maxAttempts }` or a larger `rtol`; `retime(r, 0)` |
+| `advance.accuracy`, `advance.state-error`, `advance.current-resolution` | a smaller `rtol` in every call of the run, or `promise: false` where rough will do |
+| `advance.current-unestimated`, `advance.estimate-lost` | a second run to compare with |
+| `advance.unstable-rest` | the `maxStep` named, to see it swing |
+| `advance.past-waveform`, `advance.waveform-dropped` | `shift(wave, r)`; the wave again in every call |
+| `carry.charge`, `carry.amount`, `carry.current`, `carry.not-found`, `from.unsteady` | a solve before going on, or a cold one on the new device |
+| `layer.drop`, `layer.reach`, `layer.curved` | an `epsr` on that side in place of `diffuse`, so that the grid holds the layer; or more salt, less voltage |
+| `impedance.neutral-bulk`, `impedance.no-dc`, `impedance.not-found` | the frequencies it can read, or an `epsr` |
+| `branch.start`, `branch.steps`, `branch.stopped`, `branch.mismatch`, `branch.unlocated` | a start to one side; a smaller `numerics: { step }`; `stability: false` for the curve alone |
+| `stability.undecided`, `stability.modes`, `stability.failed` | `contour: true`, or disturb it and `advance` |
+| `drive.unsupported` | hold that terminal's `V` |
+| `call.refused` | a mistake in the call: its reason says which, in the code's own words |
+| `carry.restart`, `advance.split-unread`, `advance.gauss-fallback`, `advance.change-floor`, `stability.left` | nothing: always notes |
+
 ## Known limits
 
 These are measured on 2.0, each with how.
@@ -379,7 +430,7 @@ These are measured on 2.0, each with how.
 - **A surface's bare fraction keeps its digits.** Hydrogen's bare fraction is held to 5e-14 within
   1e-11 of the closed form (test/port-surface.test.js), and a tethered couple 1 − 1e-15 covered keeps its total
   (test/polarization.test.js).
-- **What a warning says to do is done.** Each warning's code has a small device in the suite where its message is
+- **What a warning says to do is done.** Each warning's code has a small device in the suite where its `fix` is
   followed, with the numbers it gives, and the warning has to go; on 90 of `bench`'s random devices, each grid
   warning's advice mends the grid in at most three goes (warning-words).
 - **A failed call says so.** A call that can't answer returns `ok: false` with its `reason`, and

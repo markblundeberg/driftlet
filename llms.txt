@@ -46,7 +46,7 @@ A complete page: a silicon pn junction solved as the slider moves, with its band
 last good state; `edit(patch)` a hardware change, the state carried; `define(def)` a new
 definition, solved cold; `advance(opts)` one frame of a transient. Moves made while one runs are
 solved together, once. `onresult(result, info)` is called after every step, a failure too
-(`info.failed`, `info.reason`; `result` the last good one, null before any). `bandDiagram()`
+(`info.failed`; `result` the last good one, null before any). `bandDiagram()`
 returns an SVG string in the page's colour scheme (a dark page declares `color-scheme: dark`); a
 fixed `range` keeps its axis still.
 
@@ -57,9 +57,10 @@ fixed `range` keeps its axis still.
 <label>bias <input id="V" type="range" min="-0.5" max="0.7" step="0.01" value="0"></label>
 <span id="readout"></span>
 <div id="figure"></div>
+<small id="status"></small>
 <script type="module">
 import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/index.js';
-import { ohmic, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
+import { ohmic, semiconductor, live, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
 import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/plot.js';
 
 const def = {
@@ -73,12 +74,13 @@ const def = {
   bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
   grid: { hmin: 1e-9, hmax: 20e-9 },
 };
-const slider = document.getElementById('V'), readout = document.getElementById('readout');
+const slider = document.getElementById('V'), readout = document.getElementById('readout'), status = document.getElementById('status');
 const dev = live(def, {
   onresult(r, info) {
-    if (info.failed) return void (readout.textContent = `no solution: ${info.reason}`); // (the figure keeps the last good one)
+    status.textContent = statusLine(info); // why there is no answer, or what can't be trusted in this one
+    if (info.failed) return; // (the figure keeps the last good one)
     document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
-    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n` + r.warnings.filter((w) => !w.note).map((w) => ` · Warning: ${w.message}`).join(''); // into the right contact, the p side's
+    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
   },
 });
 slider.addEventListener('input', () => dev.set({ V: { right: +slider.value } }));
@@ -107,15 +109,14 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
   `flux`). Everything is per m² of a planar device; with a `geometry` (a sphere, a cylinder, any
   cross-section A(x)) it's a total, in A. Chart a curve with `lineChart(terminalCurve(sweep, name))`
   (driftlet/plot), which titles the axes by direction and unit (`out: true` turns the current over).
-- **Test `r.ok` before drawing.** Show `r.reason` on the page when it's false (for its
-  reader; `r.detail` is for you, `r.code` the kind), and read
-  `r.warnings` (`[{ code, message, detail }]`): `message` is for the page, `detail` for you. One with `note: true` asks
-  nothing of anyone (a frame that spent its budget, a carry's restart): leave it off the page, as above. A failed result's state and profiles throw its reason, but a
+- **Test `r.ok` before drawing, and keep a quiet status line:** the kit's `statusLine(r)` is `r.reason` where
+  there's no answer, else the `message` of each of `r.warnings` (but a `note: true`), `''` for none, in a
+  learner's words. Each one's `fix` is for you, in the console; `(grid.error)` at its end is the code to
+  look up in docs/reliability.md. A failed result's state and profiles throw its reason, but a
   failed `advance` keeps the `trace` it recorded before it stopped, plausible rows with no warning:
   only `ok` says it failed. A refusal is an answer (past a limiting current, a surface that can take
   no more lithium, a grid too coarse for a double layer): state it, never a stale or blank picture.
-  Wrap the drawing, `try { draw(r); } catch (e) { status.textContent = 'no answer here: ' +
-  e.message; }`, so a learner with no console sees it too.
+  Wrap the drawing, `try { draw(r); } catch (e) { status.textContent = statusLine(e); }`.
 - **Keep the page responsive.** A warm solve of the junction above takes a few ms and a compile a
   few tens, so one solve a move is fine on the page's thread; a sweep a move (an I–V curve of ~100
   points redrawn as the light changes) takes 300–500 ms there, and the slider lags. Move it to a Web

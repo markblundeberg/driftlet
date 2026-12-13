@@ -206,7 +206,7 @@ test('check(): a transient checks what it conserved against where the call start
   const w = check(compile(slip).solve(), { refine: false });
   assert.equal(item(w, 'warnings').ok, null);
   assert.ok(w.ok, w.text);
-  assert.match(w.text, /^\? {4}warnings: .*materials\.Si\.species\["e-"\]\.D: 36 m²\/s/m);
+  assert.match(w.text, /^\? {4}warnings: .*spreads at 36 m²\/s.*materials\.Si\.species\["e-"\]\.D: if/m);
 });
 
 test('check() solves the device again with its species listed in reverse, and fails where that differs', () => {

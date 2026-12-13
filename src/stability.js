@@ -865,7 +865,7 @@ function layeredModes(model, state, modes, told) {
     const e = signalError(layers, layers.map((layer) => layerCharge(layer, ws, slots, lo, -1).map((v) => FARADAY * v)), [model.RT * stored, 0]), size = Math.hypot(e.re, e.im);
     if (size > SIGNAL_ERROR && !(size <= worst?.size)) worst = { ...e, size, rate: lambda.re };
   }
-  return worst && signalWarning(model, layers, worst, told, { what: `the mode at ${worst.rate.toPrecision(3)} per second reads`, reads: ['slow', 'fast'] });
+  return worst && signalWarning(model, layers, worst, told, { what: `The mode at ${worst.rate.toPrecision(3)} per second reads`, reads: ['slow', 'fast'] });
 }
 
 export const STABILITY_KEYS = new Set([...Object.keys(DEFAULTS), 'shifts', 'block', 'dimension', 'purify', 'traceArnoldi']);
@@ -1166,6 +1166,6 @@ function runStability(model, state, options, cache) {
   // (a verdict other than 'stable' beside a store that curves down only along a liquid's compression:
   // what the model can't describe, a warning in the verbs' one form)
   const squeezedBy = verdict !== 'stable' && diagnostics.storage?.compression ? model.spec.regions.findIndex((_, r) => model.layout.slotOf.has(`compress@${r}`)) : -1;
-  const warnings = squeezedBy < 0 ? [] : [{ code: 'stability.compression', where: `region:${squeezedBy}`, message: `The verdict '${verdict}' may come from the model, not the liquid: region:${squeezedBy} is closed, and how hard its liquid is to squeeze is left out. Give that region a contact holding every species that takes room.`, detail: `region:${squeezedBy}: the verdict is ${verdict}, and the stored amounts' free energy curves down in ${diagnostics.storage.compression} direction${diagnostics.storage.compression > 1 ? 's' : ''}${COMPRESSION}` }];
+  const warnings = squeezedBy < 0 ? [] : [{ code: 'stability.compression', where: `region:${squeezedBy}`, message: `The verdict '${verdict}' may come from the model, not the liquid: region:${squeezedBy} is closed, and how hard its liquid is to squeeze is left out.`, fix: `Give region:${squeezedBy} a contact holding every species that takes room.`, detail: `region:${squeezedBy}: the verdict is ${verdict}, and the stored amounts' free energy curves down in ${diagnostics.storage.compression} direction${diagnostics.storage.compression > 1 ? 's' : ''}${COMPRESSION}` }];
   return { ok: resolved || (opts.contour || dissipative) && decided, modes, verdict, window, diagnostics, ...(reason && { reason, fault: { kind: decided ? 'modes' : 'undecided', verdict, contour: !!opts.contour, asked: opts.modes, resolved } }), ...(warnings.length && { warnings }) };
 }

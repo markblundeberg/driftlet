@@ -101,7 +101,7 @@
 </main>
 <script type="module">
 import { compile, units, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
-import { ohmic, semiconductor, live, particles } from '../src/kit.js';
+import { ohmic, semiconductor, live, particles, statusLine } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
 import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation, offThread, latest } from './common.js';
@@ -210,12 +210,12 @@ const signed = (v) => `${v < 0 ? '−' : '+'}${Math.abs(v).toExponential(2)}`;
 function draw(sol, info) {
   drawn = [sol, info];
   if (!iv) return; // (the curve not yet in: drawn again when it is)
-  const V = sol.terminals.right.V;
+  const V = sol.terminals.right.V, says = statusLine(sol);
   document.getElementById('Vout').textContent = `${V.toFixed(2)} V`;
   labels();
   document.getElementById('I').textContent =
     `J = ${signed(sol.terminals.right.current / 1e4)} A/cm², forward positive · Shockley diffusion ${signed(shockley(V, lifetime()) / 1e4)} · solved in ${info.ms.toFixed(1)} ms`
-    + sol.warnings.filter((w) => !w.note).map((w) => ` · ${w.message}`).join('');
+    + (says ? ` · ${says}` : '');
   chart(document.getElementById('iv'), {
     xlabel: 'bias V (V)', ylabel: '|J| (A/cm²)', logy: true, xlim: [-1, 0.7],
     series: [

@@ -27,7 +27,7 @@ test('a pn diode: regions with doping and Debye lengths, faces, contacts, time s
   // L²/D with the slower carrier's D
   const D = Math.min(Si.materials.Si.species['e-'].D, Si.materials.Si.species['h+'].D);
   assert.ok(text.includes(`diffusion across n: L²/D up to ${+((1e-12 / D) * 1e12).toPrecision(3)} ps`), text);
-  assert.match(text, /warnings:\n {2}region 'n': ionized dopants reach 1\.00e\+17 cm⁻³, but Si still uses its lightly doped mobility[^\n]*$/);
+  assert.match(text, /warnings:\n {2}Currents through region 'n' may read too large: at 1\.00e\+17 cm⁻³ of dopants, [^\n]*lightly doped silicon[^\n]*$/);
   const light = pn();
   light.regions[0].donors = units.perCm3(9e16);
   assert.doesNotMatch(describe(light), /warnings/);
@@ -52,7 +52,7 @@ test('a coarse grid against the Debye length is warned of, with the unit slips; 
   assert.match(coarse, /^ {2}n: end cells of [\d.]+ nm are coarser than the Debye length, 13 nm/m);
   const slip = pn();
   slip.library = [{ ...Si, materials: { Si: { ...Si.materials.Si, species: { ...Si.materials.Si.species, 'e-': { ...Si.materials.Si.species['e-'], D: 36 } } } } }];
-  assert.match(describe(slip), /warnings:\n(.|\n)*library\[0\]\.materials\.Si\.species\["e-"\]\.D: 36 m²\/s/);
+  assert.match(describe(slip), /warnings:\n(.|\n)*spreads at 36 m²\/s, [^\n]*library\[0\]\.materials\.Si\.species\["e-"\]\.D: if that number is in cm²\/s/);
   assert.throws(() => describe({ species: [] }), DefinitionError);
 });
 

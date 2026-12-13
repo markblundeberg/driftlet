@@ -32,6 +32,7 @@
 <label>bias <input id="V" type="range" min="-0.5" max="0.7" step="0.01" value="0"></label>
 <span id="readout"></span>
 <div id="figure"></div>
+<small id="status"></small>
   </div>
   <h2>Checks before you build on it</h2>
   <p>At 0 V the potential step across the junction, <code>r.phi[0] - r.phi.at(-1)</code>, is 0.770 V.
@@ -39,8 +40,8 @@
     n<sub>i</sub> = √(N<sub>c</sub>N<sub>v</sub>)·e<sup>−E<sub>g</sub>/2kT</sup> = 1.07×10¹⁰ cm⁻³ from the same
     band data (Green's, 1990). <code>r.terminals.right.current</code> is the current into the device at
     the right contact, the p side's, so forward current, p to n, is positive. A change that can't be
-    solved keeps the last good result, and the promise <code>set()</code> returns says why
-    (<code>info.failed</code>, <code>info.reason</code>).</p>
+    solved keeps the last good result, and the line under the figure says why, as it says what can't be trusted in
+    an answer: <code>statusLine(info)</code>, empty here, where nothing is wrong. What you could do about it goes to the console.</p>
   <h2>The whole page</h2>
   <pre class="recipe" id="recipe"><code>&lt;!doctype html&gt;
 &lt;meta charset="utf-8"&gt;
@@ -48,9 +49,10 @@
 &lt;label&gt;bias &lt;input id="V" type="range" min="-0.5" max="0.7" step="0.01" value="0"&gt;&lt;/label&gt;
 &lt;span id="readout"&gt;&lt;/span&gt;
 &lt;div id="figure"&gt;&lt;/div&gt;
+&lt;small id="status"&gt;&lt;/small&gt;
 &lt;script type="module"&gt;
 import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/index.js';
-import { ohmic, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
+import { ohmic, semiconductor, live, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
 import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/plot.js';
 
 const def = {
@@ -64,12 +66,13 @@ const def = {
   bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
   grid: { hmin: 1e-9, hmax: 20e-9 },
 };
-const slider = document.getElementById('V'), readout = document.getElementById('readout');
+const slider = document.getElementById('V'), readout = document.getElementById('readout'), status = document.getElementById('status');
 const dev = live(def, {
   onresult(r, info) {
-    if (info.failed) return void (readout.textContent = `no solution: ${info.reason}`); // (the figure keeps the last good one)
+    status.textContent = statusLine(info); // why there is no answer, or what can't be trusted in this one
+    if (info.failed) return; // (the figure keeps the last good one)
     document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
-    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n` + r.warnings.filter((w) =&gt; !w.note).map((w) =&gt; ` · Warning: ${w.message}`).join(''); // into the right contact, the p side's
+    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
   },
 });
 slider.addEventListener('input', () =&gt; dev.set({ V: { right: +slider.value } }));
@@ -84,7 +87,7 @@ slider.addEventListener('input', () =&gt; dev.set({ V: { right: +slider.value } 
 </main>
 <script type="module">
 import { units } from '../src/index.js';
-import { ohmic, semiconductor, live } from '../src/kit.js';
+import { ohmic, semiconductor, live, statusLine } from '../src/kit.js';
 import { bandDiagram } from '../src/plot.js';
 
 const def = {
@@ -98,12 +101,13 @@ const def = {
   bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
   grid: { hmin: 1e-9, hmax: 20e-9 },
 };
-const slider = document.getElementById('V'), readout = document.getElementById('readout');
+const slider = document.getElementById('V'), readout = document.getElementById('readout'), status = document.getElementById('status');
 const dev = live(def, {
   onresult(r, info) {
-    if (info.failed) return void (readout.textContent = `no solution: ${info.reason}`); // (the figure keeps the last good one)
+    status.textContent = statusLine(info); // why there is no answer, or what can't be trusted in this one
+    if (info.failed) return; // (the figure keeps the last good one)
     document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
-    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n` + r.warnings.filter((w) => !w.note).map((w) => ` · Warning: ${w.message}`).join(''); // into the right contact, the p side's
+    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
   },
 });
 slider.addEventListener('input', () => dev.set({ V: { right: +slider.value } }));
