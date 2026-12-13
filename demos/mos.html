@@ -128,8 +128,8 @@
     (which shift and stretch real C–V curves), no quantum confinement of the carriers at the surface (at an
     oxide this thin, it takes several percent off the capacitance in accumulation and strong inversion), and no
     inversion layer beyond the gate's edge to feed it electrons from the side. Its Boltzmann statistics
-    overcount the carriers packed at the surface: 1.3 times at the start, and 2.4 at the gate's ends, worth some
-    50 mV of bias.</p>
+    overcount the carriers packed at the surface, as driftlet warns above the plots: 1.3 times at the start, 2.4
+    at the gate's ends.</p>
 </main>
 <script type="module">
 import { compile, EPS0, AVOGADRO, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
@@ -332,7 +332,8 @@ function draw(sol) {
   const cf = FF.map((fk) => C(V, fk)), fc = corner(table, V);
   const keeps = fc ? ` · the inversion layer keeps up below ~${fc < 1 ? fc.toPrecision(1) : Math.round(fc).toPrecision(1)} Hz` : '';
   document.getElementById('Q').textContent =
-    `V_FB = ${VFB.toFixed(2)} V · V_th = ${Vth.toFixed(2)} V · at the silicon surface: n = ${perCm3(sol.c['e-'][surface])} cm⁻³, p = ${perCm3(sol.c['h+'][surface])} cm⁻³${keeps}`;
+    `V_FB = ${VFB.toFixed(2)} V · V_th = ${Vth.toFixed(2)} V · at the silicon surface: n = ${perCm3(sol.c['e-'][surface])} cm⁻³, p = ${perCm3(sol.c['h+'][surface])} cm⁻³${keeps}` +
+    sol.warnings.filter((w) => !w.note).map((w) => ` · driftlet warns: ${w.message}`).join('');
   chart(document.getElementById('cv'), {
     xlabel: 'gate V (V)', ylabel: 'C / C_ox', xlim: [-3, 2], ylim: [0, 1.05],
     series: [

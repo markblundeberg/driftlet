@@ -53,6 +53,7 @@
     </select></label>
     <button id="sweep" type="button">sweep down and back</button>
     <button id="kick" type="button">kick</button>
+    <button id="ring" type="button">oscillate</button>
     <span class="readout" id="status"></span>
   </div>
   <div class="grid">
@@ -85,11 +86,10 @@
     of modes that oscillate as they grow (a <em>Hopf point</em>, where the pair's growth rate crosses zero).
     The double layer charges through R (RC is 17 ms at 0.1 Ω·m²) faster than the reactant's supply can keep
     up, and the two together ring. Set U a millivolt or two past that point, in slow motion: the busy state
-    swings with a growing amplitude for a few cycles, and then falls to the idle one. Electrochemists know
-    peroxodisulfate reduction as an oscillator of this kind, with the reactant's slow diffusion as the slow
-    variable. At the smaller resistances the idle branch has a Hopf point of its own, a tenth of a millivolt
-    before its fold and slower (about 9 rad/s at 0.05 Ω·m²): too narrow to see on the chart, but listed in the
-    readout.</p>
+    swings with a growing amplitude for a few cycles, and then falls to the idle one. At 0.01 Ω·m², too little
+    for two states, no state between −0.29 and −0.35 V is stable, and the cell oscillates for ever (press the
+    button): idle while the layer refills, then a burst of five times the busy current. At the start the idle
+    branch has a slower one, a tenth of a millivolt before its fold: too close to see, but in the readout.</p>
   <p>Stability depends on what is held. With the source held (here), states on the falling stretch can be
     stable or not depending on R; with the current held instead (R very large), every state on it is
     unstable; and under a potentiostat (R → 0) none is. The marks are always for the device as driven. One
@@ -280,11 +280,12 @@ function record(s) {
   rec.E.push(s.terminals.left.V);
 }
 // A stretch of the run to t at source u: per-step control as an animation runs (promise: false),
-// recorded each millisecond of model time.
+// recorded each millisecond of model time, or each fifth of one in slow motion.
 const DT = 1e-3;
 function run(from, t, u, budgetMs) {
   const times = [];
-  for (let k = Math.floor(from.time / DT) + 1; k * DT < t; k++) times.push(k * DT);
+  const dt = +pace.value < 1 ? DT / 5 : DT;
+  for (let k = Math.floor(from.time / dt) + 1; k * dt < t; k++) times.push(k * dt);
   return cell.advance({ from, to: t, V: { left: u }, R: { left: Rof() }, rtol: 1e-4, promise: false, ...(budgetMs !== undefined && { budgetMs }), record: { times } });
 }
 function keep(s) {
@@ -362,11 +363,12 @@ function runs(points, x) {
 
 function draw(s) {
   const R = Rof(), u = U(), iNow = -s.terminals.left.current, ENow = s.terminals.left.V;
-  const keepFrom = rec.t.findIndex((t) => t > s.time - 4);
+  const span = 4 * Math.min(1, 2 * +pace.value), keepFrom = rec.t.findIndex((t) => t > s.time - span); // (s of model time kept)
+  const top = Math.max(10, 1.1 * Math.max(...rec.i)); // (an oscillation's bursts pass the steady limit)
   if (keepFrom > 0) for (const key of ['t', 'i', 'E']) rec[key].splice(0, keepFrom);
   const folds = traced?.events.filter((e) => e.kind === 'fold') ?? [], hopf = traced?.events.filter((e) => e.kind === 'hopf') ?? [];
   chart(document.getElementById('iv'), {
-    xlabel: R > 0 ? 'source voltage U (V vs SHE)' : 'electrode potential E (V vs SHE)', ylabel: 'reduction current (A/m²)', xlim: [R > 0 ? U1 : E1, E0], ylim: [0, 10],
+    xlabel: R > 0 ? 'source voltage U (V vs SHE)' : 'electrode potential E (V vs SHE)', ylabel: 'reduction current (A/m²)', xlim: [R > 0 ? U1 : E1, E0], ylim: [0, top],
     series: [
       ...(traced ? runs(traced.points, (p) => p.U) : []),
       { x: folds.map((e) => e.U), y: folds.map((e) => e.i), color: hot, width: 0, marker: true, label: folds.length ? 'fold' : undefined },
@@ -377,16 +379,16 @@ function draw(s) {
   // The load line through U, and the state's path over the last seconds, the axis reaching every crossing.
   const Eright = Math.max(E0, Math.ceil(10 * (Math.max(ENow, topCrossing(bare, u, R)) + 0.05)) / 10), line = R > 0 ? [E1, Eright].map((E) => (E - u) / R) : [];
   chart(document.getElementById('load'), {
-    xlabel: 'electrode potential E (V vs SHE)', ylabel: 'reduction current (A/m²)', xlim: [E1, Eright], ylim: [0, 10],
+    xlabel: 'electrode potential E (V vs SHE)', ylabel: 'reduction current (A/m²)', xlim: [E1, Eright], ylim: [0, top],
     series: [
       ...(bare ? [{ x: bare.points.map((p) => p.E), y: bare.points.map((p) => p.i), color: grey, width: 2, label: 'electrode alone (held at E)' }] : []),
       ...(R > 0 ? [{ x: [E1, Eright], y: line, color: colors[0], dash: [6, 4], width: 1.5, label: 'load line, (E − U)/R' }] : []),
-      { x: [...rec.E, ENow], y: [...rec.i, iNow], color: colors[2], width: 1.2, label: 'the last 4 s' },
+      { x: [...rec.E, ENow], y: [...rec.i, iNow], color: colors[2], width: 1.2, label: `the last ${+span.toPrecision(1)} s` },
       { x: [ENow], y: [iNow], color: colors[0], width: 0, marker: true, label: 'now' },
     ],
   });
   chart(document.getElementById('time'), {
-    xlabel: 'time (s)', ylabel: 'reduction current (A/m²)', xlim: [Math.max(0, s.time - 4), Math.max(4, s.time)], ylim: [0, 10],
+    xlabel: 'time (s)', ylabel: 'reduction current (A/m²)', xlim: [Math.max(0, s.time - span), Math.max(span, s.time)], ylim: [0, top],
     series: [{ x: [...rec.t, s.time], y: [...rec.i, iNow], color: colors[2], label: 'current' }],
   });
   profiles(document.getElementById('conc'), s, {
@@ -419,6 +421,13 @@ document.getElementById('sweep').addEventListener('click', () => {
 });
 document.getElementById('kick').addEventListener('click', () => {
   // 20 mV more source for a millisecond: a small push to see whether the state comes back
+  try { keep(run(state, state.time + 1e-3, U() - 0.02)); } catch (e) { say(e); }
+});
+document.getElementById('ring').addEventListener('click', () => {
+  // the smallest resistor, its source where no state is stable, in slow motion, and a kick to start it
+  [Rs.value, Us.value, pace.value] = [-2, -0.345, 0.1];
+  sweeping = null;
+  start();
   try { keep(run(state, state.time + 1e-3, U() - 0.02)); } catch (e) { say(e); }
 });
 start();

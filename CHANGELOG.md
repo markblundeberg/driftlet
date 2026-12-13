@@ -122,6 +122,8 @@ major version.
 - **A weakly charged plate's charge has its error sized** (`grid.error`), at a millivolt and below too.
 - A branch's folds, Hopf points and end have the terminal's `I` beside its `V`. A charge far off is said to be so many times too large or small, whatever its sign.
   `grid.drift` on a steady state speaks of the current, not of a moving packet.
+- **Two demo pages rebuilt:** a Daniell cell with real beakers, which holds its voltage until the copper runs out, and a double layer behind
+  its compact layer, so the slider is the electrode's own potential. Bistability gained an oscillator.
 
 ## 2.7.0 (2026-12-13)
 

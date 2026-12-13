@@ -431,6 +431,18 @@ test('demos/bistable.html: behind R the outer branches have no growing mode foun
   }
   const [busyThere, after] = kicked(-0.62, 0.05);
   assert.ok(busyThere > 8 && after < 1, `past the Hopf point: ${busyThere} → ${after}`);
+  // at the smallest resistor there are no folds, and between two Hopf points no state is stable: it oscillates, the same
+  // cycle at 3 and at 5 s, idling below the steady current and bursting past five times the busy one (the button's U)
+  says(text('bistable.html'), 'At 0.01 Ω·m², too little for two states, no state between −0.29 and −0.35 V is stable, and the cell oscillates for ever (press the button): idle while the layer refills, then a burst of five times the busy current.');
+  const small = traceJob(electrode, 0.01, E0, U1), ends = small.events.map((e) => e.U);
+  assert.deepEqual(small.events.map((e) => e.kind), ['hopf', 'hopf']);
+  assert.ok(Math.abs(ends[0] + 0.29) < 2e-3 && Math.abs(ends[1] + 0.35) < 2e-3 && /\[-2, -0\.345, 0\.1\]/.test(text('bistable.html')), `${ends}`);
+  {
+    const R = 0.01, U = -0.345, s = settle(dev, null, U, R), go = (from, to, record, u = U) => dev.advance({ from, to, V: { left: u }, R: { left: R }, rtol: 1e-3, promise: false, numerics: { maxAttempts: 1e6 }, ...(record && { record: { every: 5e-4 } }) });
+    const cycle = (r) => { const i = r.trace.terminals.left.current.map((x) => -x), t = r.trace.t, up = t.filter((_, k) => k > 0 && i[k - 1] < 24 && i[k] >= 24); return { low: Math.min(...i), high: Math.max(...i), period: (up.at(-1) - up[0]) / (up.length - 1) }; };
+    const three = go(go(go(s, 1e-3, false, U - 0.02), 2.5), 3, true), five = go(go(three, 4.5), 5, true), [a, b] = [cycle(three), cycle(five)];
+    assert.ok(a.low < 1 && a.high > 5 * 8.9 && Math.abs(b.high / a.high - 1) < 0.01 && Math.abs(b.period / a.period - 1) < 0.01 && Math.abs(a.period - 0.108) < 0.002, `${JSON.stringify(a)}, then ${JSON.stringify(b)}`);
+  }
   // the page opens on the three crossings, each inside the chart (its axis from E1 to E0 or the top crossing)
   const html = text('bistable.html'), at = (id) => Number(new RegExp(`id="${id}"[^>]*value="([^"]*)"`).exec(html)[1]), U = at('U'), R = 10 ** at('R');
   const bare = traceJob(electrode, 0, Etop, E1, { step: 0.003, stability: false });
