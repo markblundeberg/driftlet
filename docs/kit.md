@@ -66,15 +66,17 @@ console.log(`I = ${r.terminals.right.current.toFixed(1)} A/m²`); // => I = 2198
   - a species of the bath (`'Cl-'`): the terminal's voltage is that ion's level. That's an
     electrode reversible to the ion whose other participants are elements in their standard
     states (for Cl⁻ a chlorine electrode), which is all one needs between two alike.
-  - a kit electrode (`AgAgCl`, `SHE`): the terminal's voltage is that electrode's wire, dipped in
-    the bath. An Ag/AgCl wire sits $`-\mu^\circ_{\mathrm{AgCl}}/F`$ below the chloride
+  - a kit electrode (`AgAgCl`, `RHE`): the terminal's voltage is that electrode's wire, dipped in
+    the bath, at the bath's own chloride or pH. An Ag/AgCl wire sits $`-\mu^\circ_{\mathrm{AgCl}}/F`$ below the chloride
     level at the device's temperature (1.138 V at 25 °C).
   - `'phi'`: the terminal's voltage is the bath's φ, an ideal salt bridge, the convention of
     membrane potentials. It's exact only between ideal solutions of one material, so every bath
     of the device must then be read so, and 2.0 refuses it elsewhere.
 
-  `offset` (V) places the reference species relative to the terminal, its level at V + `offset`
-  (to read a solution against SHE, say); it adds to a kit electrode's own.
+  `offset` (V) places the reference species relative to the terminal, its level at V + `offset`; it adds to
+  a kit electrode's own. To read against SHE, `{ reference: SHE, offset }` with `offset` the proton's
+  (RT/F) ln a (−0.414 V at pH 7): without it `SHE` in a bath off 1 M H⁺ is an RHE, and the result
+  warns, `definition.she`, giving the number. With kit aqueous data `'phi'` is the SHE scale too.
 - **Every species that moves in the end region is in `c` or in `sealed`.** A bath is a reservoir,
   so a species it holds none of is given as a trace (1e-6 of the rest or so, with its
   counter-ions' share), which holds it near zero there. `sealed: ['K+']` says instead that the bath
@@ -163,7 +165,7 @@ coefficient and a uniform generation rate needs the absorbed fraction and layer 
 `siliconSunlight({ material = 'Si', suns = 1 } = {})` returns five named beams for a definition's
 [`light`](device.md#light), fitted to cumulative absorption in 300 K crystalline silicon from 10 nm
 to 1 mm. `suns` scales the fluxes at fixed spectral shape. Zero keeps the beam names with zero
-flux so a slider can edit the same paths. `SILICON_SUNLIGHT_POWER` gives the full-spectrum
+flux so a slider can edit the same paths. It is silicon's alone (warning `light.silicon` on another semiconductor). `SILICON_SUNLIGHT_POWER` gives the full-spectrum
 irradiance (`incident`) and irradiance by beam name (`bands`), in W/m² at one sun.
 
 ```js
@@ -211,7 +213,8 @@ const r = compile({
   bulkReactions: t.bulkReactions,
   grid: { hmin: units.nm(1), hmax: units.nm(20) },
 }).solve();
-console.log(r.terminals.right.current.toFixed(3), 'A/m²'); // => 1.045 (the srh law with these lifetimes: 1.047)
+// (the srh law with these lifetimes gives 1.047)
+console.log(r.terminals.right.current.toFixed(3), 'A/m²'); // => 1.045
 ```
 
 ## Reactions and half-reactions
@@ -234,12 +237,14 @@ and a space (`2 e-`); names may start with digits (`3He`).
   [reading level diagrams](visualization.md)). With `{ standard: true }` every species is at its
   reference concentration instead, at its standard level $`\mu^\circ + zF\phi`$ (`r.muStd`; a
   neutral species' $`\mu^\circ`$ alone).
-- **`SHE`** and **`AgAgCl`** are the kit's reference electrodes, each `{ equation, fixed, ion,
+- **`SHE`**, **`RHE`** and **`AgAgCl`** are the kit's reference electrodes, each `{ equation, fixed, ion,
   offset }`: the couple with its solids' and gas's μ, the ion it exchanges, and that ion's level
   above the wire's electrons. `SHE` is
-  2 H⁺ + 2 e⁻ ⇌ H₂ with $`\mu_{\mathrm{H_2}} = 0`$, so its level is the proton's,
-  `r.V['H+']`, and with kit aqueous data its standard level is $`\phi`$ at every T. `AgAgCl` is
-  AgCl + e⁻ ⇌ Ag + Cl⁻. The object's fields give the offset and AgCl's μ° at 25 °C
+  2 H⁺ + 2 e⁻ ⇌ H₂ with $`\mu_{\mathrm{H_2}} = 0`$. What chemists call SHE is its standard level,
+  `level(r, SHE, { standard: true })`, $`\phi`$ at every T with kit aqueous data. Its level in the solution as it is,
+  `level(r, SHE)`, is the proton's, `r.V['H+']`: the reversible hydrogen electrode, 59 mV lower per pH
+  unit. `RHE` is the same electrode under that name. `AgAgCl` is
+  AgCl + e⁻ ⇌ Ag + Cl⁻, a wire in the solution's own chloride (not the saturated-KCl electrode, 0.197 V). The object's fields give the offset and AgCl's μ° at 25 °C
   (1.13788 V and −109.789 kJ/mol). As a reference, it uses the device's T between 0 and 50 °C,
   including in a port's bath, `level(r, AgAgCl)`, `traces()` and
   `zeroCharge: { E, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }`. Outside that range, or in
@@ -255,8 +260,9 @@ import { compile } from 'driftlet';
 import { aqueous, metal, ohmic, half, level, polarization } from 'driftlet/kit';
 
 const silver = half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 });
-// a silver face: a Stern capacitor about an assumed point of zero charge, its diffuse layer analytic
-const face = { capacitance: { C: 0.2, zeroCharge: 0.1 }, diffuse: { epsr: 78.3 }, reactions: [{ ...silver, k0: 1e-3, alpha: 0.5 }] };
+// a silver face at its measured rate: a Stern capacitor assumed uncharged at rest, its diffuse layer analytic
+const zeroCharge = { E: 0, vs: { ...silver, at: { 'Ag+': 10 } } };
+const face = { capacitance: { C: 0.2, zeroCharge }, diffuse: { epsr: 78.3 }, reactions: [{ ...silver, k0: 2.5, alpha: 0.26 }] };
 const r = compile({
   T: 298.15,
   library: [aqueous(['Ag+', 'NO3-'], { epsr: 0 }), metal('Ag')],
@@ -270,11 +276,11 @@ const r = compile({
   grid: { hmin: 0.1e-6, hmax: 0.5e-6 },
 }).solve();
 const redox = level(r, silver); // V_Ag⁺(x) in the solution, NaN in the metals
-console.log(`redox level at mid-cell: ${redox[r.x.length >> 1].toFixed(4)} V`); // => 0.0239 V
+console.log(`redox level at mid-cell: ${redox[r.x.length >> 1].toFixed(4)} V`); // => 0.0306 V
 // The left electrode's polarization curve, 0.2 V either side of its own level (see below).
 const own = r.V['e-'][0];
 const curve = polarization(r, { interface: 'anode|cell' }, Array.from({ length: 81 }, (_, j) => own - 0.2 + j * 0.005));
-console.log(curve.reactions[0].level.toFixed(4), curve.current[40].toFixed(4), r.terminals.left.current.toFixed(4)); // => 0.0238, -0.6330, -0.6330 (the couple's level there; the current at the metal's own level is the solve's)
+console.log(curve.reactions[0].level.toFixed(4), curve.current[40].toFixed(4), r.terminals.left.current.toFixed(4)); // => 0.0011, -277.9887, -277.9887 (the couple's level there; the current at the metal's own level is the solve's)
 ```
 
 ### Polarization curves: an Evans diagram
@@ -293,7 +299,7 @@ A chemical step at a face (`2 H = H2` beside `H+ + e- = H`) comes back too, with
 current, and a level of NaN. The net `current` is their sum. Plotting log|current| against V gives
 the Evans diagram. The net crosses zero at the spot's open-circuit potential, between the couples'
 levels, and the metal's actual level is where the solve put it. Against SHE, subtract
-`level(r, SHE)` at the spot.
+`level(r, SHE, { standard: true })` at the spot; `level(r, RHE)` gives the RHE scale.
 
 The rates are the solver's own compiled laws with the metal's level moved, so at the result's
 level each is the result's to the last bit, a fast couple's near-equilibrium remainder too, and a
@@ -346,16 +352,17 @@ Spread them into the face beside its capacitance, adding the other species' link
 
 ```js
 import { compile, units } from 'driftlet';
-import { bath, hodgkinHuxley, pulse } from 'driftlet/kit';
+import { aqueous, bath, hodgkinHuxley, pulse } from 'driftlet/kit';
 
 // A space-clamped squid axon at their 6.3 °C: sea water on the left, axoplasm on the right.
 const T = 279.45, hh = hodgkinHuxley({ T });
 const outside = { 'Na+': 400, 'K+': 16, 'Cl-': 380, 'A-': 36 }, inside = { 'Na+': 50, 'K+': 400, 'Cl-': 40, 'A-': 410 };
-const D = { 'Na+': 1.334e-9, 'K+': 1.957e-9, 'Cl-': 2.032e-9, 'A-': 0.5e-9 };
+const water = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T }); // D at their temperature
+water.species.push({ name: 'A-', z: -1, cRef: 1000 }); // the anions that don't cross
+water.materials.water.species['A-'] = { D: 0.5e-9, mu0: 0 };
 const dev = compile({
   T,
-  species: Object.keys(D).map((name) => ({ name, z: name.endsWith('+') ? 1 : -1, cRef: 1000 })),
-  materials: { water: { epsr: 0, species: Object.fromEntries(Object.entries(D).map(([name, d]) => [name, { D: d, mu0: 0 }])) } },
+  library: [water],
   regions: [
     { name: 'out', material: 'water', length: 1e-6 },
     { name: 'in', material: 'water', length: 1e-6 },
@@ -363,7 +370,7 @@ const dev = compile({
   interfaces: {
     'out|in': {
       capacitance: { C: units.uFperCm2(1) },
-      diffuse: { epsr: 78.3 },
+      diffuse: { epsr: 85 },
       gates: hh.gates,
       gating: { ...hh.gating, inside: 'in' },
       species: { ...hh.species, 'A-': 'blocked' },
@@ -411,7 +418,7 @@ terminal's `V` or `I`, or a [`light`](device.md#light), in `advance()`'s control
   so a paced loop that hands every frame the whole wave hears it once); `shift` is the spelling for
   "from now". The other way round, a frame that stops inside a wave and a next call that doesn't
   name it hold the wave at its value there (warning `advance.waveform-dropped`): hand every frame
-  the wave. Late on the clock a short
+  the wave, until it has ended. Late on the clock a short
   segment can't be placed: at $`t = 10^9`$ s the clock's resolution is 0.12 µs, so a 10 ns ramp
   would round to a step, and `shift` refuses any segment it would move by more than $`10^{-3}`$ of
   its length (run such a transient on a clock near zero).
@@ -696,7 +703,7 @@ console.log(unitWarnings(def)[0].code); // => units.D
 
 ## Checking a result
 
-`check(r, { refine, tol, order })` checks a result, and says what it compared, so a page can show
+`check(r, { refine, tol, order, stability })` checks a result, and says what it compared, so a page can show
 that its numbers hold up. Each verdict rests on a second route to the same numbers, never on the
 call's own say-so. `r` is the result a `solve`, an `advance`, a `branch` or a `carry` returned (a
 result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev, sol)`).
@@ -723,9 +730,14 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
   at the levels they hold, must equal what the channels dissipate. The species ledgers can't see a
   state that isn't steady inside, because their interior transport telescopes away; this one weighs
   every box's balance by its level, so it can.
+- **stability**, in a steady state (unless `refine: false` or `stability: false`): whether the device would
+  stay in it, by `dev.stability`. A steady state it would leave fails, with how soon ("within about 3.5 ms: … a small
+  disturbance grows 2.7 times in that time, swinging at 87 Hz"): an axon held past the current it fires at has one,
+  and so does every point on the middle leg of a folded curve, where a FAIL is what you'd expect. `?` where it can't
+  be decided; `dev.stability({ from: r, contour: true })` often can, in a few times the time.
 - **grid**, in a steady state (unless `refine: false`): the device regridded twice as fine
   (`dev.regrid`: half of each `hmin` and `hmax`, the square root of each `ratio`), the state
-  carried there and solved. These must agree to `tol`: every terminal's current; every ledger
+  carried there and solved. These must agree to `tol`: every terminal's current and charge; every ledger
   term (each terminal's supply of each species, each reaction's total, light, face links); each
   floating terminal's voltage (against the span of the terminals' voltages or the thermal voltage,
   so it doesn't matter where 0 V is); and each stored charge (a region's, a face's layers and
@@ -740,9 +752,9 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
   this grid's state lies past a limit (a limiting current, say) that the finer grid stops short
   of, which fails. It costs a solve, so run it once, not on every slider move. Beside the change it says
   what this grid's own estimate makes of its worst reading (below), and, where the two part, which to
-  believe: the estimate where it's over twice `tol` and the change missed it, which fails the item (a
+  believe. Over twice `tol` the estimate fails the item, whether the change bears it out or missed it (a
   profile in `c0` with a peak between two nodes, which the finer grid is handed as the coarse one
-  sampled it; a first-order drift); the change where the cells at a wall are long for the layer there.
+  sampled it; a first-order drift). The change is the one to believe where the cells at a wall are long for the layer there.
 - **order**, in a steady state of more than one species (unless `refine: false` or
   `order: false`): the device with its species listed in reverse, solved again. The same physics
   must give the same steady state: each terminal's voltage and current, each species' amount.
@@ -785,7 +797,7 @@ const dev = compile({
 });
 const report = check(dev.solve());
 console.log(report.ok); // => false
-console.log(report.text); // => ok   result, ok   balance, ok   power, FAIL grid, ok   order
+console.log(report.text); // => ok   result, ok   balance, ok   power, ok   stability, FAIL grid, ok   order
 // ok   result: a steady state, the solve's
 // ?    warnings: 1: e- at x = 292.4 nm in region 'emitter' is too dense for Boltzmann statistics, which count
 //      1.1 times too many there: a voltage can be off by 3.2 mV. Give Si statistics: [{ type: 'fermi-dirac',
@@ -794,6 +806,7 @@ console.log(report.text); // => ok   result, ok   balance, ok   power, FAIL grid
 //        e-: light 'sun': +2.99e-3 (289 A/m²); left contact: -1.94e-3 (-188 A/m²); right contact: -6.18e-4 (-59.7 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²)
 //        h+: light 'sun': +2.99e-3 (289 A/m²); right contact: -2.48e-3 (-239 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²); left contact: -8.23e-5 (-7.94 A/m²)
 // ok   power: what comes in (light 'sun' 146, the right terminal -89.8) is what is dissipated, 56.1 W/m², to 9e-16
+// ok   stability: the device stays in this state: a small disturbance dies out, the slowest over about 840 ns
 // FAIL grid: on a grid twice as fine (172 → 339 nodes), the largest change is region 'base' charge,
 //      -1.8674e-3 → -1.8273e-3 C/m² (0.021, over 0.01: refine the grid (dev.regrid: hmin, hmax), most
 //      likely where profiles are steepest)
@@ -843,7 +856,8 @@ const lit = bar((1e-3 * N) / tau), dark = bar(0), photons = FARADAY * lit.light.
 const current = (r) => r.terminals.right.current, off = (r) => check(r, { refine: false }).gridErrors.terminals.right.current;
 
 const gain = (current(lit) - current(dark)) / photons, error = (off(lit) - off(dark)) / photons;
-console.log(gain.toFixed(3), error.toFixed(3), (gain - error).toFixed(3)); // => 2.104, 0.085, 2.019 (on a grid 480 times finer, 2.018)
+// (on a grid 480 times finer, 2.018)
+console.log(gain.toFixed(3), error.toFixed(3), (gain - error).toFixed(3)); // => 2.104, 0.085, 2.019
 console.log(lit.warnings.map((w) => w.code).join()); // => grid.drift
 ```
 
@@ -976,7 +990,8 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
 ```
 
 - **`set(controls)`** is a drive, `{ V, I, R }` by terminal and `light`, as a verb's controls, merged into the
-  drive the device holds. It's a warm solve from the last good state, with no recompile; if that
+  drive the device holds: what the last `set()`s named, or the last `advance()` since (a waveform at its value where the frame
+  stopped). It's a warm solve from the last good state, with no recompile; if that
   fails, a cold solve at the whole drive. Naming `I` at a terminal held at `V` switches it, and
   naming `V` switches it back: `set({ I: { right: 0 } })` disconnects the right one, a gate or a
   charged plate then keeping its charge through every `edit()` while its voltage moves, and
@@ -1084,17 +1099,18 @@ keeps a page working, the same code running on either.
 mol/m²), hopping between the cells of a display lattice. The hops' one-way rates come from the
 result, so on average the dots fill each cell as its concentration does and cross each boundary,
 net, at its flux: they're a sample of the solution, not a separate model. Dots are made and unmade
-by each reaction's one-way rates, bulk, at a face or at a port (so in equilibrium generation and
-recombination both go on, in balance), and wherever else the flux diverges (light, a port's
-links), and enter and leave through the contacts and the faces their species cross. It takes a
+by each reaction's one-way rates, bulk, at a face or at a port, and by a port's links (so in
+equilibrium generation and recombination both go on, in balance), and wherever else the flux
+diverges (light, a level a port holds), and enter and leave through the contacts and the faces their species cross. It takes a
 planar device's result, the one the call returned (a copy is refused), and its species outside
 Maxwell–Stefan mixtures, which have no one D.
 
 - Across a boundary the one-way fluxes have the result's flux as their difference and
   Scharfetter–Gummel's exchange as their product, which gives a dot in a flat potential the
-  diffusivity D. A face crossed by permeability uses its own one-way fluxes (the result's
-  `oneWay`), so the dots crossing each way are Ussing's unidirectional fluxes, as a tracer
-  experiment counts them.
+  diffusivity D. Where a link passes the species at a rate (a membrane's permeability or
+  conductance; a contact's conductance, exchange or velocity), the dots cross at the link's own
+  one-way fluxes, Ussing's unidirectional fluxes, as a tracer experiment counts them
+  ([what that assumes](visualization.md#dots-and-what-their-traffic-assumes)).
 - Concentrations span decades, so one weight can't draw them all. A cell that would hold more
   than `cap` dots is a **sea** instead: drawn as shading, holding no dots, exchanging them with
   its neighbours as a contact's reservoir does. A junction then shows its majority carriers as
@@ -1122,7 +1138,7 @@ Maxwell–Stefan mixtures, which have no one D.
   (`{ species, kind, x, dir }`: `'in'`, `'out'`, `'made'`, `'unmade'`, `'cross'`) and
   `crossed[name]` (`{ up, down }`: dots across boundary k, at `cells[k].x0`, toward +x and −x,
   k = 0 … cells.length, counted until you zero them). A sea is a reservoir, not a sample: nothing
-  is counted between two seas (except through a permeable face) and nothing made or unmade in one
+  is counted between two seas (except through a membrane) and nothing made or unmade in one
   is an event.
 - It's a sample, so its averages are noisy in the usual ways. Successive steps are correlated
   over a hop time, h²/D for a cell h wide, so a cell's count averages to its expectation only

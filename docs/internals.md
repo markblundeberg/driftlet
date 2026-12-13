@@ -56,7 +56,7 @@ reference.
 | the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `slow-cut.js` (a part only slow flows reach), `terminal-cuts.js`, `clusters.js` |
 | steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`), `refusals.js` (a refusal's plain reason and its code, from the facts the solver hands up), `plain-words.js` (a warning's numbers and places as a reader takes them) |
 | time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js`, `until.js` (where a step met a condition) |
-| small signal and stability | `impedance.js`, `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
+| small signal and stability | `impedance.js`, `signal-layer.js` (the layers a response charges, and the grid's error in them), `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
 | reading a state | `readout.js` (`solution()`), `probes.js` (`record.probes`), `unscale.js` |
 | across devices | `carry.js` (drive variants, `regrid`, `edit`, `carry`) |
@@ -579,9 +579,11 @@ Both are under ideal statistics. Tests: flow.test.js.
 
 `light: [{ name, material, makes, from, to, toward, flux, alpha | rate }]` is a declared source:
 Beer–Lambert, or a uniform rate. Each node's channel is `driven`, at a constant rate, and takes what
-is deposited in its box, so the light makes A_entry·Φ·(1 − e^(−αd)) on any grid and through any
-cross-section, d its own material's length in [from, to] (other materials are transparent to it; a
-beam absorbed by two is one source per material).
+is deposited in its box, so the light makes A_entry·Φ·(1 − e^(−τ)) on any grid and through any
+cross-section, τ the sum of α × length over the materials that take it in [from, to]: `absorbs`, one entry for
+a number `alpha`, one for each of `alpha: { Si: … }` (any other material is transparent to it). Two sources of
+one material each don't know of each other, hence `definition.beam-twice`; the map is also how an author says
+that two colours of one flux are meant.
 
 - **The call's multiple is a drive** (`light: 0.5`). The drive sample holds one for each source after
   the terminals' entries (`layout.drives` in all), and assemble.js multiplies the rates of the channels
@@ -597,6 +599,8 @@ beam absorbed by two is one source per material).
 - **A light that jumps is a corner, no jump** (advance.js `relight`): nothing is stored in it and it
   makes no net charge, so no algebraic row reads it. The state stands, with no projection and no
   impulse, and the steps restart.
+- **A statistics model changes nothing in it**: the channel's rate is constant, and what is stored or
+  recombines reads the model.
 - **There is no stimulated emission or band filling in it.** Detailed balance with the light
   (Shockley and Queisser's) appears only with a radiative recombination you add.
 - **The ledger** (probe.js `ledger`): at a steady state, what the light brings in at the levels of
@@ -869,12 +873,20 @@ most steps.
   `stopped.timeError` is the δt. **Rejected: judging it at the time alone:** a lattice's cutoff 1 ms before
   it filled was 59× over for 0.07 ms, and the reruns that tried to mend that stalled. Not under a
   drive in time, whose clock the shift would be against.
-- **A current's side is read at the end of the step after a jump.** At the jump itself it can read 0 or
-  anything, a metal charging in 1e-19 s.
+- **The side a condition is watched from is the run's, not the call's.** It travels on the state (`state.watched`) with
+  the last readings, so a frame that ends within rtol of a level is still on its way there, and only a stop stands at its
+  level and has to leave it. **Rejected: telling a stop by its distance:** within a scale of the level, as a stop is, a
+  frame loop's cutoff was disarmed whenever a frame happened to end there, and so was one call's by a lamp switched on.
+  A start no call watched stands at a level within a hundredth of its scale.
+- **A current's side is read at the end of the step after a jump,** where its terminal is held at a voltage: at the jump itself it
+  can read 0 or anything, a metal charging in 1e-19 s. Behind a resistance it is (source − V)/R there, and Kirchhoff gives
+  one terminal more. A light's jump moves none.
+- **Several conditions in one step:** the first met at its end may hide another that was met before and left again, so each
+  other's polynomial is looked into once, up to the crossing found.
 - What isn't caught: a peak past the level by under a scale, inside one step. A fixed step that can't be taken
   refuses, as without `until`.
 
-Tests: until.test.js.
+Tests: until.test.js, cuts.test.js, and `npm run cuts` (bench/cuts.js): one random experiment, cut many ways.
 
 #### The clock
 
@@ -1034,6 +1046,23 @@ the drive and a layer's relative error doesn't. A depletion region's `bow.inside
 reading that is the small difference of two parts' errors can have the wrong sign before any of
 these.
 
+<a id="a-neutral-salt-running-out"></a>**A neutral salt running out** (`grid.depleted`, conditions.js `thinned`). The estimate is linear, and
+where a current empties a wall node its level is many RT off: no number, and a solve from a state or a step isn't
+judged by it at all. There the field goes as 1/c, and Scharfetter–Gummel's constant one passes too much: for a
+binary salt's blocked co-ion, $`N h/D = (c_0 + c_1)\ln(c_1/c_0)`$ where the solution has
+$`2(c_1 - c_0)`$, unbounded as $`c_0 \to 0`$ (first order in h at a limiting current). How much is exact
+without the field: Nernst–Planck summed over the ions is
+$`\sum c_i' = -\sum N_i/D_i + \rho\,\hat\varphi'`$, $`\rho = -\sum z_i c_i`$ the charge that can't move, so what a cell's $`\sum c_i`$
+moves by beyond that is the salt it has misplaced, and its share of $`\sum |N_i| h/D_i`$ over the region, E, is
+$`1 - I/I_{grid}`$ where the region limits the current. That's to three digits over 360 states of
+random binary salts against the closed form, and to 6e-4 (the fine grid's own) on mixtures and a cation-exchange membrane.
+Salt sealed in has its mean held where a bath
+holds an end: what is lost at one end moves the whole profile, and the current is off by a further
+$`1 + d/2\bar c`$ (d the lost concentration, $`\bar c`$ the mean), up to twice the error: to a tenth of itself on a
+battery's electrolyte. A refusal's limiting current is the grid's less that share (`gridPasses`). A terminal limited by something
+else is off by less. Not judged: a Maxwell–Stefan region ([roadmap](../ROADMAP.md)). Said only where the salt halves or more within a cell: where it thins more gently the same sum
+is no size for a reading, and a current can be off the other way.
+
 A device with a term this has no defect for declines whole and names it: a varying cross-section, a
 statistics model, Maxwell–Stefan, a flow, eddy mixing, a host, a port, a curved μ° grade, or a
 graded D, ε or c_ref.
@@ -1091,6 +1120,30 @@ proved it for the linear layer; taking the cell's nonlinear solution at its own 
 scoring it on devices it hadn't seen, is Neon's (Google Gemini).
 
 Tests: wall-cell.test.js, stress-electrode-grid.test.js.
+
+#### A layer only the signal charges
+
+A plate at its zero of charge holds no layer, so nothing above or below sees one, and its capacitance is
+all in the response. signal-layer.js reads the response instead. At each end of a region that screens on
+the grid it finds the layer's elastance $`S`$ (V/C) twice, from the middle of the region to the wall: the box
+scheme's, each half-box's $`dq/d\varphi`$ at its node and the field even between them, and the continuum's,
+$`\varphi'' = \kappa^2\varphi`$ slab by slab, $`\kappa^2`$ an exponential across each cell. On even cells the first is the
+second over $`\sqrt{1 + (h/2\lambda_D)^2}`$. With $`q`$ the charge the response puts in the layer, Cohn's theorem gives what
+moving each elastance does to the whole,
+
+```math
+\frac{\delta Z}{Z} = \sum_{\text{layers}} \frac{i\omega\, q^2\,(S_\text{exact} - S_\text{grid})}{Y} , \qquad
+\frac{\delta\lambda}{\lambda} = \sum_{\text{layers}} \frac{q^2\,(S_\text{exact} - S_\text{grid})}{\sum \delta\bar\mu\,\delta n}
+```
+
+($`q`$ per volt; the mode's denominator is twice the free energy it stores). It is exact however large where
+all the current goes through the layer in series, and to first order where some goes around it (a reaction
+beside the layer). Past 2% the result warns `grid.debye` with `signal: true`, sized, at the frequency it is
+worst, and no layer is named twice: one the state's own caution speaks of is left to it. It takes the levels flat across the layer, so it is right where the
+layer at the state is weak. **Rejected: judging the end cell's length alone,** as `describe()` does: it would speak at every
+frequency, of a layer behind a small capacitance or a reaction that shorts it, and say no size.
+
+Tests: signal-layer.test.js.
 
 #### Screening charge in a wall box
 
@@ -1217,7 +1270,10 @@ drive's regeneration makes H indefinite, long before a mode grows.
 determinant's argument: each pivot's phase is enclosed on disks along the imaginary axis and at
 infinity by the reversed pencil, so multiplicity and roots past the scan count. It is of the
 discrete linearisation at the supplied state. A refused count leaves other decisions standing; a
-contradiction refuses the result. It refuses every ε = 0 device ([ROADMAP](../ROADMAP.md)).
+contradiction refuses the result. Where ε = 0 the leading matrix is singular as the rows stand, φ̂ holding the charge the
+balances store, so one balance a node is first written as the charge's, its storage cancelled against the node's charge row, and
+across a gap the two sides' charges as one (`chargeRows`). A neutral region whose amounts are closed, or an
+electrode's face, still isn't covered ([ROADMAP](../ROADMAP.md)).
 
 #### Shapes
 
@@ -1264,7 +1320,7 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 
 | Code | Said where |
 | --- | --- |
-| `limit.depleted` | a held current past what a species can carry. `solve`: the ramp up to it closed to within 1% on a stall whose last state had an electrode's reactant under 1% of its most, or had lost (1000-fold) ions that carry at least half the current there. `advance`: the state it stopped at has run out, and that ramp from it runs out of the same thing in the same place, or the contact's only carrier is gone. What was as scarce at the start doesn't count, nor a semiconductor's carriers |
+| `limit.depleted` | a held current past what a species can carry. `solve`: the ramp up to it closed to within 1% on a stall whose last state had an electrode's reactant under 1% of its most, or had lost (1000-fold) ions that carry at least half the current there. `advance`: the state it stopped at has run out, and that ramp from it runs out of the same thing in the same place, or the contact's only carrier is gone. What was as scarce at the start doesn't count, nor a semiconductor's carriers. Either's current is the grid's less what its cells passed over the solution's (`gridPasses`). Held at either: an analytic layer past its form where all its ions are under 1% of their most in the region (`drained`), the current the one at the face |
 | `limit.full` | a host's surface within 1e-4 of full or empty, where this call drove it |
 | `steady.charging` | a held current with no way out of the device: no steady state |
 | `solve.not-found`, `solve.unverified`, `solve.slow`, `solve.start`, `solve.budget` | no answer found (how far the ramp got, where it moved); an answer whose flows don't balance; a part of the device that only very slow flows set, and Newton on its balance didn't find where it ends; no first guess; `budgetMs` spent (`done: false`) |
@@ -1312,13 +1368,14 @@ code there, and below. A warning is never a refusal.
 
 | Code | Said where | note |
 | --- | --- | --- |
-| `grid.error` | a cold `solve()`: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); silent beside `grid.drift`, and beside `grid.debye` where it has no number | crowded |
-| `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box) | where `grid.error` sizes it; crowded |
+| `grid.error` | a cold `solve()`: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); silent beside `grid.drift`, and beside `grid.debye` or `grid.depleted` where it has no number | crowded |
+| `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box); from `impedance()` and `stability()`, one [only the signal charges](#a-layer-only-the-signal-charges) | where `grid.error` sizes it; crowded |
 | `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | |
+| `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the concentration its fluxes should use up, Σ\|N\|h/D, and the cells don't, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
 | `grid.front` | a transient: a surface's first cell keeps over half the flux that crosses it | |
 | `statistics.debye-huckel` | \|ln γ\| or κa past 1 | |
 | `statistics.degenerate` | an ideal band carrier past a quarter of its c_ref | |
-| `statistics.concentrated` | an ideal solution's solutes past 10 mol/L at a node | |
+| `statistics.concentrated` | an ideal solution's solutes past 10 mol/L at a node, or past 20 at an analytic layer's plane | |
 | `mixture.compression` | a Maxwell–Stefan region's ε past 1e-6 (a liquid), 1e-2 (a gas) | |
 | `cold.sealed` | a cold start set a charge that a held current conserves to 0 | |
 | `solve.unbounded` | a converged state with no error bound | where what's left is small |
@@ -1334,7 +1391,7 @@ code there, and below. A warning is never a refusal.
 | `advance.gauss-fallback` | steps back on Gauss's ordinary rows, whose rounding the promise can't see | always |
 | `advance.change-floor` | steps on `errorScale: 'change'`'s floor | always |
 | `advance.past-waveform` | a waveform that ends no later than its call's start | |
-| `advance.waveform-dropped` | a state left inside a waveform, continued without naming its terminal (kept per returned state in api.js, so a Worker's copies don't carry it) | |
+| `advance.waveform-dropped` | a state left inside a waveform, continued without naming its terminal (`state.waves.on`) | |
 | `branch.budget` | `budgetMs` stopped it: the V reached, how to continue | always |
 | `branch.unlocated`, `branch.mismatch` | an event found and not located; growing modes its events don't explain | |
 | `impedance.neutral-bulk` | a frequency past a tenth of an ε = 0 bulk's onset, κ/ε | |
@@ -1345,8 +1402,13 @@ code there, and below. A warning is never a refusal.
 | `carry.current` | the carried state's current couldn't be read | |
 | `definition.profile` | a table covering under half its region | |
 | `definition.mu0T` | μ° for another temperature, where something reads them | |
+| `definition.adsorbate-mu0` | an inner plane's adsorbate 20 RT or more above its dissolved ion's μ°: an adsorption energy written alone | |
+| `definition.she` | the kit's `SHE` as the reference of a bath whose H⁺ is over 5 mV off unit activity, beside a terminal that isn't a hydrogen electrode | |
 | `definition.host-mu0` | an OCV table whose μ at half full is 20 RT or more below the species' `mu0`, so the rate read against it is tiny | |
+| `definition.barrier` | a pinned contact whose law puts more than 10⁶ mol/m³ of e⁻, h⁺ or a band carrier at its plate, a solid's atoms several times over (0.26 eV inside silicon's band), or a Fermi–Dirac one 0.5 eV inside its band (its `statistics.degenerate` and `grid.debye` at the plate are then notes) | |
+| `definition.beam-twice` | beams of one flux going one way, each with a number for `alpha`, whose materials take 1% or more of the photons twice | |
 | `units.D` | a diffusivity over 1 m²/s | |
+| `light.silicon` | `siliconSunlight()`'s beams on a material carrying another semiconductor's data | |
 | `units.gates` | Hodgkin and Huxley's gates at rates for another temperature | |
 | `transport.doping-mobility` | silicon's lightly doped mobility at 10¹⁷ cm⁻³ of dopants or more | |
 
@@ -1373,6 +1435,7 @@ field decides its line here, in carry.js and in `retime`.
 | `gaussAllowance` | advance; a carry's projection | mapped, or its projection's own |
 | `carried` (the linearized error, its e-folds and excursions; or `lost`, `unpromised`) | advance | mapped; dropped across T |
 | `history`: the BDF2 samples and Milne's; `wobble` and `passage` (step control); `next` and `cap` (a frame's); `gaussFirst` | advance | `gaussFirst` alone |
+| `watched` (`until`'s conditions, each with its side, and the last readings; until.js), `waves` (the waveforms that go on, those that ended in a jump here, the past ones said; api.js) | advance | kept |
 | `stepRetry` (a budget spent mid-retry), `atBreakpoint`, `lastStep`, `ties`, `impulses` | advance, for its next call or the reader | dropped |
 
 A solve hands on `time` and `recipe` alone. `retime` shifts every time a state carries, its

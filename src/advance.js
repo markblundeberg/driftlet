@@ -432,7 +432,8 @@
 // options.until, [{ of: 'V' | 'current', terminal, level, when }] (until.js), ends the call at the first moment a
 // condition is met, t1 otherwise: the result's stopped is { V | current: the terminal, at: the level, time,
 // timeError? }, or null. The step that meets one is taken over to end there, so the state is a step's, its history and
-// its carried error as at any end.
+// its carried error as at any end. What the watching knew goes on with the state (watched, until.js's memory()), so that
+// a chain of calls, of frames or to times of its own, stops where one call does.
 // Each interval owns its work arrays.
 import { excursions } from './excursion.js';
 import { told, namedError, named, nodeWords } from './names.js';
@@ -620,7 +621,7 @@ function bdf2Ratio(h, last, end, time) {
 }
 
 // The distance to the next binary64 timestamp on the clock, used in refusals.
-function clockResolution(time) {
+export function clockResolution(time) {
   if (time === 0) return Number.MIN_VALUE;
   const bits = new DataView(new ArrayBuffer(8));
   bits.setFloat64(0, time);
@@ -644,7 +645,7 @@ export function clockSpanProblem(t0, t1, by) {
 // is to: refused, it would fail the frame, and skipped, it would come back in the next frame as a landing
 // ulps after its start; one a rounding before to, a row of its own, is a dt of ulps in a differenced trace.
 // → null (no trace), the times, or a reason. (A cap of 1e7 times: each holds a sample per terminal.)
-function recordTimes(record, t0, t1, edges) {
+function recordTimes(record, t0, t1, after) {
   if (record === undefined) return null;
   if (record === null || typeof record !== 'object' || Array.isArray(record)) return 'record must be { every: Δt } or { at: [t, …] } (times on the state\'s clock, s)';
   // (and probe, a function of a landing's state returning a list of numbers: the facade's record.probes)
@@ -691,8 +692,8 @@ function recordTimes(record, t0, t1, edges) {
     const t = times[k];
     if (t === t1) continue;
     let nearest = t, distance = Infinity;
-    for (const e of edges) {
-      if (e === t0) continue;
+    const round = 128 * Number.EPSILON * Math.abs(t);
+    for (let e = after(Math.max(t0, t - round)); e <= t + round; e = after(e)) {
       const d = Math.abs(t - e);
       if (d < distance && d <= 64 * Number.EPSILON * Math.abs(e)) { nearest = e; distance = d; }
     }
@@ -756,7 +757,9 @@ export function advance(model, state, drive, options) {
     const d = typeof drive === 'function' ? (t, side) => fillControls(at.model, drive(t, side), own) : at.controls;
     // (a switch named at the call says what its carry said, but carry.restart: the call's own restart)
     // (a drive in time can light a source it starts dark: the model as lit, whose laws hold either way)
-    const r = advanceRun(typeof drive === 'function' ? at.model.whole ?? at.model : at.model, at.state, d, options);
+    // (what the call before watched goes with a drive's switch too)
+    const from = state?.watched && at.state !== state ? { ...at.state, watched: state.watched } : at.state;
+    const r = advanceRun(typeof drive === 'function' ? at.model.whole ?? at.model : at.model, from, d, options);
     if (at.warnings?.length && r.ok) r.warnings = [...at.warnings, ...(r.warnings ?? [])];
     return told(at.model?.spec, r);
   } catch (error) {
@@ -827,12 +830,17 @@ function attemptRun(model, state, drive, options, control, leases) {
   const L = model.layout;
   if (state && (state.modelKey !== model.key || !validPair(state, L.n))) return fail('the starting state does not match this model');
   if (state?.time !== undefined && state.time !== t0) return fail('t0 does not match the starting state’s time');
-  if (opts.breakpoints !== undefined && (!Array.isArray(opts.breakpoints) || !opts.breakpoints.every(Number.isFinite))) {
+  const asked = opts.breakpoints, listed = typeof asked?.after !== 'function';
+  if (asked !== undefined && listed && (!Array.isArray(asked) || !asked.every(Number.isFinite))) {
     return fail('breakpoints must be an array of finite times');
   }
-  const edges = [...new Set(opts.breakpoints ?? [])].filter((t) => t >= t0 && t <= t1).sort((a, b) => a - b);
+  // (the breakpoints: whether t0 is one, and the first after a time, Infinity past the last. A list, or { start, after }, from
+  // which each is asked as the steps come to it: a fast wave has millions before a far to)
+  const edges = listed ? [...new Set(asked ?? [])].filter((t) => t >= t0 && t <= t1).sort((a, b) => a - b) : [];
+  const onStart = listed ? edges[0] === t0 : asked.start === true;
+  const after = listed ? (t) => edges.find((e) => e > t) ?? Infinity : (t) => { const e = asked.after(t); return e < t1 ? e : Infinity; };
   // the times a trace lands on (recordTimes): each step ending past the next is cut to end on it
-  const recorded = recordTimes(opts.record, t0, t1, edges);
+  const recorded = recordTimes(opts.record, t0, t1, after);
   if (typeof recorded === 'string') return fail(recorded);
   // a null start where a terminal holds a current or drives through a resistance: the device at rest, those
   // terminals open (I = 0; a source's behind R solved on the variant that holds its terminal at a current,
@@ -925,7 +933,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   }
   const jumpHint = (t) => {
     try {
-      return typeof drive === 'function' && !edges.some((e) => Math.abs(e - t) <= 1e-6 * (t1 - t0)) && (jumpsAt(t, 1, 'right') || jumpsAt(t, -1, 'left'))
+      return typeof drive === 'function' && !(onStart && t - t0 <= 1e-6 * (t1 - t0)) && !(after(t - 1e-6 * (t1 - t0)) <= t + 1e-6 * (t1 - t0)) && (jumpsAt(t, 1, 'right') || jumpsAt(t, -1, 'left'))
         ? ` (the drive jumps at t=${t}: a jump is declared in breakpoints, and the drive gives its two sides there by side)` : '';
     } catch { return ''; }
   };
@@ -1037,7 +1045,7 @@ function attemptRun(model, state, drive, options, control, leases) {
           Math.abs(t0 - previous.time - step) > 4 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(previous.time)))) {
           return fail('the previous sample time does not match the transient history');
         }
-        if (!switched && t0 !== edges[0] && !state.atBreakpoint) {
+        if (!switched && !onStart && !state.atBreakpoint) {
           dtLast = step;
           older.u.set(previous.u); older.uLo.set(previous.uLo); older.V.set(previous.V);
           older.time = previous.time ?? t0 - step;
@@ -2058,8 +2066,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   // state holds, the last row of the call that returned it, so joined traces agree and a frame pays no
   // factorization for its row 0; null where the state is no stepped state of this device (a solve's, a
   // carry's: no reading of its own), the call jumped at t0, or a current isn't a number)
-  function storedReading() {
-    if (state?.status !== 'stepped' || switched || relit || impulses.length || !state.terminals) return null;
+  const storedReading = () => (switched || relit || impulses.length ? null : lastReading());
+  function lastReading() {
+    if (state?.status !== 'stepped' || !state.terminals) return null;
     const v = Float64Array.from(model.terminals, (t) => state.terminals[t.name]?.current);
     return v.every(Number.isFinite) ? v : null;
   }
@@ -2150,7 +2159,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
   }
 
-  let edge = edges[0] === t0 ? 1 : 0, atBreakpoint = edges[0] === t0 || !!state?.atBreakpoint;
+  let nextEdge = after(t0), atBreakpoint = onStart || !!state?.atBreakpoint;
   // The step arithmetic runs on the offset tau from the segment's origin (t0, then each edge, exactly), so
   // the clock resolves steps relative to tau, not to t: a jump's femtosecond transient at t = 600 s is below
   // t's own resolution. Absolute times are formed only to sample the drive and to report, and an edge or t1
@@ -2166,7 +2175,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const retrySettings = () => [...RETRY_OPTIONS.map((key) => opts[key]), opts.initialStep];
   const savedRetry = state?.stepRetry;
   const settings = savedRetry && retrySettings();
-  const retry = !fixed && !switched && (edges[0] !== t0 || state?.atBreakpoint) &&
+  const retry = !fixed && !switched && (!onStart || state?.atBreakpoint) &&
     savedRetry?.next > 0 && Number.isFinite(savedRetry.next) &&
     Array.isArray(savedRetry.settings) && savedRetry.settings.length === settings.length &&
     savedRetry.settings.every((value, index) => value === settings[index]) ? savedRetry : null;
@@ -2178,7 +2187,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // already processed edge keeps the straight run's proposal. At a jump the projection below limits the
   // proposal by a starting step on the new drive.)
   const next = state?.history?.next;
-  const nextIn = (edges[0] !== t0 || state?.atBreakpoint) && next > 0 && Number.isFinite(next) ? next : null;
+  const nextIn = (!onStart || state?.atBreakpoint) && next > 0 && Number.isFinite(next) ? next : null;
   let step = Math.min(opts.step ?? retry?.next ?? opts.initialStep ?? nextIn ?? (dtLast && !switched ? dtLast : startingStep(L, old, span, noScale)), maxStep);
   if (!fixed) step = Math.max(opts.minStep, step);
   const lastRejection = () => diagnostics.lastRejection ? `: ${diagnostics.lastRejection}` : '';
@@ -2340,7 +2349,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const low = () => { const d = site ? null : ranDown(carrierStart, now), s = d && alike(model, carrierStart, now, d); return site ? { species: site.all, where: site.where, ratio: site.ratio } : s && !s.band ? { species: s.species, node: s.box, ratio: s.to } : null; };
     const seen = () => { const l = low(); return l && { kind: 'lost', ...about, ...l }; };
     if (steady.ok) return seen();
-    const ramp = steady.fault?.kind === 'ramp' && steady.fault.limited ? steady.fault : null, limit = ramp && ramp.at.I?.[about.terminal];
+    const ramp = steady.fault?.kind === 'ramp' && steady.fault.limited ? steady.fault : null, limit = ramp && ramp.at.I?.[about.terminal] * (1 - ramp.over);
     const from = ramp && Number.isFinite(limit) && limit !== 0 && { limit, slow: ramp.slow };
     const both = site && ramp?.electrode?.where === site.where ? site.all.filter((i) => ramp.electrode.all.includes(i)) : [];
     if (both.length) return { kind: 'depleted', ...about, species: both, where: site.where, ratio: site.ratio, ...from };
@@ -2455,7 +2464,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (budgetLeft() > 0) {
         try {
           const steady = solve(model, { modelKey: model.key, ...here, time, controls: model.controlsOf(old.V) }, model.controlsOf(old.V), budgeted());
-          if (!steady.ok && steady.diagnostics?.rampStalled > 0) limit = steady.diagnostics.rampStalled * I;
+          if (!steady.ok && steady.diagnostics?.rampStalled > 0) limit = steady.diagnostics.rampStalled * I * (1 - (steady.fault?.over ?? 0));
           cut = !!steady.diagnostics?.budget?.spent;
         } catch { /* (no limit said) */ }
       } else cut = true;
@@ -2509,11 +2518,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     const d1 = (I - Ip) / h, d0 = (Ip - readOlder[t]) / hOlder, curv = (I * 2 * (d1 - d0)) / ((h + hOlder) * d1 * d1);
     passL[t] = I * d1 < 0 && curv < 0.5 ? Math.max(passL[t], Math.abs(Ip), Math.abs(I)) : 0;
   }
-  // (the drive's rate just after a time, by a forward difference over 1e-6 of the span, for the reading the
-  // first step's e-folds are counted from, as at a landing)
+  // (the drive's rate just after a time, by a forward difference over 1e-6 of the span, short of the next breakpoint,
+  // for the reading the first step's e-folds are counted from, as at a landing)
   const rateAfter = (t) => {
     if (typeof drive !== 'function') return null;
-    const a = new Float64Array(L.drives), b = new Float64Array(L.drives), d = Math.max(1e-6 * (t1 - t0), 64 * Number.EPSILON * Math.abs(t));
+    const a = new Float64Array(L.drives), b = new Float64Array(L.drives), d = Math.min(Math.max(1e-6 * (t1 - t0), 64 * Number.EPSILON * Math.abs(t)), (after(t) - t) / 2);
+    if (!(t + d > t)) return null;
     sampleDrive(a, t, 'right'); sampleDrive(b, t + d, 'right');
     return driveRate(a, b, (t + d) - t);
   };
@@ -2595,8 +2605,10 @@ function attemptRun(model, state, drive, options, control, leases) {
     switched = false; relit = true;
     return null;
   }
+  let jumpStill = false; // (the last jump was a light's alone)
   function jumpHere(ahead) {
     const driveOf = (t, v) => v * (kinds[t] === 'I' ? FARADAY : model.VT), still = model.terminals.every((_, t) => old.V[t] === nextV[t]);
+    jumpStill = still;
     try {
       const reason = still ? relight() : projectJump();
       // ('the jump …' refusals are the jump's own, its balances; any other is its Newton's)
@@ -2643,7 +2655,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     const prev = o.tried.at(-2);
     if (!prev || !(h < prev.h) || r < 0.75 * prev.r) return 0;
-    o.cap = Math.min(maxStep, ((edges[edge] ?? t1) - time) / 128);
+    o.cap = Math.min(maxStep, (Math.min(nextEdge, t1) - time) / 128);
     o.trigger = [prev, o.tried.at(-1)];
     if (!(4 * o.top <= o.cap)) { o.spent = true; return 0; }
     o.growing = true;
@@ -2693,7 +2705,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (a V: its unknown, or the drive's where held. A current: the drive's where held; under the promise the state's
   // reading, as the result's; else the step's ledger's)
   let met = null, sought = 0;
-  const watch = opts.until ? watcher(opts.until, opts.until.map((c) => (c.of === 'V' ? (opts.rtol + opts.atol) * model.VT : opts.rtol * Math.abs(c.level) + currentAtol[c.terminal]))) : null;
+  const watch = opts.until ? watcher(opts.until.map((c) => ({ ...c, terminal: model.terminals[c.terminal].name, anew: c.of === 'current' && kinds[c.terminal] !== 'I' })), opts.until.map((c) => (c.of === 'V' ? (opts.rtol + opts.atol) * model.VT : opts.rtol * Math.abs(c.level) + currentAtol[c.terminal]))) : null;
   const watched = new Float64Array(opts.until?.length ?? 0), untilI = new Float64Array(nT);
   const currents = watch && opts.until.some((c) => c.of === 'current' && kinds[c.terminal] !== 'I');
   function watching(point, current) {
@@ -2703,26 +2715,43 @@ function attemptRun(model, state, drive, options, control, leases) {
     });
     return watched;
   }
-  // (the readings where steps begin; before: those just before a jump, whose voltages alone it can take across a level.
-  // A current passes an impulse there, its reading at that instant may be a metal's own femtoseconds, and it is watched
-  // from the end of the step after)
-  function watchFrom(before = null) {
-    if (currents && before) untilI.fill(NaN);
-    else if (currents) {
-      const stored = promised ? null : storedReading();
-      if (promised && readable) untilI.set(readLast);
-      else if (stored) untilI.set(stored);
-      else if (promised || !(refreshReading(old, apart()) && (apart().read(old, untilI, rateAfter(time)), true))) untilI.fill(NaN);
+  // (the call's start, before a jump there: the currents as the call before ended on them, else read, though not only to
+  // be left behind by a jump)
+  function readHere() {
+    if (promised && readable) untilI.set(readLast);
+    else if (promised || !(refreshReading(old, apart()) && (apart().read(old, untilI, rateAfter(time)), true))) untilI.fill(NaN);
+  }
+  function watchFrom() {
+    if (currents) {
+      const stored = promised ? null : lastReading();
+      if (stored) untilI.set(stored); else if (switched && !promised) untilI.fill(NaN); else readHere();
     }
-    const k = watch.begin(watching(old, untilI), before);
+    const k = watch.begin(watching(old, untilI), state?.watched);
+    if (!(dtLast > 0) || atBreakpoint) watch.corner();
+    if (k >= 0 && !switched) met = { k };
+  }
+  // (just after a jump. A light's alone moves no current in that instant. Else a current behind a resistance is (its
+  // source − its V)/R, and Kirchhoff gives one more; one behind none passes an impulse there, and its reading at that
+  // instant may be a metal's own femtoseconds: it is watched from the end of the step after)
+  function watchJump() {
+    if (currents && !jumpStill) {
+      let sum = 0, rest = -1, open = 0;
+      model.terminals.forEach((term, t) => {
+        const ts = L.terminalSlot[t];
+        untilI[t] = term.passes === false ? 0 : kinds[t] === 'I' ? old.V[t] * FARADAY : kinds[t] === 'R' && ts >= 0 ? ((old.V[t] - old.u[ts] - old.uLo[ts]) * model.VT) / term.R : NaN;
+        if (Number.isFinite(untilI[t])) sum += untilI[t]; else { rest = t; open++; }
+      });
+      if (open === 1) untilI[rest] = -sum;
+    } else if (currents && untilI.some(Number.isNaN)) readHere();
+    const k = watch.jumped(watching(old, untilI));
     if (k >= 0) met = { k };
   }
-  const beforeJump = () => (watch ? Float64Array.from(watching(old, untilI.fill(NaN))) : null);
+  if (watch) watchFrom();
   if (switched && !(time < t1)) {
-    const before = beforeJump(), failed = jumpHere(0);
+    const failed = jumpHere(0);
     if (failed) return failed;
-    if (watch) watchFrom(before);
-  } else if (watch && !switched) watchFrom();
+    if (watch) watchJump();
+  }
   // (the trace's row at t0⁺: here where no step follows, else after the first pass's jump, below)
   if (trace && (met || !(time < t1))) recordStart();
   for (let attempts = 0; time < t1 && !met; attempts++) {
@@ -2757,12 +2786,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     // but it is no breakpoint: the history and the step control carry on through it)
     // (promise: false: a record time inside the step is read from its interpolant, denseTrace, and the
     // step isn't cut for it)
-    const hBefore = dtLast, edgeAbs = edges[edge] ?? t1, landing = !denseTrace && recorded !== null && trace.next < recorded.length && recorded[trace.next] < edgeAbs;
+    const hBefore = dtLast, edgeAbs = Math.min(nextEdge, t1), landing = !denseTrace && recorded !== null && trace.next < recorded.length && recorded[trace.next] < edgeAbs;
     const limitAbs = landing ? recorded[trace.next] : edgeAbs, limit = limitAbs - origin;
     if (switched) {
-      const before = beforeJump(), failed = jumpHere(limit - tau);
+      const failed = jumpHere(limit - tau);
       if (failed) return failed;
-      if (watch) watchFrom(before);
+      if (watch) watchJump();
       // (met in the jump: the trace ends on the state just after it)
       if (met) { if (trace) recordStart(); break; }
     }
@@ -2781,7 +2810,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const rounding = 4 * Number.EPSILON * Math.max(Math.abs(limitAbs), Math.abs(origin), Math.abs(tau));
     const endTau = proposal >= limit - rounding ? limit : proposal;
     const end = endTau === limit ? limitAbs : origin + endTau;
-    const h = endTau - tau, hitEdge = endTau === limit && limitAbs === edges[edge];
+    const h = endTau - tau, hitEdge = endTau === limit && limitAbs === nextEdge;
     lastTried = h;
     if (!(h > 0)) return underflowFail(`step size underflows at t=${time}${lastRejection()}`);
     const haveHistory = method === 'bdf2' && !atBreakpoint && dtLast > 0;
@@ -3035,7 +3064,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       }
     }
     if (hitEdge) {
-      edge++;
+      nextEdge = after(time);
       turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0; checked = null;
       stepIndex = 1;
       segmentStart = 0;
@@ -3373,6 +3402,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       }),
       ...(coarseTies.length && (accepted ? { ties: Float64Array.from(coarseTies) } : !jumpedOnly && state?.ties && { ties: Float64Array.from(state.ties) })),
       ...(impulses.length && { impulses }),
+      ...(watch && { watched: watch.memory(!!met) }),
       ...(budgetStop && rejecting > 0 && { stepRetry: { next: step, cap: maxStep, rejected: rejecting,
         problem: diagnostics.lastRejection, open, anchorMissed, settings: retrySettings() } }),
       carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, excursion: { from: Float64Array.from(potFrom), refs: Float64Array.from(refFrom), most: Float64Array.from(columnsOut()) }, ...(floored.includes(1) && { floored: Uint8Array.from(floored) }), ...(control.cap && { capped: true }) },

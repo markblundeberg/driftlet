@@ -16,7 +16,7 @@
 // and their kinetics, its gates); each contact (its drive, its terminal, what it exchanges, its φ law,
 // and for a bath read through a reference ion where the bath's φ sits against its terminal: its SHE
 // level where H⁺ is in it), each port; the bulk reactions and where they run; each light; time scales
-// (dielectric relaxation λ_D²/D, diffusion L²/D); and warnings: the definition's own (compile's), its
+// (dielectric relaxation ε/σ, σ = F²Σz²Dc/RT over the same amounts, each doped layer's two carriers at np = n_i²; diffusion L²/D); and warnings: the definition's own (compile's), its
 // unit slips (unitWarnings), a Debye length below atomic size or finer than the end cells beside a
 // double layer, and a contact's outside out of equilibrium with a bulk reaction that runs there (which
 // then runs at the contact for ever, a current at zero bias).
@@ -108,15 +108,22 @@ export function describe(def) {
     if (reg.fixedProfile) parts.push(`fixed charge graded, ${fixedText(fixedAt(a))} to ${fixedText(fixedAt(b))}`);
     else if (reg.fixedCharge) parts.push(`fixed charge ${fixedText(reg.fixedCharge)}`);
     // the screening concentration: Σz²c over what c0 lists, plus what the fixed charge leaves unbalanced
-    // (a doped layer's carriers, which c0 doesn't list)
-    let zzc = 0, q = (reg.fixedProfile ? Math.max(Math.abs(fixedAt(a)), Math.abs(fixedAt(b))) * Math.sign(fixedAt(a) || fixedAt(b)) : reg.fixedCharge) / FARADAY;
+    // (a doped layer's carriers, which c0 doesn't list); and the conductivity's Σz²Dc with them
+    const Ds = (i) => (reg.grade?.[i]?.D ? Array.from(reg.grade[i].D.values) : [mat.D[i]]), Dof = species.map((_, i) => (mat.present[i] ? maxOf(Ds(i), undefined, 0) : 0));
+    let zzDc = 0, zzc = 0, q = (reg.fixedProfile ? Math.max(Math.abs(fixedAt(a)), Math.abs(fixedAt(b))) * Math.sign(fixedAt(a) || fixedAt(b)) : reg.fixedCharge) / FARADAY;
     species.forEach((sp, i) => {
       if (!mat.present[i]) return;
       const c = Number.isFinite(reg.c0?.[i]) ? reg.c0[i] : reg.c0Profile?.[i] ? maxOf(grid.x.slice(a, b + 1), (x) => reg.c0Profile[i].at(x)) : 0;
       zzc += sp.z * sp.z * c;
+      zzDc += sp.z * sp.z * Dof[i] * c;
       q += sp.z * c;
     });
     zzc += Math.abs(q);
+    const [n, p] = ['e-', 'h+'].map((name) => species.findIndex((sp, i) => sp.name === name && mat.present[i] && !Number.isFinite(reg.c0?.[i]) && !reg.c0Profile?.[i]));
+    if (n >= 0 && p >= 0) {
+      const root = Math.sqrt((q / 2) * (q / 2) + mat.cRef[n] * mat.cRef[p] * Math.exp(-(mat.mu0[n] + mat.mu0[p]) / RT));
+      zzDc += Dof[n] * (root + q / 2) + Dof[p] * (root - q / 2);
+    } else zzDc += Math.abs(q) * maxOf(species, (sp, i) => (sp.z * q < 0 ? Math.abs(sp.z) * Dof[i] : 0), 0);
     // with no c0, the bath at its end or a port's in it
     if (zzc === 0) {
       const baths = [];
@@ -124,16 +131,14 @@ export function describe(def) {
       if (r === regions.length - 1 && full.contacts?.right?.bath?.c) baths.push(full.contacts.right.bath.c);
       for (const p of Object.values(full.ports ?? {})) if (p?.bath?.c && p.region === reg.name) baths.push(p.bath.c);
       for (const c of baths) {
-        let z2 = 0;
+        let z2 = 0, z2D = 0;
         for (const [name, v] of Object.entries(c)) {
           const i = species.findIndex((sp) => sp.name === name);
-          if (i >= 0 && mat.present[i] && Number.isFinite(v)) z2 += species[i].z * species[i].z * v;
+          if (i >= 0 && mat.present[i] && Number.isFinite(v)) { z2 += species[i].z * species[i].z * v; z2D += species[i].z * species[i].z * Dof[i] * v; }
         }
-        zzc = Math.max(zzc, z2);
+        if (z2 > zzc) [zzc, zzDc] = [z2, z2D];
       }
     }
-    const Ds = (i) => (reg.grade?.[i]?.D ? Array.from(reg.grade[i].D.values) : [mat.D[i]]);
-    const Dmax = maxOf(species, (sp, i) => (mat.present[i] && sp.z !== 0 ? maxOf(Ds(i)) : 0), 0);
     const Dmin = -maxOf(species, (sp, i) => (mat.present[i] ? maxOf(Ds(i), (d) => (d > 0 ? -d : -Infinity)) : -Infinity));
     if (mat.epsr > 0 && zzc > 0) {
       const lambda = Math.sqrt((mat.epsr * EPS0 * RT) / (FARADAY * FARADAY * zzc));
@@ -141,7 +146,7 @@ export function describe(def) {
       parts.push(`Debye length ${si(lambda, 'm')}${hEnd > 0 ? ` (end cells ${si(hEnd, 'm')})` : ''}`);
       if (lambda < 2e-10) warnings.push(`${reg.name}: a Debye length of ${si(lambda, 'm')} is below atomic size, where a continuum double layer means little; consider epsr: 0 (strict neutrality)`);
       else if (hEnd > lambda) warnings.push(`${reg.name}: end cells of ${si(hEnd, 'm')} are coarser than the Debye length, ${si(lambda, 'm')}; a double layer there won't be resolved (grid.hmin)`);
-      if (Dmax > 0) times.push(`  dielectric relaxation in ${reg.name}: ~${si((lambda * lambda) / Dmax, 's')}`);
+      if (zzDc > 0) times.push(`  dielectric relaxation in ${reg.name}: ~${si((mat.epsr * EPS0 * RT) / (FARADAY * FARADAY * zzDc), 's')}`);
     }
     if (Number.isFinite(Dmin)) times.push(`  diffusion across ${reg.name}: L²/D up to ${si((reg.length * reg.length) / Dmin, 's')}`);
     lines.push(`${head}: ${parts.join(', ')}; ${b - a} cells`);
@@ -244,7 +249,10 @@ export function describe(def) {
   }
   if (isObj(full.light) && Object.keys(full.light).length) {
     lines.push('light:');
-    for (const [name, lt] of Object.entries(full.light)) lines.push(`  ${name}: in ${lt.material}, ${lt.rate !== undefined ? `a uniform ${num(lt.rate)} mol/(m³·s)` : `${num(lt.flux)} mol/(m²·s) of photons, α ${num(lt.alpha)} /m (Beer–Lambert)`}`);
+    for (const [name, lt] of Object.entries(full.light)) {
+      lines.push(isObj(lt.alpha) ? `  ${name}: ${num(lt.flux)} mol/(m²·s) of photons, α ${Object.entries(lt.alpha).map(([m, a]) => `${num(a)} /m in ${m}`).join(', ')} (Beer–Lambert${Object.keys(lt.alpha).length > 1 ? ', one beam' : ''})`
+        : `  ${name}: in ${lt.material}, ${lt.rate !== undefined ? `a uniform ${num(lt.rate)} mol/(m³·s)` : `${num(lt.flux)} mol/(m²·s) of photons, α ${num(lt.alpha)} /m (Beer–Lambert)`}`);
+    }
   }
   if (times.length) { lines.push('time scales:'); for (const t of times) lines.push(t); }
   if (warnings.length) { lines.push('warnings:'); for (const w of warnings) lines.push(`  ${w}`); }

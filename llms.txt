@@ -14,9 +14,8 @@ options object, starts from the state you pass as `from`, and returns one result
 
 Read on in order: a first page, the rules that keep a page right, how a device is written and
 read, transients, level diagrams, then the template nearest your device (a pn junction, a solar
-cell, an electrode in a stirred solution; docs/templates.md has sixteen more, from a MOS
-capacitor and a cyclic voltammogram to a battery particle and an action potential). Every code
-block runs in the test suite and prints its closed-form check; a number after `// =>` is what that
+cell, an electrode in a stirred solution; docs/templates.md has 23 more, named at the end). Every
+code block runs in the test suite and prints its closed-form check; a number after `// =>` is what that
 line prints, which a test holds it to. The references are in docs/: device.md (the definition,
 calls and results), kit.md, conventions.md, visualization.md, alignment.md, statistics.md,
 data.md, reliability.md (validation, known limits), experiments.md, and migration.md for a 1.x
@@ -139,7 +138,7 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
 - **Check before trusting, early.** Log `describe(def)` (kit: a summary that flags unit slips
   orders of magnitude off, D in cm²/s, μ° in eV, doping per cm³, and unresolved double layers) and
   `check(r).text` (kit): each species' ledger, the second law's power book, the same device on a
-  grid twice as fine (a FAIL means refine). Subtracting two results, subtract their
+  grid twice as fine (a FAIL means refine), whether the state is stable. Subtracting two results, subtract their
   `check(r).gridErrors` too (signed, in `r`'s shape): two good currents can leave a bad gain. Draw
   the closed-form answer alongside wherever a textbook limit exists, as the templates do.
 - **Run every control at both ends** before calling a page done, and every select option with its
@@ -176,7 +175,7 @@ Errors say what to give. Beyond those:
   read `.rate` (arithmetic on the entry throws).
 - **A grid refused for a double layer.** A face's analytic diffuse layer needs its edge cell wider
   than the layer's exclusion: the refusal says what to write, a *longer* cell there.
-  A resolved double layer (ε > 0) wants cells inside its Debye length (warning `grid.debye`).
+  A resolved double layer (ε > 0) wants cells inside its Debye length (`grid.debye`, in `impedance`'s own warnings too).
 - **`'bulk'` beside a blocked species.** An end held neutral by `phi: 'bulk'` (the kit's contacts'
   default) is refused where a charged species there isn't held in equilibrium (`ohmic({ carriers:
   ['e-'] })` on silicon with holes, an electrode's spectator ion): give the plate it names,
@@ -278,12 +277,12 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   thin diode that's nearly the whole current (`check(r).text` says how much). Let each contact pass one carrier,
   `ohmic({ carriers: ['e-'], V: 0, phi: 'uncharged' })` on the n side and `['h+']` on the p. `bath(c, { reference, V | I | R, offset, sealed, material })` holds a
   composition, read through a named `reference`: a species of the bath (`'Cl-'`: that ion's own
-  level, which cancels between two alike), a kit electrode (`AgAgCl`, `SHE`: that wire dipped in
-  the bath at the device's T), or `'phi'` (an ideal salt bridge, the membrane-potential convention, exact only between
+  level, which cancels between two alike), a kit electrode (`AgAgCl`, `RHE`: that wire in
+  the bath's own Cl⁻ or pH), or `'phi'` (an ideal salt bridge; with the library's μ°, the SHE scale; exact only between
   ideal solutions of one material). Every species that moves in the end region is in `c` (a trace,
   1e-6 or so, for one the bath holds none of) or in `sealed`. A closed beaker is refused until something measures
   φ: give one end an ion it holds, `ohmic({ carriers: ['Na+'], V: 0 })` (alone, it passes no current). A plain object works too (`terminal`,
-  and each species' link and `offset`): docs/templates.md works a Schottky barrier's.
+  each species' link and `offset`): docs/templates.md's Schottky barrier, `zeroCharge` φ_B on n-Si, E_g − φ_B on p-Si.
 - **Ports** are terminals attached sideways to a window `[x0, x1]` (device x) of one region: a
   source or drain, an injector, a reference electrode (`I: 0`), an electrode spread through a film,
   a gate along a channel, an axon's membrane, an insertion host's electrolyte.
@@ -302,12 +301,12 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   follows from the μ°.
 - **Recombination and light.** `{ equation: 'e- + h+ = 0', kf: { Si: k } }` gives a minority
   lifetime τ = 1/(k·N), N the majority density in mol/m³ (`kf: 1e8` is 0.6 µs at 1e16 cm⁻³); SRH
-  (`srh: { Si: { tauN, tauP } }`) and Auger (`auger`) go in place of `kf`, each route its own
+  (`srh: { Si: { tauN, tauP } }`) and Auger (`auger`) go in place of `kf`, each its own
   reaction. Traps whose charge matters: kit `trap()`. Light is `light: { sun: { material, flux,
   alpha } }` (a Beer–Lambert beam from the left, mol/(m²·s) of photons; `toward: '-x'` from the
-  right) or `{ material, rate }` (uniform, mol/(m³·s)); `makes: 'X'` makes an exciton instead of a
-  pair. A call turns it as it does a voltage: `light: 0.5` is half the definition's, `{ sun: 0 }` one
-  source off, `{ sun: pulse({ … }) }` a flash in `advance`. Kit's `solarPhotonFlux(Eg)` gives AM1.5G flux above Eg in eV.
+  right), through several layers one `{ flux, alpha: { AlGaAs: 2e7, GaAs: 1e6 } }`, or `{ material, rate }`
+  (uniform, mol/(m³·s)); `makes: 'X'` makes an exciton. A call turns it: `light: 0.5` is
+  half, `{ sun: 0 }` one off, `{ sun: pulse({ … }) }` a flash. Kit's `solarPhotonFlux(Eg)`: AM1.5G above Eg in eV.
 - **Electrode kinetics.** A face reaction's `k0` (mol/(m²·s)) is its rate with every participant
   at cRef: i₀ = nF·k0 there, and k0 = k°·cRef for a textbook k° in m/s (1 cm/s at 1 M is `k0: 10`).
   Butler–Volmer by default (`alpha` 0.5); `lambda: units.eV(0.5)` makes it Marcus–Hush–Chidsey.
@@ -318,25 +317,23 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   (below `vmax`, and stopping where the free energy it spends runs out: docs/device.md).
 - **Grids** grade geometrically from `hmin` at each region's ends up to `hmax`, neighbours differing
   by at most `ratio` (1.2): put `hmin` below the shortest length that matters (a Debye length, a
-  depletion edge, a diffusion length at the fastest time you read), and lower `ratio` (1.05–1.1)
+  depletion edge, a salt running out, a diffusion length at the fastest time you read), and lower `ratio` (1.05–1.1)
   where a front spreads into coarser cells. Where a flux varies along a field (a drifting packet,
-  light in a biased bar), keep `hmax` near kT/(qE), 2.6 µm at 100 V/cm: longer cells act as extra
-  diffusion (warning `grid.drift`). `check(r)` judges a steady state's grid; rerun a transient on a
-  finer grid yourself.
+  light in a biased bar), keep `hmax` near kT/(qE), 2.6 µm at 100 V/cm (`grid.drift`). `check(r)` judges a steady state's grid; rerun a transient on a
+  finer grid.
 
 ## Reading the result
 
 - **A terminal** (a port is one): `r.terminals[name]` is `{ V, current, charge, supply }`, its
-  current into the device (A/m²), the charge its plate stores (C/m²), what it supplies of each
-  species (mol/(m²·s)).
+  current into the device (A/m²), its plate's charge (C/m²), each species it supplies (mol/(m²·s)).
 - **Where the carriers went**: `r.bulkReactions[k]` and `r.light[name]` are `{ rate, total }`, per
-  node (mol/(m³·s)) and over the device (mol/(m²·s); × F for a current). A face,
+  node (mol/(m³·s)) and over the device (mol/(m²·s); × F for a current), a beam's photons `absorbed` by region and `transmitted`. A face,
   `r.interfaces['A|B']`: `flux` (each species crossing, toward +x), `rates[k]` (`{ equation, rate,
   total }`), `diffuse`, `gates`, `theta`; a metal's charge `r.electrodes['A|B'].charge`; a port
   along its window `r.ports[name]` (`nodeCurrent`, `Vm`, `gates`). `check(r).text` prints each
-  species' whole ledger, usually the answer to "where does it go?", and `dissipation(r)` the power's
+  species' whole ledger, and `dissipation(r)` the power's
   (each terminal's `out` is `electrical`, −I·V, plus `chemical`, what a bath's ions carry beyond it:
-  what a clamp or a supply puts in is −Σ electrical, not −Σ out).
+  what a supply puts in is −Σ electrical, not −Σ out).
 - **Profiles**, plain arrays on `r.x`: `r.phi`, and per species `r.c[name]`, `r.mu[name]` (μ̄),
   `r.V[name]` (the species voltage μ̄/(zF): a quasi-Fermi level for e⁻ and h⁺), `r.Vstd[name]` (the
   standard level: a band edge; in volts E_c's line is the lower one, since E = −V) and
@@ -454,8 +451,8 @@ What `bandDiagram()` and `traces()` draw, and how to explain it (docs/visualizat
   options; thick, dashed): (μ̄_Ox − μ̄_Red)/(zF), where an electrode by that couple would sit in
   equilibrium with the local solution. At an electrode its step from the metal's Fermi level is the
   surface overpotential. `standard: true` gives its standard level (thin, dashed).
-- **Electrode potentials** are gaps to the SHE's standard level, which with the library's μ° is φ
-  in water (`phi: true` draws it): E = V_e⁻(electrode) − V°_e⁻(SHE).
+- **Electrode potentials** are gaps to the SHE's standard level, φ in water with the library's μ°
+  (`phi: true` draws it): E = V_e⁻(electrode) − φ.
 - **What's left out.** φ is a per-material convention, and −eφ isn't any electron's energy, so it
   isn't drawn, except across an insulator (`phi: ['oxide']`: its slope is the field). No level is a
   fixed reference. A gap between two species' levels carries the elements' conventional zeros, so
@@ -575,7 +572,7 @@ A working electrode, a stagnant layer, and the stirred bulk as a bath read by a 
 electrode: `bath(c, { reference: AgAgCl })` puts the bath's terminal at the level of an Ag/AgCl
 wire dipped in it, so the working electrode's `V` is its potential against that reference, as a
 potentiostat sets it; against SHE, it's the electrons' V minus φ in the bulk. The solutions are
-ideal (a real 0.5 M KCl's activity coefficient moves the wire about 10 mV). The layer's resistance
+ideal (real acid moves the wire some 10 mV, the iron couple tens). The layer's resistance
 is in series: keep it thin, or the supporting salt strong (a 100:1 excess still leaves the
 limiting current about 1% off pure diffusion).
 
@@ -583,16 +580,16 @@ limiting current about 1% off pure diffusion).
 import { compile, GAS_CONSTANT, FARADAY } from 'driftlet';
 import { ohmic, bath, half, aqueous, metal, AgAgCl, IONS } from 'driftlet/kit';
 
-const bulk = { 'K+': 500, 'Cl-': 535, 'Fe3+': 5, 'Fe2+': 10 }; // mM
+const bulk = { 'H+': 500, 'Cl-': 535, 'Fe3+': 5, 'Fe2+': 10 }; // mM (Fe³⁺ needs acid)
 const dev = compile({
   T: 298.15,
-  library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
+  library: [aqueous(['H+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
   regions: [
     { name: 'Pt', material: 'Pt', length: 1e-6 },
     { name: 'layer', material: 'water', length: 20e-6, c0: bulk }, // the stagnant layer
   ],
-  // no double layer (the textbook electrode); k0: i₀ = F·k0 ≈ 96 A/m² at 1 M each, about 1 A/m² at these mM
-  interfaces: { 'Pt|layer': { phi: 'uncharged', reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 1e-3 }] } },
+  // no double layer (the textbook electrode); k0 as measured on Pt, near 5e-3 cm/s: i₀ ≈ 34 A/m² at these mM
+  interfaces: { 'Pt|layer': { phi: 'uncharged', reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 0.05 }] } },
   contacts: {
     left: ohmic({ carriers: ['e-'], V: 0.5 }), // the working electrode's terminal: the platinum's electrons, near its rest
     right: bath(bulk, { reference: AgAgCl, V: 0 }), // the stirred bulk, read by an Ag/AgCl wire in it
@@ -605,9 +602,8 @@ const VT = (GAS_CONSTANT * 298.15) / FARADAY, Erest = rest.terminals.left.V; // 
 const Eref = 0.2222 - VT * Math.log(0.535); // the wire against SHE: E°(AgCl/Ag) − V_T ln a(Cl⁻)
 console.log(`rest ${Erest.toFixed(4)} V vs Ag/AgCl; E° + V_T ln(c₃/c₂) − E_ref = ${(0.769 + VT * Math.log(5 / 10) - Eref).toFixed(4)} V`); // => 0.5130 V vs, 0.5129 V
 console.log(`vs SHE ${(rest.V['e-'][0] - rest.phi.at(-1)).toFixed(3)} V`); // => 0.751
-// Steady, 0.2 V positive of rest: oxidising Fe²⁺. Its limiting current F·D·c/L is 35 A/m²; the
-// kinetics (i₀ ≈ 1 A/m²) hold it to about half here.
-console.log(`anodic ${dev.solve({ from: rest, V: { left: Erest + 0.2 } }).terminals.left.current.toFixed(2)} A/m²`); // => 16.81
+// Steady, 0.2 V positive of rest: oxidising Fe²⁺, near its limiting current F·D·c/L, 35 A/m².
+console.log(`anodic ${dev.solve({ from: rest, V: { left: Erest + 0.2 } }).terminals.left.current.toFixed(2)} A/m²`); // => 33.47
 // A potential step from rest to 0.5 V positive: at first Fe²⁺ is depleted as at a plane,
 // Cottrell's F·c·√(D/πt), until the depletion reaches the bulk: 1% off by about 0.2·L²/D (0.1 s here).
 const held = dev.solve({ from: rest, V: { left: Erest } }); // the same state, its terminal now held
@@ -618,20 +614,19 @@ for (let k = 1; k < t.length; k++) {
 }
 ```
 
-More in docs/templates.md, one line each here:
+More in docs/templates.md:
 
-- **A cell of two silver electrodes**: each face a double layer (a Stern capacitor and its diffuse
-  layer) carrying the silver couple, against Nernst through the couple's redox `level`.
-- **A cyclic voltammogram**: this electrode driven by `triangle({ from, to, period })` in a layer a
-  few hundred µm deep, against Randles–Ševčík; a slider's deep layer adds iR at fast scans.
-- **A battery particle discharging**: an insertion host's lithium on `cMax` sites by its OCV curve,
-  `until` a cutoff; its `mu0` must sit near the curve's μ, or nothing passes.
-- **A battery's electrolyte at a current**, its cell edited while it runs, against Sand's time.
-- **A lamp switched off**: a wafer's photovoltage decaying, its slope the carriers' lifetime.
-- **A cell membrane's resting potential**: a capacitor face crossed by permeabilities and a pump,
-  against Mullins–Noda; V_m = φ_in − φ_out is read from `r.phi` at the two ends.
-- **A MOS capacitor's C–V**: an oxide, a gate's capacitive face aligned from vacuum levels, and the
-  capacitance from `impedance`, against the flat-band Debye length.
+- **Semiconductors**: a Schottky diode, a MOS capacitor's C–V, a thin-film transistor, traps in a
+  layer of holes, a lamp switched off (the photovoltage's decay), a light-emitting diode (the pairs
+  that shine, its gap against its voltage).
+- **Electrochemistry**: two silver electrodes, a battery's electrolyte at a current, a cyclic
+  voltammogram, a battery particle discharging (its `mu0` must sit near the curve's μ, or nothing
+  passes), corrosion under a drop, a double layer's capacitance, a Mott–Schottky plot, a lit
+  semiconductor in water (dark and lit curves, the photovoltage), a concentration cell, an
+  ion-exchange membrane (its limiting current), an electrochromic film (ions and electrons enter).
+- **Physiology**: a cell membrane's rest (V_m = φ_in − φ_out, from `r.phi` at the two ends), a voltage
+  clamp, a nerve given two kicks (refractory), an action potential, one along an axon, an axon with a
+  stretch blocked (one region, several ports, each with its `window`).
 
 ## Exports
 
@@ -639,7 +634,7 @@ More in docs/templates.md, one line each here:
   `ResultError`, and `FARADAY`, `GAS_CONSTANT`, `EPS0`, `BOLTZMANN`, `ELEMENTARY_CHARGE`, `AVOGADRO`
   (V_T = GAS_CONSTANT·T/FARADAY).
 - `driftlet/kit`:
-  - contacts and references: `ohmic`, `bath`, `AgAgCl`, `agAgCl(T)`, `SHE`;
+  - contacts and references: `ohmic`, `bath`, `AgAgCl`, `agAgCl(T)`, `SHE`, `RHE`;
   - data: `semiconductor`, `aqueous`, `metal`, `trap`, `trapC0`, `tabulate`, `units`, `IONS`,
     `SEMICONDUCTORS`, `METALS`, `H2O`, `waterMu0(T)`, `WATER_EPSR`, `solarPhotonFlux`, `siliconSunlight`, `SILICON_SUNLIGHT_POWER`;
   - reactions: `half`, `level`, `polarization` (an Evans diagram);

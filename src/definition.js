@@ -2154,7 +2154,8 @@ export function normalize(def, cells = null) {
   bulkContacts(bulkEnds, { species, reactions, light, ports, grid });
   neutralContacts(neutralEnds, { species, reactions, ports, grid });
   mixtureEnds({ species, materials, regions, faces, contacts, ports, reactions, grid, RT });
-  const warnings = [...mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths: named.map((x) => x.path) }), ...hostWarnings({ RT, materials, regions, species })];
+  const warnings = [...mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths: named.map((x) => x.path) }), ...hostWarnings({ RT, materials, regions, species }), ...adsorbateWarnings({ RT, materials, regions, faces, species }),
+    ...barrierWarnings({ RT, species, materials, regions, contacts, grid }), ...beamWarnings({ def, light, materials, regions })];
   return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light, warnings };
 }
 
@@ -2418,12 +2419,102 @@ function hostWarnings({ RT, materials, regions, species }) {
   return out;
 }
 
-// Light: a declared external source, generating its species where it's absorbed in one
-// material, at a rate the light sets alone (r ≠ 0 at A = 0: a 'driven' channel, its work the light's,
+// An inner plane's adsorbate whose mu0 is far above its dissolved ion's: the two share a scale, so θ/(1 − θ) is
+// e^−20 or less of the ion's c/c_ref with no field, and the plane stays bare at any drive a page reaches. That's an adsorption energy written alone
+// (−10 kJ/mol beside a chloride at −131) far likelier than an ion that shuns the surface.
+function adsorbateWarnings({ RT, materials, regions, faces, species }) {
+  const out = [];
+  faces.forEach((fc, f) => fc.inner?.forEach((q, side) => {
+    if (!q) return;
+    const ion = materials[regions[f + side].material].mu0[q.species], up = (q.mu0 - ion) / RT;
+    if (!(up >= 20)) return;
+    const name = species[q.species].name, where = `face '${fc.name}'`, kJ = (v) => fig(v / 1e3, 4);
+    out.push({
+      code: 'definition.adsorbate-mu0', where, species: name, zeta: up,
+      message: `At ${where} the adsorbed ${name} has mu0 ${kJ(q.mu0)} kJ/mol, ${fig((q.mu0 - ion) / 1e3, 3)} above the dissolved ion's ${kJ(ion)}, so next to none adsorbs. An adsorbate's mu0 is on the ion's own scale: for an adsorption energy of ${kJ(q.mu0)} kJ/mol give mu0: ${fig(ion + q.mu0, 6)}.`,
+      detail: `${where}: its inner plane's ${name} is at equilibrium where RT·(ln(θ/(1−θ)) + gθ) = RT·ln(c/c_ref) + μ°(dissolved) − mu0 − zF·(φ_plane − φ_solution), and mu0 − μ° = ${((q.mu0 - ion) / 1e3).toPrecision(4)} kJ/mol is ${up.toPrecision(3)} RT, so θ is about e^−${up.toFixed(0)} of c/c_ref with no field. mu0 is the dissolved ion's mu0 plus the adsorption energy (from c_ref to half the sites, no field, g 0)`,
+    });
+  }));
+  return out;
+}
+
+// A pinned contact whose law puts more of a carrier at its plate than a solid has atoms (definition.barrier): the
+// outside level and zeroCharge alone set c_edge = c_ref·e^ζ there, ζ = (zF(offset + zeroCharge) − μ°)/RT, and
+// −ζ·RT/F is the barrier (eV). Copper has 1.4e5 mol/m³ of atoms, so past SOLID the barrier is a slip: its sign, or
+// the other band's edge (a hole's is counted from E_v, zeroCharge from E_c). In silicon that is 0.26 eV inside the
+// band. Under Fermi–Dirac the density says less, and a real accumulation can reach tenths of an eV: INSIDE, there.
+// What such a state shows at its plate, a layer thinner than an atom, is the contact's doing, not the statistics'
+// or the grid's.
+const SOLID = 1e6, INSIDE = 0.5;
+function barrierWarnings({ RT, species, materials, regions, contacts, grid }) {
+  const out = [];
+  for (const [side, reg, x] of [['left', regions[0], grid.x[0]], ['right', regions.at(-1), grid.x.at(-1)]]) {
+    const { phi, links } = contacts[side];
+    if (phi.type !== 'pinned') continue;
+    const mat = gradedAt(materials[reg.material], reg, x), zc = phi.zeroCharge;
+    // (barrier = μ°/F − z·(offset + zeroCharge); over: how many times past its bar, as a log)
+    const carriers = species.flatMap(({ name, z }, i) => {
+      if (links[i].type === 'blocked' || !(mat.band?.[i] || name === 'e-' || name === 'h+')) return [];
+      const edge = mat.mu0[i] / FARADAY, { offset } = links[i], barrier = edge - z * (offset + zc), model = mat.models[mat.modelOf[i]]?.type;
+      const most = model === undefined ? Math.log(SOLID / mat.cRef[i]) : model === 'fermi-dirac' ? (INSIDE * FARADAY) / RT : Infinity;
+      return [{ name, z, edge, offset, barrier, over: (-barrier * FARADAY) / RT - most, lnM: model === undefined ? Math.log(mat.cRef[i] / 1000) - (barrier * FARADAY) / RT : null }];
+    });
+    const worst = carriers.reduce((a, b) => (b.over > (a?.over ?? 0) ? b : a), null);
+    if (!worst) continue;
+    const law = carriers.map(({ z, edge, offset, name }) => {
+      const at = fig(Math.abs(z * edge - offset), 3), sign = Math.abs(z * edge - offset) < 5e-4 ? 0 : Math.sign(z * edge - offset);
+      return `${z < 0 ? (sign === 0 ? 'B' : sign > 0 ? `${at} + B` : `B - ${at}`) : sign === 0 ? '-B' : `${sign < 0 ? '-' : ''}${at} - B`} for ${name}`;
+    }).join(', ');
+    const litres = worst.lnM === null ? '' : `, so its plate holds ${worst.lnM < 690 ? fig(Math.exp(worst.lnM)) : 'over 1e299'} mol/L of it`;
+    out.push({
+      code: 'definition.barrier', where: `contacts.${side}.phi`, side, species: worst.name, barrier: worst.barrier, zeroCharge: zc,
+      message: `The ${side} contact's zeroCharge: ${fig(zc, 3)} makes a barrier of ${fig(worst.barrier, 3)} eV for ${worst.name}${litres}: likely its sign, or the other band's edge. In ${mat.name}, a barrier of B eV is zeroCharge: ${law}.`,
+      detail: `contacts.${side}.phi: the plate's alignment and the metal's level put ${worst.name} at e^${((-worst.barrier * FARADAY) / RT).toFixed(1)} times its cRef at the edge, whatever the drive: c_edge = c_ref·exp((zF(offset + zeroCharge) − μ°)/RT), a barrier of ${worst.barrier.toPrecision(3)} eV, where ${worst.lnM === null ? `a Fermi–Dirac carrier warns past ${-INSIDE} eV` : "past 10⁶ mol/m³ a plate holds more than a solid has atoms"}. ` +
+        `zeroCharge counts from the electrons' band edge where their μ° is 0: an n-type barrier φ_B is then zeroCharge: φ_B, and a p-type one E_g − φ_B where h⁺'s μ° is the gap (the library's). An accumulation this deep, if one is meant, needs the carrier's Fermi–Dirac or lattice statistics`,
+    });
+  }
+  return out;
+}
+
+// Beams of one flux going one way, each written with one material (definition.beam-twice): as one beam, what one
+// material takes never reaches the other, so together they make Σa_k − (1 − Π(1 − a_k)) too many per photon, a_k what
+// each absorbs, whichever lies in front. A beam whose alpha names its materials has said what the others do to it.
+const TWICE = 1e-2;
+function beamWarnings({ def, light, materials, regions }) {
+  let end = 0;
+  const spans = regions.map((reg) => ({ material: reg.material, a: end, b: (end += reg.length) }));
+  const beams = light.flatMap((lt, k) => {
+    if (lt.kind !== 'beer' || !(lt.flux > 0) || isObject(def.light[k].alpha)) return [];
+    const [{ material, alpha }] = lt.absorbs;
+    const length = spans.reduce((t, q) => (q.material === material ? t + Math.max(0, Math.min(q.b, lt.to) - Math.max(q.a, lt.from)) : t), 0);
+    return [{ ...lt, material, alpha, takes: -Math.expm1(-alpha * length) }];
+  });
+  const groups = [];
+  for (const b of beams) {
+    const g = groups.find(([q]) => q.toward === b.toward && Math.abs(q.flux / b.flux - 1) < 1e-9);
+    if (g) g.push(b); else groups.push([b]);
+  }
+  const taken = (g) => g.reduce((t, b) => t + b.takes, 0), once = (g) => 1 - g.reduce((t, b) => t * (1 - b.takes), 1);
+  const twice = groups.filter((g) => new Set(g.map((b) => b.material)).size > 1 && taken(g) - once(g) > TWICE);
+  if (!twice.length) return [];
+  const [g] = twice, perPhoton = (f) => twice.reduce((t, q) => t + q[0].flux * f(q), 0) / twice.reduce((t, q) => t + q[0].flux, 0), made = perPhoton(taken), one = perPhoton(once);
+  const keyed = (n) => (/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(n) ? n : `'${n}'`), alphas = [...new Map(g.map((b) => [materials[b.material].name, b.alpha]))].map(([n, a]) => `${keyed(n)}: ${fig(a, 4)}`);
+  const beam = `${keyed(g[0].name)}: { flux: ${fig(g[0].flux, 4)}, alpha: { ${alphas.join(', ')} }${g[0].toward === '-x' ? ", toward: '-x'" : ''} }`;
+  return [{
+    code: 'definition.beam-twice', where: g[0].path, lights: twice.map((q) => q.map((b) => b.name)), made, one,
+    message: `Lights ${g.map((b) => `'${b.name}' (${materials[b.material].name})`).join(' and ')} have the same flux, and each takes it whole, as if the other weren't there: ${fig(made)} pairs a photon${twice.length > 1 ? ` (with ${twice.length - 1} more like them)` : ''}, where one beam makes ${fig(one)}. As one beam: ${beam}.`,
+    detail: `${twice.map((q) => q.map((b) => b.path).join(' and ')).join('; ')}: a source with one material and a number for alpha passes every other material untouched, so each of these absorbs from the whole flux: ${made.toPrecision(4)} photons taken for each one sent, where one beam through both gives ${one.toPrecision(4)}. ` +
+      `If they are one beam, write one source with each material's α (what the first takes doesn't reach the next); two sources are right for it only with the second's flux what the first leaves, Φ·e^(−αd), which a change of the first's thickness makes stale. If they are two colours, each let through by the other's material, say so and this goes: alpha: { ${alphas[0]} }, with no material`,
+  }];
+}
+
+// Light: a declared external source, generating its species where it's absorbed, at a rate the light
+// sets alone (r ≠ 0 at A = 0: a 'driven' channel, its work the light's,
 // named). Each entry { name, material, makes, from, to, toward } and either Beer–Lambert's { flux,
 // alpha }, a photon flux Φ (mol/(m²·s)) entering at from heading toward +x (or at to heading −x,
-// toward: '-x') and absorbed at G(x) = Φα·e^{−α·depth} (mol/(m³·s)) in its material until it leaves
-// [from, to], depth the path through its material alone (every other region transparent to it), or a
+// toward: '-x') and absorbed at G(x) = Φα·e^{−τ(x)} (mol/(m³·s)) until it leaves [from, to], τ(x) the sum of
+// α × length over what it has crossed: alpha a number, its one material's, or { material: α } for a beam
+// several take in turn (no material beside it); a material not named is transparent to it. Or a
 // uniform { rate } (mol/(m³·s)) over [from, to] (a thin film lit evenly). from and to are the device's
 // x (default its ends); makes what one absorbed photon makes, 'e- + h+' (the default where both are
 // species) or { species: ν > 0 }, its charge balanced. Through a cross-section Φ is per area at the face
@@ -2442,9 +2533,19 @@ function lightOf(def, species, speciesIndex, materials, materialIndex, grid, geo
     need(typeof name === 'string' && name.length > 0 && !names.has(name), `${path}.name must be a string, each source's own`);
     keyName(name, `${path}.name`, 'the source\'s name');
     names.add(name);
-    need(materialIndex.has(ldef.material), `${path}.material: unknown material ${shown(ldef.material)} (the light generates in one material: one source per material it reaches)`);
-    const m = materialIndex.get(ldef.material), mat = materials[m];
-    need(!mat.conductor, `${path}.material: '${mat.name}' is a conductor`);
+    // (each material the light makes its species in, by index: the order its alpha lists them in changes no bit)
+    const several = isObject(ldef.alpha);
+    if (several) {
+      need(ldef.material === undefined, `${path}: alpha names the beam's materials ({ ${Object.keys(ldef.alpha).join(', ')} }), so leave material out${typeof ldef.material === 'string' && ldef.alpha[ldef.material] === undefined ? ` and give '${ldef.material}' its α there` : ''}`);
+      need(Object.keys(ldef.alpha).length > 0, `${path}.alpha: give each material the beam is absorbed in its α (1/m), { ${shown(materials.find((mat) => !mat.conductor)?.name ?? 'Si').slice(1, -1)}: 1e6 }`);
+    } else need(materialIndex.has(ldef.material), `${path}.material: unknown material ${shown(ldef.material)} (the material that takes the light; a beam several absorb in turn gives each its α instead, alpha: { ${materials.filter((mat) => !mat.conductor).slice(0, 2).map((mat) => `'${mat.name}': 1e6`).join(', ')} })`);
+    const absorbs = (several ? Object.keys(ldef.alpha) : [ldef.material]).map((mname) => {
+      const at = several ? `${path}.alpha.${mname}` : `${path}.material`;
+      need(materialIndex.has(mname), `${at}: unknown material ${shown(mname)}`);
+      const m = materialIndex.get(mname);
+      need(!materials[m].conductor, `${at}: '${mname}' is a conductor`);
+      return { material: m, alpha: several ? nonNegative(ldef.alpha[mname], `${at} (1/m)`) : 0 };
+    }).sort((a, b) => a.material - b.material);
     let makes;
     if (ldef.makes === undefined || typeof ldef.makes === 'string') {
       const text = ldef.makes ?? 'e- + h+';
@@ -2469,10 +2570,7 @@ function lightOf(def, species, speciesIndex, materials, materialIndex, grid, geo
     }
     need(makes.length > 0, `${path}.makes: it makes nothing`);
     need(makes.reduce((q, t) => q + t.nu * species[t.i].z, 0) === 0, `${path}.makes: its charge doesn't balance (light makes no net charge)`);
-    for (const t of makes) {
-      need(mat.present[t.i], `${path}.makes: '${species[t.i].name}' is absent from '${mat.name}'`);
-      need(mat.modelOf[t.i] < 0, `${path}.makes: '${species[t.i].name}' has a statistics model in '${mat.name}': light into it is planned`);
-    }
+    for (const { material } of absorbs) for (const t of makes) need(materials[material].present[t.i], `${path}.makes: '${species[t.i].name}' is absent from '${materials[material].name}'${several ? ` (left out of alpha, '${materials[material].name}' is transparent to the beam; take what it would absorb off the flux)` : ''}`);
     const from = ldef.from === undefined ? 0 : finite(ldef.from, `${path}.from (m, the device's x)`);
     const to = ldef.to === undefined ? grid.length : finite(ldef.to, `${path}.to (m, the device's x)`);
     need(to > from, `${path}: [from, to] = [${from}, ${to}] holds nothing`);
@@ -2480,17 +2578,18 @@ function lightOf(def, species, speciesIndex, materials, materialIndex, grid, geo
     need(toward === '+x' || toward === '-x', `${path}.toward must be '+x' or '-x'`);
     // (0 is dark: a box that takes no light has no channel, features.js light, so a source at 0 is the
     // no-light device's, channel for channel; a light slider reaches 0 and an edit darkens a device)
-    let kind, flux = 0, alpha = 0, rate = 0;
+    let kind, flux = 0, rate = 0;
     if (ldef.rate !== undefined) {
       need(ldef.flux === undefined && ldef.alpha === undefined, `${path}: give a uniform rate, or Beer–Lambert's flux and alpha, not both`);
       need(ldef.toward === undefined, `${path}.toward: a uniform rate has no direction`);
       kind = 'uniform'; rate = nonNegative(ldef.rate, `${path}.rate (mol/(m³·s), 0 is dark)`);
     } else {
-      kind = 'beer'; flux = nonNegative(ldef.flux, `${path}.flux (photons, mol/(m²·s), 0 is dark)`); alpha = positive(ldef.alpha, `${path}.alpha (1/m)`);
+      kind = 'beer'; flux = nonNegative(ldef.flux, `${path}.flux (photons, mol/(m²·s), 0 is dark)`);
+      if (!several) absorbs[0].alpha = positive(ldef.alpha, `${path}.alpha (1/m)`);
     }
     // (through a cross-section a beam's flux is per area at the face it enters by: none enters a point)
     if (kind === 'beer' && geometry.type !== 'planar') need(crossSection(geometry).at(toward === '+x' ? from : to) > 0, `${path}: the light enters at x = ${toward === '+x' ? from : to} m, where the cross-section is 0 (a sphere's centre): no photons enter there`);
-    return { name, material: m, makes, from, to, toward, kind, flux, alpha, rate, path };
+    return { name, absorbs, makes, from, to, toward, kind, flux, rate, path };
   });
 }
 

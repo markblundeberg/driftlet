@@ -115,7 +115,7 @@ function readouts(r, at) {
   arr(r.region, `${at}.region`);
   for (const k of /** @type {const} */ (['mu', 'c', 'V', 'Vstd', 'muStd', 'flux'])) arrs(r[k], `${at}.${k}`);
   for (const a of r.amounts) { keys(a, { label: 1, amount: 1, closed: 1 }, `${at}.amounts[]`); str(a.label, `${at}.amounts[].label`); num(a.amount, `${at}.amounts[].amount`); bool(a.closed, `${at}.amounts[].closed`); }
-  for (const [name, l] of Object.entries(r.light)) { keys(l, { rate: 1, total: 1, multiple: 1 }, `${at}.light.${name}`); arr(l.rate, `${at}.light.${name}.rate`); num(l.total, `${at}.light.${name}.total`); num(l.multiple, `${at}.light.${name}.multiple`); }
+  for (const [name, l] of Object.entries(r.light)) { keys(l, { rate: 1, total: 1, multiple: 1, absorbed: 0, transmitted: 0 }, `${at}.light.${name}`); if (l.absorbed) nums(l.absorbed, `${at}.light.${name}.absorbed`); if (l.transmitted !== undefined) num(l.transmitted, `${at}.light.${name}.transmitted`); arr(l.rate, `${at}.light.${name}.rate`); num(l.total, `${at}.light.${name}.total`); num(l.multiple, `${at}.light.${name}.multiple`); }
   num(r.time, `${at}.time`);
   for (const [name, t] of Object.entries(r.terminals)) {
     const tp = `${at}.terminals.${name}`;
@@ -215,7 +215,7 @@ function solved(r, at) {
 export function usage({ driftlet, kit, plot }) {
   const { compile, FARADAY, GAS_CONSTANT, AVOGADRO, BOLTZMANN, ELEMENTARY_CHARGE, EPS0 } = driftlet;
   for (const c of [FARADAY, GAS_CONSTANT, AVOGADRO, BOLTZMANN, ELEMENTARY_CHARGE, EPS0]) num(c, 'a constant');
-  const { semiconductor, ohmic, bath, aqueous, metal, AgAgCl, SHE, units, hodgkinHuxley, IONS, METALS, H2O, WATER_EPSR, SEMICONDUCTORS } = kit;
+  const { semiconductor, ohmic, bath, aqueous, metal, AgAgCl, SHE, RHE, units, hodgkinHuxley, IONS, METALS, H2O, WATER_EPSR, SEMICONDUCTORS } = kit;
   need(driftlet.units === kit.units, 'driftlet.units is the kit\'s');
   for (const [k, v] of Object.entries(IONS)) { num(v.z, `IONS.${k}.z`); num(v.D, `IONS.${k}.D`); num(v.mu0, `IONS.${k}.mu0`); }
   for (const [k, v] of Object.entries(METALS)) { num(v.rho, `METALS.${k}.rho`); num(v.conductivity, `METALS.${k}.conductivity`); }
@@ -452,6 +452,7 @@ export function usage({ driftlet, kit, plot }) {
   arr(kit.level(rest, couple), 'level(r, half)');
   arr(kit.level(rest, AgAgCl, { standard: false }), 'level(r, AgAgCl)');
   num(SHE.offset, 'SHE.offset');
+  str(RHE.name, 'RHE.name');
   const warm = kit.agAgCl(310.15);
   num(warm.offset, 'agAgCl(T).offset'); num(warm.fixed.AgCl, 'agAgCl(T).fixed.AgCl');
   num(kit.waterMu0(310.15), 'waterMu0(T)');
@@ -850,7 +851,7 @@ export function optionKeys({ driftlet, kit, plot }) {
   const update = { resample: 0 };
   optionsHeld('particles update', update, { resample: true }, (o) => swarm.update(eq, o));
   /** @type {OptionsPlan<Kit['check'], 1>} */
-  const check = { refine: 0, tol: 0, order: 0 };
+  const check = { refine: 0, tol: 0, order: 0, stability: 0 };
   optionsHeld('check', check, null, (o) => kit.check(eq, o));
   /** @type {OptionsPlan<Kit['traces'], 1>} */
   const traces = { species: 0, standard: 0, phi: 0, energy: 0, levels: 0, labels: 0, shifts: 0, definition: 0 };
@@ -1089,6 +1090,9 @@ export function variants({ driftlet, kit }) {
   const reference = { string: 'Cl-', object: { ion: kit.AgAgCl.ion, offset: kit.AgAgCl.offset } };
   variantsHeld('BathDef.reference', reference, (ref) => run(salt({ contacts: { left: bath({ 'K+': 100, 'Cl-': 100 }, { reference: ref, V: 0 }), right: bath({ 'K+': 10, 'Cl-': 10 }, { reference: ref, I: 0 }) } })));
 
+  /** @type {Probes<NonNullable<import('driftlet').LightDef['alpha']>>} */
+  const alpha = { number: 1e5, object: { Si: 1e5 } };
+  variantsHeld('LightDef.alpha', alpha, (a) => run(diode({ light: { sun: typeof a === 'number' ? { material: 'Si', flux: 1e-3, alpha: a } : { flux: 1e-3, alpha: a } } })), ['object']);
   /** @type {Probes<import('driftlet').LightDef['toward']>} */
   const toward = { '+x': '+x', '-x': '-x' };
   variantsHeld('LightDef.toward', toward, (to) => run(diode({ light: { sun: { material: 'Si', flux: 1e-3, alpha: 1e5, toward: to } } })));

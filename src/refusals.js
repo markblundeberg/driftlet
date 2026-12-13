@@ -13,7 +13,8 @@
 // advance.js heldFault, steady.js's ramp). Where the solver only failed, the reason says driftlet couldn't find the
 // answer, not that there is none.
 //
-//   limit.depleted     a held current used up a species where it takes it (with the current the steady ramp reached)
+//   limit.depleted     a current used up a species where it takes it (with the current the steady ramp reached, or the one at an
+//                      analytic layer whose salt has gone)
 //   limit.full         a held current filled, or emptied, a lattice's surface faster than it spreads
 //   steady.charging    the held current charges what has no way out: no steady state
 //   solve.not-found    no steady state found, how far the ramp got
@@ -107,7 +108,8 @@ const SAYS = {
     const m = moved(f), one = m.length === 1 ? m[0] : null, gone = f.electrode ? { species: f.electrode.all, where: f.electrode.where } : f.ranOut;
     const now = one ? `${one.k === 'I' ? c.current(one.to) : `${fig(one.to, 3)} V`} at '${one.name}'` : 'these settings', from = one ? fig(one.from, 3) : 'rest';
     const reached = one ? (one.k === 'I' ? c.current(one.at) : figVolts(one.at, 3)) : `${fig(100 * f.fraction)}% of the way`;
-    if (gone && f.limited && one?.k === 'I') return { code: 'limit.depleted', reason: `No steady state found for ${now}: as the current grows from ${from}, the ${c.names(gone.species)} ${c.at(gone)} ${gone.species.length > 1 ? 'run' : 'runs'} out at about ${reached}. Hold less, such as I: { ${key(one.name)}: ${fig(within(one.at, 0.9))} }, or use advance to watch it run out.` };
+    const most = one?.k === 'I' ? one.at * (1 - f.over) : NaN; // (what the solution could carry, where coarse cells pass more)
+    if (gone && f.limited && one?.k === 'I') return { code: 'limit.depleted', reason: `No steady state found for ${now}: as the current grows from ${from}, the ${c.names(gone.species)} ${c.at(gone)} ${gone.species.length > 1 ? 'run' : 'runs'} out at about ${c.current(most)}. Hold less, such as I: { ${key(one.name)}: ${fig(within(most, 0.9))} }, or use advance to watch it run out.` };
     // (a held current that a junction or a limit stops short of still has its voltage to hold)
     const other = one?.k === 'I' ? `Hold the voltage instead, V: { ${key(one.name)}: … }, and read the current` : 'Go there in small steps, each from the last result, dev.solve({ from: s, … })';
     if (!(Math.abs(f.fraction) >= 1e-3)) return notFound(`for ${now}: moving there from ${from} failed at once. There may still be one. ${other}, or try a finer grid.`);
@@ -158,6 +160,8 @@ const SAYS = {
   fold: () => ({ code: 'statistics.fold', reason: 'The ions here are too concentrated for the Debye–Hückel statistics, whose formula has no answer past a certain strength. Use less salt, a larger a, or leave statistics out of the material.' }),
   layer(f, c) {
     const face = `The double layer at face '${f.face}'`, region = c.w.region(f.region);
+    // (in a run the current there is of the moment, no limit)
+    if (f.how === 'drained') return { code: 'limit.depleted', reason: `The ${c.names(f.species)} at face '${f.face}' ${f.species.length > 1 ? 'have' : 'has'} run out${f.passed ? ' on the way there' : ''}${c.verb === 'advance' ? '' : `: about ${c.current(Math.abs(f.current))} is all that can reach it`}, and diffuse (a formula, not the grid) can't follow the double layer past that. Use a smaller voltage or current.` };
     if (f.how === 'cell') return { code: 'grid.layer', reason: `At face '${f.face}' diffuse puts the whole double layer inside one grid cell, and that cell is too short: ${figLength(f.cell)}, where ${figVolts(Math.abs(f.drop))} across the layer needs ${figLength(f.want)}. Give ${region} a grid with ${cellOf(f, c)}.` };
     if (f.how === 'drop') return { code: 'layer.drop', reason: `${face} ${f.passed ? 'reaches' : 'has'} ${figVolts(Math.abs(f.drop))} across it${f.passed ? ' on the way there' : ''}, more than diffuse (a formula, not the grid) can describe here. Use a smaller voltage or current, or more salt, or give the material of ${region} an epsr, to resolve the layer on the grid.` };
     if (f.how === 'reach') return { code: 'layer.reach', reason: `${face} is too thick for diffuse, a thin layer's formula: its Debye length is ${figLength(f.debye)}, in ${figLength(f.span)} of ${region}. ${f.held ? 'Use a smaller current or more salt, make' : 'Use more salt, make'} the region longer, or give its material an epsr to resolve it on the grid.` };
@@ -176,7 +180,7 @@ const SAYS = {
   undecided(f, c) {
     const modes = c.raw.modes ?? [], n = modes.length, grows = modes.some((m) => (m.lambda?.re ?? m.re) > 10 * m.error);
     if (grows) return { code: 'stability.undecided', reason: "driftlet couldn't decide whether this steady state is stable: one disturbance it checked grows, but a second check says none can. Disturb the state a little, advance, and see whether it comes back." };
-    return { code: 'stability.undecided', reason: `driftlet couldn't decide whether this steady state is stable: ${n ? `${n > 1 ? `none of the ${n} disturbances` : 'the one disturbance'} it checked ${n > 1 ? 'is' : "isn't"} sure to grow, but it may have missed one` : 'it found no disturbance it could check'}. ${f.contour ? 'Disturb the state a little, advance, and see whether it comes back' : 'contour: true counts the growing ones directly'}.` };
+    return { code: 'stability.undecided', reason: `driftlet couldn't decide whether this steady state is stable: ${n ? `${n > 1 ? `none of the ${n} disturbances` : 'the one disturbance'} it checked ${n > 1 ? 'is' : "isn't"} sure to grow, but it may have missed one` : 'it found no disturbance it could check'}${f.contour ? ", and the count of the growing ones (contour: true) couldn't be finished" : ''}. ${f.contour ? 'Disturb the state a little, advance, and see whether it comes back' : 'contour: true counts the growing ones directly'}.` };
   },
   modes: (f) => ({ code: 'stability.modes', reason: `The state is ${f.verdict}, which was checked apart from the list of modes. ${f.resolved ? 'Those listed are good, but one that dies away more slowly may be missing' : `Not all ${f.asked} modes asked for were found, so the list may have gaps`}: numerics: { dimension: 128 } searches wider.` }),
   search: () => ({ code: 'stability.failed', reason: "driftlet couldn't judge whether this steady state is stable: its search failed here. Disturb the state a little, advance, and see whether it comes back." }),

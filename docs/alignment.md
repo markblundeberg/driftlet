@@ -97,6 +97,9 @@ const Ec = (k) => -r.Vstd['e-'][k], Ev = (k) => -r.Vstd['h+'][k]; // eV
 console.log(dipole.toFixed(2), (Ec(g) - Ec(g - 1)).toFixed(2), (Ev(g - 1) - Ev(g)).toFixed(3)); // => -0.27, 0.27, 0.104 (ΔE_c = χ_L − χ_R; ΔE_v from the gaps)
 ```
 
+(The usual estimate for this pair is 62% of the gaps' difference, 0.23 eV, as
+[data.md's alloy](data.md#alloys-and-other-materials-from-these) has it: affinities miss by tens of meV here.)
+
 `vacuumDipole` gives $`\phi_R - \phi_L = (V_{\mathrm{vac}} - \phi)_L - (V_{\mathrm{vac}} - \phi)_R`$,
 each side's $`V_{\mathrm{vac}} - \phi`$ coming from its anchor and offset (`vacuumLevel` gives one
 side's). Its two sides are the face's, left then right as the regions run: given the other way
@@ -180,8 +183,8 @@ const def = {
 const dipole = vacuumDipole(def, { material: 'Si', anchor: 'e-', offset: 4.05 }, { material: 'water', anchor: 'H+', offset: 4.44 });
 def.interfaces = { 'si|sol': { dipole } };
 const r = compile(def).solve(), g = r.region.indexOf(1);
-const EcVsSHE = -(r.Vstd['e-'][g - 1] - level(r, SHE, { standard: true })[g]); // eV, at the face
-console.log(dipole.toFixed(2), EcVsSHE.toFixed(2)); // => 0.39, 0.39 (E_c above SHE by 4.44 − χ)
+const EcVsSHE = -(r.Vstd['e-'][g - 1] - level(r, SHE, { standard: true })[g]); // E_c above SHE at the face, eV: 4.44 − χ
+console.log(dipole.toFixed(2), EcVsSHE.toFixed(2)); // => 0.39, 0.39
 ```
 
 **Solvent | solvent.** Each solvent's own absolute-SHE-type value (its Trasatti-type offset)

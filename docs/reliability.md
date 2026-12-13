@@ -158,6 +158,8 @@ What's been measured:
   all they are asked, 7 are skipped and 12 miss something: φ by 2 mV, or 11% of one concentration at one node beside a steep front, at most. In a longer
   run (1200) the largest misses are a cross-section and a length edited together at open circuit, whose
   voltage depends on which comes first, or on having gone out and back, by up to 30 mV.
+- **One run, cut many ways**, `npm run cuts` (bench/cuts.js), in CI: a random transient with `until` run whole, in frames of a budget, in
+  slices, through clones, edits, a Worker and `live()`, all of which must stop at one moment or end in one state.
 - **Whether a slider goes on**, `npm run goes-on` (bench/goes-on.js), in CI: the fuzzer above judges what a carry makes, this that
   there is one. The examples' devices on these pages and the stress families', at rest, at held currents and behind resistances, each with a tenth
   more length, half as much D again, a capacitance, a rate, a μ°: does the state carry, and does the next nanosecond run from it? All
@@ -199,6 +201,12 @@ December 2026, each estimate against the same device on cells 8 and 16 times fin
   across the junction demo's salt bridge, 1.7%.
 - **The default grid isn't a guarantee.** It suits most devices, but `perovskiteCell()` without the `grid` the kit gives it reads its
   current 4.9% low, and says so. Give a thin layer its own `hmin`.
+
+**What a small signal drives.** `impedance()` and `stability()` size the layers their response charges, whatever the state
+holds. On 120 random blocking cells at zero charge, with and without a Stern gap, first cells from a fiftieth of a Debye length
+to some hundred, 192 of 360 impedances were off by over 2%, and each was sized to within 0.5% of its error (Macdonald's closed form). A
+state that holds charge is rougher: on MOS capacitors it said 1.4 times what a finer grid showed. test/signal-layer.test.js
+draws such cells at 0 to 0.15 V through every verb: each reading over 5% off is warned of, or fails `check(r)`.
 
 **Where it doesn't reach.** Transients have no estimate: run one again on a finer grid. A charging double
 layer whose cells are longer than its Debye length is warned of (`grid.debye`) from its first

@@ -18,7 +18,7 @@ export function fig(v, digits = 2) {
   return a !== 0 && (a < 1e-3 || a >= 1e6) ? x.toExponential().replace('+', '') : String(x);
 }
 export function figLength(x, digits = 2) {
-  const a = Math.abs(x), [s, u] = a === 0 || a >= 1 ? [1, 'm'] : a < 1e-6 ? [1e9, 'nm'] : a < 1e-3 ? [1e6, 'µm'] : [1e3, 'mm'];
+  const a = Math.abs(Number(x.toPrecision(digits))), [s, u] = a === 0 || a >= 1 ? [1, 'm'] : a < 1e-6 ? [1e9, 'nm'] : a < 1e-3 ? [1e6, 'µm'] : [1e3, 'mm'];
   return `${fig(x * s, digits)} ${u}`;
 }
 export function figVolts(v, digits = 2) { return Math.abs(v) < 1 ? `${fig(v * 1e3, digits)} mV` : `${fig(v, digits)} V`; }

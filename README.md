@@ -126,8 +126,8 @@ const dev = compile({
 const iLim = (4 * FARADAY * 1.648e-9 * c0) / L;
 let r = dev.solve();
 for (const V of [0.05, 0.1, 0.2, 0.4]) {
-  r = dev.solve({ from: r, V: { right: V } }); // silver dissolves on the right and plates on the left
-  console.log(`${V} V: I/i_lim = ${(r.terminals.right.current / iLim).toFixed(3)}`); // => 0.451, 0.750, 0.960, 0.999: tanh(V/4V_T)
+  r = dev.solve({ from: r, V: { right: V } }); // silver dissolves on the right, plates on the left: I/i_lim = tanh(V/4V_T)
+  console.log(`${V} V: I/i_lim = ${(r.terminals.right.current / iLim).toFixed(3)}`); // => 0.451, 0.750, 0.960, 0.999
 }
 ```
 
@@ -278,6 +278,7 @@ npm run bench      # the solver's work counters against bench/baseline.json (--c
 npm run stress     # random devices, every result checked
 npm run promise    # random transients, each held to advance's promise against finer references
 npm run carry      # random edits, each carried state judged by saying the edit another way
+npm run cuts       # random transients run whole, in frames, slices, clones, a Worker and live(): one answer
 npm run goes-on    # the docs' devices edited as a slider does: each carries, and steps on (--check, --save, --against)
 npm run types      # TypeScript declarations from the JSDoc (fetches TypeScript via npx)
 npm run smoke      # every demo in headless Chrome, every control to its extremes (CHROME=… to choose)

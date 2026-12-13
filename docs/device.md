@@ -281,7 +281,9 @@ console.log(`E_c rises ${(Ec(end) - Ec(0)).toFixed(4)} eV, E_v ${Math.abs(Ev(end
   device, $`\phi`$ in that convention. A real polarization, a polar crystal's, goes in the same
   way: GaN's at an AlGaN face is a `sheetCharge`, a graded one a `fixedCharge` profile.)
 - **Faces and contacts read the edge**: an alignment (`step`) beside a graded region is between
-  the standard levels at its edge, and a bath at a graded end is the material as it is there.
+  the standard levels at its edge, and a bath at a graded end is the material as it is there. Between two
+  regions of one material a face needs no entry, graded or not: $`\phi`$ is continuous there, and a grade that
+  ends at another $`\mu^\circ`$ than its neighbour's leaves that step in the band.
 - **Not graded**: the $`c_{\mathrm{ref}}`$ of a species under lattice or Debye–Hückel statistics,
   a built-in $`D_{\mathrm{inhomog}}(x)`$ within a region (another convention's polarization is
   fixed charge: above), and kinetics (a reaction's rate constants are the material's).
@@ -301,9 +303,9 @@ interfaces: {
     species: { 'K+': { type: 'permeability', P: 1e-8 }, 'A-': 'blocked' },
   },
   'Pt|sol': {                                                      // an electrode
-    capacitance: { C: 0.2, zeroCharge: -0.4 },
+    capacitance: { C: 0.2, zeroCharge: 0.3 },
     diffuse: { epsr: 78.4 },
-    reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-4, alpha: 0.5 }],
+    reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 0.05, alpha: 0.5 }],
   },
 }
 ```
@@ -391,7 +393,7 @@ What it asks of the grid, and refuses by name otherwise:
 What it doesn't cover (resolve the layer on the grid for these): ions under a statistics model
 (a lattice's crowding, Debye–Hückel: refused, since Gouy–Chapman's isotherm is of ideal ions); a
 salt run out at the electrode, past an unsupported electrolyte's limiting current, where the real
-layer spreads into the solution; ions of different sizes, and the field's lowering of ε near the
+layer spreads into the solution (refused as `limit.depleted`, with the current); ions of different sizes, and the field's lowering of ε near the
 plane. [Internals](internals.md#diffuse-layers) has the layer's construction and
 what each limit was measured to.
 
@@ -399,7 +401,9 @@ what each limit was measured to.
 `inner: { sol: … }` on `'Pt|sol'`): an inner Helmholtz plane on that side of a membrane or on a
 metal's electrolyte side, `C` its gap to the side's outer plane
 (F/m²), and the ions that adsorb on it specifically, `adsorbates: { 'Cl-': { mu0, sites, g, k,
-theta0 } }`: `sites` in mol/m², a Frumkin interaction `g` (0 is Langmuir), an adsorption rate `k`
+theta0 } }`: `mu0` on the dissolved ion's own scale (its μ° plus the adsorption energy: for Cl⁻ bound by
+10 kJ/mol, −131.2 − 10 kJ/mol; written as −10 alone, nothing adsorbs, and `definition.adsorbate-mu0`
+says so), `sites` in mol/m², a Frumkin interaction `g` (0 is Langmuir), an adsorption rate `k`
 (mol/(m²·s)). Each result reports the planes' $`\phi`$ as `interfaces['A|B'].planes` and each
 adsorbate's `theta` and `mu` as `.adsorbates`
 ([internals](internals.md#inner-planes-and-adsorbates)).
@@ -425,10 +429,10 @@ would short-circuit the kinetics. Nothing crosses a metal's face but by a reacti
 stoichiometric coefficients ($`\nu < 0`$ consumed, $`\nu > 0`$ produced by the forward reaction):
 
 ```js nocheck
-{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-4, alpha: 0.5 }             // a metal on one side
-{ equation: 'Ag+ + e- = Ag(s)', fixed: { 'Ag(s)': 0 }, k0: 1e-3 }  // Ag⁺ + e⁻ ⇌ Ag(s)
-{ equation: 'Li+(left) = Li+(right)', k0: 1e-3 }                   // Li⁺ transfer
-{ nu: { 'e-': -1, 'Fe3+': -1, 'Fe2+': 1 }, k0: 1e-4, alpha: 0.5 }  // the first, as nu
+{ equation: 'Fe3+ + e- = Fe2+', k0: 0.05, alpha: 0.5 }             // a metal on one side: this couple's rate on platinum
+{ equation: 'Ag+ + e- = Ag(s)', fixed: { 'Ag(s)': 0 }, k0: 2.5, alpha: 0.26 }  // Ag⁺ + e⁻ ⇌ Ag(s), as measured
+{ equation: 'Li+(left) = Li+(right)', k0: 1e-3 }                   // Li⁺ transfer (the rate illustrative)
+{ nu: { 'e-': -1, 'Fe3+': -1, 'Fe2+': 1 }, k0: 0.05, alpha: 0.5 }  // the first, as nu
 ```
 
 In an equation, terms are separated by ` + ` (with spaces), sides by `=`, a coefficient is an
@@ -458,17 +462,20 @@ reports the rates as `interfaces['A|B'].rates`, and what they make of each speci
 
 For a reaction transferring $`n`$ electrons, the full affinity changes by $`nF`$ per volt of
 overpotential. At fixed concentrations the high-overpotential Tafel slopes have magnitudes
-$`RT\ln(10)/(\alpha nF)`$ on the reduction side and $`RT\ln(10)/((1-\alpha)nF)`$ on the oxidation side.
-A measured slope gives the product $`\alpha n`$ or $`(1-\alpha)n`$, respectively.
+$`RT\ln(10)/(\alpha nF)`$ in the direction the reaction is written and $`RT\ln(10)/((1-\alpha)nF)`$ in the
+other, so $`\alpha`$ is the cathodic coefficient of a reaction written as a reduction (`Fe3+ + e- = Fe2+`)
+and the anodic one of the same couple written as an oxidation. A measured slope gives the product
+$`\alpha n`$ or $`(1-\alpha)n`$, respectively.
 For a textbook heterogeneous rate constant $`k^\circ`$ defined at a common $`c_\mathrm{ref}`$,
 convert cm/s to m/s and multiply by $`c_\mathrm{ref}`$ in mol/m³ to get `k0`. At 1 M,
-1 cm/s gives `k0: 10` mol/(m²·s).
+1 cm/s gives `k0: 10` mol/(m²·s). (Fe³⁺/Fe²⁺ on platinum is measured at 1e-3 to 3e-2 cm/s, and silver in Ag⁺ at
+24 A/cm² for 1 M, $`k_0`$ = 2.5: N. Tanaka and R. Tamamushi's tables, Electrochim. Acta 9, 963 (1964).)
 
 **Marcus–Hush–Chidsey kinetics** replaces `alpha` with `lambda`, the reorganization energy (J/mol;
 `units.eV(0.5)` for 0.5 eV), for one electron to or from a metal (its carrier with $`|\nu z| = 1`$):
 
 ```js nocheck
-{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-4, lambda: units.eV(0.5) }
+{ equation: 'Fe3+ + e- = Fe2+', k0: 0.05, lambda: units.eV(0.5) }
 ```
 
 Butler–Volmer's exponentials stand for one electron level in the metal. The metal has a band
@@ -633,11 +640,13 @@ const dev = compile({
 });
 const r = dev.solve(); // the pump–leak steady state
 const m = r.interfaces['out|in'];
-console.log(`V_m = ${(1e3 * m.V).toFixed(1)} mV, pump ${m.rates[0].rate.toExponential(2)} mol/(m²·s)`); // => -74.3 mV, 5.89e-8
+console.log(`V_m = ${(1e3 * (r.phi.at(-1) - r.phi[0])).toFixed(1)} mV, ${(1e3 * m.V).toFixed(1)} of it the membrane's own; pump ${m.rates[0].rate.toExponential(2)} mol/(m²·s)`); // => -76.0 mV, -74.3, 5.89e-8
 ```
 
-`interfaces['A|B'].V` is the membrane potential: the voltage across the membrane, right less left,
-between its outer planes. (It is read where both sides are one material, or the face has gates;
+`interfaces['A|B'].V` is the membrane's own drop, right less left, between its outer planes. The membrane
+potential an electrode pair in the baths measures, and Goldman's equation gives, is φ's difference
+between the two solutions (`r.phi` at the ends, or the terminals' V between two baths read by
+`reference: 'phi'`), which adds the two diffuse layers' drops: −76.0 mV here against −74.3. (It is read where both sides are one material, or the face has gates;
 between two materials the $`\phi`$ step is a Galvani difference, bookkeeping, and reading it throws
 saying so.) A bath's terminal voltage is its reference's reading instead, so between two different
 solutions it differs from $`\Delta\phi`$ by that reference ion's Nernst term; between two baths
@@ -692,10 +701,14 @@ import { aqueous, bath, hodgkinHuxley } from 'driftlet/kit';
 
 const T = 279.45; // their 6.3 °C
 const hh = hodgkinHuxley({ T });
-const sea = { 'Na+': 440, 'K+': 20, 'Cl-': 460 }, axoplasm = { 'Na+': 50, 'K+': 400, 'Cl-': 450 };
+// the leak is Cl⁻'s, so how little of it is inside sets the rest; A⁻ is the axoplasm's other anions
+const sea = { 'Na+': 400, 'K+': 16, 'Cl-': 380, 'A-': 36 }, axoplasm = { 'Na+': 50, 'K+': 400, 'Cl-': 40, 'A-': 410 };
+const water = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T });
+water.species.push({ name: 'A-', z: -1, cRef: 1000 });
+water.materials.water.species['A-'] = { D: 5e-10, mu0: 0 };
 const dev = compile({
   T,
-  library: [aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T })],
+  library: [water],
   regions: [
     { name: 'out', material: 'water', length: 1e-5, c0: sea },
     { name: 'in', material: 'water', length: 1e-5, c0: axoplasm },
@@ -706,7 +719,7 @@ const dev = compile({
       diffuse: { epsr: 86 },
       gates: hh.gates, // m, h, n
       gating: { ...hh.gating, inside: 'in' }, // their fit's voltage, 'bath-to-bath'
-      species: hh.species, // Na⁺ (G·m³h), K⁺ (G·n⁴) and the leak (Cl⁻)
+      species: { ...hh.species, 'A-': 'blocked' }, // Na⁺ (G·m³h), K⁺ (G·n⁴) and the leak (Cl⁻)
     },
   },
   contacts: { left: bath(sea, { reference: 'phi', V: 0 }), right: bath(axoplasm, { reference: 'phi', V: -0.065 }) },
@@ -714,6 +727,8 @@ const dev = compile({
 const r = dev.solve(); // a voltage clamp at −65 mV, their rest
 const { m, h, n } = r.interfaces['out|in'].gates;
 console.log(m.toFixed(3), h.toFixed(3), n.toFixed(3), dev.gating['out|in'].k.toFixed(3)); // => 0.053, 0.596, 0.318, 0.988
+const free = dev.advance({ from: r, by: 0.05, I: { right: 0 } }); // let go, it stays: no current held it there
+console.log(`${(1e3 * free.terminals.right.V).toFixed(1)} mV after 50 ms`); // => -65.1 mV after 50 ms
 ```
 
 The gates scale links and nothing else: they hold no charge (the small gating current of the
@@ -861,6 +876,7 @@ regions it runs in.
 ```js nocheck
 light: {
   sun: { material: 'Si', flux: 1e-3, alpha: 1e6 },                 // a beam: mol/(m²·s) of photons, absorbed at α (1/m)
+  blue: { flux: 1e-3, alpha: { AlGaAs: 2e7, GaAs: 1e6 } },         // a beam several materials absorb: each one's α, no material
   lamp: { material: 'Si', rate: 10, from: 0.9e-6, to: 1.1e-6 },    // or a uniform rate, mol/(m³·s), over [from, to]
 }
 ```
@@ -871,8 +887,39 @@ $`G = \Phi\alpha\,e^{-\alpha\,\mathrm{depth}}`$, entering from the left (`toward
 default) or the right (`'-x'`), its depth the path through its own `material`: other materials
 are transparent to it, and what isn't absorbed leaves the device. Each node takes what is
 deposited in its box, so the total generated is $`\Phi(1 - e^{-\alpha d})`$ on any grid. `from` and
-`to` (device x, m) bound either kind. A beam absorbed by several materials is one source per
-material.
+`to` (device x, m) bound either kind.
+
+**One beam through several materials** is one source, with `alpha` by material and no `material`. It is
+absorbed along its path, so what a window takes never reaches the layer behind it, at any
+thickness of either:
+
+```js
+import { compile, units } from 'driftlet';
+import { ohmic, semiconductor } from 'driftlet/kit';
+
+// blue light through a p-AlGaAs window into a GaAs junction
+const alloy = semiconductor('GaAs', { material: 'AlGaAs' });
+alloy.materials.AlGaAs.species['h+'].mu0 = units.eV(1.80); // its gap; the mobilities are still GaAs's
+const dev = compile({
+  T: 300, library: [alloy, semiconductor('GaAs')],
+  regions: [
+    { name: 'window', material: 'AlGaAs', length: units.um(0.1), acceptors: units.perCm3(1e18) },
+    { name: 'emitter', material: 'GaAs', length: units.um(0.5), acceptors: units.perCm3(1e17) },
+    { name: 'base', material: 'GaAs', length: units.um(2.5), donors: units.perCm3(1e17) },
+  ],
+  interfaces: { 'window|emitter': { step: { species: 'e-', value: units.eV(-0.23) } } },
+  contacts: { left: ohmic({ carriers: ['h+'], V: 0, phi: 'uncharged' }), right: ohmic({ carriers: ['e-'], V: 0, phi: 'uncharged' }) },
+  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { AlGaAs: 4e8, GaAs: 4e8 } }],
+  light: { blue: { flux: 1e-3, alpha: { AlGaAs: 2e7, GaAs: 1e6 } } },
+  grid: { hmin: units.nm(0.5), hmax: units.nm(25) },
+});
+const share = (r) => { const { absorbed, transmitted } = r.light.blue; return [absorbed.window, absorbed.emitter + absorbed.base, transmitted].map((x) => `${(100 * x / 1e-3).toFixed(1)}%`).join(', '); };
+console.log(share(dev.solve())); // => 86.5%, 12.9%, 0.7% (the window, the GaAs, and out of the back)
+console.log(share(dev.edit({ 'regions/window/length': units.nm(25) }).solve())); // => 39.3%, 57.6%, 3.0%
+```
+
+A material `alpha` doesn't name is transparent to the beam. Two sources of one material each are two beams, and each takes all of its
+own flux; where two have the same flux and go the same way, the result asks whether they were meant as one (`definition.beam-twice`).
 
 For the AM1.5G reference spectrum in crystalline silicon at 300 K, use
 `light: siliconSunlight()` from [the kit](kit.md#sunlight).
@@ -896,7 +943,8 @@ measured: [a template](templates.md#a-lamp-switched-off-the-photovoltages-decay)
 
 Each result reports `light[name]`: `{ rate, total, multiple }`, the events it makes at every node
 (mol/(m³·s), each making `makes`; `NaN` outside its material), their total through the
-cross-section (mol/(m²·s)), read as `bulkReactions` are, and the call's multiple.
+cross-section (mol/(m²·s)), read as `bulkReactions` are, and the call's multiple. A beam also says where its
+photons went: `absorbed`, by region, and `transmitted`, what leaves the device; together they are its flux.
 
 It is a driven source, not a reservoir: its rate doesn't depend on the quasi-Fermi splitting, so
 there is no stimulated emission in it, and detailed balance with the light (Shockley–Queisser's)
@@ -974,9 +1022,12 @@ electrochemical potential in equilibrium with the bath, and the terminal's V is 
 reads:
 
 - **a species of `c`** (`'Cl-'`): an electrode reversible to that ion; V is the ion's own level.
-- **a kit electrode** (`AgAgCl`, `SHE`): a real reference electrode's wire, a constant from its
-  ion's level ($`-\mu^\circ_{\mathrm{AgCl}}/F`$ below Cl⁻'s for Ag/AgCl, evaluated at the device's T
-  from 0 to 50 °C, with 1.138 V at 25 °C). Between two alike
+- **a kit electrode** (`AgAgCl`, `RHE`): a real reference electrode's wire, dipped in the bath itself: a
+  constant from its ion's level there ($`-\mu^\circ_{\mathrm{AgCl}}/F`$ below Cl⁻'s for Ag/AgCl, evaluated
+  at the device's T from 0 to 50 °C, with 1.138 V at 25 °C). So `AgAgCl` moves with the bath's chloride
+  (0.340 V against SHE in 10 mM; the saturated-KCl electrode of a data sheet, 0.197 V, has its own
+  solution), and a hydrogen electrode with its pH. `SHE` dipped so is an RHE, and warns off 1 M H⁺,
+  `definition.she`, with the `offset` that makes it read SHE. Between two alike
   the constant cancels; against a metal electrode it is what makes V the cell's voltage.
 - **`'phi'`**: V is the bath's own $`\phi`$, an ideal salt bridge (no junction potential), the
   convention by which membrane potentials are $`\phi`$ differences. Allowed only where it is
@@ -1013,11 +1064,13 @@ a strictly neutral material of neutral species):
   neutral at equilibrium, computed once at compile (what `'bulk'` is with every species held; the
   plate then holds the field's charge in transients and under a rate link's current). For
   example, a Schottky barrier $`\phi_B`$ on n-type material with $`\mu^\circ_{\mathrm{e}^-} = 0`$ is
-  `zeroCharge: φ_B`. With a carrier linked in equilibrium, a pinned contact sets that carrier's
+  `zeroCharge: φ_B`. On p-type silicon a barrier $`\phi_B`$ for holes is `zeroCharge: E_g − φ_B`: either way it is
+  $`E_c - E_F`$ at the metal (eV), because the library's h⁺ has the gap for its $`\mu^\circ`$. With a carrier linked in equilibrium, a pinned contact sets that carrier's
   density at the edge,
   $`c_{\mathrm{edge}} = c_{\mathrm{ref}} \exp\big((z F\,\mathtt{zeroCharge} - \mu^\circ)/RT\big)`$, so a contact
   that injects holes at $`N_v`$ (their `cRef`, $`\mu^\circ = 0`$) is `zeroCharge: 0`, and a 0.5 eV
-  barrier for them is `zeroCharge: -0.5`. This is the contact for a layer of one carrier with
+  barrier for them is `zeroCharge: -0.5`. A plate that comes out holding more
+  carriers than a solid has atoms, its sign turned over or the other band's edge meant, says so (`definition.barrier`). This is the contact for a layer of one carrier with
   nothing to neutralise it (a hole-only organic diode), where local neutrality can't hold.
 - `capacitance: { C, zeroCharge }` (in place of `phi`): a gate or Stern layer to a conductor at
   the terminal voltage V. The displacement into the device is
@@ -1169,7 +1222,7 @@ ports: {
   iron: {
     region: 'film', terminal: 'e-', V: -0.5,
     area: 1 / 100e-6,           // m²/m³: a film 100 µm thick on the metal
-    reactions: [
+    reactions: [ // (illustrative rates)
       { equation: 'Fe2+ + 2 e- = Fe(s)', fixed: { 'Fe(s)': 0 }, k0: 5e-6, alpha: 0.5 },
       { equation: 'O2 + 2 H2O + 4 e- = 4 OH-', fixed: { H2O: -237.13e3 }, k0: 3e-9, alpha: 0.125 },
     ],
@@ -1219,7 +1272,7 @@ ports: {
   iron: {
     region: 'film', terminal: 'e-', V: 0, area: 1 / 100e-6,
     surface: { 'Fe(OH)2': { mu0: -490e3, capacity: 2e-5, theta0: 1e-6 } }, // theta0: the start
-    reactions: [
+    reactions: [ // (illustrative rates)
       { equation: 'Fe2+ + 2 e- = Fe(s)', fixed: { 'Fe(s)': 0 }, k0: 5e-6, alpha: 0.5, bare: true },  // dissolves where bare
       { equation: 'Fe(s) + 2 OH- = Fe(OH)2 + 2 e-', fixed: { 'Fe(s)': 0 }, k0: 1e-4, alpha: 0.5 }, // the film forms, on bare sites
       { equation: 'O2 + 2 H2O + 4 e- = 4 OH-', fixed: { H2O: -237.13e3 }, k0: 3e-9, alpha: 0.125 }, // on film or not
@@ -1448,7 +1501,7 @@ twice as fine, and says how far off each reading is on this one
   double layer lies inside one cell, that grid gives it the `hmin` it needs. A blocking contact's charge is warned of
   too, since in a steady state it has nothing else to read. Any other
   stored charge isn't (`gridErrors` has it). A solve from a state, a
-  slider's, isn't judged, so read the warnings of the page's first solve. Beside `grid.drift`, below,
+  slider's, isn't judged so (but for a salt running out, `grid.depleted`, below), so read the warnings of the page's first solve. Beside `grid.drift`, below,
   which has already said the grid is too coarse, this one is silent.
 - **A double layer or junction the grid doesn't resolve is warned of**, code `grid.debye`, where
   its cell against its local Debye length passes the point at which that kind of layer was
@@ -1468,12 +1521,16 @@ twice as fine, and says how far off each reading is on this one
   extra diffusion along the drift, $`(\mathrm{Pe}/2)\coth(\mathrm{Pe}/2)`$ times the real one for
   a cell of drift $`\mathrm{Pe}`$ in kT. The warning names the region, species, field and an `hmax`
   that would do. A depletion region's flux is nearly constant, which the scheme is exact for, so a
-  junction doesn't trip it. In a transient it judges the moment, not the history: a packet
+  junction mostly doesn't trip it; what is generated inside one is swept out through its long cells,
+  so a reverse-biased one can (a Si diode at −5 V with SRH, its current 2% low). In a transient it judges the moment, not the history: a packet
   keeps the width it was wrongly given, but the warning shrinks and can stop as it flattens, so heed
   even one from early in the run.
 - **Grade toward wherever a profile is steep**: double layers, and electrodes where a species is
-  depleted. Near a limiting current the depleted species' profile is steep in a thin layer at the
-  electrode, and a uniform grid there overshoots.
+  depleted. In a strictly neutral salt with nothing else to carry the current (a lone AgNO₃, a battery's
+  electrolyte, the water beside an ion-exchange membrane) the field goes as 1/c, and where c falls to near 0 inside
+  one cell the grid passes more than the solution could: a limiting current that goes on climbing
+  with the voltage, 11% over on cells a tenth of the layer. Every verb's state is judged, and warns,
+  `grid.depleted`, where what flows may read over 1% too large, by how much and with the `hmin` that mends it.
 - **Lower `ratio` where a rate changes sharply across graded cells** (SRH generation across a
   depletion layer): the error then follows the grading, not `hmin`.
 - **A homogeneous reaction feeding an electrode** (a CE mechanism) works within its reaction
@@ -1605,7 +1662,7 @@ const zp = dev.impedance({ from: rest, f: [0.01, 1e4], profiles: true });
 console.log(zp.points.map(({ profile: p }) => `${Math.hypot(p.c['Ag+'].re.at(-1), p.c['Ag+'].im.at(-1)).toFixed(3)} mM/V`).join(', ')); // => 97.304 mM/V, 3.452 mM/V
 
 const run = dev.advance({ from: rest, by: 1, V: { right: 0.05 }, record: { times: [0.01, 1] } }); // one second, adaptively
-console.log(run.trace.terminals.right.current.slice(1).map((I) => I.toFixed(1)).join(', ')); // => 200.7, 143.7 (A/m², at 0.01 s and 1 s; row 0 is the start)
+console.log(run.trace.terminals.right.current.slice(1).map((I) => I.toFixed(1)).join(', ')); // => 200.7, 143.7 (A/m², at the two times; the first row, the start, left out)
 ```
 
 ### solve
@@ -1712,7 +1769,8 @@ Notes:
   If no step passed, the clock stays put and the next trial travels with the state. Resume with
   the same call, its drive named again (`advance({ from: r, to, V: { right: wave }, budgetMs })`): a
   waveform the next call doesn't name is held at its value where the frame stopped, as after any
-  waveform, and said (warning `advance.waveform-dropped`, once, naming the terminal and the value). If an accepted step or the next trial after a rejection
+  waveform, and said (warning `advance.waveform-dropped`, once, naming the terminal and the value). A wave that has ended needs no
+  more naming: a call that ends on a jump ends just before it, and the next call makes it, so a lamp pulsed to `to` is off after. If an accepted step or the next trial after a rejection
   falls below the absolute clock's resolution and leaves its timestamp unchanged, the call
   refuses, `detail` giving the step size, time and the last rejection where available. The solves a call
   takes after its steps (`advance.runaway`'s limiting current, a divergence's diagnosis in a
@@ -1731,6 +1789,8 @@ Notes:
   is the joint's only row, and the charge passed in the cut call's tail is in its `total`, not in its
   last `passed`. Joining traces into one
   curve, drop each later call's row 0 (or keep it where the joint jumps, a vertical step).
+- **A row at a jump inside the call is its left side,** so the line to the next row is a ramp as long as the spacing. To draw it
+  upright, ask for a time a hair after the jump too: `record: { times: [0.005, 0.005 + 1e-9, 0.009] }`.
 - **A trace's charge is `passed`, not a sum of its currents.** Each `passed` is a running total
   of what the terminal has passed into the device since the call began, integrated as the steps
   integrate a stored charge; the difference between two times is what passed between them. A
@@ -1782,7 +1842,8 @@ console.log(`then ${((held.time - full.time) * 1e3).toFixed(3)} ms to a tenth; R
 - **A number is reached from the side the reading starts on,** whichever that is. A jump of the drive that
   takes V past it has reached it: where a current's own IR drop is past the cutoff, the run ends at its
   start, its state just after the jump and `r.terminals.right.V` past the level. A current is read
-  from just after the jump, so a step from rest runs through its peak and down to the level.
+  from just after the jump, so a step from rest runs through its peak and down to the level (behind an `R` it is known at
+  that instant; at a held voltage the jump passes an impulse, and it is read from the end of the first step).
 - **`{ below: 3 }` or `{ above: 4.2 }`, in the number's place, is a limit:** met at once where the run starts
   past it. Use one for a battery's cutoffs: a cell already below 3 V never gets to 3 by discharging. Starting on
   the level (where a call before stopped), a limit is met if the reading goes on past it, and a number isn't
@@ -1798,8 +1859,9 @@ console.log(`then ${((held.time - full.time) * 1e3).toFixed(3)} ms to a tenth; R
   not be, and one only approached (a relaxation's end value) isn't reached: ask for 99% of it.
 - **Near a limit of the device,** a lattice filling or a salt running out, V dives in the last milliseconds
   and the run without `until` refuses. With it, the run stops at the cutoff, whatever lies past.
-- In a frame loop, pass the same `until` each frame: the frame it happens in finds it, over its `budgetMs`
-  by a few steps if need be. A `record` ends with a row at the moment. With a fixed `step`, only the last step is cut.
+- In a frame loop, pass the same `until` each frame, or each call to a time of your own: the state carries what was watched, and
+  from which side, so however the run is cut it stops where one call does, also through a clone, a Worker or a `carry`. The frame
+  it happens in finds it, over its `budgetMs` by a few steps if need be. A `record` ends with a row at the moment. With a fixed `step`, only the last step is cut.
 
 ### impedance
 
@@ -1831,10 +1893,13 @@ Notes:
 - **A terminal driven by a current is measured about the state its drive holds**:
   `dev.impedance({ from: dev.solve({ from, I: { right: 0 } }), f })` is the open-circuit
   impedance. Behind a resistance, `Y` is per volt of the source: the resistance is in series.
-- **The grid must resolve how far the signal reaches, and nothing warns of it.** In a porous
+- **A double layer's capacitance wants cells inside its Debye length, and where it lacks them the result says
+  how far off it is**, code `grid.debye`: "the impedance reads 400 times too small at 1 Hz, and is over 2% off up
+  to 10000 Hz", with a `regrid` that mends it. A plate at its zero of charge holds no layer for a `solve` to warn of,
+  and all of one in its response, so read this call's own `warnings`. `stability()` says the same of a mode such a layer slows.
+- **The grid must also resolve how far the signal reaches, and nothing warns of that.** In a porous
   electrode, $`\sqrt{\kappa/(\omega C a)}`$; at an electrode, the diffusion length
-  $`\sqrt{2D/\omega}`$ at the highest frequency; and a double layer's capacitance wants cells
-  well inside its Debye length.
+  $`\sqrt{2D/\omega}`$ at the highest frequency.
 - **A strictly neutral bulk has no displacement current of its own.** Above the frequency where
   it would set in (`r.neutralBulk` reads it), a warning says so, code `impedance.neutral-bulk`.
 - **The response inside, `profiles: true`.** Each point's `profile` holds the complex small
@@ -1877,7 +1942,7 @@ console.log(st.verdict, st.modes[0].re.toFixed(1)); // => stable, -9743.4
 | `from` | required | a steady state |
 | `modes` | 4 | how many of the rightmost modes to return |
 | `shifts` | chosen from the device's own rates | `[{ re, im }]` (1/s) to search near: a frequency f is `{ re: 0, im: 2πf }`, for an oscillation hidden behind slower real modes |
-| `contour` | `false` | `true`: count the growing modes inside a contour, a second route to the verdict (its budget `numerics.contourBudget`) |
+| `contour` | `false` | `true`: count the growing modes inside a contour, a second route to the verdict, often where the others can't decide (an axon's rest). It takes seconds (its budget `numerics.contourBudget`) |
 
 | result field | what it holds |
 |---|---|
@@ -1933,7 +1998,7 @@ const dev = compile({
 });
 const br = dev.branch({ from: dev.solve(), terminal: 'right', to: 0.4 });
 const last = br.points.at(-1);
-console.log(br.end, br.events.map((e) => e.kind).join(), last.stability.verdict, last.terminals.right.current.toFixed(1)); // => reached to (0.4 V), end, stable, 56.3
+console.log(br.end, br.events.map((e) => e.kind).join(), last.stability.verdict, last.terminals.right.current.toFixed(1)); // => reached to, end, stable, 56.3
 ```
 
 | option | default | what it does |
@@ -1948,7 +2013,7 @@ console.log(br.end, br.events.map((e) => e.kind).join(), last.stability.verdict,
 | result field | what it holds |
 |---|---|
 | `points` | `[{ V, I?, terminals: { name: { V, current } }, dIdV, stability, growing, state }, …]`: each a certified steady state with its `state`, so `dev.solve({ from: br.points[k].state })` reads everything there |
-| `events` | `[{ kind: 'fold' \| 'hopf' \| 'mismatch' \| 'end', V, … }]`: where stability is gained or lost, and where the branch ended |
+| `events` | `[{ kind: 'fold' \| 'hopf' \| 'mismatch' \| 'end', V, I, … }]`: where stability is gained or lost, and where the branch ended; `V` and `I` are the terminal's there |
 | `end` | why the trace stopped, in words |
 | `state` | its last point's, so `from: br` starts where the branch ended |
 | `done` | `false` where `budgetMs` stopped it short of `to` |
@@ -2070,11 +2135,11 @@ limit of the model at that state or a likely input slip, such as a diffusivity o
 | `c[name]`, `mu[name]`, `muStd[name]` | concentration (mol/m³), $`\bar\mu`$ and the standard level $`\mu^\circ + zF\phi`$ (J/mol); `NaN` where the species is absent |
 | `V[name]`, `Vstd[name]` | species voltage $`\bar\mu/(zF)`$ and standard level as a voltage (charged species) |
 | `flux[name]` | flux toward +x across each segment, between nodes `g` and `g + 1` (a face's across its pair of nodes), mol/(m²·s) |
-| `terminals[name]` | `{ V, current, charge, supply, links }`: voltage, current into the device (A/m²), the charge its plate stores (C/m²), each species it supplies (mol/(m²·s), into the device), and a contact's link types. A stepped state adds its current's parts and their estimated error (`conduction`, `displacement`, `currentError`, signed as the current less the true one) |
+| `terminals[name]` | `{ V, current, charge, supply, links }`: voltage, current into the device (A/m²), the charge the contact's own plate stores (C/m²; 0 for an electrode behind a metal region, whose charge is at its face, `electrodes['A\|B'].charge`), each species it supplies (mol/(m²·s), into the device), and a contact's link types. A stepped state adds its current's parts and their estimated error (`conduction`, `displacement`, `currentError`, signed as the current less the true one) |
 | `interfaces['A\|B']` | `{ flux, displacement, links, rates, made, oneWay, gates, planes, adsorbates, diffuse, sheetCharge, theta, bare, V, dipole }`: each linked species' flux left to right, the displacement through it (C/m², `null` where none passes), how each species crosses, each reaction's rate (`{ equation, rate, total }`), what the reactions make on each side (`made.left`, `.right`, `.surface`; negative for what they take), a permeability's one-way fluxes, and what the face has of the rest. `V` (a membrane's) and `dipole` throw saying why where the face has none |
 | `ports[name]` | what a port does along its window ([above](#what-a-result-reports)) |
 | `bulkReactions[k]` | `{ path, equation, rate, total, regions }`: the net forward rate at every node (mol/(m³·s)), and its total through the cross-section |
-| `light[name]` | `{ rate, total, multiple }`: what each light source generates, its events per node (mol/(m³·s); `NaN` outside its material) and their total through the cross-section, as `bulkReactions` read, at the call's multiple of the definition's light |
+| `light[name]` | `{ rate, total, multiple, absorbed, transmitted }`: what each light source generates, its events per node (mol/(m³·s); `NaN` outside its materials) and their total through the cross-section, as `bulkReactions` read, at the call's multiple of the definition's light; a beam's photons by the region that took them, and those that leave the device |
 | `amounts` | what the device conserves at its drive, each `{ label, amount, closed }`: the label in the definition's words (Ag \| AgNO₃ \| Ag's `"NO3- in region 'cell'"`; a trap's per-node states summed by region, on a 1 µm bar `"X0 + X- in region 'n' (each node's own, summed)"`; a terminal's charge as `"Q/F on port 'plate'"`, its charge over F, so mol/m² beside the rest, where `r.terminals.plate.charge` is Q in C/m²), the amount (mol/m²), and `closed`, false where a held current moves it (a plate charging). It follows the drive, not the verb: `[]` where the drive conserves nothing (every species' stretch open to a terminal held at a voltage: an insertion host at a held cell voltage), for a solve and an advance alike; hold a terminal at a current and what it exchanges is kept. Compare one result's with another's, or let `check(r)` do it |
 | `electrodes['A\|B']` | each conductor's face, by its name: the metal's `charge` (C/m²), its edge cell against the Debye length, and what its reactions `draw` across an analytic layer (each entry a reaction, by its index on the face and its `equation`, and a `species`) |
 | `electrolytes[k]` | each region of one cation and one anion: per node, the salt's `c`, `t0plus`, `conductivity` (S/m) and `thermodynamicFactor` |

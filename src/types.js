@@ -218,10 +218,11 @@
 
 /**
  * A light source, keyed by name: a beam (flux, mol/(m²·s), absorbed at alpha, 1/m, in its material,
- * entering from the side toward points away from) or a uniform rate (mol/(m³·s)) over [from, to]
+ * entering from the side toward points away from; or alpha by material, { Si: 1e6 }, and no material, where
+ * several take it in turn) or a uniform rate (mol/(m³·s)) over [from, to]
  * (device x, m); makes, what one absorbed photon makes ('e- + h+' by default where both are species).
- * @typedef {{ material: string, flux?: number, alpha?: number, rate?: number, from?: number, to?: number,
- *   toward?: '+x' | '-x', makes?: string | Record<string, number> }} LightDef
+ * @typedef {{ from?: number, to?: number, toward?: '+x' | '-x', makes?: string | Record<string, number> }
+ *   & ({ material: string, flux?: number, alpha?: number, rate?: number } | { material?: undefined, flux: number, alpha: Record<string, number>, rate?: undefined })} LightDef
  */
 
 /**
@@ -462,14 +463,14 @@
  * index); per species and node: mu (μ̄, J/mol; NaN where absent), c (mol/m³), V (μ̄/(zF), V), Vstd
  * ((μ° + zFφ)/(zF), V), muStd (μ° + zFφ, J/mol); flux (each species' toward +x across each segment);
  * terminals, interfaces and ports by name; bulkReactions; light by source name, each { rate (per node,
- * mol/(m³·s): its events, NaN outside its material), total (mol/(m²·s)), multiple (the light of the state, 1 the definition's) }; amounts, what the device
+ * mol/(m³·s): its events, NaN outside its materials), total (mol/(m²·s)), multiple (the light of the state, 1 the definition's), and of a beam where its photons went (total's unit): absorbed, by region, and transmitted, what leaves the device }; amounts, what the device
  * conserves at its drive, each { label (in the definition's words), amount (mol/m²), closed (false
  * where a held current moves it), [] where the drive conserves nothing (every stretch open to a terminal
  * held at a voltage), a solve's and an advance's alike at one drive }; the indicators (electrodes by face name 'A|B'); time (s).
  * @typedef {{ x: number[], phi: number[], mu: Record<string, number[]>, c: Record<string, number[]>, V: Record<string, number[]>,
  *   Vstd: Record<string, number[]>, muStd: Record<string, number[]>, flux: Record<string, number[]>, region: number[],
  *   terminals: Record<string, TerminalReadout>, interfaces: Record<string, InterfaceReadout>, ports: Record<string, PortReadout>,
- *   bulkReactions: BulkReactionReadout[], light: Record<string, { rate: number[], total: number, multiple: number }>,
+ *   bulkReactions: BulkReactionReadout[], light: Record<string, { rate: number[], total: number, multiple: number, absorbed?: Record<string, number>, transmitted?: number }>,
  *   amounts: { label: string, amount: number, closed: boolean }[], electrodes: Record<string, ElectrodeReadout>, resolution: ResolutionReadout[],
  *   layers: LayerReadout[], neutralBulk: NeutralBulkReadout[], gridLayers: GridLayerReadout[], electrolytes: ElectrolyteReadout[],
  *   mixtures: MixtureReadout[], time: number }} Readouts
@@ -586,8 +587,9 @@
  */
 
 /**
- * A branch's event: a fold, a Hopf point, a stability mismatch, its end.
- * @typedef {{ kind: 'fold' | 'hopf' | 'mismatch' | 'end', V: number, [detail: string]: unknown }} BranchEvent
+ * A branch's event: a fold, a Hopf point, a stability mismatch, its end; V and I the terminal's there
+ * (no I for a mismatch, or for one it found and couldn't locate).
+ * @typedef {{ kind: 'fold' | 'hopf' | 'mismatch' | 'end', V: number, I?: number, [detail: string]: unknown }} BranchEvent
  */
 
 /**

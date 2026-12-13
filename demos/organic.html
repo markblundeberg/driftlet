@@ -88,14 +88,15 @@
     is what the splitting reaction compares with E<sub>Fn</sub> − E<sub>Fp</sub>, the quasi-Fermi levels'
     splitting across the interface. Its concentration tells the same story here, so that's what's drawn.</p>
   <p>The band diagram is the familiar one, electron energy up: the band edges
-    E<sub>c</sub> and E<sub>v</sub> (thin: the LUMO and the HOMO) and the quasi-Fermi levels E<sub>Fn</sub> and E<sub>Fp</sub>
-    (thick), one Fermi level wherever the carriers are in equilibrium with each other. A slope in a
-    quasi-Fermi level is what drives its carriers' current. Underneath, driftlet works in electrochemical
-    potentials: electrons are a species of charge −1 with μ̄<sub>e⁻</sub> = E<sub>Fn</sub> per particle, holes
-    one of +1 with μ̄<sub>h⁺</sub> = −E<sub>Fp</sub>, which is exactly the usual drift–diffusion (van
-    Roosbroeck) model, and generation and recombination are the reaction e⁻ + h⁺ ⇌ 0. (The same lines in
-    volts and turned over are <a href="https://github.com/markblundeberg/driftlet/blob/master/docs/visualization.md">species voltages</a>, which earn
-    their place where ions share the diagram, as in the electrochemistry and perovskite demos.)</p>
+    E<sub>c</sub> and E<sub>v</sub> (thin: the LUMO and the HOMO, each drawn only in the layer whose carriers it
+    holds) and the quasi-Fermi levels E<sub>Fn</sub> and E<sub>Fp</sub> (thick), one Fermi level wherever the
+    carriers are in equilibrium with each other. A slope in a quasi-Fermi level is what drives its carriers'
+    current. Underneath, driftlet works in electrochemical potentials: electrons are a species of charge −1 with
+    μ̄<sub>e⁻</sub> = E<sub>Fn</sub> per particle, holes one of +1 with μ̄<sub>h⁺</sub> = −E<sub>Fp</sub>, which
+    is exactly the usual drift–diffusion (van Roosbroeck) model, and generation and recombination are the
+    reaction e⁻ + h⁺ ⇌ 0. (The same lines in volts and turned over are <a
+    href="https://github.com/markblundeberg/driftlet/blob/master/docs/visualization.md">species voltages</a>,
+    which earn their place where ions share the diagram, as in the electrochemistry and perovskite demos.)</p>
   <p>The checks. An exciton made at depth x reaches the interface with probability
     η(x) = cosh(x/L)/(cosh(d/L) + (D/vL) sinh(d/L)), from diffusion with decay (L = √(Dτ)), a blocking anode,
     and the interface taking excitons at the velocity v its splitting reaction gives; so

@@ -175,7 +175,7 @@ resolved double layers depend on the convention.
 At a [bath contact](device.md#contacts), the material's model gives the excess at the reservoir
 composition. What an electrolyte under a model can't have yet, each refused by name: a port's
 bath through the model, a face's analytic diffuse layer beside it, a graded ε under Debye–Hückel, Maxwell–Stefan
-transport, a flow or eddy mixing, light into a modelled species, and a permeability at a pinned
+transport, a flow or eddy mixing, and a permeability at a pinned
 face. Only an ideal or Fermi–Dirac species' `cRef` can be graded.
 
 ## Insertion hosts
@@ -319,7 +319,7 @@ const dev = compile({
   contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, V: 0 } },
   // Li⁺ from a lithium reference, via an electrolyte, into the host's first 2 nm
   ports: {
-    electrolyte: { region: 'host', window: [0, 2e-9], terminal: 'Li+', area: 1 / 2e-9, V: -0.4, reactions: [{ equation: 'Li+ + e- = Li', k0: 1e-2 }] },
+    electrolyte: { region: 'host', window: [0, 2e-9], terminal: 'Li+', area: 1 / 2e-9, V: -0.4, reactions: [{ equation: 'Li+ + e- = Li', k0: 1e-2 }] }, // any rate does: the solves below rest at equilibrium
   },
 });
 let r = dev.solve();

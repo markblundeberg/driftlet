@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { figuresOf, drawFigure } from '../tools/figures.js';
-import { blocksOf, runExample, runPage, sameDrawing, local, entry, claimItems, claimMiss } from './docs-run.js';
+import { blocksOf, runExample, runPage, sameDrawing, local, entry, claimItems, claimNumbers, claimMiss } from './docs-run.js';
 
 // The docs tooling held to fixture pages: test/docs.test.js runs the docs' pages with these
 // functions, and here each is shown on a page made for it. (A planted wrong claim, a page that
@@ -17,7 +17,7 @@ const cell = compile({
 `;
 const example = `${salt}const r = cell.solve({ V: { right: 0.01 } });
 console.log(r.ok, Object.keys(r.terminals).join(', ')); // => true, left, right
-console.log(r.terminals.right.current.toPrecision(3)); // => 126 (A/m²: Ohm's κV/L, κ = F²c·ΣD/RT = 0.01264 S/m)
+console.log(r.terminals.right.current.toPrecision(3)); // => 126 (A/m²: Ohm's κV/L, κ = F²c·ΣD/RT)
 `;
 const page = `<input id="V" type="range" min="0" max="0.1" step="0.01" value="0.01">
 <div id="figure"></div>
@@ -83,7 +83,7 @@ test('an example runs on 2.0 and its claims hold; a wrong claim, a non-finite nu
   await assert.rejects(runExample('console.log(1); // =>\n', 'x.md:4'), /with nothing to check/);
 });
 
-test("a claim's items stand whole in what the line printed, in order, each once; asides and what follows a colon are prose", () => {
+test("a claim's items stand whole in what the line printed, in order, each once; the words of an aside or past a colon are prose", () => {
   const holds = (claim, out) => claimMiss(claimItems(claim), out) === undefined;
   // what the substring rule let through (the numerics-doc piece's break survived on the first)
   assert.equal(holds('true, true', 'false true'), false, 'one true printed, two claimed');
@@ -105,10 +105,21 @@ test("a claim's items stand whole in what the line printed, in order, each once;
   assert.equal(holds('100%', 'charged to 100% of it'), true);
   assert.equal(holds('[1, 2]', '[1,2]'), true, 'a printed array, its commas splitting the items');
   assert.equal(holds('I(0.5 V) = 2198.3 A/m², a warm solve', 'I(0.5 V) = 2198.3 A/m², a warm solve'), true, 'parentheses on a word are printed text');
-  assert.equal(holds('2198.3 (Shockley: 2247.6)', '2198.3'), true, 'an aside after a space is prose');
-  assert.equal(holds('2198.3: Shockley, 2247.6', '2198.3'), true, 'after a colon, prose');
+  assert.equal(holds("2198.3 (Shockley's, near enough)", '2198.3'), true, 'an aside after a space is prose');
+  assert.equal(holds('2198.3: into the p side, forward', '2198.3'), true, 'after a colon, prose');
   assert.equal(holds('0.050 of, 57.5% full, 0.260 of', '0.050 of the trap-free; 57.5% full\n0.260 of the trap-free'), true, 'across a loop\'s lines');
   assert.deepEqual(claimItems('a, (an aside) b; c, d'), ['a', 'b']);
+});
+
+test('every number in a claim is held, in an aside or past a colon or semicolon too', async () => {
+  const line = (claim, out = '`lit: ${(0.949).toFixed(3)} V; 160 µs on: ${(0.374).toFixed(3)} V`') => runExample(`console.log(${out}); // => ${claim}\n`, 'x.md:4');
+  await line('0.949 V; 160 µs on: 0.374 V');
+  await assert.rejects(line('0.949 V; 160 µs on: 0.400 V'), /the comment says 0\.400, the line printed/);
+  await assert.rejects(line('0.949 V: then 0.400'), /the comment says 0\.400/);
+  await assert.rejects(line('0.949 V (0.400 at the end)'), /the comment says 0\.400/);
+  await assert.rejects(line('0.949 V (0.949 again)'), /the comment says 0\.949/, 'printed once, claimed twice');
+  await assert.rejects(line('0.949 V; 0.374, then 160 µs'), /the comment says 160/, 'in order');
+  assert.deepEqual(claimNumbers('−0.5 V, 2.5e+7 of Fe2+ and n₀ (4V_T, 10¹⁸, x1, 57.5%); 1e−3'), ['-0.5', '2.5e+7', '4V_T', '10¹⁸', '57.5', '1e-3']);
 });
 
 test('an example whose claim matches only as a substring, out of order or twice over fails, naming the item', async () => {

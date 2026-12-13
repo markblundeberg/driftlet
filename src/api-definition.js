@@ -396,8 +396,24 @@ function gating(face, path, def, f, left, right) {
   return { face: { ...rest, gates, capacitance: { ...face.capacitance, C: C / k } }, info: { k, inside: g.inside, voltage: g.voltage } };
 }
 
+// The kit's SHE dipped in a bath is a hydrogen electrode at the bath's own pH, an RHE, where a chemist's is at unit activity:
+// off it by the proton's own share, log (V, H⁺'s level less its standard one). An offset of that much in the bath puts the terminal on SHE's scale.
+// Silent within SHE_OFF of 1 M, and for the kit's RHE, which says what it is by its name.
+// (nor where every terminal is a hydrogen electrode: a cell of them reads its own voltage, whatever the scale's zero)
+const hydrogenOnly = (def) => [def.contacts?.left, def.contacts?.right, ...Object.values(def.ports ?? {})].every((t) => t === undefined || t.bath?.reference === 'H+' || t.bath?.reference?.ion === 'H+');
+const SHE_OFF = 5e-3, HYDROGEN = '2 H+ + 2 e- = H2';
+function sheCaution(out, { reference: ref, c }, path, log) {
+  if (!isObj(ref) || ref.equation !== HYDROGEN || ref.ion !== 'H+' || ref.name === 'RHE' || !(Math.abs(log) > SHE_OFF)) return;
+  const pH = fig(-Math.log10(c['H+'] / 1000) + 0, 3), off = `${fig(Math.abs(log), 3)} V ${log < 0 ? 'higher' : 'lower'}`;
+  out.push({
+    code: 'definition.she', where: `${path}.reference`, offset: log,
+    message: `In this bath (pH ${pH}) the kit's SHE is dipped in the bath itself, which makes it an RHE: voltages against it read ${off} than against the standard electrode. For SHE, add offset: ${fig(log, 4)} to the bath; to keep this one, write reference: RHE.`,
+    detail: `${path}.reference: SHE sits at the level of the bath's own H⁺ (${c['H+']} mol/m³), as a hydrogen electrode dipped in it does, ${log.toPrecision(4)} V from the standard one (RT/F·ln a(H⁺), ${fig((1e3 * Math.abs(log)) / (Math.abs(+pH) || 1), 3)} mV per pH unit), so a couple's E° read against it moves with pH. bath(c, { reference: SHE, offset: ${fig(log, 6)} }) puts the terminal on the SHE scale; the kit's RHE is the same electrode under its own name, and says nothing`,
+  });
+}
+
 // --- a bath at a contact: each species of its composition at its level, read by its reference
-function bathContact(c, path, def, side) {
+function bathContact(c, path, def, side, cautions = []) {
   const bath = c.bath;
   need(isObj(bath) && isObj(bath.c), `${path}.bath must be { c: { species: mol/m³ }, reference } (the kit's bath(c, { reference, V }))`);
   keysOf(bath, `${path}.bath`, BATH);
@@ -531,6 +547,7 @@ function bathContact(c, path, def, side) {
     need(typeof ref === 'string' && level[ref]?.V !== undefined, `${path}.bath.reference: ${shown(ref)} must be a charged species of the bath (${charged.join(', ')}), a kit electrode (AgAgCl, SHE) or 'phi'`);
     const offset = bath.offset === undefined ? 0 : bath.offset;
     need(typeof offset === 'number' && Number.isFinite(offset), `${path}.bath.offset must be a voltage (V), got ${shown(offset)}`);
+    if (bath.offset === undefined) sheCaution(cautions, bath, `${path}.bath`, level[ref].V - (graded(ref, 'mu0') ?? bm.species[ref].mu0 ?? 0) / FARADAY);
     terminal = mat.species[ref] ? ref : linked[0];
     base = level[ref].V - electrode - offset;
   }
@@ -611,7 +628,7 @@ function phiReadBaths(def) {
   need(!def.materials?.[mat]?.statistics?.length, `${phi[0].path}.bath.reference: 'phi' is exact only between ideal solutions, and '${mat}' has a statistics model: give each bath a reference electrode (a species, AgAgCl)`);
 }
 
-function contactOf(c, path, def, side) {
+function contactOf(c, path, def, side, cautions) {
   need(isObj(c), `${path} must be an object (the kit's ohmic(), bath(), or { terminal, species, phi, V })`);
   capacitive1x(c, path);
   keysOf(c, path, CONTACT, {}, { zeroCharge: "in 2.0 a zero charge sits inside what it belongs to: capacitance: { C, zeroCharge }, or phi: { type: 'pinned', zeroCharge }", bulk: "a bath is bath: { c, reference } (the kit's bath(c, { reference, V }))" });
@@ -622,7 +639,7 @@ function contactOf(c, path, def, side) {
   need(phiType !== 'neutral', `${path}.phi: 'neutral' became 'uncharged' in 2.0 (no displacement passes the contact; 'bulk' is the charge-neutral end)`);
   // (in the API's own words: the internal law's list says 'neutral' and 'capacitive')
   need(c.phi === undefined || ['bulk', 'uncharged', 'pinned'].includes(phiType), `${path}.phi: a contact's φ law is 'bulk' (the default: its end neutral), 'uncharged' (the material continuing past the contact), or a plate, phi: { type: 'pinned', zeroCharge } (a number, V, or 'neutral': aligned where the end is neutral at equilibrium); a capacitor is capacitance: { C, zeroCharge }. Got ${JSON.stringify(c.phi)}`);
-  if (c.bath !== undefined) return bathContact(c, path, def, side);
+  if (c.bath !== undefined) return bathContact(c, path, def, side, cautions);
   // (a plate says where it holds no charge: bare 'pinned' is refused here with the form, not later as
   // contacts.left.zeroCharge, a key 2.0 refuses)
   need(c.phi !== 'pinned', `${path}.phi: a plate says where it holds no charge, phi: { type: 'pinned', zeroCharge } (a number, V − φ at the edge, or 'neutral': aligned where the end is neutral at equilibrium)`);
@@ -751,11 +768,12 @@ export function translate(input) {
     }
   }
   need(def.contacts === undefined || isObj(def.contacts), "contacts must be { left, right } (the kit's ohmic(), bath(), …)");
+  const cautions = []; // (what the baths' references read)
   phiReadBaths(def);
   if (def.contacts) {
     keysOf(def.contacts, 'contacts', ['left', 'right']);
     out.contacts = {};
-    for (const side of ['left', 'right']) if (def.contacts[side] !== undefined) out.contacts[side] = contactOf(def.contacts[side], `contacts.${side}`, def, side);
+    for (const side of ['left', 'right']) if (def.contacts[side] !== undefined) out.contacts[side] = contactOf(def.contacts[side], `contacts.${side}`, def, side, cautions);
   }
   if (def.ports !== undefined) {
     need(!Array.isArray(def.ports), "ports: in 2.0 ports are an object keyed by name, like contacts ({ base: { region, window, … } }); 1.x's array of { name, … } became that");
@@ -770,6 +788,8 @@ export function translate(input) {
       const { window, ...rest } = p;
       const r = def.regions.findIndex((g) => g.name === p.region);
       need(r >= 0, `${path}.region: no region ${shown(p.region)} (the regions are ${def.regions.map((g) => `'${g.name}'`).join(', ')})`);
+      // (a port's bath is ideal: definition.js reads it, and refuses what it can't)
+      if (p.bath?.offset === undefined && p.bath?.c?.['H+'] > 0) sheCaution(cautions, p.bath, `${path}.bath`, ((GAS_CONSTANT * def.T) / FARADAY) * Math.log(p.bath.c['H+'] / (def.materials?.[def.regions[r].material]?.species?.['H+']?.cRef ?? def.species?.find((s) => s.name === 'H+')?.cRef)));
       if (window === undefined) return { name, ...rest };
       need(Array.isArray(window) && window.length === 2 && window.every((x) => typeof x === 'number' && Number.isFinite(x)), `${path}.window must be [x0, x1], metres in device x`);
       const x0 = def.regions.slice(0, r).reduce((s, g) => s + g.length, 0);
@@ -785,7 +805,7 @@ export function translate(input) {
       return { name, ...l };
     });
   }
-  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), inner: [...graded, ...innerNames], warnings: profileWarnings(def) };
+  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), inner: [...graded, ...innerNames], warnings: [...profileWarnings(def), ...(hydrogenOnly(def) ? [] : cautions)] };
 }
 
 // the paths whose capacitance src reads as phi.C and zeroCharge (for respell)

@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { aqueous, metal, ohmic, bath, half, particles, KitError } from '../src/kit.js';
+import { aqueous, metal, ohmic, bath, half, hodgkinHuxley, particles, KitError } from '../src/kit.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T;
 const seeded = (seed) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -106,6 +106,88 @@ test('across a membrane, the dots crossing each way are its one-way fluxes, in U
     within(sw.crossed['K+'].up[k], (inward * span) / w, `V ${V}: dots across inward`);
     within(sw.crossed['K+'].down[k], (outward * span) / w, `V ${V}: dots across outward`);
   }
+});
+
+test('across a Hodgkin–Huxley membrane, dots cross each way at the conductances\' one-way fluxes: their currents net, Ussing\'s ratio', () => {
+  // (a linear conductance is a law of the net alone; drawn as a channel its ions cross independently, the
+  // one-way fluxes are J⁺ = k·a/(1 − e^{−a}) and J⁻ = k·a/(e^a − 1), k = G·RT/F², a = F(E − V_m)/RT.
+  // V_m, the concentrations and the gates are the result's; the rest is worked out here)
+  const Thh = 279.45, VT = (GAS_CONSTANT * Thh) / FARADAY, hh = hodgkinHuxley({ T: Thh });
+  const OUT = { 'Na+': 440, 'K+': 20, 'Cl-': 460 }, IN = { 'Na+': 50, 'K+': 400, 'Cl-': 450 };
+  const dev = compile({
+    T: Thh, library: [aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T: Thh })],
+    regions: [{ name: 'out', material: 'water', length: 1e-6, c0: OUT }, { name: 'in', material: 'water', length: 1e-6, c0: IN }],
+    interfaces: { 'out|in': { capacitance: { C: 0.01 }, diffuse: { epsr: 85 }, gates: hh.gates, gating: { ...hh.gating, inside: 'in' }, species: { 'Na+': hh.species['Na+'], 'K+': hh.species['K+'], 'Cl-': 'blocked' } } },
+    contacts: { left: bath(OUT, { reference: 'phi', V: 0 }), right: bath(IN, { reference: 'phi', V: -0.065 }) },
+    grid: { hmin: 50e-9, hmax: 200e-9 },
+  });
+  let judged = 0;
+  for (const V of [-0.065, 0.02]) {
+    const r = dev.solve({ V: { right: V } }), f = r.interfaces['out|in'], L = r.region.lastIndexOf(0), Vm = r.phi[L + 1] - r.phi[L];
+    const open = { 'K+': f.gates.n ** 4, 'Na+': f.gates.m ** 3 * f.gates.h };
+    for (const nm of ['K+', 'Na+']) {
+      const E = VT * Math.log(r.c[nm][L] / r.c[nm][L + 1]), a = (E - Vm) / VT, k = (hh.species[nm].G * open[nm] * VT) / FARADAY;
+      const inward = (k * a) / -Math.expm1(-a), outward = (k * a) / Math.expm1(a);
+      assert.ok(Math.abs((inward - outward) / f.flux[nm] - 1) < 1e-6, `${nm} at ${V} V: the two less each other are the current`);
+      // from sea to sea, as events, and between cells of dots, by the count at the boundary
+      for (const cap of [0, Infinity]) {
+        const weight = Math.max(inward, outward) * 1e-3, sw = particles(r, { species: [nm], ...(cap ? { dots: 300 } : { weight, cap }), cells: 10, random: seeded(29) });
+        const at = sw.cells.findIndex((cl) => cl.region === 1), w = sw.weight[nm], steps = 50, dt = (4000 * w) / Math.max(inward, outward) / steps;
+        const ev = { 1: 0, '-1': 0 };
+        for (let i = 0; i < steps; i++) for (const e of sw.step(dt).events) if (e.kind === 'cross') ev[e.dir]++;
+        if (cap === 0) assert.deepEqual([ev[1], ev[-1]], [sw.crossed[nm].up[at], sw.crossed[nm].down[at]], 'each crossing between seas is an event');
+        within(sw.crossed[nm].up[at], (inward * steps * dt) / w, `${nm} at ${V} V, cap ${cap}: dots across inward`);
+        within(sw.crossed[nm].down[at], (outward * steps * dt) / w, `${nm} at ${V} V, cap ${cap}: dots across outward`);
+        judged++;
+      }
+    }
+  }
+  assert.equal(judged, 8);
+});
+
+test('at a contact, dots enter and leave at its link\'s one-way rates: a velocity\'s v·c_eq and v·c, an exchange\'s and a conductance\'s', () => {
+  // X through the slab from a surface velocity to an exchange: v(1 − c₀) = D(c₀ − c₁)/L = k·ln(c₁/0.1)
+  const D = 1e-9, L = 1e-4, v = 2e-5, k = 5e-6;
+  const def = gel(L);
+  def.contacts = { left: { phi: 'uncharged', species: { X: { type: 'velocity', v, mu: 0 } } }, right: { phi: 'uncharged', species: { X: { type: 'exchange', k, mu: RT * Math.log(0.1) } } } };
+  const r = solved(def);
+  let lo = 0.1, hi = 1; // c₀, by bisection on the exchange's balance
+  for (let i = 0; i < 100; i++) {
+    const c0 = (lo + hi) / 2, J = v * (1 - c0), c1 = c0 - (J * L) / D;
+    if (c1 > 0 && k * Math.log(c1 / 0.1) > J) hi = c0;
+    else lo = c0;
+  }
+  const c0 = hi, J = v * (1 - c0), a = J / k;
+  const sw = particles(r, { dots: 500, cells: 20, random: seeded(31) }), n = sw.cells.length;
+  const { T: span } = run(sw, 'X', 0.05, 8000), { up, down } = sw.crossed.X, dots = (flux) => (flux * span) / sw.weight.X;
+  within(up[0], dots(v * 1), 'in at the velocity, v·c_eq');
+  within(down[0], dots(v * c0), 'out at the velocity, v·c', 1.5 * Math.sqrt(dots(v * c0))); // (the end cell's count, correlated over its hop time)
+  within(up[n], dots(J / -Math.expm1(-a)), 'out at the exchange', 1.5 * Math.sqrt(dots(J / -Math.expm1(-a))));
+  within(down[n], dots(J / Math.expm1(a)), 'in at the exchange');
+  // NaCl held by Cl⁻, its Na⁺ passed by a conductance on the right at rest: both ways at G·RT/F²
+  const salt = { 'Na+': 10, 'Cl-': 10 }, G = 50, lib = aqueous(['Na+', 'Cl-'], { epsr: 0 }), mu = lib.materials.water.species;
+  const level = (nm, z) => (mu[nm].mu0 + RT * Math.log(10 / 1000)) / (z * FARADAY);
+  const rest = solved({
+    T, library: [lib], regions: [{ name: 'w', material: 'water', length: 10e-6, c0: salt }], grid: { hmax: 1e-6 },
+    contacts: { left: bath(salt, { reference: 'Cl-', V: 0 }), right: { I: 0, terminal: 'Na+', phi: 'uncharged', species: { 'Na+': { type: 'conductance', G }, 'Cl-': 'blocked' } } },
+  });
+  assert.ok(Math.abs(rest.terminals.right.V - (level('Na+', 1) - level('Cl-', -1))) < 1e-9, 'at rest');
+  const sr = particles(rest, { species: ['Na+'], dots: 300, cells: 10, random: seeded(37) }), m = sr.cells.length;
+  const { T: t } = run(sr, 'Na+', 2e-3, 4000), each = (((G * RT) / FARADAY ** 2) * t) / sr.weight['Na+'];
+  within(sr.crossed['Na+'].up[m], each, 'Na⁺ out at the conductance', 1.5 * Math.sqrt(each));
+  within(sr.crossed['Na+'].down[m], each, 'Na⁺ in at the conductance');
+});
+
+test('in equilibrium, a port\'s exchange link makes and unmakes dots through its window, each at its rate', () => {
+  const k = 50, r = solved({
+    T, species: [{ name: 'X', z: 0, cRef: 1 }],
+    materials: { gel: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },
+    regions: [{ name: 'gel', material: 'gel', length: 1e-4 }], contacts: { left: { phi: 'uncharged' }, right: { phi: 'uncharged' } },
+    ports: { side: { region: 'gel', window: [0, 1e-4], species: { X: { type: 'exchange', k, mu: 0 } } } },
+  });
+  const sw = particles(r, { dots: 300, cells: 10, random: seeded(41) }), { T: t, events } = run(sw, 'X', 1e-3, 4000), want = (k * 1e-4 * t) / sw.weight.X;
+  within(events.made, want, 'made');
+  within(events.unmade, want, 'unmade');
 });
 
 test('in equilibrium, a bulk reaction still makes and unmakes dots, each at its one-way rate', () => {

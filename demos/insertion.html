@@ -44,8 +44,8 @@
     <label>C-rate <input id="rate" type="range" min="-1" max="1" step="0.1" value="-0.3"><output id="rateOut"></output></label>
     <label>Ω/RT <input id="omega" type="range" min="0" max="1.9" step="0.1" value="1.2"><output id="omegaOut"></output></label>
     <label>playback <select id="pace">
-      <option value="20">slow (20 s a full charge)</option>
-      <option value="6" selected>6 s a full charge</option>
+      <option value="20">slow (20 s to fill it)</option>
+      <option value="6" selected>6 s to fill it</option>
       <option value="0">as fast as it solves</option>
     </select></label>
     <button id="run">restart</button>
@@ -62,14 +62,14 @@
     (Li⁺ with its electron, the only combination with a potential of its own in the solid); it enters
     through a reaction at the surface fast enough not to matter here. Its open-circuit voltage is a
     regular solution with interaction Ω, which flattens the curve as Ω/RT nears 2, where the host would
-    split into two phases. It's filled until the collector falls to the lower cutoff, then emptied until
-    it reaches the upper one, and so on. Slowly, the curves hug the OCV and the host fills and empties
-    almost completely. Faster, lithium piles up at the surface (or drains from it) while the inside lags,
-    the voltage leaves the OCV by more, and a cutoff arrives early. Lithium hops between neighbouring
-    sites, onto free ones only, so its chemical diffusivity is D(1 − 2x(1 − x)Ω/RT): slowest half full,
-    where the attraction Ω holds it back most, and the same filling as emptying. So from empty, at high
-    rates, each cycle stores a little more than it gives back, and the mean filling ratchets up over many
-    cycles toward half full, where the loop settles.</p>
+    split into two phases. It's filled until the collector falls to the lower cutoff (against lithium metal,
+    that's the cell discharging), then emptied until it reaches the upper one, and so on. Slowly, the curves hug
+    the OCV and the host fills and empties almost completely. Faster, lithium piles up at the surface (or drains
+    from it) while the inside lags, the voltage leaves the OCV by more, and a cutoff arrives early. Lithium hops
+    between neighbouring sites, onto free ones only, so its chemical diffusivity is D(1 − 2x(1 − x)Ω/RT):
+    slowest half full if Ω isn't zero, where the attraction holds it back most, and the same filling as
+    emptying. So from empty, at high rates, each cycle stores a little more than it gives back, and the mean
+    filling ratchets up over many cycles toward half full, where the loop settles.</p>
   <p>The level diagram uses the <a
     href="https://github.com/markblundeberg/driftlet/blob/master/docs/visualization.md">species voltage</a>
     V<sub>i</sub> = μ̄<sub>i</sub>/(z<sub>i</sub>F): a species' electrochemical potential per unit charge, in

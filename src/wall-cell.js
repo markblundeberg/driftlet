@@ -15,7 +15,7 @@
 // the mesh and the profile from one call to the next. null where the profile doesn't converge.
 // layeredCells(model, ws, M) → the cells to solve again, at most MOST at each end of a region, each with its places
 // in the layout (M: grid-error.js mapOf), and kept[r], the nodes [from, to] a region keeps. A cell is one where
-// the expansion's size (h²|ρ|/ε, or h over the Debye length where there is charge) passes FROM. None in a region
+// the expansion's size (h²|ρ|/ε, or h over the Debye length where there is charge, however weak beside a wall's field) passes FROM. None in a region
 // with anything solveCell hasn't: a graded property, a table of fixed charge, a species that doesn't move.
 // swapCells(accepted, p, cells, { start, push, counted }) → true, the cells' places in p filled in: where each
 // cell's own solution, the curved laws at the faces and contacts they end at, and the linear device between them
@@ -143,15 +143,17 @@ export function layeredCells(model, ws, M) {
     const here = species.map((_, i) => i).filter((i) => M.store[g0 * ns + i] >= 0);
     if (!here.length || here.some((i) => M.flux[g0 * ns + i] < 0)) return;
     const eps = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY), fixed = reg.fixedCharge / FARADAY, z = here.map((i) => species[i].z), D = here.map((i) => mat.D[i]);
-    const size = (g, h) => {
+    // (there is charge: past 1e-3 of what is there, or, at a weakly charged wall, past a hundredth of the field's)
+    const size = (g, h, seg) => {
       let net = fixed, gross = Math.abs(fixed), screen = 0;
       here.forEach((i, j) => { const c = ws.amount[M.store[g * ns + i]] / grid.vol[g]; net += z[j] * c; gross += Math.abs(z[j]) * c; screen += z[j] * z[j] * c; });
-      return Math.max((h * h * Math.abs(net)) / eps, Math.abs(net) > 1e-3 * gross ? h * Math.sqrt(screen / eps) : 0);
+      const held = Math.abs(net) * grid.vol[g], charged = Math.abs(net) > 1e-3 * gross || (Math.abs(net) > 1e-9 * gross && held > 1e-2 * (held + Math.abs(ws.rate[M.disp[seg]])));
+      return Math.max((h * h * Math.abs(net)) / eps, charged ? h * Math.sqrt(screen / eps) : 0);
     };
     const ends = [g0, g1], stores = (g) => here.map((i) => L.stores[M.store[g * ns + i]]);
     for (const [side, step] of [[0, 1], [1, -1]]) for (let k = 0; k < most; k++) {
       const outer = ends[side], inner = outer + step, seg = Math.min(outer, inner), h = grid.segLength[seg];
-      if (!(Math.max(size(outer, h), size(inner, h)) > FROM)) break;
+      if (!(Math.max(size(outer, h, seg), size(inner, h, seg)) > FROM)) break;
       cells.push({ h, eps, z, D, fixed, region: r, outer, left: stores(seg), right: stores(seg + 1), flux: here.map((i) => L.channels[M.flux[seg * ns + i]]), disp: L.channels[M.disp[seg]] });
       ends[side] = inner;
     }

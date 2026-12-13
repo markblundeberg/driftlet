@@ -7,8 +7,25 @@ major version.
 
 - **A film behind a high barrier no longer keeps the level it started at.** Two films joined through a barrier some 50 RT high or more, with
   only a very slow reaction to set what is in one of them, came back from `solve()` as steady with that film where the cold start had put it,
-  its levels up to 0.6 V off: 106 of 1,600 random stacks of films, 19 of them under an `errorBound` of 2e-8. `solve()` now finds such a part and solves for it; where it can't, it
-  refuses (`solve.slow`), saying which species, where, and how long they would take to settle. Other devices' answers are the same, to the bit.
+  its levels up to 0.6 V off: 106 of 1,600 random stacks of films, 19 of them under an `errorBound`. `solve()` now finds such a part and
+  solves for it; where it can't, it refuses (`solve.slow`), saying which species, where, and how long they would take to settle. No other
+  device's answer has changed.
+- **A limiting current that creeps past its limit says so.** In a strictly neutral salt with nothing else to carry the current (a lone
+  AgNO₃, the water beside an ion-exchange membrane, a battery's electrolyte), coarse cells let more through than the solution could: on
+  cells a tenth of the layer the "plateau" read 11% high at 1 V and went on climbing, with no word from a sweep or a run (only a first, cold solve
+  was judged). Every verb now warns, `grid.depleted`, with how much too large the flow reads and the `hmin` that mends it. No result has
+  changed; the default grid is 0.3% off there, and quiet. A refusal's limiting current (`limit.depleted`) is now the solution's, where it was the
+  grid's: 159 A/m² on any cells, not 193 on the coarsest.
+- **A double layer (`diffuse`) whose salt has run out says that,** `limit.depleted`, with the current that can reach it. It was refused as
+  `grid.layer`, asking for a longer cell, whose sweep then passed 18% over the limit.
+- **`SHE` in a bath is a hydrogen electrode at the bath's own pH, an RHE,** and now warns so off 1 M H⁺ (`definition.she`): iron's 0.751 V read 1.165
+  at pH 7. The warning gives the `offset` that reads SHE; `RHE` is the same electrode under its own name, and quiet. For E against SHE at a place,
+  `level(r, SHE, { standard: true })`: kit.md said `level(r, SHE)`.
+- **Two more slips are named:** an adsorbate's `mu0` written as an adsorption energy alone, so that nothing adsorbs
+  (`definition.adsorbate-mu0`, with the number meant), and a `diffuse` layer drawing more ions to the surface than a solution holds
+  (`statistics.concentrated`).
+- **device.md's squid axon fired by itself:** its axoplasm held 450 mM Cl⁻, and has 40. If you copied its compositions, take kit.md's. The page's
+  "membrane potential" is now what electrodes in the two baths read, and its Tafel slopes are by the direction a reaction is written.
 - **An electrode driven far past what its double layer lets through** (an analytic `diffuse` layer repelling the reactant) could stall: there
   the rate sits at the layer's limit, and its slopes were rounding, or `NaN` from some 16 decades past it. Both are right now, at any drive.
 - **A membrane that holds a charge starts from its solutions.** With a `sheetCharge`, or an ion adsorbed on it (`inner`), between strictly
@@ -33,6 +50,69 @@ major version.
   it, had no steady state found in half of the cases tried, even at zero bias.
 - **A voltage clamp holds at any voltage.** Hodgkin and Huxley's gates at +80 mV and up, or −135 mV and down, had no steady state found at
   one voltage in two there: an open gate's balance was asked for more digits than a number has.
+- **`particles()` draws a Hodgkin–Huxley membrane.** Ions crossing by a `conductance` hopped across as if the membrane weren't there
+  (or, with both sides drawn as seas, never crossed). They now cross each way at the channels' own one-way fluxes, Ussing's ratio, as a
+  permeability's do. So do a contact's `velocity`, `conductance` and `exchange`, which were drawn as an open end, and a port's links.
+- **The templates' constants are measured ones, with their source, or say what they were chosen to show.** Fe³⁺/Fe²⁺ on platinum has one `k0`
+  everywhere, 0.05 mol/(m²·s), where three templates had 1e-3, 1e-2 and 10, and its solutions are acid, as Fe³⁺ needs. The voltammogram shows the
+  reversible limit and real platinum beside it (peaks 58 and 100 mV apart). The battery particle is NMC811's: at 1C its
+  reaction costs more voltage than its diffusion, and 5C delivers half the charge. Silver reacts at its measured rate.
+- **The lamp-off template no longer lights silicon past what it can do.** 10¹⁸ cm⁻³ of pairs gave 0.95 V, with Auger recombination left out. It
+  now makes 10¹⁷, Auger in, and the lifetimes read off the curve are the ones put in. (Its 0.400 V after 160 µs was wrong: the line printed 0.374.)
+- **Silicon's sunlight on another semiconductor warns** (`light.silicon`): `siliconSunlight({ material: 'GaAs' })` gave GaAs 40 mA/cm² of pairs, and
+  the most it can have is 31.9.
+- **`describe()`'s dielectric relaxation time** is ε/σ. A p-type layer's was too short, 3 times in silicon and 21 in GaAs.
+- **One beam through several materials is one light source:** `light: { blue: { flux: 1e-3, alpha: { AlGaAs: 2e7, GaAs: 1e6 } } }`, each
+  material's α and no `material`. It is absorbed along its path, so what a window layer takes doesn't reach the layer behind it, and a
+  thickness slider on either moves both. Written as the documentation had it, one source for each material, each took the whole beam,
+  and a photon made up to two pairs with nothing said. That spelling means two beams, as it did, and now asks whether you meant one
+  (`definition.beam-twice`, in `describe()` and on the result). A beam's result also says where its photons went: `r.light.blue.absorbed`,
+  by region, and `transmitted`.
+- **Light works under Fermi–Dirac statistics,** and every other statistics model. A lit, heavily doped cell warned that its carriers were too
+  dense for Boltzmann statistics and said to use Fermi–Dirac, which any light in that material then refused.
+- **A contact's barrier written with the wrong sign, or from the wrong band's edge, says so** (`definition.barrier`): `zeroCharge: -0.85` put
+  10¹⁴ times what silicon's band holds at the plate, and two warnings blamed the statistics and the grid. The documentation now says what
+  a barrier is on p-type silicon: `zeroCharge: E_g − φ_B`. There the n-type φ_B makes a barrier 0.8 V high out of one of 0.3, unwarned still:
+  that is a device too.
+- **Six more templates** (docs/templates.md): a light-emitting diode, an ion-exchange membrane between two salts, a lit semiconductor in water, an
+  electrochromic film, a nerve given two kicks, and one axon with a stretch of its sodium channels blocked.
+- **A cutoff stops a run however the run is called.** With `until`, a frame that happened to end within `rtol` of its level (26 µV)
+  forgot which side it came from, and the loop ran on past the cutoff without a word: a battery charged past its limit. A lamp switched
+  on just short of the level did the same inside one call. The state now carries what was watched, through frames, calls to times of
+  your own, clones, a Worker and a `carry`.
+- **A current limit already passed as a source is switched on** behind an `R` stops the run at that instant; it was found a
+  step late, or with a fixed `step` not at all.
+- **Two conditions met in one long step** stop at the first, also where its reading had come back by the step's end.
+- **A pulse that ends where the call does is over for the next call,** whether that names it or not (`solve` too). Left out, a lamp
+  pulsed to `to` stayed on.
+- **`live`: `set()` of one control leaves the others as the last frame left them.** It put back what the last `set()` had named: after
+  `advance({ V: { right: 0.7 } })`, moving the left slider sent the right one back to its old value.
+- **The warning for a waveform dropped half way** (`advance.waveform-dropped`) reaches a page from a Worker and from a cloned state too,
+  and `advance.past-waveform` is said once there.
+- **Square waves over several periods.** On a plate at a held voltage, a square of 1 ms refused at 10 ms ("its time steps stopped working"),
+  where the end of one period and the start of the next differ in their last digit.
+- **A short frame of a fast wave with a far `to`** took seconds listing the wave's edges; it takes a step's time. A wave too fast for a
+  late clock hung, and is refused (`advance.clock`).
+- **`check(r)`** called a run at a held current that stopped at a cutoff or a budget one where "matter or charge was made or lost": it
+  counted the current to the end asked for.
+- **The demo pages say what they show.** Every sentence was read against its own simulation, and some two dozen were mended: the voltammetry page
+  opens on a voltammogram's peaks, bistability on its three crossings, and each mended sentence is quoted in a test that checks it.
+- **An impedance says where its grid is too coarse, and how far off it is.** A plate at its zero of charge holds no double
+  layer, so nothing warned of one, yet its capacitance is all in the response: on the default grid a blocking cell of 0.1 M salt,
+  1 mm long, read its capacitance 450 times too large in silence, and a Stern electrode lost the minimum of its C–V curve.
+  `impedance()` now reads the layers its own signal charges and warns (`grid.debye`, `signal: true`) where they put Z off by over 2%:
+  "the impedance reads 400 times too small at 1 Hz, and is over 2% off up to 10000 Hz", with the `regrid` that mends it. The size
+  is Macdonald's closed form's to 1%. `stability()` says the same of a mode such a layer slows.
+- **`check(r)` asks whether the device would stay in the state** (item `stability`). An axon held at a current it fires at solves to
+  a smooth steady curve, every other item right, and no axon would sit there: that now fails, with how soon it would leave. Undecided is `?`
+  and fails nothing. It adds about a fifth to a check's time; `refine: false` leaves it out, as does `stability: false`.
+- **`check(r)` compares each terminal's charge,** and fails where the grid's own estimate puts a reading off by over twice `tol`, also where the
+  finer solve agrees. A plate's charge 560 times too large passed, with both saying so. A check that passed may now fail: the reading was off.
+- **`stability({ contour: true })` counts the growing modes of strictly neutral (ε = 0) devices** open to a bath, the squid axon's membrane among them:
+  a page can show where it is stable before it fires, not only where it isn't.
+- **A weakly charged plate's charge has its error sized** (`grid.error`), at a millivolt and below too.
+- A branch's folds, Hopf points and end have the terminal's `I` beside its `V`. A charge far off is said to be so many times too large or small, whatever its sign.
+  `grid.drift` on a steady state speaks of the current, not of a moving packet.
 
 ## 2.7.0 (2026-12-13)
 

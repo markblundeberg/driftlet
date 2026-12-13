@@ -57,11 +57,12 @@
 // takes no drive, Z or branch; nor does the only terminal anything passes beside sealed ends (its
 // current 0 by charge conservation, its V a gauge), which holds V = 0. Warnings carry a code to filter on: 'grid.error' (a cold solve's
 // current, voltage, supply or reaction off by over 1% on its grid, by how much and which way: grid-voice.js), 'grid.debye' (a layer the grid
-// doesn't resolve past its kind's measured 1% error), 'grid.drift' (a varying flux drifting through cells
+// doesn't resolve past its kind's measured 1% error), 'grid.depleted' (a neutral salt running out inside a cell, what flows there too large, by how much), 'grid.drift' (a varying flux drifting through cells
 // longer than kT/(qE): conditions.js), 'grid.front' (in a transient, a front still inside a contact's or a reacting face's
 // first cell, its flux unresolved: conditions.js), 'cold.sealed', 'statistics.debye-huckel',
 // 'statistics.degenerate', 'statistics.concentrated' (an ideal solution's solutes past 10 mol/L at a node:
-// conditions.js), 'solve.unbounded', 'solve.frozen' (a reaction far from equilibrium that nothing balances, at a
+// conditions.js), 'definition.barrier' (a pinned contact holding a carrier far inside its band), 'definition.beam-twice' (two
+// sources that look like one beam, each taking all of it), 'solve.unbounded', 'solve.frozen' (a reaction far from equilibrium that nothing balances, at a
 // rate below the solve's resolution: steady.js frozenReactions), 'advance.change-floor', 'advance.runaway' (a held current
 // past an electrode's limiting current: its exhausted species, the limit, V's rate), 'advance.unstable-rest'
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
@@ -80,7 +81,7 @@
 // stopped, continued by a call that doesn't name that terminal: held at the wave's value there),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
 // covering under half its region: a profile is in device x), 'transport.doping-mobility' (lightly doped
-// Si mobility at 10¹⁷ cm⁻³ of dopants or more), 'units.D' (a definition's D over 1 m²/s),
+// Si mobility at 10¹⁷ cm⁻³ of dopants or more), 'units.D' (a definition's D over 1 m²/s), 'light.silicon' (silicon's sunlight on another semiconductor),
 // 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after, and amounts as carry.amount's), 'carry.amount' (a conserved total the
 // carry didn't keep: amounts, each what, before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
@@ -119,7 +120,7 @@
 // interfaces['A|B'] = { flux: { species }, displacement, gates, planes, adsorbates, rates, made,
 // oneWay, diffuse, V, dipole, sheetCharge (a pinned or capacitive face's), and on a conductor face with a surface theta { species } and bare } (V
 // and dipole throw why where the face has none: readout.js
-// faceReadouts), ports[name], bulkReactions, light[name] = { rate, total, multiple }, amounts (what the device
+// faceReadouts), ports[name], bulkReactions, light[name] = { rate, total, multiple, and a beam's absorbed and transmitted }, amounts (what the device
 // conserves: [{ label, amount, closed }]), electrolytes, mixtures, and the indicators (electrodes['A|B'],
 // resolution, layers, neutralBulk, gridLayers). On a failed result each
 // readout it lacks, and its state, throws a ResultError naming the reason when read; those
@@ -137,7 +138,7 @@ import { evaluateState, workspace } from './assemble.js';
 import { gridError } from './grid-error.js';
 import { gridWarning } from './grid-voice.js';
 import { aside, crowded } from './conditions.js';
-import { advance as advance2, ADVANCE_KEYS, clockSpanProblem } from './advance.js';
+import { advance as advance2, ADVANCE_KEYS, clockSpanProblem, clockResolution } from './advance.js';
 import { impedance as impedance2, IMPEDANCE_KEYS } from './impedance.js';
 import { stability as stability2, STABILITY_KEYS } from './stability.js';
 import { modeShapes, leftMissing } from './mode-shapes.js';
@@ -147,7 +148,7 @@ import { carry as carry2, stateModel, familyHas } from './carry.js';
 import { named, wording, observed } from './names.js';
 import { nearest, RENAMES } from './options.js';
 import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
-import { extremeDiffusivityWarnings } from './unit-warnings.js';
+import { extremeDiffusivityWarnings, siliconLightWarnings } from './unit-warnings.js';
 import { c0OffNeutral } from './definition.js';
 import { probeReader } from './probes.js';
 import { fig } from './plain-words.js';
@@ -309,22 +310,23 @@ function checkWave(w, path) {
   need(!w.repeat || w.t.at(-1) > w.t[0], `${path}: a repeating waveform spans a period > 0`);
   for (const k of Object.keys(w)) need(['t', 'values', 'repeat'].includes(k), `${path}.${k}: a waveform is { t, values, repeat }`);
 }
-// a waveform at t: 'left' the value arriving at t (a step's first point), 'right' leaving it. A knot
-// of a repeating wave in period q is at x + q·P, written as knots() writes it, so a breakpoint the
-// step control lands on is matched exactly and keeps a step's two sides (a time rounded near a knot
-// is read by interpolation, on its own side of it)
+// The time of a waveform's point k in its period q: its knots are breakpoints, met and read to the bit, so each is written
+// here alone. A period's end is the next one's start, one time and not two a rounding apart.
+const knotAt = ({ t }, P, q, k) => (P > 0 && t[k] === t.at(-1) ? t[0] + (q + 1) * P : t[k] + q * P);
+const periodOf = (w) => (w.repeat ? w.t.at(-1) - w.t[0] : 0);
+// a waveform at t: 'left' the value arriving at t (a step's first point), 'right' leaving it. A knot is matched exactly
+// and keeps a step's two sides (a time rounded near a knot is read by interpolation, on its own side of it)
 export function waveAt(w, t, side) {
-  const ts = w.t, vs = w.values, n = ts.length, P = w.repeat ? ts[n - 1] - ts[0] : 0;
+  const ts = w.t, vs = w.values, n = ts.length, P = periodOf(w);
   const q = P > 0 && t > ts[0] ? Math.floor((t - ts[0]) / P) : 0;
   const hits = [];
   for (const qq of P > 0 ? [q - 1, q, q + 1] : [0]) {
     if (qq < 0) continue;
-    for (let k = 0; k < n; k++) if (ts[k] + qq * P === t) hits.push([qq, k]);
+    for (let k = 0; k < n; k++) if (knotAt(w, P, qq, k) === t) hits.push([qq, k]);
   }
   if (hits.length) {
     const [qq, k] = side === 'left' ? hits[0] : hits.at(-1);
-    // (a period's end is the next one's start: leaving it, the next's first value; arriving at a
-    // period's start, the last one's last)
+    // (leaving a period's end, the next's first value; arriving at a period's start, the last one's last)
     if (P > 0 && side === 'right' && k === n - 1) return vs[0];
     if (P > 0 && side === 'left' && k === 0 && qq > 0) return vs[n - 1];
     return vs[k];
@@ -335,18 +337,26 @@ export function waveAt(w, t, side) {
   const k = ts.findLastIndex((x) => x <= s);
   return vs[k] + ((vs[k + 1] - vs[k]) * (s - ts[k])) / (ts[k + 1] - ts[k]);
 }
-// whether t is one of w's knots, to the bit, as knots() writes them
-const onKnot = (w, t) => { const d = Math.max(Math.abs(t), w.t.at(-1) - w.t[0], 1e-300) * 1e-9; return knots(w, t - d, t + d).includes(t); };
-export function knots(w, t0, t1) {
-  const out = [], P = w.repeat ? w.t.at(-1) - w.t[0] : 0;
-  const first = P > 0 ? Math.max(0, Math.floor((t0 - w.t[0]) / P)) : 0;
-  for (let q = first; ; q++) {
-    const shift = q * P;
-    for (const x of w.t) { const t = x + shift; if (t > t0 && t < t1) out.push(t); }
-    if (!(P > 0) || w.t[0] + shift > t1) break;
+// a waveform's first knot after t, Infinity past its last
+export function nextKnot(w, t) {
+  const P = periodOf(w), n = w.t.length;
+  // (its points are in order, so in one of these periods the first after t is found by halves)
+  for (let q = P > 0 ? Math.max(0, Math.floor((t - w.t[0]) / P) - 1) : 0, periods = P > 0 ? 4 : 1; periods > 0; q++, periods--) {
+    if (!(knotAt(w, P, q, n - 1) > t)) continue;
+    let lo = 0, hi = n - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (knotAt(w, P, q, mid) > t) hi = mid; else lo = mid + 1; }
+    return knotAt(w, P, q, lo);
   }
+  return Infinity;
+}
+// its knots between two times
+export function knots(w, t0, t1) {
+  const out = [];
+  for (let t = nextKnot(w, t0); t < t1; t = nextKnot(w, t)) out.push(t);
   return out;
 }
+// whether t is one of w's knots, to the bit
+const onKnot = (w, t) => { const P = periodOf(w), q = P > 0 ? Math.max(0, Math.floor((t - w.t[0]) / P)) : 0; return [q - 1, q, q + 1].some((qq) => qq >= 0 && (P > 0 || qq === 0) && w.t.some((_, k) => knotAt(w, P, qq, k) === t)); };
 
 // a terminal nothing passes (a contact with no connected charged species and no plate, a port of neutral
 // species): its current is 0 at any drive, so a drive there, or Z read there, answers nothing (a diode would
@@ -449,13 +459,28 @@ export const anotherCopy = (fn, r) => `${fn}: this ${r.kind} result comes from a
 // or null, controls: the call's V, I, R and light }), for the kit's check(r), which solves that device again (the
 // result knows its device). Internal: not exported from index.js.
 const owners = new WeakMap();
-// (each advance's returned state → the past waveforms said along its chain, advance.past-waveform: once a chain)
-const pastSaid = new WeakMap();
-// (each advance's returned state → the waveforms its call drove that go on past where it stopped (a budget's
-// stop, or a to inside the wave), for advance.waveform-dropped: the next call from it naming none of their
-// terminals holds each at its value there, so a frame loop written "continue with advance({ from: r, to,
-// budgetMs })" would freeze a triangle sweep, silent)
-const wavesOn = new WeakMap();
+// What an advance's state says of the waveforms its call drove (state.waves, plain data, so a clone, a Worker and a carry
+// keep it; left out where there is nothing to say):
+//   on     those that go on past where it stopped, [{ k, name, to }] (to null: it repeats), for advance.waveform-dropped: the
+//          next call naming none of their terminals holds each at its value there, so a frame loop written "continue with
+//          advance({ from: r, to, budgetMs })" would freeze a triangle sweep, silent
+//   ended  those that jump as they end, just there, [{ k, name, value }]: the state is of the jump's left side, and the jump is
+//          the next call's, whether or not it names them (lastOf, below): a pulse of light to to doesn't leave the lamp on
+//   said   the past waveforms said along the chain, advance.past-waveform: once a chain
+//          (each as a digest of it, a string: a page's wave may be a table of thousands)
+const digest = (text) => { let a = 2166136261, b = 5381; for (let k = 0; k < text.length; k++) { a = Math.imul(a ^ text.charCodeAt(k), 16777619); b = Math.imul(b, 33) + text.charCodeAt(k) | 0; } return `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`; };
+const namedIn = (ctl, k, name) => (k === 'light' ? ['light'] : k === 'V' ? ['V', 'I'] : ['V', 'I', 'R']).some((kind) => ctl[kind]?.[name] !== undefined);
+// a call's controls, with the last values of the waveforms that ended in a jump where its state stands
+function lastOf(from, ctl) {
+  for (const { k, name, value } of from?.waves?.ended ?? []) if (!namedIn(ctl, k, name)) (ctl[k] ??= {})[name] = value;
+  return ctl;
+}
+/** (internal, for live()) the controls a state's next call starts from, by number: { V, I, R, light } @param {any} state */
+export function controlsAfter(state) {
+  const { V, I, R, light } = state.controls, out = { V: { ...V }, I: { ...I }, R: { ...R }, light: { ...light } };
+  for (const { k, name, value } of state.waves?.ended ?? []) out[k][name] = value;
+  return out;
+}
 export const ownerOf = (r) => owners.get(r) ?? null;
 // A state saved before light was a control has no multiples in its drive samples: its light is the definition's.
 function litState(model, state) {
@@ -725,6 +750,7 @@ export function retime(from, t) {
     if (isObj(h.passage) && Array.isArray(h.passage.until)) history.passage = { ...h.passage, until: h.passage.until.map(by) };
     out.history = history;
   }
+  if (s.waves?.on) out.waves = { ...s.waves, on: s.waves.on.map((w) => ({ ...w, to: w.to === null ? null : by(w.to) })) };
   if (s.stepRetry?.open) out.stepRetry = { ...s.stepRetry, open: { ...s.stepRetry.open, from: t } };
   if (Array.isArray(s.impulses)) out.impulses = s.impulses.map((p) => ({ ...p, time: p.time === was ? t : by(p.time) }));
   // (the same state on another clock: its device's, for carry)
@@ -801,9 +827,10 @@ function withGridError(raw, accepted, def) {
     // (a pass that came after and was refused has taken the factor: Newton from the state makes it again)
     if (live) judge(accepted); else newton2(accepted.model, accepted.state, accepted.state.controls, { [ACCEPTED]: judge });
   } catch { return raw; }
-  if (!warning || (warning.trust === 'none' && said('grid.debye'))) return raw;
+  // (grid.depleted sizes it itself, where the estimate, linear, can't)
+  if (!warning || (warning.trust === 'none' && (said('grid.debye') || said('grid.depleted')))) return raw;
   // (a reading's error, sized, beside the layers that make it: a page needs one of the two, and the next solve judges the new grid)
-  const { spec } = accepted.model, told = raw.warnings ?? [], at = (w) => spec.grid.nodeRegion[w.node], sized = (w) => w.code === 'grid.debye' && warning.trust !== 'none' && warning.regrid.regions[spec.regions[at(w)].name];
+  const { spec } = accepted.model, told = raw.warnings ?? [], at = (w) => spec.grid.nodeRegion[w.node], sized = (w) => (w.code === 'grid.debye' || w.code === 'grid.depleted') && !w.note && warning.trust !== 'none' && warning.regrid.regions[spec.regions[at(w)].name];
   const packed = crowded(told), past = warning.node >= 0 ? packed.has(wording(spec).region(at(warning))) : packed.size > 0;
   return { ...raw, warnings: [...told.map((w) => (sized(w) ? { ...w, note: true, message: `${w.message.slice(0, w.message.search(/(?<=[.:]) (Set|Give) /) >>> 0)} The grid warning beside this one mends it.` } : w)), past ? aside(warning) : warning] };
 }
@@ -830,7 +857,7 @@ export class CompiledDevice {
     }
     this.#def = meta.merged;
     meta.warnings = [
-      ...meta.warnings, ...extremeDiffusivityWarnings(this.#def),
+      ...meta.warnings, ...extremeDiffusivityWarnings(this.#def), ...siliconLightWarnings(this.#def),
       ...(this.#model.warnings ?? []).map((w) => ({ ...respelled(w, meta), where: respell(w.where, meta) })),
     ];
     this.#meta = meta;
@@ -898,7 +925,7 @@ export class CompiledDevice {
     need(arguments.length <= 1, 'solve takes one options object, with every option in it: dev.solve({ from: r, V: { right: 0.4 } }) (a second argument would be ignored)');
     const budget = budgetOf('solve', opts);
     need(opts.newtonOnly === undefined || typeof opts.newtonOnly === 'boolean', 'solve: newtonOnly is true or false');
-    const from = this.#from(opts, 'solve'), { ctl } = controlsOf('solve', opts, this.terminals, { dead: this.#dead, lone: this.#lone, sources: lightSources(this.#def.light) }), numerics = { ...numericsOf('solve', opts.numerics), ...budget };
+    const from = this.#from(opts, 'solve'), { ctl: named } = controlsOf('solve', opts, this.terminals, { dead: this.#dead, lone: this.#lone, sources: lightSources(this.#def.light) }), ctl = lastOf(from, named), numerics = { ...numericsOf('solve', opts.numerics), ...budget };
     need(!opts.newtonOnly || from, 'solve: newtonOnly converges from a state or says why: give from (a cold start is the full policy, solve() without newtonOnly)');
     // (a cold solve's last accepted state, its factor still held: what the grid's estimate is read from)
     const own = numerics[ACCEPTED];
@@ -928,8 +955,8 @@ export class CompiledDevice {
     // (a cold start begins at the c0 written: one off neutrality in a strictly neutral region can't be
     // started from, so it's refused by name here, where a cold solve, which keeps only sealed totals, is not)
     if (!from) { const off = c0OffNeutral(this.#model.spec); if (off) need(false, `advance: a cold start begins at each region's c0, and ${off}`); }
-    const { ctl, waves } = controlsOf('advance', opts, this.terminals, { waves: true, dead: this.#dead, lone: this.#lone, sources: lightSources(this.#def.light) });
-    const t0 = from?.time ?? 0;
+    const { ctl: named, waves } = controlsOf('advance', opts, this.terminals, { waves: true, dead: this.#dead, lone: this.#lone, sources: lightSources(this.#def.light) });
+    const ctl = lastOf(from, named), t0 = from?.time ?? 0;
     need((opts.by === undefined) !== (opts.to === undefined), "advance: give by (a duration, s) or to (a time on the state's clock, s), one of them");
     const t1 = opts.to ?? t0 + opts.by;
     if (opts.by !== undefined) need(typeof opts.by === 'number' && Number.isFinite(opts.by) && opts.by >= 0, `advance: by is a duration ≥ 0 (s), got ${opts.by}`);
@@ -962,7 +989,9 @@ export class CompiledDevice {
       options.record = rec.every !== undefined ? { every: rec.every } : { at: rec.times };
       if (rec.probes !== undefined) options.record.probe = probeReader(this.#model, rec.probes, (m) => need(false, respell(m, this.#meta)));
     }
-    const clockProblem = clockSpanProblem(t0, t1, opts.by);
+    // (a wave a few of the clock's ticks long has no knots the steps could land on)
+    const quick = waves.find(({ w }) => w.repeat && !(periodOf(w) >= 4 * clockResolution(t0)));
+    const clockProblem = clockSpanProblem(t0, t1, opts.by) ?? (quick && `${quick.k}.${quick.name}: the waveform repeats every ${periodOf(quick.w)} s, and at t=${t0} s the clock's resolution is ${clockResolution(t0)} s. Move the state's clock near zero with retime(r, 0), and the wave with it (the kit's shift)`);
     let drive = ctl;
     if (!clockProblem && waves.length) {
       drive = (t, side) => {
@@ -971,13 +1000,12 @@ export class CompiledDevice {
         for (const { k, name, w } of waves) out[k][name] = waveAt(w, t, t === t1 ? 'left' : side);
         return out;
       };
-      options.breakpoints = [...new Set(waves.flatMap(({ w }) => knots(w, t0, t1)))].sort((a, b) => a - b);
-      // (and t0, under promise: false, where the call starts on a knot from a state with a step history: the
-      // history is of the other side of the corner, and the steps restart there with BE, as at a knot inside
-      // a call, so a chain of frames meets the corner as the straight call does, rather than rejecting steps
-      // whose BDF2 history spans it. A promised call keeps its history there: the same change would move its
-      // results)
-      if (options.promise === false && from?.history?.step !== undefined && waves.some(({ w }) => onKnot(w, t0))) options.breakpoints.unshift(t0);
+      // (each knot is asked for as the steps come to it. And t0 is one, under promise: false, where the call starts on a
+      // knot from a state with a step history: the history is of the other side of the corner, and the steps restart there
+      // with BE, as at a knot inside a call, so a chain of frames meets the corner as the straight call does, rather than
+      // rejecting steps whose BDF2 history spans it. A promised call keeps its history there: the same change would move
+      // its results)
+      options.breakpoints = { start: options.promise === false && from?.history?.step !== undefined && waves.some(({ w }) => onKnot(w, t0)), after: (t) => waves.reduce((least, { w }) => Math.min(least, nextKnot(w, t)), Infinity) };
       // (linear between its knots, each a breakpoint: no step cap to sample it by, advance's linearDrive)
       options.linearDrive = true;
     }
@@ -993,20 +1021,21 @@ export class CompiledDevice {
     // (what a wave drives, and its value there, in words)
     const driven = (k, name) => (k === 'light' ? `light '${name}'` : `'${name}'`), amount = (k, v) => `${fig(v, 4)} ${k === 'I' ? 'A/m²' : k === 'R' ? 'Ω·m²' : k === 'light' ? 'times its definition' : 'V'}`;
     const past = waves.filter(({ k, name, w }) => !w.repeat && (w.t.at(-1) < t0 || (w.t.at(-1) === t0 && held(k, name) === w.values.at(-1))) && w.values.some((v) => v !== w.values[0]));
-    const keyOf = ({ k, name, w }) => `${k}.${name}\u0000${JSON.stringify([w.t, w.values])}`, said = (from && pastSaid.get(from)) ?? null;
-    const fresh = past.filter((p) => !said?.has(keyOf(p)));
-    if (raw.ok && past.length) pastSaid.set(raw.state, new Set([...(said ?? []), ...past.map(keyOf)]));
+    const keyOf = ({ k, name, w }) => `${k}.${name} ${digest(JSON.stringify([w.t, w.values]))}`, said = from?.waves?.said ?? [];
+    const fresh = past.filter((p) => !said.includes(keyOf(p)));
     if (raw.ok && fresh.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...fresh.map(({ k, name, w }) => ({ code: 'advance.past-waveform', message: `The waveform on ${driven(k, name)} ended at t = ${fig(w.t.at(-1), 4)} s, before this call began (t = ${fig(t0, 4)} s), so ${driven(k, name)} just stays at ${amount(k, w.values.at(-1))}. To start the wave now, pass shift(wave, r).`, detail: `${k}.${name}: the waveform ends at t=${w.t.at(-1)} s, no later than this call's start at t=${t0} s on the state's clock, so it holds its last value, ${w.values.at(-1)}, throughout: the clock is absolute, so if you meant it to start now, shift(wave, r) starts a wave at r's time (said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing)`, where: `${k}.${name}` }))] };
     if (raw.ok) {
-      const on = waves.filter(({ w }) => w.repeat || w.t.at(-1) > raw.state.time);
-      if (on.length) wavesOn.set(raw.state, on);
-      const named = (kinds, name) => kinds.some((k) => ctl[k]?.[name] !== undefined);
-      const dropped = (from && wavesOn.get(from) || []).filter(({ k, name }) => !named(k === 'light' ? ['light'] : ['V', 'I', 'R'], name));
-      if (dropped.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...dropped.map(({ k, name, w }) => ({ code: 'advance.waveform-dropped', message: `${k === 'light' ? `Light '${name}'` : `'${name}'`} was following a waveform, and this call doesn't name it, so it just stays at ${amount(k, held(k, name))}. Pass the wave again, ${k}: { ${name}: wave }, or name the value to hold.`, detail: `${k}.${name}: the call this state came from drove it by a waveform that goes on ${w.repeat ? '(it repeats)' : `to t=${w.t.at(-1)} s`} past where that call stopped, t=${t0} s, and this call doesn't name ${name}, so it holds the wave's value there, ${held(k, name)}, throughout: to continue the wave, pass it again (advance({ from: r, to, ${k}: { ${name}: wave }, budgetMs }), as each frame of a loop does); to hold it, name the value (${k}: { ${name}: ${held(k, name)} })`, where: `${k}.${name}` }))] };
+      const at = raw.state.time, goesOn = ({ w }) => w.repeat || w.t.at(-1) > at;
+      const on = waves.filter(goesOn).map(({ k, name, w }) => ({ k, name, to: w.repeat ? null : w.t.at(-1) }));
+      const ended = waves.filter((x) => !goesOn(x) && waveAt(x.w, at, 'right') !== waveAt(x.w, at, 'left')).map(({ k, name, w }) => ({ k, name, value: waveAt(w, at, 'right') }));
+      const all = [...new Set([...said, ...past.map(keyOf)])];
+      if (on.length || ended.length || all.length) raw.state.waves = { ...(on.length && { on }), ...(ended.length && { ended }), ...(all.length && { said: all }) };
+      const dropped = (from?.waves?.on ?? []).filter(({ k, name }) => !(k === 'light' ? ['light'] : ['V', 'I', 'R']).some((kind) => ctl[kind]?.[name] !== undefined));
+      if (dropped.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...dropped.map(({ k, name, to }) => ({ code: 'advance.waveform-dropped', message: `${k === 'light' ? `Light '${name}'` : `'${name}'`} was following a waveform, and this call doesn't name it, so it just stays at ${amount(k, held(k, name))}. Pass the wave again, ${k}: { ${name}: wave }, or name the value to hold.`, detail: `${k}.${name}: the call this state came from drove it by a waveform that goes on ${to === null ? '(it repeats)' : `to t=${to} s`} past where that call stopped, t=${t0} s, and this call doesn't name ${name}, so it holds the wave's value there, ${held(k, name)}, throughout: to continue the wave, pass it again (advance({ from: r, to, ${k}: { ${name}: wave }, budgetMs }), as each frame of a loop does); to hold it, name the value (${k}: { ${name}: ${held(k, name)} })`, where: `${k}.${name}` }))] };
     }
     const extra = { start: from ? 'from' : 'cold', ...(raw.trace && { trace: traceOf(raw.trace, opts.record?.probes?.length) }) };
     if (raw.ok) extra.state = raw.state;
-    const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to').replace(/\brecord\.at\b/g, 'record.times'), this.#meta) }, extra, { from, controls: ctl, waves, t0, t1 });
+    const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to').replace(/\brecord\.at\b/g, 'record.times'), this.#meta) }, extra, { from, controls: ctl, waves, t0, t1: raw.ok ? raw.state.time : t1 });
     // (done: false where its budget stopped it short of to, the state reached returned: warning advance.budget)
     if (raw.ok && until) Object.defineProperty(r, 'stopped', { value: raw.stopped, enumerable: true });
     if (raw.ok) Object.defineProperty(r, 'done', { value: !raw.diagnostics?.budget?.stopped, enumerable: true });
@@ -1185,6 +1214,8 @@ export class CompiledDevice {
       need(lineages.get(from) === this.#lineage, "carry: the state is of a device from another compile(), and carry maps a state between the devices one compile() and its regrids and edits made, keeping its physical quantities: compile this device's definition and solve it cold");
       raw = calling('carry', this.#meta, () => carry2(this.#model, s, { from }));
     }
+    // (and what a chain of calls keeps on its state: its waveforms, and what it watched: until.js)
+    if (raw.ok && raw.state !== s) for (const k of ['waves', 'watched']) if (s[k] && !raw.state[k]) raw.state[k] = s[k];
     const r = this.#result('carry', raw, raw.ok ? { state: raw.state, ...(raw.carried && { carried: raw.carried }) } : {});
     if (raw.ok) Object.defineProperty(r, 'restarted', { value: (raw.warnings ?? []).some((w) => w.code === 'carry.restart'), enumerable: true });
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);

@@ -28,7 +28,8 @@
 //   (api-definition.js). 1.x's bath(c, reference, drive) is refused.
 // - AgAgCl: AgCl + e⁻ = Ag + Cl⁻ at unit activities, Cl⁻'s level 1.13788 V above the wire's electrons
 //   at 25 °C (−μ°(AgCl)/F). Reference readers use the device's T; agAgCl(T) gives the fixed μ.
-//   SHE: 2H⁺ + 2e⁻ = H₂ at 1 bar, H⁺'s level at the wire's (μ°(H⁺) = μ°(H₂) = 0, the tables' convention). Each { equation,
+//   SHE: 2H⁺ + 2e⁻ = H₂ at 1 bar, H⁺'s level at the wire's (μ°(H⁺) = μ°(H₂) = 0, the tables' convention), RHE the same
+//   under the name it has at a solution's own pH (a bath's SHE off 1 M H⁺ warns, api-definition.js sheCaution). Each { equation,
 //   fixed, ion, offset }: offset = V_ion − V_wire; equation and fixed (the solids' and the gas's μ) in
 //   the device's grammar, so half(SHE.equation, SHE.fixed) is the same electrode as a half-reaction,
 //   and either spreads into a zero charge's vs: { ...AgAgCl, at: { 'Cl-': 1000 } }. Read by ion and offset,
@@ -287,8 +288,13 @@ export function agAgCl(T) {
   requireAqueousT('agAgCl', T);
   return silverChlorideAt(T);
 }
-/** 2H⁺ + 2e⁻ = H₂ at 1 bar: H⁺'s level at the wire's. @type {Electrode} */
+/**
+ * 2H⁺ + 2e⁻ = H₂ at 1 bar, H⁺'s level at the wire's. level(r, SHE, { standard: true }) is the standard electrode's; dipped in
+ * a solution (a bath's reference, level(r, SHE)) it sits at that solution's own pH, as RHE does. @type {Electrode}
+ */
 export const SHE = Object.freeze({ equation: '2 H+ + 2 e- = H2', fixed: Object.freeze({ H2: 0 }), ion: 'H+', offset: 0 });
+/** The reversible hydrogen electrode: hydrogen at 1 bar in the solution's own pH. @type {Electrode & { readonly name: 'RHE' }} */
+export const RHE = Object.freeze({ ...SHE, name: 'RHE' });
 
 /**
  * A pulse on the state's clock: base, rising over rise to base + amplitude at start, held for width.

@@ -25,7 +25,7 @@
 // A light source's flux over 10 mol/(m²·s) (about 1400 suns by AM1.5G photon count).
 import { FARADAY, AVOGADRO } from './constants.js';
 import { isObj, KitError } from './kit-error.js';
-import { solarPhotonFlux } from './sunlight.js';
+import { solarPhotonFlux, SILICON_ALPHAS } from './sunlight.js';
 import { HH_T, HH_GATES } from './hh.js';
 import { powr } from './pow.js';
 
@@ -64,6 +64,27 @@ export function extremeDiffusivityWarnings(def) {
     }
   }
   return out.concat(gradeDiffusivityWarnings(def.regions));
+}
+
+/**
+ * Silicon's sunlight (siliconSunlight's beams, known by their α) on a material stamped with another
+ * semiconductor's data: one warning a material, for every result ('light.silicon').
+ * @param {any} def the merged definition
+ */
+export function siliconLightWarnings(def) {
+  const beams = {};
+  for (const [name, lt] of Object.entries(isObj(def.light) ? def.light : {})) {
+    const of = def.materials?.[lt?.material]?.data?.semiconductor;
+    if (of && of !== 'Si' && SILICON_ALPHAS.includes(lt.alpha)) (beams[lt.material] ??= []).push(name);
+  }
+  return Object.entries(beams).map(([material, names]) => {
+    const { 'e-': e, 'h+': h } = def.materials[material].species, gap = fmt((h.mu0 - e.mu0) / FARADAY);
+    return {
+      code: 'light.silicon', where: `light${key(names[0])}`, material,
+      message: `The sunlight on '${material}' is silicon's: its photons go down to 1.12 eV and its absorption depths are silicon's, but the gap here is ${gap} eV, so the photocurrent is wrong. Give it its own: { material: '${material}', flux: solarPhotonFlux(${gap}), alpha }, alpha its absorption coefficient in 1/m.`,
+      detail: `light ${names.join(', ')}: siliconSunlight()'s beams, fitted to silicon's absorption, in '${material}' (${def.materials[material].data.semiconductor} data, gap ${gap} eV). AM1.5G above that gap is ${fmt((FARADAY * solarPhotonFlux(Number(gap))) / 10)} mA/cm² of pairs, above silicon's ${fmt((FARADAY * solarPhotonFlux(1.12)) / 10)}`,
+    };
+  });
 }
 
 /**
