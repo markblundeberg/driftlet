@@ -42,7 +42,7 @@ Every verb takes one options object and returns one **result**:
   is for its author: what to write to change that. `detail` is the measure behind it. `note: true` marks one with nothing in it for a reader (a budget's clean stop, a
   carry's fresh start, an error smaller than a plot shows), which a page leaves out. `message`, `fix`, `detail` and a refusal's
   `reason` are prose, and may be reworded in any release: read `code`, which is stable, and the named fields. A number a
-  warning's `fix` works out is one of those too, a grid as `regrid` (`dev.regrid(w.regrid)`), else under its option's name (`offset`, `mu0`, `maxStep`, …). Filter on `code`
+  warning's `fix` works out is one of those too, a grid as `regrid` (`dev.regrid(w.regrid)`: one warning's, then solve again), else under its option's name (`offset`, `mu0`, `maxStep`, …). Filter on `code`
   (`'grid.debye'`, `'cold.sealed'`, `'advance.budget'`, …: [codes](codes.md) lists them).
 - **`numerics`** holds each verb's solver internals by name; an unknown one is refused with the
   list. The knobs that are the call's own (`rtol`, `maxStep`, `budgetMs`) are at the top level.
