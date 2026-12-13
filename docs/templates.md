@@ -739,7 +739,7 @@ baths read by `reference: 'phi'`, $`V_{\mathrm{right}} - V_{\mathrm{left}}`$ is 
 step is their voltage clamp. The baths are strictly neutral, so the membrane's charge sits in
 analytic Gouy–Chapman layers beside it (`diffuse`, which a gated face between strictly neutral
 sides requires), and `compile` translates the fit's rates to the membrane's own drop in series
-with them (`dev.gating` reads the factor, 0.987 here).
+with them (`dev.gating` reads the factor, 0.988 here).
 
 ```js
 import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
@@ -834,7 +834,7 @@ console.log(`before the stimulus ${(1e3 * V[399]).toFixed(1)} mV, peak ${(1e3 * 
 With `hh.species` in place of `ghk` (the linear channels) the same cell rests at −61.4 mV and peaks
 at 38.2 mV. `promise: false` (as in the axon below) runs this in a fifth of the factorizations, at
 its per-step accuracy: with the promise at rtol 1e-6 the GHK cell rests at −61.9 mV and peaks at
-12.7 (the linear peak 38.3 mV).
+12.7 (the linear one −61.5 and 38.2).
 
 ## an action potential travelling along an axon
 
