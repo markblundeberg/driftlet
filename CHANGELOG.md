@@ -27,6 +27,8 @@ major version.
   one with a surface velocity at a contact was refused at any current it passes, though it solved at the voltage.
 - **A floating base with traps solves.** A p–n–p or n–p–n of a wide-gap semiconductor whose middle layer has no contact, with a `trap()` in
   it, had no steady state found in half of the cases tried, even at zero bias.
+- **A voltage clamp holds at any voltage.** Hodgkin and Huxley's gates at +80 mV and up, or −135 mV and down, had no steady state found at
+  one voltage in two there: an open gate's balance was asked for more digits than a number has.
 
 ## 2.7.0 (2026-12-13)
 

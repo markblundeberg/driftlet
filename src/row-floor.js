@@ -3,6 +3,7 @@
 export const levelFloor = (sensitivity, resolution) => sensitivity * resolution;
 export const rowFloor = (gross, sensitivity, rtol, levelTol) => rtol * gross + levelFloor(sensitivity, levelTol);
 export const pairResolution = 64 * Number.EPSILON * Number.EPSILON;
+const ROUND = 2 * Number.EPSILON;
 
 // Each row's tolerance: rtol of its contributions' magnitudes plus atolRT thermal units of its
 // sensitivity, and never less than its multipliers are resolved to. A balance fed by an ideal
@@ -35,13 +36,16 @@ export const pairResolution = 64 * Number.EPSILON * Number.EPSILON;
 // 4e-15 and caught that plant too, but collapses where a species is at rest, its net rates rounding
 // themselves: a sealed cell warm from 20 mV to rest stalled at 80 and 160 cells, the water's rows at
 // 8e-38 against it)
+// A state's row (a gate's fraction, α(1 − x) − βx) is no potential's, so neither term above counts what x's own rounding moves it by: a few ε of α + β at x ≤ 1, its channel's slope
+// there. An open gate's net rate, of itself and of kT/e alone, asked for less than one ulp of x.
 // (its scratch arrays are the layout's, made once: floors is called every Newton iteration)
 const scratch = new WeakMap();
 export function floors(L, ws, opts, out) {
   let s = scratch.get(L);
-  if (!s) scratch.set(L, (s = { own: new Float64Array(L.n), lent: new Float64Array(L.n), flow: planOf(L) }));
+  if (!s) scratch.set(L, (s = { own: new Float64Array(L.n), lent: new Float64Array(L.n), flow: planOf(L), states: L.channels.filter((c) => c.secondLaw === 'modulating' && c.rows.length === 1) }));
   const { own, lent } = s;
   for (let r = 0; r < L.n; r++) own[r] = rowFloor(ws.scale[r], ws.rowJ[r], opts.rtol, opts.atolRT);
+  for (const c of s.states) own[c.rows[0]] += 4 * ROUND * Math.abs(c.nu[0] * ws.slopes[c.offset]);
   lent.fill(Infinity);
   for (const c of L.channels) {
     if (c.slot < 0 || c.law || c.rows.length < 2) continue;
@@ -118,7 +122,6 @@ function resolution(plan, { entries }, coefJ, own) {
 // each row's rounding into out (res_v's round_q, above): its floor at rounding's tolerances, 2ε of its
 // terms and 2ε RT of its sensitivity (its terms alone, Σ|rate|, are themselves rounding where a species
 // is at rest, its channels' net rates a difference of one-way terms of size rowJ)
-const ROUND = 2 * Number.EPSILON;
 function rounding(ws, out) {
   for (let r = 0; r < out.length; r++) out[r] = rowFloor(ws.scale[r], ws.rowJ[r], ROUND, ROUND);
   return out;
