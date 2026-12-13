@@ -723,7 +723,7 @@
       "unsure": 0
     },
     "graded: grid": {
-      "ok": 4,
+      "ok": 3,
       "of": 6,
       "unsure": 0
     },
@@ -949,6 +949,7 @@
     "electrode 2 · grid: on a grid twice as fine (127 → 250 nodes), the largest change is region 'sol' charge, -0.12282 → -0.12136 C/m² (0.012, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the charge in region 'sol', about 1.8% too large, and the finer solve agrees",
     "electrode 5 · grid: on a grid twice as fine (158 → 312 nodes), the largest change is e-: Fe3+ + e- = Fe2+ at face 'Pt|sol', 1.6010e-9 → 1.4910e-9 mol/(m²·s) (0.069, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the total of Fe3+ + e- = Fe2+ at face 'Pt|sol', about 9.4% too large, and the finer solve agrees",
     "graded 1 · grid: on a grid twice as fine (156 → 306 nodes), the largest change is X0 in L0: X- + h+ = X0, -8.9157e-21 → -8.8250e-21 mol/s (0.01, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error isn't estimated (a varying cross-section; a graded D in 'L1'; a graded cRef in 'L1')",
+    "graded 2 · grid: on a grid twice as fine (151 → 298 nodes), the largest change is the left contact's charge, -1.6801e-16 → -1.6397e-16 C (0.024, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error isn't estimated (a varying cross-section; a statistics model in 'L0'; a statistics model in 'L1')",
     "graded 3 · grid: on a grid twice as fine (153 → 300 nodes), the largest change is region 'L0' charge, -9.2138e-11 → -9.0495e-11 C (0.018, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error isn't estimated (a varying cross-section)",
     "graded 4 · behind R ×1: not ok: Newton stalled at iteration 38: no step down to 4.5e-21 of the full one shrinks the correction (θ 1.00); worst row law 121 (stretch of the level of X0 at x = 985.1 nm (node 121, region 'L2')), residua",
     "graded 4 · behind R ×1e3: not ok: Newton stalled at iteration 28: no step down to 9.8e-4 of the full one shrinks the correction (θ 1.00); worst row law 77 (stretch of the level of X- at x = 828.9 nm (node 77, region 'L1')), residual -",
