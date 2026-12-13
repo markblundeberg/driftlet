@@ -609,7 +609,7 @@ function unresolved(model, u, uLo, Vhat, elapsed) {
       : boxed || l.error > UNRESOLVED ? `${reads} at ${at} may be well off` : `${reads} at ${at} may be off by about ${fig(100 * l.error)}%`;
     out.push({
       ...(boxFraction !== undefined && { boxFraction, boxed }), ...(ratio !== undefined && { pressureRatio: ratio }),
-      code: 'grid.debye', where: `the layer at ${nodeWords(model.spec, l.node)}`, kind: l.kind, node: l.node, x: model.spec.grid.x[l.node], cell: l.cell, debye: l.debye, resolution: l.resolution, error: l.error, severity: l.resolution,
+      code: 'grid.debye', where: `the layer at ${nodeWords(model.spec, l.node)}`, kind: l.kind, node: l.node, x: model.spec.grid.x[l.node], cell: l.cell, debye: l.debye, resolution: l.resolution, error: l.error, span: [l.from, l.to], severity: l.resolution,
       message: `${off}: the grid this was calculated on is too coarse for ${l.kind === 'junction' && off.startsWith(reads) ? 'it' : 'the layer of charge there'}, about ${figLength(l.debye)} thick.`,
       fix: `${cut} (its cells ${short ? 'lengthen too fast from there' : `are ${figLength(l.cell)} long there now`}).`,
       detail: lead + balance + refine,

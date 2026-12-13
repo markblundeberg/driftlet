@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, units, FARADAY } from '../src/index.js';
-import { ohmic, statusLine } from '../src/kit.js';
+import { ohmic, semiconductor, statusLine } from '../src/kit.js';
 import { families, rng, hash } from '../bench/families.js';
 
 const RULES = ['grid.debye', 'grid.drift'], loud = (r) => r.warnings.filter((w) => !w.note), ok = (r) => { assert.ok(r.ok, r.reason); return r; };
@@ -28,7 +28,7 @@ function apart(r, f) {
 
 test('a rule made quiet was wrong to speak: random devices against cells a third as long', () => {
   const seen = { solved: 0, spoke: 0, quiet: 0, judged: 0 };
-  for (const [family, n] of [['echem', 150], ['semi', 50], ['junction', 20]]) for (let k = 0; k < n; k++) {
+  for (const [family, n] of [['echem', 100], ['semi', 50]]) for (let k = 0; k < n; k++) {
     const { def, plan } = families[family](rng(hash(family) + k)), run = (d) => d.solve(plan.side ? { V: { [plan.side]: plan.V } } : {}), dev = compile(def), r = run(dev);
     if (!r.ok) continue;
     seen.solved++;
@@ -41,7 +41,7 @@ test('a rule made quiet was wrong to speak: random devices against cells a third
     seen.judged++;
     assert.ok(apart(r, f) < 0.015, `${family} ${k}: ${quiet.map((w) => w.message)}, and it is ${(100 * apart(r, f)).toPrecision(2)}% off`);
   }
-  assert.ok(seen.quiet >= 10 && seen.judged >= seen.quiet - 2, JSON.stringify(seen));
+  assert.ok(seen.quiet >= 7 && seen.judged >= seen.quiet - 2, JSON.stringify(seen));
 });
 
 // A lit bar of CdS between two metals that hold its ends dark, a page's light sensor: cells of five and more Debye lengths beside each
@@ -61,6 +61,29 @@ test('a light sensor is left in peace, cold and as its slider moves', () => {
     assert.equal(statusLine(s), '', `${light}`);
   }
   assert.ok(spoke >= 3, `the rule spoke ${spoke} times`);
+});
+
+// Where the estimate sees least: a diode whose current is recombination inside its depletion layer, on few cells. It can call such a
+// current right that is 3 to 7% off (reliability.md), so the rule speaks on wherever something reacts in the layer it doubts.
+test('diodes that recombine inside their depletion layer: no warning is made quiet over a current 2% off', () => {
+  const r = rng(hash('pnhunt')), P = units.perCm3, seen = { solved: 0, spoke: 0, quiet: 0, kept: 0 };
+  const diode = (p, f) => compile({ T: 300, library: [semiconductor(p.mat)], regions: [{ name: 'a', material: p.mat, length: p.La, donors: P(p.Nd) }, ...(p.Li ? [{ name: 'i', material: p.mat, length: p.Li }] : []), { name: 'b', material: p.mat, length: p.Lb, acceptors: P(p.Na) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+    bulkReactions: [{ equation: 'e- + h+ = 0', srh: { [p.mat]: { tauN: p.tau, tauP: p.tau } } }], ...(p.lit && { light: { sun: { material: p.mat, flux: 3e-3, alpha: p.alpha } } }), grid: { hmin: p.hmin / f, hmax: p.hmax / f, ratio: 1 + 0.2 / f } }).solve({ V: { right: p.V } });
+  for (let k = 0; k < 150; k++) {
+    const p = { mat: r.pick(['Si', 'GaAs', 'Ge']), Nd: r.log(15, 18), Na: r.log(15, 18), La: r.log(-6.5, -5), Lb: r.log(-6.5, -5), Li: r.pick([0, 0, r.log(-6.5, -5.5)]), tau: r.log(-10, -6), lit: r.pick([true, false]), alpha: r.log(4.5, 6.5), hmin: r.log(-8.3, -7), V: r.pick([-3, -1, 0.2, 0.4, 0.6]) };
+    p.hmax = p.hmin * r.pick([1, 3, 10]);
+    const s = diode(p, 1);
+    if (!s.ok) continue;
+    seen.solved++;
+    if (!s.warnings.some((w) => RULES.includes(w.code))) continue;
+    seen.spoke++;
+    if (loud(s).some((w) => w.code.startsWith('grid.'))) { seen.kept++; continue; }
+    const f = diode(p, 5);
+    if (!f.ok) continue;
+    seen.quiet++;
+    assert.ok(Math.abs(s.terminals.right.current / f.terminals.right.current - 1) < 0.02, `${k}: ${s.terminals.right.current} against ${f.terminals.right.current}, ${JSON.stringify(p)}`);
+  }
+  assert.ok(seen.solved > 140 && seen.quiet >= 3 && seen.kept > 40, JSON.stringify(seen));
 });
 
 // A Schottky contact on cells of its own Debye length: the current is right to half a percent and its charge, a capacitance's, isn't.

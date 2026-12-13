@@ -833,12 +833,14 @@ function withGridError(raw, accepted, def, cold) {
     if (live) judge(accepted); else newton2(accepted.model, accepted.state, accepted.state.controls, { [ACCEPTED]: judge });
   } catch { return raw; }
   if (!verdict) return raw;
-  const { spec } = accepted.model, { grid, regions } = spec, at = (w) => grid.nodeRegion[w.node], { flows, charges } = verdict;
+  const { spec } = accepted.model, { grid, regions } = spec, at = (w) => grid.nodeRegion[w.node], { flows, charges, reacting } = verdict;
   // (grid.debye, grid.drift and grid.depleted say themselves that a grid is too coarse, where the estimate, linear, can't say by how much)
   const warning = verdict.warning?.trust === 'none' && ['grid.debye', 'grid.drift', 'grid.depleted'].some(said) ? null : verdict.warning;
   // (what is drawn wrong, and over how much of its region: a layer's shape within its cell, a swept profile by the scheme's shift)
   const thin = (w) => (w.code === 'grid.drift' ? w.shift : w.cell / 2) <= VISIBLE * regions[at(w)].length;
-  const overruled = (w) => THUMB(w) && (warning || thin(w)) && (w.kind === 'plate' ? charges : flows);
+  // (and a layer something reacts in has a peak there that the estimate, reading few cells, can miss whole)
+  const still = (w) => w.code === 'grid.drift' || reacting(w.span) <= VISIBLE;
+  const overruled = (w) => THUMB(w) && (warning || thin(w)) && (w.kind === 'plate' ? charges : flows) && (warning || still(w));
   // (a reading's error, sized, beside the layers that make it: a page needs one of the two, and the next solve judges the new grid)
   const sized = (w) => warning && (w.code === 'grid.debye' || w.code === 'grid.depleted') && !w.note && warning.trust !== 'none' && warning.regrid.regions[regions[at(w)].name];
   const beside = (w) => (sized(w) || (overruled(w) && warning) ? { ...w, note: true } : overruled(w) ? { ...w, note: true,

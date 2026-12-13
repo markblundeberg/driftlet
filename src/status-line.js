@@ -48,7 +48,7 @@ function linesOf(it) {
  * One line for a page's status: why there is no answer, or what can't be trusted in the one shown, '' where there is
  * nothing to say. Give it a result, a live device's info, or a caught error (several, where the page shows several). What
  * the page's author can do about each goes to the console, once.
- * @param {...({ ok: boolean, reason?: string } | import('./live.js').LiveInfo | Error | unknown)} of
+ * @param {...any} of results, live infos, caught errors; null and undefined are passed over
  * @returns {string}
  */
 export function statusLine(...of) {

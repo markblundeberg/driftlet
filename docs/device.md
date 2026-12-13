@@ -109,7 +109,7 @@ device at another temperature is then refused, naming how to make the material a
 (`semiconductor('Si', { T: 350 })`): a gap, a density of states and a D at another temperature are
 another material. A material without `T` is taken as written. `mu0T` (K) says its μ° are for
 a stated temperature. `aqueous(names, { T })` supplies all its data at T. When `mu0T` differs
-from the device's temperature, the device warns (`definition.mu0T`) only where
+from the device's temperature, the device warns (`definition.mu0T`; a note within 2 K) only where
 something reads those μ°: a reaction's net μ°, or a face passing a species to another material.
 
 In a material, only *neutral combinations* of standard potentials mean anything physically.

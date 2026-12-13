@@ -21,9 +21,11 @@
 // worth no number, put over UNSURE off by it, in words alone. A charge speaks at a blocking contact, which has
 // nothing else to read in a steady state, where it is off by that share of the largest any terminal holds too. Elsewhere it doesn't: on a grid that has every current right a region's
 // can be 3% off, and no page reads it. (With layers: the hmin their regions need, in regrid and in words.)
-// gridVerdict(…the same) → { warning, flows, charges }: gridWarning's, and what the estimate has judged well enough to overrule a
+// gridVerdict(…the same) → { warning, flows, charges, reacting }: gridWarning's, and what the estimate has judged well enough to overrule a
 // rule of thumb about the same grid (conditions.js grid.debye, grid.drift): flows, that every current, voltage, supply and
-// reaction is within FLOW_ERROR but for what warning says; charges, that every charge is too.
+// reaction is within FLOW_ERROR but for what warning says; charges, that every charge is too. reacting([from, to]) → the largest
+// share of a species' ledger that a bulk reaction passes at those nodes: what peaks inside a layer on few cells is where the estimate
+// misses most (a depletion layer's recombination), and says 'about' all the same.
 // said(reading, trust) → its error in a sentence's words ('560 times too large', of either sign, where it is most of the reading); unsaid(model, estimate) → why there is no number, where
 // trust is 'none'. They read the state and write nothing.
 import { FARADAY } from './constants.js';
@@ -158,7 +160,7 @@ export function layeredGrid(def, spec, layers) {
 
 export const gridWarning = (model, state, estimate, definition) => gridVerdict(model, state, estimate, definition).warning;
 export function gridVerdict(model, state, estimate, definition) {
-  if (!estimate?.ok) return { warning: null, flows: false, charges: false };
+  if (!estimate?.ok) return { warning: null, flows: false, charges: false, reacting: () => Infinity };
   const trust = trustOf(estimate), bar = trust === 'none' ? UNSURE : FLOW_ERROR, all = gridReadings(model, state, estimate);
   // (a contact that passes nothing has its charge to read, on the scale of the largest a terminal holds: one near its zero of charge
   // is 100% off itself and no matter)
@@ -166,7 +168,20 @@ export function gridVerdict(model, state, estimate, definition) {
   const blocks = (name) => !all.some((r) => r.key.startsWith(`${name} supply `)), read = (r) => FLOWS.has(r.kind) || (r.kind === 'charge' && blocks(r.key.replace(/ charge$/, '')));
   const off = all.filter((r) => read(r) && Number.isFinite(r.relative) && Math.min(size(r), Math.abs(r.relative)) > bar);
   const flows = trust === 'about', charges = flows && all.every((r) => r.kind !== 'charge' || !(Math.abs(r.relative) > bar));
-  return { warning: off.length ? warningOf(model, estimate, definition, { trust, off, size }) : null, flows, charges };
+  const reacting = ([from, to]) => {
+    const { bulkReactions } = solutionParts(model, state), { vol } = model.spec.grid;
+    let most = 0;
+    for (const r of all) {
+      const k = /^bulk (\d+)$/.exec(r.key);
+      if (!k || !Number.isFinite(r.relative)) continue;
+      const { rate } = bulkReactions[+k[1]];
+      let here = 0;
+      for (let g = from; g <= to; g++) if (rate[g]) here += Math.abs(rate[g]) * vol[g];
+      most = Math.max(most, here / r.scale);
+    }
+    return most;
+  };
+  return { warning: off.length ? warningOf(model, estimate, definition, { trust, off, size }) : null, flows, charges, reacting };
 }
 function warningOf(model, estimate, definition, { trust, off, size }) {
   const worst = off.reduce((a, b) => (Math.min(size(b), Math.abs(b.relative)) > Math.min(size(a), Math.abs(a.relative)) * (1 + 1e-9) ? b : a)), { layers = [] } = estimate;

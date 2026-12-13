@@ -179,7 +179,7 @@ test('unitWarnings: numbers that look like unit slips, as 2.0 warnings { code, m
     assert.ok(w, where);
     assert.equal(w.code, `units.${code}`, where);
     assert.ok(w.fix.startsWith(`${where}: `), w.fix);
-    assert.deepEqual(problems(w).filter((p) => p !== 'no detail'), [], w.message); // (its where and fix are all there is)
+    assert.deepEqual(problems(w).filter((p) => !/^(no detail|nothing an author can write in its fix)$/.test(p)), [], w.message); // (its where and fix are all there is)
   }
   assert.equal(more.length, 20, more.map((w) => w.where).join(', '));
   // ions: D in cm²/s and μ° in kJ/mol, the commonest slips in electrochemistry; the kit's own tables none

@@ -2351,7 +2351,7 @@ function neutralContacts(ends, { species, reactions, ports, grid }) {
 // moving the same ions between compartments of one water, a bath of the end's own material, SRH and
 // Auger in a semiconductor (which gives no mu0T). A graded region's μ° are the grade's, not compared.
 // (a couple's E° moves by some 2.5 mV a kelvin at most, ferrocyanide's: within MU0_NEAR of T, by under VISIBLE_VOLTS)
-const MU0_NEAR = VISIBLE_VOLTS / 2.5e-3;
+const MU0_NEAR = 1e3 * VISIBLE_VOLTS / 2.5;
 function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths }) {
   const out = [];
   materials.forEach((m, k) => {
