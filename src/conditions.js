@@ -819,9 +819,9 @@ function depleted(model, u, uLo, Vhat) {
     const error = made / (1 - made), size = !(error < 1) ? `${fig(1 + error)} times too large` : `${fig(100 * error)}% too large`, finer = (h * DEPLETED_AIM) / made;
     out.push({
       code: 'grid.depleted', where, record: `segments:${r}`, species: names, node, x: spec.grid.x[node], cell: h, error, severity: made,
-      message: `The flow at ${where} may read about ${size} (or, with the current held, the voltage too small): ${list} ${names.length > 1 ? 'run' : 'runs'} out there faster than the grid this was calculated on can follow.`,
+      message: `The flow at ${where} may read about ${size} (with the current held: the voltage too small, the time to run out too long, by more): ${list} ${names.length > 1 ? 'run' : 'runs'} out there faster than this grid can follow.`,
       fix: `${cutCells(model.definition, spec, node, finer)} (its cells are ${figLength(h)} long there now).`,
-      detail: `region:${r}: its ions thin out within single cells, worst at ${where}, where the field steepens inside the cell and Scharfetter–Gummel, which holds it constant, passes more than the solution could: of the fall in concentration its fluxes ask for along the region (Σ|N|h/D), part is missing. So a limiting current reads about ${(100 * error).toPrecision(3)}% too large, and goes on climbing with the voltage where it should level off. Cells of ${finer.toPrecision(2)} m there should bring that to ${100 * DEPLETED_AIM}%`,
+      detail: `region:${r}: its ions thin out within single cells, worst at ${where}, where the field steepens inside the cell and Scharfetter–Gummel, which holds it constant, passes more than the solution could: of the fall in concentration its fluxes ask for along the region (Σ|N|h/D), part is missing. So a limiting current reads about ${(100 * error).toPrecision(3)}% too large, and goes on climbing with the voltage where it should level off; and at a held current the surface empties late, by three or four times that share (Sand's time, 10 mM AgNO₃ over 20 µm: 46% late where the flow reads 12% too large). Cells of ${finer.toPrecision(2)} m there should bring that to ${100 * DEPLETED_AIM}%`,
     });
   }
   return out;
