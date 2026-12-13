@@ -3,15 +3,11 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
-## Unreleased
+## 2.7.0 (2026-12-13)
 
-- **A battery on a sloping voltage table no longer stalls.** Reading a filling from its level, Newton could hop between two
-  points for ever and give back the wrong one: at one level in some 3000, up to 0.12 of the sites off on a table like a layered
-  oxide's, and 0.87 on a Redlich–Kister host. Runs met it as "steps stopped working", or a crawl. It's been so since
-  2.0.0. Each level now gives its own filling, and a charge that failed ten minutes in takes a tenth of a second.
-- **A chain of calls isn't refused for errors too small to see.** Each call of a frame loop keeps its promise (`rtol`), and what
-  each leaves adds up; past three times the scale the next call refused, 16 µV off on half a volt. It now returns, with the size in the
-  warning `advance.accuracy` (a `note` where no plot would show it). A call whose own steps can't keep the promise refuses as it did.
+Light you can turn like a voltage, runs that stop when something happens, and a battery bug fixed: with a voltage table of your own,
+update. Nothing that worked needs changing.
+
 - **Light is a control of the call,** beside `V`, `I` and `R`: `dev.solve({ from, light: 0.5 })` is the definition's light at half,
   `light: { sun: 0.1 }` one source by name, and in `advance` any waveform a voltage takes: a flash, chopped light, a lamp switched off. A
   state holds its light as it does its voltages, every verb reads it, and `r.light[name].multiple` says it. A light slider
@@ -24,8 +20,17 @@ major version.
   discharge are three calls. A page that advanced in short slices and looked after each could miss a cutoff by tens of mV, or
   run past it to where the cell can't go and be refused; the cutoff is now V to a hundredth of what `rtol` asks, and what lies past it
   isn't met (device.md, "Stopping when something happens").
+- **A battery on a sloping voltage table no longer stalls.** Reading a filling from its level, Newton could hop between two
+  points for ever and give back the wrong one: at one level in some 3000, up to 0.12 of the sites off on a table like a layered
+  oxide's, and 0.87 on a Redlich–Kister host. Runs met it as "steps stopped working", or a crawl. It's been so since
+  2.0.0. Each level now gives its own filling, and a charge that failed ten minutes in takes a tenth of a second.
+- **A chain of calls isn't refused for errors too small to see.** Each call of a frame loop keeps its promise (`rtol`), and what
+  each leaves adds up; past three times the scale the next call refused, 16 µV off on half a volt. It now returns, with the size in the
+  warning `advance.accuracy` (a `note` where no plot would show it). A call whose own steps can't keep the promise refuses as it did.
+- **Hydrogen's `cRef` in kit.md's example** was 1 and is 1000: the gas dissolved to a thousandth of what it does. llms.txt says what to add
+  to an electrode past its limiting current, where the excess makes hydrogen.
 
-## 2.6.0 (2026-12-13)
+## 2.6.0 (2026-12-13; not on npm: 2.7.0 has it all)
 
 When there is no answer, the page now says why in words a learner has. Nothing that worked needs changing, but a page that matches the
 words of a `reason` should match its `code`.
