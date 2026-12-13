@@ -1010,256 +1010,125 @@ Tests: grid-layers.test.js, drift-grid.test.js, grid-front.test.js.
 
 ### Linear stability
 
-Call `stability(model, state, { modes, shifts, dimension })` from `src/stability.js` after
-a successful steady solve. Stability freezes the held terminal voltages. The result's
-`modes` are verified Ritz modes in decreasing order of the real part of $`\lambda`$. Each
-mode has a split-complex `lambda` in s⁻¹, an estimated numerical `error` in s⁻¹, the
-left and right resolvent residuals, and a `profile`. The profile includes the grid,
-potential in V, electrochemical levels in J/mol, and species concentrations in mol/m³.
-Its `slots` and `lo` hold the complex perturbation in the layout's internal units,
-normalised to a largest potential or level of one thermal unit.
+`stability(model, state, options)` finds the finite modes of $`-Jv = \lambda Mv`$ at a certified
+steady state with its drives frozen (stability.js's head is the reference). Each mode has `lambda`,
+an `error`, a right `profile` and a `left` covector in the physical row order with
+$`y^\mathsf{T}(J+\lambda M)=0`$ and $`y^\mathsf{T}Mx=1`$ (a transpose pairing, no conjugate), so a
+change δS in row storage has amplitude $`y^\mathsf{T}\delta S`$.
 
-Each mode's `left` is a split-complex covector in the physical row order
-(`model.layout.keys`). Read the high words `left.re` and `left.im` with
-`left.lo.re` and `left.lo.im` to preserve small differences across stiff
-regions. With the returned right profile $`x`$, it satisfies
-$`y^\mathsf{T}(J+\lambda M)=0`$ to numerical resolution and is normalised
-to $`y^\mathsf{T} M x=1`$. The transpose pairing uses no complex
-conjugation. The amplitude of a change in physical row storage
-$`\delta S`$ is $`y^\mathsf{T}\delta S`$. For distinct resolved
-eigenvalues, the left vector annihilates the other modes' storage images.
-For a neutral mode whose rate is unresolved beside conserved directions,
-or when the full lift cannot be represented, `left.constrained` marks a covector valid on
-perturbations preserving those amounts. `left` is null if its normalisation
-cannot be represented.
+| Piece | Where |
+| --- | --- |
+| the search, the verdict | stability.js, kernels/arnoldi.js, kernels/hessenberg.js |
+| the island rows and the factor's retries, shared with impedance | linear-analysis.js |
+| an error bar | stability-error.js |
+| the two certificates' inertias | storage-inertia.js |
+| the contour count | stability-contour.js, kernels/contour-factor.js |
+| shapes in the result's readouts, for a mode and for impedance's `profiles` | mode-shapes.js |
 
-The profile's `phi`, `mu` and `c` are read as a solve's `phi`, `mu` and `c` are (readout.js): a
-face's own plane (beside a diffuse layer, an inner one) is no node's, a shared tie's removed side
-reads its kept one's, a held box its hold's level, and `c` is the node's own store (`amount@g:i`).
-Read otherwise, a node beside an analytic layer had the plane's φ (77× its own δφ in the salt cell)
-and the layer's excess as its concentration. `amounts` holds each store's change, and `storage` the
-whole $`Mx`$ on the physical rows, the other half of the pairing.
+**Reading a result.** `ok` means one of two things, and `window.modesResolved` says which: the
+requested modes were verified with no gap in the leading list, or a certificate decided the verdict
+while the list stayed unresolved. **`modes[0]` is the leading mode only with `modesResolved`.** Even
+a resolved bounded search can miss modes: `window.rightmost` and `multiplicityResolved` need a
+complete finite count.
 
-Through the facade (`src/mode-shapes.js`) a mode's shapes are in the result's own readouts. Each
-store is read out as one readout $`q = n/d`$ ($`c`$ by the box's measure, θ by its sites, a gate's
-fraction as itself, an electrode's charge by $`1/(zF)`$), so the profile's leaf is $`\delta n/d`$
-and the left's $`y_r d`$: summed over every stored leaf, left·profile is $`y^\mathsf{T}Mx`$, 1 for
-its own mode, exactly. A terminal held at its current stores on its own row its charge $`Q`$ (its
-plate, its boxes' Gauss readbacks), its held boxes' supplies by their gauge and any balance rows a
-record folded into it: $`Q`$ is read as the terminal's charge, and each supply's or fold's share goes
-to its store's own leaf. A storing row no readout names makes every `left` null (warning
-`stability.left`), never a left whose pairing sums short. A leaf's $`d`$ is the one thing the pairing
-can't check (scaled by $`k`$, left scales by $`k`$ and profile by $`1/k`$), so the tests hold each
-profile leaf to its readout's derivative along the mode (`test/api-linear-readouts.test.js`).
+#### The search
 
-Impedance's `profiles: true` reads its response through the same builder (`slotReadouts`, then
-`impedanceShapes`): each column's solution scaled to one volt of the driven terminal's δV (a held
-current's column divided by the δV̂ in its slot), its pins (each terminal's border unknown: a held
-voltage's δV̂, a held current's δ(I/F)) read as every input's drive part, so a held box's store and a
-hold's level move with the drive, and $`Mx`$ from the pencil's own `M` and `MV` stencils for a
-current-held terminal's charge. No left: a response has no dual. Its tests hold it to finite-length
-diffusion's closed form, to the current the point reports (the face's flux, a blocking plate's
-$`i\omega\,\delta Q`$) and to 1.26.0's profiles as a reference (`test/impedance-profiles.test.js`).
+Arnoldi on the scaled storage action $`M(J+sM)^{-1}`$, two first applications removing the nilpotent
+part of algebraic faces and ties; each conserved direction replaces a row by $`w^\mathsf{T}Mv=0`$;
+candidates are refined on the pencil from both sides.
+- Default shifts are DC and two scales from the continuity rows; a DC solve that fails retries on a
+  small positive shift. A list that reaches past every shift's converged window may have a hole, so
+  (with `dimension` left to the default) the basis doubles, up to 128: at a held current a weakly
+  coupled mode and its neighbour come as a close pair.
+- Each solve is refined componentwise to 1e-11, and one that stalls once more against a per-row
+  floor at its solution's scale. **Rejected: the relative test alone:** a row whose exact solution
+  is 0 can't pass on rounding dust, and whole lists were lost. Inverse iteration takes the same
+  fallback.
+- The error bar has iteration, entry-rounding and state terms. It's an estimate of the discrete
+  pencil's numerics, with no certified enclosure near a fold or a multiple root. The state term's
+  radius is measured (Newton's next correction and the residual's noise); `errorBound` stands in
+  only where neither can be. It ignores cancellation between correlated entries, so it can be far
+  too wide.
 
-The physical pencil is $`-Jv = \lambda Mv`$. Each conserved direction from
-the drive's incidence matrix supplies an amount row $`w^\mathsf{T} M v=0`$.
-The weak-island row sum is shared with impedance and applies to both parts of the
-pencil. The Krylov basis is built from the scaled storage action $`M(J+sM)^{-1}`$.
-Two initial applications remove the nilpotent part associated with algebraic faces
-and flux ties. Near-zero eigenvalues of this inverse map are discarded. Finite candidates
-are lifted and refined on the pencil in both directions. The weighting of the error bar
-includes the angle between the left vector and the right vector's storage image.
-`uncertainty` gives the bar's iteration, entry roundoff and state sensitivity terms.
-The state term samples the local change in constitutive slopes at Newton's thermal step
-tolerance. The combined bar estimates numerical uncertainty in the discrete pencil.
-The constitutive interface supplies first derivatives, so the estimate has no certified
-state enclosure near a fold or a multiple root. The state term adds magnitudes of entry
-sensitivities. It ignores cancellation between correlated changes in the stiffness and
-storage matrices, so it can report a nonzero bar even for state-independent rates in
-concentration coordinates. The contour bounds the nominal pencil on the supplied state.
+#### The verdict
 
-`shifts` accepts real numbers and `{ re, im }` in s⁻¹. The defaults use DC and two scales
-from the continuity rows. A single positive real shift on a native device also searches
-DC. `dimension` limits the Arnoldi basis per shift. A list of more than one mode that reaches past
-every shift's converged window is not resolved, because it may have a hole. With `dimension` left to
-the default, the search then runs again with the basis doubled, up to 128, until the windows cover
-the list. At a held current this matters: a mode weakly coupled to the terminal, beside a coupled
-mode it nearly equals, repels it into a close pair, as on the charged well, and a basis of 24 found
-one of the two. `window.disks` gives each shift's
-`cutoffRadius` from the inverse map and `convergedRadius` from its converged Ritz prefix.
-A failed DC solve retries on a small positive shift to recover the window, including a
-possible pole at zero. The disk records `requestedShift` and `initialFailure` when this
-happens. Each shift-invert solve is refined componentwise to 1e-11; one that stalls is refined
-once more against a per-row floor at its solution's scale, rtol·(|J| + |s|·|M|)·|x|∞ (a local law's
-row its own coefficients), since a row whose exact solution is 0 (a contact box's neutrality beside a
-blocked immobile species) can't pass on the dust elimination leaves in it: the cable fixture on 21
-nodes returned no modes at all for it (test/cable.test.js). Inverse iteration's solves, which verify
-each candidate, take the same fallback (the left solve by columns): without it the 4 cm cable on 51
-nodes dropped its slowest mode, −7.0265e-6 s⁻¹ located to 1e-19, on A⁻'s rows, and refused its list as
-an unsplit cluster, and the thyristor at a held current with a = 0.9999999 lost its leading mode on a
-solve that ended at backward 1.03e-11 against 1e-11. `window.leadingCovered` requires the prefixes to span the real interval from DC
-through the returned rates with no detected gap. A bounded search can still miss modes,
-even inside the disks. For a DC-only search across separated rate scales, omit `shifts`
-to recover the default multiscale search.
-`window.rightmost` and `mode.multiplicityResolved` require a complete finite count.
-`window.cluster` identifies an unresolved cluster that affects the requested list.
-`ok` means one of two things, and `window.modesResolved` says which. Either the requested number
-of modes was verified and the driver detected no gap or unresolved candidate in the leading list
-(`modesResolved`), or a certificate decided the verdict (the dissipation certificate below, or the
-contour count when asked) while the list stayed unresolved: then `modes` may not be the leading
-list, and `reason` says so after the verdict ("the verdict is stable. Mode search: …"). On the salt
-flowing at 2 mm/s, at 50 mV, the certificate decides 'stable' with −2106 s⁻¹ listed first, while
-the rightmost mode is −264.6 (by a dense shift-invert). Read `modes[0]` as the
-leading mode only with `modesResolved`. A growing mode with a real part above ten error
-bars yields `unstable`. `stable` requires resolved decay and either a complete finite count
-or native detailed balance to roundoff. The latter requires off-affinity slopes no bigger
-than 64 machine epsilons times the channel conductance (`balanceCheck`), and a convex store. A coupled group
-(a Maxwell–Stefan segment's channels, eddy mixing's) is one process whose rates read each other's
-affinities, so its balance is the group's: the matrix $`G_{ab} = s_b\,\partial r_a/\partial x_b`$ over
-its members' affinities (with every ungrouped channel that reads one of them, a mixture's volume flow
-among them) symmetric to $`10^{-10}`$ of $`\sqrt{G_{aa}G_{bb}}`$ and positive semidefinite, its other
-slopes rounding of its largest conductance. Measured: the claim's sealed Li⁺X⁻ cell at rest is
-symmetric to 4e-16, and a planted $`Đ_{+-} = 1.5\,Đ_{-+}`$ is 0.107 apart (the skew is 0.31 of the
-relative difference: 1e-8 gives 3.1e-9, caught; 1e-10 gives 3.1e-11, passed as rounding), so
-$`10^{-10}`$ sits six decades above the rounding and four below the mode search's resolution, past which
-a skew would show as an imaginary part. With a mixture's velocities present the shortcut doesn't
-decide (v pairs with the levels through the discrete Gibbs–Duhem residual; see the hidden constraints
-below), the certificate does. Then a convex store: the free energy's
-second variation δη·δn, on the states the algebraic rows allow, has no negative direction. That
-is read from the inertia of the KKT form $`K = [[Q, A^\mathsf{T}], [A, 0]]`$ (Q the storage rows'
-δη·(M δx), A's m rows the Gauss, neutrality and face rows), by a block LDLᵀ in the node blocks
-(src/storage-inertia.js; `diagnostics.storage`, its `negative` the count). Unknowns outside the
-node blocks (a sealed Maxwell–Stefan liquid's compression ε, with its last box's closure and free
-species) are a dense border, scaled with the blocks. There the conserved amounts join A: with ε free
-the form curves down (the solvent compressed against added salt: per box the ideal Hessian less
-δε·Σδn), and a nonzero mode keeps every conserved amount, which pins ε. With A of rank r,
-$`\mathrm{In}(K) = \mathrm{In}(Q|_{\ker A}) + (r, r, m - r)`$, so the form's non-positive directions
-number $`n_-(K) + n_0(K) - m`$ whatever r is; telling negatives from zeros needs r, which the same
-form with a positive store in Q's place gives ($`n_-(K_0) = r`$). That reference is trusted only when
-each of its pivots is an exact zero (within $`10^{-12}`$ of its block's scale) or resolved beyond
-$`10^{-8}`$: two nearly dependent rows give it a pivot near $`-\sigma^2`$ that it and K needn't
-classify alike (the thin cell's 7e-7, which made "1 negative, −1 zero" of a definite form).
-Q's own zeros are allowed (a strictly neutral node's gauge stores nothing) but only as zeros to
-rounding: they come out at 1e-16–3e-14 of their block's scale, so a zero is one within
-$`10^{-12}`$, and a curvature between that and $`10^{-8}`$ is unresolved, a refusal. (Within
-$`10^{-10}`$ it used to count as a zero: CaCl₂ with the mesh condition bypassed on a 1.95 nm edge
-at 0.405716298520565 V curves down by −1.8e-11 of its scale and was called 'stable'.) A terminal
-whose row has a conductor's balance rows folded into it (layout.js `terminalRows`) is paired
-unfolded, less each folded row that stores: folded, it paired the face's electron store with
-V̂, and the Fe³⁺/Fe²⁺ cell at a held current read as not convex. It costs Σm³ ≈ 12k on the salt cell's 288 unknowns, a few ms. Each
-feature still guards its own convexity (the diffuse layer's mesh condition, above), but a store
-nothing guards, or a guard bypassed, now withholds the verdict instead of passing it: CaCl₂ with
-the mesh condition bypassed at a 1.77 nm edge has one negative direction, and a mode growing at
-+7.86e8 s⁻¹ that the default shifts miss. With a negative direction, or a check that doesn't
-conclude, the verdict falls to the count, and `reason` says why. The corresponding exact balance
-projection has real nonpositive rates. A verified growing or oscillatory mode outside its
-error invalidates the check. Otherwise the dissipation certificate below can decide.
+A growing mode more than ten error bars from zero is `unstable`. `stable` needs resolved decay and
+one of: a complete finite count; detailed balance with a convex store; the dissipation certificate;
+the contour's zero count. Otherwise it is `undecided`, and `reason` says which certificates failed.
 
-Off detailed balance, by any amount (the off-affinity slopes pass 64 machine epsilons at a bias
-of 1e-15 V on the dark cell), `stable` can still be certified without a complete count, by the
-same pairing. At a finite mode $`(J + \lambda M)v = 0`$ the algebraic rows give $`Av = 0`$, and
-pairing each storing row with its own slot gives $`v^*Jv + \lambda\, v^*Mv = 0`$ over those rows.
-On $`A`$'s null space $`v^*Mv = Q(v)`$ is real (the store is a free energy's Hessian, and a Gauss
-row books the charges its stores do, so the electrostatic part is $`\varepsilon|\nabla\delta\phi|^2`$),
-and so $`\mathrm{Re}\lambda = -H(v)/Q(v)`$ with $`H`$ the symmetric part of the pairing of
-$`J`$. With $`Q`$ convex and $`H - \tau Q`$ positive definite on that space (and on the conserved
-amounts' constraints $`w^\mathsf{T}Mv = 0`$, which a finite nonzero mode keeps), every finite mode
-has $`\mathrm{Re}\lambda \le -\tau`$: no growing or neutral mode can hide from it however
-incomplete the search. It proves more than that: along the linearised flow $`dQ/dt = -2H \le -2\tau Q`$
-for every perturbation the algebraic rows allow, so $`Q`$ decays monotonically at $`2\tau`$, with no
-transient growth (H − τQ > 0 bounds the numerical range of the reduced operator in Q's norm).
-This is Glansdorff and Prigogine's criterion: $`Q = \delta^2 F`$ the Lyapunov function, $`H`$ the
-excess dissipation $`\delta\eta\cdot\delta r`$, sufficient and never necessary. At detailed balance
-$`H`$ is the dissipation and $`\tau`$ the slowest rate; a drive adds a skew, and autocatalysis or a
-regenerative loop makes the symmetric part itself indefinite (Schlögl's middle root, below), which
-is where it fails first, long before a mode grows. Both inertias come from the block LDLᵀ above (src/storage-inertia.js,
-`dissipationForms` and `dissipationInertia`; the laws a border diagonalised with the last block),
-the dissipation form's decided by $`n_-(K) + n_0(K) - m = 0`$ from its own factorization alone, so
-no rank of the constraints can move it, and tested less $`10^{-8}`$ times the identity in the
-Ruiz-scaled variables, so a form definite only within its rounding is no certificate (the thyristor's on state at 10 A/m², definite at
-$`10^{-12}`$ of its scale but not $`10^{-10}`$). A Maxwell–Stefan
-mixture's velocity v is a slot no algebraic row reads (its row is its box's closure,
-$`\sum_k w_k n_k + t\,\varepsilon = \text{const}`$, of amounts alone), so on A's null space it is free,
-and H, which the balances' carried fluxes make read it but which has no diagonal there, is zero or
-indefinite in it: on the claim's sealed cell at rest the dense form's ten zeros are exactly the ten
-segment velocities (H 3e-21 of its scale there), and at 10 mV they are a saddle. Along a mode the
-closure holds at all times, so $`\lambda(\sum w\,Mx + t\hat\varepsilon) = 0`$ with $`\lambda Mx = -Jx`$
-on the balance rows: $`\sum_k (w_k/t)(Jx)_k = \lambda\hat\varepsilon =: \delta`$, one border unknown δ per
-compression (the hidden constraint of an index-2 velocity, true for every finite mode, λ = 0 too).
-`dissipationForms` adds these rows; they pin v (to 0 in a sealed cell whose exchanges take no room),
-and on that space the cell's (H, Q) rates at rest are its verified modes to 1e-8, the certificate
-'stable' at 0.2102 s⁻¹ against its leading 0.21814 (10 mV: 0.1928 against 0.20788; a kick under
-advance decays at the leading rate to 7e-13). Where a closure's box holds a store its contact holds
-(an exchanged ion of v̄ > 0), what the box gains is the contact's supply and the constraint reads λ:
-that closure pins nothing, and the reason names it. A sealed liquid's compression ε costs no energy
-in the model; where its ends exchange the roomy species unevenly (the solvent at one end, a roomy
-cation at the other) the store curves down along ε, and the result names that as the model's missing
-compressibility (the form rerun with δε = 0 has no negative; a warning `stability.compression` beside
-any verdict but 'stable': one such cell has a mode growing at +2.2e-3 s⁻¹). With only a roomy ion
-exchanged the store stays convex: against the ion's own curvature ε's share is its volume fraction
-v̄c < 1 (test/stability-mixture.test.js). `diagnostics.dissipation` has `ok`, `rate` (the
-largest τ that passed on a grid of $`2^{k/8}`$ s⁻¹, searched down from above the rightmost verified
-rate, so it doesn't move with the mode list: on the lit cell 1.923e6 s⁻¹ against its leading
-1.987e6), and on a failure the counts and `reason`. A verified mode past −rate refuses the result. The dissipation form needs
-`model.native` (a record's store or rate law has no pairing known to be symmetric); the premise
-that the storage pairing's skew part vanishes on the constraint space is tested against dense
-null spaces, scale-free: $`\kappa = \lVert Q^{-1/2} S Q^{-1/2}\rVert_2`$ on Q's range, the error a
-complex mode's $`\mathrm{Re}\lambda = -H/Q`$ makes being about $`\kappa\,|\mathrm{Im}\lambda|`$
-(test/stability-dissipation.test.js: at most 2.3e-7 on the cells, the sphere, a diode's face, the
-thyristor; a terminal's row paired folded gave 2.2e-4, where the entrywise max|S|/max|Q| read below
-1e-6). Nothing measures it at run time. The LDLᵀ is unpivoted: each count is exact for its computed
-pivots, and that their signs are right is measured (dense eigenvalues on the null space, the cells
-above and the thin cell's family), not proved. It is sufficient, not necessary: a regenerative device
-near its folds (the thyristor's on state below about 0.47 V, its blocking leg above about 6 V)
-has a direction where $`H < 0`$ while every mode still decays, and so does the spherical salt cell
-at 0.6 V (at 0.3 V it passes), Schlögl's upper root within 1% of its fold, and the Brusselator
-before its Hopf. Built to be unstable, natively (test/instability-fixtures.js), it never passes:
-Schlögl's middle root down to a growth of 1.4e-2 s⁻¹ beside its fold, the Brusselator's growing
-pair past $`b = 1 + a^2`$, the thyristor's middle leg behind a load below $`|r_d|`$ (at 0.99 $`|r_d|`$
-the search misses the slow growth that det J's sign shows, and the verdict is `undecided`). It can't
-decide some devices at all. One with an active gate: a gate's state has no diagonal in $`H`$ (its row
-isn't a store); pairing each gate's row with its own state would give it one, its relaxation
-$`\alpha + \beta`$ dissipating, but HH at rest keeps a direction below zero for every weight per gate
-from 1e-9 to 1e6, sodium activation being regenerative. And a metal | electrolyte | metal cell at a
-held current: unfolded its store is convex, but the metal's ohmic link to the terminal is 1e10 times
-the face's reaction, and V̂'s last pivot block is resolved only to rounding. It costs one LDLᵀ (a second on a failure, the reference that splits its count) and about six
-more for the rate: 7k–41k of Σm³ on bench's stability cases (its `dissipation` counter, which
-its baseline doesn't yet record). Otherwise the verdict is `undecided`, and `reason` says
-which certificates failed (the count, how many of the rank bound's modes were verified; the
-dissipation form, its directions; the contour, if asked) and that `contour: true` is left.
+**Detailed balance** (`balanceCheck`): every off-affinity slope within 64ε of its channel's
+conductance. A coupled group is one process: its matrix $`G_{ab} = s_b\,\partial r_a/\partial x_b`$
+symmetric to 1e-10 and positive semidefinite. Where a mixture's velocities are present this shortcut
+doesn't decide.
 
-Pass `contour: true` to count growing modes independently of the Krylov search.
-`diagnostics.contour.unstable` is the number of finite roots in the open right half-plane,
-counted with multiplicity, or `null` with a reason if the count could not be certified.
-A zero count and decay of every verified mode give `stable`. A positive count gives
-`unstable`. A refused count or a verified mode overlapping the axis withholds the
-contour decision. Any prior verdict still applies. Contradictory certificates cause a
-refusal. `diagnostics.contour.nominalUnstable` gives the count when it was withheld
-despite resolving the nominal pencil. With this option `ok` also accepts a decided
-verdict when the requested mode list is unresolved. `window.modesResolved` and
-`window.modeReason` report the status of that list. `window.rightmost` and mode
-multiplicity still depend on the mode search.
+**The store must be convex:** the free energy's second variation δη·δn has no negative direction on
+the states the algebraic rows allow, read from the inertia of $`K = [[Q, A^\mathsf{T}], [A, 0]]`$ by
+a block LDLᵀ. With A's m rows of rank r,
+$`\mathrm{In}(K) = \mathrm{In}(Q|_{\ker A}) + (r, r, m - r)`$.
+- Its non-positive directions number $`n_-(K) + n_0(K) - m`$ whatever r is; telling negatives from
+  zeros needs r, from the same form with a positive store ($`n_-(K_0) = r`$), trusted only when each
+  of its pivots is an exact zero or resolved past 1e-8. **Rejected: trusting it always:** nearly
+  dependent rows classify differently in K and K₀.
+- Q's own zeros are allowed (a strictly neutral node's gauge), but only within 1e-12 of their
+  block's scale; a curvature between that and 1e-8 is a refusal. **Rejected: zeros within 1e-10,**
+  which called a CaCl₂ layer curving down by 1.8e-11 'stable'.
+- **Rejected: relying on each feature's own guard.** With a layer's mesh condition bypassed, the
+  shortcut would say 'stable' beside a mode growing at 1e9 s⁻¹ that the default shifts miss.
+- A terminal's row with a conductor's balances folded in is paired unfolded. **Rejected: folded,**
+  which pairs a face's electrons with V̂ and reads a convex cell as not.
+- Unknowns outside the node blocks (a sealed liquid's ε) are a dense border, where the conserved
+  amounts join A: with ε free the form curves down.
 
-The counter uses the determinant of the same law-deflated, island-bordered pencil.
-Sparse elimination tracks each pivot with a quadratic expansion and a remainder on a
-complex disk covering an imaginary-axis segment.
-Each pivot stays away from zero throughout that disk. Its endpoint phases can therefore
-be subtracted on one branch, even when the sum across pivots spans several turns.
-At shared endpoints the two phase estimates agree modulo $`\pi`$ within their error bounds.
-Joining them on that branch cancels interior endpoint errors while preserving the turns.
-The algorithm shrinks a segment when its enclosure fails. At infinity it scales nonzero mass
-rows by $`1/s`$ and ideal particle multiplier columns by $`s`$. It verifies the resulting
-reversed pencil across a disk about $`1/s=0`$. This certifies the degree and excludes any
-roots beyond the scan radius. The reversed pencil also supplies the remaining phase to
-infinity. `contourBudget` caps attempted imaginary-axis segments (default 1024). A budget
-refusal reports the limit and the last certified frequency. The
-certificate pertains to the discrete linearisation at the supplied state. Its entry
-enclosures cover numerical expansion and elimination of the nominal coefficients.
+**The dissipation certificate** (`diagnostics.dissipation`) decides at any drive, without a complete
+count. Pairing each storing row with its own slot gives $`\mathrm{Re}\lambda = -H(v)/Q(v)`$ on A's
+null space, H the symmetric part of J's pairing. With Q convex and $`H - \tau Q`$ positive definite
+there (and on the conserved amounts' constraints), every finite mode has
+$`\mathrm{Re}\lambda \le -\tau`$, and every allowed perturbation decays monotonically in Q's norm.
+It's Glansdorff and Prigogine's criterion: sufficient, never necessary, and it fails first where a
+drive's regeneration makes H indefinite, long before a mode grows.
+- `n_-(K) + n_0(K) - m = 0` decides it, from one factorization, less 1e-8 of the identity in scaled
+  variables, so a form definite only within rounding is no certificate. `rate` is the largest τ that
+  passed, on a grid that doesn't move with the mode list.
+- **A mixture's velocity** is a slot no algebraic row reads, so H is zero or indefinite in it.
+  `dissipationForms` adds the closure's hidden constraint,
+  $`\sum_k (w_k/t)(Jx)_k = \lambda\hat\varepsilon`$, one border unknown per compression, which pins
+  it. A closure whose box holds a store its contact holds pins nothing, and the reason names it. A
+  store that curves down only along ε is the model's missing compressibility
+  (`stability.compression`).
+- **It can't decide** a regenerative device near its folds, a metal | electrolyte | metal cell at a
+  held current (the metal's link swamps V̂'s pivot), nor one with an active gate. **Rejected:
+  pairing each gate's row with its own state, weighted:** HH at rest keeps a direction below zero
+  for every weight from 1e-9 to 1e6, sodium's activation being regenerative.
+- It needs `model.native`, as a record's own law has no pairing known to be symmetric. The LDLᵀ is
+  unpivoted and the pairing's skew part is taken as zero on the constraint space: both are measured
+  by the tests, against dense eigenvalues and null spaces, not proved or checked at run time. **Rejected
+  as that measure: max|S|/max|Q| entrywise,** which passed a wrong pairing; it's
+  $`\lVert Q^{-1/2} S Q^{-1/2}\rVert_2`$.
 
-`impedance` also accepts `rates` in place of `omegas` to evaluate terminal
-response at complex Laplace rates. At held voltage, a terminal-coupled mode gives a pole
-of admittance and a zero of impedance. Impedance poles impose zero perturbation current
-and belong to the corresponding current-held pencil.
+**The contour count** (`contour: true`) counts roots in the open right half-plane by the
+determinant's argument: each pivot's phase is enclosed on disks along the imaginary axis and at
+infinity by the reversed pencil, so multiplicity and roots past the scan count. It is of the
+discrete linearisation at the supplied state. A refused count leaves other decisions standing; a
+contradiction refuses the result. It refuses every ε = 0 device ([ROADMAP](../ROADMAP.md)).
+
+#### Shapes
+
+A profile's φ, μ and c are read as a solve's are: a face's own plane is no node's, a shared tie's
+removed side reads the kept one's, and c is the node's own store. Each stored leaf is $`\delta n/d`$
+and the left's $`y_r d`$, so left·profile over every stored leaf is 1 for its own mode, exactly. **Rejected:
+a left whose pairing sums short:** a storing row no readout names makes every `left` null
+(`stability.left`). A leaf's d is the one thing the pairing can't check, so the tests hold each to
+its readout's derivative along the mode. Impedance's `profiles` use the same builder, per volt of
+the driven terminal's δV; a response has no left.
+
+Impedance itself (impedance.js's head) takes `rates` in place of frequencies, to evaluate a response
+at complex Laplace rates.
+
+Tests: stability.test.js, stability-dissipation.test.js, stability-mixture.test.js,
+stability-contour.test.js, stability-error.test.js, stability-left.test.js, scaled-twin.test.js,
+stability-oracle.test.js, api-linear-readouts.test.js, impedance-profiles.test.js,
+impedance.test.js, impedance-islands.test.js. Fixtures built to be unstable:
+instability-fixtures.js.
 
 ### Names, warnings and readouts
 
