@@ -1,4 +1,14 @@
 {
- "of": 2872,
- "stuck": {}
+ "of": 3476,
+ "stuck": {
+  "crowd 0 | left behind R | materials/water/species/X-/mu0": "driftlet couldn't fit the old state onto the changed device. Make the change in smaller steps, carry",
+  "crowd 0 | left open | materials/water/species/X-/mu0": "driftlet couldn't fit the old state onto the changed device. Make the change in smaller steps, carry",
+  "crowd 0 | rest | materials/water/species/X-/mu0": "driftlet couldn't fit the old state onto the changed device. Make the change in smaller steps, carry",
+  "crowd 0 | right 1 A | materials/water/species/X-/mu0": "driftlet couldn't fit the old state onto the changed device. Make the change in smaller steps, carry",
+  "crowd 0 | right behind R | materials/water/species/X-/mu0": "driftlet couldn't fit the old state onto the changed device. Make the change in smaller steps, carry",
+  "porous 1 | metal 1 A | ports/metal/area": "advance: driftlet couldn't get this run started: its time steps stopped working at once, which isn't",
+  "porous 1 | metal behind R | ports/metal/area": "advance: driftlet couldn't get this run started: its time steps stopped working at once, which isn't",
+  "porous 1 | rest | ports/metal/area": "advance: Not finished: this run used up the 800 steps it is allowed at t = # of # s, though each ste",
+  "porous 1 | right behind R | ports/metal/area": "advance: driftlet couldn't get this run started: its time steps stopped working at once, which isn't"
+ }
 }

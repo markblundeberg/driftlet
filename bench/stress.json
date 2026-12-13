@@ -1,5 +1,6 @@
 {
   "n": 40,
+  "wider": 6,
   "tally": {
     "semi: cold at 0 V": {
       "ok": 40,
@@ -375,6 +376,536 @@
       "ok": 40,
       "of": 40,
       "unsure": 0
+    },
+    "host: open circuit": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "host: cold at 0 V": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "host: cold at bias": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "host: grid": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 6
+    },
+    "host: species order": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "host: consistency: Y(0)": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 6
+    },
+    "host: consistency: modes": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "host: warm sweep": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "host: behind R ×1e-3": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "host: behind R ×1": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "host: behind R ×1e3": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "host: transient": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "host: cycle": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "host: impedance": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "membrane: cold at 0 V": {
+      "ok": 4,
+      "of": 4,
+      "unsure": 0
+    },
+    "membrane: cold at bias": {
+      "ok": 4,
+      "of": 4,
+      "unsure": 0
+    },
+    "membrane: grid": {
+      "ok": 4,
+      "of": 4,
+      "unsure": 0
+    },
+    "membrane: species order": {
+      "ok": 4,
+      "of": 4,
+      "unsure": 0
+    },
+    "membrane: consistency: Y(0)": {
+      "ok": 4,
+      "of": 4,
+      "unsure": 0
+    },
+    "membrane: consistency: modes": {
+      "ok": 4,
+      "of": 4,
+      "unsure": 3
+    },
+    "membrane: warm sweep": {
+      "ok": 4,
+      "of": 4,
+      "unsure": 0
+    },
+    "membrane: behind R ×1e-3": {
+      "ok": 4,
+      "of": 4,
+      "unsure": 0
+    },
+    "membrane: behind R ×1": {
+      "ok": 4,
+      "of": 4,
+      "unsure": 0
+    },
+    "membrane: behind R ×1e3": {
+      "ok": 4,
+      "of": 4,
+      "unsure": 0
+    },
+    "membrane: transient": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "membrane: steady": {
+      "ok": 2,
+      "of": 2,
+      "unsure": 0
+    },
+    "electrode: open circuit": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "electrode: cold at 0 V": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "electrode: cold at bias": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "electrode: grid": {
+      "ok": 3,
+      "of": 6,
+      "unsure": 0
+    },
+    "electrode: species order": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "electrode: consistency: Y(0)": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "electrode: consistency: modes": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 4
+    },
+    "electrode: warm sweep": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "electrode: behind R ×1e-3": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "electrode: behind R ×1": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "electrode: behind R ×1e3": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "electrode: behind R load to 0 V ×1e3": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "electrode: current-driven": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "electrode: transient": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "electrode: impedance": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "crowd: cold at 0 V": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "crowd: cold at bias": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "crowd: grid": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "crowd: species order": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "crowd: consistency: Y(0)": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "crowd: consistency: modes": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 2
+    },
+    "crowd: warm sweep": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "crowd: behind R ×1e-3": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "crowd: behind R ×1": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "crowd: behind R ×1e3": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "crowd: transient": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "crowd: impedance": {
+      "ok": 2,
+      "of": 2,
+      "unsure": 0
+    },
+    "mixture: steady": {
+      "ok": 5,
+      "of": 5,
+      "unsure": 0
+    },
+    "mixture: transient": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "mixture: cold at 0 V": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "mixture: cold at bias": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "mixture: grid": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "mixture: species order": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "mixture: consistency: Y(0)": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "mixture: consistency: modes": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "mixture: consistency: amounts": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "mixture: warm sweep": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "mixture: behind R ×1e-3": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "mixture: behind R ×1": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "mixture: behind R ×1e3": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "mixture: impedance": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "graded: cold at 0 V": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "graded: cold at bias": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "graded: grid": {
+      "ok": 4,
+      "of": 6,
+      "unsure": 0
+    },
+    "graded: species order": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "graded: consistency: Y(0)": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "graded: consistency: modes": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 5
+    },
+    "graded: warm sweep": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "graded: behind R ×1e-3": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "graded: behind R ×1": {
+      "ok": 5,
+      "of": 6,
+      "unsure": 0
+    },
+    "graded: behind R ×1e3": {
+      "ok": 5,
+      "of": 6,
+      "unsure": 0
+    },
+    "graded: transient": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "graded: impedance": {
+      "ok": 5,
+      "of": 5,
+      "unsure": 0
+    },
+    "graded: consistency: amounts": {
+      "ok": 3,
+      "of": 3,
+      "unsure": 0
+    },
+    "graded: open circuit": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "porous: open circuit": {
+      "ok": 5,
+      "of": 5,
+      "unsure": 0
+    },
+    "porous: cold at 0 V": {
+      "ok": 5,
+      "of": 5,
+      "unsure": 0
+    },
+    "porous: cold at bias": {
+      "ok": 5,
+      "of": 5,
+      "unsure": 0
+    },
+    "porous: grid": {
+      "ok": 2,
+      "of": 5,
+      "unsure": 0
+    },
+    "porous: species order": {
+      "ok": 5,
+      "of": 5,
+      "unsure": 0
+    },
+    "porous: consistency: Y(0)": {
+      "ok": 5,
+      "of": 5,
+      "unsure": 0
+    },
+    "porous: consistency: modes": {
+      "ok": 5,
+      "of": 5,
+      "unsure": 5
+    },
+    "porous: warm sweep": {
+      "ok": 5,
+      "of": 5,
+      "unsure": 0
+    },
+    "porous: behind R ×1e-3": {
+      "ok": 5,
+      "of": 5,
+      "unsure": 0
+    },
+    "porous: behind R ×1": {
+      "ok": 5,
+      "of": 5,
+      "unsure": 0
+    },
+    "porous: behind R ×1e3": {
+      "ok": 5,
+      "of": 5,
+      "unsure": 0
+    },
+    "porous: behind R load to 0 V ×1e3": {
+      "ok": 5,
+      "of": 5,
+      "unsure": 0
+    },
+    "porous: transient": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "porous: steady": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 0
+    },
+    "flow: cold at 0 V": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "flow: cold at bias": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "flow: grid": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "flow: species order": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "flow: consistency: Y(0)": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "flow: consistency: modes": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 5
+    },
+    "flow: warm sweep": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "flow: behind R ×1e-3": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "flow: behind R ×1": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "flow: behind R ×1e3": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
+    },
+    "flow: transient": {
+      "ok": 6,
+      "of": 6,
+      "unsure": 0
     }
   },
   "failures": [
@@ -382,21 +913,21 @@
     "semi 6 · grid: on a grid twice as fine (243 → 479 nodes), the largest change is region 'L1' charge, 1.3592e-5 → 1.4145e-5 C/m² (0.039, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the charge in region 'L1', about 5.2% too small, and the finer solve agrees",
     "semi 23 · grid: on a grid twice as fine (138 → 273 nodes), the largest change is the left contact's charge, -0.029409 → -0.02787 C/m² (0.052, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the left contact's charge, about 7.8% too large, and the finer solve agrees",
     "cell 3 · grid: on a grid twice as fine (81 → 159 nodes), the largest change is region 'cell' charge, 1.6897e-3 → 1.7144e-3 C/m² (0.014, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the right contact's charge, about 1.8% too small, and the finer solve agrees",
-    "echem 1 · grid: on a grid twice as fine (175 → 344 nodes), the largest change is right current, -68.355 → -76.14 A/m² (0.1, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the left contact's supply of e-, about 21% too small, and the finer solve agrees",
+    "echem 1 · grid: on a grid twice as fine (175 → 344 nodes), the largest change is e- in metal: left contact, -7.0845e-4 → -7.8913e-4 mol/(m²·s) (0.1, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the left contact's supply of e-, about 21% too small, and the finer solve agrees",
     "echem 3 · grid: on a grid twice as fine (233 → 460 nodes), the largest change is Fe3+: Fe3+ + e- = Fe2+ at face 'cell|counter', 2.1355e-9 → 1.7663e-9 mol/(m²·s) (0.17, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the total of Fe3+ + e- = Fe2+ at face 'metal|cell', about 33% too large, and the finer solve agrees",
-    "echem 6 · grid: on a grid twice as fine (171 → 335 nodes), the largest change is e- in metal: Cu2+ + 2 e- = Cu(s) at face 'metal|cell', -5.0083e-5 → -4.7595e-5 mol/(m²·s) (0.05, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the total of Cu2+ + 2 e- = Cu(s) at face 'cell|counter', about 7.1% too large, and the finer solve agrees",
+    "echem 6 · grid: on a grid twice as fine (171 → 335 nodes), the largest change is right current, 4.8323 → 4.5922 A/m² (0.05, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the total of Cu2+ + 2 e- = Cu(s) at face 'cell|counter', about 7.1% too large, and the finer solve agrees",
     "echem 7 · current-driven: no steady state at -0.6 V to find the limit: face cell|counter's diffuse layer on its left side is not a stable store at this state: its edge half-cell is 4.342e-8 m, and at a diffuse drop of -35.29 mV (λ_D 4.729e-7 m) it needs more than 2.462e-",
-    "echem 9 · grid: on a grid twice as fine (157 → 308 nodes), the largest change is e- in metal: left contact, 1.6964e-4 → 1.4608e-4 mol/(m²·s) (0.14, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the total of Ag+ + e- = Ag(s) at face 'metal|cell', about 49% too large, and the finer solve agrees",
+    "echem 9 · grid: on a grid twice as fine (157 → 308 nodes), the largest change is left current, -16.368 → -14.095 A/m² (0.14, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the total of Ag+ + e- = Ag(s) at face 'metal|cell', about 49% too large, and the finer solve agrees",
     "echem 11 · grid: on a grid twice as fine (149 → 293 nodes), the largest change is face 'metal|cell' charge, 0.016264 → 0.015733 C/m² (0.033, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the charge in face 'metal|cell', about 5.2% too large, and the finer solve agrees",
     "echem 12 · current-driven: no steady state at 0.4 V to find the limit: face metal|cell's diffuse layer on its right side is not a stable store at this state: its edge half-cell is 9.138e-9 m, and at a diffuse drop of -158.83 mV (λ_D 3.120e-8 m) it needs more than 1.966e-",
     "echem 14 · open circuit: not ok: Newton stalled at iteration 9: no step down to 5.5e-21 of the full one shrinks the correction (θ 0.500); worst row the level of e- at x = 1 µm (node 1, the right end of region 'metal'), residual -5.19",
     "echem 15 · grid: on a grid twice as fine (119 → 232 nodes), the largest change is Ag+: Ag+ + e- = Ag(s) at face 'cell|counter', 6.2724e-6 → 5.6121e-6 mol/(m²·s) (0.11, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the right contact's supply of e-, about 24% too large, and the finer solve agrees",
-    "echem 16 · grid: on a grid twice as fine (173 → 340 nodes), the largest change is e- in counter: right contact, 5.8836e-5 → 5.8218e-5 mol/(m²·s) (0.01, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the right contact's supply of e-, about 1.4% too large, and the finer solve agrees",
-    "echem 17 · grid: on a grid twice as fine (146 → 285 nodes), the largest change is left current, 51.583 → 52.591 A/m² (0.019, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error can't be estimated: the cells at x = 15.4 µm (node 133, region 'cell') are too long for a concentration that falls away within one of them. Go by the finer solve, which may itself be off",
+    "echem 16 · grid: on a grid twice as fine (173 → 340 nodes), the largest change is e- in metal: left contact, -5.8836e-5 → -5.8218e-5 mol/(m²·s) (0.01, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the right contact's supply of e-, about 1.4% too large, and the finer solve agrees",
+    "echem 17 · grid: on a grid twice as fine (146 → 285 nodes), the largest change is e- in metal: Zn2+ + 2 e- = Zn(s) at face 'metal|cell', 5.3462e-4 → 5.4506e-4 mol/(m²·s) (0.019, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error can't be estimated: the cells at x = 15.4 µm (node 133, region 'cell') are too long for a concentration that falls away within one of them. Go by the finer solve, which may itself be off",
     "echem 18 · current-driven: no steady state at 0.2 V to find the limit: face metal|cell's diffuse layer on its right side is not a stable store at this state: its edge half-cell is 9.654e-8 m, and at a diffuse drop of -232.52 mV (λ_D 4.892e-7 m) it needs more than 4.891e-",
     "echem 19 · grid: on a grid twice as fine (119 → 235 nodes), the largest change is e-: Fe3+ + e- = Fe2+ at face 'metal|cell', -9.1250e-7 → -8.9230e-7 mol/(m²·s) (0.022, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the right contact's supply of Fe3+, about 3% too large, and the finer solve agrees",
     "echem 20 · current-driven: no steady state at -0.8 V to find the limit: face cell|counter's diffuse layer on its left side is not a stable store at this state: its edge half-cell is 9.779e-8 m, and at a diffuse drop of -62.75 mV (λ_D 8.580e-7 m) it needs more than 4.218e-",
-    "echem 21 · grid: on a grid twice as fine (247 → 488 nodes), the largest change is e- in counter: right contact, -1.5420e-11 → -1.0488e-11 mol/(m²·s) (0.32, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the right contact's supply of e-, about 80% too large, and the finer solve agrees",
+    "echem 21 · grid: on a grid twice as fine (247 → 488 nodes), the largest change is right current, 1.4878e-6 → 1.0120e-6 A/m² (0.32, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the right contact's supply of e-, about 80% too large, and the finer solve agrees",
     "echem 22 · grid: on a grid twice as fine (213 → 420 nodes), the largest change is face 'metal|cell' charge, -0.43115 → -0.42803 C/m² (7.2e-3). By this grid's own estimate the worst is the charge in face 'metal|cell', about 2% too large. The two part over the charge in face 'metal|cell': about 2% too large by the estimate, about 0.98% too large by the finer solve's change. Believe the estimate: a layer of charge inside one cell looks much the same from a cell half as long",
     "echem 23 · open circuit: not ok: Newton stalled at iteration 7: no step down to 1.2e-29 of the full one shrinks the correction (θ 7.00); worst row φ at x = 1 µm (node 3, region 'cell'), residual -0.000007278287351687375; and a homoto",
     "echem 24 · current-driven: no steady state at 1.0 V to find the limit: face metal|cell's diffuse layer on its right side reaches across its bulk: λ_D 1.351e-6 m (its edge's ions at 0.0000509 mol/m³ of charge each way) against 1.279e-6 m of bulk to its region's end or the",
@@ -412,6 +943,16 @@
     "react 17 · behind R load to 0 V ×1e3: not ok: Newton stalled at iteration 7: no step down to 4.8e-26 of the full one shrinks the correction (θ 1.00); worst row law 2 (stretch of the level of M+ at x = 35.04 µm (node 32, region 'r1')), residual -0",
     "react 19 · behind R load to 0 V ×1e3: not ok: Newton stalled at iteration 7: no step down to 1.4e-41 of the full one shrinks the correction (θ 1.00); worst row the level of A- at x = 47.05 µm (node 34, region 'r1'), residual 2.9623670652524474e+3",
     "react 23 · behind R load to 0 V ×1e3: not ok: Newton stalled at iteration 7: no step down to 8.3e-27 of the full one shrinks the correction (θ 0.999); worst row the level of Na+ at x = 25.98 µm (node 25, region 'r1'), residual -3.376216662504944e",
-    "react 35 · behind R load to 0 V ×1e3: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 7 steps, backward error 1.00e+0, 164.8 digits lost). The cold start put 'M+' at a re"
+    "react 35 · behind R load to 0 V ×1e3: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 7 steps, backward error 1.00e+0, 164.8 digits lost). The cold start put 'M+' at a re",
+    "electrode 0 · grid: on a grid twice as fine (147 → 289 nodes), the largest change is right current, -2.2569e-8 → -2.1783e-8 A (0.035, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error isn't estimated (a varying cross-section)",
+    "electrode 2 · grid: on a grid twice as fine (127 → 250 nodes), the largest change is region 'sol' charge, -0.12282 → -0.12136 C/m² (0.012, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the charge in region 'sol', about 1.8% too large, and the finer solve agrees",
+    "electrode 5 · grid: on a grid twice as fine (158 → 312 nodes), the largest change is e-: Fe3+ + e- = Fe2+ at face 'Pt|sol', 1.6010e-9 → 1.4910e-9 mol/(m²·s) (0.069, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the total of Fe3+ + e- = Fe2+ at face 'Pt|sol', about 9.4% too large, and the finer solve agrees",
+    "graded 1 · grid: on a grid twice as fine (156 → 306 nodes), the largest change is X0 in L0: X- + h+ = X0, -8.9157e-21 → -8.8250e-21 mol/s (0.01, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error isn't estimated (a varying cross-section; a graded D in 'L1'; a graded cRef in 'L1')",
+    "graded 3 · grid: on a grid twice as fine (153 → 300 nodes), the largest change is region 'L0' charge, -9.2138e-11 → -9.0495e-11 C (0.018, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error isn't estimated (a varying cross-section)",
+    "graded 4 · behind R ×1: not ok: Newton stalled at iteration 38: no step down to 4.5e-21 of the full one shrinks the correction (θ 1.00); worst row law 121 (stretch of the level of X0 at x = 985.1 nm (node 121, region 'L2')), residua",
+    "graded 4 · behind R ×1e3: not ok: Newton stalled at iteration 28: no step down to 9.8e-4 of the full one shrinks the correction (θ 1.00); worst row law 77 (stretch of the level of X- at x = 828.9 nm (node 77, region 'L1')), residual -",
+    "porous 1 · grid: on a grid twice as fine (40 → 77 nodes), the largest change is OH-: right contact, -2.0362e-9 → -1.8009e-9 mol/(m²·s) (0.12, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error isn't estimated (a port ('metal'))",
+    "porous 2 · grid: on a grid twice as fine (38 → 74 nodes), the largest change is H+: right contact, -3.0510e-10 → -2.9855e-10 mol/(m²·s) (0.021, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error isn't estimated (a port ('metal'))",
+    "porous 5 · grid: on a grid twice as fine (39 → 77 nodes), the largest change is right current, 0.1843 → 0.17954 A/m² (0.026, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error isn't estimated (a port ('metal'))"
   ]
 }
