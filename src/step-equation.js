@@ -569,12 +569,17 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   // changes (the cut side's stores, the terminal's supplies and its charge), compensated.
   // (its structure, a function of the form, the islands and the cuts alone: the bordered plan and each
   // border row's terms; a cut equation's is kept in the leased symbolic part, keyed by its form and cuts)
+  // (Kirchhoff's law by each terminal's V̂ behind a resistance: the current it brings, mol/(m²·s) a RT)
+  const behind = Array.from(L.terminalSlot).flatMap((ts, t) => (ts >= 0 && model.terminals[t].drive === 'R' ? [[ts, model.VT / (model.terminals[t].R * FARADAY)]] : [])), grounds = form(behind.map(([ts]) => ts), behind.map(([, g]) => g));
   function rowShape(islands, cuts) {
     const { transform: islandT, pins: islandPins } = islandBorder(n, 0, islands), cutT = cutTransform(cuts);
     const transform = (sc) => islandT(cutT(sc));
     const lift = list => list.map(st => ({ ...st, scatter: transform(st.scatter) }));
-    const { src: srcJ } = active, J = lift(active.list), M = lift(S.M), nb = islands.length + cuts.length;
-    const bordered = compileOperator({ sizes: L.sizes, border: L.border + nb, J, M, fixed: [...islandPins, ...cutPins(cuts)] });
+    // (the whole device's row, Kirchhoff's law (terminal-cuts.js), holds no storage and no flux, so it is read without h, its coefficients
+    // each resistance's own: times h, a step short beside R × the rounding of the rows' ε/Δx would lose the device's level)
+    const closed = new Set(cuts.filter(({ whole }) => whole).map(({ row }) => row)), open = (st) => { const { slots, weights } = st.scatter, at = [...slots.keys()].filter((k) => !closed.has(slots[k])); return at.length === slots.length ? st : { ...st, scatter: form(at.map((k) => slots[k]), at.map((k) => weights[k])) }; };
+    const { src: srcJ } = active, lifted = (list) => (closed.size ? lift(list).map(open) : lift(list)), J = lifted(active.list), M = lifted(S.M), nb = islands.length + cuts.length;
+    const bordered = compileOperator({ sizes: L.sizes, border: L.border + nb, J, M, fixed: [...islandPins, ...cutPins(cuts), ...cuts.filter(({ whole }) => whole).map(({ row }) => ({ scatter: form([row], [1]), form: grounds }))] });
     const terms = Array.from({ length: nb }, () => ({ channels: [], stores: [], J: [], M: [] }));
     const member = new Int32Array(n).fill(-1);
     islands.forEach(({ rows }, i) => { for (const r of rows) member[r] = i; });
@@ -591,7 +596,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       t.channels = cut.channels;
       t.rows = new Map();
       for (const st of L.stores) {
-        if (st.row < 0 || st.row === cut.ts) continue;
+        if (cut.whole || st.row < 0 || st.row === cut.ts) continue;
         const w = cut.residualWeight(st.row);
         if (w !== 0) { t.stores.push([st, w]); t.rows.set(st.row, w); }
       }
@@ -647,7 +652,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
         for (const r of this.replaced.rows) into[r] = 0;
         for (let i = 0; i < nb; i++) {
           let v = 0;
-          for (const [c, w] of terms[i].channels) v += w * (c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c.slot]);
+          if (!cuts[i - islands.length]?.whole) for (const [c, w] of terms[i].channels) v += w * (c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c.slot]);
           into[n + i] = v;
         }
         return into;
@@ -663,7 +668,8 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
           if (i < islands.length) for (const st of t.stores) v += a * stores[st.index];
           else {
             for (const pair of t.stores) v += pair[1] * a * stores[pair[0].index];
-            v += a * plates[cuts[i - islands.length].t];
+            const { t: own, whole } = cuts[i - islands.length];
+            if (!whole) v += a * plates[own];
           }
           into[n + i] = v;
         }
@@ -696,15 +702,18 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
           acc.fill(0);
           for (let q = 0; q < f.stI.length; q++) addTerm(acc, f.stW[q], amount[f.stI[q]], 0);
           for (let q = 0; q < f.rR.length; q++) gross += Math.abs(f.rW[q]) * storageGross[f.rR[q]];
-          const dq = a * plate[cut.t] - b * previousPlate[cut.t];
-          addTerm(acc, 1, dq, 0);
-          gross += Math.abs(a * plate[cut.t]) + Math.abs(b * previousPlate[cut.t]);
+          if (cut.whole) response = grounds.weights.reduce((v, w) => v + Math.abs(w), 0);
+          else {
+            const dq = a * plate[cut.t] - b * previousPlate[cut.t];
+            addTerm(acc, 1, dq, 0);
+            gross += Math.abs(a * plate[cut.t]) + Math.abs(b * previousPlate[cut.t]);
+          }
           for (let q = 0; q < f.cW.length; q++) {
             const slot = f.cSlot[q], w = f.cW[q];
             const rate = slot < 0 ? rateOf[f.cIndex[q]] : xu[slot];
             const low = slot < 0 ? 0 : xLo[slot];
-            addTerm(acc, h * w, rate, low);
-            gross += h * Math.abs(w * rate);
+            addTerm(acc, (cut.whole ? 1 : h) * w, rate, low);
+            gross += (cut.whole ? 1 : h) * Math.abs(w * rate);
           }
           for (let q = 0; q < f.jW.length; q++) response += (f.jCopy[q] ? 1 : h) * f.jW[q] * Math.abs(coefJ[f.jSrc[q]]);
           for (let q = 0; q < f.mW.length; q++) response += a * f.mW[q] * Math.abs(coefM[f.mJ[q]]);

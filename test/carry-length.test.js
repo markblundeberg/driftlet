@@ -346,6 +346,20 @@ test('the same pulse: its ions stopped and let go again remember their dose; and
   }
 });
 
+test('a width put back in the same edit that joins two chambers, or switches a reaction on: each total as c0 makes it in that shape, as in two edits', () => {
+  const L = 1e-6, neutral = { D: 1e-9, cRef: 10, mu0: 0 }, seals = { left: plate(0), right: plate(0) }, grid = (n) => ({ hmin: L / n, hmax: L / n, ratio: 1, minCells: n }), shape = (x, f) => ({ area: { x, values: [1, 1, f, 1, 1].map((v) => v * 1e-12) } });
+  // a valve between two, the left one's salt written thickest beside it
+  const at = [0, 0.75, 1, 1.25, 2].map((x) => x * L), link = (t) => ({ dipole: 0, species: { K: t, Cl: t } }), c = { x: [0, 0.75 * L, L], values: [1, 1, 33] };
+  const shut = compile({ T: 300, species: [{ name: 'K', z: 1 }, { name: 'Cl', z: -1 }], materials: { w: { epsr: 78, species: { K: neutral, Cl: neutral } } }, regions: [{ name: 'a', material: 'w', length: L, c0: { K: c, Cl: c } }, { name: 'b', material: 'w', length: L, c0: { K: 1, Cl: 1 } }], contacts: seals, interfaces: { 'a|b': link('blocked') }, geometry: shape(at, 1), grid: grid(40) });
+  // and a pulse of A and B in a neck, 2 A = B off
+  const neck = [0, 0.4, 0.5, 0.6, 1].map((x) => x * L), pulse = { x: [0, 0.32 * L, 0.5 * L, 0.68 * L, L], values: [1, 1, 11, 1, 1] };
+  const off = compile({ T: 300, species: [{ name: 'A', z: 0 }, { name: 'B', z: 0 }], materials: { w: { epsr: 78, species: { A: neutral, B: neutral } } }, regions: [{ name: 'a', material: 'w', length: L, c0: { A: pulse, B: pulse } }], contacts: seals, bulkReactions: [{ equation: '2 A = B', kf: { w: 0 } }], geometry: shape(neck, 1), grid: grid(50) });
+  for (const [what, dev, places, change, held] of [['a valve', shut, at, { 'interfaces/a|b': link('equilibrium') }, (r) => r.c.K[0]], ['a reaction', off, neck, { 'bulkReactions/0/kf': { w: 1e3 } }, (r) => r.c.A[0] + 2 * r.c.B[0]]]) {
+    const narrow = dev.edit({ geometry: shape(places, 0.1) }), s = ok(narrow.solve({ from: ok(narrow.carry(ok(dev.solve()))) })), both = narrow.edit({ geometry: shape(places, 1), ...change });
+    same(held(ok(both.solve({ from: ok(both.carry(s), what) }))), held(ok(both.solve())), 1e-9, what);
+  }
+});
+
 test('two chambers with a pulse each: joined while sealed they hold both doses, whatever is edited after; joined while open to a bath they hold the bath\'s, sealed again', () => {
   const L = 1e-6, at = (k, h) => ({ x: [0, (k + 0.32) * L, (k + 0.5) * L, (k + 0.68) * L, 2 * L], values: [1, 1, h, 1, 1] }), shut = { 'K+': 'blocked', 'Cl-': 'blocked' }, pass = { 'K+': 'equilibrium', 'Cl-': 'equilibrium' };
   const neck = (f) => ({ area: { x: [0, 0.4, 0.5, 0.6, 1].map((x) => x * 2 * L), values: [1, 1, f, 1, 1].map((v) => v * 1e-12) } }), join = { 'interfaces/a|b/species': pass };

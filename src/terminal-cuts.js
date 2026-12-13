@@ -20,9 +20,14 @@
 // it. Rows layout already folds into the terminal's row (a conductor behind its contact:
 // terminalRows) keep their fold weight in the residual and add nothing to the stencils' transform.
 //
+// Where neither terminal is at a voltage, one behind a resistance alone ties the whole device's level, all its potentials
+// together, by 1/R: past the far end that one's row takes the other terminal's too (whole), and what is left is
+// Kirchhoff's law, I + (V_s − V)/R = 0, with no flux and, the device's charge being Gauss's, no storage. (Read at the
+// contact or a cut, h/R stands against the rounding of every charge stored, and a step too short for it walks the level at random.)
+//
 // terminalCuts(model, replaced) → the terminals that take a cut (replaced: the rows laws take);
 // chooseCuts(model, terminals, ws, rowBase) → [{ t, ts, terminal, at, row, weights, residualWeight,
-//   channels }]: each terminal's cut (between nodes at and at + 1), its border row index rowBase + k,
+//   channels, whole }]: each terminal's cut (between nodes at and at + 1), its border row index rowBase + k,
 //   the stencils' row weights (a Map), each row's weight in the residual, and each channel with a net
 //   weight W (the charge per unit rate the summed row carries, F's sign: Σ −ν·w);
 // cutTransform(cuts) → a stencil scatter's transform; cutPins(cuts) → the pins (x_V − s = 0).
@@ -39,7 +44,7 @@ export function terminalCuts(model, replaced = new Set()) {
   for (const st of L.stores) if (st.terminal >= 0) { span[st.terminal][0] = Math.min(span[st.terminal][0], st.box); span[st.terminal][1] = Math.max(span[st.terminal][1], st.box); }
   const left = span[0][1] < span[1][0] ? 0 : span[1][1] < span[0][0] ? 1 : -1;
   if (left < 0) return [];
-  const lo = span[left][1], hi = span[1 - left][0];
+  const lo = span[left][1], hi = span[1 - left][0], grounding = L.terminalSlot.every((s) => s >= 0) ? model.terminals.findIndex(({ drive }) => drive === 'R') : -1;
   const out = [];
   // (each terminal's ends, weights and cut candidates are the layout's: kept on it, with what a cut
   // reads, below, for every call that reads a cut there, whichever rows its laws take)
@@ -49,7 +54,7 @@ export function terminalCuts(model, replaced = new Set()) {
     const ts = L.terminalSlot[t];
     if (ts < 0 || replaced.has(ts) || hi - lo < 2) return;
     if (!kept.has(t)) kept.set(t, layoutCut(t, ts));
-    const { ends, weight, all, byCut, atCut } = kept.get(t);
+    const { ends, weight, all, byCut, atCut, past } = kept.get(t);
     // A conservation law has removed its original balance. Adding that balance
     // to the terminal row can cancel the only independent current equation.
     // If no conserved combination involves this terminal, the missing balances
@@ -57,7 +62,7 @@ export function terminalCuts(model, replaced = new Set()) {
     const involved = replaced.size && model.drive().conserved.some((law) => law.some(([s]) => s === model.facts.ns + t));
     const removed = involved ? [...replaced] : [];
     const cuts = all.filter((cut) => !removed.some((r) => weight(r, nodeOf(r), cut) !== 0));
-    if (cuts.length) out.push({ t, ts, cuts, ends, weight, nodeOf, byCut, atCut });
+    if (cuts.length) out.push({ t, ts, cuts, ends, weight, nodeOf, byCut, atCut, past });
   });
   return out;
   function layoutCut(t, ts) {
@@ -66,10 +71,20 @@ export function terminalCuts(model, replaced = new Set()) {
     const ends = L.channels.map((c) => c.ends.map((e) => ({ row: e.row, nu: e.nu, node: e.row === ts ? -1 : nodeOf(e.row) })));
     const onSide = (node, g) => (t === left ? node <= g : node > g);
     const folded = new Map(L.terminalFold?.[t] ?? []);
+    let top = 0;
+    for (let r = 0; r < n; r++) top = Math.max(top, L.node[r]);
+    for (const rb of L.readbacks) top = Math.max(top, rb.node);
+    // (past the far end, where the row of the terminal that ties the level takes the other's: the cut's g, or none)
+    const other = 1 - t, past = t === grounding ? (t === left ? top : -1) : null, far = new Map(L.terminalFold?.[other] ?? []);
     // each row's weight in the summed row: in its residual (what the row reads, rate by rate and
     // store by store), and in its stencils' transform (what layout hasn't already copied onto it)
     const weight = (row, node, g, residual = true) => {
       if (row === ts) return 1;
+      if (g === past) {
+        if (row === L.terminalSlot[other]) return 1;
+        if (row >= n && residual && L.readbacks[row - n].terminal === other && L.readbacks[row - n].kind === 'supply') return L.readbacks[row - n].gauge;
+        if (far.has(row)) return residual ? far.get(row) : 0;
+      }
       if (row >= n) { const rb = L.readbacks[row - n]; return residual && rb.terminal === t && rb.kind === 'supply' ? rb.gauge : 0; }
       if (folded.has(row)) return residual ? folded.get(row) : 0;
       return L.rowKind[row] === 'balance' && onSide(node, g) ? L.gauge[row] : 0;
@@ -83,11 +98,8 @@ export function terminalCuts(model, replaced = new Set()) {
     // the device at the terminal's V; read between nodes, it would be the cut's ion fluxes cancelling,
     // ~1e4 mol/(m²·s) per RT rounding to ~1e-12 against 1/R's 2.7e-13 at 1e6 Ω·m², and Newton would
     // stall on a 0.5 RT correction that is that rounding)
-    let top = 0;
-    for (let r = 0; r < n; r++) top = Math.max(top, L.node[r]);
-    for (const rb of L.readbacks) top = Math.max(top, rb.node);
     const all = [-1, ...Array.from({ length: hi - lo - 1 }, (_, k) => lo + 1 + k), top];
-    return { ends, weight, all, byCut: { all, lists: null }, atCut: new Map() };
+    return { ends, weight, all, byCut: { all, lists: null }, atCut: new Map(), past };
   }
 }
 const layoutCuts = new WeakMap();
@@ -150,6 +162,9 @@ function crossingsOf(L, info, cuts) {
       from = to;
     }
   }
+  // (past the far end, with that end's own row, which every other cut leaves out)
+  const i = info.past === null ? -1 : cuts.indexOf(info.past);
+  if (i >= 0) { js[i] = []; ws[i] = []; info.ends.forEach((ends, j) => { const w = net(ends, cuts[i]); if (w !== 0) { js[i].push(j); ws[i].push(w); } }); }
   return cuts.map((_, i) => ({ js: Int32Array.from(js[i]), ws: Float64Array.from(ws[i]) }));
 }
 
@@ -168,7 +183,8 @@ export function chooseCuts(model, terminals, ws, rowBase) {
       const { js, ws: w } = crossing[i];
       let scale = 0;
       for (let q = 0; q < js.length; q++) scale += Math.abs(w[q]) * g[js[q]];
-      if (scale < bestScale) { bestScale = scale; best = info.cuts[i]; bestAt = i; }
+      // (past the far end there is the resistance alone, which every cut reads: none is less)
+      if (scale < bestScale || info.cuts[i] === info.past) { bestScale = info.cuts[i] === info.past ? 0 : scale; best = info.cuts[i]; bestAt = i; }
     }
     // (what a cut reads, its rows' weights and its channels, is the layout's at that cut: kept per cut)
     const atCut = info.atCut;
@@ -183,11 +199,11 @@ export function chooseCuts(model, terminals, ws, rowBase) {
         let w = 0; for (const e of info.ends[j]) w -= e.nu * info.weight(e.row, e.node, best);
         if (w !== 0) channels.push([c, w]);
       });
-      read = { weights, channels, residualWeight: (r) => info.weight(r, nodeOfRow(r), best, true) };
+      read = { weights, channels, residualWeight: (r) => info.weight(r, nodeOfRow(r), best, true), whole: best === info.past };
       atCut.set(best, read);
     }
-    const { weights, channels, residualWeight } = read;
-    return { t: info.t, ts: info.ts, terminal: model.terminals[info.t].name, at: best, row: rowBase + k, weights, channels, residualWeight };
+    const { weights, channels, residualWeight, whole } = read;
+    return { t: info.t, ts: info.ts, terminal: model.terminals[info.t].name, at: best, row: rowBase + k, weights, channels, residualWeight, whole };
   });
 }
 

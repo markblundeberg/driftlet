@@ -40,6 +40,7 @@ import { coldStart } from './start.js';
 import { closedClusters, floatingPlateSlots } from './clusters.js';
 import { gaussIncrements, channelChange } from './step-equation.js';
 import { addTerm } from './kernels/sum.js';
+import { FARADAY } from './constants.js';
 
 // A conductor's face node's link into the contact box that holds its conductor: a species channel
 // with a law on that one solved row and a readback, the held box (a node of the device: the metal's
@@ -183,6 +184,20 @@ export function chargelessTerminal(model, t) {
   return boxes.some((rb) => rb.node >= 0 || charges.length > 0) && boxes.every((rb) => (rb.node >= 0 ? neutral(rb.node) : empty(rb) && charges.length > 0)) && charges.every((rb) => neutral(rb.node));
 }
 
+// Where no terminal is held at a voltage, the charges kept say nothing of one level, the whole device's, on which no
+// charge depends. The currents set it, in no time: Σ I + Σ (V_s − V)/R = 0. So one terminal behind a resistance is held
+// at its V̂ through a jump's projection, its charge what the others leave, and every potential is then moved together
+// until that holds. (Left where it was, its resistance would pass what no other terminal takes, the first step jump it
+// whatever its length, and a start sized by that rate be 1e-27 s.)
+export const grounding = (model) => (model.terminals.some(({ drive }) => drive === 'V') ? -1 : model.terminals.findIndex(({ drive }, t) => drive === 'R' && model.layout.terminalSlot[t] >= 0));
+function ground(model, x) {
+  const { terminalSlot, gauge, n } = model.layout, two = new Float64Array(2);
+  let into = 0, g = 0;
+  model.terminals.forEach((t, k) => { const c = t.drive === 'R' ? model.VT / (t.R * FARADAY) : 0, v = terminalSlot[k]; g += c; into += c ? c * (x.V[k] - x.u[v] - x.uLo[v]) : x.V[k]; });
+  for (let r = 0; r < n; r++) if (gauge[r]) { two[0] = x.u[r]; two[1] = x.uLo[r]; addTerm(two, gauge[r], into / g, 0); x.u[r] = two[0]; x.uLo[r] = two[1]; }
+  evaluate(model, x.u, x.uLo, x.V, x.ws);
+}
+
 // levels (a carry's, carry.js: Uint8Array over the solved rows, or null): from a sample before, each
 // compartment one of whose rows it marks keeps that row's level instead of its amount (a stretch open
 // to a reservoir, whose amount nothing conserves), its φ̂ found by Gauss at those levels.
@@ -199,7 +214,8 @@ export function chargelessTerminal(model, t) {
 // terminal's charge and each store's amount are to come out than the sample's, which the new device's laws make of
 // unknowns that aren't on its rows yet.
 export function projectStart(model, x, newton, before, changes, pins = null, levels = null, differenced = false, implied = null, gain = null, across = false) {
-  const L = model.layout, D = model.facts, acc = new Float64Array(2);
+  const L = model.layout, D = model.facts, acc = new Float64Array(2), grounds = before ? grounding(model) : -1;
+  if (grounds >= 0 && !pins?.has(grounds)) pins = new Map([...(pins ?? []), [grounds, before.u[L.terminalSlot[grounds]] + before.uLo[L.terminalSlot[grounds]]]]);
   if (before) {
     x.u.set(before.u);
     x.uLo.set(before.uLo);
@@ -585,6 +601,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     if (L.kind[g] !== 'phi' || !gauss) continue;
     for (const q of gauss) implied[g] += 128 * Number.EPSILON * x.ws.scale[q];
   }
+  if (!why && grounds >= 0) ground(model, x);
   if (why || before) return why;
   // (cold: a closed cluster's Gauss row, replaced by its continuity, holds only if the seeds it keeps
   // are neutral. Where c0 isn't, Σ z·c0 ≠ 0 in a strictly neutral region, the projection kept the seeds
