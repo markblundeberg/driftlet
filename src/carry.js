@@ -648,7 +648,7 @@ function carryRun(model, old, state, shaped = old) {
     if (state.terminals) terminals = Object.fromEntries(model.terminals.filter((t) => state.terminals[t.name]).map((t) => [t.name, { ...state.terminals[t.name] }]));
   } else {
     const read = currentsAt(model, out.u, out.uLo, drive);
-    if (read.why) warnings.push({ code: 'carry.current', message: `The currents just after this edit couldn't be read: what this result shows for them is NaN, or not theirs. Solve or advance once from it before showing one.`, detail: `the carried state's terminal currents can't be read on the new device (${read.why}): they are NaN until a solve or a step (in a strictly neutral device, the one instant's that settled its voltages)` });
+    if (read.why) warnings.push({ code: 'carry.current', message: `The currents just after this edit couldn't be read: what this result shows for them is NaN, or not theirs. Solve or advance once from it before showing one; where neither goes, solve cold (no from).`, detail: `the carried state's terminal currents can't be read on the new device (${read.why}): they are NaN until a solve or a step (in a strictly neutral device, the one instant's that settled its voltages)` });
     terminals = read.terminals;
   }
   // rule 2c: each conserved total against the old state's, named and summed as r.amounts has it (a node's immobile
