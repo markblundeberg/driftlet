@@ -1478,7 +1478,7 @@ function policy(model, state, controls, options) {
     if (m?.ok) result = m;
     else if (m) result = { ...result, reason: `${result.reason}; and ${m.reason}` };
   }
-  if (!result.ok && options.identities !== false && (startless(result) || stalledCurrent(model, result))) {
+  if (!result.ok && options.identities !== false && (startless(result) || stalledCurrent(result))) {
     const g = lastly(model, state, controls, options, !startless(result));
     if (g?.ok) result = g;
     else if (g) result = { ...result, reason: `${result.reason}; and ${g.reason}` };
@@ -1494,11 +1494,11 @@ function policy(model, state, controls, options) {
 // Whether a refusal is a start's and not the drive's, which the retries below are for: Newton's (no limit of the
 // model's own forms met: a Debye–Hückel fold, a start that can't be made), no state at rest found or a ramp that never
 // got off it. A ramp that went some way and stalled met something there, most often a limiting current, which no start
-// gets past. stalledCurrent: but a held current's, where nothing the electrode uses or the current rides on ran out on
+// gets past. stalledCurrent: but a ramp in a held current, where nothing the electrode uses or the current rides on ran out on
 // the way (limited, runaway), may have met only Newton's reach, and its march in the voltage is worth as much work again.
 const startless = ({ fault, diagnostics }) => (fault?.kind === 'newton' || fault?.kind === 'unverified' || (fault?.kind === 'ramp' && !fault.passed)) && !(diagnostics.rampStalled > 1e-2);
 
-const stalledCurrent = (model, { fault, diagnostics }) => fault?.kind === 'ramp' && !fault.passed && !fault.limited && !diagnostics.runaway && model.drive().terminalKinds.includes('I');
+const stalledCurrent = ({ fault, diagnostics }) => fault?.kind === 'ramp' && !fault.passed && !fault.limited && !diagnostics.runaway && Object.entries(fault.to.I ?? {}).some(([name, I]) => I !== (fault.from.I?.[name] ?? 0));
 
 // What is tried then, within a share of work (iterations, and each factor an iteration makes again because its solve
 // failed, so the same on every machine): RETRY_WORK, or as many as the policy's iterations when it refuses, so that a
