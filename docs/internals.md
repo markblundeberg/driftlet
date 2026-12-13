@@ -133,197 +133,142 @@ Tests: faces.test.js, ties.test.js, donnan.test.js, sheet-charge.test.js, second
 
 ### Drives
 
-A contact is held at a voltage `V`, driven by a current `I` (A/m², positive into the device), or
-driven by a source `V` behind a series resistance `R` (Ω·m²). At most one of the two contacts may
-be driven by a current. For a current or a resistance, the terminal's voltage becomes an unknown
-in its end node's block (`V@left`). Every hold and plate that read the drive's voltage there reads
-that unknown, and its row is the terminal's current. That row is Σ z·(the held boxes' supplies)
-less the source's share, with the supplies' storage and the terminal's charge Q as its storage
-(I/F = Σ z·(R + dSR/dt) + dQ/dt). Its Jacobian and storage stencils are the readback stencils,
-copied onto the row with their gauge weights, so every driver sees one ordinary row. Read there,
-a small current is the contact box's majority drift and diffusion cancelling: 5e10 A/m² on a
-diode's default grid against a reverse current of 1e-6. So steady Newton reads the row at a cut
-(steady.js `terminalCuts`): it adds z times every balance row on the terminal's side of the cut of
-least conductance, a row operation whose internal transfers cancel exactly, with the terminal's
-voltage a border unknown as an island's level is. The candidates run between the two terminals'
-boxes and include both ends: every balance row (the whole device, whose crossing channels are only
-the far contact's) and none (the row as it is). Where nothing passes at a steady state, a blocking
-plate at the far end or the terminal's own, an end reads the series resistance alone, (V_s − V)/R,
-and the blocks solve the device at the terminal's V; read between nodes, it was ion fluxes
-cancelling, ~1e4 mol/(m²·s) per RT that round to ~1e-12 against 1/R's 2.7e-13 at 1e6 Ω·m², and
-Newton stalled on that rounding (bench's cell 13 behind 1e6 Ω·m²). Advance's steps (the step's storage changes in
-the sum) and branch's bordered system read it at a cut the same way (`terminal-cuts.js`). Where no terminal is at a
-voltage, the one behind R reads the whole device with the far terminal's own row in the sum (`whole`): Kirchhoff's law, which the
-step's plan holds as a constant row, without h, and which a jump's projection applies itself (step-start.js `grounding`). A
-conductor's rows behind the contact are folded into the row in layout (`terminalRows`, below).
-When the folded terminal has no storage, a transient step uses its electrode balance directly.
-A remote cut would add electrolyte storage rounding to a row that already reads the reaction
-rates at the electrode. `solution()`
-and branch report a driven terminal's current as its source's (I, or (V_app − V)/R), and the other
-terminal's as minus that at a steady state.
+A terminal (a contact or a port) is held at a voltage `V`, driven by a current `I` (A/m², positive
+into the device), or driven by a source `V` behind a series resistance `R` (Ω·m²); at most one of
+the two contacts by a current. Held at V, its voltage is the drive's. Otherwise it is an unknown
+(`V@left`, in its end node's block; a port's, or any read beyond its block's neighbours, in the
+border, `L.border`), every hold and plate that read the drive's voltage reads that unknown, and its
+row is the terminal's current:
 
-The source is a declared channel. A current source is `driven` (the circuit's work: its rate is
-the applied I/F). A series resistance is `dissipative`, r = (V̂_applied − V̂)·V_T/(R·F), its
-affinity reading the applied voltage as its reservoir. `model.driveSample(controls)` gives each
-terminal's driven value in the units its inputs read: V/V_T for a voltage, or a source behind R,
-and I/F for a current. `model.controlsOf` goes back. A held current that changes a conserved
-amount (a plate charging) has no steady state, and the solve refuses it by name. At I = 0, the
-plate's charge is a law, written on the terminal's row. In impedance that law's amount moves by
-w·δ(I/F)/s, so galvanostatic EIS on a blocking cell answers at every ω > 0. At a pinned contact
-(a gate) the plate's charge is the contact's Gauss readback, and its law sums the displacement
-channels into that box, by their rates, and the charge booked there. A gate held at a current
-therefore charges by I·t and keeps that charge at I = 0. Behind R it charges through R. At an ohmic
-contact's held φ ('bulk' or 'neutral') the same law (the device's charge with its contact's) is
-refused by name: its Newton system came back singular (ROADMAP, Next).
+```math
+I/F = \sum z\,(R + \mathrm{d}S_R/\mathrm{d}t) + \mathrm{d}Q/\mathrm{d}t ,
+```
 
-A `'bulk'` contact holds its end box neutral in place of the box's Gauss law, and the field at the
-end lands on the contact as a plate's charge, booked at the terminal's V. Beside ε > 0 that is an
-exact, passive plate (an auto-aligned pinned one) only while neutrality ties φ at the end to V:
-every charged species whose amount there can change held in equilibrium. So definition.js
-(`bulkContacts`, after the reactions and light are read) refuses a `'bulk'` end beside ε > 0 where
-one is blocked or passed at a rate, naming it, with `'neutral'` (`'uncharged'`) and a pinned or
-capacitive plate as the remedies; an immobile species that no reaction, light or port over the end
-node makes or takes is fixed charge there, and doesn't count. A bath is a `'bulk'` end too, so one
-that seals an ion there is refused the same way (api-definition.js), `phi: 'uncharged'` its remedy.
-Taken, the end's φ floated and the contact did work it didn't book: Re Y < 0, an unsymmetric
-three-port Y, a non-convex store, all unwarned (test/equilibrium-claim.test.js, the claim that at
-equilibrium a device on any admitted mesh is a passive, reciprocal network to rounding, checked
-feature by feature with test/equilibrium-claim.js's checks).
+its held boxes' supplies with their storage, and its charge Q. Its stencils are the readback's,
+copied onto the row (layout.js), so every driver sees an ordinary row. A current source is a
+`driven` channel, a series resistance a `dissipative` one. `model.driveSample(controls)` gives the
+drive in the units the inputs read and `model.controlsOf` goes back.
 
-A pinned plate with zeroCharge `'neutral'` puts the alignment at the end box's neutral point at
-the common zero-voltage reference. definition.js's `neutralPlan` takes held levels from the end
-contact and any port that holds them there. It uses the outside level for a rate link, including
-a port's. Every terminal is at zero for this calculation, with charged offsets and neutral
-chemical potentials kept. Reservoirs of the same species must agree there. A port that adds
-its own plate charge to the end box requires an explicit alignment. The reference is a convention,
-the end's own: only reservoirs at the end are made to agree. A reservoir elsewhere that holds the
-same species at another offset (the far contact holding X at 0 V where a port rate-links it at 36 mV
-over the end) leaves the device at zero drive out of equilibrium, X flowing between them, and the
-end box there charged (the plate holding 0.30 C/m² in one such device); that is neither
-refused nor warned, and neither is a contact's own rate link doing the same.
+**The row is read at a cut** (`terminal-cuts.js`, whose head is the reference): steady's Newton,
+advance's steps and branch add z times every balance row on the terminal's side of the cut of least
+conductance, a row operation whose internal transfers cancel exactly.
+- **Rejected: reading it at the contact's box.** There a small current is the majority's drift and
+  diffusion cancelling (5e10 A/m² against a reverse diode's 1e-6).
+- The cuts tried include both ends, every balance row and none. Where nothing passes at a steady
+  state the row then reads the resistance alone, (V_s − V)/R; between nodes it would be ion fluxes
+  cancelling, whose rounding a large R can't see past.
+- **Rejected: a cut for a folded metal terminal that stores nothing,** in a transient step. Its own
+  row already reads the electrode's reaction rates, and a remote cut adds the rounding of the
+  electrolyte's storage.
+- Where no terminal is at a voltage, the one behind R reads the whole device with the far terminal's
+  row in the sum (`whole`): Kirchhoff's law, no flux and no storage in it. A jump's projection
+  applies the same itself (step-start.js `grounding`).
 
-An immobile species that nothing makes or takes counts at its c0. The plan uses zero affinity
-to tie a reaction's one unknown participant to known levels. When reactions interconvert
-immobile site states one for one, the plan uses their zero-affinity level differences and
-conserves the sum of their c0s. A blocked mobile species whose level is still unknown takes its
-end composition from the device's conserved inventory and is refused by name.
+**A current that changes a conserved amount** (a plate charging) has no steady state, and solve
+refuses it by name. At I = 0 the plate's charge is a conservation law, written on the terminal's
+row; impedance moves that law's amount by δ(I/F)/s, so galvanostatic EIS on a blocking cell answers
+at every ω > 0. A pinned contact's charge (a gate's) is its Gauss readback. At an ohmic contact
+('bulk', 'neutral') of a blocking device the same law is refused by name: its Newton system is
+singular ([ROADMAP](../ROADMAP.md)).
 
-alignment.js reads the compiled Gauss stores and bisects the box's charge in φ̂, with a nested
-bisection for each site's total. It checks the relevant affinities, so two trap captures beside
-electrons and holes held apart still refuse the alignment. The same charge root works for
-Maxwell–Stefan gases and one-volume-carrier liquids with ε > 0 because their stores have
-no λ̃ term. A finite root requires mobile charge and charge of both signs, counting the fixed
-charge. At a volume-open end, the held composition at the root must satisfy
-$`\sum_i \bar{v}_i c_i = 1`$. In a strictly neutral Maxwell–Stefan liquid the closure pressure
-enters the stores and the `'bulk'` boundary solves neutrality and volume closure together.
-A pinned contact there requires a diffuse layer.
+**A `'bulk'` contact** holds its end box neutral in place of Gauss's law, and the field there lands
+on the contact as a plate's charge, booked at the terminal's V. Beside ε > 0 that is an exact,
+passive plate only while neutrality ties φ at the end to V: every charged species whose amount there
+can change held in equilibrium. So definition.js (`bulkContacts`) refuses it where one is blocked or
+passed at a rate, and names the remedies. **Rejected: admitting it.** φ at the end floats and the
+contact does work it doesn't book (Re Y < 0, an unsymmetric three-port Y, a non-convex store). An
+immobile species that nothing over the end node makes or takes is fixed charge and doesn't count. A
+bath is a `'bulk'` end too (equilibrium-claim.test.js holds that at rest any admitted device is a
+passive, reciprocal network).
 
-The plate takes −φ̂·V_T once per compile. It follows its own terminal when that voltage changes.
-An independently driven port can then move its species away from the reference and charge the
-plate. With all species held by the end contact and a compatible reservoir, the plate gives
-`'bulk'`'s steady currents and potentials (test/pinned-neutral.test.js and
-test/neutral-plate-ends.test.js). The same alignment also applies to a trap at steady state
-when the held levels still fix the capture equilibria. A rate link can draw its species away
-from that reference under current.
+**A pinned plate with zeroCharge `'neutral'`** is aligned once per compile where its end box is
+neutral with every terminal at zero (definition.js `neutralPlan` finds what fixes each level there,
+alignment.js solves for φ̂; their heads say what is admitted and what is refused).
+- The reference is the end's own convention: only reservoirs at the end are made to agree. One
+  elsewhere, holding the same species at another offset, leaves the device out of equilibrium at
+  zero drive and the plate charged there, neither refused nor warned.
+- A port that puts its own plate charge in the end box needs an explicit alignment.
+- It works for Maxwell–Stefan mixtures with ε > 0, whose stores have no λ̃ term. In a strictly
+  neutral one the closure's pressure enters the stores, so the end is `'bulk'`, which solves
+  neutrality and volume together.
 
-Every driver takes the drives. advance keeps the terminal's storage across a jump, so a step in a
-held current passes no impulse. That storage includes another terminal's plate in its boxes, a
-port's window reaching the contact's end box: its ions carry the plate's countercharge (once let
-move, the cable's injecting contact passed a·C·(h/2)·ΔI·h/κ at a jump, and the spike came 1.8 µs
-early at h = 0.4 mm; test/cable.test.js). A null start at a held current or behind R, where the definition
-writes a region's c0 (numbers or profiles: definition.js c0Given), is its seeds, projected with each
-terminal whose V is an unknown pinned at its V at rest with that terminal open (`start: 'seeds'`); one
-that stores nothing (chargelessTerminal: no plate, its boxes strictly neutral) isn't pinned, as its V is
-algebraic: the projection solves it from its current's balance at the seeds (behind R on its load line),
-its rest V the guess, so row 0 is the state of the c0 written (a closed liquid junction's electrode,
-pinned at the mixed rest's V, read 0 mV at row 0 against the junction's 31 mV a nanosecond later,
-test/junction-start.test.js); where none is written, the device at rest: solve's state with that terminal open (a
-source's behind R solved on the variant holding it at I = 0, carried back), from which the drive
-steps on as a jump that keeps its charge. (Behind R the start had been the cold guess at the floating
-pass's V, or with a c0 pinned at the steady state behind R, the source for a plate: a gate's RC curve
-began at an arbitrary V; test/behind-r.test.js.) Where nothing pumps
-it that rest is the run-down device (an axon's, V_m −50 … −11 mV, Na⁺ 630 mol/m³ against the 50
-written), which device.md's gated port says. Impedance at a held current excites δ(I/F) and reads Z = δV/δI
-from the terminal's own unknown; behind R its Y is per volt of the source. Stability freezes the
-drive: at a held current a terminal-coupled mode is a pole of Z, which is a zero of the
-voltage-held Y(s). The consistency harness checks that, given the voltage-held twin. Branch traces
-in a held current too, and passes a voltage fold as an ordinary point. Behind R its points and
-events carry `source`, the source's voltage, beside the device's V. `to`, the step and dVds are in
-the source's volts. A terminal's voltage that
-some law reads beyond its block's neighbours is compiled as a global unknown after the blocks
-(`L.border`), and every operator plan adds it to its border.
+**Starts and jumps.**
+- A terminal driven by a current or through R keeps its storage across a jump, so it passes no
+  impulse. That includes another terminal's plate in its boxes (a port's window reaching the
+  contact's end box): let move, its countercharge comes out as a current spike, O(h).
+- `advance` from null, with a current or an R and a c0 written: the seeds, projected with each
+  unknown V pinned at its V at rest with that terminal open (`diagnostics.start: 'seeds'`). A
+  terminal that stores nothing (`chargelessTerminal`) isn't pinned: its V is algebraic, and pinned
+  it would read wrong at row 0, so it's solved from its current's balance at the seeds. With no c0
+  written, the device at rest with those terminals open (`'rest'`). **Rejected: starting at the cold
+  guess's V, or at the steady state behind R.** A plate then starts with an arbitrary charge.
+- Where nothing pumps it, the rest is the run-down device (an axon's, its ions mixed).
+
+**What each verb does with a drive.** Impedance at a held current excites δ(I/F) and reads Z = δV/δI
+from the terminal's unknown; behind R its Y is per volt of the source. Stability freezes the drive:
+at a held current a terminal-coupled mode is a pole of Z, a zero of the voltage-held Y(s). Branch
+traces in a current (a voltage fold is then an ordinary point); behind R `to`, the step and dVds are
+the source's volts, and points carry `source` beside the device's V.
+
+Tests: drives.test.js, behind-r.test.js, jump-behind-resistance.test.js, junction-start.test.js,
+grounding.test.js, cable.test.js, pinned-neutral.test.js, neutral-plate-ends.test.js,
+terminal-cuts-work.test.js.
 
 ### Electrodes
 
-A conductor is a material `{ conductor: { species, conductivity } }`. It has one charged
-carrier, no ε, μ° or cRef, and φ is undefined inside it. Its region is one cell: nothing is stored
-inside, so its carrier's level is linear across it. Its segments are ohmic, dissipative channels,
-and its contact holds its carrier with no φ law. A face beside a conductor is capacitive (src's
-`phi: { type: 'capacitive', C }`), with a `zeroCharge`. In the face's terms ([faces](#faces)) it is k = 2: the metal's plane, which carries the carrier's
-level and no φ of its own, and the electrolyte's edge, with the gap between them holding C, dipole
-−zeroCharge. The builder reads that stack (its planes for the metal's side, its gaps for C and
-zeroCharge), with no copy beside it. Its record is one store, the metal's surface charge as the
-carrier's excess at the metal's edge node, booked as charge in the electrolyte edge's Gauss row. It
-seeds 0, so a floating conductor (between two electrolytes) starts uncharged. A conductor's face may
-carry Butler–Volmer reactions, or Marcus–Hush–Chidsey ones (`lambda` in place of `alpha`: the
-`marcus` law, $`r = k_0 P\,F(a^\circ)\,(1 - e^{-a})`$ with $`F`$ the Fermi-weighted integral of src/kernels/marcus.js,
-read from the same inputs, and beside an analytic layer `marcusDrawn`, drawn as Butler–Volmer is,
-since its forward rate goes as its reactants' concentrations and its backward as its products' at a
-held Fermi level), or a reversible two-state law (`saturating`, constitutive.js, at the edge node:
-its denominator isn't mass action's, so the draw across an analytic layer, which assumes it, is
-refused for it, as are a face's sites). Each participant sits on its plane (the carrier on the metal's, the
-ions on the edge's), and the channel is dissipative. A conductor's face may also hold a surface
-(`surface`, the Langmuir surface a port's electrode takes, on a face): species on the metal's Langmuir sites, each a level of
-the face's own in its block, listed on the metal's plane, its amount $`A\Gamma\theta`$ a lattice store
-on its own row booked in the electrolyte's edge box. A reaction reads each surface
-species at its Langmuir activity $`\theta/\theta_0`$ and takes $`\theta_0^{m+R}`$ ($`m`$ the bare sites its
-transition state holds, $`R`$ its surface reactants' $`\sum|\nu|`$), which for Butler–Volmer and
-Marcus–Hush–Chidsey alike is the port's Langmuir kinetics, forward $`\propto\theta_0^m`$, backward
-$`\propto\theta_0^{m-\Delta}`$. Beside an analytic layer the surface species are undrawn participants of
-the drawn law and $`\theta_0^{m+R}`$ scales its $`k_0`$ inside the draw (`drawnOnSites`, draw.js): the
-drawn rate isn't linear in its undrawn forward and backward rates, so the factor can't go on its
-result as `sited` puts it at a port. A reaction with no carrier is a chemical step on the sites (no
-`alpha`). A current- or resistance-driven terminal
-behind a conductor folds the metal's solved rows into its own (`terminalRows`, weight z), so its row
-reads the current at the face rather than through the metal's conductance. Impedance's cuts carry
-the displacement of a store whose rows straddle them.
+A conductor is a material `{ conductor: { species, conductivity } }`: one charged carrier, no ε, μ°
+or cRef, φ undefined inside. Its region is one cell that stores nothing, its segments ohmic
+channels, and its contact holds its carrier with no φ law. A face beside it is capacitive, with a
+`zeroCharge`, or uncharged (`phi: 'neutral'`). In [the face's terms](#faces) k = 2: the metal's
+plane carries the carrier's level and no φ of its own, and the middle gap holds C and the dipole
+−zeroCharge. The metal's surface charge is one store, the carrier's excess at the metal's edge node,
+booked in the electrolyte edge's Gauss row. It seeds 0, so a floating conductor starts uncharged.
 
-`zeroCharge` may instead be an electrode potential, `{ E, vs: { equation, at } }`: the potential of
-zero charge measured against a reference couple (`'Fe3+ + e- = Fe2+'`, the metal's carrier one
-participant) in equilibrium in the solution beside the face at the composition `at`. The couple's
-electrons sit at ν_e·μ̄_e = −Σ ν_j μ̄_j, and charge balance cancels φ from V_F,ref − φ. Without specific
-adsorption the layer is flat at zero charge, so the face's V_F − φ_edge there is E + V_F,ref − φ, a
-closed form at compile time (definition.js zeroChargeOf). A shift of references that respects the
-couple moves it as the probe moves a numeric zeroCharge, so the spelling's numbers are
-measurable ones (test/zero-charge.test.js). With an adsorbate on the face the layer isn't flat at
-zero charge: the conversion solves the face's triple layer at σ_M = 0 in the named solution (`at`
-then names each of its ions, neutral), q_d(x2) = −q_a, x1 = x2 + q_a/C_i and θ from the isotherm,
-bisected in θ, where its residual rises for an adsorbate of either sign, and the face's number is
-V_F − φ_inner there, the Stern gap's dipole. Its shift with composition is the Esin–Markov integral,
-(∂(V_F − φ_b)/∂s)_σ = −Σ_i (∂Γ_i/∂σ_M)_s·∂μ_i/∂s, Γ_i each ion's whole excess (test/electrode-inner.test.js:
-−8.36 mV from 10 to 40 mol/m³ of NaCl with Cl⁻ adsorbed, the device, the closed form and the
-excesses' integral within 1e-10 V).
+**What the face can carry** (each channel dissipative, the carrier read on the metal's plane, ions
+on the electrolyte's):
+- Butler–Volmer, or Marcus–Hush–Chidsey with `lambda` in place of `alpha` (`marcus`,
+  kernels/marcus.js).
+- A reversible two-state law (`saturating`), at the edge node. It is refused across an analytic
+  layer and on a face's sites: the draw assumes mass action's forward and backward rates, and its
+  denominator isn't that.
+- A surface (`surface`): species on the metal's Langmuir sites, each a level of the face's own
+  block, its amount a lattice store. A reaction reads each at θ/θ₀ and takes θ₀^(m+R) (m the bare
+  sites its transition state holds, R its surface reactants' Σ|ν|), which is Langmuir kinetics,
+  forward ∝ θ₀^m. A reaction with no carrier is a chemical step (no `alpha`).
+- Beside an analytic layer that factor scales k₀ inside the draw (`drawnOnSites`, draw.js). **Rejected:
+  θ₀^(m+R) on the drawn rate,** as `sited` puts it at a port: the drawn rate isn't linear in its
+  undrawn forward and backward rates.
 
-In time, three things are particular to a conductor. A jump moves each conductor that a contact
-holds at a voltage rigidly with that contact, so its ohmic drop and current carry across. Its face's
-charge change is booked as the impulse: the geometric capacitor's, since the ions can't move at the
-jump. The metal's RC (~1e-14 s for 1 µm of Pt) is not resolved. Any other conductor (behind a port's
-conductance, which is an outside resistance rather than the metal's own cell, behind its contact's
-resistance, or floating) keeps its charge at a jump: its face nodes' charges are kept as a sum and their
-levels move together (step-start.js `conductorIslands`). The face's store is signed, so the
-starting step and its error floor read its slope rather than its amount, which is ~0 at zero charge.
-Beside a conductor the step's Gauss rows are read as their change over the step. Behind a metal the
-electrolyte's φ̂ is tied to its contact by h·g alone, and absolute Gauss round-off left it
-unresolved below h ~ 1e-4 of the metal's RC.
+**zeroCharge against a reference,** `{ E, vs: { equation, at } }` (definition.js `zeroChargeOf`):
+the potential of zero charge against a couple in equilibrium in the solution at the composition
+`at`. Without specific adsorption the layer is flat at zero charge and φ cancels, so it is a closed
+form at compile. With an adsorbate it isn't flat: the conversion solves the face's triple layer at
+σ_M = 0 in that solution, and the shift with composition is Esin and Markov's integral.
 
-A charged face's reaction current carries a Frumkin factor of its diffuse drop, so its grid error
-is far larger than its charge's. `errorBound` is Newton's distance and doesn't see it.
-`solution().electrodes` gives each face's edge cell against its local Debye length: the current's
-relative error has been at most 0.8·(edgeCell/λ_D)² in the states checked. It is an indicator, and
-refining hmin, hmax and the ratio together is the check. `solution().resolution` gives the same
-for each side of every conductor or capacitive face whose medium screens on the grid (ε > 0), a
-membrane's two sides among them: a resolved membrane on a grid that doesn't resolve λ_D is a
-different axon, silently (the HH axon's Hopf is 9.9% high at a resolution of 44, 0.30% at 0.45).
+**In time.**
+- A jump moves each conductor that a contact holds rigidly with that contact, so its ohmic drop and
+  current carry across, and books its face's charge as the impulse. **Rejected: resolving the
+  metal's RC** (~1e-14 s): there the electrolyte's φ̂ is lost to Gauss's rounding.
+- Any other conductor (behind a port's conductance or a contact's resistance, or floating) keeps its
+  charge: its face nodes' sum, their levels moved together (step-start.js `conductorIslands`).
+- The face's store is signed, so the starting step and the error floor read its slope, not its
+  amount, which is ~0 at zero charge.
+- Gauss's rows beside a conductor are stepped as their change over the step: behind a metal the
+  electrolyte's φ̂ is tied to the contact by h·g alone, which absolute rounding swamps at short
+  steps.
+- A driven terminal behind a conductor folds the metal's solved rows into its own (`terminalRows`,
+  weight z), so its row reads the current at the face. Anything that pairs rows with slots (the
+  storage form) must unfold it.
+
+**The grid.** A charged face's current goes as a Frumkin factor of its diffuse drop, so its grid
+error is far larger than its charge's, and `errorBound`, Newton's distance, doesn't see it.
+`solution().electrodes` and `.resolution` give each face's edge cell over its local Debye length: an
+indicator, at most 0.8·(edgeCell/λ_D)² of the current in the states checked. Refine hmin, hmax and
+the ratio together to check.
+
+Tests: electrode.test.js, electrode-draw.test.js, electrode-inner.test.js,
+electrode-uncharged.test.js, conductor-reading.test.js, marcus.test.js, saturating.test.js,
+surface.test.js, zero-charge.test.js.
 
 ### Bulk reactions and recombination
 
