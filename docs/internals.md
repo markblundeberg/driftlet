@@ -272,169 +272,118 @@ surface.test.js, zero-charge.test.js.
 
 ### Bulk reactions and recombination
 
-Bulk reactions take the recombination laws on `'e- + h+ = 0'`, per material: `srh: { tauN, tauP,
-n1 }` and `auger: { Cn, Cp }` (constitutive.js's `srh` and `auger`, inputs ζ_n, ζ_p and the
-affinity), and mass action of any stoichiometry among the species, radiative recombination among
-them. SRH's n₁ defaults to n_i from each node's μ° and cRef (ideal statistics' n_i; a graded
-region's, features.js srhLevels), and p₁ = n_i²/n₁ there. Under a statistics model each law's prefactor reads concentrations: its
-participants' inputs are the model's ζ at the node, read as ln(c/c_ref) = ζ − ex
-(statistics.js `inConcentrations`, the excess from the model in the log domain), while the
-affinity stays −Σν·η; SRH then scales each emission term by its carrier's γ = e^{−ex} (constitutive.js
-`srhStat`, n₁ = γ_n n₁₀), and Butler–Volmer at a resolved face or a port reads its
-participants the same way, as do Butler–Volmer drawn across an analytic layer (a modelled
-participant there is neutral), an adsorbate's exchange at its outer plane, and a membrane's
-permeability, GHK at the planes' concentrations with each side's excess in its drift
-(statistics.js sgExcess; features.js planeKinetics). Read in activities, those three had been 14.8×, 5×
-and up to 1.7e4× their concentration forms under a lattice.
-test/wiring.test.js holds every rate law's prefactor in nine devices against its documented form at
-the stores' concentrations, and refuses a species channel there that no judge covers. The one exception is
-documented: a host's insertion is Butler–Volmer in activities (ROADMAP). A model of several species (a shared lattice, Debye–Hückel) is no
-longer refused there. The choice and its alternative (generalised Planck, activities in the
-prefactor) are in [device](device.md#bulk-reactions); test/statistics-seams.test.js holds the rates
-at 5 and 20 N_c against mpmath's 𝓕_{1/2}. A graded region's reactions read the node's c_ref. At a negative affinity each law is written from its backward rate,
-n p e^{−a}·expm1(a), and at a positive one from its forward rate: the forward rate alone would go
-denormal against an overflowing e^{−a} well before −700 RT. Explicit traps (two immobile states, D = 0, filled and emptied by two
-mass-action reactions) need nothing more. Each node keeps its own trap total, a closed compartment
-of its own. A jump's projection keeps that amount: compile marks a store as straddling two nodes
-only as its record declares it (a conductor's surface charge), not as shared ties merge the slots.
+Mass action of any stoichiometry (radiative recombination is `'e- + h+ = 0'`), and on
+`'e- + h+ = 0'` SRH and Auger per material (constitutive.js `srh`, `auger`). SRH's n₁ defaults to
+the node's n_i (features.js `srhLevels`, a graded region's too) and p₁ = n_i²/n₁. A trap is two
+immobile states joined by two reactions: each node keeps its own trap total, a closed compartment,
+and a jump's projection keeps that amount.
+
+- **Prefactors read concentrations, affinities read levels.** Under a statistics model a law's
+  participants enter as ln(c/c_ref) = ζ − ex (statistics.js `inConcentrations`), while the affinity
+  stays −Σν·η; SRH scales each emission by γ = e^(−ex) (`srhStat`). The same holds at a face, a
+  port, across an analytic layer, for an adsorbate's exchange and a membrane's permeability
+  (features.js `planeKinetics`). **Rejected: activities in the prefactor** (generalised Planck),
+  which a lattice takes orders of magnitude from the documented form; the choice is argued in
+  [device](device.md#bulk-reactions). The one exception is a [host's insertion](#insertion-hosts).
+- **Each law is written from its larger one-way rate,** so at a < 0 as n p e^(−a)·expm1(a). **Rejected:
+  the forward rate × (1 − e^(−a)) throughout:** the forward rate goes denormal against an
+  overflowing e^(−a) well before −700 RT.
+- wiring.test.js holds every rate law's prefactor to its documented form and refuses a species
+  channel that no judge covers, so a new law needs a judge there.
+- A store straddles two nodes only where its record declares it (a conductor's surface charge),
+  never because a shared tie merged the slots.
+
+Tests: wiring.test.js, recombination.test.js, trap.test.js, statistics-seams.test.js,
+reservoir-generation.test.js.
 
 ### Membranes and gates
 
-A capacitive face between two regions of ε > 0 (src's `{ phi: { type: 'capacitive', C } }`) is a
-membrane: k = 2, its planes the two edge nodes, its middle gap C with the face's dipole. Its
-displacement D = C·(φ_L − φ_R + dipole) is a store channel between the edges' Gauss rows, and each
-side's countercharge sits in its resolved diffuse layer, in series with C. Its links are
-'equilibrium' ties, conductances G (the current G·(V_i,L − V_i,R)) or GHK permeabilities P (SG
-across the face with D/h → P), each optionally gated. A gate is a state of its face: an unknown
-of kind `state`, with a row of its own (a rate row with storage, conserving nothing and holding no
-charge) and its fraction stored there. A modulating channel relaxes it at α(V)(1 − x) − β(V)x,
-with V the gap's drop −D/C, and a gated link's law is its base law times
-Π x^p. A gate carries no gating charge (no capacitive gating current), as Hodgkin–Huxley's don't. A gate reads the membrane's own drop, not the bath-to-bath voltage: that is the field its
-sensor sits in, and it is gauge-invariant. Which voltage the rates are read in
-is a calibration convention, not a correction to Hodgkin and Huxley: their α, β and C_m are fits in
-the bath-to-bath voltage, which folds in the diffuse layers' drop. Read in the membrane's drop
-unchanged, they make a different axon, whose space-clamped Hopf with the layers resolved is
-8.8504 µA/cm² (the analytic layers' value, which the resolved device converges to), not the
-textbook's 9.7754; in that model the 9% is the diffuse layers, and it closes as their capacitance
-grows (test/axon.test.js). Translated to the membrane's drop instead (each gate's midpoint and
-scale × 0.98709, the drop's share of the bath-to-bath voltage near rest, and C_m 1.01308 µF/cm², so
-that C_m in series with the layers is the fitted 1), the textbook returns: the analytic device's Hopf
-is 9.775075 µA/cm² at L = 125 nm, the water's polarization below 9.7754, and an independent
-ODE gives 9.775408. As physics the layers' share is good to a factor of two at best: at
-0.45 M, λ_D = 0.44 nm is an ion's diameter, there is no Stern layer, and ε is water's at 25 °C.
-The cold start puts a gate at α/(α + β) of the starting drop. A jump's projection keeps its
-fraction. Beside a strictly neutral (ε = 0) side the countercharge needs a diffuse layer (below): held in
-the edge cell instead, the membrane's capacitance would be set by the mesh, so that is refused.
+A capacitive face between two regions is a membrane: k = 2, its planes the two edge nodes' (or their
+layers'), the middle gap C with the face's dipole. Its displacement D = C·(φ_L − φ_R + dipole) is a
+store channel between the two sides' Gauss rows, and each side's countercharge sits in its diffuse
+layer, in series with C. Its links are equilibrium ties, conductances G, or GHK permeabilities P (SG
+across the face, D/h → P), each optionally gated.
+
+A gate is a state of its face: an unknown of kind `state` with a rate row of its own, relaxed by a
+modulating channel at α(V)(1 − x) − β(V)x. A gated link's law is its base law times Π x^p. It
+carries no gating charge, as Hodgkin and Huxley's don't. The cold start puts it at α/(α + β); a jump
+keeps it.
+
+- **A gate reads the membrane's own drop, −D/C:** the field its sensor sits in, and gauge-invariant. **Rejected:
+  reading the bath-to-bath voltage.** Hodgkin and Huxley's α, β and C_m are fits in that voltage, so
+  used unchanged they make another axon (its Hopf at 8.85 µA/cm², not the textbook's 9.78).
+  Translate them: midpoints and scales by the drop's share, C_m up so that it is the fitted one in
+  series with the layers (the facade's `gating: { voltage: 'bath-to-bath' }` does).
+- **Beside a strictly neutral side the face needs an analytic [layer](#diffuse-layers).** **Rejected:
+  holding the countercharge in the edge cell:** the membrane's capacitance would be set by the mesh.
+
+Tests: membrane.test.js, axon.test.js, hh.test.js.
 
 ### Diffuse layers
 
-A strictly neutral (ε = 0) material carries no field: its segments have no displacement, so each
-node's Gauss row is its charge. Beside it, a capacitive face takes `diffuse: { epsr }`, and that
-side's countercharge becomes an isotherm (src/diffuse.js, exact multi-ion Gouy–Chapman for
-dilute ions). The side gets a plane of its own, a φ̂ in the face's block with its Gauss row. The
-layer's excesses Γ_i are stores on the edge node's balance rows, their charge in its Gauss row,
-and its displacement −q/F from plane to edge is a store channel. Together they are the gradient
-of one grand potential, so the probe checks their joint Jacobian symmetric, at a neutral edge on
-neutral directions. The lumped store is passive only above a mesh condition:
-the edge half-cell plus the layer at fixed plane charge must be positive definite on neutral
-changes of composition (for a z:z salt, h/2 > λ_D(1 − sech(zs/2)), λ_D with its z). `conditions.js` checks it in
-solve, advance's start and every accepted step (a path leaving the admissible region is refused
-where it leaves), stability and impedance, and refuses below it, naming the edge width
-the state needs. Stability checks convexity on the device as a whole as well, before detailed
-balance may decide (below).
-In frequency an ε = 0 bulk has no displacement of its own: `solution().neutralBulk` reports
-where it would set in, κ/ε at the bulk's least conductive node, ε the layer's (an indicator).
+A strictly neutral (ε = 0) material carries no field, so each node's Gauss row is its charge. Beside
+it a capacitive or conductor face takes `diffuse: { epsr }`: that side's countercharge becomes an
+isotherm, exact multi-ion Gouy–Chapman for dilute ions (diffuse.js). The side gets a plane of its
+own, a φ̂ in the face's block with its Gauss row. The excesses Γ_i are stores on the edge node's
+balance rows and the displacement −q/F from plane to edge is a store channel; together they are one
+grand potential's gradient, which the probe checks jointly. On an electrode σ_M + q = 0 at that
+plane.
 
-A conductor's face beside an ε = 0 electrolyte takes the same layer on its electrolyte plane,
-and needs one. The metal's surface charge reads that plane's φ̂ and is booked in its Gauss row, so
-σ_M + q = 0 there and the Stern gap is the plane's drop from the metal. Its Butler–Volmer
-participants read their activities at the plane, c_edge·e^{−z·s}, beside the same affinity. That is
-Frumkin's correction: the outer plane's concentrations, and the drop across the Stern gap alone.
-Each participant is drawn across the layer too (`src/draw.js`, Frumkin/Levich): it
-crosses the layer against its resistance K = ∫(c/c(x) − 1)dx (`diffuse.js` layerResistance), in
-series with the reaction. Mass action puts the forward rate on the reactants' plane concentrations
-and the backward one on the products', each drawn by 1 − N·K/(D·c), so the rate is the root of one
-equation in r, which rises strictly where K ≥ 0: the root is unique and has the affinity's sign
-(dissipative). Where the layer gathers a participant, K < 0 (bounded by its width), is a negative
-resistance whose factor can fall through zero. That participant is read undrawn: the layer no
-resistance to it, which is its physics to the layer's width. Across a gathering layer the level moves
-as dĉ/dx = −N·e^{zψ}/D (ĉ = c·e^{zψ}) with e^{zψ} ≪ 1, nearly flat, so the face node shows the plane's
-level. K < 0 is the bulk's span the layer short-cuts: the bulk beside the face is high by N·|K|/D in
-concentration, the same at every distance, and the current is off by about |K|/L. Its θ = N·K/(D·c) is
-that offset against the face's own concentration, so it can be large (−25 for steps.html's Fe³⁺ at
-η = −0.5 V, a reactant nearly exhausted at the face) while the face's level and the current are right:
-against a resolved layer there, the face's level is the plane's to 0.004 RT, the current agrees to 6e-6,
-and the bulk is 0.33 RT of level high at 2 nm, 0.03 at 16 nm (test/gathered-draw.test.js). (Bounding
-the drawn row instead puts that face's level 1 RT under the plane's, below every level the resolved
-profile has.) The draw is exact
-for a trace species. It is what sets Frumkin's dip's current maximum (ferricyanide, 2.3× there
-undrawn) and the Fe³⁺/Fe²⁺ cell's fold.
-`solution().electrodes` marks such a face `diffuse: true`, resolution 0, and lists its `draw`: each
-electrolyte participant's θ = N·K/(D·c) (a drawn one's plane activity's deficit, 1 − d; a gathered
-one's, the bulk's offset beside the face against the face's concentration) and `shift`, the change
-in the layer's drop (V_T) its draw would make if the layer's charge felt it. To first order the flux
-depletes the layer's content by θ·c·J/K, J = ∫(c(x)/c)·K(x)dx (`diffuse.js` layerDraw). For a
-repelled participant J/K goes as e^{−|zs|/2}, so the feedback is small wherever θ is large: 1e-6
-V_T for Fe²⁺ at θ 0.91 at the Fe cell's fold, which agrees with the continuum to 3e-7.
+**conditions.js refuses a state where the isotherm isn't a model of the device** (its head derives
+each), in solve, at advance's start and every accepted step, in stability and impedance, naming the
+edge's ions, since a held current can thin the bulk until one fails:
+- *the mesh:* the edge half-cell plus the layer must be positive definite on neutral changes of
+  composition (for a z:z salt, h/2 > λ_D(1 − sech(zs/2))), else a storage coefficient is negative
+  and a mode grows that the device doesn't have;
+- *the bulk:* a semi-infinite layer is off by about 2e^(−2d/λ_D) in a region of length d (half,
+  where two layers share it): past 1e-2, d < 2.65 λ_D;
+- *curvature:* the isotherm is planar, so past λ_D·|A′|/2A = 1e-2
+  ([cross-sections](#cross-sections)). The first-order terms cancel between two like layers.
 
-The isotherm is a semi-infinite layer, so `conditions.js` also asks it to have bulk enough. With d
-its region's length (half that when two layers share the region), a layer at a small drop holds
-tanh(d/λ_D) of a semi-infinite one's charge against a midplane and coth(d/λ_D) against a bath, so
-it is off by about 2e^{−2d/λ_D}. The analytic face's capacitance comes out
-(tanh(d/λ_D) − 1)·C_s/(C_s + εκ) off the resolved one's, within 2% of that deviation at λ_D/d from
-0.25 to 0.35 (test/layer-reach.test.js). `solution().layers` reads that `reach` for every layer, and
-a state past 1e-2 (d < 2.65 λ_D) is refused by name. A held current can thin the bulk as the layers
-take its ions, so this refusal and the mesh condition's both name the edge's ions (a
-low-salt cell past its fold: refused at 5124 s, its NaCl down to 0.05 mol/m³ from 1).
+Branch's points aren't held to these. An ε = 0 bulk has no displacement of its own in frequency:
+`solution().neutralBulk` gives the onset, κ/ε.
 
-The isotherm is planar too. On a curved face (a cross-section, `geometry`) a layer's own capacitance
-at small drops is $`\varepsilon(\kappa + A'/2A)`$ (Debye–Hückel about a sphere, $`\varepsilon(\kappa + 1/r)`$;
-a cylinder's $`1/2r`$), and the analytic layer keeps the planar $`\varepsilon\kappa`$, so its charge is off
-by its share of the series capacitance times the curvature $`\lambda_D|A'|/2A`$ ($`\lambda_D/r`$ on a
-sphere), first order: −0.065% at r = 1 µm and −5.9% at 10 nm for 100 mol/m³ NaCl beside a 2 F/m²
-gap. Where two like layers face each other the first-order terms cancel, to $`(\lambda_D/r)^2`$.
-`solution().layers` reads each layer's `curvature`, and a state past 1e-2 (1% at most) is refused by
-name. The resolved layer (ε > 0 to the face) is curved: test/curved-layer.test.js holds it to that
-Debye–Hückel closed form within 3e-6 of the charge, for the curvature term from 6.5e-4 to 1.8e-2 of
-it. (A sealed inner salt read −52% at r = 1 µm, a ratio of two zeros: its face holds no charge in either
-model.)
+**Reactions at the plane** (draw.js). Participants read their activities at the plane, c·e^(−zs):
+Frumkin's correction. Each is also drawn across the layer, whose resistance K = ∫(c/c(x) − 1)dx is
+in series with the reaction, so the rate is the root of one equation in r, unique and with the
+affinity's sign where K ≥ 0. It's exact for a trace species; one concentrated enough to shape the
+layer is drawn as if it didn't, and `solution().electrodes[].draw` reads how much that matters.
+- **Rejected: drawing a participant the layer gathers (K < 0) with its negative resistance.** The
+  factor can fall through zero. It's read undrawn: its level is nearly flat across the layer, so the
+  face shows the plane's level, and the bulk is off by N·|K|/D, the layer's width. Its θ = N·K/(D·c)
+  can be large (−25) while the level and the current are right.
+- **Rejected: a bounded row for it.** It put the face's level up to 1 RT under the plane's, below
+  every level the resolved profile has.
 
-A conductor's face takes an inner plane on its electrolyte's side (the adsorbates below, the same
-records, features.js innerSide): its stack is then metal, inner plane, the electrolyte's plane, the
-Stern gap C (its dipole −zeroCharge) between the metal and the inner plane, and C_i onward. The
-metal's surface charge faces the inner plane, its store booked in that plane's Gauss row and read
-across C to it; reactions keep their participants at the outer plane (Frumkin's correction there,
-drawn across the diffuse layer). An inner plane on the metal's side is refused (planned).
+Tests: diffuse.test.js, electrode-diffuse.test.js, gathered-draw.test.js, layer-reach.test.js,
+curved-layer.test.js, layer-guard.test.js, neutral-time.test.js.
 
 ### Inner planes and adsorbates
 
-A capacitive face's side can take an inner plane, `inner: { left | right: { C, adsorbates: {
-species: { mu0, sites, g, k, theta0 } } } }`: an IHP with a φ̂ of its own between the side's
-outer plane (its edge's φ̂, or its diffuse layer's plane) and the membrane, its gap `C` a store
-channel to the outer plane. The membrane's displacement and its gates now span the innermost
-planes; a link across the face still runs from outer plane to outer plane. The adsorbate is its
-species in another state: a `level` unknown of the face (its μ̄, gauge z), its amount Γ_s·θ(ζ) a
-store on its own row (src/adsorption.js, Frumkin, ζ = ln(θ/(1 − θ)) + gθ), its charge in the
-inner plane's Gauss row. It exchanges with its species at the outer plane by a dissipative
-channel, k·(c_OHP/c_ref)·(1 − θ)·(1 − e^{−a}), so detailed balance is exact and equilibrium puts the
-adsorbate's μ̄ at the solution's. The charge conjugate to the cell's voltage is the membrane's,
-measured at the inner plane, Q = C·(φ_IHP − φ_OL): Maxwell's (∂Q/∂μ_i)_V = (∂Γ_i/∂V)_μ holds with
-it (test/adsorbates.test.js). Because the adsorbate's charge sits on its own plane and never in
-an edge cell, the face's capacitance doesn't depend on the cell's width (booked in the edge box, it would).
-One adsorbate per plane, charge on that plane (no split over two), g > −4.
+A capacitive face's side can take an inner plane,
+`inner: { left | right: { C, adsorbates: { species: { mu0, sites, g, k, theta0 } } } }`: an IHP with
+a φ̂ of its own, between the side's outer plane and the membrane or metal, its gap `C` a store
+channel to the outer plane. The membrane's displacement and gates (or the metal's charge) then span
+to the innermost plane, while links and reactions still sit at the outer one. The adsorbate is its
+species in another state: a `level` unknown of the face, its amount a store (adsorption.js,
+Frumkin), its charge in the inner plane's Gauss row, exchanged with its species at the outer plane
+by a dissipative channel, so detailed balance is exact.
 
-A jump's projection on a strictly neutral device: a cluster of Gauss rows that charge channels
-close and no terminal reads (an ε = 0 node, or a face between two such sides) has its total charge
-fixed by kept amounts, so one of its Gauss rows is redundant, and nothing sets the current. That
-row becomes current continuity, Σ z·F over the balance rows whose stores book charge in the
-cluster. A current-held terminal whose boxes are held neutral (a 'bulk' contact's end box at
-ε = 0, `chargelessTerminal`) keeps its own row, the current's balance, but at $`h = 0`$ the supply's
-storage rate isn't zero: the box stays neutral while its other charged species, each a kept amount,
-flow in, so the held species stores what they bring. Its row is the box's charge continuity,
-$`I/F = \sum_i z_i F_i`$ over every species there. Read from the held supply alone, the held species
-carried the whole current out of the box: an anion exchanger's 'bulk' K⁺ contact, K⁺ its 0.1 mM
-co-ion, made the device carry $`I/t_\text{K}`$ and jumped every potential 70 RT per A/m²
-(test/advance-jump-refusals.test.js: the jump is now the ohmic drop $`I\cdot R`$ to 1e-4).
+- **Rejected: booking the adsorbate's charge in the edge box.** The face's capacitance would depend
+  on the cell's width.
+- The charge conjugate to the cell's voltage is the membrane's at the inner plane, C·(φ_IHP − φ_OL):
+  Maxwell's relation holds with that one.
+- One adsorbate a plane, g > −4, and no inner plane on a metal's own side.
+
+**A jump's projection on a strictly neutral device** (clusters.js, whose head is the reference).
+Where charge channels close a set of Gauss rows that no terminal reads, kept amounts already fix its
+charge: one row is redundant and nothing sets the current, so that row becomes current continuity, Σ
+z·F. A current-held terminal whose boxes are held neutral has its boxes' continuity over *every*
+species there, I/F = Σ z_i·F_i. **Rejected: reading it from the held supply alone,** which makes the
+held species carry the whole current out of the box (right only where its transference number is 1).
+
+Tests: adsorbates.test.js, electrode-inner.test.js, advance-jump-refusals.test.js,
+floating-plate-jump.test.js.
 
 ### Ports
 
