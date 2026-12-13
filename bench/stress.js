@@ -12,8 +12,10 @@
 // its family and index alone, so a failure reruns on its own, and case k is 1.x's case k (the same
 // draws), so 1.x's bench/stress.js runs the same device.
 //
-//   npm run stress                       every family, 40 cases each
+//   npm run stress                       every family, 40 cases each (--jobs 4)
 //   npm run stress -- --n 200            more cases
+//   npm run stress -- --n 0 --wider 200  the wider families alone (bench/families.js's second list: hosts, membranes, …)
+//   npm run stress -- --n 100 --from 1000  cases 1000 to 1099 of each: fresh draws
 //   npm run stress -- semi 17            one case, with its definition and what went wrong
 //   npm run stress -- semi 17 --def f    …and write its definition and plan to f
 //   npm run stress -- --save             write the summary as bench/stress.json
@@ -32,7 +34,7 @@ import { check } from '../src/kit.js';
 import { ownerOf } from '../src/api.js';
 import { stateModel } from '../src/carry.js';
 import { checkConsistency } from '../test/consistency.js';
-import { families, rng, hash, T } from './families.js';
+import { families as six, wider, rng, hash, T } from './families.js';
 import { GAS_CONSTANT, FARADAY } from '../src/constants.js';
 
 const argv = process.argv.slice(2);
@@ -41,8 +43,10 @@ const flag = (name, dflt) => {
   return k >= 0 ? argv[k + 1] : dflt;
 };
 const checking = argv.includes('--check'), saved = checking ? JSON.parse(readFileSync(flag('against') ?? new URL('./stress.json', import.meta.url), 'utf8')) : null;
-const N = +flag('n', checking ? saved.n : 40), save = argv.includes('--save'), showUnsure = argv.includes('--unsure');
-const positional = argv.filter((a, k) => !a.startsWith('--') && !(k > 0 && ['--n', '--def', '--against', '--jobs', '--cases'].includes(argv[k - 1])));
+const families = { ...six, ...wider }, save = argv.includes('--save'), showUnsure = argv.includes('--unsure');
+// (1.x's six at the summary's n, the wider ones at their own: --wider)
+const N = +flag('n', checking ? saved.n : 40), W = +flag('wider', flag('n', checking ? saved.wider : 40)), nOf = (family) => (family in wider ? W : N), FROM = +flag('from', 0);
+const positional = argv.filter((a, k) => !a.startsWith('--') && !(k > 0 && ['--n', '--from', '--wider', '--def', '--against', '--jobs', '--cases'].includes(argv[k - 1])));
 const [onlyFamily, onlyCase] = [positional[0], positional[1] === undefined ? undefined : +positional[1]];
 
 const RT = GAS_CONSTANT * T;
@@ -64,7 +68,10 @@ function judged(r) {
 }
 const flatness = (r) => {
   let worst = 0;
+  // (a trap's states can't move, so neither has a level from one layer to the next: their difference does, the carrier's)
+  const still = (name) => Object.values(ownerOf(r).device.definition.materials ?? {}).some((m) => m.species?.[name]?.D === 0);
   for (const name of Object.keys(r.mu)) {
+    if (still(name)) continue;
     let lo = Infinity, hi = -Infinity;
     for (const v of r.mu[name]) if (Number.isFinite(v)) (lo = Math.min(lo, v)), (hi = Math.max(hi, v));
     if (hi >= lo) worst = Math.max(worst, (hi - lo) / RT);
@@ -74,7 +81,9 @@ const flatness = (r) => {
 const gross = (r) => Math.max(...Object.values(r.terminals).map((t) => Math.abs(t.current)));
 // (to 1e-6, or 0.1 nA/m²: a GaAs junction's reverse leakage without recombination is 1e-11 A/m², beyond
 // what its solves resolve; 1.x's)
-const sameCurrent = (a, b, scale) => Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b), scale) + 1e-10;
+// (area: a wire's or a ball's currents are totals through it, plan.area)
+let area = 1;
+const sameCurrent = (a, b, scale) => Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b), scale) + 1e-10 * area;
 const sameTerminals = (a, b, what) => {
   const g = gross(b);
   for (const [name, t] of Object.entries(b.terminals)) {
@@ -117,6 +126,7 @@ function consistency(note, r, terminal) {
 
 function runCase(family, k) {
   const r = rng(hash(family) + k), { def, params, plan } = families[family](r), out = { family, k, params, plan, scenarios: {} };
+  area = plan.area ?? 1;
   if (flag('def')) writeFileSync(flag('def'), JSON.stringify({ def, plan }, null, 1));
   const note = (name, v) => (out.scenarios[name] = v instanceof Unsure ? { unsure: v.note } : v || 'ok');
   out.ms = {};
@@ -142,7 +152,7 @@ function runCase(family, k) {
     attempt('steady', () => judged((steady = dev.solve())));
     // (at the floating bath, held at I = 0: Z(0) against dV/dI over fresh solves and against branch;
     // at the voltage-held one Kirchhoff makes Y zero, and impedance says so)
-    consistency(note, steady, plan.floating);
+    if (plan.floating) consistency(note, steady, plan.floating);
     attempt('transient', () => {
       const s = dev.advance({ by: plan.t, ...ADVANCE });
       if (!s.ok) return `failed: ${first(s.detail ?? s.reason)}`;
@@ -174,7 +184,7 @@ function runCase(family, k) {
     if (bad || !plan.equilibrium) return bad;
     const f = flatness(rest);
     if (f > 1e-6) return `not equilibrium: a level varies by ${f.toExponential(1)} RT`;
-    if (gross(rest) > 1e-9) return `a current at equilibrium: ${gross(rest)} A/m²`;
+    if (gross(rest) > 1e-9 * area) return `a current at equilibrium: ${gross(rest) / area} A/m²`;
     return '';
   });
   // 2. Cold, at a bias; the same device twice as fine, and with its species listed in reverse
@@ -222,10 +232,10 @@ function runCase(family, k) {
   // 0 V across it at 1e3 times its resistance, the terminal near V0 and the source volts from it (a
   // battery run down through a resistor; refusals-c's three, react 9, 24 and 66, refused there with
   // the open circuit at -4.5 V solving).
-  const drives = plan.noSeriesR ? [] : R_DRIVES.filter(([, , at]) => at === 'bias' || plan.relative);
+  const drives = plan.noSeriesR ? [] : R_DRIVES.filter(([, , at]) => at === 'bias' || (plan.relative && !plan.noLoad));
   if (drives.length && cold?.ok && rest?.ok) {
     const dI = Math.abs(cold.terminals[side].current - rest.terminals[side].current);
-    const Rc = plan.V !== 0 && dI > 1e-12 ? Math.min(Math.max(Math.abs(plan.V) / dI, 1e-9), 1e6) : 1e6;
+    const Rc = (plan.V !== 0 && dI > 1e-12 * area ? Math.min(Math.max((Math.abs(plan.V) * area) / dI, 1e-9), 1e6) : 1e6) / area;
     out.Rc = Rc;
     for (const [label, f, at] of drives) {
       attempt(`behind R ${label}`, () => {
@@ -263,7 +273,7 @@ function runCase(family, k) {
       const bad = judged(s1);
       if (bad) return bad;
       const I = s1.terminals[side].current;
-      return Math.abs(I - target) <= 1e-6 * Math.abs(target) + 1e-12 ? '' : `drove ${target}, got ${I} A/m²`;
+      return Math.abs(I - target) <= 1e-6 * Math.abs(target) + 1e-12 * area ? '' : `drove ${target}, got ${I} A/m²`;
     });
   }
   // 3d. The back contact moved under a biased gate (a MOS capacitor's body bias), warm: where nothing
@@ -293,6 +303,37 @@ function runCase(family, k) {
     if (!a.ok) return `failed: ${first(a.detail ?? a.reason)}`;
     return judged(a);
   });
+  // 4b. A host run as a battery is, in a page's frames: charged at a current to a cutoff, held there, discharged, charged again a third of the way. What it holds is what
+  // passed; and let rest after each, its voltage is its own curve's at that filling (bench/curves.js reads it). (A level read wrongly stalls the run, or books lithium
+  // that no current brought.)
+  if (plan.cycle) {
+    const { I, of, E, low, high, cMax } = plan.cycle, held = (s) => { const x = s.x, c = s.c.Li, w = dev.definition.geometry?.type === 'spherical' ? 3 : dev.definition.geometry ? 2 : 1; let t = 0; for (let j = 0; j < x.length; j++) { const l = j ? (x[j - 1] + x[j]) / 2 : 0, h = j < x.length - 1 ? (x[j] + x[j + 1]) / 2 : x[j]; t += (c[j] * (h ** w - l ** w)) / x.at(-1) ** w; } return t / cMax; };
+    attempt('cycle', () => {
+      let s = dev.solve({ I: { right: 0 } }), frames = 0, refused = 0;
+      if (!s.ok) return `no open circuit: ${first(s.detail ?? s.reason)}`;
+      const hour = of / I, top = Math.max(high, s.terminals.right.V + 0.01), bottom = Math.min(low, s.terminals.right.V - 0.01);
+      const legs = [['charge', { I: { right: I }, until: { V: { right: { above: top } } } }, 1.2], ['hold', { V: { right: top }, until: { current: { right: { below: I / 20 } } } }, 1], ['discharge', { I: { right: -I }, until: { V: { right: { below: bottom } } } }, 1.2], ['charge again', { I: { right: I }, until: { V: { right: { above: top } } } }, 0.33]];
+      for (const [leg, call, hours] of legs) {
+        const x0 = held(s), t0 = s.time ?? 0; let passed = 0;
+        for (let k = 0; k < 60; k++) {
+          const a = dev.advance({ from: s, by: (hours * hour) / 60, promise: false, ...call, numerics: { maxAttempts: 2000 } });
+          if (!a.ok) return `${leg}: refused ${((((s.time ?? 0) - t0) * 100) / (hours * hour)).toFixed(0)}% of the way, ${held(s).toFixed(3)} full: ${first(a.detail ?? a.reason)}`;
+          passed += ((leg === 'hold' ? (a.terminals.right.current + s.terminals.right.current) / 2 : call.I.right) * (a.time - (s.time ?? 0))) / of; refused += a.diagnostics.rejected ?? 0; s = a; frames++;
+          if (a.stopped) break;
+        }
+        const now = held(s);
+        // (a held voltage's charge is summed here from its frames' ends alone: nothing to hold it to)
+        if (leg !== 'hold' && Math.abs(x0 - now - passed) > 1e-6) return `${leg}: ${(x0 - now).toFixed(7)} of the sites for the ${passed.toFixed(7)} that passed`;
+        const rest = dev.solve({ from: s, I: { right: 0 } });
+        if (!rest.ok) return `${leg}: no rest after it: ${first(rest.detail ?? rest.reason)}`;
+        const kept = held(rest), V = rest.terminals.right.V, far = Math.abs(V - E(kept));
+        if (Math.abs(kept - now) > 1e-6) return `${leg}: ${now.toFixed(7)} full, and at rest ${kept.toFixed(7)}`;
+        if (far > 1e-6) return `${leg}: rests at ${V.toFixed(6)} V, ${kept.toFixed(4)} full, where its curve has ${E(kept).toFixed(6)}`;
+        if (!s.stopped && leg !== 'charge again' && leg !== 'hold') return `${leg}: no cutoff met in ${hours} of its capacity (${s.terminals.right.V.toFixed(4)} V, ${now.toFixed(4)} full)`;
+      }
+      return refused > 4 * frames ? `${refused} steps refused in ${frames} frames` : '';
+    });
+  }
   // 5. The impedance about equilibrium: passive at every frequency, and (a MOS capacitor's) no more
   // capacitance than its oxide's. Its DC end against fresh solves is consistency's Y(0).
   if (plan.equilibrium) {
@@ -345,7 +386,7 @@ if (jobs > 1 && onlyCase === undefined) {
   const mean = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 1;
   const tasks = [];
   for (const family of names) {
-    for (let k = 0; k < N; k++) {
+    for (let k = FROM; k < FROM + nOf(family); k++) {
       const w = weights[`${family} ${k}`];
       tasks.push({ idx: tasks.length, family, k, w: Number.isFinite(w) && w > 0 ? w : mean });
     }
@@ -380,7 +421,7 @@ if (jobs > 1 && onlyCase === undefined) {
   for (const o of outs) results.push(o);
 } else {
   for (const family of names) {
-    const ks = onlyCase === undefined ? Array.from({ length: N }, (_, k) => k) : [onlyCase];
+    const ks = onlyCase === undefined ? Array.from({ length: nOf(family) }, (_, k) => FROM + k) : [onlyCase];
     for (const k of ks) {
       const res = runCase(family, k);
       results.push(res);
@@ -405,13 +446,20 @@ for (const [key, { ok, of, unsure: u }] of Object.entries(tally)) console.log(`$
 const total = Object.values(tally).reduce((t, v) => ({ ok: t.ok + v.ok, of: t.of + v.of }), { ok: 0, of: 0 });
 console.log(`\n${total.ok} of ${total.of} passed (${((100 * total.ok) / total.of).toFixed(1)}%), ${unsure.length} of them unsure, ${(ms / 1000).toFixed(1)} s`);
 if (showUnsure && unsure.length) console.log(`\nUnsure (passed, a check skipped or undecided):\n  ${unsure.join('\n  ')}`);
+// a scenario a hundred times as long as its family's do (and over two seconds): a crawl is a find too
+const slow = [];
+for (const family of names) {
+  const of = results.filter((q) => q.family === family);
+  for (const s of new Set(of.flatMap((q) => Object.keys(q.ms ?? {})))) { const t = of.map((q) => q.ms[s]).filter((v) => v !== undefined).sort((a, b) => a - b), mid = Math.max(t[t.length >> 1], 1); for (const q of of) if (q.ms[s] > 100 * mid && q.ms[s] > 2000) slow.push(`${family} ${q.k} · ${s}: ${(q.ms[s] / 1000).toFixed(1)} s, its family's ${(mid / 1000).toFixed(3)}`); }
+}
+if (slow.length) console.log(`\nSlow (a hundred times their families' median):\n  ${slow.join('\n  ')}`);
 if (failures.length) console.log(`\nFailures (rerun one with: npm run stress -- <family> <case>):\n  ${failures.join('\n  ')}`);
 // A family none of whose cases builds judges nothing, and a summary that keeps its builds as known
 // failures hides that (react built 0 of 40 for its first days, on a renamed option): refused on a
 // whole run under --check and --save alike, as is a summary that holds such a family
 // (a build is tallied only where it threw, so a family is unbuilt where its build failures are its n cases)
-const unbuilt = (t, n) => Object.entries(t).filter(([key, v]) => key.endsWith(': build') && v.of - v.ok >= n).map(([key]) => `${key.slice(0, -': build'.length)} (0 of ${n})`);
-const dead = onlyCase === undefined && (checking || save) ? [...unbuilt(tally, N), ...(checking ? unbuilt(saved.tally ?? {}, saved.n).map((d) => `${d} in the summary`) : [])] : [];
+const unbuilt = (t, n) => Object.entries(t).filter(([key, v]) => key.endsWith(': build') && v.of - v.ok >= (n ?? nOf(key.slice(0, -': build'.length)))).map(([key]) => `${key.slice(0, -': build'.length)} (0 of ${n ?? v.of})`);
+const dead = onlyCase === undefined && (checking || save) ? [...unbuilt(tally), ...(checking ? unbuilt(saved.tally ?? {}).map((d) => `${d} in the summary`) : [])] : [];
 if (dead.length) {
   console.log(`\nFamilies that build none of their cases, so nothing in them is judged: ${dead.join('; ')}`);
   process.exitCode = 1;
@@ -426,7 +474,7 @@ if (checking) {
     return f.slice(0, f.startsWith('consistency: ', at) ? f.indexOf(': ', colon + 2) : colon);
   };
   const known = new Set(saved.failures.map(key)), now = new Set(failures.map(key));
-  const ran = (f) => { const [fam, k] = f.split(' '); return names.includes(fam) && (onlyCase === undefined ? +k < N : +k === onlyCase); };
+  const ran = (f) => { const [fam, k] = f.split(' '); return names.includes(fam) && (onlyCase === undefined ? +k < nOf(fam) : +k === onlyCase); };
   const fresh = failures.filter((f) => !known.has(key(f))), fixed = saved.failures.filter((f) => ran(f) && !now.has(key(f)));
   if (fixed.length) console.log(`\nPassing now, failing in bench/stress.json (save the summary): ${fixed.map(key).join('; ')}`);
   if (fresh.length) {
@@ -436,6 +484,6 @@ if (checking) {
 }
 if (save && dead.length) console.log('Not saved: a family above builds none of its cases.');
 else if (save) {
-  writeFileSync(new URL('./stress.json', import.meta.url), JSON.stringify({ n: N, tally, failures }, null, 2) + '\n');
+  writeFileSync(new URL('./stress.json', import.meta.url), JSON.stringify({ n: N, wider: W, tally, failures }, null, 2) + '\n');
   console.log('Saved bench/stress.json');
 }

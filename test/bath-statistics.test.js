@@ -141,3 +141,33 @@ test('a Debye–Hückel bath refuses a composition beyond the dilute branch', ()
   lib.materials.water.statistics[0].a = a;
   assert.throws(() => compile(def(dense)), /contacts\.left\.bath\.c:.*Debye–Hückel.*fold/);
 });
+
+// Near its fold Debye–Hückel has a composition only over a window of φ̂, and a 2:1 salt's neutral one sits near the window's edge (0.07 RT from it at 50 mM in water, a = 0).
+// At 2.7.0 the start's bracket stepped over it and past the edge, over and over, and even two like baths had no start: "driftlet couldn't make a first guess".
+test('a 2:1 salt by the limiting law between two baths solves to 100 mM, the open circuit the activities\' own', () => {
+  const er = 78.3, Q = FARADAY ** 2 / (er * EPS0 * RT), lB = Q / (4 * Math.PI * AVOGADRO);
+  const lnG = (c, z) => (-z * z * lB * Math.sqrt(Q * 6 * c)) / 2; // (κ² = Q·Σz²c = Q(4c + 2c))
+  for (const [c1, c2] of [[50, 50], [50, 5], [100, 10], [100, 50]]) for (const epsr of [0, er]) {
+    const salt = (c) => ({ 'M2+': c, 'X-': 2 * c }), D = 1e-9;
+    const r = compile({ T, species: [{ name: 'M2+', z: 2, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }], materials: { w: { epsr, species: { 'M2+': { D, mu0: 0 }, 'X-': { D, mu0: 0 } }, statistics: [{ type: 'debye-huckel', species: ['M2+', 'X-'], epsr: er }] } },
+      regions: [{ name: 's', material: 'w', length: 1e-5 }], contacts: { left: bath(salt(c1), { reference: 'X-', V: 0 }), right: bath(salt(c2), { reference: 'X-', I: 0 }) } }).solve();
+    assert.ok(r.ok, `${c1} | ${c2} mM: ${r.reason}`);
+    if (c1 === c2) { assert.ok(Math.abs(r.terminals.right.V) < 1e-9, `two like baths: ${r.terminals.right.V} V`); continue; }
+    // a concentration cell with transference, read by X⁻'s electrodes: V = −(t₊/(z₊ν₊))·Δμ_salt/F, t₊ = 2/3 at equal D (4c·D over 6c·D), μ_salt/RT = ln a₊ + 2 ln a₋
+    const salted = (c) => Math.log(c) + lnG(c, 2) + 2 * (Math.log(2 * c) + lnG(c, 1)), V = (VT * (2 / 3) * (salted(c2) - salted(c1))) / 2;
+    assert.ok(Math.abs(Math.abs(r.terminals.right.V) / Math.abs(V) - 1) < 2e-3, `${c1} | ${c2} mM at ε ${epsr}: ${r.terminals.right.V} V, the activities' ${V}`);
+  }
+});
+// Beside a blocking plate the start's last box counts the plate's own charge, which no composition short of the fold balances in one cell: it fell back to the plate's φ̂,
+// where a solvent of ε 36 has none for a tenth of a millimolar, and the cell had no start.
+test('a dilute salt by the limiting law between a bath and a plate solves in a solvent of lower permittivity, as it does with ideal ions', () => {
+  for (const c of [0.1, 1, 10]) {
+    const make = (statistics) => compile({ T, species: [{ name: 'M+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }], materials: { w: { epsr: 36, species: { 'M+': { D: 1e-9, mu0: 0 }, 'X-': { D: 1e-9, mu0: 0 } }, ...(statistics && { statistics }) } },
+      regions: [{ name: 's', material: 'w', length: 1e-7 }], contacts: { left: bath({ 'M+': c, 'X-': c }, { reference: 'X-', V: 0 }), right: { V: 0, capacitance: { C: 0.2, zeroCharge: 0 } } } });
+    const r = make([{ type: 'debye-huckel', species: ['M+', 'X-'] }]).solve(), ideal = make().solve();
+    assert.ok(r.ok, `${c} mol/m³: ${r.reason}`);
+    // (the ions held closer by each other's cloud: a layer of more charge at one voltage, by some tens of percent where it crowds)
+    const more = r.terminals.right.charge / ideal.terminals.right.charge;
+    assert.ok(more > 1 && more < 1.35, `${c} mol/m³: the plate's charge ${more} times that with ideal ions`);
+  }
+});

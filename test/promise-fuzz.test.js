@@ -109,7 +109,7 @@ test("advance's own bookkeeping is held to the head: a scale planted loose is a 
   const root = new URL('..', import.meta.url).pathname, tree = mkdtempSync(join(tmpdir(), 'promise-tree-'));
   cpSync(join(root, 'src'), join(tree, 'src'), { recursive: true });
   mkdirSync(join(tree, 'bench'));
-  cpSync(join(root, 'bench/families.js'), join(tree, 'bench/families.js'));
+  for (const file of ['families.js', 'curves.js']) cpSync(join(root, 'bench', file), join(tree, 'bench', file));
   const file = join(tree, 'src/advance.js'), src = readFileSync(file, 'utf8'), from = 'const ratio = Math.abs(E[ts]) / potTol(ts);';
   assert.equal(src.split(from).length, 2, "the floating V's ratio line moved: update this plant");
   writeFileSync(file, src.replace(from, 'const ratio = Math.abs(E[ts]) / (10 * potTol(ts));'));

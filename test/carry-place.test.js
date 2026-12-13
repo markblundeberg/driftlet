@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, units, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { perovskiteCell, ohmic, semiconductor, metal, tabulate, live, half, aqueous } from '../src/kit.js';
+import { perovskiteCell, ohmic, semiconductor, metal, tabulate, live, half, aqueous, bath } from '../src/kit.js';
 
 const ok = (r, what = '') => { assert.ok(r.ok, `${what}: ${r.reason}`); return r; };
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} against ${b} (allowed ${tol})`);
@@ -205,5 +205,56 @@ test('silver in strictly neutral water at rest, its faces near their zero of cha
   for (const f of [1.0001, 1.1]) {
     const c = ok(dev.edit({ 'regions/cell/length': f * 20e-6 }).carry(s), `×${f}`);
     near(c.terminals.right.V, 0, 1e-12, 'V'); for (const n of ['Ag+', 'NO3-']) c.c[n].forEach((v) => { if (Number.isFinite(v)) near(v, 10, 1e-9, n); });
+  }
+});
+
+// A film of acid with a metal through part of it, hydrogen adsorbed on the metal (bench/families.js's porous: goes-on found both). At 2.7.0 a nudge of the double layer's
+// capacitance, or of the port's area, threw "Cannot read properties of undefined (reading 'name')"; and lengthening the film past the metal, which leaves the metal as it
+// is, put the coverage in the metal's last cell from 0.446 to 0.838, or over 1 and refused, its amount grown as its cell's whole volume.
+test('what sits on an electrode in a window of a film stays as it is through an edit of the film past it, and of its double layer', () => {
+  const L = 3e-4, c = { 'Na+': 100, 'ClO4-': 101, 'H+': 1 }, sol = aqueous(Object.keys(c), { epsr: 0 });
+  const film = (window) => compile({
+    T: 298.15, library: [sol], species: [{ name: 'e-', z: -1 }], regions: [{ name: 'film', material: 'water', length: L, c0: c }],
+    ports: { metal: { region: 'film', window, terminal: 'e-', V: 0, area: 1 / L, capacitance: { C: 0.2, zeroCharge: 0 }, surface: { Hads: { mu0: 0, capacity: 1e-5, theta0: 0.01 } }, reactions: [{ equation: 'H+ + e- = Hads', k0: 1e-4, alpha: 0.5 }] } },
+    contacts: { right: bath(c, { reference: 'H+', V: 0 }) }, grid: { hmin: L / 100, hmax: L / 20 },
+  });
+  for (const window of [[0, L], [0, L / 3]]) for (const V of [0, -0.1, -0.2]) {
+    const dev = film(window), s = dev.solve({ V: { metal: V } }), was = s.ports.metal.theta.Hads;
+    assert.ok(s.ok, s.reason);
+    for (const f of [1.001, 1.03, 1.1, 1.5, ...(window[1] < L ? [0.8] : [])]) {
+      const r = dev.edit({ 'regions/film/length': f * L }).carry(s), now = r.ok ? r.ports.metal.theta.Hads : [];
+      assert.ok(r.ok, `the film ${f} times as long at ${V} V: ${r.reason}`);
+      for (const v of now) assert.ok(Math.abs(v / was[0] - 1) < 1e-6, `${f} times as long at ${V} V: coverage ${v} where it was ${was[0]} (${now.slice(-3)})`);
+    }
+    for (const edit of [{ 'ports/metal/capacitance/C': 0.24 }, { 'ports/metal/area': 1.1 / L }]) {
+      const r = dev.edit(edit).carry(s);
+      assert.ok(r.ok, `${Object.keys(edit)}: ${r.reason}`);
+      assert.ok(r.warnings.every((w) => !/undefined|species \d/.test(w.message)), JSON.stringify(r.warnings));
+    }
+  }
+});
+
+// Iron held where its hydroxide covers it all but 1e-20 of its sites: the amount on it no longer says its level, and a carry that asked for it to an ulp had none. At 2.7.0
+// a longer film or more electrode was refused, "Newton stalled at the level of surface species 'Fe(OH)2'".
+test('a passivated electrode takes a longer film as it is, and more electrode with its film spread over it', () => {
+  const L = 1e-4, c = { 'Na+': 100, 'Cl-': 100, 'OH-': 1e-3, 'Fe2+': 1e-3 };
+  c['Cl-'] = c['Na+'] + 2 * c['Fe2+'] - c['OH-'];
+  const sol = aqueous(['Na+', 'Cl-', 'OH-', 'Fe2+'], { epsr: 0 });
+  for (const window of [[0, L], [0, L / 3], undefined]) for (const C of [0.2, undefined]) {
+    const dev = compile({
+      T: 298.15, library: [sol], species: [{ name: 'e-', z: -1 }], regions: [{ name: 'film', material: 'water', length: L, c0: c }],
+      ports: { iron: { region: 'film', ...(window && { window }), terminal: 'e-', V: 0, area: 1 / L, ...(C && { capacitance: { C, zeroCharge: 0 } }), surface: { 'Fe(OH)2': { mu0: -490e3, capacity: 1e-5, theta0: 1e-4 } },
+        reactions: [{ equation: 'Fe2+ + 2 e- = Fe(s)', fixed: { 'Fe(s)': 0 }, k0: 1e-6, alpha: 0.5, bare: true }, { equation: 'Fe(s) + 2 OH- = Fe(OH)2 + 2 e-', fixed: { 'Fe(s)': 0 }, k0: 1e-4, alpha: 0.5 }] } },
+      contacts: { right: bath(c, { reference: 'Cl-', V: 0 }) }, grid: { hmin: L / 80, hmax: L / 20 },
+    });
+    const s = dev.solve(), bare = s.ports.iron.bare[0];
+    assert.ok(s.ok && bare < 1e-20, `${s.reason ?? ''} bare ${bare}`);
+    for (const f of [1.001, 1.1, 1.4]) { const r = dev.edit({ 'regions/film/length': f * L }).carry(s); assert.ok(r.ok, `${window}, C ${C}, ${f} times as long: ${r.reason}`); for (const v of r.ports.iron.theta['Fe(OH)2']) assert.ok(Math.abs(v - 1) < 1e-9, `${f} times as long: coverage ${v}`); }
+    const more = dev.edit({ 'ports/iron/area': 1.25 / L }).carry(s);
+    assert.ok(more.ok, more.reason);
+    for (const v of more.ports.iron.theta['Fe(OH)2']) assert.ok(Math.abs(v - 0.8) < 1e-6, `on a quarter more electrode: coverage ${v}`);
+    if (!C) continue; // (a metal laid bare at a volt, with no layer to charge, jumps: device.md, "Without a double layer")
+    const on = dev.edit({ 'ports/iron/area': 1.25 / L }).advance({ from: more, by: 1e-9, promise: false });
+    assert.ok(on.ok, `${window}, C ${C}: ${on.reason}`);
   }
 });

@@ -23,6 +23,7 @@
 //
 //   npm run carry                        every family, 40 cases each
 //   npm run carry -- --n 200 --jobs 4    more cases, four at a time
+//   npm run carry -- --n 100 --from 1000  cases 1000 to 1099 of each: fresh draws
 //   npm run carry -- pool 17             one case: its device, its edit and each relation's gap
 //   npm run carry -- --save              write the summary as bench/carry.json
 //   npm run carry -- --check             every family at the summary's n; fails (exit 1) on a failure the summary doesn't list or one three times as large,
@@ -442,14 +443,14 @@ export function beside(saved, judged, failures) {
 // --- run
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2), flag = (name, or) => { const k = argv.indexOf(`--${name}`); return k < 0 ? or : argv[k + 1]; }, has = (name) => argv.includes(`--${name}`);
-  const file = new URL('./carry.json', import.meta.url), saved = has('check') ? JSON.parse(readFileSync(file, 'utf8')) : null, N = +flag('n', saved?.n ?? 40), jobs = +flag('jobs', 1), words = argv.filter((a, k) => !a.startsWith('--') && !['--n', '--jobs', '--tree', '--shard'].includes(argv[k - 1]));
+  const file = new URL('./carry.json', import.meta.url), saved = has('check') ? JSON.parse(readFileSync(file, 'utf8')) : null, N = +flag('n', saved?.n ?? 40), jobs = +flag('jobs', 1), from = +flag('from', 0), words = argv.filter((a, k) => !a.startsWith('--') && !['--n', '--from', '--jobs', '--tree', '--shard'].includes(argv[k - 1]));
   const tree = flag('tree'), { compile } = await import(tree ? pathToFileURL(resolve(tree, 'src/index.js')).href : '../src/index.js');
   if (words.length > 1) { const v = runCase(compile, words[0], +words[1], true); console.log(JSON.stringify(v, null, 1)); process.exit(0); }
-  const names = words.length ? [words[0]] : Object.keys(families), cases = names.flatMap((f) => Array.from({ length: N }, (_, k) => [f, k]));
+  const names = words.length ? [words[0]] : Object.keys(families), cases = names.flatMap((f) => Array.from({ length: N }, (_, k) => [f, from + k]));
   let results = [];
   if (flag('shard')) { const [a, b] = flag('shard').split('/').map(Number); for (const [k, [f, i]] of cases.entries()) if (k % b === a) process.stdout.write(`${JSON.stringify(runCase(compile, f, i))}\n`); process.exit(0); }
   const t0 = performance.now();
-  if (jobs > 1) results = (await Promise.all(Array.from({ length: jobs }, (_, a) => new Promise((done, fail) => { let text = ''; const p = spawn(process.execPath, [fileURLToPath(import.meta.url), ...words, '--n', String(N), '--shard', `${a}/${jobs}`, ...(tree ? ['--tree', tree] : [])], { stdio: ['ignore', 'pipe', 'inherit'] }); p.stdout.on('data', (d) => { text += d; }); p.on('close', (code) => (code ? fail(new Error(`a worker ended with ${code}`)) : done(text.trim().split('\n').map((l) => JSON.parse(l))))); })))).flat().sort((a, b) => names.indexOf(a.family) - names.indexOf(b.family) || a.k - b.k);
+  if (jobs > 1) results = (await Promise.all(Array.from({ length: jobs }, (_, a) => new Promise((done, fail) => { let text = ''; const p = spawn(process.execPath, [fileURLToPath(import.meta.url), ...words, '--n', String(N), '--from', String(from), '--shard', `${a}/${jobs}`, ...(tree ? ['--tree', tree] : [])], { stdio: ['ignore', 'pipe', 'inherit'] }); p.stdout.on('data', (d) => { text += d; }); p.on('close', (code) => (code ? fail(new Error(`a worker ended with ${code}`)) : done(text.trim().split('\n').map((l) => JSON.parse(l))))); })))).flat().sort((a, b) => names.indexOf(a.family) - names.indexOf(b.family) || a.k - b.k);
   else results = cases.map(([f, k]) => runCase(compile, f, k));
   const tally = {}, failures = [], skipped = results.filter((q) => q.skipped);
   for (const { family, k, edit, state, relations } of results) for (const [name, v] of Object.entries(relations)) {

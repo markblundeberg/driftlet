@@ -105,11 +105,13 @@ export function bisect(f, guess, hint = NaN) {
       for (const sgn of [1, -1]) { const x = guess + sgn * 0.5 * j; if (!Number.isNaN(f(x))) { guess = x; found = true; break; } }
     }
   }
-  let lo = guess - 1, hi = guess + 1, flo = f(lo), fhi = f(hi);
+  // (each end out until f has its sign there. One with no value there comes back halfway to the last point that has one short of the root, and from there goes out only
+  // halfway to where none was: the root may sit a hair inside that edge, a 2:1 salt's at 50 mM 0.07 RT from it)
+  let lo = guess - 1, hi = guess + 1, flo = f(lo), fhi = f(hi), short = [guess, guess], none = [NaN, NaN];
   for (let k = 0; k < 60 && !(flo >= 0 && fhi <= 0); k++) {
     const w = (hi - lo) * 2;
-    if (Number.isNaN(flo)) { lo = 0.5 * (lo + guess); flo = f(lo); } else if (!(flo >= 0)) { lo -= w; flo = f(lo); }
-    if (Number.isNaN(fhi)) { hi = 0.5 * (hi + guess); fhi = f(hi); } else if (!(fhi <= 0)) { hi += w; fhi = f(hi); }
+    if (Number.isNaN(flo)) { none[0] = lo; lo = 0.5 * (lo + short[0]); flo = f(lo); } else if (!(flo >= 0)) { short[0] = lo; lo = Number.isNaN(none[0]) ? lo - w : 0.5 * (lo + none[0]); flo = f(lo); }
+    if (Number.isNaN(fhi)) { none[1] = hi; hi = 0.5 * (hi + short[1]); fhi = f(hi); } else if (!(fhi <= 0)) { short[1] = hi; hi = Number.isNaN(none[1]) ? hi + w : 0.5 * (hi + none[1]); fhi = f(hi); }
   }
   if (!(flo >= 0 && fhi <= 0)) return NaN;
   for (let k = 0; k < 200; k++) {
@@ -493,6 +495,8 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     // fixed); a layer holding one sign only (holes alone between two plates) can't screen, and
     // starts on Laplace's line instead, whose concentrations stay those of its ends
     u[g] = mobile.length && both ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
+    // (a plate's own box, whose charge no composition short of Debye–Hückel's fold would balance: the fall-back may have none at all where the last box's φ̂ has)
+    if (Number.isFinite(lastRoot) && levelled.some((st) => Number.isNaN(storeAmount(st)))) u[g] = lastRoot;
     known[g] = 1;
     fellBack.add(g);
     if (!levelled.length) blind.add(g); else blind.delete(g);
@@ -860,11 +864,15 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
   // 6. a mixture's closures: the free species' amount its closure leaves, Σ w·n + Σ w·u + constant = 0
   for (const cl of closures) {
     if (cl.free < 0) continue; // (a relation: tier 7)
-    const own = cl.stores.find(({ store }) => store.row === cl.free);
-    let rest = cl.constant;
-    for (const { store, w } of cl.stores) if (store !== own.store) rest += w * storeAmount(store);
-    for (const [t, w] of cl.terms) rest += w * (u[t] + uLo[t]);
-    const amount = -rest / own.w, st = own.store, f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
+    const own = cl.stores.find(({ store }) => store.row === cl.free), sum = (pick) => cl.stores.reduce((t, { store, w }) => (store !== own.store && pick(store) ? t + w * storeAmount(store) : t), 0);
+    let given = cl.constant;
+    for (const [t, w] of cl.terms) given += w * (u[t] + uLo[t]);
+    const loose = (st) => st.row < n && st.law.name === 'ideal';
+    // (what a contact holds there, and what is guessed: a level carried from the far end, where that species is most of the mixture, may ask for more room than the held ones
+    // leave, acetone and methanol below stagnant air. The guessed ones then share the room with the free species, half of it theirs)
+    const room = -(given + sum((st) => !loose(st))), asked = sum(loose), crowded = room > 0 && asked >= room;
+    if (crowded) for (const { store } of cl.stores) if (store !== own.store && loose(store)) { const f = store.inputs[0].form, j = Array.from(f.slots).indexOf(store.row); u[store.row] += Math.log(room / (2 * asked)) / f.weights[j]; }
+    const amount = (room - (crowded ? room / 2 : asked)) / own.w, st = own.store, f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
     if (!(amount > 0)) throw new StartError(`${st.record}: the other species at node ${L.node[st.row]} fill its closure's volume (${st.id}'s amount there would be ${amount.toPrecision(3)}): a starting composition the closure can't hold`, { how: 'crowded', node: st.box });
     u[st.row] = 0;
     const others = affine(st.inputs[0], u, uLo, Vhat, acc);

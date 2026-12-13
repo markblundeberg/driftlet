@@ -232,3 +232,19 @@ test('a table is plain data: the definition posts to a Worker and its device the
     there.terminate?.();
   }
 });
+// A current switched on at a slow electrode moves its voltage at once by tens of kT/e: Newton's first correction, the current over the conductance at rest, is e^{that} of
+// kT/e. At 2.7.0 its line search gave up 12 halvings down, and a battery nearly empty refused to charge: "the voltage jump at t=0: Newton stalled at the level of e-".
+test('a current set at a sluggish host from rest: Tafel\'s voltage at once, to nine decades past its exchange current', () => {
+  const E = (x) => 4.45 - x - VT * Math.log(x / (1 - x)), x = Array.from({ length: 33 }, (_, k) => (k + 1) / 34), alpha = 0.4, k0 = 1e-9, x0 = 0.07, cMax = 5e4;
+  const dev = compile2({ T: 298.15, species: [{ name: 'Li', z: 0 }, { name: 'e-', z: -1 }, { name: 'Li+', z: 1 }], materials: { host: { conductor: { species: 'e-', conductivity: 100 }, inserted: { Li: { D: 1e-14, mu0: -E(0.5) * F, cMax, ocv: { x, E: x.map(E) } } } } },
+    regions: [{ name: 'film', material: 'host', length: 1e-6, c0: { Li: x0 * cMax } }], contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, I: 0 } }, grid: { hmin: 5e-9, hmax: 5e-8 },
+    ports: { electrolyte: { region: 'film', window: [0, 1e-8], terminal: 'Li+', area: 1e8, V: 0, reactions: [{ equation: 'Li+ + e- = Li', k0, alpha }] } } });
+  const rest = dev.solve(), z = (x0 - 0.5) / VT + Math.log(x0 / (1 - x0)), i0 = F * k0 * Math.exp(alpha * z) * (1 - x0); // (F·k₀ at its activity e^ζ, ζ = (E(½) − E)/V_T, and the vacant sites)
+  for (const I of [1e-4, 1e-2, 1, 100]) {
+    const r = dev.advance({ from: rest, by: 1e-9, I: { right: I }, promise: false });
+    assert.ok(r.ok, `${I} A/m²: ${r.reason}`);
+    // (into the collector, out at the skin: the lithium leaves, e^{(1 − α)·η}, as written Li⁺ + e⁻ → Li)
+    const eta = r.terminals.right.V - rest.terminals.right.V, tafel = (VT / (1 - alpha)) * Math.log(I / i0);
+    assert.ok(Math.abs(eta - tafel) < 1e-3 * VT + 1e-4 * Math.abs(tafel), `${I} A/m²: ${eta} V, Tafel's ${tafel} (i₀ ${i0})`);
+  }
+});

@@ -574,7 +574,7 @@ A working electrode, a stagnant layer, and the stirred bulk as a bath read by a 
 electrode: `bath(c, { reference: AgAgCl })` puts the bath's terminal at the level of an Ag/AgCl
 wire dipped in it, so the working electrode's `V` is its potential against that reference, as a
 potentiostat sets it; against SHE, it's the electrons' V minus φ in the bulk. The solutions are
-ideal (a real 0.5 M KCl's activity coefficient moves the wire about 10 mV). The layer's resistance
+ideal (real acid moves the wire some 10 mV, the iron couple tens). The layer's resistance
 is in series: keep it thin, or the supporting salt strong (a 100:1 excess still leaves the
 limiting current about 1% off pure diffusion).
 
@@ -582,16 +582,16 @@ limiting current about 1% off pure diffusion).
 import { compile, GAS_CONSTANT, FARADAY } from 'driftlet';
 import { ohmic, bath, half, aqueous, metal, AgAgCl, IONS } from 'driftlet/kit';
 
-const bulk = { 'K+': 500, 'Cl-': 535, 'Fe3+': 5, 'Fe2+': 10 }; // mM
+const bulk = { 'H+': 500, 'Cl-': 535, 'Fe3+': 5, 'Fe2+': 10 }; // mM (Fe³⁺ needs acid)
 const dev = compile({
   T: 298.15,
-  library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
+  library: [aqueous(['H+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
   regions: [
     { name: 'Pt', material: 'Pt', length: 1e-6 },
     { name: 'layer', material: 'water', length: 20e-6, c0: bulk }, // the stagnant layer
   ],
-  // no double layer (the textbook electrode); k0: i₀ = F·k0 ≈ 96 A/m² at 1 M each, about 1 A/m² at these mM
-  interfaces: { 'Pt|layer': { phi: 'uncharged', reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 1e-3 }] } },
+  // no double layer (the textbook electrode); k0 as measured on Pt, near 5e-3 cm/s: i₀ ≈ 34 A/m² at these mM
+  interfaces: { 'Pt|layer': { phi: 'uncharged', reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 0.05 }] } },
   contacts: {
     left: ohmic({ carriers: ['e-'], V: 0.5 }), // the working electrode's terminal: the platinum's electrons, near its rest
     right: bath(bulk, { reference: AgAgCl, V: 0 }), // the stirred bulk, read by an Ag/AgCl wire in it
@@ -604,9 +604,8 @@ const VT = (GAS_CONSTANT * 298.15) / FARADAY, Erest = rest.terminals.left.V; // 
 const Eref = 0.2222 - VT * Math.log(0.535); // the wire against SHE: E°(AgCl/Ag) − V_T ln a(Cl⁻)
 console.log(`rest ${Erest.toFixed(4)} V vs Ag/AgCl; E° + V_T ln(c₃/c₂) − E_ref = ${(0.769 + VT * Math.log(5 / 10) - Eref).toFixed(4)} V`); // => 0.5130 V vs, 0.5129 V
 console.log(`vs SHE ${(rest.V['e-'][0] - rest.phi.at(-1)).toFixed(3)} V`); // => 0.751
-// Steady, 0.2 V positive of rest: oxidising Fe²⁺. Its limiting current F·D·c/L is 35 A/m²; the
-// kinetics (i₀ ≈ 1 A/m²) hold it to about half here.
-console.log(`anodic ${dev.solve({ from: rest, V: { left: Erest + 0.2 } }).terminals.left.current.toFixed(2)} A/m²`); // => 16.81
+// Steady, 0.2 V positive of rest: oxidising Fe²⁺, near its limiting current F·D·c/L, 35 A/m².
+console.log(`anodic ${dev.solve({ from: rest, V: { left: Erest + 0.2 } }).terminals.left.current.toFixed(2)} A/m²`); // => 33.47
 // A potential step from rest to 0.5 V positive: at first Fe²⁺ is depleted as at a plane,
 // Cottrell's F·c·√(D/πt), until the depletion reaches the bulk: 1% off by about 0.2·L²/D (0.1 s here).
 const held = dev.solve({ from: rest, V: { left: Erest } }); // the same state, its terminal now held

@@ -65,8 +65,8 @@ export function tableCoverage(p, o, zeta, out) {
     const dy = f / d, next = y - dy;
     if (Math.abs(dy) <= 1e-15 * Math.max(1, Math.abs(next)) && next >= lo && next <= hi) { y = next; break; }
     // (a step inside the bracket can still be a two-cycle's, its ends creeping: statistics.js regularOccupancy. Past 12
-    // rounds the bracket halves every four, or it's halved here)
-    const stalled = k >= 12 && k % 4 === 3 && hi - lo > 0.5 * width;
+    // rounds the bracket halves every four, or it's halved here; past 100 every round, so that the cap is never an answer)
+    const stalled = k >= 100 || (k >= 12 && k % 4 === 3 && hi - lo > 0.5 * width);
     if (k % 4 === 3) width = hi - lo;
     y = next > lo && next < hi && !stalled ? next : 0.5 * (lo + hi);
     if (hi - lo <= 2 * Number.EPSILON * Math.max(1, Math.abs(y))) break;

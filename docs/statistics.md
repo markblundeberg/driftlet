@@ -319,7 +319,7 @@ const dev = compile({
   contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, V: 0 } },
   // Li⁺ from a lithium reference, via an electrolyte, into the host's first 2 nm
   ports: {
-    electrolyte: { region: 'host', window: [0, 2e-9], terminal: 'Li+', area: 1 / 2e-9, V: -0.4, reactions: [{ equation: 'Li+ + e- = Li', k0: 1e-2 }] },
+    electrolyte: { region: 'host', window: [0, 2e-9], terminal: 'Li+', area: 1 / 2e-9, V: -0.4, reactions: [{ equation: 'Li+ + e- = Li', k0: 1e-2 }] }, // any rate does: the solves below rest at equilibrium
   },
 });
 let r = dev.solve();

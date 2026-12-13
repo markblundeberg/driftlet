@@ -18,6 +18,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/index.js';
+import { families, rng, hash } from '../bench/families.js';
 import { drawn } from './refusal-fixtures.js';
 
 // a drawn chain at advance's defaults (its own rtol and numerics), each call from the last; extra numerics
@@ -123,4 +124,12 @@ test('a current over its promise that no rerun brings down names what holds it: 
   const atol = +c.r.detail.match(/a numerics\.currentAtol of about (\S+) A\/m²/)[1];
   const fixed = chain('react 65', { currentAtol: atol });
   assert.ok(fixed.ok, `call ${fixed.n}: ${fixed.r?.reason}`);
+});
+
+// A cold call at a held current starts from the device at rest; where no rest is found (stress's react 3: solutions that complex in three regions, an electrode in one at no
+// current) it says so. In 2.6.0 and 2.7.0 it threw "Cannot access 'time' before initialization": the refusal read how far the run had got before there was a run.
+test('a cold call whose device finds no rest refuses, in words', () => {
+  const r = compile(families.react(rng(hash('react') + 3)).def).advance({ by: 0, promise: false });
+  assert.ok(!r.ok, 'this device has a rest now: this test needs one that has none');
+  assert.match(r.reason, /couldn't find this device at rest, with no current, where a cold run at a held current starts/);
 });

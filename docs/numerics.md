@@ -511,22 +511,24 @@ solve](internals.md#steady-solve)):
    capture equilibrium); a gate at its steady fraction. A terminal whose voltage is an unknown starts
    at the voltage the levels it reaches without it imply (an open circuit's). Where Newton fails from
    there, it retries from the definition's seeds, from concentrations mixed linearly between two
-   holds (Henderson's profile, for a junction's ions between two baths), and with $`\hat\phi`$ again by
+   holds (Henderson's profile, for a junction's ions between two baths), with each face's plane put
+   where its charge balances its double layer's, and with $`\hat\phi`$ again by
    neutrality where a reaction set a charged level.
 3. **A ramp in the drives**, from every terminal at the first's voltage, each step's Newton from the
    line through the last two accepted points, halving a step that fails, and never reaching past
    where a step ran a species toward zero concentration (past a limiting current it bisects below
    the runaway and says so).
 4. Where the ramp stalls on weakly coupled balances, the same from its last certified state on
-   island rows; where the model has **light**, a homotopy from every light at 1e-30 of its rate up to
+   island rows, and any refusal after a first factor near singular is tried again on them whole; where the model has **light**, a homotopy from every light at 1e-30 of its rate up to
    its own (a bulk reaction fed by a fixed participant alone, a photon reservoir's, ramps with them); and where it holds charge at zero drop (a capacitor's potential of zero charge), a
    homotopy in those constants from zero, its last stage the device's own model with every check
    applying. Each homotopy's stage that fails where its first factor's probe failed is retried on
    island rows, and the stages after it start there: a lit bar's undoped channel, its carriers set
    only by leaks to the doped ends, passes every row's own test on plain rows while it crawls.
-5. Where a terminal held at a current is still refused, **a march in its voltage**: the device with
-   that terminal held at a voltage instead, from where every held terminal rests, stepped $`2V_T`$ at
-   a time until its current crosses the held one, then Newton at the held current from there. It
+5. Where a terminal held at a current or behind a resistance is still refused, **a march in its
+   voltage**: the device with that terminal held at a voltage instead, from where every held terminal
+   rests, stepped $`2V_T`$ at a time until its current crosses the held one, or the resistance's load
+   line, then Newton at the drive from there (closing in on the crossing first where it must). It
    reaches a junction whose conductance at rest is under the rows' rounding (a silicon diode at 150 K,
    $`J_s \sim 10^{-27}`$ A/m²), where the held current's equations can't move its voltage. At a held
    current of 0 where that rest is an equilibrium (every reaction and flux at zero affinity, nothing

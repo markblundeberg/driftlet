@@ -345,7 +345,8 @@ The optical constants come from [Green (2008)](https://doi.org/10.1016/j.solmat.
 via the public [Green-2008.yml table](https://github.com/polyanskiy/refractiveindex.info-database/blob/main/database/data/main/Si/nk/Green-2008.yml).
 The fit holds the cumulative photon absorption from the surface to each depth within 2% of
 the full-spectrum integral from 10 nm to 1 mm. The local generation rate is the slope of that
-cumulative curve and has its own error. The beams enter the silicon from the left without reflection
+cumulative curve and has its own error. On another semiconductor they are wrong, and a result says so (warning `light.silicon`).
+The beams enter the silicon from the left without reflection
 or light trapping. Each absorbed photon makes one pair. The
 [fit script](../tools/fit-silicon-sunlight.py) rebuilds the table and validation data from the two sources.
 
@@ -398,7 +399,7 @@ const iron = half('Fe3+ + e- = Fe2+');
 const face = {
   capacitance: { C: 0.2, zeroCharge: 0 }, // F/m², and a pzc of 0 V against SHE: the face's own, yours to give
   diffuse: { epsr: 78.4 },                // the solution's double layer (it is strictly neutral)
-  reactions: [{ ...iron, k0: 1e-3 }],
+  reactions: [{ ...iron, k0: 0.05 }], // on platinum, 5e-3 cm/s
 };
 const r = compile({
   T: 298.15,

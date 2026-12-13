@@ -171,13 +171,13 @@ import { tableStore } from './host.js';
 import { stateFacts, driveFacts, weightOf, conservedTotals } from './facts.js';
 import { leftNullSpace } from './integer.js';
 import { sample, stepNewton } from './step-newton.js';
-import { projectStart, floatingConductors, chargelessTerminal, grounding } from './step-start.js';
+import { projectStart, floatingConductors, chargelessTerminal, grounding, shiftFor } from './step-start.js';
 import { floatingPlateSlots } from './clusters.js';
 import { storagePlan } from './storage.js';
 import { addTerm } from './kernels/sum.js';
 import { crossSection } from './grid.js';
 import { FARADAY, EPS0 } from './constants.js';
-import { named, namedError, told } from './names.js';
+import { named, namedError, speciesLabel, told } from './names.js';
 import { fig } from './plain-words.js';
 import { solution, amountLabels, summedLabel } from './readout.js';
 import { stepEquation, carriedGaussRows } from './step-equation.js';
@@ -811,9 +811,9 @@ function currentsAt(model, u, uLo, drive) {
 // each region's fixed charge (C/m², by name): its stores with no inputs ('fixed@g'), as evaluated
 // each species' amount over the device, summed from its stores (mol/m², or mol through a cross-section)
 function speciesAmounts(model, ws) {
-  const out = new Map(), names = model.spec.species;
+  const out = new Map();
   for (const st of model.layout.stores) if (st.of === 'species' && st.species >= 0) {
-    const name = names[st.species].name;
+    const name = speciesLabel(model.spec, st.species); // (a surface's too)
     out.set(name, (out.get(name) ?? 0) + ws.amount[st.index]);
   }
   return out;
@@ -823,7 +823,7 @@ function speciesAmounts(model, ws) {
 function suppliedAtOnce(model, ws, old, ows, had) {
   const before = speciesAmounts(old, ows), after = speciesAmounts(model, ws);
   // (a longer region's own material isn't supplied)
-  if (had?.fixed) for (const boxes of had.was.places.values()) for (const { st, amount, held } of boxes) if (held) { const { name } = old.spec.species[st.species]; before.set(name, before.get(name) + (amount[0] - held[0]) + (amount[1] - held[1])); }
+  if (had?.fixed) for (const boxes of had.was.places.values()) for (const { st, amount, held } of boxes) if (held) { const name = speciesLabel(old.spec, st.species); before.set(name, before.get(name) + (amount[0] - held[0]) + (amount[1] - held[1])); }
   return [...after].filter(([name, a]) => before.has(name) && !(Math.abs(a - before.get(name)) <= 1e-9 * Math.max(Math.abs(a), Math.abs(before.get(name)))))
     .map(([name, a]) => [name, a - before.get(name)]);
 }
@@ -1051,6 +1051,23 @@ function backgrounds({ old, state, drive, from }) {
   return out;
 }
 
+// A port's surface goes with its window and not with its boxes, which the window's ends cut: as much on each length of electrode as was on that place (a box the window
+// reaches only now as the nearest it reached). Each surface's list in was made one entry a box of now's, its amounts the old boxes' nearest it, and grown to what it comes to have.
+function onWindows(was, now) {
+  for (const [g, list] of was.places) {
+    const to = now.places.get(g);
+    if (!to?.length || !/^port:/.test(list[0].st.record)) continue;
+    const nearest = (xs, box) => xs.reduce((m, x) => (Math.abs(x.box - box) < Math.abs(m.box - box) ? x : m)), on = to.map((b) => ({ ...nearest(list, b.box), box: b.box, measure: b.measure, amount: new Float64Array(2) }));
+    const dense = to.map((b) => { const o = nearest(list, b.box); return (o.amount[0] + o.amount[1]) / o.measure; }), sum = (xs) => xs.reduce((v, x) => v + x, 0);
+    for (const o of list) { const { amount } = nearest(on, o.box); addTerm(amount, 1, o.amount[0], o.amount[1]); }
+    // (the whole goes as the window's electrode does: kept where that is kept)
+    const held = on.map(({ amount }) => amount[0] + amount[1]), want = to.map((b, k) => dense[k] * b.measure), all = (sum(held) * sum(to.map((b) => b.measure))) / sum(list.map((o) => o.measure)) / sum(want);
+    if (!Number.isFinite(all) || held.some((v) => !(v > 0))) continue;
+    on.forEach((o, k) => { o.grown = (want[k] * all) / held[k]; });
+    was.places.set(g, on);
+  }
+}
+
 // Rule 2d. The old state's amounts (had), each box grown as the new device has it (its nodes the new one's; or, onto other nodes, as it was), put at the
 // totals written: every concentration as it was, and then no more than that needs. What can't move isn't moved. The rest are f·b·exp(Σ xλ − zψw): one λ for
 // each written total, x what the species counts in it (so a reaction at equilibrium stays there), and one ψ in each box, for its net charge, which stays
@@ -1062,6 +1079,7 @@ function restock(model, old, from, had, totals, onto) {
   const { was, now, ows } = had, L = old.layout, n = L.n, { grid, regions, materials } = old.spec, next = model.spec, grown = grid.vol.map((v, g) => (onto && v > 0 ? next.grid.vol[g] / v : 1));
   const laws = keptOf(old).conserved.map((w) => writtenLaw(old, from, w)), asked = laws.filter((law) => totals.has(law.key)), shares = asked.map(({ w }) => shareOfStore(old, w)), boxes = new Map(), tied = new Map(old.spec.faces.flatMap((fc, f) => (fc.links?.some((l, i) => l === 'equilibrium' && old.spec.species[i].z) ? [[grid.regionStart[f + 1], grid.regionEnd[f]]] : []))), at = (b) => { const g = tied.get(b) ?? b; if (!boxes.has(g)) boxes.set(g, { in: [], charge: 0, net: 0 }); return boxes.get(g); };
   if (grown.every((f) => f === 1) && !asked.length) return;
+  if (onto) onWindows(was, now);
   // (a dopant, a site and what sits on it: what can't move has its totals box by box, each as it was, but for what c0 is there now beside what it was)
   const apart = new Map(), cells = new Map();
   for (const [g, list] of was.places) list.forEach((o, k) => { const q = old.facts.stretches.id[o.row]; if (o.row < n) cells.set(q, [...(cells.get(q) ?? []), { o, to: now.places.get(g)?.[k] }]); });
@@ -1079,7 +1097,7 @@ function restock(model, old, from, had, totals, onto) {
   }
   const parts = [];
   for (const [g, list] of was.places) list.forEach((o, k) => {
-    const { st } = o, f = grown[o.box], excess = o.excess ?? 0, held = o.amount, b = f * (held[0] + held[1] - excess), reg = regions[grid.nodeRegion[o.box]], z = st.charge, unmoved = was.still.has(g);
+    const { st } = o, f = o.grown ?? grown[o.box], excess = o.excess ?? 0, held = o.amount, b = f * (held[0] + held[1] - excess), reg = regions[grid.nodeRegion[o.box]], z = st.charge, unmoved = was.still.has(g);
     const lone = unmoved && st.row < n ? apart.get(old.facts.stretches.id[st.row]) : undefined, a = b * (lone ?? 1);
     o.held = held; o.amount = Float64Array.of(a, 0); addTerm(o.amount, 1, excess, 0);
     if (!/^region:/.test(st.record) || materials[reg.material].conductor) return;
@@ -1147,24 +1165,6 @@ function restock(model, old, from, had, totals, onto) {
   const plain = meet(false).far;
   if (!(plain <= 1e-12)) { const grown = meet(true).far; if (!(grown <= LAW_KEPT && grown < plain)) { if (plain <= LAW_KEPT) meet(false); else put(new Float64Array(m + 1)); } }
   for (const { o, a, excess, x, w } of parts) if (x || w) { o.amount.fill(0); addTerm(o.amount, 1, a, 0); addTerm(o.amount, 1, excess, 0); }
-}
-
-// ψ for which Σ z·b·exp(−zwψ) = want (b, w > 0): the sum falls as ψ rises. Newton's, kept between its bounds. Where no ψ does, null.
-function shiftFor(ions, want) {
-  if (!ions.length || (want <= 0 && ions.every(([, z]) => z > 0)) || (want >= 0 && ions.every(([, z]) => z < 0))) return null;
-  let psi = 0, lo = -700, hi = 700;
-  for (let it = 0; it < 200; it++) {
-    let f = -want, slope = 0, size = Math.abs(want);
-    for (const [b, z, w = 1] of ions) { const a = b * Math.exp(-z * w * psi); f += z * a; slope += z * z * w * a; size += Math.abs(z * a); }
-    if (Math.abs(f) <= 2 * Number.EPSILON * size) break;
-    if (f > 0) lo = psi; else hi = psi;
-    let to = psi + f / slope;
-    if (!(to > lo && to < hi)) to = 0.5 * (lo + hi);
-    if (Math.abs(to - psi) > 5) to = psi + 5 * Math.sign(to - psi);
-    if (to === psi) break;
-    psi = to;
-  }
-  return psi;
 }
 
 // The old state read by place: (w) → { w, total, gross }, a combination over the new device's stretches and
@@ -1338,6 +1338,11 @@ function amountsFor(model, { byGroup, was, now, backed }, to, level, place) {
       two.fill(0);
       if (place) { two[0] = old[k].amount[0]; two[1] = old[k].amount[1]; } else addShare(two, old, boxes, (x) => x === b);
       out[b.st.index] = two[0] + two[1];
+      // (a surface's coverage comes out no fuller and no barer than it was beside it: a sliver of a box, its share a difference of two, is 1e-10 of itself out, and a full one past full)
+      if (!place && /^port:/.test(b.st.record)) {
+        const beside = old.filter((o) => o.hi > b.lo && o.lo < b.hi).map((o) => (o.amount[0] + o.amount[1]) / o.measure);
+        if (beside.length) out[b.st.index] = Math.min(Math.max(out[b.st.index], beside.reduce((m, v) => Math.min(m, v)) * b.measure), beside.reduce((m, v) => Math.max(m, v)) * b.measure);
+      }
     });
   }
   for (const st of L.stores) {
@@ -1357,8 +1362,10 @@ function amountsFor(model, { byGroup, was, now, backed }, to, level, place) {
   return out;
 }
 
+const SAME = 64 * Number.EPSILON; // an amount as it was, of itself
 // Unknowns near those amounts and charges: each compartment's levels, and an uncharged terminal's V̂, moved by the logarithm of what
-// it should hold over what it does, a few times over (an ideal store's is exact, a statistics model's near)
+// it should hold over what it does, a few times over (an ideal store's is exact, a statistics model's near; a lone one on sites, a host's or a surface's, by its own
+// inverse, its amount next to nothing to its level where it is all but full)
 function start(model, amounts, charges, u, uLo, drive) {
   const L = model.layout, D = model.facts, ws = sample(model).ws, two = new Float64Array(2), lists = D.compartments.lists.map((rows) => ({ rows: rows.filter((r) => r < L.n && (L.kind[r] === 'level' || L.kind[r] === 'amount')), stores: [] }));
   for (const st of L.stores) if (Number.isFinite(amounts[st.index])) lists[D.compartments.id[st.row]].stores.push(st);
@@ -1370,7 +1377,10 @@ function start(model, amounts, charges, u, uLo, drive) {
       let want = 0, has = 0;
       for (const st of stores) { want += amounts[st.index]; has += ws.amount[st.index]; }
       if (!(want > 0 && has > 0 && has < Infinity)) continue;
-      const d = Math.log(want / has);
+      if (Math.abs(want - has) <= SAME * has) continue;
+      const lone = stores.length === 1 && rows.length === 1 && L.kind[rows[0]] === 'level' && stores[0].law !== ideal && stores[0].law.inverse ? stores[0] : null, own = lone ? Array.from(lone.inputs[0].form.slots).indexOf(rows[0]) : -1;
+      const exact = own < 0 ? NaN : (lone.law.inverse(lone.params, want) - affine(lone.inputs[0], u, uLo, drive, two)) / lone.inputs[0].form.weights[own];
+      const d = Number.isFinite(exact) ? exact : Math.log(want / has);
       far = Math.max(far, Math.abs(d));
       for (const r of rows) if (L.kind[r] === 'level') by(r, d); else { u[r] *= want / has; uLo[r] *= want / has; }
     }
@@ -1846,7 +1856,7 @@ function project(model, u, uLo, drive, levels, amounts, charges, pins) {
   evaluate(model, before.u, before.uLo, before.V, before.ws);
   x.V.set(drive);
   const diagnostics = { iterations: 0, factorizations: 0 }, implied = new Float64Array(L.n);
-  const gain = { charges: new Map([...charges].map(([t, target]) => [t, target - before.ws.S[L.terminalSlot[t]]])), amounts: Float64Array.from(amounts, (v, k) => (Number.isFinite(v) ? v - before.ws.amount[k] : 0)) };
+  const gain = { charges: new Map([...charges].map(([t, target]) => [t, target - before.ws.S[L.terminalSlot[t]]])), amounts: Float64Array.from(amounts, (v, k) => (Number.isFinite(v) && Math.abs(v - before.ws.amount[k]) > SAME * Math.abs(v) ? v - before.ws.amount[k] : 0)) }; // (an amount's rounding asked of a full surface is its level at any height)
   const newton = stepNewton(model, PROJECT, diagnostics);
   const why = projectStart(model, x, (equation, at) => newton(equation, at, FLOOR), before, storagePlan(model), pins.size ? pins : null, levels, false, implied, gain);
   need(!why, `putting the carried state on the new device's algebraic rows (Gauss, its faces, its terminals) at its amounts: ${why}`, { kind: 'unplaced' });

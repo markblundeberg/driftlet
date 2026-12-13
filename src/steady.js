@@ -1387,14 +1387,16 @@ function solveRun(model, state, controls = {}, options = {}) {
       diagnostics: { budget: { budgetMs: ms, elapsed: budget.elapsed, rounds: budget.rounds, spent: true } } }, tally);
   }
 }
-// The policy's retry on the island rows: a run an identity check refused after its first factor's probe
-// failed, once more with the island rows wherever a run's first probe fails (again(true)), kept only where it
-// passes every check; else the first refusal. Both homotopies below take it at their start, and warmStage's
+// The policy's retry on the island rows: a run refused, by an identity check or by a stall, after its first
+// factor's probe failed, once more with the island rows wherever a run's first probe fails (again(true)), kept
+// only where it passes every check; else the first refusal. (A stall: a region only leaks feed, a p–n–p's base
+// with no contact of its own and a trap in it, has its level in no plain row to more than rounding, and Newton
+// wanders there at 0.1 RT, its steps cut to nothing.) Both homotopies below take it at their start, and warmStage's
 // at each stage after: a lit bar whose undoped channel's levels are set only by leaks to its p⁺ ends is
 // refused by Kirchhoff on plain rows at the light's dimmest stage and at each warm stage after it (one
 // iteration, the channel left where it was), so the homotopy would never ramp; on the island rows it does.
 function islandRetry(first, again, options) {
-  if (first.ok || !first.diagnostics.identities || first.diagnostics.matrix !== FAILED_PROBE || options.identities === false) return first;
+  if (first.ok || first.diagnostics.matrix !== FAILED_PROBE || options.identities === false) return first;
   const retry = again(true);
   return retry.ok ? { ...retry, diagnostics: { ...retry.diagnostics, probeIslandRetry: true } } : first;
 }
@@ -1414,7 +1416,11 @@ function warmStage(model, state, controls, options, islands) {
 }
 
 function policy(model, state, controls, options) {
-  let result = steadyOrIslands(model, state, controls, options);
+  // (where a terminal's V is the unknown and the drive's ramp stalled, so that no homotopy below applies, the march goes before the island rows' retry: that is the whole
+  // policy again, its ramp with it)
+  let result = solveSteady(model, state, controls, options), marched = null;
+  if (!result.ok && !result.diagnostics.identities && options.identities !== false && result.diagnostics.rampStalled !== undefined && marchable(model, result)) { marched = voltageMarch(model, state, controls, options); if (marched?.ok) result = marched; }
+  if (!result.ok) result = islandRetry(result, (p) => solveSteady(model, state, controls, options, p), options);
   // (only where the policy found no state at rest: a ramp that stalls on its way from one, as at a
   // held current past a fold, is no start's to mend)
   if (!result.ok && options.identities !== false && result.diagnostics.rampStalled === undefined) {
@@ -1427,8 +1433,8 @@ function policy(model, state, controls, options) {
     if (h?.ok) result = h;
     else if (h) result = { ...result, reason: `${result.reason}; and a homotopy in the faces' zero-charge offsets: ${h.reason}`, diagnostics: { ...result.diagnostics, homotopy: h.diagnostics.homotopy } };
   }
-  if (!result.ok && options.identities !== false && result.diagnostics.rampStalled === undefined) {
-    const m = voltageMarch(model, state, controls, options);
+  if (!result.ok && options.identities !== false && marchable(model, result)) {
+    const m = marched ?? voltageMarch(model, state, controls, options);
     if (m?.ok) result = m;
     else if (m) result = { ...result, reason: `${result.reason}; and ${m.reason}` };
   }
@@ -1451,23 +1457,29 @@ function policy(model, state, controls, options) {
 // that rest is an equilibrium (every species channel at zero affinity, none driven: no light, pump or flow),
 // it is the answer: an equilibrium carries no current, so the terminal's V is the others' by thermodynamics,
 // which the held-current rows can't resolve there (any V within ~0.6 V passes them to rounding at 150 K).
-// Only one terminal held at a current, beside one held at a voltage, and one a steady current can pass
+// Behind a resistance the same, its current crossing the load line's, (V_s − V)/R, in place of the held one.
+// Only one terminal held at a current or behind a resistance, beside one held at a voltage, and one a steady current can pass
 // (facts.js forcedCurrent: a plate's V is its charge's, not a rest's). null where it doesn't apply; else the
 // result, or a reason saying how far it got.
 const MARCH_STEPS = 120, MARCH_RUNS = 200;
+// where a march may mend a refusal: at no rest found, or a held current's ramp that never got off it (there a junction's current is e^V of its least step, where a march in
+// the voltage goes evenly), and behind a resistance at any fraction, whose load line a march crosses
+const marchable = (model, { diagnostics }) => !(diagnostics.rampStalled > (model.drive().terminalKinds.includes('R') ? 1 : 1e-2));
 function voltageMarch(model, state, controls, options) {
-  const kinds = model.drive().terminalKinds, held = kinds.flatMap((k, j) => (k === 'I' ? [j] : []));
+  const kinds = model.drive().terminalKinds, held = kinds.flatMap((k, j) => (k === 'V' ? [] : [j]));
   const v0 = kinds.findIndex((k) => k === 'V');
   if (held.length !== 1 || v0 < 0) return null;
   // (the controls in full, every terminal named: the drive sample's)
-  const full = model.controlsOf(model.driveSample(controls)), t = held[0], name = model.terminals[t].name, target = full.I[name];
-  if (!Number.isFinite(target) || forcedCurrent(model.layout, model.facts, kinds.map((k) => (k === 'I' ? 'I' : 'V')), t)) return null;
-  const Vm = variant(model, { [name]: 'V' }).at(controls);
-  const at = (V) => { const { [name]: _, ...I } = full.I; return { ...full, V: { ...full.V, [name]: V }, ...(Object.keys(I).length ? { I } : { I: undefined }) }; };
-  const strip = (c) => { const { I, ...rest } = c; return I ? c : rest; };
+  const full = model.controlsOf(model.driveSample(controls)), t = held[0], { name, R } = model.terminals[t], behind = kinds[t] === 'R', given = behind ? full.V[name] : full.I[name];
+  // (what the terminal's drive passes at V: the held current, or the load line's)
+  const load = (V) => (behind ? (given - V) / R : given);
+  if (!Number.isFinite(given) || forcedCurrent(model.layout, model.facts, kinds.map((_, k) => (k === t ? 'I' : 'V')), t)) return null;
+  const Vm = variant(model, { [name]: 'V' }).at(behind ? { ...controls, R: undefined } : controls);
+  const at = (V) => ({ ...full, V: { ...full.V, [name]: V }, I: undefined, R: undefined });
+  const strip = ({ I, R: _, ...rest }) => rest;
   const V0 = full.V[model.terminals[v0].name];
   // (the state's held amounts carried over, where one was given: carry.js's V ← I switch)
-  const from = state ? atCall(model, state, strip(at(V0)), null) : null;
+  const from = state ? atCall(model, state, { ...strip(at(V0)), ...(behind && { R: { [name]: 0 } }) }, null) : null;
   let r = solveSteady(Vm, from?.state ?? null, strip(at(V0)), options);
   if (!r.ok) return null;
   const current = (st) => {
@@ -1478,14 +1490,14 @@ function voltageMarch(model, state, controls, options) {
   };
   const back = (st) => atCall(Vm, st, full, null);
   const I0 = current(r.state);
-  if (target === 0 && atRest(Vm, r.state)) {
+  if (load(V0) === 0 && atRest(Vm, r.state)) {
     const a = back(r.state);
     if (a.reason) return null;
     return { ...r, state: a.state, diagnostics: { ...r.diagnostics, equilibrium: { terminal: name, V: V0 } } };
   }
-  if (target === I0) return null;
-  const sign = Math.sign(target - I0);
-  let V = V0, I = I0, prev = null, step = 2, steps = 0, runs = 0;
+  if (load(V0) === I0) return null;
+  const sign = Math.sign(load(V0) - I0), what = behind ? `load line from ${given} V behind ${R}` : `held ${given} A/m²`;
+  let V = V0, I = I0, Vp = V0, Ip = I0, prev = null, step = 2, steps = 0, runs = 0;
   while (steps < MARCH_STEPS && runs < MARCH_RUNS) {
     const next = V + sign * step * model.VT;
     const n = runNewton(Vm, r.state, strip(at(next)), options);
@@ -1497,17 +1509,34 @@ function voltageMarch(model, state, controls, options) {
     }
     // (no test that the current grows each step: near the rest it is rounding, 1e-26 A/m² up and
     // down at 150 K; the cap bounds a march that never crosses)
-    prev = r; r = n; V = next; I = current(n.state); steps++; step = Math.min(2, step * 2);
-    if ((I - target) * sign < 0) continue;
-    for (const s of [r, prev]) {
-      const a = back(s.state);
-      if (a.reason) continue;
+    prev = r; Vp = V; Ip = I; r = n; V = next; I = current(n.state); steps++; step = Math.min(2, step * 2);
+    if ((I - load(V)) * sign < 0) continue;
+    const land = (st) => {
+      const a = back(st.state);
+      if (a.reason) return null;
       const landed = runNewton(model, a.state, controls, options);
-      if (landed.ok) return { ...landed, diagnostics: { ...landed.diagnostics, march: { terminal: name, steps, runs, crossed: V } } };
+      return landed.ok ? { ...landed, diagnostics: { ...landed.diagnostics, march: { terminal: name, steps, runs, crossed: V } } } : null;
+    };
+    const landed = land(r) ?? land(prev);
+    if (landed) return landed;
+    // (from no nearer than the last step's ends Newton may not land: where a level far from the terminal is fed by leakage, it has to move with the current, and only the held
+    // voltage's rows see it. So on at held voltages, by false position (Illinois's), to where the current is the drive's, and from there)
+    let ends = [{ V: Vp, g: Ip - load(Vp), r: prev }, { V, g: I - load(V), r }], side = 0, near = null;
+    for (let k = 0; k < 24 && runs < MARCH_RUNS; k++) {
+      const [p, q] = ends, at0 = p.V - (p.g * (q.V - p.V)) / (q.g - p.g), mid = at0 > Math.min(p.V, q.V) && at0 < Math.max(p.V, q.V) ? at0 : (p.V + q.V) / 2;
+      const n = runNewton(Vm, (Math.abs(p.g) < Math.abs(q.g) ? p : q).r.state, strip(at(mid)), options);
+      runs++;
+      if (!n.ok) break;
+      const now = current(n.state), g = now - load(mid);
+      near = n;
+      if (Math.abs(g) <= 1e-12 * Math.abs(now) || mid === p.V || mid === q.V) break;
+      if (g * sign < 0) { ends = [{ V: mid, g, r: n }, side === -1 ? { ...q, g: q.g / 2 } : q]; side = -1; } else { ends = [side === 1 ? { ...p, g: p.g / 2 } : p, { V: mid, g, r: n }]; side = 1; }
     }
-    return { ok: false, reason: `a march in ${name}'s voltage, held there instead, crossed the held ${target} A/m² at ${V.toPrecision(4)} V, and Newton at the held current from there refused` };
+    const nearer = near && land(near);
+    if (nearer) return nearer;
+    return { ok: false, reason: `a march in ${name}'s voltage, held there instead, crossed the ${what} at ${V.toPrecision(4)} V, and Newton from there refused` };
   }
-  return { ok: false, reason: `a march in ${name}'s voltage, held there instead, reached ${V.toPrecision(4)} V (${I.toExponential(3)} A/m²) in ${steps} steps without crossing the held ${target} A/m²` };
+  return { ok: false, reason: `a march in ${name}'s voltage, held there instead, reached ${V.toPrecision(4)} V (${I.toExponential(3)} A/m²) in ${steps} steps without crossing the ${what}` };
 }
 // every species channel at zero affinity (to 1e-9 RT) and none driven: an equilibrium
 function atRest(model, st) {
@@ -2027,6 +2056,15 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       if (again?.u.some((v, q) => v !== start.u[q])) {
         const r2 = runNewton(model, again, c, o, { probeIslands });
         if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, acrossStart: true } };
+      }
+    }
+    // (a face whose plane starts with a charge far off its layer's, e^{4ψ} of a Fe(CN)₆⁴⁻ in 0.1 M KCl: once more with each plane balanced, start.js balancePlanes)
+    if (!r.ok && !r.diagnostics?.identities) {
+      let again;
+      try { again = { ...coldStart(model, V, { planes: true }), ...(state && { targets: state.targets, time: state.time, recipe: state.recipe }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
+      if (again?.u.some((v, q) => v !== start.u[q])) {
+        const r2 = runNewton(model, again, c, o, { probeIslands });
+        if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, balancedPlanes: true } };
       }
     }
     // (a stall from levels spread linearly between two holds: a junction's trace, its concentration mixed

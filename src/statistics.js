@@ -81,8 +81,8 @@ export function rkOccupancy(zeta, M, out) {
       const x = sig(y), w = sig(-y), f = y + rkG(M, off, n, x) - g0 - t, d = 1 + x * w * rkGp(M, off, n, x);
       if (f > 0) hi = y; else lo = y;
       let next = y - f / d;
-      // (a two-cycle inside the bracket: regularOccupancy, below)
-      const stalled = k >= 12 && k % 4 === 3 && hi - lo > 0.5 * width;
+      // (a two-cycle inside the bracket: regularOccupancy, below; past 200 rounds every one bisects, so that the cap is never an answer)
+      const stalled = k >= 200 || (k >= 12 && k % 4 === 3 && hi - lo > 0.5 * width);
       if (k % 4 === 3) width = hi - lo;
       if (stalled || !(next > lo && next < hi)) next = Number.isFinite(lo) && Number.isFinite(hi) ? 0.5 * (lo + hi) : y - Math.sign(f) * Math.max(1, Math.abs(f));
       if (Math.abs(next - y) <= 2 * Number.EPSILON * Math.max(1, Math.abs(y))) { y = next; break; }
@@ -117,8 +117,8 @@ export function regularOccupancy(t, g, out) {
       // every fourth round it must have halved since the last check, or it bisects (a slow spiral)
       if (Math.abs(dy) <= 1e-15 * Math.max(1, Math.abs(next))) { y = next; break; }
       // (past the unguarded's 60 rounds only, where it had returned a wrong θ: within them the
-      // iterates are its own)
-      const stalled = k >= 60 && sides === 3 && k % 4 === 3 && hi - lo > 0.5 * width;
+      // iterates are its own; past 120 every round bisects, so that the cap is never an answer)
+      const stalled = k >= 120 || (k >= 60 && sides === 3 && k % 4 === 3 && hi - lo > 0.5 * width);
       if (k % 4 === 3) width = hi - lo;
       y = next > lo && next < hi && !stalled ? next : 0.5 * (lo + hi);
       if (hi - lo <= 2 * Number.EPSILON * Math.max(1, Math.abs(y))) break;

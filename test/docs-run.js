@@ -7,8 +7,9 @@
 //   runs against their own versions.
 // - a logging line's comment that starts `// =>` is a claim about what it prints: the items listed
 //   (commas between; a bracketed remark, or anything after a colon or a semicolon, is commentary)
-//   must stand in that line's output whole, in order, each once (claimMiss below), and every
-//   number logged must be finite.
+//   must stand in that line's output whole, in order, each once (claimMiss below), and so must
+//   every number in the claim, commentary or not (claimNumbers: a remark with numbers of its own goes
+//   on a line of its own). Every number logged must be finite.
 // - an ```html page's module script runs against a stub document: it must draw an SVG, and redraw
 //   when its first range control moves.
 // Run on its own (node --test reads every file under test/ once this is test/docs-run.js), it does
@@ -41,6 +42,13 @@ const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 // docs-kit port's item 12)
 export const claimItems = (claim) =>
   claim.replace(/(^|\s)\([^)]*\)/g, '$1').split(/[:;]/)[0].split(',').map((x) => x.trim().replaceAll('−', '-')).filter(Boolean);
+
+/**
+ * Every number in a claim, wherever it stands, with what is glued on after it (`4V_T`, `10¹⁸`); a
+ * digit inside a word (`Fe2+`, `n₀`) is the word's.
+ */
+export const claimNumbers = (claim) =>
+  [...claim.matchAll(/(?<![\p{L}\p{N}_.])[-−]?\d+(?:\.\d+)?(?:e[-+−]?\d+)?[\p{L}\p{N}_]*/gu)].map((m) => m[0].replaceAll('−', '-'));
 
 const wordChar = /[\p{L}\p{N}_]/u;
 // Does `item` stand whole at out[k]: not glued to a letter or digit on either side, and, where it
@@ -82,7 +90,7 @@ export function checkClaim(claim, printed, where, line) {
   const items = claimItems(claim);
   assert.ok(items.length > 0, `${where}: "// =>" with nothing to check: ${line.trim()}`);
   const out = printed.replaceAll('−', '-');
-  const miss = claimMiss(items, out);
+  const miss = claimMiss(items, out) ?? claimMiss(claimNumbers(claim), out);
   assert.ok(miss === undefined, `${where}: the comment says ${miss}, the line printed ${JSON.stringify(out.trim())} (each item whole, in order, once): ${line.trim()}`);
 }
 

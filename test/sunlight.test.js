@@ -90,3 +90,17 @@ test('A thick silicon junction with selective contacts collects the absorbed AM1
     near(jsc, FARADAY * (generation - loss), 1e-6 * jsc, `${microns} µm pair balance, A/m²`);
   }
 });
+
+test("silicon's sunlight on another semiconductor is said once a material; on silicon, by any name, or on a beam of its own, it isn't", () => {
+  const codes = (name, light) => compile({
+    T: 300, library: [semiconductor(name, { material: 'cell' })],
+    regions: [{ name: 'n', material: 'cell', length: 1e-6, donors: units.perCm3(1e16) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, light,
+  }).solve().warnings.filter((w) => w.code === 'light.silicon');
+  const on = siliconSunlight({ material: 'cell', suns: 0.3 });
+  for (const name of ['GaAs', 'Ge']) {
+    const [w, ...more] = codes(name, on);
+    assert.deepEqual([w.where, w.material, more.length], ['light.sun1', 'cell', 0]);
+  }
+  assert.equal(codes('Si', on).length, 0);
+  assert.equal(codes('GaAs', { sun: { material: 'cell', flux: solarPhotonFlux(1.424), alpha: 1e6 } }).length, 0);
+});

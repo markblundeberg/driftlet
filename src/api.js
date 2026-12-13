@@ -80,7 +80,7 @@
 // stopped, continued by a call that doesn't name that terminal: held at the wave's value there),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
 // covering under half its region: a profile is in device x), 'transport.doping-mobility' (lightly doped
-// Si mobility at 10¹⁷ cm⁻³ of dopants or more), 'units.D' (a definition's D over 1 m²/s),
+// Si mobility at 10¹⁷ cm⁻³ of dopants or more), 'units.D' (a definition's D over 1 m²/s), 'light.silicon' (silicon's sunlight on another semiconductor),
 // 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after, and amounts as carry.amount's), 'carry.amount' (a conserved total the
 // carry didn't keep: amounts, each what, before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
@@ -147,7 +147,7 @@ import { carry as carry2, stateModel, familyHas } from './carry.js';
 import { named, wording, observed } from './names.js';
 import { nearest, RENAMES } from './options.js';
 import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
-import { extremeDiffusivityWarnings } from './unit-warnings.js';
+import { extremeDiffusivityWarnings, siliconLightWarnings } from './unit-warnings.js';
 import { c0OffNeutral } from './definition.js';
 import { probeReader } from './probes.js';
 import { fig } from './plain-words.js';
@@ -831,7 +831,7 @@ export class CompiledDevice {
     }
     this.#def = meta.merged;
     meta.warnings = [
-      ...meta.warnings, ...extremeDiffusivityWarnings(this.#def),
+      ...meta.warnings, ...extremeDiffusivityWarnings(this.#def), ...siliconLightWarnings(this.#def),
       ...(this.#model.warnings ?? []).map((w) => ({ ...respelled(w, meta), where: respell(w.where, meta) })),
     ];
     this.#meta = meta;

@@ -149,12 +149,12 @@ import { compile, GAS_CONSTANT, FARADAY } from 'driftlet';
 import { ohmic, bath, half, level, aqueous, metal } from 'driftlet/kit';
 import { bandDiagram } from 'driftlet/plot';
 
-// Platinum oxidising Fe²⁺ at 30 A/m², in 2 mM Fe³⁺ and 8 mM Fe²⁺ (in 0.5 M KCl) stirred 10 µm away.
+// Platinum oxidising Fe²⁺ at 30 A/m², in 2 mM Fe³⁺ and 8 mM Fe²⁺ (in 0.5 M HCl) stirred 10 µm away.
 const iron = half('Fe3+ + e- = Fe2+');
 const bulkIron = { 'Fe3+': 2, 'Fe2+': 8 };
 const dev = compile({
   T: 298.15,
-  library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
+  library: [aqueous(['H+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
   regions: [
     { name: 'Pt', material: 'Pt', length: 1e-6 },
     { name: 'water', material: 'water', length: 10e-6 },
@@ -164,12 +164,12 @@ const dev = compile({
       // a Stern layer, its zero charge assumed at the couple's rest potential in the bulk
       capacitance: { C: 0.2, zeroCharge: { E: 0, vs: { ...iron, at: bulkIron } } },
       diffuse: { epsr: 78.3 },
-      reactions: [{ ...iron, k0: 1e-2, alpha: 0.5 }],
+      reactions: [{ ...iron, k0: 0.05, alpha: 0.5 }], // on platinum, 5e-3 cm/s
     },
   },
   contacts: {
     left: ohmic({ carriers: ['e-'], I: 30 }), // into the device: electrons taken out, anodic
-    right: bath({ 'K+': 500, 'Cl-': 522, ...bulkIron }, { reference: 'Cl-', V: 0 }),
+    right: bath({ 'H+': 500, 'Cl-': 522, ...bulkIron }, { reference: 'Cl-', V: 0 }),
   },
   grid: { hmin: 10e-9, hmax: 0.5e-6 },
 });
@@ -183,41 +183,41 @@ const face = redox.findIndex(Number.isFinite), bulk = r.x.length - 1; // the sol
 const fermi = r.terminals.left.V; // the platinum's V_e⁻
 const she = r.phi[bulk]; // V°_e⁻(SHE) in the bulk, with the library's data
 const mV = (v) => (1000 * v).toFixed(1), VT = (GAS_CONSTANT * 298.15) / FARADAY;
-console.log(`E = ${(fermi - she).toFixed(3)} V vs SHE, E_eq = ${(redox[bulk] - she).toFixed(3)} V, E° = ${(std[bulk] - she).toFixed(3)} V`); // => 1.032, 0.733, 0.769
-console.log(`step at the face ${mV(fermi - redox[face])} mV, face to bulk ${mV(redox[face] - redox[bulk])} mV`); // => 245.6, 53.1
+console.log(`E = ${(fermi - she).toFixed(3)} V vs SHE, E_eq = ${(redox[bulk] - she).toFixed(3)} V, E° = ${(std[bulk] - she).toFixed(3)} V`); // => 0.872, 0.733, 0.769
+console.log(`step at the face ${mV(fermi - redox[face])} mV, face to bulk ${mV(redox[face] - redox[bulk])} mV`); // => 85.8, 53.1
 console.log(`bulk level − standard level ${mV(redox[bulk] - std[bulk])} mV, Nernst ${mV(VT * Math.log(2 / 8))} mV, ohmic drop ${mV(std[face] - std[bulk])} mV`); // => -35.6, -35.6, 0.2
 const layer = r.interfaces['Pt|water'].diffuse.right; // the face's diffuse layer, on the solution's side
-console.log(`diffuse layer ${mV(layer.psi)} mV; Fe²⁺ at the reaction plane ${(layer.plane['Fe2+'] / r.c['Fe2+'][face]).toFixed(3)} of its edge's`); // => 30.4 mV, 0.094
+console.log(`diffuse layer ${mV(layer.psi)} mV; Fe²⁺ at the reaction plane ${(layer.plane['Fe2+'] / r.c['Fe2+'][face]).toFixed(3)} of its edge's`); // => 14.6 mV, 0.320
 ```
 
-![Level diagram of a platinum electrode in a ferric/ferrous solution under anodic current. The platinum's Fermi level is a flat line 246 mV above the couple's redox level at the electrode's face. The redox level falls 53 mV from the face to the bulk, crossing its standard level, which is flat.](figures/iron-electrode.svg)
+![Level diagram of a platinum electrode in a ferric/ferrous solution under anodic current. The platinum's Fermi level is a flat line 86 mV above the couple's redox level at the electrode's face. The redox level falls 53 mV from the face to the bulk, crossing its standard level, which is flat.](figures/iron-electrode.svg)
 
 Each number the example prints is a gap on the figure:
 
-- **The step at the platinum's face**, 246 mV from the couple's level up to the metal's Fermi
+- **The step at the platinum's face**, 86 mV from the couple's level up to the metal's Fermi
   level, is the surface overpotential, which drives the reaction. The metal sits above the
   couple's level, so the current is anodic.
 - **The thick dashed line's fall from the face to the bulk**, 53 mV, is concentration
   polarisation: the reaction leaves more Fe³⁺ and less Fe²⁺ at the face than the bulk has.
-- **The thin dashed line is flat**, since 0.5 M KCl carries this current with 0.2 mV of ohmic
+- **The thin dashed line is flat**, since 0.5 M HCl carries this current with 0.2 mV of ohmic
   drop. Its gap from the thick dashed line is composition alone: in the bulk the couple's level
   is 35.6 mV below its standard level, the Nernst term for 2 mM Fe³⁺ over 8 mM Fe²⁺.
 - **The potentials** are heights above the SHE's standard level ($`\phi`$ here), which lies 0.77 V
   below the thin dashed line, off this plot (`phi: true` draws it). Read in the bulk, the
-  electrode is at $`E`$ = 1.032 V vs SHE and the couple's $`E_{\mathrm{eq}}`$ is 0.733 V. The
-  overpotential between them, 299 mV, is the first two gaps added.
+  electrode is at $`E`$ = 0.872 V vs SHE and the couple's $`E_{\mathrm{eq}}`$ is 0.733 V. The
+  overpotential between them, 139 mV, is the first two gaps added.
 
 Part of that step is the double layer's. A face beside a metal is a capacitor
-([faces next to a conductor](device.md#faces-next-to-a-conductor)): the platinum, 0.3 V above its
-zero charge, holds 5.4 µC/cm², and the diffuse layer in front of it ($`\psi`$ = 30 mV, below the
-grid) thins the cations at the reaction plane, Fe²⁺ to a tenth of its concentration at the face's
+([faces next to a conductor](device.md#faces-next-to-a-conductor)): the platinum, 0.14 V above its
+zero charge, holds 2.5 µC/cm², and the diffuse layer in front of it ($`\psi`$ = 15 mV, below the
+grid) thins the cations at the reaction plane, Fe²⁺ to a third of its concentration at the face's
 node. Butler–Volmer reads the plane (the Frumkin correction), so the current needs a larger step
 than the node's composition would ask. The diagram doesn't draw the layer, but the step it shows
 is the whole of it, since the ions' $`\bar\mu`$ are all but level across the layer (what the
-reaction draws through it moves the couple's level there by under 0.02 mV, `r.electrodes['A|B'].draw`).
+reaction draws through it moves the couple's level there by under 0.001 mV, `r.electrodes['A|B'].draw`).
 Where the zero charge sits is the model's assumption, and it moves this step: put platinum's at
 0.3 V vs SHE instead (`zeroCharge: 0.3`, volts above $`\phi`$ at the plane, which is vs SHE with
-the library's data) and the face holds more charge, its layer is at 76 mV, and the step is 473 mV.
+the library's data) and the face holds more charge, its layer is at 70 mV, and the step is 361 mV.
 
 The axis's zero is only where the simulation was told to put it (the level of the bath's Cl⁻,
 which the bath's terminal reads); the gaps are what the figure says.
@@ -307,7 +307,7 @@ const face = {
   // a Stern layer, its zero charge assumed at silver's rest potential in the 10 mM solution
   capacitance: { C: 0.2, zeroCharge: { E: 0, vs: { ...silver, at: { 'Ag+': 10 } } } },
   diffuse: { epsr: 78.3 }, // the solution is strictly neutral (epsr 0): its double layers analytic
-  reactions: [{ ...silver, k0: 1e-2, alpha: 0.5 }],
+  reactions: [{ ...silver, k0: 1e-2, alpha: 0.5 }], // made slow, so that the steps at the faces show (silver's own is 2.5)
 };
 const dev = compile({
   T: 298.15,
@@ -344,6 +344,7 @@ console.log(`diffuse layers: ${mV(psi[0])} mV at the left, ${mV(psi[1])} mV at t
   level is $`V_{\mathrm{Ag}^+}`$ itself, so the steps are the two overpotentials: 65 mV at the
   right, where the metal sits above (silver dissolves), and 43 mV at the left, where it sits
   below (silver plates). The applied 0.2 V is the three added: 43 + 92 + 65.
+  (Silver's own kinetics are some 250 times faster: both steps would be under 2 mV.)
 - **The thin lines rise together**, 46 mV: each is $`\phi`$ plus a constant, so they're one curve
   drawn twice. Each thick line's distance from its thin one is its concentration term, the
   same size for both ions and opposite in sign: 151 mV at the left face and 105 mV at the right.
@@ -414,6 +415,17 @@ instance, $`V_{\mathrm{Ag}^+} - V_{\mathrm{e}^-} = \mu_{\mathrm{Ag}}/F`$ at equi
 zero only because the convention says so. Electron levels carry no such constant, which is why
 the redox levels are drawn as electron levels: the conventions cancel out of
 $`V_{\mathrm{e}^-}(\mathrm{Ag}^+/\mathrm{Ag}) = V_{\mathrm{Ag}^+} - \mu_{\mathrm{Ag}}/F`$.
+
+### Dots, and what their traffic assumes
+
+`particles(r)` ([kit](kit.md#particles)) draws a result as dots. The result fixes the net flux
+everywhere; the traffic each way behind it takes a model. Inside a region that's diffusion's. At a
+link with a rate it's that each particle crosses on its own, which fixes both fluxes from the net:
+they stand as $`e^{A/RT}`$, $`A`$ the drop in $`\bar\mu`$ across the link (Ussing's ratio). A
+permeability and a surface velocity already say that. A conductance (Hodgkin and Huxley's, say)
+gives only the net, so its traffic, $`GRT/(z^2F^2)`$ each way at equilibrium, is the assumption's.
+In a real K⁺ channel the ions go through in file, and the ratio is steeper, to about the power 2.5
+in squid axon (A. L. Hodgkin and R. D. Keynes, J. Physiol. 128, 61 (1955)).
 
 These diagrams are developed at length, from what a voltmeter measures through semiconductors,
 electrolytes and electrochemical cells, in

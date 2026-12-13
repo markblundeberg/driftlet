@@ -13,6 +13,7 @@
 //
 //   npm run goes-on                            every case, and those that don't go
 //   npm run goes-on -- --jobs 4                four at a time
+//   npm run goes-on -- --wider 20              so many of each of bench/families.js's wider families (2)
 //   npm run goes-on -- --against path          beside the src of another tree: who goes where the other doesn't, and the farthest apart
 //   npm run goes-on -- "mos 8 | left behind R | regions/bulk/length"    one case: what it starts from, carries and steps to
 //   npm run goes-on -- --check                 fails (exit 1) on a case that doesn't go and that bench/goes-on.json doesn't list
@@ -21,11 +22,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { families, rng, hash } from './families.js';
+import { families, wider, rng, hash } from './families.js';
 import { blocksOf, local, entry } from '../test/docs-run.js';
 
 const PAGES = ['README.md', ...['device', 'kit', 'templates', 'visualization', 'statistics', 'alignment', 'conventions', 'experiments', 'numerics', 'reliability'].map((name) => `docs/${name}.md`)];
-const EACH = 4, MORE = { mos: [8], junction: [4], echem: [13] }, STEPS = { promise: false, numerics: { maxAttempts: 800 } };
+const EACH = 4, WIDE = +(process.argv[process.argv.indexOf('--wider') + 1] ?? 0) || 2, MORE = { mos: [8], junction: [4], echem: [13] }, STEPS = { promise: false, numerics: { maxAttempts: 800 } };
 
 // --- the devices: [name, definition]
 // (an example runs to the first device it compiles, whose definition is taken, by its words and not its line: pages move. One that never gets there is an error: a
@@ -43,6 +44,7 @@ async function devices() {
     if (!seen.has(id)) { seen.add(id); out.push([`${page} ${id}`, def]); }
   }
   for (const name of Object.keys(families)) for (const k of [...Array(EACH).keys(), ...(MORE[name] ?? [])]) out.push([`${name} ${k}`, families[name](rng(hash(name) + k)).def]);
+  for (const name of Object.keys(wider)) for (let k = 0; k < WIDE; k++) out.push([`${name} ${k}`, wider[name](rng(hash(name) + k)).def]);
   return out;
 }
 
@@ -58,6 +60,8 @@ function editsOf(def) {
   }
   for (const [name, m] of keyed(def.materials)) {
     by(`materials/${name}/epsr`, m?.epsr, 1.1);
+    for (const [s, q] of keyed(m?.inserted)) { by(`materials/${name}/inserted/${s}/D`, q.D, 1.5); by(`materials/${name}/inserted/${s}/cMax`, q.cMax, 1.1); if (typeof q.g === 'number') out[`materials/${name}/inserted/${s}/g`] = q.g + 0.2; }
+    for (const [k, q] of (m?.statistics ?? []).entries()) if (num(q.cMax) || num(q.a)) out[`materials/${name}/statistics`] = m.statistics.map((v, j) => (j === k ? { ...v, ...(num(v.cMax) && { cMax: 1.2 * v.cMax }), ...(num(v.a) && { a: 1.1 * v.a }) } : v));
     for (const [s, q] of keyed(m?.species).slice(0, 3)) { by(`materials/${name}/species/${s}/D`, q?.D, 1.5); if (typeof q?.mu0 === 'number') out[`materials/${name}/species/${s}/mu0`] = q.mu0 + 500; }
   }
   return out;
@@ -106,7 +110,7 @@ const file = new URL('./goes-on.json', import.meta.url), here = fileURLToPath(ne
 const compileOf = async (tree) => (await import(pathToFileURL(resolve(tree, 'src/index.js')).href)).compile;
 
 async function run(tree) {
-  const text = await Promise.all(Array.from({ length: jobs }, (_, a) => new Promise((done, fail) => { let out = ''; const p = spawn(process.execPath, [fileURLToPath(import.meta.url), '--tree', tree, '--shard', `${a}/${jobs}`], { stdio: ['ignore', 'pipe', 'inherit'] }); p.stdout.on('data', (d) => { out += d; }); p.on('close', (code) => (code ? fail(new Error(`a worker ended with ${code}`)) : done(out))); })));
+  const text = await Promise.all(Array.from({ length: jobs }, (_, a) => new Promise((done, fail) => { let out = ''; const p = spawn(process.execPath, [fileURLToPath(import.meta.url), '--tree', tree, '--wider', String(WIDE), '--shard', `${a}/${jobs}`], { stdio: ['ignore', 'pipe', 'inherit'] }); p.stdout.on('data', (d) => { out += d; }); p.on('close', (code) => (code ? fail(new Error(`a worker ended with ${code}`)) : done(out))); })));
   const all = new Map(text.join('').trim().split('\n').map((line) => JSON.parse(line)).sort((a, b) => (a.id < b.id ? -1 : 1)).map((q) => [q.id, q]));
   const aside = [...all.values()].filter((q) => q.aside).map(({ id }) => id);
   for (const id of aside) all.delete(id);

@@ -64,6 +64,8 @@
 //
 //   npm run promise                       every family, 40 cases each, and the five seeds
 //   npm run promise -- --n 200            more cases (the long local mode; --jobs 2 on a shared machine)
+//   npm run promise -- --n 100 --from 1000  cases 1000 to 1099 of each: fresh draws
+//   npm run promise -- --n 0 --wider 100   the wider families alone (bench/families.js's second list)
 //   npm run promise -- cell 8             one case in full: its device, drive, runs and worst quantities
 //   npm run promise -- cell 8 --def f     …and write its definition and scenario to f
 //   npm run promise -- --save             write the summary as bench/promise.json
@@ -90,7 +92,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const argv = process.argv.slice(2);
-const VALUED = ['--n', '--def', '--against', '--jobs', '--shard', '--tree', '--richardson-m', '--twins', '--twins-near', '--plant', '--out', '--axis'];
+const VALUED = ['--n', '--from', '--wider', '--def', '--against', '--jobs', '--shard', '--tree', '--richardson-m', '--twins', '--twins-near', '--plant', '--out', '--axis'];
 const flag = (name, dflt) => {
   const k = argv.indexOf(`--${name}`);
   return k >= 0 ? argv[k + 1] : dflt;
@@ -101,10 +103,11 @@ const { IONS } = await import(`${TREE}/src/kit.js`);
 const { ownerOf } = await import(`${TREE}/src/api.js`);
 const { stateModel } = await import(`${TREE}/src/carry.js`);
 const { evaluate, workspace } = await import(`${TREE}/src/assemble.js`);
-const { families: stressFamilies, rng, hash, T } = await import(`${TREE}/bench/families.js`);
+const { families: stressFamilies, wider = {}, rng, hash, T } = await import(`${TREE}/bench/families.js`);
 
 const checking = argv.includes('--check'), saved = checking ? JSON.parse(readFileSync(flag('against') ?? new URL('./promise.json', import.meta.url), 'utf8')) : null;
-const N = +flag('n', checking ? saved.n : 40), save = argv.includes('--save');
+// (the six's and this file's own at the summary's n, the wider ones at theirs: --wider)
+const N = +flag('n', checking ? saved.n : 40), W = +flag('wider', flag('n', checking ? saved.wider ?? 0 : 40)), save = argv.includes('--save');
 // --plant a,b: the judge's own breaks, by name (below), any of them together
 const PLANTS = new Set(flag('plant') ? flag('plant').split(',') : []);
 const positional = argv.filter((a, k) => !a.startsWith('--') && !(k > 0 && (VALUED.includes(argv[k - 1]) || (argv[k - 1] === '--richardson' && a === 'all'))));
@@ -167,6 +170,13 @@ for (const name of Object.keys(stressFamilies)) {
     return made;
   };
 }
+// (the wider ones: their own grids, each cell half as many; a host's window keeps its two nodes)
+for (const name of Object.keys(wider)) families[name] = (r) => {
+  const made = wider[name](r), g = made.def.grid;
+  if (name === 'graded') made.def.grid = { hmin: 2e-9, hmax: total(made.def) / 12, ratio: 1.6 };
+  else if (name !== 'host') made.def.grid = { ...g, hmin: Math.min(3 * g.hmin, g.hmax), hmax: 2 * g.hmax, ratio: 1.5 };
+  return made;
+};
 // A closed film where X makes more X (A + X = W, W = 2 X: X grows as e^(k·A·t) from a seed until A runs
 // out), from its written composition: amounts over tens of decades, each promised relative to itself
 // (review-dec3b's F1: under the old default floor a seed at 1e-30 mol/m³ came out 2.2× high).
@@ -387,7 +397,7 @@ function reach(family, made, drawn, dev, r) {
   if (!sc || drawn.refused || made.fixed) return null;
   const side = made.plan.side, at = sc.start;
   const holdsV = !!at && sc.calls.every((c) => c.controls.V?.[side] !== undefined);
-  const ports = dev.terminals.filter((t) => t !== 'left' && t !== 'right');
+  const ports = dev.terminals.filter((t) => t !== 'left' && t !== 'right' && t !== side);
   const eligible = ['cAtol'];
   if (holdsV) eligible.push('R');
   if (at && sc.kind !== 'rest' && !sc.calls.some((c) => c.regrid)) eligible.push('change');
@@ -779,7 +789,7 @@ function judge(list, said, twin = 0, alone = null) {
   for (const q of list) {
     // (u: the references' disagreement, and what the reference says it can't resolve: q.bound, a current's
     // reported resolution in A, a rest's start's own error bound; with B alone nothing bounds it)
-    const [a, b] = q.others, [s, sA, sB] = q.scales, error = Math.abs(q.value - a), u = alone ? Infinity : Math.abs(a - b) + (q.bound ?? 0), ratio = error / s;
+    const [a, b] = q.others, [s, sA, sB] = q.scales, error = Math.abs(q.value - a), u = alone ? Infinity : Math.abs(a - b) + (q.bound ?? 0), ratio = error === 0 ? 0 : error / s; // (where nothing passes, the centre of a ball, its scale is 0 too)
     if (alone === 'twins') {
       if (twin && !said.has(q.kind) && q.first !== undefined && Math.abs(q.value - q.first) > 2 * FACTOR * s) findings.push({ kind: q.kind, name: q.name, unit: q.unit, verdict: 'twins', twin, ratio: Math.abs(q.value - q.first) / s, error: Math.abs(q.value - q.first), scale: s, u: 0, P: q.value, A: q.first, B: q.first });
       continue;
@@ -1100,7 +1110,7 @@ function runCase(family, k, verbose = false) {
 // first by bench/promise-weights.json; merged in canonical order: stress's pool)
 const names = onlyFamily ? [onlyFamily] : Object.keys(families);
 if (onlyFamily && !(onlyFamily in families)) throw new Error(`no family '${onlyFamily}' (known: ${Object.keys(families).join(', ')})`);
-const count = (family) => (family === 'seed' ? SEEDS.length : N);
+const count = (family) => (family === 'seed' ? SEEDS.length : family in wider ? W : N);
 const jobs = Math.max(1, +flag('jobs', 1)), worker = argv.includes('--worker');
 const pass = ['--tree', '--richardson', '--richardson-m', '--plant', '--axis', '--twins', '--twins-near'].flatMap((f) => { const k = argv.indexOf(f); return k < 0 ? [] : f === '--richardson' ? (argv[k + 1] === 'all' ? [f, 'all'] : [f]) : [f, argv[k + 1]]; });
 const shard = (() => {
@@ -1120,7 +1130,7 @@ if (worker) {
 }
 const tasks = [];
 for (const family of names) {
-  const ks = onlyCase === undefined ? Array.from({ length: count(family) }, (_, k) => k) : [onlyCase];
+  const ks = onlyCase === undefined ? Array.from({ length: count(family) }, (_, k) => (family === 'seed' ? k : +flag('from', 0) + k)) : [onlyCase];
   for (const k of ks) tasks.push({ family, k });
 }
 // (a shard is every n-th case of the canonical list, so each takes its share of every family)
@@ -1287,7 +1297,7 @@ if (save && dead.length) console.log('Not saved: a family above reaches no judgm
 else if (save) {
   if (!whole) throw new Error('--save takes a whole run (no case, no shard)');
   const cases = Object.fromEntries(results.map((c) => [`${c.family} ${c.k}`, c.verdict]));
-  writeFileSync(new URL('./promise.json', import.meta.url), JSON.stringify({ n: N, tally, judged: judgedCount, breaches, unresolved, cases }, null, 2) + '\n');
+  writeFileSync(new URL('./promise.json', import.meta.url), JSON.stringify({ n: N, wider: W, tally, judged: judgedCount, breaches, unresolved, cases }, null, 2) + '\n');
   writeFileSync(new URL('./promise-weights.json', import.meta.url), JSON.stringify(Object.fromEntries(results.map((c) => [`${c.family} ${c.k}`, c.ms]).sort((a, b) => b[1] - a[1])), null, 1) + '\n');
   console.log('Saved bench/promise.json and bench/promise-weights.json');
 }

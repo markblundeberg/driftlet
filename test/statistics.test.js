@@ -300,20 +300,19 @@ test('a degenerate n⁺p silicon diode (N_D = 5 N_c, Fermi–Dirac for both carr
   // prefactor k·n·p in concentrations and its affinity from the levels (as the kinetics are; until 30
   // Nov the fixture and driftlet both had k·N_cN_v·e^{ζ_n+ζ_p}, activities; the change moves the
   // BVP's current by −2.1e-5, below this test's offset, so statistics-seams.test.js's rates are what
-  // see it); ohmic contacts. Both routes converge well below their difference: driftlet's current
-  // moves < 1e-8 between grids (hmin 1e-11 to 4e-11, hmax 5 to 20 nm), the BVP's < 1e-11 between
-  // its tolerances 1e-6 and 1e-7. They differ by a steady 2.4e-5 to 4.7e-5, the same with N_D = 1e18
-  // cm⁻³ (not degenerate), with k a hundredth, and with the junction half as wide (both currents then
-  // move by the same −3.3e-5): unexplained, and held at 1e-4.)
+  // see it); ohmic contacts. What's between them is this grid's h² error at the p side's depletion
+  // edge, where the cells have the size the ratio gives them, (1.03 − 1) of the way from the
+  // junction, whatever hmin and hmax: 4.7e-5 to 3.4e-5. On the grid twice as fine everywhere it is a
+  // quarter, and the two grids' limit is the BVP's)
   const si = semiconductor('Si', { T: 300 }), Nc = si.materials.Si.species['e-'].cRef, NA = 1e17 * 1e6 / AVOGADRO, ND = 5 * Nc;
   const xs = [], vs = [];
   for (let k = -4000; k <= 4000; k++) { const x = 0.2e-6 + k * 5e-12; xs.push(x); vs.push(F * (0.5 * (ND - NA) - 0.5 * (ND + NA) * Math.tanh((x - 0.2e-6) / 1e-9))); }
   const prof = { x: xs, values: vs }, hold = (V) => ({ V, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' });
-  const device = (V, fd = true) => {
+  const device = (V, fd = true, f = 1) => {
     const mats = structuredClone(si.materials);
     if (fd) mats.Si.statistics = [{ type: 'fermi-dirac', species: ['e-', 'h+'] }];
     return { T: 300, species: si.species, materials: mats, regions: [{ material: 'Si', length: 0.2e-6, fixedCharge: prof }, { material: 'Si', length: 1e-6, fixedCharge: prof }],
-      interfaces: [{ dipole: 0 }], contacts: { left: hold(0), right: hold(V) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e7 } }], grid: { hmin: 2e-11, hmax: 1e-8, ratio: 1.03 } };
+      interfaces: [{ dipole: 0 }], contacts: { left: hold(0), right: hold(V) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e7 } }], grid: { hmin: 2e-11 / f, hmax: 1e-8 / f, ratio: 1.03 ** (1 / f) } };
   };
   const I = (d) => { const m = compile(d), s = solve(m, null); assert.ok(s.ok, s.reason); return solution(m, s.state).terminals.right.current; };
   for (const r of readFileSync(new URL('./fixtures/diode_fd.ndjson', import.meta.url), 'utf8').trim().split('\n').map(JSON.parse)) {
@@ -322,7 +321,10 @@ test('a degenerate n⁺p silicon diode (N_D = 5 N_c, Fermi–Dirac for both carr
     assert.ok(Math.abs(J / r.J - 1) < 1e-4, `${r.V} V: ${J} vs the BVP's ${r.J}`);
     // (Boltzmann's: 2.1e-3 more at 0.3 V, the n⁺ side's hole injection, a small share of the current
     // there, which electrons into the p side carry; 20 times the tolerance, 60 times the offset)
-    if (r.V === 0.3) assert.ok(Math.abs(I(device(r.V, false)) / J - 1) > 1e-3, 'Boltzmann statistics give another current');
+    if (r.V !== 0.3) continue;
+    assert.ok(Math.abs(I(device(r.V, false)) / J - 1) > 1e-3, 'Boltzmann statistics give another current');
+    const J2 = I(device(r.V, true, 2)), off = J / r.J - 1, limit = (4 * J2 - J) / 3;
+    assert.ok(Math.abs(off / (J2 / r.J - 1) - 4) < 0.05 && Math.abs(limit / r.J - 1) < 1e-7, `${off} on this grid, ${J2 / r.J - 1} on one twice as fine, their limit ${limit / r.J - 1} off`);
   }
 });
 

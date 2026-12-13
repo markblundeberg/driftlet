@@ -11,6 +11,8 @@ import { hhGate, gated, linear, sg } from '../src/constitutive.js';
 import * as dual from '../src/dual.js';
 import * as P from '../src/probe.js';
 import * as H from './hh-fixtures.js';
+import { compile as publicCompile } from '../src/index.js';
+import { aqueous, bath, hodgkinHuxley } from '../src/kit.js';
 
 const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b) + 1e-300, `${what}: ${a} vs ${b}`);
 const RESOLVED = { hmin: 0.05e-9, hmax: 0.05e-6, ratio: 1.1 };
@@ -120,5 +122,28 @@ test('the gates read the gap\'s drop: the same device with the right side\'s μ�
     for (const name of ['m', 'h', 'n']) near(r.x[name], ref.x[name], 1e-10, `δ ${delta}: ${name}`);
     // (the inside bath's μ̄ is the same; its offset rose by δ, so its terminal voltage fell by δ)
     near(r.V + delta, ref.V, 1e-9, `δ ${delta}: the terminal voltage, δ lower`);
+  }
+});
+
+// The docs' voltage clamp (device.md, "Voltage-gated channels"), held cold at every voltage from −150 to +150 mV. At 2.7.0 47 of 183 (three lengths) were refused, +80 mV and up and
+// −135 mV and down: a gate all but open has a net rate α(1 − x) − βx whose tolerance, taken of itself, was under what one ulp of x moves it by.
+test('a voltage clamp solves at every voltage: each gate at α/(α + β), read from Hodgkin and Huxley\'s own rates', () => {
+  const T = 279.45, hh = hodgkinHuxley({ T }), sea = { 'Na+': 440, 'K+': 20, 'Cl-': 460 }, axoplasm = { 'Na+': 50, 'K+': 400, 'Cl-': 450 };
+  // their rates at 6.3 °C (1/s, V in mV from outside), α and β of m, h, n, written here
+  const expLinear = (k, y) => (Math.abs(y) < 1e-9 ? k : (k * y) / -Math.expm1(-y));
+  const rates = { m: [(v) => expLinear(1e3, (v + 40) / 10), (v) => 4e3 * Math.exp(-(v + 65) / 18)], h: [(v) => 70 * Math.exp(-(v + 65) / 20), (v) => 1e3 / (1 + Math.exp(-(v + 35) / 10))], n: [(v) => expLinear(100, (v + 55) / 10), (v) => 125 * Math.exp(-(v + 65) / 80)] };
+  for (const length of [1e-5]) {
+    const dev = publicCompile({
+      T, library: [aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T })], regions: [{ name: 'out', material: 'water', length, c0: sea }, { name: 'in', material: 'water', length, c0: axoplasm }],
+      interfaces: { 'out|in': { capacitance: { C: 0.01 }, diffuse: { epsr: 86 }, gates: hh.gates, gating: { ...hh.gating, inside: 'in', voltage: 'membrane' }, species: hh.species } },
+      contacts: { left: bath(sea, { reference: 'phi', V: 0 }), right: bath(axoplasm, { reference: 'phi', V: -0.065 }) },
+    });
+    for (let mV = -150; mV <= 150; mV += 5) {
+      const r = dev.solve({ V: { right: mV / 1000 } });
+      assert.ok(r.ok, `${length} m at ${mV} mV: ${r.reason}`);
+      const face = r.interfaces['out|in'], V = 1000 * (face.planes.right - face.planes.left);
+      for (const [g, [a, b]] of Object.entries(rates)) { const x = a(V) / (a(V) + b(V)); assert.ok(Math.abs(face.gates[g] - x) < 1e-9, `${mV} mV: ${g} ${face.gates[g]}, its rates' ${x}`); }
+    }
+    for (const mV of [-150, 85, 120]) { const rest = dev.solve(), r = dev.advance({ from: rest, by: 0.2, V: { right: mV / 1000 } }); assert.ok(r.ok, `stepped to ${mV} mV: ${r.reason}`); }
   }
 });

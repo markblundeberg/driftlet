@@ -165,7 +165,7 @@ coefficient and a uniform generation rate needs the absorbed fraction and layer 
 `siliconSunlight({ material = 'Si', suns = 1 } = {})` returns five named beams for a definition's
 [`light`](device.md#light), fitted to cumulative absorption in 300 K crystalline silicon from 10 nm
 to 1 mm. `suns` scales the fluxes at fixed spectral shape. Zero keeps the beam names with zero
-flux so a slider can edit the same paths. `SILICON_SUNLIGHT_POWER` gives the full-spectrum
+flux so a slider can edit the same paths. It is silicon's alone (warning `light.silicon` on another semiconductor). `SILICON_SUNLIGHT_POWER` gives the full-spectrum
 irradiance (`incident`) and irradiance by beam name (`bands`), in W/m² at one sun.
 
 ```js
@@ -213,7 +213,8 @@ const r = compile({
   bulkReactions: t.bulkReactions,
   grid: { hmin: units.nm(1), hmax: units.nm(20) },
 }).solve();
-console.log(r.terminals.right.current.toFixed(3), 'A/m²'); // => 1.045 (the srh law with these lifetimes: 1.047)
+// (the srh law with these lifetimes gives 1.047)
+console.log(r.terminals.right.current.toFixed(3), 'A/m²'); // => 1.045
 ```
 
 ## Reactions and half-reactions
@@ -259,8 +260,9 @@ import { compile } from 'driftlet';
 import { aqueous, metal, ohmic, half, level, polarization } from 'driftlet/kit';
 
 const silver = half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 });
-// a silver face: a Stern capacitor about an assumed point of zero charge, its diffuse layer analytic
-const face = { capacitance: { C: 0.2, zeroCharge: 0.1 }, diffuse: { epsr: 78.3 }, reactions: [{ ...silver, k0: 1e-3, alpha: 0.5 }] };
+// a silver face at its measured rate: a Stern capacitor assumed uncharged at rest, its diffuse layer analytic
+const zeroCharge = { E: 0, vs: { ...silver, at: { 'Ag+': 10 } } };
+const face = { capacitance: { C: 0.2, zeroCharge }, diffuse: { epsr: 78.3 }, reactions: [{ ...silver, k0: 2.5, alpha: 0.26 }] };
 const r = compile({
   T: 298.15,
   library: [aqueous(['Ag+', 'NO3-'], { epsr: 0 }), metal('Ag')],
@@ -274,11 +276,11 @@ const r = compile({
   grid: { hmin: 0.1e-6, hmax: 0.5e-6 },
 }).solve();
 const redox = level(r, silver); // V_Ag⁺(x) in the solution, NaN in the metals
-console.log(`redox level at mid-cell: ${redox[r.x.length >> 1].toFixed(4)} V`); // => 0.0239 V
+console.log(`redox level at mid-cell: ${redox[r.x.length >> 1].toFixed(4)} V`); // => 0.0306 V
 // The left electrode's polarization curve, 0.2 V either side of its own level (see below).
 const own = r.V['e-'][0];
 const curve = polarization(r, { interface: 'anode|cell' }, Array.from({ length: 81 }, (_, j) => own - 0.2 + j * 0.005));
-console.log(curve.reactions[0].level.toFixed(4), curve.current[40].toFixed(4), r.terminals.left.current.toFixed(4)); // => 0.0238, -0.6330, -0.6330 (the couple's level there; the current at the metal's own level is the solve's)
+console.log(curve.reactions[0].level.toFixed(4), curve.current[40].toFixed(4), r.terminals.left.current.toFixed(4)); // => 0.0011, -277.9887, -277.9887 (the couple's level there; the current at the metal's own level is the solve's)
 ```
 
 ### Polarization curves: an Evans diagram
@@ -350,16 +352,17 @@ Spread them into the face beside its capacitance, adding the other species' link
 
 ```js
 import { compile, units } from 'driftlet';
-import { bath, hodgkinHuxley, pulse } from 'driftlet/kit';
+import { aqueous, bath, hodgkinHuxley, pulse } from 'driftlet/kit';
 
 // A space-clamped squid axon at their 6.3 °C: sea water on the left, axoplasm on the right.
 const T = 279.45, hh = hodgkinHuxley({ T });
 const outside = { 'Na+': 400, 'K+': 16, 'Cl-': 380, 'A-': 36 }, inside = { 'Na+': 50, 'K+': 400, 'Cl-': 40, 'A-': 410 };
-const D = { 'Na+': 1.334e-9, 'K+': 1.957e-9, 'Cl-': 2.032e-9, 'A-': 0.5e-9 };
+const water = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T }); // D at their temperature
+water.species.push({ name: 'A-', z: -1, cRef: 1000 }); // the anions that don't cross
+water.materials.water.species['A-'] = { D: 0.5e-9, mu0: 0 };
 const dev = compile({
   T,
-  species: Object.keys(D).map((name) => ({ name, z: name.endsWith('+') ? 1 : -1, cRef: 1000 })),
-  materials: { water: { epsr: 0, species: Object.fromEntries(Object.entries(D).map(([name, d]) => [name, { D: d, mu0: 0 }])) } },
+  library: [water],
   regions: [
     { name: 'out', material: 'water', length: 1e-6 },
     { name: 'in', material: 'water', length: 1e-6 },
@@ -367,7 +370,7 @@ const dev = compile({
   interfaces: {
     'out|in': {
       capacitance: { C: units.uFperCm2(1) },
-      diffuse: { epsr: 78.3 },
+      diffuse: { epsr: 85 },
       gates: hh.gates,
       gating: { ...hh.gating, inside: 'in' },
       species: { ...hh.species, 'A-': 'blocked' },
@@ -847,7 +850,8 @@ const lit = bar((1e-3 * N) / tau), dark = bar(0), photons = FARADAY * lit.light.
 const current = (r) => r.terminals.right.current, off = (r) => check(r, { refine: false }).gridErrors.terminals.right.current;
 
 const gain = (current(lit) - current(dark)) / photons, error = (off(lit) - off(dark)) / photons;
-console.log(gain.toFixed(3), error.toFixed(3), (gain - error).toFixed(3)); // => 2.104, 0.085, 2.019 (on a grid 480 times finer, 2.018)
+// (on a grid 480 times finer, 2.018)
+console.log(gain.toFixed(3), error.toFixed(3), (gain - error).toFixed(3)); // => 2.104, 0.085, 2.019
 console.log(lit.warnings.map((w) => w.code).join()); // => grid.drift
 ```
 
@@ -1088,17 +1092,18 @@ keeps a page working, the same code running on either.
 mol/m²), hopping between the cells of a display lattice. The hops' one-way rates come from the
 result, so on average the dots fill each cell as its concentration does and cross each boundary,
 net, at its flux: they're a sample of the solution, not a separate model. Dots are made and unmade
-by each reaction's one-way rates, bulk, at a face or at a port (so in equilibrium generation and
-recombination both go on, in balance), and wherever else the flux diverges (light, a port's
-links), and enter and leave through the contacts and the faces their species cross. It takes a
+by each reaction's one-way rates, bulk, at a face or at a port, and by a port's links (so in
+equilibrium generation and recombination both go on, in balance), and wherever else the flux
+diverges (light, a level a port holds), and enter and leave through the contacts and the faces their species cross. It takes a
 planar device's result, the one the call returned (a copy is refused), and its species outside
 Maxwell–Stefan mixtures, which have no one D.
 
 - Across a boundary the one-way fluxes have the result's flux as their difference and
   Scharfetter–Gummel's exchange as their product, which gives a dot in a flat potential the
-  diffusivity D. A face crossed by permeability uses its own one-way fluxes (the result's
-  `oneWay`), so the dots crossing each way are Ussing's unidirectional fluxes, as a tracer
-  experiment counts them.
+  diffusivity D. Where a link passes the species at a rate (a membrane's permeability or
+  conductance; a contact's conductance, exchange or velocity), the dots cross at the link's own
+  one-way fluxes, Ussing's unidirectional fluxes, as a tracer experiment counts them
+  ([what that assumes](visualization.md#dots-and-what-their-traffic-assumes)).
 - Concentrations span decades, so one weight can't draw them all. A cell that would hold more
   than `cap` dots is a **sea** instead: drawn as shading, holding no dots, exchanging them with
   its neighbours as a contact's reservoir does. A junction then shows its majority carriers as
@@ -1126,7 +1131,7 @@ Maxwell–Stefan mixtures, which have no one D.
   (`{ species, kind, x, dir }`: `'in'`, `'out'`, `'made'`, `'unmade'`, `'cross'`) and
   `crossed[name]` (`{ up, down }`: dots across boundary k, at `cells[k].x0`, toward +x and −x,
   k = 0 … cells.length, counted until you zero them). A sea is a reservoir, not a sample: nothing
-  is counted between two seas (except through a permeable face) and nothing made or unmade in one
+  is counted between two seas (except through a membrane) and nothing made or unmade in one
   is an event.
 - It's a sample, so its averages are noisy in the usual ways. Successive steps are correlated
   over a hop time, h²/D for a cell h wide, so a cell's count averages to its expectation only

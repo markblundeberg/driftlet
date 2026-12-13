@@ -903,14 +903,16 @@ each stretch's balance, slow processes, one flux along each stretch).
 1. the supplied state;
 2. cold (start.js), then its retries: from the held terminal's V in place of a floating one's; a
    floating single-ion contact's V matched to its ion elsewhere; a reaction's levels from the c0
-   seeds; a far compartment by the ion that crosses to it; concentrations mixed linearly between two
+   seeds; a far compartment by the ion that crosses to it; its face planes balanced (`balancePlanes`:
+   ferri/ferrocyanide's double layer); concentrations mixed linearly between two
    holds; φ̂ by neutrality where a reaction set a charged level (`neutralStart`). A frozen answer
-   starts once more with its face planes balanced;
+   starts once more with its planes balanced too;
 3. a ramp from equal voltages, or from the definition's own drive, taking island rows where it
    stalls;
-4. all of that on island rows, where an identity refused after a first probe failed;
+4. all of that on island rows, where it was refused (by an identity, or a stall) after a first
+   probe failed;
 5. homotopies in the light, then in the faces' zero-charge offsets, then a march in V to a held
-   current;
+   current or a load line;
 6. once certified, a refinement where the finish doesn't bound the state (`bounded`).
 
 **The cold start.**
@@ -922,6 +924,10 @@ each stretch's balance, slow processes, one flux along each stretch).
 - Where a stretch's two holds span three decades, the mixed start goes first. **Rejected: the plain
   one first:** linear levels mix concentrations geometrically, and a trace's level starts far enough
   off to stall Newton. The refusal then names the staged route (edit and carry from a larger trace).
+
+**The march** runs where the ramp stalled before a hundredth of a held current, and at any fraction
+behind a resistance: a wide gap's junction is 0.3 V from its rest at 1e-4 of its current. Where
+Newton won't land from the step that crossed, it closes in at held voltages by false position.
 
 **The ramp.**
 - Each step's Newton starts on the line through the last two accepted points. **Rejected: from the
@@ -1339,6 +1345,7 @@ code there, and below. A warning is never a refusal.
 | `definition.she` | the kit's `SHE` as the reference of a bath whose H⁺ is over 5 mV off unit activity, beside a terminal that isn't a hydrogen electrode | |
 | `definition.host-mu0` | an OCV table whose μ at half full is 20 RT or more below the species' `mu0`, so the rate read against it is tiny | |
 | `units.D` | a diffusivity over 1 m²/s | |
+| `light.silicon` | `siliconSunlight()`'s beams on a material carrying another semiconductor's data | |
 | `units.gates` | Hodgkin and Huxley's gates at rates for another temperature | |
 | `transport.doping-mobility` | silicon's lightly doped mobility at 10¹⁷ cm⁻³ of dopants or more | |
 
@@ -1570,7 +1577,8 @@ contract points there. Each claim cites `file:line` with the line quoted, and a 
 the device or script that shows it. A claim about code not in view is a question, not a finding.
 
 Beyond the tests, a change to the core is checked by `bench/bench.js --check` (deterministic work
-counters), `bench/stress.js` and `bench/promise.js` (random devices, every result judged, and
+counters), `bench/laws.js` (every law alone at random points, against its formula in 240-bit
+arithmetic), `bench/stress.js` and `bench/promise.js` (random devices, every result judged, and
 advance's promise against finer references), and `tools/oracle`, which replays 1.26.0's own suite on
 2.x through `oracle-adapter.js` (its README has the commands). A refactor meant to change nothing
 changes none of their numbers, and `npm run shots` retakes the demos' screenshots byte for byte.
@@ -1587,6 +1595,8 @@ the same number, a finer grid), build that, and break it once to see it fail. Th
   at its held voltage and its held current, in one edit and in two, there and back. Every total can
   be right and the physics wrong. Then take one more step from it.
 - **Every device we ship** runs: the docs' examples and the demos' have been where random ones don't go.
+- **A new law or field** is drawn at random before it's released: `npm run covers -- --gaps` lists
+  what no family draws. An inversion that can end at its cap without converging bisects before it can.
 - **A new warning** is logged everywhere the suite and bench's families trip it before its threshold
   is settled, and read there as its user would.
 - **A check that passes** says how many cases it judged: one that judges fewer finds less.

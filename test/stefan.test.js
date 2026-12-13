@@ -14,6 +14,7 @@ import { stability } from '../src/stability.js';
 import { branch } from '../src/branch.js';
 import { solution } from '../src/readout.js';
 import { transportMatrix } from '../src/stefan.js';
+import { compile as apiCompile } from '../src/index.js';
 import * as P from '../src/probe.js';
 import { checkConsistency } from './consistency.js';
 import { operatorWork, resetOperatorWork } from '../src/operator.js';
@@ -541,4 +542,25 @@ test('maxwellStefan: its spelling, and what is refused by name', () => {
   refuses((d) => { d.ports = [{ name: 'p', region: 'tube', from: 4e-3, to: 6e-3, species: { A: { type: 'equilibrium', mu: RT * Math.log(20) }, B: { type: 'equilibrium', mu: RT * Math.log(20) } } }]; }, /ports\[0\]: it holds every species of 'gas' that takes room at x = .* planned/, tube);
   refuses((d) => { d.bulkReactions = [{ equation: 'A = 2 B', kf: { gas: 5 } }]; }, /bulkReactions\[0\]: it makes or takes volume in 'tube' .* open at both ends .* viscous drag/, tube);
   refuses((d) => { d.ports = [{ name: 'p', region: 'tube', from: 4e-3, to: 6e-3, species: { B: { type: 'exchange', k: 1, mu: 0 } } }]; }, /ports\[0\]: it passes 'B', which take room in 'tube', open at both ends/, tube);
+});
+
+// Two liquids evaporating up a tube into air that none of them dissolves (acetone and methanol at 328.5 K, 99.4 kPa, 23.8 cm: Taylor and Krishna's tube, Multicomponent Mass
+// Transfer, from memory, not opened). At 2.7.0 no start was found: the air's level, carried down from the top, filled the mouth of the liquid, and the refusal asked for a
+// smaller c0. The fluxes are held to Maxwell and Stefan's equations integrated here from the top: they must arrive at the liquid's composition.
+test('a tube of three gases, two held at the bottom and the third stagnant: solved from no c0 or any, on Maxwell and Stefan\'s own equations', () => {
+  const Tt = 328.5, rt = GAS_CONSTANT * Tt, cT = 99.4e3 / rt, names = ['acetone', 'methanol', 'air'], D = { 'acetone|methanol': 8.48e-6, 'acetone|air': 13.72e-6, 'methanol|air': 19.91e-6 }, L = 0.238;
+  const hold = (x) => ({ type: 'equilibrium', mu: rt * Math.log(cT * x) });
+  for (const [bottom, top] of [[[0.319, 0.528], [1e-6, 1e-6]], [[0.6, 0.39], [0.01, 0.02]], [[0.3, 0.3], [0.3, 0.2]]]) for (const c0 of [undefined, { acetone: 0.9 * cT, air: 0.05 * cT }]) {
+    const r = apiCompile({ T: Tt, species: names.map((name) => ({ name, z: 0, cRef: 1 })), materials: { gas: { epsr: 0, species: Object.fromEntries(names.map((q) => [q, { mu0: 0 }])), maxwellStefan: { closure: { total: cT }, D } } },
+      regions: [{ name: 'tube', material: 'gas', length: L, ...(c0 && { c0 }) }],
+      contacts: { left: { species: { acetone: hold(bottom[0]), methanol: hold(bottom[1]), air: 'blocked' } }, right: { species: { acetone: hold(top[0]), methanol: hold(top[1]), air: hold(1 - top[0] - top[1]) } } } }).solve();
+    assert.ok(r.ok, r.reason);
+    const N = names.map((q) => r.flux[q][0]), Dij = (i, j) => D[`${names[Math.min(i, j)]}|${names[Math.max(i, j)]}`];
+    assert.ok(Math.abs(N[2]) < 1e-9 * N[1], `the air stands still: ${N[2]}`);
+    // c_T·dx_i/dz = Σ_j (x_i N_j − x_j N_i)/Đ_ij, from the top down by RK4
+    const slope = (x) => x.map((xi, i) => x.reduce((t, xj, j) => (j === i ? t : t + (xi * N[j] - xj * N[i]) / Dij(i, j)), 0) / cT), n = 2000, h = -L / n;
+    let x = [...top, 1 - top[0] - top[1]];
+    for (let k = 0; k < n; k++) { const a = slope(x), b = slope(x.map((v, i) => v + (h / 2) * a[i])), c = slope(x.map((v, i) => v + (h / 2) * b[i])), d = slope(x.map((v, i) => v + h * c[i])); x = x.map((v, i) => v + (h / 6) * (a[i] + 2 * b[i] + 2 * c[i] + d[i])); }
+    for (const i of [0, 1]) assert.ok(Math.abs(x[i] - bottom[i]) < 1e-3, `${names[i]} at the liquid ${x[i]}, held at ${bottom[i]} (fluxes ${N})`);
+  }
 });

@@ -2,8 +2,8 @@
 // closed forms: a Debye length √(εRT/(F²Σz²c)), L²/D, a bath's level (μ° + RT ln(c/c_ref))/(zF).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compile, FARADAY, GAS_CONSTANT, EPS0, DefinitionError } from '../src/index.js';
-import { describe, semiconductor, ohmic, bath, aqueous, metal, half, waterMu0, IONS, units } from '../src/kit.js';
+import { compile, FARADAY, GAS_CONSTANT, EPS0, AVOGADRO, DefinitionError } from '../src/index.js';
+import { describe, semiconductor, ohmic, bath, aqueous, metal, half, waterMu0, IONS, SEMICONDUCTORS, units } from '../src/kit.js';
 
 const Si = semiconductor('Si');
 const pn = (grid = { hmin: 1e-9, hmax: 20e-9 }) => ({
@@ -126,4 +126,28 @@ test('several electrons in one step: the Tafel slopes they give, a warning where
   const dev = compile(def(alpha)), at = (I, from) => { const r = dev.solve({ ...(from && { from }), I: { right: I } }); assert.ok(r.ok, r.reason); return r; };
   const a = at(0.1), b = at(10, a), eta = (r) => { const k = r.x.indexOf(r.x.at(-1) - 1e-6); return r.terminals.right.V - r.phi[k]; };
   assert.ok(Math.abs((eta(b) - eta(a)) / 2 - 0.12) < 1e-3, `${eta(b) - eta(a)} V over two decades`);
+});
+
+test('the dielectric relaxation time is ε/σ, σ by the carriers there and their own D: a p layer\'s holes, an intrinsic layer\'s both, a salt\'s two ions', () => {
+  const relax = (def) => Object.fromEntries([...describe(def).matchAll(/dielectric relaxation in (\w+): ~([\d.]+) (\w?)s/g)].map(([, name, v, p]) => [name, v * { '': 1, m: 1e-3, µ: 1e-6, n: 1e-9, p: 1e-12, f: 1e-15 }[p]]));
+  // (σ = q(nμ_n + pμ_p), from the tabulated mobilities)
+  const q = FARADAY / AVOGADRO, near = (got, want, what) => assert.ok(Math.abs(got / want - 1) < 6e-3, `${what}: ${got} s, expected ${want}`);
+  for (const [name, mun, mup] of [['Si', 1500, 450], ['GaAs', 8500, 400]]) {
+    const eps = SEMICONDUCTORS[name].epsr * EPS0, def = { ...pn(), library: [semiconductor(name)], bulkReactions: [] };
+    def.regions = def.regions.map((g) => ({ ...g, material: name }));
+    const t = relax(def);
+    near(t.n, eps / (q * 1e17 * mun * 100), `${name} n`); // (cm⁻³ · cm²/Vs · 100 = S/m per C)
+    near(t.p, eps / (q * 1e16 * mup * 100), `${name} p`);
+  }
+  // germanium doped below its n_i: p = N_A/2 + √(N_A²/4 + n_i²), and n as many less N_A
+  const Ge = SEMICONDUCTORS.Ge, NA = 1e13, ni2 = Ge.Nc * Ge.Nv * Math.exp((-Ge.Eg * FARADAY) / (GAS_CONSTANT * 300)), p = NA / 2 + Math.sqrt(NA ** 2 / 4 + ni2);
+  const ge = relax({ T: 300, library: [semiconductor('Ge')], regions: [{ name: 'bar', material: 'Ge', length: 1e-3, acceptors: units.perCm3(NA) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) } });
+  near(ge.bar, (Ge.epsr * EPS0) / (q * 100 * (p * Ge.mup + (p - NA) * Ge.mun)), 'Ge');
+  // 100 mM KCl: κ = F²c(D₊ + D₋)/RT, from c0 or from the bath
+  const c = { 'K+': 100, 'Cl-': 100 }, kappa = (FARADAY ** 2 * 100 * (IONS['K+'].D + IONS['Cl-'].D)) / (GAS_CONSTANT * 298.15);
+  for (const c0 of [undefined, c]) {
+    const lib = aqueous(['K+', 'Cl-']);
+    const t = relax({ T: 298.15, library: [lib], regions: [{ name: 'salt', material: 'water', length: 1e-7, ...(c0 && { c0 }) }], contacts: { left: bath(c, { reference: 'Cl-', V: 0 }), right: bath(c, { reference: 'Cl-', V: 0 }) }, grid: { hmin: 1e-10, hmax: 1e-9 } });
+    near(t.salt, (lib.materials.water.epsr * EPS0) / kappa, 'KCl');
+  }
 });

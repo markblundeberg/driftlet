@@ -8,7 +8,8 @@
 // thermodynamics. The second routes: that warm start, thermodynamics, and the diode law's slope.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compile } from '../src/index.js';
+import { compile, units } from '../src/index.js';
+import { ohmic as contact, semiconductor } from '../src/kit.js';
 
 const T = 150, VT = (8.314462618 * T) / 96485.33212;
 const Si = { T, epsr: 11.9, species: { 'e-': { D: 0.010376430858179034, mu0: 0, cRef: 16.438498087533354 }, 'h+': { D: 0.0026726534665255978, mu0: 111145.38034031946, cRef: 6.1057278610838175 } } };
@@ -54,4 +55,33 @@ test('a 150 K diode held at −10 A/m², past its reverse saturation (~3e-26 A/m
   const r = diode().solve({ I: { right: -10 } });
   assert.equal(r.ok, false);
   assert.match(r.detail, /a march in right's voltage, held there instead, reached -3\.\d+ V \(-?\d\.\d+e-2\d A\/m²\) in 120 steps without crossing the held -10 A\/m²/);
+});
+
+// A gallium arsenide diode whose held end takes its minority carriers at a surface velocity, not as many as come. Held at a voltage it solves at any; at 2.7.0 the current it
+// passes there had no cold solve, nor the same voltage behind a resistance ("the drive ramp stalled at 0.00%": a ten-thousandth of the current is 0.3 V from the rest). The
+// march above now takes both, and closes in on the crossing at held voltages before it lands. The answer is the held one, the terminal's V among it.
+test('a GaAs diode with a surface velocity at its other end, driven cold by the current it passes and behind a resistance: the voltage it was held at', () => {
+  for (const [v, ends] of [[10, 'one'], [1e3, 'both']]) {
+    const slow = { ...contact({ V: 0 }), phi: { type: 'pinned', zeroCharge: 'neutral' }, species: { 'e-': { type: 'velocity', v }, 'h+': { type: 'velocity', v, offset: 0 } } };
+    const dev = compile({
+      T: 300, library: [semiconductor('GaAs')],
+      regions: [{ name: 'p', material: 'GaAs', length: 5e-7, acceptors: units.perCm3(1e17) }, { name: 'n', material: 'GaAs', length: 2e-6, donors: units.perCm3(1e16) }],
+      bulkReactions: [{ equation: 'e- + h+ = 0', srh: { GaAs: { tauN: 1e-7, tauP: 1e-7 } } }], contacts: { left: ends === 'both' ? slow : contact({ V: 0 }), right: slow },
+    });
+    for (const V of [0.3, -1]) {
+      const held = dev.solve({ V: { left: V } }), I = held.terminals.left.current;
+      assert.ok(held.ok, held.reason);
+      const say = (how) => `v ${v} m/s at ${ends}, ${V} V, ${how}`;
+      const driven = dev.solve({ I: { left: I } });
+      assert.ok(driven.ok, `${say('its current')}: ${driven.reason}`);
+      assert.ok(Math.abs(driven.terminals.left.V - V) < 1e-6, `${say('its current')}: ${driven.terminals.left.V} V`);
+      for (const R of [Math.abs((0.1 * V) / I), Math.abs(V / I)]) {
+        const r = dev.solve({ V: { left: V + I * R }, R: { left: R } });
+        assert.ok(r.ok, `${say(`behind ${R}`)}: ${r.reason}`);
+        assert.ok(Math.abs(r.terminals.left.current / I - 1) < 1e-6 && Math.abs(r.terminals.left.V - V) < 1e-6, `${say(`behind ${R}`)}: ${r.terminals.left.V} V, ${r.terminals.left.current} for ${I} A/m²`);
+      }
+      // (and from a state: its own, driven otherwise)
+      assert.ok(dev.solve({ from: dev.solve({ V: { left: 0 } }), I: { left: I } }).ok, say('from its rest'));
+    }
+  }
 });

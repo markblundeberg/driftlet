@@ -127,8 +127,6 @@ first two.
 - **A surface nearly full whose sites nothing fills or frees** solves only to a bare fraction of
   2e-8, and two couples on one to about 1e-14: the law sums amounts that hold the bare sites in
   their last digits. A law written on the bare sites themselves would lift both.
-- **Two routes to a degenerate diode's current differ by 3e-5,** driftlet's and an independent
-  BVP's, both converged far below that. Held at 1e-4 in statistics.test.js and not attributed.
 
 ### Steps advance could save
 

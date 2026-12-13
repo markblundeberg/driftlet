@@ -94,6 +94,29 @@ test('the drawn law: the root of g(r), its sign the affinity\'s (dissipative), i
   near(butlerVolmerDrawn.value(p, y, new Float64Array(y.length)), (rf - rb) / (1 + rf * kap[0] + rb * kap[1]), 1e-13, 'one to one');
 });
 
+// Driven far past what its layer lets through, a reactant's plane runs out, (1 − |ν|κr)^|ν| = r/r̄_f: the rate is the layer's limit 1/(|ν|κ), which neither the
+// affinity nor the plane's own concentration moves. At 2.7.0 its slopes there were the undrawn rate's rounding over the resistance, 0.18 of the rate a thermal unit for
+// 6e-13, or NaN past 1e16 of the limit, and the rate itself a part in 10⁷ off.
+test('a rate drawn far past its layer\'s limit: the limit, its slopes in the affinity the few parts in 10¹³ that are left', () => {
+  for (const [nu, k0] of [[-2, 1e-11], [-1, 1e-11], [-1, 1e5], [-3, 1e-3]]) for (const a of [60, 90, 120, 300]) {
+    const alpha = 0.6, q = -nu, s = 3, c = [5, 5], out = { dKdc: new Float64Array(2) }, D = 1e-10, p = [k0, alpha, 1, q * (1 - alpha), nu, D, 1, 2, A, 1000, 1000, 1, -1];
+    layerResistance(Float64Array.from(c), Float64Array.of(1, -1), 2, -s, A, -1, out);
+    const kappa = out.K / (D * c[1]), zeta = -4, x = [zeta, a, -s, ...c.map((v) => Math.log(v / 1000))], slope = new Float64Array(5), r = butlerVolmerDrawn.value(p, x, slope);
+    // (d, what the draw leaves of the reactant: d^q = r/r̄_f − the backward rate's share, e^{−a}; by its own logarithm, from r at its limit)
+    const limit = 1 / (q * kappa), rf = k0 * Math.exp(q * (1 - alpha) * zeta + alpha * a);
+    if (!(rf > 1e6 * limit)) continue;
+    let d = Math.exp(Math.log(limit / rf) / q);
+    for (let k = 0; k < 50; k++) d = Math.exp(Math.log((limit * (1 - d)) / rf + Math.exp(-a)) / q);
+    near(r, limit * (1 - d), 1e-14, `ν ${nu}, a ${a}: the rate`);
+    // ∂r/∂a = (α·r̄_f·d^q + (1 − α)·r̄_b)/(1 + r̄_f·d^{q−1}·q²κ), ∂r/∂ζ = e·r over the same
+    const over = 1 + rf * Math.exp((q - 1) * Math.log(d)) * q * q * kappa;
+    near(slope[1], (alpha * rf * d ** q + (1 - alpha) * rf * Math.exp(-a)) / over, 1e-9, `ν ${nu}, a ${a}: ∂r/∂a`);
+    near(slope[0], (q * (1 - alpha) * r) / over, 1e-9, `ν ${nu}, a ${a}: ∂r/∂ζ`);
+    // (and moved by the layer's drop as the limit is: dr = −r·dK/K)
+    near(slope[2], (-r * out.dKds) / out.K, 4 * d + 1e-9, `ν ${nu}, a ${a}: ∂r/∂s`);
+  }
+});
+
 test('Frumkin\'s dip: ferricyanide at a negatively charged electrode in 0.1 M KCl, the analytic face its closed form, drawn; undrawn it overshoots; the resolved electrode converges to it', () => {
   // The closed form (draw-fixtures.js faceRate): Stern C in series with the multi-ion Gouy–Chapman
   // layer for φ2, Butler–Volmer at the plane's concentrations, and each participant drawn by its K (by
