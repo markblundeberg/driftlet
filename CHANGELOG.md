@@ -5,6 +5,9 @@ major version.
 
 ## Unreleased
 
+- **Letting go of a drive mid-decay, and running on to rest, takes a half to a seventh of the steps** where the call before had been read
+  mid-decay and had to rerun: its careful steps went on for a current long gone by the time it was read. Frames through a decay take the
+  same steps as before, and every current keeps its promise.
 - **`solve()` finds its way where it used to say "couldn't find a steady state here".** A semiconductor in water with no supply, a catalyst or
   a carrier lifetime at the top of its slider, a photoanode in the dark, a cell at open circuit, a current past a switch's turning point: a fresh solve could refuse a setting
   that small steps from a nearby one reached. It now takes those steps itself, and better ones first. On a page that met 611 refusals over 253
