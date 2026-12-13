@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { root } from '../tools/repo.js';
-import { pageTheory } from '../tools/demo-page.js';
+import { pageTheory, recordingPlot, runPage, says } from '../tools/demo-page.js';
 
 const demos = join(root, 'demos');
 const text = (f) => readFileSync(join(demos, f), 'utf8');
@@ -386,7 +386,7 @@ test('demos/bistable.html: its folds are where the load line is tangent, and the
     const between = t.points.slice(folds[0].between[1] + 2, folds[1].between[0] - 1);
     assert.ok(between.length > 3 && between.every((p) => p.mark === 'unstable' && !(p.im > 0)), `R ${R}: the middle branch, ${between.map((p) => p.mark).join(' ')}`);
     // Outside the S and its Hopf stretch, nothing grows (2.0 certifies these 'stable' under a
-    // potentiostat, and behind R so far says 'undecided': the todo test below).
+    // potentiostat, and behind R says 'undecided': the test below).
     const last = Math.max(...t.events.map((e) => e.between[1]));
     const outside = t.points.filter((p, k) => (k < hopf[0].between[0] && p.U > hopf[0].U + 1e-3) || k > last);
     assert.ok(outside.length > 20 && outside.every((p) => p.mark !== 'unstable'), `R ${R}: outside the S`);
@@ -405,10 +405,11 @@ test('demos/bistable.html: its folds are where the load line is tangent, and the
 // 1.x marked the outer branches behind R 'no growing mode found'. 2.0's stability() finds their modes all
 // decaying but certifies neither a complete count (its bound is 174 rows with storage, its basis at most
 // 128; the finite modes number 130) nor the dissipation form (the drive behind R isn't passive), so it
-// says 'undecided', with that reason, and the page draws them thin and grey and shows why
-// (test/stability-reason.test.js; 2.0/bistable-src2's report).
-test('demos/bistable.html: behind R the outer branches are undecided, every mode found decaying, and the page says why', async () => {
-  const { electrode, traceJob, E0, U1 } = await pageTheory(text('bistable.html'), ['electrode', 'traceJob', 'E0', 'U1']);
+// says 'undecided', with that reason (test/stability-reason.test.js; 2.0/bistable-src2's report), and the page
+// draws them solid, labelled 'no growing disturbance found' rather than 'stable'.
+test('demos/bistable.html: behind R the outer branches have no growing mode found, come back from a kick, and the page says no more; its start shows every crossing', async () => {
+  const { electrode, traceJob, settle, topCrossing, E0, E1, U1, Etop, compile } = await pageTheory(text('bistable.html'), ['electrode', 'traceJob', 'settle', 'topCrossing', 'E0', 'E1', 'U1', 'Etop', 'compile']);
+  says(text('bistable.html'), 'The traced states are dashed where driftlet finds a small disturbance that grows, and solid where every one it finds dies away.', 'to call it stable takes knowing there\'s none, which driftlet can show here under a potentiostat but not behind a resistor. So there the solid lines say only that it found none.');
   const t = traceJob(electrode, 0.1, E0, U1), first = t.events.find((e) => e.kind === 'hopf');
   // (the busy branch before its Hopf point: the trace's first stretch, from E0 down; the middle branch
   // comes back up through the same U, unstable)
@@ -416,5 +417,34 @@ test('demos/bistable.html: behind R the outer branches are undecided, every mode
   assert.ok(busy.length > 5);
   assert.deepEqual([...new Set(busy.map((p) => p.mark))], ['undecided']);
   assert.ok(busy.every((p) => p.re < 0), 'every leading mode decays');
-  assert.match(t.undecided ?? '', /Not decided: the mode count is incomplete .*; the dissipation certificate failed/);
+  // a check of the solid lines apart from stability(): the page's kick (20 mV for 1 ms) at each slider's ends and
+  // middle, and the current is back within 1e-4 of itself in 3 s; just past the busy branch's Hopf point it isn't
+  const dev = compile(electrode), kicked = (U, R) => {
+    const s = settle(dev, null, U, R), up = dev.advance({ from: s, to: s.time + 1e-3, V: { left: U - 0.02 }, R: { left: R }, rtol: 1e-4, promise: false });
+    const end = dev.advance({ from: up, to: s.time + 3, V: { left: U }, R: { left: R }, rtol: 1e-4, promise: false }), i = (r) => -r.terminals.left.current;
+    assert.ok(Math.abs(i(up) - i(s)) > 0.1, `U ${U}, R ${R}: the kick moves the current`);
+    return [i(s), i(end)];
+  };
+  for (const [U, R] of [[0, 0.05], [-0.5, 0.05], [-0.6, 0.05], [-1.3, 0.05], [0, 0.1], [-0.9, 0.1], [-1.3, 0.1], [-0.5, 10 ** -0.85]]) {
+    const [a, b] = kicked(U, R);
+    assert.ok(Math.abs(b / a - 1) < 2e-4, `U ${U}, R ${R}: ${a} → ${b} A/m² after a kick`);
+  }
+  const [busyThere, after] = kicked(-0.62, 0.05);
+  assert.ok(busyThere > 8 && after < 1, `past the Hopf point: ${busyThere} → ${after}`);
+  // the page opens on the three crossings, each inside the chart (its axis from E1 to E0 or the top crossing)
+  const html = text('bistable.html'), at = (id) => Number(new RegExp(`id="${id}"[^>]*value="([^"]*)"`).exec(html)[1]), U = at('U'), R = 10 ** at('R');
+  const bare = traceJob(electrode, 0, Etop, E1, { step: 0.003, stability: false });
+  assert.ok(bare.end.startsWith('reached'), bare.end);
+  const crossings = (U, R) => bare.points.flatMap((p, k) => (k > 0 && (p.i - (p.E - U) / R) * (bare.points[k - 1].i - (bare.points[k - 1].E - U) / R) < 0 ? [p.E] : []));
+  assert.equal(crossings(U, R).length, 3, `${crossings(U, R)}`);
+  assert.ok(crossings(U, R).every((E) => E > E1 && E < E0));
+  // "Past about +0.6 V, where the top of the sliders puts the busy state"; and at every corner of them the axis
+  // reaches the top crossing, on the traced curve
+  const max = (id) => Number(new RegExp(`id="${id}"[^>]*max="([^"]*)"`).exec(html)[1]), top = topCrossing(bare, max('U'), 10 ** max('R'));
+  assert.ok(top > 0.6 && top < Etop, `the top crossing ${top} V`);
+  assert.equal(topCrossing(bare, U, R), crossings(U, R)[0]);
+  // what it draws there: solid lines named for what was found, none named stable; under a potentiostat, stable
+  const drawn = async (values) => (await runPage(html, { values, plot: recordingPlot, settle: 200 })).charts.iv.series.map((s) => s.label).filter(Boolean);
+  assert.deepEqual((await drawn({})).filter((l) => /stable|disturbance|undecided/.test(l)).sort(), ['no growing disturbance found', 'unstable', 'unstable, oscillating']);
+  assert.deepEqual((await drawn({ R: -2.5 })).filter((l) => /stable|disturbance|undecided/.test(l)), ['stable']);
 });
