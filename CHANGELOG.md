@@ -3,6 +3,11 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- **The demo pages say what they show.** Every sentence was read against its own simulation, and some two dozen were mended: the voltammetry page
+  opens on a voltammogram's peaks, bistability on its three crossings, and each mended sentence is quoted in a test that checks it.
+
 ## 2.7.0 (2026-12-13)
 
 Light you can turn like a voltage, runs that stop when something happens, and a battery bug fixed: with a voltage table of your own,
