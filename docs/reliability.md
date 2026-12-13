@@ -39,7 +39,7 @@ experiment's, see [against experiment](experiments.md).
 Each result can check itself too: `check(r)` from `driftlet/kit` balances every species' ledger,
 the second law's book (which sees a state that isn't steady inside, where the ledgers'
 transport telescopes away), the conserved amounts of a transient, and the grid (the device
-regridded twice as fine) and the species' order ([checking a result](kit.md#checking-a-result)).
+regridded twice as fine) and the species' order ([checking a result](checking.md#checking-a-result)).
 
 ### The validation table
 
@@ -97,7 +97,7 @@ speed in the suite checks the model against the cable equation; against the squi
 ## Accurate in time: advance's promise
 
 A transient's accuracy is a promise of `advance`'s, stated at its head (src/advance.js) and
-summarised in [device](device.md#advance): at the time a call returns, each terminal current
+summarised in [device](running.md#advance): at the time a call returns, each terminal current
 within `rtol` of itself, each stored amount within `rtol` of itself, each potential within
 (`rtol` + atol) RT (or, once it has moved over 40 RT, `rtol`/40 of its largest excursion), each
 held to 3×. A current or floating voltage past it refuses the call; a state past it comes back
@@ -179,7 +179,7 @@ What's been measured:
 
 The laws hold on any grid, so nothing in a result's books says the grid is too coarse
 ([why](numerics.md#grid-error)). For a steady state, driftlet estimates it from the answer itself:
-[`check(r).gridErrors`](kit.md#how-far-off-the-grid-is) is each reading's signed error, and a cold solve
+[`check(r).gridErrors`](checking.md#how-far-off-the-grid-is) is each reading's signed error, and a cold solve
 warns, `grid.error`, where a current, voltage, supply or reaction total is off by over 1%, or a blocking contact's charge. What's been measured (12
 December 2026, each estimate against the same device on cells 8 and 16 times finer, extrapolated, or 16 and 32 where those hadn't settled):
 
@@ -207,6 +207,14 @@ holds. On 120 random blocking cells at zero charge, with and without a Stern gap
 to some hundred, 192 of 360 impedances were off by over 2%, and each was sized to within 0.5% of its error (Macdonald's closed form). A
 state that holds charge is rougher: on MOS capacitors it said 1.4 times what a finer grid showed. test/signal-layer.test.js
 draws such cells at 0 to 0.15 V through every verb: each reading over 5% off is warned of, or fails `check(r)`.
+
+**Where a rule of thumb is overruled.** `grid.debye` and `grid.drift` read a cell against a layer or a drift, not an
+answer. At a steady state this estimate judges what they doubt: where it puts every current, voltage and reaction (and at a plate
+every charge) within 1%, the place is drawn thinner than a line, and almost nothing reacts inside the layer, they are notes. On
+the 823 of `bench`'s random devices that solve cold (150 drawn from each of 14 families, 13 December 2026) one of them spoke on 109.
+`grid.error` gave the size on 53; 29 were made notes, and cells a third as long agree on all 29, the worst current 0.9% off; 23 are of
+layers past what a solution holds; 4 stay. Where the estimate sees least, 1,200 diodes that recombine inside their depletion layer: 41
+made notes, none over a current 2% off. Without the last condition, 4 of the first 300 were, by 3 to 7%.
 
 **Where it doesn't reach.** Transients have no estimate: run one again on a finer grid. A charging double
 layer whose cells are longer than its Debye length is warned of (`grid.debye`) from its first
@@ -379,7 +387,7 @@ These are measured on 2.0, each with how.
 - **A surface's bare fraction keeps its digits.** Hydrogen's bare fraction is held to 5e-14 within
   1e-11 of the closed form (test/port-surface.test.js), and a tethered couple 1 − 1e-15 covered keeps its total
   (test/polarization.test.js).
-- **What a warning says to do is done.** Each warning's code has a small device in the suite where its message is
+- **What a warning says to do is done.** Each warning's code has a small device in the suite where its `fix` is
   followed, with the numbers it gives, and the warning has to go; on 90 of `bench`'s random devices, each grid
   warning's advice mends the grid in at most three goes (warning-words).
 - **A failed call says so.** A call that can't answer returns `ok: false` with its `reason`, and

@@ -158,13 +158,13 @@ region A                                   region B
                              ^ doubled node: L and R at the same x
 ```
 
-Grids grade geometrically from `hmin` at each region's ends up to `hmax` ([device](device.md#grid);
+Grids grade geometrically from `hmin` at each region's ends up to `hmax` ([device](definition.md#grid);
 src/grid.js, node for node as 1.26.0's, so tools/oracle can compare the two). They're never refined automatically, to avoid performance
 surprises; instead, results report each charged layer's edge cell against its Debye length and an
 analytic diffuse layer's reach, and warn where a resolved double layer is coarser than its 1% law
 ([reliability](reliability.md#known-limits)).
 
-With a [`geometry`](device.md#geometry) the device has a cross-section $`A(x)`$, and every balance is
+With a [`geometry`](definition.md#geometry) the device has a cross-section $`A(x)`$, and every balance is
 for totals through it. A box's volume is $`\int A\,dx`$ over it, and a segment's $`1/h`$ becomes
 $`1/\int dx/A`$, the weighting that makes steady diffusion between two nodes exact for any $`A`$;
 where $`A`$ vanishes at an end (a sphere's centre), that segment takes $`A`$ at its middle. A channel's
@@ -290,7 +290,7 @@ $`\bar\mu`$ the unknown, a non-convex isotherm has three compositions at one lev
 fixed point on the dilute branch, its fold refused within a margin
 ([limits](#limits-what-refuses-and-why)). Rate laws read concentrations in their prefactors and
 $`-\sum\nu\eta`$ in their affinity, so detailed balance is the ideal law's
-([device](device.md#bulk-reactions)).
+([device](definition.md#bulk-reactions)).
 
 ## Reactions and storage
 
@@ -303,7 +303,7 @@ the product isn't finite). Each is exactly zero at $`a = 0`$, free of cancellati
 dissipative ($`r\,a > 0`$ away from 0) whatever its parameters. Its affinity is the compensated sum
 above, so its rate doesn't depend on the order the equation is written in. Electrode kinetics,
 surface sites, gates and analytic double layers are laws of the same kind at a face
-([device](device.md#interfaces)).
+([device](faces.md#interfaces)).
 
 A store's change over a step is computed as a stable finite difference, not as the difference of
 two amounts (src/storage.js): an ideal species' change is its old amount times
@@ -552,6 +552,19 @@ solve](internals.md#steady-solve)):
    driven), the rest is the answer: an equilibrium carries no current. The result says which:
    `diagnostics.march` (`{ terminal, steps, runs, crossed }`, the voltage where it crossed) or
    `diagnostics.equilibrium` (`{ terminal, V }`, the rest's voltage).
+6. Where none of that found a start (not where a ramp met a limit), the last retries, within a fixed
+   amount of work, so that a setting with no answer is still told in time. A terminal behind a
+   resistance that no steady current can pass is solved held at its source's voltage, where it
+   rests. From a state, **a walk** to the drive asked, in steps of at most 0.2 V. Then the cold
+   start again with Newton's steps **taken in densities**: a level whose own correction is past one
+   thermal unit moves by the logarithm of what its density would grow by. (A face that puts
+   electrons into a layer holding none asks their level for $`10^{20}\,V_T`$, and the cap on a step
+   then holds everything else still.) Then a cell at a held current solved **from its other end**,
+   and then the walk from the device's open circuit, or a nearby drive that solves. Where the device
+   has several steady states, the walk's is the one its open circuit leads to as the supply is
+   turned up. A held current past the fold a current ramp stalls at (a switch's) is marched in its
+   voltage again, onto the leg a source would jump to. `diagnostics` says which: `atSource`,
+   `densities`, `otherEnd`, or `walk` (`{ from, runs }`).
 
 Each stage ends in the same Newton and the same identities; none returns a state at another drive or
 of another device. A `budgetMs` stops the policy at an iteration after its first Newton round, with
@@ -619,7 +632,8 @@ strictly neutral) has no charge to keep: its V is set at once by its current at 
 R, on its load line), so row 0 of a cold `advance()` is that state, a liquid junction's voltage already
 there (test/junction-start.test.js). A jump in a held voltage projects the state onto the algebraic rows at the new
 drive, every independent amount kept (src/step-start.js): the instantaneous response, its charge
-per terminal returned as an impulse. A terminal driven by a current or through a resistance keeps
+per terminal returned as an impulse. It converges as a step does, at its rows' rounding where a
+mode of φ rounds above Newton's own tolerance (a face inside one strictly neutral region: 2e-9 $`V_T`$). A terminal driven by a current or through a resistance keeps
 its stored charge across a jump (it passes no impulse). A conductor held by a contact moves rigidly
 with it; its RC, ~1e-14 s for a micron of platinum, is booked as an impulse rather than resolved. A
 conductor no contact holds at a voltage (behind a port's conductance, behind its contact's
@@ -811,10 +825,18 @@ the same carry, exactly.
   (with a light's or a pump's work beside it). So input = dissipation + what leaves at the
   terminals is an identity of the discrete equations, closing to the rows' residuals, with each
   channel's term $`r\,A \ge 0`$ by its law (src/probe.js `ledger`; the kit's `dissipation(r)` splits it
-  by mechanism and place, [kit](kit.md)). Without external work, backward Euler lowers the convex
+  by mechanism and place, [checking](checking.md#where-the-power-goes)). Without external work, backward Euler lowers the convex
   free energy (the field's and the plates' included) on every step: by convexity its change is at
   most the new levels times the step's change of amounts, which is $`-h`$ times the dissipation. BDF2
   can raise it on a step.
+- **While a state moves** the stores take up free energy too. Pairing each balance with its level and the
+  step's own derivative $`D_h`$ of each Gauss row with its $`\hat\phi`$, input = dissipation + out +
+  $`\sum_j \Xi_j\,D_h X_j`$ holds to rounding at every step, $`\Xi_j = \partial F/\partial X_j`$ what a
+  store's amount $`X_j`$ costs to add to. Over a step the stores' free energy changes by
+  $`\Xi_j\,\Delta X_j - B_j`$, with $`B_j = \int_0^1 (1-s)\,\Delta x\,K\,\Delta x\,ds \ge 0`$ from its law's
+  slopes $`K`$, so a run's joules close with one term more, the time steps' own error (`stepError`):
+  first order and positive under backward Euler, second order and of either sign under BDF2. At a jump of
+  the drive the same $`B`$ is the half of the work that is lost at once (src/energy.js).
 
 ## Grid error
 
@@ -856,7 +878,7 @@ sign. For example, 300 µm of lit n-type silicon at 100 V on an 89-node grid has
 where the continuum's is 2.152: 6.79% high. The estimate, made from that grid's answer alone, says 6.74%. The
 same error is a millionth of the terminal current, because the gain is a small difference of two large
 currents. That's why the errors are given signed and in the reading's unit, so that [they can be
-subtracted too](kit.md#how-far-off-the-grid-is).
+subtracted too](checking.md#how-far-off-the-grid-is).
 
 **A layer inside one cell.** These terms are an expansion read from the coarse answer, and where a double layer is
 thinner than the wall's first cell that answer hardly shows the layer: the expansion gives 0.9 of the error at
@@ -891,7 +913,7 @@ layer, the solved charge is $`\sqrt{1 + (h/2\lambda_D)^2}`$ times $`Q_\Pi`$. `gr
 `pressureRatio`. It judges the layer, not the reading: behind a small capacitance in series, a layer hundreds of times
 too stiff can move the plate's charge by 1%.
 
-**A drifting packet** spreads too fast on long cells, by $`a\coth a`$ with $`a = vh/2D`$ ([`grid.drift`](device.md#grid)).
+**A drifting packet** spreads too fast on long cells, by $`a\coth a`$ with $`a = vh/2D`$ ([`grid.drift`](definition.md#grid)).
 Scharfetter–Gummel's hops between nodes have the right directions and the right mean time, but exponentially
 distributed waits, and that randomness is the whole excess. A cleverer rule of hops doesn't help: on a uniform
 grid, any linear scheme of positive rates that drifts at the right speed and obeys detailed balance, jumps of

@@ -683,13 +683,35 @@ export function flowSplit(model, { samples = 64, seed = 1, span = 20 } = {}) {
 // between pump and dissipation (flowSplit checks the dissipation's sign, test/flow.test.js its value
 // against the closed form), for a light's rate and for which kind a channel is booked under.
 export function ledger(model, state, visit) {
-  // (a transient's book needs each store's rate of change too, which a stepped state doesn't carry
-  // whole: its formula's history is the step's. Booked without it, a Stefan tube mid-filling would read
-  // a residual of a tenth of its scale and say nothing)
-  if (state?.status !== 'steady') return { ok: false, reason: `ledger: the state must be a steady state Newton certified (status 'steady'; this one is ${JSON.stringify(state?.status)}): in a transient each store's rate of change belongs in the book, which a stepped state doesn't carry` };
+  // (a transient's stores take up free energy too, which isn't in this book: energy.js has it. Booked
+  // without it, a Stefan tube mid-filling would read a residual of a tenth of its scale and say nothing)
+  if (state?.status !== 'steady') return { ok: false, reason: `ledger: the state must be a steady state Newton certified (status 'steady'; this one is ${JSON.stringify(state?.status)}): while a state moves its stores take up free energy too, which dissipation(r) books` };
+  const L = model.layout, RT = model.RT, outs = new Map();
+  const { input, dissipation, ties, scale: gross, ws, Vhat } = channelBook(model, state, visit), { u, uLo } = state, acc = new Float64Array(2);
+  let scale = gross;
+  for (const h of L.holds) {
+    if (h.neutral) continue;
+    const rb = L.readbacks[h.readback];
+    if (rb.kind !== 'supply') continue;
+    const p = -ws.R[rb.index - L.n] * affine(h.level, u, uLo, Vhat, acc) * RT, name = model.terminals[rb.terminal].name;
+    outs.set(name, (outs.get(name) ?? 0) + p);
+    scale += Math.abs(p);
+  }
+  const inTotal = input.reduce((a, x) => a + x.power, 0), outTotal = [...outs.values()].reduce((a, b) => a + b, 0);
+  return {
+    ok: true, input, dissipation, ties,
+    out: [...outs].map(([terminal, power]) => ({ terminal, power })),
+    residual: inTotal - dissipation - ties - outTotal, scale,
+  };
+}
+
+// The channels' side of that book, at any state, steady or moving: what each dissipates, the work a driven
+// one or a fixed participant brings in, the ties (the kit's dissipation(r) reads a transient's here; what
+// its stores take up and what leaves it are energy.js's).
+export function channelBook(model, state, visit) {
   const L = model.layout, RT = model.RT, Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
   const { u, uLo } = state, ws = evaluate(model, u, uLo, Vhat, workspace(model)), acc = new Float64Array(2);
-  const input = new Map(), outs = new Map();
+  const input = new Map();
   let dissipation = 0, ties = 0, scale = 0;
   const x = new Float64Array(L.channels.reduce((m, c) => Math.max(m, c.inputs?.length ?? 0), 1));
   for (const c of L.channels) {
@@ -722,20 +744,7 @@ export function ledger(model, state, visit) {
     if (key !== null) input.set(key, (input.get(key) ?? 0) + power);
     if (visit) visit(c, { dissipated, input: key === null ? null : { work: key, power }, tie });
   }
-  for (const h of L.holds) {
-    if (h.neutral) continue;
-    const rb = L.readbacks[h.readback];
-    if (rb.kind !== 'supply') continue;
-    const p = -ws.R[rb.index - L.n] * affine(h.level, u, uLo, Vhat, acc) * RT, name = model.terminals[rb.terminal].name;
-    outs.set(name, (outs.get(name) ?? 0) + p);
-    scale += Math.abs(p);
-  }
-  const inTotal = [...input.values()].reduce((a, b) => a + b, 0), outTotal = [...outs.values()].reduce((a, b) => a + b, 0);
-  return {
-    ok: true, input: [...input].map(([work, power]) => ({ work, power })), dissipation, ties,
-    out: [...outs].map(([terminal, power]) => ({ terminal, power })),
-    residual: inTotal - dissipation - ties - outTotal, scale,
-  };
+  return { input: [...input].map(([work, power]) => ({ work, power })), dissipation, ties, scale, ws, Vhat };
 }
 
 // One input as a dual over the given slots: its value, then its weight on each.

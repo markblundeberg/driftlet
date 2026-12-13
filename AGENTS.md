@@ -4,10 +4,11 @@ Guide for coding agents working in this repo: one preparing a pull request, or o
 fork of driftlet for its own use.
 
 - **Read what your change touches,** not everything: the [README](README.md) and
-  [conventions](docs/conventions.md) first, then the page for your area ([device](docs/device.md),
-  [statistics](docs/statistics.md), [numerics](docs/numerics.md), [kit](docs/kit.md),
-  [visualization](docs/visualization.md), [data](docs/data.md), [reliability](docs/reliability.md),
-  [experiments](docs/experiments.md), [templates](docs/templates.md)), and for the source,
+  [conventions](docs/conventions.md) first, then the page for your area (the [device](docs/device.md)'s
+  five and the [templates](docs/templates.md)' three are mapped there; [kit](docs/kit.md),
+  [checking](docs/checking.md), [pages](docs/pages.md), [visualization](docs/visualization.md),
+  [statistics](docs/statistics.md), [numerics](docs/numerics.md), [data](docs/data.md),
+  [reliability](docs/reliability.md), [experiments](docs/experiments.md)), and for the source,
   [internals](docs/internals.md), whose "Where things live" maps it. The docs are the reference: a
   change that makes one untrue fixes it in the same commit, and so with a module's `// CONTRACT`.
   Math in them is $`…`$ inline (a bare $…$ breaks on GitHub) and ```math blocks; the README's is Unicode, for npm.

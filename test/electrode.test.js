@@ -517,7 +517,7 @@ test('a face far from its zero charge: the cold solve refused is reached by a ho
   // 1.9e-18, its metal supplies 2.4e11 A/m² one way at levels of 19 RT; Kirchhoff refused here
   // first until it admitted that rounding, refusal-round2.)
   // What says it's right: the two faces' Butler–Volmer rates, written out here from the levels and potentials the state
-  // has (docs/device.md's law), cancel; and the same cell 1e16 times faster, its rates still 1e-8 of its diffusion and
+  // has (docs/faces.md's law), cancel; and the same cell 1e16 times faster, its rates still 1e-8 of its diffusion and
   // solved in the ordinary way, has the same levels, since both faces' rates scale with k0.
   const coarse = { k0: 1e-30, grid: { hmin: 1e-10, hmax: 4e-9, ratio: 1.2 } }, RT = Rg * 298.15, alpha = 0.4;
   for (const zc of [0.3, 0]) {

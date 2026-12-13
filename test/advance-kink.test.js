@@ -7,7 +7,7 @@ import { compile, FARADAY } from '../src/index.js';
 import { ohmic, aqueous, bath, metal, triangle } from '../src/kit.js';
 
 test('the ferrocene triangle\'s return sweep: no rerun for a kink\'s relaxation, its estimate past the vertex a small part of its scale', () => {
-  // docs/device.md's surface-confined couple under a 0.01 V/s triangle, the whole 120 s cycle recorded every
+  // docs/faces.md's surface-confined couple under a 0.01 V/s triangle, the whole 120 s cycle recorded every
   // 0.5 s. Through the vertex's rate, the first BDF2 step read the double layer's charging current flipping,
   // 2·C·|V̇|·c₃ ≈ 1.3e-3 A/m², as the next landing's error: 667× its scale at 61 s where the true error is 6.2e-9
   // A/m², 0.003× (against a run at rtol 1e-8), and its two reruns took 7,089 steps where this takes 557, the worst

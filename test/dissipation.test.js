@@ -12,7 +12,7 @@
 // - the book: Σ parts = the total = Σ density·volume + Σ sheets on every fixture of the equilibrium
 //   claim biased off rest and the stress families (ports, faces' links, Maxwell–Stefan, mixing,
 //   adsorption, a spherical shell, gates), every part ≥ 0, no channel left unclassified;
-// - refusals: a transient, a copy, a failed result, an impedance's.
+// - refusals: a start, a copy, a failed result, an impedance's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -318,13 +318,12 @@ test('every species channel features.js compiles is a kind dissipation() knows',
 
 // --- refusals
 
-test('refused, saying why: a transient, a carried state, a copy, a failed result, an impedance, extra arguments', () => {
+test('refused, saying why: a carried state, a copy, a failed result, an impedance, extra arguments', () => {
   const dev = ironCell(), rest = dev.solve({ I: { left: 0 } });
   const refuses = (fn, re) => assert.throws(fn, (e) => e instanceof KitError && re.test(e.message), String(re));
   const r = dev.solve({ from: rest, I: { left: -0.5 * Ilim } });
-  const stepped = dev.advance({ from: r, by: 1e-3, promise: false });
-  assert.ok(stepped.ok, stepped.reason);
-  refuses(() => dissipation(stepped), /^dissipation: the state is a transient \(status "\w+"\), and its book needs each store's rate of change/);
+  // (a transient is read too: test/energy.test.js; a start isn't a solution)
+  refuses(() => dissipation(dev.regrid({ hmin: 2e-7, hmax: 2e-6 }).carry(dev.advance({ from: r, by: 1e-3, promise: false }))), /^dissipation: a carried state is a start, not a solution: solve from it/);
   refuses(() => dissipation({ ...rest }), /is a copy \(spread, cloned or posted\)/);
   refuses(() => dissipation(dev.impedance({ from: rest, terminal: 'left', f: [10] })), /an impedance result reads the state it was given and holds none/);
   refuses(() => dissipation(rest, {}), /takes the result alone/);

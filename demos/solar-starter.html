@@ -24,8 +24,8 @@
 <nav class="site"><a class="brand" href="./"><svg viewBox="0 0 84 74" aria-hidden="true"><path class="mark-rail" d="M4 18 C 34 18, 46 20, 58 34 S 72 54, 80 54" stroke-width="5" stroke-linecap="round"/><path class="mark-rail" d="M4 34 C 34 34, 46 36, 58 50 S 72 70, 80 70" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/><path class="mark-trail" d="M44.9 9.7 L38.9 6.1 M41.0 13.4 L32.8 8.5" stroke-width="1.8" stroke-linecap="round" opacity="0.6"/><circle class="mark-dot" cx="52.2" cy="17.1" r="6.2"/></svg>driftlet</a><a href="./">all demos</a><a href="https://github.com/markblundeberg/driftlet">source on GitHub</a></nav>
   <h1>A one-file starter: a solar cell's I–V curve</h1>
   <p>A silicon n⁺p cell under light, its I–V curve recomputed as you move the slider. Every point is a full
-    self-consistent drift–diffusion solve, with electrons and holes recombining (a 0.6 µs lifetime in the
-    base, a 48 µm diffusion length) and an ohmic back contact that takes the carriers that reach it, in a
+    self-consistent drift–diffusion solve, with electrons and holes recombining at traps (a 10 µs lifetime, a
+    190 µm diffusion length in the base) and an ohmic back contact that takes the carriers that reach it, in a
     Web Worker beside the page, so the slider stays responsive while a curve solves. So the short-circuit current, the open-circuit voltage and the fill factor come out of the
     device, not out of the ideal-diode equation: change the lifetime, the base's thickness or its doping in
     one line, or let the light be absorbed with depth (a <code>flux</code> and <code>alpha</code> in place of its <code>rate</code>), and they follow.
@@ -36,17 +36,18 @@
 <span id="Gout"></span>
 <div id="readout"></div>
 <div id="figure"></div>
+<small id="status"></small>
   </div>
   <h2>Checks before you build on it</h2>
-  <p>At G = 50 mol/(m³·s) the cell gives J<sub>sc</sub> = 18.47 mA/cm² and V<sub>oc</sub> = 0.5368 V. The
+  <p>At G = 50 mol/(m³·s) the cell gives J<sub>sc</sub> = 23.99 mA/cm² and V<sub>oc</sub> = 0.5583 V. The
     superposition principle, that the lit curve is the dark curve shifted by J<sub>sc</sub>, puts
-    V<sub>oc</sub> where the dark cell passes J<sub>sc</sub>: 0.5371 V, 0.3 mV away (the page drives the dark
+    V<sub>oc</sub> where the dark cell passes J<sub>sc</sub>: 0.5586 V, 0.3 mV away (the page drives the dark
     cell at that current to find it). It holds this well because the base stays in low injection; the
-    curves part by a few tenths of a percent near the maximum-power point. J<sub>sc</sub> is 38% of the
-    F·G·(101 µm) the light makes, since the base is twice the diffusion length and its back contact
+    curves part by a few tenths of a percent near the maximum-power point. J<sub>sc</sub> is 49% of the
+    F·G·(101 µm) the light makes: the base is thinner than the diffusion length, and its back contact
     recombines what reaches it. A terminal's current, <code>r.terminals.right.current</code>, is into the
     device, and the photocurrent leaves through the p side's contact on the right, so the current delivered
-    is its negative. A solve that fails says why when its result is read, and the readout shows it. The fill
+    is its negative. A solve that fails says why when its result is read, and the line under the figure shows it. The fill
     factor is read at the 20 mV sweep points.</p>
   <h2>The whole page</h2>
   <pre class="recipe" id="recipe"><code>&lt;!doctype html&gt;
@@ -56,14 +57,15 @@
 &lt;span id="Gout"&gt;&lt;/span&gt;
 &lt;div id="readout"&gt;&lt;/div&gt;
 &lt;div id="figure"&gt;&lt;/div&gt;
+&lt;small id="status"&gt;&lt;/small&gt;
 &lt;script type="module"&gt;
 import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/index.js';
-import { ohmic, semiconductor } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
+import { ohmic, semiconductor, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
 import { compileInWorker } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/worker.js';
 import { lineChart, terminalCurve } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/plot.js';
 
-// A silicon n⁺p cell, its electrons and holes drifting, diffusing and recombining (τ ≈ 0.6 µs in the
-// p base) under light that makes pairs uniformly at G mol/(m³·s). Every point is a self-consistent solve,
+// A silicon n⁺p cell, its electrons and holes drifting, diffusing and recombining (at traps, a lifetime
+// of 10 µs) under light that makes pairs uniformly at G mol/(m³·s). Every point is a self-consistent solve,
 // run in a Web Worker so the page stays responsive while it solves.
 const cell = (G) =&gt; ({
   T: 300,
@@ -73,7 +75,7 @@ const cell = (G) =&gt; ({
     { name: 'p', material: 'Si', length: units.um(100), acceptors: units.perCm3(1e16) },
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
-  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-5, tauP: 1e-5 } } }],
   light: G &gt; 0 ? { sun: { material: 'Si', rate: G } } : {},
   grid: { hmin: units.nm(1), hmax: units.um(1) },
 });
@@ -96,10 +98,10 @@ let darkCell, dark; // (made at the first show(), so a Worker that fails says so
 // The page: the I–V curve in the light, and the dark curve shifted by the short-circuit current.
 function plot(light, Jsc, Voc) {
   const shifted = { ...dark, y: dark.y.map((j) =&gt; j + Jsc), dash: true, label: 'dark + J_sc' };
-  return lineChart([{ ...light, label: 'in the light' }, shifted], { ylim: [-5, 40], points: [{ x: Voc, y: 0, label: 'V_oc' }] });
+  return lineChart([{ ...light, label: 'in the light' }, shifted], { ylim: [-5, 55], points: [{ x: Voc, y: 0, label: 'V_oc' }] });
 }
 async function show(G) {
-  const readout = document.getElementById('readout');
+  const readout = document.getElementById('readout'), status = document.getElementById('status');
   let lit;
   try {
     darkCell ??= await compileInWorker(cell(0));
@@ -108,10 +110,11 @@ async function show(G) {
     const light = await curve(lit), Jsc = light.y[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
     const mpp = Math.max(...volts.map((V, k) =&gt; V * light.y[k])); // mW/cm²
     const superposed = (await atCurrent(darkCell, Jsc * 10)).terminals.right.V; // the dark cell, driven at J_sc: where superposition puts V_oc
-    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²` + open.warnings.filter((w) =&gt; !w.note).map((w) =&gt; ` · Warning: ${w.message}`).join('');
+    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²`;
+    status.textContent = statusLine(open); // what can't be trusted in it, if anything
     document.getElementById('figure').innerHTML = plot(light, Jsc, Voc);
   } catch (e) {
-    readout.textContent = `no answer at G = ${G}: ${e.message}`; // a solve that fails says why when read
+    status.textContent = statusLine(e); // (a solve that fails says why when read)
   } finally {
     lit?.release(); // (frees the lit cell in the Worker)
   }
@@ -142,12 +145,12 @@ update();
 </main>
 <script type="module">
 import { units } from '../src/index.js';
-import { ohmic, semiconductor } from '../src/kit.js';
+import { ohmic, semiconductor, statusLine } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
 import { lineChart, terminalCurve } from '../src/plot.js';
 
-// A silicon n⁺p cell, its electrons and holes drifting, diffusing and recombining (τ ≈ 0.6 µs in the
-// p base) under light that makes pairs uniformly at G mol/(m³·s). Every point is a self-consistent solve,
+// A silicon n⁺p cell, its electrons and holes drifting, diffusing and recombining (at traps, a lifetime
+// of 10 µs) under light that makes pairs uniformly at G mol/(m³·s). Every point is a self-consistent solve,
 // run in a Web Worker so the page stays responsive while it solves.
 const cell = (G) => ({
   T: 300,
@@ -157,7 +160,7 @@ const cell = (G) => ({
     { name: 'p', material: 'Si', length: units.um(100), acceptors: units.perCm3(1e16) },
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
-  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-5, tauP: 1e-5 } } }],
   light: G > 0 ? { sun: { material: 'Si', rate: G } } : {},
   grid: { hmin: units.nm(1), hmax: units.um(1) },
 });
@@ -180,10 +183,10 @@ let darkCell, dark; // (made at the first show(), so a Worker that fails says so
 // The page: the I–V curve in the light, and the dark curve shifted by the short-circuit current.
 function plot(light, Jsc, Voc) {
   const shifted = { ...dark, y: dark.y.map((j) => j + Jsc), dash: true, label: 'dark + J_sc' };
-  return lineChart([{ ...light, label: 'in the light' }, shifted], { ylim: [-5, 40], points: [{ x: Voc, y: 0, label: 'V_oc' }] });
+  return lineChart([{ ...light, label: 'in the light' }, shifted], { ylim: [-5, 55], points: [{ x: Voc, y: 0, label: 'V_oc' }] });
 }
 async function show(G) {
-  const readout = document.getElementById('readout');
+  const readout = document.getElementById('readout'), status = document.getElementById('status');
   let lit;
   try {
     darkCell ??= await compileInWorker(cell(0));
@@ -192,10 +195,11 @@ async function show(G) {
     const light = await curve(lit), Jsc = light.y[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
     const mpp = Math.max(...volts.map((V, k) => V * light.y[k])); // mW/cm²
     const superposed = (await atCurrent(darkCell, Jsc * 10)).terminals.right.V; // the dark cell, driven at J_sc: where superposition puts V_oc
-    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²` + open.warnings.filter((w) => !w.note).map((w) => ` · Warning: ${w.message}`).join('');
+    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²`;
+    status.textContent = statusLine(open); // what can't be trusted in it, if anything
     document.getElementById('figure').innerHTML = plot(light, Jsc, Voc);
   } catch (e) {
-    readout.textContent = `no answer at G = ${G}: ${e.message}`; // a solve that fails says why when read
+    status.textContent = statusLine(e); // (a solve that fails says why when read)
   } finally {
     lit?.release(); // (frees the lit cell in the Worker)
   }

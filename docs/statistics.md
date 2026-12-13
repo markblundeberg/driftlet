@@ -95,7 +95,7 @@ states, and it's exact in closed form.
 
 When to give it: where a band carrier under ideal statistics passes a quarter of its
 $`c_{\mathrm{ref}}`$, every result warns (`statistics.degenerate`, as above, with the ratio, the place
-and how far Boltzmann's concentration is off there: 8.5% at a quarter). A band carrier is a
+and how far Boltzmann's concentration is off there: 8.5% at a quarter), as a note while its voltages are within 5 mV. A band carrier is a
 species its material marks `band: 'conduction'` or `'valence'`, as `semiconductor()` does,
 whatever its name.
 
@@ -107,7 +107,7 @@ is the Bikerman / Kilic–Bazant–Ajdari model of a crowded double layer. At la
 counter-ion saturates at $`c_{\mathrm{max}}`$, and the diffuse charge grows as $`\sqrt{\psi}`$ instead
 of exponentially. The layer must then be resolved by the grid (a material of $`\varepsilon > 0`$): a
 face's analytic diffuse layer is Gouy–Chapman's, of ideal ions, and beside ions on a lattice it is
-refused by name ([faces](device.md#interfaces)). With one species it's Langmuir filling of sites.
+refused by name ([faces](faces.md#interfaces)). With one species it's Langmuir filling of sites.
 The dilute reference $`c_{\mathrm{ref}}`$ is kept. To use the half-filling convention of site models
 ($`e^\zeta = x/(1-x)`$), set `cRef` equal to `cMax`.
 
@@ -172,7 +172,7 @@ activity $`\gamma_\pm`$) are measurable. In a strictly neutral ($`\varepsilon = 
 those combinations matter, so that's where this model belongs. With $`\varepsilon > 0`$, the
 resolved double layers depend on the convention.
 
-At a [bath contact](device.md#contacts), the material's model gives the excess at the reservoir
+At a [bath contact](terminals.md#contacts), the material's model gives the excess at the reservoir
 composition. What an electrolyte under a model can't have yet, each refused by name: a port's
 bath through the model, a face's analytic diffuse layer beside it, a graded ε under Debye–Hückel, Maxwell–Stefan
 transport, a flow or eddy mixing, and a permeability at a pinned
@@ -185,7 +185,7 @@ carrier, $`\mathrm{Li}^+ + \mathrm{e}^-`$. Only their neutral combination has a 
 chemical potential, $`\mu_{\mathrm{Li}} = \bar\mu_{\mathrm{Li}^+} + \bar\mu_{\mathrm{e}^-}`$, and the
 host's composition depends on nothing else. That's what an OCV curve measures.
 
-So a host is written as that combination: a [conductor](device.md#materials) (its electrons ohmic,
+So a host is written as that combination: a [conductor](definition.md#materials) (its electrons ohmic,
 no $`\phi`$ inside) that also holds a neutral inserted species on a lattice of `cMax` sites,
 
 ```js nocheck
@@ -230,7 +230,7 @@ $`e^{-78}`$, and nothing passes; where `mu0` sits 20 $`RT`$ (0.51 V) or more abo
 result says so (`definition.host-mu0`), with the `mu0` that puts it on the curve, and a refusal it
 causes names it.
 
-The host meets its electrolyte through a [port](device.md#internal-ports) on its surface layer:
+The host meets its electrolyte through a [port](terminals.md#internal-ports) on its surface layer:
 the port's outside phase is the electrolyte with its Li reference (its terminal Li⁺), and its
 reaction `'Li+ + e- = Li'` takes Li⁺ from it, the host's electrons at the node and Li⁰ into the
 lattice. The rate is Butler–Volmer in the activity $`e^{\zeta}`$ of Li⁰, its transition state taking
@@ -268,7 +268,7 @@ need to wait out the relaxation. (A cold solve with the port's current held keep
 is a contact left out (sealed), and the collector and the port both sit at the surface; there a
 terminal's current is a total through the shell, in A, not A/m².
 
-A host belongs with [conductor regions](device.md#materials) more than with the other
+A host belongs with [conductor regions](definition.md#materials) more than with the other
 statistics here. Both are conductors with no $`\phi`$ of their own:
 - **A metal** is the one-carrier case: its Fermi level is its only unknown.
 - **An insertion host** adds the neutral combination: only its potential sets the composition.
@@ -292,11 +292,11 @@ drifts, up to 11% ([numerics](numerics.md#fluxes)).
 Reaction rates keep their concentration-based prefactors (mass action in $`c`$, and
 $`c/c_{\mathrm{ref}}`$ in the Butler–Volmer forms), while the driving force is always the affinity
 from $`\bar\mu`$. So equilibrium is exact for any statistics, and only the kinetics away from it
-depend on that choice of prefactor ([device](device.md#bulk-reactions)). A host's insertion is
+depend on that choice of prefactor ([device](definition.md#bulk-reactions)). A host's insertion is
 the one exception, in the activity of its Li⁰ ([above](#insertion-hosts)).
 
 Each species moves down its own $`\bar\mu`$. Cross-species transport is Maxwell–Stefan's
-([device](device.md#materials)), under ideal statistics only so far. Note that $`K`$ itself can
+([device](definition.md#materials)), under ideal statistics only so far. Note that $`K`$ itself can
 already be non-diagonal, e.g. on a shared lattice.
 
 ## Example: a lithium host against its OCV

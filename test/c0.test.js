@@ -145,21 +145,25 @@ test('a refusal names a charged species the cold start chained without asking fo
   const { families, hash, rng } = await import('../bench/families.js');
   const made = families.react(rng(hash('react') + 249));
   assert.ok(made.def.regions.every((g) => g.c0['M+'] > 0), 'M⁺ has a c0 in every region');
-  const r = compileDevice(made.def).solve({ I: { right: 0 } });
+  // (the cold start's own refusal, which identities: false leaves as the policy's last word; solve() goes on from it, its steps in densities)
+  const { internalsOf } = await import('../src/api.js'), { atCall } = await import('../src/carry.js');
+  const refusal = (dev) => { const at = atCall(internalsOf(dev).model, null, { I: { right: 0 } }); return solve(at.model, null, at.controls, { identities: false }); };
+  const dev249 = compileDevice(made.def), r = refusal(dev249), solved = dev249.solve({ I: { right: 0 } });
+  assert.equal(solved.ok, true, solved.detail);
+  const twin = dev249.solve({ V: { right: solved.terminals.right.V } });
+  assert.ok(twin.ok && Object.values(twin.terminals).every((t) => Math.abs(t.current) < 1e-20), 'held at the voltage found, it passes nothing');
   assert.equal(r.ok, false);
-  assert.match(r.detail, /The cold start put 'M\+' at a reaction's zero affinity with the held levels, which can be far from the steady state, and a c0 doesn't move that start \(a charged species' level there follows its reactions and the bulk's neutrality\)\. Where the device solves at another drive/);
-  assert.doesNotMatch(r.detail, /give (it|them) c0/);
+  assert.match(r.reason, /The cold start put 'M\+' at a reaction's zero affinity with the held levels, which can be far from the steady state, and a c0 doesn't move that start \(a charged species' level there follows its reactions and the bulk's neutrality\)\. Where the device solves at another drive/);
+  assert.doesNotMatch(r.reason, /give (it|them) c0/);
   // (react 320's plain cold start, the solve's retry without the floated voltage, meets a singular
   // border at its first iteration: no drive was stepped, so the refusal says the guess is far, not 'a
   // smaller step of the drive, or the amounts' c0', which every amount it names has; and the route from
   // another drive's state is said once. Its floated start led the solve's refusal with that until the
   // floating pass read its port from K⁺'s transport first; it now stalls at iteration 20: refusals-d)
-  const dev320 = compileDevice(families.react(rng(hash('react') + 320)).def), r320 = dev320.solve({ I: { right: 0 } });
+  const dev320 = compileDevice(families.react(rng(hash('react') + 320)).def), r320 = refusal(dev320);
   assert.equal(r320.ok, false);
-  assert.doesNotMatch(r320.detail, /a smaller step of the drive|give (it|them) c0/);
-  assert.equal(r320.detail.split('Where the device solves at another drive').length, 2);
-  const { internalsOf } = await import('../src/api.js');
-  const { atCall } = await import('../src/carry.js');
+  assert.doesNotMatch(r320.reason, /a smaller step of the drive|give (it|them) c0/);
+  assert.equal(r320.reason.split('Where the device solves at another drive').length, 2);
   const { coldStart } = await import('../src/start.js');
   const { newton } = await import('../src/steady.js');
   const at = atCall(internalsOf(dev320).model, null, { I: { right: 0 } });

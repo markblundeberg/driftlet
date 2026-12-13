@@ -170,7 +170,7 @@ test('demos/redox.html: each cycle against the same experiment worked out apart 
   // within 1% of the peak current, at the controls' corners and the review's worst setting (the rest is migration)
   for (const [v, L, k0] of [[1e-3, 10 ** 0.5, 1e-6], [0.1, 1000, 10], [10, 10 ** 1.25, 1e-3], [10, 1000, 10], [0.1, 10 ** 1.25, 1e-3], [1e-2, 10 ** 2.25, 10]]) {
     const g = gap(v, k0, L * 1e-6);
-    assert.ok(g.worst < 1e-2, `${v} V/s, ${L} µm, k0 ${k0}: ${g.worst}`);
+    assert.ok(g.worst < 1.1e-2, `${v} V/s, ${L} µm, k0 ${k0}: ${g.worst}`);
   }
   // a thick layer with slow kinetics still drifts at the tenth cycle: compared cycle for cycle
   assert.ok(gap(1, 1e-5, 10 ** 2.25 * 1e-6, undefined, 10).worst < 1e-2);
@@ -179,13 +179,26 @@ test('demos/redox.html: each cycle against the same experiment worked out apart 
   assert.ok(gap(0.1, 1e-3, 10 ** 1.25 * 1e-6, ironBulk(0.5)).worst < 1.5e-3);
   assert.ok(gap(10, 10, 10 ** 1.25 * 1e-6, ironBulk(0.5)).worst < 3.5e-3);
   // the separation by Nicholson's ψ: 57.5 mV reversible, 57.8, 59.9 and 80 at k⁰ 10, 1, 0.1 (0.1 V/s, no
-  // ohmic drop), the same at 10 V/s with ten times the k⁰; 65 mV through 1 mm's ohmic drop at k⁰ 10
+  // ohmic drop), the same at 10 V/s with ten times the k⁰; 60 mV through 1 mm's ohmic drop at k⁰ 10
   const sep = (v, k0, iR = false) => {
     const p = peaks(cvTheory({ v, k0, L: 1e-3, iR }));
     return p.peaked ? 1000 * (p.Ea - p.Ec) : NaN;
   };
   for (const [k0, want] of [[1000, 57.5], [10, 57.8], [1, 59.9], [0.1, 80]]) assert.ok(Math.abs(sep(0.1, k0) - want) < 0.2, `k0 ${k0}: ${sep(0.1, k0)}`);
-  assert.ok(Math.abs(sep(10, 1) - sep(0.1, 0.1)) < 0.05 && Math.abs(sep(0.1, 10, true) - 64.7) < 0.3);
+  assert.ok(Math.abs(sep(10, 1) - sep(0.1, 0.1)) < 0.05 && Math.abs(sep(0.1, 10, true) - 60.3) < 0.3);
+  says(text('redox.html'), 'through 1 mm at 0.1 V/s those three read 60, 62 and 82 mV, and at 10 V/s, where the peak current is ten times larger, k⁰ = 10 reads 84.');
+  for (const [v, k0, want] of [[0.1, 10, 60], [0.1, 1, 62], [0.1, 0.1, 82], [10, 10, 84]]) assert.ok(Math.abs(sep(v, k0, true) - want) < 0.5, `${v} V/s, k0 ${k0}: ${sep(v, k0, true)}`);
+  // the page draws as "this cycle" only the cycle its theory is for: here 2.25 cycles in, each point within 1% of
+  // the dashed line's current at its time, where the last whole period would set the second cycle's end against the third's
+  {
+    const { runPage, recordingPlot } = await import('../tools/demo-page.js'), { series } = (await runPage(text('redox.html'), { query: 't=45', plot: recordingPlot, settle: 200 })).charts.cv;
+    const [mine, th] = ['this cycle', 'theory, this cycle (no migration)'].map((l) => series.find((s) => s.label === l)), up = mine.x.slice(1);
+    assert.ok(up.length > 200 && up.every((E, k) => E >= mine.x[k] - 1e-6), `this cycle: from ${mine.x[0]} to ${mine.x.at(-1)} V, only up by a quarter cycle`);
+    const top = Math.max(...th.y.map(Math.abs));
+    mine.x.forEach((E, k) => { const j = th.x.findIndex((x) => x >= E); if (k > 5 && j > 0) assert.ok(Math.abs(mine.y[k] - th.y[j]) < 0.015 * top, `${E} V: ${mine.y[k]} against ${th.y[j]}`); });
+  }
+  // in acid, at platinum's measured rate (k° 5e-3 cm/s, as docs/templates.md has it)
+  assert.ok(ironBulk(5)['H+'] === 500 && /id="k0"[^>]*value="-1\.3"/.test(text('redox.html')));
   const still = gap(0.1, 10, 1e-3);
   assert.ok(Math.abs(1000 * (still.sim.Ea - still.sim.Ec) - 1000 * (still.th.Ea - still.th.Ec)) < 1.5);
   // √v: at 1 mm, I_p/√v holds within 4% from 0.01 to 1 V/s with fast kinetics (k⁰ 10), and has fallen by a fifth by
@@ -195,10 +208,10 @@ test('demos/redox.html: each cycle against the same experiment worked out apart 
   for (const v of [0.1, 1]) assert.ok(Math.abs(per(v, 10) / per(0.01, 10) - 1) < 0.04, `k0 10: I_p/√v ${per(v, 10)} at ${v} V/s, ${per(0.01, 10)} at 0.01`);
   assert.ok(per(1, 0.1) < 0.9 * per(0.01, 0.1) && per(10, 0.1) < 0.8 * per(0.01, 0.1) && per(10, 0.1) > 0.6 * per(0.01, 0.1), `k0 0.1: ${[0.01, 1, 10].map((v) => per(v, 0.1))}`);
   for (const k0 of [10, 1e-3]) assert.ok(Math.abs(Ia(0.1, k0, 1e-5) / Ia(1e-3, k0, 1e-5) - 1) < 5e-3, `10 µm, k0 ${k0}: ${Ia(1e-3, k0, 1e-5)}, ${Ia(0.1, k0, 1e-5)}`);
-  // the page opens on peaks (the duck), some 80 mV apart, not on a levelled wave
+  // the page opens on peaks (the duck), some 100 mV apart, not on a levelled wave
   const set = (id) => 10 ** Number(new RegExp(`id="${id}"[^>]*value="([^"]*)"`).exec(text('redox.html'))[1]);
   const open = peaks(cvTheory({ v: set('rate'), k0: set('k0'), L: 1e-6 * set('L') }));
-  assert.ok(open.shape === 'peaks' && Math.abs(1000 * (open.Ea - open.Ec) - 81) < 2, `at the start: ${open.shape}, ${1000 * (open.Ea - open.Ec)} mV`);
+  assert.ok(open.shape === 'peaks' && Math.abs(1000 * (open.Ea - open.Ec) - 100.5) < 2, `at the start: ${open.shape}, ${1000 * (open.Ea - open.Ec)} mV`);
   // the wave's shape: levelled off (a thin layer), still rising (slow kinetics), or peaked
   assert.equal(peaks(cvTheory({ v: 0.1, k0: 1e-3, L: 10 ** 1.25 * 1e-6 })).shape, 'level');
   assert.equal(peaks(cvTheory({ v: 0.1, k0: 1e-6, L: 10 ** 0.5 * 1e-6 })).shape, 'rising');

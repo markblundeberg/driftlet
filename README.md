@@ -98,7 +98,7 @@ console.log(on.ok, 'current (A/m²):', on.terminals.right.current.toFixed(2)); /
 ```
 
 The n side uses the lightly doped silicon mobility, so the current is illustrative.
-`on.warnings` flags it at this doping. Give a measured diffusivity with a region's
+The kit's `describe(def)` flags it at this doping. Give a measured diffusivity with a region's
 `grade.species` to model a particular wafer.
 
 ## An electrochemical cell
@@ -134,7 +134,7 @@ for (const V of [0.05, 0.1, 0.2, 0.4]) {
 A result reads its state as plain arrays, ready to plot: `x`, `phi`, and per species `c`, `mu`
 (the electrochemical potential μ̄), `V` (the species voltage) and `Vstd` (the standard level), with
 each terminal's voltage, current and charge, every face's fluxes and reactions, and warnings; see
-[the device reference](docs/device.md). The same device answers `advance()` (a transient),
+[a result's fields](docs/running.md#results). The same device answers `advance()` (a transient),
 `impedance()`, `stability()` and `branch()` (steady states traced round their folds). The
 [kit](docs/kit.md) adds contacts and data, reactions written as equations
 (`'Ag+ + e- = Ag(s)'`), redox levels, level diagrams, slider pages that solve in a Web Worker,

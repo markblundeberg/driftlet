@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../tools/repo.js';
-import { pageTheory, says } from '../tools/demo-page.js';
+import { pageTheory, runPage, says } from '../tools/demo-page.js';
 
 const demos = join(root, 'demos');
 const text = (f) => readFileSync(join(demos, f), 'utf8');
@@ -123,7 +123,7 @@ test('demos/solar.html: the cell against collection theory, superposition and th
   }
 });
 
-test("demos/solar.html: check() at open circuit books every pair and the light's power, and warns of the emitter's statistics, as the page says", async () => {
+test("demos/solar.html: check() at open circuit books every pair and the light's power, and notes the emitter's statistics, as the page says", async () => {
   const { curve, operating, cell, compile } = await pageTheory(text('solar.html'), ['curve', 'operating', 'cell', 'compile']);
   const { check } = await import('../src/kit.js');
   const lifetime = 10 ** -6.2, dark = (await curve(compile(cell(0, 400, 0, lifetime)))).J;
@@ -133,8 +133,8 @@ test("demos/solar.html: check() at open circuit books every pair and the light's
   assert.equal(item('power').ok, true, item('power').summary);
   // "the emitter's electrons, at 10¹⁹ cm⁻³, are a third of the way to the conduction band's effective
   // density of states ... (there they overstate the density by 12% against Fermi–Dirac's)"
-  assert.equal(item('warnings').ok, null);
-  assert.match(report.text, /e- at .* in region 'n⁺' is too dense for Boltzmann statistics, which count 1\.1 times too many there/);
+  assert.equal(item('warnings').ok, true); // (a note: 3 mV, on an axis of a volt)
+  assert.match(report.text, /e- at .* in region 'n⁺' is too dense for the Boltzmann statistics used there, which count 1\.1 times too many/);
 });
 
 // "Where the light's power goes ... each photon absorbed carries ħω, 59.8 mW/cm² at the page's start
@@ -344,23 +344,23 @@ test('demos/solar-starter.html: its checks hold, as the page says', async () => 
   const { cell, curve, atCurrent, volts } = page;
   const voltageAt = async (dev, I) => (await atCurrent(dev, I)).terminals.right.V;
   try {
-    // "At G = 50 ... J_sc = 18.47 mA/cm² and V_oc = 0.5368 V ... superposition ... 0.5371 V, 0.3 mV away"
+    // "At G = 50 ... J_sc = 23.99 mA/cm² and V_oc = 0.5583 V ... superposition ... 0.5586 V, 0.3 mV away"
     const lit = await darkCell.edit({ 'light/sun': cell(50).light.sun }), light = await curve(lit), Jsc = light.y[0];
     // (the curve is the current delivered, out of the p contact, and its axis says so)
     assert.equal(light.ylabel, 'current out of right (mA/cm²)');
     assert.deepEqual(light.x, volts);
     const Voc = await voltageAt(lit, 0), superposed = await voltageAt(darkCell, Jsc * 10);
-    assert.equal(Jsc.toFixed(2), '18.47');
-    assert.equal(Voc.toFixed(4), '0.5368');
-    assert.equal(superposed.toFixed(4), '0.5371');
+    assert.equal(Jsc.toFixed(2), '23.99');
+    assert.equal(Voc.toFixed(4), '0.5583');
+    assert.equal(superposed.toFixed(4), '0.5586');
     // (the lit cell an edit of the dark one, as the page makes it: the same numbers as compiling it lit)
     const { compile } = await import('../src/index.js');
     assert.equal((await curve(compile(cell(50)))).y[0], Jsc);
-    // "the curves part by a few tenths of a percent near the maximum-power point" (0.46 V here: 3.3e-3)
+    // "the curves part by a few tenths of a percent near the maximum-power point" (2.0e-3 here)
     const P = volts.map((V, k) => V * light.y[k]), k = P.indexOf(Math.max(...P));
     assert.ok(Math.abs((dark.y[k] + Jsc) / light.y[k] - 1) < 5e-3, `at ${volts[k]} V: ${(dark.y[k] + Jsc) / light.y[k] - 1}`);
-    // "J_sc is 38% of the F·G·(101 µm) the light makes"
-    assert.equal(Math.round(((Jsc * 10) / (96485.33212 * 50 * 101e-6)) * 100), 38);
+    // "J_sc is 49% of the F·G·(101 µm) the light makes"
+    assert.equal(Math.round(((Jsc * 10) / (96485.33212 * 50 * 101e-6)) * 100), 49);
     // the slider's ends solve, the readout's numbers each a number
     for (const G of [5, 100]) {
       const c = await darkCell.edit({ 'light/sun': cell(G).light.sun }), J = await curve(c);
@@ -453,7 +453,7 @@ test('demos/mos.html: the C–V curves against the ideal ones, where the inversi
   const deep = cornerOf(thick);
   assert.ok(deep > 3e-4 && deep < 5.5e-4, `5 µm of silicon, no generation: ${deep} Hz`);
   // Boltzmann's overcount, as driftlet's own warning has it: 1.3 times at the page's start, 2.4 at the gate's ends
-  says(text('mos.html'), "Its Boltzmann statistics overcount the carriers packed at the surface: 1.3 times at the start, and 2.4 at the gate's ends, worth some 50 mV of bias.");
+  says(text('mos.html'), "Its Boltzmann statistics overcount the carriers packed at the surface, as driftlet warns above the plots: 1.3 times at the start, 2.4 at the gate's ends.");
   {
     const d = compile(mos(NA, 1e-6)), over = [0.8, -3, 2].map((V) => {
       let r = d.solve();
@@ -463,6 +463,7 @@ test('demos/mos.html: the C–V curves against the ideal ones, where the inversi
     });
     assert.deepEqual(over.map(([n]) => n), [1.3, 2.4, 2.4]);
     assert.ok(over.slice(1).every(([, mV]) => mV > 45 && mV < 60), `${over} mV`);
+    assert.match((await runPage(text('mos.html'))).texts.Q, /driftlet warns: .* too dense for the Boltzmann statistics used there, which count 1\.3 times too many/);
   }
   // "Any choice gives the same physics, once the gate's zeroCharge … changes to match: the
   // capacitance comes out the same to every digit" (the library's anchoring: φ on the band edge, no

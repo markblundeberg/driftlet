@@ -3,7 +3,7 @@
 // returns ok: true, done: false, its state and trace, and a warning 'advance.budget'. The next
 // frame follows the straight run's step control, including a trial that was rejected. solve: a solve's work before it
 // converges is no state (a ramp's or a homotopy's is at another drive or another device), so a spent
-// budget is ok: false and done: false, its reason "budget spent, not refused", as 1.x's budgetSpent.
+// budget is ok: false and done: false, its detail "budget spent, not refused", as 1.x's budgetSpent.
 // With no budget the clock is never read and nothing changes: fight to the death. The clock is
 // performance.now(), mocked here as in 1.x's test/steady-budget.test.js.
 import { test } from 'node:test';
@@ -168,7 +168,7 @@ test('advance budgetMs: checked as a time ≥ 0; a recorded frame keeps its trac
   assert.ok(r.trace.t.every((s) => s <= r.time), 'the trace ends where the call stopped');
 });
 
-test('solve budgetMs: one Newton round at least; a spent budget is ok: false, done: false, "budget spent, not refused", and no state; without one the clock is never read', (t) => {
+test('solve budgetMs: one Newton round at least; a spent budget is ok: false, done: false, its detail "budget spent, not refused", and no state; without one the clock is never read', (t) => {
   const clock = ticking(t);
   const dev = compile(diodeDef());
   const plain = dev.solve({ V: { right: 0.5 } });
@@ -182,7 +182,7 @@ test('solve budgetMs: one Newton round at least; a spent budget is ok: false, do
   assert.equal(spent.ok, false);
   assert.equal(spent.done, false);
   assert.match(spent.detail, /^budget spent, not refused: \S+ ms \(budgetMs 0\) before the solve converged \(after \d+ Newton rounds?\); it may converge given more time: a larger budgetMs, or none/);
-  assert.throws(() => spent.state, (e) => e.name === 'ResultError' && /budget spent, not refused/.test(e.message));
+  assert.throws(() => spent.state, (e) => e.name === 'ResultError' && /Not finished: .*\(solve\.budget\)/.test(e.message));
   assert.equal(spent.diagnostics.budget.budgetMs, 0);
   // a budget that lasts: the same answer as none, bit for bit
   const lasting = dev.solve({ V: { right: 0.5 }, budgetMs: 1e9 });

@@ -290,7 +290,7 @@ test('messages speak the API, not the build: a bound said, a profile planned, a 
   assert.match(messages.kf, /kf\.Si: a rate constant ≥ 0 per material \(a profile across the region is planned for 2\.x, not built yet\)/);
   assert.match(messages.reach, /the window \[0\.0000015, 0\.000002\] reaches the right contact, .*end the window short of the contact \(window: \[x0, x1\] with x1 < 0\.000002,/);
   assert.match(messages.width, /the window \[0\.0000015, 0\.0000015\] has no width/);
-  assert.match(messages.debye, /too long for the layer of charge there, about [\d.]+ nm thick/);
+  assert.match(messages.debye, /is too coarse for (?:it|the layer of charge there), about [\d.]+ nm thick/);
   assert.match(messages.wave, /\.V: a waveform is a control .*not part of the device/); // (the facade's own; definition.js's, for the internal API, now says the same)
   assert.match(messages.charging, /^the held current at plate changes a conserved amount at 1\.000e\+0 A\/m² of charge \(what passes in has no way out: a plate or a sealed store charging\): there is no steady state \(advance it\)/);
 });

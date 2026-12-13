@@ -57,7 +57,7 @@ test('a grid that is right says nothing, one a drift\'s warning has spoken for s
   for (const grid of [{ hmin: 1e-9, hmax: 20e-9 }, undefined]) for (const V of [-0.5, 0, 0.4, 0.7]) assert.deepEqual(ok(compile(diode(grid)).solve({ V: { right: V } })).warnings, [], `${V} V`);
   assert.deepEqual(ok(compile(perovskiteCell()).solve()).warnings, []);
   // the lit bar at 100 V on 15 µm cells: grid.drift, once
-  assert.deepEqual(ok(bar(1e-3 * N / tau).solve({ V: { right: 100 } })).warnings.map((w) => w.code), ['grid.drift']);
+  assert.deepEqual(ok(bar(1e-3 * N / tau).solve({ V: { right: 100 } })).warnings.map((w) => [w.code, w.note]), [['grid.drift', undefined]]);
   // a cell whose reaction the grid puts 3% off beside a layer it doesn't resolve: grid.debye names the layer, grid.error the reading
   const { def, plan } = families.echem(rng(hash('echem') + 19)), cell = compile(def), V = ok(cell.solve({ I: { [plan.side]: 0 } })).terminals[plan.side].V, r = ok(cell.solve({ V: { [plan.side]: V + plan.V } }));
   assert.deepEqual(r.warnings.map((w) => w.code), ['grid.debye', 'grid.error']);

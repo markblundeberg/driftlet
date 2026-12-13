@@ -113,10 +113,32 @@ test('record.probes: each probe is checked by name, before any step', () => {
   refused(axon, [{ interface: 'out|in', flux: 'Na+', gate: 'm' }], /^advance: record\.probes\[0\]: a face's probe reads one of flux \(a species' name\) or gate \(a gate's name\)/);
   // (a membrane's links are reported, as r.interfaces reports them: refusal-round2; A⁻ is blocked)
   refused(axon, [{ interface: 'out|in', flux: 'A-' }], /^advance: record\.probes\[0\]\.flux: 'out\|in' reports no flux of "A-" \(it reports Na\+, K\+, Cl-\)/);
-  // a point on the face between two regions: give the side to read
-  refused(axon, [{ x: 1e-6, species: 'K+' }], /^advance: record\.probes\[0\]\.x \(0\.000001 m\) is on the face between "out" and "in": give region, the side to read/);
-  const side = axon.advance({ from: axon.solve(), by: 1e-4, record: { every: 1e-4, probes: [{ x: 1e-6, species: 'K+', region: 'in' }, { x: 1e-6, species: 'K+', region: 'out' }] } });
-  assert.equal(side.ok, true, side.reason);
-  const [inside, outside] = side.trace.probes;
+});
+
+test('record.probes on a face between two regions: the side region names, or else the left one, said where the two sides differ', () => {
+  const axon = compile(axonDef()), rest = axon.solve();
+  const run = (probes) => { const r = axon.advance({ from: rest, by: 1e-4, record: { every: 1e-4, probes } }); assert.equal(r.ok, true, r.reason); return r; };
+  const r = run([{ x: 1e-6, species: 'K+', region: 'in' }, { x: 1e-6, species: 'K+', region: 'out' }, { x: 1e-6, species: 'K+' }, { x: 1e-6, quantity: 'phi' }]);
+  const [inside, outside, plain] = r.trace.probes;
   assert.ok(inside[0] > 5 * outside[0], `K⁺ inside ${inside[0]}, outside ${outside[0]} mol/m³ at the membrane`);
+  assert.deepEqual(plain, outside, 'the left side');
+  const said = r.warnings.filter((w) => w.code === 'record.face');
+  assert.deepEqual(said.map((w) => w.probe), [2, 3], 'the two that named none, K⁺ and the membrane\'s voltage both differing across it');
+  assert.match(said[0].message, /^K\+ is read at 1 µm, right on the boundary of 'out' and 'in', where its two sides differ: [\d.]+ mol\/m³ in 'out', the side shown, and 400 mol\/m³ in 'in'/);
+  // (named as it says, nothing is left to say)
+  assert.deepEqual(run([{ x: 1e-6, species: 'K+', region: 'in' }]).warnings.filter((w) => w.code === 'record.face'), []);
+});
+
+test('record.probes on a face inside one material: one value, the uncut device\'s, and nothing said', () => {
+  // the same salt cut in three at a third and a half, a probe at every sixth of it by a sum of steps, whose last
+  // comes out an ulp past the end
+  const whole = saltDef(), { length, ...region } = whole.regions[0];
+  const cut = { ...whole, regions: [['a', 1 / 3], ['b', 1 / 6], ['c', 1 / 2]].map(([name, part]) => ({ ...region, name, length: part * length })), grid: { hmin: length / 60, hmax: length / 60 } };
+  const xs = []; for (let k = 0, x = 0; k <= 6; k++, x += L / 6) xs.push(x);
+  const probes = [...xs.map((x) => ({ x, species: 'K+' })), ...xs.map((x) => ({ x, quantity: 'phi' })), { x: L * (1 + 4e-16), species: 'K+' }];
+  const run = (def) => { const r = compile(def).advance({ to: tau / 2, rtol: 1e-6, record: { every: tau / 8, probes } }); assert.equal(r.ok, true, r.reason); return r; };
+  const a = run(cut), b = run({ ...whole, grid: cut.grid });
+  assert.deepEqual(a.warnings.filter((w) => w.code === 'record.face'), []);
+  a.trace.probes.forEach((p, j) => p.forEach((v, k) => assert.ok(Math.abs(v - b.trace.probes[j][k]) <= 1e-6 * Math.max(1, Math.abs(v)), `probe ${j} at row ${k}: ${v} cut, ${b.trace.probes[j][k]} whole`)));
+  assert.deepEqual(a.trace.probes.at(-1), a.trace.probes[6], 'an ulp past the end is the end');
 });

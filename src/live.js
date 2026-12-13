@@ -25,7 +25,7 @@
 //   it, and the next frame continues from there (advance({ to, … }) again).
 // Each returns a promise of { result, info }: result the last good result (null before any), info {
 // ms, failed, start ('from' warm, 'carried', 'cold', 'stepped'), reason? (whenever it failed: the
-// call's, a change's error, or the closing), code and detail (the call's, beside its reason), error? (a wrong change, refused alone: an invalid set()
+// call's, a change's error, or the closing), code, fix and detail (the call's, beside its reason), error? (a wrong change, refused alone: an invalid set()
 // or edit() among valid ones made with it; or the closing, the same words), warnings? }. Changes made while one runs are queued; when it ends, every queued set() and edit()
 // is taken together (edits in order, controls merged) and solved once, and all their promises resolve
 // with that answer. Consecutive queued define() calls compile and solve only the latest definition,
@@ -46,6 +46,7 @@ import { compile, CallError, controlsAfter, lightOf, lightSources } from './api.
 import { isWave } from './api-definition.js';
 import { startInWorker } from './worker-device.js';
 import { need, isObj, options } from './kit-error.js';
+import { coded } from './plain-words.js';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -105,6 +106,7 @@ const callControls = (drive) => Object.fromEntries(DRIVES.filter((k) => Object.k
  * @property {'from' | 'carried' | 'cold' | 'stepped'} [start] how the answer was reached
  * @property {string} [reason] why, where it failed (the call's reason, or a change's error), in words for the page
  * @property {string} [code] the call's code, where the call refused ('limit.depleted', …)
+ * @property {string} [fix] what the page's author can write to change that, beside code
  * @property {string} [detail] the solver's own account of it, beside code
  * @property {string} [error] a wrong change, refused alone
  * @property {import('./types.js').Warning[]} [warnings] the answer's warnings
@@ -236,7 +238,7 @@ export function live(def, opts) {
         if (!out.result) {
           // (reason always, on a failure: the call's, or a change refused alone's error)
           if (out.reason ?? out.error) info.reason = out.reason ?? out.error;
-          if (out.detail) Object.assign(info, { ...(out.code && { code: out.code }), detail: out.detail });
+          if (out.detail) Object.assign(info, { ...(out.code && { code: out.code }), ...(out.fix && { fix: out.fix }), detail: out.detail });
           if (out.error) info.error = out.error;
         }
         batch.forEach((j, k) => {
@@ -267,7 +269,7 @@ export function live(def, opts) {
   // the first device, or a whole new definition: compiled, and solved cold at its own drive
   // a refused call's account; after a warm solve and a cold one both refused, the one that names a cause (the warm one's,
   // where neither does), with both in detail
-  const refused = ({ reason, code, detail }) => ({ reason, code, detail });
+  const refused = ({ reason, code, fix, detail }) => ({ reason, code, fix, detail });
   const told = (warm, cold) => (!warm ? cold : { ...(warm.code === 'solve.not-found' && cold.code !== warm.code ? cold : warm), detail: ((a, b) => `${a}; and from cold${a === b ? ', the same' : `: ${b}`}`)(warm.detail ?? warm.reason, cold.detail ?? cold.reason) });
   async function define(d) {
     let next;
@@ -331,11 +333,11 @@ export function live(def, opts) {
       if (good) {
         let from = good;
         if (edited) {
-          let why = null;
+          let why = null, refusal = null;
           try {
             const carried = await next.carry(good);
             from = carried.ok ? carried : null;
-            why = carried.reason;
+            if (!carried.ok) { refusal = carried; why = carried.reason; }
           } catch (error) {
             from = null;
             why = said(error);
@@ -344,7 +346,7 @@ export function live(def, opts) {
           // definition's. The last frame stays, and the device it is of)
           if (!from && transient(good)) {
             drop(next);
-            return { errors, reason: `the edit can't be carried on from this frame (${why}), so the transient stays as it was, on the device before the edit: start the edited device afresh with define()` };
+            return { errors, reason: coded("That change can't be carried into a run under way, so the run stays as it was before it.", 'carry.not-found'), code: 'carry.not-found', fix: `The edit can't be carried on from this frame (${why}): start the edited device afresh with define().`, detail: refusal?.detail ?? why };
           }
         }
         // (a transient frame's state, edited and carried, is the transient's: returned as carried, the

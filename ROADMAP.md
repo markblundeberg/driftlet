@@ -65,8 +65,7 @@ below adds to it.
   need a solve) and n_i; each terminal against SHE in a result; a trap level given against a band
   edge (SRH takes n₁); half-reactions as vacuum anchors.
 - **More of `check(r)`.** Limits that need a device family's theory (V_oc against detailed balance,
-  an ionic RC time), and a transient's steps against its fast and slow time scales. And
-  `dissipation(r)` of a transient: each store's dF/dt, and the time scheme's remainder.
+  an ionic RC time), and a transient's steps against its fast and slow time scales.
 - **More curated devices with a reference result,** as `perovskiteCell()` has IonMonger's scans: a
   silicon cell with silicon's absorption as data, an organic bilayer, an electrochemical cell.
 - **Neurons.** Markov-scheme channels; calcium and the channels it opens; a resistive extracellular
@@ -91,13 +90,9 @@ first two.
   cells of a 100 µm cell it read 33% high at 2 V, on twenty 15%. `grid.depleted` reads the ideal ions' own sum, and here
   the solvent's friction stands in D's place: the ions' friction with one another cancels in the sum, so the same
   accounting should hold with c_S/(c_T·Đ_iS). `check(r)`'s finer solve shows it.
-- **An electrode cell at open circuit, cold.** Three of the ten that bench's stress run opens refuse
-  `I: 0` from nothing (echem 14, 23 and 39 in bench/stress.json), their right terminal the open one.
-  The same cells solve with the left one open, so it's the start's fault, not the device's. A cell
-  whose charged inventory two fast couples share refuses too (fixed-fixtures.js `fuzzerCell` without
-  its slow couple).
-- **A cell behind a large R, loaded to 0 V.** Six of the fifteen that try it in bench's react family
-  refuse (5, 10, 17, 19, 23, 35), each with its reason in bench/stress.json. Not looked into.
+- **A held current past what a junction saturates at** is told slowly: the march in its voltage goes
+  its whole 120 steps, 6 V, before it says so (a lit GaAs stack asked for three times what it gives:
+  3 minutes). A plateau isn't proof of a limit, since a cell's photocurrent is one until it turns on.
 - **A held current at an ohmic contact of a device nothing passes** (a MOS's body at I = 0) is
   refused by name. Its conserved charge telescopes to the gate's, and the law's row makes the system
   singular; probably the body's floating level needs an island's treatment.
@@ -143,7 +138,6 @@ first two.
 Each was open on 1.26 (`v1.26.0`'s ROADMAP.md has the case). 2.0's code is new and nobody has
 measured whether it shares them.
 
-- a cold solve of an n-Si photoanode in Fe²⁺/Fe³⁺ at 0 V against SHE;
 - a floating double layer on a thin polar skin, its φ̂ and levels rattling at short steps;
 - a capacitive electrode with adsorbates at no current, from an uncharged start 1.65 V from its
   balance;

@@ -107,10 +107,11 @@
 // - polarization(r, { interface: 'A|B' } | { port, x }, V, { surface }) (polarization.js) → an
 //   electrode's curves at levels V with the solution beside it held: each reaction's compiled law with
 //   the metal's level moved, r's own rate to the bit at its level; the surface held or in equilibrium.
-// - dissipation(r) (dissipation.js, its contract there) → where the power goes in a steady state: the
-//   second law's book (probe.js ledger, check()'s power item) split by mechanism (each species'
-//   transport, each reaction, each face's transfer) and place, and along x (W/m³ per node, a face's
-//   part a sheet at its x), the parts summing to the book's total; a transient refused, saying why.
+// - dissipation(r) (dissipation.js, its contract there) → where the power goes: the second law's book
+//   (probe.js ledger, check()'s power item) split by mechanism (each species' transport, each reaction,
+//   each face's transfer) and place, and along x (W/m³ per node, a face's part a sheet at its x), the
+//   parts summing to the book's total; for an advance's state also what each store takes up (stored), and
+//   the energies of the run so far (run).
 // - particles(r, { species, dots, weight, cap, cells, random }) (particles.js) → a swarm of dots that
 //   samples r's concentrations, fluxes and reactions' one-way rates; .step(dt), .update(r).
 //   Both read the result's compiled device (they solve nothing), so a copy of a result is refused (a
@@ -120,6 +121,8 @@
 //   last state carried; define(def); advance(opts), one frame from the last result. Each a promise of
 //   { result, info }, the result the last good one; changes made while one runs are solved together.
 //   With worker, the device runs in a Web Worker (src/worker.js, driftlet/worker).
+// - statusLine(...results | infos | errors) (status-line.js) → the one line a page shows: why there is no answer, or what can't
+//   be trusted in the one shown, '' for nothing; the author's fix goes to the console.
 // - perovskiteCell({ V, light, bulkSRH }), PEROVSKITE_SCANS, hysteresis(trace, turn?, { terminal })
 //   (perovskite.js, its contract there): IonMonger's default planar perovskite cell as a plain
 //   definition, IonMonger's own J–V scans of it, and a loop's figures of merit read from a 2.0 trace
@@ -147,6 +150,7 @@ export { particles } from './particles.js';
 export { polarization } from './polarization.js';
 export { dissipation } from './dissipation.js';
 export { live } from './live.js';
+export { statusLine } from './status-line.js';
 export { perovskiteCell, PEROVSKITE_SCANS, hysteresis } from './perovskite.js';
 
 export { KitError };
@@ -173,6 +177,8 @@ export { KitError };
 /** @typedef {import('./polarization.js').Polarization} Polarization */
 /** @typedef {import('./dissipation.js').Dissipation} Dissipation */
 /** @typedef {import('./dissipation.js').DissipationPart} DissipationPart */
+/** @typedef {import('./dissipation.js').DissipationRun} DissipationRun */
+/** @typedef {import('./dissipation.js').EnergyStore} EnergyStore */
 /** @typedef {import('./live.js').Live} Live */
 /** @typedef {import('./live.js').LiveResult} LiveResult */
 /** @typedef {import('./live.js').LiveInfo} LiveInfo */

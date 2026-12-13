@@ -124,7 +124,7 @@ ratios physiology texts still quote, and this is where they come from: Hodgkin a
 "by trial and error" to fit this table.
 
 The model: the membrane as a face with a permeability for each ion (the `permeability` link,
-Goldman's flux: [membranes](device.md#membranes)), between 1 µm of each solution and a bath of it.
+Goldman's flux: [membranes](faces.md#membranes)), between 1 µm of each solution and a bath of it.
 The solutions are strictly neutral, so the membrane's charge is held on each side by an analytic
 diffuse layer (`diffuse`, Gouy–Chapman's). The inside is held at no current, as a cell is, and the
 impermeant ions that make each solution neutral are blocked. Each bath is read by
@@ -221,7 +221,7 @@ potential travelled at 21.2 m/s. Their equations, solved for a travelling wave, 
 
 The model: the axon as a region of strictly neutral axoplasm whose ions drift along it, and the
 membrane as a port along the whole region, with the kit's `hodgkinHuxley` channels and the sea water
-as the port's bath ([a membrane through a window](device.md#a-membrane-through-a-window-gated-channels)).
+as the port's bath ([a membrane through a window](terminals.md#a-membrane-through-a-window-gated-channels)).
 Nothing of cable theory is put in. The small ions share one D, chosen so the axoplasm has their
 35.4 Ω·cm. An electrode in the axoplasm at x = 0 holds −65 mV while the membrane settles, then
 passes a 0.2 ms pulse of current; the far end is sealed.

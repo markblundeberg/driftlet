@@ -5,6 +5,40 @@ major version.
 
 ## Unreleased
 
+- **`solve()` finds its way where it used to say "couldn't find a steady state here".** A semiconductor in water with no supply, a catalyst or
+  a carrier lifetime at the top of its slider, a photoanode in the dark, a cell at open circuit, a current past a switch's turning point: a fresh solve could refuse a setting
+  that small steps from a nearby one reached. It now takes those steps itself, and better ones first. On a page that met 611 refusals over 253
+  settings of its sliders there are none. A setting with no answer is still refused, after a little more work.
+- **A probe can sit on a face between two regions.** `record: { probes: [{ x, quantity: 'phi' }] }` refused a point that fell exactly on one, so an
+  axon cut into regions and read every millimetre showed nothing. The left side is read unless `region` names the other, and where the
+  two sides differ the warning `record.face` says what each has. A last probe a rounding past the device's end reads the end.
+- **A kick to an axon cut into regions** (`advance`, a current or voltage that jumps) was refused at some lengths of its pieces ("ramp it over a short
+  time instead"). The jump had been found; it was asked for more digits than it has.
+- **A cold `advance()` at no current starts though its rest can't be found.** A glucose strip with little glucose and little enzyme refused before its first
+  step, looking for the steady state of a fuel that burns away for good. It starts at the voltage its `c0` gives the open electrode.
+- **Behind a large resistance that no steady current can pass,** a solve loaded to a voltage far from open circuit gives the device at its source's voltage.
+- **A membrane between double layers (`diffuse`) rests quickly.** Once a pulse was over and its layers uncharged, an `advance()` through the
+  rest ran itself again in tiny steps (36,000 where 180 do), or stopped for want of steps: an ion's excess in the layer was held to a
+  thousandth of itself as it went to zero. It's now held as tightly as the voltages that set it. Currents are as accurate as before.
+- **`dissipation(r)` answers while the device moves.** An `advance()`'s result was refused; now a battery charging or a nerve firing shows where
+  its power goes on every frame: what each layer, reaction and contact burns, as before, and beside it `stored`, what each species, field and
+  capacitor takes up or gives back. `run` is the same book in joules since the run began, along a chain of calls: into the wires, into each
+  layer, and left in the device. A drive that jumps onto a capacitor loses half the source's work at once, and says so, and `stepError` is what
+  the time steps themselves leave, the run's error bar. Every `advance()` takes about 3% longer for it. See
+  [while it moves](docs/checking.md#while-it-moves).
+- **What a warning says is now for the learner, and what to do about it has moved.** `message` (and a refusal's `reason`) told the page's
+  reader to write `dev.regrid(warning.regrid)`. It now says what on the screen can't be trusted and by how much, in plain words, and
+  ends in its code, `(grid.error)`; the remedy, with its numbers, is in a new field, **`fix`**. The wording of every `message` and `reason`
+  has changed: if you read a number out of one, read it from `fix` (or the warning's own fields, which are as they were, as are `code`,
+  `detail` and `where`). `unitWarnings`' paths are in `fix` and `where`. docs/codes.md lists what each code asks for.
+- **`statusLine(r)`** (driftlet/kit) is the line of text a page owes its reader: why there's no answer, or what can't be trusted in the one
+  shown, `''` where nothing is wrong. It takes a result, `live()`'s `info` or a caught error, and logs each `fix` to the console.
+- **Fewer false alarms about the grid.** `grid.debye` and `grid.drift` are rules of thumb; at a steady state, warm solves too, the grid's
+  own error estimate now judges what they doubt. Where it finds every current, voltage and reaction within 1%, they are notes: 29 of 109 on random
+  devices, each confirmed on a finer grid. Where a reading is off, `grid.error` says by how much, beside `grid.drift` too, and after a
+  slider's move. A plate's charge still speaks, and a layer that something reacts in.
+- **A note where no plot would show it:** Boltzmann statistics 5 mV off or less, standard potentials for a temperature within 2 K, a
+  held charge an edit moved by 1% or less, a split of the current that can't be read.
 - **A film behind a high barrier no longer keeps the level it started at.** Two films joined through a barrier some 50 RT high or more, with
   only a very slow reaction to set what is in one of them, came back from `solve()` as steady with that film where the cold start had put it,
   its levels up to 0.6 V off: 106 of 1,600 random stacks of films, 19 of them under an `errorBound`. `solve()` now finds such a part and
@@ -12,6 +46,9 @@ major version.
   answer has changed, and some refusals have become answers: a device whose flows "don't balance closely enough to trust" because of such a part
   is solved for it too, four in five of those among the same stacks. An `errorBound` now holds for such a part's level as well. And the result says how long
   the device would need to get there (`solve.slow`, a warning): often longer than anyone has.
+- **`lineChart` takes `bands` and `lines`:** shaded, named stretches of x (a layer, a light's on time), and a dashed, named line at one x or one y
+  (a threshold, a textbook value, the moment shown).
+- **The long reference pages are split, each read whole in one call,** and llms.txt is shorter; docs/device.md and docs/templates.md are now maps of them.
 - **A limiting current that creeps past its limit says so.** In a strictly neutral salt with nothing else to carry the current (a lone
   AgNO₃, the water beside an ion-exchange membrane, a battery's electrolyte), coarse cells let more through than the solution could: on
   cells a tenth of the layer the "plateau" read 11% high at 1 V and went on climbing, with no word from a sweep or a run (only a first, cold solve
@@ -115,6 +152,8 @@ major version.
 - **A weakly charged plate's charge has its error sized** (`grid.error`), at a millivolt and below too.
 - A branch's folds, Hopf points and end have the terminal's `I` beside its `V`. A charge far off is said to be so many times too large or small, whatever its sign.
   `grid.drift` on a steady state speaks of the current, not of a moving packet.
+- **Two demo pages rebuilt:** a Daniell cell with real beakers, which holds its voltage until the copper runs out, and a double layer behind
+  its compact layer, so the slider is the electrode's own potential. Bistability gained an oscillator.
 
 ## 2.7.0 (2026-12-13)
 
@@ -291,7 +330,7 @@ held at a current, should update.
 
 - **`check(r).gridErrors`: each reading's grid error, signed**, in the result's own shape and units, so
   it can be carried through a subtraction: a photoconductor's two currents can each be right to a few parts in a
-  million and its gain 4% off ([example](docs/kit.md#how-far-off-the-grid-is)). `check()`'s grid item now fails
+  million and its gain 4% off ([example](docs/checking.md#how-far-off-the-grid-is)). `check()`'s grid item now fails
   where the estimate is over twice `tol` and the finer solve couldn't see it, as with a `c0` that peaks between two nodes.
 
 - **A double layer charging on a coarse grid is warned of** (`grid.debye`). A 1 mm salt cell on the default grid
@@ -532,7 +571,7 @@ few answers move with no error at all (the last item): read that one even if you
 - **Carry by stated rules**: a closed amount kept in moles, a stretch open to a reservoir kept at its
   levels, a current-held terminal's and a floating conductor's charge kept, a new cross-section read
   per unit of section, a change of `T` at the same composition; what it would have to invent or
-  destroy is refused by name ([regrid, edit and carry](docs/device.md#regrid-edit-and-carry)).
+  destroy is refused by name ([regrid, edit and carry](docs/running.md#regrid-edit-and-carry)).
 - **Readouts**: each terminal's stored `charge` and its `supply` by species; `r.amounts`, what the
   device conserves at its drive; `r.light`; impedance's `currents`, every terminal's per volt of the
   excited one (a transistor's g_m), and `profiles: true`, the response inside the device per volt;
