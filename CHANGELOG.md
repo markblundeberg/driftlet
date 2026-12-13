@@ -5,6 +5,10 @@ major version.
 
 ## Unreleased
 
+- **A film behind a high barrier no longer keeps the level it started at.** Two films joined through a barrier some 50 RT high or more, with
+  only a very slow reaction to set what is in one of them, came back from `solve()` as steady with that film where the cold start had put it,
+  its levels a few thermal units off (0.4 V at worst in some 1,600 random stacks), and at least once under an `errorBound` of 2e-8. `solve()` now finds such a part and solves for it; where it can't, it
+  refuses (`solve.slow`), saying which species, where, and how long they would take to settle. Other devices' answers are the same, to the bit.
 - **An electrode driven far past what its double layer lets through** (an analytic `diffuse` layer repelling the reactant) could stall: there
   the rate sits at the layer's limit, and its slopes were rounding, or `NaN` from some 16 decades past it. Both are right now, at any drive.
 - **A membrane that holds a charge starts from its solutions.** With a `sheetCharge`, or an ion adsorbed on it (`inner`), between strictly
