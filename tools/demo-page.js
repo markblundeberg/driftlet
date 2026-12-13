@@ -7,6 +7,7 @@
 //   runPage(html, { values, query, frames, moves, plot, root, clock, settle, worker }) → { texts, svgs, charts, errors, ms, moved }
 //   pageTheory(html, names) → the named bindings of the page-free head of its script
 //   controls(html) → the page's inputs and selects: [{ id, type, min, max, step, value, options }]
+//   says(html, ...sentences) → asserts that the page's prose has each, as a test of one opens: the quote is the page's
 //   versionsOf(page, { new, base }) → the page's versions, [{ tree, html, from, root }]: with base
 //     the page in another tree (a directory, or a git ref) and here, else the page here alone
 //   treeAt(spec) → a directory holding a tree: spec itself if it's one, else the git ref's files
@@ -35,6 +36,19 @@ export function scriptOf(html) {
   const m = /<script type="module">([\s\S]*?)<\/script>/.exec(html);
   if (!m) throw new Error('the page has no <script type="module">');
   return m[1];
+}
+
+/** The page's prose as it's read: no script, listing or drawing, tags dropped, whitespace collapsed (R<sub>ct</sub> is Rct). */
+export function proseOf(html) {
+  return html.slice(html.indexOf('<main>'), html.indexOf('</main>'))
+    .replace(/<(script|svg|pre)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]*>/g, '')
+    .replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&#x27;', "'").replaceAll('&amp;', '&').replace(/\s+/g, ' ');
+}
+
+/** Throws unless the page's prose has each of these sentences, so that a test quotes what the page says now. */
+export function says(html, ...sentences) {
+  const prose = proseOf(html);
+  for (const s of sentences) if (!prose.includes(s)) throw new Error(`the page no longer says "${s}": bring the check below it up to what it says now`);
 }
 
 const at = (path, dir = root) => pathToFileURL(join(dir, path)).href;

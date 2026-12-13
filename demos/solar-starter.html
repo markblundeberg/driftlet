@@ -96,7 +96,7 @@ let darkCell, dark; // (made at the first show(), so a Worker that fails says so
 // The page: the I–V curve in the light, and the dark curve shifted by the short-circuit current.
 function plot(light, Jsc, Voc) {
   const shifted = { ...dark, y: dark.y.map((j) =&gt; j + Jsc), dash: true, label: 'dark + J_sc' };
-  return lineChart([{ ...light, label: 'in the light' }, shifted], { ylim: [-5, 25], points: [{ x: Voc, y: 0, label: 'V_oc' }] });
+  return lineChart([{ ...light, label: 'in the light' }, shifted], { ylim: [-5, 40], points: [{ x: Voc, y: 0, label: 'V_oc' }] });
 }
 async function show(G) {
   const readout = document.getElementById('readout');
@@ -180,7 +180,7 @@ let darkCell, dark; // (made at the first show(), so a Worker that fails says so
 // The page: the I–V curve in the light, and the dark curve shifted by the short-circuit current.
 function plot(light, Jsc, Voc) {
   const shifted = { ...dark, y: dark.y.map((j) => j + Jsc), dash: true, label: 'dark + J_sc' };
-  return lineChart([{ ...light, label: 'in the light' }, shifted], { ylim: [-5, 25], points: [{ x: Voc, y: 0, label: 'V_oc' }] });
+  return lineChart([{ ...light, label: 'in the light' }, shifted], { ylim: [-5, 40], points: [{ x: Voc, y: 0, label: 'V_oc' }] });
 }
 async function show(G) {
   const readout = document.getElementById('readout');

@@ -158,6 +158,8 @@ What's been measured:
   all they are asked, 7 are skipped and 12 miss something: φ by 2 mV, or 11% of one concentration at one node beside a steep front, at most. In a longer
   run (1200) the largest misses are a cross-section and a length edited together at open circuit, whose
   voltage depends on which comes first, or on having gone out and back, by up to 30 mV.
+- **One run, cut many ways**, `npm run cuts` (bench/cuts.js), in CI: a random transient with `until` run whole, in frames of a budget, in
+  slices, through clones, edits, a Worker and `live()`, all of which must stop at one moment or end in one state.
 - **Whether a slider goes on**, `npm run goes-on` (bench/goes-on.js), in CI: the fuzzer above judges what a carry makes, this that
   there is one. The examples' devices on these pages and the stress families', at rest, at held currents and behind resistances, each with a tenth
   more length, half as much D again, a capacitance, a rate, a μ°: does the state carry, and does the next nanosecond run from it? All

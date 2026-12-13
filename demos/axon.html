@@ -54,10 +54,11 @@
     the ions themselves are solved for, on both sides: the level diagram shows each one's driving force across
     the membrane, through the spike. Vary the stimulus, the temperature, and block channels as tetrodotoxin
     (Na⁺) and tetraethylammonium (K⁺) do; or put the membrane behind the narrow space a squid axon really
-    has outside it, where the K⁺ of each spike piles up. (More about the model below.) With every K⁺
-    channel blocked, the membrane loses its resting K⁺ conductance too and settles near −8 mV, where the
-    Na⁺ channels' window current meets the Cl⁻ leak: that's the model's limit, not what tetraethylammonium
-    does to a real axon, whose spikes it mostly lengthens.</p>
+    has outside it, where the K⁺ of each spike piles up. (More about the model below.) Leave three quarters of
+    the K⁺ channels or fewer and the membrane loses its rest: at 6.3 °C it fires over and over with no stimulus
+    at all. Hodgkin and Huxley's own equations do too, from about 60% down. Leave almost none and it sticks
+    depolarized (near −8 mV with none, where the Na⁺ channels' window current meets the Cl⁻ leak). That's the
+    model; what tetraethylammonium mostly does to a real axon is lengthen its spikes.</p>
   <div class="controls" id="controls">
     <label>stimulus <input id="I" type="range" min="0" max="100" step="0.5" value="10"><output id="IOut"></output></label>
     <label>every <input id="period" type="range" min="4" max="50" step="1" value="25"><output id="periodOut"></output></label>
@@ -142,8 +143,7 @@
   <p>There's no Na⁺/K⁺ pump, so this axon has no true steady state: over hours it would run down to Donnan
     equilibrium, as the <a href="cell.html">resting-potential demo</a> shows. Over the milliseconds watched
     here that doesn't show. The gating currents of the channels' voltage sensors are left out, as Hodgkin and
-    Huxley left them out. Against the space-clamped Hodgkin–Huxley equations with GHK currents, solved
-    separately, the spike agrees to within 1 mV (the <code>gates</code> test).</p>
+    Huxley left them out.</p>
   <section class="illustration">
     <h2>The ions crossing, drawn as dots</h2>
     <p>An illustration of the solution above, not a separate simulation: <code>particles()</code> from the kit

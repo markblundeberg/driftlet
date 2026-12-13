@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { root } from '../tools/repo.js';
-import { pageTheory } from '../tools/demo-page.js';
+import { pageTheory, says } from '../tools/demo-page.js';
 
 const demos = join(root, 'demos');
 const text = (f) => readFileSync(join(demos, f), 'utf8');
@@ -22,6 +22,19 @@ test('demos/cell.html: Mullins–Noda and Cl⁻ at Nernst at the sliders\' corne
     // the pump runs forward, below its static head: the work per cycle, 3Δμ̄_Na − 2Δμ̄_K, under ΔG_ATP
     const g = s.x.length - 1, work = 3 * (s.mu['Na+'][0] - s.mu['Na+'][g]) - 2 * (s.mu['K+'][0] - s.mu['K+'][g]);
     assert.ok(s.interfaces[face].rates[0].rate > 0 && work > 0 && work < p.dG, `${JSON.stringify(p)}: ${work} J/mol of ${p.dG}`);
+  }
+  // each step's sign: cations leak down it (K⁺ out, its step up into the cell; Na⁺ in); and the start's numbers: Na⁺'s
+  // nine times K⁺'s, the leaks (the pump's, the other way) 3 : 2, the permeabilities 25 : 1
+  says(text('cell.html'), "a step's sign says which way that ion leaks (cations down it, anions up), and its size how hard it's pushed, not how fast it goes: at the start Na⁺'s step is nine times K⁺'s and its leak only 1.5 times, its permeability being 25 times less.", "Inside are 142 mM of anions that can't cross (proteins, phosphates, A⁻); outside, 40 mM.");
+  for (const p of states) {
+    const { Vm, o, i } = read(compile(cell(p)).solve()), na = Vm - nernst('Na+', o, i), k = Vm - nernst('K+', o, i);
+    assert.ok(na < 0 && k > 0, `${JSON.stringify(p)}: steps ${na}, ${k} V`); // (so Na⁺ leaks in, K⁺ out, against the pump, forward above)
+    if (p === states[0]) {
+      const u = Vm / VT, ghk = (c0, c1) => (u * (c1 - c0 * Math.exp(-u))) / -Math.expm1(-u); // the flux out per P, Goldman–Hodgkin–Katz
+      const leak = [-p.rNa * ghk(o['Na+'], i['Na+']), ghk(o['K+'], i['K+'])];
+      assert.ok(Math.abs(-na / k - 9.3) < 0.2 && Math.abs(leak[0] / leak[1] - 1.5) < 0.02 && Math.abs(1 / p.rNa - 25) < 0.2, `steps ${na}, ${k} V; leaks ${leak}`);
+      assert.ok(Math.abs(i['A-'] - 142) < 0.01 && Math.abs(o['Na+'] + o['K+'] - o['Cl-'] - 40) < 0.01, `${i['A-']} mM inside, ${o['Na+'] + o['K+'] - o['Cl-']} outside`);
+    }
   }
   // "the pump's vmax is 1.4 × 10⁻⁷ mol/(m²·s), about 840 pumps per µm² at 100 cycles a second"
   assert.ok(pump(50e3).saturating.vmax === 1.4e-7 && Math.abs((1.4e-7 * 6.02214076e23 * 1e-12) / 100 - 843) < 1);
@@ -100,6 +113,36 @@ test('demos/axon.html: the spike against the space-clamped Hodgkin–Huxley equa
     for (let i = 1; i < ts.length; i++) if (Vs[i - 1] < -0.03 && Vs[i] >= -0.03) return ts[i - 1] + ((ts[i] - ts[i - 1]) * (-0.03 - Vs[i - 1])) / (Vs[i] - Vs[i - 1]);
     return NaN;
   };
+  // with part of the K⁺ channels, no rest: at no stimulus and 6.3 °C, the page's equations fire over and over from three
+  // quarters down to a tenth, and not at 80% and up, nor at 5 and 0 (−8 mV with none); the device does at 75% and
+  // doesn't at 80%; Hodgkin and Huxley's own linear ones do at 60% and not at 65%
+  says(text('axon.html'), "Leave three quarters of the K⁺ channels or fewer and the membrane loses its rest: at 6.3 °C it fires over and over with no stimulus at all. Hodgkin and Huxley's own equations do too, from about 60% down. Leave almost none and it sticks depolarized (near −8 mV with none, where the Na⁺ channels' window current meets the Cl⁻ leak).");
+  const T = 273.15 + 6.3, quiet = (k) => ({ I: 0, period: 25e-3, T, na: 1, k, space: 'open' });
+  const fires = (V) => V.reduce((c, v, j) => c + (j > V.length / 2 && V[j - 1] < -0.03 && v >= -0.03 ? 1 : 0), 0);
+  for (const [k, on] of [[1, false], [0.8, false], [0.75, true], [0.5, true], [0.25, true], [0.1, true], [0.05, false], [0, false]]) {
+    const { V } = hhODE(quiet(k), { t0: 0, V: -0.062, m: 0.06, h: 0.55, n: 0.34 }, 0.6, 1e-5), count = fires(V);
+    assert.ok(on ? count >= 10 : count === 0, `K⁺ at ${100 * k}%, no stimulus: ${count} spikes in the last 300 ms, ${V.at(-1)} V`);
+    if (k === 0) assert.ok(Math.abs(V.at(-1) + 0.008) < 1e-3, `no K⁺ channels: ${V.at(-1)} V`);
+  }
+  for (const [k, on] of [[0.8, false], [0.75, true]]) {
+    const p = quiet(k), s = SPACES.open, dev = compile(axon(p)), r = run(dev, settle(dev, p), s.settle + 0.15, p, [{ x: s.x, quantity: 'phi', region: s.outside }, { x: s.x, quantity: 'phi', region: 'axoplasm' }]);
+    const count = fires(Array.from(r.trace.probes[1], (v, j) => v - r.trace.probes[0][j]));
+    assert.ok(on ? count >= 2 : count === 0, `the device, K⁺ at ${100 * k}%: ${count} spikes in the last 75 ms`);
+  }
+  const { channels, rateOf } = await pageTheory(text('axon.html'), ['channels', 'rateOf']), { gates } = channels(quiet(1));
+  const linear = (k) => { // mV-free: V in volts, conductances in S/m² (120, 36, 0.3 mS/cm²), E_Na +50, E_K −77, E_L −54.387 mV, 1 µF/cm²
+    const d = ([V, m, h, n]) => [-(1200 * m * m * m * h * (V - 0.05) + 360 * k * n * n * n * n * (V + 0.077) + 3 * (V + 0.054387)) / 0.01, ...[['m', m], ['h', h], ['n', n]].map(([g, x]) => rateOf(gates[g].alpha, V) * (1 - x) - rateOf(gates[g].beta, V) * x)];
+    let y = [-0.065, 0.053, 0.596, 0.318];
+    const V = [], dt = 1e-5, add = (y, s, f) => y.map((v, j) => v + s * f[j]);
+    for (let j = 0; j < 0.6 / dt; j++) {
+      const a = d(y), b = d(add(y, dt / 2, a)), c = d(add(y, dt / 2, b)), e = d(add(y, dt, c));
+      y = y.map((v, q) => v + (dt / 6) * (a[q] + 2 * b[q] + 2 * c[q] + e[q]));
+      V.push(y[0]);
+    }
+    return fires(V);
+  };
+  assert.deepEqual([1, 0.65].map(linear), [0, 0]);
+  assert.ok([0.6, 0.3].map(linear).every((c) => c >= 10), `${[0.6, 0.3].map(linear)}`);
   // The page's run from its settle, recorded at its probes: V_m (φ in − φ out at the membrane), the
   // gates, K⁺ just outside, and the membrane's K⁺ flux.
   const train = (p, pulses) => {

@@ -873,12 +873,20 @@ most steps.
   `stopped.timeError` is the δt. **Rejected: judging it at the time alone:** a lattice's cutoff 1 ms before
   it filled was 59× over for 0.07 ms, and the reruns that tried to mend that stalled. Not under a
   drive in time, whose clock the shift would be against.
-- **A current's side is read at the end of the step after a jump.** At the jump itself it can read 0 or
-  anything, a metal charging in 1e-19 s.
+- **The side a condition is watched from is the run's, not the call's.** It travels on the state (`state.watched`) with
+  the last readings, so a frame that ends within rtol of a level is still on its way there, and only a stop stands at its
+  level and has to leave it. **Rejected: telling a stop by its distance:** within a scale of the level, as a stop is, a
+  frame loop's cutoff was disarmed whenever a frame happened to end there, and so was one call's by a lamp switched on.
+  A start no call watched stands at a level within a hundredth of its scale.
+- **A current's side is read at the end of the step after a jump,** where its terminal is held at a voltage: at the jump itself it
+  can read 0 or anything, a metal charging in 1e-19 s. Behind a resistance it is (source − V)/R there, and Kirchhoff gives
+  one terminal more. A light's jump moves none.
+- **Several conditions in one step:** the first met at its end may hide another that was met before and left again, so each
+  other's polynomial is looked into once, up to the crossing found.
 - What isn't caught: a peak past the level by under a scale, inside one step. A fixed step that can't be taken
   refuses, as without `until`.
 
-Tests: until.test.js.
+Tests: until.test.js, cuts.test.js, and `npm run cuts` (bench/cuts.js): one random experiment, cut many ways.
 
 #### The clock
 
@@ -1334,7 +1342,7 @@ code there, and below. A warning is never a refusal.
 | `advance.gauss-fallback` | steps back on Gauss's ordinary rows, whose rounding the promise can't see | always |
 | `advance.change-floor` | steps on `errorScale: 'change'`'s floor | always |
 | `advance.past-waveform` | a waveform that ends no later than its call's start | |
-| `advance.waveform-dropped` | a state left inside a waveform, continued without naming its terminal (kept per returned state in api.js, so a Worker's copies don't carry it) | |
+| `advance.waveform-dropped` | a state left inside a waveform, continued without naming its terminal (`state.waves.on`) | |
 | `branch.budget` | `budgetMs` stopped it: the V reached, how to continue | always |
 | `branch.unlocated`, `branch.mismatch` | an event found and not located; growing modes its events don't explain | |
 | `impedance.neutral-bulk` | a frequency past a tenth of an ε = 0 bulk's onset, κ/ε | |
@@ -1378,6 +1386,7 @@ field decides its line here, in carry.js and in `retime`.
 | `gaussAllowance` | advance; a carry's projection | mapped, or its projection's own |
 | `carried` (the linearized error, its e-folds and excursions; or `lost`, `unpromised`) | advance | mapped; dropped across T |
 | `history`: the BDF2 samples and Milne's; `wobble` and `passage` (step control); `next` and `cap` (a frame's); `gaussFirst` | advance | `gaussFirst` alone |
+| `watched` (`until`'s conditions, each with its side, and the last readings; until.js), `waves` (the waveforms that go on, those that ended in a jump here, the past ones said; api.js) | advance | kept |
 | `stepRetry` (a budget spent mid-retry), `atBreakpoint`, `lastStep`, `ties`, `impulses` | advance, for its next call or the reader | dropped |
 
 A solve hands on `time` and `recipe` alone. `retime` shifts every time a state carries, its
