@@ -4,7 +4,7 @@
 // what this one carries.
 //
 //   states    (each one its own device steps on from: a beaker corroding for ever has a steady state, at 10¹² mol/m³, that no step leaves)
-//             at rest; its first terminal open (1 µs); its last at 1 A/m² more (1 ns); each terminal 10 mV off behind 1e-3 Ω·m² (10 ns)
+//             at rest; its first terminal open (1 µs); its last at 1 A/m² more (1 ns), or at nine tenths of a lit cell's current; each terminal 10 mV off behind 1e-3 Ω·m² (10 ns)
 //   edits     each region's length; each face's, port's and contact's capacitance, area, rates and dipole; each material's ε, and
 //             the D and μ° of its first three species
 //
@@ -70,7 +70,10 @@ function* casesOf(compile, name, def, only = null, aside = []) {
   if (!rest.ok) return;
   const names = Object.keys(rest.terminals), states = { rest: () => rest }, from = (o) => () => dev.advance({ from: rest, ...STEPS, ...o });
   states[`${names[0]} open`] = from({ by: 1e-6, I: { [names[0]]: 0 } });
-  states[`${names.at(-1)} 1 A`] = from({ by: 1e-9, I: { [names.at(-1)]: (rest.terminals[names.at(-1)].current || 0) + 1 } });
+  // (a lit cell at rest is at its short circuit, the most its carriers deliver: 1 A/m² past that no edit that flattens them by
+  // 1e-5 leaves an answer, so it's held at nine tenths, under load)
+  const I = rest.terminals[names.at(-1)].current || 0;
+  states[`${names.at(-1)} 1 A`] = from({ by: 1e-9, I: { [names.at(-1)]: dev.definition.light ? 0.9 * I : I + 1 } });
   for (const t of names) states[`${t} behind R`] = from({ by: 1e-8, V: { [t]: (rest.terminals[t].V || 0) + 0.01 }, R: { [t]: 1e-3 } });
   const from0 = [];
   for (const [how, make] of Object.entries(states)) {
