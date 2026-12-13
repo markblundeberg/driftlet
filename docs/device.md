@@ -1603,7 +1603,7 @@ const zp = dev.impedance({ from: rest, f: [0.01, 1e4], profiles: true });
 console.log(zp.points.map(({ profile: p }) => `${Math.hypot(p.c['Ag+'].re.at(-1), p.c['Ag+'].im.at(-1)).toFixed(3)} mM/V`).join(', ')); // => 97.304 mM/V, 3.452 mM/V
 
 const run = dev.advance({ from: rest, by: 1, V: { right: 0.05 }, record: { times: [0.01, 1] } }); // one second, adaptively
-console.log(run.trace.terminals.right.current.slice(1).map((I) => I.toFixed(1)).join(', ')); // => 200.7, 143.7 (A/m², at 0.01 s and 1 s; row 0 is the start)
+console.log(run.trace.terminals.right.current.slice(1).map((I) => I.toFixed(1)).join(', ')); // => 200.7, 143.7 (A/m², at the two times; the first row, the start, left out)
 ```
 
 ### solve
@@ -1931,7 +1931,7 @@ const dev = compile({
 });
 const br = dev.branch({ from: dev.solve(), terminal: 'right', to: 0.4 });
 const last = br.points.at(-1);
-console.log(br.end, br.events.map((e) => e.kind).join(), last.stability.verdict, last.terminals.right.current.toFixed(1)); // => reached to (0.4 V), end, stable, 56.3
+console.log(br.end, br.events.map((e) => e.kind).join(), last.stability.verdict, last.terminals.right.current.toFixed(1)); // => reached to, end, stable, 56.3
 ```
 
 | option | default | what it does |

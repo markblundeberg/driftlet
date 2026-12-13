@@ -1319,6 +1319,7 @@ code there, and below. A warning is never a refusal.
 | `definition.mu0T` | μ° for another temperature, where something reads them | |
 | `definition.host-mu0` | an OCV table whose μ at half full is 20 RT or more below the species' `mu0`, so the rate read against it is tiny | |
 | `units.D` | a diffusivity over 1 m²/s | |
+| `light.silicon` | `siliconSunlight()`'s beams on a material carrying another semiconductor's data | |
 | `units.gates` | Hodgkin and Huxley's gates at rates for another temperature | |
 | `transport.doping-mobility` | silicon's lightly doped mobility at 10¹⁷ cm⁻³ of dopants or more | |
 

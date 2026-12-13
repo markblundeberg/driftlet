@@ -163,7 +163,7 @@ coefficient and a uniform generation rate needs the absorbed fraction and layer 
 `siliconSunlight({ material = 'Si', suns = 1 } = {})` returns five named beams for a definition's
 [`light`](device.md#light), fitted to cumulative absorption in 300 K crystalline silicon from 10 nm
 to 1 mm. `suns` scales the fluxes at fixed spectral shape. Zero keeps the beam names with zero
-flux so a slider can edit the same paths. `SILICON_SUNLIGHT_POWER` gives the full-spectrum
+flux so a slider can edit the same paths. It is silicon's alone (warning `light.silicon` on another semiconductor). `SILICON_SUNLIGHT_POWER` gives the full-spectrum
 irradiance (`incident`) and irradiance by beam name (`bands`), in W/m² at one sun.
 
 ```js
@@ -211,7 +211,8 @@ const r = compile({
   bulkReactions: t.bulkReactions,
   grid: { hmin: units.nm(1), hmax: units.nm(20) },
 }).solve();
-console.log(r.terminals.right.current.toFixed(3), 'A/m²'); // => 1.045 (the srh law with these lifetimes: 1.047)
+// (the srh law with these lifetimes gives 1.047)
+console.log(r.terminals.right.current.toFixed(3), 'A/m²'); // => 1.045
 ```
 
 ## Reactions and half-reactions
@@ -843,7 +844,8 @@ const lit = bar((1e-3 * N) / tau), dark = bar(0), photons = FARADAY * lit.light.
 const current = (r) => r.terminals.right.current, off = (r) => check(r, { refine: false }).gridErrors.terminals.right.current;
 
 const gain = (current(lit) - current(dark)) / photons, error = (off(lit) - off(dark)) / photons;
-console.log(gain.toFixed(3), error.toFixed(3), (gain - error).toFixed(3)); // => 2.104, 0.085, 2.019 (on a grid 480 times finer, 2.018)
+// (on a grid 480 times finer, 2.018)
+console.log(gain.toFixed(3), error.toFixed(3), (gain - error).toFixed(3)); // => 2.104, 0.085, 2.019
 console.log(lit.warnings.map((w) => w.code).join()); // => grid.drift
 ```
 

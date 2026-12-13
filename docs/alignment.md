@@ -180,8 +180,8 @@ const def = {
 const dipole = vacuumDipole(def, { material: 'Si', anchor: 'e-', offset: 4.05 }, { material: 'water', anchor: 'H+', offset: 4.44 });
 def.interfaces = { 'si|sol': { dipole } };
 const r = compile(def).solve(), g = r.region.indexOf(1);
-const EcVsSHE = -(r.Vstd['e-'][g - 1] - level(r, SHE, { standard: true })[g]); // eV, at the face
-console.log(dipole.toFixed(2), EcVsSHE.toFixed(2)); // => 0.39, 0.39 (E_c above SHE by 4.44 − χ)
+const EcVsSHE = -(r.Vstd['e-'][g - 1] - level(r, SHE, { standard: true })[g]); // E_c above SHE at the face, eV: 4.44 − χ
+console.log(dipole.toFixed(2), EcVsSHE.toFixed(2)); // => 0.39, 0.39
 ```
 
 **Solvent | solvent.** Each solvent's own absolute-SHE-type value (its Trasatti-type offset)
