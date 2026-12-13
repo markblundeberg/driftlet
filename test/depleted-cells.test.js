@@ -139,6 +139,7 @@ test('an analytic layer\'s plane past what a solution holds is named with Graham
     // the contact theorem: Σc at the plane, less the bulk's, is q²/(2εRT)
     near(w.total / (200 + (q * q) / (2 * 78.4 * EPS0 * GAS_CONSTANT * T)), 1, 1e-6, `${V} V`);
     assert.equal(w.where, "face 'Au|water'");
+    assert.ok(w.species['Cl-'] > 0.999 * w.total, 'a positive metal draws the anions');
   }
 });
 
