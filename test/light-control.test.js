@@ -291,6 +291,17 @@ test('impedance, stability, branch, dissipation and check read the light of the 
   close(c.gridErrors.terminals.right.current, e.gridErrors.terminals.right.current, 1e-3, "the grid's error in the current");
 });
 
+// (at equilibrium in the dark, detailed balance decides stability, and the light's channels, off, have no part in it)
+test('in the dark at equilibrium, on a plane, a wire and a sphere: stable as the edit to 0 says, the same modes and impedance', () => {
+  for (const geometry of [undefined, { type: 'cylindrical', r0: 1e-6 }, { type: 'spherical', r0: 1e-6 }]) {
+    const dev = compile({ ...diode(), ...(geometry && { geometry }) }), other = dev.edit(scaledLight(dev.definition, 0)), what = geometry?.type ?? 'planar';
+    const a = ok(dev.solve({ light: 0 })), b = ok(other.solve()), sa = ok(dev.stability({ from: a })), sb = ok(other.stability({ from: b }));
+    assert.equal(sa.verdict, 'stable', what); assert.equal(sb.verdict, 'stable', what);
+    close(sa.modes[0].re, sb.modes[0].re, 1e-9, `${what}: the slowest mode`);
+    const f = [1e3, 1e8], za = ok(dev.impedance({ from: a, f })), zb = ok(other.impedance({ from: b, f }));
+    f.forEach((_, k) => close(za.Z.re[k], zb.Z.re[k], 1e-9, `${what}: Re Z`));
+  }
+});
 test('edit, carry and regrid keep the light: by name, an added source at its definition', () => {
   const dev = compile(diode()), a = ok(dev.solve({ light: { sun: 0.2, lamp: 3 } }));
   const thick = dev.edit({ 'regions/p/length': 6e-6 }), b = ok(thick.solve({ from: ok(thick.carry(a)) }));

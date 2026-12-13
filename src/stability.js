@@ -592,7 +592,10 @@ export function balanceCheck(model, ws, tolerance = RECIPROCITY) {
   if (!model.native) return { ok: false, reason: 'not a native device' };
   const L = model.layout, keyOf = (x) => `${Array.from(x.form.slots)}|${Array.from(x.form.weights)}|${x.constant ?? 0}|${JSON.stringify(x.drive ?? [])}`;
   const multiplier = (x) => x.form.slots.length > 0 && (x.drive ?? []).length === 0 && Array.from(x.form.slots).every((s) => L.kind[s] === 'velocity');
-  const channels = L.channels.filter((c) => c.law && c.carries === 'species');
+  // (a light has no affinity: on, it drives the state, and there is no balance to check; off, it isn't there)
+  const lamp = L.channels.find((c) => c.lamp >= 0 && c.law && ws.rate[c.index] !== 0);
+  if (lamp) return { ok: false, reason: `${lamp.id} drives the state` };
+  const channels = L.channels.filter((c) => c.law && c.carries === 'species' && !(c.lamp >= 0));
   // clusters: each group's members, joined by every ungrouped channel whose affinity, or any input, is
   // a member's affinity (a lone channel elsewhere is its own cluster, the check as before)
   const parent = channels.map((_, i) => i), find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
