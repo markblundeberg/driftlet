@@ -1690,8 +1690,10 @@ Notes:
   within `rtol` of itself, each stored amount within `rtol` of itself, each potential within
   (`rtol` + atol) RT, or once it has moved more than 40 RT since the promise began, within
   `rtol`/40 of its largest excursion. Each is held within 3× of that: a current or a floating
-  voltage over it makes the call refuse (`ok: false`, with the terminal and the ratio), and a
-  state over it is returned with the warning `advance.state-error`. The promise begins at a
+  voltage over it by the call's own steps makes the call refuse (`ok: false`, with the terminal and the
+  ratio), and a state over it is returned with the warning `advance.state-error`. Along a chain of calls
+  the errors add up: a reading that is over by what the calls before left is returned too, its error's
+  size in the warning `advance.accuracy` (up to a tenth of a current, or kT/q of a voltage; past that it refuses). The promise begins at a
   solve's state or a cold start, and is carried through a chain of calls. A trace amount that
   stands in for zero can make it expensive: `numerics: { concentrationAtol }` (mol/m³) floors it.
   ([Internals](internals.md#transients) has what the estimate measures, and what was

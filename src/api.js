@@ -67,7 +67,8 @@
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
 // 'advance.budget' (a call budgetMs stopped short of to: the time reached, and a promise over 3× there),
 // 'advance.state-error' (a returned state's carried error over 3× its scale after its reruns, or carried in:
-// where, its ratio, error and scale; floored where concentrationAtol held its level), 'advance.gauss-fallback'
+// where, its ratio, error and scale; floored where concentrationAtol held its level), 'advance.accuracy' (a current or a
+// floating V over 3× its scale by what earlier calls left: what, its error, ratio and carriedIn), 'advance.gauss-fallback'
 // (steps that fell back from Gauss's first form onto the ordinary rows' rounding), 'advance.current-resolution'
 // (a current whose error is over 3·(rtol·|I| + currentAtol) and over its resolution, within the promise only
 // through the resolution its scale adds: the terminal, the error, the resolution; good to about the error),

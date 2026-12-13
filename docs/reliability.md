@@ -101,7 +101,7 @@ summarised in [device](device.md#advance): at the time a call returns, each term
 within `rtol` of itself, each stored amount within `rtol` of itself, each potential within
 (`rtol` + atol) RT (or, once it has moved over 40 RT, `rtol`/40 of its largest excursion), each
 held to 3×. A current or floating voltage past it refuses the call; a state past it comes back
-with the warning `advance.state-error`. The steps hold the error locally, so the promise is
+with the warning `advance.state-error`, and a reading past it by what earlier calls left, with `advance.accuracy`. The steps hold the error locally, so the promise is
 measured, not proved, and it holds where the flow forgets its errors (a decay, a relaxation, a
 response that follows its drive). Each result says how far it thinks it is off, and checking that
 on your own device is one more call:

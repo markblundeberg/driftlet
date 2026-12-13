@@ -717,7 +717,7 @@ function moved(start, P, counts) {
 }
 
 // --- the judgment
-const SAID = { 'advance.state-error': ['potential', 'amount'], 'advance.gauss-fallback': ['potential', 'amount'], 'advance.unstable-rest': ['potential', 'amount', 'current', 'voltage'], 'advance.estimate-lost': ['current'], 'advance.current-unestimated': ['current'], 'advance.change-floor': ['amount'] };
+const SAID = { 'advance.state-error': ['potential', 'amount'], 'advance.accuracy': ['current', 'voltage', 'potential', 'amount'], 'advance.gauss-fallback': ['potential', 'amount'], 'advance.unstable-rest': ['potential', 'amount', 'current', 'voltage'], 'advance.estimate-lost': ['current'], 'advance.current-unestimated': ['current'], 'advance.change-floor': ['amount'] };
 const KINDS = ['potential', 'amount', 'current', 'voltage'];
 // each promised quantity of P, the same quantity's values in the other runs, and each run's scale at its
 // own rtol (rtols: P's, then the others'), by the head's words

@@ -5,6 +5,13 @@ major version.
 
 ## Unreleased
 
+- **A battery on a sloping voltage table no longer stalls.** Reading a filling from its level, Newton could hop between two
+  points for ever and give back the wrong one: at one level in some 3000, up to 0.12 of the sites off on a table like a layered
+  oxide's, and 0.87 on a Redlich–Kister host. Runs met it as "steps stopped working", or a crawl. It's been so since
+  2.0.0. Each level now gives its own filling, and a charge that failed ten minutes in takes a tenth of a second.
+- **A chain of calls isn't refused for errors too small to see.** Each call of a frame loop keeps its promise (`rtol`), and what
+  each leaves adds up; past three times the scale the next call refused, 16 µV off on half a volt. It now returns, with the size in the
+  warning `advance.accuracy` (a `note` where no plot would show it). A call whose own steps can't keep the promise refuses as it did.
 - **Light is a control of the call,** beside `V`, `I` and `R`: `dev.solve({ from, light: 0.5 })` is the definition's light at half,
   `light: { sun: 0.1 }` one source by name, and in `advance` any waveform a voltage takes: a flash, chopped light, a lamp switched off. A
   state holds its light as it does its voltages, every verb reads it, and `r.light[name].multiple` says it. A light slider

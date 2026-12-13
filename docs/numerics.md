@@ -652,7 +652,8 @@ moved more than 40 RT), every stored amount within `rtol` of itself, every termi
   factor and its defect $`-c_3 h^3 \ddot F`$ (backward Euler's $`(h^2/2)\dot F`$), through jumps and from call
   to call (`state.carried`); the returned state, each current and each floating voltage are judged
   by it. Over twice its scale the call reruns tighter; over three times after that, a current or a
-  voltage refuses the call, and a state comes back with the warning `advance.state-error`.
+  voltage refuses the call, and a state comes back with the warning `advance.state-error`; a reading
+  over by what the calls before it left comes back with `advance.accuracy`.
 - Each terminal's current at the returned time is read from the state, not from the last step's
   storage difference: with $`K^\mathsf{T}\lambda = \partial T/\partial x`$ ($`K`$ the step's matrix at $`h = 0`$,
   $`T`$ the terminal's stored charge), $`I/F = \sum g\,R - \lambda\cdot F`$, the discrete Shockley–Ramo
