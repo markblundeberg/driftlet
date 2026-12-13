@@ -362,10 +362,10 @@ function step(now) {
   const keep = cv.t.findIndex((t) => t > sol.time - 3 * period);
   if (keep > 0) for (const key of ['t', 'E', 'I']) cv[key].splice(0, keep);
   // The cycle under way, and the two before it, fainter: watch it settle onto a repeating curve.
-  const split = cv.t.findIndex((t) => t > sol.time - period);
+  const n = Math.floor(sol.time / period), began = cv.t.findIndex((t) => t >= n * period), split = began < 0 ? cv.t.length - 1 : began;
   const E = sol.terminals.left.V;
   // the theory's cycle for the one under way, and the last whole cycle's peaks against the theory's same one
-  const n = Math.floor(sol.time / period), theory = theoryCycle(n + 1);
+  const theory = theoryCycle(n + 1);
   const from = cv.t.findIndex((t) => t >= (n - 1) * period), to = cv.t.findIndex((t) => t > n * period);
   const sp = n >= 1 && from >= 0 && to > from ? peaks({ E: cv.E.slice(from, to), I: cv.I.slice(from, to) }) : null, tp = n >= 1 ? peaks(theoryCycle(n)) : null;
   const what = (q) =>

@@ -188,6 +188,15 @@ test('demos/redox.html: each cycle against the same experiment worked out apart 
   assert.ok(Math.abs(sep(10, 1) - sep(0.1, 0.1)) < 0.05 && Math.abs(sep(0.1, 10, true) - 60.3) < 0.3);
   says(text('redox.html'), 'through 1 mm at 0.1 V/s those three read 60, 62 and 82 mV, and at 10 V/s, where the peak current is ten times larger, k⁰ = 10 reads 84.');
   for (const [v, k0, want] of [[0.1, 10, 60], [0.1, 1, 62], [0.1, 0.1, 82], [10, 10, 84]]) assert.ok(Math.abs(sep(v, k0, true) - want) < 0.5, `${v} V/s, k0 ${k0}: ${sep(v, k0, true)}`);
+  // the page draws as "this cycle" only the cycle its theory is for: here 2.25 cycles in, each point within 1% of
+  // the dashed line's current at its time, where the last whole period would set the second cycle's end against the third's
+  {
+    const { runPage, recordingPlot } = await import('../tools/demo-page.js'), { series } = (await runPage(text('redox.html'), { query: 't=45', plot: recordingPlot, settle: 200 })).charts.cv;
+    const [mine, th] = ['this cycle', 'theory, this cycle (no migration)'].map((l) => series.find((s) => s.label === l)), up = mine.x.slice(1);
+    assert.ok(up.length > 200 && up.every((E, k) => E >= mine.x[k] - 1e-6), `this cycle: from ${mine.x[0]} to ${mine.x.at(-1)} V, only up by a quarter cycle`);
+    const top = Math.max(...th.y.map(Math.abs));
+    mine.x.forEach((E, k) => { const j = th.x.findIndex((x) => x >= E); if (k > 5 && j > 0) assert.ok(Math.abs(mine.y[k] - th.y[j]) < 0.015 * top, `${E} V: ${mine.y[k]} against ${th.y[j]}`); });
+  }
   // in acid, at platinum's measured rate (k° 5e-3 cm/s, as docs/templates.md has it)
   assert.ok(ironBulk(5)['H+'] === 500 && /id="k0"[^>]*value="-1\.3"/.test(text('redox.html')));
   const still = gap(0.1, 10, 1e-3);
