@@ -3256,7 +3256,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
     ...(p?.state?.ratio > 3 ? [says({ ...p.state, what: 'state' }, true).replace(/ at t=\S+ was /, ' is ')] : []),
   ];
   const worst = [...(p?.ratio > 3 ? [{ ...p, what: 'current' }] : []), ...(v?.ratio > 3 ? [{ ...v, what: 'voltage' }] : []), ...(p?.state?.ratio > 3 ? [{ ...p.state, what: 'state' }] : [])].map((q) => offBy(model, q)).find((q) => q.visible);
-  const message = worst ? `At t = ${fig(b.time, 4)} s ${worst.words}: the time allowed (${b.budgetMs} ms) ran out before the steps could be made finer. Give advance a smaller rtol, or a larger budgetMs.`
+  const message = worst ? `At t = ${fig(b.time, 4)} s ${worst.words}: a call cut short at ${b.budgetMs} ms can't redo its steps. Give every call a smaller rtol or larger budgetMs, or promise: false in an animation.`
     : `Not finished: the time allowed (${b.budgetMs} ms) ran out at t = ${fig(b.time, 4)} s of ${b.to} s. Continue with advance({ from: r, to: ${b.to}, budgetMs }).`;
   const detail = `budget spent, not refused: the call stopped at t=${b.time} s of to=${b.to} s after ${Number(b.elapsed.toPrecision(3))} ms (budgetMs ${b.budgetMs}); the state reached is returned (done: false): continue with advance({ from: r, to, budgetMs })` +
     (r.diagnostics.accepted === 0 ? `. No step was accepted at t=${b.time}, the next trial is ${b.nextStep.toPrecision(3)} s (last rejection: ${r.diagnostics.lastRejection})` : '') +

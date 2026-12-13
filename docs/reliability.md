@@ -340,6 +340,9 @@ These are measured on 2.0, each with how.
 - **A surface's bare fraction keeps its digits.** Hydrogen's bare fraction is held to 5e-14 within
   1e-11 of the closed form (test/port-surface.test.js), and a tethered couple 1 − 1e-15 covered keeps its total
   (test/polarization.test.js).
+- **What a warning says to do is done.** Each warning's code has a small device in the suite where its message is
+  followed, with the numbers it gives, and the warning has to go; on 90 of `bench`'s random devices, each grid
+  warning's advice mends the grid in at most three goes (warning-words).
 - **A failed call says so.** A call that can't answer returns `ok: false` with its `reason`, and
   reading a failed result's state or readouts throws that reason (`ResultError`), so a script that
   never tests `ok` stops at its first read. A converged steady state whose distance from the root
