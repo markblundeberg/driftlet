@@ -267,7 +267,11 @@ form at compile. With an adsorbate it isn't flat: the conversion solves the face
   steps.
 - A driven terminal behind a conductor folds the metal's solved rows into its own (`terminalRows`,
   weight z), so its row reads the current at the face. Anything that pairs rows with slots (the
-  storage form) must unfold it.
+  storage form) must unfold it. A conductor that runs to an end with no contact on it, a battery's
+  particle fed through a port, is folded short of that end (`terminalEnd`): a jump folds it whole, so
+  that a reaction 1e15 times slower than the metal's conductance is still read. **Rejected: folding it
+  whole everywhere.** Behind a resistance, at rest, a very fast reaction's terms then cancel to rounding
+  in the row, and the matrix is singular; through the last link they don't.
 
 **The grid.** A charged face's current goes as a Frumkin factor of its diffuse drop, so its grid
 error is far larger than its charge's, and `errorBound`, Newton's distance, doesn't see it.
@@ -460,9 +464,16 @@ A port's other parts, on the same window.
   block (a species index past the device's, conserved as a species is). A reaction is times θ₀^(m −
   αΔ) (adsorption.js `sited`), Δ the sites it fills going forward, m = max(Δ, 0), so forward ∝ θ₀^m
   and backward ∝ θ₀^(m − Δ); a chemical step (Tafel's) is the same with α = 0.
-  - A step's change of a lattice store is its closed form (statistics.js `latticeChange`).
-    **Rejected: after − before,** which loses ε of the amount: near saturation that is above
-    Newton's floor and every step stalls.
+  - A step's change of a lattice store is exact: an ideal lattice's in closed form (statistics.js
+    `latticeChange`), one with a curve of its own (Frumkin's, Redlich–Kister's, a measured table's)
+    the root of its own equation differenced (kernels/path.js `occupancyChange`). What a store books
+    is what its amounts say, so a battery's charge closes to rounding. **Rejected: after − before,**
+    which loses ε of the amount: near saturation that is above Newton's floor and every step stalls.
+    **Rejected: Simpson's rule along the step** for these, which takes the slopes to vary over an RT:
+    a table's turn at each of its points, and near a flat stretch within 1e-3 RT, so that steps booked
+    lithium no current brought (up to 6e-4 of the sites a cycle) and Newton stalled on a slope that
+    wasn't the change's. The other stores keep it, and take after − before where the two disagree by
+    more than rounding (Debye–Hückel's, near its fold).
   - Known limits: a surface whose θ₀ a reaction sets solves to θ₀ ~ 1e-14; one whose sites nothing
     fills or frees only to ε/stepTol ≈ 2e-8, as its conservation law holds θ₀ in its amounts' last
     digits (advance steps it lower). A held-current step onto a nearly saturated surface with no
@@ -489,7 +500,8 @@ activity the port's rate reads.
 - **Rejected: Butler–Volmer in the lattice activity alone.** Its exchange current grows without
   bound as the host fills (870× at θ = 0.999). The transition state takes a site, (1 − θ) per
   inserted Li (`vacant`), so it vanishes at both ends of the lattice. Detailed balance holds either
-  way.
+  way. Along a measured curve it still goes as e^{ζ/2}: a volt's drop in E is e^{19} in the exchange
+  current, and a current set above such a cliff takes volts more.
 - **Reading the voltage:** the port's V less the collector's is +μ_Li/F, rising as the host fills.
   An OCV against Li/Li⁺ is its negative, −(V_port − V_collector) + μ°_Li,metal/F.
 - A held current's cold start keeps the host's c0, since its inventory's only way in is the current.

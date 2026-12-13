@@ -304,12 +304,12 @@ function runCase(family, k) {
     return judged(a);
   });
   // 4b. A host run as a battery is, in a page's frames: charged at a current to a cutoff, held there, discharged, charged again a third of the way. What it holds is what
-  // passed; and let rest after each, its voltage is its own curve's at that filling (bench/curves.js reads it). (A level read wrongly stalls the run, or books lithium
+  // passed, to rounding; and let rest after each, its voltage is its own curve's at that filling (bench/curves.js reads it). (A level read wrongly stalls the run, or books lithium
   // that no current brought.)
   if (plan.cycle) {
     const { I, of, E, low, high, cMax } = plan.cycle, held = (s) => { const x = s.x, c = s.c.Li, w = dev.definition.geometry?.type === 'spherical' ? 3 : dev.definition.geometry ? 2 : 1; let t = 0; for (let j = 0; j < x.length; j++) { const l = j ? (x[j - 1] + x[j]) / 2 : 0, h = j < x.length - 1 ? (x[j] + x[j + 1]) / 2 : x[j]; t += (c[j] * (h ** w - l ** w)) / x.at(-1) ** w; } return t / cMax; };
     attempt('cycle', () => {
-      let s = dev.solve({ I: { right: 0 } }), frames = 0, refused = 0;
+      let s = dev.solve({ I: { right: 0 } }), taken = 0, refused = 0;
       if (!s.ok) return `no open circuit: ${first(s.detail ?? s.reason)}`;
       const hour = of / I, top = Math.max(high, s.terminals.right.V + 0.01), bottom = Math.min(low, s.terminals.right.V - 0.01);
       const legs = [['charge', { I: { right: I }, until: { V: { right: { above: top } } } }, 1.2], ['hold', { V: { right: top }, until: { current: { right: { below: I / 20 } } } }, 1], ['discharge', { I: { right: -I }, until: { V: { right: { below: bottom } } } }, 1.2], ['charge again', { I: { right: I }, until: { V: { right: { above: top } } } }, 0.33]];
@@ -318,12 +318,12 @@ function runCase(family, k) {
         for (let k = 0; k < 60; k++) {
           const a = dev.advance({ from: s, by: (hours * hour) / 60, promise: false, ...call, numerics: { maxAttempts: 2000 } });
           if (!a.ok) return `${leg}: refused ${((((s.time ?? 0) - t0) * 100) / (hours * hour)).toFixed(0)}% of the way, ${held(s).toFixed(3)} full: ${first(a.detail ?? a.reason)}`;
-          passed += ((leg === 'hold' ? (a.terminals.right.current + s.terminals.right.current) / 2 : call.I.right) * (a.time - (s.time ?? 0))) / of; refused += a.diagnostics.rejected ?? 0; s = a; frames++;
+          passed += ((leg === 'hold' ? (a.terminals.right.current + s.terminals.right.current) / 2 : call.I.right) * (a.time - (s.time ?? 0))) / of; refused += a.diagnostics.rejected ?? 0; taken += a.diagnostics.accepted ?? 0; s = a;
           if (a.stopped) break;
         }
         const now = held(s);
         // (a held voltage's charge is summed here from its frames' ends alone: nothing to hold it to)
-        if (leg !== 'hold' && Math.abs(x0 - now - passed) > 1e-6) return `${leg}: ${(x0 - now).toFixed(7)} of the sites for the ${passed.toFixed(7)} that passed`;
+        if (leg !== 'hold' && Math.abs(x0 - now - passed) > 1e-9) return `${leg}: ${(x0 - now).toPrecision(10)} of the sites for the ${passed.toPrecision(10)} that passed`;
         const rest = dev.solve({ from: s, I: { right: 0 } });
         if (!rest.ok) return `${leg}: no rest after it: ${first(rest.detail ?? rest.reason)}`;
         const kept = held(rest), V = rest.terminals.right.V, far = Math.abs(V - E(kept));
@@ -331,7 +331,8 @@ function runCase(family, k) {
         if (far > 1e-6) return `${leg}: rests at ${V.toFixed(6)} V, ${kept.toFixed(4)} full, where its curve has ${E(kept).toFixed(6)}`;
         if (!s.stopped && leg !== 'charge again' && leg !== 'hold') return `${leg}: no cutoff met in ${hours} of its capacity (${s.terminals.right.V.toFixed(4)} V, ${now.toFixed(4)} full)`;
       }
-      return refused > 4 * frames ? `${refused} steps refused in ${frames} frames` : '';
+      // (a front as steep as a curve's cliff refuses one step in seven for its accuracy)
+      return refused > 20 && refused > taken / 2 ? `${refused} steps refused for ${taken} taken` : '';
     });
   }
   // 5. The impedance about equilibrium: passive at every frequency, and (a MOS capacitor's) no more

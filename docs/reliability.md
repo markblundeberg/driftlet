@@ -308,7 +308,7 @@ would have them, flat or as a wire, a ball or a tapering film (bench/families.js
 | Porous electrodes | iron passivating under a film, hydrogen made on adsorbed hydrogen, an axon |
 | Flows | salts carried and stirred between two baths, Péclet numbers to 50 |
 
-A host's run is judged by what passed (what it holds, to 1e-6 of its sites) and by its curve (its
+A host's run is judged by what passed (what it holds, to 1e-9 of its sites) and by its curve (its
 voltage at rest after each leg, to 1 µV). CI runs six cases of each; `npm run stress -- --n 0 --wider
 100 --jobs 4` runs a hundred, some ten minutes: 8,656 of 8,732
 scenarios pass (13 December). The rest are 60 grids too coarse for 1%, 15 refusals in 5 devices
