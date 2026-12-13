@@ -1689,7 +1689,7 @@ Notes:
   waveform the next call doesn't name is held at its value where the frame stopped, as after any
   waveform, and said (warning `advance.waveform-dropped`, once, naming the terminal and the value). If an accepted step or the next trial after a rejection
   falls below the absolute clock's resolution and leaves its timestamp unchanged, the call
-  refuses with the step size, time and the last rejection where available. The solves a call
+  refuses, `detail` giving the step size, time and the last rejection where available. The solves a call
   takes after its steps (`advance.runaway`'s limiting current, a divergence's diagnosis in a
   refusal) take what's left of the budget and stop with it; a finding cut short is said unread
   (`advance.runaway` without its limit, `limitUnread: 'budget'`), never guessed.
@@ -1804,7 +1804,7 @@ console.log(st.verdict, st.modes[0].re.toFixed(1)); // => stable, -9743.4
 | result field | what it holds |
 |---|---|
 | `verdict` | `'stable'`, `'unstable'` or `'undecided'` |
-| `reason` | where `ok` is false: why it couldn't decide (the verdict is then `'undecided'`, with the modes it did verify); with `ok` true, where the verdict is `'undecided'` (each certificate it tried and why it failed) or a certificate decided it while the mode list stayed unresolved |
+| `reason` | where `ok` is false: why it couldn't decide (the verdict is then `'undecided'`, with the modes it did verify); with `ok` true, where the verdict is `'undecided'` (`detail`: each certificate it tried and why it failed) or a certificate decided it while the mode list stayed unresolved |
 | `modes` | the verified modes, rightmost first: `re` (1/s), `im` (rad/s), `error` (1/s), and its shapes, `profile` and `left` |
 | `window` | what the search covered: `complete`, and `modesResolved` (whether `modes` is the leading list with no gap) |
 
@@ -1817,7 +1817,7 @@ Notes:
   equations, a conserved amount couldn't be taken out, or a growing candidate couldn't be
   verified. It can also come with `ok` true and every mode found decaying: a driven state (behind
   a resistance, a reaction far from equilibrium) whose modes couldn't all be counted and whose
-  dissipation doesn't bound them; `reason` says which.
+  dissipation doesn't bound them; `detail` says which.
 - **A mode's shapes** are in the result's own readouts: `profile` is each readout's change per
   unit of the mode (`phi`, `mu`, `c` per node, `terminals[name].V`, and what the device stores:
   a face's `gates` and `theta`, an electrode's `charge`, a port's `gates`), and `left` is the
@@ -1984,7 +1984,7 @@ limit of the model at that state or a likely input slip, such as a diffusivity o
 
 | Field | Contents |
 |---|---|
-| `kind`, `ok`, `reason`, `warnings`, `diagnostics` | the verb, the test, why not, the caveats, the solver's own numbers (`diagnostics.iterations`; `.accepted`, `.rejected`) |
+| `kind`, `ok`, `reason`, `code`, `detail`, `warnings`, `diagnostics` | the verb, the test, why not (for the page, its kind, and the solver's own account), the caveats, the solver's own numbers (`diagnostics.iterations`; `.accepted`, `.rejected`) |
 | `species` | the device's species, `[{ name, z }]` in the definition's order (every result, plain data: a page typesets a name and reads its charge from it) |
 | `state`, `start`, `done`, `time` | the state (`status`, `time`, `controls`), `'cold'` or `'from'`, whether a budget stopped it, the state's clock (s) |
 | `x`, `region` | node positions (m) and each node's region index |

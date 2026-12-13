@@ -1721,8 +1721,10 @@ function limitingHint(model, state, name) {
 // a port), ratio, plane (true where the plane, not the node, ran out) } or null (also advance's run-away
 // warning, advance.js). (The plane: a reactant the electrode repels runs out there while the node refills by
 // diffusion, so the node can read a third of the bath's with the plane at θ = 1.)
-export function exhaustedReactant(model, state) {
-  if (!state) return null;
+export const exhaustedReactant = (model, state) => exhaustedReactants(model, state)[0] ?? null;
+// every such participant, in the order of the faces' reactions
+function exhaustedReactants(model, state) {
+  if (!state) return [];
   const { spec, layout: L } = model, { grid, faces, ports = [], species } = spec;
   const sites = [];
   faces.forEach((fc, f) => {
@@ -1731,8 +1733,8 @@ export function exhaustedReactant(model, state) {
     for (const rx of fc.reactions) for (const t of rx.nu) if (t.plane === 'edge') sites.push({ g: E, i: t.i, where: `face '${fc.name}'`, face: f });
   });
   for (const p of ports) for (const rx of p.reactions ?? []) for (const t of rx.nu ?? []) if (t.at === 'node') for (const { g } of p.nodes) sites.push({ g, i: t.i, where: `port '${p.name}'`, face: -1 });
-  if (!sites.length) return null;
-  const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
+  if (!sites.length) return [];
+  const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {}), out = [];
   const ws = evaluate(model, state.u, state.uLo, Vhat, workspace(model)), c = new Map();
   for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.measure > 0 && /^amount@\d+:\d+$/.test(st.id)) c.set(`${st.box}:${st.species}`, ws.amount[st.index] / st.measure);
   // (each drawn participant's largest θ over its face's reactions, by face and species)
@@ -1754,15 +1756,18 @@ export function exhaustedReactant(model, state) {
     const here = c.get(`${s.g}:${s.i}`);
     if (here === undefined || !(most > 0)) continue;
     const th = s.face >= 0 ? theta.get(`${s.face}:${s.i}`) : undefined, plane = th === undefined ? here : here * Math.max(0, 1 - th);
-    if (plane < 1e-2 * most) return { species: species[s.i].name, i: s.i, where: s.where, face: s.face, ratio: plane / most, plane: here >= 1e-2 * most };
+    if (plane < 1e-2 * most && !out.some((x) => x.i === s.i && x.where === s.where)) out.push({ species: species[s.i].name, i: s.i, where: s.where, face: s.face, ratio: plane / most, plane: here >= 1e-2 * most });
   }
-  return null;
+  return out;
 }
 
-// the same, where it went between two states: not a reactant as scarce there to begin with, which says nothing of what came between
+// the same, where it went between two states: not a reactant as scarce there to begin with, which says nothing of what came
+// between. all: every one (by index) that went so at that place, since where two reactions share a face the first reactant's
+// limit is passed on the other's, and the current is at a limit when both are gone
 export function usedUp(model, before, after) {
-  const now = exhaustedReactant(model, after), was = now && exhaustedReactant(model, before);
-  return now && !(was && was.i === now.i && was.where === now.where && now.ratio > 0.1 * was.ratio) ? now : null;
+  const now = exhaustedReactants(model, after), was = now.length ? exhaustedReactants(model, before) : [];
+  const went = now.filter((x) => !was.some((y) => y.i === x.i && y.where === x.where && x.ratio > 0.1 * y.ratio));
+  return went.length ? { ...went[0], all: went.filter((x) => x.where === went[0].where).map((x) => x.i) } : null;
 }
 
 // (a runaway's refusal: an electrode's exhausted reactant where there is one, never the fold)

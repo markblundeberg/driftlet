@@ -100,14 +100,15 @@ const SAYS = {
     : f.wide ? notFound(`here. The ${c.names(f.wide)} differs by some ${fig(f.decades)} factors of ten between its two ends: solve with the smaller end raised, then bring it down by dev.edit a few factors of ten at a time, going on from each state carried over.`)
     : notFound(`here, which doesn't mean there is none. ${NEARER}, or try a finer grid.`)),
   ramp(f, c) {
-    const m = moved(f), one = m.length === 1 ? m[0] : null, gone = f.electrode ? { species: [f.electrode.i], where: f.electrode.where } : f.ranOut;
+    const m = moved(f), one = m.length === 1 ? m[0] : null, gone = f.electrode ? { species: f.electrode.all, where: f.electrode.where } : f.ranOut;
     const now = one ? `${one.k === 'I' ? c.current(one.to) : `${fig(one.to, 3)} V`} at '${one.name}'` : 'these settings', from = one ? fig(one.from, 3) : 'rest';
     const reached = one ? (one.k === 'I' ? c.current(one.at) : figVolts(one.at, 3)) : `${fig(100 * f.fraction)}% of the way`;
     if (gone && f.limited && one?.k === 'I') return { code: 'limit.depleted', reason: `No steady state found for ${now}: as the current grows from ${from}, the ${c.names(gone.species)} ${c.at(gone)} ${gone.species.length > 1 ? 'run' : 'runs'} out at about ${reached}. Hold less, such as I: { ${key(one.name)}: ${fig(within(one.at, 0.9))} }, or use advance to watch it run out.` };
     // (a held current that a junction or a limit stops short of still has its voltage to hold)
     const other = one?.k === 'I' ? `Hold the voltage instead, V: { ${key(one.name)}: … }, and read the current` : 'Go there in small steps, each from the last result, dev.solve({ from: s, … })';
     if (!(Math.abs(f.fraction) >= 1e-3)) return notFound(`for ${now}: moving there from ${from} failed at once. There may still be one. ${other}, or try a finer grid.`);
-    const turns = f.turning && one ? ` The voltage was climbing ever faster there: the curve may turn back, which dev.branch({ from: s, terminal: '${one.name}', to: ${fig(one.to, 3)} }) can follow.` : '';
+    // (V climbs so too where what carries the current is nearly gone: no sign of a turn)
+    const turns = f.turning && one && !(gone && !gone.band) ? ` The voltage was climbing ever faster there: the curve may turn back, which dev.branch({ from: s, terminal: '${one.name}', to: ${fig(one.to, 3)} }) can follow.` : '';
     return notFound(`for ${now}. It followed the device from ${from} to ${reached} and lost it there${gone && !gone.band ? `, the ${c.names(gone.species)} ${c.at(gone)} nearly gone` : ''}. There may still be one.${turns || ` ${other}, or try a finer grid.`}`);
   },
   unverified: () => ({ code: 'solve.unverified', reason: `driftlet came to a state whose flows in and out don't balance closely enough to trust, so it isn't shown. ${NEARER}.` }),
@@ -121,7 +122,7 @@ const SAYS = {
   rest: () => ({ code: 'advance.start', reason: `driftlet couldn't find this device at rest, with no current, where a cold run at a held current starts. Give it a start: dev.advance({ from: dev.solve({ V: … }), … }).` }),
   state: () => ({ code: 'from.unsteady', reason: `The state given as from doesn't satisfy this device's equations, so a run can't start there. Settle it first: from: dev.solve({ from }).` }),
   unsteady: (f, c) => ({ code: 'from.unsteady', reason: `The state given as from isn't steady closely enough for ${c.verb}. Solve from it first: from: dev.solve({ from }).` }),
-  budget: (f) => ({ code: 'solve.budget', reason: `Not finished: the time allowed (${fig(f.budgetMs, 4)} ms) ran out before the solve was done. Give it a larger budgetMs, or none.` }),
+  budget: (f) => ({ code: 'solve.budget', reason: `Not finished (budget spent, not refused): the ${fig(f.budgetMs, 4)} ms allowed ran out before the solve was done. Give it a larger budgetMs, or none.` }),
   unsupported: (f, c) => ({ code: 'drive.unsupported', reason: `driftlet can't yet solve with a current held${f.terminal ? ` at '${f.terminal}'` : ''} on this kind of contact${f.terminal ? `. Hold its voltage instead, V: { ${key(f.terminal)}: … }` : ': hold its voltage instead'}${c.verb === 'solve' ? ', or use advance' : ''}.` }),
 
   // --- steps in time

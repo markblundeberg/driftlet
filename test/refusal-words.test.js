@@ -141,6 +141,17 @@ test('a limit named is one: an answer 5% under it, none 5% over, and none past i
   for (let k = 1; k <= 20; k++) { const v = dev.solve({ from: s, V: { right: from.terminals.right.V + 0.1 * k } }); if (!v.ok) break; s = v; most = Math.max(most, v.terminals.right.current); }
   assert.ok(most > 0.9 * about && most < 1.01 * about, `${most} at a held voltage, ${about} named`);
 });
+// Two couples at one face, the second 0.6 V lower: the first reactant's limit (1.2 A/m²) is passed on the second, and the
+// current is at a limit (13 A/m²) when both are gone, so both are named.
+test('a current carried on by a second reaction runs out of both reactants, and says both', () => {
+  const c = { 'K+': 1000, 'Cl-': 1035, 'Fe3+': 1, 'Fe2+': 1, 'A3+': 10, 'A2+': 1e-9 }, L = 5e-5, lib = aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), { water } = lib.materials, { 'Fe3+': ox, 'Fe2+': red } = water.species;
+  const dev = compile({ T, species: [...lib.species, { name: 'A3+', z: 3, cRef: 1000 }, { name: 'A2+', z: 2, cRef: 1000 }], materials: { water: { ...water, species: { ...water.species, 'A3+': { ...ox, mu0: (ox.mu0 ?? 0) - 0.6 * F }, 'A2+': red } } }, library: [metal('Pt')],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: L, c0: c, grid: { hmin: L / 500, hmax: L / 50 } }], contacts: { left: ohmic({ carriers: ['e-'], V: 0.5 }), right: bath(c, { reference: 'Cl-', V: 0 }) },
+    interfaces: { 'Pt|water': { capacitance: { C: 0.2, zeroCharge: 0.4 }, diffuse: { epsr: 78.3 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-4 }, { equation: 'A3+ + e- = A2+', k0: 1e-4 }] } } });
+  const from = ok(dev.solve({ I: { left: 0 } })), first = (F * ox.D) / L;
+  ok(dev.solve({ from, I: { left: -4 * first } }));
+  for (const x of [dev.solve({ from, I: { left: -22 * first } }), dev.advance({ from, I: { left: -22 * first }, by: 100, promise: false })]) { assert.equal(x.code, 'limit.depleted', x.reason); assert.match(x.reason, /Fe3\+ and A3\+ at face/); }
+});
 test('a reactant scarce before the run began isn\'t what stopped it', () => {
   const dev = compile(families.echem(rng(hash('echem') + 19)).def), r = dev.advance({ from: ok(dev.solve({ I: { right: 0 } })), I: { right: 4320 }, by: 1, promise: false });
   assert.equal(r.code, 'advance.stopped', r.reason);

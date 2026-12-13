@@ -2320,12 +2320,13 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!site && !alone && !away && !now.ratio.some((x) => x <= 1e-3)) return null;
     const steady = steadyHere();
     // (what went during the call, seen beside a stop it isn't known to have caused)
-    const low = () => { const d = site ? null : ranDown(carrierStart, now), s = d && alike(model, carrierStart, now, d); return site ? { species: [site.i], where: site.where, ratio: site.ratio } : s && !s.band ? { species: s.species, node: s.box, ratio: s.to } : null; };
+    const low = () => { const d = site ? null : ranDown(carrierStart, now), s = d && alike(model, carrierStart, now, d); return site ? { species: site.all, where: site.where, ratio: site.ratio } : s && !s.band ? { species: s.species, node: s.box, ratio: s.to } : null; };
     const seen = () => { const l = low(); return l && { kind: 'lost', ...about, ...l }; };
     if (steady.ok) return seen();
     const ramp = steady.fault?.kind === 'ramp' && steady.fault.limited ? steady.fault : null, limit = ramp && ramp.at.I?.[about.terminal];
     const from = ramp && Number.isFinite(limit) && limit !== 0 && { limit, slow: ramp.slow };
-    if (site && ramp?.electrode && ramp.electrode.i === site.i && ramp.electrode.where === site.where) return { kind: 'depleted', ...about, species: [site.i], where: site.where, ratio: site.ratio, ...from };
+    const both = site && ramp?.electrode?.where === site.where ? site.all.filter((i) => ramp.electrode.all.includes(i)) : [];
+    if (both.length) return { kind: 'depleted', ...about, species: both, where: site.where, ratio: site.ratio, ...from };
     // (in the same place: a space-charge layer's emptiest node isn't the same one in a transient as at rest, nor the first of
     // its ions to go)
     const gone = ramp?.ranOut, { grid, regions } = model.spec;
