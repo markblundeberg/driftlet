@@ -768,6 +768,13 @@ mode list can miss a mode, so the verdict needs more:
   inertias come from an unpivoted block $`LDL^\mathsf{T}`$ in the node blocks (src/storage-inertia.js):
   each count is exact for its computed pivots, and that their signs are right is measured, not
   proved.
+- **`'stable'` or `'unstable'` at a driven terminal** (behind $`R`$, or at a held current), where none of these
+  decides: if the dissipation certificate holds for the device with that terminal's $`\hat V`$ held, every growing
+  mode of the driven one is a zero of $`1 + R\,Y(s)`$ ($`Y`$ the held device's admittance) with $`\mathrm{Re}\,s > 0`$,
+  and the turning of $`1 + R\,Y(i\omega)`$ counts them. Each solve carries a bound for the whole interval about its
+  frequency, and one definite form closes the count at infinity, so no frequency goes unjudged
+  (src/stability-nyquist.js; [the argument](internals.md#counting-behind-a-resistance)). Within ten error
+  bars of a mode on the axis (a fold, a Hopf point) it says nothing.
 - **`contour: true`** counts the roots in the right half-plane independently, from the
   determinant's phase along the imaginary axis with enclosures of each pivot: certified for the
   discrete linearization at the state.

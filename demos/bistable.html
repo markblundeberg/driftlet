@@ -40,7 +40,7 @@
     from a source through a resistor and one source voltage can hold two steady states, a busy one and an idle one,
     with a third between them that can't last. Sweep the source down and back and the current jumps at different
     voltages each way. Near the upper jump, the busy state starts to ring before it falls. The traced states are
-    dashed where driftlet finds a small disturbance that grows, and solid where every one it finds dies away.
+    dashed where a small disturbance grows, and solid where every one dies away.
     (More about the model below.)</p>
   <section>
   <div class="controls" id="controls">
@@ -94,8 +94,7 @@
     stable or not depending on R; with the current held instead (R very large), every state on it is
     unstable; and under a potentiostat (R → 0) none is. The marks are always for the device as driven. One
     growing disturbance makes a state unstable; calling it stable takes showing there's none, which
-    <code>stability()</code> can do here under a potentiostat but not behind a resistor, where the solid lines
-    say only that it found none.</p>
+    <code>stability()</code> does all along the solid lines.</p>
   <p>The model: strictly neutral solution with the double layer below the grid (a Gouy–Chapman layer of
     ideal ions, behind a 0.17 F/m² inner layer), Butler–Volmer kinetics at the plane of closest
     approach (α = 0.125), the stagnant layer as on a rotating disk. The resistance is in series with the source,
@@ -165,7 +164,7 @@ const settle = (dev, from, U, R) => {
   return held.ok ? dev.solve({ from: held, V: { left: U }, R: { left: R } }) : held;
 };
 // A trace by branch() from source U0 down to U1, behind R: each point's source U, electrode E,
-// reduction current i and mark (with its leading mode's growth rate and frequency), and the folds and
+// reduction current i and mark (with its leading mode's frequency), and the folds and
 // Hopf points. (step: a finer one, in V of the source; stability: false, no marks.) It's
 // self-contained, so that a worker can run it from its source.
 const traceJob = (def, R, U0, U1, opts = {}) => {
@@ -177,7 +176,7 @@ const traceJob = (def, R, U0, U1, opts = {}) => {
   const pt = (p) => ({ U: p.source ?? p.V, E: p.terminals.left.V, i: -p.terminals.left.current });
   const lead = (st) => st?.modes?.reduce((a, m) => (m.re > a.re ? m : a), { re: -Infinity, im: 0 });
   return {
-    points: br.points.map((p) => ({ ...pt(p), mark: p.stability?.verdict, re: lead(p.stability)?.re, im: Math.abs(lead(p.stability)?.im ?? 0) })),
+    points: br.points.map((p) => ({ ...pt(p), mark: p.stability?.verdict, im: Math.abs(lead(p.stability)?.im ?? 0) })),
     events: br.events.filter((e) => e.kind === 'fold' || e.kind === 'hopf').map((e) => ({ ...pt(e.point), kind: e.kind, omega: e.omega, between: e.between, located: e.located !== false })),
     end: br.end,
   };
@@ -258,8 +257,7 @@ function info() {
   el.textContent = tracedR > 0
     ? `Traced: ${traced.points.length} steady states; ${folds.length ? `folds at U = ${folds.map((e) => f(e.U)).join(' and ')} V` : 'no fold'}` +
       `${pred.length ? ` (load line tangent at ${pred.map((p) => f(p.U)).join(' and ')} V)` : ''}` +
-      `${hopf.length ? `; a Hopf point at ${hopf.map((e) => `${f(e.U)} V, ω = ${e.omega.toFixed(0)} rad/s`).join(', ')}` : ''}.` +
-      (traced.points.some((p) => lookOf(p) === 'quiet') ? " Solid: every small disturbance found dies away, though driftlet can't show here that there's no other." : '')
+      `${hopf.length ? `; a Hopf point at ${hopf.map((e) => `${f(e.U)} V, ω = ${e.omega.toFixed(0)} rad/s`).join(', ')}` : ''}.`
     : `Traced: ${traced.points.length} steady states under a potentiostat, all ${traced.points.every((p) => p.mark === 'stable') ? 'stable' : 'checked'}.`;
 }
 
@@ -336,8 +334,8 @@ const pause = pauser(document.getElementById('controls'), () => {
 
 const ink = 'var(--ink)', grey = 'var(--muted)', hot = 'var(--accent)';
 // How a traced state is drawn: dashed where a mode grows (dotted for an oscillating one), solid where
-// stability() certifies it stable or every mode it found decays (the label says which), thin grey where neither.
-const lookOf = (p) => (p.mark === 'unstable' ? (p.im > 0 ? 'ring' : 'grow') : p.mark === 'stable' ? 'hold' : p.re < 0 ? 'quiet' : 'open');
+// stability() shows that none does, thin grey where it can't say (a point right on a fold).
+const lookOf = (p) => (p.mark === 'unstable' ? (p.im > 0 ? 'ring' : 'grow') : p.mark === 'stable' ? 'hold' : 'open');
 // A traced branch as runs of one mark.
 function runs(points, x) {
   const out = [];
@@ -351,10 +349,10 @@ function runs(points, x) {
     run.x.push(x(p));
     run.y.push(p.i);
   }
-  const look = { hold: { color: ink, width: 2 }, quiet: { color: ink, width: 2 }, grow: { color: hot, dash: [6, 4], width: 2 }, ring: { color: hot, dash: [2, 3], width: 2.5 }, open: { color: grey, width: 1 } };
+  const look = { hold: { color: ink, width: 2 }, grow: { color: hot, dash: [6, 4], width: 2 }, ring: { color: hot, dash: [2, 3], width: 2.5 }, open: { color: grey, width: 1 } };
   const named = new Set();
   return out.map((r) => {
-    const label = { hold: 'stable', quiet: 'no growing disturbance found', grow: 'unstable', ring: 'unstable, oscillating', open: 'undecided' }[r.st];
+    const label = { hold: 'stable', grow: 'unstable', ring: 'unstable, oscillating', open: 'undecided' }[r.st];
     const s = { x: r.x, y: r.y, ...look[r.st], label: named.has(label) ? undefined : label };
     named.add(label);
     return s;

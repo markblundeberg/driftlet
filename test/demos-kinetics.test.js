@@ -382,14 +382,13 @@ test('demos/bistable.html: its folds are where the load line is tangent, and the
     assert.equal(want.length, 2);
     for (const [k, f] of folds.entries()) assert.ok(Math.abs(f.U - want[k].U) < 2e-5, `R ${R}: fold at ${f.U}, tangent at ${want[k].U}`);
     const [hi, lo] = [folds[0].U, folds[1].U];
-    // (within two points of a fold, where the real mode crosses zero, 2.0 can say undecided)
+    // (within two points of a fold, where the real mode crosses zero, it can say undecided)
     const between = t.points.slice(folds[0].between[1] + 2, folds[1].between[0] - 1);
     assert.ok(between.length > 3 && between.every((p) => p.mark === 'unstable' && !(p.im > 0)), `R ${R}: the middle branch, ${between.map((p) => p.mark).join(' ')}`);
-    // Outside the S and its Hopf stretch, nothing grows (2.0 certifies these 'stable' under a
-    // potentiostat, and behind R says 'undecided': the test below).
+    // Outside the S and its Hopf stretch, nothing grows.
     const last = Math.max(...t.events.map((e) => e.between[1]));
     const outside = t.points.filter((p, k) => (k < hopf[0].between[0] && p.U > hopf[0].U + 1e-3) || k > last);
-    assert.ok(outside.length > 20 && outside.every((p) => p.mark !== 'unstable'), `R ${R}: outside the S`);
+    assert.ok(outside.length > 20 && outside.every((p) => p.mark === 'stable'), `R ${R}: outside the S`);
     // "The double layer charges through R (RC is 17 ms at 0.1 Ω·m²)"
     if (R === 0.1) assert.equal(Math.round(R * C * 1000), 17);
     // One Hopf on the busy branch just before its fold; at the smaller R, a second on the idle
@@ -402,21 +401,17 @@ test('demos/bistable.html: its folds are where the load line is tangent, and the
   }
 });
 
-// 1.x marked the outer branches behind R 'no growing mode found'. 2.0's stability() finds their modes all
-// decaying but certifies neither a complete count (its bound is 174 rows with storage, its basis at most
-// 128; the finite modes number 130) nor the dissipation form (the drive behind R isn't passive), so it
-// says 'undecided', with that reason (test/stability-reason.test.js; 2.0/bistable-src2's report), and the page
-// draws them solid, labelled 'no growing disturbance found' rather than 'stable'.
-test('demos/bistable.html: behind R the outer branches have no growing mode found, come back from a kick, and the page says no more; its start shows every crossing', async () => {
+// Behind R the outer branches are shown stable by the count at the terminal (stability-nyquist.test.js); a check apart
+// from stability() altogether, the transient: each comes back from a kick.
+test('demos/bistable.html: behind R the outer branches are stable, and come back from a kick; its start shows every crossing', async () => {
   const { electrode, traceJob, settle, topCrossing, E0, E1, U1, Etop, compile } = await pageTheory(text('bistable.html'), ['electrode', 'traceJob', 'settle', 'topCrossing', 'E0', 'E1', 'U1', 'Etop', 'compile']);
-  says(text('bistable.html'), 'The traced states are dashed where driftlet finds a small disturbance that grows, and solid where every one it finds dies away.', 'calling it stable takes showing there\'s none, which stability() can do here under a potentiostat but not behind a resistor, where the solid lines say only that it found none.');
+  says(text('bistable.html'), 'The traced states are dashed where a small disturbance grows, and solid where every one dies away.', 'calling it stable takes showing there\'s none, which stability() does all along the solid lines.');
   const t = traceJob(electrode, 0.1, E0, U1), first = t.events.find((e) => e.kind === 'hopf');
   // (the busy branch before its Hopf point: the trace's first stretch, from E0 down; the middle branch
   // comes back up through the same U, unstable)
   const busy = t.points.filter((p, k) => k < first.between[0] && p.U > first.U + 1e-3);
   assert.ok(busy.length > 5);
-  assert.deepEqual([...new Set(busy.map((p) => p.mark))], ['undecided']);
-  assert.ok(busy.every((p) => p.re < 0), 'every leading mode decays');
+  assert.deepEqual([...new Set(busy.map((p) => p.mark))], ['stable']);
   // a check of the solid lines apart from stability(): the page's kick (20 mV for 1 ms) at each slider's ends and
   // middle, and the current is back within 1e-4 of itself in 3 s; just past the busy branch's Hopf point it isn't
   const dev = compile(electrode), kicked = (U, R) => {
@@ -455,8 +450,8 @@ test('demos/bistable.html: behind R the outer branches have no growing mode foun
   const max = (id) => Number(new RegExp(`id="${id}"[^>]*max="([^"]*)"`).exec(html)[1]), top = topCrossing(bare, max('U'), 10 ** max('R'));
   assert.ok(top > 0.6 && top < Etop, `the top crossing ${top} V`);
   assert.equal(topCrossing(bare, U, R), crossings(U, R)[0]);
-  // what it draws there: solid lines named for what was found, none named stable; under a potentiostat, stable
+  // what it draws there: solid lines named stable, dashed ones not; under a potentiostat, stable alone
   const drawn = async (values) => (await runPage(html, { values, plot: recordingPlot, settle: 200 })).charts.iv.series.map((s) => s.label).filter(Boolean);
-  assert.deepEqual((await drawn({})).filter((l) => /stable|disturbance|undecided/.test(l)).sort(), ['no growing disturbance found', 'unstable', 'unstable, oscillating']);
+  assert.deepEqual((await drawn({})).filter((l) => /stable|disturbance|undecided/.test(l)).sort(), ['stable', 'unstable', 'unstable, oscillating']);
   assert.deepEqual((await drawn({ R: -2.5 })).filter((l) => /stable|disturbance|undecided/.test(l)), ['stable']);
 });

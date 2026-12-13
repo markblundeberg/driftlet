@@ -11,6 +11,11 @@ major version.
   layer, and left in the device. A drive that jumps onto a capacitor loses half the source's work at once, and says so, and `stepError` is what
   the time steps themselves leave, the run's error bar. Every `advance()` takes about 3% longer for it. See
   [while it moves](docs/checking.md#while-it-moves).
+- **`stability()` can say `stable` behind a resistor,** and at a held current. It found every mode it looked for dying away there and
+  answered `undecided`, unable to show there was no other. Where the device would settle with that terminal held at its voltage, it now
+  counts what the drive lets grow, from the terminal's response at every frequency, and decides either way, `branch()`'s marks with it;
+  the result's `code` is then `stability.counted`. The bistable page's solid lines are now stable ones. See
+  [stability](docs/impedance.md#stability).
 - **What a warning says is now for the learner, and what to do about it has moved.** `message` (and a refusal's `reason`) told the page's
   reader to write `dev.regrid(warning.regrid)`. It now says what on the screen can't be trusted and by how much, in plain words, and
   ends in its code, `(grid.error)`; the remedy, with its numbers, is in a new field, **`fix`**. The wording of every `message` and `reason`

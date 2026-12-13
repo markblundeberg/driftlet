@@ -396,7 +396,8 @@ These are measured on 2.0, each with how.
   couldn't be bounded warns (`solve.unbounded`), and one that holds a reaction far from equilibrium
   at a rate too small to resolve, which nothing balances, warns that it's frozen, not at rest
   (`solve.frozen`); a transient state past its promise warns
-  (`advance.state-error`); `stability` answers `undecided` where it can't decide; each impedance
+  (`advance.state-error`); `stability` answers `undecided` where it can't decide (beside a fold, or where a device
+  isn't shown to settle even with its terminals held); each impedance
   point carries its own `ok` and `roundoff`. In stress at CI's size, every result reported ok
   passed `check(r)`'s second law and the invariants above, and all but one its ledgers (an
   electrode behind a resistance, closing to 1.1e-4 of a 1e-10 A/m² current, its answer the held

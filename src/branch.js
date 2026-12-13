@@ -92,7 +92,8 @@
 // (undecided, reason kept; a count decided while stability()'s verdict stays 'undecided' keeps that
 // verdict's reason) where a returned mode lies within kBar bars of zero, every returned
 // mode grows, any shift's disk carries a reason (a shift that failed: at a fold the shift at 0
-// fails on the zero mode, and the modes left can be every other one), or stability refuses.
+// fails on the zero mode, and the modes left can be every other one), stability's own count has
+// growing modes the list doesn't, or stability refuses.
 // Events in a step, each located on the arc from A (Illinois' false position, each sample a point
 // by the same corrector):
 //   - fold: τ_p changes sign; located to |τ_p| ≤ locateTol (a bracket of 1e-12 of the step at
@@ -672,6 +673,7 @@ function branchRun(model, state, options = {}) {
     else if (lost) undecided = `the shift at ${JSON.stringify(lost.shift)} s⁻¹ failed: ${lost.reason}`;
     else if (modes.length && modes.at(-1).re > 0) undecided = 'every returned mode grows: the count may go on';
     else if (!modes.length) undecided = 'no finite mode returned';
+    else if (r.verdict !== 'undecided' && (r.diagnostics?.nyquist?.unstable ?? real + pairs) !== real + pairs) undecided = `${r.diagnostics.nyquist.unstable} modes grow by the count at a driven terminal, and the list has ${real + pairs} of them`;
     // (a count decided here whose verdict stability() left undecided keeps stability's reason: what it
     // tried and why each failed; without it bistable's page drew its outer branches grey unsaid)
     return { ok: modesResolved, verdict: r.verdict, growing: undecided ? null : real + pairs, ...(!undecided && { real, pairs }), ...(undecided ? { reason: undecided } : r.verdict === 'undecided' && r.reason && { reason: r.reason }), modes };

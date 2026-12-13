@@ -10,14 +10,14 @@ const EPS = Number.EPSILON;
 const wrap = (theta, period) => theta - period * Math.round(theta / period);
 
 // Keep a verdict established by another certificate when this one abstains.
-// A contradictory count invalidates the combined result.
-export function assessContour(prior, contour, { growing, completeDecay, passive, balanceConflict, axisUncertain }) {
+// A contradictory count invalidates the combined result (exactly: another count's, where there is one).
+export function assessContour(prior, contour, { growing, exactly, completeDecay, passive, balanceConflict, axisUncertain }) {
   const count = contour.unstable;
   if (count === null) return prior;
-  if (growing > count || (completeDecay || passive) && count !== 0) {
+  if (growing > count || exactly !== undefined && exactly !== count || (completeDecay || passive) && count !== 0) {
     contour.nominalUnstable = count;
     contour.unstable = null;
-    contour.reason = 'the contour count disagrees with a verified mode or stability certificate';
+    contour.reason = 'the count of growing modes disagrees with a verified mode, a stability certificate or another count';
     return null;
   }
   if (axisUncertain || balanceConflict) {

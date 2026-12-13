@@ -83,25 +83,30 @@ console.log(st.verdict, st.modes[0].re.toFixed(1)); // => stable, -9743.4
 | `from` | required | a steady state |
 | `modes` | 4 | how many of the rightmost modes to return |
 | `shifts` | chosen from the device's own rates | `[{ re, im }]` (1/s) to search near: a frequency f is `{ re: 0, im: 2πf }`, for an oscillation hidden behind slower real modes |
-| `contour` | `false` | `true`: count the growing modes inside a contour, a second route to the verdict, often where the others can't decide (an axon's rest). It takes seconds (its budget `numerics.contourBudget`) |
+| `contour` | `false` | `true`: count the growing modes inside a contour, a second route to the verdict, often where the others can't decide (an axon's rest, a device with gates). It takes seconds (its budget `numerics.contourBudget`) |
 
 | result field | what it holds |
 |---|---|
 | `verdict` | `'stable'`, `'unstable'` or `'undecided'` |
-| `reason` | where `ok` is false: why it couldn't decide (the verdict is then `'undecided'`, with the modes it did verify); with `ok` true, where the verdict is `'undecided'` (`detail`: each certificate it tried and why it failed) or a certificate decided it while the mode list stayed unresolved |
+| `reason` | where `ok` is false: why it couldn't decide (the verdict is then `'undecided'`, with the modes it did verify); with `ok` true, where the verdict is `'undecided'` (`detail`: each certificate it tried and why it failed), was counted at a driven terminal (`stability.counted`, below), or was decided by a certificate while the mode list stayed unresolved |
 | `modes` | the verified modes, rightmost first: `re` (1/s), `im` (rad/s), `error` (1/s), and its shapes, `profile` and `left` |
 | `window` | what the search covered: `complete`, and `modesResolved` (whether `modes` is the leading list with no gap) |
 
 Notes:
 
 - **Read `modes[0]` as the leading mode only where `window.modesResolved`.** A verdict can also
-  be decided by a certificate (the dissipation's, or the contour's count) while the list stayed
-  unresolved; `reason` then says so after the verdict.
+  be decided by a certificate (the dissipation's, the count at a driven terminal, or the contour's)
+  while the list stayed unresolved; `reason` then says so after the verdict.
+- **Behind a resistance, or at a held current,** a state can be unstable that would hold at its
+  voltage. Where the device held there is shown to settle by itself, `stability()` counts what the
+  drive lets grow, from the terminal's response at every frequency (Nyquist's criterion), and
+  decides either way: `stable` behind a resistor means no disturbance grows, not that none was found.
+  `code` is then `stability.counted`.
 - **`'undecided'` is an answer**: the state isn't steady enough for the time-dependent
   equations, a conserved amount couldn't be taken out, or a growing candidate couldn't be
-  verified. It can also come with `ok` true and every mode found decaying: a driven state (behind
-  a resistance, a reaction far from equilibrium) whose modes couldn't all be counted and whose
-  dissipation doesn't bound them; `detail` says which.
+  verified. It can also come with `ok` true and every mode found decaying: a state whose modes
+  couldn't all be counted and whose dissipation doesn't bound them, even with its terminals held (a
+  reaction far from equilibrium, a gate), or one right beside a fold; `detail` says which.
 - **A mode's shapes** are in the result's own readouts: `profile` is each readout's change per
   unit of the mode (`phi`, `mu`, `c` per node, `terminals[name].V`, and what the device stores:
   a face's `gates` and `theta`, an electrode's `charge`, a port's `gates`), and `left` is the

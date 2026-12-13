@@ -56,7 +56,7 @@ reference.
 | the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `slow-cut.js` (a part only slow flows reach), `terminal-cuts.js`, `clusters.js` |
 | steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`), `refusals.js` (a refusal's plain reason and its code, from the facts the solver hands up), `plain-words.js` (a warning's numbers and places as a reader takes them) |
 | time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js`, `until.js` (where a step met a condition), `energy.js` (what the stores take up, and the run's energies) |
-| small signal and stability | `impedance.js`, `signal-layer.js` (the layers a response charges, and the grid's error in them), `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
+| small signal and stability | `impedance.js`, `signal-layer.js` (the layers a response charges, and the grid's error in them), `stability.js`, `stability-error.js`, `stability-contour.js`, `stability-nyquist.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
 | reading a state | `readout.js` (`solution()`), `probes.js` (`record.probes`), `unscale.js` |
 | across devices | `carry.js` (drive variants, `regrid`, `edit`, `carry`) |
@@ -1196,6 +1196,7 @@ change δS in row storage has amplitude $`y^\mathsf{T}\delta S`$.
 | the island rows and the factor's retries, shared with impedance | linear-analysis.js |
 | an error bar | stability-error.js |
 | the two certificates' inertias | storage-inertia.js |
+| the count at a driven terminal | stability-nyquist.js |
 | the contour count | stability-contour.js, kernels/contour-factor.js |
 | shapes in the result's readouts, for a mode and for impedance's `profiles` | mode-shapes.js |
 
@@ -1228,7 +1229,7 @@ candidates are refined on the pencil from both sides.
 
 A growing mode more than ten error bars from zero is `unstable`. `stable` needs resolved decay and
 one of: a complete finite count; detailed balance with a convex store; the dissipation certificate;
-the contour's zero count. Otherwise it is `undecided`, and `reason` says which certificates failed.
+a zero count at a driven terminal, or the contour's. Otherwise it is `undecided`, and `reason` says which certificates failed.
 
 **Detailed balance** (`balanceCheck`): every off-affinity slope within 64ε of its channel's
 conductance. A coupled group is one process: its matrix $`G_{ab} = s_b\,\partial r_a/\partial x_b`$
@@ -1270,7 +1271,8 @@ drive's regeneration makes H indefinite, long before a mode grows.
   store that curves down only along ε is the model's missing compressibility
   (`stability.compression`).
 - **It can't decide** a regenerative device near its folds, a metal | electrolyte | metal cell at a
-  held current (the metal's link swamps V̂'s pivot), nor one with an active gate. **Rejected:
+  held current (the metal's link swamps V̂'s pivot), nor one with an active gate. The count below decides the
+  first two where the device held at its voltage passes. **Rejected:
   pairing each gate's row with its own state, weighted:** HH at rest keeps a direction below zero
   for every weight from 1e-9 to 1e6, sodium's activation being regenerative.
 - It needs `model.native`, as a record's own law has no pairing known to be symmetric. The LDLᵀ is
@@ -1278,6 +1280,10 @@ drive's regeneration makes H indefinite, long before a mode grows.
   by the tests, against dense eigenvalues and null spaces, not proved or checked at run time.
   **Rejected as that measure: max|S|/max|Q| entrywise,** which passed a wrong pairing; it's
   $`\lVert Q^{-1/2} S Q^{-1/2}\rVert_2`$.
+
+**The count at a driven terminal** (`diagnostics.nyquist`, stability-nyquist.js;
+[below](#counting-behind-a-resistance)) decides behind a resistance and at a held current, where the
+dissipation certificate holds for the device with that terminal held.
 
 **The contour count** (`contour: true`) counts roots in the open right half-plane by the
 determinant's argument: each pivot's phase is enclosed on disks along the imaginary axis and at
@@ -1287,6 +1293,50 @@ contradiction refuses the result. Where ε = 0 the leading matrix is singular as
 balances store, so one balance a node is first written as the charge's, its storage cancelled against the node's charge row, and
 across a gap the two sides' charges as one (`chargeRows`). A neutral region whose amounts are closed, or an
 electrode's face, still isn't covered ([ROADMAP](../ROADMAP.md)).
+
+#### Counting behind a resistance
+
+A drive that isn't a voltage can let a mode grow that the held device lacks. The idea is Nyquist's;
+that a solve's dual pair bounds the response over a whole interval is Astra's (13 Dec 2026).
+
+- **The response.** Let N be the states the algebraic rows and the conserved amounts allow, $`N_0`$ those
+  with $`\delta\hat V = 0`$ at the driven terminal, and pair each storing row with its own slot, as the
+  dissipation form does: $`B_s(u, v) = u\cdot(J + sM)v`$, with
+  $`\mathrm{Re}\,B_s(\bar v, v) = H(v) + \mathrm{Re}(s)\,Q(v)`$. Let x(s) in N have $`\delta\hat V = 1`$ and satisfy
+  every row but the terminal's. What that row is short of is $`F(s) = B_s(\bar x, x)`$: the 1/R + Y(s) the
+  source sees, or Y(s) at a held current.
+- **No growing mode is missed.** Say H is positive definite on $`N_0`$ (the certificate again, V̂ pinned, with
+  its margin) and Q convex on N. A mode with $`\mathrm{Re}\lambda \ge 0`$ and $`\delta\hat V = 0`$ would have
+  $`H + \mathrm{Re}(\lambda)Q = 0`$: there is none. That is the mode the terminal can't see, and a device with one
+  is never counted. Any other is x(λ), and F(λ) = 0. F has no pole there, so its zeros in the right half-plane
+  are the driven device's growing modes. **Rejected: the winding alone.** Two halves that don't talk, one of
+  them unstable, turn F exactly as two stable ones do (stability-nyquist.test.js, `deaf`).
+- **Between frequencies.** At iω let w be the left response, $`w^\mathsf{T}(J + i\omega M)v = F\,\delta\hat V(v)`$ for every
+  v in N. Exactly,
+  $`F(i\omega + i\delta) = F + i\delta\,w^\mathsf{T}Mx + i\delta\,w^\mathsf{T}Me`$, e in $`N_0`$ the change of x. Pairing e with its
+  own rows gives $`\lVert e\rVert_H \le |\delta|\,\lVert Mx\rVert_*`$, with $`\lVert\cdot\rVert_*`$ the norm dual to H on
+  $`N_0`$, so F keeps within $`\delta^2\,\lVert Mx\rVert_*\lVert M^\mathsf{T}w\rVert_*`$ of a straight line. A step is the
+  longest on which that disk clears zero, with 15% to spare; the line turns by less than π, and so does the gap
+  to the next solve. **Rejected: a sample a decade:** it read no growing mode for two, at three states beside the
+  bistable page's lower Hopf point.
+- **At infinity.** Let S be the pairing's skew part in J. If
+  $`\cos\theta\,H + \sin\theta\,(\Omega Q - iS)`$ is positive definite on N, it is so for every larger Ω, and
+  $`\mathrm{Re}(e^{-i\theta}F(s)) > 0`$ wherever Im s ≥ Ω and Re s ≥ 0. Averaged with its conjugate it gives
+  $`H + \Omega\tan\theta\,Q > 0`$, so Re F(s) > 0 wherever Re s ≥ Ω tan θ. Every zero is then inside a rectangle,
+  F's argument at iΩ is the principal one, and the growing modes number
+  $`(\arg F(i\Omega) - \Delta)/\pi`$, Δ the turning from 0 to Ω. Neither a limit of F nor M's null space is needed.
+  The form is tested on $`N_0`$, with the margin, then in the one direction left, at x(iΩ), where it is
+  $`\mathrm{Re}(e^{-i\theta}F)`$ less a quarter of a dual norm squared. **Rejected: testing it on N at once:** a metal's
+  link, some 1e11 times 1/R, leaves less than the margin. θ is π/4, then less, for carriers that drift and
+  store almost nothing.
+- **What can't be shown is a reason, not a verdict.** |F| must exceed ten times what the pencil's coefficients,
+  the solves and the state's distance from its root move it by, each to first order (stability-error.js, with x
+  and w in a mode's place). A verified mode within ten such bars of the axis withholds the count, and one
+  that grows where the count has none refuses the result. A charge conserved at the terminal itself, a mixture's
+  velocities, and a held device not shown to settle (a thyristor's falling leg, unstable at its voltage; a gate)
+  abstain by name. Not shown at run time, as for the certificate: that M's own pairing is symmetric on N (the
+  tests measure it; a skew part in proportion to Q, as rounding's is, a turn as small absorbs at any ω), and
+  what rounding does at second order.
 
 #### Shapes
 
@@ -1302,7 +1352,7 @@ Impedance itself (impedance.js's head) takes `rates` in place of frequencies, to
 at complex Laplace rates.
 
 Tests: stability.test.js, stability-dissipation.test.js, stability-mixture.test.js,
-stability-contour.test.js, stability-error.test.js, stability-left.test.js, scaled-twin.test.js,
+stability-nyquist.test.js, stability-contour.test.js, stability-error.test.js, stability-left.test.js, scaled-twin.test.js,
 stability-oracle.test.js, api-linear-readouts.test.js, impedance-profiles.test.js,
 impedance.test.js, impedance-islands.test.js. Fixtures built to be unstable:
 instability-fixtures.js.
@@ -1340,7 +1390,7 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 | `advance.stopped`, `advance.runaway`, `advance.drifted` | the steps stop converging (with what had gone by then, where something had); the same with a held current's voltage running away, and nothing more known; the steps reach the end with more carried rounding than a state may have |
 | `advance.start`, `advance.jump`, `advance.steps`, `advance.clock`, `advance.accuracy` | the cold start, or a jump, not taken in one solve; `numerics.maxAttempts` spent on steps that pass; a clock too late for steps so short; a reading past its promise |
 | `grid.layer`, `layer.drop`, `layer.reach`, `layer.curved`, `statistics.fold` | a state an analytic layer or Debye–Hückel doesn't describe (conditions.js) |
-| `impedance.no-dc`, `impedance.not-found`, `stability.undecided`, `stability.modes`, `stability.failed` | Z without limit at 0 Hz; a frequency lost; a verdict not reached (`ok` can be true), or reached beside an incomplete list of modes |
+| `impedance.no-dc`, `impedance.not-found`, `stability.undecided`, `stability.modes`, `stability.counted`, `stability.failed` | Z without limit at 0 Hz; a frequency lost; a verdict not reached (`ok` can be true), reached beside an incomplete list of modes, or counted at a driven terminal |
 | `branch.start`, `branch.stopped`, `branch.steps`, `branch.mismatch` | the trace can't start, is lost, spends its steps, or its marks don't add up |
 | `from.unsteady`, `carry.not-found`, `drive.unsupported`, `call.refused` | a state that isn't steady enough; a carry that found no state; a current held at a kind of contact not yet solved; the call itself |
 

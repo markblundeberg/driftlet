@@ -31,7 +31,7 @@
 //   advance.clock      the clock reads too late for steps this short
 //   advance.accuracy   a reading's error over what rtol asks, its reruns spent
 //   grid.layer, layer.drop, layer.reach, layer.curved, statistics.fold   a state the model's own forms don't reach (conditions.js)
-//   impedance.no-dc, impedance.not-found, stability.undecided, stability.modes, stability.failed
+//   impedance.no-dc, impedance.not-found, stability.undecided, stability.modes, stability.counted, stability.failed
 //   branch.start, branch.stopped, branch.steps, branch.mismatch, from.unsteady, carry.not-found, drive.unsupported
 //   call.refused       the call itself, a mistake in the page's code: in its own words, which are the author's, in all three
 import { wording } from './names.js';
@@ -184,6 +184,7 @@ const SAYS = {
     return { code: 'stability.undecided', reason: `driftlet couldn't decide whether this steady state is stable: ${n ? `${n > 1 ? `none of the ${n} disturbances` : 'the one disturbance'} it checked ${n > 1 ? 'is' : "isn't"} sure to grow, but it may have missed one` : 'it found no disturbance it could check'}${f.contour ? ", and the count of the growing ones couldn't be finished" : ''}.`, fix: `${f.contour ? 'Disturb the state a little, advance, and see whether it comes back' : 'contour: true counts the growing ones directly'}.` };
   },
   modes: (f) => ({ code: 'stability.modes', reason: `The state is ${f.verdict}, which was checked apart from the list of modes. ${f.resolved ? 'Those listed are good, but one that dies away more slowly may be missing' : `Not all ${f.asked} modes asked for were found, so the list may have gaps`}.`, fix: 'numerics: { dimension: 128 } searches wider.' }),
+  counted: (f) => ({ code: 'stability.counted', reason: `The state is ${f.verdict}: with '${f.terminal}' held at its voltage every disturbance would die away, ${f.growing ? `but ${f.growing} ${f.growing > 1 ? 'grow' : 'grows'}` : 'and none grows'} ${f.behind ? 'with the resistance there' : 'with its current held instead'}.`, fix: 'Nothing needs mending: this says what the verdict rests on. contour: true asks for a second count, where it can.' }),
   search: () => ({ code: 'stability.failed', reason: "driftlet couldn't judge whether this steady state is stable: its search failed here.", fix: 'Disturb the state a little, advance, and see whether it comes back.' }),
   stuck: (f) => ({ code: 'branch.start', reason: `driftlet can't follow the curve from here: ${f.steep ? 'the voltage changes too steeply with the current at this point, or the curve turns back' : f.steep === undefined ? "it couldn't find which way the curve goes" : 'the curve turns back, or runs flat, right at this point'}.`, fix: f.steep ? 'Follow it in the voltage, from a state held at V: { … }.' : 'Start from a state a little to one side, from: dev.solve({ … }).' }),
   steps: (f, c) => ({ code: 'branch.steps', reason: `Not finished: the curve used up its ${f.maxSteps} steps at ${branchAt(f, c)}.`, fix: `The ${f.points} points so far are in r.points. Allow more with numerics: { maxSteps: ${fig(10 * f.maxSteps, 3)} }, or choose a nearer to.` }),
