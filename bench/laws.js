@@ -287,7 +287,8 @@ const special = {
   table: (r) => { const t = tableOf(r, O.ocvTable, RT, F), y = logit(r); return inverted(lattices.table(t.p), y, (z, out) => O.tableCoverage(t.p, 0, z, out), { table: t.name, knots: t.x.length, y }, r, (x) => cubic(t.p, x)); },
   // the curve itself: through its points, and its slopes Fritsch and Carlson's (written again here)
   'table-curve': (r) => {
-    const t = tableOf(r, O.ocvTable, RT, F), { p, x, E, mu0 } = t, N = x.length, out = new Float64Array(2), k = Math.floor(r.u(0, N)), z = O.tableZeta(p, 0, x[k], out)[0], Ek = -(z * RT + mu0) / F, rs = x.map((v, q) => (-F * E[q] - mu0) / RT - Math.log(v / (1 - v))), del = x.slice(1).map((v, q) => (rs[q + 1] - rs[q]) / (v - x[q])), h = x.slice(1).map((v, q) => v - x[q]);
+    // (said of an ion of either charge, against a reference of its own: E against another's level, falling or rising)
+    const z1 = r.pick([1, 1, -1, 2]), muRef = r.chance(0.5) ? 0 : r.u(-3e5, 3e5), drawn = tableOf(r, O.ocvTable, RT, F), { x, mu0 } = drawn, E = drawn.E, said = E.map((v) => (muRef + F * v) / (z1 * F)), t = { ...drawn, p: O.ocvTable({ x, E: said, muRef, z: z1 }, mu0, RT, 'ocv', (m) => { throw new Error(m); }) }, { p } = t, N = x.length, out = new Float64Array(2), k = Math.floor(r.u(0, N)), z = O.tableZeta(p, 0, x[k], out)[0], Ek = -(z * RT + mu0) / F, rs = x.map((v, q) => (-F * E[q] - mu0) / RT - Math.log(v / (1 - v))), del = x.slice(1).map((v, q) => (rs[q + 1] - rs[q]) / (v - x[q])), h = x.slice(1).map((v, q) => v - x[q]);
     const j = 1 + Math.floor(r.u(0, N - 2)), mean = del[j - 1] * del[j] > 0 ? (3 * (h[j] + h[j - 1])) / ((2 * h[j] + h[j - 1]) / del[j - 1] + (h[j] + 2 * h[j - 1]) / del[j]) : 0;
     return { at: { table: t.name, N, k, j }, bound: 1e-9, said: [['E at a knot', Ek, E[k], 1], ...(N > 2 ? [['slope at a knot', p[1 + 2 * N + j], mean, Math.abs(mean) + 1e-3]] : [])] };
   },
