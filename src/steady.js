@@ -1147,7 +1147,7 @@ function runNewton(model, start, controls, options, flags) {
     if (options?.tally && out) { options.tally.runs++; options.tally.iterations += out.diagnostics?.iterations ?? 0; options.tally.factorizations += out.diagnostics?.factorizations ?? 0; }
   }
 }
-function leasedNewton(model, start, controls, options, { useIslands = false, probeIslands = false, correctionTol, slow }, held) {
+function leasedNewton(model, start, controls, options, { useIslands = false, probeIslands = false, correctionTol, slow, mend = false }, held) {
   const opts = { ...OPTIONS, ...options };
   const stopTol = correctionTol ?? opts.stepTol;
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
@@ -1365,11 +1365,13 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       // (blurred: one too small for the checks and too large for the promise, unless it has its row already. The refinement
       // takes it as a part: failing there keeps the state it refines)
       const blurred = verdict?.blurred && !slow.parts.some((p) => p.rows.length === verdict.blurred.rows.length && p.rows.every((r, q) => r === verdict.blurred.rows[q])) ? verdict.blurred : null;
-      const witness = k ? null : verdict.status === 'fail' ? verdict : correctionTol !== undefined ? blurred : null;
+      // (mend: the part where an older check sees its imbalance first: lastParts)
+      const seen = k && mend ? slowPart(model, tm ? tu : u, tm ? trial : ws, delta, opts, laws, new Map(velocityResolution(L, tm ? trial : ws, opts))) : verdict;
+      const witness = seen?.status === 'fail' ? seen : !k && correctionTol !== undefined ? blurred : null;
       if (witness) {
         strength = rowStrength(L);
         const part = slow.parts.length < MAX_SLOW_PARTS ? asIsland(L, witness, replaced) : null;
-        if (witness === verdict) slow.words ??= { reason: verdict.reason, fault: verdict.fault };
+        if (!k && witness === verdict) slow.words ??= { reason: verdict.reason, fault: verdict.fault };
         if (part && opts.identities !== false && withCutIslands([...slow.parts, part], [], strength)) {
           slow.parts = [...slow.parts, part];
           previousSize = undefined;
@@ -1377,12 +1379,15 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
           passing.length = recent.length = 0;
           continue;
         }
-        if (witness === verdict) {
+        if (!k && witness === verdict) {
           k = judged.slow = slow.words.reason;
           if (opts.identities !== false) return { ok: false, fault: slow.words.fault, reason: k, diagnostics };
         }
       }
-      if (k && opts.identities !== false) return { ok: false, fault: UNVERIFIED, reason: k, diagnostics };
+      if (k && opts.identities !== false) {
+        options?.unsettled?.push({ controls, state: { ...start, seeded: undefined, u: Float64Array.from(u), uLo: Float64Array.from(uLo), targets } });
+        return { ok: false, fault: UNVERIFIED, reason: k, diagnostics };
+      }
       if (tm) {
         u.set(tu); uLo.set(tuLo);
         for (const k of EVALUATED) ws[k].set(trial[k]);
@@ -1393,7 +1398,8 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       const finish = { ratio: Number.isFinite(finishRatio) ? finishRatio : null, rows: border?.islands && (useIslands || !slow.parts.length) ? 'islands' : 'plain' };
       const unbounded = atFloor ? { why: floorWords(atFloor, finishSize <= stopTol, stopTol), within: Math.max(atFloor.rounding, atFloor.correction) }
         : verdict?.status === 'undecided' ? { why: `whether a part of the device that only slow flows reach sits where the start left it couldn't be decided: ${verdict.why}`, within: null }
-        : blurred ? { why: `a part of the device only slow flows reach is some ${blurred.off.toExponential(1)} RT or more from where its balance closes, which the last correction can't see`, within: null } : finishUnbounded(L, ws, replaced, finishSize, finish, diagnostics.matrix === 'regular', opts.stepTol);
+        : finishUnbounded(L, ws, replaced, finishSize, finish, diagnostics.matrix === 'regular', opts.stepTol) ??
+          (blurred ? { why: `a part of the device only slow flows reach is some ${blurred.off.toExponential(1)} RT or more from where its balance closes, which the last correction can't see`, within: null } : null);
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), ...(start.recipe && { recipe: start.recipe }), controls: model.controlsOf(Vhat) };
       // (ws is the evaluation at (u, uLo, V̂): its warnings and readouts read it again)
       rememberEvaluation(model, u, uLo, Vhat, ws);
@@ -1525,9 +1531,10 @@ function warmStage(model, state, controls, options, islands) {
 function policy(model, state, controls, options) {
   // (where a terminal's V is the unknown and the drive's ramp stalled, so that no homotopy below applies, the march goes before the island rows' retry: that is the whole
   // policy again, its ramp with it)
-  let result = solveSteady(model, state, controls, options), marched = null;
+  const unsettled = [], watched = { ...options, unsettled }; // (the states an identity refused: lastParts)
+  let result = solveSteady(model, state, controls, watched), marched = null;
   if (!result.ok && !result.diagnostics.identities && options.identities !== false && result.diagnostics.rampStalled !== undefined && marchable(model, result)) { marched = voltageMarch(model, state, controls, options); if (marched?.ok) result = marched; }
-  if (!result.ok) result = islandRetry(result, (p) => solveSteady(model, state, controls, options, p), options);
+  if (!result.ok) result = islandRetry(result, (p) => solveSteady(model, state, controls, watched, p), options);
   // (only where the policy found no state at rest: a ramp that stalls on its way from one, as at a
   // held current past a fold, is no start's to mend)
   if (!result.ok && options.identities !== false && result.diagnostics.rampStalled === undefined) {
@@ -1545,12 +1552,29 @@ function policy(model, state, controls, options) {
     if (m?.ok) result = m;
     else if (m) result = { ...result, reason: `${result.reason}; and ${m.reason}` };
   }
+  if (!result.ok) result = lastParts(model, unsettled, controls, options) ?? result;
   if (!result.ok) result = { ...result, reason: `${result.reason}${atSource(model, controls)}` };
   const out = options.identities === false ? result : bounded(model, result, controls, options);
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
   const left = out.ok && outside(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
   if (left) return { ok: false, reason: left.why, fault: left.fault, diagnostics: out.diagnostics };
   return { ...out, warnings: steadyWarnings(model, out, { cold: !state, controls }) };
+}
+
+// The last resort where the policy above refused: a state at these controls whose rows all passed but whose currents, a
+// stretch or its slow processes didn't balance. Newton goes on from there with each part that doesn't (slow-cut.js) on a
+// row of its own, every check after it: from the last such state, then the first. LAST_ITERATIONS: those that get there
+// take a few tens. Null where no such state was met or none comes to rest: the refusal stands as it was.
+const LAST_ITERATIONS = 100;
+function lastParts(model, unsettled, controls, options) {
+  if (options.identities === false) return null;
+  const at = unsettled.filter((x) => x.controls === controls), capped = { ...options, maxIterations: Math.min(LAST_ITERATIONS, options.maxIterations ?? Infinity) };
+  for (const { state } of at.length > 1 ? [at.at(-1), at[0]] : at) {
+    const r = runNewton(model, state, controls, capped, { mend: true });
+    globalThis.LAST?.(r);
+    if (r.ok) return { ...r, diagnostics: { ...r.diagnostics, mended: true } };
+  }
+  return null;
 }
 
 // A march in the voltage, where the policy above refused a terminal held at a current (a floating

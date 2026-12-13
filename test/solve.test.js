@@ -859,6 +859,15 @@ test('a warm Newton at a nearby voltage keeps a converged reaction certified (th
   }
 });
 
+// What one Newton run says from the cold start: the check's own refusal, where solve goes on from the state it refused with
+// the part that doesn't balance on a row of its own (steady.js lastParts)
+async function refusedAlone(model, match, what) {
+  const { newton } = await import('../src/steady.js'), { coldStart } = await import('../src/start.js');
+  const r = newton(model, coldStart(model, model.terminals.map(() => 0)), {});
+  assert.equal(r.ok, false, `${what}: one Newton run answered`);
+  assert.match(r.reason, match, what);
+}
+
 test('two slow reactions beside a fast one are judged together (the cold review\'s two-slow cells)', async () => {
   // A held at both contacts (−5 and −7 RT), B and C sealed; A ⇌ B and A ⇌ C at k₁, B ⇌ C at k₂.
   // No combination is either slow reaction's alone, but B + C is the pair's: with k₁ too slow to
@@ -876,15 +885,13 @@ test('two slow reactions beside a fast one are judged together (the cold review\
     bulkReactions: [{ equation: 'A = B', kf: { film: k1 } }, { equation: 'A = C', kf: { film: k1 } }, { equation: 'B = C', kf: { film: k2 } }],
     contacts: { left: held(-5), right: held(-7) } });
   const want = Math.log((Math.exp(-5) + Math.exp(-7)) / 2);
-  // each cell's verdict pinned: with B ⇌ C at 1 the island retry's rows can't separate the pair,
-  // and the slow test refuses; faster, the retry answers (the stop review, finding 3)
-  for (const [k1, k2, answered] of [[1e-24, 1, false], [1e-24, 1e3, true], [1e-18, 1, false], [1e-18, 1e6, true], [1e-14, 1e12, true]]) {
+  // with B ⇌ C at 1 the island retry's rows can't separate the pair, the slow test refuses, and the pair's balance on
+  // a row of its own answers; faster, the retry does. Each at the pair's scalar balance, Σ vol·(a_A − a_B) = 0: want
+  for (const [k1, k2, last] of [[1e-24, 1, true], [1e-24, 1e3, false], [1e-18, 1, true], [1e-18, 1e6, false], [1e-14, 1e12, false]]) {
     const model = compile(def(k1, k2)), r = solve(model, null, {});
-    assert.equal(r.ok, answered, `(${k1}, ${k2}): ${r.reason ?? 'answered'}`);
-    if (!r.ok) {
-      assert.match(r.reason, /don't come to rest together/, `(${k1}, ${k2}): ${r.reason}`);
-      continue;
-    }
+    assert.ok(r.ok, `(${k1}, ${k2}): ${r.reason}`);
+    assert.equal(!!r.diagnostics.mended, last, `(${k1}, ${k2})`);
+    if (last) await refusedAlone(model, /don't come to rest together/, `(${k1}, ${k2})`);
     const s = solution(model, r.state);
     for (const sp of ['B', 'C']) assert.ok(s.mu[sp].every(v => Math.abs(v / RT - want) < 1e-8), `(${k1}, ${k2}): ${sp}`);
   }
@@ -914,13 +921,12 @@ test('a reaction slow in one film and fast in another: its slow mode judged wher
       bulkReactions: [['A = B', k1, k3], ['A = C', k1, k3], ['B = C', k2, k2]].map(([equation, a, b]) => ({ equation, kf: { film1: a, film3: b } })),
       contacts: { left: held(-5), right: held(-7) } };
   };
-  for (const [k1, k2, k3, answered] of [[1e-24, 1, 1e4, false], [1e-30, 1e3, 1e8, true], [1e-18, 1e-3, 1e2, true]]) {
+  // (each at film 1's scalar balance, B and C at the film's mean activity of A; the first by the last resort)
+  for (const [k1, k2, k3, last] of [[1e-24, 1, 1e4, true], [1e-30, 1e3, 1e8, false], [1e-18, 1e-3, 1e2, false]]) {
     const model = compile(dev(k1, k2, k3)), r = solve(model, null, {});
-    assert.equal(r.ok, answered, `(${k1}, ${k2}, ${k3}): ${r.reason ?? 'answered'}`);
-    if (!r.ok) {
-      assert.match(r.reason, /don't come to rest together/, `(${k1}, ${k2}, ${k3}): ${r.reason}`);
-      continue;
-    }
+    assert.ok(r.ok, `(${k1}, ${k2}, ${k3}): ${r.reason}`);
+    assert.equal(!!r.diagnostics.mended, last, `(${k1}, ${k2}, ${k3})`);
+    if (last) await refusedAlone(model, /don't come to rest together/, `(${k1}, ${k2}, ${k3})`);
     const { regionEnd, vol } = model.spec.grid, s = solution(model, r.state);
     let activity = 0, volume = 0;
     for (let k = 0; k <= regionEnd[0]; k++) {
@@ -966,8 +972,12 @@ test('a gapless spectrum still splits: twelve unrelated sealed pairs 99× apart 
       bulkReactions: rx.map(([equation, k]) => ({ equation, kf: { film: k } })), contacts: { left: held(-5), right: held(-7) } };
   };
   for (const step of [99, 101, 50]) {
-    const r = solve(compile(filler(1e-24, 1, step, 12)), null, {});
-    assert.equal(r.ok, false, `step ${step}: ok`);
+    const model = compile(filler(1e-24, 1, step, 12)), r = solve(model, null, {});
+    await refusedAlone(model, /don't come to rest together/, `step ${step}`);
+    // (and solved for on a row of its own: B and C at the film's scalar balance, every filler pair where its c0 put it)
+    assert.ok(r.ok, `step ${step}: ${r.reason}`);
+    const { mu } = solution(model, r.state);
+    for (const [n, v] of Object.entries(mu)) if (n !== 'A') for (const x of v) assert.ok(Math.abs(x / RT - (n === 'B' || n === 'C' ? truthB : Math.log(0.5 / 1000))) < 1e-8, `step ${step}: ${n} at ${x / RT}`);
   }
   // resolvable, with the fillers: right
   const m = compile(filler(1e-6, 1, 10, 5)), r = solve(m, null, {});
@@ -976,7 +986,7 @@ test('a gapless spectrum still splits: twelve unrelated sealed pairs 99× apart 
   assert.ok(Math.abs(s.mu.B[i] / RT - truthB) < 2e-3, `${s.mu.B[i] / RT}`);
 });
 
-test('a general pool past the exact basis\'s size refuses, never passes unjudged (61 and 62 cells, and 300)', async () => {
+test('a general pool is judged and solved for, and past the exact basis\'s size refuses, never passes unjudged (61 and 62 cells, and 300)', async () => {
   // the two-slow cell plus B ⇌ 2Z at every node (Z immobile, a record with the massAction law):
   // the fast classes join B, C and every Z into one closed pool with a 1:2 column. Past 64
   // stretches the pool was skipped in silence: ok and 0.566 RT off at 62 cells.
@@ -997,8 +1007,10 @@ test('a general pool past the exact basis\'s size refuses, never passes unjudged
     return { m, r: solve(m, null, {}) };
   };
   for (const cells of [61, 62]) {
-    const { r } = run(cells, 1e-24);
-    assert.equal(r.ok, false, `${cells} cells: ok`);
+    const { m: slow, r } = run(cells, 1e-24);
+    await refusedAlone(slow, /don't come to rest together/, `${cells} cells`);
+    assert.ok(r.ok, `${cells} cells: ${r.reason}`); // (solved for with its rows weighed, at the film's scalar balance)
+    assert.ok(Math.abs(solution(slow, r.state).mu.B[slow.x.length >> 1] / RT - truthB) < 1e-8, `${cells} cells: ${solution(slow, r.state).mu.B[slow.x.length >> 1] / RT}`);
     const { m, r: good } = run(cells, 1e-6);
     assert.ok(good.ok, `${cells} cells, resolvable: ${good.reason}`);
     assert.ok(Math.abs(solution(m, good.state).mu.B[m.x.length >> 1] / RT - truthB) < 1e-6);

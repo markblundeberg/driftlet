@@ -36,7 +36,7 @@ test('the verdict against every facet, on random small balances', () => {
     const channels = cols.map((c, j) => { const rows = [0, 1, 2].filter((i) => c[i]), nu = rows.map((i) => c[i]); return { carries: 'species', rows, stoich: nu, nu, index: j, scale: 1, slot: width[j] === Infinity ? 0 : -1, law: {}, inputs: [] }; });
     // (a free channel is a multiplier, its rate its slot's: each one its own)
     const u = []; channels.forEach((c, j) => { if (c.slot === 0) { c.slot = u.length; u.push(rate[j]); } });
-    const v = slowCut({ channels, n: 3, kind: [] }, u, { rate, slopes: [] }, { relative: 0, level: 0, velocity: new Map(), more: () => width });
+    const v = slowCut({ channels, n: 3, kind: [] }, u, { rate, slopes: [] }, { relative: 0, level: 0, velocity: new Map(), more: () => width, sharp: { relative: 0, level: 0, velocity: 0, off: Infinity } });
     seen[v.status]++;
     if (v.by) by[v.by]++;
     if (v.status === 'undecided') continue;
@@ -54,7 +54,7 @@ test('the verdict against every facet, on random small balances', () => {
 
 test('at the bottom of the doubles a witness is no proof: undecided', () => {
   const channels = [0, 1].map((j) => ({ carries: 'species', rows: [0], stoich: [1], nu: [1], index: j, scale: 1, slot: -1, law: {}, inputs: [] }));
-  const of = (s) => slowCut({ channels: channels.map((c) => ({ ...c })), n: 1, kind: [] }, [], { rate: [3 * s, -s], slopes: [] }, { relative: 1e-6, level: 0, velocity: new Map(), more: () => [0, 0] }).status;
+  const of = (s) => slowCut({ channels: channels.map((c) => ({ ...c })), n: 1, kind: [] }, [], { rate: [3 * s, -s], slopes: [] }, { relative: 1e-6, level: 0, velocity: new Map(), more: () => [0, 0], sharp: { relative: 0, level: 0, velocity: 0, off: 0 } }).status;
   assert.equal(of(1e-280), 'fail');
   assert.equal(of(1e-300), 'undecided');
   assert.equal(of(Number.MIN_VALUE), 'undecided');
