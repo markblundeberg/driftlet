@@ -3,6 +3,7 @@
 // is one the stop's review found past the old stop (~/.cache/driftlet-claude/2.0/newton-stop-review),
 // judged against a truth that shares nothing with the stop: a long hold by advance (an
 // integrator), or the resistor-network reference for neutral cells (network.js, no subtraction).
+import { draw, truthGap } from './film-stacks.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/compile.js';
@@ -105,18 +106,24 @@ test('newton alone doesn\'t refine: a blind finish says so and promises nothing,
   assert.notEqual(b.diagnostics.identities, r.diagnostics.identities, 'the identities judged at the state returned');
 });
 
-test('a refinement that refuses leaves its reason on the first state: the barrier cell the slow test can\'t see (ROADMAP, Next) is ok but promises nothing', () => {
-  // H = 60 (1e-18, 1, 1): film 1's B and C frozen at the cold start's −5 RT (about −5.16 steady),
-  // every identity passing; before, ok with nothing said. Its island-row refinement stalls.
+test('a film only slow reactions feed behind a 60 RT barrier: solved for, and its bound kept, on either ties', () => {
+  // H = 60 (1e-18, 1, 1): on its rows alone film 1's B and C stay at the cold start's −5 RT (about −5.16 steady)
   for (const ties of ['shared', 'multipliers']) {
     const model = compile(nested([60, 1e-18, 1, 1]), { ties }), r = steady.solve(model, null, {});
-    const d = r.ok ? fromNetwork(model, r.state) : NaN;
-    passMark(r, d, ties);
-    assert.ok(d > 0.1, `${ties}: still the frozen state (${d} RT)`);
-    assert.match(r.diagnostics.unbounded, /islands .* plain rows.*; and Newton from it on island rows refused: /, ties);
-    assert.equal(r.state.errorBound, undefined, ties);
-    assert.ok(r.diagnostics.refinement.refused, ties);
+    passMark(r, fromNetwork(model, r.state), ties);
+    assert.equal(r.state.errorBound, K * stepTol, ties);
+    assert.equal(r.diagnostics.slowParts, 1, ties);
   }
+});
+
+test('a refinement that refuses leaves its reason on the first state, which promises nothing', () => {
+  // (a stack of films whose state, right to 1e-8 RT, has islands Newton stalls on)
+  const { def, info } = draw(281), model = compile(def), r = steady.solve(model, null, {});
+  assert.ok(r.ok, r.reason);
+  assert.ok(truthGap(model, r.state, def, info).worst < 1e-6);
+  assert.match(r.diagnostics.unbounded, /islands .* plain rows.*; and Newton from it on island rows refused: /);
+  assert.equal(r.state.errorBound, undefined);
+  assert.ok(r.diagnostics.refinement.refused);
 });
 
 test('the open base\'s cold solve takes island rows at its ramp\'s first stall: a fifth of the work, the same certified state', async () => {
