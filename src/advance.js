@@ -289,8 +289,10 @@
 //   step too, at 0.9·√(1/ratio) of the capped run's largest (the end error going as h²; once more if that
 //   still misses, sized from it): an error the norm can't see that isn't one decaying mode's (a resolved
 //   axon's clamp step). Then the refusal: diagnostics.rerun says what each run cost. A state from a rerun
-//   carries the cap into the next call (state.carried.capped). An underflow under the cap says so, and what
-//   loosens it. The cap rests on one decaying mode's law; the estimate, not the cap, is what the promise
+//   carries the cap into the next call (state.carried.capped), which goes on down a decay, through a jump too:
+//   without it frame after frame would run over and rerun. Carried in, it holds no current whose decay is over
+//   by its next reading (a landing, the end): under currentAtol by then at its step's e-fold rate, with as many
+//   e-folds again and 8 to spare (overBy). An underflow under the cap says so, and what loosens it. The cap rests on one decaying mode's law; the estimate, not the cap, is what the promise
 //   rests on.
 // - a terminal whose V is an unknown (a held current's, a source's behind R): its V's carried error,
 //   voltageError, against (rtol + atol)·V_T, at the end and at each landing of a trace (the worst is
@@ -2529,6 +2531,13 @@ function attemptRun(model, state, drive, options, control, leases) {
   const readOlder = new Float64Array(nT);
   let olderValid = false, hOlder = 0;
   const rebase = () => { olderValid = false; };
+  // Whether a current's decay will be over by its next reading, ahead s on: a cap carried in holds the error of a
+  // current read while it decays, and one under currentAtol by then has none to hold. At the step's own e-fold
+  // rate, it gets there with as many e-folds again and 8 to spare (a slower tail is seen, and capped, as it
+  // comes). A rerun's cap holds throughout, its first run having been judged; so does one whose call, watched
+  // (until), may end anywhere.
+  const overBy = (t, h, ahead) => !control.rerunOf && !watch && readNow[t] * readOlder[t] > 0 && Math.abs(readNow[t]) < Math.abs(readOlder[t])
+    && (ahead * zetaOf[t]) / h > 2 * Math.log(Math.abs(readNow[t]) / currentAtol[t]) + 8;
   // each step's passage through zero (scaleOf, above): from the readings at the step's end, start and the
   // step before, readNow, readLast, readOlder (with the drive's rate, as the step's). A zero crossed in the
   // step with a passage open holds its size L for L/|İ_z| past the zero (t_z the readings' line's zero);
@@ -3130,7 +3139,8 @@ function attemptRun(model, state, drive, options, control, leases) {
       // the jump under 3·f² of it
       if (control.cap && zeta > 0) {
         let cap = Infinity;
-        for (let t = 0; t < nT; t++) if (zetaOf[t] > 0) cap = Math.min(cap, (h * capFactor * Math.sqrt(72 * rhoOf[t])) / (efolds + 8) / zetaOf[t]);
+        const reading = recorded && trace.next < recorded.length ? recorded[trace.next] : t1;
+        for (let t = 0; t < nT; t++) if (zetaOf[t] > 0 && !(overBy(t, h, reading - time))) cap = Math.min(cap, (h * capFactor * Math.sqrt(72 * rhoOf[t])) / (efolds + 8) / zetaOf[t]);
         if (cap < step) { step = Math.max(opts.minStep, cap); diagnostics.capped = (diagnostics.capped ?? 0) + 1; cappedLast = true; } else cappedLast = false;
       } else cappedLast = false;
     }

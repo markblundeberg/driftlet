@@ -807,6 +807,11 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
 - `concentrationAtol`, the excursion weight past 40 RT, and the zero-crossing scale Z are in
   advance.js's head. Excursions are kept by class of reference, not by terminal: rows × classes a
   step, where a myelinated axon has 162 ports at one voltage.
+- **A rerun's cap goes on with its state** through later calls, jumps and all. What it saves is reruns:
+  the carried estimate judges every call, so a chain without it still keeps its promise, at 2× and a
+  rerun every few frames. **Rejected: ending it at a jump,** where the next decay begins: frames after a
+  let-go then reran up to 34 times in 150. It holds no current whose decay is over by its next reading
+  (`overBy`): held there too, a call on to rest took 2 to 7 times the steps.
 - A rerun that caps every step, and would need more than `numerics.maxAttempts`, isn't run without a
   `budgetMs`: the refusal says what it would take.
 - **`promise: false`** (a demo's) is per-step control alone: currents from each step's ledger,
