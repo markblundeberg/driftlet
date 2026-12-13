@@ -11,6 +11,7 @@ On a page, show the result's warnings beside the answer. After checking `r.ok`, 
   [a thin-film transistor](#a-thin-film-transistor-a-capacitance-along-a-channel),
   [traps in a layer of holes alone](#traps-in-a-layer-of-holes-alone-a-space-charge-limited-diode);
 - electrochemistry: [two silver electrodes](#two-silver-electrodes-in-silver-nitrate),
+  [a battery's electrolyte at a current](#a-batterys-electrolyte-at-a-current-changed-while-it-runs) (its cell edited mid-run),
   [a cyclic voltammogram](#a-cyclic-voltammogram), [a battery particle discharging](#a-battery-particle-discharging),
   [corrosion under a drop](#corrosion-under-a-drop-an-electrode-spread-through-a-film)
   (an electrode spread through a film, and a cross-section that varies),
@@ -238,6 +239,55 @@ console.log(`I = ${r.terminals.right.current.toFixed(3)} A/m²`); // => 0.665 (s
 console.log((level(r, silver)[mid] - level(r, SHE, { standard: true })[mid]).toFixed(4), (E0 + VT * Math.log(r.c['Ag+'][mid] / 1000)).toFixed(4)); // => 0.6806, 0.6806
 ```
 
+## a battery's electrolyte at a current, changed while it runs
+
+A lithium salt between two lithium electrodes: Li⁺ enters and leaves, the anion can't, so a current piles salt up at one end and
+drains the other. Steady, the concentration is a straight line, $`c_0 \mp JL/(4FD_+)`$ at its ends, and the cell
+reads $`2(RT/F)\ln(c_L/c_0)`$ of the two. Past $`J_{lim} = 4FD_+c_0/L`$ there is no steady state: the salt at one
+electrode runs out at Sand's time, and the call that meets it refuses.
+
+```js
+import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
+
+const T = 298.15, c0 = 1000, L = 100e-6, D = { 'Li+': 4e-11, 'PF6-': 8e-11 }; // 1 M; round numbers, not data
+const electrode = { V: 0, terminal: 'Li+', species: { 'Li+': 'equilibrium', 'PF6-': 'blocked' }, phi: 'bulk' };
+let dev = compile({
+  T,
+  species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'PF6-', z: -1, cRef: 1000 }],
+  materials: { liquid: { epsr: 0, species: { 'Li+': { D: D['Li+'], mu0: 0 }, 'PF6-': { D: D['PF6-'], mu0: 0 } } } }, // neutral
+  regions: [{ name: 'cell', material: 'liquid', length: L, c0: { 'PF6-': c0 } }],
+  contacts: { left: electrode, right: electrode },
+  grid: { hmin: 0.3e-6, hmax: 3e-6 },
+});
+
+// On a page: one frame per requestAnimationFrame. The current goes in each call, since live().set() solves for the
+// steady state, and a slider that changes the cell is an edit, the salt carried across with its clock.
+let s = dev.solve(); // at rest
+const run = (by, J) => { // J in A/m² (10 A/m² is 1 mA/cm²): + into the right electrode, deposited on the left
+  const r = dev.advance({ from: s, by, I: { right: J }, promise: false }); // (a page adds budgetMs: 10)
+  if (r.ok) s = r; // a refusal leaves s the last good frame: say r.reason, and stop the clock
+  return r;
+};
+const change = (patch) => { const next = dev.edit(patch); s = next.carry(s); dev = next; };
+const ends = () => [s.c['Li+'][0], s.c['Li+'].at(-1)].map((c) => (c / 1000).toFixed(3)).join(' and '), mV = () => ((s.terminals.right.V - s.terminals.left.V) * 1e3).toFixed(2);
+const steady = (J, len) => { const d = (J * len) / (4 * FARADAY * D['Li+']); return `${((c0 - d) / 1000).toFixed(3)} and ${((c0 + d) / 1000).toFixed(3)} M, ${(((2 * GAS_CONSTANT * T) / FARADAY) * Math.log((c0 + d) / (c0 - d)) * 1e3).toFixed(2)} mV`; };
+
+run(400, 30); // 3 mA/cm², long past L²/(π²·D_salt) = 19 s
+console.log(`100 µm: ${ends()} M, ${mV()} mV; expected ${steady(30, L)}`); // => 100 µm: 0.806 and 1.194 M, 20.23 mV; expected 0.806 and 1.194 M, 20.23 mV
+change({ 'regions/cell/length': 3 * L }); // the electrodes pulled apart mid-run: the same concentrations, over three times the length
+console.log(`at once at 300 µm: ${ends()} M`); // => 0.806 and 1.194 M
+run(3000, 30);
+console.log(`later: ${ends()} M, ${mV()} mV; expected ${steady(30, 3 * L)}`); // => 0.417 and 1.583 M, 68.54 mV; expected 0.417 and 1.583 M, 68.55 mV
+
+// Too fast: 30 mA/cm² through 100 µm, twice the limit, from rest, in frames of 0.1 s until the salt is gone.
+change({ 'regions/cell/length': L });
+s = dev.solve();
+const start = s.time ?? 0;
+while (s.c['Li+'][0] > 0.01 * c0 && run(0.1, 300).ok);
+const tPlus = D['Li+'] / (D['Li+'] + D['PF6-']), Dsalt = 2 * tPlus * D['PF6-'];
+const sand = Math.PI * Dsalt * ((FARADAY * c0) / (2 * 300 * (1 - tPlus))) ** 2;
+console.log(`the salt runs out at ${(s.time - start).toFixed(1)} s; Sand's time ${sand.toFixed(1)} s`); // => 9.7 s; Sand's time 9.7 s
+```
 
 ## a cyclic voltammogram
 

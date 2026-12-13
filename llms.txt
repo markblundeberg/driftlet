@@ -14,7 +14,7 @@ options object, starts from the state you pass as `from`, and returns one result
 
 Read on in order: a first page, the rules that keep a page right, how a device is written and
 read, transients, level diagrams, then the template nearest your device (a pn junction, a solar
-cell, an electrode in a stirred solution; docs/templates.md has fifteen more, from a MOS
+cell, an electrode in a stirred solution; docs/templates.md has sixteen more, from a MOS
 capacitor and a cyclic voltammogram to a battery particle and an action potential). Every code
 block runs in the test suite and prints its closed-form check; a number after `// =>` is what that
 line prints, which a test holds it to. The references are in docs/: device.md (the definition,
@@ -369,6 +369,8 @@ node by node: a state it didn't simulate reaching (a packet already injected, a 
   terminal current within rtol of itself, each stored amount too, carried through a chain of calls.
   `promise: false` is per-step control at `rtol`, no error estimate, fewer steps: for a page's
   animation (a record time inside a step is then read from the step's interpolant).
+- **A drive or an edit mid-run** goes in the next `advance({ from, … })`: `live().set()` solves for the steady state, which
+  skips the transient (docs/templates.md's battery electrolyte changes both while it runs).
 - **A frame at a time.** `budgetMs` stops a call between steps when the wall time is spent:
   `ok: true`, `done: false`, the state and trace so far, warning `advance.budget`. Continue with
   the same call, its drive named again (`advance({ from: r, to, V: { left: wave }, budgetMs })`; a
