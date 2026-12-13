@@ -5,6 +5,12 @@ major version.
 
 ## Unreleased
 
+- **Light is a control of the call,** beside `V`, `I` and `R`: `dev.solve({ from, light: 0.5 })` is the definition's light at half,
+  `light: { sun: 0.1 }` one source by name, and in `advance` any waveform a voltage takes: a flash, chopped light, a lamp switched off. A
+  state holds its light as it does its voltages, every verb reads it, and `r.light[name].multiple` says it. A light slider
+  (`live.set({ light })`) is then a warm solve on the same device, as a voltage's is, where it was an edit, a compile and a carry. An edit of
+  the flux works as it did, and at light 1 nothing has changed. New template: a lamp switched off, the photovoltage decaying at its
+  lifetime's slope (templates.md).
 - **A refusal reads as a sentence for the page's reader.** Where a call can't answer, `r.reason` was the solver's own account, up to
   300 words of it. It now says what the device can't do, or what driftlet couldn't find, where, and what to write to change that: "No
   steady state found for 200 A/m² at 'right': as the current grows from 0, the Li+ and X at the left end of region 'cell' run out at
