@@ -980,7 +980,7 @@ nerve firing. Two fields carry what a steady state doesn't have:
   (negative: giving back). A part is `{ label, store, power, … }`: `'chemical'` is a species in a region
   or on a surface (`species`, `region`, …), `'field'` the electric field in a region, `'capacitor'` a
   membrane's, a plate's or an electrode's charge, or a double layer. Now `input = total + Σ out +
-  stored.total` (with `ties` and `residual`, round-off), so a bar chart of what is burnt, stored and
+  stored.total` (with `ties` and `residual`, round-off and the solver's own tolerance), so a bar chart of what is burnt, stored and
   delivered adds up on every frame. A steady state's `stored.total` is 0.
 - `run`: the same book in joules (J/m²), summed over every step since the run began, at `run.from` on
   the state's clock. Each entry has an `energy` in place of a `power`, and `run.stored` is the free energy
@@ -994,8 +994,9 @@ A run has two entries of its own:
   stepped. A source that charges a capacitor at once does twice the work the capacitor keeps. The other
   half goes in whatever the charge crossed, however small its resistance.
 - **`stepError`** is what the time steps leave between the joules they passed and the change in what is
-  stored. It's the run's honest error bar: a thousandth of the dissipation or less at the default
-  `rtol`, smaller with a tighter one, and of either sign. Draw it if you draw the rest.
+  stored, of either sign: the run's honest error bar. At the default `rtol` it's mostly about a thousandth
+  of what is lost. Where little is lost beside what moves (a battery charged gently), or the steps
+  are loose, it can be a tenth of it or more: draw it beside the rest, and tighten `rtol` to shrink it.
 
 ```js
 import { compile, units } from 'driftlet';
@@ -1019,8 +1020,13 @@ for (const r of [atOnce, slowly]) {
 }
 ```
 
-A species' chemical part counts its μ° with its amount, so where an ion enters at a bath that part and
-the terminal's `chemical` move together with the μ° table, and the book's other terms don't.
+Charged at once, half the work is lost; over 100 µs, long beside the cell's charging time, almost none is.
+
+Beside a bath, `stored.total` alone isn't a physical number. A species' part counts its μ° with its
+amount, so an ion that comes in from a bath carries its μ° from the terminal's `chemical` into `stored`.
+Only their sum is free of the μ° table: read `stored.total + Σ chemical` there (a membrane discharging
+between two baths gives up exactly what it burns). In a sealed device, a capacitor or a whole battery,
+`stored.total` is what it holds.
 
 ## Live demos
 

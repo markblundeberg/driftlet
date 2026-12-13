@@ -20,8 +20,9 @@
 //   of drive; a solve, an edit and a regrid begin one, and a steady state's reads empty, from = to.
 // - A stored part is one kind of store at a place: 'chemical' (a species in a region, or on a surface),
 //   'field' (the field in a region), 'capacitor' (a face's, a plate's, an electrode's, a diffuse layer with
-//   its ions, which is one isotherm's). A species' includes its μ° times its change of amount, so one part
-//   moves with the μ° table where an ion enters at a bath or reacts; the sum over a reaction doesn't.
+//   its ions, which is one isotherm's). A species' includes its μ° times its change of amount, so beside a
+//   bath stored.total moves with the μ° table and only stored.total + Σ chemical doesn't; in a sealed
+//   device it doesn't either, a reaction's Σν·μ° being the definition's own.
 // - The book is ledger's, term by term: ledger(model, state, visit) hands each species channel's
 //   terms to visit, and the parts here are those terms grouped, so Σ parts = ledger's dissipation to
 //   rounding (one sum, regrouped). At a steady state input, out, ties and residual are ledger's as it names them:
@@ -386,8 +387,9 @@ function energyBook(model, state, partOf, names, unit) {
     into(byMechanism, mechLabel(info), { label: mechLabel(info), mechanism: info.mechanism, ...(info.species !== undefined && { species: info.species }), ...(info.equation !== undefined && { equation: info.equation }), ...(info.coupled !== undefined && { coupled: info.coupled }), at }, v[j]);
     into(byPlace, placeOf(info), { label: placeName(info), at }, v[j]);
   }
-  // (what a jump of the drive lost: in no channel of the device, whatever the charge crossed at once)
-  if (jump !== 0) {
+  // (what a jump of the drive lost: in no channel of the device, whatever the charge crossed at once; a jump
+  // that moved no charge, a current's, loses round-off)
+  if (jump > 1e-12 * (e?.scale ?? 0)) {
     into(parts, 'jump', { label: 'lost at once, in a jump of the drive', mechanism: 'jump' }, jump);
     into(byMechanism, 'jump', { label: 'lost at once, in a jump of the drive', mechanism: 'jump', at: 'circuit' }, jump);
     into(byPlace, 'circuit', { label: 'the circuit', at: 'circuit' }, jump);

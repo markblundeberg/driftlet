@@ -901,9 +901,9 @@ carries the sliver's coarse resolution.
 dissipation + out + what the stores take up, Σ Ξ·D_h X, to rounding, since D_h X is what the rows balance.
 Each accepted step also adds its powers to the run's sums, carried in `state.energy`, with the recursion
 that sums a charge, so the run closes too; there the stores' change of free energy is a state's, and what
-the formula leaves between the two is `stepError`. Every advance pays for it: about 3% of its steps' time
-(up to 7% beside an analytic diffuse layer), and one vector of the stores' last changes in the state, a
-tenth of it.
+the formula leaves between the two is `stepError`. Every advance pays for it: about 3% of its time (up to
+6% where its steps are cheapest, under `promise: false`), and one vector of the stores' last changes in
+the state, a tenth of it.
 - A new store needs nothing here if its law gives its slopes and its record its row and Gauss row: its Ξ
   is read off those, and its share of `stepError` is a quadrature of the slopes.
 - The book closes whatever that quadrature gives, since it enters `stored` and `stepError` alike. What

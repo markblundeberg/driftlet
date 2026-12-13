@@ -45,10 +45,10 @@ function closes(d, what, tol = 1e-9) {
 
 // a membrane between two like baths of salt, passing K⁺ alone: an RC circuit, its capacitance in series with
 // the layers beside it (λ_D each, linear at these voltages), the salt a resistance far below 1/G
-const Cm = 1e-3, G = 1, EPSR = 78.3, salt = { 'K+': 1000, 'Cl-': 1000 };
+const Cm = 1e-3, G = 1, EPSR = 78.3;
 const layer = Math.sqrt((EPSR * EPS0 * RT) / (2 * F * F * 1000)) / (EPSR * EPS0), C = 1 / (1 / Cm + 2 * layer), RC = C / G;
-const membrane = (more = {}) => compile({
-  T, library: [aqueous(['K+', 'Cl-'], { epsr: 0 })],
+const membrane = (more = {}, salt = { 'K+': 1000, 'Cl-': 1000 }) => compile({
+  T, library: [aqueous(Object.keys(salt), { epsr: 0 })],
   regions: [{ name: 'in', material: 'water', length: 1e-6, c0: salt }, { name: 'out', material: 'water', length: 1e-6, c0: salt }],
   interfaces: { 'in|out': { capacitance: { C: Cm }, diffuse: { epsr: EPSR }, species: { 'K+': { type: 'conductance', G }, 'Cl-': 'blocked' }, ...more } },
   contacts: { left: bath(salt, { reference: 'Cl-', V: 0 }), right: bath(salt, { reference: 'Cl-', V: 0 }) },
@@ -180,6 +180,12 @@ function roundTrip(model, state, rand, span) {
 }
 // every fixture, and the families' devices, as src compiles them, each with a state of its own
 function* devices(each) {
+  // (three ions in like amounts beside analytic layers: between two neutral edges the straight path leaves
+  // neutrality, which two ions' never does)
+  {
+    const ions = { 'Cu2+': 10, 'Na+': 10, 'Cl-': 30 }, dev = membrane({ species: { 'Cu2+': 'blocked', 'Na+': 'blocked', 'Cl-': 'blocked' }, capacitance: { C: 1 } }, ions), start = dev.solve({ V: { right: 0.1 } });
+    yield { name: 'three ions beside analytic layers', model: ownerOf(start).model, state: start.state, dev, plan: { side: 'right', t: 1e-5 }, start };
+  }
   for (const [name, { def }] of Object.entries(claimDevices())) {
     const model = compileModel(def), rest = solve(model, null, {});
     if (rest.ok) yield { name, model, state: rest.state, dev: null };
@@ -196,14 +202,17 @@ test('round a closed path of random states the stores gain nothing, whatever law
   const laws = new Set();
   let n = 0;
   for (const { name, model, state } of devices(3)) {
-    const rand = rng(hash(name));
+    const rand = rng(hash(name)), held = energyPlan(model).stores.map((st) => st.law?.name ?? 'dipole');
+    // (by how the law is integrated: a measured curve's plateaus are steps in its slope; the ideal and linear
+    // stores are closed forms, and a diffuse layer beside them has to be as good: its path shows at 1e-7)
+    const tol = held.includes('ocv-coverage') ? 1e-4 : held.includes('statistics') || held.includes('coverage') ? 1e-6 : 1e-10;
     // (a Debye–Hückel salt's states kept closer: the line between two can cross its fold, where it has none)
     const reach = model.spec.materials.some((m) => m.models?.some((q) => q.type === 'debye-huckel')) ? 0.05 : 1;
     for (const span of [0.01, 0.3 * reach, 2 * reach]) {
       const { gap, scale } = roundTrip(model, state, () => rand.u(0, 1), span);
-      assert.ok(gap <= 1e-4 * scale, `${name}, ±${span} RT: ${gap} gained, of ${scale} (${(gap / scale).toExponential(2)})`);
+      assert.ok(gap <= tol * scale, `${name}, ±${span} RT: ${gap} gained, of ${scale} (${(gap / scale).toExponential(2)})`);
     }
-    for (const st of energyPlan(model).stores) laws.add(st.law?.name ?? 'dipole');
+    for (const law of held) laws.add(law);
     n++;
   }
   assert.ok(n >= 45, `${n} devices`);

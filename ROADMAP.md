@@ -65,8 +65,7 @@ below adds to it.
   need a solve) and n_i; each terminal against SHE in a result; a trap level given against a band
   edge (SRH takes n₁); half-reactions as vacuum anchors.
 - **More of `check(r)`.** Limits that need a device family's theory (V_oc against detailed balance,
-  an ionic RC time), and a transient's steps against its fast and slow time scales. And
-  `dissipation(r)` of a transient: each store's dF/dt, and the time scheme's remainder.
+  an ionic RC time), and a transient's steps against its fast and slow time scales.
 - **More curated devices with a reference result,** as `perovskiteCell()` has IonMonger's scans: a
   silicon cell with silicon's absorption as data, an organic bilayer, an electrochemical cell.
 - **Neurons.** Markov-scheme channels; calcium and the channels it opens; a resistive extracellular
