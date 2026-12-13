@@ -14,6 +14,8 @@ major version.
   ("the voltage jump at t=0: Newton stalled"): its voltage moves by half a volt in that instant, and now does.
 - **Vapours through a stagnant gas solve** (`maxwellStefan`, three gases or more, two held at one end and the third blocked there): the
   textbook's acetone and methanol rising through air was refused, asking for a smaller `c0` whatever it was.
+- **`debye-huckel` starts nearer its limit.** A 2:1 or 3:1 salt past some 50 mM by the limiting law (`a` 0), or less in a solvent of lower
+  permittivity, could find no first guess between two baths, even two alike.
 
 ## 2.7.0 (2026-12-13)
 

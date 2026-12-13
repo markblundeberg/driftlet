@@ -105,11 +105,13 @@ export function bisect(f, guess, hint = NaN) {
       for (const sgn of [1, -1]) { const x = guess + sgn * 0.5 * j; if (!Number.isNaN(f(x))) { guess = x; found = true; break; } }
     }
   }
-  let lo = guess - 1, hi = guess + 1, flo = f(lo), fhi = f(hi);
+  // (each end out until f has its sign there. One with no value there comes back halfway to the last point that has one short of the root, and from there goes out only
+  // halfway to where none was: the root may sit a hair inside that edge, a 2:1 salt's at 50 mM 0.07 RT from it)
+  let lo = guess - 1, hi = guess + 1, flo = f(lo), fhi = f(hi), short = [guess, guess], none = [NaN, NaN];
   for (let k = 0; k < 60 && !(flo >= 0 && fhi <= 0); k++) {
     const w = (hi - lo) * 2;
-    if (Number.isNaN(flo)) { lo = 0.5 * (lo + guess); flo = f(lo); } else if (!(flo >= 0)) { lo -= w; flo = f(lo); }
-    if (Number.isNaN(fhi)) { hi = 0.5 * (hi + guess); fhi = f(hi); } else if (!(fhi <= 0)) { hi += w; fhi = f(hi); }
+    if (Number.isNaN(flo)) { none[0] = lo; lo = 0.5 * (lo + short[0]); flo = f(lo); } else if (!(flo >= 0)) { short[0] = lo; lo = Number.isNaN(none[0]) ? lo - w : 0.5 * (lo + none[0]); flo = f(lo); }
+    if (Number.isNaN(fhi)) { none[1] = hi; hi = 0.5 * (hi + short[1]); fhi = f(hi); } else if (!(fhi <= 0)) { short[1] = hi; hi = Number.isNaN(none[1]) ? hi + w : 0.5 * (hi + none[1]); fhi = f(hi); }
   }
   if (!(flo >= 0 && fhi <= 0)) return NaN;
   for (let k = 0; k < 200; k++) {
