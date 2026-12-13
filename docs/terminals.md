@@ -31,7 +31,7 @@ dev.solve({ from, V: { wire: 0 }, R: { wire: 1e-3 } });    // a source V behind 
 A terminal the call doesn't name keeps the drive of the state it starts from; cold, the
 definition's (a contact's or a port's own `V`, `I` or `R`, else `V: 0`). Naming `I` on a terminal
 held at `V` (or the reverse) switches its kind for that call, the state carried exactly. A
-result's `state.controls` is the drive it holds. [Light](definition.md#light) is a control beside these, held the same
+result's `state.controls` is the drive it holds, as a call writes it: `{ V: { left: 0, right: 0.2 }, R: { right: 1e-3 } }`. [Light](definition.md#light) is a control beside these, held the same
 way.
 
 Every current is **into the device**: a diode with its p side on the right is forward biased at
