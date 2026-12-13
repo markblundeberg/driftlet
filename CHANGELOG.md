@@ -17,6 +17,9 @@ major version.
 - **A cold `advance()` at no current starts though its rest can't be found.** A glucose strip with little glucose and little enzyme refused before its first
   step, looking for the steady state of a fuel that burns away for good. It starts at the voltage its `c0` gives the open electrode.
 - **Behind a large resistance that no steady current can pass,** a solve loaded to a voltage far from open circuit gives the device at its source's voltage.
+- **A membrane between double layers (`diffuse`) rests quickly.** Once a pulse was over and its layers uncharged, an `advance()` through the
+  rest ran itself again in tiny steps (36,000 where 180 do), or stopped for want of steps: an ion's excess in the layer was held to a
+  thousandth of itself as it went to zero. It's now held as tightly as the voltages that set it. Currents are as accurate as before.
 - **`dissipation(r)` answers while the device moves.** An `advance()`'s result was refused; now a battery charging or a nerve firing shows where
   its power goes on every frame: what each layer, reaction and contact burns, as before, and beside it `stored`, what each species, field and
   capacitor takes up or gives back. `run` is the same book in joules since the run began, along a chain of calls: into the wires, into each

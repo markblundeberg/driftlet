@@ -264,7 +264,7 @@ function excessValue(p, x, slope) {
   return out.gam[i];
 }
 export const diffuseExcess = Object.freeze({
-  name: 'diffuse-excess', version: 1, arity: -1, scratch: 0,
+  name: 'diffuse-excess', version: 1, arity: -1, scratch: 0, excess: true, // (of either sign, 0 on an uncharged plane)
   value: excessValue,
   // (a step's finite change: along a small step the path integral of its slopes, kernels/path.js;
   // after − before, two values of the layer's size, lost the change at tiny steps)

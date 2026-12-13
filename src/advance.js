@@ -143,7 +143,9 @@
 //   itself, its ζ = η − z·φ̂ held by the level's and φ̂'s checks only to the sum of their two tolerances, so
 //   under the floor those govern, up to twice as loose by that reading. (A signed amount, a capacitor's
 //   charge, is also held within the potentials' tolerance across its capacity, (rtol + atol) RT of it, as its
-//   voltage is: a charge from rest has no amount of its own to be rtol of.)
+//   voltage is: a charge from rest has no amount of its own to be rtol of. So is a diffuse
+//   layer's excess, 0 on an uncharged plane: its capacity is what one RT of its levels and its drop moves it by
+//   at the state judged, so it is held as tightly as the potentials it's a function of, and no tighter.)
 // - every regular terminal current within rtol of itself + currentAtol + its reported currentResolution.
 //   Where the error is over 3·(rtol·|I| + currentAtol) and over the resolution too, so that the resolution
 //   alone brings it within, it is said (advance.current-resolution): the current is good to about its error.
@@ -1115,6 +1117,13 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (st.law.signed) capacity[st.index] += Math.abs(old.ws.slopes[st.offset + k]);
     }
   }
+  // (a diffuse layer's excess: its capacity at the state judged, as it falls by orders while the layer discharges)
+  const capacityAt = (st, ws) => {
+    if (!st.law.excess) return capacity[st.index];
+    let c = 0;
+    for (let k = 0; k < st.inputs.length; k++) c += Math.abs(ws.slopes[st.offset + k]);
+    return c;
+  };
   // each species store's absolute floor, concentrationAtol (by its species' name, where a map) times
   // its measure: a bulk store's box (m³ a unit of cross-section, planar), a surface store's area. 0
   // by default: every amount relative to itself (the head)
@@ -1459,7 +1468,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // The state's carried error (the end's judgment, the head): each potential's carried error |E_r| against
   // its tolerance (thermal units: a level, φ̂; a floating V is the voltage's own, voltageAt), each store's
   // change under E against its scale as the norm takes it at rtol (rtol·|S| + its floors, concentrationAtol's and the check's own; a
-  // signed one at least (rtol + atol) RT across its capacity; under errorScale 'change' none: its per-step
+  // signed one, or a layer's excess, at least (rtol + atol) RT across its capacity; under errorScale 'change' none: its per-step
   // rtol of the change sums to the run's). From probe = point + s·E, evaluated: one pass over the stores,
   // no factorization. → the worst { ratio, row | store, error, scale, weight?, by? }.
   const dStoreE = new Float64Array(L.stores.length), dPlateE = new Float64Array(nT);
@@ -1475,7 +1484,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     for (const st of L.stores) {
       if (st.row < 0 && st.terminal < 0) continue;
       const j = st.index, size = Math.abs(point.ws.amount[j]);
-      const scale = atolOf[j] + amountOwn[j] + amountFloor[j] + Math.max(opts.rtol * size, (opts.rtol + opts.atol) * capacity[j]);
+      const scale = atolOf[j] + amountOwn[j] + amountFloor[j] + Math.max(opts.rtol * size, (opts.rtol + opts.atol) * capacityAt(st, point.ws));
       const ratio = Math.abs(dStoreE[j] / s) / (scale || Number.MIN_VALUE);
       if (ratio > worst.ratio) worst = { ratio, store: st.id ?? String(j), error: dStoreE[j] / s, scale, size, ...(st.row >= 0 && st.row < L.n && floored[st.row] && { floored: true }) };
     }
@@ -1702,7 +1711,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // resolution of it, 64·levelTol of the amount)
       // ('change' sums over the steps to rtol of each amount's change over the run, a bound at the end
       // already: it takes rtol, not κ·rtol, which would only put every step on the floor below)
-      const byRtol = Math.max(byChange ? stepRtol * Math.abs(c.ws.amount[j] - old.ws.amount[j]) : rtolL * size, kappa * (opts.atol + stepRtol) * capacity[j]);
+      const byRtol = Math.max(byChange ? stepRtol * Math.abs(c.ws.amount[j] - old.ws.amount[j]) : rtolL * size, kappa * (opts.atol + stepRtol) * capacityAt(st, b.ws));
       const floor = byChange ? 64 * opts.levelTol * size : 0;
       const ratio = Math.abs(dStore[j]) / (atolOf[j] + amountOwn[j] + amountFloor[j] + Math.max(byRtol, floor) || Number.MIN_VALUE);
       if (ratio > error) {
