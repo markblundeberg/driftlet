@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { root } from '../tools/repo.js';
-import { pageTheory } from '../tools/demo-page.js';
+import { pageTheory, says } from '../tools/demo-page.js';
 
 const demos = join(root, 'demos');
 const text = (f) => readFileSync(join(demos, f), 'utf8');
@@ -24,13 +24,20 @@ test('demos/randles.html: the Randles circuit, from the physics, is the simulate
     assert.ok(Math.abs(charge) < 1e-12, `${JSON.stringify(p)}: the face's charge at rest, ${charge} C/m²`);
   }
   // At the start: "the dip between the arcs sits about 11% beyond R_s + R_ct"; "the phase plot's tall peak ...
-  // at 1/(2πC_dl√(R_s(R_s + R_ct))), near 1 kHz"; "the corner ... 37 Hz"
+  // at √(1 + R_ct/R_s)/(2πR_ctC_dl), near 1 kHz"; "the corner ... 37 Hz"
   const th = randles({ k0: 0.01, salt: 100, L: 10 ** 1.75 * 1e-6 }), ft = Array.from({ length: 4001 }, (_, k) => 10 ** (-2 + k / 500)), z = ft.map(th.Z);
   const fRC = 1 / (2 * Math.PI * th.Rct * th.Cdl);
   let dip = null;
   for (let k = 1; k < z.length - 1; k++) if (ft[k] < fRC && -z[k].im < -z[k - 1].im && -z[k].im < -z[k + 1].im) dip = z[k];
   const ph = z.map((w) => -Math.atan2(w.im, w.re)), peak = ft[ph.indexOf(Math.max(...ph.slice(1000)))];
-  const formula = 1 / (2 * Math.PI * th.Cdl * Math.sqrt(th.Rs * (th.Rs + th.Rct)));
+  says(text('randles.html'), 'sits at √(1 + Rct/Rs)/(2πRctCdl), near 1 kHz');
+  const phasePeak = (Rs, Rct, C) => Math.sqrt(1 + Rct / Rs) / (2 * Math.PI * Rct * C), formula = phasePeak(th.Rs, th.Rct, th.Cdl);
+  // (the formula itself, on R_s + R_ct‖C alone, where the two resistances are equal as where R_s is small)
+  for (const q of [1e-3, 1, 10]) {
+    const lag = (f) => { const a = 2 * Math.PI * f * th.Rct * th.Cdl, d = 1 + a * a; return Math.atan2((th.Rct * a) / d, q * th.Rct + th.Rct / d); };
+    const fs2 = Array.from({ length: 6001 }, (_, k) => 10 ** (-1 + k / 1000)), best = fs2.reduce((a, f) => (lag(f) > lag(a) ? f : a));
+    assert.ok(Math.abs(best / phasePeak(q * th.Rct, th.Rct, th.Cdl) - 1) < 5e-3, `R_s/R_ct ${q}: the phase peaks at ${best} Hz, the formula ${phasePeak(q * th.Rct, th.Rct, th.Cdl)}`);
+  }
   assert.ok(Math.abs(dip.re / (th.Rs + th.Rct) - 1.11) < 0.02 && Math.abs(peak / formula - 1) < 0.02 && peak > 800 && peak < 1500 && Math.abs(fRC - 37) < 1, `${dip.re / (th.Rs + th.Rct)}, ${peak} against ${formula}, ${fRC}`);
 });
 
@@ -181,6 +188,17 @@ test('demos/redox.html: each cycle against the same experiment worked out apart 
   assert.ok(Math.abs(sep(10, 1) - sep(0.1, 0.1)) < 0.05 && Math.abs(sep(0.1, 10, true) - 64.7) < 0.3);
   const still = gap(0.1, 10, 1e-3);
   assert.ok(Math.abs(1000 * (still.sim.Ea - still.sim.Ec) - 1000 * (still.th.Ea - still.th.Ec)) < 1.5);
+  // √v: at 1 mm, I_p/√v holds within 4% from 0.01 to 1 V/s with fast kinetics (k⁰ 10), and has fallen by a fifth by
+  // 10 V/s as slower ones (0.1) lag; at 10 µm the current is the same at 1 mV/s and 0.1 V/s
+  says(text('redox.html'), 'In a still solution the peak currents grow as √v while the kinetics keep up, and fall short of it as they lag at faster scans; in a thin, stirred layer the current stops depending on v.');
+  const Ia = (v, k0, L) => peaks(cvTheory({ v, k0, L, steps: 8000 })).Ia, per = (v, k0) => Ia(v, k0, 1e-3) / Math.sqrt(v);
+  for (const v of [0.1, 1]) assert.ok(Math.abs(per(v, 10) / per(0.01, 10) - 1) < 0.04, `k0 10: I_p/√v ${per(v, 10)} at ${v} V/s, ${per(0.01, 10)} at 0.01`);
+  assert.ok(per(1, 0.1) < 0.9 * per(0.01, 0.1) && per(10, 0.1) < 0.8 * per(0.01, 0.1) && per(10, 0.1) > 0.6 * per(0.01, 0.1), `k0 0.1: ${[0.01, 1, 10].map((v) => per(v, 0.1))}`);
+  for (const k0 of [10, 1e-3]) assert.ok(Math.abs(Ia(0.1, k0, 1e-5) / Ia(1e-3, k0, 1e-5) - 1) < 5e-3, `10 µm, k0 ${k0}: ${Ia(1e-3, k0, 1e-5)}, ${Ia(0.1, k0, 1e-5)}`);
+  // the page opens on peaks (the duck), some 80 mV apart, not on a levelled wave
+  const set = (id) => 10 ** Number(new RegExp(`id="${id}"[^>]*value="([^"]*)"`).exec(text('redox.html'))[1]);
+  const open = peaks(cvTheory({ v: set('rate'), k0: set('k0'), L: 1e-6 * set('L') }));
+  assert.ok(open.shape === 'peaks' && Math.abs(1000 * (open.Ea - open.Ec) - 81) < 2, `at the start: ${open.shape}, ${1000 * (open.Ea - open.Ec)} mV`);
   // the wave's shape: levelled off (a thin layer), still rising (slow kinetics), or peaked
   assert.equal(peaks(cvTheory({ v: 0.1, k0: 1e-3, L: 10 ** 1.25 * 1e-6 })).shape, 'level');
   assert.equal(peaks(cvTheory({ v: 0.1, k0: 1e-6, L: 10 ** 0.5 * 1e-6 })).shape, 'rising');
