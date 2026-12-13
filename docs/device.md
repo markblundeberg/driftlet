@@ -1925,8 +1925,9 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   definition's grid and every region's own; `regions: { name: options }` replaces those regions'.
 - **`dev.edit(patch)`**: a hardware change. Each key is a `/`-path by name (`'regions/n/length'`,
   `'contacts/right'`, `'contacts/right/bath/c/Fe3+'`, `'interfaces/A|B/capacitance/C'`, `'light/sun/flux'`,
-  `'materials/Si/species/e-/D'`), each value replacing what is there whole (`undefined` drops
-  it). What isn't hardware is refused, naming its verb: a drive is a control of the call, a grid
+  `'materials/Si/species/e-/D'`), or, in a list whose entries have no names, by place
+  (`'bulkReactions/0/srh/Si/tauN'`), each value replacing what is there whole (`undefined` drops
+  it; `bulkReactions: […]` replaces the list). What isn't hardware is refused, naming its verb: a drive is a control of the call, a grid
   is `regrid`, and a new `c0` is a cold start's (compile the new definition).
 - **`newDev.carry(state)`**: the state (or a result's) of a device of `newDev`'s lineage, mapped
   onto it: the `compile()` it came from and every regrid and edit of that, at any depth and either

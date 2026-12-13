@@ -342,7 +342,8 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   material). `r.species` is `[{ name, z }]`; `r.amounts` what's conserved.
 - **A state** is `r.state`, a plain value (`status`, `time`, `controls`): keep it, pass it as
   `from`, post it to a Worker. It belongs to its device: `dev.edit(patch)` (new hardware,
-  `'/'`-paths by name: `{ 'regions/n/length': 2e-6 }`, `{ 'light/sun/flux': 0 }`) and
+  `'/'`-paths by name: `{ 'regions/n/length': 2e-6 }`, `{ 'light/sun/flux': 0 }`; a reaction has no name, so by its
+  place: `{ 'bulkReactions/0/kf/Si': 1e9 }`) and
   `dev.regrid(grid)` each make a new device, and `newDev.carry(state)` moves a state onto it
   (passing the old state as `from` is refused, naming `carry`). A copy of a result (spread, cloned,
   posted) keeps its readouts but not its device: pass `from: copy.state`, and give the helpers the
@@ -533,15 +534,15 @@ const dark = dev.edit(fluxPatch(0)); // a new device: no light
 const driven = dark.solve({ from: dark.carry(oc), I: { right: Jsc } }); // a state moves to it by carry
 console.log(`J_sc ${Jsc.toFixed(2)} A/m², V_oc ${oc.terminals.right.V.toFixed(4)} V, dark at J_sc ${driven.terminals.right.V.toFixed(4)} V`); // => 250.28, 0.5446, 0.5450
 
-// On a page, the I–V curve as a light slider moves, in a Worker: `let w = await compileInWorker(def)`
+// On a page, the I–V curve as a slider moves (light, thickness, lifetime), in a Worker: `let w = await compileInWorker(def)`
 // (…/dist/worker.js). Every call awaited, the same code runs on compile(def)'s device, as here.
-let w = compile(def), suns = 1, s0; // the light w holds; its last short-circuit state
-async function curve(newSuns) {
-  if (newSuns !== suns) { // new hardware: an edit, made in the same Worker
-    const next = await w.edit(fluxPatch(newSuns));
+let w = compile(def), s0; // the device now, and its last short-circuit state
+async function curve(patch) {
+  if (patch) { // new hardware: an edit, made in the same Worker
+    const next = await w.edit(patch);
     if (s0) s0 = (await next.carry(s0)).state; // carry the state you'll start from, then free the old
     w.release?.(); // frees a Worker's model (compile's has none)
-    [w, suns] = [next, newSuns];
+    w = next;
   }
   const short = await w.solve(s0 ? { from: s0, V: { right: 0 } } : {}); // from: undefined is refused
   s0 = short.state;
@@ -553,7 +554,11 @@ async function curve(newSuns) {
   }
   return { Voc, points };
 }
-console.log(`V_oc at a tenth of a sun ${(await curve(0.1)).Voc.toFixed(4)} V`); // => 0.4852
+console.log(`V_oc at a tenth of a sun ${(await curve(fluxPatch(0.1))).Voc.toFixed(4)} V`); // => 0.4852
+const thin = await curve({ ...fluxPatch(1), 'regions/p/length': units.um(20) }); // a fifth as thick, at one sun
+// (V_oc falls too: pairs reach the ohmic back contact, where all recombine. With contacts that take one carrier each,
+// `ohmic({ carriers: ['h+'], phi: 'uncharged' })` at the back and 'e-' at the front, a thinner cell's V_oc rises)
+console.log(`20 µm: J_sc ${thin.points[0][1].toFixed(1)} A/m², V_oc ${thin.Voc.toFixed(4)} V`); // => 194.6, 0.5166
 ```
 
 Recombination in the bulk and at the contacts keeps J_sc below the absorbed photon current of about 380 A/m².

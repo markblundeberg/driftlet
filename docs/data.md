@@ -349,6 +349,17 @@ cumulative curve and has its own error. The beams enter the silicon from the lef
 or light trapping. Each absorbed photon makes one pair. The
 [fit script](../tools/fit-silicon-sunlight.py) rebuilds the table and validation data from the two sources.
 
+| Beam | Absorption depth 1/α | One pair per photon |
+| --- | --- | --- |
+| `sun1` | 0.012 µm | 1.05 mA/cm² |
+| `sun2` | 0.25 µm | 4.13 mA/cm² |
+| `sun3` | 2.2 µm | 16.5 mA/cm² |
+| `sun4` | 17.7 µm | 15.0 mA/cm² |
+| `sun5` | 476 µm | 7.19 mA/cm² |
+
+So silicon of thickness d absorbs $`\sum_k J_k(1 - e^{-\alpha_k d})`$: 12.0, 28.1, 37.9 and 41.3 mA/cm² at 1, 10, 100 and
+500 µm, the most its short-circuit current can be there.
+
 `SILICON_SUNLIGHT_POWER` gives the full ASTM irradiance (1000.37 W/m²) and its integral over
 each of the five bands. The [solar demo](../demos/solar.html) divides each band's irradiance by
 its photon flux to estimate the energy of its absorbed photons. This uses the mean energy of all
