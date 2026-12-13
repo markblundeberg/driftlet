@@ -132,8 +132,8 @@ test('a ramp of a few clock resolutions is no undeclared jump: taken whole, refu
   assert.equal(small.terminals.right.V, 1e-9);
   const big = dev.advance({ from, to, ...ramp(dV), rtol: 1e-6 });
   assert.equal(big.ok, false);
-  assert.doesNotMatch(big.reason, /without saying so by side/);
-  assert.match(big.reason, /3\.00 of the clock's resolution there.*can't be shortened/);
+  assert.doesNotMatch(big.detail, /without saying so by side/);
+  assert.match(big.detail, /3\.00 of the clock's resolution there.*can't be shortened/);
   const near = retime(rest, 0), shift = -late;
   const moved = ran(dev.advance({ from: near, to: to + shift, ...ramp(dV, e + shift), rtol: 1e-6 }), 'the same ramp, retimed near zero');
   assert.equal(moved.terminals.right.V, dV);
@@ -149,7 +149,7 @@ test('retime: the refusal\'s remedy, followed, continues a late transient as a c
   const lateRun = ran(dev.advance({ from: { ...rest.state, time: 100 }, to: 100 + 4096 * 2 ** -46, V, rtol }), 'the late transient');
   const refused = dev.advance({ from: lateRun, by, V, rtol });
   assert.equal(refused.ok, false);
-  assert.match(refused.reason, /0\.524% duration error.*the cutoff guards a duration.*retime\(r, 0\)/);
+  assert.match(refused.detail, /0\.524% duration error.*the cutoff guards a duration.*retime\(r, 0\)/);
   const before = structuredClone(lateRun.state);
   const moved = retime(lateRun, 0);
   assert.equal(moved.time, 0);

@@ -338,7 +338,7 @@ settled near full (x̄ 0.62 to 0.98), and 2.0's is symmetric about half full.
 | solve `tol` | `numerics: { rtol }`, a row tolerance (1e-11) | `CallError: solve: solve has no tol in 2.0: its row tolerance is solver internals, numerics: { rtol }…` |
 | solve `continuation` | `dev.branch({ from, terminal, to })` for a path you want to see; solve ramps by itself | `CallError: solve: solve ramps and continues by itself in 2.0; a path you want to see is dev.branch({ from, terminal, to })` |
 | solve `maxSteps` (continuation steps) | none: solve ramps until it converges or says why; Newton's are `numerics: { maxIterations }` | `CallError: solve: solve has no maxSteps in 2.0: it ramps and continues by itself until it converges or says why; its Newton iterations are numerics: { maxIterations } (200 by default)` |
-| solve `budgetMs` | the same: spent → `ok: false, done: false`, reason "budget spent, not refused", no state | — |
+| solve `budgetMs` | the same: spent → `ok: false, done: false`, code `solve.budget`, no state | — |
 | advance `tol` | `rtol`, relative, global | change 4 |
 | advance `dtMax` | `maxStep` | `CallError: advance: dtMax became maxStep in 2.0` |
 | advance `dt0` | `numerics: { initialStep }` | `CallError: advance: dt0 became numerics.initialStep in 2.0` |

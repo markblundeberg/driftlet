@@ -79,7 +79,7 @@ test('advance: a stepped state with its plane moved 1e-10 RT off is still refuse
   state.u[slot] += 1e-10;
   const r = dev.advance({ from: state, to: s.time + 1 / 60, V: { left: -1.6 }, R: { left: 0.1 }, rtol: 1e-4, budgetMs: 0 });
   assert.equal(r.ok, false);
-  assert.match(r.reason, /the starting state is algebraically inconsistent at φ/);
+  assert.match(r.detail, /the starting state is algebraically inconsistent at φ/);
 });
 
 // At a jump a closed cluster's charge is fixed by the amounts it keeps, so one of its Gauss rows follows from the

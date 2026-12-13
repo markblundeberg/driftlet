@@ -185,12 +185,13 @@ import { advance } from './advance.js';
 const GRID_KEYS = ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight'];
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 export class CarryError extends Error {
-  constructor(message) {
+  constructor(message, fault) {
     super(message);
     this.name = 'CarryError';
+    if (fault) this.fault = fault; // (refusals.js: its facts, for a page's words)
   }
 }
-const need = (ok, message) => { if (!ok) throw new CarryError(message); };
+const need = (ok, message, fault) => { if (!ok) throw new CarryError(message, fault); };
 
 // --- the devices a state can come from: each model's family (its drive variants) and lineage
 const families = new WeakMap(); // model → { root, byKinds, byKey }
@@ -465,7 +466,7 @@ export function carry(model, state, { from } = {}) {
     const shaped = inSection(old, model);
     return said(carryBetween(keptDrive(model, old, shaped), old, state, shaped));
   } catch (error) {
-    if (error instanceof CarryError) return told(model?.spec, { ok: false, reason: `carry: ${error.message}` });
+    if (error instanceof CarryError) return told(model?.spec, { ok: false, reason: `carry: ${error.message}`, ...(error.fault && { fault: error.fault }) });
     throw namedError(model?.spec, error);
   }
 }
@@ -493,7 +494,7 @@ function carryBetween(model, old, state, shaped = old) {
   try {
     return carryRun(model, old, state, shaped);
   } catch (error) {
-    if (error instanceof CarryError) return { ok: false, reason: error.message, warnings: [] };
+    if (error instanceof CarryError) return { ok: false, reason: error.message, ...(error.fault && { fault: error.fault }), warnings: [] };
     throw error;
   }
 }
@@ -1455,7 +1456,7 @@ function settle(model, at, to, u, uLo, drive, place, had = oldAmountsOf(model, a
     // (a fixed charge the edit made, beside ions that can't have moved to it, is a field: over a thick region, hundreds of volts)
     const was = fixedCharges(at.old, had.ows, had.fixed), made = [...fixedCharges(model, evaluate(model, u, uLo, drive, sample(model).ws))].filter(([r, q]) => Math.abs(q - (was.get(r) ?? 0)) > 1e-9 * Math.max(Math.abs(q), Math.abs(was.get(r) ?? 0)));
     if (!(error instanceof CarryError) || !place || !made.length) throw error;
-    need(false, `the edit changes the fixed charge of ${made.map(([r, q]) => `region '${r}' by ${Number((q - (was.get(r) ?? 0)).toPrecision(3)).toExponential()} C/m²`).join(', ')}, and no ion has had time to move to it: the field it makes there is more than a carried state can be put at (${error.message}). Solve the new device afresh, from no state, where its ions start neutral`);
+    need(false, `the edit changes the fixed charge of ${made.map(([r, q]) => `region '${r}' by ${Number((q - (was.get(r) ?? 0)).toPrecision(3)).toExponential()} C/m²`).join(', ')}, and no ion has had time to move to it: the field it makes there is more than a carried state can be put at (${error.message}). Solve the new device afresh, from no state, where its ions start neutral`, { kind: 'doping', regions: made.map(([r]) => r) });
   }
   if (met.worst > Math.max(near, LAW_KEPT)) {
     const i = asked.reduce((m, g, k) => (Math.abs(met.short[k]) / g.gross > Math.abs(met.short[m]) / asked[m].gross ? k : m), 0), unit = model.spec.geometry.type === 'planar' ? 'mol/m²' : 'mol', digits = (x) => Number(x.toPrecision(5)).toExponential();
@@ -1761,7 +1762,7 @@ function restoreCharges(model, shaped, state, oldDrive, u, uLo, drive, from, to,
     const lambda = big > 4 ? 4 / big : 1;
     kept.forEach((c, i) => { for (const row of c.rows) u[row] += lambda * dd[i]; });
   }
-  throw new CarryError(`keeping the old state's ${kept.map((c) => c.what).join(', ')} did not converge in 60 iterations`);
+  throw new CarryError(`keeping the old state's ${kept.map((c) => c.what).join(', ')} did not converge in 60 iterations`, { kind: 'unplaced' });
 }
 
 // Gaussian elimination with partial pivoting; null where singular
@@ -1838,7 +1839,7 @@ function project(model, u, uLo, drive, levels, amounts, charges, pins) {
   const gain = { charges: new Map([...charges].map(([t, target]) => [t, target - before.ws.S[L.terminalSlot[t]]])), amounts: Float64Array.from(amounts, (v, k) => (Number.isFinite(v) ? v - before.ws.amount[k] : 0)) };
   const newton = stepNewton(model, PROJECT, diagnostics);
   const why = projectStart(model, x, (equation, at) => newton(equation, at, FLOOR), before, storagePlan(model), pins.size ? pins : null, levels, false, implied, gain);
-  need(!why, `putting the carried state on the new device's algebraic rows (Gauss, its faces, its terminals) at its amounts: ${why}`);
+  need(!why, `putting the carried state on the new device's algebraic rows (Gauss, its faces, its terminals) at its amounts: ${why}`, { kind: 'unplaced' });
   // (a strictly neutral box holds no charge: where every ion in it keeps its amount, one the edit made can't be matched there.
   // Measured in the box's own ions: a face near its zero of charge leaves the row itself no scale)
   const { grid, regions, materials } = model.spec, ions = new Float64Array(grid.nNodes);

@@ -163,7 +163,7 @@
 import { told, namedError } from './names.js';
 import { optionsProblem } from './options.js';
 import { atCall } from './carry.js';
-import { admissible, cautions } from './conditions.js';
+import { outside, cautions } from './conditions.js';
 import { solution } from './readout.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
@@ -266,8 +266,8 @@ function cdiv(a, b, c, d, out) {
   return out;
 }
 
-function refuse(reason) {
-  return { ok: false, reason };
+function refuse(reason, fault) {
+  return { ok: false, reason, ...(fault && { fault }) };
 }
 
 // Its warnings (names.js names them): what the model can't describe at the state it reads (conditions.js
@@ -312,8 +312,8 @@ function impedanceRun(model, state, options = {}) {
   const opts = { ...OPTIONS, ...options };
   const L = model.layout, D = model.facts, { n } = L, nt = model.terminals.length;
   // (a diffuse layer below its mesh condition is no passive store: conditions.js)
-  const inadmissible = state?.u && admissible(model, state.u, state.uLo, state.driveSample ?? model.driveSample(state.controls ?? {}));
-  if (inadmissible) return refuse(`impedance: ${inadmissible}`);
+  const inadmissible = state?.u && outside(model, state.u, state.uLo, state.driveSample ?? model.driveSample(state.controls ?? {}));
+  if (inadmissible) return refuse(`impedance: ${inadmissible.why}`, inadmissible.fault);
   // --- the request
   const names = typeof opts.terminals === 'string' ? [opts.terminals] : opts.terminals;
   if (!Array.isArray(names) || !names.length) return refuse('impedance: terminals must name at least one terminal');
@@ -371,7 +371,7 @@ function impedanceRun(model, state, options = {}) {
 
   // --- the steady state
   const { ws, drive, reason } = steadyLinearization(model, state, opts);
-  if (reason) return refuse(`impedance: ${reason}`);
+  if (reason) return refuse(`impedance: ${reason}`, { kind: 'unsteady' });
 
   // --- the pencil: the solved rows, then each terminal's V̂ as a border unknown pinned by its own
   // row, so that every stencil's drive part is in its form (the operator contracts form·x in
@@ -386,7 +386,7 @@ function impedanceRun(model, state, options = {}) {
     try {
       laws = lawsOf(model, drive, amounts, ws.amount);
     } catch (error) {
-      return refuse(`impedance: the conserved amounts can't take rows: ${error.message}`);
+      return refuse(`impedance: the conserved amounts can't take rows: ${error.message}`, error.fault ?? { kind: 'unsupported' });
     }
   }
   const S = L.stencils;
@@ -691,6 +691,7 @@ function impedanceRun(model, state, options = {}) {
     return impedanceShapes(model, { phi, mu, c, slots, lo, amounts, storage, pins }, b, kinds[b], charges);
   };
   const zq = new Float64Array(2);
+  const causes = []; // (a failed point's cause, where it is a known one: 'dc', 'slow', 'still', or { behind } the terminal's name)
   for (let q = 0; q < m; q++) {
     const w = omega[q], sr = rateRe?.[q] ?? 0, sAbs = rateRe ? Math.hypot(sr, w) : w;
     const s = rateRe ? { re: sr, im: w } : undefined;
@@ -699,6 +700,7 @@ function impedanceRun(model, state, options = {}) {
     if (s) point.s = s;
     points[q] = point;
     if (sAbs > 0 && sAbs * smallestM < NORMAL) {
+      causes[q] = 'slow';
       point.reason = `${at} is below what doubles carry for this device: its magnitude times the smallest storage coefficient (${smallestM.toExponential(2)}) is under ${NORMAL.toExponential(1)}, where products lose their digits (give zero for the DC limit)`;
       continue;
     }
@@ -718,7 +720,9 @@ function impedanceRun(model, state, options = {}) {
     try {
       op = factorPencil(() => plan.bind({ J: coefJ, M: coefM, laws: lawCoef, a: 1, b: w === 0 ? sr : bWeight }), factorOptions);
     } catch (error) {
-      point.reason = `the pencil at ${at} is refused: ${error.message}${behindR(model, kinds, driven, error.message)}`;
+      const beside = behindR(model, kinds, driven, error.message);
+      if (beside) causes[q] = { behind: beside.name };
+      point.reason = `the pencil at ${at} is refused: ${error.message}${beside?.why ?? ''}`;
       continue;
     }
     let worst = null, why = null, readAt = null, worstRes = 0, worstSpread = 0;
@@ -734,6 +738,7 @@ function impedanceRun(model, state, options = {}) {
         if (g !== 0) charged = true;
       });
       if (charged && sAbs === 0) {
+        causes[q] = 'dc';
         why = `at DC a held current at ${model.terminals[b].name} would charge a conserved amount (its plate's charge, a law here): there is no DC response (Z(0) is infinite)`;
         break;
       }
@@ -846,6 +851,7 @@ function impedanceRun(model, state, options = {}) {
       if (!why && held[col] >= 0) {
         const sl = held[col], vr = x.re[sl] + xLo.re[sl], vi = x.im[sl] + xLo.im[sl];
         if (vr === 0 && vi === 0) {
+          causes[q] = laws.some((law) => law.row === sl) && sAbs === 0 ? 'dc' : 'still';
           why = laws.some((law) => law.row === sl) && sAbs === 0
             ? `at DC a held current at ${model.terminals[b].name} would charge a conserved amount (its plate's charge, a law here): there is no DC response (Z(0) is infinite)`
             : `the voltage at ${at} (terminal ${model.terminals[b].name}, held at a current) doesn't move: Z = 0, and Y = 1/Z overflows`;
@@ -904,6 +910,7 @@ function impedanceRun(model, state, options = {}) {
   // (why, where a point failed: the first's reason, and how many; without it the public result said only
   // "impedance: refused")
   const failed = points.filter((p) => !p.ok);
+  if (failed.length) out.fault = { kind: 'points', failed: failed.length, of: m, omega: failed[0].omega, rate: rateRe ? rateRe[points.indexOf(failed[0])] : undefined, cause: causes[points.indexOf(failed[0])] };
   if (failed.length) out.reason = `impedance: ${failed.length === 1 ? (m > 1 ? `1 of ${m} frequencies refused: ` : '') : `${failed.length} of ${m} frequencies refused, the first: `}${failed[0].reason}`;
   if (Z) out.Z = Z;
   if (rateRe) out.s = { re: rateRe, im: omega };
@@ -915,11 +922,11 @@ function impedanceRun(model, state, options = {}) {
 // eliminating toward it is a large conductance less itself (a Pt | SiO₂ | Ge MOS capacitor read at its gate
 // with the Ge's contact behind 10 Ω·m² loses every digit from 0.01 to 100 Hz). The route that works, said:
 // that terminal held at its voltage measures the device alone, and the resistance adds in series (exact for
-// two terminals; with more, Y's Schur complement over them). '' where it doesn't apply.
+// two terminals; with more, Y's Schur complement over them). null where it doesn't apply.
 function behindR(model, kinds, driven, message) {
-  if (!/singular/.test(message)) return '';
+  if (!/singular/.test(message)) return null;
   const names = model.terminals.filter((_, t) => kinds[t] === 'R' && !driven.includes(t)).map((t) => t.name);
-  if (!names.length) return '';
+  if (!names.length) return null;
   const [a] = names;
-  return `. Beside ${names.map((x) => `'${x}'`).join(', ')}, behind a resistance: at low ω the region its contact holds moves with its V, joined to the rest by that resistance and the displacement alone, which this pencil can lose to rounding. Held at its voltage instead, the device is measured alone and the resistance adds in series, Z + R for two terminals (dev.impedance({ from: dev.solve({ from: r, V: { ${a}: r.terminals.${a}.V }, R: { ${a}: 0 } }), … }))`;
+  return { name: a, why: `. Beside ${names.map((x) => `'${x}'`).join(', ')}, behind a resistance: at low ω the region its contact holds moves with its V, joined to the rest by that resistance and the displacement alone, which this pencil can lose to rounding. Held at its voltage instead, the device is measured alone and the resistance adds in series, Z + R for two terminals (dev.impedance({ from: dev.solve({ from: r, V: { ${a}: r.terminals.${a}.V }, R: { ${a}: 0 } }), … }))` };
 }

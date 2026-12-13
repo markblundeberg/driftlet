@@ -624,7 +624,7 @@ test('past the fold at a held current, advance says V diverges; just before it, 
   assert.ok(run.diagnostics.currentPromise.voltage.ratio <= 3, `its V's error ${run.diagnostics.currentPromise.voltage.ratio}× its scale`);
   const past = advance(m, s, { I: { right: -110 } }, { t1: 0.3, errorEstimate: 'halves' });
   assert.equal(past.ok, false);
-  assert.match(past.reason, /^right's V diverges under its held current: -0\.92\d+ V at t=.* → -9\d\.\d+ V at t=0\.21\d+, not settling .* and solve from there finds no steady state \(.*\): past a fold of I\(V\) a held current drives V without bound/);
+  assert.match(past.reason, /^right's V diverges under its held current: Fe3\+ at face '?[^']*'? is [\d.e-]+ of its most in the device, exhausted by the reaction there, past a transition time \(Sand's, where diffusion supplies it\): -0\.92\d+ V at t=.* → -9\d\.\d+ V at t=0\.21\d+, not settling .* and solve from there finds no steady state/);
   const before = advance(m, s, { I: { right: -105 } }, { t1: 5 }), steady = solve(m, s, { I: { right: -105 } });
   assert.ok(before.ok && steady.ok, before.reason ?? steady.reason);
   near(solution(m, before.state).terminals.right.V, solution(m, steady.state).terminals.right.V, 1e-9, 'at −105 A/m² it settles');

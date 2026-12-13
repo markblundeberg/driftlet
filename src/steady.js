@@ -110,11 +110,11 @@
 // unbounded where its finish is. A state from another model is refused. The returned state owns
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
-import { leastOfMost, ranDown, rampDepletion } from './depletion.js';
+import { leastOfMost, ranDown, emptied, rampDepletion } from './depletion.js';
 import { told, namedError, speciesLabel, named } from './names.js';
 import { optionsProblem } from './options.js';
 import { atCall, variant } from './carry.js';
-import { admissible, overflowReason, cautions } from './conditions.js';
+import { outside, overflowReason, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { evaluate, evaluateState, workspace, EVALUATED, affine, forgetEvaluations, rememberEvaluation, inputConstantsChanged } from './assemble.js';
 import { isDrawn, drawReport } from './draw.js';
@@ -162,6 +162,10 @@ function solveBudget(ms, strict = false) {
     check() { if ((strict || budget.rounds > 0) && (budget.elapsed = wallClock() - start) > ms) throw BUDGET_SPENT; } };
   return budget;
 }
+// A refusal carries fault, its facts by index for a page's words (refusals.js), beside its reason: what kind it is, and
+// for a ramp how far it got and what its last state shows there.
+const NOT_FOUND = { kind: 'newton' }, UNVERIFIED = { kind: 'unverified' };
+const overflowed = (model, u, uLo, Vhat, plain) => { const reason = overflowReason(model, u, uLo, Vhat, plain); return { reason, fault: reason === plain ? NOT_FOUND : { kind: 'fold' } }; };
 const FAILED_PROBE = 'singular to working precision for a generic forcing (its first factor\'s probe): a converged state rests on the identity checks';
 
 // One linear solve: Newton's correction, each row to its own floor (atol, Newton's own convergence
@@ -253,7 +257,7 @@ export function lawsOf(model, drive, amounts, storeAmounts) {
         // With neutrality imposed and no displacement, this readback is zero
         // on the constraint surface. The held species' end-box storage above remains.
         if (rb.neutral && !D.chargeBoxes.get(rb.index).channels.length) continue;
-        if (phiType !== 'pinned') throw new RangeError(`laws: terminal ${L.terminals[t].name}'s charge is in a conserved amount (a held current there), and it sits in its ${phiType} contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a pinned contact's (a gate's plate)`);
+        if (phiType !== 'pinned') throw Object.assign(new RangeError(`laws: terminal ${L.terminals[t].name}'s charge is in a conserved amount (a held current there), and it sits in its ${phiType} contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a pinned contact's (a gate's plate)`), { fault: { kind: 'unsupported', terminal: L.terminals[t].name } });
         for (const c of L.channels) for (const e of c.ends) {
           if (e.row !== rb.index) continue;
           if (c.slot >= 0 || !c.law) throw new RangeError(`laws: terminal ${L.terminals[t].name}'s charge sits in a Gauss readback fed by ${c.record} › ${c.id}, a channel without a law of its own (a multiplier), which no law sums`);
@@ -1068,7 +1072,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
   const stopTol = correctionTol ?? opts.stepTol;
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
   const charging = noSteadyState(model, drive, Vhat);
-  if (charging) return { ok: false, reason: charging, diagnostics: {} };
+  if (charging) return { ok: false, ...charging, diagnostics: {} };
   // (two workspaces leased per model, as the plans are: every array evaluate reads is one it writes
   // first, so a kept one evaluates as a fresh one does)
   const ws = leased(model, 'workspace', held, () => workspace(model)), trial = leased(model, 'trial workspace', held, () => workspace(model));
@@ -1082,7 +1086,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     laws = lawsOf(model, drive, amounts, ws.amount);
   } catch (error) {
     if (!(error instanceof RangeError) || !error.message.startsWith('laws: ')) throw error;
-    return { ok: false, reason: error.message.slice('laws: '.length), diagnostics: {} };
+    return { ok: false, reason: error.message.slice('laws: '.length), fault: error.fault ?? { kind: 'unsupported' }, diagnostics: {} };
   }
   // Each law's target: the amount held from the start. A law conserves its stretches' inventory (no held
   // level feeds them: at a held current the current is the only way in), so a cold start's is their seeds'
@@ -1132,19 +1136,19 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
   const window = Math.max(STAGNATION_RUN, Math.ceil(opts.maxIterations / 4)), ratios = new Float64Array(window + 1);
   let damped = 0, dampedMost = 0;
   const passing = [], driftSum = new Float64Array(L.n), recent = []; // (the corrections of the full steps in a row whose rows all passed: floorStall)
-  if (!finite(ws)) return { ok: false, reason: overflowReason(model, u, uLo, Vhat, 'the starting state overflows a rate or an amount'), diagnostics };
+  if (!finite(ws)) return { ok: false, ...overflowed(model, u, uLo, Vhat, 'the starting state overflows a rate or an amount'), diagnostics };
   let m = measure(model, ws, laws, targets, replaced, opts);
   const startLeast = leastOfMost(model, ws), runaway = () => { const d = ranDown(startLeast, leastOfMost(model, ws)); return d ? { runaway: d } : {}; };
 
   for (let it = 0; ; it++) {
     opts.budget?.check();
     if (it >= opts.maxIterations) {
-      return { ok: false, reason: `Newton did not converge in ${opts.maxIterations} iterations: worst row ${m.worst.row}, residual ${m.worst.F} at ${m.worst.ratio.toExponential(2)} times its tolerance`, diagnostics: { ...diagnostics, ...runaway() } };
+      return { ok: false, fault: NOT_FOUND, reason: `Newton did not converge in ${opts.maxIterations} iterations: worst row ${m.worst.row}, residual ${m.worst.F} at ${m.worst.ratio.toExponential(2)} times its tolerance`, diagnostics: { ...diagnostics, ...runaway() } };
     }
     ratios[it % (window + 1)] = m.worst.ratio;
     const before = ratios[(it + 1) % (window + 1)]; // (the ratio `window` iterations ago)
     if (damped >= window && !(m.worst.ratio <= before / STAGNATION_FALL)) {
-      return { ok: false, reason: `Newton stopped making progress at iteration ${it}: its last ${window} steps were each cut to 1/${1 / STAGNATION_DAMPING} of the full one or less (the largest ${dampedMost.toExponential(1)} of it), and over them the worst residual went from ${before.toExponential(2)} to ${m.worst.ratio.toExponential(2)} times its tolerance, short of halving; worst row ${m.worst.row}, residual ${m.worst.F}`,
+      return { ok: false, fault: NOT_FOUND, reason: `Newton stopped making progress at iteration ${it}: its last ${window} steps were each cut to 1/${1 / STAGNATION_DAMPING} of the full one or less (the largest ${dampedMost.toExponential(1)} of it), and over them the worst residual went from ${before.toExponential(2)} to ${m.worst.ratio.toExponential(2)} times its tolerance, short of halving; worst row ${m.worst.row}, residual ${m.worst.F}`,
         diagnostics: { ...diagnostics, stagnated: { from: it - window, at: it, ratio: [before, m.worst.ratio], largestStep: dampedMost } } };
     }
     if (useIslands) {
@@ -1199,7 +1203,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       continue;
     }
     if (directionRefused) {
-      return { ok: false, reason: `the Newton system could not be solved at iteration ${it}: ${borderWords(model, laws, op, solved, cold && it === 0)}`, diagnostics: { ...diagnostics, operator: op.diagnostics } };
+      return { ok: false, fault: NOT_FOUND, reason: `the Newton system could not be solved at iteration ${it}: ${borderWords(model, laws, op, solved, cold && it === 0)}`, diagnostics: { ...diagnostics, operator: op.diagnostics } };
     }
     diagnostics.loosestSolve = Math.max(diagnostics.loosestSolve ?? 0, solved);
     const exact = solved === opts.solveTolerances[0] && op.diagnostics.refinementSteps === 0;
@@ -1244,7 +1248,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       };
       let tm = polish(delta);
       const bad = telescopes(model, tm ? trial : ws, laws, opts);
-      if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
+      if (bad) return { ok: false, fault: UNVERIFIED, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
       // Judge every identity. A tiny linear residual can survive Newton's absolute row allowance: a gold
       // electrode's balance (Chidsey kinetics) at 1e-25 mol/(m²·s), with J ≈ 1e7, sits inside an allowance of
       // 1e-6, its accurately representable correction lost among much larger entries of the solve. Remove the
@@ -1274,7 +1278,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       }
       diagnostics.identities = identities;
       const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
-      if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };
+      if (k && opts.identities !== false) return { ok: false, fault: UNVERIFIED, reason: k, diagnostics };
       if (tm) {
         u.set(tu); uLo.set(tuLo);
         for (const k of EVALUATED) ws[k].set(trial[k]);
@@ -1323,12 +1327,12 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     // (a step cut to STAGNATION_DAMPING of the full one or less, rows failing, extends the damped run)
     if (!m.ok && (!accepted || lambda <= STAGNATION_DAMPING * first)) { dampedMost = damped ? Math.max(dampedMost, lambda / first) : lambda / first; damped++; } else damped = 0;
     if (!accepted && !finite(trial)) { // (the smallest step tried, the state kept below)
-      return { ok: false, reason: overflowReason(model, tu, tuLo, Vhat, `every damped step at iteration ${it} overflows a rate or an amount (down to ${(lambda * 2).toExponential(1)} of the full one)`), diagnostics: { ...diagnostics, ...runaway() } };
+      return { ok: false, ...overflowed(model, tu, tuLo, Vhat, `every damped step at iteration ${it} overflows a rate or an amount (down to ${(lambda * 2).toExponential(1)} of the full one)`), diagnostics: { ...diagnostics, ...runaway() } };
     }
     if (!accepted) {
       lambda *= 2; // the smallest step tried: a run of these ends below with a reason
       if (++stalled >= opts.maxStalls) {
-        return { ok: false, reason: `Newton stalled at iteration ${it}: no step down to ${lambda.toExponential(1)} of the full one shrinks the correction (θ ${theta.toPrecision(3)}); worst row ${m.worst.row}, residual ${m.worst.F}`, diagnostics };
+        return { ok: false, fault: NOT_FOUND, reason: `Newton stalled at iteration ${it}: no step down to ${lambda.toExponential(1)} of the full one shrinks the correction (θ ${theta.toPrecision(3)}); worst row ${m.worst.row}, residual ${m.worst.F}`, diagnostics };
       }
     } else stalled = 0;
     previousSize = accepted && lambda === 1 ? size : undefined;
@@ -1379,7 +1383,7 @@ function solveRun(model, state, controls = {}, options = {}) {
   } catch (error) {
     if (error !== BUDGET_SPENT) throw error;
     const elapsed = Number(budget.elapsed.toPrecision(3));
-    return counted({ ok: false, reason: `budget spent, not refused: ${elapsed} ms (budgetMs ${ms}) before the solve converged (after ${budget.rounds} Newton round${budget.rounds === 1 ? '' : 's'}); it may converge given more time: a larger budgetMs, or none`,
+    return counted({ ok: false, fault: { kind: 'budget', budgetMs: ms }, reason: `budget spent, not refused: ${elapsed} ms (budgetMs ${ms}) before the solve converged (after ${budget.rounds} Newton round${budget.rounds === 1 ? '' : 's'}); it may converge given more time: a larger budgetMs, or none`,
       diagnostics: { budget: { budgetMs: ms, elapsed: budget.elapsed, rounds: budget.rounds, spent: true } } }, tally);
   }
 }
@@ -1431,8 +1435,8 @@ function policy(model, state, controls, options) {
   if (!result.ok) result = { ...result, reason: `${result.reason}${atSource(model, controls)}` };
   const out = options.identities === false ? result : bounded(model, result, controls, options);
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
-  const why = out.ok && admissible(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
-  if (why) return { ok: false, reason: why, diagnostics: out.diagnostics };
+  const left = out.ok && outside(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
+  if (left) return { ok: false, reason: left.why, fault: left.fault, diagnostics: out.diagnostics };
   return { ...out, warnings: steadyWarnings(model, out, { cold: !state, controls }) };
 }
 
@@ -1692,7 +1696,7 @@ function borderWords(model, laws, op, solved, atStart = false) {
 function noSteadyState(model, drive, Vhat) {
   for (const list of drive.prescribed) {
     const rate = list.reduce((a, [t, w]) => a + w * Vhat[t], 0);
-    if (rate !== 0) return `the held current${list.length > 1 ? 's' : ''} at ${list.map(([t]) => model.terminals[t].name).join(' and ')} change${list.length > 1 ? '' : 's'} a conserved amount at ${(rate * FARADAY).toExponential(3)} ${U(model).current} of charge (what passes in has no way out: a plate or a sealed store charging): there is no steady state (advance it)`;
+    if (rate !== 0) return { fault: { kind: 'charging', terminals: list.map(([t]) => model.terminals[t].name) }, reason: `the held current${list.length > 1 ? 's' : ''} at ${list.map(([t]) => model.terminals[t].name).join(' and ')} change${list.length > 1 ? '' : 's'} a conserved amount at ${(rate * FARADAY).toExponential(3)} ${U(model).current} of charge (what passes in has no way out: a plate or a sealed store charging): there is no steady state (advance it)` };
   }
   return null;
 }
@@ -1757,14 +1761,21 @@ export function exhaustedReactant(model, state) {
 
 // (a runaway's refusal: an electrode's exhausted reactant where there is one, never the fold)
 const limitingOnly = (model, ramped, state) => (ramped >= 0 && limitingHint(model, state, model.terminals[ramped].name)) || '';
-function foldHint(trail, name, model, state) {
+function foldHint(trail, name, model, state, fallen) {
   const limit = model ? limitingHint(model, state, name) : null;
   if (limit) return limit;
-  if (trail.length < 4) return '';
+  // (a species gone where it is least: what the current runs out of, whatever the voltage does on the way)
+  if (fallen && !fallen.band) return `. At the ramp's last state ${fallen.species.map((i) => `eta@${fallen.box}:${i}`).join(' and ')} had fallen from ${fallen.from.toExponential(2)} to ${fallen.to.toExponential(2)} of its most in the device: this ramp ran out of it there, and found no steady state beyond (hold less, or advance to see it run out)`;
+  const turn = turnsBack(trail);
+  return turn === null ? '' : `. ${name}'s voltage was turning faster and faster per unit of current, ${turn.toPrecision(2)} times the ramp's first step at its last: a current fold (the I–V curve's turning point) likely lies just past the stall, beyond which this leg carries no steady state (branch in the current traces through it to the other leg)`;
+}
+// the last step's slope of V in the current over the first's, where the last three rose and it is over 4; else null
+function turnsBack(trail) {
+  if (trail.length < 4) return null;
   const slope = (k) => (trail[k][1] - trail[k - 1][1]) / (trail[k][0] - trail[k - 1][0]);
   const m = trail.length - 1, first = slope(1), s1 = slope(m - 2), s2 = slope(m - 1), s3 = slope(m);
-  if (!(Math.abs(s3) >= 4 * Math.abs(first) && Math.abs(s3) > Math.abs(s2) && Math.abs(s2) > Math.abs(s1))) return '';
-  return `. ${name}'s voltage was turning faster and faster per unit of current, ${(Math.abs(s3) / Math.abs(first)).toPrecision(2)} times the ramp's first step at its last: a current fold (the I–V curve's turning point) likely lies just past the stall, beyond which this leg carries no steady state (branch in the current traces through it to the other leg)`;
+  if (!(Math.abs(s3) >= 4 * Math.abs(first) && Math.abs(s3) > Math.abs(s2) && Math.abs(s2) > Math.abs(s1))) return null;
+  return Math.abs(s3) / Math.abs(first);
 }
 
 // A homotopy in the light: where the policy refused, every light's rate (each channel a light drives, a
@@ -1913,7 +1924,7 @@ const MIXED_FIRST = 3;
 function solveSteady(model, state, controls, options, probeIslands = false) {
   if (state && state.modelKey !== model.key) throw new RangeError(`solve: the state is another model's (${state.modelKey}, not ${model.key})`);
   const charging = noSteadyState(model, model.drive(controls), model.driveSample(controls));
-  if (charging) return { ok: false, reason: charging, diagnostics: {} };
+  if (charging) return { ok: false, ...charging, diagnostics: {} };
   const Vhat = vhat(model, controls);
   const warm = state ? runNewton(model, state, controls, options, { probeIslands }) : null;
   if (warm?.ok) return warm;
@@ -1941,7 +1952,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       start = cold(V);
     } catch (error) {
       if (error.name !== 'StartError') throw error;
-      return { ok: false, reason: `the cold start: ${error.message}`, diagnostics: {} };
+      return { ok: false, fault: error.fault, reason: `the cold start: ${error.message}`, diagnostics: {} };
     }
     // (mixed first where a stretch's holds span three decades or more, the span past which the staged start
     // below is named: there the plain start, tier 1's levels mixing the holds' concentrations geometrically,
@@ -2015,7 +2026,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       const wide = start.mixable.filter((m) => m.decades >= MIXED_FIRST).sort((a, b) => b.decades - a.decades);
       if (wide.length) {
         const names = wide.map((m) => `'${model.spec.species[m.species].name}' (${m.decades.toFixed(1)} decades)`).join(', ');
-        return { ...r, reason: `${r.reason}. ${names} span${wide.length > 1 ? '' : 's'} that much between the holds that feed ${wide.length > 1 ? 'them' : 'it'}, and the cold start failed from levels spread linearly between the holds and again from concentrations mixed linearly, Henderson's profile (${r2 ? r2.reason : 'no such start'}). Stage it: solve the device with the small concentration raised (its bath's trace two or three decades up), then edit that device back toward this one's baths a few decades at a time, each solve from the last state carried over (staged.edit(patch) → next; next.solve({ from: next.carry(last.state) }))` };
+        return { ...r, fault: { ...r.fault, wide: wide.map((x) => x.species), decades: wide[0].decades }, reason: `${r.reason}. ${names} span${wide.length > 1 ? '' : 's'} that much between the holds that feed ${wide.length > 1 ? 'them' : 'it'}, and the cold start failed from levels spread linearly between the holds and again from concentrations mixed linearly, Henderson's profile (${r2 ? r2.reason : 'no such start'}). Stage it: solve the device with the small concentration raised (its bath's trace two or three decades up), then edit that device back toward this one's baths a few decades at a time, each solve from the last state carried over (staged.edit(patch) → next; next.solve({ from: next.carry(last.state) }))` };
       }
     }
     // (a stall from charged levels the start set at a reaction's zero affinity, at a φ̂ tier 2 chose without
@@ -2044,7 +2055,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
         const why = [charged.length && `a charged species' level there follows its reactions and the bulk's neutrality${electrons ? ", and a metal's e⁻ its metal's" : ''}`, others.length && `${list(others)} ${others.length > 1 ? 'have laws that read' : 'has a law that reads'} the other species' levels too`].filter(Boolean).join('; ');
         said.push(`The cold start ${said.length ? 'also ' : ''}put ${list(fixed)} at a reaction's zero affinity with the held levels, which can be far from the steady state, and a c0 doesn't move that start (${why})${r.reason.includes(FROM_ELSEWHERE) ? '' : `. ${FROM_ELSEWHERE}`}`);
       }
-      return { ...r, reason: `${r.reason}. ${said.join('. ')}` };
+      return { ...r, ...(start.guessed?.length && { fault: { ...r.fault, guessed: [...start.guessed] } }), reason: `${r.reason}. ${said.join('. ')}` };
     }
     return r;
   };
@@ -2106,6 +2117,10 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   // and costs one more trial (its secant and last-point runs, up to the iteration cap each); every ceiling is
   // set by a failed trial, and the ramp's budget (a failure past 200 trials stalls it) bounds those, so lifts
   // are finite. The bisection itself is kept: its stall is advance.runaway's limiting current.
+  // (a ramp passes through states the layers' own forms don't reach, which only a returned state is held to. The first
+  // of them is what stopped it, if it stalls: no current past it is one to hold, whatever runs out further on)
+  const leftAt = (st) => (model.layers?.length ? outside(model, st.u, st.uLo, st.driveSample) : null);
+  let past = null;
   let previous = null, ceiling = Infinity, named = null, firstNamed = null, retry = null;
   while (f < 1) {
     let next = Math.min(1, f + step), r;
@@ -2130,7 +2145,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     // grows again from the retry's, doubling: past a target a step ran away from, a long one runs away
     // again, at up to 400 iterations, where short ones converge in a few)
     if (r.ok && next >= ceiling) { ceiling = Infinity; named = firstNamed = retry = null; step = Math.max(next - f, RAMP_FLOOR); }
-    if (r.ok) { previous = { f, state: base.state }; base = r; f = next; track(f, r.state); step = Math.min(0.5, step * 2); continue; }
+    if (r.ok) { previous = { f, state: base.state }; base = r; f = next; track(f, r.state); past ??= leftAt(r.state); step = Math.min(0.5, step * 2); continue; }
     if (retry && next >= ceiling) retry.r = r;
     // (half the step taken, not the step asked for: clipped at the controls, a halved step that still reaches
     // past them is the same trial again, the same start and target, failing the same way)
@@ -2146,7 +2161,20 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     };
     const early = !firstRefusal && !r.diagnostics.identities && islandsHere();
     if (!early && step >= RAMP_FLOOR && steps - retryAt <= 200) continue;
-    if (firstRefusal) return firstRefusal;
+    // (what the ramp's last state shows, for a page: a species down to a thousandth of what it was at the ramp's start,
+    // where it is least, and an electrode's reactant under a hundredth of its most. Named as what stopped the ramp
+    // (limited) only where the ramp closed on the stall, its nearest failed target within a hundredth of the last
+    // passed, and what went is what the electrode uses there or what carries the current there: a ramp that lost
+    // Newton early can stop well short of the limit a trace's going suggests)
+    let fallen = null, electrode = null, limited = false;
+    if (ramped >= 0 && f > 0) {
+      const ws = workspace(model), at0 = leastOfMost(model, evaluate(model, rest.u, rest.uLo, rest.driveSample, ws)), there = evaluate(model, base.state.u, base.state.uLo, base.state.driveSample, ws);
+      fallen = emptied(model, at0, leastOfMost(model, there), there);
+      electrode = exhaustedReactant(model, base.state);
+      limited = next - f <= 1e-2 * f && (!!electrode || !!fallen?.carries);
+    }
+    const fault = past ? { ...past.fault, passed: true } : { kind: 'ramp', fraction: f, from: first, at: at(f), to: at(1), inner: r.fault, ranOut: fallen, electrode, limited, turning: !firstNamed && turnsBack(trail) !== null };
+    if (firstRefusal) return { ...firstRefusal, fault };
     // (the first step that ran away, from where the species was still at a concentration, and the nearest)
     const pct = (x) => `${(100 * x).toFixed(2)}%`, one = firstNamed?.r.diagnostics.runaway;
     // (at the floor: the ceiling's target tried once more from the bracket's top, and failed, its reason r's)
@@ -2157,14 +2185,8 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       // to branch to, and the stall isn't where the states end: a Stefan cell can stall below currents it
       // converges at from elsewhere)
       `. The stall is where Newton's steps from the ramp's last state failed, not a bound on the steady states (there may be some past it, with that level nearer zero still); a level run toward zero under the drive is the mark of a limiting current, which the controls are likely at or past` : '';
-    const sites = one ? [one] : [];
-    if (ramped >= 0 && f > 0) {
-      const ws = workspace(model);
-      const ratios = ({ u, uLo, driveSample }) => leastOfMost(model, evaluate(model, u, uLo, driveSample, ws));
-      const depleted = ranDown(ratios(rest), ratios(base.state));
-      if (depleted) sites.push(depleted);
-    }
-    const refusal = { ...r, [rampDepletion]: sites, reason: `the drive ramp stalled at ${pct(f)} of the way to the controls: ${r.reason}${toward}${one ? limitingOnly(model, ramped, base.state) : foldHint(trail, model.terminals[ramped]?.name, ramped >= 0 ? model : null, base.state)}`,
+    const sites = [...(one ? [one] : []), ...(fallen ? [{ ...fallen, species: fallen.species[0] }] : [])];
+    const refusal = { ...r, fault, [rampDepletion]: past ? [] : sites, reason: `the drive ramp stalled at ${pct(f)} of the way to the controls: ${r.reason}${toward}${one ? limitingOnly(model, ramped, base.state) : foldHint(trail, model.terminals[ramped]?.name, ramped >= 0 ? model : null, base.state, fallen)}${past ? `. Before that the ramp had passed a state the solve wouldn't return: ${past.why}` : ''}`,
       diagnostics: { ...r.diagnostics, rampStalled: f, ...(one && { runaway: { species: model.spec.species[one.species].name, node: one.box, ratio: [one.from, one.to], step: [firstNamed.f, firstNamed.next], nearest: ceiling, retried: floor } }) } };
     // The global identities already give a diagnosis for this state. Retry
     // only a failure to converge the Newton iteration on the ramp.

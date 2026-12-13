@@ -169,6 +169,7 @@ import { addTerm } from './kernels/sum.js';
 import { lawsOf, floors, newton, bounded, identitiesAt, BOUND } from './steady.js';
 import { stateFacts } from './facts.js';
 import { overflowReason, cautions, worstCautions } from './conditions.js';
+import { leastOfMost, ranDown, alike } from './depletion.js';
 import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './linear-analysis.js';
 import { stability as stabilityAt } from './stability.js';
 import { FARADAY } from './constants.js';
@@ -258,7 +259,7 @@ function branchRun(model, state, options = {}) {
   if (opts.step !== null && !(opts.step > 0)) return refuse('step must be > 0 (V), or null for a twentieth of the span');
   if (opts.maxSteps !== null && (!Number.isSafeInteger(opts.maxSteps) || opts.maxSteps < 1)) return refuse('maxSteps must be an integer ≥ 1, or null to follow the span over step');
   const lin = steadyLinearization(model, state, { stateRtol: opts.rtol, stateAtolRT: opts.atolRT });
-  if (lin.reason) return refuse(lin.reason);
+  if (lin.reason) return refuse(lin.reason, { fault: { kind: 'unsteady' } });
   const drive = lin.drive;
   // (a state a budget stopped a branch at carries the trace's own state, state.branch: a call from it
   // along the same terminal to the same to continues that trace, from its start's drive, its tangent
@@ -275,7 +276,7 @@ function branchRun(model, state, options = {}) {
   try {
     laws = lawsOf(model, drive, amounts0, lin.ws.amount);
   } catch (error) {
-    return refuse(`the conserved amounts can't take rows: ${error.message}`);
+    return refuse(`the conserved amounts can't take rows: ${error.message}`, { fault: error.fault ?? { kind: 'unsupported' } });
   }
   const two = new Float64Array(2);
   const targets = state.targets && state.targets.length === laws.length ? Float64Array.from(state.targets)
@@ -716,13 +717,13 @@ function branchRun(model, state, options = {}) {
 
   // --- the start
   const cert0 = certify(Float64Array.from(state.u), Float64Array.from(state.uLo), state.driveSample[t], state.errorBound);
-  if (cert0.reason) return refuse(`the start isn't certified steady at its drive: ${cert0.reason}`);
+  if (cert0.reason) return refuse(`the start isn't certified steady at its drive: ${cert0.reason}`, { fault: { kind: 'unsteady' } });
   // (a continuation's start, certified at fixed drive by the call that took it and again here, is kept
   // as it was: Newton's polish of it moved the rest of a chain by ~stepTol, 1.6e-11 V on the switch)
   if (cont) cert0.state = state;
   const eP = new Float64Array(n);
   let A = makePoint(cert0, eP, direction);
-  if (A.reason) return refuse(`the start's tangent: ${A.reason}`);
+  if (A.reason) return refuse(`the start's tangent: ${A.reason}`, { fault: { kind: 'stuck' } });
   // (the drive's component as the arclength weighs it, √WP·|τ_P|: raw, in I/F through a small cross-section,
   // it would be under 1e-12 everywhere, and a sphere at 1e-12 A refused as at a fold)
   // (said by what the tangent shows: dI/dV from it. At a current held near a diode's reverse saturation,
@@ -731,7 +732,7 @@ function branchRun(model, state, options = {}) {
   if (!(Math.abs(A.tauP) * Math.sqrt(WP) > 1e-12)) {
     const g = A.dIdV[opts.terminal], unit = model.spec.geometry.type === 'planar' ? 'A/(m²·V)' : 'A/V';
     const slope = Number.isFinite(g) ? `dI/dV ${Number(g.toPrecision(3))} ${unit} there` : 'dI/dV there unresolved';
-    return refuse(`the start's tangent has no drive component it can resolve (its weighted part under 1e-12, ${slope}): the I–V curve is ${kind === 'I' ? 'nearly vertical in V there, each step in current moving V by more than the trace resolves (a current held near a saturation current: past it no steady state passes), or at a fold, where it turns back' : 'at a fold there, where it turns back, or flat in the drive'}. ${kind === 'I' ? `Trace it in the voltage instead (branch from a state held at a voltage), which resolves it there` : 'Start the trace a little away from it'}`);
+    return refuse(`the start's tangent has no drive component it can resolve (its weighted part under 1e-12, ${slope}): the I–V curve is ${kind === 'I' ? 'nearly vertical in V there, each step in current moving V by more than the trace resolves (a current held near a saturation current: past it no steady state passes), or at a fold, where it turns back' : 'at a fold there, where it turns back, or flat in the drive'}. ${kind === 'I' ? `Trace it in the voltage instead (branch from a state held at a voltage), which resolves it there` : 'Start the trace a little away from it'}`, { fault: { kind: 'stuck', steep: kind === 'I' } });
   }
   if (cont) {
     // (the tangent the stopped trace carried, exactly: the next predictor is the one it would have taken)
@@ -907,14 +908,19 @@ function branchRun(model, state, options = {}) {
   // from: its mark decided (nothing for the accounting to retake behind it) and certified at fixed
   // drive (a continuation certifies its start so); spent there, the trace ends ok, its state carrying
   // the trace's own (branch: below), and a call from it along the same terminal to the same to goes on
+  // (what a point has run out of since the trace began, for a page's words: depletion.js)
+  const ranOut = (P) => {
+    const amounts = (u, uLo, V) => leastOfMost(model, evaluate(model, u, uLo, V, workspace(model))), was = amounts(state.u, state.uLo, state.driveSample), now = amounts(P.state.u, P.state.uLo, P.state.driveSample), drop = ranDown(was, now);
+    return drop && { ranOut: alike(model, was, now, drop) };
+  };
   let budgetStop = null;
   while (!ended) {
     if (budget && points.length > 1 && lastDecided === points.length - 1 && (A.state.certified ?? 'fixed drive') === 'fixed drive') {
       const elapsed = wallClock() - budget.start;
       if (elapsed > budget.ms) { budgetStop = { elapsed }; ended = `budget spent at ${A.V} V after ${Number(elapsed.toPrecision(3))} ms (budgetMs ${budget.ms})`; break; }
     }
-    if (before + points.length >= maxSteps) { ended = `maxSteps (${maxSteps}) reached at ${A.V} V (numerics.maxSteps, a cap that refuses: a trace stopped partway with its points kept is budgetMs's, ok and done: false, or a nearer to)`; result.ok = false; break; }
-    if (ds < dsMin) { ended = `the step fell below its minimum at ${A.V} V: ${lastReason}`; result.ok = false; break; }
+    if (before + points.length >= maxSteps) { ended = `maxSteps (${maxSteps}) reached at ${A.V} V (numerics.maxSteps, a cap that refuses: a trace stopped partway with its points kept is budgetMs's, ok and done: false, or a nearer to)`; result.ok = false; result.fault = { kind: 'steps', maxSteps }; break; }
+    if (ds < dsMin) { ended = `the step fell below its minimum at ${A.V} V: ${lastReason}`; result.ok = false; result.fault = { kind: 'stopped', ...ranOut(A) }; break; }
     // (the ceiling on |ΔV| taken before the step, not by refusing it: a step doubled past it and
     // halved back would leave the marks' step control a quarter of a step that is still the
     // ceiling's, and an S within it stepped over)
@@ -1038,6 +1044,7 @@ function branchRun(model, state, options = {}) {
         }
         found.push({ kind: 'mismatch', V: Q.V, between: [lastDecided, points.length], note: why });
         result.ok = false;
+        result.fault ??= { kind: 'mismatch', from: points[lastDecided]?.V, at: Q.V };
         result.reason ??= `branch: a mismatch at ${Q.V} V: ${why}`;
       }
     }
@@ -1086,6 +1093,7 @@ function branchRun(model, state, options = {}) {
   }
   result.end = ended;
   if (!result.ok && !result.reason) result.reason = `branch: ${ended}`;
+  if (result.fault) Object.assign(result.fault, { unit: unitName, terminal: opts.terminal, to: opts.to, reached: kind === 'I' ? A.I : kind === 'R' ? A.source : A.V, points: before + points.length });
   if (budgetStop) {
     // the trace's own state, for the call that continues it (its last point's state, which from: br is)
     A.state.branch = { terminal: opts.terminal, to: opts.to, p0, ds, tauScale, sinceFold, tau: Float64Array.from(A.tau), tauP: A.tauP, ...(A.foldAhead !== undefined && { foldAhead: A.foldAhead }), mark: A.mark, count: before + points.length };

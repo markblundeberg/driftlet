@@ -260,8 +260,8 @@ test('F4: a Debye–Hückel cold start that can\'t place a sealed ion, or HCl ne
   };
   const withModel = sealed().edit({ 'materials/water/statistics': DH(['H+', 'Cl-', 'K+']) }).solve();
   assert.equal(withModel.ok, false);
-  assert.match(withModel.reason, /^the cold start: region 'a': the amount of K\+ at x = 0 m .* is sealed in, and no level of its stretch holds its starting amount: its statistics model has no composition at any of its levels beside the others' at the start's φ̂ .* solve it with the model left out, then edit the model in and carry that state/);
-  assert.doesNotMatch(withModel.reason, /the amount of the amount of/);
+  assert.match(withModel.detail, /^the cold start: region 'a': the amount of K\+ at x = 0 m .* is sealed in, and no level of its stretch holds its starting amount: its statistics model has no composition at any of its levels beside the others' at the start's φ̂ .* solve it with the model left out, then edit the model in and carry that state/);
+  assert.doesNotMatch(withModel.detail, /the amount of the amount of/);
   const w = carried(sealed(), DH(['H+', 'Cl-', 'K+']));
   assert.ok(w.ok, w.reason);
   assert.ok(Math.abs(w.c['K+'][5] - 10) < 1e-9 && w.c['H+'][5] > 150, `K+ ${w.c['K+'][5]}, H+ ${w.c['H+'][5]}`);
@@ -278,7 +278,7 @@ test('F4: a Debye–Hückel cold start that can\'t place a sealed ion, or HCl ne
   };
   const cold = hcl().edit({ 'materials/water/statistics': DH(['H+', 'Cl-']) }).solve();
   assert.equal(cold.ok, false);
-  assert.match(cold.reason, /has no composition at ζ = .* on Debye–Hückel's dilute branch at the cold start's levels: past its fold there .* Either the device's own levels are past it .*, or only the start's guess is: .* solve with the model left out, then edit it in and carry that state/);
+  assert.match(cold.detail, /has no composition at ζ = .* on Debye–Hückel's dilute branch at the cold start's levels: past its fold there .* Either the device's own levels are past it .*, or only the start's guess is: .* solve with the model left out, then edit it in and carry that state/);
   const warm = carried(hcl(), DH(['H+', 'Cl-']));
   assert.ok(warm.ok, warm.reason);
   assert.ok(Math.abs(warm.c['H+'][5] / c - 1) < 1e-9, `H+ ${warm.c['H+'][5]} against c ${c}`);

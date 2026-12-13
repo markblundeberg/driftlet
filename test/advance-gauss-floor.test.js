@@ -60,9 +60,9 @@ test('clock span: positive by that rounds to zero refuses with or without a new 
   for (const drive of [{}, { V: { right: dV } }]) {
     const r = dev.advance({ from, by, ...drive });
     assert.equal(r.ok, false);
-    assert.match(r.reason, /by.*1e-11 s.*t=1000000 s.*rounds to 0 s.*clock resolution/);
-    assert.ok(r.reason.includes(`${clockUlp} s`), r.reason);
-    assert.match(r.reason, /retime\(r, 0\)/);
+    assert.match(r.detail, /by.*1e-11 s.*t=1000000 s.*rounds to 0 s.*clock resolution/);
+    assert.ok(r.detail.includes(`${clockUlp} s`), r.reason);
+    assert.match(r.detail, /retime\(r, 0\)/);
     assert.equal(r.diagnostics.accepted, 0);
     assert.throws(() => r.state, { name: 'ResultError' });
   }
@@ -86,12 +86,12 @@ test('clock span: a grossly rounded by refuses before integrating the wrong part
   // A small retry budget keeps the pre-fix adaptive call short. The refusal must precede stepping.
   const r = dev.advance({ from, by, V, rtol, numerics: { maxAttempts: 8 } });
   assert.equal(r.ok, false);
-  assert.match(r.reason, /by.*66\.7%.*clock resolution/);
-  assert.ok(r.reason.includes(`${by} s`) && r.reason.includes(`${reached} s`), r.reason);
+  assert.match(r.detail, /by.*66\.7%.*clock resolution/);
+  assert.ok(r.detail.includes(`${by} s`) && r.detail.includes(`${reached} s`), r.reason);
   assert.equal(r.diagnostics.rejected, 0);
   const down = dev.advance({ from, by: 1.4 * clockUlp, rtol });
   assert.equal(down.ok, false);
-  assert.match(down.reason, /28\.6%.*clock resolution/);
+  assert.match(down.detail, /28\.6%.*clock resolution/);
   for (const by of [clockUlp, 0.9995 * clockUlp, 1e-3]) {
     const ordinary = dev.advance({ from, by, rtol });
     assert.ok(ordinary.ok, ordinary.reason);
@@ -122,7 +122,7 @@ test('clock trace: every refuses spacing lost to the clock but keeps distinct gr
   const to = lateTime + 3 * clockUlp;
   const tooFine = dev.advance({ from, to, record: { every: 1e-11 } });
   assert.equal(tooFine.ok, false);
-  assert.match(tooFine.reason, /record\.every.*1e-11 s.*t=1000000 s.*clock resolution/);
+  assert.match(tooFine.detail, /record\.every.*1e-11 s.*t=1000000 s.*clock resolution/);
   const r = dev.advance({ from, to, record: { every: clockUlp } });
   assert.ok(r.ok, r.reason);
   assert.deepEqual(r.trace.t, [lateTime, lateTime + clockUlp, lateTime + 2 * clockUlp, to]);
@@ -442,7 +442,7 @@ test('a junction ramp that misses Gauss’s first form recovers after rejection 
 
   const fixed = dev.advance({ from, by, V, step: 1.5e-9 });
   assert.equal(fixed.ok, false);
-  assert.match(fixed.reason, /the step ending at t=.*Newton .*φ.*left end of region 'a'/);
+  assert.match(fixed.detail, /the step ending at t=.*Newton .*φ.*left end of region 'a'/);
   assert.equal(fixed.diagnostics.gaussFirstFallbacks, 1);
   assert.equal(fixed.diagnostics.accepted, 0);
 });

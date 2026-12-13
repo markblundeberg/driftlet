@@ -1533,10 +1533,14 @@ const next = fine.solve({ from: fine.carry(on) });          // a state moves to 
 ```
 
 Every verb takes one options object and returns one **result**:
-`{ kind, ok, reason?, warnings, diagnostics, state?, …readouts }`.
+`{ kind, ok, reason?, code?, detail?, warnings, diagnostics, state?, …readouts }`.
 
-- **`ok`** is the test. Where it is false, `reason` says why, and reading the result's `state`
-  or a readout throws a `ResultError` with that reason.
+- **`ok`** is the test. Where it is false, `reason` says why in a sentence or two for the page's
+  reader: what the device can't do, or what driftlet couldn't find, and what to change. `code` is its kind
+  (`'limit.depleted'`, `'solve.not-found'`, `'grid.layer'`, …: [internals](internals.md#names-warnings-and-readouts)
+  lists them), for a page to act on, and `detail` the solver's own account, whole. A cause is named only
+  where the state shows it: `solve.not-found` says an answer wasn't found, not that there is none.
+  Reading the result's `state` or a readout throws a `ResultError` with the reason.
 - **`from`** is where the call starts: a result (`from: r`) or its state (`from: r.state`). Left
   out, the call starts **cold**, from the definition alone (`r.start` says `'cold'` or `'from'`).
   `from: undefined` is an error, so a loop that passes a failed step's state stops there instead
@@ -1613,9 +1617,10 @@ Notes:
 - **A terminal that only stores has no steady state** at a current (a host filling, a capacitor
   charging): `ok: false`, saying so. `advance()` it.
 - **A current drive.** A terminal driven by a current has its voltage solved for with the rest.
-  A current the device can't pass (past a limiting current) is a failed solve, with the reason.
+  A current the device can't pass is a failed solve, `limit.depleted` where the ramp up to it ran out of a
+  species that carries it: the reason names the species, where, about what current, and one that holds.
 - **Budget spent.** The first Newton round is whole; a budget spent after it returns
-  `ok: false`, `done: false`, the reason "budget spent, not refused", and no state.
+  `ok: false`, `done: false`, the code `solve.budget`, and no state.
 - **Converged, but not bounded.** A converged state whose distance from the root couldn't be
   bounded is returned with the warning `solve.unbounded`.
 - **Steady only to what the solve resolves.** Where a reaction sits far from equilibrium (10 RT or
@@ -1743,8 +1748,8 @@ Notes:
   reference electrode, a port held at `I: 0`, is open: its $`\delta I = 0`$, its V moving). A
   terminal held at a voltage where every other holds a current is refused (its Y is zero by
   Kirchhoff): measure at a driven one.
-- **A refused frequency refuses the call**: `ok` is false, and `reason` says how many were
-  refused and why the first was.
+- **A refused frequency refuses the call**: `ok` is false, `reason` says how many were refused, and
+  `detail` why the first was.
 - **A terminal driven by a current is measured about the state its drive holds**:
   `dev.impedance({ from: dev.solve({ from, I: { right: 0 } }), f })` is the open-circuit
   impedance. Behind a resistance, `Y` is per volt of the source: the resistance is in series.

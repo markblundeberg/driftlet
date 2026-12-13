@@ -21,8 +21,8 @@ test('a held current past the limiting current says so, naming what the electrod
   assert.match(past.reason, /Fe2\+, where the reaction of face 'Pt\|water' takes it(?: \(at its plane, across the diffuse layer\))?, is [0-9.e-]+ of its most in the device: the reaction has exhausted it there, so the held current at left is past what transport to the electrode carried on this ramp/);
   // (whether I(V) has another leg isn't checked, so the reason doesn't claim there is none: the facade
   // review's F4, a cell whose steady I(V) falls past its plateau)
-  assert.doesNotMatch(past.reason, /to the other leg|no other leg/);
-  assert.match(past.reason, /branch in the current to see whether I\(V\) has another leg\)$/);
+  assert.doesNotMatch(past.detail, /to the other leg|no other leg/);
+  assert.match(past.detail, /branch in the current to see whether I\(V\) has another leg\)$/);
   assert.ok(solve(m, null, { I: { left: 0.5 * limit } }).ok, 'below it');
 });
 
@@ -33,7 +33,7 @@ test('a drive that jumps at its breakpoint without reading its side is refused b
   assert.match(r.reason, /^the drive jumps just before its breakpoint at t=0\.00002 without saying so by side: drive\(t, side\) at a breakpoint gives the value before a jump for 'left' and after it for 'right'/);
   // (and ignoring it the other way: the 'right' side the value before)
   const late = advance(m, rest.state, (tt) => ({ V: { right: tt <= P ? 0.1 : 0.03 } }), { t1: 2 * P, breakpoints: [P] });
-  assert.match(late.reason, /^the drive jumps just after its breakpoint at t=0\.00002/);
+  assert.match(late.detail, /^the drive jumps just after its breakpoint at t=0\.00002/);
   assert.ok(advance(m, rest.state, (tt, side) => ({ V: { right: tt < P || (tt === P && side === 'left') ? 0.1 : 0.03 } }), { t1: 2 * P, breakpoints: [P] }).ok, 'by side');
   assert.ok(advance(m, rest.state, (tt) => ({ V: { right: 0.1 * Math.min(1, tt / P) } }), { t1: 2 * P, breakpoints: [P] }).ok, 'a kink, no jump');
   // (an undeclared jump inside a call: step doubling's half steps underflow at it, and the refusal says to
@@ -42,7 +42,7 @@ test('a drive that jumps at its breakpoint without reading its side is refused b
   // declared run's: before the Milne review's fixes it underflowed too)
   const undeclared = (tt) => ({ V: { right: tt < 5e-7 ? 0.1 : 0.03 } });
   const u = advance(m, rest.state, undeclared, { t1: 1e-6, errorEstimate: 'halves' });
-  assert.ok(!u.ok && /underflows at t=[0-9.e-]+.* \(the drive jumps at t=[0-9.e-]+: a jump is declared in breakpoints/.test(u.reason), u.reason);
+  assert.ok(!u.ok && /underflows at t=[0-9.e-]+.* \(the drive jumps at t=[0-9.e-]+: a jump is declared in breakpoints/.test(u.detail), u.reason);
   const across = advance(m, rest.state, undeclared, { t1: 1e-6 }), declared = advance(m, rest.state, (tt, side) => ({ V: { right: tt < 5e-7 || (tt === 5e-7 && side === 'left') ? 0.1 : 0.03 } }), { t1: 1e-6, breakpoints: [5e-7] });
   assert.ok(across.ok && declared.ok, `${across.reason} ${declared.reason}`);
   const I = across.state.terminals.right.current, J = declared.state.terminals.right.current;
@@ -53,7 +53,7 @@ test('a singular Schur complement names the border\'s unknowns: the blocking cel
   const m = compile(fx.salt({ V: 0.1, grid: { hmin: 5e-10, hmax: 2e-8, ratio: 1.1 } })), a = solve(m, null), r = solve(m, a.state, { V: { right: 60 } });
   assert.ok(!r.ok);
   assert.doesNotMatch(r.reason, /operator: singular Schur complement/);
-  assert.match(r.reason, /the operator's border, the unknowns solved together after the blocks, is singular: 2 conserved amounts \(the amount of Na\+ held in regions\[0\] and what it reaches; the amount of Cl- held in regions\[0\] and what it reaches\)/);
+  assert.match(r.detail, /the operator's border, the unknowns solved together after the blocks, is singular: 2 conserved amounts \(the amount of Na\+ held in regions\[0\] and what it reaches; the amount of Cl- held in regions\[0\] and what it reaches\)/);
 });
 
 test('a step-size ceiling stall refuses once steps stop growing, naming converging and failing dt scales, not step budget exhausted', () => {
@@ -82,8 +82,8 @@ test('a MOS gate step that spends its attempt budget names the latest local erro
   for (const r of [coarse, fine]) {
     assert.equal(r.ok, false);
     assert.equal(r.diagnostics.rejected, 1);
-    assert.ok(r.reason.includes(`local error ratio ${r.diagnostics.lastError.toPrecision(3)}`), r.reason);
-    assert.match(r.reason, /^step budget exhausted at t=0 \(last rejected step of .* s: local error ratio .* for the level of e- at .*region 'gate'\)/);
+    assert.ok(r.detail.includes(`local error ratio ${r.diagnostics.lastError.toPrecision(3)}`), r.reason);
+    assert.match(r.detail, /^step budget exhausted at t=0 \(last rejected step of .* s: local error ratio .* for the level of e- at .*region 'gate'\)/);
   }
   const ratio = coarse.diagnostics.lastError / fine.diagnostics.lastError;
   assert.ok(ratio > 3.9 && ratio < 4.1, `halving the BE step divides its error by four: ${ratio}`);
@@ -91,6 +91,6 @@ test('a MOS gate step that spends its attempt budget names the latest local erro
   const r = dev.advance({ ...options, numerics: { maxAttempts: 3200 } });
   assert.equal(r.ok, false);
   assert.ok(r.diagnostics.accepted > 3100 && r.diagnostics.lastError < 1, 'the latest trial was accepted');
-  assert.ok(r.reason.includes(`local error ratio ${r.diagnostics.lastError.toPrecision(3)}`), r.reason);
-  assert.match(r.reason, /^step budget exhausted at t=[^ ]+ \(last accepted step of .* s: local error ratio .* for the amount of e- at .*region 'bulk'\)/);
+  assert.ok(r.detail.includes(`local error ratio ${r.diagnostics.lastError.toPrecision(3)}`), r.reason);
+  assert.match(r.detail, /^step budget exhausted at t=[^ ]+ \(last accepted step of .* s: local error ratio .* for the amount of e- at .*region 'bulk'\)/);
 });

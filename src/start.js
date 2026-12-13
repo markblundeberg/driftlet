@@ -60,9 +60,10 @@ import { powi } from './pow.js';
 import { forcedCurrent } from './facts.js';
 
 export class StartError extends Error {
-  constructor(message) {
+  constructor(message, fault) {
     super(message);
     this.name = 'StartError';
+    this.fault = { kind: 'start', ...fault }; // (refusals.js: its facts, for a page's words)
   }
 }
 
@@ -807,7 +808,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     if ((unseeded || !own.length) && chain) continue; // (floatingVoltages: a withheld stretch with no store of its own, a collector's, says nothing) // (floatingVoltages reads what it can; the start proper refuses)
     if (unseeded) {
       const st = unseeded, i = /^amount@\d+:(\d+)$/.exec(st.id)?.[1], c0 = i === undefined ? 'c0' : `c0['${model.spec.species[i].name}']`;
-      throw new StartError(`${st.record}: ${st.id} is sealed in (nothing reaches its stretch), so its starting amount must be given (the region's ${c0})`);
+      throw new StartError(`${st.record}: ${st.id} is sealed in (nothing reaches its stretch), so its starting amount must be given (the region's ${c0})`, i !== undefined && { how: 'c0', species: +i, node: st.box });
     }
     const total = own.reduce((t, st) => t + st.seed, 0);
     seeded[s] = total;
@@ -830,7 +831,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
       // no level of its own gives one, Debye–Hückel's HCl + KCl with K⁺ sealed, where a start carried in from
       // the ideal solution solves)
       const modelled = own.some((st) => st.law.name === 'statistics') && [-20, 0, 20].every((e) => Number.isNaN(f(e)));
-      throw new StartError(`${own[0]?.record}: ${own[0]?.id} is sealed in, and no level of its stretch holds its starting amount${modelled ? ": its statistics model has no composition at any of its levels beside the others' at the start's φ̂ (its activity reads the model's every species). The device may still have a steady state: solve it with the model left out, then edit the model in and carry that state (const d = dev.edit({ 'materials/<material>/statistics': [...] }); d.solve({ from: d.carry(r) }))" : ''}`);
+      throw new StartError(`${own[0]?.record}: ${own[0]?.id} is sealed in, and no level of its stretch holds its starting amount${modelled ? ": its statistics model has no composition at any of its levels beside the others' at the start's φ̂ (its activity reads the model's every species). The device may still have a steady state: solve it with the model left out, then edit the model in and carry that state (const d = dev.edit({ 'materials/<material>/statistics': [...] }); d.solve({ from: d.carry(r) }))" : ''}`, modelled && { how: 'statistics' });
     }
     for (const r of members) { u[r] = level; known[r] = 1; }
   }
@@ -864,7 +865,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     for (const { store, w } of cl.stores) if (store !== own.store) rest += w * storeAmount(store);
     for (const [t, w] of cl.terms) rest += w * (u[t] + uLo[t]);
     const amount = -rest / own.w, st = own.store, f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
-    if (!(amount > 0)) throw new StartError(`${st.record}: the other species at node ${L.node[st.row]} fill its closure's volume (${st.id}'s amount there would be ${amount.toPrecision(3)}): a starting composition the closure can't hold`);
+    if (!(amount > 0)) throw new StartError(`${st.record}: the other species at node ${L.node[st.row]} fill its closure's volume (${st.id}'s amount there would be ${amount.toPrecision(3)}): a starting composition the closure can't hold`, { how: 'crowded', node: st.box });
     u[st.row] = 0;
     const others = affine(st.inputs[0], u, uLo, Vhat, acc);
     u[st.row] = (st.law.inverse(st.params, amount) - others) / f.weights[j];
@@ -908,9 +909,9 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
         // (said of the start, not the device: near the fold the window of φ̂ holding a composition narrows
         // under the start's scan, ±0.0027 RT at 0.9 of HCl's fold, where a start carried in from the ideal
         // solution solves)
-        throw new StartError(`${st.record}: ${st.id} has no composition at ζ = ${level.toPrecision(4)} on Debye–Hückel's dilute branch at the cold start's levels: past its fold there (the activity coefficients' convexity limit, where ∂c/∂ζ diverges; statistics.js). Either the device's own levels are past it (a smaller ionic strength, or a larger distance of closest approach a), or only the start's guess is: near the fold the window of φ̂ that holds a composition narrows below the start's scan. A start carried in from the ideal solution reaches it there: solve with the model left out, then edit it in and carry that state (const d = dev.edit({ 'materials/<material>/statistics': [...] }); d.solve({ from: d.carry(r) }))`);
+        throw new StartError(`${st.record}: ${st.id} has no composition at ζ = ${level.toPrecision(4)} on Debye–Hückel's dilute branch at the cold start's levels: past its fold there (the activity coefficients' convexity limit, where ∂c/∂ζ diverges; statistics.js). Either the device's own levels are past it (a smaller ionic strength, or a larger distance of closest approach a), or only the start's guess is: near the fold the window of φ̂ that holds a composition narrows below the start's scan. A start carried in from the ideal solution reaches it there: solve with the model left out, then edit it in and carry that state (const d = dev.edit({ 'materials/<material>/statistics': [...] }); d.solve({ from: d.carry(r) }))`, { how: 'statistics' });
       }
-      throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`);
+      throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`, { how: 'level', species: st.species, node: st.box });
     }
   }
   return { u, uLo, seeded, guessed: [...guessed], seedable: [...seedable], unseedable: [...unseedable], mixable, recharged: recharged.size };

@@ -22,8 +22,8 @@ test('stability: an undecided verdict behind R keeps its reason (the count incom
   assert.equal(st.ok, true);
   assert.equal(st.verdict, 'undecided');
   assert.ok(st.modes.length > 0 && st.modes.every((m) => m.re < -10 * m.error), 'every leading mode decays');
-  assert.match(st.reason ?? '', /the mode count is incomplete \(\d+ of at most 174 finite modes verified; counting them all would take a basis that size, past the 128 a search holds\)/);
-  assert.match(st.reason, /the dissipation certificate failed: the dissipation form has 1 direction where the drive's skew outweighs the dissipation/);
+  assert.match(st.detail ?? '', /the mode count is incomplete \(\d+ of at most 174 finite modes verified; counting them all would take a basis that size, past the 128 a search holds\)/);
+  assert.match(st.detail, /the dissipation certificate failed: the dissipation form has 1 direction where the drive's skew outweighs the dissipation/);
   // held at the same state, the form decides it, and a decided verdict with a resolved list says nothing more
   const held = dev.stability({ from: top });
   assert.equal(held.verdict, 'stable');

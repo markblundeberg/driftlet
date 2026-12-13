@@ -90,8 +90,8 @@ test('2. a refusal from a shaped c0 doesn\'t offer a steady solve as its start, 
   const H = 5e-3, coarse = { hmin: 1e-6, hmax: 2e-4, ratio: 1.3 }, at = { cL: 1000, cR: 1000, H };
   const r = compile(closed({ ...at, grid: coarse })).advance({ to: 1 });
   assert.equal(r.ok, false);
-  assert.doesNotMatch(r.reason, /solve\(\{|solve\(model|at the drive and advance/);
-  assert.match(r.reason, /the start is the c0 written, and a steady solve isn't it: solve\(\) keeps each sealed stretch's total, not the shape c0 gives it, so a closed cell comes out mixed\. Where the first steps stall beside a sharp step in c0, spread the step over a few cells as a c0 table, or give the grid coarser cells there, a larger hmin: either starts more gently\)$/);
+  assert.doesNotMatch(r.detail, /solve\(\{|solve\(model|at the drive and advance/);
+  assert.match(r.detail, /the start is the c0 written, and a steady solve isn't it: solve\(\) keeps each sealed stretch's total, not the shape c0 gives it, so a closed cell comes out mixed\. Where the first steps stall beside a sharp step in c0, spread the step over a few cells as a c0 table, or give the grid coarser cells there, a larger hmin: either starts more gently\)$/);
   // (what the old advice made of it: the steady solve mixes the closed cell, Na⁺ 500 mol/m³ at both ends)
   const s = compile(closed({ ...at, grid: coarse })).solve();
   assert.ok(s.ok, s.reason);

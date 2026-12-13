@@ -389,8 +389,8 @@ for (const C of [0.2, 2, 20]) {
 
 At 20C the surface fills while most of the particle is still empty, so the voltage reaches the
 cutoff at 39%. The `mu0` matters: left at 0, 4 V from the curve, the reaction's exchange rate is
-about e⁻⁷⁸ of `k0`, nothing can pass, and the first `advance` refuses at t = 0 ("Newton stalled at
-the voltage of contact 'right'").
+about e⁻⁷⁸ of `k0`, nothing can pass, and the first `advance` refuses at t = 0, naming the `mu0`
+(`advance.jump`).
 
 ## corrosion under a drop (an electrode spread through a film)
 

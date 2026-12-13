@@ -77,7 +77,7 @@ test('a change the warm solve fails is solved cold; an invalid one keeps the las
   // both failing: the last good result, failed, with both reasons
   failing(t, 2);
   const lost = await within(dev.set({ V: { right: 0.55 } }));
-  assert.ok(lost.info.failed && /made to fail; and from cold, the same/.test(lost.info.reason), JSON.stringify(lost.info));
+  assert.ok(lost.info.failed && /made to fail$/.test(lost.info.reason) && /made to fail; and from cold, the same/.test(lost.info.detail), JSON.stringify(lost.info));
   assert.equal(lost.result, next.result);
   dev.close();
 });
@@ -100,7 +100,8 @@ test('a failed change calls onresult with the last good result and info { failed
   const [r, info] = seen[1];
   assert.equal(r, good.result, 'with the last good result');
   assert.equal(info.failed, true);
-  assert.match(info.reason, /made to fail; and from cold, the same/);
+  assert.match(info.reason, /made to fail$/);
+  assert.match(info.detail, /made to fail; and from cold, the same/);
   t.mock.restoreAll();
   // a change refused alone (no solve made): its error is the reason too
   const bad = await within(dev.set({ V: { right: 'high' } }));

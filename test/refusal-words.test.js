@@ -1,0 +1,120 @@
+// What a page shows of a refusal (src/refusals.js): reason, for a learner who can't check it, code, its kind, and detail, the
+// solver's own account whole. One small device for each kind. Each reason is held to its length and its words; then what
+// it says to do is done, on the same device, with the numbers it gives and not the test's own, and the run has to go.
+// A reason that names a cause (limit.depleted) is checked against a closed form the solver never sees.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile, retime, units, FARADAY as F, GAS_CONSTANT } from '../src/index.js';
+import * as kit from '../src/kit.js';
+import { compile as compileCore } from '../src/compile.js';
+import { solve as solveCore } from '../src/steady.js';
+import { branch as branchCore } from '../src/branch.js';
+import { plainly } from '../src/refusals.js';
+import { families, rng, hash } from '../bench/families.js';
+import { switchDevice } from './branch-fixtures.js';
+import { saltCell, NACL } from './diffuse-fixtures.js';
+import { problems } from './page-words.js';
+
+const { ohmic, semiconductor, bath, aqueous, metal, ramp, IONS } = kit;
+const T = 298.15, RT = GAS_CONSTANT * T;
+const ok = (r, what = '') => { assert.ok(r.ok, `${what} ${r.reason} | ${r.detail}`); return r; };
+// the numbers a reason gives to write: hold I: { name: x }, stop at to: t, or any key: x
+const said = (r, key) => { const m = new RegExp(`\\b${key}: (-?\\d+(?:\\.\\d+)?(?:e-?\\d+)?)`).exec(r.reason); assert.ok(m, `no ${key} in: ${r.reason}`); return Number(m[1]); };
+const held = (r) => { const m = /I: \{ '?([^':]+)'?: (-?\d+(?:\.\d+)?(?:e-?\d+)?) \}/.exec(r.reason); assert.ok(m, `no current to hold in: ${r.reason}`); return { [m[1]]: Number(m[2]) }; };
+
+// --- devices
+// a closed binary salt between electrodes reversible to its cation: the ions' steady limiting current is z·F·D·(1 + z/z')·2c/L
+const salt = ({ D = 4e-11, Dx = 8e-11, c = 1000, L = 1e-4, z = 1, zx = 1 } = {}) => {
+  const el = { V: 0, terminal: 'Li+', species: { 'Li+': 'equilibrium', X: 'blocked' }, phi: 'bulk' };
+  return Object.assign(compile({ T, species: [{ name: 'Li+', z, cRef: 1000 }, { name: 'X', z: -zx, cRef: 1000 }], materials: { liquid: { epsr: 0, species: { 'Li+': { D, mu0: 0 }, X: { D: Dx, mu0: 0 } } } },
+    regions: [{ name: 'cell', material: 'liquid', length: L, c0: { 'Li+': c * zx, X: c * z } }], contacts: { left: el, right: { ...el } }, grid: { hmin: L / 500, hmax: L / 50 } }), {});
+};
+const saltLimit = ({ D = 4e-11, c = 1000, L = 1e-4, z = 1, zx = 1 } = {}) => (z * F * D * (1 + z / zx) * 2 * c * zx) / L;
+// a trace of iron in support between a Pt face and a stirred bath L away: F·D·c/L either way
+const iron = ({ ox = 1, red = 1, L = 5e-5 } = {}) => { const s = { 'K+': 1000, 'Cl-': 1000 + 3 * ox + 2 * red, 'Fe3+': ox, 'Fe2+': red };
+  return compile({ T, library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')], regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: L, c0: s, grid: { hmin: L / 500, hmax: L / 50 } }],
+    interfaces: { 'Pt|water': { capacitance: { C: 0.2, zeroCharge: 0.4 }, diffuse: { epsr: 78.3 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-4 }] } }, contacts: { left: ohmic({ carriers: ['e-'], V: 0.5 }), right: bath(s, { reference: 'Cl-', V: 0 }) } }); };
+const water = (names, more = {}) => ({ species: names.map(([name, z]) => ({ name, z, cRef: 1000 })), materials: { water: { epsr: 78.4, species: Object.fromEntries(names.map(([n]) => [n, { D: 1e-9, mu0: 0 }])), ...more } } });
+const plate = (more) => ({ phi: { type: 'pinned', zeroCharge: 0 }, ...more });
+const cell = ({ c0 = { 'Na+': 100, 'Cl-': 100 }, lib } = {}) => compile({ T, library: [water([['Na+', 1], ['Cl-', -1]], lib)], regions: [{ name: 'cell', material: 'water', length: 1e-6, c0 }], contacts: { left: plate({ V: 0 }), right: plate({ V: 0 }) }, grid: { hmin: 1e-10, hmax: 5e-8, ratio: 1.1 } });
+const diode = () => compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: 4e-9, hmax: 80e-9 } });
+// Pt | 10 mM NaCl | bath with the analytic layer, its edge cell hLeft
+const layered = ({ c = 10, L = 1e-5, hmin = 1e-9 } = {}) => { const s = { 'Na+': c, 'Cl-': c }; return compile({ T, library: [aqueous(['Na+', 'Cl-'], { epsr: 0 }), metal('Pt')], regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'cell', material: 'water', length: L, c0: s, grid: { hmin, hmax: L / 20 } }],
+  interfaces: { 'Pt|cell': { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.4 } } }, contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath(s, { reference: 'Cl-', V: 0 }) } }); };
+export const particle = (mu0 = 0) => { const cMax = 3e4, R = 5e-6, skin = R / 50; return compile({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'Li', z: 0 }, { name: 'e-', z: -1 }],
+  materials: { host: { conductor: { species: 'e-', conductivity: 100 }, inserted: { Li: { D: 1e-14, mu0: mu0 - 4 * F, cMax, ocv: { x: [0.01, 0.5, 0.99], E: [4.1, 4, 3.9] } } } } }, geometry: { type: 'spherical', r0: 0 }, regions: [{ name: 'particle', material: 'host', length: R, c0: { Li: 0.5 * cMax } }],
+  contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, I: 0 } }, ports: { electrolyte: { region: 'particle', window: [R - skin, R], terminal: 'Li+', area: 1 / skin, V: 0, reactions: [{ equation: 'Li+ + e- = Li', k0: 1 }] } }, grid: { hmin: R / 400, hmax: R / 40 } }); };
+const regridded = (r, dev) => { const [, name, options] = /Give region '([^']*)' a grid with (.*)\.$/.exec(r.reason), g = dev.definition.regions.find((x) => x.name === name).grid; return dev.regrid({ regions: { [name]: { ...g, ...Object.fromEntries(options.split(' and ').map((x) => x.split(': ')).map(([k, v]) => [k, Number(v)])) } } }); };
+const mos = () => { const N = units.perCm3(1e17); return compile({ T: 300, library: [semiconductor('Si'), { materials: { oxide: { epsr: 3.9, species: {} } } }], regions: [{ name: 'Si', material: 'Si', length: 5e-7, acceptors: N }, { name: 'ox', material: 'oxide', length: 2e-9 }], interfaces: { 'Si|ox': { dipole: 0 } }, contacts: { left: ohmic({ V: 0 }), right: plate({ V: 0.5 }) }, grid: { hmin: 2e-10, hmax: 1e-8 } }); };
+
+// Each kind: make() → { r, heed() } the refusal, and the run again as it says (or why, where it can't be followed here).
+const CASES = {
+  'limit.depleted, steady': { code: 'limit.depleted', make: () => { const dev = salt(), from = ok(dev.solve()), r = dev.solve({ from, I: { right: 200 } }); return { r, heed: () => [dev.solve({ from, I: held(r) }), dev.solve({ I: held(r) })] }; } },
+  ...Object.fromEntries([true, false].map((promise) => [`limit.depleted, promise ${promise}`, { code: 'limit.depleted', make: () => { const dev = salt(), from = ok(dev.solve()), r = dev.advance({ from, by: 15, I: { right: 300 }, promise }); return { r, heed: () => [dev.advance({ from, by: 15, I: held(r), promise }), dev.advance({ from, to: said(r, 'to'), I: { right: 300 }, promise })] }; } }])),
+  'limit.depleted, an electrode': { code: 'limit.depleted', make: () => { const dev = iron(), from = ok(dev.solve()), r = dev.solve({ from, I: { left: -5 } }); return { r, heed: () => dev.solve({ from, I: held(r) }) }; } },
+  // (stopped by its double layer's cell, which the missing reactant leaves to carry the current: the layer is what
+  // fails, and the current why)
+  'limit.depleted, an electrode in time': { code: 'limit.depleted', make: () => { const dev = iron({ L: 1.1e-4 }), from = ok(dev.solve()), by = 60, r = dev.advance({ from, by, I: { left: -2.2 }, promise: false }); return { r, heed: () => [dev.advance({ from, by, I: held(r), promise: false }), dev.advance({ from, to: said(r, 'to'), I: { left: -2.2 }, promise: false })] }; } },
+  'steady.charging': { make: () => { const dev = cell(), r = dev.solve({ I: { right: 1 } }); return { r, heed: () => [dev.solve({ I: held(r) }), dev.advance({ from: ok(dev.solve()), I: { right: 1 }, by: 1e-3 })] }; } },
+  'solve.not-found': { make: () => { const dev = diode(), from = ok(dev.solve()), r = dev.solve({ from, I: { right: -1 } }); return { r, heed: () => { assert.match(r.reason, /Hold the voltage instead, V: \{ right: … \}/); return dev.solve({ from, V: { right: -1 } }); } }; } },
+  'solve.not-found, Newton alone': { code: 'solve.not-found', make: () => { const dev = diode(), from = ok(dev.solve()), r = dev.solve({ from, V: { right: 5 }, newtonOnly: true }); return { r, heed: () => { let s = from; for (let V = 0.05; V < 5.01; V += 0.05) s = ok(dev.solve({ from: s, V: { right: V }, newtonOnly: true }), `${V} V`); return s; } }; } },
+  'solve.start': { make: () => { const r = cell({ c0: { 'Na+': 100 } }).solve(); return { r, heed: () => { const name = /reaches the (\S+) in/.exec(r.reason)[1]; return cell({ c0: { 'Na+': 100, [name]: 100 } }).solve(); } }; } },
+  'solve.budget': { make: () => { const dev = diode(), from = ok(dev.solve()), go = (more) => dev.solve({ from, V: { right: 20 }, ...more }), r = go({ budgetMs: 0 }); assert.equal(r.done, false); return { r, heed: () => go() }; } },
+  'advance.clock': { make: () => { const dev = diode(), s = retime(ok(dev.solve()), 1e6), r = dev.advance({ from: s, by: 1e-11, V: { right: 0.1 } }); return { r, heed: () => dev.advance({ from: retime(s, 0), by: 1e-11, V: { right: 0.1 } }) }; } },
+  'advance.steps': { make: () => { const dev = diode(), from = ok(dev.solve()), go = (maxAttempts) => dev.advance({ from, by: 1e-9, V: { right: 0.5 }, ...(maxAttempts && { numerics: { maxAttempts } }) }), r = go(60); return { r, heed: () => { assert.match(r.reason, /Leave numerics: \{ maxAttempts \} out/); return go(); } }; } },
+  'grid.layer': { make: () => { const dev = layered(), r = dev.solve({ V: { left: 0.2 } }); return { r, heed: () => regridded(r, dev).solve({ V: { left: 0.2 } }) }; } },
+  // (longer, the region's layer then asks for a longer first cell, and that too is followed)
+  'layer.reach': { make: () => { const at = { V: { left: 0.2 } }, of = (L) => layered({ c: 0.01, L, hmin: L / 40 }), r = of(2e-7).solve(at); return { r, heed: () => { const dev = of(2e-6), x = dev.solve(at); assert.equal(x.code, 'grid.layer', x.reason); return regridded(x, dev).solve(at); } }; } },
+  'impedance.no-dc': { make: () => { const dev = cell(), from = ok(dev.solve({ I: { right: 0 } })), r = dev.impedance({ from, f: [0, 1] }); return { r, heed: () => dev.impedance({ from, f: [1e-3, 1] }) }; } },
+  'impedance.not-found': { make: () => { const dev = diode(), from = ok(dev.solve()), r = dev.impedance({ from, f: [1e-310, 1] }); return { r, heed: () => [dev.impedance({ from, f: [0, 1] }), dev.impedance({ from, f: [1] })] }; } },
+  'stability.modes': { open: true, make: () => { const dev = salt(), from = ok(dev.solve()); return { r: dev.stability({ from }) }; } },
+  'branch.steps': { make: () => { const dev = diode(), from = ok(dev.solve()), go = (maxSteps) => dev.branch({ from, to: 0.1, numerics: { maxSteps } }), r = go(4); return { r, heed: () => go(said(r, 'maxSteps')) }; } },
+  'branch.stopped': { make: () => { const dev = salt(), from = ok(dev.solve({ I: { right: 0 } })), r = dev.branch({ from, to: 300, stability: false }); return { r, heed: () => dev.branch({ from, to: said(r, 'to'), stability: false }) }; } },
+  'drive.unsupported': { make: () => { const dev = mos(), from = ok(dev.solve()), r = dev.solve({ from, I: { left: 0 } }); return { r, heed: () => [dev.solve({ from, V: { left: 0 } }), dev.advance({ from, I: { left: 0 }, V: { right: 0.55 }, by: 1e-9, promise: false })] }; } },
+  'advance.jump': { make: () => { const dev = particle(4 * F), from = ok(dev.solve()), r = dev.advance({ from, by: 1, I: { right: -1e-10 } }); return { r, heed: (w) => particle(0).advance({ from: particle(0).solve(), by: 1, I: { right: -1e-10 } }) }; } },
+};
+
+for (const [name, { code = name, make, open }] of Object.entries(CASES)) {
+  test(name, () => {
+    const { r, heed } = make();
+    assert.equal(r.ok, !!open, r.reason);
+    assert.equal(r.code, code, r.detail);
+    assert.deepEqual(problems({ message: r.reason, detail: r.detail }, { unsized: true, refusal: true }), [], r.reason);
+    for (const x of heed ? [heed()].flat() : []) ok(x, r.reason);
+  });
+}
+
+// A named cause against what the solver never sees: the closed form of a steady limiting current, over random cells. At
+// twice it and at 5% over it, both refusals name what carries the current and a limit within 3% of the closed form (the
+// grid's own error: cells of L/50 off the wall); 5% under it, there is an answer.
+test('a depletion named is the closed-form limiting current, over random salts and electrodes', () => {
+  const r = rng(hash('refusals')), seen = { named: 0, unsure: 0 };
+  for (let k = 0; k < 16; k++) {
+    const pick = k % 2 === 0;
+    const p = pick ? { D: r.log(-11, -9), Dx: r.log(-11, -9), c: r.log(0, 3), L: r.log(-5, -3), z: r.pick([1, 2]), zx: r.pick([1, 2]) } : { ox: r.log(-1, 0.5), red: r.log(-1, 0.5), L: r.log(-5, -4) };
+    const sign = r.pick([1, -1]), dev = pick ? salt(p) : iron(p), side = pick ? 'right' : 'left', what = JSON.stringify({ ...p, sign });
+    const limit = sign * (pick ? saltLimit(p) : (F * (sign > 0 ? p.red * IONS['Fe2+'].D : p.ox * IONS['Fe3+'].D)) / p.L), from = ok(dev.solve());
+    ok(dev.solve({ from, I: { [side]: 0.95 * limit } }), `5% under ${what}`);
+    for (const f of [1.05, 2]) {
+      const x = dev.solve({ from, I: { [side]: f * limit } });
+      assert.equal(x.ok, false, `${f}× ${what}`);
+      if (x.code !== 'limit.depleted') { seen.unsure++; assert.match(x.code, /^(solve\.not-found|layer\.|grid\.)/); continue; }
+      seen.named++;
+      const about = Number(/at about (-?[\d.]+(?:e-?\d+)?)/.exec(x.reason)[1]);
+      assert.ok(Math.abs(about / limit - 1) < 0.03, `${about} against ${limit}: ${what}`);
+      assert.match(x.reason, pick ? /Li\+/ : sign > 0 ? /Fe2\+/ : /Fe3\+/);
+      ok(dev.solve({ from, I: held(x) }), what);
+    }
+  }
+  assert.ok(seen.named >= 28, JSON.stringify(seen));
+});
+
+// The other side: a solver that fails for its own reasons names no cause. Each of these has an answer, found another way.
+test('where only the solver failed, no cause is named', () => {
+  const dev = diode(), from = ok(dev.solve());
+  for (const r of [dev.solve({ from, V: { right: 5 }, newtonOnly: true }), dev.solve({ from, V: { right: 0.6 }, newtonOnly: true, numerics: { maxIterations: 2 } }), dev.advance({ from, V: { right: 0.5 }, by: 1e-9, step: 1e-9, numerics: { maxIterations: 1 } })]) {
+    assert.equal(r.ok, false);
+    assert.match(r.code, /^(solve\.not-found|advance\.(stopped|jump))$/, r.reason);
+    assert.match(r.reason, /^driftlet couldn't/);
+  }
+});

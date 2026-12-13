@@ -141,13 +141,14 @@ import { modeShapes, leftMissing } from './mode-shapes.js';
 import { branch as branch2, BRANCH_KEYS } from './branch.js';
 import { solutionParts as solutionParts2 } from './readout.js';
 import { carry as carry2, stateModel, familyHas } from './carry.js';
-import { named, wording } from './names.js';
+import { named, wording, observed } from './names.js';
 import { nearest, RENAMES } from './options.js';
 import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
 import { extremeDiffusivityWarnings } from './unit-warnings.js';
 import { c0OffNeutral } from './definition.js';
 import { probeReader } from './probes.js';
 import { fig } from './plain-words.js';
+import { plainly } from './refusals.js';
 
 /** @typedef {import('./types.js').Definition} Definition */
 /** @typedef {import('./types.js').GridOptions} GridOptions */
@@ -484,9 +485,17 @@ function retiredReads(r) {
   for (const [k, msg] of Object.entries(RETIRED_READS)) if (!(k in r)) Object.defineProperty(r, k, { get() { throw new ResultError(msg); }, enumerable: false, configurable: true });
 }
 const respelled = (w, meta) => ({ ...w, message: respell(w.message, meta), ...(w.detail !== undefined && { detail: respell(w.detail, meta) }) });
-function envelope(kind, raw, meta, extra = {}) {
+// why a call has no answer (or a stability() no verdict): reason for the page, code its kind, detail the solver's own
+// words whole (refusals.js)
+function because(kind, raw, meta, model) {
+  const { code, reason } = plainly(kind, raw, model, meta?.merged);
+  const r = { reason: respell(reason, meta), code, detail: respell(raw.reason, meta) };
+  observed({ kind: 'page', code, text: r.reason, detail: r.detail });
+  return r;
+}
+function envelope(kind, raw, meta, model, extra = {}) {
   const r = { kind, ok: !!raw.ok };
-  if (!raw.ok) r.reason = respell(raw.reason ?? `${kind}: refused`, meta);
+  if (!raw.ok || raw.reason) Object.assign(r, because(kind, { ...raw, reason: raw.reason ?? `${kind}: refused` }, meta, model));
   // The definition's own cautions go on every result.
   r.warnings = [...(meta?.warnings ?? []).map((w) => ({ ...w })), ...(raw.warnings ?? []).map((w) => respelled(w, meta))];
   r.diagnostics = raw.diagnostics ?? {};
@@ -807,7 +816,7 @@ export class CompiledDevice {
   #result(kind, raw, extra = {}, call = {}) {
     // (its species, each { name, z } in the definition's order, 1.x's r.species: plain data, so it survives a
     // postMessage, and a page typesets a name and reads its charge from it, not from a trace's label)
-    const r = envelope(kind, raw, this.#meta, { species: this.#model.spec.species.map(({ name, z }) => ({ name, z })), ...extra });
+    const r = envelope(kind, raw, this.#meta, this.#model, { species: this.#model.spec.species.map(({ name, z }) => ({ name, z })), ...extra });
     owners.set(r, { device: this, model: this.#model, meta: this.#meta, ...call });
     // (each state it holds is this device's, for carry: its own, and a branch's points' and events')
     // (read as values: a failed result's state is a getter that throws its reason)
@@ -906,7 +915,7 @@ export class CompiledDevice {
       options.linearDrive = true;
     }
     let raw = clockProblem
-      ? { ok: false, reason: clockProblem, diagnostics: { accepted: 0, rejected: 0, lastTime: t0 } }
+      ? { ok: false, reason: clockProblem, fault: { kind: 'clock', time: t0 }, diagnostics: { accepted: 0, rejected: 0, lastTime: t0 } }
       : calling('advance', this.#meta, () => advance2(this.#model, from, drive, options));
     // (a waveform wholly in the call's past holds its last value throughout: a second advance handed the
     // first one's pulse would read 0, silently. The clock is absolute, so it's said, not changed; once along
@@ -1006,10 +1015,9 @@ export class CompiledDevice {
     const missing = leftMissing([...unmapped], nulls);
     if (missing) out.warnings.push(missing);
     const r = this.#result('stability', out, { verdict: raw.verdict ?? 'undecided', modes, window: raw.window ?? null });
-    // (an ok result keeps its reason too: an undecided verdict's, each certificate tried and why it failed,
+    // (an ok result has its reason too, envelope: an undecided verdict's, each certificate tried and why it failed,
     // or a decided verdict's word on a mode list it left unresolved (stability.js, its head); dropped, a page
     // would draw an undecided branch with no word why)
-    if (raw.ok && raw.reason) r.reason = respell(raw.reason, this.#meta);
     return r;
   }
 

@@ -165,7 +165,7 @@ for (const c of cases) {
     }
     const ms = performance.now() - t0;
     // (a refusal is an outcome too, its work counted: ok → refused fails --check, refused → ok improves)
-    const refused = !r.ok && !(r.points?.length) ? String(r.reason ?? r.points?.find((p) => p.reason)?.reason).slice(0, 120) : undefined;
+    const refused = !r.ok && !(r.points?.length) ? String(r.detail ?? r.reason ?? r.points?.find((p) => p.reason)?.reason).slice(0, 120) : undefined;
     const now = { ...(refused && { refused }), ...operatorWork, ...driverCounters(r) };
     if (counters && JSON.stringify(now) !== JSON.stringify(counters)) { failure = `not deterministic: ${JSON.stringify(counters)} then ${JSON.stringify(now)}`; break; }
     counters = now;

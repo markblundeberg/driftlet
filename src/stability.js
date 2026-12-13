@@ -69,7 +69,7 @@
 import { told, namedError } from './names.js';
 import { optionsProblem } from './options.js';
 import { atCall } from './carry.js';
-import { admissible, cautions } from './conditions.js';
+import { outside, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { lawsOf } from './steady.js';
 import { stateFacts } from './facts.js';
@@ -91,7 +91,8 @@ const DEFAULTS = {
   modes: 4, tolerance: 1e-6, stateRtol: 1e-11, stateAtolRT: 1e-13,
   islands: true, islandRatio: 1e-8, maxExchanges: 4, contour: false, contourBudget: 1024,
 };
-const refusal = (reason) => ({ ok: false, verdict: 'undecided', modes: [], reason: `stability: ${reason}` });
+const refusal = (reason, fault) => ({ ok: false, verdict: 'undecided', modes: [], reason: `stability: ${reason}`, ...(fault && { fault }) });
+const FAILED = { kind: 'search' };
 
 function nominalCount(model, p, opts) {
   try {
@@ -849,8 +850,8 @@ function stabilityRun(model, state, options = {}) {
   if (unknown) return { ok: false, verdict: 'undecided', modes: [], reason: unknown };
   if (!model || typeof model !== 'object') return refusal('a compiled model is required');
   // (a diffuse layer below its mesh condition is no passive store: its modes would be the mesh's)
-  const why = state?.u && admissible(model, state.u, state.uLo, state.driveSample ?? model.driveSample(state.controls ?? {}));
-  if (why) return refusal(why);
+  const why = state?.u && outside(model, state.u, state.uLo, state.driveSample ?? model.driveSample(state.controls ?? {}));
+  if (why) return refusal(why.why, why.fault);
   let cache = pencilCache.get(model);
   if (!cache) pencilCache.set(model, cache = {});
   // A record's callback can enter stability again. It gets an independent
@@ -890,11 +891,11 @@ function runStability(model, state, options, cache) {
   let p, ws;
   try {
     const linear = steadyLinearization(model, state, opts);
-    if (linear.reason) return refusal(linear.reason);
+    if (linear.reason) return refusal(linear.reason, { kind: 'unsteady' });
     ws = linear.ws;
     p = pencil(model, ws, linear.drive, opts, cache);
   } catch (error) {
-    return refusal(`cannot prepare the pencil: ${error.message}`);
+    return refusal(`cannot prepare the pencil: ${error.message}`, FAILED);
   }
   const defaultRates = p.fastest > 0 ? [0, 1e-3 * p.slowest, Math.sqrt(p.slowest) * Math.sqrt(p.fastest)] : [0];
   if (opts.shifts !== undefined && !(Array.isArray(opts.shifts) || ArrayBuffer.isView(opts.shifts))) return refusal('shifts must be a list');
@@ -928,11 +929,11 @@ function runStability(model, state, options, cache) {
       if (opts.contour) {
         diagnostics.contour = nominalCount(model, p, opts);
         const verdict = assessContour('stable', diagnostics.contour, { growing: 0, completeDecay: true });
-        if (verdict === null) return { ...refusal(diagnostics.contour.reason), window, diagnostics };
+        if (verdict === null) return { ...refusal(diagnostics.contour.reason, FAILED), window, diagnostics };
       }
       return { ok: true, verdict: 'stable', modes: [], window, diagnostics };
     } catch (error) {
-      return { ...refusal(error.message), window, diagnostics };
+      return { ...refusal(error.message, FAILED), window, diagnostics };
     }
   }
   opts.dimension = Math.min(p.rankBound, opts.dimension ?? Math.min(128, Math.max(model.native || opts.shifts ? 24 : 80, 2 * opts.modes + 8)));
@@ -1105,7 +1106,7 @@ function runStability(model, state, options, cache) {
       const conflict = verified.find(({ lambda, error }) => lambda.re - 10 * error > -d.rate);
       if (conflict) {
         d.conflict = conflict.lambda;
-        return { ...refusal(`a verified mode at ${conflict.lambda.re.toExponential(6)} s⁻¹ contradicts the dissipation certificate (every mode decaying at least ${d.rate.toExponential(3)} s⁻¹)`), modes, window, diagnostics };
+        return { ...refusal(`a verified mode at ${conflict.lambda.re.toExponential(6)} s⁻¹ contradicts the dissipation certificate (every mode decaying at least ${d.rate.toExponential(3)} s⁻¹)`, FAILED), modes, window, diagnostics };
       }
       dissipative = true;
       verdict = 'stable';
@@ -1118,7 +1119,7 @@ function runStability(model, state, options, cache) {
       completeDecay: window.complete && damped, passive: passive || dissipative, balanceConflict,
       axisUncertain: verified.some(({ lambda, error }) => Math.abs(lambda.re) <= 10 * error),
     });
-    if (verdict === null) return { ...refusal(diagnostics.contour.reason), modes, window, diagnostics };
+    if (verdict === null) return { ...refusal(diagnostics.contour.reason, FAILED), modes, window, diagnostics };
   }
   // (with detailed balance but no convex store, say why the shortcut didn't decide)
   const unconvex = !(shortcut && !passive && verdict === 'undecided') ? undefined : storage.ok
@@ -1142,5 +1143,5 @@ function runStability(model, state, options, cache) {
   // what the model can't describe, a warning in the verbs' one form)
   const squeezedBy = verdict !== 'stable' && diagnostics.storage?.compression ? model.spec.regions.findIndex((_, r) => model.layout.slotOf.has(`compress@${r}`)) : -1;
   const warnings = squeezedBy < 0 ? [] : [{ code: 'stability.compression', where: `region:${squeezedBy}`, message: `The verdict '${verdict}' may come from the model, not the liquid: region:${squeezedBy} is closed, and how hard its liquid is to squeeze is left out. Give that region a contact holding every species that takes room.`, detail: `region:${squeezedBy}: the verdict is ${verdict}, and the stored amounts' free energy curves down in ${diagnostics.storage.compression} direction${diagnostics.storage.compression > 1 ? 's' : ''}${COMPRESSION}` }];
-  return { ok: resolved || (opts.contour || dissipative) && decided, modes, verdict, window, diagnostics, ...(reason && { reason }), ...(warnings.length && { warnings }) };
+  return { ok: resolved || (opts.contour || dissipative) && decided, modes, verdict, window, diagnostics, ...(reason && { reason, fault: { kind: decided ? 'modes' : 'undecided', verdict, contour: !!opts.contour, asked: opts.modes, resolved } }), ...(warnings.length && { warnings }) };
 }
