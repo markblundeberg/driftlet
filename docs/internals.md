@@ -774,6 +774,11 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
   the carried error allowed: it saved a few percent at loose rtol, cost 16% at 1e-6 and came out
   less accurate. **Rejected: a κ per row, from its carried error:** it tightens after the error that
   misses.
+- **An amount of either sign has no scale of its own.** A plate's charge, an electrode's and a diffuse
+  layer's excess pass through 0, where rtol of them is nothing, so each is held to at least (rtol + atol) RT
+  across its capacity, the slopes it is a function by: as tightly as the potentials that set it. A law says so
+  (`signed`, or `excess` beside an amount that isn't). **Judged against itself,** an excess at rest on an
+  uncharged plane read millions of times over, and the call ran again at a thousandth of rtol.
 - **The carried error.** Each step back-substitutes BDF2's defect through its own factor, so a
   linearized error comes along, through cuts, jumps and calls (`state.carried`) and through carry().
   It judges each current at the end and at each landing, each floating V, and the returned state;

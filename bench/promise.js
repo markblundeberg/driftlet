@@ -639,7 +639,7 @@ function readout(result) {
     const stiff = st.terminal >= 0 || (st.law.signed && st.row >= 0 && st.row < L.n);
     // (bulk: a bulk species' amount in its box, which concentrationAtol reaches, times the box's measure ∫A dx)
     const bulk = st.of === 'species' && st.measure > 0 && /^amount@\d+:\d+$/.test(st.id ?? '');
-    stores.push({ id: st.id ?? String(st.index), index: st.index, amount: ws.amount[st.index], area: model.spec.grid.area[st.box] ?? 1, floor: stiff ? 64 * Number.EPSILON * slopes : 0, capacity: stiff && st.law.signed ? slopes : 0,
+    stores.push({ id: st.id ?? String(st.index), index: st.index, amount: ws.amount[st.index], area: model.spec.grid.area[st.box] ?? 1, floor: stiff ? 64 * Number.EPSILON * slopes : 0, capacity: (stiff && st.law.signed) || st.law.excess ? slopes : 0,
       signed: !!st.law.signed, bulk, measure: st.measure, ...(bulk && { species: model.spec.species[st.species].name }) });
   }
   const terminals = model.terminals.map((t, k) => ({ name: t.name, slot: L.terminalSlot[k], Vhat: Vhat[k], ...result.terminals[t.name] }));

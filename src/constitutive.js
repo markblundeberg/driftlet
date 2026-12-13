@@ -16,7 +16,8 @@
 // be exact for dilute drift–diffusion says patch: true, and probe.js's patch test holds it to that.
 // A law whose value takes either sign (a capacitor's charge) says signed: true: as a store, its
 // amount is no scale of its own (near zero charge it is ~0), so advance reads its slope instead,
-// for a starting step and an error floor.
+// for a starting step and an error floor. One that says excess: true (a diffuse layer's, diffuse.js) also
+// takes either sign, beside an amount on its own row that doesn't: its slopes are its error's floor alone.
 //
 // The laws and their inputs (η = μ̄/RT, φ̂ = Fφ/RT, ζ = η − zφ̂ − μ°/RT):
 //   sg          N = −g·c_ref·e^{ζ_L}·B(d)·expm1(e) = g·c_ref·e^{ζ_R}·B(−d)·expm1(−e), inputs (ζ_L,
