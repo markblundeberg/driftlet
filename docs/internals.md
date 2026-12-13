@@ -650,314 +650,168 @@ stefan-frame.test.js.
 
 ### Transients
 
-`src/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.
-The step equation uses a stable finite change of each store from `storage.js`. For a dilute
-species the change is the old amount times `expm1` of the change in its reduced activity.
-Only the Jacobian uses the storage derivative. `step-equation.js` applies the time formula to
-continuity rows and retains the algebraic equations in their own units. It checks conservation,
-Kirchhoff, stretch and process budgets, and flux cuts before accepting a step. A stretch's or
-process's budget allows each of its reactions what a level change of `levelTol` across it moves its
-rate (the unit Newton's row test admits, the steady audit's `levelReach`): a trap's capture, its
-one-way rates ~3e16 times its net in a neutral region, was otherwise refused at every step. Each
-store's allowance in these audits is what the last Newton correction moves it by, and that move's
-rounding, $`8\epsilon`$ of its inputs' terms, as a channel's: where the correction is the mode
-that shifts $`\hat\phi`$ by $`\delta`$ and each level by $`z_i\delta`$ at fixed amounts, a quiet
-box's input moves by an ulp of $`\delta`$ or by exactly 0, and the history term of BDF2 carries the
-step before's ulp. Without it, fixed steps at a held current beside a strictly neutral
-electrolyte were refused at a flux cut on a coin flip of which box's correction cancelled exactly
-(stress's react 1, every step of 1e-13 to 1e-10 s).
+`advance.js` integrates a held drive or a waveform with variable-step BDF2 (or backward Euler),
+restarting with a BE step at the call's start, a breakpoint or a jump. Its head is the reference for
+what `rtol` promises and how; this section is how the pieces fit and what was tried.
 
-On a short step a closed charge cluster can use charge continuity in place of one Gauss row.
-With all terminal voltages prescribed, the replacement row reads the sum of charge rates alone.
-The cluster's total charge is fixed, so both charge increments in the summed BDF2 balance are zero.
-Feeding the computed previous increment
-back into that row divided its roundoff by the trial step length. At a nearly uncharged Fe redox
-face this produced a current defect even while the sampled voltage was still at open circuit.
-The individual balances retain their BDF2 history and the step still audits their physical budgets.
-The alternate discretization with current or series-resistance terminal rows retains its history term.
+| Piece | Where |
+| --- | --- |
+| one step's rows, the audits after it, the readings' equation | step-equation.js |
+| its Newton | step-newton.js |
+| the projection at a start or a jump | step-start.js, clusters.js |
+| a store's change over a step | storage.js |
+| a terminal's current from the state | state-current.js |
+| each potential's largest motion, for its tolerance | excursion.js |
 
-A cold call solves Gauss, ties, and independent initial storage together in `step-start.js`.
-An ideal species link preserves the combined initial amount at its endpoints during this
-projection. A held contact's species supply includes its half-cell storage change. Both
-capacitive plate stores and Gauss readbacks contribute displacement current.
+**The rows.** A balance row is a·ΔS − b·ΔS_old + h·F; every other row keeps its own units. A store's
+change is a stable finite difference (a dilute amount times `expm1`); only the Jacobian uses its
+derivative. Before a step is accepted, conservation, Kirchhoff, each stretch's and process's budget
+and the flux cuts are audited with the same time weights. A budget allows each reaction what a level
+change of `levelTol` moves its rate (else a trap's capture, its one-way rates ~1e16 times its net,
+is refused at every step), and each store what the last correction moved it by, with that move's
+rounding.
 
-A drive callback returns `{ V: { left, right } }` with voltages in volts. Give each kink and jump
-in `breakpoints` and use `drive(t, 'left')` and `drive(t, 'right')` for the two limits of a jump.
-Sampling the starting state's exact displayed V preserves its thermal sample when the conversion
-through volts would otherwise change it. Other voltages still use the ordinary drive conversion.
-The method restarts at an edge. At a voltage jump, the driver projects Gauss at fixed independent
-particle inventories before taking a step. Each Gauss row it keeps is read as its change from the
-sample before, the sample's residual carried, and the steps after it take that stable form (below)
-first: read absolutely, the projection repaired the sample's residual, a rounding of a box's charge,
-and moved the mode $`\varepsilon`$ alone holds by up to $`\epsilon_\text{mach}\,\Delta x\,\ell/\lambda_D^2`$
-thermal units whatever the jump's size (twin starts $`10^{-16}`$ RT apart came out $`1.1\times10^{-5}`$
-RT apart 10 ps after one, 10× the promise at rtol 1e-6; differenced, $`2\times10^{-14}`$). Its Newton starts with each held contact box's φ̂ moved
-with the box's held levels (its stores' inputs, so each carrier's ζ, unchanged, and a trapped
-state's level beside it with it), and caps an iteration at 10 in the largest change of a store's
-input rather than of a potential: a jump moves every potential together while the kept amounts fix
-each ζ, so a diode takes a 0.2 → −50 V jump, its impulse the geometric capacitor's ε·ΔV/L. The
-cold start and a jump are each one Newton solve with no continuation; where it fails, the refusal
-says what reaches the drive instead (steady's state, or a ramp), and a null start's step failure
-says so only within its first 100 accepted steps, where the steps can still be following the cold
-guess's relaxation. `state.impulses` lists the jump
-time and each terminal's instantaneous charge in C/m². The first step measures regular current from the projected state,
-and the next step uses BDF2 if its ratio is eligible. Fixed steps use `step` in seconds.
-If fixed-step Newton stalls, or a species cut fails its audit at any step, the driver can retry
-the same step from the last accepted sample on summed island rows. The sum cancels strong internal
-transfers before the factorization, leaving the weak fluxes and storage that set the island's
-level. Every original physical row and the cut audit still apply. After a successful retry
-the driver tries the island basis first on later steps at unchanged drive. (An adaptive step that
-stalls is halved, the controller's answer to a step too long for Newton; one whose rows converged
-and whose cut missed has lost an island's level to round-off, which no shorter step mends: a MOS
-gate step's inversion fill was held near 0.2 s for 1e5 s of it.)
-A call qualifies its start: every algebraic row within its floor, `rowTol` of its terms plus
-`levelTol` of its sensitivity. Beside a conductor every Gauss row is stepped as its change, the start's
-residual carried and never repaired, so that residual is a rounding of the row where it was last set
-absolutely, not where the state is now. Where a row's terms pass through zero (an interface at its point
-of zero charge), the floor at the state falls under it: on the bistable page's electrode behind R, the
-plane's residual sat at $`-3.7\times10^{-21}`$ mol/m² while its gross fell from $`3.6\times10^{-6}`$ to
-$`3.3\times10^{-8}`$, and a chain of one-step frames refused, as inconsistent, the state the call before
-had returned. So a state carries each carried row's allowance (`state.gaussAllowance`): the largest floor
-the row has had at a state of its trajectory since its residual was set. A restart holds the row to that,
-the state a call returns is qualified against it before it is returned (a residual past it is a drift the
-steps made, refused in the call that made it), and a switch of a drive's kind keeps it (carry's rule 5); a
-solve's, a cold start's or a projection's state brings none. In DAE terms the steps integrate the
-differentiated constraint and accept its drift-off at rounding; the allowance bounds that drift by the
-trajectory's own floor rather than projecting it away, which would move the mode $`\varepsilon`$ alone
-holds (below).
-When Newton reaches its limit with every row passing for its last four iterations, or a
-converged step fails a storage audit (a species cut, a stretch, a process), ordinary Gauss rows
-can be retried as $`\Delta F`$, the changes in field and stored charge from the step's start $`x_0`$,
-with the start's residual $`F(x_0)`$ carried, as beside a conductor. What the retry holds: Newton's
-correction to `stepTol` on the differenced rows, whose rounding is $`\epsilon_\text{mach}`$ of what
-the step changes; the absolute Gauss rows to their own row tolerance, at their rounding, which is
-$`\epsilon_\text{mach}`$ of a box's charge; and the usual audits. The driver counts these retries in
-`diagnostics.gaussRetries`; after one succeeds, later steps try the stable form first (counted in
-`diagnostics.gaussFirst`), and so do later calls, the mode carried in `state.history` (re-entered on
-the ordinary rows at each call, a chain of 100 calls took them to their rounding, 3.2× its promise at
-rtol 1e-8). A call from a state no step produced (a solve's, a cold start's, a carry's: one with no
-history) takes the stable form from its first step, as the steps after a jump do: on the ordinary rows
-that first step repaired the start's residual, itself a rounding, and moved the mode
-$`\varepsilon`$ alone holds by up to the floor below (a cell held at rest, nothing driven, by
-$`6.95\times10^{-7}`$ RT, 6.3× its promise at rtol 1e-8; twin starts $`1.3\times10^{-5}`$ RT
-apart); in the form the rest is its start to the bit. Under adaptive steps a step it misses is rejected and retried at half the length in the
-same form (`diagnostics.gaussFirstMisses`); a second miss before a step is accepted, misses past a
-tenth of the steps, or a fixed step's miss take the step on the ordinary rows and their retries, as any
-other step, and the mode ends there (`diagnostics.gaussFirstFallbacks`, said under the promise by
-`advance.gauss-fallback`: those rows' rounding is not truncation, which is all the carried error
-sees; fallen back at every fifth step, the cell came out 17× its promise at rtol 1e-7). The absolute row
-sums a box's charge, $`F\sum_i |z_i| c_i \Delta x`$, and rounds at $`\epsilon_\text{mach}`$ of
-it. At steps far below $`\varepsilon/\sigma`$ the mode that shifts $`\hat\phi`$ by $`\delta`$
-and each level by $`z_i\delta`$ leaves every amount unchanged and is held by $`\varepsilon`$
-alone, so that rounding moves it by about $`\epsilon_\text{mach}\,\Delta x\,\ell/\lambda_D^2`$
-thermal units, $`\ell`$ the distance to the held end. On electrolytes $`10^5`$–$`10^6`$ Debye
-lengths long that was $`4\times10^{-7}`$–$`4\times10^{-6}`$, above Newton's floor, and five stress
-transients stalled at femtosecond steps on it (test/advance-gauss-floor.test.js). Adding the start's
-computed residual back instead, $`F(x_0) + \Delta F`$, repairs it to that rounding at every step and
-so re-injects one rounding a step: at `rtol: 1e-6` five starts $`10^{-16}`$ RT apart ended up to
-$`7\times10^{-6}`$ RT apart, where the promise is $`1.1\times10^{-6}`$ RT a potential. Carried, they agree
-to $`10^{-8}`$, and over 1,000 fixed steps the carried absolute residual stayed within 1.2
-$`\epsilon_\text{mach}`$ of its row's scale. The mode doesn't end as steps grow past
-$`\varepsilon/\sigma`$: ended at 100 times the step that began it, the ordinary rows stalled again or
-took their floor, at up to 1.9 times the factorizations.
-The driver reports steps that fell back to BE because of their ratio in
-`diagnostics.ratioFallbacks` and the largest such ratio in `diagnostics.maxFallbackRatio`.
-By default (`errorEstimate: 'milne'`) a BDF2 step's error comes from the trial against a quadratic
-predictor through the last three accepted samples, Milne's device: one Newton solve a step where two
-half steps take three. The gap is taken in the stored amounts, where BDF2's error is (each store's and
-each terminal charge's change against the predictor's through the last three samples' storage), and
-passed through the step's own factor, $`e = J^{-1} a\,(\text{the gap's rows})`$ (`step-equation.js`
-`storageRows`, one substitution): that gives the potentials their share and leaves a stiff or algebraic
-row only what its coupling gives it. Its norm is the states' between the trial and the trial less
-$`e`$, read to first order from the trial's own evaluation (each potential's gap $`e`$, each store's change
-$`S_x e`$), scaled to 1.5 times the step's local error, what a step commits at equal steps (BDF2's error from
-its own history, the last step's leaking through $`b/a`$, is $`3/2`$ of the error from exact history
-there). Its terminal check is on the charge each terminal passed,
-$`\Delta P = (h I + b\,\Delta P_{-1})/a`$, BDF2's own integral of the current, which errs as a state does
-at any step ratio, rather than on the currents, whose differencing bias changes with the step ratio
-(at every landing of a record) and whose round-off goes as $`1/h`$. The predictor's chain is carried
-from call to call in `state.history.milne`. A call that ends near a steady state, after steps long
-against an oscillation they followed, asks `stability()` there and warns where a mode grows
-(`advance.unstable-rest`): local error control holds each step, and a growing mode stepped over at
-long steps is damped, not seen (advance.js's head says what the control covers). A chain of calls
-carries the check's outcome with its tracker (`state.history.wobble.checked`), so it checks once, as
-the straight call would: later calls carry it (`diagnostics.restCheck.carried`, an unstable verdict
-said again) until the state has moved, summed over its steps, as far as could change it (to within
-reach of the steady state the check measured, or out of the neighbourhood it judged), or a new
-oscillation, a jump or a breakpoint starts a new record; a check a budget cut short is run again only
-with more than twice the budget it had. (Per call, a pump-less axon's frames each solved again for its
-run-down steady state, 4.6 RT away, ~120 ms a call.) The first three steps after a call's start (or its
-carried chain's), a breakpoint or a jump, a BE step, and every step under `errorEstimate: 'halves'`,
-compare the trial to two half steps instead, using the state and terminal currents; that current
-comparison counts the two solves' round-off floors from differentiating the charge balance in its
-scale (subtracted from the gap, the ratio jumped from 0 to several times the scale over a factor of
-2 in $`h`$ where the floor is about the scale, and the step control chattered on it).
-The default starting step is bounded by the interval and the continuity Jacobian's rate scale.
-Use `maxStep` to resolve narrow features of smooth drives that could fall between samples.
-If the call runs out of `numerics.maxAttempts` after an adaptive trial with an error estimate,
-the refusal gives the trial's size, whether it was accepted, its local error ratio, and the
-potential, stored amount, or terminal current with the largest ratio.
+**Closed charge clusters.** On a short step one Gauss row of a closed cluster becomes its charge
+continuity (clusters.js). With every terminal at a voltage it reads the charge rates alone. **Rejected:
+feeding the computed previous charge increment back into it:** that increment is round-off, and the
+row divides it by h. With a driven terminal it keeps the history term.
 
-Each terminal's current at the returned time is read from the state, not from the last step's
-storage difference (`src/state-current.js`): with $`K^\mathsf{T}\lambda = \partial T/\partial x`$, $`K`$ the step's
-matrix at $`h = 0`$ and $`T`$ the terminal's stored charge, $`I/F = \sum g\,R - \lambda\cdot F`$ (plus the drive's
-rate through the held voltages), the discrete Shockley–Ramo theorem. Where $`K`$ itself is singular, each
-row the trajectory solves as a rate is read as one (a conductor's node that stores nothing, a terminal's
-row with a conductor's folded in, a closed charge cluster's continuity: `src/step-equation.js`'s reading
-form; a gate whose V is an unknown joins the window it charges into one cluster, its row among the
-cluster's sources, which a floating gate over part of a strictly neutral region needs); a terminal that
-stores nothing has $`\lambda = 0`$. Where every terminal but one is a source (a held current, a
-source behind R), that one's current is minus their sum, Kirchhoff's, exactly, and its error is theirs:
-the device's total charge is zero at every instant, which each step's state holds and the carried
-error's linearization needn't (through its Ramo weight, a bath contact at open circuit read thousands of
-times its zero current's scale); its weight, where it stores something, still splits it into
-displacement and conduction. The last step's own reading, which
-closes its charge ledger exactly, stays as `ledger`. Beside each current advance carries its error:
-the numerical states solve the step's rows, the trajectory solves them with BDF2's defect
-$`-c_3 h^3 \ddot F`$, so one back-substitution a step with the step's own factor carries the
-linearized error forward (through a cut's or an island's equation, through a jump by differencing
-its projection, and from call to call in `state.carried`). A current's error is read from it as
-$`\nabla I\cdot E`$ at the state ($`\lambda`$, the Ramo weight, doesn't move with the state in a linear
-dielectric, so this is the first-order $`I(x) - I(x - E)`$ whole), or as that difference where the
-gradient's own rounding, $`8\varepsilon\sum_k \mathrm{gross}_k|E_k|`$, is over a hundredth of the bare scale (a
-reading that Kirchhoff makes exact, its rows' partials cancelling). It is returned as `currentError`, with
-`currentResolution`, $`\sum_r |\mu_r|\,\varepsilon\,\mathrm{scale}_r`$ for $`J^\mathsf{T}\mu = \nabla I`$, what an ulp of
-every row of the last step moves the reading by. The promise's scale is
-$`\mathrm{rtol}\cdot\max(|I|, Z)`$ + currentAtol + currentResolution, Z the size of the passage through zero the
-current is in: where it heads for zero as a line (its readings moving toward zero with $`I\ddot I/\dot I^2 < 1/2`$,
-the cap's test, 1 for a decay), the largest $`|I|`$ since that began, held through the zero for $`Z/|\dot I_z|`$, so a
-zero's timing is promised within rtol of the passage's own time, no step size in it (each landing's scale is
-in the trace, `currentScale`). Where the estimate is over twice the promise's
-scale, the call runs again with steps capped to the current's e-fold time, and refuses by name if
-that doesn't bring it inside three times (advance.js's head); a further rerun with every step capped
-($`\sqrt{1/\mathrm{ratio}}`$ of the largest) whose cap alone would take more steps over the call than
-`numerics.maxAttempts` isn't run where no `budgetMs` is given: the refusal says what it would take,
-at once, rather than after the budget's steps. A terminal whose V is an unknown (a
-held current's) is held the same way on its V's carried error (`voltageError`) against
-$`(\mathrm{rtol} + \mathrm{atol})\,V_T`$, at the end and at each landing of a trace: that error is no
-decaying mode's (the axon's upstroke, $`V_m`$ growing on its own, went as rtol), so its rerun steps as at
-a tighter rtol instead of capping steps to an e-fold time. Each step's error is held to
-$`\kappa\cdot\mathrm{rtol}`$, $`\kappa = \sqrt{\mathrm{rtol}}`$. The returned state is judged at the end
-the same way: its carried error on every $`\hat\phi`$, level and stored amount (a potential's $`|E_r|`$
-against its tolerance, a store's change from the state to the state plus $`sE`$, through `storage.js`,
-against its rtol scale; the worst in `diagnostics.currentPromise.state`) over twice its scale reruns the
-call as a floating V's does (`diagnostics.stateRerun`; where the state came in over three times, the
-reruns judge this call's own error, `state.own`, the error less what came in carried on alone, since no
-rerun removes that), and over three times after that, or carried in over three times, is said by the
-warning `advance.state-error`, the state returned rather than refused (a
-limit cycle's phase or a trace's foot can be past its promise where every current and V is within
-theirs). Each potential's tolerance is $`(\mathrm{rtol} + \mathrm{atol})`$ RT weighed up two ways: a
-level, where `concentrationAtol` is set (none by default: every amount relative to itself), to
-$`c_\mathrm{atol}\,v/(\partial S/\partial\eta)`$ where that is larger, $`v`$ its bulk store's box (an
-amount under $`c_\mathrm{atol}v/\mathrm{rtol}`$ held to $`c_\mathrm{atol}v`$ on its level as on its amount,
-weighed at each step's start; the floor intensive, so one concentration on any grid; it reaches no surface
-store, whose amount is mol/m², and a species a map leaves out is judged as with no floor given, the amount
-check's own $`10^{-30}`$ mol/m² a box included), and any potential
-past 40 RT of motion since the promise began to $`1/40`$ of its largest excursion, its start and excursion
-carried in `state.carried.excursion` (and mapped by `carry()` as the error is). A motion is measured
-against the terminals driven by a voltage, held or a source behind a series R (that one against its terminal's $`\hat V`$, which tracks the source to $`IR`$ and moves with the device through a jump; a level's against $`z`$ times their $`\hat V`$, as the electrical
-gauge moves them), the least over them, so which end is grounded doesn't decide which potentials are
-loose (kept by class of reference, `src/excursion.js`: terminals whose voltage moved alike at every sample
-since the promise began share one column, so a device with many ports held at one voltage pays rows × classes
-a step, not rows × terminals, for the same numbers); and the largest excursion is a peak hold, which only a new start (a solve's state) brings down,
-since the error taken while loose is still carried. (A first try at $`\kappa = 1`$, kept where
-everything read within twice its scale, was removed: on the fifteen devices it saved 2% at rtol 1e-3 and
-7% at 1e-4 and cost 16% at 1e-6, and they came out less accurate under it; bench's adaptive advances,
-where it saved most, rose 1.04–1.29× without it, 9.2% over all its benches.) An adaptive BE step
-carries its own error from its half steps, $`2(\text{coarse} - \text{fine})`$, where the Taylor defect
-$`(h^2/2)\dot F`$ counted a relaxation the step damps as truncation (233× the truth after the CV's vertex), and
-the first BDF2 step after it takes its defect's $`\ddot F`$ inside the step, from its halves' middle, not
-through the breakpoint's rate (667× the truth at the ferrocene triangle's landing past its vertex, two reruns,
-7,089 steps; 557 and none now). The returned state also carries each
-face tie's flux or displacement
-(`solution().faces`): a multiplier's value, or a shared tie's reading from one side's balance
-with the step's own storage change (`state.ties`), which is what the multiplier would have held.
+**A jump** projects Gauss, ties and closures in one Newton solve at kept amounts, with no
+continuation; where it fails, the refusal says what reaches the drive instead (a ramp, or solve's
+state). `state.impulses` has each terminal's charge.
+- Its Newton starts with a held contact box's φ̂ moved with its held levels, and caps an iteration
+  by the largest change of a store's input. **Rejected: capping the potentials' change:** a jump
+  moves them all together while the kept amounts fix each ζ, so a 50 V jump would crawl.
+- A call of no duration with a new drive returns that projection, t0⁺; by 0, then on, is the one
+  call.
 
-The step's Newton (`step-newton.js`) measures each trial once: an accepted trial hands its point its
-evaluation and measured rows (evaluate is a pure function of the sample). It refines only the
-correction it would stop on: each correction is the factor's answer, unmeasured, and where the rows
-pass and that answer is within `stepTol`, the correction is solved again refined, and the refined one decides and polishes the point; a line search that finds no step along
-the factor's answer searches again along the refined correction before Newton says it stalled. A
-refined solve whose rows pass at its first measure returns the factor's answer itself, so where no
-correction needs refinement the results are those of refining every correction, to the bit (every
-case of the suite and both demo targets, when it was measured); elsewhere Newton's path differs within
-its own tolerance. A time step's
-Newton also converges at its floor, round-off convergence, but only where it would otherwise
-exceed maxIterations (so a run that converges without it converges as it would): where its last four
-iterations' rows passed and their corrections, each within floorTol = min(1e-6, 1e-2·κ(atol + rtol))
-thermal units (a hundredth of what the step's own error norm measures in a potential), didn't shrink
-4× over two iterations, the refined correction decides (`diagnostics.newtonFloor`,
-`newtonFloorLargest`). Taken at the first three such iterations instead, it took an open base's
-linear tail (0.26 an iteration) for a floor, 2e-8 RT off. Below the
-dielectric time on cells many Debye lengths wide the mode moving φ and every level together at fixed
-amounts is held by ε/Δx² alone, and the rows' round-off held its correction at 1.74e-9 over stepTol
-1e-9 on a Ge bar's 5 µm cells (the steps had shrunk to 4e-21 s). A projection's
-Newton has no floor. Where Milne's
-estimate judges a step, its Newton starts from Milne's predictor (the quadratic through the last three
-states, kept as a pair) where the last step's predictor came closer to its solution than the linear
-start did: on a steady hold the quadratic's weights amplify a floating level's rounding and the linear
-start wins. The carried error's perturbation is a power of two that holds while the error stays within
-its octave, so its second perturbed state is the step before's first and that evaluation is reused (a
-probe's evaluation stands for a new one only where its sample is the same to the bit). The state's λ at
-a landing is factored on the reading form's own plan (`useReading`), never a step form's, which leaves
-the step Newton's last factor live for the landing's resolution (the step's own matrix within stepTol, where it is live and of
-the same equation). `promise: false` (advance's option, and the facade's) is a demo's: per-step
-control at rtol, the currents from each step's ledger, each record time inside a step
-read from the step's interpolant (below), no carried error, no reading at a record time, no rerun and
-no claim on the error beyond each step's own, said by `diagnostics.promise: 'off'` with currentError and
-voltageError absent. Its tier is what that measures (test/advance-promise-off.test.js): the Fe CV
-recorded every mV within 1.0e-3 of the peak of the promised trace, worst just past the vertex, and the
-axon's V_m within 2.5 mV at rtol 1e-3, worst at a step's end. Its state carries `carried: { unpromised: true }`: a promised call from it takes it as a start,
-as a solve's state is one, its promise beginning there (`diagnostics.start: 'unpromised'`); a lost
-estimate in a promised chain still refuses. An adaptive per-step frame also carries the controller's
-next proposal. BDF2 uses the actual last step for its time formula, and the next trial still takes
-the new call's step limits and error test. A waveform knot at the start of a per-step frame restarts
-its history. A jump of the drive projects the new start and limits the adaptive trial by the new
-starting step. A call of no duration (`by: 0` or `to` the state's own time) with a new drive returns
-that projection, the state just after the jump with its impulse whole, and hands the next call the
-stable form in `history: { gaussFirst: true }`, so by 0 then on is the one call; a call of no
-duration from such a state hands it on again, so by 0, by 0 again, then on is the one call too. The facade refuses
-a positive `by` that cannot move the clock or whose represented duration, $`(t_0 + \mathtt{by}) - t_0`$,
-differs from the request by more than 0.1%. The refusal gives the requested and represented durations,
-the clock's resolution at the start and a remedy, `retime(state, t)`, which moves every time a state
-carries (its BDF2 history's from its steps, which it keeps exactly) so that a continuation on the new
-clock steps as on the old. The cutoff guards a pulse's length, not accuracy: what rounding does to a
-state is set by the absolute rounding, the same for an accepted long `by` late on the clock, and the
-accuracy promise for an accepted call is at its reported time. Step ends within $`4\varepsilon|t|`$ of a
-breakpoint or the end land on it, so late on the clock a segment that short is one step, and a
-rejection of it that halving can't shorten refuses at once, naming the clock. A breakpoint less than
-half a step before the end or a landing has its own reading judged as a landing's, since the reading
-after the sliver to the end carries the sliver's resolution, far coarser than the readings scatter.
+#### Gauss's rows as their change
 
-Asked for (`chordFinish: true`, off by default), a point that passes its rows after a full step is confirmed by the chord
-correction, the last factor's, where that is below 1e-3 of `stepTol` and a quarter of the step before
-it, instead of a new factorization: a third of advance's factorizations, states within ~1e-9 RT of
-the default's on the suite. It is off by default because it can certify a point a fresh factor
-wouldn't, where the Jacobian moved since the factor: the Fe cell held past its fold went on to
-−163 V, its diffuse layers past their cap, instead of saying V diverges.
-What depends on the model alone is made once and reused: the step equation's symbolic part (row kinds, clusters, both forms' compiled plans, a cut equation's bordered plan, the Gauss
-increments, the ties' reader) and steady's plans are leased to one live call at a time (a call
-nested in another on the same model makes its own, since a plan's bind expires the operator bound
-before; `advance` and steady's Newton release theirs however they return), and the assembly's and
-the storage changes' loops run over flat arrays compiled per layout, the records' own terms in the
-same order. A diffuse layer keeps its last eight evaluations, keyed by its arguments' bits, so each
-species' excess and the layer's charge read one quadrature. All of it is bit-identical to the walk
-it replaced (the chord finish, asked for, is the one change that moves results); `test/speed.test.js`
-pins the properties it rests on.
+Read absolutely, a Gauss row rounds at ε_mach of its box's charge. At steps far below ε/σ, and on a
+jump, the mode that shifts φ̂ by δ and each level by z·δ changes no amount and is held by ε alone,
+so that rounding moves it by about ε_mach·Δx·ℓ/λ_D² RT, ℓ the distance to the held end: above
+Newton's floor on an electrolyte 1e5 Debye lengths long. So Gauss's rows can be stepped as ΔF, the
+changes in field and stored charge since the step's start, with the start's residual F(x₀) carried.
 
-Without external work, BE dissipates the model's convex free energy, including the electric
-field and the plate energy. BDF2 can increase ordinary free energy on an individual step.
-An interior face's ties are shared by default (`compile(def, { ties })`, `src/ties.js`): R's
-tied level, or φ̂ with the dipole, is L's unknown and the two sides' rows are summed, so the face
-is index 1 and has no multiplier; a tie another law reads, or one of several species, stays a
-multiplier, named in `model.keptTies`. `ties: 'multipliers'` makes every tie a multiplier (index 2 at a level
-tie), kept selectable for a release cycle as the twin to check against. A smooth diode ramp recovers full time order in face
-flux at a fixed observation time either way. For a floating plate spanning strictly neutral boxes, the voltage jump keeps the plate's charge
-and the ions' inventories. Summed Gauss already sets that total charge. The plate's border row can
-therefore enforce summed charge continuity across the window during a jump. During short steps a
-Faradaic plate can use the same row. A blocking gate integrates the applied current directly.
-The first step uses BE and its face flux and
-displacement readouts have first-order accuracy there.
+- **When.** Always beside a conductor, and in the projection and the steps after a jump. From the
+  first step of a state no step produced (a solve's, a cold start's, a carry's). Elsewhere after the
+  ordinary rows stall or an audit misses, and then first on later steps and later calls
+  (`state.history.gaussFirst`; `diagnostics.gaussRetries`, `gaussFirst`).
+- **Rejected: repairing the residual,** F(x₀) + ΔF. It puts one rounding of the absolute row into
+  every step: twin starts 1e-16 RT apart end several times the promise apart. Carried, they agree.
+- **Rejected: beginning a chain's next call, a start's first step or a carried state's on the
+  ordinary rows.** Each takes the residual to its rounding once, past the promise at a tight rtol.
+- **Rejected: ending the form once the steps outgrow ε/σ.** The ordinary rows stalled again or took
+  their floor.
+- A step the form misses is halved and retried in it. After a second miss before any accepted step,
+  misses past a tenth of the steps, or a fixed step's, the call goes back to the ordinary rows and
+  says so (`advance.gauss-fallback`): their rounding is no truncation, so the carried error can't
+  see it.
+- **The allowance.** The carried residual is a rounding of the row where it was last set absolutely,
+  and a later state's floor can fall under it (an interface passing its zero of charge). So a state
+  carries each row's largest floor since then (`state.gaussAllowance`), and a restart is held to
+  that. **Rejected: qualifying a start against its own floor:** a chain then refuses a state the
+  call before returned. A solve's, a cold start's or a projection's state brings none. In DAE terms,
+  drift-off is bounded, not projected away.
+
+Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-roundtrip.test.js.
+
+#### Step control and the error
+
+- **Milne's device is the default** (`errorEstimate: 'milne'`): a BDF2 step's error from the trial
+  against a quadratic through the last three samples, one Newton solve a step where two half steps
+  (`'halves'`) take three. The first three steps after a start, a breakpoint or a jump, and every BE
+  step, use halves.
+- **The gap is taken in the stored amounts,** where BDF2's error is, and passed through the step's
+  factor, which gives the potentials their share. **Rejected: the gap in the unknowns,** which
+  misread it (a limit cycle's phase drifted 3× as fast). It's read as 1.5 times the step's local
+  error, what a step commits at equal steps.
+- **The terminals' check is on the charge passed,** ΔP = (hI + bΔP₋₁)/a, which errs as a state does. **Rejected:
+  on the currents:** their differencing bias changes with the step ratio, at every landing of a
+  record, and their round-off goes as 1/h.
+- Under `'halves'` the current check counts the two solves' round-off floors in its scale. **Rejected:
+  subtracting them from the gap:** the ratio then jumps from 0 to several over a factor of 2 in h,
+  and the control chatters.
+- **Each step is held to κ·rtol, κ = √rtol,** since BDF2's accumulated error goes as the 2/3 power
+  of the local tolerance. **Rejected: trying each call at κ = 1 first** and keeping it where the
+  carried error allowed: it saved a few percent at loose rtol, cost 16% at 1e-6 and came out less
+  accurate.
+- **The carried error.** Each step back-substitutes BDF2's defect through its own factor, so a
+  linearized error comes along, through cuts, jumps and calls (`state.carried`) and through carry().
+  It judges each current at the end and at each landing, each floating V, and the returned state;
+  past twice a scale the call reruns, and past three it refuses (a current, a V) or warns
+  (`advance.state-error`, a state). An error carried in over 3× can't be rerun away.
+- **After a kink** the BE step carries its halves' Richardson, and the first BDF2 step takes its F̈
+  inside the step. **Rejected: the Taylor defect, or one through the breakpoint's rate:** each
+  counts a relaxation the step damps as truncation, hundreds of times the truth.
+- **A reading's error is ∇I·E,** or the difference I(x) − I(x − E) only where the gradient's own
+  rounding would show. **Rejected: the difference always:** 10 to 16% more work for a recorded
+  trace.
+- **A step the audit of a cut misses,** its rows converged, has lost an island's level to rounding,
+  and is retried on summed island rows. **Rejected: halving it,** which no shorter step mends. A
+  stalled adaptive step is halved; a stalled fixed one takes the island rows too.
+- **What local control can't see:** a limit cycle's phase grows as t, and a growing mode stepped
+  over at long steps is damped. Where a call ends near a steady state after following an oscillation
+  into it, it asks stability() there (`advance.unstable-rest`). The outcome travels with the tracker
+  (`state.history.wobble.checked`) until the state could have changed it. **Rejected: checking once
+  a call:** a frame loop then solves for the rest state every frame.
+- `concentrationAtol`, the excursion weight past 40 RT, and the zero-crossing scale Z are in
+  advance.js's head. Excursions are kept by class of reference, not by terminal: rows × classes a
+  step, where a myelinated axon has 162 ports at one voltage.
+- A rerun that caps every step, and would need more than `numerics.maxAttempts`, isn't run without a
+  `budgetMs`: the refusal says what it would take.
+- **`promise: false`** (a demo's) is per-step control alone: currents from each step's ledger,
+  record times read from the step's interpolant, no carried error or rerun. Its state is a promised
+  call's *start*.
+
+#### Reading a current
+
+Each held terminal's current is read from the state, not from the last step's storage difference
+(state-current.js): with Kᵀλ = ∂T/∂x, K the step's matrix at h = 0 and T the terminal's stored
+charge, I/F = Σ g·R − λ·F, the discrete Shockley–Ramo theorem. So neither 1/h nor a repaired Gauss
+residual enters. The step's own reading, which closes its charge ledger exactly, stays as `ledger`.
+- Where K is singular, each row the trajectory solves as a rate is read as one (a conductor's empty
+  node, a closed cluster's continuity, a floating gate's window). A terminal that stores nothing has
+  λ = 0.
+- Where every other terminal is a source, Kirchhoff gives the last one's current exactly. **Rejected:
+  its Ramo weight there:** the carried error's linearization needn't keep the device's charge zero,
+  and an open circuit read thousands of times its scale.
+- λ is factored on the reading form's own plan (`useReading`). **Rejected: a step form's plan:**
+  that expires the step's last factor, which the landing's resolution needs.
+
+#### The step's Newton
+
+It is `step-newton.js`'s head: an accepted trial hands on its evaluation, and only the correction
+Newton would stop on is refined.
+- **Its floor counts as convergence only where it would otherwise run out of iterations,** the rows
+  having passed for four and the corrections stalled under min(1e-6, 1e-2·κ(atol + rtol)). **Rejected:
+  at the first three such:** a slow linear tail (an open base's, 0.26 an iteration) was taken for a
+  floor. A projection's Newton has none.
+- **It starts from Milne's quadratic predictor only where the last one beat the linear start.** **Rejected:
+  always:** on a steady hold the quadratic amplifies a floating level's rounding.
+- **`chordFinish` is off by default,** though it saves a third of the factorizations. It can certify
+  a point a fresh factor wouldn't, where the Jacobian moved since the last: a cell held past its
+  fold ran on to −163 V instead of saying V diverges.
+- What depends on the model alone (symbolic parts, plans) is made once and leased to one live call
+  at a time, since a plan's bind expires the operator before; a nested call makes its own.
+  speed.test.js pins that the results are the same to the bit.
+
+#### The clock
+
+The facade refuses a positive `by` that can't move the clock, or that rounds by more than 0.1%, and
+names `retime(state, t)`, which moves every time a state carries. The cutoff guards a pulse's
+length, not accuracy. Step ends within 4ε|t| of a breakpoint or the end land on it. A breakpoint
+under half a step before a landing has its own reading judged, since the reading after that sliver
+carries the sliver's coarse resolution.
+
+Without external work BE dissipates the model's free energy; BDF2 can raise it on a step. Fixed
+steps (`step`) take no promise. Use `maxStep` for a feature of a drive function narrower than its
+sampling.
+
+Tests: advance.test.js, advance-promise.test.js, advance-milne.test.js, advance-voltage.test.js,
+advance-states.test.js, advance-kink.test.js, advance-crossing.test.js, advance-current.test.js,
+state-current.test.js, reading-lost.test.js, excursion.test.js, advance-promise-off.test.js,
+advance-rest.test.js, speed.test.js.
 
 ### Steady solve
 
