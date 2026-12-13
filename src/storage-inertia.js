@@ -71,7 +71,8 @@ export const MARGIN = 1e-8;
 const STORES = new Set(['balance', 'terminal']), CONSTRAINTS = new Set(['gauss', 'neutrality', 'algebraic']);
 
 // pin: kinds of unknown held at 0 (['compression']: the form on δε = 0, to say whether a negative
-// direction is a liquid's compression's, which the model gives no energy)
+// direction is a liquid's compression's, which the model gives no energy), or slots (a driven
+// terminal's V̂: the device with that terminal held, stability-nyquist.js)
 export function storageInertia(model, ws, cache = {}, laws = [], { pin = [] } = {}) {
   const forms = prepareForms(model, ws, cache, 'storage', laws, pin);
   return forms.reason ? forms : inertia(forms, 'storage', 0);
@@ -84,8 +85,8 @@ export function storageInertia(model, ws, cache = {}, laws = [], { pin = [] } = 
 // search over the shift expands J and M once.
 // laws: stability's conserved amounts (steady.js lawsOf), each a constraint row wᵀM δx = 0 that its
 // deflated pencil keeps (a finite nonzero mode satisfies it anyway: wᵀJ = 0), carried as a border.
-export function dissipationForms(model, ws, cache = {}, laws = []) {
-  return prepareForms(model, ws, cache, 'dissipation', laws);
+export function dissipationForms(model, ws, cache = {}, laws = [], { pin = [] } = {}) {
+  return prepareForms(model, ws, cache, 'dissipation', laws, pin);
 }
 export function dissipationInertia(forms, shift = 0, margin = 0, split = true) {
   return forms.reason ? forms : inertia(forms, 'dissipation', shift, margin, split);
@@ -177,7 +178,7 @@ function prepareForms(model, ws, cache, kind, laws = [], pin = []) {
   // the closures' hidden constraints (the dissipation form's): see hiddenRows
   const hidden = kind === 'dissipation' ? hiddenRows(L, J, M, at, scan, blockOf, nI) : { rows: [], deltas: 0 };
   if (hidden.reason) return refuse(hidden.reason);
-  for (let s = 0; s < n; s++) if (pin.includes(L.kind[s])) reads[s] = 0;
+  for (let s = 0; s < n; s++) if (pin.includes(L.kind[s]) || pin.includes(s)) reads[s] = 0;
   // K's indices: per block, its variables then its constraints
   const index = [], border = [];
   for (let b = 0; b < nb; b++) {
@@ -197,17 +198,67 @@ function prepareForms(model, ws, cache, kind, laws = [], pin = []) {
   // a gate's state, when a storing row's rate reads it, is a variable with no diagonal of its own
   // (its row isn't a storing row): the form can't be definite there, whatever the device does
   const gates = kind === 'dissipation' ? index.reduce((t, I) => t + I.filter((e) => !e.con && L.rowKind[e.slot] === 'state').length, 0) : 0;
-  return { J, M, at, row, store, index, nb, lawRows, gates, border, hidden: hidden.rows.length, unpinned: hidden.unpinned ?? [] };
+  return { J, M, at, row, store, index, nb, lawRows, gates, border, hidden: hidden.rows.length, unpinned: hidden.unpinned ?? [], unfold };
 }
 
-function inertia({ J, M, at, row, store, index, nb, lawRows = [], border = [] }, kind, shift, margin = 0, split = true) {
+// The Hermitian part of e^{−iθ}(D + iωQ) on the same states, D the unsymmetrised pairing of J:
+// cos θ·H + sin θ·(ωQ − iS), S the skew part of D. As a real symmetric form on (Re v, Im v), each
+// unknown and constraint twice; at θ = 0 it is H itself, once. → { ok, reason? } where it is
+// positive definite by margin, with norm2(r): the squared dual norm sup |r·v|²/form(v), from above,
+// of a real functional r(slot, part), the form taken less the margin.
+export function accretiveForm(forms, { theta = 0, omega = 0, margin = MARGIN } = {}) {
+  if (forms.reason) return forms;
+  const twice = theta !== 0, parts = twice ? [0, 1] : [0], double = (list) => parts.flatMap((part) => list.map((e) => ({ ...e, part })));
+  const turned = { ...forms, index: forms.index.map(double), border: double(forms.border), lawRows: parts.flatMap((part) => forms.lawRows.map((on) => ({ get: (slot, p) => (p === part ? on.get(slot) : 0) }))),
+    ...(twice && { turn: { c: Math.cos(theta), s: Math.sin(theta), omega } }) };
+  const factor = {}, r = inertia(turned, 'dissipation', 0, margin, false, factor);
+  if (!r.ok || r.nonpositive) return { ok: false, reason: r.reason, nonpositive: r.nonpositive, work: r.work };
+  return { ok: true, work: r.work, norm2: (f) => dual(factor, (e) => (e.con || e.delta !== undefined ? 0 : f(e.slot, e.part))) };
+}
+
+// fᵀK⁻¹f from the factors, zᵀD⁻¹z of the forward elimination, plus the rounding its terms could hide
+// (the constraints' pivots are negative, so the terms cancel)
+function dual({ index, border, scale, outer, blocks, last }, f) {
+  let sum = 0, gross = 0, prev = null;
+  const width = last.m + last.nl, rb = new Float64Array(last.nl), tail = new Float64Array(width);
+  border.forEach((e, l) => { rb[l] = f(e) * outer[l]; });
+  const add = (z, X, m) => {
+    for (let i = 0; i < m; i++) if (z[i] !== 0) for (let j = 0; j < m; j++) { const v = z[i] * X[i * m + j] * z[j]; sum += v; gross += Math.abs(v); }
+  };
+  for (let b = 0; b < index.length; b++) {
+    const I = index[b], m = I.length;
+    if (!m) { prev = null; continue; }
+    const z = Float64Array.from(I, (e, i) => f(e) * scale[b][i]);
+    if (prev) {
+      const { m: p, XU } = prev.f;
+      for (let i = 0; i < p; i++) if (prev.z[i] !== 0) for (let j = 0; j < m; j++) z[j] -= XU[i * m + j] * prev.z[i];
+    }
+    if (b === last.b) { tail.set(z); break; }
+    const F = blocks[b];
+    add(z, F.inverse, m);
+    if (last.nl) for (let i = 0; i < m; i++) if (z[i] !== 0) for (let l = 0; l < last.nl; l++) rb[l] -= F.XG[i * last.nl + l] * z[i];
+    prev = { z, f: F };
+  }
+  tail.set(rb, last.m);
+  add(tail, last.inverse, width);
+  return Math.max(sum, 0) + 1e-12 * gross;
+}
+
+// (factor, given: filled with the scaled form's factors, for dual)
+function inertia({ J, M, at, row, store, index, nb, lawRows = [], border = [], turn = null }, kind, shift, margin = 0, split = true, factor = null) {
   const refuse = (reason) => ({ ok: false, reason });
   // the pairing of a storing row (unfolded) with its own slot: δx_r·(X δx)_r, symmetrised
   const pair = (X, p, q) => ((store(p.slot) ? row(X, p.slot, q.slot) : 0) + (store(q.slot) ? row(X, q.slot, p.slot) : 0)) / 2;
+  // (turned, accretiveForm: the symmetric part on like parts of (Re v, Im v), ± the skew part across them)
+  const skew = (p, q) => ((store(p.slot) ? row(J, p.slot, q.slot) : 0) - (store(q.slot) ? row(J, q.slot, p.slot) : 0)) / 2;
+  const turned = (p, q) => (p.part === q.part ? turn.c * pair(J, p, q) + turn.s * turn.omega * pair(M, p, q) : (p.part ? -turn.s : turn.s) * skew(p, q));
   // (a hidden row's entry on a variable: its coefficient, −1 on its δ; δ is read by nothing else)
   const onHidden = (h, q) => (q.delta !== undefined ? (q.delta === h.delta ? -1 : 0) : h.coef.get(q.slot) ?? 0);
   const entry = (p, q, reference) => {
     if (p.con && q.con) return 0;
+    if (turn) {
+      if (p.con || q.con) { if (p.part !== q.part) return 0; } else if (p.delta === undefined && q.delta === undefined && !reference) return turned(p, q);
+    }
     if (p.hidden) return onHidden(p.hidden, q);
     if (q.hidden) return onHidden(q.hidden, p);
     if (p.delta !== undefined || q.delta !== undefined) return reference && p === q ? 1 : 0;
@@ -238,8 +289,8 @@ function inertia({ J, M, at, row, store, index, nb, lawRows = [], border = [] },
     G: index.map((I) => Float64Array.from({ length: I.length * nbd }, (_, k) => entry(I[Math.floor(k / nbd)], border[k % nbd], reference))),
     B: Float64Array.from({ length: nbd * nbd }, (_, k) => entry(border[Math.floor(k / nbd)], border[k % nbd], reference)),
   });
-  const R = raw(false), { scale, outer } = ruiz(K, index, R, nbd), K0 = blocks(true);
-  applyScale(K0, index, scale, true);
+  const R = raw(false), { scale, outer } = ruiz(K, index, R, nbd), K0 = split || kind === 'storage' ? blocks(true) : null;
+  if (K0) applyScale(K0, index, scale, true);
   // (margin: less margin·I in the scaled variables, whose entries are at most 1: a form that stays
   // definite under it was definite by more than the factorization's rounding)
   if (margin) index.forEach((I, b) => I.forEach((e, i) => { if (!e.con) K.diag[b][i * I.length + i] -= margin; }));
@@ -261,7 +312,7 @@ function inertia({ J, M, at, row, store, index, nb, lawRows = [], border = [] },
   }
   if (margin) border.forEach((e, l) => { if (!e.con) B[l * nl + l] -= margin; });
   for (let j = 0; j < lawRows.length; j++) {
-    const l = nbd + j, law = lawRows[j], on = (e) => (e.con ? 0 : law.get(e.slot) ?? 0);
+    const l = nbd + j, law = lawRows[j], on = (e) => (e.con ? 0 : law.get(e.slot, e.part) ?? 0);
     let big = 0;
     index.forEach((I, b) => I.forEach((e, i) => { const v = on(e) * scale[b][i]; G[b][i * nl + l] = G0[b][i * nl + l] = v; big = Math.max(big, Math.abs(v)); }));
     border.forEach((e, q) => { const v = on(e) * outer[q]; B[q * nl + l] = B[l * nl + q] = B0[q * nl + l] = B0[l * nl + q] = v; big = Math.max(big, Math.abs(v)); });
@@ -287,7 +338,8 @@ function inertia({ J, M, at, row, store, index, nb, lawRows = [], border = [] },
   // and MARGIN of its scale is unresolved, not a zero (a curvature of −1e-11 passed as a zero would be
   // divided by in the bound; the bypassed CaCl₂ layer at 0.4057163 V has one of −1.8e-11, where
   // admissible() already refuses it).
-  const a = ldl(K, index, kind, G, nl, kind === 'storage' || !margin ? ROUND : ZERO, B);
+  const a = ldl(K, index, kind, G, nl, kind === 'storage' || !margin ? ROUND : ZERO, B, factor);
+  if (factor) Object.assign(factor, { index, border, scale, outer });
   if (a.reason) return refuse(a.reason);
   if (kind === 'storage' && a.gray) return refuse(`the stored amounts' curvature in ${a.gray} direction${a.gray > 1 ? 's' : ''} is within ${MARGIN} of its scale, so its sign (convex or not) isn't resolved`);
   const nonpositive = a.negative + a.zero - m;
@@ -418,7 +470,14 @@ function applyScale(K, index, d, reference) {
 // A border of nl law columns G (zero diagonal) rides along: G_b −= U_{b−1}ᵀ S_{b−1}⁺ G_{b−1}, the
 // border's own block gathers −G_bᵀ S_b⁺ G_b, and it is diagonalised with the last block (a conserved
 // direction spans the device, so its zero meets its law only there).
-function ldl(K, index, kind, G = null, nl = 0, tol = ZERO, B = null) {
+// keep, given: gets each block's inverse S⁺ with S⁺U and S⁺g, and the last's with the border.
+function ldl(K, index, kind, G = null, nl = 0, tol = ZERO, B = null, keep = null) {
+  const inverted = ({ values, vectors }, m, gross) => {
+    const X = new Float64Array(m * m);
+    for (let k = 0; k < m; k++) if (Math.abs(values[k]) > tol * gross) for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) X[i * m + j] += (vectors[i * m + k] * vectors[j * m + k]) / values[k];
+    return X;
+  };
+  if (keep) keep.blocks = [];
   const nb = index.length;
   let last = nb - 1;
   while (last >= 0 && index[last].length === 0) last--;
@@ -463,8 +522,9 @@ function ldl(K, index, kind, G = null, nl = 0, tol = ZERO, B = null) {
       }
       for (let l = 0; l < nl; l++) for (let q = 0; q < nl; q++) T[(m + l) * w + m + q] = (border[l * nl + q] + border[q * nl + l]) / 2;
       gross = Math.max(gross, borderGross);
-      const { values } = jacobi(T, w);
+      const eig = jacobi(T, w), { values } = eig;
       work += w * w * w;
+      if (keep) keep.last = { b, m, nl, inverse: inverted(eig, w, gross) };
       for (const e of values) {
         if (!Number.isFinite(e)) return { reason: `the ${kind} form's last pivot block, with its conserved amounts, is not finite` };
         if (Math.abs(e) <= tol * gross) zero++;
@@ -511,6 +571,11 @@ function ldl(K, index, kind, G = null, nl = 0, tol = ZERO, B = null) {
       borderGross = Math.max(borderGross, a);
     }
     prev = { m, inverse, g };
+    if (keep) {
+      const onto = (R, width) => { const X = new Float64Array(m * width); for (let i = 0; i < m; i++) for (let k = 0; k < m; k++) { const v = inverse[i * m + k]; if (v !== 0) for (let j = 0; j < width; j++) X[i * width + j] += v * R[k * width + j]; } return X; };
+      keep.blocks[b] = { m, inverse, XU: next ? onto(next, w) : null, XG: nl ? onto(g, nl) : null };
+      if (b === last) keep.last = { b: -1, m: 0, nl: 0, inverse: new Float64Array(0) };
+    }
   }
   return { negative, zero, gray, work };
 }

@@ -595,15 +595,16 @@
     },
     "diode held at its 0.3 V current: stability": {
       "ms": 32.12,
-      "factorizations": 8,
-      "solves": 127,
-      "refinementSteps": 178,
-      "applies": 317,
-      "work": 23184,
+      "factorizations": 12,
+      "solves": 135,
+      "refinementSteps": 192,
+      "applies": 352,
+      "work": 34776,
       "arnoldi": 72,
       "refinements": 4,
       "inertia": 13766,
-      "dissipation": 20649
+      "dissipation": 20649,
+      "nyquist": 171600
     },
     "diode held at its −1 V current: solve cold": {
       "ms": 24.54,
@@ -657,15 +658,16 @@
     "diode held at its −1 V current: stability": {
       "ms": 94.32,
       "refused": "a cluster could not be split before a faster mode. Try fewer modes or a shift near the cluster. Not decided: the mode co",
-      "factorizations": 246,
+      "factorizations": 251,
       "solves": 134,
-      "refinementSteps": 658,
-      "applies": 1045,
-      "work": 852259,
+      "refinementSteps": 667,
+      "applies": 1059,
+      "work": 866849,
       "arnoldi": 72,
       "refinements": 7,
       "inertia": 13766,
-      "dissipation": 20649
+      "dissipation": 20649,
+      "nyquist": 6864
     },
     "diode 0.3 V behind 1e-3 Ω·m²: solve cold": {
       "ms": 6.84,
@@ -717,15 +719,16 @@
     },
     "diode 0.3 V behind 1e-3 Ω·m²: stability": {
       "ms": 27.66,
-      "factorizations": 8,
-      "solves": 127,
-      "refinementSteps": 134,
-      "applies": 273,
-      "work": 23184,
+      "factorizations": 12,
+      "solves": 135,
+      "refinementSteps": 144,
+      "applies": 304,
+      "work": 34776,
       "arnoldi": 72,
       "refinements": 4,
       "inertia": 13766,
-      "dissipation": 20649
+      "dissipation": 20649,
+      "nyquist": 171600
     },
     "branch: diode 0 → 0.5 V": {
       "ms": 65.27,

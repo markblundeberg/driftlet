@@ -5,7 +5,7 @@
 // returns { ok, modes, verdict, window, diagnostics, reason? }. ok is one of two things, and
 // window.modesResolved says which: the requested leading list is verified with no gap or
 // unresolved candidate in it (modesResolved), or a certificate decided the verdict (the dissipation
-// certificate, or the contour count when asked) while the list stayed unresolved. Then modes may
+// certificate, the count at a driven terminal, or the contour count when asked) while the list stayed unresolved. Then modes may
 // not be the leading list (the salt flowing at 2 mm/s: −2106 s⁻¹ listed, −264.6 the rightmost), and
 // reason says so after the verdict. Read modes[0] as the leading mode only with modesResolved. Each mode has lambda
 // ({re, im}, s⁻¹), error (estimated numerical resolution in s⁻¹), the left and right
@@ -56,6 +56,10 @@
 // has Re λ ≤ −rate, without a complete count; a verified mode past that bound refuses the
 // result. It is computed whenever the verdict isn't already 'stable' on a native device.
 // An undecided verdict's reason names each certificate that failed and what is left.
+// Where a terminal is driven, behind a resistance or at a current, and none of these decided: the
+// same certificate with that terminal held, and the count of modes its drive lets grow, from the
+// terminal's own response (diagnostics.nyquist, stability-nyquist.js). It decides either way, and
+// reason then says what the verdict rests on. A list still to be searched again waits for its last search.
 // With contour: true a separate argument count on the nominal pencil can
 // also decide the verdict. An unavailable count leaves other decisions in
 // force and a contradiction refuses the result. A decided verdict with this
@@ -80,6 +84,7 @@ import { addTerm } from './kernels/sum.js';
 import { stabilityError } from './stability-error.js';
 import { slotReadouts } from './mode-shapes.js';
 import { assessContour, contourCount } from './stability-contour.js';
+import { nyquistCount } from './stability-nyquist.js';
 import { signalLayers, layerCharge, signalError, signalWarning, SIGNAL_ERROR } from './signal-layer.js';
 import { evaluate, workspace } from './assemble.js';
 import { FARADAY } from './constants.js';
@@ -90,6 +95,7 @@ const RITZ_RESOLUTION = 1e-6;
 const BALANCE_ROUNDOFF = 64 * EPS;
 const RECIPROCITY = 1e-10;
 const DISSIPATION_MARGIN = 1e-8;
+const NYQUIST_BUDGET = 400;
 const DEFAULTS = {
   modes: 4, tolerance: 1e-6, stateRtol: 1e-11, stateAtolRT: 1e-13,
   islands: true, islandRatio: 1e-8, maxExchanges: 4, contour: false, contourBudget: 1024,
@@ -883,12 +889,13 @@ function stabilityRun(model, state, options = {}) {
   if (cache.busy) cache = {};
   cache.busy = true;
   try {
-    let r = runStability(model, state, options, cache);
+    const deepens = options.dimension === undefined;
+    let r = runStability(model, state, options, cache, deepens);
     // a list the converged windows don't cover, with the basis left to the default: search again with
     // it doubled, to 128, until they do (diagnostics.coverageRetries); else that refusal stands
     let retries = 0;
-    while (options.dimension === undefined && !r.ok && r.window?.uncovered && r.diagnostics?.dimension < Math.min(128, r.diagnostics.rankBound ?? 128)) {
-      const again = runStability(model, state, { ...options, dimension: Math.min(128, 2 * r.diagnostics.dimension) }, cache);
+    while (deepens && !r.ok && r.window?.uncovered && r.diagnostics?.dimension < Math.min(128, r.diagnostics.rankBound ?? 128)) {
+      const again = runStability(model, state, { ...options, dimension: Math.min(128, 2 * r.diagnostics.dimension) }, cache, deepens);
       retries++;
       if (!again.diagnostics) break;
       r = again;
@@ -900,7 +907,8 @@ function stabilityRun(model, state, options = {}) {
   }
 }
 
-function runStability(model, state, options, cache) {
+// (deepens: the caller searches again, its basis doubled, where the list isn't covered; the count waits for the last)
+function runStability(model, state, options, cache, deepens) {
   const opts = { ...DEFAULTS, ...options };
   if (!Number.isSafeInteger(opts.modes) || opts.modes < 1 || opts.modes > 64) return refusal('modes must be an integer in [1, 64]');
   if (!(opts.tolerance > 0 && opts.tolerance <= 1e-2)) return refusal('tolerance must be in (0, 0.01]');
@@ -1039,11 +1047,13 @@ function runStability(model, state, options, cache) {
     const lambda = { re: r.re, im: r.im };
     const uncertainty = errorAt(r);
     const error = uncertainty.iteration + uncertainty.entries + uncertainty.state;
+    // (with the entries' cancellation kept, the bars the count at a driven terminal is held to)
+    const tight = uncertainty.iteration + uncertainty.coefficients + uncertainty.state;
     const right = profile(model, ws, r.x, r.xl);
     leftFor ??= leftProfiles(model, p, cache);
     const mode = { lambda, error, uncertainty, residual: r.residual, profile: right, left: leftFor(r, right),
       ...(r.wholeCluster && { cluster: true }) };
-    verified.push({ lambda, error, resolution: r.error, basis: {
+    verified.push({ lambda, error, tight, resolution: r.error, basis: {
       re: projection.re.map(v => v / independent), im: projection.im.map(v => v / independent),
     } });
     modes.push(mode);
@@ -1136,13 +1146,22 @@ function runStability(model, state, options, cache) {
       verdict = 'stable';
     }
   }
+  const evidence = { growing: verified.filter(({ lambda, error }) => lambda.re > 10 * error).length,
+    completeDecay: window.complete && damped, passive: passive || dissipative, balanceConflict,
+    axisUncertain: verified.some(({ lambda, error }) => Math.abs(lambda.re) <= 10 * error) };
+  // (and where a terminal is driven, behind a resistance or at a current: the device with that terminal held, and
+  // the count of what its drive lets grow, stability-nyquist.js)
+  const waits = deepens && !opts.contour && window.uncovered && !resolved && opts.dimension < Math.min(128, p.rankBound);
+  let counted = null;
+  if (verdict === 'undecided' && !waits && model.native && model.layout.terminalSlot.some((s) => s >= 0) && diagnostics.storage.ok && !diagnostics.storage.negative) {
+    const n = diagnostics.nyquist = nyquistCount(model, p, ws, cache, { errorAt, budget: NYQUIST_BUDGET, maxExchanges: opts.maxExchanges });
+    verdict = assessContour(verdict, n, { ...evidence, axisUncertain: verified.some(({ lambda, tight }) => !(Math.abs(lambda.re) > 10 * tight)) });
+    if (verdict === null) return { ...refusal(n.reason, FAILED), modes, window, diagnostics };
+    if (verdict !== 'undecided') { counted = n; evidence.exactly = n.unstable; }
+  }
   if (opts.contour) {
     diagnostics.contour = nominalCount(model, p, opts);
-    verdict = assessContour(verdict, diagnostics.contour, {
-      growing: verified.filter(({ lambda, error }) => lambda.re > 10 * error).length,
-      completeDecay: window.complete && damped, passive: passive || dissipative, balanceConflict,
-      axisUncertain: verified.some(({ lambda, error }) => Math.abs(lambda.re) <= 10 * error),
-    });
+    verdict = assessContour(verdict, diagnostics.contour, evidence);
     if (verdict === null) return { ...refusal(diagnostics.contour.reason, FAILED), modes, window, diagnostics };
   }
   // (with detailed balance but no convex store, say why the shortcut didn't decide)
@@ -1150,7 +1169,9 @@ function runStability(model, state, options, cache) {
     ? `the stored amounts' free energy is not convex at this state (${storage.negative} direction${storage.negative > 1 ? 's' : ''} where it curves down), so detailed balance doesn't decide and the search found no growing mode`
     : `detailed balance decides only with a convex store, and its check didn't conclude: ${storage.reason}`;
   const decided = verdict !== 'undecided';
-  let reason = resolved && decided && (window.rightmost || opts.contour || dissipative) ? undefined
+  const byCount = counted && `with '${counted.terminal}' held at its voltage every mode decays (the dissipation certificate), and the count of modes that grow ${counted.behind ? 'behind its resistance' : 'at its current'} is ${counted.unstable}, by Nyquist's criterion, every frequency covered`;
+  let reason = counted && decided ? `${byCount}${resolved ? '' : `. Mode search: ${window.modeReason}`}`
+    : resolved && decided && (window.rightmost || opts.contour || dissipative) ? undefined
     : (opts.contour || dissipative) && decided ? `the verdict is ${verdict}. Mode search: ${window.modeReason}`
     : (diagnostics.contour?.reason && `the contour count ran and couldn't say: ${diagnostics.contour.reason}`) ?? window.modeReason ?? unconvex ?? (!window.rightmost
       ? 'the bounded search may miss modes farther right. Try a larger dimension or shifts on additional rate scales.'
@@ -1160,6 +1181,8 @@ function runStability(model, state, options, cache) {
     const d = diagnostics.dissipation, tried = [];
     if (!window.complete) tried.push(`the mode count is incomplete (${verified.length} of at most ${p.rankBound} finite modes verified${p.rankBound > 128 ? '; counting them all would take a basis that size, past the 128 a search holds' : ''})`);
     if (d && !d.ok) tried.push(`the dissipation certificate failed: ${d.reason}`);
+    const n = diagnostics.nyquist;
+    if (n?.reason) tried.push(`counting what grows at '${n.terminal}' failed: ${n.reason}`);
     if (!opts.contour) tried.push('contour: true would count the growing modes directly');
     if (tried.length) reason = `${reason.replace(/\.$/, '')}. Not decided: ${tried.join('; ')}.`;
   }
@@ -1167,5 +1190,5 @@ function runStability(model, state, options, cache) {
   // what the model can't describe, a warning in the verbs' one form)
   const squeezedBy = verdict !== 'stable' && diagnostics.storage?.compression ? model.spec.regions.findIndex((_, r) => model.layout.slotOf.has(`compress@${r}`)) : -1;
   const warnings = squeezedBy < 0 ? [] : [{ code: 'stability.compression', where: `region:${squeezedBy}`, message: `The verdict '${verdict}' may come from the model, not the liquid: region:${squeezedBy} is closed, and how hard its liquid is to squeeze is left out.`, fix: `Give region:${squeezedBy} a contact holding every species that takes room.`, detail: `region:${squeezedBy}: the verdict is ${verdict}, and the stored amounts' free energy curves down in ${diagnostics.storage.compression} direction${diagnostics.storage.compression > 1 ? 's' : ''}${COMPRESSION}` }];
-  return { ok: resolved || (opts.contour || dissipative) && decided, modes, verdict, window, diagnostics, ...(reason && { reason, fault: { kind: decided ? 'modes' : 'undecided', verdict, contour: !!opts.contour, asked: opts.modes, resolved } }), ...(warnings.length && { warnings }) };
+  return { ok: resolved || (opts.contour || dissipative || counted !== null) && decided, modes, verdict, window, diagnostics, ...(reason && { reason, fault: { kind: !decided ? 'undecided' : counted && resolved ? 'counted' : 'modes', ...(counted && { terminal: counted.terminal, behind: counted.behind, growing: counted.unstable }), verdict, contour: !!opts.contour, asked: opts.modes, resolved } }), ...(warnings.length && { warnings }) };
 }

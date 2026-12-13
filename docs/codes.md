@@ -42,6 +42,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `impedance.neutral-bulk`, `impedance.no-dc`, `impedance.not-found` | the frequencies it can read, or an `epsr` |
 | `branch.start`, `branch.steps`, `branch.stopped`, `branch.mismatch`, `branch.unlocated` | a start to one side; a smaller `numerics: { step }`; `stability: false` for the curve alone |
 | `stability.undecided`, `stability.modes`, `stability.failed` | `contour: true`, or disturb it and `advance` |
+| `stability.counted` | nothing: it says what the verdict rests on, behind a resistance or at a held current |
 | `drive.unsupported` | hold that terminal's `V` |
 | `call.refused` | a mistake in the call: its reason says which, in the code's own words |
 | `carry.restart`, `advance.split-unread`, `advance.gauss-fallback`, `advance.change-floor`, `stability.left` | nothing: always notes |

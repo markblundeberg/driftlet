@@ -4,14 +4,16 @@
 // its Hopf point a growing pair splits into two growing reals before the fold, and on the middle branch
 // past the lower fold two growing reals (5.14 and 4.95 s⁻¹) meet and leave as 5.03 ± 0.09i before the
 // idle Hopf point. Each was a 'mismatch' (warning branch.mismatch, ok false, its stretch retaken at a
-// quarter of the step six times first: 140 points and 5.3 s where 92 and 3.3 s now). Its marks behind R
-// are 'undecided' on the outer branches, and each keeps stability()'s reason.
+// quarter of the step six times first: 140 points and 5.3 s where 92 and 3.3 s now). And a mark
+// stability() can't decide keeps its reason: with α at 0.35 the electrode's falling stretch decays in every
+// mode found, and nothing shows there is no other.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { electrode } from './bistable-fixtures.js';
+import { compile } from '../src/index.js';
+import { electrode, electrodeDefinition } from './bistable-fixtures.js';
 import { accounted } from '../src/branch.js';
 
-test('branch: a pair that splits on the real axis, and two reals that meet and leave it, are no mismatch; an undecided mark says why', () => {
+test('branch: a pair that splits on the real axis, and two reals that meet and leave it, are no mismatch', () => {
   const dev = electrode();
   let s = dev.solve({ V: { left: 0.3 }, R: { left: 0 } });
   s = dev.solve({ from: s, V: { left: 0.3 }, R: { left: 0.05 } });
@@ -29,13 +31,18 @@ test('branch: a pair that splits on the real axis, and two reals that meet and l
     if (!between && a.m.pairs !== b.m.pairs) trades.push(`${a.m.real}+${a.m.pairs}→${b.m.real}+${b.m.pairs}`);
   }
   assert.deepEqual(trades, ['0+2→2+0', '2+0→0+2']);
-  // the outer branches: every leading mode decays, the verdict undecided, and its reason kept
-  const outer = br.points.filter((p) => p.stability?.growing === 0);
-  assert.ok(outer.length > 20);
-  for (const p of outer) {
-    assert.equal(p.stability.verdict, 'undecided');
-    assert.match(p.stability.reason, /the mode count is incomplete .*; the dissipation certificate failed/);
-  }
+  assert.ok(br.points.filter((p) => p.growing === 0).every((p) => p.stability.verdict === 'stable'));
+});
+
+test('branch: an undecided mark says why', () => {
+  const def = electrodeDefinition();
+  def.interfaces['Hg|stagnant layer'].reactions[0].alpha = 0.35;
+  const dev = compile(def), held = dev.solve({ from: dev.solve({ V: { left: 0.4 } }), V: { left: -0.2 } }), U = -0.2 + 0.02 * held.terminals.left.current;
+  const br = dev.branch({ from: dev.solve({ from: held, V: { left: U }, R: { left: 0.02 } }), terminal: 'left', to: U - 0.01 });
+  assert.ok(br.ok, br.reason);
+  const unsure = br.points.filter((p) => p.stability.growing === 0 && p.stability.verdict === 'undecided');
+  assert.ok(unsure.length > 0, br.points.map((p) => p.stability.verdict).join(' '));
+  for (const p of unsure) assert.match(p.stability.reason, /the mode count is incomplete .*; the dissipation certificate failed: .*; counting what grows at 'left' failed/);
 });
 
 // the accounting itself: a trade keeps the sum, every fold's direction known; folds of unknown

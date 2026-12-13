@@ -383,9 +383,13 @@ test('a conductor-backed terminal at a held current: its row is paired unfolded,
     const st = stability(m, s.state, { modes: 1 });
     assert.deepEqual([st.diagnostics.storage.ok, st.diagnostics.storage.negative], [true, 0], `${label}: ${JSON.stringify(st.diagnostics.storage)}`);
     assert.doesNotMatch(st.reason ?? '', /not convex/, label);
-    // (it isn't certified: the metal's ohmic link to the terminal is 1e10 times the face's reaction,
-    // so the form's last pivot block, V̂'s, is resolved only to rounding)
-    if (I) assert.match(st.reason, /the dissipation certificate failed: the dissipation form has 1 where it is zero to within its rounding/, label);
+    // (the form doesn't certify it: the metal's ohmic link to the terminal is 1e10 times the face's reaction,
+    // so its last pivot block, V̂'s, is resolved only to rounding. With V̂ held it does, and the count at the
+    // terminal decides: stability-nyquist.js)
+    if (I) {
+      assert.match(st.diagnostics.dissipation.reason, /^the dissipation form has 1 where it is zero to within its rounding/, label);
+      assert.deepEqual([st.verdict, st.diagnostics.nyquist.unstable], ['stable', 0], label);
+    }
   }
 });
 

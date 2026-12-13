@@ -1,6 +1,8 @@
 // First-order uncertainty at a verified root of the assembled stability pencil: an estimate, in three
 // parts. iteration is the refiner's own; entries, the rounding of the pencil's entries, from the
-// componentwise magnitudes of its terms; state, how far λ moves because the state isn't exactly the
+// componentwise magnitudes of its terms (and coefficients, the same for the solves' own action, which
+// rounds each term's coefficient alone and sums its form exactly: a metal's 1e12 S/m² times the
+// difference it carries, not times each level); state, how far λ moves because the state isn't exactly the
 // root.
 //
 // The state term bounds, to first order and componentwise, how far λ can move while every potential
@@ -361,12 +363,13 @@ export function stabilityError(model, state, p, ws, factorAtDC) {
       }
     }
     const rate = Math.hypot(r.re, r.im);
-    let entries = 0, stateSlope = 0;
+    let entries = 0, coefficients = 0, stateSlope = 0;
     function term(f, sc, src, c, scale, row) {
       if (src < 0) return;
       const u = absolute(f, r.x), y = sc ? absolute(sc, r.w, p.lawRows) : Math.hypot(r.w.re[row], r.w.im[row]);
       entries += (Math.abs(c) + scale * gross[src]) * u * y;
       const x = magnitude(f, r.x, r.xl), w = sc ? magnitude(sc, r.w, r.wl, p.lawRows) : y;
+      coefficients += (Math.abs(c) + scale * gross[src]) * x * w;
       if (scale > 0 && x > 0 && w > 0) stateSlope += scale * sensitivity[src] * x * w;
     }
     for (let i = 0; i < J.length; i++) term(J[i].form, p.J[i].scatter, srcJ[i], ws.coefJ[i], Math.abs(multJ[i]));
@@ -384,7 +387,7 @@ export function stabilityError(model, state, p, ws, factorAtDC) {
     const radius = stateRadius(r, rate);
     const entryError = EPS * entries / r.overlap;
     const stateError = stateSlope === 0 ? 0 : stateSlope * radius / r.overlap;
-    return { iteration: r.error, entries: Number.isNaN(entryError) ? Infinity : entryError,
+    return { iteration: r.error, entries: Number.isNaN(entryError) ? Infinity : entryError, coefficients: EPS * coefficients / r.overlap,
       state: Number.isNaN(stateError) ? Infinity : stateError };
   };
 }

@@ -12,6 +12,7 @@ import { plainly } from '../src/refusals.js';
 import { coded } from '../src/plain-words.js';
 import { families, rng, hash } from '../bench/families.js';
 import { saltCell, NACL } from './diffuse-fixtures.js';
+import { electrode } from './bistable-fixtures.js';
 import { problems } from './page-words.js';
 
 const { ohmic, semiconductor, bath, aqueous, metal, ramp, IONS } = kit;
@@ -71,6 +72,7 @@ const CASES = {
   'impedance.no-dc': { make: () => { const dev = cell(), from = ok(dev.solve({ I: { right: 0 } })), r = dev.impedance({ from, f: [0, 1] }); return { r, heed: () => dev.impedance({ from, f: [1e-3, 1] }) }; } },
   'impedance.not-found': { make: () => { const dev = diode(), from = ok(dev.solve()), r = dev.impedance({ from, f: [1e-310, 1] }); return { r, heed: () => [dev.impedance({ from, f: [0, 1] }), dev.impedance({ from, f: [1] })] }; } },
   'stability.modes': { open: true, make: () => { const dev = salt(), from = ok(dev.solve()); return { r: dev.stability({ from }) }; } },
+  'stability.counted': { open: true, make: () => { const dev = electrode(), from = ok(dev.solve({ from: ok(dev.solve({ V: { left: 0.3 } })), V: { left: 0.3 }, R: { left: 0.1 } })), r = dev.stability({ from }); assert.equal(r.verdict, 'stable'); return { r }; } },
   'branch.steps': { make: () => { const dev = diode(), from = ok(dev.solve()), go = (maxSteps) => dev.branch({ from, to: 0.1, numerics: { maxSteps } }), r = go(4); return { r, heed: () => go(said(r, 'maxSteps')) }; } },
   'branch.stopped': { make: () => { const dev = salt(), from = ok(dev.solve({ I: { right: 0 } })), r = dev.branch({ from, to: 300, stability: false }); return { r, heed: () => dev.branch({ from, to: said(r, 'to'), stability: false }) }; } },
   'drive.unsupported': { make: () => { const dev = mos(), from = ok(dev.solve()), r = dev.solve({ from, I: { left: 0 } }); return { r, heed: () => [dev.solve({ from, V: { left: 0 } }), dev.advance({ from, I: { left: 0 }, V: { right: 0.55 }, by: 1e-9, promise: false })] }; } },
@@ -95,7 +97,7 @@ test('every kind of refusal: its length, its words, something to write', () => {
     { kind: 'depleted', ...held }, { kind: 'full', full: true, ...held, most: 12.3 }, { kind: 'full', full: false, ...held }, { kind: 'runaway', ...held, from: 0.5, to: -35.9, unread: true }, { kind: 'runaway', ...held, from: 0.5, to: -35.9 }, { kind: 'lost', time: 0, cold: true, shaped: true }, { kind: 'lost', time: 0, cold: true }, { kind: 'lost', time: 1e-9 }, { kind: 'lost', ...held }, { kind: 'depleted', ...held, limit: -61.7, slow: true }, { kind: 'drifted', time: 10.97 }, { kind: 'attempts', attempts: 20000, time: 1e-3, to: 2 },
     { kind: 'jump', time: 0, terminals: [{ name: 'right', from: 0, to: 5, kind: 'V' }] }, { kind: 'jump', time: 0, terminals: [] }, ...['current', 'voltage'].flatMap((what) => [true, false].map((carriedIn) => ({ kind: 'accuracy', what, terminal: 'right', error: 1.234e-3, time: 2.5, rtol: 1e-3, carriedIn }))), { kind: 'unestimated', terminals: ['left', 'right'], carried: true },
     { kind: 'fold' }, { ...face, how: 'cell', key: 'hLeft', cell: 1e-9, want: 2e-9, drop: 0.2 }, { ...face, how: 'drop', drop: 0.43 }, { ...face, how: 'reach', debye: 1e-7, span: 2e-7, held: true }, { ...face, how: 'curved', debye: 1e-9, radius: 1e-8 },
-    { kind: 'points', failed: 1, of: 1, omega: 6.28 }, { kind: 'points', failed: 2, of: 4, omega: 6.28, cause: { behind: 'right' } }, { kind: 'points', failed: 2, of: 4, omega: 6.28, rate: 1, cause: 'still' }, { kind: 'undecided' }, { kind: 'undecided', contour: true }, { kind: 'modes', verdict: 'stable', asked: 4 }, { kind: 'search' },
+    { kind: 'points', failed: 1, of: 1, omega: 6.28 }, { kind: 'points', failed: 2, of: 4, omega: 6.28, cause: { behind: 'right' } }, { kind: 'points', failed: 2, of: 4, omega: 6.28, rate: 1, cause: 'still' }, { kind: 'undecided' }, { kind: 'undecided', contour: true }, { kind: 'modes', verdict: 'stable', asked: 4 }, { kind: 'counted', verdict: 'stable', terminal: 'left', behind: true, growing: 0 }, { kind: 'counted', verdict: 'unstable', terminal: 'left', behind: false, growing: 2 }, { kind: 'search' },
     { kind: 'stuck' }, { kind: 'stuck', steep: true }, { kind: 'stuck', steep: false }, { kind: 'stopped', reached: 0.5, to: 1, unit: 'V', terminal: 'right', points: 1 }, { kind: 'mismatch', reached: 0.5, at: 0.4, unit: 'V', terminal: 'right' }, { kind: 'unplaced' }, { kind: 'doping', regions: ['a', 'b'] }];
   const bad = [];
   for (const verb of ['solve', 'advance']) for (const fault of FAULTS) {
