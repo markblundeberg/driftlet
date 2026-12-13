@@ -387,197 +387,149 @@ floating-plate-jump.test.js.
 
 ### Ports
 
-A port is the second host for a face's processes: an outside phase at a
-terminal's voltage acting through a window [from, to] of one region, per area of electrode,
-`area` (m²/m³) times each node's share of the window. A node's share is its box's overlap with the
-window, so the window holds a·(to − from) of electrode on any grid. A point window would take its
-node's whole box, a·C·h/2, a capacitance set by the mesh, so a window of no width is refused:
-at a point the host is a face (a capacitive face or contact). The record places, at each node of
-the window, a plate store, C·(V − zeroCharge − φ) per area, in the node's Gauss row (at ε = 0, its
-neutrality ρ + aσ = 0), which is the terminal's charge; and each reaction, Butler–Volmer (or
-Marcus–Hush–Chidsey), its node participants at their stores' activities. On a surface,
-Marcus–Hush–Chidsey reads each surface species at its Langmuir activity $`\theta/\theta_0`$ and takes
-$`\theta_0^{m+R}`$ on the whole ($`R`$ its surface reactants' $`\sum|\nu|`$): the same rate as $`\ln P + m\ln\theta_0`$ and
-$`\ln Q + (m-\Delta)\ln\theta_0`$ with each at its coverage. The outside phase is one held level per outside species,
-outside every block, at z·(V̂ + offset/V_T). Its readback is the port's current, and the probe's
-reference shift moves `offset`. A window's end box is kept even where a contact sets φ there: its
-plate's countercharge is in the contact's readback (dropped, the plate is half a cell short).
-Driven by a current or through a resistance, the port's voltage is an unknown read across the
-window, so layout makes it global. Three or more terminals have no cut readings (impedance reads
-each terminal at its readbacks). A port held at a current conserves its plates' charge where its
-window blocks (a supercapacitor's electrode): that law takes the port's own row, a border row, its
-current's balance an identity there (operator.js admits a bordered law in the border); a cold
-start's terminal is uncharged. At a voltage jump the window's end box beside a contact that holds
-its ions charges at once, an impulse of a·C·(h/2)·ΔV: O(h), gone as h → 0.
+A port is an outside phase at a terminal's voltage acting through a window [from, to] of one region,
+per area of electrode, `area` (m²/m³) times each node's share of the window (its box's overlap), so
+the window holds a·(to − from) of electrode on any grid. At each node the record places a plate
+store, C·(V − zeroCharge − φ), in the node's Gauss row, which is the terminal's charge, and each
+reaction. The outside phase is one held level per outside species, outside every block, at z·(V̂ +
+offset/V_T); its readback is the port's current.
 
-What the pore is: its countercharge spread through its volume at one potential (Donnan's form), so
-the ions' own capacitance F²Σz²c/RT per volume, (ε/λ_D)·x per wall area with x = 1/(aλ_D) the
-pore's volume per wall area over λ_D, sits in series with the port's C. Which C to give depends on
-x. Against a slit's linearised Poisson–Boltzmann at zero charge, 1/C should be the Stern layer's
-plus (λ_D/ε)(coth x − 1/x) of the diffuse layer: in a pore much wider than λ_D (x ≫ 1), the whole
-double layer, Gouy–Chapman's ε/λ_D included, and then β = aC/(F²Σz²c/RT) ≪ 1; in the Donnan limit,
-a pore much narrower than λ_D (x ≪ 1), the Stern layer alone, the ions' term being the diffuse layer
-itself. Between, near a pore 2λ_D across (x ≈ 1), neither is good to tens of percent: Gouy–Chapman
-in C puts the diffuse part 52% high, the Stern layer alone 24% low. test/ports.test.js's pore is the wide case: 100 mol/m³ at a = 1e6 m²/m³, so x = 1040
-(λ_D 0.96 nm), C = 0.2 F/m² against the ions' 751 F/m² of wall, β = 2.7e-4. It holds de Levie's line in
-that model: for a z:z salt of equal D at zero charge, Z = coth(γL)/(κγ), γ² = jωaC/(κ + D·aC), exact.
-D·aC enters twice: in γ, the charge density ρ = −aσ diffusing (the layer's excess conducting at bulk
-mobility), and in a Donnan step at the mouth, where the pore's end sits at ψ(0) = −δV/(1 + β),
-β = D·aC/κ = aC/(F²Σz²c/RT), which cancels it from the prefactor. Off zero charge or with unequal D the
-closed form isn't exact, while the code still matches an independent linearised solve there, its
-error second order in h (measured once, not in the suite). Where β ≥ 1, at high a and low salt (activated carbon, CDI), the model leaves de Levie's line
-altogether: `solution().ports` reports β per port. The suite also holds ports against an independent linearised
-solve with a reaction, and against 1.26.0's ports as a reference.
+- **Rejected: a window of no width.** It would take its node's whole box, a·C·h/2, a capacitance set
+  by the mesh. At a point the host is a face.
+- A window's end box counts even where a contact sets φ there: its plate's countercharge is in the
+  contact's readback. Dropped, the plate is half a cell short.
+- The port's voltage, driven by a current or through a resistance, is read across the window, so it
+  is a border unknown. At a held current whose window blocks, its plates' charge is a conservation
+  law on its own border row; cold, it starts uncharged.
+- With three or more terminals there are no cut readings: impedance reads each at its readbacks.
+- At a voltage jump the window's end box beside a contact that holds its ions charges at once, an
+  impulse a·C·(h/2)·ΔV, O(h).
+
+**Which C to give a pore.** The pore is one potential through its volume (Donnan's form), so its
+ions' own capacitance F²Σz²c/RT per volume is in series with C. With x = 1/(aλ_D), the pore's volume
+per wall area over λ_D, a slit's linearised Poisson–Boltzmann asks for 1/C = 1/C_Stern +
+(λ_D/ε)(coth x − 1/x):
+- a pore much wider than λ_D (x ≫ 1): the whole double layer, Gouy–Chapman's ε/λ_D included;
+- much narrower (x ≪ 1, the Donnan limit): the Stern layer alone, the ions' term being the diffuse
+  layer itself;
+- near x ≈ 1 neither: 52% high or 24% low in the diffuse part.
+
+The model is de Levie's transmission line while β = aC/(F²Σz²c/RT) ≪ 1; at high a and low salt
+(activated carbon, CDI) it isn't, and `solution().ports` reports β. For a z:z salt of equal D at
+zero charge it is exactly Z = coth(γL)/(κγ), γ² = jωaC/(κ + D·aC), which ports.test.js holds.
+
+Tests: ports.test.js, advance-porous-pot.test.js.
 
 ### A port's links, gates, surface and wire
 
-A port's other parts (`species`, `bath`, `gates`, `surface`, a port on a conductor), on the same
-window. test/port-links.test.js, port-surface.test.js, cable.test.js and wire.test.js hold each to a
-closed form stated beside its device (test/port-rest-fixtures.js), and to 1.26.0 as a reference where
-it has the feature.
+A port's other parts, on the same window.
 
-- **A held level** (`'equilibrium'`) holds η at each node inside the window, x in [from, to], at the
-  outside's level; it is not an unknown, and its supply, the held box's completed balance, is the
-  port's. An edge between two nodes cuts that segment's link for the species (features.js cutLink,
-  Scharfetter–Gummel ideal, under a model or with a flow): it runs from the free node to the edge,
-  over that distance d, at the held level there with φ̂ the segment's linear interpolate (and μ°,
-  c_ref read there), so a steady current into the window is second order on any grid (snapped to
-  the next node it was first order, −1.6% … −2.9% on 2 µm cells; test/port-links.test.js against
-  the well's closed form, and four variants against a fine grid). A node within 1e-2 of a cell of the
-  edge is on it (d ≥ h/100). The boxes beside the edge are the nodes', so storage there, a source in
-  that cell, and a coupled group's link (Maxwell–Stefan, eddy mixing) keep the node: first order. A window that reaches a device end node whose contact holds the species is refused by
-  name: the contact's level and the port's would meet one cell apart, so the current would be the
-  grid's (a well: I·h constant from h = 4 to 0.5 µm, ok, no warning); a window short of
-  the contact has its limit, the drop across the gap (test/port-links.test.js). Where a held
-  node is tied onward by an equilibrium link (a pinned or capacitive face), the port holds every
-  node the link ties, the same level by the link, and the link between them is idle: what crosses
-  it stays in the port's held boxes, whose balances sum to the port's supply either way. (Held at
-  one end only, the face's tie stays a multiplier on a held level, and a voltage step was refused:
-  "Newton exceeded 24 iterations" at the window's φ̂.) Two holds on one level, two ports' or a
-  port's and a contact's on nodes one link ties, are refused by name.
-- **A conductance or an exchange** per volume is a dissipative channel from the port's outside level
-  of that species (one held level outside every block, as a reaction's terminal species has) to each
-  node, w·k·(η_out − η), k = G·RT/(z²F²) or k (mol/(m³·s)). At I = 0 the outside phase still ties the
-  window's nodes together: a large G, or a held level, shorts the window, and `solution().ports[k]`
-  reports it, `shunt` = (Σ|I_g| − |Σ I_g|)/2, what passes node to node through the outside phase.
-- **A bath** gives each linked species' level outside from its composition, μ° + RT·ln(c/c_ref)
-  (ideal statistics; its region ungraded for it), against the outside's φ: the port's V with no
-  `reference` or `'phi'`; with a charged species of the bath or a kit electrode `{ ion, offset }` the
-  port's V is that electrode's reading in the bath, less the bath's `offset` (the public
-  definition requires the reference).
-- **Gates** are states of each node's block, each a fraction relaxed by a modulating channel in the
-  membrane's voltage there, V_m = φ_g − (V − zeroCharge), and a gated conductance link is its law
-  times Π x^p (constitutive.js gated). An axon is then a strictly neutral axoplasm with its membrane
-  a port along it, and cable theory comes out: the input impedance coth(L/λ)·λ/κ, λ = √(κ/(a_m·y_m)),
-  second order in the grid, while the ions' own response (~4e-5/ω of Z) stays below.
-- **A surface** is a Langmuir lattice of the electrode's sites at each node: each species a level of
-  the node's block (a species index past the device's: it is conserved with its reactions as a
-  species is, and no readout reads it by a species' name), its amount a·w·Γ·θ (statistics.js's
-  lattice, c_ref = c_max = Γ, so ζ = ln(θ/θ₀)). A port's reaction reads its prefactor in
-  concentrations as a face's does (features.js kinetics, statistics.js inConcentrations): a modelled
-  node participant at ln(c/c_ref) = ζ − ex, a surface species at ln θ through its lattice's excess,
-  ex = ln(1 + Σw) = −ln θ₀ (excessOf). Where it meets the surface it is then times θ₀^(m − αΔ)
-  (adsorption.js sited), which makes Langmuir site kinetics: forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ),
-  m = max(Δ, 0) (≥ 1 with `bare`), Δ the sites it fills going forward. A chemical step (no outside
-  participant, a surface species taking part: Tafel's 2 H_ads = H₂) is the same with α = 0,
-  k0·Π x^|ν|·θ₀^m·(1 − e^{−A}) (test/port-surface.test.js: Volmer–Tafel's steady state per node). The cold start sets a
-  lattice's levels from their seeds together (start.js tier 3b), and a step's change of a lattice
-  store is its closed form, θ_a′ − θ_a = θ_a·[θ₀′·expm1(dx_a) + Σ_{b≠a} θ_b′·expm1(dx_a − dx_b)]
-  (statistics.js latticeChange): after − before loses ε·|amount|, and near saturation an amount
-  moves (1 − θ)·amount per RT, so a surface at a bare fraction of 1e-3 jittered 1e-13 RT, above
-  Newton's floor, and every step stalled. A surface whose θ₀ a reaction sets solves to θ₀ = 5e-14
-  (HER through H_ads, exact per node). One whose sites no reaction fills or frees conserves θ₀, and
-  its law sums amounts that hold θ₀ in their last digits: steady's Newton can't resolve the sites'
-  common level below θ₀ ~ ε/stepTol ≈ 2e-8 (at 1e-9 a solve stalled on the drive's ramp), though
-  advance steps it there. A held-current step onto a near-saturated surface with no capacitance
-  beside it (θ₀ 5.8e-7, a 10% step) is a jump no one solve projects ("Newton stalled at V@…"); with
-  the port's double layer it steps.
-- **A wire**, a port on a conductor (not a host), takes no window and only the carrier's link: G per
-  area (S/m²) over the conductor's one cell, G/2 a half box. A conductor's contact that connects
-  nothing is admitted where a port wires it: a floating electrode, which a wire at I = 0 reads at its
-  rest potential exactly.
+- **A held level** (`'equilibrium'`) holds η at each node inside the window; it is no unknown, and
+  the held box's balance is the port's supply. The segment an edge of the window crosses has its
+  link cut there (features.js `cutLink`): Scharfetter–Gummel from the free node to the edge, at the
+  held level, so a steady current into the window is second order on any grid. A node within 1e-2 of
+  a cell of the edge is on it.
+  - **Rejected: snapping the edge to the next node:** first order in the grid (−1.6% to −2.9% on 2
+    µm cells).
+  - Still first order: storage in the edge's boxes, a source in that cell, and a coupled group's
+    link (Maxwell–Stefan, eddy mixing), which keep the node.
+  - A window reaching an end node whose contact holds the species is refused: two levels one cell
+    apart pass the grid's current. One short of the contact has a limit, the drop across the gap.
+  - Where a held node is tied onward by an equilibrium link, the port holds every node the link
+    ties. **Rejected: holding one end.** The tie stays a multiplier on a held level, and a voltage
+    step stalls. Two holds on one level, two ports' or a port's and a contact's, are refused.
+- **A conductance or an exchange** is a dissipative channel from the outside level to each node,
+  w·k·(η_out − η), k = G·RT/(z²F²) or k. At I = 0 the outside still ties the window's nodes
+  together: a large G, or a held level, shorts the window, and `solution().ports[k].shunt` says how
+  much passes that way.
+- **A bath** gives each linked species' outside level from its composition (ideal statistics, its
+  region ungraded for it), against the port's V as its reference electrode reads it.
+- **Gates** are states of each node's block, relaxed in V_m = φ − (V − zeroCharge). An axon is a
+  strictly neutral axoplasm with its membrane a port along it, and cable theory comes out.
+- **A surface** is a Langmuir lattice of sites at each node: each species a level of the node's
+  block (a species index past the device's, conserved as a species is). A reaction is times θ₀^(m −
+  αΔ) (adsorption.js `sited`), Δ the sites it fills going forward, m = max(Δ, 0), so forward ∝ θ₀^m
+  and backward ∝ θ₀^(m − Δ); a chemical step (Tafel's) is the same with α = 0.
+  - A step's change of a lattice store is its closed form (statistics.js `latticeChange`). **Rejected:
+    after − before,** which loses ε of the amount: near saturation that is above Newton's floor and
+    every step stalls.
+  - Known limits: a surface whose θ₀ a reaction sets solves to θ₀ ~ 1e-14; one whose sites nothing
+    fills or frees only to ε/stepTol ≈ 2e-8, as its conservation law holds θ₀ in its amounts' last
+    digits (advance steps it lower). A held-current step onto a nearly saturated surface with no
+    capacitance beside it doesn't project; with the double layer it does.
+- **A wire,** a port on a conductor, takes no window and only the carrier's link, G per area over
+  the one cell, G/2 a half box. A contact that connects nothing is admitted there: a floating
+  electrode.
+
+Tests: port-links.test.js, port-surface.test.js, cable.test.js, wire.test.js, saltatory.test.js,
+each beside the closed form of its device (port-rest-fixtures.js).
 
 ### Insertion hosts
 
-A host is a φ-free material: a conductor (its carrier ohmic, no φ) that also holds an inserted
-neutral species, `inserted: { Li: { D, mu0, cMax, g } }`, Li⁰ = Li⁺ + e⁻ in the solid. Each node
-stores c_max·vol·θ(ζ) (adsorption.js's Frumkin coverage), and neighbours exchange it by
-src/host.js's hop, r = (D·c_max/h)·√(θ_L(1 − θ_L)θ_R(1 − θ_R))·2 sinh(a/2). That is Fick exactly for
-a lattice gas, dissipative and antisymmetric, and in the continuum a mean-field lattice-gas flux,
-mobility θ(1 − θ) (an excluded-site transition state: another gives another D_chem(θ) at g ≠ 0). The host's region
-takes a grid and c0 for its inserted species. It meets the electrolyte through a port's reaction
-`'Li+ + e- = Li'`: Li⁺ from the port's outside phase (the electrolyte, terminal Li⁺), e⁻ the host's
-carrier at the node, Li⁰ at the node. So the port is the electrolyte with its Li reference, and
-its window the host's surface layer. Its Butler–Volmer reads Li⁰ at its lattice activity e^ζ and
-its transition state takes a site, times (1 − θ) per inserted Li (src/host.js vacant, Bazant's
-excluded-site kinetics): the exchange current F·k0·θ^α(1 − θ)^{1−α}·e^{αgθ} vanishes at both ends of
-the lattice, √(θ(1 − θ)) at α = ½ and g = 0, where the activity alone, (θ/(1 − θ))^α, grew 870-fold
-at θ = 0.999. test/host.test.js holds the finite Warburg forms (coth with
-the collector blocking Li, tanh with it holding Li), the chemical capacitance F²·∂c/∂μ, and a
-galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ). In place of g a
-host's species may take its measured OCV, `ocv: { x, E, muRef, z }` (src/ocv.js): μ = muRef − zF·E(θ),
-read as ζ = ln(θ/(1 − θ)) + r(θ) with r a shape-preserving cubic, its store `tableStore` and its
-hop `hopTable` (host.js) carrying the table in their params; μ° then shapes nothing but the activity
-a port's rate reads (test/ocv.test.js: a Frumkin table is the Frumkin host, and 1.26.0's compositions on
-one table, a reference, agree to 1e-13). How to read that
-voltage: the port's V less the collector's is V_Li⁺ − V_e = +μ_Li/F, rising as the host fills. An
-OCV against Li/Li⁺ is −(μ_Li − μ°_Li,metal)/F, falling with lithiation: E vs Li = −(V_port −
-V_collector) + μ°_Li,metal/F, with μ°_Li,metal the lithium metal's μ in the same gauge (0 where the
-host's μ° is measured against it). A held current's cold start keeps the host's c0, its inventory's
-only way in being the current.
+A host is a φ-free conductor that also holds an inserted neutral species,
+`inserted: { Li: { D, mu0, cMax, g } }`, Li⁰ = Li⁺ + e⁻ in the solid. Each node stores
+c_max·vol·θ(ζ) (Frumkin's coverage), and neighbours exchange it by a lattice gas's hop (host.js),
+Fick exactly at g = 0. It meets the electrolyte through a port's reaction `'Li+ + e- = Li'`: the
+port is the electrolyte with its Li reference, its window the host's surface layer. In place of g a
+species may take its measured OCV, `ocv: { x, E, muRef, z }` (ocv.js); μ° then shapes only the
+activity the port's rate reads.
+
+- The mobility θ(1 − θ) is an excluded-site transition state's. The thermodynamics doesn't imply it
+  at g ≠ 0: another transition state gives another D_chem(θ).
+- **Rejected: Butler–Volmer in the lattice activity alone.** Its exchange current grows without
+  bound as the host fills (870× at θ = 0.999). The transition state takes a site, (1 − θ) per
+  inserted Li (`vacant`), so it vanishes at both ends of the lattice. Detailed balance holds either
+  way.
+- **Reading the voltage:** the port's V less the collector's is +μ_Li/F, rising as the host fills.
+  An OCV against Li/Li⁺ is its negative, −(V_port − V_collector) + μ°_Li,metal/F.
+- A held current's cold start keeps the host's c0, since its inventory's only way in is the current.
+
+Tests: host.test.js, ocv.test.js.
 
 ### Statistics
 
-A material's `statistics` are models in src/statistics.js. Each takes its
-species' ζ = η − zφ̂ − μ°/RT to c(ζ) and K = ∂c/∂ζ, the Hessian of a pressure, so K is symmetric. The
-models are Fermi–Dirac (𝓕_{1/2}, src/fermi.js, or order 0), a shared lattice, Redlich–Kister on
-its own sites, and Debye–Hückel. Each species' store reads the whole model's ζ at its node, its
-inputs rotated so its own comes first (layout's Maxwell check reads that one). The probe checks a
-model's stores jointly: symmetric, and positive definite by Cholesky. Transport is Scharfetter–
-Gummel in μ̄: the excess ex = ζ − ln(c/c_ref) enters the drift, so the flux is zero at a level μ̄
-and is −(Dc/RT)∂μ̄/∂x in the continuum (the generalised Einstein relation, D the dilute
-coefficient); on a grid it is second order, not exact as ideal SG is (a Fermi–Dirac segment 1–3%
-off at |Δζ| = 0.5 and a drift of 10, up to 11%: numerics.md). The excess comes from the model in
-the log domain (statistics.js excessOf), so a flux stays finite, and tends to ideal SG's, where c
-underflows. A non-convex Redlich–Kister is refused at construction. With μ̄ the unknown, its
-isotherm has three compositions at one level inside the loop, so no state can sit on the
-unstable branch, and the condition is a property of the parameters. Debye–Hückel's dilute branch
-folds at high ionic strength. A level past the fold has no composition, and the cold start names
-it (its φ̂ search, start.js bisect, scans at half a unit where its doubling steps jump over the
-window in which every ion is short of the fold: 10 mM HCl's is 11 RT wide, 58 RT from 0); conditions.js refuses a state within 1e-6 of the fold (Δ/2κ, statistics.js dhMargin, whose κ
-reaches that margin by Newton from below where the fixed point crawls, which gave up at about 0.01, 2%
-short in ionic strength; test/statistics.test.js), and a
-driver whose step crossed it names it where it said "overflows". Short of the fold the law can be
-past where it means anything: it is first order (linearised Poisson–Boltzmann, the cloud outside a),
-so a state with some ion's |ln γ| > 1 or κa > 1 comes back with a warning (`statistics.debye-huckel`
-in every verb's and solution()'s `warnings`; a z:z salt's fold has |ln γ| = 2(1 + κa), so the warning
-always comes first). That bounds meaning, not accuracy (1:1 at a = 4 Å in water: κa = 1 at 0.58 M).
-Under ideal statistics an e⁻ or h⁺ past a quarter of its c_ref is warned of the same way: there
-Boltzmann's c at a level is 8.5% above Fermi–Dirac's, and at 5 N_c a junction's V_bi is 42.9 mV
-off. adsorption.js's Frumkin coverage (a host's lattice too) is the regular solution, one solver.
-A face's analytic diffuse layer is Gouy–Chapman's isotherm, of ideal ions, so beside ions under a
-model it is refused at compile by name (definition.js layerIsIdeal); a layer resolved in cells
-(ε > 0) takes the model like any node. A material that is strictly neutral and holds only neutral species is φ-free (and so is
-every material of a device that holds no charge anywhere, whatever its ε: definition.js uncharged; its ε then reads 0,
-the ε = 0 twin's model to the bit, and describe() says φ decouples): it has no φ̂, its
-contacts take no φ law, and a face between two such materials ties no φ: it is its links alone, and
-takes no alignment (before, refused as "a pinned face beside a strictly neutral side", two gases
-couldn't be joined). A pinned face beside an ε = 0 side holding charged species stays refused: its
-countercharge has no plane charge and no field to sit in.
+A material's `statistics` are models in statistics.js, each taking its species' ζ = η − zφ̂ − μ°/RT
+to c(ζ) and K = ∂c/∂ζ, the Hessian of a pressure, so K is symmetric: Fermi–Dirac (order ½ or 0), a
+shared lattice, Redlich–Kister on its own sites, Debye–Hückel. A species' store reads the whole
+model's ζ, its own first. Transport is Scharfetter–Gummel in μ̄, the excess ex = ζ − ln(c/c_ref) in
+the drift (`sgStat`), so a level μ̄ carries nothing and the continuum flux is −(Dc/RT)∂μ̄/∂x. On a
+grid that is second order, not exact as ideal SG is. The excess comes in the log domain
+(`excessOf`), so a flux stays finite where c underflows.
+
+- **Rejected: admitting a non-convex Redlich–Kister** and refusing the states inside its gap. With
+  μ̄ the unknown its isotherm has three compositions at one level there, so no state can sit on the
+  unstable branch. It's a property of the parameters, refused at construction (`rkConvex`).
+  Adsorption's Frumkin coverage is the same solver.
+- **Debye–Hückel's dilute branch folds** at high ionic strength, and a level past the fold has no
+  composition. conditions.js refuses a state within 1e-6 of it (`dhMargin`), and a driver whose step
+  crossed it says so. Short of the fold the law is first order, so a state with |ln γ| > 1 or κa > 1
+  is warned of, which comes before any z:z fold. The bounds are on meaning, not accuracy. The cold
+  start's φ̂ search scans at half a unit, since doubling steps jump over the window where every ion
+  is short of the fold.
+- An ideal e⁻ or h⁺ past a quarter of its c_ref is warned of (Boltzmann's c is 8.5% above
+  Fermi–Dirac's there).
+- A face's analytic layer is of ideal ions, so beside ions under a model it's refused
+  (`layerIsIdeal`); a layer resolved in cells takes the model.
+- **φ-free materials.** One that is strictly neutral with only neutral species, or any in a device
+  that holds no charge (`uncharged`, whose ε then reads 0), has no φ̂: its contacts take no φ law,
+  and a face between two is its links alone. A pinned face beside an ε = 0 side with charged species
+  is refused, as its countercharge would have nowhere to sit.
+
+Tests: statistics.test.js, statistics-seams.test.js, bath-statistics.test.js, crowded-layer.test.js,
+uncharged-device.test.js.
 
 ### Graded regions and band data
 
-A region's `grade` gives a species' μ°, c_ref and D, and the region's ε, as profiles
-{ x, values } against the device's x. μ° and c_ref are read at nodes, D and ε at segments' midpoints
-(definition.js gradedAt, the one reader: a face's step reads the edge's levels through it). A
-graded c_ref enters Scharfetter–Gummel as its ratio ρ across the segment: −ln ρ in the drift and
-+ln ρ on the right end's activity (statistics.js sgStat's ρ for a Fermi–Dirac species), so a level
-μ̄ still carries exactly nothing. c_ref can be graded only for ideal and Fermi–Dirac species.
-`fixedCharge` may be a profile too, read at each node: a box holds its node's value, so
-a step at a node is off by half its jump times the box, one between nodes exact (device.md). src/data.js holds the band data: silicon's N_c, N_v and E_g
-are one set, Green (1990)'s, with his temperature laws, so n_i(300 K) = 1.07e10 cm⁻³; later work,
-not opened, puts it at 1.00e10 and 9.65e9. Its head comment gives each number's source, whether it
-was opened, and how to use another n_i.
+A region's `grade` gives a species' μ°, c_ref and D, and ε, as profiles { x, values } in device x:
+μ° and c_ref read at nodes, D and ε at segments' midpoints (definition.js `gradedAt`, the one
+reader, a face's edges too). A graded c_ref enters Scharfetter–Gummel as its ratio across the
+segment, in the drift and on the right end's activity, so a level μ̄ still carries exactly nothing;
+it's for ideal and Fermi–Dirac species only. `fixedCharge` may be a profile too: a box holds its
+node's value, so a step at a node is off by half its jump times the box, and one between nodes is
+exact. data.js's head gives each band number's source, whether it was opened, and how to use another
+n_i.
+
+Tests: graded.test.js, data.test.js.
 
 ### Cross-sections
 
