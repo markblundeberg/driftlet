@@ -703,7 +703,7 @@ console.log(unitWarnings(def)[0].code); // => units.D
 
 ## Checking a result
 
-`check(r, { refine, tol, order })` checks a result, and says what it compared, so a page can show
+`check(r, { refine, tol, order, stability })` checks a result, and says what it compared, so a page can show
 that its numbers hold up. Each verdict rests on a second route to the same numbers, never on the
 call's own say-so. `r` is the result a `solve`, an `advance`, a `branch` or a `carry` returned (a
 result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev, sol)`).
@@ -730,9 +730,14 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
   at the levels they hold, must equal what the channels dissipate. The species ledgers can't see a
   state that isn't steady inside, because their interior transport telescopes away; this one weighs
   every box's balance by its level, so it can.
+- **stability**, in a steady state (unless `refine: false` or `stability: false`): whether the device would
+  stay in it, by `dev.stability`. A steady state it would leave fails, with how soon ("within about 3.5 ms: … a small
+  disturbance grows 2.7 times in that time, swinging at 87 Hz"): an axon held past the current it fires at has one,
+  and so does every point on the middle leg of a folded curve, where a FAIL is what you'd expect. `?` where it can't
+  be decided; `dev.stability({ from: r, contour: true })` often can, in a few times the time.
 - **grid**, in a steady state (unless `refine: false`): the device regridded twice as fine
   (`dev.regrid`: half of each `hmin` and `hmax`, the square root of each `ratio`), the state
-  carried there and solved. These must agree to `tol`: every terminal's current; every ledger
+  carried there and solved. These must agree to `tol`: every terminal's current and charge; every ledger
   term (each terminal's supply of each species, each reaction's total, light, face links); each
   floating terminal's voltage (against the span of the terminals' voltages or the thermal voltage,
   so it doesn't matter where 0 V is); and each stored charge (a region's, a face's layers and
@@ -747,9 +752,9 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
   this grid's state lies past a limit (a limiting current, say) that the finer grid stops short
   of, which fails. It costs a solve, so run it once, not on every slider move. Beside the change it says
   what this grid's own estimate makes of its worst reading (below), and, where the two part, which to
-  believe: the estimate where it's over twice `tol` and the change missed it, which fails the item (a
+  believe. Over twice `tol` the estimate fails the item, whether the change bears it out or missed it (a
   profile in `c0` with a peak between two nodes, which the finer grid is handed as the coarse one
-  sampled it; a first-order drift); the change where the cells at a wall are long for the layer there.
+  sampled it; a first-order drift). The change is the one to believe where the cells at a wall are long for the layer there.
 - **order**, in a steady state of more than one species (unless `refine: false` or
   `order: false`): the device with its species listed in reverse, solved again. The same physics
   must give the same steady state: each terminal's voltage and current, each species' amount.
@@ -792,7 +797,7 @@ const dev = compile({
 });
 const report = check(dev.solve());
 console.log(report.ok); // => false
-console.log(report.text); // => ok   result, ok   balance, ok   power, FAIL grid, ok   order
+console.log(report.text); // => ok   result, ok   balance, ok   power, ok   stability, FAIL grid, ok   order
 // ok   result: a steady state, the solve's
 // ?    warnings: 1: e- at x = 292.4 nm in region 'emitter' is too dense for Boltzmann statistics, which count
 //      1.1 times too many there: a voltage can be off by 3.2 mV. Give Si statistics: [{ type: 'fermi-dirac',
@@ -801,6 +806,7 @@ console.log(report.text); // => ok   result, ok   balance, ok   power, FAIL grid
 //        e-: light 'sun': +2.99e-3 (289 A/m²); left contact: -1.94e-3 (-188 A/m²); right contact: -6.18e-4 (-59.7 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²)
 //        h+: light 'sun': +2.99e-3 (289 A/m²); right contact: -2.48e-3 (-239 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²); left contact: -8.23e-5 (-7.94 A/m²)
 // ok   power: what comes in (light 'sun' 146, the right terminal -89.8) is what is dissipated, 56.1 W/m², to 9e-16
+// ok   stability: the device stays in this state: a small disturbance dies out, the slowest over about 840 ns
 // FAIL grid: on a grid twice as fine (172 → 339 nodes), the largest change is region 'base' charge,
 //      -1.8674e-3 → -1.8273e-3 C/m² (0.021, over 0.01: refine the grid (dev.regrid: hmin, hmax), most
 //      likely where profiles are steepest)

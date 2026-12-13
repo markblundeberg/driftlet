@@ -56,7 +56,7 @@ reference.
 | the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `terminal-cuts.js`, `clusters.js` |
 | steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`), `refusals.js` (a refusal's plain reason and its code, from the facts the solver hands up), `plain-words.js` (a warning's numbers and places as a reader takes them) |
 | time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js`, `until.js` (where a step met a condition) |
-| small signal and stability | `impedance.js`, `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
+| small signal and stability | `impedance.js`, `signal-layer.js` (the layers a response charges, and the grid's error in them), `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
 | reading a state | `readout.js` (`solution()`), `probes.js` (`record.probes`), `unscale.js` |
 | across devices | `carry.js` (drive variants, `regrid`, `edit`, `carry`) |
@@ -1099,6 +1099,30 @@ scoring it on devices it hadn't seen, is Neon's (Google Gemini).
 
 Tests: wall-cell.test.js, stress-electrode-grid.test.js.
 
+#### A layer only the signal charges
+
+A plate at its zero of charge holds no layer, so nothing above or below sees one, and its capacitance is
+all in the response. signal-layer.js reads the response instead. At each end of a region that screens on
+the grid it finds the layer's elastance $`S`$ (V/C) twice, from the middle of the region to the wall: the box
+scheme's, each half-box's $`dq/d\varphi`$ at its node and the field even between them, and the continuum's,
+$`\varphi'' = \kappa^2\varphi`$ slab by slab, $`\kappa^2`$ an exponential across each cell. On even cells the first is the
+second over $`\sqrt{1 + (h/2\lambda_D)^2}`$. With $`q`$ the charge the response puts in the layer, Cohn's theorem gives what
+moving each elastance does to the whole,
+
+```math
+\frac{\delta Z}{Z} = \sum_{\text{layers}} \frac{i\omega\, q^2\,(S_\text{exact} - S_\text{grid})}{Y} , \qquad
+\frac{\delta\lambda}{\lambda} = \sum_{\text{layers}} \frac{q^2\,(S_\text{exact} - S_\text{grid})}{\sum \delta\bar\mu\,\delta n}
+```
+
+($`q`$ per volt; the mode's denominator is twice the free energy it stores). It is exact however large where
+all the current goes through the layer in series, and to first order where some goes around it (a reaction
+beside the layer). Past 2% the result warns `grid.debye` with `signal: true`, sized, at the frequency it is
+worst, and no layer is named twice: one the state's own caution speaks of is left to it. It takes the levels flat across the layer, so it is right where the
+layer at the state is weak. **Rejected: judging the end cell's length alone,** as `describe()` does: it would speak at every
+frequency, of a layer behind a small capacitance or a reaction that shorts it, and say no size.
+
+Tests: signal-layer.test.js.
+
 #### Screening charge in a wall box
 
 conditions.js also reads layers directly, for `grid.debye`. A run of nodes with net charge above 1%
@@ -1224,7 +1248,10 @@ drive's regeneration makes H indefinite, long before a mode grows.
 determinant's argument: each pivot's phase is enclosed on disks along the imaginary axis and at
 infinity by the reversed pencil, so multiplicity and roots past the scan count. It is of the
 discrete linearisation at the supplied state. A refused count leaves other decisions standing; a
-contradiction refuses the result. It refuses every ε = 0 device ([ROADMAP](../ROADMAP.md)).
+contradiction refuses the result. Where ε = 0 the leading matrix is singular as the rows stand, φ̂ holding the charge the
+balances store, so one balance a node is first written as the charge's, its storage cancelled against the node's charge row, and
+across a gap the two sides' charges as one (`chargeRows`). A neutral region whose amounts are closed, or an
+electrode's face, still isn't covered ([ROADMAP](../ROADMAP.md)).
 
 #### Shapes
 
@@ -1320,7 +1347,7 @@ code there, and below. A warning is never a refusal.
 | Code | Said where | note |
 | --- | --- | --- |
 | `grid.error` | a cold `solve()`: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); silent beside `grid.drift`, and beside `grid.debye` or `grid.depleted` where it has no number | crowded |
-| `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box) | where `grid.error` sizes it; crowded |
+| `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box); from `impedance()` and `stability()`, one [only the signal charges](#a-layer-only-the-signal-charges) | where `grid.error` sizes it; crowded |
 | `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | |
 | `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the concentration its fluxes should use up, Σ\|N\|h/D, and the cells don't, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
 | `grid.front` | a transient: a surface's first cell keeps over half the flux that crosses it | |

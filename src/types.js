@@ -587,8 +587,9 @@
  */
 
 /**
- * A branch's event: a fold, a Hopf point, a stability mismatch, its end.
- * @typedef {{ kind: 'fold' | 'hopf' | 'mismatch' | 'end', V: number, [detail: string]: unknown }} BranchEvent
+ * A branch's event: a fold, a Hopf point, a stability mismatch, its end; V and I the terminal's there
+ * (no I for a mismatch, or for one it found and couldn't locate).
+ * @typedef {{ kind: 'fold' | 'hopf' | 'mismatch' | 'end', V: number, I?: number, [detail: string]: unknown }} BranchEvent
  */
 
 /**

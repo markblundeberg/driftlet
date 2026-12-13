@@ -1102,8 +1102,10 @@ function branchRun(model, state, options = {}) {
   for (const e of events) {
     if (e._P) e.point = publish(e._P);
     delete e._P;
+    // (the terminal's current there, whatever is held: the other coordinate of its I–V curve)
+    if (e.I === undefined && e.point) e.I = e.point.terminals[opts.terminal].current;
   }
-  events.push({ kind: 'end', V: A.V, ...(kind === 'R' && { source: A.source }), why: ended });
+  events.push({ kind: 'end', V: A.V, I: A.terminals[opts.terminal].current, ...(kind === 'R' && { source: A.source }), why: ended });
   result.points = points.map(publish);
   // (the worst over its points of what the model can't describe: conditions.js cautions)
   const warnings = worstCautions(result.points.map((P) => cautions(model, P.state.u, P.state.uLo, P.state.driveSample ?? model.driveSample(P.state.controls ?? {}))));

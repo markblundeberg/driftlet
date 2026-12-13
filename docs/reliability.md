@@ -202,6 +202,12 @@ December 2026, each estimate against the same device on cells 8 and 16 times fin
 - **The default grid isn't a guarantee.** It suits most devices, but `perovskiteCell()` without the `grid` the kit gives it reads its
   current 4.9% low, and says so. Give a thin layer its own `hmin`.
 
+**What a small signal drives.** `impedance()` and `stability()` size the layers their response charges, whatever the state
+holds. On 120 random blocking cells at zero charge, with and without a Stern gap, first cells from a fiftieth of a Debye length
+to some hundred, 192 of 360 impedances were off by over 2%, and each was sized to within 0.5% of its error (Macdonald's closed form). A
+state that holds charge is rougher: on MOS capacitors it said 1.4 times what a finer grid showed. test/signal-layer.test.js
+draws such cells at 0 to 0.15 V through every verb: each reading over 5% off is warned of, or fails `check(r)`.
+
 **Where it doesn't reach.** Transients have no estimate: run one again on a finer grid. A charging double
 layer whose cells are longer than its Debye length is warned of (`grid.debye`) from its first
 instants, but the size of its error isn't: a 1 mm cell of 0.1 M salt on the default grid reads its charge 50% high at one

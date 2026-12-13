@@ -102,8 +102,9 @@ first two.
   refused by name. Its conserved charge telescopes to the gate's, and the law's row makes the system
   singular; probably the body's floating level needs an island's treatment.
 - **`undecided` where the answer is stable.** The dissipation certificate fails near a regenerative
-  device's folds (a thyristor, bistable's outer branches behind R) and with active gates, and
-  `contour: true` refuses every ε = 0 device, as its matrix at infinity is singular by its index.
+  device's folds (a thyristor, bistable's outer branches behind R) and with active gates.
+  `contour: true` decides the gated ones (the squid membrane at rest, 124 modes, in 2 s); it still refuses an ε = 0
+  region whose amounts are closed, and an electrode's face, whose matrix at infinity is singular.
   Behind R, a Nyquist count of 1 + R·Y(iω) is the honest route.
 - **The thyristor's leading mode at a held current** is dropped for the wrong reason: near a pole
   the factor is good, but the solve's forward estimate can't shrink along the mode itself, so the
