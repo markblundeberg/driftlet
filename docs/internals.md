@@ -726,17 +726,24 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
 - **The gap is taken in the stored amounts,** where BDF2's error is, and passed through the step's
   factor, which gives the potentials their share. **Rejected: the gap in the unknowns,** which
   misread it (a limit cycle's phase drifted 3× as fast). It's read as 1.5 times the step's local
-  error, what a step commits at equal steps.
+  error, what a step commits at equal steps. **Rejected: with BDF2's memory of the last step's error
+  in it:** the controller sizes the next step from this one's alone, and chattered.
 - **The terminals' check is on the charge passed,** ΔP = (hI + bΔP₋₁)/a, which errs as a state does.
   **Rejected: on the currents:** their differencing bias changes with the step ratio, at every
-  landing of a record, and their round-off goes as 1/h.
+  landing of a record, and their round-off goes as 1/h. **Rejected: on each reading's error under
+  the filtered state:** half the work, but a CV's zero crossing came back several times its scale.
+  The check's floor weighs each row's rounding by the terminal's Ramo weight. **Rejected: the
+  ledger's floor, unweighted:** at a tight rtol it set the steps and the error stopped falling.
 - Under `'halves'` the current check counts the two solves' round-off floors in its scale.
   **Rejected: subtracting them from the gap:** the ratio then jumps from 0 to several over a factor
   of 2 in h, and the control chatters.
-- **Each step is held to κ·rtol, κ = √rtol,** since BDF2's accumulated error goes as the 2/3 power
-  of the local tolerance. **Rejected: trying each call at κ = 1 first** and keeping it where the
-  carried error allowed: it saved a few percent at loose rtol, cost 16% at 1e-6 and came out less
-  accurate.
+- **Potentials and amounts are held to κ·rtol a step, κ = √rtol,** since BDF2's accumulated error
+  goes as the 2/3 power of the local tolerance; **currents to plain rtol,** since a charge gap over
+  h is already second order. **Rejected: κ·rtol on the currents too:** the steps then go as
+  rtol^(−3/4), not rtol^(−1/2). **Rejected: trying each call at κ = 1 first** and keeping it where
+  the carried error allowed: it saved a few percent at loose rtol, cost 16% at 1e-6 and came out
+  less accurate. **Rejected: a κ per row, from its carried error:** it tightens after the error that
+  misses.
 - **The carried error.** Each step back-substitutes BDF2's defect through its own factor, so a
   linearized error comes along, through cuts, jumps and calls (`state.carried`) and through carry().
   It judges each current at the end and at each landing, each floating V, and the returned state;
@@ -744,7 +751,8 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
   (`advance.state-error`, a state). An error carried in over 3× can't be rerun away.
 - **After a kink** the BE step carries its halves' Richardson, and the first BDF2 step takes its F̈
   inside the step. **Rejected: the Taylor defect, or one through the breakpoint's rate:** each
-  counts a relaxation the step damps as truncation, hundreds of times the truth.
+  counts a relaxation the step damps as truncation, hundreds of times the truth. **Rejected for that
+  BDF2 step: the halves' Richardson,** which over-reads a smooth decay.
 - **A reading's error is ∇I·E,** or the difference I(x) − I(x − E) only where the gradient's own
   rounding would show. **Rejected: the difference always:** 10 to 16% more work for a recorded
   trace.

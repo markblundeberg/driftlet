@@ -103,7 +103,8 @@ first.
 - **The thyristor's leading mode at a held current** is dropped for the wrong reason: near a pole
   the factor is good, but the solve's forward estimate can't shrink along the mode itself, so the
   probe refuses it. The remedy is in stability's acceptance (pass a solve whose rows pass and whose
-  error is along the candidate), not in the factor.
+  error is along the candidate), not in the factor (and probing without refusing doesn't help:
+  inverse iteration's own test refuses the solve too).
 - **Error bars wider than the error** on finely resolved axons: the entries' rounding bound grows
   with the grid, so branch marks its Hopf point undecided where the values agree with 1.26's to 1e-7
   (axon.test.js finds it by stability's crossing).
@@ -125,16 +126,11 @@ first.
 
 ### Steps advance could save
 
-- **A decay under the promise costs about rtol^(−3/4) steps.** The charge check holds a relaxation
-  to h/τ ≈ √(κ·rtol), where its accumulated error over a few e-folds needs far less. A κ sized by
-  the e-folds the current travels is the open lever. (Not κ = 1 first:
-  [tried](docs/internals.md#step-control-and-the-error).)
 - **A floating V over its promise reruns the whole call,** 2.5 times the work where an axon's spike
   alone needed the finer steps. A tolerance that follows the carried error's growth would avoid it.
-- **Many terminals under the promise:** the myelinated axon (24 ports) takes far more steps than
-  with `promise: false`, which its test uses. Which current sets them isn't measured.
-- **The first Milne step after a start** halves 5 to 9 times, its predictor reading the start's √t
-  front. A rejection scaled by the cube root of its error would take one or two.
+- **Many terminals under the promise:** the myelinated axon (24 ports) took 1,109 steps to 0.42 ms
+  where `promise: false` takes 210 to 30 ms (1 Dec, not measured since the current check went to
+  plain rtol), so its test uses that. Which current sets them isn't measured.
 - **An error carried in from earlier calls** can't be rerun away, so a chain says so instead. A
   rerun from where the estimate first passed would cost less than one from the chain's start.
 
