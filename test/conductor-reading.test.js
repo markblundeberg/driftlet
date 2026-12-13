@@ -153,8 +153,7 @@ test('closedClusters with bulk: the Fe cell\'s electrolyte between its metals is
 // gate's row among its sources (clusters.js joins), is read as its charge continuity. Held at a current,
 // the gate's charge comes through the bath alone, ε = 0 everywhere: the left contact passes −I at every
 // time, read, with an estimate. (The gate over all of the region was read before: the bath's node is
-// under it. The step's own continuity form doesn't join them yet: at rtol 1e-7 its matrix goes singular
-// at 3.9e-10 s, as before; ROADMAP.)
+// under it.)
 test('a gate held at a current over half a strictly neutral region: its window and plate one cluster, every current read, the bath\'s −I', async () => {
   const { compile: build } = await import('../src/index.js');
   const { bath } = await import('../src/kit.js');

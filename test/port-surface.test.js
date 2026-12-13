@@ -181,7 +181,7 @@ test('a thin film\'s adsorbed couple swept: reversible, Nernstian coverage and F
 test('a surface through the probes and every driver (held at a current too), consistency, scaled twins, mirrored and reordered', () => {
   // (with its double layer: held at a current, a 10% step onto a surface at θ₀ 5.8e-7 and nothing
   // beside it to charge is projected in one solve, which stalled at its V, "Newton stalled at
-  // V@electrode": the advance's refusal says to ramp it; with C it steps, ROADMAP)
+  // V@electrode": the advance's refusal says to ramp it; with C it steps, docs/internals.md)
   const def = her({ V: -0.2, mu0: -3e4 }), m = compile(def);
   def.ports[0].capacitance = { C: 0.2, zeroCharge: 0 };
   none(P.derivatives(m), 'derivatives');

@@ -295,7 +295,7 @@ test('the Fe cell traced in current: branch locates its fold, the stability mark
   for (let k = after; k < r.points.length; k++) assert.ok(r.points[k].growing >= 1 && r.points[k].stability.real >= 1, `point ${k}`);
   assert.equal(fold.direction, 1, 'a real mode grows past it');
   // its ideal solution: the layer holds Cl⁻ at 25 M at the fold on this grid (37 M at hmin/16),
-  // which only ideal statistics allow: 2.0's only ones today (ROADMAP, Wave 2C: non-ideal statistics)
+  // which only ideal statistics allow: 2.0's only ones today (ROADMAP, src statistics)
   const vm = compile(feSpec({ V: fold.V })), sol = solution(vm, solve(vm, null).state), mat = vm.spec.materials[vm.spec.regions[1].material], i = vm.spec.speciesIndex.get('Cl-'), RT = Rg * 300;
   const cl = sol.mu['Cl-'].map((mu, k) => (Number.isFinite(mu) ? mat.cRef[i] * Math.exp((mu + F * sol.phi[k] - mat.mu0[i]) / RT) : 0));
   assert.ok(Math.max(...cl) > 20e3, `the layer's Cl⁻ at ${Math.max(...cl)} mol/m³`);
