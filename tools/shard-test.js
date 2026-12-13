@@ -95,7 +95,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     for (const f of failed) if (f in weights) took[f] = weights[f]; else delete took[f]; // (a failure's time says nothing)
     writeFileSync(join(repoRoot, 'test', 'weights.json'), `${JSON.stringify(Object.fromEntries(Object.entries(took).sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))), null, 2)}\n`);
     if (failed.length) { console.error(`failed, so not weighed: ${failed.join(', ')}`); process.exitCode = 1; }
-    console.log(`${files.length} files weighed, ${(Object.values(took).reduce((a, b) => a + b, 0) / 1000).toFixed(0)} s in all: test/weights.json`);
+    console.log(`${files.length - failed.length} files weighed, ${(Object.values(took).reduce((a, b) => a + b, 0) / 1000).toFixed(0)} s in all: test/weights.json`);
   } else {
     console.error('usage: node tools/shard-test.js --list k/N | --summary N | --weigh [--jobs N] | --run [k/N] [-- <node --test flags>]');
     process.exit(2);

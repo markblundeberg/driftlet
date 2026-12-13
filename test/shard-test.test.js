@@ -38,3 +38,8 @@ test('a file absent from test/weights.json weighs the mean of known weights, and
   const worst = Math.max(...totals);
   assert.ok(worst <= 1.15 * ideal, `4-shard balance: worst ${(worst / 1000).toFixed(1)}s vs ideal ${(ideal / 1000).toFixed(1)}s`);
 });
+
+test('most test files have a weight of their own, so CI\'s shards end together', () => {
+  const files = discoverTests(), weights = loadWeights(), unweighed = files.filter((f) => !(f in weights));
+  assert.ok(unweighed.length <= files.length / 5, `${unweighed.length} of ${files.length} test files aren't in test/weights.json: node tools/shard-test.js --weigh (some 15 minutes) times them all again`);
+});
