@@ -279,7 +279,9 @@ console.log(`E_c rises ${(Ec(end) - Ec(0)).toFixed(4)} eV, E_v ${Math.abs(Ev(end
   device, $`\phi`$ in that convention. A real polarization, a polar crystal's, goes in the same
   way: GaN's at an AlGaN face is a `sheetCharge`, a graded one a `fixedCharge` profile.)
 - **Faces and contacts read the edge**: an alignment (`step`) beside a graded region is between
-  the standard levels at its edge, and a bath at a graded end is the material as it is there.
+  the standard levels at its edge, and a bath at a graded end is the material as it is there. Between two
+  regions of one material a face needs no entry, graded or not: $`\phi`$ is continuous there, and a grade that
+  ends at another $`\mu^\circ`$ than its neighbour's leaves that step in the band.
 - **Not graded**: the $`c_{\mathrm{ref}}`$ of a species under lattice or Debye–Hückel statistics,
   a built-in $`D_{\mathrm{inhomog}}(x)`$ within a region (another convention's polarization is
   fixed charge: above), and kinetics (a reaction's rate constants are the material's).
@@ -859,6 +861,7 @@ regions it runs in.
 ```js nocheck
 light: {
   sun: { material: 'Si', flux: 1e-3, alpha: 1e6 },                 // a beam: mol/(m²·s) of photons, absorbed at α (1/m)
+  blue: { flux: 1e-3, alpha: { AlGaAs: 2e7, GaAs: 1e6 } },         // a beam several materials absorb: each one's α, no material
   lamp: { material: 'Si', rate: 10, from: 0.9e-6, to: 1.1e-6 },    // or a uniform rate, mol/(m³·s), over [from, to]
 }
 ```
@@ -869,8 +872,39 @@ $`G = \Phi\alpha\,e^{-\alpha\,\mathrm{depth}}`$, entering from the left (`toward
 default) or the right (`'-x'`), its depth the path through its own `material`: other materials
 are transparent to it, and what isn't absorbed leaves the device. Each node takes what is
 deposited in its box, so the total generated is $`\Phi(1 - e^{-\alpha d})`$ on any grid. `from` and
-`to` (device x, m) bound either kind. A beam absorbed by several materials is one source per
-material.
+`to` (device x, m) bound either kind.
+
+**One beam through several materials** is one source, with `alpha` by material and no `material`. It is
+absorbed along its path, so what a window takes never reaches the layer behind it, at any
+thickness of either:
+
+```js
+import { compile, units } from 'driftlet';
+import { ohmic, semiconductor } from 'driftlet/kit';
+
+// blue light through a p-AlGaAs window into a GaAs junction
+const alloy = semiconductor('GaAs', { material: 'AlGaAs' });
+alloy.materials.AlGaAs.species['h+'].mu0 = units.eV(1.80); // its gap; the mobilities are still GaAs's
+const dev = compile({
+  T: 300, library: [alloy, semiconductor('GaAs')],
+  regions: [
+    { name: 'window', material: 'AlGaAs', length: units.um(0.1), acceptors: units.perCm3(1e18) },
+    { name: 'emitter', material: 'GaAs', length: units.um(0.5), acceptors: units.perCm3(1e17) },
+    { name: 'base', material: 'GaAs', length: units.um(2.5), donors: units.perCm3(1e17) },
+  ],
+  interfaces: { 'window|emitter': { step: { species: 'e-', value: units.eV(-0.23) } } },
+  contacts: { left: ohmic({ carriers: ['h+'], V: 0, phi: 'uncharged' }), right: ohmic({ carriers: ['e-'], V: 0, phi: 'uncharged' }) },
+  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { AlGaAs: 4e8, GaAs: 4e8 } }],
+  light: { blue: { flux: 1e-3, alpha: { AlGaAs: 2e7, GaAs: 1e6 } } },
+  grid: { hmin: units.nm(0.5), hmax: units.nm(25) },
+});
+const share = (r) => { const { absorbed, transmitted } = r.light.blue; return [absorbed.window, absorbed.emitter + absorbed.base, transmitted].map((x) => `${(100 * x / 1e-3).toFixed(1)}%`).join(', '); };
+console.log(share(dev.solve())); // => 86.5%, 12.9%, 0.7% (the window, the GaAs, and out of the back)
+console.log(share(dev.edit({ 'regions/window/length': units.nm(25) }).solve())); // => 39.3%, 57.6%, 3.0%
+```
+
+A material `alpha` doesn't name is transparent to the beam. Two sources of one material each are two beams, and each takes all of its
+own flux; where two have the same flux and go the same way, the result asks whether they were meant as one (`definition.beam-twice`).
 
 For the AM1.5G reference spectrum in crystalline silicon at 300 K, use
 `light: siliconSunlight()` from [the kit](kit.md#sunlight).
@@ -894,7 +928,8 @@ measured: [a template](templates.md#a-lamp-switched-off-the-photovoltages-decay)
 
 Each result reports `light[name]`: `{ rate, total, multiple }`, the events it makes at every node
 (mol/(m³·s), each making `makes`; `NaN` outside its material), their total through the
-cross-section (mol/(m²·s)), read as `bulkReactions` are, and the call's multiple.
+cross-section (mol/(m²·s)), read as `bulkReactions` are, and the call's multiple. A beam also says where its
+photons went: `absorbed`, by region, and `transmitted`, what leaves the device; together they are its flux.
 
 It is a driven source, not a reservoir: its rate doesn't depend on the quasi-Fermi splitting, so
 there is no stimulated emission in it, and detailed balance with the light (Shockley–Queisser's)
@@ -1011,11 +1046,13 @@ a strictly neutral material of neutral species):
   neutral at equilibrium, computed once at compile (what `'bulk'` is with every species held; the
   plate then holds the field's charge in transients and under a rate link's current). For
   example, a Schottky barrier $`\phi_B`$ on n-type material with $`\mu^\circ_{\mathrm{e}^-} = 0`$ is
-  `zeroCharge: φ_B`. With a carrier linked in equilibrium, a pinned contact sets that carrier's
+  `zeroCharge: φ_B`. On p-type silicon a barrier $`\phi_B`$ for holes is `zeroCharge: E_g − φ_B`: either way it is
+  $`E_c - E_F`$ at the metal (eV), because the library's h⁺ has the gap for its $`\mu^\circ`$. With a carrier linked in equilibrium, a pinned contact sets that carrier's
   density at the edge,
   $`c_{\mathrm{edge}} = c_{\mathrm{ref}} \exp\big((z F\,\mathtt{zeroCharge} - \mu^\circ)/RT\big)`$, so a contact
   that injects holes at $`N_v`$ (their `cRef`, $`\mu^\circ = 0`$) is `zeroCharge: 0`, and a 0.5 eV
-  barrier for them is `zeroCharge: -0.5`. This is the contact for a layer of one carrier with
+  barrier for them is `zeroCharge: -0.5`. A plate that comes out holding more
+  carriers than a solid has atoms, its sign turned over or the other band's edge meant, says so (`definition.barrier`). This is the contact for a layer of one carrier with
   nothing to neutralise it (a hole-only organic diode), where local neutrality can't hold.
 - `capacitance: { C, zeroCharge }` (in place of `phi`): a gate or Stern layer to a conductor at
   the terminal voltage V. The displacement into the device is
@@ -2072,7 +2109,7 @@ limit of the model at that state or a likely input slip, such as a diffusivity o
 | `interfaces['A\|B']` | `{ flux, displacement, links, rates, made, oneWay, gates, planes, adsorbates, diffuse, sheetCharge, theta, bare, V, dipole }`: each linked species' flux left to right, the displacement through it (C/m², `null` where none passes), how each species crosses, each reaction's rate (`{ equation, rate, total }`), what the reactions make on each side (`made.left`, `.right`, `.surface`; negative for what they take), a permeability's one-way fluxes, and what the face has of the rest. `V` (a membrane's) and `dipole` throw saying why where the face has none |
 | `ports[name]` | what a port does along its window ([above](#what-a-result-reports)) |
 | `bulkReactions[k]` | `{ path, equation, rate, total, regions }`: the net forward rate at every node (mol/(m³·s)), and its total through the cross-section |
-| `light[name]` | `{ rate, total, multiple }`: what each light source generates, its events per node (mol/(m³·s); `NaN` outside its material) and their total through the cross-section, as `bulkReactions` read, at the call's multiple of the definition's light |
+| `light[name]` | `{ rate, total, multiple, absorbed, transmitted }`: what each light source generates, its events per node (mol/(m³·s); `NaN` outside its materials) and their total through the cross-section, as `bulkReactions` read, at the call's multiple of the definition's light; a beam's photons by the region that took them, and those that leave the device |
 | `amounts` | what the device conserves at its drive, each `{ label, amount, closed }`: the label in the definition's words (Ag \| AgNO₃ \| Ag's `"NO3- in region 'cell'"`; a trap's per-node states summed by region, on a 1 µm bar `"X0 + X- in region 'n' (each node's own, summed)"`; a terminal's charge as `"Q/F on port 'plate'"`, its charge over F, so mol/m² beside the rest, where `r.terminals.plate.charge` is Q in C/m²), the amount (mol/m²), and `closed`, false where a held current moves it (a plate charging). It follows the drive, not the verb: `[]` where the drive conserves nothing (every species' stretch open to a terminal held at a voltage: an insertion host at a held cell voltage), for a solve and an advance alike; hold a terminal at a current and what it exchanges is kept. Compare one result's with another's, or let `check(r)` do it |
 | `electrodes['A\|B']` | each conductor's face, by its name: the metal's `charge` (C/m²), its edge cell against the Debye length, and what its reactions `draw` across an analytic layer (each entry a reaction, by its index on the face and its `equation`, and a `species`) |
 | `electrolytes[k]` | each region of one cation and one anion: per node, the salt's `c`, `t0plus`, `conductivity` (S/m) and `thermodynamicFactor` |

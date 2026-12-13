@@ -283,7 +283,7 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   ideal solutions of one material). Every species that moves in the end region is in `c` (a trace,
   1e-6 or so, for one the bath holds none of) or in `sealed`. A closed beaker is refused until something measures
   φ: give one end an ion it holds, `ohmic({ carriers: ['Na+'], V: 0 })` (alone, it passes no current). A plain object works too (`terminal`,
-  and each species' link and `offset`): docs/templates.md works a Schottky barrier's.
+  each species' link and `offset`): docs/templates.md's Schottky barrier, `zeroCharge` φ_B on n-Si, E_g − φ_B on p-Si.
 - **Ports** are terminals attached sideways to a window `[x0, x1]` (device x) of one region: a
   source or drain, an injector, a reference electrode (`I: 0`), an electrode spread through a film,
   a gate along a channel, an axon's membrane, an insertion host's electrolyte.
@@ -302,12 +302,12 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   follows from the μ°.
 - **Recombination and light.** `{ equation: 'e- + h+ = 0', kf: { Si: k } }` gives a minority
   lifetime τ = 1/(k·N), N the majority density in mol/m³ (`kf: 1e8` is 0.6 µs at 1e16 cm⁻³); SRH
-  (`srh: { Si: { tauN, tauP } }`) and Auger (`auger`) go in place of `kf`, each route its own
+  (`srh: { Si: { tauN, tauP } }`) and Auger (`auger`) go in place of `kf`, each its own
   reaction. Traps whose charge matters: kit `trap()`. Light is `light: { sun: { material, flux,
   alpha } }` (a Beer–Lambert beam from the left, mol/(m²·s) of photons; `toward: '-x'` from the
-  right) or `{ material, rate }` (uniform, mol/(m³·s)); `makes: 'X'` makes an exciton instead of a
-  pair. A call turns it as it does a voltage: `light: 0.5` is half the definition's, `{ sun: 0 }` one
-  source off, `{ sun: pulse({ … }) }` a flash in `advance`. Kit's `solarPhotonFlux(Eg)` gives AM1.5G flux above Eg in eV.
+  right), through several layers one `{ flux, alpha: { AlGaAs: 2e7, GaAs: 1e6 } }`, or `{ material, rate }`
+  (uniform, mol/(m³·s)); `makes: 'X'` makes an exciton. A call turns it: `light: 0.5` is
+  half, `{ sun: 0 }` one off, `{ sun: pulse({ … }) }` a flash. Kit's `solarPhotonFlux(Eg)`: AM1.5G above Eg in eV.
 - **Electrode kinetics.** A face reaction's `k0` (mol/(m²·s)) is its rate with every participant
   at cRef: i₀ = nF·k0 there, and k0 = k°·cRef for a textbook k° in m/s (1 cm/s at 1 M is `k0: 10`).
   Butler–Volmer by default (`alpha` 0.5); `lambda: units.eV(0.5)` makes it Marcus–Hush–Chidsey.
@@ -322,21 +322,20 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   where a front spreads into coarser cells. Where a flux varies along a field (a drifting packet,
   light in a biased bar), keep `hmax` near kT/(qE), 2.6 µm at 100 V/cm: longer cells act as extra
   diffusion (warning `grid.drift`). `check(r)` judges a steady state's grid; rerun a transient on a
-  finer grid yourself.
+  finer grid.
 
 ## Reading the result
 
 - **A terminal** (a port is one): `r.terminals[name]` is `{ V, current, charge, supply }`, its
-  current into the device (A/m²), the charge its plate stores (C/m²), what it supplies of each
-  species (mol/(m²·s)).
+  current into the device (A/m²), its plate's charge (C/m²), each species it supplies (mol/(m²·s)).
 - **Where the carriers went**: `r.bulkReactions[k]` and `r.light[name]` are `{ rate, total }`, per
-  node (mol/(m³·s)) and over the device (mol/(m²·s); × F for a current). A face,
+  node (mol/(m³·s)) and over the device (mol/(m²·s); × F for a current), a beam's photons `absorbed` by region and `transmitted`. A face,
   `r.interfaces['A|B']`: `flux` (each species crossing, toward +x), `rates[k]` (`{ equation, rate,
   total }`), `diffuse`, `gates`, `theta`; a metal's charge `r.electrodes['A|B'].charge`; a port
   along its window `r.ports[name]` (`nodeCurrent`, `Vm`, `gates`). `check(r).text` prints each
-  species' whole ledger, usually the answer to "where does it go?", and `dissipation(r)` the power's
+  species' whole ledger, and `dissipation(r)` the power's
   (each terminal's `out` is `electrical`, −I·V, plus `chemical`, what a bath's ions carry beyond it:
-  what a clamp or a supply puts in is −Σ electrical, not −Σ out).
+  what a supply puts in is −Σ electrical, not −Σ out).
 - **Profiles**, plain arrays on `r.x`: `r.phi`, and per species `r.c[name]`, `r.mu[name]` (μ̄),
   `r.V[name]` (the species voltage μ̄/(zF): a quasi-Fermi level for e⁻ and h⁺), `r.Vstd[name]` (the
   standard level: a band edge; in volts E_c's line is the lower one, since E = −V) and

@@ -79,7 +79,8 @@
 // 'advance.waveform-dropped' (a state whose call drove a terminal by a waveform that goes on past where it
 // stopped, continued by a call that doesn't name that terminal: held at the wave's value there),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
-// covering under half its region: a profile is in device x), 'transport.doping-mobility' (lightly doped
+// covering under half its region: a profile is in device x), 'definition.barrier' (a pinned contact holding a carrier far
+// inside its band), 'definition.beam-twice' (two sources that look like one beam, each taking all of it), 'transport.doping-mobility' (lightly doped
 // Si mobility at 10¹⁷ cm⁻³ of dopants or more), 'units.D' (a definition's D over 1 m²/s),
 // 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after, and amounts as carry.amount's), 'carry.amount' (a conserved total the
@@ -119,7 +120,7 @@
 // interfaces['A|B'] = { flux: { species }, displacement, gates, planes, adsorbates, rates, made,
 // oneWay, diffuse, V, dipole, sheetCharge (a pinned or capacitive face's), and on a conductor face with a surface theta { species } and bare } (V
 // and dipole throw why where the face has none: readout.js
-// faceReadouts), ports[name], bulkReactions, light[name] = { rate, total, multiple }, amounts (what the device
+// faceReadouts), ports[name], bulkReactions, light[name] = { rate, total, multiple, and a beam's absorbed and transmitted }, amounts (what the device
 // conserves: [{ label, amount, closed }]), electrolytes, mixtures, and the indicators (electrodes['A|B'],
 // resolution, layers, neutralBulk, gridLayers). On a failed result each
 // readout it lacks, and its state, throws a ResultError naming the reason when read; those
@@ -803,7 +804,7 @@ function withGridError(raw, accepted, def) {
   } catch { return raw; }
   if (!warning || (warning.trust === 'none' && said('grid.debye'))) return raw;
   // (a reading's error, sized, beside the layers that make it: a page needs one of the two, and the next solve judges the new grid)
-  const { spec } = accepted.model, told = raw.warnings ?? [], at = (w) => spec.grid.nodeRegion[w.node], sized = (w) => w.code === 'grid.debye' && warning.trust !== 'none' && warning.regrid.regions[spec.regions[at(w)].name];
+  const { spec } = accepted.model, told = raw.warnings ?? [], at = (w) => spec.grid.nodeRegion[w.node], sized = (w) => w.code === 'grid.debye' && !w.note && warning.trust !== 'none' && warning.regrid.regions[spec.regions[at(w)].name];
   const packed = crowded(told), past = warning.node >= 0 ? packed.has(wording(spec).region(at(warning))) : packed.size > 0;
   return { ...raw, warnings: [...told.map((w) => (sized(w) ? { ...w, note: true, message: `${w.message.slice(0, w.message.search(/(?<=[.:]) (Set|Give) /) >>> 0)} The grid warning beside this one mends it.` } : w)), past ? aside(warning) : warning] };
 }

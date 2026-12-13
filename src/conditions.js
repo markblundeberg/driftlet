@@ -318,7 +318,7 @@ function concentrated(model, u, uLo, Vhat) {
 // thinner than an atom, so a finer grid only follows it down, and what a warning says of the grid steps aside for that.
 const CROWDED = 2;
 export const crowded = (warnings) => new Set(warnings.filter((w) => w.code === 'statistics.concentrated' && w.severity > CROWDED).map((w) => w.record));
-export const aside = (w) => ({ ...w, note: true, message: `${w.message.slice(0, w.message.search(/(?:\. (?:Set|Give|Use|Divide)|\. Cells \d)/))}. A finer grid can't mend that while the concentration there is past what a solution holds.` });
+export const aside = (w, why = "A finer grid can't mend that while the concentration there is past what a solution holds") => ({ ...w, note: true, message: `${w.message.slice(0, w.message.search(/(?:\. (?:Set|Give|Use|Divide)|\. Cells \d)/))}. ${why}.` });
 
 export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   const out = [], acc = new Float64Array(2), worst = new Map(); // record → its worst node's
@@ -358,6 +358,11 @@ export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   for (const w of compressed(model, u, uLo)) out.push(w);
   const packed = crowded(out);
   for (const w of unresolved(model, u, uLo, Vhat, elapsed)) out.push(packed.has(`region:${grid.nodeRegion[w.node]}`) ? aside(w) : w);
+  // (what a contact's barrier far inside a band makes of its plate's node is the contact's to mend: definition.barrier)
+  for (const { side } of (model.spec.warnings ?? []).filter((w) => w.code === 'definition.barrier')) {
+    const plate = side === 'left' ? 0 : grid.nNodes - 1;
+    out.forEach((w, k) => { if (w.node === plate && ['statistics.degenerate', 'grid.debye'].includes(w.code)) out[k] = aside(w, `That comes of the ${side} contact's zeroCharge`); });
+  }
   for (const w of drifting(model, u, uLo, Vhat, elapsed)) out.push(w);
   if (elapsed < Infinity) for (const w of trapped(model, u, uLo, Vhat)) out.push(w);
   // (in the definition's names, as every verb's are: names.js)

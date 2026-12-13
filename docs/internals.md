@@ -579,9 +579,11 @@ Both are under ideal statistics. Tests: flow.test.js.
 
 `light: [{ name, material, makes, from, to, toward, flux, alpha | rate }]` is a declared source:
 Beer–Lambert, or a uniform rate. Each node's channel is `driven`, at a constant rate, and takes what
-is deposited in its box, so the light makes A_entry·Φ·(1 − e^(−αd)) on any grid and through any
-cross-section, d its own material's length in [from, to] (other materials are transparent to it; a
-beam absorbed by two is one source per material).
+is deposited in its box, so the light makes A_entry·Φ·(1 − e^(−τ)) on any grid and through any
+cross-section, τ the sum of α × length over the materials that take it in [from, to]: `absorbs`, one entry for
+a number `alpha`, one for each of `alpha: { Si: … }` (any other material is transparent to it). Two sources of
+one material each don't know of each other, hence `definition.beam-twice`; the map is also how an author says
+that two colours of one flux are meant.
 
 - **The call's multiple is a drive** (`light: 0.5`). The drive sample holds one for each source after
   the terminals' entries (`layout.drives` in all), and assemble.js multiplies the rates of the channels
@@ -597,6 +599,8 @@ beam absorbed by two is one source per material).
 - **A light that jumps is a corner, no jump** (advance.js `relight`): nothing is stored in it and it
   makes no net charge, so no algebraic row reads it. The state stands, with no projection and no
   impulse, and the steps restart.
+- **A statistics model changes nothing in it**: the channel's rate is constant, and what is stored or
+  recombines reads the model.
 - **There is no stimulated emission or band filling in it.** Detailed balance with the light
   (Shockley and Queisser's) appears only with a radiative recombination you add.
 - **The ledger** (probe.js `ledger`): at a steady state, what the light brings in at the levels of
@@ -1318,6 +1322,8 @@ code there, and below. A warning is never a refusal.
 | `definition.profile` | a table covering under half its region | |
 | `definition.mu0T` | μ° for another temperature, where something reads them | |
 | `definition.host-mu0` | an OCV table whose μ at half full is 20 RT or more below the species' `mu0`, so the rate read against it is tiny | |
+| `definition.barrier` | a pinned contact whose law puts more than 10⁶ mol/m³ of e⁻, h⁺ or a band carrier at its plate, a solid's atoms several times over (0.26 eV inside silicon's band), or a Fermi–Dirac one 0.5 eV inside its band (its `statistics.degenerate` and `grid.debye` at the plate are then notes) | |
+| `definition.beam-twice` | beams of one flux going one way, each with a number for `alpha`, whose materials take 1% or more of the photons twice | |
 | `units.D` | a diffusivity over 1 m²/s | |
 | `units.gates` | Hodgkin and Huxley's gates at rates for another temperature | |
 | `transport.doping-mobility` | silicon's lightly doped mobility at 10¹⁷ cm⁻³ of dopants or more | |

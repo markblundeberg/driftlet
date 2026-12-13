@@ -450,7 +450,7 @@ settled near full (x̄ 0.62 to 0.98), and 2.0's is symmetric about half full.
 | a port's window of no width (`to === from`) | — | **not built** (ROADMAP, Next) |
 | a port's `area` as a profile | — | **not built** (ROADMAP, Next) |
 | `photogeneration(…)` in `bulkReactions` | `light: { name: { material, flux, alpha } }` | kit row below |
-| one light through several materials | one source per material | **not built** (ROADMAP, Next) |
+| one light through several materials | `light: { name: { flux, alpha: { AlGaAs: 2e7, GaAs: 1e6 } } }`, with no `material` | — |
 | statistics `{ type: 'insertion', species: ['Li+', 'e-'], cMax, A }` (an insertion host: the ion and its carrier, each with its own `D`) | a conductor's `inserted: { Li: { D, mu0, cMax, g } }`, the neutral Li⁰ on a lattice, met by a port's reaction (docs/statistics.md); 1.x's regular-solution `A: [Ω]` is Frumkin's `g = −2Ω/RT`. Its chemical diffusivity is $`(1-x)`$ times 1.x's at the same `D` (change 5): scale `D` to keep a measured one | refused, naming `inserted` |
 | statistics `ocv: { x, E, muRef }` (an insertion host) | a conductor's `inserted` species with `ocv: { x, E, muRef, z }` in place of Frumkin's `g`: E against a reference where its μ is `muRef` (default 0), μ = muRef − zFE, z the ion's charge (default 1); 1.x's interpolant, so 1.x's compositions on one table to 1e-13. Its `mu0` is the reference a reaction's rate reads its activity against | — |
 | custom statistics (`evaluate`, a function) | named by a string through `compile(def, { extensions })` | **not built** (ROADMAP, Next) |
