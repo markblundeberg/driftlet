@@ -3,7 +3,7 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
-## Unreleased
+## 2.4.0 (2026-12-12)
 
 A state carried onto an edited or regridded device (`carry`, `regrid`, `edit`, and every `live().edit`) now starts from the
 right place. Several of these were wrong with `ok: true`, so a page with a thickness slider, or one that edits a device
