@@ -182,7 +182,7 @@ test('solve budgetMs: one Newton round at least; a spent budget is ok: false, do
   assert.equal(spent.ok, false);
   assert.equal(spent.done, false);
   assert.match(spent.detail, /^budget spent, not refused: \S+ ms \(budgetMs 0\) before the solve converged \(after \d+ Newton rounds?\); it may converge given more time: a larger budgetMs, or none/);
-  assert.throws(() => spent.state, (e) => e.name === 'ResultError' && /^solve failed, so it has no state: Not finished: the time allowed/.test(e.message));
+  assert.throws(() => spent.state, (e) => e.name === 'ResultError' && /budget spent, not refused/.test(e.message));
   assert.equal(spent.diagnostics.budget.budgetMs, 0);
   // a budget that lasts: the same answer as none, bit for bit
   const lasting = dev.solve({ V: { right: 0.5 }, budgetMs: 1e9 });

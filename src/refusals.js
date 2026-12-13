@@ -122,7 +122,7 @@ const SAYS = {
   rest: () => ({ code: 'advance.start', reason: `driftlet couldn't find this device at rest, with no current, where a cold run at a held current starts. Give it a start: dev.advance({ from: dev.solve({ V: … }), … }).` }),
   state: () => ({ code: 'from.unsteady', reason: `The state given as from doesn't satisfy this device's equations, so a run can't start there. Settle it first: from: dev.solve({ from }).` }),
   unsteady: (f, c) => ({ code: 'from.unsteady', reason: `The state given as from isn't steady closely enough for ${c.verb}. Solve from it first: from: dev.solve({ from }).` }),
-  budget: (f) => ({ code: 'solve.budget', reason: `Not finished (budget spent, not refused): the ${fig(f.budgetMs, 4)} ms allowed ran out before the solve was done. Give it a larger budgetMs, or none.` }),
+  budget: (f) => ({ code: 'solve.budget', reason: `Not finished (budget spent, not refused): the ${fig(f.budgetMs, 4)} ms allowed ran out before the solve was done. Give it a larger budgetMs, or call solve() without one.` }),
   unsupported: (f, c) => ({ code: 'drive.unsupported', reason: `driftlet can't yet solve with a current held${f.terminal ? ` at '${f.terminal}'` : ''} on this kind of contact${f.terminal ? `. Hold its voltage instead, V: { ${key(f.terminal)}: … }` : ': hold its voltage instead'}${c.verb === 'solve' ? ', or use advance' : ''}.` }),
 
   // --- steps in time
