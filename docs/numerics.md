@@ -537,14 +537,16 @@ solve](internals.md#steady-solve)):
    `diagnostics.equilibrium` (`{ terminal, V }`, the rest's voltage).
 6. Where none of that found a start (not where a ramp met a limit), the last retries, within a fixed
    amount of work, so that a setting with no answer is still told in time. A terminal behind a
-   resistance that no steady current can pass is solved held at its source's voltage, where it rests.
-   From a state, **a walk** to the drive asked, in steps of at most 0.2 V. Then the cold start again with Newton's steps **taken in densities**: a level whose own correction
-   is past one thermal unit moves by the logarithm of what its density would grow by. (A face that
-   puts electrons into a layer holding none asks their level for $`10^{20}\,V_T`$, and the cap on a
-   step then holds everything else still.) Then a cell at a held current solved **from its other
-   end**, and then the walk from the device's open circuit, or a nearby drive that solves. Where the device has several steady states, the walk's is the one
-   its open circuit leads to as the supply is turned up. A held current past the fold a current ramp
-   stalls at (a switch's) is marched in its voltage again, onto the leg a source would jump to. `diagnostics` says which: `atSource`,
+   resistance that no steady current can pass is solved held at its source's voltage, where it
+   rests. From a state, **a walk** to the drive asked, in steps of at most 0.2 V. Then the cold
+   start again with Newton's steps **taken in densities**: a level whose own correction is past one
+   thermal unit moves by the logarithm of what its density would grow by. (A face that puts
+   electrons into a layer holding none asks their level for $`10^{20}\,V_T`$, and the cap on a step
+   then holds everything else still.) Then a cell at a held current solved **from its other end**,
+   and then the walk from the device's open circuit, or a nearby drive that solves. Where the device
+   has several steady states, the walk's is the one its open circuit leads to as the supply is
+   turned up. A held current past the fold a current ramp stalls at (a switch's) is marched in its
+   voltage again, onto the leg a source would jump to. `diagnostics` says which: `atSource`,
    `densities`, `otherEnd`, or `walk` (`{ from, runs }`).
 
 Each stage ends in the same Newton and the same identities; none returns a state at another drive or
