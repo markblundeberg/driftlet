@@ -326,6 +326,10 @@ const ISLAND_RATIO = 1e-8;
 // The slow parts (slow-cut.js's witnesses) one Newton run takes as islands: a stretch with two barriers has two. And
 // those of a state it returned, by its u, for the refinement of that state.
 const MAX_SLOW_PARTS = 8, partsOf = new WeakMap();
+// SHARP: the level change, in stepTol, a slow part's balance is held to for a state's promise (the checks allow 10). A
+// bound read off the last correction is blind to a part's level as the rows are, so a part it finds RESOLVED·stepTol off
+// or more takes the bound away, and the refinement solves for it.
+const SHARP = 1e-4;
 
 // What a converged run's finish bounds (the module head's promise). SUPERLINEAR: the most the last full step
 // may contract by and still be read as Newton's quadratic finish (slow tails contract by 0.3 or more,
@@ -1049,7 +1053,7 @@ function slowPart(model, u, ws, delta, opts, laws, vres) {
   const L = model.layout;
   return slowCut(L, u, ws, {
     relative: opts.kirchhoffTol + 64 * Number.EPSILON, level: 10 * Math.max(opts.atolRT, opts.stepTol), velocity: new Map([...vres].map(([v, res]) => [v, 10 * res])),
-    more: () => Float64Array.from(incidence(L).channels, (c) => 10 * c.scale * drift(c, ws, delta)), spare: spareRows(model, laws),
+    more: () => Float64Array.from(incidence(L).channels, (c) => 10 * c.scale * drift(c, ws, delta)), spare: spareRows(model, laws), sharp: { relative: 64 * Number.EPSILON, level: SHARP * opts.stepTol, velocity: 0.1, off: RESOLVED * opts.stepTol },
   });
 }
 
@@ -1358,10 +1362,14 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       let k = judged.kirchhoff ?? judged.stretches ?? judged.cuts;
       // (a witness of a slow part: its summed balance is the equation Newton's rows couldn't see. Newton goes on from
       // here with it as an island's row, and every check comes again)
-      if (!k && verdict.status === 'fail') {
+      // (blurred: one too small for the checks and too large for the promise, unless it has its row already. The refinement
+      // takes it as a part: failing there keeps the state it refines)
+      const blurred = verdict?.blurred && !slow.parts.some((p) => p.rows.length === verdict.blurred.rows.length && p.rows.every((r, q) => r === verdict.blurred.rows[q])) ? verdict.blurred : null;
+      const witness = k ? null : verdict.status === 'fail' ? verdict : correctionTol !== undefined ? blurred : null;
+      if (witness) {
         strength = rowStrength(L);
-        const part = slow.parts.length < MAX_SLOW_PARTS ? asIsland(L, verdict, replaced) : null;
-        slow.words ??= { reason: verdict.reason, fault: verdict.fault };
+        const part = slow.parts.length < MAX_SLOW_PARTS ? asIsland(L, witness, replaced) : null;
+        if (witness === verdict) slow.words ??= { reason: verdict.reason, fault: verdict.fault };
         if (part && opts.identities !== false && withCutIslands([...slow.parts, part], [], strength)) {
           slow.parts = [...slow.parts, part];
           previousSize = undefined;
@@ -1369,8 +1377,10 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
           passing.length = recent.length = 0;
           continue;
         }
-        k = judged.slow = slow.words.reason;
-        if (opts.identities !== false) return { ok: false, fault: slow.words.fault, reason: k, diagnostics };
+        if (witness === verdict) {
+          k = judged.slow = slow.words.reason;
+          if (opts.identities !== false) return { ok: false, fault: slow.words.fault, reason: k, diagnostics };
+        }
       }
       if (k && opts.identities !== false) return { ok: false, fault: UNVERIFIED, reason: k, diagnostics };
       if (tm) {
@@ -1382,7 +1392,8 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       const finishRatio = previousSize > 0 ? finishSize / previousSize : NaN;
       const finish = { ratio: Number.isFinite(finishRatio) ? finishRatio : null, rows: border?.islands && (useIslands || !slow.parts.length) ? 'islands' : 'plain' };
       const unbounded = atFloor ? { why: floorWords(atFloor, finishSize <= stopTol, stopTol), within: Math.max(atFloor.rounding, atFloor.correction) }
-        : verdict?.status === 'undecided' ? { why: `whether a part of the device that only slow flows reach sits where the start left it couldn't be decided: ${verdict.why}`, within: null } : finishUnbounded(L, ws, replaced, finishSize, finish, diagnostics.matrix === 'regular', opts.stepTol);
+        : verdict?.status === 'undecided' ? { why: `whether a part of the device that only slow flows reach sits where the start left it couldn't be decided: ${verdict.why}`, within: null }
+        : blurred ? { why: `a part of the device only slow flows reach is some ${blurred.off.toExponential(1)} RT or more from where its balance closes, which the last correction can't see`, within: null } : finishUnbounded(L, ws, replaced, finishSize, finish, diagnostics.matrix === 'regular', opts.stepTol);
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), ...(start.recipe && { recipe: start.recipe }), controls: model.controlsOf(Vhat) };
       // (ws is the evaluation at (u, uLo, V̂): its warnings and readouts read it again)
       rememberEvaluation(model, u, uLo, Vhat, ws);
