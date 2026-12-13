@@ -802,7 +802,7 @@ function conservation(owner, r) {
   if (r.kind !== 'advance') return { name: 'conservation', ok: null, summary: `a ${r.kind}'s stepped state: what it conserves is checked on the advance that made it` };
   // (a light on at any time in the call made what it makes: what is conserved is the lit device's, unless it was
   // off throughout)
-  const lit = waves.some((w) => w.k === 'light') ? model.whole : model, D = lit.facts, drive = lit.drive(r.state.controls ?? {});
+  const lit = waves.some((w) => w.k === 'light') ? model.whole ?? model : model, D = lit.facts, drive = lit.drive(r.state.controls ?? {});
   if (!drive.conserved?.length) return { name: 'conservation', ok: true, summary: 'nothing to conserve (every amount is open to a terminal held at a voltage, or reacts)' };
   let start = from;
   if (!start) {

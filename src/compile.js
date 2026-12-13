@@ -39,8 +39,7 @@
 // a channel's its c.lamp), so whatever evaluates the model at a state's sample reads its light.
 // at(controls) is the model as the drive leaves it: this one, or, where a light at 0 is all that made a
 // species, a view of it whose facts conserve that species (facts.js darkFacts), as the device without the
-// light does. A view shares the layout and the key, so a state is of both, read at its own controls; whole is
-// the model itself.
+// light does. A view shares the layout and the key, so a state is of both, read at its own controls.
 import { normalize, SliceError } from './definition.js';
 import { records as featureRecords } from './features.js';
 import { alignNeutral } from './alignment.js';
@@ -190,7 +189,7 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
     };
   };
   // (the lights that make anything: one the definition leaves dark has no channel)
-  const lit = new Set(L.channels.map((c) => c.lamp).filter((k) => k >= 0)), views = new Map();
+  const lit = new Set(L.channels.map((c) => c.lamp).filter((k) => k >= 0)), viewsOf = new WeakMap();
   let key = null;
   const model = {
     // (the records too: two models of one definition whose records differ are two models. Made when first asked: a device a carry
@@ -209,15 +208,15 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
     // warnings already are)
     named: (text) => named(spec, text),
     drive: driver(facts),
-    get whole() { return model; },
-    // the model with the lights the controls hold at 0 dark (the head)
+    // the model with the lights the controls hold at 0 dark (the head); whole is a view's own model, null on it
+    whole: null,
     at(controls) {
-      const off = lights.map((name, k) => (controls?.light?.[name] === 0 ? terminals.length + k : -1)).filter((k) => lit.has(k));
-      if (!off.length) return model;
-      const k = off.join();
+      const whole = this.whole ?? this, off = lights.map((name, k) => (controls?.light?.[name] === 0 ? terminals.length + k : -1)).filter((k) => lit.has(k));
+      if (!off.length) return whole;
+      const k = off.join(), views = viewsOf.get(whole) ?? viewsOf.set(whole, new Map()).get(whole);
       if (!views.has(k)) {
         const D = darkFacts(facts, new Set(off));
-        views.set(k, D === facts ? model : Object.freeze({ ...model, facts: D, drive: driver(D), whole: model }));
+        views.set(k, D === facts ? whole : Object.freeze({ ...whole, facts: D, drive: driver(D), whole }));
       }
       return views.get(k);
     },

@@ -751,7 +751,7 @@ export function advance(model, state, drive, options) {
     const d = typeof drive === 'function' ? (t, side) => fillControls(at.model, drive(t, side), own) : at.controls;
     // (a switch named at the call says what its carry said, but carry.restart: the call's own restart)
     // (a drive in time can light a source it starts dark: the model as lit, whose laws hold either way)
-    const r = advanceRun(typeof drive === 'function' ? at.model.whole : at.model, at.state, d, options);
+    const r = advanceRun(typeof drive === 'function' ? at.model.whole ?? at.model : at.model, at.state, d, options);
     if (at.warnings?.length && r.ok) r.warnings = [...at.warnings, ...(r.warnings ?? [])];
     return told(at.model?.spec, r);
   } catch (error) {

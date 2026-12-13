@@ -164,7 +164,7 @@
 // readout.js).
 import { compile, copyDefinition } from './compile.js';
 import { profileAt, c0At } from './definition.js';
-import { evaluate, affine, workspace } from './assemble.js';
+import { evaluate, affine } from './assemble.js';
 import { ideal } from './constitutive.js';
 import { coverageStore } from './adsorption.js';
 import { tableStore } from './host.js';
@@ -201,8 +201,9 @@ const families = new WeakMap(); // model → { root, byKinds, byKey }
 // from (a state holds only its model's key), so one no longer held is gone from the chain
 const parents = new WeakMap();
 // (a model's view with its lights dark is of its family: compile.js at)
+const wholeOf = (model) => model.whole ?? model;
 function familyOf(model) {
-  model = model.whole;
+  model = wholeOf(model);
   let f = families.get(model);
   if (!f) {
     f = { root: model, byKinds: new Map([[kindsKey(model, {}), model]]), byKey: new Map([[model.key, model]]) };
@@ -273,7 +274,7 @@ export function stateModel(model, state) {
 }
 function ofState(model, state) {
   if (!state || !model) return null;
-  if (state.modelKey === model.key) return model.whole;
+  if (state.modelKey === model.key) return wholeOf(model);
   const fam = familyOf(model);
   if (fam.byKey.has(state.modelKey)) return fam.byKey.get(state.modelKey);
   // (a variant compiled elsewhere, a Worker's: its controls name its kinds; the key decides)
@@ -338,16 +339,8 @@ export function atCall(model, state, controls = {}, verb = 'solve') {
     }
     m = m2;
   }
-  const full = fillControls(m, controls, s?.controls), lit = m.at(full);
-  // (a light going on or off can change what the device conserves: the state's amounts of those are the new
-  // laws' targets. A driver's own arrays, of no key, bring its own)
-  if (s?.modelKey !== undefined && m.at(s.controls) !== lit) s = { ...s, targets: heldTotals(lit, s.u, s.uLo, s.driveSample ?? lit.driveSample(s.controls ?? {})) };
-  return { model: lit, state: s, controls: full, warnings: warned };
-}
-
-// each combination the drive conserves, its total at a state: the targets of the laws a solve from it holds
-export function heldTotals(model, u, uLo, drive, ws = evaluate(model, u, uLo, drive, workspace(model))) {
-  return conservedTotals(model.drive().conserved, stateFacts(model.layout, model.facts, ws).amounts);
+  const full = fillControls(m, controls, s?.controls);
+  return { model: m.at(full), state: s, controls: full, warnings: warned };
 }
 
 // controls with each terminal and light they don't name as the state has it (own: the state's controls), R
@@ -476,7 +469,7 @@ export function carry(model, state, { from } = {}) {
     if (!model || !model.layout) return told(undefined, { ok: false, reason: 'carry: a compiled model is required' });
     if (!state || typeof state !== 'object' || !state.u) return told(model.spec, { ok: false, reason: `carry: a state is required (a solve's, an advance's or a branch's), got ${state === null ? 'null' : typeof state}` });
     const own = stateModel(model, state);
-    if (own?.whole === model.whole) return told(model.spec, { ok: true, state, warnings: [], carried: { same: true } });
+    if (own && wholeOf(own) === wholeOf(model)) return told(model.spec, { ok: true, state, warnings: [], carried: { same: true } });
     const said = (r) => told(model.spec, r.ok ? r : { ...r, reason: `carry: ${r.reason}` });
     if (own) return said(carryBetween(model, own, state));
     const old = from ? stateModel(from, state) : origin(model, state);

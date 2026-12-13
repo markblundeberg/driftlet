@@ -134,7 +134,7 @@ test('light 0 is dark: V_oc, every current and every reaction 0 as the edit to 0
   sameState(ok(dev.solve({ from, light: 1 })), lit, 'lit again');
 });
 
-test('light 0 conserves what the dark device conserves: a sealed species only the light makes', () => {
+test('light 0 conserves what the dark device conserves: a sealed species only the light makes, and one only another does', () => {
   const X = { ...slab({ rx: { kf: { abs: 1e8 } } }) };
   X.species = [...X.species, { name: 'X', z: 0, cRef: 1 }, { name: 'Y', z: 0, cRef: 1 }];
   X.materials = { abs: { epsr: 0, species: { ...X.materials.abs.species, X: { D, mu0: 0 }, Y: { D, mu0: 0 } } } };
@@ -144,11 +144,14 @@ test('light 0 conserves what the dark device conserves: a sealed species only th
   const off = ok(dev.solve({ light: 0 }));
   assert.deepEqual(off.amounts.map((a) => [a.label, a.closed]), ok(dark).amounts.map((a) => [a.label, a.closed]));
   off.amounts.forEach((a, k) => close(a.amount, dark.amounts[k].amount, 1e-12, a.label));
+  // (and an advance's state holds the same amounts as laws, which check() reads a cold start's against)
+  assert.equal(ok(dev.advance({ from: off, by: 1e-9 })).state.targets.length, 2);
   // (lit, X piles up without end, and there is no steady state to find)
   assert.equal(dev.solve({ light: { lamp: 0 } }).ok, false);
   // a flash of one makes exactly its photons' worth, and then, dark, a solve keeps it; so with the other, whose
   // amount is the one conserved while the first is on
   const flash = ok(dev.advance({ from: off, light: { sun: pulse({ width: 1e-6, amplitude: 1 }) }, by: 2e-6 }));
+  assert.equal(flash.state.targets.length, 2);
   assert.ok(check(flash).items.find((i) => i.name === 'conservation').ok !== false);
   const kept = ok(dev.solve({ from: flash, light: 0 }));
   close(kept.c.X[3], 1 + 1e-6, 1e-12, 'X');
@@ -172,6 +175,9 @@ test('a transient stepped in light is the carried one: lamp off, lamp to half, a
         assert.ok(Math.abs(a.terminals.right.current - b.terminals.right.current) <= 2 * 3e-3 * big, `${what}: ${a.terminals.right.current} against ${b.terminals.right.current} A/m²`);
         assert.ok(Math.abs(a.terminals.right.V - b.terminals.right.V) <= 2 * 3e-3 * 0.026, `${what}: ${a.terminals.right.V} against ${b.terminals.right.V} V`);
         assert.equal(a.impulses, undefined, `${what}: a light passes no impulse`);
+        // (and no more work than the carried state's run)
+        const tries = (r) => r.diagnostics.accepted + r.diagnostics.rejected;
+        assert.ok(tries(a) <= tries(b) + 2, `${what}: ${tries(a)} steps tried, the carried run ${tries(b)}`);
       }
     }
   }
