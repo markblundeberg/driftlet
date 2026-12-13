@@ -1,4 +1,4 @@
-// The slice's four devices as 1.x definitions (docs/device.md), shared by its tests. Each comes
+// The slice's four devices as 1.x definitions (docs/definition.md), shared by its tests. Each comes
 // with the analytic prediction its test checks; the numbers are SI, the semiconductor's at 300 K.
 import { FARADAY as F, GAS_CONSTANT as R, AVOGADRO } from '../src/constants.js';
 import * as dual from '../src/dual.js';

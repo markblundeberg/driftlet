@@ -2,7 +2,7 @@
 // internals.md "Bulk reactions and recombination"; statistics.js inConcentrations): a bulk reaction, SRH and
 // Auger, Butler–Volmer at a resolved face, drawn across an analytic layer, and through a port's
 // window (its surface's sites too), an adsorbate's exchange at an inner plane, and a membrane's
-// permeability (GHK at the planes' concentrations, device.md). Each device puts its participants
+// permeability (GHK at the planes' concentrations, faces.md). Each device puts its participants
 // under a model (a lattice, Debye–Hückel, Redlich–Kister, Fermi–Dirac), sets random states by hand
 // (no solve), and reads each channel's rate from the assembler against its documented law at the
 // stores' concentrations: the store reads the model, which is what a prefactor must read; the

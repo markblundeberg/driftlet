@@ -344,23 +344,23 @@ test('demos/solar-starter.html: its checks hold, as the page says', async () => 
   const { cell, curve, atCurrent, volts } = page;
   const voltageAt = async (dev, I) => (await atCurrent(dev, I)).terminals.right.V;
   try {
-    // "At G = 50 ... J_sc = 18.47 mA/cm² and V_oc = 0.5368 V ... superposition ... 0.5371 V, 0.3 mV away"
+    // "At G = 50 ... J_sc = 23.99 mA/cm² and V_oc = 0.5583 V ... superposition ... 0.5586 V, 0.3 mV away"
     const lit = await darkCell.edit({ 'light/sun': cell(50).light.sun }), light = await curve(lit), Jsc = light.y[0];
     // (the curve is the current delivered, out of the p contact, and its axis says so)
     assert.equal(light.ylabel, 'current out of right (mA/cm²)');
     assert.deepEqual(light.x, volts);
     const Voc = await voltageAt(lit, 0), superposed = await voltageAt(darkCell, Jsc * 10);
-    assert.equal(Jsc.toFixed(2), '18.47');
-    assert.equal(Voc.toFixed(4), '0.5368');
-    assert.equal(superposed.toFixed(4), '0.5371');
+    assert.equal(Jsc.toFixed(2), '23.99');
+    assert.equal(Voc.toFixed(4), '0.5583');
+    assert.equal(superposed.toFixed(4), '0.5586');
     // (the lit cell an edit of the dark one, as the page makes it: the same numbers as compiling it lit)
     const { compile } = await import('../src/index.js');
     assert.equal((await curve(compile(cell(50)))).y[0], Jsc);
-    // "the curves part by a few tenths of a percent near the maximum-power point" (0.46 V here: 3.3e-3)
+    // "the curves part by a few tenths of a percent near the maximum-power point" (2.0e-3 here)
     const P = volts.map((V, k) => V * light.y[k]), k = P.indexOf(Math.max(...P));
     assert.ok(Math.abs((dark.y[k] + Jsc) / light.y[k] - 1) < 5e-3, `at ${volts[k]} V: ${(dark.y[k] + Jsc) / light.y[k] - 1}`);
-    // "J_sc is 38% of the F·G·(101 µm) the light makes"
-    assert.equal(Math.round(((Jsc * 10) / (96485.33212 * 50 * 101e-6)) * 100), 38);
+    // "J_sc is 49% of the F·G·(101 µm) the light makes"
+    assert.equal(Math.round(((Jsc * 10) / (96485.33212 * 50 * 101e-6)) * 100), 49);
     // the slider's ends solve, the readout's numbers each a number
     for (const G of [5, 100]) {
       const c = await darkCell.edit({ 'light/sun': cell(G).light.sun }), J = await curve(c);

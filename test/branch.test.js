@@ -428,6 +428,9 @@ test('the arclength certificate: only a singular refusal beside a fold, and ther
   // there, a failing Kirchhoff or cut refuses; a failing stretch is reported, not binding
   assert.match(arclengthCertificate({ identities: { ...clean, kirchhoff: 'Kirchhoff fails' }, fixedReason: singular, tauP: 0.01, tauRef: 1 }).reason, /Kirchhoff fails/);
   assert.match(arclengthCertificate({ identities: { ...clean, cuts: 'isn\'t one flux' }, fixedReason: singular, tauP: 0.01, tauRef: 1 }).reason, /one flux/);
+  // (and a slow part: slow-cut.js's verdict, its reason there only where it found one)
+  assert.match(arclengthCertificate({ identities: { ...clean, slow: { status: 'fail', reason: 'doesn\'t come to rest' } }, fixedReason: singular, tauP: 0.01, tauRef: 1 }).reason, /come to rest/);
+  assert.deepEqual(arclengthCertificate({ identities: { ...clean, slow: { status: 'covered' } }, fixedReason: singular, tauP: 0.01, tauRef: 1 }), {});
   assert.deepEqual(arclengthCertificate({ identities: { ...clean, stretches: 'doesn\'t balance' }, fixedReason: singular, tauP: 0.01, tauRef: 1 }), { inconclusive: 'doesn\'t balance' });
   // a refusal by an identity stays a refusal, beside a fold or not (the re-check's slow switch:
   // 'the stretch … doesn't balance' 0.3 V from a fold came back ok, 8e-7 off its root)

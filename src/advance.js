@@ -2473,7 +2473,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // seen; what the reaction carries at the end is no measure of it, its double layers by then far past
       // what the grid resolves)
       // (and it is the grid's limit, said so: on a grid that doesn't resolve the double layer it can sit well
-      // off the continuum's (docs/device.md), and check(r)'s grid item fails such a steady state; it isn't
+      // off the continuum's (docs/definition.md), and check(r)'s grid item fails such a steady state; it isn't
       // always past it. A finer grid's solve to say more costs another 2–3× the one above.)
       const name = model.terminals[t].name, I = terminals[name]?.current, V0 = trail[0].V[t], V1 = trail.at(-1).V[t];
       let limit = null, cut = false;

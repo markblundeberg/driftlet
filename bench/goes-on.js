@@ -25,7 +25,7 @@ import { resolve } from 'node:path';
 import { families, wider, rng, hash } from './families.js';
 import { blocksOf, local, entry } from '../test/docs-run.js';
 
-const PAGES = ['README.md', ...['device', 'kit', 'templates', 'visualization', 'statistics', 'alignment', 'conventions', 'experiments', 'numerics', 'reliability'].map((name) => `docs/${name}.md`)];
+const PAGES = ['README.md', ...['definition', 'faces', 'terminals', 'running', 'impedance', 'kit', 'checking', 'pages', 'templates-semiconductors', 'templates-electrochemistry', 'templates-physiology', 'visualization', 'statistics', 'alignment', 'conventions', 'experiments', 'numerics', 'reliability'].map((name) => `docs/${name}.md`)];
 const EACH = 4, WIDE = +(process.argv[process.argv.indexOf('--wider') + 1] ?? 0) || 2, MORE = { mos: [8], junction: [4], echem: [13] }, STEPS = { promise: false, numerics: { maxAttempts: 800 } };
 
 // --- the devices: [name, definition]

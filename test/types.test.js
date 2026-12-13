@@ -49,7 +49,7 @@ test('the declarations compile a typed use of every verb\'s result and every kit
     const { kept, removed } = prune(join(dir, 'decl'));
     for (const internal of ['steady.d.ts', 'advance.d.ts', 'carry.d.ts']) assert.ok(removed.includes(internal), `${internal} would ship`);
     assert.ok(kept.includes('types.d.ts') && kept.length < 40, `kept ${kept.length}: ${kept.join(', ')}`);
-    // (stability's window declares modesResolved, which device.md tells a reader to check before
+    // (stability's window declares modesResolved, which impedance.md tells a reader to check before
     // reading modes[0] as the leading mode; a typed read in usage.js didn't catch its absence)
     const stabilityType = /export type StabilityResult = [\s\S]*?\n\};/.exec(readFileSync(join(dir, 'decl/types.d.ts'), 'utf8'))?.[0] ?? '';
     assert.match(stabilityType, /window: \{\s*complete: boolean;\s*modesResolved: boolean;/, stabilityType);

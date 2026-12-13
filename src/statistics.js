@@ -521,7 +521,7 @@ export const sgExcess = Object.freeze({
 // prefactor is a rate of encounters, so it reads concentrations; the affinity stays −Σν·η, so the
 // (1 − e^{−a}) factor, detailed balance and the second-law kind are the base law's. (1.x's choice,
 // src/regions.js, and the textbooks'; the alternative, generalised Planck's e^{Δμ/kT} at fixed
-// absorptivity, is the activity form, docs/device.md.) inConcentrations(base, nb, nIn, shape,
+// absorptivity, is the activity form, docs/definition.md.) inConcentrations(base, nb, nIn, shape,
 // excess): base's nb params and nIn inputs; shape[k] for each of its first G inputs: 0 for one passed
 // through (an ideal participant's ζ), or the length of its model's block, whose m ζ inputs (in the
 // model's order) stand in its place; p = [the base's nb params…, then per model participant: a (its

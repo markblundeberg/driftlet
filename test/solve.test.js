@@ -1009,15 +1009,26 @@ test('a general pool past the exact basis\'s size refuses, never passes unjudged
   assert.match(big.reason, /beyond the slow-mode check's exact basis/);
 });
 
-test('a slow mode behind a barrier inside one stretch is refused (not yet: ROADMAP, Next)', { todo: 'slowGroups judges per stretch, and a stretch runs through the barrier' }, async () => {
+test('a slow mode behind a barrier inside one stretch is found and solved for', async () => {
   // film1 | barrier | film3: B and C present in the barrier at μ° + 60 RT, so each is one stretch
-  // across the device; A ⇌ B and A ⇌ C at 1e-18 in film 1 and 1 in film 3, B ⇌ C at 1. Film 1's
-  // B and C stay frozen at the cold start's −5 RT (the steady state: about −5.16) and solve says ok.
-  const { compile, solve, RT, sp, held } = await recheck3();
+  // across the device; A ⇌ B and A ⇌ C at 1e-18 in film 1 and 1 in film 3, B ⇌ C at 1. slowGroups
+  // judges per stretch, and a stretch runs through the barrier, so film 1's B and C would stay at the cold
+  // start's −5 RT with solve saying ok (slow-cut.js). The level by star elimination of the device's network
+  // of conductances (Astra's; test/slow-cut.test.js has it for random stacks).
+  const { compile, solve, solution, RT, sp, held } = await recheck3();
   const H = 60, full = { epsr: 10, species: { A: sp, B: sp, C: sp } }, c0 = { A: 1, B: 0.5, C: 0.5 }, up = { ...sp, mu0: H * RT }, cb = 0.5 * Math.exp(-H);
   const def = { T: 298.15, species: ['A', 'B', 'C'].map((name) => ({ name, z: 0 })), materials: { film1: full, barrier: { epsr: 10, species: { A: sp, B: up, C: up } }, film3: full },
     regions: [{ material: 'film1', length: 1e-7, c0 }, { material: 'barrier', length: 1e-7, c0: { A: 1, B: cb, C: cb } }, { material: 'film3', length: 1e-7, c0 }], interfaces: Array(2).fill({ dipole: 0 }),
     bulkReactions: [['A = B', 1e-18, 1], ['A = C', 1e-18, 1], ['B = C', 1, 1]].map(([equation, a, b]) => ({ equation, kf: { film1: a, film3: b } })), contacts: { left: held(-5), right: held(-7) } };
-  const r = solve(compile(def), null, {});
-  assert.equal(r.ok, false, 'ok with film 1 frozen');
+  const m = compile(def), r = solve(m, null, {});
+  assert.ok(r.ok, r.reason);
+  assert.equal(r.diagnostics.slowParts, 1);
+  assert.ok(r.state.errorBound);
+  const { mu } = solution(m, r.state);
+  for (const n of ['B', 'C']) assert.ok(Math.abs(mu[n][0] / RT - -5.156203838603001) < 1e-7 && Math.abs(mu[n].at(-1) / RT - -6.274946964766303) < 1e-7, `${n} ${mu[n][0] / RT}, ${mu[n].at(-1) / RT}`);
+  // both ends at −5: every level there, whatever the barrier, and no part to solve for
+  const level = compile({ ...def, contacts: { left: held(-5), right: held(-5) } }), rest = solve(level, null, {});
+  assert.ok(rest.ok, rest.reason);
+  assert.equal(rest.diagnostics.slowParts, undefined);
+  for (const v of Object.values(solution(level, rest.state).mu)) for (const x of v) assert.equal(x / RT, -5);
 });
