@@ -2029,6 +2029,15 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
         if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, acrossStart: true } };
       }
     }
+    // (a face whose plane starts with a charge far off its layer's, e^{4ψ} of a Fe(CN)₆⁴⁻ in 0.1 M KCl: once more with each plane balanced, start.js balancePlanes)
+    if (!r.ok && !r.diagnostics?.identities) {
+      let again;
+      try { again = { ...coldStart(model, V, { planes: true }), ...(state && { targets: state.targets, time: state.time, recipe: state.recipe }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
+      if (again?.u.some((v, q) => v !== start.u[q])) {
+        const r2 = runNewton(model, again, c, o, { probeIslands });
+        if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, balancedPlanes: true } };
+      }
+    }
     // (a stall from levels spread linearly between two holds: a junction's trace, its concentration mixed
     // geometrically between its baths', far under the steady state's beside its own bath (a CaCl₂ + MgCl₂ |
     // LiCl junction's 1 nM Li⁺, start.js tier 2c). Once more from those stretches' concentrations mixed
