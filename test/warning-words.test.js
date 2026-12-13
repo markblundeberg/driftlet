@@ -177,6 +177,18 @@ export function problems(w, { unsized = false } = {}) {
   return out;
 }
 
+// (no device here makes a mode whose left is null: the words alone)
+test('stability.left: a note, whichever of its causes', () => {
+  for (const w of [leftMissing(['compress@0'], 3), leftMissing([], 2)]) assert.deepEqual([problems(w), w.note], [[], true]);
+  assert.equal(leftMissing([], 0), null);
+});
+
+test('numbers as code reads them, and places without their nodes', () => {
+  assert.deepEqual([1e-6, 0.25, 2.9e6, -385941.2, 0].map((v) => fig(v)), ['1e-6', '0.25', '2.9e6', '-390000', '0']);
+  assert.deepEqual([3.9e-10, 2e-5, 0].map((v) => figLength(v)), ['0.39 nm', '20 µm', '0 m']);
+  assert.equal(spots("Na+ at x = 0 m (node 0, the left end of region 'cell') and x = 2.5 µm (node 7, regions[1])"), "Na+ at the left end of region 'cell' and x = 2.5 µm in regions[1]");
+});
+
 // The same of devices nobody chose: bench's families, each grid warning's advice followed until nothing is said of the grid.
 test('random devices: what a grid warning says to write mends the grid, in three goes at most', () => {
   const CODES = ['grid.error', 'grid.debye', 'grid.drift'], of = (r) => r.warnings.filter((w) => CODES.includes(w.code) && !w.note), goes = [0, 0, 0, 0];
