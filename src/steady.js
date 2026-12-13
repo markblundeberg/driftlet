@@ -1080,8 +1080,8 @@ function runNewton(model, start, controls, options, flags) {
 function densityStep(model) {
   const L = model.layout, n = L.n, out = new Float64Array(n), phi = new Int32Array(n).fill(-1), z = new Float64Array(n);
   for (let k = 0; k < n; k++) {
-    const slot = L.kind[k] === 'level' && L.node[k] >= 0 && L.species[k] >= 0 ? L.slotOf.get(`phi@${L.node[k]}`) : undefined;
-    if (slot !== undefined) { phi[k] = slot; z[k] = model.spec.species[L.species[k]].z; }
+    const slot = L.kind[k] === 'level' && L.node[k] >= 0 ? L.slotOf.get(`phi@${L.node[k]}`) : undefined;
+    if (slot !== undefined) { phi[k] = slot; z[k] = L.gauge[k]; } // (a level's gauge weight: its species' z)
   }
   const self = { bent: false, potential, size: (d) => { let big = potential(d); for (let k = 0; k < n; k++) if (L.kind[k] === 'level') big = Math.max(big, Math.abs(level(d, k, 1))); return big; }, step };
   function potential(d) { let big = 0; for (let k = 0; k < n; k++) if (L.kind[k] === 'phi' || L.kind[k] === 'V') big = Math.max(big, Math.abs(d[k])); return big; }
@@ -1474,7 +1474,7 @@ function policy(model, state, controls, options) {
     else if (m) result = { ...result, reason: `${result.reason}; and ${m.reason}` };
   }
   if (!result.ok && options.identities !== false && startless(result)) {
-    const g = fromDensities(model, state, controls, options) ?? fromOpenCircuit(model, state, controls, options);
+    const g = fromDensities(model, state, controls, options) ?? fromElsewhere(model, state, controls, options);
     if (g?.ok) result = g;
     else if (g) result = { ...result, reason: `${result.reason}; and ${g.reason}`, ...(g.fault && { fault: g.fault }) };
   }
@@ -1500,49 +1500,60 @@ function fromDensities(model, state, controls, options) {
   return r.ok ? { ...r, diagnostics: { ...r.diagnostics, densities: true } } : null;
 }
 
-// A walk in the held voltages from the device's open circuit, where no start at the voltages asked converges: the same
-// device with every held terminal but the first at no current (its drive variant, carry.js), solved cold, which sets
-// those voltages where the device would put them itself, and from there the voltages moved together in a line to the
-// ones asked, at most WALK_STEP volts at a time, halved where Newton fails, doubled where it doesn't, each step from
-// the line through the last two. Where the device has several steady states at the voltages asked, this is the one its
-// open circuit leads to as the supply is turned up: the one a bench would show. Only terminals a steady current can
-// pass are let go (a plate, or a host whose ion has no way out, has its charge, not its voltage, from its own rest).
-// It stops at WALK_FAILS failed steps or WALK_RUNS runs. A result, or a reason saying how far it got, or null where
-// there is nothing to let go or no open circuit found.
-const WALK_STEP = 0.2, WALK_FAILS = 7, WALK_RUNS = 60;
-function fromOpenCircuit(model, state, controls, options) {
+// A walk in the held voltages from where the device does solve, where no start at the voltages asked converges: from
+// its open circuit, every held terminal but the first at no current (its drive variant, carry.js), which puts those
+// voltages where the device has them by itself; or, where that isn't found either, from a share (WALK_FROM) of the way
+// from the first's voltage to the ones asked, or WALK_OFF volts to a side of them, whichever solves first. From there they move together in a line to the ones asked, at most
+// WALK_STEP volts at a time, halved where Newton fails, doubled where it doesn't, each step from the line through the
+// last two. Where the device has several steady states at the voltages asked, this is the one its open circuit leads to
+// as the supply is turned up: the one a bench would show. Only terminals a steady current can pass are let go (a plate,
+// or a host whose ion has no way out, has its charge, not its voltage, from its own rest). It stops at WALK_FAILS
+// failed steps or WALK_RUNS runs, so a refusal is told in time. A result, or a reason saying how far it got, or null
+// where there is nothing to move or nowhere to start.
+const WALK_STEP = 0.2, WALK_FAILS = 7, WALK_RUNS = 60, WALK_FROM = [0.5, 0.75, 0.25], WALK_OFF = [0.5, -0.5];
+function fromElsewhere(model, state, controls, options) {
   const kinds = model.drive(controls).terminalKinds, first = kinds.indexOf('V');
-  const loose = kinds.flatMap((k, t) => (k === 'V' && t !== first && !forcedCurrent(model.layout, model.facts, kinds.map((q, j) => (j === t ? 'I' : q === 'I' ? 'I' : 'V')), t) ? [t] : []));
+  const loose = kinds.flatMap((k, t) => (k === 'V' && t !== first && !forcedCurrent(model.layout, model.facts, kinds.map((q, j) => (j === t || q === 'I' ? 'I' : 'V')), t) ? [t] : []));
   if (first < 0 || !loose.length) return null;
-  const full = model.controlsOf(model.driveSample(controls)), names = loose.map((t) => model.terminals[t].name), asked = names.map((n) => full.V[n]);
-  const open = { ...full, V: Object.fromEntries(Object.entries(full.V).filter(([n]) => !names.includes(n))), I: { ...full.I, ...Object.fromEntries(names.map((n) => [n, 0])) } };
-  const at = atCall(model, state, open, null);
-  if (at.reason) return null;
-  let rest = steadyOrIslands(at.model, at.state, at.controls, options);
-  if (!rest.ok && startless(rest)) rest = steadyOrIslands(at.model, at.state, at.controls, { ...options, densities: true });
-  if (!rest.ok) return null;
-  const { u, uLo } = rest.state, from = loose.map((t) => { const s = at.model.layout.terminalSlot[t]; return (u[s] + uLo[s]) * model.VT; });
-  const there = (f) => ({ ...full, V: { ...full.V, ...Object.fromEntries(names.map((n, j) => [n, f === 1 ? asked[j] : from[j] + f * (asked[j] - from[j])])) } });
-  const back = atCall(at.model, rest.state, there(0), null);
-  if (back.reason) return null;
-  const span = asked.reduce((most, v, j) => Math.max(most, Math.abs(v - from[j])), 0), words = (f) => names.map((n, j) => `${n} at ${(from[j] + f * (asked[j] - from[j])).toPrecision(4)} V`).join(', ');
-  let here = { f: 0, state: back.state }, before = null, step = span > 0 ? Math.min(1, WALK_STEP / span) : 1, runs = 0, fails = 0, last;
+  const full = model.controlsOf(model.driveSample(controls)), names = loose.map((t) => model.terminals[t].name), asked = names.map((n) => full.V[n]), level = full.V[model.terminals[first].name];
+  const held = (V) => ({ ...full, V: { ...full.V, ...Object.fromEntries(names.map((n, j) => [n, V[j]])) } });
+  const cold = (m, s, c) => {
+    let r = steadyOrIslands(m, s, c, options);
+    if (!r.ok && startless(r)) r = fromDensities(m, s, c, options) ?? lightHomotopy(m, s, c, options) ?? r;
+    return r;
+  };
+  const open = atCall(model, state, { ...full, V: Object.fromEntries(Object.entries(full.V).filter(([n]) => !names.includes(n))), I: { ...full.I, ...Object.fromEntries(names.map((n) => [n, 0])) } }, null);
+  const rest = open.reason ? null : cold(open.model, open.state, open.controls);
+  if (rest?.ok) {
+    const from = loose.map((t) => { const s = open.model.layout.terminalSlot[t]; return (rest.state.u[s] + rest.state.uLo[s]) * model.VT; }), back = atCall(open.model, rest.state, held(from), null);
+    if (!back.reason) return walk(model, back.state, from, asked, names, held, options, 'its open circuit');
+  }
+  for (const from of [...(asked.some((v) => v !== level) ? WALK_FROM.map((f) => asked.map((v) => level + f * (v - level))) : []), ...WALK_OFF.map((d) => asked.map((v) => v + d))]) {
+    const r = cold(model, state, held(from));
+    if (r.ok) return walk(model, r.state, from, asked, names, held, options, 'a nearby drive');
+  }
+  return null;
+}
+function walk(model, state, from, asked, names, held, options, where) {
+  const span = asked.reduce((most, v, j) => Math.max(most, Math.abs(v - from[j])), 0), at = (f) => asked.map((v, j) => (f === 1 ? v : from[j] + f * (v - from[j]))), said = (f) => names.map((n, j) => `${n} at ${at(f)[j].toPrecision(4)} V`).join(', ');
+  let here = { f: 0, state }, before = null, step = Math.min(1, WALK_STEP / span), runs = 0, fails = 0, last;
   while (here.f < 1 && runs < WALK_RUNS && fails < WALK_FAILS) {
-    const f = Math.min(1, here.f + step), c = there(f), go = (start, o) => { runs++; return runNewton(model, start, c, o); };
+    const f = Math.min(1, here.f + step), c = held(at(f)), go = (start, o = options) => { runs++; return runNewton(model, start, c, o); };
     let r = null;
     if (before) {
-      const v = Float64Array.from(here.state.u), vLo = Float64Array.from(here.state.uLo), lean = v.map((x, k) => x - before.state.u[k] + (vLo[k] - before.state.uLo[k]));
-      addToState(v, vLo, lean, (f - here.f) / (here.f - before.f));
-      r = go({ ...here.state, u: v, uLo: vLo }, options);
+      const u = Float64Array.from(here.state.u), uLo = Float64Array.from(here.state.uLo), lean = u.map((x, k) => x - before.state.u[k] + (uLo[k] - before.state.uLo[k]));
+      addToState(u, uLo, lean, (f - here.f) / (here.f - before.f));
+      r = go({ ...here.state, u, uLo });
     }
-    if (!r?.ok) r = go(here.state, options);
+    if (!r?.ok) r = go(here.state);
     if (!r.ok) r = go(here.state, { ...options, densities: true });
     if (!r.ok) { last = r; step = (f - here.f) / 2; fails++; continue; }
-    before = here; here = { f, state: r.state, r };
+    before = here;
+    here = { f, state: r.state, r };
     step = Math.min(2 * step, WALK_STEP / span);
   }
-  if (here.f === 1) return { ...here.r, diagnostics: { ...here.r.diagnostics, openCircuit: { V: Object.fromEntries(names.map((n, j) => [n, from[j]])), runs } } };
-  return { ok: false, reason: `a walk from its open circuit (${words(0)}) stalled with ${words(here.f)}: ${last ? last.reason : `${runs} runs spent`}` };
+  return here.f === 1 ? { ...here.r, diagnostics: { ...here.r.diagnostics, walk: { from: Object.fromEntries(names.map((n, j) => [n, from[j]])), runs } } }
+    : { ok: false, reason: `a walk in the voltages from ${where} (${said(0)}) stalled with ${said(here.f)}: ${last ? last.reason : `${runs} runs spent`}` };
 }
 
 // A march in the voltage, where the policy above refused a terminal held at a current (a floating
