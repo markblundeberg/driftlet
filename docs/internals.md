@@ -590,139 +590,63 @@ light-off.test.js.
 
 ### Starting profiles and Maxwell–Stefan
 
-A region's `c0` per species may be a number, a table `{ x, values }` against the device's x, or a
-function of x; each node's seed is its value at the node, checked positive at
-every node. `solve(model, null)` keeps a sealed stretch's seeds' total (a diffuse layer's excess,
-which no c0 seeds, counting 0, as in advance's projection: the layer forms from its edge's ions, so the
-inventory is c0's whichever start converged); `advance` from a null state
-projects onto each node's seed (at a held current or behind R too, numbers or a profile, each
-terminal whose V is an unknown pinned at its V at rest, one that stores nothing solved from its current's
-balance instead, `diagnostics.start: 'seeds'`; only a device
-with no c0 written starts at rest there), and its cold start (`coldStart(…, { seeds: true })`) puts each
-seeded neutral store at its seed by its law's inverse, so a start 12 decades below a held level no
-longer climbs an exponential's side in the projection's Newton; its local neutrality counts each
-seeded charged store at its seed where the box keeps another that follows φ̂ (not in a diffuse
-layer's edge box, whose excess would be that one: the salt cell cold at 0.5 V stalled), so a c0 for one carrier
-starts neutral around it, the others following (a Ge bar's hole packet had started charged, its
-electrons flat beneath it: test/haynes-shockley.test.js). A charged store the
-projection keeps at its seed (its compartment unheld, its box free of a diffuse layer's excess)
-starts at its seed's level where a reaction would set it at zero affinity, and a row two such
-stores share (the half-boxes at a face between regions) where they hold their seeds' total: a
-trace of Fe²⁺ beside an iron port had started 21 RT above its seed. So does such a store sealed in a
-stretch no reaction or hold reaches, in place of tier 4's one flat level at its seeds' total: a salt
-bridge's 1e-6 mol/m³ trace of K⁺ in HCl beside 3.5 M KCl had started 21 RT above its seed, and the
-projection's Newton ran out of iterations walking it down. The projection's pins (a
-held current's terminals at their V at rest) are the cold guess's terminal voltages too, so the
-levels a port's hold feeds start from the V̂ the projection holds. Each closed cluster's net
-charge is checked after it converges, and a seed charged in a strictly neutral region is refused,
-naming the node (the facade refuses such a `c0` before the call, definition.js c0OffNeutral; this is
-the projection's own guard, for a raw `advance(model, null)`), where it had passed with its charge
-into the first steps. test/c0.test.js,
-test/cold-starts.test.js and flow.test.js's pulse (a Gaussian's centre at x₀ + vt, its spread
-√(2Dt), second order) hold it.
+**Starting from a c0.** A region's c0 per species is a number, a table or a function of x (the
+facade takes no function), read at each node.
+- `solve` from null keeps a sealed stretch's total, a diffuse layer's excess counting 0: the layer
+  forms from its edge's ions, so the inventory is c0's whichever start converged.
+- `advance` from null projects onto each node's seed ([starts](#drives)). Its cold guess,
+  `coldStart(…, { seeds: true })`, already sits there: each seeded store at its seed by its law's
+  inverse, local neutrality counting seeded charges (not in a diffuse layer's edge box, whose excess
+  is what follows φ̂), and two stores sharing a row where they hold their seeds' total. **Rejected:
+  guessing a seeded store from its neighbours,** by a reaction's zero affinity or a stretch's one
+  flat level: a trace starts tens of RT off and the projection's Newton climbs an exponential.
+- A region whose c0 is charged where it must be neutral is refused, naming the node (definition.js
+  `c0OffNeutral`; the projection has its own guard for a raw call).
 
-A material's `maxwellStefan: { closure, D: { 'A|B': Đ } }` replaces its species' own D with a
-concentrated mixture's transport (src/stefan.js): every species of the material takes part and
-every one moves, its flux its velocity in the lab. Per segment that is two channels per species: its
-diffusion, one coupled group N = −C·Q·M⁺·Qᵀ·C·Δη/h with M the friction Laplacian and Q the frame's
-projection (L symmetric and positive semidefinite at any state, byKind's coupled check, zero at a
-level μ̄), and what the lab's motion carries of it, c̃_i·u_ref with u_ref = (v − Σ v̄_k J_k)/(Σ v̄_k c̃_k),
-so that Σ v̄_i N_i = v on every segment exactly (a driven channel, work by the closure's pressure: its
-total r·A per segment is −u_ref·Σ c̃_i Δη_i, the discrete Gibbs–Duhem residual times the volume flow).
-The diffusion is in the volume frame, Σ v̄_i J_i = 0, for a liquid as for a gas. The ideal stores are
-ideal on the molar scale per box at a fixed volume, and under the closure that free energy is
-Flory–Huggins athermal mixing: each species' potential is its store's level plus v̄_i·λ̂, λ̂ = p̂ − c_T
-the closure's pressure (RT units; p̂ the mechanical pressure), which Gibbs–Duhem at a uniform
-mechanical pressure sets. So "ideal" for a liquid under a volume closure means ideal per unit volume:
-a salt's thermodynamic factor is 1 − φ_e + φ_e·v̄_e/(ν·v̄_S), to first order 1 + (r/ν − 1)·φ_e against the
-dilute law (r = v̄_e/v̄_S: under 1% per mol/L for a small salt in water, a factor of 3.2 for sucrose at
-1 mol/L), and a solute of v̄ 0 keeps the dilute law's 1. The readouts' factor is that one, on the molar
-scale (1 + d ln f±/d ln c; Newman's tabulated molal factor is φ_S times it), the salt's volume taken up
-by the readout's solvent, the neutral species filling the most of the node's volume. A liquid of two
-species or more taking room carries λ̂ in its levels: each node has the unknown λ̃ = v̄_max·λ̂, its row
-uniform mechanical pressure, Σ(v̄_max − v̄_k)n_k + vol·(1 + ε) + vol·λ̃ = vol·p̃ (the box's closure taken
-out, so λ̃'s own coefficient doesn't cancel), a reservoir's λ̃ by its closure, p̃ = v̄_max·p̂ the region's
-(a border unknown set by its first reservoir; in a sealed region, where ε keeps the volume, the ambient
-pressure, the solvent's pure liquid's p̂ = 1/v̄_S, so a molar level held there is its full potential in
-the dilute limit; 0, the levels' reference, in a liquid whose solvent isn't known). The levels are then the full potentials: a contact, a port, an electrode or a face
-holds or links the potential the species has, Σ c_i∇η_i = 0 at a uniform pressure, and the carried
-channels' work is the discretisation's residual (5e-8 of a polarized cell's dissipation). Li | salt |
-Li's steady resistance is friction's alone, 9.648e-5 Ω·m² at 1 M whatever the thermodynamics; with
-the levels short of v̄_iλ̂ (before) it read 9.762e-5 and booked 1.2% of the dissipation to the pressure.
-So a reservoir's levels are full potentials, μ_i = μ° + RT·(ln(c_i/c_ref) − v̄_i·c_T) + v̄_i·p, and two at
-different pressures at a region's two ends are refused by name (their compositions and the Pa between
-them). Where one species alone takes room (a solvent, every solute of v̄ 0) the others' levels are their
-full potentials already and λ̂ moves that one's alone: water held, passed or reacted reads van 't Hoff's
-$`\bar v_S\,\Delta c_T`$ (a port beside a salt gradient, a face into a gel, A = S at a contact's pressure:
-test/stefan-frame.test.js). Its amount is the closure's, so its balance is fed by the velocity alone,
-every term vanishing where v does, and the λ̃ rows leave rounding in v (1e-21 where v is exactly 0):
-row-floor.js lends such a row the velocity's resolution by the rows that read it,
-$`\min_q 2\varepsilon(\mathrm{scale}_q + \mathrm{rowJ}_q)/|\partial F_q/\partial v|`$ (their rounding: a row's terms and its
-sensitivity per RT) times its own $`|\partial F/\partial v|`$, the ideal link's rule for a multiplier on
-the rows' rounding rather than their floors (their floors lent 1e-10 mol/(m²·s) to a port cell's water
-rows moving 7.7e-10 per node, and a warm solve with the polish skipped returned the port's water and
-the bath's 40× apart; the rounding lends 5.6e-14, about $`\varepsilon c_S D/h`$, below which the polish
-alone puts the water's flux right),
-in Newton's test, the discarded law's telescoping, the one-flux identity and branch's tangent. An end
-whose contact holds every species that takes room is open to the volume (a reservoir of it), whatever
-species of v̄ 0 it blocks. A liquid of two species or more taking room with ε > 0 is refused: in a charged layer the
-pressure carries the Maxwell stress too; a solvent that alone takes room under ε > 0 keeps its store's
-level, and holding, passing or reacting it short of an open end is refused by name there. The matrix's frame (Newman's: the solvent's potential from
-Gibbs–Duhem, its own level never entering) is not used: a different thermodynamics from the
-solvent's own store, it booked the gap as flow work at v = 0 (a sucrose cell read 1369 W/m² of flow in
-a dissipation of 1862, its check ok), and with the solvent picked as the neutral species of largest v̄
-it took sucrose for water's solvent. Each concentration in C is that
-species' own Scharfetter–Gummel mean, so the dilute limit is SG exactly, times c̄_T/c̃_solvent (first
-order in the solutes' fraction), and binary diffusion through a stagnant gas is exact on any grid
-where c_T is uniform; the coupling between species is second order.
+**Maxwell–Stefan** (stefan.js, whose head derives it). `maxwellStefan: { closure, D: { 'A|B': Đ } }`
+replaces a material's D with a concentrated mixture's transport: every species takes part and every
+one moves. Per segment a species has two channels: its diffusion, a coupled dissipative group in the
+volume frame, and what the lab's motion carries of it, a driven channel whose work is the closure's
+pressure. `closure` is `{ total: c_T }`, a gas at uniform T and p, or `{ volumes, solvent? }`, a
+liquid, Σ v̄_i c_i = 1.
 
-`closure` is required: `{ total: c_T }`, an ideal gas at uniform T and p (every v̄ = 1/c_T), or
-`{ volumes: { A: v̄, … }, solvent? }`, a liquid, Σ v̄_i c_i = 1 over every species (one at least taking
-room; a species of v̄ 0 takes none). A liquid's solvent is its one neutral species taking room, or the
-one `solvent` names where several do: its pure liquid's pressure, p̂ = 1/v̄_S, is the ambient one, at
-which a sealed region sits and the kit's bath() writes its levels (docs/kit.md). Each box keeps every species' balance and its closure, a row per box
-(layout's `closures`: Σ w·amount + constant over the box's stores, in the amount of the species taking
-the most room), and each segment carries the volume-averaged velocity v as an unknown of its box
-(features.js `mixturePlan`): summed with v̄ over a box's balances, the closure makes v step across the
-box by the volume its sources make, one first-order equation per box in the block-tridiagonal
-structure. So v is uniform where nothing makes or takes volume, and a port's window or a reaction
-that makes volume steps it. An end whose contact holds every species of the mixture is open (a
-reservoir; its levels must keep the closure, checked at compile where they are all neutral), else
-closed; a face is closed (a face passing every species is refused: both closures would set one
-composition). One open end (Stefan's tube, its top open): v is set at the closed end. Two: v = 0 on
-the first segment, equal pressures with no viscous drag modelled, so v = 0 throughout, and a source of
-volume there is refused by name (how it divides between the ends is drag's). None (a sealed cell, a
-plating cell, a membrane-bounded tube): the region's compression ε (Σ v̄c = 1 + ε, one global unknown,
-the last box's closure, its free species' level beside it in the border: at an equilibrium a matrix's
-level enters nothing but its closure, and the interior pivoted on rounding there) keeps every species
-conserved; it stays 0 wherever the ends' volume fluxes agree (sealed; a plating cell at ε_r = 0,
-Kirchhoff making the Li⁺ in and out equal), and for a gas 1 + ε is the pressure ratio p/p₀ (a sealed
-tube where a reaction makes moles, or a gas trapped while another passes its ends: physical, its Đ
-held at the closure's). A liquid's ε past 1e-6 and a gas's past 1e-2 are warned
-(`mixture.compression`, conditions.js), and a liquid region with no open end refuses a reaction that
-makes or takes volume, and a port passing a neutral species that takes room (a charged one's passage
-is tied to the other terminals' by Kirchhoff, so volume-neutral where their species match). `solution().mixtures` reads each region's velocity per segment and
-its compression. A start (start.js tier 6, step-start's projection) sets each closure's free species
-(the matrix, else the unheld neutral species taking the most room) from the closure. A region's c0 may
-leave one species out (the closure gives it), and with every one given must keep the closure to
-1e-9. The solvent's frame (`frame: 'solvent'`, `solvent: name`), in which a named species stood
-still and a supply from outside each box kept its closure, is refused by name with the rename: in a
-transient it relaxed a closed cell at the true rate over the solvent's volume fraction (a 90:10 gas
-tube at 10 Đ or 1.11 Đ by which gas was named), and Stefan's tube filled 1% to 15% slow. The mass
-frame's law is built, but a device in it is refused: each box's mass is then a conserved combination
-per node, which facts.js can't yet find. `solution().electrolytes` reads a binary electrolyte's t⁰₊
-(relative to the matrix), κ and thermodynamic factor at each node from the model. test/stefan.test.js
-and stefan-frame.test.js hold Stefan's tube (binary, exact from a uniform start, by solve and by
-advance; its filling against Arnold's solution; ternary against the constant-flux solution, second
-order), two gases joined at a face, sealed gases and liquids relaxing at the true rate (a salt's at φ_S·D times its Flory–Huggins
-thermodynamic factor), a sucrose cell between two reservoirs (its flux Flory–Huggins's, no work by the
-closure's pressure at v = 0), two
-reservoirs, reactions and exchanges that make volume, the compression, a liquid's volume closure
-against its polarization's closed form, impedance's Warburg time, the readouts for 2:1, 1:2, 3:1 and
-2:2 salts, a drawn Butler–Volmer face (its draw reading each participant's Đ with the matrix, the
-dilute limit, draw.js), the dilute limit, a concentrated electrolyte's readouts against Newman's forms
-and its steady polarization and limiting current, a concentration cell's EMF with transference, the
-mass frame's law, and the probes and every driver.
+- **Levels are full potentials.** The ideal stores under a volume closure are Flory–Huggins athermal
+  mixing: each potential is its store's level plus v̄_i·λ̂, λ̂ = p̂ − c_T. A liquid where two
+  species or more take room has λ̃ = v̄_max·λ̂ as an unknown at each node, its row uniform
+  mechanical pressure; so a contact, a port or a face holds the potential the species has. **Rejected:
+  leaving λ̂ out of the levels:** 1.2% of a lithium cell's dissipation was booked to the pressure.
+  Two reservoirs at two pressures are refused.
+- So "ideal" for a liquid is ideal per unit volume: a salt's thermodynamic factor is 1 − φ_e +
+  φ_e·v̄_e/(ν·v̄_S), near 1 for a small salt in water and 3.2 for sucrose at 1 mol/L.
+- **Rejected: the matrix's frame** (Newman's, the solvent's potential from Gibbs–Duhem). It's
+  another thermodynamics than the solvent's own store, so the gap was booked as flow work at v = 0,
+  and picking the matrix as the neutral species of largest v̄ took sucrose for water's solvent.
+- **Rejected: the solvent's frame** (`frame: 'solvent'`, the named species standing still): a closed
+  cell relaxed at the true rate over the solvent's volume fraction, whichever gas was named.
+- **The closure is a row per box, the velocity an unknown per segment.** Summed with v̄ over a box's
+  balances it makes v step by the volume the box's sources make. An end whose contact holds every
+  species that takes room is open, else closed; a face is closed. One open end sets v at the closed
+  one. Two: v = 0 throughout (no drag is modelled, so a volume source there is refused). None: the
+  region's compression ε, one border unknown, keeps every species conserved (with it the last box's
+  closure and free species, whose interior pivot would be rounding). A liquid's ε past 1e-6 and a
+  gas's past 1e-2 are warned of; for a gas 1 + ε is the pressure ratio.
+- **The free species** (the matrix, else the unheld neutral species taking the most room) is the one
+  a start's closure sets. A c0 may leave one species out; with all given it must keep the closure to
+  1e-9.
+- **A solvent that alone takes room** has its balance fed by the velocity alone, every term
+  vanishing with v. row-floor.js lends that row the velocity's resolution by the rounding of the
+  rows that read it. **Rejected: lending it those rows' floors,** which left a port's water and the
+  bath's 40× apart.
+- The ambient pressure is the solvent's pure liquid's, p̂ = 1/v̄_S (the one neutral species taking
+  room, or the one `closure.solvent` names): where a sealed region sits and where a bath's levels
+  are written.
+- With ε > 0 the pressure carries the Maxwell stress too, so a liquid where two species take room is
+  refused there, as is holding, passing or reacting a lone solvent short of an open end.
+- The mass frame's law is built but a device in it is refused: each box's mass is then a conserved
+  combination per node with weights that aren't integers, which facts.js can't find.
+
+Tests: c0.test.js, cold-starts.test.js, haynes-shockley.test.js, stefan.test.js,
+stefan-frame.test.js.
 
 ### Transients
 
