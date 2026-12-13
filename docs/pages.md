@@ -179,9 +179,9 @@ level diagram:
   accessible name read `V_e⁻`. `labelParts(label)` splits a label into its plain and subscript
   runs, for other renderers.
 
-- **`lineChart(series, opts)`** in `driftlet/plot` draws y against x, the chart beside a level
-  diagram: an I–V curve, a voltammogram, a discharge curve, a transient. It's an SVG string in the
-  same style and colours, light and dark. A series is `{ x, y, label, dash, dots, color }` (or
+- **`lineChart(series, opts)`** in `driftlet/plot` draws y against x: an I–V curve, a voltammogram, a
+  transient, a concentration along the device. It's an SVG string in the
+  same style and colours, light and dark, and cheap enough to redraw every frame. A series is `{ x, y, label, dash, dots, color }` (or
   `role` and `slot`, a species' colour as `themeColor` gives it; else the theme's colours in turn),
   and `series` is one or a list: `dash: true` for a closed form beside the simulation, `dots: true`
   for points in place of a line.
@@ -193,7 +193,12 @@ level diagram:
     ≤ 0 can't be drawn there: it's left off, and the chart says how many it left off (plot |I| for a
     current that changes sign).
   - `points: [{ x, y, label }]` marks points (an operating point, a maximum-power point), each
-    labelled beside its dot. `xlim` and `ylim` are in the data's units; without them the axes fit
+    labelled beside its dot.
+  - `bands: [{ x0, x1, label, color }]` shades a stretch of x (a layer, a light's on time), named above the
+    frame. `lines: [{ x, label, color }]`, or `{ y, label, color }`, draws a dashed line across the chart at one x
+    or one y (a threshold, a textbook value, the moment an animation shows), named beside it. Both are in the
+    axes' units, as everything here is: x in nm takes its bands in nm.
+  - `xlim` and `ylim` are in the data's units, and a curve that leaves them is cut at the frame; without them the axes fit
     what's drawn. `title`, `width`, `height`, and `xtick`/`ytick` (a tick's label from its value)
     are as `levelChart`'s. On a linear axis the zero line is darker, so a current's change of sign
     shows.
@@ -272,6 +277,43 @@ Through the middle the two lie together, at the ideal diode's slope, $`V_T \ln 1
 decade. Past about 0.65 V the simulated curve bends below: the electrons injected into the p side
 approach its doping (a third of it at 0.7 V, all of it by 0.76 V), which is high injection, and by
 0.8 V the slope is over 120 mV a decade.
+
+The same junction along x, its layers shaded and the depletion approximation's edges marked:
+
+```js
+import { compile, units, FARADAY, GAS_CONSTANT, EPS0 } from 'driftlet';
+import { ohmic, semiconductor, traces } from 'driftlet/kit';
+import { lineChart } from 'driftlet/plot';
+
+const ND = units.perCm3(1e17), NA = units.perCm3(1e16), Si = semiconductor('Si');
+const r = compile({
+  T: 300,
+  library: [Si],
+  regions: [
+    { name: 'n', material: 'Si', length: units.um(1), donors: ND },
+    { name: 'p', material: 'Si', length: units.um(1), acceptors: NA },
+  ],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+  grid: { hmin: units.nm(1), hmax: units.nm(20) },
+}).solve();
+const um = (x) => x * 1e6, cm3 = (c) => c.map((v) => units.toPerCm3(v)); // the chart's units
+const w = Math.sqrt(((2 * Si.materials.Si.epsr * EPS0 * (r.phi[0] - r.phi.at(-1))) / FARADAY) * (1 / ND + 1 / NA)); // the textbook's width
+const edges = [1e-6 - (w * NA) / (NA + ND), 1e-6 + (w * ND) / (NA + ND)];
+const svg = lineChart(
+  [
+    { x: r.x.map(um), y: cm3(r.c['e-']), label: 'electrons', role: 'electron' },
+    { x: r.x.map(um), y: cm3(r.c['h+']), label: 'holes', role: 'cation' },
+  ],
+  {
+    xlabel: 'x (µm)', ylabel: 'density (cm⁻³)', ylog: true, ylim: [1e2, 1e18],
+    bands: traces(r).regions.map(({ name, x0, x1 }) => ({ x0: um(x0), x1: um(x1), label: name })),
+    lines: edges.map((x, k) => ({ x: um(x), label: k ? 'depletion approximation' : undefined })),
+  },
+);
+// the textbook's edge is sharp; here the holes thin out over tens of nm, and are half their doping about there
+const half = r.x[r.c['h+'].findIndex((p, g) => r.x[g] > 1e-6 && p > NA / 2)];
+console.log(`edges at ${edges.map((x) => um(x).toFixed(3)).join(' and ')} µm; the holes reach half their doping at ${um(half).toFixed(3)}`); // => 0.970 and 1.303 µm, 1.302
+```
 
 ## Particles
 

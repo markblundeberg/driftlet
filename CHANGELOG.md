@@ -5,6 +5,9 @@ major version.
 
 ## Unreleased
 
+- **`lineChart` takes `bands` and `lines`:** shaded, named stretches of x (a layer, a light's on time), and a dashed, named line at one x or one y
+  (a threshold, a textbook value, the moment shown).
+- **The long reference pages are split, each read whole in one call,** and llms.txt is shorter; docs/device.md and docs/templates.md are now maps of them.
 - **A limiting current that creeps past its limit says so.** In a strictly neutral salt with nothing else to carry the current (a lone
   AgNO₃, the water beside an ion-exchange membrane, a battery's electrolyte), coarse cells let more through than the solution could: on
   cells a tenth of the layer the "plateau" read 11% high at 1 V and went on climbing, with no word from a sweep or a run (only a first, cold solve

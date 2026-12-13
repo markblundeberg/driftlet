@@ -17,7 +17,9 @@
 //   log axis, by log₁₀, so a point's pixel read back through the tick labels is its value; NaN breaks a
 //   line, and a value ≤ 0 on a log axis isn't drawn and is counted in a note on the chart. Both axes are
 //   titled: by xlabel and ylabel, else by the one title all the series carry; none, or two different
-//   ones, is refused.
+//   ones, is refused. Its bands (x0 to x1, shaded under the grid, named above the frame) and lines (at an x
+//   or a y, dashed across the frame, named beside it) sit at their values as a point does, and are in the
+//   range the axes fit.
 // - terminalCurve(source, terminal, opts) reads its numbers from the source and nothing else: a
 //   sweep's results' r.terminals[terminal], a branch's points', an advance's trace, each divided by its
 //   unit's size in SI (a current per m² where the device is planar, per m of a cylinder, else a total),
@@ -466,7 +468,9 @@ function axis(lo, hi, log, n) {
 const isList = (a) => Array.isArray(a) || ArrayBuffer.isView(a);
 const LINECHART_SERIES = ['x', 'y', 'label', 'color', 'role', 'slot', 'dash', 'dots', 'xlabel', 'ylabel'];
 const LINECHART_POINT = ['x', 'y', 'label', 'color'];
-const LINECHART_OPTIONS = ['xlabel', 'ylabel', 'xlim', 'ylim', 'xlog', 'ylog', 'points', 'title', 'width', 'height', 'xtick', 'ytick'];
+const LINECHART_BAND = ['x0', 'x1', 'label', 'color'];
+const LINECHART_LINE = ['x', 'y', 'label', 'color'];
+const LINECHART_OPTIONS = ['xlabel', 'ylabel', 'xlim', 'ylim', 'xlog', 'ylog', 'points', 'bands', 'lines', 'title', 'width', 'height', 'xtick', 'ytick'];
 
 /**
  * @typedef {{ x: ArrayLike<number>, y: ArrayLike<number>, label?: string, color?: string, role?: 'electron' | 'cation' | 'anion' | 'redox' | 'phi' | 'neutral', slot?: number, dash?: boolean, dots?: boolean, xlabel?: string, ylabel?: string }} ChartSeries
@@ -481,17 +485,26 @@ const LINECHART_OPTIONS = ['xlabel', 'ylabel', 'xlim', 'ylim', 'xlog', 'ylog', '
  * @typedef {{ x: number, y: number, label?: string, color?: string }} ChartPoint
  * A marked point (an operating point, a maximum-power point): a dot, with its label beside it.
  */
+/**
+ * @typedef {{ x0: number, x1: number, label?: string, color?: string }} ChartBand
+ * A shaded stretch of the x axis (a layer, a light's on time), its label above the frame. `color` is any CSS colour, a pale one.
+ */
+/**
+ * @typedef {{ x: number, y?: undefined, label?: string, color?: string } | { y: number, x?: undefined, label?: string, color?: string }} ChartLine
+ * A dashed line across the chart at one x or one y (a threshold, a textbook value, the moment shown), its label beside it.
+ */
 
 /**
  * A line chart of y against x as an SVG string, in the level diagrams' style and colours: for an
  * I–V curve, a voltammogram, a discharge curve, a transient.
  * @param {ChartSeries | ChartSeries[]} series one series or a list; `terminalCurve(…)` makes one
  *   from a sweep, a branch or a trace, with its axes' titles
- * @param {{ xlabel?: string, ylabel?: string, xlim?: [number, number], ylim?: [number, number], xlog?: boolean, ylog?: boolean, points?: ChartPoint[], title?: string, width?: number, height?: number, xtick?: (v: number) => string, ytick?: (v: number) => string }} [opts]
+ * @param {{ xlabel?: string, ylabel?: string, xlim?: [number, number], ylim?: [number, number], xlog?: boolean, ylog?: boolean, points?: ChartPoint[], bands?: ChartBand[], lines?: ChartLine[], title?: string, width?: number, height?: number, xtick?: (v: number) => string, ytick?: (v: number) => string }} [opts]
  *   `xlabel` and `ylabel` title the axes, with their units ('voltage (V)'); the series' own are used
  *   where these aren't given, and a chart with neither is refused. `xlog`/`ylog` draw an axis
  *   logarithmic, ticked in decades; values ≤ 0 aren't drawn there, and the chart says how many it
- *   left off. Without `xlim`/`ylim` the axes fit what's drawn (y padded). `points` marks points.
+ *   left off. Without `xlim`/`ylim` the axes fit what's drawn (y padded). `points` marks points, `bands` shades stretches of x
+ *   and `lines` draws a dashed line at an x or a y, each named by its `label`.
  *   `xtick`/`ytick` write the tick labels from their values (on a log axis, the value itself).
  * @returns {string}
  */
@@ -512,7 +525,7 @@ export function lineChart(series, opts) {
     need(s.slot === undefined || (s.role !== undefined && Number.isInteger(s.slot) && s.slot >= 0), `lineChart: ${at}.slot is a whole number ≥ 0 beside a role`);
     need(s.color === undefined || s.role === undefined, `lineChart: ${at} gives color and role: one or the other`);
   });
-  const { xlim, ylim, xlog = false, ylog = false, points = [], title, width = 640, height = 360, xtick, ytick } = opts ?? {};
+  const { xlim, ylim, xlog = false, ylog = false, points = [], bands = [], lines: rules = [], title, width = 640, height = 360, xtick, ytick } = opts ?? {};
   need(typeof xlog === 'boolean' && typeof ylog === 'boolean', 'lineChart: xlog and ylog are true or false');
   need([width, height].every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0), `lineChart: width and height are sizes in px > 0, got ${width} × ${height}`);
   need([xtick, ytick].every((f) => f === undefined || typeof f === 'function'), 'lineChart: xtick and ytick are functions writing a tick label from its value, (v) => string');
@@ -522,6 +535,20 @@ export function lineChart(series, opts) {
     need(isObj(p) && num(p.x) && num(p.y), `lineChart: points[${k}] is { x, y, label }, x and y finite numbers`);
     for (const key of Object.keys(p)) need(LINECHART_POINT.includes(key), `lineChart: points[${k}].${key} is not a point field (${LINECHART_POINT.join(', ')})`);
     for (const key of ['label', 'color']) need(p[key] === undefined || typeof p[key] === 'string', `lineChart: points[${k}].${key} is a string`);
+  });
+  need(Array.isArray(bands), 'lineChart: bands is a list of { x0, x1, label }');
+  bands.forEach((b, k) => {
+    need(isObj(b) && num(b.x0) && num(b.x1) && b.x0 < b.x1, `lineChart: bands[${k}] is { x0, x1, label }, finite numbers with x0 < x1, in the x axis's unit`);
+    for (const key of Object.keys(b)) need(LINECHART_BAND.includes(key), `lineChart: bands[${k}].${key} is not a band field (${LINECHART_BAND.join(', ')})`);
+    for (const key of ['label', 'color']) need(b[key] === undefined || typeof b[key] === 'string', `lineChart: bands[${k}].${key} is a string`);
+    need(!xlog || b.x1 > 0, `lineChart: bands[${k}] ends at ${b.x1}, off a log axis`);
+  });
+  need(Array.isArray(rules), 'lineChart: lines is a list of { x, label } or { y, label }');
+  rules.forEach((l, k) => {
+    need(isObj(l) && (l.x === undefined) !== (l.y === undefined) && num(l.x ?? l.y), `lineChart: lines[${k}] is { x, label }, a line down the chart at that x, or { y, label }, one across it: one finite number (a curve is a series, and may be dashed: { x: [...], y: [...], dash: true })`);
+    for (const key of Object.keys(l)) need(LINECHART_LINE.includes(key), `lineChart: lines[${k}].${key} is not a line field (${LINECHART_LINE.join(', ')})`);
+    for (const key of ['label', 'color']) need(l[key] === undefined || typeof l[key] === 'string', `lineChart: lines[${k}].${key} is a string`);
+    need(!(l.x === undefined ? ylog : xlog) || (l.x ?? l.y) > 0, `lineChart: lines[${k}] is at ${l.x ?? l.y}, off a log axis`);
   });
   // Each axis's title: the option, else the one its series carry; two series that carry different
   // ones (a curve in ms beside one in s) are refused rather than drawn on one axis.
@@ -553,6 +580,9 @@ export function lineChart(series, opts) {
   const fx = along(xlog), fy = along(ylog);
   const lines = list.map((s) => ({ s, x: Array.from(s.x, fx), y: Array.from(s.y, fy) }));
   const marks = points.map((p) => ({ p, x: fx(p.x), y: fy(p.y) }));
+  // (a band from 0 or below starts at a log axis's left edge)
+  const shades = bands.map((b) => ({ b, x0: xlog && b.x0 <= 0 ? -Infinity : fx(b.x0), x1: fx(b.x1) }));
+  const across = rules.map((l) => (l.x === undefined ? { l, y: fy(l.y) } : { l, x: fx(l.x) }));
   const extent = (pick) => {
     let lo = Infinity, hi = -Infinity;
     const take = (a, b) => {
@@ -563,6 +593,8 @@ export function lineChart(series, opts) {
     };
     for (const l of lines) for (let i = 0; i < l.x.length; i++) take(l.x[i], l.y[i]);
     for (const m of marks) take(m.x, m.y);
+    if (!pick) for (const s of shades) { take(s.x0, 0); take(s.x1, 0); }
+    for (const a of across) if ((a.x === undefined) === pick) take(a.x ?? 0, a.y ?? 0);
     return [lo, hi];
   };
   const [xa, xb] = extent(false), [ya, yb] = extent(true);
@@ -589,7 +621,8 @@ export function lineChart(series, opts) {
     rowW += w;
   }
   const legendH = keyed.length ? rows.length * 18 + 8 : 0;
-  const pad = { l: Math.max(56, Math.ceil(30 + ylabels.reduce((m, t) => Math.max(m, [...t].length), 0) * charW)), r: 16, t: legendH + (title ? 22 : 8) + 8, b: 40 };
+  const named = bands.some((b) => b.label);
+  const pad = { l: Math.max(56, Math.ceil(30 + ylabels.reduce((m, t) => Math.max(m, [...t].length), 0) * charW)), r: 16, t: legendH + (title ? 22 : 8) + (named ? 18 : 8), b: 40 };
   const pw = width - pad.l - pad.r, ph = height - pad.t - pad.b;
   const px = (v) => pad.l + ((v - x0) / (x1 - x0)) * pw;
   const py = (v) => pad.t + (1 - (v - y0) / (y1 - y0)) * ph;
@@ -604,6 +637,22 @@ export function lineChart(series, opts) {
   );
   out.push(style(id));
   if (title) out.push(`<text x="8" y="16" fill="${ink}" font-weight="600">${rich(title, font)}</text>`);
+  // The bands, under everything: of those that touch and give no colour every other one is shaded, as a level diagram's regions are.
+  // Their names stand above the frame (shortened where the band is narrow, whole in the tooltip).
+  const edges = new Set();
+  let shadedTo = NaN;
+  for (const { b, x0: a0, x1: b0 } of shades) {
+    const a = Math.max(a0, x0), z = Math.min(b0, x1);
+    if (!(z > a)) continue;
+    const l = px(a), w = px(z) - l, tip = b.label ? `<title>${esc(plain(b.label))}</title>` : '';
+    const bare = b.color === undefined && Math.abs(l - shadedTo) < 0.5;
+    shadedTo = b.color === undefined && !bare ? px(z) : NaN;
+    out.push(`<rect x="${r2(l)}" y="${pad.t}" width="${r2(w)}" height="${ph}" fill="${b.color !== undefined ? esc(b.color) : bare ? 'transparent' : 'var(--driftlet-band)'}">${tip}</rect>`);
+    for (const e of [a0, b0]) if (e > x0 && e < x1) edges.add(r2(px(e)));
+    if (!b.label) continue;
+    const room = Math.floor((w - 4) / charW), fits = span(b.label) <= room;
+    if (fits || room >= 4) out.push(`<text x="${r2(l + w / 2)}" y="${pad.t - 5}" text-anchor="middle" fill="${muted}">${fits ? rich(b.label, font) : `${esc([...plain(b.label)].slice(0, room - 1).join(''))}…`}</text>`);
+  }
   // Grid, the zero lines darker (where a current changes sign), tick labels, the axes' titles.
   for (const [k, t] of yt.values.entries()) {
     const zero = !ylog && t === 0;
@@ -615,6 +664,7 @@ export function lineChart(series, opts) {
     out.push(`<line x1="${r2(px(t))}" x2="${r2(px(t))}" y1="${pad.t}" y2="${pad.t + ph}" stroke="var(--driftlet-${zero ? 'face' : 'grid'})"/>`);
     out.push(`<text x="${r2(px(t))}" y="${pad.t + ph + 16}" text-anchor="middle" fill="${muted}">${esc(xl(t))}</text>`);
   }
+  for (const e of edges) out.push(`<line x1="${e}" x2="${e}" y1="${pad.t}" y2="${pad.t + ph}" stroke="var(--driftlet-face)" stroke-dasharray="2 3"/>`);
   out.push(`<text x="${r2(pad.l + pw / 2)}" y="${height - 8}" text-anchor="middle" fill="${ink}">${rich(xlabel, font)}</text>`);
   out.push(`<text transform="translate(14 ${r2(pad.t + ph / 2)}) rotate(-90)" text-anchor="middle" fill="${ink}">${rich(ylabel, font)}</text>`);
 
@@ -649,6 +699,19 @@ export function lineChart(series, opts) {
   });
   out.push(`</g>`);
   out.push(`<rect x="${pad.l}" y="${pad.t}" width="${pw}" height="${ph}" fill="none" stroke="var(--driftlet-face)"/>`);
+  // The lines at one x or one y, each label beside its line, inside the frame: a line down the chart's near the top, each a row below the last.
+  let row = 0;
+  for (const { l, x, y } of across) {
+    const down = x !== undefined;
+    if (down ? !(x >= x0 && x <= x1) : !(y >= y0 && y <= y1)) continue;
+    const at = r2(down ? px(x) : py(y)), ends = down ? `x1="${at}" x2="${at}" y1="${pad.t}" y2="${pad.t + ph}"` : `x1="${pad.l}" x2="${pad.l + pw}" y1="${at}" y2="${at}"`;
+    out.push(`<line ${ends} stroke="${l.color !== undefined ? esc(l.color) : muted}" stroke-width="1.5" stroke-dasharray="5 4">${l.label ? `<title>${esc(plain(l.label))}</title>` : ''}</line>`);
+    if (!l.label) continue;
+    const left = down && at + 6 + span(l.label) * charW > pad.l + pw;
+    out.push(down
+      ? `<text x="${r2(at + (left ? -6 : 6))}" y="${pad.t + 15 + 15 * row++}" text-anchor="${left ? 'end' : 'start'}" fill="${ink}">${rich(l.label, font)}</text>`
+      : `<text x="${pad.l + pw - 6}" y="${r2(at + (at < pad.t + 18 ? 14 : -5))}" text-anchor="end" fill="${ink}">${rich(l.label, font)}</text>`);
+  }
   // Marked points in the frame, unclipped, each label beside its dot (turned inward near an edge).
   for (const { p, x, y } of marks) {
     if (!(x >= x0 && x <= x1 && y >= y0 && y <= y1)) continue;
