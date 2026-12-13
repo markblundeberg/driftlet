@@ -96,7 +96,7 @@
 import { affine, evaluateState, workspace } from './assemble.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { FARADAY, EPS0 } from './constants.js';
-import { crossSection, cutCells, growSlower, DEFAULTS } from './grid.js';
+import { crossSection, cutCells, growSlower } from './grid.js';
 import { dhMargin, dhState, DH_MARGIN, KIND } from './statistics.js';
 import { fermiHalf, fermiHalfInverse } from './fermi.js';
 import { named, nodeWords, wording } from './names.js';
@@ -776,10 +776,9 @@ export function outside(model, u, uLo, Vhat) {
     for (let k = 0; k < 200 && !(f(hi) > 0); k++) hi *= 2;
     for (let k = 0; k < 80; k++) { const mid = 0.5 * (lo + hi); if (f(mid) > 0) hi = mid; else lo = mid; }
     const lambda = at.debye, volts = `${(s * model.VT * 1e3).toFixed(2)} mV`;
-    // (past some drops an asymmetric salt's layer is convex beside no cell at all, or none the region can hold: a
-    // length to give would be no advice)
-    const reach = model.spec.regions[k], room = reach.length / (reach.grid?.minCells ?? DEFAULTS.minCells);
-    if (!(2 * hi < room)) return { fault: { ...fault, how: 'drop', drop: s * model.VT }, why: `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state, beside any edge cell ${wording(model.spec).region(k)} could have: its edge half-cell is ${w.toExponential(3)} m, its diffuse drop ${volts} (λ_D ${lambda.toExponential(3)} m, its edge's ions at ${(c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2).toPrecision(3)} mol/m³ of charge each way: a held current can thin them, the layers taking the bulk's ions). A smaller drop (a smaller current or voltage), or more salt` };
+    // (past some drops an asymmetric salt's layer is convex beside no cell at all, or none half its region can hold:
+    // a length to give would be no advice)
+    if (!(2 * hi < model.spec.regions[k].length / 2)) return { fault: { ...fault, how: 'drop', drop: s * model.VT }, why: `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state, beside any edge cell up to half of ${wording(model.spec).region(k)}: its edge half-cell is ${w.toExponential(3)} m, its diffuse drop ${volts} (λ_D ${lambda.toExponential(3)} m, its edge's ions at ${(c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2).toPrecision(3)} mol/m³ of charge each way: a held current can thin them, the layers taking the bulk's ions). A smaller drop (a smaller current or voltage), or more salt` };
     // (a z:z salt's closed form beside the check's own width: the same number, two routes)
     const zz = c.length === 2 && z[0] === -z[1] && Math.abs(c[0] - c[1]) <= 1e-12 * c[0] ? Math.abs(z[0]) : 0;
     const form = zz ? `; for this ${zz}:${zz} salt λ_D(1 − sech(zs/2)) = ${(lambda * (1 - 1 / Math.cosh((zz * s) / 2))).toExponential(3)} m` : '; a z:z salt\'s h/2 > λ_D(1 − sech(zs/2))';

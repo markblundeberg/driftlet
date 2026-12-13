@@ -2308,7 +2308,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   function heldFault() {
     const t = heldI.findIndex((held, k) => held && old.V[k] !== 0);
     if (t < 0) return null;
-    const about = { terminal: model.terminals[t].name, current: old.V[t] * FARADAY };
+    // (far: V had run over a volt by nine tenths of the time, so a run stopped there is in the run-away too, where the
+    // steps of another can fail sooner: no time to offer)
+    const late = trail.find((p) => p.time >= t0 + 0.9 * (time - t0)), far = !!late && Math.abs(late.V[t] - trail[0].V[t]) > 1;
+    const about = { terminal: model.terminals[t].name, current: old.V[t] * FARADAY, far };
     const full = fullSurface(old), sat = full && L.stores.find((st) => st.id === full.id);
     if (sat && (old.ws.amount[sat.index] - amountStart[sat.index]) * (full.full ? 1 : -1) > 0) return { kind: 'full', full: full.full, ...about, species: [sat.species], node: sat.box, most: full.IMax };
     const site = exhaustedReactant(model, { u: old.u, uLo: old.uLo, driveSample: old.V }), now = leastOfMost(model, old.ws);
@@ -3232,10 +3235,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   // accepts: qualified as its start will be, against the allowance it carries (above, allow). Past it,
   // a carried Gauss residual grew beyond any floor its row has had: a drift the steps made, said here)
   const unqualified = qualify(old);
-  if (unqualified) return fail(`the state reached at t=${time} ${unqualified}, past the largest floor its row has had since the call's start (a carried Gauss residual that drifted)`, { kind: 'lost' });
+  if (unqualified) return fail(`the state reached at t=${time} ${unqualified}, past the largest floor its row has had since the call's start (a carried Gauss residual that drifted)`, heldFault() ?? { kind: 'drifted' });
   if (dtLast > 0) {
     const olderUnqualified = qualify(older);
-    if (olderUnqualified) return fail(`the state before the last step, at t=${older.time}, ${olderUnqualified}, past the largest floor its row has had since the call's start (a carried Gauss residual that drifted)`, { kind: 'lost' });
+    if (olderUnqualified) return fail(`the state before the last step, at t=${older.time}, ${olderUnqualified}, past the largest floor its row has had since the call's start (a carried Gauss residual that drifted)`, heldFault() ?? { kind: 'drifted' });
   }
   return {
     ok: true, diagnostics, warnings,

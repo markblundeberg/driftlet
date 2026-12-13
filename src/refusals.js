@@ -22,7 +22,8 @@
 //   solve.budget       budgetMs spent first (done: false)
 //   advance.start, advance.jump   the cold start, or a jump in a drive, not taken in one solve
 //   advance.stopped    the steps stop converging at a time, the cause not known
-//   advance.runaway    the same, with the held terminal's voltage running away and no steady state found
+//   advance.drifted    the steps reached the end, their carried rounding past its allowance
+//   advance.runaway    the same as stopped, with the held terminal's voltage running away and no steady state found
 //   advance.steps      numerics.maxAttempts spent, its steps passing
 //   advance.clock      the clock reads too late for steps this short
 //   advance.accuracy   a reading's error over what rtol asks, its reruns spent
@@ -32,6 +33,7 @@
 //   call.refused       the call itself, in its own words (the reason is the detail)
 import { wording } from './names.js';
 import { fig, figLength, figVolts, spots } from './plain-words.js';
+import { DEFAULTS, defaultSpacing } from './grid.js';
 
 const NAMES = { 'e-': 'electrons', 'h+': 'holes' };
 const list = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0]);
@@ -64,7 +66,7 @@ export function plainly(verb, raw, model, def) {
 
 // (a tenth of the run short of where it stopped: closer, another run of the same thing, its steps falling elsewhere, can
 // stop there too)
-const sooner = (f) => (f.time > 0 ? `, or stop sooner, at to: ${fig(within(f.time, 0.9))}` : '');
+const sooner = (f) => (f.time > 0 && !f.far ? `, or stop sooner, at to: ${fig(within(f.time, 0.9))}` : '');
 // the terminals whose drive the ramp moved: { name, k: 'V' | 'I', from, at, to }
 const moved = (f) => ['V', 'I'].flatMap((k) => Object.keys(f.to[k] ?? {}).filter((n) => f.to[k][n] !== (f.from[k]?.[n] ?? 0)).map((name) => ({ name, k, from: f.from[k]?.[name] ?? 0, at: f.at[k][name], to: f.to[k][name] })));
 
@@ -122,6 +124,7 @@ const SAYS = {
     const next = f.cold ? (f.shaped ? SHAPED : SOLVED) : `Change the drive more gently (the kit's ramp)${sooner(f)}, or try a finer grid`;
     return { code: 'advance.stopped', reason: `driftlet couldn't ${f.time > 0 ? `take this run past t = ${fig(f.time, 4)} s` : 'get this run started'}: its time steps stopped working there, which isn't a finding about the device. ${next}.` };
   },
+  drifted: (f) => ({ code: 'advance.drifted', reason: `The run reached t = ${fig(f.time, 4)} s, but its rounding errors had grown past what can be trusted, so it isn't shown. Run a shorter time, or with promise: false, whose steps fall elsewhere.` }),
   runaway(f, c) {
     const low = f.species ? `, the ${c.names(f.species)} ${c.at(f)} nearly gone` : '';
     return { code: 'advance.runaway', reason: `The run stopped at t = ${fig(f.time, 4)} s with the voltage at '${f.terminal}' running away (${fig(f.from, 3)} to ${fig(f.to, 3)} V)${low}. ${f.unread ? '' : `No steady state found for ${c.current(f.current)}. `}Hold a smaller current${sooner(f)}.` };
@@ -172,9 +175,11 @@ const SAYS = {
   unplaced: () => ({ code: 'carry.not-found', reason: "driftlet couldn't fit the old state onto the changed device. Make the change in smaller steps, carrying the state at each, or solve the new device from scratch: next.solve()." }),
   doping: (f) => ({ code: 'carry.not-found', reason: `The state can't be carried: the edit changes the fixed charge of ${list(f.regions.map((r) => `region '${r}'`))} more than its ions can answer at once. Solve the new device from scratch: next.solve().` }),
 };
-// the grid options that give a layer's region an edge cell of the length it needs: its hmax caps that cell
+// the grid options that give a layer's region an edge cell of the length it needs: hmax and the region's length over
+// minCells cap that cell
 function cellOf(f, c) {
-  const own = { ...c.def?.grid, ...c.def?.regions?.[f.region]?.grid }, h = fig(1.2 * f.want), hmax = own.hmax ?? (Object.keys(own).length ? Infinity : c.spec.regions[f.region].length / 20);
-  return `${f.key}: ${h}${hmax < 1.2 * f.want ? ` and hmax: ${h}` : ''}`;
+  const own = { ...c.def?.grid, ...c.def?.regions?.[f.region]?.grid }, { length } = c.spec.regions[f.region], h = 1.2 * f.want;
+  const hmax = own.hmax ?? (Object.keys(own).length ? Infinity : defaultSpacing(length).hmax), cells = own.minCells ?? DEFAULTS.minCells;
+  return list([`${f.key}: ${fig(h)}`, ...(hmax < h ? [`hmax: ${fig(h)}`] : []), ...(length / cells < h ? [`minCells: ${Math.max(1, Math.floor(length / h))}`] : [])]);
 }
 const branchAt = (f, c) => `${fig(f.reached, 3)} ${f.unit === 'V' ? 'V' : c.amps} at '${f.terminal}'`;

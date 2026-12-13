@@ -33,7 +33,9 @@ export function carriedShare(model, ws, box, species) {
     if (among.has(+m[2])) s[0] += I;
     sums.set(m[1], s);
   }
-  return Math.max(0, ...[...sums.values()].map(([mine, all]) => (all ? mine / all : 0)));
+  let most = 0;
+  for (const [mine, all] of sums.values()) if (all && mine / all > most) most = mine / all;
+  return most;
 }
 
 // The largest relative drop, optionally corroborated at the same species and box by a steady ramp.
