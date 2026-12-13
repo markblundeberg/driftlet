@@ -2,7 +2,7 @@
 // the channels left crossing it can't explain.
 //
 // At a steady state N·R = 0, N the solved boxes' integer stoichiometry (a column a species channel) and R the rates. The
-// state knows each rate to a width d (steady.js rateWidths: its rounding, what the last correction and a level change of
+// state knows each rate to a width d (steady.js slowPart: its rounding, what the last correction and a level change of
 // stepTol would move it by). So the state stands only if some δR with |δR_j| ≤ d_j makes N·(R + δR) = 0, and by
 // separation there is none exactly where some integer weighting w of the boxes has
 //     |Σ a_j R_j| > Σ |a_j| d_j,   a = wᵀN.
@@ -11,12 +11,12 @@
 // rate is summed, so neither its size nor its width covers the gap. It is a statement about the rates alone: passing it
 // says neither that the state is the only one nor that a transient gets there.
 //
-// slowCut(L, u, ws, { relative, level, velocity, more, spare }) → { status, … }, at the evaluated state ws. A rate's width
-// is relative·|R| + level·(its conductance to the levels and φ̂ it reads) + what each velocity it reads is known to (velocity:
-// slot → its resolution) + more()'s entry, and a multiplier's is infinite (it
-// takes whatever its rows leave it). more() → an array over incidence(L).channels, called only where the widths without
-// it don't already do: they are the narrower, so what they pass stands. spare: the rows whose balance the others' imply
-// (a conservation law's, its combination over the boxes alone), which are left out.
+// slowCut(L, u, ws, { relative, level, velocity, more, spare }) → { status, … }, at the evaluated state ws. A rate's
+// width is relative·|R|, + level·(its conductance to the levels and φ̂ it reads), + what each velocity it reads is known
+// to (velocity: slot → its resolution), + more()'s entry; a multiplier's is infinite, as it takes whatever its rows
+// leave it. more() → an array over incidence(L).channels, called only where the widths without it don't already do:
+// they are the narrower, so what they pass stands. spare: the rows whose balance the others' imply (a conservation
+// law's, its combination over the boxes alone), which are left out. status:
 //   'covered'    such a δR was found, so no weighting whatever fails;
 //   'fail'       the witness: rows and weights (coprime integers, the first positive), cut [[j, a_j]], gap = Σ a_j R_j
 //                and allowed = Σ |a_j| d_j;
@@ -60,7 +60,8 @@ export function incidence(L) {
   });
   s = {
     channels, start, row, nu, integer, n, terms, slope: Int32Array.from(slope), weight: Float64Array.from(weight), on: Int32Array.from(on),
-    index: Int32Array.from(channels, (c) => c.index), scale: Float64Array.from(channels, (c) => c.scale), slot: Int32Array.from(channels, (c) => (c.slot >= 0 ? c.slot : -1)), free: Uint8Array.from(channels, (c) => (c.slot >= 0 || !c.law ? 1 : 0)), rate: new Float64Array(m), width: new Float64Array(m), conductance: new Float64Array(m),
+    index: Int32Array.from(channels, (c) => c.index), scale: Float64Array.from(channels, (c) => c.scale), slot: Int32Array.from(channels, (c) => (c.slot >= 0 ? c.slot : -1)),
+    free: Uint8Array.from(channels, (c) => (c.slot >= 0 || !c.law ? 1 : 0)), rate: new Float64Array(m), width: new Float64Array(m), conductance: new Float64Array(m),
     parent: new Int32Array(n + 1), order: new Int32Array(m), bucket: new Int32Array(2049), sum: new Float64Array(n + 1), low: new Float64Array(n + 1),
     degree: new Int32Array(n + 1), edges: new Int32Array(n + 1), queue: new Int32Array(n + 1), grounded: new Uint8Array(n + 1),
   };
@@ -126,7 +127,7 @@ function alongForest({ channels: { length: m }, start, row, nu, n, parent, order
   // the forest of the channels with one or two ends (ground is node n, and each spare row with it): each node's degree,
   // and its edges' indices combined by xor, so that a leaf reads its one edge
   for (let r = 0; r <= n; r++) { parent[r] = r; degree[r] = 0; edges[r] = 0; grounded[r] = 0; }
-  for (const r of spare) { parent[r] = n; grounded[r] = 1; }
+  for (const r of spare) parent[r] = n;
   const touch = (r, j) => { degree[r]++; edges[r] ^= j; };
   let many = 0;
   for (let q = 0; q < m; q++) {
@@ -197,8 +198,7 @@ function test(entries, rate, width) {
   return { gap: sum + low, allowed };
 }
 function eliminate({ channels: { length: m }, start, row, nu, rate, width }, spare) {
-  const without = new Set(spare);
-  const rows = new Map(), touching = Array.from({ length: m }, () => new Set());
+  const without = new Set(spare), rows = new Map(), touching = Array.from({ length: m }, () => new Set());
   for (let j = 0; j < m; j++) for (let k = start[j]; k < start[j + 1]; k++) {
     if (without.has(row[k])) continue;
     if (!rows.has(row[k])) rows.set(row[k], new Map());
