@@ -64,6 +64,7 @@
 //
 //   npm run promise                       every family, 40 cases each, and the five seeds
 //   npm run promise -- --n 200            more cases (the long local mode; --jobs 2 on a shared machine)
+//   npm run promise -- --n 100 --from 1000  cases 1000 to 1099 of each: fresh draws
 //   npm run promise -- --n 0 --wider 100   the wider families alone (bench/families.js's second list)
 //   npm run promise -- cell 8             one case in full: its device, drive, runs and worst quantities
 //   npm run promise -- cell 8 --def f     …and write its definition and scenario to f
@@ -91,7 +92,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const argv = process.argv.slice(2);
-const VALUED = ['--n', '--wider', '--def', '--against', '--jobs', '--shard', '--tree', '--richardson-m', '--twins', '--twins-near', '--plant', '--out', '--axis'];
+const VALUED = ['--n', '--from', '--wider', '--def', '--against', '--jobs', '--shard', '--tree', '--richardson-m', '--twins', '--twins-near', '--plant', '--out', '--axis'];
 const flag = (name, dflt) => {
   const k = argv.indexOf(`--${name}`);
   return k >= 0 ? argv[k + 1] : dflt;
@@ -1129,7 +1130,7 @@ if (worker) {
 }
 const tasks = [];
 for (const family of names) {
-  const ks = onlyCase === undefined ? Array.from({ length: count(family) }, (_, k) => k) : [onlyCase];
+  const ks = onlyCase === undefined ? Array.from({ length: count(family) }, (_, k) => (family === 'seed' ? k : +flag('from', 0) + k)) : [onlyCase];
   for (const k of ks) tasks.push({ family, k });
 }
 // (a shard is every n-th case of the canonical list, so each takes its share of every family)

@@ -15,6 +15,7 @@
 //   npm run stress                       every family, 40 cases each (--jobs 4)
 //   npm run stress -- --n 200            more cases
 //   npm run stress -- --n 0 --wider 200  the wider families alone (bench/families.js's second list: hosts, membranes, …)
+//   npm run stress -- --n 100 --from 1000  cases 1000 to 1099 of each: fresh draws
 //   npm run stress -- semi 17            one case, with its definition and what went wrong
 //   npm run stress -- semi 17 --def f    …and write its definition and plan to f
 //   npm run stress -- --save             write the summary as bench/stress.json
@@ -44,8 +45,8 @@ const flag = (name, dflt) => {
 const checking = argv.includes('--check'), saved = checking ? JSON.parse(readFileSync(flag('against') ?? new URL('./stress.json', import.meta.url), 'utf8')) : null;
 const families = { ...six, ...wider }, save = argv.includes('--save'), showUnsure = argv.includes('--unsure');
 // (1.x's six at the summary's n, the wider ones at their own: --wider)
-const N = +flag('n', checking ? saved.n : 40), W = +flag('wider', flag('n', checking ? saved.wider : 40)), nOf = (family) => (family in wider ? W : N);
-const positional = argv.filter((a, k) => !a.startsWith('--') && !(k > 0 && ['--n', '--wider', '--def', '--against', '--jobs', '--cases'].includes(argv[k - 1])));
+const N = +flag('n', checking ? saved.n : 40), W = +flag('wider', flag('n', checking ? saved.wider : 40)), nOf = (family) => (family in wider ? W : N), FROM = +flag('from', 0);
+const positional = argv.filter((a, k) => !a.startsWith('--') && !(k > 0 && ['--n', '--from', '--wider', '--def', '--against', '--jobs', '--cases'].includes(argv[k - 1])));
 const [onlyFamily, onlyCase] = [positional[0], positional[1] === undefined ? undefined : +positional[1]];
 
 const RT = GAS_CONSTANT * T;
@@ -385,7 +386,7 @@ if (jobs > 1 && onlyCase === undefined) {
   const mean = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 1;
   const tasks = [];
   for (const family of names) {
-    for (let k = 0; k < nOf(family); k++) {
+    for (let k = FROM; k < FROM + nOf(family); k++) {
       const w = weights[`${family} ${k}`];
       tasks.push({ idx: tasks.length, family, k, w: Number.isFinite(w) && w > 0 ? w : mean });
     }
@@ -420,7 +421,7 @@ if (jobs > 1 && onlyCase === undefined) {
   for (const o of outs) results.push(o);
 } else {
   for (const family of names) {
-    const ks = onlyCase === undefined ? Array.from({ length: nOf(family) }, (_, k) => k) : [onlyCase];
+    const ks = onlyCase === undefined ? Array.from({ length: nOf(family) }, (_, k) => FROM + k) : [onlyCase];
     for (const k of ks) {
       const res = runCase(family, k);
       results.push(res);
