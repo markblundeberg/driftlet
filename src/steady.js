@@ -1416,7 +1416,10 @@ function warmStage(model, state, controls, options, islands) {
 }
 
 function policy(model, state, controls, options) {
-  let result = steadyOrIslands(model, state, controls, options);
+  // (where a terminal's V is the unknown and no identity refused, the march below goes before the island rows' retry: that is the whole policy again, its ramp with it)
+  let result = solveSteady(model, state, controls, options), marched = null;
+  if (!result.ok && !result.diagnostics.identities && options.identities !== false && marchable(model, result)) { marched = voltageMarch(model, state, controls, options); if (marched?.ok) result = marched; }
+  if (!result.ok) result = islandRetry(result, (p) => solveSteady(model, state, controls, options, p), options);
   // (only where the policy found no state at rest: a ramp that stalls on its way from one, as at a
   // held current past a fold, is no start's to mend)
   if (!result.ok && options.identities !== false && result.diagnostics.rampStalled === undefined) {
@@ -1429,10 +1432,8 @@ function policy(model, state, controls, options) {
     if (h?.ok) result = h;
     else if (h) result = { ...result, reason: `${result.reason}; and a homotopy in the faces' zero-charge offsets: ${h.reason}`, diagnostics: { ...result.diagnostics, homotopy: h.diagnostics.homotopy } };
   }
-  // (and a held current's ramp that never got off the rest: there a junction's current is e^V of its least step, where a march in the voltage goes evenly; and any behind a
-  // resistance, whose load line a march crosses)
-  if (!result.ok && options.identities !== false && !(result.diagnostics.rampStalled > (model.drive().terminalKinds.includes('R') ? 1 : 1e-2))) {
-    const m = voltageMarch(model, state, controls, options);
+  if (!result.ok && options.identities !== false && marchable(model, result)) {
+    const m = marched ?? voltageMarch(model, state, controls, options);
     if (m?.ok) result = m;
     else if (m) result = { ...result, reason: `${result.reason}; and ${m.reason}` };
   }
@@ -1460,6 +1461,9 @@ function policy(model, state, controls, options) {
 // (facts.js forcedCurrent: a plate's V is its charge's, not a rest's). null where it doesn't apply; else the
 // result, or a reason saying how far it got.
 const MARCH_STEPS = 120, MARCH_RUNS = 200;
+// where a march may mend a refusal: at no rest found, or a held current's ramp that never got off it (there a junction's current is e^V of its least step, where a march in
+// the voltage goes evenly), and behind a resistance at any fraction, whose load line a march crosses
+const marchable = (model, { diagnostics }) => !(diagnostics.rampStalled > (model.drive().terminalKinds.includes('R') ? 1 : 1e-2));
 function voltageMarch(model, state, controls, options) {
   const kinds = model.drive().terminalKinds, held = kinds.flatMap((k, j) => (k === 'V' ? [] : [j]));
   const v0 = kinds.findIndex((k) => k === 'V');

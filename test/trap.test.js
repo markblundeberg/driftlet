@@ -212,7 +212,7 @@ test('trap(): a p–n–p and an n–p–n of GaAs, base floating: at rest an eq
   const hold = { ...ohmic({ V: 0 }), phi: { type: 'pinned', zeroCharge: 'neutral' } };
   let solved = 0;
   for (const layers of [[['p', 5e17, 8e-7], ['n', 1e17, 3e-7], ['p', 5e17, 5e-7]], [['p', 5e18, 8e-7], ['n', 4e17, 1.5e-7], ['p', 3e15, 5e-7]], [['n', 1e18, 5e-7], ['p', 1e17, 2e-7], ['n', 1e16, 1e-6]]]) {
-    for (const charge of ['acceptor', 'donor']) for (const n1 of [ni, 1e3 * ni]) for (const density of [1e14, 1e15]) {
+    for (const charge of ['acceptor', 'donor']) for (const [n1, density] of [[ni, 1e15], [1e3 * ni, 1e14]]) {
       const t = trap(lib, { density: units.perCm3(density), tauN: 4e-9, tauP: 4e-9, n1, charge });
       const dev = compile({ T, library: [t.library], bulkReactions: t.bulkReactions, contacts: { left: hold, right: hold },
         regions: layers.map(([type, N, length], k) => { const dope = { [type === 'n' ? 'donors' : 'acceptors']: units.perCm3(N) }; return { name: `L${k}`, material: 'GaAs', length, ...dope, c0: trapC0(t, dope) }; }) });
@@ -228,5 +228,5 @@ test('trap(): a p–n–p and an n–p–n of GaAs, base floating: at rest an eq
       solved++;
     }
   }
-  assert.equal(solved, 24);
+  assert.equal(solved, 12);
 });

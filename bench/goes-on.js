@@ -13,6 +13,7 @@
 //
 //   npm run goes-on                            every case, and those that don't go
 //   npm run goes-on -- --jobs 4                four at a time
+//   npm run goes-on -- --wider 20              so many of each of bench/families.js's wider families (2)
 //   npm run goes-on -- --against path          beside the src of another tree: who goes where the other doesn't, and the farthest apart
 //   npm run goes-on -- "mos 8 | left behind R | regions/bulk/length"    one case: what it starts from, carries and steps to
 //   npm run goes-on -- --check                 fails (exit 1) on a case that doesn't go and that bench/goes-on.json doesn't list
