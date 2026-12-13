@@ -320,7 +320,8 @@ export const families = {
 const F = FARADAY, VT = RT / F;
 // a slab, or shells about a centre a third of the device's length away to ten times it; whole: from the axis or the centre itself
 const round = (r, L, { whole = false } = {}) => {
-  const type = r.pick(['planar', 'planar', 'cylindrical', 'spherical']), r0 = whole ? 0 : L * r.log(-0.5, 1);
+  const type = r.pick(['planar', 'planar', 'planar', 'cylindrical', 'spherical', whole ? 'spherical' : 'profile']), r0 = whole ? 0 : L * r.log(-0.5, 1);
+  if (type === 'profile') { const a0 = r.log(-8, -4), a1 = a0 * r.log(-1, 1), area = (x) => a0 + ((a1 - a0) * x) / L; return { geometry: { area: { x: [0, L], values: [a0, a1] } }, area, volume: (L * (a0 + a1)) / 2 }; }
   if (type === 'planar') return { area: (x) => 1 + 0 * x, volume: L };
   const ball = type === 'spherical', area = (x) => (ball ? 4 * Math.PI * (r0 + x) ** 2 : 2 * Math.PI * (r0 + x));
   return { geometry: { type, r0 }, area, volume: ball ? ((4 * Math.PI) / 3) * ((r0 + L) ** 3 - r0 ** 3) : Math.PI * ((r0 + L) ** 2 - r0 ** 2) };
@@ -400,7 +401,7 @@ export const wider = {
       ...(shape.geometry && { geometry: shape.geometry }),
       regions: [{ name: 'Pt', material: 'Pt', length: Math.min(1e-6, L / 10) }, { name: 'sol', material: 'water', length: L, c0: { ...c } }],
       interfaces: { 'Pt|sol': {
-        capacitance: { C: fixed, zeroCharge: r.u(-0.3, 0.3) }, ...(!resolved && { diffuse: { epsr: 78.3 } }), ...tethered,
+        capacitance: { C: fixed, zeroCharge: n === 1 && on !== 'ions' && r.chance(0.3) ? { E: r.u(-0.3, 0.3), vs: { equation: `${ox} + e- = ${red}`, at: { [ox]: c[ox], [red]: c[red] } } } : r.u(-0.3, 0.3) }, ...(!resolved && { diffuse: { epsr: 78.3 } }), ...tethered,
         ...(on === 'ions' && { inner: { right: { C: r.u(0.3, 1.5), adsorbates: { 'Cl-': { mu0: r.u(-15e3, 5e3), sites: r.log(-6, -4.8), g: r.pick([0, r.u(-3, 12)]), k: r.log(-5, 0) } } } } }),
         reactions: [{ equation: `${ox} + ${n === 1 ? '' : `${n} `}e- = ${red}`, ...rate }, ...(on === 'couple' ? [{ equation: 'Sr + Cl- = So + e-', ...(r.chance(0.5) ? { k0: r.log(-6, -2) * tethered.surface.Sr.capacity * 1e5, alpha: 0.5 } : { k0: r.log(-6, -2) * tethered.surface.Sr.capacity * 1e5, lambda: r.u(4e4, 1.2e5) }) }] : [])],
       } },
@@ -449,7 +450,7 @@ export const wider = {
     const c0 = r.log(2, 3.2), L = r.log(-5, -3.7), cS = r.u(8e3, 15e3), vS = 1 / cS, vm = r.pick([0, r.u(2e-5, 1e-4)]), D0 = r.log(-10.5, -9.3), end = { V: 0, terminal: 'Li+', species: { 'Li+': 'equilibrium', 'X-': 'blocked', S: 'blocked' }, phi: 'bulk' };
     const def = {
       T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
-      materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { 'Li+': 0, 'X-': vm, S: vS } }, D: { 'Li+|S': D0, 'X-|S': D0 * r.log(0, 0.6), 'Li+|X-': D0 * r.log(-1.5, 0) } } } },
+      materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { 'Li+': 0, 'X-': vm, S: vS }, ...(r.chance(0.3) && { solvent: 'S' }) }, D: { 'Li+|S': D0, 'X-|S': D0 * r.log(0, 0.6), 'Li+|X-': D0 * r.log(-1.5, 0) } } } },
       regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': c0, 'X-': c0 } }], contacts: { left: structuredClone(end), right: structuredClone(end) }, grid: { hmin: L / r.u(60, 200), hmax: L / r.u(20, 40) },
     };
     return { def, params: { gas, c0, L, cS, vm, D0 }, plan: { side: 'right', V: r.u(-0.06, 0.06), equilibrium: true, step: r.u(0.002, 0.05), t: ((L * L) / D0) * r.log(-2, 0) } };
@@ -461,23 +462,23 @@ export const wider = {
     const t = trapped ? trap(lib, { density: Nt, tauN: tau, tauP: tau * r.log(-1, 1), n1: ni * r.log(-4, 4), charge: r.pick(['acceptor', 'donor']) }) : null, n = r.pick([2, 2, 3]), regions = [], first = r.chance(0.5);
     let x = 0;
     for (let k = 0; k < n; k++) {
-      const donor = (k % 2 === 0) === first, N = units.perCm3(r.log(15.5, 19.3)), length = r.log(-7.2, -5.5), dope = k === 1 && n === 3 && r.chance(0.4) ? {} : donor ? { donors: N } : { acceptors: N };
+      const donor = (k % 2 === 0) === first, flat = units.perCm3(r.log(15.5, 19.3)), length = r.log(-7.2, -5.5), N = !trapped && r.chance(0.25) ? { x: [x, x + length], values: [flat, flat * r.log(-1.5, 0.5)] } : flat, dope = k === 1 && n === 3 && r.chance(0.4) ? {} : donor ? { donors: N } : { acceptors: N };
       // (its gap wider or narrower toward one end by up to 0.3 eV, split between the bands as it falls)
       const widen = r.chance(0.4) ? units.eV(r.u(-0.1, 0.3)) : 0, part = r.u(0, 1), from = x;
       regions.push({ name: `L${k}`, material: mat, length, ...dope, ...(t && { c0: trapC0(t, dope) }),
-        ...(widen && { grade: { species: { 'e-': { mu0: { x: [from, from + length], values: [sp['e-'].mu0, sp['e-'].mu0 + part * widen] } }, 'h+': { mu0: { x: [from, from + length], values: [sp['h+'].mu0, sp['h+'].mu0 + (1 - part) * widen] } } }, ...(r.chance(0.3) && { epsr: { x: [from, from + length], values: [lib.materials[mat].epsr, lib.materials[mat].epsr * r.u(0.8, 1.2)] } }) } }) });
+        ...(widen && { grade: { species: { 'e-': { ...(r.chance(0.3) && { D: { x: [from, from + length], values: [sp['e-'].D, sp['e-'].D * r.log(-1, 0)] }, cRef: { x: [from, from + length], values: [sp['e-'].cRef, sp['e-'].cRef * r.log(-0.5, 0.5)] } }), mu0: { x: [from, from + length], values: [sp['e-'].mu0, sp['e-'].mu0 + part * widen] } }, 'h+': { mu0: { x: [from, from + length], values: [sp['h+'].mu0, sp['h+'].mu0 + (1 - part) * widen] } } }, ...(r.chance(0.3) && { epsr: { x: [from, from + length], values: [lib.materials[mat].epsr, lib.materials[mat].epsr * r.u(0.8, 1.2)] } }) } }) });
       x += length;
     }
     const faces = {};
-    for (let k = 1; k < n; k++) faces[`L${k - 1}|L${k}`] = { dipole: 0 };
+    for (let k = 1; k < n; k++) faces[`L${k - 1}|L${k}`] = { ...(r.chance(0.2) ? { step: { species: 'e-', value: 0 } } : { dipole: 0 }), ...(r.chance(0.3) && { reactions: [{ equation: 'e-(left) + h+(left) = 0', srh: { vn: r.log(-2, 3), vp: r.log(-2, 3) } }] }) };
     // (beside a trap's states, which the contact doesn't hold, its φ is pinned where the end is neutral)
-    const contact = () => ({ ...ohmic({ V: 0 }), ...(t && { phi: { type: 'pinned', zeroCharge: 'neutral' } }) }), pair = 'e- + h+ = 0', auger = r.chance(0.6), library = [t ? t.library : lib], lit = r.chance(0.35), dense = !lit && r.chance(0.7), shape = round(r, x);
-    if (dense) library[0].materials[mat] = { ...library[0].materials[mat], statistics: [{ type: 'fermi-dirac', species: ['e-', 'h+'] }] };
+    const contact = () => { const pinned = { phi: { type: 'pinned', zeroCharge: 'neutral' } }; return r.chance(0.2) ? { ...ohmic({ V: 0 }), ...pinned, species: { 'e-': { type: 'velocity', v: r.log(1, 5) }, 'h+': { type: 'velocity', v: r.log(1, 5), offset: 0 } } } : { ...ohmic({ V: 0 }), ...(t && pinned) }; }, pair = 'e- + h+ = 0', auger = r.chance(0.6), library = [t ? t.library : lib], lit = r.chance(0.35), dense = !lit && r.chance(0.7), shape = round(r, x);
+    if (dense) library[0].materials[mat] = { ...library[0].materials[mat], statistics: [{ type: 'fermi-dirac', species: ['e-', 'h+'], ...(r.chance(0.2) && { order: 0 }) }] };
     const def = {
       T, library, regions, interfaces: faces, ...(shape.geometry && { geometry: shape.geometry }),
       contacts: { left: contact(), right: contact() },
       bulkReactions: [...(t ? t.bulkReactions : [{ equation: pair, srh: { [mat]: { tauN: tau, tauP: tau * r.log(-1, 1), ...(r.chance(0.5) && { n1: ni * r.log(-4, 4) }) } } }]), ...(auger ? [{ equation: pair, auger: { [mat]: { Cn: 1.0e5 * r.log(-0.5, 0.5), Cp: 3.6e4 * r.log(-0.5, 0.5) } } }] : [])],
-      ...(lit && !shape.geometry && { light: { sun: { material: mat, flux: r.log(-4.5, -2.5), alpha: r.log(4.5, 6.5), to: x } } }),
+      ...(lit && !shape.geometry && { light: { sun: { material: mat, flux: r.log(-4.5, -2.5), alpha: r.log(4.5, 6.5), to: x, ...(r.chance(0.3) && { toward: '-x' }) }, ...(r.chance(0.3) && { lamp: { material: mat, rate: r.log(1, 4), from: 0.2 * x, to: 0.6 * x } }) } }),
       grid: { hmin: r.log(-9.7, -9), hmax: x / r.u(25, 80), ratio: r.u(1.1, 1.2) },
     };
     return { def, params: { mat, trapped, Nt, tau, auger, lit: !!def.light, layers: regions.map((q) => [q.length, q.donors, q.acceptors, !!q.grade]), statistics: !!library[0].materials[mat].statistics, geometry: shape.geometry }, plan: { side: 'right', V: r.u(-1, 0.6) * (regions.at(-1).donors ? -1 : 1), equilibrium: !def.light, step: r.u(0.05, 0.3), t: r.log(-9, -6), openCircuit: !!def.light, area: shape.area(x) } };
@@ -498,7 +499,7 @@ export const wider = {
     const dG = units.eV(r.u(-0.25, 0.25)), sites = r.log(-5.3, -4.5);
     const port = iron
       ? { surface: { 'Fe(OH)2': { mu0: -490e3 + r.u(-15e3, 15e3), capacity: sites, theta0: 1e-4 } }, reactions: [{ equation: 'Fe2+ + 2 e- = Fe(s)', fixed: { 'Fe(s)': 0 }, k0: r.log(-7, -4), alpha: 0.5, bare: true }, { equation: 'Fe(s) + 2 OH- = Fe(OH)2 + 2 e-', fixed: { 'Fe(s)': 0 }, k0: r.log(-6, -3), alpha: 0.5 }] }
-      : { surface: { Hads: { mu0: dG, capacity: sites, theta0: 1e-3 } }, reactions: [{ equation: 'H+ + e- = Hads', k0: r.log(-6, -1), alpha: 0.5 }, ...(r.chance(0.7) ? [{ equation: 'Hads + H+ + e- = H2', fixed: { H2: 0 }, k0: r.log(-7, -2), alpha: 0.5 }] : []), { equation: '2 Hads = H2', fixed: { H2: 0 }, k0: r.log(-8, -3) }] };
+      : { surface: { Hads: { mu0: dG, capacity: sites, theta0: 1e-3 } }, reactions: [{ equation: 'H+ + e- = Hads', k0: r.log(-6, -1), ...(r.chance(0.3) ? { lambda: r.u(4e4, 1.2e5) } : { alpha: 0.5 }) }, ...(r.chance(0.7) ? [{ equation: 'Hads + H+ + e- = H2', fixed: { H2: 0 }, k0: r.log(-7, -2), alpha: 0.5 }] : []), { equation: '2 Hads = H2', fixed: { H2: 0 }, k0: r.log(-8, -3) }] };
     const def = {
       T, library: [sol], species: [{ name: 'e-', z: -1 }], regions: [{ name: 'film', material: 'water', length: L, c0: { ...c } }],
       ports: { metal: { region: 'film', window: r.chance(0.5) ? [0, L] : [0, L / 3], terminal: 'e-', V: 0, area, ...C, ...port } },
