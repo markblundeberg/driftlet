@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../tools/repo.js';
-import { pageTheory, says } from '../tools/demo-page.js';
+import { pageTheory, runPage, says } from '../tools/demo-page.js';
 
 const demos = join(root, 'demos');
 const text = (f) => readFileSync(join(demos, f), 'utf8');
@@ -453,7 +453,7 @@ test('demos/mos.html: the C–V curves against the ideal ones, where the inversi
   const deep = cornerOf(thick);
   assert.ok(deep > 3e-4 && deep < 5.5e-4, `5 µm of silicon, no generation: ${deep} Hz`);
   // Boltzmann's overcount, as driftlet's own warning has it: 1.3 times at the page's start, 2.4 at the gate's ends
-  says(text('mos.html'), "Its Boltzmann statistics overcount the carriers packed at the surface: 1.3 times at the start, and 2.4 at the gate's ends, worth some 50 mV of bias.");
+  says(text('mos.html'), "Its Boltzmann statistics overcount the carriers packed at the surface, as driftlet warns above the plots: 1.3 times at the start, 2.4 at the gate's ends.");
   {
     const d = compile(mos(NA, 1e-6)), over = [0.8, -3, 2].map((V) => {
       let r = d.solve();
@@ -463,6 +463,7 @@ test('demos/mos.html: the C–V curves against the ideal ones, where the inversi
     });
     assert.deepEqual(over.map(([n]) => n), [1.3, 2.4, 2.4]);
     assert.ok(over.slice(1).every(([, mV]) => mV > 45 && mV < 60), `${over} mV`);
+    assert.match((await runPage(text('mos.html'))).texts.Q, /driftlet warns: .* too dense for Boltzmann statistics, which count 1\.3 times too many/);
   }
   // "Any choice gives the same physics, once the gate's zeroCharge … changes to match: the
   // capacitance comes out the same to every digit" (the library's anchoring: φ on the band edge, no
