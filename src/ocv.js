@@ -20,6 +20,8 @@
 //   each interval (a quartic in the interval's t), through both linear ends, and at every knot. A
 //   two-phase plateau (E flat) fails it, and is planned.
 // tableZeta(p, o, θ, out) → out [ζ, dζ/dθ], its table at p[o…].
+// tableRise(p, o, x, d, out) → out [r(x + d) − r(x), r′(x + d)], each interval's cubic differenced as the polynomial it
+//   is, so that a small d keeps its digits (kernels/path.js occupancyChange: a store's finite change).
 // tableCoverage(p, o, ζ, out) → out [θ, 1 − θ, dθ/dζ]: Newton in y on y + r(θ(y)) = ζ, kept strictly
 //   inside the bracket y ∈ [ζ − r_max, ζ − r_min] (r_min, r_max r's least and most over [0, 1]: the
 //   knots', the linear ends' at 0 and 1, and a fine sampling), bisecting where a step leaves it or the
@@ -75,6 +77,27 @@ export function tableCoverage(p, o, zeta, out) {
   residual(p, o, th, rq);
   out[0] = th; out[1] = u; out[2] = (th * u) / (1 + th * u * rq[1]);
   return out;
+}
+
+export function tableRise(p, o, x, d, out) {
+  const N = p[o], X = o + 1, R = X + N, D = R + N, up = d > 0 ? 1 : -1;
+  // (k the interval x is in, its knots k and k + 1: −1 and N − 1 the straight ends. At a knot, the one d goes into)
+  let k = -1;
+  for (let hi = N - 1; k < hi;) { const m = (k + hi + 1) >> 1; if (p[X + m] < x || (up > 0 && p[X + m] === x)) k = m; else hi = m - 1; }
+  let a = x, left = d, sum = 0;
+  for (;;) {
+    const end = k < 0 ? 0 : N - 1, wall = up > 0 ? (k < N - 1 ? p[X + k + 1] : Infinity) : k >= 0 ? p[X + k] : -Infinity;
+    const here = up * (wall - a - left) >= 0, e = here ? left : wall - a;
+    let slope = p[D + end];
+    if (k < 0 || k === N - 1) sum += e * slope;
+    else {
+      const h = p[X + k + 1] - p[X + k], s = a - p[X + k], d0 = p[D + k], d1 = p[D + k + 1], m = (p[R + k + 1] - p[R + k]) / h, c2 = (3 * m - 2 * d0 - d1) / h, c3 = (d0 + d1 - 2 * m) / (h * h);
+      sum += e * (d0 + c2 * (2 * s + e) + c3 * (3 * s * (s + e) + e * e));
+      slope = d0 + (s + e) * (2 * c2 + 3 * c3 * (s + e));
+    }
+    if (here) { out[0] = sum; out[1] = slope; return out; }
+    left -= e; a = wall; k += up;
+  }
 }
 
 // The real roots of A t² + B t + C (A or B may be 0), without cancellation.

@@ -40,8 +40,8 @@
 //   (ocv.js tableCoverage, θ_s the table's at ζ_s), then anything an outer law appends (sited's K)]. Memoised per (base, nb, m, np); its dual
 //   first order, from the analytic gradient.
 import { coverage } from './adsorption.js';
-import { tableCoverage, tableZeta } from './ocv.js';
-import { pathChange } from './kernels/path.js';
+import { tableCoverage, tableRise, tableZeta } from './ocv.js';
+import { occupancyChange } from './kernels/path.js';
 
 const cL = new Float64Array(3), cR = new Float64Array(3), gr = new Float64Array(3);
 const frumkin = (p, zeta, out) => coverage(zeta, p[1], out), table = (p, zeta, out) => tableCoverage(p, 1, zeta, out);
@@ -97,7 +97,7 @@ export const tableStore = Object.freeze({
   },
   pathChange: true,
   change(p, dx, before, after, x0) {
-    return pathChange(tableStore.value, p, x0, dx, before, after);
+    return x0 ? p[0] * occupancyChange(tableRise, p, 1, tableCoverage(p, 1, x0[0], tv), dx[0], (after - before) / p[0]) : after - before;
   },
 });
 

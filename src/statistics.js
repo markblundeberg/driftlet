@@ -46,7 +46,7 @@
 //               construction (D the dilute coefficient). Ideal statistics give sg's flux.
 import { fermiHalf, fermiMinusHalf, fermiHalfInverse } from './fermi.js';
 import { bernoulli, bernoulliDerivative } from './kernels/bernoulli.js';
-import { pathChange } from './kernels/path.js';
+import { occupancyChange, pathChange } from './kernels/path.js';
 
 export const KIND = Object.freeze({ fermiHalf: 1, fermiZero: 2, lattice: 3, redlichKister: 4, debyeHuckel: 5 });
 export const DH_MARGIN = 1e-6;
@@ -65,6 +65,19 @@ function rkPoly(M, off, n, u, d) {
 }
 const rkG = (M, off, n, x) => { const u = 1 - 2 * x; return u * rkPoly(M, off, n, u, 0) - ((1 - u * u) / 2) * rkPoly(M, off, n, u, 1); };
 const rkGp = (M, off, n, x) => { const u = 1 - 2 * x; return -2 * rkPoly(M, off, n, u, 0) - 4 * u * rkPoly(M, off, n, u, 1) + (1 - u * u) * rkPoly(M, off, n, u, 2); };
+
+// g(x + d) − g(x), and g′(x + d), into out (M at p[o…]: kernels/path.js occupancyChange): g is a polynomial in u, its
+// coefficient of u^j (1 + (j − 1)/2)·A_{j−1} − (j + 1)/2·A_{j+1}, differenced as Horner's rule sums it, nothing cancelled
+function rkRise(p, o, x, d, out) {
+  const n = p[o + 4], A = o + 5, u = 1 - 2 * x, e = -2 * d;
+  let value = 0, per = 0;
+  for (let j = n; j >= 0; j--) {
+    per = per * (u + e) + value;
+    value = value * u + (j > 0 ? ((1 + j) / 2) * p[A + j - 1] : 0) - (j + 1 < n ? ((j + 1) / 2) * p[A + j + 1] : 0);
+  }
+  out[0] = e * per; out[1] = rkGp(p, A, n, x + d);
+  return out;
+}
 
 // x(ζ) on the sites, into out [x, 1 − x, dx/dζ]: Newton in y = ln(x/(1 − x)) on y + (g(x) − g(0)) = t,
 // t = ζ − ln(c_max/c_ref), its slope 1 + x(1 − x)g′ > 0 (convex), safeguarded by bisection. M is a
@@ -349,6 +362,7 @@ export const statStore = Object.freeze({
   pathChange: true,
   change(p, dx, before, after, x0) {
     if (p[2] === KIND.lattice && x0) return latticeChange(p, x0, dx);
+    if (p[2] === KIND.redlichKister && x0) return p[0] * p[4] * occupancyChange(rkRise, p, 2, rkOccupancy(x0[0], block(p, 2), tmp), dx[0], (after - before) / (p[0] * p[4]));
     return pathChange(storeValue, p, x0, dx, before, after);
   },
 });
