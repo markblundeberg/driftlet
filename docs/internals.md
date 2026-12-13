@@ -1338,140 +1338,87 @@ lineage.test.js, law-versions.test.js.
 
 ### The public API: the facade
 
-`src/api.js` is the public API, `src/index.js` its
-entry (`compile`, the error classes, `units` and the constants, and 1.x's retired exports as stubs
-that throw their 2.x form, so a 1.x script fails on first use with its fix) and
-`src/kit.js` its kit; each states its contract at its head. `compile(def)` translates a public
-definition onto src's compile (`src/api-definition.js`) and returns a frozen device holding no state.
-Its verbs (`solve`, `advance`, `impedance`, `stability`, `branch`, and `regrid`, `edit`, `carry`)
-each take one options object and return one envelope, `{ kind, ok, reason?, warnings, diagnostics,
-state?, start?, …readouts }`, its readouts lazy (one `solution()` on first read) and keyed by name
-(`terminals.right`, `interfaces['n|p']`, `ports.base`). A wrong call throws a `CallError` naming the
-fix (an unknown option, with its rename where it is a 1.x spelling; `from: undefined`; a state of another device, naming
-`dev.carry(state)`; impedance, stability or branch without a steady state); a call that runs and
-can't answer returns `ok: false`, and each readout it lacks, and its state, throws a `ResultError`
-with the reason when read, through getters that aren't enumerable, so a failed result logs, spreads
-and posts. A terminal the call doesn't name keeps the state's drive and a drive's kind is a control
-(carry.js's `atCall`); a waveform `{ t, values, repeat? }` drives advance, its knots the step
-control's breakpoints, read at a knot by side (a repeating wave's knot in period q at x + q·P, as the
-breakpoint list writes it, so the two match exactly) and at the call's end on its left side (a jump
-there is the next call's). Options that collide are named apart: the call's accuracy knobs at the top
-(advance's `rtol`, `maxStep`, `method`, `step`), each verb's solver internals under `numerics`,
-checked against the verb's own option list (each src verb exports it).
+`src/api.js` is the public API, `src/index.js` its entry (with 1.x's retired exports as stubs that
+throw their 2.x form) and `src/kit.js` its kit; `src/api-definition.js` translates the definition.
+Each states its contract at its head: the options, the envelope, the translation key by key. What
+holds across them:
 
-`budgetMs`, a call's wall-time budget (an animation frame's), reads the clock (`performance.now()`)
-only when finite. Advance checks a finite budget between attempts, including rejections. The
-first attempt runs whole. At expiry the call returns `ok: true, done: false`, the state and trace
-to there, and the warning `advance.budget`. A rejection's next trial and opening search travel
-with the state, even when the clock has stayed put. A projected jump and its impulse are returned
-once. At a frame boundary, an accepted interval or a proposed retry after a rejection whose
-timestamp would be unchanged refuses with clock underflow. The solves a call takes after its steps (the
-runaway's limit, the rest check's state, a refusal's divergence diagnosis) take what's left, through
-steady's `budgetStrict` (no Newton round whole: past the budget by one iteration at most), and none
-starts with nothing left; a finding cut short is said unread. No rerun starts after a budget's stop (a rerun is the whole
-call again), so a frame's promise is judged at the state reached and, over 3×, said in that warning
-instead of rerun or refused; the call that reaches `to` is judged as ever. The stopped state carries
-the step its control proposed next and its call's step cap (`history.next`, `history.cap`: a drive
-function's span/32 is the first call's, where a frame's own span shrinks toward `to`), so a chain of
-one-step frames is the straight call's steps to rounding (test/api-budget.test.js). The facade's
-waveforms take no such cap (advance's `linearDrive`): linear between their knots, each a breakpoint,
-no step can miss a feature, so a short frame steps as the straight call would, not 32 times. solve's budget
-lets its first Newton round finish, then stops at any iteration with `ok: false`, `done: false`
-and no state: a ramp's or a homotopy's state is at another drive or of another device. A refinement of
-a converged state (`bounded()`) cut short keeps that state, unbounded and saying why. branch's
-budget stops between steps at a point a continuation can start from (its stability mark decided,
-certified at fixed drive): `ok: true`, `done: false`, its points so far, `branch.budget`. That point's
-state carries the trace's own (`state.branch`: its tangent, step, starting drive, scales and mark), so
-`branch({ from: br, terminal, to })` along the same terminal to the same `to` continues the trace (past
-a fold a fresh trace from the last point would set off toward `to`, back along its leg) and keeps the
-stopped state as it was; another `to` is a new trace. A chain of one-step calls retraces the straight
-trace's points and events: bit for bit through the Brusselator's Hopf point, to 2.5e-13 V beside the
-switch's folds, where a rounding of each call's afresh-built operator plans grows (test/branch-budget.test.js).
-`record.probes` (src/probes.js) reads a species' c, μ̄ or V, or φ, at a point (interpolated between
-its two nodes, in the region named or the one side where it is), or a face's flux or gate, at each time
-the record lands on, through `solution()` of that landing's state, so a probe at the end is the result's
-own readout; each probe is checked by name before a step.
+- **A device is frozen and holds no state;** a result's readouts are lazy (one `solution()` on first
+  read) and keyed by name.
+- **A wrong call throws, a call that runs and can't answer returns `ok: false`.** Each readout a
+  failed result lacks throws its reason when read, through getters that aren't enumerable, so the
+  result still logs, spreads and posts.
+- **A terminal the call doesn't name keeps the state's drive.** A waveform's knots are the step
+  control's breakpoints, read by side, and at the call's end on the left (a jump there is the next
+  call's). A repeating wave's knots are written as the breakpoint list writes them, so the two match
+  exactly.
+- **An impedance, a stability or a branch never solves for you.**
+- A contact's bath is neutral to 1e-9 with the end's fixed charge, or alone where it names its own
+  material; `'phi'` as a reference is taken only where every bath is read so in one ideal material.
+- src's refusals pass through `respell`, which writes its paths and call hints in the public
+  spelling: a new src message that quotes a path or a call needs to survive it.
 
-The translation: `T` required; `library` pieces merged by name; regions named (no `|` or `/`),
-`donors`/`acceptors` as fixed charge; faces keyed `'A|B'`; `capacitance: { C, zeroCharge }` as src's
-capacitive φ law; `'uncharged'` as src's `'neutral'`; ports and light keyed by name, a port's
-`window` in device x; a contact's `bath: { c, reference }` as src's links, each species' offset from
-its level μ° + RT·(ln(c/c_ref) + ex(c)) against the reference's (a species, a kit electrode `{ ion, offset }`
-such as AgAgCl's offset at the device's T from 0 to 50 °C, or `'phi'`, allowed only where every bath, the contacts' and the
-ports', is read so in one ideal material). The excess comes from the bath material's compiled
-statistics at its composition. A contact bath is neutral to 1e-9 with the end's fixed charge, or
-neutral alone when it names its own material. A port's `bath: { c, reference, offset? }` likewise needs its reference,
-passed to src's port bath, which reads the port's V as that electrode in the outside. Gates need `gating: { inside, voltage }`: an inside on the left flips each rate's
-midpoint and scale (src's gates read φ_right − φ_left), and `voltage: 'bath-to-bath'` scales them by
-k = 1 − C·(λ_L/ε + λ_R/ε) and C by 1/k, λ from each side's bath or c0 in the face's ε, so Hodgkin and
-Huxley's numbers go in verbatim (`dev.gating` reads k). A function anywhere, 1.x's spellings (a
-capacitive φ law, `'neutral'`, a reference-less bath, a waveform on a terminal, ports as an array, a
-port's from/to, grade's species at its top) and keys a level doesn't take are refused by name;
-src's own refusals pass through `respell`, which writes its paths (`ports[0]`, a contact's `phi.C`)
-and call hints (`solve(model, null)`, `carry(model, state)`) in the public spelling.
+**Budgets** (`budgetMs`). The clock is read only when a budget is finite.
+- advance checks between attempts, the first whole, and returns `ok: true, done: false` with the
+  state and trace so far. The state carries the control's next step and the call's step cap
+  (`history.next`, `history.cap`), so a chain of one-step frames is the straight call's steps. **Rejected:
+  a frame's own span/32 as its cap:** it shrinks toward `to`. A waveform takes no such cap at all,
+  being linear between breakpoints.
+- No rerun starts after a budget's stop: the promise is judged at the state reached and said in the
+  warning. Solves a call takes after its steps get what's left (`budgetStrict`), and a finding cut
+  short is said unread.
+- solve stops with `ok: false` and no state. **Rejected: returning the ramp's state:** it's at
+  another drive, or of another device.
+- branch stops at a point a continuation can start from, whose state carries the trace's own
+  (`state.branch`). **Rejected: a fresh trace from the last point:** past a fold it sets off back
+  along its leg.
 
-What it can't do yet, each refused by name ("planned, not built yet"): light as a control of the call;
-`until` and `record: 'steps'`; extensions (`compile(def, { extensions })`).
-test/api-*.test.js hold it: the three worked
-examples through the facade alone (the diode against Shockley's short diode and ε/w, the Fe²⁺ CV
-against Randles–Ševčík and 1.26.0's template as a reference, 22.66 A/m², E½ + 28.76 mV, 58.0 mV, and the axon against
-Hodgkin and Huxley's ODE to 0.07 mV over a spike at rtol 1e-4, mirrored too) and a chained session,
-the migration table row by row, the definition's translations against src's own spelling, and the
-envelope; twenty targeted mutations of the facade, nineteen of which failed one of them when it was built.
+**Not built, refused by name:** light as a control of the call; `until`; `record: 'steps'`;
+extensions (`compile(def, { extensions })`).
+
+Tests: api-facade.test.js, api-definition.test.js, api-examples.test.js, api-review.test.js,
+api-decisions.test.js, api-awkward.test.js, api-migration.test.js (docs/migration.md row by row),
+api-budget.test.js, branch-budget.test.js, api-probes.test.js.
 
 ## The bundle
 
-`npm run build` bundles the five entries (`index.js`, `kit.js`, `plot.js`, `worker.js` and
-`worker-thread.js`, the Worker's own module) into dist/ with esbuild, run through `npx` at the version
-package.json pins, so nothing enters `dependencies`. Its chunks are split and shared: a page that
-loads `dist/index.js` and `dist/kit.js` reads one engine, one `results` set and `owners` map in
-api.js, one copy of each error class. A page fetches seven files there, where `src/` is about ninety
-modules (the waterfall a CDN's round trip makes long), and about 385 KiB gzip where `src/` is 846.
-It is minified for whitespace and syntax only, its names kept (`--keep-names`, no mangling), so
-every name a user reads (an error's class, a device's in the console) reads as src's, and a function's
-source, which a model's key counts (compile.js `plain`), keeps src's distinctions. Its source maps
-point into `src/`, which ships beside it. `new URL('./worker-thread.js', import.meta.url)` in
-worker-device.js resolves inside dist/, since the chunks sit beside the entries. After the bundle,
-tools/thread-imports.js rewrites `dist/worker-thread.js`'s one static import of its chunk as a
-top-level `await import()`, since Firefox fetches a dynamically imported module's static imports as a
-worker, under a page's `worker-src` (a chat canvas's allows `blob:` alone), and gives it a holder for
-the messages that arrive during that await, unless driftlet's own boot script holds them (it sets
-`driftletBoot`); the source map moves a line with it.
+`npm run build` bundles the five entries (`index.js`, `kit.js`, `plot.js`, `worker.js`,
+`worker-thread.js`) into dist/ with esbuild, run through `npx` at the version package.json pins, so
+nothing enters `dependencies`. Its chunks are shared, so a page that loads `dist/index.js` and
+`dist/kit.js` reads one engine and one copy of each class, in a few files where src/ is about
+ninety. dist/ is built when a version is published (release.yml; `prepublishOnly` by hand), not
+committed.
 
-dist/ is built when a version is published (release.yml; `prepublishOnly` by hand), not committed. package.json's `exports` stay `src/`: Node and a
-page's own bundler read the source, and a second path into the package would be a second copy of it
-(below). So dist/ is reached by URL, jsDelivr's `…/dist/index.js`, and not as `driftlet/dist/…`.
+- **Rejected: mangling names.** Every name a user reads (an error's class, a device's in the
+  console) reads as src's, and a function's source, which a model's key counts, keeps src's
+  distinctions.
+- **Rejected: dist/ in package.json's `exports`:** a second path into the package is a second copy
+  of it. dist/ is reached by URL.
+- tools/thread-imports.js rewrites `dist/worker-thread.js`'s static import as a top-level
+  `await import()`, with a holder for messages that arrive meanwhile. **Rejected: the static
+  import:** Firefox fetches it as a worker, under a page's `worker-src`.
+- **Two copies on one page** each keep their own results. Every result carries
+  `Symbol.for('driftlet.result')`, non-enumerable, so one that has it and isn't this copy's is
+  refused as another copy's, naming the fix (api.js `fromAnotherCopy`).
 
-Two copies on one page (dist/ beside `src/`, jsDelivr's `+esm`, which bundles each entry alone, or two
-versions) each keep their own results. Every result carries `Symbol.for('driftlet.result')`,
-non-enumerable, so a spread or a clone drops it and `Symbol.for` makes it the same key in every copy:
-a result that has it and isn't one of this copy's is another copy's, refused as that, naming the fix
-(api.js `fromAnotherCopy`), where a copy the user made keeps its own refusal (test/copies.test.js).
+`npm run test:dist` runs the entries' test and the docs' and demos' tests on dist/
+(tools/dist-hook.js refuses any other module of src/). `DIST=1` serves the pages on dist/ for smoke,
+latency and shots, and `DELAY_MS` adds the round trip localhost hides. CI runs it with `--quick`,
+without the demos' tests; the release runs it whole.
 
-Its checks: `npm run test:dist` (tools/dist-test.js) runs test/bundle/dist.test.js (the entries
-share one engine, compileInWorker starts dist's thread and answers to the bit, each refusal's name,
-message, class and instanceof read as src's, the tarball carries dist/ whole) and the docs' and
-demos' tests on dist/ through tools/dist-hook.js, which resolves `src/`'s entries to dist/'s and
-refuses any other module of `src/`. `DIST=1` serves the pages on dist/ for smoke, latency and shots
-(tools/serve.js), and `DELAY_MS` adds a round trip to each request, which localhost otherwise hides.
-CI's bundle job runs the build, test:dist without the demos' tests (`--quick`) and smoke on dist/; the
-release runs test:dist whole.
+Tests: copies.test.js, test/bundle/dist.test.js.
 
 ## Reviewing one module
 
 A review of one module reads its contract, its code and its tests, and nothing else unless the
-contract points there. Each claim cites `file:line` with the line quoted, so it can be checked
-mechanically, and a finding comes with the device or script that shows it. A claim about code
-not in view is a question, not a finding. Beyond the tests' answers, a change to the core is
-checked by `bench/bench.js --check` (the drivers' deterministic work counters: factorisations,
-solves, iterations, against `bench/baseline.json`), `bench/stress.js` and `bench/promise.js`
-(random devices, every result judged by `check(r)` and `test/consistency.js`, and advance's promise
-against finer references, each against its saved summary), and, against 1.26.0 as a second
-implementation, `tools/oracle` (1.26.0's suite recorded, then replayed on 1.26.0 through
-`tools/oracle/adapter-v1.js` and on 2.x through `oracle-adapter.js` at the repo root, which translates
-each 1.x call into the public API; tools/oracle/README.md has the commands). A move or refactor meant to
-change nothing changes none of their numbers, and `npm run shots` retakes the demos' screenshots
-byte for byte.
+contract points there. Each claim cites `file:line` with the line quoted, and a finding comes with
+the device or script that shows it. A claim about code not in view is a question, not a finding.
+
+Beyond the tests, a change to the core is checked by `bench/bench.js --check` (deterministic work
+counters), `bench/stress.js` and `bench/promise.js` (random devices, every result judged, and
+advance's promise against finer references), and `tools/oracle`, which replays 1.26.0's own suite on
+2.x through `oracle-adapter.js` (its README has the commands). A refactor meant to change nothing
+changes none of their numbers, and `npm run shots` retakes the demos' screenshots byte for byte.
 
 ## Checking a change to the numerics
 
