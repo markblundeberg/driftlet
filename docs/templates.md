@@ -9,7 +9,8 @@ On a page, show the result's warnings beside the answer. After checking `r.ok`, 
 
 - semiconductors: [a Schottky diode](#a-schottky-diode), [a MOS capacitor](#a-mos-capacitor),
   [a thin-film transistor](#a-thin-film-transistor-a-capacitance-along-a-channel),
-  [traps in a layer of holes alone](#traps-in-a-layer-of-holes-alone-a-space-charge-limited-diode);
+  [traps in a layer of holes alone](#traps-in-a-layer-of-holes-alone-a-space-charge-limited-diode),
+  [a lamp switched off](#a-lamp-switched-off-the-photovoltages-decay);
 - electrochemistry: [two silver electrodes](#two-silver-electrodes-in-silver-nitrate),
   [a battery's electrolyte at a current](#a-batterys-electrolyte-at-a-current-changed-while-it-runs) (its cell edited mid-run),
   [a cyclic voltammogram](#a-cyclic-voltammogram), [a battery particle discharging](#a-battery-particle-discharging),
@@ -205,6 +206,46 @@ for (const V of [1, 3, 10]) {
   console.log(`${V} V: J ${J.toExponential(3)} A/m², ${(J / f.terminals.left.current).toFixed(3)} of the trap-free; traps ${(100 * s.c['T+'][mid] / Nt).toFixed(1)}% full mid-layer; occupancy off p/(p + p1) by ${off.toExponential(1)}`); // => 0.050 of, 57.5% full, 0.260 of, 99.7% full, 0.796 of, 100.0% full
 }
 ```
+
+## a lamp switched off: the photovoltage's decay
+
+Light a wafer at open circuit, switch the lamp off and watch the voltage fall: what is left to take the
+pairs is recombination, so the slope is the lifetime. Between contacts that each take one carrier, a
+slab lit evenly stays uniform, its voltage the splitting of the quasi-Fermi levels,
+$`V = V_T \ln(np/n_i^2)`$. While the pairs outnumber the dopants, $`n \approx p \propto e^{-t/(\tau_n + \tau_p)}`$
+and $`V`$ falls at $`2V_T/(\tau_n + \tau_p)`$; once the holes are the dopants' again, only $`n`$ falls, at the
+minority lifetime's $`V_T/\tau_n`$. `light` is a multiple of the definition's, so 0 is the lamp off.
+
+```js
+import { compile, units, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { ohmic, semiconductor } from 'driftlet/kit';
+
+const T = 300, VT = (GAS_CONSTANT * T) / FARADAY, tauN = 10e-6, tauP = 1e-6;
+const dev = compile({
+  T,
+  library: [semiconductor('Si')],
+  regions: [{ name: 'base', material: 'Si', length: units.um(10), acceptors: units.perCm3(1e15) }],
+  contacts: {
+    left: ohmic({ carriers: ['e-'], phi: 'uncharged', V: 0 }), // takes electrons alone, and no field of its own
+    right: ohmic({ carriers: ['h+'], phi: 'uncharged' }),
+  },
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN, tauP } } }],
+  light: { lamp: { material: 'Si', rate: units.perCm3(1e18) / (tauN + tauP) } }, // a flash lamp: 10¹⁸ cm⁻³ of pairs
+  grid: { hmin: units.um(0.5), hmax: units.um(0.5) },
+});
+const lit = dev.solve({ I: { right: 0 } }); // open circuit, under the lamp
+const run = dev.advance({ from: lit, light: 0, by: 160e-6, record: { every: 2e-6 } });
+const { t } = run.trace, V = run.trace.terminals.right.V;
+const slope = (a, b) => (V[a] - V[b]) / (t[b] - t[a]) / 1e3; // V/ms, between two rows
+console.log(`lit: ${V[0].toFixed(3)} V; 160 µs on: ${V.at(-1).toFixed(3)} V`); // => 0.949 V; 160 µs on: 0.400 V
+console.log(`at first ${slope(0, 5).toFixed(2)} V/ms; 2V_T/(τn + τp) is ${((2 * VT) / (tauN + tauP) / 1e3).toFixed(2)}`); // => 4.70 V/ms; 2V_T/(τn + τp) is 4.70
+console.log(`at last ${slope(75, 80).toFixed(2)} V/ms; V_T/τn is ${(VT / tauN / 1e3).toFixed(2)}`); // => 2.59 V/ms; V_T/τn is 2.59
+```
+
+For a lamp that flashes or is chopped, `light` takes the waveforms a voltage does:
+`light: { lamp: pulse({ width: 1e-6, amplitude: 1 }) }`, or `square(…)`. A real junction's decay bends
+away from these lines at low voltage, where its depletion layer gives back the charge it stored: add the junction and
+it does.
 
 ## two silver electrodes in silver nitrate
 

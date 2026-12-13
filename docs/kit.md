@@ -393,7 +393,7 @@ P = g (V − E) / `ghkCurrent(z, inside, outside, V, T)`.
 ## Waveforms
 
 Waveforms are plain `{ t, values, repeat? }`, piecewise linear on the state's clock, for a
-terminal's `V` or `I` in `advance()`'s controls. A step is two points at one time.
+terminal's `V` or `I`, or a [`light`](device.md#light), in `advance()`'s controls. A step is two points at one time.
 
 - **`pulse({ start, width, amplitude, rise, base })`**: from `base` up to `base + amplitude` at
   `start`, held for `width`. With a `rise` both edges are ramps of that length, and it keeps its
@@ -974,7 +974,7 @@ const dev = live(def, { worker: true, onresult: (r, info) => (figure.innerHTML =
 slider.oninput = () => dev.set({ V: { right: +slider.value } });
 ```
 
-- **`set(controls)`** is a drive, `{ V, I, R }` by terminal as a verb's controls, merged into the
+- **`set(controls)`** is a drive, `{ V, I, R }` by terminal and `light`, as a verb's controls, merged into the
   drive the device holds. It's a warm solve from the last good state, with no recompile; if that
   fails, a cold solve at the whole drive. Naming `I` at a terminal held at `V` switches it, and
   naming `V` switches it back: `set({ I: { right: 0 } })` disconnects the right one, a gate or a

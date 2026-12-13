@@ -14,10 +14,10 @@ below adds to it.
 
 ### What a page could ask for
 
-- **Light as a control of the call.** Today a light slider is an edit,
-  `dev.edit({ 'light/sun/flux': … })`, which compiles a new device and carries the state at every
-  tick. The flux is a constant in the light's channel, so it needs a place in the drive sample that
-  every verb reads.
+- **A light that answers in frequency, and in colour.** `light` is a drive of the call, but
+  `impedance` excites terminals alone: light-modulated spectra (IMPS, IMVS) need a right-hand side
+  from the light's entry in the drive sample, and a name for what they return. A beam's `alpha` is
+  still hardware, an edit.
 - **`until`, `record: 'steps'`, and extensions** (`compile(def, { extensions })`): stop at an event,
   a trace at every accepted step, and custom statistics or laws named by a string. A function isn't
   data: it can't go to a Worker, and a model's key can't tell two apart. An extension's laws need

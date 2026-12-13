@@ -583,6 +583,20 @@ is deposited in its box, so the light makes A_entry·Φ·(1 − e^(−αd)) on a
 cross-section, d its own material's length in [from, to] (other materials are transparent to it; a
 beam absorbed by two is one source per material).
 
+- **The call's multiple is a drive** (`light: 0.5`). The drive sample holds one for each source after
+  the terminals' entries (`layout.drives` in all), and assemble.js multiplies the rates of the channels
+  whose `lamp` is that entry. So whatever evaluates a model at a state's sample reads the state's light,
+  and code that makes a sample of its own must copy those entries: an array cut to the terminals makes
+  the rates NaN, not light 1. The records don't change, nor the model's key: a state saved before light
+  was a control loads, at light 1. `controls.light` is left out where every multiple is 1.
+- **Dark is another set of conserved amounts.** Where a light at 0 was all that made a species, the model
+  is read through a view (`model.at(controls)`: the same layout and key, `facts` without those columns),
+  and a state's `targets` are its view's. `stateModel` and `atCall` return the view; a transient's whose
+  light moves is the whole model, as its laws hold lit or dark. **Rejected: the lit facts at light 0:**
+  the steady system is singular in that species.
+- **A light that jumps is a corner, no jump** (advance.js `relight`): nothing is stored in it and it
+  makes no net charge, so no algebraic row reads it. The state stands, with no projection and no
+  impulse, and the steps restart.
 - **There is no stimulated emission or band filling in it.** Detailed balance with the light
   (Shockley and Queisser's) appears only with a radiative recombination you add.
 - **The ledger** (probe.js `ledger`): at a steady state, what the light brings in at the levels of
@@ -595,8 +609,8 @@ beam absorbed by two is one source per material).
   which consistency.js `checkReciprocity` holds to rounding. An off-affinity slope or a pair split
   between two nodes breaks it.
 
-Tests: light.test.js, reciprocity.test.js, fixed-participants.test.js, light-homotopy.test.js,
-light-off.test.js.
+Tests: light.test.js, light-control.test.js, reciprocity.test.js, fixed-participants.test.js,
+light-homotopy.test.js, light-off.test.js.
 
 ### Starting profiles and Maxwell–Stefan
 
@@ -1461,7 +1475,7 @@ holds across them:
   (`state.branch`). **Rejected: a fresh trace from the last point:** past a fold it sets off back
   along its leg.
 
-**Not built, refused by name:** light as a control of the call; `until`; `record: 'steps'`;
+**Not built, refused by name:** `until`; `record: 'steps'`;
 extensions (`compile(def, { extensions })`).
 
 Tests: api-facade.test.js, api-definition.test.js, api-examples.test.js, api-review.test.js,

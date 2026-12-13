@@ -315,7 +315,7 @@ settled near full (x̄ 0.62 to 0.98), and 2.0's is symmetric about half full.
 | 1.x | 2.0 | what a 1.x call meets |
 |---|---|---|
 | `new Device(def)` | `compile(def)` | change 2 |
-| `dev.solve(opts)` | `dev.solve({ from?, V?, I?, R?, newtonOnly?, numerics? })` | the name stays; without `from` it is cold |
+| `dev.solve(opts)` | `dev.solve({ from?, V?, I?, R?, light?, newtonOnly?, numerics? })` | the name stays; without `from` it is cold |
 | `dev.set(patch)` | a control; `dev.regrid(grid)`; `dev.edit(patch)`; `newDev.carry(state)` | change 2 |
 | `set({ contacts: { right: { I: 0 } } })` (switch a held V to a current) | `dev.solve({ from, I: { right: 0 } })`: the kind is a control too | change 2's set() message |
 | `dev.step(dt, { method })` | `dev.advance({ from, by: dt, step: dt, method: 'be' })` | change 4 |
@@ -399,7 +399,7 @@ settled near full (x̄ 0.62 to 0.98), and 2.0's is symmetric about half full.
 | `ports[k].rates[q][j]` | not read out: `ports[name].nodeCurrent` per node, and kit `polarization(r, { port, x }, V)` each reaction's rate at a spot | `ResultError: r.ports.gate.rates (1.x: each reaction's net rate per node, mol/(m²·s) of electrode) is not read out in 2.0…` |
 | `ports[k].coverage[name][j]`, `bare[j]` | `ports[name].theta[name][j]`, `bare[j]` | `ResultError: r.ports.gate.coverage became r.ports.gate.theta in 2.0 (with a surface: each species' coverage per node by its name, and bare, θ₀)` |
 | `bulkReactions[k]` | still a record with per-node `rate` and integrated `total`. `regions` lists the names where it runs (1.x gave a total for each region). `path` and `equation` identify the reaction | — |
-| (none: what a light generated) | `light[name]`, `{ rate, total }`, read as `bulkReactions` are | — |
+| (none: what a light generated) | `light[name]`, `{ rate, total, multiple }`, read as `bulkReactions` are | — |
 | `electrodes[k]` | `electrodes['A\|B']`, by the face's name, as `interfaces`, `ports` and `terminals` | `ResultError: r.electrodes[0] became r.electrodes[name] in 2.0, by the face's name 'A\|B'…` |
 | `warnings`, strings | `[{ code, message, where }]`, on every verb | — |
 | `trace.t`, `.current`, `.voltage`, `.charge` | `trace.t`, `trace.terminals[name].{ current, V, passed }`, row 0 the call's start t0⁺ (1.x's recorder's start frame) | change 4 |

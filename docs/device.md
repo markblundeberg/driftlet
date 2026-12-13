@@ -875,16 +875,32 @@ material.
 For the AM1.5G reference spectrum in crystalline silicon at 300 K, use
 `light: siliconSunlight()` from [the kit](kit.md#sunlight).
 
-Each result reports `light[name]`: `{ rate, total }`, the events it makes at every node
-(mol/(m³·s), each making `makes`; `NaN` outside its material) and their total through the
-cross-section (mol/(m²·s)), read as `bulkReactions` are.
+**A call turns it, as it does a voltage.** `light` is a control of `solve` and `advance`: a multiple of
+what the definition gives, for every source or by name.
+
+```js nocheck
+dev.solve({ from, light: 0.5 });                                        // every source at half
+dev.solve({ from, light: { sun: 0.1 } });                               // one by name, the others as they were
+dev.advance({ from: lit, light: 0, I: { right: 0 }, by: 1e-4 });        // the lamp off: the photovoltage decays
+dev.advance({ from, light: { sun: pulse({ width: 1e-6, amplitude: 1 }) }, by: 5e-6 }); // any waveform a voltage takes
+```
+
+1 is the definition's light and 0 is dark: the device without the source, at equilibrium with its
+terminals at one voltage. It is a multiple, not a flux: with the definition at one sun
+(`siliconSunlight()`), it reads in suns. What a call doesn't name keeps the light of the state it starts
+from, through `edit`, `carry` and `regrid` too, and `impedance`, `stability` and `branch` read the
+state's. Switching a light off at an open circuit and following the voltage is how lifetimes are
+measured: [a template](templates.md#a-lamp-switched-off-the-photovoltages-decay).
+
+Each result reports `light[name]`: `{ rate, total, multiple }`, the events it makes at every node
+(mol/(m³·s), each making `makes`; `NaN` outside its material), their total through the
+cross-section (mol/(m²·s)), read as `bulkReactions` are, and the call's multiple.
 
 It is a driven source, not a reservoir: its rate doesn't depend on the quasi-Fermi splitting, so
 there is no stimulated emission in it, and detailed balance with the light (Shockley–Queisser's)
-appears only if you add radiative recombination yourself. A light's flux is the definition's:
-to change it, `dev.edit({ 'light/sun/flux': 2e-3 })`, and [carry](#regrid-edit-and-carry) the
-state over. A flux or rate of 0 is dark: the device is the one without the source, to the last bit,
-and its `light[name]` reads 0, so a light slider reaches 0 and an edit darkens a device. ([Internals](internals.md#light) has the second-law book that counts what
+appears only if you add radiative recombination yourself. Its `alpha` and its place are the
+definition's: to change them, `dev.edit({ 'light/sun/alpha': 1e5 })`, and [carry](#regrid-edit-and-carry)
+the state over. (A flux or rate of 0 in the definition is dark too, and no multiple lights it.) ([Internals](internals.md#light) has the second-law book that counts what
 the light brings in, and its reciprocity with the dark device's response.)
 
 ## Contacts
@@ -1378,7 +1394,8 @@ dev.solve({ from, V: { wire: 0 }, R: { wire: 1e-3 } });    // a source V behind 
 A terminal the call doesn't name keeps the drive of the state it starts from; cold, the
 definition's (a contact's or a port's own `V`, `I` or `R`, else `V: 0`). Naming `I` on a terminal
 held at `V` (or the reverse) switches its kind for that call, the state carried exactly. A
-result's `state.controls` is the drive it holds.
+result's `state.controls` is the drive it holds. [Light](#light) is a control beside these, held the same
+way.
 
 Every current is **into the device**: a diode with its p side on the right is forward biased at
 `right.V > left.V`, and its current into the right terminal is positive. In steady state the
@@ -1591,7 +1608,7 @@ console.log(run.trace.terminals.right.current.slice(1).map((I) => I.toFixed(1)).
 
 ### solve
 
-`dev.solve({ from?, V?, I?, R?, newtonOnly?, budgetMs?, numerics? })`: the steady state (or
+`dev.solve({ from?, V?, I?, R?, light?, newtonOnly?, budgetMs?, numerics? })`: the steady state (or
 equilibrium) at the call's drive. Its result carries `state` (status `'steady'`), `start`,
 `done`, and the [readouts](#results).
 
@@ -1599,6 +1616,7 @@ equilibrium) at the call's drive. Its result carries `state` (status `'steady'`)
 |---|---|---|
 | `from` | cold | the state to start from (or a result); left out, a cold start, but `from: undefined` is refused, so a loop never restarts cold by accident |
 | `V`, `I`, `R` | the state's drive | [controls](#terminals), by terminal name |
+| `light` | the state's light | a multiple of [the definition's](#light), for every source or by name |
 | `newtonOnly` | `false` | `true`: Newton from the state given, or the reason it didn't converge; no ramps (needs `from`) |
 | `budgetMs` | none | wall-time budget, ms |
 | `numerics` | | `{ rtol }` (each row's tolerance, 1e-11), `{ maxIterations }` (200), … |
@@ -1632,7 +1650,7 @@ Notes:
 
 ### advance
 
-`dev.advance({ from?, by | to, V?, I?, R?, record?, rtol?, maxStep?, method?, step?, budgetMs?,
+`dev.advance({ from?, by | to, V?, I?, R?, light?, record?, rtol?, maxStep?, method?, step?, budgetMs?,
 promise?, numerics? })`: adaptive, variable-step BDF2 from the state given (cold: the definition's
 `c0`), to a time. Its result carries the state reached (status `'stepped'`), its readouts there,
 `done`, and a `trace` where one was asked for.
@@ -1641,6 +1659,7 @@ promise?, numerics? })`: adaptive, variable-step BDF2 from the state given (cold
 |---|---|---|
 | `by` or `to` | required, one of them | a duration (s), or a time on the state's clock (s) |
 | `V`, `I`, `R` | the state's drive | controls; a `V` or `I` may be a [waveform](#terminals) on the state's clock |
+| `light` | the state's light | a multiple of [the definition's](#light), for every source or by name; a waveform too |
 | `record` | none | `{ every: Δt }` or `{ times: [t, …] }`, with `probes` beside either: what `trace` holds. `times` records those in the call's span, after its start to its end, and skips the rest, so a frame loop passes one grid every frame. A time within the clock's rounding ($`64\varepsilon\lvert t\rvert`$, at most $`10^{-9}`$ of the call's span) of the end, on either side, is the end; of the start, row 0; of another recorded time, that time: no two rows ulps apart. A frame's `to` summed frame by frame (`by`) drifts from a grid $`k\,\Delta t`$ past that after a thousand frames or so: take `to` from the grid, or from a wall clock |
 | `rtol` | 1e-3 | the accuracy promised at the time reported (below) |
 | `maxStep` | none | the longest step, s |
@@ -1654,6 +1673,7 @@ promise?, numerics? })`: adaptive, variable-step BDF2 from the state given (cold
 |---|---|
 | `t` | the time (s): landed on by a step (under `promise: false`, read inside a step from its interpolant) |
 | `terminals[name]` | `{ V, current, passed }` arrays for every terminal: current into the device, and the charge it has passed since the call began (C/m²); with the promise on, `currentError` (signed as the current less the true one) and `currentScale` beside them |
+| `light[name]` | `{ multiple }`, the light's, on a device that has one |
 | `total[name]` | what each terminal passed over the whole call |
 | `impulses` | a jump's charge: what a step in a held voltage moved in an instant, by terminal |
 | `probes[j]` | probe j's readings |
@@ -1996,7 +2016,7 @@ limit of the model at that state or a likely input slip, such as a diffusivity o
 | `interfaces['A\|B']` | `{ flux, displacement, links, rates, made, oneWay, gates, planes, adsorbates, diffuse, sheetCharge, theta, bare, V, dipole }`: each linked species' flux left to right, the displacement through it (C/m², `null` where none passes), how each species crosses, each reaction's rate (`{ equation, rate, total }`), what the reactions make on each side (`made.left`, `.right`, `.surface`; negative for what they take), a permeability's one-way fluxes, and what the face has of the rest. `V` (a membrane's) and `dipole` throw saying why where the face has none |
 | `ports[name]` | what a port does along its window ([above](#what-a-result-reports)) |
 | `bulkReactions[k]` | `{ path, equation, rate, total, regions }`: the net forward rate at every node (mol/(m³·s)), and its total through the cross-section |
-| `light[name]` | `{ rate, total }`: what each light source generates, its events per node (mol/(m³·s); `NaN` outside its material) and their total through the cross-section, as `bulkReactions` read |
+| `light[name]` | `{ rate, total, multiple }`: what each light source generates, its events per node (mol/(m³·s); `NaN` outside its material) and their total through the cross-section, as `bulkReactions` read, at the call's multiple of the definition's light |
 | `amounts` | what the device conserves at its drive, each `{ label, amount, closed }`: the label in the definition's words (Ag \| AgNO₃ \| Ag's `"NO3- in region 'cell'"`; a trap's per-node states summed by region, on a 1 µm bar `"X0 + X- in region 'n' (each node's own, summed)"`; a terminal's charge as `"Q/F on port 'plate'"`, its charge over F, so mol/m² beside the rest, where `r.terminals.plate.charge` is Q in C/m²), the amount (mol/m²), and `closed`, false where a held current moves it (a plate charging). It follows the drive, not the verb: `[]` where the drive conserves nothing (every species' stretch open to a terminal held at a voltage: an insertion host at a held cell voltage), for a solve and an advance alike; hold a terminal at a current and what it exchanges is kept. Compare one result's with another's, or let `check(r)` do it |
 | `electrodes['A\|B']` | each conductor's face, by its name: the metal's `charge` (C/m²), its edge cell against the Debye length, and what its reactions `draw` across an analytic layer (each entry a reaction, by its index on the face and its `equation`, and a `species`) |
 | `electrolytes[k]` | each region of one cation and one anion: per node, the salt's `c`, `t0plus`, `conductivity` (S/m) and `thermodynamicFactor` |
