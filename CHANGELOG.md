@@ -10,7 +10,15 @@ major version.
   capacitor takes up or gives back. `run` is the same book in joules since the run began, along a chain of calls: into the wires, into each
   layer, and left in the device. A drive that jumps onto a capacitor loses half the source's work at once, and says so, and `stepError` is what
   the time steps themselves leave, the run's error bar. Every `advance()` takes about 3% longer for it. See
-  [while it moves](docs/kit.md#while-it-moves).
+  [while it moves](docs/checking.md#while-it-moves).
+- **A film behind a high barrier no longer keeps the level it started at.** Two films joined through a barrier some 50 RT high or more, with
+  only a very slow reaction to set what is in one of them, came back from `solve()` as steady with that film where the cold start had put it,
+  its levels up to 0.6 V off: 106 of 1,600 random stacks of films, 19 of them under an `errorBound`. `solve()` now finds such a part and
+  solves for it; where it can't, it refuses (`solve.slow`), saying which species, where, and how long they would take to settle. No other
+  device's answer has changed.
+- **`lineChart` takes `bands` and `lines`:** shaded, named stretches of x (a layer, a light's on time), and a dashed, named line at one x or one y
+  (a threshold, a textbook value, the moment shown).
+- **The long reference pages are split, each read whole in one call,** and llms.txt is shorter; docs/device.md and docs/templates.md are now maps of them.
 - **A limiting current that creeps past its limit says so.** In a strictly neutral salt with nothing else to carry the current (a lone
   AgNO₃, the water beside an ion-exchange membrane, a battery's electrolyte), coarse cells let more through than the solution could: on
   cells a tenth of the layer the "plateau" read 11% high at 1 V and went on climbing, with no word from a sweep or a run (only a first, cold solve
@@ -75,6 +83,8 @@ major version.
   10¹⁴ times what silicon's band holds at the plate, and two warnings blamed the statistics and the grid. The documentation now says what
   a barrier is on p-type silicon: `zeroCharge: E_g − φ_B`. There the n-type φ_B makes a barrier 0.8 V high out of one of 0.3, unwarned still:
   that is a device too.
+- **Six more templates** (docs/templates.md): a light-emitting diode, an ion-exchange membrane between two salts, a lit semiconductor in water, an
+  electrochromic film, a nerve given two kicks, and one axon with a stretch of its sodium channels blocked.
 - **A cutoff stops a run however the run is called.** With `until`, a frame that happened to end within `rtol` of its level (26 µV)
   forgot which side it came from, and the loop ran on past the cutoff without a word: a battery charged past its limit. A lamp switched
   on just short of the level did the same inside one call. The state now carries what was watched, through frames, calls to times of
@@ -94,6 +104,24 @@ major version.
   late clock hung, and is refused (`advance.clock`).
 - **`check(r)`** called a run at a held current that stopped at a cutoff or a budget one where "matter or charge was made or lost": it
   counted the current to the end asked for.
+- **The demo pages say what they show.** Every sentence was read against its own simulation, and some two dozen were mended: the voltammetry page
+  opens on a voltammogram's peaks, bistability on its three crossings, and each mended sentence is quoted in a test that checks it.
+- **An impedance says where its grid is too coarse, and how far off it is.** A plate at its zero of charge holds no double
+  layer, so nothing warned of one, yet its capacitance is all in the response: on the default grid a blocking cell of 0.1 M salt,
+  1 mm long, read its capacitance 450 times too large in silence, and a Stern electrode lost the minimum of its C–V curve.
+  `impedance()` now reads the layers its own signal charges and warns (`grid.debye`, `signal: true`) where they put Z off by over 2%:
+  "the impedance reads 400 times too small at 1 Hz, and is over 2% off up to 10000 Hz", with the `regrid` that mends it. The size
+  is Macdonald's closed form's to 1%. `stability()` says the same of a mode such a layer slows.
+- **`check(r)` asks whether the device would stay in the state** (item `stability`). An axon held at a current it fires at solves to
+  a smooth steady curve, every other item right, and no axon would sit there: that now fails, with how soon it would leave. Undecided is `?`
+  and fails nothing. It adds about a fifth to a check's time; `refine: false` leaves it out, as does `stability: false`.
+- **`check(r)` compares each terminal's charge,** and fails where the grid's own estimate puts a reading off by over twice `tol`, also where the
+  finer solve agrees. A plate's charge 560 times too large passed, with both saying so. A check that passed may now fail: the reading was off.
+- **`stability({ contour: true })` counts the growing modes of strictly neutral (ε = 0) devices** open to a bath, the squid axon's membrane among them:
+  a page can show where it is stable before it fires, not only where it isn't.
+- **A weakly charged plate's charge has its error sized** (`grid.error`), at a millivolt and below too.
+- A branch's folds, Hopf points and end have the terminal's `I` beside its `V`. A charge far off is said to be so many times too large or small, whatever its sign.
+  `grid.drift` on a steady state speaks of the current, not of a moving packet.
 
 ## 2.7.0 (2026-12-13)
 
@@ -270,7 +298,7 @@ held at a current, should update.
 
 - **`check(r).gridErrors`: each reading's grid error, signed**, in the result's own shape and units, so
   it can be carried through a subtraction: a photoconductor's two currents can each be right to a few parts in a
-  million and its gain 4% off ([example](docs/kit.md#how-far-off-the-grid-is)). `check()`'s grid item now fails
+  million and its gain 4% off ([example](docs/checking.md#how-far-off-the-grid-is)). `check()`'s grid item now fails
   where the estimate is over twice `tol` and the finer solve couldn't see it, as with a `c0` that peaks between two nodes.
 
 - **A double layer charging on a coarse grid is warned of** (`grid.debye`). A 1 mm salt cell on the default grid
@@ -511,7 +539,7 @@ few answers move with no error at all (the last item): read that one even if you
 - **Carry by stated rules**: a closed amount kept in moles, a stretch open to a reservoir kept at its
   levels, a current-held terminal's and a floating conductor's charge kept, a new cross-section read
   per unit of section, a change of `T` at the same composition; what it would have to invent or
-  destroy is refused by name ([regrid, edit and carry](docs/device.md#regrid-edit-and-carry)).
+  destroy is refused by name ([regrid, edit and carry](docs/running.md#regrid-edit-and-carry)).
 - **Readouts**: each terminal's stored `charge` and its `supply` by species; `r.amounts`, what the
   device conserves at its drive; `r.light`; impedance's `currents`, every terminal's per volt of the
   excited one (a transistor's g_m), and `profiles: true`, the response inside the device per volt;

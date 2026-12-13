@@ -125,7 +125,7 @@ test('the gates read the gap\'s drop: the same device with the right side\'s μ�
   }
 });
 
-// The docs' voltage clamp (device.md, "Voltage-gated channels"), held cold at every voltage from −150 to +150 mV. At 2.7.0 47 of 183 (three lengths) were refused, +80 mV and up and
+// The docs' voltage clamp (faces.md, "Voltage-gated channels"), held cold at every voltage from −150 to +150 mV. At 2.7.0 47 of 183 (three lengths) were refused, +80 mV and up and
 // −135 mV and down: a gate all but open has a net rate α(1 − x) − βx whose tolerance, taken of itself, was under what one ulp of x moves it by.
 test('a voltage clamp solves at every voltage: each gate at α/(α + β), read from Hodgkin and Huxley\'s own rates', () => {
   const T = 279.45, hh = hodgkinHuxley({ T }), sea = { 'Na+': 440, 'K+': 20, 'Cl-': 460 }, axoplasm = { 'Na+': 50, 'K+': 400, 'Cl-': 450 };

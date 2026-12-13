@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Impedance spectroscopy: live Nyquist plots from a drift–diffusion model · driftlet</title>
-<meta name="description" content="The same cell&#x27;s spectrum against the finite-length Warburg, and its small-signal response inside, frequency by frequency.">
+<meta name="description" content="A silver | silver nitrate | silver cell&#x27;s spectrum against the finite-length Warburg, and its small-signal response inside, frequency by frequency.">
 <meta property="og:title" content="Impedance · driftlet">
-<meta property="og:description" content="The same cell&#x27;s spectrum against the finite-length Warburg, and its small-signal response inside, frequency by frequency.">
+<meta property="og:description" content="A silver | silver nitrate | silver cell&#x27;s spectrum against the finite-length Warburg, and its small-signal response inside, frequency by frequency.">
 <meta property="og:image" content="https://marklundeberg.com/driftlet/demos/screenshots/impedance.png">
 <meta property="og:image:width" content="1000">
 <meta property="og:image:height" content="640">
@@ -79,10 +79,11 @@
     R<sub>d</sub>.</p>
   <p>The Nyquist plot (each frequency a point, Z′ against −Z″) shows the crossover as a finite-length Warburg
     arc: R<sub>b</sub> + R<sub>d</sub> tanh√(iωτ)/√(iωτ), with τ = (L/2)²/D the salt's diffusion time,
-    dashed. There's no double-layer arc at the top of the range, because this electrolyte is strictly
-    neutral: it has no diffuse layers to charge. The Lissajous figure is the same impedance in time: the
-    current against the voltage over a cycle, a line with slope 1/|Z| when they're in phase and an ellipse
-    when the current leads.</p>
+    dashed. There's no charge-transfer arc at the top of the range, because the silver is taken to react
+    instantly (R<sub>ct</sub> = 0), which would short a double layer even if this strictly neutral electrolyte
+    had one; the <a href="randles.html">Randles page</a> has both. The Lissajous figure is the same impedance in
+    time: the current against the voltage over a cycle, a line with slope 1/|Z| when they're in phase and an
+    ellipse when the current leads.</p>
   <p>Reading small-signal transport rail by rail is Jamnik and Maier's picture (J. Jamnik and J. Maier,
     <a href="https://doi.org/10.1039/b100180i">Phys. Chem. Chem. Phys. 3, 1668 (2001)</a>): an exact
     equivalent circuit with a rail for each species' μ̄<sub>i</sub>/(z<sub>i</sub>F), resistors along it for

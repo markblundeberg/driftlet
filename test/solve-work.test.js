@@ -11,7 +11,7 @@ import { compile, units } from '../src/index.js';
 import { ohmic, semiconductor } from '../src/kit.js';
 import { operatorWork } from '../src/operator.js';
 
-// demos/solar-starter.html's cell, its light a uniform rate G (mol/(m³·s))
+// demos/solar-starter.html's cell with direct recombination, its light a uniform rate G (mol/(m³·s))
 const cell = (G) => compile({
   T: 300, library: [semiconductor('Si')],
   regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e18) }, { name: 'p', material: 'Si', length: 100e-6, acceptors: units.perCm3(1e16) }],

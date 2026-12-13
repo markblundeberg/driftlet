@@ -177,7 +177,7 @@ it with `trap(semiconductor('Si', { T }), …)` the same way. The trap takes its
   every move; and in a junction the side that sets the current may be the lighter one, below it). The check sums
   donors and acceptors because both scatter carriers. When the region specifies `fixedCharge`,
   the check uses its magnitude divided by $`F`$ as an estimate. Supply a doping-specific $`D = \mu RT/F`$
-  in m²/s for each carrier with [`grade.species`](device.md#graded-regions). A uniform layer
+  in m²/s for each carrier with [`grade.species`](definition.md#graded-regions). A uniform layer
   can use a number and a graded layer can use a profile.
 - The electron affinity $`\chi`$ (an energy, in eV) is for vacuum-level estimates with
   `vacuumDipole` (anchor `'e-'`, `offset: chi`, the same number in volts; see the
@@ -323,7 +323,7 @@ console.log(r.warnings.length, (e / -h).toExponential(1)); // => 0, 2.5e+7
 ```
 
 The face's link is `'equilibrium'` by default: μ̄ continuous across it, the diffusion theory of an
-interface, as at a [Schottky contact](device.md#contacts) without `velocity` links. TCAD codes offer
+interface, as at a [Schottky contact](terminals.md#contacts) without `velocity` links. TCAD codes offer
 thermionic emission over a band spike instead, and at 1.0 V this diode is at the edge of where the
 two agree: its electron current is 0.11 of what thermionic emission could carry over the face (the
 AlGaAs edge's electron density times $`\sqrt{kT/2\pi m_e}`$), and at 1.2 V eleven times it, so above

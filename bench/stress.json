@@ -148,7 +148,7 @@
       "unsure": 0
     },
     "cell: grid": {
-      "ok": 39,
+      "ok": 38,
       "of": 40,
       "unsure": 0
     },
@@ -723,7 +723,7 @@
       "unsure": 0
     },
     "graded: grid": {
-      "ok": 4,
+      "ok": 3,
       "of": 6,
       "unsure": 0
     },
@@ -913,7 +913,8 @@
     "semi 6 · grid: on a grid twice as fine (243 → 479 nodes), the largest change is region 'L1' charge, 1.3592e-5 → 1.4145e-5 C/m² (0.039, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the charge in region 'L1', about 5.2% too small, and the finer solve agrees",
     "semi 23 · grid: on a grid twice as fine (138 → 273 nodes), the largest change is the left contact's charge, -0.029409 → -0.02787 C/m² (0.052, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the left contact's charge, about 7.8% too large, and the finer solve agrees",
     "cell 3 · grid: on a grid twice as fine (81 → 159 nodes), the largest change is region 'cell' charge, 1.6897e-3 → 1.7144e-3 C/m² (0.014, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the right contact's charge, about 1.8% too small, and the finer solve agrees",
-    "echem 1 · grid: on a grid twice as fine (175 → 344 nodes), the largest change is e- in metal: left contact, -7.0845e-4 → -7.8913e-4 mol/(m²·s) (0.1, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the left contact's supply of e-, about 21% too small, and the finer solve agrees",
+    "cell 28 · grid: on a grid twice as fine (77 → 152 nodes), the largest change is region 'cell' charge, -0.12583 → -0.12477 C/m² (8.4e-3). By this grid's own estimate the worst is the left contact's charge, about 2.1% too large, and the finer solve agrees: that is over 0.02, so refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest",
+    "echem 1 · grid: on a grid twice as fine (175 → 344 nodes), the largest change is right current, -68.355 → -76.14 A/m² (0.1, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the left contact's supply of e-, about 21% too small, and the finer solve agrees",
     "echem 3 · grid: on a grid twice as fine (233 → 460 nodes), the largest change is Fe3+: Fe3+ + e- = Fe2+ at face 'cell|counter', 2.1355e-9 → 1.7663e-9 mol/(m²·s) (0.17, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the total of Fe3+ + e- = Fe2+ at face 'metal|cell', about 33% too large, and the finer solve agrees",
     "echem 6 · grid: on a grid twice as fine (171 → 335 nodes), the largest change is right current, 4.8323 → 4.5922 A/m² (0.05, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the total of Cu2+ + 2 e- = Cu(s) at face 'cell|counter', about 7.1% too large, and the finer solve agrees",
     "echem 7 · current-driven: no steady state at -0.6 V to find the limit: face cell|counter's diffuse layer on its left side is not a stable store at this state: its edge half-cell is 4.342e-8 m, and at a diffuse drop of -35.29 mV (λ_D 4.729e-7 m) it needs more than 2.462e-",
@@ -948,6 +949,7 @@
     "electrode 2 · grid: on a grid twice as fine (127 → 250 nodes), the largest change is region 'sol' charge, -0.12282 → -0.12136 C/m² (0.012, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the charge in region 'sol', about 1.8% too large, and the finer solve agrees",
     "electrode 5 · grid: on a grid twice as fine (158 → 312 nodes), the largest change is e-: Fe3+ + e- = Fe2+ at face 'Pt|sol', 1.6010e-9 → 1.4910e-9 mol/(m²·s) (0.069, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). By this grid's own estimate the worst is the total of Fe3+ + e- = Fe2+ at face 'Pt|sol', about 9.4% too large, and the finer solve agrees",
     "graded 1 · grid: on a grid twice as fine (156 → 306 nodes), the largest change is X0 in L0: X- + h+ = X0, -8.9157e-21 → -8.8250e-21 mol/s (0.01, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error isn't estimated (a varying cross-section; a graded D in 'L1'; a graded cRef in 'L1')",
+    "graded 2 · grid: on a grid twice as fine (151 → 298 nodes), the largest change is the left contact's charge, -1.6801e-16 → -1.6397e-16 C (0.024, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error isn't estimated (a varying cross-section; a statistics model in 'L0'; a statistics model in 'L1')",
     "graded 3 · grid: on a grid twice as fine (153 → 300 nodes), the largest change is region 'L0' charge, -9.2138e-11 → -9.0495e-11 C (0.018, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest). This grid's own error isn't estimated (a varying cross-section)",
     "graded 4 · behind R ×1: not ok: Newton stalled at iteration 38: no step down to 4.5e-21 of the full one shrinks the correction (θ 1.00); worst row law 121 (stretch of the level of X0 at x = 985.1 nm (node 121, region 'L2')), residua",
     "graded 4 · behind R ×1e3: not ok: Newton stalled at iteration 28: no step down to 9.8e-4 of the full one shrinks the correction (θ 1.00); worst row law 77 (stretch of the level of X- at x = 828.9 nm (node 77, region 'L1')), residual -",

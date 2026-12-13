@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Build an interactive electric double layer simulation in JavaScript: a one-file starter · driftlet</title>
-<meta name="description" content="A complete single-file web page to copy: the electric double layer at an electrode in a salt solution, solved live by driftlet (Poisson–Nernst–Planck) as you drag the electrode potential, with ion crowding one switch away and checked against Gouy–Chapman and Kilic–Bazant–Ajdari.">
+<meta name="description" content="A complete single-file web page to copy: the electric double layer at an electrode in a salt solution, solved live by driftlet (Poisson–Nernst–Planck) as you drag the potential across it, with ion crowding one switch away and checked against Gouy–Chapman and Kilic–Bazant–Ajdari.">
 <meta property="og:title" content="An electric double layer in one file · driftlet">
-<meta property="og:description" content="A complete single-file web page to copy: the electric double layer at an electrode in a salt solution, solved live by driftlet (Poisson–Nernst–Planck) as you drag the electrode potential, with ion crowding one switch away and checked against Gouy–Chapman and Kilic–Bazant–Ajdari.">
+<meta property="og:description" content="A complete single-file web page to copy: the electric double layer at an electrode in a salt solution, solved live by driftlet (Poisson–Nernst–Planck) as you drag the potential across it, with ion crowding one switch away and checked against Gouy–Chapman and Kilic–Bazant–Ajdari.">
 <meta property="og:url" content="https://marklundeberg.com/driftlet/demos/double-layer-starter.html">
 <link rel="canonical" href="https://marklundeberg.com/driftlet/demos/double-layer-starter.html">
 <meta property="og:type" content="website">
@@ -23,16 +23,17 @@
 <main>
 <nav class="site"><a class="brand" href="./"><svg viewBox="0 0 84 74" aria-hidden="true"><path class="mark-rail" d="M4 18 C 34 18, 46 20, 58 34 S 72 54, 80 54" stroke-width="5" stroke-linecap="round"/><path class="mark-rail" d="M4 34 C 34 34, 46 36, 58 50 S 72 70, 80 70" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/><path class="mark-trail" d="M44.9 9.7 L38.9 6.1 M41.0 13.4 L32.8 8.5" stroke-width="1.8" stroke-linecap="round" opacity="0.6"/><circle class="mark-dot" cx="52.2" cy="17.1" r="6.2"/></svg>driftlet</a><a href="./">all demos</a><a href="https://github.com/markblundeberg/driftlet">source on GitHub</a></nav>
   <h1>A one-file starter: the electric double layer at an electrode</h1>
-  <p>A blocking electrode in 0.1 M NaCl, solved as you drag its potential: Poisson's equation with both
-    ions' drift and diffusion (Poisson–Nernst–Planck), self-consistent at every slider position, in the
-    browser. The plot shows each ion's concentration against distance from the electrode. Gouy–Chapman's
-    formula is this same model with ideal ions, and it already puts 4.9 M of counter-ions at the wall at
-    0.1 V, more than fits; tick <em>ions take space</em> and they sit on a lattice instead, capped at 4.8 M,
-    with the layer growing outward. That switch is one line of the definition, and so is the next thing
-    you might want: a Stern layer, a reaction at the electrode, the layer charging in time, or its
-    impedance. The page loads driftlet from a pinned CDN URL, with no install and no build step.</p>
+  <p>A blocking electrode in 0.1 M NaCl, solved as you drag ψ, the potential across the ions' layer: Poisson's
+    equation with both ions' drift and diffusion (Poisson–Nernst–Planck), self-consistent at every slider
+    position, in the browser. The plot shows each ion's concentration against distance from the electrode.
+    Gouy–Chapman's formula is this same model with ideal ions, and it already puts 4.9 M of counter-ions at the
+    wall at 0.1 V, more than fits at 0.7 nm each; tick <em>ions take space</em> and they sit on a lattice
+    instead, capped at 4.8 M, with the layer growing outward. That switch is one line of the definition, and so
+    is the next thing you might want: the compact (Stern) layer of a real electrode, which takes most of the
+    potential you apply (of 0.1 V, all but some 20 mV), a reaction at the electrode, the layer charging in time,
+    or its impedance. The page loads driftlet from a pinned CDN URL, with no install and no build step.</p>
   <div id="run">
-<label>electrode potential ψ <input id="psi" type="range" min="-0.3" max="0.3" step="0.01" value="0.1"></label>
+<label>ψ across the ions' layer <input id="psi" type="range" min="-0.3" max="0.3" step="0.01" value="0.1"></label>
 <label><input id="crowd" type="checkbox"> ions take space (0.7 nm each)</label>
 <div id="readout"></div>
 <div id="figure"></div>
@@ -48,7 +49,7 @@
   <pre class="recipe" id="recipe"><code>&lt;!doctype html&gt;
 &lt;meta charset="utf-8"&gt;
 &lt;title&gt;electric double layer&lt;/title&gt;
-&lt;label&gt;electrode potential ψ &lt;input id="psi" type="range" min="-0.3" max="0.3" step="0.01" value="0.1"&gt;&lt;/label&gt;
+&lt;label&gt;ψ across the ions' layer &lt;input id="psi" type="range" min="-0.3" max="0.3" step="0.01" value="0.1"&gt;&lt;/label&gt;
 &lt;label&gt;&lt;input id="crowd" type="checkbox"&gt; ions take space (0.7 nm each)&lt;/label&gt;
 &lt;div id="readout"&gt;&lt;/div&gt;
 &lt;div id="figure"&gt;&lt;/div&gt;

@@ -47,7 +47,7 @@
 // samples: the bordered corrector's own test (every row at Newton's floor, the laws, the
 // bordered correction below stepTol, a regular system there, so the point is within about that
 // correction of the branch) and steady.js's identities against that correction (identitiesAt),
-// Kirchhoff and the cuts binding. Any other refusal is a refusal. The stretch and process identities
+// Kirchhoff, the cuts and a slow part (slow-cut.js) binding. Any other refusal is a refusal. The stretch and process identities
 // are reported there (inconclusive), not binding: at a fold a reaction's rate is stationary in
 // its level, so their floor (its drift and level reach) vanishes while the rate keeps a
 // second-order residue (½·r″·stepTol², 1.4e-23 of 1.4e-23 mol/(m²·s) on the switch), and the
@@ -203,7 +203,7 @@ function lawAmount(law, ws, two) {
 }
 
 // The corrector's certificate for a point fixed-drive Newton refused (or a fold's sample, which
-// it isn't asked about): the identities against the bordered correction, Kirchhoff and the cuts
+// it isn't asked about): the identities against the bordered correction, Kirchhoff, the cuts and a slow part
 // binding, the stretch and process identities inconclusive (beside a fold its critical mode, at
 // λ → 0, leaves a reaction's rate a second-order residue that their floor, ∝ the rate's slope,
 // no longer covers). Allowed only where Newton's refusal was its linear system's (singular, or
@@ -218,7 +218,7 @@ export function arclengthCertificate({ identities, fixedReason, tauP, tauRef, fo
     if (!/could not be solved|singular/.test(fixedReason ?? '')) return { reason: `not certified at fixed drive: ${fixedReason}` };
     if (!(Math.abs(tauP) < foldTau * tauRef) && !foldAhead) return { reason: `not certified at fixed drive (${fixedReason}), and not beside a fold (|dV/ds| ${Math.abs(tauP).toExponential(2)} of ${tauRef.toExponential(2)} on this trace, and none predicted ahead)` };
   }
-  const bad = identities.kirchhoff ?? identities.cuts;
+  const bad = identities.kirchhoff ?? identities.cuts ?? identities.slow?.reason;
   if (bad) return { reason: fixedReason ? `not certified at fixed drive (${fixedReason}), nor by the corrector's identities: ${bad}` : `the corrector's identities: ${bad}` };
   return identities.stretches ? { inconclusive: identities.stretches } : {};
 }
@@ -506,7 +506,7 @@ function branchRun(model, state, options = {}) {
         at(u, uLo, p, false);
         const last = (entry.lastDelta ??= new Float64Array(n)); // (the plan's buffer)
         last.set(delta.subarray(0, n));
-        const identities = identitiesAt(model, u, ws, last, { rtol: opts.rtol, atolRT: opts.atolRT, lawTol: opts.lawTol, stepTol: opts.stepTol }, drive);
+        const identities = identitiesAt(model, u, ws, last, { rtol: opts.rtol, atolRT: opts.atolRT, lawTol: opts.lawTol, stepTol: opts.stepTol }, drive, laws);
         return { u, uLo, p, iterations: it, identities };
       }
       // damped: no potential moves more than maxStep thermal units, then Deuflhard's test
@@ -1102,8 +1102,10 @@ function branchRun(model, state, options = {}) {
   for (const e of events) {
     if (e._P) e.point = publish(e._P);
     delete e._P;
+    // (the terminal's current there, whatever is held: the other coordinate of its I–V curve)
+    if (e.I === undefined && e.point) e.I = e.point.terminals[opts.terminal].current;
   }
-  events.push({ kind: 'end', V: A.V, ...(kind === 'R' && { source: A.source }), why: ended });
+  events.push({ kind: 'end', V: A.V, I: A.terminals[opts.terminal].current, ...(kind === 'R' && { source: A.source }), why: ended });
   result.points = points.map(publish);
   // (the worst over its points of what the model can't describe: conditions.js cautions)
   const warnings = worstCautions(result.points.map((P) => cautions(model, P.state.u, P.state.uLo, P.state.driveSample ?? model.driveSample(P.state.controls ?? {}))));

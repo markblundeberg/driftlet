@@ -29,9 +29,8 @@
     has charged. At the first instant the ions haven't moved, so the cell is a resistor and φ falls across it
     in a straight line; then the ions gather to screen the electrode, and the drop collects into the few Debye
     lengths next to it (top, against where it ends up, dashed). The electrode's charge (below) climbs as a
-    capacitor charging through a resistor would, until the step is big enough for the layer to start drawing
-    salt out of the solution. It plays in log time, 0.01 τ to 1000 τ. The page loads driftlet from a pinned
-    CDN URL, with no install and no build step.</p>
+    capacitor charging through a resistor would, if more slowly for a bigger step. It plays in log time, 0.01 τ
+    to 1000 τ. The page loads driftlet from a pinned CDN URL, with no install and no build step.</p>
   <div id="run">
 <label>step ψ <select id="psi"><option value="0.005">5 mV</option><option value="0.05">50 mV</option><option value="0.1" selected>0.1 V</option></select></label>
 <button id="again">play again</button>
@@ -43,11 +42,13 @@
     λL/D̄ = 16 ns, the RC time of Bazant, Thornton and Ajdari (<a href="https://doi.org/10.1103/PhysRevE.70.021506">Phys. Rev. E
     70, 021506, 2004</a>): the bulk's resistance L/κ times the diffuse layer's capacitance ε/λ, with D̄ the
     mean of the two ions' diffusivities. Every step settles on the steady state, whose charge is Gouy–Chapman's
-    to 0.04% within the ideal model. A bigger step is slower: 63% of the charge comes at 2.6 τ
-    for 0.1 V. As the layer fills it takes in salt, which diffuses in from the bulk. The options stop at
-    0.1 V, where the ideal model already puts 4.9 M chloride at the wall. For larger steps, see the
-    <a href="double-layer-starter.html">double layer starter</a> with ion crowding turned on. The first instant carries a small jump, the whole cell's capacitance ε/L in series with the
-    layer's, and φ halfway across is still 0.49 ψ at 0.01 τ.</p>
+    to 0.04% within the ideal model. A bigger step is slower: 63% of the charge comes at 2.6 τ for 0.1 V, mostly
+    because the layer's capacitance grows as it charges (2.4 τ from that alone); the salt the layer draws out of
+    the solution adds to it. The options stop at 0.1 V, where the ideal model already puts 4.9 M chloride at the
+    wall. (A real electrode's compact layer, left out here, would take most of such a step.) For larger steps,
+    see the <a href="double-layer-starter.html">double layer starter</a> with ion crowding turned on. The first
+    instant carries a small jump, the whole cell's capacitance ε/L in series with the layer's, and φ halfway
+    across is still 0.49 ψ at 0.01 τ.</p>
   <h2>The whole page</h2>
   <pre class="recipe" id="recipe"><code>&lt;!doctype html&gt;
 &lt;meta charset="utf-8"&gt;

@@ -61,7 +61,8 @@
   <p>A slice through the cell: 1 µm of unstirred fluid outside, the membrane, and 3.3 µm of cytoplasm, the
     volume per membrane area of a cell 20 µm across. The fluid outside is held at a fixed composition, like
     the blood; the cytoplasm is closed, so what's in it is set by what crosses the membrane. Both solutions
-    are strictly neutral. Inside are 142 mM of anions that can't cross (proteins, phosphates, A⁻).</p>
+    are strictly neutral. Inside are 142 mM of anions that can't cross (proteins, phosphates, A⁻); outside, 40
+    mM.</p>
   <p>The membrane is a capacitor (1 µF/cm²), its charge's countercharge in a diffuse layer on each side
     (a millivolt or so of the potential), that K⁺, Na⁺ and Cl⁻ cross through channels, each by
     electrodiffusion in the field across the membrane, with a permeability P (Goldman–Hodgkin–Katz). The
@@ -72,20 +73,22 @@
     ion accumulates, so the Na⁺ and K⁺ leaks stand in the pump's 3 : 2 ratio, which gives the Mullins–Noda
     equation, V<sub>m</sub> = V<sub>T</sub> ln((r P<sub>K</sub>[K]<sub>o</sub> + P<sub>Na</sub>[Na]<sub>o</sub>)/(r
     P<sub>K</sub>[K]<sub>i</sub> + P<sub>Na</sub>[Na]<sub>i</sub>)) with r = 3/2, whatever the pump's
-    kinetics. Cl⁻ has no pump, so it sits at its Nernst potential.</p>
+    kinetics. Cl⁻ has no pump here, so it sits at its Nernst potential (a mature neuron usually holds its own
+    lower, with a K⁺–Cl⁻ cotransporter).</p>
   <p>The level diagram draws each ion's species voltage V<sub>i</sub> = μ̄<sub>i</sub>/(z<sub>i</sub>F),
     against its own value outside, and φ the same way. Each ion's line is flat through each solution and
     steps at the membrane by V<sub>m</sub> − E<sub>i</sub>: the driving force physiologists use, which is its
     electrochemical potential difference per charge. An ion with no step (Cl⁻ here) is in equilibrium across
-    the membrane, whatever φ does; the sign and size of a step say which way that ion leaks and how hard.</p>
+    the membrane, whatever φ does; a step's sign says which way that ion leaks (cations down it, anions up), and
+    its size how hard it's pushed, not how fast it goes: at the start Na⁺'s step is nine times K⁺'s and its leak
+    only 1.5 times, its permeability being 25 times less.</p>
   <p>Stopping the pump, nothing holds the gradients: Na⁺ leaks in, K⁺ out, the cell depolarizes, and
     it slides, over hours (a cell's contents are large against what crosses), toward Donnan equilibrium,
     where every permeant ion's step is zero and the impermeant anions alone hold a potential, the dashed line.
     A real cell also takes in water as it goes (here the volume is fixed) and would swell; the pump is what
     keeps it from bursting.</p>
-  <p>Concentrations are typical of a mammalian neuron (Hille, <i>Ion Channels of Excitable Membranes</i>, 3rd
-    ed.), P<sub>K</sub> = 10⁻⁸ m/s, and the pump's v<sub>max</sub> is 1.4 × 10⁻⁷ mol/(m²·s), about 840 pumps per
-    µm² at 100 cycles a second.</p>
+  <p>Concentrations are typical of a mammalian neuron, P<sub>K</sub> = 10⁻⁸ m/s, and the pump's v<sub>max</sub>
+    is 1.4 × 10⁻⁷ mol/(m²·s), about 840 pumps per µm² at 100 cycles a second.</p>
 </main>
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';

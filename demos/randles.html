@@ -70,11 +70,11 @@
     where the features overlap. At these defaults the dip between the arcs sits about 11% beyond R<sub>s</sub> + R<sub>ct</sub>
     (both ends are marked on the axis), as the Warburg's start bends the first arc, so k⁰ from the dip comes
     out low. The phase plot's tall peak isn't the R<sub>ct</sub>C<sub>dl</sub> corner (marked, 37 Hz at the
-    start) but sits at 1/(2πC<sub>dl</sub>√(R<sub>s</sub>(R<sub>s</sub> + R<sub>ct</sub>))), near 1 kHz, and is
+    start) but sits at √(1 + R<sub>ct</sub>/R<sub>s</sub>)/(2πR<sub>ct</sub>C<sub>dl</sub>), near 1 kHz, and is
     tall only because R<sub>s</sub> here is so small; the corner is the knee in |Z|. And the Warburg's σ, from
-    Z′ against ω<sup>−½</sup>, comes cleanly only from a thick layer. That's the transmissive finite
-    Warburg of a Nernst diffusion layer (fitting programs' "Ws"); a <a href="rde.html">rotating disk</a> is
-    the usual way to make one.</p>
+    Z′ against ω<sup>−½</sup>, comes cleanly only from a thick layer. That's the transmissive finite Warburg of
+    a Nernst diffusion layer (fitting programs' "Ws"); a <a href="rde.html">rotating disk</a> is the usual way
+    to make one.</p>
   <p>driftlet knows nothing of the circuit: it solves the ions, the potential and the reaction for their small
     oscillation at each frequency. The circuit's elements here come from the same physics, by hand:
     R<sub>s</sub> = L/κ from the solution's ideal conductivity; C<sub>dl</sub>, an inner (Stern) layer of

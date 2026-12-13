@@ -53,10 +53,10 @@ reference.
 | the physics a record uses | `constitutive.js` (rate and store laws), `statistics.js`, `fermi.js`, `adsorption.js`, `diffuse.js` (an analytic layer), `draw.js` (a reaction drawn across one), `host.js`, `ocv.js`, `stefan.js`, `kernels/marcus.js`, `kernels/bernoulli.js` |
 | records → model | `compile.js`, `layout.js` (slots, rows, blocks, second-law kinds), `ties.js` (face ties), `alignment.js` (a neutral plate's alignment), `facts.js` (conserved combinations, by `integer.js`'s exact algebra), `probe.js` (the records' self-checks and the second law's ledger), `names.js` (internal keys → the definition's names) |
 | arithmetic | `constants.js` (physical constants, SI), `forms.js`, `dual.js`, `storage.js`, `row-floor.js`, `pow.js`, `kernels/sum.js`, `kernels/state.js`, `kernels/path.js`, `kernels/dense.js` |
-| the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `terminal-cuts.js`, `clusters.js` |
+| the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `slow-cut.js` (a part only slow flows reach), `terminal-cuts.js`, `clusters.js` |
 | steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`), `refusals.js` (a refusal's plain reason and its code, from the facts the solver hands up), `plain-words.js` (a warning's numbers and places as a reader takes them) |
 | time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js`, `until.js` (where a step met a condition), `energy.js` (what the stores take up, and the run's energies) |
-| small signal and stability | `impedance.js`, `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
+| small signal and stability | `impedance.js`, `signal-layer.js` (the layers a response charges, and the grid's error in them), `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
 | reading a state | `readout.js` (`solution()`), `probes.js` (`record.probes`), `unscale.js` |
 | across devices | `carry.js` (drive variants, `regrid`, `edit`, `carry`) |
@@ -293,7 +293,7 @@ and a jump's projection keeps that amount.
   port, across an analytic layer, for an adsorbate's exchange and a membrane's permeability
   (features.js `planeKinetics`). **Rejected: activities in the prefactor** (generalised Planck),
   which a lattice takes orders of magnitude from the documented form; the choice is argued in
-  [device](device.md#bulk-reactions). The one exception is a [host's insertion](#insertion-hosts).
+  [device](definition.md#bulk-reactions). The one exception is a [host's insertion](#insertion-hosts).
 - **Each law is written from its larger one-way rate,** so at a < 0 as n p e^(−a)·expm1(a).
   **Rejected: the forward rate × (1 − e^(−a)) throughout:** the forward rate goes denormal against
   an overflowing e^(−a) well before −700 RT.
@@ -922,7 +922,7 @@ advance-rest.test.js, energy.test.js, speed.test.js.
 
 `newton` is one run and returns a certified state or a reason; `solve` is the policy around it. Both
 are in steady.js, whose head has Newton's tests and the identities each result passes (Kirchhoff,
-each stretch's balance, slow processes, one flux along each stretch).
+each stretch's balance, slow processes, one flux along each stretch, no slow part, below).
 
 **The order solve tries,** each stage only where the last failed:
 1. the supplied state;
@@ -975,6 +975,28 @@ Newton won't land from the step that crossed, it closes in at held voltages by f
 - A factor that fails is retried at other exchange budgets (1, 8, 16); a refused direction at a
   state with islands goes to island rows (the summed balance of a region only leaks connect), and
   the run keeps them.
+
+**A slow part** is a set of species balances, each inside its row's tolerance, whose sum the channels
+crossing it can't explain: a film behind a barrier at μ° + 60 RT, its B and C joined fast and fed at 1e-18 /s,
+where every older check passes and B sits wherever the start put it. `slow-cut.js` asks, after them, whether the
+rates can be moved, each within the width it's known to, so that every balance closes at once. First it carries
+the rows' residuals to held levels along the widest channels, a spanning forest taken leaf by leaf, some 1 to 2%
+of a warm solve; where a way is too narrow, it eliminates the channels widest first in integer stoichiometry, and
+a row that then fails is the part, with its weights. Its weighted balance goes in as an island's row and Newton
+goes on, one part after another (two barriers hide two); where that run fails, `solve.slow`. A conservation law's row is left out of the question, its balance being the
+others' to imply. A state the check can't decide carries no `errorBound`.
+- **Rejected: the elimination on every solve.** With complexes in every box it was a seventh of a warm solve.
+- **Rejected: skipping it where the state has an `errorBound`.** A film's level was 15.6 RT off under one of
+  2e-8, on island rows: the islands a strength finds needn't be the part.
+- **Rejected: adding up a part's rows unweighted.** Where 2 B ⇌ C is the fast one, the sum still holds its rate;
+  weighed 1 and 2 it cancels.
+- **Rejected: the state's own islands beside the part from the start.** Four stacks of the first eighteen stalled
+  that converge without them. One of 192 needs them, and is refused.
+- **Rejected: correcting each row by its pivot alone.** One stack in a hundred was left undecided, a feed spread over
+  a film's boxes read as one box's. Spread by width as well, none was.
+
+Tests: slow-cut.test.js, which holds random stacks of films to an elimination of their network that never
+subtracts.
 
 **What an ok result promises** is `state.errorBound`, 2·`stepTol`: every potential within it of the
 steady state. It's given when the last correction was solved on rows that see every island's level
@@ -1112,6 +1134,30 @@ scoring it on devices it hadn't seen, is Neon's (Google Gemini).
 
 Tests: wall-cell.test.js, stress-electrode-grid.test.js.
 
+#### A layer only the signal charges
+
+A plate at its zero of charge holds no layer, so nothing above or below sees one, and its capacitance is
+all in the response. signal-layer.js reads the response instead. At each end of a region that screens on
+the grid it finds the layer's elastance $`S`$ (V/C) twice, from the middle of the region to the wall: the box
+scheme's, each half-box's $`dq/d\varphi`$ at its node and the field even between them, and the continuum's,
+$`\varphi'' = \kappa^2\varphi`$ slab by slab, $`\kappa^2`$ an exponential across each cell. On even cells the first is the
+second over $`\sqrt{1 + (h/2\lambda_D)^2}`$. With $`q`$ the charge the response puts in the layer, Cohn's theorem gives what
+moving each elastance does to the whole,
+
+```math
+\frac{\delta Z}{Z} = \sum_{\text{layers}} \frac{i\omega\, q^2\,(S_\text{exact} - S_\text{grid})}{Y} , \qquad
+\frac{\delta\lambda}{\lambda} = \sum_{\text{layers}} \frac{q^2\,(S_\text{exact} - S_\text{grid})}{\sum \delta\bar\mu\,\delta n}
+```
+
+($`q`$ per volt; the mode's denominator is twice the free energy it stores). It is exact however large where
+all the current goes through the layer in series, and to first order where some goes around it (a reaction
+beside the layer). Past 2% the result warns `grid.debye` with `signal: true`, sized, at the frequency it is
+worst, and no layer is named twice: one the state's own caution speaks of is left to it. It takes the levels flat across the layer, so it is right where the
+layer at the state is weak. **Rejected: judging the end cell's length alone,** as `describe()` does: it would speak at every
+frequency, of a layer behind a small capacitance or a reaction that shorts it, and say no size.
+
+Tests: signal-layer.test.js.
+
 #### Screening charge in a wall box
 
 conditions.js also reads layers directly, for `grid.debye`. A run of nodes with net charge above 1%
@@ -1237,7 +1283,10 @@ drive's regeneration makes H indefinite, long before a mode grows.
 determinant's argument: each pivot's phase is enclosed on disks along the imaginary axis and at
 infinity by the reversed pencil, so multiplicity and roots past the scan count. It is of the
 discrete linearisation at the supplied state. A refused count leaves other decisions standing; a
-contradiction refuses the result. It refuses every ε = 0 device ([ROADMAP](../ROADMAP.md)).
+contradiction refuses the result. Where ε = 0 the leading matrix is singular as the rows stand, φ̂ holding the charge the
+balances store, so one balance a node is first written as the charge's, its storage cancelled against the node's charge row, and
+across a gap the two sides' charges as one (`chargeRows`). A neutral region whose amounts are closed, or an
+electrode's face, still isn't covered ([ROADMAP](../ROADMAP.md)).
 
 #### Shapes
 
@@ -1287,7 +1336,7 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 | `limit.depleted` | a held current past what a species can carry. `solve`: the ramp up to it closed to within 1% on a stall whose last state had an electrode's reactant under 1% of its most, or had lost (1000-fold) ions that carry at least half the current there. `advance`: the state it stopped at has run out, and that ramp from it runs out of the same thing in the same place, or the contact's only carrier is gone. What was as scarce at the start doesn't count, nor a semiconductor's carriers. Either's current is the grid's less what its cells passed over the solution's (`gridPasses`). Held at either: an analytic layer past its form where all its ions are under 1% of their most in the region (`drained`), the current the one at the face |
 | `limit.full` | a host's surface within 1e-4 of full or empty, where this call drove it |
 | `steady.charging` | a held current with no way out of the device: no steady state |
-| `solve.not-found`, `solve.unverified`, `solve.start`, `solve.budget` | no answer found (how far the ramp got, where it moved); an answer whose flows don't balance; no first guess; `budgetMs` spent (`done: false`) |
+| `solve.not-found`, `solve.unverified`, `solve.slow`, `solve.start`, `solve.budget` | no answer found (how far the ramp got, where it moved); an answer whose flows don't balance; a part of the device that only very slow flows set, and Newton on its balance didn't find where it ends; no first guess; `budgetMs` spent (`done: false`) |
 | `advance.stopped`, `advance.runaway`, `advance.drifted` | the steps stop converging (with what had gone by then, where something had); the same with a held current's voltage running away, and nothing more known; the steps reach the end with more carried rounding than a state may have |
 | `advance.start`, `advance.jump`, `advance.steps`, `advance.clock`, `advance.accuracy` | the cold start, or a jump, not taken in one solve; `numerics.maxAttempts` spent on steps that pass; a clock too late for steps so short; a reading past its promise |
 | `grid.layer`, `layer.drop`, `layer.reach`, `layer.curved`, `statistics.fold` | a state an analytic layer or Debye–Hückel doesn't describe (conditions.js) |
@@ -1333,7 +1382,7 @@ code there, and below. A warning is never a refusal.
 | Code | Said where | note |
 | --- | --- | --- |
 | `grid.error` | a cold `solve()`: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); silent beside `grid.drift`, and beside `grid.debye` or `grid.depleted` where it has no number | crowded |
-| `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box) | where `grid.error` sizes it; crowded |
+| `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box); from `impedance()` and `stability()`, one [only the signal charges](#a-layer-only-the-signal-charges) | where `grid.error` sizes it; crowded |
 | `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | |
 | `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the concentration its fluxes should use up, Σ\|N\|h/D, and the cells don't, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
 | `grid.front` | a transient: a surface's first cell keeps over half the flux that crosses it | |

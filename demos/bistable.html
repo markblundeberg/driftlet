@@ -39,13 +39,13 @@
     <em>falls</em> as the electrode goes more negative (the <a href="frumkin.html">Frumkin effect</a>). Drive it
     from a source through a resistor and one source voltage can hold two steady states, a busy one and an idle one,
     with a third between them that can't last. Sweep the source down and back and the current jumps at different
-    voltages each way. Near the upper jump, the busy state starts to ring before it falls. Each traced state is
-    marked by driftlet's <code>stability()</code>: solid where every small disturbance dies away, dashed where one
-    grows, and thin grey where it can't decide (the readout below the charts says why). (More about the model below.)</p>
+    voltages each way. Near the upper jump, the busy state starts to ring before it falls. The traced states are
+    dashed where driftlet finds a small disturbance that grows, and solid where every one it finds dies away.
+    (More about the model below.)</p>
   <section>
   <div class="controls" id="controls">
-    <label>source U <input id="U" type="range" min="-1.6" max="0.3" step="0.001" value="0.1"><output id="Uout"></output></label>
-    <label>series R <input id="R" type="range" min="-2.5" max="-0.85" step="0.05" value="-1"><output id="Rout"></output></label>
+    <label>source U <input id="U" type="range" min="-1.6" max="0" step="0.001" value="-0.5"><output id="Uout"></output></label>
+    <label>series R <input id="R" type="range" min="-2.5" max="-0.85" step="0.05" value="-1.3"><output id="Rout"></output></label>
     <label>playback <select id="pace">
       <option value="1" selected>real time</option>
       <option value="0.1">slow motion (×10)</option>
@@ -92,11 +92,15 @@
     readout.</p>
   <p>Stability depends on what is held. With the source held (here), states on the falling stretch can be
     stable or not depending on R; with the current held instead (R very large), every state on it is
-    unstable; and under a potentiostat (R → 0) none is. The marks are always for the device as driven.</p>
+    unstable; and under a potentiostat (R → 0) none is. The marks are always for the device as driven. One
+    growing disturbance makes a state unstable; calling it stable takes showing there's none, which
+    <code>stability()</code> can do here under a potentiostat but not behind a resistor, where the solid lines
+    say only that it found none.</p>
   <p>The model: strictly neutral solution with the double layer below the grid (a Gouy–Chapman layer of
     ideal ions, behind a 0.17 F/m² inner layer), Butler–Volmer kinetics at the plane of closest
-    approach (α = 0.125), the stagnant layer as on a rotating disk. The resistance is in series with the
-    source, in Ω·m² of electrode: 0.1 Ω·m² is 100 kΩ on a 1 mm² drop.</p>
+    approach (α = 0.125), the stagnant layer as on a rotating disk. The resistance is in series with the source,
+    in Ω·m² of electrode: 0.1 Ω·m² is 100 kΩ on a 1 mm² drop. Past about +0.6 V, where the top of the sliders
+    puts it, real mercury would dissolve.</p>
   </section>
 </main>
 <script type="module">
@@ -143,6 +147,7 @@ const electrode = {
 };
 
 const E0 = 0.3, E1 = -1.4, U1 = -1.6; // the range traced, V vs SHE (the electrode's, and the source's)
+const Etop = 1.1; // the electrode alone is traced from here, past where the largest resistor and source put it
 
 // A steady state at source U behind R: from another, or from the top of the range, where the
 // electrode is busy. Behind R one source voltage can hold two stable states, and a solve lands on
@@ -168,13 +173,11 @@ const traceJob = (def, R, U0, U1, opts = {}) => {
   let start = d.solve({ V: { left: U0 }, R: { left: 0 } });
   if (start.ok && R > 0) start = d.solve({ from: start, V: { left: U0 }, R: { left: R } });
   if (!start.ok) return { points: [], events: [], end: `failed: the start, ${start.reason}` };
-  const br = d.branch({ from: start, terminal: 'left', to: U1, ...(opts.stability === false && { stability: false }), numerics: { maxSteps: 800, ...(opts.step && { step: opts.step }) } });
+  const br = d.branch({ from: start, terminal: 'left', to: U1, ...(opts.stability === false && { stability: false }), numerics: { maxSteps: 1000, ...(opts.step && { step: opts.step }) } });
   const pt = (p) => ({ U: p.source ?? p.V, E: p.terminals.left.V, i: -p.terminals.left.current });
   const lead = (st) => st?.modes?.reduce((a, m) => (m.re > a.re ? m : a), { re: -Infinity, im: 0 });
   return {
     points: br.points.map((p) => ({ ...pt(p), mark: p.stability?.verdict, re: lead(p.stability)?.re, im: Math.abs(lead(p.stability)?.im ?? 0) })),
-    // (why stability() left a mark undecided: the first such reason, which the readout shows)
-    undecided: br.points.find((p) => p.stability?.verdict === 'undecided' && p.stability.reason)?.stability.reason ?? null,
     events: br.events.filter((e) => e.kind === 'fold' || e.kind === 'hopf').map((e) => ({ ...pt(e.point), kind: e.kind, omega: e.omega, between: e.between, located: e.located !== false })),
     end: br.end,
   };
@@ -194,6 +197,8 @@ function tangents(bare, R) {
   }
   return out;
 }
+// Where the load line through U meets the electrode's own curve (traced from its top down) first.
+const topCrossing = (bare, U, R) => (R > 0 ? bare?.points.find((p) => p.i >= (p.E - U) / R)?.E ?? -Infinity : U);
 // (All above runs without a page: test/demos-kinetics.test.js checks the folds against the load line.)
 
 const Us = document.getElementById('U'), Rs = document.getElementById('R'), pace = document.getElementById('pace');
@@ -228,7 +233,7 @@ const tracer = (() => {
 
 let bare = null, held = null, traced = null, tracedR = NaN;
 // The electrode alone (R = 0), finely: the curve the load line crosses, and where it's tangent.
-const bareReady = tracer(0, E0, E1, { step: 0.003, stability: false }).then((t) => (bare = t));
+const bareReady = tracer(0, Etop, E1, { step: 0.003, stability: false }).then((t) => (bare = t));
 async function retrace() {
   const R = Rof();
   tracedR = NaN;
@@ -254,7 +259,7 @@ function info() {
     ? `Traced: ${traced.points.length} steady states; ${folds.length ? `folds at U = ${folds.map((e) => f(e.U)).join(' and ')} V` : 'no fold'}` +
       `${pred.length ? ` (load line tangent at ${pred.map((p) => f(p.U)).join(' and ')} V)` : ''}` +
       `${hopf.length ? `; a Hopf point at ${hopf.map((e) => `${f(e.U)} V, ω = ${e.omega.toFixed(0)} rad/s`).join(', ')}` : ''}.` +
-      (traced.undecided ? ` Thin grey: undecided. ${traced.undecided.includes('Not decided: ') ? `Every mode stability() found dies away, but it can't rule out one it didn't find. ${traced.undecided.slice(traced.undecided.indexOf('Not decided: '))}` : traced.undecided}` : '')
+      (traced.points.some((p) => lookOf(p) === 'quiet') ? " Solid: every small disturbance found dies away, though driftlet can't show here that there's no other." : '')
     : `Traced: ${traced.points.length} steady states under a potentiostat, all ${traced.points.every((p) => p.mark === 'stable') ? 'stable' : 'checked'}.`;
 }
 
@@ -329,14 +334,15 @@ const pause = pauser(document.getElementById('controls'), () => {
 });
 
 const ink = 'var(--ink)', grey = 'var(--muted)', hot = 'var(--accent)';
-// A traced branch as runs of one mark: solid where stable, dashed where a mode grows (dotted for an
-// oscillating one), thin grey where stability() couldn't decide.
+// How a traced state is drawn: dashed where a mode grows (dotted for an oscillating one), solid where
+// stability() certifies it stable or every mode it found decays (the label says which), thin grey where neither.
+const lookOf = (p) => (p.mark === 'unstable' ? (p.im > 0 ? 'ring' : 'grow') : p.mark === 'stable' ? 'hold' : p.re < 0 ? 'quiet' : 'open');
+// A traced branch as runs of one mark.
 function runs(points, x) {
   const out = [];
   let run = null;
-  const style = (p) => (p.mark === 'unstable' ? (p.im > 0 ? 'ring' : 'grow') : p.mark === 'stable' ? 'hold' : 'open');
   for (const [k, p] of points.entries()) {
-    const st = style(p);
+    const st = lookOf(p);
     if (!run || run.st !== st) {
       if (run) { run.x.push(x(p)); run.y.push(p.i); } // (joined to the next)
       out.push((run = { st, x: [], y: [] }));
@@ -344,10 +350,10 @@ function runs(points, x) {
     run.x.push(x(p));
     run.y.push(p.i);
   }
-  const look = { hold: { color: ink, width: 2 }, grow: { color: hot, dash: [6, 4], width: 2 }, ring: { color: hot, dash: [2, 3], width: 2.5 }, open: { color: grey, width: 1 } };
+  const look = { hold: { color: ink, width: 2 }, quiet: { color: ink, width: 2 }, grow: { color: hot, dash: [6, 4], width: 2 }, ring: { color: hot, dash: [2, 3], width: 2.5 }, open: { color: grey, width: 1 } };
   const named = new Set();
   return out.map((r) => {
-    const label = { hold: 'stable', grow: 'unstable', ring: 'unstable, oscillating', open: 'undecided' }[r.st];
+    const label = { hold: 'stable', quiet: 'no growing disturbance found', grow: 'unstable', ring: 'unstable, oscillating', open: 'undecided' }[r.st];
     const s = { x: r.x, y: r.y, ...look[r.st], label: named.has(label) ? undefined : label };
     named.add(label);
     return s;
@@ -368,13 +374,13 @@ function draw(s) {
       { x: [u], y: [iNow], color: colors[0], width: 0, marker: true, label: 'now' },
     ],
   });
-  // The load line through U, and the state's path over the last seconds.
-  const line = R > 0 ? [E1, E0].map((E) => (E - u) / R) : [];
+  // The load line through U, and the state's path over the last seconds, the axis reaching every crossing.
+  const Eright = Math.max(E0, Math.ceil(10 * (Math.max(ENow, topCrossing(bare, u, R)) + 0.05)) / 10), line = R > 0 ? [E1, Eright].map((E) => (E - u) / R) : [];
   chart(document.getElementById('load'), {
-    xlabel: 'electrode potential E (V vs SHE)', ylabel: 'reduction current (A/m²)', xlim: [E1, E0], ylim: [0, 10],
+    xlabel: 'electrode potential E (V vs SHE)', ylabel: 'reduction current (A/m²)', xlim: [E1, Eright], ylim: [0, 10],
     series: [
       ...(bare ? [{ x: bare.points.map((p) => p.E), y: bare.points.map((p) => p.i), color: grey, width: 2, label: 'electrode alone (held at E)' }] : []),
-      ...(R > 0 ? [{ x: [E1, E0], y: line, color: colors[0], dash: [6, 4], width: 1.5, label: 'load line, (E − U)/R' }] : []),
+      ...(R > 0 ? [{ x: [E1, Eright], y: line, color: colors[0], dash: [6, 4], width: 1.5, label: 'load line, (E − U)/R' }] : []),
       { x: [...rec.E, ENow], y: [...rec.i, iNow], color: colors[2], width: 1.2, label: 'the last 4 s' },
       { x: [ENow], y: [iNow], color: colors[0], width: 0, marker: true, label: 'now' },
     ],
@@ -406,8 +412,8 @@ document.getElementById('sweep').addEventListener('click', () => {
   // 0.1 V below its lower (the idle one). Without folds (no resistor, or one too small), the
   // whole range.
   const folds = traced?.events.filter((e) => e.kind === 'fold').map((e) => e.U) ?? [];
-  const [low, high] = folds.length ? [Math.min(...folds) - 0.1, Math.max(...folds) + 0.1] : [-1.2, 0.1];
-  sweeping = { dir: -1, low: Math.max(U1, low), high: Math.min(E0, high), t: state.time };
+  const [low, high] = folds.length ? [Math.min(...folds) - 0.1, Math.max(...folds) + 0.1] : [-1.2, 0];
+  sweeping = { dir: -1, low: Math.max(U1, low), high: Math.min(0, high), t: state.time };
   Us.value = sweeping.high;
   sweepButton.textContent = 'sweeping…';
 });

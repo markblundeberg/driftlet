@@ -128,7 +128,7 @@ m.epsr = 13.1 - 3 * X;
 for (const lib of [gaas, al]) lib.materials[Object.keys(lib.materials)[0]].species['e-'].D = Dn;
 // How the two line up: the conduction band 62% of the gap's change higher in Al₀.₃GaAs. The
 // alignment is folded into Al₀.₃GaAs's μ°, so that φ is continuous through the alloy (the
-// convention with no built-in displacement inside a region: docs/device.md, "Graded regions"):
+// convention with no built-in displacement inside a region: docs/definition.md, "Graded regions"):
 // E_c up by the step, and E_v down by the rest of the gap's change.
 const A = gaas.materials.GaAs, step = units.eV(0.62 * 1.247 * X);
 const B = { epsr: m.epsr, 'e-': { mu0: A.species['e-'].mu0 + step, cRef: m.species['e-'].cRef }, 'h+': { mu0: m.species['h+'].mu0 + m.species['e-'].mu0 - A.species['e-'].mu0 - step } };

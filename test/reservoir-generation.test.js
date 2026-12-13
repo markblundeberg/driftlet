@@ -1,5 +1,5 @@
 // A photon reservoir is a light: `{ equation: 'photon = e- + h+', fixed: { photon: 3 eV }, kf: { Si: G } }`
-// (device.md's spelling) generates at G while the photon's μ sits far above the gap, the same problem as
+// (definition.md's spelling) generates at G while the photon's μ sits far above the gap, the same problem as
 // `light: { lamp: { material: 'Si', rate: G } }` but for the reverse rate, e^{−(3 eV − qV_split)/kT}, some
 // 1e-36 of it. So the second route is `light` at the same rate, and the closed form under both: with
 // L_n = √(D_n τ) = 630 µm ≫ W = 200 µm and both ends absorbing, half the pairs reach the junction,

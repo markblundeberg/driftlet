@@ -78,18 +78,17 @@ below adds to it.
 ### Where the solver still refuses or says less than it should
 
 Each is loud: a refusal, a warning or an `undecided`, never a wrong answer without one, but for the
-first two.
+first.
 
-- **A slow mode behind a barrier inside one stretch passes as steady.** Two films joined through a
-  high barrier, a slow reaction in one: its species stay where the cold start put them, and `solve`
-  says ok, with no `errorBound` (solve.test.js has it as a todo). `slowGroups` judges per stretch,
-  and a stretch runs through any barrier. Refusing it needs stretches split at slow transfers;
-  reaching it needs the film's balance on rows whose floors are its external channels', since its
-  sources (1e-29) sit far under its internal transport's.
 - **A concentrated (Maxwell–Stefan) electrolyte's limiting current creeps on coarse cells, unwarned.** On ten
   cells of a 100 µm cell it read 33% high at 2 V, on twenty 15%. `grid.depleted` reads the ideal ions' own sum, and here
   the solvent's friction stands in D's place: the ions' friction with one another cancels in the sum, so the same
   accounting should hold with c_S/(c_T·Đ_iS). `check(r)`'s finer solve shows it.
+- **A slow part an older check finds first is refused, not solved.** A film behind a barrier that only slow
+  reactions feed is found and solved for where every other identity passes (slow-cut.js). Where one of them sees
+  the imbalance first (Kirchhoff, a stretch's flux, slow processes), `solve` refuses as it always has, about one in
+  twelve of random stacks of films. The same repair, tried there once everything else had refused, took 33 refusals of
+  200 stacks down to 22, every answer right, but it turns refusals the suite holds into answers.
 - **An electrode cell at open circuit, cold.** Three of the ten that bench's stress run opens refuse
   `I: 0` from nothing (echem 14, 23 and 39 in bench/stress.json), their right terminal the open one.
   The same cells solve with the left one open, so it's the start's fault, not the device's. A cell
@@ -101,8 +100,9 @@ first two.
   refused by name. Its conserved charge telescopes to the gate's, and the law's row makes the system
   singular; probably the body's floating level needs an island's treatment.
 - **`undecided` where the answer is stable.** The dissipation certificate fails near a regenerative
-  device's folds (a thyristor, bistable's outer branches behind R) and with active gates, and
-  `contour: true` refuses every ε = 0 device, as its matrix at infinity is singular by its index.
+  device's folds (a thyristor, bistable's outer branches behind R) and with active gates.
+  `contour: true` decides the gated ones (the squid membrane at rest, 124 modes, in 2 s); it still refuses an ε = 0
+  region whose amounts are closed, and an electrode's face, whose matrix at infinity is singular.
   Behind R, a Nyquist count of 1 + R·Y(iω) is the honest route.
 - **The thyristor's leading mode at a held current** is dropped for the wrong reason: near a pole
   the factor is good, but the solve's forward estimate can't shrink along the mode itself, so the
