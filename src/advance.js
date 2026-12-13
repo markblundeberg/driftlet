@@ -446,6 +446,7 @@ import { sharedEntries } from './ties.js';
 import { evaluate, evaluateState, rememberEvaluation } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
 import { projectStart, conductorLink, chargelessTerminal } from './step-start.js';
+import { coldStart } from './start.js';
 import { storagePlan } from './storage.js';
 import { stepEquation, carriedGaussRows } from './step-equation.js';
 import { watcher } from './until.js';
@@ -722,6 +723,13 @@ const STEPS_HINT = {
 // cells under it)
 const C0_HINT = ' (the start is the c0 written, and a steady solve isn\'t it: solve() keeps each sealed stretch\'s total, not the shape c0 gives it, so a closed cell comes out mixed. Where the first steps stall beside a sharp step in c0, spread the step over a few cells as a c0 table, or give the grid coarser cells there, a larger hmin: either starts more gently)';
 const COLD_STEPS = 100;
+// each terminal whose V is an unknown at the voltage the c0 written gives it with no current (Map terminal → V̂), or null
+// where the start's chain finds none
+function seedVoltages(model, controls) {
+  let start;
+  try { start = coldStart(model, model.driveSample(controls), { seeds: true }); } catch (error) { if (error.name !== 'StartError') throw error; return null; }
+  return start.floated ? new Map(Array.from(model.layout.terminalSlot).flatMap((ts, t) => (ts >= 0 ? [[t, start.u[ts] + start.uLo[ts]]] : []))) : null;
+}
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
 // (in place of the jump's and the cold start's hints, where the definition's warning says why a held current
 // finds no voltage: a host's mu0 far above its OCV curve, its reaction's exchange rate a vanishing fraction
@@ -867,13 +875,17 @@ function attemptRun(model, state, drive, options, control, leases) {
     const rest0 = solve(model, null, open);
     // (behind R, the rest is the open variant's: carried back onto this model, its sources at the V it rests at)
     const rest = rest0.ok && behindR ? ((c) => (c.ok ? { ...rest0, state: c.state } : { ok: false, reason: c.reason }))(carryState(model, rest0.state)) : rest0;
-    if (!rest.ok) return fail(`a null start ${prepared ? 'from the c0 written pins each terminal driven by a current or through a resistance at its V at rest' : `${kinds.includes('I') ? 'at a held current' : ''}${kinds.includes('I') && behindR ? ' or ' : ''}${behindR ? 'behind a resistance' : ''}, with no c0 written, is the device at rest`} (${behindR ? 'each such terminal open' : 'a held current\'s terminal open'}, I = 0), and its steady solve refused: ${rest.reason}${behindR ? ' (a start of your own instead: a state held at a voltage, solve({ V: … }), whose charge is the one that voltage puts on it, then advance behind R from it)' : ''}`, { kind: 'rest', inner: rest.fault });
+    // (a rest that isn't found, with a c0 written, may be no rest at all: a little glucose an enzyme eats to the last
+    // molecule has no level when it is gone. The run needs only the voltage each open terminal has on the c0 written,
+    // and where the levels there give one (a couple's, at zero affinity: start.js floatingVoltages) that is its pin)
+    const atSeeds = !rest.ok && prepared && rest.fault?.kind !== 'charging' ? seedVoltages(model, c0) : null;
+    if (!rest.ok && !atSeeds) return fail(`a null start ${prepared ? 'from the c0 written pins each terminal driven by a current or through a resistance at its V at rest' : `${kinds.includes('I') ? 'at a held current' : ''}${kinds.includes('I') && behindR ? ' or ' : ''}${behindR ? 'behind a resistance' : ''}, with no c0 written, is the device at rest`} (${behindR ? 'each such terminal open' : 'a held current\'s terminal open'}, I = 0), and its steady solve refused: ${rest.reason}${behindR ? ' (a start of your own instead: a state held at a voltage, solve({ V: … }), whose charge is the one that voltage puts on it, then advance behind R from it)' : ''}`, { kind: 'rest', inner: rest.fault });
     if (prepared) {
       // (pinned, not left at the cold guess's V: that would put a charge on the plate that relaxes at the
       // Debye time, which on a salt cell at ε 78 neither the projection nor the first steps converge on. A
       // terminal that stores nothing takes its pin as the projection's guess alone, its V solved from its
       // current's balance at the seeds: step-start.js)
-      pins = new Map(Array.from(model.layout.terminalSlot).flatMap((ts, t) => (ts >= 0 ? [[t, rest.state.u[ts] + rest.state.uLo[ts]]] : [])));
+      pins = atSeeds ?? new Map(Array.from(model.layout.terminalSlot).flatMap((ts, t) => (ts >= 0 ? [[t, rest.state.u[ts] + rest.state.uLo[ts]]] : [])));
       diagnostics.start = 'seeds';
     } else {
       state = { ...rest.state, time: t0 };
