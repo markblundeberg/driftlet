@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crowded double layer: live Gouy–Chapman–Stern and Bikerman profiles · driftlet</title>
+<title>Crowded double layer: live Gouy–Chapman and Bikerman profiles · driftlet</title>
 <meta name="description" content="Ideal against crowded (lattice-gas) ions at a blocking electrode, each against its closed-form theory; ion by ion.">
 <meta property="og:title" content="Double layer · driftlet">
 <meta property="og:description" content="Ideal against crowded (lattice-gas) ions at a blocking electrode, each against its closed-form theory; ion by ion.">
@@ -34,11 +34,12 @@
     </svg>
     <figcaption><b>Simulated along the red line</b> (not to scale): <span id="slice"></span></figcaption>
   </figure>
-  <p>A salt solution against a blocking electrode held ψ above the bulk: the double layer's charge against
-    Gouy–Chapman theory for ideal ions and Kilic–Bazant–Ajdari theory for crowded ones, and the crowded
-    layer's levels and concentrations. Vary ψ, the ion size and the salt. (More about the model below.)</p>
+  <p>A salt solution against a blocking electrode whose face sits ψ above the bulk: the double layer's charge
+    against Gouy–Chapman theory for ideal ions and Kilic–Bazant–Ajdari theory for crowded ones, and the crowded
+    layer's levels and concentrations. Vary ψ, the ion size and the salt. ψ isn't the potential you'd set on a
+    real electrode: most of that falls across a compact layer, left out here. (More about the model below.)</p>
   <div class="controls">
-    <label>ψ <input id="psi" type="range" min="-0.5" max="0.5" step="0.01" value="0.3"><output id="psiOut"></output></label>
+    <label>ψ across the ions' layer <input id="psi" type="range" min="-0.5" max="0.5" step="0.01" value="0.3"><output id="psiOut"></output></label>
     <label>ion size a <input id="a" type="range" min="0.2" max="1.2" step="0.05" value="0.7"><output id="aOut"></output></label>
     <label>salt <input id="c" type="range" min="-3" max="-0.5" step="0.25" value="-1"><output id="cOut"></output></label>
     <span class="readout" id="status"></span>
@@ -53,8 +54,11 @@
     so by half a volt the counter-ions at the wall would be packed 10⁸ times denser than in the bulk. On a
     lattice of sites of size a (Bikerman / Kilic–Bazant–Ajdari statistics) the counter-ions saturate at one
     per a³ instead, the layer thickens, and the charge grows only as √ψ. Crowding starts once the wall
-    concentration nears the lattice's, so it starts sooner for big ions and strong solutions. Both
-    simulations (points) are drawn against their closed-form theory (lines).</p>
+    concentration nears the lattice's, so it starts sooner for big ions and strong solutions. Both simulations
+    (points) are drawn against their closed-form theory (lines).</p>
+  <p>ψ is the drop across the ions' layer alone. A real electrode keeps the ions a few ångströms off, and that
+    compact (Stern) layer, some 20 µF/cm², is in series: in 0.1 M salt, 0.1 V from the potential of zero charge
+    leaves ψ near 20 mV, and ψ = 0.3 V takes about 2 V.</p>
   <p>The level diagram is the crowded layer, ion by ion, using the <a href="https://github.com/markblundeberg/driftlet/blob/master/docs/visualization.md">species
     voltage</a> V<sub>i</sub> = μ̄<sub>i</sub>/(z<sub>i</sub>F): a species' electrochemical potential per unit
     charge, in volts, so electrons and ions share one axis. An ion is in equilibrium where its V<sub>i</sub>

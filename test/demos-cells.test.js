@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../tools/repo.js';
-import { pageTheory, runPage } from '../tools/demo-page.js';
+import { pageTheory, runPage, says } from '../tools/demo-page.js';
 
 const demos = join(root, 'demos');
 const text = (f) => readFileSync(join(demos, f), 'utf8');
@@ -62,6 +62,24 @@ test('demos/impedance.html: the spectrum is the finite-length Warburg, and the r
     const { p } = responseAt(0.01);
     assert.ok(cx.abs(cx.sub(Vi(p, 'NO3-', -1, N - 1), Vi(p, 'NO3-', -1, 0))) < 1e-3, '10 mHz: nitrate\'s voltage flat');
   }
+  // the top of the range, 100 Hz to 100 kHz, with double layers resolved in the same cell (ε 78.4): silver that
+  // reacts instantly shorts them, and −Z″ only falls there, the Warburg's tail; give each silver an
+  // R_ct of 2 Ω·cm² and the arc stands up, its top at 1/(2πR_ctC_dl) within a factor of two
+  says(text('impedance.html'), 'There\'s no charge-transfer arc at the top of the range, because the silver is taken to react instantly (Rct = 0), which would short a double layer even if this strictly neutral electrolyte had one');
+  {
+    const { compile, EPS0 } = await import('../src/index.js'), { aqueous, IONS } = await import('../src/kit.js');
+    const f = Array.from({ length: 13 }, (_, k) => 10 ** (2 + k / 4)), Rct = 2e-4, zeroCharge = (IONS['Ag+'].mu0 + RT * Math.log(c0 / 1000)) / F;
+    const arc = (silver) => {
+      const face = { V: 0, terminal: 'Ag+', species: { 'Ag+': silver, 'NO3-': 'blocked' }, phi: { type: 'pinned', zeroCharge } };
+      const d = compile({ T: RT / 8.31446261815324, library: [aqueous(['Ag+', 'NO3-'], { epsr: 78.4 })], regions: [{ name: 'water', material: 'water', length: L, c0: { 'NO3-': c0 } }], contacts: { left: face, right: face }, grid: { hmin: 0.1e-9, hmax: 0.5e-6, ratio: 1.1 } });
+      return d.impedance({ from: d.solve(), f }).Z.im.map((z) => -z);
+    };
+    const instant = arc('equilibrium'), slow = arc({ type: 'conductance', G: 1 / Rct, offset: 0 });
+    assert.ok(instant.every((z, k) => k === 0 || z < instant[k - 1]), `instant silver, −Z″ from 100 Hz up: ${instant}`);
+    const k = slow.findIndex((z, j) => j > 0 && j < f.length - 1 && z > slow[j - 1] && z > slow[j + 1]);
+    const Cdl = (78.4 * EPS0) / Math.sqrt((78.4 * EPS0 * RT) / (2 * F * F * c0)), top = 1 / (2 * Math.PI * Rct * Cdl);
+    assert.ok(k > 0 && slow[k] > 0.5 * Rct && f[k] / top > 0.5 && f[k] / top < 2, `R_ct 2 Ω·cm²: −Z″ ${slow}, top expected near ${top} Hz`);
+  }
 });
 
 test('demos/junction.html: the junctions against the numbers the page gives', async () => {
@@ -99,13 +117,19 @@ test('demos/junction.html: the junctions against the numbers the page gives', as
     assert.ok(Math.max(...E) - P > 0.08 && Math.abs(E.at(-1) - P) < 0.01, `the overshoot to ${Math.max(...E)}, at 1000 s ${E.at(-1)}, Planck ${P} mV`);
   }
   // the salt bridge: an uncharged frit keeps its junction to a few mV against 0.1 to 300 mM NaCl; against
-  // 0.1 mM, "a frit with 0.1 M of charge ... falls by nearly 59 mV for each tenfold dilution" (the
-  // slider's most is 99 mM)
+  // 0.1 mM, a frit with 0.1 M of charge (the slider's most is 99 mM) holds the sample above the bridge
+  // (φ_sample − φ_bridge positive), by nearly 59 mV more for each tenfold dilution, across two decades
+  says(text('junction.html'), "the sample's potential rises against the bridge's by nearly 59 mV for each tenfold dilution", 'ceramic frits with micron pores carry far less, some 0.4 mM, and matter only against samples below about 1 mM');
   {
     const free = [junction(await bridgeE(10 ** -1, 0)), junction(await bridgeE(10 ** 2.5, 0))];
     assert.ok(free.every((e) => Math.abs(e) < 6), `uncharged: ${free} mV`);
-    const [a, b] = [junction(await bridgeE(10 ** -1, 99)), junction(await bridgeE(10 ** 0, 99))];
-    assert.ok(a - b > 55 && a - b < 59.2, `99 mM of charge, 0.1 → 1 mM NaCl: ${a} → ${b} mV`);
+    const E99 = [];
+    for (const c of [10, 1, 0.1]) E99.push(junction(await bridgeE(c, 99)));
+    assert.ok(E99[0] > 50 && E99.every((e, k) => k === 0 || (e - E99[k - 1] > 57 && e - E99[k - 1] < 59.2)), `99 mM of charge, 10, 1, 0.1 mM NaCl: ${E99} mV`);
+    // a micron pore with 10 mC/m² on its wall holds 4σ/(Fd) = 0.41 mM: 31 mV against 0.1 mM, 1 mV against 1
+    const { FARADAY } = await import('../src/index.js'), ceramic = [junction(await bridgeE(0.1, 0.4)), junction(await bridgeE(1, 0.4)), junction(await bridgeE(10, 0.4))];
+    assert.equal(((4 * 0.01) / (FARADAY * 1e-6)).toFixed(1), '0.4');
+    assert.ok(ceramic[0] - free[0] > 30 && Math.abs(ceramic[1]) < 4 && Math.abs(ceramic[2]) < 4, `0.4 mM of charge, 0.1, 1 and 10 mM NaCl: ${ceramic} mV`);
     const H = (c) => mV(henderson({ 'K+': BRIDGE, 'Cl-': BRIDGE }, { 'Na+': c, 'Cl-': c }, ionsAt(298.15)));
     assert.ok(Math.abs(H(0.1)) < 6 && Math.abs(H(316)) < 6, `Henderson: ${H(0.1)}, ${H(316)} mV`);
   }
@@ -114,6 +138,18 @@ test('demos/junction.html: the junctions against the numbers the page gives', as
 test('demos/membrane.html: the cell against Teorell–Meyer–Sievers at the sliders\' corners, and the numbers the page gives', async () => {
   const { compile } = await import('../src/index.js');
   const { cell, sweepOf, tms, c1, VT, Dp, Dm } = await pageTheory(text('membrane.html'), ['cell', 'sweepOf', 'tms', 'c1', 'VT', 'Dp', 'Dm']);
+  // with no current the salt leaks as NaCl, each Cl⁻ with a Na⁺ (at the sliders' corners, below)
+  says(text('membrane.html'), 'a current would be carried almost entirely by Na⁺. With no current, salt leaks only as fast as the few Cl⁻ get across, each with a Na⁺.');
+  for (const [c2, X, Lw] of [[10, 1000, 10 ** 1.25 * 1e-6], [10, 10, 10 ** 1.25 * 1e-6], [1, 1000, 1e-4], [1, 10 ** 3.5, 1e-6]]) {
+    const r = compile(cell(c2, X, Lw)).solve(), mid = r.flux['Na+'].length >> 1;
+    assert.ok(Math.abs(r.flux['Cl-'][mid]) > 0 && Math.abs(r.flux['Na+'][mid] / r.flux['Cl-'][mid] - 1) < 1e-6, `${c2}, ${X}, ${Lw}: Na⁺ ${r.flux['Na+'][mid]}, Cl⁻ ${r.flux['Cl-'][mid]}`);
+  }
+  // (driven, at the default: Na⁺ carries over 95% of the current)
+  {
+    const d = compile(cell(10, 1000, 10 ** 1.25 * 1e-6)), rest = d.solve(), r = d.solve({ from: rest, V: { left: rest.terminals.left.V, right: rest.terminals.right.V + 0.05 } }), m = r.flux['Na+'].length >> 1;
+    const extra = (s) => r.flux[s][m] - rest.flux[s][m], t = extra('Na+') / (extra('Na+') - extra('Cl-'));
+    assert.ok(t > 0.95, `Na⁺'s share of a current: ${t}`);
+  }
   // "its free-solution value, D₊/(D₊ + D₋) = 0.40"
   assert.equal((Dp / (Dp + Dm)).toFixed(2), '0.40');
   const tPlus = (E, c2) => E / (2 * VT * Math.log(c1 / c2));
@@ -172,6 +208,19 @@ test('demos/double-layer.html: both layers against Gouy–Chapman and Kilic–Ba
       assert.ok(full > 0.99 && full < 1, `${c} mM, ${a} nm, ψ ${v}: ${ion} at ${full} of the lattice at the wall`);
     }
   }
+  // ψ isn't the electrode's potential: the page's own layer behind a compact one of 20 µF/cm², driven from
+  // its zero charge, against the two in series by hand, C(E − ψ) = q(ψ)
+  says(text('double-layer.html'), "that compact (Stern) layer, some 20 µF/cm², is in series: in 0.1 M salt, 0.1 V from the potential of zero charge leaves ψ near 20 mV, and ψ = 0.3 V takes about 2 V.");
+  const { def } = await pageTheory(text('double-layer.html'), ['def']), { compile } = await import('../src/index.js'), C = 0.2, cMax = sites(0.7e-9);
+  const series = (E, q) => { let [lo, hi] = [0, E]; for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; if (C * (E - m) > q(m)) lo = m; else hi = m; } return lo; };
+  for (const [E, m, want] of [[0.1, 0, 0.02], [0.1, cMax, 0.02], [0.3 + kba(0.3, 100, cMax) / C, cMax, 0.3]]) {
+    const d = def(100, m), dev = compile({ ...d, contacts: { ...d.contacts, left: { V: 0, capacitance: { C, zeroCharge: 0 } } } });
+    let s = dev.solve();
+    for (let k = 1; k <= 8; k++) s = dev.solve({ from: s, V: { left: (E * k) / 8 } });
+    const hand = series(E, (v) => (m ? kba(v, 100, m) : gouyChapman(v, 100)));
+    assert.ok(Math.abs(s.phi[0] - want) < 2e-3 && Math.abs(s.phi[0] - hand) < 2e-4, `${E} V behind 20 µF/cm²: ψ ${s.phi[0]}, by hand ${hand}`);
+  }
+  assert.equal(((0.3 + kba(0.3, 100, cMax) / C)).toFixed(0), '2');
 });
 
 test('demos/double-layer-starter.html: its checks hold, as the page says', async () => {
@@ -179,6 +228,8 @@ test('demos/double-layer-starter.html: its checks hold, as the page says', async
   const head = script.slice(0, script.indexOf('// The page:')).replaceAll("'../src/", `'${pathToFileURL(join(root, 'src')).href}/`);
   assert.ok(head.length > 1000 && !/document\./.test(head), 'the page-free part of its script');
   const { devices, solveAt, gouyChapman, kilicBazantAjdari } = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { devices, solveAt, gouyChapman, kilicBazantAjdari };`).toString('base64')}`);
+  // ("of 0.1 V, all but some 20 mV" falls across a real electrode's compact layer: double-layer.html's test)
+  says(text('double-layer-starter.html'), 'the compact (Stern) layer of a real electrode, which takes most of the potential you apply (of 0.1 V, all but some 20 mV)');
   // "At ψ = 0.1 V ... 0.1272 C/m², Gouy–Chapman's ... to 0.04%; with crowding, 0.1063 C/m², ... to 0.05%"
   const ideal = solveAt(devices.ideal, 0.1), crowded = solveAt(devices.crowded, 0.1);
   assert.ok(ideal.ok && crowded.ok);
@@ -228,6 +279,13 @@ test('demos/channel.html: the conductance against Teorell–Meyer–Sievers, sel
   const ratio = (s) => -s.I[0] / s.I.at(-1); // |I(−200 mV)| / I(+200 mV)
   const [uniform, half, bipolar] = [ratio(await iv('uniform')), ratio(await iv('half')), ratio(await iv('bipolar'))];
   assert.ok(Math.abs(uniform - 1) < 1e-6 && half > 1.1 && bipolar > 30, `${half}, ${bipolar}`);
+  // the reverse current, at positive voltages: it levels off in a channel long beside its depletion layer
+  // (100 nm: 50 → 200 mV adds a quarter), and triples where the layer is the whole channel (the default 20 nm)
+  says(text('channel.html'), "Reverse bias (a positive voltage here) widens it and leaves only the minority ions to carry a small current, which levels off once the channel is long beside that layer (try 100 nm; at 20 nm it's the whole channel); forward bias (negative) floods it with salt.", 'measured in slits millimetres long');
+  for (const [L, lo, hi] of [[100e-9, 1, 1.35], [10 ** 1.3 * 1e-9, 2.5, 4]]) {
+    const s = await ivSweep({ cl: 1, cr: 1, X, L, pattern: 'bipolar' }), at = (v) => s.I[s.V.indexOf(v)], grows = at(200) / at(50);
+    assert.ok(at(50) > 0 && grows > lo && grows < hi && -at(-200) > 30 * at(200), `${L} m: reverse ${at(50)}, ${at(200)}, forward ${at(-200)}`);
+  }
 });
 
 test('demos/channel.html draws the channel a result is of, not the one the sliders already ask for', async () => {
@@ -261,7 +319,14 @@ test('demos/daniell.html: the bridged cell against the numbers the page gives', 
   // "within the hour it has flooded both with about 0.2 M KCl", at the page's load
   const hour = discharge(dev, start, 3600, 10 ** -1.5), mid = (r, name) => r.c['K+'][(node(r, name, 'first') + node(r, name, 'last')) >> 1];
   assert.ok([mid(hour, 'anolyte'), mid(hour, 'catholyte')].every((c) => c > 180 && c < 240), `${mid(hour, 'anolyte')}, ${mid(hour, 'catholyte')} mM`);
-  // "under a heavy load the voltage rises at first": at the slider's heaviest, 36 mV at 10 s, 67 mV at an hour
+  // at the page's load the bridged cell's voltage climbs for hours (0.59 V to 0.81 at 5 h, over by 10 h),
+  // and the pot's only falls
+  says(text('daniell.html'), "With the bridge the voltage climbs for hours before it falls, and that's the tube, not the chemistry: it's narrow, and floods with the bridge's KCl, conducting better and better. With the porous pot it only falls.");
+  const volt = (r) => r.terminals.right.V - r.terminals.left.V, course = (d, from, hours) => { let r = from; return hours.map((h) => volt((r = discharge(d, r, h * 3600, 10 ** -1.5)))); };
+  const climb = course(dev, start, [0.1, 1, 3, 5, 10]), pot = compile(cell('pot')), fall = course(pot, begin(pot), [0.1, 1, 3, 5, 10, 14]);
+  assert.ok(climb.slice(1, 4).every((v, k) => v > climb[k] + 0.01) && climb[4] < climb[3] - 0.01, `the bridge's, at 0.1, 1, 3, 5, 10 h: ${climb} V`);
+  assert.ok(fall.slice(1).every((v, k) => v < fall[k] + 1e-4) && fall[5] < fall[0] - 0.03, `the pot's, to 14 h: ${fall} V`);
+  // the heavier the load, the more of the voltage the tube's resistance takes: at the slider's heaviest, 36 mV at 10 s, 67 mV at an hour
   const heavy = discharge(dev, start, 3600, 1e-3), Vh = heavy.trace.terminals.right.V.map((V, k) => V - heavy.trace.terminals.left.V[k]);
   const at10 = Vh[heavy.trace.t.findIndex((t) => t >= 10 - 1e-9)];
   assert.ok(Math.abs(at10 - 0.036) < 0.002 && Math.abs(Vh.at(-1) - 0.067) < 0.002, `${at10} V at 10 s, ${Vh.at(-1)} V at an hour`);
@@ -280,9 +345,16 @@ test('demos/daniell.html: the bridged cell against the numbers the page gives', 
   }
   const plated = 2 * FARADAY * (cu0 - copperLeft(s)) - q;
   assert.ok(Math.abs(plated / capacity - 0.185) < 0.003 && s.terminals.right.V - s.terminals.left.V < 1e-3, `${plated / capacity} of the capacity plated, ${q / capacity} delivered`);
+  // "... and the potted one about a twentieth": 0.046
+  let p = begin(pot), qp = 0;
+  const cup = copperLeft(p);
+  for (let d = 1; d <= 10; d++) qp -= (p = discharge(pot, p, d * 86400, 1)).trace.total.right;
+  const lost = (2 * FARADAY * (cup - copperLeft(p)) - qp) / capacity;
+  assert.ok(Math.abs(lost - 0.046) < 0.004, `the pot: ${lost} of the capacity plated`);
 });
 
 test('demos/charging-starter.html: every offered step stays below the ideal-solution caution and passes the charging checks', async () => {
+  const { FARADAY, GAS_CONSTANT } = await import('../src/index.js');
   const page = text('charging-starter.html'), script = /<script type="module">\n([\s\S]*?)<\/script>/.exec(page.split('</main>')[1])[1];
   const head = script.slice(0, script.indexOf('// The page:')).replaceAll("'../src/", `'${pathToFileURL(join(root, 'src')).href}/`);
   assert.ok(head.length > 1000 && !/document\./.test(head), 'the page-free part of its script');
@@ -332,6 +404,16 @@ test('demos/charging-starter.html: every offered step stays below the ideal-solu
   // "63% of the charge comes at 2.6 τ for 0.1 V."
   const t1 = reach(play(0.1).pts, 1 - Math.exp(-1));
   assert.equal(t1.toFixed(1), '2.6', `0.1 V: 63% at ${t1} τ`);
+  // what of that is the layer's own capacitance: the bulk's resistance held (no salt drawn from it), charging
+  // Gouy–Chapman's capacitor, dq/dt = ψ/V_T − 2 asinh(q/2) (q in √(2εRTc), t in τ)
+  says(page, "63% of the charge comes at 2.6 τ for 0.1 V, mostly because the layer's capacitance grows as it charges (2.4 τ from that alone); the salt the layer draws out of the solution adds to it.");
+  const alone = (psi) => {
+    const v = psi / (GAS_CONSTANT * 298.15 / FARADAY), aim = (1 - Math.exp(-1)) * 2 * Math.sinh(v / 2), f = (q) => v - 2 * Math.asinh(q / 2);
+    let q = 0, t = 0;
+    for (const dt = 1e-3; q < aim; t += dt) q += dt * f(q + (dt / 2) * f(q));
+    return t;
+  };
+  assert.ok(Math.abs(alone(0.005) - 1) < 0.01 && alone(0.1).toFixed(1) === '2.4', `by its own capacitance: ${alone(0.005)} τ at 5 mV, ${alone(0.1)} at 0.1 V`);
 });
 
 test('demos/insertion.html: the cycle against the regular solution, its diffusivity and the lithium counted, as the page says', async () => {
@@ -357,6 +439,13 @@ test('demos/insertion.html: the cycle against the regular solution, its diffusiv
   assert.ok(rest.ok && Math.abs(volts(rest) - ocv) < 1e-6, `${volts(rest)} V at rest, the OCV ${ocv}`);
   const sep = liLevel(rest).map((v, k) => rest.V['e-'][k] - v);
   assert.ok(sep.every((v) => Math.abs(v - ocv) < 1e-6), `V_e⁻ − V_Li⁺ from ${Math.min(...sep)} to ${Math.max(...sep)} V`);
+  // filling it, the cell against lithium discharges: the current, driven out at the collector, and the voltage above
+  // lithium's deliver power, and the voltage falls as it fills
+  says(text('insertion.html'), "It's filled until the collector falls to the lower cutoff (against lithium metal, that's the cell discharging)", "slowest half full if Ω isn't zero");
+  {
+    const first = cycler(1.2 * RT, 0.5), a = first.slice(Infinity, 600), v = volts(a), power = a.terminals.right.V * a.terminals.right.current, b = first.slice(Infinity, 600);
+    assert.ok(first.q > 0 && v > 0 && power < 0 && volts(b) < v, `filling: ${first.q} in, ${v} then ${volts(b)} V, ${power} W/m² in at the collector`);
+  }
   // "Slowly, ... the host fills and empties almost completely": at 0.1 C, past 94% and back below 6%
   const slow = turns(0.1, 1.2, 2).at;
   assert.ok(slow[0] > 0.94 && slow[1] < 0.06, `${slow}`);
@@ -413,11 +502,16 @@ test('demos/insertion.html: the cycle against the regular solution, its diffusiv
 });
 
 test('demos/saturation.html: the cell against the steady current and the ohmic burst, and the transistor against the charge-sheet model, as the page says', async () => {
-  const { cell, stretch, steady, Rb, Dp, Dm, L, RT, F, outputCurve, chargeSheet, VDs } = await pageTheory(text('saturation.html'), ['cell', 'stretch', 'steady', 'Rb', 'Dp', 'Dm', 'L', 'RT', 'F', 'outputCurve', 'chargeSheet', 'VDs']);
+  const { cell, stretch, steady, Rb, Dp, Dm, L, RT, F, c0, outputCurve, chargeSheet, VDs } = await pageTheory(text('saturation.html'), ['cell', 'stretch', 'steady', 'Rb', 'Dp', 'Dm', 'L', 'RT', 'F', 'c0', 'outputCurve', 'chargeSheet', 'VDs']);
   // "Half-periods shorter than the diffusion time, (L/2)²/D ≈ 60 ms here (D the salt's ambipolar
-  // diffusivity)", and "Below about 4RT/F ≈ 0.1 V it rises in proportion to the voltage"
+  // diffusivity)"
   assert.equal(((L / 2) ** 2 / ((2 * Dp * Dm) / (Dp + Dm))).toFixed(2), '0.06');
+  // the steady current against the proportional one, FV/4RT of the limit, in the cell itself
+  says(text('saturation.html'), "Well below 4RT/F ≈ 0.1 V it rises in proportion to the voltage (at 0.05 V it's 7% short), but at 0.1 V it's already at three quarters of its limit");
   assert.equal(((4 * RT) / F).toFixed(1), '0.1');
+  const limit = (4 * F * Dp * c0) / L, settled = (V) => Math.abs(cell.solve({ V: { right: V } }).terminals.right.current) / limit;
+  for (const [V, short] of [[0.01, 0.003], [0.05, 0.07]]) assert.ok(Math.abs(1 - settled(V) / ((F * V) / (4 * RT)) - short) < 0.005, `${V} V: ${settled(V)} of the limit, in proportion ${(F * V) / (4 * RT)}`);
+  assert.ok(Math.abs(settled(0.1) - 0.75) < 0.01, `0.1 V: ${settled(0.1)} of the limit`);
   const rest = cell.solve();
   assert.ok(rest.ok, rest.reason);
   for (const [V, h] of [[0.01, 1], [0.2, 1], [0.1, 0.001], [0.2, 0.001]]) {
@@ -432,9 +526,17 @@ test('demos/saturation.html: the cell against the steady current and the ohmic b
       // "reverse the salt before it has piled up, and the current stays near ohmic"
       assert.ok(run.every((x) => x > 0.8 && x < 1.2), `${V} V, half-period ${h} s: from ${Math.min(...run)} to ${Math.max(...run)} of V/R_b`);
     }
-    // "each reversal starts with a burst of current limited only by the solution's resistance": within
-    // the chart's ±2.2 V/R_b
+    // (within the chart's ±2.2 V/R_b)
     assert.ok(Math.max(...run) < 2, `${V} V, half-period ${h} s: a burst of ${Math.max(...run)} V/R_b`);
+  }
+  // the burst: V across the solution, and the salt gradient a settled half-cycle left pushing the same way. Reversing V
+  // at fixed salt changes the current by 2V/R, R being the straight gradient's, c₀(1 ± a): R_b·atanh(a)/a, with a the
+  // steady current over its limit. So the burst is 2V/R less the steady current (1.4 V/R_b at 0.05 V)
+  says(text('saturation.html'), "each reversal starts with a burst of current, limited only by the solution's resistance and driven by the voltage and the salt gradient left from before");
+  for (const V of [0.02, 0.05]) {
+    const held = cell.solve({ V: { right: V } }), t = held.time + 1e-7, back = cell.advance({ from: held, to: t, V: { right: -V } });
+    const got = Math.abs(back.terminals.right.current), a = steady(V) / limit, want = (2 * V) / ((Rb * Math.atanh(a)) / a) - steady(V);
+    assert.ok(Math.abs(got / want - 1) < 5e-3 && want > 1.3 * (V / Rb), `${V} V: a burst of ${got} A/m², ${want} from R_b, V/R_b ${V / Rb}`);
   }
   // "The dashed curve is the charge-sheet model's current … it's exact for this model, from below
   // threshold to saturation": at the gate slider's ends and between, to 1e-3 of the largest current
