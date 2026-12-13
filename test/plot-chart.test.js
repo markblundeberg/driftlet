@@ -260,3 +260,49 @@ test('lineChart: legend, colours, dots, marked points, zero lines, and an access
   // A lone series: no legend.
   assert.doesNotMatch(lineChart({ x, y: x, label: 'one' }, { xlabel: 'x', ylabel: 'y' }), /<line x1="8"/);
 });
+
+test('lineChart: bands and lines sit, read back through the tick labels, at the values given, on linear and log axes', () => {
+  const x = Array.from({ length: 21 }, (_, k) => 1 + k), y = x.map((v) => 10 * v);
+  for (const log of [false, true]) {
+    const bands = [{ x0: 2, x1: 5, label: 'a layer' }, { x0: 5, x1: 12, label: 'another', color: 'pink' }], lines = [{ x: 7, label: 'now' }, { y: 60, label: 'a_{limit}' }];
+    const svg = lineChart({ x, y, label: 'c' }, { xlabel: 'x (nm)', ylabel: 'c (mM)', xlog: log, ylog: log, bands, lines });
+    const r = reader(svg, { xlog: log, ylog: log }), at = (a, b) => assert.ok(Math.abs(a / b - 1) < 2e-3, `read ${a}, given ${b}`);
+    const shaded = [...svg.matchAll(/<rect x="([^"]*)" y="[^"]*" width="([^"]*)" height="[^"]*" fill="([^"]*)"><title>([^<]*)<\/title>/g)];
+    assert.deepEqual(shaded.map((m) => [m[3], m[4]]), [['var(--driftlet-band)', 'a layer'], ['pink', 'another']]);
+    shaded.forEach((m, k) => { at(r.x(+m[1]), bands[k].x0); at(r.x(+m[1] + +m[2]), bands[k].x1); });
+    const down = /<line x1="([^"]*)" x2="\1" [^>]*stroke-dasharray="5 4"><title>now</.exec(svg), across = /y1="([^"]*)" y2="\1" [^>]*stroke-dasharray="5 4"><title>a_limit</.exec(svg);
+    at(r.x(+down[1]), 7);
+    at(r.y(+across[1]), 60);
+    for (const word of ['a layer', 'another', 'now']) assert.ok(svg.includes(`>${word}</text>`), `${word} is written on the chart`);
+    assert.ok(svg.indexOf('a layer') < svg.indexOf('<path'), 'the bands lie under the curve');
+    assert.equal(Object.keys(drawn(svg, { xlog: log, ylog: log })).length, 1, 'no more curves than were given');
+  }
+});
+
+test('lineChart: the axes fit a band and a line past the data; a window cuts them; a band from 0 starts at a log axis\'s edge', () => {
+  const s = { x: [0, 1], y: [0, 1] }, t = { xlabel: 'x', ylabel: 'y' };
+  const wide = reader(lineChart(s, { ...t, bands: [{ x0: -1, x1: 0 }], lines: [{ x: 3 }, { y: 4 }] }));
+  assert.ok(Math.abs(wide.x(wide.f.x0) + 1) < 1e-2 && Math.abs(wide.x(wide.f.x1) - 3) < 1e-2 && wide.y(wide.f.y0) > 4, 'both in the frame');
+  const cut = lineChart(s, { ...t, xlim: [0, 1], ylim: [0, 1], bands: [{ x0: 0.5, x1: 9, label: 'in part' }, { x0: 2, x1: 3, label: 'out' }], lines: [{ x: 3, label: 'off' }, { y: 4, label: 'above' }] });
+  const c = reader(cut), m = /<rect x="([^"]*)" y="[^"]*" width="([^"]*)" height="[^"]*" fill="var\(--driftlet-band\)"/.exec(cut);
+  assert.ok(Math.abs(c.x(+m[1]) - 0.5) < 1e-2 && Math.abs(+m[1] + +m[2] - c.f.x1) < 0.02, 'cut at the frame');
+  assert.doesNotMatch(cut, />(out|off|above)</);
+  const three = lineChart(s, { ...t, bands: [0, 0.2, 0.6].map((x0, k) => ({ x0, x1: [0.2, 0.6, 1][k], label: 'nip'[k] })) });
+  assert.deepEqual([...three.matchAll(/fill="([^"]*)"><title>([nip])<\/title>/g)].map((m) => m[1]), ['var(--driftlet-band)', 'transparent', 'var(--driftlet-band)'], 'of bands that touch, every other one is shaded');
+  assert.equal(three.match(/stroke-dasharray="2 3"/g).length, 2, 'and each edge inside the frame is drawn, once');
+  const log = lineChart({ x: [1, 1000], y: [1, 2] }, { ...t, xlog: true, bands: [{ x0: 0, x1: 10, label: 'early' }] }), l = reader(log, { xlog: true });
+  const e = /<rect x="([^"]*)" y="[^"]*" width="([^"]*)"/.exec(log);
+  assert.ok(+e[1] === l.f.x0 && Math.abs(l.x(+e[1] + +e[2]) / 10 - 1) < 1e-2);
+});
+
+test('lineChart: what bands and lines refuse, naming the fix', () => {
+  const s = { x: [1, 2], y: [1, 2] }, t = { xlabel: 'x', ylabel: 'y' }, no = (opts, re) => refused(() => lineChart(s, { ...t, ...opts }), re);
+  no({ bands: [{ x0: 2, x1: 1 }] }, /bands\[0\] is \{ x0, x1, label \}, finite numbers with x0 < x1/);
+  no({ bands: [{ x0: 1, x1: 2, name: 'n' }] }, /bands\[0\]\.name is not a band field \(x0, x1, label, color\)/);
+  no({ lines: [{ x: 1, y: 1 }] }, /lines\[0\] is \{ x, label \}[^]*or \{ y, label \}/);
+  no({ lines: [{ x: [1, 2], y: [1, 2] }] }, /a curve is a series, and may be dashed/);
+  no({ lines: [{ x: 1, dash: true }] }, /lines\[0\]\.dash is not a line field/);
+  no({ lines: [{ y: 0 }], ylog: true }, /lines\[0\] is at 0, off a log axis/);
+  no({ bands: [{ x0: -1, x1: 0 }], xlog: true }, /bands\[0\] ends at 0, off a log axis/);
+  no({ vlines: [1] }, /"vlines" is not an option/);
+});

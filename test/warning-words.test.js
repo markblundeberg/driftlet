@@ -230,16 +230,16 @@ for (const [name, { make, stays, note = false, turns = 1 }] of Object.entries(CA
   });
 }
 
-// Every code a page can show, a warning's or a refusal's, has a row in reliability.md's table (what it asks the page's author for), and
+// Every code a page can show, a warning's or a refusal's, has a row in codes.md's table (what it asks the page's author for), and
 // every warning's a case above: the codes as the source writes them, so a new one is missed here.
 test('every code the source can say is raised above, and is in the table a reader\'s paste is looked up in', () => {
-  const root = new URL('../', import.meta.url), table = /## When a page says \(grid\.error\)[\s\S]*?\n## /.exec(readFileSync(new URL('docs/reliability.md', root), 'utf8'))[0], listed = new Set([...table.matchAll(/^\| (.*?) \|/gm)].flatMap(([, row]) => [...row.matchAll(/`([a-z]+\.[\w-]+)`/g)].map((m) => m[1])));
+  const root = new URL('../', import.meta.url), table = readFileSync(new URL('docs/codes.md', root), 'utf8'), listed = new Set([...table.matchAll(/^\| (.*?) \|/gm)].flatMap(([, row]) => [...row.matchAll(/`([a-z]+\.[\w-]+)`/g)].map((m) => m[1])));
   const codes = new Set(), refusals = new Set();
   for (const f of readdirSync(new URL('src/', root)).filter((n) => n.endsWith('.js'))) for (const [, code] of readFileSync(new URL(`src/${f}`, root), 'utf8').matchAll(/code: (?:p\.lost \? )?'([a-z]+\.[\w-]+)'/g)) (f === 'refusals.js' ? refusals : codes).add(code);
   codes.add('advance.current-unestimated'); // (the other half of its line's choice)
   assert.ok(codes.size >= 40 && refusals.size >= 30, `${codes.size} warnings, ${refusals.size} refusals`);
-  assert.deepEqual([...codes, ...refusals].filter((c) => !listed.has(c) && !c.startsWith('units.')), [], 'not in reliability.md');
-  assert.deepEqual([...listed].filter((c) => !codes.has(c) && !refusals.has(c)), [], 'in reliability.md, and said nowhere');
+  assert.deepEqual([...codes, ...refusals].filter((c) => !listed.has(c) && !c.startsWith('units.')), [], 'not in codes.md');
+  assert.deepEqual([...listed].filter((c) => !codes.has(c) && !refusals.has(c)), [], 'in codes.md, and said nowhere');
   // (made without a device here, or elsewhere: the two above, live's own, describe's, and the gates' rates, kit-helpers')
   const raised = new Set([...Object.keys(CASES).map((n) => n.split(',')[0]), 'stability.left', 'carry.current', 'carry.not-found', 'transport.doping-mobility']);
   assert.deepEqual([...codes].filter((c) => !raised.has(c)), [], 'never raised here');

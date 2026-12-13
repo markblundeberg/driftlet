@@ -105,7 +105,7 @@ function plot(sol) {
 function update() {
   const psi = +document.getElementById('psi').value, crowded = document.getElementById('crowd').checked;
   const sol = solveAt(crowded ? devices.crowded : devices.ideal, psi);
-  document.getElementById('status').textContent = statusLine(sol); // why there is no answer, or what can't be trusted in this one
+  document.getElementById('status').textContent = statusLine(sol); // why no answer, or what can't be trusted here
   if (!sol.ok) return;
   const sigma = sol.terminals.left.charge; // the electrode's charge per area, C/m²
   const theory = crowded ? ['Kilic–Bazant–Ajdari', kilicBazantAjdari(psi)] : ['Gouy–Chapman', gouyChapman(psi)];
@@ -174,7 +174,7 @@ function plot(sol) {
 function update() {
   const psi = +document.getElementById('psi').value, crowded = document.getElementById('crowd').checked;
   const sol = solveAt(crowded ? devices.crowded : devices.ideal, psi);
-  document.getElementById('status').textContent = statusLine(sol); // why there is no answer, or what can't be trusted in this one
+  document.getElementById('status').textContent = statusLine(sol); // why no answer, or what can't be trusted here
   if (!sol.ok) return;
   const sigma = sol.terminals.left.charge; // the electrode's charge per area, C/m²
   const theory = crowded ? ['Kilic–Bazant–Ajdari', kilicBazantAjdari(psi)] : ['Gouy–Chapman', gouyChapman(psi)];

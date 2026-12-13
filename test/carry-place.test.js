@@ -253,7 +253,7 @@ test('a passivated electrode takes a longer film as it is, and more electrode wi
     const more = dev.edit({ 'ports/iron/area': 1.25 / L }).carry(s);
     assert.ok(more.ok, more.reason);
     for (const v of more.ports.iron.theta['Fe(OH)2']) assert.ok(Math.abs(v - 0.8) < 1e-6, `on a quarter more electrode: coverage ${v}`);
-    if (!C) continue; // (a metal laid bare at a volt, with no layer to charge, jumps: device.md, "Without a double layer")
+    if (!C) continue; // (a metal laid bare at a volt, with no layer to charge, jumps: terminals.md, "Without a double layer")
     const on = dev.edit({ 'ports/iron/area': 1.25 / L }).advance({ from: more, by: 1e-9, promise: false });
     assert.ok(on.ok, `${window}, C ${C}: ${on.reason}`);
   }

@@ -273,7 +273,7 @@ export function usage({ driftlet, kit, plot }) {
 
   const st = diode.stability({ from: on });
   keys(st, { ...ENVELOPE, verdict: 1, modes: 1, window: 1 }, 'stability');
-  // (device.md: read modes[0] as the leading mode only where the window says modesResolved; its
+  // (impedance.md: read modes[0] as the leading mode only where the window says modesResolved; its
   // declaration is held in test/types.test.js, since a result's index signature reads any key as any)
   if (st.window) need(typeof st.window.modesResolved === 'boolean', 'stability.window.modesResolved is a boolean');
   oneOf(st.verdict, ['stable', 'unstable', 'undecided'], 'stability.verdict');
@@ -638,7 +638,7 @@ export function usage({ driftlet, kit, plot }) {
   const iv = plot.terminalCurve([eq, on], 'right', { out: true, current: 'mA/cm²', label: 'diode' });
   keys(iv, { x: 1, y: 1, xlabel: 1, ylabel: 1, label: 0 }, 'terminalCurve');
   need(iv.ylabel === 'current out of right (mA/cm²)' && iv.y[1] === -on.terminals.right.current / 10, 'terminalCurve: out of right, in mA/cm²');
-  str(plot.lineChart([iv, { x: iv.x, y: iv.y, dash: true, label: 'again' }], { ylim: [-1, 1], points: [{ x: 0.4, y: 0, label: 'p' }] }), 'lineChart');
+  str(plot.lineChart([iv, { x: iv.x, y: iv.y, dash: true, label: 'again' }], { ylim: [-1, 1], points: [{ x: 0.4, y: 0, label: 'p' }], bands: [{ x0: 0, x1: 0.2, label: 'n' }], lines: [{ x: 0.1, label: 'V_bi' }, { y: 0.5, color: 'red' }] }), 'lineChart');
   str(plot.themeColor('cation', 1, { dark: true }), 'themeColor');
   need(plot.themeColor('phi') === plot.themeColor('neutral') && plot.themeColor('neutral', 2) === plot.themeColor('phi'), "themeColor: φ's ink, a neutral's too, needs no slot");
   throws(() => plot.themeColor('cation', /** @type {any} */ (undefined)), 'KitError', "themeColor('cation'): a species' colour is per slot");
@@ -882,7 +882,7 @@ export function optionKeys({ driftlet, kit, plot }) {
   const chart = { width: 0, height: 0, ylabel: 0, range: 0, xlim: 0, title: 0, ytick: 0 };
   optionsHeld('levelChart', chart, { width: 300, height: 200, title: 'x' }, (o) => plot.levelChart(kit.traces(eq), o));
   /** @type {OptionsPlan<Plot['lineChart'], 1>} */
-  const line = { xlabel: 0, ylabel: 0, xlim: 0, ylim: 0, xlog: 0, ylog: 0, points: 0, title: 0, width: 0, height: 0, xtick: 0, ytick: 0 };
+  const line = { xlabel: 0, ylabel: 0, xlim: 0, ylim: 0, xlog: 0, ylog: 0, points: 0, bands: 0, lines: 0, title: 0, width: 0, height: 0, xtick: 0, ytick: 0 };
   const sweep = [eq, dev.solve({ from: eq, V: { right: 0.2 } })];
   optionsHeld('lineChart', line, { xlabel: 'V', ylabel: 'I', width: 300, ylog: true, title: 'x' }, (o) => plot.lineChart(plot.terminalCurve(sweep, 'right'), o));
   /** @type {OptionsPlan<Plot['terminalCurve'], 2>} */

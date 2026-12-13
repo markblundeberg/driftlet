@@ -37,7 +37,12 @@
 // faster ones conserve: slowGroups), and one flux along each stretch between its sources, each
 // against what the last correction would still move it by and its rates' level reach (Kirchhoff:
 // and what the state's own rounding leaves unknown in each supply's rate). All
-// three are judged and reported (diagnostics.identities). If Kirchhoff fails, try the polish once
+// three are judged and reported (diagnostics.identities). Where they pass, one more over every
+// combination of the species balances at once (slow-cut.js): a part of the device only slow channels
+// reach, inside a stretch or across several, is a set of boxes whose summed balance doesn't close.
+// Newton then goes on with that sum as a row (an island's: diagnostics.slowParts, how many), every
+// check again after it, and refuses where that fails. Where neither such a set nor a proof of none is
+// found, the state is unbounded, saying so. If Kirchhoff fails, try the polish once
 // more on the same factor and right-hand side with no linear row allowances and a two-word direction.
 // Keep that step only if it's below stepTol and passes the original identity tests and every row.
 // Otherwise the first identity that failed is the reason
@@ -111,7 +116,7 @@
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
 import { leastOfMost, ranDown, emptied, rampDepletion } from './depletion.js';
-import { told, namedError, speciesLabel, named } from './names.js';
+import { told, namedError, speciesLabel, named, nodeWords } from './names.js';
 import { optionsProblem } from './options.js';
 import { atCall, variant } from './carry.js';
 import { outside, overflowReason, cautions, gridPasses } from './conditions.js';
@@ -123,7 +128,8 @@ import { addTerm } from './kernels/sum.js';
 import { lawRows, stateFacts, weightOf, forcedCurrent, describeCombination } from './facts.js';
 import { coldStart } from './start.js';
 import { floors, rowFloor, velocityResolution } from './row-floor.js';
-import { islandBorder, islandsOf } from './linear-analysis.js';
+import { islandBorder, islandsOf, withCutIslands } from './linear-analysis.js';
+import { asIsland, incidence, rowStrength, slowCut } from './slow-cut.js';
 import { terminalCuts, chooseCuts, cutTransform, cutPins } from './terminal-cuts.js';
 import { form } from './forms.js';
 import { leftNullSpace } from './integer.js';
@@ -317,6 +323,9 @@ export function planOf(model, laws, J = model.layout.stencils.J, fixed = [], bor
 }
 
 const ISLAND_RATIO = 1e-8;
+// The slow parts (slow-cut.js's witnesses) one Newton run takes as islands: a stretch with two barriers has two. And
+// those of a state it returned, by its u, for the refinement of that state.
+const MAX_SLOW_PARTS = 8, partsOf = new WeakMap();
 
 // What a converged run's finish bounds (the module head's promise). SUPERLINEAR: the most the last full step
 // may contract by and still be read as Newton's quadratic finish (slow tails contract by 0.3 or more,
@@ -421,6 +430,8 @@ const RAMP_FLOOR = 1e-4;
 const floorWords = ({ from, correction, rounding }, dipped, stopTol) => `the correction stalled from iteration ${from} at up to ${correction.toExponential(2)} RT with every row passing, its steps undoing each other, within what the rows' rounding alone asks for (${rounding.toExponential(2)} RT, from ${FLOOR_ULPS} ulps of each row's terms): ` +
   (dipped ? `its last correction, under ${stopTol.toExponential(0)}, is that rounding's too and bounds nothing; ` : '') + `the state is resolved to that, not to ${stopTol.toExponential(0)}`;
 
+const islandsKey = (islands) => islands.map(({ pin, rows, weights }) => `${pin}/${rows.join(',')}${weights ? `*${weights.join(',')}` : ''}`).join(';');
+
 // (a terminal's row read at a cut: terminal-cuts.js)
 // Newton's rows, transformed: island rows (islandBorder) and each terminal's row at its cut
 // (terminalCuts), or the plain rows where there are neither. The border: the islands' levels, then
@@ -431,7 +442,7 @@ function rowPlan(model, laws, islands, cutTerminals, ws, held) {
   const cuts = chooseCuts(model, cutTerminals, ws, n + islands.length);
   if (!islands.length && !cuts.length) return undefined;
   // (its structure: the laws', the islands' and the cuts' places; leased)
-  const key = `rows ${lawsKey(laws)} | ${islands.map(({ pin, rows }) => `${pin}/${rows.join(',')}`).join(';')} | ${cuts.map((cut) => `${cut.t}@${cut.at}`).join(';')}`;
+  const key = `rows ${lawsKey(laws)} | ${islandsKey(islands)} | ${cuts.map((cut) => `${cut.t}@${cut.at}`).join(';')}`;
   return leased(model, key, held, () => makeRowPlan(model, laws, islands, cuts));
 }
 export function makeRowPlan(model, laws, islands, cuts) {
@@ -689,6 +700,37 @@ function levelTermsOf(L, c) {
   }
   return e.levels;
 }
+// A slow part in words, from its witness: whose levels, where, what feeds it and what crosses out of it, and how long its
+// balance takes at that rate to change what it holds. → { reason, fault } (refusals.js: species by index, the node
+// where it holds most, its time)
+function slowWords(model, { rows, weights, cut, gap, allowed }, ws) {
+  const L = model.layout, { channels, rate } = incidence(L), of = new Map(rows.map((r, k) => [r, weights[k]])), flux = U(model).flux;
+  let lo = Infinity, hi = -Infinity, most = 0, node = L.node[rows[0]], amount = 0;
+  const heft = new Map(rows.map((r) => [L.species[r], of.get(r)]));
+  for (const r of rows) { lo = Math.min(lo, L.node[r]); hi = Math.max(hi, L.node[r]); }
+  for (const st of L.stores) {
+    if (!of.has(st.row)) continue;
+    const a = Math.abs(of.get(st.row)) * Math.abs(ws.amount[st.index]);
+    amount += a;
+    if (a > most) { most = a; node = L.node[st.row]; }
+  }
+  // (what the cut leaves, by process: the largest of those that feed it and of those that pass out of it)
+  const feeds = new Map(), leaks = new Map();
+  for (const [j, a] of cut) {
+    const c = channels[j], passes = c.rows.length === 2 && L.species[c.rows[0]] === L.species[c.rows[1]], to = passes ? leaks : feeds, name = passes ? c.id : c.record;
+    to.set(name, (to.get(name) ?? 0) + a * rate[j]);
+  }
+  const say = (map) => [...map].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 4).map(([name, r]) => `${name} ${r.toExponential(2)}`).join(', ');
+  const species = [...heft.keys()], whom = species.map((i) => `${heft.get(i) === 1 ? '' : heft.get(i) === -1 ? '−' : `${heft.get(i)} `}${speciesLabel(model.spec, i)}`).join(' + ').replaceAll('+ −', '− ');
+  const time = amount / Math.abs(gap);
+  return {
+    fault: { kind: 'slow', species, node, time },
+    reason: `a part of the device doesn't come to rest at the converged rows: ${whom}, between ${nodeWords(model.spec, lo)} and ${nodeWords(model.spec, hi)}, taken together, so that every fast process inside it cancels. ` +
+      `What is left to feed it, ${feeds.size ? say(feeds) : 'nothing'}, and what passes in and out of it, ${leaks.size ? say(leaks) : 'nothing'}, add to ${gap.toExponential(3)} ${flux}, where a steady state's add to 0 and this one knows them to ${allowed.toExponential(1)}. ` +
+      `Its levels sit where the start left them: at that rate it takes ${time.toExponential(1)} s to change what it holds. Run it in time instead (advance), or make what feeds it, or what holds it apart, faster`,
+  };
+}
+
 const rateOf = (c, u, ws) => (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
 // the units a refusal names: densities planar, totals through a cross-section (definition.js geometry)
 const U = (model) => (model.spec.geometry && model.spec.geometry.type !== 'planar' ? { flux: 'mol/s', current: 'A' } : { flux: 'mol/(m²·s)', current: 'A/m²' });
@@ -739,7 +781,7 @@ function stretchBalance(model, u, ws, delta, opts) {
 // two barriers' fluxes many times apart would pass). This sees a charged well behind barriers that only leaks
 // reach (its two barriers' fluxes decades apart), and a dead end behind one barrier (no second sharp cut, but
 // its far end).
-function cuts(model, u, ws, delta, opts) {
+function cuts(model, u, ws, delta, opts, vres) {
   const L = model.layout, D = model.facts, eps = 4 * Number.EPSILON;
   // (each row's sources, their magnitude and their drift, by row; rows a chain names that no column feeds
   // read 0)
@@ -756,7 +798,6 @@ function cuts(model, u, ws, delta, opts) {
   // (a velocity's resolution by the rows that read it, where a flow row is fed by it alone: a flux c·v
   // through a cut is known to |∂rate/∂v|·res_v, row-floor.js. A solvent that alone takes room, sealed,
   // carries c_S·v, 0 at one cut and 1e-31 of rounding at another, its level conductance ∝ v nothing)
-  const vres = new Map(velocityResolution(L, ws, opts));
   for (const chain of D.chains) {
     if (!chain || chain.edges.length < 1) continue;
     const m = chain.edges.length, N = new Float64Array(m), sigma = new Float64Array(m);
@@ -882,8 +923,8 @@ function groupBalance(model, u, ws, delta, opts, drive) {
 // where the A reactions are slow beside one where they are fast (classes as whole processes summed over the
 // grid would miss it). What it does not see: "local" is per stretch, and a stretch runs through any barrier.
 // A slow mode behind a barrier inside one stretch (B and C present in a middle layer at μ° + 60 RT, the A
-// reactions slow on one side and fast on the other: one class, film 3's conductance) stays frozen at its
-// start and passes. Splitting stretches at slow transfers would fix it (ROADMAP, Next). Cost: linear in the
+// reactions slow on one side and fast on the other: one class, film 3's conductance) passes here, and is
+// slow-cut.js's to find. Cost: linear in the
 // classes and stretches per split (union-find); splits about one per 100× of the conductances' range.
 const MAX_POOL = 256, basisCache = new WeakMap(), classCache = new WeakMap();
 // The drive's channels by class, each class's column, members and first process's key, in first-seen
@@ -1001,19 +1042,47 @@ function slowGroups(model, u, ws, delta, opts, drive) {
   return null;
 }
 
+// slow-cut.js's verdict at the state: each rate known to its rounding and kirchhoffTol of itself, and to ten times what
+// the last correction, its velocity's resolution and a level change of stepTol would move it by, as the cuts above
+// allow it.
+function slowPart(model, u, ws, delta, opts, laws, vres) {
+  const L = model.layout;
+  return slowCut(L, u, ws, {
+    relative: opts.kirchhoffTol + 64 * Number.EPSILON, level: 10 * Math.max(opts.atolRT, opts.stepTol), velocity: new Map([...vres].map(([v, res]) => [v, 10 * res])),
+    more: () => Float64Array.from(incidence(L).channels, (c) => 10 * c.scale * drift(c, ws, delta)), spare: spareRows(model, laws),
+  });
+}
+
+// The rows whose species balance the others' imply: each law's, where its combination is of stretches alone (a
+// terminal's charge in it brings that terminal's exchanges into the sum). Beside a law that has one, only where no
+// other combination reads the row's stretch, so that the rows still imply each other's one by one.
+function spareRows(model, laws) {
+  const ns = model.facts.ns, whole = laws.filter((law) => law.stretch >= 0 && !law.w.some(([s, x]) => x && s >= ns));
+  if (whole.length === laws.length) return whole.map((law) => law.row);
+  return whole.filter((law) => !whole.some((other) => other !== law && weightOf(other.w, law.stretch) !== 0)).map((law) => law.row);
+}
+
 // The identities above, judged at an evaluated state against a last correction delta (the
-// interior slots): { kirchhoff, stretches, cuts }, each null or its reason. For a caller whose own
+// interior slots): { kirchhoff, stretches, cuts }, each null or its reason, and where all three pass, slow:
+// slow-cut.js's verdict over every combination of the species balances, a witness's with its reason and fault. laws: the
+// run's, whose rows' balances the others imply. For a caller whose own
 // Newton (branch's bordered corrector) converged where this one's Jacobian is singular.
-export function identitiesAt(model, u, ws, delta, options, drive) {
+export function identitiesAt(model, u, ws, delta, options, drive, laws = []) {
   const opts = { ...OPTIONS, ...options };
   // (each channel's drift once: ws and delta are fixed here)
   memo.call = ++calls;
   try {
-    return {
+    const vres = new Map(velocityResolution(model.layout, ws, opts));
+    const found = {
       kirchhoff: kirchhoff(model, u, ws, delta, opts),
       stretches: stretchBalance(model, u, ws, delta, opts) ?? groupBalance(model, u, ws, delta, opts, drive) ?? slowGroups(model, u, ws, delta, opts, drive),
-      cuts: cuts(model, u, ws, delta, opts),
+      cuts: cuts(model, u, ws, delta, opts, vres),
     };
+    if (!(found.kirchhoff ?? found.stretches ?? found.cuts)) {
+      found.slow = slowPart(model, u, ws, delta, opts, laws, vres);
+      if (found.slow.status === 'fail') Object.assign(found.slow, slowWords(model, found.slow, ws));
+    }
+    return found;
   } finally {
     memo.call = 0;
   }
@@ -1055,11 +1124,18 @@ function newtonRun(model, start, controls = {}, options = {}) {
   return { ...out, warnings: steadyWarnings(model, out) };
 }
 
+// One Newton run. Where it took a slow part's summed balance as a row and then failed, the refusal is the slow part's (slow:
+// the parts taken, and the first one's words), with Newton's reason after it.
 function runNewton(model, start, controls, options, flags) {
-  const held = [];
+  const held = [], slow = { parts: flags?.slowParts ?? [], words: null };
   let out;
   try {
-    return (out = leasedNewton(model, start, controls, options, flags, held));
+    out = leasedNewton(model, start, controls, options, { ...flags, slow }, held);
+    if (!out.ok && slow.words && out.reason !== slow.words.reason) {
+      const { reason, fault } = slow.words;
+      out = { ok: false, fault, reason: `${reason}. Newton with that part's balance as a row of its own: ${out.reason}`, diagnostics: { ...out.diagnostics, identities: { ...out.diagnostics.identities, slow: reason } } };
+    }
+    return out;
   } finally {
     for (const entry of held) entry.busy = false;
     if (options?.budget) options.budget.rounds++;
@@ -1067,7 +1143,7 @@ function runNewton(model, start, controls, options, flags) {
     if (options?.tally && out) { options.tally.runs++; options.tally.iterations += out.diagnostics?.iterations ?? 0; options.tally.factorizations += out.diagnostics?.factorizations ?? 0; }
   }
 }
-function leasedNewton(model, start, controls, options, { useIslands = false, probeIslands = false, correctionTol } = {}, held) {
+function leasedNewton(model, start, controls, options, { useIslands = false, probeIslands = false, correctionTol, slow }, held) {
   const opts = { ...OPTIONS, ...options };
   const stopTol = correctionTol ?? opts.stepTol;
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
@@ -1131,7 +1207,8 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     for (let k = 0; k < L.n; k++) if (potential[k]) big = Math.max(big, Math.abs(v[k]));
     return big;
   };
-  let stalled = 0, previousSize, atFloor = null;
+  let stalled = 0, previousSize, atFloor = null, strength = null;
+  if (slow.parts.length) strength = rowStrength(L);
   // (the stagnation exit's window: each iteration's worst ratio, and the damped run it ends)
   const window = Math.max(STAGNATION_RUN, Math.ceil(opts.maxIterations / 4)), ratios = new Float64Array(window + 1);
   let damped = 0, dampedMost = 0;
@@ -1151,9 +1228,9 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       return { ok: false, fault: NOT_FOUND, reason: `Newton stopped making progress at iteration ${it}: its last ${window} steps were each cut to 1/${1 / STAGNATION_DAMPING} of the full one or less (the largest ${dampedMost.toExponential(1)} of it), and over them the worst residual went from ${before.toExponential(2)} to ${m.worst.ratio.toExponential(2)} times its tolerance, short of halving; worst row ${m.worst.row}, residual ${m.worst.F}`,
         diagnostics: { ...diagnostics, stagnated: { from: it - window, at: it, ratio: [before, m.worst.ratio], largestStep: dampedMost } } };
     }
-    if (useIslands) {
-      const islands = islandsOf(L, ws, replaced, ISLAND_RATIO);
-      const key = islands.map(({ pin, rows }) => `${pin}/${rows.join(',')}`).join(';');
+    if (useIslands || slow.parts.length) {
+      const found = useIslands ? islandsOf(L, ws, replaced, ISLAND_RATIO) : [], islands = slow.parts.length ? withCutIslands(slow.parts, found, strength) : found;
+      const key = islandsKey(islands);
       if (key !== shape) {
         shape = key;
         previousSize = undefined;
@@ -1255,7 +1332,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       // allowance for this retry, keeping the operator's own rounding floor. Judge the retry with the
       // original delta too: it must remove the imbalance without buying tolerance from the very correction
       // that explains it.
-      let identities = identitiesAt(model, tm ? tu : u, tm ? trial : ws, delta, opts, drive);
+      let identities = identitiesAt(model, tm ? tu : u, tm ? trial : ws, delta, opts, drive, laws);
       let finishSize = size;
       if (identities.kirchhoff && opts.identities !== false) {
         const tight = Float64Array.from(delta), lo = new Float64Array(plan.size);
@@ -1267,7 +1344,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
         if (tightSize <= stopTol) {
           const better = polish(tight, lo);
           if (better && !telescopes(model, trial, laws, opts)) {
-            const checked = identitiesAt(model, tu, trial, delta, opts, drive);
+            const checked = identitiesAt(model, tu, trial, delta, opts, drive, laws);
             if (!checked.kirchhoff && !checked.stretches && !checked.cuts) {
               tm = better;
               identities = checked;
@@ -1276,8 +1353,25 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
           }
         }
       }
-      diagnostics.identities = identities;
-      const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
+      const { slow: verdict, ...judged } = identities;
+      diagnostics.identities = judged;
+      let k = judged.kirchhoff ?? judged.stretches ?? judged.cuts;
+      // (a witness of a slow part: its summed balance is the equation Newton's rows couldn't see. Newton goes on from
+      // here with it as an island's row, and every check comes again)
+      if (!k && verdict.status === 'fail') {
+        strength = rowStrength(L);
+        const part = slow.parts.length < MAX_SLOW_PARTS ? asIsland(L, verdict, replaced) : null;
+        slow.words ??= { reason: verdict.reason, fault: verdict.fault };
+        if (part && opts.identities !== false && withCutIslands([...slow.parts, part], [], strength)) {
+          slow.parts = [...slow.parts, part];
+          previousSize = undefined;
+          atFloor = null;
+          passing.length = recent.length = 0;
+          continue;
+        }
+        k = judged.slow = slow.words.reason;
+        if (opts.identities !== false) return { ok: false, fault: slow.words.fault, reason: k, diagnostics };
+      }
       if (k && opts.identities !== false) return { ok: false, fault: UNVERIFIED, reason: k, diagnostics };
       if (tm) {
         u.set(tu); uLo.set(tuLo);
@@ -1286,13 +1380,15 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       }
       // A damped step or a change of row basis supplies no contraction ratio.
       const finishRatio = previousSize > 0 ? finishSize / previousSize : NaN;
-      const finish = { ratio: Number.isFinite(finishRatio) ? finishRatio : null, rows: border?.islands ? 'islands' : 'plain' };
-      const unbounded = atFloor ? { why: floorWords(atFloor, finishSize <= stopTol, stopTol), within: Math.max(atFloor.rounding, atFloor.correction) } : finishUnbounded(L, ws, replaced, finishSize, finish, diagnostics.matrix === 'regular', opts.stepTol);
+      const finish = { ratio: Number.isFinite(finishRatio) ? finishRatio : null, rows: border?.islands && (useIslands || !slow.parts.length) ? 'islands' : 'plain' };
+      const unbounded = atFloor ? { why: floorWords(atFloor, finishSize <= stopTol, stopTol), within: Math.max(atFloor.rounding, atFloor.correction) }
+        : verdict?.status === 'undecided' ? { why: `whether a part of the device that only slow flows reach sits where the start left it couldn't be decided: ${verdict.why}`, within: null } : finishUnbounded(L, ws, replaced, finishSize, finish, diagnostics.matrix === 'regular', opts.stepTol);
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), ...(start.recipe && { recipe: start.recipe }), controls: model.controlsOf(Vhat) };
       // (ws is the evaluation at (u, uLo, V̂): its warnings and readouts read it again)
       rememberEvaluation(model, u, uLo, Vhat, ws);
       const result = { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: finishSize, finish, ...(border?.cuts.length && { cuts: border.cuts }), ...(atFloor && { floor: atFloor }),
-        ...(unbounded && { unbounded: unbounded.why, within: unbounded.within }), ...(k && { unchecked: k }) } };
+        ...(unbounded && { unbounded: unbounded.why, within: unbounded.within }), ...(k && { unchecked: k }), ...(slow.parts.length && { slowParts: slow.parts.length }) } };
+      if (slow.parts.length) partsOf.set(state.u, slow.parts);
       opts[ACCEPTED]?.({ model, state, ws, laws, op, plan, border, drive, opts, cold });
       return result;
     }
@@ -1671,7 +1767,7 @@ export function bounded(model, result, controls, options = {}) {
   const stepTol = options.stepTol ?? OPTIONS.stepTol;
   let refined;
   try {
-    refined = runNewton(model, result.state, controls, options, { useIslands: true, correctionTol: RESOLVED * stepTol });
+    refined = runNewton(model, result.state, controls, options, { useIslands: true, correctionTol: RESOLVED * stepTol, slowParts: partsOf.get(result.state.u) });
   } catch (error) {
     // (a budget spent in the refinement keeps the converged state it refines, unbounded, saying so)
     if (error !== BUDGET_SPENT) throw error;
@@ -1831,7 +1927,7 @@ function turnsBack(trail) {
 // lights' own rates, restored exactly, so every check is the true model's. null where the model has no light;
 // else the result, diagnostics.light { stages, scale } (the last scale reached), and what (the words its
 // refusal names it by). A bulk reaction fed by a fixed participant alone (features.js generation: photon = e⁻
-// + h⁺ from a photon reservoir at 3 eV, device.md's spelling of a lamp) is a light too, its rate linear in
+// + h⁺ from a photon reservoir at 3 eV, definition.md's spelling of a lamp) is a light too, its rate linear in
 // its prefactor: without it a silicon cell under that generation stalls at the junction where the same rate
 // as light solves.
 const LIGHT_FROM = 1e-30;

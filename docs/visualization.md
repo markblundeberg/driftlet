@@ -5,7 +5,7 @@ electrons in the metals, for the reactions in the solutions, and for every charg
 page explains what each line means and why it's drawn that way. The first half covers the
 electronic levels, Fermi levels and redox levels, which connect directly to electrode potentials
 and other familiar quantities. The second half covers the species voltages of every charged
-species, ions included. For how to draw them, see [the kit's plotting helpers](kit.md#plotting),
+species, ions included. For how to draw them, see [the kit's plotting helpers](pages.md#plotting),
 where `lineChart` draws the curves beside them (an I–V curve, a transient) in the same style.
 
 **Which to use.** For electrons and holes alone (a pn junction, a solar cell, a MOS capacitor),
@@ -32,7 +32,7 @@ const dev = compile({
     { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) },
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
-  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
   grid: { hmin: units.nm(1), hmax: units.nm(20) },
 });
 const r = dev.solve({ V: { right: 0.5 } }); // the p side at +0.5 V: forward bias
@@ -208,7 +208,7 @@ Each number the example prints is a gap on the figure:
   overpotential between them, 139 mV, is the first two gaps added.
 
 Part of that step is the double layer's. A face beside a metal is a capacitor
-([faces next to a conductor](device.md#faces-next-to-a-conductor)): the platinum, 0.14 V above its
+([faces next to a conductor](faces.md#faces-next-to-a-conductor)): the platinum, 0.14 V above its
 zero charge, holds 2.5 µC/cm², and the diffuse layer in front of it ($`\psi`$ = 15 mV, below the
 grid) thins the cations at the reaction plane, Fe²⁺ to a third of its concentration at the face's
 node. Butler–Volmer reads the plane (the Frumkin correction), so the current needs a larger step
@@ -418,7 +418,7 @@ $`V_{\mathrm{e}^-}(\mathrm{Ag}^+/\mathrm{Ag}) = V_{\mathrm{Ag}^+} - \mu_{\mathrm
 
 ### Dots, and what their traffic assumes
 
-`particles(r)` ([kit](kit.md#particles)) draws a result as dots. The result fixes the net flux
+`particles(r)` ([kit](pages.md#particles)) draws a result as dots. The result fixes the net flux
 everywhere; the traffic each way behind it takes a model. Inside a region that's diffusion's. At a
 link with a rate it's that each particle crosses on its own, which fixes both fluxes from the net:
 they stand as $`e^{A/RT}`$, $`A`$ the drop in $`\bar\mu`$ across the link (Ussing's ratio). A

@@ -39,7 +39,7 @@ experiment's, see [against experiment](experiments.md).
 Each result can check itself too: `check(r)` from `driftlet/kit` balances every species' ledger,
 the second law's book (which sees a state that isn't steady inside, where the ledgers'
 transport telescopes away), the conserved amounts of a transient, and the grid (the device
-regridded twice as fine) and the species' order ([checking a result](kit.md#checking-a-result)).
+regridded twice as fine) and the species' order ([checking a result](checking.md#checking-a-result)).
 
 ### The validation table
 
@@ -97,7 +97,7 @@ speed in the suite checks the model against the cable equation; against the squi
 ## Accurate in time: advance's promise
 
 A transient's accuracy is a promise of `advance`'s, stated at its head (src/advance.js) and
-summarised in [device](device.md#advance): at the time a call returns, each terminal current
+summarised in [device](running.md#advance): at the time a call returns, each terminal current
 within `rtol` of itself, each stored amount within `rtol` of itself, each potential within
 (`rtol` + atol) RT (or, once it has moved over 40 RT, `rtol`/40 of its largest excursion), each
 held to 3×. A current or floating voltage past it refuses the call; a state past it comes back
@@ -179,7 +179,7 @@ What's been measured:
 
 The laws hold on any grid, so nothing in a result's books says the grid is too coarse
 ([why](numerics.md#grid-error)). For a steady state, driftlet estimates it from the answer itself:
-[`check(r).gridErrors`](kit.md#how-far-off-the-grid-is) is each reading's signed error, and a cold solve
+[`check(r).gridErrors`](checking.md#how-far-off-the-grid-is) is each reading's signed error, and a cold solve
 warns, `grid.error`, where a current, voltage, supply or reaction total is off by over 1%, or a blocking contact's charge. What's been measured (12
 December 2026, each estimate against the same device on cells 8 and 16 times finer, extrapolated, or 16 and 32 where those hadn't settled):
 
@@ -354,52 +354,6 @@ A counter more than 2% worse fails; one that improves is re-saved in the same co
 1.26.0 had three more instruments that 2.x hasn't rebuilt: a law sweep (transients against steady
 solves on ~1,000 devices, for each conservation law's amount), a mutation run over its law modules,
 and a corpus of once-hard cases. They ran against 1.26.0's solver, and their findings are its own.
-
-## When a page says (grid.error)
-
-A warning's `message` and a refusal's `reason` are for the person at the page, and end in their code. A page
-often has no console in view, so the code is what a reader can pass on: below, what each asks the
-page's author for. The exact numbers are in the same warning's `fix` (a refusal's `r.fix`), which the kit's
-[`statusLine`](kit.md#the-status-line) logs.
-
-| Code | What to write |
-| --- | --- |
-| `grid.error`, `grid.drift`, `grid.debye` | a finer grid where the message says: `dev.regrid(w.regrid)` where the warning has a `regrid`, else that region's `grid: { hmin, hmax }`, at first a quarter of what they were |
-| `grid.depleted`, `grid.front` | the same, at the end it names: a smaller `hmin` there (a front also passes by itself) |
-| `grid.layer` | the other way: a longer first cell (`hLeft` or `hRight`, `hmin`) beside a face with `diffuse`, or an `epsr` and no `diffuse` |
-| `statistics.degenerate` | `statistics: [{ type: 'fermi-dirac', species: ['e-'] }]` on the material, or a lower doping |
-| `statistics.concentrated` | a smaller voltage or current, or less salt; in a solid, `statistics: [{ type: 'lattice', species, cMax }]` |
-| `statistics.debye-huckel`, `statistics.fold` | less salt, or a narrower voltage range |
-| `mixture.compression`, `stability.compression` | a contact holding every species, where the gas or liquid is closed in |
-| `definition.barrier` | a pinned contact's `zeroCharge`: the barrier for electrons, or the gap less the barrier for holes |
-| `definition.profile` | a table's `x` is the device's, not its region's |
-| `definition.mu0T` | `mu0` at the device's `T`, with `mu0T` beside it |
-| `definition.host-mu0`, `definition.adsorbate-mu0` | a `mu0` on the host's own `ocv` curve; an adsorbate's on the dissolved ion's scale |
-| `definition.she` | `bath(c, { reference: SHE, offset })`, or `reference: RHE` |
-| `definition.beam-twice` | one beam, `alpha: { material: α, … }`, for two that are one |
-| `units.…` | the number the fix names, through the kit's `units` |
-| `light.silicon` | a beam of the material's own: `flux: solarPhotonFlux(gap)`, `alpha` |
-| `transport.doping-mobility` | the region's `D` at its doping, in `grade` (said by `describe`, not on a result) |
-| `cold.sealed` | `from`: a result that holds the charge meant |
-| `solve.frozen`, `solve.unbounded` | a start nearer the rest: solve at the voltage named, then let go; a second solve to compare |
-| `solve.not-found`, `solve.unverified`, `solve.start` | nearer settings first, then `from` each in turn; `dev.edit` and `carry` for new hardware, never a new `compile`; a `c0` for what nothing supplies |
-| `solve.budget`, `advance.budget`, `branch.budget` | nothing is wrong: call again `from` what came back, or a larger `budgetMs` |
-| `limit.depleted`, `limit.full`, `steady.charging` | the device can't: an answer to show. Ask for less current, or run it with `advance` |
-| `advance.runaway` | a smaller current, or `until` a voltage |
-| `advance.start`, `advance.jump`, `advance.stopped`, `advance.drifted` | `from: dev.solve()`; a `ramp` for a step |
-| `advance.steps`, `advance.clock` | more `numerics: { maxAttempts }` or a larger `rtol`; `retime(r, 0)` |
-| `advance.accuracy`, `advance.state-error`, `advance.current-resolution` | a smaller `rtol` in every call of the run, or `promise: false` where rough will do |
-| `advance.current-unestimated`, `advance.estimate-lost` | a second run to compare with |
-| `advance.unstable-rest` | the `maxStep` named, to see it swing |
-| `advance.past-waveform`, `advance.waveform-dropped` | `shift(wave, r)`; the wave again in every call |
-| `carry.charge`, `carry.amount`, `carry.current`, `carry.not-found`, `from.unsteady` | a solve before going on, or a cold one on the new device |
-| `layer.drop`, `layer.reach`, `layer.curved` | an `epsr` on that side in place of `diffuse`, so that the grid holds the layer; or more salt, less voltage |
-| `impedance.neutral-bulk`, `impedance.no-dc`, `impedance.not-found` | the frequencies it can read, or an `epsr` |
-| `branch.start`, `branch.steps`, `branch.stopped`, `branch.mismatch`, `branch.unlocated` | a start to one side; a smaller `numerics: { step }`; `stability: false` for the curve alone |
-| `stability.undecided`, `stability.modes`, `stability.failed` | `contour: true`, or disturb it and `advance` |
-| `drive.unsupported` | hold that terminal's `V` |
-| `call.refused` | a mistake in the call: its reason says which, in the code's own words |
-| `carry.restart`, `advance.split-unread`, `advance.gauss-fallback`, `advance.change-floor`, `stability.left` | nothing: always notes |
 
 ## Known limits
 

@@ -158,13 +158,13 @@ region A                                   region B
                              ^ doubled node: L and R at the same x
 ```
 
-Grids grade geometrically from `hmin` at each region's ends up to `hmax` ([device](device.md#grid);
+Grids grade geometrically from `hmin` at each region's ends up to `hmax` ([device](definition.md#grid);
 src/grid.js, node for node as 1.26.0's, so tools/oracle can compare the two). They're never refined automatically, to avoid performance
 surprises; instead, results report each charged layer's edge cell against its Debye length and an
 analytic diffuse layer's reach, and warn where a resolved double layer is coarser than its 1% law
 ([reliability](reliability.md#known-limits)).
 
-With a [`geometry`](device.md#geometry) the device has a cross-section $`A(x)`$, and every balance is
+With a [`geometry`](definition.md#geometry) the device has a cross-section $`A(x)`$, and every balance is
 for totals through it. A box's volume is $`\int A\,dx`$ over it, and a segment's $`1/h`$ becomes
 $`1/\int dx/A`$, the weighting that makes steady diffusion between two nodes exact for any $`A`$;
 where $`A`$ vanishes at an end (a sphere's centre), that segment takes $`A`$ at its middle. A channel's
@@ -290,7 +290,7 @@ $`\bar\mu`$ the unknown, a non-convex isotherm has three compositions at one lev
 fixed point on the dilute branch, its fold refused within a margin
 ([limits](#limits-what-refuses-and-why)). Rate laws read concentrations in their prefactors and
 $`-\sum\nu\eta`$ in their affinity, so detailed balance is the ideal law's
-([device](device.md#bulk-reactions)).
+([device](definition.md#bulk-reactions)).
 
 ## Reactions and storage
 
@@ -303,7 +303,7 @@ the product isn't finite). Each is exactly zero at $`a = 0`$, free of cancellati
 dissipative ($`r\,a > 0`$ away from 0) whatever its parameters. Its affinity is the compensated sum
 above, so its rate doesn't depend on the order the equation is written in. Electrode kinetics,
 surface sites, gates and analytic double layers are laws of the same kind at a face
-([device](device.md#interfaces)).
+([device](faces.md#interfaces)).
 
 A store's change over a step is computed as a stable finite difference, not as the difference of
 two amounts (src/storage.js): an ideal species' change is its old amount times
@@ -486,6 +486,21 @@ process's own combinations, then every set of processes slower than some conduct
 combinations the faster ones conserve; and one flux along each stretch between its sources. Each is
 judged against what the last correction would still move it by. The first that fails is the reason:
 a converged state that breaks one is never returned.
+
+**A slow part** can hide from all three: a film behind a barrier, fed only by a reaction at 1e-18 /s, whose
+species stay where the start put them. So where they pass, every weighting $`w`$ of the species balances is
+judged at once. At a steady state $`N R = 0`$, $`N`$ the integer stoichiometry and $`R`$ the rates, each known to a
+width $`d_j`$ (its rounding, 1e-6 of itself, and what a level change of 1e-7 thermal units would move it by); the
+state stands only if no $`w`$ has
+
+```math
+\Big|\sum_j a_j R_j\Big| > \sum_j |a_j|\, d_j, \qquad a = w^{\mathsf T} N
+```
+
+In $`a`$ every fast process inside the part has cancelled, in integers, before a rate is summed, so its size can't
+cover the gap. Where some $`w`$ fails, its weighted balance becomes a row of its own, as an island's does, Newton goes
+on from there, and everything is judged again: the film comes to the levels its slow feeds set. Where that fails
+too, the solve refuses (`solve.slow`), naming the part, what feeds it, and how long it would take to settle.
 
 **What an ok result promises** is `state.errorBound`, 2·`stepTol`: every potential within it of the
 root, where the last correction was solved on rows that see every island's level and the finish was
@@ -839,7 +854,7 @@ sign. For example, 300 µm of lit n-type silicon at 100 V on an 89-node grid has
 where the continuum's is 2.152: 6.79% high. The estimate, made from that grid's answer alone, says 6.74%. The
 same error is a millionth of the terminal current, because the gain is a small difference of two large
 currents. That's why the errors are given signed and in the reading's unit, so that [they can be
-subtracted too](kit.md#how-far-off-the-grid-is).
+subtracted too](checking.md#how-far-off-the-grid-is).
 
 **A layer inside one cell.** These terms are an expansion read from the coarse answer, and where a double layer is
 thinner than the wall's first cell that answer hardly shows the layer: the expansion gives 0.9 of the error at
@@ -874,7 +889,7 @@ layer, the solved charge is $`\sqrt{1 + (h/2\lambda_D)^2}`$ times $`Q_\Pi`$. `gr
 `pressureRatio`. It judges the layer, not the reading: behind a small capacitance in series, a layer hundreds of times
 too stiff can move the plate's charge by 1%.
 
-**A drifting packet** spreads too fast on long cells, by $`a\coth a`$ with $`a = vh/2D`$ ([`grid.drift`](device.md#grid)).
+**A drifting packet** spreads too fast on long cells, by $`a\coth a`$ with $`a = vh/2D`$ ([`grid.drift`](definition.md#grid)).
 Scharfetter–Gummel's hops between nodes have the right directions and the right mean time, but exponentially
 distributed waits, and that randomness is the whole excess. A cleverer rule of hops doesn't help: on a uniform
 grid, any linear scheme of positive rates that drifts at the right speed and obeys detailed balance, jumps of

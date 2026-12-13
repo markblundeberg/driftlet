@@ -72,3 +72,12 @@ test('AGENTS.md stays under 5 kB', () => {
   const size = readFileSync(join(root, 'AGENTS.md')).length;
   assert.ok(size <= 5000, `${size} bytes: cut a rule, or turn one into a test`);
 });
+
+// An agent's file reader gives 25,000 tokens a call, 42 to 50 kB of these pages, and what is past that often goes unread. So each page
+// a device is written from is one call long. (internals, numerics and migration are looked up by heading.)
+test('every page a device is written from is read whole in one call: 40 kB at most', () => {
+  const LONG = new Set(['internals.md', 'numerics.md', 'migration.md']);
+  const pages = ['README.md', 'llms.txt', ...readdirSync(join(root, 'docs')).filter((f) => f.endsWith('.md') && !LONG.has(f)).map((f) => `docs/${f}`)];
+  assert.ok(pages.length >= 20, `${pages.length} pages judged`);
+  assert.deepEqual(pages.map((f) => [f, readFileSync(join(root, f)).length]).filter(([, size]) => size > 40000), [], 'split it by subject, or cut');
+});

@@ -9,7 +9,7 @@ major version.
   reader to write `dev.regrid(warning.regrid)`. It now says what on the screen can't be trusted and by how much, in plain words, and
   ends in its code, `(grid.error)`; the remedy, with its numbers, is in a new field, **`fix`**. The wording of every `message` and `reason`
   has changed: if you read a number out of one, read it from `fix` (or the warning's own fields, which are as they were, as are `code`,
-  `detail` and `where`). `unitWarnings`' paths are in `fix` and `where`. reliability.md lists what each code asks for.
+  `detail` and `where`). `unitWarnings`' paths are in `fix` and `where`. docs/codes.md lists what each code asks for.
 - **`statusLine(r)`** (driftlet/kit) is the line of text a page owes its reader: why there's no answer, or what can't be trusted in the one
   shown, `''` where nothing is wrong. It takes a result, `live()`'s `info` or a caught error, and logs each `fix` to the console.
 - **Fewer false alarms about the grid.** `grid.debye` and `grid.drift` are rules of thumb; at a steady state, warm solves too, the grid's
@@ -18,6 +18,14 @@ major version.
   slider's move. A plate's charge still speaks, and a layer that something reacts in.
 - **A note where no plot would show it:** Boltzmann statistics 5 mV off or less, standard potentials for a temperature within 2 K, a
   held charge an edit moved by 1% or less, a split of the current that can't be read.
+- **A film behind a high barrier no longer keeps the level it started at.** Two films joined through a barrier some 50 RT high or more, with
+  only a very slow reaction to set what is in one of them, came back from `solve()` as steady with that film where the cold start had put it,
+  its levels up to 0.6 V off: 106 of 1,600 random stacks of films, 19 of them under an `errorBound`. `solve()` now finds such a part and
+  solves for it; where it can't, it refuses (`solve.slow`), saying which species, where, and how long they would take to settle. No other
+  device's answer has changed.
+- **`lineChart` takes `bands` and `lines`:** shaded, named stretches of x (a layer, a light's on time), and a dashed, named line at one x or one y
+  (a threshold, a textbook value, the moment shown).
+- **The long reference pages are split, each read whole in one call,** and llms.txt is shorter; docs/device.md and docs/templates.md are now maps of them.
 - **A limiting current that creeps past its limit says so.** In a strictly neutral salt with nothing else to carry the current (a lone
   AgNO₃, the water beside an ion-exchange membrane, a battery's electrolyte), coarse cells let more through than the solution could: on
   cells a tenth of the layer the "plateau" read 11% high at 1 V and went on climbing, with no word from a sweep or a run (only a first, cold solve
@@ -82,6 +90,8 @@ major version.
   10¹⁴ times what silicon's band holds at the plate, and two warnings blamed the statistics and the grid. The documentation now says what
   a barrier is on p-type silicon: `zeroCharge: E_g − φ_B`. There the n-type φ_B makes a barrier 0.8 V high out of one of 0.3, unwarned still:
   that is a device too.
+- **Six more templates** (docs/templates.md): a light-emitting diode, an ion-exchange membrane between two salts, a lit semiconductor in water, an
+  electrochromic film, a nerve given two kicks, and one axon with a stretch of its sodium channels blocked.
 - **A cutoff stops a run however the run is called.** With `until`, a frame that happened to end within `rtol` of its level (26 µV)
   forgot which side it came from, and the loop ran on past the cutoff without a word: a battery charged past its limit. A lamp switched
   on just short of the level did the same inside one call. The state now carries what was watched, through frames, calls to times of
@@ -295,7 +305,7 @@ held at a current, should update.
 
 - **`check(r).gridErrors`: each reading's grid error, signed**, in the result's own shape and units, so
   it can be carried through a subtraction: a photoconductor's two currents can each be right to a few parts in a
-  million and its gain 4% off ([example](docs/kit.md#how-far-off-the-grid-is)). `check()`'s grid item now fails
+  million and its gain 4% off ([example](docs/checking.md#how-far-off-the-grid-is)). `check()`'s grid item now fails
   where the estimate is over twice `tol` and the finer solve couldn't see it, as with a `c0` that peaks between two nodes.
 
 - **A double layer charging on a coarse grid is warned of** (`grid.debye`). A 1 mm salt cell on the default grid
@@ -536,7 +546,7 @@ few answers move with no error at all (the last item): read that one even if you
 - **Carry by stated rules**: a closed amount kept in moles, a stretch open to a reservoir kept at its
   levels, a current-held terminal's and a floating conductor's charge kept, a new cross-section read
   per unit of section, a change of `T` at the same composition; what it would have to invent or
-  destroy is refused by name ([regrid, edit and carry](docs/device.md#regrid-edit-and-carry)).
+  destroy is refused by name ([regrid, edit and carry](docs/running.md#regrid-edit-and-carry)).
 - **Readouts**: each terminal's stored `charge` and its `supply` by species; `r.amounts`, what the
   device conserves at its drive; `r.light`; impedance's `currents`, every terminal's per volt of the
   excited one (a transistor's g_m), and `profiles: true`, the response inside the device per volt;

@@ -1,5 +1,5 @@
 // The 1.x definition shape, read for the 2.0 slice. normalize(def) validates a plain 1.x device
-// definition (docs/device.md) and returns its normalised form, or throws a SliceError whose
+// definition (docs/definition.md) and returns its normalised form, or throws a SliceError whose
 // message starts with the path of the offending field. A field 1.x has but this slice doesn't
 // is refused by name ("not in the 2.0 slice"), never ignored: a field dropped in silence would
 // compile a different device than the one written.
@@ -820,7 +820,7 @@ function faceParticipant(name, where, sides, species, speciesIndex) {
 }
 const isLabelled = (name, speciesIndex) => speciesIndex.has(name) || (LABEL.test(name) && speciesIndex.has(LABEL.exec(name)[1]));
 
-// Reactions at a face beside no conductor (1.x's, docs/device.md "Reactions"): at a pinned
+// Reactions at a face beside no conductor (1.x's, docs/faces.md "Reactions"): at a pinned
 // face or a capacitive one (a membrane), each participant on its side (faceParticipant: labelled where
 // it's on both), or fixed (fixedOf: a solid, the solvent, ATP, at its μ). Kinetics: Butler–Volmer, k0
 // (mol/(m²·s)) and alpha, r = k0·Π_ν<0 (c/c_ref)^{|ν|(1−α)}·Π_ν>0 (c/c_ref)^{να}·(e^{αa} − e^{−(1−α)a}),
@@ -890,7 +890,7 @@ function nonConductorReactions(idef, path, f, matL, matR, regions, species, spec
   });
 }
 
-// A face's gates (1.x's, docs/device.md "Voltage-gated channels"): { name: { alpha, beta } }, each
+// A face's gates (1.x's, docs/faces.md "Voltage-gated channels"): { name: { alpha, beta } }, each
 // rate one of NeuroML's three forms { type: 'exp' | 'sigmoid' | 'expLinear', rate (1/s), midpoint
 // (V), scale (V) }. Each gate is a fraction in [0, 1] reading the face's gap drop, −D/C.
 const RATE_TYPES = ['exp', 'sigmoid', 'expLinear'];
@@ -2399,7 +2399,7 @@ function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths
 // with ζ(½) = (μ(½) − μ°)/RT ≪ 0 every activity on the curve is tiny, and a reaction making the species has
 // an exchange rate e^{α·ζ(½)} of the one it would have with mu0 on the curve (on a 4 V ideal table ln i₀
 // falls 0.50 per RT at α = ½, 0.30 at α = 0.3; with mu0 below the curve it rises instead, a fast reaction,
-// not warned). docs/templates.md's battery particle with mu0 left at 0, 4 V above its curve (ζ(½) = −155.7,
+// not warned). docs/templates-electrochemistry.md's battery particle with mu0 left at 0, 4 V above its curve (ζ(½) = −155.7,
 // an exchange rate e^−78 of k0's), would otherwise meet its first advance's refusal in solver words. Said
 // from ζ(½) ≤ −20 (0.51 V at 298 K: an exchange rate under e^−10 at α = ½), where a region holds it.
 function hostWarnings({ RT, materials, regions, species }) {
