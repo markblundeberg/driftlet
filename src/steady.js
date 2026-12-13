@@ -1474,9 +1474,9 @@ function policy(model, state, controls, options) {
     else if (m) result = { ...result, reason: `${result.reason}; and ${m.reason}` };
   }
   if (!result.ok && options.identities !== false && startless(result)) {
-    const g = fromDensities(model, state, controls, options) ?? fromElsewhere(model, state, controls, options);
+    const g = lastly(model, state, controls, options);
     if (g?.ok) result = g;
-    else if (g) result = { ...result, reason: `${result.reason}; and ${g.reason}`, ...(g.fault && { fault: g.fault }) };
+    else if (g) result = { ...result, reason: `${result.reason}; and ${g.reason}` };
   }
   if (!result.ok) result = { ...result, reason: `${result.reason}${atSource(model, controls)}` };
   const out = options.identities === false ? result : bounded(model, result, controls, options);
@@ -1492,6 +1492,42 @@ function policy(model, state, controls, options) {
 // retry gets past one: it only doubles the time a slider waits to be told.
 const startless = ({ fault, diagnostics }) => (fault?.kind === 'newton' || fault?.kind === 'unverified' || (fault?.kind === 'ramp' && !fault.passed)) && !(diagnostics.rampStalled > 1e-2);
 
+// What is tried then, within a share of work (iterations, so the same on every machine): at most RETRY_SHARE times what
+// the policy has done when it refuses, and RETRY_LEAST: a slider at a setting with no answer waits a little longer to
+// hear it, not ten times as long.
+const RETRY_SHARE = 4, RETRY_LEAST = 1500, RETRY_SPENT = Symbol('the retries\' work is spent');
+function lastly(model, state, controls, options) {
+  const { budget, tally } = options, most = Math.max(RETRY_LEAST, RETRY_SHARE * (tally?.iterations ?? 0));
+  let left = most;
+  const capped = { ...options, budget: { ms: budget?.ms, rounds: 0, check() { budget?.check(); if (left-- <= 0) throw RETRY_SPENT; } } };
+  try {
+    return atItsSource(model, state, controls, capped) ?? fromDensities(model, state, controls, capped) ?? fromItsOtherEnd(model, state, controls, capped) ?? fromElsewhere(model, state, controls, capped);
+  } catch (error) {
+    if (error !== RETRY_SPENT) throw error;
+    return { ok: false, reason: `the starts tried after that (in densities, and from where it does solve) spent their ${most} iterations` };
+  }
+}
+
+// Terminals behind a resistance that no steady current can pass (facts.js forcedCurrent): nothing drops across it, so
+// the steady state is the device held at the source's voltage, and is solved so (its drive variant, this policy's own
+// solve of it), then read behind the resistance. Solved behind it instead, the terminal's V is in no row to better than
+// the current Kirchhoff can resolve times R: at 1e9 Ω·m², a tenth of a volt off with every check passing, so no other
+// retry is for these. A result, a reason, or null where there is no such terminal.
+function atItsSource(model, state, controls, options) {
+  const kinds = model.drive(controls).terminalKinds, passing = kinds.map((k) => (k === 'I' ? 'I' : 'V'));
+  const names = model.terminals.flatMap((t, k) => (kinds[k] === 'R' && forcedCurrent(model.layout, model.facts, passing, k) ? [t.name] : []));
+  if (!names.length) return null;
+  const full = model.controlsOf(model.driveSample(controls)), at = atCall(model, state, { ...full, R: { ...full.R, ...Object.fromEntries(names.map((n) => [n, 0])) } }, null);
+  if (at.reason) return { ok: false, reason: at.reason };
+  let r = solveSteady(at.model, at.state, at.controls, options);
+  if (!r.ok) r = fromDensities(at.model, at.state, at.controls, options) ?? fromElsewhere(at.model, at.state, at.controls, options) ?? r;
+  if (!r.ok) return { ok: false, reason: `held at ${names.length > 1 ? 'their sources\' voltages' : 'its source\'s voltage'} instead: ${r.reason}` };
+  const back = atCall(at.model, r.state, full, null);
+  if (back.reason) return { ok: false, reason: back.reason };
+  const landed = runNewton(model, back.state, controls, options);
+  return landed.ok ? { ...landed, diagnostics: { ...landed.diagnostics, atSource: names } } : landed;
+}
+
 // The cold start, its retries and its ramp once more, Newton's steps taken in densities (densityStep): where a level
 // has an exponential to climb that the cap on a step otherwise never lets it (a lit photoelectrode at 0 V, its face's
 // reaction feeding electrons into the accumulation layer's depleted ones, θ 1 at every damping). A result, or null.
@@ -1500,20 +1536,41 @@ function fromDensities(model, state, controls, options) {
   return r.ok ? { ...r, diagnostics: { ...r.diagnostics, densities: true } } : null;
 }
 
+// A device of two terminals, one held at a current, from its other end: the same steady state with that current drawn
+// at the other terminal and this one held, every potential moved together by the difference (its gauge, on which
+// nothing depends). The cold start chains its levels from the terminal that holds a voltage, and from one electrode of
+// a cell they can reach the other 1e34 times off where from the other they arrive. Newton lands it on the drive asked,
+// every check applying. A result, or null.
+function fromItsOtherEnd(model, state, controls, options) {
+  const kinds = model.drive(controls).terminalKinds, i = kinds.indexOf('I'), v = kinds.indexOf('V');
+  if (kinds.length !== 2 || i < 0 || v < 0) return null;
+  const full = model.controlsOf(model.driveSample(controls)), [open, held] = [model.terminals[i].name, model.terminals[v].name], V = full.V[held], { V: _v, I: _i, ...rest } = full;
+  const at = atCall(model, state, { ...rest, V: { [open]: V }, I: { [held]: -full.I[open] || 0 } }, null);
+  if (at.reason) return null;
+  const r = solveSteady(at.model, at.state, at.controls, options);
+  if (!r.ok) return null;
+  const slot = at.model.layout.terminalSlot[v], there = (r.state.u[slot] + r.state.uLo[slot]) * model.VT;
+  const back = atCall(at.model, r.state, { ...rest, V: { [held]: there }, I: full.I }, null);
+  if (back.reason) return null;
+  const { gauge, n } = model.layout, u = Float64Array.from(back.state.u), uLo = Float64Array.from(back.state.uLo), shift = new Float64Array(n).map((_, k) => gauge[k] * ((V - there) / model.VT));
+  addToState(u, uLo, shift);
+  const landed = runNewton(model, { ...back.state, u, uLo }, controls, options);
+  return landed.ok ? { ...landed, diagnostics: { ...landed.diagnostics, otherEnd: held } } : null;
+}
+
 // A walk in the held voltages from where the device does solve, where no start at the voltages asked converges: from
 // its open circuit, every held terminal but the first at no current (its drive variant, carry.js), which puts those
 // voltages where the device has them by itself; or, where that isn't found either, from a share (WALK_FROM) of the way
 // from the first's voltage to the ones asked, or WALK_OFF volts to a side of them, whichever solves first. From there they move together in a line to the ones asked, at most
 // WALK_STEP volts at a time, halved where Newton fails, doubled where it doesn't, each step from the line through the
 // last two. Where the device has several steady states at the voltages asked, this is the one its open circuit leads to
-// as the supply is turned up: the one a bench would show. Only terminals a steady current can pass are let go (a plate,
-// or a host whose ion has no way out, has its charge, not its voltage, from its own rest). It stops at WALK_FAILS
-// failed steps or WALK_RUNS runs, so a refusal is told in time. A result, or a reason saying how far it got, or null
+// as the supply is turned up: the one a bench would show. Behind a resistance it is the source's voltage that moves. It
+// stops at WALK_FAILS failed steps or WALK_RUNS runs, so a refusal is told in time. A result, or a reason saying how far it got, or null
 // where there is nothing to move or nowhere to start.
 const WALK_STEP = 0.2, WALK_FAILS = 7, WALK_RUNS = 60, WALK_FROM = [0.5, 0.75, 0.25], WALK_OFF = [0.5, -0.5];
 function fromElsewhere(model, state, controls, options) {
   const kinds = model.drive(controls).terminalKinds, first = kinds.indexOf('V');
-  const loose = kinds.flatMap((k, t) => (k === 'V' && t !== first && !forcedCurrent(model.layout, model.facts, kinds.map((q, j) => (j === t || q === 'I' ? 'I' : 'V')), t) ? [t] : []));
+  const loose = kinds.flatMap((k, t) => (k !== 'I' && t !== first ? [t] : []));
   if (first < 0 || !loose.length) return null;
   const full = model.controlsOf(model.driveSample(controls)), names = loose.map((t) => model.terminals[t].name), asked = names.map((n) => full.V[n]), level = full.V[model.terminals[first].name];
   const held = (V) => ({ ...full, V: { ...full.V, ...Object.fromEntries(names.map((n, j) => [n, V[j]])) } });
@@ -1522,7 +1579,7 @@ function fromElsewhere(model, state, controls, options) {
     if (!r.ok && startless(r)) r = fromDensities(m, s, c, options) ?? lightHomotopy(m, s, c, options) ?? r;
     return r;
   };
-  const open = atCall(model, state, { ...full, V: Object.fromEntries(Object.entries(full.V).filter(([n]) => !names.includes(n))), I: { ...full.I, ...Object.fromEntries(names.map((n) => [n, 0])) } }, null);
+  const open = atCall(model, state, { ...full, V: Object.fromEntries(Object.entries(full.V).filter(([n]) => !names.includes(n))), R: undefined, I: { ...full.I, ...Object.fromEntries(names.map((n) => [n, 0])) } }, null);
   const rest = open.reason ? null : cold(open.model, open.state, open.controls);
   if (rest?.ok) {
     const from = loose.map((t) => { const s = open.model.layout.terminalSlot[t]; return (rest.state.u[s] + rest.state.uLo[s]) * model.VT; }), back = atCall(open.model, rest.state, held(from), null);
