@@ -2403,6 +2403,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     const run = [];
     for (const p of trail) if (!run.length || p.time - run.at(-1).time > 1e-12 * Math.abs(p.time)) run.push(p);
     if (!heldI.some(Boolean) || run.length < 8) return reason;
+    const full = how === 'underflowed' ? fullSaid(reason) : null;
+    if (full) return full;
     for (let t = 0; t < heldI.length; t++) {
       if (!heldI[t]) continue;
       const d = run.slice(1).map((p, k) => (p.V[t] - run[k].V[t]) / (p.time - run[k].time));
@@ -2592,6 +2594,16 @@ function attemptRun(model, state, drive, options, control, leases) {
   const stallTime = fixed ? null : new Float64Array(STALL_WINDOW);
   const stallDt = fixed ? null : new Float64Array(STALL_WINDOW);
   let stallWhy = 0, lastWhy = '';
+  // (a held current into a lattice at its limit, however its steps ended: the physics first, the steps after; null elsewhere)
+  const fullSaid = (steps) => {
+    const held = heldI.findIndex(Boolean), full = held >= 0 ? fullSurface(old) : null;
+    if (!full) return null;
+    const I = model.controlsOf(old.V).I?.[model.terminals[held].name], u = model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²';
+    told = true;
+    return `the held current has ${full.full ? 'filled' : 'emptied'} ${full.id} (θ = ${full.theta.toPrecision(6)}) where it enters, faster than transport carries it ${full.full ? 'away' : 'in'}: a host's lattice ${full.full ? 'full at its surface takes no more' : 'empty at its surface gives no more'}, so past t=${time.toPrecision(4)} this current has no continuation (its V runs away). ` +
+      (full.qMax !== undefined ? `At the host's mean fill now, θ̄ = ${full.mean.toPrecision(3)}, the most its surface carries ${full.full ? 'in' : 'out'} steadily ${full.full ? 'full' : 'empty'} is (d + 2)·D·c_max·(${full.full ? '1 − θ̄' : 'θ̄'})/R = ${full.qMax.toPrecision(3)} mol/(m²·s) (a ${full.shape}'s quasi-steady profile, an ideal host's D)${Number.isFinite(I) ? `, a current of ${full.IMax.toPrecision(3)} ${u} against the ${Math.abs(I).toPrecision(3)} held` : ''}. ` : '') +
+      `A smaller current, or a cutoff voltage before the surface ${full.full ? 'fills' : 'empties'} (advance in short calls, testing V) (the steps: ${steps})`;
+  };
   const median = (arr) => { arr.sort((a, b) => a - b); return arr[arr.length >> 1]; };
   const recordStall = (attempts, isWhy, dtVal) => {
     if (fixed) return null;
@@ -2620,15 +2632,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     const stalled = okDts.length
       ? `stalled at t=${time}: steps of dt ≈ ${median(okDts).toPrecision(3)} s converge, dt ≈ ${dtBad} s don't (${lastWhy})`
       : `stalled at t=${time}: steps down to dt ≈ ${dtBad} s don't converge (${lastWhy})`;
-    // (a held current into a lattice at its limit: the physics first, the steps after)
-    const held = heldI.findIndex(Boolean), full = held >= 0 ? fullSurface(old) : null;
-    if (full) {
-      const I = model.controlsOf(old.V).I?.[model.terminals[held].name], u = model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²';
-      told = true;
-      return stepFail(`the held current has ${full.full ? 'filled' : 'emptied'} ${full.id} (θ = ${full.theta.toPrecision(6)}) where it enters, faster than transport carries it ${full.full ? 'away' : 'in'}: a host's lattice ${full.full ? 'full at its surface takes no more' : 'empty at its surface gives no more'}, so past t=${time.toPrecision(4)} this current has no continuation (its V runs away). ` +
-        (full.qMax !== undefined ? `At the host's mean fill now, θ̄ = ${full.mean.toPrecision(3)}, the most its surface carries ${full.full ? 'in' : 'out'} steadily ${full.full ? 'full' : 'empty'} is (d + 2)·D·c_max·(${full.full ? '1 − θ̄' : 'θ̄'})/R = ${full.qMax.toPrecision(3)} mol/(m²·s) (a ${full.shape}'s quasi-steady profile, an ideal host's D)${Number.isFinite(I) ? `, a current of ${full.IMax.toPrecision(3)} ${u} against the ${Math.abs(I).toPrecision(3)} held` : ''}. ` : '') +
-        `A smaller current, or a cutoff voltage before the surface ${full.full ? 'fills' : 'empties'} (advance in short calls, testing V) (the steps: ${stalled})`);
-    }
+    const full = fullSaid(stalled);
+    if (full) return stepFail(full);
     return stepFail(stalled);
   };
   // The jump at the call's start (switched): projected at fixed inventories (projectJump), the carried
