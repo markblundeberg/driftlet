@@ -1,829 +1,160 @@
 {
  "n": 40,
- "tally": {
-  "salt · lists": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · spelling: fixed": {
-   "of": 23,
-   "ok": 23,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · halves": {
-   "of": 40,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · back": {
-   "of": 40,
-   "ok": 37,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · back: biased between": {
-   "of": 24,
-   "ok": 24,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · cold": {
-   "of": 96,
-   "ok": 96,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · regrid": {
-   "of": 34,
-   "ok": 34,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · back: over another grid": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · ppm": {
-   "of": 38,
-   "ok": 38,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · commute: one, then the other": {
-   "of": 34,
-   "ok": 34,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · commute: the other, then the one": {
-   "of": 34,
-   "ok": 34,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · quench": {
-   "of": 25,
-   "ok": 25,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · quench: the next frame": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · limits: a nanokelvin": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · spelling: gauge": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · still": {
-   "of": 6,
-   "ok": 6,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · still: a step on": {
-   "of": 6,
-   "ok": 6,
-   "said": 0,
-   "refused": 0
-  },
-  "salt · mirrored": {
-   "of": 13,
-   "ok": 13,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · lists": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · halves": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · back": {
-   "of": 40,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · back: biased between": {
-   "of": 28,
-   "ok": 28,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · cold": {
-   "of": 73,
-   "ok": 73,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · regrid": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · back: over another grid": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · ppm": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · commute: one, then the other": {
-   "of": 37,
-   "ok": 37,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · commute: the other, then the one": {
-   "of": 37,
-   "ok": 37,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · quench": {
-   "of": 22,
-   "ok": 22,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · quench: the next frame": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · limits: a nanokelvin": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "pulse · spelling: gauge": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · lists": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · spelling: held": {
-   "of": 33,
-   "ok": 33,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · halves": {
-   "of": 40,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · back": {
-   "of": 40,
-   "ok": 37,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · cold": {
-   "of": 64,
-   "ok": 61,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · regrid": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · back: over another grid": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · ppm": {
-   "of": 38,
-   "ok": 38,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · commute: one, then the other": {
-   "of": 30,
-   "ok": 30,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · commute: the other, then the one": {
-   "of": 30,
-   "ok": 30,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · quench": {
-   "of": 25,
-   "ok": 25,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · quench: the next frame": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · limits: a nanokelvin": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · spelling: gauge": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · limits: no reaction": {
-   "of": 27,
-   "ok": 27,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · spelling: slow": {
-   "of": 5,
-   "ok": 5,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · back: biased between": {
-   "of": 26,
-   "ok": 26,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · mirrored": {
-   "of": 10,
-   "ok": 10,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · still": {
-   "of": 1,
-   "ok": 1,
-   "said": 0,
-   "refused": 0
-  },
-  "pool · still: a step on": {
-   "of": 1,
-   "ok": 1,
-   "said": 0,
-   "refused": 0
-  },
-  "bath · lists": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "bath · spelling: links": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "bath · spelling: opened after": {
-   "of": 7,
-   "ok": 7,
-   "said": 0,
-   "refused": 0
-  },
-  "bath · halves": {
-   "of": 39,
-   "ok": 38,
-   "said": 0,
-   "refused": 0
-  },
-  "bath · back": {
-   "of": 39,
-   "ok": 38,
-   "said": 0,
-   "refused": 0
-  },
-  "bath · ppm": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "bath · commute: one, then the other": {
-   "of": 36,
-   "ok": 36,
-   "said": 0,
-   "refused": 0
-  },
-  "bath · commute: the other, then the one": {
-   "of": 36,
-   "ok": 34,
-   "said": 0,
-   "refused": 0
-  },
-  "bath · quench": {
-   "of": 30,
-   "ok": 29,
-   "said": 0,
-   "refused": 0
-  },
-  "bath · quench: the next frame": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "bath · limits: a nanokelvin": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "bath · spelling: gauge": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "bath · mirrored": {
-   "of": 17,
-   "ok": 17,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · lists": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · spelling: links": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · halves": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · back": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · ppm": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · commute: one, then the other": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · commute: the other, then the one": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · quench": {
-   "of": 28,
-   "ok": 28,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · quench: the next frame": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · limits: a nanokelvin": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · limits: no leak": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · spelling: gauge": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · still": {
-   "of": 4,
-   "ok": 4,
-   "said": 0,
-   "refused": 0
-  },
-  "membrane · still: a step on": {
-   "of": 4,
-   "ok": 4,
-   "said": 0,
-   "refused": 0
-  },
-  "axon · lists": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "axon · spelling: links": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "axon · halves": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "axon · back": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "axon · ppm": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "axon · commute: one, then the other": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "axon · commute: the other, then the one": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "axon · quench": {
-   "of": 25,
-   "ok": 25,
-   "said": 0,
-   "refused": 0
-  },
-  "axon · quench: the next frame": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "axon · limits: a nanokelvin": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "axon · limits: no leak": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "axon · spelling: gauge": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · lists": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · spelling: links": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · spelling: held": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · halves": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · back": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · cold": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · ppm": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · commute: one, then the other": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · commute: the other, then the one": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · quench: the next frame": {
-   "of": 38,
-   "ok": 38,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · limits: a nanokelvin": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · limits: no reaction": {
-   "of": 33,
-   "ok": 33,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · spelling: gauge": {
-   "of": 40,
-   "ok": 40,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · quench": {
-   "of": 26,
-   "ok": 26,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · spelling: opened after": {
-   "of": 7,
-   "ok": 7,
-   "said": 0,
-   "refused": 0
-  },
-  "beside · mirrored": {
-   "of": 20,
-   "ok": 20,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · lists": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · halves": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · back": {
-   "of": 39,
-   "ok": 38,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · still": {
-   "of": 5,
-   "ok": 5,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · still: a step on": {
-   "of": 5,
-   "ok": 5,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · cold": {
-   "of": 63,
-   "ok": 63,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · regrid": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · back: over another grid": {
-   "of": 39,
-   "ok": 38,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · ppm": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · commute: one, then the other": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · commute: the other, then the one": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · quench": {
-   "of": 26,
-   "ok": 24,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · quench: the next frame": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · limits: a nanokelvin": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "cell · spelling: gauge": {
-   "of": 39,
-   "ok": 39,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · lists": {
-   "of": 37,
-   "ok": 37,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · halves": {
-   "of": 37,
-   "ok": 36,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · back": {
-   "of": 37,
-   "ok": 36,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · cold": {
-   "of": 30,
-   "ok": 30,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · ppm": {
-   "of": 36,
-   "ok": 36,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · commute: one, then the other": {
-   "of": 37,
-   "ok": 37,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · commute: the other, then the one": {
-   "of": 37,
-   "ok": 37,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · quench: the next frame": {
-   "of": 37,
-   "ok": 37,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · limits: a nanokelvin": {
-   "of": 37,
-   "ok": 37,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · spelling: gauge": {
-   "of": 37,
-   "ok": 37,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · spelling: names": {
-   "of": 37,
-   "ok": 37,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · spelling: slow": {
-   "of": 2,
-   "ok": 2,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · quench": {
-   "of": 12,
-   "ok": 12,
-   "said": 0,
-   "refused": 0
-  },
-  "semi · mirrored": {
-   "of": 5,
-   "ok": 5,
-   "said": 0,
-   "refused": 0
-  }
+ "judged": {
+  "salt · lists": "oooooooooooooooooooooooooooooooooooooooo",
+  "salt · spelling: fixed": "o-oo---oooo----oo---o-o---oooooooooo-oo-",
+  "salt · halves": "oooooooooooooooooooooooooooooooooooooooo",
+  "salt · back": "oooooooxoooooooooooooooooooxoooooooooooo",
+  "salt · back: biased between": "o-oo-o--ooooo--oo-o-oo---o--ooooo-oooo--",
+  "salt · cold: M+": "oooooooooooooooooooooooooooooooooooooooo",
+  "salt · cold: X-": "ooooooooooooooo-oooo-o-oooo-oo-o-o--oooo",
+  "salt · regrid": "ooooooo----oooooooooooooooo-ooooooo-oooo",
+  "salt · back: over another grid": "oooooooooooooooooooooooooooooooooooooooo",
+  "salt · ppm": "oo-ooooooooooooooooooooooooo-ooooooooooo",
+  "salt · commute: one, then the other": "oo-oooo-oo-ooooooooo-oooo-ooooooooooooo-",
+  "salt · commute: the other, then the one": "oo-oooo-oo-ooooooooo-oooo-ooooooooooooo-",
+  "salt · quench": "oo-o--o---ooooo--ooo--ooo-o--o-ooooo-ooo",
+  "salt · quench: the next frame": "oooooooooooooooooooooooooooooooooooooooo",
+  "salt · limits: a nanokelvin": "oooooooooooooooooooooooooooooooooooooooo",
+  "salt · spelling: gauge": "oooooooooooooooooooooooooooooooooooooooo",
+  "salt · still": "---o-o---------oo---o---------------o---",
+  "salt · still: a step on": "---o-o---------oo---o---------------o---",
+  "salt · mirrored": "---o-oo----o--ooooooo----------o----o---",
+  "salt · cold: K+": "----o--oo-----o---oo-ooo-oo---oooo--o-oo",
+  "salt · cold: after a regrid": "-----o--o------oo---o---------------o---",
+  "pulse · lists": "oooooooooooooooooooooooooooooooooooooooo",
+  "pulse · halves": "oooooooooooooooooooooooooooooooooooooooo",
+  "pulse · back": "oooooooooooooooooooooooooooooooooooooooo",
+  "pulse · back: biased between": "o-o---ooo-oo-ooooo-ooo--oooo-oooooooo--o",
+  "pulse · cold: M+": "oooo-ooooooooooo--oooo-o--oo-ooooooooooo",
+  "pulse · cold: X-": "oooo-ooooooooooo--oooo-o--oo-ooooooooooo",
+  "pulse · regrid": "oooooooooooooooooooooooooooooooooooooooo",
+  "pulse · back: over another grid": "oooooooooooooooooooooooooooooooooooooooo",
+  "pulse · ppm": "ooooooooooooooooooooooooooooooooooooooo-",
+  "pulse · commute: one, then the other": "oooooooooooooooo-ooooooooooooo-ooooooo-o",
+  "pulse · commute: the other, then the one": "oooooooooooooooo-ooooooooooooo-ooooooo-o",
+  "pulse · quench": "ooooo-oo-oo-oooo-oo--oo---o-oo----oo----",
+  "pulse · quench: the next frame": "oooooooooooooooooooooooooooooooooooooooo",
+  "pulse · limits: a nanokelvin": "oooooooooooooooooooooooooooooooooooooooo",
+  "pulse · spelling: gauge": "oooooooooooooooooooooooooooooooooooooooo",
+  "pulse · cold: A": "----o-----------oo----o-oo--o-----------",
+  "pool · lists": "oooooooooooooooooooooooooooooooooooooooo",
+  "pool · spelling: held": "ooooooooooooooooo-ooooooo-o--oooooooo---",
+  "pool · halves": "ooooooooooooooooooxooooooooooooooooooooo",
+  "pool · back": "ooooooooooooooooooxooooooooxoooooooxoooo",
+  "pool · cold: A + B": "o-ooooo-ooo---oo---o-ooo--o--oo---------",
+  "pool · regrid": "oooooooooooooooooooooooooooooooooooooooo",
+  "pool · back: over another grid": "oooooooooooooooooooooooooooooooooooooooo",
+  "pool · ppm": "ooooooooooooooooooooooooooo-oooooooooo-o",
+  "pool · commute: one, then the other": "ooooooo-oooooo--oo-o-ooo-o--oooooo--oooo",
+  "pool · commute: the other, then the one": "ooooooo-oooooo--oo-o-ooo-o--oooooo--oooo",
+  "pool · quench": "ooooo----oooo---oo-oo-o-oo--oooooo--oo-o",
+  "pool · quench: the next frame": "oooooooooooooooooooooooooooooooooooooooo",
+  "pool · limits: a nanokelvin": "oooooooooooooooooooooooooooooooooooooooo",
+  "pool · spelling: gauge": "oooooooooooooooooooooooooooooooooooooooo",
+  "pool · cold: A + AS": "-o-----o---ooo--o-o-o---o------oooooo---",
+  "pool · cold: S + AS": "-o-----o---ooo--o-x-o---o------oooxxo---",
+  "pool · limits: no reaction": "-ooooooooooo-ooo-oo--oooo-oo-oo--ooo----",
+  "pool · spelling: slow": "--o--------o---o-------------o----o-----",
+  "pool · back: biased between": "--ooooooooo-ooooo-ooo-oo-oo-o--oo----oo-",
+  "pool · mirrored": "----oooo---o--o----------o---o----o----o",
+  "pool · cold: after a regrid": "-----ooo-----ooo------------------------",
+  "pool · still": "-------o--------------------------------",
+  "pool · still: a step on": "-------o--------------------------------",
+  "pool · cold: M+ + MX": "-----------------o---------o-----------o",
+  "pool · cold: X- + MX": "-----------------o---------o-----------o",
+  "pool · cold: A": "-------------------------o--o--------oo-",
+  "bath · lists": "ooooooo-oooooooooooooooooooooooooooooooo",
+  "bath · spelling: links": "ooooooo-oooooooooooooooooooooooooooooooo",
+  "bath · spelling: opened after": "o-------o---o--o---o--------o--o--------",
+  "bath · halves": "ooooooo-oooooooooooooooooooooooooooooooo",
+  "bath · back": "ooooooo-oooooooooooooooooooooooooooooooo",
+  "bath · ppm": "ooooooo-oooooooooooooooooooooooooooooooo",
+  "bath · commute: one, then the other": "ooo--oo--ooooooooooooooooooooooooooooooo",
+  "bath · commute: the other, then the one": "ooo--oo--ooooooooooooooooooooooooooooooo",
+  "bath · quench": "o-ooooo--oo-ooooxoo-ooooo-o-oo-oooooo--o",
+  "bath · quench: the next frame": "ooooooo-oooooooooooooooooooooooooooooooo",
+  "bath · limits: a nanokelvin": "ooooooo-oooooooooooooooooooooooooooooooo",
+  "bath · spelling: gauge": "ooooooo-oooooooooooooooooooooooooooooooo",
+  "bath · mirrored": "--oo-oo--o-o----o-o--oo-oooo----o----oo-",
+  "membrane · lists": "ooooooooooooooooooooooooooooooooooooooo-",
+  "membrane · spelling: links": "ooooooooooooooooooooooooooooooooooooooo-",
+  "membrane · halves": "ooooooooooooooooooooooooooooooooooooooo-",
+  "membrane · back": "ooooooooooooooooooooooooooooooooooooooo-",
+  "membrane · ppm": "ooooooooooooooooooooooooooooooooooooooo-",
+  "membrane · commute: one, then the other": "ooooooooooooooooooooooooooooooooooooooo-",
+  "membrane · commute: the other, then the one": "ooooooooooooooooooooooooooooooooooooooo-",
+  "membrane · quench": "ooooooo-o-ooooo--ooooooo--ooo--ooo-oo---",
+  "membrane · quench: the next frame": "ooooooooooooooooooooooooooooooooooooooo-",
+  "membrane · limits: a nanokelvin": "ooooooooooooooooooooooooooooooooooooooo-",
+  "membrane · limits: no leak": "ooooooooooooooooooooooooooooooooooooooo-",
+  "membrane · spelling: gauge": "ooooooooooooooooooooooooooooooooooooooo-",
+  "membrane · still": "-------o----------------o-----o------o--",
+  "membrane · still: a step on": "-------o----------------o-----o------o--",
+  "axon · lists": "ooooooooooooooooooooo-oooooooooooooooooo",
+  "axon · spelling: links": "ooooooooooooooooooooo-oooooooooooooooooo",
+  "axon · halves": "ooooooooooooooooooooo-oooooooooooooooooo",
+  "axon · back": "ooooooooooooooooooooo-oooooooooooooooooo",
+  "axon · ppm": "ooooooooooooooooooooo-oooooooooooooooooo",
+  "axon · commute: one, then the other": "ooooooooooooooooooooo-oooooooooooooooooo",
+  "axon · commute: the other, then the one": "ooooooooooooooooooooo-oooooooooooooooooo",
+  "axon · quench": "oooo-----ooooo-oo--o--oooooo-o-oo--o-ooo",
+  "axon · quench: the next frame": "ooooooooooooooooooooo-oooooooooooooooooo",
+  "axon · limits: a nanokelvin": "ooooooooooooooooooooo-oooooooooooooooooo",
+  "axon · limits: no leak": "ooooooooooooooooooooo-oooooooooooooooooo",
+  "axon · spelling: gauge": "ooooooooooooooooooooo-oooooooooooooooooo",
+  "beside · lists": "oooooooooooooooooooooooooooooooooooooooo",
+  "beside · spelling: links": "oooooooooooooooooooooooooooooooooooooooo",
+  "beside · spelling: held": "oooooooooooooooooooooooooooooooooooooooo",
+  "beside · halves": "oooooooooooooooooooooooooooooooooooooooo",
+  "beside · back": "oooooooooooooooooooooooooooooooooooooooo",
+  "beside · cold: A + B": "oooooooooooooooooooooooooooooooooooooooo",
+  "beside · ppm": "oooooooooooooooooooooooooooooooooooooooo",
+  "beside · commute: one, then the other": "oooooooooooooooooooooooooooooooooooooooo",
+  "beside · commute: the other, then the one": "oooooooooooooooooooooooooooooooooooooooo",
+  "beside · quench: the next frame": "ooo-oooooooooooooooo-ooooooooooooooooooo",
+  "beside · limits: a nanokelvin": "oooooooooooooooooooooooooooooooooooooooo",
+  "beside · limits: no reaction": "oooooooooo-o-o-ooooooooooooo---oooo-oooo",
+  "beside · spelling: gauge": "oooooooooooooooooooooooooooooooooooooooo",
+  "beside · quench": "-ooooooo--ooo-o--o-ooo-o--oooooo--oo-o-o",
+  "beside · spelling: opened after": "---oo-o--------------o-o-o-------------o",
+  "beside · mirrored": "-----o-oooooo-ooo-o--------ooo-oo-oooo--",
+  "cell · lists": "ooooooooooooooooooooooooooooooooooo-oooo",
+  "cell · halves": "ooooooooooooooooooooooooooooooooooo-oooo",
+  "cell · back": "oooooooooooooooooooooooooooooxooooo-oooo",
+  "cell · still": "o-------o--o---------o--------------o---",
+  "cell · still: a step on": "o-------o--o---------o--------------o---",
+  "cell · cold: Ox + Red": "o--o-o-oo-oo--oo-o---ooo-oo-o-o-o---oo--",
+  "cell · cold: K+": "o--o-o-oo-oo--oo-o---ooo-oo-o-o-o---oo--",
+  "cell · cold: X-": "o--o-o-oo-oo--oo-o---ooo-oo-o-o-o---oo--",
+  "cell · regrid": "ooooooooooooooooooooooooooooooooooo-oooo",
+  "cell · back: over another grid": "oooooooooxooooooooooooooooooooooooo-oooo",
+  "cell · ppm": "ooooooooooooooooooooooooooooooooooo-oooo",
+  "cell · commute: one, then the other": "ooooooooooooooooooooooooooooooooooo-oooo",
+  "cell · commute: the other, then the one": "ooooooooooooooooooooooooooooooooooo-oooo",
+  "cell · quench": "oooo--xo--o-oooo--ooo-ooooooo-ox-o----oo",
+  "cell · quench: the next frame": "ooooooooooooooooooooooooooooooooooo-oooo",
+  "cell · limits: a nanokelvin": "ooooooooooooooooooooooooooooooooooo-oooo",
+  "cell · spelling: gauge": "ooooooooooooooooooooooooooooooooooo-oooo",
+  "cell · cold: after a regrid": "-----------o-----------------o------o---",
+  "semi · lists": "ooooooo-ooooooo-oooooooooo-ooooooooooooo",
+  "semi · halves": "ooooooo-ooooooo-oooooooooo-ooooooooooooo",
+  "semi · back": "ooooooo-ooooooo-oooooooooo-ooxoooooooooo",
+  "semi · cold: V+": "o--ooo--oooo--o-ooo---o-o---ooo--o-oo---",
+  "semi · ppm": "ooooooo-oooooo--oooooooooo-ooooooooooooo",
+  "semi · commute: one, then the other": "ooooooo-ooooooo-oooooooooo-ooooooooooooo",
+  "semi · commute: the other, then the one": "ooooooo-ooooooo-oooooooooo-ooooooooooooo",
+  "semi · quench: the next frame": "ooooooo-ooooooo-oooooooooo-ooooooooooooo",
+  "semi · limits: a nanokelvin": "ooooooo-ooooooo-oooooooooo-ooooooooooooo",
+  "semi · spelling: gauge": "ooooooo-ooooooo-oooooooooo-ooooooooooooo",
+  "semi · spelling: names": "ooooooo-ooooooo-oooooooooo-ooooooooooooo",
+  "semi · spelling: slow": "-o-----------------------------o--------",
+  "semi · cold: T0 + T-": "-oo----------o-----oo----o-----oo----o-o",
+  "semi · quench": "---o-----o-o-o--o---o----o--o--ooo-----o",
+  "semi · mirrored": "----------------o---o---o------o-o------"
  },
  "failures": {
   "bath 16 · quench": 0.000001,
-  "bath 33 · commute: the other, then the one": 0.0113,
-  "bath 38 · back": 0.0286,
-  "bath 38 · commute: the other, then the one": 0.0016,
-  "bath 38 · halves": 0.00491,
   "cell 29 · back": 0.00139,
   "cell 31 · quench": 0.0000244,
   "cell 6 · quench": 0.000053,
@@ -835,12 +166,8 @@
   "pool 34 · cold: S + AS": 0.0000126,
   "pool 35 · back": 0.00862,
   "pool 35 · cold: S + AS": 0.0000905,
-  "pulse 33 · back": 0.525,
-  "salt 2 · back": 0.000662,
   "salt 27 · back": 0.107,
   "salt 7 · back": 0.0133,
-  "salt 7 · halves": 0.0055,
-  "semi 29 · back": 0.0631,
-  "semi 29 · halves": 0.00148
+  "semi 29 · back": 0.0631
  }
 }

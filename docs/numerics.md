@@ -370,7 +370,10 @@ against a reverse current of 1e-6). So Newton reads that row **at a cut** (src/t
 adds $`z`$ times every balance row on the terminal's side of the cut of least conductance (across a
 junction's depletion region; or every balance row, or none, where nothing passes at a steady state
 and the row then reads the resistor alone), a row operation whose internal transfers cancel exactly in the
-stencils' integer weights, and the terminal's voltage becomes a border unknown. A conductor behind
+stencils' integer weights, and the terminal's voltage becomes a border unknown. Where no terminal is at a voltage, one end at a
+current and the other behind $`R`$, the resistance alone ties the whole device's level, by $`h/R`$ in a step, and a short step loses that in the
+rounding of every charge stored: there the one behind $`R`$ takes the sum of every row, the other terminal's too, which is Kirchhoff's law,
+$`\sum I = 0`$, with no storage and no $`h`$ in it, and a jump moves every potential together until it holds. A conductor behind
 a driven contact has its rows folded into the terminal's, so the row reads the current at the face
 rather than through the metal's conductance.
 

@@ -40,6 +40,7 @@
     "bench": "node bench/bench.js",
     "stress": "node bench/stress.js",
     "carry": "node bench/carry.js",
+    "goes-on": "node bench/goes-on.js",
     "promise": "node bench/promise.js",
     "smoke": "node tools/smoke.js",
     "shots": "node tools/shots.js",

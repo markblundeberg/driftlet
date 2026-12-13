@@ -19,13 +19,14 @@
 //
 // A relation fails by its gap: the largest difference of a voltage (or φ) in 25 mV and of a species' concentration in its own
 // largest. A carry that refuses, or says by carry.amount that it missed a total, is counted as that, and fails only where the other
-// way of saying it did neither.
+// way of saying it did neither; the step after it fails if it refuses at all.
 //
 //   npm run carry                        every family, 40 cases each
 //   npm run carry -- --n 200 --jobs 4    more cases, four at a time
 //   npm run carry -- pool 17             one case: its device, its edit and each relation's gap
 //   npm run carry -- --save              write the summary as bench/carry.json
-//   npm run carry -- --check             every family at the summary's n; fails (exit 1) on a failure the summary doesn't list, or one three times as large
+//   npm run carry -- --check             every family at the summary's n; fails (exit 1) on a failure the summary doesn't list or one three times as large,
+//                                        and on a comparison the summary has and this run didn't make
 //   npm run carry -- --tree path         the src of another tree
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -307,9 +308,9 @@ export function runCase(compile, family, k, show = false) {
   const out = { family, k, edit: `${[s.grade && 'graded', s.still].filter(Boolean).map((w) => `${w}, `).join('')}${edit.names.join(' + ')}`, state: plan.how, relations: {} }, next = edit.to(s, 1), closed = !Object.values(s.ends).some((e) => e.bath || e.ohmic), soon = tau / 1000;
   const devs = new Map(), device = (q, o = {}) => { const id = JSON.stringify([q, o]); if (!devs.has(id)) devs.set(id, { dev: compile(define(q, o)), def: define(q, o) }); return devs.get(id); };
   // the edited device of one spelled o, its state put there
-  const onto = (q, to, o = {}) => { const d = device(q, o); return d.dev.edit(patchOf(d.def, define(to, o))); }, start = (o = {}) => stateOf(device(s, o).dev, plan);
+  const onto = (q, to, o = {}) => { const d = device(q, o); return d.dev.edit(patchOf(d.def, define(to, o))); }, starts = new Map(), start = (o = {}) => { const id = JSON.stringify(o); if (!starts.has(id)) starts.set(id, stateOf(device(s, o).dev, plan)); return starts.get(id); };
   const carried = (dev, from) => { const c = dev.carry(from); return { c, said: c.ok && c.warnings.some((w) => w.amounts) }; };
-  let state, whole, now;
+  let state, whole, now, on;
   try { state = start(); whole = onto(s, next); now = carried(whole, state); } catch (e) { if (show) console.log(e); return { ...out, skipped: `${e.constructor.name}: ${e.message}`.slice(0, 200) }; }
   if (show) { console.log(JSON.stringify(define(s), null, 1)); console.log(out.edit, JSON.stringify(patchOf(define(s), define(next))), JSON.stringify(plan)); console.log(now.c.ok ? now.c.warnings.map((w) => w.message) : now.c.reason); }
   // (a and b: two ways' carries, as close as their states were, or close; on cells of another count, as the grid allows)
@@ -321,13 +322,15 @@ export function runCase(compile, family, k, show = false) {
       else {
         const g = gap(a.c, b.c, opts), far = Math.max(close, 30 * was);
         v = g.gap <= far ? 'ok' : Number.isNaN(g.gap) ? { gap: Infinity, what: g.what } : (a.said || b.said) && opts.mayMiss ? 'said' : g;
-        if (v === 'ok' && opts.after) { const go = (d, c) => d.advance({ from: c, by: soon, promise: false, numerics: { maxAttempts: 2000 } }), [x, y] = [go(opts.after[0], a.c), go(opts.after[1](), b.c)]; if (x.ok && y.ok) { const h = gap(x, y, opts); if (!(h.gap <= Math.max(10 * close, 30 * was))) v = { gap: h.gap, what: `a step on: ${h.what}` }; } }
+        if (v === 'ok' && opts.after) { const go = (d, c) => d.advance({ from: c, by: soon, promise: false, numerics: { maxAttempts: 2000 } }), [x, y] = [a === now ? (on ??= go(whole, now.c)) : go(opts.after[0], a.c), go(opts.after[1](), b.c)]; if (!x.ok || !y.ok) v = { gap: Infinity, what: `a step on refuses, ${x.ok ? 'said the other way' : y.ok ? 'said this way' : 'said either way'}: ${(x.ok ? y : x).reason.slice(0, 160)}` }; else { const h = gap(x, y, opts); if (!(h.gap <= Math.max(10 * close, 30 * was))) v = { gap: h.gap, what: `a step on: ${h.what}` }; } }
       }
     } catch (e) { if (e instanceof Skip) return; v = /^(DefinitionError|CompileError|CallError)$/.test(e.name) ? undefined : { gap: Infinity, what: `threw ${e.name}: ${e.message.slice(0, 160)}` }; if (show) console.log(name, e.message); if (v === undefined) return; }
     out.relations[name] = v;
   };
   // (onto cells of another count, as the grid allows: less of a front that is still steep)
   const sameCells = whole.x.length === device(s).dev.x.length, coarse = s.cells ? 0.5 : ['mid', 'stepping', 'opening'].includes(plan.how) ? 0.2 : 0.05;
+  // (a layer keeps its width in a longer region, so it is put on cells that aren't quite where its own were, however many there are)
+  const layered = [edit.other, ...edit.names].some((n) => ['length', 'all', 'boundary'].includes(n)) && s.species.some(({ name, z }) => { const v = z ? state.c[name] : []; const on = v?.filter(Number.isFinite) ?? []; return on.some((c) => Math.abs(c / on[0] - 1) > 1e-6); }), alike = (name) => (layered ? Math.max(CLOSE[name], 0.01) : CLOSE[name]);
   // the same device and edit, spelled o
   const spelled = (name, o, opts = {}) => { let d; judge(name, () => { const from = start(o); d = onto(s, next, o); return { b: carried(d, from), was: gap(state, from, opts).gap, ...(!sameCells && (o.slow || o.fixed) && { close: coarse }) }; }, { ...opts, after: [whole, () => d] }); };
   spelled('lists', { lists: true });
@@ -343,10 +346,10 @@ export function runCase(compile, family, k, show = false) {
     const c = whole.carry(held); if (!c.ok) throw new Skip('held');
     return { a: go(whole, now.c, {}), b: go(whole, c, { I: { right: 0 } }), close: 0.02 };
   });
-  judge('halves', () => { const half = onto(s, edit.to(s, 0.5)), end = half.edit(patchOf(define(edit.to(s, 0.5)), define(next))), m = carried(half, state); if (!m.c.ok) throw new Skip('half refused'); const same = sameCells && half.x.length === whole.x.length, b = carried(end, m.c); return { b: { c: b.c, said: b.said || m.said }, close: same ? CLOSE.halves : coarse }; }, { mayMiss: true });
+  judge('halves', () => { const half = onto(s, edit.to(s, 0.5)), end = half.edit(patchOf(define(edit.to(s, 0.5)), define(next))), m = carried(half, state); if (!m.c.ok) throw new Skip('half refused'); const same = sameCells && half.x.length === whole.x.length, b = carried(end, m.c); return { b: { c: b.c, said: b.said || m.said }, close: same ? alike('halves') : coarse }; }, { mayMiss: true });
   if (now.c.ok) {
     const home = device(s).dev;
-    judge('back', () => { const b = carried(home, now.c); return { a: { c: state, said: false }, b: { c: b.c, said: b.said || now.said }, close: sameCells ? CLOSE.back : coarse }; }, { mayMiss: true });
+    judge('back', () => { const b = carried(home, now.c); return { a: { c: state, said: false }, b: { c: b.c, said: b.said || now.said }, close: sameCells ? alike('back') : coarse }; }, { mayMiss: true });
     if (closed && plan.how !== 'mid' && plan.how !== 'stepping' && plan.how !== 'opening' && !s.ends.left.metal) judge('back: biased between', () => {
       const at = plan.how === 'rest' ? 0 : plan.V, held = home.solve({ from: state, V: { right: at } }), there = whole.solve({ from: whole.carry(held), V: { right: at + 0.2 } }); if (!there.ok) throw new Skip(there.reason);
       const b = carried(home, there), z = b.c.ok ? home.solve({ from: b.c, V: { right: at } }) : b.c; if (b.c.ok && !z.ok) throw new Skip(z.reason);
@@ -391,7 +394,8 @@ export function runCase(compile, family, k, show = false) {
   if (edit.other && ![...edit.names, edit.other].includes('boundary')) {
     const both = edit.and(next), first = edit.and(s), then = (a, b, d, c) => carried(d.edit(patchOf(define(a), define(b))), c);
     const chain = (mid) => { const d = onto(s, mid), m = carried(d, state); if (!m.c.ok) throw new Skip('refused between'); const e = then(mid, both, d, m.c); return { c: e.c, said: e.said || m.said }; };
-    const at = () => { const c = carried(onto(s, both), state); return { c, close: !c.c.ok || (c.c.x.length === state.x.length) ? CLOSE.commute : coarse }; };
+    let once;
+    const at = () => { const c = (once ??= carried(onto(s, both), state)); return { c, close: !c.c.ok || (c.c.x.length === state.x.length) ? alike('commute') : coarse }; };
     out.edit += ` (and ${edit.other})`;
     judge('commute: one, then the other', () => { const { c, close } = at(); return { a: chain(next), b: c, close }; }, { mayMiss: true });
     judge('commute: the other, then the one', () => { const { c, close } = at(); return { a: chain(first), b: c, close }; }, { mayMiss: true });
@@ -421,6 +425,20 @@ export function runCase(compile, family, k, show = false) {
   return out;
 }
 
+// What each case came to, relation by relation: { 'salt · halves': 'oos-…' }, a letter a case: ok, said, refused both ways, x a failure, - not judged
+export function judgedOf(results) {
+  const n = Math.max(...results.map((q) => q.k)) + 1, out = {};
+  for (const { family, k, relations } of results) for (const [name, v] of Object.entries(relations)) (out[`${family} · ${name}`] ??= Array(n).fill('-'))[k] = typeof v === 'string' ? v[0] : 'x';
+  return Object.fromEntries(Object.entries(out).map(([key, v]) => [key, v.join('')]));
+}
+// This run beside a summary: what fails and isn't listed (fresh), or three times as far (worse); what was judged there and isn't here, or passed and is now only said
+// or refused (lost: a judge that judges less finds less); and what failed there and passes (mended: passes, not merely is gone)
+export function beside(saved, judged, failures) {
+  const known = saved.failures, at = (id) => { const [, family, k, name] = /^(\S+) (\d+) · (.*)$/.exec(id); return judged[`${family} · ${name}`]?.[+k]; }, lost = [];
+  for (const [key, was] of Object.entries(saved.judged)) [...was].forEach((v, k) => { const now = judged[key]?.[k] ?? '-', [family, name] = key.split(/ · (.*)/); if ((v === 'o' && /[sr-]/.test(now)) || (v !== '-' && now === '-') || (/[sx]/.test(v) && now === 'r')) lost.push(`${family} ${k} · ${name}: ${{ '-': 'not judged', s: 'said', r: 'refused' }[now]}`); });
+  return { lost, fresh: failures.filter((f) => !(f.id in known)), worse: failures.filter((f) => f.id in known && !(f.gap <= 3 * known[f.id])), mended: Object.keys(known).filter((id) => /[os]/.test(at(id) ?? '-')) };
+}
+
 // --- run
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2), flag = (name, or) => { const k = argv.indexOf(`--${name}`); return k < 0 ? or : argv[k + 1]; }, has = (name) => argv.includes(`--${name}`);
@@ -446,14 +464,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const line = (f) => `  ${f.id} (${f.edit}, ${f.state}): ${f.gap}: ${f.what}`;
   if (dead.length) { console.log(`Families none of whose cases ran, so nothing in them is judged: ${dead.join(', ')}`); process.exitCode = 1; }
   if (saved) {
-    const known = new Set(Object.keys(saved.failures)), worse = failures.filter((f) => known.has(f.id) && !(f.gap <= 3 * saved.failures[f.id])), fresh = failures.filter((f) => !known.has(f.id)), now = new Set(failures.map((f) => f.id)), mended = Object.keys(saved.failures).filter((id) => !now.has(id));
-    // (a judge that judges less finds less)
-    const thin = words.length ? [] : Object.entries(saved.tally).filter(([key, t]) => (tally[key]?.of ?? 0) < 0.9 * t.of).map(([key]) => key);
+    const { lost: all, worse, fresh, mended } = beside(saved, judgedOf(results), failures), lost = all.filter((q) => names.includes(q.split(' ')[0]));
     if (mended.length) console.log(`Passing now, failing in bench/carry.json (save the summary): ${mended.join('; ')}`);
-    if (thin.length) { console.log(`Judged less often than the summary has it: ${thin.join('; ')}`); process.exitCode = 1; }
+    if (lost.length) { console.log(`Judged in bench/carry.json, and not here, or no longer ok:\n  ${lost.join('\n  ')}`); process.exitCode = 1; }
     if (worse.length) { console.log(`Three times what the summary has, or more:\n${worse.map(line).join('\n')}`); process.exitCode = 1; }
     if (fresh.length) { console.log(`New failures:\n${fresh.map(line).join('\n')}`); process.exitCode = 1; } else console.log("No failures beyond bench/carry.json's.");
   } else if (failures.length) console.log(`Failures (rerun one: npm run carry -- <family> <case>), the largest first:\n${failures.sort((a, b) => (Number.isFinite(+b.gap) ? +b.gap : 1e9) - (Number.isFinite(+a.gap) ? +a.gap : 1e9)).map(line).join('\n')}`);
-  if (has('save') && !dead.length) { writeFileSync(file, `${JSON.stringify({ n: N, tally, failures: Object.fromEntries(failures.map((f) => [f.id, f.gap]).sort(([a], [b]) => (a < b ? -1 : 1))) }, null, 1)}\n`); console.log('Saved bench/carry.json'); }
+  if (has('save') && !dead.length) { writeFileSync(file, `${JSON.stringify({ n: N, judged: judgedOf(results), failures: Object.fromEntries(failures.map((f) => [f.id, f.gap]).sort(([a], [b]) => (a < b ? -1 : 1))) }, null, 1)}\n`); console.log('Saved bench/carry.json'); }
   process.exit();
 }

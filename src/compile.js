@@ -157,9 +157,11 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
     }
   }
   const drives = new Map();
+  let key = null;
   const model = {
-    // (the records too: two models of one definition whose records differ are two models)
-    key: hash(JSON.stringify(def, plain) + JSON.stringify(recs, plain) + L.keys.join()),
+    // (the records too: two models of one definition whose records differ are two models. Made when first asked: a device a carry
+    // passes through has no state anyone keeps, and the words are a quarter of a compile)
+    get key() { return (key ??= hash(JSON.stringify(def, plain) + JSON.stringify(recs, plain) + L.keys.join())); },
     // (the definition it was compiled from, its own copy, and the options: regrid, edit and a drive
     // kind's variant compile from them, carry.js)
     definition: def, options: Object.freeze({ records: rewrite, checkGauge, ties }),

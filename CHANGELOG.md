@@ -23,6 +23,15 @@ major version.
 - **An edit that moves both a charge and an ion total says two things**, `carry.charge` and `carry.amount`, not one inside the other.
   `carry.charge` still carries `amounts`.
 
+- **A longer region grows where it is neutral.** The depletion, accumulation and double layers beside its faces keep their width: they are as wide as their charge and the
+  voltage across them make them, whatever lies past. A MOS capacitor's bulk made 10% longer with its contact open used to be 0.14 V off and stall at the next step; it now stays within 0.2 mV of
+  where it was. A perovskite's ion layers no longer stretch with its film.
+- **A region made longer or shorter past a port's window leaves the window's contents in it**, and a porous electrode keeps its charge and its ions, whichever terminals are held.
+- **A cell with no terminal at a voltage**, one end at a current and the other behind a series resistance, could stall at its first step, or say its voltage diverged, from any start where both ends are
+  blocking plates, as a MOS capacitor's are, and now and then elsewhere. Kirchhoff's law now sets the cell's level outright: V = V_s + I·R at every step. Its edits carry, too.
+- **A width put back in the same edit that opens a valve between two chambers, or switches a reaction on**, gives each total what a cold start has.
+- **A thickness slider is a little quicker**: a move of `perovskiteCell()`'s takes about a tenth less time.
+
 ## 2.4.0 (2026-12-12)
 
 A state carried onto an edited or regridded device (`carry`, `regrid`, `edit`, and every `live().edit`) now starts from the

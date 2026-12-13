@@ -76,6 +76,52 @@ test('a junction whose donors are ions that barely move, reverse biased, its n s
   for (const f of [1.002, 0.998]) { const c = ok(dev.edit({ 'regions/n/length': f * 1e-6 }).carry(s)); assert.equal(c.x.length, s.x.length); c.c['D+'].forEach((v, k) => { if (c.region[k] === 0 && c.region[k + 1] === 0) same(v, s.c['D+'][k], 2e-6, `×${f}, at ${c.x[k]} m`); }); }
 });
 
+test('a MOS capacitor\'s bulk made longer and shorter, its contact open, at a current and behind a resistance: the length is the neutral bulk\'s, its depletion layer and its voltage as they were', () => {
+  for (const k of [0, 8]) {
+    const { def } = families.mos(rng(hash('mos') + k)), dev = compile(def), s = ok(dev.solve()), L = def.regions[0].length;
+    for (const [how, drive] of [['open', { by: 1e-6, I: { left: 0 } }], ['1 A/m²', { by: 1e-9, I: { left: 1 } }], ['behind R', { by: 1e-8, V: { left: 0.01 }, R: { left: 1e-3 } }]]) {
+      const from = ok(dev.advance({ from: s, ...drive, ...fast }));
+      for (const f of [1.1, 0.95]) { const what = `mos ${k}, ${how}, ×${f}`, next = dev.edit({ 'regions/bulk/length': f * L }), c = ok(next.carry(from), what), on = ok(next.advance({ from: c, by: 1e-9, ...fast, numerics: { maxAttempts: 200 } }), what); for (const r of [c, on]) near(r.terminals.left.V, from.terminals.left.V, 5e-4, `${what}: V`); }
+    }
+    // (and beside the oxide, the carriers of the new device's own rest)
+    const next = dev.edit({ 'regions/bulk/length': 1.1 * L }), c = ok(next.carry(s)), cold = ok(next.solve()), most = cold.c['h+'].find(Number.isFinite); c.c['h+'].forEach((v, g) => { if (Number.isFinite(v)) near(v, cold.c['h+'][g], 5e-3 * most, `holes at ${c.x[g]} m`); });
+  }
+});
+
+test('a slider dragged out and back twenty times with no time between, a film\'s ion layers in mid-run: each layer as it was, to a few parts in a thousand', () => {
+  let d = compile({ T: 298.15, species: [{ name: 'K+', z: 1 }, { name: 'Cl-', z: -1 }], materials: { w: { epsr: 78, species: { 'K+': ion(1e-9), 'Cl-': ion(1e-9) } } }, regions: [{ name: 'one', material: 'w', length: 1e-6, c0: { 'K+': 1, 'Cl-': 1 } }], contacts: { left: plate(0), right: plate(0.3) } });
+  const s = ok(d.advance({ from: ok(d.solve({ V: { right: 0 } })), by: 2e-6, V: { right: 0.3 }, ...fast })); let c = s;
+  for (let k = 0; k < 20; k++) for (const f of [1.02, 1.05, 1.1, 1.05, 1.02, 1]) { d = d.edit({ 'regions/one/length': f * 1e-6 }); c = ok(d.carry(c)); }
+  for (const n of ['K+', 'Cl-']) { const most = s.c[n].reduce((m, v) => Math.max(m, v), 0); s.c[n].forEach((v, g) => near(c.c[n][g], v, 1e-2 * most, `${n} at ${s.x[g]} m`)); }
+});
+
+test('a porous electrode in part of a region, the region made longer and shorter past it, however the cell is driven: the electrode keeps its ions and its charge, and what is new is neutral', () => {
+  const L = 1e-5, dev = (window) => compile({ T: 300, species: [{ name: 'K+', z: 1 }, { name: 'Cl-', z: -1 }, { name: 'M+', z: 1 }, { name: 'e-', z: -1 }], materials: { water: { epsr: 0, species: { 'K+': ion(2e-9, -283000), 'Cl-': ion(2e-9, -131000), 'M+': ion(1e-9, 70000) } } },
+    regions: [{ name: 'r0', material: 'water', length: L, c0: { 'K+': 30, 'M+': 50, 'Cl-': 80 } }, { name: 'r1', material: 'water', length: L, c0: { 'K+': 20, 'M+': 60, 'Cl-': 80 } }], interfaces: { 'r0|r1': { phi: 'uncharged', species: {} } }, contacts: { left: { bath: { c: { 'K+': 20, 'Cl-': 20 }, reference: 'Cl-', sealed: ['M+'] }, V: 0 }, right: { phi: 'uncharged' } },
+    ports: { el: { region: 'r1', window, terminal: 'e-', I: 0, area: 4e4, capacitance: { C: 0.3, zeroCharge: 0 }, reactions: [{ equation: 'M+ + e- = M(s)', fixed: { 'M(s)': 0 }, k0: 2e-8, alpha: 0.5 }] } }, grid: { hmin: 4e-7, hmax: 3e-6 } });
+  for (const window of [[L, 2 * L], [1.2 * L, 1.7 * L]]) {
+    const d = dev(window), s = ok(d.solve()), at = s.terminals.el.V, inside = (r, n) => { let sum = 0; for (let g = 1; g < r.x.length; g++) { const [a, b] = [Math.max(r.x[g - 1], window[0]), Math.min(r.x[g], window[1])]; if (b > a && r.region[g - 1] === 1) sum += (b - a) * 0.5 * (r.c[n][g - 1] + r.c[n][g]); } return sum; };
+    for (const [how, drive] of [['left at V', {}], ['left behind R', { V: { left: 0.01 }, R: { left: 1e-3 } }], ['left at 1 A/m², el at V', { I: { left: 1 }, V: { el: at } }], ['left and el behind R', { V: { left: 0.01, el: at }, R: { left: 1e-3, el: 1e-3 } }]]) {
+      const from = ok(d.advance({ from: s, by: 1e-8, ...drive, ...fast }), how);
+      for (const f of window[1] < 2 * L ? [1.1, 0.8, 1.5] : [1.1, 1.5]) {
+        const what = `${window}, ${how}, ×${f}`, next = d.edit({ 'regions/r1/length': f * L }), c = ok(next.carry(from), what), on = ok(next.advance({ from: c, by: 1e-9, ...fast }), what), back = ok(next.edit({ 'regions/r1/length': L }).carry(c), what);
+        if (drive.V?.el === undefined) same(c.terminals.el.charge, from.terminals.el.charge, 1e-9, `${what}: its charge`); near(on.terminals.el.V, from.terminals.el.V, 2e-3, `${what}: V`);
+        for (const n of ['K+', 'Cl-']) same(inside(c, n), inside(from, n), 2e-2, `${what}: ${n} in the electrode`);
+        near(back.terminals.el.V, from.terminals.el.V, 1e-5, `${what}: V, and back`);
+      }
+    }
+  }
+});
+
+test('no terminal at a voltage, one behind a resistance: a junction, of a semiconductor or of two salt solutions, lengthened, or an ion in it less soluble: each carried, the voltage what the currents make it', () => {
+  const liquid = compile({ T: 298.15, library: [aqueous(['Na+', 'Cl-'])], regions: [{ name: 'junction', material: 'water', length: 200e-9, c0: { 'Na+': 30, 'Cl-': 30 } }], contacts: { left: bath({ 'Na+': 100, 'Cl-': 100 }, { reference: 'Cl-', V: 0 }), right: bath({ 'Na+': 10, 'Cl-': 10 }, { reference: 'Cl-', I: 0 }) }, grid: { hmin: 2e-10, hmax: 5e-9 } });
+  const junction = compile(families.junction(rng(hash('junction') + 4)).def), L = junction.definition.regions.find((r) => r.name === 'a').length;
+  for (const [name, dev, patch] of [['a junction', junction, { 'regions/a/length': 1.1 * L }], ['a liquid junction', liquid, { 'materials/water/species/Na+/mu0': liquid.definition.materials.water.species['Na+'].mu0 + 500 }], ['a liquid junction', liquid, { 'regions/junction/length': 220e-9 }]]) {
+    const from = ok(dev.advance({ from: ok(dev.solve()), by: 1e-8, V: { left: 0.01 }, R: { left: 1e-3 }, ...fast })), next = dev.edit(patch), c = ok(next.carry(from), name), on = ok(next.advance({ from: c, by: 1e-9, ...fast }), name);
+    for (const r of [c, on]) { near(r.terminals.left.V, 0.01, 1e-7, `${name}: V`); near(r.terminals.right.V, from.terminals.right.V, 2e-3, `${name}: the open end's`); }
+  }
+});
+
 test('a transistor whose base is held all through by its wire, the base made thinner and thicker: the collector current is the new one\'s', () => {
   const n = units.perCm3(1e17), dev = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'emitter', material: 'Si', length: 3e-7, donors: 10 * n }, { name: 'base', material: 'Si', length: 2e-7, acceptors: n }, { name: 'collector', material: 'Si', length: 6e-7, donors: n / 10 }], bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
     contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 1 }) }, ports: { base: { region: 'base', terminal: 'h+', species: { 'h+': 'equilibrium' }, V: 0.6 } }, grid: { hmin: 5e-10, hmax: 2e-8 } });
@@ -297,6 +343,20 @@ test('the same pulse: its ions stopped and let go again remember their dose; and
   for (const c of [2.82828, 2.82829]) {
     const open = go([{ 'contacts/right': bath({ 'K+': c, 'Cl-': c }, { reference: 'phi', V: 0 }) }]), full = ok(open.d.solve({ from: open.s })), shut = go([{ 'contacts/right': plate(0) }, { geometry: neck(0.25) }], open.d, full).s;
     for (const v of shut.c['K+']) same(v, c, 1e-6, `${c} mM, sealed and narrowed`);
+  }
+});
+
+test('a width put back in the same edit that joins two chambers, or switches a reaction on: each total as c0 makes it in that shape, as in two edits', () => {
+  const L = 1e-6, neutral = { D: 1e-9, cRef: 10, mu0: 0 }, seals = { left: plate(0), right: plate(0) }, grid = (n) => ({ hmin: L / n, hmax: L / n, ratio: 1, minCells: n }), shape = (x, f) => ({ area: { x, values: [1, 1, f, 1, 1].map((v) => v * 1e-12) } });
+  // a valve between two, the left one's salt written thickest beside it
+  const at = [0, 0.75, 1, 1.25, 2].map((x) => x * L), link = (t) => ({ dipole: 0, species: { K: t, Cl: t } }), c = { x: [0, 0.75 * L, L], values: [1, 1, 33] };
+  const shut = compile({ T: 300, species: [{ name: 'K', z: 1 }, { name: 'Cl', z: -1 }], materials: { w: { epsr: 78, species: { K: neutral, Cl: neutral } } }, regions: [{ name: 'a', material: 'w', length: L, c0: { K: c, Cl: c } }, { name: 'b', material: 'w', length: L, c0: { K: 1, Cl: 1 } }], contacts: seals, interfaces: { 'a|b': link('blocked') }, geometry: shape(at, 1), grid: grid(40) });
+  // and a pulse of A and B in a neck, 2 A = B off
+  const neck = [0, 0.4, 0.5, 0.6, 1].map((x) => x * L), pulse = { x: [0, 0.32 * L, 0.5 * L, 0.68 * L, L], values: [1, 1, 11, 1, 1] };
+  const off = compile({ T: 300, species: [{ name: 'A', z: 0 }, { name: 'B', z: 0 }], materials: { w: { epsr: 78, species: { A: neutral, B: neutral } } }, regions: [{ name: 'a', material: 'w', length: L, c0: { A: pulse, B: pulse } }], contacts: seals, bulkReactions: [{ equation: '2 A = B', kf: { w: 0 } }], geometry: shape(neck, 1), grid: grid(50) });
+  for (const [what, dev, places, change, held] of [['a valve', shut, at, { 'interfaces/a|b': link('equilibrium') }, (r) => r.c.K[0]], ['a reaction', off, neck, { 'bulkReactions/0/kf': { w: 1e3 } }, (r) => r.c.A[0] + 2 * r.c.B[0]]]) {
+    const narrow = dev.edit({ geometry: shape(places, 0.1) }), s = ok(narrow.solve({ from: ok(narrow.carry(ok(dev.solve()))) })), both = narrow.edit({ geometry: shape(places, 1), ...change });
+    same(held(ok(both.solve({ from: ok(both.carry(s), what) }))), held(ok(both.solve())), 1e-9, what);
   }
 });
 

@@ -12,7 +12,7 @@ import { solve as solveCore, steadyWarnings } from '../src/steady.js';
 import { advance as advanceCore } from '../src/advance.js';
 import { branch as branchCore } from '../src/branch.js';
 import { stability as stabilityCore } from '../src/stability.js';
-import { stateModel } from '../src/carry.js';
+import { stateModel, currentUnread } from '../src/carry.js';
 import { leftMissing } from '../src/mode-shapes.js';
 import { fig, figLength, spots } from '../src/plain-words.js';
 import { families, rng, hash } from '../bench/families.js';
@@ -142,7 +142,6 @@ const CASES = {
   'advance.estimate-lost': { stays: 'it asks for a second run to compare with, which has no estimate either', make: () => { const dev = diode(), { state } = ok(dev.solve()), run = (step) => dev.advance({ from: { ...state, time: 0, carried: { lost: 'the step ending at t=1e-12: its back-substitution stalled' } }, by: 1e-9, V: { right: 0.01 }, step }); return { r: run(5e-12), heed: (w, r) => { const s = run(numberAfter(w.message, 'step')); assert.ok(Math.abs(ok(s).terminals.right.current / r.terminals.right.current - 1) < 0.1); return r; } }; } },
   'advance.change-floor': { note: true, make: () => ({ r: fading() }) },
   'carry.restart': { note: true, make: () => { const dev = diode(); return { r: dev.edit({ 'regions/n/length': 1.1e-6 }).carry(ok(dev.advance({ from: ok(dev.solve()), by: 1e-9, V: { right: 0.2 } }))) }; } },
-  'carry.current': { make: () => { const dev = twoRooms(), next = dev.edit({ 'ports/el/area': 5e4 }); return { r: next.carry(ok(dev.advance({ from: ok(dev.solve()), by: 1e-9, I: { el: 1 }, promise: false }))), heed: (w, r) => ok(next.advance({ from: r, by: 1e-10, promise: false })) }; } },
   'carry.charge': { make: () => { const dev = gated({ g1: [0, 6e-7] }); return { r: dev.edit({ 'ports/g1/window': [0, 3e-7] }).carry(ok(dev.solve())), heed: () => { const split = gated({ ga: [0, 3e-7], gb: [3e-7, 6e-7] }), s = ok(split.advance({ from: ok(split.solve()), by: 0.1, V: { gb: 0 } })); assert.ok(Math.abs(s.terminals.ga.charge - 0.0899) < 1e-3); return s; } }; } },
   'carry.charge, its doping': { make: () => { const ND = units.perCm3(1e16), dev = (N, c) => compile({ T: 300, species: [{ name: 'e-', z: -1 }], materials: { Si: { epsr: 11.7, species: { 'e-': { D: 3.6e-3, mu0: 0, cRef: 48 } } } }, regions: [{ name: 'n', material: 'Si', length: 1e-6, fixedCharge: N * FARADAY, c0: { 'e-': c } }], contacts: { left: plate({ V: 0 }), right: plate({ V: 0 }) } }), d = dev(ND, ND); return { r: d.edit({ 'regions/n/fixedCharge': 2 * ND * FARADAY }).carry(ok(d.solve())), heed: () => dev(2 * ND, 2 * ND).solve() }; } },
   'carry.charge, a new grid': { note: true, make: () => { const dev = cell({ V: 0.1 }); return { r: dev.regrid({ hmin: 5e-10, hmax: 2e-8 }).carry(ok(dev.solve())) }; } },
@@ -182,6 +181,9 @@ test('stability.left: a note, whichever of its causes', () => {
   for (const w of [leftMissing(['compress@0'], 3), leftMissing([], 2)]) assert.deepEqual([problems(w), w.note], [[], true]);
   assert.equal(leftMissing([], 0), null);
 });
+
+// (nor one whose carried state can't have its currents read)
+test('carry.current: the words', () => assert.deepEqual(problems(currentUnread('a singular matrix'), { unsized: true }), []));
 
 test('numbers as code reads them, and places without their nodes', () => {
   assert.deepEqual([1e-6, 0.25, 2.9e6, -385941.2, 0].map((v) => fig(v)), ['1e-6', '0.25', '2.9e6', '-390000', '0']);

@@ -154,10 +154,15 @@ What's been measured:
   answer to look up, so the same device and edit are said another way and have to give the same state: lists in
   another order, a bath or its links, carriers under other names, two halves of an edit, there and back, two edits in either order,
   a nanokelvin more; and no instant edit may move what takes time, no grid what the device holds, and the next frame has to go on. Of 360 random
-  devices (salts, pulses few cells see whole, reacting pools and binding sites, baths, membranes and axons, redox cells, semiconductors), 337 pass
-  all they are asked, 7 are skipped and 16 miss something: φ by 13 mV at one node of a film regridded onto a few dozen cells, or 11% of one concentration at one node beside a steep front, at most. In a longer
+  devices (salts, pulses few cells see whole, reacting pools and binding sites, baths, membranes and axons, redox cells, semiconductors), 341 pass
+  all they are asked, 7 are skipped and 12 miss something: φ by 2 mV, or 11% of one concentration at one node beside a steep front, at most. In a longer
   run (1200) the largest misses are a cross-section and a length edited together at open circuit, whose
   voltage depends on which comes first, or on having gone out and back, by up to 30 mV.
+- **Whether a slider goes on**, `npm run goes-on` (bench/goes-on.js), in CI: the fuzzer above judges what a carry makes, this that
+  there is one. The examples' devices on these pages and the stress families', at rest, at held currents and behind resistances, each with a tenth
+  more length, half as much D again, a capacitance, a rate, a μ°: does the state carry, and does the next nanosecond run from it? All
+  2872 cases do, from every state the device's own steps go on from, a stall that a start 1e-14 RT away doesn't have counted as luck (a drop that corrodes for ever has a steady state, at 10¹² mol/m³ of Fe²⁺, that nothing steps from). `--against path` sets two versions
+  side by side: who goes where the other doesn't, and how far apart the voltages and currents are where both go.
 - **Where it doesn't hold.** On a limit cycle the phase error grows with time (the Brusselator's
   cycle ran fast by 8e-5 of t at the default `rtol`; the state's carried error says so,
   `advance.state-error`, once past 3×). A growing mode started near its unstable steady state can
