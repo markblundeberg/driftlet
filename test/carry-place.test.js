@@ -233,3 +233,28 @@ test('what sits on an electrode in a window of a film stays as it is through an 
     }
   }
 });
+
+// Iron held where its hydroxide covers it all but 1e-20 of its sites: the amount on it no longer says its level, and a carry that asked for it to an ulp had none. At 2.7.0
+// a longer film or more electrode was refused, "Newton stalled at the level of surface species 'Fe(OH)2'".
+test('a passivated electrode takes a longer film as it is, and more electrode with its film spread over it', () => {
+  const L = 1e-4, c = { 'Na+': 100, 'Cl-': 100, 'OH-': 1e-3, 'Fe2+': 1e-3 };
+  c['Cl-'] = c['Na+'] + 2 * c['Fe2+'] - c['OH-'];
+  const sol = aqueous(['Na+', 'Cl-', 'OH-', 'Fe2+'], { epsr: 0 });
+  for (const window of [[0, L], [0, L / 3], undefined]) for (const C of [0.2, undefined]) {
+    const dev = compile({
+      T: 298.15, library: [sol], species: [{ name: 'e-', z: -1 }], regions: [{ name: 'film', material: 'water', length: L, c0: c }],
+      ports: { iron: { region: 'film', ...(window && { window }), terminal: 'e-', V: 0, area: 1 / L, ...(C && { capacitance: { C, zeroCharge: 0 } }), surface: { 'Fe(OH)2': { mu0: -490e3, capacity: 1e-5, theta0: 1e-4 } },
+        reactions: [{ equation: 'Fe2+ + 2 e- = Fe(s)', fixed: { 'Fe(s)': 0 }, k0: 1e-6, alpha: 0.5, bare: true }, { equation: 'Fe(s) + 2 OH- = Fe(OH)2 + 2 e-', fixed: { 'Fe(s)': 0 }, k0: 1e-4, alpha: 0.5 }] } },
+      contacts: { right: bath(c, { reference: 'Cl-', V: 0 }) }, grid: { hmin: L / 80, hmax: L / 20 },
+    });
+    const s = dev.solve(), bare = s.ports.iron.bare[0];
+    assert.ok(s.ok && bare < 1e-20, `${s.reason ?? ''} bare ${bare}`);
+    for (const f of [1.001, 1.1, 1.4]) { const r = dev.edit({ 'regions/film/length': f * L }).carry(s); assert.ok(r.ok, `${window}, C ${C}, ${f} times as long: ${r.reason}`); for (const v of r.ports.iron.theta['Fe(OH)2']) assert.ok(Math.abs(v - 1) < 1e-9, `${f} times as long: coverage ${v}`); }
+    const more = dev.edit({ 'ports/iron/area': 1.25 / L }).carry(s);
+    assert.ok(more.ok, more.reason);
+    for (const v of more.ports.iron.theta['Fe(OH)2']) assert.ok(Math.abs(v - 0.8) < 1e-6, `on a quarter more electrode: coverage ${v}`);
+    if (!C) continue; // (a metal laid bare at a volt, with no layer to charge, jumps: device.md, "Without a double layer")
+    const on = dev.edit({ 'ports/iron/area': 1.25 / L }).advance({ from: more, by: 1e-9, promise: false });
+    assert.ok(on.ok, `${window}, C ${C}: ${on.reason}`);
+  }
+});

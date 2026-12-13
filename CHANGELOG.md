@@ -18,7 +18,7 @@ major version.
   permittivity, could find no first guess between two baths, even two alike.
 - **An electrode port with something on its surface** (`surface`) takes an edit: nudging its `capacitance` or `area` threw "Cannot read
   properties of undefined", and lengthening its region past a `window` that stays put changed the coverage in the window's last cell, to as
-  much as twice what it was, or refused. The coverage now stays as it is.
+  much as twice what it was, or refused. The coverage now stays as it is, on an electrode a film has passivated too.
 - **Ferri/ferrocyanide solves cold.** An electrode under an analytic `diffuse` layer whose couple is a multivalent anion refused a cold
   `solve()` at a voltage, in 10 or 100 mM of salt, more often than not; it's now started once more with its double layer balanced.
 - **A cold `advance()` that finds no rest says so.** At a held current or behind a resistance, where the device's rest couldn't be found, it

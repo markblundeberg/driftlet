@@ -1338,6 +1338,11 @@ function amountsFor(model, { byGroup, was, now, backed }, to, level, place) {
       two.fill(0);
       if (place) { two[0] = old[k].amount[0]; two[1] = old[k].amount[1]; } else addShare(two, old, boxes, (x) => x === b);
       out[b.st.index] = two[0] + two[1];
+      // (a surface's coverage comes out no fuller and no barer than it was beside it: a sliver of a box, its share a difference of two, is 1e-10 of itself out, and a full one past full)
+      if (!place && /^port:/.test(b.st.record)) {
+        const beside = old.filter((o) => o.hi > b.lo && o.lo < b.hi).map((o) => (o.amount[0] + o.amount[1]) / o.measure);
+        if (beside.length) out[b.st.index] = Math.min(Math.max(out[b.st.index], beside.reduce((m, v) => Math.min(m, v)) * b.measure), beside.reduce((m, v) => Math.max(m, v)) * b.measure);
+      }
     });
   }
   for (const st of L.stores) {
@@ -1357,8 +1362,10 @@ function amountsFor(model, { byGroup, was, now, backed }, to, level, place) {
   return out;
 }
 
+const SAME = 64 * Number.EPSILON; // an amount as it was, of itself
 // Unknowns near those amounts and charges: each compartment's levels, and an uncharged terminal's V̂, moved by the logarithm of what
-// it should hold over what it does, a few times over (an ideal store's is exact, a statistics model's near)
+// it should hold over what it does, a few times over (an ideal store's is exact, a statistics model's near; a lone one on sites, a host's or a surface's, by its own
+// inverse, its amount next to nothing to its level where it is all but full)
 function start(model, amounts, charges, u, uLo, drive) {
   const L = model.layout, D = model.facts, ws = sample(model).ws, two = new Float64Array(2), lists = D.compartments.lists.map((rows) => ({ rows: rows.filter((r) => r < L.n && (L.kind[r] === 'level' || L.kind[r] === 'amount')), stores: [] }));
   for (const st of L.stores) if (Number.isFinite(amounts[st.index])) lists[D.compartments.id[st.row]].stores.push(st);
@@ -1370,7 +1377,10 @@ function start(model, amounts, charges, u, uLo, drive) {
       let want = 0, has = 0;
       for (const st of stores) { want += amounts[st.index]; has += ws.amount[st.index]; }
       if (!(want > 0 && has > 0 && has < Infinity)) continue;
-      const d = Math.log(want / has);
+      if (Math.abs(want - has) <= SAME * has) continue;
+      const lone = stores.length === 1 && rows.length === 1 && L.kind[rows[0]] === 'level' && stores[0].law !== ideal && stores[0].law.inverse ? stores[0] : null, own = lone ? Array.from(lone.inputs[0].form.slots).indexOf(rows[0]) : -1;
+      const exact = own < 0 ? NaN : (lone.law.inverse(lone.params, want) - affine(lone.inputs[0], u, uLo, drive, two)) / lone.inputs[0].form.weights[own];
+      const d = Number.isFinite(exact) ? exact : Math.log(want / has);
       far = Math.max(far, Math.abs(d));
       for (const r of rows) if (L.kind[r] === 'level') by(r, d); else { u[r] *= want / has; uLo[r] *= want / has; }
     }
@@ -1846,7 +1856,7 @@ function project(model, u, uLo, drive, levels, amounts, charges, pins) {
   evaluate(model, before.u, before.uLo, before.V, before.ws);
   x.V.set(drive);
   const diagnostics = { iterations: 0, factorizations: 0 }, implied = new Float64Array(L.n);
-  const gain = { charges: new Map([...charges].map(([t, target]) => [t, target - before.ws.S[L.terminalSlot[t]]])), amounts: Float64Array.from(amounts, (v, k) => (Number.isFinite(v) ? v - before.ws.amount[k] : 0)) };
+  const gain = { charges: new Map([...charges].map(([t, target]) => [t, target - before.ws.S[L.terminalSlot[t]]])), amounts: Float64Array.from(amounts, (v, k) => (Number.isFinite(v) && Math.abs(v - before.ws.amount[k]) > SAME * Math.abs(v) ? v - before.ws.amount[k] : 0)) }; // (an amount's rounding asked of a full surface is its level at any height)
   const newton = stepNewton(model, PROJECT, diagnostics);
   const why = projectStart(model, x, (equation, at) => newton(equation, at, FLOOR), before, storagePlan(model), pins.size ? pins : null, levels, false, implied, gain);
   need(!why, `putting the carried state on the new device's algebraic rows (Gauss, its faces, its terminals) at its amounts: ${why}`, { kind: 'unplaced' });
