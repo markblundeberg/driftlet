@@ -299,9 +299,9 @@ interfaces: {
     species: { 'K+': { type: 'permeability', P: 1e-8 }, 'A-': 'blocked' },
   },
   'Pt|sol': {                                                      // an electrode
-    capacitance: { C: 0.2, zeroCharge: -0.4 },
+    capacitance: { C: 0.2, zeroCharge: 0.3 },
     diffuse: { epsr: 78.4 },
-    reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-4, alpha: 0.5 }],
+    reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 0.05, alpha: 0.5 }],
   },
 }
 ```
@@ -423,10 +423,10 @@ would short-circuit the kinetics. Nothing crosses a metal's face but by a reacti
 stoichiometric coefficients ($`\nu < 0`$ consumed, $`\nu > 0`$ produced by the forward reaction):
 
 ```js nocheck
-{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-4, alpha: 0.5 }             // a metal on one side
-{ equation: 'Ag+ + e- = Ag(s)', fixed: { 'Ag(s)': 0 }, k0: 1e-3 }  // Ag⁺ + e⁻ ⇌ Ag(s)
-{ equation: 'Li+(left) = Li+(right)', k0: 1e-3 }                   // Li⁺ transfer
-{ nu: { 'e-': -1, 'Fe3+': -1, 'Fe2+': 1 }, k0: 1e-4, alpha: 0.5 }  // the first, as nu
+{ equation: 'Fe3+ + e- = Fe2+', k0: 0.05, alpha: 0.5 }             // a metal on one side: this couple's rate on platinum
+{ equation: 'Ag+ + e- = Ag(s)', fixed: { 'Ag(s)': 0 }, k0: 2.5, alpha: 0.26 }  // Ag⁺ + e⁻ ⇌ Ag(s), as measured
+{ equation: 'Li+(left) = Li+(right)', k0: 1e-3 }                   // Li⁺ transfer (the rate illustrative)
+{ nu: { 'e-': -1, 'Fe3+': -1, 'Fe2+': 1 }, k0: 0.05, alpha: 0.5 }  // the first, as nu
 ```
 
 In an equation, terms are separated by ` + ` (with spaces), sides by `=`, a coefficient is an
@@ -460,13 +460,14 @@ $`RT\ln(10)/(\alpha nF)`$ on the reduction side and $`RT\ln(10)/((1-\alpha)nF)`$
 A measured slope gives the product $`\alpha n`$ or $`(1-\alpha)n`$, respectively.
 For a textbook heterogeneous rate constant $`k^\circ`$ defined at a common $`c_\mathrm{ref}`$,
 convert cm/s to m/s and multiply by $`c_\mathrm{ref}`$ in mol/m³ to get `k0`. At 1 M,
-1 cm/s gives `k0: 10` mol/(m²·s).
+1 cm/s gives `k0: 10` mol/(m²·s). (Fe³⁺/Fe²⁺ on platinum is measured at 2e-3 to 3e-2 cm/s, and silver in Ag⁺ at
+24 A/cm² for 1 M, $`k_0`$ = 2.5: N. Tanaka and R. Tamamushi's tables, Electrochim. Acta 9, 963 (1964).)
 
 **Marcus–Hush–Chidsey kinetics** replaces `alpha` with `lambda`, the reorganization energy (J/mol;
 `units.eV(0.5)` for 0.5 eV), for one electron to or from a metal (its carrier with $`|\nu z| = 1`$):
 
 ```js nocheck
-{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-4, lambda: units.eV(0.5) }
+{ equation: 'Fe3+ + e- = Fe2+', k0: 0.05, lambda: units.eV(0.5) }
 ```
 
 Butler–Volmer's exponentials stand for one electron level in the metal. The metal has a band
@@ -1167,7 +1168,7 @@ ports: {
   iron: {
     region: 'film', terminal: 'e-', V: -0.5,
     area: 1 / 100e-6,           // m²/m³: a film 100 µm thick on the metal
-    reactions: [
+    reactions: [ // (illustrative rates)
       { equation: 'Fe2+ + 2 e- = Fe(s)', fixed: { 'Fe(s)': 0 }, k0: 5e-6, alpha: 0.5 },
       { equation: 'O2 + 2 H2O + 4 e- = 4 OH-', fixed: { H2O: -237.13e3 }, k0: 3e-9, alpha: 0.125 },
     ],
@@ -1217,7 +1218,7 @@ ports: {
   iron: {
     region: 'film', terminal: 'e-', V: 0, area: 1 / 100e-6,
     surface: { 'Fe(OH)2': { mu0: -490e3, capacity: 2e-5, theta0: 1e-6 } }, // theta0: the start
-    reactions: [
+    reactions: [ // (illustrative rates)
       { equation: 'Fe2+ + 2 e- = Fe(s)', fixed: { 'Fe(s)': 0 }, k0: 5e-6, alpha: 0.5, bare: true },  // dissolves where bare
       { equation: 'Fe(s) + 2 OH- = Fe(OH)2 + 2 e-', fixed: { 'Fe(s)': 0 }, k0: 1e-4, alpha: 0.5 }, // the film forms, on bare sites
       { equation: 'O2 + 2 H2O + 4 e- = 4 OH-', fixed: { H2O: -237.13e3 }, k0: 3e-9, alpha: 0.125 }, // on film or not

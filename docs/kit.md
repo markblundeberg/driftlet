@@ -256,8 +256,9 @@ import { compile } from 'driftlet';
 import { aqueous, metal, ohmic, half, level, polarization } from 'driftlet/kit';
 
 const silver = half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 });
-// a silver face: a Stern capacitor about an assumed point of zero charge, its diffuse layer analytic
-const face = { capacitance: { C: 0.2, zeroCharge: 0.1 }, diffuse: { epsr: 78.3 }, reactions: [{ ...silver, k0: 1e-3, alpha: 0.5 }] };
+// a silver face at its measured rate: a Stern capacitor assumed uncharged at rest, its diffuse layer analytic
+const zeroCharge = { E: 0, vs: { ...silver, at: { 'Ag+': 10 } } };
+const face = { capacitance: { C: 0.2, zeroCharge }, diffuse: { epsr: 78.3 }, reactions: [{ ...silver, k0: 2.5, alpha: 0.26 }] };
 const r = compile({
   T: 298.15,
   library: [aqueous(['Ag+', 'NO3-'], { epsr: 0 }), metal('Ag')],
@@ -271,11 +272,11 @@ const r = compile({
   grid: { hmin: 0.1e-6, hmax: 0.5e-6 },
 }).solve();
 const redox = level(r, silver); // V_Ag⁺(x) in the solution, NaN in the metals
-console.log(`redox level at mid-cell: ${redox[r.x.length >> 1].toFixed(4)} V`); // => 0.0239 V
+console.log(`redox level at mid-cell: ${redox[r.x.length >> 1].toFixed(4)} V`); // => 0.0306 V
 // The left electrode's polarization curve, 0.2 V either side of its own level (see below).
 const own = r.V['e-'][0];
 const curve = polarization(r, { interface: 'anode|cell' }, Array.from({ length: 81 }, (_, j) => own - 0.2 + j * 0.005));
-console.log(curve.reactions[0].level.toFixed(4), curve.current[40].toFixed(4), r.terminals.left.current.toFixed(4)); // => 0.0238, -0.6330, -0.6330 (the couple's level there; the current at the metal's own level is the solve's)
+console.log(curve.reactions[0].level.toFixed(4), curve.current[40].toFixed(4), r.terminals.left.current.toFixed(4)); // => 0.0011, -277.9887, -277.9887 (the couple's level there; the current at the metal's own level is the solve's)
 ```
 
 ### Polarization curves: an Evans diagram
@@ -347,16 +348,17 @@ Spread them into the face beside its capacitance, adding the other species' link
 
 ```js
 import { compile, units } from 'driftlet';
-import { bath, hodgkinHuxley, pulse } from 'driftlet/kit';
+import { aqueous, bath, hodgkinHuxley, pulse } from 'driftlet/kit';
 
 // A space-clamped squid axon at their 6.3 °C: sea water on the left, axoplasm on the right.
 const T = 279.45, hh = hodgkinHuxley({ T });
 const outside = { 'Na+': 400, 'K+': 16, 'Cl-': 380, 'A-': 36 }, inside = { 'Na+': 50, 'K+': 400, 'Cl-': 40, 'A-': 410 };
-const D = { 'Na+': 1.334e-9, 'K+': 1.957e-9, 'Cl-': 2.032e-9, 'A-': 0.5e-9 };
+const water = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T }); // D at their temperature
+water.species.push({ name: 'A-', z: -1, cRef: 1000 }); // the anions that don't cross
+water.materials.water.species['A-'] = { D: 0.5e-9, mu0: 0 };
 const dev = compile({
   T,
-  species: Object.keys(D).map((name) => ({ name, z: name.endsWith('+') ? 1 : -1, cRef: 1000 })),
-  materials: { water: { epsr: 0, species: Object.fromEntries(Object.entries(D).map(([name, d]) => [name, { D: d, mu0: 0 }])) } },
+  library: [water],
   regions: [
     { name: 'out', material: 'water', length: 1e-6 },
     { name: 'in', material: 'water', length: 1e-6 },
@@ -364,7 +366,7 @@ const dev = compile({
   interfaces: {
     'out|in': {
       capacitance: { C: units.uFperCm2(1) },
-      diffuse: { epsr: 78.3 },
+      diffuse: { epsr: 85 },
       gates: hh.gates,
       gating: { ...hh.gating, inside: 'in' },
       species: { ...hh.species, 'A-': 'blocked' },

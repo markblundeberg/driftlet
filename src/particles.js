@@ -2,9 +2,9 @@
 // Each dot is a fixed amount of one species, hopping between the cells of a display lattice. The
 // hops' one-way rates are set from the result so that, on average, the dots' density is its
 // concentration and their net crossing rate is its flux: the dots are a stochastic sample of the
-// drift–diffusion solution, not a separate model. Dots are made and unmade by the reactions (each at
-// its one-way rates) and wherever else the flux diverges (light, a port's links), and they enter and
-// leave through the contacts and the faces their species cross.
+// drift–diffusion solution, not a separate model. Dots are made and unmade by the reactions and a
+// port's links (each at its one-way rates) and wherever else the flux diverges (light, a level a port
+// holds), and they enter and leave through the contacts and the faces their species cross.
 //
 // CONTRACT
 //

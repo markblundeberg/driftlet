@@ -399,7 +399,7 @@ const iron = half('Fe3+ + e- = Fe2+');
 const face = {
   capacitance: { C: 0.2, zeroCharge: 0 }, // F/m², and a pzc of 0 V against SHE: the face's own, yours to give
   diffuse: { epsr: 78.4 },                // the solution's double layer (it is strictly neutral)
-  reactions: [{ ...iron, k0: 1e-3 }],
+  reactions: [{ ...iron, k0: 0.05 }], // on platinum, 5e-3 cm/s
 };
 const r = compile({
   T: 298.15,

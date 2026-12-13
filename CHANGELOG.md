@@ -3,6 +3,24 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+The numbers a page copies. Nothing that worked needs changing, but a page made from the electrode, lamp or battery template
+has that template's old constants.
+
+- **`particles()` draws a Hodgkin–Huxley membrane.** Ions crossing by a `conductance` hopped across as if the membrane weren't there
+  (or, with both sides drawn as seas, never crossed). They now cross each way at the channels' own one-way fluxes, Ussing's ratio, as a
+  permeability's do. So do a contact's `velocity`, `conductance` and `exchange`, which were drawn as an open end, and a port's links.
+- **The templates' constants are measured ones, with their source, or say what they were chosen to show.** Fe³⁺/Fe²⁺ on platinum has one `k0`
+  everywhere, 0.05 mol/(m²·s), where three templates had 1e-3, 1e-2 and 10, and its solutions are acid, as Fe³⁺ needs. The voltammogram shows the
+  reversible limit and real platinum beside it (peaks 58 and 100 mV apart). The battery particle is NMC811's: at 1C its
+  reaction costs more voltage than its diffusion, and 5C delivers half the charge. Silver reacts at its measured rate.
+- **The lamp-off template no longer lights silicon past what it can do.** 10¹⁸ cm⁻³ of pairs gave 0.95 V, with Auger recombination left out. It
+  now makes 10¹⁷, Auger in, and the lifetimes read off the curve are the ones put in. (Its 0.400 V after 160 µs was wrong: the line printed 0.374.)
+- **Silicon's sunlight on another semiconductor warns** (`light.silicon`): `siliconSunlight({ material: 'GaAs' })` gave GaAs 40 mA/cm² of pairs, and
+  the most it can have is 31.9.
+- **`describe()`'s dielectric relaxation time** is ε/σ. A p-type layer's was too short, 3 times in silicon and 21 in GaAs.
+
 ## 2.7.0 (2026-12-13)
 
 Light you can turn like a voltage, runs that stop when something happens, and a battery bug fixed: with a voltage table of your own,
