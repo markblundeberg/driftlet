@@ -178,4 +178,9 @@ test("SHE dipped in a bath is an RHE: Fe³⁺/Fe²⁺'s E moves 59 mV a pH unit 
   assert.deepEqual(run(1000, { reference: SHE }).she, []);
   const b = { 'H+': 1, 'Cl-': 1 }, cell = compile({ T, library: [aqueous(['H+', 'Cl-'], { epsr: 0 })], regions: [{ name: 'acid', material: 'water', length: 1e-5, c0: b }], contacts: { left: bath(b, { reference: SHE, V: 0 }), right: bath(b, { reference: SHE, V: 0 }) } }).solve();
   assert.deepEqual(cell.warnings, []);
+  // and a port's bath, its wire read against the water's φ
+  const c = { 'K+': 100, 'H+': 1e-4, 'Cl-': 100.0001 }, port = compile({ T, library: [aqueous(Object.keys(c), { epsr: 0 })], regions: [{ name: 'w', material: 'water', length: 1e-5, c0: c }], contacts: { left: bath(c, { reference: 'Cl-', V: 0 }) },
+    ports: { ref: { region: 'w', window: [0, 1e-5], terminal: 'H+', bath: { c, reference: SHE }, species: { 'H+': { type: 'conductance', G: 1e6 } }, I: 0 } } }).solve(), [w] = port.warnings;
+  assert.equal(w.where, 'ports.ref.bath.reference');
+  assert.ok(Math.abs(port.terminals.ref.V - port.phi[0] - w.offset) < 1e-9 && Math.abs(w.offset + 7 * VT * Math.log(10)) < 1e-9, `${w.offset}`);
 });

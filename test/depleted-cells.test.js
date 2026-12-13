@@ -14,11 +14,11 @@ const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${
 
 // a salt M X beside an electrode reversible to M at the left, a stirred bath at the right: past rest by −V, its current is
 // limit·(1 − exp(−V/(V_T·(1/z + 1/|z'|)))), limit = z·F·D·(1 + z/|z'|)·c/L
-const salt = ({ z = 1, zx = -1, D = 1e-9, Dx = 2e-9, L = 20e-6, c = 10, grid, more = {}, species = [] } = {}) => {
+const salt = ({ z = 1, zx = -1, D = 1e-9, Dx = 2e-9, L = 20e-6, c = 10, grid, geometry } = {}) => {
   const bulk = { M: c, X: (-c * z) / zx };
-  const dev = compile({ T, species: [{ name: 'M', z, cRef: 1000 }, { name: 'X', z: zx, cRef: 1000 }, ...species], materials: { water: { epsr: 0, species: { M: { D, mu0: 0 }, X: { D: Dx, mu0: 0 }, ...more } } },
+  const dev = compile({ T, species: [{ name: 'M', z, cRef: 1000 }, { name: 'X', z: zx, cRef: 1000 }], ...(geometry && { geometry }), materials: { water: { epsr: 0, species: { M: { D, mu0: 0 }, X: { D: Dx, mu0: 0 } } } },
     regions: [{ name: 'layer', material: 'water', length: L, c0: bulk }], contacts: { left: { V: 0, terminal: 'M', species: { M: 'equilibrium', X: 'blocked' }, phi: 'bulk' }, right: bath(bulk, { reference: 'phi', V: 0 }) }, ...(grid && { grid }) });
-  const rest = ok(dev.solve({ I: { left: 0 } })), V0 = rest.terminals.left.V, limit = (z * FARADAY * D * (1 + z / -zx) * c) / L;
+  const rest = ok(dev.solve({ I: { left: 0 } })), V0 = rest.terminals.left.V, limit = (z * FARADAY * D * (1 + z / -zx) * c) / (geometry ? (1 / geometry.r0 - 1 / (geometry.r0 + L)) / (4 * Math.PI) : L);
   return { dev, rest, limit, at: (V) => ({ V: { left: V0 - V } }), exact: (V) => limit * (1 - Math.exp(-V / (VT * (1 / z + 1 / -zx)))) };
 };
 
@@ -45,6 +45,14 @@ test('its advice ends the creep: the same voltage on the cells it asks for is at
   const next = salt({ grid: { ...coarse, hmin: Number(/hmin: ([\d.e-]+)/.exec(w.message)[1]) } }), s = ok(next.dev.solve({ from: next.rest, ...next.at(1) }));
   near(-s.terminals.left.current / next.limit, 1, 0.01, 'at the limit');
   assert.equal(said(s), undefined);
+});
+
+test('a spherical electrode, its resistance nearly all in the first cells, creeps the more, and is sized as well', () => {
+  for (const [r0, n, over] of [[5e-6, 10, 0.5], [5e-6, 40, 0.1], [5e-5, 10, 0.15]]) {
+    const { dev, rest, at, exact } = salt({ geometry: { type: 'spherical', r0 }, grid: { minCells: n } }), r = ok(dev.solve({ from: ok(dev.solve({ from: rest, ...at(0.3) })), ...at(1) })), off = -r.terminals.left.current / exact(1) - 1;
+    assert.ok(off > over, `${off}`);
+    near(said(r).error, off, 0.02 * off, `r0 ${r0}, ${n} cells`);
+  }
 });
 
 test('desalination: an ion-exchange membrane between two waters passes its limiting current by as much as is said, and a battery\'s electrolyte', () => {
