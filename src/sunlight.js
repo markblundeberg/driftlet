@@ -85,6 +85,9 @@ const SILICON = {
   },
 };
 
+// the beams' α, by which a definition's light is known for silicon's wherever its material
+export const SILICON_ALPHAS = Object.freeze(Object.values(SILICON.bands).map(([, alpha]) => alpha));
+
 /** AM1.5G irradiance at one sun, in W/m², over the full spectrum and by silicon beam name. */
 export const SILICON_SUNLIGHT_POWER = Object.freeze({
   incident: 1000.370655573442,

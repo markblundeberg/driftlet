@@ -266,7 +266,7 @@ band['e-'].cRef = units.perCm3(2.8e19); // 1.x's N_c
 band['h+'].cRef = units.perCm3(1.04e19); // 1.x's N_v
 band['h+'].mu0 = units.eV(1.12); // 1.x's gap
 const dev = compile({ ...def, library: [si] });
-console.log(dev.solve({ V: { right: 0.5 } }).terminals.right.current.toFixed(1)); // => 858.7 (1.x's own)
+console.log(dev.solve({ V: { right: 0.5 } }).terminals.right.current.toFixed(1)); // => 858.7 (the old one)
 ```
 
 Ge and GaAs keep 1.x's numbers.
