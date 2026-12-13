@@ -153,7 +153,7 @@ function profileWarnings(def) {
     if (!(share < 0.5) || tables.some((u) => u !== t && covers(u) >= 0.5 && deepSame(u.v.x, t.v.x) && deepSame(u.v.values, t.v.values))) continue;
     const a = starts[t.r], b = a + def.regions[t.r].length, reg = def.regions[t.r];
     out.push({
-      code: 'definition.profile', where: t.path, region: reg.name, share,
+      code: 'definition.profile', where: t.path, region: reg.name, share, from: a, to: b,
       message: `Most of region '${reg.name}' may be wrong: the profile given for ${PROFILED[/^regions\[\d+\]\.(\w+)/.exec(t.path)?.[1]] ?? 'it'} covers ${fig(100 * share)}% of it, and the rest just takes its ${t.v.x[0] >= b ? 'first' : 'last'} value.`,
       fix: `The table ${t.path} is in the device's x (region '${reg.name}' is x = ${fig(a, 4)} to ${fig(b, 4)} m): ${t.v.x[0] < a ? `if you wrote this one from the region's start, add ${fig(a, 15)} to each x` : `to fill the region, take it from x = ${fig(a, 15)} to ${fig(b, 15)}`}.`,
       detail: `${t.path}: its table runs over x = ${t.v.x[0]} to ${t.v.x.at(-1)} m, ${(100 * share).toPrecision(2)}% of region '${reg.name}' (x = ${a} to ${b} m): a profile is in device x, held at its end values beyond them, so the rest of the region takes ${t.v.x[0] >= b ? 'its first value' : 'its last value'}. If it was written in the region's own x, shift it by the region's start: x: table.x.map((x) => x + ${a})`,

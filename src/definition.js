@@ -2412,7 +2412,7 @@ function hostWarnings({ RT, materials, regions, species }) {
       if (!(zeta <= -20)) continue;
       const name = species[j].name, where = `materials.${m.name}.inserted.${name}`, VT = RT / FARADAY;
       out.push({
-        code: 'definition.host-mu0', where, material: m.name, species: name, zeta,
+        code: 'definition.host-mu0', where, material: m.name, species: name, zeta, mu0: Math.round(m.mu0[j] + zeta * RT),
         message: `A reaction that makes ${name} runs about 10^${Math.round(zeta / 2 / Math.LN10)} times as fast as it should here, next to no current: its standard potential is ${fig(-zeta * VT, 3)} V off its own voltage curve.`,
         fix: `In ${where}, set mu0: ${Math.round(m.mu0[j] + zeta * RT)}, on its ocv curve (the rate is for alpha 0.5).`,
         detail: `${where}: its mu0 (${m.mu0[j]} J/mol) sits ${(-zeta * VT).toPrecision(3)} V (${(-zeta).toPrecision(4)} RT) above μ on its ocv curve at half full, μ(½) = ${(m.mu0[j] + zeta * RT).toPrecision(6)} J/mol. ` +
@@ -2435,7 +2435,7 @@ function adsorbateWarnings({ RT, materials, regions, faces, species }) {
     if (!(up >= 20)) return;
     const name = species[q.species].name, where = `face '${fc.name}'`, kJ = (v) => fig(v / 1e3, 4);
     out.push({
-      code: 'definition.adsorbate-mu0', where, species: name, zeta: up,
+      code: 'definition.adsorbate-mu0', where, species: name, zeta: up, mu0: Number(fig(ion + q.mu0, 6)),
       message: `Next to no ${name} adsorbs at ${where}: its energy there is set ${fig((q.mu0 - ion) / 1e3, 3)} kJ/mol above the dissolved ion's, likely a slip in the page's numbers.`,
       fix: `An adsorbate's mu0 (${kJ(q.mu0)} kJ/mol here) is on the ion's own scale (${kJ(ion)}): for an adsorption energy of ${kJ(q.mu0)} kJ/mol give mu0: ${fig(ion + q.mu0, 6)}.`,
       detail: `${where}: its inner plane's ${name} is at equilibrium where RT·(ln(θ/(1−θ)) + gθ) = RT·ln(c/c_ref) + μ°(dissolved) − mu0 − zF·(φ_plane − φ_solution), and mu0 − μ° = ${((q.mu0 - ion) / 1e3).toPrecision(4)} kJ/mol is ${up.toPrecision(3)} RT, so θ is about e^−${up.toFixed(0)} of c/c_ref with no field. mu0 is the dissolved ion's mu0 plus the adsorption energy (from c_ref to half the sites, no field, g 0)`,

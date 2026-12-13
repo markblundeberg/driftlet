@@ -153,8 +153,8 @@ console.log(br.end, br.events.map((e) => e.kind).join(), last.stability.verdict,
 
 | result field | what it holds |
 |---|---|
-| `points` | `[{ V, I?, terminals: { name: { V, current } }, dIdV, stability, growing, state }, …]`: each a certified steady state with its `state`, so `dev.solve({ from: br.points[k].state })` reads everything there |
-| `events` | `[{ kind: 'fold' \| 'hopf' \| 'mismatch' \| 'end', V, I, … }]`: where stability is gained or lost, and where the branch ended; `V` and `I` are the terminal's there |
+| `points` | `[{ V, I, terminals: { name: { V, current } }, dIdV, stability, growing, state }, …]`: each a certified steady state with its `state`, so `dev.solve({ from: br.points[k].state })` reads everything there |
+| `events` | `[{ kind: 'fold' \| 'hopf' \| 'mismatch' \| 'end', V, I, … }]`: where stability is gained or lost, and where the branch ended; `V` and `I` are the terminal's there, as on every point (for an event found and not located, the nearest it came) |
 | `end` | why the trace stopped, in words |
 | `state` | its last point's, so `from: br` starts where the branch ended |
 | `done` | `false` where `budgetMs` stopped it short of `to` |

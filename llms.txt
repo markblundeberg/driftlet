@@ -300,7 +300,7 @@ A definition is one plain object, JSON-able:
   `transmitted`. A face, `r.interfaces['A|B']`: `flux` (each species crossing, toward +x), `rates[k].rate`, `V`
   (a membrane's drop), `gates`; a metal's charge `r.electrodes['A|B'].charge`; a port along its window
   `r.ports[name]` (`nodeCurrent`, `Vm`, `gates`). `dissipation(r)`: where the power goes (a supply's, −Σ
-  `electrical`), what's `stored`; `run`, in J.
+  `electrical`), what's `stored`; `run`, in J/m².
 - **A state** is `r.state`, a plain value (`status`, `time`, `controls`): keep it, pass it as `from`, post it to
   a Worker. It belongs to its device: an edited or regridded one takes it by `newDev.carry(state)`. A copy of a
   result (spread, cloned, posted) keeps its readouts but not its device: pass `from: copy.state`.

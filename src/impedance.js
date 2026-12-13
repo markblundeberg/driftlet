@@ -284,7 +284,7 @@ function impedanceWarnings(model, state, out, signal) {
     for (let q = 0; q < out.omega.length; q++) top = Math.max(top, Math.hypot(out.omega[q], out.s?.re[q] ?? 0));
     for (const b of solution(model, state).neutralBulk) {
       if (!(top > 0.1 * b.onset)) continue;
-      warnings.push({ code: 'impedance.neutral-bulk', region: b.name, onset: b.onset, where: `region:${b.region}`,
+      warnings.push({ code: 'impedance.neutral-bulk', region: b.name, onset: b.onset, f: Number(fig((0.095 * b.onset) / (2 * Math.PI))), where: `region:${b.region}`,
         message: `Above about ${fig((0.095 * b.onset) / (2 * Math.PI))} Hz the impedance is off, by some 10% there and more beyond: the model of region:${b.region} leaves out its own capacitance.`,
         fix: `Stop below that frequency, or give the material of region:${b.region} an epsr, 0 now (its faces then take no diffuse, and hmin must resolve their layers).`,
         detail: `region:${b.region} is strictly neutral (ε = 0), and its own displacement, which the model leaves out, sets in near κ/ε = ${b.onset.toPrecision(3)} rad/s; the highest rate asked, ${top.toPrecision(3)} rad/s, is past a tenth of that, where the admittance isn't a resolved bulk's (9% off at a tenth, 68% at the onset, in the case measured): resolve the region (ε > 0) for those frequencies` });

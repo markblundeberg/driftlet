@@ -439,7 +439,8 @@ measured: [a template](templates-semiconductors.md#a-lamp-switched-off-the-photo
 Each result reports `light[name]`: `{ rate, total, multiple }`, the events it makes at every node
 (mol/(m³·s), each making `makes`; `NaN` outside its material), their total through the
 cross-section (mol/(m²·s)), read as `bulkReactions` are, and the call's multiple. A beam also says where its
-photons went: `absorbed`, by region, and `transmitted`, what leaves the device; together they are its flux.
+photons went: `absorbed`, by region, and `transmitted`, what passes its far end (`to`, or the device's); together they are
+its flux, at the call's multiple.
 
 It is a driven source, not a reservoir: its rate doesn't depend on the quasi-Fermi splitting, so
 there is no stimulated emission in it, and detailed balance with the light (Shockley–Queisser's)

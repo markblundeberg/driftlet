@@ -82,7 +82,7 @@ export function siliconLightWarnings(def) {
   return Object.entries(beams).map(([material, names]) => {
     const { 'e-': e, 'h+': h } = def.materials[material].species, gap = fmt((h.mu0 - e.mu0) / FARADAY);
     return {
-      code: 'light.silicon', where: `light${key(names[0])}`, material,
+      code: 'light.silicon', where: `light${key(names[0])}`, material, gap: Number(gap),
       message: `The photocurrent is wrong: the sunlight on '${material}' is silicon's, with photons down to 1.12 eV and silicon's absorption depths, but the gap here is ${gap} eV.`,
       fix: `Give it its own light: { material: '${material}', flux: solarPhotonFlux(${gap}), alpha }, alpha its absorption coefficient in 1/m.`,
       detail: `light ${names.join(', ')}: siliconSunlight()'s beams, fitted to silicon's absorption, in '${material}' (${def.materials[material].data.semiconductor} data, gap ${gap} eV). AM1.5G above that gap is ${fmt((FARADAY * solarPhotonFlux(Number(gap))) / 10)} mA/cm² of pairs, above silicon's ${fmt((FARADAY * solarPhotonFlux(1.12)) / 10)}`,

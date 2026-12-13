@@ -3273,7 +3273,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     // (a mode that only grows, resolved by a step of a tenth of its e-fold)
     const step = fig(T ? (T / (2 * Math.PI)) * Math.cbrt((4 * growth * T) / (2 * Math.PI)) / 2 : 0.1 / growth);
     return {
-      code: 'advance.unstable-rest', growth, period: T, step: since, time,
+      code: 'advance.unstable-rest', growth, period: T, step: since, maxStep: Number(step), time,
       message: `By t = ${fig(time, 4)} s the curve is flat only because the time steps grew too long: this steady state is unstable, and the device ${T ? `would swing about it every ${fig(T)} s` : `would leave it, ${fig(Math.E)} times farther every ${fig(1 / growth)} s`}.`,
       fix: `Run it again with maxStep: ${step}.`,
       detail: `the state at t=${time} sits at a steady state (within ${off.toPrecision(2)} RT of the one solve finds there${at !== time ? `, checked at t=${at} in this chain of calls, the state moved under ${(checked.drift + 1e-300).toPrecision(2)} RT since` : ''}) that stability() finds unstable: a mode growing at ${growth.toPrecision(3)} s⁻¹${T ? ` with period ${T.toPrecision(3)} s` : ''}. ` +
@@ -3519,11 +3519,12 @@ const chainsOwn = (model, p, what) => p.ratio > 3 && (p.own ?? p.ratio - p.carri
 function broughtIn(model, r, options) {
   const p = r.ok && r.diagnostics?.currentPromise, over = !p ? [] : [[p, 'current'], [p.voltage, 'voltage']].filter(([q, what]) => q && chainsOwn(model, q, what));
   if (!over.length) return r;
+  const rtol = Number(fig((options.rtol ?? OPTIONS.rtol) / 10));
   return { ...r, warnings: [...(r.warnings ?? []), ...over.map(([q, what]) => {
     const { words, visible } = offBy(model, { ...q, what }), unit = what === 'voltage' ? `${(q.error * 1e3).toPrecision(3)} mV` : `${q.error.toPrecision(3)} ${model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²'}`;
-    return { code: 'advance.accuracy', what, terminal: q.terminal, error: q.error, ratio: q.ratio, carriedIn: q.carriedIn, ...(q.own !== undefined && { own: q.own }), time: q.time, ...(!visible && { note: true }),
+    return { code: 'advance.accuracy', what, terminal: q.terminal, error: q.error, ratio: q.ratio, rtol, carriedIn: q.carriedIn, ...(q.own !== undefined && { own: q.own }), time: q.time, ...(!visible && { note: true }),
       message: `At t = ${fig(q.time, 4)} s ${words}, built up over the run that led here${visible ? '' : ', less than a plot shows'}.`,
-      fix: `For a closer run, give each call rtol: ${fig((options.rtol ?? OPTIONS.rtol) / 10)}, or make it one call.`,
+      fix: `For a closer run, give each call rtol: ${fig(rtol)}, or make it one call.`,
       detail: `${q.terminal}'s ${what === 'voltage' ? 'V' : 'current'}: its estimated error ${unit} at t=${q.time} is ${q.ratio.toPrecision(3)}× its scale, over the promised 3×, ${q.carriedIn.toPrecision(3)}× of it carried in from before this call (state.carried)${q.own !== undefined ? ` (this call's own: ${q.own.toPrecision(2)}×)` : ''}, which no rerun of this call removes${CARRIED_REMEDY}` };
   })] };
 }
@@ -3598,10 +3599,11 @@ function stateSaid(model, r, options, after = '') {
   const remedy = s.floored
     ? 'its level was held only to concentrationAtol while its amount was under concentrationAtol/rtol, so a lower concentrationAtol holds it (a tighter rtol doesn\'t)'
     : 'a tighter rtol holds it (the error goes as rtol)';
-  const { words, visible } = offBy(model, { ...s, what: 'state' }), atol = options.concentrationAtol, short = s.floored ? (typeof atol === 'number' ? `Run it again at numerics: { concentrationAtol: ${fig(Math.min(atol / 100, (0.1 * (options.rtol ?? OPTIONS.rtol)) * leastC0(model, s.row)))} } or smaller (it was ${fig(atol)})` : 'Run it again with a smaller numerics: { concentrationAtol } for it') : s.carriedIn > 3 ? 'Run the calls before this one at a smaller rtol' : 'Run it again at a smaller rtol';
+  const { words, visible } = offBy(model, { ...s, what: 'state' }), atol = options.concentrationAtol, concentrationAtol = s.floored && typeof atol === 'number' ? Number(fig(Math.min(atol / 100, (0.1 * (options.rtol ?? OPTIONS.rtol)) * leastC0(model, s.row)))) : undefined;
+  const short = s.floored ? (concentrationAtol !== undefined ? `Run it again at numerics: { concentrationAtol: ${fig(concentrationAtol)} } or smaller (it was ${fig(atol)})` : 'Run it again with a smaller numerics: { concentrationAtol } for it') : s.carriedIn > 3 ? 'Run the calls before this one at a smaller rtol' : 'Run it again at a smaller rtol';
   const message = `At t = ${fig(s.time, 4)} s ${words}, ${fig(s.ratio)} times what this run was asked to hold${visible ? ' (the currents and voltages at its terminals are held)' : ', though less than a plot shows'}.`, fix = `${short}${visible ? '' : ' if it matters'}.`;
   const detail = `${says({ ...s, what: 'state' })}${carried}. The state is returned, its currents and floating voltages held to their own promise as ever; ${remedy}, and a call from this state carries it on`;
-  return { ...r, warnings: [...(r.warnings ?? []), { code: 'advance.state-error', where: s.row ?? s.store, ratio: s.ratio, error: s.error, scale: s.scale, time: s.time, carriedIn: s.carriedIn, ...(s.floored && { floored: true }), ...(!visible && { note: true }), message, fix, detail }] };
+  return { ...r, warnings: [...(r.warnings ?? []), { code: 'advance.state-error', where: s.row ?? s.store, ratio: s.ratio, error: s.error, scale: s.scale, time: s.time, carriedIn: s.carriedIn, ...(s.floored && { floored: true }), ...(concentrationAtol !== undefined && { concentrationAtol }), ...(!visible && { note: true }), message, fix, detail }] };
 }
 // the least a species' c0 is in the region of a level's row: what a floor has to lie under, rtol of it, to hold that level
 function leastC0(model, row) {
@@ -3652,7 +3654,8 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
     if (p.lost && adaptive) {
       return { ok: false, fault: { kind: 'unestimated', terminals: p.unestimated, carried: /^carried in/.test(p.lost) }, diagnostics: r.diagnostics, reason: `${who} (${p.lost}), so the promise on ${p.unestimated.length > 1 ? 'them' : 'it'} can't be kept${/^carried in/.test(p.lost) ? ': the state carries the loss on from an earlier call, so start from a solve\'s state, or from the chain\'s last state whose estimate was kept' : ''}` };
     }
-    return { ...r, warnings: [...(r.warnings ?? []), { code: p.lost ? 'advance.estimate-lost' : 'advance.current-unestimated', terminals: p.unestimated, message: `${p.unestimated.length > 1 ? 'The currents' : 'The current'} at ${p.unestimated.map((n) => `'${n}'`).join(', ')} may be right, but nothing here could tell how far off ${p.unestimated.length > 1 ? 'they are' : 'it is'}.`, fix: `Run the call again at ${adaptive ? `rtol: ${fig((options.rtol ?? OPTIONS.rtol) / 10)}` : options.step !== undefined ? `step: ${fig(options.step / 2)}` : 'a smaller rtol'} and compare.`, detail: `${who}: ${p.why}${adaptive ? '' : ' (no promise is checked under fixed steps or errorControl \'local\')'}` }] };
+    const again = adaptive ? { rtol: Number(fig((options.rtol ?? OPTIONS.rtol) / 10)) } : options.step !== undefined ? { step: Number(fig(options.step / 2)) } : {};
+    return { ...r, warnings: [...(r.warnings ?? []), { code: p.lost ? 'advance.estimate-lost' : 'advance.current-unestimated', terminals: p.unestimated, ...again, message: `${p.unestimated.length > 1 ? 'The currents' : 'The current'} at ${p.unestimated.map((n) => `'${n}'`).join(', ')} may be right, but nothing here could tell how far off ${p.unestimated.length > 1 ? 'they are' : 'it is'}.`, fix: `Run the call again at ${'rtol' in again ? `rtol: ${fig(again.rtol)}` : 'step' in again ? `step: ${fig(again.step)}` : 'a smaller rtol'} and compare.`, detail: `${who}: ${p.why}${adaptive ? '' : ' (no promise is checked under fixed steps or errorControl \'local\')'}` }] };
   };
   const first = attempt(model, state, drive, options, { cap: capped, tolerance, budget });
   const promise = first.ok && first.diagnostics.currentPromise;

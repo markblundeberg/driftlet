@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, units } from '../src/index.js';
-import { ohmic, semiconductor, perovskiteCell, live, statusLine } from '../src/kit.js';
+import { ohmic, semiconductor, perovskiteCell, live, check, statusLine } from '../src/kit.js';
 import { problems } from './page-words.js';
 
 const diode = (donors = 1e17) => ({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(donors) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
@@ -63,7 +63,11 @@ test('info.fix and r.fix are the same author\'s text', async () => {
 });
 
 test('what isn\'t a result is refused by name', () => {
-  for (const x of [1, 'r', [1], { warnings: [] }]) assert.throws(() => statusLine(x), /KitError|statusLine takes results/);
+  for (const x of [1, 'r', [1], { warnings: [] }, {}, { ok: true }, { ok: false }, { verdict: 'stable' }]) assert.throws(() => statusLine(x), (e) => e.name === 'KitError' && /statusLine takes results/.test(e.message), JSON.stringify(x));
+  // (a check, whose ok and text are its own, passing or not)
+  const r = compile(diode()).solve();
+  for (const report of [check(r, { refine: false }), { ...check(r, { refine: false }), ok: false }]) assert.throws(() => statusLine(report), (e) => e.name === 'KitError' && /check\(r\)\.text/.test(e.message));
+  assert.equal(statusLine(r), '');
 });
 
 test('a first solve on a coarse grid: the reading, its size, and the way to the remedy', () => {

@@ -298,7 +298,7 @@ export function usage({ driftlet, kit, plot }) {
   keys(br, { ...ENVELOPE, terminal: 1, points: 1, events: 1, end: 1, state: 1, done: 0 }, 'branch');
   state(br.state, 'branch.state');
   for (const p of br.points) {
-    num(p.V, 'branch.points[].V');
+    num(p.V, 'branch.points[].V'); num(p.I, 'branch.points[].I');
     for (const t of Object.values(p.terminals)) keys(t, { V: 1, current: 1 }, 'branch.points[].terminals[]');
     num(p.dVds, 'branch.points[].dVds');
     nums(p.dIdV, 'branch.points[].dIdV');
@@ -306,7 +306,7 @@ export function usage({ driftlet, kit, plot }) {
     state(p.state, 'branch.points[].state');
     if (p.stability) { str(p.stability.verdict, 'branch.points[].stability.verdict'); for (const m of p.stability.modes) num(m.re, 'branch.points[].stability.modes[].re'); }
   }
-  for (const e of br.events) { oneOf(e.kind, ['fold', 'hopf', 'mismatch', 'end'], 'branch.events[].kind'); num(e.V, 'branch.events[].V'); }
+  for (const e of br.events) { oneOf(e.kind, ['fold', 'hopf', 'mismatch', 'end'], 'branch.events[].kind'); num(e.V, 'branch.events[].V'); num(e.I, 'branch.events[].I'); }
   if (br.end !== null) str(br.end, 'branch.end');
   const after = diode.solve({ from: br });
   solved(after, 'solve from a branch');
@@ -356,6 +356,7 @@ export function usage({ driftlet, kit, plot }) {
     }
   }
 
+  for (const w of on.warnings) if (w.regrid) need(diode.regrid(w.regrid).x.length > 0, 'a warning\'s regrid is a grid'); // (typed as regrid takes it)
   const fine = diode.regrid({ hmin: units.nm(0.5), regions: { p: { hmax: units.nm(10) } } });
   const moved = fine.carry(on.state);
   need(moved.ok, moved.reason ?? '');

@@ -45,6 +45,26 @@ const definitionOf = (r) => ownerOf(r).device.definition;
 // the grid as every warning of a code asks, and the run again
 const regridded = (code, run) => (w, r) => run(compile(r.warnings.filter((x) => x.code === code).reduce((def, x) => gridBy(def, x.fix), definitionOf(r))));
 
+// What a fix gives to write, its warning has as a field too, so that nobody reads it out of prose: a grid as regrid, else a number
+// under its option's name; but for mu0T, which is the device's T, a held current, nine tenths of limit, and a voltage at terminal, V.
+// (an option's value in the definition as it is, a beam's or a diffusivity's, is no news: not asked for)
+function unfielded(w) {
+  if (/^(Nothing here|As one beam)/.test(w.fix ?? 'As one beam')) return [];
+  const grids = Object.values(w.regrid?.regions ?? {}), near = (a, b) => Number.isFinite(b) && Math.abs(a - b) <= 0.05 * Math.abs(b), out = [];
+  for (const [said, key, number] of w.fix.matchAll(/(\w+)(?: and hmax)?: (-?\d+(?:\.\d+)?(?:e-?\d+)?)/g)) {
+    const v = Number(number), has = /^(hmin|hmax|hLeft|hRight|ratio|minCells)$/.test(key) ? grids.map((g) => g[key]) : key === 'mu0T' ? [w.T] : key === w.terminal ? [w.V, 0.9 * w.limit] : [w[key]];
+    if (v !== 0 && !has.some((x) => near(v, x))) out.push(said);
+  }
+  for (const [said, field, number] of [[/solarPhotonFlux\(([\d.]+)\)/, 'gap'], [/add ([\de.-]+) to each x/, 'from'], [/take it from x = ([\de.-]+)/, 'from']].flatMap(([re, f]) => { const m = re.exec(w.fix); return m ? [[m[0], f, m[1]]] : []; })) if (!near(Number(number), w[field])) out.push(said);
+  return out;
+}
+// (and the grid in regrid is the one the sentence makes, to the node; cells all cut by one factor are said to two figures)
+function sameGrid(w, r) {
+  if (!w.regrid || /^Nothing here/.test(w.fix) || w.finer || w.trust) return;
+  const { device } = ownerOf(r), by = compile(gridBy(device.definition, w.fix));
+  assert.deepEqual([...device.regrid(w.regrid).x], [...by.x], w.fix);
+}
+
 // --- devices
 const salted = (names, more = {}) => ({ species: names.map(([name, z]) => ({ name, z, cRef: 1000 })), materials: { water: { epsr: 78.4, species: Object.fromEntries(names.map(([n]) => [n, { D: 1e-9, mu0: 0 }])), ...more } } });
 const NaCl = [['Na+', 1], ['Cl-', -1]], plate = (more) => ({ phi: { type: 'pinned', zeroCharge: 0 }, ...more });
@@ -223,6 +243,7 @@ for (const [name, { make, stays, note = false, turns = 1 }] of Object.entries(CA
     const w = of(r).find((x) => !note || x.note);
     assert.ok(w, `not said: ${JSON.stringify(r.warnings?.map((x) => [x.code, x.message]))} ${r.reason ?? ''}`);
     for (const x of r.warnings) assert.deepEqual(problems({ ...x, message: coded(x.message, x.code) }, { unsized: UNSIZED.has(x.code) }), [], `${x.code}: ${x.message}`);
+    for (const x of r.warnings) { assert.deepEqual(unfielded(x), [], `${x.code}: ${x.fix} | ${Object.keys(x)}`); sameGrid(x, r); }
     assert.equal(w.note === true, note, w.message);
     if (!heed) { assert.ok(note, 'a warning says what to do'); return; }
     let next = r;
@@ -231,6 +252,12 @@ for (const [name, { make, stays, note = false, turns = 1 }] of Object.entries(CA
     assert.equal(of(next).length > 0, stays !== undefined, `${stays ?? 'it goes'}: ${JSON.stringify(of(next).map((x) => x.message))}`);
   });
 }
+
+test('a regrid keeps what the region\'s own grid had: dev.regrid replaces it whole', () => {
+  const own = { hmin: 2e-9, hmax: 5e-8, ratio: 1.1 }, dev = cell({ reg: { grid: own } }), r = ok(dev.advance({ from: ok(dev.solve()), by: 1e-9, V: { right: 0.1 }, promise: false })), w = r.warnings.find((x) => x.code === 'grid.debye');
+  assert.deepEqual(w.regrid, { regions: { cell: { ...own, hmin: w.regrid.regions.cell.hmin } } });
+  assert.ok(w.regrid.regions.cell.hmin < own.hmin); sameGrid(w, r);
+});
 
 // Every code a page can show, a warning's or a refusal's, has a row in codes.md's table (what it asks the page's author for), and
 // every warning's a case above: the codes as the source writes them, so a new one is missed here.

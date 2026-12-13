@@ -185,7 +185,9 @@ test('past three Debye lengths, or one RT of correction, a warning has words and
   const dev = compile(noGrid(perovskiteCell())), r = ok(dev.solve()), { model } = ownerOf(r);
   const layered = (error) => gridWarning(model, r.state, { ok: true, readings: new Map([['right current', { kind: 'current', error, unit: 'A/m²' }]]), largest: 0.2, bow: { end: 8, inside: 0, node: 110, debye: 2 } }, dev.definition), w = layered(-400);
   assert.equal(w.trust, 'none');
-  assert.equal(w.error, undefined); assert.equal(w.regrid, undefined);
+  assert.equal(w.error, undefined);
+  // (a finer grid to try all the same: that end's cells, a quarter as long)
+  assert.ok(dev.regrid(w.regrid).x.length > dev.x.length);
   assert.match(w.detail, /the cells at x = .*region 'spiro-OMeTAD'\) are too long for the layer of charge there, so the right contact's current may be well off/);
   assert.doesNotMatch(w.detail, /%/);
   // (its size is a guess, so a small one isn't raised)

@@ -710,7 +710,7 @@ function branchRun(model, state, options = {}) {
   }
   // the public record of a point (owned buffers; the state only when asked)
   const publish = (P) => ({
-    V: P.V, ...(P.I !== undefined && { I: P.I }), ...(P.source !== undefined && { source: P.source }), terminals: P.terminals, dVds: P.dVds, dIds: P.dIds, dIdV: P.dIdV, stability: P.mark, growing: P.mark ? P.mark.growing : null,
+    V: P.V, I: P.terminals[opts.terminal].current, ...(P.source !== undefined && { source: P.source }), terminals: P.terminals, dVds: P.dVds, dIds: P.dIds, dIdV: P.dIdV, stability: P.mark, growing: P.mark ? P.mark.growing : null,
     corrector: P.corrector, certified: P.state.certified ?? 'fixed drive', ...(P.fixedReason && { fixedReason: P.fixedReason }), ...(P.inconclusive && { inconclusive: P.inconclusive }),
     ...(opts.states && { state: P.state }),
   });
@@ -1042,7 +1042,7 @@ function branchRun(model, state, options = {}) {
           ds /= 4;
           continue;
         }
-        found.push({ kind: 'mismatch', V: Q.V, between: [lastDecided, points.length], note: why });
+        found.push({ kind: 'mismatch', V: Q.V, I: Q.terminals[opts.terminal].current, between: [lastDecided, points.length], note: why });
         result.ok = false;
         result.fault ??= { kind: 'mismatch', from: points[lastDecided]?.V, at: Q.V };
         result.reason ??= `branch: a mismatch at ${Q.V} V: ${why}`;
@@ -1103,7 +1103,7 @@ function branchRun(model, state, options = {}) {
     if (e._P) e.point = publish(e._P);
     delete e._P;
     // (the terminal's current there, whatever is held: the other coordinate of its I–V curve)
-    if (e.I === undefined && e.point) e.I = e.point.terminals[opts.terminal].current;
+    e.I ??= e.point ? e.point.I : NaN;
   }
   events.push({ kind: 'end', V: A.V, I: A.terminals[opts.terminal].current, ...(kind === 'R' && { source: A.source }), why: ended });
   result.points = points.map(publish);
@@ -1111,12 +1111,12 @@ function branchRun(model, state, options = {}) {
   const warnings = worstCautions(result.points.map((P) => cautions(model, P.state.u, P.state.uLo, P.state.driveSample ?? model.driveSample(P.state.controls ?? {}))));
   // (and each event it found and couldn't locate, or where the stability marks disagreed: the
   // event lists it, and the warnings say it where a caller reading only ok and warnings looks)
-  const finer = `a smaller numerics: { step: ${fig((stepCap * unit) / 4)} }`;
+  const step = Number(fig((stepCap * unit) / 4)), finer = `a smaller numerics: { step: ${fig(step)} }`;
   for (const e of events) {
-    if (e.kind === 'mismatch') warnings.push({ code: 'branch.mismatch', V: e.V, message: `Between points ${e.between[0]} and ${e.between[1]}, near ${fig(e.V, 4)} V, the states change from stable to unstable or back with no turning point found to explain it, so one may be missing.`, fix: `Trace again with ${finer}.`, detail: `the stability marks disagree near V = ${e.V.toPrecision(6)} V (between points ${e.between[0]} and ${e.between[1]}): ${e.note}` });
-    else if ((e.kind === 'fold' || e.kind === 'hopf') && e.located === false) warnings.push({ code: 'branch.unlocated', V: e.V, message: `${e.kind === 'fold' ? 'The curve turns back' : 'An oscillation sets in'} between points ${e.between?.[0] ?? '?'} and ${e.between?.[1] ?? '?'}${Number.isFinite(e.V) ? `, near ${fig(e.V, 4)} V` : ''}, but exactly where wasn't found.`, fix: `Trace again with ${finer}.`, detail: `a ${e.kind === 'fold' ? 'fold' : 'Hopf point'} between points ${e.between?.[0] ?? '?'} and ${e.between?.[1] ?? '?'}${Number.isFinite(e.V) ? ` near V = ${e.V.toPrecision(6)} V` : ''} was found and not located: ${e.note ?? 'no reason given'}` });
+    if (e.kind === 'mismatch') warnings.push({ code: 'branch.mismatch', V: e.V, step, message: `Between points ${e.between[0]} and ${e.between[1]}, near ${fig(e.V, 4)} V, the states change from stable to unstable or back with no turning point found to explain it, so one may be missing.`, fix: `Trace again with ${finer}.`, detail: `the stability marks disagree near V = ${e.V.toPrecision(6)} V (between points ${e.between[0]} and ${e.between[1]}): ${e.note}` });
+    else if ((e.kind === 'fold' || e.kind === 'hopf') && e.located === false) warnings.push({ code: 'branch.unlocated', V: e.V, step, message: `${e.kind === 'fold' ? 'The curve turns back' : 'An oscillation sets in'} between points ${e.between?.[0] ?? '?'} and ${e.between?.[1] ?? '?'}${Number.isFinite(e.V) ? `, near ${fig(e.V, 4)} V` : ''}, but exactly where wasn't found.`, fix: `Trace again with ${finer}.`, detail: `a ${e.kind === 'fold' ? 'fold' : 'Hopf point'} between points ${e.between?.[0] ?? '?'} and ${e.between?.[1] ?? '?'}${Number.isFinite(e.V) ? ` near V = ${e.V.toPrecision(6)} V` : ''} was found and not located: ${e.note ?? 'no reason given'}` });
   }
-  if (budgetStop) warnings.push({ code: 'branch.budget', V: A.V, budgetMs: budget.ms, elapsed: budgetStop.elapsed, note: true,
+  if (budgetStop) warnings.push({ code: 'branch.budget', V: A.V, to: opts.to, budgetMs: budget.ms, elapsed: budgetStop.elapsed, note: true,
     message: `Not finished: the time allowed (${budget.ms} ms) ran out at ${fig(kind === 'I' ? A.I : A.V, 4)} of ${opts.to} ${unitName}.`,
     fix: `Continue with branch({ from: br, terminal: '${opts.terminal}', to: ${opts.to}, budgetMs }).`,
     detail: `budget spent, not refused: the trace stopped at V = ${A.V} V (${kind === 'I' ? `I = ${A.I} A/m², ` : ''}point ${before + points.length - 1} of the trace) after ${Number(budgetStop.elapsed.toPrecision(3))} ms (budgetMs ${budget.ms}), short of to (${opts.to} ${unitName}); its points so far are returned (done: false): continue from the last point along the same parameter with branch({ from: br, terminal: '${opts.terminal}', to: ${opts.to}, budgetMs }), which picks up the trace's tangent and step` });

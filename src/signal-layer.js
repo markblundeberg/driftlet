@@ -29,6 +29,7 @@ import { gradedAt } from './definition.js';
 import { wording, named } from './names.js';
 import { fig, figLength, spots } from './plain-words.js';
 import { layeredGrid } from './grid-voice.js';
+import { layerKind } from './conditions.js';
 
 // (past this share of the reading a warning speaks)
 export const SIGNAL_ERROR = 2e-2;
@@ -131,7 +132,7 @@ export function signalWarning(model, layers, { each }, told, { what, reads: [und
   const by = times > 1.5 || times < 1 / 1.5 ? `${fig(Math.max(times, 1 / times))} times too ${times > 1 ? under : above}` : `about ${fig(100 * error)}% off`;
   const { regions, words } = layeredGrid(definition, spec, off);
   const w = {
-    code: 'grid.debye', signal: true, where: `the layer at ${wording(spec).at(worst.node)}`, kind: 'signal', node: worst.node, x: spec.grid.x[worst.node], cell: worst.cell, debye: worst.debye, resolution: worst.cell / worst.debye, error, severity: worst.cell / worst.debye, regrid: { regions },
+    code: 'grid.debye', signal: true, where: `the layer at ${wording(spec).at(worst.node)}`, kind: layerKind(model, worst.node), node: worst.node, x: spec.grid.x[worst.node], cell: worst.cell, debye: worst.debye, resolution: worst.cell / worst.debye, error, severity: worst.cell / worst.debye, regrid: { regions },
     message: `${what} ${by}${at}${more}: the grid this was calculated on is too coarse for the layer of charge a small signal drives at ${place(worst)}${off.length > 1 ? ` and at ${place(off[1])}` : ''}, about ${figLength(worst.debye)} thick.`,
     fix: `Use dev.regrid(warning.regrid), or ${words}.`,
     detail: `a layer the grid doesn't resolve, in the response: ${off.map((l) => `at ${wording(spec).at(l.node)} the cell, ${l.cell.toPrecision(3)} m, is ${(l.cell / l.debye).toPrecision(3)} times the local Debye length (${l.debye.toPrecision(3)} m), and the layer's capacitance on this grid is ${(l.exact / l.grid).toPrecision(3)} times a resolved one's`).join('; ')}. The state may hold no charge there, and solve well; what a small signal charges is off with it (here to first order in the layer's share of the response: docs/internals.md, "A layer only the signal charges"): ${words}`,

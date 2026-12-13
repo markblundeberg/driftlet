@@ -32,12 +32,14 @@
  * What a result says of itself: something past its threshold that is likely not what was meant, or a
  * caveat on the answer. `message` is for a page to show: what on it can't be trusted, and by how much, its code at its
  * end, '… (grid.error)'. `fix` is for the page's author: what to write to change that. `detail` is the measure behind
- * it. `note` true: nothing a reader sees is wrong, so a page leaves it out. The kit's statusLine(r) does both. `code` is stable, to filter on ('grid.error', 'cold.sealed',
+ * it. All three are prose, and may be reworded; `code` and the named fields are stable. A number `fix` works out is one of them: a
+ * grid as `regrid`, ready for dev.regrid, else under its option's name (`offset`, `mu0`, `maxStep`, …). `note` true: nothing a reader sees is wrong, so a page leaves it out. The kit's statusLine(r) does both. `code` is stable, to filter on ('grid.error', 'cold.sealed',
  * 'advance.budget', …: docs/internals.md, "Messages, warnings"); some codes carry their numbers
  * beside the message (advance.budget: time, to, budgetMs, elapsed; advance.state-error: a returned
  * state's carried error over 3× its scale, its ratio, error, scale, time and carriedIn, where naming
  * the row or store).
- * @typedef {{ code: string, message: string, fix?: string, detail?: string, note?: boolean, where?: string, [number: string]: unknown }} Warning
+ * @typedef {{ code: string, message: string, fix?: string, detail?: string, note?: boolean, where?: string,
+ *   regrid?: GridOptions & { regions?: Record<string, GridOptions> }, [number: string]: unknown }} Warning
  */
 
 // --- the definition
@@ -342,7 +344,7 @@
 /**
  * What every result carries. ok false: reason says why, in a sentence or two a page can show; code is
  * its kind, a stable name to act on ('limit.depleted', 'solve.not-found', …: docs/internals.md); fix is what the page's author can change; detail is
- * the solver's own account, whole. Each readout it lacks (and its state) throws a ResultError naming the
+ * the solver's own account, whole (reason, fix and detail are prose, and may be reworded; code is stable). Each readout it lacks (and its state) throws a ResultError naming the
  * reason when read. diagnostics are the solver's own numbers by name
  * (each verb's; the ones named here are stable). species: the device's, { name, z } in the definition's
  * order (1.x's r.species). 1.x's readouts (r.current, r.converged,
@@ -463,7 +465,7 @@
  * index); per species and node: mu (μ̄, J/mol; NaN where absent), c (mol/m³), V (μ̄/(zF), V), Vstd
  * ((μ° + zFφ)/(zF), V), muStd (μ° + zFφ, J/mol); flux (each species' toward +x across each segment);
  * terminals, interfaces and ports by name; bulkReactions; light by source name, each { rate (per node,
- * mol/(m³·s): its events, NaN outside its materials), total (mol/(m²·s)), multiple (the light of the state, 1 the definition's), and of a beam where its photons went (total's unit): absorbed, by region, and transmitted, what leaves the device }; amounts, what the device
+ * mol/(m³·s): its events, NaN outside its materials), total (mol/(m²·s)), multiple (the light of the state, 1 the definition's), and of a beam where its photons went (total's unit): absorbed, by region, and transmitted, what passes its far end (to, or the device's) }; amounts, what the device
  * conserves at its drive, each { label (in the definition's words), amount (mol/m²), closed (false
  * where a held current moves it), [] where the drive conserves nothing (every stretch open to a terminal
  * held at a voltage), a solve's and an advance's alike at one drive }; the indicators (electrodes by face name 'A|B'); time (s).
@@ -577,10 +579,10 @@
  */
 
 /**
- * A branch's point: the terminal's V (and I, a held current's; source, behind R), each terminal's V
+ * A branch's point: the terminal's V and I (and source, behind R), each terminal's V
  * and current, the tangent's dV/ds, dI/ds and dI/dV, its stability mark, how it was certified, and
  * its steady state.
- * @typedef {{ V: number, I?: number, source?: number, terminals: Record<string, { V: number, current: number }>, dVds: number,
+ * @typedef {{ V: number, I: number, source?: number, terminals: Record<string, { V: number, current: number }>, dVds: number,
  *   dIds: Record<string, number>, dIdV: Record<string, number>,
  *   stability: { verdict: string, growing: number, modes: { re: number, im: number, error: number }[], [detail: string]: unknown } | null,
  *   growing: number | null, corrector: number, certified: string, state: State, [detail: string]: unknown }} BranchPoint
@@ -588,8 +590,8 @@
 
 /**
  * A branch's event: a fold, a Hopf point, a stability mismatch, its end; V and I the terminal's there
- * (no I for a mismatch, or for one it found and couldn't locate).
- * @typedef {{ kind: 'fold' | 'hopf' | 'mismatch' | 'end', V: number, I?: number, [detail: string]: unknown }} BranchEvent
+ * (the nearest it came to one it found and couldn't locate; NaN, both, where it came to none).
+ * @typedef {{ kind: 'fold' | 'hopf' | 'mismatch' | 'end', V: number, I: number, [detail: string]: unknown }} BranchEvent
  */
 
 /**

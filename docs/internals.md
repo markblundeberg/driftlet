@@ -1177,7 +1177,7 @@ moving each elastance does to the whole,
 
 ($`q`$ per volt; the mode's denominator is twice the free energy it stores). It is exact however large where
 all the current goes through the layer in series, and to first order where some goes around it (a reaction
-beside the layer). Past 2% the result warns `grid.debye` with `signal: true`, sized, at the frequency it is
+beside the layer). Past 2% the result warns `grid.debye` with `signal: true`, its `kind` the layer's sort as ever, sized, at the frequency it is
 worst, and no layer is named twice: one the state's own caution speaks of is left to it. It takes the levels flat across the layer, so it is right where the
 layer at the state is weak. **Rejected: judging the end cell's length alone,** as `describe()` does: it would speak at every
 frequency, of a layer behind a small capacitance or a reaction that shorts it, and say no size.

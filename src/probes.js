@@ -15,7 +15,7 @@
 //   { interface: 'A|B', gate: name }  a gate's fraction open
 // A point between two nodes reads the linear interpolation of the two, in its region; a point on a face
 // (both regions' end node) reads the side region names, or with none the side where the quantity is (a species
-// present on one side only), and where both have it the one on the left. Where the two sides were read apart at any
+// present on one side only; beside a metal, φ or its own carrier's c, which it has none of), and where both have it the one on the left. Where the two sides were read apart at any
 // recorded time, by more than APART, read.sides() → warnings [{ code: 'record.face', … }] says which was read and
 // what the other had; where they weren't (one material cut in two), there is nothing to choose and nothing said. A
 // point past an end, or past the end of the region it names, by rounding alone (a sum of steps that comes out an ulp
@@ -104,7 +104,9 @@ export function probeReader(model, probes, fail) {
     let at = typeof p.x === 'number' && p.x < 0 && p.x >= -ROUNDING * last ? 0 : p.x > last && p.x <= last * (1 + ROUNDING) ? last : p.x;
     need(typeof p.x === 'number' && at >= 0 && at <= last, `${path}.x (${typeof p.x === 'number' ? `${p.x} m` : JSON.stringify(p.x)}) is outside the device (0 to ${last} m)${typeof p.x === 'number' ? '' : ': a position in m'}`);
     const inside = (r) => at >= x[grid.regionStart[r]] && at <= x[grid.regionEnd[r]];
-    const present = (r) => (i < 0 ? true : !!spec.materials[regions[r].material].present[i]);
+    const matOf = (r) => spec.materials[regions[r].material], present = (r) => i < 0 || !!matOf(r).present[i];
+    // (a metal has no φ, and its carrier no concentration: NaN inside one, and at its face the other side's)
+    const reads = (r) => !matOf(r).conductor || !(quantity === 'phi' || (quantity === 'c' && matOf(r).conductor.species === i));
     let r, other = -1;
     if (p.region !== undefined) {
       r = typeof p.region === 'string' ? regions.findIndex((reg) => reg.name === p.region) : -1;
@@ -113,7 +115,7 @@ export function probeReader(model, probes, fail) {
       if (at < lo && at >= lo - ROUNDING * last) at = lo; else if (at > hi && at <= hi + ROUNDING * last) at = hi;
       need(inside(r), `${path}.x (${p.x} m) is outside region ${JSON.stringify(p.region)}`);
     } else {
-      const sides = regions.flatMap((_, q) => (inside(q) ? [q] : [])), able = sides.filter(present);
+      const sides = regions.flatMap((_, q) => (inside(q) ? [q] : [])), has = sides.filter(present), read = has.filter(reads), able = read.length ? read : has.slice(0, 1);
       r = able[0] ?? sides[0];
       other = able[1] ?? -1;
     }

@@ -498,6 +498,9 @@ function layerNodes(model) {
   return layerCache.get(model);
 }
 
+// the sort of layer a node's charge is (the error law's): 'electrode', 'plate' or 'junction'
+export const layerKind = (model, node) => layerNodes(model)?.nodes.find(({ g }) => g === node)?.kind ?? 'junction';
+
 // Gauss in the wall box, in mol of charge. A wide box dilutes even a whole layer below
 // LAYER. Count it too when it screens at least 1% of the wall displacement, above the
 // same 1e-9 of gross charge that check's grid comparison treats as round-off.
@@ -611,7 +614,7 @@ function unresolved(model, u, uLo, Vhat, elapsed) {
       ...(boxFraction !== undefined && { boxFraction, boxed }), ...(ratio !== undefined && { pressureRatio: ratio }),
       code: 'grid.debye', where: `the layer at ${nodeWords(model.spec, l.node)}`, kind: l.kind, node: l.node, x: model.spec.grid.x[l.node], cell: l.cell, debye: l.debye, resolution: l.resolution, error: l.error, span: [l.from, l.to], severity: l.resolution,
       message: `${off}: the grid this was calculated on is too coarse for ${l.kind === 'junction' && off.startsWith(reads) ? 'it' : 'the layer of charge there'}, about ${figLength(l.debye)} thick.`,
-      fix: `${cut} (its cells ${short ? 'lengthen too fast from there' : `are ${figLength(l.cell)} long there now`}).`,
+      regrid: cut.regrid, fix: `${cut.words} (its cells ${short ? 'lengthen too fast from there' : `are ${figLength(l.cell)} long there now`}).`,
       detail: lead + balance + refine,
     });
   }
@@ -718,10 +721,11 @@ function drifting(model, u, uLo, Vhat, elapsed) {
     for (let it = 0; it < 60; it++) { const f = (lo + hi) / 2; if (lambdaOf(worst.P * f) * f > target) hi = f; else lo = f; }
     const hmax = lo * h, m = (v) => Number(v.toPrecision(2)).toExponential();
     const by = Number.isFinite(field) ? `a field of ${m(field)} V/m: kT/(${Math.abs(z) === 1 ? '' : Math.abs(z)}qE) is ${m(length)} m` : `a flow: D/v is ${m(length)} m`;
+    const cut = cutCells(model.definition, model.spec, g, hmax, true);
     out.push({
       code: 'grid.drift', where: `region:${r}`, record: `segments:${r}`, species: name, node: g, x: grid.x[g], cell: h, drift: worst.P, field, length, hmax, diffusion, error, shift: lambdaOf(worst.P) * h, severity: error,
       message: `About ${fig(100 * error)}% of the ${name} in region:${r} is drawn in the wrong place, and ${elapsed === Infinity ? 'a current it carries can be off by about as much' : `a moving packet of it spreads ${fig(diffusion)} times too fast`}: the grid this was calculated on is too coarse for anything moving this fast.`,
-      fix: `${cutCells(model.definition, model.spec, g, hmax, true)}.`,
+      regrid: cut.regrid, fix: `${cut.words}.`,
       detail: `region:${r}: ${name} drifts through cells of ${m(h)} m at ${worst.P.toPrecision(2)} kT each (${by}) where its flux varies, worst at x = ${m(grid.x[g])} m. Scharfetter–Gummel is first order there: it acts as a diffusion ${diffusion.toPrecision(2)} times ${name}'s own along the drift (a moving packet spreads too fast, a profile swept out sits upstream), moving about ${(100 * error).toPrecision(2)}% of the region's ${name}. An hmax of ${m(hmax)} m there should bring that to ${100 * DRIFT_AIM}% (cells shorter than ${m(length)} m make it second order): dev.regrid, then compare`,
     });
   }
@@ -817,10 +821,11 @@ function depleted(model, u, uLo, Vhat) {
     const node = worst.g + low, where = nodeWords(spec, node);
     const fell = ions.filter((_, k) => ends[low][k] < 0.5 * ends[1 - low][k]), names = (fell.length ? fell : ions).map((q) => spec.species[q.i].name), list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
     const error = made / (1 - made), size = !(error < 1) ? `${fig(1 + error)} times too large` : `${fig(100 * error)}% too large`, finer = (h * DEPLETED_AIM) / made;
+    const cut = cutCells(model.definition, spec, node, finer);
     out.push({
       code: 'grid.depleted', where, record: `segments:${r}`, species: names, node, x: spec.grid.x[node], cell: h, error, severity: made,
       message: `The flow at ${where} may read about ${size} (with the current held: the voltage too small, the time to run out too long, by more): ${list} ${names.length > 1 ? 'run' : 'runs'} out there faster than this grid can follow.`,
-      fix: `${cutCells(model.definition, spec, node, finer)} (its cells are ${figLength(h)} long there now).`,
+      regrid: cut.regrid, fix: `${cut.words} (its cells are ${figLength(h)} long there now).`,
       detail: `region:${r}: its ions thin out within single cells, worst at ${where}, where the field steepens inside the cell and Scharfetter–Gummel, which holds it constant, passes more than the solution could: of the fall in concentration its fluxes ask for along the region (Σ|N|h/D), part is missing. So a limiting current reads about ${(100 * error).toPrecision(3)}% too large, and goes on climbing with the voltage where it should level off; and at a held current the surface empties late, by three or four times that share (Sand's time, 10 mM AgNO₃ over 20 µm: 46% late where the flow reads 12% too large). Cells of ${finer.toPrecision(2)} m there should bring that to ${100 * DEPLETED_AIM}%`,
     });
   }
@@ -876,10 +881,11 @@ function trapped(model, u, uLo, Vhat) {
     const worst = fronts.filter((f) => f.N > FRONT_MAIN * most).reduce((m, f) => (m?.share >= f.share ? m : f), null);
     if (!worst) continue;
     const { r, i, side, node, share, cell } = worst, name = species[i].name, m = (v) => Number(v.toPrecision(2)).toExponential();
+    const cut = cutCells(model.definition, model.spec, node, cell / 4);
     out.push({
       code: 'grid.front', where: nodeWords(model.spec, node), record: `segments:${r}`, species: name, side, node, x: grid.x[node], cell, share, severity: share,
       message: `For now the flow of ${name} at ${nodeWords(model.spec, node)}, or its change in concentration, reads too small, by up to all of it: the change there is still thinner than ${figLength(cell)}, too thin for the grid. It passes as it spreads.`,
-      fix: `${cutCells(model.definition, model.spec, node, cell / 4)} if this moment matters (its first cell is ${figLength(cell)} now).`,
+      regrid: cut.regrid, fix: `${cut.words} if this moment matters (its first cell is ${figLength(cell)} now).`,
       detail: `region:${r}: at this moment ${name}'s front is still inside the first cell at ${nodeWords(model.spec, node)}, ${m(cell)} m long, so the grid can't show how steep it is: the flux there reads too small (a current just after a concentration step, by anything up to all of it), or, where the current is set, the concentration there has moved too little. It passes once the front is a few cells deep. If this moment matters, give the region a finer hmin (a quarter of this one to start with) and compare`,
     });
   }

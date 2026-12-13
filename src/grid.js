@@ -25,8 +25,9 @@ export const gridGiven = (o) => o !== null && typeof o === 'object' && Object.va
 // host's inserted species diffuse on its grid, so it has one) at its own options' hmin, hmax, hLeft and hRight
 // over f, the f-th root of its ratio and f times its minCells, or the default spacing's where no grid is given.
 // def the definition, spec its normalised form (definition.js).
+const defined = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined));
 export function finerGrid(def, spec, f) {
-  const out = {}, defined = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined));
+  const out = {};
   def.regions.forEach((reg, r) => {
     const mat = spec.materials[spec.regions[r].material];
     if (mat?.conductor && !mat.inserted) return;
@@ -78,34 +79,35 @@ export function taperedCells(length, { hmin, hmax, ratio = DEFAULTS.ratio, minCe
   return cells;
 }
 
-// The sentence that gives a node's region cells of `to` metres there: the option that sets them, hmin (or the end's own
+// { words, regrid }: the sentence that gives a node's region cells of `to` metres there, and the same as dev.regrid takes it: the option that sets them, hmin (or the end's own
 // hLeft, hRight) at a region's end and hmax inside it, both where `to` is shorter than the region's finest; and,
 // where no grid is given, the default's other one beside it, since a grid given with one option alone loses the default
 // spacing. The sentence before it names the region. def: the definition, spec: its normalised form. whole: every cell of the region that
 // long is too long, not the one node's.
+const asRegrid = (reg, set) => ({ regions: { [reg.name]: { ...defined(reg.grid), ...set } } });
 export function cutCells(def, { grid }, node, to, whole = false) {
   const r = grid.nodeRegion[node], a = grid.regionStart[r], b = grid.regionEnd[r];
   let least = Infinity;
   for (let g = a; g < b; g++) least = Math.min(least, grid.segLength[g]);
-  const own = { ...def.grid, ...def.regions[r].grid }, region = `region '${def.regions[r].name}'`, value = Number(to.toPrecision(2)), middle = whole || (node > a && node < b);
+  const reg = def.regions[r], own = { ...def.grid, ...reg.grid }, region = `region '${reg.name}'`, value = Number(to.toPrecision(2)), middle = whole || (node > a && node < b);
   // (inside, but beside an end: a layer there, which cells that grow from the end cut without cutting the whole region)
   const near = Math.min(grid.x[node] - grid.x[a], grid.x[b] - grid.x[node]);
   if (!whole && node > a && node < b && near < 0.05 * def.regions[r].length && value < least) {
-    const d = defaultSpacing(def.regions[r].length), first = `hmin: ${Number((to / 2).toPrecision(2))}`, ratio = `ratio: ${Number((1 + Math.min(0.3, Math.max(0.03, to / (2 * near)))).toPrecision(3))}`;
-    return gridGiven(own) ? `Set ${first}, ${ratio} in the grid of ${region}` : `Give ${region} grid: { ${first}, hmax: ${Number(d.hmax.toPrecision(2))}, ${ratio} }`;
+    const d = defaultSpacing(reg.length), hmin = Number((to / 2).toPrecision(2)), hmax = Number(d.hmax.toPrecision(2)), ratio = Number((1 + Math.min(0.3, Math.max(0.03, to / (2 * near)))).toPrecision(3)), given = gridGiven(own);
+    return { words: given ? `Set hmin: ${hmin}, ratio: ${ratio} in the grid of ${region}` : `Give ${region} grid: { hmin: ${hmin}, hmax: ${hmax}, ratio: ${ratio} }`, regrid: asRegrid(reg, { hmin, ...(!given && { hmax }), ratio }) };
   }
   if (!gridGiven(own)) {
-    const d = defaultSpacing(def.regions[r].length), few = (v) => Number(v.toPrecision(2));
-    return `Give ${region} grid: { hmin: ${middle ? few(Math.min(d.hmin, value)) : value}, hmax: ${middle ? value : few(d.hmax)} }`;
+    const d = defaultSpacing(reg.length), few = (v) => Number(v.toPrecision(2)), hmin = middle ? few(Math.min(d.hmin, value)) : value, hmax = middle ? value : few(d.hmax);
+    return { words: `Give ${region} grid: { hmin: ${hmin}, hmax: ${hmax} }`, regrid: asRegrid(reg, { hmin, hmax }) };
   }
-  const end = node === a && own.hLeft !== undefined ? 'hLeft' : node === b && own.hRight !== undefined ? 'hRight' : 'hmin';
-  return `Set ${!middle ? end : value < least ? 'hmin and hmax' : 'hmax'}: ${value} in the grid of ${region}`;
+  const end = node === a && own.hLeft !== undefined ? 'hLeft' : node === b && own.hRight !== undefined ? 'hRight' : 'hmin', keys = !middle ? [end] : value < least ? ['hmin', 'hmax'] : ['hmax'];
+  return { words: `Set ${keys.join(' and ')}: ${value} in the grid of ${region}`, regrid: asRegrid(reg, Object.fromEntries(keys.map((k) => [k, value]))) };
 }
 
 // The same for cells that grow too fast away from a wall: a quarter of the growth (their first cell keeps its part of the error).
 export function growSlower(def, { grid }, node) {
-  const reg = def.regions[grid.nodeRegion[node]], own = { ...def.grid, ...reg.grid }, ratio = `ratio: ${Number((1 + ((own.ratio ?? DEFAULTS.ratio) - 1) / 4).toPrecision(3))}`, d = defaultSpacing(reg.length);
-  return gridGiven(own) ? `Set ${ratio} in the grid of region '${reg.name}'` : `Give region '${reg.name}' grid: { hmin: ${Number(d.hmin.toPrecision(2))}, hmax: ${Number(d.hmax.toPrecision(2))}, ${ratio} }`;
+  const reg = def.regions[grid.nodeRegion[node]], own = { ...def.grid, ...reg.grid }, ratio = Number((1 + ((own.ratio ?? DEFAULTS.ratio) - 1) / 4).toPrecision(3)), d = defaultSpacing(reg.length), [hmin, hmax] = [d.hmin, d.hmax].map((v) => Number(v.toPrecision(2)));
+  return gridGiven(own) ? { words: `Set ratio: ${ratio} in the grid of region '${reg.name}'`, regrid: asRegrid(reg, { ratio }) } : { words: `Give region '${reg.name}' grid: { hmin: ${hmin}, hmax: ${hmax}, ratio: ${ratio} }`, regrid: asRegrid(reg, { hmin, hmax, ratio }) };
 }
 
 /**

@@ -13,6 +13,8 @@ import * as fx from './slice-fixtures.js';
 import { mos, openBase } from './stability-fixtures.js';
 import { switchDevice, brusselator, bistableAt, brusselatorWindow } from './branch-fixtures.js';
 import { FARADAY, GAS_CONSTANT } from '../src/constants.js';
+import { compile as publicCompile } from '../src/index.js';
+import { ohmic, semiconductor, units } from '../src/kit.js';
 
 function trace(def, records, options) {
   const model = compile(def, records ? { records } : {});
@@ -496,4 +498,20 @@ test('a tangent whose solve stalls at one exchange budget is solved at another (
     assert.ok(r.ok, `${ties}: ${r.reason}`);
     near(r.points.at(-1).V, -2, 1e-12, `${ties}: to`);
   }
+});
+
+test('every point and every event has the terminal\'s V and I, whatever is held: at a voltage, a current or behind a resistance, with folds, unlocated ones, a mismatch and the end', () => {
+  const dev = publicCompile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: 4e-9, hmax: 80e-9 } }), rest = dev.solve();
+  const cut = { to: 0.6, maxLocate: 1, locateTol: 1e-16 };
+  const traces = [...[[rest, 0.4], [dev.solve({ from: rest, I: { right: 0 } }), 50], [dev.solve({ from: rest, V: { right: 0.1 }, R: { right: 1e-3 } }), 0.5]].map(([from, to]) => dev.branch({ from, terminal: 'right', to })), switchTrace.r, trace(switchDevice({}).def, switchDevice({}).records, cut).r];
+  const kinds = new Set();
+  for (const br of traces) {
+    assert.ok(br.points.length > 2, br.reason);
+    for (const p of br.points) assert.ok(p.I === p.terminals.right.current && Number.isFinite(p.I), `${p.I} against ${p.terminals.right.current}`);
+    for (const e of br.events) { kinds.add(e.located === false ? 'unlocated' : e.kind); assert.ok(Number.isFinite(e.V) && Number.isFinite(e.I), `${e.kind}: ${e.V}, ${e.I}`); }
+    const last = br.points.at(-1), end = br.events.at(-1);
+    assert.deepEqual([end.kind, end.V, end.I], ['end', last.V, last.I]);
+  }
+  for (const kind of ['fold', 'end', 'unlocated', 'mismatch']) assert.ok(kinds.has(kind), [...kinds].join());
 });

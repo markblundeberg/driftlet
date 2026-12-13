@@ -40,7 +40,9 @@ Every verb takes one options object and returns one **result**:
   threshold: something likely not what was meant, or a caveat on the answer. `message` is for a page to
   show: what on it can't be trusted, and by how much, in no code but its own at the end, `(grid.error)`. `fix`
   is for its author: what to write to change that. `detail` is the measure behind it. `note: true` marks one with nothing in it for a reader (a budget's clean stop, a
-  carry's fresh start, an error smaller than a plot shows), which a page leaves out. Filter on `code`
+  carry's fresh start, an error smaller than a plot shows), which a page leaves out. `message`, `fix`, `detail` and a refusal's
+  `reason` are prose, and may be reworded in any release: read `code`, which is stable, and the named fields. A number a
+  warning's `fix` works out is one of those too, a grid as `regrid` (`dev.regrid(w.regrid)`), else under its option's name (`offset`, `mu0`, `maxStep`, …). Filter on `code`
   (`'grid.debye'`, `'cold.sealed'`, `'advance.budget'`, …: [codes](codes.md) lists them).
 - **`numerics`** holds each verb's solver internals by name; an unknown one is refused with the
   list. The knobs that are the call's own (`rtol`, `maxStep`, `budgetMs`) are at the top level.
@@ -211,7 +213,7 @@ Notes:
 - **`record.probes`** read inside the device at each recorded time, as `trace.probes[j]`:
   `{ x, species, quantity }` a species' concentration (`'c'`, mol/m³, the default), $`\bar\mu`$ (`'mu'`) or
   species voltage (`'V'`) at x, linearly between the nodes around it (on a face, `region` names
-  the side; without it the one on the left is read, and the warning `record.face` says so where the
+  the side; without it the one on the left is read, or beside a metal, which has no φ, the other, and the warning `record.face` says so where the
   two differ); `{ x, quantity: 'phi' }` the potential there; `{ interface: 'A|B', flux: 'K+' }` a
   species' flux through a face (mol/(m²·s), toward +x); `{ interface: 'A|B', gate: 'm' }` a
   gate's fraction open.
@@ -371,7 +373,7 @@ limit of the model at that state or a likely input slip, such as a diffusivity o
 | `interfaces['A\|B']` | `{ flux, displacement, links, rates, made, oneWay, gates, planes, adsorbates, diffuse, sheetCharge, theta, bare, V, dipole }`: each linked species' flux left to right, the displacement through it (C/m², `null` where none passes), how each species crosses, each reaction's rate (`{ equation, rate, total }`), what the reactions make on each side (`made.left`, `.right`, `.surface`; negative for what they take), a permeability's one-way fluxes, and what the face has of the rest. `V` (a membrane's) and `dipole` throw saying why where the face has none |
 | `ports[name]` | what a port does along its window ([its fields](terminals.md#what-a-result-reports)) |
 | `bulkReactions[k]` | `{ path, equation, rate, total, regions }`: the net forward rate at every node (mol/(m³·s)), and its total through the cross-section |
-| `light[name]` | `{ rate, total, multiple, absorbed, transmitted }`: what each light source generates, its events per node (mol/(m³·s); `NaN` outside its materials) and their total through the cross-section, as `bulkReactions` read, at the call's multiple of the definition's light; a beam's photons by the region that took them, and those that leave the device |
+| `light[name]` | `{ rate, total, multiple, absorbed, transmitted }`: what each light source generates, its events per node (mol/(m³·s); `NaN` outside its materials) and their total through the cross-section, as `bulkReactions` read, at the call's multiple of the definition's light; a beam's photons by the region that took them, and those that pass its far end (`to`, or the device's) |
 | `amounts` | what the device conserves at its drive, each `{ label, amount, closed }`: the label in the definition's words (Ag \| AgNO₃ \| Ag's `"NO3- in region 'cell'"`; a trap's per-node states summed by region, on a 1 µm bar `"X0 + X- in region 'n' (each node's own, summed)"`; a terminal's charge as `"Q/F on port 'plate'"`, its charge over F, so mol/m² beside the rest, where `r.terminals.plate.charge` is Q in C/m²), the amount (mol/m²), and `closed`, false where a held current moves it (a plate charging). It follows the drive, not the verb: `[]` where the drive conserves nothing (every species' stretch open to a terminal held at a voltage: an insertion host at a held cell voltage), for a solve and an advance alike; hold a terminal at a current and what it exchanges is kept. Compare one result's with another's, or let `check(r)` do it |
 | `electrodes['A\|B']` | each conductor's face, by its name: the metal's `charge` (C/m²), its edge cell against the Debye length, and what its reactions `draw` across an analytic layer (each entry a reaction, by its index on the face and its `equation`, and a `species`) |
 | `electrolytes[k]` | each region of one cation and one anion: per node, the salt's `c`, `t0plus`, `conductivity` (S/m) and `thermodynamicFactor` |

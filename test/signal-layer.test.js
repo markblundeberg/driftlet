@@ -118,6 +118,7 @@ test('how far off: the impedance of a plate at its zero of charge, from 450 time
       const { z, off } = read(dev), [w] = z.warnings;
       assert.equal(w?.code, 'grid.debye');
       assert.equal(w.signal, true);
+      assert.equal(w.kind, 'plate', 'the sort of layer, as anywhere');
       assert.ok(Math.abs(w.error / off - 1) < 0.01, `${JSON.stringify(p)}, ω ${times}/τ: said ${w.error}, is ${off}`);
       const mended = read(dev.regrid(w.regrid));
       assert.ok(mended.off < SIGNAL_ERROR, `after the regrid ${mended.off}`);
@@ -137,6 +138,7 @@ test('a mode the layer slows says so: the charging rate of a short cell, against
   for (const p of [{ c: 10, L: 30 * lambda }, { c: 10, L: 30 * lambda, facing: 'bath', CH: 0.2 }]) {
     const dev = cell(p, { hmin: lambda, hmax: lambda }), st = dev.stability({ from: dev.solve() }), rate = charging(p), [w] = st.warnings;
     assert.match(w?.message ?? '', /^The mode at -[\d.e+]+ per second reads about [\d.]+% off: /);
+    assert.deepEqual([w.signal, w.kind], [true, 'plate']);
     const named = Number(/The mode at (-[\d.e+]+)/.exec(w.message)[1]), mode = st.modes.find((q) => Math.abs(q.re / named - 1) < 5e-3);
     assert.ok(Math.abs(w.error / (rate / -mode.re - 1) - 1) < 0.15, `said ${w.error}, is ${rate / -mode.re - 1}`);
     assert.deepEqual(dev.regrid(w.regrid).stability({ from: dev.regrid(w.regrid).solve() }).warnings, []);

@@ -187,10 +187,10 @@ function warningOf(model, estimate, definition, { trust, off, size }) {
   const worst = off.reduce((a, b) => (Math.min(size(b), Math.abs(b.relative)) > Math.min(size(a), Math.abs(a.relative)) * (1 + 1e-9) ? b : a)), { layers = [] } = estimate;
   const where = worst.name, more = off.length - 1, severity = Math.abs(worst.relative);
   if (trust === 'none') {
-    const { node, words } = unsaid(model, estimate), { grid } = model.spec, cell = node < 0 ? NaN : Math.max(grid.regionStart[grid.nodeRegion[node]] < node ? grid.segLength[node - 1] : 0, grid.regionEnd[grid.nodeRegion[node]] > node ? grid.segLength[node] : 0);
+    const { node, words } = unsaid(model, estimate), { grid } = model.spec, cell = node < 0 ? NaN : Math.max(grid.regionStart[grid.nodeRegion[node]] < node ? grid.segLength[node - 1] : 0, grid.regionEnd[grid.nodeRegion[node]] > node ? grid.segLength[node] : 0), cut = node < 0 ? null : cutCells(definition, model.spec, node, cell / 4);
     return { code: 'grid.error', where, reading: worst.key, trust, node, severity,
       message: `${upper(worst.name)} may be well off, by how much this can't say: the grid it was calculated on is too coarse${node < 0 ? '' : ` at ${spots(wording(model.spec).at(node))}`}.`,
-      fix: `${node < 0 ? 'Divide every hmin, hmax and ratio - 1 by 4' : cutCells(definition, model.spec, node, cell / 4)}, and again until this goes or says how far off it is.`,
+      regrid: cut?.regrid ?? { regions: finerGrid(definition, model.spec, 4) }, fix: `${cut?.words ?? 'Divide every hmin, hmax and ratio - 1 by 4'}, and again until this goes or says how far off it is.`,
       detail: `this grid is too coarse for the answer: ${words}, so ${worst.name} may be well off, by an amount that can't be estimated on this grid. Give that region a finer hmin (a quarter of this one to start with), and see that check(r) passes` };
   }
   const short = (at = '') => `${upper(worst.name)} reads ${said(worst, trust)}${more ? `, and ${more} more reading${more > 1 ? 's are' : ' is'} off too` : ''}: the grid this was calculated on is too coarse${at}.`;

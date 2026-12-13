@@ -3,7 +3,7 @@
 A warning's `message` and a refusal's `reason` are for the person at the page, and end in their code. A page
 often has no console in view, so the code is what a reader can pass on: below, what each asks the
 page's author for. The exact numbers are in the same warning's `fix` (a refusal's `r.fix`), which the kit's
-[`statusLine`](pages.md#the-status-line) logs. What each measures is in [internals](internals.md#names-warnings-and-readouts).
+[`statusLine`](pages.md#the-status-line) logs; a script reads them [from its fields](running.md#using-a-device), not from the words. What each measures is in [internals](internals.md#names-warnings-and-readouts).
 
 | Code | What to write |
 | --- | --- |

@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/index.js';
-import { pulse, units, semiconductor, ohmic } from '../src/kit.js';
+import { pulse, units, semiconductor, ohmic, aqueous, metal, bath, half } from '../src/kit.js';
 import { FARADAY } from '../src/constants.js';
 import { axonDef, hhOde, saltDef, saltL as L, saltBar as cbar, saltAmp as amp, saltMode as mode, saltTau as tau } from './api-fixtures.js';
 
@@ -127,6 +127,27 @@ test('record.probes on a face between two regions: the side region names, or els
   assert.match(said[0].message, /^K\+ is read at 1 µm, right on the boundary of 'out' and 'in', where its two sides differ: [\d.]+ mol\/m³ in 'out', the side shown, and 400 mol\/m³ in 'in'/);
   // (named as it says, nothing is left to say)
   assert.deepEqual(run([{ x: 1e-6, species: 'K+', region: 'in' }]).warnings.filter((w) => w.code === 'record.face'), []);
+});
+
+// A metal has no φ, and its electrons no concentration: at its face the point is the other side's, whichever side the metal is on.
+test('record.probes on a metal\'s face: φ and its carrier\'s density are the other side\'s, never a blank; its levels are read as ever', () => {
+  const c = { 'K+': 100, 'Cl-': 105, 'Fe3+': 1, 'Fe2+': 1 }, plate = { phi: 'uncharged', reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 1e-3 }] }, wet = { name: 'sol', material: 'water', length: 1e-6, c0: c }, pt = { name: 'Pt', material: 'Pt', length: 1e-6 };
+  const lib = [aqueous(Object.keys(c), { epsr: 0 }), metal('Pt')], ion = (V) => bath(c, { reference: 'Cl-', V }), lead = (V) => ohmic({ carriers: ['e-'], V });
+  const gate = { T: 300, library: [metal('Au'), semiconductor('Si')], regions: [{ name: 'Au', material: 'Au', length: 1e-6 }, { name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e16) }],
+    interfaces: { 'Au|n': { capacitance: { C: 0.01, zeroCharge: 0 }, species: { 'e-': 'blocked' } } }, contacts: { left: lead(0.2), right: ohmic({ V: 0 }) } };
+  const cells = [['Pt', 'sol', { T: 298.15, library: lib, regions: [pt, wet], interfaces: { 'Pt|sol': plate }, contacts: { left: lead(0.1), right: ion(0) } }, Object.keys(c)],
+    ['Pt', 'sol', { T: 298.15, library: lib, regions: [wet, pt], interfaces: { 'sol|Pt': plate }, contacts: { left: ion(0), right: lead(0.1) } }, Object.keys(c)], ['Au', 'n', gate, ['e-', 'h+']]];
+  for (const [solid, other, def, species] of cells) {
+    const dev = compile(def), rest = dev.solve(), read = (points) => { const r = dev.advance({ from: rest, by: 1e-9, record: { every: 1e-9, probes: points.map((p) => ({ x: 1e-6, ...p })) } }); assert.ok(rest.ok && r.ok, rest.reason ?? r.reason); return r; };
+    const asked = [{ quantity: 'phi' }, ...species.flatMap((name) => ['c', 'mu', 'V'].map((quantity) => ({ species: name, quantity })))].filter((p) => !(p.species === 'e-' && p.quantity !== 'c'));
+    const bare = read(asked), named = read(asked.map((p) => ({ ...p, region: other })));
+    assert.ok(bare.trace.probes.flat().every(Number.isFinite), `${solid}|${other}: ${JSON.stringify(bare.trace.probes)}`);
+    assert.deepEqual(bare.trace.probes, named.trace.probes);
+    assert.deepEqual(bare.warnings.filter((w) => w.code === 'record.face'), [], 'one side to read, and nothing to say');
+    // the metal's own level, which it alone has or which differs across the plate
+    const [V, at] = read([{ species: 'e-', quantity: 'V' }, { species: 'e-', quantity: 'V', region: solid }]).trace.probes;
+    assert.ok(Math.abs(at[0] - (solid === 'Au' ? 0.2 : 0.1)) < 1e-9 && V[0] === at[0], `${V[0]}, ${at[0]}`);
+  }
 });
 
 test('record.probes on a face inside one material: one value, the uncut device\'s, and nothing said', () => {
