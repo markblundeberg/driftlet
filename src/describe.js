@@ -249,7 +249,10 @@ export function describe(def) {
   }
   if (isObj(full.light) && Object.keys(full.light).length) {
     lines.push('light:');
-    for (const [name, lt] of Object.entries(full.light)) lines.push(`  ${name}: in ${lt.material}, ${lt.rate !== undefined ? `a uniform ${num(lt.rate)} mol/(m³·s)` : `${num(lt.flux)} mol/(m²·s) of photons, α ${num(lt.alpha)} /m (Beer–Lambert)`}`);
+    for (const [name, lt] of Object.entries(full.light)) {
+      lines.push(isObj(lt.alpha) ? `  ${name}: ${num(lt.flux)} mol/(m²·s) of photons, α ${Object.entries(lt.alpha).map(([m, a]) => `${num(a)} /m in ${m}`).join(', ')} (Beer–Lambert${Object.keys(lt.alpha).length > 1 ? ', one beam' : ''})`
+        : `  ${name}: in ${lt.material}, ${lt.rate !== undefined ? `a uniform ${num(lt.rate)} mol/(m³·s)` : `${num(lt.flux)} mol/(m²·s) of photons, α ${num(lt.alpha)} /m (Beer–Lambert)`}`);
+    }
   }
   if (times.length) { lines.push('time scales:'); for (const t of times) lines.push(t); }
   if (warnings.length) { lines.push('warnings:'); for (const w of warnings) lines.push(`  ${w}`); }

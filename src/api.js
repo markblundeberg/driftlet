@@ -61,7 +61,8 @@
 // longer than kT/(qE): conditions.js), 'grid.front' (in a transient, a front still inside a contact's or a reacting face's
 // first cell, its flux unresolved: conditions.js), 'cold.sealed', 'statistics.debye-huckel',
 // 'statistics.degenerate', 'statistics.concentrated' (an ideal solution's solutes past 10 mol/L at a node:
-// conditions.js), 'solve.unbounded', 'solve.frozen' (a reaction far from equilibrium that nothing balances, at a
+// conditions.js), 'definition.barrier' (a pinned contact holding a carrier far inside its band), 'definition.beam-twice' (two
+// sources that look like one beam, each taking all of it), 'solve.unbounded', 'solve.frozen' (a reaction far from equilibrium that nothing balances, at a
 // rate below the solve's resolution: steady.js frozenReactions), 'advance.change-floor', 'advance.runaway' (a held current
 // past an electrode's limiting current: its exhausted species, the limit, V's rate), 'advance.unstable-rest'
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
@@ -119,7 +120,7 @@
 // interfaces['A|B'] = { flux: { species }, displacement, gates, planes, adsorbates, rates, made,
 // oneWay, diffuse, V, dipole, sheetCharge (a pinned or capacitive face's), and on a conductor face with a surface theta { species } and bare } (V
 // and dipole throw why where the face has none: readout.js
-// faceReadouts), ports[name], bulkReactions, light[name] = { rate, total, multiple }, amounts (what the device
+// faceReadouts), ports[name], bulkReactions, light[name] = { rate, total, multiple, and a beam's absorbed and transmitted }, amounts (what the device
 // conserves: [{ label, amount, closed }]), electrolytes, mixtures, and the indicators (electrodes['A|B'],
 // resolution, layers, neutralBulk, gridLayers). On a failed result each
 // readout it lacks, and its state, throws a ResultError naming the reason when read; those
@@ -803,7 +804,7 @@ function withGridError(raw, accepted, def) {
   } catch { return raw; }
   if (!warning || (warning.trust === 'none' && said('grid.debye'))) return raw;
   // (a reading's error, sized, beside the layers that make it: a page needs one of the two, and the next solve judges the new grid)
-  const { spec } = accepted.model, told = raw.warnings ?? [], at = (w) => spec.grid.nodeRegion[w.node], sized = (w) => w.code === 'grid.debye' && warning.trust !== 'none' && warning.regrid.regions[spec.regions[at(w)].name];
+  const { spec } = accepted.model, told = raw.warnings ?? [], at = (w) => spec.grid.nodeRegion[w.node], sized = (w) => w.code === 'grid.debye' && !w.note && warning.trust !== 'none' && warning.regrid.regions[spec.regions[at(w)].name];
   const packed = crowded(told), past = warning.node >= 0 ? packed.has(wording(spec).region(at(warning))) : packed.size > 0;
   return { ...raw, warnings: [...told.map((w) => (sized(w) ? { ...w, note: true, message: `${w.message.slice(0, w.message.search(/(?<=[.:]) (Set|Give) /) >>> 0)} The grid warning beside this one mends it.` } : w)), past ? aside(warning) : warning] };
 }

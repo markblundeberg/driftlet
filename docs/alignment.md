@@ -97,6 +97,9 @@ const Ec = (k) => -r.Vstd['e-'][k], Ev = (k) => -r.Vstd['h+'][k]; // eV
 console.log(dipole.toFixed(2), (Ec(g) - Ec(g - 1)).toFixed(2), (Ev(g - 1) - Ev(g)).toFixed(3)); // => -0.27, 0.27, 0.104 (ΔE_c = χ_L − χ_R; ΔE_v from the gaps)
 ```
 
+(The usual estimate for this pair is 62% of the gaps' difference, 0.23 eV, as
+[data.md's alloy](data.md#alloys-and-other-materials-from-these) has it: affinities miss by tens of meV here.)
+
 `vacuumDipole` gives $`\phi_R - \phi_L = (V_{\mathrm{vac}} - \phi)_L - (V_{\mathrm{vac}} - \phi)_R`$,
 each side's $`V_{\mathrm{vac}} - \phi`$ coming from its anchor and offset (`vacuumLevel` gives one
 side's). Its two sides are the face's, left then right as the regions run: given the other way
