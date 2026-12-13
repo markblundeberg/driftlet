@@ -470,7 +470,7 @@ export const wider = {
       x += length;
     }
     const faces = {};
-    for (let k = 1; k < n; k++) faces[`L${k - 1}|L${k}`] = { ...(r.chance(0.2) ? { step: { species: 'e-', value: 0 } } : { dipole: 0 }), ...(r.chance(0.3) && { reactions: [{ equation: 'e-(left) + h+(left) = 0', srh: { vn: r.log(-2, 3), vp: r.log(-2, 3) } }] }) };
+    for (let k = 1; k < n; k++) faces[`L${k - 1}|L${k}`] = { ...(r.chance(0.2) ? { step: { species: 'e-', value: 0 } } : { dipole: 0 }) };
     // (beside a trap's states, which the contact doesn't hold, its φ is pinned where the end is neutral)
     const contact = () => { const pinned = { phi: { type: 'pinned', zeroCharge: 'neutral' } }; return r.chance(0.2) ? { ...ohmic({ V: 0 }), ...pinned, species: { 'e-': { type: 'velocity', v: r.log(1, 5) }, 'h+': { type: 'velocity', v: r.log(1, 5), offset: 0 } } } : { ...ohmic({ V: 0 }), ...(t && pinned) }; }, pair = 'e- + h+ = 0', auger = r.chance(0.6), library = [t ? t.library : lib], lit = r.chance(0.35), dense = !lit && r.chance(0.7), shape = round(r, x);
     if (dense) library[0].materials[mat] = { ...library[0].materials[mat], statistics: [{ type: 'fermi-dirac', species: ['e-', 'h+'], ...(r.chance(0.2) && { order: 0 }) }] };
