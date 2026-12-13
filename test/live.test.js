@@ -13,11 +13,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/index.js';
 import { CompiledDevice } from '../src/api.js';
-import { live, aqueous, bath, AgAgCl, units, KitError } from '../src/kit.js';
+import { live, aqueous, bath, AgAgCl, units, KitError, semiconductor, metal, ohmic } from '../src/kit.js';
 import { nodeWorker, diode } from './worker-fixtures.js';
 import { saltDef, saltTau } from './api-fixtures.js';
 import { batteryParticle } from './host-fixtures.js';
-import { FARADAY } from '../src/constants.js';
+import { FARADAY, GAS_CONSTANT, EPS0 } from '../src/constants.js';
 
 // (a promise that never settles fails the test, its timer cleared when it does settle)
 const within = (p, ms = 60000) => {
@@ -439,4 +439,46 @@ test('an edit that can\'t be carried in the middle of a transient: the last fram
       assert.ok(!rest.info.failed && rest.info.start === 'cold', JSON.stringify(rest.info));
     } finally { lv.close(); }
   }
+});
+
+test('worker: true where the page refuses a Worker, as it is made, as it loads, or after: the device runs on the page\'s thread, says so, and answers as it does without one', async () => {
+  const saved = globalThis.Worker, refusals = {
+    'as it is made': class { constructor() { throw new Error('Refused to create a worker'); } },
+    'as it loads': class { postMessage() { setTimeout(() => this.onmessage({ data: { id: 0, loaded: false, message: 'refused by script-src' } }), 1); } terminate() { ended++; } },
+    'after': class { postMessage() { setTimeout(() => this.onerror({ message: '' }), 1); } terminate() { ended++; } },
+  };
+  let ended = 0;
+  const here = live(diode()), want = (await here.set({ V: { right: 0.3 } })).result.terminals.right.current;
+  assert.equal((await here.ready).info.worker, false);
+  try {
+    for (const [when, W] of Object.entries(refusals)) {
+      globalThis.Worker = W;
+      const seen = [], dev = live(diode(), { worker: true, onresult: (r, info) => seen.push(info.failed) }), { result, info } = await within(dev.ready, 5000);
+      assert.ok(result?.ok && !info.failed && info.worker === false, `${when}: ${info.reason}`);
+      assert.equal((await dev.set({ V: { right: 0.3 } })).result.terminals.right.current, want, when);
+      assert.ok((await dev.edit({ 'regions/n/length': 2e-6 })).result.ok, when);
+      assert.ok(!seen.includes(true), `${when}: no failure on the page`);
+      dev.close();
+    }
+    assert.equal(ended, 2, 'a Worker that was made is stopped');
+    // (a wrong definition is refused as ever, and a worker the page gave its own is not replaced)
+    const wrong = await live({ ...diode(), regions: [] }, { worker: true }).ready, given = await live(diode(), { worker: () => new refusals['as it loads']() }).ready;
+    assert.ok(wrong.info.failed && /DefinitionError/.test(wrong.info.reason), wrong.info.reason);
+    assert.ok(given.info.failed && /couldn't load driftlet/.test(given.info.reason), given.info.reason);
+  } finally { if (saved === undefined) delete globalThis.Worker; else globalThis.Worker = saved; here.close(); }
+});
+
+test('a gate disconnected on a live page keeps its charge through edits, and its voltage moves; connected again it is where it was', async () => {
+  const dev = live({ T: 300, library: [semiconductor('Si'), metal('Al')], materials: { SiO2: { epsr: 3.9, species: {} } }, regions: [{ name: 'Si', material: 'Si', length: 5e-7, acceptors: units.perCm3(1e17) }, { name: 'oxide', material: 'SiO2', length: 1e-8 }, { name: 'gate', material: 'Al', length: 2e-8 }],
+    interfaces: { 'Si|oxide': { dipole: 0 }, 'oxide|gate': { capacitance: { C: 10, zeroCharge: 0.05 } } }, contacts: { left: ohmic({ V: 0 }), right: ohmic({ carriers: ['e-'], V: 1 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: 2.5e-10, hmax: 2e-8, ratio: 1.15 } });
+  const q = (r) => r.electrodes['oxide|gate'].charge, held = (await dev.ready).result, open = (await dev.set({ I: { right: 0 } })).result;
+  assert.ok(Math.abs(open.terminals.right.V - 1) < 1e-6 && Math.abs(q(open) / q(held) - 1) < 1e-9, 'disconnected at rest, nothing moves');
+  const doped = (await dev.edit({ 'regions/Si/acceptors': units.perCm3(1e18) })).result;
+  assert.ok(Math.abs(q(doped) / q(held) - 1) < 1e-9, `its charge: ${q(doped)} of ${q(held)}`);
+  // (depletion alone holds it at 1e18: V falls by the difference of the two bendings, the oxide's share kept)
+  assert.ok(doped.terminals.right.V < 0.5, `its voltage falls: ${doped.terminals.right.V}`);
+  const bend = (r) => { const k = r.region.lastIndexOf(0); return r.phi[k] - r.phi[0]; }, NA = units.perCm3(1e18) * FARADAY, VT = (GAS_CONSTANT * 300) / FARADAY;
+  assert.ok(Math.abs(bend(doped) - (q(doped) ** 2 / (2 * 11.7 * EPS0 * NA) + VT)) < 0.01, `the bending ${bend(doped)} is a depletion layer's`);
+  const back = (await dev.set({ V: { right: 1 } })).result; assert.equal(back.terminals.right.V, 1); assert.ok(q(back) > q(held), 'connected again, at its voltage');
+  dev.close();
 });

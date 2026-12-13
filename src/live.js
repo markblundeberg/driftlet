@@ -38,9 +38,10 @@
 // (reportError, or console.error) without stopping the device. close() stops the worker; every
 // promise owed, and every call after, resolves failed.
 // Without a worker, each step waits a macrotask first (setTimeout 0), so the page paints and takes
-// input between solves. budgetMs bounds an advance frame; a solve runs to its answer (in a worker it
+// input between solves. With worker: true, where the page's policy or the browser refuses the Worker, the
+// device runs so instead, and info.worker is false. budgetMs bounds an advance frame; a solve runs to its answer (in a worker it
 // never blocks the page).
-import { compile } from './api.js';
+import { compile, CallError } from './api.js';
 import { startInWorker } from './worker-device.js';
 import { need, isObj, options } from './kit-error.js';
 
@@ -49,7 +50,7 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 const KINDS = ['V', 'I', 'R'];
 const isChange = (kind) => kind === 'set' || kind === 'edit';
 // (a failure's info has its reason always, a change refused alone its error too: the same words)
-const CLOSED = () => ({ ms: 0, failed: true, reason: 'the live device was closed', error: 'the live device was closed' });
+const CLOSED = () => ({ ms: 0, failed: true, worker: false, reason: 'the live device was closed', error: 'the live device was closed' });
 
 // one set()'s controls, checked alone (a refusal names the fix): { V, I, R } by a terminal of the device,
 // each value a finite number. (The solve checks the rest: a terminal nothing passes, a light.)
@@ -86,6 +87,7 @@ const callControls = (drive) => Object.fromEntries(KINDS.filter((k) => Object.ke
  * What a live device's step says beside its result.
  * @typedef {object} LiveInfo
  * @property {number} ms the step's wall time
+ * @property {boolean} worker true where the device runs in a Web Worker: false without worker, or where the page refused one
  * @property {boolean} failed true where the change wasn't answered: the result is the last good one
  * @property {'from' | 'carried' | 'cold' | 'stepped'} [start] how the answer was reached
  * @property {string} [reason] why, where it failed (the call's reason, or a change's error)
@@ -116,7 +118,7 @@ const callControls = (drive) => Object.fromEntries(KINDS.filter((k) => Object.ke
  * A device for live demos: set(controls) as often as a slider moves, and draw what comes back (or in
  * onresult). One step at a time, each warm from the last good state; changes made meanwhile are taken
  * together. With worker (true, a Worker-like object or a function returning one) the device runs in a
- * Web Worker (driftlet/worker).
+ * Web Worker (driftlet/worker), or, where the page won't start one, on the page's thread all the same.
  * @param {import('./types.js').Definition} def
  * @param {{ worker?: any, onresult?: (result: LiveResult | null, info: LiveInfo) => void, budgetMs?: number, promise?: boolean }} [opts]
  *   onresult: called after every step, on a failure too (the last good result, null before any; info.failed, info.reason)
@@ -131,7 +133,7 @@ export function live(def, opts) {
   need(budgetMs === undefined || (typeof budgetMs === 'number' && budgetMs >= 0), `live: budgetMs is an advance frame's wall-time budget in ms, a number ≥ 0, got ${JSON.stringify(budgetMs)}`);
   need(promise === undefined || typeof promise === 'boolean', 'live: promise is true or false (advance frames: false for an animation that needs no error bound)');
 
-  const local = !worker;
+  let local = !worker;
   let device = null, compileError = null, closed = false, last = null;
   let drive = { V: {}, I: {}, R: {} };
   let queue = [], busy = false;
@@ -170,10 +172,19 @@ export function live(def, opts) {
   }
   // (a worker's compile under way, stopped by close() before it answers)
   let starting = null;
-  const make = local ? async (d) => compile(d) : async (d) => {
-    const start = startInWorker(d, worker === true ? undefined : worker);
-    starting = start;
-    try { return await start.device; } finally { if (starting === start) starting = null; }
+  const make = async (d) => {
+    if (local) return compile(d);
+    let start = null;
+    try {
+      start = starting = startInWorker(d, worker === true ? undefined : worker);
+      return await start.device;
+    } catch (error) {
+      // (no Worker of its own could be had: here, then. A definition's own error is the same on either side)
+      if (worker !== true || device || closed || !(error instanceof CallError)) throw error;
+      start?.close();
+      local = true;
+      return compile(d);
+    } finally { if (starting === start) starting = null; }
   };
 
   async function pump() {
@@ -203,7 +214,7 @@ export function live(def, opts) {
           for (const j of batch) j.resolve({ result: last, info: CLOSED() });
           break;
         }
-        const info = { ms: now() - t0, ...out.info, failed: !out.result };
+        const info = { ms: now() - t0, ...out.info, failed: !out.result, worker: !local };
         if (out.result) last = out.result;
         if (!out.result) {
           // (reason always, on a failure: the call's, or a change refused alone's error)

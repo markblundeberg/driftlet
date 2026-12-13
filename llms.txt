@@ -127,7 +127,7 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
   again = false; await redraw(); } while (again); } finally { busy = false; }`, redraw putting its
   own errors on the page (a whole page:
   https://marklundeberg.com/driftlet/demos/solar-starter.html). It runs in a sandboxed frame and a chat's
-  canvas; where a page's policy refuses it, fall back: `try { dev = await compileInWorker(def) } catch { dev = compile(def) }`. `check(r)` on a worker's
+  canvas; where a page's policy refuses it, `live` runs on the page's thread by itself; for a sweep, fall back: `try { dev = await compileInWorker(def) } catch { dev = compile(def) }`. `check(r)` on a worker's
   result compiles and solves on the page's thread: run it once, not every move. Animate a transient
   a frame at a time, one `advance({ …, budgetMs: 10, promise: false })` per `requestAnimationFrame`
   (Transients).
@@ -288,7 +288,8 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   by a current `I` (open circuit is `I: 0`), or held behind a resistance (`V` with `R`, Ω·m²). The
   definition's contact gives the default; a call's `V: { right: 0.4 }`, `I: { left: 0 }`,
   `R: { right: 10 }` replace it, and a terminal the call doesn't name keeps the drive of the state
-  it starts from. A waveform (`pulse`, `square`, `ramp`, `triangle`, or a table `{ t, values }`) is
+  it starts from. `I: { right: 0 }` disconnects a terminal (`dev.set(…)` on a live page): a gate or a
+  plate keeps its charge, through edits too, and its voltage moves; naming its `V` connects it again. A waveform (`pulse`, `square`, `ramp`, `triangle`, or a table `{ t, values }`) is
   a control of `advance()` only.
 - **Reactions** are equations: `{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }`, a coefficient written
   with its space (`2 e-`). A participant that isn't a species (solid silver, water, ATP) is fixed by

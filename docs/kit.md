@@ -976,7 +976,11 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
 
 - **`set(controls)`** is a drive, `{ V, I, R }` by terminal as a verb's controls, merged into the
   drive the device holds. It's a warm solve from the last good state, with no recompile; if that
-  fails, a cold solve at the whole drive.
+  fails, a cold solve at the whole drive. Naming `I` at a terminal held at `V` switches it, and
+  naming `V` switches it back: `set({ I: { right: 0 } })` disconnects the right one, a gate or a
+  charged plate then keeping its charge through every `edit()` while its voltage moves, and
+  `set({ V: { right: 1 } })` connects it again. A cold solve (`info.start`) knows no earlier charge:
+  it takes none, and its warning `cold.sealed` says so.
 - **`edit(patch)`** is a hardware change, as `dev.edit(patch)` takes it ('/'-paths by name,
   `{ 'regions/n/length': 2e-6 }`): the edited device, the last good state carried to it and solved
   at the drive (afresh, where the carry says it couldn't keep an amount). Between transient frames (the last result an `advance()` frame's, not steady) with no
@@ -990,7 +994,7 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   `done: false`, and the next frame continues from there.
 - Each returns a promise of `{ result, info }`. `result` is always the last good one (`null`
   before any), so a failure leaves the page showing what it showed. `info` is
-  `{ ms, failed, start, reason?, error?, warnings? }`: how long it took, where it started
+  `{ ms, failed, start, worker, reason?, error?, warnings? }`: how long it took, where it started
   (`'from'` warm, `'carried'`, `'cold'`, `'stepped'`), the reason whenever it failed, and
   `error` too for a wrong change, which is refused alone, or a closed device. `ready` is the first solve's promise, and
   `onresult(result, info)` is called after every step: with each new result, and on a failure with
@@ -1002,7 +1006,9 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   hardware changes, and transient frames keep their places in the queue. On the page's own
   thread, each solve runs in its own task, so the page paints and takes input in between.
 - **`worker: true`** runs the device in a Web Worker (a module worker), keeping the page
-  responsive however long a solve takes. It works with the library loaded from a CDN too.
+  responsive however long a solve takes. It works with the library loaded from a CDN too. Where a
+  page's policy refuses Workers the device runs on the page's thread instead, with `info.worker`
+  false.
   `close()` stops the worker, and every promise still owed resolves failed, as does any call after
   it. A device an edit replaced is released in the worker at once (`live.device` is the current
   one; an old one's calls reject), so a slider holds one device's worth there, as on the page. Without `live`, `compileInWorker(def)` in `driftlet/worker` is the same device as

@@ -3,6 +3,11 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- **`live(def, { worker: true })` works where a page refuses Workers**: the device runs on the page's thread instead of failing, and
+  `info.worker` is false. A Worker the page passes itself still fails as it did.
+
 ## 2.5.0 (2026-12-12)
 
 Warnings a learner can read, and thickness sliders that keep a device's layers as they are. Nothing that worked needs changing, but a
