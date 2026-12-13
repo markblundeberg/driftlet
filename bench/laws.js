@@ -19,7 +19,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { rng, hash } from './families.js';
-import { TABLES, tableOf } from './curves.js';
+import { TABLES, tableOf, curveOf, cubic } from './curves.js';
 import * as B from './big.js';
 
 const argv = process.argv.slice(2), flag = (name, d) => { const k = argv.indexOf(`--${name}`); return k < 0 ? d : argv[k + 1]; };
@@ -373,15 +373,6 @@ const special = {
 };
 // (the same formulas in doubles)
 const excess = (As, x) => { const u = 1 - 2 * x; return As.reduce((t, a, k) => t + a * (u ** (k + 1) - (k ? 2 * k * x * (1 - x) * u ** (k - 1) : 0)), 0); };
-const cubic = (p, x) => {
-  const N = p[0];
-  if (x <= p[1]) return p[1 + N] + p[1 + 2 * N] * (x - p[1]);
-  if (x >= p[N]) return p[2 * N] + p[3 * N] * (x - p[N]);
-  let k = 1;
-  while (p[k + 1] < x) k++;
-  const h = p[k + 1] - p[k], t = (x - p[k]) / h, s = 1 - t;
-  return (1 + 2 * t) * s * s * p[k + N] + t * s * s * h * p[k + 2 * N] + t * t * (3 - 2 * t) * p[k + N + 1] - t * t * s * h * p[k + 2 * N + 1];
-};
 // An inversion at one drawn filling to its last digits, and at ROUNDS more in doubles (r(x) what the law adds to ln(x/(1 − x))): Newton's two-cycles sit at a level in
 // thousands, where its steps overshoot the bend of one curve in ten.
 const ROUNDS = 400;
@@ -396,7 +387,6 @@ function inverted(L, y, law, at, r, rest) {
   for (let k = 0; k < ROUNDS; k++) { const x = r.u(0.0005, 0.9995), v = rest(x); law(Math.log(x / (1 - x)) + v, out); const err = Math.abs(out[0] - x) / (1 + Math.abs(v)); if (!(err <= far)) { far = err; where = x; back = out[0]; } }
   return { at: { ...at, z, got, so: [th, bare, per / rise], where }, bound: 1e-12, said: [['θ, in doubles', back, where, (1 + Math.abs(rest(where))) * 1e2], ['θ', got[0], th, size(th)], ['1 − θ', got[1], bare, size(bare)], ['dθ/dζ', got[2], per / rise, ((per / rise) * amid * (1 + (Math.abs(L.hi) + Math.abs(L.lo)) / rise)) * 100]] };
 }
-const curveOf = ({ x, E }) => { const rs = x.map((v, k) => (-F * E[k]) / RT - Math.log(v / (1 - v))), N = x.length, h = x.slice(1).map((v, k) => v - x[k]), del = h.map((v, k) => (rs[k + 1] - rs[k]) / v), end = (a, b, p, q) => { if (N === 2) return a; const s = ((2 * p + q) * a - p * b) / (p + q); return s * a <= 0 ? 0 : a * b <= 0 && Math.abs(s) > 3 * Math.abs(a) ? 3 * a : s; }; return [N, ...x, ...rs, end(del[0], del[1], h[0], h[1]), ...x.slice(1, -1).map((_, q) => { const k = q + 1; return del[k - 1] * del[k] > 0 ? (3 * (h[k] + h[k - 1])) / ((2 * h[k] + h[k - 1]) / del[k - 1] + (h[k] + 2 * h[k - 1]) / del[k]) : 0; }), end(del[N - 2], del[N - 3], h[N - 2], h[N - 3])]; };
 function leastSlope(p, N) {
   const out = new Float64Array(2), at = (x) => O.tableZeta(p, 0, x, out)[1] * x * (1 - x), knots = [0, ...p.slice(1, 1 + N), 1];
   let least = Infinity;
