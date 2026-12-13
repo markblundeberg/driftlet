@@ -1190,11 +1190,11 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 
 | Code | Said where |
 | --- | --- |
-| `limit.depleted` | a held current past what a species can carry. `solve`: the ramp up to it closed to within 1% on a stall whose last state had an electrode's reactant under 1% of its most, or had lost (1000-fold) ions that carry at least half the current there. `advance`: the state it stopped at has run out, and that ramp from it runs out of the same thing in the same place, or the contact's only carrier is gone |
+| `limit.depleted` | a held current past what a species can carry. `solve`: the ramp up to it closed to within 1% on a stall whose last state had an electrode's reactant under 1% of its most, or had lost (1000-fold) ions that carry at least half the current there. `advance`: the state it stopped at has run out, and that ramp from it runs out of the same thing in the same place, or the contact's only carrier is gone. What was as scarce at the start doesn't count, nor a semiconductor's carriers |
 | `limit.full` | a host's surface within 1e-4 of full or empty, where this call drove it |
 | `steady.charging` | a held current with no way out of the device: no steady state |
 | `solve.not-found`, `solve.unverified`, `solve.start`, `solve.budget` | no answer found (how far the ramp got, where it moved); an answer whose flows don't balance; no first guess; `budgetMs` spent (`done: false`) |
-| `advance.stopped`, `advance.runaway`, `advance.drifted` | the steps stop converging; the same with a held current's voltage running away, and nothing more known; the steps reach the end with more carried rounding than a state may have |
+| `advance.stopped`, `advance.runaway`, `advance.drifted` | the steps stop converging (with what had gone by then, where something had); the same with a held current's voltage running away, and nothing more known; the steps reach the end with more carried rounding than a state may have |
 | `advance.start`, `advance.jump`, `advance.steps`, `advance.clock`, `advance.accuracy` | the cold start, or a jump, not taken in one solve; `numerics.maxAttempts` spent on steps that pass; a clock too late for steps so short; a reading past its promise |
 | `grid.layer`, `layer.drop`, `layer.reach`, `layer.curved`, `statistics.fold` | a state an analytic layer or Debye–Hückel doesn't describe (conditions.js) |
 | `impedance.no-dc`, `impedance.not-found`, `stability.undecided`, `stability.modes`, `stability.failed` | Z without limit at 0 Hz; a frequency lost; a verdict not reached (`ok` can be true), or reached beside an incomplete list of modes |
