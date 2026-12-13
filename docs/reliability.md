@@ -279,7 +279,7 @@ same voltage passes, to 2e-11; its ledgers, below the solve's own tolerance on t
 flow too small for `check(r)` to judge, which says so.)
 
 Those six are 1.x's, and name few of the laws a definition can. Eight more draw the rest, as a page
-would have them, flat or as a wire, a ball or a tapering film (2.8 on; bench/families.js, `wider`):
+would have them, flat or as a wire, a ball or a tapering film (bench/families.js, `wider`):
 
 | Family | What's drawn |
 |---|---|
@@ -294,7 +294,10 @@ would have them, flat or as a wire, a ball or a tapering film (2.8 on; bench/fam
 
 A host's run is judged by what passed (what it holds, to 1e-6 of its sites) and by its curve (its
 voltage at rest after each leg, to 1 µV). CI runs six cases of each; `npm run stress -- --n 0 --wider
-100 --jobs 4` runs a hundred, some ten minutes. @WIDE@
+100 --jobs 4` runs a hundred, some ten minutes: 8,656 of 8,732
+scenarios pass (13 December). The rest are 60 grids too coarse for 1%, 15 refusals in 5 devices
+(Debye–Hückel's law at its limit, a floating layer with traps behind a resistance, a lit n–p–n), and one
+slope read two ways 5e-7 apart.
 
 Under the devices, `npm run laws` asks each constitutive law alone: its value, slopes, inverse and
 finite change at random points over the range a definition allows, its stiff ends among them, against
