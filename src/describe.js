@@ -121,7 +121,7 @@ export function describe(def) {
     zzc += Math.abs(q);
     const [n, p] = ['e-', 'h+'].map((name) => species.findIndex((sp, i) => sp.name === name && mat.present[i] && !Number.isFinite(reg.c0?.[i]) && !reg.c0Profile?.[i]));
     if (n >= 0 && p >= 0) {
-      const root = Math.sqrt((q / 2) ** 2 + mat.cRef[n] * mat.cRef[p] * Math.exp(-(mat.mu0[n] + mat.mu0[p]) / RT));
+      const root = Math.sqrt((q / 2) * (q / 2) + mat.cRef[n] * mat.cRef[p] * Math.exp(-(mat.mu0[n] + mat.mu0[p]) / RT));
       zzDc += Dof[n] * (root + q / 2) + Dof[p] * (root - q / 2);
     } else zzDc += Math.abs(q) * maxOf(species, (sp, i) => (sp.z * q < 0 ? Math.abs(sp.z) * Dof[i] : 0), 0);
     // with no c0, the bath at its end or a port's in it
