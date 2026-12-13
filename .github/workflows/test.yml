@@ -136,6 +136,19 @@ jobs:
           node-version: 24
       - run: npm run carry -- --check --jobs 4
 
+  cuts:
+    # One transient however a page calls it (bench/cuts.js): whole, in frames, slices, clones, a Worker and live(), random
+    # devices, drives and until. Fails where two of them stop at different moments or end in different states.
+    needs: passed
+    if: needs.passed.outputs.already != 'yes'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm run cuts -- --count 600
+
   goes-on:
     # Whether a page's slider goes on at all (bench/goes-on.js) against bench/goes-on.json: the docs'
     # devices and the stress families', at rest, at held currents and behind resistances, each generic edit carried and

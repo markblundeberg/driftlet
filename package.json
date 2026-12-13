@@ -42,6 +42,7 @@
     "covers": "node bench/covers.js",
     "stress": "node bench/stress.js",
     "carry": "node bench/carry.js",
+    "cuts": "node bench/cuts.js",
     "goes-on": "node bench/goes-on.js",
     "promise": "node bench/promise.js",
     "smoke": "node tools/smoke.js",

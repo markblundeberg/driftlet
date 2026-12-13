@@ -1768,7 +1768,8 @@ Notes:
   If no step passed, the clock stays put and the next trial travels with the state. Resume with
   the same call, its drive named again (`advance({ from: r, to, V: { right: wave }, budgetMs })`): a
   waveform the next call doesn't name is held at its value where the frame stopped, as after any
-  waveform, and said (warning `advance.waveform-dropped`, once, naming the terminal and the value). If an accepted step or the next trial after a rejection
+  waveform, and said (warning `advance.waveform-dropped`, once, naming the terminal and the value). A wave that has ended needs no
+  more naming: a call that ends on a jump ends just before it, and the next call makes it, so a lamp pulsed to `to` is off after. If an accepted step or the next trial after a rejection
   falls below the absolute clock's resolution and leaves its timestamp unchanged, the call
   refuses, `detail` giving the step size, time and the last rejection where available. The solves a call
   takes after its steps (`advance.runaway`'s limiting current, a divergence's diagnosis in a
@@ -1787,6 +1788,8 @@ Notes:
   is the joint's only row, and the charge passed in the cut call's tail is in its `total`, not in its
   last `passed`. Joining traces into one
   curve, drop each later call's row 0 (or keep it where the joint jumps, a vertical step).
+- **A row at a jump inside the call is its left side,** so the line to the next row is a ramp as long as the spacing. To draw it
+  upright, ask for a time a hair after the jump too: `record: { times: [0.005, 0.005 + 1e-9, 0.009] }`.
 - **A trace's charge is `passed`, not a sum of its currents.** Each `passed` is a running total
   of what the terminal has passed into the device since the call began, integrated as the steps
   integrate a stored charge; the difference between two times is what passed between them. A
@@ -1838,7 +1841,8 @@ console.log(`then ${((held.time - full.time) * 1e3).toFixed(3)} ms to a tenth; R
 - **A number is reached from the side the reading starts on,** whichever that is. A jump of the drive that
   takes V past it has reached it: where a current's own IR drop is past the cutoff, the run ends at its
   start, its state just after the jump and `r.terminals.right.V` past the level. A current is read
-  from just after the jump, so a step from rest runs through its peak and down to the level.
+  from just after the jump, so a step from rest runs through its peak and down to the level (behind an `R` it is known at
+  that instant; at a held voltage the jump passes an impulse, and it is read from the end of the first step).
 - **`{ below: 3 }` or `{ above: 4.2 }`, in the number's place, is a limit:** met at once where the run starts
   past it. Use one for a battery's cutoffs: a cell already below 3 V never gets to 3 by discharging. Starting on
   the level (where a call before stopped), a limit is met if the reading goes on past it, and a number isn't
@@ -1854,8 +1858,9 @@ console.log(`then ${((held.time - full.time) * 1e3).toFixed(3)} ms to a tenth; R
   not be, and one only approached (a relaxation's end value) isn't reached: ask for 99% of it.
 - **Near a limit of the device,** a lattice filling or a salt running out, V dives in the last milliseconds
   and the run without `until` refuses. With it, the run stops at the cutoff, whatever lies past.
-- In a frame loop, pass the same `until` each frame: the frame it happens in finds it, over its `budgetMs`
-  by a few steps if need be. A `record` ends with a row at the moment. With a fixed `step`, only the last step is cut.
+- In a frame loop, pass the same `until` each frame, or each call to a time of your own: the state carries what was watched, and
+  from which side, so however the run is cut it stops where one call does, also through a clone, a Worker or a `carry`. The frame
+  it happens in finds it, over its `budgetMs` by a few steps if need be. A `record` ends with a row at the moment. With a fixed `step`, only the last step is cut.
 
 ### impedance
 
