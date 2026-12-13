@@ -151,6 +151,9 @@ bath's own material in that case, using its whole listed composition, including 
 from the end. Otherwise it is evaluated in the end material with its grade at the contact.
 A species omitted from `c` contributes zero to the bath's occupancy or ionic strength.
 
+A closed beaker has no bath, and is refused until something measures its φ: give one end an ion it
+holds, `ohmic({ carriers: ['Na+'], V: 0 })`, which alone passes no current.
+
 **`phi`**, required whenever any species connects at the contact (but in a device that holds no
 charge anywhere: its species all neutral, no fixed charge, and no φ law but `'uncharged'` written at
 a contact or face. Its φ then decouples whatever its ε, Laplace's equation with zero field at both
@@ -498,8 +501,8 @@ With the axoplasm strictly neutral and the outside held (no resistance outside),
 drift along x and the membrane's charging are cable theory, without its being put in: the spike
 propagates at Hodgkin and Huxley's speed (they computed 18.8 m/s by hand for this axon; the 19
 here is read off probes 10 µs apart, on 0.5 mm cells, under `promise: false`). A myelinated axon
-is regions of one axoplasm, each node of Ranvier and each internode its own, with a port each:
-the nodes' gated, the internodes' a small capacitance (myelin) and nothing else. Each result's
+is one region with several ports, each with its `window`: the nodes' gated, the internodes' a small
+capacitance (myelin) and nothing else ([an axon in parts](templates-physiology.md#one-axon-several-ports-a-stretch-with-its-sodium-channels-blocked)). Each result's
 `ports[name]` reports the gates at each node of the window, `gates[name][j]`, and the voltage they
 follow, `Vm[j]`.
 

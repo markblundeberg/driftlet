@@ -236,7 +236,8 @@ outside's $`\phi`$; [a membrane through a window](terminals.md#a-membrane-throug
 volume, so each `G` is times `area`, the membrane per volume, 2/a. Cable theory isn't put in; it
 comes out of the ions' drift. `ports.membrane.Vm[j]` and `ports.membrane.gates[name][j]` give the
 membrane at each node. Both ends are sealed, and the stimulus is a second port injecting K⁺ near
-one end, a current per volume (so a thinner axon needs it as $`1/a`$). A myelinated axon is
+one end: A/m² of the axon's cross-section, shared over its window (so a thinner axon, with more membrane to its
+volume, needs it as $`1/a`$). A myelinated axon is
 one region with several ports, each with its `window`, an internode's just a small capacitance
 ([an axon in parts](#one-axon-several-ports-a-stretch-with-its-sodium-channels-blocked)).
 
@@ -273,7 +274,7 @@ const axon = (h) => compile({
 const speeds = [2e-3, 0.5e-3].map((h) => {
   const dev = axon(h);
   const rest = dev.advance({ by: 30e-3, promise: false }); // settle to rest (no pump: cold, from the concentrations, not solve())
-  const stimulus = shift(pulse({ start: 0, width: 0.2e-3, amplitude: 30 }), rest); // A/m³, from the rest's time
+  const stimulus = shift(pulse({ start: 0, width: 0.2e-3, amplitude: 30 }), rest); // A/m² of the axon's cross-section, from the rest's time
   const probes = [{ x: 0.02, quantity: 'phi' }, { x: 0.04, quantity: 'phi' }]; // φ inside, the outside's held at 0
   const run = dev.advance({ from: rest, by: 4e-3, I: { stim: stimulus }, promise: false, record: { every: 5e-6, probes } });
   const { t } = run.trace, at = (v) => { const k = v.findIndex((x) => x > 0); return t[k - 1] - ((t[k] - t[k - 1]) * v[k - 1]) / (v[k] - v[k - 1]); };

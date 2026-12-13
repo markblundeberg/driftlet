@@ -295,7 +295,8 @@ console.log(`E_c rises ${(Ec(end) - Ec(0)).toFixed(4)} eV, E_v ${Math.abs(Ev(end
 
 ```js nocheck
 bulkReactions: [
-  { equation: 'e- + h+ = 0', kf: { Si: 2e8 } },
+  { equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-6, tauP: 1e-6 } } }, // at traps: silicon's (below)
+  { equation: 'e- + h+ = 0', kf: { GaAs: units.cm3PerS(B) } },         // directly, the pairs that make light
   { equation: 'H+ + OH- = H2O', fixed: { H2O: -237.13e3 }, kf: { water: 1.4e8 } },
   { nu: { 'H+': -1, 'OH-': -1, H2O: 1 }, fixed: { H2O: -237.13e3 }, kf: { water: 1.4e8 } }, // the same, as nu
 ]

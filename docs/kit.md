@@ -42,7 +42,10 @@ console.log(`I = ${r.terminals.right.current.toFixed(1)} A/m²`); // => I = 2206
 
 - **`ohmic({ carriers, V | I | R, phi })`** holds each carrier in equilibrium with a metal at the
   terminal's voltage, every offset 0. The default carriers are `['e-', 'h+']`, an
-  infinite-recombination contact, so a bias across a doped bar drives its majority carriers too;
+  infinite-recombination contact, so a bias across a doped bar drives its majority carriers too. It
+  holds both at their dark densities: at the ends of a lit bar the majority is pinned down with the
+  minority, and most of the voltage drops there, so give a photoconductor's contacts the majority alone,
+  `ohmic({ carriers: ['e-'], phi: 'uncharged', V })`;
   `['e-']` is the current collector on a metal region. The terminal is the electrons (or the first
   carrier), and its φ law is `phi`, by default `'bulk'`, the charge-neutral end (any contact's φ
   law: [contacts](terminals.md#contacts)).
@@ -482,8 +485,9 @@ junction potential $`\phi_R - \phi_L`$ (V) between two neutral solutions (mol/m�
 
 A neutral solute carries no current and feels no field, so it has no part in either: it's left out.
 
-A junction growing freely from first contact is neither: simulate it, as a transient from a `c0`
-step. For one salt all three agree; for mixtures they differ by up to a millivolt or so. Validated
+A junction growing freely from first contact is neither: simulate it, as a cold `advance()` from a `c0`
+step (an ion one solution lacks at a trace, 1e-6 mol/m³). Its voltage is there once the step has spread over a few cells, about
+hmin²/D; if the first steps stall at a step of 1 M, spread it over a few cells or give it coarser ones. For one salt all three agree; for mixtures they differ by up to a millivolt or so. Validated
 against JPCalc (Henderson), and LJPcalc and JLJP (stationary Nernst–Planck), in
 test/junction.test.js.
 
