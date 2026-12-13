@@ -14,10 +14,10 @@
 // the middle of the region to that end, and the charged stores between.
 // layerCharge(layer, ws, x, xLo, pins, out) → out, [re, im]: the charge (mol) a response puts in the layer, x + xLo the
 // response's slots, each drive's part at slot pins + t.
-// signalError(layers, charges, over) → { re, im, worst }: how far the reading over (what the whole response stores or
+// signalError(layers, charges, over) → { re, im, each }, each layer's part and their sum: how far the reading over (what the whole response stores or
 // passes) moves where each layer's elastance is the continuum's: Σ charge²·(exact − grid)/over, complex (a share:
 // the true one is 1 + it times as large). By Cohn's theorem, for the impedance, with charge per volt and over = Y/(iω);
-// for a mode's rate, over = the free energy it stores.
+// for a mode's rate, over = Σ δμ̄·δn, twice the free energy it stores.
 // signalWarning(model, layers, error, told, words) → a warning, grid.debye with signal: true, sized, with a regrid, of the
 // layers no grid.debye in told speaks of, or null where they leave the reading within SIGNAL_ERROR.
 //
@@ -119,8 +119,8 @@ export function signalError(layers, charges, over) {
   return { re, im, each };
 }
 
-// (words: what is off, what it reads with too large a capacitance, and where)
-export function signalWarning(model, layers, { each }, told, { what, smaller, at = '', more = '' }) {
+// (words: what is off; what it is where the layers' capacitance reads too large, and too small; where)
+export function signalWarning(model, layers, { each }, told, { what, reads: [under, above], at = '', more = '' }) {
   const { spec, definition } = model, said = told.filter((w) => w.code === 'grid.debye').map((w) => w.node);
   // (a caution is one for a layer that runs across a face: it speaks for the end beside it too)
   const quiet = layers.map((layer, k) => ({ ...layer, part: each[k], share: Math.hypot(each[k][0], each[k][1]) })).filter(({ node, middle }) => !said.some((g) => (g >= Math.min(node, middle) && g <= Math.max(node, middle)) || Math.abs(g - node) === 1));
@@ -128,7 +128,7 @@ export function signalWarning(model, layers, { each }, told, { what, smaller, at
   if (!(Math.hypot(re, im) > SIGNAL_ERROR)) return null;
   const most = quiet.reduce((m, l) => Math.max(m, l.share), 0), off = quiet.filter((l) => l.share > 0.1 * most).sort((a, b) => b.share - a.share), [worst] = off;
   const times = Math.hypot(1 + re, im), error = Math.hypot(re, im), place = (l) => spots(wording(spec).at(l.node));
-  const by = times > 1.5 ? `${fig(times)} times too ${smaller}` : `about ${fig(100 * error)}% off`;
+  const by = times > 1.5 || times < 1 / 1.5 ? `${fig(Math.max(times, 1 / times))} times too ${times > 1 ? under : above}` : `about ${fig(100 * error)}% off`;
   const { regions, words, short } = layeredGrid(definition, spec, off);
   const w = {
     code: 'grid.debye', signal: true, where: `the layer at ${wording(spec).at(worst.node)}`, kind: 'signal', node: worst.node, x: spec.grid.x[worst.node], cell: worst.cell, debye: worst.debye, resolution: worst.cell / worst.debye, error, severity: worst.cell / worst.debye, regrid: { regions },

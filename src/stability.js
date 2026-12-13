@@ -852,7 +852,7 @@ export function stability(model, state, options) {
 }
 
 // The modes a layer of charge the grid doesn't resolve slows (signal-layer.js): each layer's charge in the mode over the
-// free energy the mode stores, Σ δlevel·δamount over the rows that store (a gate's own state apart). The worst, said.
+// Σ δμ̄·δn the mode stores, over the rows that store (a gate's own state apart). The worst, said.
 function layeredModes(model, state, modes, told) {
   if (!modes.length || !state.driveSample) return null;
   const L = model.layout, ws = evaluate(model, state.u, state.uLo, state.driveSample, workspace(model)), layers = signalLayers(model, ws), stores = (r) => L.kind[r] === 'level' || L.kind[r] === 'V';
@@ -865,7 +865,7 @@ function layeredModes(model, state, modes, told) {
     const e = signalError(layers, layers.map((layer) => layerCharge(layer, ws, slots, lo, -1).map((v) => FARADAY * v)), [model.RT * stored, 0]), size = Math.hypot(e.re, e.im);
     if (size > SIGNAL_ERROR && !(size <= worst?.size)) worst = { ...e, size, rate: lambda.re };
   }
-  return worst && signalWarning(model, layers, worst, told, { what: `the mode at ${worst.rate.toPrecision(3)} per second reads`, smaller: 'slow' });
+  return worst && signalWarning(model, layers, worst, told, { what: `the mode at ${worst.rate.toPrecision(3)} per second reads`, reads: ['slow', 'fast'] });
 }
 
 export const STABILITY_KEYS = new Set([...Object.keys(DEFAULTS), 'shifts', 'block', 'dimension', 'purify', 'traceArnoldi']);

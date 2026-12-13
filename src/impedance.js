@@ -291,7 +291,7 @@ function impedanceWarnings(model, state, out, signal) {
   }
   if (signal?.worst) {
     const { worst, upTo, layers } = signal, hertz = (w) => `${fig(w / (2 * Math.PI))} Hz`, laplace = !!out.s;
-    const layered = signalWarning(model, layers, worst, warnings, { what: 'the impedance reads', smaller: 'small', at: laplace ? '' : ` at ${hertz(worst.omega)}`, more: laplace || !(upTo > worst.omega) ? '' : `, and is over ${100 * SIGNAL_ERROR}% off up to ${hertz(upTo)}` });
+    const layered = signalWarning(model, layers, worst, warnings, { what: 'the impedance reads', reads: ['small', 'large'], at: laplace ? '' : ` at ${hertz(worst.omega)}`, more: laplace || !(upTo > worst.omega) ? '' : `, and is over ${100 * SIGNAL_ERROR}% off up to ${hertz(upTo)}` });
     if (layered) warnings.push(layered);
   }
   return warnings;
