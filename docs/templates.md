@@ -385,7 +385,7 @@ described by its OCV curve ([statistics](statistics.md)): here one particle of a
 the single-particle model. Li⁺ comes in from the electrolyte through a port's reaction at the
 surface; the electrons come in through the current collector, a contact there too (so the current
 into the device is negative to discharge a cathode). With no steady state while a current flows,
-it's `advance()`d, in short calls that test the voltage, to a cutoff. Inserting into a host, the
+it's `advance()`d, `until` its voltage is down to a cutoff. Inserting into a host, the
 reaction's transition state takes a vacant site: $`i_0 = F k_0\,\theta^\alpha(1-\theta)^{1-\alpha}`$ at
 a filling θ, so half of F·k0 at θ = ½.
 
@@ -415,14 +415,17 @@ console.log(`rest ${volts(rest).toFixed(4)} V, OCV ${(4 - VT * Math.log(x0 / (1 
 const Q = FARADAY * cMax * (4 / 3) * Math.PI * R ** 3, xEnd = 1 / (1 + Math.exp(-0.1 / VT)); // C per unit x; a 3.9 V cutoff at x = 0.98
 for (const C of [0.2, 2, 20]) {
   const I = -(C * (xEnd - x0) * Q) / 3600, q = -I / (FARADAY * 4 * Math.PI * R * R); // a C-rate; the flux in, mol/(m²·s)
-  let s = rest, halfway = '';
-  while (volts(s) > 3.9) {
-    const next = dev.advance({ from: s, by: 36 / C, I: { right: I } }); // 1% of the window a call
-    if (!next.ok) throw new Error(next.reason); // (a surface that can take no more says so here)
-    s = next;
+  const run = (from, to) => { // to a time, or to the cutoff if that comes first
+    const r = dev.advance({ from, to, I: { right: I }, until: { V: { right: { below: 3.9 } } } });
+    if (!r.ok) throw new Error(r.reason);
+    return r;
+  };
+  let s = run(rest, 1800 / C), halfway = '';
+  if (!s.stopped) {
     // Halfway: a constant flux q into a sphere of constant D makes a quasi-steady parabola, surface
     // − centre = qR/(2D), once t ≫ R²/(π²D) (250 s here). An ideal host's chemical diffusivity is D.
-    if (Math.abs(s.time - 1800 / C) < 1) halfway = `, halfway Δc ${(s.c.Li.at(-1) - s.c.Li[0]).toFixed(0)}, qR/2D ${((q * R) / (2 * D)).toFixed(0)}`;
+    halfway = `, halfway Δc ${(s.c.Li.at(-1) - s.c.Li[0]).toFixed(0)}, qR/2D ${((q * R) / (2 * D)).toFixed(0)}`;
+    s = run(s, 7200 / C);
   }
   console.log(`${C}C: ${((100 * (-I * s.time)) / Q / (xEnd - x0)).toFixed(0)}% of the capacity${halfway}`); // => 100%, 1015, 1019, 91%, 10138, 10185, 39%
 }

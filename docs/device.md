@@ -1650,7 +1650,7 @@ Notes:
 
 ### advance
 
-`dev.advance({ from?, by | to, V?, I?, R?, light?, record?, rtol?, maxStep?, method?, step?, budgetMs?,
+`dev.advance({ from?, by | to, until?, V?, I?, R?, light?, record?, rtol?, maxStep?, method?, step?, budgetMs?,
 promise?, numerics? })`: adaptive, variable-step BDF2 from the state given (cold: the definition's
 `c0`), to a time. Its result carries the state reached (status `'stepped'`), its readouts there,
 `done`, and a `trace` where one was asked for.
@@ -1658,6 +1658,7 @@ promise?, numerics? })`: adaptive, variable-step BDF2 from the state given (cold
 | option | default | meaning |
 |---|---|---|
 | `by` or `to` | required, one of them | a duration (s), or a time on the state's clock (s) |
+| `until` | none | `{ V: { right: 3 } }`, `{ current: { right: 0.1 } }`: stop when a terminal's V or current gets there, if it does before `by` or `to` ([below](#stopping-when-something-happens)) |
 | `V`, `I`, `R` | the state's drive | controls; a `V` or `I` may be a [waveform](#terminals) on the state's clock |
 | `light` | the state's light | a multiple of [the definition's](#light), for every source or by name; a waveform too |
 | `record` | none | `{ every: Δt }` or `{ times: [t, …] }`, with `probes` beside either: what `trace` holds. `times` records those in the call's span, after its start to its end, and skips the rest, so a frame loop passes one grid every frame. A time within the clock's rounding ($`64\varepsilon\lvert t\rvert`$, at most $`10^{-9}`$ of the call's span) of the end, on either side, is the end; of the start, row 0; of another recorded time, that time: no two rows ulps apart. A frame's `to` summed frame by frame (`by`) drifts from a grid $`k\,\Delta t`$ past that after a thousand frames or so: take `to` from the grid, or from a wall clock |
@@ -1742,6 +1743,58 @@ Notes:
 - **A switch of a drive's kind** (a held voltage to a current) restarts the step history: the
   next step is backward Euler. That is the call's own doing, and the promise holds across it, so
   nothing is said (the warning `carry.restart` is for a carry onto a new device).
+
+#### Stopping when something happens
+
+`until` ends a run at the moment a terminal's voltage, or its current into the device, gets to a level:
+a discharge to a cutoff, a hold until its current has died away. `by` (or `to`) is then the longest to
+wait. `r.stopped` says what happened, `{ V: 'right', at: 3, time }` (or `{ current: 'right', … }`), and is
+`null` where nothing did by then; `r.done` is true either way, and false only where a budget ran out first.
+
+Here the plate of a capacitor is charged at a constant current to 0.5 V and then held there until its
+current is down to a tenth, as a battery is:
+
+```js
+import { compile, EPS0 } from 'driftlet';
+import { ohmic, metal } from 'driftlet/kit';
+
+const d = 10e-9, I = 1, R = 0.1; // an oxide, m; A/m²; its leads, Ω·m²
+const dev = compile({
+  T: 298.15,
+  library: [metal('Pt')],
+  materials: { oxide: { epsr: 3.9, species: {} } },
+  regions: [{ name: 'plate', material: 'Pt', length: 10e-9 }, { name: 'oxide', material: 'oxide', length: d }],
+  interfaces: { 'plate|oxide': { capacitance: { C: 10, zeroCharge: 0 } } },
+  contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: { V: 0, phi: { type: 'pinned', zeroCharge: 0 } } },
+  grid: { hmin: 2e-9, hmax: 2e-9 },
+});
+const C = 1 / (d / (3.9 * EPS0) + 1 / 10);
+const full = dev.advance({ from: dev.solve(), by: 1, I: { right: I }, until: { V: { right: 0.5 } } });
+console.log(`${full.terminals.right.V.toFixed(4)} V at ${(full.stopped.time * 1e3).toFixed(3)} ms; C·V/I is ${((C * 0.5 * 1e3) / I).toFixed(3)}`); // => 0.5000 V at 1.726 ms; C·V/I is 1.726
+const held = dev.advance({ from: full, by: 1, V: { right: 0.6 }, R: { right: R }, until: { current: { right: 0.1 } } });
+console.log(`then ${((held.time - full.time) * 1e3).toFixed(3)} ms to a tenth; RC·ln 10 is ${(R * C * Math.log(10) * 1e3).toFixed(3)}`); // => 0.795 ms, 0.795
+```
+
+- **A number is reached from the side the reading starts on,** whichever that is. A jump of the drive that
+  takes V past it has reached it: where a current's own IR drop is past the cutoff, the run ends at its
+  start, its state just after the jump and `r.terminals.right.V` past the level. A current is read
+  from just after the jump, so a step from rest runs through its peak and down to the level.
+- **`{ below: 3 }` or `{ above: 4.2 }`, in the number's place, is a limit:** met at once where the run starts
+  past it. Use one for a battery's cutoffs: a cell already below 3 V never gets to 3 by discharging. Starting on
+  the level (where a call before stopped), a limit is met if the reading goes on past it, and a number isn't
+  met again until the reading has left and come back, so turning the current round there runs on.
+- **Several conditions** stop at the first to happen: `until: { V: { right: { below: 3 }, gate: 1 } }`.
+- **How good the moment is.** The run ends on a step of its own, the one that reached the level taken
+  over to end there, so the state is as good as any and going on from it is the run that never stopped.
+  V is the level to a hundredth of what `rtol` promises. The time is only as good as V is steep: an
+  error δV (25 µV at the default `rtol`) is δV over the slope in time, microseconds at a battery's cutoff and
+  minutes on its plateau. `stopped.timeError` is the estimate, s (with the promise on).
+- A level passed and come back from within one step is found. One passed by less than `rtol`'s scale may
+  not be, and one only approached (a relaxation's end value) isn't reached: ask for 99% of it.
+- **Near a limit of the device,** a lattice filling or a salt running out, V dives in the last milliseconds
+  and the run without `until` refuses. With it, the run stops at the cutoff, whatever lies past.
+- In a frame loop, pass the same `until` each frame: the frame it happens in finds it, over its `budgetMs`
+  by a few steps if need be. A `record` ends with a row at the moment. With a fixed `step`, only the last step is cut.
 
 ### impedance
 

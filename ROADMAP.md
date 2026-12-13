@@ -18,8 +18,10 @@ below adds to it.
   `impedance` excites terminals alone: light-modulated spectra (IMPS, IMVS) need a right-hand side
   from the light's entry in the drive sample, and a name for what they return. A beam's `alpha` is
   still hardware, an edit.
-- **`until`, `record: 'steps'`, and extensions** (`compile(def, { extensions })`): stop at an event,
-  a trace at every accepted step, and custom statistics or laws named by a string. A function isn't
+- **`until` at a point inside the device** (a concentration, φ across a membrane), read as
+  `record.probes` are: it stops at a terminal's V or current alone.
+- **`record: 'steps'`, and extensions** (`compile(def, { extensions })`): a trace at every
+  accepted step, and custom statistics or laws named by a string. A function isn't
   data: it can't go to a Worker, and a model's key can't tell two apart. An extension's laws need
   the compile-time probes.
 - **A frozen species as a named switch.** demos/perovskite.html freezes its vacancies with D 1e-40.
