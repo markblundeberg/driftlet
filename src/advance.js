@@ -451,6 +451,7 @@ import { stability } from './stability.js';
 import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
 import { c0Given, c0Shaped } from './definition.js';
+import { VISIBLE, fig } from './plain-words.js';
 import { fellTowardZero, leastOfMost, ranDown, rampDepletion } from './depletion.js';
 
 // the wall clock, for budgetMs alone (never read without one)
@@ -1433,7 +1434,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       const j = st.index, size = Math.abs(point.ws.amount[j]);
       const scale = atolOf[j] + amountOwn[j] + amountFloor[j] + Math.max(opts.rtol * size, (opts.rtol + opts.atol) * capacity[j]);
       const ratio = Math.abs(dStoreE[j] / s) / (scale || Number.MIN_VALUE);
-      if (ratio > worst.ratio) worst = { ratio, store: st.id ?? String(j), error: dStoreE[j] / s, scale, ...(st.row >= 0 && st.row < L.n && floored[st.row] && { floored: true }) };
+      if (ratio > worst.ratio) worst = { ratio, store: st.id ?? String(j), error: dStoreE[j] / s, scale, size, ...(st.row >= 0 && st.row < L.n && floored[st.row] && { floored: true }) };
     }
     return worst;
   }
@@ -2383,7 +2384,8 @@ function attemptRun(model, state, drive, options, control, leases) {
       } else cut = true;
       return {
         code: 'advance.runaway', terminal: name, species: site.species, where: site.where, held: I, limit, ...(cut && { limitUnread: 'budget' }), rate: (trail.at(-1).V[t] - trail[k].V[t]) / (t1 - trail[k].time),
-        message: `${name}'s held current, ${I?.toPrecision(4)} A/m², is past what the electrode can be supplied with` + (limit !== null ? `, past this grid's limiting current, about ${limit.toPrecision(4)} A/m² (where steady's ramp in the held current stalls on this grid: the continuum's moves with the grid and can lie well away from it${unresolved ? '; this grid doesn\'t resolve a double layer, grid.debye' : ''}; a finer grid, dev.regrid, shows where it lies)` : cut ? ` (its limiting current unestimated: ${spentWords()} on the steady ramp that finds it; a call without budgetMs says it)` : '') +
+        message: `'${name}' is held at ${fig(I, 3)} A/m², more than ${site.species} can be brought there to carry${limit !== null ? ` (about ${fig(limit, 3)} A/m² on this grid)` : ''}: it is used up, and the voltage runs away. Hold ${limit !== null ? `I: { ${name}: ${fig(0.9 * limit)} } or less` : 'a smaller current, or stop the run sooner'}.`,
+        detail: `${name}'s held current, ${I?.toPrecision(4)} A/m², is past what the electrode can be supplied with` + (limit !== null ? `, past this grid's limiting current, about ${limit.toPrecision(4)} A/m² (where steady's ramp in the held current stalls on this grid: the continuum's moves with the grid and can lie well away from it${unresolved ? '; this grid doesn\'t resolve a double layer, grid.debye' : ''}; a finer grid, dev.regrid, shows where it lies)` : cut ? ` (its limiting current unestimated: ${spentWords()} on the steady ramp that finds it; a call without budgetMs says it)` : '') +
           `: ${site.species} at ${site.plane ? `the reaction plane of ${site.where} (its node refilled, the diffuse layer repelling it)` : site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the rest of the current charging the double layers, and ${name}'s V runs away: ` +
           `${V0.toPrecision(5)} V at t=${t0.toPrecision(3)} → ${V1.toPrecision(5)} V at t=${t1.toPrecision(4)}, its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before (the model's own transient: a held current below the limit settles)`,
       };
@@ -3062,9 +3064,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     return unstableRest(found, sinceTurn);
   }
   function unstableRest({ growth, period: T, off, at }, since) {
+    // (a mode that only grows, resolved by a step of a tenth of its e-fold)
+    const step = fig(T ? (T / (2 * Math.PI)) * Math.cbrt((4 * growth * T) / (2 * Math.PI)) / 2 : 0.1 / growth);
     return {
       code: 'advance.unstable-rest', growth, period: T, step: since, time,
-      message: `the state at t=${time} sits at a steady state (within ${off.toPrecision(2)} RT of the one solve finds there${at !== time ? `, checked at t=${at} in this chain of calls, the state moved under ${(checked.drift + 1e-300).toPrecision(2)} RT since` : ''}) that stability() finds unstable: a mode growing at ${growth.toPrecision(3)} s⁻¹${T ? ` with period ${T.toPrecision(3)} s` : ''}. ` +
+      message: `By t = ${fig(time, 4)} s the curve is flat only because the time steps grew too long: this steady state is unstable, and the device ${T ? `would swing about it every ${fig(T)} s` : `would leave it, ${fig(Math.E)} times farther every ${fig(1 / growth)} s`}. Run it again with maxStep: ${step}.`,
+      detail: `the state at t=${time} sits at a steady state (within ${off.toPrecision(2)} RT of the one solve finds there${at !== time ? `, checked at t=${at} in this chain of calls, the state moved under ${(checked.drift + 1e-300).toPrecision(2)} RT since` : ''}) that stability() finds unstable: a mode growing at ${growth.toPrecision(3)} s⁻¹${T ? ` with period ${T.toPrecision(3)} s` : ''}. ` +
         `The steps since the oscillation it followed last turned reached ${since.toPrecision(3)} s, long against its period (${period.toPrecision(3)} s), and BDF2 at such steps damps a growing mode as it damps a decaying one, so the trajectory, which leaves the state, was held at it. ` +
         `To follow it: a maxStep under the period (BDF2 damps an oscillation at ω by ~ω⁴h³/4 a second, so this growth survives at ω·h < (4σ/ω)^(1/3)${T ? `, h < ${((T / (2 * Math.PI)) * Math.cbrt((4 * growth * T) / (2 * Math.PI))).toPrecision(2)} s` : ''}), or a tighter rtol, from a state off the steady state`,
     };
@@ -3131,7 +3136,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const warnings = cautions(model, old.u, old.uLo, old.V, time);
   // (a step that fell back from Gauss's first form took the ordinary rows to their rounding, which the
   // carried error, truncation's alone, doesn't see: solveStep, above)
-  if (promised && !fixed && opts.errorControl === 'global' && diagnostics.gaussFirstFallbacks) warnings.push({ code: 'advance.gauss-fallback', steps: diagnostics.gaussFirstFallbacks, message: `${diagnostics.gaussFirstFallbacks} of its ${diagnostics.accepted} steps fell back from Gauss's rows as their change over the step onto the ordinary rows, taken to their rounding (ε of a box's charge, below the dielectric time ε/σ several 1e-7 RT in φ and each level), which the carried error doesn't see: the state may be past rtol there by that much` });
+  if (promised && !fixed && opts.errorControl === 'global' && diagnostics.gaussFirstFallbacks) warnings.push({ code: 'advance.gauss-fallback', steps: diagnostics.gaussFirstFallbacks, note: true, message: `In ${diagnostics.gaussFirstFallbacks} of ${diagnostics.accepted} time steps the voltages inside were rounded to about 10 nV, which rtol doesn't count. Nothing to change on a page.`, detail: `${diagnostics.gaussFirstFallbacks} of its ${diagnostics.accepted} steps fell back from Gauss's rows as their change over the step onto the ordinary rows, taken to their rounding (ε of a box's charge, below the dielectric time ε/σ several 1e-7 RT in φ and each level), which the carried error doesn't see: the state may be past rtol there by that much` });
   // (a current whose error the resolution alone carried into the promise. The scale adds the reading's
   // resolution, the rounding the last step's equation leaves in it, so an error over rtol that the resolution
   // covers passes; where the error is over the resolution too, it isn't that rounding, and the current is
@@ -3139,8 +3144,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   // it)
   if (promised && !fixed && opts.errorControl === 'global' && resolutionCarried) {
     const c = resolutionCarried;
-    warnings.push({ code: 'advance.current-resolution', terminal: c.terminal, time: c.time, error: c.error, current: c.current, resolution: c.resolution, ratio: c.ratio, ...(c.landing && { landing: true }),
-      message: `${c.terminal}'s current at t=${c.time}${c.landing ? ' (a landing of the trace)' : ''}: its estimated error ${Math.abs(c.error).toPrecision(3)} A/m² is ${c.ratio.toPrecision(3)}× rtol·|I| + currentAtol and over its resolution, ${c.resolution.toPrecision(3)} A/m² (the rounding the last step's equation leaves in the reading), which alone brings it within the promise: the current is good to about ${Math.abs(c.error).toPrecision(2)} A/m², not to rtol` });
+    warnings.push({ code: 'advance.current-resolution', terminal: c.terminal, time: c.time, error: c.error, current: c.current, resolution: c.resolution, ratio: c.ratio, ...(c.landing && { landing: true }), ...(Math.abs(c.error) <= VISIBLE * Math.abs(c.current) && { note: true }),
+      message: `The current at '${c.terminal}' at t = ${fig(c.time, 4)} s, ${fig(c.current, 3)} A/m², is good only to about ${fig(Math.abs(c.error))} A/m², coarser than rtol asks. For better, run the calls before this one at a smaller rtol too.`,
+      detail: `${c.terminal}'s current at t=${c.time}${c.landing ? ' (a landing of the trace)' : ''}: its estimated error ${Math.abs(c.error).toPrecision(3)} A/m² is ${c.ratio.toPrecision(3)}× rtol·|I| + currentAtol and over its resolution, ${c.resolution.toPrecision(3)} A/m² (the rounding the last step's equation leaves in the reading), which alone brings it within the promise: the current is good to about ${Math.abs(c.error).toPrecision(2)} A/m², not to rtol` });
   }
   // (a terminal whose split couldn't be read beside a finite current: said, never a bare NaN. A source's
   // terminal whose charge's Ramo weight wasn't found and whose conduction isn't its supplies' rates alone,
@@ -3148,9 +3154,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   for (const [name, T] of Object.entries(terminals)) {
     if (!Number.isFinite(T.current) || (!Number.isNaN(T.conduction) && !Number.isNaN(T.displacement))) continue;
     warnings.push({ code: 'advance.split-unread', terminal: name, time,
-      message: `${name}'s conduction and displacement at t=${time} aren't read (its charge's Shockley–Ramo weight wasn't found there, and its conduction isn't its supplies' rates alone), so they are NaN; its current, ${T.current} A/m², is its source's and stands${T.ledger ? `, and r.terminals.${name}.ledger has the last step's split, averaged over that step (conduction ${T.ledger.conduction}, displacement ${T.ledger.displacement} A/m²)` : ''}` });
+      message: `The current at '${name}' stands (${fig(T.current, 3)} A/m²), but how it splits into conduction and displacement at t = ${fig(time, 4)} s can't be read: both are NaN.${T.ledger ? ` Show r.terminals${/^[A-Za-z_$][\w$]*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`}.ledger, the split over the last step.` : ' Show the current alone.'}`,
+      detail: `${name}'s conduction and displacement at t=${time} aren't read (its charge's Shockley–Ramo weight wasn't found there, and its conduction isn't its supplies' rates alone), so they are NaN; its current, ${T.current} A/m², is its source's and stands${T.ledger ? `, and r.terminals.${name}.ledger has the last step's split, averaged over that step (conduction ${T.ledger.conduction}, displacement ${T.ledger.displacement} A/m²)` : ''}` });
   }
-  if (diagnostics.changeFloor) warnings.push({ code: 'advance.change-floor', steps: diagnostics.changeFloor, message: `${diagnostics.changeFloor} of its ${diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution (64·levelTol of each amount), not by rtol of their change (errorScale 'change'): the accuracy there is that floor's` });
+  if (diagnostics.changeFloor) warnings.push({ code: 'advance.change-floor', steps: diagnostics.changeFloor, note: true, message: `In ${diagnostics.changeFloor} of ${diagnostics.accepted} time steps the amounts changed by less than arithmetic can follow to rtol. Nothing to change on a page.`, detail: `${diagnostics.changeFloor} of its ${diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution (64·levelTol of each amount), not by rtol of their change (errorScale 'change'): the accuracy there is that floor's` });
   const held = cold ? chargedAtRest(model) : [];
   if (held.length) warnings.push(coldCharge(held));
   // (not at a budget's stop: each may take a solve, seconds on a redox cell for the runaway's, a frame's work
@@ -3248,10 +3255,13 @@ function advanceRun(model, state, drive = {}, options = {}) {
     ...(v?.ratio > 3 ? [`${v.terminal}'s V's estimated error ${(v.error * 1e3).toPrecision(3)} mV is ${v.ratio.toPrecision(3)}× its scale (${(v.scale * 1e3).toPrecision(3)} mV)`] : []),
     ...(p?.state?.ratio > 3 ? [says({ ...p.state, what: 'state' }, true).replace(/ at t=\S+ was /, ' is ')] : []),
   ];
-  const message = `budget spent, not refused: the call stopped at t=${b.time} s of to=${b.to} s after ${Number(b.elapsed.toPrecision(3))} ms (budgetMs ${b.budgetMs}); the state reached is returned (done: false): continue with advance({ from: r, to, budgetMs })` +
+  const worst = [...(p?.ratio > 3 ? [{ ...p, what: 'current' }] : []), ...(v?.ratio > 3 ? [{ ...v, what: 'voltage' }] : []), ...(p?.state?.ratio > 3 ? [{ ...p.state, what: 'state' }] : [])].map((q) => offBy(model, q)).find((q) => q.visible);
+  const message = worst ? `At t = ${fig(b.time, 4)} s ${worst.words}: the time allowed (${b.budgetMs} ms) ran out before the steps could be made finer. Give advance a smaller rtol, or a larger budgetMs.`
+    : `Not finished: the time allowed (${b.budgetMs} ms) ran out at t = ${fig(b.time, 4)} s of ${b.to} s. Continue with advance({ from: r, to: ${b.to}, budgetMs }).`;
+  const detail = `budget spent, not refused: the call stopped at t=${b.time} s of to=${b.to} s after ${Number(b.elapsed.toPrecision(3))} ms (budgetMs ${b.budgetMs}); the state reached is returned (done: false): continue with advance({ from: r, to, budgetMs })` +
     (r.diagnostics.accepted === 0 ? `. No step was accepted at t=${b.time}, the next trial is ${b.nextStep.toPrecision(3)} s (last rejection: ${r.diagnostics.lastRejection})` : '') +
     (over.length ? `. At t=${b.time}, ${over.join(', and ')}, over the promised 3×: a frame can't rerun (a rerun is the whole call again, past the budget), so the frames after it carry the error on, and the call that reaches to is judged as ever. Within the promise: a tighter rtol, or a budget the whole call fits in; promise: false checks none (a page's animation)` : '');
-  return { ...r, warnings: [...(r.warnings ?? []), { code: 'advance.budget', time: b.time, to: b.to, budgetMs: b.budgetMs, elapsed: b.elapsed, ...(over.length && { promise: over }), message }] };
+  return { ...r, warnings: [...(r.warnings ?? []), { code: 'advance.budget', time: b.time, to: b.to, budgetMs: b.budgetMs, elapsed: b.elapsed, ...(over.length && { promise: over }), ...(!worst && { note: true }), message, detail }] };
 }
 function advanceRuns(model, state, drive, options, budget) {
   // (promise: false is per-step control, errorControl 'local', unless named otherwise, which refuses)
@@ -3285,7 +3295,7 @@ function promisedRuns(model, state, drive, options, budget) {
   };
   const w = worst(first, true), v0 = first.diagnostics.currentPromise?.voltage;
   if (v0 && v0.ratio > 3 && v0.carriedIn > 3) return { ok: false, diagnostics: first.diagnostics, reason: `${says({ ...v0, what: 'voltage' })}, and ${v0.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${CARRIED_REMEDY}` };
-  if (!w || !(w.ratio > 2)) return stateSaid(first);
+  if (!w || !(w.ratio > 2)) return stateSaid(model, first);
   const runs = [first];
   let g = 1, last = first;
   while (runs.length < 3) {
@@ -3308,14 +3318,14 @@ function promisedRuns(model, state, drive, options, budget) {
   const p = d.currentPromise.voltage;
   const after = `after ${runs.length - 1 === 1 ? 'a rerun' : `${runs.length - 1} reruns`} stepping as at ${g.toPrecision(2)}× rtol (${w.ratio.toPrecision(3)}× before${w.what === 'voltage' ? '' : `${w.own ? ', its own error' : ''}, at ${w.row ?? w.store}`})`;
   if (p && p.ratio > 3) return { ok: false, diagnostics: d, reason: `${says({ ...p, what: 'voltage' })}, ${after}` };
-  return stateSaid(last, runs.length > 1 ? after : '');
+  return stateSaid(model, last, runs.length > 1 ? after : '');
 }
 // A returned state whose carried error is over 3× its scale, its reruns spent or none of this call's able
 // to remove it (carried in over 3×): a warning by name and ratio, the call ok, its currents and floating
 // V within their own promise (a state can be past it where they aren't: the Brusselator's phase on its
 // limit cycle, a trace's level). advance.state-error { where (the row or store, named), ratio, error, scale,
 // time, carriedIn }.
-function stateSaid(r, after = '') {
+function stateSaid(model, r, after = '') {
   const s = r.ok && r.diagnostics.currentPromise?.state;
   if (!s || !(s.ratio > 3)) return r;
   const carried = `${after ? `, ${after}` : ''}${s.carriedIn > 3 ? `, and ${s.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${s.own ? ` (this call's own: ${s.own.ratio.toPrecision(3)}×)` : ''}` : ''}`;
@@ -3324,8 +3334,19 @@ function stateSaid(r, after = '') {
   const remedy = s.floored
     ? 'its level was held only to concentrationAtol while its amount was under concentrationAtol/rtol, so a lower concentrationAtol holds it (a tighter rtol doesn\'t)'
     : 'a tighter rtol holds it (the error goes as rtol)';
-  const message = `${says({ ...s, what: 'state' })}${carried}. The state is returned, its currents and floating voltages held to their own promise as ever; ${remedy}, and a call from this state carries it on`;
-  return { ...r, warnings: [...(r.warnings ?? []), { code: 'advance.state-error', where: s.row ?? s.store, ratio: s.ratio, error: s.error, scale: s.scale, time: s.time, carriedIn: s.carriedIn, ...(s.floored && { floored: true }), message }] };
+  const { words, visible } = offBy(model, { ...s, what: 'state' }), short = s.floored ? 'Give a smaller numerics: { concentrationAtol }' : s.carriedIn > 3 ? 'Run the calls before this one at a smaller rtol' : 'Run it again at a smaller rtol';
+  const message = `At t = ${fig(s.time, 4)} s ${words}, ${fig(s.ratio)} times what rtol asks${visible ? ` (the terminals' readings are within it). ${short}.` : `, though less than a plot shows. ${short} if it matters.`}`;
+  const detail = `${says({ ...s, what: 'state' })}${carried}. The state is returned, its currents and floating voltages held to their own promise as ever; ${remedy}, and a call from this state carries it on`;
+  return { ...r, warnings: [...(r.warnings ?? []), { code: 'advance.state-error', where: s.row ?? s.store, ratio: s.ratio, error: s.error, scale: s.scale, time: s.time, carriedIn: s.carriedIn, ...(s.floored && { floored: true }), ...(!visible && { note: true }), message, detail }] };
+}
+// An estimate in a reader's words and units, and whether its error is one a reader could see (VISIBLE: of a current or an
+// amount, or in thermal units of a voltage or a level).
+function offBy(model, p) {
+  const error = Math.abs(p.error), near = (what, size) => `${what} is off by about ${size}`;
+  if (p.what === 'current') return { words: near(`the current at '${p.terminal}'`, `${fig(error)} A/m²`), visible: !(error <= VISIBLE * Math.abs(p.current)) };
+  if (p.what === 'voltage') return { words: near(`the voltage of '${p.terminal}'`, `${fig(error * 1e3)} mV`), visible: !(error <= VISIBLE * model.VT) };
+  if (p.store !== undefined) return { words: near(p.store, `${fig((100 * error) / p.size)}%`), visible: !(error <= VISIBLE * p.size) };
+  return { words: near(p.row, /^phi@/.test(p.row) ? `${fig(error * 1e3 * model.VT)} mV` : `${fig(error * model.spec.RT)} J/mol`), visible: !(error <= VISIBLE) };
 }
 // What a floating V's or a state's estimate says against its scale (the reruns' and refusals' words):
 // a V in mV against (rtol + atol)·V_T (its weight past 40 RT of motion); a state's potential, a level or
@@ -3358,7 +3379,7 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
     if (p.lost && adaptive) {
       return { ok: false, diagnostics: r.diagnostics, reason: `${who} (${p.lost}), so the promise on ${p.unestimated.length > 1 ? 'them' : 'it'} can't be kept${/^carried in/.test(p.lost) ? ': the state carries the loss on from an earlier call, so start from a solve\'s state, or from the chain\'s last state whose estimate was kept' : ''}` };
     }
-    return { ...r, warnings: [...(r.warnings ?? []), { code: p.lost ? 'advance.estimate-lost' : 'advance.current-unestimated', terminals: p.unestimated, message: `${who}: ${p.why}${adaptive ? '' : ' (no promise is checked under fixed steps or errorControl \'local\')'}` }] };
+    return { ...r, warnings: [...(r.warnings ?? []), { code: p.lost ? 'advance.estimate-lost' : 'advance.current-unestimated', terminals: p.unestimated, message: `${p.unestimated.length > 1 ? 'The currents' : 'The current'} at ${p.unestimated.map((n) => `'${n}'`).join(', ')} may be right, but nothing here could tell how far off ${p.unestimated.length > 1 ? 'they are' : 'it is'}. Run the call again at ${adaptive ? `rtol: ${fig((options.rtol ?? OPTIONS.rtol) / 10)}` : options.step !== undefined ? `step: ${fig(options.step / 2)}` : 'a smaller rtol'} and compare.`, detail: `${who}: ${p.why}${adaptive ? '' : ' (no promise is checked under fixed steps or errorControl \'local\')'}` }] };
   };
   const first = attempt(model, state, drive, options, { cap: capped, tolerance, budget });
   const promise = first.ok && first.diagnostics.currentPromise;

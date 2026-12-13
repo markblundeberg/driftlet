@@ -176,6 +176,7 @@ import { ladders, countFactor } from './ladders.js';
 import { pairResolution, rowFloor, lendFlow } from './row-floor.js';
 import { terminalCuts, chooseCuts, cutTransform, cutPins, cutReader } from './terminal-cuts.js';
 import { powi } from './pow.js';
+import { fig } from './plain-words.js';
 
 const EPS = Number.EPSILON;
 const OPTIONS = {
@@ -1100,12 +1101,14 @@ function branchRun(model, state, options = {}) {
   const warnings = worstCautions(result.points.map((P) => cautions(model, P.state.u, P.state.uLo, P.state.driveSample ?? model.driveSample(P.state.controls ?? {}))));
   // (and each event it found and couldn't locate, or where the stability marks disagreed: the
   // event lists it, and the warnings say it where a caller reading only ok and warnings looks)
+  const finer = `a smaller numerics: { step: ${fig((stepCap * unit) / 4)} }`;
   for (const e of events) {
-    if (e.kind === 'mismatch') warnings.push({ code: 'branch.mismatch', V: e.V, message: `the stability marks disagree near V = ${e.V.toPrecision(6)} V (between points ${e.between[0]} and ${e.between[1]}): ${e.note}` });
-    else if ((e.kind === 'fold' || e.kind === 'hopf') && e.located === false) warnings.push({ code: 'branch.unlocated', V: e.V, message: `a ${e.kind === 'fold' ? 'fold' : 'Hopf point'} between points ${e.between?.[0] ?? '?'} and ${e.between?.[1] ?? '?'}${Number.isFinite(e.V) ? ` near V = ${e.V.toPrecision(6)} V` : ''} was found and not located: ${e.note ?? 'no reason given'}` });
+    if (e.kind === 'mismatch') warnings.push({ code: 'branch.mismatch', V: e.V, message: `Between points ${e.between[0]} and ${e.between[1]}, near ${fig(e.V, 4)} V, the states change from stable to unstable or back with no turning point found to explain it, so one may be missing. Trace again with ${finer}.`, detail: `the stability marks disagree near V = ${e.V.toPrecision(6)} V (between points ${e.between[0]} and ${e.between[1]}): ${e.note}` });
+    else if ((e.kind === 'fold' || e.kind === 'hopf') && e.located === false) warnings.push({ code: 'branch.unlocated', V: e.V, message: `${e.kind === 'fold' ? 'The curve turns back' : 'An oscillation sets in'} between points ${e.between?.[0] ?? '?'} and ${e.between?.[1] ?? '?'}${Number.isFinite(e.V) ? `, near ${fig(e.V, 4)} V` : ''}, but exactly where wasn't found. Trace again with ${finer}.`, detail: `a ${e.kind === 'fold' ? 'fold' : 'Hopf point'} between points ${e.between?.[0] ?? '?'} and ${e.between?.[1] ?? '?'}${Number.isFinite(e.V) ? ` near V = ${e.V.toPrecision(6)} V` : ''} was found and not located: ${e.note ?? 'no reason given'}` });
   }
-  if (budgetStop) warnings.push({ code: 'branch.budget', V: A.V, budgetMs: budget.ms, elapsed: budgetStop.elapsed,
-    message: `budget spent, not refused: the trace stopped at V = ${A.V} V (${kind === 'I' ? `I = ${A.I} A/m², ` : ''}point ${before + points.length - 1} of the trace) after ${Number(budgetStop.elapsed.toPrecision(3))} ms (budgetMs ${budget.ms}), short of to (${opts.to} ${unitName}); its points so far are returned (done: false): continue from the last point along the same parameter with branch({ from: br, terminal: '${opts.terminal}', to: ${opts.to}, budgetMs }), which picks up the trace's tangent and step` });
+  if (budgetStop) warnings.push({ code: 'branch.budget', V: A.V, budgetMs: budget.ms, elapsed: budgetStop.elapsed, note: true,
+    message: `Not finished: the time allowed (${budget.ms} ms) ran out at ${fig(kind === 'I' ? A.I : A.V, 4)} of ${opts.to} ${unitName}. Continue with branch({ from: br, terminal: '${opts.terminal}', to: ${opts.to}, budgetMs }).`,
+    detail: `budget spent, not refused: the trace stopped at V = ${A.V} V (${kind === 'I' ? `I = ${A.I} A/m², ` : ''}point ${before + points.length - 1} of the trace) after ${Number(budgetStop.elapsed.toPrecision(3))} ms (budgetMs ${budget.ms}), short of to (${opts.to} ${unitName}); its points so far are returned (done: false): continue from the last point along the same parameter with branch({ from: br, terminal: '${opts.terminal}', to: ${opts.to}, budgetMs }), which picks up the trace's tangent and step` });
   result.warnings = warnings;
   // what an ok result covers, and how its points were certified, where a caller reading only ok
   // sees it

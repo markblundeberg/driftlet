@@ -26,8 +26,9 @@
 import { FARADAY } from './constants.js';
 import { evaluateState, workspace } from './assemble.js';
 import { solutionParts } from './readout.js';
-import { DEFAULTS, defaultSpacing, finerGrid, gridGiven } from './grid.js';
+import { DEFAULTS, cutCells, defaultSpacing, finerGrid, gridGiven } from './grid.js';
 import { wording } from './names.js';
+import { spots } from './plain-words.js';
 
 export const WORTH = Object.freeze({ about: 1, least: 3 }), FLOW_ERROR = 1e-2, UNSURE = 5e-2;
 // (the error a suggested grid aims at, half the bar, the estimate reading low as a wall's cells lengthen; and the
@@ -128,12 +129,15 @@ export function said({ kind, value, error, scale, unit }, trust) {
 }
 
 // How to cut every cell f-fold, in the terms the definition gave its grid in
-function advice(def, f) {
+// (plain: in a reader's words, without the regrid)
+function advice(def, f, plain) {
   const own = def.regions.filter((r) => gridGiven(r.grid)).length, m = (v) => Number((v / f).toPrecision(2)).toExponential(), ratio = (r = DEFAULTS.ratio) => Number((1 + (r - 1) / f).toPrecision(3));
-  if (own) return `dev.regrid(warning.regrid), or each hmin and hmax in the definition divided by ${f}`;
-  if (gridGiven(def.grid)) return `dev.regrid(warning.regrid), or grid: { ${[...['hmin', 'hmax', 'hLeft', 'hRight'].filter((k) => def.grid[k] !== undefined).map((k) => `${k}: ${m(def.grid[k])}`), ...(def.grid.minCells !== undefined ? [`minCells: ${f * def.grid.minCells}`] : []), `ratio: ${ratio(def.grid.ratio)}`].join(', ')} }`;
+  const regrid = plain ? '' : 'dev.regrid(warning.regrid), or ';
+  // (the cells' growth cut with them: from finer walls at the same ratio, a steep profile a little way in meets cells as long as before)
+  if (own) return `${regrid}each hmin and hmax in the definition divided by ${f}, with ratio: ${def.regions.reduce((least, r) => Math.min(least, ratio(r.grid?.ratio ?? def.grid?.ratio)), Infinity)}`;
+  if (gridGiven(def.grid)) return `${regrid}grid: { ${[...['hmin', 'hmax', 'hLeft', 'hRight'].filter((k) => def.grid[k] !== undefined).map((k) => `${k}: ${m(def.grid[k])}`), ...(def.grid.minCells !== undefined ? [`minCells: ${f * def.grid.minCells}`] : []), `ratio: ${ratio(def.grid.ratio)}`].join(', ')} }`;
   const d = defaultSpacing(1), by = (v) => Math.round(f / v);
-  return `dev.regrid(warning.regrid), or in each region grid: { hmin: length/${by(d.hmin)}, hmax: length/${by(d.hmax)}, ratio: ${ratio()} } (no grid was given, and the default is hmin: length/${by(d.hmin) / f}, hmax: length/${by(d.hmax) / f})`;
+  return `${regrid}in each region grid: { hmin: length/${by(d.hmin)}, hmax: length/${by(d.hmax)}, ratio: ${ratio()} }${plain ? '' : ` (no grid was given, and the default is hmin: length/${by(d.hmin) / f}, hmax: length/${by(d.hmax) / f})`}`;
 }
 
 // The grid a layer inside a cell needs: its region's own options, from hmin at the walls.
@@ -143,7 +147,7 @@ function layeredGrid(def, spec, layers) {
     const { name } = spec.regions[region], { hmin, hmax, ratio, minCells } = own[name];
     regions[name] = { hmin: Math.min(num(IN_LAYER * debye), hmin ?? Infinity), ...(hmax !== undefined && { hmax }), ratio: Math.min(GROWTH, num(ratio)), minCells };
   }
-  return { regions, words: Object.entries(regions).map(([name, { hmin, hmax, ratio }]) => `in region '${name}' grid: { hmin: ${hmin.toExponential()}${hmax === undefined ? '' : `, hmax: ${num(hmax).toExponential()}`}, ratio: ${ratio} }`).join(' and ') };
+  return { regions, short: Object.entries(regions).map(([name, { hmin, hmax, ratio }]) => `hmin: ${hmin.toExponential()}, ${gridGiven(def.grid) || gridGiven(def.regions.find((r) => r.name === name).grid) ? '' : `hmax: ${num(hmax).toExponential()}, `}ratio: ${ratio} in ${layers.length > 1 ? `region '${name}'` : 'that region'}`).join(' and '), words: Object.entries(regions).map(([name, { hmin, hmax, ratio }]) => `in region '${name}' grid: { hmin: ${hmin.toExponential()}${hmax === undefined ? '' : `, hmax: ${num(hmax).toExponential()}`}, ratio: ${ratio} }`).join(' and ') };
 }
 
 export function gridWarning(model, state, estimate, definition) {
@@ -158,17 +162,21 @@ export function gridWarning(model, state, estimate, definition) {
   const worst = off.reduce((a, b) => (Math.min(size(b), Math.abs(b.relative)) > Math.min(size(a), Math.abs(a.relative)) * (1 + 1e-9) ? b : a)), { layers = [] } = estimate;
   const where = worst.name, more = off.length - 1, severity = Math.abs(worst.relative);
   if (trust === 'none') {
-    const { node, words } = unsaid(model, estimate);
+    const { node, words } = unsaid(model, estimate), { grid } = model.spec, cell = node < 0 ? NaN : Math.max(grid.regionStart[grid.nodeRegion[node]] < node ? grid.segLength[node - 1] : 0, grid.regionEnd[grid.nodeRegion[node]] > node ? grid.segLength[node] : 0);
     return { code: 'grid.error', where, reading: worst.key, trust, node, severity,
-      message: `this grid is too coarse for the answer: ${words}, so ${worst.name} may be well off, by an amount that can't be estimated on this grid. Give that region a finer hmin (a quarter of this one to start with), and see that check(r) passes` };
+      message: `The grid is too coarse${node < 0 ? '' : ` at ${spots(wording(model.spec).at(node))}`}: ${worst.name} may be well off, by how much it can't say. ${node < 0 ? 'Divide every hmin and hmax by 4' : cutCells(definition, model.spec, node, cell / 4)}, and again until this goes or says how far off it is.`,
+      detail: `this grid is too coarse for the answer: ${words}, so ${worst.name} may be well off, by an amount that can't be estimated on this grid. Give that region a finer hmin (a quarter of this one to start with), and see that check(r) passes` };
   }
+  const short = `${worst.name} reads ${said(worst, trust)}${more ? ` (${more} more ${more > 1 ? 'are' : 'is'} off too)` : ''}`;
   const lead = `this grid is too coarse for the answer: it makes ${worst.name} ${said(worst, trust)}${more ? ` (and ${more} more reading${more > 1 ? 's' : ''} off by over ${100 * FLOW_ERROR}%)` : ''}`;
   const found = { code: 'grid.error', where, reading: worst.key, value: worst.value, error: worst.error, relative: worst.relative, unit: worst.unit, trust, severity };
   if (layers.length) {
-    const { regions, words } = layeredGrid(definition, model.spec, layers), { node } = layers[0];
-    return { ...found, node, regrid: { regions }, message: `${lead}. A layer of charge lies inside ${layers.length > 1 ? 'one cell in each of ' + layers.length + ' regions, one' : 'the cell'} at ${wording(model.spec).at(node)}: give it cells of its own, dev.regrid(warning.regrid), or ${words}` };
+    const { regions, words, short: cells } = layeredGrid(definition, model.spec, layers), { node } = layers[0];
+    return { ...found, node, regrid: { regions }, message: `The grid is too coarse at ${spots(wording(model.spec).at(node))}: ${short}. Use dev.regrid(warning.regrid), or ${cells}.`,
+      detail: `${lead}. A layer of charge lies inside ${layers.length > 1 ? 'one cell in each of ' + layers.length + ' regions, one' : 'the cell'} at ${wording(model.spec).at(node)}: give it cells of its own, dev.regrid(warning.regrid), or ${words}` };
   }
   const asked = Math.max(2, Math.ceil(Math.sqrt(severity / AIM))), finer = Math.min(asked, FINEST);
   return { ...found, finer, regrid: { regions: finerGrid(definition, model.spec, finer) },
-    message: `${lead}. ${finer < asked ? `Try cells ${finer} times shorter and solve again` : `Cells ${finer} times shorter should bring that under ${100 * FLOW_ERROR}%`}: ${advice(definition, finer)}` };
+    message: `The grid is too coarse: ${short}. Cells ${finer} times shorter ${finer < asked ? 'come closer' : `should bring that under ${100 * FLOW_ERROR}%`}: dev.regrid(warning.regrid), or ${advice(definition, finer, true)}.`,
+    detail: `${lead}. ${finer < asked ? `Try cells ${finer} times shorter and solve again` : `Cells ${finer} times shorter should bring that under ${100 * FLOW_ERROR}%`}: ${advice(definition, finer)}` };
 }

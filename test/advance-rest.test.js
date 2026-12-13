@@ -38,7 +38,7 @@ test('the Brusselator past its Hopf, started 1e-4 off its steady state and stepp
   const w = r.warnings.find((x) => x.code === 'advance.unstable-rest');
   assert.ok(w, `warned: ${JSON.stringify(r.warnings.map((x) => x.code))}, restCheck ${JSON.stringify(r.diagnostics.restCheck)}`);
   assert.ok(Math.abs(w.growth / 0.05 - 1) < 0.2 && Math.abs(w.period / 6.3 - 1) < 0.1, `growth ${w.growth} s⁻¹, period ${w.period} s`);
-  assert.match(w.message, /^the state at t=500 sits at a steady state .* that stability\(\) finds unstable: a mode growing at .* s⁻¹ with period .* s\. .* To follow it: a maxStep under the period/);
+  assert.match(w.detail, /^the state at t=500 sits at a steady state .* that stability\(\) finds unstable: a mode growing at .* s⁻¹ with period .* s\. .* To follow it: a maxStep under the period/);
   // (and the advice works: a maxStep under it follows the oscillation as it grows)
   const h = (w.period / (2 * Math.PI)) * Math.cbrt((4 * w.growth * w.period) / (2 * Math.PI));
   const kept = ran(advance(m, s0, {}, { t1: 200, maxStep: h / 2 }), 'under the maxStep');
@@ -114,7 +114,7 @@ test('the Brusselator\'s unstable rest, carried along a chain: said again withou
   assert.deepEqual(next.diagnostics.restCheck.carried?.at, 500, JSON.stringify(next.diagnostics.restCheck));
   const w = next.warnings.find((x) => x.code === 'advance.unstable-rest');
   assert.ok(w && w.growth === c.warning.growth, `said again: ${JSON.stringify(next.warnings.map((x) => x.code))}`);
-  assert.match(w.message, /^the state at t=600 sits at a steady state \(within .* RT of the one solve finds there, checked at t=500 in this chain of calls, the state moved under .* RT since\) that stability\(\) finds unstable/);
+  assert.match(w.detail, /^the state at t=600 sits at a steady state \(within .* RT of the one solve finds there, checked at t=500 in this chain of calls, the state moved under .* RT since\) that stability\(\) finds unstable/);
   // (moved as far as the outcome's need: checked afresh, and found again)
   const moved = structuredClone(next.state);
   moved.history.wobble.checked.drift = moved.history.wobble.checked.need;

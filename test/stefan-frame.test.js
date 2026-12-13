@@ -599,7 +599,7 @@ test('the compression of a region with no open end: a sealed gas\'s pressure whe
     const { sol } = solved(gas({ ends: {}, c0: { A: 20, B: 20 }, cells: 10, reactions: [{ equation: 'A = 2 B', kf: { gas: 5 } }] }));
     assert.ok(Math.abs(1 + sol.mixtures[0].compression - ratio) < 1e-12, `p/p₀ ${1 + sol.mixtures[0].compression} vs ${ratio}`);
     assert.ok(Math.abs(cOf(sol, 'B')[3] / cB - 1) < 1e-12, `c_B ${cOf(sol, 'B')[3]} vs ${cB}`);
-    assert.ok(sol.warnings.some((w) => w.code === 'mixture.compression' && /pressure is 0\.81/.test(w.message)), JSON.stringify(sol.warnings));
+    assert.ok(sol.warnings.some((w) => w.code === 'mixture.compression' && /pressure is 0\.81/.test(w.detail)), JSON.stringify(sol.warnings));
   }
   // (A held at 24 and 0.4 at the two ends, B blocked at both: B is trapped, its amount its start's (c0
   // A 20, B 20 over L), and the gas's total c_T' = 40·(1 + ε) whatever keeps it: Stefan's profile at c_T',

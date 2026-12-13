@@ -58,7 +58,8 @@
 // q of that after it), or the correction is RESOLVED (1e-3 of stepTol, whatever the ratio), or it
 // is a single correction with no full step before it on a factor that passed its probe (the
 // first-order estimate |x − x*| ≈ |δ|). Otherwise diagnostics.unbounded says why, and the state
-// carries no errorBound. A correction at its rows' rounding floor bounds nothing either (FLOOR_RUN
+// carries no errorBound (diagnostics.within: the error it measures all the same, RT, null where it measures
+// none). A correction at its rows' rounding floor bounds nothing either (FLOOR_RUN
 // full steps with every row passing whose corrections stop shrinking, undo each other and sit within
 // what a few ulps of every row's terms ask for, on plain rows with no island: diagnostics.floor
 // { from, correction, rounding }): a run that met it is unbounded however its last correction came
@@ -129,6 +130,7 @@ import { leftNullSpace } from './integer.js';
 import { FARADAY } from './constants.js';
 import { ladders, countFactor } from './ladders.js';
 import { linear } from './constitutive.js';
+import { VISIBLE, fig } from './plain-words.js';
 
 export { floors };
 
@@ -327,15 +329,16 @@ export const BOUND = 2;
 // full step by SUPERLINEAR or less), or it is RESOLVED below stepTol, or it is a single correction (no full
 // step before it to compare) on a factor that passed its probe, where the first-order estimate |x − x*| ≈ |δ|
 // holds.
+// → null, or { why, within }: the error the iteration's own ratio gives (RT), null where nothing measures it.
 function finishUnbounded(L, ws, replaced, size, finish, regular, stepTol) {
   if (finish.rows === 'plain' && islandsOf(L, ws, replaced, ISLAND_RATIO).length) {
-    return 'the state has islands and the last correction was solved on plain rows, which are blind to an island\'s level';
+    return { why: 'the state has islands and the last correction was solved on plain rows, which are blind to an island\'s level', within: null };
   }
   if (size <= RESOLVED * stepTol) return null;
   if (finish.ratio !== null) {
-    return finish.ratio <= SUPERLINEAR ? null : `the last full step contracted by ${finish.ratio.toPrecision(3)}, not quadratically (at most ${SUPERLINEAR}): its correction ${size.toExponential(2)} RT doesn't bound the tail`;
+    return finish.ratio <= SUPERLINEAR ? null : { why: `the last full step contracted by ${finish.ratio.toPrecision(3)}, not quadratically (at most ${SUPERLINEAR}): its correction ${size.toExponential(2)} RT doesn't bound the tail`, within: finish.ratio < 1 ? size / (1 - finish.ratio) : null };
   }
-  return regular ? null : `a single correction of ${size.toExponential(2)} RT with no full step before it, on a factor that failed its probe: nothing measures the tail`;
+  return regular ? null : { why: `a single correction of ${size.toExponential(2)} RT with no full step before it, on a factor that failed its probe: nothing measures the tail`, within: null };
 }
 
 // A correction at its rows' rounding floor. Newton's correction measures the distance to the root only above
@@ -1280,12 +1283,12 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       // A damped step or a change of row basis supplies no contraction ratio.
       const finishRatio = previousSize > 0 ? finishSize / previousSize : NaN;
       const finish = { ratio: Number.isFinite(finishRatio) ? finishRatio : null, rows: border?.islands ? 'islands' : 'plain' };
-      const unbounded = atFloor ? floorWords(atFloor, finishSize <= stopTol, stopTol) : finishUnbounded(L, ws, replaced, finishSize, finish, diagnostics.matrix === 'regular', opts.stepTol);
+      const unbounded = atFloor ? { why: floorWords(atFloor, finishSize <= stopTol, stopTol), within: Math.max(atFloor.rounding, atFloor.correction) } : finishUnbounded(L, ws, replaced, finishSize, finish, diagnostics.matrix === 'regular', opts.stepTol);
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), ...(start.recipe && { recipe: start.recipe }), controls: model.controlsOf(Vhat) };
       // (ws is the evaluation at (u, uLo, V̂): its warnings and readouts read it again)
       rememberEvaluation(model, u, uLo, Vhat, ws);
       const result = { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: finishSize, finish, ...(border?.cuts.length && { cuts: border.cuts }), ...(atFloor && { floor: atFloor }),
-        ...(unbounded && { unbounded }), ...(k && { unchecked: k }) } };
+        ...(unbounded && { unbounded: unbounded.why, within: unbounded.within }), ...(k && { unchecked: k }) } };
       opts[ACCEPTED]?.({ model, state, ws, laws, op, plan, border, drive, opts, cold });
       return result;
     }
@@ -1546,7 +1549,7 @@ export function chargedAtRest(model, controls = {}) {
   const ns = model.facts.ns;
   return model.terminals.filter((_, t) => model.drive(controls).conserved.some((w) => weightOf(w, ns + t) !== 0)).map((t) => t.name);
 }
-export const coldCharge = (held) => ({ code: 'cold.sealed', terminals: held, message: `a cold start: the charge of ${held.map((n) => `'${n}'`).join(' and ')}, conserved under ${held.length > 1 ? 'their' : 'its'} held current, starts at 0 (uncharged), which the definition doesn't say: start from a state to keep its own` });
+export const coldCharge = (held) => ({ code: 'cold.sealed', terminals: held, message: `Nothing here says how much charge ${held.map((n) => `'${n}'`).join(' and ')} hold${held.length > 1 ? '' : 's'} (a held current leaves that open), so this start took none, and ${held.length > 1 ? 'their voltages follow' : 'its voltage follows'} from that. To keep a charge, pass from: an earlier result.`, detail: `a cold start: the charge of ${held.map((n) => `'${n}'`).join(' and ')}, conserved under ${held.length > 1 ? 'their' : 'its'} held current, starts at 0 (uncharged), which the definition doesn't say: start from a state to keep its own` });
 
 // A steady state is a root of its balances to what the solve resolves. Each stretch's reactions and exchanges
 // must cancel (stretchBalance), against their own sum and against a floor: what a level change of atolRT
@@ -1596,9 +1599,13 @@ function frozenReactions(model, state) {
   // (its equation where it is a face's reaction; the terminals held at a current that feed its stretch)
   const m = /^bv(\d+)@(\d+)$/.exec(f.c.id), equation = m && spec.faces[+m[2]]?.reactions?.[+m[1]]?.equation;
   const floats = model.terminals.filter((t, k) => kinds[k] === 'I' && D.columns.some(({ channel: c, col }) => col.has(f.s) && c.readback.some(({ h }) => L.readbacks[h].terminal === k))).map((t) => `'${t.name}'`);
+  // (a lone floating electrode's voltage at which this reaction would rest: its affinity moves by n/V_T a volt, n its electrons, at levels that stay)
+  const metal = m && floats.length === 1 && spec.faces[+m[2]].reactions[+m[1]].nu.find((t) => t.plane === 'metal' && spec.species[t.i]?.z === -1), name = floats.length === 1 && floats[0].slice(1, -1), slot = L.slotOf.get(`V@${name}`);
+  const rest = metal && slot !== undefined ? fig((state.u[slot] + state.uLo[slot] - f.A / metal.nu) * model.VT, 3) : null;
   return {
     code: 'solve.frozen', where: named(spec, f.c.id), affinity: f.A, rate: f.rate,
-    message: `steady only to what the solve resolves: ${named(spec, f.c.id)}${equation ? ` (${equation})` : ''} sits ${Math.abs(f.A).toPrecision(3)} RT from equilibrium at a net rate of ${at(f.rate)} ${U(model).flux}${found.length > 1 ? ` (and ${found.length - 1} more reaction${found.length > 2 ? 's' : ''} so)` : ''} that nothing balances: the rates into ${named(spec, L.keys[D.stretches.lists[f.s][0]])} and its stretch add to ${at(sum[f.s])} of ${at(size[f.s])}, where a steady state cancels them. Its rate is throttled below what the solve resolves (its sites covered, or its rate constant): a frozen state, not the rest${floats.length ? `, and the voltage of ${floats.join(' and ')}, at a held current, is where the start left its charge, not one a reaction sets` : ''}. Solved from another start (held at the voltage of that reaction's equilibrium, then released) it may find the rest`,
+    message: `${equation ? `The reaction ${equation}` : named(spec, f.c.id).replace(/^./, (c) => c.toUpperCase())} is stuck ${fig((Math.abs(f.A) * model.spec.RT) / 1000)} kJ/mol from equilibrium, so ${floats.length ? `the voltage of ${floats.join(' and ')}` : 'what it would settle'} is only where this solve started. ${rest !== null ? `Solve at V: { ${name}: ${rest} } first, then from that result at I: { ${name}: 0 }` : 'Start from a state near that reaction\'s equilibrium'}.`,
+    detail: `steady only to what the solve resolves: ${named(spec, f.c.id)}${equation ? ` (${equation})` : ''} sits ${Math.abs(f.A).toPrecision(3)} RT from equilibrium at a net rate of ${at(f.rate)} ${U(model).flux}${found.length > 1 ? ` (and ${found.length - 1} more reaction${found.length > 2 ? 's' : ''} so)` : ''} that nothing balances: the rates into ${named(spec, L.keys[D.stretches.lists[f.s][0]])} and its stretch add to ${at(sum[f.s])} of ${at(size[f.s])}, where a steady state cancels them. Its rate is throttled below what the solve resolves (its sites covered, or its rate constant): a frozen state, not the rest${floats.length ? `, and the voltage of ${floats.join(' and ')}, at a held current, is where the start left its charge, not one a reaction sets` : ''}. Solved from another start (held at the voltage of that reaction's equilibrium, then released) it may find the rest`,
   };
 }
 
@@ -1607,7 +1614,11 @@ export function steadyWarnings(model, out, { cold = false, controls = {} } = {})
   const st = out.state, warnings = cautions(model, st.u, st.uLo, st.driveSample ?? model.driveSample(st.controls ?? {}));
   const still = frozenReactions(model, st);
   if (still) warnings.push(still);
-  if (out.diagnostics?.unbounded) warnings.push({ code: 'solve.unbounded', message: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
+  if (out.diagnostics?.unbounded) {
+    const { within } = out.diagnostics, small = within !== null && within <= VISIBLE, mV = `${fig(within * 1e3 * model.VT)} mV`;
+    warnings.push({ code: 'solve.unbounded', ...(small && { note: true }), message: small ? `Every balance closes, and what is left to solve is about ${mV}, less than a page shows. Nothing to change.`
+      : `Every balance closes, but ${within === null ? 'how far a voltage or level in it is still off couldn\'t be told' : `a voltage or level in it may still be off by about ${mV}`}. Run check(r), and trust a reading it passes.`, detail: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
+  }
   const held = cold ? chargedAtRest(model, controls) : [];
   if (held.length) warnings.push(coldCharge(held));
   return warnings;
@@ -1638,15 +1649,15 @@ export function bounded(model, result, controls, options = {}) {
   // of stepTol: the first state is within that, and is kept as it was (its polish would move it by
   // rounding), now with its bound.
   if (refined.diagnostics.iterations === 0 && !refined.diagnostics.unbounded) {
-    const { unbounded: _u, ...d } = result.diagnostics;
+    const { unbounded: _u, within: _v, ...d } = result.diagnostics;
     return { ...result, state: { ...result.state, errorBound: refined.state.errorBound },
       diagnostics: { ...d, refinement: { from: first, measured: refined.diagnostics.lastCorrection, iterations: 0, rows: refined.diagnostics.finish.rows } } };
   }
   // the policy's record (its route, ramp, retries) with the judged state's own: its worst row,
   // correction, finish and identities; the first run's finish under refinement
-  const { worst, lastCorrection, finish, identities, unbounded, unchecked, ...work } = refined.diagnostics;
-  const { worst: _w, lastCorrection: firstCorrection, finish: firstFinish, identities: _i, unbounded: _u, ...policy } = result.diagnostics;
-  return { ...refined, diagnostics: { ...policy, worst, lastCorrection, finish, identities, ...(unbounded && { unbounded }), ...(unchecked && { unchecked }),
+  const { worst, lastCorrection, finish, identities, unbounded, within, unchecked, ...work } = refined.diagnostics;
+  const { worst: _w, lastCorrection: firstCorrection, finish: firstFinish, identities: _i, unbounded: _u, within: _v, ...policy } = result.diagnostics;
+  return { ...refined, diagnostics: { ...policy, worst, lastCorrection, finish, identities, ...(unbounded && { unbounded, within }), ...(unchecked && { unchecked }),
     refinement: { from: first, lastCorrection: firstCorrection, finish: firstFinish, ...work } } };
 }
 

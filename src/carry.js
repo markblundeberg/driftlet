@@ -171,6 +171,7 @@ import { addTerm } from './kernels/sum.js';
 import { crossSection } from './grid.js';
 import { FARADAY } from './constants.js';
 import { named, namedError, told } from './names.js';
+import { fig } from './plain-words.js';
 import { solution, amountLabels, summedLabel } from './readout.js';
 import { stepEquation, carriedGaussRows } from './step-equation.js';
 import { stateCurrent } from './state-current.js';
@@ -638,7 +639,7 @@ function carryRun(model, old, state, shaped = old) {
     for (const [s, x] of w) if (x) addTerm(two, x, amounts[s], 0);
     return two[0] + two[1];
   });
-  if (state.history?.step !== undefined) warnings.push({ code: 'carry.restart', message: `the state's transient history (its last step, ${state.history.step} s) is not carried${switchOnly ? ' across a switch of a drive\'s kind' : ' onto a new device'}: the next advance starts with a backward-Euler step` });
+  if (state.history?.step !== undefined) warnings.push({ code: 'carry.restart', note: true, message: `The time steps start afresh after this ${switchOnly ? 'switch' : 'edit'}: the next advance opens with a simpler, shorter step. Nothing to change.`, detail: `the state's transient history (its last step, ${state.history.step} s) is not carried${switchOnly ? ' across a switch of a drive\'s kind' : ' onto a new device'}: the next advance starts with a backward-Euler step` });
   const steady = switchOnly && state.status === 'steady';
   // (a carried state's terminal currents: its own, the Shockley–Ramo reading on the new device; a
   // switch's, the state's readings as they were, by name)
@@ -647,7 +648,7 @@ function carryRun(model, old, state, shaped = old) {
     if (state.terminals) terminals = Object.fromEntries(model.terminals.filter((t) => state.terminals[t.name]).map((t) => [t.name, { ...state.terminals[t.name] }]));
   } else {
     const read = currentsAt(model, out.u, out.uLo, drive);
-    if (read.why) warnings.push({ code: 'carry.current', message: `the carried state's terminal currents can't be read on the new device (${read.why}): they are NaN until a solve or a step` });
+    if (read.why) warnings.push({ code: 'carry.current', message: `The currents just after this edit couldn't be read: what this result shows for them is NaN, or not theirs. Solve or advance once from it before showing one.`, detail: `the carried state's terminal currents can't be read on the new device (${read.why}): they are NaN until a solve or a step (in a strictly neutral device, the one instant's that settled its voltages)` });
     terminals = read.terminals;
   }
   // rule 2c: each conserved total against the old state's, named and summed as r.amounts has it (a node's immobile
@@ -704,9 +705,13 @@ function carryRun(model, old, state, shaped = old) {
       const regridOnly = sameButGrid(old.definition, model.definition);
       const supplied = regridOnly ? [] : suppliedAtOnce(model, ws, shaped, ows, had).filter(([name]) => !madeOrLost.has(name));
       const amountUnit = unit === 'C' ? 'mol' : 'mol/m²';
+      const [first, ...rest] = moved, { before: q0, after: q1 } = charges[first], also = rest.length ? ` (and on ${rest.join(', ')})` : '';
       warnings.push({
-        code: 'carry.charge', terminals: charges,
-        message: `the carry moved the stored charge of ${moved.map((n) => `${n} (${digits(charges[n].before)} → ${digits(charges[n].after)} ${unit})`).join(', ')}, held at a voltage: its charge is what Gauss makes of the carried state, not kept${changed.length ? `; region ${changed.map(([r, q]) => `'${r}''s fixed charge goes from ${digits(fixedOld.get(r))} to ${digits(q)} ${unit}`).join(', ')} while its sealed amounts are kept, so the difference is its net charge, held against the terminals (to have it neutral, give its sealed ions the c0 that balances the new charge, and solve afresh)` : regridOnly ? ' (a regrid moves a charge profile by its grid error)' : ''}${supplied.length ? `; the stretches open to a reservoir keep their levels in a carry, so their reservoirs supplied ${supplied.map(([name, d]) => `${name} ${d > 0 ? '+' : ''}${digits(d)}`).join(', ')} ${amountUnit} at once, and the transient that would bring it (the charge flowing through the device to its new place) is skipped: to see it, advance the state from before the edit under a drive that makes the change (a gate written as two ports, the part removed stepped to its zero-charge voltage)` : ''}`,
+        code: 'carry.charge', terminals: charges, ...(amountsMoved.length && { amounts: amountsMoved }), ...(regridOnly && { note: true }),
+        message: regridOnly ? `On the new grid the charge on '${first}' reads ${fig(q1, 3)} ${unit} where it read ${fig(q0, 3)}${also}: one grid's error against the other's. Nothing to change; the finer grid's is the better.`
+          : changed.length ? `This edit left ${fig(changed[0][1] - fixedOld.get(changed[0][0]), 3)} ${unit} of net charge in region '${changed[0][0]}': its fixed charge changed and the ions sealed in with it did not. Give them the c0 that balances it, and solve cold (no from).`
+          : `This edit moved the charge on '${first}' from ${fig(q0, 3)} to ${fig(q1, 3)} ${unit} at once${also}: the current that would have carried it isn't shown. To see it, change the drive in an advance instead.`,
+        detail: `the carry moved the stored charge of ${moved.map((n) => `${n} (${digits(charges[n].before)} → ${digits(charges[n].after)} ${unit})`).join(', ')}, held at a voltage: its charge is what Gauss makes of the carried state, not kept${changed.length ? `; region ${changed.map(([r, q]) => `'${r}''s fixed charge goes from ${digits(fixedOld.get(r))} to ${digits(q)} ${unit}`).join(', ')} while its sealed amounts are kept, so the difference is its net charge, held against the terminals (to have it neutral, give its sealed ions the c0 that balances the new charge, and solve afresh)` : regridOnly ? ' (a regrid moves a charge profile by its grid error)' : ''}${supplied.length ? `; the stretches open to a reservoir keep their levels in a carry, so their reservoirs supplied ${supplied.map(([name, d]) => `${name} ${d > 0 ? '+' : ''}${digits(d)}`).join(', ')} ${amountUnit} at once, and the transient that would bring it (the charge flowing through the device to its new place) is skipped: to see it, advance the state from before the edit under a drive that makes the change (a gate written as two ports, the part removed stepped to its zero-charge voltage)` : ''}`,
       });
     }
   }
@@ -714,9 +719,8 @@ function carryRun(model, old, state, shaped = old) {
     const unit = model.spec.geometry.type === 'planar' ? 'mol/m²' : 'mol', at = (x) => Number(x.toPrecision(5)).toExponential();
     const by = ({ before, after }) => { const p = 100 * Math.abs((after - before) / before); return p >= 1e-4 && p < 1e4 ? ` (${Number(p.toPrecision(2))}% ${Math.abs(after) > Math.abs(before) ? 'more' : 'less'})` : ''; };
     const many = amountsMoved.length > 1, message = `${amountsMoved.map((m) => `${m.what} went from ${at(m.before)} to ${at(m.after)} ${unit}${by(m)}`).join('; ')}. No process in the device can do that: the carry made or lost the difference, and a solve or an advance from this state keeps the new amount${many ? 's' : ''}. To have the right one${many ? 's' : ''}, solve the new device afresh, from no state`;
-    const charged = warnings.find((w) => w.code === 'carry.charge');
-    if (charged) Object.assign(charged, { amounts: amountsMoved, message: `${charged.message}. It also changed what the device conserves: ${message}` });
-    else warnings.push({ code: 'carry.amount', amounts: amountsMoved, message: `the carry changed what the device conserves: ${message}` });
+    const [worst] = amountsMoved;
+    warnings.push({ code: 'carry.amount', amounts: amountsMoved, message: `This edit changed the amount of ${worst.what} from ${at(worst.before)} to ${at(worst.after)} ${unit}${by(worst)}${many ? `, and ${amountsMoved.length - 1} more` : ''}, though nothing in the device could. Solve the new device cold (no from) for the right amount${many ? 's' : ''}.`, detail: `the carry changed what the device conserves: ${message}` });
   }
   const next = {
     modelKey: model.key, u: out.u, uLo: out.uLo, targets, driveSample: drive, controls: model.controlsOf(drive),

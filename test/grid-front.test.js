@@ -28,7 +28,7 @@ test('after a concentration step it speaks while the current is off against Cott
       const [w, ...rest] = fronts(r), low = 1 - (Math.abs(r.terminals[side].supply.X) * sign) / Math.sqrt(D / (Math.PI * to));
       assert.equal(rest.length, 0);
       assert.equal(w !== undefined, low > 0.06, `${side}, ${to} s: ${(100 * low).toFixed(1)}% low, ${w?.message ?? 'nothing said'}`);
-      if (w) { spoke++; assert.equal(w.side, side); assert.equal(w.species, 'X'); assert.match(w.message, /X's front is still inside the first cell at .*region 'w'.*hmin/); } else silent++;
+      if (w) { spoke++; assert.equal(w.side, side); assert.equal(w.species, 'X'); assert.match(w.detail, /X's front is still inside the first cell at .*region 'w'.*hmin/); } else silent++;
       const grid_ = check(r).items.find((q) => q.name === 'grid');
       assert.equal(grid_.ok, w ? false : null, grid_.summary);
     }

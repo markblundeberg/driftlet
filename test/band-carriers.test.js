@@ -23,7 +23,7 @@ test('a band carrier past a quarter of its density of states is warned of whatev
     const { s, m, w } = degenerate(slab(e, h));
     const ratio = solution(m, s.state).c[e][5] / lib.materials.Si.species['e-'].cRef;
     assert.ok(ratio > 3 && w.length === 1 && w[0].species === e, `${e}/${h}: c/cRef ${ratio}, ${JSON.stringify(w.map((x) => x.message))}`);
-    assert.match(w[0].message, new RegExp(`^region 'n\\+\\+': ${e.replace('+', '\\+')} reaches [0-9.]+ of its cRef`));
+    assert.match(w[0].detail, new RegExp(`^region 'n\\+\\+': ${e.replace('+', '\\+')} reaches [0-9.]+ of its cRef`));
   }
   // (the same numbers with no band: an ideal species at c_ref is a model's choice, not a band filling)
   const bare = ({ band, ...rest }) => rest;

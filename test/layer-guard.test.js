@@ -101,7 +101,7 @@ test('zero charge, round-off, neutral bulk and analytic layers stay quiet, and n
   assert.deepEqual(layers(solve(build(saltCell()), null)), []);
   const w = layers(cell(0.0001, { statistics: [{ type: 'lattice', species: ['Na+', 'Cl-'], cMax: 5000 }] }).solve());
   assert.equal(w.length, 2);
-  for (const x of w) assert.ok(x.pressureRatio === undefined && !/pressure/.test(x.message));
+  for (const x of w) assert.ok(x.pressureRatio === undefined && !/pressure/.test(x.detail));
 });
 
 test('the step charges a single box long before its net charge reaches 1% of gross', () => {

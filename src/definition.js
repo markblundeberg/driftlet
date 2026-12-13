@@ -50,6 +50,7 @@ import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { buildGrid, applyGeometry, crossSection, defaultSpacing, gridGiven } from './grid.js';
 import { ocvTable, tableZeta } from './ocv.js';
 import { mhcIntegral } from './kernels/marcus.js';
+import { fig } from './plain-words.js';
 
 export class SliceError extends Error {
   constructor(message) {
@@ -2377,7 +2378,8 @@ function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths
     if (!reads.length) return;
     out.push({
       code: 'definition.mu0T', where: `materials.${m.name}`, material: m.name, mu0T: m.mu0T, T, reads,
-      message: `materials.${m.name}: its μ° are for ${m.mu0T} K, but the device is at ${T} K, and ${reads.slice(0, 3).join(', ')}${reads.length > 3 ? ` and ${reads.length - 3} more` : ''} ${reads.length > 1 ? 'read' : 'reads'} them: ` +
+      message: `The mu0 of ${m.name} are for ${m.mu0T} K and the device is at ${T} K, so reaction constants and electrode potentials are off, often by tenths of a millivolt per kelvin. Give it mu0 for ${T} K, with mu0T: ${T}.`,
+      detail: `materials.${m.name}: its μ° are for ${m.mu0T} K, but the device is at ${T} K, and ${reads.slice(0, 3).join(', ')}${reads.length > 3 ? ` and ${reads.length - 3} more` : ''} ${reads.length > 1 ? 'read' : 'reads'} them: ` +
         // (not "the constants are 298.15 K's": K = e^(−ΔG°/RT) is that ΔG° read at the device's T,
         // Kw at 37 °C 3.5e-14, neither 25 °C's 1.01e-14 nor 37 °C's own; 1.x's wording)
         `an equilibrium constant there is e^(−ΔG°/RT) with ${m.mu0T} K's ΔG° at ${T} K (as if ΔS° were 0), neither ${m.mu0T} K's constant nor ${T} K's (Kw's own moves ~5× between 6 and 25 °C), and an electrode potential is off by its temperature coefficient, often tenths of a mV per kelvin. ` +
@@ -2406,7 +2408,8 @@ function hostWarnings({ RT, materials, regions, species }) {
       const name = species[j].name, where = `materials.${m.name}.inserted.${name}`, VT = RT / FARADAY;
       out.push({
         code: 'definition.host-mu0', where, material: m.name, species: name, zeta,
-        message: `${where}: its mu0 (${m.mu0[j]} J/mol) sits ${(-zeta * VT).toPrecision(3)} V (${(-zeta).toPrecision(4)} RT) above μ on its ocv curve at half full, μ(½) = ${(m.mu0[j] + zeta * RT).toPrecision(6)} J/mol. ` +
+        message: `The mu0 of ${name} is ${fig(-zeta * VT, 3)} V above its voltage curve, so a reaction that makes ${name} runs about 10^${Math.round(zeta / 2 / Math.LN10)} times as fast as its k0 says (at alpha 0.5), next to no current. In ${where}, set mu0: ${Math.round(m.mu0[j] + zeta * RT)}.`,
+        detail: `${where}: its mu0 (${m.mu0[j]} J/mol) sits ${(-zeta * VT).toPrecision(3)} V (${(-zeta).toPrecision(4)} RT) above μ on its ocv curve at half full, μ(½) = ${(m.mu0[j] + zeta * RT).toPrecision(6)} J/mol. ` +
           `A reaction reads ${name}'s activity e^ζ against mu0, e^${zeta.toFixed(1)} at half full, so an electrode reaction making ${name} has an exchange rate about e^(α·${zeta.toFixed(1)}) of what it would have with mu0 on the curve (e^${(zeta / 2).toFixed(1)} at α = ½): it passes almost no current, and a held current asks a voltage far past the curve or finds none. ` +
           `If k0 was meant at the curve's own activities, give mu0 near μ(½) (for E against Li/Li⁺ with muRef 0, −F·E(½)): mu0: ${Math.round(m.mu0[j] + zeta * RT)}`,
       });

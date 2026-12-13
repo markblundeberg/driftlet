@@ -78,7 +78,7 @@ const dev = live(def, {
   onresult(r, info) {
     if (info.failed) return void (readout.textContent = `no solution: ${info.reason}`); // (the figure keeps the last good one)
     document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
-    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n` + r.warnings.map((w) => ` · Warning: ${w.message}`).join(''); // into the right contact, the p side's
+    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n` + r.warnings.filter((w) => !w.note).map((w) => ` · Warning: ${w.message}`).join(''); // into the right contact, the p side's
   },
 });
 slider.addEventListener('input', () => dev.set({ V: { right: +slider.value } }));
@@ -108,7 +108,8 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
   cross-section A(x)) it's a total, in A. Chart a curve with `lineChart(terminalCurve(sweep, name))`
   (driftlet/plot), which titles the axes by direction and unit (`out: true` turns the current over).
 - **Test `r.ok` before drawing.** Show `r.reason` on the page when it's false, and read
-  `r.warnings` (`[{ code, message }]`). A failed result's state and profiles throw its reason, but a
+  `r.warnings` (`[{ code, message, detail }]`): `message` is for the page, `detail` for you. One with `note: true` asks
+  nothing of anyone (a frame that spent its budget, a carry's restart): leave it off the page, as above. A failed result's state and profiles throw its reason, but a
   failed `advance` keeps the `trace` it recorded before it stopped, plausible rows with no warning:
   only `ok` says it failed. A refusal is an answer (past a limiting current, a surface that can take
   no more lithium, a grid too coarse for a double layer): state it, never a stale or blank picture.

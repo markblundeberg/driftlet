@@ -230,7 +230,7 @@ test('Debye–Hückel\'s range and fold: a state past |ln γ| ≤ 1 or κa ≤ 1
   const st = m.layout.stores.find((x) => x.id === `amount@${w?.node}:0`), c = solution(m, s1.state).workspace.amount[st.index] / st.measure, k = Math.sqrt(2 * Q * c);
   assert.ok(w && Math.abs(w.ionic / c - 1) < 1e-12 && Math.abs(w.kappaA / (k * 4e-10) - 1) < 1e-12 && Math.abs(w.lnGamma / ((lB * k) / (2 * (1 + k * 4e-10))) - 1) < 1e-12 && c > 1.8e5,
     `solve's warning ${JSON.stringify(w)}, c ${c}`);
-  assert.match(w.message, /Debye–Hückel past its range at an ionic strength of 184\.\d M/);
+  assert.match(w.detail, /Debye–Hückel past its range at an ionic strength of 184\.\d M/);
   assert.ok(solution(m, s1.state).warnings.some((x) => x.code === 'statistics.debye-huckel'), 'solution()');
   assert.ok(branch(m, s0.state, { terminal: 'right', to: -0.2 }).warnings?.some((x) => x.code === 'statistics.debye-huckel' && x.ionic > 1.8e5), 'branch');
   assert.ok(advance(m, s0.state, { V: { right: -0.2 } }, { t1: 1 }).warnings?.some((x) => x.code === 'statistics.debye-huckel' && x.ionic > 1.8e5), 'advance');
@@ -337,7 +337,7 @@ test('ideal electrons or holes past a quarter of their band\'s density of states
     assert.ok(w.length === 1 && w[0].species === 'e-' && Math.abs(w[0].ratio / want - 1) < 1e-6, `${ratio} N_c: ${JSON.stringify(w)}`);
     assert.deepEqual(solution(m, s.state).warnings.map((x) => x.message), s.warnings.filter((x) => x.code.startsWith('statistics.')).map((x) => x.message), 'solution() says the same');
   }
-  assert.match(solve(slab(5), null).warnings.find((x) => x.code === 'statistics.degenerate').message, /e- reaches 5\.00 of its cRef .* past 0\.25, .* Boltzmann's concentration is 2\.19 times Fermi–Dirac's/);
+  assert.match(solve(slab(5), null).warnings.find((x) => x.code === 'statistics.degenerate').detail, /e- reaches 5\.00 of its cRef .* past 0\.25, .* Boltzmann's concentration is 2\.19 times Fermi–Dirac's/);
 });
 
 test('a conductor face\'s zero charge against a reference couple reads the couple\'s activities under the solution\'s model: Fe³⁺/Fe²⁺ under Debye–Hückel moves it by −V_T·(ln γ₂ − ln γ₃) = −5V_T·f(κ), κ from the named solution\'s whole ionic strength; at must name the model\'s every ion', () => {
@@ -385,7 +385,7 @@ test('an ideal solution past 10 mol/L of solutes is warned (statistics.concentra
     if (n) {
       assert.ok(Math.abs(w[0].total - 2 * c) <= 1e-9 * c, `the sum ${w[0].total} against ${2 * c}`);
       assert.ok(Math.abs(w[0].severity - (2 * c) / K.CONCENTRATED) <= 1e-9, `severity ${w[0].severity}`);
-      assert.match(w[0].message, /^region 'cell': its ideal solutes sum to 10\.2 mol\/L at x = .* \((K\+|Cl-) 5\.10, (K\+|Cl-) 5\.10\), past 10 mol\/L, where an ideal solution means nothing/);
+      assert.match(w[0].detail, /^region 'cell': its ideal solutes sum to 10\.2 mol\/L at x = .* \((K\+|Cl-) 5\.10, (K\+|Cl-) 5\.10\), past 10 mol\/L, where an ideal solution means nothing/);
     }
   }
   // 2. the review's case: dissolving copper in KCl, its surface CuCl₂ past saturation at 0.6 V

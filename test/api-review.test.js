@@ -158,7 +158,7 @@ test('F7: donors and acceptors take a table in device x; a table that misses mos
   slip.regions[1].acceptors = { x: implant.x.map((x) => x - 1e-6), values: implant.values };
   const w = compile(slip).solve().warnings.filter((x) => x.code === 'definition.profile');
   assert.equal(w.length, 1, JSON.stringify(w));
-  assert.match(w[0].message, /^regions\[1\]\.acceptors: its table runs over x = 0 to 0\.000001 m, 0\.0% of region 'p' \(x = 0\.000001 to 0\.000002 m\): a profile is in device x, .* shift it by the region's start: x: table\.x\.map\(\(x\) => x \+ 0\.000001\)/);
+  assert.match(w[0].detail, /^regions\[1\]\.acceptors: its table runs over x = 0 to 0\.000001 m, 0\.0% of region 'p' \(x = 0\.000001 to 0\.000002 m\): a profile is in device x, .* shift it by the region's start: x: table\.x\.map\(\(x\) => x \+ 0\.000001\)/);
   // a use that is right: one table handed to every region, the second taking its tail
   const every = diodeDef(), whole = { x: [0, 1e-6], values: [F * ND, F * ND / 2] };
   every.regions[0].fixedCharge = whole; delete every.regions[0].donors;
@@ -200,8 +200,8 @@ test('F9–F11: src\'s errors as CallErrors and KitErrors, values checked with t
   const g = compile(long).solve().warnings.filter((w) => w.code === 'grid.debye');
   assert.ok(g.length > 0);
   for (const w of g) {
-    assert.doesNotMatch(w.message, /e\+\d+%/, w.message);
-    assert.match(w.message, /is unresolved there: .* past 10%, beyond where it was measured/);
+    assert.doesNotMatch(w.detail, /e\+\d+%/, w.detail);
+    assert.match(w.detail, /is unresolved there: .* past 10%, beyond where it was measured/);
   }
 });
 
@@ -223,11 +223,11 @@ test('F4: advance.runaway reads a repelled reactant at its reaction plane, so a 
   const w = past.warnings.filter((x) => x.code === 'advance.runaway');
   assert.equal(w.length, 1, `V ${past.terminals.left.V}: ${JSON.stringify(past.warnings.map((x) => x.code))}`);
   assert.equal(w[0].species, 'Fe2+');
-  assert.match(w[0].message, /Fe2\+ at the reaction plane of face 'Pt\|water' \(its node refilled, the diffuse layer repelling it\) is [0-9.e-]+ of its most in the device/);
+  assert.match(w[0].detail, /Fe2\+ at the reaction plane of face 'Pt\|water' \(its node refilled, the diffuse layer repelling it\) is [0-9.e-]+ of its most in the device/);
   // (its limit is this grid's, said so, near the dilute F·D·c/L: 13.75 A/m² against 13.87; no layer here the
   // grid fails to resolve, so no grid.debye named; 2.0/advance-silences)
   assert.ok(Math.abs(w[0].limit / limit - 1) < 0.02, `the limit ${w[0].limit} A/m² against F·D·c/L = ${limit}`);
-  assert.match(w[0].message, /, past this grid's limiting current, about 13\.75 A\/m² \(where steady's ramp in the held current stalls on this grid: the continuum's moves with the grid and can lie well away from it; a finer grid, dev\.regrid, shows where it lies\)/);
+  assert.match(w[0].detail, /, past this grid's limiting current, about 13\.75 A\/m² \(where steady's ramp in the held current stalls on this grid: the continuum's moves with the grid and can lie well away from it; a finer grid, dev\.regrid, shows where it lies\)/);
   // below the limit the voltage settles, the plane never empty: nothing said
   const under = cell.advance({ from: s0, I: { left: 0.9 * limit }, by: 10 * L * L / D });
   assert.equal(under.ok, true, under.reason);

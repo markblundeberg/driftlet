@@ -133,7 +133,7 @@ test('no floor by default: a seed at 1e-30 mol/m³ that grows 1e8-fold is held t
   assert.ok(f.ok, f.reason);
   const w = f.warnings.filter((x) => x.code === 'advance.state-error');
   assert.equal(w.length, 1, JSON.stringify(f.warnings));
-  assert.ok(w[0].floored && /a lower concentrationAtol holds it \(a tighter rtol doesn't\)/.test(w[0].message) && !/a tighter rtol holds it/.test(w[0].message), w[0].message);
+  assert.ok(w[0].floored && /a lower concentrationAtol holds it \(a tighter rtol doesn't\)/.test(w[0].detail) && !/a tighter rtol holds it/.test(w[0].detail), w[0].detail);
 });
 
 // The excursion's gauge (2.0/promise-followup, Neon's question): a potential's motion is measured against each

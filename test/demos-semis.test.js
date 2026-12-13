@@ -376,8 +376,8 @@ test("demos/hbt.html: the base transit time is Kroemer's, as the page says", asy
   // subcollector's 0.64 of GaAs's), and the simulation says so: there Boltzmann's density is 1.2 times
   // Fermi–Dirac's. The base … is within them."
   const said = solved(0.08, 1.1).warnings.filter((w) => w.code === 'statistics.degenerate');
-  assert.deepEqual(said.map((w) => /region '([^']+)'/.exec(w.message)[1]), ['emitter', 'emitter grade', 'subcollector']);
-  assert.deepEqual(said.filter((w) => /'(emitter|subcollector)':/.test(w.message)).map((w) => [/reaches ([\d.]+)/.exec(w.message)[1], /is ([\d.]+) times/.exec(w.message)[1]]), [['0.662', '1.21'], ['0.638', '1.20']]);
+  assert.deepEqual(said.map((w) => /region '([^']+)'/.exec(w.detail)[1]), ['emitter', 'emitter grade', 'subcollector']);
+  assert.deepEqual(said.filter((w) => /'(emitter|subcollector)':/.test(w.detail)).map((w) => [/reaches ([\d.]+)/.exec(w.detail)[1], /is ([\d.]+) times/.exec(w.detail)[1]]), [['0.662', '1.21'], ['0.638', '1.20']]);
 });
 
 test('demos/mos.html: the C–V curves against the ideal ones, where the inversion layer stops keeping up, and the anchoring of φ, as the page says', async () => {

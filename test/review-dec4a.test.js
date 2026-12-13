@@ -174,7 +174,7 @@ test('F3: a plate behind R on a cell blocking at both ends reads conduction 0 an
   assert.ok(Number.isFinite(T.current) && Number.isNaN(T.conduction) && Number.isNaN(T.displacement));
   assert.ok(w, JSON.stringify(r.warnings.map((x) => x.code)));
   assert.equal(w.terminal, 'right');
-  assert.match(w.message, /^right's conduction and displacement at t=1e-7 aren't read .* its current, [\d.e-]+ A\/m², is its source's and stands, and r\.terminals\.right\.ledger has the last step's split/);
+  assert.match(w.detail, /^right's conduction and displacement at t=1e-7 aren't read .* its current, [\d.e-]+ A\/m², is its source's and stands, and r\.terminals\.right\.ledger has the last step's split/);
 });
 
 // F5: advance.past-waveform fired on every frame of a paced loop once the wave had ended (each frame
@@ -217,7 +217,7 @@ test('F5: a paced loop handed one pulse warns advance.past-waveform once, on the
   const again = dev.advance({ from: other, by: 1e-9, V: { right: p }, promise: false });
   const w = again.warnings.find((x) => x.code === 'advance.past-waveform');
   assert.ok(w);
-  assert.match(w.message, /so if you meant it to start now, shift\(wave, r\) starts a wave at r's time \(said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing\)$/);
+  assert.match(w.detail, /so if you meant it to start now, shift\(wave, r\) starts a wave at r's time \(said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing\)$/);
 });
 
 // F6: a held V read back through unscale in r.terminals and a state's controls (0.5, as typed), but a

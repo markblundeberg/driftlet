@@ -55,7 +55,7 @@ test('μ° at another temperature warn where a reaction reads them, and only the
   const { aqueous, metal, ohmic, bath, AgAgCl } = await import('../src/kit.js');
   const fe = compile(feSpec());
   assert.deepEqual(fe.warnings.map((w) => [w.code, w.where, w.reads]), [['definition.mu0T', 'materials.water', ['interfaces[0].reactions[0]', 'interfaces[1].reactions[0]']]]);
-  assert.match(fe.warnings[0].message, /^materials\.water: its μ° are for 298\.15 K, but the device is at 300 K, and interfaces\[0\]\.reactions\[0\], interfaces\[1\]\.reactions\[0\] read them: .*Give the material μ° for 300 K and mu0T: 300/);
+  assert.match(fe.warnings[0].detail, /^materials\.water: its μ° are for 298\.15 K, but the device is at 300 K, and interfaces\[0\]\.reactions\[0\], interfaces\[1\]\.reactions\[0\] read them: .*Give the material μ° for 300 K and mu0T: 300/);
   const def = feSpec();
   def.materials.water.mu0T = 300;
   assert.deepEqual(compile(def).warnings, [], 'μ° said to be the device\'s');
@@ -73,7 +73,7 @@ test('μ° at another temperature warn where a reaction reads them, and only the
   const stale = cell(310.15, rx, water25).solve({ V: { left: 0.4 } });
   assert.equal(stale.ok, true, stale.reason);
   assert.deepEqual(stale.warnings.map((w) => [w.code, w.where]), [['definition.mu0T', 'materials.water']]);
-  assert.match(stale.warnings[0].message, /its μ° are for 298\.15 K, but the device is at 310\.15 K, and interfaces\["Pt\|water"\]\.reactions\[0\] reads them/);
+  assert.match(stale.warnings[0].detail, /its μ° are for 298\.15 K, but the device is at 310\.15 K, and interfaces\["Pt\|water"\]\.reactions\[0\] reads them/);
   for (const [what, T, r] of [['at 25 °C', 298.15, rx], ['no reaction', 310.15, []]]) {
     const s = cell(T, r).solve({ V: { left: 0.4 } });
     assert.equal(s.ok, true, s.reason);

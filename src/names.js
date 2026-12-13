@@ -16,10 +16,13 @@
 // is the list named() rewrites, one per key family, in the order tried. A key family features.js adds
 // without a pattern here is caught by that scan, not silently passed.
 //
-// told(spec, result) → the result with its reason and each warning's message and where named, and
+// told(spec, result) → the result with its reason and each warning's message, detail and where named (a message's places
+// in a reader's words: plain-words.js spots), and
 // warnings an array, empty where there are none (the verbs' exits: a warning is { code, message,
 // where?, …its numbers }, conditions.js cautions and each verb's own); observe(sink) installs a function that sees every named refusal and warning (null to
 // remove): the scan's hook, nothing in the library sets one.
+
+import { spots } from './plain-words.js';
 
 const sinks = { refusal: null };
 export function observe(sink) { sinks.refusal = sink; }
@@ -179,9 +182,9 @@ export function told(spec, result) {
     sinks.refusal?.({ kind: 'reason', text: reason });
   }
   if (out.warnings.length) {
-    const warnings = out.warnings.map((w) => ({ ...w, message: named(spec, w.message), ...(w.where !== undefined && { where: named(spec, w.where) }) }));
+    const warnings = out.warnings.map((w) => ({ ...w, message: spots(named(spec, w.message)), ...(w.detail !== undefined && { detail: named(spec, w.detail) }), ...(w.where !== undefined && { where: named(spec, w.where) }) }));
     out = { ...out, warnings };
-    for (const w of warnings) sinks.refusal?.({ kind: 'warning', text: `${w.message}${w.where ? ` (${w.where})` : ''}` });
+    for (const w of warnings) sinks.refusal?.({ kind: 'warning', text: `${w.message}${w.detail ? ` | ${w.detail}` : ''}${w.where ? ` (${w.where})` : ''}` });
   }
   return out;
 }

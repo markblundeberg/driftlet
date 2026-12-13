@@ -93,7 +93,7 @@ test('a state carried in past 3× its scale: no rerun removes it, so the call is
   assert.equal(w[0].ratio, s.ratio);
   assert.equal(w[0].carriedIn, s.carriedIn);
   assert.match(w[0].where, /^the amount of (Cs|F) at x = /);
-  assert.match(w[0].message, /^the amount of (Cs|F) at x = .* \(in the returned state\): its carried error .* mol\/m² at t=0\.000305 is \d+\.\d+× its scale \(rtol·\|S\| \+ concentrationAtol × its box, .* mol\/m²\), over the promised 3×, and \d+\.\d+× its scale was carried in from before this call \(state\.carried\), which no rerun of this call removes \(this call's own: [\d.e-]+×\)\. The state is returned/);
+  assert.match(w[0].detail, /^the amount of (Cs|F) at x = .* \(in the returned state\): its carried error .* mol\/m² at t=0\.000305 is \d+\.\d+× its scale \(rtol·\|S\| \+ concentrationAtol × its box, .* mol\/m²\), over the promised 3×, and \d+\.\d+× its scale was carried in from before this call \(state\.carried\), which no rerun of this call removes \(this call's own: [\d.e-]+×\)\. The state is returned/);
   // (this call's own error, all a rerun could remove, is nothing: 5 µs of steps on a decayed state)
   assert.ok(s.own && s.own.ratio < 0.5, JSON.stringify(s.own));
 });
@@ -159,5 +159,5 @@ test('a state carried in over 3× still reruns on this call\'s own error, and sa
   assert.ok(x.diagnostics.stateRerun?.runs.length === 2 && x.diagnostics.currentPromise.state.own.ratio <= 2, JSON.stringify(x.diagnostics.currentPromise.state));
   const w = x.warnings.filter((q) => q.code === 'advance.state-error');
   assert.equal(w.length, 1, JSON.stringify(x.warnings));
-  assert.match(w[0].message, /after a rerun stepping as at .* its own error, .*, and \d+\.\d+× its scale was carried in from before this call \(state\.carried\), which no rerun of this call removes \(this call's own: \d+\.\d+×\)/);
+  assert.match(w[0].detail, /after a rerun stepping as at .* its own error, .*, and \d+\.\d+× its scale was carried in from before this call \(state\.carried\), which no rerun of this call removes \(this call's own: \d+\.\d+×\)/);
 });

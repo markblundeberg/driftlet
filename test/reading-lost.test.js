@@ -60,7 +60,7 @@ test('a left solve that fails is named, never read as a zero: refused under the 
     const warned = (a, what) => {
       ran(a, what);
       const w = a.warnings.find((y) => y.code === 'advance.estimate-lost');
-      assert.ok(w && names.every((n) => w.terminals.includes(n)) && /planted/.test(w.message), `${what}: ${JSON.stringify(a.warnings)}`);
+      assert.ok(w && names.every((n) => w.terminals.includes(n)) && /planted/.test(w.detail), `${what}: ${JSON.stringify(a.warnings)}`);
       return a;
     };
     // at the end (refresh 2): each current its ledger's, its estimate NaN, never 0 read as one

@@ -108,7 +108,7 @@ test('regrid mid-transient: the clock kept, the BDF2 history not carried (it say
   // (no BDF2 history, only Gauss's stable form where the state's steps were in it: rule 4)
   assert.deepEqual(c.state.history, a.state.history.gaussFirst ? { gaussFirst: true } : undefined);
   assert.deepEqual(c.warnings.map((w) => w.code), ['carry.restart', 'carry.charge']); // (its plates' charge, F7's test)
-  assert.match(c.warnings[0].message, /not carried onto a new device: the next advance starts with a backward-Euler step/);
+  assert.match(c.warnings[0].detail, /not carried onto a new device: the next advance starts with a backward-Euler step/);
   const b = advance(fine, c.state, {}, { t1: 2e-8 });
   assert.ok(b.ok, b.reason);
   assert.ok(b.diagnostics.be >= 1, 'a backward-Euler start');
@@ -442,7 +442,7 @@ test('F7: rule 3 at a held voltage: a plate\'s charge moved by the carry is reco
       assert.equal(c.carried.charges[side].before, q0[side].charge);
       assert.equal(c.carried.charges[side].after, q1[side].charge);
     }
-    assert.match(w.message, /held at a voltage/);
+    assert.match(w.detail, /held at a voltage/);
   }
   // a sealed n slab between plates at 0 V, its donors doubled and its electrons kept (made twice as long, it brings both),
   // so it carries +1.6e-3 C/m², −8.0e-4 on each plate and 3.9 V across it, as a cold start of that definition, its c0 as it was
@@ -454,8 +454,8 @@ test('F7: rule 3 at a held voltage: a plate\'s charge moved by the carry is reco
   assert.ok(c.ok, c.reason);
   const w = c.warnings.find((x) => x.code === 'carry.charge');
   assert.ok(w, `no word: ${JSON.stringify(c.warnings)}`);
-  assert.match(w.message, /region 'n''s fixed charge goes from 1\.6\d*e-3 to 3\.2\d*e-3 C\/m²/);
-  assert.match(w.message, /give its sealed ions the c0 that balances the new charge/);
+  assert.match(w.detail, /region 'n''s fixed charge goes from 1\.6\d*e-3 to 3\.2\d*e-3 C\/m²/);
+  assert.match(w.detail, /give its sealed ions the c0 that balances the new charge/);
   assert.ok(Math.abs(c.carried.charges.left.after + 8.0e-4) <= 2e-5, `left plate ${c.carried.charges.left.after}`);
   const charged = edit(slab, { 'regions/n/fixedCharge': 2 * ND * F }), coldPlate = solution(charged, solve(charged, null).state).terminals.left.charge;
   assert.ok(Math.abs(coldPlate - c.carried.charges.left.after) <= 2e-5, `a cold start's left plate ${coldPlate}`);
@@ -719,12 +719,12 @@ test("a carry onto an edit that moves a held gate's charge says what the open st
   // (the closed form: the bath's ions are the gate's lost charge, F(ΔNa − ΔCl) = −ΔQ, Q ≈ C·V·A/2 per half)
   assert.ok(Math.abs(FARADAY * (dNa - dCl) + dQ) < 1e-4 * Math.abs(dQ), `${FARADAY * (dNa - dCl)} against ${-dQ}`);
   assert.ok(Math.abs(dQ + 0.0899) < 1e-3, `${dQ}`);
-  const said = Object.fromEntries([...w.message.matchAll(/(Na\+|Cl-) ([+-]\d\.\d+e-?\d+)/g)].map((m) => [m[1], Number(m[2])]));
-  assert.ok(Math.abs(said['Na+'] - dNa) < 1e-3 * Math.abs(dNa) && Math.abs(said['Cl-'] - dCl) < 1e-3 * Math.abs(dCl), `${w.message}\n(ΔNa ${dNa}, ΔCl ${dCl})`);
-  assert.match(w.message, /supplied .* mol\/m² at once, and the transient that would bring it .* is skipped: to see it, advance the state from before the edit under a drive that makes the change/);
+  const said = Object.fromEntries([...w.detail.matchAll(/(Na\+|Cl-) ([+-]\d\.\d+e-?\d+)/g)].map((m) => [m[1], Number(m[2])]));
+  assert.ok(Math.abs(said['Na+'] - dNa) < 1e-3 * Math.abs(dNa) && Math.abs(said['Cl-'] - dCl) < 1e-3 * Math.abs(dCl), `${w.detail}\n(ΔNa ${dNa}, ΔCl ${dCl})`);
+  assert.match(w.detail, /supplied .* mol\/m² at once, and the transient that would bring it .* is skipped: to see it, advance the state from before the edit under a drive that makes the change/);
   // a regrid moves no hardware: its charge's change is the grid's, and nothing is said supplied
   const rg = dev.regrid({ hmin: 1e-9, hmax: 2e-8 }).carry(rest).warnings.find((x) => x.code === 'carry.charge');
-  assert.ok(!rg || (/a regrid moves a charge profile by its grid error/.test(rg.message) && !/supplied/.test(rg.message)), rg?.message);
+  assert.ok(!rg || (/a regrid moves a charge profile by its grid error/.test(rg.detail) && !/supplied/.test(rg.detail)), rg?.detail);
   // the transient the carry skips, as a drive: the bath's current at the step, and the end at the carried state's steady state
   const split = compileFacade(def({ ga: { ...gate, window: [0, 3e-7] }, gb: { ...gate, window: [3e-7, 6e-7] } }));
   const run = split.advance({ from: split.solve(), by: 0.1, V: { gb: 0 }, record: { times: [1e-6] } });

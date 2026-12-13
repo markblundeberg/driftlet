@@ -154,7 +154,7 @@ test('an advance handed a waveform wholly in its past warns advance.past-wavefor
   const said = b.warnings.filter((w) => w.code === 'advance.past-waveform');
   assert.equal(said.length, 1, JSON.stringify(b.warnings));
   assert.equal(said[0].where, 'V.right');
-  assert.match(said[0].message, /^V\.right: the waveform ends at t=2\.20*3?e-9 s, no later than this call's start at t=3e-9 s on the state's clock, so it holds its last value, 0, throughout: the clock is absolute, so if you meant it to start now, shift\(wave, r\) starts a wave at r's time \(said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing\)$/);
+  assert.match(said[0].detail, /^V\.right: the waveform ends at t=2\.20*3?e-9 s, no later than this call's start at t=3e-9 s on the state's clock, so it holds its last value, 0, throughout: the clock is absolute, so if you meant it to start now, shift\(wave, r\) starts a wave at r's time \(said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing\)$/);
   // the fix it names says nothing; a repeating wave and a held number never warn
   for (const opts of [{ V: { right: shift(p, a) } }, { V: { right: { ...triangle({ from: 0, to: 0.01, period: 1e-9 }), repeat: true } } }, { V: { right: 0.1 } }, { V: { right: { t: [0, 1e-9], values: [0.2, 0.2] } } }]) {
     const c = dev.advance({ from: a, by: 3e-9, ...opts });
@@ -179,7 +179,7 @@ test('a call from a state its call left inside a waveform, naming none of its te
   const held = dev.advance({ from: mid, to: 3e-9 });
   const [w] = dropped(held);
   assert.equal(w?.where, 'V.right', JSON.stringify(held.warnings));
-  assert.match(w.message, /^V\.right: the call this state came from drove it by a waveform that goes on to t=2\.20*3?e-9 s past where that call stopped, t=1\.5e-9 s, and this call doesn't name right, so it holds the wave's value there, 0\.3, throughout: to continue the wave, pass it again \(advance\(\{ from: r, to, V: \{ right: wave \}, budgetMs \}\), as each frame of a loop does\); to hold it, name the value \(V: \{ right: 0\.3 \}\)$/);
+  assert.match(w.detail, /^V\.right: the call this state came from drove it by a waveform that goes on to t=2\.20*3?e-9 s past where that call stopped, t=1\.5e-9 s, and this call doesn't name right, so it holds the wave's value there, 0\.3, throughout: to continue the wave, pass it again \(advance\(\{ from: r, to, V: \{ right: wave \}, budgetMs \}\), as each frame of a loop does\); to hold it, name the value \(V: \{ right: 0\.3 \}\)$/);
   assert.ok(Math.abs(held.terminals.right.V - 0.3) < 1e-12, 'held, as it says');
   // the same from a budget's stop
   const cut = dev.advance({ from: rest, to: 3e-9, V: { right: p }, budgetMs: 0 });

@@ -13,7 +13,7 @@
 // warning or a check that couldn't be made), summary (one line), details? }:
 // - result: the call answered (r.ok), and with a solution: a failed result fails here and nothing
 //   else is checked; a carried state (status 'carried') is a start, not a solution, and fails.
-// - warnings: r.warnings and the definition's likely unit slips (unitWarnings); null when any.
+// - warnings: r.warnings and the definition's likely unit slips (unitWarnings); null when any but a note (plain-words.js).
 // - balance (a steady state): each species' ledger, read from the compiled channels themselves at
 //   the state (every feature's: transport, reactions bulk and at faces and ports, light, links),
 //   so every way a species is made, used or brought in is a term (the terms sum, exactly, to its solved
@@ -209,11 +209,13 @@ function spanOf(s) {
 function warningsItem(r, owner) {
   const seen = new Set(), list = [];
   for (const w of [...(r.warnings ?? []), ...unitWarnings(owner.device.definition)]) {
-    if (seen.has(w.message)) continue;
-    seen.add(w.message);
+    const key = w.detail ?? w.message;
+    if (seen.has(key)) continue;
+    seen.add(key);
     list.push(w);
   }
-  return { name: 'warnings', ok: list.length === 0 ? true : null, summary: list.length === 0 ? 'none' : `${list.length}: ${list.map((w) => w.message).join(' · ')}`, details: { warnings: list } };
+  const said = list.filter((w) => !w.note), notes = list.filter((w) => w.note), words = (of) => of.map((w) => w.message).join(' · ');
+  return { name: 'warnings', ok: said.length === 0 ? true : null, summary: (said.length === 0 ? 'none' : `${said.length}: ${words(said)}`) + (notes.length ? ` (and to note: ${words(notes)})` : ''), details: { warnings: list } };
 }
 
 // --- the species ledgers, from the compiled channels at the state

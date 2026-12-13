@@ -78,6 +78,24 @@ export function taperedCells(length, { hmin, hmax, ratio = DEFAULTS.ratio, minCe
   return cells;
 }
 
+// The sentence that gives a node's region cells of `to` metres there: the option that sets them, hmin (or the end's own
+// hLeft, hRight) toward a region's ends and hmax in its middle, both where `to` is shorter than the region's finest; and,
+// where no grid is given, the default's other one beside it, since a grid given with one option alone loses the default
+// spacing. The sentence before it names the region. def: the definition, spec: its normalised form. whole: every cell of the region that
+// long is too long, not the one node's.
+export function cutCells(def, { grid }, node, to, whole = false) {
+  const r = grid.nodeRegion[node], a = grid.regionStart[r], b = grid.regionEnd[r], at = Math.max(node > a ? grid.segLength[node - 1] : 0, node < b ? grid.segLength[node] : 0);
+  let least = Infinity, most = 0;
+  for (let g = a; g < b; g++) { least = Math.min(least, grid.segLength[g]); most = Math.max(most, grid.segLength[g]); }
+  const own = { ...def.grid, ...def.regions[r].grid }, value = Number(to.toPrecision(2)), middle = whole || (node > a && node < b && at >= 0.9 * most);
+  if (!gridGiven(own)) {
+    const d = defaultSpacing(def.regions[r].length), few = (v) => Number(v.toPrecision(2));
+    return `Give that region grid: { hmin: ${middle ? few(Math.min(d.hmin, value)) : value}, hmax: ${middle ? value : few(d.hmax)} }`;
+  }
+  const end = node === a && own.hLeft !== undefined ? 'hLeft' : node === b && own.hRight !== undefined ? 'hRight' : 'hmin';
+  return `Set ${!middle ? end : value < least ? 'hmin and hmax' : 'hmax'}: ${value} in that region's grid`;
+}
+
 /**
  * Build the device grid.
  * @param {{length: number, grid?: object, cells?: number[]}[]} regions in order, left to right
