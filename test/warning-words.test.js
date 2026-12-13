@@ -20,6 +20,7 @@ import { claimDevices } from './equilibrium-devices.js';
 import { slab, rx } from './recombination-fixtures.js';
 import { brusselator, switchDevice, bistableAt } from './branch-fixtures.js';
 import { drawn } from './refusal-fixtures.js';
+import { axonDef } from './api-fixtures.js';
 import { problems } from './page-words.js';
 
 const { ohmic, semiconductor, bath, aqueous, metal, half, AgAgCl, IONS, perovskiteCell, pulse, ramp, shift, check } = kit;
@@ -146,6 +147,7 @@ const CASES = {
   'advance.accuracy, too small to see': { note: true, stays: 'the error is a tenth as large, and so is what is asked of it', make: () => ({ r: wafer(2e-4), heed: (w) => wafer(numberAfter(w.message, 'rtol')) }) },
   'advance.current-resolution': { note: true, make: () => ({ r: chain('cell 42', drawn['cell 42'].rtol, 4) }) },
   'advance.past-waveform': { make: () => { const dev = diode(), a = ok(dev.advance({ from: ok(dev.solve()), by: 3e-9, V: { right: wave() } })), run = (V) => dev.advance({ from: a, by: 3e-9, V: { right: V } }); return { r: run(wave()), heed: () => run(shift(wave(), a)) }; } },
+  'record.face': { make: () => { const dev = diode(), run = () => dev.advance({ from: ok(dev.solve()), by: 1e-9, V: { right: 0.1 }, record: { every: 1e-9, probes: [{ x: 1e-6, quantity: 'phi' }] } }), axon = compile(axonDef()), at = (more) => axon.advance({ from: ok(axon.solve()), by: 1e-6, record: { every: 1e-6, probes: [{ x: 1e-6, species: 'K+', ...more }] } }); assert.ok(ok(run()).warnings.every((w) => w.code !== 'record.face'), 'a junction\'s φ is one'); return { r: at(), heed: (w) => at({ region: /region: '(\w+)'/.exec(w.message)[1] }) }; } },
   'advance.waveform-dropped': { make: () => { const dev = diode(), a = ok(dev.advance({ from: ok(dev.solve()), to: 1.5e-9, V: { right: wave() } })), run = (more) => dev.advance({ from: a, to: 3e-9, ...more }); return { r: run(), heed: () => run({ V: { right: wave() } }) }; } },
   'advance.current-unestimated': { stays: 'it asks for a second run to compare with, which has no estimate either', make: () => { const dev = twoRooms(), from = ok(dev.solve()), run = (more) => dev.advance({ from, by: 3e-11, I: { el: 1e-3 }, ...more }); return { r: run(), heed: (w, r) => { const s = run({ rtol: numberAfter(w.message, 'rtol') }); assert.ok(Math.abs(ok(s).terminals.left.current - r.terminals.left.current) < 1e-3 * Math.abs(r.terminals.left.current) + 1e-9); return r; } }; } },
   'advance.estimate-lost': { stays: 'it asks for a second run to compare with, which has no estimate either', make: () => { const dev = diode(), { state } = ok(dev.solve()), run = (step) => dev.advance({ from: { ...state, time: 0, carried: { lost: 'the step ending at t=1e-12: its back-substitution stalled' } }, by: 1e-9, V: { right: 0.01 }, step }); return { r: run(5e-12), heed: (w, r) => { const s = run(numberAfter(w.message, 'step')); assert.ok(Math.abs(ok(s).terminals.right.current / r.terminals.right.current - 1) < 0.1); return r; } }; } },

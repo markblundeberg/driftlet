@@ -14,15 +14,22 @@
 //     r.interfaces['A|B'].flux reports it: by a tie, or through a membrane's links
 //   { interface: 'A|B', gate: name }  a gate's fraction open
 // A point between two nodes reads the linear interpolation of the two, in its region; a point on a face
-// (both regions' end node) reads the side where the quantity is (a species present on one side only), and
-// where both have it, region (a name) says which. A species absent from the region read, a quantity of a
-// neutral species' V, a point outside the device and an unknown key are refused by name; so is 1.x's
-// numbered face (2.0 names a face 'A|B').
+// (both regions' end node) reads the side region names, or with none the side where the quantity is (a species
+// present on one side only), and where both have it the one on the left. Where the two sides were read apart at any
+// recorded time, by more than APART, read.sides() → warnings [{ code: 'record.face', … }] says which was read and
+// what the other had; where they weren't (one material cut in two), there is nothing to choose and nothing said. A
+// point past an end by rounding alone (a sum of steps that comes out an ulp long) is the end. A species absent from
+// the region read, a quantity of a neutral species' V, a point outside the device and an unknown key are refused by
+// name; so is 1.x's numbered face (2.0 names a face 'A|B').
 import { solutionParts, faceEntryKind } from './readout.js';
 import { nearest } from './options.js';
+import { fig, figLength, figVolts } from './plain-words.js';
 
 const POINT = ['x', 'species', 'quantity', 'region'], FACE = ['interface', 'flux', 'gate'];
 const QUANTITIES = ['c', 'mu', 'V', 'phi'];
+// two sides of a face read apart: a part in 1e6 of a concentration, a microvolt of a voltage (0.1 J/mol of a μ̄)
+const APART = { c: (a, b) => Math.abs(a - b) > 1e-6 * Math.max(Math.abs(a), Math.abs(b)), mu: (a, b) => Math.abs(a - b) > 0.1, V: (a, b) => Math.abs(a - b) > 1e-6, phi: (a, b) => Math.abs(a - b) > 1e-6 };
+const ROUNDING = 1e-12; // (of the device's length)
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 export function probeReader(model, probes, fail) {
@@ -30,6 +37,7 @@ export function probeReader(model, probes, fail) {
   need(Array.isArray(probes) && probes.length > 0, 'advance: record.probes is a list of probes, e.g. [{ x: 1e-6, species: \'K+\' }, { x: 0, quantity: \'phi\' }, { interface: \'A|B\', gate: \'m\' }]');
   const { spec, layout: L } = model, { grid, species, regions, faces } = spec;
   const speciesNames = species.map((sp) => sp.name), faceNames = faces.map((f) => f.name);
+  const apart = new Map(); // (by probe: a face's two readings where they were farthest from alike first, as read)
   const plan = probes.map((p, k) => {
     const path = `advance: record.probes[${k}]`;
     need(isObj(p), `${path} is an object: { x, species, quantity, region } or { interface, flux | gate }`);
@@ -41,7 +49,7 @@ export function probeReader(model, probes, fail) {
       const near = nearest(key, new Set(known));
       need(false, `${path}: ${JSON.stringify(key)} is not a probe's key${near ? `: did you mean ${near}?` : ''} (${face ? 'a face\'s probe takes interface and one of flux or gate' : 'a point\'s probe takes x, species, quantity and region'})`);
     }
-    return face ? facePlan(p, path) : pointPlan(p, path);
+    return face ? facePlan(p, path) : pointPlan(p, path, k);
   });
   function facePlan(p, path) {
     if (typeof p.interface === 'number') {
@@ -79,7 +87,7 @@ export function probeReader(model, probes, fail) {
       },
     };
   }
-  function pointPlan(p, path) {
+  function pointPlan(p, path, k) {
     const quantity = p.quantity ?? (p.species === undefined ? undefined : 'c');
     need(quantity === undefined || QUANTITIES.includes(quantity), `${path}.quantity is 'c' (mol/m³, the default), 'mu' (J/mol), 'V' (the species voltage, V) or 'phi' (φ, V), got ${JSON.stringify(p.quantity)}`);
     need(quantity !== undefined, `${path}: a point's probe reads a species (species: 'K+', its c by default) or φ (quantity: 'phi')`);
@@ -92,31 +100,46 @@ export function probeReader(model, probes, fail) {
       need(quantity !== 'V' || species[i].z !== 0, `${path}: '${p.species}' is neutral, so it has no voltage: read 'c' or 'mu'`);
     }
     const x = grid.x, last = x[grid.nNodes - 1];
-    need(typeof p.x === 'number' && p.x >= 0 && p.x <= last, `${path}.x (${typeof p.x === 'number' ? `${p.x} m` : JSON.stringify(p.x)}) is outside the device (0 to ${last} m)${typeof p.x === 'number' ? '' : ': a position in m'}`);
-    const inside = (r) => p.x >= x[grid.regionStart[r]] && p.x <= x[grid.regionEnd[r]];
+    const at = typeof p.x === 'number' && p.x < 0 && p.x >= -ROUNDING * last ? 0 : p.x > last && p.x <= last * (1 + ROUNDING) ? last : p.x;
+    need(typeof p.x === 'number' && at >= 0 && at <= last, `${path}.x (${typeof p.x === 'number' ? `${p.x} m` : JSON.stringify(p.x)}) is outside the device (0 to ${last} m)${typeof p.x === 'number' ? '' : ': a position in m'}`);
+    const inside = (r) => at >= x[grid.regionStart[r]] && at <= x[grid.regionEnd[r]];
     const present = (r) => (i < 0 ? true : !!spec.materials[regions[r].material].present[i]);
-    let r;
+    let r, other = -1;
     if (p.region !== undefined) {
       r = typeof p.region === 'string' ? regions.findIndex((reg) => reg.name === p.region) : -1;
       need(r >= 0, `${path}.region is a region's name (${regions.map((reg) => reg.name).join(', ')}), got ${JSON.stringify(p.region)}`);
       need(inside(r), `${path}.x (${p.x} m) is outside region ${JSON.stringify(p.region)}`);
     } else {
       const sides = regions.flatMap((_, q) => (inside(q) ? [q] : [])), able = sides.filter(present);
-      need(able.length <= 1, `${path}.x (${p.x} m) is on the face between ${able.map((q) => JSON.stringify(regions[q].name)).join(' and ')}: give region, the side to read`);
       r = able[0] ?? sides[0];
+      other = able[1] ?? -1;
     }
     need(present(r), `${path}: '${p.species}' is absent from region ${JSON.stringify(regions[r].name)}, so there's nothing to read at x = ${p.x} m`);
     const g0 = grid.regionStart[r], g1 = grid.regionEnd[r];
     let g = g0;
-    while (g + 1 < g1 && x[g + 1] < p.x) g++;
-    const w = x[g + 1] > x[g] ? (p.x - x[g]) / (x[g + 1] - x[g]) : 0;
+    while (g + 1 < g1 && x[g + 1] < at) g++;
+    const w = x[g + 1] > x[g] ? (at - x[g]) / (x[g + 1] - x[g]) : 0;
     const of = (s) => (quantity === 'phi' ? s.phi : s[quantity][p.species]);
     // (a node itself reads its value exactly: 0·NaN beside it would be NaN)
-    return { read: (s) => { const v = of(s); return w === 0 ? v[g] : w === 1 ? v[g + 1] : (1 - w) * v[g] + w * v[g + 1]; } };
+    const side = (v) => (w === 0 ? v[g] : w === 1 ? v[g + 1] : (1 - w) * v[g] + w * v[g + 1]);
+    if (other < 0) return { read: (s) => side(of(s)) };
+    const far = grid.regionStart[other]; // (the right side's first node)
+    return { read: (s) => {
+      const v = of(s), here = side(v), there = v[far];
+      if (!apart.has(k) && APART[quantity](here, there)) apart.set(k, { x: at, quantity, species: p.species, here, there, regions: [regions[r].name, regions[other].name] });
+      return here;
+    } };
   }
   // (the parts a probe reads, each made when first read: readout.js solutionParts)
-  return (state) => {
+  const read = (state) => {
     const s = solutionParts(model, state);
     return plan.map((q) => q.read(s));
   };
+  read.sides = () => [...apart].map(([k, { x, quantity, species: name, here, there, regions: [a, b] }]) => {
+    const what = quantity === 'phi' ? 'φ' : quantity === 'c' ? name : quantity === 'V' ? `${name}'s voltage` : `${name}'s μ̄`, unit = quantity === 'c' ? 'mol/m³' : 'J/mol';
+    const [here3, there3] = quantity === 'V' || quantity === 'phi' ? [figVolts(here), figVolts(there)] : [`${fig(here, 3)} ${unit}`, `${fig(there, 3)} ${unit}`];
+    return { code: 'record.face', where: `record.probes[${k}]`, probe: k, message: `${what} is read at ${figLength(x)}, right on the boundary of '${a}' and '${b}', where its two sides differ: ${here3} in '${a}', the side shown, and ${there3} in '${b}'. region: '${b}' in the probe shows the other.`,
+      detail: `record.probes[${k}] at x = ${x} m names no region, and both sides of the face have the quantity: the left one is read (${here} against ${there} where they first differed)` };
+  });
+  return read;
 }

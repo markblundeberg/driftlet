@@ -946,7 +946,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // potential, κ(atol + rtol) thermal units, and never over 1e-6. (A jump meets it as a step does: in a strictly
   // neutral axon cut into regions the face's φ̂ rounds at 2e-9 RT, over stepTol, however the projection is solved)
   const newtonFloor = Math.min(1e-6, 1e-2 * kappa * (opts.atol + stepRtol));
-  const projection = stepNewton(model, opts, diagnostics), project = (equation, x) => projection(equation, x, newtonFloor);
+  const project = stepNewton(model, opts, diagnostics), projectFloored = (equation, x) => project(equation, x, newtonFloor);
   // (the first-form mode, preferAnchor (solveStep, below), comes in with the state's history: a chain of
   // calls re-entering on the ordinary rows would take them to their rounding before each call's first stall)
   let cutNewton, preferIslands = false, preferAnchor = state?.history?.gaussFirst === true, anchorMissed = false;
@@ -1004,9 +1004,9 @@ function attemptRun(model, state, drive, options, control, leases) {
       old.V.set(nextV);
       // (failed, once more from where the ions that cross between compartments put each one's φ̂: start.js 3a′)
       // (and last, the first start again, let converge at its rows' rounding as a step may)
-      let reason = projectStart(model, old, projection, undefined, undefined, pins, null, false, implied);
-      if (reason && !projectStart(model, old, projection, undefined, undefined, pins, null, false, implied.fill(0), null, true)) reason = null;
-      if (reason?.startsWith('Newton exceeded') && !projectStart(model, old, project, undefined, undefined, pins, null, false, implied.fill(0))) reason = null;
+      let reason = projectStart(model, old, project, undefined, undefined, pins, null, false, implied);
+      if (reason && !projectStart(model, old, project, undefined, undefined, pins, null, false, implied.fill(0), null, true)) reason = null;
+      if (reason?.startsWith('Newton exceeded') && !projectStart(model, old, projectFloored, undefined, undefined, pins, null, false, implied.fill(0))) reason = null;
       // (from the cold guess it is a solve of its own, no continuation in it, which a large bias defeats (a
       // plate at −1 V on a slab, its depletion to set); steady's policy takes it, and advance continues from
       // its state)
@@ -1386,7 +1386,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (the projection writes probeB and reads probeA: neither stands for an evaluation after it)
       evaluatedProbes.delete(probeA); evaluatedProbes.delete(probeB);
       probeB.V.set(after.V);
-      const why = projectStart(model, probeB, project, probeA, changes, null, null, preferAnchor);
+      const why = projectStart(model, probeB, projectFloored, probeA, changes, null, null, preferAnchor);
       if (!why) for (let k = 0; k < L.n; k++) v[k] = ((probeB.u[k] - after.u[k]) + (probeB.uLo[k] - after.uLo[k])) / s;
       return why;
     };
@@ -1495,7 +1495,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     candidate.V.set(nextV);
     // (the jump takes Gauss's stable form, and the steps after it keep it: the head, "At a voltage jump")
     if (!preferAnchor && eqn.anchorGauss()) preferAnchor = true;
-    const why = projectStart(model, candidate, project, old, changes, null, null, preferAnchor, implied.fill(0));
+    const why = projectStart(model, candidate, projectFloored, old, changes, null, null, preferAnchor, implied.fill(0));
     if (why) return why;
     changes(old, candidate, dStore, dPlate);
     const held = new Float64Array(nT);

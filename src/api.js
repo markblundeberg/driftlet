@@ -997,6 +997,8 @@ export class CompiledDevice {
     const fresh = past.filter((p) => !said?.has(keyOf(p)));
     if (raw.ok && past.length) pastSaid.set(raw.state, new Set([...(said ?? []), ...past.map(keyOf)]));
     if (raw.ok && fresh.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...fresh.map(({ k, name, w }) => ({ code: 'advance.past-waveform', message: `The waveform on ${driven(k, name)} ended at t = ${fig(w.t.at(-1), 4)} s, before this call began (t = ${fig(t0, 4)} s), so ${driven(k, name)} just stays at ${amount(k, w.values.at(-1))}. To start the wave now, pass shift(wave, r).`, detail: `${k}.${name}: the waveform ends at t=${w.t.at(-1)} s, no later than this call's start at t=${t0} s on the state's clock, so it holds its last value, ${w.values.at(-1)}, throughout: the clock is absolute, so if you meant it to start now, shift(wave, r) starts a wave at r's time (said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing)`, where: `${k}.${name}` }))] };
+    const sides = raw.ok ? options.record?.probe?.sides() ?? [] : [];
+    if (sides.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...sides] };
     if (raw.ok) {
       const on = waves.filter(({ w }) => w.repeat || w.t.at(-1) > raw.state.time);
       if (on.length) wavesOn.set(raw.state, on);
