@@ -16,6 +16,9 @@ major version.
   textbook's acetone and methanol rising through air was refused, asking for a smaller `c0` whatever it was.
 - **`debye-huckel` starts nearer its limit.** A 2:1 or 3:1 salt past some 50 mM by the limiting law (`a` 0), or less in a solvent of lower
   permittivity, could find no first guess between two baths, even two alike.
+- **An electrode port with something on its surface** (`surface`) takes an edit: nudging its `capacitance` or `area` threw "Cannot read
+  properties of undefined", and lengthening its region past a `window` that stays put changed the coverage in the window's last cell, to as
+  much as twice what it was, or refused. The coverage now stays as it is.
 
 ## 2.7.0 (2026-12-13)
 
