@@ -76,6 +76,7 @@
 // charge's Ramo weight not found, its conduction not its supplies' rates alone),
 // 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
 // 'advance.past-waveform' (a waveform that ends no later than the call's start, held at its last value),
+// 'record.face' (a probe on a face that named no region, its two sides apart: the left one read, probe its index),
 // 'advance.waveform-dropped' (a state whose call drove a terminal by a waveform that goes on past where it
 // stopped, continued by a call that doesn't name that terminal: held at the wave's value there),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table

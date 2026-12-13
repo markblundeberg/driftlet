@@ -88,13 +88,9 @@ first.
   and a stretch runs through any barrier. Refusing it needs stretches split at slow transfers;
   reaching it needs the film's balance on rows whose floors are its external channels', since its
   sources (1e-29) sit far under its internal transport's.
-- **An electrode cell at open circuit, cold.** Three of the ten that bench's stress run opens refuse
-  `I: 0` from nothing (echem 14, 23 and 39 in bench/stress.json), their right terminal the open one.
-  The same cells solve with the left one open, so it's the start's fault, not the device's. A cell
-  whose charged inventory two fast couples share refuses too (fixed-fixtures.js `fuzzerCell` without
-  its slow couple).
-- **A cell behind a large R, loaded to 0 V.** Six of the fifteen that try it in bench's react family
-  refuse (5, 10, 17, 19, 23, 35), each with its reason in bench/stress.json. Not looked into.
+- **A held current past what a junction saturates at** is told slowly: the march in its voltage goes
+  its whole 120 steps, 6 V, before it says so (a lit GaAs stack asked for three times what it gives:
+  3 minutes). A plateau isn't proof of a limit, since a cell's photocurrent is one until it turns on.
 - **A held current at an ohmic contact of a device nothing passes** (a MOS's body at I = 0) is
   refused by name. Its conserved charge telescopes to the gate's, and the law's row makes the system
   singular; probably the body's floating level needs an island's treatment.
@@ -139,7 +135,6 @@ first.
 Each was open on 1.26 (`v1.26.0`'s ROADMAP.md has the case). 2.0's code is new and nobody has
 measured whether it shares them.
 
-- a cold solve of an n-Si photoanode in Fe²⁺/Fe³⁺ at 0 V against SHE;
 - a floating double layer on a thin polar skin, its φ̂ and levels rattling at short steps;
 - a capacitive electrode with adsorbates at no current, from an uncharged start 1.65 V from its
   balance;

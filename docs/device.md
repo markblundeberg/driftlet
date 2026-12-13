@@ -1741,8 +1741,9 @@ Notes:
   stopped it, so their sum is the charge passed over the chain. (A terminal's *stored* charge is `r.terminals[name].charge`.)
 - **`record.probes`** read inside the device at each recorded time, as `trace.probes[j]`:
   `{ x, species, quantity }` a species' concentration (`'c'`, mol/m³, the default), $`\bar\mu`$ (`'mu'`) or
-  species voltage (`'V'`) at x, linearly between the nodes around it (at a face, `region` names
-  the side); `{ x, quantity: 'phi' }` the potential there; `{ interface: 'A|B', flux: 'K+' }` a
+  species voltage (`'V'`) at x, linearly between the nodes around it (on a face, `region` names
+  the side; without it the one on the left is read, and the warning `record.face` says so where the
+  two differ); `{ x, quantity: 'phi' }` the potential there; `{ interface: 'A|B', flux: 'K+' }` a
   species' flux through a face (mol/(m²·s), toward +x); `{ interface: 'A|B', gate: 'm' }` a
   gate's fraction open.
 - **A switch of a drive's kind** (a held voltage to a current) restarts the step history: the

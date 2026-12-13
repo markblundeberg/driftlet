@@ -535,6 +535,17 @@ solve](internals.md#steady-solve)):
    driven), the rest is the answer: an equilibrium carries no current. The result says which:
    `diagnostics.march` (`{ terminal, steps, runs, crossed }`, the voltage where it crossed) or
    `diagnostics.equilibrium` (`{ terminal, V }`, the rest's voltage).
+6. Where none of that found a start (not where a ramp met a limit), the last retries, within a fixed
+   amount of work, so that a setting with no answer is still told in time. A terminal behind a
+   resistance that no steady current can pass is solved held at its source's voltage, where it rests.
+   Then the cold start again with Newton's steps **taken in densities**: a level whose own correction
+   is past one thermal unit moves by the logarithm of what its density would grow by. (A face that
+   puts electrons into a layer holding none asks their level for $`10^{20}\,V_T`$, and the cap on a
+   step then holds everything else still.) Then a cell at a held current solved **from its other
+   end**, and then **a walk** in the held voltages, from the device's open circuit, or a nearby drive that
+   solves, in steps of at most 0.2 V. Where the device has several steady states, the walk's is the one
+   its open circuit leads to as the supply is turned up. `diagnostics` says which: `atSource`,
+   `densities`, `otherEnd`, or `walk` (`{ from, runs }`).
 
 Each stage ends in the same Newton and the same identities; none returns a state at another drive or
 of another device. A `budgetMs` stops the policy at an iteration after its first Newton round, with
@@ -602,7 +613,8 @@ strictly neutral) has no charge to keep: its V is set at once by its current at 
 R, on its load line), so row 0 of a cold `advance()` is that state, a liquid junction's voltage already
 there (test/junction-start.test.js). A jump in a held voltage projects the state onto the algebraic rows at the new
 drive, every independent amount kept (src/step-start.js): the instantaneous response, its charge
-per terminal returned as an impulse. A terminal driven by a current or through a resistance keeps
+per terminal returned as an impulse. It converges as a step does, at its rows' rounding where a
+mode of φ rounds above Newton's own tolerance (a face inside one strictly neutral region: 2e-9 $`V_T`$). A terminal driven by a current or through a resistance keeps
 its stored charge across a jump (it passes no impulse). A conductor held by a contact moves rigidly
 with it; its RC, ~1e-14 s for a micron of platinum, is booked as an impulse rather than resolved. A
 conductor no contact holds at a voltage (behind a port's conductance, behind its contact's

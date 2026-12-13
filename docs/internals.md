@@ -209,7 +209,9 @@ alignment.js solves for φ̂; their heads say what is admitted and what is refus
   unknown V pinned at its V at rest with that terminal open (`diagnostics.start: 'seeds'`). A
   terminal that stores nothing (`chargelessTerminal`) isn't pinned: its V is algebraic, and pinned
   it would read wrong at row 0, so it's solved from its current's balance at the seeds. With no c0
-  written, the device at rest with those terminals open (`'rest'`). **Rejected: starting at the cold
+  written, the device at rest with those terminals open (`'rest'`). Where that rest isn't found and a
+  c0 is written, the pin is the voltage the c0's own levels give the open terminal (`seedVoltages`): a
+  fuel that reacts away for good has no level at rest, and the run needn't have one. **Rejected: starting at the cold
   guess's V, or at the steady state behind R.** A plate then starts with an arbitrary charge.
 - Where nothing pumps it, the rest is the run-down device (an axon's, its ions mixed).
 
@@ -913,7 +915,10 @@ each stretch's balance, slow processes, one flux along each stretch).
    probe failed;
 5. homotopies in the light, then in the faces' zero-charge offsets, then a march in V to a held
    current or a load line;
-6. once certified, a refinement where the finish doesn't bound the state (`bounded`).
+6. `lastly`, only where no start was found, or a held current's ramp stalled with nothing used up:
+   at its source's voltage, in densities, from its other end, a walk from where it does solve, the march again
+   from any start that solves;
+7. once certified, a refinement where the finish doesn't bound the state (`bounded`).
 
 **The cold start.**
 - A terminal whose V is an unknown starts where its levels put it (`floatingVoltages`): the open
@@ -924,6 +929,21 @@ each stretch's balance, slow processes, one flux along each stretch).
 - Where a stretch's two holds span three decades, the mixed start goes first. **Rejected: the plain
   one first:** linear levels mix concentrations geometrically, and a trace's level starts far enough
   off to stall Newton. The refusal then names the staged route (edit and carry from a larger trace).
+
+**The last retries** run after a refusal alone, so nothing that solves moves by a bit, and within
+1,500 iterations, or what the policy had spent.
+- *Densities* (`densityStep`). A minority carrier's level climbs an exponential: an injected flux is
+  constant while the conductance that carries it off grows as the density, so Newton's δ is the flux
+  over a conductance 1e20 times too small, and scaled to the cap it freezes φ̂ with θ at 1. Each level
+  takes ln of what its density would grow by past one e-fold, and at most one e-fold down; φ̂ takes
+  λδ. **Rejected: a walk in V alone,** what a person does by hand: it needs a drive that solves, and at
+  some settings none near does. **Rejected: a fall of up to 10 RT:** where φ̂'s part of δ is long, the
+  linear row asks for a density below zero, and the level runs away from its root.
+- *At its source* (`atItsSource`). Behind a resistance that no steady current can pass, V is in no row
+  to better than Kirchhoff's resolution times R, a tenth of a volt at 1e9 Ω·m² with every check
+  passing, so those are solved held, and no other retry is for them.
+- *The walk* (`fromElsewhere`) starts at the open circuit, which a device finds by itself, then at shares of the way
+  from equal voltages, then half a volt to a side.
 
 **The march** runs where the ramp stalled before a hundredth of a held current, and at any fraction
 behind a resistance: a wide gap's junction is 0.3 V from its rest at 1e-4 of its current. Where
@@ -1311,6 +1331,7 @@ code there, and below. A warning is never a refusal.
 | `advance.split-unread` | a source's terminal whose conduction and displacement couldn't be told apart | |
 | `advance.gauss-fallback` | steps back on Gauss's ordinary rows, whose rounding the promise can't see | always |
 | `advance.change-floor` | steps on `errorScale: 'change'`'s floor | always |
+| `record.face` | a probe on a face, with no `region`, where the two sides were read apart (1e-6 of a concentration, 1 µV) | |
 | `advance.past-waveform` | a waveform that ends no later than its call's start | |
 | `advance.waveform-dropped` | a state left inside a waveform, continued without naming its terminal (kept per returned state in api.js, so a Worker's copies don't carry it) | |
 | `branch.budget` | `budgetMs` stopped it: the V reached, how to continue | always |

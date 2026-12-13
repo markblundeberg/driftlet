@@ -9,7 +9,8 @@
 // state is its seeds, projected as at a held voltage, each terminal whose V is an unknown (a held current's,
 // a source's behind R) pinned at its V at rest with that terminal open (diagnostics.start: 'seeds'; one that
 // stores nothing, chargelessTerminal, is algebraic: its V is solved from its current's balance at the seeds,
-// on its load line behind R, its rest V the guess, so row 0 is the c0's own state): a rest state would lose the
+// on its load line behind R, its rest V the guess, so row 0 is the c0's own state; where no rest is found, each is
+// pinned where the c0's own levels put it, seedVoltages): a rest state would lose the
 // composition written (a profile relaxes, a pump-less axon runs down), and the cold guess's V would leave a
 // charge on a plate that relaxes at the Debye time. Where no c0 is written, the null state is the device at
 // rest, solve's steady state with every such terminal open (I = 0) and the others at their drive at t0, and

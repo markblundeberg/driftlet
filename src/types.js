@@ -280,7 +280,7 @@
 
 /**
  * A probe read at each recorded time (trace.probes[j][k]): a species' c (the default), μ̄ ('mu') or V
- * at x (m; at a face, region names its side), φ at x, or a face's flux of a species or a gate's fraction.
+ * at x (m; on a face, region names its side, else the left one is read), φ at x, or a face's flux of a species or a gate's fraction.
  * @typedef {{ x: number, species: string, quantity?: 'c' | 'mu' | 'V', region?: string } | { x: number, quantity: 'phi', region?: string }
  *   | { interface: string, flux: string } | { interface: string, gate: string }} Probe
  */
