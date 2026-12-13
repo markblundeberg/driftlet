@@ -21,6 +21,8 @@ major version.
   much as twice what it was, or refused. The coverage now stays as it is.
 - **Ferri/ferrocyanide solves cold.** An electrode under an analytic `diffuse` layer whose couple is a multivalent anion refused a cold
   `solve()` at a voltage, in 10 or 100 mM of salt, more often than not; it's now started once more with its double layer balanced.
+- **A cold `advance()` that finds no rest says so.** At a held current or behind a resistance, where the device's rest couldn't be found, it
+  threw "Cannot access 'time' before initialization" (since 2.6.0) in place of a refusal.
 
 ## 2.7.0 (2026-12-13)
 

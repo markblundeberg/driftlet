@@ -792,6 +792,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const budgetLeft = () => (control.budget ? Math.max(0, control.budget.ms - (wallClock() - control.budget.start)) : Infinity);
   const budgeted = () => (control.budget ? { budgetMs: budgetLeft(), budgetStrict: true } : undefined);
   const spentWords = () => `the call's budget (budgetMs ${control.budget.ms}) was spent first`;
+  let time = t0; // (how far the run has got: a refusal's facts read it, before the first step too)
   // (a refused call returns the trace it recorded before its refusal, its points to where it stopped)
   let partial = () => null;
   // (fault: the refusal's facts by index, for a page's words: refusals.js)
@@ -943,7 +944,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (the first-form mode, preferAnchor (solveStep, below), comes in with the state's history: a chain of
   // calls re-entering on the ordinary rows would take them to their rounding before each call's first stall)
   let cutNewton, preferIslands = false, preferAnchor = state?.history?.gaussFirst === true, anchorMissed = false;
-  let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false, relit = false, lastTried = Infinity;
+  let changes, eqn, dtLast = 0, lastStep = 0, switched = false, relit = false, lastTried = Infinity;
   let open = null, opening = null; // (the opening, and the last one's once a step was accepted below where it began: openingNext, below)
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
   // Each carried Gauss row's allowance (state.gaussAllowance, per row, 0 elsewhere): the largest floor,
