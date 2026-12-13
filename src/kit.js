@@ -121,6 +121,8 @@
 //   last state carried; define(def); advance(opts), one frame from the last result. Each a promise of
 //   { result, info }, the result the last good one; changes made while one runs are solved together.
 //   With worker, the device runs in a Web Worker (src/worker.js, driftlet/worker).
+// - statusLine(...results | infos | errors) (status-line.js) → the one line a page shows: why there is no answer, or what can't
+//   be trusted in the one shown, '' for nothing; the author's fix goes to the console.
 // - perovskiteCell({ V, light, bulkSRH }), PEROVSKITE_SCANS, hysteresis(trace, turn?, { terminal })
 //   (perovskite.js, its contract there): IonMonger's default planar perovskite cell as a plain
 //   definition, IonMonger's own J–V scans of it, and a loop's figures of merit read from a 2.0 trace
@@ -148,6 +150,7 @@ export { particles } from './particles.js';
 export { polarization } from './polarization.js';
 export { dissipation } from './dissipation.js';
 export { live } from './live.js';
+export { statusLine } from './status-line.js';
 export { perovskiteCell, PEROVSKITE_SCANS, hysteresis } from './perovskite.js';
 
 export { KitError };

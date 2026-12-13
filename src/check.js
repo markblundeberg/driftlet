@@ -95,7 +95,7 @@ import { finerGrid } from './grid.js';
 import { newton, ACCEPTED } from './steady.js';
 import { gridError } from './grid-error.js';
 import { stability } from './stability.js';
-import { fig } from './plain-words.js';
+import { fig, written } from './plain-words.js';
 import { gridReadings, trustOf, said, unsaid } from './grid-voice.js';
 import { KitError, need, isObj, options } from './kit-error.js';
 
@@ -222,7 +222,7 @@ function warningsItem(r, owner) {
     seen.add(key);
     list.push(w);
   }
-  const said = list.filter((w) => !w.note), notes = list.filter((w) => w.note), words = (of) => of.map((w) => w.message).join(' · ');
+  const said = list.filter((w) => !w.note), notes = list.filter((w) => w.note), words = (of) => of.map(written).join(' · ');
   return { name: 'warnings', ok: said.length === 0 ? true : null, summary: (said.length === 0 ? 'none' : `${said.length}: ${words(said)}`) + (notes.length ? ` (and to note: ${words(notes)})` : ''), details: { warnings: list } };
 }
 

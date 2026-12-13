@@ -3,10 +3,10 @@
 //
 // CONTRACT
 //
-// unitWarnings(def) → [{ code, message, where }]: each a number that looks like a unit slip, where
+// unitWarnings(def) → [{ code, message, fix, where }]: each a number that looks like a unit slip, where
 // its path in the definition as written (library[k].materials.Si.species.e-.D, regions[0].donors,
-// interfaces["Pt|water"].capacitance.C, contacts.left.bath.c.Na+, ports.WE.area), message that path,
-// ': ', what it is and the unit meant (the kit's units helper that converts), code 'units.' and the
+// interfaces["Pt|water"].capacitance.C, contacts.left.bath.c.Na+, ports.WE.area), message what the number is, fix that path,
+// ': ', and the unit meant (the kit's units helper that converts), code 'units.' and the
 // quantity (T, concentration, D, mu0, epsr, conductivity, length, charge, capacitance, k0, lambda,
 // area, V, flux). Heuristics only: a warning is a prompt to check, never an error, and nothing in the
 // definition is refused (a malformed definition is compile's to refuse; what isn't where it's looked
@@ -28,6 +28,7 @@ import { isObj, KitError } from './kit-error.js';
 import { solarPhotonFlux, SILICON_ALPHAS } from './sunlight.js';
 import { HH_T, HH_GATES } from './hh.js';
 import { powr } from './pow.js';
+import { coded } from './plain-words.js';
 
 const fmt = (v) => (Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(2) : String(+v.toPrecision(3)));
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -38,7 +39,8 @@ const key = (k) => (/^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(
 function extremeDiffusivity(where, D) {
   return {
     code: 'units.D', where,
-    message: `${where}: ${fmt(D)} m²/s is faster than any real material's (silicon's electrons: 3.9e-3 m²/s), so currents and times are far off. If that number is in cm²/s, give units.cm2PerS(${Number(D.toPrecision(6))}).`,
+    message: `Currents and times are far off: something here spreads at ${fmt(D)} m²/s, faster than in any real material (silicon's electrons: 3.9e-3 m²/s), likely a slip in the page's units.`,
+    fix: `${where}: if that number is in cm²/s, give units.cm2PerS(${Number(D.toPrecision(6))}).`,
     detail: `${where}: ${fmt(D)} m²/s is beyond any room-temperature material's (silicon's electrons: 3.9e-3 m²/s); D is m²/s (units.cm2PerS)`,
   };
 }
@@ -81,17 +83,18 @@ export function siliconLightWarnings(def) {
     const { 'e-': e, 'h+': h } = def.materials[material].species, gap = fmt((h.mu0 - e.mu0) / FARADAY);
     return {
       code: 'light.silicon', where: `light${key(names[0])}`, material,
-      message: `The sunlight on '${material}' is silicon's: its photons go down to 1.12 eV and its absorption depths are silicon's, but the gap here is ${gap} eV, so the photocurrent is wrong. Give it its own: { material: '${material}', flux: solarPhotonFlux(${gap}), alpha }, alpha its absorption coefficient in 1/m.`,
+      message: `The photocurrent is wrong: the sunlight on '${material}' is silicon's, with photons down to 1.12 eV and silicon's absorption depths, but the gap here is ${gap} eV.`,
+      fix: `Give it its own light: { material: '${material}', flux: solarPhotonFlux(${gap}), alpha }, alpha its absorption coefficient in 1/m.`,
       detail: `light ${names.join(', ')}: siliconSunlight()'s beams, fitted to silicon's absorption, in '${material}' (${def.materials[material].data.semiconductor} data, gap ${gap} eV). AM1.5G above that gap is ${fmt((FARADAY * solarPhotonFlux(Number(gap))) / 10)} mA/cm² of pairs, above silicon's ${fmt((FARADAY * solarPhotonFlux(1.12)) / 10)}`,
     };
   });
 }
 
 /**
- * Numbers in a definition that look like unit slips: each { code: 'units.<quantity>', message, where }.
+ * Numbers in a definition that look like unit slips: each { code: 'units.<quantity>', message, fix, where }.
  * @overload
  * @param {import('./types.js').Definition} def
- * @returns {{ code: string, message: string, where: string }[]}
+ * @returns {{ code: string, message: string, fix: string, where: string }[]}
  */
 /** @param {any} def */
 export function unitWarnings(def) {
@@ -99,11 +102,12 @@ export function unitWarnings(def) {
   if (arguments.length > 1) throw new KitError('unitWarnings(def) takes the definition alone (a device\'s is dev.definition)');
   if (!isObj(def)) return [];
   const out = [];
-  const warn = (code, where, msg) => out.push({ code: `units.${code}`, message: `${where}: ${msg}`, where });
-  if (isNum(def.T) && def.T < 60) warn('T', 'T', `${def.T} K is very cold; T is in kelvin (if that's °C, add 273.15)`);
-  if (isNum(def.T) && def.T > 5000) warn('T', 'T', `${def.T} K is hotter than any device; T is in kelvin`);
+  // (what: 'A temperature of 20 K is …'; unit: what its number is in, and the helper that converts)
+  const warn = (code, where, what, unit, likely = "a slip in the page's units") => out.push({ code: `units.${code}`, message: `${what}. Likely ${likely}.`, fix: `${where}: ${unit}.`, where });
+  if (isNum(def.T) && def.T < 60) warn('T', 'T', `A temperature of ${def.T} K is very cold`, "T is in kelvin (if that's °C, add 273.15)");
+  if (isNum(def.T) && def.T > 5000) warn('T', 'T', `A temperature of ${def.T} K is hotter than any device`, 'T is in kelvin');
   const conc = (where, c) => {
-    if (c > 1e6) warn('concentration', where, `${fmt(c)} mol/m³ is over 1000 M; concentrations are mol/m³ (units.molar, and units.perCm3 for carriers)`);
+    if (c > 1e6) warn('concentration', where, `A concentration of ${fmt(c)} mol/m³ is over 1000 M`, 'concentrations are mol/m³ (units.molar, and units.perCm3 for carriers)');
   };
   // species and materials, at the top and in each library piece
   const pieces = [{ at: '', piece: def }, ...(Array.isArray(def.library) ? def.library.map((piece, k) => ({ at: `library[${k}]`, piece })) : [])].filter((p) => isObj(p.piece));
@@ -116,16 +120,16 @@ export function unitWarnings(def) {
       if (!isObj(mat)) continue;
       materials[mname] = mat;
       const path = `${pre}materials${key(mname)}`;
-      if (isNum(mat.epsr) && mat.epsr > 0 && mat.epsr < 1) warn('epsr', `${path}.epsr`, `${mat.epsr} is below 1; epsr is relative to vacuum`);
-      if (mat.conductor?.conductivity > 1e9) warn('conductivity', `${path}.conductor.conductivity`, `${fmt(mat.conductor.conductivity)} S/m is beyond any metal (silver is 6.3e7 S/m)`);
+      if (isNum(mat.epsr) && mat.epsr > 0 && mat.epsr < 1) warn('epsr', `${path}.epsr`, `A permittivity of ${mat.epsr} times vacuum's is below any material's`, 'epsr is relative to vacuum');
+      if (mat.conductor?.conductivity > 1e9) warn('conductivity', `${path}.conductor.conductivity`, `A conductivity of ${fmt(mat.conductor.conductivity)} S/m is beyond any metal's (silver's is 6.3e7 S/m)`, 'conductivity is S/m');
       for (const [sname, sp] of Object.entries(isObj(mat.species) ? mat.species : {})) {
         if (!isObj(sp)) continue;
         const sp_ = `${path}.species${key(sname)}`, z = charges.get(sname);
         const ion = z !== undefined && z !== 0 && sname !== 'e-' && sname !== 'h+';
         if (isNum(sp.D) && sp.D > 1) out.push(extremeDiffusivity(`${sp_}.D`, sp.D));
-        else if (ion && isNum(sp.D) && sp.D > 1e-7) warn('D', `${sp_}.D`, `${fmt(sp.D)} m²/s is fast for an ion (H⁺ in water is 9.3e-9 m²/s); D is m²/s, so cm²/s needs units.cm2PerS`);
-        if (isNum(sp.mu0) && sp.mu0 !== 0 && Math.abs(sp.mu0) < 2000) warn('mu0', `${sp_}.mu0`, `${sp.mu0} J/mol is small for a standard potential; mu0 is J/mol (kJ/mol × 1000, units.eV for per-particle energies, × F for volts)`);
-        if (Math.abs(sp.mu0) > 1e7) warn('mu0', `${sp_}.mu0`, `${fmt(sp.mu0)} J/mol is over 100 eV per particle; mu0 is J/mol`);
+        else if (ion && isNum(sp.D) && sp.D > 1e-7) warn('D', `${sp_}.D`, `${sname} spreads at ${fmt(sp.D)} m²/s, fast for an ion (H⁺ in water: 9.3e-9 m²/s)`, 'D is m²/s, so cm²/s needs units.cm2PerS');
+        if (isNum(sp.mu0) && sp.mu0 !== 0 && Math.abs(sp.mu0) < 2000) warn('mu0', `${sp_}.mu0`, `The standard potential of ${sname}, ${sp.mu0} J/mol, is small for one`, 'mu0 is J/mol (kJ/mol × 1000, units.eV for per-particle energies, × F for volts)');
+        if (Math.abs(sp.mu0) > 1e7) warn('mu0', `${sp_}.mu0`, `The standard potential of ${sname}, ${fmt(sp.mu0)} J/mol, is over 100 eV a particle`, 'mu0 is J/mol');
         if (sp.cRef !== undefined) conc(`${sp_}.cRef`, sp.cRef);
       }
     }
@@ -142,11 +146,11 @@ export function unitWarnings(def) {
   regions.forEach((reg, r) => {
     if (!isObj(reg)) return;
     const path = `regions[${r}]`;
-    if (reg.length >= 1) warn('length', `${path}.length`, `${fmt(reg.length)} m is a metre or more; lengths are m (units.um, units.nm)`);
-    if (reg.length > 0 && reg.length < 1e-10) warn('length', `${path}.length`, `${fmt(reg.length)} m is less than an atom; lengths are m`);
+    if (reg.length >= 1) warn('length', `${path}.length`, `A length of ${fmt(reg.length)} m is a metre or more`, 'lengths are m (units.um, units.nm)');
+    if (reg.length > 0 && reg.length < 1e-10) warn('length', `${path}.length`, `A length of ${fmt(reg.length)} m is less than an atom's`, 'lengths are m');
     const q = largest(reg.fixedCharge);
-    if (q > 1e10) warn('charge', `${path}.fixedCharge`, `${fmt(q)} C/m³ is over 6e22 cm⁻³ of charge; fixedCharge is C/m³ (units.perCm3(N) * FARADAY)`);
-    if (q > 0 && q < 100 * around && q > 0.01 * around && q / FARADAY < 1e-3 * around) warn('charge', `${path}.fixedCharge`, `${fmt(q)} C/m³ is ${fmt(q / FARADAY)} mol/m³ of charge beside ions at ${fmt(around)} mol/m³, too little to do anything; fixedCharge is C/m³, so ${fmt(q)} mol/m³ of fixed charge is ${fmt(q)} * FARADAY`);
+    if (q > 1e10) warn('charge', `${path}.fixedCharge`, `A fixed charge of ${fmt(q)} C/m³ is over 6e22 charges per cm³`, 'fixedCharge is C/m³ (units.perCm3(N) * FARADAY)');
+    if (q > 0 && q < 100 * around && q > 0.01 * around && q / FARADAY < 1e-3 * around) warn('charge', `${path}.fixedCharge`, `A fixed charge of ${fmt(q)} C/m³ is ${fmt(q / FARADAY)} mol/m³ beside ions at ${fmt(around)} mol/m³, too little to do anything`, `fixedCharge is C/m³, so ${fmt(q)} mol/m³ of fixed charge is ${fmt(q)} * FARADAY`);
     // (donors and acceptors are mol/m³ in 2.0: 1e17 typed for 1e17 cm⁻³ is 6e5 times too large)
     for (const k of ['donors', 'acceptors']) if (reg[k] !== undefined) conc(`${path}.${k}`, largest(reg[k]));
     for (const [sname, c] of Object.entries(isObj(reg.c0) ? reg.c0 : {})) conc(`${path}.c0${key(sname)}${isTable(c) ? '.values' : ''}`, largest(c));
@@ -156,8 +160,8 @@ export function unitWarnings(def) {
   // or a gate would let by)
   const membraneLike = (o) => isObj(o) && (Array.isArray(o.gates) ? o.gates.length > 0 : isObj(o.gates)) || (isObj(o?.species) && Object.values(o.species).some((l) => isObj(l) && (l.G !== undefined || l.P !== undefined || l.type === 'conductance' || l.type === 'permeability')));
   const capacitance = (where, C, membrane = false) => {
-    if (C > 10) warn('capacitance', where, `${fmt(C)} F/m² is over 1000 µF/cm²; C is F/m² (units.uFperCm2)`);
-    else if (membrane && C > 0.1) warn('capacitance', where, `${fmt(C)} F/m² is ${fmt(C * 100)} µF/cm² for a membrane (a lipid bilayer's is about 1 µF/cm², 0.01 F/m²); C is F/m² (units.uFperCm2(1) is 0.01)`);
+    if (C > 10) warn('capacitance', where, `A capacitance of ${fmt(C)} F/m² is over 1000 µF/cm²`, 'C is F/m² (units.uFperCm2)');
+    else if (membrane && C > 0.1) warn('capacitance', where, `A membrane's capacitance of ${fmt(C * 100)} µF/cm² is large (a lipid bilayer's is about 1)`, 'C is F/m² (units.uFperCm2(1) is 0.01)');
   };
   const kinetics = (path, reactions) => {
     (Array.isArray(reactions) ? reactions : []).forEach((rx, k) => {
@@ -165,8 +169,8 @@ export function unitWarnings(def) {
       // (an exchange current only where electrons take part: an ion transfer's k0 can be large)
       const said = typeof rx.equation === 'string' ? rx.equation : isObj(rx.nu) ? Object.keys(rx.nu).join(' + ') : null;
       const electrons = said === null || /(^|[^\w])e-($|[^\w])/.test(said);
-      if (rx.k0 > 10 && electrons) warn('k0', `${path}.reactions[${k}].k0`, `${fmt(rx.k0)} mol/(m²·s) is an exchange current of ${fmt(rx.k0 * FARADAY)} A/m² per electron; k0 is mol/(m²·s)`);
-      if (isNum(rx.lambda) && rx.lambda > 0 && rx.lambda < 1000) warn('lambda', `${path}.reactions[${k}].lambda`, `${fmt(rx.lambda)} J/mol is ${fmt(rx.lambda / FARADAY)} eV; lambda is J/mol (units.eV(0.5) for 0.5 eV)`);
+      if (rx.k0 > 10 && electrons) warn('k0', `${path}.reactions[${k}].k0`, `A rate constant of ${fmt(rx.k0)} mol/(m²·s) is an exchange current of ${fmt(rx.k0 * FARADAY)} A/m² an electron`, 'k0 is mol/(m²·s)');
+      if (isNum(rx.lambda) && rx.lambda > 0 && rx.lambda < 1000) warn('lambda', `${path}.reactions[${k}].lambda`, `A reorganization energy of ${fmt(rx.lambda)} J/mol is ${fmt(rx.lambda / FARADAY)} eV`, 'lambda is J/mol (units.eV(0.5) for 0.5 eV)');
     });
   };
   // Hodgkin and Huxley's gates, known by their voltages: their rates say what temperature they are for
@@ -174,7 +178,7 @@ export function unitWarnings(def) {
     if (!isObj(o?.gates) || !isNum(def.T)) return;
     const at = Object.entries(HH_GATES).flatMap(([k, g]) => ['alpha', 'beta'].flatMap((d) => { const r = o.gates[k]?.[d]; return isObj(r) && r.rate > 0 && Math.abs(r.midpoint - g[d].midpoint) < 1e-9 && Math.abs(r.scale - g[d].scale) < 1e-9 ? [HH_T + (10 * Math.log(r.rate / g[d].rate)) / Math.log(3)] : []; }));
     const T = at[0];
-    if (at.length === 6 && at.every((t) => Math.abs(t - T) < 0.01) && Math.abs(T - def.T) > 0.5) warn('gates', `${path}.gates`, `Hodgkin and Huxley's rates at ${fmt(T)} K, in a device at ${fmt(def.T)} K, where they are ${fmt(powr(3, Math.abs(def.T - T) / 10))} times ${def.T > T ? 'faster' : 'slower'}; write the gates of hodgkinHuxley({ T: ${def.T} }), in the same edit as T`);
+    if (at.length === 6 && at.every((t) => Math.abs(t - T) < 0.01) && Math.abs(T - def.T) > 0.5) warn('gates', `${path}.gates`, `The gates open and close at Hodgkin and Huxley's rates for ${fmt(T)} K, in a device at ${fmt(def.T)} K, where they are ${fmt(powr(3, Math.abs(def.T - T) / 10))} times ${def.T > T ? 'faster' : 'slower'}`, `write the gates of hodgkinHuxley({ T: ${def.T} }), in the same edit as T`, 'one was changed without the other');
   };
   // faces: keyed 'A|B' (regions by name), or the positional array
   const regionMaterial = (name) => materials[regions.find((g) => isObj(g) && g.name === name)?.material];
@@ -194,7 +198,7 @@ export function unitWarnings(def) {
     const path = `contacts.${side}`;
     capacitance(`${path}.capacitance.C`, c.capacitance?.C);
     for (const [sname, v] of Object.entries(isObj(c.bath?.c) ? c.bath.c : {})) conc(`${path}.bath.c${key(sname)}`, v);
-    if (isNum(c.V) && Math.abs(c.V) > 50) warn('V', `${path}.V`, `${c.V} V is a very large bias; voltages are V`);
+    if (isNum(c.V) && Math.abs(c.V) > 50) warn('V', `${path}.V`, `A voltage of ${c.V} V is very large`, 'voltages are V');
   }
   for (const [name, p] of Object.entries(isObj(def.ports) ? def.ports : {})) {
     if (!isObj(p)) continue;
@@ -203,12 +207,12 @@ export function unitWarnings(def) {
     capacitance(`${path}.capacitance.C`, p.capacitance?.C, membraneLike(p));
     kinetics(path, p.reactions);
     // (an area per volume typed in cm²/cm³ is 100 times too small: a mesh at 10 cm²/cm³ went by)
-    if (isNum(p.area) && p.area > 0 && p.area < 100) warn('area', `${path}.area`, `${fmt(p.area)} m²/m³ is under 1 cm² of electrode per cm³; area is m²/m³ (1 cm²/cm³ = 100 m²/m³)`);
+    if (isNum(p.area) && p.area > 0 && p.area < 100) warn('area', `${path}.area`, `A surface of ${fmt(p.area)} m² in each m³ is under 1 cm² of electrode per cm³`, 'area is m²/m³ (1 cm²/cm³ = 100 m²/m³)');
     for (const [sname, v] of Object.entries(isObj(p.bath?.c) ? p.bath.c : {})) conc(`${path}.bath.c${key(sname)}`, v);
-    if (isNum(p.V) && Math.abs(p.V) > 50) warn('V', `${path}.V`, `${p.V} V is a very large bias; voltages are V`);
+    if (isNum(p.V) && Math.abs(p.V) > 50) warn('V', `${path}.V`, `A voltage of ${p.V} V is very large`, 'voltages are V');
   }
   for (const [name, l] of Object.entries(isObj(def.light) ? def.light : {})) {
-    if (isObj(l) && l.flux > 10) warn('flux', `light${key(name)}.flux`, `${fmt(l.flux)} mol/(m²·s) of photons is about ${fmt(l.flux / solarPhotonFlux(0))} suns by AM1.5G photon count; flux is mol/(m²·s) (photons per cm²·s × 1e4 / ${AVOGADRO.toPrecision(4)})`);
+    if (isObj(l) && l.flux > 10) warn('flux', `light${key(name)}.flux`, `The light, ${fmt(l.flux)} mol/(m²·s) of photons, is about ${fmt(l.flux / solarPhotonFlux(0))} suns by AM1.5G photon count`, `flux is mol/(m²·s) (photons per cm²·s × 1e4 / ${AVOGADRO.toPrecision(4)})`);
   }
-  return out.concat(gradeDiffusivityWarnings(regions));
+  return out.concat(gradeDiffusivityWarnings(regions)).map((w) => ({ ...w, message: coded(w.message, w.code) }));
 }

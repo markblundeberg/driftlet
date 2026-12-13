@@ -112,7 +112,7 @@ device at another temperature is then refused, naming how to make the material a
 (`semiconductor('Si', { T: 350 })`): a gap, a density of states and a D at another temperature are
 another material. A material without `T` is taken as written. `mu0T` (K) says its μ° are for
 a stated temperature. `aqueous(names, { T })` supplies all its data at T. When `mu0T` differs
-from the device's temperature, the device warns (`definition.mu0T`) only where
+from the device's temperature, the device warns (`definition.mu0T`; a note within 2 K) only where
 something reads those μ°: a reaction's net μ°, or a face passing a species to another material.
 
 In a material, only *neutral combinations* of standard potentials mean anything physically.
@@ -472,8 +472,8 @@ twice as fine, and says how far off each reading is on this one
   double layer lies inside one cell, that grid gives it the `hmin` it needs. A blocking contact's charge is warned of
   too, since in a steady state it has nothing else to read. Any other
   stored charge isn't (`gridErrors` has it). A solve from a state, a
-  slider's, isn't judged so (but for a salt running out, `grid.depleted`, below), so read the warnings of the page's first solve. Beside `grid.drift`, below,
-  which has already said the grid is too coarse, this one is silent.
+  slider's, isn't judged so (but for a salt running out, `grid.depleted`, below, and wherever `grid.debye` or `grid.drift` speaks), so read
+  the warnings of the page's first solve.
 - **A double layer or junction the grid doesn't resolve is warned of**, code `grid.debye`, where
   its cell against its local Debye length passes the point at which that kind of layer was
   measured to be 1% off; `r.gridLayers` lists every charged layer with its cell, Debye length
@@ -486,6 +486,9 @@ twice as fine, and says how far off each reading is on this one
   with what the ion pressure and interior field support. A mismatch above 1% can trigger the
   warning even on a grid whose first cell looks fine. This ratio measures the layer itself.
   With a capacitor in series the terminal charge may change much less.
+  It is a rule of thumb, worst cases measured on other devices: in a steady state the grid's own estimate judges what it doubts, and
+  where every current, voltage and reaction (and a plate's charge) is within 1% all the same, the layer is drawn thinner than a
+  line and nothing much reacts in it, the warning is a note. So with `grid.drift`, next.
 - **A varying flux drifting through long cells is warned of**, code `grid.drift`: where a cell is
   longer than $`kT/(qE)`$ (2.6 µm at 100 V/cm) and the flux changes along it (a packet moving
   through a bar, light or recombination in a field), Scharfetter–Gummel is first order and acts as

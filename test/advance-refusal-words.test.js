@@ -131,5 +131,5 @@ test('a current over its promise that no rerun brings down names what holds it: 
 test('a cold call whose device finds no rest refuses, in words', () => {
   const r = compile(families.react(rng(hash('react') + 3)).def).advance({ by: 0, promise: false });
   assert.ok(!r.ok, 'this device has a rest now: this test needs one that has none');
-  assert.match(r.reason, /couldn't find this device at rest, with no current, where a cold run at a held current starts/);
+  assert.match(r.reason, /couldn't find this device at rest, with no current, where a run at a set current starts/);
 });

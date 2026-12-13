@@ -14,7 +14,7 @@ const bias = (dev) => dev.solve({ V: { right: V } });
 const byCode = (r, code) => r.warnings.filter((w) => w.code === code);
 
 test("describe() cautions where tabulated Si mobility meets high doping, and a result doesn't carry it, keeping the slab's Einstein current", () => {
-  const caution = (def) => describe(def).split('\n').filter((l) => /lightly doped mobility/.test(l));
+  const caution = (def) => describe(def).split('\n').filter((l) => /lightly doped silicon/.test(l));
   const dev = compile(resistor()), r = bias(dev);
   assert.ok(r.ok, r.reason);
   const conductivity = FARADAY * density * 0.15;
@@ -29,7 +29,7 @@ test("describe() cautions where tabulated Si mobility meets high doping, and a r
   assert.equal(caution(resistor({ donors: 0.166 })).length, 1);
 
   const graded = dev.edit({ 'regions/sample/grade': { species: { 'e-': { D: units.cm2PerS(18) } } } });
-  assert.match(caution(graded.regrid({ hmax: length / 10 }).definition)[0] ?? '', /\(h\+\)/);
+  assert.match(caution(graded.regrid({ hmax: length / 10 }).definition)[0] ?? '', /dopants, h\+ move/);
   const both = graded.edit({ 'regions/sample/grade/species/h+': { D: units.cm2PerS(7) } });
   assert.equal(caution(both.definition).length, 0);
 
@@ -50,8 +50,8 @@ test('a cm²/s diffusivity entered as m²/s warns on the answer without rescalin
   const current = (FARADAY * density / 10) * (D / (GAS_CONSTANT * T / FARADAY)) * V / length;
   assert.ok(Math.abs(r.terminals.right.current / current - 1) < 1e-10);
   assert.deepEqual(byCode(r, 'units.D').map((w) => w.where), [at]);
-  assert.match(r.warnings.find((w) => w.where === at).message, /units\.cm2PerS/);
-  assert.equal(describe(def).match(/faster than any real material's/g)?.length, 1);
+  assert.match(r.warnings.find((w) => w.where === at).fix, /units\.cm2PerS/);
+  assert.equal(describe(def).match(/faster than in any real material/g)?.length, 1);
   const fixed = dev.edit({ 'materials/epitaxy/species/e-/D': units.cm2PerS(D) });
   const corrected = bias(fixed);
   assert.equal(byCode(corrected, 'units.D').length, 0);
@@ -93,7 +93,7 @@ test('a pinned contact that holds more of a carrier than a solid has atoms says 
   assert.ok(Math.abs(w.barrier + 0.85) < 1e-12);
   const litres = semiconductor('Si').materials.Si.species['e-'].cRef * Math.exp(0.85 / kT) / 1000;
   assert.ok(Math.abs(Number(/holds ([\d.e+]+) mol\/L/.exec(w.message)[1]) / litres - 1) < 0.06, w.message);
-  for (const x of [degenerate, debye]) assert.match(x.message, /That comes of the left contact's zeroCharge\.$/);
+  for (const x of [degenerate, debye]) assert.match(x.fix, /that comes of the left contact's zeroCharge\.$/);
   assert.ok(describe(schottky(-0.85, nType)).includes(w.message));
   // the other carrier's end of the gap, and the right contact
   const deep = schottky(1.5, pType), turned = { ...deep, contacts: { left: deep.contacts.right, right: deep.contacts.left } };
@@ -106,6 +106,7 @@ test('a pinned contact that holds more of a carrier than a solid has atoms says 
   // a layer of one's own carriers, its level far from 0 (an acceptor's LUMO at −4 eV, its contact's sign turned over): refused, and the cause is beside it
   const layer = (zeroCharge) => compile({ T, species: [{ name: 'e-', z: -1 }], materials: { C60: { epsr: 3.5, species: { 'e-': { D: 1e-8, mu0: units.eV(-4), cRef: 1660 } } } }, regions: [{ name: 'a', material: 'C60', length: 4e-8 }],
     contacts: { left: { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: { type: 'pinned', zeroCharge } }, right: { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: { type: 'pinned', zeroCharge: 4.2 } } } }).solve();
-  assert.match(byCode(layer(-3.8), 'definition.barrier')[0].message, /makes a barrier of -7\.8 eV for e-.*In C60, a barrier of B eV is zeroCharge: 4 \+ B for e-\.$/);
+  const [far] = byCode(layer(-3.8), 'definition.barrier');
+  assert.match(far.message, /its barrier for e- is -7\.8 eV/); assert.match(far.fix, /In C60, a barrier of B eV is zeroCharge: 4 \+ B for e-\.$/);
   assert.deepEqual(byCode(layer(4.2), 'definition.barrier'), []);
 });

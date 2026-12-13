@@ -1679,7 +1679,7 @@ export function chargedAtRest(model, controls = {}) {
   const ns = model.facts.ns;
   return model.terminals.filter((_, t) => model.drive(controls).conserved.some((w) => weightOf(w, ns + t) !== 0)).map((t) => t.name);
 }
-export const coldCharge = (held) => ({ code: 'cold.sealed', terminals: held, message: `Nothing here says how much charge ${held.map((n) => `'${n}'`).join(' and ')} hold${held.length > 1 ? '' : 's'} (a held current leaves that open), so this start took none, and ${held.length > 1 ? 'their voltages follow' : 'its voltage follows'} from that. To keep a charge, pass from: an earlier result.`, detail: `a cold start: the charge of ${held.map((n) => `'${n}'`).join(' and ')}, conserved under ${held.length > 1 ? 'their' : 'its'} held current, starts at 0 (uncharged), which the definition doesn't say: start from a state to keep its own` });
+export const coldCharge = (held) => ({ code: 'cold.sealed', terminals: held, message: `This started with no charge on ${held.map((n) => `'${n}'`).join(' or ')}, whose current is set, not ${held.length > 1 ? 'their voltages' : 'its voltage'}: ${held.length > 1 ? 'the voltages' : 'the voltage'} shown there ${held.length > 1 ? 'follow' : 'follows'} from that choice.`, fix: 'To keep a charge, start from a result that has it: pass from.', detail: `a cold start: the charge of ${held.map((n) => `'${n}'`).join(' and ')}, conserved under ${held.length > 1 ? 'their' : 'its'} held current, starts at 0 (uncharged), which the definition doesn't say: start from a state to keep its own` });
 
 // A steady state is a root of its balances to what the solve resolves. Each stretch's reactions and exchanges
 // must cancel (stretchBalance), against their own sum and against a floor: what a level change of atolRT
@@ -1734,7 +1734,8 @@ function frozenReactions(model, state) {
   const rest = metal && slot !== undefined ? fig((state.u[slot] + state.uLo[slot] - f.A / metal.nu) * model.VT, 3) : null;
   return {
     code: 'solve.frozen', where: named(spec, f.c.id), affinity: f.A, rate: f.rate,
-    message: `${equation ? `The reaction ${equation}` : named(spec, f.c.id).replace(/^./, (c) => c.toUpperCase())} is stuck ${fig((Math.abs(f.A) * model.spec.RT) / 1000)} kJ/mol from equilibrium, so ${floats.length ? `the voltage of ${floats.join(' and ')}` : 'what it would settle'} is only where this solve started. ${rest !== null ? `Solve at V: { ${name}: ${rest} } first, then from that result at I: { ${name}: 0 }` : 'Start from a state near that reaction\'s equilibrium'}.`,
+    message: `${equation ? `The reaction ${equation}` : named(spec, f.c.id).replace(/^./, (c) => c.toUpperCase())} is stuck ${fig((Math.abs(f.A) * model.spec.RT) / 1000)} kJ/mol from equilibrium, so ${floats.length ? `the voltage of ${floats.join(' and ')}` : 'what it would settle'} is only where the calculation started.`,
+    fix: `${rest !== null ? `Solve at V: { ${name}: ${rest} } first, then from that result at I: { ${name}: 0 }` : 'Start from a state near that reaction\'s equilibrium'}.`,
     detail: `steady only to what the solve resolves: ${named(spec, f.c.id)}${equation ? ` (${equation})` : ''} sits ${Math.abs(f.A).toPrecision(3)} RT from equilibrium at a net rate of ${at(f.rate)} ${U(model).flux}${found.length > 1 ? ` (and ${found.length - 1} more reaction${found.length > 2 ? 's' : ''} so)` : ''} that nothing balances: the rates into ${named(spec, L.keys[D.stretches.lists[f.s][0]])} and its stretch add to ${at(sum[f.s])} of ${at(size[f.s])}, where a steady state cancels them. Its rate is throttled below what the solve resolves (its sites covered, or its rate constant): a frozen state, not the rest${floats.length ? `, and the voltage of ${floats.join(' and ')}, at a held current, is where the start left its charge, not one a reaction sets` : ''}. Solved from another start (held at the voltage of that reaction's equilibrium, then released) it may find the rest`,
   };
 }
@@ -1746,8 +1747,8 @@ export function steadyWarnings(model, out, { cold = false, controls = {} } = {})
   if (still) warnings.push(still);
   if (out.diagnostics?.unbounded) {
     const { within } = out.diagnostics, small = within !== null && within <= VISIBLE, mV = figVolts(within * model.VT);
-    warnings.push({ code: 'solve.unbounded', ...(small && { note: true }), message: small ? `Every balance closes, and what is left to solve is about ${mV}, less than a page shows. Nothing to change.`
-      : `Every balance closes, but ${within === null ? 'how far a voltage or level in it is still off couldn\'t be told' : `a voltage or level in it may still be off by about ${mV}`}. Before trusting a reading, compare it with a solve from a nearby drive (from: r), or on a finer grid.`, detail: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
+    warnings.push({ code: 'solve.unbounded', ...(small && { note: true }), message: small ? `Every balance closes, and what is left to solve is about ${mV}, less than a page shows.`
+      : `${within === null ? 'A voltage or level here may still be off, by how much couldn\'t be told' : `A voltage or level here may still be off by about ${mV}`}, though every balance closes.`, ...(!small && { fix: 'Before trusting a reading, compare it with a solve from a nearby drive (from: r), or on a finer grid.' }), detail: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
   }
   const held = cold ? chargedAtRest(model, controls) : [];
   if (held.length) warnings.push(coldCharge(held));

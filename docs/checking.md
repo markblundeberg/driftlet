@@ -14,7 +14,7 @@ a reference ion says where its SHE level sits against the terminal voltage: 1.37
 (dielectric relaxation, diffusion across each region). It ends with warnings:
 
 - numbers that look like unit slips. `unitWarnings(def)` gives these alone, as
-  `[{ code, message, where }]`, `where` the number's path in the definition as written: a D beyond
+  `[{ code, message, fix, where }]`, `where` the number's path in the definition as written, `fix` what to write there: a D beyond
   1 m²/s (cm²/s?), a nonzero $`\mu^\circ`$ under 2000 J/mol (eV or kJ/mol?), a capacitance over
   10 F/m² (µF/cm²?), a concentration over 1000 M, lengths over a metre or under an atom, a T
   under 60 K (°C?), a light's flux over 10 mol/(m²·s), and so on. A diffusivity above 1 m²/s
@@ -47,7 +47,7 @@ const def = {
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
   grid: { hmin: 1e-9, hmax: 20e-9 },
 };
-console.log(describe(def)); // => 2 regions, donor-like 1.00e+17 cm⁻³, Debye length 13 nm, 36 m²/s is faster than any real material's
+console.log(describe(def)); // => 2 regions, donor-like 1.00e+17 cm⁻³, Debye length 13 nm, something here spreads at 36 m²/s, faster than in any real material
 console.log(unitWarnings(def)[0].code); // => units.D
 ```
 
@@ -149,9 +149,9 @@ const report = check(dev.solve());
 console.log(report.ok); // => false
 console.log(report.text); // => ok   result, ok   balance, ok   power, ok   stability, FAIL grid, ok   order
 // ok   result: a steady state, the solve's
-// ?    warnings: 1: e- at x = 292.4 nm in region 'emitter' is too dense for Boltzmann statistics, which count
-//      1.1 times too many there: a voltage can be off by 3.2 mV. Give Si statistics: [{ type: 'fermi-dirac',
-//      species: ['e-'] }], or a lower doping or drive.
+// ok   warnings: none (and to note: Voltages can be off by 3.2 mV: e- at x = 292.4 nm in region 'emitter' is too
+//      dense for the Boltzmann statistics used there, which count 1.1 times too many. (statistics.degenerate) Give
+//      Si statistics: [{ type: 'fermi-dirac', species: ['e-'] }] (beside any it has), or a lower doping or drive.)
 // ok   balance: 2 ledgers sum to zero (to 1e-16): each species' sources and sinks, mol/(m²·s), + in or made
 //        e-: light 'sun': +2.99e-3 (289 A/m²); left contact: -1.94e-3 (-188 A/m²); right contact: -6.18e-4 (-59.7 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²)
 //        h+: light 'sun': +2.99e-3 (289 A/m²); right contact: -2.48e-3 (-239 A/m²); e- + h+ = 0: -4.30e-4 (-41.5 A/m²); left contact: -8.23e-5 (-7.94 A/m²)

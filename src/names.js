@@ -184,9 +184,9 @@ export function told(spec, result) {
     sinks.refusal?.({ kind: 'reason', text: reason });
   }
   if (out.warnings.length) {
-    const warnings = out.warnings.map((w) => ({ ...w, message: spots(named(spec, w.message)), ...(w.detail !== undefined && { detail: named(spec, w.detail) }), ...(w.where !== undefined && { where: named(spec, w.where) }) }));
+    const warnings = out.warnings.map((w) => ({ ...w, message: spots(named(spec, w.message)), ...(w.fix !== undefined && { fix: spots(named(spec, w.fix)) }), ...(w.detail !== undefined && { detail: named(spec, w.detail) }), ...(w.where !== undefined && { where: named(spec, w.where) }) }));
     out = { ...out, warnings };
-    for (const w of warnings) sinks.refusal?.({ kind: 'warning', text: `${w.message}${w.detail ? ` | ${w.detail}` : ''}${w.where ? ` (${w.where})` : ''}` });
+    for (const w of warnings) sinks.refusal?.({ kind: 'warning', text: `${w.message}${w.fix ? ` | ${w.fix}` : ''}${w.detail ? ` | ${w.detail}` : ''}${w.where ? ` (${w.where})` : ''}` });
   }
   return out;
 }

@@ -74,8 +74,8 @@ const throws = (f, name, at) => {
 };
 
 // --- the plans: each type's keys, 1 required, 0 optional
-/** @type {KeyPlan<Pick<SolveResult, 'kind' | 'ok' | 'reason' | 'code' | 'detail' | 'warnings' | 'diagnostics' | 'species'>>} */
-const ENVELOPE = { kind: 1, ok: 1, reason: 0, code: 0, detail: 0, warnings: 1, diagnostics: 1, species: 1 };
+/** @type {KeyPlan<Pick<SolveResult, 'kind' | 'ok' | 'reason' | 'code' | 'fix' | 'detail' | 'warnings' | 'diagnostics' | 'species'>>} */
+const ENVELOPE = { kind: 1, ok: 1, reason: 0, code: 0, fix: 0, detail: 0, warnings: 1, diagnostics: 1, species: 1 };
 /** @type {KeyPlan<Readouts>} */
 const READOUTS = {
   x: 1, phi: 1, mu: 1, c: 1, V: 1, Vstd: 1, muStd: 1, flux: 1, region: 1, terminals: 1, interfaces: 1, ports: 1, bulkReactions: 1, light: 1, amounts: 1,
@@ -382,10 +382,10 @@ export function usage({ driftlet, kit, plot }) {
   const failed = diode.solve({ from: eq, V: { right: 3 }, newtonOnly: true, numerics: { maxIterations: 2 } });
   need(!failed.ok, 'a Newton run of 2 iterations to 3 V fails');
   keys(failed, { ...ENVELOPE, ...READOUTS, state: 1, start: 1, done: 0 }, 'failed solve');
-  need(failed.reason !== undefined && failed.code !== undefined && failed.detail !== undefined, 'a failed result says why');
+  need(failed.reason !== undefined && failed.code !== undefined && failed.fix !== undefined && failed.detail !== undefined, 'a failed result says why');
   str(failed.reason, 'failed.reason');
   str(failed.code, 'failed.code');
-  str(failed.detail, 'failed.detail');
+  str(failed.detail, 'failed.detail'); str(failed.fix, 'failed.fix'); str(kit.statusLine(failed, null), 'statusLine');
   throws(() => failed.state, 'ResultError', 'failed.state');
   throws(() => failed.terminals, 'ResultError', 'failed.terminals');
 
@@ -569,7 +569,7 @@ export function usage({ driftlet, kit, plot }) {
   keys(t, { library: 1, bulkReactions: 1, c0: 1, trap: 1 }, 'trap');
   keys(t.trap, { name: 1, material: 1, empty: 1, full: 1, density: 1, n1: 1, ni: 1 }, 'trap().trap');
   nums(kit.trapC0(t, { donors: units.perCm3(1e16) }), 'trapC0');
-  for (const w of kit.unitWarnings({ ...diodeDef, T: 3 })) keys(w, { code: 1, message: 1, where: 1 }, 'unitWarnings[]');
+  for (const w of kit.unitWarnings({ ...diodeDef, T: 3 })) keys(w, { code: 1, message: 1, fix: 1, where: 1 }, 'unitWarnings[]');
   str(kit.describe(diodeDef), 'describe');
   const report = kit.check(on);
   keys(report, { ok: 1, items: 1, text: 1, gridErrors: 1 }, 'check');

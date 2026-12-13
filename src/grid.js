@@ -87,25 +87,25 @@ export function cutCells(def, { grid }, node, to, whole = false) {
   const r = grid.nodeRegion[node], a = grid.regionStart[r], b = grid.regionEnd[r];
   let least = Infinity;
   for (let g = a; g < b; g++) least = Math.min(least, grid.segLength[g]);
-  const own = { ...def.grid, ...def.regions[r].grid }, value = Number(to.toPrecision(2)), middle = whole || (node > a && node < b);
+  const own = { ...def.grid, ...def.regions[r].grid }, region = `region '${def.regions[r].name}'`, value = Number(to.toPrecision(2)), middle = whole || (node > a && node < b);
   // (inside, but beside an end: a layer there, which cells that grow from the end cut without cutting the whole region)
   const near = Math.min(grid.x[node] - grid.x[a], grid.x[b] - grid.x[node]);
   if (!whole && node > a && node < b && near < 0.05 * def.regions[r].length && value < least) {
     const d = defaultSpacing(def.regions[r].length), first = `hmin: ${Number((to / 2).toPrecision(2))}`, ratio = `ratio: ${Number((1 + Math.min(0.3, Math.max(0.03, to / (2 * near)))).toPrecision(3))}`;
-    return gridGiven(own) ? `Set ${first}, ${ratio} in that region's grid` : `Give that region grid: { ${first}, hmax: ${Number(d.hmax.toPrecision(2))}, ${ratio} }`;
+    return gridGiven(own) ? `Set ${first}, ${ratio} in the grid of ${region}` : `Give ${region} grid: { ${first}, hmax: ${Number(d.hmax.toPrecision(2))}, ${ratio} }`;
   }
   if (!gridGiven(own)) {
     const d = defaultSpacing(def.regions[r].length), few = (v) => Number(v.toPrecision(2));
-    return `Give that region grid: { hmin: ${middle ? few(Math.min(d.hmin, value)) : value}, hmax: ${middle ? value : few(d.hmax)} }`;
+    return `Give ${region} grid: { hmin: ${middle ? few(Math.min(d.hmin, value)) : value}, hmax: ${middle ? value : few(d.hmax)} }`;
   }
   const end = node === a && own.hLeft !== undefined ? 'hLeft' : node === b && own.hRight !== undefined ? 'hRight' : 'hmin';
-  return `Set ${!middle ? end : value < least ? 'hmin and hmax' : 'hmax'}: ${value} in that region's grid`;
+  return `Set ${!middle ? end : value < least ? 'hmin and hmax' : 'hmax'}: ${value} in the grid of ${region}`;
 }
 
 // The same for cells that grow too fast away from a wall: a quarter of the growth (their first cell keeps its part of the error).
 export function growSlower(def, { grid }, node) {
   const reg = def.regions[grid.nodeRegion[node]], own = { ...def.grid, ...reg.grid }, ratio = `ratio: ${Number((1 + ((own.ratio ?? DEFAULTS.ratio) - 1) / 4).toPrecision(3))}`, d = defaultSpacing(reg.length);
-  return gridGiven(own) ? `Set ${ratio} in that region's grid` : `Give that region grid: { hmin: ${Number(d.hmin.toPrecision(2))}, hmax: ${Number(d.hmax.toPrecision(2))}, ${ratio} }`;
+  return gridGiven(own) ? `Set ${ratio} in the grid of region '${reg.name}'` : `Give region '${reg.name}' grid: { hmin: ${Number(d.hmin.toPrecision(2))}, hmax: ${Number(d.hmax.toPrecision(2))}, ${ratio} }`;
 }
 
 /**

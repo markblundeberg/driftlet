@@ -126,7 +126,8 @@ test('how far off: the impedance of a plate at its zero of charge, from 450 time
   }
   // the words: the whole sweep's worst frequency, and where it stops mattering
   const dev = cell({ c: 100, L: 1e-3 }), z = dev.impedance({ from: dev.solve(), f: [1e6, 1e4, 1] });
-  assert.match(z.warnings[0].message, /^The 960 nm cells at the left end of region 'cell' and at the right end of region 'cell' are too long for the layer of charge a small signal drives there, about 0\.96 nm thick: the impedance reads 400 times too small at 1 Hz, and is over 2% off up to 10000 Hz\. Use dev\.regrid\(warning\.regrid\), or hmin: /);
+  assert.match(z.warnings[0].message, /^The impedance reads 400 times too small at 1 Hz, and is over 2% off up to 10000 Hz: the grid this was calculated on is too coarse for the layer of charge a small signal drives at the left end of region 'cell' and at the right end of region 'cell', about 0\.96 nm thick\. \(grid\.debye\)$/);
+  assert.match(z.warnings[0].fix, /^Use dev\.regrid\(warning\.regrid\), or in region 'cell' grid: \{ hmin: /);
   // (only the fast one: the plates hardly matter there, and nothing is said)
   assert.deepEqual(dev.impedance({ from: dev.solve(), f: [1e6] }).warnings, []);
 });
@@ -135,8 +136,8 @@ test('a mode the layer slows says so: the charging rate of a short cell, against
   const lambda = debye(10);
   for (const p of [{ c: 10, L: 30 * lambda }, { c: 10, L: 30 * lambda, facing: 'bath', CH: 0.2 }]) {
     const dev = cell(p, { hmin: lambda, hmax: lambda }), st = dev.stability({ from: dev.solve() }), rate = charging(p), [w] = st.warnings;
-    assert.match(w?.message ?? '', /: the mode at -[\d.e+]+ per second reads about [\d.]+% off\. Use dev\.regrid/);
-    const named = Number(/the mode at (-[\d.e+]+)/.exec(w.message)[1]), mode = st.modes.find((q) => Math.abs(q.re / named - 1) < 5e-3);
+    assert.match(w?.message ?? '', /^The mode at -[\d.e+]+ per second reads about [\d.]+% off: /);
+    const named = Number(/The mode at (-[\d.e+]+)/.exec(w.message)[1]), mode = st.modes.find((q) => Math.abs(q.re / named - 1) < 5e-3);
     assert.ok(Math.abs(w.error / (rate / -mode.re - 1) - 1) < 0.15, `said ${w.error}, is ${rate / -mode.re - 1}`);
     assert.deepEqual(dev.regrid(w.regrid).stability({ from: dev.regrid(w.regrid).solve() }).warnings, []);
   }

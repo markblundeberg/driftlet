@@ -154,12 +154,16 @@ function profileWarnings(def) {
     const a = starts[t.r], b = a + def.regions[t.r].length, reg = def.regions[t.r];
     out.push({
       code: 'definition.profile', where: t.path, region: reg.name, share,
-      message: `The table ${t.path} covers ${fig(100 * share)}% of region '${reg.name}' (x = ${fig(a, 4)} to ${fig(b, 4)} m); the rest just takes its ${t.v.x[0] >= b ? 'first' : 'last'} value. Tables are in the device's x: ${t.v.x[0] < a ? `if you wrote this one from the region's start, add ${fig(a, 15)} to each x` : `to fill the region, take it from x = ${fig(a, 15)} to ${fig(b, 15)}`}.`,
+      message: `Most of region '${reg.name}' may be wrong: the profile given for ${PROFILED[/^regions\[\d+\]\.(\w+)/.exec(t.path)?.[1]] ?? 'it'} covers ${fig(100 * share)}% of it, and the rest just takes its ${t.v.x[0] >= b ? 'first' : 'last'} value.`,
+      fix: `The table ${t.path} is in the device's x (region '${reg.name}' is x = ${fig(a, 4)} to ${fig(b, 4)} m): ${t.v.x[0] < a ? `if you wrote this one from the region's start, add ${fig(a, 15)} to each x` : `to fill the region, take it from x = ${fig(a, 15)} to ${fig(b, 15)}`}.`,
       detail: `${t.path}: its table runs over x = ${t.v.x[0]} to ${t.v.x.at(-1)} m, ${(100 * share).toPrecision(2)}% of region '${reg.name}' (x = ${a} to ${b} m): a profile is in device x, held at its end values beyond them, so the rest of the region takes ${t.v.x[0] >= b ? 'its first value' : 'its last value'}. If it was written in the region's own x, shift it by the region's start: x: table.x.map((x) => x + ${a})`,
     });
   }
   return out;
 }
+
+// what a region's table gives, in a reader's words
+const PROFILED = { fixedCharge: 'its fixed charge', donors: 'its doping', acceptors: 'its doping', c0: 'what it starts with', grade: 'its material' };
 
 // The maximum of piecewise-linear doping is at a region edge or a knot within it.
 export function siliconMobilityWarnings(def) {
@@ -185,7 +189,9 @@ export function siliconMobilityWarnings(def) {
     const where = `regions[${r}]`, amount = (peak * (AVOGADRO * 1e-6)).toPrecision(3);
     out.push({
       code: 'transport.doping-mobility', where,
-      message: `region '${reg.name}': ${givenDopants ? 'ionized dopants reach' : 'fixed charge corresponds to'} ${amount} cm⁻³, but Si still uses its lightly doped mobility (${carriers.join(' and ')}). Ionized impurities can lower mobility and change current: give doping-specific D in ${where}.grade.species (m²/s)`,
+      message: `Currents through region '${reg.name}' may read too large: at ${amount} cm⁻³ of ${givenDopants ? 'dopants' : 'fixed charge'}, ${carriers.join(' and ')} move more slowly than in the lightly doped silicon assumed here.`,
+      fix: `Give doping-specific D in ${where}.grade.species (m²/s).`,
+      detail: `${where}: ${givenDopants ? 'ionized dopants reach' : 'fixed charge corresponds to'} ${amount} cm⁻³, and Si still uses its lightly doped mobility (${carriers.join(' and ')}): ionized impurities can lower mobility and change current`,
     });
   });
   return out;
@@ -407,7 +413,8 @@ function sheCaution(out, { reference: ref, c }, path, log) {
   const pH = fig(-Math.log10(c['H+'] / 1000) + 0, 3), off = `${fig(Math.abs(log), 3)} V ${log < 0 ? 'higher' : 'lower'}`;
   out.push({
     code: 'definition.she', where: `${path}.reference`, offset: log,
-    message: `In this bath (pH ${pH}) the kit's SHE is dipped in the bath itself, which makes it an RHE: voltages against it read ${off} than against the standard electrode. For SHE, add offset: ${fig(log, 4)} to the bath; to keep this one, write reference: RHE.`,
+    message: `Voltages against the hydrogen electrode here read ${off} than against the standard one (SHE): it is dipped in this solution, at pH ${pH}, which makes it a reversible one (RHE).`,
+    fix: `For SHE, add offset: ${fig(log, 4)} to the bath; to keep this one, write reference: RHE.`,
     detail: `${path}.reference: SHE sits at the level of the bath's own H⁺ (${c['H+']} mol/m³), as a hydrogen electrode dipped in it does, ${log.toPrecision(4)} V from the standard one (RT/F·ln a(H⁺), ${fig((1e3 * Math.abs(log)) / (Math.abs(+pH) || 1), 3)} mV per pH unit), so a couple's E° read against it moves with pH. bath(c, { reference: SHE, offset: ${fig(log, 6)} }) puts the terminal on the SHE scale; the kit's RHE is the same electrode under its own name, and says nothing`,
   });
 }

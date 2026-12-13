@@ -102,7 +102,7 @@ import { crossSection, cutCells, growSlower } from './grid.js';
 import { dhMargin, dhState, DH_MARGIN, KIND } from './statistics.js';
 import { fermiHalf, fermiHalfInverse } from './fermi.js';
 import { named, nodeWords, wording } from './names.js';
-import { fig, figLength, figVolts, spots, VISIBLE } from './plain-words.js';
+import { fig, figLength, figVolts, spots, VISIBLE, VISIBLE_VOLTS } from './plain-words.js';
 import { gradedAt, profileAt } from './definition.js';
 
 // the worst of each kind and record over several states' cautions (branch's points)
@@ -309,7 +309,8 @@ function concentrated(model, u, uLo, Vhat) {
     const M = (c) => (c / 1000).toPrecision(3), solid = each.some(([n]) => n === 'e-');
     out.push({
       code: 'statistics.concentrated', where: nodeWords(model.spec, g), record: `region:${r}`, node: g, x: grid.x[g], total, species: Object.fromEntries(each), severity: total / CONCENTRATED,
-      message: `At ${nodeWords(model.spec, g)} there are ${fig(total / 1000, 3)} mol/L of ${each.filter(([, c]) => c > 0.1 * total).map(([n]) => n).join(' and ')}, past the ${CONCENTRATED / 1000} or so ${solid ? `a solid has sites for, so what is shown there isn't physical. Give ${model.spec.materials[model.spec.regions[model.spec.grid.nodeRegion[g]].material].name} statistics: [{ type: 'lattice', species: [${each.filter(([, c]) => c > 0.1 * total).map(([n]) => `'${n}'`).join(', ')}], cMax }], or use a smaller drive` : 'where a real solution saturates, so what is shown there isn\'t physical. Use a smaller voltage or current, or less salt'}.`,
+      message: `What is shown at ${nodeWords(model.spec, g)} isn't physical: ${fig(total / 1000, 3)} mol/L of ${each.filter(([, c]) => c > 0.1 * total).map(([n]) => n).join(' and ')}, past the ${CONCENTRATED / 1000} or so ${solid ? 'a solid has room for' : 'where a real solution saturates'}.`,
+      fix: solid ? `Give ${model.spec.materials[model.spec.regions[model.spec.grid.nodeRegion[g]].material].name} statistics: [{ type: 'lattice', species: [${each.filter(([, c]) => c > 0.1 * total).map(([n]) => `'${n}'`).join(', ')}], cMax }], or use a smaller drive.` : 'Use a smaller voltage or current, or less salt.',
       detail: `region:${r}: its ideal solutes sum to ${M(total)} mol/L at x = ${grid.x[g].toExponential(4)} m (${each.filter(([, c]) => c > 0.01 * total).map(([n, c]) => `${n} ${M(c)}`).join(', ')}), past ${CONCENTRATED / 1000} mol/L, ${solid ? "where ideal statistics have no ceiling and a solid's sites do: give what sits on its sites statistics: { type: 'lattice', cMax } (docs/statistics.md), or ask whether this state is physical" : 'where an ideal solution means nothing: each solute has about 5 waters there, less than one hydration shell, and the common salts have saturated (KCl at 9.2 mol/L of ions). A real solution would form a salt film or passivate, or its activities move far from ideal; the state solves the model, but the model no longer describes the solution: a smaller drive, or ask whether this state is physical'}`,
     });
   }
@@ -328,7 +329,8 @@ function packedPlanes(model, u, uLo, Vhat) {
     const name = spec.faces[layer.face].name, drop = at.s * model.VT, main = ions.filter(([, c]) => c > 0.1 * total).map(([n]) => n).join(' and ');
     out.push({
       code: 'statistics.concentrated', where: `face '${name}'`, record: `layer:${layer.face}:${layer.side}`, node: layer.edge, x: spec.grid.x[layer.edge], total, species: Object.fromEntries(ions), severity: total / CONCENTRATED,
-      message: `At face '${name}' diffuse draws ${fig(total / 1000, 3)} mol/L of ${main} to the surface, past the ${CONCENTRATED / 1000} or so where a real solution saturates, so the layer there, and a reaction that reads it, aren't physical. Use a smaller voltage or current, or a smaller capacitance: { C }.`,
+      message: `The layer of charge at face '${name}' isn't physical, nor is a reaction that goes by it: it holds ${fig(total / 1000, 3)} mol/L of ${main} at the surface, past the ${CONCENTRATED / 1000} or so where a real solution saturates.`,
+      fix: 'Use a smaller voltage or current, or a smaller capacitance: { C }.',
       detail: `face '${name}': its analytic diffuse layer drops ${figVolts(Math.abs(drop))}, and Gouy–Chapman's ideal ions at its plane come to ${(total / 1000).toPrecision(3)} mol/L (${ions.filter(([, c]) => c > 0.01 * total).map(([n, c]) => `${n} ${(c / 1000).toPrecision(3)}`).join(', ')}), past ${CONCENTRATED / 1000} mol/L, where an ideal solution means nothing: real ions have a size, and the layer would thicken instead (statistics: [{ type: 'lattice' }] in a layer resolved on the grid has that ceiling)`,
     });
   }
@@ -339,7 +341,7 @@ function packedPlanes(model, u, uLo, Vhat) {
 // thinner than an atom, so a finer grid only follows it down, and what a warning says of the grid steps aside for that.
 const CROWDED = 2;
 export const crowded = (warnings) => new Set(warnings.filter((w) => w.code === 'statistics.concentrated' && w.severity > CROWDED).map((w) => w.record));
-export const aside = (w, why = "A finer grid can't mend that while the concentration there is past what a solution holds") => ({ ...w, note: true, message: `${w.message.slice(0, w.message.search(/(?:\. (?:Set|Give|Use|Divide)|\. Cells \d)/))}. ${why}.` });
+export const aside = (w, why = "a finer grid can't mend that while the concentration there is past what a solution holds") => ({ ...w, note: true, fix: `Nothing here: ${why}.` });
 
 export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   const out = [], acc = new Float64Array(2), worst = new Map(); // record → its worst node's
@@ -351,10 +353,11 @@ export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
     if (!prev || ratio > prev.ratio) deg.set(key, { st, ratio });
   }
   for (const { st, ratio } of deg.values()) {
-    const g = st.box, reg = regions[grid.nodeRegion[g]], name = species[st.species].name, over = ratio / fermiHalf(Math.log(ratio));
+    const g = st.box, reg = regions[grid.nodeRegion[g]], name = species[st.species].name, over = ratio / fermiHalf(Math.log(ratio)), off = (fermiHalfInverse(ratio) - Math.log(ratio)) * model.VT;
     out.push({
-      code: 'statistics.degenerate', where: nodeWords(model.spec, g), record: st.record, node: g, x: grid.x[g], species: name, ratio, severity: ratio,
-      message: `${name} at ${nodeWords(model.spec, g)} is too dense for Boltzmann statistics, which count ${fig(over)} times too many there: a voltage can be off by ${figVolts((fermiHalfInverse(ratio) - Math.log(ratio)) * model.VT)}. Give ${model.spec.materials[reg.material].name} statistics: [{ type: 'fermi-dirac', species: ['${name}'] }] (beside any it has), or a lower doping or drive.`,
+      code: 'statistics.degenerate', where: nodeWords(model.spec, g), record: st.record, node: g, x: grid.x[g], species: name, ratio, severity: ratio, ...(off <= VISIBLE_VOLTS && { note: true }),
+      message: `Voltages can be off by ${figVolts(off)}: ${name} at ${nodeWords(model.spec, g)} is too dense for the Boltzmann statistics used there, which count ${fig(over)} times too many.`,
+      fix: `Give ${model.spec.materials[reg.material].name} statistics: [{ type: 'fermi-dirac', species: ['${name}'] }] (beside any it has), or a lower doping or drive.`,
       detail: `region:${grid.nodeRegion[g]}: ${name} reaches ${ratio.toPrecision(3)} of its cRef (the band's effective density of states) at x = ${grid.x[g].toExponential(4)} m under Boltzmann statistics, past ${DEGENERATE}, where they no longer hold (at that level Boltzmann's concentration is ${over.toPrecision(3)} times Fermi–Dirac's): give the material Fermi–Dirac statistics for its ${name}, or ask whether this state is physical`,
     });
   }
@@ -371,7 +374,8 @@ export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
     const { kappaA: k, lnGamma } = at, slope = (lnGamma * (1 + k)) / k, edge = Math.min(1, slope > 1 ? 1 / (slope - 1) : 1), most = (at.ionic * edge * edge) / (k * k);
     out.push({
       code: 'statistics.debye-huckel', where: nodeWords(model.spec, d.st.box), record: d.st.record, node: d.st.box, x: model.spec.grid.x[d.st.box], lnGamma: at.lnGamma, kappaA: at.kappaA, ionic: at.ionic, severity: Math.max(at.lnGamma, at.kappaA),
-      message: `The ionic strength at ${nodeWords(model.spec, d.st.box)} is ${fig(at.ionic / 1000)} M, past the ${fig(most / 1000)} M or so where its Debye–Hückel statistics still hold, so concentrations and voltages there are unreliable. Use less salt, or a narrower voltage range.`,
+      message: `The ionic strength at ${nodeWords(model.spec, d.st.box)} is ${fig(at.ionic / 1000)} M, past the ${fig(most / 1000)} M or so where its Debye–Hückel statistics still hold, so concentrations and voltages there are unreliable.`,
+      fix: 'Use less salt, or a narrower voltage range.',
       detail: `${where(model, d)}: Debye–Hückel past its range at an ionic strength of ${(at.ionic / 1000).toPrecision(4)} M (the worst node of its model): |ln γ| up to ${at.lnGamma.toPrecision(3)} and κa ${at.kappaA.toPrecision(3)}, where the law asks both ≤ 1 (a first-order theory, its cloud outside a: conditions.js). The state solves the law, but the law no longer describes the solution`,
     });
   }
@@ -383,7 +387,7 @@ export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   // (what a contact's barrier far inside a band makes of its plate's node is the contact's to mend: definition.barrier)
   for (const { side } of (model.spec.warnings ?? []).filter((w) => w.code === 'definition.barrier')) {
     const plate = side === 'left' ? 0 : grid.nNodes - 1;
-    out.forEach((w, k) => { if (w.node === plate && ['statistics.degenerate', 'grid.debye'].includes(w.code)) out[k] = aside(w, `That comes of the ${side} contact's zeroCharge`); });
+    out.forEach((w, k) => { if (w.node === plate && ['statistics.degenerate', 'grid.debye'].includes(w.code)) out[k] = aside(w, `that comes of the ${side} contact's zeroCharge`); });
   }
   const drifts = drifting(model, u, uLo, Vhat, elapsed);
   for (const w of drifts) out.push(w);
@@ -391,7 +395,7 @@ export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   for (const w of depleted(model, u, uLo, Vhat)) if (!drifts.some((d) => d.record === w.record)) out.push(w);
   if (elapsed < Infinity) for (const w of trapped(model, u, uLo, Vhat)) out.push(w);
   // (in the definition's names, as every verb's are: names.js)
-  for (const w of out) { w.message = spots(named(model.spec, w.message)); w.detail = named(model.spec, w.detail); w.where = named(model.spec, w.where); if (w.record !== undefined) w.record = named(model.spec, w.record); }
+  for (const w of out) { w.message = spots(named(model.spec, w.message)); if (w.fix !== undefined) w.fix = spots(named(model.spec, w.fix)); w.detail = named(model.spec, w.detail); w.where = named(model.spec, w.where); if (w.record !== undefined) w.record = named(model.spec, w.record); }
   return out;
 }
 
@@ -410,8 +414,9 @@ function compressed(model, u, uLo) {
     out.push({
       code: 'mixture.compression', where: `region:${r}`, record: `region:${r}`, node: -1, x: NaN, compression: eps, severity: Math.abs(eps),
       message: gas
-        ? `The gas in region:${r} is closed in and its pressure is now ${fig(1 + eps, 3)} times the one its D hold for, so its flows are off by about that factor. ${remedy}.`
-        : `The liquid in region:${r} is closed in and its volume has changed by ${fig(100 * Math.abs(eps))}%, where a real one would move its boundary or build up pressure, so what is shown there is off. ${remedy}.`,
+        ? `The gas in region:${r} is closed in and its pressure is now ${fig(1 + eps, 3)} times the one its diffusion constants hold for, so its flows are off by about that factor.`
+        : `What is shown in region:${r} is off: the liquid there is closed in and its volume has changed by ${fig(100 * Math.abs(eps))}%, where a real one would move its boundary or build up pressure.`,
+      fix: `${remedy}.`,
       detail: gas
         ? `region:${r}: its gas's pressure is ${(1 + eps).toPrecision(6)} times the closure's (Σ c_i = c_T·(1 + ε), its ends passing more than they let out, or a reaction making moles, in a region with no open end), and its Đ are still the closure's, where a gas's go as 1/p: give it an open end (a contact holding every species), or scale its Đ`
         : `region:${r}: its liquid's volume has moved by ε = ${eps.toPrecision(3)} of the closure's (Σ v̄_i c_i = 1 + ε, in a region with no open end): a liquid doesn't compress, so its boundary would move or its pressure rise (osmosis), neither modelled. What makes or takes volume there (its ends, a port, a reaction) doesn't balance: give it an open end (a contact holding every species)`,
@@ -574,7 +579,7 @@ export function layerResolution(model, u, uLo, Vhat, elapsed) {
 }
 
 const UNRESOLVED = 0.1;
-const KIND_READS = { electrode: 'the reaction current there', plate: 'the charge there', junction: 'the current across it' };
+const KIND_READS = { electrode: 'The reaction current', plate: 'The charge', junction: 'The current through the layer of charge' };
 const KIND_WORDS = { electrode: "an electrode's reaction current, through its Frumkin factor", plate: "a plate's charge", junction: "a junction's current" };
 function unresolved(model, u, uLo, Vhat, elapsed) {
   const out = [];
@@ -597,15 +602,16 @@ function unresolved(model, u, uLo, Vhat, elapsed) {
     const refine = ratio > 1 + ACCURACY || boxed
       ? ` Reduce hmin and the grid ratio near this wall until the layer charge settles.`
       : `: give the region a finer hmin there (cells of ${(Math.sqrt(ACCURACY / LAYER_LAW[l.kind]) * l.debye).toPrecision(2)} m for ${100 * ACCURACY}%)`;
-    // (what a reader sees of it, and a cell its law puts at half that error: a finer grid shows the wall denser, its Debye length shorter)
+    // (a cell its law puts at half that error: a finer grid shows the wall denser, its Debye length shorter)
     // (and where its first cell is short enough already, the pressure balance sees the ones after it)
     const short = !(l.error > ACCURACY), cut = short ? growSlower(model.definition, model.spec, l.node) : cutCells(model.definition, model.spec, l.node, Math.sqrt(ACCURACY / LAYER_LAW[l.kind] / 2) * l.debye), reads = KIND_READS[l.kind];
-    const off = ratio > 1 + ACCURACY ? `the charge on the wall and the ions drawn beside it disagree by ${ratio < 2 ? `${fig(100 * (ratio - 1))}%` : `a factor of ${fig(ratio)}`}`
-      : boxed || l.error > UNRESOLVED ? `${reads} may be well off` : `${reads} may be off by about ${fig(100 * l.error)}%`;
+    const at = nodeWords(model.spec, l.node), off = ratio > 1 + ACCURACY ? `The charge at ${at} and the ions drawn beside it disagree by ${ratio < 2 ? `${fig(100 * (ratio - 1))}%` : `a factor of ${fig(ratio)}`}`
+      : boxed || l.error > UNRESOLVED ? `${reads} at ${at} may be well off` : `${reads} at ${at} may be off by about ${fig(100 * l.error)}%`;
     out.push({
       ...(boxFraction !== undefined && { boxFraction, boxed }), ...(ratio !== undefined && { pressureRatio: ratio }),
-      code: 'grid.debye', where: `the layer at ${nodeWords(model.spec, l.node)}`, kind: l.kind, node: l.node, x: model.spec.grid.x[l.node], cell: l.cell, debye: l.debye, resolution: l.resolution, error: l.error, severity: l.resolution,
-      message: `The ${short ? '' : `${figLength(l.cell)} `}cells at ${nodeWords(model.spec, l.node)} ${short ? 'lengthen too fast' : 'are too long'} for the layer of charge there, about ${figLength(l.debye)} thick: ${off}. ${cut}.`,
+      code: 'grid.debye', where: `the layer at ${nodeWords(model.spec, l.node)}`, kind: l.kind, node: l.node, x: model.spec.grid.x[l.node], cell: l.cell, debye: l.debye, resolution: l.resolution, error: l.error, span: [l.from, l.to], severity: l.resolution,
+      message: `${off}: the grid this was calculated on is too coarse for ${l.kind === 'junction' && off.startsWith(reads) ? 'it' : 'the layer of charge there'}, about ${figLength(l.debye)} thick.`,
+      fix: `${cut} (its cells ${short ? 'lengthen too fast from there' : `are ${figLength(l.cell)} long there now`}).`,
       detail: lead + balance + refine,
     });
   }
@@ -713,8 +719,9 @@ function drifting(model, u, uLo, Vhat, elapsed) {
     const hmax = lo * h, m = (v) => Number(v.toPrecision(2)).toExponential();
     const by = Number.isFinite(field) ? `a field of ${m(field)} V/m: kT/(${Math.abs(z) === 1 ? '' : Math.abs(z)}qE) is ${m(length)} m` : `a flow: D/v is ${m(length)} m`;
     out.push({
-      code: 'grid.drift', where: `region:${r}`, record: `segments:${r}`, species: name, node: g, x: grid.x[g], cell: h, drift: worst.P, field, length, hmax, diffusion, error, severity: error,
-      message: `The cells in region:${r} are too long for ${name} moving this fast: about ${fig(100 * error)}% of it sits in the wrong place, and ${elapsed === Infinity ? 'a current it carries can be off by about as much' : `a moving packet spreads ${fig(diffusion)} times too fast`}. ${cutCells(model.definition, model.spec, g, hmax, true)}.`,
+      code: 'grid.drift', where: `region:${r}`, record: `segments:${r}`, species: name, node: g, x: grid.x[g], cell: h, drift: worst.P, field, length, hmax, diffusion, error, shift: lambdaOf(worst.P) * h, severity: error,
+      message: `About ${fig(100 * error)}% of the ${name} in region:${r} is drawn in the wrong place, and ${elapsed === Infinity ? 'a current it carries can be off by about as much' : `a moving packet of it spreads ${fig(diffusion)} times too fast`}: the grid this was calculated on is too coarse for anything moving this fast.`,
+      fix: `${cutCells(model.definition, model.spec, g, hmax, true)}.`,
       detail: `region:${r}: ${name} drifts through cells of ${m(h)} m at ${worst.P.toPrecision(2)} kT each (${by}) where its flux varies, worst at x = ${m(grid.x[g])} m. Scharfetter–Gummel is first order there: it acts as a diffusion ${diffusion.toPrecision(2)} times ${name}'s own along the drift (a moving packet spreads too fast, a profile swept out sits upstream), moving about ${(100 * error).toPrecision(2)}% of the region's ${name}. An hmax of ${m(hmax)} m there should bring that to ${100 * DRIFT_AIM}% (cells shorter than ${m(length)} m make it second order): dev.regrid, then compare`,
     });
   }
@@ -812,7 +819,8 @@ function depleted(model, u, uLo, Vhat) {
     const error = made / (1 - made), size = !(error < 1) ? `${fig(1 + error)} times too large` : `${fig(100 * error)}% too large`, finer = (h * DEPLETED_AIM) / made;
     out.push({
       code: 'grid.depleted', where, record: `segments:${r}`, species: names, node, x: spec.grid.x[node], cell: h, error, severity: made,
-      message: `The ${figLength(h)} cells at ${where} are too long for how fast ${list} ${names.length > 1 ? 'run' : 'runs'} out there: the flow there may read about ${size} (or, with the current held, the voltage too small). ${cutCells(model.definition, spec, node, finer)}.`,
+      message: `The flow at ${where} may read about ${size} (or, with the current held, the voltage too small): ${list} ${names.length > 1 ? 'run' : 'runs'} out there faster than the grid this was calculated on can follow.`,
+      fix: `${cutCells(model.definition, spec, node, finer)} (its cells are ${figLength(h)} long there now).`,
       detail: `region:${r}: its ions thin out within single cells, worst at ${where}, where the field steepens inside the cell and Scharfetter–Gummel, which holds it constant, passes more than the solution could: of the fall in concentration its fluxes ask for along the region (Σ|N|h/D), part is missing. So a limiting current reads about ${(100 * error).toPrecision(3)}% too large, and goes on climbing with the voltage where it should level off. Cells of ${finer.toPrecision(2)} m there should bring that to ${100 * DEPLETED_AIM}%`,
     });
   }
@@ -870,7 +878,8 @@ function trapped(model, u, uLo, Vhat) {
     const { r, i, side, node, share, cell } = worst, name = species[i].name, m = (v) => Number(v.toPrecision(2)).toExponential();
     out.push({
       code: 'grid.front', where: nodeWords(model.spec, node), record: `segments:${r}`, species: name, side, node, x: grid.x[node], cell, share, severity: share,
-      message: `The change in ${name} at ${nodeWords(model.spec, node)} is still inside the first cell (${figLength(cell)}), so its flow there, or its change in concentration, reads too small for now, by up to all of it. ${cutCells(model.definition, model.spec, node, cell / 4)} if this moment matters.`,
+      message: `For now the flow of ${name} at ${nodeWords(model.spec, node)}, or its change in concentration, reads too small, by up to all of it: the change there is still thinner than ${figLength(cell)}, too thin for the grid. It passes as it spreads.`,
+      fix: `${cutCells(model.definition, model.spec, node, cell / 4)} if this moment matters (its first cell is ${figLength(cell)} now).`,
       detail: `region:${r}: at this moment ${name}'s front is still inside the first cell at ${nodeWords(model.spec, node)}, ${m(cell)} m long, so the grid can't show how steep it is: the flux there reads too small (a current just after a concentration step, by anything up to all of it), or, where the current is set, the concentration there has moved too little. It passes once the front is a few cells deep. If this moment matters, give the region a finer hmin (a quarter of this one to start with) and compare`,
     });
   }

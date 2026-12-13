@@ -401,7 +401,7 @@ settled near full (x̄ 0.62 to 0.98), and 2.0's is symmetric about half full.
 | `bulkReactions[k]` | still a record with per-node `rate` and integrated `total`. `regions` lists the names where it runs (1.x gave a total for each region). `path` and `equation` identify the reaction | — |
 | (none: what a light generated) | `light[name]`, `{ rate, total, multiple }`, read as `bulkReactions` are | — |
 | `electrodes[k]` | `electrodes['A\|B']`, by the face's name, as `interfaces`, `ports` and `terminals` | `ResultError: r.electrodes[0] became r.electrodes[name] in 2.0, by the face's name 'A\|B'…` |
-| `warnings`, strings | `[{ code, message, where }]`, on every verb | — |
+| `warnings`, strings | `[{ code, message, fix, detail, where }]`, on every verb | — |
 | `trace.t`, `.current`, `.voltage`, `.charge` | `trace.t`, `trace.terminals[name].{ current, V, passed }`, row 0 the call's start t0⁺ (1.x's recorder's start frame) | change 4 |
 | `trace.probes` | `record.probes`, read as `r.trace.probes` | — |
 
@@ -533,7 +533,7 @@ head, and a uniporter against the closed form in series with diffusion.)
 | `trap(lib, opts)` → `{ library, bulkReactions, c0, c0For }` | `trap(piece, opts)` → `{ library, bulkReactions, c0, trap }`, plain; `t.c0For(doping)` → `trapC0(t, doping)` | reading `t.c0For` throws a `KitError` naming `trapC0` |
 | `ghkCurrent`, `henderson`, `planck` | the same (refusals a `KitError`) | — |
 | `vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge` | the same, reading a 2.0 definition (its library merged) | — |
-| `unitWarnings(def)` → strings `'path: message'` | `unitWarnings(def)` → `[{ code: 'units.D', message: 'path: …', where: 'path' }]`, on 2.0's spelling | — |
+| `unitWarnings(def)` → strings `'path: message'` | `unitWarnings(def)` → `[{ code: 'units.D', message, fix: 'path: …', where: 'path' }]`, on 2.0's spelling | — |
 | `describe(def)` | `describe(def)` of a 2.0 definition, compiled first (a definition 2.0 refuses throws its `DefinitionError`); faces by name, and a light's line | — |
 | `check(dev, sol)` → items `converged`, `solution`, `warnings`, `balance`, `conservation`, `grid`, `order` | `check(r)`, the result knowing its device: items `result` (the call answered, with a solution: a carried state is a start, and fails), `warnings`, then for a steady state `balance` (each species' ledger, from the compiled channels: every feature's terms), `power` (new: the second law's book, what the terminals and light bring in = what is dissipated, which sees a state not steady inside where the ledgers' transport telescopes away), `grid` (`dev.regrid` twice as fine, the state carried there and solved), `order` (the species reversed by `dev.edit`); for a stepped state `conservation` (each conserved amount against the call's start, less what a current drive brought in: 1.x checked closed stretches against the definition's) and `grid` (false for a wall charge confined to one oversized half-cell, otherwise null). No `solution` item: a result is a value, never stale | `KitError: check takes a result in 2.0: check(r) (1.x's check(dev, sol) took the device and its solution; a 2.0 result knows its device)` |
 | (new) where the power goes | kit `dissipation(r)`: `check(r)`'s power book split by mechanism (each species' transport, each reaction, each face's transfer), by place and along x (W/m³ per node, a face's part a sheet at its x), the parts summing to its total; a steady state only, a transient refused, saying why ([kit](checking.md#where-the-power-goes)) | — |

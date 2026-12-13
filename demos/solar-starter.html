@@ -36,6 +36,7 @@
 <span id="Gout"></span>
 <div id="readout"></div>
 <div id="figure"></div>
+<small id="status"></small>
   </div>
   <h2>Checks before you build on it</h2>
   <p>At G = 50 mol/(m³·s) the cell gives J<sub>sc</sub> = 23.99 mA/cm² and V<sub>oc</sub> = 0.5583 V. The
@@ -46,7 +47,7 @@
     F·G·(101 µm) the light makes: the base is thinner than the diffusion length, and its back contact
     recombines what reaches it. A terminal's current, <code>r.terminals.right.current</code>, is into the
     device, and the photocurrent leaves through the p side's contact on the right, so the current delivered
-    is its negative. A solve that fails says why when its result is read, and the readout shows it. The fill
+    is its negative. A solve that fails says why when its result is read, and the line under the figure shows it. The fill
     factor is read at the 20 mV sweep points.</p>
   <h2>The whole page</h2>
   <pre class="recipe" id="recipe"><code>&lt;!doctype html&gt;
@@ -56,9 +57,10 @@
 &lt;span id="Gout"&gt;&lt;/span&gt;
 &lt;div id="readout"&gt;&lt;/div&gt;
 &lt;div id="figure"&gt;&lt;/div&gt;
+&lt;small id="status"&gt;&lt;/small&gt;
 &lt;script type="module"&gt;
 import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/index.js';
-import { ohmic, semiconductor } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
+import { ohmic, semiconductor, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
 import { compileInWorker } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/worker.js';
 import { lineChart, terminalCurve } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/plot.js';
 
@@ -99,7 +101,7 @@ function plot(light, Jsc, Voc) {
   return lineChart([{ ...light, label: 'in the light' }, shifted], { ylim: [-5, 55], points: [{ x: Voc, y: 0, label: 'V_oc' }] });
 }
 async function show(G) {
-  const readout = document.getElementById('readout');
+  const readout = document.getElementById('readout'), status = document.getElementById('status');
   let lit;
   try {
     darkCell ??= await compileInWorker(cell(0));
@@ -108,10 +110,11 @@ async function show(G) {
     const light = await curve(lit), Jsc = light.y[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
     const mpp = Math.max(...volts.map((V, k) =&gt; V * light.y[k])); // mW/cm²
     const superposed = (await atCurrent(darkCell, Jsc * 10)).terminals.right.V; // the dark cell, driven at J_sc: where superposition puts V_oc
-    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²` + open.warnings.filter((w) =&gt; !w.note).map((w) =&gt; ` · Warning: ${w.message}`).join('');
+    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²`;
+    status.textContent = statusLine(open); // what can't be trusted in it, if anything
     document.getElementById('figure').innerHTML = plot(light, Jsc, Voc);
   } catch (e) {
-    readout.textContent = `no answer at G = ${G}: ${e.message}`; // a solve that fails says why when read
+    status.textContent = statusLine(e); // (a solve that fails says why when read)
   } finally {
     lit?.release(); // (frees the lit cell in the Worker)
   }
@@ -142,7 +145,7 @@ update();
 </main>
 <script type="module">
 import { units } from '../src/index.js';
-import { ohmic, semiconductor } from '../src/kit.js';
+import { ohmic, semiconductor, statusLine } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
 import { lineChart, terminalCurve } from '../src/plot.js';
 
@@ -183,7 +186,7 @@ function plot(light, Jsc, Voc) {
   return lineChart([{ ...light, label: 'in the light' }, shifted], { ylim: [-5, 55], points: [{ x: Voc, y: 0, label: 'V_oc' }] });
 }
 async function show(G) {
-  const readout = document.getElementById('readout');
+  const readout = document.getElementById('readout'), status = document.getElementById('status');
   let lit;
   try {
     darkCell ??= await compileInWorker(cell(0));
@@ -192,10 +195,11 @@ async function show(G) {
     const light = await curve(lit), Jsc = light.y[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
     const mpp = Math.max(...volts.map((V, k) => V * light.y[k])); // mW/cm²
     const superposed = (await atCurrent(darkCell, Jsc * 10)).terminals.right.V; // the dark cell, driven at J_sc: where superposition puts V_oc
-    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²` + open.warnings.filter((w) => !w.note).map((w) => ` · Warning: ${w.message}`).join('');
+    readout.textContent = `J_sc = ${Jsc.toFixed(2)} mA/cm², V_oc = ${Voc.toFixed(4)} V (superposition: ${superposed.toFixed(4)} V), fill factor ${(mpp / (Jsc * Voc)).toFixed(3)}, P_max = ${mpp.toFixed(2)} mW/cm²`;
+    status.textContent = statusLine(open); // what can't be trusted in it, if anything
     document.getElementById('figure').innerHTML = plot(light, Jsc, Voc);
   } catch (e) {
-    readout.textContent = `no answer at G = ${G}: ${e.message}`; // a solve that fails says why when read
+    status.textContent = statusLine(e); // (a solve that fails says why when read)
   } finally {
     lit?.release(); // (frees the lit cell in the Worker)
   }

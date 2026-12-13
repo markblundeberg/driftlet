@@ -200,5 +200,5 @@ export function modeShapes(model, mode) {
 export function leftMissing(unmapped, nulls) {
   const detail = unmapped.length ? `every mode's left is null: the device stores on rows no readout names (${unmapped.join(', ')}), so a left in the readouts would pair with its profile short of 1`
     : nulls ? `${nulls} mode${nulls > 1 ? 's have' : ' has'} a null left: normalised against its profile (left·profile = 1), it isn't representable in doubles` : null;
-  return detail && { code: 'stability.left', note: true, message: 'The verdict and the modes stand. Only mode.left, what each mode answers to, is null here; nothing to change unless you read it.', detail };
+  return detail && { code: 'stability.left', note: true, message: 'The verdict and the modes stand. Only what each mode answers to (its left shape) could not be given.', fix: 'Nothing to change, unless you read mode.left, which is null here.', detail };
 }

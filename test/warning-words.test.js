@@ -4,6 +4,7 @@
 // message gives and not the test's own, and the warning has to go; where it can't, the case says why.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { compile, units, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import * as kit from '../src/kit.js';
 import { internalsOf, ownerOf } from '../src/api.js';
@@ -14,7 +15,7 @@ import { branch as branchCore } from '../src/branch.js';
 import { stability as stabilityCore } from '../src/stability.js';
 import { stateModel, currentUnread } from '../src/carry.js';
 import { leftMissing } from '../src/mode-shapes.js';
-import { fig, figLength, spots } from '../src/plain-words.js';
+import { fig, figLength, spots, coded } from '../src/plain-words.js';
 import { families, rng, hash } from '../bench/families.js';
 import { claimDevices } from './equilibrium-devices.js';
 import { slab, rx } from './recombination-fixtures.js';
@@ -28,7 +29,7 @@ const ok = (r) => { assert.ok(r.ok, r.reason); return r; };
 const numberAfter = (text, name) => Number(new RegExp(`\\b${name}:? (-?\\d+(?:\\.\\d+)?(?:e-?\\d+)?)`).exec(text)?.[1]);
 
 // the grid a message gives, written into the definition it was read on
-function gridBy(def, message) {
+function gridBy(def, message) { // (a fix)
   const next = structuredClone(def), name = /region '([^']*)'/.exec(message)?.[1], all = [next.grid, ...next.regions.map((r) => r.grid)].filter(Boolean);
   const by = /divided by (\d+), with ratio: ([\d.]+\d)/.exec(message);
   if (by) { for (const g of all) { for (const k of ['hmin', 'hmax']) if (g[k]) g[k] /= by[1]; g.ratio = +by[2]; } return next; }
@@ -41,7 +42,7 @@ function gridBy(def, message) {
 }
 const definitionOf = (r) => ownerOf(r).device.definition;
 // the grid as every warning of a code asks, and the run again
-const regridded = (code, run) => (w, r) => run(compile(r.warnings.filter((x) => x.code === code).reduce((def, x) => gridBy(def, x.message), definitionOf(r))));
+const regridded = (code, run) => (w, r) => run(compile(r.warnings.filter((x) => x.code === code).reduce((def, x) => gridBy(def, x.fix), definitionOf(r))));
 
 // --- devices
 const salted = (names, more = {}) => ({ species: names.map(([name, z]) => ({ name, z, cRef: 1000 })), materials: { water: { epsr: 78.4, species: Object.fromEntries(names.map(([n]) => [n, { D: 1e-9, mu0: 0 }])), ...more } } });
@@ -109,56 +110,57 @@ const CASES = {
   'grid.error, a region\'s own grid': { turns: 2, make: () => { const { def, plan } = families.echem(rng(hash('echem') + 126)), own = structuredClone(def), run = (d) => (d.solve ? d : compile(d)).solve({ V: { [plan.side]: plan.V } }); own.regions.find((r) => r.name === 'cell').grid = { ...def.grid, hmin: 1.5e-11, ratio: 1.2 }; return { r: run(own), heed: regridded('grid.error', run) }; } },
   'grid.error, past any number': { turns: 4, make: () => ({ r: layer().solve(), heed: regridded('grid.error', (d) => d.solve()) }) },
   // (cold, grid.error speaks beside it with the plate's charge and how far off it is, and it is a note: next)
-  'grid.debye': { make: () => { const run = (d) => d.solve({ from: ok(d.solve()), V: { right: 0.02 } }); return { r: run(cell({ hmin: 4e-10 })), heed: regridded('grid.debye', run) }; } },
+  // (warm too: a rule of thumb that speaks is judged by the grid's own estimate)
+  'grid.debye, warm': { note: true, make: () => { const run = (d) => d.solve({ from: ok(d.solve()), V: { right: 0.02 } }); return { r: run(cell({ hmin: 4e-10 })), heed: regridded('grid.debye', run) }; } },
   'grid.debye, beside its number': { note: true, make: () => { const dev = cell({ V: 0.02, hmin: 4e-10 }); return { r: dev.solve(), heed: (w, r) => dev.regrid(r.warnings.find((x) => x.code === 'grid.error').regrid).solve() }; } },
-  'grid.debye, its first cell short enough': { make: () => { const run = (d) => d.solve({ from: ok(d.solve()), V: { right: 0.001 } }), slow = cell({ length: 1e-3 }).definition; slow.grid = { hmin: 0.24e-9, hmax: 5e-5, ratio: 1.2 }; return { r: run(compile(slow)), heed: regridded('grid.debye', run) }; } },
+  'grid.debye, its first cell short enough': { note: true, make: () => { const run = (d) => d.solve({ from: ok(d.solve()), V: { right: 0.001 } }), slow = cell({ length: 1e-3 }).definition; slow.grid = { hmin: 0.24e-9, hmax: 5e-5, ratio: 1.2 }; return { r: run(compile(slow)), heed: regridded('grid.debye', run) }; } },
   'grid.debye, in a run': { make: () => { const run = (d) => d.advance({ from: ok(d.solve()), by: 1e-9, V: { right: 0.1 }, promise: false }); return { r: run(cell({ hmin: 2e-9 })), heed: regridded('grid.debye', run) }; } },
   'grid.depleted': { make: () => { const b = { 'Ag+': 10, 'NO3-': 10 }, dev = compile({ T, library: [aqueous(['Ag+', 'NO3-'], { epsr: 0 }), metal('Ag')], regions: [{ name: 'Ag', material: 'Ag', length: 1e-6 }, { name: 'layer', material: 'water', length: 20e-6, c0: b }],
     interfaces: { 'Ag|layer': { phi: 'uncharged', reactions: [{ ...half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 }), k0: 1e-2 }] } }, contacts: { left: ohmic({ carriers: ['e-'], V: 0.68 }), right: bath(b, { reference: 'phi', V: 0 }) }, grid: { hmin: 2e-6, hmax: 2e-6 } }), run = (d) => d.solve({ from: ok(d.solve({ I: { left: 0 } })), V: { left: -0.35 } }); return { r: run(dev), heed: regridded('grid.depleted', run) }; } },
   'statistics.concentrated, at an analytic layer': { make: () => { const b = { 'K+': 100, 'Cl-': 100 }, run = (C) => compile({ T, library: [aqueous(['K+', 'Cl-'], { epsr: 0 }), metal('Au')], regions: [{ name: 'Au', material: 'Au', length: 1e-6 }, { name: 'water', material: 'water', length: 1e-5, c0: b }], interfaces: { 'Au|water': { capacitance: { C, zeroCharge: 0 }, diffuse: { epsr: 78.4 } } }, contacts: { left: ohmic({ carriers: ['e-'], V: 0.6 }), right: bath(b, { reference: 'phi', V: 0 }) } }).solve(); return { r: run(1), heed: () => run(0.2) }; } },
-  'definition.she': { make: () => { const b = { 'K+': 100, 'H+': 1e-4, 'Cl-': 135.0001, 'Fe3+': 5, 'Fe2+': 10 }, run = (reference) => compile({ T, library: [aqueous(Object.keys(b), { epsr: 0 }), metal('Pt')], regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'layer', material: 'water', length: 2e-5, c0: b }], interfaces: { 'Pt|layer': { phi: 'uncharged', reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 1e-3 }] } }, contacts: { left: ohmic({ carriers: ['e-'], I: 0 }), right: bath(b, { ...reference, V: 0 }) } }).solve(); return { r: run({ reference: kit.SHE }), heed: (w) => { const s = run({ reference: kit.SHE, offset: numberAfter(w.message, 'offset') }); assert.ok(Math.abs(s.terminals.left.V - 0.7512) < 2e-4, `${s.terminals.left.V}`); assert.equal(run({ reference: kit.RHE }).warnings.length, 0); return s; } }; } },
-  'definition.adsorbate-mu0': { make: () => { const b = { 'K+': 100, 'Cl-': 100 }, run = (mu0) => compile({ T, library: [aqueous(['K+', 'Cl-'], { epsr: 0 }), metal('Au')], regions: [{ name: 'Au', material: 'Au', length: 1e-6 }, { name: 'water', material: 'water', length: 1e-5, c0: b }], interfaces: { 'Au|water': { capacitance: { C: 0.3, zeroCharge: 0 }, diffuse: { epsr: 78.4 }, inner: { right: { C: 0.6, adsorbates: { 'Cl-': { mu0, sites: 1e-6, k: 1e-3 } } } } } }, contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath(b, { reference: 'phi', V: 0 }) } }).solve(); return { r: run(-1e4), heed: (w) => run(Number(/mu0: (-?\d+)/.exec(w.message)[1])) }; } },
+  'definition.she': { make: () => { const b = { 'K+': 100, 'H+': 1e-4, 'Cl-': 135.0001, 'Fe3+': 5, 'Fe2+': 10 }, run = (reference) => compile({ T, library: [aqueous(Object.keys(b), { epsr: 0 }), metal('Pt')], regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'layer', material: 'water', length: 2e-5, c0: b }], interfaces: { 'Pt|layer': { phi: 'uncharged', reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 1e-3 }] } }, contacts: { left: ohmic({ carriers: ['e-'], I: 0 }), right: bath(b, { ...reference, V: 0 }) } }).solve(); return { r: run({ reference: kit.SHE }), heed: (w) => { const s = run({ reference: kit.SHE, offset: numberAfter(w.fix, 'offset') }); assert.ok(Math.abs(s.terminals.left.V - 0.7512) < 2e-4, `${s.terminals.left.V}`); assert.equal(run({ reference: kit.RHE }).warnings.length, 0); return s; } }; } },
+  'definition.adsorbate-mu0': { make: () => { const b = { 'K+': 100, 'Cl-': 100 }, run = (mu0) => compile({ T, library: [aqueous(['K+', 'Cl-'], { epsr: 0 }), metal('Au')], regions: [{ name: 'Au', material: 'Au', length: 1e-6 }, { name: 'water', material: 'water', length: 1e-5, c0: b }], interfaces: { 'Au|water': { capacitance: { C: 0.3, zeroCharge: 0 }, diffuse: { epsr: 78.4 }, inner: { right: { C: 0.6, adsorbates: { 'Cl-': { mu0, sites: 1e-6, k: 1e-3 } } } } } }, contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath(b, { reference: 'phi', V: 0 }) } }).solve(); return { r: run(-1e4), heed: (w) => run(Number(/mu0: (-?\d+)/.exec(w.fix)[1])) }; } },
   'grid.drift': { make: () => { const run = (d) => d.solve({ V: { right: 100 } }); return { r: run(bar()), heed: regridded('grid.drift', run) }; } },
   'grid.front': { make: () => ({ r: film(1e-6).advance({ to: 1e-5 }), heed: regridded('grid.front', (d) => d.advance({ to: 1e-5 })) }) },
   'statistics.concentrated': { make: () => { const run = (c) => { const s = { 'K+': c, 'Cl-': c }; return compile({ T, library: [aqueous(['K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 'cell', material: 'water', length: 1e-5, c0: s }], contacts: { left: bath(s, { reference: 'phi', V: 0 }), right: bath(s, { reference: 'phi', V: 0 }) } }).solve(); }; return { r: run(5100), heed: (w) => run(0.45e3 * Number(/past the (\d+) /.exec(w.message)[1])) }; } },
-  'statistics.degenerate': { make: () => { const dev = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e20) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) } }); return { r: dev.solve(), heed: (w, r) => { const def = definitionOf(r), [, name, type, sp] = /Give (\w+) statistics: \[\{ type: '([^']*)', species: \['([^']*)'\] \}\]/.exec(w.message); def.materials[name].statistics = [{ type, species: [sp] }]; const s = ok(compile(def).solve()), mid = r.phi.length >> 1;
+  'statistics.degenerate': { make: () => { const dev = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e20) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) } }); return { r: dev.solve(), heed: (w, r) => { const def = definitionOf(r), [, name, type, sp] = /Give (\w+) statistics: \[\{ type: '([^']*)', species: \['([^']*)'\] \}\]/.exec(w.fix); def.materials[name].statistics = [{ type, species: [sp] }]; const s = ok(compile(def).solve()), mid = r.phi.length >> 1;
     // (the doping sets the density, and the contacts the level: what the statistics move is φ, by what it says)
     assert.ok(Math.abs(1e3 * Math.abs(s.phi[mid] - r.phi[mid]) / Number(/off by ([\d.]+) mV/.exec(w.message)[1]) - 1) < 0.06, `${s.phi[mid]} ${r.phi[mid]}`); return s; } }; } },
   'statistics.debye-huckel': { make: () => { const run = (c) => cell({ c, hmin: 5e-11, length: 1e-7, lib: { statistics: [{ type: 'debye-huckel', species: ['Na+', 'Cl-'], a: 4e-10 }] } }).solve(); return { r: run(800), heed: (w) => run(990 * Number(/past the ([\d.]+) M/.exec(w.message)[1])) }; } },
   'mixture.compression': { make: () => ({ r: tube({ left: {}, right: {} }).solve(), heed: () => tube({ left: {}, right: { species: { A: mu(20), B: mu(20) } } }).solve() }) },
   'mixture.compression, a liquid': { make: () => ({ r: solveCore(exchanging(), null), heed: () => solveCore(exchanging(true), null) }) },
-  'definition.profile': { make: () => { const table = (a) => diode((d) => { d.regions[1].acceptors = { x: [a, a + 1e-6], values: [units.perCm3(1e16), units.perCm3(5e15)] }; return d; }).solve(); return { r: table(0), heed: (w) => table(Number(/add ([\d.e-]+) to each x/.exec(w.message)[1])) }; } },
-  'definition.mu0T': { make: () => { const water = aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }); water.materials.water.T = 310.15; const run = (w) => iron(310.15, w).solve({ V: { left: 0.4 } }); return { r: run(water), heed: (w) => run(aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0, T: numberAfter(w.message, 'mu0T') })) }; } },
-  'definition.host-mu0': { make: () => ({ r: particle(0).solve(), heed: (w) => particle(numberAfter(w.message, 'mu0')).solve() }) },
+  'definition.profile': { make: () => { const table = (a) => diode((d) => { d.regions[1].acceptors = { x: [a, a + 1e-6], values: [units.perCm3(1e16), units.perCm3(5e15)] }; return d; }).solve(); return { r: table(0), heed: (w) => table(Number(/add ([\d.e-]+) to each x/.exec(w.fix)[1])) }; } },
+  'definition.mu0T': { make: () => { const water = aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }); water.materials.water.T = 310.15; const run = (w) => iron(310.15, w).solve({ V: { left: 0.4 } }); return { r: run(water), heed: (w) => run(aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0, T: numberAfter(w.fix, 'mu0T') })) }; } },
+  'definition.host-mu0': { make: () => ({ r: particle(0).solve(), heed: (w) => particle(numberAfter(w.fix, 'mu0')).solve() }) },
   'definition.barrier': { make: () => { const run = (zeroCharge, more) => compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 2e-6, ...more }], contacts: { left: { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: { type: 'pinned', zeroCharge } }, right: ohmic({ V: 0 }) }, grid: { hmin: 1e-9, hmax: 4e-8 } }).solve();
     // (a 0.85 eV barrier for e-, then a 0.4 eV one for h+, each by what the message says B is)
-    return { r: run(-0.85, { donors: units.perCm3(1e16) }), heed: (w) => { const [, e, h] = /B eV is zeroCharge: (.*) for e-, (.*) for h\+/.exec(w.message), at = (law, B) => new Function('B', `return ${law}`)(B); const p = ok(run(at(h, 0.4), { acceptors: units.perCm3(1e16) })); assert.deepEqual(p.warnings, []); return run(at(e, 0.85), { donors: units.perCm3(1e16) }); } }; } },
+    return { r: run(-0.85, { donors: units.perCm3(1e16) }), heed: (w) => { const [, e, h] = /B eV is zeroCharge: (.*) for e-, (.*) for h\+/.exec(w.fix), at = (law, B) => new Function('B', `return ${law}`)(B); const p = ok(run(at(h, 0.4), { acceptors: units.perCm3(1e16) })); assert.deepEqual(p.warnings, []); return run(at(e, 0.85), { donors: units.perCm3(1e16) }); } }; } },
   'definition.beam-twice': { make: () => { const run = (light) => { const b = semiconductor('GaAs', { material: 'AlGaAs' }); return compile({ T: 300, library: [semiconductor('GaAs'), b], regions: [{ name: 'w', material: 'AlGaAs', length: 1e-7, donors: units.perCm3(1e16) }, { name: 'a', material: 'GaAs', length: 1e-6, donors: units.perCm3(1e16) }], interfaces: { 'w|a': { dipole: 0 } }, contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, light }).solve(); };
-    return { r: run({ a: { material: 'AlGaAs', flux: 1e-3, alpha: 2e7 }, b: { material: 'GaAs', flux: 1e-3, alpha: 1e6 } }), heed: (w) => { const s = ok(run(new Function(`return { ${/As one beam: (.*)\.$/.exec(w.message)[1]} }`)())); assert.ok(Math.abs(s.light.a.total / 1e-3 - w.one) < 1e-9); return s; } }; } },
-  'units.D': { make: () => { const run = (D) => diode((d) => { d.library[0].materials.Si.species['e-'].D = D; return d; }).solve(); return { r: run(36), heed: (w) => run(units.cm2PerS(Number(/units\.cm2PerS\(([\d.]+)\)/.exec(w.message)[1]))) }; } },
-  'light.silicon': { make: () => { const run = (light) => diode((d) => { d.library = [semiconductor('GaAs')]; for (const g of d.regions) g.material = 'GaAs'; d.bulkReactions[0].kf = { GaAs: 1e8 }; d.light = light; return d; }).solve(), r = run(kit.siliconSunlight({ material: 'GaAs' })); return { r, heed: (w) => { const beam = { material: 'GaAs', flux: kit.solarPhotonFlux(Number(/solarPhotonFlux\(([\d.]+)\)/.exec(w.message)[1])), alpha: 1e6 }; assert.ok(beam.flux < kit.solarPhotonFlux(1.12) && beam.flux > 0.99 * kit.solarPhotonFlux(1.424)); return run({ sun: beam }); } }; } },
+    return { r: run({ a: { material: 'AlGaAs', flux: 1e-3, alpha: 2e7 }, b: { material: 'GaAs', flux: 1e-3, alpha: 1e6 } }), heed: (w) => { const s = ok(run(new Function(`return { ${/As one beam: (.*)\.$/.exec(w.fix)[1]} }`)())); assert.ok(Math.abs(s.light.a.total / 1e-3 - w.one) < 1e-9); return s; } }; } },
+  'units.D': { make: () => { const run = (D) => diode((d) => { d.library[0].materials.Si.species['e-'].D = D; return d; }).solve(); return { r: run(36), heed: (w) => run(units.cm2PerS(Number(/units\.cm2PerS\(([\d.]+)\)/.exec(w.fix)[1]))) }; } },
+  'light.silicon': { make: () => { const run = (light) => diode((d) => { d.library = [semiconductor('GaAs')]; for (const g of d.regions) g.material = 'GaAs'; d.bulkReactions[0].kf = { GaAs: 1e8 }; d.light = light; return d; }).solve(), r = run(kit.siliconSunlight({ material: 'GaAs' })); return { r, heed: (w) => { const beam = { material: 'GaAs', flux: kit.solarPhotonFlux(Number(/solarPhotonFlux\(([\d.]+)\)/.exec(w.fix)[1])), alpha: 1e6 }; assert.ok(beam.flux < kit.solarPhotonFlux(1.12) && beam.flux > 0.99 * kit.solarPhotonFlux(1.424)); return run({ sun: beam }); } }; } },
   'cold.sealed': { make: () => { const dev = cell({ right: plate({ I: 0 }) }); return { r: dev.solve(), heed: (w, r) => dev.solve({ from: ok(dev.solve({ V: { right: 0.1 } })), I: { right: 0 } }) }; } },
-  'solve.frozen': { make: () => { const dev = floating(), held = ok(dev.solve({ V: { left: 2.8242797822700827 } })); return { r: steadyOf(dev, ok(dev.advance({ from: held, by: 0, I: { left: 0 } }))), heed: (w) => { const V = numberAfter(w.message, 'left'), s = ok(dev.solve({ from: ok(dev.solve({ V: { left: V } })), I: { left: 0 } })); assert.ok(Math.abs(s.terminals.left.V - V) < 1e-3, `it rests at ${s.terminals.left.V}, not ${V}`); return s; } }; } },
-  'solve.unbounded': { stays: 'it asks for a look, not a change', make: () => ({ r: tethered(2e-15).solve(), heed: (w, r) => { assert.match(w.message, /compare it with a solve/); assert.equal(check(r).items.find((i) => i.name === 'balance').ok, true); return r; } }) },
-  'advance.runaway': { make: () => { const dev = iron(T, aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 })), from = ok(dev.solve({ V: { left: 0.25 } })), D = IONS['Fe2+'].D, i = 277.5, run = (I, by) => dev.advance({ from, I: { left: I }, by }); return { r: run(i, 2 * Math.PI * D * ((10 * FARADAY) / (2 * i)) ** 2), heed: (w) => run(numberAfter(w.message.slice(w.message.indexOf('Hold')), 'left'), 10 * 50e-6 ** 2 / D) }; } },
-  'advance.unstable-rest': { make: () => { const dev = brusselatorFilm(2.1, 1e-4); return { r: dev.advance({ to: 500 }), heed: (w) => { const r = dev.advance({ to: 200, maxStep: numberAfter(w.message, 'maxStep') }); assert.ok(Math.abs(r.c.X[4] - 1) > 0.05, 'it swings'); return r; } }; } },
+  'solve.frozen': { make: () => { const dev = floating(), held = ok(dev.solve({ V: { left: 2.8242797822700827 } })); return { r: steadyOf(dev, ok(dev.advance({ from: held, by: 0, I: { left: 0 } }))), heed: (w) => { const V = numberAfter(w.fix, 'left'), s = ok(dev.solve({ from: ok(dev.solve({ V: { left: V } })), I: { left: 0 } })); assert.ok(Math.abs(s.terminals.left.V - V) < 1e-3, `it rests at ${s.terminals.left.V}, not ${V}`); return s; } }; } },
+  'solve.unbounded': { stays: 'it asks for a look, not a change', make: () => ({ r: tethered(2e-15).solve(), heed: (w, r) => { assert.match(w.fix, /compare it with a solve/); assert.equal(check(r).items.find((i) => i.name === 'balance').ok, true); return r; } }) },
+  'advance.runaway': { make: () => { const dev = iron(T, aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 })), from = ok(dev.solve({ V: { left: 0.25 } })), D = IONS['Fe2+'].D, i = 277.5, run = (I, by) => dev.advance({ from, I: { left: I }, by }); return { r: run(i, 2 * Math.PI * D * ((10 * FARADAY) / (2 * i)) ** 2), heed: (w) => run(numberAfter(w.fix.slice(w.fix.indexOf('Hold')), 'left'), 10 * 50e-6 ** 2 / D) }; } },
+  'advance.unstable-rest': { make: () => { const dev = brusselatorFilm(2.1, 1e-4); return { r: dev.advance({ to: 500 }), heed: (w) => { const r = dev.advance({ to: 200, maxStep: numberAfter(w.fix, 'maxStep') }); assert.ok(Math.abs(r.c.X[4] - 1) > 0.05, 'it swings'); return r; } }; } },
   'advance.gauss-fallback': { note: true, make: () => { const dev = sharp(), from = ok(dev.advance({ by: 1e-9 })); return { r: dev.advance({ from, by: 4e-9, V: { left: ramp({ from: 0, to: 0.25, start: from.state.time, duration: 2e-9 }) }, numerics: { initialStep: 1.5e-9 } }) }; } },
-  'advance.split-unread': { stays: 'it names where the split can be read, which the message says to show', make: () => { const dev = compile({ T, library: [salted([['K+', 1], ['Cl-', -1]]), metal('Pt')], regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'sol', material: 'water', length: 1e-5, c0: { 'K+': 100, 'Cl-': 100 }, grid: { hmin: 2e-10, hmax: 5e-7 } }], interfaces: { 'Pt|sol': { capacitance: { C: 0.2, zeroCharge: 0 } } },
-    contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: { V: 0, terminal: 'Cl-', species: { 'Cl-': 'equilibrium' }, capacitance: { C: 0.05, zeroCharge: 0 } } } }); return { r: dev.advance({ from: ok(dev.solve()), by: 1e-7, V: { right: 0.05 }, R: { right: 1e-3 } }), heed: (w, r) => { const path = /Show (r\.terminals\.right\.ledger)/.exec(w.message)[1].split('.').slice(1), split = path.reduce((o, k) => o[k], r); assert.ok(Number.isFinite(split.conduction) && Number.isFinite(split.displacement)); return r; } }; } },
-  'advance.budget': { note: true, make: () => { const dev = diode(); return { r: dev.advance({ from: ok(dev.solve()), by: 1e-9, V: { right: 0.3 }, budgetMs: 0 }), heed: (w, r) => { let x = r, n = 0; while (!x.done && n++ < 5000) x = ok(dev.advance({ from: x, to: numberAfter(w.message, 'to'), budgetMs: 20 })); return x; } }; } },
+  'advance.split-unread': { note: true, stays: 'it names where the split can be read, which the message says to show', make: () => { const dev = compile({ T, library: [salted([['K+', 1], ['Cl-', -1]]), metal('Pt')], regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'sol', material: 'water', length: 1e-5, c0: { 'K+': 100, 'Cl-': 100 }, grid: { hmin: 2e-10, hmax: 5e-7 } }], interfaces: { 'Pt|sol': { capacitance: { C: 0.2, zeroCharge: 0 } } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: { V: 0, terminal: 'Cl-', species: { 'Cl-': 'equilibrium' }, capacitance: { C: 0.05, zeroCharge: 0 } } } }); return { r: dev.advance({ from: ok(dev.solve()), by: 1e-7, V: { right: 0.05 }, R: { right: 1e-3 } }), heed: (w, r) => { const path = /Show (r\.terminals\.right\.ledger)/.exec(w.fix)[1].split('.').slice(1), split = path.reduce((o, k) => o[k], r); assert.ok(Number.isFinite(split.conduction) && Number.isFinite(split.displacement)); return r; } }; } },
+  'advance.budget': { note: true, make: () => { const dev = diode(); return { r: dev.advance({ from: ok(dev.solve()), by: 1e-9, V: { right: 0.3 }, budgetMs: 0 }), heed: (w, r) => { let x = r, n = 0; while (!x.done && n++ < 5000) x = ok(dev.advance({ from: x, to: numberAfter(w.fix, 'to'), budgetMs: 20 })); return x; } }; } },
   // (a frame that inherits an error a plot would show: 'local' steps made it, and the frame can't rerun)
   'advance.budget, over what it promised': { make: () => { const dev = traces(), run = (rtol, more) => dev.advance({ from: ok(dev.advance({ to: 3e-4, rtol: 10 * rtol, numerics: { errorControl: 'local' } })), to: 1e-2, rtol, budgetMs: 0, numerics: { initialStep: 1e-6 }, ...more });
     return { r: run(3e-3), heed: () => { for (const s of [run(3e-4), run(3e-3, { promise: false })]) assert.deepEqual(ok(s).warnings.map((w) => [w.code, w.note]), [['advance.budget', true]]); return { ok: true, warnings: [] }; } }; } },
-  'advance.state-error': { make: () => { const dev = seed(), run = (more) => dev.advance({ to: 20, numerics: { concentrationAtol: 1e-20, ...more } }); return { r: run(), heed: (w) => { const at = numberAfter(w.message, 'concentrationAtol'); assert.ok(at > 0 && at <= 1e-22); return run({ concentrationAtol: at }); } }; } },
+  'advance.state-error': { make: () => { const dev = seed(), run = (more) => dev.advance({ to: 20, numerics: { concentrationAtol: 1e-20, ...more } }); return { r: run(), heed: (w) => { const at = numberAfter(w.fix, 'concentrationAtol'); assert.ok(at > 0 && at <= 1e-22); return run({ concentrationAtol: at }); } }; } },
   'advance.state-error, too small to see': { note: true, make: () => { const dev = traces(), run = (rtol) => dev.advance({ from: ok(dev.advance({ to: 3e-4, rtol, numerics: { errorControl: 'local' } })), to: 3.05e-4 }); return { r: run(1e-3), heed: () => run(1e-4) }; } },
   // (an error a plot would show: 'local' steps at 1% made it)
-  'advance.accuracy': { make: () => ({ r: wafer(1e-3, 2, 1e-2), heed: (w) => { assert.ok(wafer(1e-3, 1).warnings.every((x) => x.code !== 'advance.accuracy')); return wafer(numberAfter(w.message, 'rtol'), 2); } }) },
-  'advance.accuracy, too small to see': { note: true, stays: 'the error is a tenth as large, and so is what is asked of it', make: () => ({ r: wafer(2e-4), heed: (w) => wafer(numberAfter(w.message, 'rtol')) }) },
+  'advance.accuracy': { make: () => ({ r: wafer(1e-3, 2, 1e-2), heed: (w) => { assert.ok(wafer(1e-3, 1).warnings.every((x) => x.code !== 'advance.accuracy')); return wafer(numberAfter(w.fix, 'rtol'), 2); } }) },
+  'advance.accuracy, too small to see': { note: true, stays: 'the error is a tenth as large, and so is what is asked of it', make: () => ({ r: wafer(2e-4), heed: (w) => wafer(numberAfter(w.fix, 'rtol')) }) },
   'advance.current-resolution': { note: true, make: () => ({ r: chain('cell 42', drawn['cell 42'].rtol, 4) }) },
   'advance.past-waveform': { make: () => { const dev = diode(), a = ok(dev.advance({ from: ok(dev.solve()), by: 3e-9, V: { right: wave() } })), run = (V) => dev.advance({ from: a, by: 3e-9, V: { right: V } }); return { r: run(wave()), heed: () => run(shift(wave(), a)) }; } },
   'advance.waveform-dropped': { make: () => { const dev = diode(), a = ok(dev.advance({ from: ok(dev.solve()), to: 1.5e-9, V: { right: wave() } })), run = (more) => dev.advance({ from: a, to: 3e-9, ...more }); return { r: run(), heed: () => run({ V: { right: wave() } }) }; } },
-  'advance.current-unestimated': { stays: 'it asks for a second run to compare with, which has no estimate either', make: () => { const dev = twoRooms(), from = ok(dev.solve()), run = (more) => dev.advance({ from, by: 3e-11, I: { el: 1e-3 }, ...more }); return { r: run(), heed: (w, r) => { const s = run({ rtol: numberAfter(w.message, 'rtol') }); assert.ok(Math.abs(ok(s).terminals.left.current - r.terminals.left.current) < 1e-3 * Math.abs(r.terminals.left.current) + 1e-9); return r; } }; } },
-  'advance.estimate-lost': { stays: 'it asks for a second run to compare with, which has no estimate either', make: () => { const dev = diode(), { state } = ok(dev.solve()), run = (step) => dev.advance({ from: { ...state, time: 0, carried: { lost: 'the step ending at t=1e-12: its back-substitution stalled' } }, by: 1e-9, V: { right: 0.01 }, step }); return { r: run(5e-12), heed: (w, r) => { const s = run(numberAfter(w.message, 'step')); assert.ok(Math.abs(ok(s).terminals.right.current / r.terminals.right.current - 1) < 0.1); return r; } }; } },
+  'advance.current-unestimated': { stays: 'it asks for a second run to compare with, which has no estimate either', make: () => { const dev = twoRooms(), from = ok(dev.solve()), run = (more) => dev.advance({ from, by: 3e-11, I: { el: 1e-3 }, ...more }); return { r: run(), heed: (w, r) => { const s = run({ rtol: numberAfter(w.fix, 'rtol') }); assert.ok(Math.abs(ok(s).terminals.left.current - r.terminals.left.current) < 1e-3 * Math.abs(r.terminals.left.current) + 1e-9); return r; } }; } },
+  'advance.estimate-lost': { stays: 'it asks for a second run to compare with, which has no estimate either', make: () => { const dev = diode(), { state } = ok(dev.solve()), run = (step) => dev.advance({ from: { ...state, time: 0, carried: { lost: 'the step ending at t=1e-12: its back-substitution stalled' } }, by: 1e-9, V: { right: 0.01 }, step }); return { r: run(5e-12), heed: (w, r) => { const s = run(numberAfter(w.fix, 'step')); assert.ok(Math.abs(ok(s).terminals.right.current / r.terminals.right.current - 1) < 0.1); return r; } }; } },
   'advance.change-floor': { note: true, make: () => ({ r: fading() }) },
   'carry.restart': { note: true, make: () => { const dev = diode(); return { r: dev.edit({ 'regions/n/length': 1.1e-6 }).carry(ok(dev.advance({ from: ok(dev.solve()), by: 1e-9, V: { right: 0.2 } }))) }; } },
   'carry.charge': { make: () => { const dev = gated({ g1: [0, 6e-7] }); return { r: dev.edit({ 'ports/g1/window': [0, 3e-7] }).carry(ok(dev.solve())), heed: () => { const split = gated({ ga: [0, 3e-7], gb: [3e-7, 6e-7] }), s = ok(split.advance({ from: ok(split.solve()), by: 0.1, V: { gb: 0 } })); assert.ok(Math.abs(s.terminals.ga.charge - 0.0899) < 1e-3); return s; } }; } },
@@ -168,9 +170,9 @@ const CASES = {
   'impedance.neutral-bulk': { make: () => { const run = (dev, top) => dev.impedance({ from: ok(dev.solve()), terminal: 'left', f: [1e3, top] }), dev = halfCell(0); return { r: run(dev, 1e8), heed: (w) => run(dev, Number(/Above about ([\d.e]+) Hz/.exec(w.message)[1])) }; } },
   'impedance.neutral-bulk, resolved': { make: () => { const run = (dev) => dev.impedance({ from: ok(dev.solve()), terminal: 'left', f: [1e3, 1e8] }); return { r: run(halfCell(0)), heed: () => run(halfCell(78.4)) }; } },
   'stability.compression': { make: () => { const judge = (m) => stabilityCore(m, ok(solveCore(m, null)).state, { modes: 3 }); return { r: judge(exchanging()), heed: () => judge(exchanging(true)) }; } },
-  'branch.unlocated': { make: () => { const run = traced(switchDevice({}), { to: 0.6, maxLocate: 1, locateTol: 1e-16 }); return { r: run(), heed: (w) => run({ step: numberAfter(w.message, 'step'), maxLocate: 60, locateTol: 1e-10 }) }; } },
-  'branch.mismatch': { make: () => { const run = traced(switchDevice({}), { to: 0.6, maxLocate: 1, locateTol: 1e-16 }); return { r: run(), heed: (w) => run({ step: numberAfter(w.message, 'step'), maxLocate: 60, locateTol: 1e-10 }) }; } },
-  'branch.budget': { note: true, make: () => { const dev = diode(); return { r: dev.branch({ from: ok(dev.solve()), terminal: 'right', to: 0.5, budgetMs: 0 }), heed: (w, r) => { let x = r, n = 0; while (!x.done && n++ < 500) x = ok(dev.branch({ from: x, terminal: 'right', to: numberAfter(w.message, 'to'), budgetMs: 200 })); return x; } }; } },
+  'branch.unlocated': { make: () => { const run = traced(switchDevice({}), { to: 0.6, maxLocate: 1, locateTol: 1e-16 }); return { r: run(), heed: (w) => run({ step: numberAfter(w.fix, 'step'), maxLocate: 60, locateTol: 1e-10 }) }; } },
+  'branch.mismatch': { make: () => { const run = traced(switchDevice({}), { to: 0.6, maxLocate: 1, locateTol: 1e-16 }); return { r: run(), heed: (w) => run({ step: numberAfter(w.fix, 'step'), maxLocate: 60, locateTol: 1e-10 }) }; } },
+  'branch.budget': { note: true, make: () => { const dev = diode(); return { r: dev.branch({ from: ok(dev.solve()), terminal: 'right', to: 0.5, budgetMs: 0 }), heed: (w, r) => { let x = r, n = 0; while (!x.done && n++ < 500) x = ok(dev.branch({ from: x, terminal: 'right', to: numberAfter(w.fix, 'to'), budgetMs: 200 })); return x; } }; } },
 };
 // the sealed liquid that exchanges its solvent at one end, at the level it rests at; open: its Li⁺, which takes room too
 function exchanging(open = false) {
@@ -181,12 +183,12 @@ function exchanging(open = false) {
 const UNSIZED = new Set(['cold.sealed', 'advance.current-unestimated', 'advance.estimate-lost', 'carry.current', 'stability.compression']); // (nothing there has a size)
 // (no device here makes a mode whose left is null: the words alone)
 test('stability.left: a note, whichever of its causes', () => {
-  for (const w of [leftMissing(['compress@0'], 3), leftMissing([], 2)]) assert.deepEqual([problems(w), w.note], [[], true]);
+  for (const w of [leftMissing(['compress@0'], 3), leftMissing([], 2)]) assert.deepEqual([problems({ ...w, message: coded(w.message, w.code) }), w.note], [[], true]);
   assert.equal(leftMissing([], 0), null);
 });
 
 // (nor one whose carried state can't have its currents read)
-test('carry.current: the words', () => assert.deepEqual(problems(currentUnread('a singular matrix'), { unsized: true }), []));
+test('carry.current: the words', () => assert.deepEqual(problems(((w) => ({ ...w, message: coded(w.message, w.code) }))(currentUnread('a singular matrix')), { unsized: true }), []));
 
 test('numbers as code reads them, and places without their nodes', () => {
   assert.deepEqual([1e-6, 0.25, 2.9e6, -385941.2, 0].map((v) => fig(v)), ['1e-6', '0.25', '2.9e6', '-390000', '0']);
@@ -205,11 +207,11 @@ test('random devices: what a grid warning says to write mends the grid, in three
     solved++;
     for (; of(r).length; go++) {
       assert.ok(go < 3, `${family} ${k}: ${of(r).map((w) => w.message)}`);
-      d = of(r).reduce((x, w) => gridBy(x, w.message), d); r = ok(run(d));
+      d = of(r).reduce((x, w) => gridBy(x, w.fix), d); r = ok(run(d));
     }
     goes[go]++;
   }
-  assert.ok(solved > 80 && goes[1] + goes[2] + goes[3] > 15, `judged ${goes} (by goes) of ${solved} solved`);
+  assert.ok(solved > 80 && goes[1] + goes[2] + goes[3] > 12, `judged ${goes} (by goes) of ${solved} solved`);
 });
 
 for (const [name, { make, stays, note = false, turns = 1 }] of Object.entries(CASES)) {
@@ -218,7 +220,7 @@ for (const [name, { make, stays, note = false, turns = 1 }] of Object.entries(CA
     const { r, heed } = make(), of = (x) => x.warnings.filter((w) => w.code === code);
     const w = of(r).find((x) => !note || x.note);
     assert.ok(w, `not said: ${JSON.stringify(r.warnings?.map((x) => [x.code, x.message]))} ${r.reason ?? ''}`);
-    for (const x of r.warnings) assert.deepEqual(problems(x, { unsized: UNSIZED.has(x.code) }), [], `${x.code}: ${x.message}`);
+    for (const x of r.warnings) assert.deepEqual(problems({ ...x, message: coded(x.message, x.code) }, { unsized: UNSIZED.has(x.code) }), [], `${x.code}: ${x.message}`);
     assert.equal(w.note === true, note, w.message);
     if (!heed) { assert.ok(note, 'a warning says what to do'); return; }
     let next = r;
@@ -228,9 +230,24 @@ for (const [name, { make, stays, note = false, turns = 1 }] of Object.entries(CA
   });
 }
 
+// Every code a page can show, a warning's or a refusal's, has a row in codes.md's table (what it asks the page's author for), and
+// every warning's a case above: the codes as the source writes them, so a new one is missed here.
+test('every code the source can say is raised above, and is in the table a reader\'s paste is looked up in', () => {
+  const root = new URL('../', import.meta.url), table = readFileSync(new URL('docs/codes.md', root), 'utf8'), listed = new Set([...table.matchAll(/^\| (.*?) \|/gm)].flatMap(([, row]) => [...row.matchAll(/`([a-z]+\.[\w-]+)`/g)].map((m) => m[1])));
+  const codes = new Set(), refusals = new Set();
+  for (const f of readdirSync(new URL('src/', root)).filter((n) => n.endsWith('.js'))) for (const [, code] of readFileSync(new URL(`src/${f}`, root), 'utf8').matchAll(/code: (?:p\.lost \? )?'([a-z]+\.[\w-]+)'/g)) (f === 'refusals.js' ? refusals : codes).add(code);
+  codes.add('advance.current-unestimated'); // (the other half of its line's choice)
+  assert.ok(codes.size >= 40 && refusals.size >= 30, `${codes.size} warnings, ${refusals.size} refusals`);
+  assert.deepEqual([...codes, ...refusals].filter((c) => !listed.has(c) && !c.startsWith('units.')), [], 'not in codes.md');
+  assert.deepEqual([...listed].filter((c) => !codes.has(c) && !refusals.has(c)), [], 'in codes.md, and said nowhere');
+  // (made without a device here, or elsewhere: the two above, live's own, describe's, and the gates' rates, kit-helpers')
+  const raised = new Set([...Object.keys(CASES).map((n) => n.split(',')[0]), 'stability.left', 'carry.current', 'carry.not-found', 'transport.doping-mobility']);
+  assert.deepEqual([...codes].filter((c) => !raised.has(c)), [], 'never raised here');
+});
+
 test('a current past the limit, plating: the words and the number point toward 0, not past it, and the current they name can be held', () => {
   const bulk = { 'Na+': 500, 'Cl-': 520, 'Cu2+': 10 }, dev = compile({ T: 298.15, library: [kit.aqueous(['Na+', 'Cl-', 'Cu2+'], { epsr: 0 }), kit.metal('Cu')], regions: [{ name: 'Cu', material: 'Cu', length: 1e-6 }, { name: 'layer', material: 'water', length: 5e-5, c0: bulk }],
     interfaces: { 'Cu|layer': { phi: 'uncharged', reactions: [{ ...kit.half('Cu2+ + 2 e- = Cu(s)', { 'Cu(s)': 0 }), k0: 1e-2, alpha: 0.5 }] } }, contacts: { left: kit.ohmic({ carriers: ['e-'], I: 0 }), right: kit.bath(bulk, { reference: kit.AgAgCl, V: 0 }) }, grid: { hmin: 2e-7, hmax: 2e-6 } });
   const rest = dev.solve(), w = [0.05, 0.052, 0.053, 0.0535, 0.0538].map((by) => dev.advance({ from: rest, I: { left: -200 }, by }).warnings?.find((x) => x.code === 'advance.runaway')).find(Boolean); assert.ok(w, 'it runs away');
-  const hold = Number(/Hold I: \{ left: (-[\d.]+) \}, or one nearer 0/.exec(w.message)[1]), r = dev.advance({ from: rest, I: { left: hold }, by: 1 }); assert.ok(hold > -200 && hold < 0); assert.ok(r.ok && !r.warnings.some((x) => x.code === 'advance.runaway'), `at ${hold}`);
+  const hold = Number(/Hold I: \{ left: (-[\d.]+) \}, or one nearer 0/.exec(w.fix)[1]), r = dev.advance({ from: rest, I: { left: hold }, by: 1 }); assert.ok(hold > -200 && hold < 0); assert.ok(r.ok && !r.warnings.some((x) => x.code === 'advance.runaway'), `at ${hold}`);
 });

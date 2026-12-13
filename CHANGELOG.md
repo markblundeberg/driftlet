@@ -11,6 +11,19 @@ major version.
   layer, and left in the device. A drive that jumps onto a capacitor loses half the source's work at once, and says so, and `stepError` is what
   the time steps themselves leave, the run's error bar. Every `advance()` takes about 3% longer for it. See
   [while it moves](docs/checking.md#while-it-moves).
+- **What a warning says is now for the learner, and what to do about it has moved.** `message` (and a refusal's `reason`) told the page's
+  reader to write `dev.regrid(warning.regrid)`. It now says what on the screen can't be trusted and by how much, in plain words, and
+  ends in its code, `(grid.error)`; the remedy, with its numbers, is in a new field, **`fix`**. The wording of every `message` and `reason`
+  has changed: if you read a number out of one, read it from `fix` (or the warning's own fields, which are as they were, as are `code`,
+  `detail` and `where`). `unitWarnings`' paths are in `fix` and `where`. docs/codes.md lists what each code asks for.
+- **`statusLine(r)`** (driftlet/kit) is the line of text a page owes its reader: why there's no answer, or what can't be trusted in the one
+  shown, `''` where nothing is wrong. It takes a result, `live()`'s `info` or a caught error, and logs each `fix` to the console.
+- **Fewer false alarms about the grid.** `grid.debye` and `grid.drift` are rules of thumb; at a steady state, warm solves too, the grid's
+  own error estimate now judges what they doubt. Where it finds every current, voltage and reaction within 1%, they are notes: 29 of 109 on random
+  devices, each confirmed on a finer grid. Where a reading is off, `grid.error` says by how much, beside `grid.drift` too, and after a
+  slider's move. A plate's charge still speaks, and a layer that something reacts in.
+- **A note where no plot would show it:** Boltzmann statistics 5 mV off or less, standard potentials for a temperature within 2 K, a
+  held charge an edit moved by 1% or less, a split of the current that can't be read.
 - **A film behind a high barrier no longer keeps the level it started at.** Two films joined through a barrier some 50 RT high or more, with
   only a very slow reaction to set what is in one of them, came back from `solve()` as steady with that film where the cold start had put it,
   its levels up to 0.6 V off: 106 of 1,600 random stacks of films, 19 of them under an `errorBound`. `solve()` now finds such a part and

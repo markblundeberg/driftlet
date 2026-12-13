@@ -1,6 +1,7 @@
-// What a page shows of a refusal (src/refusals.js): reason, for a learner who can't check it, code, its kind, and detail, the
-// solver's own account whole. One small device for each kind. Each reason is held to its length and its words; then what
-// it says to do is done, on the same device, with the numbers it gives and not the test's own, and the run has to go.
+// What a page shows of a refusal (src/refusals.js): reason, for a learner who can't check it; fix, for the page's author; code,
+// its kind, at the reason's end; and detail, the solver's own account whole. One small device for each kind. Each reason is held
+// to its length and its words, in no code; then what its fix says to do is done, on the same device, with the numbers it gives
+// and not the test's own, and the run has to go.
 // A reason that names a cause (limit.depleted) is checked against a closed form the solver never sees.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,6 +9,7 @@ import { compile, retime, units, FARADAY as F, GAS_CONSTANT } from '../src/index
 import * as kit from '../src/kit.js';
 import { compile as compileCore } from '../src/compile.js';
 import { plainly } from '../src/refusals.js';
+import { coded } from '../src/plain-words.js';
 import { families, rng, hash } from '../bench/families.js';
 import { saltCell, NACL } from './diffuse-fixtures.js';
 import { problems } from './page-words.js';
@@ -16,8 +18,8 @@ const { ohmic, semiconductor, bath, aqueous, metal, ramp, IONS } = kit;
 const T = 298.15, RT = GAS_CONSTANT * T;
 const ok = (r, what = '') => { assert.ok(r.ok, `${what} ${r.reason} | ${r.detail}`); return r; };
 // the numbers a reason gives to write: hold I: { name: x }, stop at to: t, or any key: x
-const said = (r, key) => { const m = new RegExp(`\\b${key}: (-?\\d+(?:\\.\\d+)?(?:e-?\\d+)?)`).exec(r.reason); assert.ok(m, `no ${key} in: ${r.reason}`); return Number(m[1]); };
-const held = (r) => { const m = /I: \{ '?([^':]+)'?: (-?\d+(?:\.\d+)?(?:e-?\d+)?) \}/.exec(r.reason); assert.ok(m, `no current to hold in: ${r.reason}`); return { [m[1]]: Number(m[2]) }; };
+const said = (r, key) => { const m = new RegExp(`\\b${key}: (-?\\d+(?:\\.\\d+)?(?:e-?\\d+)?)`).exec(r.fix); assert.ok(m, `no ${key} in: ${r.fix}`); return Number(m[1]); };
+const held = (r) => { const m = /I: \{ '?([^':]+)'?: (-?\d+(?:\.\d+)?(?:e-?\d+)?) \}/.exec(r.fix); assert.ok(m, `no current to hold in: ${r.fix}`); return { [m[1]]: Number(m[2]) }; };
 
 // --- devices
 // a closed binary salt between electrodes reversible to its cation: the ions' steady limiting current is z·F·D·(1 + z/z')·2c/L
@@ -43,7 +45,7 @@ const layered = ({ c = 10, L = 1e-5, hmin = 1e-9 } = {}) => { const s = { 'Na+':
 export const particle = (mu0 = 0) => { const cMax = 3e4, R = 5e-6, skin = R / 50; return compile({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'Li', z: 0 }, { name: 'e-', z: -1 }],
   materials: { host: { conductor: { species: 'e-', conductivity: 100 }, inserted: { Li: { D: 1e-14, mu0: mu0 - 4 * F, cMax, ocv: { x: [0.01, 0.5, 0.99], E: [4.1, 4, 3.9] } } } } }, geometry: { type: 'spherical', r0: 0 }, regions: [{ name: 'particle', material: 'host', length: R, c0: { Li: 0.5 * cMax } }],
   contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, I: 0 } }, ports: { electrolyte: { region: 'particle', window: [R - skin, R], terminal: 'Li+', area: 1 / skin, V: 0, reactions: [{ equation: 'Li+ + e- = Li', k0: 1 }] } }, grid: { hmin: R / 400, hmax: R / 40 } }); };
-const regridded = (r, dev) => { const [, name, options] = /Give region '([^']*)' a grid with (.*)\.$/.exec(r.reason), g = dev.definition.regions.find((x) => x.name === name).grid; return dev.regrid({ regions: { [name]: { ...g, ...Object.fromEntries(options.split(/, | and /).map((x) => x.split(': ')).map(([k, v]) => [k, Number(v)])) } } }); };
+const regridded = (r, dev) => { const [, name, options] = /Give region '([^']*)' a grid with (.*): diffuse puts/.exec(r.fix), g = dev.definition.regions.find((x) => x.name === name).grid; return dev.regrid({ regions: { [name]: { ...g, ...Object.fromEntries(options.split(/, | and /).map((x) => x.split(': ')).map(([k, v]) => [k, Number(v)])) } } }); };
 const mos = () => { const N = units.perCm3(1e17); return compile({ T: 300, library: [semiconductor('Si'), { materials: { oxide: { epsr: 3.9, species: {} } } }], regions: [{ name: 'Si', material: 'Si', length: 5e-7, acceptors: N }, { name: 'ox', material: 'oxide', length: 2e-9 }], interfaces: { 'Si|ox': { dipole: 0 } }, contacts: { left: ohmic({ V: 0 }), right: plate({ V: 0.5 }) }, grid: { hmin: 2e-10, hmax: 1e-8 } }); };
 
 // Each kind: make() → { r, heed() } the refusal, and the run again as it says (or why, where it can't be followed here).
@@ -55,12 +57,12 @@ const CASES = {
   // the current why. V had run off volts by then, so no earlier time is offered)
   'limit.depleted, an electrode in time': { code: 'limit.depleted', make: () => { const dev = iron({ L: 1.1e-4 }), from = ok(dev.solve()), by = 60, r = dev.advance({ from, by, I: { left: -2.2 }, promise: false }); assert.doesNotMatch(r.reason, /stop sooner/); return { r, heed: () => dev.advance({ from, by, I: held(r), promise: false }) }; } },
   'steady.charging': { make: () => { const dev = cell(), r = dev.solve({ I: { right: 1 } }); return { r, heed: () => [dev.solve({ I: held(r) }), dev.advance({ from: ok(dev.solve()), I: { right: 1 }, by: 1e-3 })] }; } },
-  'solve.not-found': { make: () => { const dev = diode(), from = ok(dev.solve()), r = dev.solve({ from, I: { right: -1 } }); return { r, heed: () => { assert.match(r.reason, /Hold the voltage instead, V: \{ right: … \}/); return dev.solve({ from, V: { right: -1 } }); } }; } },
+  'solve.not-found': { make: () => { const dev = diode(), from = ok(dev.solve()), r = dev.solve({ from, I: { right: -1 } }); return { r, heed: () => { assert.match(r.fix, /Hold the voltage instead, V: \{ right: … \}/); return dev.solve({ from, V: { right: -1 } }); } }; } },
   'solve.not-found, Newton alone': { code: 'solve.not-found', make: () => { const dev = diode(), from = ok(dev.solve()), r = dev.solve({ from, V: { right: 5 }, newtonOnly: true }); return { r, heed: () => { let s = from; for (let V = 0.05; V < 5.01; V += 0.05) s = ok(dev.solve({ from: s, V: { right: V }, newtonOnly: true }), `${V} V`); return s; } }; } },
   'solve.start': { make: () => { const r = cell({ c0: { 'Na+': 100 } }).solve(); return { r, heed: () => { const name = /reaches the (\S+) in/.exec(r.reason)[1]; return cell({ c0: { 'Na+': 100, [name]: 100 } }).solve(); } }; } },
   'solve.budget': { make: () => { const dev = diode(), from = ok(dev.solve()), go = (more) => dev.solve({ from, V: { right: 20 }, ...more }), r = go({ budgetMs: 0 }); assert.equal(r.done, false); return { r, heed: () => go() }; } },
   'advance.clock': { make: () => { const dev = diode(), s = retime(ok(dev.solve()), 1e6), r = dev.advance({ from: s, by: 1e-11, V: { right: 0.1 } }); return { r, heed: () => dev.advance({ from: retime(s, 0), by: 1e-11, V: { right: 0.1 } }) }; } },
-  'advance.steps': { make: () => { const dev = diode(), from = ok(dev.solve()), go = (maxAttempts) => dev.advance({ from, by: 1e-9, V: { right: 0.5 }, ...(maxAttempts && { numerics: { maxAttempts } }) }), r = go(60); return { r, heed: () => { assert.match(r.reason, /Leave numerics: \{ maxAttempts \} out/); return go(); } }; } },
+  'advance.steps': { make: () => { const dev = diode(), from = ok(dev.solve()), go = (maxAttempts) => dev.advance({ from, by: 1e-9, V: { right: 0.5 }, ...(maxAttempts && { numerics: { maxAttempts } }) }), r = go(60); return { r, heed: () => { assert.match(r.fix, /Leave numerics: \{ maxAttempts \} out/); return go(); } }; } },
   'limit.depleted, an analytic layer': { code: 'limit.depleted', make: () => { const dev = silver(), from = ok(dev.solve({ I: { left: 0 } })), r = dev.solve({ from, V: { left: from.terminals.left.V - 1.5 } }); return { r, heed: () => dev.solve({ from, V: { left: from.terminals.left.V - 0.7 } }) }; } },
   'grid.layer': { make: () => { const dev = layered(), r = dev.solve({ V: { left: 0.2 } }); return { r, heed: () => regridded(r, dev).solve({ V: { left: 0.2 } }) }; } },
   'grid.layer, capped three ways': { code: 'grid.layer', make: () => { const dev = layered({ c: 0.1, L: 5e-7, hmin: 2.5e-8 }), at = { V: { left: 0.3 } }, r = dev.solve(at); for (const k of ['hLeft', 'hmax', 'minCells']) said(r, k); return { r, heed: () => regridded(r, dev).solve(at) }; } },
@@ -80,7 +82,7 @@ for (const [name, { code = name, make, open }] of Object.entries(CASES)) {
     const { r, heed } = make();
     assert.equal(r.ok, !!open, r.reason);
     assert.equal(r.code, code, r.detail);
-    assert.deepEqual(problems({ message: r.reason, detail: r.detail }, { unsized: true }), [], r.reason);
+    assert.deepEqual(problems({ code: r.code, message: r.reason, fix: r.fix, detail: r.detail }, { unsized: true }), [], r.reason);
     for (const x of heed ? [heed()].flat() : []) ok(x, r.reason);
   });
 }
@@ -97,9 +99,9 @@ test('every kind of refusal: its length, its words, something to write', () => {
     { kind: 'stuck' }, { kind: 'stuck', steep: true }, { kind: 'stuck', steep: false }, { kind: 'stopped', reached: 0.5, to: 1, unit: 'V', terminal: 'right', points: 1 }, { kind: 'mismatch', reached: 0.5, at: 0.4, unit: 'V', terminal: 'right' }, { kind: 'unplaced' }, { kind: 'doping', regions: ['a', 'b'] }];
   const bad = [];
   for (const verb of ['solve', 'advance']) for (const fault of FAULTS) {
-    const { code, reason } = plainly(verb, { reason: 'the solver', fault, modes: [{ re: -1, error: 0 }, { re: -2, error: 0 }] }, model);
+    const { code, reason, fix } = plainly(verb, { reason: 'the solver', fault, modes: [{ re: -1, error: 0 }, { re: -2, error: 0 }] }, model);
     assert.match(code, /^[a-z]+\.[a-z-]+$/);
-    const wrong = problems({ message: reason, detail: 'the solver' }, { unsized: true }); if (wrong.length) bad.push(`${code}: ${wrong}: ${reason}`);
+    const wrong = problems({ code, message: coded(reason, code), fix, detail: 'the solver' }, { unsized: true }); if (wrong.length) bad.push(`${code}: ${wrong}: ${reason} | ${fix}`);
     assert.doesNotMatch(reason, /undefined|NaN|null|  /, reason);
   }
   assert.deepEqual(bad, []);
