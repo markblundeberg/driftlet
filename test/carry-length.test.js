@@ -76,6 +76,25 @@ test('a junction whose donors are ions that barely move, reverse biased, its n s
   for (const f of [1.002, 0.998]) { const c = ok(dev.edit({ 'regions/n/length': f * 1e-6 }).carry(s)); assert.equal(c.x.length, s.x.length); c.c['D+'].forEach((v, k) => { if (c.region[k] === 0 && c.region[k + 1] === 0) same(v, s.c['D+'][k], 2e-6, `×${f}, at ${c.x[k]} m`); }); }
 });
 
+test('a MOS capacitor\'s bulk made longer and shorter, its contact open, at a current and behind a resistance: the length is the neutral bulk\'s, its depletion layer and its voltage as they were', () => {
+  for (const k of [0, 8]) {
+    const { def } = families.mos(rng(hash('mos') + k)), dev = compile(def), s = ok(dev.solve()), L = def.regions[0].length;
+    for (const [how, drive] of [['open', { by: 1e-6, I: { left: 0 } }], ['1 A/m²', { by: 1e-9, I: { left: 1 } }], ['behind R', { by: 1e-8, V: { left: 0.01 }, R: { left: 1e-3 } }]]) {
+      const from = ok(dev.advance({ from: s, ...drive, ...fast }));
+      for (const f of [1.1, 0.95]) { const what = `mos ${k}, ${how}, ×${f}`, next = dev.edit({ 'regions/bulk/length': f * L }), c = ok(next.carry(from), what), on = ok(next.advance({ from: c, by: 1e-9, ...fast, numerics: { maxAttempts: 200 } }), what); for (const r of [c, on]) near(r.terminals.left.V, from.terminals.left.V, 5e-4, `${what}: V`); }
+    }
+    // (and beside the oxide, the carriers of the new device's own rest)
+    const next = dev.edit({ 'regions/bulk/length': 1.1 * L }), c = ok(next.carry(s)), cold = ok(next.solve()), most = cold.c['h+'].find(Number.isFinite); c.c['h+'].forEach((v, g) => { if (Number.isFinite(v)) near(v, cold.c['h+'][g], 5e-3 * most, `holes at ${c.x[g]} m`); });
+  }
+});
+
+test('a slider dragged out and back twenty times with no time between, a film\'s ion layers in mid-run: each layer as it was, to a few parts in a thousand', () => {
+  let d = compile({ T: 298.15, species: [{ name: 'K+', z: 1 }, { name: 'Cl-', z: -1 }], materials: { w: { epsr: 78, species: { 'K+': ion(1e-9), 'Cl-': ion(1e-9) } } }, regions: [{ name: 'one', material: 'w', length: 1e-6, c0: { 'K+': 1, 'Cl-': 1 } }], contacts: { left: plate(0), right: plate(0.3) } });
+  const s = ok(d.advance({ from: ok(d.solve({ V: { right: 0 } })), by: 2e-6, V: { right: 0.3 }, ...fast })); let c = s;
+  for (let k = 0; k < 20; k++) for (const f of [1.02, 1.05, 1.1, 1.05, 1.02, 1]) { d = d.edit({ 'regions/one/length': f * 1e-6 }); c = ok(d.carry(c)); }
+  for (const n of ['K+', 'Cl-']) { const most = s.c[n].reduce((m, v) => Math.max(m, v), 0); s.c[n].forEach((v, g) => near(c.c[n][g], v, 1e-2 * most, `${n} at ${s.x[g]} m`)); }
+});
+
 test('a transistor whose base is held all through by its wire, the base made thinner and thicker: the collector current is the new one\'s', () => {
   const n = units.perCm3(1e17), dev = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'emitter', material: 'Si', length: 3e-7, donors: 10 * n }, { name: 'base', material: 'Si', length: 2e-7, acceptors: n }, { name: 'collector', material: 'Si', length: 6e-7, donors: n / 10 }], bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
     contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 1 }) }, ports: { base: { region: 'base', terminal: 'h+', species: { 'h+': 'equilibrium' }, V: 0.6 } }, grid: { hmin: 5e-10, hmax: 2e-8 } });

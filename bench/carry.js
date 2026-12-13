@@ -328,6 +328,8 @@ export function runCase(compile, family, k, show = false) {
   };
   // (onto cells of another count, as the grid allows: less of a front that is still steep)
   const sameCells = whole.x.length === device(s).dev.x.length, coarse = s.cells ? 0.5 : ['mid', 'stepping', 'opening'].includes(plan.how) ? 0.2 : 0.05;
+  // (a layer keeps its width in a longer region, so it is put on cells that aren't quite where its own were, however many there are)
+  const layered = [edit.other, ...edit.names].some((n) => ['length', 'all', 'boundary'].includes(n)) && s.species.some(({ name, z }) => { const v = z ? state.c[name] : []; const on = v?.filter(Number.isFinite) ?? []; return on.some((c) => Math.abs(c / on[0] - 1) > 1e-6); }), alike = (name) => (layered ? Math.max(CLOSE[name], 0.01) : CLOSE[name]);
   // the same device and edit, spelled o
   const spelled = (name, o, opts = {}) => { let d; judge(name, () => { const from = start(o); d = onto(s, next, o); return { b: carried(d, from), was: gap(state, from, opts).gap, ...(!sameCells && (o.slow || o.fixed) && { close: coarse }) }; }, { ...opts, after: [whole, () => d] }); };
   spelled('lists', { lists: true });
@@ -343,10 +345,10 @@ export function runCase(compile, family, k, show = false) {
     const c = whole.carry(held); if (!c.ok) throw new Skip('held');
     return { a: go(whole, now.c, {}), b: go(whole, c, { I: { right: 0 } }), close: 0.02 };
   });
-  judge('halves', () => { const half = onto(s, edit.to(s, 0.5)), end = half.edit(patchOf(define(edit.to(s, 0.5)), define(next))), m = carried(half, state); if (!m.c.ok) throw new Skip('half refused'); const same = sameCells && half.x.length === whole.x.length, b = carried(end, m.c); return { b: { c: b.c, said: b.said || m.said }, close: same ? CLOSE.halves : coarse }; }, { mayMiss: true });
+  judge('halves', () => { const half = onto(s, edit.to(s, 0.5)), end = half.edit(patchOf(define(edit.to(s, 0.5)), define(next))), m = carried(half, state); if (!m.c.ok) throw new Skip('half refused'); const same = sameCells && half.x.length === whole.x.length, b = carried(end, m.c); return { b: { c: b.c, said: b.said || m.said }, close: same ? alike('halves') : coarse }; }, { mayMiss: true });
   if (now.c.ok) {
     const home = device(s).dev;
-    judge('back', () => { const b = carried(home, now.c); return { a: { c: state, said: false }, b: { c: b.c, said: b.said || now.said }, close: sameCells ? CLOSE.back : coarse }; }, { mayMiss: true });
+    judge('back', () => { const b = carried(home, now.c); return { a: { c: state, said: false }, b: { c: b.c, said: b.said || now.said }, close: sameCells ? alike('back') : coarse }; }, { mayMiss: true });
     if (closed && plan.how !== 'mid' && plan.how !== 'stepping' && plan.how !== 'opening' && !s.ends.left.metal) judge('back: biased between', () => {
       const at = plan.how === 'rest' ? 0 : plan.V, held = home.solve({ from: state, V: { right: at } }), there = whole.solve({ from: whole.carry(held), V: { right: at + 0.2 } }); if (!there.ok) throw new Skip(there.reason);
       const b = carried(home, there), z = b.c.ok ? home.solve({ from: b.c, V: { right: at } }) : b.c; if (b.c.ok && !z.ok) throw new Skip(z.reason);
@@ -391,7 +393,7 @@ export function runCase(compile, family, k, show = false) {
   if (edit.other && ![...edit.names, edit.other].includes('boundary')) {
     const both = edit.and(next), first = edit.and(s), then = (a, b, d, c) => carried(d.edit(patchOf(define(a), define(b))), c);
     const chain = (mid) => { const d = onto(s, mid), m = carried(d, state); if (!m.c.ok) throw new Skip('refused between'); const e = then(mid, both, d, m.c); return { c: e.c, said: e.said || m.said }; };
-    const at = () => { const c = carried(onto(s, both), state); return { c, close: !c.c.ok || (c.c.x.length === state.x.length) ? CLOSE.commute : coarse }; };
+    const at = () => { const c = carried(onto(s, both), state); return { c, close: !c.c.ok || (c.c.x.length === state.x.length) ? alike('commute') : coarse }; };
     out.edit += ` (and ${edit.other})`;
     judge('commute: one, then the other', () => { const { c, close } = at(); return { a: chain(next), b: c, close }; }, { mayMiss: true });
     judge('commute: the other, then the one', () => { const { c, close } = at(); return { a: chain(first), b: c, close }; }, { mayMiss: true });

@@ -55,7 +55,7 @@
 //      - electrons and holes (e-, h+, or any species its material gives a band) a contact feeds, itself or through recombination, keep their levels, and a wire that drives them its voltage (pinned). Their
 //        amounts kept instead are right too, and raise nothing like a kilovolt, but the dielectric time then has to be stepped through after every edit,
 //        with currents of 1e7 A/m² in the first frame, and a steady solve starts far from its answer. (classesOf)
-//   2a. Onto new nodes (another grid; a length that changes the number of cells) the old device is put on them first, as it
+//   2a. Onto new nodes (another grid; a length that changes the number of cells, or their places beside what they hold, 2d) the old device is put on them first, as it
 //      is (onNodes), so that what changes there is the grid's error alone, and any edit then goes from node to node by
 //      2. In that first step each ion that moves keeps its levels, as mapped, not its boxes' amounts: the interpolations of two
 //      ions' amounts differ by a charge through the bulk, volts across a micrometre and kilovolts across a millimetre,
@@ -75,17 +75,20 @@
 //      where there is one, else on 'carry.amount'. A new device that reads the state as the old one did, bit for bit
 //      (an edit of a diffusivity, a rate: sameReadings), has it as it is.
 //   2d. Onto new lengths, or a new cross-section, a longer region holds more of the same material, a shorter one less: the definition writes densities, so its
-//      fixed charge comes with the length, and what it holds must too, or the difference is a net charge nobody put there. The old state's amounts are put in the
+//      fixed charge comes with the length, and what it holds must too, or the difference is a net charge nobody put there. The length goes in, or comes out, where the region is
+//      neutral: a layer beside a face (a depletion, accumulation or double layer) is as wide as its charge and the voltage across it make it, whatever
+//      lies past it, so it keeps its cells' widths (cellsBefore; stretched with the region, a depletion layer would be handed carriers where there can be none,
+//      and at a contact held at a current or open its voltage would go by the stretch). The old state's amounts are put in the
 //      new device first (restock), and rules 2 and 3 keep those. Each total nothing changes (a combination over stretches: an ion sealed in, a pair that reacts, sites and
 //      what sits on them) that is still what c0 makes it in the state changes by what c0 makes of the new device beside what it made of the old
 //      (writtenTotals): a cold start's, wherever the ions went and however often a length went out and back. (Still c0's: to a part in a hundred, asked once, and the difference
 //      kept with the state, recipeOf, through every carry, solve and frame after.) What c0 makes is its integral, not its sample on some nodes (madeOf): a grid is no process, so onto new nodes alone every total is
 //      kept, a salt's and a neutral species' alike. But a fixed charge's profile is read afresh there, and the ions c0 set beside it follow it by that much
 //      charge (resampled). What can't move isn't moved. The
-//      rest is the stretched profile, every concentration as it was, and no more than the totals and charges need: one multiplier for each total,
+//      rest is the lengthened profile, every concentration as it was, and no more than the totals and charges need: one multiplier for each total,
 //      so that a reaction at equilibrium stays there (but between ions one of which can't move), and one ψ in each box for its net charge, which stays what it was, the new
-//      material being neutral. (A layer's charge stretched with it would leave, at a held current, volts through the bulk.) A total that isn't c0's any
-//      more is the stretched profile's. Where the totals ask another charge than the boxes' have (walls of another area), the layers at a wall held at a voltage make it up;
+//      material being neutral. A total that isn't c0's any
+//      more is the lengthened profile's. Where the totals ask another charge than the boxes' have (walls of another area), the layers at a wall held at a voltage make it up;
 //      and what still can't be had is said (2c).
 //   3. The state is then put on the new device's algebraic rows (Gauss, faces, terminals) as a
 //      transient's jump is (step-start.js projectStart, before = the carried state): every box keeps
@@ -169,7 +172,7 @@ import { floatingPlateSlots } from './clusters.js';
 import { storagePlan } from './storage.js';
 import { addTerm } from './kernels/sum.js';
 import { crossSection } from './grid.js';
-import { FARADAY } from './constants.js';
+import { FARADAY, EPS0 } from './constants.js';
 import { named, namedError, told } from './names.js';
 import { solution, amountLabels, summedLabel } from './readout.js';
 import { stepEquation, carriedGaussRows } from './step-equation.js';
@@ -595,7 +598,7 @@ function carryRun(model, old, state, shaped = old) {
     // rule 5: nothing moves
   } else {
     at = { old: shaped, state, drive: oldDrive, from };
-    const same = sameNodes(model, shaped), before = { old, state, drive: oldDrive, from }, regrid = !same && sT === 1 && shaped === old && sameButGrid(shaped.definition, model.definition), backed = backgrounds(before);
+    const grows = !switchOnly && model.spec.regions.some((reg, r) => reg.length !== shaped.spec.regions[r].length) ? cellsBefore(model, shaped, state, oldDrive) : null, same = !grows && sameNodes(model, shaped), before = { old, state, drive: oldDrive, from }, regrid = !same && sT === 1 && shaped === old && sameButGrid(shaped.definition, model.definition), backed = backgrounds(before);
     let written = null;
     if (regrid) {
       // a regrid alone (rule 2a): the new device is the old one on other nodes
@@ -608,7 +611,7 @@ function carryRun(model, old, state, shaped = old) {
     } else {
       if (!same) {
         // an edit onto other nodes: the old device on them first, as it is
-        const mid = onNodes(old, shaped, model), means = meanings(mid), m = { u: new Float64Array(mid.layout.n), uLo: new Float64Array(mid.layout.n) };
+        const mid = onNodes(old, shaped, model, grows), means = meanings(mid), m = { u: new Float64Array(mid.layout.n), uLo: new Float64Array(mid.layout.n) };
         const midDrive = Float64Array.from(mid.terminals, ({ name }) => { const q = old.terminals.findIndex((x) => x.name === name); return oldDrive[q] * (old.terminals[q].drive === 'I' ? sectionScale(old, shaped, name) : 1); });
         const { invented: none } = mapOnto(mid, means, old, from, state, (j) => oldDrive[j], m.u, m.uLo);
         need(!none.length, `on the new device's nodes the old one has ${none.slice(0, 3).map((k) => named(mid.spec, k)).join('; ')}, which the state has nothing to say about`);
@@ -618,7 +621,8 @@ function carryRun(model, old, state, shaped = old) {
         written = writtenTotals(model, to, recipe);
         at = { old: mid, state: settle(mid, at, means, m.u, m.uLo, midDrive, false, on), drive: midDrive, from: means };
         const again = sT === 1 ? at.state : inUnitsOf(mid, at.state, sT);
-        mapOnto(model, to, mid, means, again, (j) => (sT !== 1 && mid.terminals[j].drive !== 'I' ? midDrive[j] * sT : midDrive[j]), u, uLo);
+        // (node for node: theirs are the new one's, wherever each was)
+        mapOnto(model, to, mid, meanings({ spec: { ...mid.spec, grid: model.spec.grid }, layout: mid.layout }), again, (j) => (sT !== 1 && mid.terminals[j].drive !== 'I' ? midDrive[j] * sT : midDrive[j]), u, uLo);
       }
       // the edit, from node to node (rule 2)
       written ??= writtenTotals(model, to, recipe);
@@ -1227,8 +1231,9 @@ function makeClasses(model, { driven, member }, place) {
   const laws = [], open = new Set([...fed].filter((q) => q < D.ns)), pinned = [], levelsOf = (q) => D.stretches.lists[q].filter((row) => L.kind[row] === 'level');
   const dirsOf = (w) => w.flatMap(([q, x]) => (q < D.ns ? levelsOf(q).map((row) => [row, x]) : [[L.terminalSlot[q - D.ns], x]]));
   // (what moves: ions a transfer carries between boxes, in a medium with no volume closure and not a conductor's)
+  const goes = (r, i) => { const mat = model.spec.materials[model.spec.regions[r].material]; return mat.ms || mat.conductor || mat.D[i] > FROZEN; };
   const moves = new Uint8Array(D.ns), closing = new Set((L.closures ?? []).flatMap((cl) => [cl.free, ...cl.stores.map(({ store }) => store.row)]).filter((row) => row >= 0 && row < L.n).map((row) => D.stretches.id[row]));
-  for (const c of L.channels) if (c.carries === 'species' && c.rows.length === 2 && D.stretches.id[c.rows[0]] >= 0 && D.stretches.id[c.rows[0]] === D.stretches.id[c.rows[1]] && L.node[c.rows[0]] !== L.node[c.rows[1]]) moves[D.stretches.id[c.rows[0]]] = 1;
+  for (const c of L.channels) if (c.carries === 'species' && c.rows.length === 2 && D.stretches.id[c.rows[0]] >= 0 && D.stretches.id[c.rows[0]] === D.stretches.id[c.rows[1]] && L.node[c.rows[0]] !== L.node[c.rows[1]] && goes(nodeRegion[L.node[c.rows[0]]], L.species[c.rows[0]])) moves[D.stretches.id[c.rows[0]]] = 1;
   const loosens = (q) => !place && moves[q] && !closing.has(q) && D.stretches.lists[q].every((row) => L.kind[row] === 'level' && !model.spec.materials[model.spec.regions[nodeRegion[L.node[row]]].material].conductor);
   for (const members of groups.values()) {
     const of = new Map(members.map((q, k) => [q, k]));
@@ -1450,11 +1455,50 @@ function sameNodes(a, b) {
     return true;
   });
 }
+// Where a length is put in or taken out (rule 2d): each region's new cells as long as what was there in the old device, or null where that is the same
+// share of every one. A region is neutral but for its layers, where the charge is a good part of the ions', or φ̂ goes by a good part of one RT in a Debye length. A
+// layer keeps its width: each old cell grows by exp(m·w), w its neutrality. Where the layers leave less than a fifth of the region, in the old device or the new, they grow
+// too, the more the less there is, and where nothing is neutral every cell alike. (And alike where a place has a meaning of its own: a fixed charge, or
+// ions that can't move, in other amounts here and there; a port's window.)
+const NEUTRAL = 0.02, STEEP = 0.5, ROOM = 0.2;
+function cellsBefore(model, old, state, drive) {
+  const { grid, regions, materials, ports } = old.spec, next = model.spec, L = old.layout, ws = evaluate(old, state.u, state.uLo, drive, sample(old).ws), n = grid.nNodes;
+  const net = new Float64Array(n), gross = new Float64Array(n), ions = new Float64Array(n), set = new Float64Array(n), phi = new Float64Array(n);
+  // (net and gross charge; what screens, Σz²; what can't move)
+  for (const st of L.stores) if (/^fixed@/.test(st.id) || (st.of === 'species' && !st.isotherm && /^region:/.test(st.record))) {
+    const a = ws.amount[st.index], q = st.charge * a, stuck = st.of !== 'species' || materials[regions[grid.nodeRegion[st.box]].material].D?.[st.species] <= FROZEN;
+    net[st.box] += q; gross[st.box] += Math.abs(q);
+    if (!stuck) ions[st.box] += Math.abs(q * st.charge); else if (st.of === 'species') set[st.box] += a / st.measure;
+  }
+  for (let r = 0; r < L.n; r++) if (L.kind[r] === 'phi' && L.node[r] >= 0) phi[L.node[r]] = state.u[r] + state.uLo[r];
+  let any = false;
+  const out = regions.map((reg, r) => {
+    const to = next.regions[r].length, from = reg.length, a = grid.regionStart[r], cells = grid.regionEnd[r] - a, mat = materials[reg.material];
+    if (to === from || mat.conductor || !(mat.epsr > 0) || reg.fixedProfile || next.regions[r].fixedProfile || ports.some((p) => p.region === r) || set.slice(a, a + cells + 1).some((c) => !(Math.abs(c - set[a]) <= 1e-6 * set[a]))) return null;
+    const h = Array.from({ length: cells }, (_, k) => grid.segLength[a + k]), half = (k, g) => { const on = net[g] / (gross[g] || 1); return on * on; };
+    const free = h.map((x, k) => {
+      const g = a + k, c = (ions[g] + ions[g + 1]) / (grid.vol[g] + grid.vol[g + 1]), fall = (phi[g + 1] - phi[g]) / x, debye2 = (mat.epsr * EPS0 * old.VT) / (FARADAY * c);
+      return 1 / (1 + (half(k, g) + half(k, g + 1)) / (NEUTRAL * NEUTRAL) + (fall * fall * debye2) / (STEEP * STEEP)) || 0;
+    });
+    const width = h.reduce((v, x, k) => v + x * (1 - free[k]), 0), room = 1 - width / Math.min(from, to), low = Math.min(1, Math.max(0, 1 - room / ROOM)), w = free.map((v) => low + (1 - low) * v);
+    if (w.every((v) => v >= 0.99 * w.reduce((m, x) => Math.max(m, x), 0))) return null;
+    // Σ h·exp(m·w) = the new length
+    let m = 0;
+    for (let it = 0; it < 100; it++) { let sum = -to, slope = 0; h.forEach((x, k) => { const e = x * Math.exp(m * w[k]); sum += e; slope += w[k] * e; }); const step = Math.max(-1, Math.min(1, -sum / slope)); m += step; if (Math.abs(step) < 1e-15) break; }
+    const was = [0], now = [0];
+    h.forEach((x, k) => { was.push(was[k] + x); now.push(now[k] + x * Math.exp(m * w[k])); });
+    const b = next.grid.regionStart[r], count = next.grid.regionEnd[r] - b, full = now[cells], at = (y) => { while (k0 < cells - 1 && now[k0 + 1] < y) k0++; return was[k0] + ((y - now[k0]) * h[k0]) / (now[k0 + 1] - now[k0]); };
+    let k0 = 0, y = 0, last = 0;
+    any = true;
+    return Array.from({ length: count }, (_, k) => { y += next.grid.segLength[b + k]; const x = k === count - 1 ? from : at((y / to) * full), cell = x - last; last = x; return cell; });
+  });
+  return any ? out : null;
+}
 // The old device, in the new one's cross-section (shaped), on the new one's nodes, its terminals driven as the state's are: what
 // a state goes onto before an edit. The last one made is kept (a slider's next move may have the same nodes).
 const lately = new WeakMap();
-function onNodes(old, shaped, model) {
-  const { grid, regions } = model.spec, cells = regions.map((reg, r) => Array.from({ length: grid.regionEnd[r] - grid.regionStart[r] }, (_, k) => grid.segLength[grid.regionStart[r] + k] * (shaped.spec.regions[r].length / reg.length)));
+function onNodes(old, shaped, model, grows) {
+  const { grid, regions } = model.spec, cells = regions.map((reg, r) => grows?.[r] ?? Array.from({ length: grid.regionEnd[r] - grid.regionStart[r] }, (_, k) => grid.segLength[grid.regionStart[r] + k] * (shaped.spec.regions[r].length / reg.length)));
   const id = JSON.stringify(cells), seen = lately.get(shaped);
   if (seen?.id === id) return seen.mid;
   const def = copyDefinition(shaped.definition);
