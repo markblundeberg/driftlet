@@ -3,26 +3,25 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
-## Unreleased
+## 2.5.0 (2026-12-12)
+
+Warnings a learner can read, and thickness sliders that keep a device's layers as they are. Nothing that worked needs changing, but a
+page that matches the words of a warning's `message` should match its `code`.
 
 - **A warning reads as a sentence for the page's reader.** `r.warnings[k].message` was written for a solver's author, up to 206 words
   of it. It now says what on the page may be wrong, with a size and a unit, and what to write to change that: "The grid is too
   coarse at the left end of region 'cell': the left contact's current reads about 4.6% too small. Use
   dev.regrid(warning.regrid), or hmin: 1.8e-11, ratio: 1.2 in that region." Everything a message said is in the new
-  `detail`. Every `code` and field is where it was; a page that matched a message's words should match its `code`.
-
+  `detail`. Every `code` and field is where it was.
 - **`note: true` marks a warning with nothing in it for a reader**: a frame that spent its `budgetMs`, a carry's restart, an error
   smaller than a plot shows, a layer whose effect `grid.error` has already sized. Leave those off the page,
   `r.warnings.filter((w) => !w.note).map((w) => w.message)`, as the starters and llms.txt now do: an animation no longer
   flashes a warning on every frame. `check(r)` lists them and stays `ok` beside them.
-
 - **Grid advice that works when you follow it.** Where regions have grids of their own, `grid.error` said to divide each
   `hmin` and `hmax` and left out `ratio`, and on some cells no amount of that brought the error down. A junction inside a region
   is cut by `hmax`, not `hmin`. And where a solution is crowded far past what one can hold, no finer grid helps: the warnings now say to mend that first.
-
 - **An edit that moves both a charge and an ion total says two things**, `carry.charge` and `carry.amount`, not one inside the other.
   `carry.charge` still carries `amounts`.
-
 - **A longer region grows where it is neutral.** The depletion, accumulation and double layers beside its faces keep their width: they are as wide as their charge and the
   voltage across them make them, whatever lies past. A MOS capacitor's bulk made 10% longer with its contact open used to be 0.14 V off and stall at the next step; it now stays within 0.2 mV of
   where it was. A perovskite's ion layers no longer stretch with its film.
