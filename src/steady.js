@@ -1411,7 +1411,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
         }
       }
       if (k && opts.identities !== false) {
-        options?.unsettled?.push({ controls, state: { ...start, seeded: undefined, u: Float64Array.from(u), uLo: Float64Array.from(uLo), targets } });
+        if (options?.unsettled?.controls === controls) options.unsettled.states.push({ ...start, seeded: undefined, u: Float64Array.from(u), uLo: Float64Array.from(uLo), targets });
         return { ok: false, fault: UNVERIFIED, reason: k, diagnostics };
       }
       if (tm) {
@@ -1563,7 +1563,7 @@ function warmStage(model, state, controls, options, islands) {
 function policy(model, state, controls, options) {
   // (where a terminal's V is the unknown and the drive's ramp stalled, so that no homotopy below applies, the march goes before the island rows' retry: that is the whole
   // policy again, its ramp with it)
-  const unsettled = [], watched = { ...options, unsettled }; // (the states an identity refused: lastParts)
+  const states = [], watched = { ...options, unsettled: { controls, states } }; // (those an identity refuses at these controls: lastParts)
   let result = solveSteady(model, state, controls, watched), marched = null;
   if (!result.ok && !result.diagnostics.identities && options.identities !== false && result.diagnostics.rampStalled !== undefined && marchable(model, result)) { marched = voltageMarch(model, state, controls, options); if (marched?.ok) result = marched; }
   if (!result.ok) result = islandRetry(result, (p) => solveSteady(model, state, controls, watched, p), options);
@@ -1584,7 +1584,7 @@ function policy(model, state, controls, options) {
     if (m?.ok) result = m;
     else if (m) result = { ...result, reason: `${result.reason}; and ${m.reason}` };
   }
-  if (!result.ok) result = lastParts(model, unsettled, controls, options) ?? result;
+  if (!result.ok) result = lastParts(model, states, controls, options) ?? result;
   if (!result.ok) result = { ...result, reason: `${result.reason}${atSource(model, controls)}` };
   const out = options.identities === false ? result : bounded(model, result, controls, options);
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
@@ -1598,10 +1598,10 @@ function policy(model, state, controls, options) {
 // row of its own, every check after it: from the last such state, then the first. LAST_ITERATIONS: those that get there
 // take a few tens. Null where no such state was met or none comes to rest: the refusal stands as it was.
 const LAST_ITERATIONS = 100;
-function lastParts(model, unsettled, controls, options) {
+function lastParts(model, states, controls, options) {
   if (options.identities === false) return null;
-  const at = unsettled.filter((x) => x.controls === controls), capped = { ...options, maxIterations: Math.min(LAST_ITERATIONS, options.maxIterations ?? Infinity) };
-  for (const { state } of at.length > 1 ? [at.at(-1), at[0]] : at) {
+  const capped = { ...options, maxIterations: Math.min(LAST_ITERATIONS, options.maxIterations ?? Infinity) };
+  for (const state of states.length > 1 ? [states.at(-1), states[0]] : states) {
     const r = runNewton(model, state, controls, capped, { mend: true });
     if (r.ok) return { ...r, diagnostics: { ...r.diagnostics, mended: true } };
   }
@@ -1815,7 +1815,7 @@ export function steadyWarnings(model, out, { cold = false, controls = {} } = {})
     warnings.push({ code: 'solve.unbounded', ...(small && { note: true }), message: small ? `Every balance closes, and what is left to solve is about ${mV}, less than a page shows. Nothing to change.`
       : `Every balance closes, but ${within === null ? 'how far a voltage or level in it is still off couldn\'t be told' : `a voltage or level in it may still be off by about ${mV}`}. Before trusting a reading, compare it with a solve from a nearby drive (from: r), or on a finer grid.`, detail: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
   }
-  // (a state the device has, and won't be seen to reach: a note under a year, as a battery's shelf life is a reader's business)
+  // (a steady state out of reach: a note where it takes under a year, which a page's reader may wait for)
   if (out.diagnostics?.slowest) {
     const { time, species, node } = out.diagnostics.slowest, names = species.map((i) => speciesLabel(model.spec, i)), where = wording(model.spec).region(model.spec.grid.nodeRegion[node]);
     warnings.push({ code: 'solve.slow', where, time, ...(time < YEAR && { note: true }), message: `Only very slow flows set the ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} in ${where}: this is the steady state, and the device would need ${figTime(time)} to reach it. Over a much shorter time they stay near where they began, which advance({ by: … }) shows.`,
