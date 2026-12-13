@@ -487,6 +487,21 @@ combinations the faster ones conserve; and one flux along each stretch between i
 judged against what the last correction would still move it by. The first that fails is the reason:
 a converged state that breaks one is never returned.
 
+**A slow part** can hide from all three: a film behind a barrier, fed only by a reaction at 1e-18 /s, whose
+species stay where the start put them. So where they pass, every weighting $`w`$ of the species balances is
+judged at once. At a steady state $`N R = 0`$, $`N`$ the integer stoichiometry and $`R`$ the rates, each known to a
+width $`d_j`$ (its rounding, 1e-6 of itself, and what a level change of 1e-7 thermal units would move it by); the
+state stands only if no $`w`$ has
+
+```math
+\Big|\sum_j a_j R_j\Big| > \sum_j |a_j|\, d_j, \qquad a = w^{\mathsf T} N
+```
+
+In $`a`$ every fast process inside the part has cancelled, in integers, before a rate is summed, so its size can't
+cover the gap. Where some $`w`$ fails, its weighted balance becomes a row of its own, as an island's does, Newton goes
+on from there, and everything is judged again: the film comes to the levels its slow feeds set. Where that fails
+too, the solve refuses (`solve.slow`), naming the part, what feeds it, and how long it would take to settle.
+
 **What an ok result promises** is `state.errorBound`, 2·`stepTol`: every potential within it of the
 root, where the last correction was solved on rows that see every island's level and the finish was
 quadratic (the last full step contracted by 1e-2 or less, or the correction is under 1e-3 of

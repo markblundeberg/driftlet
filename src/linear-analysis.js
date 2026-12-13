@@ -80,10 +80,12 @@ export function islandsOf(L, ws, lawRows, ratio) {
   return out;
 }
 
+// (An island may weigh its rows, weights beside rows, integers that cancel its fast reactions' stoichiometry: 1 where
+// there are none. And islands may share rows, where each one's pin is in no island before it: withCutIslands.)
 export function islandBorder(n, borderStart, islands) {
   const pinned = new Map(islands.map((isl, i) => [isl.pin, i]));
   const member = new Map();
-  islands.forEach((isl, i) => { for (const r of isl.rows) member.set(r, i); });
+  islands.forEach((isl, i) => isl.rows.forEach((r, k) => { if (!member.has(r)) member.set(r, []); member.get(r).push([i, isl.weights ? isl.weights[k] : 1]); }));
   // a stencil's scatter on the transformed rows: an island's pinned row gives its equation to the
   // island's border row, which sums every row of the island (internal transfers cancel exactly:
   // their weights are ±1 on two of its rows)
@@ -94,8 +96,8 @@ export function islandBorder(n, borderStart, islands) {
     let touched = false;
     const rows = [], weights = [];
     for (let k = 0; k < sc.slots.length; k++) {
-      const r = sc.slots[k], i = member.get(r);
-      if (i !== undefined) { sums[i] += sc.weights[k]; touched = true; }
+      const r = sc.slots[k], of = member.get(r);
+      if (of !== undefined) { for (const [i, w] of of) sums[i] += w * sc.weights[k]; touched = true; }
       if (!pinned.has(r)) { rows.push(r); weights.push(sc.weights[k]); }
     }
     if (!touched) return sc;
@@ -106,6 +108,32 @@ export function islandBorder(n, borderStart, islands) {
     scatter: form([pin], [1]), form: form([pin, n + borderStart + i], [1, -1]),
   }));
   return { transform, pins };
+}
+
+// The islands a steady solve's witnesses found (slow-cut.js: { rows, weights }), each given a pin, with those of found
+// (islandsOf's) that still fit beside them. The sums stay independent of the rows kept where each island's pin is in none
+// of the islands before it: taken smallest first, a film's species apart before the film's together, so that a larger
+// one's pin is a row only it has. strength: each row's, for the strongest pin. → the islands, or null where one of the
+// witnesses' has no row of its own
+export function withCutIslands(cuts, found, strength) {
+  const pinned = (islands) => {
+    const taken = new Set(), out = [];
+    for (const isl of [...islands].sort((a, b) => a.rows.length - b.rows.length)) {
+      let pin = -1;
+      for (const r of isl.rows) if (!taken.has(r) && (pin < 0 || strength[r] > strength[pin])) pin = r;
+      if (pin < 0) return null;
+      for (const r of isl.rows) taken.add(r);
+      out.push({ ...isl, pin });
+    }
+    return out;
+  };
+  let all = cuts, out = pinned(all);
+  if (!out) return null;
+  for (const isl of found) {
+    const more = pinned([...all, isl]);
+    if (more) { all = [...all, isl]; out = more; }
+  }
+  return out;
 }
 
 export function factorPencil(bind, { probe, maxExchanges }) {
