@@ -18,7 +18,7 @@ const sand = (I, fluxShare) => {
   const q = F * c / (2 * fluxShare * Math.abs(I));
   return Math.PI * D * q * q;
 };
-const transition = (r) => Number(r.reason.match(/→ [-\d.e+]+ V at t=([\d.e+-]+)/)?.[1]);
+const transition = (r) => Number(r.detail.match(/→ [-\d.e+]+ V at t=([\d.e+-]+)/)?.[1]);
 const near = (x, ref, rel) => assert.ok(Math.abs(x / ref - 1) < rel, `${x} against ${ref} (relative tolerance ${rel})`);
 
 function membrane(hmin) {
@@ -72,9 +72,9 @@ test('an anion exchanger names the co-ion depleted at the interior membrane face
     assert.ok(-F * j[A.name] > 0.99 * I && Math.abs(F * j[K.name]) < 0.01 * I);
     const past = dev.advance({ ...hold, by: 1.2 * tau });
     assert.equal(past.ok, false);
-    assert.match(past.reason, /^left's V diverges under its held current: K\+ at x = 20 µm \(node \d+, the right end of region 'membrane'\).*transition time/);
-    assert.match(past.reason, /from [\d.e+-]+ at t=0\.00\. The held current/);
-    assert.doesNotMatch(past.reason, /past a fold of I\(V\)/);
+    assert.match(past.detail, /^left's V diverges under its held current: K\+ at x = 20 µm \(node \d+, the right end of region 'membrane'\).*transition time/);
+    assert.match(past.detail, /from [\d.e+-]+ at t=0\.00\. The held current/);
+    assert.doesNotMatch(past.detail, /past a fold of I\(V\)/);
     const at = transition(past);
     near(at, tau, 0.13);
     if (coarse !== undefined) near(at, coarse, 0.05);
@@ -95,9 +95,9 @@ test('a current through a Faradaic face names its depleted neutral reactant', ()
     near(F * before.interfaces['metal|solution'].rates[0].rate, -I, 0.001);
     const past = dev.advance({ ...hold, by: 1.24 * tau });
     assert.equal(past.ok, false);
-    assert.match(past.reason, /^left's V diverges under its held current: X at x = 1 µm \(node 2, the left end of region 'solution'\).*transition time/);
-    assert.match(past.reason, /from [\d.e+-]+ at t=0\.00\. The held current/);
-    assert.doesNotMatch(past.reason, /past a fold of I\(V\)/);
+    assert.match(past.detail, /^left's V diverges under its held current: X at x = 1 µm \(node 2, the left end of region 'solution'\).*transition time/);
+    assert.match(past.detail, /from [\d.e+-]+ at t=0\.00\. The held current/);
+    assert.doesNotMatch(past.detail, /past a fold of I\(V\)/);
     // (the time the refusal names is where V had run to a kilovolt, past τ: 1.10, 1.11 and 1.13 τ, and
     // 1.10, 1.11 and 1.18 τ since the jump's start keeps the metal's charge behind its held current, which moved
     // V at 0.8 τ, 0.95 τ and τ not at all (the first case −0.2541, −0.3199 and −0.4500 V on both, to 4 digits) but the error carried through

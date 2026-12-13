@@ -24,7 +24,7 @@
 //   it, and the next frame continues from there (advance({ to, … }) again).
 // Each returns a promise of { result, info }: result the last good result (null before any), info {
 // ms, failed, start ('from' warm, 'carried', 'cold', 'stepped'), reason? (whenever it failed: the
-// call's, a change's error, or the closing), error? (a wrong change, refused alone: an invalid set()
+// call's, a change's error, or the closing), code and detail (the call's, beside its reason), error? (a wrong change, refused alone: an invalid set()
 // or edit() among valid ones made with it; or the closing, the same words), warnings? }. Changes made while one runs are queued; when it ends, every queued set() and edit()
 // is taken together (edits in order, controls merged) and solved once, and all their promises resolve
 // with that answer. Consecutive queued define() calls compile and solve only the latest definition,
@@ -90,7 +90,9 @@ const callControls = (drive) => Object.fromEntries(KINDS.filter((k) => Object.ke
  * @property {boolean} worker true where the device runs in a Web Worker: false without worker, or where the page refused one
  * @property {boolean} failed true where the change wasn't answered: the result is the last good one
  * @property {'from' | 'carried' | 'cold' | 'stepped'} [start] how the answer was reached
- * @property {string} [reason] why, where it failed (the call's reason, or a change's error)
+ * @property {string} [reason] why, where it failed (the call's reason, or a change's error), in words for the page
+ * @property {string} [code] the call's code, where the call refused ('limit.depleted', …)
+ * @property {string} [detail] the solver's own account of it, beside code
  * @property {string} [error] a wrong change, refused alone
  * @property {import('./types.js').Warning[]} [warnings] the answer's warnings
  * @property {boolean} [done] an advance frame's: false where its budget stopped it short of to
@@ -219,6 +221,7 @@ export function live(def, opts) {
         if (!out.result) {
           // (reason always, on a failure: the call's, or a change refused alone's error)
           if (out.reason ?? out.error) info.reason = out.reason ?? out.error;
+          if (out.detail) Object.assign(info, { ...(out.code && { code: out.code }), detail: out.detail });
           if (out.error) info.error = out.error;
         }
         batch.forEach((j, k) => {
@@ -247,6 +250,10 @@ export function live(def, opts) {
   const infoOf = (r, start) => ({ start, ...(r.warnings?.length && { warnings: r.warnings }), ...(r.kind === 'advance' && { done: r.done }) });
 
   // the first device, or a whole new definition: compiled, and solved cold at its own drive
+  // a refused call's account; after a warm solve and a cold one both refused, the one that names a cause (the warm one's,
+  // where neither does), with both in detail
+  const refused = ({ reason, code, detail }) => ({ reason, code, detail });
+  const told = (warm, cold) => (!warm ? cold : { ...(warm.code === 'solve.not-found' && cold.code !== warm.code ? cold : warm), detail: ((a, b) => `${a}; and from cold${a === b ? ', the same' : `: ${b}`}`)(warm.detail ?? warm.reason, cold.detail ?? cold.reason) });
   async function define(d) {
     let next;
     try {
@@ -259,7 +266,7 @@ export function live(def, opts) {
     if (!r.ok) {
       if (!device) { device = next; drive = { V: {}, I: {}, R: {} }; }
       else if (!local) next.close();
-      return { reason: r.reason };
+      return refused(r);
     }
     if (device && device !== next && !local) device.close();
     device = next;
@@ -344,7 +351,7 @@ export function live(def, opts) {
         const warm = r;
         r = await next.solve(ctl);
         start = 'cold';
-        if (!r.ok) { drop(next); return { errors, reason: !warm ? r.reason : `${warm.reason}; and from cold${warm.reason === r.reason ? ', the same' : `: ${r.reason}`}` }; }
+        if (!r.ok) { drop(next); return { errors, ...refused(told(warm, r)) }; }
       }
     } catch (error) {
       // (a wrong drive: the solve's own refusal, a CallError naming the fix)
@@ -372,7 +379,7 @@ export function live(def, opts) {
     } catch (error) {
       return { error: `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}` };
     }
-    if (!r.ok) return { reason: r.reason };
+    if (!r.ok) return refused(r);
     return { result: r, info: infoOf(r, 'stepped') };
   }
 

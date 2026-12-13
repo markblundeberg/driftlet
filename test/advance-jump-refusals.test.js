@@ -112,8 +112,8 @@ test('extracting the co-ion past Sand\'s transition time is refused, naming the 
     assert.ok(before.ok, before.reason);
     const r = dev.advance({ from: rest, by: 2 * tau, I: { left: I } });
     assert.equal(r.ok, false);
-    assert.match(r.reason, /^left's V diverges under its held current: it has drawn the amount of K at x = 0 m \(node 0, the left end of region 'pool'\) down to [\d.e+-]+ of its amount at .*transition time/);
-    const at = +r.reason.match(/→ [-\d.]+ V at t=([\d.e+-]+)/)[1];
+    assert.match(r.detail, /^left's V diverges under its held current: it has drawn the amount of K at x = 0 m \(node 0, the left end of region 'pool'\) down to [\d.e+-]+ of its amount at .*transition time/);
+    const at = +r.detail.match(/→ [-\d.]+ V at t=([\d.e+-]+)/)[1];
     assert.ok(Math.abs(at / tau - 1) < 1e-2, `I ${I}: refused at ${at} s against τ ${tau} s`);
   }
 });

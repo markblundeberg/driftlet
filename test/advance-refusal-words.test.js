@@ -69,23 +69,23 @@ test('a step failure from a null state names the cold start only in its first st
   // steps (here a budget of 400, every attempt accepted but a few): no "solve(model, null) at the drive"
   const c = chain('junction 93', { maxAttempts: 400 }, 1);
   assert.equal(c.ok, false);
-  assert.match(c.r.reason, /^step budget exhausted/);
-  assert.doesNotMatch(c.r.reason, /from a null state|solve\(/);
+  assert.match(c.r.detail, /^step budget exhausted/);
+  assert.doesNotMatch(c.r.detail, /from a null state|solve\(/);
   assert.ok(c.r.diagnostics.accepted >= 100, `${c.r.diagnostics.accepted} accepted`);
   // a cold start failing in its first instants still names it (mos 49's device, from null)
   const rec = drawn['mos 49'];
   assert.ok(rec.def.regions.every((x) => x.c0 === undefined));
   const r = compile(rec.def).advance({ to: 1e-3, V: { right: 0 }, rtol: rec.rtol, numerics: { maxAttempts: 2 } });
   assert.equal(r.ok, false);
-  assert.match(r.reason, /\(from a null state, its first steps follow the cold guess's relaxation: dev\.solve\(\{ V: … \}\) at the drive and advance from its result\)$/);
+  assert.match(r.detail, /\(from a null state, its first steps follow the cold guess's relaxation: dev\.solve\(\{ V: … \}\) at the drive and advance from its result\)$/);
 });
 
 test('a spent budget says its steps were being accepted, how far they got, and what reaches further: and that does', () => {
   const rec = drawn['react 72'], dev = compile(rec.def), call = { to: rec.scenario.calls[0].to, rtol: rec.rtol };
   const r = dev.advance({ ...call, numerics: { maxAttempts: 120 } });
   assert.equal(r.ok, false);
-  assert.match(r.reason, /^step budget exhausted at t=\S+ \(last accepted step of .* s: local error ratio .*\); of the 120 attempts \(numerics\.maxAttempts\), (\d+) were accepted steps and (\d+) rejected, to t=\S+ of to=0\.204403: the steps were being accepted, and the budget, not a failing step, stopped the call, its steps (\S+) s at the budget's half-way mark and (\S+) s at its end: a larger numerics\.maxAttempts reaches further, or a looser rtol, the steps going about as rtol\^\(−1\/2\); a run paused partway, its state kept, as 1\.x's maxSteps paused one, is budgetMs's \(ok, done: false\), a page's frame$/);
-  const [, acc, rej, h1, h2] = r.reason.match(/(\d+) were accepted steps and (\d+) rejected.*its steps (\S+) s at the budget's half-way mark and (\S+) s at its end/);
+  assert.match(r.detail, /^step budget exhausted at t=\S+ \(last accepted step of .* s: local error ratio .*\); of the 120 attempts \(numerics\.maxAttempts\), (\d+) were accepted steps and (\d+) rejected, to t=\S+ of to=0\.204403: the steps were being accepted, and the budget, not a failing step, stopped the call, its steps (\S+) s at the budget's half-way mark and (\S+) s at its end: a larger numerics\.maxAttempts reaches further, or a looser rtol, the steps going about as rtol\^\(−1\/2\); a run paused partway, its state kept, as 1\.x's maxSteps paused one, is budgetMs's \(ok, done: false\), a page's frame$/);
+  const [, acc, rej, h1, h2] = r.detail.match(/(\d+) were accepted steps and (\d+) rejected.*its steps (\S+) s at the budget's half-way mark and (\S+) s at its end/);
   assert.equal(+acc + +rej, 120);
   assert.equal(+acc, r.diagnostics.accepted);
   assert.ok(+h2 > +h1, `the steps growing: ${h1} → ${h2}`);
@@ -100,7 +100,7 @@ test('a budget spent in a current\'s rerun says it was the rerun, what set it of
   // currentAtol 1e-8 A/m² runs with no rerun (2.0/refusal-audit's B1). Here a budget of 20,000.
   const c = chain('mos 49', { maxAttempts: 20000 });
   assert.equal(c.ok, false);
-  assert.match(c.r.reason, /^step budget exhausted at t=.*, in the call's rerun: its first run reached to in \d+ steps with (left|right)'s current .*× its scale .* and the rerun's steps were capped to that current's e-fold time, which follows its scale: the steps were being accepted, .*: a larger currentAtol, or rtol, loosens the cap; or a larger numerics\.maxAttempts reaches further/);
+  assert.match(c.r.detail, /^step budget exhausted at t=.*, in the call's rerun: its first run reached to in \d+ steps with (left|right)'s current .*× its scale .* and the rerun's steps were capped to that current's e-fold time, which follows its scale: the steps were being accepted, .*: a larger currentAtol, or rtol, loosens the cap; or a larger numerics\.maxAttempts reaches further/);
   const fixed = chain('mos 49', { maxAttempts: 20000, currentAtol: 1e-8 });
   assert.ok(fixed.ok, fixed.r?.reason);
   // and a chain's call after a rerun, its state carrying the cap on (cell 42's fifth call reruns): the sixth at
@@ -110,7 +110,7 @@ test('a budget spent in a current\'s rerun says it was the rerun, what set it of
   const rec = drawn['cell 42'], call = rec.scenario.calls[5];
   const r = compile(rec.def).advance({ from: five.last, to: call.to, ...call.controls, rtol: rec.rtol, numerics: { maxAttempts: 20 } });
   assert.equal(r.ok, false);
-  assert.match(r.reason, /, its steps capped to a current's e-fold time, a rerun's cap the state carried on from an earlier call \(state\.carried\.capped\), which follows the current's scale: .*a larger currentAtol, or rtol, loosens the cap/);
+  assert.match(r.detail, /, its steps capped to a current's e-fold time, a rerun's cap the state carried on from an earlier call \(state\.carried\.capped\), which follows the current's scale: .*a larger currentAtol, or rtol, loosens the cap/);
 });
 
 test('a current over its promise that no rerun brings down names what holds it: currentAtol, as its error and its scale both go as rtol', () => {
@@ -119,8 +119,8 @@ test('a current over its promise that no rerun brings down names what holds it: 
   const c = chain('react 65');
   assert.equal(c.ok, false);
   assert.equal(c.n, 22);
-  assert.match(c.r.reason, /after 3 reruns, .* \(9\.\d\d× before, 9\.\d\d× capped\); the reruns didn't bring it down, so it is no error of this call's steps but what came in with the state, judged here against a smaller current's scale \(.*\): a numerics\.currentAtol of about (\S+) A\/m² holds it, or the calls before at a tighter rtol$/);
-  const atol = +c.r.reason.match(/a numerics\.currentAtol of about (\S+) A\/m²/)[1];
+  assert.match(c.r.detail, /after 3 reruns, .* \(9\.\d\d× before, 9\.\d\d× capped\); the reruns didn't bring it down, so it is no error of this call's steps but what came in with the state, judged here against a smaller current's scale \(.*\): a numerics\.currentAtol of about (\S+) A\/m² holds it, or the calls before at a tighter rtol$/);
+  const atol = +c.r.detail.match(/a numerics\.currentAtol of about (\S+) A\/m²/)[1];
   const fixed = chain('react 65', { currentAtol: atol });
   assert.ok(fixed.ok, `call ${fixed.n}: ${fixed.r?.reason}`);
 });

@@ -42,7 +42,7 @@ test('a host whose mu0 sits volts above its OCV curve: a warning on every result
   const given = Math.round(-4 * FARADAY);
   assert.match(w.detail, new RegExp(`mu0: ${given}$`));
   const step = far.advance({ from: rest, by: 180, I: { right: current(0.2) } });
-  assert.ok(!step.ok && /mu0 sits 4\.00 V above its ocv curve/.test(step.reason) && !/ramp the drive/.test(step.reason), step.reason);
+  assert.ok(!step.ok && /mu0 sits 4\.00 V above its ocv curve/.test(step.detail) && !/ramp the drive/.test(step.detail), step.detail);
   // (the advice: mu0 as the warning gives it)
   const near = particle(given), nearRest = ran(near.solve(), 'mu0 on the curve, at rest');
   assert.ok(!nearRest.warnings.some((x) => x.code === 'definition.host-mu0'), 'no warning with mu0 on the curve');
@@ -73,8 +73,8 @@ test('a host whose surface fills under a held current: the refusal names the ful
   const dev = particle(-4 * FARADAY), rest = ran(dev.solve(), 'rest'), I = current(20);
   const r = dev.advance({ from: rest, by: 90, I: { right: I } });
   assert.ok(!r.ok, 'refused');
-  assert.match(r.reason, /^the held current has filled the amount of Li at x = 5 µm .* full at its surface takes no more/);
-  const t = +/past t=([\d.]+) /.exec(r.reason)[1], mean = +/θ̄ = ([\d.]+),/.exec(r.reason)[1], qMax = +/\/R = ([\d.e+-]+) mol/.exec(r.reason)[1];
+  assert.match(r.detail, /^the held current has filled the amount of Li at x = 5 µm .* full at its surface takes no more/);
+  const t = +/past t=([\d.]+) /.exec(r.detail)[1], mean = +/θ̄ = ([\d.]+),/.exec(r.detail)[1], qMax = +/\/R = ([\d.e+-]+) mol/.exec(r.detail)[1];
   const counted = x0 + (Math.abs(I) * t) / (FARADAY * cMax * (4 / 3) * Math.PI * R ** 3);
   assert.ok(Math.abs(mean - counted) < 5e-3, `θ̄ ${mean} against the charge passed, ${counted}`);
   assert.ok(Math.abs(qMax / ((5 * D * cMax * (1 - mean)) / R) - 1) < 2e-3, `q_max ${qMax} against 5D·c_max(1 − θ̄)/R`);

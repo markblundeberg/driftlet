@@ -53,5 +53,5 @@ test('a 150 K diode held at +10 A/m² solves cold, at the V a warm start from 0.
 test('a 150 K diode held at −10 A/m², past its reverse saturation (~3e-26 A/m²), is refused saying how far the march reached', () => {
   const r = diode().solve({ I: { right: -10 } });
   assert.equal(r.ok, false);
-  assert.match(r.reason, /a march in right's voltage, held there instead, reached -3\.\d+ V \(-?\d\.\d+e-2\d A\/m²\) in 120 steps without crossing the held -10 A\/m²/);
+  assert.match(r.detail, /a march in right's voltage, held there instead, reached -3\.\d+ V \(-?\d\.\d+e-2\d A\/m²\) in 120 steps without crossing the held -10 A\/m²/);
 });

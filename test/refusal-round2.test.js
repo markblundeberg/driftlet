@@ -90,9 +90,9 @@ test('the diffuse layer\'s edge-cell refusal names the grid option that sets tha
     contacts: { left: { bath: { c, reference: 'Cl-' }, V: 0 }, right: { bath: { c, reference: 'Cl-' }, V: 0.5 } } });
   const r = dev.solve();
   assert.equal(r.ok, false);
-  const m = /give that face's edge cell at least ([\d.e+-]+) m, with a margin, as hRight of region 'a', whose right end is at the face \(regions\[0\]\.grid: \{ hRight \}, or dev\.regrid\(\{ regions: \{ "a": \{ …its grid, hRight: ([\d.e+-]+) \} \} \}\); it is capped at the region's hmax and length\/minCells, and the cells are scaled to fit\)/.exec(r.reason);
+  const m = /give that face's edge cell at least ([\d.e+-]+) m, with a margin, as hRight of region 'a', whose right end is at the face \(regions\[0\]\.grid: \{ hRight \}, or dev\.regrid\(\{ regions: \{ "a": \{ …its grid, hRight: ([\d.e+-]+) \} \} \}\); it is capped at the region's hmax and length\/minCells, and the cells are scaled to fit\)/.exec(r.detail);
   assert.ok(m, r.reason);
-  assert.doesNotMatch(r.reason, /a0-face|design|slice|docs\/internals/);
+  assert.doesNotMatch(r.detail, /a0-face|design|slice|docs\/internals/);
   const h = +m[1];
   assert.equal(+m[2], h);
   assert.ok(Math.abs(h - 2 * 2.39e-9) < 0.02e-9, `${h}`);
@@ -100,7 +100,7 @@ test('the diffuse layer\'s edge-cell refusal names the grid option that sets tha
   // words (b's left end, hLeft), and with both the device solves
   const wider = dev.regrid({ regions: { a: { ...grid, hRight: 1.1 * h } } }), next = wider.solve();
   assert.equal(next.ok, false);
-  assert.match(next.reason, /on its right side .* as hLeft of region 'b', whose left end is at the face \(regions\[1\]\.grid: \{ hLeft \}, or dev\.regrid\(\{ regions: \{ "b": \{ …its grid, hLeft: /);
+  assert.match(next.detail, /on its right side .* as hLeft of region 'b', whose left end is at the face \(regions\[1\]\.grid: \{ hLeft \}, or dev\.regrid\(\{ regions: \{ "b": \{ …its grid, hLeft: /);
   const both = dev.regrid({ regions: { a: { ...grid, hRight: 1.1 * h }, b: { ...grid, hLeft: 1.1 * h } } }), s = both.solve();
   assert.ok(s.ok, s.reason);
 });
@@ -197,9 +197,9 @@ test('messages the docs ports found, each saying what its user can do: \'bulk\' 
   const sealed = compile({ T: 298.15, library: [aq], regions: [{ name: 'cell', material: 'water', length: 1e-6, c0: { 'H+': 10, 'Cl-': 10 } }],
     contacts: { left: { terminal: 'Cl-', species: { 'Cl-': 'equilibrium' }, V: 0, phi: 'bulk' } } }).solve();
   if (!sealed.ok) {
-    assert.doesNotMatch(sealed.reason, /of the amount of|'s stretch\b/);
+    assert.doesNotMatch(sealed.detail, /of the amount of|'s stretch\b/);
     // (worded in dec4a-fixes' form at the merge: the sealed amount, then why no level holds it)
-    assert.match(sealed.reason, /the amount of H\+ at x = 0 m .* is sealed in, and no level of its stretch holds its starting amount/);
+    assert.match(sealed.detail, /the amount of H\+ at x = 0 m .* is sealed in, and no level of its stretch holds its starting amount/);
   }
   // a pinned face of two planes, planned: said without the build's words
   const twoPlanes = () => compile({ T, library: [semiconductor('Si'), semiconductor('Ge')],

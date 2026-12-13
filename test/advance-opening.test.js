@@ -167,9 +167,9 @@ test('where no first step passes, the refusal says what the steps read, what sto
   const call = (o) => dev.advance({ from: start, to: 2e-9, V: { right: { t: [0, 1e-9], values: [0, dV] } }, rtol: 1e-6, ...o });
   const r = call({});
   assert.equal(r.ok, false);
-  assert.match(r.reason, /^no first step from t=0 passed: a shorter step read no better \(local error ratio [\d.]+ at [\d.e-]+ s, then [\d.]+ at [\d.e-]+ s\), so what it read was no truncation error, which falls with the step/);
-  assert.match(r.reason, /longer steps to 7\.81e-12 s didn't pass either \(least [\d.]+ at 7\.81e-12 s, 1\/128 of the time to the next breakpoint or the call's end/);
-  assert.match(r.reason, /: a looser rtol, a numerics\.currentAtol over the current's rounding, or a numerics\.initialStep over 7\.81e-12 s \(where it stopped: /);
+  assert.match(r.detail, /^no first step from t=0 passed: a shorter step read no better \(local error ratio [\d.]+ at [\d.e-]+ s, then [\d.]+ at [\d.e-]+ s\), so what it read was no truncation error, which falls with the step/);
+  assert.match(r.detail, /longer steps to 7\.81e-12 s didn't pass either \(least [\d.]+ at 7\.81e-12 s, 1\/128 of the time to the next breakpoint or the call's end/);
+  assert.match(r.detail, /: a looser rtol, a numerics\.currentAtol over the current's rounding, or a numerics\.initialStep over 7\.81e-12 s \(where it stopped: /);
   const series = (...c) => 1 / c.reduce((q, x) => q + 1 / x, 0);
   const CL = series((3.9 * EPS0) / dL, Cint, Cint), CR = series((3.9 * EPS0) / dR, Cint, Cint), gate = (dV * CR) / (CL + CR); // 0.190908 V
   for (const o of [{ rtol: 1e-4 }, { numerics: { initialStep: 1e-11 } }, { numerics: { currentAtol: 10 } }]) {

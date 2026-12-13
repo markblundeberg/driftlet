@@ -329,13 +329,15 @@
 // --- results
 
 /**
- * What every result carries. ok false: reason says why, and each readout it lacks (and its state)
- * throws a ResultError naming the reason when read. diagnostics are the solver's own numbers by name
+ * What every result carries. ok false: reason says why, in a sentence or two a page can show; code is
+ * its kind, a stable name to act on ('limit.depleted', 'solve.not-found', …: docs/internals.md); detail is
+ * the solver's own account, whole. Each readout it lacks (and its state) throws a ResultError naming the
+ * reason when read. diagnostics are the solver's own numbers by name
  * (each verb's; the ones named here are stable). species: the device's, { name, z } in the definition's
  * order (1.x's r.species). 1.x's readouts (r.current, r.converged,
  * r.terminalVoltage, r.contacts, …) throw their 2.0 rename.
  * @template {string} K
- * @typedef {{ kind: K, ok: boolean, reason?: string, warnings: Warning[], diagnostics: Diagnostics, species: { name: string, z: number }[] }} Envelope
+ * @typedef {{ kind: K, ok: boolean, reason?: string, code?: string, detail?: string, warnings: Warning[], diagnostics: Diagnostics, species: { name: string, z: number }[] }} Envelope
  */
 
 /**
@@ -554,7 +556,7 @@
 
 /**
  * stability(): its verdict, the modes it verified, and the window it searched (null where none). An
- * ok result has a reason too where its verdict is 'undecided' (each certificate tried and why it
+ * ok result has a reason too (with its code and detail) where its verdict is 'undecided' (each certificate tried and why it
  * failed) or where a certificate decided it while the mode list stayed unresolved.
  * @typedef {Envelope<'stability'> & { verdict: 'stable' | 'unstable' | 'undecided', modes: StabilityMode[],
  *   window: { complete: boolean, modesResolved: boolean, modeReason?: string, [detail: string]: unknown } | null }} StabilityResult

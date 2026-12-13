@@ -60,6 +60,8 @@
 // the records) at the state, its ζ and s read from its own stores' inputs; and Debye–Hückel's fold.
 // layerReach(model, u, uLo, Vhat) → each layer's { face, name, side, debye (m), span (d, m), reach,
 // curvature }.
+// outside(model, u, uLo, Vhat) → the same, with its facts for a page's words (refusals.js): null, or { why, fault },
+// fault { kind: 'fold' } or { kind: 'layer', how: 'reach' | 'curved' | 'cell', face, side, region, … }.
 // overflowReason(model, u, uLo, Vhat, plain) → the fold's reason where a Debye–Hückel model is past
 // it at the state, else plain (a driver's own words for an overflow).
 // And under Boltzmann (ideal) statistics, a band's carriers (a material's species with band:
@@ -747,22 +749,24 @@ function trapped(model, u, uLo, Vhat) {
   return out;
 }
 
-export function admissible(model, u, uLo, Vhat) {
+export const admissible = (model, u, uLo, Vhat) => outside(model, u, uLo, Vhat)?.why ?? null;
+export function outside(model, u, uLo, Vhat) {
   const fold = dhStores(model).length ? dhFold(model, u, uLo, Vhat) : null;
-  if (fold) return fold;
+  if (fold) return { why: fold, fault: { kind: 'fold' } };
   const layers = model.layers ?? [];
   if (!layers.length) return null;
   const acc = new Float64Array(2);
   for (const layer of layers) {
     const at = layerAt(model, layer, u, uLo, Vhat, acc);
     if (!at) continue;
-    const { c, z, s } = at, name = model.spec.faces[layer.face].name;
+    const { c, z, s } = at, name = model.spec.faces[layer.face].name, k = layer.side === 'left' ? layer.face : layer.face + 1;
+    const fault = { kind: 'layer', face: name, side: layer.side, region: k };
     if (!(at.reach <= REACH)) {
       const ionic = c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2;
-      return `face ${name}'s diffuse layer on its ${layer.side} side reaches across its bulk: λ_D ${at.debye.toExponential(3)} m (its edge's ions at ${ionic.toPrecision(3)} mol/m³ of charge each way) against ${at.span.toExponential(3)} m of bulk to its region's end or the midplane with the next layer, and the analytic layer is semi-infinite: its charge off by about 2e^{−2d/λ_D} = ${at.reach.toPrecision(3)} (past ${REACH}). A longer region, more salt, or the layer resolved (an electrolyte of ε > 0); a held current can bring this on, the layers taking the bulk's ions`;
+      return { fault: { ...fault, how: 'reach', debye: at.debye, span: at.span }, why: `face ${name}'s diffuse layer on its ${layer.side} side reaches across its bulk: λ_D ${at.debye.toExponential(3)} m (its edge's ions at ${ionic.toPrecision(3)} mol/m³ of charge each way) against ${at.span.toExponential(3)} m of bulk to its region's end or the midplane with the next layer, and the analytic layer is semi-infinite: its charge off by about 2e^{−2d/λ_D} = ${at.reach.toPrecision(3)} (past ${REACH}). A longer region, more salt, or the layer resolved (an electrolyte of ε > 0); a held current can bring this on, the layers taking the bulk's ions` };
     }
     if (!(at.curvature <= CURVATURE)) {
-      return `face ${name}'s diffuse layer on its ${layer.side} side is curved: λ_D ${at.debye.toExponential(3)} m against the face's radius of curvature ${(at.debye / at.curvature).toExponential(3)} m (|A'|/2A = 1/r on a sphere), λ_D/r = ${at.curvature.toPrecision(3)}, past ${CURVATURE}: the analytic layer is the planar isotherm, its charge off by up to λ_D/r (its share of the series capacitance times it). Resolve the layer (an electrolyte of ε > 0 to the face), or more salt`;
+      return { fault: { ...fault, how: 'curved', debye: at.debye, radius: at.debye / at.curvature }, why: `face ${name}'s diffuse layer on its ${layer.side} side is curved: λ_D ${at.debye.toExponential(3)} m against the face's radius of curvature ${(at.debye / at.curvature).toExponential(3)} m (|A'|/2A = 1/r on a sphere), λ_D/r = ${at.curvature.toPrecision(3)}, past ${CURVATURE}: the analytic layer is the planar isotherm, its charge off by up to λ_D/r (its share of the series capacitance times it). Resolve the layer (an electrolyte of ε > 0 to the face), or more salt` };
     }
     const units = diffuseUnits(layer.epsr * EPS0, model.RT, FARADAY), w = model.spec.grid.vol[layer.edge] / model.spec.grid.area[layer.edge]; // (the edge half-cell's length: its box over the face's cross-section)
     const f = storage(layer, c, z, s, units);
@@ -771,18 +775,21 @@ export function admissible(model, u, uLo, Vhat) {
     let lo = w, hi = Math.max(2 * w, 1e-12);
     for (let k = 0; k < 200 && !(f(hi) > 0); k++) hi *= 2;
     for (let k = 0; k < 80; k++) { const mid = 0.5 * (lo + hi); if (f(mid) > 0) hi = mid; else lo = mid; }
-    const lambda = at.debye;
+    const lambda = at.debye, volts = `${(s * model.VT * 1e3).toFixed(2)} mV`;
+    // (past some drops an asymmetric salt's layer is convex beside no cell at all, or none half its region can hold:
+    // a length to give would be no advice)
+    if (!(2 * hi < model.spec.regions[k].length / 2)) return { fault: { ...fault, how: 'drop', drop: s * model.VT }, why: `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state, beside any edge cell up to half of ${wording(model.spec).region(k)}: its edge half-cell is ${w.toExponential(3)} m, its diffuse drop ${volts} (λ_D ${lambda.toExponential(3)} m, its edge's ions at ${(c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2).toPrecision(3)} mol/m³ of charge each way: a held current can thin them, the layers taking the bulk's ions). A smaller drop (a smaller current or voltage), or more salt` };
     // (a z:z salt's closed form beside the check's own width: the same number, two routes)
     const zz = c.length === 2 && z[0] === -z[1] && Math.abs(c[0] - c[1]) <= 1e-12 * c[0] ? Math.abs(z[0]) : 0;
     const form = zz ? `; for this ${zz}:${zz} salt λ_D(1 − sech(zs/2)) = ${(lambda * (1 - 1 / Math.cosh((zz * s) / 2))).toExponential(3)} m` : '; a z:z salt\'s h/2 > λ_D(1 − sech(zs/2))';
     // (the grid option that sets that cell: the end at the face of the region on the layer's side,
     // its first cell hLeft or its last hRight, which taperedCells caps at hmax and length/minCells
     // and then scales with the rest to fit)
-    const k = layer.side === 'left' ? layer.face : layer.face + 1, key = layer.side === 'left' ? 'hRight' : 'hLeft', reg = model.spec.regions[k];
+    const key = layer.side === 'left' ? 'hRight' : 'hLeft', reg = model.spec.regions[k];
     const want = (2 * hi).toExponential(3), regrid = reg?.name ? `, or dev.regrid({ regions: { ${JSON.stringify(reg.name)}: { ${reg.grid ? '…its grid, ' : ''}${key}: ${want} } } })` : '';
-    return `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state: its edge half-cell is ${w.toExponential(3)} m, and at a diffuse drop of ${(s * model.VT * 1e3).toFixed(2)} mV (λ_D ${lambda.toExponential(3)} m) it needs more than ${hi.toExponential(3)} m (for the edge's store and the layer's together to be convex${form}): give that face's edge cell at least ${want} m, with a margin, ` +
+    return { fault: { ...fault, how: 'cell', key, cell: 2 * w, want: 2 * hi, drop: s * model.VT }, why: `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state: its edge half-cell is ${w.toExponential(3)} m, and at a diffuse drop of ${volts} (λ_D ${lambda.toExponential(3)} m) it needs more than ${hi.toExponential(3)} m (for the edge's store and the layer's together to be convex${form}): give that face's edge cell at least ${want} m, with a margin, ` +
       `as ${key} of ${wording(model.spec).region(k)}, whose ${layer.side === 'left' ? 'right' : 'left'} end is at the face (regions[${k}].grid: { ${key} }${regrid}; it is capped at the region's hmax and length/minCells, and the cells are scaled to fit) ` +
-      `(its edge's ions at ${(c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2).toPrecision(3)} mol/m³ of charge each way: a held current can thin them, the layers taking the bulk's ions)`;
+      `(its edge's ions at ${(c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2).toPrecision(3)} mol/m³ of charge each way: a held current can thin them, the layers taking the bulk's ions)` };
   }
   return null;
 }

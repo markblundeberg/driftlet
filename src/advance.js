@@ -432,7 +432,7 @@ import { excursions } from './excursion.js';
 import { told, namedError, named, nodeWords } from './names.js';
 import { optionsProblem as unknownOption } from './options.js';
 import { atCall, fillControls, carry as carryState } from './carry.js';
-import { admissible, overflowReason, cautions } from './conditions.js';
+import { admissible, outside, overflowReason, cautions } from './conditions.js';
 import { ladders } from './ladders.js';
 import { addToState } from './kernels/state.js';
 import { inversePower } from './border.js';
@@ -446,13 +446,13 @@ import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { unscaled } from './unscale.js';
-import { solve, chargedAtRest, coldCharge, exhaustedReactant } from './steady.js';
+import { solve, chargedAtRest, coldCharge, exhaustedReactant, usedUp } from './steady.js';
 import { stability } from './stability.js';
 import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
 import { c0At, c0Given, c0Shaped } from './definition.js';
 import { VISIBLE, fig, figVolts } from './plain-words.js';
-import { fellTowardZero, leastOfMost, ranDown, rampDepletion } from './depletion.js';
+import { fellTowardZero, leastOfMost, ranDown, alike, rampDepletion } from './depletion.js';
 
 // the wall clock, for budgetMs alone (never read without one)
 const wallClock = () => globalThis.performance.now();
@@ -786,7 +786,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   const spentWords = () => `the call's budget (budgetMs ${control.budget.ms}) was spent first`;
   // (a refused call returns the trace it recorded before its refusal, its points to where it stopped)
   let partial = () => null;
-  const fail = (reason) => { const trace = partial(); return { ok: false, reason, diagnostics, ...(trace && { trace }) }; };
+  // (fault: the refusal's facts by index, for a page's words: refusals.js)
+  const fail = (reason, fault) => { const trace = partial(); return { ok: false, reason, ...(fault && { fault: { time: fault.kind === 'start' ? t0 : time, to: t1, went: t1 > t0 ? (time - t0) / (t1 - t0) : 0, ...fault } }), diagnostics, ...(trace && { trace }) }; };
   // (a null start that fails in its steps: its first instants are the cold guess relaxing, often far faster
   // than the device, or the rest state stepped to its held current; a solve at the drive starts it there
   // instead. Not where V diverges: that names its cause, and there's no steady state at the drive.)
@@ -807,9 +808,11 @@ function attemptRun(model, state, drive, options, control, leases) {
   // budget, and the diagnosis names the reactant behind each. The host's full surface says its own physics,
   // and is left as it is)
   const RAW = /^(stalled at|step size underflows|half step underflows|step budget exhausted|the step ending at|the step from)/;
-  const stepFail = (reason0) => { const reason = RAW.test(reason0) ? underflow(reason0, /^(step size|half step) underflows/.test(reason0) ? 'underflowed' : 'failed') : reason0; return fail(`${((said) => (said ? `${said} (where it stopped: ${reason})` : reason))(openingSaid())}${gateHint(reason)}${cold && diagnostics.accepted < COLD_STEPS && !/ V diverges under its held current/.test(reason) ? (shaped ? C0_HINT : STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold']) : ''}`); };
+  // (how: what stopped the steps, 'lost' (they no longer converge), 'attempts' or 'clock'; the held current's account,
+  // where its state shows one, goes before it)
+  const stepFail = (reason0, how = { kind: 'lost' }) => { const reason = RAW.test(reason0) ? underflow(reason0, /^(step size|half step) underflows/.test(reason0) ? 'underflowed' : 'failed') : reason0, held = how.kind === 'lost' ? heldFault() : null; return fail(`${((said) => (said ? `${said} (where it stopped: ${reason})` : reason))(openingSaid())}${gateHint(reason)}${cold && diagnostics.accepted < COLD_STEPS && !/ V diverges under its held current/.test(reason) ? (shaped ? C0_HINT : STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold']) : ''}${aside(held)}`, held ?? { ...how, ...(cold && diagnostics.accepted < COLD_STEPS && { cold, shaped }) }); };
   // (under a rerun's e-fold cap, an underflow says the cap set the steps, and what the caller can change)
-  const underflowFail = (reason) => stepFail(`${reason}${cappedLast ? ' (the steps were set by the rerun\'s e-fold cap, which follows each current\'s scale rtol·|I| + currentAtol: a larger currentAtol, or rtol, loosens it)' : ''}${jumpHint(time)}`);
+  const underflowFail = (reason, how) => stepFail(`${reason}${cappedLast ? ' (the steps were set by the rerun\'s e-fold cap, which follows each current\'s scale rtol·|I| + currentAtol: a larger currentAtol, or rtol, loosens it)' : ''}${jumpHint(time)}`, how);
   const invalid = optionsProblem(opts);
   if (invalid) return fail(invalid);
   const L = model.layout;
@@ -855,7 +858,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const rest0 = solve(model, null, open);
     // (behind R, the rest is the open variant's: carried back onto this model, its sources at the V it rests at)
     const rest = rest0.ok && behindR ? ((c) => (c.ok ? { ...rest0, state: c.state } : { ok: false, reason: c.reason }))(carryState(model, rest0.state)) : rest0;
-    if (!rest.ok) return fail(`a null start ${prepared ? 'from the c0 written pins each terminal driven by a current or through a resistance at its V at rest' : `${kinds.includes('I') ? 'at a held current' : ''}${kinds.includes('I') && behindR ? ' or ' : ''}${behindR ? 'behind a resistance' : ''}, with no c0 written, is the device at rest`} (${behindR ? 'each such terminal open' : 'a held current\'s terminal open'}, I = 0), and its steady solve refused: ${rest.reason}${behindR ? ' (a start of your own instead: a state held at a voltage, solve({ V: … }), whose charge is the one that voltage puts on it, then advance behind R from it)' : ''}`);
+    if (!rest.ok) return fail(`a null start ${prepared ? 'from the c0 written pins each terminal driven by a current or through a resistance at its V at rest' : `${kinds.includes('I') ? 'at a held current' : ''}${kinds.includes('I') && behindR ? ' or ' : ''}${behindR ? 'behind a resistance' : ''}, with no c0 written, is the device at rest`} (${behindR ? 'each such terminal open' : 'a held current\'s terminal open'}, I = 0), and its steady solve refused: ${rest.reason}${behindR ? ' (a start of your own instead: a state held at a voltage, solve({ V: … }), whose charge is the one that voltage puts on it, then advance behind R from it)' : ''}`, { kind: 'rest', inner: rest.fault });
     if (prepared) {
       // (pinned, not left at the cold guess's V: that would put a charge on the plate that relaxes at the
       // Debye time, which on a salt cell at ε 78 neither the projection nor the first steps converge on. A
@@ -990,10 +993,10 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (from the cold guess it is a solve of its own, no continuation in it, which a large bias defeats (a
       // plate at −1 V on a slab, its depletion to set); steady's policy takes it, and advance continues from
       // its state)
-      if (reason) return fail(`the Gauss-consistent start: ${reason}${/^the c0 written is charged/.test(reason) ? '' : hostHint(model) || (shaped ? C0_HINT : COLD_HINT)}`);
+      if (reason) return fail(`the Gauss-consistent start: ${reason}${/^the c0 written is charged/.test(reason) ? '' : hostHint(model) || (shaped ? C0_HINT : COLD_HINT)}`, /^the c0 written is charged/.test(reason) ? undefined : { kind: 'start', shaped });
       // (a diffuse layer's mesh condition at the start it projected: conditions.js)
-      const coldInadmissible = admissible(model, old.u, old.uLo, old.V);
-      if (coldInadmissible) return fail(`the Gauss-consistent start: ${coldInadmissible}`);
+      const coldInadmissible = outside(model, old.u, old.uLo, old.V);
+      if (coldInadmissible) return fail(`the Gauss-consistent start: ${coldInadmissible.why}`, coldInadmissible.fault);
       evaluateState(model, old.u, old.uLo, old.V, old.ws);
       allow(old.ws, true);
     } else {
@@ -1010,7 +1013,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         allowance.set(a);
       }
       const invalidStart = qualify(old);
-      if (invalidStart) return fail(`the starting state ${invalidStart}`);
+      if (invalidStart) return fail(`the starting state ${invalidStart}`, outside(model, old.u, old.uLo, old.V)?.fault ?? { kind: 'state' });
       allow(old.ws);
       switched = !sameV(old.V, nextV);
       // (a history of Gauss's mode alone, { gaussFirst: true }, no step behind it: a call of no duration's
@@ -1030,7 +1033,7 @@ function attemptRun(model, state, drive, options, control, leases) {
           older.u.set(previous.u); older.uLo.set(previous.uLo); older.V.set(previous.V);
           older.time = previous.time ?? t0 - step;
           const invalidHistory = qualify(older);
-          if (invalidHistory) return fail(`the previous state ${invalidHistory}`);
+          if (invalidHistory) return fail(`the previous state ${invalidHistory}`, outside(model, older.u, older.uLo, older.V)?.fault ?? { kind: 'state' });
           allow(older.ws);
         }
       }
@@ -1042,7 +1045,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     // history: its steps begin in Gauss's stable form, as a jump's do; the head, "A start no step produced")
     if (!state?.history && eqn.anchorGauss()) { preferAnchor = true; eqn.anchorGauss(false); }
   } catch (error) {
-    return fail(`advance at t=${time}: ${error.message}`);
+    return fail(`advance at t=${time}: ${error.message}`, { kind: 'lost' });
   }
 
   // (a chargeless terminal's row, beside an ε = 0 bath: its storage is no scale for a first step)
@@ -2213,7 +2216,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   }
   // Gather the call's initial concentrations once. A contact passing a single charged species
   // can lose its supply even if the concentration falls everywhere by the same factor.
-  const carrierStart = heldI.some(Boolean) ? leastOfMost(model, old.ws) : null;
+  const carrierStart = heldI.some(Boolean) ? leastOfMost(model, old.ws) : null, amountStart = heldI.some(Boolean) ? Float64Array.from(old.ws.amount) : null;
+  const atStart = heldI.some(Boolean) ? { u: Float64Array.from(old.u), uLo: Float64Array.from(old.uLo), driveSample: Float64Array.from(old.V) } : null;
   const carriers = heldI.map((held, t) => held ? L.stores.filter((st) => st.of === 'species' && st.charge !== 0 && st.row >= L.n
     && L.readbacks[st.row - L.n].kind === 'supply' && L.readbacks[st.row - L.n].terminal === t && L.readbacks[st.row - L.n].node >= 0)
     .map((st) => ({ st, from: old.ws.amount[st.index] })) : []);
@@ -2283,6 +2287,59 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (sign) turnSign = sign;
     sinceTurn = Math.max(sinceTurn, h);
   }
+  // a steady solve at the held current from the last accepted state, within what is left of the budget: asked once, by
+  // whichever of the diagnoses below needs it first
+  let steadyFound = null;
+  function steadyHere() {
+    if (steadyFound) return steadyFound;
+    if (!(budgetLeft() > 0)) return { ok: false, diagnostics: { budget: { spent: true } } };
+    const here = { modelKey: model.key, u: Float64Array.from(old.u), uLo: Float64Array.from(old.uLo), time, controls: model.controlsOf(old.V), driveSample: Float64Array.from(old.V) };
+    try { steadyFound = solve(model, here, here.controls, budgeted()); } catch (error) { steadyFound = { ok: false, reason: error.message }; }
+    return steadyFound;
+  }
+  // What the last accepted state shows of a held current the steps couldn't go on with, for a page's words
+  // (refusals.js), or null where it shows nothing:
+  // { kind: 'full', full, species, node }: a lattice at its limit, which this call drove there;
+  // { kind: 'depleted', species, node | where, limit? }: a species gone where the current takes it. Said only where a
+  // second route agrees: the contact's one carrier, or the steady ramp to the same current, which runs out of the same
+  // species in the same place, at limit;
+  // { kind: 'runaway', from, to, since, species?, … }: V running one way with no steady state found at the current, and
+  // what is low there, the second route unread (a spent budget) or silent: what is seen, not its cause.
+  let away = null, told = false;
+  function heldFault() {
+    const t = heldI.findIndex((held, k) => held && old.V[k] !== 0);
+    if (t < 0) return null;
+    // (far: V had run over a volt before nineteen twentieths of the time, so a run stopped at nine tenths is in the
+    // run-away too, where the steps of another can fail sooner: no time to offer)
+    const late = trail.findLast((p) => p.time <= t0 + 0.95 * (time - t0)), far = !!late && Math.abs(late.V[t] - trail[0].V[t]) > 1;
+    const about = { terminal: model.terminals[t].name, current: old.V[t] * FARADAY, far };
+    const full = fullSurface(old), sat = full && L.stores.find((st) => st.id === full.id);
+    if (sat && (old.ws.amount[sat.index] - amountStart[sat.index]) * (full.full ? 1 : -1) > 0) return { kind: 'full', full: full.full, ...about, species: [sat.species], node: sat.box, most: full.IMax };
+    const site = usedUp(model, atStart, { u: old.u, uLo: old.uLo, driveSample: old.V }), now = leastOfMost(model, old.ws);
+    const [carrier] = carriers[t], alone = carriers[t].length === 1 && fellTowardZero(carrier.from, old.ws.amount[carrier.st.index]);
+    if (!site && !alone && !away && !now.ratio.some((x) => x <= 1e-3)) return null;
+    const steady = steadyHere();
+    // (what went during the call, seen beside a stop it isn't known to have caused)
+    const low = () => { const d = site ? null : ranDown(carrierStart, now), s = d && alike(model, carrierStart, now, d); return site ? { species: site.all, where: site.where, ratio: site.ratio } : s && !s.band ? { species: s.species, node: s.box, ratio: s.to } : null; };
+    const seen = () => { const l = low(); return l && { kind: 'lost', ...about, ...l }; };
+    if (steady.ok) return seen();
+    const ramp = steady.fault?.kind === 'ramp' && steady.fault.limited ? steady.fault : null, limit = ramp && ramp.at.I?.[about.terminal];
+    const from = ramp && Number.isFinite(limit) && limit !== 0 && { limit, slow: ramp.slow };
+    const both = site && ramp?.electrode?.where === site.where ? site.all.filter((i) => ramp.electrode.all.includes(i)) : [];
+    if (both.length) return { kind: 'depleted', ...about, species: both, where: site.where, ratio: site.ratio, ...from };
+    // (in the same place: a space-charge layer's emptiest node isn't the same one in a transient as at rest, nor the first of
+    // its ions to go)
+    const gone = ramp?.ranOut, { grid, regions } = model.spec;
+    const beside = (a, b) => a >= 0 && grid.nodeRegion[a] === grid.nodeRegion[b] && Math.abs(grid.x[a] - grid.x[b]) <= 0.05 * regions[grid.nodeRegion[a]].length;
+    const there = gone?.carries ? Array.from(now.ratio.keys()).filter((i) => now.ratio[i] <= 1e-3 * (gone.species.includes(i) ? gone.from : 1) && beside(now.box[i], gone.box)).sort((a, b) => now.ratio[a] - now.ratio[b]) : [];
+    if (there.length) return { kind: 'depleted', ...about, species: there, node: now.box[there[0]], ratio: now.ratio[there[0]], ...from };
+    const band = (st) => !!model.spec.materials[model.spec.regions[model.spec.grid.nodeRegion[st.box]].material].band?.[st.species];
+    if (alone && !band(carrier.st)) return { kind: 'depleted', ...about, species: [carrier.st.species], node: carrier.st.box, ratio: old.ws.amount[carrier.st.index] / carrier.from, ...from };
+    if (!away) return seen();
+    return { kind: 'runaway', ...about, from: away.from, to: away.to, since: away.since, ...low(), unread: !!steady.diagnostics?.budget?.spent };
+  }
+  // (that account in the reason, where nothing in it said so)
+  const aside = (held) => (!held || told || held.kind !== 'depleted' ? '' : `. The held current is the likelier cause: ${held.species.map((i) => model.spec.species[i].name).join(' and ')} at ${held.where ?? nodeWords(model.spec, held.node)}, down to ${held.ratio.toExponential(2)}${held.limit ? `, where the steady ramp to this current runs out too, at ${held.limit.toPrecision(4)} of ${held.current.toPrecision(4)} ${model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²'}` : ''}`);
   function underflow(reason, how = 'underflowed') {
     // (the collapse left out: samples within 1e-12 of t of the one kept before, steps far under any time of
     // the device's, accepted where the clock barely moves, V among them wobbling by its rounding, or 0/0;
@@ -2303,7 +2360,6 @@ function attemptRun(model, state, drive, options, control, leases) {
       const firstTime = run[0].time, tm = (firstTime + run.at(-1).time) / 2, k = run.findIndex((p) => p.time >= tm);
       const early = Math.abs(run[k].V[t] - run[0].V[t]) / (run[k].time - firstTime), late = Math.abs(run.at(-1).V[t] - run[k].V[t]) / (run.at(-1).time - run[k].time);
       if (!(k > 0 && k < run.length - 1 && late >= early / 2 && Math.sign(run.at(-1).V[t]) === way)) continue;
-      const here = { modelKey: model.key, u: Float64Array.from(old.u), uLo: Float64Array.from(old.uLo), time, controls: model.controlsOf(old.V), driveSample: Float64Array.from(old.V) };
       const name = model.terminals[t].name, V0 = run[0].V[t], V1 = run.at(-1).V[t];
       // (a budget spent before the solve, or during it: what the steps show without it, V running one way and
       // not settling and a reactant exhausted where its reaction reads it (exhaustedReactant, as
@@ -2317,10 +2373,11 @@ function attemptRun(model, state, drive, options, control, leases) {
           ? `${name}'s V diverges under its held current: ${site.species} at ${site.plane ? `the reaction plane of ${site.where}` : site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the mark of a held current past a transition time (Sand's, where diffusion supplies it): ${motion}; ${why} (the step then ${how}: ${reason})`
           : `${reason} (${name}'s V ran ${motion}; ${why})`;
       };
-      if (!(budgetLeft() > 0)) return unchecked(false);
-      let steady;
-      try { steady = solve(model, here, here.controls, budgeted()); } catch (error) { steady = { ok: false, reason: error.message }; }
+      if (Math.abs(V1 - V0) > 0.1) away = { terminal: name, from: V0, to: V1, since: run[0].time }; // (less is no run-away a page would show)
+      if (!(budgetLeft() > 0)) { told = true; return unchecked(false); }
+      const steady = steadyHere();
       if (steady.ok) return reason;
+      told = true;
       if (steady.diagnostics?.budget?.spent) return unchecked(true);
       // (a lattice at its limit, a host's or an adsorbate's sites full or empty where the current enters, is
       // the cause rather than a fold of I(V))
@@ -2341,9 +2398,12 @@ function attemptRun(model, state, drive, options, control, leases) {
           `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before). ` +
           `The steady ramp also found depletion there and stalled at ${fraction}% of the drive (the step then ${how}: ${reason})`;
       }
-      return `${name}'s V diverges under its held current: ${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, ` +
+      // (an electrode's reactant gone, as the steady ramp to this current finds it: the cause, and no fold)
+      const site = filled ? null : exhaustedReactant(model, { u: old.u, uLo: old.uLo, driveSample: old.V }), electrode = steady.fault?.electrode;
+      const used = site && electrode && electrode.i === site.i && electrode.where === site.where ? site : null;
+      return `${name}'s V diverges under its held current: ${used ? `${used.species} at ${used.plane ? `the reaction plane of ${used.where}` : used.where} is ${used.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, past a transition time (Sand's, where diffusion supplies it): ` : ''}${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, ` +
         `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before), and solve from there finds no steady state (${steady.reason}): ` +
-        (filled ? `the held current has ${filled.full ? 'filled' : 'emptied'} ${filled.id} (θ = ${filled.theta.toPrecision(6)}) faster than it spreads, a lattice at its limit, so V runs away ` : 'past a fold of I(V) a held current drives V without bound ') +
+        (filled ? `the held current has ${filled.full ? 'filled' : 'emptied'} ${filled.id} (θ = ${filled.theta.toPrecision(6)}) faster than it spreads, a lattice at its limit, so V runs away ` : used ? '' : 'a held current past a fold of I(V), or past what the device can carry, drives V without bound ') +
         `(the step then ${how}: ${reason})`;
     }
     return reason;
@@ -2499,6 +2559,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const held = heldI.findIndex(Boolean), full = held >= 0 ? fullSurface(old) : null;
     if (full) {
       const I = model.controlsOf(old.V).I?.[model.terminals[held].name], u = model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²';
+      told = true;
       return stepFail(`the held current has ${full.full ? 'filled' : 'emptied'} ${full.id} (θ = ${full.theta.toPrecision(6)}) where it enters, faster than transport carries it ${full.full ? 'away' : 'in'}: a host's lattice ${full.full ? 'full at its surface takes no more' : 'empty at its surface gives no more'}, so past t=${time.toPrecision(4)} this current has no continuation (its V runs away). ` +
         (full.qMax !== undefined ? `At the host's mean fill now, θ̄ = ${full.mean.toPrecision(3)}, the most its surface carries ${full.full ? 'in' : 'out'} steadily ${full.full ? 'full' : 'empty'} is (d + 2)·D·c_max·(${full.full ? '1 − θ̄' : 'θ̄'})/R = ${full.qMax.toPrecision(3)} mol/(m²·s) (a ${full.shape}'s quasi-steady profile, an ideal host's D)${Number.isFinite(I) ? `, a current of ${full.IMax.toPrecision(3)} ${u} against the ${Math.abs(I).toPrecision(3)} held` : ''}. ` : '') +
         `A smaller current, or a cutoff voltage before the surface ${full.full ? 'fills' : 'empties'} (advance in short calls, testing V) (the steps: ${stalled})`);
@@ -2509,10 +2570,11 @@ function attemptRun(model, state, drive, options, control, leases) {
   // error through it, the reading after it. → a refusal, or null. ahead: the time the steps have before
   // their next edge (none for a call of no duration, whose state is the jump's own).
   function jumpHere(ahead) {
+    const driveOf = (t, v) => v * (kinds[t] === 'I' ? FARADAY : model.VT);
     try {
       const reason = projectJump();
       // ('the jump …' refusals are the jump's own, its balances; any other is its Newton's)
-      if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : hostHint(model) || JUMP_HINT}`);
+      if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : hostHint(model) || JUMP_HINT}`, { kind: 'jump', terminals: model.terminals.flatMap((term, t) => (old.V[t] !== nextV[t] ? [{ name: term.name, from: driveOf(t, old.V[t]), to: driveOf(t, nextV[t]), kind: kinds[t] === 'I' ? 'I' : 'V' }] : [])) });
       // (the carried error through it, and the reading after it; the cap counts e-folds from here)
       if (promised) carryJump(candidate, old);
       efolds = 0; depth = 0; turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0; checked = null;
@@ -2524,7 +2586,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       jumpedOnly = true;
       return null;
     } catch (error) {
-      return fail(`the voltage jump at t=${time}: ${error.message}${hostHint(model) || JUMP_HINT}`);
+      return fail(`the voltage jump at t=${time}: ${error.message}${hostHint(model) || JUMP_HINT}`, { kind: 'jump', terminals: [] });
     }
   }
   // A call of no duration (by: 0 or to the state's own time) with a new drive returns the state just after
@@ -2615,10 +2677,10 @@ function attemptRun(model, state, drive, options, control, leases) {
       const { ms, start } = control.budget, elapsed = wallClock() - start;
       if (elapsed > ms) {
         if (diagnostics.accepted > 0 && dtLast > 0 && !(older.time < time)) {
-          return underflowFail(`step size underflows at t=${time}: the accepted step of ${dtLast.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}. Shift the state and drive to a clock near zero with retime`);
+          return underflowFail(`step size underflows at t=${time}: the accepted step of ${dtLast.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}. Shift the state and drive to a clock near zero with retime`, { kind: 'clock' });
         }
         if (rejecting && time + step === time) {
-          return underflowFail(`step size underflows at t=${time}: the next trial of ${step.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}`);
+          return underflowFail(`step size underflows at t=${time}: the next trial of ${step.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}`, { kind: 'clock' });
         }
         budgetStop = { elapsed, time };
         break;
@@ -2627,11 +2689,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (attempts === budgetHalf) halfway = { time, accepted: diagnostics.accepted, step: dtLast };
     if (attempts >= opts.maxAttempts) {
       const reason = `step budget exhausted at t=${time}`;
-      if (errorWhere === null) return stepFail(reason + lastRejection() + budgetSaid());
+      const how = diagnostics.accepted > diagnostics.rejected ? { kind: 'attempts', attempts: opts.maxAttempts, lowered: opts.maxAttempts < OPTIONS.maxAttempts } : undefined;
+      if (errorWhere === null) return stepFail(reason + lastRejection() + budgetSaid(), how);
       const size = lastTried.toPrecision(3), ratio = diagnostics.lastError.toPrecision(3);
       const outcome = diagnostics.lastError <= 1 ? 'accepted' : 'rejected';
       const quantity = currentLimited ? `the current at terminal '${errorWhere}'` : errorWhere;
-      return stepFail(`${reason} (last ${outcome} step of ${size} s: local error ratio ${ratio}${quantity ? ` for ${quantity}` : ''})${budgetSaid()}`);
+      return stepFail(`${reason} (last ${outcome} step of ${size} s: local error ratio ${ratio}${quantity ? ` for ${quantity}` : ''})${budgetSaid()}`, how);
     }
     // (a record time before the next edge or t1 is a landing: the step ends on it, as on an edge,
     // but it is no breakpoint: the history and the step control carry on through it)
@@ -2701,7 +2764,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         }
       }
     } catch (e) {
-      return fail(`advance at t=${end}: ${e.message}`);
+      return fail(`advance at t=${end}: ${e.message}`, { kind: 'lost' });
     }
     diagnostics.lastError = fixed ? null : error;
     if (why || !(error <= 1)) {
@@ -2739,8 +2802,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     // conditions.js): a path that leaves the admissible region is refused where it leaves, by name, never
     // accepted. Checked only at the start, a run would pass or fail by where the caller split it, and with
     // short steps the artefact mode grows to a stall
-    const leaves = admissible(model, candidate.u, candidate.uLo, candidate.V);
-    if (leaves) return fail(`the step ending at t=${end}: the state there ${leaves}`);
+    // (a layer drained by a held current past what reaches it: the current's account, where the state shows one)
+    const leaves = outside(model, candidate.u, candidate.uLo, candidate.V);
+    if (leaves) { const held = heldFault(); return fail(`the step ending at t=${end}: the state there ${leaves.why}${aside(held)}`, held ?? { ...leaves.fault, held: heldI.some((x, t) => x && old.V[t] !== 0) }); }
     const stalled = recordStall(attempts, false, h);
     if (stalled) return stalled;
     diagnostics.accepted++;
@@ -2902,7 +2966,7 @@ function attemptRun(model, state, drive, options, control, leases) {
           sampleDrive(nextV, time, 'right');
           switched = !sameV(old.V, nextV);
         } catch (e) {
-          return fail(`advance at t=${time}: ${e.message}`);
+          return fail(`advance at t=${time}: ${e.message}`, { kind: 'lost' });
         }
       }
     }
@@ -3175,10 +3239,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   // accepts: qualified as its start will be, against the allowance it carries (above, allow). Past it,
   // a carried Gauss residual grew beyond any floor its row has had: a drift the steps made, said here)
   const unqualified = qualify(old);
-  if (unqualified) return fail(`the state reached at t=${time} ${unqualified}, past the largest floor its row has had since the call's start (a carried Gauss residual that drifted)`);
+  if (unqualified) return fail(`the state reached at t=${time} ${unqualified}, past the largest floor its row has had since the call's start (a carried Gauss residual that drifted)`, heldFault() ?? { kind: 'drifted' });
   if (dtLast > 0) {
     const olderUnqualified = qualify(older);
-    if (olderUnqualified) return fail(`the state before the last step, at t=${older.time}, ${olderUnqualified}, past the largest floor its row has had since the call's start (a carried Gauss residual that drifted)`);
+    if (olderUnqualified) return fail(`the state before the last step, at t=${older.time}, ${olderUnqualified}, past the largest floor its row has had since the call's start (a carried Gauss residual that drifted)`, heldFault() ?? { kind: 'drifted' });
   }
   return {
     ok: true, diagnostics, warnings,
@@ -3294,7 +3358,7 @@ function promisedRuns(model, state, drive, options, budget) {
     return !v ? st : !st ? v : st.ratio > v.ratio ? st : v;
   };
   const w = worst(first, true), v0 = first.diagnostics.currentPromise?.voltage;
-  if (v0 && v0.ratio > 3 && v0.carriedIn > 3) return { ok: false, diagnostics: first.diagnostics, reason: `${says({ ...v0, what: 'voltage' })}, and ${v0.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${CARRIED_REMEDY}` };
+  if (v0 && v0.ratio > 3 && v0.carriedIn > 3) return { ok: false, fault: accuracy(v0, 'voltage', options), diagnostics: first.diagnostics, reason: `${says({ ...v0, what: 'voltage' })}, and ${v0.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${CARRIED_REMEDY}` };
   if (!w || !(w.ratio > 2)) return stateSaid(model, first, options);
   const runs = [first];
   let g = 1, last = first;
@@ -3317,7 +3381,7 @@ function promisedRuns(model, state, drive, options, budget) {
   if (!last.ok || stopped(last)) return last;
   const p = d.currentPromise.voltage;
   const after = `after ${runs.length - 1 === 1 ? 'a rerun' : `${runs.length - 1} reruns`} stepping as at ${g.toPrecision(2)}× rtol (${w.ratio.toPrecision(3)}× before${w.what === 'voltage' ? '' : `${w.own ? ', its own error' : ''}, at ${w.row ?? w.store}`})`;
-  if (p && p.ratio > 3) return { ok: false, diagnostics: d, reason: `${says({ ...p, what: 'voltage' })}, ${after}` };
+  if (p && p.ratio > 3) return { ok: false, fault: accuracy(p, 'voltage', options), diagnostics: d, reason: `${says({ ...p, what: 'voltage' })}, ${after}` };
   return stateSaid(model, last, options, runs.length > 1 ? after : '');
 }
 // A returned state whose carried error is over 3× its scale, its reruns spent or none of this call's able
@@ -3369,6 +3433,8 @@ function says(p, short = false) {
 // (what reaches an error carried in from earlier calls: their own rtol, as their error goes as it, or the
 // stretch as one call, which judges and reruns it whole)
 const CARRIED_REMEDY = ': the calls before at a tighter rtol (the error they carry on goes as their rtol), or the stretch in one call, from where the chain began';
+// an error over the promise, for a page's words (refusals.js): its size in the reading's own unit, and what rtol was
+const accuracy = (p, what, options) => ({ kind: 'accuracy', what, terminal: p.terminal, error: Math.abs(p.error), value: p.current, time: p.time, carriedIn: p.carriedIn > 3, rtol: options.rtol ?? OPTIONS.rtol });
 // The call with its currents held to the promise (the head): a rerun with steps capped to a current's
 // e-fold time, then every step capped, then the refusal. tolerance: the step control's rtol as a
 // fraction of the promise's (a floating V's rerun, advanceRun).
@@ -3384,7 +3450,7 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
     const key = (n) => ((model.spec.ports ?? []).some((q) => q.name === n) ? `port:${n}` : `contact:${n}`);
     const who = `${p.unestimated.map(key).join(', ')}: ${p.unestimated.length > 1 ? 'their currents have' : 'its current has'} no error estimate`;
     if (p.lost && adaptive) {
-      return { ok: false, diagnostics: r.diagnostics, reason: `${who} (${p.lost}), so the promise on ${p.unestimated.length > 1 ? 'them' : 'it'} can't be kept${/^carried in/.test(p.lost) ? ': the state carries the loss on from an earlier call, so start from a solve\'s state, or from the chain\'s last state whose estimate was kept' : ''}` };
+      return { ok: false, fault: { kind: 'unestimated', terminals: p.unestimated, carried: /^carried in/.test(p.lost) }, diagnostics: r.diagnostics, reason: `${who} (${p.lost}), so the promise on ${p.unestimated.length > 1 ? 'them' : 'it'} can't be kept${/^carried in/.test(p.lost) ? ': the state carries the loss on from an earlier call, so start from a solve\'s state, or from the chain\'s last state whose estimate was kept' : ''}` };
     }
     return { ...r, warnings: [...(r.warnings ?? []), { code: p.lost ? 'advance.estimate-lost' : 'advance.current-unestimated', terminals: p.unestimated, message: `${p.unestimated.length > 1 ? 'The currents' : 'The current'} at ${p.unestimated.map((n) => `'${n}'`).join(', ')} may be right, but nothing here could tell how far off ${p.unestimated.length > 1 ? 'they are' : 'it is'}. Run the call again at ${adaptive ? `rtol: ${fig((options.rtol ?? OPTIONS.rtol) / 10)}` : options.step !== undefined ? `step: ${fig(options.step / 2)}` : 'a smaller rtol'} and compare.`, detail: `${who}: ${p.why}${adaptive ? '' : ' (no promise is checked under fixed steps or errorControl \'local\')'}` }] };
   };
@@ -3395,7 +3461,7 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
   // (within the promise, over 2× and under 3×, the call is ok: the rerun is for aiming lower, and no rerun of
   // this call reaches what came in)
   const carriedOnly = (p) => `${p.terminal}'s current: its estimated error ${p.error.toPrecision(3)} A/m² at t=${p.time} is ${p.ratio.toPrecision(3)}× its scale (rtol·|I| + currentAtol + its resolution, ${p.scale.toPrecision(3)} A/m²), over the promised 3×, and ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${CARRIED_REMEDY}`;
-  if (promise.carriedIn > 3) return promise.ratio > 3 ? { ok: false, diagnostics: first.diagnostics, reason: carriedOnly(promise) } : said(first);
+  if (promise.carriedIn > 3) return promise.ratio > 3 ? { ok: false, fault: accuracy(promise, 'current', options), diagnostics: first.diagnostics, reason: carriedOnly(promise) } : said(first);
   // the rerun: the whole call again, its steps capped to the current's e-fold time (tightened by the
   // ratio where the first run was capped already)
   const tighten = capped ? 0.9 * Math.sqrt(2 / promise.ratio) : 1;
@@ -3440,7 +3506,7 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
   const carried = stuck ? `; the reruns didn't bring it down, so it is no error of this call's steps but what came in with the state, judged here against a smaller current's scale (${p.carriedIn.toPrecision(3)}× its scale at the call's start, before any jump there): a numerics.currentAtol of about ${(Math.abs(p.error) / 2).toPrecision(2)} A/m² holds it, or the calls before at a tighter rtol`
     : p.carriedIn > 0.3 ? `; ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${CARRIED_REMEDY}` : '';
   return {
-    ok: false, diagnostics: d,
+    ok: false, fault: accuracy(p, 'current', options), diagnostics: d,
     reason: `${p.terminal}'s current: its estimated error ${p.error.toPrecision(3)} A/m² at t=${p.time} is ${p.ratio.toPrecision(3)}× its scale (rtol·|I| + currentAtol + its resolution, ${p.scale.toPrecision(3)} A/m²), over the promised 3×, after ${runs.length > 1 ? `${runs.length} reruns, its steps capped to its e-fold time and then every step to √(1/ratio) of the largest` : 'a rerun with steps capped to its e-fold time'} (${promise.ratio.toPrecision(3)}× before${runs.length > 1 ? `, ${runs[1].diagnostics.currentPromise.ratio.toPrecision(3)}× capped` : ''})${unrun}${carried}`,
   };
 }

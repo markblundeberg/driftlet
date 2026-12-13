@@ -55,8 +55,8 @@ test('a budgeted advance that fails past Sand\'s τ: its diagnosis\'s solve take
     t.diagnostic(`the steps filled the budget before the failure (t = ${r.diagnostics.lastTime}): the diagnosis wasn't reached`);
     return;
   }
-  assert.match(r.reason, /^left's V diverges under its held current: Fe3\+ at face 'Pt\|still solution' is \d\.\d\de-\d+ of its most in the device, exhausted by the reaction there, the mark of a held current past a transition time \(Sand's/);
-  assert.match(r.reason, /whether any steady state holds this current, which a steady solve from there tells, is unchecked: the call's budget \(budgetMs 1800\) was spent first/);
+  assert.match(r.detail, /^left's V diverges under its held current: Fe3\+ at face 'Pt\|still solution' is \d\.\d\de-\d+ of its most in the device, exhausted by the reaction there, the mark of a held current past a transition time \(Sand's/);
+  assert.match(r.detail, /whether any steady state holds this current, which a steady solve from there tells, is unchecked: the call's budget \(budgetMs 1800\) was spent first/);
 });
 
 // (the budget read on a counting clock, each read of performance.now one ms later than the last, so
@@ -75,9 +75,9 @@ test('a budgeted advance past Sand\'s τ, cut wherever its steps collapse: every
     reads = 0;
     const r = dev.advance({ from: s, to: 1.3 * tau, I: { left: -i }, promise: false, budgetMs });
     assert.equal(r.ok, false, `budgetMs ${budgetMs}: ok at t = ${r.diagnostics?.lastTime}`);
-    assert.match(r.reason, /^left's V diverges under its held current: Fe3\+ at face 'Pt\|still solution' is \d\.\d\de-\d+ of its most in the device, exhausted by the reaction there, the mark of a held current past a transition time \(Sand's/, `budgetMs ${budgetMs}`);
-    assert.match(r.reason, new RegExp(`is unchecked: the call's budget \\(budgetMs ${budgetMs}\\) was spent first`), `budgetMs ${budgetMs}`);
-    if (/the accepted step of [\d.e-]+ s leaves the clock unchanged/.test(r.reason)) clockUnchanged++;
+    assert.match(r.detail, /^left's V diverges under its held current: Fe3\+ at face 'Pt\|still solution' is \d\.\d\de-\d+ of its most in the device, exhausted by the reaction there, the mark of a held current past a transition time \(Sand's/, `budgetMs ${budgetMs}`);
+    assert.match(r.detail, new RegExp(`is unchecked: the call's budget \\(budgetMs ${budgetMs}\\) was spent first`), `budgetMs ${budgetMs}`);
+    if (/the accepted step of [\d.e-]+ s leaves the clock unchanged/.test(r.detail)) clockUnchanged++;
   }
   // (the cuts reached the exit that went undiagnosed: should the reads per attempt change, the window moves,
   // and this says so rather than passing on budgets that miss it)

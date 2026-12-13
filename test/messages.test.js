@@ -82,8 +82,8 @@ test('a MOS gate step that spends its attempt budget names the latest local erro
   for (const r of [coarse, fine]) {
     assert.equal(r.ok, false);
     assert.equal(r.diagnostics.rejected, 1);
-    assert.ok(r.reason.includes(`local error ratio ${r.diagnostics.lastError.toPrecision(3)}`), r.reason);
-    assert.match(r.reason, /^step budget exhausted at t=0 \(last rejected step of .* s: local error ratio .* for the level of e- at .*region 'gate'\)/);
+    assert.ok(r.detail.includes(`local error ratio ${r.diagnostics.lastError.toPrecision(3)}`), r.reason);
+    assert.match(r.detail, /^step budget exhausted at t=0 \(last rejected step of .* s: local error ratio .* for the level of e- at .*region 'gate'\)/);
   }
   const ratio = coarse.diagnostics.lastError / fine.diagnostics.lastError;
   assert.ok(ratio > 3.9 && ratio < 4.1, `halving the BE step divides its error by four: ${ratio}`);
@@ -91,6 +91,6 @@ test('a MOS gate step that spends its attempt budget names the latest local erro
   const r = dev.advance({ ...options, numerics: { maxAttempts: 3200 } });
   assert.equal(r.ok, false);
   assert.ok(r.diagnostics.accepted > 3100 && r.diagnostics.lastError < 1, 'the latest trial was accepted');
-  assert.ok(r.reason.includes(`local error ratio ${r.diagnostics.lastError.toPrecision(3)}`), r.reason);
-  assert.match(r.reason, /^step budget exhausted at t=[^ ]+ \(last accepted step of .* s: local error ratio .* for the amount of e- at .*region 'bulk'\)/);
+  assert.ok(r.detail.includes(`local error ratio ${r.diagnostics.lastError.toPrecision(3)}`), r.reason);
+  assert.match(r.detail, /^step budget exhausted at t=[^ ]+ \(last accepted step of .* s: local error ratio .* for the amount of e- at .*region 'bulk'\)/);
 });

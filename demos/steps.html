@@ -282,7 +282,7 @@ function advance(now) {
       });
     }
     // Past τ with no double layer, nothing carries the current: the step can't converge, and the run
-    // ends there (driftlet says so: "past a transition time (Sand's ...)").
+    // ends there (driftlet says what ran out, and when).
     if (sol.ok) run.state = sol;
     else {
       run.stopped = true;

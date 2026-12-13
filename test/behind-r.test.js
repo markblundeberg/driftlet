@@ -79,7 +79,7 @@ test('behind R where no steady current can pass, the start stays at the source, 
   // (held at 0 V, 4.47 V above its open circuit, K⁺Cl⁻ in r1 would be ~1e39 mol/m³ as an ideal solution:
   // the held cell refuses too, and so does this, saying why its V is its source's)
   assert.equal(r.ok, false);
-  assert.match(r.reason, /No steady current can pass 'right': the amount K\+ in r1 changes only by its current, so what it would put in has no way out, and at a steady state nothing drops across its resistance: its V is its source's, 0 V, and this is the device held there/);
+  assert.match(r.detail, /No steady current can pass 'right': the amount K\+ in r1 changes only by its current, so what it would put in has no way out, and at a steady state nothing drops across its resistance: its V is its source's, 0 V, and this is the device held there/);
 });
 
 // An advance behind R from a null start: the device at rest with the terminal open, its plate as c0 left

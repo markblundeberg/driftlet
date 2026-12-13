@@ -1533,10 +1533,14 @@ const next = fine.solve({ from: fine.carry(on) });          // a state moves to 
 ```
 
 Every verb takes one options object and returns one **result**:
-`{ kind, ok, reason?, warnings, diagnostics, state?, …readouts }`.
+`{ kind, ok, reason?, code?, detail?, warnings, diagnostics, state?, …readouts }`.
 
-- **`ok`** is the test. Where it is false, `reason` says why, and reading the result's `state`
-  or a readout throws a `ResultError` with that reason.
+- **`ok`** is the test. Where it is false, `reason` says why in a sentence or two for the page's
+  reader: what the device can't do, or what driftlet couldn't find, and what to change. `code` is its kind
+  (`'limit.depleted'`, `'solve.not-found'`, `'grid.layer'`, …: [internals](internals.md#names-warnings-and-readouts)
+  lists them), for a page to act on, and `detail` the solver's own account, whole. A cause is named only
+  where the state shows it: `solve.not-found` says an answer wasn't found, not that there is none.
+  Reading the result's `state` or a readout throws a `ResultError` with the reason.
 - **`from`** is where the call starts: a result (`from: r`) or its state (`from: r.state`). Left
   out, the call starts **cold**, from the definition alone (`r.start` says `'cold'` or `'from'`).
   `from: undefined` is an error, so a loop that passes a failed step's state stops there instead
@@ -1613,9 +1617,10 @@ Notes:
 - **A terminal that only stores has no steady state** at a current (a host filling, a capacitor
   charging): `ok: false`, saying so. `advance()` it.
 - **A current drive.** A terminal driven by a current has its voltage solved for with the rest.
-  A current the device can't pass (past a limiting current) is a failed solve, with the reason.
+  A current the device can't pass is a failed solve, `limit.depleted` where the ramp up to it ran out of a
+  species that carries it: the reason names the species, where, about what current, and one that holds.
 - **Budget spent.** The first Newton round is whole; a budget spent after it returns
-  `ok: false`, `done: false`, the reason "budget spent, not refused", and no state.
+  `ok: false`, `done: false`, the code `solve.budget`, and no state.
 - **Converged, but not bounded.** A converged state whose distance from the root couldn't be
   bounded is returned with the warning `solve.unbounded`.
 - **Steady only to what the solve resolves.** Where a reaction sits far from equilibrium (10 RT or
@@ -1684,7 +1689,7 @@ Notes:
   waveform the next call doesn't name is held at its value where the frame stopped, as after any
   waveform, and said (warning `advance.waveform-dropped`, once, naming the terminal and the value). If an accepted step or the next trial after a rejection
   falls below the absolute clock's resolution and leaves its timestamp unchanged, the call
-  refuses with the step size, time and the last rejection where available. The solves a call
+  refuses, `detail` giving the step size, time and the last rejection where available. The solves a call
   takes after its steps (`advance.runaway`'s limiting current, a divergence's diagnosis in a
   refusal) take what's left of the budget and stop with it; a finding cut short is said unread
   (`advance.runaway` without its limit, `limitUnread: 'budget'`), never guessed.
@@ -1743,8 +1748,8 @@ Notes:
   reference electrode, a port held at `I: 0`, is open: its $`\delta I = 0`$, its V moving). A
   terminal held at a voltage where every other holds a current is refused (its Y is zero by
   Kirchhoff): measure at a driven one.
-- **A refused frequency refuses the call**: `ok` is false, and `reason` says how many were
-  refused and why the first was.
+- **A refused frequency refuses the call**: `ok` is false, `reason` says how many were refused, and
+  `detail` why the first was.
 - **A terminal driven by a current is measured about the state its drive holds**:
   `dev.impedance({ from: dev.solve({ from, I: { right: 0 } }), f })` is the open-circuit
   impedance. Behind a resistance, `Y` is per volt of the source: the resistance is in series.
@@ -1799,7 +1804,7 @@ console.log(st.verdict, st.modes[0].re.toFixed(1)); // => stable, -9743.4
 | result field | what it holds |
 |---|---|
 | `verdict` | `'stable'`, `'unstable'` or `'undecided'` |
-| `reason` | where `ok` is false: why it couldn't decide (the verdict is then `'undecided'`, with the modes it did verify); with `ok` true, where the verdict is `'undecided'` (each certificate it tried and why it failed) or a certificate decided it while the mode list stayed unresolved |
+| `reason` | where `ok` is false: why it couldn't decide (the verdict is then `'undecided'`, with the modes it did verify); with `ok` true, where the verdict is `'undecided'` (`detail`: each certificate it tried and why it failed) or a certificate decided it while the mode list stayed unresolved |
 | `modes` | the verified modes, rightmost first: `re` (1/s), `im` (rad/s), `error` (1/s), and its shapes, `profile` and `left` |
 | `window` | what the search covered: `complete`, and `modesResolved` (whether `modes` is the leading list with no gap) |
 
@@ -1812,7 +1817,7 @@ Notes:
   equations, a conserved amount couldn't be taken out, or a growing candidate couldn't be
   verified. It can also come with `ok` true and every mode found decaying: a driven state (behind
   a resistance, a reaction far from equilibrium) whose modes couldn't all be counted and whose
-  dissipation doesn't bound them; `reason` says which.
+  dissipation doesn't bound them; `detail` says which.
 - **A mode's shapes** are in the result's own readouts: `profile` is each readout's change per
   unit of the mode (`phi`, `mu`, `c` per node, `terminals[name].V`, and what the device stores:
   a face's `gates` and `theta`, an electrode's `charge`, a port's `gates`), and `left` is the
@@ -1979,7 +1984,7 @@ limit of the model at that state or a likely input slip, such as a diffusivity o
 
 | Field | Contents |
 |---|---|
-| `kind`, `ok`, `reason`, `warnings`, `diagnostics` | the verb, the test, why not, the caveats, the solver's own numbers (`diagnostics.iterations`; `.accepted`, `.rejected`) |
+| `kind`, `ok`, `reason`, `code`, `detail`, `warnings`, `diagnostics` | the verb, the test, why not (for the page, its kind, and the solver's own account), the caveats, the solver's own numbers (`diagnostics.iterations`; `.accepted`, `.rejected`) |
 | `species` | the device's species, `[{ name, z }]` in the definition's order (every result, plain data: a page typesets a name and reads its charge from it) |
 | `state`, `start`, `done`, `time` | the state (`status`, `time`, `controls`), `'cold'` or `'from'`, whether a budget stopped it, the state's clock (s) |
 | `x`, `region` | node positions (m) and each node's region index |

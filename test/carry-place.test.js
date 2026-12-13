@@ -192,9 +192,9 @@ test('a fixed charge edited beside sealed ions, which can\'t have moved to it: a
   const rho = -10 * FARADAY, want = (rho * 1e-16) / (8 * 78 * 8.8541878128e-12) + (rho * 1e-8) / (2 * 0.1), mid = c.x.findIndex((x) => x >= 5e-9);
   assert.ok(moved(s, c) < 1e-9, 'its ions where they were'); near(c.phi[mid], want, 2e-3 * Math.abs(want), 'φ in the middle');
   const thick = film(78, 1e-4, plate), r = thick.edit(patch).carry(ok(thick.solve()));
-  assert.ok(!r.ok); assert.match(r.reason, /the edit changes the fixed charge of region 'a' by -9\.65e\+1 C\/m², and no ion has had time to move to it/);
+  assert.ok(!r.ok); assert.match(r.detail, /the edit changes the fixed charge of region 'a' by -9\.65e\+1 C\/m², and no ion has had time to move to it/);
   const water = ironCell(), q = water.edit({ 'regions/water/fixedCharge': -FARADAY }).carry(ok(water.solve()));
-  assert.ok(!q.ok); assert.match(q.reason, /the edit charges the strictly neutral region 'water' \(ε = 0.*whose ions are sealed/);
+  assert.ok(!q.ok); assert.match(q.detail, /the edit charges the strictly neutral region 'water' \(ε = 0.*whose ions are sealed/);
 });
 
 test('silver in strictly neutral water at rest, its faces near their zero of charge: lengthened, more of the same solution and no voltage', () => {

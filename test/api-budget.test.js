@@ -181,7 +181,7 @@ test('solve budgetMs: one Newton round at least; a spent budget is ok: false, do
   const spent = dev.solve({ V: { right: 0.5 }, budgetMs: 0 });
   assert.equal(spent.ok, false);
   assert.equal(spent.done, false);
-  assert.match(spent.reason, /^budget spent, not refused: \S+ ms \(budgetMs 0\) before the solve converged \(after \d+ Newton rounds?\); it may converge given more time: a larger budgetMs, or none/);
+  assert.match(spent.detail, /^budget spent, not refused: \S+ ms \(budgetMs 0\) before the solve converged \(after \d+ Newton rounds?\); it may converge given more time: a larger budgetMs, or none/);
   assert.throws(() => spent.state, (e) => e.name === 'ResultError' && /budget spent, not refused/.test(e.message));
   assert.equal(spent.diagnostics.budget.budgetMs, 0);
   // a budget that lasts: the same answer as none, bit for bit
@@ -265,7 +265,7 @@ test('a chain of rejected budgeted attempts ends with the clock underflow and th
   }
   assert.equal(r.ok, false);
   assert.ok(frames > 1, 'a wall budget alone does not refuse the first frame');
-  assert.match(r.reason, /step size underflows at t=1000000: the next trial .*leaves the clock unchanged .*local error ratio/);
+  assert.match(r.detail, /step size underflows at t=1000000: the next trial .*leaves the clock unchanged .*local error ratio/);
 });
 
 test('advance refuses a budget stop whose step is below the absolute clock resolution', (t) => {
@@ -276,7 +276,7 @@ test('advance refuses a budget stop whose step is below the absolute clock resol
   ticking(t);
   const r = dev.advance({ from, to: late + 1, step, promise: false, budgetMs: 0 });
   assert.equal(r.ok, false);
-  assert.match(r.reason, /^step size underflows at t=1000000: the accepted step of 1.00e-12 s leaves the clock unchanged .*retime/);
+  assert.match(r.detail, /^step size underflows at t=1000000: the accepted step of 1.00e-12 s leaves the clock unchanged .*retime/);
   assert.equal(r.diagnostics.lastTime, late);
   const moved = dev.advance({ from: rest, to: 1, step, promise: false, budgetMs: 0 });
   assert.ok(moved.ok && moved.time === step, moved.reason);

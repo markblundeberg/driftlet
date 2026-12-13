@@ -59,6 +59,6 @@ test('an impedance with a refused frequency says why on the public result', () =
   const dev = compile(cell({ I: 0 }, { I: 0 })), s = dev.solve({});
   const z = dev.impedance({ from: s, terminal: 'right', f: [1, 1e-310] });
   assert.equal(z.ok, false);
-  assert.match(z.reason, /^impedance: 1 of 2 frequencies refused: .*ω = /, z.reason);
+  assert.match(z.detail, /^impedance: 1 of 2 frequencies refused: .*ω = /, z.detail);
   assert.doesNotMatch(z.reason, /^impedance: refused$/);
 });

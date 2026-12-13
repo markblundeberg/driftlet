@@ -20,12 +20,14 @@
 // in a reader's words: plain-words.js spots), and
 // warnings an array, empty where there are none (the verbs' exits: a warning is { code, message,
 // where?, …its numbers }, conditions.js cautions and each verb's own); observe(sink) installs a function that sees every named refusal and warning (null to
-// remove): the scan's hook, nothing in the library sets one.
+// remove): the scan's hook, nothing in the library sets one; observed(entry) tells it of a message made elsewhere (a refusal's
+// page words: refusals.js).
 
 import { spots } from './plain-words.js';
 
 const sinks = { refusal: null };
 export function observe(sink) { sinks.refusal = sink; }
+export function observed(entry) { sinks.refusal?.(entry); }
 
 function metres(x) {
   const a = Math.abs(x);

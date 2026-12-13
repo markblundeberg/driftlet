@@ -74,8 +74,8 @@ const throws = (f, name, at) => {
 };
 
 // --- the plans: each type's keys, 1 required, 0 optional
-/** @type {KeyPlan<Pick<SolveResult, 'kind' | 'ok' | 'reason' | 'warnings' | 'diagnostics' | 'species'>>} */
-const ENVELOPE = { kind: 1, ok: 1, reason: 0, warnings: 1, diagnostics: 1, species: 1 };
+/** @type {KeyPlan<Pick<SolveResult, 'kind' | 'ok' | 'reason' | 'code' | 'detail' | 'warnings' | 'diagnostics' | 'species'>>} */
+const ENVELOPE = { kind: 1, ok: 1, reason: 0, code: 0, detail: 0, warnings: 1, diagnostics: 1, species: 1 };
 /** @type {KeyPlan<Readouts>} */
 const READOUTS = {
   x: 1, phi: 1, mu: 1, c: 1, V: 1, Vstd: 1, muStd: 1, flux: 1, region: 1, terminals: 1, interfaces: 1, ports: 1, bulkReactions: 1, light: 1, amounts: 1,
@@ -369,8 +369,10 @@ export function usage({ driftlet, kit, plot }) {
   const failed = diode.solve({ from: eq, V: { right: 3 }, newtonOnly: true, numerics: { maxIterations: 2 } });
   need(!failed.ok, 'a Newton run of 2 iterations to 3 V fails');
   keys(failed, { ...ENVELOPE, ...READOUTS, state: 1, start: 1, done: 0 }, 'failed solve');
-  need(failed.reason !== undefined, 'a failed result says why');
+  need(failed.reason !== undefined && failed.code !== undefined && failed.detail !== undefined, 'a failed result says why');
   str(failed.reason, 'failed.reason');
+  str(failed.code, 'failed.code');
+  str(failed.detail, 'failed.detail');
   throws(() => failed.state, 'ResultError', 'failed.state');
   throws(() => failed.terminals, 'ResultError', 'failed.terminals');
 

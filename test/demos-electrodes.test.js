@@ -242,7 +242,7 @@ test("demos/steps.html: Cottrell's and Sand's theory is the simulation's, as the
     const worst = Math.max(...fs.map((f, k) => Math.abs(run.trace.terminals.left.V[k + 1] - th.potential(f * th.tau))));
     assert.ok(worst < 1e-3, `${i} A/m²: E within ${worst} V`);
     const end = bare.advance({ from: run, to: 1.2 * th.tau, promise: false });
-    // (the reason names Fe³⁺ run out at the face; its words vary, a transition time or a fold of I(V))
+    // (the reason names the Fe³⁺ run out at the face)
     assert.ok(!end.ok && /Fe3\+/.test(end.reason) && Math.abs(end.diagnostics.lastTime / th.tau - 1) < 5e-3, `${i} A/m²: the transition at ${end.diagnostics.lastTime} s, τ ${th.tau}: ${end.reason}`);
     let s = dlRest.rest, cross = Infinity;
     for (let k = 1; k <= 520 && cross === Infinity; k++) {

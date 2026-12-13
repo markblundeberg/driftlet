@@ -5,6 +5,21 @@ major version.
 
 ## Unreleased
 
+- **A refusal reads as a sentence for the page's reader.** Where a call can't answer, `r.reason` was the solver's own account, up to
+  300 words of it. It now says what the device can't do, or what driftlet couldn't find, where, and what to write to change that: "No
+  steady state found for 200 A/m² at 'right': as the current grows from 0, the Li+ and X at the left end of region 'cell' run out at
+  about 156 A/m². Hold less, such as I: { right: 140 }, or use advance to watch it run out." All it said before is in the new
+  `r.detail`, and `r.code` is a stable name for the kind (`'limit.depleted'`, `'solve.not-found'`, …), so a page that matches the words of
+  a reason should match the code. `live`'s `info` has both beside `info.reason`.
+- **A cause is named only where it is known.** Past an electrode's limiting current `advance` could blame the grid's edge cell, or a fold of
+  the I–V curve, for a reactant that had run out; past Sand's time it named the salt with `promise: false` and gave Newton's iterations
+  without it. Both now name what ran out, checked against the steady current that runs out of it too. Where nothing is known but that the
+  solver failed, the reason says an answer wasn't found, not that there is none.
+- **A steady current's limit is found more closely** where a solve has ions held back by a membrane or a slow exchange: the reason names the
+  current the second, finer ramp reached, not the first's.
+- **No more grid cells of 10⁵² m.** Past the voltage an analytic double layer can hold on any grid, the refusal says that, instead of a
+  length; and where the region's `hmax` caps the cell it asks for, it names both options.
+
 - **`live(def, { worker: true })` works where a page refuses Workers**: the device runs on the page's thread instead of failing, and
   `info.worker` is false. A Worker the page passes itself still fails as it did.
 

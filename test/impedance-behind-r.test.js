@@ -28,7 +28,7 @@ test('Z at a gate with the far contact behind R: the refusal at low ω names the
   const f = [0.01, 1, 100, 1e4];
   const direct = dev.impedance({ from: r, terminal: 'left', f });
   assert.equal(direct.ok, false);
-  assert.match(direct.reason, /Beside 'right', behind a resistance: .* the resistance adds in series, Z \+ R for two terminals \(dev\.impedance\(\{ from: dev\.solve\(\{ from: r, V: \{ right: r\.terminals\.right\.V \}, R: \{ right: 0 \} \}\), … \}\)\)/);
+  assert.match(direct.detail, /Beside 'right', behind a resistance: .* the resistance adds in series, Z \+ R for two terminals \(dev\.impedance\(\{ from: dev\.solve\(\{ from: r, V: \{ right: r\.terminals\.right\.V \}, R: \{ right: 0 \} \}\), … \}\)\)/);
   // the route it names
   const held = dev.solve({ from: r, V: { right: r.terminals.right.V }, R: { right: 0 } });
   assert.ok(held.ok, held.reason);

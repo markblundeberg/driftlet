@@ -54,7 +54,7 @@ reference.
 | records → model | `compile.js`, `layout.js` (slots, rows, blocks, second-law kinds), `ties.js` (face ties), `alignment.js` (a neutral plate's alignment), `facts.js` (conserved combinations, by `integer.js`'s exact algebra), `probe.js` (the records' self-checks and the second law's ledger), `names.js` (internal keys → the definition's names) |
 | arithmetic | `constants.js` (physical constants, SI), `forms.js`, `dual.js`, `storage.js`, `row-floor.js`, `pow.js`, `kernels/sum.js`, `kernels/state.js`, `kernels/path.js`, `kernels/dense.js` |
 | the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `terminal-cuts.js`, `clusters.js` |
-| steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`), `plain-words.js` (a warning's numbers and places as a reader takes them) |
+| steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`), `refusals.js` (a refusal's plain reason and its code, from the facts the solver hands up), `plain-words.js` (a warning's numbers and places as a reader takes them) |
 | time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js` |
 | small signal and stability | `impedance.js`, `stability.js`, `stability-error.js`, `stability-contour.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
@@ -1182,6 +1182,28 @@ least concentration over its most fell 1000-fold (depletion.js, the test steady'
 For an interior site the steady ramp must show the same depletion at the same box, since V's motion
 past a fold can itself deplete a species.
 
+**Refusals.** A failed result has two texts: `reason`, for a page's reader, and `detail`, the solver's
+account. A verb of src says what it knows in `fault`, facts by index beside its reason
+(`{ kind: 'ramp', fraction, ranOut, … }`), and the facade words it (refusals.js), never by reading the
+solver's prose. A refusal without a fault is the call's own (`call.refused`), in its own words. What a
+reason may claim is the point of it: a learner believes a wrong cause that reads well.
+
+| Code | Said where |
+| --- | --- |
+| `limit.depleted` | a held current past what a species can carry. `solve`: the ramp up to it closed to within 1% on a stall whose last state had an electrode's reactant under 1% of its most, or had lost (1000-fold) ions that carry at least half the current there. `advance`: the state it stopped at has run out, and that ramp from it runs out of the same thing in the same place, or the contact's only carrier is gone. What was as scarce at the start doesn't count, nor a semiconductor's carriers |
+| `limit.full` | a host's surface within 1e-4 of full or empty, where this call drove it |
+| `steady.charging` | a held current with no way out of the device: no steady state |
+| `solve.not-found`, `solve.unverified`, `solve.start`, `solve.budget` | no answer found (how far the ramp got, where it moved); an answer whose flows don't balance; no first guess; `budgetMs` spent (`done: false`) |
+| `advance.stopped`, `advance.runaway`, `advance.drifted` | the steps stop converging (with what had gone by then, where something had); the same with a held current's voltage running away, and nothing more known; the steps reach the end with more carried rounding than a state may have |
+| `advance.start`, `advance.jump`, `advance.steps`, `advance.clock`, `advance.accuracy` | the cold start, or a jump, not taken in one solve; `numerics.maxAttempts` spent on steps that pass; a clock too late for steps so short; a reading past its promise |
+| `grid.layer`, `layer.drop`, `layer.reach`, `layer.curved`, `statistics.fold` | a state an analytic layer or Debye–Hückel doesn't describe (conditions.js) |
+| `impedance.no-dc`, `impedance.not-found`, `stability.undecided`, `stability.modes`, `stability.failed` | Z without limit at 0 Hz; a frequency lost; a verdict not reached (`ok` can be true), or reached beside an incomplete list of modes |
+| `branch.start`, `branch.stopped`, `branch.steps`, `branch.mismatch` | the trace can't start, is lost, spends its steps, or its marks don't add up |
+| `from.unsteady`, `carry.not-found`, `drive.unsupported`, `call.refused` | a state that isn't steady enough; a carry that found no state; a current held at a kind of contact not yet solved; the call itself |
+
+refusal-words.test.js makes the kinds happen, holds each reason to its length and words, does what it
+says on the same device, and holds `limit.depleted` to closed-form limiting currents: add a new kind there.
+
 **`solution()`** (readout.js's head lists it) evaluates every readout from the channels and stores
 the residual uses. A driven terminal's current is its source's, and the other's minus that at a
 steady state. readouts.test.js holds each against a second route.
@@ -1202,7 +1224,7 @@ no state, and a driven species channel that makes net charge.
 
 Tests: names.test.js, names-punctuation.test.js, messages.test.js, readouts.test.js,
 readouts-faces.test.js, readouts-along.test.js, record.test.js, record-rounding.test.js,
-advance-runaway-names.test.js, options.test.js.
+advance-runaway-names.test.js, refusal-words.test.js, options.test.js.
 
 #### Messages, warnings
 

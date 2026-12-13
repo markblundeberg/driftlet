@@ -58,7 +58,7 @@ const first = (e) => String(e?.message ?? e).split('\n')[0].slice(0, 200);
 class Unsure { constructor(note) { this.note = note; } }
 // check(r) without refinement: every item but grid and order (those run once per case, below)
 function judged(r) {
-  if (!r.ok) return `not ok: ${first(r.reason)}`;
+  if (!r.ok) return `not ok: ${first(r.detail ?? r.reason)}`;
   const c = check(r, { refine: false });
   return c.items.filter((it) => it.ok === false).map((it) => `${it.name}: ${it.summary}`).join('; ');
 }
@@ -145,7 +145,7 @@ function runCase(family, k) {
     consistency(note, steady, plan.floating);
     attempt('transient', () => {
       const s = dev.advance({ by: plan.t, ...ADVANCE });
-      if (!s.ok) return `failed: ${first(s.reason)}`;
+      if (!s.ok) return `failed: ${first(s.detail ?? s.reason)}`;
       return judged(s);
     });
     return out;
@@ -161,7 +161,7 @@ function runCase(family, k) {
       note('open circuit', `threw: ${e?.name ?? ''} ${first(e)}`);
       return out;
     }
-    if (!o.ok) return note('open circuit', `not ok: ${first(o.reason)}`), out;
+    if (!o.ok) return note('open circuit', `not ok: ${first(o.detail ?? o.reason)}`), out;
     note('open circuit', judged(o));
     V0 = o.terminals[side].V;
     out.V0 = V0;
@@ -199,11 +199,11 @@ function runCase(family, k) {
   // 3. Warm, swept there in steps of 0.1 V at most, and the same answer.
   attempt('warm sweep', () => {
     let s = dev.solve(at(V0));
-    if (!s.ok) return `not ok at the start: ${first(s.reason)}`;
+    if (!s.ok) return `not ok at the start: ${first(s.detail ?? s.reason)}`;
     const n = Math.max(1, Math.ceil(Math.abs(plan.V) / 0.1));
     for (let j = 1; j <= n; j++) {
       s = dev.solve({ from: s, ...at(V0 + (plan.V * j) / n) });
-      if (!s.ok) return `not ok at ${((plan.V * j) / n).toFixed(3)} V: ${first(s.reason)}`;
+      if (!s.ok) return `not ok at ${((plan.V * j) / n).toFixed(3)} V: ${first(s.detail ?? s.reason)}`;
     }
     const bad = judged(s);
     if (bad || !cold?.ok) return bad;
@@ -239,7 +239,7 @@ function runCase(family, k) {
         const ohm = I * R - (Vs - V);
         if (Math.abs(ohm) > 1e-9 * Math.max(Math.abs(Vs), Math.abs(V), RT / FARADAY)) return `Ohm: I·R = ${I * R} V, V_s − V = ${Vs - V} V (R ${R.toExponential(2)} Ω·m²)`;
         const h = dev.solve({ V: { [side]: V } });
-        if (!h.ok) return new Unsure(`held cold at its ${V} V: not ok, nothing to compare: ${first(h.reason)}`);
+        if (!h.ok) return new Unsure(`held cold at its ${V} V: not ok, nothing to compare: ${first(h.detail ?? h.reason)}`);
         return sameTerminals(s, h, [`behind ${R.toExponential(2)} Ω·m²`, 'held at its V']);
       });
     }
@@ -254,11 +254,11 @@ function runCase(family, k) {
       const V1 = Math.sign(plan.Ifrac);
       for (let j = 1; j <= 10; j++) {
         s = dev.solve({ from: s, ...at(V0 + (V1 * j) / 10) });
-        if (!s.ok) return `no steady state at ${((V1 * j) / 10).toFixed(1)} V to find the limit: ${first(s.reason)}`;
+        if (!s.ok) return `no steady state at ${((V1 * j) / 10).toFixed(1)} V to find the limit: ${first(s.detail ?? s.reason)}`;
       }
       const target = Math.abs(plan.Ifrac) * s.terminals[side].current;
       const base = dev.solve(at(V0));
-      if (!base.ok) return `not ok at rest: ${first(base.reason)}`;
+      if (!base.ok) return `not ok at rest: ${first(base.detail ?? base.reason)}`;
       const s1 = dev.solve({ from: base, I: { [side]: target } });
       const bad = judged(s1);
       if (bad) return bad;
@@ -272,12 +272,12 @@ function runCase(family, k) {
   if (plan.back !== undefined) {
     attempt('back contact', () => {
       const g = dev.solve(at(plan.V));
-      if (!g.ok) return `no steady state at the gate bias: ${first(g.reason)}`;
+      if (!g.ok) return `no steady state at the gate bias: ${first(g.detail ?? g.reason)}`;
       const s = dev.solve({ from: g, V: { left: plan.back } });
       const bad = judged(s);
       if (bad) return bad;
       const c = dev.solve({ V: { left: 0, [side]: plan.V - plan.back } });
-      if (!c.ok) return `not ok cold at the gate bias less the back contact's: ${first(c.reason)}`;
+      if (!c.ok) return `not ok cold at the gate bias less the back contact's: ${first(c.detail ?? c.reason)}`;
       const D = (x) => x.interfaces[plan.gate].displacement;
       return Math.abs(D(s) - D(c)) <= 1e-6 * plan.cap ? '' : `gate charge ${D(s)} with the back contact moved, ${D(c)} with the gate (C/m²)`;
     });
@@ -288,9 +288,9 @@ function runCase(family, k) {
     // concentrations react and diffuse from their initial state in that case.
     if (plan.relax) return judged(dev.advance({ by: plan.t, ...ADVANCE }));
     const s = dev.solve(at(V0));
-    if (!s.ok) return `not ok at rest: ${first(s.reason)}`;
+    if (!s.ok) return `not ok at rest: ${first(s.detail ?? s.reason)}`;
     const a = dev.advance({ from: s, by: plan.t, ...at(V0 + plan.step), ...ADVANCE });
-    if (!a.ok) return `failed: ${first(a.reason)}`;
+    if (!a.ok) return `failed: ${first(a.detail ?? a.reason)}`;
     return judged(a);
   });
   // 5. The impedance about equilibrium: passive at every frequency, and (a MOS capacitor's) no more
@@ -301,7 +301,7 @@ function runCase(family, k) {
       const f = [1e-6, 1e-2, 1e2, 1e6, 1e9], Zr = dev.impedance({ from: rest, terminal: side, f });
       for (let j = 0; j < f.length; j++) {
         const p = Zr.points[j];
-        if (!p.ok) return `refused at ${f[j]} Hz: ${first(p.reason)}`;
+        if (!p.ok) return `refused at ${f[j]} Hz: ${first(p.detail ?? p.reason)}`;
         const re = Zr.Z.re[j], im = Zr.Z.im[j], m = Math.hypot(re, im);
         if (!Number.isFinite(m)) return `non-finite at ${f[j]} Hz`;
         // (to 1e-3 of |Z|: a nearly ideal capacitor's real part, 1e-7 of it, is resolved to ~1e-4)

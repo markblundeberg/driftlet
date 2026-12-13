@@ -150,7 +150,7 @@ test('a null start\'s step failure names the cold guess only in its first steps'
   const early = dev.advance({ by: 1, numerics: { maxAttempts: 3 } });
   assert.equal(early.ok, false);
   assert.ok(early.diagnostics.accepted < 100);
-  assert.match(early.reason, /its first steps follow the cold guess's relaxation/);
+  assert.match(early.detail, /its first steps follow the cold guess's relaxation/);
   const late = dev.advance({ by: 1, numerics: { maxAttempts: 150 } });
   assert.equal(late.ok, false);
   assert.ok(late.diagnostics.accepted >= 100, `${late.diagnostics.accepted} accepted`);

@@ -107,7 +107,8 @@ One warm solve a move is quick on the page's own thread; more needs the Worker (
   `flux`). Everything is per m² of a planar device; with a `geometry` (a sphere, a cylinder, any
   cross-section A(x)) it's a total, in A. Chart a curve with `lineChart(terminalCurve(sweep, name))`
   (driftlet/plot), which titles the axes by direction and unit (`out: true` turns the current over).
-- **Test `r.ok` before drawing.** Show `r.reason` on the page when it's false, and read
+- **Test `r.ok` before drawing.** Show `r.reason` on the page when it's false (for its
+  reader; `r.detail` is for you, `r.code` the kind), and read
   `r.warnings` (`[{ code, message, detail }]`): `message` is for the page, `detail` for you. One with `note: true` asks
   nothing of anyone (a frame that spent its budget, a carry's restart): leave it off the page, as above. A failed result's state and profiles throw its reason, but a
   failed `advance` keeps the `trace` it recorded before it stopped, plausible rows with no warning:
@@ -154,13 +155,13 @@ Errors say what to give. Beyond those:
 - **Forgetting `from`.** `dev.solve()` without it starts cold, from the definition's own amounts,
   not where the last call left off: after a transient, a closed cell's or a battery's state is lost
   (warning `cold.sealed`). `from: undefined` is an error, so a loop never restarts cold by accident.
-- **A cold start far from where it settles.** A metal held 0.8 V off its rest, say, can refuse in
-  solver words ("Newton stalled …"). Start near it (the stirred-solution template's contact sits at
+- **A cold start far from where it settles.** A metal held 0.8 V off its rest, say, can refuse
+  (`solve.not-found`: not found, not "there is none"). Start near it (the stirred-solution template's contact sits at
   0.5 V, beside its 0.513 V rest), solve, and move on from there. A jump in a drive that's
   refused: ramp it over a short time (`ramp({ from, to, duration })`).
-- **A current past what the device can pass** (a limiting current, a full surface) refuses, in
-  words about the solver's ramp or a singular system rather than "past the limiting current". Keep
-  a current slider below the limit, or compute and state the limit (F·D·c/L for one reactant).
+- **A current past what the device can pass** refuses (`limit.depleted`; `limit.full`, a full
+  surface), naming what ran out, where, and a current that holds: stop the slider short of it. For
+  one reactant the limit is F·D·c/L.
 - **Changing a concentration.** Amounts live in two places: a region's `c0` (where a cold start
   begins, and what a sealed species conserves) and a bath's `c` (what a contact holds). `edit`
   changes a bath, `'contacts/right/bath/c/Fe3+'` with a counter-ion to match (a bath that isn't
@@ -172,7 +173,7 @@ Errors say what to give. Beyond those:
 - **A reaction's rate as a number.** `r.interfaces['A|B'].rates[k]` is `{ equation, rate, total }`;
   read `.rate` (arithmetic on the entry throws).
 - **A grid refused for a double layer.** A face's analytic diffuse layer needs its edge cell wider
-  than the layer's exclusion: the refusal names the width, and the cure is a *larger* `hmin` there.
+  than the layer's exclusion: the refusal says what to write, a *longer* cell there.
   A resolved double layer (ε > 0) wants cells inside its Debye length (warning `grid.debye`).
 - **`'bulk'` beside a blocked species.** An end held neutral by `phi: 'bulk'` (the kit's contacts'
   default) is refused where a charged species there isn't held in equilibrium (`ohmic({ carriers:

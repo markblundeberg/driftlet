@@ -288,7 +288,7 @@ function drawScenario(family, made, r, dev) {
   let V0 = 0;
   if (plan.relative) {
     const o = dev.solve({ I: { [side]: 0 } });
-    if (!o.ok) return drawn({ refused: `no open circuit: ${first(o.reason)}` });
+    if (!o.ok) return drawn({ refused: `no open circuit: ${first(o.detail ?? o.reason)}` });
     V0 = o.terminals[side].V;
   }
   const cold = plan.cold || plan.transientOnly || plan.relax;
@@ -332,7 +332,7 @@ function drawScenario(family, made, r, dev) {
   if (kind === 'current') {
     // the terminal switched to a held current, a fraction of what it passes at the start's bias + size
     const b = dev.solve(hold(round(Vs + (Math.abs(size) > 1e-3 ? size : plan.step))));
-    if (!b.ok) return drawn({ refused: `no steady state to take a current from: ${first(b.reason)}` });
+    if (!b.ok) return drawn({ refused: `no steady state to take a current from: ${first(b.detail ?? b.reason)}` });
     const I = round(b.terminals[side].current * r.u(0.2, 1.1));
     if (!(Math.abs(I) > 1e-9)) return drawn({ scenario: { kind: 'jump', start, calls: record([{ to: span, controls: hold(round(Vs + size)) }]) } });
     return drawn({ scenario: { kind, start, calls: record([{ to: span, controls: { I: { [side]: I } } }]) } });
@@ -554,11 +554,11 @@ function run(dev0, startResult, scenario, rtol, { merge = false, attempts, step,
     }
     return a;
   };
-  const refused = (a, to) => ({ ...out, ok: false, reason: `call ${out.calls} of ${calls.length}${out.calls > calls.length ? ' (counting frames)' : ''}, to ${to}: ${first(a.reason)}` });
+  const refused = (a, to) => ({ ...out, ok: false, reason: `call ${out.calls} of ${calls.length}${out.calls > calls.length ? ' (counting frames)' : ''}, to ${to}: ${first(a.detail ?? a.reason)}` });
   for (const call of calls) {
     if (call.regrid) {
       const next = dev.regrid(call.regrid), carried = next.carry(r);
-      if (!carried.ok) return { ...out, ok: false, reason: `carry before the call to ${call.to}: ${first(carried.reason)}` };
+      if (!carried.ok) return { ...out, ok: false, reason: `carry before the call to ${call.to}: ${first(carried.detail ?? carried.reason)}` };
       dev = next; r = carried;
     }
     const cap = maxStep ? maxStep(t0, call.to) : undefined;
@@ -822,7 +822,7 @@ function richardsonRun(dev, startResult, scenario, M) {
     for (let k = 0; k <= RICH_K; k++) {
       const to = k === RICH_K ? call.to : t0 + Tk * (k === 0 ? 1 : 2 ** k), h = (to - at) / M;
       const a = dev.advance({ ...(r && { from: r }), to, ...call.controls, step: h, numerics: { maxAttempts: 4 * M + 64 } });
-      if (!a.ok) return { ok: false, reason: `M=${M}, to ${to}: ${first(a.reason)}` };
+      if (!a.ok) return { ok: false, reason: `M=${M}, to ${to}: ${first(a.detail ?? a.reason)}` };
       r = a; at = to;
     }
     t0 = call.to;
@@ -882,7 +882,7 @@ function runCase(family, k, verbose = false) {
     let start = null;
     if (scenario.start) {
       start = dev.solve(scenario.start);
-      if (!start.ok) return { verdict: 'refused', note: `the start: ${first(start.reason)}` };
+      if (!start.ok) return { verdict: 'refused', note: `the start: ${first(start.detail ?? start.reason)}` };
     }
     // (frames under promise: false first, from the solve's state: the promise starts where they end, and
     // so do P, its twins and its references. --plant clock: P's own start handed on a step ahead of its clock)
@@ -892,7 +892,7 @@ function runCase(family, k, verbose = false) {
       let r = solved;
       for (const t of scenario.unpromised.times) {
         const a = dev.advance({ from: r, to: t, ...scenario.unpromised.controls, rtol, promise: false, ...(numerics && { numerics }) });
-        if (!a.ok) return `a promise: false frame, to ${t}: ${first(a.reason)}`;
+        if (!a.ok) return `a promise: false frame, to ${t}: ${first(a.detail ?? a.reason)}`;
         r = a;
       }
       start = pStart = r;
@@ -903,7 +903,7 @@ function runCase(family, k, verbose = false) {
     if (scenario.unpromised) { const why = unpromised(); if (why) return { verdict: 'refused', note: why }; }
     // (a step's work: from the start's state, or a cold start's own at a call of no length)
     const sized = start ?? dev.advance({ by: 0 });
-    if (!sized.ok) return { verdict: 'refused', note: `the cold start: ${first(sized.reason)}` };
+    if (!sized.ok) return { verdict: 'refused', note: `the cold start: ${first(sized.detail ?? sized.reason)}` };
     // (a seed is a fixed case: run as written, never shortened, on ten times the budgets)
     const unit = 800 + sized.state.u.length ** 2 / dev.x.length, roomy = made.fixed ? 10 : 1;
     const P_ATTEMPTS = Math.round((roomy * P_WORK) / unit), REF_STEPS = Math.round((roomy * REF_WORK) / unit);
@@ -919,12 +919,12 @@ function runCase(family, k, verbose = false) {
       p = run(dev, pStart, scenario, rtol, { attempts: P_ATTEMPTS, numerics, plant: PLANTS });
       out.steps = { P: p.accepted }; out.factorizations += p.factorizations;
       const spent = !p.ok && /step budget exhausted/.test(p.reason);
-      if (!p.ok && !spent) return { verdict: 'refused', note: first(p.reason) };
+      if (!p.ok && !spent) return { verdict: 'refused', note: first(p.detail ?? p.reason) };
       // (steps go as rtol^(−1/2), so A is predicted √gap times P's: the gap is GAP where that fits
       // REF_STEPS, less where it must be, GAP_LEAST at least)
       gap = !p.ok ? 0 : resting ? GAP : Math.min(GAP, (REF_STEPS / Math.max(1, p.accepted)) ** 2, rtol / REF_FLOOR);
       if (gap >= GAP_LEAST) break;
-      if (shortened === SHORTENINGS || made.fixed) return spent ? { verdict: 'refused', note: first(p.reason) } : { verdict: 'unjudged', note: `reference too costly: P took ${p.accepted} steps, a reference at rtol/${GAP_LEAST} about ${Math.round(p.accepted * Math.sqrt(GAP_LEAST))} (the budget ${REF_STEPS} steps of ${out.size.unknowns} unknowns on ${out.size.nodes} nodes)` };
+      if (shortened === SHORTENINGS || made.fixed) return spent ? { verdict: 'refused', note: first(p.detail ?? p.reason) } : { verdict: 'unjudged', note: `reference too costly: P took ${p.accepted} steps, a reference at rtol/${GAP_LEAST} about ${Math.round(p.accepted * Math.sqrt(GAP_LEAST))} (the budget ${REF_STEPS} steps of ${out.size.unknowns} unknowns on ${out.size.nodes} nodes)` };
       scenario = faster(scenario, SHORTER);
       out.shortened = shortened + 1; out.to = scenario.calls.at(-1).to;
       // (its frames under promise: false too, faster as the rest: the promise starts where they end)
@@ -957,7 +957,7 @@ function runCase(family, k, verbose = false) {
       // unjudged before either ran. A reference that says something of its currents is no reference for those)
       // (--plant refA, refs: reference A, or both, taken as refused, the B-alone and twins-alone judges' break)
       if (PLANTS.has('refA') || PLANTS.has('refs')) refs = refs.map((x, j) => (j === 0 || PLANTS.has('refs') ? { ...x, ok: false, reason: 'planted: taken as refused' } : x));
-      const lost = refs.map((x, j) => (!x.ok ? `refused: ${first(x.reason)}` : x.last.some((c) => SAID[c]?.includes('potential')) ? `warned of its own state: ${x.last.filter((c) => SAID[c]).join(', ')}`
+      const lost = refs.map((x, j) => (!x.ok ? `refused: ${first(x.detail ?? x.reason)}` : x.last.some((c) => SAID[c]?.includes('potential')) ? `warned of its own state: ${x.last.filter((c) => SAID[c]).join(', ')}`
         : j === 0 && !(x.accepted >= 2 * p.accepted) ? `took ${x.accepted} steps to P's ${p.accepted}: no finer, and a comparison that couldn't disagree` : null));
       for (const [j, x] of refs.entries()) if (!lost[j]) for (const c of x.last) for (const kd of SAID[c] ?? []) refSaid.add(kd);
       rtols = [rtol, rA, rB]; ran = refs;
@@ -986,7 +986,7 @@ function runCase(family, k, verbose = false) {
       const t = run(dev, twinOf(start, j), scenario, rtol, { attempts: P_ATTEMPTS, numerics });
       out.factorizations += t.factorizations;
       if (t.ok) ps.push({ x: t, twin: j });
-      else (out.twinsRefused ??= []).push(`twin ${j}: ${first(t.reason)}`);
+      else (out.twinsRefused ??= []).push(`twin ${j}: ${first(t.detail ?? t.reason)}`);
     }
     out.twins = ps.length - 1;
     const all = [], worst = {};
