@@ -66,15 +66,17 @@ console.log(`I = ${r.terminals.right.current.toFixed(1)} A/m²`); // => I = 2198
   - a species of the bath (`'Cl-'`): the terminal's voltage is that ion's level. That's an
     electrode reversible to the ion whose other participants are elements in their standard
     states (for Cl⁻ a chlorine electrode), which is all one needs between two alike.
-  - a kit electrode (`AgAgCl`, `SHE`): the terminal's voltage is that electrode's wire, dipped in
-    the bath. An Ag/AgCl wire sits $`-\mu^\circ_{\mathrm{AgCl}}/F`$ below the chloride
+  - a kit electrode (`AgAgCl`, `RHE`): the terminal's voltage is that electrode's wire, dipped in
+    the bath, at the bath's own chloride or pH. An Ag/AgCl wire sits $`-\mu^\circ_{\mathrm{AgCl}}/F`$ below the chloride
     level at the device's temperature (1.138 V at 25 °C).
   - `'phi'`: the terminal's voltage is the bath's φ, an ideal salt bridge, the convention of
     membrane potentials. It's exact only between ideal solutions of one material, so every bath
     of the device must then be read so, and 2.0 refuses it elsewhere.
 
-  `offset` (V) places the reference species relative to the terminal, its level at V + `offset`
-  (to read a solution against SHE, say); it adds to a kit electrode's own.
+  `offset` (V) places the reference species relative to the terminal, its level at V + `offset`; it adds to
+  a kit electrode's own. To read against SHE, `{ reference: SHE, offset }` with `offset` the proton's
+  (RT/F) ln a (−0.414 V at pH 7): without it `SHE` in a bath off 1 M H⁺ is an RHE, and the result
+  warns, `definition.she`, giving the number. With kit aqueous data `'phi'` is the SHE scale too.
 - **Every species that moves in the end region is in `c` or in `sealed`.** A bath is a reservoir,
   so a species it holds none of is given as a trace (1e-6 of the rest or so, with its
   counter-ions' share), which holds it near zero there. `sealed: ['K+']` says instead that the bath
@@ -234,12 +236,14 @@ and a space (`2 e-`); names may start with digits (`3He`).
   [reading level diagrams](visualization.md)). With `{ standard: true }` every species is at its
   reference concentration instead, at its standard level $`\mu^\circ + zF\phi`$ (`r.muStd`; a
   neutral species' $`\mu^\circ`$ alone).
-- **`SHE`** and **`AgAgCl`** are the kit's reference electrodes, each `{ equation, fixed, ion,
+- **`SHE`**, **`RHE`** and **`AgAgCl`** are the kit's reference electrodes, each `{ equation, fixed, ion,
   offset }`: the couple with its solids' and gas's μ, the ion it exchanges, and that ion's level
   above the wire's electrons. `SHE` is
-  2 H⁺ + 2 e⁻ ⇌ H₂ with $`\mu_{\mathrm{H_2}} = 0`$, so its level is the proton's,
-  `r.V['H+']`, and with kit aqueous data its standard level is $`\phi`$ at every T. `AgAgCl` is
-  AgCl + e⁻ ⇌ Ag + Cl⁻. The object's fields give the offset and AgCl's μ° at 25 °C
+  2 H⁺ + 2 e⁻ ⇌ H₂ with $`\mu_{\mathrm{H_2}} = 0`$. What chemists call SHE is its standard level,
+  `level(r, SHE, { standard: true })`, $`\phi`$ at every T with kit aqueous data. Its level in the solution as it is,
+  `level(r, SHE)`, is the proton's, `r.V['H+']`: the reversible hydrogen electrode, 59 mV lower per pH
+  unit. `RHE` is the same object under that name. `AgAgCl` is
+  AgCl + e⁻ ⇌ Ag + Cl⁻, a wire in the solution's own chloride (not the saturated-KCl electrode, 0.197 V). The object's fields give the offset and AgCl's μ° at 25 °C
   (1.13788 V and −109.789 kJ/mol). As a reference, it uses the device's T between 0 and 50 °C,
   including in a port's bath, `level(r, AgAgCl)`, `traces()` and
   `zeroCharge: { E, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }`. Outside that range, or in
@@ -293,7 +297,7 @@ A chemical step at a face (`2 H = H2` beside `H+ + e- = H`) comes back too, with
 current, and a level of NaN. The net `current` is their sum. Plotting log|current| against V gives
 the Evans diagram. The net crosses zero at the spot's open-circuit potential, between the couples'
 levels, and the metal's actual level is where the solve put it. Against SHE, subtract
-`level(r, SHE)` at the spot.
+`level(r, SHE, { standard: true })` at the spot; `level(r, RHE)` gives the RHE scale.
 
 The rates are the solver's own compiled laws with the metal's level moved, so at the result's
 level each is the result's to the last bit, a fast couple's near-equilibrium remainder too, and a

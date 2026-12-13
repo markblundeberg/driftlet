@@ -389,7 +389,7 @@ What it asks of the grid, and refuses by name otherwise:
 What it doesn't cover (resolve the layer on the grid for these): ions under a statistics model
 (a lattice's crowding, Debye–Hückel: refused, since Gouy–Chapman's isotherm is of ideal ions); a
 salt run out at the electrode, past an unsupported electrolyte's limiting current, where the real
-layer spreads into the solution; ions of different sizes, and the field's lowering of ε near the
+layer spreads into the solution (refused as `limit.depleted`, with the current); ions of different sizes, and the field's lowering of ε near the
 plane. [Internals](internals.md#diffuse-layers) has the layer's construction and
 what each limit was measured to.
 
@@ -397,7 +397,9 @@ what each limit was measured to.
 `inner: { sol: … }` on `'Pt|sol'`): an inner Helmholtz plane on that side of a membrane or on a
 metal's electrolyte side, `C` its gap to the side's outer plane
 (F/m²), and the ions that adsorb on it specifically, `adsorbates: { 'Cl-': { mu0, sites, g, k,
-theta0 } }`: `sites` in mol/m², a Frumkin interaction `g` (0 is Langmuir), an adsorption rate `k`
+theta0 } }`: `mu0` on the dissolved ion's own scale (its μ° plus the adsorption energy: for Cl⁻ bound by
+10 kJ/mol, −131.2 − 10 kJ/mol; written as −10 alone, nothing adsorbs, and `definition.adsorbate-mu0`
+says so), `sites` in mol/m², a Frumkin interaction `g` (0 is Langmuir), an adsorption rate `k`
 (mol/(m²·s)). Each result reports the planes' $`\phi`$ as `interfaces['A|B'].planes` and each
 adsorbate's `theta` and `mu` as `.adsorbates`
 ([internals](internals.md#inner-planes-and-adsorbates)).
@@ -456,8 +458,10 @@ reports the rates as `interfaces['A|B'].rates`, and what they make of each speci
 
 For a reaction transferring $`n`$ electrons, the full affinity changes by $`nF`$ per volt of
 overpotential. At fixed concentrations the high-overpotential Tafel slopes have magnitudes
-$`RT\ln(10)/(\alpha nF)`$ on the reduction side and $`RT\ln(10)/((1-\alpha)nF)`$ on the oxidation side.
-A measured slope gives the product $`\alpha n`$ or $`(1-\alpha)n`$, respectively.
+$`RT\ln(10)/(\alpha nF)`$ in the direction the reaction is written and $`RT\ln(10)/((1-\alpha)nF)`$ in the
+other, so $`\alpha`$ is the cathodic coefficient of a reaction written as a reduction (`Fe3+ + e- = Fe2+`)
+and the anodic one of the same couple written as an oxidation. A measured slope gives the product
+$`\alpha n`$ or $`(1-\alpha)n`$, respectively.
 For a textbook heterogeneous rate constant $`k^\circ`$ defined at a common $`c_\mathrm{ref}`$,
 convert cm/s to m/s and multiply by $`c_\mathrm{ref}`$ in mol/m³ to get `k0`. At 1 M,
 1 cm/s gives `k0: 10` mol/(m²·s).
@@ -631,11 +635,13 @@ const dev = compile({
 });
 const r = dev.solve(); // the pump–leak steady state
 const m = r.interfaces['out|in'];
-console.log(`V_m = ${(1e3 * m.V).toFixed(1)} mV, pump ${m.rates[0].rate.toExponential(2)} mol/(m²·s)`); // => -74.3 mV, 5.89e-8
+console.log(`V_m = ${(1e3 * (r.phi.at(-1) - r.phi[0])).toFixed(1)} mV, ${(1e3 * m.V).toFixed(1)} of it the membrane's own; pump ${m.rates[0].rate.toExponential(2)} mol/(m²·s)`); // => -76.0 mV, -74.3, 5.89e-8
 ```
 
-`interfaces['A|B'].V` is the membrane potential: the voltage across the membrane, right less left,
-between its outer planes. (It is read where both sides are one material, or the face has gates;
+`interfaces['A|B'].V` is the membrane's own drop, right less left, between its outer planes. The membrane
+potential an electrode pair in the baths measures, and Goldman's equation gives, is φ's difference
+between the two solutions (`r.phi` at the ends, or the terminals' V between two baths read by
+`reference: 'phi'`), which adds the two diffuse layers' drops: −76.0 mV here against −74.3. (It is read where both sides are one material, or the face has gates;
 between two materials the $`\phi`$ step is a Galvani difference, bookkeeping, and reading it throws
 saying so.) A bath's terminal voltage is its reference's reading instead, so between two different
 solutions it differs from $`\Delta\phi`$ by that reference ion's Nernst term; between two baths
@@ -690,10 +696,14 @@ import { aqueous, bath, hodgkinHuxley } from 'driftlet/kit';
 
 const T = 279.45; // their 6.3 °C
 const hh = hodgkinHuxley({ T });
-const sea = { 'Na+': 440, 'K+': 20, 'Cl-': 460 }, axoplasm = { 'Na+': 50, 'K+': 400, 'Cl-': 450 };
+// the leak is Cl⁻'s, so how little of it is inside sets the rest; A⁻ is the axoplasm's other anions
+const sea = { 'Na+': 400, 'K+': 16, 'Cl-': 380, 'A-': 36 }, axoplasm = { 'Na+': 50, 'K+': 400, 'Cl-': 40, 'A-': 410 };
+const water = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T });
+water.species.push({ name: 'A-', z: -1, cRef: 1000 });
+water.materials.water.species['A-'] = { D: 5e-10, mu0: 0 };
 const dev = compile({
   T,
-  library: [aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T })],
+  library: [water],
   regions: [
     { name: 'out', material: 'water', length: 1e-5, c0: sea },
     { name: 'in', material: 'water', length: 1e-5, c0: axoplasm },
@@ -704,7 +714,7 @@ const dev = compile({
       diffuse: { epsr: 86 },
       gates: hh.gates, // m, h, n
       gating: { ...hh.gating, inside: 'in' }, // their fit's voltage, 'bath-to-bath'
-      species: hh.species, // Na⁺ (G·m³h), K⁺ (G·n⁴) and the leak (Cl⁻)
+      species: { ...hh.species, 'A-': 'blocked' }, // Na⁺ (G·m³h), K⁺ (G·n⁴) and the leak (Cl⁻)
     },
   },
   contacts: { left: bath(sea, { reference: 'phi', V: 0 }), right: bath(axoplasm, { reference: 'phi', V: -0.065 }) },
@@ -712,6 +722,8 @@ const dev = compile({
 const r = dev.solve(); // a voltage clamp at −65 mV, their rest
 const { m, h, n } = r.interfaces['out|in'].gates;
 console.log(m.toFixed(3), h.toFixed(3), n.toFixed(3), dev.gating['out|in'].k.toFixed(3)); // => 0.053, 0.596, 0.318, 0.988
+const free = dev.advance({ from: r, by: 0.05, I: { right: 0 } }); // let go, it stays: no current held it there
+console.log(`${(1e3 * free.terminals.right.V).toFixed(1)} mV after 50 ms`); // => -65.1 mV after 50 ms
 ```
 
 The gates scale links and nothing else: they hold no charge (the small gating current of the
@@ -972,9 +984,12 @@ electrochemical potential in equilibrium with the bath, and the terminal's V is 
 reads:
 
 - **a species of `c`** (`'Cl-'`): an electrode reversible to that ion; V is the ion's own level.
-- **a kit electrode** (`AgAgCl`, `SHE`): a real reference electrode's wire, a constant from its
-  ion's level ($`-\mu^\circ_{\mathrm{AgCl}}/F`$ below Cl⁻'s for Ag/AgCl, evaluated at the device's T
-  from 0 to 50 °C, with 1.138 V at 25 °C). Between two alike
+- **a kit electrode** (`AgAgCl`, `RHE`): a real reference electrode's wire, dipped in the bath itself: a
+  constant from its ion's level there ($`-\mu^\circ_{\mathrm{AgCl}}/F`$ below Cl⁻'s for Ag/AgCl, evaluated
+  at the device's T from 0 to 50 °C, with 1.138 V at 25 °C). So `AgAgCl` moves with the bath's chloride
+  (0.340 V against SHE in 10 mM; the saturated-KCl electrode of a data sheet, 0.197 V, has its own
+  solution), and a hydrogen electrode with its pH. `SHE` dipped so is an RHE, and warns off 1 M H⁺,
+  `definition.she`, with the `offset` that makes it read SHE. Between two alike
   the constant cancels; against a metal electrode it is what makes V the cell's voltage.
 - **`'phi'`**: V is the bath's own $`\phi`$, an ideal salt bridge (no junction potential), the
   convention by which membrane potentials are $`\phi`$ differences. Allowed only where it is
@@ -1446,7 +1461,7 @@ twice as fine, and says how far off each reading is on this one
   double layer lies inside one cell, that grid gives it the `hmin` it needs. A blocking contact's charge is warned of
   too, since in a steady state it has nothing else to read. Any other
   stored charge isn't (`gridErrors` has it). A solve from a state, a
-  slider's, isn't judged, so read the warnings of the page's first solve. Beside `grid.drift`, below,
+  slider's, isn't judged so (but for a salt running out, `grid.depleted`, below), so read the warnings of the page's first solve. Beside `grid.drift`, below,
   which has already said the grid is too coarse, this one is silent.
 - **A double layer or junction the grid doesn't resolve is warned of**, code `grid.debye`, where
   its cell against its local Debye length passes the point at which that kind of layer was
@@ -1470,8 +1485,11 @@ twice as fine, and says how far off each reading is on this one
   keeps the width it was wrongly given, but the warning shrinks and can stop as it flattens, so heed
   even one from early in the run.
 - **Grade toward wherever a profile is steep**: double layers, and electrodes where a species is
-  depleted. Near a limiting current the depleted species' profile is steep in a thin layer at the
-  electrode, and a uniform grid there overshoots.
+  depleted. In a strictly neutral salt with nothing else to carry the current (a lone AgNO₃, a battery's
+  electrolyte, the water beside an ion-exchange membrane) the field goes as 1/c, and where c falls to near 0 inside
+  one cell the grid passes more than the solution could: a limiting current that goes on climbing
+  with the voltage, 11% over on cells a tenth of the layer. Every verb's state is judged, and warns,
+  `grid.depleted`, where what flows may read over 1% too large, by how much and with the `hmin` that mends it.
 - **Lower `ratio` where a rate changes sharply across graded cells** (SRH generation across a
   depletion layer): the error then follows the grading, not `hmin`.
 - **A homogeneous reaction feeding an electrode** (a CE mechanism) works within its reaction
@@ -2068,7 +2086,7 @@ limit of the model at that state or a likely input slip, such as a diffusivity o
 | `c[name]`, `mu[name]`, `muStd[name]` | concentration (mol/m³), $`\bar\mu`$ and the standard level $`\mu^\circ + zF\phi`$ (J/mol); `NaN` where the species is absent |
 | `V[name]`, `Vstd[name]` | species voltage $`\bar\mu/(zF)`$ and standard level as a voltage (charged species) |
 | `flux[name]` | flux toward +x across each segment, between nodes `g` and `g + 1` (a face's across its pair of nodes), mol/(m²·s) |
-| `terminals[name]` | `{ V, current, charge, supply, links }`: voltage, current into the device (A/m²), the charge its plate stores (C/m²), each species it supplies (mol/(m²·s), into the device), and a contact's link types. A stepped state adds its current's parts and their estimated error (`conduction`, `displacement`, `currentError`, signed as the current less the true one) |
+| `terminals[name]` | `{ V, current, charge, supply, links }`: voltage, current into the device (A/m²), the charge the contact's own plate stores (C/m²; 0 for an electrode behind a metal region, whose charge is at its face, `electrodes['A\|B'].charge`), each species it supplies (mol/(m²·s), into the device), and a contact's link types. A stepped state adds its current's parts and their estimated error (`conduction`, `displacement`, `currentError`, signed as the current less the true one) |
 | `interfaces['A\|B']` | `{ flux, displacement, links, rates, made, oneWay, gates, planes, adsorbates, diffuse, sheetCharge, theta, bare, V, dipole }`: each linked species' flux left to right, the displacement through it (C/m², `null` where none passes), how each species crosses, each reaction's rate (`{ equation, rate, total }`), what the reactions make on each side (`made.left`, `.right`, `.surface`; negative for what they take), a permeability's one-way fluxes, and what the face has of the rest. `V` (a membrane's) and `dipole` throw saying why where the face has none |
 | `ports[name]` | what a port does along its window ([above](#what-a-result-reports)) |
 | `bulkReactions[k]` | `{ path, equation, rate, total, regions }`: the net forward rate at every node (mol/(m³·s)), and its total through the cross-section |

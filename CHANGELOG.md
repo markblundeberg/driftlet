@@ -3,6 +3,25 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- **A limiting current that creeps past its limit says so.** In a strictly neutral salt with nothing else to carry the current (a lone
+  AgNO₃, the water beside an ion-exchange membrane, a battery's electrolyte), coarse cells let more through than the solution could: on
+  cells a tenth of the layer the "plateau" read 11% high at 1 V and went on climbing, with no word from a sweep or a run (only a first, cold solve
+  was judged). Every verb now warns, `grid.depleted`, with how much too large the flow reads and the `hmin` that mends it. No result has
+  changed; the default grid is 0.3% off there, and quiet. A refusal's limiting current (`limit.depleted`) is now the solution's, where it was the
+  grid's: 159 A/m² on any cells, not 193 on the coarsest.
+- **A double layer (`diffuse`) whose salt has run out says that,** `limit.depleted`, with the current that can reach it. It was refused as
+  `grid.layer`, asking for a longer cell, whose sweep then passed 18% over the limit.
+- **`SHE` in a bath is a hydrogen electrode at the bath's own pH, an RHE,** and now warns so off 1 M H⁺ (`definition.she`): iron's 0.751 V read 1.165
+  at pH 7. The warning gives the `offset` that reads SHE; `RHE` is the same electrode under its own name, and quiet. For E against SHE at a place,
+  `level(r, SHE, { standard: true })`: kit.md said `level(r, SHE)`.
+- **Two more slips are named:** an adsorbate's `mu0` written as an adsorption energy alone, so that nothing adsorbs
+  (`definition.adsorbate-mu0`, with the number meant), and a `diffuse` layer drawing more ions to the surface than a solution holds
+  (`statistics.concentrated`).
+- **device.md's squid axon fired by itself:** its axoplasm held 450 mM Cl⁻, and has 40. If you copied its compositions, take kit.md's. The page's
+  "membrane potential" is now what electrodes in the two baths read, and its Tafel slopes are by the direction a reaction is written.
+
 ## 2.7.0 (2026-12-13)
 
 Light you can turn like a voltage, runs that stop when something happens, and a battery bug fixed: with a voltage table of your own,

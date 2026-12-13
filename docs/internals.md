@@ -1006,6 +1006,23 @@ the drive and a layer's relative error doesn't. A depletion region's `bow.inside
 reading that is the small difference of two parts' errors can have the wrong sign before any of
 these.
 
+<a id="a-neutral-salt-running-out"></a>**A neutral salt running out** (`grid.depleted`, conditions.js `thinned`). The estimate is linear, and
+where a current empties a wall node its level is many RT off: no number, and a solve from a state or a step isn't
+judged by it at all. There the field goes as 1/c, and Scharfetter–Gummel's constant one passes too much: for a
+binary salt's blocked co-ion, $`N h/D = (c_0 + c_1)\ln(c_1/c_0)`$ where the solution has
+$`2(c_1 - c_0)`$, unbounded as $`c_0 \to 0`$ (first order in h at a limiting current). How much is exact
+without the field: Nernst–Planck summed over the ions is
+$`\sum c_i' = -\sum N_i/D_i + \rho\,\hat\varphi'`$, $`\rho = -\sum z_i c_i`$ the charge that can't move, so what a cell's $`\sum c_i`$
+moves by beyond that is the salt it has misplaced, and its share of $`\sum |N_i| h/D_i`$ over the region, E, is
+$`1 - I/I_{grid}`$ where the region limits the current. That's to three digits over 360 states of
+random binary salts against the closed form, and to 6e-4 (the fine grid's own) on mixtures and a cation-exchange membrane.
+Salt sealed in has its mean held where a bath
+holds an end: what is lost at one end moves the whole profile, and the current is off by a further
+$`1 + d/2\bar c`$ (d the lost concentration, $`\bar c`$ the mean), up to twice the error: to a tenth of itself on a
+battery's electrolyte. A refusal's limiting current is the grid's less that share (`gridPasses`). A terminal limited by something
+else is off by less. Not judged: a Maxwell–Stefan region ([roadmap](../ROADMAP.md)). Said only where the salt halves or more within a cell: where it thins more gently the same sum
+is no size for a reading, and a current can be off the other way.
+
 A device with a term this has no defect for declines whole and names it: a varying cross-section, a
 statistics model, Maxwell–Stefan, a flow, eddy mixing, a host, a port, a curved μ° grade, or a
 graded D, ε or c_ref.
@@ -1284,13 +1301,14 @@ code there, and below. A warning is never a refusal.
 
 | Code | Said where | note |
 | --- | --- | --- |
-| `grid.error` | a cold `solve()`: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); silent beside `grid.drift`, and beside `grid.debye` where it has no number | crowded |
+| `grid.error` | a cold `solve()`: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); silent beside `grid.drift`, and beside `grid.debye` or `grid.depleted` where it has no number | crowded |
 | `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box) | where `grid.error` sizes it; crowded |
 | `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | |
+| `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the concentration its fluxes should use up, Σ\|N\|h/D, and the cells don't, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
 | `grid.front` | a transient: a surface's first cell keeps over half the flux that crosses it | |
 | `statistics.debye-huckel` | \|ln γ\| or κa past 1 | |
 | `statistics.degenerate` | an ideal band carrier past a quarter of its c_ref | |
-| `statistics.concentrated` | an ideal solution's solutes past 10 mol/L at a node | |
+| `statistics.concentrated` | an ideal solution's solutes past 10 mol/L at a node, or at an analytic layer's plane | |
 | `mixture.compression` | a Maxwell–Stefan region's ε past 1e-6 (a liquid), 1e-2 (a gas) | |
 | `cold.sealed` | a cold start set a charge that a held current conserves to 0 | |
 | `solve.unbounded` | a converged state with no error bound | where what's left is small |
@@ -1317,6 +1335,8 @@ code there, and below. A warning is never a refusal.
 | `carry.current` | the carried state's current couldn't be read | |
 | `definition.profile` | a table covering under half its region | |
 | `definition.mu0T` | μ° for another temperature, where something reads them | |
+| `definition.adsorbate-mu0` | an inner plane's adsorbate 20 RT or more above its dissolved ion's μ°: an adsorption energy written alone | |
+| `definition.she` | the kit's `SHE` as the reference of a bath whose H⁺ is over 5 mV off unit activity, beside a terminal that isn't a hydrogen electrode | |
 | `definition.host-mu0` | an OCV table whose μ at half full is 20 RT or more below the species' `mu0`, so the rate read against it is tiny | |
 | `units.D` | a diffusivity over 1 m²/s | |
 | `units.gates` | Hodgkin and Huxley's gates at rates for another temperature | |

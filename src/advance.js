@@ -2339,7 +2339,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const low = () => { const d = site ? null : ranDown(carrierStart, now), s = d && alike(model, carrierStart, now, d); return site ? { species: site.all, where: site.where, ratio: site.ratio } : s && !s.band ? { species: s.species, node: s.box, ratio: s.to } : null; };
     const seen = () => { const l = low(); return l && { kind: 'lost', ...about, ...l }; };
     if (steady.ok) return seen();
-    const ramp = steady.fault?.kind === 'ramp' && steady.fault.limited ? steady.fault : null, limit = ramp && ramp.at.I?.[about.terminal];
+    const ramp = steady.fault?.kind === 'ramp' && steady.fault.limited ? steady.fault : null, limit = ramp && ramp.at.I?.[about.terminal] * (1 - ramp.over);
     const from = ramp && Number.isFinite(limit) && limit !== 0 && { limit, slow: ramp.slow };
     const both = site && ramp?.electrode?.where === site.where ? site.all.filter((i) => ramp.electrode.all.includes(i)) : [];
     if (both.length) return { kind: 'depleted', ...about, species: both, where: site.where, ratio: site.ratio, ...from };
@@ -2454,7 +2454,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (budgetLeft() > 0) {
         try {
           const steady = solve(model, { modelKey: model.key, ...here, time, controls: model.controlsOf(old.V) }, model.controlsOf(old.V), budgeted());
-          if (!steady.ok && steady.diagnostics?.rampStalled > 0) limit = steady.diagnostics.rampStalled * I;
+          if (!steady.ok && steady.diagnostics?.rampStalled > 0) limit = steady.diagnostics.rampStalled * I * (1 - (steady.fault?.over ?? 0));
           cut = !!steady.diagnostics?.budget?.spent;
         } catch { /* (no limit said) */ }
       } else cut = true;

@@ -80,7 +80,7 @@ below adds to it.
 ### Where the solver still refuses or says less than it should
 
 Each is loud: a refusal, a warning or an `undecided`, never a wrong answer without one, but for the
-first.
+first two.
 
 - **A slow mode behind a barrier inside one stretch passes as steady.** Two films joined through a
   high barrier, a slow reaction in one: its species stay where the cold start put them, and `solve`
@@ -88,6 +88,10 @@ first.
   and a stretch runs through any barrier. Refusing it needs stretches split at slow transfers;
   reaching it needs the film's balance on rows whose floors are its external channels', since its
   sources (1e-29) sit far under its internal transport's.
+- **A concentrated (Maxwell–Stefan) electrolyte's limiting current creeps on coarse cells, unwarned.** On ten
+  cells of a 100 µm cell it read 33% high at 2 V, on twenty 15%. `grid.depleted` reads the ideal ions' own sum, and here
+  the solvent's friction stands in D's place: the ions' friction with one another cancels in the sum, so the same
+  accounting should hold with c_S/(c_T·Đ_iS). `check(r)`'s finer solve shows it.
 - **An electrode cell at open circuit, cold.** Three of the ten that bench's stress run opens refuse
   `I: 0` from nothing (echem 14, 23 and 39 in bench/stress.json), their right terminal the open one.
   The same cells solve with the left one open, so it's the start's fault, not the device's. A cell
@@ -169,6 +173,14 @@ measured whether it shares them.
   equilibrium stays exact. Not a bare current–overpotential curve, which loses the concentrations
   and can break detailed balance.
 - **Non-isothermal transport** (Soret, Seebeck, a heat equation), which stays local.
+- **For a major: a flux law for a neutral salt that runs out.** Scharfetter–Gummel holds the field constant in a cell;
+  in a strictly neutral one it goes as 1/c, so a limiting current on coarse cells reads too large (the warning
+  `grid.depleted` says by how much). For ions of one |z| and no fixed charge Planck's field is exact: Σc is linear in a cell and φ̂ linear in
+  ln Σc, so $`N_i h/D_i = (c_0 - c_1 e^{z\Delta\hat\varphi})\,/\,\langle e^{z\hat\varphi}\rangle`$ with
+  $`\langle e^{z\hat\varphi}\rangle = (\rho^{p+1} - 1)/((p+1)(\rho - 1))`$, $`\rho`$ the ratio of the ends' Σc and
+  $`p = z\Delta\hat\varphi/\ln\rho`$: SG again as ρ → 1, still two nodes, zero at equilibrium, and exact for the
+  ambipolar profile on any grid (to 4e-14 of an integration of four ions, in a cell alone; not built). It moves today's results, each ion's flux comes to read every
+  ion at both ends, and mixed valences, a membrane's fixed charge and statistics need a form of their own.
 - **For a major:** the band data's keys (`Eg`, `Nc` in eV and cm⁻³ under bare names, where the kit
   is SI), and moving out of the core what few pages use and every path pays for.
 

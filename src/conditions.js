@@ -61,7 +61,7 @@
 // layerReach(model, u, uLo, Vhat) → each layer's { face, name, side, debye (m), span (d, m), reach,
 // curvature }.
 // outside(model, u, uLo, Vhat) → the same, with its facts for a page's words (refusals.js): null, or { why, fault },
-// fault { kind: 'fold' } or { kind: 'layer', how: 'reach' | 'curved' | 'cell', face, side, region, … }.
+// fault { kind: 'fold' } or { kind: 'layer', how: 'drained' | 'reach' | 'curved' | 'cell' | 'drop', face, side, region, … }.
 // overflowReason(model, u, uLo, Vhat, plain) → the fold's reason where a Debye–Hückel model is past
 // it at the state, else plain (a driver's own words for an overflow).
 // And under Boltzmann (ideal) statistics, a band's carriers (a material's species with band:
@@ -84,6 +84,8 @@
 // ideal solutes sum past CONCENTRATED at some node ('statistics.concentrated': total (mol/m³), species
 // { name: c } at that node; severity total/CONCENTRATED), each face side whose
 // layer the grid doesn't resolve ('grid.debye': face, side, edgeCell, debye, resolution = severity),
+// each analytic layer's plane past the same ceiling (the same code, record its layer's), each strictly neutral region
+// whose ions run out inside a cell ('grid.depleted'; depleted, below),
 // each Maxwell–Stefan region whose compression has moved ('mixture.compression': compression =
 // ε, severity |ε|; compressed, below), and each region and species whose varying flux drifts through
 // cells longer than kT/(qE) ('grid.drift': species, node, x, cell, drift (Pe), field, hmax, diffusion,
@@ -100,7 +102,7 @@ import { crossSection, cutCells, growSlower } from './grid.js';
 import { dhMargin, dhState, DH_MARGIN, KIND } from './statistics.js';
 import { fermiHalf, fermiHalfInverse } from './fermi.js';
 import { named, nodeWords, wording } from './names.js';
-import { fig, figLength, figVolts, spots } from './plain-words.js';
+import { fig, figLength, figVolts, spots, VISIBLE } from './plain-words.js';
 import { gradedAt, profileAt } from './definition.js';
 
 // the worst of each kind and record over several states' cautions (branch's points)
@@ -314,6 +316,23 @@ function concentrated(model, u, uLo, Vhat) {
   return out;
 }
 
+// The same ceiling at an analytic layer's own plane, which no node shows: its ions there at c_i·e^{−z_i s}, what a reaction at
+// the plane reads and Frumkin's factor grows with. (record: the layer's, so that it says nothing of the region's grid)
+function packedPlanes(model, u, uLo, Vhat) {
+  const { spec } = model, acc = new Float64Array(2), out = [];
+  for (const layer of model.layers ?? []) {
+    const at = layerAt(model, layer, u, uLo, Vhat, acc), ions = at && model.layout.stores.filter((st) => st.isotherm === layer.iso).map((st, j) => [spec.species[st.species].name, at.c[j] * Math.exp(-at.z[j] * at.s)]).sort((a, b) => b[1] - a[1]), total = at ? ions.reduce((t, [, c]) => t + c, 0) : 0;
+    if (!(total > CONCENTRATED)) continue;
+    const name = spec.faces[layer.face].name, drop = at.s * model.VT, main = ions.filter(([, c]) => c > 0.1 * total).map(([n]) => n).join(' and ');
+    out.push({
+      code: 'statistics.concentrated', where: `face '${name}'`, record: `layer:${layer.face}:${layer.side}`, node: layer.edge, x: spec.grid.x[layer.edge], total, species: Object.fromEntries(ions), severity: total / CONCENTRATED,
+      message: `At face '${name}' diffuse draws ${fig(total / 1000, 3)} mol/L of ${main} to the surface, past the ${CONCENTRATED / 1000} or so where a real solution saturates, so the layer there, and a reaction that reads it, aren't physical. Use a smaller voltage or current, or a smaller capacitance: { C }.`,
+      detail: `face '${name}': its analytic diffuse layer drops ${figVolts(Math.abs(drop))}, and Gouy–Chapman's ideal ions at its plane come to ${(total / 1000).toPrecision(3)} mol/L (${ions.filter(([, c]) => c > 0.01 * total).map(([n, c]) => `${n} ${(c / 1000).toPrecision(3)}`).join(', ')}), past ${CONCENTRATED / 1000} mol/L, where an ideal solution means nothing: real ions have a size, and the layer would thicken instead (statistics: [{ type: 'lattice' }] in a layer resolved on the grid has that ceiling)`,
+    });
+  }
+  return out;
+}
+
 // The records a solution is crowded in far past what one holds (CROWDED times CONCENTRATED): a layer of charge there is
 // thinner than an atom, so a finer grid only follows it down, and what a warning says of the grid steps aside for that.
 const CROWDED = 2;
@@ -355,10 +374,14 @@ export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
     });
   }
   for (const w of concentrated(model, u, uLo, Vhat)) out.push(w);
+  for (const w of packedPlanes(model, u, uLo, Vhat)) out.push(w);
   for (const w of compressed(model, u, uLo)) out.push(w);
   const packed = crowded(out);
   for (const w of unresolved(model, u, uLo, Vhat, elapsed)) out.push(packed.has(`region:${grid.nodeRegion[w.node]}`) ? aside(w) : w);
-  for (const w of drifting(model, u, uLo, Vhat, elapsed)) out.push(w);
+  const drifts = drifting(model, u, uLo, Vhat, elapsed);
+  for (const w of drifts) out.push(w);
+  // (beside grid.drift in its region, a profile on the move that the grid has in the wrong place: no size to give of what passes)
+  for (const w of depleted(model, u, uLo, Vhat)) if (!drifts.some((d) => d.record === w.record)) out.push(w);
   if (elapsed < Infinity) for (const w of trapped(model, u, uLo, Vhat)) out.push(w);
   // (in the definition's names, as every verb's are: names.js)
   for (const w of out) { w.message = spots(named(model.spec, w.message)); w.detail = named(model.spec, w.detail); w.where = named(model.spec, w.where); if (w.record !== undefined) w.record = named(model.spec, w.record); }
@@ -691,6 +714,104 @@ function drifting(model, u, uLo, Vhat, elapsed) {
   return out;
 }
 
+// Where a strictly neutral region's ions run out inside a cell. Scharfetter–Gummel takes the field constant across a
+// cell; where a current drains a salt the field goes as 1/c, so the grid passes more than the solution could, and a
+// limiting current goes on climbing with the voltage. How much is exact for ideal ions: with fluxes N_i constant
+// in a cell, Nernst–Planck sums to Σc_i′ = −ΣN_i/D_i + ρφ̂′, ρ = −Σz_i c_i the charge that can't move (a membrane's, a porous electrode's double layer's), whatever the field, so what the cell's
+// own Σc_i moves by, less that, is the salt it has misplaced. Its sum over the region's cells over the fall the fluxes ask for,
+// E = Σ|lost| / Σ_cells Σ_i |N_i|h/D_i, is the share of the flow the grid has made: binary salts against their closed form at
+// any drive, and mixtures and an ion-exchange membrane's polarisation against fine grids, read 1 − I/I_grid = E to three digits
+// where the region is what limits the current. Where something else does (a slow reaction, a resistance) the flow is off by less.
+// What also drives an ion in a cell (a graded μ° or c_ref, an activity, a flow), and a ρ that varies, are taken by the
+// trapezoid, its uncertainty (half the product of the two changes) allowed: at equilibrium, where the flux law is
+// exact, lost is 0. Eddy mixing D_m carries in parallel: each term is over D + D_m. Not judged: a Maxwell–Stefan region (its
+// coupled flux creeps alike), and a cell a held port's edge cuts. (code 'grid.depleted': species, the ions that fall there by over half,
+// cell, severity the share made, below, error what passes over what could, less 1)
+const DEPLETED_AIM = VISIBLE / 2, CONTENT_FLOOR = 1e-6, IMMOBILE = 1e-9;
+const neutralCache = new WeakMap();
+function neutralCells(model) {
+  if (!neutralCache.has(model)) {
+    const { spec, layout: L, RT } = model, { grid, regions, materials, species } = spec, channels = new Map(), stores = new Map(), out = [];
+    regions.forEach((reg, r) => {
+      const mat = materials[reg.material];
+      if (mat.conductor || mat.ms || mat.epsr > 0 || reg.gradeEpsr) return;
+      const ions = species.map((_, i) => i).filter((i) => species[i].z !== 0 && mat.present[i]), fastest = ions.reduce((m, i) => Math.max(m, mat.D[i]), 0), moving = ions.filter((i) => mat.D[i] > IMMOBILE * fastest);
+      if (moving.length > 1) out.push({ r, mat, reg, moving, cells: [], sealed: [1, -1].some((s) => moving.every((i) => species[i].z * s < 0 || !L.readbacks.some((rb) => rb.kind === 'supply' && rb.species === i))) });
+    });
+    if (out.length) {
+      for (const c of L.channels) if (/^(sg|mix)@/.test(c.id)) channels.set(c.id, c);
+      for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.measure > 0 && st.species >= 0 && st.box >= 0) stores.set(`${st.box}:${st.species}`, st);
+    }
+    for (const { r, mat, reg, moving, cells } of out) {
+      const mix = reg.mixing > 0 ? reg.mixing : 0;
+      for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
+        const flux = moving.map((i) => channels.get(`sg@${g}:${i}`)), at = (i) => [stores.get(`${g}:${i}`), stores.get(`${g + 1}:${i}`)];
+        if (flux.some((c) => !c || c.cut) || moving.some((i) => at(i).some((st) => !st))) continue;
+        const mL = gradedAt(mat, reg, grid.x[g]), mR = gradedAt(mat, reg, grid.x[g + 1]), D = gradedAt(mat, reg, 0.5 * (grid.x[g] + grid.x[g + 1])).D, first = moving[0];
+        cells.push({
+          g, h: grid.segLength[g],
+          // (own: the first ion's drift but for φ̂'s step; even: nothing else drives an ion there, read so where a concentration underflows)
+          own: (mR.mu0[first] - mL.mu0[first]) / RT - Math.log(mR.cRef[first] / mL.cRef[first]),
+          even: !reg.grade.some(Boolean) && flux.every((c) => c.law.name === 'sg' || c.law.name === 'sg-flow'),
+          ions: moving.map((i, k) => ({ i, z: species[i].z, D: D[i], share: D[i] / (D[i] + mix), c: flux[k], mix: mix ? channels.get(`mix@${g}:${i}`) : null, Pe: flux[k].law.name === 'sg-flow' ? flux[k].params[1] : 0, at: at(i) })),
+        });
+      }
+    }
+    neutralCache.set(model, { regions: out.filter((q) => q.cells.length), ws: null });
+  }
+  return neutralCache.get(model);
+}
+// each such region: { r, cells, asked, content (its ions' largest concentration), worst: its cell that has lost most, made: the
+// share of what passes that the grid has made }. made is E beside a bath, which holds one end's concentration. Salt sealed in (no terminal
+// supplies its anions, a battery's, or its cations) has its mean held instead, and what one end has lost the other has gained: with the
+// profile's line moved by d = Σ|lost|, I_grid/I = (1 + d/2c̄)/(1 − E), c̄ the ions' mean (twice the error, at the limit).
+function thinned(model, u, uLo, Vhat) {
+  const at = neutralCells(model);
+  if (!at.regions.length) return [];
+  at.ws ??= workspace(model);
+  const ws = evaluateState(model, u, uLo, Vhat, at.ws), acc = new Float64Array(2), value = (f) => affine(f, u, uLo, Vhat, acc), conc = (st) => ws.amount[st.index] / st.measure;
+  return at.regions.map(({ r, cells, sealed }) => {
+    let asked = 0, lost = 0, content = 0, held = 0, length = 0, worst = null;
+    for (const cell of cells) {
+      const { h, own, even, ions } = cell, dPhi = (value(ions[0].c.inputs.at(-1)) - own) / ions[0].z;
+      let netL = 0, netR = 0, share = 1, moved = 0, unsure = 0;
+      for (const { z, D, share: part, c, mix, Pe, at: [a, b] } of ions) {
+        const cL = conc(a), cR = conc(b);
+        netL += z * cL; netR += z * cR; held += (h * (cL + cR)) / 2;
+        const other = (even ? 0 : value(c.inputs.at(-2)) - Math.log(cR / cL) - z * dPhi) - Pe, N = ws.rate[c.index];
+        moved += cR - cL + (N * h) / D + ((cL + cR) / 2) * other; unsure += Math.abs((cR - cL) * other) / 2;
+        asked += (Math.abs(N + (mix ? ws.rate[mix.index] : 0)) * h * part) / D; content = Math.max(content, cL, cR); share = Math.min(share, part);
+      }
+      moved += ((netL + netR) / 2) * dPhi; unsure += Math.abs((netR - netL) * dPhi) / 2;
+      const here = Math.max(0, Math.abs(moved) - unsure) * share;
+      lost += here; length += h;
+      if (!(worst?.here >= here)) worst = { ...cell, here, ends: [0, 1].map((e) => ions.map((q) => conc(q.at[e]))) };
+    }
+    return { r, cells, asked, content, worst, made: asked > CONTENT_FLOOR * content ? 1 - (1 - lost / asked) / (1 + (sealed ? (lost * length) / (2 * held) : 0)) : 0 };
+  });
+}
+// the share of what passes that the grid has made, where a state's ions run out: what passes less this share of it is what
+// the solution could carry (0 where it isn't judged)
+export const gridPasses = (model, { u, uLo, driveSample, controls }) => thinned(model, u, uLo, driveSample ?? model.driveSample(controls ?? {})).reduce((m, { made }) => (made > m && made < 1 ? made : m), 0);
+function depleted(model, u, uLo, Vhat) {
+  const { spec } = model, out = [];
+  for (const { r, made, worst } of thinned(model, u, uLo, Vhat)) {
+    if (!(made > VISIBLE)) continue;
+    const { ions, ends, h } = worst, totals = ends.map((v) => v.reduce((a, b) => a + b, 0)), low = totals[0] < totals[1] ? 0 : 1;
+    // (salt that thins by less within a cell: the share is no size for a reading there, nor says which way it is off)
+    if (!(totals[low] < 0.5 * totals[1 - low])) continue;
+    const node = worst.g + low, where = nodeWords(spec, node);
+    const fell = ions.filter((_, k) => ends[low][k] < 0.5 * ends[1 - low][k]), names = (fell.length ? fell : ions).map((q) => spec.species[q.i].name), list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+    const error = made / (1 - made), size = !(error < 1) ? `${fig(1 + error)} times too large` : `${fig(100 * error)}% too large`, finer = (h * DEPLETED_AIM) / made;
+    out.push({
+      code: 'grid.depleted', where, record: `segments:${r}`, species: names, node, x: spec.grid.x[node], cell: h, error, severity: made,
+      message: `The ${figLength(h)} cells at ${where} are too long for how fast ${list} ${names.length > 1 ? 'run' : 'runs'} out there: the flow there may read about ${size} (or, with the current held, the voltage too small). ${cutCells(model.definition, spec, node, finer)}.`,
+      detail: `region:${r}: its ions thin out within single cells, worst at ${where}, where the field steepens inside the cell and Scharfetter–Gummel, which holds it constant, passes more than the solution could: of the fall in concentration its fluxes ask for along the region (Σ|N|h/D), part is missing. So a limiting current reads about ${(100 * error).toPrecision(3)}% too large, and goes on climbing with the voltage where it should level off. Cells of ${finer.toPrecision(2)} m there should bring that to ${100 * DEPLETED_AIM}%`,
+    });
+  }
+  return out;
+}
+
 // Where a front is still inside a surface's first cell. Just after a step at a surface (a concentration, a
 // voltage, a current) the profile there is √(Dt) deep, and on a cell longer than that the gradient is the
 // step over the cell: too small at a surface held at a concentration, and at one a reaction or a current
@@ -749,6 +870,20 @@ function trapped(model, u, uLo, Vhat) {
   return out;
 }
 
+// An analytic layer's ions run out at its edge by what flows there: under DRAINED of their most in its region, where
+// the region's fluxes ask for half that fall or more. A layer past its form there is a limiting current's doing, its Debye length growing
+// without bound, and no cell mends it. { species, left (the least share left), current (A/m², or A through a
+// cross-section, less what the grid has made of it) } or null.
+const DRAINED = 1e-2;
+function drained(model, layer, u, uLo, Vhat) {
+  const { grid } = model.spec, e = layer.edge, here = thinned(model, u, uLo, Vhat).find((q) => q.r === grid.nodeRegion[e]), cell = here?.cells.find(({ g }) => g === e || g + 1 === e);
+  if (!cell || !(here.asked > 0.5 * here.content)) return null;
+  const { ws } = neutralCells(model), conc = (st) => ws.amount[st.index] / st.measure, side = cell.g === e ? 0 : 1;
+  const share = cell.ions.map((_, k) => conc(cell.ions[k].at[side]) / here.cells.reduce((m, q) => Math.max(m, conc(q.ions[k].at[0]), conc(q.ions[k].at[1])), 0)), gone = cell.ions.filter((_, k) => share[k] < DRAINED);
+  if (!gone.length || cell.ions.some((q, k) => share[k] >= DRAINED && Math.abs(q.z) * conc(q.at[side]) > DRAINED * here.content)) return null;
+  return { species: gone.map((q) => q.i), left: share.reduce((a, b) => Math.min(a, b)), current: FARADAY * cell.ions.reduce((t, { z, c }) => t + z * ws.rate[c.index] * c.scale, 0) * (1 - (here.made < 1 ? here.made : 0)) };
+}
+
 export const admissible = (model, u, uLo, Vhat) => outside(model, u, uLo, Vhat)?.why ?? null;
 export function outside(model, u, uLo, Vhat) {
   const fold = dhStores(model).length ? dhFold(model, u, uLo, Vhat) : null;
@@ -761,7 +896,13 @@ export function outside(model, u, uLo, Vhat) {
     if (!at) continue;
     const { c, z, s } = at, name = model.spec.faces[layer.face].name, k = layer.side === 'left' ? layer.face : layer.face + 1;
     const fault = { kind: 'layer', face: name, side: layer.side, region: k };
+    const emptied = () => {
+      const gone = drained(model, layer, u, uLo, Vhat);
+      return gone && { fault: { ...fault, how: 'drained', species: gone.species, current: gone.current }, why: `face ${name}'s diffuse layer on its ${layer.side} side has lost its salt: ${gone.species.map((i) => model.spec.species[i].name).join(' and ')} at its edge down to ${gone.left.toExponential(2)} of the most in ${wording(model.spec).region(k)}, used up by what flows there (${gone.current.toPrecision(4)} ${model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²'}). That is a limiting current, and the analytic layer, its λ_D ${at.debye.toExponential(3)} m and growing as the salt goes, doesn't reach past it on any grid: a smaller drive, or the layer resolved (an electrolyte of ε > 0)` };
+    };
     if (!(at.reach <= REACH)) {
+      const gone = emptied();
+      if (gone) return gone;
       const ionic = c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2;
       return { fault: { ...fault, how: 'reach', debye: at.debye, span: at.span }, why: `face ${name}'s diffuse layer on its ${layer.side} side reaches across its bulk: λ_D ${at.debye.toExponential(3)} m (its edge's ions at ${ionic.toPrecision(3)} mol/m³ of charge each way) against ${at.span.toExponential(3)} m of bulk to its region's end or the midplane with the next layer, and the analytic layer is semi-infinite: its charge off by about 2e^{−2d/λ_D} = ${at.reach.toPrecision(3)} (past ${REACH}). A longer region, more salt, or the layer resolved (an electrolyte of ε > 0); a held current can bring this on, the layers taking the bulk's ions` };
     }
@@ -771,6 +912,8 @@ export function outside(model, u, uLo, Vhat) {
     const units = diffuseUnits(layer.epsr * EPS0, model.RT, FARADAY), w = model.spec.grid.vol[layer.edge] / model.spec.grid.area[layer.edge]; // (the edge half-cell's length: its box over the face's cross-section)
     const f = storage(layer, c, z, s, units);
     if (f(w) > 0) continue;
+    const gone = emptied();
+    if (gone) return gone;
     // the half-cell this state needs: bisection on w (f increases with w)
     let lo = w, hi = Math.max(2 * w, 1e-12);
     for (let k = 0; k < 200 && !(f(hi) > 0); k++) hi *= 2;

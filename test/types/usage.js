@@ -215,7 +215,7 @@ function solved(r, at) {
 export function usage({ driftlet, kit, plot }) {
   const { compile, FARADAY, GAS_CONSTANT, AVOGADRO, BOLTZMANN, ELEMENTARY_CHARGE, EPS0 } = driftlet;
   for (const c of [FARADAY, GAS_CONSTANT, AVOGADRO, BOLTZMANN, ELEMENTARY_CHARGE, EPS0]) num(c, 'a constant');
-  const { semiconductor, ohmic, bath, aqueous, metal, AgAgCl, SHE, units, hodgkinHuxley, IONS, METALS, H2O, WATER_EPSR, SEMICONDUCTORS } = kit;
+  const { semiconductor, ohmic, bath, aqueous, metal, AgAgCl, SHE, RHE, units, hodgkinHuxley, IONS, METALS, H2O, WATER_EPSR, SEMICONDUCTORS } = kit;
   need(driftlet.units === kit.units, 'driftlet.units is the kit\'s');
   for (const [k, v] of Object.entries(IONS)) { num(v.z, `IONS.${k}.z`); num(v.D, `IONS.${k}.D`); num(v.mu0, `IONS.${k}.mu0`); }
   for (const [k, v] of Object.entries(METALS)) { num(v.rho, `METALS.${k}.rho`); num(v.conductivity, `METALS.${k}.conductivity`); }
@@ -452,6 +452,7 @@ export function usage({ driftlet, kit, plot }) {
   arr(kit.level(rest, couple), 'level(r, half)');
   arr(kit.level(rest, AgAgCl, { standard: false }), 'level(r, AgAgCl)');
   num(SHE.offset, 'SHE.offset');
+  str(RHE.name, 'RHE.name');
   const warm = kit.agAgCl(310.15);
   num(warm.offset, 'agAgCl(T).offset'); num(warm.fixed.AgCl, 'agAgCl(T).fixed.AgCl');
   num(kit.waterMu0(310.15), 'waterMu0(T)');

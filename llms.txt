@@ -278,8 +278,8 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   thin diode that's nearly the whole current (`check(r).text` says how much). Let each contact pass one carrier,
   `ohmic({ carriers: ['e-'], V: 0, phi: 'uncharged' })` on the n side and `['h+']` on the p. `bath(c, { reference, V | I | R, offset, sealed, material })` holds a
   composition, read through a named `reference`: a species of the bath (`'Cl-'`: that ion's own
-  level, which cancels between two alike), a kit electrode (`AgAgCl`, `SHE`: that wire dipped in
-  the bath at the device's T), or `'phi'` (an ideal salt bridge, the membrane-potential convention, exact only between
+  level, which cancels between two alike), a kit electrode (`AgAgCl`, `RHE`: that wire in
+  the bath's own Cl⁻ or pH), or `'phi'` (an ideal salt bridge; with the library's μ°, the SHE scale; exact only between
   ideal solutions of one material). Every species that moves in the end region is in `c` (a trace,
   1e-6 or so, for one the bath holds none of) or in `sealed`. A closed beaker is refused until something measures
   φ: give one end an ion it holds, `ohmic({ carriers: ['Na+'], V: 0 })` (alone, it passes no current). A plain object works too (`terminal`,
@@ -318,10 +318,9 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   (below `vmax`, and stopping where the free energy it spends runs out: docs/device.md).
 - **Grids** grade geometrically from `hmin` at each region's ends up to `hmax`, neighbours differing
   by at most `ratio` (1.2): put `hmin` below the shortest length that matters (a Debye length, a
-  depletion edge, a diffusion length at the fastest time you read), and lower `ratio` (1.05–1.1)
+  depletion edge, a salt running out, a diffusion length at the fastest time you read), and lower `ratio` (1.05–1.1)
   where a front spreads into coarser cells. Where a flux varies along a field (a drifting packet,
-  light in a biased bar), keep `hmax` near kT/(qE), 2.6 µm at 100 V/cm: longer cells act as extra
-  diffusion (warning `grid.drift`). `check(r)` judges a steady state's grid; rerun a transient on a
+  light in a biased bar), keep `hmax` near kT/(qE), 2.6 µm at 100 V/cm (`grid.drift`). `check(r)` judges a steady state's grid; rerun a transient on a
   finer grid yourself.
 
 ## Reading the result
@@ -454,8 +453,8 @@ What `bandDiagram()` and `traces()` draw, and how to explain it (docs/visualizat
   options; thick, dashed): (μ̄_Ox − μ̄_Red)/(zF), where an electrode by that couple would sit in
   equilibrium with the local solution. At an electrode its step from the metal's Fermi level is the
   surface overpotential. `standard: true` gives its standard level (thin, dashed).
-- **Electrode potentials** are gaps to the SHE's standard level, which with the library's μ° is φ
-  in water (`phi: true` draws it): E = V_e⁻(electrode) − V°_e⁻(SHE).
+- **Electrode potentials** are gaps to the SHE's standard level, φ in water with the library's μ°
+  (`phi: true` draws it): E = V_e⁻(electrode) − φ.
 - **What's left out.** φ is a per-material convention, and −eφ isn't any electron's energy, so it
   isn't drawn, except across an insulator (`phi: ['oxide']`: its slope is the field). No level is a
   fixed reference. A gap between two species' levels carries the elements' conventional zeros, so
@@ -639,7 +638,7 @@ More in docs/templates.md, one line each here:
   `ResultError`, and `FARADAY`, `GAS_CONSTANT`, `EPS0`, `BOLTZMANN`, `ELEMENTARY_CHARGE`, `AVOGADRO`
   (V_T = GAS_CONSTANT·T/FARADAY).
 - `driftlet/kit`:
-  - contacts and references: `ohmic`, `bath`, `AgAgCl`, `agAgCl(T)`, `SHE`;
+  - contacts and references: `ohmic`, `bath`, `AgAgCl`, `agAgCl(T)`, `SHE`, `RHE`;
   - data: `semiconductor`, `aqueous`, `metal`, `trap`, `trapC0`, `tabulate`, `units`, `IONS`,
     `SEMICONDUCTORS`, `METALS`, `H2O`, `waterMu0(T)`, `WATER_EPSR`, `solarPhotonFlux`, `siliconSunlight`, `SILICON_SUNLIGHT_POWER`;
   - reactions: `half`, `level`, `polarization` (an Evans diagram);

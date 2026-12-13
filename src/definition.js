@@ -2154,7 +2154,7 @@ export function normalize(def, cells = null) {
   bulkContacts(bulkEnds, { species, reactions, light, ports, grid });
   neutralContacts(neutralEnds, { species, reactions, ports, grid });
   mixtureEnds({ species, materials, regions, faces, contacts, ports, reactions, grid, RT });
-  const warnings = [...mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths: named.map((x) => x.path) }), ...hostWarnings({ RT, materials, regions, species })];
+  const warnings = [...mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths: named.map((x) => x.path) }), ...hostWarnings({ RT, materials, regions, species }), ...adsorbateWarnings({ RT, materials, regions, faces, species })];
   return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light, warnings };
 }
 
@@ -2415,6 +2415,25 @@ function hostWarnings({ RT, materials, regions, species }) {
       });
     }
   });
+  return out;
+}
+
+// An inner plane's adsorbate whose mu0 is far above its dissolved ion's: the two share a scale, so θ/(1 − θ) is
+// e^−20 or less of the ion's c/c_ref with no field, and the plane stays bare at any drive a page reaches. That's an adsorption energy written alone
+// (−10 kJ/mol beside a chloride at −131) far likelier than an ion that shuns the surface.
+function adsorbateWarnings({ RT, materials, regions, faces, species }) {
+  const out = [];
+  faces.forEach((fc, f) => fc.inner?.forEach((q, side) => {
+    if (!q) return;
+    const ion = materials[regions[f + side].material].mu0[q.species], up = (q.mu0 - ion) / RT;
+    if (!(up >= 20)) return;
+    const name = species[q.species].name, where = `face '${fc.name}'`, kJ = (v) => fig(v / 1e3, 4);
+    out.push({
+      code: 'definition.adsorbate-mu0', where, species: name, zeta: up,
+      message: `At ${where} the adsorbed ${name} has mu0 ${kJ(q.mu0)} kJ/mol, ${fig((q.mu0 - ion) / 1e3, 3)} above the dissolved ion's ${kJ(ion)}, so next to none adsorbs. An adsorbate's mu0 is on the ion's own scale: for an adsorption energy of ${kJ(q.mu0)} kJ/mol give mu0: ${fig(ion + q.mu0, 6)}.`,
+      detail: `${where}: its inner plane's ${name} is at equilibrium where RT·(ln(θ/(1−θ)) + gθ) = RT·ln(c/c_ref) + μ°(dissolved) − mu0 − zF·(φ_plane − φ_solution), and mu0 − μ° = ${((q.mu0 - ion) / 1e3).toPrecision(4)} kJ/mol is ${up.toPrecision(3)} RT, so θ is about e^−${up.toFixed(0)} of c/c_ref with no field. mu0 is the dissolved ion's mu0 plus the adsorption energy (from c_ref to half the sites, no field, g 0)`,
+    });
+  }));
   return out;
 }
 

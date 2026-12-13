@@ -114,7 +114,7 @@ import { leastOfMost, ranDown, emptied, rampDepletion } from './depletion.js';
 import { told, namedError, speciesLabel, named } from './names.js';
 import { optionsProblem } from './options.js';
 import { atCall, variant } from './carry.js';
-import { outside, overflowReason, cautions } from './conditions.js';
+import { outside, overflowReason, cautions, gridPasses } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { evaluate, evaluateState, workspace, EVALUATED, affine, forgetEvaluations, rememberEvaluation, inputConstantsChanged } from './assemble.js';
 import { isDrawn, drawReport } from './draw.js';
@@ -2179,15 +2179,17 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     // (limited) only where the ramp closed on the stall, its nearest failed target within a hundredth of the last
     // passed, and what went is what the electrode uses there or what carries the current there: a ramp that lost
     // Newton early can stop well short of the limit a trace's going suggests. slow: the ramp needed island rows, so parts
-    // of the device trade only slowly, and a run in time can empty one of them under a current a steady state carries)
-    let fallen = null, electrode = null, limited = false;
+    // of the device trade only slowly, and a run in time can empty one of them under a current a steady state carries. over:
+    // the share of the stall's current that is the grid's, for the limit a page is told)
+    let fallen = null, electrode = null, limited = false, over = 0;
     if (ramped >= 0 && f > 0) {
       const ws = workspace(model), at0 = leastOfMost(model, evaluate(model, rest.u, rest.uLo, rest.driveSample, ws)), there = evaluate(model, base.state.u, base.state.uLo, base.state.driveSample, ws);
       fallen = emptied(model, at0, leastOfMost(model, there), there);
       electrode = usedUp(model, rest, base.state);
+      over = gridPasses(model, base.state);
       limited = next - f <= 1e-2 * f && (!!electrode || !!fallen?.carries);
     }
-    const fault = past ? { ...past.fault, passed: true, held: ramped >= 0 } : { kind: 'ramp', fraction: f, from: first, at: at(f), to: at(1), inner: r.fault, ranOut: fallen, electrode, limited, slow: !!firstRefusal, turning: !firstNamed && turnsBack(trail) !== null };
+    const fault = past ? { ...past.fault, passed: true, held: ramped >= 0 } : { kind: 'ramp', fraction: f, from: first, at: at(f), to: at(1), inner: r.fault, ranOut: fallen, electrode, limited, over, slow: !!firstRefusal, turning: !firstNamed && turnsBack(trail) !== null };
     if (firstRefusal) return { ...firstRefusal, fault };
     // (the first step that ran away, from where the species was still at a concentration, and the nearest)
     const pct = (x) => `${(100 * x).toFixed(2)}%`, one = firstNamed?.r.diagnostics.runaway;

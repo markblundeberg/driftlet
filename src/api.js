@@ -57,7 +57,7 @@
 // takes no drive, Z or branch; nor does the only terminal anything passes beside sealed ends (its
 // current 0 by charge conservation, its V a gauge), which holds V = 0. Warnings carry a code to filter on: 'grid.error' (a cold solve's
 // current, voltage, supply or reaction off by over 1% on its grid, by how much and which way: grid-voice.js), 'grid.debye' (a layer the grid
-// doesn't resolve past its kind's measured 1% error), 'grid.drift' (a varying flux drifting through cells
+// doesn't resolve past its kind's measured 1% error), 'grid.depleted' (a neutral salt running out inside a cell, what flows there too large, by how much), 'grid.drift' (a varying flux drifting through cells
 // longer than kT/(qE): conditions.js), 'grid.front' (in a transient, a front still inside a contact's or a reacting face's
 // first cell, its flux unresolved: conditions.js), 'cold.sealed', 'statistics.debye-huckel',
 // 'statistics.degenerate', 'statistics.concentrated' (an ideal solution's solutes past 10 mol/L at a node:
@@ -801,9 +801,10 @@ function withGridError(raw, accepted, def) {
     // (a pass that came after and was refused has taken the factor: Newton from the state makes it again)
     if (live) judge(accepted); else newton2(accepted.model, accepted.state, accepted.state.controls, { [ACCEPTED]: judge });
   } catch { return raw; }
-  if (!warning || (warning.trust === 'none' && said('grid.debye'))) return raw;
+  // (grid.depleted sizes it itself, where the estimate, linear, can't)
+  if (!warning || (warning.trust === 'none' && (said('grid.debye') || said('grid.depleted')))) return raw;
   // (a reading's error, sized, beside the layers that make it: a page needs one of the two, and the next solve judges the new grid)
-  const { spec } = accepted.model, told = raw.warnings ?? [], at = (w) => spec.grid.nodeRegion[w.node], sized = (w) => w.code === 'grid.debye' && warning.trust !== 'none' && warning.regrid.regions[spec.regions[at(w)].name];
+  const { spec } = accepted.model, told = raw.warnings ?? [], at = (w) => spec.grid.nodeRegion[w.node], sized = (w) => (w.code === 'grid.debye' || w.code === 'grid.depleted') && warning.trust !== 'none' && warning.regrid.regions[spec.regions[at(w)].name];
   const packed = crowded(told), past = warning.node >= 0 ? packed.has(wording(spec).region(at(warning))) : packed.size > 0;
   return { ...raw, warnings: [...told.map((w) => (sized(w) ? { ...w, note: true, message: `${w.message.slice(0, w.message.search(/(?<=[.:]) (Set|Give) /) >>> 0)} The grid warning beside this one mends it.` } : w)), past ? aside(warning) : warning] };
 }
