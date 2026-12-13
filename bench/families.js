@@ -484,7 +484,7 @@ export const wider = {
   },
 
   // Electrodes through a window of a film: iron passivating under a drop, hydrogen made on adsorbed hydrogen; and an axon, its membrane all along it.
-  film(r) {
+  porous(r) {
     if (r.chance(0.35)) {
       const TT = 291.65, a = r.log(-6, -3.6), area = 2 / a, hh = hodgkinHuxley({ T: TT, area }), sol = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T: TT }), inside = { 'Na+': 50, 'K+': 400, 'Cl-': 40, 'A-': 410 }, E = { 'Na+': 0.05, 'K+': -0.077, 'Cl-': -0.054387 }, zs = { 'Na+': 1, 'K+': 1, 'Cl-': -1 };
       sol.species.push({ name: 'A-', z: -1, cRef: 1000 }); sol.materials.water.species['A-'] = { D: 0, mu0: 0 };
