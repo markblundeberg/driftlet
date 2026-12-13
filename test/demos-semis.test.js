@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../tools/repo.js';
-import { pageTheory } from '../tools/demo-page.js';
+import { pageTheory, says } from '../tools/demo-page.js';
 
 const demos = join(root, 'demos');
 const text = (f) => readFileSync(join(demos, f), 'utf8');
@@ -55,7 +55,17 @@ test("demos/pn.html: diffusion and depletion recombination shape the forward cur
       const at = iv.V.findIndex((v) => v > 0.349);
       assert.ok(iv.J[at] > 10 * iv.theory[at], 'depletion recombination dominates at 0.35 V with a short lifetime');
     }
+    // the forward curve's slope between two voltages, as an ideality factor, and where it crosses Shockley's
+    const k = (V) => iv.V.findIndex((v) => Math.abs(v - V) < 1e-6), VT = 8.314462618 * 300 / 96485.33212;
+    const n = (a, b) => (iv.V[k(b)] - iv.V[k(a)]) / (VT * Math.log(iv.J[k(b)] / iv.J[k(a)]));
+    if (logTau > -8) assert.ok(Math.abs(iv.J[k(0.31)] / iv.theory[k(0.31)] - 1) < 0.02 && Math.abs(n(0.31, 0.51) - 1) < 0.03, `long lifetime: ${iv.J[k(0.31)] / iv.theory[k(0.31)]} of Shockley at 0.31 V, n ${n(0.31, 0.51)}`);
+    else {
+      const meets = iv.V[iv.V.findIndex((v, j) => v > 0.1 && iv.J[j] < iv.theory[j])];
+      assert.ok(n(0.21, 0.41) > 1.7 && n(0.21, 0.41) < 2 && Math.abs(meets - 0.65) < 0.03, `short lifetime: n ${n(0.21, 0.41)}, meets Shockley at ${meets} V`);
+    }
+    assert.ok(iv.J[k(0.69)] < 0.8 * iv.theory[k(0.69)], `τ 10^${logTau} s: ${iv.J[k(0.69)] / iv.theory[k(0.69)]} of Shockley at 0.69 V`);
   }
+  says(text('pn.html'), "In forward bias the same traps recombine them. With a long lifetime that hardly shows; with the shortest it takes over nearly the whole curve, which rises half as steeply (an ideality factor near 2) and meets Shockley's only near 0.65 V. At the top, series resistance and rising injection bend the current below Shockley's at any lifetime.");
   // "J/qN in the p layer, against √(3kT/m) = 1.2×10⁵ m/s, is 3×10⁻⁹ of it at the default bias and still
   // only 1% at 0.7 V"
   const vth = Math.sqrt((3 * 1.380649e-23 * 300) / 9.1093837015e-31), dev = compile(diode(10 ** -6.2));
@@ -178,6 +188,30 @@ test("demos/solar.html: where the light's power goes, as the page says, each par
   // (a trapezoid's weights are the boxes' volumes, so this one agrees to rounding: 4e-16, 6 Dec; it
   // reads the result's densities and levels, not the channels' rates)
   assert.ok(Math.abs(b.base / rec - 1) < 1e-9, `∫R_SRH·Δμ in the base: ${rec} against ${b.base}`);
+  // at short circuit, the electrons' loss: over half of what the pairs keep, nine tenths of it in the front 3 µm,
+  // where the junction is
+  says(text('solar.html'), "the electrons' fall through the junction takes most of what the pairs keep");
+  {
+    const sc = compile(cell(0, 600, 1, lifetime)).solve(), q = budget(sc, 600, 1), front = sc.x.slice(1).reduce((a, x, k) => (x > sc.x[k] && x <= 3e-6 ? a + sc.flux['e-'][k] * (sc.mu['e-'][k] - sc.mu['e-'][k + 1]) : a), 0);
+    assert.ok(q.electrons > 0.5 * q.pairs && front > 0.9 * q.electrons, `short circuit: electrons lose ${q.electrons} of ${q.pairs} W/m², ${front} in the front 3 µm`);
+  }
+  // at open circuit, the split is V_oc at the junction and nothing at each metal, and the electrons' current in the
+  // base (cancelled by the holes') is over half of J_sc at this lifetime
+  says(text('solar.html'), 'at open circuit they split by qVoc at the junction and close up at each metal. No net current flows then, but electrons and holes still travel together, to recombine in the base or at its contact.');
+  for (const tau of [10 ** -8.2, lifetime, 10 ** -4.2]) {
+    const dev = compile(cell(0, 600, 1, tau)), sc = dev.solve(), oc = dev.solve({ from: dev.solve({ from: sc, V: { right: 0.4 } }), I: { right: 0 } }), Voc = oc.terminals.right.V, last = oc.x.length - 1;
+    const splitV = (k) => (oc.mu['e-'][k] + oc.mu['h+'][k]) / FARADAY, near = oc.x.findIndex((x) => x >= 1e-6), mid = oc.x.findIndex((x) => x >= 30e-6);
+    assert.ok(Math.abs(splitV(near) / Voc - 1) < 0.01 && Math.abs(splitV(0)) < 1e-6 && Math.abs(splitV(last)) < 1e-6, `τ ${tau}: split ${splitV(0)}, ${splitV(near)}, ${splitV(last)} V, V_oc ${Voc}`);
+    const [je, jh] = [oc.flux['e-'][mid], oc.flux['h+'][mid]];
+    assert.ok(je > 0 && Math.abs(je / jh - 1) < 1e-3, `τ ${tau}: in the base electrons ${je}, holes ${jh} mol/(m²·s)`);
+    if (tau === lifetime) assert.ok(FARADAY * je > 0.5 * Math.abs(sc.terminals.right.current), `${FARADAY * je} A/m² of J_sc ${sc.terminals.right.current}`);
+  }
+  // what the emitter loses: a fifth collected at 400 nm, half by 440, at any lifetime on the slider
+  says(text('solar.html'), 'So violet light, absorbed in the emitter, is mostly lost to the front contact (a fifth is collected at 400 nm, half by 440;');
+  for (const tau of [10 ** -8.2, lifetime, 10 ** -4.2]) {
+    const eqe = (nm) => -compile(cell(0, nm, 1, tau)).solve().terminals.right.current / (FARADAY * PHI1);
+    assert.ok(Math.abs(eqe(400) - 0.21) < 0.02 && Math.abs(eqe(440) - 0.5) < 0.02, `τ ${tau}: ${eqe(400)} at 400 nm, ${eqe(440)} at 440`);
+  }
   // and at each slider's ends (past V_oc at 0.65 V the terminal brings power in): the bars add up, no
   // loss is negative, and the pairs keep less than the photons carried
   for (const [V, nm, light, tau] of [[0, 600, 1, -6.2], [0.65, 600, 1, -6.2], [0.5, 400, 1, -6.2], [0.5, 1100, 1, -6.2], [0.5, 600, 0.1, -6.2], [0.5, 600, 3, -6.2], [0.5, 600, 1, -8.2], [0.5, 600, 1, -4.2]]) {
@@ -331,6 +365,8 @@ test('demos/solar-starter.html: its checks hold, as the page says', async () => 
     for (const G of [5, 100]) {
       const c = await darkCell.edit({ 'light/sun': cell(G).light.sun }), J = await curve(c);
       assert.ok(J.y.every(Number.isFinite) && J.y[0] > 0 && Number.isFinite(await voltageAt(c, 0)), `G ${G}`);
+      const top = Number(/ylim: \[-5, (\d+)\]/.exec(script)[1]);
+      assert.ok(Math.max(...J.y) < top, `G ${G}: the curve reaches ${Math.max(...J.y)} mA/cm², its axis ${top}`);
       c.release();
     }
   } finally {
@@ -399,11 +435,35 @@ test('demos/mos.html: the C–V curves against the ideal ones, where the inversi
   const past = corner(table, table.theory.Vth + 0.1), strong = corner(table, 1);
   assert.equal(past.toPrecision(1), '0.02');
   assert.ok(strong > 0.014 && strong < 0.018 && past > strong, `just past threshold ${past} Hz, at 1 V ${strong} Hz`);
-  // "Shorter lifetimes move it up, about tenfold per decade of τ; with no generation at all (the
-  // slider's top end) … it falls to a few millihertz"
-  const fast = corner(await sweep(NA, 1e-8), 1), mid = corner(await sweep(NA, 1e-7), 1), none = corner(await sweep(NA, 0), 1);
-  assert.ok(fast / mid > 8 && fast / mid < 12 && mid / strong > 4, `τ 10 ns: ${fast} Hz, 100 ns: ${mid} Hz, 1 µs: ${strong} Hz`);
-  assert.ok(none > 1e-3 && none < 1e-2, `no generation: ${none} Hz`);
+  // the corner over the lifetime slider, at 1 V: tenfold a decade to 0.1 µs, then flattening onto what diffusion
+  // from the back contact gives, 5 mHz through this half micron of silicon and 0.4 through 5 µm
+  says(text('mos.html'), "Shorter lifetimes move it up, tenfold per decade of τ below about 0.1 µs. At long ones, or with no generation at all (the slider's top end), the electrons can only diffuse in from the back contact, and it stays at a few millihertz: that much only because this silicon is half a micron thick (at 5 µm, 0.4 mHz).");
+  const at1 = [];
+  for (const tau of [1e-9, 1e-8, 1e-7, 1e-5, 0]) at1.push(corner(await sweep(NA, tau), 1));
+  const [f9, f8, f7, f5, none] = at1;
+  assert.ok([f9 / f8, f8 / f7].every((r) => r > 8 && r < 12) && f7 / strong < 8, `τ 1, 10, 100 ns: ${[f9, f8, f7]} Hz, 1 µs: ${strong} Hz`);
+  assert.ok(none > 4e-3 && none < 6e-3 && f5 / none < 1.5, `τ 10 µs: ${f5} Hz, no generation: ${none} Hz`);
+  const thick = mos(NA, 0), cornerOf = (def) => {
+    const d = compile({ ...def, regions: [{ ...def.regions[0], length: 5e-6 }, ...def.regions.slice(1)] }), f = Array.from({ length: 61 }, (_, k) => 10 ** (-5 + k / 15));
+    let r = d.solve();
+    for (const V of [0.25, 0.5, 0.75, 1]) r = d.solve({ from: r, V: { right: V } });
+    const C = d.impedance({ from: r, f }).Z.im.map((z, k) => -1 / (2 * Math.PI * f[k] * z));
+    return f[C.findIndex((c) => c < (C[0] + C.at(-1)) / 2)];
+  };
+  const deep = cornerOf(thick);
+  assert.ok(deep > 3e-4 && deep < 5.5e-4, `5 µm of silicon, no generation: ${deep} Hz`);
+  // Boltzmann's overcount, as driftlet's own warning has it: 1.3 times at the page's start, 2.4 at the gate's ends
+  says(text('mos.html'), "Its Boltzmann statistics overcount the carriers packed at the surface: 1.3 times at the start, and 2.4 at the gate's ends, worth some 50 mV of bias.");
+  {
+    const d = compile(mos(NA, 1e-6)), over = [0.8, -3, 2].map((V) => {
+      let r = d.solve();
+      for (let k = 1; k <= 8; k++) r = d.solve({ from: r, V: { right: (V * k) / 8 } });
+      const m = r.warnings.find((w) => w.code === 'statistics.degenerate')?.message ?? '';
+      return [Number(/count ([\d.]+) times too many/.exec(m)?.[1]), Number(/off by ([\d.]+) mV/.exec(m)?.[1])];
+    });
+    assert.deepEqual(over.map(([n]) => n), [1.3, 2.4, 2.4]);
+    assert.ok(over.slice(1).every(([, mV]) => mV > 45 && mV < 60), `${over} mV`);
+  }
   // "Any choice gives the same physics, once the gate's zeroCharge … changes to match: the
   // capacitance comes out the same to every digit" (the library's anchoring: φ on the band edge, no
   // step into the oxide, and a zeroCharge of 0.1 V)
@@ -416,8 +476,14 @@ test('demos/mos.html: the C–V curves against the ideal ones, where the inversi
     const za = da.impedance({ from: ra, f: [1e-3, 1, 1e3] }).Z.im, zb = db.impedance({ from: rb, f: [1e-3, 1, 1e3] }).Z.im;
     za.forEach((z, k) => assert.ok(Math.abs(z / zb[k] - 1) < 1e-12, `${V} V: Z″ ${z} against ${zb[k]}`));
   }
-  // "In inversion at low frequency the electrons take it all within a few nanometres of the surface;
-  // at high frequency the holes take it at the depletion edge, ~100 nm down"
+  // the depletion edge, where the holes fall to half the doping
+  says(text('mos.html'), 'the holes take it at the depletion edge (~100 nm down at 10¹⁷ cm⁻³, three times that at 10¹⁶)');
+  for (const [n, lo, hi] of [[1e17, 95, 115], [1e16, 290, 340]]) {
+    const N = units.perCm3(n), r = compile(mos(N, 1e-6)).solve({ V: { right: 1.8 } }), end = r.x.findLastIndex((_, g) => r.region[g] === 0);
+    const edge = 1e9 * (r.x[end] - r.x[r.x.findIndex((_, g) => r.region[g] === 0 && r.c['h+'][g] < N / 2)]);
+    assert.ok(edge > lo && edge < hi, `${n} cm⁻³: the edge ${edge} nm down`);
+  }
+  // "In inversion at low frequency the electrons take it all within a few nanometres of the surface"
   const d = compile(mos(NA, 1e-6)), r = d.solve({ V: { right: 1 } }), top = r.x.findLastIndex((_, g) => r.region[g] === 0);
   for (const f of [1e-5, 1e6]) {
     const p = d.impedance({ from: r, f: [f], profiles: true }).points[0].profile, rows = [];
@@ -482,7 +548,7 @@ test("demos/organic.html: J_sc against exciton diffusion, V_oc against detailed 
 });
 
 test("demos/perovskite.html: its loop against IonMonger's at the seven scan rates (the hysteresis index, P_max, V_oc and the whole loop, tighter than 1.x's test), and the frozen and steady curves, as the page says", async () => {
-  const { loopRun, advance, rows, hysteresis, ionmonger, jobs, work, refs, held, cell, N0 } = await pageTheory(text('perovskite.html'), ['loopRun', 'advance', 'rows', 'hysteresis', 'ionmonger', 'jobs', 'work', 'refs', 'held', 'cell', 'N0']);
+  const { loopRun, advance, rows, hysteresis, ionmonger, jobs, work, refs, held, cell, N0, dev } = await pageTheory(text('perovskite.html'), ['loopRun', 'advance', 'rows', 'hysteresis', 'ionmonger', 'jobs', 'work', 'refs', 'held', 'cell', 'N0', 'dev']);
   // "vacancies, 1.6 × 10¹⁹ cm⁻³ ... moving with D = 1.0 × 10⁻¹⁷ m²/s"; "Held at 1.2 V, past the open-circuit
   // voltage" (the current runs in: J < 0); "layers a nanometre or two thick (the Debye length at this
   // density) ... a few times the background at most" (measured: 3.19 N₀ held, 3.0–3.2 over a loop at any rate)
@@ -494,6 +560,19 @@ test("demos/perovskite.html: its loop against IonMonger's at the seven scan rate
   const peak = (r) => Math.max(...Array.from(r.c['V+']).filter(Number.isFinite)) / N0;
   assert.ok(peak(held) > 2 && peak(held) < 4, `held: the vacancies' layer peaks at ${peak(held)} N₀`);
   const reference = (rate) => readFileSync(join(root, 'test', 'fixtures', 'ionmonger', `full_${rate}.csv`), 'utf8').trim().split('\n').map((l) => l.split(',').map(Number));
+  // the steady vacancies at the TiO₂ and at the spiro: level at 0.90 V, the contacts' Fermi levels apart (the built-in
+  // voltage, from the doped layers' own levels), piled at the TiO₂ above it and at the spiro below; and held at 1.2 V,
+  // the field left in the perovskite's middle is nothing beside (1.2 − 0.9 V)/400 nm
+  says(text('perovskite.html'), "Held at 1.2 V, beyond the cell's built-in voltage (0.9 V, the step between the two contacts' Fermi levels), the field would point backwards, and the vacancies pile up at the TiO₂ until they cancel it.");
+  {
+    const g = held.x.map((_, k) => k).filter((k) => held.region[k] === 1), ends = (s) => [s.c['V+'][g[0]] / N0, s.c['V+'][g.at(-1)] / N0];
+    const flat = dev.solve({ from: held, V: { right: 0.9 } }), low = dev.solve({ from: flat, V: { right: 0 } });
+    assert.ok(ends(held)[0] > 3 && ends(held)[1] < 0.2, `1.2 V: ${ends(held)} N₀`);
+    assert.ok(ends(flat).every((c) => Math.abs(c - 1) < 0.01), `0.9 V: ${ends(flat)} N₀`);
+    assert.ok(ends(low)[0] < 0.6 && ends(low)[1] > 1.6, `0 V: ${ends(low)} N₀`);
+    const [a, b] = [0.3, 0.7].map((f) => g.find((k) => held.x[k] >= held.x[g[0]] + f * (held.x[g.at(-1)] - held.x[g[0]])));
+    assert.ok(Math.abs((held.phi[b] - held.phi[a]) / (held.x[b] - held.x[a])) < 0.05 * (0.3 / 400e-9), `the field at 1.2 V: ${(held.phi[b] - held.phi[a]) / (held.x[b] - held.x[a])} V/m`);
+  }
   // "agreeing to a few parts in 10⁴ in the hysteresis index and within half a millivolt along the whole
   // loop" (the suite's, test/perovskite.test.js, under advance's promise: 2.9e-4 and 0.31 mV; here the
   // page's loop as it steps it, promise: false, measured 6 Dec 2026: the index within 6.8e-4 (at 1 V/s;
@@ -532,6 +611,10 @@ test("demos/perovskite.html: its loop against IonMonger's at the seven scan rate
   assert.equal(refs.steady.V.length, 49);
   assert.equal(refs.steady.J[0], -held.terminals.right.current / 10);
   assert.equal(refs.hi.length, 13);
+  // the best power each curve shows (mW/cm²): the steady one's is the cell's, the frozen scan's flatters it
+  says(text('perovskite.html'), "The dashed one is the cell's true performance: a scan too fast to show a loop flatters it, at 21.7 mW/cm² against 20.1.");
+  const best = ({ V, J }) => Math.max(...V.map((v, k) => v * J[k])).toFixed(1);
+  assert.deepEqual([best(refs.frozen), best(refs.steady)], ['21.7', '20.1']);
   // "the dotted one has them frozen where 1.2 V left them": after the frozen loop's down sweep, the
   // vacancies are the held state's, everywhere (measured: exactly; free to move, by 1.2 times their local density, in the layers)
   const frozenRun = loopRun(1, true);
