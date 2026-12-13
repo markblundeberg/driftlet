@@ -20,7 +20,9 @@
 // forward bias). A supplied state keeps its physical charge and controls at t0.
 //
 // A drive sample is {V: {name: volts}, I: {name: A/m²}} as each terminal's definition takes it
-// (model.driveSample); drive(time, side) samples it ('left' on arrival at a breakpoint, 'right' otherwise). A
+// (model.driveSample), and light, { name: multiple of its definition's }; drive(time, side) samples it ('left'
+// on arrival at a breakpoint, 'right' otherwise). A light that jumps is a corner, no jump: nothing is stored in
+// it and no algebraic row reads it, so the state stands and the steps restart there (relight, below). A
 // terminal driven by a current, or through a resistance, keeps its storage across a jump (it passes no
 // impulse): its voltage moves with the algebraic rows. A held V equal to the starting state's displayed
 // voltage keeps its thermal sample where converting that display back to thermal units would round to another
@@ -442,7 +444,7 @@ import { sample, stepNewton } from './step-newton.js';
 import { projectStart, conductorLink, chargelessTerminal } from './step-start.js';
 import { storagePlan } from './storage.js';
 import { stepEquation, carriedGaussRows } from './step-equation.js';
-import { stateFacts } from './facts.js';
+import { stateFacts, conservedTotals } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { unscaled } from './unscale.js';
@@ -748,7 +750,8 @@ export function advance(model, state, drive, options) {
     const own = at.state?.controls;
     const d = typeof drive === 'function' ? (t, side) => fillControls(at.model, drive(t, side), own) : at.controls;
     // (a switch named at the call says what its carry said, but carry.restart: the call's own restart)
-    const r = advanceRun(at.model, at.state, d, options);
+    // (a drive in time can light a source it starts dark: the model as lit, whose laws hold either way)
+    const r = advanceRun(typeof drive === 'function' ? at.model.whole ?? at.model : at.model, at.state, d, options);
     if (at.warnings?.length && r.ok) r.warnings = [...at.warnings, ...(r.warnings ?? [])];
     return told(at.model?.spec, r);
   } catch (error) {
@@ -901,7 +904,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // near an undeclared jump says to declare it. (δ stays within a quarter of room, the way to the next
   // breakpoint, so the probes don't cross a knot, where a ramp shorter than 2δ would read as a jump. Its two
   // differences are compared per the probes' own spacings, which round at a resolution's δ.)
-  const probeV = new Float64Array(model.terminals.length), probeW = new Float64Array(probeV.length), probeX = new Float64Array(probeV.length);
+  const probeV = new Float64Array(L.drives), probeW = new Float64Array(probeV.length), probeX = new Float64Array(probeV.length);
   function jumpsAt(t, dir, side, room = Infinity) {
     if (typeof drive !== 'function') return false;
     const d = dir * Math.min(Math.max(1e-9 * (t1 - t0), 64 * Number.EPSILON * Math.abs(t)), room / 4);
@@ -923,8 +926,8 @@ function attemptRun(model, state, drive, options, control, leases) {
 
   let old = sample(model), older = sample(model), candidate = sample(model);
   const middle = fixed ? null : sample(model), fine = fixed ? null : sample(model);
-  const nextV = new Float64Array(model.terminals.length), coarseI = new Float64Array(nextV.length);
-  const coarseD = new Float64Array(nextV.length), coarseSupply = new Float64Array(nextV.length);
+  const nT = model.terminals.length, nextV = new Float64Array(L.drives), coarseI = new Float64Array(nT);
+  const coarseD = new Float64Array(nT), coarseSupply = new Float64Array(nT);
   const coarseTies = new Float64Array(sharedEntries(L).length);
   // (the last accepted step's ties, at the step's start for the next: a probe of a tie's flux read inside a
   // step, denseRecord; carried in from a stepped state this call's BDF2 history continues)
@@ -935,7 +938,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (the first-form mode, preferAnchor (solveStep, below), comes in with the state's history: a chain of
   // calls re-entering on the ordinary rows would take them to their rounding before each call's first stall)
   let cutNewton, preferIslands = false, preferAnchor = state?.history?.gaussFirst === true, anchorMissed = false;
-  let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false, lastTried = Infinity;
+  let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false, relit = false, lastTried = Infinity;
   let open = null, opening = null; // (the opening, and the last one's once a step was accepted below where it began: openingNext, below)
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
   // Each carried Gauss row's allowance (state.gaussAllowance, per row, 0 elsewhere): the largest floor,
@@ -1051,7 +1054,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (a chargeless terminal's row, beside an ε = 0 bath: its storage is no scale for a first step)
   const noScale = new Uint8Array(L.n);
   L.terminalSlot.forEach((ts, t) => { if (ts >= 0 && chargelessTerminal(model, t)) noScale[ts] = 1; });
-  const dStore = new Float64Array(L.stores.length), dPlate = new Float64Array(nextV.length);
+  const dStore = new Float64Array(L.stores.length), dPlate = new Float64Array(nT);
   // each conductor face's store whose conductor a contact holds at a voltage (step-start.js)
   const conductorFaces = L.stores.flatMap((st) => {
     const link = st.straddles && st.row >= 0 && st.row < L.n && conductorLink(L, st.row);
@@ -1085,7 +1088,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const { floors: atolOf, own: amountOwn } = floorsOf;
 
   // ---- each held current read from the state, and its error carried (the head: currentError) ----
-  const sc = stateCurrent(model, eqn), nT = nextV.length;
+  const sc = stateCurrent(model, eqn);
   const E = new Float64Array(L.n), Eprevious = new Float64Array(L.n), Enext = new Float64Array(L.n);
   // (where a state's error carried in is over 3× its scale, the part of E that came in, carried on alone, no
   // step's defect added: E less it is this call's own error, which its reruns can remove; stateAt, below)
@@ -1481,7 +1484,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const why = projectStart(model, candidate, project, old, changes, null, null, preferAnchor, implied.fill(0));
     if (why) return why;
     changes(old, candidate, dStore, dPlate);
-    const held = new Float64Array(nextV.length);
+    const held = new Float64Array(nT);
     for (const st of L.stores) if (st.row >= L.n) {
       const rb = L.readbacks[st.row - L.n];
       held[rb.terminal] += st.charge * dStore[st.index];
@@ -1490,7 +1493,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     for (const { st, terminal } of conductorFaces) held[terminal] += st.charge * dStore[st.index];
     let net = 0, gross = 0, roundoff = 0;
     const terminals = {};
-    for (let k = 0; k < nextV.length; k++) {
+    for (let k = 0; k < nT; k++) {
       const displacement = FARADAY * dPlate[k], storage = FARADAY * held[k];
       net += displacement + storage;
       gross += Math.abs(displacement) + Math.abs(storage);
@@ -1503,7 +1506,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!(Math.abs(net) <= opts.balanceTol * gross + roundoff + Number.MIN_VALUE)) return 'the jump charges do not balance';
     impulses.push({ time, terminals });
     if (recorded) {
-      for (let k = 0; k < nextV.length; k++) trace.passedNow[k] += terminals[model.terminals[k].name].charge;
+      for (let k = 0; k < nT; k++) trace.passedNow[k] += terminals[model.terminals[k].name].charge;
       trace.havePrev = false; // (the jump's charge is no step's: the next is BE)
     }
     stepChargeValid = false;
@@ -1767,7 +1770,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (Milne's e at the last estimate: filtered, the trial less e, is read from it, never evaluated)
   const milneE = milne ? new Float64Array(L.n) : null, gradStep = milne ? new Float64Array(L.n) : null;
   // (ΔP of the last two accepted steps, and their charge floors)
-  const passed = milne ? [new Float64Array(nextV.length), new Float64Array(nextV.length)] : null, passedFloor = [0, 0];
+  const passed = milne ? [new Float64Array(nT), new Float64Array(nT)] : null, passedFloor = [0, 0];
   // (each store's change and each terminal charge's over the last two accepted steps, the predictor's
   // history in the stored amounts; the step being tried's, taken once a trial; the gap; and the
   // committed coefficient c of the last two accepted steps, Δ = c·S‴, 0 for a BE step)
@@ -1789,7 +1792,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (the chain carried in by a state whose BDF2 history this call continues: state.history.milne)
   const chain = milne && dtLast > 0 ? state.history.milne : undefined;
   if (chain !== undefined) {
-    const nT0 = nextV.length;
+    const nT0 = nT;
     // (a chain of depth 1, a call of one step, has no sample before its previous: its oldest is none, and the
     // estimate reads one only from depth 3, each step setting it. Required, the call after a call of one step
     // would refuse its own history: the first frame of a budget's chain, a step of initialStep = by)
@@ -1915,16 +1918,18 @@ function attemptRun(model, state, drive, options, control, leases) {
   // each step's time formula (bookCharge) with each jump's impulse whole. Each record time is
   // landed on (the step cut to end there), except under promise: false, where one inside a step is read
   // from that step's interpolant (denseRecord).
-  const nt = nextV.length;
+  const nt = nT;
   const trace = recorded && {
     next: 0, t: [], V: model.terminals.map(() => []), current: model.terminals.map(() => []), currentError: model.terminals.map(() => []), currentResolution: model.terminals.map(() => []), currentScale: model.terminals.map(() => []), passed: model.terminals.map(() => []),
     passedNow: new Float64Array(nt), prev: new Float64Array(nt), havePrev: false,
     // (a dense point's: the passed charge and the step's charge before this step, and the drive there)
-    passedBefore: new Float64Array(nt), prevBefore: new Float64Array(nt), denseV: new Float64Array(nt),
+    passedBefore: new Float64Array(nt), prevBefore: new Float64Array(nt), denseV: new Float64Array(L.drives),
     // (record.probe: its readings at each time, of the state there, as solution() reads a stepped state:
     // its unknowns, its drive and the step's face ties)
     probe: opts.record.probe, samples: [],
+    light: L.lights.map(() => []), // (each light's multiple at each time)
   };
+  const recordLight = (V) => L.lights.forEach((_, k) => trace.light[k].push(V[nT + k]));
   // (a stepped state whose BDF2 history this call continues: its last step's charge, as that call booked it
   // (state.history.charge), for the first step's formula. That step's h·I is a·ΔQ − b·ΔQ_prev under BDF2, not
   // ΔQ, and taken for it, Σ passed over chained calls would drift from the plates' charge. Its h·I where a
@@ -1963,6 +1968,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       t: trace.t,
       ...(trace.probe && { samples: trace.samples }),
       terminals: Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: trace.V[k], current: trace.current[k], ...(promised && { currentError: trace.currentError[k], currentResolution: trace.currentResolution[k], currentScale: trace.currentScale[k] }), passed: trace.passed[k] }])),
+      ...(L.lights.length && { light: Object.fromEntries(L.lights.map((name, k) => [name, { multiple: trace.light[k] }])) }),
       total: Object.fromEntries(model.terminals.map((t, k) => [t.name, trace.passedNow[k]])),
       impulses: impulses.map((p) => ({ time: p.time, terminals: p.terminals })),
     };
@@ -2028,6 +2034,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         }
         trace.passed[k].push(trace.passedNow[k]);
       }
+      recordLight(old.V);
       if (trace.probe) trace.samples.push(trace.probe({ modelKey: model.key, u: old.u, uLo: old.uLo, driveSample: old.V, time, status: 'stepped', ...(coarseTies.length && { ties: coarseTies }) }));
     }
   }
@@ -2046,7 +2053,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // factorization for its row 0; null where the state is no stepped state of this device (a solve's, a
   // carry's: no reading of its own), the call jumped at t0, or a current isn't a number)
   function storedReading() {
-    if (state?.status !== 'stepped' || switched || impulses.length || !state.terminals) return null;
+    if (state?.status !== 'stepped' || switched || relit || impulses.length || !state.terminals) return null;
     const v = Float64Array.from(model.terminals, (t) => state.terminals[t.name]?.current);
     return v.every(Number.isFinite) ? v : null;
   }
@@ -2073,6 +2080,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       }
       trace.passed[k].push(trace.passedNow[k]);
     }
+    recordLight(old.V);
     if (trace.probe) trace.samples.push(trace.probe({ modelKey: model.key, u: old.u, uLo: old.uLo, driveSample: old.V, time, status: dtLast > 0 || impulses.length ? 'stepped' : state?.status ?? 'initial' }));
   }
 
@@ -2098,6 +2106,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       trace.current[k].push(q > 0 ? -dqPrev * ((2 * s - h) / (hp * (hp + h))) + dq * ((2 * s + hp) / (h * (h + hp))) : dq / h);
       trace.passed[k].push(trace.passedBefore[k] + (q > 0 ? -dqPrev * w0 + dq * w2 : (dq * s) / h));
     }
+    recordLight(trace.denseV);
     if (denseState) {
       // (a probe reads the step's interpolated state: its unknowns on the same weights, the drive at the
       // time, and each face tie's flux, a step's rate as the current is, on the line from the step before's
@@ -2496,7 +2505,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // first step's e-folds are counted from, as at a landing)
   const rateAfter = (t) => {
     if (typeof drive !== 'function') return null;
-    const a = new Float64Array(nT), b = new Float64Array(nT), d = Math.max(1e-6 * (t1 - t0), 64 * Number.EPSILON * Math.abs(t));
+    const a = new Float64Array(L.drives), b = new Float64Array(L.drives), d = Math.max(1e-6 * (t1 - t0), 64 * Number.EPSILON * Math.abs(t));
     sampleDrive(a, t, 'right'); sampleDrive(b, t + d, 'right');
     return driveRate(a, b, (t + d) - t);
   };
@@ -2569,14 +2578,23 @@ function attemptRun(model, state, drive, options, control, leases) {
   // The jump at the call's start (switched): projected at fixed inventories (projectJump), the carried
   // error through it, the reading after it. → a refusal, or null. ahead: the time the steps have before
   // their next edge (none for a call of no duration, whose state is the jump's own).
+  // Where a light alone changed, nothing moves at that instant: no amount is stored in it, and it makes no net
+  // charge, so no algebraic row reads it. The state stands, with no projection and no impulse, and its rates turn.
+  function relight() {
+    old.V.set(nextV);
+    evaluate(model, old.u, old.uLo, old.V, old.ws);
+    allow(old.ws);
+    switched = false; relit = true;
+    return null;
+  }
   function jumpHere(ahead) {
-    const driveOf = (t, v) => v * (kinds[t] === 'I' ? FARADAY : model.VT);
+    const driveOf = (t, v) => v * (kinds[t] === 'I' ? FARADAY : model.VT), still = model.terminals.every((_, t) => old.V[t] === nextV[t]);
     try {
-      const reason = projectJump();
+      const reason = still ? relight() : projectJump();
       // ('the jump …' refusals are the jump's own, its balances; any other is its Newton's)
       if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : hostHint(model) || JUMP_HINT}`, { kind: 'jump', terminals: model.terminals.flatMap((term, t) => (old.V[t] !== nextV[t] ? [{ name: term.name, from: driveOf(t, old.V[t]), to: driveOf(t, nextV[t]), kind: kinds[t] === 'I' ? 'I' : 'V' }] : [])) });
       // (the carried error through it, and the reading after it; the cap counts e-folds from here)
-      if (promised) carryJump(candidate, old);
+      if (promised && !still) carryJump(candidate, old);
       efolds = 0; depth = 0; turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0; checked = null;
       if (promised && refreshReading(old)) { sc.read(old, readLast, rateAfter(time)); rebase(); }
       // (a jump is no passage: the current's sign across it says nothing of a zero's timing)
@@ -2894,7 +2912,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (this step's ΔP, by its own formula: BDF2's, or BE's h·I)
       const q = useOlder ? h / dtLast : 0, a = (1 + 2 * q) / (1 + q), b = (q * q) / (1 + q), last = passed[1];
       passed[1] = passed[0]; passed[0] = last;
-      for (let k = 0; k < nextV.length; k++) last[k] = (h * coarseI[k] + b * passed[1][k]) / a;
+      for (let k = 0; k < nT; k++) last[k] = (h * coarseI[k] + b * passed[1][k]) / a;
       passedFloor[1] = passedFloor[0]; passedFloor[0] = (FARADAY * coarseNoise) / a;
       // (and its stores' and charges' changes, and what it committed: BDF2's, or none modelled for BE)
       if (!stepTaken) changes(old, candidate, stepS, stepQ);
@@ -3010,7 +3028,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (the drive's rate at t1, from the left: the second-order backward difference of three samples 1e-3 of
       // the last step apart; first order, a sine's peak would read C·V̈·δ/2 of displacement, and samples much
       // closer would read their own rounding)
-      const a = new Float64Array(nT), b = new Float64Array(nT), c = new Float64Array(nT);
+      const a = new Float64Array(L.drives), b = new Float64Array(L.drives), c = new Float64Array(L.drives);
       const delta = Math.max(1e-3 * lastStep, 64 * Number.EPSILON * Math.abs(time)), ta = time - delta, dt = time - ta, tb = time - 2 * dt;
       sampleDrive(c, tb, 'right'); sampleDrive(a, ta, 'right'); sampleDrive(b, time, atBreakpoint ? 'left' : 'right');
       for (let t = 0; t < nT; t++) { a[t] = b[t] - (4 * (b[t] - a[t]) - (b[t] - c[t])) / 2; }
@@ -3147,12 +3165,12 @@ function attemptRun(model, state, drive, options, control, leases) {
   // resolution, and its error the carried one's through the jump; the impulse is state.impulses)
   const jumpReading = jumpedOnly ? finalReading(false) : null;
   if (jumpReading) {
-    for (let k = 0; k < nextV.length; k++) {
+    for (let k = 0; k < nT; k++) {
       const voltageError = promised && L.terminalSlot[k] >= 0 && { voltageError: carryLost ? NaN : E[L.terminalSlot[k]] * model.VT };
       terminals[model.terminals[k].name] = { current: jumpReading.current[k], conduction: jumpReading.conduction[k], displacement: jumpReading.displacement[k], ...(promised && { currentError: jumpReading.error[k] }), ...voltageError };
     }
   }
-  for (let k = 0; k < nextV.length; k++) {
+  for (let k = 0; k < nT; k++) {
     const name = model.terminals[k].name;
     if (!accepted) continue;
     const ledger = { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], resolution: currentResolution };
@@ -3190,11 +3208,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     diagnostics.currentPromise = { ...worst, carriedIn, efolds, efoldsIn, ...(voltage && { voltage }), ...(carryBound > 0 && { carryBound }), ...(control.cap && { capFactor }), ...((carryLost ?? readingLost) && { lost: carryLost ?? readingLost }), ...(worstState && { state: worstState }) };
   }
   const { amounts } = stateFacts(L, model.facts, old.ws), two = old.ws.two;
-  const targets = Float64Array.from(model.drive().conserved, (w) => {
-    two.fill(0);
-    for (const [s, x] of w) if (x) addTerm(two, x, amounts[s], 0);
-    return two[0] + two[1];
-  });
+  const targets = conservedTotals(model.at(controls).drive().conserved, amounts, two);
   // (its final state's: conditions.js; steps whose accuracy was the step Newton's floor, not rtol's;
   // a cold start's conserved amounts, the definition's)
   const warnings = cautions(model, old.u, old.uLo, old.V, time);

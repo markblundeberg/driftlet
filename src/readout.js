@@ -410,7 +410,7 @@ export function solutionParts(model, state) {
     return mixtures;
   });
   const profiles = once(() => speciesProfiles(model, wsOf(), levels().phi, levels().mu));
-  const rates = once(() => reactionRates(model, wsOf()));
+  const rates = once(() => reactionRates(model, wsOf(), Vhat));
   const faceOutOf = once(() => faceReadouts(model, wsOf(), state, Vhat, levels().phi, profiles().c, facesOf()));
   const lazy = (fs) => Object.defineProperties({}, Object.fromEntries(Object.entries(fs).map(([k, f]) => [k, { get: once(f), enumerable: true }])));
   return lazy({
@@ -635,15 +635,16 @@ function fluxAlongX(model, ws, faceOut) {
 // index on the face), equation, rate (mol/(m²·s), per area of face), total (rate × the face's cross-section)
 // }; light, each source's by name (read as bulkReactions are): { rate (per node, mol/(m³·s): the events its
 // photons make in a box over its volume, each making its species by their ν; 0 where it deposits nothing, NaN
-// outside its material), total (Σ over its boxes: mol/(m²·s), or mol/s through a cross-section) }.
-function reactionRates(model, ws) {
+// outside its material), total (Σ over its boxes: mol/(m²·s), or mol/s through a cross-section), multiple
+// (the call's light: its rate over the definition's) }.
+function reactionRates(model, ws, Vhat) {
   const { spec, layout: L } = model, { grid } = spec;
   const bulkReactions = spec.reactions.map((rx) => ({ path: rx.path, equation: rx.equation ?? null, rate: new Array(grid.nNodes).fill(NaN), total: 0, regions: [] }));
   const faceReactions = [];
   const light = Object.fromEntries((spec.light ?? []).map((lt) => {
     const rate = new Array(grid.nNodes).fill(NaN);
     spec.regions.forEach((reg, r) => { if (reg.material === lt.material) for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) rate[g] = 0; });
-    return [lt.name, { rate, total: 0 }];
+    return [lt.name, { rate, total: 0, multiple: Vhat[model.terminals.length + L.lights.indexOf(lt.name)] }];
   }));
   for (const c of L.channels) {
     const lit = /^light@(.*):(\d+)$/.exec(c.id);

@@ -178,8 +178,8 @@ const J0 = FARADAY * kCT * Math.exp((-0.5 * (HOMO - LUMO)) / VT); // A/m²
 
 // The J–V curves, lit and dark (V is the anode above the cathode, J the photocurrent positive), each
 // swept warm from 0 to 0.6 V; the open circuit, warm from the end of the lit sweep; and the theory.
-async function curve(dev, what) {
-  let r = answer(await dev.solve(), `${what} at 0 V`);
+async function curve(dev, what, light = 1) {
+  let r = answer(await dev.solve({ light }), `${what} at 0 V`);
   const J = [];
   for (let k = 0; k <= 30; k++) {
     r = answer(await dev.solve({ from: r, V: { right: -0.02 * k } }), `${what} at ${(0.02 * k).toFixed(2)} V`);
@@ -190,9 +190,7 @@ async function curve(dev, what) {
 // The lit device is compile()'s, or compileInWorker()'s, whose verbs are promises (each is awaited, so
 // either serves).
 async function operating(p, lit = compile(cell(p))) {
-  const { J, r } = await curve(lit, 'the lit curve'), unlit = await lit.edit({ 'light/sun/flux': 0 }); // (a light of flux 0 is dark)
-  const dark = (await curve(unlit, 'the dark curve')).J;
-  unlit.release?.();
+  const { J, r } = await curve(lit, 'the lit curve'), dark = (await curve(lit, 'the dark curve', 0)).J;
   const oc = answer(await lit.solve({ from: r, I: { right: 0 } }), 'open circuit');
   // (J_ph from the exciton theory, not the splitting rate the solve gives at open circuit: that
   // inverts the interface's own rate law and checks nothing else)
@@ -251,24 +249,26 @@ sweep();
 
 // live() solves each change warm from the last; a change it can't answer keeps the last good result,
 // and says why.
-const dev = live(cell(params(), +V.value), {
+const dev = live(cell({ ...params(), light: 1 }, +V.value), {
   onresult(r, info) {
     if (!r) return say(new Error(info.reason ?? info.error)); // (a failure before any result)
     attempt(() => draw(r));
     if (info.failed) say(new Error(info.reason ?? info.error?.message));
   },
 });
-// The donor's thickness, the excitons' diffusivity and the light are hardware: an edit, the last state
-// carried over and solved at the same bias.
+// The bias and the light (a multiple of the definition's, 1×) are the drive. The donor's thickness and the
+// excitons' diffusivity are hardware: an edit, the last state carried over and solved at the same drive.
+const drive = () => dev.set({ V: { right: -V.value }, light: +light.value });
 const hardware = () => {
-  const { d, LX, light: g } = params();
-  return dev.edit({ 'regions/donor/length': d, 'materials/donor/species/X/D': (LX * LX) / tauX, 'light/sun/flux': PHI1 * g });
+  const { d, LX } = params();
+  return dev.edit({ 'regions/donor/length': d, 'materials/donor/species/X/D': (LX * LX) / tauX });
 };
-V.addEventListener('input', () => dev.set({ V: { right: -V.value } }));
+drive();
+V.addEventListener('input', drive);
 for (const el of [dIn, LXin, light]) {
   el.addEventListener('change', () => {
     sweep();
-    hardware();
+    if (el === light) drive(); else hardware();
   });
 }
 for (const el of [dIn, LXin, light]) el.addEventListener('input', labels); // (readouts while dragging; the solves on release)

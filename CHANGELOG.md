@@ -3,6 +3,15 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- **Light is a control of the call,** beside `V`, `I` and `R`: `dev.solve({ from, light: 0.5 })` is the definition's light at half,
+  `light: { sun: 0.1 }` one source by name, and in `advance` any waveform a voltage takes: a flash, chopped light, a lamp switched off. A
+  state holds its light as it does its voltages, every verb reads it, and `r.light[name].multiple` says it. A light slider
+  (`live.set({ light })`) is then a warm solve on the same device, as a voltage's is, where it was an edit, a compile and a carry. An edit of
+  the flux works as it did, and at light 1 nothing has changed. New template: a lamp switched off, the photovoltage decaying at its
+  lifetime's slope (templates.md).
+
 ## 2.6.0 (2026-12-13)
 
 When there is no answer, the page now says why in words a learner has. Nothing that worked needs changing, but a page that matches the

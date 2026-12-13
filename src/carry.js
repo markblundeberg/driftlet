@@ -142,6 +142,8 @@
 //      but not its errorBound, which bounded the other problem's root (at a reverse diode a held
 //      current's root moves 637× further per unit of residual than a held voltage's): a solve from it
 //      bounds it again. The switch is a new steady problem only once a call names another value.
+//      Each light keeps the state's multiple of its definition, by name, through any of these rules; one the
+//      old device didn't have is at its definition.
 //   6. advance's carried error (state.carried) comes along, mapped as the unknowns are (rule 1): copied
 //      by meaning across a drive's kind, interpolated between the old nodes onto a new grid; a
 //      terminal voltage the old device held as a drive carries none (it was exact); its BDF2 part
@@ -166,7 +168,7 @@ import { evaluate, affine } from './assemble.js';
 import { ideal } from './constitutive.js';
 import { coverageStore } from './adsorption.js';
 import { tableStore } from './host.js';
-import { stateFacts, driveFacts, weightOf } from './facts.js';
+import { stateFacts, driveFacts, weightOf, conservedTotals } from './facts.js';
 import { leftNullSpace } from './integer.js';
 import { sample, stepNewton } from './step-newton.js';
 import { projectStart, floatingConductors, chargelessTerminal, grounding } from './step-start.js';
@@ -198,7 +200,10 @@ const families = new WeakMap(); // model → { root, byKinds, byKey }
 // model → a WeakRef to the model regrid or edit made it from: a chain of edits holds no model it came
 // from (a state holds only its model's key), so one no longer held is gone from the chain
 const parents = new WeakMap();
+// (a model's view with its lights dark is of its family: compile.js at)
+const wholeOf = (model) => model.whole ?? model;
 function familyOf(model) {
+  model = wholeOf(model);
   let f = families.get(model);
   if (!f) {
     f = { root: model, byKinds: new Map([[kindsKey(model, {}), model]]), byKey: new Map([[model.key, model]]) };
@@ -263,9 +268,13 @@ function kindsOfControls(model, controls = {}) {
   return kinds;
 }
 
+// (as the state's own controls leave it: its lights at 0 dark, compile.js at)
 export function stateModel(model, state) {
+  return ofState(model, state)?.at(state.controls) ?? null;
+}
+function ofState(model, state) {
   if (!state || !model) return null;
-  if (state.modelKey === model.key) return model;
+  if (state.modelKey === model.key) return wholeOf(model);
   const fam = familyOf(model);
   if (fam.byKey.has(state.modelKey)) return fam.byKey.get(state.modelKey);
   // (a variant compiled elsewhere, a Worker's: its controls name its kinds; the key decides)
@@ -330,10 +339,11 @@ export function atCall(model, state, controls = {}, verb = 'solve') {
     }
     m = m2;
   }
-  return { model: m, state: s, controls: fillControls(m, controls, s?.controls), warnings: warned };
+  const full = fillControls(m, controls, s?.controls);
+  return { model: m.at(full), state: s, controls: full, warnings: warned };
 }
 
-// controls with each terminal they don't name at the state's drive (own: the state's controls), R
+// controls with each terminal and light they don't name as the state has it (own: the state's controls), R
 // dropped (its kind is the model's now)
 export function fillControls(model, controls, own) {
   if (controls === null || typeof controls !== 'object') return controls;
@@ -345,6 +355,7 @@ export function fillControls(model, controls, own) {
     const key = t.drive === 'I' ? 'I' : 'V', v = own[key]?.[t.name];
     if (v !== undefined) out[key] = { ...out[key], [t.name]: v };
   }
+  if (own.light) out.light = { ...own.light, ...controls.light };
   return out;
 }
 
@@ -458,12 +469,12 @@ export function carry(model, state, { from } = {}) {
     if (!model || !model.layout) return told(undefined, { ok: false, reason: 'carry: a compiled model is required' });
     if (!state || typeof state !== 'object' || !state.u) return told(model.spec, { ok: false, reason: `carry: a state is required (a solve's, an advance's or a branch's), got ${state === null ? 'null' : typeof state}` });
     const own = stateModel(model, state);
-    if (own === model) return told(model.spec, { ok: true, state, warnings: [], carried: { same: true } });
+    if (own && wholeOf(own) === wholeOf(model)) return told(model.spec, { ok: true, state, warnings: [], carried: { same: true } });
     const said = (r) => told(model.spec, r.ok ? r : { ...r, reason: `carry: ${r.reason}` });
     if (own) return said(carryBetween(model, own, state));
     const old = from ? stateModel(from, state) : origin(model, state);
     if (!old) return told(model.spec, { ok: false, reason: `carry: the state's device (its key ${state.modelKey}) is not one this device was made from by regrid, edit or a drive's variant (or is one no longer held): pass it, carry(model, state, { from: itsModel })` });
-    const shaped = inSection(old, model);
+    const shaped = inSection(old, model).at(state.controls);
     return said(carryBetween(keptDrive(model, old, shaped), old, state, shaped));
   } catch (error) {
     if (error instanceof CarryError) return told(model?.spec, { ok: false, reason: `carry: ${error.message}`, ...(error.fault && { fault: error.fault }) });
@@ -539,6 +550,9 @@ function carryRun(model, old, state, shaped = old) {
   const switchOnly = familyOf(model) === familyOf(old);
   if (!switchOnly) compareDevices(old, model);
   const oldDrive = state.driveSample instanceof Float64Array ? state.driveSample : old.driveSample(state.controls ?? {});
+  // (each light at the state's multiple, by name; one the old device didn't have at its definition's)
+  const lights = model.layout.lights.map((name) => { const k = old.layout.lights.indexOf(name); return k < 0 ? 1 : oldDrive[old.terminals.length + k]; });
+  model = model.at({ light: Object.fromEntries(model.layout.lights.map((name, k) => [name, lights[k]])) });
   const from = meanings(old), to = meanings(model);
   // (across a temperature change, the old state in the new T's units: inUnitsOf, above; its
   // carried error, a measure in the old units, is dropped, as a lost estimate. The old device's own
@@ -579,7 +593,7 @@ function carryRun(model, old, state, shaped = old) {
   }
 
   // the drive by terminal name: each terminal's own value, its kind the new device's (rule 5)
-  const drive = Float64Array.from(model.terminals, (t, k) => {
+  const drive = Float64Array.from([...model.terminals.map((t, k) => {
     const j = old.terminals.findIndex((q) => q.name === t.name), ot = old.terminals[j];
     if (j < 0) return model.driveSample({})[k];
     // (a current onto a new cross-section: the same current density, so a total scaled with the
@@ -592,7 +606,7 @@ function carryRun(model, old, state, shaped = old) {
     if (kind === 'I') return I / FARADAY;
     if (kind === 'V') return Vhat;
     return Vhat + (I * t.R) / VT; // (behind R: the source that drives the state's current through it)
-  });
+  }), ...lights]);
 
   // (rule 3a: in strictly neutral water the currents set φ, and at a driven end V̂)
   const stepped = !switchOnly && strict(model);
@@ -615,8 +629,8 @@ function carryRun(model, old, state, shaped = old) {
     } else {
       if (!same) {
         // an edit onto other nodes: the old device on them first, as it is
-        const mid = onNodes(old, shaped, model, grows), means = meanings(mid), m = { u: new Float64Array(mid.layout.n), uLo: new Float64Array(mid.layout.n) };
-        const midDrive = Float64Array.from(mid.terminals, ({ name }) => { const q = old.terminals.findIndex((x) => x.name === name); return oldDrive[q] * (old.terminals[q].drive === 'I' ? sectionScale(old, shaped, name) : 1); });
+        const mid = onNodes(old, shaped, model, grows).at(state.controls), means = meanings(mid), m = { u: new Float64Array(mid.layout.n), uLo: new Float64Array(mid.layout.n) };
+        const midDrive = Float64Array.from([...mid.terminals.map(({ name }) => { const q = old.terminals.findIndex((x) => x.name === name); return oldDrive[q] * (old.terminals[q].drive === 'I' ? sectionScale(old, shaped, name) : 1); }), ...oldDrive.subarray(old.terminals.length)]);
         const { invented: none } = mapOnto(mid, means, old, from, state, (j) => oldDrive[j], m.u, m.uLo);
         need(!none.length, `on the new device's nodes the old one has ${none.slice(0, 3).map((k) => named(mid.spec, k)).join('; ')}, which the state has nothing to say about`);
         const on = oldAmountsOf(mid, shaped, state, oldDrive, from, means);
@@ -641,11 +655,7 @@ function carryRun(model, old, state, shaped = old) {
   // the laws' targets: the carried state's own amounts, by the new drive's conserved combinations
   const ws = evaluate(model, out.u, out.uLo, drive, sample(model).ws), gaussAllowance = allowanceOf(model, out, at ?? { old, state }, ws);
   const { amounts } = stateFacts(L, model.facts, ws);
-  const targets = Float64Array.from(model.drive().conserved, (w) => {
-    two.fill(0);
-    for (const [s, x] of w) if (x) addTerm(two, x, amounts[s], 0);
-    return two[0] + two[1];
-  });
+  const targets = conservedTotals(model.drive().conserved, amounts, two);
   if (state.history?.step !== undefined) warnings.push({ code: 'carry.restart', note: true, message: `The time steps start afresh after this ${switchOnly ? 'switch' : 'edit'}: the next advance opens with a simpler, shorter step. Nothing to change.`, detail: `the state's transient history (its last step, ${state.history.step} s) is not carried${switchOnly ? ' across a switch of a drive\'s kind' : ' onto a new device'}: the next advance starts with a backward-Euler step` });
   const steady = switchOnly && state.status === 'steady';
   // (a carried state's terminal currents: its own, the Shockley–Ramo reading on the new device; a

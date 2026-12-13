@@ -304,7 +304,8 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   reaction. Traps whose charge matters: kit `trap()`. Light is `light: { sun: { material, flux,
   alpha } }` (a Beer–Lambert beam from the left, mol/(m²·s) of photons; `toward: '-x'` from the
   right) or `{ material, rate }` (uniform, mol/(m³·s)); `makes: 'X'` makes an exciton instead of a
-  pair. A flux of 0 is dark. Kit's `solarPhotonFlux(Eg)` gives AM1.5G flux above Eg in eV.
+  pair. A call turns it as it does a voltage: `light: 0.5` is half the definition's, `{ sun: 0 }` one
+  source off, `{ sun: pulse({ … }) }` a flash in `advance`. Kit's `solarPhotonFlux(Eg)` gives AM1.5G flux above Eg in eV.
 - **Electrode kinetics.** A face reaction's `k0` (mol/(m²·s)) is its rate with every participant
   at cRef: i₀ = nF·k0 there, and k0 = k°·cRef for a textbook k° in m/s (1 cm/s at 1 M is `k0: 10`).
   Butler–Volmer by default (`alpha` 0.5); `lambda: units.eV(0.5)` makes it Marcus–Hush–Chidsey.
@@ -343,7 +344,7 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
   material). `r.species` is `[{ name, z }]`; `r.amounts` what's conserved.
 - **A state** is `r.state`, a plain value (`status`, `time`, `controls`): keep it, pass it as
   `from`, post it to a Worker. It belongs to its device: `dev.edit(patch)` (new hardware,
-  `'/'`-paths by name: `{ 'regions/n/length': 2e-6 }`, `{ 'light/sun/flux': 0 }`; a reaction has no name, so by its
+  `'/'`-paths by name: `{ 'regions/n/length': 2e-6 }`; a reaction has no name, so by its
   place: `{ 'bulkReactions/0/kf/Si': 1e9 }`) and
   `dev.regrid(grid)` each make a new device, and `newDev.carry(state)` moves a state onto it
   (passing the old state as `from` is refused, naming `carry`). A copy of a result (spread, cloned,
@@ -352,7 +353,7 @@ A definition is one plain object, JSON-able (it can be saved or posted to a Work
 
 ## Transients
 
-`dev.advance({ from, by | to, V?, I?, R?, record?, rtol?, maxStep?, budgetMs?, promise? })` steps
+`dev.advance({ from, by | to, V?, I?, R?, light?, record?, rtol?, maxStep?, budgetMs?, promise? })` steps
 adaptively (BDF2) from the state you pass to a time: `by` a duration, `to` a time on the state's
 clock (absolute, as a waveform's times are). Without `from` it starts cold, at each region's `c0`
 node by node: a state it didn't simulate reaching (a packet already injected, a salt gradient).
@@ -512,7 +513,6 @@ The photocurrent reads negative at the p contact and the power delivered is −V
 import { compile, units } from 'driftlet';
 import { ohmic, semiconductor, siliconSunlight } from 'driftlet/kit';
 
-const light = siliconSunlight(); // one sun (AM1.5G): beams sun1–sun5
 const def = {
   T: 300,
   library: [semiconductor('Si')],
@@ -522,32 +522,29 @@ const def = {
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
   bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], // τ ≈ 0.6 µs in the p base: L ≈ 48 µm
-  light,
+  light: siliconSunlight(), // one sun (AM1.5G): beams sun1–sun5
   grid: { hmin: units.nm(1), hmax: units.um(1) },
 };
 const dev = compile(def);
 const sc = dev.solve(); // short circuit
 const oc = dev.solve({ from: sc, I: { right: 0 } }); // open circuit
 const Jsc = -sc.terminals.right.current;
-const fluxPatch = (suns) => // each beam's flux at `suns` suns
-  Object.fromEntries(Object.entries(light).map(([name, beam]) => [`light/${name}/flux`, suns * beam.flux]));
 // Superposition: the dark cell driven forward at J_sc sits at V_oc, while the minority carriers are
 // few enough (low injection) that their equations are linear.
-const dark = dev.edit(fluxPatch(0)); // a new device: no light
-const driven = dark.solve({ from: dark.carry(oc), I: { right: Jsc } }); // a state moves to it by carry
+const driven = dev.solve({ from: oc, light: 0, I: { right: Jsc } }); // light: a multiple of the definition's
 console.log(`J_sc ${Jsc.toFixed(2)} A/m², V_oc ${oc.terminals.right.V.toFixed(4)} V, dark at J_sc ${driven.terminals.right.V.toFixed(4)} V`); // => 250.28, 0.5446, 0.5450
 
 // On a page, the I–V curve as a slider moves (light, thickness, lifetime), in a Worker: `let w = await compileInWorker(def)`
 // (…/dist/worker.js). Every call awaited, the same code runs on compile(def)'s device, as here.
 let w = compile(def), s0; // the device now, and its last short-circuit state
-async function curve(patch) {
+async function curve(suns, patch) {
   if (patch) { // new hardware: an edit, made in the same Worker
     const next = await w.edit(patch);
     if (s0) s0 = (await next.carry(s0)).state; // carry the state you'll start from, then free the old
     w.release?.(); // frees a Worker's model (compile's has none)
     w = next;
   }
-  const short = await w.solve(s0 ? { from: s0, V: { right: 0 } } : {}); // from: undefined is refused
+  const short = await w.solve({ ...(s0 && { from: s0 }), V: { right: 0 }, light: suns }); // from: undefined is refused
   s0 = short.state;
   const Voc = (await w.solve({ from: s0, I: { right: 0 } })).terminals.right.V, points = [];
   for (let k = 0, s = s0; k <= 20; k++) { // to just past V_oc: beyond, the dark current swamps the axis
@@ -557,8 +554,8 @@ async function curve(patch) {
   }
   return { Voc, points };
 }
-console.log(`V_oc at a tenth of a sun ${(await curve(fluxPatch(0.1))).Voc.toFixed(4)} V`); // => 0.4852
-const thin = await curve({ ...fluxPatch(1), 'regions/p/length': units.um(20) }); // a fifth as thick, at one sun
+console.log(`V_oc at a tenth of a sun ${(await curve(0.1)).Voc.toFixed(4)} V`); // => 0.4852
+const thin = await curve(1, { 'regions/p/length': units.um(20) }); // a fifth as thick, at one sun
 // (V_oc falls too: pairs reach the ohmic back contact, where all recombine. With contacts that take one carrier each,
 // `ohmic({ carriers: ['h+'], phi: 'uncharged' })` at the back and 'e-' at the front, a thinner cell's V_oc rises)
 console.log(`20 µm: J_sc ${thin.points[0][1].toFixed(1)} A/m², V_oc ${thin.Voc.toFixed(4)} V`); // => 194.6, 0.5166

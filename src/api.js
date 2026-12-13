@@ -9,8 +9,8 @@
 //   dev.x (node positions, m), dev.gating ({ 'A|B': { k, inside, voltage } } per gated face).
 // Its verbs each take one options object and return one envelope (a result):
 //   { kind, ok, reason?, warnings: [{ code, message, detail, where?, note? }], diagnostics, state?, start?, …readouts }
-//   solve({ from?, V?, I?, R?, newtonOnly?, budgetMs?, numerics? })  state 'steady', done
-//   advance({ from?, by | to, V?, I?, R?, record?, rtol?, maxStep?, method?, step?, budgetMs?, promise?, numerics? })
+//   solve({ from?, V?, I?, R?, light?, newtonOnly?, budgetMs?, numerics? })  state 'steady', done
+//   advance({ from?, by | to, V?, I?, R?, light?, record?, rtol?, maxStep?, method?, step?, budgetMs?, promise?, numerics? })
 //                                                                  state 'stepped', done, trace with record
 //   impedance({ from, terminal = 'right', f | omega | rates, profiles?, numerics? })   f, omega, Z, Y, currents, points
 //                                                                  (currents: every terminal's, by name, per volt of the excited one's;
@@ -84,8 +84,10 @@
 // charge moved by a carry, its before and after, and amounts as carry.amount's), 'carry.amount' (a conserved total the
 // carry didn't keep: amounts, each what, before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
 // warnings"); none where nothing is past its threshold.
-// Controls: { V: { terminal: volts }, I: { terminal: A/m² into the device }, R: { terminal: Ω·m² } };
-// in advance a V or I may be a waveform, { t, values, repeat? } (the kit's pulse, square, triangle,
+// Controls: { V: { terminal: volts }, I: { terminal: A/m² into the device }, R: { terminal: Ω·m² }, light }, light
+// the definition's times a multiple, one for every source (0.5) or { source: multiple }: 1 the definition, 0 dark
+// (held by a call that doesn't name it as a terminal's drive is; a state's controls.light has every source's,
+// and is left out where all are 1); in advance a V, I or light may be a waveform, { t, values, repeat? } (the kit's pulse, square, triangle,
 // ramp), on the state's clock, its knots the step control's breakpoints. Options that collide are
 // named apart: the call's accuracy knobs at the top (advance's rtol, maxStep, method, step), solver
 // internals under numerics, checked by name.
@@ -116,7 +118,7 @@
 // interfaces['A|B'] = { flux: { species }, displacement, gates, planes, adsorbates, rates, made,
 // oneWay, diffuse, V, dipole, sheetCharge (a pinned or capacitive face's), and on a conductor face with a surface theta { species } and bare } (V
 // and dipole throw why where the face has none: readout.js
-// faceReadouts), ports[name], bulkReactions, light[name] = { rate, total }, amounts (what the device
+// faceReadouts), ports[name], bulkReactions, light[name] = { rate, total, multiple }, amounts (what the device
 // conserves: [{ label, amount, closed }]), electrolytes, mixtures, and the indicators (electrodes['A|B'],
 // resolution, layers, neutralBulk, gridLayers). On a failed result each
 // readout it lacks, and its state, throws a ResultError naming the reason when read; those
@@ -258,7 +260,7 @@ function budgetOf(verb, opts) {
 }
 
 // options a verb names so as to refuse them by name, planned and not built: not offered in its list
-const PLANNED = ['light', 'until'];
+const PLANNED = ['until'];
 function checkOptions(verb, opts, known, spec) {
   need(opts === undefined || isObj(opts), `${verb} takes one options object in 2.0, ${verb}({ … })${verb === 'advance' ? ": advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)" : verb === 'impedance' ? ": impedance({ from, f: [...] }) about a steady state (from: dev.solve(…); 2.0 doesn't solve one for you)" : ''}`);
   for (const k of Object.keys(opts ?? {})) {
@@ -273,7 +275,7 @@ function checkOptions(verb, opts, known, spec) {
       const inner = nearest(k, new Set(numericsAllowed(verb)));
       if (inner) near = `numerics.${inner.split(' ')[0]}`;
     }
-    // (the list leaves out what is planned and refused by name when given: light, until)
+    // (the list leaves out what is planned and refused by name when given: until)
     need(false, named(spec, `${verb}: ${JSON.stringify(k)} is not an option${near ? `: did you mean ${near}?` : ''} (${verb} takes ${known.filter((o) => !PLANNED.includes(o)).join(', ')})`));
   }
 }
@@ -356,9 +358,36 @@ const DEAD = 'nothing passes it: its contact connects no charged species and has
 // and its V a gauge, so it holds V = 0 and takes no I, R or V(t) (a diode with its right end sealed would
 // "solve" at 0.5 V passing 0)
 const LONE = "it is the only terminal anything passes (every other is sealed: no connected charged species, no capacitive or pinned plate), so by charge conservation its current is 0 at any drive and its V only moves every level together (a gauge). Give another end a contact that conducts (the kit's ohmic({ V })) or a plate";
-function controlsOf(verb, opts, terminals, { waves = false, dead = [], lone = null } = {}) {
-  need(opts.light === undefined, `${verb}: light as a control of the call (light: { sun: flux }) is planned, not built yet: a light's flux is the definition's, dev.edit({ 'light/sun/flux': … })`);
+// The call's light: a multiple of what the definition gives, one for every source or { source: multiple }, by name
+// → { name: multiple or waveform }. sources: [{ name, kind: 'flux' | 'rate', dark }], the definition's. (Also live's)
+const MULTIPLE = "a multiple of the definition's light, a number ≥ 0 (1 is the definition, 0 is dark)";
+export function lightOf(where, light, sources, { waves = false } = {}) {
+  const prefix = where ? `${where}: ` : '', names = sources.map(({ name }) => name);
+  need(light !== null && !Array.isArray(light), `${prefix}light is one multiple for every source (light: 0.5) or one each by name (light: { ${names[0] ?? 'sun'}: 0.5 }), got ${JSON.stringify(light)}`);
+  need(sources.length, `${prefix}light: this device has no light to turn: give its definition one, light: { sun: { material, flux, alpha } }, and light: 0.5 is then half of it`);
+  const given = isObj(light) && !isWave(light) ? Object.entries(light).map(([name, v]) => [`light.${name}`, v, [name]]) : [['light', light, names]], out = {};
+  for (const [path, v, to] of given) {
+    const of = sources.filter(({ name }) => to.includes(name));
+    need(of.length, `${prefix}${path}: no light '${to[0]}' (this device has ${names.join(', ')})`);
+    if (isWave(v)) {
+      need(waves, `${prefix}${path}: a waveform is a control of advance() (${where} holds a number)`);
+      checkWave(v, `${prefix}${path}`);
+      v.values.forEach((x, k) => need(x >= 0, `${prefix}${path}.values[${k}] must be ${MULTIPLE}, got ${x}`));
+    } else need(typeof v === 'number' && Number.isFinite(v) && v >= 0, `${prefix}${path} must be ${MULTIPLE}${waves ? ' or a waveform (the kit\'s pulse, square, …)' : ''}, got ${typeof v === 'number' ? v : JSON.stringify(v) ?? String(v)}`);
+    // (a multiple of nothing: a slider on it would stay dark without a word. 0 and 1 say what it is)
+    need(v === 1 || (isWave(v) ? v.values.every((x) => x === 0) : v === 0) || !of.every(({ dark }) => dark), `${prefix}${path}: its ${of[0].kind} is 0 in the definition, so every multiple of it is dark: give the definition the light that 1 stands for, and hold light: 0 where it is off`);
+    for (const { name } of of) out[name] = v;
+  }
+  return out;
+}
+export const lightSources = (light) => Object.entries(light ?? {}).map(([name, l]) => { const kind = l.rate !== undefined ? 'rate' : 'flux'; return { name, kind, dark: l[kind] === 0 }; });
+
+function controlsOf(verb, opts, terminals, { waves = false, dead = [], lone = null, sources = [] } = {}) {
   const ctl = {}, list = [];
+  if (opts.light !== undefined) {
+    ctl.light = lightOf(verb, opts.light, sources, { waves });
+    for (const [name, w] of Object.entries(ctl.light)) if (isWave(w)) list.push({ k: 'light', name, w });
+  }
   for (const k of ['V', 'I', 'R']) {
     const part = opts[k];
     if (part === undefined) continue;
@@ -394,7 +423,7 @@ export const fromAnotherCopy = (r) => r !== null && typeof r === 'object' && Obj
 /** @param {string} fn @param {any} r */
 export const anotherCopy = (fn, r) => `${fn}: this ${r.kind} result comes from another copy of driftlet loaded beside this one (a bundle beside /src/, two bundles, or two versions), which keeps its own results: load every entry (driftlet, driftlet/kit, driftlet/plot, driftlet/worker) from one place, all from …/src/ or all from …/dist/`;
 // Each result's device, its compiled model and the call that made it ({ verb, from: the state it started from
-// or null, controls: the call's V, I, R }), for the kit's check(r), which solves that device again (the
+// or null, controls: the call's V, I, R and light }), for the kit's check(r), which solves that device again (the
 // result knows its device). Internal: not exported from index.js.
 const owners = new WeakMap();
 // (each advance's returned state → the past waveforms said along its chain, advance.past-waveform: once a chain)
@@ -405,6 +434,14 @@ const pastSaid = new WeakMap();
 // budgetMs })" would freeze a triangle sweep, silent)
 const wavesOn = new WeakMap();
 export const ownerOf = (r) => owners.get(r) ?? null;
+// A state saved before light was a control has no multiples in its drive samples: its light is the definition's.
+function litState(model, state) {
+  const n = model.layout.drives, old = (V) => V instanceof Float64Array && V.length === model.terminals.length && V.length < n;
+  const lit = (V) => (old(V) ? Float64Array.from({ length: n }, (_, k) => V[k] ?? 1) : V), h = state.history;
+  if (!old(state.driveSample) && !old(h?.previous?.V)) return state;
+  const at = (x) => (old(x?.V) ? { ...x, V: lit(x.V) } : x);
+  return { ...state, driveSample: lit(state.driveSample), ...(h?.previous && { history: { ...h, previous: at(h.previous), ...(h.milne?.oldest && { milne: { ...h.milne, oldest: at(h.milne.oldest) } }) } }) };
+}
 // each device's compiled model and translation, for the kit's describe(def) (internal, as ownerOf)
 const internals = new WeakMap();
 export const internalsOf = (dev) => internals.get(dev) ?? null;
@@ -807,7 +844,7 @@ export class CompiledDevice {
     const copied = point && typeof state.kind === 'string';
     need(isObj(state) && state.u instanceof Float64Array && state.modelKey !== undefined, `${verb}: from must be a state (r.state) or a result (r), got ${copied ? `a copy of a ${state.kind} result (spread, cloned or posted), which is no longer a result: pass its state, from: r.state` : point ? "a branch's point: pass its state, from: point.state (or the branch result, from: br, for its end)" : Array.isArray(state) ? 'an array' : typeof state}`);
     need(stateModel(this.#model, state), `${verb}: from is a state of another device: carry it first, dev.carry(state) (a regrid or an edit maps a state by its own rule, never by its index)`);
-    return state;
+    return litState(this.#model, state);
   }
   #steady(state, verb) {
     need(state, `${verb}: ${verb === 'impedance' ? "about a steady state: from: dev.solve(…) (2.0 doesn't solve one for you, so the state you read Z about is the one you have)" : verb === 'branch' ? 'from a steady state: from: dev.solve(…)' : 'of a steady state: from: dev.solve(…)'}`);
@@ -838,7 +875,7 @@ export class CompiledDevice {
     need(arguments.length <= 1, 'solve takes one options object, with every option in it: dev.solve({ from: r, V: { right: 0.4 } }) (a second argument would be ignored)');
     const budget = budgetOf('solve', opts);
     need(opts.newtonOnly === undefined || typeof opts.newtonOnly === 'boolean', 'solve: newtonOnly is true or false');
-    const from = this.#from(opts, 'solve'), { ctl } = controlsOf('solve', opts, this.terminals, { dead: this.#dead, lone: this.#lone }), numerics = { ...numericsOf('solve', opts.numerics), ...budget };
+    const from = this.#from(opts, 'solve'), { ctl } = controlsOf('solve', opts, this.terminals, { dead: this.#dead, lone: this.#lone, sources: lightSources(this.#def.light) }), numerics = { ...numericsOf('solve', opts.numerics), ...budget };
     need(!opts.newtonOnly || from, 'solve: newtonOnly converges from a state or says why: give from (a cold start is the full policy, solve() without newtonOnly)');
     // (a cold solve's last accepted state, its factor still held: what the grid's estimate is read from)
     const own = numerics[ACCEPTED];
@@ -868,7 +905,7 @@ export class CompiledDevice {
     // (a cold start begins at the c0 written: one off neutrality in a strictly neutral region can't be
     // started from, so it's refused by name here, where a cold solve, which keeps only sealed totals, is not)
     if (!from) { const off = c0OffNeutral(this.#model.spec); if (off) need(false, `advance: a cold start begins at each region's c0, and ${off}`); }
-    const { ctl, waves } = controlsOf('advance', opts, this.terminals, { waves: true, dead: this.#dead, lone: this.#lone });
+    const { ctl, waves } = controlsOf('advance', opts, this.terminals, { waves: true, dead: this.#dead, lone: this.#lone, sources: lightSources(this.#def.light) });
     const t0 = from?.time ?? 0;
     need((opts.by === undefined) !== (opts.to === undefined), "advance: give by (a duration, s) or to (a time on the state's clock, s), one of them");
     const t1 = opts.to ?? t0 + opts.by;
@@ -899,7 +936,7 @@ export class CompiledDevice {
     let drive = ctl;
     if (!clockProblem && waves.length) {
       drive = (t, side) => {
-        const out = { ...(ctl.V && { V: { ...ctl.V } }), ...(ctl.I && { I: { ...ctl.I } }), ...(ctl.R && { R: { ...ctl.R } }) };
+        const out = { ...(ctl.V && { V: { ...ctl.V } }), ...(ctl.I && { I: { ...ctl.I } }), ...(ctl.R && { R: { ...ctl.R } }), ...(ctl.light && { light: { ...ctl.light } }) };
         // (a jump at the call's end is the next call's: this one ends on its left side)
         for (const { k, name, w } of waves) out[k][name] = waveAt(w, t, t === t1 ? 'left' : side);
         return out;
@@ -922,18 +959,20 @@ export class CompiledDevice {
     // a chain of calls, since a paced loop hands one wave to every frame, and a warning on every frame after
     // its end is one no data tells from the mistake. And a wave ending at the call's start is past only where
     // the state already holds its last value: else the call applies its last edge)
-    const held = (k, name) => from?.controls?.[k]?.[name];
+    const held = (k, name) => from?.controls?.[k]?.[name] ?? (from && k === 'light' ? 1 : undefined);
+    // (what a wave drives, and its value there, in words)
+    const driven = (k, name) => (k === 'light' ? `light '${name}'` : `'${name}'`), amount = (k, v) => `${fig(v, 4)} ${k === 'I' ? 'A/m²' : k === 'R' ? 'Ω·m²' : k === 'light' ? 'times its definition' : 'V'}`;
     const past = waves.filter(({ k, name, w }) => !w.repeat && (w.t.at(-1) < t0 || (w.t.at(-1) === t0 && held(k, name) === w.values.at(-1))) && w.values.some((v) => v !== w.values[0]));
     const keyOf = ({ k, name, w }) => `${k}.${name}\u0000${JSON.stringify([w.t, w.values])}`, said = (from && pastSaid.get(from)) ?? null;
     const fresh = past.filter((p) => !said?.has(keyOf(p)));
     if (raw.ok && past.length) pastSaid.set(raw.state, new Set([...(said ?? []), ...past.map(keyOf)]));
-    if (raw.ok && fresh.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...fresh.map(({ k, name, w }) => ({ code: 'advance.past-waveform', message: `The waveform on '${name}' ended at t = ${fig(w.t.at(-1), 4)} s, before this call began (t = ${fig(t0, 4)} s), so '${name}' just stays at ${fig(w.values.at(-1), 4)} ${k === 'I' ? 'A/m²' : k === 'R' ? 'Ω·m²' : 'V'}. To start the wave now, pass shift(wave, r).`, detail: `${k}.${name}: the waveform ends at t=${w.t.at(-1)} s, no later than this call's start at t=${t0} s on the state's clock, so it holds its last value, ${w.values.at(-1)}, throughout: the clock is absolute, so if you meant it to start now, shift(wave, r) starts a wave at r's time (said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing)`, where: `${k}.${name}` }))] };
+    if (raw.ok && fresh.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...fresh.map(({ k, name, w }) => ({ code: 'advance.past-waveform', message: `The waveform on ${driven(k, name)} ended at t = ${fig(w.t.at(-1), 4)} s, before this call began (t = ${fig(t0, 4)} s), so ${driven(k, name)} just stays at ${amount(k, w.values.at(-1))}. To start the wave now, pass shift(wave, r).`, detail: `${k}.${name}: the waveform ends at t=${w.t.at(-1)} s, no later than this call's start at t=${t0} s on the state's clock, so it holds its last value, ${w.values.at(-1)}, throughout: the clock is absolute, so if you meant it to start now, shift(wave, r) starts a wave at r's time (said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing)`, where: `${k}.${name}` }))] };
     if (raw.ok) {
       const on = waves.filter(({ w }) => w.repeat || w.t.at(-1) > raw.state.time);
       if (on.length) wavesOn.set(raw.state, on);
-      const named = (name) => ['V', 'I', 'R'].some((k) => ctl[k]?.[name] !== undefined) || waves.some((x) => x.name === name);
-      const dropped = (from && wavesOn.get(from) || []).filter(({ name }) => !named(name));
-      if (dropped.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...dropped.map(({ k, name, w }) => ({ code: 'advance.waveform-dropped', message: `'${name}' was following a waveform, and this call doesn't name it, so it just stays at ${fig(from.controls?.[k]?.[name], 4)} ${k === 'I' ? 'A/m²' : k === 'R' ? 'Ω·m²' : 'V'}. Pass the wave again, ${k}: { ${name}: wave }, or name the value to hold.`, detail: `${k}.${name}: the call this state came from drove it by a waveform that goes on ${w.repeat ? '(it repeats)' : `to t=${w.t.at(-1)} s`} past where that call stopped, t=${t0} s, and this call doesn't name ${name}, so it holds the wave's value there, ${from.controls?.[k]?.[name]}, throughout: to continue the wave, pass it again (advance({ from: r, to, ${k}: { ${name}: wave }, budgetMs }), as each frame of a loop does); to hold it, name the value (${k}: { ${name}: ${from.controls?.[k]?.[name]} })`, where: `${k}.${name}` }))] };
+      const named = (kinds, name) => kinds.some((k) => ctl[k]?.[name] !== undefined);
+      const dropped = (from && wavesOn.get(from) || []).filter(({ k, name }) => !named(k === 'light' ? ['light'] : ['V', 'I', 'R'], name));
+      if (dropped.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...dropped.map(({ k, name, w }) => ({ code: 'advance.waveform-dropped', message: `${k === 'light' ? `Light '${name}'` : `'${name}'`} was following a waveform, and this call doesn't name it, so it just stays at ${amount(k, held(k, name))}. Pass the wave again, ${k}: { ${name}: wave }, or name the value to hold.`, detail: `${k}.${name}: the call this state came from drove it by a waveform that goes on ${w.repeat ? '(it repeats)' : `to t=${w.t.at(-1)} s`} past where that call stopped, t=${t0} s, and this call doesn't name ${name}, so it holds the wave's value there, ${held(k, name)}, throughout: to continue the wave, pass it again (advance({ from: r, to, ${k}: { ${name}: wave }, budgetMs }), as each frame of a loop does); to hold it, name the value (${k}: { ${name}: ${held(k, name)} })`, where: `${k}.${name}` }))] };
     }
     const extra = { start: from ? 'from' : 'cold', ...(raw.trace && { trace: traceOf(raw.trace, opts.record?.probes?.length) }) };
     if (raw.ok) extra.state = raw.state;
@@ -1097,6 +1136,7 @@ export class CompiledDevice {
       s = state.state;
     }
     need(isObj(s) && s.u instanceof Float64Array && s.modelKey !== undefined, 'carry: give a state (r.state) or a result (r)');
+    if (stateModel(this.#model, s)) s = litState(this.#model, s);
     let raw;
     // (a state of this device's own family comes back as it is, at its own drive: carried onto the
     // definition's drive kind, a state held at I came back held at its V)

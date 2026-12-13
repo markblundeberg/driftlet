@@ -241,22 +241,25 @@
 /**
  * A terminal's drive by name: a held voltage V (its metal's electrons' level, V), a held current I
  * (A/m², into the device), a series resistance R (Ω·m²) behind its V. A terminal the call doesn't
- * name keeps the drive of the state it starts from.
- * @typedef {{ V?: Record<string, number>, I?: Record<string, number>, R?: Record<string, number> }} Controls
+ * name keeps the drive of the state it starts from. light multiplies the definition's: one number for
+ * every source, or one each by name (1 is the definition, 0 is dark), held like a drive.
+ * @typedef {{ V?: Record<string, number>, I?: Record<string, number>, R?: Record<string, number>, light?: number | Record<string, number> }} Controls
  */
 
 /**
- * advance()'s controls: a V or I may also be a waveform, on the state's clock.
- * @typedef {{ V?: Record<string, number | Waveform>, I?: Record<string, number | Waveform>, R?: Record<string, number> }} AdvanceControls
+ * advance()'s controls: a V, an I or a light may also be a waveform, on the state's clock.
+ * @typedef {{ V?: Record<string, number | Waveform>, I?: Record<string, number | Waveform>, R?: Record<string, number>,
+ *   light?: number | Waveform | Record<string, number | Waveform> }} AdvanceControls
  */
 
 /**
  * A device's state: a plain value, structured-cloneable, safe to keep or post to a Worker, and
  * opaque past these fields. status: 'steady' (a solve's or a branch's point), 'stepped' (an
  * advance's), 'carried' (a carry's, not yet solved) or 'initial'. time is its clock (s; a steady
- * state's may be absent, read as 0). controls is the drive it holds. A state of one device is
+ * state's may be absent, read as 0). controls is the drive it holds (light
+ * each source's multiple, left out where every one is 1). A state of one device is
  * another's only through carry().
- * @typedef {{ modelKey: string, status: 'steady' | 'stepped' | 'carried' | 'initial', time?: number, controls: Controls,
+ * @typedef {{ modelKey: string, status: 'steady' | 'stepped' | 'carried' | 'initial', time?: number, controls: Controls & { light?: Record<string, number> },
  *   errorBound?: number, u: Float64Array, uLo: Float64Array, [internal: string]: unknown }} State
  */
 
@@ -452,14 +455,14 @@
  * index); per species and node: mu (μ̄, J/mol; NaN where absent), c (mol/m³), V (μ̄/(zF), V), Vstd
  * ((μ° + zFφ)/(zF), V), muStd (μ° + zFφ, J/mol); flux (each species' toward +x across each segment);
  * terminals, interfaces and ports by name; bulkReactions; light by source name, each { rate (per node,
- * mol/(m³·s): its events, NaN outside its material), total (mol/(m²·s)) }; amounts, what the device
+ * mol/(m³·s): its events, NaN outside its material), total (mol/(m²·s)), multiple (the light of the state, 1 the definition's) }; amounts, what the device
  * conserves at its drive, each { label (in the definition's words), amount (mol/m²), closed (false
  * where a held current moves it), [] where the drive conserves nothing (every stretch open to a terminal
  * held at a voltage), a solve's and an advance's alike at one drive }; the indicators (electrodes by face name 'A|B'); time (s).
  * @typedef {{ x: number[], phi: number[], mu: Record<string, number[]>, c: Record<string, number[]>, V: Record<string, number[]>,
  *   Vstd: Record<string, number[]>, muStd: Record<string, number[]>, flux: Record<string, number[]>, region: number[],
  *   terminals: Record<string, TerminalReadout>, interfaces: Record<string, InterfaceReadout>, ports: Record<string, PortReadout>,
- *   bulkReactions: BulkReactionReadout[], light: Record<string, { rate: number[], total: number }>,
+ *   bulkReactions: BulkReactionReadout[], light: Record<string, { rate: number[], total: number, multiple: number }>,
  *   amounts: { label: string, amount: number, closed: boolean }[], electrodes: Record<string, ElectrodeReadout>, resolution: ResolutionReadout[],
  *   layers: LayerReadout[], neutralBulk: NeutralBulkReadout[], gridLayers: GridLayerReadout[], electrolytes: ElectrolyteReadout[],
  *   mixtures: MixtureReadout[], time: number }} Readouts
@@ -483,10 +486,10 @@
  * read from its interpolant), each terminal's V, current (into
  * the device) and passed (the charge passed since the call began, C/m²; currentError,
  * currentResolution and currentScale, the scale the promise judged it against, with the promise on);
- * total, each terminal's passed over the call; impulses
+ * light, each source's multiple, on a device that has one; total, each terminal's passed over the call; impulses
  * (a step's charge at a jump); probes[j][k], probe j at time k.
  * @typedef {{ t: number[], terminals: Record<string, { V: number[], current: number[], passed: number[], currentError?: number[], currentResolution?: number[], currentScale?: number[] }>,
- *   total: Record<string, number>, impulses: Impulse[], probes?: number[][] }} AdvanceTrace
+ *   light?: Record<string, { multiple: number[] }>, total: Record<string, number>, impulses: Impulse[], probes?: number[][] }} AdvanceTrace
  */
 
 /**

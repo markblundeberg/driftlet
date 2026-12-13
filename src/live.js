@@ -6,8 +6,9 @@
 // CONTRACT
 //
 // live(def, { worker?, onresult?, budgetMs?, promise? }) → a live device:
-// - set(controls): a drive, { V?, I?, R? } by terminal as a verb's controls (dev.solve's), merged into
-//   the drive the device holds (by terminal: naming I on one held at V switches it, as in a call). It
+// - set(controls): a drive, { V?, I?, R? } by terminal and light, as a verb's controls (dev.solve's), merged into
+//   the drive the device holds (by terminal: naming I on one held at V switches it, as in a call; light by
+//   source, one number for every source; a source an edit takes away takes its own along). It
 //   is a warm solve from the last good state with no recompile; if that fails, a cold solve of the
 //   device at the whole drive; if that fails too, the last good result stays (info.failed, its reason).
 // - edit(patch): a hardware change, as dev.edit(patch) ('/'-paths by name): the edited device, the last
@@ -41,7 +42,7 @@
 // input between solves. With worker: true, where the page's policy or the browser refuses the Worker, the
 // device runs so instead, and info.worker is false. budgetMs bounds an advance frame; a solve runs to its answer (in a worker it
 // never blocks the page).
-import { compile, CallError } from './api.js';
+import { compile, CallError, lightOf, lightSources } from './api.js';
 import { startInWorker } from './worker-device.js';
 import { need, isObj, options } from './kit-error.js';
 
@@ -53,13 +54,18 @@ const isChange = (kind) => kind === 'set' || kind === 'edit';
 const CLOSED = () => ({ ms: 0, failed: true, worker: false, reason: 'the live device was closed', error: 'the live device was closed' });
 
 // one set()'s controls, checked alone (a refusal names the fix): { V, I, R } by a terminal of the device,
-// each value a finite number. (The solve checks the rest: a terminal nothing passes, a light.)
-function controlsError(c, terminals) {
+// each value a finite number, and light as a call's. (The solve checks the rest: a terminal nothing passes.)
+function controlsError(c, device) {
+  const { terminals } = device;
   if (!isObj(c)) return `live.set takes controls, { V: { right: 0.4 } } (V, I, R by terminal), got ${Array.isArray(c) ? 'an array' : typeof c}`;
   for (const k of Object.keys(c)) {
+    if (k === 'light') {
+      try { if (c.light !== undefined) lightOf('live.set', c.light, lightSources(device.definition.light)); } catch (error) { return error.message; }
+      continue;
+    }
     if (!KINDS.includes(k)) {
       if (['contacts', 'regions', 'bulkReactions', 'species', 'materials', 'interfaces', 'ports', 'T', 'grid'].includes(k)) return `live.set takes controls in 2.0 ({ V: { right } }); a hardware change is live.edit(patch) ('/'-paths by name), a new definition live.define(def)`;
-      return `live.set: ${JSON.stringify(k)} is not a control (V, I and R, each by terminal)`;
+      return `live.set: ${JSON.stringify(k)} is not a control (V, I and R, each by terminal, and light)`;
     }
     if (!isObj(c[k])) return `live.set: ${k} is an object by terminal name, { ${k}: { right: … } }`;
     for (const [t, v] of Object.entries(c[k])) {
@@ -69,9 +75,9 @@ function controlsError(c, terminals) {
   }
   return null;
 }
-// a drive with a set()'s controls merged in, by terminal: I replaces V and R there; V or R replaces I
-function merged(drive, c) {
-  const out = { V: { ...drive.V }, I: { ...drive.I }, R: { ...drive.R } };
+// a drive with a set()'s controls merged in, by terminal: I replaces V and R there; V or R replaces I; light by source
+function merged(drive, c, device) {
+  const out = { V: { ...drive.V }, I: { ...drive.I }, R: { ...drive.R }, light: { ...drive.light, ...(c.light !== undefined && lightOf('live.set', c.light, lightSources(device.definition.light))) } };
   for (const k of KINDS) {
     for (const [t, v] of Object.entries(c[k] ?? {})) {
       if (k === 'I') { delete out.V[t]; delete out.R[t]; } else delete out.I[t];
@@ -80,8 +86,9 @@ function merged(drive, c) {
   }
   return out;
 }
-const sameDrive = (a, b) => KINDS.every((k) => Object.keys({ ...a[k], ...b[k] }).every((t) => a[k][t] === b[k][t]));
-const callControls = (drive) => Object.fromEntries(KINDS.filter((k) => Object.keys(drive[k]).length).map((k) => [k, drive[k]]));
+const DRIVES = [...KINDS, 'light'];
+const sameDrive = (a, b) => DRIVES.every((k) => Object.keys({ ...a[k], ...b[k] }).every((t) => a[k][t] === b[k][t]));
+const callControls = (drive) => Object.fromEntries(DRIVES.filter((k) => Object.keys(drive[k]).length).map((k) => [k, drive[k]]));
 
 /**
  * What a live device's step says beside its result.
@@ -137,7 +144,8 @@ export function live(def, opts) {
 
   let local = !worker;
   let device = null, compileError = null, closed = false, last = null;
-  let drive = { V: {}, I: {}, R: {} };
+  const undriven = () => ({ V: {}, I: {}, R: {}, light: {} });
+  let drive = undriven();
   let queue = [], busy = false;
   // (result and device read-only: a page that wrote lv.result would have been warmed from its own value)
   const api = /** @type {Live} */ ({
@@ -264,13 +272,13 @@ export function live(def, opts) {
     }
     const r = await next.solve();
     if (!r.ok) {
-      if (!device) { device = next; drive = { V: {}, I: {}, R: {} }; }
+      if (!device) { device = next; drive = undriven(); }
       else if (!local) next.close();
       return refused(r);
     }
     if (device && device !== next && !local) device.close();
     device = next;
-    drive = { V: {}, I: {}, R: {} };
+    drive = undriven();
     return { result: r, info: infoOf(r, 'cold') };
   }
 
@@ -289,9 +297,9 @@ export function live(def, opts) {
     let waiting = null; // (edits refused so far, to be tried with the next: two that only make sense together, a bath's ions, a T and its materials)
     for (const [k, j] of batch.entries()) {
       if (j.kind === 'set') {
-        const why = controlsError(j.arg, next.terminals);
+        const why = controlsError(j.arg, next);
         if (why) errors[k] = why;
-        else { const to = merged(nextDrive, j.arg); if (!sameDrive(to, nextDrive)) nextDrive = to; }
+        else { const to = merged(nextDrive, j.arg, next); if (!sameDrive(to, nextDrive)) nextDrive = to; }
       } else {
         try {
           const was = next;
@@ -305,6 +313,10 @@ export function live(def, opts) {
       }
     }
     if (errors.every(Boolean)) { drop(next); return { errors, error: errors[0] }; }
+    if (edited && Object.keys(nextDrive.light).length) {
+      const kept = new Set(Object.keys(next.definition.light ?? {})), light = Object.fromEntries(Object.entries(nextDrive.light).filter(([name]) => kept.has(name)));
+      if (Object.keys(light).length < Object.keys(nextDrive.light).length) nextDrive = { ...nextDrive, light };
+    }
     const ctl = callControls(nextDrive), good = last, said = (error) => `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}`;
     let r = null, start = 'cold';
     try {

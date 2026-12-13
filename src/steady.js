@@ -1462,7 +1462,7 @@ function voltageMarch(model, state, controls, options) {
   // (the controls in full, every terminal named: the drive sample's)
   const full = model.controlsOf(model.driveSample(controls)), t = held[0], name = model.terminals[t].name, target = full.I[name];
   if (!Number.isFinite(target) || forcedCurrent(model.layout, model.facts, kinds.map((k) => (k === 'I' ? 'I' : 'V')), t)) return null;
-  const Vm = variant(model, { [name]: 'V' });
+  const Vm = variant(model, { [name]: 'V' }).at(controls);
   const at = (V) => { const { [name]: _, ...I } = full.I; return { ...full, V: { ...full.V, [name]: V }, ...(Object.keys(I).length ? { I } : { I: undefined }) }; };
   const strip = (c) => { const { I, ...rest } = c; return I ? c : rest; };
   const V0 = full.V[model.terminals[v0].name];
@@ -1513,6 +1513,7 @@ function voltageMarch(model, state, controls, options) {
 function atRest(model, st) {
   const acc = new Float64Array(2);
   for (const c of model.layout.channels) {
+    if (c.lamp >= 0 && st.driveSample[c.lamp] === 0) continue; // (a light at 0 drives nothing)
     if (c.work) return false;
     if (c.carries !== 'species' || !c.law || !c.affinity || !c.inputs?.length) continue;
     const k = c.affinity.input < 0 ? c.inputs.length + c.affinity.input : c.affinity.input;
@@ -1805,7 +1806,8 @@ function turnsBack(trail) {
 // as light solves.
 const LIGHT_FROM = 1e-30;
 function lightHomotopy(model, state, controls, options) {
-  const lit = model.layout.channels.filter((c) => (c.work?.by === 'light' && c.law && c.params.length === 1) || c.generation);
+  const Vhat = vhat(model, controls);
+  const lit = model.layout.channels.filter((c) => (c.work?.by === 'light' && c.law && c.params.length === 1 && !(Vhat[c.lamp] === 0)) || c.generation);
   if (!lit.length) return null;
   const lamps = lit.some((c) => c.work?.by === 'light'), fed = lit.some((c) => c.generation);
   const what = `${lamps ? 'the light' : ''}${lamps && fed ? ' and ' : ''}${fed ? 'every reaction a fixed participant alone feeds' : ''}`;
@@ -2077,7 +2079,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   // the controls
   // (in volts and A/m², as the controls are given)
   const kinds = model.drive().terminalKinds, v0 = kinds.findIndex((k) => k !== 'I');
-  const value = Array.from(Vhat, (v, k) => v * (kinds[k] === 'I' ? FARADAY : model.VT));
+  const value = Array.from(Vhat.subarray(0, kinds.length), (v, k) => v * (kinds[k] === 'I' ? FARADAY : model.VT));
   // (and, where that start fails, from the definition's own drive, no terminal holding a current: equal
   // voltages are no rest for an electrode driven far from its couple's equilibrium, and there the start is
   // the target's hard problem again. bistable's mercury, peroxodisulfate reduced 2.2 V from its couple's E°,
@@ -2085,13 +2087,13 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   // by −3.5e5 RT from the flat cold guess, no damping finding descent), where at the definition's 0 V the
   // cold start converges and the ramp from there reaches −0.3 to −1.2 V, as a continuation from the last
   // solved voltages does)
-  const own = kinds.includes('I') ? null : Array.from(model.driveSample({}), (v) => v * model.VT);
+  const own = kinds.includes('I') ? null : Array.from(model.driveSample({}).subarray(0, kinds.length), (v) => v * model.VT);
   const level = value.map((v, k) => (kinds[k] === 'I' ? 0 : value[v0]));
   const starts = [level, ...(own && !own.every((v, k) => v === level[k]) ? [own] : [])].filter((s) => !value.every((v, k) => v === s[k]));
   if (!starts.length) return result;
   let eq = starts[0];
   const at = (f) => {
-    const c = { V: {} };
+    const c = { V: {}, ...(controls.light && { light: controls.light }) };
     model.terminals.forEach((t, k) => { const x = eq[k] + f * (value[k] - eq[k]); if (kinds[k] === 'I') (c.I ??= {})[t.name] = x; else c.V[t.name] = x; });
     return c;
   };
