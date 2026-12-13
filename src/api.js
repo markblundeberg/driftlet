@@ -61,7 +61,8 @@
 // longer than kT/(qE): conditions.js), 'grid.front' (in a transient, a front still inside a contact's or a reacting face's
 // first cell, its flux unresolved: conditions.js), 'cold.sealed', 'statistics.debye-huckel',
 // 'statistics.degenerate', 'statistics.concentrated' (an ideal solution's solutes past 10 mol/L at a node:
-// conditions.js), 'solve.unbounded', 'solve.frozen' (a reaction far from equilibrium that nothing balances, at a
+// conditions.js), 'definition.barrier' (a pinned contact holding a carrier far inside its band), 'definition.beam-twice' (two
+// sources that look like one beam, each taking all of it), 'solve.unbounded', 'solve.frozen' (a reaction far from equilibrium that nothing balances, at a
 // rate below the solve's resolution: steady.js frozenReactions), 'advance.change-floor', 'advance.runaway' (a held current
 // past an electrode's limiting current: its exhausted species, the limit, V's rate), 'advance.unstable-rest'
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
@@ -79,8 +80,7 @@
 // 'advance.waveform-dropped' (a state whose call drove a terminal by a waveform that goes on past where it
 // stopped, continued by a call that doesn't name that terminal: held at the wave's value there),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
-// covering under half its region: a profile is in device x), 'definition.barrier' (a pinned contact holding a carrier far
-// inside its band), 'definition.beam-twice' (two sources that look like one beam, each taking all of it), 'transport.doping-mobility' (lightly doped
+// covering under half its region: a profile is in device x), 'transport.doping-mobility' (lightly doped
 // Si mobility at 10¹⁷ cm⁻³ of dopants or more), 'units.D' (a definition's D over 1 m²/s),
 // 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after, and amounts as carry.amount's), 'carry.amount' (a conserved total the
