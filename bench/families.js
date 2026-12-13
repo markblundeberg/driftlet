@@ -7,11 +7,11 @@
 // diffuse layer can require a wider edge cell than the draw gave it.
 //
 // families[name](r) → { def, params, plan }: plan says what stress does with the device (bench/stress.js).
-import { EPS0, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
+import { AVOGADRO, EPS0, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
 import { DEFAULTS as GRID_DEFAULTS } from '../src/grid.js';
 import { ohmic, bath, aqueous, semiconductor, metal, half, vacuumZeroCharge, trap, trapC0, hodgkinHuxley, IONS } from '../src/kit.js';
 import { ocvTable } from '../src/ocv.js';
-import { rkConvex } from '../src/statistics.js';
+import { rkConvex, dhCompositionAdmissible } from '../src/statistics.js';
 import { TABLES, voltageOf } from './curves.js';
 
 // --- a seeded generator per case (1.x's, bench/stress.js)
@@ -415,11 +415,15 @@ export const wider = {
 
   // Solutions that aren't ideal: ions on a lattice against a plate, Debye and Hückel's between two baths, a solute with Redlich and Kister's excess.
   crowd(r) {
-    const kind = r.pick(['lattice', 'lattice', 'debye', 'debye', 'kister']), zc = kind === 'debye' ? r.pick([1, 1, 2, 3]) : r.pick([1, 1, 2]), L = r.log(-7.5, -5), shape = round(r, L), c1 = r.log(...(kind === 'debye' ? [-1, zc > 1 ? 0.7 : 1.7] : [0, 3.3])), far = c1 * r.log(-1, 0);
-    const solvent = kind === 'debye' ? r.pick([78.3, 78.3, 36, 25]) : 78.3, plate = kind === 'lattice' ? r.chance(0.8) : r.chance(0.3), epsr = plate || r.chance(0.5) ? solvent : 0, salt = (v) => ({ 'M+': v, 'X-': zc * v, ...(kind === 'kister' && { S: r.u(0.05, 0.9) * 2e4 }) }), cMax = r.log(3.5, 4.5);
+    const kind = r.pick(['lattice', 'lattice', 'debye', 'debye', 'kister']), zc = kind === 'debye' ? r.pick([1, 1, 2, 3]) : r.pick([1, 1, 2]), L = r.log(-7.5, -5), shape = round(r, L), drawn = r.log(...(kind === 'debye' ? [-1, zc > 1 ? 1.7 : 2] : [0, 3.3])), less = r.log(-1, 0);
+    const solvent = kind === 'debye' ? r.pick([78.3, 78.3, 36, 25]) : 78.3, apart = r.pick([0, 3e-10, 4.5e-10, r.u(2e-10, 9e-10)]), Q = (F * F) / (solvent * EPS0 * RT);
+    // (Debye and Hückel's, where its law has that composition: a third under its fold)
+    let c1 = drawn;
+    while (kind === 'debye' && !dhCompositionAdmissible([5, 2, Q, Q / (4 * Math.PI * AVOGADRO), apart, 1000, 1000, zc, -1], [1.5 * c1, 1.5 * zc * c1])) c1 /= 1.5;
+    const far = c1 * less, plate = kind === 'lattice' ? r.chance(0.8) : r.chance(0.3), epsr = plate || r.chance(0.5) ? solvent : 0, salt = (v) => ({ 'M+': v, 'X-': zc * v, ...(kind === 'kister' && { S: r.u(0.05, 0.9) * 2e4 }) }), cMax = r.log(3.5, 4.5);
     let excess;
     do excess = Array.from({ length: r.pick([1, 2, 3]) }, () => r.u(-3, 0.9)); while (!(rkConvex(excess).least > 0.02));
-    const statistics = kind === 'lattice' ? [{ type: 'lattice', species: ['M+', 'X-'], cMax }] : kind === 'debye' ? [{ type: 'debye-huckel', species: ['M+', 'X-'], ...(epsr === 0 && { epsr: solvent }), a: r.pick([0, 3e-10, 4.5e-10, r.u(2e-10, 9e-10)]) }] : [{ type: 'redlich-kister', species: ['S'], cMax: 2.2e4, A: excess.map((v) => v * RT) }];
+    const statistics = kind === 'lattice' ? [{ type: 'lattice', species: ['M+', 'X-'], cMax }] : kind === 'debye' ? [{ type: 'debye-huckel', species: ['M+', 'X-'], ...(epsr === 0 && { epsr: solvent }), a: apart }] : [{ type: 'redlich-kister', species: ['S'], cMax: 2.2e4, A: excess.map((v) => v * RT) }];
     const near0 = salt(c1), away = salt(plate ? c1 : far), debye = Math.sqrt((solvent * EPS0 * RT) / (F * F * c1 * (zc * zc + zc)));
     const def = {
       T, species: [{ name: 'M+', z: zc, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, ...(kind === 'kister' ? [{ name: 'S', z: 0, cRef: 1000 }] : [])],
