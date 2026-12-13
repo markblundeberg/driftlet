@@ -1227,154 +1227,114 @@ Tests: warnings.test.js, warning-words.test.js, definition-cautions.test.js.
 
 ### Carry, regrid and edit
 
-`src/carry.js` holds three verbs, `regrid`, `edit` and `carry`, and the drive variants they start
-from; its contract is at its head. A drive's kind is a control of the call: `variant(model, kinds)` compiles the
-definition with a terminal held at V, at I, or at V behind R, once per kind set, held by the family
-of the model it came from. Every verb starts at `atCall(model, state, controls)`: it runs on the
-state's own variant (a state names it by its key; its controls name each terminal's kind, R by
-value), switches where the call names another kind (I on a terminal held at V, R, V on one held at
-I), carrying the state across exactly, and fills each terminal the call doesn't name with the
-state's drive (cold, the definition's). `solve(model, s, { I: { left: I0 } })`
-from a state held at V switches the terminal; at the state's own current it returns the state (to
-3e-15 RT, no Newton iteration), and Z at the held current is 1/Y at the held voltage.
+carry.js holds `regrid`, `edit` and `carry`, and the drive variants they start from. **Its contract,
+at its head, states the rules by number; this section says why they are what they are.**
 
-`regrid(model, grid)` and `edit(model, patch)` compile new models from the model's own copy of its
-definition (`model.definition`, `model.options`). A regrid's device options replace the definition's
-grid and every region's own grid but those it names in `regions`. An edit's patch is `'/'`-paths by
-name (a region or port by its name, a face by `'A|B'`, an element without a name by its position),
-each value replacing what's there whole; the grid, a terminal's drive and a region's c0 are refused
-as other verbs' jobs (regrid; a control of the call; a cold start).
+**A drive's kind is a control of the call.** `variant(model, kinds)` compiles the definition with a
+terminal held at V, at I or behind R, once per kind set. Every verb starts at
+`atCall(model, state, controls)`, which runs on the state's own variant, switches where the call
+names another kind, carrying the state across exactly, and fills each terminal the call doesn't name
+with the state's drive. **A steady state stays steady, but loses its `errorBound`:** that bounded
+the other problem's root.
 
-`carry(model, state)` maps a state of the device model was made from (found through regrid's, edit's
-and the variants' lineage, or `{ from }`). Across an edit of T it first puts the old state in the new
-T's units by what it means (rule 1a: each node's composition kept, φ within a region and a held V in
-volts, with the new material's μ° in its levels and the Donnan jump at the kept composition): copied as unknowns, 100 mM of KCl beside its bath came
-out 0.018 mM carried from 280 to 310 K, silently, and axon.html's temperature slider then crawled
-through a diffusion from its bath. That lineage is weak: each model holds its parent through a
-`WeakRef`, so a chain of edits keeps no model it came from once the job that made it ends (a state
-holds only its model's key). The facade's `dev.carry` passes `{ from }` always: each state a device
-returns keeps that device's model (a `WeakMap` from the state, and from its `u` and `uLo`, so a spread
-copy counts, to the model, live while the state is), and
-each model knows its lineage, a token one `compile()` shares with every regrid and edit of it, so a
-state carries between any two devices of one lineage, either way, and is refused from another. (Not
-`WeakRef`s there: a `WeakRef` keeps its target until the job that made or read it ends, so a
-synchronous sweep of edits would hold every model until it returned. In a Worker, a state arrives as
-a copy, which no device returned: worker-thread.js finds its device by key among those it holds in
-the same lineage, and `live()` releases each worker device an edit replaced, rather than waiting for
-the page's `FinalizationRegistry`, which a page that allocates little may not run for many ticks:
-without it, 30 ticks held 159 MiB in the worker.) Onto another device it keeps each terminal's kind of drive,
-landing on the variant of model's family that holds it as the state's device did (unless model is a
-variant that switched that terminal itself), so a solve that names nothing keeps the state's drive;
-`dev.carry(state)` of a state of its own family returns it as it is:
+**Lineage.** `regrid` and `edit` compile from the model's own copy of its definition. An edit's
+patch is `'/'`-paths by name, each value replacing what's there whole; the grid, a terminal's drive
+and a region's c0 are other verbs' jobs. A state belongs to its device, by key, and is refused by
+any other, naming carry.
+- The facade's states each keep their model (a `WeakMap` from the state, and from its `u` and `uLo`,
+  so a spread copy counts), and a state carries between any two devices that share one `compile()`'s
+  lineage token. **Rejected: `WeakRef`s there:** one keeps its target until the job that read it
+  ends, so a synchronous sweep of edits holds every model.
+- In a Worker a state arrives as a copy, found by its key among the devices the Worker holds, and
+  `live()` releases each one an edit replaced. **Rejected: waiting for the page's
+  `FinalizationRegistry`,** which may not run for many ticks.
 
-| What changed | What carry keeps | How |
-| --- | --- | --- |
-| nothing (the same key) | the state itself | returned as it is |
-| a drive's kind (a variant) | everything, exactly; a steady state stays steady (not its `errorBound`, which bounded the other problem's root: a solve bounds it again) | the new terminal's V the old drive's; the switched drive the state's own: I its readout current, V its voltage, a source behind R at V + I·R |
-| the grid | a node's unknowns at its place: region by name, fraction along it; every conserved stretch's amount; a face's, port's and terminal's own unknowns by name | linear between old nodes, copied (both words) at one; then rule 2 and 3 below |
-| a region's length | the same, by fraction | every concentration, the profile stretched with the region; a sealed total still c0's goes to what a cold start of the new device holds, and each box's net charge stays (rule 2d) |
-| a material constant (ε, D, μ°, statistics) | levels where the stretch is open, amounts where it is sealed | rule 2 and 3 |
-| a contact's kind (a bath ⇄ a plate) | as above, by what the new device conserves | a bath's held edge box counts in what a seal then keeps |
-| a reaction added or removed | each stretch's amount where the new drive conserves it | the new combinations' targets the carried amounts' |
-| a face's structure (a dipole, a capacitance) | levels and amounts as above; φ̂ by Gauss | its own unknowns by name |
-| a species, region or port added or removed; regions reordered or renamed; any unknown with no counterpart | refused, by name | the reason says what carry would have to invent or destroy |
+**What carry keeps.**
 
-Rule 2: what can't change in no time is the amount in each place. Every store's amount is the old
-one's, box by box, at any drive, and φ, the levels and the driven voltages follow from them on the new
-device's rows. (Keep an ion's level instead and let φ move, and the ion has drifted: a perovskite cell's
-vacancies, of D 1e-17 m²/s, crossed it in the carry of a doping edit at open circuit, every total exact and V_oc
-55 mV off.) An ion that a contact held at a voltage feeds, with
-nothing but diffusion between, has to be able to screen, so it is carried at the level that holds its amount, beside a φ that goes with
-the contact's (`follow`). Where that φ goes is read in the contact's own box: to where the ions it holds have the net charge they had. Nothing in that
-asks what was edited or how it was written, so a bath by its composition and the same links written out carry alike, as do a μ° under a bath and the
-same shift in the reaction, a reference electrode, and a temperature with its materials. Where a current drives the contact, φ stays and V goes the other
-way, so a wire's change of reference moves V by just that and no ion. Behind a membrane's leak an ion keeps its amounts, as behind a wall, and so do a cell's anions that its membrane blocks and an ion adsorbed on an electrode; so a patch whose
-capacitance doubles keeps its charge at open circuit and halves its voltage.
+| What changed | What carry keeps |
+| --- | --- |
+| nothing (the same key) | the state itself |
+| a drive's kind | every unknown, exactly; the switched drive is the state's own (I its current, V its voltage, a source at V + I·R) |
+| the grid | levels at their place, then each conserved total; a species that doesn't move, by place |
+| a region's length, or the cross-section | every concentration; a sealed total still c0's goes to what a cold start of the new device holds |
+| a material constant, a face, a contact's kind, a reaction | each box's amount, except what a reservoir feeds (below); φ, levels and driven voltages follow |
+| T | each node's composition; φ within a region and a held V in volts |
+| a species, region or port added or removed; regions reordered or renamed | refused, by name |
 
-Electrons and holes, by name or by the `band` their material gives them, keep their levels. It isn't a matter of right: keep their amounts and the kilovolts don't come, as long as a doping brings its carriers with it.
-But the state then starts a dielectric time away from anything a page shows. On an npn transistor a steady solve from it took 128 iterations for 6, a frame after it five times
-the steps, and the first instant read 10⁷ A/m².
+**What can't change in no time is the amount in each place** (rule 2). φ, the levels and the driven
+voltages follow on the new device's rows. **Rejected: keeping an ion's level and letting φ move:**
+the ion has then drifted in no time, with every total exact (a perovskite's vacancies crossed it in
+a doping edit, V_oc 55 mV off).
+- **An ion that a contact held at a voltage feeds,** with nothing but diffusion between, must be
+  able to screen, so it's carried at the level that holds its amount, beside a φ that goes with the
+  contact's (`follow`). Where that goes is read in the contact's own box: to where the ions it holds
+  have the net charge they had, which asks nothing of what was edited or how it was written. At a
+  driven contact φ stays and V goes the other way. Behind a membrane's leak an ion keeps its
+  amounts.
+- **Electrons and holes** (by name or `band`) keep their levels. **Rejected: their amounts:** as
+  right, but the state then starts a dielectric time away from anything a page shows, at 1e7 A/m²,
+  and a steady solve from it takes twenty times the iterations.
+- **Across T** the old state is first put in the new thermal units, by volts and J/mol. **Rejected:
+  copying the unknowns,** which changes the amounts silently.
 
-A length (rule 2d) isn't something the ions go through. The definition writes densities, so a longer region brings its fixed charge, and
-its ions have to come with it: kept as they were, 20 nm more of a perovskite held a net charge of 0.05 C/m², which the contacts' carriers hid, and J_sc fell from
-221 to 42 A/m² with every book balanced. `restock` puts the old state's amounts in the new lengths, and the edit then goes node to node as any other. One question is asked, once,
-of the state on its own nodes: is each total nothing changes still what c0 made it? The answer is kept with the state (`state.recipe`, each total's difference from c0's, or null for a
-history) through every carry, solve and frame after, since in another section or on other nodes the same amounts would look like neither. Those totals (`writtenTotals`) change by what c0 makes of the new device beside what it made of the old,
-so a cell holds what its own cold start would, whatever the path. What c0 makes is its integral (`madeOf`), not its sample on some nodes: ten cells can miss a narrow pulse of salt
-that two hundred see, and a film that has long since mixed doesn't care. So onto other nodes alone every total stays, with one exception. A graded fixed charge is read
-afresh on the new nodes, its sample is another charge by parts in a million, and the ions set beside it have to follow by that much, or a film with no carriers to hide it stands at
-kilovolts. They do, by that charge and no more (`resampled`), each in proportion to $`z^2c`$. Both are the device's own and not the path's, so a slider dragged through any grids and back leaves
-nothing behind. The length itself goes in where the region is neutral (`cellsBefore`). Stretched whole, a MOS capacitor's depletion layer was a tenth wider and a tenth full of
-new dopants with their holes, where there can be none: at an open contact its voltage came out 0.14 V off, and the holes took the next step hundreds of tries to sweep out. A layer is as
-wide as its charge and voltage make it, so each old cell grows by $`e^{mw}`$, $`w`$ near 1 where the charge is a small part of the ions' and φ goes by little over a Debye length, and near 0 in
-a layer; only where the layers leave no room does everything stretch. Past a port's window the new piece is made of the neighbouring solution, neutral, and the electrode's charge
-stays in the window (`atWindows`). The profile is that lengthened one, and as near to it
-as those totals and each box's net charge allow: $`c\,e^{\Sigma x\lambda - z\psi}`$, one $`\lambda`$ per total, with $`x`$ what the species counts in it, and one
-$`\psi`$ per box. The $`\lambda`$ are per total and not per species so that a pair at equilibrium stays there: lengthened with each isomer given its own c0,
-a film at rest started to react. An ion that can't move takes no $`\psi`$, so a background of them is carried as the same charge written `fixedCharge`.
+**Onto new nodes** (rule 2a) the old device goes on them first, unedited (`onNodes`), and the edit
+then goes node to node. In that one step the ions that move keep their levels. **Rejected:
+interpolating each ion's amounts:** two ions a part in 1e6 apart are a charge through the bulk,
+kilovolts with every total exact. At kept levels they screen each other.
+- Each conserved total then gets one unknown λ, the levels of its stretches moving together with any
+  driven voltage that stores no charge (`meetLaws`, Newton by differences). A medium's net charge is
+  an unknown and an equation in place of its largest ion's (`movesOf`). **Rejected: each ion's own
+  shift alone:** the direction that moves every ion by its charge and φ with them changes nothing
+  but the walls' charge, which those differences can't show.
+- What doesn't move (a trap, a fixed ion, a port's surface) is spread by place, an old box's amount
+  evenly over the new boxes it overlaps, so it keeps its density.
 
-What the tests of a carry kept missing, two reviewers found in an hour each, and it was always one kind of thing: the same device and edit, said another way, gave
-another answer. `npm run carry` asks that of random small devices (species in reverse, a bath or its links, two halves of an edit, two edits in either order, there and
-back, a nanokelvin more, carriers under other names), whether an instant edit moved what no instant can, and whether another grid changed what the device holds.
+**A length isn't a process** (rule 2d). The definition writes densities, so a longer region brings
+its fixed charge and its ions with it. **Rejected: keeping a film's ions as they were:** the added
+background is a net charge that the carriers hide, and the current is wrong with every book
+balanced.
+- `restock` puts the old amounts in the new lengths. Each total still what c0 made it changes by
+  what c0 makes of the new device (`writtenTotals`), whatever the path. Whether it still is c0's is
+  asked once and kept with the state (`state.recipe`). **Rejected: asking again after each edit:**
+  in another section or on other nodes the same amounts look like neither.
+- What c0 makes is its integral (`madeOf`). **Rejected: its sample on the nodes:** ten cells can
+  miss a pulse that two hundred see.
+- Onto other nodes alone every total stays, except that a graded fixed charge is read afresh and the
+  ions beside it follow by that charge (`resampled`), or a film with no carriers stands at
+  kilovolts.
+- **The length goes in where the region is neutral** (`cellsBefore`), each old cell growing by how
+  little charge it holds. **Rejected: stretching the whole region:** a depletion layer, as wide as
+  its charge and voltage make it, fills with dopants and holes where there can be none. Past a
+  port's window the new piece is neutral solution, and the electrode's charge stays (`atWindows`).
+- The profile is then as near the lengthened one as the totals and each box's net charge allow: one
+  multiplier per total. **Rejected: one per species:** a pair of isomers at equilibrium starts to
+  react.
 
-Onto new nodes (rule 2a) the old device is put on them first, unedited (`onNodes`, compiled on the new
-device's cells), and the edit then goes node to node. The first step is the one place where levels are kept for the
-ions that move: each ion's amounts interpolated by themselves leave two ions a part in 10⁶ apart as charge through
-the bulk, and with every total exact a 100 µm cell regridded at open circuit started at −4 kV. At kept levels φ
-follows by Gauss and they screen one another, and since nothing but the grid has changed, what they move is its error.
-Each conserved total then gets one unknown λ: the levels of its stretches, weighed as it weighs them, move
-together by λ, and with them the voltage of a contact that stores no charge of its own. Along such a direction no
-exchange with a contact changes its affinity, so two contacts on one stretch stay equal. Newton finds the λs on the
-projected state, its slopes by differences (`meetLaws`), an ion's total on its logarithm: 5 to 15 projections of
-2 to 4 ms. One direction is stiff: every ion of a medium shifted by its charge number, φ with them, changes
-nothing but the charge on the walls, 1e-5 to 1e-9 of the ions, and differences along one ion's own shift can't show
-it. So each medium's net charge is an unknown and an equation in place of its largest ion's (`movesOf`). Where the medium is
-strictly neutral that charge answers to nothing and is skipped; where a reservoir's ion screens the others it isn't stiff, and isn't used.
-A species that doesn't move (a trap's two states, a fixed ion, a redox site, a port's surface) is spread by place: an old box's
-amount evenly over the new boxes it overlaps, so a place's shares sum to its old total and a trap keeps its density,
-half an old cell off at most where that is graded.
+**Then the algebraic rows** (rule 3), by the projection a jump takes (step-start.js `projectStart`).
+A terminal driven by a current or behind R keeps its stored charge; one held at a voltage keeps its
+V, and its charge is what Gauss makes of the state, said where it moves. Every conserved total is
+compared at the end (`ledgerOf`); a total that can't be met refuses the carry, as does a fixed
+charge edited beside sealed ions where its field can't be put on the rows.
+- The clock is kept, and Gauss's [stable form](#gausss-rows-as-their-change); the BDF2 history
+  isn't. The carried currents are the Shockley–Ramo reading. **Rejected: reading them as a steady
+  state's,** from the contact boxes' supplies, wrong off a steady state by a factor.
+- Its status is `'carried'`, which impedance, stability and branch refuse: solve from it first.
 
-A total that can't be met to 1e-9 refuses the carry, as does a fixed charge edited beside sealed ions where its field can't
-be put on the rows, naming the charge. Every conserved total is compared at the end (`ledgerOf`), and one that moved past 1e-9 of its
-terms is said, `carry.amount`: `amounts`, under r.amounts's labels (on `carry.charge` too, where the charge moved with it).
-test/carry-laws.test.js has the totals; test/carry-place.test.js what they can't see of the places (one state carried at two
-wires, two spellings of one device, D → 0, a frame that agrees with itself); test/carry-whole.test.js the rest (the mirrored
-device, the order of the lists, an edit that changes nothing, a uniform μ°, an edit of size ε, there and back). Rule 3: the step's own projection onto the algebraic rows
-(step-start.js `projectStart`, before = the carried state, its `levels` option holding an open
-stretch's levels): every box keeps its amount to 128 ulps, and a terminal driven by a current or
-behind R its stored charge. One held at a voltage keeps its V, and its stored charge is what Gauss
-makes of the carried state: a regrid moves a plate's by its grid error (the salt cell's +0.062% on
-55 → 135 nodes mid-transient, +2.2% on 55 → 35), and an edit that changes a sealed region's fixed
-charge leaves the difference as the region's net charge, held against the plates (an n slab made
-twice as long, its electrons kept: −8.0e-4 C/m² on each plate, 3.9 V across it, where a cold start
-of the new device is flat). Each that moves past 1e-9 of its own and the device's charge is
-recorded (`carried.charges`) and said (warning `carry.charge`). Where an edit moves it beside a
-stretch open to a reservoir, whose levels the carry keeps, the reservoir supplies the counterpart at
-once, and the warning names each species' supply: a V-held gate over 600 nm of a 1 µm cell of
-100 mM NaCl at ε = 0, narrowed to 300 nm, takes Na⁺ +4.624e-7 and Cl⁻ −4.692e-7 mol/m² from the bath, F(ΔNa − ΔCl) the
-gate's lost 0.0899 C/m², where the device itself would take ~1 µs to charge through the solution and
-~L²/D for the salt to settle (test/carry.test.js). The clock is kept; the BDF2 history
-isn't (warning `carry.restart`), but Gauss's stable form is, where the state's steps were in it
-(`history: { gaussFirst: true }`): dropped, a cell's twins carried 10 ps past a jump came out 95–260×
-the promise apart at rtol 1e-8, the next steps taking the ordinary rows to their rounding. The terminal currents are the carried state's own, the step's
-Shockley–Ramo reading at it (src/state-current.js, the drive held still): read as a steady
-state's, they were its contact boxes' supplies, 0.394 A/m² for a regridded diode passing 0.205. The status is `'carried'`, which impedance, stability and branch
-refuse: solve from it first.
+**A model's key** hashes the definition and the compiled records: a function by its source, but a
+library law by its name and `version`. **Bump a law's version when its values move:**
+law-versions.test.js evaluates each law its devices reach against a table of fingerprints, and fails
+where they moved and the version didn't. What its probes don't reach rests on the version alone. **Rejected:
+a key by every law's source,** where an edit that moves no number disowns every saved state; and **by
+the laws' values on probes at compile,** which costs every model and turns on a rounding.
 
-A state of any other device is refused by every verb and by `solution()`, naming carry. A model's
-key hashes the definition and the compiled records (compile.js): a function by its source (two
-extensions with one law name and parameters but other code were one key), but a law that states its
-`version`, as every library law does, by its name and version, so a library edit that moves no number
-keeps every saved state its model's (by source, an edit of the diffuse layer's charge law that moved no number
-law changed every such key). A law's values are what its version answers for:
-test/law-versions.test.js evaluates each library law the devices there reach, value and slopes at
-eight probe levels to 10 digits, against test/fixtures/law-fingerprints.json, and fails where they
-moved and the version didn't (an srh rate × (1 + 1e-8) fails it); a wrapper (`concentrations-`,
-`gated-`, `sited-`) versions as `1.<its base's>`. What the probes don't reach (a branch past them,
-the two laws reached only through a wrapper or not at all, which it prints) rests on the version alone. test/carry.test.js holds regrid then solve against cold on five devices (open,
-sealed at ε > 0, sealed and strictly neutral with a port, open with a port, HH gates), each edit
-kind's rule and refusal, paths between calls and a chained session against cold; eleven
-targeted mutations of the carry each failed one of them when it was built.
+**Checking a carry.** The same device and edit, said another way, must give the same answer: that is
+what totals can't see. `npm run carry` asks it of random devices (species reversed, a bath or its
+links, an edit in two halves, there and back).
+
+Tests: carry.test.js (the rules, refusals, sessions), carry-laws.test.js (totals),
+carry-place.test.js (places, two wires, two spellings), carry-whole.test.js (symmetries, an edit of
+size ε), carry-length.test.js, carry-immobile.test.js, carry-drive.test.js, carry-fuzz.test.js,
+lineage.test.js, law-versions.test.js.
 
 ### The public API: the facade
 
