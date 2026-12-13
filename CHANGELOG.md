@@ -23,6 +23,8 @@ major version.
   `solve()` at a voltage, in 10 or 100 mM of salt, more often than not; it's now started once more with its double layer balanced.
 - **A cold `advance()` that finds no rest says so.** At a held current or behind a resistance, where the device's rest couldn't be found, it
   threw "Cannot access 'time' before initialization" (since 2.6.0) in place of a refusal.
+- **A diode at a held current, or behind a resistance, solves cold** where its current is nothing until most of a volt: a gallium arsenide
+  one with a surface velocity at a contact was refused at any current it passes, though it solved at the voltage.
 
 ## 2.7.0 (2026-12-13)
 
