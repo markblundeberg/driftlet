@@ -38,6 +38,7 @@
     "test": "node tools/shard-test.js --run",
     "failfirst": "node tools/failfirst.js",
     "bench": "node bench/bench.js",
+    "laws": "node bench/laws.js",
     "stress": "node bench/stress.js",
     "carry": "node bench/carry.js",
     "goes-on": "node bench/goes-on.js",
