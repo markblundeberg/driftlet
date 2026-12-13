@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crowded double layer: live Gouy–Chapman and Bikerman profiles · driftlet</title>
-<meta name="description" content="Ideal against crowded (lattice-gas) ions at a blocking electrode, each against its closed-form theory; ion by ion.">
+<title>Crowded double layer: live Gouy–Chapman–Stern and Bikerman profiles · driftlet</title>
+<meta name="description" content="Ideal against crowded (lattice-gas) ions at a blocking electrode, behind its compact layer, each against its closed-form theory; ion by ion.">
 <meta property="og:title" content="Double layer · driftlet">
-<meta property="og:description" content="Ideal against crowded (lattice-gas) ions at a blocking electrode, each against its closed-form theory; ion by ion.">
+<meta property="og:description" content="Ideal against crowded (lattice-gas) ions at a blocking electrode, behind its compact layer, each against its closed-form theory; ion by ion.">
 <meta property="og:image" content="https://marklundeberg.com/driftlet/demos/screenshots/double-layer.png">
 <meta property="og:image:width" content="1000">
 <meta property="og:image:height" content="640">
@@ -34,30 +34,32 @@
     </svg>
     <figcaption><b>Simulated along the red line</b> (not to scale): <span id="slice"></span></figcaption>
   </figure>
-  <p>A salt solution against a blocking electrode whose face sits ψ above the bulk: the double layer's charge
-    against Gouy–Chapman theory for ideal ions and Kilic–Bazant–Ajdari theory for crowded ones, and the crowded
-    layer's levels and concentrations. Vary ψ, the ion size and the salt. (More about the model below.)</p>
+  <p>A salt solution against a blocking electrode, held E from its potential of zero charge. A compact (Stern)
+    layer, ångströms thick, takes most of E; what's left, ψ, falls across the ions' layer. The electrode's
+    charge and ψ against Gouy–Chapman theory for ideal ions and Kilic–Bazant–Ajdari theory for crowded ones, and
+    the crowded layer's levels and concentrations. (More about the model below.)</p>
   <div class="controls">
-    <label>ψ across the ions' layer <input id="psi" type="range" min="-0.5" max="0.5" step="0.01" value="0.3"><output id="psiOut"></output></label>
+    <label>electrode E <input id="E" type="range" min="-1" max="1" step="0.02" value="0.7"><output id="EOut"></output></label>
+    <label>Stern layer C <input id="C" type="range" min="0.7" max="3" step="0.1" value="1.3"><output id="COut"></output></label>
     <label>ion size a <input id="a" type="range" min="0.2" max="1.2" step="0.05" value="0.7"><output id="aOut"></output></label>
     <label>salt <input id="c" type="range" min="-3" max="-0.5" step="0.25" value="-1"><output id="cOut"></output></label>
     <span class="readout" id="status"></span>
   </div>
   <div class="grid">
-    <canvas class="wide" id="charge"></canvas>
+    <canvas id="charge"></canvas>
+    <canvas id="drop"></canvas>
     <div class="levels wide" id="levels"></div>
     <div class="levels wide" id="conc"></div>
   </div>
   <h2>About this simulation</h2>
-  <p>Ideal (Poisson–Boltzmann) ions pile up without limit: the Gouy–Chapman charge grows as sinh(Fψ/2RT),
-    so by half a volt the counter-ions at the wall would be packed 10⁸ times denser than in the bulk. On a
-    lattice of sites of size a (Bikerman / Kilic–Bazant–Ajdari statistics) the counter-ions saturate at one
-    per a³ instead, the layer thickens, and the charge grows only as √ψ. Crowding starts once the wall
-    concentration nears the lattice's, so it starts sooner for big ions and strong solutions. Both simulations
-    (points) are drawn against their closed-form theory (lines).</p>
-  <p>ψ is the drop across the ions' layer alone. A real electrode's compact (Stern) layer, some 20 µF/cm², is in
-    series and takes most of what you apply: in 0.1 M salt, 0.1 V from the potential of zero charge leaves ψ
-    near 20 mV, and ψ = 0.3 V takes about 2 V.</p>
+  <p>Ideal (Poisson–Boltzmann) ions pile up without limit: the Gouy–Chapman charge grows as sinh(Fψ/2RT). On a
+    lattice of sites of size a (Bikerman / Kilic–Bazant–Ajdari statistics) the counter-ions saturate at one per
+    a³ instead, the layer thickens, and the charge grows only as √ψ. Crowding starts once the wall concentration
+    nears the lattice's: sooner for big ions and strong salt.</p>
+  <p>The compact layer is in series and holds the same charge, C(E − ψ) = q(ψ). At a typical 20 µF/cm², in 0.1 M
+    salt, ψ is about 20 mV of the first 0.1 V and 85 mV of 0.5 V, so crowding hardly shows in the charge: 3% at
+    1 V. Turn C up, toward no compact layer, and the theories part: the ideal ions' charge runs away, while the
+    crowded layer fills and takes nearly all of E.</p>
   <p>The level diagram is the crowded layer, ion by ion, using the <a href="https://github.com/markblundeberg/driftlet/blob/master/docs/visualization.md">species
     voltage</a> V<sub>i</sub> = μ̄<sub>i</sub>/(z<sub>i</sub>F): a species' electrochemical potential per unit
     charge, in volts, so electrons and ions share one axis. An ion is in equilibrium where its V<sub>i</sub>
@@ -78,11 +80,11 @@ const debye = (c) => Math.sqrt((eps * RT) / (2 * FARADAY * FARADAY * c));
 const sites = (a) => 1 / (a ** 3 * AVOGADRO); // c_max: one ion per a³ (mol/m³)
 
 // Water with Na⁺ and Cl⁻ at c (mol/m³), ideal or on a lattice of cMax sites (crowding), against a
-// blocking electrode. The bulk holds each ion at its level there, μ° + RT ζ, with φ = 0, so the
-// electrode's V is ψ, its φ above the bulk's: ζ = ln(c/c_ref), less on a lattice ln(1 − 2c/c_max),
+// blocking electrode behind a compact layer of C (F/m²). The bulk holds each ion at its level there,
+// μ° + RT ζ, with φ = 0, so the electrode's V is E, from its zero charge, and φ at the wall is ψ: ζ = ln(c/c_ref), less on a lattice ln(1 − 2c/c_max),
 // the sites the ions leave free. The explicit offsets set that gauge directly. The grid reaches
 // λ/10⁶ at the wall, fine enough for even the ideal layer's sliver at half a volt.
-const def = (c, cMax) => {
+const def = (c, cMax, C) => {
   const water = aqueous(['Na+', 'Cl-']);
   if (cMax) water.materials.water.statistics = [{ type: 'lattice', species: ['Na+', 'Cl-'], cMax }];
   const free = cMax ? -Math.log(1 - (2 * c) / cMax) : 0;
@@ -93,7 +95,7 @@ const def = (c, cMax) => {
     library: [water],
     regions: [{ name: 'water', material: 'water', length: 30 * lam }],
     contacts: {
-      left: { V: 0, phi: { type: 'pinned', zeroCharge: 0 } }, // the electrode: φ at its face is V, blocking every ion
+      left: { V: 0, capacitance: { C, zeroCharge: 0 } }, // the electrode, blocking every ion: its charge is C(V − φ at the wall)
       right: { V: 0, terminal: 'Cl-', species: Object.fromEntries(water.species.map(held)), phi: 'bulk' }, // the bulk solution
     },
     grid: { hmin: lam / 1e6, hmax: lam / 3, ratio: 1.08 },
@@ -106,36 +108,48 @@ const kba = (v, c, cMax) => {
   const nu = (2 * c) / cMax;
   return Math.sign(v) * 2 * FARADAY * c * debye(c) * Math.sqrt((2 / nu) * Math.log(1 + 2 * nu * Math.sinh((FARADAY * v) / (2 * RT)) ** 2));
 };
+// Behind the compact layer: the ψ left of E, where C(E − ψ) is the ions' charge q(ψ) (bisected).
+const behind = (E, C, q) => {
+  let [lo, hi] = [0, Math.abs(E)];
+  for (let k = 0; k < 50; k++) {
+    const m = (lo + hi) / 2;
+    if (C * (Math.abs(E) - m) > q(m)) lo = m;
+    else hi = m;
+  }
+  return Math.sign(E) * lo;
+};
 
-// The two layers at one salt and ion size: each device and its charge curve, the electrode's charge
-// (its plate's, C/m²) at each ψ, each solve warm from the last, from the rest at ψ = 0. Each device is
+// The two layers at one salt, ion size and C: each device and its curves, the electrode's charge (C/m²)
+// and ψ at each E, each solve warm from the last, from the rest at E = 0. Each device is
 // make(def)'s: compile()'s, or compileInWorker()'s, whose verbs are promises (each is awaited, so
 // either serves).
-const layers = async (c, cMax, make = compile) => {
+const layers = async (c, cMax, C, make = compile) => {
   const one = async (m) => {
-    const dev = await make(def(c, m)), x = [], y = [], states = [];
+    const dev = await make(def(c, m, C)), x = [], y = [], psi = [], states = [];
     let s = await dev.solve();
-    for (let v = -0.5; v <= 0.5001; v += 0.025) {
+    for (let v = -1; v <= 1.001; v += 0.05) {
       s = await dev.solve({ from: s, V: { left: v } });
       x.push(v);
       y.push(s.terminals.left.charge);
+      psi.push(s.phi[0]);
       states.push(s.state);
     }
-    return { dev, states, curve: { x, y } };
+    return { dev, states, curve: { x, y }, psi };
   };
   return { ideal: await one(0), crowded: await one(cMax) };
 };
-// A layer at any ψ, solved from the curve's nearest point.
-const at = async (layer, v) => layer.dev.solve({ from: layer.states[Math.max(0, Math.min(40, Math.round((v + 0.5) / 0.025)))], V: { left: v } });
+// A layer at any E, solved from the curve's nearest point.
+const at = async (layer, v) => layer.dev.solve({ from: layer.states[Math.max(0, Math.min(40, Math.round((v + 1) / 0.05)))], V: { left: v } });
 
 // (All above runs without a page: test/demos-cells.test.js checks these layers against their theory.)
-const psi = document.getElementById('psi'), size = document.getElementById('a'), salt = document.getElementById('c');
-for (const el of [psi, size, salt]) fromQuery(el);
+const Es = document.getElementById('E'), Cs = document.getElementById('C'), size = document.getElementById('a'), salt = document.getElementById('c');
+for (const el of [Es, Cs, size, salt]) fromQuery(el);
+const stern = () => 0.01 * 10 ** +Cs.value; // F/m²
 const c0 = () => 1000 * 10 ** +salt.value; // mol/m³ of NaCl, at most 0.32 M: both ions must fit on the lattice
 // The layers solve in Web Workers (driftlet/worker's compileInWorker: the same device, its verbs
 // promises), so the page stays responsive while they run: each layer at each salt and size compiled
 // in a Worker of its own, the pair closed when the next is in. A release made while they run asks for
-// one more, at the sliders' values then; so does a move of ψ. (offThread is false in a screenshot, on
+// one more, at the sliders' values then; so does a move of E. (offThread is false in a screenshot, on
 // virtual time, which no Worker's answer reaches: there they solve here.)
 let now;
 // (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
@@ -144,20 +158,21 @@ const say = (e) => {
   console.error(e);
 };
 const rebuild = latest(async () => {
-  const c = c0(), cMax = sites(+size.value * 1e-9), was = now;
-  document.getElementById('slice').textContent = sliceNotation(def(c, 0), { left: 'electrode', water: 'NaCl', right: 'bulk' });
-  now = { c, cMax, ...(await layers(c, cMax, offThread ? compileInWorker : compile)) };
+  const c = c0(), cMax = sites(+size.value * 1e-9), C = stern(), was = now;
+  document.getElementById('slice').textContent = sliceNotation(def(c, 0, C), { left: 'electrode', water: 'NaCl', right: 'bulk' });
+  now = { c, cMax, C, ...(await layers(c, cMax, C, offThread ? compileInWorker : compile)) };
   for (const layer of [was?.ideal, was?.crowded]) layer?.dev.close?.();
   await update();
-}, { stale: ['charge', 'levels', 'conc'].map((id) => document.getElementById(id)), say });
+}, { stale: ['charge', 'drop', 'levels', 'conc'].map((id) => document.getElementById(id)), say });
 const labels = () => {
-  document.getElementById('psiOut').textContent = `${(+psi.value).toFixed(2)} V`;
+  document.getElementById('EOut').textContent = `${(+Es.value).toFixed(2)} V`;
+  document.getElementById('COut').textContent = `${+(100 * stern()).toPrecision(2)} µF/cm²`;
   document.getElementById('aOut').textContent = `${size.value} nm`;
   document.getElementById('cOut').textContent = `${+(c0() / 1000).toPrecision(2)} M`;
 };
 const update = latest(async () => {
   labels();
-  const layer = now, v = +psi.value;
+  const layer = now, v = +Es.value;
   if (!layer) return;
   let si, sc;
   try {
@@ -169,19 +184,31 @@ const update = latest(async () => {
   if (layer === now) draw(v, si, sc);
 }, { stale: ['levels', 'conc'].map((id) => document.getElementById(id)), say });
 function draw(v, si, sc) {
-  const { c, cMax, ideal, crowded } = now, lam = debye(c);
+  const { c, cMax, C, ideal, crowded } = now, lam = debye(c), psi = sc.phi[0];
   document.getElementById('status').textContent =
-    `Debye length ${(lam * 1e9).toPrecision(2)} nm · lattice ${(cMax / 1000).toFixed(1)} M · at the wall: ideal ${(si.c[v > 0 ? 'Cl-' : 'Na+'][0] / 1000).toPrecision(2)} M, crowded ${(sc.c[v > 0 ? 'Cl-' : 'Na+'][0] / 1000).toPrecision(2)} M counter-ions`;
+    `ψ = ${(1000 * psi).toFixed(0)} mV of E, crowded (ideal ${(1000 * si.phi[0]).toFixed(0)}) · Debye length ${(lam * 1e9).toPrecision(2)} nm · lattice ${(cMax / 1000).toFixed(1)} M · at the wall: ideal ${(si.c[v > 0 ? 'Cl-' : 'Na+'][0] / 1000).toPrecision(2)} M, crowded ${(sc.c[v > 0 ? 'Cl-' : 'Na+'][0] / 1000).toPrecision(2)} M counter-ions`;
   const qmax = 1.5 * Math.max(...crowded.curve.y.map(Math.abs));
-  const vs = ideal.curve.x;
+  const vs = ideal.curve.x, gc = (w) => gouyChapman(w, c), cr = (w) => kba(w, c, cMax), psiGC = vs.map((E) => behind(E, C, gc)), psiKBA = vs.map((E) => behind(E, C, cr));
   chart(document.getElementById('charge'), {
-    xlabel: 'ψ (V)', ylabel: 'electrode charge (C/m²)', ylim: [-qmax, qmax],
+    xlabel: 'E − E_{pzc} (V)', ylabel: 'electrode charge (C/m²)', ylim: [-qmax, qmax],
     series: [
-      { x: vs, y: vs.map((w) => gouyChapman(w, c)), color: colors[0], width: 1.2, label: 'Gouy–Chapman theory' },
-      { x: vs, y: vs.map((w) => kba(w, c, cMax)), color: colors[2], width: 1.2, label: 'Kilic–Bazant–Ajdari theory' },
+      { x: vs, y: psiGC.map(gc), color: colors[0], width: 1.2, label: 'Gouy–Chapman theory' },
+      { x: vs, y: psiKBA.map(cr), color: colors[2], width: 1.2, label: 'Kilic–Bazant–Ajdari theory' },
       { ...ideal.curve, color: colors[0], marker: true, width: 0, label: 'ideal ions, simulated' },
       { ...crowded.curve, color: colors[2], marker: true, width: 0, label: 'crowded ions, simulated' },
       { x: [v, v], y: [si.terminals.left.charge, sc.terminals.left.charge], color: colors[3], width: 0, marker: true, label: 'now' },
+    ],
+  });
+  const top = 1.5 * Math.max(...crowded.psi);
+  chart(document.getElementById('drop'), {
+    xlabel: 'E − E_{pzc} (V)', ylabel: 'ψ, across the ions (V)', ylim: [-top, top],
+    series: [
+      { x: [-1, 1], y: [-1, 1], color: 'var(--muted)', dash: [6, 4], width: 1.2, label: 'all of E' },
+      { x: vs, y: psiGC, color: colors[0], width: 1.2 },
+      { x: vs, y: psiKBA, color: colors[2], width: 1.2 },
+      { x: vs, y: ideal.psi, color: colors[0], marker: true, width: 0, label: 'ideal' },
+      { x: vs, y: crowded.psi, color: colors[2], marker: true, width: 0, label: 'crowded' },
+      { x: [v, v], y: [si.phi[0], psi], color: colors[3], width: 0, marker: true, label: 'now' },
     ],
   });
   // The crowded layer's ionic view, Na⁺ drawn 0.3 V above the bulk and Cl⁻ 0.3 V below, so apart. The window: a few
@@ -189,9 +216,9 @@ function draw(v, si, sc) {
   const xlim = [0, Math.min(30 * lam, 6 * lam + (2 * Math.abs(sc.terminals.left.charge)) / (FARADAY * cMax))];
   const apart = (name, to) => Math.round((to - sc.V[name].at(-1)) * 100) / 100;
   levels(document.getElementById('levels'), sc, {
-    title: `the crowded layer: species voltages and standard levels, ψ = ${v.toFixed(2)} V`,
+    title: `the crowded layer, ψ = ${psi.toFixed(3)} V: species voltages and standard levels`,
     shifts: { 'Na+': apart('Na+', 0.3), 'Cl-': apart('Cl-', -0.3) },
-    xlim, range: [-0.95, 0.95],
+    xlim, range: [-Math.max(0.65, 0.45 + Math.abs(psi)), Math.max(0.65, 0.45 + Math.abs(psi))],
     ylabel: 'voltage (V)',
   });
   profiles(document.getElementById('conc'), sc, {
@@ -201,8 +228,8 @@ function draw(v, si, sc) {
     range: [Math.floor(Math.log10(c / 1000)) - 3, Math.max(1, Math.ceil(Math.log10(cMax / 1000)) + 1)],
   });
 }
-psi.addEventListener('input', update);
-for (const el of [size, salt]) {
+Es.addEventListener('input', update);
+for (const el of [Cs, size, salt]) {
   el.addEventListener('change', rebuild);
   el.addEventListener('input', labels);
 }
