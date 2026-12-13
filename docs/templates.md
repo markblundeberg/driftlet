@@ -754,7 +754,8 @@ for (const [name, p] of Object.entries(surfaces)) {
     return [lit, unlit].map((s) => s.terminals.right.current);
   });
   const J0 = ((FARADAY * ni2) / NA) * (p.S + e.D / Ln / Math.tanh(L / Ln)), theory = VT * Math.log(-J.at(-1)[0] / J0 + 1);
-  console.log(`${name}: rest ${dark.terminals.right.V.toFixed(3)} V dark, ${rest.terminals.right.V.toFixed(3)} V lit (theory ${theory.toFixed(3)})`); // => 0.000 V dark, 0.577 V lit, 0.578, 0.000 V dark, 0.577 V lit, 0.578, 0.000 V dark, 0.496 V lit, 0.496
+  const photovoltage = rest.terminals.right.V - dark.terminals.right.V; // (the dark rest is hydrogen's own potential, 0)
+  console.log(`${name}: photovoltage ${photovoltage.toFixed(3)} V, theory ${theory.toFixed(3)}`); // => 0.577 V, theory 0.578, 0.577 V, theory 0.578, 0.496 V, theory 0.496
   console.log(`  at 0.4, 0.3, 0.2 and 0 V: lit ${J.map(([j]) => j.toFixed(0)).join(', ')} A/m², dark within ${Math.max(...J.map(([, j]) => Math.abs(j))).toFixed(2)}`); // => -22, -262, -340, -343 A/m², -1, -30, -271, -343 A/m², -1, -42, -299, -342 A/m²
 }
 ```
@@ -767,7 +768,7 @@ have to beat that, and no lamp gets silicon, with a 1.12 eV gap, there. For an n
 oxygen, turn it round: `donors`, and `h+` in the reaction. On a slider, start from the last state (`from`;
 for new hardware `edit`, then `carry`): started cold at a voltage far from rest, a device like this can
 refuse. Where a catalyst is so slow that the electrons crowd at the surface, the result warns
-(`statistics.degenerate`) and names the Fermi–Dirac statistics to give.
+(`statistics.degenerate`, `grid.debye`) and names the Fermi–Dirac statistics and the finer cells to give.
 
 ## a concentration cell with transference
 
@@ -909,7 +910,7 @@ const run = (by, drive) => {
   return `${(100 * T0 * 10 ** (-eta * Q)).toFixed(0)}% of the light, filled to ${(clear + Q / (FARADAY * cMax * L)).toFixed(3)}`;
 };
 console.log(`clear: filled to ${clear.toFixed(4)}, where the curve reads ${E(clear).toFixed(3)} V`); // => 0.0150, 3.000 V
-for (const by of [5, 15, 20]) console.log(`at 2.4 V, ${by} s more: ${run(by, { V: { left: 2.4 } })}`); // => 36% of the light, 0.138, 15% of the light, 0.260, 8% of the light, 0.352
+for (const by of [5, 15, 20]) console.log(`at 2.4 V, ${by} s more: ${run(by, { V: { left: 2.4 } })}`); // => 35% of the light, 0.138, 16% of the light, 0.260, 8% of the light, 0.352
 const held = run(3600, { I: { left: 0 } }), x = clear + Q / (FARADAY * cMax * L);
 console.log(`an hour disconnected: ${held}, at ${s.terminals.left.V.toFixed(3)} V; the curve ${E(x).toFixed(3)}`); // => 8% of the light, filled to 0.352, at 2.479 V
 ```
