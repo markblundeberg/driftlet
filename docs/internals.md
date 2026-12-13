@@ -533,98 +533,60 @@ Tests: graded.test.js, data.test.js.
 
 ### Cross-sections
 
-`geometry` (spherical or cylindrical shells about a centre r₀ to the left of x = 0, or
-`{ area: { x, values } }`) gives the grid a cross-section A(x) (grid.js `applyGeometry`): each
-box holds ∫A dx, and each segment's transport acts through its length over ∫dx/A, which makes steady
-diffusion between two nodes exact for any A (the 1/r and ln r profiles on any grid). A face, a contact
-and a port window sit at a point of A(x). The records carry it two ways:
-- a channel with a rate law takes a `scale`, the cross-section its per-area rate acts through. A
-  segment's is its effective area; a face's law's or a contact's, A there. layout.js scatters its ν
-  times the scale, never its affinity, and keeps the declared ν beside it as `stoich`, which facts.js's
-  conserved combinations read (integer) and the steady and step checks multiply back by the scale.
-  A channel's rate therefore stays per area: a face's Butler–Volmer reads as it would in a slab;
-- a store at a face or a contact takes A in its parameters (the diffuse layer's A and B, which keeps
-  its Gibbs relation with its charge; an adsorbate's sites; a conductor face's and a plate's C).
+`geometry` (shells about a centre r₀, or `{ area: { x, values } }`) gives the grid a cross-section
+A(x) (grid.js `applyGeometry`): each box holds ∫A dx, and each segment's transport acts through its
+length over ∫dx/A, which makes steady diffusion between two nodes exact for any A. The records carry
+it two ways:
+- a channel with a rate law takes a `scale`, the cross-section its per-area rate acts through.
+  layout.js scatters ν times it, never the affinity, and keeps the declared ν as `stoich`, which the
+  conserved combinations (integer) and the process checks read. So a rate stays per area.
+- a store at a face or a contact takes A in its parameters (which keeps a diffuse layer's Gibbs
+  relation with its charge).
 
-Currents, supplies, charges and amounts are then totals (A, mol/s, C, mol; per metre for a
-cylinder), and an `I` drive, a series `R` and the impedance with them; concentrations and a face's
-rates stay per volume and per area. A cross-section may vanish only at an end (a sphere's centre),
-whose contact must connect nothing. Flow is planar only. test/geometry.test.js holds steady
-diffusion to a sphere and a cylinder, and through a profile (exact on any grid), Cottrell with the
-spherical term, a sphere's uptake from its surface, Debye–Hückel around a charged sphere, and a
-leaky spherical capacitor's admittance (σ + jωε)·4π/(1/r₀ − 1/r₁), exact on any grid.
+Currents, supplies, charges, amounts, an `I` drive, a series `R` and the impedance are then totals
+(per metre for a cylinder); concentrations and a face's rates aren't. A may vanish only at an end
+whose contact connects nothing. Flow is planar only.
+
+Tests: geometry.test.js, curved-layer.test.js.
 
 ### Flow and mixing
 
-A region's `velocity` (m/s toward +x, uniform: incompressible in 1D) carries every mobile species by
-exponential fitting with the flow's Péclet number Pe = vh/D in the drift: constitutive.js `sgFlow` is
-`sg` at the inputs e − Pe and d − Pe, so the steady convection–diffusion profile is exact between
-nodes at any Pe. Advection is neither a dissipative channel nor a store: it exchanges free energy
-with whatever drives the liquid, in the continuum v times the solute's osmotic-pressure drop
-(−v∫c ∂μ/∂x dx = v·(Π_in − Π_out)): the pump's work against it. So a flow's channel is `driven`, `work: { by: 'flow', name }`, and
-its law splits r·A exactly for its fitted profile: along a segment N − v·c = −(D/h)·c·η′, so the
-profile dissipates (D/h)∫c·η′² ds = r·A + v·I ≥ 0, I = ∫c dη = Δc + d·∫c ds in closed form, and the
-pump puts in v·I (`carriedPower`; for a neutral species the flow carries at the ends' logarithmic
-mean). In doubles that ≥ 0 holds to the rounding of the terms summed: near rest (c_L = c_R, d = 0)
-r·A and v·I are first order and their sum second, so the booked dissipation is within 16ε of
-|r·A| + `carriedScale` (Δc formed as c·expm1, from the larger end), and of either sign below that.
-probe.js byKind runs `flowSplit` on it (the dissipation ≥ 0 at random states, half of them near rest,
-down to 1e-15 of the span; it needn't vanish at A = 0, the level rising and falling again across a
-cell), and the ledger books v·I as the
-pump's exchange and r·A + v·I as dissipation, exact on any grid (a split at the mean level's
-concentration is second order: 1.131 and 0.430 of the exact dissipation on 8 cells at Pe 40).
+**Flow.** A region's `velocity` (uniform, toward +x) carries every mobile species by exponential
+fitting, the Péclet number vh/D in the drift (`sgFlow`), so the steady profile is exact between
+nodes at any Pe. Advection exchanges free energy with whatever drives the liquid, so its channel is
+`driven`, and its law splits r·A exactly on its fitted profile: r·A + v·I = (D/h)∫c·η′² ≥ 0 is
+dissipation and v·I the pump's work (`carriedPower`). probe.js `flowSplit` holds that to 16ε of the
+terms summed, the sign being rounding's near rest. **Rejected: splitting at the mean level's
+concentration,** which is second order in the grid, tens of percent off on 8 cells at Pe 40.
 
-A region's `mixing` (D_mix, m²/s) is eddy mixing, −(D_mix/RT)·P∇μ̄ with P = C − (Cz)(Cz)ᵀ/(zᵀCz):
-one coupled group per segment over the mobile species (constitutive.js `mixing`), its c̄ each species'
-logarithmic mean of its two ends, so it conducts no current (zᵀP = 0), adds D_mix to a neutral
-species' diffusivity exactly, and is zero at a level μ̄. Its projected drive is written without the
-cancellation e_i − z_i·q has. Both are under ideal statistics (a statistics model's flow and mixing
-are refused by name). test/flow.test.js holds the convection–diffusion profile and flux at Pe from
-−40 to 40 on three grids, D + D_mix, a binary salt's junction EMF unchanged by mixing (its grid's
-change vanishing at second order; a mixture's moves, HCl + KCl from Planck's toward Henderson's,
-0.62 mV, held against an independent BVP), and a front against Ogata–Banks: its centre moving at v and spreading
-as √(2Dt).
+**Mixing.** `mixing` (D_mix) is one coupled group per segment over the mobile species, projected to
+carry no current, zero at a level μ̄, and D_mix exactly for a neutral species. Its projected drive
+is written without the cancellation that e_i − z_i·q has.
+
+Both are under ideal statistics. Tests: flow.test.js.
 
 ### Light
 
-`light: [{ name, material, makes, from, to, toward, flux, alpha | rate }]` is a declared external
-source: Beer–Lambert's G = Φα·e^{−α·depth} (or a uniform rate per volume) over [from, to]. Through a
-cross-section Φ is per area at the face it enters by and the beam spreads or converges with A, its
-photons conserved (A(x)·Φ(x) = A_entry·Φ·e^{−α·depth}): each node of its material takes what's
-deposited in its box, A_entry times the planar closed form, so the light makes A_entry·Φ·(1 −
-e^{−αd}) on any grid, d its material's length in [from, to]; it can't enter where A = 0. Its depth is
-the path through its own material: other materials are transparent to it, so a window in front
-passes the beam intact, and two runs of its material share one beam (test/light.test.js; a beam
-absorbed by two materials is one source per material, each seeing the flux that enters it, planned).
-What isn't absorbed leaves the device. Each node's channel is `driven`,
-`work: { by: 'light', name }`, a constant rate: r ≠ 0 at A = 0, the second law's second kind. Its rate doesn't depend on the quasi-Fermi splitting, so
-there's no stimulated emission or band filling in it: detailed balance with the light (Shockley–
-Queisser's) appears only if you add radiative recombination yourself. What
-it makes (`makes`, 'e- + h+' by default) balances its charge. probe.js `ledger(model, state)` is the
-second law's book at a steady state: since each solved balance row's rates sum to 0 there, Σ s·r·A
-over the species channels is Σ R_h·η_h over the held boxes, so what the light brings in at the
-levels of what it makes equals the dissipation plus what leaves each terminal, to rounding. A
-reaction's fixed participants (a solid, the solvent, a gas at a set pressure, at its μ) put a
-constant in its affinity, −Σν·μ/RT, that no level of the device carries, so the book counts its
-r·a·RT as input too, `fixed: …` by the reaction's participants and path: what that reservoir brings
-in (test/fixed-participants.test.js: a sink into a solid, H₂ evolution into a gas, iron driven). That
-book is an identity at a steady state (the balance rows sum to zero), so its content is each
-channel's r·A ≥ 0; and "what the light brings in" is the generation times the quasi-Fermi
-splitting, not the photons' free energy: thermalisation is outside it.
-test/light.test.js holds a uniformly lit absorber (n = n₀ + Δ exactly; V_oc its quasi-Fermi
-splitting), the short-circuit current qG·L·tanh(d/L), V_oc against kT·ln(I_sc/I₀ + 1), Beer–Lambert's
-totals through a slab and a sphere, and the ledger at short circuit, open circuit and under load.
-About equilibrium the light obeys Lundeberg and Koppens's reciprocity (arXiv:2011.04311, Eq. 9;
-Rau–Brendel's, Donolato's): a pair made at x sends I/(F·g) = (δV_h(x) − δV_e(x))/δV_b out of a
-terminal, δV the dark device's response to a bias there. test/consistency.js `checkReciprocity`
-computes both from one DC factor (the light's channel driven as a source through a port of its own;
-impedance's response at the node the light names) and finds them equal to rounding, 64ε of the map,
-since the operator at equilibrium is symmetric in the levels: a p-n diode with and without SRH,
-graded μ° and c_ref beside a face, a sphere and a cylinder (test/reciprocity.test.js), and the
-absorber against Donolato's cosh((d − x)/L)/cosh(d/L). (Refined only to impedance's default 1e-13
-the routes differed by up to 8.5e-13, 3800ε: the solve's stopping point. An off-affinity slope of
-1e-9 at A = 0, a pair's h⁺ made at the next node, and a downstream scatter weight of 1 + 1e-9 all
-show, the last through a cross-section: on a slab impedance's integer weights refuse it first.)
+`light: [{ name, material, makes, from, to, toward, flux, alpha | rate }]` is a declared source:
+Beer–Lambert, or a uniform rate. Each node's channel is `driven`, at a constant rate, and takes what
+is deposited in its box, so the light makes A_entry·Φ·(1 − e^(−αd)) on any grid and through any
+cross-section, d its own material's length in [from, to] (other materials are transparent to it; a
+beam absorbed by two is one source per material).
+
+- **There is no stimulated emission or band filling in it.** Detailed balance with the light
+  (Shockley and Queisser's) appears only with a radiative recombination you add.
+- **The ledger** (probe.js `ledger`): at a steady state, what the light brings in at the levels of
+  what it makes equals the dissipation plus what leaves each terminal, to rounding. That is an
+  identity of the balances, so its content is each channel's r·A ≥ 0; and the input is the
+  generation times the quasi-Fermi splitting, not the photons' free energy. A reaction's fixed
+  participants (a solid, a gas at its μ) put a constant in its affinity that no level carries,
+  booked as that reservoir's input, `fixed: …`.
+- About equilibrium the light obeys reciprocity (Lundeberg and Koppens, arXiv:2011.04311, Eq. 9),
+  which consistency.js `checkReciprocity` holds to rounding. An off-affinity slope or a pair split
+  between two nodes breaks it.
+
+Tests: light.test.js, reciprocity.test.js, fixed-participants.test.js, light-homotopy.test.js,
+light-off.test.js.
 
 ### Starting profiles and Maxwell–Stefan
 
