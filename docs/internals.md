@@ -1132,142 +1132,98 @@ instability-fixtures.js.
 
 ### Names, warnings and readouts
 
-What a user reads is in the definition's words. `src/names.js` turns each internal key family the
-records and the layout use (`eta@g:i`, `amount@g:i`, `phi@g`, `face@f:N:i`, `gate@f:k`, `V@left`, and
-the record and channel ids `region:r`, `sg@g:i`, `bv0@f`, `contact:left`, `port:base`, …) into what
-the definition calls it: a region by its name, a face by its key, a species by its name, a node by
-its x, its index and its region, a reaction by its path. `compile` names its refusals past
-`normalize` (whose own already name definition paths), and solve, newton, advance, impedance,
-stability and branch name their reasons, warnings and throws at their exits (`model.named(text)`
-for anything else). Its table is checked two ways: test/names.test.js names every key the records
-of eighteen devices make, each family met; `node tools/refusals.js` runs the suite with names.js's
-observer installed and scans every refusal, warning and throw it provokes for a raw key (`RAW`)
-and for a key names.js read short of (`misparse`: one that runs on past where its pattern stops is
-left raw and reported). A port's or a light source's name is carried in the keys, so one holding a
-space or the keys' punctuation is refused at compile. Every verb also refuses an option it doesn't
-know, naming the nearest spelling (src/options.js).
+**Names.** What a user reads is in the definition's words. `names.js` turns each internal key
+(`eta@g:i`, `face@f:N:i`, `V@left`, `bv0@f`, …) into what the definition calls it. compile names its
+refusals past `normalize`, whose own already name paths, and every verb names its reasons and
+warnings at its exit (`model.named(text)` for anything else). **A new key family in features.js
+needs a pattern in `KEY_PATTERNS`:** names.test.js names every key of its devices, and
+`node tools/refusals.js` runs the suite and scans every refusal and warning for a raw key (`RAW`) or
+one read short (`misparse`). A port's or a light's name is carried in the keys, so one with a space
+or the keys' punctuation is refused. Every verb refuses an option it doesn't know, naming the
+nearest (options.js).
 
-When a held-current step underflows as the terminal voltage runs away, and a steady solve finds
-no state at that current, advance names a depleted carrier at the contact or a depleted species
-elsewhere in the device. Steady Newton and advance use the same test for depletion in the device's
-boxes. A species' least concentration divided by its most must fall by at least a factor of 1000.
-For an interior site the steady ramp must also show depletion of that species at that box, either
-at its last converged point or in a failed Newton run. Voltage motion after a current fold can itself
-deplete a species, as in the iron cell in test/electrode.test.js. The contact case measures the
-single supplied carrier's amount at the contact against its amount at the start of the call.
+**Run-away currents.** When a held-current step underflows as V runs away and a steady solve finds
+no state there, advance names a depleted carrier at the contact or a depleted species elsewhere: its
+least concentration over its most fell 1000-fold (depletion.js, the test steady's Newton uses too).
+For an interior site the steady ramp must show the same depletion at the same box, since V's motion
+past a fold can itself deplete a species.
 
-Every verb's result carries `warnings`, an array ([] where there are none, ok or refused) of
-`{ code, message, detail, where?, note?, …its numbers }`. A page shows `message` to a reader who can't check it, so it
-says what on the page may be wrong, sized, and what its author can write to change that, in one or two plain
-sentences. `detail` is the rest: the measure, its threshold, how it was read. `note: true` is one with nothing in it for
-a reader: `advance.budget` on a clean stop and `branch.budget`, `carry.restart`, `advance.gauss-fallback`,
-`advance.change-floor` and `stability.left` always; `carry.charge` on a regrid alone; `advance.state-error` and
-`advance.current-resolution` where the error is under 1% of the amount or the current (0.01 RT of a level or a voltage), and
-`solve.unbounded` where what is left to solve is; `grid.debye` on a cold solve whose `grid.error` sizes the same region's
-layer, and both in a region crowded past twice the 10 mol/L of `statistics.concentrated`, where a layer is
-thinner than an atom and no finer grid catches it. Each message is held to its length and its words, and its advice is followed on
-a small device of its own, the numbers read from the message, until the warning goes (test/warning-words.test.js).
-The codes: conditions.js cautions at the state it reads
-(`statistics.debye-huckel`; `statistics.degenerate`, a band carrier, a species its material marks
-`band: 'conduction' | 'valence'` as semiconductor() does, past a quarter of its c_ref;
-`statistics.concentrated`, a solution's ideal solutes summing past 10 mol/L at a node, the ceiling a
-real solution has and an ideal one doesn't; `grid.error`, on a cold `solve()` alone (api.js
-`withGridError`), a flow, a voltage or a blocking contact's charge the grid puts off by more than 1% of its own scale, by the
-estimate in [the grid's error](#the-grids-error), silent beside `grid.drift`, and beside `grid.debye` where it has no number; and `grid.debye`, a layer the grid doesn't resolve: every non-neutral
-run of nodes, a contact's plate, a face's side, a junction or a depletion edge, read at its wall
-or its worst node, its cell over its local Debye length, warned of where its kind's measured error
-law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at a junction, passes 1% or
-[the pressure test](#screening-charge-in-a-wall-box) finds excess charge.
-`solution().gridLayers` lists them all; and `grid.drift`, a species whose flux varies through cells
-of drift Pe > 1 in kT, Scharfetter–Gummel's flux error λ(Pe)·s·h carried to the concentration it moves
-in the cell's residence time c·(cell volume)/N₁ (N₁ its one-way flux, with a region's eddy mixing beside),
-or in a stepped state's time since 0 if shorter, summed over the region past 1% of the species' amount
-there; and `grid.front`, in a transient, a contact or a reacting face whose first cell passes on less than half of
-the flux that crosses it, the front still inside: conditions.js `trapped`), a cold start that set a terminal's charge, conserved under
-a held current, to 0 (`cold.sealed`; a sealed stretch's amount is the c0 it gave, no news), a converged state with no error bound
-(`solve.unbounded`), a steady state frozen rather than at rest, a reaction 10 RT or more from
-equilibrium whose stretch nothing supplies freely and whose rates don't cancel, passing on the rows'
-floors alone (`solve.frozen`, steady.js frozenReactions), steps on errorScale 'change''s floor (`advance.change-floor`), a held current
-past what an electrode's reaction can be supplied with, its reactant under 1% of its most at the
-reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the grid's
-limiting current where steady's ramp stalls, which moves with the grid, or `limitUnread: 'budget'` where a
-budgeted call's leftover didn't reach it, V's rate; the run-away is the model's transient and is returned), a call
-that ends at a steady state stability() finds unstable after steps long against an oscillation it
-followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a call
-`budgetMs` stopped short of its end (`advance.budget`: the time reached, and where it is, a promise over
-3× there that a frame can't rerun; `branch.budget`: the V reached, and how to continue), a returned
-state's carried error over 3× its scale after its reruns or carried in (`advance.state-error`: the row or
-store in `where`, its ratio, error, scale and what was carried in, and `floored` where `concentrationAtol`
-held its level, which a lower floor holds and a tighter rtol doesn't), steps that fell back from Gauss's
-first form onto the ordinary rows' rounding (`advance.gauss-fallback`: how many), a current at the end or a
-landing whose estimated error is over $`3(\mathrm{rtol}\,|I| + \mathtt{currentAtol})`$ and over its resolution,
-within the promise only through the resolution its scale adds (`advance.current-resolution`: the terminal,
-the error, the resolution and the time; the current is good to about its error, not to rtol), a source's
-terminal whose conduction and displacement aren't read beside its current (`advance.split-unread`: the
-terminal and the time; its ledger's split is the last step's), a waveform that
-ends no later than its call's start, held at its last value throughout (`advance.past-waveform`, at
-`V.name` or `I.name`: the clock is absolute, so it's said, not moved; once along a chain of calls, and
-a wave ending at the call's start only where the state already holds its last value), a state its
-call left inside a waveform continued by a call that names none of its terminals, held at the wave's
-value there (`advance.waveform-dropped`, at `V.name` or `I.name`, once: kept per returned state in
-api.js, so a Worker's states, posted back as copies, don't carry it), a branch event
-found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
-impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`), and a stability
-verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression
-ε, which the model gives no energy (`stability.compression`: the directions, and the remedy). And the definition's
-own, on every result (compile finds them: the model's `warnings`): a profile table covering under half
-its region (`definition.profile`), a diffusivity above 1 m²/s (`units.D`), and a
-material whose μ° are for another temperature than the
-device's (`mu0T`) where something reads them, a reaction whose net μ° in it isn't zero or a face passing a
-species into another material whose μ° for it differ (`definition.mu0T`: `material`, `mu0T`, `T`, `reads`,
-the paths; definition.js mu0Warnings), and an insertion host's OCV table whose μ at half
-full sits 20 RT or more below the species' mu0 (`definition.host-mu0`: `material`, `species`, `zeta`,
-ζ(½); definition.js hostWarnings), whose reaction's exchange rate is then e^{α·ζ(½)} of its own on the
-curve; advance's jump and cold-start refusals name it in place of their ramp hints. Never a refusal.
+**`solution()`** (readout.js's head lists it) evaluates every readout from the channels and stores
+the residual uses. A driven terminal's current is its source's, and the other's minus that at a
+steady state. readouts.test.js holds each against a second route.
 
-`solution()` reads, beside φ and μ̄: c, V = μ̄/(zF) and Vstd = μ°/(zF) + φ per species and node (c
-its store's amount over its volume, under any statistics model; NaN where absent, V and Vstd for a
-neutral species, c and Vstd in a conductor), each terminal's `supply` by species (its held boxes'
-supplies, into the device), `bulkReactions[k]` (`rate` per node, mol/(m³·s), and `total`) and
-`faceReactions` (each face reaction's rate per area and total), each toward its products as
-written. test/readouts.test.js holds each against a second route: c against the ideal law of μ̄
-and φ, Vstd's gap against the band data, each carrier's supplies against what recombines, SRH's rate
-against its closed form in c, and a face reaction's against the Fe cell's current.
+**Records** (advance's `record`, the facade's `{ every | times }`). A call lands on each time with
+no breakpoint, so the history carries on through it. A time within the clock's rounding of the end,
+the start, an earlier record time or a breakpoint is that one (`recordTimes`; at a jump, its left
+reading). `passed` books each step's charge as its time formula implies it, (h·I + b·ΔQ_prev)/a, and
+each jump's impulse whole.
+- **Rejected: refreshing the steps' own reader at a landing:** the steps then follow whether the
+  call was recorded. A landing has a reader of its own.
+- Under `promise: false` a time inside a step is read from the step's interpolant, probes too. **Rejected:
+  landing on it:** a frame loop then steps at the record's grid.
 
-`advance`'s `record` (`{ every }` or `{ at }`, the facade's `{ times }`) lands on each time inside
-the call. A positive `every` that cannot move the starting clock on a call with a positive
-duration is refused. A record time within the clock's rounding of a landing is that landing
-(`recordTimes`: $`64\varepsilon|t|`$): of the end, on either side, the end; of the start, row 0;
-of an earlier record time, that time (each of these at most $`10^{-9}`$ of the span, so a late
-clock's call stepped by single ulps lands on each); of an interior breakpoint, the nearest
-breakpoint, taking its left reading at a jump, whatever the span (an ulp past a jump would read
-its far side). An exact breakpoint and the end each keep their own
-reading. The step that would cross a record time is cut to end there (or, under two steps away, reached in two even steps), with no
-breakpoint: the history and the step control carry on through it; a fixed step lands on its own
-grid at the clock's resolution. Under `promise: false` a time inside a step is read from that step's
-interpolant instead (`denseRecord`: a BDF2 step's passed charge the quadratic through the last three
-step ends and its current that quadratic's slope, which at the step's end is the step's own current; a V
-that is an unknown the quadratic through the three states; a BE step's the line and its mean; a probe
-reads the state interpolated so, its drive the time's and a face tie's flux on the line from the step
-before's to the step's own: before, a probe landed on every record time, a frame loop recording φ on a
-10 µs grid stepping at the grid), so the steps are the unrecorded call's to the bit and recording costs none (the Fe CV every mV: 493 steps, where
-landing on each took 1,292). Its `trace` gives each terminal's V, current (the state's reading,
-refreshed at each landing with its `currentError`, one factorization a landing, its error read as
-$`\nabla I\cdot E`$ there, on a reader of its own so the steps never follow the record; two before, the
-reading at $`x - E`$ differenced, +16% on the Fe CV every millivolt, +10% on the axon's 300 points) and passed charge at each time, t1 always the last, and `total`, each terminal's passed over the call; a refused call
-returns its trace to where it stopped. passed books each step's charge as its time formula implies
-it, ΔQ = (h·I + b·ΔQ_prev)/a (step-equation.js's a and b; BE's h·I), and each jump's impulse whole:
-on the blocking cell, all of whose current is storage, it is the plates' change of charge to 1e-15
-under BE and BDF2, fixed and adaptive. The Fe CV recorded every millivolt takes 1,708 steps in one call, against 1,145 unrecorded and
-40,598 by chunks, one call a landing (test/record.test.js).
+**Refused by name,** where a guess would run on: a material whose data are for another temperature
+(`dataTemperature`), a drive that jumps at a breakpoint without saying so by its side, `newton` from
+no state, and a driven species channel that makes net charge.
 
-Refused by name where they ran on or crashed: a material whose data are for another temperature than
-the device's (its `T`, which semiconductor() stamps with the data's name, `data: { semiconductor }`,
-so the fix names the call that makes them; definition.js dataTemperature, at 0.01 K), a drive that
-jumps at a breakpoint without saying so by its side,
-newton from no state (it has no cold start), and a driven species channel that makes net charge
-(layout's electrical gauge on its affinity; a current source, onto its own terminal's row, is the
-circuit's).
+Tests: names.test.js, names-punctuation.test.js, messages.test.js, readouts.test.js,
+readouts-faces.test.js, readouts-along.test.js, record.test.js, record-rounding.test.js,
+advance-runaway-names.test.js, options.test.js.
+
+#### Messages, warnings
+
+Every result carries `warnings`, `[]` where there are none, of
+`{ code, message, detail, where?, note?, …its numbers }`. A page shows `message` to a reader who
+can't check it, so it says what on the page may be wrong, sized, and what its author can write to
+change that, in one or two plain sentences. `detail` is the measure, its threshold and how it was
+read. `note: true` is one with nothing in it for a reader. warning-words.test.js holds each message
+to its length and words, and follows its advice on a small device until the warning goes: add a new
+code there, and below. A warning is never a refusal.
+
+| Code | Said where | note |
+| --- | --- | --- |
+| `grid.error` | a cold `solve()`: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); silent beside `grid.drift`, and beside `grid.debye` where it has no number | crowded |
+| `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box) | where `grid.error` sizes it; crowded |
+| `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | |
+| `grid.front` | a transient: a surface's first cell keeps over half the flux that crosses it | |
+| `statistics.debye-huckel` | \|ln γ\| or κa past 1 | |
+| `statistics.degenerate` | an ideal band carrier past a quarter of its c_ref | |
+| `statistics.concentrated` | an ideal solution's solutes past 10 mol/L at a node | |
+| `mixture.compression` | a Maxwell–Stefan region's ε past 1e-6 (a liquid), 1e-2 (a gas) | |
+| `cold.sealed` | a cold start set a charge that a held current conserves to 0 | |
+| `solve.unbounded` | a converged state with no error bound | where what's left is small |
+| `solve.frozen` | a reaction 10 RT or more from equilibrium, at a rate under what the solve resolves, in a stretch nothing supplies freely (steady.js `frozenReactions`) | |
+| `advance.runaway` | a held current past what an electrode can be supplied with: the species, the limiting current (`limitUnread: 'budget'` where not read), V's rate | |
+| `advance.unstable-rest` | a call ends at a steady state a growing mode leaves, stepped over | |
+| `advance.budget` | `budgetMs` stopped it short of its end | where its promise holds there |
+| `advance.state-error` | the returned state's carried error over 3× its scale; `floored` where `concentrationAtol` held its level, so that a lower floor is the cure, not rtol | under 1% (0.01 RT) |
+| `advance.current-resolution` | a current within the promise only through the resolution its scale adds | under 1% |
+| `advance.current-unestimated`, `advance.estimate-lost` | a current with no error estimate, or one lost, where no promise refuses it | |
+| `advance.split-unread` | a source's terminal whose conduction and displacement couldn't be told apart | |
+| `advance.gauss-fallback` | steps back on Gauss's ordinary rows, whose rounding the promise can't see | always |
+| `advance.change-floor` | steps on `errorScale: 'change'`'s floor | always |
+| `advance.past-waveform` | a waveform that ends no later than its call's start | |
+| `advance.waveform-dropped` | a state left inside a waveform, continued without naming its terminal (kept per returned state in api.js, so a Worker's copies don't carry it) | |
+| `branch.budget` | `budgetMs` stopped it: the V reached, how to continue | always |
+| `branch.unlocated`, `branch.mismatch` | an event found and not located; growing modes its events don't explain | |
+| `impedance.neutral-bulk` | a frequency past a tenth of an ε = 0 bulk's onset, κ/ε | |
+| `stability.compression` | a verdict other than 'stable' beside a store that curves down only along a sealed liquid's ε | |
+| `stability.left` | a mode's `left` null | always |
+| `carry.restart` | the BDF2 history isn't carried | always |
+| `carry.charge`, `carry.amount` | a held voltage's stored charge, or a conserved total, the carry moved past 1e-9 | `carry.charge` on a regrid |
+| `carry.current` | the carried state's current couldn't be read | |
+| `definition.profile` | a table covering under half its region | |
+| `definition.mu0T` | μ° for another temperature, where something reads them | |
+| `definition.host-mu0` | an OCV table whose μ at half full is 20 RT or more below the species' `mu0`, so the rate read against it is tiny | |
+| `units.D` | a diffusivity over 1 m²/s | |
+| `units.gates` | Hodgkin and Huxley's gates at rates for another temperature | |
+| `transport.doping-mobility` | silicon's lightly doped mobility at 10¹⁷ cm⁻³ of dopants or more | |
+
+("Crowded": in a region past twice `statistics.concentrated`'s bar, where a layer is thinner than an
+atom and no finer grid catches it.) The `grid.*` and `statistics.*` laws and their measurements are
+in conditions.js, beside each constant.
+
+Tests: warnings.test.js, warning-words.test.js, definition-cautions.test.js.
 
 ### Carry, regrid and edit
 
