@@ -19,7 +19,7 @@ major version.
 - **`stability({ contour: true })` counts the growing modes of strictly neutral (ε = 0) devices** open to a bath, the squid axon's membrane among them:
   a page can show where it is stable before it fires, not only where it isn't.
 - **A weakly charged plate's charge has its error sized** (`grid.error`), at a millivolt and below too.
-- Every event of a branch has its terminal's `I` beside its `V`. A charge far off is said to be so many times too large or small, whatever its sign.
+- A branch's folds, Hopf points and end have the terminal's `I` beside its `V`. A charge far off is said to be so many times too large or small, whatever its sign.
   `grid.drift` on a steady state speaks of the current, not of a moving packet.
 
 ## 2.7.0 (2026-12-13)
