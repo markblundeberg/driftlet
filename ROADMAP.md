@@ -79,8 +79,14 @@ below adds to it.
 ### Where the solver still refuses or says less than it should
 
 Each is loud: a refusal, a warning or an `undecided`, never a wrong answer without one, but for the
-first.
+first two.
 
+- **`advance` loses a film that only slow flows move, past about a hundredth of the time it takes to.** Two films
+  joined through a 60 RT barrier, one fed at `kf` 1e-18 /s: to 1e16 s its level is right (−7.50120 RT), at 1e17 s
+  it's 0.5 RT off, at 1e18 s 1.5 RT, and at 1e50 s under `promise: false` at +39.7 RT for −5.156, its result `ok` with at
+  most a note about rounding. At `kf` 1e-17 and 1e17 s it's 0.15 RT off; at 1e-15, right. Likely each step's rows pass as
+  the steady solve's did, and the part's summed balance wants a row of its own there too (slow-cut.js): not looked into.
+  `solve()` is right on it, and says how long it takes (`solve.slow`).
 - **A concentrated (Maxwell–Stefan) electrolyte's limiting current creeps on coarse cells, unwarned.** On ten
   cells of a 100 µm cell it read 33% high at 2 V, on twenty 15%. `grid.depleted` reads the ideal ions' own sum, and here
   the solvent's friction stands in D's place: the ions' friction with one another cancels in the sum, so the same

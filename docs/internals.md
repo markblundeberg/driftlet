@@ -974,6 +974,10 @@ of a warm solve; where a way is too narrow, it eliminates the channels widest fi
 a row that then fails is the part, with its weights. Its weighted balance goes in as an island's row and Newton
 goes on, one part after another (two barriers hide two); where that run fails, `solve.slow`. A conservation law's row is left out of the question, its balance being the
 others' to imply. A state the check can't decide carries no `errorBound`.
+- **How long the part takes** is its amounts over what a unit source moves them by, one more solve on the
+  last factor: 1/(k + D·e^−H/L²) for the film above, to 14 digits. The result says it (`solve.slow`, a warning
+  past a year): the state is the device's, and nobody will see the device reach it.
+- **Not a check: a long `advance`.** It loses such a film near the film's own time (ROADMAP).
 - **Where an older check sees the imbalance first** (Kirchhoff, a stretch, slow processes), the same repair is
   the last resort, from the state refused, 100 iterations at most. It turns four in five of those refusals of
   random stacks into answers. It finds no state where there is none: 300 devices drawn without one (past a
@@ -1392,6 +1396,7 @@ code there, and below. A warning is never a refusal.
 | `mixture.compression` | a Maxwell–Stefan region's ε past 1e-6 (a liquid), 1e-2 (a gas) | |
 | `cold.sealed` | a cold start set a charge that a held current conserves to 0 | |
 | `solve.unbounded` | a converged state with no error bound | where what's left is small |
+| `solve.slow` | a steady state reached by solving for a part only slow flows set (a film behind a barrier): the years it takes, from the last factor's answer to one more mol/(m²·s) into it | where it takes under a year |
 | `solve.frozen` | a reaction 10 RT or more from equilibrium, at a rate under what the solve resolves, in a stretch nothing supplies freely (steady.js `frozenReactions`) | |
 | `advance.runaway` | a held current past what an electrode can be supplied with: the species, the limiting current (`limitUnread: 'budget'` where not read), V's rate | |
 | `advance.unstable-rest` | a call ends at a steady state a growing mode leaves, stepped over | |

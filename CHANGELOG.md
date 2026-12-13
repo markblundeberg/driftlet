@@ -10,7 +10,8 @@ major version.
   its levels up to 0.6 V off: 106 of 1,600 random stacks of films, 19 of them under an `errorBound`. `solve()` now finds such a part and
   solves for it; where it can't, it refuses (`solve.slow`), saying which species, where, and how long they would take to settle. No other
   answer has changed, and some refusals have become answers: a device whose flows "don't balance closely enough to trust" because of such a part
-  is solved for it too, four in five of those among the same stacks. An `errorBound` now holds for such a part's level as well.
+  is solved for it too, four in five of those among the same stacks. An `errorBound` now holds for such a part's level as well. And the result says how long
+  the device would need to get there (`solve.slow`, a warning): often longer than anyone has.
 - **A limiting current that creeps past its limit says so.** In a strictly neutral salt with nothing else to carry the current (a lone
   AgNO₃, the water beside an ion-exchange membrane, a battery's electrolyte), coarse cells let more through than the solution could: on
   cells a tenth of the layer the "plateau" read 11% high at 1 V and went on climbing, with no word from a sweep or a run (only a first, cold solve

@@ -34,7 +34,7 @@
 //   branch.start, branch.stopped, branch.steps, branch.mismatch, from.unsteady, carry.not-found, drive.unsupported
 //   call.refused       the call itself, in its own words (the reason is the detail)
 import { wording } from './names.js';
-import { fig, figLength, figVolts, spots } from './plain-words.js';
+import { fig, figLength, figTime, figVolts, spots } from './plain-words.js';
 import { DEFAULTS, defaultSpacing } from './grid.js';
 
 const NAMES = { 'e-': 'electrons', 'h+': 'holes' };
@@ -73,9 +73,6 @@ const started = (f) => f.time > 0 && !(f.went < 1e-6);
 const sooner = (f) => (started(f) && !f.far ? `, or stop sooner, at to: ${fig(within(f.time, 0.9))}` : '');
 // the terminals whose drive the ramp moved: { name, k: 'V' | 'I', from, at, to }
 const moved = (f) => ['V', 'I'].flatMap((k) => Object.keys(f.to[k] ?? {}).filter((n) => f.to[k][n] !== (f.from[k]?.[n] ?? 0)).map((name) => ({ name, k, from: f.from[k]?.[name] ?? 0, at: f.at[k][name], to: f.to[k][name] })));
-
-// (a time too long to wait for: in years past one)
-const figYears = (t) => (t > 3.15576e7 ? `about ${fig(t / 3.15576e7)} years` : `about ${fig(t)} s`);
 
 const NEARER = 'Solve nearer settings first and go on from that result in small steps, dev.solve({ from: s, … })';
 // (a cold run's other starts: not a steady solve where c0 has a shape, which that would mix away)
@@ -118,7 +115,7 @@ const SAYS = {
     return notFound(`for ${now}. It followed the device from ${from} to ${reached} and lost it there${gone && !gone.band ? `, the ${c.names(gone.species)} ${c.at(gone)} nearly gone` : ''}. There may still be one.${turns || ` ${other}, or try a finer grid.`}`);
   },
   unverified: () => ({ code: 'solve.unverified', reason: `driftlet came to a state whose flows in and out don't balance closely enough to trust, so it isn't shown. ${NEARER}.` }),
-  slow: (f, c) => ({ code: 'solve.slow', reason: `Only very slow flows set the ${c.names(f.species)} in ${c.region(f.node)}: ${figYears(f.time)} at their rate to settle. driftlet couldn't find where that ends, so nothing is shown. Use advance, which starts from c0 and shows the time you ask for, or make what feeds ${f.species.length > 1 ? 'them' : 'it'} faster.` }),
+  slow: (f, c) => ({ code: 'solve.slow', reason: `Only very slow flows set the ${c.names(f.species)} in ${c.region(f.node)}: ${figTime(f.time)} at their rate to settle. driftlet couldn't find where that ends, so nothing is shown. Over a much shorter time, advance shows ${f.species.length > 1 ? 'them' : 'it'} from c0 on. Or make what feeds ${f.species.length > 1 ? 'them' : 'it'} faster.` }),
   start: (f, c) => (c.verb === 'advance'
     ? { code: 'advance.start', reason: `driftlet couldn't set this device going from its definition at these settings. ${f.shaped ? SHAPED : SOLVED}.` }
     : { code: 'solve.start', reason: f.how === 'c0' ? `Nothing reaches the ${c.names([f.species])} in ${c.region(f.node)}, so how much is there to start with has to be given: add it to that region's c0.`

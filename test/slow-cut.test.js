@@ -207,13 +207,23 @@ test('a held current and a series resistance: the same part, at the V they find'
   }
 });
 
-// The steady state found for the part is where a transient from another start ends, if it is given 1e50 s.
-test('an advance of 1e50 s from c0 ends where solve says', () => {
-  const { def } = draw(72);
-  for (const c of Object.values(def.contacts)) { c.phi = { type: 'pinned', zeroCharge: 0 }; delete c.zeroCharge; }
-  const dev = compilePublic(def), r = dev.solve(), late = dev.advance({ by: 1e50, promise: false });
-  for (const x of [r, late]) assert.ok(x.ok, x.reason);
-  for (const n of ['B', 'C']) assert.ok(Math.abs(late.mu[n][0] - r.mu[n][0]) < 1e-6 * RT, `${n}: ${late.mu[n][0] / RT} after 1e50 s, ${r.mu[n][0] / RT} steady`);
+// With B ⇌ C fast, film 1's B and C are alike and uniform, and their one unknown solves by hand: fed at k from A at its mean
+// activity ā there, and leaking through the barrier, whose conductance is D·e^−H/L beside the film's k·L. So do the years:
+// the film comes to rest at the rate k + D·e^−H/L². From H = 50, where the leak sets it, to 65, where the feeds do.
+test('a film\'s level, and the time it takes to get there, are its scalar balance\'s, from a leak to a feed', () => {
+  for (const [H, k] of [[50, 1e-18], [55, 1e-18], [60, 1e-18], [65, 1e-22], [60, 1e-26]]) {
+    const m = compile(films({ H, rx: [['A = B', k, 1], ['A = C', k, 1], ['B = C', 1, 1]] })), r = solve(m, null, {});
+    assert.ok(r.ok, r.reason);
+    const { mu } = solution(m, r.state), aL = Math.exp(-5), aR = Math.exp(-7), mean = aL - (aL - aR) / 6, leak = (1e-9 * Math.exp(-H)) / 1e-14, far = Math.exp(mu.B.at(-1) / RT);
+    const level = Math.log((k * mean + leak * far) / (k + leak));
+    for (const n of ['B', 'C']) assert.ok(Math.abs(mu[n][0] / RT - level) < 1e-5, `H ${H}, k ${k}: ${n} at ${mu[n][0] / RT}, by hand ${level}`);
+    const { time, species } = r.diagnostics.slowest;
+    assert.ok(Math.abs(time * (k + leak) - 1) < 1e-5, `H ${H}, k ${k}: ${time} s, by hand ${1 / (k + leak)}`);
+    assert.deepEqual(species, [1, 2]);
+    const w = r.warnings.find((x) => x.code === 'solve.slow');
+    assert.ok(w && !w.note && w.where === "region 'film1'", w?.message);
+    assert.equal(Number(/about (\S+) years/.exec(w.message)[1]), Number((1 / (k + leak) / 3.15576e7).toPrecision(2)));
+  }
 });
 
 test('what it says: the species, the place, what feeds it and how long, and a page\'s words', () => {

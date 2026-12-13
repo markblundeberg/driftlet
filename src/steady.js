@@ -121,7 +121,7 @@
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
 import { leastOfMost, ranDown, emptied, rampDepletion } from './depletion.js';
-import { told, namedError, speciesLabel, named, nodeWords } from './names.js';
+import { told, namedError, speciesLabel, named, nodeWords, wording } from './names.js';
 import { optionsProblem } from './options.js';
 import { atCall, variant } from './carry.js';
 import { outside, overflowReason, cautions, gridPasses } from './conditions.js';
@@ -141,7 +141,7 @@ import { leftNullSpace } from './integer.js';
 import { FARADAY } from './constants.js';
 import { ladders, countFactor } from './ladders.js';
 import { linear } from './constitutive.js';
-import { VISIBLE, fig, figVolts } from './plain-words.js';
+import { VISIBLE, YEAR, fig, figTime, figVolts } from './plain-words.js';
 
 export { floors };
 
@@ -709,20 +709,40 @@ function levelTermsOf(L, c) {
   }
   return e.levels;
 }
+// What a part holds, Σ by(row)·amount over its rows, and the node where it holds most.
+function heldIn(L, rows, by, ws) {
+  const its = new Set(rows);
+  let amount = 0, most = 0, node = L.node[rows[0]];
+  for (const st of L.stores) {
+    if (!its.has(st.row)) continue;
+    const a = by(st.row) * Math.abs(ws.amount[st.index]);
+    amount += a;
+    if (Math.abs(a) > most) { most = Math.abs(a); node = L.node[st.row]; }
+  }
+  return { amount, node };
+}
+// How long the slowest of the parts a state was solved for takes to come to rest there: { time (s), species, node }, or null.
+// solve(i) → the change of every level for one mol/(m²·s) more into part i, from the run's last factor; what that puts in the
+// part (its amounts in a dilute one's share, dc = c·dη) is the time one such flow takes to set it.
+function slowestPart(L, islands, parts, ws, solve) {
+  let slowest = null;
+  for (const { rows, weights } of parts) {
+    const i = islands.findIndex((isl) => isl.rows === rows), x = i < 0 ? null : solve(i);
+    if (!x) continue;
+    const of = new Map(rows.map((r, k) => [r, weights ? weights[k] : 1])), { amount } = heldIn(L, rows, (r) => of.get(r) * x[r], ws), time = Math.abs(amount);
+    if (Number.isFinite(time) && !(slowest?.time >= time)) slowest = { time, species: [...new Set(rows.map((r) => L.species[r]))], node: heldIn(L, rows, (r) => Math.abs(of.get(r)), ws).node };
+  }
+  return slowest;
+}
+
 // A slow part in words, from its witness: whose levels, where, what feeds it and what crosses out of it, and how long its
 // balance takes at that rate to change what it holds. → { reason, fault } (refusals.js: species by index, the node
 // where it holds most, its time)
 function slowWords(model, { rows, weights, cut, gap, allowed }, ws) {
   const L = model.layout, { channels, rate } = incidence(L), of = new Map(rows.map((r, k) => [r, weights[k]])), flux = U(model).flux;
-  let lo = Infinity, hi = -Infinity, most = 0, node = L.node[rows[0]], amount = 0;
-  const heft = new Map(rows.map((r) => [L.species[r], of.get(r)]));
+  let lo = Infinity, hi = -Infinity;
+  const heft = new Map(rows.map((r) => [L.species[r], of.get(r)])), { amount, node } = heldIn(L, rows, (r) => Math.abs(of.get(r)), ws);
   for (const r of rows) { lo = Math.min(lo, L.node[r]); hi = Math.max(hi, L.node[r]); }
-  for (const st of L.stores) {
-    if (!of.has(st.row)) continue;
-    const a = Math.abs(of.get(st.row)) * Math.abs(ws.amount[st.index]);
-    amount += a;
-    if (a > most) { most = a; node = L.node[st.row]; }
-  }
   // (what the cut leaves, by process: the largest of those that feed it and of those that pass out of it)
   const feeds = new Map(), leaks = new Map();
   for (const [j, a] of cut) {
@@ -736,7 +756,7 @@ function slowWords(model, { rows, weights, cut, gap, allowed }, ws) {
     fault: { kind: 'slow', species, node, time },
     reason: `a part of the device doesn't come to rest at the converged rows: ${whom}, between ${nodeWords(model.spec, lo)} and ${nodeWords(model.spec, hi)}, taken together, so that every fast process inside it cancels. ` +
       `What is left to feed it, ${feeds.size ? say(feeds) : 'nothing'}, and what passes in and out of it, ${leaks.size ? say(leaks) : 'nothing'}, add to ${gap.toExponential(3)} ${flux}, where a steady state's add to 0 and this one knows them to ${allowed.toExponential(1)}. ` +
-      `Its levels sit where the start left them: at that rate it takes ${time.toExponential(1)} s to change what it holds. Run it in time instead (advance), or make what feeds it, or what holds it apart, faster`,
+      `Its levels sit where the start left them: at that rate it takes ${time.toExponential(1)} s to change what it holds. Over a time well short of that advance shows it, starting from c0; or make what feeds it, or what holds it apart, faster`,
   };
 }
 
@@ -1216,7 +1236,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     for (let k = 0; k < L.n; k++) if (potential[k]) big = Math.max(big, Math.abs(v[k]));
     return big;
   };
-  let stalled = 0, previousSize, atFloor = null, strength = null;
+  let stalled = 0, previousSize, atFloor = null, strength = null, islandRows = [];
   if (slow.parts.length) strength = rowStrength(L);
   // (the stagnation exit's window: each iteration's worst ratio, and the damped run it ends)
   const window = Math.max(STAGNATION_RUN, Math.ceil(opts.maxIterations / 4)), ratios = new Float64Array(window + 1);
@@ -1239,6 +1259,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     }
     if (useIslands || slow.parts.length) {
       const found = useIslands ? islandsOf(L, ws, replaced, ISLAND_RATIO) : [], islands = slow.parts.length ? withCutIslands(slow.parts, found, strength) : found;
+      islandRows = islands;
       const key = islandsKey(islands);
       if (key !== shape) {
         shape = key;
@@ -1405,11 +1426,17 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
         : verdict?.status === 'undecided' ? { why: `whether a part of the device that only slow flows reach sits where the start left it couldn't be decided: ${verdict.why}`, within: null }
         : finishUnbounded(L, ws, replaced, finishSize, finish, diagnostics.matrix === 'regular', opts.stepTol) ??
           (blurred ? { why: `a part of the device only slow flows reach is some ${blurred.off.toExponential(1)} RT or more from where its balance closes, which the last correction can't see`, within: null } : null);
+      const slowest = slow.parts.length ? slowestPart(L, islandRows, slow.parts, ws, (i) => {
+        const one = new Float64Array(L.n + (border?.fixed.length ?? 0)), x = new Float64Array(plan.size);
+        one[L.n + i] = 1;
+        plan.packRhs(one, new Float64Array(laws.length), rhs);
+        return typeof direction(op, rhs, x, atol, opts) === 'string' ? null : x;
+      }) : null;
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), ...(start.recipe && { recipe: start.recipe }), controls: model.controlsOf(Vhat) };
       // (ws is the evaluation at (u, uLo, V̂): its warnings and readouts read it again)
       rememberEvaluation(model, u, uLo, Vhat, ws);
       const result = { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: finishSize, finish, ...(border?.cuts.length && { cuts: border.cuts }), ...(atFloor && { floor: atFloor }),
-        ...(unbounded && { unbounded: unbounded.why, within: unbounded.within }), ...(k && { unchecked: k }), ...(slow.parts.length && { slowParts: slow.parts.length }), ...(blurred && { slowOff: blurred.off }) } };
+        ...(unbounded && { unbounded: unbounded.why, within: unbounded.within }), ...(k && { unchecked: k }), ...(slow.parts.length && { slowParts: slow.parts.length }), ...(slowest && { slowest }), ...(blurred && { slowOff: blurred.off }) } };
       if (slow.parts.length) partsOf.set(state.u, slow.parts);
       opts[ACCEPTED]?.({ model, state, ws, laws, op, plan, border, drive, opts, cold });
       return result;
@@ -1788,6 +1815,12 @@ export function steadyWarnings(model, out, { cold = false, controls = {} } = {})
     warnings.push({ code: 'solve.unbounded', ...(small && { note: true }), message: small ? `Every balance closes, and what is left to solve is about ${mV}, less than a page shows. Nothing to change.`
       : `Every balance closes, but ${within === null ? 'how far a voltage or level in it is still off couldn\'t be told' : `a voltage or level in it may still be off by about ${mV}`}. Before trusting a reading, compare it with a solve from a nearby drive (from: r), or on a finer grid.`, detail: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
   }
+  // (a state the device has, and won't be seen to reach: a note under a year, as a battery's shelf life is a reader's business)
+  if (out.diagnostics?.slowest) {
+    const { time, species, node } = out.diagnostics.slowest, names = species.map((i) => speciesLabel(model.spec, i)), where = wording(model.spec).region(model.spec.grid.nodeRegion[node]);
+    warnings.push({ code: 'solve.slow', where, time, ...(time < YEAR && { note: true }), message: `Only very slow flows set the ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} in ${where}: this is the steady state, and the device would need ${figTime(time)} to reach it. Over a much shorter time they stay near where they began, which advance({ by: … }) shows.`,
+      detail: `a steady state solved for with the summed balance of ${out.diagnostics.slowParts > 1 ? `${out.diagnostics.slowParts} parts` : 'a part'} only slow flows reach (a slow reaction, or what leaks through a barrier); the slowest, ${names.join(' + ')} in ${where}, relaxes in ${time.toExponential(1)} s, its amounts over what one more mol/(m²·s) moves them by` });
+  }
   const held = cold ? chargedAtRest(model, controls) : [];
   if (held.length) warnings.push(coldCharge(held));
   return warnings;
@@ -1826,9 +1859,9 @@ export function bounded(model, result, controls, options = {}) {
   }
   // the policy's record (its route, ramp, retries) with the judged state's own: its worst row,
   // correction, finish and identities; the first run's finish under refinement
-  const { worst, lastCorrection, finish, identities, unbounded, within, unchecked, ...work } = refined.diagnostics;
-  const { worst: _w, lastCorrection: firstCorrection, finish: firstFinish, identities: _i, unbounded: _u, within: _v, ...policy } = result.diagnostics;
-  return { ...refined, diagnostics: { ...policy, worst, lastCorrection, finish, identities, ...(unbounded && { unbounded, within }), ...(unchecked && { unchecked }),
+  const { worst, lastCorrection, finish, identities, unbounded, within, unchecked, slowParts, slowest, slowOff, ...work } = refined.diagnostics;
+  const { worst: _w, lastCorrection: firstCorrection, finish: firstFinish, identities: _i, unbounded: _u, within: _v, slowOff: _o, ...policy } = result.diagnostics;
+  return { ...refined, diagnostics: { ...policy, worst, lastCorrection, finish, identities, ...(unbounded && { unbounded, within }), ...(unchecked && { unchecked }), ...(slowParts && { slowParts }), ...(slowest && { slowest }), ...(slowOff && { slowOff }),
     refinement: { from: first, lastCorrection: firstCorrection, finish: firstFinish, ...work } } };
 }
 
