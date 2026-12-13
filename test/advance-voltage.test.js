@@ -10,6 +10,8 @@ import { advance } from '../src/advance.js';
 import { compile } from '../src/compile.js';
 import { solve } from '../src/steady.js';
 import { axon } from './hh-fixtures.js';
+import { compile as facade, units } from '../src/index.js';
+import { ohmic, semiconductor } from '../src/kit.js';
 
 const ran = (r, what) => { assert.ok(r.ok, `${what}: ${r.reason}`); return r; };
 // a 0.2 A/m² pulse over 1–2 ms from rest
@@ -52,13 +54,17 @@ test('a trace\'s landing on the upstroke is held to the promise on V as the call
 
 // A V error carried in over 3× (a state from errorControl 'local', which holds no promise at the end and
 // doesn't rerun) can't be removed by rerunning the next call: refused at once, by name.
-test('a held current\'s V error carried in over 3× its scale is refused by name', () => {
+test('a held current\'s V error carried in over 3× its scale is said by name and size, and refused where it is past V_T', () => {
   const { m, s0 } = setup();
-  const loose = ran(advance(m, s0, drive, { t1: 2.2e-3, breakpoints: [1e-3, 2e-3], errorControl: 'local' }), 'under local');
-  assert.ok(Math.abs(loose.state.terminals.right.voltageError) > 3 * 1e-3 * m.VT, `carried out: ${loose.state.terminals.right.voltageError} V`);
-  const on = advance(m, loose.state, drive, { t1: 2.3e-3 });
-  assert.equal(on.ok, false);
-  assert.match(on.reason, /^right's V: its estimated error .* mV at t=.* is .*× its scale \(\(rtol \+ atol\)·V_T, .* mV\), over the promised 3×, and .*× its scale was carried in from before this call \(state\.carried\), which no rerun of this call removes/);
+  const loose = ran(advance(m, s0, drive, { t1: 2.2e-3, breakpoints: [1e-3, 2e-3], errorControl: 'local' }), 'under local'), out = loose.state.terminals.right.voltageError;
+  assert.ok(Math.abs(out) > 3 * 1e-3 * m.VT, `carried out: ${out} V`);
+  const on = ran(advance(m, loose.state, drive, { t1: 2.3e-3 }), 'on'), w = on.warnings.find((x) => x.code === 'advance.accuracy');
+  assert.ok(w && w.what === 'voltage' && w.terminal === 'right' && w.carriedIn > 3 && w.own <= 3, JSON.stringify(w));
+  assert.equal(w.error, on.state.terminals.right.voltageError);
+  // (the estimate is linear: one of some V_T says only that the state is nowhere near)
+  const grown = (1.5 * m.VT) / Math.abs(out), E = loose.state.carried.E.map((v) => v * grown), far = advance(m, { ...loose.state, carried: { ...loose.state.carried, E } }, drive, { t1: 2.3e-3 });
+  assert.equal(far.ok, false);
+  assert.match(far.reason, /^right's V: its estimated error .* mV at t=.* is .*× its scale \(\(rtol \+ atol\)·V_T, .* mV\), over the promised 3×, and .*× its scale was carried in from before this call \(state\.carried\), which no rerun of this call removes/);
 });
 
 // The Milne review's M5: a held current's V on the lattice host (host-fixtures slab(), θ = 0.3, a port
@@ -81,9 +87,27 @@ test('a held current\'s V on a conductor with three terminals: its current read,
     assert.ok(Math.abs(T.voltageError / error - 1) <= 0.15, `${JSON.stringify(options)}: voltageError ${T.voltageError} V against the true error ${error} V`);
     assert.ok(Math.abs(a.diagnostics.currentPromise.voltage.ratio - Math.abs(T.voltageError) / scale) <= 1e-9, 'the promise reads the same estimate');
   }
-  // (and an error over 3× carried in from a 'local' run refused by name, as where the current is read)
+  // (and an error over 3× carried in from a 'local' run said by name and size, this call's own share within its promise)
   const loose = ran(advance(m, s0, drive, { t1: 1000, rtol: 1e-2, errorControl: 'local' }), 'under local');
   const on = advance(m, loose.state, drive, { t1: 2000, rtol: 1e-4 });
-  assert.equal(on.ok, false);
-  assert.match(on.reason, /^electrolyte's V: its estimated error .* mV at t=2000 is .*× its scale .* and .*× its scale was carried in from before this call/);
+  const w = ran(on, 'on').warnings.find((x) => x.code === 'advance.accuracy');
+  assert.match(w.detail, /^electrolyte's V: its estimated error .* mV at t=2000 is .*× its scale, over the promised 3×, .*× of it carried in from before this call/);
+  assert.ok(w.ratio > 3 && w.ratio - w.carriedIn <= 3 && Math.abs(w.error / (on.state.terminals.electrolyte.voltageError) - 1) < 1e-9, JSON.stringify(w));
+});
+// A page that follows a lit wafer's voltage after its lamp goes off, in forty recorded frames, each a call under the promise.
+// The errors they leave add up, 3.00× at the 34th, which was refused: 16 µV off, on a curve of half a volt.
+test('a chain of calls whose errors add up past the promise goes on, and says by how much', () => {
+  const T = 300, tau = 1e-4, end = 1.48e-3, dev = facade({ T, library: [semiconductor('Si')], regions: [{ name: 'base', material: 'Si', length: 1e-5, acceptors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ carriers: ['e-'], phi: 'uncharged', V: 0 }), right: ohmic({ carriers: ['h+'], phi: 'uncharged' }) }, bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: 3 * tau } } }], light: { lamp: { material: 'Si', rate: units.perCm3(2.37e20) } }, grid: { hmin: 1e-6, hmax: 1e-6 } });
+  const lit = dev.solve({ I: { right: 0 } }), true_ = dev.advance({ from: lit, to: end, light: 0, rtol: 1e-6 }).terminals.right.V;
+  let s = lit, said = 0;
+  for (let k = 1; k <= 40; k++) {
+    s = dev.advance({ from: s, to: (end * k) / 40, light: 0, rtol: 2e-4 });
+    assert.ok(s.ok, `frame ${k}: ${s.detail}`);
+    const w = s.warnings.find((x) => x.code === 'advance.accuracy');
+    if (w) { said++; assert.ok(w.note && w.ratio > 3 && w.carriedIn > 2, JSON.stringify(w)); }
+  }
+  const off = s.terminals.right.V - true_, w = s.warnings.find((x) => x.code === 'advance.accuracy');
+  assert.ok(said > 0 && w, 'it is said');
+  assert.ok(Math.abs(w.error / off - 1) < 0.25, `said ${w.error} V, off by ${off} V`);
 });

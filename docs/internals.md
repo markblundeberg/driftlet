@@ -773,7 +773,10 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
   linearized error comes along, through cuts, jumps and calls (`state.carried`) and through carry().
   It judges each current at the end and at each landing, each floating V, and the returned state;
   past twice a scale the call reruns, and past three it refuses (a current, a V) or warns
-  (`advance.state-error`, a state). An error carried in over 3× can't be rerun away.
+  (`advance.state-error`, a state). An error carried in over 3× can't be rerun away: where a reading is
+  over by what came in, this call's own share within 3×, it warns (`advance.accuracy`) up to a tenth of the
+  current or V_T, past which the linearized estimate isn't taken at its word and it refuses. **Rejected:
+  refusing there always:** a page stepping a decay in forty frames was refused at the 34th, 16 µV off.
 - **After a kink** the BE step carries its halves' Richardson, and the first BDF2 step takes its F̈
   inside the step. **Rejected: the Taylor defect, or one through the breakpoint's rate:** each
   counts a relaxation the step damps as truncation, hundreds of times the truth. **Rejected for that
@@ -1296,6 +1299,7 @@ code there, and below. A warning is never a refusal.
 | `advance.unstable-rest` | a call ends at a steady state a growing mode leaves, stepped over | |
 | `advance.budget` | `budgetMs` stopped it short of its end | where its promise holds there |
 | `advance.state-error` | the returned state's carried error over 3× its scale; `floored` where `concentrationAtol` held its level, so that a lower floor is the cure, not rtol | under 1% (0.01 RT) |
+| `advance.accuracy` | a current or a floating V over 3× its scale by what earlier calls left | under 1% (of the current, or of V_T) |
 | `advance.current-resolution` | a current within the promise only through the resolution its scale adds | under 1% |
 | `advance.current-unestimated`, `advance.estimate-lost` | a current with no error estimate, or one lost, where no promise refuses it | |
 | `advance.split-unread` | a source's terminal whose conduction and displacement couldn't be told apart | |
