@@ -132,6 +132,24 @@ test('beside a sealed species and its law, and beside a sealed pair, the part is
   for (const v of levels) assert.ok(Math.abs(v - -5.156203838603001) < 1e-7, `${levels}`); // (the star elimination's, test/solve.test.js)
 });
 
+// Sealed, the films share one conserved total, and at rest every level is equal, at the concentration c0's total makes. The
+// part is then known only beside the law: what its row would say, the others imply (slow-cut.js, spare).
+test('sealed films: every level equal at rest, the total c0\'s', () => {
+  const wall = { V: 0, phi: 'pinned', zeroCharge: 0 };
+  for (const [H, k, b1, b3] of [[50, 1e-18, 2, 0.5], [50, 1e-22, 1, 3], [60, 1e-18, 3, 1]]) {
+    const def = films({ H, rx: [['A = B', k, 1], ['A = C', k, 1], ['B = C', 1, 1]], contacts: { left: wall, right: wall } });
+    def.regions[0].c0 = { A: 1, B: b1, C: b1 };
+    def.regions[2].c0 = { A: 1, B: b3, C: b3 };
+    const m = compile(def), r = solve(m, null, {});
+    assert.ok(r.ok, r.reason);
+    assert.equal(r.diagnostics.laws, 1);
+    assert.equal(r.diagnostics.slowParts, 1);
+    // (A in three films, B and C in two, the barrier's e^−H of them nothing)
+    const level = Math.log((3 + 2 * b1 + 2 * b3) / 7 / 1000), { mu } = solution(m, r.state);
+    for (const n of ['A', 'B', 'C']) for (const v of mu[n]) assert.ok(Math.abs(v / RT - level) < 1e-8, `H ${H}, ${n}: ${v / RT} for ${level}`);
+  }
+});
+
 test('a held current and a series resistance: the same part, at the V they find', () => {
   for (const [seed, drive] of [[94, { I: 0 }], [72, { I: 1e-3 }], [141, { V: 0.02, R: 10 }], [72, { V: 0.02, R: 1e3 }]]) {
     const { def, info } = draw(seed), right = def.contacts.right;

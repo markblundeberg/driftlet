@@ -1124,31 +1124,24 @@ function newtonRun(model, start, controls = {}, options = {}) {
   return { ...out, warnings: steadyWarnings(model, out) };
 }
 
-// One Newton run. Where it took a slow part's summed balance as a row (slow: its parts, the first one's words, and the state the
-// last was found at) and failed from there, once more from that state with the rows of every island beside it, which hold
-// levels apart that plain rows there can lose; failing too, the refusal is the slow part's, with Newton's reason after it.
-function runNewton(model, start, controls, options, flags = {}) {
-  const slow = { parts: flags.slowParts ?? [], words: null, at: null };
-  const run = (from, how) => {
-    const held = [];
-    let out;
-    try {
-      return (out = leasedNewton(model, from, controls, options, { ...flags, ...how, slow }, held));
-    } finally {
-      for (const entry of held) entry.busy = false;
-      if (options?.budget) options.budget.rounds++;
-      // (solve's account of every run, solveRun: a run cut short by the budget is counted by its rounds)
-      if (options?.tally && out) { options.tally.runs++; options.tally.iterations += out.diagnostics?.iterations ?? 0; options.tally.factorizations += out.diagnostics?.factorizations ?? 0; }
+// One Newton run. Where it took a slow part's summed balance as a row and then failed, the refusal is the slow part's (slow:
+// the parts taken, and the first one's words), with Newton's reason after it.
+function runNewton(model, start, controls, options, flags) {
+  const held = [], slow = { parts: flags?.slowParts ?? [], words: null };
+  let out;
+  try {
+    out = leasedNewton(model, start, controls, options, { ...flags, slow }, held);
+    if (!out.ok && slow.words && out.reason !== slow.words.reason) {
+      const { reason, fault } = slow.words;
+      out = { ok: false, fault, reason: `${reason}. Newton with that part's balance as a row of its own: ${out.reason}`, diagnostics: { ...out.diagnostics, identities: { ...out.diagnostics.identities, slow: reason } } };
     }
-  };
-  let out = run(start);
-  if (out.ok || !slow.at) return out;
-  if (!flags.useIslands) {
-    const again = run({ ...start, ...slow.at }, { useIslands: true });
-    if (again.ok) return again;
+    return out;
+  } finally {
+    for (const entry of held) entry.busy = false;
+    if (options?.budget) options.budget.rounds++;
+    // (solve's account of every run, solveRun: a run cut short by the budget is counted by its rounds)
+    if (options?.tally && out) { options.tally.runs++; options.tally.iterations += out.diagnostics?.iterations ?? 0; options.tally.factorizations += out.diagnostics?.factorizations ?? 0; }
   }
-  const { reason, fault } = slow.words;
-  return { ok: false, fault, reason: out.reason === reason ? reason : `${reason}. Newton with that part's balance as a row of its own: ${out.reason}`, diagnostics: { ...out.diagnostics, identities: { ...out.diagnostics.identities, slow: reason } } };
 }
 function leasedNewton(model, start, controls, options, { useIslands = false, probeIslands = false, correctionTol, slow }, held) {
   const opts = { ...OPTIONS, ...options };
@@ -1371,7 +1364,6 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
         slow.words ??= { reason: verdict.reason, fault: verdict.fault };
         if (part && opts.identities !== false && withCutIslands([...slow.parts, part], [], strength)) {
           slow.parts = [...slow.parts, part];
-          slow.at = { u: Float64Array.from(u), uLo: Float64Array.from(uLo) };
           previousSize = undefined;
           atFloor = null;
           passing.length = recent.length = 0;

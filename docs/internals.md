@@ -958,8 +958,7 @@ rates can be moved, each within the width it's known to, so that every balance c
 the rows' residuals to held levels along the widest channels, a spanning forest taken leaf by leaf, some 1 to 2%
 of a warm solve; where a way is too narrow, it eliminates the channels widest first in integer stoichiometry, and
 a row that then fails is the part, with its weights. Its weighted balance goes in as an island's row and Newton
-goes on, one part after another (two barriers hide two); where that run fails, once more with the state's own
-islands beside it; then `solve.slow`. A conservation law's row is left out of the question, its balance being the
+goes on, one part after another (two barriers hide two); where that run fails, `solve.slow`. A conservation law's row is left out of the question, its balance being the
 others' to imply. A state the check can't decide carries no `errorBound`.
 - **Rejected: the elimination on every solve.** With complexes in every box it was a seventh of a warm solve.
 - **Rejected: skipping it where the state has an `errorBound`.** A film's level was 15.6 RT off under one of
@@ -967,7 +966,7 @@ others' to imply. A state the check can't decide carries no `errorBound`.
 - **Rejected: adding up a part's rows unweighted.** Where 2 B ⇌ C is the fast one, the sum still holds its rate;
   weighed 1 and 2 it cancels.
 - **Rejected: the state's own islands beside the part from the start.** Four stacks of the first eighteen stalled
-  that converge without them, and one needed them: they're the second try.
+  that converge without them. One of 192 needs them, and is refused.
 - **Rejected: correcting each row by its pivot alone.** One stack in a hundred was left undecided, a feed spread over
   a film's boxes read as one box's. Spread by width as well, none was.
 
