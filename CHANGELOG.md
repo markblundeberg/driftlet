@@ -90,10 +90,8 @@ major version.
   counted the current to the end asked for.
 - **The demo pages say what they show.** Every sentence was read against its own simulation, and some two dozen were mended: the voltammetry page
   opens on a voltammogram's peaks, bistability on its three crossings, and each mended sentence is quoted in a test that checks it.
-- **Two demo pages rebuilt.** The Daniell cell has beakers and a bridge of real size: its voltage holds until the copper runs out, the bridge leaking salt and
-  the porous pot copper (it was a tube whose voltage climbed). The double-layer page drags the electrode's own potential, the compact layer in series,
-  and shows what's left for the ions. Bistability has an oscillator at a button, the voltammogram is in acid at platinum's measured rate, the
-  intercalation host reacts at NMC811's, and the MOS page shows driftlet's own warning.
+- **Two demo pages rebuilt:** a Daniell cell with real beakers, which holds its voltage until the copper runs out, and a double layer behind
+  its compact layer, so the slider is the electrode's own potential. Bistability gained an oscillator.
 
 ## 2.7.0 (2026-12-13)
 

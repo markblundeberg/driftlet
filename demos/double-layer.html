@@ -35,9 +35,9 @@
     <figcaption><b>Simulated along the red line</b> (not to scale): <span id="slice"></span></figcaption>
   </figure>
   <p>A salt solution against a blocking electrode, held E from its potential of zero charge. A compact (Stern)
-    layer, ångströms thick, takes most of E; what's left, ψ, falls across the ions' layer. The electrode's
-    charge and ψ against Gouy–Chapman theory for ideal ions and Kilic–Bazant–Ajdari theory for crowded ones, and
-    the crowded layer's levels and concentrations. (More about the model below.)</p>
+    layer takes most of E; what's left, ψ, falls across the ions' layer. The electrode's charge and ψ against
+    Gouy–Chapman theory for ideal ions and Kilic–Bazant–Ajdari theory for crowded ones, and the crowded layer's
+    levels and concentrations. (More about the model below.)</p>
   <div class="controls">
     <label>electrode E <input id="E" type="range" min="-1" max="1" step="0.02" value="0.7"><output id="EOut"></output></label>
     <label>Stern layer C <input id="C" type="range" min="0.7" max="3" step="0.1" value="1.3"><output id="COut"></output></label>
@@ -58,8 +58,8 @@
     nears the lattice's: sooner for big ions and strong salt.</p>
   <p>The compact layer is in series and holds the same charge, C(E − ψ) = q(ψ). At a typical 20 µF/cm², in 0.1 M
     salt, ψ is about 20 mV of the first 0.1 V and 85 mV of 0.5 V, so crowding hardly shows in the charge: 3% at
-    1 V. Turn C up, toward no compact layer, and the theories part: the ideal ions' charge runs away, while the
-    crowded layer fills and takes nearly all of E.</p>
+    1 V. Turn C up and the theories part: the ideal ions' charge runs away, while the crowded layer fills and
+    takes nearly all of E.</p>
   <p>The level diagram is the crowded layer, ion by ion, using the <a href="https://github.com/markblundeberg/driftlet/blob/master/docs/visualization.md">species
     voltage</a> V<sub>i</sub> = μ̄<sub>i</sub>/(z<sub>i</sub>F): a species' electrochemical potential per unit
     charge, in volts, so electrons and ions share one axis. An ion is in equilibrium where its V<sub>i</sub>

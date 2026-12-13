@@ -207,7 +207,7 @@ test('demos/double-layer.html: both layers behind the compact one against Gouy�
       assert.ok(Math.abs((await at(pair[kind], 0)).phi.at(-1)) < 1e-12, `${where}: the bulk's φ`);
     }
   }
-  says(text('double-layer.html'), "At a typical 20 µF/cm², in 0.1 M salt, ψ is about 20 mV of the first 0.1 V and 85 mV of 0.5 V, so crowding hardly shows in the charge: 3% at 1 V. Turn C up, toward no compact layer, and the theories part: the ideal ions' charge runs away, while the crowded layer fills and takes nearly all of E.");
+  says(text('double-layer.html'), "At a typical 20 µF/cm², in 0.1 M salt, ψ is about 20 mV of the first 0.1 V and 85 mV of 0.5 V, so crowding hardly shows in the charge: 3% at 1 V. Turn C up and the theories part: the ideal ions' charge runs away, while the crowded layer fills and takes nearly all of E.");
   const cMax = sites(0.7e-9), start = await layers(100, cMax, 0.2), psi = async (l, E) => (await at(l, E)).phi[0], q = async (l, E) => (await at(l, E)).terminals.left.charge;
   assert.equal((1000 * (await psi(start.crowded, 0.1))).toFixed(0), '21');
   assert.equal((1000 * (await psi(start.crowded, 0.5))).toFixed(0), '85');
