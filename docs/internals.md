@@ -1369,8 +1369,8 @@ codes.md says what each code asks for. `detail` is the measure, its threshold an
 warning-words.test.js holds each message to its length and words, and follows its fix on a small device until the warning goes: add
 a new code there, below, and in codes.md. A warning is never a refusal.
 
-- **Rejected: the code on the page only where the page adds it.** Fourteen pages written from llms.txt all showed `message` bare, and
-  most threw `new Error(r.reason)`, where a `code` beside it is lost.
+- **Rejected: the code on the page only where the page adds it.** Of 24 pages written from llms.txt, 19 showed `message` bare,
+  5 no warning at all, and 21 threw `new Error(r.reason)`, where a `code` beside it is lost.
 - **Rejected: the fix as data** (a patch to apply). Half of them are a choice (a lower doping, or other statistics), which no patch makes.
 
 | Code | Said where | note |
