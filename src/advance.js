@@ -787,7 +787,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (a refused call returns the trace it recorded before its refusal, its points to where it stopped)
   let partial = () => null;
   // (fault: the refusal's facts by index, for a page's words: refusals.js)
-  const fail = (reason, fault) => { const trace = partial(); return { ok: false, reason, ...(fault && { fault: { time: fault.kind === 'start' ? t0 : time, to: t1, ...fault } }), diagnostics, ...(trace && { trace }) }; };
+  const fail = (reason, fault) => { const trace = partial(); return { ok: false, reason, ...(fault && { fault: { time: fault.kind === 'start' ? t0 : time, to: t1, went: t1 > t0 ? (time - t0) / (t1 - t0) : 0, ...fault } }), diagnostics, ...(trace && { trace }) }; };
   // (a null start that fails in its steps: its first instants are the cold guess relaxing, often far faster
   // than the device, or the rest state stepped to its held current; a solve at the drive starts it there
   // instead. Not where V diverges: that names its cause, and there's no steady state at the drive.)
@@ -2372,7 +2372,7 @@ function attemptRun(model, state, drive, options, control, leases) {
           ? `${name}'s V diverges under its held current: ${site.species} at ${site.plane ? `the reaction plane of ${site.where}` : site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the mark of a held current past a transition time (Sand's, where diffusion supplies it): ${motion}; ${why} (the step then ${how}: ${reason})`
           : `${reason} (${name}'s V ran ${motion}; ${why})`;
       };
-      away = { terminal: name, from: V0, to: V1, since: run[0].time };
+      if (Math.abs(V1 - V0) > 0.1) away = { terminal: name, from: V0, to: V1, since: run[0].time }; // (less is no run-away a page would show)
       if (!(budgetLeft() > 0)) { told = true; return unchecked(false); }
       const steady = steadyHere();
       if (steady.ok) return reason;

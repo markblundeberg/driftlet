@@ -64,9 +64,11 @@ export function plainly(verb, raw, model, def) {
   return say(fault, c);
 }
 
+// (a run that stopped within a millionth of its time never started)
+const started = (f) => f.time > 0 && !(f.went < 1e-6);
 // (a tenth of the run short of where it stopped: closer, another run of the same thing, its steps falling elsewhere, can
 // stop there too)
-const sooner = (f) => (f.time > 0 && !f.far ? `, or stop sooner, at to: ${fig(within(f.time, 0.9))}` : '');
+const sooner = (f) => (started(f) && !f.far ? `, or stop sooner, at to: ${fig(within(f.time, 0.9))}` : '');
 // the terminals whose drive the ramp moved: { name, k: 'V' | 'I', from, at, to }
 const moved = (f) => ['V', 'I'].flatMap((k) => Object.keys(f.to[k] ?? {}).filter((n) => f.to[k][n] !== (f.from[k]?.[n] ?? 0)).map((name) => ({ name, k, from: f.from[k]?.[name] ?? 0, at: f.at[k][name], to: f.to[k][name] })));
 
@@ -126,7 +128,7 @@ const SAYS = {
   lost(f, c) {
     if (f.species) return { code: 'advance.stopped', reason: `driftlet couldn't take this run past t = ${fig(f.time, 4)} s: its time steps stopped working there. By then the ${c.names(f.species)} ${c.at(f)} ${f.species.length > 1 ? 'were' : 'was'} nearly gone, which may be why. Hold a smaller current${sooner(f)}.` };
     const next = f.cold ? (f.shaped ? SHAPED : SOLVED) : `Change the drive more gently (the kit's ramp)${sooner(f)}, or try a finer grid`;
-    return { code: 'advance.stopped', reason: `driftlet couldn't ${f.time > 0 ? `take this run past t = ${fig(f.time, 4)} s` : 'get this run started'}: its time steps stopped working there, which isn't a finding about the device. ${next}.` };
+    return { code: 'advance.stopped', reason: `driftlet couldn't ${started(f) ? `take this run past t = ${fig(f.time, 4)} s: its time steps stopped working there` : 'get this run started: its time steps stopped working at once'}, which isn't a finding about the device. ${next}.` };
   },
   drifted: (f) => ({ code: 'advance.drifted', reason: `The run reached t = ${fig(f.time, 4)} s, but its rounding errors had grown past what can be trusted, so it isn't shown. Run a shorter time, or with promise: false, whose steps fall elsewhere.` }),
   runaway(f, c) {
