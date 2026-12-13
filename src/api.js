@@ -62,7 +62,8 @@
 // first cell, its flux unresolved: conditions.js), 'cold.sealed', 'statistics.debye-huckel',
 // 'statistics.degenerate', 'statistics.concentrated' (an ideal solution's solutes past 10 mol/L at a node:
 // conditions.js), 'definition.barrier' (a pinned contact holding a carrier far inside its band), 'definition.beam-twice' (two
-// sources that look like one beam, each taking all of it), 'solve.unbounded', 'solve.frozen' (a reaction far from equilibrium that nothing balances, at a
+// sources that look like one beam, each taking all of it), 'solve.unbounded', 'solve.slow' (a steady state that a part only
+// slow flows reach would take years to come to: how long), 'solve.frozen' (a reaction far from equilibrium that nothing balances, at a
 // rate below the solve's resolution: steady.js frozenReactions), 'advance.change-floor', 'advance.runaway' (a held current
 // past an electrode's limiting current: its exhausted species, the limit, V's rate), 'advance.unstable-rest'
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',

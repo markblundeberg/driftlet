@@ -11,13 +11,15 @@
 // rate is summed, so neither its size nor its width covers the gap. It is a statement about the rates alone: passing it
 // says neither that the state is the only one nor that a transient gets there.
 //
-// slowCut(L, u, ws, { relative, level, velocity, more, spare }) → { status, … }, at the evaluated state ws. A rate's
+// slowCut(L, u, ws, { relative, level, velocity, more, sharp, spare }) → { status, … }, at the evaluated state ws. A rate's
 // width is relative·|R|, + level·(its conductance to the levels and φ̂ it reads), + what each velocity it reads is known
 // to (velocity: slot → its resolution), + more()'s entry; a multiplier's is infinite, as it takes whatever its rows
 // leave it. more() → an array over incidence(L).channels, called only where the widths without it don't already do:
 // they are the narrower, so what they pass stands. spare: the rows whose balance the others' imply (a conservation
 // law's, its combination over the boxes alone), which are left out. status:
-//   'covered'    such a δR was found, so no weighting whatever fails;
+//   'covered'    such a δR was found, so no weighting whatever fails. blurred, beside it: a witness against far narrower
+//                widths, sharp's ({ relative, level, velocity }), its levels off RT or more from where its balance
+//                closes, off past sharp.off: too little for the caller's widths, and too much for a promise;
 //   'fail'       the witness: rows and weights (coprime integers, the first positive), cut [[j, a_j]], gap = Σ a_j R_j
 //                and allowed = Σ |a_j| d_j;
 //   'undecided'  neither (why): the correction tried doesn't fit, which proves nothing, the elimination filled in past
@@ -31,7 +33,7 @@
 // where every one passes, their corrections solved backwards.
 
 const BOTTOM = 1e-290; // (a witness's gap under it is undecided: a rate there may be a product that lost digits to underflow)
-const FILL = 1e6;
+const FILL = 1e6, PASSED = 32;
 
 // The layout's incidence, made once: the species channels with a solved end, their columns (start, row, nu), and the
 // forest's scratch.
@@ -71,7 +73,7 @@ export function incidence(L) {
   }
   s = {
     channels, start, row, nu, integer, n, terms, slope, weight, on, index, scale, slot, free,
-    rate: new Float64Array(m), width: new Float64Array(m), conductance: new Float64Array(m),
+    rate: new Float64Array(m), width: new Float64Array(m), conductance: new Float64Array(m), resolved: new Float64Array(m),
     parent: new Int32Array(n + 1), order: new Int32Array(m), bucket: new Int32Array(2049), sum: new Float64Array(n + 1), low: new Float64Array(n + 1),
     degree: new Int32Array(n + 1), edges: new Int32Array(n + 1), queue: new Int32Array(n + 1), grounded: new Uint8Array(n + 1),
   };
@@ -80,8 +82,8 @@ export function incidence(L) {
 }
 const find = (parent, a) => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; };
 
-export function slowCut(L, u, ws, { relative, level, velocity, more, spare = [] }) {
-  const s = incidence(L), { channels: { length: m }, rate, width, conductance, terms, slope, weight, on, index, scale, slot, free } = s, slopes = ws.slopes;
+export function slowCut(L, u, ws, { relative, level, velocity, more, sharp, spare = [] }) {
+  const s = incidence(L), { channels: { length: m }, rate, width, conductance, resolved, terms, slope, weight, on, index, scale, slot, free } = s, slopes = ws.slopes;
   if (!s.integer) return { status: 'undecided', why: 'a reaction\'s stoichiometry isn\'t in integers' };
   let finite = true;
   for (let j = 0; j < m; j++) {
@@ -89,14 +91,34 @@ export function slowCut(L, u, ws, { relative, level, velocity, more, spare = [] 
     let g = free[j] ? Infinity : 0, v = 0;
     for (let q = terms[2 * j]; q < terms[2 * j + 1]; q++) g += Math.abs(slopes[slope[q]] * weight[q]);
     if (velocity.size) for (let q = terms[2 * j + 1]; q < terms[2 * j + 2]; q++) v += Math.abs(slopes[slope[q]] * weight[q]) * (velocity.get(on[q]) ?? 0);
-    rate[j] = r; conductance[j] = g * scale[j]; width[j] = relative * Math.abs(r) + level * conductance[j] + v * scale[j];
-    if (!(Math.abs(r) < Infinity && width[j] >= 0)) finite = false;
+    rate[j] = r; conductance[j] = g * scale[j]; resolved[j] = v * scale[j];
+    if (!(Math.abs(r) < Infinity && conductance[j] + resolved[j] >= 0)) finite = false;
   }
+  const within = (w) => { for (let j = 0; j < m; j++) width[j] = w.relative * Math.abs(rate[j]) + w.level * conductance[j] + w.velocity * resolved[j]; };
   if (!finite) return { status: 'undecided', why: 'a rate overflows' };
+  within(sharp);
   if (alongForest(s, spare)) return { status: 'covered', by: 'forest' };
-  const extra = more();
-  for (let j = 0; j < m; j++) width[j] += extra[j];
-  return alongForest(s, spare) ? { status: 'covered', by: 'forest' } : eliminate(s, spare);
+  within({ relative, level, velocity: 1 });
+  let found = alongForest(s, spare) ? { status: 'covered', by: 'forest' } : null;
+  if (!found) {
+    const extra = more();
+    for (let j = 0; j < m; j++) width[j] += extra[j];
+    found = alongForest(s, spare) ? { status: 'covered', by: 'forest' } : eliminate(s, spare);
+  }
+  if (found.status !== 'covered') return found;
+  within(sharp);
+  const far = eliminate(s, spare, (w) => { w.off = offBy(s, slopes, w); return w.off <= sharp.off; });
+  return far.status === 'fail' ? { ...found, blurred: far } : found;
+}
+
+// How far a witness's levels are from where its balance closes, at least: its gap over what moving them all as one (each by
+// its weight: what its fast reactions leave free) does to it, to first order. (At least: a part that reaches through a
+// barrier moves less than as one, and a film's own distance can be tens of times this.) Infinity where nothing in the cut reads them.
+function offBy({ terms, slope, weight, on, scale }, slopes, { rows, weights, cut, gap }) {
+  const of = new Map(rows.map((r, k) => [r, weights[k]]));
+  let pull = 0;
+  for (const [j, a] of cut) for (let q = terms[2 * j]; q < terms[2 * j + 1]; q++) if (of.has(on[q])) pull += a * scale[j] * slopes[slope[q]] * weight[q] * of.get(on[q]);
+  return Math.abs(gap / pull);
 }
 
 // Each row's summed conductance, its ideal links' aside, at the last state judged: an island's pin is its strongest row.
@@ -207,7 +229,8 @@ function test(entries, rate, width) {
   }
   return { gap: sum + low, allowed };
 }
-function eliminate({ channels: { length: m }, start, row, nu, rate, width }, spare) {
+// (passes(witness): one to pass by, the search going on: at most PASSED of them)
+function eliminate({ channels: { length: m }, start, row, nu, rate, width }, spare, passes = null) {
   const without = new Set(spare), rows = new Map(), touching = Array.from({ length: m }, () => new Set());
   for (let j = 0; j < m; j++) for (let k = start[j]; k < start[j + 1]; k++) {
     if (without.has(row[k])) continue;
@@ -216,7 +239,7 @@ function eliminate({ channels: { length: m }, start, row, nu, rate, width }, spa
     touching[j].add(row[k]);
   }
   const order = Array.from({ length: m }, (_, j) => j).sort((a, b) => width[b] - width[a] || a - b), stack = [], steps = [];
-  let work = 0, bottom = false;
+  let work = 0, bottom = false, passed = 0;
   const spend = (w) => { work += w; if (work > FILL) throw new Grown('its channels are coupled too densely for the exact elimination'); };
   // (a witness's weights, the row operations undone: only for a row that fails)
   const weightsOf = (i) => {
@@ -242,9 +265,10 @@ function eliminate({ channels: { length: m }, start, row, nu, rate, width }, spa
       if (tested && Math.abs(tested.gap) > tested.allowed) {
         if (Math.abs(tested.gap) > BOTTOM * p.size) {
           const { rows: held, weights, g } = weightsOf(i);
-          return { status: 'fail', rows: held, weights, cut: [...p].map(([k, a]) => [k, a / g]), gap: tested.gap / g, allowed: tested.allowed / Math.abs(g) };
-        }
-        bottom = true;
+          const witness = { status: 'fail', rows: held, weights, cut: [...p].map(([k, a]) => [k, a / g]), gap: tested.gap / g, allowed: tested.allowed / Math.abs(g) };
+          if (!passes?.(witness)) return witness;
+          if (++passed > PASSED) return { status: 'undecided', why: 'too many combinations of its balances are near the widths' };
+        } else bottom = true;
       }
       spend(p.size);
       stack.push([j, p, tested]);

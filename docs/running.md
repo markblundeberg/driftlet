@@ -112,6 +112,10 @@ Notes:
   `ok: false`, `done: false`, the code `solve.budget`, and no state.
 - **Converged, but not bounded.** A converged state whose distance from the root couldn't be
   bounded is returned with the warning `solve.unbounded`.
+- **Steady, and out of reach.** Where only very slow flows set part of the device (a film behind a high barrier,
+  fed by a reaction at 1e-18 /s), `solve()` returns the state that part ends at, with the warning `solve.slow`:
+  which species, where, and how long the device would need to get there. For what it does meanwhile, `advance()`
+  from `c0`, over times a hundred times shorter than that or less.
 - **Steady only to what the solve resolves.** Where a reaction sits far from equilibrium (10 RT or
   more) at a rate nothing balances, too small for the solve to see (its sites all covered, its rate
   constant tiny), and nothing supplies it freely (a metal at a held current, a sealed species), the

@@ -29,6 +29,9 @@ export function figLength(x, digits = 2) {
   const a = Math.abs(Number(x.toPrecision(digits))), [s, u] = a === 0 || a >= 1 ? [1, 'm'] : a < 1e-6 ? [1e9, 'nm'] : a < 1e-3 ? [1e6, 'µm'] : [1e3, 'mm'];
   return `${fig(x * s, digits)} ${u}`;
 }
+// (a time in years past one)
+export const YEAR = 3.15576e7;
+export const figTime = (t) => (t > YEAR ? `about ${fig(t / YEAR)} years` : `about ${fig(t)} s`);
 export function figVolts(v, digits = 2) { return Math.abs(v) < 1 ? `${fig(v * 1e3, digits)} mV` : `${fig(v, digits)} V`; }
 
 const REGION = "region '[^']*'|regions\\[\\d+\\]";

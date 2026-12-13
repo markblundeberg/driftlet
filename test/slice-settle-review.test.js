@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, CompileError } from '../src/compile.js';
 import { solve, newton } from '../src/steady.js';
+import { coldStart } from '../src/start.js';
 import { advance } from '../src/advance.js';
 import { solution } from '../src/readout.js';
 import * as P from '../src/probe.js';
@@ -162,13 +163,12 @@ test('review N7: an answered slow reaction balances at its original rate', () =>
     bulkReactions: [{ equation: 'A = B', kf: { film: k1 } }, ...(k2 > 0 ? [{ equation: 'B = C', kf: { film: k2 } }] : [])],
     contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: -5 * RT } } }, right: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: -7 * RT } } } } });
   const want = Math.log((Math.exp(-5) + Math.exp(-7)) / 2);
-  for (const [k2, answered] of [[0, true], [1, false], [1e3, true]]) {
+  // (k₂ = 1: one Newton run from the cold start is refused, and solve goes on from there, B and C's balance on a row of its own)
+  for (const k2 of [0, 1, 1e3]) {
     const model = compile(def(1e-18, k2)), r = solve(model, null, {});
-    assert.equal(r.ok, answered, `k₂ ${k2}: ${r.reason ?? 'answered'}`);
-    if (!r.ok) {
-      assert.match(r.reason, /doesn't (balance|come to rest)/, `k₂ ${k2}: ${r.reason}`);
-      continue;
-    }
+    assert.ok(r.ok, `k₂ ${k2}: ${r.reason}`);
+    assert.equal(!!r.diagnostics.mended, k2 === 1);
+    if (k2 === 1) { const alone = newton(model, coldStart(model, [0, 0]), {}); assert.equal(alone.ok, false); assert.match(alone.reason, /doesn't (balance|come to rest)/); }
     const s = solution(model, r.state);
     assert.ok(s.mu.B.every(v => Math.abs(v / RT - want) < 1e-8), `k₂ ${k2}: B at its mean activity`);
     if (k2) assert.ok(s.mu.C.every(v => Math.abs(v / RT - want) < 1e-8), `k₂ ${k2}: C at its mean activity`);

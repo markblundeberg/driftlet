@@ -511,24 +511,27 @@ test('a face far from its zero charge: the cold solve refused is reached by a ho
     }
     assert.ok(distance(m, r.state, s) <= 2 * stepTol, `${what}: ${distance(m, r.state, s)} RT from the ladder's`);
   }
-  // k0 1e-30: the faces all but block, the electrolyte between them an island whose level they
-  // set, and the stretches' balance refuses with or without the offsets, saying so at each. (Kirchhoff
-  // can't judge it: its terminals' currents, 6.5e-21 A/m², are under what the state knows them to,
+  // k0 1e-30: the faces all but block, the electrolyte between them an island whose level they set. A Newton run is
+  // refused by the stretches' balance, with or without the offsets, and solve goes on from there with the iron's balance
+  // on a row of its own (the last resort). (Kirchhoff can't judge it: its terminals' currents, 6.5e-21 A/m², are under what the state knows them to,
   // 1.9e-18, its metal supplies 2.4e11 A/m² one way at levels of 19 RT; Kirchhoff refused here
   // first until it admitted that rounding, refusal-round2.)
-  // At zc 0 there is nothing to scale, and the reason is the policy's
-  const coarse = { k0: 1e-30, grid: { hmin: 1e-10, hmax: 4e-9, ratio: 1.2 } };
-  const r = solve(compile(thinCell(-0.5, { ...coarse, zc: 0.3 })), null), r0 = solve(compile(thinCell(-0.5, coarse)), null);
-  assert.equal(r.ok, false);
-  assert.match(r.reason, /^the stretch of the level of Fe3\+ .* doesn't balance at the converged rows.*; and a homotopy in the faces' zero-charge offsets: at λ = 0 \(no offset\): the stretch of the level of Fe3\+ .* doesn't balance/);
-  // (there the steps in densities reach it. Nothing but the two faces limits it, so the current goes as k0, its level of
-  // the couple unmoved: a k0 1e18 times as large, solved as ever, says what both are)
-  assert.equal(r0.ok, true, r0.reason);
-  assert.equal(r0.diagnostics.homotopy, undefined);
-  const known = compile(thinCell(-0.5, { ...coarse, k0: 1e-12 })), [a, b] = [[compile(thinCell(-0.5, coarse)), r0], [known, solve(known, null)]].map(([m, q]) => solution(m, q.state));
-  assert.ok(Math.abs(a.terminals.right.current / b.terminals.right.current / 1e-18 - 1) < 1e-6, `${a.terminals.right.current} A/m² at k0 1e-30, ${b.terminals.right.current} at 1e-12`);
-  const couple = (s) => (s.mu['Fe3+'][10] - s.mu['Fe2+'][10]) / (Rg * 298.15);
-  assert.ok(Math.abs(couple(a) - couple(b)) < 1e-6, `${couple(a)} and ${couple(b)} RT`);
+  // What says it's right: the two faces' Butler–Volmer rates, written out here from the levels and potentials the state
+  // has (docs/faces.md's law), cancel; and the same cell 1e16 times faster, its rates still 1e-8 of its diffusion and
+  // solved in the ordinary way, has the same levels, since both faces' rates scale with k0.
+  const coarse = { k0: 1e-30, grid: { hmin: 1e-10, hmax: 4e-9, ratio: 1.2 } }, RT = Rg * 298.15, alpha = 0.4;
+  for (const zc of [0.3, 0]) {
+    const at = (k0) => { const m = compile(thinCell(-0.5, { ...coarse, k0, zc })), r = solve(m, null); assert.ok(r.ok, `zc ${zc}, k0 ${k0}: ${r.reason}`); return { m, r, s: solution(m, r.state) }; };
+    const { m, r, s } = at(coarse.k0), fast = at(1e-14), g = m.spec.grid, mat = m.spec.materials[m.spec.regions[1].material], index = m.spec.speciesIndex;
+    assert.equal(r.diagnostics.mended, true);
+    assert.equal(fast.r.diagnostics.mended, undefined);
+    const a = (n, k) => Math.exp((s.mu[n][k] - m.spec.species[index.get(n)].z * F * s.phi[k] - mat.mu0[index.get(n)]) / RT);
+    const rate = (k0, metal, edge) => { const A = (s.mu['Fe3+'][edge] + s.mu['e-'][metal] - s.mu['Fe2+'][edge]) / RT; return k0 * a('Fe3+', edge) ** (1 - alpha) * a('Fe2+', edge) ** alpha * (Math.exp(alpha * A) - Math.exp(-(1 - alpha) * A)); };
+    const left = rate(coarse.k0, g.regionEnd[0], g.regionStart[1]), right = rate(1e6 * coarse.k0, g.regionStart[2], g.regionEnd[1]);
+    assert.ok(Math.abs(left + right) < 1e-6 * Math.abs(left) && Math.abs(left) > 0, `zc ${zc}: ${left} at one face, ${right} at the other`);
+    near(Math.abs(s.terminals.right.current), F * Math.abs(left), 1e-6, 'and the current is F times it');
+    for (const n of ['Fe3+', 'Fe2+', 'Na+', 'Cl-']) for (let k = g.regionStart[1]; k <= g.regionEnd[1]; k++) assert.ok(Math.abs(s.mu[n][k] - fast.s.mu[n][k]) < 1e-6 * RT, `zc ${zc}: ${n} at node ${k}`);
+  }
 });
 
 // A ramp that solved the rest state and stalled on its way (a held current past the Fe cell's

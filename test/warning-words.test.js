@@ -29,6 +29,14 @@ const T = 298.15, RT = GAS_CONSTANT * T;
 const ok = (r) => { assert.ok(r.ok, r.reason); return r; };
 const numberAfter = (text, name) => Number(new RegExp(`\\b${name}:? (-?\\d+(?:\\.\\d+)?(?:e-?\\d+)?)`).exec(text)?.[1]);
 
+// two films joined through a barrier of 60 RT, the first's B and C fed at 1e-18 /s: and the level its c0 gives them
+function slowFilms() {
+  const sp = { D: 1e-9, mu0: 0, cRef: 1000 }, film = { epsr: 10, species: { A: sp, B: sp, C: sp } }, up = { ...sp, mu0: 60 * RT }, c0 = { A: 1, B: 0.5, C: 0.5 }, hold = (mu) => ({ V: 0, phi: { type: 'pinned', zeroCharge: 0 }, species: { A: { type: 'equilibrium', mu: mu * RT } } });
+  return [compile({ T, species: ['A', 'B', 'C'].map((name) => ({ name, z: 0 })), materials: { one: film, wall: { epsr: 10, species: { A: sp, B: up, C: up } }, two: film },
+    regions: [{ name: 'one', material: 'one', length: 1e-7, c0 }, { name: 'wall', material: 'wall', length: 1e-7, c0: { A: 1, B: 0.5 * Math.exp(-60), C: 0.5 * Math.exp(-60) } }, { name: 'two', material: 'two', length: 1e-7, c0 }], interfaces: [{ dipole: 0 }, { dipole: 0 }],
+    bulkReactions: [['A = B', 1e-18], ['A = C', 1e-18], ['B = C', 1]].map(([equation, k]) => ({ equation, kf: { one: k, two: 1 } })), contacts: { left: hold(-5), right: hold(-7) } }), Math.log(0.5 / 1000)];
+}
+
 // the grid a message gives, written into the definition it was read on
 function gridBy(def, message) { // (a fix)
   const next = structuredClone(def), name = /region '([^']*)'/.exec(message)?.[1], all = [next.grid, ...next.regions.map((r) => r.grid)].filter(Boolean);
@@ -162,6 +170,7 @@ const CASES = {
   'light.silicon': { make: () => { const run = (light) => diode((d) => { d.library = [semiconductor('GaAs')]; for (const g of d.regions) g.material = 'GaAs'; d.bulkReactions[0].kf = { GaAs: 1e8 }; d.light = light; return d; }).solve(), r = run(kit.siliconSunlight({ material: 'GaAs' })); return { r, heed: (w) => { const beam = { material: 'GaAs', flux: kit.solarPhotonFlux(Number(/solarPhotonFlux\(([\d.]+)\)/.exec(w.fix)[1])), alpha: 1e6 }; assert.ok(beam.flux < kit.solarPhotonFlux(1.12) && beam.flux > 0.99 * kit.solarPhotonFlux(1.424)); return run({ sun: beam }); } }; } },
   'cold.sealed': { make: () => { const dev = cell({ right: plate({ I: 0 }) }); return { r: dev.solve(), heed: (w, r) => dev.solve({ from: ok(dev.solve({ V: { right: 0.1 } })), I: { right: 0 } }) }; } },
   'solve.frozen': { make: () => { const dev = floating(), held = ok(dev.solve({ V: { left: 2.8242797822700827 } })); return { r: steadyOf(dev, ok(dev.advance({ from: held, by: 0, I: { left: 0 } }))), heed: (w) => { const V = numberAfter(w.fix, 'left'), s = ok(dev.solve({ from: ok(dev.solve({ V: { left: V } })), I: { left: 0 } })); assert.ok(Math.abs(s.terminals.left.V - V) < 1e-3, `it rests at ${s.terminals.left.V}, not ${V}`); return s; } }; } },
+  'solve.slow': { stays: 'the state is right, and so is the time; a shorter run from c0 shows the film where it began, as the message says', make: () => { const [dev, level0] = slowFilms(), r = ok(dev.solve()); return { r, heed: () => { const soon = dev.advance({ by: 1e6, promise: false }); assert.ok(soon.ok, soon.reason); assert.ok(Math.abs(soon.mu.B[0] / RT - level0) < 1e-6, `${soon.mu.B[0] / RT}`); assert.ok(Math.abs(r.mu.B[0] / RT - level0) > 1); return r; } }; } },
   'solve.unbounded': { stays: 'it asks for a look, not a change', make: () => ({ r: tethered(2e-15).solve(), heed: (w, r) => { assert.match(w.fix, /compare it with a solve/); assert.equal(check(r).items.find((i) => i.name === 'balance').ok, true); return r; } }) },
   'advance.runaway': { make: () => { const dev = iron(T, aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 })), from = ok(dev.solve({ V: { left: 0.25 } })), D = IONS['Fe2+'].D, i = 277.5, run = (I, by) => dev.advance({ from, I: { left: I }, by }); return { r: run(i, 2 * Math.PI * D * ((10 * FARADAY) / (2 * i)) ** 2), heed: (w) => run(numberAfter(w.fix.slice(w.fix.indexOf('Hold')), 'left'), 10 * 50e-6 ** 2 / D) }; } },
   'advance.unstable-rest': { make: () => { const dev = brusselatorFilm(2.1, 1e-4); return { r: dev.advance({ to: 500 }), heed: (w) => { const r = dev.advance({ to: 200, maxStep: numberAfter(w.fix, 'maxStep') }); assert.ok(Math.abs(r.c.X[4] - 1) > 0.05, 'it swings'); return r; } }; } },

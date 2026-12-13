@@ -25,7 +25,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `transport.doping-mobility` | the region's `D` at its doping, in `grade` (said by `describe`, not on a result) |
 | `cold.sealed` | `from`: a result that holds the charge meant |
 | `solve.frozen`, `solve.unbounded` | a start nearer the rest: solve at the voltage named, then let go; a second solve to compare |
-| `solve.slow` | `advance`, for the time you ask; or a faster reaction or crossing where the part is fed |
+| `solve.slow` | on an answer, nothing is wrong: the state is right, and the device would need that long to reach it. For what it does in a time far shorter, `advance` from `c0`. On a refusal, that, or a faster reaction or crossing where the part is fed |
 | `solve.not-found`, `solve.unverified`, `solve.start` | nearer settings first, then `from` each in turn; `dev.edit` and `carry` for new hardware, never a new `compile`; a `c0` for what nothing supplies |
 | `solve.budget`, `advance.budget`, `branch.budget` | nothing is wrong: call again `from` what came back, or a larger `budgetMs` |
 | `limit.depleted`, `limit.full`, `steady.charging` | the device can't: an answer to show. Ask for less current, or run it with `advance` |

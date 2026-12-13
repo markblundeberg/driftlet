@@ -48,7 +48,9 @@ major version.
   only a very slow reaction to set what is in one of them, came back from `solve()` as steady with that film where the cold start had put it,
   its levels up to 0.6 V off: 106 of 1,600 random stacks of films, 19 of them under an `errorBound`. `solve()` now finds such a part and
   solves for it; where it can't, it refuses (`solve.slow`), saying which species, where, and how long they would take to settle. No other
-  device's answer has changed.
+  answer has changed, and some refusals have become answers: a device whose flows "don't balance closely enough to trust" because of such a part
+  is solved for it too, four in five of those among the same stacks. An `errorBound` now holds for such a part's level as well. And the result says how long
+  the device would need to get there (`solve.slow`, a warning): often longer than anyone has.
 - **`lineChart` takes `bands` and `lines`:** shaded, named stretches of x (a layer, a light's on time), and a dashed, named line at one x or one y
   (a threshold, a textbook value, the moment shown).
 - **The long reference pages are split, each read whole in one call,** and llms.txt is shorter; docs/device.md and docs/templates.md are now maps of them.
