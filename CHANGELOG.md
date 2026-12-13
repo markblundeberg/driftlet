@@ -3,6 +3,11 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- **An electrode driven far past what its double layer lets through** (an analytic `diffuse` layer repelling the reactant) could stall: there
+  the rate sits at the layer's limit, and its slopes were rounding, or `NaN` from some 16 decades past it. Both are right now, at any drive.
+
 ## 2.7.0 (2026-12-13)
 
 Light you can turn like a voltage, runs that stop when something happens, and a battery bug fixed: with a voltage table of your own,

@@ -61,6 +61,8 @@ import { FARADAY } from './constants.js';
 import { butlerVolmer, marcus } from './constitutive.js';
 import { mhcIntegral } from './kernels/marcus.js';
 
+// where a drawn rate's slopes are read from what its draw leaves: a participant's factor under its rounding, and a side drawn to this share of itself
+const NEAR_EDGE = 1e-6, FAR_DRAWN = 1e-3;
 const scratch = new Map();
 function scratchFor(m, n) {
   const key = `${m}:${n}`;
@@ -173,7 +175,7 @@ function drawnValue(kin) {
     // r − r̄ − r̄_f·(F_f − 1) + r̄_b·(F_b − 1), each F − 1 by expm1 of Σ|ν|·log1p(νκr): near a = 0
     // r̄_f·F_f − r̄_b·F_b would cancel to r̄_f's rounding (Marcus–Hush–Chidsey's two integrals agree only
     // to their own), and the drawn rate at a = 1e-18 come back half the undrawn one, or 1e-82 for
-    // −7.5e-22, a current at equilibrium no correction could see
+    // −7.5e-22, a current at equilibrium no correction could see. (Far drawn, the other way about: there r̄_f·(F_f − 1) + r̄ is r̄_f·F_f's rounding)
     const rf = S.rf, rb = S.rb;
     const nu = (k) => p[u.nu + k];
     const parts = (r) => {
@@ -184,7 +186,7 @@ function drawnValue(kin) {
         if (v < 0) { LF += q * Math.log1p(x); sf += (q * v * S.kap[k]) / (1 + x); } else { LB += q * Math.log1p(x); sb += (q * v * S.kap[k]) / (1 + x); }
       }
       const Ff = Math.exp(LF), Fb = Math.exp(LB), mF = Math.expm1(LF), mB = Math.expm1(LB);
-      return { Ff, Fb, mF, mB, sf, sb, g: r - rbar - rf * mF + rb * mB, dg: 1 - rf * Ff * sf + rb * Fb * sb };
+      return { Ff, Fb, mF, mB, sf, sb, g: Math.min(Ff, Fb) < FAR_DRAWN ? r - rf * Ff + rb * Fb : r - rbar - rf * mF + rb * mB, dg: 1 - rf * Ff * sf + rb * Fb * sb };
     };
     // the root lies between 0 and r̄ (g(0) = −r̄, g(r̄) has r̄'s sign), and where every drawn factor
     // 1 + νκr stays positive: at a product's edge of that (its factor 0) g < 0, at a reactant's g > 0,
@@ -202,20 +204,36 @@ function drawnValue(kin) {
       if (q.g > 0) hi = r; else if (q.g < 0) lo = r; else break;
       let next = r - q.g / q.dg;
       // (a two-cycle inside the bracket: statistics.js regularOccupancy)
-      const stalled = it >= 12 && it % 4 === 3 && hi - lo > 0.5 * width;
+      const stalled = it >= 120 || (it >= 12 && it % 4 === 3 && hi - lo > 0.5 * width);
       if (it % 4 === 3) width = hi - lo;
       if (stalled || !(next > lo && next < hi)) next = (lo + hi) / 2;
       if (Math.abs(next - r) <= 4 * Number.EPSILON * Math.abs(r) || hi - lo <= 4 * Number.EPSILON * Math.abs(r)) { r = next; break; }
       r = next;
     }
     // slopes by the implicit function: ∂r/∂x = −(∂g/∂x)/(∂g/∂r), ∂g/∂x = −∂r̄/∂x − (F_f − 1)·∂r̄_f/∂x + (F_b − 1)·∂r̄_b/∂x
-    const q = parts(r), inv = 1 / q.dg;
-    for (let k = 0; k <= m; k++) slope[k] = (S.plain[k] + q.mF * S.dF[k] - q.mB * S.dB[k]) * inv;
-    if (k0) k0[0] = (rbar + rf * q.mF - rb * q.mB) * inv;
+    const q = parts(r);
+    // (near its layer's limit a participant's factor d is under r's rounding, 0 at worst: the factor the limiting side's
+    // balance leaves it, r̄_f·F_f = r + r̄_b·F_b or r̄_b·F_b = r̄_f·F_f − r)
+    let tight = -1, dt = NEAR_EDGE;
+    for (let k = 0; k < m; k++) if (S.kap[k] !== 0 && 1 + nu(k) * S.kap[k] * r < dt) { tight = k; dt = 1 + nu(k) * S.kap[k] * r; }
+    if (tight >= 0) {
+      const fwd = nu(tight) < 0, F = fwd ? (r + rb * q.Fb) / rf : (rf * q.Ff - r) / rb;
+      let rest = 0;
+      for (let k = 0; k < m; k++) if (k !== tight && S.kap[k] !== 0 && nu(k) < 0 === fwd) rest += Math.abs(nu(k)) * Math.log1p(nu(k) * S.kap[k] * r);
+      dt = Math.exp((Math.log(F) - rest) / Math.abs(nu(tight)));
+      let sum = 0;
+      for (let k = 0; k < m; k++) if (S.kap[k] !== 0 && nu(k) < 0 === fwd) sum += (Math.abs(nu(k)) * nu(k) * S.kap[k]) / (k === tight ? dt : 1 + nu(k) * S.kap[k] * r);
+      if (fwd) { q.Ff = F; q.sf = sum; } else { q.Fb = F; q.sb = sum; }
+      q.dg = 1 - rf * q.Ff * q.sf + rb * q.Fb * q.sb;
+    }
+    // (far drawn, (F − 1)·r̄ cancels r̄ itself: the rates' slopes by what the draw leaves of each)
+    const inv = 1 / q.dg, far = Math.min(q.Ff, q.Fb) < FAR_DRAWN;
+    for (let k = 0; k <= m; k++) slope[k] = (far ? q.Ff * S.dF[k] - q.Fb * S.dB[k] : S.plain[k] + q.mF * S.dF[k] - q.mB * S.dB[k]) * inv;
+    if (k0) k0[0] = (far ? rf * q.Ff - rb * q.Fb : rbar + rf * q.mF - rb * q.mB) * inv;
     // through κ: ∂g/∂κ_k = −r̄_f F_f·|ν|ν r/d (reactant) or r̄_b F_b·|ν|ν r/d (product)
     for (let k = 0; k < m; k++) {
       if (S.kap[k] === 0) continue;
-      const v = nu(k), d = 1 + v * S.kap[k] * r, dgk = (v < 0 ? -rf * q.Ff : rb * q.Fb) * ((Math.abs(v) * v * r) / d);
+      const v = nu(k), d = k === tight ? dt : 1 + v * S.kap[k] * r, dgk = (v < 0 ? -rf * q.Ff : rb * q.Fb) * ((Math.abs(v) * v * r) / d);
       slope[m + 1] += -dgk * S.dkds[k] * inv;
       for (let j = 0; j < n; j++) slope[m + 2 + j] += -dgk * S.dkdz[k * n + j] * inv;
     }
@@ -226,7 +244,7 @@ function drawnValue(kin) {
 function drawnLaw(name, kin) {
   const value = drawnValue(kin), grads = new Map();
   return Object.freeze({
-    name, version: 2, arity: -1, scratch: 0,
+    name, version: 3, arity: -1, scratch: 0,
     // (its affinity input: a, after the m participants' ζ; layout reads it by index from the end, so
     // given per channel: features.js sets the channel's affinity)
     value,
