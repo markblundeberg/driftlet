@@ -161,7 +161,9 @@ Errors say what to give. Beyond those:
   refused: ramp it over a short time (`ramp({ from, to, duration })`).
 - **A current past what the device can pass** refuses (`limit.depleted`; `limit.full`, a full
   surface), naming what ran out, where, and a current that holds: stop the slider short of it. For
-  one reactant the limit is F·D·c/L.
+  one reactant the limit is F·D·c/L. A real electrode goes on, the excess making something else: to show that, add that
+  reaction to the face (`2 H+ + 2 e- = H2`), its gas a dissolved species the bath holds a trace of (fixed at 1 bar, it's an
+  endless supply to oxidise).
 - **Changing a concentration.** Amounts live in two places: a region's `c0` (where a cold start
   begins, and what a sealed species conserves) and a bath's `c` (what a contact holds). `edit`
   changes a bath, `'contacts/right/bath/c/Fe3+'` with a counter-ion to match (a bath that isn't
@@ -623,7 +625,9 @@ More in docs/templates.md, one line each here:
 - **A cyclic voltammogram**: this electrode driven by `triangle({ from, to, period })` in a layer a
   few hundred µm deep, against Randles–Ševčík; a slider's deep layer adds iR at fast scans.
 - **A battery particle discharging**: an insertion host's lithium on `cMax` sites by its OCV curve,
-  advanced `until` a cutoff; its `mu0` must sit near the curve's μ, or nothing passes.
+  `until` a cutoff; its `mu0` must sit near the curve's μ, or nothing passes.
+- **A battery's electrolyte at a current**, its cell edited while it runs, against Sand's time.
+- **A lamp switched off**: a wafer's photovoltage decaying, its slope the carriers' lifetime.
 - **A cell membrane's resting potential**: a capacitor face crossed by permeabilities and a pump,
   against Mullins–Noda; V_m = φ_in − φ_out is read from `r.phi` at the two ends.
 - **A MOS capacitor's C–V**: an oxide, a gate's capacitive face aligned from vacuum levels, and the
@@ -651,5 +655,5 @@ More in docs/templates.md, one line each here:
 - `driftlet/plot`: `bandDiagram`, `levelChart` (profiles in x), `lineChart` and `terminalCurve` (an
   I–V curve, a transient), `labelParts`, `themeColor`, `THEME`.
 - `driftlet/worker`: `compileInWorker(def)`, the same device with each verb a promise, run in a Web
-  Worker (what `live(def, { worker: true })` uses); `old.release()` frees a device an edit replaced
-  (carry its states first: a released device's states no longer carry).
+  Worker (what `live(def, { worker: true })` uses); `old.release()` frees a device an edit replaced, not
+  the Worker (carry its states first: they no longer carry after).

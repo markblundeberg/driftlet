@@ -387,7 +387,10 @@ surface; the electrons come in through the current collector, a contact there to
 into the device is negative to discharge a cathode). With no steady state while a current flows,
 it's `advance()`d, `until` its voltage is down to a cutoff. Inserting into a host, the
 reaction's transition state takes a vacant site: $`i_0 = F k_0\,\theta^\alpha(1-\theta)^{1-\alpha}`$ at
-a filling θ, so half of F·k0 at θ = ½.
+a filling θ, so half of F·k0 at θ = ½. Where the curve slopes more than an ideal solution's, the lithium spreads
+faster than `D`, by $`\theta(1-\theta)\,(F/RT)\,|dE/d\theta|`$: 1 here, 10 for a volt across the range at θ = ½.
+To charge it as a phone is charged, turn the current round `until` V is `{ above: … }`, then hold that `V` `until` the
+`current` is `{ below: … }` a twentieth.
 
 ```js
 import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
