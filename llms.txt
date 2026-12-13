@@ -370,7 +370,7 @@ node by node: a state it didn't simulate reaching (a packet already injected, a 
 - **The accuracy promise.** By default `rtol` (1e-3) is promised at the time a call returns: each
   terminal current within rtol of itself, each stored amount too, carried through a chain of calls.
   `promise: false` is per-step control at `rtol`, no error estimate, fewer steps: for a page's
-  animation (record times inside a step are interpolated).
+  animation (record times in a step are interpolated).
 - **A drive or an edit mid-run** goes in the next `advance({ from, … })`: `live().set()` solves for the steady state, which
   skips the transient (docs/templates.md's battery electrolyte).
 - **A frame at a time.** `budgetMs` stops a call between steps when the wall time is spent:
