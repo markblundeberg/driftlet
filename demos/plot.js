@@ -65,6 +65,7 @@ export function chart(canvas, { series, xlabel = '', ylabel = '', xlim, ylim, lo
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
   }
+  canvas.classList?.add('drawn'); // (until then style.css says it's being computed)
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ink = css('--ink', '#1f2937'), muted = css('--muted', '#6b7280'), grid = css('--grid', '#e5e7eb');
