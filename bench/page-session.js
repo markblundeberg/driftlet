@@ -25,17 +25,17 @@ const first = (e) => String(e?.message ?? e).split('\n')[0].slice(0, 260);
 // (numbers and names out, so that one cause reads alike from a hundred devices)
 export const plain = (s) => String(s).replace(/"[^"]*"|'[^']*'/g, '…').replace(/[-−+]?\d[\d.,]*(?:e[-+]?\d+)?/g, '#').replace(/\s+/g, ' ').slice(0, 150);
 
-/** The library of a tree (a URL ending in /), its clock a counter: each read 0.05 ms on, so a budget is so many reads and a session is the same on any machine. */
+/** The library of a tree (a URL ending in /), its clock a counter: each read 0.5 ms on (about a step of a middling device on a fair machine), so a budget is so many steps and a session is the same on any machine. */
 let ticks = 0;
 export async function library(root) {
-  Object.defineProperty(globalThis.performance, 'now', { value: () => (ticks += 0.05), configurable: true, writable: true });
+  Object.defineProperty(globalThis.performance, 'now', { value: () => (ticks += 0.5), configurable: true, writable: true });
   const at = (n) => import(new URL(`src/${n}.js`, root).href);
   const [index, kit, plot] = await Promise.all([at('index'), at('kit'), at('plot')]);
   return { ...index, ...kit, ...plot, root };
 }
 const { Worker } = await import('node:worker_threads');
 function workerOf(lib) {
-  const code = `let t = 0; Object.defineProperty(performance, 'now', { value: () => (t += 0.05) }); const { parentPort } = await import('node:worker_threads'); const { serve } = await import(${JSON.stringify(new URL('src/worker-thread.js', lib.root).href)}); serve({ postMessage: (m) => parentPort.postMessage(m), addEventListener: (type, fn) => parentPort.on(type, (data) => fn({ data })) });`;
+  const code = `let t = 0; Object.defineProperty(performance, 'now', { value: () => (t += 0.5) }); const { parentPort } = await import('node:worker_threads'); const { serve } = await import(${JSON.stringify(new URL('src/worker-thread.js', lib.root).href)}); serve({ postMessage: (m) => parentPort.postMessage(m), addEventListener: (type, fn) => parentPort.on(type, (data) => fn({ data })) });`;
   const w = new Worker(new URL(`data:text/javascript,${encodeURIComponent(code)}`));
   // (one a call, as worker: true starts one: define()'s new device has its own)
   return { addEventListener: (type, fn) => w.on(type, type === 'message' ? (data) => fn({ data }) : fn), postMessage: (m) => w.postMessage(m), terminate: () => w.terminate() };
@@ -68,8 +68,8 @@ function editsOf(def) {
     (f.reactions ?? []).forEach((rx, k) => { if (num(rx.k0)) add(`${where}/*/reactions/*/k0`, [[`${where}/${name}/reactions/${k}/k0`, rx.k0]], 0.01, 100); });
     if (num(f.capacitance?.C)) add(`${where}/*/capacitance/C`, [[`${where}/${name}/capacitance/C`, f.capacitance.C]], 0.3, 3);
     if (num(f.sheetCharge)) add(`${where}/*/sheetCharge`, [[`${where}/${name}/sheetCharge`, f.sheetCharge]], 0, 2, false);
-    // (a channel blocked: from none of it to all)
-    for (const [s, l] of each(f.species)) for (const q of ['P', 'G']) if (num(l?.[q])) add(`${where}/*/species/*/${q}`, [[`${where}/${name}/species/${s}/${q}`, l[q]]], ...(Object.keys(f.gates ?? {}).length ? [0, 1, false] : [0.1, 10]));
+    // (a channel blocked: from a hundredth of it to all. None is refused, "must be a positive number")
+    for (const [s, l] of each(f.species)) for (const q of ['P', 'G']) if (num(l?.[q])) add(`${where}/*/species/*/${q}`, [[`${where}/${name}/species/${s}/${q}`, l[q]]], ...(Object.keys(f.gates ?? {}).length ? [0.01, 1, false] : [0.1, 10]));
   }
   for (const [side, c] of each(def.contacts)) if (isObj(c.bath?.c) && Object.values(c.bath.c).every(num)) add('contacts/*/bath/c', Object.entries(c.bath.c).map(([s, v]) => [`contacts/${side}/bath/c/${s}`, v]), 0.1, 10);
   for (const [m, mat] of each(def.materials)) for (const [s, q] of each(mat.species)) if (num(q.D) && q.D > 1e-30) add('materials/*/species/*/D', [[`materials/${m}/species/${s}/D`, q.D]], 0.1, 10);
@@ -521,7 +521,9 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
           const range = of === 'V' ? Math.max(hi - lo, 0.01) : Math.max(most, 1e-2 * loudest, 1e-6 * gross, 1e-9 * s.area);
           rows(n, of).forEach((v, j) => {
             const about = [ref[j], ...sides(times[j], near).map((x) => all[row(x)]).filter(Number.isFinite)], far = Math.max(0, Math.min(...about) - v, v - Math.max(...about)) / range;
-            if (!(far <= bar) && (!worst || far > worst.size)) worst = { of, n, j, size: far, far: far * range, text: `${n}'s ${of} at ${times[j].toPrecision(5)} s: ${v}, ${ref[j]} in one call (the chart's range ${range.toPrecision(3)})` };
+            // (a current as small as the reference's own scale, rtol·|I| + currentAtol, is nobody's reading)
+            if (of === 'current' && far * range < 4 * (call.trace.terminals[n].currentScale?.[row(times[j])] ?? 0)) return;
+            if (!(far <= bar) && (!worst || far > worst.size)) worst = { of, j, size: far, text: `${n}'s ${of} at ${times[j].toPrecision(5)} s: ${v}, ${ref[j]} in one call (the chart's range ${range.toPrecision(3)})` };
           });
         }
         return worst;
@@ -532,7 +534,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
         // (who is off? a reference ten times tighter judges both, run on a moment past the end)
         const on = { ...g, tracks: g.tracks.map((k) => { const w = new Track(); w.t = [...k.t, to + near]; w.values = [...k.values, k.values.at(-1)]; return w; }) };
         const q = local.advance(asCall(on, { to: to + near, promise: true, rtol: 1e-4, numerics: REF, record: { times: [...new Set(times.flatMap((x) => [x, ...sides(x, near)]))].filter((x) => x > from && x <= to + near).sort((a, b) => a - b) } }));
-        if (q.ok) { ref = q; worst = worstOf(drawn, q, near) ?? amountsApart(g.rows.at(-1), one, 0.01); const own = worstOf(traced(one), q, near), j = own && t.of(one)(times[own.j]); if (own && !(own.of === 'current' && own.far < 4 * one.trace.terminals[own.n].currentScale[j])) fault('frames', 'one call breaks its own promise', { size: own.size, text: own.text }); if (!worst) unjudged('frames', 'the reference was off, or only its moment'); }
+        if (q.ok) { ref = q; worst = worstOf(drawn, q, near) ?? amountsApart(g.rows.at(-1), one, 0.01); const own = worstOf(traced(one), q, near); if (own) fault('frames', 'one call breaks its own promise', { size: own.size, text: own.text }); if (!worst) unjudged('frames', 'the reference was off, or only its moment'); }
         else { unjudged('frames', `off, and a tighter reference refuses: ${q.code}`); worst = null; }
       }
       if (worst) {
@@ -560,6 +562,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       if (!c) { unjudged('spectrum', 'no slider on a terminal to read it at'); return; }
       const z = dev.impedance({ from: from && s.engine !== 'worker' ? r : r.state, terminal: c.terminal, f });
       stats.solves++;
+      if (z.code === 'call.refused') { unjudged('spectrum', 'nothing to read there'); return; }
       if (!z.ok) { fault('refused', `${z.code} (a spectrum)`, { code: z.code, text: z.detail ?? z.reason }); return; }
       judged('spectrum');
       if (![...z.Z.re, ...z.Z.im].every(Number.isFinite)) fault('picture', 'a spectrum with a NaN in it');

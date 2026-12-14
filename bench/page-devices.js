@@ -123,7 +123,7 @@ export async function deviceOf(name, root) {
   const { def, plan } = FAMILIES[family](rng(hash(family) + +k)), reach = REACH[family], out = { name, kind: family, def, t: plan.t * 5, area: plan.area };
   if (plan.cycle) return { ...out, particle: true, cycle: { I: plan.cycle.I, V: [plan.cycle.low, plan.cycle.high] }, t: plan.cycle.of / plan.cycle.I };
   if (def.light) out.light = true;
-  if (reach && plan.side && !(plan.transientOnly && family !== 'membrane') && !(family === 'membrane' && plan.transientOnly)) { out.drives = { [plan.side]: reach }; if (plan.relative) out.about = rest; }
+  if (reach && plan.side && !plan.noSeriesR && !plan.transientOnly) { out.drives = { [plan.side]: reach }; if (plan.relative) out.about = rest; }
   return out;
 }
 export { rng, hash };
