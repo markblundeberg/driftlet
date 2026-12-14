@@ -1,5 +1,5 @@
 // The grid's error in a steady solution's readings, estimated from the solution itself (grid-voice.js says it:
-// a cold solve's warning grid.error, check(r)'s gridErrors).
+// a solve's warning grid.error, check(r)'s gridErrors).
 //
 // CONTRACT
 //
@@ -26,7 +26,8 @@
 //   a layer's relative error. inside, h²|ρ|/ε at its largest elsewhere: a depletion region's of 1 does no harm.
 //   past, end's twin in a region whose end cells were solved again: the cells beside those.
 // target: 'kept' (a conserved amount is the solved state's own; its value is taken as the question's), or
-//   'c0' with cold: true, where a cold start's amount is compared with the definition's c0 integrated; an amount
+//   'c0' with cold: true (left out: where the state holds a cold start's amounts of a c0 that varies, holdsSeeds), where
+//   a cold start's amount is compared with the definition's c0 integrated; an amount
 //   kept within one box (a trap's states, fixed sites) box by box, the rates of what its sites do with it.
 // A device with a term this module has no defect for declines whole: declined lists why, by name.
 //
@@ -53,6 +54,7 @@ import { lightBeam } from './features.js';
 import { forcedCurrent } from './facts.js';
 import { floors } from './row-floor.js';
 import { layeredCells, swapCells } from './wall-cell.js';
+import { processesOf, sourcesOf } from './readout.js';
 
 // λ(P)/P = W and λ for a segment's drift P. (below |P| = 1/2 by series: the closed form's two terms cancel)
 export function moments(P) {
@@ -194,12 +196,8 @@ function mapOf(model) {
     else if ((m = /^light@(.*):(\d+)$/.exec(c.id))) light.push({ c, name: m[1], g: +m[2] });
   }
   // what the readings read: each terminal row's own channels, the faces' reactions, the records' charged stores
-  const ends = [], faces = [], stored = new Map(), neutral = new Set();
-  for (const c of L.channels) {
-    const m = /^bv(\d+)@(\d+)$/.exec(c.id);
-    if (m) faces.push({ c, key: `face ${m[2]}:${m[1]}` });
-    if (!c.readback.length) for (const e of c.ends) { const t = L.terminalSlot.indexOf(e.row); if (t >= 0) ends.push({ c, t, nu: e.nu }); }
-  }
+  const ends = sourcesOf(L), faces = [], stored = new Map(), neutral = new Set();
+  for (const { c, kind, of, at } of processesOf(L)) if (kind === 'bv') faces.push({ c, key: `face ${at}:${of}` });
   for (const st of L.stores) if ((st.gauss >= 0 || st.terminal >= 0) && st.charge) {
     if (!stored.has(st.record)) stored.set(st.record, []);
     stored.get(st.record).push(st);
@@ -207,7 +205,17 @@ function mapOf(model) {
     const r = /^region:(\d+)$/.exec(st.record);
     if (r && st.gauss >= 0 && !(spec.materials[spec.regions[+r[1]].material].epsr > 0)) neutral.add(st.gauss);
   }
-  M = { ns, store, flux, disp, gauss, bulk, light, ends, faces, stored, neutral, declined: refusals(model) };
+  // the charged species' channels along x, segment by segment, flat: each one's z, slope offset and inputs, an input's slots and weights
+  const carry = { seg: [], z: [], channel: [], slope: [], at: [0], slot: [], weight: [] };
+  for (let g = 0; g < nn - 1; g++) for (let i = 0; i < ns; i++) {
+    const c = L.channels[flux[g * ns + i]];
+    if (!c || !species[i].z) continue;
+    c.inputs.forEach((x, k) => x.form.slots.forEach((slot, j) => { carry.slot.push(slot); carry.weight.push(x.form.weights[j]); carry.slope.push(c.offset + k); }));
+    carry.seg.push(g); carry.z.push(species[i].z); carry.channel.push(c.index); carry.at.push(carry.slot.length);
+  }
+  for (const k of ['seg', 'z', 'channel', 'slope', 'at', 'slot']) carry[k] = Int32Array.from(carry[k]);
+  carry.weight = Float64Array.from(carry.weight);
+  M = { ns, store, flux, disp, gauss, bulk, light, ends, faces, stored, neutral, carry, declined: refusals(model) };
   maps.set(L, M);
   return M;
 }
@@ -247,11 +255,11 @@ export function primitives(model, state, ws, sites = null, cut = null) {
     if (mat.conductor) return; // (a uniform resistance carrying a constant current: nothing missed)
     const g0 = grid.regionStart[r], g1 = grid.regionEnd[r], m = g1 - g0 + 1, h = grid.segLength.subarray(g0, g1);
     const here = species.map((_, i) => i).filter((i) => M.store[g0 * ns + i] >= 0);
-    const c = new Map(here.map((i) => [i, Float64Array.from({ length: m }, (_, k) => ws.amount[M.store[(g0 + k) * ns + i]] / grid.vol[g0 + k])]));
+    const c = species.map((_, i) => { if (M.store[g0 * ns + i] < 0) return null; const v = new Float64Array(m); for (let k = 0; k < m; k++) v[k] = ws.amount[M.store[(g0 + k) * ns + i]] / grid.vol[g0 + k]; return v; });
     const epsHat = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY);
     const own = cut?.[r], [k0, k1] = own ? [own[0] - g0, own[1] - g0] : [0, m - 1];
     for (const i of here) {
-      spread(g0 + k0, c.get(i).subarray(k0, k1 + 1), (g) => sites?.(g, [i]), (k, v) => { a[M.store[(g0 + k0 + k) * ns + i]] = v; });
+      spread(g0 + k0, c[i].subarray(k0, k1 + 1), (g) => sites?.(g, [i]), (k, v) => { a[M.store[(g0 + k0 + k) * ns + i]] = v; });
     }
     const table = reg.fixedProfile, fixed = (x) => (table ? profileAt(table, x) : reg.fixedCharge) / FARADAY;
     if (table && epsHat > 0) for (let k = 0; k < m; k++) {
@@ -260,27 +268,27 @@ export function primitives(model, state, ws, sites = null, cut = null) {
     }
     const z = (i) => species[i].z, ions = here.filter((i) => z(i) !== 0);
     // (strictly neutral: the charge no flux carries, the immobile species' and the table's)
-    const still = Float64Array.from({ length: m }, (_, k) => ions.reduce((t, i) => (mat.D[i] > 0 ? t : t + z(i) * c.get(i)[k]), 0));
-    const bent = derivatives(h, still).d2;
+    const still = new Float64Array(m), mobile = new Float64Array(m), net = new Float64Array(m); // (the last two where ε > 0)
+    for (const i of ions) if (!(mat.D[i] > 0)) for (let k = 0; k < m; k++) still[k] += z(i) * c[i][k];
+    const bent = epsHat > 0 ? null : derivatives(h, still).d2;
     if (epsHat > 0) {
-      const net = (k) => ions.reduce((t, i) => t + z(i) * c.get(i)[k], 0) + fixed(grid.x[g0 + k]);
+      const all = new Float64Array(m);
+      for (const i of ions) for (let k = 0; k < m; k++) { mobile[k] += z(i) * c[i][k]; all[k] += Math.abs(z(i)) * c[i][k]; }
       let held = 0, content = 0;
-      for (let k = 0; k < m; k++) { held += Math.abs(net(k)) * grid.vol[g0 + k]; content += ions.reduce((t, i) => t + Math.abs(z(i)) * c.get(i)[k], 0) * grid.vol[g0 + k]; }
-      if (!own) for (const [k, hk] of [[0, h[0]], [m - 1, h[m - 2]]]) ends.push({ node: g0 + k, charge: Math.abs(net(k)) * grid.vol[g0 + k], held, content, debye: hk * Math.sqrt(ions.reduce((t, i) => t + z(i) * z(i) * c.get(i)[k], 0) / epsHat) });
+      for (let k = 0; k < m; k++) { net[k] = mobile[k] + fixed(grid.x[g0 + k]); held += Math.abs(net[k]) * grid.vol[g0 + k]; content += all[k] * grid.vol[g0 + k]; }
+      if (!own) for (const [k, hk] of [[0, h[0]], [m - 1, h[m - 2]]]) ends.push({ node: g0 + k, charge: Math.abs(net[k]) * grid.vol[g0 + k], held, content, debye: hk * Math.sqrt(ions.reduce((t, i) => t + z(i) * z(i) * c[i][k], 0) / epsHat) });
     }
     const lights = (spec.light ?? []).map((lt) => ({ lt, beam: lightBeam(spec, lt, reg.material), multiple: V[model.terminals.length + L.lights.indexOf(lt.name)] })).filter(({ beam }) => beam);
     for (let k = 0; k < m - 1; k++) {
       const g = g0 + k, hk = h[k], x0 = grid.x[g], x1 = grid.x[g + 1];
       // the sources at the segment's middle and their slopes across it
-      const mean = (i) => (s[g * ns + i] + s[(g + 1) * ns + i]) / 2, slope = (i) => (s[(g + 1) * ns + i] - s[g * ns + i]) / hk;
       let curve = 0; // φ̂″ at the middle
-      const drift = (i) => affine(L.channels[M.flux[g * ns + i]].inputs[3], state.u, state.uLo, V, acc);
       if (epsHat > 0 && k >= k0 && k < k1) {
-        const mobile = (q) => ions.reduce((t, i) => t + z(i) * c.get(i)[q], 0), qL = mobile(k), qR = mobile(k + 1);
+        const qL = mobile[k], qR = mobile[k + 1];
         curve = -((qL + qR) / 2 + fixed((x0 + x1) / 2)) / epsHat;
         // (the expansion's size: how far each node's charge bows φ̂ over the cell)
-        for (const q of [k, k + 1]) {
-          const size = (hk * hk * Math.abs(mobile(q) + fixed(grid.x[g0 + q]))) / epsHat, at = q !== k0 && q !== k1 ? 'inside' : own ? 'past' : 'end';
+        for (let q = k; q <= k + 1; q++) {
+          const size = (hk * hk * Math.abs(net[q])) / epsHat, at = q !== k0 && q !== k1 ? 'inside' : own ? 'past' : 'end';
           if (at !== 'inside' && size > Math.max(bow.end, bow.past)) bow.node = g0 + q;
           bow[at] = Math.max(bow[at], size);
         }
@@ -294,16 +302,16 @@ export function primitives(model, state, ws, sites = null, cut = null) {
         const fluxOf = (i) => ws.rate[M.flux[g * ns + i]], mob = ions.filter((i) => mat.D[i] > 0), m1 = new Map();
         const grade = (i) => { const p = reg.grade?.[i]?.mu0; return p ? (profileAt(p, x1) - profileAt(p, x0)) / (RT * hk) : 0; };
         for (const i of mob) {
-          const cm = (c.get(i)[k] + c.get(i)[k + 1]) / 2;
+          const cm = (c[i][k] + c[i][k + 1]) / 2;
           m1.set(i, grade(i));
-          S += z(i) * z(i) * cm; G += (z(i) * fluxOf(i)) / mat.D[i]; G1 += (z(i) * mean(i)) / mat.D[i]; Mu += z(i) * m1.get(i) * cm;
+          S += z(i) * z(i) * cm; G += (z(i) * fluxOf(i)) / mat.D[i]; G1 += (z(i) * ((s[g * ns + i] + s[(g + 1) * ns + i]) / 2)) / mat.D[i]; Mu += z(i) * m1.get(i) * cm;
         }
         // (a table bends at its points alone: the change of its slope across the segment)
         const tilt = (x) => (table ? (fixed(x + hk / 1024) - fixed(x)) / (hk / 1024) : 0);
         const E1 = ((still[k + 1] - still[k] + fixed(x1) - fixed(x0)) / hk - G - Mu) / S;
         let S1 = 0, Mu1 = 0;
         for (const i of mob) {
-          const cm = (c.get(i)[k] + c.get(i)[k + 1]) / 2, c1 = -fluxOf(i) / mat.D[i] - cm * (z(i) * E1 + m1.get(i));
+          const cm = (c[i][k] + c[i][k + 1]) / 2, c1 = -fluxOf(i) / mat.D[i] - cm * (z(i) * E1 + m1.get(i));
           S1 += z(i) * z(i) * c1; Mu1 += z(i) * m1.get(i) * c1;
         }
         if (S > 0) curve = ((bent[k] + bent[k + 1]) / 2 + (tilt(x1 - hk / 1024) - tilt(x0)) / hk - G1 - Mu1 - E1 * S1) / S;
@@ -311,8 +319,8 @@ export function primitives(model, state, ws, sites = null, cut = null) {
       for (const i of here) {
         const ci = M.flux[g * ns + i];
         if (ci < 0) continue;
-        const P = drift(i);
-        b[ci] = fluxDefect(hk, ws.rate[ci], P, z(i) * curve, mean(i), slope(i));
+        const P = affine(L.channels[ci].inputs[3], state.u, state.uLo, V, acc), sL = s[g * ns + i], sR = s[(g + 1) * ns + i];
+        b[ci] = fluxDefect(hk, ws.rate[ci], P, z(i) * curve, (sL + sR) / 2, (sR - sL) / hk);
         for (const { lt, beam, multiple } of lights) {
           const nu = lt.makes.reduce((t, q) => (q.i === i ? t + q.nu : t), 0);
           if (nu) b[ci] += nu * multiple * beamDefect(beam, x0, hk, P);
@@ -326,12 +334,24 @@ export function primitives(model, state, ws, sites = null, cut = null) {
   return { b, a, charge, bow };
 }
 
-// A light's share of a segment's b: smooth across it, the closed form at its middle; else its integral.
-function beamDefect({ from, to, alpha, runs, at, total }, x0, h, P) {
+// sinh(a)/a over sinh(b)/b, at any size of either
+export function sinhcRatio(a, b) {
+  const A = Math.abs(a), B = Math.abs(b), small = (x) => x < 1e-4, over = (x) => (small(x) ? (1 + (x * x) / 6) * Math.exp(-x) : -Math.expm1(-2 * x) / (2 * x));
+  return (Math.exp(A - B) * over(A)) / over(B);
+}
+
+// A light's share of a segment's b. Where one run holds the segment the light falls as e^{−qt} across it (q = αh, −αh
+// for a beam from the right), v at its middle: −⟨∫_mid^x⟩ = −(vh/q)·(1 − S((P − q)/2)/S(P/2)), S(x) = sinh(x)/x, or at a small
+// q, where that cancels, the source and its slope. Where it starts or stops inside, its integral.
+export function beamDefect({ from, to, alpha, runs, at, total }, x0, h, P) {
   const x1 = x0 + h;
   if (!(x1 > from && x0 < to)) return 0;
-  const inside = runs.some(([a, b]) => a <= x0 && x1 <= b);
-  if (inside && alpha * h < 0.05) { const { value, slope } = at(x0 + h / 2); return fluxDefect(h, 0, P, 0, value, slope); }
+  if (runs.some(([a, b]) => a <= x0 && x1 <= b)) {
+    const { value, slope } = at(x0 + h / 2);
+    if (!(alpha * h >= 0.05)) return fluxDefect(h, 0, P, 0, value, slope);
+    const q = slope < 0 ? alpha * h : -alpha * h;
+    return -((value * h) / q) * (1 - sinhcRatio((P - q) / 2, P / 2));
+  }
   const clipped = (a, b) => { const lo = Math.max(a, from), hi = Math.min(b, to); return hi > lo ? total(lo, hi) : 0; };
   return sourceDefect(x0, h, P, clipped, [from, to]);
 }
@@ -438,7 +458,24 @@ export function solveDefect({ model, ws, laws, op, plan, border, opts }, { b }, 
   return { e };
 }
 
-export function gridError(accepted, { cold = false } = {}) {
+// Whether a state holds the amounts a cold start takes from the definition's c0 (steady.js seedTotal), each to 1e-12 of its
+// terms: a solve from one, its controls moved, misses of a c0 profile what the cold one did.
+function holdsSeeds({ model, state, laws }) {
+  const { spec, layout: L, facts: D } = model;
+  if (!spec.regions.some((q) => q.c0Profile?.some(Boolean)) || state.targets?.length !== laws.length) return false;
+  const total = new Float64Array(D.ns + D.nt);
+  for (const st of L.stores) if (st.row >= 0) {
+    const seed = Number.isFinite(st.seed) ? st.seed : st.isotherm ? 0 : NaN;
+    if (st.row < L.n) total[D.stretches.id[st.row]] += seed; else total[D.ns + L.readbacks[st.row - L.n].terminal] += st.charge * seed;
+  }
+  return laws.every((law, j) => {
+    let q = 0, size = 0;
+    for (const [s, w] of law.w) if (w) { q += w * total[s]; size += Math.abs(w * total[s]); }
+    return Math.abs(state.targets[j] - q) <= 1e-12 * size;
+  });
+}
+
+export function gridError(accepted, { cold = holdsSeeds(accepted) } = {}) {
   const { model, state, ws, laws } = accepted, L = model.layout, M = mapOf(model);
   if (M.declined.length) return { ok: false, reason: `no estimate: ${M.declined.join('; ')}`, declined: M.declined };
   const sites = cold ? siteMisses(model, laws) : null, target = cold ? seedMiss(model) : null;
@@ -480,7 +517,7 @@ export function gridError(accepted, { cold = false } = {}) {
 
 // Each reading's signed error: its own defect less its change along e.
 export function readingErrors({ model, ws, drive }, { b, a, charge }, raw, e) {
-  const { spec, layout: L, terminals, VT } = model, { species } = spec, M = mapOf(model), out = new Map(), acc = new Float64Array(2), two = new Float64Array(2);
+  const { spec, layout: L, terminals, VT } = model, { species } = spec, M = mapOf(model), out = new Map(), acc = new Float64Array(2);
   const put = (key, kind, error, unit) => out.set(key, { kind, error: error + 0, unit }); // (+ 0: no −0)
   const along = (q) => { // (a channel's rate or a store's amount, along e)
     let sum = 0;
@@ -503,18 +540,16 @@ export function readingErrors({ model, ws, drive }, { b, a, charge }, raw, e) {
   if (terminals.length === 2) {
     if (sourced[0] + sourced[1] === 1) current[sourced[0] ? 1 : 0] = -current[sourced[0] ? 0 : 1];
     else if (!sourced[0]) {
-      const { grid } = spec;
+      const { seg, z, channel, slope, at, slot, weight } = M.carry, { slopes } = ws;
       let best = NaN, least = Infinity;
-      for (let g = 0; g < grid.nNodes - 1; g++) {
-        two[0] = two[1] = 0;
-        let gross = 0, any = false;
-        for (let i = 0; i < M.ns; i++) {
-          const c = M.flux[g * M.ns + i];
-          if (c < 0 || !species[i].z) continue;
-          const v = rateError(L.channels[c]);
-          any = true; gross += Math.abs(species[i].z * v); addTerm(two, species[i].z, v, 0);
+      for (let q = 0; q < seg.length;) {
+        let sum = 0, gross = 0;
+        for (const g = seg[q]; q < seg.length && seg[q] === g; q++) {
+          let v = b[channel[q]];
+          for (let j = at[q]; j < at[q + 1]; j++) v += slopes[slope[j]] * weight[j] * e[slot[j]];
+          sum -= z[q] * v; gross += Math.abs(z[q] * v);
         }
-        if (any && gross < least) { least = gross; best = two[0] + two[1]; }
+        if (gross < least) { least = gross; best = sum; }
       }
       if (Number.isFinite(best)) { current[0] = FARADAY * best; current[1] = -current[0]; }
     }

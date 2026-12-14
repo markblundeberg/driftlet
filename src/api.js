@@ -55,7 +55,7 @@
 // the device (a diode with its p side on the right is forward biased at right.V > left.V, its current
 // into the right terminal positive). A terminal nothing passes (a sealed end, a port of neutral species)
 // takes no drive, Z or branch; nor does the only terminal anything passes beside sealed ends (its
-// current 0 by charge conservation, its V a gauge), which holds V = 0. Warnings carry a code to filter on: 'grid.error' (a cold solve's
+// current 0 by charge conservation, its V a gauge), which holds V = 0. Warnings carry a code to filter on: 'grid.error' (a solve's
 // current, voltage, supply or reaction off by over 1% on its grid, by how much and which way: grid-voice.js), 'grid.debye' (a layer the grid
 // doesn't resolve past its kind's measured 1% error), 'grid.depleted' (a neutral salt running out inside a cell, what flows there too large, by how much), 'grid.drift' (a varying flux drifting through cells
 // longer than kT/(qE): conditions.js), 'grid.front' (in a transient, a front still inside a contact's or a reacting face's
@@ -853,19 +853,18 @@ export const devicePrototype = new Proxy(Object.freeze({}), {
   },
 });
 
-// A solve's result with the grid's own estimate of its error (grid-error.js): a cold one's warning grid.error, where a reading is off; and,
-// warm or cold, its word on grid.debye and grid.drift, rules of thumb about the same grid, which it overrules where it has judged what they
-// doubt (gridVerdict) and the place they doubt is drawn thinner than a line. A warm solve with neither isn't judged: a slider's first solve
-// was. The estimate is an extra: where it can't be made, nothing changes.
+// A solve's result with the grid's own estimate of its error (grid-error.js), warm or cold, since a slider can take a grid that was fine where
+// the page opened past what it resolves: the warning grid.error, where a reading is off; and its word on grid.debye and grid.drift, rules of
+// thumb about the same grid, which it overrules where it has judged what they doubt (gridVerdict) and the place they doubt is drawn thinner
+// than a line. The estimate is an extra: where it can't be made, nothing changes.
 const THUMB = (w) => !w.note && (w.code === 'grid.debye' || w.code === 'grid.drift');
 function withGridError(raw, accepted, def, cold) {
   const told = raw.warnings ?? [], said = (code) => told.some((w) => w.code === code);
-  if (!cold && !told.some(THUMB)) return raw;
   // (the policy can return a state before the last one it accepted: the factor is another's)
   const { u } = raw.state, v = accepted.state.u;
   if (u.length !== v.length || !u.every((x, k) => Math.abs(x - v[k]) <= 1e-6)) return raw;
   let verdict = null;
-  const judge = (a) => { verdict = gridVerdict(a.model, a.state, gridError({ ...a, ws: evaluateState(a.model, a.state.u, a.state.uLo, a.state.driveSample, workspace(a.model)) }, { cold }), def); };
+  const judge = (a) => { verdict = gridVerdict(a.model, a.state, gridError({ ...a, ws: evaluateState(a.model, a.state.u, a.state.uLo, a.state.driveSample, workspace(a.model)) }, cold ? { cold } : {}), def); };
   try {
     let live = true;
     try { accepted.op.diagnostics; } catch { live = false; }

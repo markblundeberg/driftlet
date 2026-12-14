@@ -114,6 +114,15 @@ export function solution(model, state) {
   };
 }
 
+// What the readouts look up among a layout's channels, found once a layout: its terminals' own sources ({ c, t, nu }: a channel
+// into terminal t's row), and its reactions and lights ({ c, kind, of, at }: rx<of>@<at node>, bv<of>@<at face>, light@<of>:<at node>).
+const once = (make) => { const made = new WeakMap(); return (L) => { let v = made.get(L); if (!v) made.set(L, (v = make(L))); return v; }; };
+export const sourcesOf = once((L) => L.channels.flatMap((c) => (c.readback.length ? [] : c.ends.map(({ row, nu }) => ({ c, t: L.terminalSlot.indexOf(row), nu })).filter(({ t }) => t >= 0))));
+export const processesOf = once((L) => L.channels.flatMap((c) => {
+  const m = /^(light)@(.*):(\d+)$/.exec(c.id) ?? /^(rx|bv)(\d+)@(\d+)$/.exec(c.id);
+  return m ? [{ c, kind: m[1], of: m[1] === 'light' ? m[2] : +m[2], at: +m[3] }] : [];
+}));
+
 // solution()'s parts, each made when first read and kept: the same values, computed alike, so a reader of φ,
 // V, c and the terminals (a page's frame, a probe at each landing) makes no flux profiles, electrolyte
 // transport, face readouts or cautions (made whole, they cost a quarter of a diode page's slider step).
@@ -171,12 +180,7 @@ export function solutionParts(model, state) {
     // steady state with two terminals, the other's is minus it: Kirchhoff, exact there (no charge
     // accumulates), where its supplies' sum read −3.6e-26 for −5e-31.
     const sourced = new Uint8Array(model.terminals.length);
-    for (const c of L.channels) {
-      for (const e of c.ends) {
-        const t = L.terminalSlot.indexOf(e.row);
-        if (t >= 0 && c.readback.length === 0) { current[t] = FARADAY * e.nu * (c.slot >= 0 ? state.u[c.slot] + state.uLo[c.slot] : ws.rate[c.index]); sourced[t] = 1; }
-      }
-    }
+    for (const { c, t, nu } of sourcesOf(L)) { current[t] = FARADAY * nu * (c.slot >= 0 ? state.u[c.slot] + state.uLo[c.slot] : ws.rate[c.index]); sourced[t] = 1; }
     // (and at a steady state, a terminal no steady current can pass, facts.js forcedCurrent, whose current
     // isn't its source's: 0, exact there, the conserved amount its charge enters standing still, where its
     // supplies' sum is its held boxes' balance at whatever the state's fluxes round to: a K⁺ contact held
@@ -652,27 +656,24 @@ function reactionRates(model, ws, Vhat) {
     });
     return [lt.name, { rate, total: 0, multiple, ...(lt.kind === 'beer' && { absorbed, transmitted: multiple * transmitted(spec, lt) }) }];
   }));
-  for (const c of L.channels) {
-    const lit = /^light@(.*):(\d+)$/.exec(c.id);
-    if (lit && light[lit[1]]) {
-      const out = light[lit[1]], g = +lit[2], r = ws.rate[c.index] * c.scale;
+  for (const { c, kind, of, at } of processesOf(L)) {
+    if (kind === 'light' && light[of]) {
+      const out = light[of], g = at, r = ws.rate[c.index] * c.scale;
       out.rate[g] += r / grid.vol[g];
       out.total += r;
       if (out.absorbed) out.absorbed[spec.regions[grid.nodeRegion[g]].name] += r;
       continue;
     }
-    let m = /^rx(\d+)@(\d+)$/.exec(c.id);
-    if (m && /^reaction:/.test(c.record)) {
-      const out = bulkReactions[+m[1]], g = +m[2], r = ws.rate[c.index] * c.scale;
+    if (kind === 'rx' && c.record.startsWith('reaction:')) {
+      const out = bulkReactions[of], g = at, r = ws.rate[c.index] * c.scale;
       out.rate[g] = r / grid.vol[g];
       out.total += r;
       const name = spec.regions[grid.nodeRegion[g]].name;
       if (!out.regions.includes(name)) out.regions.push(name);
       continue;
     }
-    m = /^bv(\d+)@(\d+)$/.exec(c.id);
-    if (m && /^face:/.test(c.record)) {
-      const f = +m[2], k = +m[1], fc = spec.faces[f];
+    if (kind === 'bv' && c.record.startsWith('face:')) {
+      const f = at, k = of, fc = spec.faces[f];
       faceReactions.push({ face: f, name: fc.name, reaction: k, equation: fc.reactions[k]?.equation ?? null, rate: ws.rate[c.index], total: ws.rate[c.index] * c.scale });
     }
   }
