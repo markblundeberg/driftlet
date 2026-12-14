@@ -1687,7 +1687,7 @@ const stalledCurrent = ({ fault, diagnostics }) => fault?.kind === 'ramp' && !fa
 // where it found an answer (docs/internals.md, the last retries). A walk's starts afresh at each step it takes: going
 // forward is the one sign that more of it will serve. In order: from the state given, whose branch ends where that walk
 // stalls; in densities; from the other end; from elsewhere; the march. (marching: the march alone, after a current's ramp)
-const TRY = { source: 2500, state: 800, densities: 700, otherEnd: 500, elsewhere: 800, lit: 2000, march: 400, marching: 1200 }, SHARE_SPENT = Symbol('a try\'s share is spent');
+const TRY = { source: 2500, sourceWalk: 2000, state: 800, densities: 700, otherEnd: 500, elsewhere: 800, lit: 2000, march: 400, marching: 1200 }, SHARE_SPENT = Symbol('a try\'s share is spent');
 const lit = (model, controls) => { const at = model.driveSample(controls); return model.layout.channels.some((c) => c.lamp >= 0 && at[c.lamp] !== 0); };
 // (share, find) → find(options), stopped where its work passes share: null then, or the reason where a walk had got going.
 function sharesOf(model, options) {
@@ -1729,7 +1729,7 @@ function atItsSource(model, state, controls, options, within) {
   if (!names.length) return null;
   const full = model.controlsOf(model.driveSample(controls)), at = startCall(model, state, { ...full, R: { ...full.R, ...Object.fromEntries(names.map((n) => [n, 0])) } }, null);
   if (at.reason) return { ok: false, reason: at.reason };
-  const r = within(TRY.source, (o) => solveSteady(at.model, at.state, at.controls, o)), found = r?.ok ? r : within(2 * TRY.densities, (o) => fromDensities(at.model, at.state, at.controls, o)) ?? within(TRY.elsewhere, (o) => fromElsewhere(at.model, at.state, at.controls, o));
+  const r = within(TRY.source, (o) => solveSteady(at.model, at.state, at.controls, o)), found = r?.ok ? r : within(2 * TRY.densities, (o) => fromDensities(at.model, at.state, at.controls, o)) ?? within(TRY.sourceWalk, (o) => fromElsewhere(at.model, at.state, at.controls, o));
   if (!found?.ok) return { ok: false, reason: `held at ${names.length > 1 ? 'their sources\' voltages' : 'its source\'s voltage'} instead: ${(found ?? r)?.reason ?? 'no state found in its share of work'}` };
   const back = startCall(at.model, found.state, full, null);
   if (back.reason) return { ok: false, reason: back.reason };
@@ -1838,7 +1838,11 @@ function walk(model, state, from, controls, options, where) {
   const quick = { ...options, maxIterations: Math.min(WALK_ITERATIONS, options.maxIterations ?? OPTIONS.maxIterations) };
   let here = { f: 0, state }, before = null, step = longest, runs = 0, fails = 0, last;
   while (here.f < 1 && runs < WALK_RUNS && fails < WALK_FAILS) {
-    const f = Math.min(1, here.f + step), c = at(f), go = (start, o = quick) => { runs++; return runNewton(model, start, c, o); };
+    const f = Math.min(1, here.f + step), c = at(f), states = [], unsettled = { controls: c, states }, go = (start, o = quick) => {
+      runs++;
+      const r = runNewton(model, start, c, { ...o, unsettled });
+      return r.ok || !states.length ? r : lastParts(model, states.splice(0), c, options) ?? r;
+    };
     let r = null;
     if (before) {
       const u = Float64Array.from(here.state.u), uLo = Float64Array.from(here.state.uLo), lean = u.map((x, k) => x - before.state.u[k] + (uLo[k] - before.state.uLo[k]));

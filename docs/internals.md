@@ -1007,7 +1007,7 @@ and loads, a page's sliders, random film stacks), what each had needed, in thous
 
 | try | found | half by | 9 in 10 by | the most | its share |
 | --- | --- | --- | --- | --- | --- |
-| at its source | 8 | 400 | 2,300 | 2,300 | 2,500 |
+| at its source | 9 | 400 | 2,300 | 2,300 | 2,500, its walk 2,000 since its last step |
 | from the state given | 25 | 200 | 1,300 | 2,900 | 800 since its last step |
 | in densities | 122 | 30 | 700 | 24,000 | 700 |
 | from its other end | 17 | 16 | 20 | 460 | 500 |
