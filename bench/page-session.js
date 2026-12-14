@@ -639,7 +639,8 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       const r = out.r, d = r.diagnostics;
       given.forEach((g, i) => seg.tracks[i].add(g.knots, r.time));
       // (wherever its clock stopped, a terminal held at a current or a voltage reads what it was given there: either side of a jump)
-      for (const g of given) {
+      const moved = r.time - (seg.ends.at(-1) ?? seg.r0.time ?? 0) > grain;
+      for (const g of moved ? given : []) {
         const { kind, terminal } = g.c;
         if ((kind !== 'I' && kind !== 'V') || (kind === 'V' && s.controls.some((c) => c.kind === 'R' && c.terminal === terminal))) continue;
         const got = r.terminals[terminal][kind === 'V' ? 'V' : 'current'], w = g.knots.length > 1 ? { t: g.knots.map(([t]) => t), values: g.knots.map(([, v]) => v) } : g.knots[0][1], near = [-grain, 0, grain].flatMap((e) => { const x = Math.min(to, Math.max(t0, r.time + e)); return knotsOf(w, t0, x).slice(-2).filter(([t]) => Math.abs(t - x) <= grain).map(([, v]) => v); });
@@ -650,7 +651,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       used = given.reduce((all, g) => { if (g.whole) { all[g.j] = knotsOf(g.knots.length ? { t: g.knots.map((q) => q[0]), values: g.knots.map((q) => q[1]) } : at[g.j], t0, r.time).at(-1)[1]; return all; } const k = g.knots.at(-1), p = g.knots[0]; all[g.j] = done || g.knots.length === 1 ? k[1] : g.knots.length === 2 ? p[1] + ((k[1] - p[1]) * (r.time - t0)) / (to - t0) : r.time - t0 > kick.width * (to - t0) ? at[g.j] : at[g.j] + kick.by; return all; }, {});
       // (a frame its budget ended before its clock moved, on a drive's jump: a chart has no width to draw it in. And one ending on a jump of the wave it was given, but for a
       // rounding, may read either side: no row of it is held to a call's)
-      const tick = grain, moved = r.time - (seg.ends.at(-1) ?? seg.r0.time ?? 0) > tick, corner = given.some((g) => { const v = g.knots.filter(([t]) => Math.abs(t - r.time) < tick).map(([, q]) => q); return v.some((q) => q !== v[0]); });
+      const tick = grain, corner = given.some((g) => { const v = g.knots.filter(([t]) => Math.abs(t - r.time) < tick).map(([, q]) => q); return v.some((q) => q !== v[0]); });
       if (moved || r.stopped) { if (corner) seg.either.add(seg.ends.length); seg.ends.push(r.time); seg.rows.push(r); }
       seg.steps += (d.accepted ?? 0) + (d.rejected ?? 0); seg.given = given;
       seen(r); good = [...at]; last = r;
