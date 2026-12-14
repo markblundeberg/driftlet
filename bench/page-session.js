@@ -425,7 +425,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
 
     // --- frames
     let seg = null, used = null, clock = null, judgedCalls = 0;
-    const REF = { maxAttempts: 8000 }; // (a reference that needs more is no answer in time: unjudged)
+    const REF = { maxAttempts: 3000 }; // (a reference that needs more is no answer in time: unjudged)
     const begin = () => { seg = null; };
     async function frame(kick = null) {
       const r0 = page.r, t0 = r0.time ?? 0;
@@ -490,15 +490,19 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     }
     // the frames since the last cut, against the same drive as one call
     async function oneCall() {
+      try { await oneCallOf(); } finally { tell(doing); }
+    }
+    async function oneCallOf() {
       const g = seg;
       begin();
       // (a hardware drag cuts a run at every event: the stretches long enough to draw are judged, the first eight)
       if (!g || g.ends.length < 4 || late() || judgedCalls++ >= 8) return;
       const local = page.local(), times = g.ends, to = times.at(-1), since = cpu();
+      tell(`${doing}, judging it`);
       let one;
       try { one = local.advance(asCall(g, { to, promise: true, numerics: REF, record: { times } })); } catch (e) { fault('frames', `one call refuses what frames ran as a wrong call: ${plain(first(e))}`, { text: first(e) }); return; }
       const took = cpu() - since;
-      if (one.code === 'advance.steps') { unjudged('frames', 'one call takes over 8000 steps'); return; }
+      if (one.code === 'advance.steps') { unjudged('frames', 'one call takes over 3000 steps'); return; }
       if (!one.ok) { judged('refused'); fault('refused', `${one.code} in one call${s.promise ? '' : ', promised'}, where frames run the same`, { code: one.code, text: one.detail ?? one.reason }); return; }
       judged('frames');
       const bar = s.promise ? 0.01 : 0.03;

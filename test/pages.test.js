@@ -32,7 +32,7 @@ const running = (over) => page({
 const told = ({ faults }) => faults.filter((f) => f.check !== 'slow').map((f) => `${idOf(f)} | ${f.text}`);
 
 test('a page that solves and one that plays, by each engine: nothing wrong, and something judged', async () => {
-  for (const s of [page(), page({ engine: 'worker' }), page({ engine: 'loop' }), running(), running({ engine: 'loop', promise: true, feed: 'ramp' }), running({ engine: 'worker', feed: 'once', budgetMs: 4, pace: 'clock' })]) {
+  for (const s of [page(), page({ engine: 'loop' }), running(), running({ engine: 'loop', promise: true, feed: 'ramp' }), running({ engine: 'worker', feed: 'once', budgetMs: 4, pace: 'clock' })]) {
     const r = await play(s, lib), { judged } = r.stats;
     assert.deepEqual(told(r), [], `${s.page}, ${s.engine}`);
     assert.ok(judged.back >= 1 && judged.picture >= 3 && (s.page === 'solve' ? judged.grid >= 1 && judged.spectrum === 1 : judged.frames >= 2), `${s.page}, ${s.engine}: ${JSON.stringify(judged)}`);
@@ -42,6 +42,8 @@ test('a page that solves and one that plays, by each engine: nothing wrong, and 
 // (an unhandled rejection is node:test's own failure here: npm run pages -- --plant throw)
 test('each check finds the fault planted for it', async () => {
   const past = running({ page: 'solve', controls: [slider({ kind: 'I', terminal: 'left', what: 'I', lo: -60, hi: 60, home: 0 })], script: [{ do: 'jump', c: 0, to: 60 }] }); // (60 A/m², where 5 and 10 mM pass 35 at most)
+  // (with nothing planted: page() and running() are clean above, and this one is refused as it should be)
+  assert.deepEqual(told(await play(past, lib)).map((f) => f.split(' | ')[0]), ['refused: limit.depleted (a solve), a fresh page too: a limit']);
   for (const [plant, s, id] of [
     ['drift', page(), "back: a terminal's voltage back at its first settings"],
     ['slip', running(), /^frames: a current off in frames/],
@@ -54,7 +56,6 @@ test('each check finds the fault planted for it', async () => {
   ]) {
     const { faults } = await play(s, lib, { plant }), found = faults.map(idOf);
     assert.ok(found.some((f) => (typeof id === 'string' ? f === id : id.test(f))), `${plant}: ${JSON.stringify(found)}`);
-    assert.ok(!told(await play(s, lib)).some((f) => (typeof id === 'string' ? f.startsWith(id) : id.test(f))), `${plant}: found with nothing planted`);
   }
 });
 

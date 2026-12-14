@@ -109,7 +109,9 @@ async function readRun(path, tally = new Tally()) {
 
 // --- one session, in this process
 async function session(k, lib, tell) {
-  const s = await draw(k, lib, only), { faults, stats } = await play(s, lib, { ...options, tell });
+  const s = await draw(k, lib, only);
+  tell('loading', { device: s.device, kind: s.kind, page: s.page, engine: s.engine });
+  const { faults, stats } = await play(s, lib, { ...options, tell });
   return { k, device: s.device, kind: s.kind, page: s.page, engine: s.engine, faults, stats };
 }
 async function cutDown(k, id, lib) {
@@ -123,7 +125,7 @@ async function child() {
   const { createInterface } = await import('node:readline'), lib = await library(tree), say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
     const { k, id } = JSON.parse(line);
-    try { say({ done: id ? await cutDown(k, id, lib) : await session(k, lib, (at) => say({ at })) }); } catch (e) { say({ done: id ? { k, id, after: null } : { k, device: only ?? '?', kind: 'the fuzzer', faults: [{ check: 'error', what: `the fuzzer threw: ${String(e?.message ?? e).slice(0, 120)}`, text: String(e?.stack).slice(0, 600) }], stats: {} } }); }
+    try { say({ done: id ? await cutDown(k, id, lib) : await session(k, lib, (at, of) => say({ at, of })) }); } catch (e) { say({ done: id ? { k, id, after: null } : { k, device: only ?? '?', kind: 'the fuzzer', faults: [{ check: 'error', what: `the fuzzer threw: ${String(e?.message ?? e).slice(0, 120)}`, text: String(e?.stack).slice(0, 600) }], stats: {} } }); }
   }
   process.exit(0);
 }
@@ -140,17 +142,17 @@ async function many({ from, n, jobs, hours, out, tally, known }) {
   // (a child's CPU time where /proc has it, so that a busy machine kills nothing that's only waiting; wall time elsewhere)
   const spent = (pid) => { try { const f = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' '); return (+f[11] + +f[12]) * 10; } catch { return null; } };
   const job = () => new Promise((resolved) => {
-    let p = null, task = null, at = '', ran = 0, timer = null, base = 0, since = 0;
+    let p = null, task = null, at = '', of = null, ran = 0, timer = null, base = 0, since = 0;
     const start = () => {
       p = spawn(process.execPath, ['--max-old-space-size=1500', new URL(import.meta.url).pathname, '--child', ...argv.filter((a, j) => ['--tree', '--plant', '--device'].includes(a) || ['--tree', '--plant', '--device'].includes(argv[j - 1]))], { stdio: ['pipe', 'pipe', 'ignore'] });
       let part = '';
       const mine = p;
-      p.stdout.on('data', (d) => { part += d; for (let j; (j = part.indexOf('\n')) >= 0; part = part.slice(j + 1)) { const m = JSON.parse(part.slice(0, j)); if (m.at) at = m.at; else if (m.done) done(m.done); } });
+      p.stdout.on('data', (d) => { part += d; for (let j; (j = part.indexOf('\n')) >= 0; part = part.slice(j + 1)) { const m = JSON.parse(part.slice(0, j)); if (m.at) { at = m.at; of = m.of ?? of; } else if (m.done) done(m.done); } });
       p.on('close', (code, signal) => { if (mine !== p) return; p = null; if (task) done(dead(`its process ended (${signal ?? code})`)); else dispatch(); });
       p.stdin.on('error', () => {});
       ran = 0;
     };
-    const dead = (why) => (task.id ? { ...task, after: null } : { k: task.k, device: '?', kind: '?', faults: [{ check: 'died', what: why, text: `at ${at || 'loading'}` }], stats: {} });
+    const dead = (why) => (task.id ? { ...task, after: null } : { k: task.k, device: '?', kind: 'not drawn', ...of, faults: [{ check: 'died', what: why, text: `at ${at || 'drawing it'}` }], stats: {} });
     const done = (o) => {
       clearInterval(timer);
       task = null;
@@ -176,7 +178,7 @@ async function many({ from, n, jobs, hours, out, tally, known }) {
       if (!again.length && !left()) { const old = p; p = null; old?.stdin.end(); resolved(); return; }
       if (!p) start();
       task = again.length ? again.shift() : { k: next++ };
-      at = '';
+      at = ''; of = null;
       const mine = task;
       base = spent(p.pid) ?? 0; since = Date.now();
       let busy = base, idle = since;
@@ -186,7 +188,7 @@ async function many({ from, n, jobs, hours, out, tally, known }) {
         if (s === null || s > busy + 100) { busy = s; idle = Date.now(); }
         const still = Date.now() - idle > 60000;
         if (task !== mine || (t < limit && !still)) return;
-        const old = p, o = dead(still ? 'an answer that never came (a minute without work)' : `over ${limit / 1000} s in one session`); p = null; old.kill('SIGKILL'); done(o);
+        const old = p, o = dead(still ? 'an answer that never came (a minute without work)' : `over ${limit / 1000} s in one session${/judging/.test(at) ? ', in a reference of ours' : ''}`); p = null; old.kill('SIGKILL'); done(o);
       }, 2000);
       p.stdin.write(`${JSON.stringify(task)}\n`);
     };
