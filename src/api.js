@@ -533,6 +533,8 @@ function litState(model, state) {
 // each device's compiled model and translation, for the kit's describe(def) (internal, as ownerOf)
 const internals = new WeakMap();
 export const internalsOf = (dev) => internals.get(dev) ?? null;
+// (device → state → its carry for a solve alone, carry.js start: live()'s, on this thread or a Worker's device's)
+export const starts = new WeakMap();
 // Each state a device returned → that device's compiled model, for carry: a state keeps its own model alive
 // and no other (a WeakMap's value lives as long as its key). And each model → its lineage, a token shared by
 // a compile() and every device its regrids and edits made, at any depth, in any direction. Nothing holds a
@@ -923,6 +925,7 @@ export class CompiledDevice {
     this.#lineage = lineage;
     lineages.set(this.#model, lineage);
     internals.set(this, { model: this.#model, meta });
+    starts.set(this, (state) => this.#carried(state, true));
     Object.freeze(this);
   }
   /** A copy of the definition, its library merged into species and materials. @type {Definition} */
@@ -1260,6 +1263,9 @@ export class CompiledDevice {
   /** @param {any} state */
   carry(state) {
     need(arguments.length === 1 && state !== undefined && state !== null, 'carry takes one state: dev.carry(r.state) (or a result r), a state of a device this one was made from by regrid or edit, or made with it from one');
+    return this.#carried(state, false);
+  }
+  #carried(state, start) {
     let s = state;
     if (fromAnotherCopy(state)) throw new CallError(`${anotherCopy('carry', state)} (or pass its state, dev.carry(r.state))`);
     if (isResult(state)) {
@@ -1283,12 +1289,12 @@ export class CompiledDevice {
       }
       need(from, "carry: the state is a copy (cloned, posted from a Worker, or built from new arrays) of another device's, and only a state a device returned, or one sharing its arrays, keeps its device: pass that state itself (r.state, or the result r); a Worker's device carries onto its own regrids and edits");
       need(lineages.get(from) === this.#lineage, "carry: the state is of a device from another compile(), and carry maps a state between the devices one compile() and its regrids and edits made, keeping its physical quantities: compile this device's definition and solve it cold");
-      raw = calling('carry', this.#meta, () => carry2(this.#model, s, { from }));
+      raw = calling('carry', this.#meta, () => carry2(this.#model, s, { from, start }));
     }
     // (and what a chain of calls keeps on its state: its waveforms, what it watched (until.js), and how far behind its page it is)
     if (raw.ok && raw.state !== s) for (const k of ['waves', 'watched', 'behind']) if (s[k] && !raw.state[k]) raw.state[k] = s[k];
     // (a page paints a frame it carried before the next one runs: what the model can't describe there is said of it, as of a frame's)
-    if (raw.ok && s.status !== 'steady') { const { u, uLo, driveSample, controls, time = 0 } = raw.state, model = own ?? this.#model; raw = { ...raw, warnings: [...(raw.warnings ?? []), ...cautions(model, u, uLo, driveSample ?? model.driveSample(controls ?? {}), time)] }; }
+    if (raw.ok && !start && s.status !== 'steady') { const { u, uLo, driveSample, controls, time = 0 } = raw.state, model = own ?? this.#model; raw = { ...raw, warnings: [...(raw.warnings ?? []), ...cautions(model, u, uLo, driveSample ?? model.driveSample(controls ?? {}), time)] }; }
     const r = this.#result('carry', raw, raw.ok ? { state: raw.state, ...(raw.carried && { carried: raw.carried }) } : {});
     if (raw.ok) Object.defineProperty(r, 'restarted', { value: (raw.warnings ?? []).some((w) => w.code === 'carry.restart'), enumerable: true });
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);

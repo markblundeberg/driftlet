@@ -23,6 +23,9 @@ major version.
 - **A slider moved on a paused run no longer clears the page's warnings.** The carried frame came back without them. `carry()` of a transient now says
   what the model can't describe at that state, and `live().edit()` keeps what was said of the run.
 - **`live(def, { worker })` given a Worker itself,** not `true` or a function, stopped answering after `define()`: it closed the Worker its new device was in.
+- **`live().edit()` answers sooner.** Carrying the state onto the edited device also worked out what a page would show of it, currents and all, which the solve
+  then replaced. It's now left out: over the shipped devices the carry takes about 60% of the time it did, an eighth to a third in a neutral electrolyte,
+  to the same answers. `carry()` itself is as it was.
 - **A spectrum at open circuit.** `impedance()` about a terminal held at `I: 0` was refused below a hertz or so for a diode, an LED and a solar cell,
   where the same device held at its voltage answered. It now reads those points so: at a held current the response is the same one.
 - **A large step of a voltage is taken,** where one was refused as `advance.jump` with "ramp it over a short time": the thin-film transistor's gate from 0 to

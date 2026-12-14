@@ -43,7 +43,7 @@
 // input between solves. With worker: true, where the page's policy or the browser refuses the Worker, the
 // device runs so instead, and info.worker is false. budgetMs bounds an advance frame; a solve runs to its answer (in a worker it
 // never blocks the page).
-import { compile, CallError, controlsAfter, lightOf, lightSources } from './api.js';
+import { compile, CallError, controlsAfter, lightOf, lightSources, starts } from './api.js';
 import { isWave } from './api-definition.js';
 import { startInWorker, oneWorker } from './worker-device.js';
 import { need, isObj, options } from './kit-error.js';
@@ -343,11 +343,14 @@ export function live(def, opts) {
     try {
       // warm: from the last good state (carried to an edited device; a steady state carry can't map is cold)
       if (good) {
+        // (with nothing but the edit, between frames, what's carried is the answer; else a solve is, from a start that needs less:
+        // a carry's currents and the φ they set, most of its time in a strictly neutral electrolyte, the solve replaces)
+        const shown = edited && nextDrive === drive && sameDrive(nextAsked, asked) && transient(good);
         let from = good;
         if (edited) {
           let why = null, refusal = null;
           try {
-            const carried = await next.carry(good);
+            const carried = await (shown ? next.carry(good) : starts.get(next)(good));
             from = carried.ok ? carried : null;
             if (!carried.ok) { refusal = carried; why = carried.reason; }
           } catch (error) {
@@ -366,7 +369,7 @@ export function live(def, opts) {
         // no steady state at its held current, and the cold fallback would send its filling back to c0's).
         // And one an edit carried before (kind 'carry', which only this
         // branch returns), so a second edit of a paused transient carries as the first did)
-        if (from && edited && from !== good && nextDrive === drive && sameDrive(nextAsked, asked) && transient(good)) {
+        if (from && shown) {
           r = from;
           start = 'carried';
           // (no time has passed: what was said of the run still holds, and the carry says what there is to say of the state)
@@ -377,6 +380,10 @@ export function live(def, opts) {
         } else if (from) {
           r = await next.solve({ from, ...ctl });
           start = edited ? 'carried' : 'from';
+          if (!r.ok && edited) {
+            const whole = await next.carry(good);
+            if (whole.ok) r = await next.solve({ from: whole, ...ctl });
+          }
           // (an amount the carry couldn't keep, the solve from it keeps as it is, and can't know: said here)
           if (r.ok && edited) for (const w of from.warnings ?? []) if (w.amounts) r.warnings.push(w);
         }

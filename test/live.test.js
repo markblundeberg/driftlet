@@ -397,6 +397,34 @@ test('an edit between transient frames carries the frame\'s state and continues 
   }
 });
 
+// A carry reads its terminals' currents and steps φ into place in a strictly neutral region for whoever shows it or steps on
+// from it: most of its time there, and nothing to a solve. An edit that is solved at once starts without, and gets the same answer.
+test("an edit solved at once starts from a carry without what only a page would show, to the answer of the whole one; and where that start fails, from the whole one", async (t) => {
+  const half = (z) => bath({ 'K+': z, 'Cl-': z }, { reference: 'phi', V: 0 });
+  const film = { T: 298.15, library: [aqueous(['K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 'film', material: 'water', length: 1e-4, c0: { 'K+': 10, 'Cl-': 10 } }], contacts: { left: half(10), right: half(100) }, grid: { hmin: 1e-7, hmax: 2e-6 } };
+  const cases = [[diode(), { 'regions/n/length': 2e-6 }, { right: 0.4 }], [film, { 'materials/water/species/K+/D': 5e-10 }, { right: 0.05 }], [film, { 'contacts/right/bath/c': { 'K+': 20, 'Cl-': 20 }, 'regions/film/length': 2e-4 }, { right: -0.05 }]];
+  for (const worker of [false, nodeWorker]) for (const [def, patch, V] of cases) {
+    const dev = live(def, { worker });
+    try {
+      await within(dev.ready);
+      await within(dev.set({ V }));
+      const whole = t.mock.method(CompiledDevice.prototype, 'carry'), { result, info } = await within(dev.edit(patch)), used = whole.mock.callCount();
+      t.mock.restoreAll();
+      assert.equal(info.start, 'carried', JSON.stringify(info));
+      if (!worker) assert.equal(used, 0, 'the whole carry was not made');
+      const one = compile(def), next = one.edit(patch), by = next.solve({ from: next.carry(one.solve({ V })) });
+      for (const [n, p] of Object.entries(by.terminals)) assert.ok(Math.abs(result.terminals[n].V - p.V) < 1e-12 && Math.abs(result.terminals[n].current - p.current) <= 1e-9 * Math.abs(p.current) + 1e-12, `${n}: ${result.terminals[n].current} against ${p.current}`);
+      for (const [n, mu] of Object.entries(by.mu)) mu.forEach((v, g) => assert.ok(!(Math.abs(result.mu[n][g] - v) > 1e-6), `${n} at node ${g}`)); // J/mol
+    } finally { dev.close(); }
+  }
+  const dev = live(film);
+  await within(dev.ready);
+  failing(t, 1, (o) => o.from !== undefined);
+  const { info } = await within(dev.edit(cases[1][1]));
+  assert.ok(!info.failed && info.start === 'carried', JSON.stringify(info));
+  dev.close();
+});
+
 // A second edit on the same paused transient is a transient's too: the first edit's result is the carry,
 // kind 'carry', which the test for 'a transient frame's state' didn't take, so the second fell through
 // to a solve, from which a particle mid-discharge has no steady state at its held current (Neon, 7 Dec).

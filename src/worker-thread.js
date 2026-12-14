@@ -10,10 +10,10 @@
 // worker_threads parentPort, wrapped; test/fixtures/live-worker.js).
 //
 // Messages in: { id, op, device, arg }, op one of compile (arg the definition), regrid, edit, solve,
-// advance, impedance, stability, branch, carry (arg as the verb's, from given as a state), release
+// advance, impedance, stability, branch, carry (arg as the verb's, from given as a state), start (a carry for a solve alone, live()'s), release
 // (forget the device). Out: { id, ok: true, value } or { id, ok: false, error: { name, message } }; a
 // device's value is { device: id, definition, terminals, x, gating }, a result's { result, armor, call }.
-import { compile, ownerOf, armorOf, claimState } from './api.js';
+import { compile, ownerOf, armorOf, claimState, starts } from './api.js';
 
 const VERBS = new Set(['solve', 'advance', 'impedance', 'stability', 'branch', 'carry']);
 
@@ -35,11 +35,15 @@ export function serve(port) {
     if (op === 'release') return void devices.delete(device);
     if (!dev) throw new Error(`driftlet/worker: no device ${device} in the worker (released or never compiled)`);
     if (op === 'regrid' || op === 'edit') return describe(dev[op](arg));
+    if (op === 'start') { claimState(dev, arg, devices.values()); return posted(starts.get(dev)(arg)); }
     if (!VERBS.has(op)) throw new Error(`driftlet/worker: no such request '${op}'`);
     // (a state posted here is a copy, which keeps no device: carry finds its device among those held here,
     // by its key, in dev's lineage)
     if (op === 'carry') claimState(dev, arg, devices.values());
     const r = op === 'carry' ? dev.carry(arg) : arg === undefined ? dev[op]() : dev[op](arg);
+    return posted(r);
+  };
+  const posted = (r) => {
     const { controls, waves, t0, t1 } = ownerOf(r) ?? {};
     return { result: r, armor: armorOf(r), call: { ...(controls !== undefined && { controls }), ...(waves !== undefined && { waves }), ...(t0 !== undefined && { t0 }), ...(t1 !== undefined && { t1 }) } };
   };
