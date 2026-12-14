@@ -3,6 +3,18 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- **Five more kinds of device hear that their grid is too coarse.** The grid's own estimate (`grid.error`, `check(r).gridErrors`) had nothing for a device with a port, a
+  statistics model, a varying cross-section, a flow or a graded layer: a transistor, an LED, a microelectrode, an axon. It has now, and 56 of the docs' 60 devices
+  are judged, where 43 were. An insertion host, eddy mixing and Maxwell–Stefan transport still aren't.
+- **A diode on a coarse grid says how far off it is.** Electrons and holes recombine in a thin sheet of the depletion layer, thinner than a page's cells, and
+  the estimate read the rate at the nodes alone: a silicon junction on cells of 20 to 200 nm was 4% low in reverse with nothing said, and 13% low near 0 V where it
+  said 1.8%. The rate is now read through the cells, and both are said to within a tenth of the error. Where a trap's own states are
+  modelled it can't be, and the warning says only that the reading may be well off, and where; `gridErrors` is then null. The pn demo's
+  grid, 1.6% off at a few settings near 0 V, is a little finer.
+- **A curve's points no longer wait for the grid to be judged.** It's done when `r.warnings` is first read, so a sweep read for its currents is 14 to 19% faster.
+
 ## 2.8.0 (2026-12-14)
 
 Fewer pages that say "no answer", silent errors that now speak, and warnings written for the person reading the page. If you use a battery's

@@ -280,9 +280,9 @@ test('an observer changes nothing: the state, the readings and the diagnostics o
 test('what has no defect here declines by name, and leaves the solve alone', () => {
   const si = junction({ left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) });
   const says = (def, why) => { const { est } = estimated(compile(def)); assert.equal(est.ok, false); assert.match(est.reason, why); assert.ok(est.declined.length > 0); };
-  says({ ...si, geometry: { type: 'spherical', r0: 1e-6 } }, /a varying cross-section/);
+  says({ ...si, geometry: { area: { x: [0, 0.5e-6, 2e-6], values: [1, 2, 2] } } }, /a cross-section that bends in 'p'/);
   const graded = { ...tracer, regions: [{ name: 'film', material: 'm', length: L, c0: { X: 1 }, grade: { species: { X: { mu0: { x: [0, L / 2, L], values: [0, RT, 0] } } } } }], contacts: {} };
   says(graded, /a curved μ° grade in 'film'/);
-  says({ ...graded, regions: [{ name: 'film', material: 'm', length: L, c0: { X: 1 }, grade: { species: { X: { D: { x: [0, L], values: [1e-9, 2e-9] } } } } }] }, /a graded D in 'film'/);
-  says({ ...graded, regions: [{ name: 'film', material: 'm', length: L, c0: { X: 1 }, velocity: 1e-6 }], contacts: Object.fromEntries(['left', 'right'].map((s) => [s, { species: { X: { type: 'equilibrium', mu: 0 } } }])) }, /a flow in 'film'/);
+  says({ ...graded, regions: [{ name: 'film', material: 'm', length: L, c0: { X: 1 }, grade: { species: { X: { D: { x: [0, L / 2, L], values: [1e-9, 2e-9, 1e-9] } } } } }] }, /a curved D grade in 'film'/);
+  says({ ...graded, regions: [{ name: 'film', material: 'm', length: L, c0: { X: 1 }, mixing: 1e-9 }], contacts: Object.fromEntries(['left', 'right'].map((s) => [s, { species: { X: { type: 'equilibrium', mu: 0 } } }])) }, /eddy mixing in 'film'/);
 });

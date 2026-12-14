@@ -26,6 +26,11 @@
 // reaction is within FLOW_ERROR but for what warning says; charges, that every charge is too. reacting([from, to]) → the largest
 // share of a species' ledger that a bulk reaction passes at those nodes: what peaks inside a layer on few cells is where the estimate
 // misses most (a depletion layer's recombination), and says 'about' all the same.
+// peakOf(estimate, readings) → the reaction the grid can't follow, { key, name, share, node }, or null: one whose boxes' corrections are over PEAKED.unsized
+// of its species' ledger where the estimate puts a flow off by FLOW_ERROR, or over PEAKED.coarse whatever it puts: recombination peaking on a few cells of a
+// depletion layer. Its numbers are then no size, often no sign (trustOf: 'none'), and what is said is in words alone (docs/internals.md, "A reaction's
+// peak on few cells"). Between the two bars, with nothing put off by that much, a page hears nothing: a diode in reverse is there, its current right. What a port
+// spreads counts the same way past PEAKED.port, only where a flow is put off (a cable on cells as long as its length constant).
 // said(reading, trust) → its error in a sentence's words ('560 times too large', of either sign, where it is most of the reading); unsaid(model, estimate) → why there is no number, where
 // trust is 'none'. They read the state and write nothing.
 import { FARADAY } from './constants.js';
@@ -35,7 +40,7 @@ import { DEFAULTS, cutCells, defaultSpacing, finerGrid, gridGiven } from './grid
 import { wording } from './names.js';
 import { spots } from './plain-words.js';
 
-export const WORTH = Object.freeze({ about: 1, least: 3 }), FLOW_ERROR = 1e-2, UNSURE = 5e-2;
+export const WORTH = Object.freeze({ about: 1, least: 3 }), FLOW_ERROR = 1e-2, UNSURE = 5e-2, PEAKED = Object.freeze({ unsized: 2e-2, coarse: 1e-1, port: 1.5e-1 });
 // (the error a suggested grid aims at, half the bar, the estimate reading low as a wall's cells lengthen; and the
 // finest one it suggests in one go)
 const AIM = 5e-3, FINEST = 8;
@@ -43,9 +48,15 @@ const AIM = 5e-3, FINEST = 8;
 const IN_LAYER = 0.1, GROWTH = 1.2;
 const FLOWS = new Set(['current', 'voltage', 'supply', 'reaction']);
 
-export function trustOf({ bow, largest }) {
+export function trustOf({ bow, largest }, peak = null) {
   const size = Math.max(bow.end, bow.debye);
-  return !(size < WORTH.least) || !((bow.past ?? 0) < WORTH.least) || !(largest < 1) ? 'none' : size < WORTH.about ? 'about' : 'at least';
+  return peak || !(size < WORTH.least) || !((bow.past ?? 0) < WORTH.least) || !(largest < 1) ? 'none' : size < WORTH.about ? 'about' : 'at least';
+}
+
+export function peakOf({ peaks = [] }, readings) {
+  const off = readings.some((r) => FLOWS.has(r.kind) && Math.abs(r.relative) > FLOW_ERROR), bar = off ? PEAKED.unsized : PEAKED.coarse;
+  const all = peaks.map((p) => { const r = readings.find((q) => q.key === p.key); return { ...p, name: r?.name, share: p.share * Math.abs(r?.value / r?.scale) }; }).filter((p) => (p.port === undefined ? p.share > bar : off && p.share > PEAKED.port));
+  return all.length ? all.reduce((a, b) => (b.share > a.share ? b : a)) : null;
 }
 
 // Each species' ledger over the whole device: its terms by process, the largest (size), and whether they are
@@ -121,7 +132,8 @@ export function gridReadings(model, state, estimate) {
 // units where it is small beside its scale (a cell near open circuit) or a voltage, whose zero is a choice.
 // Why an estimate is worth no number: a layer of charge inside the end cell, or a level its correction moves by over
 // 1 RT, a species that runs nearly out within a cell (a reaction's or a limiting current's thin layer).
-export function unsaid({ spec }, { bow, node: worst }) {
+export function unsaid({ spec }, { bow, node: worst }, peak = null) {
+  if (peak) return { node: peak.node, words: `the cells at ${wording(spec).at(peak.node)} are too long for ${peak.port === undefined ? `a peak there in what ${peak.name.replace(/^the total of /, '')} does` : `how fast what port '${peak.port}' passes changes there`}` };
   const { at } = wording(spec), layer = !(Math.max(bow.end, bow.debye, bow.past ?? 0) < WORTH.least), node = layer ? bow.node : worst;
   return { node, words: `the cells${node >= 0 ? ` at ${at(node)}` : ''} are too long for ${layer ? 'the layer of charge there' : 'a concentration that falls away within one of them'}` };
 }
@@ -162,7 +174,7 @@ export function layeredGrid(def, spec, layers) {
 export const gridWarning = (model, state, estimate, definition) => gridVerdict(model, state, estimate, definition).warning;
 export function gridVerdict(model, state, estimate, definition) {
   if (!estimate?.ok) return { warning: null, flows: false, charges: false, reacting: () => Infinity };
-  const trust = trustOf(estimate), bar = trust === 'none' ? UNSURE : FLOW_ERROR, all = gridReadings(model, state, estimate);
+  const all = gridReadings(model, state, estimate), peak = peakOf(estimate, all), trust = trustOf(estimate, peak), bar = trust === 'none' && !peak ? UNSURE : FLOW_ERROR;
   // (a contact that passes nothing has its charge to read, on the scale of the largest a terminal holds: one near its zero of charge
   // is 100% off itself and no matter)
   const held = all.reduce((m, r) => (r.kind === 'charge' ? Math.max(m, Math.abs(r.value)) : m), 0), size = (r) => (r.kind === 'charge' ? Math.abs(r.error) / held : Math.abs(r.relative));
@@ -182,14 +194,15 @@ export function gridVerdict(model, state, estimate, definition) {
     }
     return most;
   };
-  return { warning: off.length ? warningOf(model, estimate, definition, { trust, off, size }) : null, flows, charges, reacting };
+  if (peak && peak.port === undefined && peak.share > PEAKED.coarse) { off.length = 0; off.push({ ...all.find((r) => r.key === peak.key), relative: peak.share }); }
+  return { warning: off.length ? warningOf(model, estimate, definition, { trust, off, size, peak }) : null, flows, charges, reacting };
 }
-function warningOf(model, estimate, definition, { trust, off, size }) {
+function warningOf(model, estimate, definition, { trust, off, size, peak = null }) {
   // (the first of those within a thousandth of the worst: one current read at two ends, or a supply and the current it is, name one end as a slider moves)
   const how = (r) => Math.min(size(r), Math.abs(r.relative)), most = off.reduce((m, r) => Math.max(m, how(r)), 0), worst = off.find((r) => how(r) >= 0.999 * most), { layers = [] } = estimate;
   const where = worst.name, more = off.length - 1, severity = Math.abs(worst.relative);
   if (trust === 'none') {
-    const { node, words } = unsaid(model, estimate), { grid } = model.spec, cell = node < 0 ? NaN : Math.max(grid.regionStart[grid.nodeRegion[node]] < node ? grid.segLength[node - 1] : 0, grid.regionEnd[grid.nodeRegion[node]] > node ? grid.segLength[node] : 0), cut = node < 0 ? null : cutCells(definition, model.spec, node, cell / 4);
+    const { node, words } = unsaid(model, estimate, peak), { grid } = model.spec, cell = node < 0 ? NaN : Math.max(grid.regionStart[grid.nodeRegion[node]] < node ? grid.segLength[node - 1] : 0, grid.regionEnd[grid.nodeRegion[node]] > node ? grid.segLength[node] : 0), cut = node < 0 ? null : cutCells(definition, model.spec, node, cell / 4);
     return { code: 'grid.error', where, reading: worst.key, trust, node, severity,
       message: `${upper(worst.name)} may be well off, by how much this can't say: the grid it was calculated on is too coarse${node < 0 ? '' : ` at ${spots(wording(model.spec).at(node))}`}.`,
       regrid: cut?.regrid ?? { regions: finerGrid(definition, model.spec, 4) }, fix: `${cut?.words ?? 'Divide every hmin, hmax and ratio - 1 by 4'}, and again until this goes or says how far off it is.`,

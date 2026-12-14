@@ -118,7 +118,7 @@ const diode = (tau) => ({
   // e⁻ and h⁺ in equilibrium with each metal; the right one's voltage is the bias
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
   bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }],
-  grid: { hmin: units.nm(0.5), hmax: units.nm(15) },
+  grid: { hmin: units.nm(0.5), hmax: units.nm(15), ratio: 1.15 }, // (the cells grow gently through the depletion layer: what recombines there, near 0 V, to 0.4%)
 });
 
 // Shockley's neutral-layer diffusion current, for any diffusion length.

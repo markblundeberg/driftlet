@@ -625,12 +625,21 @@ function because(kind, raw, meta, model) {
   observed({ kind: 'page', code, text: r.reason, fix: r.fix, detail: r.detail });
   return r;
 }
+function warningsOf(raw, meta) {
+  const warnings = [...(meta?.warnings ?? []), ...(raw.warnings ?? []).map((w) => respelled(w, meta))].map(shown);
+  for (const { code, message, fix, note, detail } of warnings) observed({ kind: 'page', code, text: message, fix, note, detail });
+  return warnings;
+}
+// r.warnings made when first read, and kept: a list like any other from then on
+function warnedLater(r, make) {
+  let list = null;
+  Object.defineProperty(r, 'warnings', { get: () => (list ??= make()), set(v) { list = v; }, enumerable: true, configurable: true });
+}
 function envelope(kind, raw, meta, model, extra = {}) {
   const r = { kind, ok: !!raw.ok };
   if (!raw.ok || raw.reason) Object.assign(r, because(kind, { ...raw, reason: raw.reason ?? `${kind}: refused` }, meta, model));
   // The definition's own cautions go on every result.
-  r.warnings = [...(meta?.warnings ?? []), ...(raw.warnings ?? []).map((w) => respelled(w, meta))].map(shown);
-  for (const { code, message, fix, note, detail } of r.warnings) observed({ kind: 'page', code, text: message, fix, note, detail });
+  r.warnings = warningsOf(raw, meta);
   r.diagnostics = raw.diagnostics ?? {};
   Object.assign(r, extra);
   if (!raw.ok) Object.defineProperty(r, 'state', { get() { return failedRead(r, 'state'); }, enumerable: false });
@@ -863,7 +872,10 @@ export const devicePrototype = new Proxy(Object.freeze({}), {
 // A solve's result with the grid's own estimate of its error (grid-error.js), warm or cold, since a slider can take a grid that was fine where
 // the page opened past what it resolves: the warning grid.error, where a reading is off; and its word on grid.debye and grid.drift, rules of
 // thumb about the same grid, which it overrules where it has judged what they doubt (gridVerdict) and the place they doubt is drawn thinner
-// than a line. The estimate is an extra: where it can't be made, nothing changes.
+// than a line. The estimate is an extra: where it can't be made, nothing changes. It is made when r.warnings is first read: it takes a good part
+// of a warm solve's time, and a curve's hundred points are read for their currents. latest: the last state Newton accepted on a model, its factor
+// held; for an earlier one Newton from the state makes it again.
+const latest = new WeakMap();
 const THUMB = (w) => !w.note && (w.code === 'grid.debye' || w.code === 'grid.drift');
 function withGridError(raw, accepted, def, cold) {
   const told = raw.warnings ?? [], said = (code) => told.some((w) => w.code === code);
@@ -871,12 +883,13 @@ function withGridError(raw, accepted, def, cold) {
   const { u } = raw.state, v = accepted.state.u;
   if (u.length !== v.length || !u.every((x, k) => Math.abs(x - v[k]) <= 1e-6)) return raw;
   let verdict = null;
+  const held = latest.get(accepted.model);
   const judge = (a) => { verdict = gridVerdict(a.model, a.state, gridError({ ...a, ws: evaluateState(a.model, a.state.u, a.state.uLo, a.state.driveSample, workspace(a.model)) }, cold ? { cold } : {}), def); };
   try {
-    let live = true;
-    try { accepted.op.diagnostics; } catch { live = false; }
-    // (a pass that came after and was refused has taken the factor: Newton from the state makes it again)
-    if (live) judge(accepted); else newton2(accepted.model, accepted.state, accepted.state.controls, { [ACCEPTED]: judge });
+    let live = held?.state === accepted.state;
+    // (or a pass that came after and was refused, a step, a spectrum, has taken the factor)
+    if (live) try { held.op.diagnostics; } catch { live = false; }
+    if (live) judge(held); else newton2(accepted.model, accepted.state, accepted.state.controls, { [ACCEPTED]: judge });
   } catch { return raw; }
   if (!verdict) return raw;
   const { spec } = accepted.model, { grid, regions } = spec, at = (w) => grid.nodeRegion[w.node], { flows, charges, reacting } = verdict;
@@ -994,12 +1007,12 @@ export class CompiledDevice {
     // (its last accepted state, the factor still held: what the grid's estimate is read from)
     const own = numerics[ACCEPTED];
     let last = null;
-    numerics[ACCEPTED] = (a) => { last = a; own?.(a); };
-    let raw = calling('solve', this.#meta, () => (opts.newtonOnly ? newton2 : solve2)(this.#model, from, ctl, numerics));
-    if (raw.ok && last) raw = withGridError(raw, last, this.#def, !from);
+    numerics[ACCEPTED] = (a) => { last = { model: a.model, state: a.state }; latest.set(a.model, a); own?.(a); };
+    const raw = calling('solve', this.#meta, () => (opts.newtonOnly ? newton2 : solve2)(this.#model, from, ctl, numerics));
     // (done: false where its budget was spent before it converged, which is no refusal: its reason says so)
     const spent = !raw.ok && !!raw.diagnostics?.budget?.spent;
     const r = this.#result('solve', raw, { ...(raw.ok && { state: raw.state }), start: from ? 'from' : 'cold', ...(raw.ok ? { done: true } : spent && { done: false }) }, { from, controls: ctl });
+    if (raw.ok && last) { const cold = !from; warnedLater(r, () => warningsOf(withGridError(raw, last, this.#def, cold), this.#meta)); }
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
   }
 

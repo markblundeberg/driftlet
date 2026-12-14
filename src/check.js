@@ -96,7 +96,7 @@ import { newton, ACCEPTED } from './steady.js';
 import { gridError } from './grid-error.js';
 import { stability } from './stability.js';
 import { fig, written } from './plain-words.js';
-import { gridReadings, trustOf, said, unsaid } from './grid-voice.js';
+import { gridReadings, peakOf, trustOf, said, unsaid } from './grid-voice.js';
 import { KitError, need, isObj, options } from './kit-error.js';
 
 const sig = (v, p = 3) => (v === 0 || !Number.isFinite(v) ? String(v) : Math.abs(v) >= 1e4 || Math.abs(v) < 1e-2 ? v.toExponential(p - 1) : String(+v.toPrecision(p)));
@@ -596,8 +596,8 @@ function gridEstimate(owner, model, state) {
   try {
     const n = newton(model, state, state.controls, { [ACCEPTED]: (a) => { est = gridError(a); } });
     if (!n.ok || !est?.ok) return { reason: est?.reason ?? `no estimate: ${n.reason}` };
-    const trust = trustOf(est), readings = gridReadings(model, state, est);
-    return { est, trust, readings, ...(trust === 'none' && { words: unsaid(model, est).words }), errors: trust === 'none' ? null : shapedErrors(model, readings, trust) };
+    const readings = gridReadings(model, state, est), peak = peakOf(est, readings), trust = trustOf(est, peak);
+    return { est, trust, readings, ...(trust === 'none' && { words: unsaid(model, est, peak).words }), errors: trust === 'none' ? null : shapedErrors(model, readings, trust) };
   } catch (error) {
     return { reason: `no estimate: ${error.message}` };
   }
@@ -641,6 +641,7 @@ function compared(estimate, finer, tol, failed) {
   const both = `. The two part over ${q.name}: ${said(q, trust)} by the estimate, ${said({ ...q, error: (4 / 3) * q.change * q.scale }, 'about')} by the finer solve's change. `;
   return say(own + both + (less
     ? `Believe the estimate: ${est.target === 'c0' ? "the finer solve was given this grid's own sample of the definition's c0, so it can't show what the sample missed (solve the finer device cold to see it)" : est.layers.length ? 'a layer of charge inside one cell looks much the same from a cell half as long' : 'the change falls short of the error where the scheme is first order'}`
+    : Math.min(Math.abs(q.relative), Math.abs((4 / 3) * q.change)) > 0.2 ? 'Cells this coarse are past what one halving can measure: refine the grid (dev.regrid) and check again'
     : trust === 'at least' ? 'Believe the change: the cells at a wall are long for the layer there, where the estimate falls short'
       : est.layers.length ? 'Believe the change, or compare with a cold solve on each grid: the estimate can miss a reaction that runs inside the layer of charge'
       : "That is more than these cells' error, so the finer solve is likely another steady state: compare with a cold solve on each grid"),
