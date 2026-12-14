@@ -230,7 +230,7 @@ terminal-cuts-work.test.js.
 ### Electrodes
 
 A conductor is a material `{ conductor: { species, conductivity } }`: one charged carrier, no ε, μ°
-or cRef, φ undefined inside. Its region is one cell that stores nothing, its segments ohmic
+or cRef, φ undefined inside. Its region is one cell (two where it's the whole device, so that a wire held at two voltages has a level to solve for) that stores nothing, its segments ohmic
 channels, and its contact holds its carrier with no φ law. A face beside it is capacitive, with a
 `zeroCharge`, or uncharged (`phi: 'neutral'`). In [the face's terms](#faces) k = 2: the metal's
 plane carries the carrier's level and no φ of its own, and the middle gap holds C and the dipole

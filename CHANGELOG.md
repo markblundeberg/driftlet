@@ -13,6 +13,10 @@ major version.
   said 1.8%. The rate is now read through the cells, and both are said to within a tenth of the error. Where a trap's own states are
   modelled it can't be, and the warning says only that the reading may be well off, and where; `gridErrors` is then null. The pn demo's
   grid, 1.6% off at a few settings near 0 V, is a little finer.
+- **A wire held at two voltages answers,** with its ohmic current. `compile` refused it, "nothing to solve", and a page that drove one end by a current
+  after that never opened.
+- **llms.txt is shorter and shows a page's limits in its template:** a line under the figure says what's solved, what's by hand and what's left out. Its
+  pn junction, swept, is in docs/templates-semiconductors.md.
 - **A curve's points no longer wait for the grid to be judged.** It's done when `r.warnings` is first read, so a sweep read for its currents is 14 to 19% faster.
 
 ## 2.8.0 (2026-12-14)

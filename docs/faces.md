@@ -90,7 +90,8 @@ $`\bar\mu`$ unchanged: Butler–Volmer then depends on the Stern drop alone, the
 and the mesh doesn't enter. What a reaction takes or makes there also crosses the layer against
 the layer's resistance to it, $`K_i = \int (c_i/c_i(x) - 1)\,dx`$: a reactant the face's charge
 repels can run out at the plane, so its current rises and then falls as the electrode is driven
-harder (Frumkin's dip). Each result reports the layer as `interfaces['A|B'].diffuse.left` and
+harder (Frumkin's dip). One the charge gathers is read without the little it would gain (two silver electrodes in
+0.1 M silver nitrate at 0.1 V: the current 0.04% low). Each result reports the layer as `interfaces['A|B'].diffuse.left` and
 `.right`: `psi` (V), `charge` (C/m²), `excess` (mol/m²) and `plane` (each ion's concentration
 there), and what a reaction draws across it in `electrodes['A|B'].draw`.
 

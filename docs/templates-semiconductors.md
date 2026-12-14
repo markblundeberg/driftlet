@@ -1,7 +1,7 @@
 # Templates: semiconductors
 
 Diodes, a MOS capacitor, transistors, traps, light in and light out, and semiconductors dipped in water. Each block is
-a whole device that runs and prints its closed-form check; a pn junction and a solar cell are in [llms.txt](../llms.txt).
+a whole device that runs and prints its closed-form check; a solar cell is in [llms.txt](../llms.txt).
 The other templates: [electrochemistry](templates-electrochemistry.md), [physiology](templates-physiology.md).
 
 The definitions are plain data, as the [device reference](device.md) describes, and the helpers are
@@ -10,6 +10,45 @@ lifetimes, lamps, rates without one) are chosen to show the effect.
 
 On a page, keep a line for what can't be trusted: `status.textContent = statusLine(r)`
 ([the kit's](pages.md#the-status-line)), after every result, an answer's or a failure's.
+
+## a pn junction, swept
+
+The device of [llms.txt](../llms.txt)'s live page, swept and checked against the textbook. With a [`light`](definition.md#light) it's a
+photodiode, or a solar cell.
+
+```js
+import { compile, units, FARADAY, GAS_CONSTANT, EPS0 } from 'driftlet';
+import { ohmic, semiconductor, check } from 'driftlet/kit';
+import { lineChart, terminalCurve } from 'driftlet/plot';
+
+const lib = semiconductor('Si'), ND = units.perCm3(1e17), NA = units.perCm3(1e16), tau = 1e-7; // s, chosen
+const dev = compile({
+  T: 300, // the library's semiconductor data are for 300 K
+  library: [lib],
+  regions: [
+    { name: 'n', material: 'Si', length: units.um(1), donors: ND },
+    { name: 'p', material: 'Si', length: units.um(1), acceptors: NA },
+  ],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, // e⁻ and h⁺ in equilibrium with a metal
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }], // L = √(Dτ) ≈ 19 µm ≫ 1 µm: a short diode
+  grid: { hmin: units.nm(1), hmax: units.nm(20) },
+});
+let s = dev.solve(); // cold: from the definition alone
+// Shockley's law for a short diode: each side's layer, less its share of the depletion width w, in place of L.
+const { epsr, species: { 'e-': e, 'h+': h } } = lib.materials.Si, VT = (GAS_CONSTANT * 300) / FARADAY;
+const ni2 = e.cRef * h.cRef * Math.exp(-h.mu0 / (GAS_CONSTANT * 300)), Vbi = VT * Math.log((ND * NA) / ni2);
+console.log(`built in ${(s.phi[0] - s.phi.at(-1)).toFixed(3)} V, (kT/q) ln(N_A N_D/n_i²) ${Vbi.toFixed(3)}`); // => 0.770 V, 0.770
+const shockley = (V) => {
+  const w = Math.sqrt(((2 * epsr * EPS0 * (Vbi - V)) / FARADAY) * (1 / ND + 1 / NA)), n = 1e-6 - (w * NA) / (ND + NA), p = 1e-6 - (w * ND) / (ND + NA);
+  return FARADAY * ni2 * (e.D / (NA * p) + h.D / (ND * n)) * Math.expm1(V / VT);
+};
+const sweep = [0.1, 0.2, 0.3, 0.4, 0.5].map((V) => (s = dev.solve({ from: s, V: { right: V } }))); // the p side raised: forward
+const iv = terminalCurve(sweep, 'right', { label: 'simulated' }), ideal = { x: iv.x, y: iv.x.map(shockley), dash: true, label: 'Shockley' };
+const svg = lineChart([iv, ideal], { ylog: true }); // on a page: element.innerHTML = svg
+console.log(iv.ylabel, iv.y.map((I, k) => `${(I / ideal.y[k]).toFixed(2)}`).join(', ')); // => current into right (A/m²), 4.11, 1.54, 1.08, 1.00, 0.98
+// (at low bias pairs recombine at the traps in the depletion layer, a current that goes as e^(V/2V_T) and that Shockley leaves out)
+console.log(check(s).text); // where each carrier went, and the same device on a grid twice as fine
+```
 
 ## a Schottky diode
 
