@@ -89,7 +89,7 @@ const VFB = zc + s.phi[0]; // flat band: the gate's zeroCharge above the bulk's 
 const C = (r) => -1 / (2 * Math.PI * 1e3 * dev.impedance({ from: r, f: 1e3 }).Z.im[0]); // F/m², at the gate
 for (const Vg of [-2, VFB, 0, 0.4, 2]) {
   s = dev.solve({ from: s, V: { right: Vg } });
-  console.log(`V_G ${Vg.toFixed(3)} V: C/C_ox ${(C(s) / Cox).toFixed(3)}`); // => 0.950, 0.701, 0.270, 0.400, 0.973
+  console.log(`V_G ${Vg.toFixed(3)} V: C/C_ox ${(C(s) / Cox).toFixed(3)}`); // => 0.950, 0.701, 0.270, 0.400, 0.972
 }
 // At flat band the silicon is a capacitor of ε/L_D, its Debye length's.
 const LD = Math.sqrt((11.9 * EPS0 * GAS_CONSTANT * 300) / (FARADAY * FARADAY * NA));

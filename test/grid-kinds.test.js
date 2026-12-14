@@ -108,11 +108,11 @@ test('each grade alone, and a field that a shell or a graded permittivity bends'
   judged('ε', few({}, { grade: { epsr: { x: [0, 1e-6], values: [8, 80] } } }), {}, { tol: 0.1, from: 2e-3 });
 });
 
-// (a window's edges fall inside cells: what it spreads starts within one, and a level it holds turns φ̂ a corner there)
+// (a window's edges fall inside cells, and what it spreads starts within one; where it holds a level there is a node, at which φ̂ turns a corner)
 test('ports: a membrane\'s conductance and a held ion through a window of a salt, and a gate along a film of its carriers alone', () => {
   const port = (species) => ({ ports: { p: { region: 'film', window: [2.13e-5, 6.47e-5], V: 0.04, bath: { c: mix(30, 80), reference: 'phi' }, species } } });
   judged('a conductance', salt(port({ 'K+': { type: 'conductance', G: 4e8 } })), {}, { tol: 0.15, from: 5e-4, settles: false });
-  judged('a held ion', salt(port({ 'Cl-': 'equilibrium' }), {}, 0), {}, { tol: 0.2, from: 1e-3, settles: false });
+  judged('a held ion', salt(port({ 'Cl-': 'equilibrium' }), {}, 0), {}, { tol: 0.15, from: 1e-3 });
   // and with its edges on nodes, of every grid: a conductance; a held ion that reacts there with another, whose own making, met by the port, bends no field
   const even = (species) => ({ ...port(species), grid: { minCells: 20 } });
   const whole = (species, extra) => { const def = { ...salt(even(species)), ...extra }; def.ports.p.window = [2e-5, 8e-5]; return def; };
@@ -120,7 +120,7 @@ test('ports: a membrane\'s conductance and a held ion through a window of a salt
   judged('a held ion that reacts', whole({ 'Cl-': 'equilibrium' }, { bulkReactions: [{ equation: 'K+ + Cl- = S', fixed: { S: -1e5 }, kf: { w: 3e-2 } }] }), {}, { tol: 0.15, from: 1e-4 });
   // what reacts where a level is held is made up by the port there, and crosses nothing; its profile has a corner at the window's edges
   const fed = react({ ports: { feed: { region: 'film', window: [2.5e-5, 6.25e-5], species: { A: { type: 'equilibrium', mu: RT * Math.log(5) } } } } });
-  judged('a held tracer that reacts', fed, {}, { tol: 0.1, from: 2e-3, settles: false });
+  judged('a held tracer that reacts', fed, {}, { tol: 0.1, from: 2e-3 });
   // and a current between a contact and a port, the far end sealed: no two ends of one current along x
   const { right, ...ends } = salt({}).contacts;
   judged('a contact and a port', { ...salt(port({ 'K+': { type: 'conductance', G: 4e8 }, 'Cl-': { type: 'conductance', G: 2e8 } })), contacts: ends }, {}, { tol: 0.15, from: 5e-4, settles: false });
@@ -134,10 +134,10 @@ test('ports: a membrane\'s conductance and a held ion through a window of a salt
   assert.match(look(compile(film([2e-6, 6e-6]))).est.reason, /^no estimate: a plate that stops inside 'channel' \('gate'\)$/);
 });
 
-test('a held window inside a region that stores charge: an estimate at rest, none of a species that passes its edge', () => {
-  const layer = (V) => ({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 4e-7, donors: units.perCm3(1e17) }], contacts: { left: ohmic({ V: 0 }) }, ports: { tap: { region: 'n', window: [2e-7, 3e-7], terminal: 'e-', species: { 'e-': 'equilibrium' }, V } }, grid: { hmin: 2e-9, hmax: 2e-8 } });
-  assert.ok(look(compile(layer(0))).est.ok);
-  assert.match(look(compile(layer(0.1))).est.reason, /^no estimate: e- passing the edge of a port's window inside 'n', where ε > 0$/);
+test('a held window inside a region that stores charge: a species that passes its edge, whose corner the region fills in over a Debye length', () => {
+  const layer = (V, donors) => ({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 4e-7, donors: units.perCm3(donors) }], contacts: { left: ohmic({ V: 0 }) }, ports: { tap: { region: 'n', window: [2.13e-7, 3.1e-7], terminal: 'e-', species: { 'e-': 'equilibrium' }, V } }, grid: { hmin: 5e-9, hmax: 4e-8, ratio: 1.5 } });
+  assert.ok(look(compile(layer(0, 1e16))).est.ok);
+  for (const [donors, V] of [[1e16, 0.3], [1e16, -0.3], [1e15, 0.3]]) judged(`a tap at ${V} V in ${donors} cm⁻³`, layer(V, donors), {}, { tol: 0.15, from: 1e-3, settles: false });
 });
 
 // wave 29's silicon junction, its depletion layer on five cells and fewer: at −0.5 V its current was 4% low in silence, at 0.1 V the total 13.4% low and said 1.8%

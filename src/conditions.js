@@ -743,7 +743,7 @@ function drifting(model, u, uLo, Vhat, elapsed) {
 // What also drives an ion in a cell (a graded μ° or c_ref, an activity, a flow), and a ρ that varies, are taken by the
 // trapezoid, its uncertainty (half the product of the two changes) allowed: at equilibrium, where the flux law is
 // exact, lost is 0. Eddy mixing D_m carries in parallel: each term is over D + D_m. Not judged: a Maxwell–Stefan region (its
-// coupled flux creeps alike), and a cell a held port's edge cuts. (code 'grid.depleted': species, the ions that fall there by over half,
+// coupled flux creeps alike). (code 'grid.depleted': species, the ions that fall there by over half,
 // cell, severity the share made, below, error what passes over what could, less 1)
 const DEPLETED_AIM = VISIBLE / 2, CONTENT_FLOOR = 1e-6, IMMOBILE = 1e-9;
 const neutralCache = new WeakMap();
@@ -764,7 +764,7 @@ function neutralCells(model) {
       const mix = reg.mixing > 0 ? reg.mixing : 0;
       for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
         const flux = moving.map((i) => channels.get(`sg@${g}:${i}`)), at = (i) => [stores.get(`${g}:${i}`), stores.get(`${g + 1}:${i}`)];
-        if (flux.some((c) => !c || c.cut) || moving.some((i) => at(i).some((st) => !st))) continue;
+        if (flux.some((c) => !c) || moving.some((i) => at(i).some((st) => !st))) continue;
         const mL = gradedAt(mat, reg, grid.x[g]), mR = gradedAt(mat, reg, grid.x[g + 1]), D = gradedAt(mat, reg, 0.5 * (grid.x[g] + grid.x[g + 1])).D, first = moving[0];
         cells.push({
           g, h: grid.segLength[g],

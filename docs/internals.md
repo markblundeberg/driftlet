@@ -452,14 +452,19 @@ Tests: ports.test.js, advance-porous-pot.test.js.
 A port's other parts, on the same window.
 
 - **A held level** (`'equilibrium'`) holds η at each node inside the window; it is no unknown, and
-  the held box's balance is the port's supply. The segment an edge of the window crosses has its
-  link cut there (features.js `cutLink`): Scharfetter–Gummel from the free node to the edge, at the
-  held level, so a steady current into the window is second order on any grid. A node within 1e-2 of
-  a cell of the edge is on it.
+  the held box's balance is the port's supply. The grid has a node at each edge of the window
+  (definition.js `portPlaces`, grid.js `regionCells`), since $`\hat\varphi`$ has a corner there. A node within 1e-2 of a cell of the edge
+  is moved to it.
+  - On a graded grid the edges that face another held level, and a plate's where it outweighs c0's ions, are laid out as a region's
+    ends. Pads 10 µm apart on a gated film: with nodes at the edges alone the current is 14% off at 0.5 V and 32% in saturation, so laid out
+    0.4% and 1.2%, for 114 nodes in place of 59.
   - **Rejected: snapping the edge to the next node:** first order in the grid (−1.6% to −2.9% on 2
     µm cells).
-  - Still first order: storage in the edge's boxes, a source in that cell, and a coupled group's
-    link (Maxwell–Stefan, eddy mixing), which keep the node.
+  - **Rejected: cutting the segment's link at the edge, $`\hat\varphi`$ there off the line between its nodes** (to 2.8). With an edge in each of two
+    neighbouring cells, a uniform resistor's current was $`2\tanh(U/2)/U`$ of Ohm's at a narrow gap (U the bias in kT/e), whatever the cells.
+  - On a carry's way, the old device sits on the new one's nodes, where its edges may have none: it holds the nodes
+    inside, or the nearest.
+  - Still first order: storage in the edge's boxes, half of each past it.
   - A window reaching an end node whose contact holds the species is refused: two levels one cell
     apart pass the grid's current. One short of the contact has a limit, the drop across the gap.
   - Where a held node is tied onward by an equilibrium link, the port holds every node the link
@@ -1159,11 +1164,13 @@ grid misses, both true minus grid: b per channel and a per store.
   bulk reaction's, each share's moment over its box's part of the window, and integrated (`sourceDefect`)
   in the segment where the window starts or stops. A plate's charge answers $`\hat\varphi`$ as an ion's, so in a
   strictly neutral region it joins $`\sum z_i^2 c_i`$. Where a port holds a level nothing is missed: its
-  supply meets what is made. At the edge of such a window, inside a segment, $`\hat\varphi`$ turns a corner in a strictly
-  neutral region. The grid has it straight, so the level at the edge is off by the corner's height, first order in h,
-  and each other ion's flux by its mean. Where ε > 0 the charge fills the corner in over a Debye
-  length. **Rejected: either limit there** (a corner, or a smooth $`\hat\varphi''`$): between them the estimate was a third of the error or
-  of the wrong sign, so a device where something passes such an edge has none.
+  supply meets what is made. The corner $`\hat\varphi`$ turns at the edge of such a window is at a node, so no segment has it inside.
+- **Where a plate stops inside a strictly neutral region** (`crossed`) the ions that answer it jump, and the device has no estimate. But what the
+  cells there miss is known: from the last node the edge doesn't reach to the first past it, $`J = -Dc\,\eta'`$ spends $`J\int dx/(Dc)`$, c
+  each side its node's, and the grid something else. The difference, over all that drives the ion, is the current's error where the film answers in proportion
+  (31.1% said of 31.07%, 7.06% of 7.04%), so past 1% `grid.error` speaks, in words. Not where c isn't level beyond those nodes: a channel
+  pinched off, whose current doesn't ask. **Rejected: the same as a defect b of those segments:** across a jump of 60 times the answer isn't linear in it,
+  and 31% was said as 8%.
 
 A channel's end adds $`+\nu b`$ to its row and a charge $`+z a`$ to its Gauss row, held boxes
 included; the rows are packed as Newton packs its residual (`makeRowPlan`'s `pack`), so an island's
@@ -1192,7 +1199,7 @@ that carry charge: `bow.end`, h²|ρ|/ε, how far a node's charge bends φ acros
 `bow.debye`, h over the node's Debye length. Over the pages' and stress devices' cold solves, where
 both are under 1 nine readings in ten are within a fifth of the error. So: a number under 1, "at
 least" it to 3, words past that, or where `largest` (the largest level or φ̂ correction) passes 1
-RT, but for a carrier's level in a depletion layer (`starved`), which bends no field. In words alone `grid.error` speaks only past 5%. **Rejected: `bow.end` alone:** it shrinks with
+RT, but for a carrier's level in a depletion layer (`starved`), which bends no field. In words alone `grid.error` speaks past 1% where `largest` is under 3 RT and nothing else is amiss (a transistor in saturation, a diode in reverse: its sign, and its size to within a half, held in all 17 tried), and else only past 5%: in electrolyte cells with corrections of tens of RT, six of six put 1 to 5% off were right to 1%. **Rejected: `bow.end` alone:** it shrinks with
 the drive and a layer's relative error doesn't. A depletion region's `bow.inside` does no harm. A
 reading that is the small difference of two parts' errors can have the wrong sign before any of
 these.
@@ -1223,8 +1230,7 @@ cells as long as its length constant).
 
 A device with a term this has no defect for declines whole and names it: Maxwell–Stefan, eddy
 mixing, a host, a port on a conductor, a cross-section that bends inside a region, a grade that isn't one straight
-line, a table of fixed charge or a light through a varying cross-section; and, by the state, a held window's edge that
-something passes where ε > 0, and a plate that stops inside a region whose ions it outweighs.
+line, a table of fixed charge or a light through a varying cross-section; and, by the state, a plate that stops inside a region whose ions it outweighs.
 
 **When it's made.** The facade makes it when `r.warnings` is first read (api.js `warnedLater`): it is a quarter of a short warm
 solve, and a curve's points are read for their currents. It uses the factor Newton left if the device still has it, else one

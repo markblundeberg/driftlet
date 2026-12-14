@@ -159,7 +159,7 @@ region A                                   region B
 ```
 
 Grids grade geometrically from `hmin` at each region's ends up to `hmax` ([device](definition.md#grid);
-src/grid.js, node for node as 1.26.0's, so tools/oracle can compare the two). They're never refined automatically, to avoid performance
+src/grid.js, node for node as 1.26.0's but where a [pad or a gate stops](definition.md#grid), so tools/oracle can compare the two). They're never refined automatically, to avoid performance
 surprises; instead, results report each charged layer's edge cell against its Debye length and an
 analytic diffuse layer's reach, and warn where a resolved double layer is coarser than its 1% law
 ([reliability](reliability.md#known-limits)).
