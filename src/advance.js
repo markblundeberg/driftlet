@@ -990,7 +990,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const project = stepNewton(model, opts, diagnostics), projectFloored = (equation, x) => project(equation, x, newtonFloor, options?.maxIterations === undefined ? JUMP_ITERATIONS : undefined);
   // (the first-form mode, preferAnchor (solveStep, below), comes in with the state's history: a chain of
   // calls re-entering on the ordinary rows would take them to their rounding before each call's first stall)
-  let cutNewton, preferHost = false, preferIslands = false, preferAnchor = state?.history?.gaussFirst === true, anchorMissed = false;
+  let cutNewton, preferIslands = false, preferAnchor = state?.history?.gaussFirst === true, anchorMissed = false;
   let changes, eqn, energy, dtLast = 0, lastStep = 0, switched = false, relit = false, lastTried = Infinity;
   let open = null, opening = null; // (the opening, and the last one's once a step was accepted below where it began: openingNext, below)
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
@@ -1618,12 +1618,6 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (!solveIsland(island, out)) return null;
       out.u.set(start.u); out.uLo.set(start.uLo);
     }
-    // (a battery's row that the last failure took, below: first, until it fails)
-    if (preferHost) {
-      if (!solveIsland(eqn.hostEquation(start.ws), out)) return null;
-      preferHost = false;
-      guess();
-    }
     lastEq = ordinary; lastRun = ordinaryRun;
     // (after a Gauss retry that converged, the next steps take that form first: the same rows, read as their
     // change over the step, held to stepTol with no floor, as the retry is, since each retry costs the 24
@@ -1662,7 +1656,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (host) {
       diagnostics.hostRetries = (diagnostics.hostRetries ?? 0) + 1;
       guess();
-      if (!solveIsland(host, out)) { preferHost = true; return null; }
+      if (!solveIsland(host, out)) return null;
     }
     // (on island rows, a fixed step that stalled or missed its cut audit; an adaptive one only where it
     // missed the cut, its rows converged: a stall there is halved, the controller's answer to a step too long
