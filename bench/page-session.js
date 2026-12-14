@@ -99,6 +99,8 @@ export async function draw(k, lib, only) {
     const c = drives[0], past = r.pick([0.5, 0.9, 1.5]), [lo, hi] = [c.lo, c.hi].map((V) => { const e = dev.solve({ V: { [c.terminal]: V } }), I = e.ok ? e.terminals[c.terminal].current : 0; return Math.abs(I) > 1e-6 * s.area ? Math.sign(I) * nice(Math.abs(I) * past) : 0; });
     if (hi > Math.max(0, lo)) drives.splice(0, 1, current(c.terminal, Math.min(0, lo), hi));
   }
+  // (a terminal has one drive, and one slider)
+  for (const c of [...drives]) { const same = drives.filter((q) => q.terminal === c.terminal); while (same.length > 1) drives.splice(drives.indexOf(same.splice(Math.floor(u() * same.length), 1)[0]), 1); }
   if (d.light) drives.push({ kind: 'light', what: 'light', lo: 0, hi: r.pick([1, 2, 3]), home: 1, n: r.pick([20, 50]) });
   // two to four sliders, its drives first
   const many = r.pick([2, 3, 3, 4]), take = (from) => { const [c] = from.splice(Math.floor(u() * from.length), 1); s.controls.push(c); };
