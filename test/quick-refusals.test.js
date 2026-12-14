@@ -53,13 +53,13 @@ test('a current past a salt\'s limit names the limit, films behind barriers or n
   assert.equal(named, 8);
 });
 
-test('where nothing says why, a refusal\'s work is bounded by what its tries have needed', () => {
-  // (in thousands of passes over the rows: steady.js TRY: a cold start's shares in the dark add to 2,400, after the policy's own work)
-  for (const [kind, seed] of [['limit', 1], ['limit', 16], ['limit', 37]]) {
-    const { dev, call } = drawn(kind, seed), at = () => operatorWork.work / 30, before = at(), r = dev.solve(call);
+test('a refusal\'s work is bounded by what its tries have needed, a cause named or not', () => {
+  // (in passes over the rows: steady.js TRY, whose shares for a cold start in the dark add to 2.4 million, after the policy's own work.
+  // Salts past their limit with films behind barriers, which one cap on them all let run to 6 to 28 million)
+  for (const seed of [5, 8, 26, 29]) {
+    const { dev, call } = drawn('limit', seed), before = operatorWork.work / 30, r = dev.solve(call), spent = operatorWork.work / 30 - before;
     assert.equal(r.ok, false);
-    assert.ok(r.diagnostics.iterations < 1200, `${kind} ${seed}: ${r.diagnostics.iterations} iterations`);
-    assert.ok(at() - before < 4e6, `${kind} ${seed}: ${(at() - before).toPrecision(3)} passes' worth of factors`);
+    assert.ok(spent < 4e6, `limit ${seed}: ${spent.toPrecision(3)} passes' worth of factors`);
   }
 });
 

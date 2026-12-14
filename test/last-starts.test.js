@@ -71,9 +71,12 @@ test('a cell at open circuit solves from whichever electrode is the open one', (
 test('behind a resistance no steady current can pass, a terminal rests at its source\'s voltage', () => {
   // a region that blocks what its contact passes, loaded to 0 V from an open circuit at −4.47 V: nothing drops across the 1e9 Ω·m², and
   // solved behind it a current too small for any check to see leaves V a tenth of a volt off
-  const { dev, side } = drawn('react', 23), r = dev.solve({ V: { [side]: 0 }, R: { [side]: 1e9 } });
-  assert.equal(r.ok, true, r.detail);
-  assert.ok(Math.abs(r.terminals[side].V) < 1e-9, `${r.terminals[side].V} V`);
+  // (19 walks there from its open circuit, through steps whose rows all pass while a stretch doesn't balance)
+  for (const k of [23, 19]) {
+    const { dev, side } = drawn('react', k), r = dev.solve({ V: { [side]: 0 }, R: { [side]: 1e9 } });
+    assert.equal(r.ok, true, `react ${k}: ${r.detail}`);
+    assert.ok(Math.abs(r.terminals[side].V) < 1e-9, `react ${k}: ${r.terminals[side].V} V`);
+  }
 });
 
 test('a setting with no steady state is refused within a bounded amount of work', () => {

@@ -1030,7 +1030,8 @@ stalled:** twice in 18,000 that found an answer, off the state's branch and at 2
   passing, so those are solved held, and no other retry is for them.
 - *The walk* starts at the state given (`fromState`), so the answer stays on its branch; cold (`fromElsewhere`), at
   the open circuit, which a device finds by itself, then at shares of the way from equal voltages, then half a
-  volt to a side.
+  volt to a side. A step whose rows pass and whose stretches don't balance goes on from where it is (`lastParts`), before
+  the same step is tried from elsewhere.
 
 **The march** runs where the ramp stalled before a hundredth of a held current, and at any fraction
 behind a resistance: a wide gap's junction is 0.3 V from its rest at 1e-4 of its current. Where
