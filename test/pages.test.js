@@ -99,10 +99,12 @@ test("a temperature slider's patch is the library's own device at that temperatu
   }
 });
 
-test('a page that hands its drive over whole, runs to a level and turns round, and is given its device anew: nothing wrong', async () => {
+test('a page that hands its drive over whole, runs to a level and turns round, waits three years, and is given its device anew: nothing wrong', async () => {
   for (const [s, ask] of [
     [running({ record: true, script: [{ do: 'wave', c: 0, shape: 'scan', size: 0.2, period: 12, frames: 8 }, { do: 'wave', c: 0, shape: 'square', size: 0.1, period: 3, frames: 6 }, { do: 'define', wrong: true }, { do: 'define', c: 1, to: 1.5 }, { do: 'play', frames: 5 }] }), (j) => j.frames >= 2 && j.number >= 1 && j.define === 1],
     [battery, (j) => j.until >= 1],
+    // (left alone for three years, a frame some twenty thousand of its clock's grains)
+    [running({ script: [{ do: 'wait', to: 1e8 }, { do: 'play', frames: 6 }, { do: 'drag', c: 0, to: 0.6, moves: 2, burst: 2 }, { do: 'wave', c: 0, shape: 'scan', size: 0.2, period: 6, frames: 8 }] }), (j) => j['late clock'] >= 1 && j.frames >= 1],
     [page({ script: [{ do: 'sweep', c: 0, points: 5 }, { do: 'check' }] }), (j) => j.back >= 2 && j.check === 1],
   ]) {
     const r = await play(s, lib);

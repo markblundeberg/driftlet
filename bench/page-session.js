@@ -221,6 +221,9 @@ export async function draw(k, lib, only, salt = 0) {
     if (run && !['wave', 'until'].includes(g.do)) s.script.push({ do: 'play', frames: r.pick([2, 5, 10, 20]) });
     q--;
   }
+  // (a fast device left alone for minutes or a day, then played on: its clock reads a number so large that a frame is thousands of its grains long. No fewer than a thousand)
+  const T = Math.min(r.log(2, 5), s.by / (1000 * Number.EPSILON));
+  if (run && !s.settle && r.chance(0.2) && T > 1 && T > 1e4 * s.t) s.script.splice(r.pick([0, 0, 1]), 0, { do: 'wait', to: Number(T.toPrecision(3)) }, { do: 'play', frames: r.pick([5, 10, 20]) });
   return s;
 }
 // the controls of a call, with the sliders there
@@ -300,7 +303,7 @@ export function knotsOf(w, a, b) {
   if (w.repeat) for (let q = Math.floor((a - w.t[0]) / P) - 1; q <= Math.ceil((b - w.t[0]) / P) + 1; q++) w.t.forEach((t, j) => all.push([t + q * P, w.values[j]]));
   else w.t.forEach((t, j) => all.push([t, w.values[j]]));
   // (one cycle's end and the next one's start are one time, but for their rounding)
-  for (let j = 1; j < all.length; j++) if (all[j][0] - all[j - 1][0] < 1e-9 * (P || 1)) all[j][0] = all[j - 1][0];
+  for (let j = 1; j < all.length; j++) if (all[j][0] - all[j - 1][0] <= Math.max(1e-9 * (P || 1), 8 * Number.EPSILON * Math.abs(all[j][0]))) all[j][0] = all[j - 1][0];
   const at = (x, right) => {
     if (x < all[0][0]) return all[0][1];
     let j = right ? all.findLastIndex(([t]) => t <= x) : all.findLastIndex(([t]) => t < x);
@@ -322,6 +325,8 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
   const late = () => cpu() - began > limitMs;
   // (what each check costs, CPU ms: what a run is made of, and what to spend more or less on)
   const priced = async (c, fn) => { const t = cpu(); try { return await fn(); } finally { stats.price[c] = (stats.price[c] ?? 0) + cpu() - t; } };
+  // (two moments nearer than this are one: a frame's rounding, or the grain of the clock it waited to)
+  const grain = Math.max(1e-9 * s.by, 8 * Number.EPSILON * Math.max(0, ...s.script.map((g) => (g.do === 'wait' ? g.to : 0))));
   let doing = 'loading';
   const unhandled = (e) => fault('error', `unhandled: ${plain(first(e))}`, { text: first(e) });
   process.on('unhandledRejection', unhandled); process.on('uncaughtException', unhandled);
@@ -377,7 +382,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
           if (!info.failed) p.r = result;
           return { r: info.failed ? null : result, info };
         };
-        p.load = async (values, again) => { const drive = driveAt(idle(values)); call(again ? `show(await dev.define(${J(defAt(values))}));` : `dev = live(${J(def)}${w ? ', { worker }' : ''}); show(await dev.ready);`); if (Object.keys(drive).length) call(`show(await dev.set(${J(drive)}));`); const q = again ? lv.define(defAt(values)) : lv.ready; const f = await answer(q); if (!f.r) return f; return Object.keys(drive).length ? answer(lv.set(drive)) : f; };
+        p.load = async (values, again) => { const drive = driveAt(idle(values)); call(again ? `show(await dev.define(${J(defAt(values))}));` : `dev = live(${J(def)}); ${w ? '/* played in a Worker; here on its own thread */ ' : ''}show(await dev.ready);`); if (Object.keys(drive).length) call(`show(await dev.set(${J(drive)}));`); const q = again ? lv.define(defAt(values)) : lv.ready; const f = await answer(q); if (!f.r) return f; return Object.keys(drive).length ? answer(lv.set(drive)) : f; };
         // (a burst: every event's call made before any is answered)
         p.set = async (changes) => { let out; call(`for (const q of [${changes.map((c) => (c.kind === 'edit' ? `dev.edit(${J(c.patch)})` : `dev.set(${J(c.drive)})`)).join(', ')}]) show(await q);`); const all = changes.map((c) => (c.kind === 'edit' ? lv.edit(c.patch) : lv.set(c.drive))); for (const q of all) out = await answer(q); return out; };
         p.edit = async (patch) => (call(`show(await dev.edit(${J(patch)}));`), answer(lv.edit(patch)));
@@ -624,9 +629,9 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       paint(out.r, out.info);
       if (out.r && s.record) recorded(out.r, o, t0);
       if (out.r) lateness(out.r, out.info, t0, to);
-      seg ??= { until: until && { ...until }, r0, R: [...at], tracks: given.map(() => new Track(1e-9 * s.by)), ends: [], rows: [], either: new Set(), steps: 0, cpu: 0 };
+      seg ??= { until: until && { ...until }, r0, R: [...at], tracks: given.map(() => new Track(grain)), ends: [], rows: [], either: new Set(), steps: 0, cpu: 0 };
       if (!out.r) {
-        const tried = { ...seg, tracks: given.map((g, i) => { const t = new Track(1e-9 * s.by); t.t = [...seg.tracks[i].t]; t.values = [...seg.tracks[i].values]; t.add(g.knots, to); return t; }) };
+        const tried = { ...seg, tracks: given.map((g, i) => { const t = new Track(grain); t.t = [...seg.tracks[i].t]; t.values = [...seg.tracks[i].values]; t.add(g.knots, to); return t; }) };
         await frameRefused(out.info, tried, given, to);
         return false;
       }
@@ -637,15 +642,15 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       for (const g of given) {
         const { kind, terminal } = g.c;
         if ((kind !== 'I' && kind !== 'V') || (kind === 'V' && s.controls.some((c) => c.kind === 'R' && c.terminal === terminal))) continue;
-        const got = r.terminals[terminal][kind === 'V' ? 'V' : 'current'], w = g.knots.length > 1 ? { t: g.knots.map(([t]) => t), values: g.knots.map(([, v]) => v) } : g.knots[0][1], near = [-1e-9, 0, 1e-9].flatMap((e) => { const x = Math.min(to, Math.max(t0, r.time + e * s.by)); return knotsOf(w, t0, x).slice(-2).filter(([t]) => Math.abs(t - x) <= 1e-9 * s.by).map(([, v]) => v); });
+        const got = r.terminals[terminal][kind === 'V' ? 'V' : 'current'], w = g.knots.length > 1 ? { t: g.knots.map(([t]) => t), values: g.knots.map(([, v]) => v) } : g.knots[0][1], near = [-grain, 0, grain].flatMap((e) => { const x = Math.min(to, Math.max(t0, r.time + e)); return knotsOf(w, t0, x).slice(-2).filter(([t]) => Math.abs(t - x) <= grain).map(([, v]) => v); });
         const span = Math.max(...g.knots.map(([, v]) => Math.abs(v))), far = Math.max(Math.min(...near) - got, got - Math.max(...near));
         if (far > 0.005 * span + (kind === 'V' ? 1e-4 : 1e-9 * s.area + 1e-6 * gross) && !(kind === 'I' && far < 4 * (r.terminals[terminal].currentScale ?? 0))) fault('frames', `a frame's ${kind === 'V' ? 'voltage' : 'current'} isn't the one it was given`, { size: far / (span || 1), text: `${terminal} at ${r.time} s, in a frame to ${to}: ${got}, given ${near[0]} (${d.accepted} steps, ${d.rejected} turned back)` });
       }
-      const done = r.time >= to - 1e-9 * Math.abs(to);
+      const done = r.time >= to - grain;
       used = given.reduce((all, g) => { if (g.whole) { all[g.j] = knotsOf(g.knots.length ? { t: g.knots.map((q) => q[0]), values: g.knots.map((q) => q[1]) } : at[g.j], t0, r.time).at(-1)[1]; return all; } const k = g.knots.at(-1), p = g.knots[0]; all[g.j] = done || g.knots.length === 1 ? k[1] : g.knots.length === 2 ? p[1] + ((k[1] - p[1]) * (r.time - t0)) / (to - t0) : r.time - t0 > kick.width * (to - t0) ? at[g.j] : at[g.j] + kick.by; return all; }, {});
       // (a frame its budget ended before its clock moved, on a drive's jump: a chart has no width to draw it in. And one ending on a jump of the wave it was given, but for a
       // rounding, may read either side: no row of it is held to a call's)
-      const tick = 1e-9 * s.by, moved = r.time - (seg.ends.at(-1) ?? seg.r0.time ?? 0) > tick, corner = given.some((g) => { const v = g.knots.filter(([t]) => Math.abs(t - r.time) < tick).map(([, q]) => q); return v.some((q) => q !== v[0]); });
+      const tick = grain, moved = r.time - (seg.ends.at(-1) ?? seg.r0.time ?? 0) > tick, corner = given.some((g) => { const v = g.knots.filter(([t]) => Math.abs(t - r.time) < tick).map(([, q]) => q); return v.some((q) => q !== v[0]); });
       if (moved || r.stopped) { if (corner) seg.either.add(seg.ends.length); seg.ends.push(r.time); seg.rows.push(r); }
       seg.steps += (d.accepted ?? 0) + (d.rejected ?? 0); seg.given = given;
       seen(r); good = [...at]; last = r;
@@ -665,7 +670,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     }
     // frames their budget cuts short, one after another, at under a third of the speed the page's clock asks: the page must say so (advance.behind, after ten)
     function lateness(r, info, t0, to) {
-      if (s.budgetMs === null || r.time >= to - 1e-9 * Math.abs(to) || r.stopped) { behind = null; return; }
+      if (s.budgetMs === null || r.time >= to - grain || r.stopped) { behind = null; return; }
       const q = (behind ??= { n: 0, ran: 0, asked: 0, capped: 0 });
       q.n++; q.ran = 0.9 * q.ran + r.time - t0; q.asked = 0.9 * q.asked + s.by;
       // (an end asked again before the tenth late frame is a long call in slices, by advance.behind's own rule, and begins the count afresh)
@@ -675,7 +680,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       judged('lateness');
       if (plant === 'quiet' || !codes(info).includes('advance.behind')) fault('warning', `the run falls behind its page and nothing says so${q.capped ? ", the page's clock stopped at its end" : ''}`, { size: 1 - q.ran / q.asked, text: `${q.n} frames in a row cut by budgetMs, at ${(100 * q.ran / q.asked).toFixed(1)}% of the speed asked` });
     }
-    const asCall = (g, extra) => { const o = { from: g.r0, ...extra }; s.controls.forEach((c, j) => { if (c.kind === 'R') (o.R ??= {})[c.terminal] = g.R[j]; }); g.given.forEach(({ c }, i) => { const v = g.tracks[i].wave; if (c.kind === 'light') o.light = v; else (o[c.kind] ??= {})[c.terminal] = v; }); return o; };
+    const asCall = (g, extra) => { const o = { from: g.from ?? g.r0, ...extra }; s.controls.forEach((c, j) => { if (c.kind === 'R') (o.R ??= {})[c.terminal] = g.R[j]; }); g.given.forEach(({ c }, i) => { const v = g.tracks[i].wave; if (c.kind === 'light') o.light = v; else (o[c.kind] ??= {})[c.terminal] = v; }); return o; };
     async function frameRefused(info, tried, given, to) {
       refusal(info, 'a frame');
       await limitTrue(info);
@@ -730,7 +735,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     const onFinerRun = (g, worstOf, drawn, traced, longer) => priced('number, finer grid in time', async () => {
       if (!after('number') || late() || g.r0.state?.status !== 'steady' || grids++ > 1) return;
       const dev = lib.compile(page.device().definition);
-      const ranOn = (n) => { const f = dev.regrid(finer(dev.definition, n)), c = f.carry(dev.solve({ from: clone(g.r0.state) })), r0 = c.ok ? f.solve({ from: c }) : c; return r0.ok ? f.advance(asCall({ ...g, r0, tracks: longer.tracks }, { to: longer.to, promise: true, numerics: REF, record: { times: longer.times } })) : r0; };
+      const ranOn = (n) => { const f = dev.regrid(finer(dev.definition, n)), c = f.carry(dev.solve({ from: clone(g.r0.state) })), r0 = c.ok ? f.solve({ from: c }) : c; return r0.ok ? f.advance(asCall({ ...g, r0, from: null, tracks: longer.tracks }, { to: longer.to, promise: true, numerics: REF, record: { times: longer.times } })) : r0; };
       let q;
       try { q = ranOn(2); } catch (e) { unjudged('number', `the finer grid refused a run: ${plain(first(e))}`); return; }
       if (!q.ok) { unjudged('number', `the finer grid refuses a run: ${q.code}`); return; }
@@ -747,13 +752,16 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       else fault('number', `${off.of === 'V' ? 'a voltage' : 'a current'} off in a run, against a grid twice as fine`, { size: off.size, text: off.text });
     });
     async function oneCallOf() {
-      const g = seg;
+      let g = seg;
       begin();
       // (a hardware drag cuts a run at every event: of the stretches long enough to draw the first two are judged, and every other one to the eighth: a third of the bench's time)
       if (!after('frames', 'loose', 'slow', 'number', 'refused')) return;
       if (g?.until && g.ends.length && !late() && after('frames')) await priced('until', () => stopsAlike(g));
       if (!g || g.ends.length < 4 || late()) return;
       if (judgedCalls++ > 1 && (judgedCalls % 2 || judgedCalls > 8)) return;
+      // (at a late clock the call is made near zero: one made there as well would share what the clock does to the frames)
+      const late0 = g.r0.time ?? 0;
+      if (late0 > 1e3 * (g.ends.at(-1) - late0)) { const back = (x) => x - late0; judged('late clock'); g = { ...g, r0: { state: lib.retime(g.r0.state, 0), time: 0 }, from: lib.retime(g.r0.state, 0), ends: g.ends.map(back), tracks: g.tracks.map((k) => { const w = new Track(); w.t = k.t.map(back); w.values = k.values; return w; }) }; }
       const local = page.local(), times = g.ends, to = times.at(-1), since = cpu();
       tell(`${doing}, judging it`);
       let one;
@@ -859,11 +867,18 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
         if (s.page !== 'play') return;
         // (a page whose clock stops at the run's end: two thirds of the way in, and the frames go on until the run is there, or twenty more)
         if (s.pace === 'end') end = (clock ?? page.r.time ?? 0) + Math.ceil((2 * g.frames) / 3) * s.by;
-        for (let k = 0; k < g.frames + (end === null ? 0 : 20) && !dead && !late(); k++) { if (end !== null && (page.r.time ?? 0) >= end * (1 - 1e-12)) break; if (!(await frame())) return; }
+        for (let k = 0; k < g.frames + (end === null ? 0 : 20) && !dead && !late(); k++) { if (end !== null && (page.r.time ?? 0) >= end - grain) break; if (!(await frame())) return; }
         end = null; clock = null;
       } else if (g.do === 'pause') {
         clock = null;
         if (g.then) await moved([{ c: g.then.c, to: g.then.to }], 0);
+      } else if (g.do === 'wait') {
+        await oneCall();
+        const o = { to: (page.r.time ?? 0) + g.to, promise: s.promise }, out = await timed('wait', () => page.advance(o));
+        begin(); clock = null;
+        paint(out.r, out.info);
+        if (!out.r) { await refused(out.info, 'a long wait'); dead = true; return; }
+        seen(out.r); last = out.r; good = [...at];
       } else if (g.do === 'reset') {
         await oneCall();
         await anew();
@@ -1034,7 +1049,7 @@ export const tellOf = (s, g) => {
   const c = (j) => { const q = s.controls[j]; return q.what === 'T' ? 'T' : q.kind === 'edit' ? q.paths[0][0] + (q.paths.length > 1 ? ' …' : '') : q.kind === 'light' ? 'light' : `${q.kind}.${q.terminal}`; }, to = (m) => `${c(m.c)} to ${num(m.to)}${s.controls[m.c].kind === 'edit' && s.controls[m.c].what !== 'T' ? '×' : ''}`;
   return g.do === 'drag' ? `drag ${to(g)} in ${g.moves}${g.burst > 1 ? `, ${g.burst} at a time` : ''}` : g.do === 'jump' ? `jump ${to(g)}` : g.do === 'flurry' ? `at once ${g.moves.map(to).join(', ')}` : g.do === 'play' ? `play ${g.frames}` : g.do === 'pause' ? `pause${g.then ? `, jump ${to(g.then)}` : ''}` : g.do === 'kick' ? `kick ${c(g.c)} ${g.up ? 'up' : 'down'} ${num(g.part)} for ${num(g.width)} of a frame` : g.do === 'blink' ? `${c(g.c)} off and on (${g.hold})`
     : g.do === 'wave' ? `${g.shape} on ${c(g.c)}, ${num(g.size)} of its range, ${g.period} frames a period, for ${g.frames}` : g.do === 'until' ? `${c(g.c)} until ${num(g.by)} V on, then ${g.then}${g.then === 'turn' ? ` ×${g.turns}` : ''} (${g.frames})`
-      : g.do === 'sweep' ? `sweep ${c(g.c)} in ${g.points}` : g.do === 'define' ? (g.wrong ? 'define a wrong device' : `define with ${to(g)}`) : g.do;
+      : g.do === 'sweep' ? `sweep ${c(g.c)} in ${g.points}` : g.do === 'define' ? (g.wrong ? 'define a wrong device' : `define with ${to(g)}`) : g.do === 'wait' ? `wait ${num(g.to)} s in one call` : g.do;
 };
 // the gesture's kind and what it moves, for a cause
 export const sort = (s, g) => { const w = (j) => s.controls[j].what; return g.do === 'flurry' ? `several at once` : g.do === 'pause' ? (g.then ? `${w(g.then.c)} while paused` : 'pause') : g.c !== undefined ? `${g.do === 'jump' ? 'drag' : g.do === 'wave' ? `a ${g.shape} on` : g.do} ${w(g.c)}` : g.do; };
