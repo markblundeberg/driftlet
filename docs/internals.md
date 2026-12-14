@@ -970,7 +970,8 @@ steps). At 100 s two times closer than 1.4e-14 s are one, and a fast device step
 - Steps run on the segment's own clock, `tau` from its `origin`.
 - A waveform is linear between knots, and is read on that clock, as the line between the segment's ends. Read at the
   rounded time, its rise over a short step was percents off, and from 1 s a junction's triangle wave took no first step.
-- A record row inside a step (`promise: false`) is placed on that clock too. One the clock reads at the step's end, and the run hasn't come to, waits.
+- A record's row is read where the run has come to it on that clock. One `time` reads part of a tick early waits for the step that gets there,
+  and a budget doesn't stop before it has.
 - A call that stops between two ticks hands on `state.clock`, `{ reads, origin, since }`, and the next goes on in the segment. The
   drive it finds is the line's at `origin + since`, not at `time`; `onLine` tells that from a jump.
 - **Rejected: the rounding alone** (`time` and a remainder): `tau` begins near zero in every frame, finer than one call's, and a run whose
@@ -1607,7 +1608,7 @@ steady state. readouts.test.js holds each against a second route.
 **Records** (advance's `record`, the facade's `{ every | times }`). A call lands on each time with
 no breakpoint, so the history carries on through it. A time within the clock's rounding of the end,
 the start, an earlier record time or a breakpoint is that one (`recordTimes`; at a jump, its left
-reading). `passed` books each step's charge as its time formula implies it, (h·I + b·ΔQ_prev)/a, and
+reading; a breakpoint's is at most 1e-6 of the span, but a tick, or rows late on the clock would be lost to a knot). `passed` books each step's charge as its time formula implies it, (h·I + b·ΔQ_prev)/a, and
 each jump's impulse whole.
 - **Rejected: refreshing the steps' own reader at a landing:** the steps then follow whether the
   call was recorded. A landing has a reader of its own.

@@ -706,8 +706,10 @@ function recordTimes(record, t0, t1, after) {
   // Land near an interior breakpoint on its left (two routes to one time, 600 × 0.01 s and 12/2 s, can differ
   // in the last bit, and the sliver step between them would underflow). Keep the nearest one if their
   // rounding neighborhoods overlap, and keep the call's end even if it is close to an earlier breakpoint.
-  // (64ε·|t| without the span's cap: at a jump, a time an ulp after it would read the far side, so even where
-  // the steps resolve ulps a request there is the jump's left)
+  // (64ε·|t|, but no more than 1e-6 of the span, late on the clock a row's own distance from a knot; and a tick at
+  // least: at a jump, a time an ulp after it would read the far side, so even where the steps resolve ulps a
+  // request there is the jump's left)
+  const onto = (e) => Math.max(clockResolution(Math.abs(e)), Math.min(64 * Number.EPSILON * Math.abs(e), 1e-6 * (t1 - t0)));
   for (let k = 0; k < times.length; k++) {
     const t = times[k];
     if (t === t1) continue;
@@ -715,7 +717,7 @@ function recordTimes(record, t0, t1, after) {
     const round = 128 * Number.EPSILON * Math.abs(t);
     for (let e = after(Math.max(t0, t - round)); e <= t + round; e = after(e)) {
       const d = Math.abs(t - e);
-      if (d < distance && d <= 64 * Number.EPSILON * Math.abs(e)) { nearest = e; distance = d; }
+      if (d < distance && d <= onto(e)) { nearest = e; distance = d; }
     }
     times[k] = nearest;
   }
@@ -2142,12 +2144,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     // far off its scale.)
     let reading;
     while (trace.next < recorded.length && recorded[trace.next] <= time) {
-      // (a dense step's end is its own reading; whether it reaches another row is the segment's clock's to say: read past the step's end by
-      // part of a tick, a row was 13% off. One the clock reads here and the run hasn't come to waits for the next step, or for the steps' end, below)
-      const at = recorded[trace.next], past = at - origin - tau, landed = !dense || (at === time && (met || Math.abs(past) <= 1e-6 * h));
-      if (!landed && past > 0) break;
+      // (whether the run has come to a row is the segment's clock's to say. One the clock reads here, part of a tick before the run is there,
+      // waits for the step that is: read now, it was 15% off at 1e4 s. And a dense step's end is its own reading)
+      const at = recorded[trace.next], past = at - origin - tau, here = at === time && (met || Math.abs(past) <= 1e-6 * h);
+      if (!here && past > 0) break;
       trace.next++;
-      if (!landed) { denseRecord(at, h, q, hp); continue; }
+      if (dense && !here) { denseRecord(at, h, q, hp); continue; }
       trace.t.push(at);
       if (reading === undefined && !promised) reading = null; // (the step's ledger current)
       if (reading === undefined) {
@@ -2232,7 +2234,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // reads the drive there. The steps are then the unrecorded call's to the bit, where landing on each record
   // time would cut a step and let a fine record grid set the steps.
   function denseRecord(at, h, q, hp) {
-    const s = Math.min(at - origin - tauBefore, h);
+    const s = at - origin - tauBefore;
     // (the step's interpolant's weights on the states at t_{n−1}, t_n and t_{n+1}: BDF2's quadratic, BE's line)
     const w0 = q > 0 ? (s * (s - h)) / (hp * (hp + h)) : 0, w1 = q > 0 ? -((s + hp) * (s - h)) / (hp * h) : 1 - s / h, w2 = q > 0 ? (s * (s + hp)) / (h * (h + hp)) : s / h;
     sampleDrive(trace.denseV, at, 'right');
@@ -2957,10 +2959,10 @@ function attemptRun(model, state, drive, options, control, leases) {
       const { ms, start } = control.budget, elapsed = wallClock() - start;
       if (elapsed > ms) {
         // (not where the clock already reads the next edge or the end, half a grain short of it: the next call would
-        // begin past an edge this one never met. Nor, for a while, among steps collapsing to a few grains of the segment's own
+        // begin past an edge this one never met. Nor where it reads a record's row the run hasn't come to. Nor, for a while, among steps collapsing to a few grains of the segment's own
         // clock, tau, as a held current's past its reactant's last: the refusal they come to names it from this call's trail)
         const collapsing = dtLast > 0 && dtLast < 128 * clockResolution(tau) && overrun++ < 2000;
-        if (time < Math.min(nextEdge, t1) && !collapsing) {
+        if (time < Math.min(nextEdge, t1, recorded?.[trace.next] ?? Infinity) && !collapsing) {
           if (rejecting && diagnostics.accepted > 0) lastLedger(false);
           budgetStop = { elapsed, time };
           break;
@@ -3312,9 +3314,6 @@ function attemptRun(model, state, drive, options, control, leases) {
       } else cappedLast = false;
     }
   }
-
-  // (a row the clock reads where the run stopped, part of a tick past it, has no next step to be in: its last one's end)
-  if (denseTrace && lastInfo) while (trace.next < recorded.length && recorded[trace.next] <= time) denseRecord(recorded[trace.next++], lastInfo.h, lastInfo.older ? lastInfo.h / lastInfo.last : 0, lastInfo.last);
 
   // The returned reading at the final state: each current from the state (λ fresh there), its error from the
   // carried E (∇I·E, errorsAt: λ doesn't move with the state), and its resolution: how far the reading moves,
