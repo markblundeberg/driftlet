@@ -699,7 +699,7 @@ export function readingErrors({ model, ws, drive }, { b, a, charge }, raw, e) {
   for (const { c, t, nu } of M.ends) { current[t] = FARADAY * nu * rateError(c); sourced[t] = 1; }
   if (terminals.length === 2) {
     if (sourced[0] + sourced[1] === 1) current[sourced[0] ? 1 : 0] = -current[sourced[0] ? 0 : 1];
-    else if (!sourced[0] && !M.ports.length) {
+    else if (!sourced[0]) {
       const { seg, z, channel, slope, at, slot, weight } = M.carry, { slopes } = ws;
       let best = NaN, least = Infinity;
       for (let q = 0; q < seg.length;) {

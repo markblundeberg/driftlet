@@ -199,7 +199,7 @@ test('what it misses: recombination inside a diode\'s depletion layer, on cells 
   assert.ok(Math.abs(q.error) < 0.5 * Math.abs(q.value - truth), `${q.error} of ${q.value - truth}`);
   const item = check(r, { order: false }).items.find((i) => i.name === 'grid');
   assert.equal(item.ok, false);
-  assert.match(item.summary, /Believe the change, or compare with a cold solve on each grid: the estimate can miss a reaction that runs inside the layer of charge$/);
+  assert.match(item.summary, /can't be estimated: the cells at .* are too long for a peak there in what e- \+ h\+ = 0 does\. Go by the finer solve, which may itself be off$/);
 });
 
 test('a silver electrode refined three times over: the cell\'s own solution hands over to the expansion, one sign throughout', () => {

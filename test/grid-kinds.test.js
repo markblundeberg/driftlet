@@ -113,6 +113,11 @@ test('ports: a membrane\'s conductance and a held ion through a window of a salt
   const port = (species) => ({ ports: { p: { region: 'film', window: [2.13e-5, 6.47e-5], V: 0.04, bath: { c: mix(30, 80), reference: 'phi' }, species } } });
   judged('a conductance', salt(port({ 'K+': { type: 'conductance', G: 4e8 } })), {}, { tol: 0.15, from: 5e-4, settles: false });
   judged('a held ion', salt(port({ 'Cl-': 'equilibrium' }), {}, 0), {}, { tol: 0.2, from: 1e-3, settles: false });
+  // and with its edges on nodes, of every grid: a conductance; a held ion that reacts there with another, whose own making, met by the port, bends no field
+  const even = (species) => ({ ...port(species), grid: { minCells: 20 } });
+  const whole = (species, extra) => { const def = { ...salt(even(species)), ...extra }; def.ports.p.window = [2e-5, 8e-5]; return def; };
+  judged('a conductance between nodes', whole({ 'K+': { type: 'conductance', G: 4e8 } }), {}, { tol: 0.15, from: 2e-4 });
+  judged('a held ion that reacts', whole({ 'Cl-': 'equilibrium' }, { bulkReactions: [{ equation: 'K+ + Cl- = S', fixed: { S: -1e5 }, kf: { w: 3e-2 } }] }), {}, { tol: 0.15, from: 1e-4 });
   // what reacts where a level is held is made up by the port there, and crosses nothing; its profile has a corner at the window's edges
   const fed = react({ ports: { feed: { region: 'film', window: [2.5e-5, 6.25e-5], species: { A: { type: 'equilibrium', mu: RT * Math.log(5) } } } } });
   judged('a held tracer that reacts', fed, {}, { tol: 0.1, from: 2e-3, settles: false });
