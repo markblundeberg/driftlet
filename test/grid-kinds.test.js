@@ -142,16 +142,18 @@ test('a held window inside a region that stores charge: an estimate at rest, non
 
 // wave 29's silicon junction, its depletion layer on five cells and fewer: at −0.5 V its current was 4% low in silence, at 0.1 V the total 13.4% low and said 1.8%
 test('a junction on a coarse grid: what recombines, or is generated, inside its depletion layer\'s cells', () => {
-  const junction = (grid) => compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
+  const junction = (grid, shape) => compile({ ...(shape && { geometry: shape }), T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
     contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }], grid });
-  const fine = junction({ hmin: 0.25e-9, hmax: 5e-9 });
-  for (const [grid, V, off] of [[{ hmin: 20e-9, hmax: 200e-9 }, -0.5, -0.041], [{ hmin: 20e-9, hmax: 200e-9 }, 0.1, -0.134], [{ hmin: 10e-9, hmax: 100e-9 }, 0.1, -0.07], [{ hmin: 10e-9, hmax: 100e-9 }, -0.2, 0.013], [{ minCells: 20 }, 0.1, -0.238], [undefined, -2, 0.0085]]) {
-    const { r, est, readings } = look(junction(grid), { V: { right: V } }), of = fine.solve({ V: { right: V } }), q = readings.find((x) => x.key === 'bulk 0'), I = readings.find((x) => x.key === 'right current'), what = `${JSON.stringify(grid)} at ${V} V`;
+  const wire = { type: 'cylindrical', r0: 1e-7 }, finest = { hmin: 0.25e-9, hmax: 5e-9 }, flat = junction(finest), round = junction(finest, wire);
+  for (const [grid, V, off, shape] of [[{ hmin: 20e-9, hmax: 200e-9 }, -0.5, -0.041], [{ hmin: 20e-9, hmax: 200e-9 }, 0.1, -0.134], [{ hmin: 10e-9, hmax: 100e-9 }, 0.1, -0.07], [{ hmin: 10e-9, hmax: 100e-9 }, -0.2, 0.013], [{ minCells: 20 }, 0.1, -0.238], [undefined, -2, 0.0085], [{ hmin: 20e-9, hmax: 200e-9 }, 0.1, 0.1745, wire]]) {
+    const { r, est, readings } = look(junction(grid, shape), { V: { right: V } }), of = (shape ? round : flat).solve({ V: { right: V } }), q = readings.find((x) => x.key === 'bulk 0'), I = readings.find((x) => x.key === 'right current'), what = `${JSON.stringify(grid)} at ${V} V`;
     const [total, current] = [r.bulkReactions[0].total - of.bulkReactions[0].total, r.terminals.right.current - of.terminals.right.current];
     assert.ok(Math.abs(total / of.bulkReactions[0].total - off) < 0.03 * Math.abs(off) + 2e-4, `${what}: ${total / of.bulkReactions[0].total}`);
     assert.ok(Math.abs(q.error / total - 1) < 0.03 && Math.abs(I.error / current - 1) < 0.03, `${what}: ${q.error} for ${total}, ${I.error} for ${current}`);
-    assert.equal(trustOf(est, peakOf(est, readings)), 'about', what);
-    assert.equal(r.warnings.some((w) => w.code === 'grid.error' && w.trust === 'about'), Math.abs(off) > 0.01, what);
+    // (in a wire no end cell is solved again, so a number is a floor)
+    const trust = shape ? 'at least' : 'about';
+    assert.equal(trustOf(est, peakOf(est, readings)), trust, what);
+    assert.equal(r.warnings.some((w) => w.code === 'grid.error' && w.trust === trust), Math.abs(off) > 0.01, what);
   }
 });
 
