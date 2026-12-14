@@ -32,6 +32,14 @@ major version.
   a bath or a `c0` off neutral by a trace with no counter-ion's share (1e-5 of its charge at most) is balanced by its most abundant ion.
 - **In a Worker, a released device's states still carry,** as they do on the page's own thread. A page that swept a temperature, releasing each
   device behind it and keeping the states, was refused at its first point and showed nothing.
+- **A fast device runs the same however long the page has been open.** A time is one number, and at 100 s two of them closer than 1.4e-14 s are
+  the same one. An LED played in frames of 0.17 ns took 792 steps from 0 s, and from 100 s was refused; a triangle wave on a fast junction was refused from 1 s.
+  Steps, waveforms and the frames a budget cuts short now keep the run's own time, and the steps and currents are those from 0 s, at any clock tried to
+  1e6 s. What is still said in clock time is only as good as that number: a `to`, a knot, and a `by` the clock would round by over 0.1%,
+  which is refused as before (`advance.clock`; `retime(r, 0)`).
+- **A short pulse late on the clock is no longer lost.** 20 ps of voltage at 1e4 s, at the start or the end of a frame of 0.1 ms, never happened, and
+  nothing was said. Under `promise: false`, a trace's rows that late were read up to half a tick of the clock off, 13% of a fast current.
+- **`retime` no longer throws** where a state's last steps are finer than the clock it is moved to.
 - **A wire held at two voltages answers,** with its ohmic current. `compile` refused it, "nothing to solve", and a page that drove one end by a current
   after that never opened.
 - **llms.txt is shorter and shows a page's limits in its template:** a line under the figure says what's solved, what's by hand and what's left out. Its

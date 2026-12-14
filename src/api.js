@@ -101,7 +101,7 @@
 // advance checks a finite budget between attempts. A spent frame returns ok: true, done: false,
 // its state and trace, and warning 'advance.budget'. The clock stays put when no attempt was
 // accepted, and the next trial is carried by the state. Resume with advance({ from: r, to, budgetMs }).
-// Steps below the absolute clock's resolution can refuse for underflow. solve's first Newton round
+// Stopped among steps the clock can't tell apart, the state carries the run's own (advance.js, its head). solve's first Newton round
 // is whole, and a budget spent after it returns ok:
 // false, done: false, its detail "budget spent, not refused" and no state (a solve's work before it
 // converges is no state). branch stops between steps, at a point a continuation can start from (its
@@ -142,7 +142,7 @@ import { evaluateState, workspace } from './assemble.js';
 import { gridError } from './grid-error.js';
 import { gridVerdict, FLOW_ERROR } from './grid-voice.js';
 import { aside, cautions, crowded } from './conditions.js';
-import { advance as advance2, ADVANCE_KEYS, clockSpanProblem, clockResolution } from './advance.js';
+import { advance as advance2, ADVANCE_KEYS, clockSpanProblem, clockResolution, ownClock } from './advance.js';
 import { impedance as impedance2, IMPEDANCE_KEYS } from './impedance.js';
 import { stability as stability2, STABILITY_KEYS } from './stability.js';
 import { modeShapes, leftMissing } from './mode-shapes.js';
@@ -769,8 +769,7 @@ export function failedFrom(verb, f) {
  * doesn't hold is the caller's to shift by the same amount: a waveform's knots (the kit's
  * shift(wave, t − r.time)), record times, and a trace already returned. Late on a clock its
  * resolution distorts a short duration (advance refuses a by rounded past 0.1%); a long run with fast
- * pulses late in it moves its state near zero for them. A state whose last step is under the
- * clock's resolution at t can't keep its history there, and throws.
+ * pulses late in it moves its state near zero for them.
  * @overload
  * @param {From} from a state (r.state) or a result with one
  * @param {number} t the time its clock reads now (s)
@@ -793,14 +792,12 @@ export function retime(from, t) {
     const history = { ...h };
     if (isObj(h.previous) && Number.isFinite(h.step) && h.step > 0) {
       // (each earlier sample's time from t and the steps, not shifted: the step is what BDF2 reads, and the
-      // next call checks the two agree)
+      // next call checks the two agree; under the clock's resolution at t, the times are equal and the steps tell them apart)
       const previous = t - h.step;
-      need(previous < t, `retime: the state's last step, ${h.step} s, is under the clock's resolution at t=${t} s, so its BDF2 history can't be written on that clock: retime it nearer zero`);
       history.previous = { ...h.previous, time: previous };
       const m = h.milne;
       if (isObj(m) && isObj(m.oldest) && Number.isFinite(m.oldest.time)) {
-        const oldest = Number.isFinite(m.step) && m.step > 0 ? previous - m.step : by(m.oldest.time);
-        need(oldest < previous, `retime: the state's step before last, ${m.step} s, is under the clock's resolution at t=${t} s, so its history can't be written on that clock: retime it nearer zero`);
+        const oldest = Number.isFinite(m.step) && m.step > 0 ? previous - m.step : Math.min(by(m.oldest.time), previous);
         history.milne = { ...m, oldest: { ...m.oldest, time: oldest } };
       }
     }
@@ -814,6 +811,9 @@ export function retime(from, t) {
     if (isObj(h.passage) && Array.isArray(h.passage.until)) history.passage = { ...h.passage, until: h.passage.until.map(by) };
     out.history = history;
   }
+  // (a state between two of its clock's ticks stays what it was past the one it reads: a waveform moved by t − r.time meets it where it was)
+  const own = ownClock(s, was, was);
+  if (own) out.clock = { reads: t, origin: t, since: own.since - (was - own.origin) };
   if (s.waves?.on) out.waves = { ...s.waves, on: s.waves.on.map((w) => ({ ...w, to: w.to === null ? null : by(w.to) })) };
   if (s.stepRetry?.open) out.stepRetry = { ...s.stepRetry, open: { ...s.stepRetry.open, from: t } };
   if (Number.isFinite(s.behind?.to)) out.behind = { ...s.behind, to: by(s.behind.to) };
@@ -1081,11 +1081,14 @@ export class CompiledDevice {
     let drive = ctl;
     // (a knot a rounding from the call's end, or from its start, as a frame's clock counts one way and a wave's another, is that end, or that start:
     // a segment of a few of the clock's ticks is no time to step in, and a jump there stopped the run. last: the wave's first knot so near before t1,
-    // first: its last so near after t0. Then t1 is on last's left, and t0 on first's right)
-    const near = Math.min(16 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1)), 1e-6 * (t1 - t0)), ends = new Map(clockProblem ? [] : waves.map(({ w }) => {
+    // first: its last so near after t0. Then t1 is on last's left, and t0 on first's right. But none is t0 where the state came to it by
+    // its own steps, between two ticks, state.clock: a knot ahead is ahead, and one the clock reads there is behind it. And no nearer
+    // than a quarter of the wave's shortest stretch: late on the clock a whole pulse is as near)
+    const rounding = Math.min(16 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1)), 1e-6 * (t1 - t0)), between = ownClock(from, t0, t1) !== null, ends = new Map(clockProblem ? [] : waves.map(({ w }) => {
+      const near = w.t.reduce((m, t, k) => (k > 0 && t > w.t[k - 1] ? Math.min(m, (t - w.t[k - 1]) / 4) : m), rounding);
       const e = nextKnot(w, t1 - near);
       let first = -Infinity;
-      for (let k = nextKnot(w, t0); k <= t0 + near; k = nextKnot(w, k)) first = k;
+      for (let k = between ? Infinity : nextKnot(w, t0); k <= t0 + near; k = nextKnot(w, k)) first = k;
       return [w, { first, last: e < t1 ? e : Infinity }];
     }));
     const valueOf = (w, t, side) => { const { first, last } = ends.get(w); return t >= last ? waveAt(w, last, 'left') : t <= first ? waveAt(w, first, 'right') : waveAt(w, t, t === t1 ? 'left' : side); };
@@ -1101,7 +1104,10 @@ export class CompiledDevice {
       // with BE, as at a knot inside a call, so a chain of frames meets the corner as the straight call does, rather than
       // rejecting steps whose BDF2 history spans it. A point it runs straight through is none, there or inside the call.
       // A promised call keeps its history at t0, and every point as a knot: either change would move its results)
-      options.breakpoints = { start: options.promise === false && from?.history?.step !== undefined && waves.some(({ w }) => onKnot(w, t0) || ends.get(w).first > t0), after: (t) => waves.reduce((least, { w }) => {
+      // (most: each wave's largest value, what a sample of it is rounded by)
+      const most = Object.fromEntries(['V', 'I', 'R', 'light'].filter((k) => ctl[k]).map((k) => [k, { ...ctl[k] }]));
+      for (const { k, name, w } of waves) most[k][name] = w.values.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      options.breakpoints = { most, start: options.promise === false && from?.history?.step !== undefined && waves.some(({ w }) => onKnot(w, t0) || ends.get(w).first > t0), after: (t) => waves.reduce((least, { w }) => {
         const { first, last } = ends.get(w), e = nextKnot(options.promise === false ? corners(w) : w, Math.max(t, first));
         return Math.min(least, e < last ? e : Infinity);
       }, Infinity) };

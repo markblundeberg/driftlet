@@ -166,7 +166,8 @@ Notes:
   (`rtol` + atol) RT, or once it has moved more than 40 RT since the promise began, within
   `rtol`/40 of its largest excursion. Each is held within 3× of that: a current or a floating
   voltage over it by the call's own steps makes the call refuse (`ok: false`, with the terminal and the
-  ratio), and a state over it is returned with the warning `advance.state-error`. Along a chain of calls
+  ratio), and a state over it is returned with the warning `advance.state-error`. Within it nothing is said: a current
+  dying away over many calls can read 0.2 to 0.3% low at the default. Along a chain of calls
   the errors add up: a reading that is over by what the calls before left is returned too, its error's
   size in the warning `advance.accuracy` (up to a tenth of a current, or kT/q of a voltage; past that it refuses). So is a current that has
   fallen to little, its error small beside (3 × `rtol` of) the largest the run has reported there (`largest`). The promise begins at a
@@ -192,9 +193,9 @@ Notes:
   the same call, its drive named again (`advance({ from: r, to, V: { right: wave }, budgetMs })`): a
   waveform the next call doesn't name is held at its value where the frame stopped, as after any
   waveform, and said (warning `advance.waveform-dropped`, once, naming the terminal and the value). A wave that has ended needs no
-  more naming: a call that ends on a jump ends just before it, and the next call makes it, so a lamp pulsed to `to` is off after. If an accepted step or the next trial after a rejection
-  falls below the absolute clock's resolution and leaves its timestamp unchanged, the call
-  refuses, `detail` giving the step size, time and the last rejection where available. The solves a call
+  more naming: a call that ends on a jump ends just before it, and the next call makes it, so a lamp pulsed to `to` is off after. A frame can stop among
+  steps too short to change `r.time`, late on a page's clock: the state keeps the run's own time beside it, and the chain is still the
+  one call. The solves a call
   takes after its steps (`advance.runaway`'s limiting current, a divergence's diagnosis in a
   refusal) take what's left of the budget and stop with it; a finding cut short is said unread
   (`advance.runaway` without its limit, `limitUnread: 'budget'`), never guessed.

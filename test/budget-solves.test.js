@@ -79,6 +79,18 @@ test('a budgeted advance past Sand\'s τ, cut wherever its steps collapse: every
   }
 });
 
+// (each frame goes on on its segment's own clock, no finer than the one call's: begun anew at each, the steps collapsed twice as far)
+test('a run past Sand\'s τ in frames of one attempt is refused after about the attempts one call takes', (t) => {
+  const dev = cell({ phi: 'uncharged' }), drive = { to: 1.3 * tau, I: { left: -i }, promise: false };
+  const s = dev.advance({ from: dev.solve({ I: { left: 0 } }), to: 0.98 * tau, I: { left: -i }, promise: false });
+  const tried = (r) => r.diagnostics.accepted + r.diagnostics.rejected, one = dev.advance({ from: s, ...drive });
+  let reads = 0, r = s, attempts = 0;
+  t.mock.method(globalThis.performance, 'now', () => reads++);
+  do { r = dev.advance({ from: r, ...drive, budgetMs: 0 }); attempts += tried(r); } while (r.ok && attempts < 1000);
+  assert.ok(!one.ok && !r.ok, `${one.ok}, ${r.ok}`);
+  assert.ok(Math.abs(attempts / tried(one) - 1) < 0.2, `${attempts} attempts in frames, ${tried(one)} in one call`);
+});
+
 test('steady\'s strict budget, advance\'s for its solves: no Newton round runs whole, where a page\'s solve keeps its first', async () => {
   // (budgetMs 0: a page's budgeted solve still makes progress, its first round whole; advance's solves after
   // its steps are optional findings, so theirs stops at the first iteration's clock read)

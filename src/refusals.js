@@ -30,7 +30,7 @@
 //   advance.drifted    the steps reached the end, their carried rounding past its allowance
 //   advance.runaway    the same as stopped, with the held terminal's voltage running away and no steady state found
 //   advance.steps      numerics.maxAttempts spent, its steps passing
-//   advance.clock      the clock reads too late for steps this short
+//   advance.clock      the clock reads too late for a time this short
 //   advance.accuracy   a reading's error over what rtol asks, its reruns spent
 //   grid.layer, layer.drop, layer.reach, layer.curved, statistics.fold   a state the model's own forms don't reach (conditions.js)
 //   impedance.no-dc, impedance.not-found, stability.undecided, stability.modes, stability.counted, stability.failed
@@ -153,7 +153,7 @@ const SAYS = {
     return { code: 'advance.runaway', reason: `The run stopped at t = ${fig(f.time, 4)} s with the voltage at '${f.terminal}' running away (${fig(f.from, 3)} to ${fig(f.to, 3)} V)${low}.${f.unread ? '' : ` No steady state found for ${c.current(f.current)}.`}`, fix: `Hold a smaller current${sooner(f)}.` };
   },
   attempts: (f) => ({ code: 'advance.steps', reason: `Not finished: this run used up the ${fig(f.attempts, 6)} steps it is allowed at t = ${fig(f.time, 4)} of ${fig(f.to, 4)} s, though each step was working.`, fix: `${f.lowered ? 'Leave numerics: { maxAttempts } out' : `Allow more, numerics: { maxAttempts: ${fig(10 * f.attempts, 3)} }`}, or give a larger rtol.` }),
-  clock: (f) => ({ code: 'advance.clock', reason: `The clock reads ${fig(f.time, 4)} s, too large a number for steps as short as this run needs to change it.`, fix: 'Start the clock again: dev.advance({ from: retime(r, 0), by: … }).' }),
+  clock: (f) => ({ code: 'advance.clock', reason: `The clock reads ${fig(f.time, 4)} s, too large a number to add so short a time to.`, fix: 'Start the clock again: dev.advance({ from: retime(r, 0), by: … }).' }),
   jump(f, c) {
     const one = f.terminals.length === 1 ? f.terminals[0] : null, host = (c.spec.warnings ?? []).some((x) => x.code === 'definition.host-mu0');
     if (host) return { code: 'advance.jump', reason: `driftlet couldn't find the voltage this current needs at t = ${fig(f.time, 4)} s${one ? ` ('${one.name}' at ${fig(one.to, 3)} ${c.amps})` : ''}. A standard potential far off its own voltage curve would do this, and one here is.`, fix: 'Give the mu0 that the warning definition.host-mu0 names, in r.warnings.' };

@@ -249,35 +249,43 @@ test('a rejected frame carries a voltage jump and books its impulse once', (t) =
   assert.equal(second.trace.total.left, 0);
 });
 
-test('a chain of rejected budgeted attempts ends with the refusal one call gives, and what each step read', (t) => {
-  const dev = compile(saltDef()), late = 1e6, initialStep = 8 * 2 ** -33;
-  const state = retime(dev.advance({ to: 0 }), late);
+test('a chain of rejected budgeted attempts ends with the refusal one call gives, and what each step read, at any clock', (t) => {
+  const dev = compile(saltDef()), initialStep = 8 * 2 ** -33, rest = dev.advance({ to: 0 });
   ticking(t);
-  const opts = { to: late + 1, budgetMs: 0.5, rtol: 1e-22, maxStep: initialStep, promise: false,
-    numerics: { initialStep, atol: 0 } };
-  let r = dev.advance({ ...opts, from: state }), frames = 1;
-  while (r.ok && frames < 12) {
-    assert.equal(r.done, false);
-    assert.equal(r.time, late);
-    assert.equal(r.diagnostics.rejected, 1);
-    r = dev.advance({ ...opts, from: structuredClone(r.state) });
-    frames++;
-  }
-  assert.equal(r.ok, false);
+  const chain = (late) => {
+    const opts = { to: late + 1, budgetMs: 0.5, rtol: 1e-22, maxStep: initialStep, promise: false, numerics: { initialStep, atol: 0 } };
+    let r = retime(rest, late), frames = 0;
+    do {
+      r = dev.advance({ ...opts, from: structuredClone(frames ? r.state : r) });
+      frames++;
+      if (r.ok) assert.deepEqual([r.done, r.time, r.diagnostics.rejected], [false, late, 1]);
+    } while (r.ok && frames < 3000);
+    assert.equal(r.ok, false);
+    assert.match(r.detail, new RegExp(`^no first step from t=${late} passed: a shorter step read no better \\(local error ratio`));
+    return frames;
+  };
+  const frames = chain(0);
   assert.ok(frames > 1, 'a wall budget alone does not refuse the first frame');
-  assert.match(r.detail, /^no first step from t=1000000 passed: a shorter step read no better \(local error ratio/);
+  assert.equal(chain(1e6), frames);
 });
 
-test('advance refuses a budget stop whose step is below the absolute clock resolution', (t) => {
-  const dev = compile(saltDef()), late = 1e6, step = 1e-12;
-  const rest = dev.solve();
-  assert.ok(rest.ok, rest.reason);
-  const from = { ...rest.state, time: late };
+test('a budget stops among steps under the absolute clock\'s grain, and the next call goes on from there', (t) => {
+  const dev = compile(saltDef()), late = 1e6, step = 1e-12, grain = 2 ** -33, rest = dev.advance({ to: 0 });
   ticking(t);
-  const r = dev.advance({ from, to: late + 1, step, promise: false, budgetMs: 0 });
-  assert.equal(r.ok, false);
-  assert.match(r.detail, /^step size underflows at t=1000000: the accepted step of 1.00e-12 s leaves the clock unchanged .*retime/);
-  assert.equal(r.diagnostics.lastTime, late);
-  const moved = dev.advance({ from: rest, to: 1, step, promise: false, budgetMs: 0 });
-  assert.ok(moved.ok && moved.time === step, moved.reason);
+  const chain = (t0) => {
+    let r = retime(rest, t0), steps = 0, still = 0;
+    do {
+      r = dev.advance({ from: r, to: t0 + grain, step, promise: false, budgetMs: 0 });
+      assert.ok(r.ok, r.detail);
+      steps += r.diagnostics.accepted;
+      if (r.time === t0) still++;
+    } while (!r.done);
+    return { steps, still, r };
+  };
+  const there = chain(late), here = chain(0);
+  assert.deepEqual([there.steps, here.steps, here.still], [117, 117, 0]);
+  assert.ok(there.still > 50, `${there.still} frames while the clock read ${late} s`);
+  assert.equal(there.r.time, late + grain);
+  same(there.r.state.u, here.r.state.u, 'u');
 });
+
