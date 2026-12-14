@@ -314,6 +314,20 @@ function mergeMaterial(base, add, { name, at, first, species }) {
   return out;
 }
 
+// A composition written neutral but for what rounding or a trace left over (a trace of K⁺ given no counter-ion's
+// share): up to 1e-5 of its charge, under 0.3 µV at its level, goes to its most abundant ion. Anything more is the writer's.
+function balanced(c, zOf, fixed = 0) {
+  let net = fixed, scale = Math.abs(fixed), most = null;
+  for (const [name, v] of Object.entries(c)) {
+    const z = zOf(name) ?? 0;
+    if (!(typeof v === 'number' && v >= 0)) return c;
+    net += z * v;
+    scale += Math.abs(z * v);
+    if (z !== 0 && (most === null || Math.abs(z * v) > Math.abs(zOf(most) * c[most]))) most = name;
+  }
+  return most === null || Math.abs(net) <= 1e-9 * scale || !(Math.abs(net) <= 1e-5 * scale) ? c : { ...c, [most]: c[most] - net / zOf(most) };
+}
+
 // the library's pieces merged into species and materials, by name, and the electron and the hole known
 // wherever a material names them
 export const mergeLibrary = (def) => withCarriers(merged(def));
@@ -430,7 +444,7 @@ function sheCaution(out, { reference: ref, c }, path, log) {
 
 // --- a bath at a contact: each species of its composition at its level, read by its reference
 function bathContact(c, path, def, side, cautions = []) {
-  const bath = c.bath;
+  let bath = c.bath;
   need(isObj(bath) && isObj(bath.c), `${path}.bath must be { c: { species: mol/m³ }, reference } (the kit's bath(c, { reference, V }))`);
   keysOf(bath, `${path}.bath`, BATH);
   need(bath.reference !== undefined, `${path}.bath.reference: give the bath's reference, a species ('Cl-') or a half-reaction (AgAgCl), or 'phi' where it is exact: 2.0 no longer reads a reference-less bath's V as its φ (exact only between ideal solutions of one material)`);
@@ -498,6 +512,7 @@ function bathContact(c, path, def, side, cautions = []) {
   else if (typeof reg.fixedCharge === 'number' || isTable(reg.fixedCharge)) fixed = valueAt(reg.fixedCharge, end) / FARADAY;
   else if (reg.donors !== undefined || reg.acceptors !== undefined) fixed = valueAt(reg.donors, end) - valueAt(reg.acceptors, end);
   if (!Number.isFinite(fixed)) fixed = 0; // (a malformed one is src's to refuse, by its path)
+  bath = { ...bath, c: balanced(bath.c, (n) => byName.get(n)?.z, fixed) };
   let charge = fixed, scale = Math.abs(fixed);
   const level = {};
   // (the end's grade at the end, when the bath is the end's material: its μ° and cRef there; read from the
@@ -756,6 +771,12 @@ export function translate(input) {
       need(grade.species === undefined || isObj(grade.species), `${path}.grade.species must map species names to { mu0, cRef, D }`);
       rest.grade = { ...(grade.species ?? {}), ...(grade.epsr !== undefined && { epsr: grade.epsr }) };
       for (const name of Object.keys(grade.species ?? {})) graded.push({ at: `${path}.grade.${name}`, as: `${path}.grade.species.${name}` });
+    }
+    // (a strictly neutral region written whole, which a cold advance starts from node by node)
+    const mat = def.materials?.[r.material];
+    if (mat?.epsr === 0 && isObj(mat.species) && isObj(r.c0) && !isTable(rest.fixedCharge)) {
+      const zOf = (/** @type {string} */ n) => (mat.species[n] ? def.species?.find((s) => s.name === n)?.z : undefined);
+      if (Object.keys(mat.species).every((n) => !zOf(n) || r.c0[n] !== undefined)) rest.c0 = balanced(r.c0, zOf, (rest.fixedCharge ?? 0) / FARADAY);
     }
     return rest;
   });

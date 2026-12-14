@@ -1032,6 +1032,8 @@ export class CompiledDevice {
    */
   advance(opts) {
     need(isObj(opts), "advance takes one options object in 2.0: advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)");
+    // (probes beside a record are the record's)
+    if (Array.isArray(opts.probes) && isObj(opts.record) && opts.record.probes === undefined) { const { probes, record, ...rest } = opts; opts = { ...rest, record: { ...record, probes } }; }
     checkOptions('advance', opts, ['from', 'by', 'to', 'V', 'I', 'R', 'light', 'record', 'until', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'numerics', 'promise'], this.#model.spec);
     need(arguments.length <= 1, 'advance takes one options object, with every option in it: dev.advance({ from: r, by: 1e-3, V: { right: 0.4 } }) (a second argument would be ignored)');
     const budget = budgetOf('advance', opts);

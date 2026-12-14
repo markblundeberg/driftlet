@@ -263,3 +263,16 @@ test('the electron and the hole are known where a material names them, and a dip
   // (any other name is still the definition's to give)
   assert.throws(() => compile({ ...cell(), materials: { Ag: { conductor: { species: 'e', conductivity: 1 } } } }), /conductor\.species: unknown species/);
 });
+
+test('a trace given no counter-ion\'s share doesn\'t unbalance a bath or a c0: the most abundant ion takes it, to 1e-5 of the charge and no more', () => {
+  const junction = (d) => {
+    const a = { 'Na+': 100 + d, 'K+': 1e-6, 'Cl-': 100 }, b = { 'Na+': 1e-6, 'K+': 100, 'Cl-': 100 + d };
+    return { T: 298.15, library: [aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 'a', material: 'water', length: 1e-5, c0: a }, { name: 'b', material: 'water', length: 1e-5, c0: b }],
+      contacts: { left: bath(a, { reference: 'phi', V: 0 }), right: bath(b, { reference: 'phi', I: 0 }) } };
+  };
+  const exact = compile(junction(-1e-6 + 1e-6)), at = (dev, f) => { const r = f(dev); assert.ok(r.ok, r.reason); return r.terminals.right.V; };
+  const given = junction(5e-4), before = JSON.stringify(given), dev = compile(given);
+  assert.equal(JSON.stringify(given), before, 'the definition given is left as it was');
+  for (const f of [(d) => d.solve(), (d) => d.advance({ by: 1e-3 })]) assert.ok(Math.abs(at(dev, f) - at(exact, f)) < 3e-7);
+  refused(() => compile(junction(5e-3)), /^contacts\.left\.bath: its composition is not neutral/);
+});

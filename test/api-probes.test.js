@@ -163,3 +163,11 @@ test('record.probes on a face inside one material: one value, the uncut device\'
   a.trace.probes.forEach((p, j) => p.forEach((v, k) => assert.ok(Math.abs(v - b.trace.probes[j][k]) <= 1e-6 * Math.max(1, Math.abs(v)), `probe ${j} at row ${k}: ${v} cut, ${b.trace.probes[j][k]} whole`)));
   assert.deepEqual(a.trace.probes.at(-1), a.trace.probes[6], 'an ulp past the end is the end');
 });
+
+test('probes given beside the record are the record\'s; with no record, refused, naming where they go', () => {
+  const dev = compile(saltDef()), probes = [{ x: L, species: 'K+' }], every = tau / 2;
+  const inside = dev.advance({ to: tau, record: { every, probes } }), beside = dev.advance({ to: tau, record: { every }, probes });
+  assert.ok(inside.ok && inside.trace.probes[0].length === 3, inside.reason);
+  assert.deepEqual(beside.trace.probes, inside.trace.probes);
+  assert.throws(() => dev.advance({ to: tau, probes }), /probes moved into record/);
+});

@@ -259,8 +259,8 @@ A definition is one plain object, JSON-able:
   an injector, a reference electrode (`I: 0`), an electrode spread through a film, a gate along a channel, an
   axon's membrane.
 - **A transistor's gate** is a metal region on an insulator's: `'Si|oxide': { dipole: 0 }`, `'oxide|gate': {
-  capacitance: { C: 10, zeroCharge } }` (`zeroCharge` sets its flat band), its contact `ohmic({ carriers: ['e-'], V })`.
-  The electrons it gathers come from the source, a port at the surface: `ports: { source: { region: 'Si', window:
+  capacitance: { C: 10, zeroCharge } }` (`zeroCharge` sets its flat band), its contact `ohmic({ carriers: ['e-'], V })`,
+  its charge `r.electrodes['oxide|gate'].charge`. The electrons it gathers come from the source, a port at the surface: `ports: { source: { region: 'Si', window:
   [L - 1e-9, L], terminal: 'e-', V: 0, species: { 'e-': 'equilibrium' } } }`.
 - **A nerve's membrane** is the face between its two solutions. With `hh = hodgkinHuxley({ T })`, `'out|in': {
   capacitance: { C: 0.01 }, diffuse: { epsr: 85 }, gates: hh.gates, gating: { ...hh.gating, inside: 'in' },
@@ -335,7 +335,7 @@ A definition is one plain object, JSON-able:
 electrode template below has a page's frame loop.
 
 - **Nothing is recorded unless asked.** `record: { every: Δt }` or `{ times: [...] }` (clock times), with
-  `probes` beside (`{ x, species }`, `quantity: 'V'` or `'mu'`; `{ x, quantity: 'phi' }`; on a face, its left;
+  `probes: […]` in it (`{ x, species }`, `quantity: 'V'` or `'mu'`; `{ x, quantity: 'phi' }`; on a face, its left;
   `{ interface: 'A|B', flux: 'K+' }`), gives `r.trace`: `t`, `terminals[name].{ V, current, passed }`,
   `probes[j]`. Row 0 is the start, after a jump there: joining a chain's traces, drop each later
   call's. `passed` is the charge since the call began, a jump's included (don't sum the currents); across calls,
