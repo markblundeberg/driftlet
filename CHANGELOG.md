@@ -23,6 +23,8 @@ major version.
 - **A slider moved on a paused run no longer clears the page's warnings.** The carried frame came back without them. `carry()` of a transient now says
   what the model can't describe at that state, and `live().edit()` keeps what was said of the run.
 - **`live(def, { worker })` given a Worker itself,** not `true` or a function, stopped answering after `define()`: it closed the Worker its new device was in.
+- **A spectrum at open circuit.** `impedance()` about a terminal held at `I: 0` was refused below a hertz or so for a diode, an LED and a solar cell,
+  where the same device held at its voltage answered. It now reads those points so: at a held current the response is the same one.
 - **A large step of a voltage is taken,** where one was refused as `advance.jump` with "ramp it over a short time": the thin-film transistor's gate from 0 to
   1 V or more.
 - **A transistor's mobility can be changed past pinch-off.** The edit was refused as charging the film, over an end with next to no electrons in it.

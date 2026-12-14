@@ -6,7 +6,8 @@
 // its terms underflow"), and the public result said only "impedance: refused".
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compile } from '../src/index.js';
+import { compile, units } from '../src/index.js';
+import { ohmic, semiconductor } from '../src/kit.js';
 import { internalsOf } from '../src/api.js';
 import { impedance } from '../src/impedance.js';
 
@@ -61,4 +62,34 @@ test('an impedance with a refused frequency says why on the public result', () =
   assert.equal(z.ok, false);
   assert.match(z.detail, /^impedance: 1 of 2 frequencies refused: .*ω = /, z.detail);
   assert.doesNotMatch(z.reason, /^impedance: refused$/);
+});
+
+// At open circuit a diode's p side and its terminal float together, joined to the rest by the junction's leak alone: below a
+// hertz or so the pencil at the held current lost every digit and the spectrum was refused, though the same device held at
+// the voltage it has there reads. Judged by neither route: the slope of V against I from solves, and the junction's C.
+test('a diode at open circuit has its spectrum at any frequency: R/(1 + iωRC), R the slope of solves and C the reading at 100 Hz; its points in their places', () => {
+  for (const dopings of [[1e17, 1e16], [1e18, 1e17]]) {
+    const dev = compile({
+      T: 300, library: [semiconductor('Si')],
+      regions: [{ name: 'n', material: 'Si', length: 1.5e-6, donors: units.perCm3(dopings[0]) }, { name: 'p', material: 'Si', length: 1.5e-6, acceptors: units.perCm3(dopings[1]) }],
+      contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+      bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-6, tauP: 1e-6 } } }], grid: { hmin: 1e-9, hmax: 20e-9 },
+    });
+    const open = dev.solve({ I: { right: 0 } }), dV = 1e-4, I = [-dV, dV].map((V) => dev.solve({ from: open, V: { right: V } }).terminals.right.current), R = (2 * dV) / (I[1] - I[0]);
+    const f = [100, 1e-6, 1e-4, 3, 0.01, 1e6], z = dev.impedance({ from: open, f, profiles: true });
+    assert.ok(z.ok, z.detail);
+    const C = -1 / (2 * Math.PI * f[0] * z.Z.im[0]);
+    f.slice(0, 5).forEach((hz, k) => {
+      const t = 2 * Math.PI * hz * R * C, re = R / (1 + t * t), im = -re * t, size = Math.hypot(re, im);
+      assert.ok(Math.hypot(z.Z.re[k] - re, z.Z.im[k] - im) < 2e-3 * size, `${hz} Hz: ${z.Z.re[k]} ${z.Z.im[k]}i against ${re} ${im}i`);
+    });
+    const held = dev.impedance({ from: dev.solve({ from: open, V: { right: open.terminals.right.V } }), f, profiles: true });
+    f.forEach((hz, k) => {
+      const p = z.points[k], q = held.points[k], size = Math.hypot(held.Z.re[k], held.Z.im[k]);
+      assert.equal(p.omega, 2 * Math.PI * hz);
+      assert.ok(Math.hypot(z.Z.re[k] - held.Z.re[k], z.Z.im[k] - held.Z.im[k]) < 1e-6 * size, `${hz} Hz against the voltage held`);
+      const worst = p.profile.phi.re.reduce((w, v, g) => Math.max(w, Math.abs(v - q.profile.phi.re[g]), Math.abs(p.profile.phi.im[g] - q.profile.phi.im[g])), 0);
+      assert.ok(worst < 1e-6, `${hz} Hz: φ per volt off by ${worst}`);
+    });
+  }
 });

@@ -305,11 +305,50 @@ export function impedance(model, state, options) {
     const at = atCall(model, state, {}, 'impedance');
     if (at.reason) return told(model?.spec, refuse(at.reason));
     ({ model, state } = at);
-    const { signal, ...out } = impedanceRun(model, state, options);
+    const { signal, causes, ...out } = heldToo(model, state, options, impedanceRun(model, state, options));
     return told(model?.spec, out.omega ? { ...out, warnings: impedanceWarnings(model, state, out, signal) } : out);
   } catch (error) {
     throw namedError(model?.spec, error);
   }
+}
+
+// A held current's points that were refused, read at the voltage it has there: one response either way (the head), so Z is
+// 1/Y with that terminal held. What its own pencil loses at low ω is the leak: the region behind the terminal floats with it,
+// joined to the rest by a junction alone (a diode at open circuit) or by a reaction beside a metal's conductance (a Daniell
+// cell), a large conductance less itself, where held, it is pinned. At ω = 0 the two aren't one, a stored charge having no
+// DC response, and with every other terminal at a current nothing holds the device: those keep their refusal, as does a
+// point the voltage can't read either.
+function heldToo(model, state, options, out) {
+  const t = model?.terminals && out.points && out.terminals.length === 1 ? model.terminals.findIndex((term) => term.name === out.terminals[0]) : -1;
+  if (out.ok || t < 0 || out.s) return out;
+  const kinds = model.drive().terminalKinds ?? [], again = out.points.flatMap((p, q) => (!p.ok && p.omega > 0 ? [q] : []));
+  if (kinds[t] !== 'I' || !again.length || !model.terminals.some((term, a) => a !== t && kinds[a] !== 'I' && term.passes !== false)) return out;
+  const sl = model.layout.terminalSlot[t], at = atCall(model, state, { V: { [out.terminals[0]]: (state.u[sl] + state.uLo[sl]) * model.VT } }, 'impedance');
+  if (at.reason) return out;
+  // (steady as it was: which of its terminals is held moves nothing, and the run checks every row again)
+  const held = impedanceRun(at.model, { ...at.state, status: state.status }, { ...options, omegas: again.map((q) => out.points[q].omega) });
+  if (!held.points) return out;
+  const nt = model.terminals.length;
+  again.forEach((q, k) => {
+    if (!held.points[k].ok) return;
+    out.points[q] = held.points[k];
+    for (const [to, from, width] of [[out.Y, held.Y, 1], [out.Z, held.Z, 1], [out.currents, held.currents, nt], [out.diagnostics.readbacks, held.diagnostics.readbacks, nt]]) {
+      for (const part of ['re', 'im']) to[part].set(from[part].subarray(k * width, (k + 1) * width), q * width);
+    }
+    out.diagnostics.held = (out.diagnostics.held ?? 0) + 1;
+  });
+  for (const key of ['factorizations', 'refinementSteps']) out.diagnostics[key] += held.diagnostics[key];
+  const { fault, reason, ...rest } = out, a = out.signal, b = held.signal;
+  return { ...rest, signal: { ...(b.worst && !(b.worst.size <= a.worst?.size) ? b : a), upTo: Math.max(a.upTo, b.upTo) }, ...verdict(out.points, out.causes) };
+}
+
+// whether every point is ok, and where one isn't, the first's reason, and how many (without it the public result said only
+// "impedance: refused"). causes: a failed point's cause, where it is a known one
+function verdict(points, causes) {
+  const failed = points.filter((p) => !p.ok), m = points.length;
+  if (!failed.length) return { ok: true };
+  return { ok: false, fault: { kind: 'points', failed: failed.length, of: m, omega: failed[0].omega, rate: failed[0].s?.re, cause: causes[points.indexOf(failed[0])] },
+    reason: `impedance: ${failed.length === 1 ? (m > 1 ? `1 of ${m} frequencies refused: ` : '') : `${failed.length} of ${m} frequencies refused, the first: `}${failed[0].reason}` };
 }
 
 export const IMPEDANCE_KEYS = new Set([...Object.keys(OPTIONS), 'omegas', 'rates', 'response', 'trace']);
@@ -935,12 +974,7 @@ function impedanceRun(model, state, options = {}) {
       }
     }
   }
-  const out = { signal, ok: points.every((p) => p.ok), omega, terminals: driven.map((t) => model.terminals[t].name), Y, currents, points, diagnostics };
-  // (why, where a point failed: the first's reason, and how many; without it the public result said only
-  // "impedance: refused")
-  const failed = points.filter((p) => !p.ok);
-  if (failed.length) out.fault = { kind: 'points', failed: failed.length, of: m, omega: failed[0].omega, rate: rateRe ? rateRe[points.indexOf(failed[0])] : undefined, cause: causes[points.indexOf(failed[0])] };
-  if (failed.length) out.reason = `impedance: ${failed.length === 1 ? (m > 1 ? `1 of ${m} frequencies refused: ` : '') : `${failed.length} of ${m} frequencies refused, the first: `}${failed[0].reason}`;
+  const out = { signal, causes, omega, terminals: driven.map((t) => model.terminals[t].name), Y, currents, points, diagnostics, ...verdict(points, causes) };
   if (Z) out.Z = Z;
   if (rateRe) out.s = { re: rateRe, im: omega };
   return out;
