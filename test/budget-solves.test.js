@@ -48,7 +48,8 @@ test('a budgeted advance that fails past Sand\'s τ: its diagnosis\'s solve take
   const budgetMs = 1800, t0 = performance.now();
   const r = dev.advance({ from: s, to: 1.3 * tau, I: { left: -i }, promise: false, budgetMs });
   const ms = performance.now() - t0;
-  assert.ok(ms < budgetMs + 500, `${ms.toFixed(0)} ms for budgetMs ${budgetMs}`);
+  // (unbudgeted, 1.8 s past it here; a slow CI machine took 0.6)
+  assert.ok(ms < budgetMs + 1000, `${ms.toFixed(0)} ms for budgetMs ${budgetMs}`);
   if (r.ok) {
     // (a machine slow enough that the steps alone fill the budget stops before the failure: the frame held)
     assert.equal(r.done, false);

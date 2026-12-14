@@ -89,7 +89,9 @@ async function check(cdp, base, page) {
       await run(moveScript(move));
       await sleep(move[1] === 'click' ? settle : settle / 2);
     }
-    const { plots, bad } = await run(plotsScript);
+    let { plots, bad } = await run(plotsScript);
+    // (a sweep in a Worker can take a slow machine past the settling)
+    for (let k = 0; page !== 'index.html' && plots === 0 && k < 10; k++) { await sleep(settle); ({ plots, bad } = await run(plotsScript)); }
     if (page !== 'index.html' && plots === 0) problems.push('no plots on the page');
     for (const t of bad) problems.push(`NaN or Infinity drawn in: ${t}`);
     return { problems, moves: moves.length, plots };
