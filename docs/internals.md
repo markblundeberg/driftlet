@@ -979,15 +979,37 @@ each stretch's balance, slow processes, one flux along each stretch, no slow par
   one first:** linear levels mix concentrations geometrically, and a trace's level starts far enough
   off to stall Newton. The refusal then names the staged route (edit and carry from a larger trace).
 
-**The last retries** run after a refusal alone, so nothing that solves moves by a bit, and within
-1,500 iterations, or what the policy had spent.
+**Nothing to look for.** A combination of species that every reaction, exchange and free current keeps, and that a
+held current or a light feeds at a net rate, changes for ever whatever the state (`noSteadyState`, from facts.js's
+conserved combinations, the dark device's for a light: `fedCombinations`). It's exact, so it's asked first, in a few
+milliseconds: `steady.charging`, `steady.filling`.
+
+**The last retries** run after a refusal alone, so nothing that solves moves by a bit, each within a share of work
+(`TRY`). Work is the factors' Σ m³/30 and a pass over the rows for each solve, refinement and iteration, which a Newton
+run's time follows within about a factor of two where iterations alone are 36 apart between devices; a thousand passes
+are some 0.35 ms. Of 211 answers they had found on 18,000 solves (bench's families to 2 V either way and at currents
+and loads, a page's sliders, random film stacks), what each had needed, in thousands of passes:
+
+| try | found | half by | 9 in 10 by | the most | its share |
+| --- | --- | --- | --- | --- | --- |
+| at its source | 8 | 400 | 2,300 | 2,300 | 2,500 |
+| from the state given | 25 | 200 | 1,300 | 2,900 | 800 since its last step |
+| in densities | 122 | 30 | 700 | 24,000 | 700 |
+| from its other end | 17 | 16 | 20 | 460 | 500 |
+| from elsewhere | 38 | 170 | 450 | 670 | 800 since its last step |
+| the march | 10 | 600 | 990 | 990 | 400, or 1,200 after a ramp |
+
+**Rejected: one cap on them all,** 1,500 iterations: densities spent 5,000 to 20,000 of these before a walk that needed
+200 had its turn, and a true refusal took seconds. **Rejected: going on to the others where a walk from the state given
+stalled:** twice in 18,000 that found an answer, off the state's branch and at 2,600 and 24,000.
 - *Densities* (`densityStep`). A minority carrier's level climbs an exponential: an injected flux is
   constant while the conductance that carries it off grows as the density, so Newton's δ is the flux
   over a conductance 1e20 times too small, and scaled to the cap it freezes φ̂ with θ at 1. Each level
-  takes ln of what its density would grow by past one e-fold, and at most one e-fold down; φ̂ takes
+  takes ln of what its density would change by: past one e-fold up, and down, where a level tens of RT too high would
+  come down one an iteration. φ̂ takes
   λδ. **Rejected: a walk in V alone,** what a person does by hand: it needs a drive that solves, and at
-  some settings none near does. **Rejected: a fall of up to 10 RT:** where φ̂'s part of δ is long, the
-  linear row asks for a density below zero, and the level runs away from its root.
+  some settings none near does. **Rejected: a fall of up to 10 RT where a density below zero is asked:** that is φ̂'s part of
+  δ overshooting, and the level runs away from its root; it falls one e-fold.
 - *At its source* (`atItsSource`). Behind a resistance that no steady current can pass, V is in no row
   to better than Kirchhoff's resolution times R, a tenth of a volt at 1e9 Ω·m² with every check
   passing, so those are solved held, and no other retry is for them.
@@ -1446,6 +1468,7 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 | `limit.depleted` | a held current past what a species can carry. `solve`: the ramp up to it closed to within 1% on a stall whose last state had an electrode's reactant under 1% of its most, or had lost (1000-fold) ions that carry at least half the current there. `advance`: the state it stopped at has run out, and that ramp from it runs out of the same thing in the same place, or the contact's only carrier is gone. What was as scarce at the start doesn't count, nor a semiconductor's carriers. Either's current is the grid's less what its cells passed over the solution's (`gridPasses`). Held at either: an analytic layer past its form where all its ions are under 1% of their most in the region (`drained`), the current the one at the face |
 | `limit.full` | a host's surface within 1e-4 of full or empty, where this call drove it |
 | `steady.charging` | a held current with no way out of the device: no steady state |
+| `steady.filling` | a light that makes (or uses up) what no reaction, contact or free current takes back: no steady state, whatever its rate |
 | `solve.not-found`, `solve.unverified`, `solve.slow`, `solve.start`, `solve.budget` | no answer found (how far the ramp got, where it moved); an answer whose flows don't balance; a part of the device that only very slow flows set, and Newton on its balance didn't find where it ends; no first guess; `budgetMs` spent (`done: false`) |
 | `advance.stopped`, `advance.runaway`, `advance.drifted` | the steps stop converging (with what had gone by then, where something had); the same with a held current's voltage running away, and nothing more known; the steps reach the end with more carried rounding than a state may have |
 | `advance.start`, `advance.jump`, `advance.steps`, `advance.clock`, `advance.accuracy` | the cold start, or a jump, not taken in one solve; `numerics.maxAttempts` spent on steps that pass; a clock too late for steps so short; a reading past its promise |

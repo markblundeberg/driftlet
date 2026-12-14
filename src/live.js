@@ -368,6 +368,8 @@ export function live(def, opts) {
         }
       }
       // cold: the device's own start, at the whole drive
+      // (not where the warm solve tried that very start too, after the state's: steady.js ownCold)
+      if (r && !r.ok && r.diagnostics?.ownCold) { drop(next); return { errors, ...refused(r) }; }
       if (!r?.ok) {
         const warm = r;
         r = await next.solve(ctl);

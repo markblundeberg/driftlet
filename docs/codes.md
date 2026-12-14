@@ -29,6 +29,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `solve.not-found`, `solve.unverified`, `solve.start` | nearer settings first, then `from` each in turn; `dev.edit` and `carry` for new hardware, never a new `compile`; a `c0` for what nothing supplies |
 | `solve.budget`, `advance.budget`, `branch.budget` | nothing is wrong: call again `from` what came back, or a larger `budgetMs` |
 | `limit.depleted`, `limit.full`, `steady.charging` | the device can't: an answer to show. Ask for less current, or run it with `advance` |
+| `steady.filling` | the same: a light makes what nothing takes back. A reaction or a contact that does, or `advance` |
 | `advance.runaway` | a smaller current, or `until` a voltage |
 | `advance.start`, `advance.jump`, `advance.stopped`, `advance.drifted` | `from: dev.solve()`; a `ramp` for a step |
 | `advance.steps`, `advance.clock` | more `numerics: { maxAttempts }` or a larger `rtol`; `retime(r, 0)` |

@@ -338,6 +338,35 @@ export function darkFacts(D, off) {
   return free(columns) === free(D.columns) ? D : { ...D, columns };
 }
 
+// What the lights `lit` feed that nothing else changes, under a drive: each combination w every other process keeps (every
+// reaction, every exchange with a terminal, every free current), that some light's column moves: { w, by: [[channel, w·col]],
+// currents: [[terminal, weight]] (the held currents in it) }. Its total goes at Σ a·rate + Σ w[Q_t]·I_t/F whatever the
+// state, so that a steady state needs that to be 0. The sparsest first (a species alone before a sum of species).
+// → [] where each light's products are a reaction's, or a contact's, to take back.
+const fedKept = new WeakMap();
+export function fedCombinations(L, D, kinds, lit) {
+  let kept = fedKept.get(D);
+  if (!kept) fedKept.set(D, (kept = new Map()));
+  const key = `${kinds.join()} ${[...lit].join()}`;
+  if (!kept.has(key)) {
+    const dark = darkFacts(D, lit), out = [], seen = new Set();
+    if (dark !== D) {
+      const lights = D.columns.filter(({ channel }) => lit.has(channel.lamp));
+      const { conserved, moieties } = driveFacts(L, dark, { kind: Object.fromEntries(L.terminals.map((t, k) => [t.name, kinds[k] === 'I' ? 'I' : 'V'])) });
+      for (const w of [...(moieties ?? []), ...conserved]) {
+        const words = JSON.stringify(w);
+        if (seen.has(words)) continue;
+        seen.add(words);
+        const by = lights.map(({ channel, col }) => [channel, [...col].reduce((a, [s, v]) => a + v * weightOf(w, s), 0)]).filter(([, a]) => a !== 0);
+        if (by.length) out.push({ w, by, currents: w.filter(([s]) => s >= D.ns && kinds[s - D.ns] === 'I').map(([s, x]) => [s - D.ns, x]) });
+      }
+      out.sort((a, b) => a.w.length - b.w.length);
+    }
+    kept.set(key, out);
+  }
+  return kept.get(key);
+}
+
 // Each conserved combination's total at a state's amounts (stateFacts'): a law's targets.
 export function conservedTotals(conserved, amounts, two = new Float64Array(2)) {
   return Float64Array.from(conserved, (w) => {

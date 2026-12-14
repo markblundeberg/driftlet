@@ -552,8 +552,8 @@ solve](internals.md#steady-solve)):
    driven), the rest is the answer: an equilibrium carries no current. The result says which:
    `diagnostics.march` (`{ terminal, steps, runs, crossed }`, the voltage where it crossed) or
    `diagnostics.equilibrium` (`{ terminal, V }`, the rest's voltage).
-6. Where none of that found a start (not where a ramp met a limit), the last retries, within a fixed
-   amount of work, so that a setting with no answer is still told in time. A terminal behind a
+6. Where none of that found a start (not where a ramp met a limit), the last retries, each within a
+   share of work of its own, so that a setting with no answer is still told in time. A terminal behind a
    resistance that no steady current can pass is solved held at its source's voltage, where it
    rests. From a state, **a walk** to the drive asked, in steps of at most 0.2 V. Then the cold
    start again with Newton's steps **taken in densities**: a level whose own correction is past one

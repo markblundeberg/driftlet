@@ -18,6 +18,7 @@
 //                      analytic layer whose salt has gone)
 //   limit.full         a held current filled, or emptied, a lattice's surface faster than it spreads
 //   steady.charging    the held current charges what has no way out: no steady state
+//   steady.filling     a light makes, or uses up, what nothing takes back: no steady state
 //   solve.not-found    no steady state found, how far the ramp got
 //   solve.unverified   Newton converged, and the flows don't balance: not returned
 //   solve.slow         a part only very slow flows feed (a reaction, a barrier), and Newton didn't find where it ends
@@ -96,6 +97,12 @@ const SAYS = {
   charging(f) {
     const names = f.terminals.map((n) => `'${n}'`);
     return { code: 'steady.charging', reason: `There is no steady state: the current held at ${list(names)} has no way out of the device, so charge keeps building up there.`, fix: `Hold I: { ${f.terminals.map((n) => `${key(n)}: 0`).join(', ')} }, or use advance to watch it charge.` };
+  },
+
+  filling(f, c) {
+    const lights = list(f.lights.map((n) => `'${n}'`)), many = f.lights.length > 1, what = c.names(f.species), they = f.species.length > 1 || /s$/.test(what);
+    return { code: 'steady.filling', reason: `There is no steady state: the light${many ? 's' : ''} ${lights} ${many ? 'keep' : 'keeps'} ${f.more ? 'making' : 'using up'} ${what}, and nothing in the device ${f.more ? 'takes' : 'gives'} ${they ? 'them' : 'it'} back, so ${they ? 'they keep' : 'it keeps'} ${f.more ? 'building up' : 'running down'}.`,
+      fix: `Give ${what} a way ${f.more ? 'out' : 'in'}: a reaction that ${f.more ? 'uses' : 'makes'} ${they ? 'them' : 'it'}, or a contact that passes ${they ? 'them' : 'it'}. Or use advance to watch.` };
   },
 
   // --- no answer found
