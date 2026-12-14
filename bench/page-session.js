@@ -271,11 +271,14 @@ const amountsApart = (a, b, bar) => { for (const p of closedAmounts(b)) { const 
 const codes = (r) => [...new Set((r.warnings ?? []).filter((w) => !w.note).map((w) => w.code))].sort();
 
 // --- a waveform from what each frame was given: knots [t, v], two at one time a jump
+// (tick: two corners nearer than this are one time. Frames summed end a few roundings from where their waves turn, and a call handed the
+// two apart would have a step of 1e-18 s to take, which is the stitching's and no page's)
 class Track {
-  constructor() { this.t = []; this.values = []; }
+  constructor(tick = 0) { this.t = []; this.values = []; this.tick = tick; }
   add(knots, end) {
     const push = (t, v) => {
       const n = this.t.length;
+      if (n && t - this.t[n - 1] < this.tick) t = this.t[n - 1];
       if (n && this.t[n - 1] === t && this.values[n - 1] === v) return;
       if (n > 1 && this.t[n - 1] === t && this.t[n - 2] === t) { this.values[n - 1] = v; if (this.values[n - 2] === v) { this.t.pop(); this.values.pop(); } return; }
       this.t.push(t); this.values.push(v);
@@ -615,9 +618,9 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       paint(out.r, out.info);
       if (out.r && s.record) recorded(out.r, o, t0);
       if (out.r) lateness(out.r, out.info, t0, to);
-      seg ??= { until: until && { ...until }, r0, R: [...at], tracks: given.map(() => new Track()), ends: [], rows: [], steps: 0, cpu: 0 };
+      seg ??= { until: until && { ...until }, r0, R: [...at], tracks: given.map(() => new Track(1e-9 * s.by)), ends: [], rows: [], steps: 0, cpu: 0 };
       if (!out.r) {
-        const tried = { ...seg, tracks: given.map((g, i) => { const t = new Track(); t.t = [...seg.tracks[i].t]; t.values = [...seg.tracks[i].values]; t.add(g.knots, to); return t; }) };
+        const tried = { ...seg, tracks: given.map((g, i) => { const t = new Track(1e-9 * s.by); t.t = [...seg.tracks[i].t]; t.values = [...seg.tracks[i].values]; t.add(g.knots, to); return t; }) };
         await frameRefused(out.info, tried, given, to);
         return false;
       }
@@ -741,7 +744,9 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       // off upright, a host's last sites going, an error in time alone isn't one a chart shows. Not across a jump, whose two sides are apart.
       const t = { of: (call) => { const m = new Map(call.trace.t.map((x, i) => [x, i])); return (x) => m.get(x) ?? call.trace.t.reduce((best, y, i) => (Math.abs(y - x) < Math.abs(call.trace.t[best] - x) ? i : best), 0); } };
       const jumps = new Set(g.tracks.flatMap((k) => k.t.filter((x, i) => k.t[i + 1] === x))), from = g.r0.time ?? 0;
-      const sides = (x, near) => (near ? [...(x - near > from ? [x - near] : []), ...(jumps.has(x) ? [] : [x + near])] : []);
+      const eps = 1e-6 * (to - from), onJump = (x) => [...jumps].some((y) => Math.abs(y - x) < 0.1 * eps);
+      // (a frame's end on a jump reads the curve just before it, and a wave's own corner either side)
+      const sides = (x, near) => (near ? [x - near, ...(onJump(x) ? [x - eps] : [x + near])].filter((y) => y > from) : []);
       const worstOf = (rows, call, near = 0) => {
         let worst = null;
         const row = t.of(call);
@@ -750,8 +755,6 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
           // (the range a page's chart has: the swing for a voltage, from zero for a current)
           const range = of === 'V' ? Math.max(hi - lo, 0.01) : Math.max(most, 1e-2 * loudest, 1e-6 * gross, 1e-9 * s.area);
           rows(n, of).forEach((v, j) => {
-            // (on a jump, either side's reading is the curve's)
-            if (near && [...jumps].some((x) => Math.abs(x - times[j]) < 1e-7 * (to - from))) return;
             const about = [ref[j], ...sides(times[j], near).map((x) => all[row(x)]).filter(Number.isFinite)], far = Math.max(0, Math.min(...about) - v, v - Math.max(...about)) / range;
             // (a current as small as the reference's own scale, rtol·|I| + currentAtol, is nobody's reading)
             if (of === 'current' && far * range < 4 * (call.trace.terminals[n].currentScale?.[row(times[j])] ?? 0)) return;
