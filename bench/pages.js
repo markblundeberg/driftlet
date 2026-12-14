@@ -26,7 +26,7 @@ import { draw, idOf, library, play, shrink, sort, tellOf } from './page-session.
 
 export const PLANTS = {
   drift: 'back: a terminal 5 mV from where it was', stuck: "refused: the page doesn't come back", slip: 'frames: one in seven at 20 mV more than its slider',
-  late: 'picture: an answer not at its slider', stale: "warning: one whose cause is gone", coarse: 'number: a current 10% off its grid', mute: 'error: a refusal without its code',
+  late: 'picture: an answer not at its slider', stale: "warning: one whose cause is gone", coarse: 'number: a current 10% off its grid, solved or in a run', overrun: 'frames: run past the level they were to stop at', quiet: "warning: a run that falls behind and doesn't say so", mute: 'error: a refusal without its code',
   throw: 'error: an unhandled rejection', slow: 'slow: 400 ms more a frame',
 };
 const argv = process.argv.slice(2), flag = (name, dflt) => { const k = argv.indexOf(`--${name}`); return k >= 0 ? argv[k + 1] : dflt; };

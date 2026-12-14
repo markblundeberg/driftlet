@@ -591,7 +591,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       // (a page's clock may stop at the run's end, llms.txt's Math.min(end, …), and ask for it until the run is there)
       const to = s.pace === 'by' ? t0 + s.by : s.pace === 'end' && end !== null ? Math.min(end, clock) : clock;
       if (!(to > t0)) return true;
-      const o = { to, promise: s.promise, ...(s.budgetMs !== null && { budgetMs: s.budgetMs }), ...(s.rtol && { rtol: s.rtol }), ...(until && { until: until.ask }) }, given = [];
+      const o = { to, promise: s.promise, ...(s.budgetMs !== null && { budgetMs: s.budgetMs }), ...(s.rtol && { rtol: s.rtol }), ...(until && plant !== 'overrun' && { until: until.ask }) }, given = [];
       // (a chart's points and a probe in the middle, on one grid for the whole run, as running.md says to)
       if (s.record) o.record = { times: Array.from({ length: 4 }, (_, j) => t0 + ((j + 1) * (to - t0)) / 4), probes: [probeOf(r0)] };
       s.controls.forEach((c, j) => {
@@ -649,7 +649,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       q.to = to;
       if (q.n < 14 || q.ran > 0.33 * q.asked) return;
       judged('lateness');
-      if (!codes(info).includes('advance.behind')) fault('warning', `the run falls behind its page and nothing says so${q.capped ? ", the page's clock stopped at its end" : ''}`, { size: 1 - q.ran / q.asked, text: `${q.n} frames in a row cut by budgetMs, at ${(100 * q.ran / q.asked).toFixed(1)}% of the speed asked` });
+      if (plant === 'quiet' || !codes(info).includes('advance.behind')) fault('warning', `the run falls behind its page and nothing says so${q.capped ? ", the page's clock stopped at its end" : ''}`, { size: 1 - q.ran / q.asked, text: `${q.n} frames in a row cut by budgetMs, at ${(100 * q.ran / q.asked).toFixed(1)}% of the speed asked` });
     }
     const asCall = (g, extra) => { const o = { from: g.r0, ...extra }; s.controls.forEach((c, j) => { if (c.kind === 'R') (o.R ??= {})[c.terminal] = g.R[j]; }); g.given.forEach(({ c }, i) => { const v = g.tracks[i].wave; if (c.kind === 'light') o.light = v; else (o[c.kind] ??= {})[c.terminal] = v; }); return o; };
     async function frameRefused(info, tried, given, to) {
@@ -709,7 +709,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       const times = g.ends, near = 0.005 * (to - (g.r0.time ?? 0)), q = f.advance(asCall({ ...g, r0 }, { to, promise: true, numerics: REF, record: { times } }));
       if (!q.ok) { unjudged('number', `the finer grid refuses a run: ${q.code}`); return; }
       judged('number');
-      const off = worstOf(drawn, q, near);
+      const off = worstOf(plant === 'coarse' ? (n, of) => drawn(n, of).map((v) => (of === 'current' ? 1.1 * v : v)) : drawn, q, near);
       if (!off) return;
       const said = [...new Set(g.rows.flatMap(codes))].filter((c) => GRID.test(c) || /^(statistics|advance)\./.test(c) && !['advance.budget', 'advance.behind'].includes(c));
       if (said.length) unjudged('number', `a run off, and said: ${said.join(', ')}`);

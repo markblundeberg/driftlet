@@ -31,6 +31,9 @@ const running = (over) => page({
   controls: [slider({ kind: 'V', terminal: 'left', what: 'V', lo: 0.21, hi: 1.01, home: 0.51 }), slider({ kind: 'edit', what: 'regions/*/length', paths: [['regions/layer/length', 20e-6]], lo: 0.5, hi: 2, log: true, home: 1 })],
   script: [{ do: 'play', frames: 2 }, { do: 'drag', c: 0, to: 0.6, moves: 2, burst: 2 }, { do: 'kick', c: 0, part: 0.3, width: 0.5, up: true }, { do: 'jump', c: 1, to: 2 }, { do: 'play', frames: 8 }], ...over,
 });
+// (and a battery's particle, discharged to a level and turned round)
+const battery = running({ device: 'electrochemistry: a battery particle', t: 3600, by: 60, area: 4 * Math.PI * 5.22e-6 ** 2, controls: [slider({ kind: 'I', terminal: 'right', what: 'I', lo: -2e-9, hi: 2e-9, home: 0 })],
+  script: [{ do: 'drag', c: 0, to: -5e-10, moves: 1, burst: 1 }, { do: 'until', c: 0, by: 0.01, then: 'turn', frames: 30, turns: 1 }] });
 const told = ({ faults }) => faults.filter((f) => f.check !== 'slow').map((f) => `${idOf(f)} | ${f.text}`);
 
 test('a page that solves and one that plays, by each engine: nothing wrong, and something judged', async () => {
@@ -52,6 +55,9 @@ test('each check finds the fault planted for it', async () => {
     ['late', page(), "picture: the answer isn't at the slider's voltage"],
     ['stale', page(), /^warning: still says grid\.error/],
     ['coarse', page(), /^number: a current off a grid twice as fine/],
+    ['coarse', running({ script: [{ do: 'play', frames: 5 }] }), /^number: a current off in a run/],
+    ['overrun', battery, 'frames: frames ran past a level one call stops at'],
+    ['quiet', running({ by: 0.03, budgetMs: 4, script: [{ do: 'wave', c: 0, shape: 'square', size: 0.2, period: 3, frames: 20 }] }), /^warning: the run falls behind its page/],
     ['mute', past, 'error: a refusal without its code (a solve)'],
     ['stuck', past, "refused: the page doesn't come back once the slider does (a solve)"],
     ['slow', running({ script: [{ do: 'play', frames: 7 }] }), /^slow: the middle frame of a run takes over/],
@@ -93,8 +99,6 @@ test("a temperature slider's patch is the library's own device at that temperatu
 });
 
 test('a page that hands its drive over whole, runs to a level and turns round, and is given its device anew: nothing wrong', async () => {
-  const battery = running({ device: 'electrochemistry: a battery particle', t: 3600, by: 60, area: 4 * Math.PI * 5.22e-6 ** 2, controls: [slider({ kind: 'I', terminal: 'right', what: 'I', lo: -2e-9, hi: 2e-9, home: 0 })],
-    script: [{ do: 'drag', c: 0, to: -5e-10, moves: 1, burst: 1 }, { do: 'until', c: 0, by: 0.01, then: 'turn', frames: 30, turns: 1 }] });
   for (const [s, ask] of [
     [running({ record: true, script: [{ do: 'wave', c: 0, shape: 'scan', size: 0.2, period: 12, frames: 8 }, { do: 'wave', c: 0, shape: 'square', size: 0.1, period: 3, frames: 6 }, { do: 'define', wrong: true }, { do: 'define', c: 1, to: 1.5 }, { do: 'play', frames: 5 }] }), (j) => j.frames >= 2 && j.number >= 1 && j.define === 1],
     [battery, (j) => j.until >= 1],
