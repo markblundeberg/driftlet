@@ -249,8 +249,7 @@ accuracy, and smaller changes are accepted, with the accuracy promise at the rep
 fast pulse late in a run, `retime(r, 0)` (exported beside `compile`) moves the state's clock near
 zero, its transient history with it, so the next `advance` continues it as on the old clock; shift
 the waveforms (`shift(wave, -r.time)`) and record times by the same amount, and track the absolute
-time separately. Late on a clock a segment between breakpoints shorter than about eight of its
-resolutions is one step; where that step is rejected the call refuses, naming the clock and retime.
+time separately.
 
 ### 5. Answers that move without an error
 

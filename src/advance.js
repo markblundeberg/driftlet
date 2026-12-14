@@ -388,9 +388,13 @@
 // starting clock is refused. A breakpoint less than half a step before the end or a landing has its reading
 // judged as a landing's too, the end or landing keeping its own: the reading after it follows a sliver step,
 // whose resolution, counted in the promise's scale, is far coarser than its readings scatter, so a carried
-// error could hide in it. A step ending within 4ε·|t| of a breakpoint or the end ends on it (the clock's
-// rounding where drive samples and trace times live), so late on the clock a segment that short is one step;
-// a rejected step that halving can't bring out of that window refuses at once, naming the clock and retime().
+// error could hide in it. A step ending within 4ε·|t| of a breakpoint or the end ends on it (two
+// routes to one time part by that), or within a thousandth of the step where that is less, as late on the clock.
+//
+// The clock. Steps run on the segment's own clock, the time since its origin (t0, or the last breakpoint), which resolves them
+// wherever t stands, and a linear drive is read on it. state.time is a double, rounded; a call that stops between two of its
+// ticks (its budget's end, a condition met) returns the segment's clock beside it, state.clock, so the next call goes on as one
+// call would. What is left to t is what the caller says in it: a to, a breakpoint, a record time are as good as their doubles.
 //
 // At a held current, where the step underflows with that terminal's V running away one way without slowing
 // and solve from the last state finds no steady state, the reason says that its V diverges (a relabelling,
@@ -637,6 +641,14 @@ export function clockResolution(time) {
   return bits.getFloat64(0) - time;
 }
 
+// Where the last call stopped between two of the clock's ticks, its segment's own clock: state.clock, { reads, origin, since },
+// the run's time being origin + since exactly and state.time, what it reads, that time rounded. Null where there is none, where
+// the time was since written by hand, or where the call ends within what the tick leaves out.
+export function ownClock(state, t0, t1) {
+  const c = state?.clock;
+  return c && c.reads === t0 && Number.isFinite(c.origin) && Number.isFinite(c.since) && (t1 === t0 || c.since < t1 - c.origin) ? c : null;
+}
+
 // The facade still knows the requested duration. The integrator below takes absolute times.
 export function clockSpanProblem(t0, t1, by) {
   if (!(by > 0 && Number.isFinite(t0) && Number.isFinite(t1))) return null;
@@ -734,8 +746,6 @@ const COLD_STEPS = 100;
 // What a jump's projection may take, where the caller names no maxIterations: a current let go from far past its reaction's exchange current, a battery's at its
 // limit, brings an overpotential of 80 RT down an exponential, 1/α RT an iteration.
 const JUMP_ITERATIONS = 120;
-// The grains of the clock a step is long where a frame may end on it (the budget's stop, in the steps' loop).
-const GRAINS = 128;
 // each terminal whose V is an unknown at the voltage the c0 written gives it with no current (Map terminal → V̂), or null
 // where the start's chain finds none
 function seedVoltages(model, controls) {
@@ -839,8 +849,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   // underflow below: past Sand's τ the same exhaustion can surface as an underflow, a stall or a spent
   // budget, and the diagnosis names the reactant behind each. The host's full surface says its own physics,
   // and is left as it is)
-  const RAW = /^(stalled at|step size underflows|half step underflows|step budget exhausted|the step ending at|the step from)/;
-  // (how: what stopped the steps, 'lost' (they no longer converge), 'attempts' or 'clock'; the held current's account,
+  const RAW = /^(stalled at|step size underflows|half step underflows|step budget exhausted|the step ending at)/;
+  // (how: what stopped the steps, 'lost' (they no longer converge) or 'attempts'; the held current's account,
   // where its state shows one, goes before it)
   const stepFail = (reason0, how = { kind: 'lost' }) => { const reason = RAW.test(reason0) ? underflow(reason0, /^(step size|half step) underflows/.test(reason0) ? 'underflowed' : 'failed') : reason0, held = how.kind === 'lost' ? heldFault() : null; return fail(`${((said) => (said ? `${said} (where it stopped: ${reason})` : reason))(openingSaid())}${gateHint(reason)}${cold && diagnostics.accepted < COLD_STEPS && !/ V diverges under its held current/.test(reason) ? (shaped ? C0_HINT : STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold']) : ''}${aside(held)}`, held ?? { ...how, ...(cold && diagnostics.accepted < COLD_STEPS && { cold, shaped }), ...(state?.status === 'carried' && { carried: true }) }); };
   // (under a rerun's e-fold cap, an underflow says the cap set the steps, and what the caller can change)
@@ -850,6 +860,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const L = model.layout;
   if (state && (state.modelKey !== model.key || !validPair(state, L.n))) return fail('the starting state does not match this model');
   if (state?.time !== undefined && state.time !== t0) return fail('t0 does not match the starting state’s time');
+  const own = ownClock(state, t0, t1);
   const asked = opts.breakpoints, listed = typeof asked?.after !== 'function';
   if (asked !== undefined && listed && (!Array.isArray(asked) || !asked.every(Number.isFinite))) {
     return fail('breakpoints must be an array of finite times');
@@ -857,7 +868,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (the breakpoints: whether t0 is one, and the first after a time, Infinity past the last. A list, or { start, after }, from
   // which each is asked as the steps come to it: a fast wave has millions before a far to)
   const edges = listed ? [...new Set(asked ?? [])].filter((t) => t >= t0 && t <= t1).sort((a, b) => a - b) : [];
-  let onStart = listed ? edges[0] === t0 : asked.start === true;
+  // (none for a state between two ticks: its history is of this side of a knot the clock reads there)
+  let onStart = !own && (listed ? edges[0] === t0 : asked.start === true);
   const after = listed ? (t) => edges.find((e) => e > t) ?? Infinity : (t) => { const e = asked.after(t); return e < t1 ? e : Infinity; };
   // the times a trace lands on (recordTimes): each step ending past the next is cut to end on it
   const recorded = recordTimes(opts.record, t0, t1, after);
@@ -933,6 +945,19 @@ function attemptRun(model, state, drive, options, control, leases) {
     for (const { k, terminal, volts, scaled } of roundedVoltages) {
       if ((controls.V?.[terminal.name] ?? terminal.V) === volts) V[k] = scaled;
     }
+  }
+  // Whether the start's drive sample is on the line the drive follows from t0, lo past it, to the rounding of the waves'
+  // largest values (breakpoints.most), and under promise: false to the 1e-9 its breakpoints leave a point out for.
+  function onLine(lo) {
+    const edge = Math.min(after(t0), t1);
+    if (!(edge > t0)) return false;
+    const far = new Float64Array(L.drives), most = new Float64Array(L.drives);
+    if (asked?.most) setDrive(most, asked.most);
+    sampleDrive(far, edge, 'left');
+    return old.V.every((v, k) => {
+      const rise = far[k] - nextV[k], size = Math.max(Math.abs(v), Math.abs(nextV[k]), Math.abs(far[k]), Math.abs(most[k]));
+      return Math.abs(v - nextV[k] - rise * (lo / (edge - t0))) <= 8 * Number.EPSILON * size + (opts.promise === false ? 1e-9 * Math.abs(rise) : 0);
+    });
   }
   // Whether the drive, linear between its knots, leaves t0 as the state's last step (h, from V) came to it: every
   // entry's slope the same, to 1e-9 of it and the rounding of V over h.
@@ -1083,6 +1108,8 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (invalidStart) return fail(`the starting state ${invalidStart}`, outside(model, old.u, old.uLo, old.V)?.fault ?? { kind: 'state' });
       allow(old.ws);
       switched = !sameV(old.V, nextV);
+      // (a state a budget or a condition stopped inside a ramp: its drive is the ramp's at its own time, not at t0, and no jump)
+      if (switched && own && opts.linearDrive === true && onLine(own.since - (t0 - own.origin))) { switched = false; nextV.set(old.V); }
       // (a history of Gauss's mode alone, { gaussFirst: true }, no step behind it: a call of no duration's
       // jump, whose state has no BDF2 history but whose steps would have begun in the form, below)
       const modeOnly = state.history && state.history.gaussFirst === true && Object.keys(state.history).length === 1;
@@ -1091,7 +1118,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (!previous || !(Number.isFinite(step) && step > 0) || !validPair(previous, L.n) ||
           !(previous.V instanceof Float64Array) || previous.V.length !== nextV.length ||
           !previous.V.every(Number.isFinite)) return fail('invalid transient history');
-        if (previous.time !== undefined && (!Number.isFinite(previous.time) || previous.time >= t0 ||
+        if (previous.time !== undefined && (!Number.isFinite(previous.time) || previous.time > t0 ||
           Math.abs(t0 - previous.time - step) > 4 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(previous.time)))) {
           return fail('the previous sample time does not match the transient history');
         }
@@ -1897,7 +1924,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     // estimate reads one only from depth 3, each step setting it. Required, the call after a call of one step
     // would refuse its own history: the first frame of a budget's chain, a step of initialStep = by)
     if (!(chain && Number.isSafeInteger(chain.depth) && chain.depth >= 0 &&
-      (chain.depth < 2 || (validPair(chain.oldest ?? {}, L.n) && Number.isFinite(chain.oldest.time) && chain.oldest.time < older.time)) &&
+      (chain.depth < 2 || (validPair(chain.oldest ?? {}, L.n) && Number.isFinite(chain.oldest.time) && chain.oldest.time <= older.time)) &&
       Array.isArray(chain.passed) && chain.passed.length === 2 &&
       chain.passed.every((P) => P instanceof Float64Array && P.length === nT0 && P.every(Number.isFinite)) &&
       Array.isArray(chain.floors) && chain.floors.length === 2 && chain.floors.every((f) => Number.isFinite(f) && f >= 0) &&
@@ -2196,7 +2223,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // reads the drive there. The steps are then the unrecorded call's to the bit, where landing on each record
   // time would cut a step and let a fine record grid set the steps.
   function denseRecord(at, h, q, hp) {
-    const s = at - older.time;
+    const s = at - origin - tauBefore;
     // (the step's interpolant's weights on the states at t_{n−1}, t_n and t_{n+1}: BDF2's quadratic, BE's line)
     const w0 = q > 0 ? (s * (s - h)) / (hp * (hp + h)) : 0, w1 = q > 0 ? -((s + hp) * (s - h)) / (hp * h) : 1 - s / h, w2 = q > 0 ? (s * (s + hp)) / (h * (h + hp)) : s / h;
     sampleDrive(trace.denseV, at, 'right');
@@ -2248,10 +2275,32 @@ function attemptRun(model, state, drive, options, control, leases) {
   let nextEdge = after(t0), atBreakpoint = onStart || !!state?.atBreakpoint;
   // The step arithmetic runs on the offset tau from the segment's origin (t0, then each edge, exactly), so
   // the clock resolves steps relative to tau, not to t: a jump's femtosecond transient at t = 600 s is below
-  // t's own resolution. Absolute times are formed only to sample the drive and to report, and an edge or t1
-  // is reported exactly.
-  let stepIndex = 1, segmentStart = 0, origin = t0, tau = 0;
+  // t's own resolution. Absolute times are formed only to sample a drive function and to report, and an edge or t1
+  // is reported exactly. Where a call ends between two of the clock's ticks (a budget's stop, a condition met) its
+  // state carries both, state.clock, and the next call goes on in the segment as one call would, to the
+  // same refusal where its steps collapse. (A jump there starts a segment at t0, at what its tick leaves out.)
+  let origin = own && !switched ? own.origin : t0, tau = own ? own.since - (origin === t0 ? t0 - own.origin : 0) : 0, ownEnd = !!own;
+  let stepIndex = 1, segmentStart = tau, tauBefore = tau;
   const span = t1 - t0;
+  // A linear drive (options.linearDrive) inside a segment, read on the segment's own clock: the line between its ends'
+  // samples at tau. (Sampled at the rounded time, a ramp's rise over a step is off by the clock's grain over the step:
+  // at t = 1 s, steps of 1e-14 s after a corner read a displacement current percents off, and none passed)
+  const linear = typeof drive === 'function' && opts.linearDrive === true;
+  const line = { from: new Float64Array(L.drives), to: new Float64Array(L.drives), origin: NaN, edge: NaN, start: 0 };
+  function segment() {
+    const edge = Math.min(nextEdge, t1);
+    if (line.origin !== origin || line.edge !== edge) {
+      // (from t0 where the segment began before this call, whose waveform may be another's there)
+      const from = Math.max(origin, t0);
+      sampleDrive(line.from, from, 'right'); sampleDrive(line.to, edge, 'left');
+      line.origin = origin; line.edge = edge; line.start = from - origin;
+    }
+    return edge - origin - line.start;
+  }
+  function along(V, at) {
+    const span = segment(), s = (at - line.start) / span;
+    for (let k = 0; k < V.length; k++) V[k] = line.from[k] + (line.to[k] - line.from[k]) * s;
+  }
   // (a state a budget stopped carries its call's cap, history.cap: a frame's span shrinks as the chain nears
   // to, and its own span/32 would take steps that shrink with it, until a frame short of to is at the clock's
   // resolution)
@@ -2865,7 +2914,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   }
   // (the trace's row at t0⁺: here where no step follows, else after the first pass's jump, below)
   if (trace && (met || !(time < t1))) recordStart();
-  for (let attempts = 0; time < t1 && !met; attempts++) {
+  // (a step can end within half a grain of t1, short of it, and time read t1: the run goes on to t1 itself)
+  for (let attempts = 0; (time < t1 || (diagnostics.accepted > 0 && tau < t1 - origin)) && !met; attempts++) {
     if (retry && rejecting >= opts.maxAttempts) {
       return stepFail(`step budget exhausted at t=${time} after ${rejecting} consecutive rejected attempts across frames${lastRejection()}`);
     }
@@ -2873,22 +2923,11 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (control.budget && attempts > 0 && !(sought > 0)) {
       const { ms, start } = control.budget, elapsed = wallClock() - start;
       if (elapsed > ms) {
-        // (not among steps shorter than the clock tells apart, just after a jump or at a limit: there only the segment's own
-        // clock, tau, knows where the run is, and a state can't carry it. The steps go on as one call's would, to where the
-        // last three states' times differ, or to the refusal one call gives)
-        const apart = dtLast > 0 ? older.time < time && !(milne && depth >= 2 && !(tOldest < older.time)) : true;
-        if (fixed && diagnostics.accepted > 0 && !apart) {
-          return underflowFail(`step size underflows at t=${time}: the accepted step of ${dtLast.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}. Shift the state and drive to a clock near zero with retime`, { kind: 'clock' });
-        }
-        // (nor, for a while, among steps the clock tells apart only coarsely: the next call starts on a whole grain of it, and where a step is a few
-        // of them long its history is that far out of step, a current by percents. The steps after a jump grow past that in a few dozen. A run
-        // whose steps stay so short is cut all the same, but for a promise no frame could keep)
-        const fine = !(dtLast > 0) || Math.min(dtLast, depth >= 2 && hOldest > 0 ? hOldest : Infinity) >= (promised ? GRAINS : GRAINS / 4) * clockResolution(time);
-        const coarse = apart && !fine && overrun++ < 2000;
-        if (apart && !fine && !coarse && promised && dtLast < (GRAINS / 8) * clockResolution(time)) {
-          return underflowFail(`step size underflows at t=${time}: steps of ${dtLast.toPrecision(3)} s are too few of the clock's grains (${clockResolution(time).toPrecision(3)} s) for a frame to end among them and keep its promise${lastRejection()}. Shift the state and drive to a clock near zero with retime`, { kind: 'clock' });
-        }
-        if (apart && !coarse && !(rejecting && time + step === time)) {
+        // (not where the clock already reads the next edge or the end, half a grain short of it: the next call would
+        // begin past an edge this one never met. Nor, for a while, among steps collapsing to a few grains of the segment's own
+        // clock, tau, as a held current's past its reactant's last: the refusal they come to names it from this call's trail)
+        const collapsing = dtLast > 0 && dtLast < 128 * clockResolution(tau) && overrun++ < 2000;
+        if (time < Math.min(nextEdge, t1) && !collapsing) {
           if (rejecting && diagnostics.accepted > 0) lastLedger(false);
           budgetStop = { elapsed, time };
           break;
@@ -2929,8 +2968,11 @@ function attemptRun(model, state, drive, options, control, leases) {
     // (so too a condition the readings say is under two steps away; and a step taken over to end where one is met)
     const due = watch && !fixed && !(sought > 0) ? watch.ahead(step) : Infinity, nearly = due > step && due / 2 < (even ? gap / 2 : step);
     const proposal = sought > 0 ? tau + sought : fixed ? segmentStart + stepIndex * step : nearly ? tau + due / 2 : even ? tau + gap / 2 : tau + step, intended = step;
-    // limit carries the rounding of limitAbs − origin, so a step that ends within it ends there.
-    const rounding = 4 * Number.EPSILON * Math.max(Math.abs(limitAbs), Math.abs(origin), Math.abs(tau));
+    // A step that ends within the rounding of its limit ends there: 4ε·|t|, two routes to one time (12 × 0.1 s and 1.2 s),
+    // but no more than a thousandth of a step, which late on the clock is a step it has to resolve. (An eighth of a fixed one:
+    // its grid isn't evened out before the end, and a sliver left there would be read)
+    const apartBy = 4 * Number.EPSILON * Math.max(Math.abs(limitAbs), Math.abs(origin), Math.abs(tau));
+    const rounding = Math.max(4 * Number.EPSILON * Math.max(Math.abs(limit), Math.abs(tau)), Math.min(apartBy, (fixed ? 0.125 : 1e-3) * Math.min(proposal - tau, gap)));
     const endTau = proposal >= limit - rounding ? limit : proposal;
     const end = endTau === limit ? limitAbs : origin + endTau;
     const h = endTau - tau, hitEdge = endTau === limit && limitAbs === nextEdge;
@@ -2941,7 +2983,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     let why, error = 0, milned = false;
     stepTaken = false;
     try {
-      sampleDrive(candidate.V, end, hitEdge ? 'left' : 'right');
+      if (linear && endTau !== limit) along(candidate.V, endTau); else sampleDrive(candidate.V, end, hitEdge ? 'left' : 'right');
       // (Milne's estimate will judge this step: its predictor is Newton's start where it came closer last step)
       predictFor = milne && useOlder && depth >= 3 && hOldest > 0 && predictorCloser ? candidate : null;
       why = solveStep(candidate, old, useOlder, h, dtLast);
@@ -2968,7 +3010,7 @@ function attemptRun(model, state, drive, options, control, leases) {
           const mid = tau + h / 2;
           if (!(mid > tau && mid < endTau)) return underflowFail(`half step underflows at t=${time}${lastRejection()}`);
           const h1 = mid - tau, h2 = endTau - mid;
-          sampleDrive(middle.V, origin + mid, 'right');
+          if (linear) along(middle.V, mid); else sampleDrive(middle.V, origin + mid, 'right');
           fine.V.set(candidate.V);
           why = solveStep(middle, old, useOlder, h1, dtLast)
             ?? solveStep(fine, middle, useOlder ? old : null, h2, h1);
@@ -2999,17 +3041,10 @@ function attemptRun(model, state, drive, options, control, leases) {
         const next = openingNext(h, why ? Infinity : error, problem);
         if (next > 0) { step = next; continue; }
       }
-      // (a step at the clock's resolution: half of it rounds to itself, and a Milne-estimated step, which
-      // takes no half step to see that, would be retried until the step budget ran out: test/host.test.js)
+      // (a step at the resolution of the segment's clock: half of it rounds to itself, or to the limit it ends on, and a
+      // Milne-estimated step, which takes no half step to see that, would be retried until the step budget ran out: test/host.test.js)
       const mid = tau + h / 2;
-      if (!(mid > tau && mid < endTau)) return underflowFail(`step size underflows at t=${time}${lastRejection()}`);
-      // (a step whose half would end within the clock's rounding window of its breakpoint or end, and so on
-      // it, can't be shortened: late on the clock a segment that short is one step. Proposed again at full
-      // length, it would be rejected until the step budget ran out)
-      if (endTau === limit && mid >= limit - rounding) {
-        const res = clockResolution(limitAbs);
-        return stepFail(`the step from t=${time} to t=${limitAbs} (${h.toPrecision(3)} s, ${(h / res).toPrecision(3)} of the clock's resolution there, ${res} s) was rejected (${problem}) and can't be shortened: a step ending within 4ε·|t| (${rounding.toPrecision(3)} s) of a breakpoint or the call's end ends on it, so where the clock reads ${limitAbs} s a segment that short is taken whole. Shift the clock so the segment begins near zero (retime(state, t) moves a state's clock, its history with it; shift the drive's breakpoints and record times by the same amount), where the steps resolve it`);
-      }
+      if (!(mid > tau && mid < endTau) || (endTau === limit && mid >= limit - rounding)) return underflowFail(`step size underflows at t=${time}${lastRejection()}`);
       // (a frame's first step past a corner starts at the length the last frame's had: BE's error goes as its square,
       // so what it reads says how much shorter, at most 64 times at once)
       step = onStart && !promised && !why && diagnostics.accepted === 0 ? h * Math.min(0.5, Math.max(1 / 64, 0.7 / Math.sqrt(error))) : h / 2;
@@ -3157,7 +3192,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     older.time = time;
     lastStep = h;
     time = end;
-    tau = endTau;
+    tauBefore = tau; tau = endTau; ownEnd = endTau !== limit;
     atBreakpoint = hitEdge;
     switched = false;
     // (a fixed step cut short to land on a record time keeps its grid: the next ends on it again)
@@ -3256,6 +3291,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     let rate = null;
     // (a call of no duration that jumped: the rate just after its jump, as its steps would have begun)
     if (jumpedOnly) rate = rateAfter(time);
+    // (a linear drive's is its segment's slope, at any clock: samples a thousandth of a step apart can be none of the clock's grains)
+    else if (linear && lastStep > 0 && segment() > 0) rate = driveRate(line.from, line.to, segment());
     else if (typeof drive === 'function') {
       // (the drive's rate at t1, from the left: the second-order backward difference of three samples 1e-3 of
       // the last step apart; first order, a sine's peak would read C·V̈·δ/2 of displacement, and samples much
@@ -3535,7 +3572,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     ...(trace && { trace: traceOut() }),
     ...(watch && { stopped }),
     state: {
-      modelKey: model.key, u: old.u, uLo: old.uLo, time, controls, driveSample: old.V, targets,
+      modelKey: model.key, u: old.u, uLo: old.uLo, time, ...(ownEnd && { clock: { reads: time, origin, since: tau } }), controls, driveSample: old.V, targets,
       ...(carried.includes(1) && { gaussAllowance: Float64Array.from(allowance) }),
       ...(state?.recipe && { recipe: state.recipe }), // (a carry's, for the next: carry.js recipeOf)
       atBreakpoint, status: accepted || jumpedOnly ? 'stepped' : state?.status ?? 'initial',
@@ -3557,9 +3594,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // solve's state, no history, keeps none: its next call's steps begin in the form by the start's own
       // rule, "A start no step produced")
       ...(dtLast === 0 && preferAnchor && (budgetStop || jumpedOnly || state?.history?.gaussFirst === true) && { history: { gaussFirst: true } }),
-      // (none where a condition was met, or the call ended, among steps shorter than the clock tells apart: times that don't say the
-      // step are no history to go on from, and the next call starts afresh)
-      ...(dtLast > 0 && older.time < time && Math.abs(time - older.time - dtLast) <= 4 * Number.EPSILON * Math.max(Math.abs(time), Math.abs(older.time)) && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
+      ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
         // (a budget stop or a completed per-step frame carries the proposal separately from the
         // accepted step. A completed frame ending on a breakpoint leaves a fresh start.)
         ...(!fixed && (budgetStop || (!promised && accepted && !atBreakpoint)) && { next: step }),
@@ -3569,7 +3604,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         ...((passL.some((x) => x > 0) || postUntil.some((x) => x >= time)) && { passage: { L: Array.from(passL), post: Array.from(postL), until: Array.from(postUntil) } }),
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
         // the last two steps and their floors)
-        ...(milne && depth > 0 && (depth < 2 || tOldest < older.time) && { milne: { depth, step: hOldest, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor],
+        ...(milne && depth > 0 && { milne: { depth, step: hOldest, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor],
           stores: stored.map((v) => Float64Array.from(v)), plates: plated.map((v) => Float64Array.from(v)), committed: [...committed] } }) } }),
     },
   };

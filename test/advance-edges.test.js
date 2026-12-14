@@ -1,6 +1,5 @@
 // Three edges of advance's clock and breakpoints (2.0/review-dec3d's findings 2, 3 and 5): a breakpoint a
-// hair before a call's end, a state's clock moved by retime(), and a segment late on the clock too short
-// for the clock to cut.
+// hair before a call's end, a state's clock moved by retime(), and a segment a few of the clock's grains long.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, retime, CallError } from '../src/index.js';
@@ -104,39 +103,33 @@ test('a breakpoint a hair before the end: its reading is judged on its real step
   }
 });
 
-// F5. Late on the clock a step ending within 4ε·|t| of a breakpoint or the end ends on it, so a segment
-// shorter than that is one step; rejected, it was proposed again at full length, 100,000 times, then "step
-// budget exhausted" (cell 8 at 1e6 s mid-transient, breakpoints 3, 7 or 9 resolutions apart: 269 steps,
-// then 331 rejections of 600 at the same length). Now the first rejection that halving can't bring out
-// of the window refuses, naming the clock and retime.
-test('a segment late on the clock too short to cut: refused at its first rejection, naming the clock', () => {
-  const { dV, rest } = cell8(), model = ownerOf(rest).model, from = { ...rest.state, time: late }, e = late + 4096 * res;
+// F5. A segment a few of the clock's grains long (9 at 1e6 s: 1 ns) is stepped on its own clock, as it is near zero: with
+// every step that ended within 4ε·|t| of its end taken to it, the segment was one step, and refused where that was rejected.
+test('a segment a few of the clock\'s grains long is cut into the steps it needs, at 1e6 s as near zero', () => {
+  const { dV, rest } = cell8(), model = ownerOf(rest).model;
+  const run = (t0, n) => { const e = t0 + 4096 * res; return advance(model, { ...rest.state, time: t0 }, { V: { right: dV } }, { t1: e + 4096 * res, rtol: 1e-6, breakpoints: [e, e + n * res], maxAttempts: 2000 }); };
   for (const n of [3, 9]) {
-    const r = advance(model, from, { V: { right: dV } }, { t1: e + 4096 * res, rtol: 1e-6, breakpoints: [e, e + n * res], maxAttempts: 600 });
-    assert.equal(r.ok, false);
-    assert.match(r.reason, new RegExp(`^the step from t=1000000\\.0000004768 to t=\\S+ \\(\\S+ s, ${n}\\.00 of the clock's resolution there, ${res} s\\) was rejected \\(local error ratio \\S+\\) and can't be shortened: .*retime\\(state, t\\)`));
-    assert.ok(r.diagnostics.rejected < 20, `${n} resolutions: ${r.diagnostics.rejected} rejections`);
+    const there = run(late, n), here = run(0, n);
+    assert.ok(there.ok && here.ok, there.reason ?? here.reason);
+    assert.equal(there.diagnostics.accepted, here.diagnostics.accepted);
+    assert.ok(largest(there.state, here.state) < 1e-12, `${n} grains: ${largest(there.state, here.state)} RT apart`);
   }
 });
 
 // F5's by-catch: a ramp under 2δ, the jump probe's spacing (128 resolutions at 1e6 s, 1e-9 of the span near
 // zero), read its other knot as a jump and was refused "the drive jumps … without saying so by side". The
-// probe now stays within the segment. The ramp over 3 resolutions at 1e6 s is then one step: a 1 nV ramp
-// passes; cell 8's 62 mV, whose step is rejected, is refused for the clock; and retimed near zero, where
-// the clock resolves it, the same ramp runs (the refusal's remedy, followed).
-test('a ramp of a few clock resolutions is no undeclared jump: taken whole, refused for the clock, or run after retime', () => {
+// probe now stays within the segment. A ramp over 3 resolutions at 1e6 s, 1 nV or cell 8's 62 mV, then runs as it does
+// retimed near zero.
+test('a ramp of a few clock resolutions is no undeclared jump, and runs late on the clock as it does near zero', () => {
   const { dV, dev, rest } = cell8(), from = { ...rest.state, time: late }, e = late + 4096 * res, to = e + 4096 * res;
   const ramp = (amp, t = e) => ({ V: { right: { t: [t, t + 3 * res], values: [0, amp] } } });
-  const small = dev.advance({ from, to, ...ramp(1e-9), rtol: 1e-6 });
-  assert.ok(small.ok, small.reason);
-  assert.equal(small.terminals.right.V, 1e-9);
-  const big = dev.advance({ from, to, ...ramp(dV), rtol: 1e-6 });
-  assert.equal(big.ok, false);
-  assert.doesNotMatch(big.detail, /without saying so by side/);
-  assert.match(big.detail, /3\.00 of the clock's resolution there.*can't be shortened/);
-  const near = retime(rest, 0), shift = -late;
-  const moved = ran(dev.advance({ from: near, to: to + shift, ...ramp(dV, e + shift), rtol: 1e-6 }), 'the same ramp, retimed near zero');
-  assert.equal(moved.terminals.right.V, dV);
+  for (const amp of [1e-9, dV]) {
+    const there = ran(dev.advance({ from, to, ...ramp(amp), rtol: 1e-6 }), `a ramp to ${amp} V at 1e6 s`);
+    const here = ran(dev.advance({ from: retime(rest, 0), to: to - late, ...ramp(amp, e - late), rtol: 1e-6 }), 'the same ramp, retimed near zero');
+    assert.equal(there.terminals.right.V, amp);
+    assert.equal(there.diagnostics.accepted, here.diagnostics.accepted);
+    assert.ok(Math.abs(there.terminals.right.current / here.terminals.right.current - 1) < 1e-9, `${there.terminals.right.current} for ${here.terminals.right.current} A/m²`);
+  }
 });
 
 // F3. The clock-span refusal said "use a local clock near zero for the state", and following it led to two
@@ -184,9 +177,9 @@ test('retime: the refusal\'s remedy, followed, continues a late transient as a c
   assert.deepEqual(back.carried, straight.state.carried);
 });
 
-// retime's edges: a jump's impulse moves with the state; a history whose step the new clock can't
-// represent, and wrong arguments, throw.
-test('retime: impulses move with the state; an unrepresentable history and wrong arguments throw', () => {
+// retime's edges: a jump's impulse moves with the state; a history of steps under the new clock's grain goes with it, told
+// by the steps and not the times; wrong arguments throw.
+test('retime: impulses move with the state, and so does a history finer than the new clock; wrong arguments throw', () => {
   const { dV, dev, rest } = cell8();
   const jumped = ran(dev.advance({ from: { ...rest.state, time: 3 }, by: 0, V: { right: dV } }), 'a jump of no duration');
   assert.equal(jumped.impulses[0].time, 3);
@@ -197,7 +190,10 @@ test('retime: impulses move with the state; an unrepresentable history and wrong
   // (a step of femtoseconds near zero, moved to 1e6 s, where the clock resolves 1.2e-10 s)
   const fast = ran(dev.advance({ from: rest, by: 1e-14, V: { right: dV } }), 'a femtosecond transient');
   assert.ok(fast.state.history.step < res);
-  assert.throws(() => retime(fast, late), (e) => e instanceof CallError && /under the clock's resolution at t=1000000 s/.test(e.message));
+  const on = (from, V = { right: dV }) => ran(dev.advance({ from, to: from.time + 4 * res, V }), 'on from the femtosecond transient');
+  const there = on(retime(fast, late)), here = on(retime(fast, 0));
+  assert.equal(there.diagnostics.bdf2, here.diagnostics.bdf2);
+  assert.equal(there.terminals.right.current, here.terminals.right.current);
   assert.throws(() => retime(fast), CallError);
   assert.throws(() => retime(fast, NaN), CallError);
   assert.throws(() => retime({}, 0), CallError);

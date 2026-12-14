@@ -13,6 +13,12 @@ major version.
   said 1.8%. The rate is now read through the cells, and both are said to within a tenth of the error. Where a trap's own states are
   modelled it can't be, and the warning says only that the reading may be well off, and where; `gridErrors` is then null. The pn demo's
   grid, 1.6% off at a few settings near 0 V, is a little finer.
+- **A fast device runs the same however long the page has been open.** A time is one number, and at 100 s two of them closer than 1.4e-14 s are
+  the same one. An LED played in frames of 0.17 ns took 792 steps from 0 s, and from 100 s was refused; a triangle wave on a fast junction was refused from 1 s.
+  Steps, waveforms and the frames a budget cuts short now keep the run's own time, and the steps and currents are those from 0 s, at any clock tried to
+  1e6 s. What is still said in clock time is only as good as that number: a `to`, a knot, and a `by` the clock would round by over 0.1%,
+  which is refused as before (`advance.clock`; `retime(r, 0)`).
+- **`retime` no longer throws** where a state's last steps are finer than the clock it is moved to.
 - **A curve's points no longer wait for the grid to be judged.** It's done when `r.warnings` is first read, so a sweep read for its currents is 14 to 19% faster.
 
 ## 2.8.0 (2026-12-14)

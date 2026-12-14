@@ -833,9 +833,9 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
 - `concentrationAtol`, the excursion weight past 40 RT, and the zero-crossing scale Z are in
   advance.js's head. Excursions are kept by class of reference, not by terminal: rows × classes a
   step, where a myelinated axon has 162 ports at one voltage.
-- **Where a budget may stop a run:** on an accepted step, its own ledger returned (a turned-back attempt writes over it), and not among
-  steps under 128 of the clock's grains (32 under `promise: false`): the next call starts on a whole grain, and a history of steps a few
-  grains long was 55 times `rtol` off at 300 s. It steps on, up to 2,000 steps; a promise no frame can keep there is refused (`advance.clock`).
+- **Where a budget may stop a run:** on an accepted step, its own ledger returned (a turned-back attempt writes over it), and not where the
+  clock already reads the next knot, half a grain before it. Nor, for up to 2,000 steps, among steps collapsing to 128 grains of the segment's
+  own clock: the refusal they come to names its reactant from this call's trail.
 - **A wave's knot within 16ε of a call's end or start is that end, or that start** (api.js `ends`): a frame's clock counts one way and
   the wave's another, and the few ticks between were no segment to step in.
 - **A frame that begins on a knot** (`promise: false`) restarts with BE at the step its state proposes
@@ -945,9 +945,23 @@ Tests: until.test.js, cuts.test.js, and `npm run cuts` (bench/cuts.js): one rand
 
 The facade refuses a positive `by` that can't move the clock, or that rounds by more than 0.1%, and
 names `retime(state, t)`, which moves every time a state carries. The cutoff guards a pulse's
-length, not accuracy. Step ends within 4ε|t| of a breakpoint or the end land on it. A breakpoint
-under half a step before a landing has its own reading judged, since the reading after that sliver
-carries the sliver's coarse resolution.
+length, not accuracy. Step ends within 4ε|t| of a breakpoint or the end land on it, or within a thousandth
+of the step where that is less. A breakpoint under half a step before a landing has its own reading judged,
+since the reading after that sliver carries the sliver's coarse resolution.
+
+Otherwise what the clock reads doesn't matter to a run (late-clock.test.js: the same doubles moved to zero give the same
+steps). At 100 s two times closer than 1.4e-14 s are one, and a fast device steps by a few of those. So:
+- Steps run on the segment's own clock, `tau` from its `origin`.
+- A waveform is linear between knots, and is read on that clock, as the line between the segment's ends. Read at the
+  rounded time, its rise over a short step was percents off, and from 1 s a junction's triangle wave took no first step.
+- A call that stops between two ticks hands on `state.clock`, `{ reads, origin, since }`, and the next goes on in the segment. The
+  drive it finds is the line's at `origin + since`, not at `time`; `onLine` tells that from a jump.
+- **Rejected: the rounding alone** (`time` and a remainder): `tau` begins near zero in every frame, finer than one call's, so a run whose
+  steps collapse has nothing to stop it where one call refuses.
+
+What does depend on it is what is said in absolute times: a `to`, a knot, a record time are as good as their doubles, and a
+repeating wave written late has a period rounded to the grain. (And to a tick, how long a current's scale is held past its zero,
+and the turns an oscillation is told by.)
 
 **Where the energy goes** (energy.js, whose head has the identities). At a state a step reached, input =
 dissipation + out + what the stores take up, Σ Ξ·D_h X, to rounding, since D_h X is what the rows balance.
@@ -1664,6 +1678,7 @@ field decides its line here, in carry.js and in `retime`.
 | `modelKey`, `u`, `uLo`, `driveSample`, `controls`, `targets` (each conserved total) | every verb | made again |
 | `status` | solve and branch `'steady'`, advance `'stepped'`, carry `'carried'` | `'carried'`; a steady state's drive switched stays `'steady'` |
 | `time` | advance; solve passes it on | kept |
+| `clock` (the run's own, where `time` is it rounded: the clock, above) | advance | dropped |
 | `errorBound` | solve and branch | dropped |
 | `certified` (a branch point's) | branch | kept by a drive's switch |
 | `recipe` (how far each total is from c0's) | the first carry; solve, advance and branch pass it on | kept |
