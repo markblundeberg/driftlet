@@ -314,8 +314,17 @@ function mergeMaterial(base, add, { name, at, first, species }) {
   return out;
 }
 
-// the library's pieces merged into species and materials, by name
-export function mergeLibrary(def) {
+// the library's pieces merged into species and materials, by name, and the electron and the hole known
+// wherever a material names them
+export const mergeLibrary = (def) => withCarriers(merged(def));
+const CARRIERS = { 'e-': -1, 'h+': 1 };
+function withCarriers(def) {
+  if (!isObj(def.materials) || (def.species !== undefined && !Array.isArray(def.species))) return def;
+  const named = new Set(Object.values(def.materials).filter(isObj).flatMap((m) => [m.conductor?.species, ...Object.keys(m.species ?? {})]));
+  const left = Object.entries(CARRIERS).filter(([name]) => named.has(name) && !def.species?.some((s) => s?.name === name));
+  return left.length ? { ...def, species: [...(def.species ?? []), ...left.map(([name, z]) => ({ name, z }))] } : def;
+}
+function merged(def) {
   if (def.library === undefined) return def;
   need(Array.isArray(def.library), "library must be an array of pieces ({ species, materials }), e.g. [semiconductor('Si')]");
   const species = [...(def.species ?? [])], materials = { ...(def.materials ?? {}) };
@@ -679,12 +688,14 @@ function innerSides(face, path, left, right) {
 
 function faceOf(face0, path, def, f, left, right, renamed = []) {
   need(isObj(face0), `${path} must be an object (a face: {} for one material, or its capacitance, alignment, links, reactions, gates)`);
-  const { face, renamed: mine } = innerSides(face0, path, left, right);
+  const metal = [left, right].some((r) => r && def.materials?.[r.material]?.conductor !== undefined);
+  // (a metal's face takes no alignment, and a dipole of 0 is none)
+  const { dipole, ...bare } = face0;
+  const { face, renamed: mine } = innerSides(metal && dipole === 0 ? bare : face0, path, left, right);
   for (const r of mine) renamed.push(r);
   capacitive1x(face, path);
   keysOf(face, path, FACE, {}, { zeroCharge: 'in 2.0 a zero charge sits inside what it belongs to: capacitance: { C, zeroCharge }' });
   const { face: g, info } = left && right ? gating(face, path, def, f, left, right) : { face, info: null };
-  const metal = [left, right].some((r) => r && def.materials?.[r.material]?.conductor !== undefined);
   // a Donnan face (no charge on it, a free jump): 'uncharged', as at a contact (1.x's 'neutral')
   const phiType = typeof face.phi === 'string' ? face.phi : face.phi?.type;
   need(phiType !== 'neutral', metal

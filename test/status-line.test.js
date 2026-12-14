@@ -63,11 +63,14 @@ test('info.fix and r.fix are the same author\'s text', async () => {
 });
 
 test('what isn\'t a result is refused by name', () => {
-  for (const x of [1, 'r', [1], { warnings: [] }, {}, { ok: true }, { ok: false }, { verdict: 'stable' }]) assert.throws(() => statusLine(x), (e) => e.name === 'KitError' && /statusLine takes results/.test(e.message), JSON.stringify(x));
+  for (const x of [1, 'r', [1], { warnings: ['x'] }, {}, { ok: true }, { ok: false }, { verdict: 'stable' }]) assert.throws(() => statusLine(x), (e) => e.name === 'KitError' && /statusLine takes results/.test(e.message), JSON.stringify(x));
   // (a check, whose ok and text are its own, passing or not)
   const r = compile(diode()).solve();
   for (const report of [check(r, { refine: false }), { ...check(r, { refine: false }), ok: false }]) assert.throws(() => statusLine(report), (e) => e.name === 'KitError' && /check\(r\)\.text/.test(e.message));
   assert.equal(statusLine(r), '');
+  // (a result's warnings kept without it, as a sweep posted from a Worker keeps them)
+  assert.equal(statusLine({ warnings: r.warnings }), '');
+  assert.equal(heard(() => statusLine({ warnings: [{ code: 'a.b', severity: 2, message: 'It reads low.' }] })).value, 'It reads low. (a.b)');
 });
 
 test('a first solve on a coarse grid: the reading, its size, and the way to the remedy', () => {

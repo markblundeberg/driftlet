@@ -26,6 +26,9 @@ major version.
   said 1.8%. The rate is now read through the cells, and both are said to within a tenth of the error. Where a trap's own states are
   modelled it can't be, and the warning says only that the reading may be well off, and where; `gridErrors` is then null. The pn demo's
   grid, 1.6% off at a few settings near 0 V, is a little finer.
+- **What a page means plainly no longer stops it.** Of eight pages written by AIs given the guide alone, six opened on nothing, and five of those over this:
+  `lineChart` takes a dash as a pattern (`dash: '5 4'`, `[2, 3]`) and passes over a look another library would have (`strokeWidth`, `opacity`, `legend`), where a field that would change what the data say (an
+  axis of its own) is still refused; `statusLine` takes a sweep's kept `{ warnings }`; `e-` and `h+` needn't be listed in `species` where a material names them; `dipole: 0` at a metal's face is none.
 - **In a Worker, a released device's states still carry,** as they do on the page's own thread. A page that swept a temperature, releasing each
   device behind it and keeping the states, was refused at its first point and showed nothing.
 - **A wire held at two voltages answers,** with its ohmic current. `compile` refused it, "nothing to solve", and a page that drove one end by a current

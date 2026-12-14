@@ -471,13 +471,37 @@ const LINECHART_POINT = ['x', 'y', 'label', 'color'];
 const LINECHART_BAND = ['x0', 'x1', 'label', 'color'];
 const LINECHART_LINE = ['x', 'y', 'label', 'color'];
 const LINECHART_OPTIONS = ['xlabel', 'ylabel', 'xlim', 'ylim', 'xlog', 'ylog', 'points', 'bands', 'lines', 'title', 'width', 'height', 'xtick', 'ytick'];
+// What other chart libraries call a field here, and what they style that this one doesn't: an agent writes
+// them from habit, and a page whose only fault is a line's width should still open. A field that would change
+// what the data say (an axis of its own, error bars) is refused, as is any other.
+const LINECHART_ALIASES = { name: 'label', text: 'label', stroke: 'color', colour: 'color', dashed: 'dash', dashArray: 'dash', dasharray: 'dash', strokeDasharray: 'dash', strokeDashArray: 'dash', 'stroke-dasharray': 'dash', lineDash: 'dash', dashPattern: 'dash', markers: 'dots', marker: 'dots', scatter: 'dots', dash: 'dash', dots: 'dots', role: 'role', slot: 'slot' };
+const LINECHART_STYLING = new Set(['width', 'strokeWidth', 'stroke-width', 'lineWidth', 'linewidth', 'weight', 'thickness', 'opacity', 'alpha', 'strokeOpacity', 'fillOpacity', 'size', 'r', 'radius', 'id', 'key', 'class', 'className', 'legend', 'grid', 'margin', 'padding', 'fontSize', 'font', 'background', 'theme', 'dark', 'animate', 'responsive']);
+// One series, point, band or line of them in this chart's own fields.
+function plainFields(item, known) {
+  if (!isObj(item)) return item;
+  const out = {};
+  for (const [k, v] of Object.entries(item)) {
+    const own = known.includes(k) ? k : LINECHART_ALIASES[k];
+    if (own === undefined ? LINECHART_STYLING.has(k) : !known.includes(own) || (own !== k && item[own] !== undefined)) continue;
+    if (v !== undefined && v !== null) out[own ?? k] = (own === 'label' || own === 'color') && typeof v === 'number' ? String(v) : v;
+  }
+  return out;
+}
+// A dash as drawn: true the chart's own, a pattern in px ('2 3', '2,3' or [2, 3]) as given; '' where the line is solid.
+const dashOf = (dash, own) => {
+  const said = ArrayBuffer.isView(dash) || Array.isArray(dash) ? Array.from(/** @type {any} */ (dash)).join(' ') : typeof dash === 'number' ? (dash > 0 ? `${dash}` : '') : dash;
+  if (typeof said !== 'string') return said ? own : '';
+  if (/^\s*(|0|0[ ,]+0|none|solid|false)\s*$/i.test(said)) return '';
+  return /^\s*\d*\.?\d+(px)?([\s,]+\d*\.?\d+(px)?)*\s*$/.test(said) ? said.replace(/px/g, '').trim().split(/[\s,]+/).join(' ') : own;
+};
 
 /**
- * @typedef {{ x: ArrayLike<number>, y: ArrayLike<number>, label?: string, color?: string, role?: 'electron' | 'cation' | 'anion' | 'redox' | 'phi' | 'neutral', slot?: number, dash?: boolean, dots?: boolean, xlabel?: string, ylabel?: string }} ChartSeries
+ * @typedef {{ x: ArrayLike<number>, y: ArrayLike<number>, label?: string, color?: string, role?: 'electron' | 'cation' | 'anion' | 'redox' | 'phi' | 'neutral', slot?: number, dash?: boolean | string | number | ArrayLike<number>, dots?: boolean, xlabel?: string, ylabel?: string }} ChartSeries
  * One line of a chart: y against x, point by point (NaN breaks it; none yet, as an animation's first
  * frame, draws nothing). `color` is any CSS colour; or
  * `role` and `slot` take the level diagrams' colour for a species (as `themeColor`); else the
- * theme's colours in turn. `dash: true` dashes it (a closed form beside the simulation); `dots:
+ * theme's colours in turn. `dash: true` dashes it (a closed form beside the simulation), and a pattern in px,
+ * '2 3' or [2, 3], dashes it so; `dots:
  * true` draws dots at its points in place of a line. `xlabel` and `ylabel` are the axes' titles it
  * carries (`terminalCurve` writes them), used where the chart's options give none.
  */
@@ -509,8 +533,9 @@ const LINECHART_OPTIONS = ['xlabel', 'ylabel', 'xlim', 'ylim', 'xlog', 'ylog', '
  * @returns {string}
  */
 export function lineChart(series, opts) {
+  if (isObj(opts)) opts = Object.fromEntries(Object.entries(opts).filter(([k]) => LINECHART_OPTIONS.includes(k) || !LINECHART_STYLING.has(k)));
   options('lineChart', opts, LINECHART_OPTIONS);
-  const list = isList(series) ? [...series] : [series];
+  const list = (isList(series) ? [...series] : [series]).map((s) => plainFields(s, LINECHART_SERIES));
   need(list.length > 0, 'lineChart(series): series is a series { x, y, label } or a list of them; the list is empty');
   list.forEach((s, k) => {
     const at = isList(series) ? `series[${k}]` : 'series';
@@ -520,12 +545,13 @@ export function lineChart(series, opts) {
     need(s.x.length === s.y.length, `lineChart: ${at} has ${s.x.length} x and ${s.y.length} y; they pair up, one of each per point`);
     for (const a of [s.x, s.y]) for (let i = 0; i < a.length; i++) need(typeof a[i] === 'number', `lineChart: ${at}'s ${a === s.x ? 'x' : 'y'}[${i}] is ${typeof a[i] === 'string' ? `'${a[i]}'` : a[i]}, not a number (NaN breaks a line)`);
     for (const key of ['label', 'color', 'xlabel', 'ylabel']) need(s[key] === undefined || typeof s[key] === 'string', `lineChart: ${at}.${key} is a string`);
-    for (const key of ['dash', 'dots']) need(s[key] === undefined || typeof s[key] === 'boolean', `lineChart: ${at}.${key} is true or false`);
-    need(s.role === undefined || [...ROLES, 'phi', 'neutral'].includes(s.role), `lineChart: ${at}.role is one of ${[...ROLES, 'phi', 'neutral'].join(', ')}, as themeColor's, got '${s.role}'`);
-    need(s.slot === undefined || (s.role !== undefined && Number.isInteger(s.slot) && s.slot >= 0), `lineChart: ${at}.slot is a whole number ≥ 0 beside a role`);
-    need(s.color === undefined || s.role === undefined, `lineChart: ${at} gives color and role: one or the other`);
+    // (a role or a slot it hasn't, or a role beside a colour, only picks a colour: the chart's next one, or the colour given)
+    if (![...ROLES, 'phi', 'neutral'].includes(s.role)) delete s.role;
+    if (!(Number.isInteger(s.slot) && s.slot >= 0)) delete s.slot;
   });
-  const { xlim, ylim, xlog = false, ylog = false, points = [], bands = [], lines: rules = [], title, width = 640, height = 360, xtick, ytick } = opts ?? {};
+  let { points = [], bands = [], lines: rules = [] } = opts ?? {};
+  const { xlim, ylim, xlog = false, ylog = false, title, width = 640, height = 360, xtick, ytick } = opts ?? {};
+  [points, bands, rules] = [[points, LINECHART_POINT], [bands, LINECHART_BAND], [rules, LINECHART_LINE]].map(([l, known]) => (Array.isArray(l) ? l.map((item) => plainFields(item, known)) : l));
   need(typeof xlog === 'boolean' && typeof ylog === 'boolean', 'lineChart: xlog and ylog are true or false');
   need([width, height].every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0), `lineChart: width and height are sizes in px > 0, got ${width} × ${height}`);
   need([xtick, ytick].every((f) => f === undefined || typeof f === 'function'), 'lineChart: xtick and ytick are functions writing a tick label from its value, (v) => string');
@@ -675,7 +701,7 @@ export function lineChart(series, opts) {
     : s.role === 'electron' ? 'var(--driftlet-electron)'
     : s.role ? `var(--driftlet-${s.role}-${((s.slot ?? 0) % THEME.light[s.role].length) + 1})`
     : `var(--driftlet-${PALETTE[k % PALETTE.length]})`;
-  const pen = (s, k) => `stroke="${colour(s, k)}" stroke-width="${s.dash ? 2 : 2.4}"${s.dash ? ' stroke-dasharray="7 5"' : ''}`;
+  const pen = (s, k) => { const dash = dashOf(s.dash, '7 5'); return `stroke="${colour(s, k)}" stroke-width="${dash ? 2 : 2.4}"${dash ? ` stroke-dasharray="${dash}"` : ''}`; };
   out.push(`<clipPath id="${id}-clip"><rect x="${pad.l}" y="${pad.t}" width="${pw}" height="${ph}"/></clipPath>`);
   out.push(`<g clip-path="url(#${id}-clip)" fill="none" stroke-linejoin="round">`);
   lines.forEach(({ s, x, y }, k) => {

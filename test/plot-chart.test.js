@@ -217,13 +217,26 @@ test('lineChart: axis titles are required, carried by the series or given; misma
   refused(() => lineChart(a, { xlabel: 'V (V)' }), /give ylabel/);
   refused(() => lineChart([{ ...a, xlabel: 'time (ms)', ylabel: 'I' }, { ...a, xlabel: 'time (s)', ylabel: 'I' }]), /different xlabels, 'time \(ms\)' and 'time \(s\)'/);
   assert.match(lineChart([{ ...a, xlabel: 'time (ms)', ylabel: 'I' }, { ...a, xlabel: 'time (s)', ylabel: 'I' }], { xlabel: 't' }), /<svg/);
-  refused(() => lineChart({ ...a, marker: true }, { xlabel: 'x', ylabel: 'y' }), /series\.marker is not a series field \(x, y, label, color, role, slot, dash, dots/);
+  refused(() => lineChart({ ...a, yAxis: 'right' }, { xlabel: 'x', ylabel: 'y' }), /series\.yAxis is not a series field \(x, y, label, color, role, slot, dash, dots/);
   refused(() => lineChart([a, { x: [0, 1, 2], y: [0, 1] }], { xlabel: 'x', ylabel: 'y' }), /series\[1\] has 3 x and 2 y/);
   refused(() => lineChart({ x: [0, 1], y: [0, '1'] }, { xlabel: 'x', ylabel: 'y' }), /y\[1\] is '1', not a number/);
   refused(() => lineChart([], { xlabel: 'x', ylabel: 'y' }), /the list is empty/);
   refused(() => lineChart(a, { xlabel: 'x', ylabel: 'y', range: [0, 1] }), /"range" is not an option/);
   refused(() => lineChart(a, { xlabel: 'x', ylabel: 'y', points: [{ x: 0 }] }), /points\[0\] is \{ x, y, label \}/);
-  refused(() => lineChart({ ...a, role: 'cation', color: 'red' }, { xlabel: 'x', ylabel: 'y' }), /color and role: one or the other/);
+});
+
+test("lineChart: a look spelled another library's way draws, and never costs the page its chart", () => {
+  const x = [0, 1, 2], a = { x, y: x }, t = { xlabel: 'x', ylabel: 'y' }, same = (s, as, o = t) => assert.equal(lineChart(s, o).replace(/driftlet-plot-[\w-]+/g, ''), lineChart(as, t).replace(/driftlet-plot-[\w-]+/g, ''));
+  const dashes = (dash) => /stroke-dasharray="([^"]*)"/.exec(lineChart({ ...a, dash }, t))?.[1];
+  for (const [dash, drawn] of [['5 4', '5 4'], ['2,3', '2 3'], ['6px 4px', '6 4'], [[2, 3], '2 3'], [4, '4'], [true, '7 5'], ['dashed', '7 5'], ['"><script>', '7 5'], [false, undefined], ['', undefined], ['none', undefined], ['solid', undefined], [0, undefined], [[], undefined], [null, undefined]]) assert.equal(dashes(dash), drawn, JSON.stringify(dash));
+  same({ ...a, name: 'n', strokeDasharray: '7 5', strokeWidth: 3, opacity: 0.5 }, { ...a, label: 'n', dash: true });
+  same({ ...a, label: 'n', name: 'other', stroke: 'red' }, { ...a, label: 'n', color: 'red' });
+  same({ ...a, marker: true }, { ...a, dots: true });
+  same({ ...a, role: 'cation', color: 'red' }, { ...a, color: 'red' });
+  same({ ...a, role: 'cathode' }, a);
+  same({ ...a, slot: 2 }, a);
+  same(a, a, { ...t, legend: true, grid: true });
+  lineChart(a, { ...t, points: [{ x: 1, y: 1, label: 2, size: 6 }], bands: [{ x0: 0, x1: 1, name: 'n', opacity: 0.2 }], lines: [{ y: 1, dash: '4 2', width: 1 }] });
 });
 
 test('lineChart: legend, colours, dots, marked points, zero lines, and an accessible name', () => {
@@ -299,10 +312,10 @@ test('lineChart: the axes fit a band and a line past the data; a window cuts the
 test('lineChart: what bands and lines refuse, naming the fix', () => {
   const s = { x: [1, 2], y: [1, 2] }, t = { xlabel: 'x', ylabel: 'y' }, no = (opts, re) => refused(() => lineChart(s, { ...t, ...opts }), re);
   no({ bands: [{ x0: 2, x1: 1 }] }, /bands\[0\] is \{ x0, x1, label \}, finite numbers with x0 < x1/);
-  no({ bands: [{ x0: 1, x1: 2, name: 'n' }] }, /bands\[0\]\.name is not a band field \(x0, x1, label, color\)/);
+  no({ bands: [{ x0: 1, x1: 2, y0: 0 }] }, /bands\[0\]\.y0 is not a band field \(x0, x1, label, color\)/);
   no({ lines: [{ x: 1, y: 1 }] }, /lines\[0\] is \{ x, label \}[^]*or \{ y, label \}/);
   no({ lines: [{ x: [1, 2], y: [1, 2] }] }, /a curve is a series, and may be dashed/);
-  no({ lines: [{ x: 1, dash: true }] }, /lines\[0\]\.dash is not a line field/);
+  no({ lines: [{ x: 1, slope: 2 }] }, /lines\[0\]\.slope is not a line field/);
   no({ lines: [{ y: 0 }], ylog: true }, /lines\[0\] is at 0, off a log axis/);
   no({ bands: [{ x0: -1, x1: 0 }], xlog: true }, /bands\[0\] ends at 0, off a log axis/);
   no({ vlines: [1] }, /"vlines" is not an option/);

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { compile, DefinitionError } from '../src/index.js';
 import { translate } from '../src/api-definition.js';
 import { compile as compile2 } from '../src/compile.js';
-import { semiconductor, ohmic, bath, aqueous, metal, AgAgCl, SHE, tabulate, triangle, units } from '../src/kit.js';
+import { semiconductor, ohmic, bath, aqueous, metal, half, AgAgCl, SHE, tabulate, triangle, units } from '../src/kit.js';
 import { FARADAY, GAS_CONSTANT, EPS0 } from '../src/constants.js';
 import { cvCell } from './cv-fixtures.js';
 import { pore } from './port-fixtures.js';
@@ -242,4 +242,24 @@ test('a refusal from inside the core names the path the definition wrote: a grad
   assert.doesNotThrow(() => compile(film({ light: { '$&': { material: 'Si', rate: 1 } } })));
   refused(() => compile(film({ light: { '$&': { material: 'Si', rate: -1 } } })), /^light\.\$&\.rate \(mol\/\(m³·s\), 0 is dark\) must be a number ≥ 0, got -1$/);
   refused(() => compile(film({ light: { '$1': { material: 'Si', rate: -1 } } })), /^light\.\$1\.rate /);
+});
+
+test('the electron and the hole are known where a material names them, and a dipole of 0 at a metal\'s face is none', () => {
+  const cell = (species, face = {}) => ({
+    T: 298.15,
+    library: [aqueous(['Ag+', 'NO3-'], { epsr: 0 })],
+    ...(species && { species }),
+    materials: { Ag: { conductor: { species: 'e-', conductivity: 6.3e7 } } },
+    regions: [{ name: 'metal', material: 'Ag', length: 1e-6 }, { name: 'sol', material: 'water', length: 1e-5, c0: { 'Ag+': 100, 'NO3-': 100 } }],
+    interfaces: { 'metal|sol': { phi: 'uncharged', reactions: [{ ...half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 }), k0: 1e-3 }], ...face } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0.7 }), right: bath({ 'Ag+': 100, 'NO3-': 100 }, { reference: 'phi', V: 0 }) },
+  });
+  const I = (def) => { const r = compile(def).solve(); assert.ok(r.ok, r.reason); return r.terminals.left.current; };
+  const listed = I(cell([{ name: 'e-', z: -1 }]));
+  assert.ok(listed !== 0);
+  assert.equal(I(cell()), listed);
+  assert.equal(I(cell(undefined, { dipole: 0 })), listed);
+  assert.throws(() => compile(cell(undefined, { dipole: 0.1 })), /dipole: a conductor has no φ/);
+  // (any other name is still the definition's to give)
+  assert.throws(() => compile({ ...cell(), materials: { Ag: { conductor: { species: 'e', conductivity: 1 } } } }), /conductor\.species: unknown species/);
 });
