@@ -747,13 +747,13 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       // (what a page writes: a voltage to 5 mV, a current to 2% of its chart)
       const bar = 0.02, barV = 5e-3;
       const loudest = Math.max(...Object.values(one.trace.terminals).flatMap((t) => t.current.slice(-times.length).map(Math.abs)));
-      // the worst point of any terminal's two curves: what rows read beside a call's trace, at its time or (near, s) as soon before or after: where a curve runs
-      // off upright, a host's last sites going, an error in time alone isn't one a chart shows. Not across a jump, whose two sides are apart.
+      // the worst point of any terminal's two curves: what rows read beside a call's trace, at its time or anywhere within near (s) of it: where a curve runs
+      // off upright, a host's last sites going, an error in time alone isn't one a chart shows.
       const t = { of: (call) => { const m = new Map(call.trace.t.map((x, i) => [x, i])); return (x) => m.get(x) ?? call.trace.t.reduce((best, y, i) => (Math.abs(y - x) < Math.abs(call.trace.t[best] - x) ? i : best), 0); } };
       const jumps = new Set(g.tracks.flatMap((k) => k.t.filter((x, i) => k.t[i + 1] === x))), from = g.r0.time ?? 0;
       const eps = 1e-6 * (to - from), onJump = (x) => [...jumps].some((y) => Math.abs(y - x) < 0.1 * eps);
-      // (a frame that ends on a jump, but for a rounding, reads either side of it)
-      const sides = (x, near) => (near ? [x - near, ...(onJump(x) ? [x - eps, x + eps] : [x + near])].filter((y) => y > from) : []);
+      // (what to ask of a call for that: each moment's two sides, and, where a frame ends on a jump but for a rounding, just before and just after)
+      const sides = (x, near) => (near ? [x - near, ...(onJump(x) ? [x - eps, x + eps] : []), x + near].filter((y) => y > from) : []);
       const worstOf = (rows, call, near = 0) => {
         let worst = null;
         const row = t.of(call);
@@ -762,7 +762,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
           // (the range a page's chart has: the swing for a voltage, from zero for a current)
           const range = of === 'V' ? Math.max(hi - lo, 0.01) : Math.max(most, 1e-2 * loudest, 1e-6 * gross, 1e-9 * s.area);
           rows(n, of).forEach((v, j) => {
-            const about = [ref[j], ...sides(times[j], near).map((x) => all[row(x)]).filter(Number.isFinite)], far = Math.max(0, Math.min(...about) - v, v - Math.max(...about)) / range;
+            const about = [ref[j], ...(near ? all.filter((y, i) => Math.abs(call.trace.t[i] - times[j]) <= 1.001 * near && Number.isFinite(y)) : [])], far = Math.max(0, Math.min(...about) - v, v - Math.max(...about)) / range;
             // (a current as small as the reference's own scale, rtol·|I| + currentAtol, is nobody's reading)
             if (of === 'current' && far * range < 4 * (call.trace.terminals[n].currentScale?.[row(times[j])] ?? 0)) return;
             if (!(far <= bar || (of === 'V' && far * range <= barV)) && (!worst || far > worst.size)) worst = { of, j, size: far, text: `${n}'s ${of} at ${times[j].toPrecision(5)} s: ${v}, ${ref[j]} in one call (the chart's range ${range.toPrecision(3)})` };
