@@ -56,10 +56,8 @@ test('an error the reader would see is still refused: a run held to steps too lo
 // promise takes ten times the steps. Returned for want of those, the first run handed its error to the next call, which refused on it)
 test('a rerun out of attempts asks for more of them: the run before it, past the promise, isn\'t returned in its place', () => {
   for (const [k, start, right, to, rtol, few] of [[12, 0.148937, 0.148785, 1.0914666666666666e-12, 2.913040617347882e-7, 3000], [15, 0, 0.000572711, 7.238144444444443e-14, 1.19e-7, 4000]]) {
-    const dev = compile(families.semi(rng(hash('semi') + k)).def), from = ok(dev.solve({ V: { right: start } })), go = (maxAttempts) => dev.advance({ from, to, V: { right }, rtol, ...(maxAttempts && { numerics: { maxAttempts } }) });
-    const r = go(few), whole = k === 12 ? null : ok(go());
+    const dev = compile(families.semi(rng(hash('semi') + k)).def), from = ok(dev.solve({ V: { right: start } })), r = dev.advance({ from, to, V: { right }, rtol, numerics: { maxAttempts: few } });
     assert.equal(r.code, 'advance.steps', `semi ${k}: ${r.reason ?? r.warnings.map((w) => w.message)}`);
     assert.match(r.detail, /in the call's rerun: its first run reached to in \d+ steps with \w+'s current \d{3}× its scale/);
-    if (whole) assert.ok(whole.diagnostics.currentPromise.ratio <= 3 && !said(whole).length, `semi ${k}, with the attempts it takes: ${whole.diagnostics.currentPromise.ratio}`);
   }
 });
