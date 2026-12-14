@@ -87,3 +87,41 @@ test('the gate\'s impedance at low frequency is its charge capacitance, dQ/dV_G 
     assert.ok(Math.abs(Z.Z.re[q]) < 1e-3 * Math.abs(want), 'nearly lossless this slowly');
   });
 });
+
+// The gate stepped from well below threshold: the film's end nodes fill to what the contacts give them at once, so φ there
+// stops some 50 V_T short of where the plate alone would take it, and the jump's Newton, which overshoots to it, came down
+// an RT an iteration and ran out: "ramp the drive", on a page that only stepped a gate.
+test('the gate stepped from 0 V to above threshold, at once: the film\'s electrons as they were, its ends\' in closed form, then the charge-sheet current', () => {
+  const dev = tft(0, 0.5), off = solved(dev), ends = [0, off.x.length - 1];
+  for (const Vg of [1, 5, -3]) {
+    const r = dev.advance({ from: off, by: 0, V: { gate: Vg } });
+    assert.ok(r.ok, `${Vg} V: ${r.detail}`);
+    const sigma = (g) => Cg * (Vg - Z0 - r.phi[g]);
+    for (const g of ends) { const want = sigmaAt(Vg, g ? 0.5 : 0), n = (F * r.c['e-'][g] * t); assert.ok(Math.abs(sigma(g) - want) <= 1e-9 * Cg * Math.abs(Vg) && Math.abs(n - want) <= 1e-6 * Math.abs(want) + 1e-9 * Cg, `${Vg} V, node ${g}: σ ${sigma(g)}, F n t ${n}, closed form ${want}`); }
+    for (let g = 1; g < ends[1]; g++) {
+      assert.ok(Math.abs(r.phi[g] - off.phi[g] - Vg) < 1e-9, `${Vg} V, node ${g}: φ moved ${r.phi[g] - off.phi[g]}`);
+      assert.ok(Math.abs(r.c['e-'][g] - off.c['e-'][g]) <= 1e-9 * off.c['e-'][g], `${Vg} V, node ${g}: its electrons kept`);
+    }
+    // what came in at the gate left at the contacts
+    const passed = r.impulses[0].terminals, sum = Object.values(passed).reduce((q, p) => q + p.charge, 0);
+    assert.ok(Math.abs(sum) < 1e-9 * Math.abs(passed.gate.charge) + 1e-15, JSON.stringify(passed));
+  }
+  // (L²/μV is 1e-8 s)
+  for (const promise of [false, true]) {
+    const on = dev.advance({ from: off, by: 1e-6, V: { gate: 1 }, promise });
+    assert.ok(on.ok, on.detail);
+    const ss = sigmaAt(1, 0), sd = sigmaAt(1, 0.5), want = ((mu / L) * ((ss * ss - sd * sd) / (2 * Cg) + VT * (ss - sd))) / t;
+    assert.ok(Math.abs(on.terminals.right.current / want - 1) < 3e-3, `promise ${promise}: ${on.terminals.right.current} against ${want}`);
+  }
+});
+
+test('a mobility edited past pinch-off: the channel carried as it is, and the current goes as the mobility', () => {
+  const dev = tft(2, 5), r = solved(dev);
+  for (const f of [0.1, 2]) {
+    const next = dev.edit({ 'materials/film/species/e-/D': f * mu * VT }), c = next.carry(r);
+    assert.ok(c.ok, `×${f}: ${c.detail}`);
+    r.c['e-'].forEach((n, g) => assert.ok(Math.abs(c.c['e-'][g] - n) <= 1e-9 * n, `×${f}, node ${g}: ${c.c['e-'][g]} for ${n}`));
+    const s = next.solve({ from: c });
+    assert.ok(s.ok && Math.abs(s.terminals.right.current / (f * r.terminals.right.current) - 1) < 1e-9, `×${f}: ${s.terminals.right.current} against ${f} × ${r.terminals.right.current}`);
+  }
+});
