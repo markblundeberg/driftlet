@@ -27,7 +27,7 @@ major version.
 - **`solve()` finds its way where it used to say "couldn't find a steady state here".** A semiconductor in water with no supply, a catalyst or
   a carrier lifetime at the top of its slider, a photoanode in the dark, a cell at open circuit, a current past a switch's turning point: a fresh solve could refuse a setting
   that small steps from a nearby one reached. It now takes those steps itself, and better ones first. On a page that met 611 refusals over 253
-  settings of its sliders there are none. A setting with no answer is still refused, in about the time it took before.
+  settings of its sliders there are none. A setting with no answer is still refused, later than in 2.7: in some 0.7 s, 1.6 s at the most, where it took up to 0.5 s (devices of some 200 nodes).
 - **A probe can sit on a face between two regions.** `record: { probes: [{ x, quantity: 'phi' }] }` refused a point that fell exactly on one, so an
   axon cut into regions and read every millimetre showed nothing. The left side is read unless `region` names the other, and where the
   two sides differ the warning `record.face` says what each has. A last probe a rounding past the device's end reads the end.

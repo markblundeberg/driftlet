@@ -1639,7 +1639,7 @@ function policy(model, state, controls, options) {
   const sourced = options.identities === false ? [] : unsupplied(model, controls);
   if (sourced.length) {
     if (!result.ok || sourced.some((t) => Math.abs(vhat(model, controls)[t] - result.state.u[model.layout.terminalSlot[t]]) * model.VT > OFF_SOURCE)) {
-      const g = atItsSource(model, state, controls, options, shares(model, options));
+      const g = atItsSource(model, state, controls, options, sharesOf(model, options));
       if (g.ok) result = g;
       else result = result.ok ? { ok: false, reason: g.reason, fault: { kind: 'newton' }, diagnostics: result.diagnostics } : { ...result, reason: `${result.reason}; and ${g.reason}` };
     }
@@ -1690,7 +1690,7 @@ const stalledCurrent = ({ fault, diagnostics }) => fault?.kind === 'ramp' && !fa
 const TRY = { source: 2500, state: 800, densities: 700, otherEnd: 500, elsewhere: 800, lit: 2000, march: 400, marching: 1200 }, SHARE_SPENT = Symbol('a try\'s share is spent');
 const lit = (model, controls) => { const at = model.driveSample(controls); return model.layout.channels.some((c) => c.lamp >= 0 && at[c.lamp] !== 0); };
 // (share, find) → find(options), stopped where its work passes share: null then, or the reason where a walk had got going.
-function shares(model, options) {
+function sharesOf(model, options) {
   const { budget } = options, n = model.layout.n;
   let passes = 0;
   const work = () => (operatorWork.work / 30 + n * (operatorWork.solves + operatorWork.refinementSteps + passes)) / 1000;
@@ -1706,7 +1706,7 @@ function shares(model, options) {
   };
 }
 function lastly(model, state, controls, options, marching) {
-  const within = shares(model, options);
+  const within = sharesOf(model, options);
   if (marching) { const m = within(TRY.marching, (o) => voltageMarch(model, state, controls, o, true)); return m?.ok ? m : null; }
   const on = within(TRY.state, (o) => fromState(model, state, controls, o));
   if (on) return on; // (stalled, it has shown where its branch ends, and a start elsewhere isn't on it)

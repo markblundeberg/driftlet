@@ -54,7 +54,7 @@ test('a current past a salt\'s limit names the limit, films behind barriers or n
 });
 
 test('where nothing says why, a refusal\'s work is bounded by what its tries have needed', () => {
-  // (in thousands of passes over the rows: steady.js TRY, whose shares add to 4,900 with the last iteration of each)
+  // (in thousands of passes over the rows: steady.js TRY: a cold start's shares in the dark add to 2,400, after the policy's own work)
   for (const [kind, seed] of [['limit', 1], ['limit', 16], ['limit', 37]]) {
     const { dev, call } = drawn(kind, seed), at = () => operatorWork.work / 30, before = at(), r = dev.solve(call);
     assert.equal(r.ok, false);
