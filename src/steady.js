@@ -2178,8 +2178,9 @@ function noSteadyState(model, drive, Vhat) {
     const parts = [...by.map(([c, a]) => a * c.params[0] * Vhat[c.lamp] * c.scale), ...currents.map(([t, x]) => x * Vhat[t])], rate = parts.reduce((t, x) => t + x, 0);
     if (!(Math.abs(rate) > 1e-9 * parts.reduce((t, x) => t + Math.abs(x), 0))) continue;
     const D = model.facts, L = model.layout, names = [...new Set(by.map(([c]) => L.lights[c.lamp - model.terminals.length]))];
-    const species = [...new Set(w.filter(([s, x]) => s < D.ns && x * rate > 0).map(([s]) => L.species[D.stretches.lists[s][0]]))];
-    return { fault: { kind: 'filling', species, lights: names, more: rate > 0 }, reason: `${names.map((n) => `light '${n}'`).join(' and ')} change${names.length > 1 ? '' : 's'} an amount nothing else does, ${describeCombination(model, w)}, at ${rate.toExponential(3)} ${U(model).flux}: no reaction or contact takes it back, so there is no steady state (advance it)` };
+    // (the species whose amounts grow as it goes, whatever the combination's sign; or, where every one of them falls, those)
+    const of = (keep) => [...new Set(w.filter(([s, x]) => s < D.ns && keep(x)).map(([s]) => L.species[D.stretches.lists[s][0]]))], grows = of((x) => x * rate > 0);
+    return { fault: { kind: 'filling', species: grows.length ? grows : of(() => true), lights: names, more: grows.length > 0 }, reason: `${names.map((n) => `light '${n}'`).join(' and ')} change${names.length > 1 ? '' : 's'} an amount nothing else does, ${describeCombination(model, w)}, at ${rate.toExponential(3)} ${U(model).flux}: no reaction or contact takes it back, so there is no steady state (advance it)` };
   }
   return null;
 }

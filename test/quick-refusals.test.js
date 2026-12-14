@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/index.js';
-import { live, semiconductor, units } from '../src/kit.js';
+import { live, ohmic, semiconductor, units } from '../src/kit.js';
 import { CompiledDevice } from '../src/api.js';
 import { operatorWork } from '../src/operator.js';
 import { diode } from './worker-fixtures.js';
@@ -19,6 +19,15 @@ test('light that makes what nothing takes back: no steady state, said before any
     assert.equal(r.code, 'steady.filling', `${kind} ${seed}: ${r.ok ? 'answered' : r.reason}`);
     assert.equal(operatorWork.factorizations, before, `${kind} ${seed}: without a factor`);
   }
+});
+
+// (the left layer's holes are the ones that stay, and the sum the light moves counts the right layer's electrons, which run down, with the other sign)
+test('what is named is what builds up', () => {
+  const twin = semiconductor('Si', { material: 'Si2' }), doping = units.perCm3(1e16), only = (c) => ohmic({ carriers: [c], phi: 'uncharged', V: 0 });
+  const dev = compile({ T: 300, library: [semiconductor('Si'), twin], regions: [{ name: 'n', material: 'Si2', length: 1e-6, donors: doping }, { name: 'p', material: 'Si', length: 1e-6, acceptors: doping }],
+    interfaces: { 'n|p': { step: { species: 'e-', value: 0 }, species: { 'e-': 'blocked', 'h+': 'blocked' }, reactions: ['e-(left) + h+(right) = 0', 'e-(right) + h+(left) = 0'].map((equation) => ({ equation, k0: 1e-5, alpha: 0 })) } },
+    contacts: { left: only('e-'), right: only('h+') }, light: { lamp: { material: 'Si2', rate: 100 } } });
+  assert.match(dev.solve().reason, /the light 'lamp' keeps making holes, and nothing in the device takes them back, so they keep building up/);
 });
 
 test('and it is so: run in time, the amount goes up at the light\'s rate', () => {

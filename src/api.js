@@ -513,6 +513,9 @@ const namedIn = (ctl, k, name) => (k === 'light' ? ['light'] : k === 'V' ? ['V',
 // a call's controls, with the last values of the waveforms that ended in a jump where its state stands
 function lastOf(from, ctl) {
   for (const { k, name, value } of from?.waves?.ended ?? []) if (!namedIn(ctl, k, name)) (ctl[k] ??= {})[name] = value;
+  // (an R alone, on a terminal at a voltage or behind another R, is a new load on the same source, as live()'s set has it. Left to carry.js's
+  // rule 5, which keeps the device as it is, the source would move to V + I·R: 630 V for a diode at 0.65 V given 1 mΩ·m²)
+  for (const name of Object.keys(ctl.R ?? {})) if (from?.controls?.V?.[name] !== undefined && ctl.V?.[name] === undefined && ctl.I?.[name] === undefined) (ctl.V ??= {})[name] = from.controls.V[name];
   return ctl;
 }
 /** (internal, for live()) the controls a state's next call starts from, by number: { V, I, R, light } @param {any} state */
@@ -1054,11 +1057,21 @@ export class CompiledDevice {
     const quick = waves.find(({ w }) => w.repeat && !(periodOf(w) >= 4 * clockResolution(t0)));
     const clockProblem = clockSpanProblem(t0, t1, opts.by) ?? (quick && `${quick.k}.${quick.name}: the waveform repeats every ${periodOf(quick.w)} s, and at t=${t0} s the clock's resolution is ${clockResolution(t0)} s. Move the state's clock near zero with retime(r, 0), and the wave with it (the kit's shift)`);
     let drive = ctl;
+    // (a knot a rounding from the call's end, or from its start, as a frame's clock counts one way and a wave's another, is that end, or that start:
+    // a segment of a few of the clock's ticks is no time to step in, and a jump there stopped the run. last: the wave's first knot so near before t1,
+    // first: its last so near after t0. Then t1 is on last's left, and t0 on first's right)
+    const near = Math.min(16 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1)), 1e-6 * (t1 - t0)), ends = new Map(clockProblem ? [] : waves.map(({ w }) => {
+      const e = nextKnot(w, t1 - near);
+      let first = -Infinity;
+      for (let k = nextKnot(w, t0); k <= t0 + near; k = nextKnot(w, k)) first = k;
+      return [w, { first, last: e < t1 ? e : Infinity }];
+    }));
+    const valueOf = (w, t, side) => { const { first, last } = ends.get(w); return t >= last ? waveAt(w, last, 'left') : t <= first ? waveAt(w, first, 'right') : waveAt(w, t, t === t1 ? 'left' : side); };
     if (!clockProblem && waves.length) {
       drive = (t, side) => {
         const out = { ...(ctl.V && { V: { ...ctl.V } }), ...(ctl.I && { I: { ...ctl.I } }), ...(ctl.R && { R: { ...ctl.R } }), ...(ctl.light && { light: { ...ctl.light } }) };
         // (a jump at the call's end is the next call's: this one ends on its left side)
-        for (const { k, name, w } of waves) out[k][name] = waveAt(w, t, t === t1 ? 'left' : side);
+        for (const { k, name, w } of waves) out[k][name] = valueOf(w, t, side);
         return out;
       };
       // (each knot is asked for as the steps come to it. And t0 is one, under promise: false, where the call starts on a
@@ -1066,15 +1079,10 @@ export class CompiledDevice {
       // with BE, as at a knot inside a call, so a chain of frames meets the corner as the straight call does, rather than
       // rejecting steps whose BDF2 history spans it. A point it runs straight through is none, there or inside the call.
       // A promised call keeps its history at t0, and every point as a knot: either change would move its results)
-      options.breakpoints = { start: options.promise === false && from?.history?.step !== undefined && waves.some(({ w }) => onKnot(w, t0)), after: (t) => {
-        for (let at = t; ;) {
-          const e = waves.reduce((least, { w }) => Math.min(least, nextKnot(options.promise === false ? corners(w) : w, at)), Infinity);
-          // (a corner a rounding short of the call's end, as a table counted from r.time ends beside a to counted from 0, is the
-          // end: a segment of one tick of the clock is no time to step in. A jump there is still a jump)
-          if (!(e < t1 && t1 - e <= 4 * Number.EPSILON * Math.abs(t1)) || waves.some(({ w }) => waveAt(w, e, 'left') !== waveAt(w, e, 'right'))) return e;
-          at = e;
-        }
-      } };
+      options.breakpoints = { start: options.promise === false && from?.history?.step !== undefined && waves.some(({ w }) => onKnot(w, t0) || ends.get(w).first > t0), after: (t) => waves.reduce((least, { w }) => {
+        const { first, last } = ends.get(w), e = nextKnot(options.promise === false ? corners(w) : w, Math.max(t, first));
+        return Math.min(least, e < last ? e : Infinity);
+      }, Infinity) };
       // (linear between its knots, each a breakpoint: no step cap to sample it by, advance's linearDrive)
       options.linearDrive = true;
     }
@@ -1098,7 +1106,7 @@ export class CompiledDevice {
     if (raw.ok) {
       const at = raw.state.time, goesOn = ({ w }) => w.repeat || w.t.at(-1) > at;
       const on = waves.filter(goesOn).map(({ k, name, w }) => ({ k, name, to: w.repeat ? null : w.t.at(-1) }));
-      const ended = waves.filter((x) => !goesOn(x) && waveAt(x.w, at, 'right') !== waveAt(x.w, at, 'left')).map(({ k, name, w }) => ({ k, name, value: waveAt(w, at, 'right') }));
+      const ended = waves.filter((x) => !goesOn(x) && waveAt(x.w, at, 'right') !== valueOf(x.w, at, 'left')).map(({ k, name, w }) => ({ k, name, value: waveAt(w, at, 'right') }));
       const all = [...new Set([...said, ...past.map(keyOf)])];
       if (on.length || ended.length || all.length) raw.state.waves = { ...(on.length && { on }), ...(ended.length && { ended }), ...(all.length && { said: all }) };
       const dropped = (from?.waves?.on ?? []).filter(({ k, name }) => !(k === 'light' ? ['light'] : ['V', 'I', 'R']).some((kind) => ctl[kind]?.[name] !== undefined));

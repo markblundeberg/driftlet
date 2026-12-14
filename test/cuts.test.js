@@ -228,6 +228,23 @@ test('a fast wave and a far to: a frame asks for the knots it steps to; ten peri
   assert.deepEqual([late.ok, late.code], [false, 'advance.clock']);
 });
 
+// (a frame's clock counts one way and the wave's knots another, so a jump falls a tick or two before or after a frame's end: the call stepped across
+// those ticks, or was refused there. The jump is that end's, the next frame begins with it, and no frame is lost between two)
+test('a jump of a wave a few ticks of the clock from a frame\'s end is at that end', () => {
+  const tick = 2 ** -48; // (the clock's at 16 to 32 s)
+  for (const promise of [true, false]) for (const off of [-3, -1, 0, 1, 3]) {
+    const start = retime(rest, 19), jump = 20 + off * tick, wave = { t: [19, jump, jump, 25], values: [0, 0, 1, 1] };
+    const a = ran(dev.advance({ from: start, to: 20, V: { right: wave }, promise, record: { every: 0.25 } }), `${off} ticks`);
+    assert.deepEqual([a.time, a.terminals.right.V, (a.impulses ?? []).length, a.trace.t.at(-1)], [20, 0, 0, 20], `${off} ticks: before the jump`);
+    const b = ran(dev.advance({ from: a, to: 21, V: { right: wave }, promise }), `${off} ticks, on`);
+    assert.deepEqual([b.terminals.right.V, b.impulses?.length, b.impulses?.[0].time], [1, 1, 20], `${off} ticks: after it`);
+    near(b.impulses[0].terminals.right.charge, C, 1e-9 * C, 'the jump\'s charge');
+  }
+  // (a pulse that ends so stays ended in a call that doesn't name it)
+  const over = ran(dev.advance({ from: retime(rest, 19), to: 20, V: { right: { t: [19, 19.5, 19.5, 20 - tick, 20 - tick], values: [0, 0, 1, 1, 0] } }, promise: false }));
+  assert.equal(ran(dev.advance({ from: over, to: 21, promise: false })).terminals.right.V, 0);
+});
+
 test('check(r) judges a run where it stopped, at a cutoff or a budget, not where it was to go', () => {
   for (const how of [{ until: { V: { right: 0.2 } } }, { step: 1e-3, budgetMs: 0 }]) {
     const r = ran(dev.advance({ from: rest, I: { right: 100 * C }, by: 5e-3, ...how })), kept = check(r).items.find((x) => x.name === 'conservation');

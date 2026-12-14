@@ -833,6 +833,11 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
 - `concentrationAtol`, the excursion weight past 40 RT, and the zero-crossing scale Z are in
   advance.js's head. Excursions are kept by class of reference, not by terminal: rows × classes a
   step, where a myelinated axon has 162 ports at one voltage.
+- **Where a budget may stop a run:** on an accepted step, its own ledger returned (a turned-back attempt writes over it), and not among
+  steps under 128 of the clock's grains (32 under `promise: false`): the next call starts on a whole grain, and a history of steps a few
+  grains long was 55 times `rtol` off at 300 s. It steps on, up to 2,000 steps; a promise no frame can keep there is refused (`advance.clock`).
+- **A wave's knot within 16ε of a call's end or start is that end, or that start** (api.js `ends`): a frame's clock counts one way and
+  the wave's another, and the few ticks between were no segment to step in.
 - **A frame that begins on a knot** (`promise: false`) restarts with BE at the step its state proposes
   (`history.next`), as a knot inside a call does. **Rejected: from `startingStep`:** the smallest box's crossing
   time, 1e-12 s on a 0.1 nm grid, and 26 doublings a frame. A knot the drive goes straight through is none:

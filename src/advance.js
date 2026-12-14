@@ -734,6 +734,8 @@ const COLD_STEPS = 100;
 // What a jump's projection may take, where the caller names no maxIterations: a current let go from far past its reaction's exchange current, a battery's at its
 // limit, brings an overpotential of 80 RT down an exponential, 1/α RT an iteration.
 const JUMP_ITERATIONS = 120;
+// The grains of the clock a step is long where a frame may end on it (the budget's stop, in the steps' loop).
+const GRAINS = 128;
 // each terminal whose V is an unknown at the voltage the c0 written gives it with no current (Map terminal → V̂), or null
 // where the start's chain finds none
 function seedVoltages(model, controls) {
@@ -994,6 +996,13 @@ function attemptRun(model, state, drive, options, control, leases) {
   let changes, eqn, energy, dtLast = 0, lastStep = 0, switched = false, relit = false, lastTried = Infinity;
   let open = null, opening = null; // (the opening, and the last one's once a step was accepted below where it began: openingNext, below)
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
+  // The last accepted step's ledger, kept where an attempt that may be turned back would write over it, and put back where the call ends on that step.
+  const ledgerKept = [coarseI, coarseD, coarseSupply, coarseTies].map((v) => [v, new Float64Array(v.length)]);
+  let resolutionKept = 0;
+  function lastLedger(keep) {
+    for (const [v, kept] of ledgerKept) if (keep) kept.set(v); else v.set(kept);
+    if (keep) resolutionKept = currentResolution; else currentResolution = resolutionKept;
+  }
   // Each carried Gauss row's allowance (state.gaussAllowance, per row, 0 elsewhere): the largest floor,
   // rowTol·gross + levelTol·sensitivity, the row has had at a state of this trajectory since its residual was
   // last set absolutely. A step carries that residual unrepaired (step-equation.js, its head), so it is a
@@ -2806,7 +2815,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // ---- until (src/until.js): each condition's reading, at a state the steps reached ----
   // (a V: its unknown, or the drive's where held. A current: the drive's where held; under the promise the state's
   // reading, as the result's; else the step's ledger's)
-  let met = null, sought = 0;
+  let met = null, sought = 0, overrun = 0;
   const watch = opts.until ? watcher(opts.until.map((c) => ({ ...c, terminal: model.terminals[c.terminal].name, anew: c.of === 'current' && kinds[c.terminal] !== 'I' })), opts.until.map((c) => (c.of === 'V' ? (opts.rtol + opts.atol) * model.VT : opts.rtol * Math.abs(c.level) + currentAtol[c.terminal]))) : null;
   const watched = new Float64Array(opts.until?.length ?? 0), untilI = new Float64Array(nT);
   const currents = watch && opts.until.some((c) => c.of === 'current' && kinds[c.terminal] !== 'I');
@@ -2871,7 +2880,16 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (fixed && diagnostics.accepted > 0 && !apart) {
           return underflowFail(`step size underflows at t=${time}: the accepted step of ${dtLast.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}. Shift the state and drive to a clock near zero with retime`, { kind: 'clock' });
         }
-        if (apart && !(rejecting && time + step === time)) {
+        // (nor, for a while, among steps the clock tells apart only coarsely: the next call starts on a whole grain of it, and where a step is a few
+        // of them long its history is that far out of step, a current by percents. The steps after a jump grow past that in a few dozen. A run
+        // whose steps stay so short is cut all the same, but for a promise no frame could keep)
+        const fine = !(dtLast > 0) || Math.min(dtLast, depth >= 2 && hOldest > 0 ? hOldest : Infinity) >= (promised ? GRAINS : GRAINS / 4) * clockResolution(time);
+        const coarse = apart && !fine && overrun++ < 2000;
+        if (apart && !fine && !coarse && promised && dtLast < (GRAINS / 8) * clockResolution(time)) {
+          return underflowFail(`step size underflows at t=${time}: steps of ${dtLast.toPrecision(3)} s are too few of the clock's grains (${clockResolution(time).toPrecision(3)} s) for a frame to end among them and keep its promise${lastRejection()}. Shift the state and drive to a clock near zero with retime`, { kind: 'clock' });
+        }
+        if (apart && !coarse && !(rejecting && time + step === time)) {
+          if (rejecting && diagnostics.accepted > 0) lastLedger(false);
           budgetStop = { elapsed, time };
           break;
         }
@@ -3021,6 +3039,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const stalled = recordStall(attempts, false, h);
     if (stalled) return stalled;
     diagnostics.accepted++;
+    if (control.budget) lastLedger(true);
     const cut = sought > 0 || nearly;
     if (watch) { const k = watch.commit(h, watched); if (k >= 0 && !met) met = { k }; sought = 0; }
     rejecting = 0;

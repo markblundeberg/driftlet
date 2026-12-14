@@ -32,6 +32,9 @@ voltage table, `until` in a frame loop, or a square wave, update.
 - **A cutoff stops a run however the run is called.** With `until`, a frame that ended within 26 µV of its level forgot which side it came from, and
   the loop charged past it. Under `promise: false` the last rows of its record could come out of order, and a cutoff close to a battery's limit could be looked for
   for minutes.
+- **A frame stopped by its budget could report a current that wasn't flowing,** under `promise: false`: that of a time step it had just turned back, 15 A/m²
+  where 11 was given. Its voltages and its state were right.
+- **`R` named alone changes the load and keeps the source.** The source moved instead, to hold the current as it was, so a page's load slider did nothing.
 - **A film behind a high barrier no longer keeps the level it started at.** Two films joined through some 50 RT or more, one fed only by a very slow
   reaction, came back as steady with that film where the cold start put it, up to 0.6 V off. `solve()` now solves for it and says how
   long the device would take to get there (`solve.slow`), or refuses.
@@ -66,6 +69,7 @@ voltage table, `until` in a frame loop, or a square wave, update.
   one call does. Ramps frame after frame under the promise no longer slow to a stop.
 - **A battery run past full or empty in a live page** says which limit it met and can be let go or turned round; it blamed the clock, and the run was over.
   A cell stepped late in a run goes on too.
+- **A square wave no longer stops a run played in frames** where one of its jumps falls within the clock's rounding of a frame's end.
 - **A transistor's gate can be stepped by volts,** any large step of a voltage being taken in parts where it was refused (`advance.jump`), and its mobility changed
   past pinch-off. **A spectrum at open circuit** answers below 1 Hz for a diode or a solar cell.
 - **Runs come to rest quickly:** a membrane between double layers takes 180 steps where it took 36,000.
