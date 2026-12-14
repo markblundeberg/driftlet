@@ -216,7 +216,9 @@ alignment.js solves for φ̂; their heads say what is admitted and what is refus
 - Where nothing pumps it, the rest is the run-down device (an axon's, its ions mixed).
 
 **What each verb does with a drive.** Impedance at a held current excites δ(I/F) and reads Z = δV/δI
-from the terminal's unknown; behind R its Y is per volt of the source. Stability freezes the drive:
+from the terminal's unknown; a point its pencil loses there (open circuit at low ω, the terminal joined
+to the rest by a junction's leak alone) is read with the terminal at its voltage (`heldToo`). Behind R its
+Y is per volt of the source. Stability freezes the drive:
 at a held current a terminal-coupled mode is a pole of Z, a zero of the voltage-held Y(s). Branch
 traces in a current (a voltage fold is then an ordinary point); behind R `to`, the step and dVds are
 the source's volts, and points carry `source` beside the device's V.
@@ -726,9 +728,12 @@ continuity (clusters.js). With every terminal at a voltage it reads the charge r
 **Rejected: feeding the computed previous charge increment back into it:** that increment is
 round-off, and the row divides it by h. With a driven terminal it keeps the history term.
 
-**A jump** projects Gauss, ties and closures in one Newton solve at kept amounts, with no
-continuation; where it fails, the refusal says what reaches the drive instead (a ramp, or solve's
-state). `state.impulses` has each terminal's charge.
+**A jump** projects Gauss, ties and closures in one Newton solve at kept amounts; where that fails,
+the refusal says what reaches the drive instead (a ramp, or solve's state). `state.impulses` has each
+terminal's charge.
+- What it ends in depends on the drive and the kept amounts alone, so where Newton runs out the drive
+  goes there in parts, each projected from the last (`across`): a depleted channel's contact node under a
+  stepped gate overshoots to e^30 of its electrons, and one Newton comes back 1 RT an iteration.
 - Its Newton starts with a held contact box's φ̂ moved with its held levels, and caps an iteration
   by the largest change of a store's input. **Rejected: capping the potentials' change:** a jump
   moves them all together while the kept amounts fix each ζ, so a 50 V jump would crawl.
@@ -1702,6 +1707,8 @@ charge edited beside sealed ions where its field can't be put on the rows.
 - The clock is kept, and Gauss's [stable form](#gausss-rows-as-their-change); the BDF2 history
   isn't. The carried currents are the Shockley–Ramo reading. **Rejected: reading them as a steady
   state's,** from the contact boxes' supplies, wrong off a steady state by a factor.
+- A solve replaces both the step and the currents, most of a carry's time at ε = 0, so `live()`'s edits
+  that are solved at once start without (`starts`; api.js), and from the whole carry where that fails.
 - Its status is `'carried'`, which impedance, stability and branch refuse: solve from it first.
 
 **A model's key** hashes the definition and the compiled records: a function by its source, but a
