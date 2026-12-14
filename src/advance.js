@@ -946,18 +946,22 @@ function attemptRun(model, state, drive, options, control, leases) {
       if ((controls.V?.[terminal.name] ?? terminal.V) === volts) V[k] = scaled;
     }
   }
-  // Whether the start's drive sample is on the line the drive follows from t0, lo past it, to the rounding of the waves'
-  // largest values (breakpoints.most), and under promise: false to the 1e-9 its breakpoints leave a point out for.
+  // A start lo past t0 (own): the drive there, on the line it follows from t0, into nextV; and whether the state's own sample is on
+  // that line, to the rounding of the waves' largest values (breakpoints.most) and, under promise: false, to the 1e-9 its
+  // breakpoints leave a point out for.
   function onLine(lo) {
     const edge = Math.min(after(t0), t1);
     if (!(edge > t0)) return false;
     const far = new Float64Array(L.drives), most = new Float64Array(L.drives);
     if (asked?.most) setDrive(most, asked.most);
     sampleDrive(far, edge, 'left');
-    return old.V.every((v, k) => {
-      const rise = far[k] - nextV[k], size = Math.max(Math.abs(v), Math.abs(nextV[k]), Math.abs(far[k]), Math.abs(most[k]));
-      return Math.abs(v - nextV[k] - rise * (lo / (edge - t0))) <= 8 * Number.EPSILON * size + (opts.promise === false ? 1e-9 * Math.abs(rise) : 0);
-    });
+    let on = true;
+    for (let k = 0; k < far.length; k++) {
+      const rise = far[k] - nextV[k], size = Math.max(Math.abs(old.V[k]), Math.abs(nextV[k]), Math.abs(far[k]), Math.abs(most[k]));
+      nextV[k] += rise * (lo / (edge - t0));
+      on &&= Math.abs(old.V[k] - nextV[k]) <= 8 * Number.EPSILON * size + (opts.promise === false ? 1e-9 * Math.abs(rise) : 0);
+    }
+    return on;
   }
   // Whether the drive, linear between its knots, leaves t0 as the state's last step (h, from V) came to it: every
   // entry's slope the same, to 1e-9 of it and the rounding of V over h.
@@ -1108,7 +1112,8 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (invalidStart) return fail(`the starting state ${invalidStart}`, outside(model, old.u, old.uLo, old.V)?.fault ?? { kind: 'state' });
       allow(old.ws);
       switched = !sameV(old.V, nextV);
-      // (a state a budget or a condition stopped inside a ramp: its drive is the ramp's at its own time, not at t0, and no jump)
+      // (a state a budget or a condition stopped inside a ramp: its drive is the ramp's at its own time, not at t0, and no jump; and a
+      // jump there is to the new drive at that time)
       if (switched && own && opts.linearDrive === true && onLine(own.since - (t0 - own.origin))) { switched = false; nextV.set(old.V); }
       // (a history of Gauss's mode alone, { gaussFirst: true }, no step behind it: a call of no duration's
       // jump, whose state has no BDF2 history but whose steps would have begun in the form, below)
@@ -2137,8 +2142,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     // far off its scale.)
     let reading;
     while (trace.next < recorded.length && recorded[trace.next] <= time) {
-      const at = recorded[trace.next++];
-      if (dense && at < time) { denseRecord(at, h, q, hp); continue; }
+      // (a dense step's end is its own reading; whether it reaches another row is the segment's clock's to say: read past the step's end by
+      // part of a tick, a row was 13% off. One the clock reads here and the run hasn't come to waits for the next step, or for the steps' end, below)
+      const at = recorded[trace.next], past = at - origin - tau, landed = !dense || (at === time && (met || Math.abs(past) <= 1e-6 * h));
+      if (!landed && past > 0) break;
+      trace.next++;
+      if (!landed) { denseRecord(at, h, q, hp); continue; }
       trace.t.push(at);
       if (reading === undefined && !promised) reading = null; // (the step's ledger current)
       if (reading === undefined) {
@@ -2223,7 +2232,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // reads the drive there. The steps are then the unrecorded call's to the bit, where landing on each record
   // time would cut a step and let a fine record grid set the steps.
   function denseRecord(at, h, q, hp) {
-    const s = at - origin - tauBefore;
+    const s = Math.min(at - origin - tauBefore, h);
     // (the step's interpolant's weights on the states at t_{n−1}, t_n and t_{n+1}: BDF2's quadratic, BE's line)
     const w0 = q > 0 ? (s * (s - h)) / (hp * (hp + h)) : 0, w1 = q > 0 ? -((s + hp) * (s - h)) / (hp * h) : 1 - s / h, w2 = q > 0 ? (s * (s + hp)) / (h * (h + hp)) : s / h;
     sampleDrive(trace.denseV, at, 'right');
@@ -3303,6 +3312,9 @@ function attemptRun(model, state, drive, options, control, leases) {
       } else cappedLast = false;
     }
   }
+
+  // (a row the clock reads where the run stopped, part of a tick past it, has no next step to be in: its last one's end)
+  if (denseTrace && lastInfo) while (trace.next < recorded.length && recorded[trace.next] <= time) denseRecord(recorded[trace.next++], lastInfo.h, lastInfo.older ? lastInfo.h / lastInfo.last : 0, lastInfo.last);
 
   // The returned reading at the final state: each current from the state (λ fresh there), its error from the
   // carried E (∇I·E, errorsAt: λ doesn't move with the state), and its resolution: how far the reading moves,

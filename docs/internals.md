@@ -971,8 +971,8 @@ steps). At 100 s two times closer than 1.4e-14 s are one, and a fast device step
   rounded time, its rise over a short step was percents off, and from 1 s a junction's triangle wave took no first step.
 - A call that stops between two ticks hands on `state.clock`, `{ reads, origin, since }`, and the next goes on in the segment. The
   drive it finds is the line's at `origin + since`, not at `time`; `onLine` tells that from a jump.
-- **Rejected: the rounding alone** (`time` and a remainder): `tau` begins near zero in every frame, finer than one call's, so a run whose
-  steps collapse has nothing to stop it where one call refuses.
+- **Rejected: the rounding alone** (`time` and a remainder): `tau` begins near zero in every frame, finer than one call's, and a run whose
+  steps collapse, a held current's past Sand's time, is followed twice as far before it is refused (185 one-attempt frames for 90).
 
 What does depend on it is what is said in absolute times: a `to`, a knot, a record time are as good as their doubles, and a
 repeating wave written late has a period rounded to the grain. (And to a tick, how long a current's scale is held past its zero,

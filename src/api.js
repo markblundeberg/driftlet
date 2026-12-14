@@ -1074,8 +1074,10 @@ export class CompiledDevice {
     // (a knot a rounding from the call's end, or from its start, as a frame's clock counts one way and a wave's another, is that end, or that start:
     // a segment of a few of the clock's ticks is no time to step in, and a jump there stopped the run. last: the wave's first knot so near before t1,
     // first: its last so near after t0. Then t1 is on last's left, and t0 on first's right. But none is t0 where the state came to it by
-    // its own steps, between two ticks, state.clock: a knot ahead is ahead, and one the clock reads there is behind it)
-    const near = Math.min(16 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1)), 1e-6 * (t1 - t0)), between = ownClock(from, t0, t1) !== null, ends = new Map(clockProblem ? [] : waves.map(({ w }) => {
+    // its own steps, between two ticks, state.clock: a knot ahead is ahead, and one the clock reads there is behind it. And no nearer
+    // than a quarter of the wave's shortest stretch: late on the clock a whole pulse is as near)
+    const rounding = Math.min(16 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1)), 1e-6 * (t1 - t0)), between = ownClock(from, t0, t1) !== null, ends = new Map(clockProblem ? [] : waves.map(({ w }) => {
+      const near = w.t.reduce((m, t, k) => (k > 0 && t > w.t[k - 1] ? Math.min(m, (t - w.t[k - 1]) / 4) : m), rounding);
       const e = nextKnot(w, t1 - near);
       let first = -Infinity;
       for (let k = between ? Infinity : nextKnot(w, t0); k <= t0 + near; k = nextKnot(w, k)) first = k;

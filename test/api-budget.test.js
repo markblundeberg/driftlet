@@ -273,17 +273,17 @@ test('a budget stops among steps under the absolute clock\'s grain, and the next
   const dev = compile(saltDef()), late = 1e6, step = 1e-12, grain = 2 ** -33, rest = dev.advance({ to: 0 });
   ticking(t);
   const chain = (t0) => {
-    let r = retime(rest, t0), n = 0, still = 0;
+    let r = retime(rest, t0), steps = 0, still = 0;
     do {
       r = dev.advance({ from: r, to: t0 + grain, step, promise: false, budgetMs: 0 });
       assert.ok(r.ok, r.detail);
-      n++;
+      steps += r.diagnostics.accepted;
       if (r.time === t0) still++;
     } while (!r.done);
-    return { n, still, r };
+    return { steps, still, r };
   };
   const there = chain(late), here = chain(0);
-  assert.deepEqual([there.n, here.n, here.still], [117, 117, 0]);
+  assert.deepEqual([there.steps, here.steps, here.still], [117, 117, 0]);
   assert.ok(there.still > 50, `${there.still} frames while the clock read ${late} s`);
   assert.equal(there.r.time, late + grain);
   same(there.r.state.u, here.r.state.u, 'u');
