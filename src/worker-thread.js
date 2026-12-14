@@ -9,11 +9,11 @@
 // is called with a port: { postMessage(m), and onmessage or addEventListener('message') } (a Node
 // worker_threads parentPort, wrapped; test/fixtures/live-worker.js).
 //
-// Messages in: { id, op, device, arg }, op one of compile (arg the definition), regrid, edit, solve,
+// Messages in: { id, op, device, arg, of }, op one of compile (arg the definition), regrid, edit, solve,
 // advance, impedance, stability, branch, carry (arg as the verb's, from given as a state), start (a carry for a solve alone, live()'s), release
-// (forget the device). Out: { id, ok: true, value } or { id, ok: false, error: { name, message } }; a
+// (forget the device); of, with a carry or a start, the released device its state is of: { device, definition }. Out: { id, ok: true, value } or { id, ok: false, error: { name, message } }; a
 // device's value is { device: id, definition, terminals, x, gating }, a result's { result, armor, call }.
-import { compile, ownerOf, armorOf, claimState, starts } from './api.js';
+import { compile, ownerOf, armorOf, claimState, kinOf, starts } from './api.js';
 
 const VERBS = new Set(['solve', 'advance', 'impedance', 'stability', 'branch', 'carry']);
 
@@ -23,23 +23,29 @@ const VERBS = new Set(['solve', 'advance', 'impedance', 'stability', 'branch', '
  */
 export function serve(port) {
   const devices = new Map();
-  let next = 1;
+  // (the last released device a carry asked for, compiled again: a run of carries from it compiles it once)
+  let next = 1, revived = { device: 0, dev: /** @type {any} */ (null) };
   const describe = (dev) => {
     const id = next++;
     devices.set(id, dev);
     return { device: id, definition: dev.definition, terminals: dev.terminals, x: dev.x, gating: dev.gating };
   };
-  const answer = ({ id, op, device, arg }) => {
+  const held = (dev, of) => {
+    if (!of) return devices.values();
+    if (revived.device !== of.device) revived = { device: of.device, dev: kinOf(dev, of.definition) };
+    return [revived.dev];
+  };
+  const answer = ({ id, op, device, arg, of }) => {
     if (op === 'compile') return describe(compile(arg));
     const dev = devices.get(device);
     if (op === 'release') return void devices.delete(device);
     if (!dev) throw new Error(`driftlet/worker: no device ${device} in the worker (released or never compiled)`);
     if (op === 'regrid' || op === 'edit') return describe(dev[op](arg));
-    if (op === 'start') { claimState(dev, arg, devices.values()); return posted(starts.get(dev)(arg)); }
+    if (op === 'start') { claimState(dev, arg, held(dev, of)); return posted(starts.get(dev)(arg)); }
     if (!VERBS.has(op)) throw new Error(`driftlet/worker: no such request '${op}'`);
     // (a state posted here is a copy, which keeps no device: carry finds its device among those held here,
-    // by its key, in dev's lineage)
-    if (op === 'carry') claimState(dev, arg, devices.values());
+    // by its key, in dev's lineage, or the released one it's of, compiled again)
+    if (op === 'carry') claimState(dev, arg, held(dev, of));
     const r = op === 'carry' ? dev.carry(arg) : arg === undefined ? dev[op]() : dev[op](arg);
     return posted(r);
   };

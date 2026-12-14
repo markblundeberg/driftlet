@@ -491,5 +491,4 @@ console.log(`in ${seen.x.length > 100 ? 'many frames' : 'a few'}: ${s.terminals.
   `ghkCurrent`; `henderson`, `planck` (liquid junctions); `vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge`;
   `describe`, `check`, `dissipation`; `live`, `statusLine`, `traces`, `particles`; `perovskiteCell`. Its pages have the rest.
 - `driftlet/plot`: `lineChart`, `terminalCurve`, `bandDiagram`, `levelChart`, `themeColor`.
-- `driftlet/worker`: `compileInWorker(def)`; `old.release()` frees a device an edit replaced (carry its states
-  first).
+- `driftlet/worker`: `compileInWorker(def)`; `old.release()` frees a device an edit replaced.

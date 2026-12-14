@@ -1736,7 +1736,8 @@ any other, naming carry.
   lineage token. **Rejected: `WeakRef`s there:** one keeps its target until the job that read it
   ends, so a synchronous sweep of edits holds every model.
 - In a Worker a state arrives as a copy, found by its key among the devices the Worker holds, and
-  `live()` releases each one an edit replaced. **Rejected: waiting for the page's
+  `live()` releases each one an edit replaced. A released device's state comes with the device's definition,
+  which the Worker compiles again (it keeps the last one). **Rejected: waiting for the page's
   `FinalizationRegistry`,** which may not run for many ticks.
 
 **What carry keeps.**

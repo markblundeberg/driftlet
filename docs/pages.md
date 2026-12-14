@@ -61,7 +61,7 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   one; an old one's calls reject), so a slider holds one device's worth there, as on the page. Without `live`, `compileInWorker(def)` in `driftlet/worker` is the same device as
   `compile(def)`'s with each verb a promise, and its results take every helper here; a page that
   edits it as a slider moves frees each replaced device with `old.release()`, as `live` does: its calls then reject, and its
-  states no longer carry, so carry the last one onto the new device first.
+  states still carry, quickest before the release.
 
 ```js
 import { units } from 'driftlet';
@@ -113,10 +113,9 @@ definition in a Web Worker and resolves with a device that reads as `compile(def
   the same options, resolving with the same result to the last bit. A wrong call rejects with the
   same `CallError`.
 - **`edit(patch)` and `regrid(grid)`** resolve with a new device in the same Worker (a new Worker
-  costs about 0.2 s to start). Its `carry` takes the states of every device of its lineage the
-  Worker still holds.
-- **`release()`** frees a device an edit or a regrid replaced: its calls then reject, and its
-  states no longer carry. Carry the state you'll start from onto the new device first.
+  costs about 0.2 s to start). Its `carry` takes the states of every device of its lineage.
+- **`release()`** frees a device an edit or a regrid replaced: its calls then reject. Its states still
+  carry, but the Worker compiles the device again for that, so carry the one you'll start from first.
 - **`close()`** stops the Worker; every promise still owed, and every call after, rejects.
 
 States cross both ways: a Worker result's state is `from` for the page's own `compile(def)` of the

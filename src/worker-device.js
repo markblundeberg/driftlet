@@ -38,13 +38,13 @@ class Link {
     for (const o of owed) o.reject(new CallError(message));
   }
   get closed() { return this.#closed; }
-  request(op, device, arg) {
+  request(op, device, arg, of) {
     return new Promise((resolve, reject) => {
       if (this.#closed) return reject(new CallError(`${op}: the worker was closed (dev.close()): compile again, compileInWorker(def)`));
       const id = this.#next++;
       this.#owed.set(id, { resolve, reject });
       try {
-        this.#w.postMessage({ id, op, device, arg });
+        this.#w.postMessage({ id, op, device, arg, ...(of && { of }) });
       } catch (error) {
         this.#owed.delete(id);
         reject(new CallError(`${op}: can't be sent to a worker (${error?.message ?? error}): a definition and a call's options are plain data, with no functions`));
@@ -87,8 +87,8 @@ function startWorker() {
 
 const registry = typeof FinalizationRegistry === 'function' ? new FinalizationRegistry(({ link, device }) => link.release(device)) : null;
 const RELEASED = (op) => `${op}: this device was released (dev.release()), freed in its worker: use the device it was edited or regridded into, or compile again`;
-// (each state a WorkerDevice returned → that device, so a carry of a released device's state is refused
-// as that, not as a copy: the worker no longer holds the model the state belongs to)
+// (each state a WorkerDevice returned → that device, so a carry of a released device's state sends its
+// definition along: the worker no longer holds the model the state belongs to, and compiles it again)
 const stateDevices = new WeakMap();
 
 // a call's options as posted: from as a state (a result's, refused as the device would refuse it)
@@ -103,9 +103,10 @@ function posted(verb, opts) {
 
 /** A compiled device whose verbs run in a Web Worker (compileInWorker): each a promise of the same result. */
 export class WorkerDevice {
-  #link; #info; #local = null; #released = false;
-  /** @param {Link} link @param {any} info (internal: made by compileInWorker, regrid and edit) */
-  constructor(link, info) {
+  #link; #info; #lineage; #local = null; #released = false;
+  /** @param {Link} link @param {any} info (internal: made by compileInWorker, regrid and edit) @param {object} [lineage] (as api.js's) */
+  constructor(link, info, lineage = {}) {
+    this.#lineage = lineage;
     this.#link = link;
     this.#info = info;
     registry?.register(this, { link, device: info.device }, this);
@@ -129,8 +130,13 @@ export class WorkerDevice {
     const { arg, from } = verb === 'carry' ? posted('carry', { from: args[0] }) : posted(verb, args[0]);
     // (a first argument that isn't an options object is a 1.x form, which the device refuses in its own words)
     if (args.length > 1 && typeof args[0] === 'object' && args[0] !== null) throw new CallError(`${verb} takes one options object, with every option in it: dev.${verb}({ from: r, … }) (a second argument would be ignored)`);
-    const value = await this.#link.request(op, this.#info.device, verb === 'carry' ? arg.from : arg);
+    const value = await this.#link.request(op, this.#info.device, verb === 'carry' ? arg.from : arg, verb === 'carry' ? this.#releasedOf(arg.from) : undefined);
     return this.#adopt(value, verb === 'carry' ? null : from);
+  }
+  // (the released device of this one's lineage a state is of, for the worker to compile again)
+  #releasedOf(state) {
+    const source = state && typeof state === 'object' ? stateDevices.get(state) : undefined;
+    return source && source !== this && source.#released && source.#lineage === this.#lineage ? { device: source.#info.device, definition: source.#info.definition } : undefined;
   }
   #adopt({ result, armor, call }, from) {
     const dev = this, here = () => this.#here();
@@ -146,7 +152,7 @@ export class WorkerDevice {
   }
   async #derived(op, arg) {
     if (this.#released) throw new CallError(RELEASED(op));
-    return new WorkerDevice(this.#link, await this.#link.request(op, this.#info.device, arg));
+    return new WorkerDevice(this.#link, await this.#link.request(op, this.#info.device, arg), this.#lineage);
   }
 
   /**
@@ -193,8 +199,6 @@ export class WorkerDevice {
   carry(state) {
     if (arguments.length !== 1 || state === undefined || state === null) return Promise.reject(new CallError('carry takes one state: dev.carry(r.state) (or a result r), a state of a device this one was made from by regrid or edit, or made with it from one'));
     if (isResultValue(state) && !state.ok) return Promise.reject(new ResultError(`carry: the result is a failed ${state.kind}, which has no state: ${state.reason}`));
-    const source = stateDevices.get(isResultValue(state) ? state.state : state);
-    if (source && source !== this && #released in source && source.#released) return Promise.reject(new CallError("carry: the state's device was released (dev.release()), which freed its model in the worker, so its states no longer carry: carry each state you still need before releasing its device"));
     return this.#verb('carry', [state]);
   }
   /**
@@ -217,9 +221,9 @@ export class WorkerDevice {
   /**
    * Frees this device in its Worker now (its compiled model) rather than when the page's side collects
    * it: for a device an edit or a regrid replaced. Its calls after reject with a CallError; results it
-   * returned keep their readouts, but their states no longer carry (a carry of one rejects, saying so),
-   * so carry each state you still need first, as live() does. The Worker and the rest of its devices
-   * run on (close() stops them all).
+   * returned keep their readouts, and their states still carry (the Worker compiles this device again for
+   * that, so a carry before the release is quicker). The Worker and the rest of its devices run on
+   * (close() stops them all).
    */
   release() {
     if (this.#released) return;

@@ -577,6 +577,12 @@ export function claimState(dev, state, candidates) {
     if (m && lineages.get(m) === mine && familyHas(m, state.modelKey)) return void stateOwners.set(state, m);
   }
 }
+/**
+ * (internal, for worker-thread.js) A device of dev's lineage compiled again from its definition: one the
+ * page released, whose state it now carries.
+ * @param {CompiledDevice} dev @param {Definition} def
+ */
+export const kinOf = (dev, def) => new CompiledDevice(def, lineages.get(internalsOf(dev).model));
 const RETIRED_READS = {
   current: "r.current (1.x: the right contact's current toward +x) became r.terminals.right.current, into the device: its negative",
   terminalVoltage: 'r.terminalVoltage became r.terminals.right.V − r.terminals.left.V',
