@@ -5,6 +5,16 @@ major version.
 
 ## Unreleased
 
+- **A page that hands each frame a waveform of its own keeps up.** With `promise: false`, a ramp a frame from the last value to the slider's, or
+  a sine cut into pieces, restarted from the smallest steps every time: a memristor's film at 25 ms a frame ran 10 ms of its time in 60 frames
+  on a free computer, and now runs 1.9 s. Frames cost about what the same drive costs as one call. Points a waveform goes straight through no longer count as
+  corners there.
+- **Ramps frame after frame no longer slow to a stop under the promise** (the default). Once one frame had rerun for its accuracy, each swing of
+  the drive made the next frames' steps shorter; and a frame whose waveform ended a rounding short of `to` could be refused inside that
+  rounding. A supercapacitor under a slider's ramps was, on its thirteenth frame, and now runs on.
+- **A run that falls behind its page says so,** `advance.behind`: ten frames in a row stopped by `budgetMs`, each asking for a new end, at under
+  half the speed asked for. `statusLine` shows the learner "This computer can't keep up", with the speed, and the author's `fix` says how much of
+  the device's time a frame does reach.
 - **A `lineChart` of one curve shows its `label`.** It was left out, so a page that marked its only curve `label: 'formula'` said so nowhere on the plot.
 - **Letting go of a drive mid-decay, and running on to rest, takes a half to a seventh of the steps** where the call before had been read
   mid-decay and had to rerun: its careful steps went on for a current long gone by the time it was read. Frames through a decay take the

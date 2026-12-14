@@ -35,7 +35,9 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
 - **`define(def)`** is a new definition, compiled and solved cold at its own drive.
 - **`advance(opts)`** is one frame of a transient from the last result, with the live device's
   `budgetMs` and `promise` unless `opts` gives its own. Where the budget stopped it the result has
-  `done: false`, and the next frame continues from there.
+  `done: false`, and the next frame continues from there. Frame after frame stopped so is a page asking for
+  more than the computer can run: past ten, at under half the speed asked, it says so (warning
+  `advance.behind`, in `statusLine(info)`), with the device's time a frame does reach (`by`).
 - Each returns a promise of `{ result, info }`. `result` is always the last good one (`null`
   before any), so a failure leaves the page showing what it showed. `info` is
   `{ ms, failed, start, worker, reason?, fix?, error?, warnings? }`: how long it took, where it started
