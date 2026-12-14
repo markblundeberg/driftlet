@@ -1008,11 +1008,11 @@ and loads, a page's sliders, random film stacks), what each had needed, in thous
 | try | found | half by | 9 in 10 by | the most | its share |
 | --- | --- | --- | --- | --- | --- |
 | at its source | 9 | 400 | 2,300 | 2,300 | 2,500, its walk 2,000 since its last step |
-| from the state given | 25 | 200 | 1,300 | 2,900 | 800 since its last step |
+| from the state given | 25 | 200 | 1,300 | 2,900 | 1,200 since its last step |
 | in densities | 122 | 30 | 700 | 24,000 | 700 |
 | from its other end | 17 | 16 | 20 | 460 | 500 |
-| from elsewhere | 38 | 170 | 450 | 670 | 800 since its last step |
-| the march | 10 | 600 | 990 | 990 | 400, or 1,200 after a ramp |
+| from elsewhere | 38 | 170 | 450 | 670 | 1,200 since its last step |
+| the march | 10 | 600 | 990 | 990 | 400, or 2,000 after a ramp |
 
 **Rejected: one cap on them all,** 1,500 iterations: densities spent 5,000 to 20,000 of these before a walk that needed
 200 had its turn, and a true refusal took seconds. **Rejected: going on to the others where a walk from the state given
@@ -1030,8 +1030,9 @@ stalled:** twice in 18,000 that found an answer, off the state's branch and at 2
   passing, so those are solved held, and no other retry is for them.
 - *The walk* starts at the state given (`fromState`), so the answer stays on its branch; cold (`fromElsewhere`), at
   the open circuit, which a device finds by itself, then at shares of the way from equal voltages, then half a
-  volt to a side. A step whose rows pass and whose stretches don't balance goes on from where it is (`lastParts`), before
-  the same step is tried from elsewhere.
+  volt to a side. A step that passes takes Newton 7 iterations, and 97 in 100 no more than 12, so it has 12 before it's
+  taken in densities. **Rejected: 50,** on stiff cells the whole share, with densities' 11 behind it. One whose rows pass
+  and whose stretches don't balance goes on from where it is (`lastParts`), before the same step is tried from elsewhere.
 
 **The march** runs where the ramp stalled before a hundredth of a held current, and at any fraction
 behind a resistance: a wide gap's junction is 0.3 V from its rest at 1e-4 of its current. Where

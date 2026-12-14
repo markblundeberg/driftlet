@@ -1688,7 +1688,7 @@ const stalledCurrent = ({ fault, diagnostics }) => fault?.kind === 'ramp' && !fa
 // where it found an answer (docs/internals.md, the last retries). A walk's starts afresh at each step it takes: going
 // forward is the one sign that more of it will serve. In order: from the state given, whose branch ends where that walk
 // stalls; in densities; from the other end; from elsewhere; the march. (marching: the march alone, after a current's ramp)
-const TRY = { source: 2500, sourceWalk: 2000, state: 1200, densities: 700, otherEnd: 500, elsewhere: 1200, lit: 2000, march: 400, marching: 1200 }, SHARE_SPENT = Symbol('a try\'s share is spent');
+const TRY = { source: 2500, sourceWalk: 2000, state: 1200, densities: 700, otherEnd: 500, elsewhere: 1200, lit: 2000, march: 400, marching: 2000 }, SHARE_SPENT = Symbol('a try\'s share is spent');
 const lit = (model, controls) => { const at = model.driveSample(controls); return model.layout.channels.some((c) => c.lamp >= 0 && at[c.lamp] !== 0); };
 // (share, find) → find(options), stopped where its work passes share: null then, or the reason where a walk had got going.
 function sharesOf(model, options) {
