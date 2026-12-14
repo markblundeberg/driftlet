@@ -549,7 +549,9 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       if (!four?.ok) { unjudged('number', 'off, and no grid four times as fine to say why'); return; }
       if (left && left.size > 0.7 * off.size) { unjudged('number', 'off, and on a finer grid still moving'); return; }
       const fresh = await start(at).catch(() => null), tells = fresh?.r.ok && codes(fresh.r).some((c) => GRID.test(c));
-      fault('number', `${off.of} off a grid twice as fine ${where}, ${tells ? 'as a fresh page would say' : 'and a fresh page says nothing either'}`, { size: off.size, text: off.text });
+      // (is the library silent by its estimate, or for want of one? check(r) says: a flow, a port, a mixture have none)
+      const why = !tells && lib.check(r1).items.find((it) => it.name === 'grid')?.summary.match(/own error (?:isn't|can't be) estimated(?: \((.*?)\)|: (.*?)\.)/), none = why && [...new Set((why[1] ?? why[2]).replace(/ (in|at|on|to|of) '[^']*'/g, '').split('; '))].sort().join(', ');
+      fault('number', `${off.of} off a grid twice as fine ${where}, ${tells ? 'as a fresh page would say' : none ? `where the library has no estimate (${none})` : 'and a fresh page says nothing either'}`, { size: off.size, text: off.text });
     });
     // Two answers at one setting. Both steady by check's ledgers, each kept by a second solve from it, here and on a grid twice as fine, and still apart: the
     // device has two rests (a switch, a membrane that holds either way), and where a page ends is its history's. Else one of them is no answer.
