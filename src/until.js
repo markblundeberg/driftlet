@@ -176,7 +176,7 @@ export function watcher(conditions, scales) {
       const s = look(best, grain, (k) => !(left(k, hi.v) <= 0));
       if (s) return { again: s };
       const off = Math.abs(left(which, trial.v));
-      if (off <= near * scales[which] || (trial === hi && hi.s - lo <= grain)) return { stop: which, rate: rate(which) };
+      if (off <= near * scales[which] || (h === hi.s && hi.s - lo <= 2 * grain)) return { stop: which, rate: rate(which) };
       // (halved where the polynomial isn't closing in: a reading that jumps with the step's length)
       if (rounds > 3 && hi.s - lo > 0.5 * width) best = lo + (hi.s - lo) / 2;
       width = hi.s - lo;

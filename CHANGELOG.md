@@ -19,6 +19,9 @@ major version.
   with the current back at 0: `advance.stopped`, and the page's run was over. It now rests, or charges back, from there. At high currents the refusal names the
   limit (`limit.full`) where it said "couldn't get this run started", and the current it says the battery takes no longer comes out above the
   one that had just filled it: it counts how the host's own curve slows its diffusion.
+- **A run stopped by `until` keeps its record in order.** Under `promise: false` the rows its last step passed came after the moment it stopped at, for
+  one run in twelve, and a plot of them doubled back. And a cutoff
+  in the last instants before a battery's limit is found at once, where its search could go on for minutes, and the state there can be gone on from.
 - **A run that falls behind its page says so,** `advance.behind`: ten frames in a row stopped by `budgetMs`, each asking for a new end, at under
   half the speed asked for. `statusLine` shows the learner "This computer can't keep up", with the speed, and the author's `fix` says how much of
   the device's time a frame does reach.

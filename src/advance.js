@@ -3148,8 +3148,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     // step end where this one did)
     if (!(fixed && landed && Math.abs(endTau - proposal) > rounding)) stepIndex++;
     if (stepWatch.ends) stepWatch.ends.push(end);
-    // (a record ends on the moment)
-    if (met && recorded && recorded[trace.next] !== end) recorded.splice(trace.next, 0, end);
+    // (a record ends on the moment, after the times this step passed on its way there, read from its interpolant)
+    if (met && recorded) {
+      let last = trace.next;
+      while (last < recorded.length && recorded[last] < end) last++;
+      if (recorded[last] !== end) recorded.splice(last, 0, end);
+    }
     const readsBefore = diagnostics.landingReadings ?? 0;
     if (recorded) record(h, qStep, denseTrace, hBefore);
     if (denseState) { tiesBefore.set(coarseTies); tiesBeforeOk = true; }
@@ -3534,7 +3538,9 @@ function attemptRun(model, state, drive, options, control, leases) {
       // solve's state, no history, keeps none: its next call's steps begin in the form by the start's own
       // rule, "A start no step produced")
       ...(dtLast === 0 && preferAnchor && (budgetStop || jumpedOnly || state?.history?.gaussFirst === true) && { history: { gaussFirst: true } }),
-      ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
+      // (none where a condition was met, or the call ended, among steps shorter than the clock tells apart: times that don't say the
+      // step are no history to go on from, and the next call starts afresh)
+      ...(dtLast > 0 && older.time < time && Math.abs(time - older.time - dtLast) <= 4 * Number.EPSILON * Math.max(Math.abs(time), Math.abs(older.time)) && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
         // (a budget stop or a completed per-step frame carries the proposal separately from the
         // accepted step. A completed frame ending on a breakpoint leaves a fresh start.)
         ...(!fixed && (budgetStop || (!promised && accepted && !atBreakpoint)) && { next: step }),
@@ -3544,7 +3550,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         ...((passL.some((x) => x > 0) || postUntil.some((x) => x >= time)) && { passage: { L: Array.from(passL), post: Array.from(postL), until: Array.from(postUntil) } }),
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
         // the last two steps and their floors)
-        ...(milne && depth > 0 && { milne: { depth, step: hOldest, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor],
+        ...(milne && depth > 0 && (depth < 2 || tOldest < older.time) && { milne: { depth, step: hOldest, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor],
           stores: stored.map((v) => Float64Array.from(v)), plates: plated.map((v) => Float64Array.from(v)), committed: [...committed] } }) } }),
     },
   };
