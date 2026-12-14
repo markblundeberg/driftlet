@@ -140,7 +140,7 @@ export function layeredCells(model, ws, M) {
   if (spec.geometry && spec.geometry.type !== 'planar') return Object.assign(cells, { kept });
   regions.forEach((reg, r) => {
     const mat = materials[reg.material], g0 = grid.regionStart[r], g1 = grid.regionEnd[r], most = Math.min(MOST, (g1 - g0 - 2) >> 1);
-    if (mat.conductor || !(mat.epsr > 0) || reg.fixedProfile || reg.grade?.some(Boolean) || most < 1) return;
+    if (mat.conductor || !(mat.epsr > 0) || reg.fixedProfile || reg.gradeEpsr || reg.grade?.some(Boolean) || most < 1) return;
     const here = species.map((_, i) => i).filter((i) => M.store[g0 * ns + i] >= 0);
     if (!here.length || reg.velocity || M.ports.some((p) => p.region === r) || here.some((i) => M.flux[g0 * ns + i] < 0 || L.stores[M.store[g0 * ns + i]].law !== ideal)) return;
     const eps = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY), fixed = reg.fixedCharge / FARADAY, z = here.map((i) => species[i].z), D = here.map((i) => mat.D[i]);

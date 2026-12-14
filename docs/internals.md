@@ -1154,12 +1154,13 @@ grid misses, both true minus grid: b per channel and a per store.
   nothing.
 - **What else bends the drift** adds to $`P`$ and $`\psi''`$. A statistics model's excess,
   $`\mathrm{ex} = \zeta - \ln(c/c_{\mathrm{ref}})`$, is straight across a segment on the grid, and its $`\mathrm{ex}''`$ is
-  the nodes'. A graded $`c_{\mathrm{ref}}`$ adds $`(c_{\mathrm{ref}}'/c_{\mathrm{ref}})^2`$. A flow adds $`-vh/D`$ to $`P`$ alone.
+  the nodes'. A graded $`c_{\mathrm{ref}}`$ adds $`(c_{\mathrm{ref}}'/c_{\mathrm{ref}})^2`$. A flow adds $`-vh/D`$ to $`P`$, and $`v D'/D^2`$ to $`\psi''`$.
 - **Through a cross-section** (`shellDefect`), with $`a_1 = A'/A`$, the flux misses a further
   $`N h a_1 \lambda + h^2 a_1 s\,(\tfrac18 - W - \lambda^2)`$, the displacement
   $`+h^2 a_1 q/24`$, $`\hat\varphi''`$ gains $`-a_1\hat\varphi'`$, and a box's moments are $`A`$'s. A graded $`\varepsilon`$ or
   $`D`$ (`gradeDefect`, $`d_1 = D'/D`$) is taken at the middle, and what is made does not grow with it:
-  $`N\,[h d_1 \lambda - h^2 d_1^2/12] + h^2 d_1 s\,(\tfrac14 - 2W - \lambda^2)`$.
+  $`N\,[h d_1 \lambda - h^2 d_1^2/12] + h^2 d_1 s\,(\tfrac14 - 2W - \lambda^2)`$, a light's $`s`$ included. A flow's Péclet number
+  over a graded $`D`$ is $`v\int dx/D`$, not the middle's $`vh/D`$, which moves $`P`$ and the flux's driving force alike.
 - **A port** spreads its rates and its plate's charge over a window: a source and a charge like a
   bulk reaction's, each share's moment over its box's part of the window, and integrated (`sourceDefect`)
   in the segment where the window starts or stops. A plate's charge answers $`\hat\varphi`$ as an ion's, so in a
@@ -1231,6 +1232,9 @@ cells as long as its length constant).
 A device with a term this has no defect for declines whole and names it: Maxwell–Stefan, eddy
 mixing, a host, a port on a conductor, a cross-section that bends inside a region, a grade that isn't one straight
 line, a table of fixed charge or a light through a varying cross-section; and, by the state, a plate that stops inside a region whose ions it outweighs.
+
+**Known to read low:** a corner of a fixed-charge table inside a cell of a strictly neutral region is taken as spread over the whole cell. A membrane whose charge falls
+twelvefold to a point and back is 2.6% off on the default grid and said 1.0%. With a region that ends at the corner, and so a node there, it is 0.07% off and said so.
 
 **When it's made.** The facade makes it when `r.warnings` is first read (api.js `warnedLater`): it is a quarter of a short warm
 solve, and a curve's points are read for their currents. It uses the factor Newton left if the device still has it, else one

@@ -16,7 +16,8 @@ major version.
   reaction along one don't change it; of the docs' devices only the MOS capacitor's has changed, from 107 nodes to 115. A window narrower than a cell, refused until now, works.
 - **A transistor says how far off it is** where it's over 1%: past pinch-off its current could read 2% high and say nothing. So could a diode in reverse
   (`grid.error`, in words alone). A gate that stops along a film on cells too long for it is said too.
-- **The grid's estimate covers a pad on a film with ε > 0,** where it had none.
+- **The grid's estimate is right for four more devices:** a pad on a film with ε > 0 (it had none), a flow or a light where a layer's D is graded (it read a third of the error, none, or the wrong
+  way), and a sealed ion's `c0` table through a sphere's shell, which raised a false alarm.
 - **Five more kinds of device hear that their grid is too coarse.** The grid's own estimate (`grid.error`, `check(r).gridErrors`) had nothing for a device with a port, a
   statistics model, a varying cross-section, a flow or a graded layer: a transistor, an LED, a microelectrode, an axon. It has now, and 56 of the docs' 60 devices
   are judged, where 43 were. An insertion host, eddy mixing and Maxwell–Stefan transport still aren't.

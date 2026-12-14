@@ -108,6 +108,27 @@ test('each grade alone, and a field that a shell or a graded permittivity bends'
   judged('ε', few({}, { grade: { epsr: { x: [0, 1e-6], values: [8, 80] } } }), {}, { tol: 0.1, from: 2e-3 });
 });
 
+// K⁺ alone in a membrane of fixed charge that sets its amount: J = (∫v/D dx − ΔV/V_T)/∫dx/(D·c), to rounding
+test('a flow, and a light, where D is graded; a table of c0 through shells: each against its closed form', () => {
+  const L = 1e-4, D = 1e-9, c = 100, VT = RT / 96485.33212331001, F = 96485.33212331001, a = 0.1, end = (o) => ({ ...o, terminal: 'K+', phi: 'uncharged', species: { 'K+': 'equilibrium' } });
+  const membrane = (velocity, right) => ({ T, species: [{ name: 'K+', z: 1, cRef: 1000 }], materials: { m: { epsr: 0, species: { 'K+': { D, mu0: 0 } } } }, regions: [{ name: 'film', material: 'm', length: L, fixedCharge: -F * c, velocity, grade: { species: { 'K+': { D: { x: [0, L], values: [a * D, D] } } } } }], contacts: { left: end({ V: 0 }), right: end(right) }, grid: { minCells: 16 } });
+  const stop = ((0.05 / VT) * D * (1 - a)) / (-Math.log(a) * L), reads = (def, key, want, least) => {
+    const { r, readings } = look(compile(def)), q = readings.find((x) => x.key === key), off = q.value - want;
+    assert.ok(Math.abs(off / want) > least && Math.abs(q.error / off - 1) < 0.05, `${key}: ${q.error} said for ${off}, of ${want}`);
+    return r;
+  };
+  for (const v of [0.8, 1.2]) assert.ok(reads(membrane(v * stop, { V: 0.05 }), 'left current', F * c * (v - 1) * stop, 0.02).warnings.some((w) => w.code === 'grid.error'), `${v}`);
+  reads(membrane(1e-5, { I: 0 }), 'right V', (VT * 1e-5 * L * -Math.log(a)) / (D * (1 - a)), 5e-3);
+  // a film lit all through, its two contacts at one level: each carrier's J from its own ∫x/D ÷ ∫1/D, where there is light enough to read and too little to matter
+  const G = 1e-2, l = 1e-6, De = 1e-5, film = { T, species: [{ name: 'e-', z: -1, cRef: 1e-3 }, { name: 'h+', z: 1, cRef: 1e-3 }], materials: { m: { epsr: 0, species: { 'e-': { D: De, mu0: 0 }, 'h+': { D: De, mu0: 0 } } } }, regions: [{ name: 'film', material: 'm', length: l, grade: { species: { 'e-': { D: { x: [0, l], values: [a * De, De] } } } } }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, light: { sun: { material: 'm', rate: G } }, grid: { minCells: 8 } };
+  reads(film, 'left current', F * G * l * (1 / -Math.log(a) - a / (1 - a) - 0.5), 0.02);
+  // a sealed ion's amount in a sphere's shell, by a table that says what a number would: the same estimate (it was 10¹² times the current)
+  const wall = (V) => ({ V, terminal: 'K+', phi: 'bulk', species: { 'K+': 'equilibrium', 'Cl-': 'blocked' } });
+  const shell = (cl) => look(compile({ T, geometry: { type: 'spherical', r0: L }, species: [{ name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }], materials: { w: { epsr: 0, species: { 'K+': { D, mu0: 0 }, 'Cl-': { D, mu0: 0 } } } }, regions: [{ name: 'shell', material: 'w', length: L, c0: { 'Cl-': cl } }], contacts: { left: wall(0), right: wall(0.05) }, grid: { minCells: 16 } })).readings.find((x) => x.key === 'left current').error;
+  const [number, table] = [shell(100), shell({ x: [0, L], values: [100, 100] })];
+  assert.ok(Math.abs(table / number - 1) < 1e-6, `${table} for ${number}`);
+});
+
 // (a window's edges fall inside cells, and what it spreads starts within one; where it holds a level there is a node, at which φ̂ turns a corner)
 test('ports: a membrane\'s conductance and a held ion through a window of a salt, and a gate along a film of its carriers alone', () => {
   const port = (species) => ({ ports: { p: { region: 'film', window: [2.13e-5, 6.47e-5], V: 0.04, bath: { c: mix(30, 80), reference: 'phi' }, species } } });

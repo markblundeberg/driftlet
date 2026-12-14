@@ -136,14 +136,14 @@ export function sourceDefect(x0, h, P, integral, breaks = []) {
   return -sum / mass;
 }
 
-// A table's (piecewise linear: profileAt) exact integral over [a, b] of p·(x − x0)^m, m = 0 or 1.
-export function tableMoment(p, a, b, m = 0, x0 = 0) {
+// A table's (piecewise linear: profileAt) exact integral over [a, b] of p·(x − x0)^m, m = 0 or 1, through a cross-section A where one is given.
+export function tableMoment(p, a, b, m = 0, x0 = 0, A = null) {
   if (!(b > a)) return 0;
   const cuts = [a, ...Array.from(p.x).filter((x) => x > a && x < b), b];
   let sum = 0;
   for (let k = 1; k < cuts.length; k++) {
     const mid = (cuts[k] + cuts[k - 1]) / 2, half = (cuts[k] - cuts[k - 1]) / 2, off = half / Math.sqrt(3);
-    for (const x of [mid - off, mid + off]) sum += half * profileAt(p, x) * (m ? x - x0 : 1);
+    for (const x of [mid - off, mid + off]) sum += half * profileAt(p, x) * (m ? x - x0 : 1) * (A ? A.at(x) : 1);
   }
   return sum;
 }
@@ -373,7 +373,9 @@ export function primitives(model, state, ws, sites = null, cut = null) {
       const mid = (x0 + x1) / 2, rise = (p) => (p ? (profileAt(p, x1) - profileAt(p, x0)) / (hk * profileAt(p, mid)) : 0);
       const epsMid = reg.gradeEpsr ? (profileAt(reg.gradeEpsr, mid) * EPS0 * RT) / (FARADAY * FARADAY) : epsHat, e1 = rise(reg.gradeEpsr), Dm = (i) => (reg.grade?.[i]?.D ? profileAt(reg.grade[i].D, mid) : mat.D[i]), d1 = (i) => rise(reg.grade?.[i]?.D), r1 = (i) => rise(reg.grade?.[i]?.cRef);
       if (epsHat > 0) turn[g] = -((mobile[k] + mobile[k + 1]) / 2 + fixed(mid)) / epsMid + ((a1 + e1) * ws.rate[M.disp[g]]) / epsMid;
-      const steep = (i) => (ex ? (ex[i].v[k + 1] - ex[i].v[k]) / hk : 0) - (reg.velocity ? reg.velocity / Dm(i) : 0), bend = (i) => (ex ? (ex[i].d2[k] + ex[i].d2[k + 1]) / 2 : 0) + (reg.grade?.[i]?.cRef ? r1(i) * r1(i) : 0);
+      const steep = (i) => (ex ? (ex[i].v[k + 1] - ex[i].v[k]) / hk : 0) - (reg.velocity ? reg.velocity / Dm(i) : 0), bend = (i) => (ex ? (ex[i].d2[k] + ex[i].d2[k + 1]) / 2 : 0) + (reg.grade?.[i]?.cRef ? r1(i) * r1(i) : 0) + (reg.velocity ? (reg.velocity * d1(i)) / Dm(i) : 0);
+      // (what the lights make of it per volume at the middle)
+      const lit = (i) => lights.reduce((t, { lt, beam, multiple }) => (mid > beam.from && mid < beam.to ? t + lt.makes.reduce((n, q) => (q.i === i ? n + q.nu : n), 0) * multiple * beam.at(mid).value : t), 0);
       if (epsHat > 0 && k >= k0 && k < k1) {
         const qL = mobile[k], qR = mobile[k + 1];
         curve = turn[g];
@@ -394,7 +396,7 @@ export function primitives(model, state, ws, sites = null, cut = null) {
         for (const i of mob) {
           const cm = (c[i][k] + c[i][k + 1]) / 2;
           m1.set(i, grade(i) + steep(i));
-          S += z(i) * z(i) * cm; G += (z(i) * fluxOf(i)) / Dm(i); G1 += (z(i) * ((before(i) + after(i)) / 2 - (a1 + d1(i)) * fluxOf(i))) / Dm(i); Mu += z(i) * m1.get(i) * cm;
+          S += z(i) * z(i) * cm; G += (z(i) * fluxOf(i)) / Dm(i); G1 += (z(i) * ((before(i) + after(i)) / 2 + lit(i) - (a1 + d1(i)) * fluxOf(i))) / Dm(i); Mu += z(i) * m1.get(i) * cm;
         }
         // (a table bends at its points alone: the change of its slope across the segment)
         const tilt = (x) => (table ? (fixed(x + hk / 1024) - fixed(x)) / (hk / 1024) : 0);
@@ -417,7 +419,11 @@ export function primitives(model, state, ws, sites = null, cut = null) {
           b[ci] += nu * (sourceDefect(x0, hk, P, (p, q) => mean * Math.max(0, Math.min(q, to) - Math.max(p, from)), [from, to]) - fluxDefect(hk, 0, P, 0, mean * covered, ((at(1) - at(0)) * covered) / hk));
         }
         if (a1) b[ci] += shellDefect(hk, ws.rate[ci], P, a1, (sL + sR) / 2);
-        if (d1(i)) b[ci] += gradeDefect(hk, ws.rate[ci], P, d1(i), (sL + sR) / 2);
+        if (d1(i)) {
+          b[ci] += gradeDefect(hk, ws.rate[ci], P, d1(i), (sL + sR) / 2 + lit(i));
+          // (a flow's Péclet number is the grid's at the middle's D, v∫dx/D in truth: what it lacks shifts the drift and what drives the flux alike)
+          if (law === sgFlow) { const q = hk * d1(i), at = L.channels[ci].offset; b[ci] -= ((reg.velocity * hk) / Dm(i)) * ((2 * Math.atanh(q / 2)) / q - 1) * (ws.slopes[at + 2] + ws.slopes[at + 3]); }
+        }
         for (const { lt, beam, multiple } of lights) {
           const nu = lt.makes.reduce((t, q) => (q.i === i ? t + q.nu : t), 0);
           if (nu) b[ci] += nu * multiple * beamDefect(beam, x0, hk, P);
@@ -495,9 +501,10 @@ function seedIntegral(spec, st) {
   const { grid, regions } = spec, g = st.box, r = grid.nodeRegion[g], p = regions[r].c0Profile?.[st.species];
   if (!p || !Number.isFinite(st.seed)) return NaN;
   const x = grid.x[g], lo = g > grid.regionStart[r] ? x - grid.segLength[g - 1] / 2 : x, hi = g < grid.regionEnd[r] ? x + grid.segLength[g] / 2 : x;
-  if (p.x) return tableMoment(p, lo, hi);
+  const A = spec.geometry && spec.geometry.type !== 'planar' ? crossSection(spec.geometry) : null;
+  if (p.x) return tableMoment(p, lo, hi, 0, 0, A);
   let sum = 0;
-  for (let q = 0; q < 32; q++) sum += (c0At(regions[r], st.species, lo + ((hi - lo) * (q + 0.5)) / 32) * (hi - lo)) / 32;
+  for (let q = 0; q < 32; q++) { const at = lo + ((hi - lo) * (q + 0.5)) / 32; sum += (c0At(regions[r], st.species, at) * (A ? A.at(at) : 1) * (hi - lo)) / 32; }
   return sum;
 }
 
