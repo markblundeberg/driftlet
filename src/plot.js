@@ -607,8 +607,8 @@ export function lineChart(series, opts) {
   const xt = axis(x0, x1, xlog, 7), yt = axis(y0, y1, ylog, 6);
   const xl = xtick ? (t) => xtick(xlog ? powr(10, t) : t) : xt.label, yl = ytick ? (t) => ytick(ylog ? powr(10, t) : t) : yt.label;
   const ylabels = yt.values.map((t) => String(yl(t)));
-  // Legend entries (the labelled series, where there are two or more series), flowed into rows.
-  const keyed = list.length > 1 ? lines.filter((l) => l.s.label) : [];
+  // Legend entries (the labelled series: one alone too, since a curve that says it's a formula has to say so on the plot), flowed into rows.
+  const keyed = lines.filter((l) => l.s.label);
   const rows = [[]];
   let rowW = 0;
   for (const l of keyed) {

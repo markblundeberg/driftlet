@@ -5,6 +5,7 @@ major version.
 
 ## Unreleased
 
+- **A `lineChart` of one curve shows its `label`.** It was left out, so a page that marked its only curve `label: 'formula'` said so nowhere on the plot.
 - **Letting go of a drive mid-decay, and running on to rest, takes a half to a seventh of the steps** where the call before had been read
   mid-decay and had to rerun: its careful steps went on for a current long gone by the time it was read. Frames through a decay take the
   same steps as before, and every current keeps its promise.
