@@ -16,11 +16,11 @@
 // layers: [{ region, node, debye }], where a layer of charge is thinner than the end cell that holds it (wall-cell.js):
 //   the expansion has nothing to go by there, and the cell's own solution takes its place. debye: the shortest
 //   Debye length (m) the layer has once corrected.
-// peaks: per bulk reaction of charged species where ε > 0, { key, share, node }: what its boxes' moments correct of it, one by one, over its
-//   total, and where most: small while the grid follows the rate. Where it peaks on few cells (recombination in a depletion layer,
-//   whose rate goes as e^φ̂ across it) every box's moment is large, and the next order as large: past a few percent the size of such a
-//   device's error is no size (grid-voice.js PEAKED). (Of neutral species, or where no field is, the size holds far further.) And
-//   per species a port spreads, port its name.
+// peaks: per bulk reaction of charged species where ε > 0 that cell-rate.js doesn't follow through its cells (one of a trap's states, which stay
+//   where they are), { key, share, node }: what its boxes' moments correct of it, one by one, over its total, and where most: small while the
+//   grid follows the rate. Where it peaks on few cells (a depletion layer's) every box's moment is large, and the next order as large: past a few
+//   percent the size of such a device's error is no size (grid-voice.js PEAKED). (Of neutral species, or where no field is, the size
+//   holds far further.) And per species a port spreads, port its name.
 // correction: e, the continuum's unknowns less the grid's; largest, its largest level or φ̂ (RT), or, with cells
 //   solved again, its largest change of ln c at the other cells' nodes: past ~1 the linearisation means
 //   nothing. node: where (−1: nowhere).
@@ -61,6 +61,7 @@ import { lightBeam } from './features.js';
 import { forcedCurrent } from './facts.js';
 import { floors } from './row-floor.js';
 import { layeredCells, swapCells } from './wall-cell.js';
+import { follows, ratesWithin } from './cell-rate.js';
 import { processesOf, sourcesOf } from './readout.js';
 
 // λ(P)/P = W and λ for a segment's drift P. (below |P| = 1/2 by series: the closed form's two terms cancel)
@@ -218,7 +219,7 @@ function mapOf(model) {
         for (const e of c.ends) gauss[e.nu < 0 ? g : g + 1] = e.row;
       } else flux[g * ns + speciesOf(c.ends[0].row)] = c.index;
     } else if ((m = /^rx(\d+)@(\d+)$/.exec(c.id))) bulk.push({ c, k: +m[1], g: +m[2], ends: c.ends.map((e) => [speciesOf(e.row), e.nu]) });
-    else if ((m = /^light@(.*):(\d+)$/.exec(c.id))) light.push({ c, name: m[1], g: +m[2] });
+    else if ((m = /^light@(.*):(\d+)$/.exec(c.id))) light.push({ c, name: m[1], g: +m[2], ends: c.ends.map((e) => [speciesOf(e.row), e.nu]) });
   }
   // the ports: each one's window (device x), what it spreads there, node by node (a channel or a plate, its share w of the window at each node, and the
   // species of the region it makes or takes), and the nodes [from, to] where it holds a species' level
@@ -320,6 +321,7 @@ export function primitives(model, state, ws, sites = null, cut = null) {
     const ends = list[0].ends;
     if (ends?.length) spreading[region].push({ from, to, g0, values, h, ends });
   }
+  const turn = new Float64Array(grid.nNodes); // φ̂″ in each segment
   regions.forEach((reg, r) => {
     const mat = materials[reg.material];
     if (mat.conductor) return; // (a uniform resistance carrying a constant current: nothing missed)
@@ -371,10 +373,11 @@ export function primitives(model, state, ws, sites = null, cut = null) {
       // (a straight grade's at the middle: ε's and D's with what share of themselves they change by per metre, cRef's as −ln cRef, a term of the drift)
       const mid = (x0 + x1) / 2, rise = (p) => (p ? (profileAt(p, x1) - profileAt(p, x0)) / (hk * profileAt(p, mid)) : 0);
       const epsMid = reg.gradeEpsr ? (profileAt(reg.gradeEpsr, mid) * EPS0 * RT) / (FARADAY * FARADAY) : epsHat, e1 = rise(reg.gradeEpsr), Dm = (i) => (reg.grade?.[i]?.D ? profileAt(reg.grade[i].D, mid) : mat.D[i]), d1 = (i) => rise(reg.grade?.[i]?.D), r1 = (i) => rise(reg.grade?.[i]?.cRef);
+      if (epsHat > 0) turn[g] = -((mobile[k] + mobile[k + 1]) / 2 + fixed(mid)) / epsMid + ((a1 + e1) * ws.rate[M.disp[g]]) / epsMid;
       const steep = (i) => (ex ? (ex[i].v[k + 1] - ex[i].v[k]) / hk : 0) - (reg.velocity ? reg.velocity / Dm(i) : 0), bend = (i) => (ex ? (ex[i].d2[k] + ex[i].d2[k + 1]) / 2 : 0) + (reg.grade?.[i]?.cRef ? r1(i) * r1(i) : 0);
       if (epsHat > 0 && k >= k0 && k < k1) {
         const qL = mobile[k], qR = mobile[k + 1];
-        curve = -((qL + qR) / 2 + fixed(mid)) / epsMid + ((a1 + e1) * ws.rate[M.disp[g]]) / epsMid;
+        curve = turn[g];
         // (the expansion's size: how far each node's charge bows φ̂ over the cell)
         for (let q = k; q <= k + 1; q++) {
           const size = (hk * hk * Math.abs(net[q])) / epsMid, at = q !== k0 && q !== k1 ? 'inside' : own ? 'past' : 'end';
@@ -446,7 +449,7 @@ export function primitives(model, state, ws, sites = null, cut = null) {
   // (an end whose box holds no charge to speak of, a neutral contact's, has no layer, whatever its Debye length)
   const most = ends.reduce((v, q) => Math.max(v, q.held), 0), content = ends.reduce((v, q) => v + q.content / 2, 0);
   for (const q of ends) if (q.charge > 1e-2 * most && q.charge > 1e-9 * content) bow.debye = Math.max(bow.debye, q.debye);
-  return { b, a, charge, bow };
+  return { b, a, charge, bow, turn };
 }
 
 // sinh(a)/a over sinh(b)/b, at any size of either
@@ -597,6 +600,22 @@ function crossed({ spec, layout: L }, ws, M) {
   return null;
 }
 
+// The nodes where the mobile ions are under a third of the charge that can't move: 1 there.
+function starved({ spec }, ws, M) {
+  const { grid, species, regions, materials } = spec, out = new Uint8Array(grid.nNodes);
+  for (let g = 0; g < grid.nNodes; g++) {
+    const reg = regions[grid.nodeRegion[g]], mat = materials[reg.material];
+    if (mat.conductor || !(mat.epsr > 0)) continue;
+    let still = (reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[g]) : reg.fixedCharge) / FARADAY, free = 0;
+    for (let i = 0; i < M.ns; i++) {
+      const st = M.store[g * M.ns + i], q = st < 0 ? 0 : (species[i].z * ws.amount[st]) / grid.vol[g];
+      if (mat.D[i] > 0) free += Math.abs(q); else still += q;
+    }
+    if (free < Math.abs(still) / 3) out[g] = 1;
+  }
+  return out;
+}
+
 // Whether a state holds the amounts a cold start takes from the definition's c0 (steady.js seedTotal), each to 1e-12 of its
 // terms: a solve from one, its controls moved, misses of a c0 profile what the cold one did.
 function holdsSeeds({ model, state, laws }) {
@@ -639,24 +658,28 @@ export function gridError(accepted, { cold = holdsSeeds(accepted) } = {}) {
   const layers = [];
   const swapped = p !== null;
   p ??= primitives(model, state, ws, sites);
-  const { raw, e, reason } = all(p);
+  let { raw, e, reason } = all(p);
+  // (the rates inside the cells, at the levels that gives)
+  if (!reason && ratesWithin(model, state, ws, M, p.turn, p.b, e)) ({ raw, e, reason } = all(p));
   if (reason) return { ok: false, reason: `no estimate: ${reason}`, declined: ['the linear solve'] };
   // how far the linear part goes
   let largest = 0, node = -1;
-  const reach = (v, g) => { if (Math.abs(v) > largest) { largest = Math.abs(v); if (g >= 0) node = g; } };
+  // (but for a carrier's level where the charge that can't move outweighs all that can, a depletion layer's: 10⁻¹⁷ of one kind beside 10⁻⁴ of the other,
+  // it moves by RT and bends no field, and what it does to a rate is read through the cells, cell-rate.js)
+  const depleted = starved(model, ws, M), reach = (v, g) => { if (Math.abs(v) > largest) { largest = Math.abs(v); if (g >= 0) node = g; } };
   if (swapped) {
     const solved = new Set(cells.map((q) => q.outer)), acc = new Float64Array(2), shift = (st) => evaluateForm(st.inputs[0].form, e, null, acc);
-    for (const st of L.stores) if (M.store[st.box * M.ns + st.species] === st.index && st.law === ideal && !solved.has(st.box)) reach(shift(st), st.box);
+    for (const st of L.stores) if (M.store[st.box * M.ns + st.species] === st.index && st.law === ideal && !solved.has(st.box) && !depleted[st.box]) reach(shift(st), st.box);
     for (const { region, outer, eps, z, left, right } of cells) {
       const length = (list) => Math.sqrt(eps / list.reduce((t, st, i) => t + (z[i] * z[i] * ws.amount[st.index] * Math.exp(shift(st))) / model.spec.grid.vol[st.box], 0));
       const debye = Math.min(length(left), length(right)), at = layers.find((q) => q.region === region);
       if (!at) layers.push({ region, node: outer, debye }); else if (debye < at.debye) Object.assign(at, { node: outer, debye });
     }
-  } else for (let k = 0; k < L.n; k++) if (L.kind[k] === 'level' || L.kind[k] === 'phi' || L.kind[k] === 'V') reach(e[k], L.node[k]);
+  } else for (let k = 0; k < L.n; k++) if ((L.kind[k] === 'level' && !depleted[L.node[k]]) || L.kind[k] === 'phi' || L.kind[k] === 'V') reach(e[k], L.node[k]);
   const rates = new Map();
   const { regions, materials, species: kinds, grid: { nodeRegion } } = model.spec, fielded = regions.map((q) => materials[q.material].epsr > 0);
   for (const { c, k, g, ends } of M.bulk) {
-    if (!fielded[nodeRegion[g]] || !ends.some(([i]) => kinds[i].z !== 0)) continue;
+    if (!fielded[nodeRegion[g]] || !ends.some(([i]) => kinds[i].z !== 0) || follows(M, model, { g, ends })) continue;
     if (!rates.has(k)) rates.set(k, { gross: 0, total: 0, most: 0, node: -1 });
     const q = rates.get(k), moved = Math.abs(p.b[c.index]);
     q.gross += moved; q.total += Math.abs(ws.rate[c.index]);

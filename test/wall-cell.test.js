@@ -191,15 +191,16 @@ test('a plate with no charge to speak of, beside one that has, is no alarm, thou
   }
 });
 
-test('what it misses: recombination inside a diode\'s depletion layer, on cells as long as a third of it; check believes the finer solve', () => {
+test('recombination inside a Schottky diode\'s depletion layer, on cells as long as a third of it, its first one solved again: the total, 93% of it gone, to 3%', () => {
   const tau = 1e-9, diode = { T: 300, library: [semiconductor('Si')], regions: [{ name: 's', material: 'Si', length: 2e-6, donors: units.perCm3(1e16) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: -0.35 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }], grid: { hmin: 1.2e-7, hmax: 1.5e-7 } };
   diode.contacts.left = { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, capacitance: { C: 10, zeroCharge: vacuumZeroCharge(diode, 4.85, { material: 'Si', anchor: 'e-', offset: 4.05 }) } };
   const dev = compile(diode), { r, est, readings } = estimated(dev, {}), truth = dev.regrid({ hmin: 2e-9, hmax: 2e-8, ratio: 1.1 }).solve().bulkReactions[0].total, q = readings.get('bulk 0');
   assert.ok(est.layers.length === 1 && trustOf(est) === 'about');
-  assert.ok(Math.abs(q.error) < 0.5 * Math.abs(q.value - truth), `${q.error} of ${q.value - truth}`);
+  assert.ok(Math.abs(q.error / (q.value - truth) - 1) < 0.03, `${q.error} of ${q.value - truth}`);
+  assert.ok(Math.abs((q.value - truth) / truth + 0.93) < 0.005);
   const item = check(r, { order: false }).items.find((i) => i.name === 'grid');
   assert.equal(item.ok, false);
-  assert.match(item.summary, /can't be estimated: the cells at .* are too long for a peak there in what e- \+ h\+ = 0 does\. Go by the finer solve, which may itself be off$/);
+  assert.match(item.summary, /about 93% too small by the estimate, about 85% too small by the finer solve's change\. Cells this coarse are past what one halving can measure: refine the grid \(dev\.regrid\) and check again$/);
 });
 
 test('a silver electrode refined three times over: the cell\'s own solution hands over to the expansion, one sign throughout', () => {

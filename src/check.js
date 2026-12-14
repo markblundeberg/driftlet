@@ -641,6 +641,7 @@ function compared(estimate, finer, tol, failed) {
   const both = `. The two part over ${q.name}: ${said(q, trust)} by the estimate, ${said({ ...q, error: (4 / 3) * q.change * q.scale }, 'about')} by the finer solve's change. `;
   return say(own + both + (less
     ? `Believe the estimate: ${est.target === 'c0' ? "the finer solve was given this grid's own sample of the definition's c0, so it can't show what the sample missed (solve the finer device cold to see it)" : est.layers.length ? 'a layer of charge inside one cell looks much the same from a cell half as long' : 'the change falls short of the error where the scheme is first order'}`
+    : Math.min(Math.abs(q.relative), Math.abs((4 / 3) * q.change)) > 0.2 ? 'Cells this coarse are past what one halving can measure: refine the grid (dev.regrid) and check again'
     : trust === 'at least' ? 'Believe the change: the cells at a wall are long for the layer there, where the estimate falls short'
       : est.layers.length ? 'Believe the change, or compare with a cold solve on each grid: the estimate can miss a reaction that runs inside the layer of charge'
       : "That is more than these cells' error, so the finer solve is likely another steady state: compare with a cold solve on each grid"),

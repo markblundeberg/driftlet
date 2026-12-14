@@ -140,19 +140,29 @@ test('a held window inside a region that stores charge: an estimate at rest, non
   assert.match(look(compile(layer(0.1))).est.reason, /^no estimate: e- passing the edge of a port's window inside 'n', where ε > 0$/);
 });
 
-// (a reverse-biased junction whose traps recombine on two or three nodes of its depletion layer: the estimate, linear, puts the total 3% low where it is 32% high)
-test('a reaction that peaks on few cells: the grid said to be too coarse for it, and by how much not', () => {
-  const { def, plan } = wider.graded(rng(hash('graded') + 700001));
-  delete def.geometry;
-  const fine = compile(def), { spec } = look(fine), call = { V: { [plan.side]: plan.V } }, dev = fine.regrid({ regions: finerGrid(fine.definition, spec, 1 / 3) }), { r, est, readings } = look(dev, call);
-  const limit = look(dev.regrid({ regions: finerGrid(dev.definition, spec, 2) }), call).r.bulkReactions[0].total, peak = peakOf(est, readings), q = readings.find((x) => x.key === 'bulk 0');
-  assert.ok((r.bulkReactions[0].total - limit) / q.scale > 0.1 && q.error / q.scale < -0.01, `${r.bulkReactions[0].total} beside ${limit}, its error put at ${q.error}`);
-  assert.ok(peak?.key === 'bulk 0' && peak.share > 0.1 && trustOf(est, peak) === 'none' && trustOf(est) !== 'none');
+// wave 29's silicon junction, its depletion layer on five cells and fewer: at −0.5 V its current was 4% low in silence, at 0.1 V the total 13.4% low and said 1.8%
+test('a junction on a coarse grid: what recombines, or is generated, inside its depletion layer\'s cells', () => {
+  const junction = (grid) => compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }], grid });
+  const fine = junction({ hmin: 0.25e-9, hmax: 5e-9 });
+  for (const [grid, V, off] of [[{ hmin: 20e-9, hmax: 200e-9 }, -0.5, -0.041], [{ hmin: 20e-9, hmax: 200e-9 }, 0.1, -0.134], [{ hmin: 10e-9, hmax: 100e-9 }, 0.1, -0.07], [{ hmin: 10e-9, hmax: 100e-9 }, -0.2, 0.013], [{ minCells: 20 }, 0.1, -0.238], [undefined, -2, 0.0085]]) {
+    const { r, est, readings } = look(junction(grid), { V: { right: V } }), of = fine.solve({ V: { right: V } }), q = readings.find((x) => x.key === 'bulk 0'), I = readings.find((x) => x.key === 'right current'), what = `${JSON.stringify(grid)} at ${V} V`;
+    const [total, current] = [r.bulkReactions[0].total - of.bulkReactions[0].total, r.terminals.right.current - of.terminals.right.current];
+    assert.ok(Math.abs(total / of.bulkReactions[0].total - off) < 0.03 * Math.abs(off) + 2e-4, `${what}: ${total / of.bulkReactions[0].total}`);
+    assert.ok(Math.abs(q.error / total - 1) < 0.03 && Math.abs(I.error / current - 1) < 0.03, `${what}: ${q.error} for ${total}, ${I.error} for ${current}`);
+    assert.equal(trustOf(est, peakOf(est, readings)), 'about', what);
+    assert.equal(r.warnings.some((w) => w.code === 'grid.error' && w.trust === 'about'), Math.abs(off) > 0.01, what);
+  }
+});
+
+// (a trap's states stay where they are, and a rate that fills and empties them is read at the nodes alone: the estimate puts the total 1.5% high where it is 12%)
+test('a trap that fills and empties on few cells: the grid said to be too coarse for it, and by how much not', () => {
+  const { def, plan } = wider.graded(rng(hash('graded') + 700409)), fine = compile(def), { spec } = look(fine), call = { V: { [plan.side]: plan.V } }, dev = fine.regrid({ regions: finerGrid(fine.definition, spec, 1 / 1.5) }), { r, est, readings } = look(dev, call);
+  const limit = look(dev.regrid({ regions: finerGrid(dev.definition, spec, 2) }), call).r.bulkReactions[0].total, peak = peakOf(est, readings), q = readings.find((x) => x.key === 'bulk 0'), off = (r.bulkReactions[0].total - limit) / q.scale;
+  assert.ok(off > 0.1 && q.error / q.scale < 0.02, `${off} of its scale, put at ${q.error / q.scale}`);
+  assert.ok(peak?.share > 0.05 && trustOf(est, peak) === 'none' && trustOf(est) !== 'none', JSON.stringify(est.peaks));
   const w = r.warnings.find((x) => x.code === 'grid.error');
-  assert.match(w.message, /^The total of e- \+ h\+ = 0 may be well off, by how much this can't say: the grid it was calculated on is too coarse at /);
-  assert.match(w.detail, /too long for a peak there in what e- \+ h\+ = 0 does/);
+  assert.match(w.message, /^The total of .* = X.* may be well off, by how much this can't say: the grid it was calculated on is too coarse at /);
+  assert.match(w.detail, /too long for a peak there in what .* does/);
   assert.equal(check(r, { refine: false }).gridErrors, null);
-  // and where the cells follow it, its size again
-  const at = look(fine.regrid({ regions: finerGrid(fine.definition, spec, 4) }), call);
-  assert.equal(peakOf(at.est, at.readings), null);
 });

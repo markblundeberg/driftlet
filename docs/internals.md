@@ -54,7 +54,7 @@ reference.
 | records → model | `compile.js`, `layout.js` (slots, rows, blocks, second-law kinds), `ties.js` (face ties), `alignment.js` (a neutral plate's alignment), `facts.js` (conserved combinations, by `integer.js`'s exact algebra), `probe.js` (the records' self-checks and the second law's ledger), `names.js` (internal keys → the definition's names) |
 | arithmetic | `constants.js` (physical constants, SI), `forms.js`, `dual.js`, `storage.js`, `row-floor.js`, `pow.js`, `kernels/sum.js`, `kernels/state.js`, `kernels/path.js`, `kernels/dense.js` |
 | the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `slow-cut.js` (a part only slow flows reach), `terminal-cuts.js`, `clusters.js` |
-| steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`), `refusals.js` (a refusal's plain reason and its code, from the facts the solver hands up), `plain-words.js` (a warning's numbers and places as a reader takes them) |
+| steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `cell-rate.js` (a reaction's rate inside its cells), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`), `refusals.js` (a refusal's plain reason and its code, from the facts the solver hands up), `plain-words.js` (a warning's numbers and places as a reader takes them) |
 | time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js`, `until.js` (where a step met a condition), `energy.js` (what the stores take up, and the run's energies) |
 | small signal and stability | `impedance.js`, `signal-layer.js` (the layers a response charges, and the grid's error in them), `stability.js`, `stability-error.js`, `stability-contour.js`, `stability-nyquist.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
@@ -1150,12 +1150,20 @@ shows, nor a carry to a finer grid. An amount kept within one box (a trap's stat
 the definition's at every point, so its defect is the integral over the box against the node's
 value, and the rates its sites take part in go with it.
 
+<a id="a-rate-inside-its-cells"></a>**A rate inside its cells** (cell-rate.js). Across a depletion layer carriers go as $`e^{\pm\hat\varphi}`$, and a
+recombination rate up and down again within a cell or two, so no parabola through the nodes has its integral. The rate is read along each
+cell instead, each carrier on the profile its own flux implies, bent by the cell's charge and by what is made there, and at
+the levels the estimate corrects to: a first solve for $`e`$, the rates at $`u + e`$, a second. On a silicon junction whose depletion layer is five cells wide
+the total is 13.36% low and said 13.35%; on two cells, 23.84% and 23.82%; with the parabola, 1.8% and 40% too high. **Rejected: reading at $`u`$:**
+half an RT of $`\hat\varphi`$ moves the peak by a cell, and the sign came out wrong. **Rejected: the potential of the cell solved again** (`solveCell`)
+for the parabola under it: the same to three digits. A trap's states don't move, so their rates aren't read this way.
+
 **What its numbers are worth** (`trustOf`). It is first order, in two lengths at the region ends
 that carry charge: `bow.end`, h²|ρ|/ε, how far a node's charge bends φ across its cell (kT/e), and
 `bow.debye`, h over the node's Debye length. Over the pages' and stress devices' cold solves, where
 both are under 1 nine readings in ten are within a fifth of the error. So: a number under 1, "at
 least" it to 3, words past that, or where `largest` (the largest level or φ̂ correction) passes 1
-RT. In words alone `grid.error` speaks only past 5%. **Rejected: `bow.end` alone:** it shrinks with
+RT, but for a carrier's level in a depletion layer (`starved`), which bends no field. In words alone `grid.error` speaks only past 5%. **Rejected: `bow.end` alone:** it shrinks with
 the drive and a layer's relative error doesn't. A depletion region's `bow.inside` does no harm. A
 reading that is the small difference of two parts' errors can have the wrong sign before any of
 these.
@@ -1178,12 +1186,10 @@ else is off by less. Not judged: a Maxwell–Stefan region ([roadmap](../ROADMAP
 is no size for a reading, and a current can be off the other way.
 
 <a id="a-reactions-peak-on-few-cells"></a>**A reaction's peak on few cells** (`peakOf`). Across a depletion layer a recombination rate goes as
-$`e^{\hat\varphi}`$, up and down again, and where that is two or three nodes wide its total depends on where they fall: the
-linear estimate can say 3% low of one 32% high. The sum of its boxes' corrections, each taken positive, over its total tells:
-past 2%, of the 37 random devices (of 784, mostly junctions) whose estimate put a flow over 1% off, 27 had the size wrong by over a quarter, 10 of them the sign too. So there,
-if the estimate puts any flow over 1% off, and past 10% in any case, the warning is in words alone and `gridErrors` is null. **Rejected:
-speaking from 5% on:** a diode's page in reverse is at 5 to 7%, its current right to 0.6%. Only charged species where ε > 0 count:
-a reaction layer at a neutral wall keeps its size far further. What a port spreads counts from 15%, where a flow is put off (an axon on
+$`e^{\hat\varphi}`$, up and down again, and [the rate inside its cells](#a-rate-inside-its-cells) is read for all but a trap's. For a trap's the
+sum of its boxes' corrections, each taken positive, over its total tells where the number is no size: past 2%, of 37 random devices
+whose estimate put a flow over 1% off, 27 had the size wrong by over a quarter, 10 of them the sign too. So there,
+if the estimate puts any flow over 1% off, and past 10% in any case, the warning is in words alone and `gridErrors` is null. What a port spreads counts from 15%, where a flow is put off (an axon on
 cells as long as its length constant).
 
 A device with a term this has no defect for declines whole and names it: Maxwell–Stefan, eddy
@@ -1239,9 +1245,8 @@ each leaves a small dense Newton, its unknowns how much each place is changed. I
   and no kept node's ln c moves by 1, else 'none'.
 
 A region stays with the expansion if it has a graded property, a table of fixed charge, a species
-that doesn't move, or under four cells. A bulk reaction's defects are the expansion's even in a
-swapped cell, so one whose rate changes greatly inside it (recombination in a Schottky diode's
-depletion layer) can be read far too low.
+that doesn't move, or under four cells. A bulk reaction is read [through every cell](#a-rate-inside-its-cells), a
+swapped one too.
 
 The split by segment, with both ends' moments and the kept half, is Astra's (OpenAI Codex), who
 proved it for the linear layer; taking the cell's nonlinear solution at its own moving ends, and
@@ -1612,7 +1617,8 @@ other devices. At a steady state [the grid's estimate](#the-grids-error) knows t
 and for a plate every charge too, the rule becomes a note, if what is drawn wrong, half a cell of a layer or the
 scheme's shift of a swept profile, is under 1% of its region: a line's width. Elsewhere it speaks as it did: an estimate past its
 own range, a plate's charge, a layer that fills the plot, a transient; and a layer where a bulk reaction passes over 1% of a
-species' ledger, whose peak on few cells the estimate can miss (a depletion layer's recombination: a current 3 to 7% off, called right).
+species' ledger, whose peak on few cells the estimate could miss (a depletion layer's recombination, read at its nodes: a current 3 to 7% off, called right; it is
+now read through the cells, but for a trap's states).
 rules-overruled.test.js holds all this on random
 devices against finer grids.
 
