@@ -196,10 +196,10 @@ test('record times inside a step (promise: false) read it where they are, late o
   // (a slice that stops where the clock reads a row's time, part of a tick short of it, reads it at its end)
   assert.deepEqual(sliced.t, grid);
   sliced.I.forEach((x, k) => assert.ok(Math.abs(x / zero.I[k] - 1) < (k < 8 ? 0.3 : 1e-2), `sliced, row ${k + 1}: ${x} for ${zero.I[k]} A/m²`));
-  // (and where a tick is longer than a slice, as at 1e6 s, none is lost between two)
+  // (and where a tick is longer than a slice, as at 1e6 s, none is lost between two, to a page that drops each slice's row 0)
   const L = 1e6, tick = 2 ** -33, ticks = [1, 2, 3, 4].map((k) => L + k * tick), seen = [];
   let r = retime(rest, L);
-  do { r = dev.advance({ from: r, to: ticks[3], V, promise: false, record: { times: ticks }, budgetMs: 4 }); assert.ok(r.ok, r.detail); seen.push(...r.trace.t.filter((x) => x > (seen.at(-1) ?? L) && ticks.includes(x))); } while (!r.done);
+  do { r = dev.advance({ from: r, to: ticks[3], V, promise: false, record: { times: ticks }, budgetMs: 4 }); assert.ok(r.ok, r.detail); seen.push(...r.trace.t.slice(1).filter((x) => x > (seen.at(-1) ?? L) && ticks.includes(x))); } while (!r.done);
   assert.deepEqual(seen, ticks);
   // (a run that stops on a condition ends its trace on the moment)
   const level = zero.I[20] * 1.1, met = (at) => { const m = dev.advance({ from: retime(rest, at), to: to - (T - at), V, promise: false, until: { current: { right: { below: level } } }, record: { times: grid.map((x) => x - (T - at)) } }); assert.ok(m.ok && m.stopped, m.detail); return m; };

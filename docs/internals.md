@@ -852,7 +852,8 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
   clock already reads the next knot, half a grain before it. Nor, for up to 2,000 steps, among steps collapsing to 128 grains of the segment's
   own clock: the refusal they come to names its reactant from this call's trail.
 - **A wave's knot within 16ε of a call's end or start is that end, or that start** (api.js `ends`): a frame's clock counts one way and
-  the wave's another, and the few ticks between were no segment to step in.
+  the wave's another, and the few ticks between were no segment to step in. But no nearer than a quarter of the wave's shortest
+  stretch (a 20 ps pulse at 1e4 s is eleven ticks, and was lost in a frame of 0.1 ms), nor for a state between ticks, which no such sum made.
 - **A frame that begins on a knot** (`promise: false`) restarts with BE at the step its state proposes
   (`history.next`), as a knot inside a call does. **Rejected: from `startingStep`:** the smallest box's crossing
   time, 1e-12 s on a 0.1 nm grid, and 26 doublings a frame. A knot the drive goes straight through is none:
@@ -969,6 +970,7 @@ steps). At 100 s two times closer than 1.4e-14 s are one, and a fast device step
 - Steps run on the segment's own clock, `tau` from its `origin`.
 - A waveform is linear between knots, and is read on that clock, as the line between the segment's ends. Read at the
   rounded time, its rise over a short step was percents off, and from 1 s a junction's triangle wave took no first step.
+- A record row inside a step (`promise: false`) is placed on that clock too. One the clock reads at the step's end, and the run hasn't come to, waits.
 - A call that stops between two ticks hands on `state.clock`, `{ reads, origin, since }`, and the next goes on in the segment. The
   drive it finds is the line's at `origin + since`, not at `time`; `onLine` tells that from a jump.
 - **Rejected: the rounding alone** (`time` and a remainder): `tau` begins near zero in every frame, finer than one call's, and a run whose

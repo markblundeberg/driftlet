@@ -166,7 +166,8 @@ Notes:
   (`rtol` + atol) RT, or once it has moved more than 40 RT since the promise began, within
   `rtol`/40 of its largest excursion. Each is held within 3× of that: a current or a floating
   voltage over it by the call's own steps makes the call refuse (`ok: false`, with the terminal and the
-  ratio), and a state over it is returned with the warning `advance.state-error`. Along a chain of calls
+  ratio), and a state over it is returned with the warning `advance.state-error`. Within it nothing is said: a current
+  dying away over many calls can read 0.2 to 0.3% low at the default. Along a chain of calls
   the errors add up: a reading that is over by what the calls before left is returned too, its error's
   size in the warning `advance.accuracy` (up to a tenth of a current, or kT/q of a voltage; past that it refuses). So is a current that has
   fallen to little, its error small beside (3 × `rtol` of) the largest the run has reported there (`largest`). The promise begins at a

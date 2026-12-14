@@ -31,6 +31,8 @@ major version.
   Steps, waveforms and the frames a budget cuts short now keep the run's own time, and the steps and currents are those from 0 s, at any clock tried to
   1e6 s. What is still said in clock time is only as good as that number: a `to`, a knot, and a `by` the clock would round by over 0.1%,
   which is refused as before (`advance.clock`; `retime(r, 0)`).
+- **A short pulse late on the clock is no longer lost.** 20 ps of voltage at 1e4 s, at the start or the end of a frame of 0.1 ms, never happened, and
+  nothing was said. Under `promise: false`, a trace's rows that late were read up to half a tick of the clock off, 13% of a fast current.
 - **`retime` no longer throws** where a state's last steps are finer than the clock it is moved to.
 - **A wire held at two voltages answers,** with its ohmic current. `compile` refused it, "nothing to solve", and a page that drove one end by a current
   after that never opened.
