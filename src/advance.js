@@ -868,7 +868,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (the breakpoints: whether t0 is one, and the first after a time, Infinity past the last. A list, or { start, after }, from
   // which each is asked as the steps come to it: a fast wave has millions before a far to)
   const edges = listed ? [...new Set(asked ?? [])].filter((t) => t >= t0 && t <= t1).sort((a, b) => a - b) : [];
-  let onStart = listed ? edges[0] === t0 : asked.start === true;
+  // (none for a state between two ticks: its history is of this side of a knot the clock reads there)
+  let onStart = !own && (listed ? edges[0] === t0 : asked.start === true);
   const after = listed ? (t) => edges.find((e) => e > t) ?? Infinity : (t) => { const e = asked.after(t); return e < t1 ? e : Infinity; };
   // the times a trace lands on (recordTimes): each step ending past the next is cut to end on it
   const recorded = recordTimes(opts.record, t0, t1, after);

@@ -143,6 +143,16 @@ test('a wave read in slices begins no slice with a jump of its own rounding: at 
   slices({ t: [a, b, c], values: [0.5, (0.5 * (c - b)) / (c - a) + 1e-10, 0] }, false, 1.9 * tau);
 });
 
+test('a slice that begins where the clock still reads the corner behind it keeps its steps\' history (promise: false)', (t) => {
+  counter(t);
+  const dev = diode(), rest = dev.solve(), T = 1e6, tick = 2 ** -33, V = { right: { t: [T, T + tick, T + 4 * tick], values: [0, 0, 0.3] } };
+  const one = dev.advance({ from: retime(rest, T), to: T + 2 * tick, V, promise: false });
+  let r = retime(rest, T), be = 0, on = 0;
+  do { r = dev.advance({ from: r, to: T + 2 * tick, V, promise: false, budgetMs: 2 }); assert.ok(r.ok, r.detail); be += r.diagnostics.be; if (r.state.clock && r.time === T + tick) on++; } while (!r.done);
+  assert.ok(on > 3, `${on} slices stopped while the clock read the corner`);
+  assert.ok(be <= one.diagnostics.be + 2, `${be} steps begun afresh, ${one.diagnostics.be} in one call`);
+});
+
 test('a drive changed where a long stretch was cut short steps as finely as at zero', (t) => {
   counter(t);
   // (from 0 s with no knot: the stretch's clock reads hours there, and the jump's steps are a millionth of its grain)
