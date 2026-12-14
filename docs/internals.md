@@ -455,9 +455,15 @@ A port's other parts, on the same window.
   the held box's balance is the port's supply. The grid has a node at each edge of the window
   (definition.js `portPlaces`, grid.js `regionCells`), since $`\hat\varphi`$ has a corner there. A node within 1e-2 of a cell of the edge
   is moved to it.
-  - On a graded grid the edges that face another held level, and a plate's where it outweighs c0's ions, are laid out as a region's
+  - On a graded grid the edges that face another held level are laid out as a region's
     ends. Pads 10 µm apart on a gated film: with nodes at the edges alone the current is 14% off at 0.5 V and 32% in saturation, so laid out
     0.4% and 1.2%, for 114 nodes in place of 59.
+  - **A gate's end** (`steps`: a plate whose charge per volt is over a hundredth of what c0 and the doping write) lies between two nodes a hair apart (1e-4 of the next cell),
+    so no box is half under it. A neutral film's current is then exact there on any cells. With ε > 0 the film's charge follows the step over a Debye length, known
+    before any solve from the plate's own C and area, and the cells start at 5(ratio − 1) of it: one Debye length at 1 V, at the default ratio.
+  - **Rejected: one node at a gate's end,** half its box under the gate: the current past it is off by its cells' share of the drive, and the estimate read the
+    half box, and the Debye layer inside one cell, as errors of up to 40% where there was 0.01%, and as nothing where there was 21%. **Rejected: a correction for it
+    in the estimate** (`crossed`, to f5ebdcc3): right for a neutral film in its linear range, silent or false elsewhere.
   - **Rejected: snapping the edge to the next node:** first order in the grid (−1.6% to −2.9% on 2
     µm cells).
   - **Rejected: cutting the segment's link at the edge, $`\hat\varphi`$ there off the line between its nodes** (to 2.8). With an edge in each of two
@@ -1192,12 +1198,8 @@ grid misses, both true minus grid: b per channel and a per store.
   in the segment where the window starts or stops. A plate's charge answers $`\hat\varphi`$ as an ion's, so in a
   strictly neutral region it joins $`\sum z_i^2 c_i`$. Where a port holds a level nothing is missed: its
   supply meets what is made. The corner $`\hat\varphi`$ turns at the edge of such a window is at a node, so no segment has it inside.
-- **Where a plate stops inside a strictly neutral region** (`crossed`) the ions that answer it jump, and the device has no estimate. But what the
-  cells there miss is known: from the last node the edge doesn't reach to the first past it, $`J = -Dc\,\eta'`$ spends $`J\int dx/(Dc)`$, c
-  each side its node's, and the grid something else. The difference, over all that drives the ion, is the current's error where the film answers in proportion
-  (31.1% said of 31.07%, 7.06% of 7.04%), so past 1% `grid.error` speaks, in words. Not where c isn't level beyond those nodes: a channel
-  pinched off, whose current doesn't ask. **Rejected: the same as a defect b of those segments:** across a jump of 60 times the answer isn't linear in it,
-  and 31% was said as 8%.
+- **Across a gate's end** the ions jump, between two nodes a hair apart (grid.js `steps`): each side's slopes and curvatures are its own,
+  and that cell adds nothing.
 
 A channel's end adds $`+\nu b`$ to its row and a charge $`+z a`$ to its Gauss row, held boxes
 included; the rows are packed as Newton packs its residual (`makeRowPlan`'s `pack`), so an island's
@@ -1257,7 +1259,7 @@ cells as long as its length constant).
 
 A device with a term this has no defect for declines whole and names it: Maxwell–Stefan, eddy
 mixing, a host, a port on a conductor, a cross-section that bends inside a region, a grade that isn't one straight
-line, a table of fixed charge or a light through a varying cross-section; and, by the state, a plate that stops inside a region whose ions it outweighs.
+line, a table of fixed charge or a light through a varying cross-section.
 
 **Known to read low:** a corner of a fixed-charge table inside a cell of a strictly neutral region is taken as spread over the whole cell. A membrane whose charge falls
 twelvefold to a point and back is 2.6% off on the default grid and said 1.0%. With a region that ends at the corner, and so a node there, it is 0.07% off and said so.

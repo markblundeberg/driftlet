@@ -11,11 +11,14 @@ major version.
   low. If your page has pads, or a tap, on a film or a channel, its current may move, and the new one is right. A gate that stopped short of its pads was worse, up to 70 times too large;
   one over part of a film between two contacts, 2 to 12% off.
 - **What that changes in `dev.x`.** There's now a node at each edge of such a window. Unless your grid is uniform, the grid is also as fine where two held levels of one species face each
-  other across a gap, and where a gate stops along a film, as at the region's ends: 110 nodes for two pads where there were 55, and a slider that
+  other across a gap as at the region's ends: 110 nodes for two pads where there were 55, and a slider that
   moves a pad takes two to four times as long a frame (35 to 45 ms where it was 10 to 18). Where every edge is already on a node of a uniform grid, the grid is the same to the bit. A membrane's windows, a conductance or a
   reaction along one don't change it; of the docs' devices only the MOS capacitor's has changed, from 107 nodes to 115. A window narrower than a cell, refused until now, works.
+- **A gate may stop anywhere along a film.** The grid has a node a hair either side of its end, and where ε > 0 the cells there start at the charge's own Debye length, on
+  your own grid too: some 20 to 60 nodes more an end. A neutral film half under a gate has its current right on ten cells, where it was 31% off, and a right one is no longer said to have its charge off
+  under the gate (`grid.debye`). And a voltage step no longer fails ("singular Schur complement") where a port's window ends midway between two nodes.
 - **A transistor says how far off it is** where it's over 1%: past pinch-off its current could read 2% high and say nothing. So could a diode in reverse
-  (`grid.error`, in words alone). A gate that stops along a film on cells too long for it is said too.
+  (`grid.error`, in words alone).
 - **The grid's estimate is right for four more devices:** a pad on a film with ε > 0 (it had none), a flow or a light where a layer's D is graded (it read a third of the error, none, or the wrong
   way), and a sealed ion's `c0` table through a sphere's shell, which raised a false alarm.
 - **Five more kinds of device hear that their grid is too coarse.** The grid's own estimate (`grid.error`, `check(r).gridErrors`) had nothing for a device with a port, a

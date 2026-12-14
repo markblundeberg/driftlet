@@ -151,8 +151,10 @@ test('ports: a membrane\'s conductance and a held ion through a window of a salt
   judged('a gate', film(), {}, { tol: 0.1, from: 1e-3 });
   // (pinched off within one cell: no number)
   assert.equal(trustOf(look(compile(film(null, { minCells: 10 }))).est), 'none');
-  // and a gate over half its channel, where the carriers jump with its edge, gets none
-  assert.match(look(compile(film([2e-6, 6e-6]))).est.reason, /^no estimate: a plate that stops inside 'channel' \('gate'\)$/);
+  // and a gate over half its channel, where the carriers jump with its ends: twenty cells have it to 1e-5, and are said to (it had no estimate, and was 7% off)
+  const half = (minCells) => look(compile(film([2.1e-6, 6.3e-6], { minCells }))), few = half(20), I = (q) => q.r.terminals.right.current;
+  assert.ok(few.est.ok && trustOf(few.est) === 'about' && Math.abs(I(few) / I(half(640)) - 1) < 2e-5, `${I(few)} for ${I(half(640))}`);
+  assert.ok(few.readings.every(({ kind, relative }) => kind !== 'current' || Math.abs(relative) < 2e-5));
 });
 
 test('a held window inside a region that stores charge: a species that passes its edge, whose corner the region fills in over a Debye length', () => {

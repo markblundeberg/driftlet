@@ -4,7 +4,7 @@
 // CONTRACT
 //
 // gridError(accepted, { cold }) → { ok: true, readings, largest, bow, target, correction } or { ok: false, reason,
-// declined, jump (crossed, below) }. accepted is what Newton hands ACCEPTED (steady.js) at the state it returns: { model, state, ws (its
+// declined }. accepted is what Newton hands ACCEPTED (steady.js) at the state it returns: { model, state, ws (its
 // evaluation), laws, op (the live factor), plan, border, drive, opts }. It reads them and writes none: the
 // state, its evaluation and the factor are left as they were, so a solve returns the same bits with an
 // observer as without.
@@ -225,7 +225,7 @@ function mapOf(model) {
   // species of the region it makes or takes), and the nodes [from, to] where it holds a species' level
   const ports = (spec.ports ?? []).map((p) => {
     const x0 = grid.x[grid.regionStart[p.region]], spreads = new Map(), share = new Map(p.nodes.map(({ g, w }) => [g, w]));
-    const put = (q, id, g, ends) => { const key = id.slice(0, id.lastIndexOf(':')); if (!spreads.has(key)) spreads.set(key, []); spreads.get(key).push({ q, g, w: share.get(g), ends }); };
+    const put = (q, id, g, ends) => { if (grid.steps.some(([i, j]) => g > i && g < j)) return; const key = id.slice(0, id.lastIndexOf(':')); if (!spreads.has(key)) spreads.set(key, []); spreads.get(key).push({ q, g, w: share.get(g), ends }); };
     for (const c of L.channels) if (c.record === `port:${p.name}` && c.support.length === 1) put(c, c.id, c.support[0][0], c.ends.filter(({ row }) => speciesOf(row) >= 0 && speciesOf(row) < ns && (row < nRows ? L.node[row] : L.readbacks[row - nRows].node) === c.support[0][0]).map((e) => [speciesOf(e.row), e.nu]));
     for (const st of L.stores) if (st.record === `port:${p.name}` && st.of === 'charge') put(st, st.id, st.box, null);
     const held = p.links.map((l) => (l?.type === 'equilibrium' ? [l.held[0], l.held[l.held.length - 1]] : null));
@@ -251,7 +251,7 @@ function mapOf(model) {
   }
   for (const k of ['seg', 'channel', 'slope', 'at', 'slot']) carry[k] = Int32Array.from(carry[k]);
   for (const k of ['z', 'weight']) carry[k] = Float64Array.from(carry[k]);
-  M = { ns, store, flux, disp, gauss, bulk, light, ends, faces, stored, neutral, carry, ports, declined: refusals(model) };
+  M = { ns, steps: grid.steps, store, flux, disp, gauss, bulk, light, ends, faces, stored, neutral, carry, ports, declined: refusals(model) };
   maps.set(L, M);
   return M;
 }
@@ -290,23 +290,23 @@ export function primitives(model, state, ws, sites = null, cut = null) {
   }
   // Σ over a box of what is spread as the sites there are: v per volume at each node from g0 on, its moment as a
   // share of the sites' and the sites' own miss (siteMisses); of(g): the site law the quantity goes as, if any.
-  // (held: the nodes inside where a port starts or stops holding a level, at each of which a profile has a corner: each side its own parabolas)
-  const spread = (g0, values, of, put, held = []) => {
-    const corner = held.find((g) => g - g0 >= 2 && g0 + values.length - 1 - g >= 2);
-    if (corner !== undefined) {
-      const at = corner - g0;
-      spread(g0, values.subarray(0, at + 1), of, put, held);
-      spread(corner, values.subarray(at), of, (k, v) => put(at + k, v), held);
+  // (breaks: [i, j], the node where a port starts or stops holding a level, i = j, at which a profile has a corner, or the two either side of a gate's end, between which it
+  // jumps: each side its own parabolas, and none through fewer than three nodes)
+  const spread = (g0, values, of, put, breaks) => {
+    const last = values.length - 1, at = breaks.find(([i, j]) => (i === j ? i - g0 >= 2 && g0 + last - j >= 2 : i >= g0 && j <= g0 + last));
+    if (at) {
+      spread(g0, values.subarray(0, at[0] - g0 + 1), of, put, breaks);
+      spread(at[1], values.subarray(at[1] - g0), of, (k, v) => put(at[1] - g0 + k, v), breaks);
       return;
     }
-    const last = values.length - 1, h = grid.segLength.subarray(g0, g0 + last), at = Array.from(values, (_, k) => of(g0 + k)), on = at.some(Boolean), d = derivatives(h, on ? values.map((v, k) => (at[k] ? v / at[k].density : v)) : values);
-    values.forEach((v, k) => put(k, moment(g0 + k, k > 0 ? h[k - 1] : 0, k < last ? h[k] : 0, d.d1[k], d.d2[k]) * (at[k]?.density ?? 1) + (at[k] ? v * grid.vol[g0 + k] * at[k].miss : 0)));
+    const h = grid.segLength.subarray(g0, g0 + last), site = Array.from(values, (_, k) => of(g0 + k)), on = site.some(Boolean), d = last < 2 ? { d1: values.map(() => 0), d2: values.map(() => 0) } : derivatives(h, on ? values.map((v, k) => (site[k] ? v / site[k].density : v)) : values);
+    values.forEach((v, k) => put(k, moment(g0 + k, k > 0 ? h[k - 1] : 0, k < last ? h[k] : 0, d.d1[k], d.d2[k]) * (site[k]?.density ?? 1) + (site[k] ? v * grid.vol[g0 + k] * site[k].miss : 0)));
   };
-  const corners = (r, of) => M.ports.flatMap((p) => (p.region === r ? of.flatMap((i) => p.held[i] ?? []) : []));
+  const breaks = (r, of) => [...M.steps, ...M.ports.flatMap((p) => (p.region === r ? of.flatMap((i) => p.held[i] ?? []) : [])).map((g) => [g, g])];
   for (const { r, rate, list } of runs.values()) {
     const channels = new Map(list.map((c) => [+c.id.slice(c.id.indexOf('@') + 1) - grid.regionStart[r], c])), any = list[0];
     const taking = M.bulk.find(({ c }) => c === any).ends.map(([i]) => i);
-    spread(grid.regionStart[r], rate, (g) => sites?.(g, taking), (k, v) => { const c = channels.get(k); if (c) b[c.index] += v; }, corners(r, taking));
+    spread(grid.regionStart[r], rate, (g) => sites?.(g, taking), (k, v) => { const c = channels.get(k); if (c) b[c.index] += v; }, breaks(r, taking));
   }
   // what a port spreads through its window, at a rate per volume read at the nodes there: each share's moment over its box's part of the window, the
   // species it makes or takes along the segments (inside: of one whole in the window; edge: of one it starts or stops in), and a plate's charge
@@ -331,7 +331,7 @@ export function primitives(model, state, ws, sites = null, cut = null) {
     const epsHat = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY);
     const own = cut?.[r], [k0, k1] = own ? [own[0] - g0, own[1] - g0] : [0, m - 1];
     for (const i of here) {
-      spread(g0 + k0, c[i].subarray(k0, k1 + 1), (g) => sites?.(g, [i]), (k, v) => { a[M.store[(g0 + k0 + k) * ns + i]] += v; }, corners(r, [i]));
+      spread(g0 + k0, c[i].subarray(k0, k1 + 1), (g) => sites?.(g, [i]), (k, v) => { a[M.store[(g0 + k0 + k) * ns + i]] += v; }, breaks(r, [i]));
     }
     const table = reg.fixedProfile, fixed = (x) => (table ? profileAt(table, x) : reg.fixedCharge) / FARADAY;
     if (table && epsHat > 0) for (let k = 0; k < m; k++) {
@@ -410,7 +410,7 @@ export function primitives(model, state, ws, sites = null, cut = null) {
       }
       for (const i of here) {
         const ci = M.flux[g * ns + i];
-        if (ci < 0 || !loose(i)) continue;
+        if (ci < 0 || !loose(i) || M.steps.some(([from, to]) => g >= from && g < to)) continue;
         const { inputs, law } = L.channels[ci], P = affine(inputs[inputs.length - 1], state.u, state.uLo, V, acc) + (ex || law === sgFlow ? hk * steep(i) : 0), sL = before(i), sR = after(i);
         b[ci] = fluxDefect(hk, ws.rate[ci], P, z(i) * curve + bend(i), (sL + sR) / 2, (sR - sL) / hk);
         // (where a port's window starts or stops within the segment, what it spreads is no straight line)
@@ -562,41 +562,6 @@ export function solveDefect({ model, ws, laws, op, plan, border, opts }, { b }, 
   return { e };
 }
 
-// Where a plate stops inside a strictly neutral region, the ions that answer its charge jump, and their profiles have no slope there: no matter where its
-// charge is under a hundredth of theirs (a membrane's), and not followed past that (a transistor's gate over a part of its channel). { words, node, share }, or
-// null: share, of what drives the ion that carries the most there, what the cells at these edges miss. From a to b, the nodes whose boxes the edge doesn't reach, J = −D·c·∇η
-// spends J·∫dx/(D·c), c each side the node's there. (No share where c isn't level beyond them: a channel pinched off, whose current doesn't go by what is spent there.)
-const LEVEL = 0.5;
-function crossed({ spec, layout: L }, state, ws, M) {
-  const { grid, species, regions, materials } = spec, { ns } = M, { x } = grid, acc = new Float64Array(2), flux = (g, i) => L.channels[M.flux[g * ns + i]], c = (g, i) => ws.amount[M.store[g * ns + i]] / grid.vol[g];
-  const drop = (g, i) => { const q = flux(g, i); return q ? -affine(q.inputs[q.inputs.length - 2], state.u, state.uLo, state.driveSample, acc) : 0; };
-  const missed = new Float64Array(ns), carried = new Float64Array(ns);
-  let words = null, node = -1, most = 0;
-  for (const { name, region, from, to, spreads } of M.ports) if (!(materials[regions[region].material].epsr > 0)) for (const list of spreads) {
-    const g0 = grid.regionStart[region], g1 = grid.regionEnd[region], ends = [[list[0], from], [list[list.length - 1], to]].filter(([{ g }], side) => g !== (side ? g1 : g0));
-    for (const [{ q, g, w }, at] of list[0].ends ? [] : ends) {
-      const ions = species.reduce((t, s, i) => t + (M.store[g * ns + i] < 0 ? 0 : Math.abs(s.z) * c(g, i)), 0);
-      if (!(Math.abs(ws.amount[q.index]) / w > 1e-2 * ions)) continue;
-      words ??= `a plate that stops inside '${regions[region].name}' ('${name}')`;
-      let a = g, b = g;
-      while (a > g0 && x[a] + x[a + 1] > 2 * at * (1 - 1e-12)) a--;
-      while (b < g1 && x[b] + x[b - 1] < 2 * at * (1 + 1e-12)) b++;
-      for (let i = 0; i < ns; i++) if (flux(a, i) && [[a, Math.max(g0, a - 1)], [b, Math.min(g1, b + 1)]].every(([p, q]) => Math.abs(Math.log(c(p, i) / c(q, i))) < LEVEL)) {
-        const [J, K] = [a, b - 1].map((k) => ws.rate[flux(k, i).index]); // (two: at a pad's edge one is 0)
-        let miss = ((J * (at - x[a])) / c(a, i) + (K * (x[b] - at)) / c(b, i)) / materials[regions[region].material].D[i];
-        for (let k = a; k < b; k++) miss -= drop(k, i);
-        missed[i] += miss; carried[i] = Math.max(carried[i], Math.abs(species[i].z) * Math.max(Math.abs(J), Math.abs(K)));
-        if (Math.abs(miss) > most) { most = Math.abs(miss); node = g; }
-      }
-    }
-  }
-  if (!words) return null;
-  const i = carried.reduce((at, v, k) => (v > carried[at] ? k : at), 0);
-  let all = 0;
-  for (let g = 0; g < grid.nNodes - 1; g++) all += Math.abs(drop(g, i));
-  return { words, node, share: node >= 0 && all > 1e-6 ? Math.abs(missed[i]) / all : 0 };
-}
-
 // The nodes where the mobile ions are under a third of the charge that can't move: 1 there.
 function starved({ spec }, ws, M) {
   const { grid, species, regions, materials } = spec, out = new Uint8Array(grid.nNodes);
@@ -633,8 +598,6 @@ function holdsSeeds({ model, state, laws }) {
 export function gridError(accepted, { cold = holdsSeeds(accepted) } = {}) {
   const { model, state, ws, laws } = accepted, L = model.layout, M = mapOf(model);
   if (M.declined.length) return { ok: false, reason: `no estimate: ${M.declined.join('; ')}`, declined: M.declined };
-  const past = crossed(model, state, ws, M);
-  if (past) return { ok: false, reason: `no estimate: ${past.words}`, declined: [past.words], jump: past };
   const sites = cold ? siteMisses(model, laws) : null, target = cold ? seedMiss(model) : null;
   // e for what a set of primitives misses (held: the amounts the laws count, where they aren't the rows' own)
   const correct = (p, { moment = [], target = null, held = p.a, channels, stores } = {}) => {

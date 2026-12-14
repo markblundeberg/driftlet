@@ -5,7 +5,7 @@
 // two nodes with the same x, joined by a zero-length link (segRegion −1, segFace its face).
 //
 // Contract: buildGrid(regions, opts) returns { nNodes, x, nodeRegion, segLength, segRegion,
-// segFace, vol, area, segArea, regionStart, regionEnd, fine, length }, typed arrays (fine: places.fine, in device x): vol each node's box
+// segFace, vol, area, segArea, regionStart, regionEnd, fine, steps, length }, typed arrays (fine: places.fine, in device x; steps: the nodes either side of each of places.steps): vol each node's box
 // (its length per unit area, planar), area A at each node and segArea each segment's (1, planar).
 // It throws a RangeError naming the option that can't build a grid.
 // applyGeometry(grid, geometry) gives it a cross-section A(x) (crossSection, 1.26's): area at the
@@ -82,24 +82,34 @@ export function taperedCells(length, { hmin, hmax, ratio = DEFAULTS.ratio, minCe
 // A region's cells, with a node at each edge of a window that holds a level in it (places, definition.js portPlaces): the
 // potential has a corner there (a current in the gap, none under the pad), and with it inside a cell a resistor of two
 // pads rectifies. A graded grid is as fine at places.fine as at the region's ends, each stretch between them
-// laid out as a region is; any other edge cuts its cell in two.
+// laid out as a region is; any other edge cuts its cell in two. A step (a gate's end) is between two nodes a hair either side of it: on one node,
+// its box half under the gate, a current past it is wrong by its cells' whole share of the drive.
+const STEP = 1e-4;
 function regionCells({ length, places }, options) {
   if (!places) return taperedCells(length, options);
-  const { hmin, hmax, hLeft, hRight, ...rest } = options, ends = hmin < (hmax ?? Infinity) ? [0, ...places.fine, length] : [0, length], x = [0];
+  const { hmin, hLeft, hRight, minCells = DEFAULTS.minCells } = options, ratio = options.ratio > 1.001 ? options.ratio : DEFAULTS.ratio, cap = Math.min(options.hmax ?? length, length / minCells), graded = hmin < cap;
+  const on = (list, e) => list.some((v) => Math.abs(v - e) <= places.tol), thin = places.layer > 0 ? 5 * (ratio - 1) * places.layer : Infinity;
+  const ends = [0, ...[...places.steps, ...(graded ? places.fine.filter((e) => !on(places.steps, e)) : [])].sort((a, b) => a - b), length], x = [0], size = (e) => (on(places.steps, e) ? Math.min(thin, hmin ?? cap) : hmin);
   for (let p = 1; p < ends.length; p++) {
-    const own = { ...rest, hmin, hmax, hLeft: p === 1 ? hLeft : hmin, hRight: p === ends.length - 1 ? hRight : hmin };
+    const own = { hmin, hmax: cap, ratio, minCells: graded ? minCells : 2, hLeft: p === 1 ? hLeft : size(ends[p - 1]), hRight: p === ends.length - 1 ? hRight : size(ends[p]) };
     for (const h of taperedCells(ends[p] - ends[p - 1], own)) x.push(x[x.length - 1] + h);
     x[x.length - 1] = ends[p];
   }
-  const kept = new Set(ends);
-  for (const e of places.edges) {
+  const kept = new Set(ends), at = (e) => {
     let k = 0;
     while (k < x.length - 2 && x[k + 1] <= e) k++;
     const h = x[k + 1] - x[k], near = e - x[k] <= h / 2 ? k : k + 1, d = Math.abs(e - x[near]);
-    if (d <= places.tol) { kept.add(x[near]); continue; }
-    // (a node a hundredth of a cell off is moved there, which leaves no sliver of a cell)
-    if (d <= 1e-2 * h && !kept.has(x[near])) x[near] = e; else x.splice(k + 1, 0, e);
+    if (d <= places.tol) { kept.add(x[near]); return near; }
     kept.add(e);
+    // (a node a hundredth of a cell off is moved there, which leaves no sliver of a cell)
+    if (d <= 1e-2 * h && !kept.has(x[near])) { x[near] = e; return near; }
+    x.splice(k + 1, 0, e);
+    return k + 1;
+  };
+  for (const e of places.edges) at(e);
+  for (const e of places.steps) {
+    const k = at(e), d = Math.max(10 * places.tol, STEP * Math.min(x[k] - x[k - 1], x[k + 1] - x[k]));
+    x.splice(k, 1, x[k] - d, ...(on(places.edges, e) ? [x[k]] : []), x[k] + d);
   }
   return x.slice(1).map((v, k) => v - x[k]);
 }
@@ -227,6 +237,7 @@ export function buildGrid(regions, opts = {}) {
     regionStart,
     regionEnd,
     fine: regions.flatMap((reg, r) => (reg.places?.fine ?? []).map((at) => x[regionStart[r]] + at)),
+    steps: regions.flatMap((reg, r) => (reg.places?.steps ?? []).map((at) => { const to = x[regionStart[r]] + at; let i = regionStart[r]; while (x[i + 1] < to - reg.places.tol) i++; return [i, x[i + 1] > to + reg.places.tol ? i + 1 : i + 2]; })),
     length: x0,
   };
 }

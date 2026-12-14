@@ -481,8 +481,8 @@ function compressed(model, u, uLo) {
 
 // Where a layer forms, and how well the grid resolves it. Every node of a material that screens on the grid
 // (ε > 0, charged species stored at the node, conductors aside) whose net charge is more than LAYER (1%) of
-// its gross, |ρ|/(F·Σ|z|c + |ρ_fixed|): a contact's plate, a face's sides, a junction, a depletion edge
-// inside a region, a port's plates. Consecutive such nodes are one layer. A node's resolution is its cell
+// its gross, |ρ|/(F·Σ|z|c + |ρ_fixed|), a gate's along the region counted with it: a contact's plate, a face's sides, a junction, a depletion edge
+// inside a region, a gate's end. Consecutive such nodes are one layer. A node's resolution is its cell
 // (the longer of its segments in its region) over its local Debye length, √(εRT/(F²Σz²c)) from its stored
 // concentrations. A layer at a wall (a contact's plate or pinned φ, a capacitive or conductor face, a port
 // with a capacitance) is read at its wall node, where its charge sits densest; one with no wall (a junction,
@@ -546,8 +546,12 @@ function layerNodes(model) {
       const fixed = (reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[g]) : reg.fixedCharge) / FARADAY;
       nodes.push({ g, epsr: mat.epsr, cell: Math.max(lo, hi), fixed, stores, kind: kind.get(g) ?? 'junction' });
     }
+    // (and the gates' plates along the region: under one the ions answer it, no layer)
+    const plates = new Map();
+    for (const st of L.stores) if (st.of === 'charge' && st.record.startsWith('port:')) plates.set(st.box, [...(plates.get(st.box) ?? []), st]);
+    for (const n of nodes) n.plates = plates.get(n.g) ?? [];
     for (const edge of edges.values()) edge.bulk = charged.get(edge.b);
-    layerCache.set(model, nodes.length ? { nodes, edges, ws: null } : null);
+    layerCache.set(model, nodes.length ? { nodes, edges, vol: grid.vol, ws: null } : null);
   }
   return layerCache.get(model);
 }
@@ -603,6 +607,7 @@ export function layerResolution(model, u, uLo, Vhat, elapsed) {
       const c = at.ws.amount[st.index] / st.measure;
       s2 += st.charge * st.charge * c; gross += Math.abs(st.charge) * c; net += st.charge * c;
     }
+    for (const st of n.plates) net += (st.charge * at.ws.amount[st.index]) / at.vol[n.g];
     const strong = Math.abs(net) > LAYER * gross;
     const edge = at.edges.get(n.g);
     if (!strong && !(edge && Math.abs(net) > CHARGE_FLOOR * gross)) continue;

@@ -108,7 +108,10 @@ test('the same pore reacting (Fe³⁺/Fe²⁺ through the port), against an inde
 test('the same electrode two ways: 2.0\'s port against 1.26\'s (fixtures/ports-126.mjs), the double layer alone and with a reaction, at 0 and 30 mV', () => {
   for (const c of lines('ports-126.ndjson')) {
     const { m, s, Z } = Zport(pore(c.cell), c.freqs.map((f) => 2 * Math.PI * f));
-    c.freqs.forEach((f, k) => assert.ok(rel(Z[k], c.Z[k]) < 1e-9, `${c.label}, ${f} Hz: ${Z[k]} vs ${c.Z[k]}`));
+    // (1.26's node at each end of the electrode has half its box outside: the double layer's answer on these 50 nm cells is 9e-7 off its limit, and 2.0's is on it
+    // to 1e-13, a node either side. With iron's ions too the pore holds enough that the grid is 1.26's)
+    const tol = c.cell.extra ? 1e-9 : 2e-6;
+    c.freqs.forEach((f, k) => assert.ok(rel(Z[k], c.Z[k]) < tol, `${c.label}, ${f} Hz: ${Z[k]} vs ${c.Z[k]}`));
     const I = solution(m, s.state).terminals.electrode.current;
     assert.ok(Math.abs(I - c.I) <= 1e-12 * Math.abs(c.I) + 1e-25, `${c.label}: I ${I} vs ${c.I}`);
   }
