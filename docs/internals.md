@@ -277,7 +277,10 @@ form at compile. With an adsorbate it isn't flat: the conversion solves the face
   resistance alone. Each is wrong for some battery: read through the link a slow reaction is rounding
   (a rest 0.26 V off its curve), at the reactions a very fast one cancels (behind 1e9 Ω·m², 0.7 V off
   its source). Every channel's net weight goes into the row once: left to cancel from copies, the
-  metal's terms round away the reaction between them. At a held voltage it is lithium's whole stretch
+  metal's terms round away the reaction between them. A time step folds short, and one that fails there
+  takes the third (step-equation.js `hostEquation`), which says that the current is what the host stores:
+  where the surface is full or empty the reaction conducts e^-38 of its usual, and the link leaves V to
+  rounding. At a held voltage it is lithium's whole stretch
   that the slow reaction alone holds: where Newton fails there, the stretch is an island, fed though
   its group is whole (linear-analysis.js `islandsOf`, `fed`).
 

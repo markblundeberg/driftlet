@@ -245,10 +245,13 @@ A held current fills (or empties) the surface faster than diffusion spreads it, 
 once the surface sites run out the current has no continuation: the voltage runs away, Sand's time
 for a host. `advance()` refuses there in those words, with the most a surface at its limit carries
 steadily at the host's mean fill $`\bar\theta`$: a constant flux into a slab, cylinder or sphere
-of depth $`R`$, sealed at its centre, makes the quasi-steady parabola
-$`c_s - \bar c = qR/((d+2)D)`$ ($`d`$ = 1, 2, 3), so $`q_{\max} = (d+2)Dc_{\max}(1-\bar\theta)/R`$
-(an ideal host's $`D`$; a table's chemical diffusivity differs). A smaller current, or a cutoff
-voltage tested between short calls, as in the example below.
+of depth $`R`$, sealed at its centre, makes a quasi-steady parabola in
+$`\Phi = c_{\max}\int D_{\mathrm{chem}}\,\mathrm{d}\theta`$ (the chemical diffusivity below), $`\Phi_s - \bar\Phi = qR/(d+2)`$
+($`d`$ = 1, 2, 3), so $`q_{\max} \approx (d+2)\,c_{\max}\int_{\bar\theta}^{1} D_{\mathrm{chem}}\,\mathrm{d}\theta\,/R`$:
+$`(d+2)Dc_{\max}(1-\bar\theta)/R`$ for an ideal host, and less for one whose ions attract, or whose curve
+has a plateau. (It takes $`\Phi(\bar\theta)`$ for the mean of $`\Phi`$, so it can be high: by up to 15% at the
+currents tried on the battery demo.) A smaller current, or a cutoff voltage tested between short calls, as in the example below.
+Past the limit the run still goes on from its last state at another current, 0 or turned round.
 
 Inside, the Li⁰ hops between neighbouring sites, a mean-field lattice-gas flux with mobility
 $`D c_{\mathrm{max}}\theta(1-\theta)/RT`$: Fick's law exactly for a lattice gas, and in general a

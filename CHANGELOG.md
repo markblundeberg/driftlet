@@ -15,6 +15,10 @@ major version.
 - **A frame whose budget ends among steps too short for the clock goes on past them.** Just after a jump, or as a battery fills up, steps are far
   shorter than the clock can tell apart late in a run (a Daniell cell stepped at 570 s), and a frame stopped there was refused as `advance.clock`, or
   the next as `invalid transient history`. It now takes those few steps, as one call does, and a full battery says it is full.
+- **A battery run to full or empty can be let go.** Filled or emptied in frames until it refused, a battery couldn't go on from its last state
+  with the current back at 0: `advance.stopped`, and the page's run was over. It now rests, or charges back, from there. At high currents the refusal names the
+  limit (`limit.full`) where it said "couldn't get this run started", and the current it says the battery takes no longer comes out above the
+  one that had just filled it: it counts how the host's own curve slows its diffusion.
 - **A run that falls behind its page says so,** `advance.behind`: ten frames in a row stopped by `budgetMs`, each asking for a new end, at under
   half the speed asked for. `statusLine` shows the learner "This computer can't keep up", with the speed, and the author's `fix` says how much of
   the device's time a frame does reach.

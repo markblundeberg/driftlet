@@ -466,6 +466,7 @@ import { stateCurrent } from './state-current.js';
 import { energyMeter } from './energy.js';
 import { solution } from './readout.js';
 import { c0At, c0Given, c0Shaped } from './definition.js';
+import { spreadOver } from './host.js';
 import { VISIBLE, fig, figVolts } from './plain-words.js';
 import { fellTowardZero, leastOfMost, ranDown, alike, rampDepletion } from './depletion.js';
 
@@ -730,6 +731,9 @@ const STEPS_HINT = {
 // cells under it)
 const C0_HINT = ' (the start is the c0 written, and a steady solve isn\'t it: solve() keeps each sealed stretch\'s total, not the shape c0 gives it, so a closed cell comes out mixed. Where the first steps stall beside a sharp step in c0, spread the step over a few cells as a c0 table, or give the grid coarser cells there, a larger hmin: either starts more gently)';
 const COLD_STEPS = 100;
+// What a jump's projection may take, where the caller names no maxIterations: a current let go from far past its reaction's exchange current, a battery's at its
+// limit, brings an overpotential of 80 RT down an exponential, 1/α RT an iteration.
+const JUMP_ITERATIONS = 120;
 // each terminal whose V is an unknown at the voltage the c0 written gives it with no current (Map terminal → V̂), or null
 // where the start's chain finds none
 function seedVoltages(model, controls) {
@@ -983,7 +987,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // potential, κ(atol + rtol) thermal units, and never over 1e-6. (A jump meets it as a step does: in a strictly
   // neutral axon cut into regions the face's φ̂ rounds at 2e-9 RT, over stepTol, however the projection is solved)
   const newtonFloor = Math.min(1e-6, 1e-2 * kappa * (opts.atol + stepRtol));
-  const project = stepNewton(model, opts, diagnostics), projectFloored = (equation, x) => project(equation, x, newtonFloor);
+  const project = stepNewton(model, opts, diagnostics), projectFloored = (equation, x) => project(equation, x, newtonFloor, options?.maxIterations === undefined ? JUMP_ITERATIONS : undefined);
   // (the first-form mode, preferAnchor (solveStep, below), comes in with the state's history: a chain of
   // calls re-entering on the ordinary rows would take them to their rounding before each call's first stall)
   let cutNewton, preferIslands = false, preferAnchor = state?.history?.gaussFirst === true, anchorMissed = false;
@@ -1646,6 +1650,14 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     const why = ordinaryRun(ordinary, out, newtonFloor);
     if (!why) return null;
+    // (a battery's particle, its terminal's row read by what its lithium stores: step-equation.js hostEquation. Its surface empty or full, or
+    // far up or down a cliff of its curve, the row as it is holds its V by rounding alone, and no shorter step mends that)
+    const host = eqn.hostEquation(start.ws);
+    if (host) {
+      diagnostics.hostRetries = (diagnostics.hostRetries ?? 0) + 1;
+      guess();
+      if (!solveIsland(host, out)) return null;
+    }
     // (on island rows, a fixed step that stalled or missed its cut audit; an adaptive one only where it
     // missed the cut, its rows converged: a stall there is halved, the controller's answer to a step too long
     // for Newton, but a missed cut is an island's level lost to the plain rows' round-off, which a shorter
@@ -2263,10 +2275,11 @@ function attemptRun(model, state, drive, options, control, leases) {
   // A lattice full (or empty) where a held current enters it, at a state (the stall's words, below):
   // saturated()'s { id, theta, full }, and for an insertion host's species (a slab, or a solid sphere or
   // cylinder, the centre sealed) the most a surface at its limit carries in steadily at the host's mean fill
-  // c̄: a constant flux q into it makes the quasi-steady parabola, c_s − c̄ = q·R/((d + 2)·D) (d = 1, 2, 3
-  // for a slab, a cylinder, a sphere; R its depth), so with c_s at c_max (or 0) q_max = (d + 2)·D·(c_max −
-  // c̄)/R (or c̄), an ideal host's (D its own, no thermodynamic factor), and as a current F·q_max·A at the
-  // surface. null where nothing is within 1e-4 of its limit. (Unsaid, a filled surface's stall speaks in
+  // θ̄: a constant flux q into it makes a quasi-steady parabola in Φ = c_max·∫ D_chem dθ (host.js spreadOver: in c
+  // itself, where the host is ideal), Φ_s − Φ̄ = q·R/(d + 2) (d = 1, 2, 3 for a slab, a cylinder, a sphere; R its
+  // depth), so with the surface full (or empty) q_max = (d + 2)·c_max·∫ D_chem dθ/R from θ̄ to 1 (or 0 to θ̄), and as
+  // a current F·q_max·A at the surface. (With the ideal host's D it came out above the current that had just filled one
+  // whose ions attract.) null where nothing is within 1e-4 of its limit. (Unsaid, a filled surface's stall speaks in
   // solver words, a Newton stall at a level, for a physical limit.)
   function fullSurface(point) {
     const st = saturated(point);
@@ -2282,8 +2295,17 @@ function attemptRun(model, state, drive, options, control, leases) {
       held += point.ws.amount[q.index]; sites += q.params[0];
     }
     const mean = held / sites, depth = grid.x[grid.regionEnd[k]] - grid.x[grid.regionStart[k]];
-    const qMax = ((d + 2) * mat.D[i] * ins.cMax * (st.full ? 1 - mean : mean)) / depth;
+    const qMax = ((d + 2) * mat.D[i] * ins.cMax * (st.full ? spreadOver(store.law, store.params, mean, 1) : spreadOver(store.law, store.params, 0, mean))) / depth;
     return { ...st, mean, qMax, IMax: FARADAY * qMax * (d === 1 ? 1 : grid.area[g]), shape: ['slab', 'cylinder', 'sphere'][d - 1] };
+  }
+  // That surface where the current drives it to its limit, and not away: by what this call moved there, or, where that is under its rounding (the last steps
+  // before the limit, all a frame may have), by what its stretch takes in. null else
+  function driven(full) {
+    const store = full && L.stores.find((st) => st.id === full.id);
+    if (!store) return null;
+    const moved = old.ws.amount[store.index] - amountStart[store.index], { lists, id } = model.facts.stretches;
+    const into = Math.abs(moved) > 1e-12 * Math.abs(old.ws.amount[store.index]) ? moved : store.row >= 0 && store.row < L.n ? -lists[id[store.row]].reduce((sum, r) => sum + old.ws.F[r], 0) : 0;
+    return into * (full.full ? 1 : -1) > 0 ? { ...full, store } : null;
   }
   // Gather the call's initial concentrations once. A contact passing a single charged species
   // can lose its supply even if the concentration falls everywhere by the same factor.
@@ -2384,8 +2406,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     // run-away too, where the steps of another can fail sooner: no time to offer)
     const late = trail.findLast((p) => p.time <= t0 + 0.95 * (time - t0)), far = !!late && Math.abs(late.V[t] - trail[0].V[t]) > 1;
     const about = { terminal: model.terminals[t].name, current: old.V[t] * FARADAY, far };
-    const full = fullSurface(old), sat = full && L.stores.find((st) => st.id === full.id);
-    if (sat && (old.ws.amount[sat.index] - amountStart[sat.index]) * (full.full ? 1 : -1) > 0) return { kind: 'full', full: full.full, ...about, species: [sat.species], node: sat.box, most: full.IMax };
+    const full = driven(fullSurface(old));
+    if (full) return { kind: 'full', full: full.full, ...about, species: [full.store.species], node: full.store.box, ...(full.IMax < Math.abs(about.current) && { most: full.IMax }) };
     const site = usedUp(model, atStart, { u: old.u, uLo: old.uLo, driveSample: old.V }), now = leastOfMost(model, old.ws);
     const [carrier] = carriers[t], alone = carriers[t].length === 1 && fellTowardZero(carrier.from, old.ws.amount[carrier.st.index]);
     if (!site && !alone && !away && !now.ratio.some((x) => x <= 1e-3)) return null;
@@ -2417,9 +2439,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     // read in, they make a run-away look not one way, and leave the underflow unexplained)
     const run = [];
     for (const p of trail) if (!run.length || p.time - run.at(-1).time > 1e-12 * Math.abs(p.time)) run.push(p);
-    if (!heldI.some(Boolean) || run.length < 8) return reason;
-    const full = how === 'underflowed' ? fullSaid(reason) : null;
+    const full = how === 'underflowed' && heldI.some(Boolean) ? fullSaid(reason) : null;
     if (full) return full;
+    if (!heldI.some(Boolean) || run.length < 8) return reason;
     for (let t = 0; t < heldI.length; t++) {
       if (!heldI[t]) continue;
       const d = run.slice(1).map((p, k) => (p.V[t] - run[k].V[t]) / (p.time - run[k].time));
@@ -2611,12 +2633,12 @@ function attemptRun(model, state, drive, options, control, leases) {
   let stallWhy = 0, lastWhy = '';
   // (a held current into a lattice at its limit, however its steps ended: the physics first, the steps after; null elsewhere)
   const fullSaid = (steps) => {
-    const held = heldI.findIndex(Boolean), full = held >= 0 ? fullSurface(old) : null;
+    const held = heldI.findIndex(Boolean), full = held >= 0 ? driven(fullSurface(old)) : null;
     if (!full) return null;
     const I = model.controlsOf(old.V).I?.[model.terminals[held].name], u = model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²';
     told = true;
     return `the held current has ${full.full ? 'filled' : 'emptied'} ${full.id} (θ = ${full.theta.toPrecision(6)}) where it enters, faster than transport carries it ${full.full ? 'away' : 'in'}: a host's lattice ${full.full ? 'full at its surface takes no more' : 'empty at its surface gives no more'}, so past t=${time.toPrecision(4)} this current has no continuation (its V runs away). ` +
-      (full.qMax !== undefined ? `At the host's mean fill now, θ̄ = ${full.mean.toPrecision(3)}, the most its surface carries ${full.full ? 'in' : 'out'} steadily ${full.full ? 'full' : 'empty'} is (d + 2)·D·c_max·(${full.full ? '1 − θ̄' : 'θ̄'})/R = ${full.qMax.toPrecision(3)} mol/(m²·s) (a ${full.shape}'s quasi-steady profile, an ideal host's D)${Number.isFinite(I) ? `, a current of ${full.IMax.toPrecision(3)} ${u} against the ${Math.abs(I).toPrecision(3)} held` : ''}. ` : '') +
+      (full.qMax !== undefined ? `At the host's mean fill now, θ̄ = ${full.mean.toPrecision(3)}, the most its surface carries ${full.full ? 'in' : 'out'} steadily ${full.full ? 'full' : 'empty'} is (d + 2)·c_max·∫ D_chem dθ/R = ${full.qMax.toPrecision(3)} mol/(m²·s), ${full.full ? 'from θ̄ to 1' : 'from 0 to θ̄'} (a ${full.shape}'s quasi-steady profile)${Number.isFinite(I) ? `, a current of ${full.IMax.toPrecision(3)} ${u} against the ${Math.abs(I).toPrecision(3)} held` : ''}. ` : '') +
       `A smaller current, or a cutoff voltage before the surface ${full.full ? 'fills' : 'empties'} (advance in short calls, testing V) (the steps: ${steps})`;
   };
   const median = (arr) => { arr.sort((a, b) => a - b); return arr[arr.length >> 1]; };
