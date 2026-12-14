@@ -1002,12 +1002,12 @@ milliseconds: `steady.charging`, `steady.filling`.
 **The last retries** run after a refusal alone, so nothing that solves moves by a bit, each within a share of work
 (`TRY`). Work is the factors' Σ m³/30 and a pass over the rows for each solve, refinement and iteration, which a Newton
 run's time follows within about a factor of two where iterations alone are 36 apart between devices; a thousand passes
-are some 0.35 ms. Of 211 answers they had found on 18,000 solves (bench's families to 2 V either way and at currents
-and loads, a page's sliders, random film stacks), what each had needed, in thousands of passes:
+are some 0.35 ms. Some 220 answers they had found on 18,000 solves (bench's families to 2 V either way and at currents
+and loads, a page's sliders, random film stacks), and what each had needed, in thousands of passes:
 
-| try | found | half by | 9 in 10 by | the most | its share |
+| try | answers | half by | 9 in 10 by | the most | its share |
 | --- | --- | --- | --- | --- | --- |
-| at its source | 9 | 400 | 2,300 | 2,300 | 2,500, its walk 2,000 since its last step |
+| at its source | 8 | 400 | 2,300 | 2,300 | 2,500, its walk 2,000 since its last step |
 | from the state given | 25 | 200 | 1,300 | 2,900 | 1,200 since its last step |
 | in densities | 122 | 30 | 700 | 24,000 | 700 |
 | from its other end | 17 | 16 | 20 | 460 | 500 |
