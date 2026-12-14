@@ -13,7 +13,7 @@ import { root } from '../tools/repo.js';
 const NAME = /(?<![\w-])(src|test|bench|types|stress|promise|common|shard-test)2(?!\w)/;
 const CAMEL = /[a-z](Src|Test|Bench|Types|Stress|Promise|Common)2(?!\w)/; // (discoverTest2)
 const MAY = new Set(['CHANGELOG.md', 'bench/promise-plants.js', 'test/repo.test.js']);
-const SKIP = new Set(['.git', 'node_modules', 'types', 'coverage', 'films/out', '.claude']); // (generated, or not the repo's)
+const SKIP = new Set(['.git', 'node_modules', 'types', 'coverage', 'films/out', '.claude', 'dist', '_site']); // (generated, or not the repo's)
 const BINARY = /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|pdf|mp4|webm)$/i;
 
 function* files(dir) {

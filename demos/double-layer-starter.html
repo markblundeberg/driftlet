@@ -7,11 +7,16 @@
 <meta name="description" content="A complete single-file web page to copy: the electric double layer at an electrode in a salt solution, solved live by driftlet (Poisson–Nernst–Planck) as you drag the potential across it, with ion crowding one switch away and checked against Gouy–Chapman and Kilic–Bazant–Ajdari.">
 <meta property="og:title" content="An electric double layer in one file · driftlet">
 <meta property="og:description" content="A complete single-file web page to copy: the electric double layer at an electrode in a salt solution, solved live by driftlet (Poisson–Nernst–Planck) as you drag the potential across it, with ion crowding one switch away and checked against Gouy–Chapman and Kilic–Bazant–Ajdari.">
+<meta property="og:image" content="https://marklundeberg.com/driftlet/demos/screenshots/double-layer-starter.png">
+<meta property="og:image:width" content="1000">
+<meta property="og:image:height" content="640">
 <meta property="og:url" content="https://marklundeberg.com/driftlet/demos/double-layer-starter.html">
 <link rel="canonical" href="https://marklundeberg.com/driftlet/demos/double-layer-starter.html">
 <meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script src="embed.js"></script>
 <style>
   #run { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
   #run svg { max-width: 100%; height: auto; }
@@ -47,6 +52,7 @@
     its level with φ = 0 there. The bath sets the relative levels from the composition, and the
     chloride reference is set to its level at φ = 0, including the lattice's activity when crowded.</p>
   <h2>The whole page</h2>
+  <p><button type="button" id="copy" data-copy="recipe">Copy the page</button> Save it as a file ending in <code>.html</code>, and open that in your browser.</p>
   <pre class="recipe" id="recipe"><code>&lt;!doctype html&gt;
 &lt;meta charset="utf-8"&gt;
 &lt;title&gt;electric double layer&lt;/title&gt;
@@ -124,6 +130,7 @@ update();
     <a href="https://marklundeberg.com/driftlet/llms.txt">the guide for coding agents</a>
     has templates for the rest.</p>
 </main>
+<script src="copy.js"></script>
 <script type="module">
 import { compile, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
 import { aqueous, bath, WATER_EPSR, statusLine } from '../src/kit.js';

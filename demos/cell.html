@@ -16,6 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script src="embed.js"></script>
 </head>
 <body>
 <main>
@@ -95,7 +96,7 @@ import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { bath, aqueous, live, traces, check, speciesRole } from '../src/kit.js';
 import { levelChart, themeColor } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, jumpTo, jumpPending, fitted, sliceNotation, checksPanel } from './common.js';
+import { showCode, fromQuery, pauser, jumpTo, jumpPending, fitted, sliceNotation, checksPanel, isDark } from './common.js';
 
 const T = 310.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const IONS = ['Na+', 'K+', 'Cl-'];
@@ -317,7 +318,7 @@ function drawTime() {
   const { t, probes } = run.trace, h = t.map((s) => s / 3600), [pOut, pIn, ...cIn] = probes, o = run.o, dn = donnan(o, run.A);
   const ci = Object.fromEntries(IONS.map((s, k) => [s, cIn[k]]));
   // Each ion in its colour from the level diagram.
-  const dark = globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false, sol = run.state;
+  const dark = isDark(), sol = run.state;
   const col = (s) => { const { role, slot } = speciesRole(sol, s); return themeColor(role, slot, { dark }); };
   const E = (s) => ci[s].map((c) => 1000 * (s === 'Cl-' ? -1 : 1) * VT * Math.log(o[s] / c));
   chart(vt, {

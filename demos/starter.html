@@ -7,11 +7,16 @@
 <meta name="description" content="A complete single-file web page to copy: a silicon pn junction solved live by driftlet as you drag a bias slider, with its band diagram, from a pinned CDN import and no build step.">
 <meta property="og:title" content="A one-file starter · driftlet">
 <meta property="og:description" content="A complete single-file web page to copy: a silicon pn junction solved live by driftlet as you drag a bias slider, with its band diagram, from a pinned CDN import and no build step.">
+<meta property="og:image" content="https://marklundeberg.com/driftlet/demos/screenshots/starter.png">
+<meta property="og:image:width" content="1000">
+<meta property="og:image:height" content="640">
 <meta property="og:url" content="https://marklundeberg.com/driftlet/demos/starter.html">
 <link rel="canonical" href="https://marklundeberg.com/driftlet/demos/starter.html">
 <meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script src="embed.js"></script>
 <style>
   #run { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
   #run svg { max-width: 100%; height: auto; }
@@ -44,6 +49,7 @@
     solved keeps the last good result, and the line under the figure says why, as it says what can't be trusted in
     an answer: <code>statusLine(info)</code>, empty here, where nothing is wrong. What you could do about it goes to the console.</p>
   <h2>The whole page</h2>
+  <p><button type="button" id="copy" data-copy="recipe">Copy the page</button> Save it as a file ending in <code>.html</code>, and open that in your browser.</p>
   <pre class="recipe" id="recipe"><code>&lt;!doctype html&gt;
 &lt;meta charset="utf-8"&gt;
 &lt;title&gt;pn junction&lt;/title&gt;
@@ -87,6 +93,7 @@ slider.addEventListener('input', () =&gt; dev.set({ V: { right: +slider.value } 
     <a href="https://github.com/markblundeberg/driftlet/blob/master/docs/device.md">the device reference</a>
     has every option.</p>
 </main>
+<script src="copy.js"></script>
 <script type="module">
 import { units } from '../src/index.js';
 import { ohmic, semiconductor, live, statusLine } from '../src/kit.js';

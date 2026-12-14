@@ -107,3 +107,11 @@ test('the docs hold no control characters (a \\b or \\v written through an unesc
       .forEach((line, k) => assert.ok(!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(line), `${file}:${k + 1}: a control character in: ${JSON.stringify(line)}`));
   }
 });
+
+// The prompt to paste into an AI, in the README and on the gallery: one text, and it names the guide where it's served.
+test('the README and the gallery give the same prompt', () => {
+  const shown = /<pre id="prompt">([\s\S]*?)<\/pre>/.exec(text('demos/index.html'))[1].replace(/<\/?span[^>]*>/g, '').replaceAll('&#x27;', "'");
+  const given = /```text\n(Explain this[\s\S]*?)\n```/.exec(text('README.md'))[1];
+  assert.equal(shown, given);
+  assert.ok(given.includes('https://marklundeberg.com/driftlet/llms.txt '));
+});

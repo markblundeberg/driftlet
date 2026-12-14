@@ -1,0 +1,69 @@
+name: pages
+
+# The website, https://marklundeberg.com/driftlet/: the repository's files, the demos on the built library
+# (tools/site.js), published whenever master moves, as before, a minute or two later.
+#
+# It publishes only when the repository's Pages source is "GitHub Actions" (Settings → Pages → Build and
+# deployment → Source). While the source is a branch, GitHub serves master's files as they are, and this
+# does nothing: deploy-pages would publish from a branch's site too, so the first job asks.
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: # one at a time, the one running left to finish: the newest push goes last
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    permissions:
+      pages: read
+    outputs:
+      workflow: ${{ steps.ask.outputs.workflow }}
+    steps:
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          type=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type)
+          if [ "$type" = workflow ]; then echo "workflow=yes" >> "$GITHUB_OUTPUT"
+          else echo "::notice::Not published from here: the Pages source is '$type', not GitHub Actions (Settings → Pages)"; fi
+
+  build:
+    needs: source
+    if: needs.source.outputs.workflow == 'yes'
+    runs-on: ubuntu-latest # has Chrome
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm run build
+      - run: npm run site
+      # test.yml runs every demo on this same site; here, that what's about to go up runs at all
+      - run: npm run smoke -- index.html starter.html pn.html daniell.html
+        env:
+          SITE: '1'
+          DIST: '1'
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -7,11 +7,16 @@
 <meta name="description" content="A complete single-file web page to copy: a silicon solar cell's I–V curve, solved live by driftlet (drift–diffusion with recombination) as you change the light, with J_sc, V_oc and the fill factor, checked against the superposition principle.">
 <meta property="og:title" content="A solar cell's I–V curve in one file · driftlet">
 <meta property="og:description" content="A complete single-file web page to copy: a silicon solar cell's I–V curve, solved live by driftlet (drift–diffusion with recombination) as you change the light, with J_sc, V_oc and the fill factor, checked against the superposition principle.">
+<meta property="og:image" content="https://marklundeberg.com/driftlet/demos/screenshots/solar-starter.png">
+<meta property="og:image:width" content="1000">
+<meta property="og:image:height" content="640">
 <meta property="og:url" content="https://marklundeberg.com/driftlet/demos/solar-starter.html">
 <link rel="canonical" href="https://marklundeberg.com/driftlet/demos/solar-starter.html">
 <meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script src="embed.js"></script>
 <style>
   #run { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
   #run svg { max-width: 100%; height: auto; }
@@ -50,6 +55,7 @@
     is its negative. A solve that fails says why when its result is read, and the line under the figure shows it. The fill
     factor is read at the 20 mV sweep points.</p>
   <h2>The whole page</h2>
+  <p><button type="button" id="copy" data-copy="recipe">Copy the page</button> Save it as a file ending in <code>.html</code>, and open that in your browser.</p>
   <pre class="recipe" id="recipe"><code>&lt;!doctype html&gt;
 &lt;meta charset="utf-8"&gt;
 &lt;title&gt;solar cell I–V&lt;/title&gt;
@@ -143,6 +149,7 @@ update();
     <a href="https://marklundeberg.com/driftlet/llms.txt">the guide for coding agents</a>
     has templates for the rest.</p>
 </main>
+<script src="copy.js"></script>
 <script type="module">
 import { compile, units } from '../src/index.js';
 import { ohmic, semiconductor, statusLine } from '../src/kit.js';

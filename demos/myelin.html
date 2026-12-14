@@ -16,6 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script src="embed.js"></script>
 </head>
 <body>
 <main>
@@ -301,16 +302,14 @@ async function start() {
   const p = showControls(), give = giver();
   const nodes = myelinated(p).regions.filter((r) => r.name.startsWith('node')).length;
   document.getElementById('slice').textContent = `${sliceNotation(bare(), { axon: 'axoplasm', closed: 'sealed' })}, its membrane all along; or myelinated, ${nodes} nodes 1 µm wide every ${+(p.Lint * 1e3).toPrecision(2)} mm`;
-  bareRest ??= settled(bare(), 'bare');
-  let rest;
-  try {
-    rest = await bareRest;
-  } catch (e) {
-    bareRest = null;
-    throw e;
+  // The two axons, each in its Worker, and the cable theory, on the page, all at once. (The bare axon,
+  // and its theory, don't change with the controls.)
+  if (!bareRest) {
+    bareRest = settled(bare(), 'bare');
+    bareRest.catch(() => (bareRest = null));
   }
-  const mine = await settled(myelinated(p), 'myelinated');
-  const th = { bare: theory?.bare ?? (await drained(p, { bare: true }, give)), myelinated: await drained(p, {}, give) }; // (the bare one's doesn't change with the controls)
+  const theories = async () => ({ bare: theory?.bare ?? (await drained(p, { bare: true }, give)), myelinated: await drained(p, {}, give) });
+  const [rest, mine, th] = await Promise.all([bareRest, settled(myelinated(p), 'myelinated'), theories()]);
   const fresh = ({ dev, state }, kind) => ({ dev, state, kind, t: [], V: [], ups: [], last: null }); // (last: the record before the latest call's)
   // (the myelinated site is the middle of the node nearest 1 cm)
   const k = Math.round(SITE / (Ln + p.Lint)), step = Ln + p.Lint;

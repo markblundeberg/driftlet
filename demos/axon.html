@@ -16,6 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script src="embed.js"></script>
 <style>
   #ions { height: auto; aspect-ratio: 720 / 220; }
 </style>
@@ -161,7 +162,7 @@ import { bath, aqueous, hodgkinHuxley, ghkCurrent, traces, speciesRole, particle
 import { compileInWorker } from '../src/worker.js';
 import { levelChart, themeColor } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, onScreen, fitted, sliceNotation, offThread, latest } from './common.js';
+import { showCode, fromQuery, pauser, onScreen, fitted, sliceNotation, offThread, latest, isDark } from './common.js';
 
 const IONS = ['Na+', 'K+', 'Cl-'], Z = { 'Na+': 1, 'K+': 1, 'Cl-': -1 };
 const OUT = { 'Na+': 440, 'K+': 20, 'Cl-': 450, 'A-': 10 }, IN = { 'Na+': 50, 'K+': 400, 'Cl-': 52, 'A-': 398 }; // squid, mM
@@ -400,7 +401,7 @@ function draw() {
   const Vm = sol.phi[edge + 1] - sol.phi[edge];
   status.textContent =
     `t ${(1000 * (t - SETTLE)).toFixed(1)} ms · V_m ${mV(Vm)} · last spike's peak ${Number.isFinite(rec.peak) ? mV(rec.peak) : '—'} · E_Na ${mV(E['Na+'])}, E_K ${mV(E['K+'])}, E_Cl ${mV(E['Cl-'])}`;
-  const dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+  const dark = isDark();
   const col = (s) => {
     const { role, slot } = speciesRole(sol, s);
     return themeColor(role, slot, { dark });
@@ -504,7 +505,7 @@ function paintIons(now) {
   ctx.fillText('outside', mid / 2, H - 6);
   ctx.fillText('membrane', mid, H - 6);
   ctx.fillText('axoplasm', mid * 1.5, H - 6);
-  const dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+  const dark = isDark();
   for (let k = crossing.length - 1; k >= 0; k--) {
     const c = crossing[k], age = (now - c.t0) / 1200;
     if (age > 1) {

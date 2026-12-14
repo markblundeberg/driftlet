@@ -16,6 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script src="embed.js"></script>
 </head>
 <body>
 <main>
@@ -101,7 +102,7 @@ import { hodgkinHuxley, square, traces, speciesRole } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
 import { levelChart, themeColor } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, fitted, sliceNotation, offThread } from './common.js';
+import { showCode, fromQuery, pauser, fitted, sliceNotation, offThread, isDark } from './common.js';
 
 const mV = 1e-3, z = { 'Na+': 1, 'K+': 1, 'Cl-': -1, 'A-': -1 };
 const L = 0.06, H = 2e-4, SETTLE = 30e-3, WINDOW = 12e-3, SITES = [0.01, 0.03, 0.05];
@@ -223,7 +224,7 @@ function keep(sol) {
   }
 }
 
-const dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+const dark = isDark();
 function draw() {
   const sol = state, p = params(), t = sol.time, VT = (GAS_CONSTANT * p.T) / FARADAY, am = 2 / p.a;
   const col = (s) => {
