@@ -552,10 +552,12 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
           else fault('frames', `${what} off in frames, where one call ${s.promise ? 'is right, under the promise' : 'without the promise is right'}`, { size: worst.size, text: worst.text });
         }
       }
-      const oneSteps = (one.diagnostics.accepted ?? 0) + (one.diagnostics.rejected ?? 0);
+      // (frames without the promise beside one call without it: a promised call's steps would hide frames that crawl)
+      const alike = s.promise ? one : local.advance(asCall(g, { to, promise: false, numerics: REF })), count = (q) => (q.ok ? (q.diagnostics.accepted ?? 0) + (q.diagnostics.rejected ?? 0) : NaN), oneSteps = count(alike);
+      if (!alike.ok) { unjudged('speed', `one call without the promise: ${alike.code}`); return; }
       judged('speed');
       stats.pairs = [...(stats.pairs ?? []), { frames: times.length, steps: g.steps, one: oneSteps, ms: Math.round(took) }];
-      if (g.steps > 300 && g.steps > 5 * oneSteps) fault('slow', `frames take over five times one call's steps (${s.promise ? 'the promise on' : 'promise: false'})`, { size: g.steps / oneSteps, text: `sliders ${s.feed}: ${g.steps} steps in ${times.length} frames, ${oneSteps} in one call` });
+      if (g.steps > 300 && g.steps > 2 * oneSteps) fault('slow', `frames take over twice one call's steps (${s.promise ? 'the promise on' : 'promise: false'})`, { size: g.steps / oneSteps, text: `sliders ${s.feed}: ${g.steps} steps in ${times.length} frames, ${oneSteps} in one call` });
     }
     // (the device at the present hardware on this thread, whatever the engine: its states cross)
     page.local = () => (s.engine === 'worker' ? lib.compile(page.device().definition) : page.device());

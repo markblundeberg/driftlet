@@ -95,7 +95,7 @@ export class Tally {
       for (const g of here.filter((q) => known.has(q.id))) out.push(`${String(g.n).padStart(5)} × (known) ${g.what.slice(0, 140)}: ${g.ks.slice(0, 3).join(', ')}`);
     }
     const { frames, solves, steps, one, judged, unjudged } = this.sum;
-    out.push('', '== Judged', `${frames} frames, ${solves} solves and edits; ${Object.entries(judged).map(([c, n]) => `${c} ${n}`).join(', ')}`, `steps: ${steps} in frames, ${one} in one call of the same drive under the promise`);
+    out.push('', '== Judged', `${frames} frames, ${solves} solves and edits; ${Object.entries(judged).map(([c, n]) => `${c} ${n}`).join(', ')}`, `steps: ${steps} in frames, ${one} in one call of the same drive, promised or not as they were`);
     for (const [c, why] of Object.entries(unjudged)) out.push(`not judged, ${c}: ${Object.entries(why).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([w, n]) => `${w} ${n}`).join('; ')}`);
     return out.join('\n');
   }
