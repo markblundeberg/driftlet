@@ -117,7 +117,7 @@ const SAYS = {
     const now = one ? `${one.k === 'I' ? c.current(one.to) : `${fig(one.to, 3)} V`} at '${one.name}'` : 'these settings', from = one ? fig(one.from, 3) : 'rest';
     const reached = one ? (one.k === 'I' ? c.current(one.at) : figVolts(one.at, 3)) : `${fig(100 * f.fraction)}% of the way`;
     const most = one?.k === 'I' ? one.at * (1 - f.over) : NaN; // (what the solution could carry, where coarse cells pass more)
-    if (gone && f.limited && one?.k === 'I') return { code: 'limit.depleted', reason: `No steady state found for ${now}: as the current grows from ${from}, the ${c.names(gone.species)} ${c.at(gone)} ${gone.species.length > 1 ? 'run' : 'runs'} out at about ${c.current(most)}.`, fix: `Hold less, such as I: { ${key(one.name)}: ${fig(within(most, 0.9))} }, or use advance to watch it run out.` };
+    if (gone && f.limited && one?.k === 'I') return { code: 'limit.depleted', reason: `No steady state found for ${now}: as the current grows from ${from}, the ${c.names(gone.species)} ${c.at(gone)} ${gone.species.length > 1 || /s$/.test(c.names(gone.species)) ? 'run' : 'runs'} out at about ${c.current(most)}.`, fix: `Hold less, such as I: { ${key(one.name)}: ${fig(within(most, 0.9))} }, or use advance to watch it run out.` };
     // (a held current that a junction or a limit stops short of still has its voltage to hold)
     const other = one?.k === 'I' ? `Hold the voltage instead, V: { ${key(one.name)}: … }, and read the current` : 'Go there in small steps, each from the last result, dev.solve({ from: s, … })';
     if (!(Math.abs(f.fraction) >= 1e-3)) return notFound(`for ${now}: moving there from ${from} failed at once. There may still be one.`, `${other}, or try a finer grid.`);
