@@ -1672,6 +1672,21 @@ function lastParts(model, states, controls, options) {
   }
   return null;
 }
+// Newton, and where its rows pass and a part doesn't balance, on from there the same way, and once more where that leaves
+// another part so: a retry's every run.
+function newtonOn(model, start, controls, options, rest = options) {
+  let from = start, first;
+  for (let round = 0; round < 2; round++) {
+    const states = [], left = [], r = runNewton(model, from, controls, { ...options, unsettled: { controls, states } });
+    first ??= r;
+    if (r.ok) return r;
+    const mended = states.length ? lastParts(model, states, controls, { ...rest, unsettled: { controls, states: left } }) : null;
+    if (mended) return mended;
+    if (!left.length) break;
+    from = left.at(-1);
+  }
+  return first;
+}
 
 // Whether a refusal is a start's and not the drive's, which the retries below are for: Newton's (no limit of the model's
 // own forms met: a Debye–Hückel fold, a start that can't be made), no state at rest found or a ramp that never got off
@@ -1734,7 +1749,7 @@ function atItsSource(model, state, controls, options, within) {
   if (!found?.ok) return { ok: false, reason: `held at ${names.length > 1 ? 'their sources\' voltages' : 'its source\'s voltage'} instead: ${(found ?? r)?.reason ?? 'no state found in its share of work'}` };
   const back = startCall(at.model, found.state, full, null);
   if (back.reason) return { ok: false, reason: back.reason };
-  const landed = runNewton(model, back.state, controls, options);
+  const landed = newtonOn(model, back.state, controls, options);
   return landed.ok ? { ...landed, diagnostics: { ...landed.diagnostics, atSource: names } } : landed;
 }
 
@@ -1782,7 +1797,7 @@ function fromItsOtherEnd(model, state, controls, options) {
   if (back.reason) return null;
   const { gauge, n } = model.layout, u = Float64Array.from(back.state.u), uLo = Float64Array.from(back.state.uLo), shift = new Float64Array(n).map((_, k) => gauge[k] * ((V - there) / model.VT));
   addToState(u, uLo, shift);
-  const landed = runNewton(model, { ...back.state, u, uLo }, controls, options);
+  const landed = newtonOn(model, { ...back.state, u, uLo }, controls, options);
   return landed.ok ? { ...landed, diagnostics: { ...landed.diagnostics, otherEnd: held } } : null;
 }
 
@@ -1841,11 +1856,7 @@ function walk(model, state, from, controls, options, where) {
   const quick = { ...options, maxIterations: Math.min(WALK_ITERATIONS, options.maxIterations ?? OPTIONS.maxIterations) };
   let here = { f: 0, state }, before = null, step = longest, runs = 0, fails = 0, last;
   while (here.f < 1 && runs < WALK_RUNS && fails < WALK_FAILS) {
-    const f = Math.min(1, here.f + step), c = at(f), states = [], unsettled = { controls: c, states }, go = (start, o = quick) => {
-      runs++;
-      const r = runNewton(model, start, c, { ...o, unsettled });
-      return r.ok || !states.length ? r : lastParts(model, states.splice(0), c, options) ?? r;
-    };
+    const f = Math.min(1, here.f + step), c = at(f), go = (start, o = quick) => { runs++; return newtonOn(model, start, c, o, options); };
     let r = null;
     if (before) {
       const u = Float64Array.from(here.state.u), uLo = Float64Array.from(here.state.uLo), lean = u.map((x, k) => x - before.state.u[k] + (uLo[k] - before.state.uLo[k]));
