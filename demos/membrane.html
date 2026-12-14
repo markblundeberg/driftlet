@@ -16,6 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script src="embed.js"></script>
 <style>
   #dots { height: auto; aspect-ratio: 720 / 250; }
 </style>
@@ -100,7 +101,7 @@ import { bath, aqueous, live, speciesRole, particles, traces, IONS } from '../sr
 import { compileInWorker } from '../src/worker.js';
 import { themeColor } from '../src/plot.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation, offThread, latest, asEdit } from './common.js';
+import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation, offThread, latest, asEdit, isDark } from './common.js';
 
 // Solution and membrane, both strictly neutral (macroscopic). The membrane is the same water,
 // with its ions ten times slower and a fixed charge.
@@ -273,7 +274,7 @@ function paint() {
   const u = fitted(document.getElementById('levels')); // the plots' width, in their own units
   const pad = { l: (56 / u) * Wc, r: (14 / u) * Wc }; // the plots' area, to line up with them
   const px = (v) => pad.l + ((v - x0) / (x1 - x0)) * (Wc - pad.l - pad.r);
-  const top = 10, laneH = (Hc - top - 30) / 2, dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+  const top = 10, laneH = (Hc - top - 30) / 2, dark = isDark();
   // the membrane, its fixed anions a pattern of −
   const m = regions[1];
   ctx.fillStyle = css('--grid');

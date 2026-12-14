@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>demos embedded in a page</title>
+<link rel="icon" href="data:,">
+<!-- tools/smoke.js: two demos in frames with ?embed (demos/embed.js), the second with one figure named. Each
+     frame, sized by the listener embed.js's head gives, must end as tall as its content, and show its
+     controls and those figures alone. Sets window.__workerCheck to { ok, problem }. -->
+<script>
+addEventListener('message', (e) => {
+  if (e.data?.driftlet !== 'height') return;
+  for (const f of document.querySelectorAll('iframe')) if (f.contentWindow === e.source) f.style.height = `${e.data.height}px`;
+});
+</script>
+<iframe src="../../demos/impedance.html?embed" style="width: 600px; height: 100px; border: 0"></iframe>
+<iframe src="../../demos/pn.html?embed=levels&theme=dark" style="width: 380px; height: 100px; border: 0"></iframe>
+<script type="module">
+const frames = [...document.querySelectorAll('iframe')], wanted = [['nyquist', 'lissajous', 'levels', 'conc'], ['levels']];
+const problems = () => frames.flatMap((f, k) => {
+  const doc = f.contentDocument, seen = (el) => el && el.getClientRects().length > 0, name = f.getAttribute('src').replace(/.*\//, '');
+  const out = [], shown = [...doc.querySelectorAll('.grid [id]:is(canvas, .levels)')].filter(seen).map((el) => el.id);
+  if (shown.join() !== wanted[k].join()) out.push(`shows the figures ${shown.join()}`);
+  if (!seen(doc.querySelector('.controls input'))) out.push('its controls are hidden');
+  for (const s of ['nav', 'h1', 'main > p:not(.embed-foot)', '.sketch', 'details.code']) if ([...doc.querySelectorAll(s)].some(seen)) out.push(`${s} shows`);
+  if (!doc.querySelector('#levels svg')) out.push('no level diagram drawn');
+  const tall = doc.body.getBoundingClientRect().height;
+  if (!(tall > 300 && Math.abs(f.clientHeight - tall) <= 1)) out.push(`the frame is ${f.clientHeight} px tall, its content ${tall}`);
+  if (doc.documentElement.scrollWidth > f.clientWidth) out.push(`it's ${doc.documentElement.scrollWidth} px wide in a frame of ${f.clientWidth}`);
+  return out.map((p) => `${name}: ${p}`);
+});
+let last = ['not loaded'];
+for (let k = 0; k < 200 && last.length; k++) {
+  await new Promise((r) => setTimeout(r, 100));
+  try { last = problems(); } catch (e) { last = [String(e)]; }
+}
+window.__workerCheck = { ok: last.length === 0, problem: last.join('; ') };
+</script>

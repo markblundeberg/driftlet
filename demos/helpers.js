@@ -26,6 +26,12 @@ export function fitted(el, width = 720) {
   return typeof w === 'number' && w > 0 ? Math.min(width, Math.max(300, Math.floor(w - 12))) : width;
 }
 
+// Whether the page is dark: as ?theme= has it (embed.js), or else as the reader's system does.
+export function isDark() {
+  const theme = new URLSearchParams(location.search).get('theme');
+  return theme === 'light' || theme === 'dark' ? theme === 'dark' : globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+}
+
 // levels() and profiles(), drawn by a tree's plot: `bandDiagram` and `levelChart` from its
 // driftlet/plot, and `layout(sol)` reading a result's regions and species in that tree's way:
 // { regions, faces, name(species) → its typeset name, role(species) → { role, slot } }.

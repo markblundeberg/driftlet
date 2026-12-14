@@ -51,8 +51,8 @@ export function sitePage(html, name, read) {
 export function buildSite(out = join(root, '_site')) {
   if (!existsSync(join(root, 'dist/index.js'))) throw new Error('site: dist/ has no bundle: npm run build first');
   rmSync(out, { recursive: true, force: true });
-  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter((f) => f && !f.startsWith('.') && existsSync(join(root, f)));
-  for (const f of tracked) {
+  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).split('\0').filter((f) => f && !f.startsWith('.') && existsSync(join(root, f)));
+  for (const f of files) {
     mkdirSync(dirname(join(out, f)), { recursive: true });
     cpSync(join(root, f), join(out, f));
   }
@@ -64,7 +64,7 @@ export function buildSite(out = join(root, '_site')) {
     writeFileSync(join(out, 'demos', f), html);
     pages[f] = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]);
   }
-  return { out, files: tracked.length, pages };
+  return { out, files: files.length, pages };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -108,6 +108,8 @@ const DARK_PAGE = 'test/fixtures/plain-dark.html';
 // and compileInWorker in a page of another origin under an AI canvas's Content-Security-Policy
 // (worker-src blob: alone), the library cross-origin to it as from a CDN
 const CANVAS_PAGE = 'test/fixtures/canvas-worker.html';
+// and two demos in frames with ?embed, each frame as tall as its content (demos/embed.js)
+const EMBED_PAGE = 'test/fixtures/embed-host.html';
 async function workerCheck(cdp, base, page = WORKER_PAGE, { dark = false } = {}) {
   const problems = [];
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
@@ -222,6 +224,13 @@ try {
       console.log(`FAIL level diagrams in dark mode (${DARK_PAGE})`);
       for (const p of [...new Set(themed.problems)]) console.log(`       ${p}`);
     }
+    const embedded = await workerCheck(cdp, base, EMBED_PAGE);
+    if (embedded.problems.length === 0) console.log(`ok   demos with ?embed in another page's frames (${EMBED_PAGE}: their controls and figures alone, each frame as tall as its content)`);
+    else {
+      failed++;
+      console.log(`FAIL demos with ?embed in another page's frames (${EMBED_PAGE})`);
+      for (const p of [...new Set(embedded.problems)]) console.log(`       ${p}`);
+    }
   }
   cdp.close();
 } finally {
@@ -233,9 +242,9 @@ try {
 }
 // (the count beside what it covers, and a shortfall fails: "every page passed" once rested on output
 // piped through tail, which hid 26 pages)
-const workerFailed = failed - (pages.length - passed); // (of the four page-independent checks)
-console.log(`ok ${passed} of ${pages.length} pages${worker ? `; the Worker and theme checks: ${4 - workerFailed} of 4 passed` : ''}`);
+const workerFailed = failed - (pages.length - passed); // (of the five page-independent checks)
+console.log(`ok ${passed} of ${pages.length} pages${worker ? `; the Worker, theme and embed checks: ${5 - workerFailed} of 5 passed` : ''}`);
 if (failed > 0 || passed !== pages.length) {
-  console.log(`${failed - workerFailed} of ${pages.length} pages failed${workerFailed ? `, and ${workerFailed} of the 4 Worker and theme checks` : ''}`);
+  console.log(`${failed - workerFailed} of ${pages.length} pages failed${workerFailed ? `, and ${workerFailed} of the 5 Worker, theme and embed checks` : ''}`);
   process.exit(1);
 }
