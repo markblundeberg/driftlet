@@ -390,7 +390,7 @@ function brokenDown(model, u, uLo) {
   const { r, volts, node, most, gap, stands } = found, where = nodeWords(spec, node), across = found.to - found.from;
   return [{
     code: 'transport.breakdown', where, record: `region:${r}`, node, x: grid.x[node], field: most, volts, gap, severity: volts / BREAKDOWN_VOLTS,
-    message: `A real device would have broken down: ${figVolts(volts)} lies across ${figLength(across)} at ${where}, a field of up to ${fig(most / 1e6)} V/µm, where a band gap of ${fig(gap)} eV stands about ${fig(stands / 1e6)}. driftlet leaves breakdown out, so the voltages and currents here aren't a real device's.`,
+    message: `A real device would have broken down at ${where}: ${figVolts(volts)} lies across ${figLength(across)} there, up to ${fig(most / 1e6)} V/µm, and a band gap of ${fig(gap)} eV stands about ${fig(stands / 1e6)}. driftlet leaves breakdown out, so these voltages and currents aren't a real device's.`,
     fix: "Keep the reverse voltage lower. Where a current is held (I), hold the voltage instead (V) and read the current: past what the light or the junction supplies, only breakdown would carry more.",
     detail: `region:${r}: ${volts.toPrecision(4)} V dropped over ${across.toExponential(3)} m of contiguous cells past ${stands.toExponential(2)} V/m, the field a gap of ${gap.toPrecision(3)} eV stands at light doping (3e7 V/m · (E_g/1.12 eV)²), ${most.toExponential(3)} V/m at most: impact ionization isn't in the model`,
   }];

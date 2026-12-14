@@ -3,6 +3,19 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- **A solar cell asked for more than its photocurrent says so.** A held current past what the light gives, or past what leaks through a junction
+  backwards, was answered by thousands of volts (the solar demo at −262 A/m²: −1671 V), or after up to a minute by "there may still be one". It's
+  refused in a second or two now, with the new code `limit.saturated`: the current it levels off at, and what to hold instead.
+- **A voltage past breakdown says so.** driftlet has no avalanche, so a diode held at −100 V or −10,000 V answered as if it
+  would stand it. The new warning `transport.breakdown` speaks where over 10 V lie across a field the gap wouldn't stand.
+- **A run isn't lost on a current that has fallen to nearly nothing.** Under the promise, `advance` refused a current of 10⁻⁷ A/m² for an
+  error of 10⁻⁷, in a record that reaches 40; and a frame loop, where the current went through zero. It returns now, with
+  the error's size in the warning `advance.accuracy` (`largest`, what it is small beside). What kept its promise is as it was.
+- **A rerun that fails no longer costs the run before it.** A lamp switched on after a long dark was refused ("step size underflows").
+- **`particles(r)` draws a battery's lithium.** It was refused as a Maxwell–Stefan mixture's.
+
 ## 2.8.0 (2026-12-14)
 
 Fewer pages that say "no answer", silent errors that now speak, and warnings written for the person reading the page. If you use a battery's

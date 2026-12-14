@@ -2223,7 +2223,6 @@ function attemptRun(model, state, drive, options, control, leases) {
   }
 
   // each landing's worst ratio to the promise's scale, and the terminals it couldn't estimate
-  let worstLanding = null;
   // (this call's own share of a current's estimate, where what came in is carried alone: ∇I·(E − Ein), on the ∇I just read)
   const ownOf = (t, scale) => { if (!ownTracked) return null; let s = 0; for (let k = 0; k < L.n; k++) s += grads[t][k] * (E[k] - Ein[k]); return { own: Math.abs(s) / scale }; };
   const landingUnestimated = new Set();
@@ -2236,12 +2235,33 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!(e > 3 * bare && e > r.resolution[k] && e <= 3 * scale)) return;
     if (!resolutionCarried || e / bare > resolutionCarried.ratio) resolutionCarried = { terminal: model.terminals[k].name, ratio: e / bare, error: r.error[k], current: r.current[k], resolution: r.resolution[k], time: at, ...(landing && { landing: true }) };
   }
+  // Each terminal's largest current of those reported since the promise began (state.carried.largest, by name), this call's whole record
+  // among them: what a small current's error is small beside, once the reruns are spent (chainsOwn). A peak hold, as a potential's
+  // excursion is. passedI: the largest any step of this call passed, reported or not (just after a jump, a spike between two readings).
+  const largestI = Float64Array.from(model.terminals, ({ name }) => Math.max(state?.carried?.largest?.[name] ?? 0, Math.abs(state?.terminals?.[name]?.current) || 0));
+  const passedI = new Float64Array(nT);
+  const judged = (k, r, scale, ratio, at) => {
+    largestI[k] = Math.max(largestI[k], Math.abs(r.current[k]));
+    return { terminal: model.terminals[k].name, k, ratio, error: r.error[k], current: r.current[k], scale, time: at, ...ownOf(k, scale) };
+  };
+  // (beside: the current its error is within 3·rtol of; after: the one that passed unreported)
+  const besides = ({ k, ...p }) => {
+    const small = (I) => p.ratio > 3 && Math.abs(p.error) <= 3 * opts.rtol * I;
+    return { ...p, ...(small(largestI[k]) ? { beside: largestI[k] } : small(passedI[k]) && { after: passedI[k] }) };
+  };
+  // (one over 3× that isn't small beside anything comes before any that is)
+  const worse = (p, q) => { const a = p.ratio > 3 && !isSmall(p), b = q.ratio > 3 && !isSmall(q); return a === b ? p.ratio > q.ratio : a; };
+  const worstOf = (list) => list.map(besides).reduce((w, p) => (!w || worse(p, w) ? p : w), null);
+  // (each terminal's worst landing, by its ratio, and every one over 3×)
+  const landings = [];
   function judgeLanding(r) {
     for (let k = 0; k < nT; k++) {
       const scale = scaleOf(r.current[k], k, r.resolution[k]), ratio = Math.abs(r.error[k]) / scale;
       if (!Number.isFinite(ratio)) { landingUnestimated.add(model.terminals[k].name); continue; }
+      const p = judged(k, r, scale, ratio, time);
       carriedByResolution(k, r, scale, time, true);
-      if (!worstLanding || ratio > worstLanding.ratio) worstLanding = { terminal: model.terminals[k].name, ratio, error: r.error[k], current: r.current[k], scale, time, ...ownOf(k, scale), landing: true };
+      const j = landings.findIndex((q) => q.k === k && !(q.ratio > 3));
+      if (ratio > 3 || j < 0) landings.push({ ...p, landing: true }); else if (ratio > landings[j].ratio) landings[j] = { ...p, landing: true };
     }
   }
 
@@ -2590,7 +2610,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     const s = 0.5 * inversePower(1e6 * largest(E));
     carriedInState = statesCarried(old, perturbed(probeB, old, E, s), s).ratio;
   }
-  if (Math.max(carriedInState, carriedInV) > 1 && !fixed && opts.errorControl === 'global') {
+  // (in a rerun whatever came in, however small it reads here: what the state's slow parts hold can reach a current only later, when the
+  // current has fallen, and a rerun removes none of it)
+  if ((Math.max(carriedInState, carriedInV) > 1 || ((control.rerunOf || control.tolerance < 1) && largest(E) > 0)) && !fixed && opts.errorControl === 'global') {
     ownTracked = true; Ein.set(E); EinPrevious.set(Eprevious);
     probeC = sample(model); probeD = sample(model);
   }
@@ -3040,6 +3062,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (stalled) return stalled;
     diagnostics.accepted++;
     if (control.budget) lastLedger(true);
+    for (let k = 0; k < nT; k++) passedI[k] = Math.max(passedI[k], Math.abs(coarseI[k]));
     const cut = sought > 0 || nearly;
     if (watch) { const k = watch.commit(h, watched); if (k >= 0 && !met) met = { k }; sought = 0; }
     rejecting = 0;
@@ -3456,15 +3479,14 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (accepted && promised) {
     // (a terminal whose estimate or resolution isn't a number, or that couldn't be read at all, is named
     // in unestimated, with why, and doesn't hide another's ratio: advanceRun says it, by name)
-    let worst = { ratio: 0 };
-    const unestimated = new Set(landingUnestimated);
+    const ends = [], unestimated = new Set(landingUnestimated);
     for (let k = 0; k < nT; k++) {
       const scale = reading ? scaleOf(reading.current[k], k, reading.resolution[k]) : NaN, ratio = reading ? Math.abs(reading.error[k]) / scale : NaN;
       if (!Number.isFinite(ratio)) { unestimated.add(model.terminals[k].name); continue; }
       carriedByResolution(k, reading, scale, time, false);
-      if (ratio > worst.ratio || !worst.terminal) worst = { terminal: model.terminals[k].name, ratio, error: reading.error[k], current: reading.current[k], scale, time, ...ownOf(k, scale) };
+      ends.push(judged(k, reading, scale, ratio, time));
     }
-    if (worstLanding && worstLanding.ratio > worst.ratio) worst = { ...worstLanding, end: worst.ratio };
+    const atEnd = worstOf(ends) ?? { ratio: 0 }, landed = worstOf(landings), worst = landed && worse(landed, atEnd) ? { ...landed, end: atEnd.ratio } : atEnd;
     if (unestimated.size) Object.assign(worst, { unestimated: [...unestimated], why: carryLost ?? readingLost ?? diagnostics.currentReading ?? 'its estimate or its resolution is not a number' });
     // (a terminal whose V is an unknown: its carried error against the potentials' tolerance, (rtol +
     // atol)·V_T, the worst of the end's and the landings', with what was carried in. The e-fold cap doesn't
@@ -3549,7 +3571,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       ...(watch && { watched: watch.memory(!!met) }),
       ...(budgetStop && rejecting > 0 && { stepRetry: { next: step, cap: maxStep, rejected: rejecting,
         problem: diagnostics.lastRejection, open, anchorMissed, settings: retrySettings() } }),
-      carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, excursion: { from: Float64Array.from(potFrom), refs: Float64Array.from(refFrom), most: Float64Array.from(columnsOut()) }, ...(floored.includes(1) && { floored: Uint8Array.from(floored) }), ...(control.cap && { capped: true }) },
+      carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, largest: Object.fromEntries(model.terminals.map(({ name }, k) => [name, largestI[k]])), excursion: { from: Float64Array.from(potFrom), refs: Float64Array.from(refFrom), most: Float64Array.from(columnsOut()) }, ...(floored.includes(1) && { floored: Uint8Array.from(floored) }), ...(control.cap && { capped: true }) },
       // (a call of no duration that jumped: no step behind its state, and the steps after it take Gauss's
       // stable form, as a call's own steps from its jump would; without it the next call's first steps meet
       // the ordinary rows' rounding and can underflow at a tight rtol. And one with no step behind it whose
@@ -3624,18 +3646,25 @@ function advanceRun(model, state, drive = {}, options = {}) {
 // rest, and no rerun here reaches it. Refused, a page that advances frame by frame would lose its run for an error no plot
 // shows, at whichever frame the sum passed 3×; so it is said instead (broughtIn), as a state's is, while the linearized
 // estimate can be taken at its word: up to a tenth of the current, or V_T.
+// And a current that has fallen to little: what was made while it was large is still there, however the steps are cut (a double
+// layer's 700 A/m² gone to 7e-4 in a decay, its error 3e-4, which the same run a hundred times tighter confirms). Within 3·rtol of the
+// largest current reported there (beside: the record's, and along the chain), it is said too, whoever made it; within 3·rtol of one that passed
+// unreported (after), up to a tenth of the reading, as what came in is.
 // (own: E less what came in carried on alone, where over 1× came in; else what the sum grew by)
-const chainsOwn = (model, p, what) => p.ratio > 3 && (p.own ?? p.ratio - p.carriedIn) <= 3 && Math.abs(p.error) <= (what === 'voltage' ? model.VT : 0.1 * Math.abs(p.current));
+const isSmall = (p) => p.beside !== undefined || (p.after !== undefined && Math.abs(p.error) <= 0.1 * Math.abs(p.current));
+const chainsOwn = (model, p, what) => p.ratio > 3 && (isSmall(p) || ((p.own ?? p.ratio - p.carriedIn) <= 3 && Math.abs(p.error) <= (what === 'voltage' ? model.VT : 0.1 * Math.abs(p.current))));
+// (and a rerun that has its own share inside the promise has nothing left for another to do)
+const broughtOnly = (p) => p.ratio > 3 && p.own <= 3;
 function broughtIn(model, r, options) {
   const p = r.ok && r.diagnostics?.currentPromise, over = !p ? [] : [[p, 'current'], [p.voltage, 'voltage']].filter(([q, what]) => q && chainsOwn(model, q, what));
   if (!over.length) return r;
   const rtol = Number(fig((options.rtol ?? OPTIONS.rtol) / 10));
   return { ...r, warnings: [...(r.warnings ?? []), ...over.map(([q, what]) => {
-    const { words, visible } = offBy(model, { ...q, what }), unit = what === 'voltage' ? `${(q.error * 1e3).toPrecision(3)} mV` : `${q.error.toPrecision(3)} ${model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²'}`;
-    return { code: 'advance.accuracy', what, terminal: q.terminal, error: q.error, ratio: q.ratio, rtol, carriedIn: q.carriedIn, ...(q.own !== undefined && { own: q.own }), time: q.time, ...(!visible && { note: true }),
-      message: `At t = ${fig(q.time, 4)} s ${words}, built up over the run that led here${visible ? '' : ', less than a plot shows'}.`,
-      fix: `For a closer run, give each call rtol: ${fig(rtol)}, or make it one call.`,
-      detail: `${q.terminal}'s ${what === 'voltage' ? 'V' : 'current'}: its estimated error ${unit} at t=${q.time} is ${q.ratio.toPrecision(3)}× its scale, over the promised 3×, ${q.carriedIn.toPrecision(3)}× of it carried in from before this call (state.carried)${q.own !== undefined ? ` (this call's own: ${q.own.toPrecision(2)}×)` : ''}, which no rerun of this call removes${CARRIED_REMEDY}` };
+    const { words, visible } = offBy(model, { ...q, what }), amps = model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²', came = q.own !== undefined ? q.own <= 3 : q.ratio - q.carriedIn <= 3, unit = what === 'voltage' ? `${(q.error * 1e3).toPrecision(3)} mV` : `${q.error.toPrecision(3)} ${amps}`;
+    return { code: 'advance.accuracy', what, terminal: q.terminal, error: q.error, ratio: q.ratio, rtol, carriedIn: q.carriedIn, ...(q.own !== undefined && { own: q.own }), ...(isSmall(q) && { largest: q.beside ?? q.after }), time: q.time, ...(!visible && { note: true }),
+      message: `At t = ${fig(q.time, 4)} s ${words}, ${isSmall(q) ? `small beside the ${fig(q.beside ?? q.after)} ${amps} that has passed there` : 'built up over the run that led here'}${visible ? '' : ', less than a plot shows'}.`,
+      fix: `For a closer run, give each call rtol: ${fig(rtol)}${came ? ', or make it one call' : ''}.`,
+      detail: `${q.terminal}'s ${what === 'voltage' ? 'V' : 'current'}: its estimated error ${unit} at t=${q.time} is ${q.ratio.toPrecision(3)}× its scale, over the promised 3×, ${came ? `${q.carriedIn.toPrecision(3)}× of it carried in from before this call (state.carried)${q.own !== undefined ? ` (this call's own: ${q.own.toPrecision(2)}×)` : ''}, which no rerun of this call removes${CARRIED_REMEDY}` : `made while the current was larger${isSmall(q) ? `, and within 3·rtol of the ${(q.beside ?? q.after).toPrecision(3)} ${amps} that has passed` : ''}: its reruns didn't bring it within`}` };
   })] };
 }
 function advanceRuns(model, state, drive, options, budget) {
@@ -3675,18 +3704,21 @@ function promisedRuns(model, state, drive, options, budget) {
   let g = 1, last = first;
   while (runs.length < 3) {
     const x = worst(last, true);
-    if (!x || !(x.ratio > (runs.length === 1 ? 2 : 3))) break;
+    if (!x || !(x.ratio > (runs.length === 1 ? 2 : 3)) || (runs.length > 1 && x.what === 'voltage' && broughtOnly(x))) break;
     g = Math.max(1e-3, g * Math.min(1, (0.9 * 2) / x.ratio));
     last = currentRun(model, state, drive, options, g, budget);
     if (!last.ok || stopped(last)) break;
     runs.push(last);
   }
+  // (a rerun that fails where the run before it stood leaves that one: its V within the promise or said, its state said)
+  const failed = !last.ok && last.reason;
+  if (failed) last = runs.findLast((r) => { const q = r.diagnostics.currentPromise.voltage; return !(q?.ratio > 3) || chainsOwn(model, q, 'voltage'); }) ?? last;
   const d = last.diagnostics;
   // (diagnostics.voltageRerun where a floating V over 2× set it off, stateRerun where the state alone did)
   const byV = v0 && v0.ratio > 2 && !(v0.carriedIn > 3) ? { ...v0, what: 'voltage' } : null;
   d[byV ? 'voltageRerun' : 'stateRerun'] = {
     why: named(model.spec, says(byV ?? w, true)), tolerance: g,
-    runs: runs.map((r) => ({ accepted: r.diagnostics.accepted, rejected: r.diagnostics.rejected, factorizations: r.diagnostics.factorizations, voltage: r.diagnostics.currentPromise?.voltage, state: r.diagnostics.currentPromise?.state })),
+    runs: runs.map((r) => ({ accepted: r.diagnostics.accepted, rejected: r.diagnostics.rejected, factorizations: r.diagnostics.factorizations, voltage: r.diagnostics.currentPromise?.voltage, state: r.diagnostics.currentPromise?.state })), ...(failed && { failed }),
   };
   for (const r of runs) if (r !== last) { d.factorizations += r.diagnostics.factorizations; d.iterations += r.diagnostics.iterations; }
   if (!last.ok || stopped(last)) return last;
@@ -3751,7 +3783,7 @@ const accuracy = (p, what, options) => ({ kind: 'accuracy', what, terminal: p.te
 // e-fold time, then every step capped, then the refusal. tolerance: the step control's rtol as a
 // fraction of the promise's (a floating V's rerun, advanceRun).
 function currentRun(model, state, drive, options, tolerance, budget = null) {
-  const capped = !!(state?.carried?.capped);
+  let capped = !!(state?.carried?.capped);
   const adaptive = options.step === undefined && (options.errorControl ?? OPTIONS.errorControl) === 'global';
   // (a current with no error estimate is never passed silently: a lost estimate refuses under the promise
   // (adaptive steps, 'global'), and anywhere else, or a current that can't be read at all, is a warning
@@ -3767,7 +3799,13 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
     const again = adaptive ? { rtol: Number(fig((options.rtol ?? OPTIONS.rtol) / 10)) } : options.step !== undefined ? { step: Number(fig(options.step / 2)) } : {};
     return { ...r, warnings: [...(r.warnings ?? []), { code: p.lost ? 'advance.estimate-lost' : 'advance.current-unestimated', terminals: p.unestimated, ...again, message: `${p.unestimated.length > 1 ? 'The currents' : 'The current'} at ${p.unestimated.map((n) => `'${n}'`).join(', ')} may be right, but nothing here could tell how far off ${p.unestimated.length > 1 ? 'they are' : 'it is'}.`, fix: `Run the call again at ${'rtol' in again ? `rtol: ${fig(again.rtol)}` : 'step' in again ? `step: ${fig(again.step)}` : 'a smaller rtol'} and compare.`, detail: `${who}: ${p.why}${adaptive ? '' : ' (no promise is checked under fixed steps or errorControl \'local\')'}` }] };
   };
-  const first = attempt(model, state, drive, options, { cap: capped, tolerance, budget });
+  let first = attempt(model, state, drive, options, { cap: capped, tolerance, budget });
+  // (the cap a rerun of an earlier call left follows a current by its e-folds: one that starts from nothing, a light put on in the dark, can
+  // ask for steps the clock doesn't hold. Failed under it, the call is run as a first call is)
+  if (capped && !first.ok) {
+    const free = attempt(model, state, drive, options, { cap: false, tolerance, budget });
+    if (free.ok) { free.diagnostics.uncapped = first.reason; first = free; capped = false; }
+  }
   const promise = first.ok && first.diagnostics.currentPromise;
   if (stopped(first) || !promise || !adaptive || !(promise.ratio > 2) || promise.lost) return said(first);
   // (an error carried in from earlier calls over 3× its scale already: no rerun of this call removes it)
@@ -3790,7 +3828,8 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
   let unreached = null;
   for (let k = 0; k < 2; k++) {
     const again = second.ok && second.diagnostics.currentPromise;
-    if (!(again && again.ratio > 3 && second.diagnostics.largestStep > 0) || stopped(second)) break;
+    if (!(again && again.ratio > 3 && second.diagnostics.largestStep > 0) || broughtOnly(again) || stopped(second)) break;
+    if (isSmall(again) && k && !(again.ratio < 0.9 * runs[1].diagnostics.currentPromise.ratio)) break;
     // (aimed at 1× its scale, not 2×: aimed at 2, the rough h² law lands near or past the promised 3)
     const maxStep = Math.min(options.maxStep ?? Infinity, 0.9 * Math.sqrt(1 / again.ratio) * second.diagnostics.largestStep);
     const span = (second.stopped?.time ?? options.t1) - (options.t0 ?? state?.time ?? 0), steps = span / maxStep, allowed = options.maxAttempts ?? OPTIONS.maxAttempts;
@@ -3806,7 +3845,12 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
     ...(unreached && { unreached }),
   };
   for (const r of runs) { d.factorizations += r.diagnostics.factorizations; d.iterations += r.diagnostics.iterations; }
-  if (!second.ok) return second;
+  if (!second.ok) {
+    // (a rerun aims lower, and its short steps can fail where the run before it stood: within the promise, or with an error it can say)
+    const stands = runs.findLast((r) => { const q = r.diagnostics.currentPromise; return !(q.ratio > 3) || chainsOwn(model, q, 'current'); });
+    if (!stands) return second;
+    return said({ ...stands, diagnostics: { ...stands.diagnostics, factorizations: d.factorizations, iterations: d.iterations, rerun: { why: d.rerun.why, failed: second.reason } } });
+  }
   if (stopped(second)) return said(second);
   const p = d.currentPromise;
   if (!(p.ratio > 3) || chainsOwn(model, p, 'current')) return said(second);
@@ -3816,7 +3860,7 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
   const stuck = runs.length > 1 && !(p.ratio < 0.7 * promise.ratio);
   // (the rerun not run: what it would take, and what reaches the promise instead)
   const unrun = unreached ? `; the next rerun, every step at most ${unreached.maxStep.toPrecision(3)} s (√(1/ratio) of the largest), would take at least ${unreached.steps.toPrecision(3)} steps over the call's ${unreached.span.toPrecision(3)} s, past numerics.maxAttempts (${unreached.allowed}), so it wasn't run${!stuck && !(p.carriedIn > 0.3) ? `: a numerics.currentAtol over ${(Math.abs(p.error) / 2).toPrecision(2)} A/m² holds it where a current that small is noise, a looser rtol, or a numerics.maxAttempts over ${Math.ceil(unreached.steps)} runs it` : ''}` : '';
-  const carried = stuck ? `; the reruns didn't bring it down, so it is no error of this call's steps but what came in with the state, judged here against a smaller current's scale (${p.carriedIn.toPrecision(3)}× its scale at the call's start, before any jump there): a numerics.currentAtol of about ${(Math.abs(p.error) / 2).toPrecision(2)} A/m² holds it, or the calls before at a tighter rtol`
+  const carried = stuck ? `; the reruns didn't bring it down: it ${p.own <= 3 ? 'came in with the state' : 'was made while the current was larger'}, and is judged here against a smaller current's scale${p.own <= 3 ? ` (${p.carriedIn.toPrecision(3)}× its scale at the call's start, before any jump there)` : ''}: a numerics.currentAtol of about ${(Math.abs(p.error) / 2).toPrecision(2)} A/m² holds it, or the calls before at a tighter rtol`
     : p.carriedIn > 0.3 ? `; ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${CARRIED_REMEDY}` : '';
   return {
     ok: false, fault: accuracy(p, 'current', options), diagnostics: d,

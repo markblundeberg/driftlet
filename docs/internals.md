@@ -815,6 +815,16 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
   over by what came in, this call's own share within 3×, it warns (`advance.accuracy`) up to a tenth of the
   current or V_T, past which the linearized estimate isn't taken at its word and it refuses. **Rejected:
   refusing there always:** a page stepping a decay in forty frames was refused at the 34th, 16 µV off.
+  (What came in can reach a current only later in the call, from slow parts of the state, so a rerun carries it alone
+  whatever it reads at the start.)
+- **A small current after a large one.** What was made of its error while a current was large outlasts the current, and no rerun
+  cuts it: on the double-layer template under a square wave, 2·10⁻⁷ A/m² in a record that reaches 37, refused at 3.4× the scale. So after the reruns a
+  current over its promise is returned all the same, with `advance.accuracy`, where the error is within 3·rtol of the largest current
+  reported at that terminal: this call's record, and the calls' before (`state.carried.largest`, a peak hold like a potential's excursion); or of one that passed
+  between two reports, up to a tenth of the reading. On twelve calls the page fuzzer found refused, the estimate was within 15% of the error a run at rtol 10⁻⁶ shows on nine, 1.6 times it on one, and
+  far over it on two, read a rounding after a jump, which refuse still. **Rejected: that largest as the promise's own scale,** which would loosen runs that keep it now.
+- **A rerun that fails** (its steps follow a current's e-folds, or are cut by a share) leaves the run before it, where that one
+  stands: within 3×, or with an error that can be said. And a cap a rerun left for the next call is dropped where that call fails under it.
 - **After a kink** the BE step carries its halves' Richardson, and the first BDF2 step takes its F̈
   inside the step. **Rejected: the Taylor defect, or one through the breakpoint's rate:** each
   counts a relaxation the step damps as truncation, hundreds of times the truth. **Rejected for that
@@ -1588,7 +1598,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `advance.budget` | `budgetMs` stopped it short of its end | where its promise holds there |
 | `advance.behind` | 10 frames in a row stopped by `budgetMs`, each asking for a new end, at under half the speed asked (`state.behind`); past that, a clock stopped at the run's end goes on being counted | |
 | `advance.state-error` | the returned state's carried error over 3× its scale; `floored` where `concentrationAtol` held its level, so that a lower floor is the cure, not rtol | under 1% (0.01 RT) |
-| `advance.accuracy` | a current or a floating V over 3× its scale by what earlier calls left | under 1% (of the current, or of V_T) |
+| `advance.accuracy` | a current or a floating V over 3× its scale by what earlier calls left, or a current by what is small beside its largest | under 1% (of the current, or of V_T) |
 | `advance.current-resolution` | a current within the promise only through the resolution its scale adds | under 1% |
 | `advance.current-unestimated`, `advance.estimate-lost` | a current with no error estimate, or one lost, where no promise refuses it | |
 | `advance.split-unread` | a source's terminal whose conduction and displacement couldn't be told apart: NaN, and the current stands | always |
