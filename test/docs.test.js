@@ -44,6 +44,7 @@ test('the agent guide pins the CDN version being released', () => {
   const pinned = new Set([...text('llms.txt').matchAll(/driftlet@([^/]+)\//g)].map((m) => m[1]));
   assert.equal(pinned.size, 1, [...pinned].join(', '));
   if (pkg.version !== '0.0.0') assert.deepEqual([...pinned], [pkg.version]);
+  assert.deepEqual(new Set([...text('README.md').matchAll(/driftlet@([^/]+)\//g)].map((m) => m[1])), pinned, 'the README too');
 });
 
 test("the starter page is the agent guide's slider template", () => {

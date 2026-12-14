@@ -156,6 +156,26 @@ refers to the semiconductor's bulk Fermi level instead
 ([conventions](conventions.md#contacts-and-terminals) has $`V_{\mathrm{FB}} = \mathtt{zeroCharge} + \phi_{\mathrm{bulk}}`$,
 run). Fixed charge in a real insulator shifts flat band further.
 
+**Metal | gap | metal (a Kelvin probe).** Two metals joined by a wire charge each other until their Fermi
+levels agree, and the vibrating probe nulls that charge with the difference of their work functions. The
+metals are regions, the gap an empty material, and each face's `zeroCharge` its metal's W (the gap's
+vacuum level is its φ):
+
+```js
+import { compile, units, EPS0 } from 'driftlet';
+import { ohmic, metal } from 'driftlet/kit';
+
+const W = { Au: 5.1, Zn: 4.3 }, gap = units.um(1), plate = (zeroCharge) => ({ capacitance: { C: 10, zeroCharge } });
+const dev = compile({
+  T: 300, library: [metal('Au'), metal('Zn')], materials: { vacuum: { epsr: 1, species: {} } },
+  regions: [{ name: 'probe', material: 'Au', length: gap }, { name: 'gap', material: 'vacuum', length: gap }, { name: 'sample', material: 'Zn', length: gap }],
+  interfaces: { 'probe|gap': plate(W.Au), 'gap|sample': plate(W.Zn) }, // C: far above the gap's own ε₀/d, so that it drops nothing
+  contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0 }) },
+});
+const charge = (V) => 1e6 * dev.solve({ V: { left: V } }).electrodes['probe|gap'].charge; // µC/m²
+console.log(charge(0).toFixed(3), (-1e6 * EPS0 * (W.Au - W.Zn) / gap).toFixed(3), Math.abs(charge(W.Au - W.Zn)) < 1e-6); // => -7.083, -7.083, true
+```
+
 **Metal | electrolyte (potential of zero charge).** Work function against the absolute SHE gives
 $`\mathrm{pzc} \approx W/e - 4.44\,\mathrm{V}`$ on the SHE scale (on the usual conventions above):
 `zeroCharge: vacuumZeroCharge(def, W, { material: 'water', anchor: 'H+', offset: 4.44 })`, 0.66 V

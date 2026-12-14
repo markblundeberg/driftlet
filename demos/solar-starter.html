@@ -59,7 +59,7 @@
 &lt;div id="figure"&gt;&lt;/div&gt;
 &lt;small id="status"&gt;&lt;/small&gt;
 &lt;script type="module"&gt;
-import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/index.js';
+import { compile, units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/index.js';
 import { ohmic, semiconductor, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
 import { compileInWorker } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/worker.js';
 import { lineChart, terminalCurve } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/plot.js';
@@ -93,7 +93,7 @@ const curve = async (dev) =&gt; {
 // The voltage the cell settles at with I (A/m²) driven into its right contact: 0 is open circuit.
 const atCurrent = (dev, I) =&gt; dev.solve({ I: { right: I } });
 // One Worker holds the dark cell; each light is an edit of it (new hardware, in the same Worker).
-let darkCell, dark; // (made at the first show(), so a Worker that fails says so on the page)
+let darkCell, dark;
 
 // The page: the I–V curve in the light, and the dark curve shifted by the short-circuit current.
 function plot(light, Jsc, Voc) {
@@ -104,7 +104,7 @@ async function show(G) {
   const readout = document.getElementById('readout'), status = document.getElementById('status');
   let lit;
   try {
-    darkCell ??= await compileInWorker(cell(0));
+    darkCell ??= await compileInWorker(cell(0)).catch(() =&gt; compile(cell(0))); // (on the page's own thread where a Worker is refused)
     dark ??= await curve(darkCell);
     lit = await darkCell.edit({ 'light/sun': cell(G).light.sun });
     const light = await curve(lit), Jsc = light.y[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
@@ -116,7 +116,7 @@ async function show(G) {
   } catch (e) {
     status.textContent = statusLine(e); // (a solve that fails says why when read)
   } finally {
-    lit?.release(); // (frees the lit cell in the Worker)
+    lit?.release?.(); // (frees the lit cell in the Worker)
   }
 }
 // One curve at a time: a slider move that comes while one is solving asks for one more, at the
@@ -140,11 +140,11 @@ update();
   <p>Next: <a href="solar.html">the solar cell demo</a> has light absorbed with depth, band diagrams and
     the efficiency's limits; <a href="perovskite.html">the perovskite demo</a> adds moving ions and their
     hysteresis; <a href="starter.html">the pn junction starter</a> shows the band diagram itself; and
-    <a href="https://github.com/markblundeberg/driftlet/blob/master/llms.txt">the guide for coding agents</a>
+    <a href="https://marklundeberg.com/driftlet/llms.txt">the guide for coding agents</a>
     has templates for the rest.</p>
 </main>
 <script type="module">
-import { units } from '../src/index.js';
+import { compile, units } from '../src/index.js';
 import { ohmic, semiconductor, statusLine } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
 import { lineChart, terminalCurve } from '../src/plot.js';
@@ -178,7 +178,7 @@ const curve = async (dev) => {
 // The voltage the cell settles at with I (A/m²) driven into its right contact: 0 is open circuit.
 const atCurrent = (dev, I) => dev.solve({ I: { right: I } });
 // One Worker holds the dark cell; each light is an edit of it (new hardware, in the same Worker).
-let darkCell, dark; // (made at the first show(), so a Worker that fails says so on the page)
+let darkCell, dark;
 
 // The page: the I–V curve in the light, and the dark curve shifted by the short-circuit current.
 function plot(light, Jsc, Voc) {
@@ -189,7 +189,7 @@ async function show(G) {
   const readout = document.getElementById('readout'), status = document.getElementById('status');
   let lit;
   try {
-    darkCell ??= await compileInWorker(cell(0));
+    darkCell ??= await compileInWorker(cell(0)).catch(() => compile(cell(0))); // (on the page's own thread where a Worker is refused)
     dark ??= await curve(darkCell);
     lit = await darkCell.edit({ 'light/sun': cell(G).light.sun });
     const light = await curve(lit), Jsc = light.y[0], open = await atCurrent(lit, 0), Voc = open.terminals.right.V;
@@ -201,7 +201,7 @@ async function show(G) {
   } catch (e) {
     status.textContent = statusLine(e); // (a solve that fails says why when read)
   } finally {
-    lit?.release(); // (frees the lit cell in the Worker)
+    lit?.release?.(); // (frees the lit cell in the Worker)
   }
 }
 // One curve at a time: a slider move that comes while one is solving asks for one more, at the

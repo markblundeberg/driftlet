@@ -10,9 +10,8 @@ A device is plain data, and `compile(def)` makes an immutable device from it, ho
 (`solve`, `advance`, `impedance`, `stability`, `branch`) takes one options object, starts from the state you
 pass as `from`, and returns one result, `{ ok, reason?, warnings, …readouts }`.
 
-Read this page whole, then the template nearest your device, then the reference page your question belongs to:
-each file is one read. Every code block runs in the test suite, and a number after `// =>` is what that line
-prints.
+Read this page whole, then the template nearest your device, then the reference page your question belongs to. Every code block is run by the tests, and a number after `// =>` is what its line
+prints. Each is at `https://cdn.jsdelivr.net/npm/driftlet@2.7.0/docs/<file>`.
 
 | in docs/ | what's there |
 |---|---|
@@ -26,7 +25,7 @@ prints.
 | impedance.md | `impedance` (a C–V curve, a Nyquist plot), `stability`, `branch` (folds) |
 | kit.md, data.md | helpers that write a definition; the data behind them, with sources |
 | checking.md | `describe`, `check`, how far off a grid is, `dissipation` (where the power goes) |
-| pages.md | `live`, Workers, `lineChart`, `bandDiagram`, `particles` |
+| pages.md, codes.md | `live`, Workers, `lineChart`, `bandDiagram`, `particles`; each warning and its cure |
 | visualization.md, conventions.md, alignment.md, statistics.md | reading level diagrams; signs and what φ means; band offsets; degenerate, crowded and non-ideal species |
 | reliability.md, experiments.md | what it was tested against, and its known limits |
 
@@ -97,7 +96,7 @@ colour scheme; a dark page declares `color-scheme: dark`.
 
 - **Units are SI**: m, mol/m³ (1 mol/m³ = 1 mM, 1 M = 1000; 1e16 cm⁻³ is only 0.0166), J/mol, m²/s, V, A/m²,
   F/m² (1 µF/cm² = 0.01), S/m², s, K. `fixedCharge` alone is C/m³: a membrane's 100 mM of fixed anions is
-  `-100 * FARADAY`. `units` converts in (`units.um(1)`, `perCm3`, `eV` to J/mol, `cm2PerS`, `molar`, `uFperCm2`,
+  `-100 * FARADAY` (a face's `sheetCharge` is C/m²). `units` converts in (`units.um(1)`, `perCm3`, `eV` to J/mol, `cm2PerS`, `molar`, `uFperCm2`,
   `mSperCm2`, `cm6PerS`) and back (`units.toPerCm3`, `toEV`, …). Write every textbook number through it: a slip
   of 100× that lands on a plausible value (G in mS/cm², P in cm/s, c in M) can't be caught.
 - **Everything you set or read is an electrochemical potential μ̄**, or a voltage made from one. A terminal's
@@ -111,9 +110,9 @@ colour scheme; a dark page declares `color-scheme: dark`.
 - **Test `r.ok` before drawing.** A refusal is an answer (past a limiting current, a full battery): state it, never
   a stale or blank picture, or a curve that skips the point without a word. A failed `advance` keeps the `trace`
   it recorded, plausible rows: only `ok` says it failed.
-- **Keep a small grey status line,** the kit's `statusLine(r)`, as above: `r.reason`, or what `r.warnings` say can't be
-  trusted, for a learner; `''` for none. What you can do, each one's `fix`, goes to the console; a code, `(grid.error)`, is in
-  docs/codes.md. Wrap the drawing too: `try { draw(r); } catch (e) { status.textContent = statusLine(e); }`.
+- **Keep a small grey status line,** the kit's `statusLine(r)`, as above, afresh at every solve and frame:
+  `r.reason`, or what `r.warnings` say can't be trusted, for a learner; `''` for none. What you can do, each one's `fix`,
+  goes to the console; a code, `(grid.error)`, is in docs/codes.md. Wrap the drawing too: `try { draw(r); } catch (e) { status.textContent = statusLine(e); }`.
 - **On a slider, never compile afresh.** A cold start has to find the answer from nothing, and may not; the last
   state is next door. A drive is a control (`dev.solve({ from: s, V })`). Hardware (a length, a rate, a doping,
   a bath) is an edit, and the state carried to it:
@@ -134,7 +133,7 @@ dev = next;
   { dev = await compileInWorker(def) } catch { dev = compile(def) }`.
 - **Nothing that carries physics is defaulted**: the temperature `T`, the alignment at a face between two
   materials, a metal's `zeroCharge` behind a capacitor, a bath's `reference`, the amount of anything a contact
-  doesn't feed (`c0`). An unknown key or option is refused too.
+  doesn't feed (`c0`).
 - **What the page adds by hand is dashed, and named on the plot itself:** a closed form beside the simulation,
   and anything the solver doesn't do (a breakdown current from the field, a tint from the charge). With its
   label only in a note at the foot, the curve is taken for the simulation's.
@@ -142,7 +141,10 @@ dev = next;
   do. `check(r).text` (kit) behind a button prints each species' ledger, the power's book, the same device on a
   grid twice as fine, and whether the state is stable. `describe(def)` flags unit slips.
 - **Think of every control at both ends,** and of each button pressed after another: a refusal there is a fact
-  the page states, or the slider stops short of it. If you can't run the page, say so.
+  the page states, or the slider stops short of it. Open on settings where what the title names shows, and let a
+  plot's time window follow the sliders. If you can't run the page, say so.
+- **Let a sentence read its numbers from the result.** Prose written before the run is often wrong about it. And say
+  what the model leaves out beside the picture, not at the foot.
 
 ## What refuses, and what misleads
 
@@ -161,7 +163,7 @@ dev = next;
   add that reaction to the face (`2 H+ + 2 e- = H2`), its gas a dissolved species the bath holds a trace of.
 - **A jump of a drive that's refused**: ramp it over a short time (`ramp({ from, to, duration })`).
 - **Without `from`, a call starts from the definition,** not where the last one left off: a battery's charge or
-  a cell's contents are lost (warning `cold.sealed`).
+  a cell's contents are lost, and no warning says so.
 - **A concentration lives in two places:** a region's `c0` (where a cold start begins, and what a sealed species
   conserves) and a bath's `c`. `edit` changes a bath, `'contacts/right/bath/c'`, its ions neutral together; the
   film keeps the old solution until `advance` shows the new one diffusing in. A new `c0` is a new definition.
@@ -184,7 +186,10 @@ Say so to the person before building.
   its gate stack or its channel, never both (pinch-off is 2D); a BJT along its emitter–base–collector axis; one
   particle of a porous electrode.
 - **No tunnelling, impact ionisation or high-field mobility.** A Zener, avalanche or tunnel diode's reverse
-  branch stays flat, with every check passing.
+  branch stays flat, and a short channel's carriers outrun their saturation velocity (~1e5 m/s), every check
+  passing.
+- **No memory in a film of moving vacancies.** What a pulse wrote diffuses back at `I: 0`, D being constant: a
+  volatile memristor.
 - **No field effect on a reaction in the bulk.** Water doesn't break up faster in a strong field here (Wien,
   Onsager), which is how a bipolar membrane works: its rate is a factor you choose.
 - **No ballistic transport.** Across a layer not much wider than its carriers' mean free path (~0.1 µm for
@@ -228,7 +233,7 @@ A definition is one plain object, JSON-able:
 - **Regions** need a `name` (no `|` or `/`). A species no contact or port feeds (sealed in, or made only by
   reactions) needs a `c0`, which fixes the amount it conserves; one a contact feeds starts at that contact's
   level. `c0` and doping may be profiles, `{ x: [...], values: [...] }` against the device's x (kit
-  `tabulate(f, { x0, x1 })`). An ion exchanger, a gel or a glass is a region with `fixedCharge`.
+  `tabulate(f, { x0, x1 })`). An ion exchanger, a gel, a glass or a solid electrolyte (YSZ) is a region with `fixedCharge`.
 - **Faces.** Between two regions of one material nothing is needed, nor between two strictly neutral solutions
   (a Donnan face). Between two different materials, give the alignment: `{ dipole }` (the φ jump, right minus
   left, V) or `{ step: { species: 'e-', value } }` (the conduction-band offset, right minus left, J/mol);
@@ -264,8 +269,7 @@ A definition is one plain object, JSON-able:
   one. A bulk reaction's forward rate is `kf: { water: k }`, k · Π c_reactants (mol/(m³·s)); the backward one
   follows from the μ°.
 - **Recombination** is `'e- + h+ = 0'` by one law: `srh: { Si: { tauN, tauP } }` at traps, silicon's and most
-  materials' (the lifetimes in s); `kf: { GaAs: units.cm3PerS(B) }`, the pairs that make light; `auger`. Several
-  are several reactions.
+  materials' (the lifetimes in s); `kf: { GaAs: units.cm3PerS(B) }`, the pairs that make light; `auger`.
 - **Light** is `light: { sun: { material, flux, alpha } }` (a Beer–Lambert beam from the left, mol/(m²·s) of
   photons; `toward: '-x'` from the right; through several layers `alpha: { AlGaAs: 2e7, GaAs: 1e6 }` and no
   `material`), or `{ material, rate }` (uniform, mol/(m³·s)). A call turns it: `light: 0.5` is half, `0` dark,
@@ -299,8 +303,8 @@ A definition is one plain object, JSON-able:
   (mol/(m³·s)) and over the device (mol/(m²·s); × F for a current), a beam's photons `absorbed` by region and
   `transmitted`. A face, `r.interfaces['A|B']`: `flux` (each species crossing, toward +x), `rates[k].rate`, `V`
   (a membrane's drop), `gates`; a metal's charge `r.electrodes['A|B'].charge`; a port along its window
-  `r.ports[name]` (`nodeCurrent`, `Vm`, `gates`). `dissipation(r)`: where the power goes (a supply's, −Σ
-  `electrical`), what's `stored`; `run`, in J/m².
+  `r.ports[name]` (`nodeCurrent`, `Vm`, `gates`). `dissipation(r)`: the free energy each layer and reaction burns
+  (a supply's power is −Σ `electrical`; Peltier heat isn't in it), what's `stored`; `run`, in J/m².
 - **A state** is `r.state`, a plain value (`status`, `time`, `controls`): keep it, pass it as `from`, post it to
   a Worker. It belongs to its device: an edited or regridded one takes it by `newDev.carry(state)`. A copy of a
   result (spread, cloned, posted) keeps its readouts but not its device: pass `from: copy.state`.
@@ -504,7 +508,7 @@ function frame(now) { // now: requestAnimationFrame's, ms
     const r = dev.advance({ from: s, to, ...step, budgetMs: 10, promise: false }); // behind, it catches up over the next frames
     if (!r.ok) throw new Error(r.reason); // (a page writes it down and stops)
     s = r;
-    seen.x.push(1e3 * s.time); seen.y.push(s.terminals.left.current); // draw: lineChart(seen, …), the layer's s.c['Fe2+'] against s.x
+    seen.x.push(1e3 * s.time); seen.y.push(s.terminals.left.current); // draw: lineChart(seen, …), s.c['Fe2+'] against s.x, and statusLine(s)
   }
   // on a page: if (s.time < end) requestAnimationFrame(frame);
 }
