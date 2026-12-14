@@ -315,10 +315,25 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       else if (info.error || info.thrown) fault('error', `${info.thrown ? 'threw' : 'refused as a wrong call'} (${where}): ${plain(why)}`, { text: why });
       else if (!info.code || !why.includes(info.code)) fault('error', `a refusal without its code (${where})`, { text: why });
     }
+    // a limit's sentence names a current: less than the one refused, and one the device does pass (its fix's "Hold I: { … }", solved)
+    async function limitTrue(info) {
+      if (!/^limit/.test(info?.code ?? '')) return;
+      const amps = [...String(info.reason).matchAll(/([-−]?\d[\d.]*(?:e[-+]?\d+)?) A(?=[/ ).:,]|$)/g)].map((m) => Math.abs(Number(m[1].replace('−', '-')))), [asked, named] = /can be kept up steadily, not/.test(info.reason) ? [amps[1], amps[0]] : /it takes about|it gives about|out at about/.test(info.reason) ? [amps[0], amps.at(-1)] : [];
+      if (named !== undefined && asked !== undefined) {
+        judged('limits');
+        if (named > 1.01 * asked) fault('warning', `${info.code}: it says the device passes more than the current it refused`, { size: named / asked - 1, text: info.reason });
+      }
+      const less = /I: \{ (?:(\w+)|'([^']+)'): ([-\d.e+]+) \}/.exec(info.fix ?? ''), terminal = less?.[1] ?? less?.[2];
+      if (!less || late() || s.settle || s.controls.some((c) => c.terminal === terminal && c.kind !== 'I')) return;
+      const drive = driveAt(at), held = { ...drive, I: { ...drive.I, [terminal]: Number(less[3]) } }, r = lib.compile(defAt(at)).solve(held);
+      judged('limits');
+      if (!r.ok && !r.reason.includes('steady.charging')) fault('warning', `${info.code}: the smaller current it says to hold is refused too`, { text: `${info.fix} | then: ${r.reason}` });
+    }
     // a refusal at the sliders' setting: does a fresh page answer there?
     async function refused(info, where) {
       refusal(info, where);
       if (info?.error) return;
+      await limitTrue(info);
       const code = info?.code ?? 'no code', held = s.controls.every((c, j) => c.kind !== 'I' || at[j] === 0);
       let f = null;
       try { f = late() ? null : await start(at); } catch { /* its own refusal, told above */ }
@@ -447,6 +462,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     const asCall = (g, extra) => { const o = { from: g.r0, ...extra }; g.given.forEach(({ c }, i) => { const v = g.tracks[i].wave; if (c.kind === 'light') o.light = v; else (o[c.kind] ??= {})[c.terminal] = v; }); return o; };
     async function frameRefused(info, tried, given, to) {
       refusal(info, 'a frame');
+      await limitTrue(info);
       if (info?.error) { dead = ++stuck > 2; return; }
       judged('refused');
       const code = info?.code ?? 'no code', text = `${info.reason} | ${info.detail ?? ''}`.slice(0, 500);
