@@ -139,7 +139,7 @@ import { coldStart } from './start.js';
 import { floors, rowFloor, velocityResolution } from './row-floor.js';
 import { islandBorder, islandsOf, withCutIslands } from './linear-analysis.js';
 import { asIsland, incidence, rowStrength, slowCut } from './slow-cut.js';
-import { terminalCuts, chooseCuts, cutTransform, cutPins } from './terminal-cuts.js';
+import { terminalCuts, chooseCuts, cutStencils, cutPins } from './terminal-cuts.js';
 import { form } from './forms.js';
 import { leftNullSpace } from './integer.js';
 import { FARADAY } from './constants.js';
@@ -460,8 +460,7 @@ function rowPlan(model, laws, islands, cutTerminals, ws, held) {
 }
 export function makeRowPlan(model, laws, islands, cuts) {
   const L = model.layout, n = L.n, { transform: islandT, pins: islandPins } = islandBorder(n, 0, islands);
-  const cutT = cutTransform(cuts);
-  const J = L.stencils.J.map((st) => ({ ...st, scatter: islandT(cutT(st.scatter)) }));
+  const read = cutStencils(L, cuts), J = L.stencils.J.map((st, j) => ({ ...st, scatter: islandT(read[j]) }));
   const pins = [...islandPins, ...cutPins(cuts)];
   const plan = planOf(model, laws, J, pins, islands.length + cuts.length);
   const fixed = new Float64Array(pins.length).fill(1);
@@ -1256,7 +1255,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       return two[0] + two[1];
     });
   const replaced = new Set(laws.map((law) => law.row));
-  const plain = leased(model, `plain ${lawsKey(laws)}`, held, () => planOf(model, laws)), cutTerminals = terminalCuts(model, replaced);
+  const plain = leased(model, `plain ${lawsKey(laws)}`, held, () => planOf(model, laws)), cutTerminals = terminalCuts(model, replaced, { hosts: true });
   // (a current- or resistance-driven terminal's row read at a cut from the start: terminalCuts)
   let border = cutTerminals.length ? rowPlan(model, laws, [], cutTerminals, ws, held) : undefined;
   let plan = border?.plan ?? plain, shape = '';
@@ -1294,7 +1293,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
         diagnostics: { ...diagnostics, stagnated: { from: it - window, at: it, ratio: [before, m.worst.ratio], largestStep: dampedMost } } };
     }
     if (useIslands || slow.parts.length) {
-      const found = useIslands ? islandsOf(L, ws, replaced, ISLAND_RATIO) : [], islands = slow.parts.length ? withCutIslands(slow.parts, found, strength) : found;
+      const found = useIslands ? islandsOf(L, ws, replaced, ISLAND_RATIO, { fed: true }) : [], islands = slow.parts.length ? withCutIslands(slow.parts, found, strength) : found;
       islandRows = islands;
       const key = islandsKey(islands);
       if (key !== shape) {
@@ -1323,7 +1322,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     // exchanges on pivots at rounding, a pivot ratio of 1e-38 losing every digit, and another budget's factor
     // solves. Each refactor a fresh binding)
     // (only where the island rows below won't take it: a state with islands goes to those first)
-    if (typeof solved === 'string' && solved.startsWith('the linear solve did not converge') && (useIslands || !islandsOf(L, ws, replaced, ISLAND_RATIO).length)) {
+    if (typeof solved === 'string' && solved.startsWith('the linear solve did not converge') && (useIslands || !islandsOf(L, ws, replaced, ISLAND_RATIO, { fed: true }).length)) {
       for (const budget of [1, 8, 16]) {
         diagnostics.factorizations += op.diagnostics.factorizations;
         opts.budget?.refactored?.();
@@ -1335,10 +1334,10 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     const probeFailed = it === 0 && op.diagnostics.probed === 'failed';
     if (it === 0) diagnostics.matrix = probeFailed ? FAILED_PROBE : 'regular';
     const directionRefused = typeof solved === 'string';
-    // Repack this iteration with summed island balances, cancelling the
-    // internal exchange before multiplying it. A failed probe alone can
+    // Repack this iteration with summed island balances (a whole stretch fed by a tiny supply alone among them:
+    // linear-analysis.js, fed), cancelling the internal exchange before multiplying it. A failed probe alone can
     // select this basis only on a retry of the ordinary solve policy.
-    if ((directionRefused || probeIslands && probeFailed) && !useIslands && islandsOf(L, ws, replaced, ISLAND_RATIO).length) {
+    if ((directionRefused || probeIslands && probeFailed) && !useIslands && islandsOf(L, ws, replaced, ISLAND_RATIO, { fed: true }).length) {
       useIslands = true;
       previousSize = undefined;
       ladders.newtonIsland++;
@@ -1631,6 +1630,13 @@ function policy(model, state, controls, options) {
     if (g?.ok) result = g;
     else if (g) result = { ...result, reason: `${result.reason}; and ${g.reason}` };
   }
+  // (a terminal no steady current passes sits at its source: where its row, which at 1e9 Ω·m² sees a current no better than Kirchhoff's, left it elsewhere with
+  // every check passed, or the ramp stalled on its way there, it is solved held there)
+  if (options.identities !== false && unsupplied(model, controls).some((t) => !result.ok || Math.abs(vhat(model, controls)[t] - result.state.u[model.layout.terminalSlot[t]]) * model.VT > OFF_SOURCE)) {
+    const g = atItsSource(model, state, controls, options);
+    if (g.ok) result = g;
+    else if (result.ok) result = { ok: false, reason: g.reason, fault: { kind: 'newton' }, diagnostics: result.diagnostics };
+  }
   if (!result.ok) result = { ...result, reason: `${result.reason}${atSource(model, controls)}` };
   const out = options.identities === false ? result : bounded(model, result, controls, options);
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
@@ -1690,16 +1696,20 @@ function lastly(model, state, controls, options, marching) {
 // solve of it), then read behind the resistance. Solved behind it instead, the terminal's V is in no row to better than
 // the current Kirchhoff can resolve times R: at 1e9 Ω·m², a tenth of a volt off with every check passing, so no other
 // retry is for these. A result, a reason, or null where there is no such terminal.
-function atItsSource(model, state, controls, options) {
+const OFF_SOURCE = 1e-6; // (V)
+function unsupplied(model, controls) {
   const kinds = model.drive(controls).terminalKinds, passing = kinds.map((k) => (k === 'I' ? 'I' : 'V'));
-  const names = model.terminals.flatMap((t, k) => (kinds[k] === 'R' && forcedCurrent(model.layout, model.facts, passing, k) ? [t.name] : []));
+  return kinds.flatMap((kind, k) => (kind === 'R' && forcedCurrent(model.layout, model.facts, passing, k) ? [k] : []));
+}
+function atItsSource(model, state, controls, options) {
+  const names = unsupplied(model, controls).map((k) => model.terminals[k].name);
   if (!names.length) return null;
-  const full = model.controlsOf(model.driveSample(controls)), at = atCall(model, state, { ...full, R: { ...full.R, ...Object.fromEntries(names.map((n) => [n, 0])) } }, null);
+  const full = model.controlsOf(model.driveSample(controls)), at = startCall(model, state, { ...full, R: { ...full.R, ...Object.fromEntries(names.map((n) => [n, 0])) } }, null);
   if (at.reason) return { ok: false, reason: at.reason };
   let r = solveSteady(at.model, at.state, at.controls, options);
   if (!r.ok) r = fromDensities(at.model, at.state, at.controls, options) ?? fromElsewhere(at.model, at.state, at.controls, options) ?? r;
   if (!r.ok) return { ok: false, reason: `held at ${names.length > 1 ? 'their sources\' voltages' : 'its source\'s voltage'} instead: ${r.reason}` };
-  const back = atCall(at.model, r.state, full, null);
+  const back = startCall(at.model, r.state, full, null);
   if (back.reason) return { ok: false, reason: back.reason };
   const landed = runNewton(model, back.state, controls, options);
   return landed.ok ? { ...landed, diagnostics: { ...landed.diagnostics, atSource: names } } : landed;
@@ -1729,12 +1739,12 @@ function fromItsOtherEnd(model, state, controls, options) {
   const kinds = model.drive(controls).terminalKinds, i = kinds.indexOf('I'), v = kinds.indexOf('V');
   if (kinds.length !== 2 || i < 0 || v < 0) return null;
   const full = model.controlsOf(model.driveSample(controls)), [open, held] = [model.terminals[i].name, model.terminals[v].name], V = full.V[held], { V: _v, I: _i, ...rest } = full;
-  const at = atCall(model, state, { ...rest, V: { [open]: V }, I: { [held]: -full.I[open] || 0 } }, null);
+  const at = startCall(model, state, { ...rest, V: { [open]: V }, I: { [held]: -full.I[open] || 0 } }, null);
   if (at.reason) return null;
   const r = solveSteady(at.model, at.state, at.controls, options);
   if (!r.ok) return null;
   const slot = at.model.layout.terminalSlot[v], there = (r.state.u[slot] + r.state.uLo[slot]) * model.VT;
-  const back = atCall(at.model, r.state, { ...rest, V: { [held]: there }, I: full.I }, null);
+  const back = startCall(at.model, r.state, { ...rest, V: { [held]: there }, I: full.I }, null);
   if (back.reason) return null;
   const { gauge, n } = model.layout, u = Float64Array.from(back.state.u), uLo = Float64Array.from(back.state.uLo), shift = new Float64Array(n).map((_, k) => gauge[k] * ((V - there) / model.VT));
   addToState(u, uLo, shift);
@@ -1750,6 +1760,9 @@ function fromItsOtherEnd(model, state, controls, options) {
 // a share (WALK_FROM) of the way from the first's voltage to the ones asked, or WALK_OFF volts to a side of them,
 // whichever solves first. (Behind a resistance it is the source's voltage that moves.) Each a result, or a reason
 // saying how far the walk got, or null where there is nothing to move or nowhere to start.
+// A terminal nothing passes (an end with no contact on it, a particle's) is no supply: neither loosed nor the one that holds. And a
+// drive variant a retry makes up may be no device, all its levels floating: then it is no start, and the first refusal stands.
+const startCall = (...args) => { try { return atCall(...args); } catch (error) { if (error.name !== 'CompileError') throw error; return { reason: error.message }; } };
 const WALK_STEP = 0.2, WALK_FAILS = 5, WALK_RUNS = 60, WALK_ITERATIONS = 50, WALK_FROM = [0.5, 0.75, 0.25], WALK_OFF = [0.5, -0.5];
 function fromState(model, state, controls, options) {
   const from = state?.driveSample, to = model.driveSample(controls);
@@ -1758,15 +1771,15 @@ function fromState(model, state, controls, options) {
   return own.ok ? walk(model, own.state, from, controls, options, 'the state given') : null;
 }
 function fromElsewhere(model, state, controls, options) {
-  const kinds = model.drive(controls).terminalKinds, first = kinds.indexOf('V');
-  const loose = kinds.flatMap((k, t) => (k !== 'I' && t !== first ? [t] : []));
+  const kinds = model.drive(controls).terminalKinds, passes = (t) => model.terminals[t].passes !== false, first = kinds.findIndex((k, t) => k === 'V' && passes(t));
+  const loose = kinds.flatMap((k, t) => (k !== 'I' && t !== first && passes(t) ? [t] : []));
   if (first < 0 || !loose.length) return null;
   const to = model.driveSample(controls), full = model.controlsOf(to), names = loose.map((t) => model.terminals[t].name);
   const moved = (V) => { const hat = Float64Array.from(to); loose.forEach((t) => { hat[t] = V(t); }); return hat; };
-  const open = atCall(model, state, { ...full, V: Object.fromEntries(Object.entries(full.V).filter(([n]) => !names.includes(n))), R: undefined, I: { ...full.I, ...Object.fromEntries(names.map((n) => [n, 0])) } }, null);
+  const open = startCall(model, state, { ...full, V: Object.fromEntries(Object.entries(full.V).filter(([n]) => !names.includes(n))), R: undefined, I: { ...full.I, ...Object.fromEntries(names.map((n) => [n, 0])) } }, null);
   const rest = open.reason ? null : anyStart(open.model, open.state, open.controls, options);
   if (rest?.ok) {
-    const from = moved((t) => { const s = open.model.layout.terminalSlot[t]; return rest.state.u[s] + rest.state.uLo[s]; }), back = atCall(open.model, rest.state, model.controlsOf(from), null);
+    const from = moved((t) => { const s = open.model.layout.terminalSlot[t]; return rest.state.u[s] + rest.state.uLo[s]; }), back = startCall(open.model, rest.state, model.controlsOf(from), null);
     if (!back.reason) return walk(model, back.state, from, controls, options, 'its open circuit');
   }
   const shares = loose.some((t) => to[t] !== to[first]) ? WALK_FROM.map((f) => moved((t) => to[first] + f * (to[t] - to[first]))) : [];

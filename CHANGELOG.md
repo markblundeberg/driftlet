@@ -88,6 +88,9 @@ major version.
   for one random battery in ten, 6·10⁻⁴ at worst; and one in a hundred was refused partway, or took thousands of steps. The charge now closes to
   rounding and they run. The same for Frumkin's isotherm near g = −4 (a host's `g`, an adsorbed ion's), a sharp `redlich-kister`
   and `debye-huckel` near its limit. A current switched on at a filling where the reaction is very slow (above such a drop) starts too.
+- **A battery at rest is on its own curve, however slow or fast its reaction there.** Above a steep drop of its `ocv` curve, where the reaction
+  can be 10⁻¹⁵ of its usual, the open-circuit voltage came back up to 0.26 V off (with `solve.unbounded`) or was refused, and `impedance()`
+  gave no point; behind a large resistance a fast reaction left it up to 0.7 V from its source, with no warning. All are exact now.
 - **Vapours through a stagnant gas solve** (`maxwellStefan`, three gases or more, two held at one end and the third blocked there): the
   textbook's acetone and methanol rising through air was refused, asking for a smaller `c0` whatever it was.
 - **`debye-huckel` starts nearer its limit.** A 2:1 or 3:1 salt past some 50 mM by the limiting law (`a` 0), or less in a solvent of lower
