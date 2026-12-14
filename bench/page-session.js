@@ -521,7 +521,9 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
         const p = r.terminals[n], part = (kind, x, y, name, unit) => { const far = Math.abs(x - y), big = Math.max(Math.abs(x), Math.abs(y), 1e-3 * most[kind]); if (far > 0.02 * big && far > floor[kind]) say(name, far / big, `${n}: ${x}`, y, unit); };
         if (Math.abs(p.V - q.V) > 5e-3) say('a voltage', Math.abs(p.V - q.V) / 0.25, `${n}: ${p.V}`, q.V, 'V');
         part('current', p.current, q.current, 'a current', 'A');
-        part('charge', p.charge ?? 0, q.charge ?? 0, "a plate's charge", 'C');
+        // (a plate's, a pinned face's, a port's: at an ohmic end or a bath it's the field's last trace, which no page writes)
+        const c = defAt(at).contacts?.[n];
+        if (!c?.bath && c?.phi !== 'bulk') part('charge', p.charge ?? 0, q.charge ?? 0, "a plate's charge", 'C');
         for (const [sp, v] of Object.entries(q.supply ?? {})) part('supply', p.supply?.[sp] ?? 0, v, "a species' supply", `mol/s of ${sp}`);
       }
       return worst;
@@ -631,6 +633,14 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       stuck = 0;
       const r = out.r, d = r.diagnostics;
       given.forEach((g, i) => seg.tracks[i].add(g.knots, r.time));
+      // (wherever its clock stopped, a terminal held at a current or a voltage reads what it was given there: either side of a jump)
+      for (const g of given) {
+        const { kind, terminal } = g.c;
+        if ((kind !== 'I' && kind !== 'V') || (kind === 'V' && s.controls.some((c) => c.kind === 'R' && c.terminal === terminal))) continue;
+        const got = r.terminals[terminal][kind === 'V' ? 'V' : 'current'], w = g.knots.length > 1 ? { t: g.knots.map(([t]) => t), values: g.knots.map(([, v]) => v) } : g.knots[0][1], near = [-1e-9, 0, 1e-9].flatMap((e) => { const x = Math.min(to, Math.max(t0, r.time + e * s.by)); return knotsOf(w, t0, x).slice(-2).filter(([t]) => Math.abs(t - x) <= 1e-9 * s.by).map(([, v]) => v); });
+        const span = Math.max(...g.knots.map(([, v]) => Math.abs(v))), far = Math.max(Math.min(...near) - got, got - Math.max(...near));
+        if (far > 0.005 * span + (kind === 'V' ? 1e-4 : 1e-9 * s.area + 1e-6 * gross) && !(kind === 'I' && far < 4 * (r.terminals[terminal].currentScale ?? 0))) fault('frames', `a frame's ${kind === 'V' ? 'voltage' : 'current'} isn't the one it was given`, { size: far / (span || 1), text: `${terminal} at ${r.time} s, in a frame to ${to}: ${got}, given ${near[0]} (${d.accepted} steps, ${d.rejected} turned back)` });
+      }
       const done = r.time >= to - 1e-9 * Math.abs(to);
       used = given.reduce((all, g) => { if (g.whole) { all[g.j] = knotsOf(g.knots.length ? { t: g.knots.map((q) => q[0]), values: g.knots.map((q) => q[1]) } : at[g.j], t0, r.time).at(-1)[1]; return all; } const k = g.knots.at(-1), p = g.knots[0]; all[g.j] = done || g.knots.length === 1 ? k[1] : g.knots.length === 2 ? p[1] + ((k[1] - p[1]) * (r.time - t0)) / (to - t0) : r.time - t0 > kick.width * (to - t0) ? at[g.j] : at[g.j] + kick.by; return all; }, {});
       // (a frame its budget ended before its clock moved, on a drive's jump: a chart has no width to draw it in. And one ending on a jump of the wave it was given, but for a

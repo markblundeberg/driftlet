@@ -52,6 +52,7 @@ test('each check finds the fault planted for it', async () => {
   for (const [plant, s, id] of [
     ['drift', page(), "back: a terminal's voltage back at its first settings"],
     ['slip', running(), /^frames: a (voltage|current) off in frames/],
+    ['slip', running(), "frames: a frame's voltage isn't the one it was given"],
     ['late', page(), "picture: the answer isn't at the slider's voltage"],
     ['stale', page(), /^warning: still says grid\.error/],
     ['coarse', page(), /^number: a current off a grid twice as fine/],
