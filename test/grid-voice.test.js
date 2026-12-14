@@ -277,3 +277,32 @@ test('a reading off by over twice tol fails check() where the estimate and the f
   assert.equal(grid.ok, false, grid.summary);
   assert.match(grid.summary, /about 2\.1% too large, and the finer solve agrees: that is over 0\.02, so refine the grid/);
 });
+
+test('a base port holding holes throughout a junction: the current, its signed error and the grid the page recommends', () => {
+  const dev = compile({
+    T: 300, library: [semiconductor('Si')],
+    regions: [
+      { name: 'emitter', material: 'Si', length: 0.5e-6, donors: units.perCm3(1e18) },
+      { name: 'base', material: 'Si', length: 0.3e-6, acceptors: units.perCm3(1e17) },
+      { name: 'collector', material: 'Si', length: 1e-6, donors: units.perCm3(1e16) },
+    ],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 2 }) },
+    ports: { base: { region: 'base', terminal: 'h+', species: { 'h+': 'equilibrium' }, V: 0.5 } },
+    bulkReactions: [{ equation: 'h+ + e- = 0', srh: { Si: { tauN: 1e-8, tauP: 1e-8 } } }],
+    grid: { hmin: 10e-9, hmax: 100e-9 },
+  });
+  const r = ok(dev.solve()), w = said(r), e = check(r, { refine: false }).gridErrors.terminals;
+  const reference = dev.regrid({ hmin: 2e-9, hmax: 2e-9 }), fine = ok(reference.solve());
+  const base = (s) => s.terminals.base.current, gain = (s) => s.terminals.right.current / base(s);
+  assert.ok(base(r) > 1.07 * base(fine) && gain(r) < 0.96 * gain(fine));
+  near(e.base.current, base(r) - base(fine), 0.02, 'the base current excess');
+  assert.equal(w.reading, 'base current');
+  assert.match(w.message, /current at port 'base' reads at least 7% too large/);
+  const mended = ok(dev.regrid(w.regrid).solve());
+  near(base(mended), base(fine), 0.01, 'the base current on the suggested grid');
+  near(gain(mended), gain(fine), 0.01, 'the gain on it');
+
+  // The layer in the emitter still needs cells where the collector takes the warning.
+  const bias = { V: { base: 0.4 } }, low = said(ok(dev.solve(bias)));
+  near(base(ok(dev.regrid(low.regrid).solve(bias))), base(ok(reference.solve(bias))), 0.01, 'the base at 0.4 V');
+});

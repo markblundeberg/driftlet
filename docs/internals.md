@@ -1220,6 +1220,9 @@ the levels the estimate corrects to: a first solve for $`e`$, the rates at $`u +
 the total is 13.36% low and said 13.35%; on two cells, 23.84% and 23.82%; with the parabola, 1.8% and 40% too high. **Rejected: reading at $`u`$:**
 half an RT of $`\hat\varphi`$ moves the peak by a cell, and the sign came out wrong. **Rejected: the potential of the cell solved again** (`solveCell`)
 for the parabola under it: the same to three digits. A trap's states don't move, so their rates aren't read this way.
+A level held by a port has no unknown, but the carrier still moves. The reaction and the material give the order of the
+concentration inputs even if every hole level in a base is held. On the 66-node transistor in grid-voice.test.js the box at
+520 nm alone accounts for 15.71 A/m² of recombination. The grid puts the base current 2.19 A/m² high and the estimate agrees.
 
 **What its numbers are worth** (`trustOf`). It is first order, in two lengths at the region ends
 that carry charge: `bow.end`, h²|ρ|/ε, how far a node's charge bends φ across its cell (kT/e), and

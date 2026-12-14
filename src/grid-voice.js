@@ -7,7 +7,8 @@
 // the estimate (gridError's, ok: true). error is the grid's value less the continuum's, signed, in the reading's
 // unit; relative, error over scale (or over the corrected reading, if larger), NaN where the reading is round-off. The scales are check()'s: a species' own
 // ledger for what a terminal supplies of it (the largest of its supplies and reactions), the least of its species'
-// ledgers for a reaction or a light, the largest current a ledger carries for a current, the span of the
+// ledgers for a reaction or a light, the largest current a ledger carries for a current (with more than two terminals,
+// among those supplying that terminal, if any), the span of the
 // terminals' voltages (at least RT/F) for a voltage, and its own size for a charge, above a thousandth of the
 // device's largest. A ledger whose terms are round-off of what its channels carry one way has none.
 // trustOf(estimate) → 'about', 'at least' or 'none': what its numbers are worth. Where a region's end cells are the
@@ -21,7 +22,7 @@
 // worth no number, put over UNSURE off by it, in words alone (over FLOW_ERROR still where a correction between 1 and 3 RT is all that takes the number:
 // a transistor's, a diode's in reverse, its sign and half its size hold there, and a warning that stopped as the error grew past it would mislead). A charge speaks at a blocking contact, which has
 // nothing else to read in a steady state, where it is off by that share of the largest any terminal holds too. Elsewhere it doesn't: on a grid that has every current right a region's
-// can be 3% off, and no page reads it. (With layers: the hmin their regions need, in regrid and in words.)
+// can be 3% off, and no page reads it. (With layers: the hmin their regions need, in regrid and in words. With more than two terminals, refine elsewhere too.)
 // gridVerdict(…the same) → { warning, flows, charges, reacting }: gridWarning's, and what the estimate has judged well enough to overrule a
 // rule of thumb about the same grid (conditions.js grid.debye, grid.drift): flows, that every current, voltage, supply and
 // reaction is within FLOW_ERROR but for what warning says; charges, that every charge is too. reacting([from, to]) → the largest
@@ -102,7 +103,12 @@ export function gridReadings(model, state, estimate) {
   const { spec, layout: L } = model, ws = evaluateState(model, state.u, state.uLo, state.driveSample ?? model.driveSample(state.controls ?? {}), workspace(model));
   const read = solutionParts(model, state), books = ledgers(model, state, ws), words = wording(spec);
   const real = (i) => (books[i]?.real ? books[i].size : NaN);
-  const carried = spec.species.reduce((m, s, i) => (s.z !== 0 && books[i].real ? Math.max(m, FARADAY * Math.abs(s.z) * books[i].size) : m), 0);
+  // Two terminals read the same current. With more, a port's carriers can be a small share of the device's.
+  const carried = (supply) => spec.species.reduce((m, s, i) => {
+    if (!s.z || !books[i].real || (supply && !Object.hasOwn(supply, s.name))) return m;
+    return Math.max(m, FARADAY * Math.abs(s.z) * books[i].size);
+  }, 0);
+  const through = carried();
   const volts = Object.values(read.terminals).map((t) => t.V).filter(Number.isFinite), span = volts.reduce((m, v) => Math.max(m, v), -Infinity) - volts.reduce((m, v) => Math.min(m, v), Infinity);
   // the charge each record stores, and the floor a charge is read above
   const stored = new Map();
@@ -117,8 +123,11 @@ export function gridReadings(model, state, estimate) {
   const place = (record) => { const m = /^(region|face):(\d+)$/.exec(record); return m ? words[m[1]](+m[2]) : owner(record.replace(/^\w+:/, '')); };
   return [...estimate.readings].map(([key, { kind, error, unit }]) => {
     let m, value, name, scale;
-    if ((m = /^(.*) current$/.exec(key))) { value = read.terminals[m[1]].current; name = `${owner(m[1])}'s current`; scale = carried > 0 ? Math.max(carried, Math.abs(value)) : NaN; }
-    else if ((m = /^(.*) V$/.exec(key))) { value = read.terminals[m[1]].V; name = `${owner(m[1])}'s voltage`; scale = Math.max(model.VT, span); }
+    if ((m = /^(.*) current$/.exec(key))) {
+      const t = m[1], size = model.terminals.length > 2 ? carried(read.terminals[t].supply) || through : through;
+      value = read.terminals[t].current; name = t === 'left' || t === 'right' ? `${owner(t)}'s current` : `the current at ${owner(t)}`;
+      scale = size > 0 ? Math.max(size, Math.abs(value)) : NaN;
+    } else if ((m = /^(.*) V$/.exec(key))) { value = read.terminals[m[1]].V; name = `${owner(m[1])}'s voltage`; scale = Math.max(model.VT, span); }
     else if ((m = /^(.*) charge$/.exec(key))) { value = read.terminals[m[1]].charge; name = `${owner(m[1])}'s charge`; scale = Math.abs(value) > floor ? Math.abs(value) : NaN; }
     else if ((m = /^(.*) supply (.*)$/.exec(key))) { value = read.terminals[m[1]].supply[m[2]]; name = `${owner(m[1])}'s supply of ${m[2]}`; scale = real(spec.species.findIndex((s) => s.name === m[2])); }
     else if ((m = /^bulk (\d+)$/.exec(key))) { const r = read.bulkReactions[+m[1]]; value = r.total; name = `the total of ${r.equation ?? r.path}`; scale = least(key); }
@@ -219,12 +228,15 @@ function warningOf(model, estimate, definition, { trust, off, size, peak = null 
   const short = (at = '') => `${upper(worst.name)} reads ${said(worst, trust)}${more ? `, and ${more} more reading${more > 1 ? 's are' : ' is'} off too` : ''}: the grid this was calculated on is too coarse${at}.`;
   const lead = `this grid is too coarse for the answer: it makes ${worst.name} ${said(worst, trust)}${more ? ` (and ${more} more reading${more > 1 ? 's' : ''} off by over ${100 * FLOW_ERROR}%)` : ''}`;
   const found = { code: 'grid.error', where, reading: worst.key, value: worst.value, error: worst.error, relative: worst.relative, unit: worst.unit, trust, severity };
+  const asked = Math.max(2, Math.ceil(Math.sqrt(severity / AIM))), finer = Math.min(asked, FINEST);
   if (layers.length) {
-    const { regions, words } = layeredGrid(definition, model.spec, layers), { node } = layers[0];
-    return { ...found, node, regrid: { regions }, message: short(` at ${spots(wording(model.spec).at(node))}`), fix: `Use dev.regrid(warning.regrid), or ${words}.`,
+    // Independent currents can miss in different regions. A layer in the emitter says nothing about the base.
+    const layer = layeredGrid(definition, model.spec, layers), { node } = layers[0], elsewhere = model.terminals.length > 2;
+    const regions = elsewhere ? { ...finerGrid(definition, model.spec, finer), ...layer.regions } : layer.regions;
+    const words = layer.words + (elsewhere ? `, and cells ${finer} times shorter in the other regions` : '');
+    return { ...found, node, regrid: { regions }, message: short(elsewhere ? '' : ` at ${spots(wording(model.spec).at(node))}`), fix: `Use dev.regrid(warning.regrid), or ${words}.`,
       detail: `${lead}. A layer of charge lies inside ${layers.length > 1 ? 'one cell in each of ' + layers.length + ' regions, one' : 'the cell'} at ${wording(model.spec).at(node)}: give it cells of its own, dev.regrid(warning.regrid), or ${words}` };
   }
-  const asked = Math.max(2, Math.ceil(Math.sqrt(severity / AIM))), finer = Math.min(asked, FINEST);
   return { ...found, finer, regrid: { regions: finerGrid(definition, model.spec, finer) },
     message: short(),
     fix: `Cells ${finer} times shorter ${finer < asked ? 'come closer' : `should bring that under ${100 * FLOW_ERROR}%`}: dev.regrid(warning.regrid), or ${advice(definition, finer, true)}.`,
