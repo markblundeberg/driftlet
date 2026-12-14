@@ -12,6 +12,9 @@ major version.
 - **Ramps frame after frame no longer slow to a stop under the promise** (the default). Once one frame had rerun for its accuracy, each swing of
   the drive made the next frames' steps shorter; and a frame whose waveform ended a rounding short of `to` could be refused inside that
   rounding. A supercapacitor under a slider's ramps was, on its thirteenth frame, and now runs on.
+- **A frame whose budget ends among steps too short for the clock goes on past them.** Just after a jump, or as a battery fills up, steps are far
+  shorter than the clock can tell apart late in a run (a Daniell cell stepped at 570 s), and a frame stopped there was refused as `advance.clock`, or
+  the next as `invalid transient history`. It now takes those few steps, as one call does, and a full battery says it is full.
 - **A run that falls behind its page says so,** `advance.behind`: ten frames in a row stopped by `budgetMs`, each asking for a new end, at under
   half the speed asked for. `statusLine` shows the learner "This computer can't keep up", with the speed, and the author's `fix` says how much of
   the device's time a frame does reach.

@@ -2820,14 +2820,17 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (control.budget && attempts > 0 && !(sought > 0)) {
       const { ms, start } = control.budget, elapsed = wallClock() - start;
       if (elapsed > ms) {
-        if (diagnostics.accepted > 0 && dtLast > 0 && !(older.time < time)) {
+        // (not among steps shorter than the clock tells apart, just after a jump or at a limit: there only the segment's own
+        // clock, tau, knows where the run is, and a state can't carry it. The steps go on as one call's would, to where the
+        // last three states' times differ, or to the refusal one call gives)
+        const apart = dtLast > 0 ? older.time < time && !(milne && depth >= 2 && !(tOldest < older.time)) : true;
+        if (fixed && diagnostics.accepted > 0 && !apart) {
           return underflowFail(`step size underflows at t=${time}: the accepted step of ${dtLast.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}. Shift the state and drive to a clock near zero with retime`, { kind: 'clock' });
         }
-        if (rejecting && time + step === time) {
-          return underflowFail(`step size underflows at t=${time}: the next trial of ${step.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}`, { kind: 'clock' });
+        if (apart && !(rejecting && time + step === time)) {
+          budgetStop = { elapsed, time };
+          break;
         }
-        budgetStop = { elapsed, time };
-        break;
       }
     }
     if (attempts === budgetHalf) halfway = { time, accepted: diagnostics.accepted, step: dtLast };

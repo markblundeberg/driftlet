@@ -249,7 +249,7 @@ test('a rejected frame carries a voltage jump and books its impulse once', (t) =
   assert.equal(second.trace.total.left, 0);
 });
 
-test('a chain of rejected budgeted attempts ends with the clock underflow and the last rejection', (t) => {
+test('a chain of rejected budgeted attempts ends with the refusal one call gives, and what each step read', (t) => {
   const dev = compile(saltDef()), late = 1e6, initialStep = 8 * 2 ** -33;
   const state = retime(dev.advance({ to: 0 }), late);
   ticking(t);
@@ -265,7 +265,7 @@ test('a chain of rejected budgeted attempts ends with the clock underflow and th
   }
   assert.equal(r.ok, false);
   assert.ok(frames > 1, 'a wall budget alone does not refuse the first frame');
-  assert.match(r.detail, /step size underflows at t=1000000: the next trial .*leaves the clock unchanged .*local error ratio/);
+  assert.match(r.detail, /^no first step from t=1000000 passed: a shorter step read no better \(local error ratio/);
 });
 
 test('advance refuses a budget stop whose step is below the absolute clock resolution', (t) => {
