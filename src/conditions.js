@@ -346,11 +346,11 @@ export const crowded = (warnings) => new Set(warnings.filter((w) => w.code === '
 export const aside = (w, why = "a finer grid can't mend that while the concentration there is past what a solution holds") => ({ ...w, note: true, fix: `Nothing here: ${why}.` });
 
 // A region of electrons and holes whose field is past what its gap stands before carriers multiply, over enough of it for one
-// to have the energy: the model has no avalanche, so a voltage or a current it gives there is no real device's. Said of the worst region. The
+// to have the energy: the model has no avalanche, so a voltage or a current it gives there is no real device's. Said of the worst stretch, across regions that meet. The
 // field a gap of E_g (eV) stands: 3e7·(E_g/1.12)² V/m, which puts silicon at 3e5 V/cm, germanium at 1e5, gallium arsenide at
 // 5e5 and gallium nitride at 2.8e6, each within a third or so of the values given for light doping (from memory). Over BREAKDOWN_VOLTS
 // of it together: a heavily doped junction at rest, and a gate's inversion layer, have the field and not the volts.
-// E_g is from n_i² and silicon's band densities, scaled by T^1.5, so that μ° and c_ref may be on any scale. Each cell's drop is φ's.
+// E_g is μ°'s where the species say they are bands (c_ref then their densities); else from n_i² and silicon's band densities, scaled by T^1.5, so that μ° and c_ref may be on any scale. Each cell's drop is φ's.
 const BREAKDOWN_FIELD = 3e7, BREAKDOWN_VOLTS = 10, BAND_DENSITY = 35; // (√(N_c·N_v), mol/m³, 300 K)
 const gapCache = new WeakMap();
 // the regions of a gap: [{ r, n, p }], n and p the species of its two bands
@@ -366,16 +366,20 @@ export function gapped(model) {
   }
   return gapCache.get(model);
 }
-function brokenDown(model, u, uLo) {
+export function brokenDown(model, u, uLo) {
   const { spec, layout: L } = model, { grid, regions, materials } = spec;
-  let found = null;
+  // (one field can cross from a region into the next: run goes on where they meet)
+  let found = null, run = null, worst = null, before = -2;
   for (const { r, n, p } of gapped(model)) {
+    if (r !== before + 1) run = null;
+    before = r;
     const reg = regions[r], base = materials[reg.material], phi = (g) => { const s = L.slotOf.get(`phi@${g}`); return s === undefined ? NaN : (u[s] + uLo[s]) * model.VT; };
-    let run = null, worst = null;
+    const banded = base.band?.[n] && base.band?.[p];
     for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
       const h = grid.x[g + 1] - grid.x[g], drop = Math.abs(phi(g + 1) - phi(g)), E = drop / h;
+      if (Number.isNaN(E)) continue; // (a face's node whose φ is its other side's: one cell's drop, left out)
       if (!(E > BREAKDOWN_FIELD * 0.1)) { run = null; continue; }
-      const m = gradedAt(base, reg, grid.x[g]), gap = model.VT * (2 * Math.log(BAND_DENSITY) + 3 * Math.log(spec.T / 300) - Math.log(m.cRef[n] * m.cRef[p]) + (m.mu0[n] + m.mu0[p]) / model.RT);
+      const m = gradedAt(base, reg, grid.x[g]), gap = model.VT * ((m.mu0[n] + m.mu0[p]) / model.RT + (banded ? 0 : 2 * Math.log(BAND_DENSITY) + 3 * Math.log(spec.T / 300) - Math.log(m.cRef[n] * m.cRef[p])));
       const stands = BREAKDOWN_FIELD * (gap / 1.12) * (gap / 1.12);
       if (!(gap > 0 && E > stands)) { run = null; continue; }
       run ??= { volts: 0, from: grid.x[g], most: 0 };
@@ -384,8 +388,8 @@ function brokenDown(model, u, uLo) {
       if (E > run.most) Object.assign(run, { most: E, node: g, gap, stands });
       if (!worst || run.volts > worst.volts) worst = run;
     }
-    if (worst?.volts > BREAKDOWN_VOLTS && !(found?.volts >= worst.volts)) found = { ...worst, r };
   }
+  if (worst?.volts > BREAKDOWN_VOLTS) found = { ...worst, r: grid.nodeRegion[worst.node] };
   if (!found) return [];
   const { r, volts, node, most, gap, stands } = found, where = nodeWords(spec, node), across = found.to - found.from;
   return [{

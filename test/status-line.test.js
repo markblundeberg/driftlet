@@ -41,15 +41,15 @@ test('one line for several of a code: the most severe, and how many more', () =>
 
 test('a failure\'s reason, by its result, by live\'s info and by the error a page threw of it; any other error is the page\'s own', async () => {
   const dev = compile(diode()), bad = dev.solve({ from: dev.solve(), I: { right: -1 } });
-  assert.equal(bad.ok, false); assert.equal(bad.code, 'solve.not-found');
+  assert.equal(bad.ok, false); assert.equal(bad.code, 'limit.saturated');
   const { value, said } = heard(() => [bad, new Error(bad.reason)].map((x) => statusLine(x)));
   assert.deepEqual(value, [bad.reason, bad.reason]);
-  assert.match(bad.reason, / \(solve\.not-found\)$/);
+  assert.match(bad.reason, / \(limit\.saturated\)$/);
   assert.deepEqual(said.map(([how, text]) => [how, text.includes(bad.fix)]), [['warn', true]]);
   const seen = [], lv = live(diode(), { onresult: (r, info) => seen.push(heard(() => statusLine(info)).value) });
   await lv.ready; await lv.set({ I: { right: -1 } }); await lv.set({ V: { top: 1 } }); const back = await lv.set({ V: { right: 0.3 } });
   lv.close();
-  assert.equal(seen[0], ''); assert.match(seen[1], /^driftlet couldn't find a steady state .*\(solve\.not-found\)$/);
+  assert.equal(seen[0], ''); assert.match(seen[1], /^The current at 'right' is about .*\(limit\.saturated\)$/);
   assert.match(seen[2], /^A mistake in this page, not in the device: live\.set: V\.top: no terminal/);
   assert.equal(back.info.failed, false); assert.equal(seen[3], '');
   const wrong = heard(() => { try { compile({ ...diode(), T: undefined }); } catch (e) { return statusLine(e); } });

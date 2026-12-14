@@ -91,7 +91,7 @@ const SAYS = {
     const hold = f.limit && !f.slow && rooms === 1 ? `Hold I: { ${key(f.terminal)}: ${fig(within(f.limit, 0.9))} }` : 'Hold a smaller current';
     return { code: 'limit.depleted', reason: `The run stopped at t = ${fig(f.time, 3)} s: the ${c.names(f.species)} ${c.at(f)} had run out. ${f.limit ? `About ${c.current(f.limit)} at '${f.terminal}' can be kept up steadily, not ${c.current(f.current)}` : `${c.current(f.current)} at '${f.terminal}' can't be kept up for long`}.`, fix: `${hold}${sooner(f)}.` };
   },
-  saturated: (f, c) => ({ code: 'limit.saturated', reason: `The current at '${f.terminal}' levels off this way: about ${c.current(f.current)} at ${fig(f.volts, 3)} V, and hardly more beyond. ${f.needs < 1000 ? `${c.current(f.asked)} would take some ${fig(f.needs)} V or more` : `No voltage a real device stands would give ${c.current(f.asked)}`}, so no steady state is shown.`,
+  saturated: (f, c) => ({ code: 'limit.saturated', reason: `The current at '${f.terminal}' ${f.flat ? 'levels off this way: it is about' : 'is about'} ${c.current(f.current)} at ${fig(f.volts, 2)} V, ${f.broken ? 'where a real device has long broken down' : 'the most looked at'}. No steady state is shown for ${c.current(f.asked)}.`,
     fix: `Hold the voltage instead, V: { ${key(f.terminal)}: … }, and read the current, or hold less, such as I: { ${key(f.terminal)}: ${fig(within(f.current, 0.9))} }.` }),
   full(f, c) {
     const what = c.names(f.species), where = spots(c.w.at(f.node));

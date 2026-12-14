@@ -56,9 +56,11 @@ major version.
 - **llms.txt is shorter and shows a page's limits in its template:** a line under the figure says what's solved, what's by hand and what's left out. Its
   pn junction, swept, is in docs/templates-semiconductors.md.
 - **A curve's points no longer wait for the grid to be judged.** It's done when `r.warnings` is first read, so a sweep read for its currents is 14 to 19% faster.
-- **A solar cell asked for more than its photocurrent says so.** A held current past what the light gives, or past what leaks through a junction
-  backwards, was answered by thousands of volts (the solar demo at −262 A/m²: −1671 V), or after up to a minute by "there may still be one". It's
-  refused in a second or two now, with the new code `limit.saturated`: the current it levels off at, and what to hold instead.
+- **A solar cell asked for more than its photocurrent says so.** A held current past what the light gives was answered by thousands of volts (the solar
+  demo at −262 A/m²: −1671 V), or after up to a minute by "there may still be one". It's refused in a second or two now, with the new code
+  `limit.saturated`: the current it levels off at, the voltage where that was read, and what to hold instead. Any junction past its leak hears the same, once nothing else has found a
+  state.
+- **More held currents are answered.** A current that only a high voltage passes, a floating base's once its depletion reaches through, say, was often "not found". It's looked for along the voltage now.
 - **A voltage past breakdown says so.** driftlet has no avalanche, so a diode held at −100 V or −10,000 V answered as if it
   would stand it. The new warning `transport.breakdown` speaks where over 10 V lie across a field the gap wouldn't stand.
 - **A run isn't lost on a current that has fallen to nearly nothing.** Under the promise, `advance` refused a current of 10⁻⁷ A/m² for an
