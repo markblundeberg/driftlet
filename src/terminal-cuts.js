@@ -27,8 +27,7 @@
 // rounding, so that a battery at rest came back a tenth of a volt off, or not at all. Where the reactions conduct more they
 // cancel in their turn (the species' level follows the electrons'), and the link reads better. Behind a resistance a third is
 // least of all: the inserted species' balances summed too, and the resistance alone is left, at a steady state no current to pass it.
-// A time step, where a step as it is has failed, takes the second or the third (step-equation.js hostEquation): with the species'
-// balances in it, the row says that the current is what the host stores.
+// A time step that has failed as it is takes the third (step-equation.js hostEquation), which says that the current is what the host stores.
 //
 // Where neither terminal is at a voltage, one behind a resistance alone ties the whole device's level, all its potentials
 // together, by 1/R: past the far end that one's row takes the other terminal's too (whole), and what is left is
@@ -147,7 +146,7 @@ function hostCuts(L, stretches) {
 // layout's, flattened once (each channel's from start[c] to start[c + 1]: its slope's index and w), so a
 // choice reads the slopes alone; the same products summed in the same order.
 const conductanceTerms = new WeakMap();
-export function conductances(L, ws) {
+function conductances(L, ws) {
   let T = conductanceTerms.get(L);
   if (!T) {
     const start = new Int32Array(L.channels.length + 1), slope = [], weight = [];

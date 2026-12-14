@@ -53,7 +53,7 @@ import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { levelFloor, pairResolution, rowFloor } from './row-floor.js';
 import { tieReader } from './ties.js';
-import { terminalCuts, chooseCuts, conductances, cutStencils, cutTransform, cutPins } from './terminal-cuts.js';
+import { terminalCuts, chooseCuts, cutStencils, cutTransform, cutPins } from './terminal-cuts.js';
 import { closedClusters, floatingPlateSlots } from './clusters.js';
 
 const EPS = Number.EPSILON, SPLIT = 134217729; // (Dekker's split, kernels/sum.js)
@@ -725,21 +725,16 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   }
   // a stalled fixed step's retry: island rows (with the cuts), where there are islands
   const islandEquation = (ws) => (islandsOf(L, ws, new Set(), 1e-8).length ? rowEquation(ws, true) : null);
-  // a battery's particle, its terminal's row read whole (terminal-cuts.js hostCuts), the retry of a step that failed: at its reactions, h times their conductance;
-  // or with its lithium's balances summed too, the current then what the lithium stores, a times their stores' slopes; whichever is less, since the
-  // other's terms cancel to rounding in it. (null: no such terminal)
+  // a battery's particle, its terminal's row read whole, its lithium's balances summed into it (the last of terminal-cuts.js hostCuts' reads): the current is what
+  // the lithium stores, with neither the metal's links nor the reactions in it to cancel. The retry of a step that failed. (null: no such terminal)
   const hosts = L.terminalEnd.some((end) => end) ? terminalCuts(model, new Set(), { hosts: true }) : [], hostEqs = new Map();
   const hostEquation = (ws) => {
     if (!hosts.length) return null;
-    const g = conductances(L, ws), cuts = hosts.map(({ t, ts, reads }, k) => {
-      const stored = (st) => st.inputs.reduce((sum, _, i) => sum + Math.abs(ws.slopes[st.offset + i]), 0);
-      const size = ({ channels, weight }) => h * channels.reduce((sum, [c, w]) => sum + Math.abs(w) * g[c.index], 0) + a * L.stores.reduce((sum, st) => sum + (st.row === ts || !weight.has(st.row) ? 0 : Math.abs(weight.get(st.row)) * stored(st)), 0);
-      const best = reads.reduce((x, y) => (size(y) < size(x) ? y : x));
-      return { t, ts, terminal: model.terminals[t].name, at: best.at, row: n + k, weights: best.weight, residualWeight: (r) => best.weight.get(r) ?? 0, channels: best.channels, net: best.net, whole: false };
-    });
-    const key = `${active === gaussForm ? 'gauss' : 'continuity'} ${cuts.map(({ at }) => at).join()}`;
-    if (!hostEqs.has(key)) hostEqs.set(key, rowEquation(ws, false, cuts));
-    return hostEqs.get(key);
+    if (!hostEqs.has(active)) hostEqs.set(active, rowEquation(ws, false, hosts.map(({ t, ts, reads }, k) => {
+      const { at, weight, channels, net } = reads.at(-1);
+      return { t, ts, terminal: model.terminals[t].name, at, row: n + k, weights: weight, residualWeight: (r) => weight.get(r) ?? 0, channels, net, whole: false };
+    })));
+    return hostEqs.get(active);
   };
   // the step's rows where a terminal's row is read at a cut: made once, at the first step's state
   // (the terminals' cut candidates are the model's: in the symbolic part)

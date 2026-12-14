@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { compile, retime } from '../src/index.js';
 import { aqueous } from '../src/kit.js';
 import { FARADAY as F } from '../src/constants.js';
+import { wider, rng, hash } from '../bench/families.js';
 
 // (lithium in a film whose ions attract, g −2.4, its chemical diffusion 0.4 of D half full: the insertion demo's)
 const D = 1e-15, L = 2e-6, cMax = 2e4, g = -2.4;
@@ -34,6 +35,7 @@ test('attempt by attempt, a battery comes to its limit as in one call: the same 
     assert.equal(one.code, 'limit.full');
     assert.match(one.reason, new RegExp(`^The Li sites at the left end of region 'host' are ${end} at t = `));
     assert.deepEqual([r.code, r.reason], [one.code, one.reason], end);
+    assert.match(r.detail, /^the held current has (filled|emptied) /, 'and first in the author\'s words, the steps after');
     assert.ok(states.length > 100, `${states.length} frames`);
   }
 });
@@ -59,6 +61,17 @@ test('the current let go, or turned round, from any state a page is left holding
       const rest = dev.solve({ from: s, I: { right: 0 } });
       assert.ok(Math.abs(off.terminals.right.V - rest.terminals.right.V) < 1e-6, `${end}: ${off.terminals.right.V} V, at rest ${rest.terminals.right.V}`);
     }
+  }
+});
+
+// (read through the metal's link, or at the reactions, whose two ways cancel there, the row for its V is rounding, and every step fails)
+test('a battery fills through the cliffs of a measured curve, to its cutoff', () => {
+  for (const k of [31284, 37331]) {
+    const { def, plan } = wider.host(rng(hash('host') + k)), { I, of, low, cMax } = plan.cycle, dev = compile(def), rest = dev.solve({ I: { right: 0 } });
+    const r = dev.advance({ from: rest, by: (1.2 * of) / I, I: { right: -I }, until: { V: { right: { below: Math.min(low, rest.terminals.right.V - 0.01) } } }, promise: false, numerics: { maxAttempts: 2000 } });
+    assert.ok(r.ok && r.stopped, `${k}: ${r.detail}`);
+    const held = (s) => s.x.reduce((t, x, j) => t + (s.c.Li[j] * ((s.x[j + 1] ?? x) - (s.x[j - 1] ?? x))) / 2, 0) / (cMax * s.x.at(-1));
+    assert.ok(Math.abs(held(r) - held(rest) - (I * r.time) / of) < 1e-7, `${k}: ${held(r) - held(rest)} of the sites, ${(I * r.time) / of} passed`);
   }
 });
 

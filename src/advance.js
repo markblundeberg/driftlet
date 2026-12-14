@@ -1656,7 +1656,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     const why = ordinaryRun(ordinary, out, newtonFloor);
     if (!why) return null;
-    // (a battery's particle, its terminal's row read where the least conducts: step-equation.js hostEquation. Its surface empty or full, or
+    // (a battery's particle, its terminal's row read by what its lithium stores: step-equation.js hostEquation. Its surface empty or full, or
     // far up or down a cliff of its curve, the row as it is holds its V by rounding alone, and no shorter step mends that)
     const host = eqn.hostEquation(start.ws);
     if (host) {
