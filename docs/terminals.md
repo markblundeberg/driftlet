@@ -305,6 +305,32 @@ current enters wherever the species is drawn away fastest. At `I: 0` the port st
 species' level together across its window (a large `G` shorts the window for it: the port's
 `shunt` readout is what passes from node to node through it), so keep such windows narrow.
 
+**A source and a drain** are two held windows on one film, with a gate's [capacitance](#a-capacitance-through-a-window) along it
+for a transistor. The current flows in the gap between the pads, whatever its width beside the grid's cells
+(there's [a node at each edge](definition.md#grid)). Two pads that touch or overlap are refused: one level has one value.
+
+```js
+import { compile, units, FARADAY, GAS_CONSTANT } from 'driftlet';
+
+const T = 300, VT = (GAS_CONSTANT * T) / FARADAY, t = 10e-9, mu = 1e-2; // a film 10 nm thick, 10⁻² m²/(V·s)
+const pad = (from, to, V) => ({ region: 'film', window: [units.um(from), units.um(to)], V, terminal: 'e-', species: { 'e-': 'equilibrium' } });
+const transistor = compile({
+  T,
+  species: [{ name: 'e-', z: -1, cRef: 46 }],
+  materials: { film: { epsr: 0, species: { 'e-': { D: mu * VT, mu0: 0 } } } },
+  regions: [{ name: 'film', material: 'film', length: units.um(100) }],
+  ports: {
+    source: pad(10, 45, 0),
+    drain: pad(55, 90, 0.5),
+    gate: { region: 'film', V: 1, area: 1 / t, capacitance: { C: 1e-3, zeroCharge: 0.3 } }, // F/m²
+  },
+});
+const on = transistor.solve();
+console.log((on.terminals.drain.current * t).toFixed(3)); // => 0.283
+```
+
+That's in A per metre of the film's width, 0.4% over the charge-sheet formula's 0.282.
+
 An exchange link's source is linear in $`\mu_{out} - \mu`$, so it grows without bound as the
 species runs out ($`\ln c`$). A supply limited by diffusion through a film above the window, such
 as O₂ reaching a thin layer of water from the air, is linear in $`c`$ instead: for that, a

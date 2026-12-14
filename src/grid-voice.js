@@ -18,7 +18,8 @@
 // in the cells beside them bends φ by under WORTH.least. And nothing, where the linear part's correction is past 1 RT.
 // gridWarning(model, state, estimate, definition) → { code: 'grid.error', … } or null: a flow (a current, a
 // supply, a reaction's total) or a voltage off by more than FLOW_ERROR of its scale, or, where the estimate is
-// worth no number, put over UNSURE off by it, in words alone. A charge speaks at a blocking contact, which has
+// worth no number, put over UNSURE off by it, in words alone (over FLOW_ERROR still where a correction between 1 and 3 RT is all that takes the number:
+// a transistor's, a diode's in reverse, its sign and half its size hold there, and a warning that stopped as the error grew past it would mislead). A charge speaks at a blocking contact, which has
 // nothing else to read in a steady state, where it is off by that share of the largest any terminal holds too. Elsewhere it doesn't: on a grid that has every current right a region's
 // can be 3% off, and no page reads it. (With layers: the hmin their regions need, in regrid and in words.)
 // gridVerdict(…the same) → { warning, flows, charges, reacting }: gridWarning's, and what the estimate has judged well enough to overrule a
@@ -173,8 +174,8 @@ export function layeredGrid(def, spec, layers) {
 
 export const gridWarning = (model, state, estimate, definition) => gridVerdict(model, state, estimate, definition).warning;
 export function gridVerdict(model, state, estimate, definition) {
-  if (!estimate?.ok) return { warning: null, flows: false, charges: false, reacting: () => Infinity };
-  const all = gridReadings(model, state, estimate), peak = peakOf(estimate, all), trust = trustOf(estimate, peak), bar = trust === 'none' && !peak ? UNSURE : FLOW_ERROR;
+  if (!estimate?.ok) return { warning: estimate?.jump?.share > FLOW_ERROR ? jumpOf(model, estimate.jump, definition) : null, flows: false, charges: false, reacting: () => Infinity };
+  const all = gridReadings(model, state, estimate), peak = peakOf(estimate, all), trust = trustOf(estimate, peak), near = estimate.largest < WORTH.least && trustOf({ ...estimate, largest: 0 }) !== 'none', bar = trust === 'none' && !peak && !near ? UNSURE : FLOW_ERROR;
   // (a contact that passes nothing has its charge to read, on the scale of the largest a terminal holds: one near its zero of charge
   // is 100% off itself and no matter)
   const held = all.reduce((m, r) => (r.kind === 'charge' ? Math.max(m, Math.abs(r.value)) : m), 0), size = (r) => (r.kind === 'charge' ? Math.abs(r.error) / held : Math.abs(r.relative));
@@ -196,6 +197,13 @@ export function gridVerdict(model, state, estimate, definition) {
   };
   if (peak && peak.port === undefined && peak.share > PEAKED.coarse) { off.length = 0; off.push({ ...all.find((r) => r.key === peak.key), relative: peak.share }); }
   return { warning: off.length ? warningOf(model, estimate, definition, { trust, off, size, peak }) : null, flows, charges, reacting };
+}
+// Where a gate stops along a channel, on cells that miss a share of the drive there (grid-error.js crossed): the resistance changes at once, and cells take it as a slope.
+function jumpOf(model, { node, share }, definition) {
+  const { grid, regions } = model.spec, at = wording(model.spec).at(node), { name } = regions[grid.nodeRegion[node]], { words, regrid } = cutCells(definition, model.spec, node, Math.max(grid.segLength[node - 1], grid.segLength[node]) / Math.min(2 * FINEST, Math.max(2, share / AIM)));
+  return { code: 'grid.error', where: at, trust: 'none', node, severity: share, regrid,
+    message: `The current along region '${name}' may be well off, by how much this can't say: the grid it was calculated on is too coarse at ${spots(at)}, where a gate stops.`, fix: `${words}, and again until this goes.`,
+    detail: `this grid is too coarse where a gate stops, at ${at}: the resistance changes there at once, and the cells there miss about ${Number((100 * share).toPrecision(1))}% of what drives the current. ${words}, and see that check(r) passes` };
 }
 function warningOf(model, estimate, definition, { trust, off, size, peak = null }) {
   // (the first of those within a thousandth of the worst: one current read at two ends, or a supply and the current it is, name one end as a slider moves)

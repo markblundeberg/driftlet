@@ -84,7 +84,8 @@
  */
 
 /**
- * Grid options (m): each left out keeps its default. hmin the finest cell, at a region's ends;
+ * Grid options (m): each left out keeps its default. hmin the finest cell, at a region's ends and
+ * at the facing edges of two contact pads in it;
  * hmax the coarsest; ratio the growth from cell to cell; minCells a region's least; hLeft, hRight
  * a region's end cells.
  * @typedef {{ hmin?: number, hmax?: number, ratio?: number, minCells?: number, hLeft?: number, hRight?: number }} GridOptions

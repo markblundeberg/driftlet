@@ -460,6 +460,12 @@ scaled to fit exactly (`hLeft` and `hRight` set one end's size instead, for a re
 end only). Each region boundary becomes a pair of nodes at the same x, one per side; `dev.x` is
 the nodes' positions. A conductor region is one cell, a wire with nothing else in the device two.
 
+A [port](terminals.md#internal-ports) can change a current at once inside a region, and the grid has a node where one does: at each edge of a window
+that holds a level (`'equilibrium'`, a contact pad). On a graded grid (`hmin` under `hmax`, or no options) the edges a current crosses between, two pads'
+or a pad's and a contact's, are also as fine as the region's ends, and so is a place where a plate stops that outweighs the film's
+own ions (a transistor's gate; a membrane's doesn't). Two pads on one film take some 110 nodes by default, for 55 without them.
+On a uniform grid an edge only cuts its cell in two: give such a grid an `hmin` if the current between the pads doesn't follow Ohm's law.
+
 The grid is never refined automatically. `dev.regrid(grid)` makes the same device on another
 grid. For a steady state, the kit's `check(r)` compares the result with the device regridded
 twice as fine, and says how far off each reading is on this one

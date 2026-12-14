@@ -201,11 +201,11 @@ test('the same errors by two routes: gridErrors beside the finer solve\'s change
 });
 
 test('no estimate, no number: a device with a term it has none for, and a transient', () => {
-  const gated = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'ch', material: 'Si', length: 1e-6, donors: N }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0.1 }) },
-    ports: { tap: { region: 'ch', window: [0.4e-6, 0.6e-6], terminal: 'e-', species: { 'e-': 'equilibrium' }, V: 0 } }, grid: { hmin: 1e-8, hmax: 5e-8 } });
-  const report = check(ok(gated.solve()));
+  const pass = (V) => ({ V, terminal: 'e-', phi: 'uncharged', species: { 'e-': 'equilibrium' } });
+  const mixed = compile({ T: 300, species: [{ name: 'e-', z: -1, cRef: 46 }], materials: { film: { epsr: 0, species: { 'e-': { D: 2.6e-5, mu0: 0 } } } }, regions: [{ name: 'ch', material: 'film', length: 1e-6, donors: 0.01, mixing: 1e-6 }], contacts: { left: pass(0), right: pass(0.1) } });
+  const report = check(ok(mixed.solve()));
   assert.equal(report.gridErrors, null);
-  assert.match(item(report).summary, /This grid's own error isn't estimated \(e- passing the edge of a port's window inside 'ch', where ε > 0\)/);
+  assert.match(item(report).summary, /This grid's own error isn't estimated \(eddy mixing in 'ch'\)/);
   const t = ok(bar(0).advance({ by: 1e-9 }));
   assert.equal(check(t).gridErrors, null);
 });

@@ -5,6 +5,19 @@ major version.
 
 ## Unreleased
 
+- **Two contact pads on a film conduct as Ohm's law has it.** Where the edge of a port's window that holds a level (`'equilibrium'`: a source, a drain, a tap) fell between
+  two grid nodes, the potential's corner there was smoothed away, and with a pad's edge in each of two neighbouring cells a plain
+  resistor came out 46% low at 0.1 V and conducted 18% better one way than the other, with no warning and an error estimate of 0. With ε > 0 it could be 91%
+  low. If your page has pads, or a tap, on a film or a channel, its current may move, and the new one is right. A gate that stopped short of its pads was worse, up to 70 times too large;
+  one over part of a film between two contacts, 2 to 12% off.
+- **What that changes in `dev.x`.** There's now a node at each edge of such a window. Unless your grid is uniform, the grid is also as fine where two held levels of one species face each
+  other across a gap, and where a gate stops along a film, as at the region's ends: 110 nodes for two pads where there were 55, and a slider that
+  moves a pad takes two to four times as long a frame (35 to 45 ms where it was 10 to 18). Where every edge is already on a node of a uniform grid, the grid is the same to the bit. A membrane's windows, a conductance or a
+  reaction along one don't change it; of the docs' devices only the MOS capacitor's has changed, from 107 nodes to 115. A window narrower than a cell, refused until now, works.
+- **A transistor says how far off it is** where it's over 1%: past pinch-off its current could read 2% high and say nothing. So could a diode in reverse
+  (`grid.error`, in words alone). A gate that stops along a film on cells too long for it is said too.
+- **The grid's estimate is right for four more devices:** a pad on a film with ε > 0 (it had none), a flow or a light where a layer's D is graded (it read a third of the error, none, or the wrong
+  way), and a sealed ion's `c0` table through a sphere's shell, which raised a false alarm.
 - **Five more kinds of device hear that their grid is too coarse.** The grid's own estimate (`grid.error`, `check(r).gridErrors`) had nothing for a device with a port, a
   statistics model, a varying cross-section, a flow or a graded layer: a transistor, an LED, a microelectrode, an axon. It has now, and 56 of the docs' 60 devices
   are judged, where 43 were. An insertion host, eddy mixing and Maxwell–Stefan transport still aren't.

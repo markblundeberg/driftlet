@@ -5,7 +5,7 @@
 // two nodes with the same x, joined by a zero-length link (segRegion −1, segFace its face).
 //
 // Contract: buildGrid(regions, opts) returns { nNodes, x, nodeRegion, segLength, segRegion,
-// segFace, vol, area, segArea, regionStart, regionEnd, length }, typed arrays: vol each node's box
+// segFace, vol, area, segArea, regionStart, regionEnd, fine, length }, typed arrays (fine: places.fine, in device x): vol each node's box
 // (its length per unit area, planar), area A at each node and segArea each segment's (1, planar).
 // It throws a RangeError naming the option that can't build a grid.
 // applyGeometry(grid, geometry) gives it a cross-section A(x) (crossSection, 1.26's): area at the
@@ -79,6 +79,31 @@ export function taperedCells(length, { hmin, hmax, ratio = DEFAULTS.ratio, minCe
   return cells;
 }
 
+// A region's cells, with a node at each edge of a window that holds a level in it (places, definition.js portPlaces): the
+// potential has a corner there (a current in the gap, none under the pad), and with it inside a cell a resistor of two
+// pads rectifies. A graded grid is as fine at places.fine as at the region's ends, each stretch between them
+// laid out as a region is; any other edge cuts its cell in two.
+function regionCells({ length, places }, options) {
+  if (!places) return taperedCells(length, options);
+  const { hmin, hmax, hLeft, hRight, ...rest } = options, ends = hmin < (hmax ?? Infinity) ? [0, ...places.fine, length] : [0, length], x = [0];
+  for (let p = 1; p < ends.length; p++) {
+    const own = { ...rest, hmin, hmax, hLeft: p === 1 ? hLeft : hmin, hRight: p === ends.length - 1 ? hRight : hmin };
+    for (const h of taperedCells(ends[p] - ends[p - 1], own)) x.push(x[x.length - 1] + h);
+    x[x.length - 1] = ends[p];
+  }
+  const kept = new Set(ends);
+  for (const e of places.edges) {
+    let k = 0;
+    while (k < x.length - 2 && x[k + 1] <= e) k++;
+    const h = x[k + 1] - x[k], near = e - x[k] <= h / 2 ? k : k + 1, d = Math.abs(e - x[near]);
+    if (d <= places.tol) { kept.add(x[near]); continue; }
+    // (a node a hundredth of a cell off is moved there, which leaves no sliver of a cell)
+    if (d <= 1e-2 * h && !kept.has(x[near])) x[near] = e; else x.splice(k + 1, 0, e);
+    kept.add(e);
+  }
+  return x.slice(1).map((v, k) => v - x[k]);
+}
+
 // { words, regrid }: the sentence that gives a node's region cells of `to` metres there, and the same as dev.regrid takes it: the option that sets them, hmin (or the end's own
 // hLeft, hRight) at a region's end and hmax inside it, both where `to` is shorter than the region's finest; and,
 // where no grid is given, the default's other one beside it, since a grid given with one option alone loses the default
@@ -89,10 +114,12 @@ export function cutCells(def, { grid }, node, to, whole = false) {
   const r = grid.nodeRegion[node], a = grid.regionStart[r], b = grid.regionEnd[r];
   let least = Infinity;
   for (let g = a; g < b; g++) least = Math.min(least, grid.segLength[g]);
-  const reg = def.regions[r], own = { ...def.grid, ...reg.grid }, region = `region '${reg.name}'`, value = Number(to.toPrecision(2)), middle = whole || (node > a && node < b);
+  // (the region's ends, and the places inside it laid as fine as they are: regionCells)
+  const reg = def.regions[r], ends = [grid.x[a], ...grid.fine.filter((x) => x > grid.x[a] && x < grid.x[b]), grid.x[b]], reach = Math.max(node > a ? grid.segLength[node - 1] : 0, node < b ? grid.segLength[node] : 0), inner = ends.slice(1, -1).some((x) => Math.abs(x - grid.x[node]) < reach);
+  const own = { ...def.grid, ...reg.grid }, region = `region '${reg.name}'`, value = Number(to.toPrecision(2)), middle = whole || (node > a && node < b && !inner);
   // (inside, but beside an end: a layer there, which cells that grow from the end cut without cutting the whole region)
-  const near = Math.min(grid.x[node] - grid.x[a], grid.x[b] - grid.x[node]);
-  if (!whole && node > a && node < b && near < 0.05 * def.regions[r].length && value < least) {
+  const near = ends.reduce((m, x) => Math.min(m, Math.abs(x - grid.x[node])), Infinity);
+  if (middle && !whole && near < 0.05 * def.regions[r].length && value < least) {
     const d = defaultSpacing(reg.length), hmin = Number((to / 2).toPrecision(2)), hmax = Number(d.hmax.toPrecision(2)), ratio = Number((1 + Math.min(0.3, Math.max(0.03, to / (2 * near)))).toPrecision(3)), given = gridGiven(own);
     return { words: given ? `Set hmin: ${hmin}, ratio: ${ratio} in the grid of ${region}` : `Give ${region} grid: { hmin: ${hmin}, hmax: ${hmax}, ratio: ${ratio} }`, regrid: asRegrid(reg, { hmin, ...(!given && { hmax }), ratio }) };
   }
@@ -144,7 +171,7 @@ export function buildGrid(regions, opts = {}) {
     throw new RangeError(`at least ${total.toExponential(1)} cells, past the ${MAX_CELLS.toExponential(0)} a device may have: ${regions[r].name ?? `region ${r}`} is ${regions[r].length} m long at hmax ${g.hmax ?? '(none)'} m. Lengths are in metres (units.um(1) is 1e-6): check them, or raise hmax`);
   }
 
-  const perRegion = regions.map((reg) => reg.cells ?? taperedCells(reg.length, { ...given(opts), ...given(reg.grid) }));
+  const perRegion = regions.map((reg) => reg.cells ?? regionCells(reg, { ...given(opts), ...given(reg.grid) }));
   const nNodes = perRegion.reduce((s, cells) => s + cells.length + 1, 0);
   const nSeg = nNodes - 1;
 
@@ -199,6 +226,7 @@ export function buildGrid(regions, opts = {}) {
     segArea: new Float64Array(nSeg).fill(1),
     regionStart,
     regionEnd,
+    fine: regions.flatMap((reg, r) => (reg.places?.fine ?? []).map((at) => x[regionStart[r]] + at)),
     length: x0,
   };
 }
