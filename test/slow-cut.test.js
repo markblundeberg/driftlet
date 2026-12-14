@@ -114,7 +114,7 @@ test('a device with no steady state stays refused', () => {
     for (const seed of seeds) {
       const { def, call } = endless[kind](rng(seed * 7919 + 13)), r = compilePublic(def).solve(call);
       assert.equal(r.ok, false, `${kind} ${seed}: answered`);
-      assert.match(r.code, /^(solve\.(not-found|unverified|slow)|limit\.depleted)$/, `${kind} ${seed}: ${r.reason}`);
+      assert.match(r.code, kind === 'limit' ? /^(solve\.(not-found|unverified|slow)|limit\.depleted)$/ : /^steady\.filling$/, `${kind} ${seed}: ${r.reason}`);
     }
   }
 });

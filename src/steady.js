@@ -441,7 +441,7 @@ const STAGNATION_RUN = 56, STAGNATION_DAMPING = 1 / 16, STAGNATION_FALL = 2;
 // while steps that fail at the cap or by an overflow for other reasons (a switch held past its fold, its runs
 // at a stretch's law) fall by less than tenfold. It names what Newton did, not that there is no root: the
 // ramp's bisection below it is what looks for one.
-const RAMP_FLOOR = 1e-4, ISLAND_COLD = 150, ISLAND_TRIAL = 100, ISLAND_FLOOR = 4e-3;
+const RAMP_FLOOR = 1e-4, ISLAND_COLD = 150, ISLAND_TRIAL = 60, ISLAND_FLOOR = 4e-3;
 const floorWords = ({ from, correction, rounding }, dipped, stopTol) => `the correction stalled from iteration ${from} at up to ${correction.toExponential(2)} RT with every row passing, its steps undoing each other, within what the rows' rounding alone asks for (${rounding.toExponential(2)} RT, from ${FLOOR_ULPS} ulps of each row's terms): ` +
   (dipped ? `its last correction, under ${stopTol.toExponential(0)}, is that rounding's too and bounds nothing; ` : '') + `the state is resolved to that, not to ${stopTol.toExponential(0)}`;
 
@@ -1588,8 +1588,9 @@ function islandRetry(first, again, options) {
   if (first.ok || first.diagnostics.matrix !== FAILED_PROBE || options.identities === false) return first;
   const retry = again(true);
   if (retry.ok) return { ...retry, diagnostics: { ...retry.diagnostics, probeIslandRetry: true } };
-  // (which found the rest, and a limit on the way from it, has said more than the first could)
-  return retry.fault?.kind === 'ramp' && retry.fault.limited ? retry : first;
+  // (which found the rest, and a limit on the way from it, has said more than a first that found neither. One that got
+  // further and met a cause of its own, a double layer past its form, keeps it)
+  return ['newton', 'unverified', 'slow'].includes(first.fault?.kind) && retry.fault?.kind === 'ramp' && retry.fault.limited ? retry : first;
 }
 const steadyOrIslands = (model, state, controls, options) =>
   islandRetry(solveSteady(model, state, controls, options), (p) => solveSteady(model, state, controls, options, p), options);
