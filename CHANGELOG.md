@@ -35,6 +35,8 @@ major version.
   axis of its own) is still refused; `statusLine` takes a sweep's kept `{ warnings }`; `e-` and `h+` needn't be listed in `species` where a material names them; `dipole: 0` at a metal's face is none; a solved state's
   `time` is 0, where it was missing, so a sweep may start there;
   a bath or a `c0` off neutral by a trace with no counter-ion's share (1e-5 of its charge at most) is balanced by its most abundant ion.
+- **A battery started at rest is no longer said to start uncharged** (`cold.sealed`): its charge is what its electrodes hold, the `c0` it was given. A plate let go of
+  before it was ever held at a voltage still says so.
 - **In a Worker, a released device's states still carry,** as they do on the page's own thread. A page that swept a temperature, releasing each
   device behind it and keeping the states, was refused at its first point and showed nothing.
 - **A fast device runs the same however long the page has been open.** A time is one number, and at 100 s two of them closer than 1.4e-14 s are

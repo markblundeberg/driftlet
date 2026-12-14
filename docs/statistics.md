@@ -267,7 +267,7 @@ steady state: `advance()` it from a state. At no current it has one per state of
 steady solve from a state at `I: 0` keeps the charge it holds, so in a titration (GITT) each rest's
 OCV is `dev.solve({ from: pulse, I: { electrolyte: 0 } })` after the pulse's `advance()`, with no
 need to wait out the relaxation. (A cold solve with the port's current held keeps the region's
-`c0`, and warns `cold.sealed`.) In a sphere, `geometry: { type: 'spherical', r0: 0 }`, the centre
+`c0`.) In a sphere, `geometry: { type: 'spherical', r0: 0 }`, the centre
 is a contact left out (sealed), and the collector and the port both sit at the surface; there a
 terminal's current is a total through the shell, in A, not A/m².
 

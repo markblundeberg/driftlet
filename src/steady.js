@@ -2036,10 +2036,22 @@ function atSource(model, controls) {
 // (cold.sealed speaks only where a cold start chose for the user: a sealed stretch's amount is the c0 the
 // definition gave, which is no news, but a terminal's charge conserved under a held current starts at 0,
 // which nothing in the definition said; said of every first solve of every sealed cell, it would teach its
-// reader to skip it)
+// reader to skip it. A battery's charge is conserved too, but only together with what its electrodes hold, its c0:
+// so a terminal counts where some combination is of the terminals' charges alone, the amounts eliminated)
 export function chargedAtRest(model, controls = {}) {
-  const ns = model.facts.ns;
-  return model.terminals.filter((_, t) => model.drive(controls).conserved.some((w) => weightOf(w, ns + t) !== 0)).map((t) => t.name);
+  const ns = model.facts.ns, rows = model.drive(controls).conserved.map((w) => new Map(w));
+  for (let s = 0; s < ns; s++) {
+    const k = rows.findIndex((w) => w.get(s));
+    if (k < 0) continue;
+    const [pivot] = rows.splice(k, 1), p = pivot.get(s);
+    for (const w of rows) {
+      const q = w.get(s);
+      if (!q) continue;
+      // (whole numbers stay whole: p·w − q·pivot)
+      for (const i of new Set([...w.keys(), ...pivot.keys()])) w.set(i, p * (w.get(i) ?? 0) - q * (pivot.get(i) ?? 0));
+    }
+  }
+  return model.terminals.filter((_, t) => rows.some((w) => w.get(ns + t))).map((t) => t.name);
 }
 export const coldCharge = (held) => ({ code: 'cold.sealed', terminals: held, message: `This started with no charge on ${held.map((n) => `'${n}'`).join(' or ')}, whose current is set, not ${held.length > 1 ? 'their voltages' : 'its voltage'}: ${held.length > 1 ? 'the voltages' : 'the voltage'} shown there ${held.length > 1 ? 'follow' : 'follows'} from that choice.`, fix: 'To keep a charge, start from a result that has it: pass from.', detail: `a cold start: the charge of ${held.map((n) => `'${n}'`).join(' and ')}, conserved under ${held.length > 1 ? 'their' : 'its'} held current, starts at 0 (uncharged), which the definition doesn't say: start from a state to keep its own` });
 

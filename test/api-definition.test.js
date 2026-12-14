@@ -276,3 +276,19 @@ test('a trace given no counter-ion\'s share doesn\'t unbalance a bath or a c0: t
   for (const f of [(d) => d.solve(), (d) => d.advance({ by: 1e-3 })]) assert.ok(Math.abs(at(dev, f) - at(exact, f)) < 3e-7);
   refused(() => compile(junction(5e-3)), /^contacts\.left\.bath: its composition is not neutral/);
 });
+
+test('cold.sealed is for a charge the definition leaves unsaid: a plate let go of, not a battery at rest, whose charge its c0 gives', () => {
+  const E = 4, cMax = 63104, R = 5e-6;
+  const particle = () => compile({ // (docs/templates-electrochemistry.md's, its curve an ideal solution's)
+    T: 298.15, species: [{ name: 'Li', z: 0 }, { name: 'e-', z: -1 }, { name: 'Li+', z: 1 }],
+    materials: { host: { conductor: { species: 'e-', conductivity: 100 }, inserted: { Li: { D: 4e-15, mu0: -E * FARADAY, cMax, g: 0 } } } },
+    geometry: { type: 'spherical', r0: 0 }, regions: [{ name: 'particle', material: 'host', length: R, c0: { Li: 0.5 * cMax } }],
+    contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, I: 0 } },
+    ports: { electrolyte: { region: 'particle', window: [R - 1e-8, R], terminal: 'Li+', area: 1e8, V: 0, reactions: [{ equation: 'Li+ + e- = Li', k0: 7e-5 }] } },
+    grid: { hmin: R / 200, hmax: R / 20 },
+  }).solve();
+  const r = particle();
+  assert.ok(r.ok, r.reason);
+  assert.ok(Math.abs(r.terminals.right.V - r.terminals.electrolyte.V - E) < 1e-6);
+  assert.deepEqual(r.warnings.map((w) => w.code), []);
+});
