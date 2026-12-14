@@ -1225,17 +1225,19 @@ function driveOf(cdef, path) {
 
 // What region r's ports ask of its grid (grid.js regionCells; portsOf checks the ports after), in m from its left end. edges: where the windows that hold a level start and
 // stop inside it. fine: where a current changes abruptly, those edges that face another level of the same species across a gap (another window's, or a device end's contact's), and
-// where a plate stops whose charge per volt is over a hundredth of the ions c0 writes (a transistor's gate; a membrane's isn't). tol: how near is the same place, in device x.
-function portPlaces(def, regions, r, species) {
-  const { length, name, c0 } = regions[r], tol = roundOff(length, regions.slice(0, r + 1).reduce((x, reg) => x + reg.length, 0)), windows = new Map(), edges = [], fine = [];
+// the steps: where a plate stops whose charge per volt is over a hundredth of the charge c0 and the doping write (a transistor's gate; a membrane's isn't). tol: how near is the same place, in device x.
+function portPlaces(def, regions, r, species, { epsr }, RT) {
+  const { length, name, c0, fixedCharge } = regions[r], tol = roundOff(length, regions.slice(0, r + 1).reduce((x, reg) => x + reg.length, 0)), windows = new Map(), edges = [], fine = [], steps = [];
   const put = (list, places) => { for (const x of places) if (x > tol && x < length - tol) list.push(x); };
   const holds = (p) => (isObject(p?.species) ? Object.keys(p.species).filter((i) => (p.species[i]?.type ?? p.species[i]) === 'equilibrium') : []), add = (i, w) => windows.set(i, [...(windows.get(i) ?? []), w]);
-  const ions = species.reduce((t, { z }, i) => t + (c0?.[i] > 0 ? Math.abs(z) * c0[i] : 0), 0);
+  let dense = 0;
+  const ions = species.reduce((t, { z }, i) => t + (c0?.[i] > 0 ? Math.abs(z) * c0[i] : 0), Math.abs(fixedCharge) / FARADAY);
   for (const p of Array.isArray(def.ports) ? def.ports : []) if (isObject(p) && (p.region === r || p.region === name)) {
     const w = [p.from ?? 0, p.to ?? length];
     if (!w.every(Number.isFinite)) continue;
     for (const i of holds(p)) { add(i, w); put(edges, w); }
-    if ((p.area * p.capacitance?.C) / FARADAY > 1e-2 * ions) put(fine, w);
+    const held = (p.area * p.capacitance?.C) / FARADAY;
+    if (held > 1e-2 * ions) { put(steps, w); dense = Math.max(dense, held); }
   }
   if (edges.length) {
     if (r === 0) for (const i of holds(def.contacts?.left)) add(i, [0, 0]);
@@ -1245,7 +1247,7 @@ function portPlaces(def, regions, r, species) {
     }
   }
   const apart = (list) => list.sort((a, b) => a - b).filter((x, k) => !k || x - list[k - 1] > tol);
-  return edges.length || fine.length ? { edges: apart(edges), fine: apart(fine), tol } : null;
+  return edges.length || steps.length ? { edges: apart(edges), fine: apart(fine), steps: apart(steps), layer: Math.sqrt((epsr * EPS0 * RT) / (dense + ions)) / FARADAY, tol } : null;
 }
 // A place written in device x meets a region start summed from lengths some ulps of x apart: 1e-12 of the region's length or of its far end's x, whichever is larger.
 const roundOff = (length, end) => 1e-12 * Math.max(length, Math.abs(end));
@@ -1326,7 +1328,8 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       const lo = g === grid.regionStart[r] ? grid.x[g] : (grid.x[g - 1] + grid.x[g]) / 2;
       const hi = g === grid.regionEnd[r] ? grid.x[g] : (grid.x[g] + grid.x[g + 1]) / 2;
       const a = Math.max(lo, x0 + from), b = Math.min(hi, x0 + to), w = b - a;
-      if (w > 0) nodes.push({ g, w: Acs ? Acs.integral(a, b) : w });
+      // (an overlap of rounding alone, where the window ends at the box's, is none: a plate of 1e-22 m there leaves a jump singular)
+      if (w > slack) nodes.push({ g, w: Acs ? Acs.integral(a, b) : w });
     }
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) if (grid.x[g] >= x0 + from - slack && grid.x[g] <= x0 + to + slack) inside.push(g);
     // (on another device's nodes, a carry's, which need not be at its edges, a thin window may have none inside: it takes the nearest no port before it has)
@@ -1836,7 +1839,7 @@ export function normalize(def, cells = null) {
   }
   let grid;
   try {
-    grid = applyGeometry(buildGrid(regions.map((reg, r) => (cells ? { ...reg, cells: cells[r] } : { ...reg, places: portPlaces(def, regions, r, species) })), def.grid ?? {}), geometry);
+    grid = applyGeometry(buildGrid(regions.map((reg, r) => (cells ? { ...reg, cells: cells[r] } : { ...reg, places: portPlaces(def, regions, r, species, materials[reg.material], RT) })), def.grid ?? {}), geometry);
   } catch (error) {
     throw new SliceError(`grid: ${error.message}`);
   }

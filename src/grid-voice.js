@@ -183,7 +183,7 @@ export function layeredGrid(def, spec, layers) {
 
 export const gridWarning = (model, state, estimate, definition) => gridVerdict(model, state, estimate, definition).warning;
 export function gridVerdict(model, state, estimate, definition) {
-  if (!estimate?.ok) return { warning: estimate?.jump?.share > FLOW_ERROR ? jumpOf(model, estimate.jump, definition) : null, flows: false, charges: false, reacting: () => Infinity };
+  if (!estimate?.ok) return { warning: null, flows: false, charges: false, reacting: () => Infinity };
   const all = gridReadings(model, state, estimate), peak = peakOf(estimate, all), trust = trustOf(estimate, peak), near = estimate.largest < WORTH.least && trustOf({ ...estimate, largest: 0 }) !== 'none', bar = trust === 'none' && !peak && !near ? UNSURE : FLOW_ERROR;
   // (a contact that passes nothing has its charge to read, on the scale of the largest a terminal holds: one near its zero of charge
   // is 100% off itself and no matter)
@@ -206,13 +206,6 @@ export function gridVerdict(model, state, estimate, definition) {
   };
   if (peak && peak.port === undefined && peak.share > PEAKED.coarse) { off.length = 0; off.push({ ...all.find((r) => r.key === peak.key), relative: peak.share }); }
   return { warning: off.length ? warningOf(model, estimate, definition, { trust, off, size, peak }) : null, flows, charges, reacting };
-}
-// Where a gate stops along a channel, on cells that miss a share of the drive there (grid-error.js crossed): the resistance changes at once, and cells take it as a slope.
-function jumpOf(model, { node, share }, definition) {
-  const { grid, regions } = model.spec, at = wording(model.spec).at(node), { name } = regions[grid.nodeRegion[node]], { words, regrid } = cutCells(definition, model.spec, node, Math.max(grid.segLength[node - 1], grid.segLength[node]) / Math.min(2 * FINEST, Math.max(2, share / AIM)));
-  return { code: 'grid.error', where: at, trust: 'none', node, severity: share, regrid,
-    message: `The current along region '${name}' may be well off, by how much this can't say: the grid it was calculated on is too coarse at ${spots(at)}, where a gate stops.`, fix: `${words}, and again until this goes.`,
-    detail: `this grid is too coarse where a gate stops, at ${at}: the resistance changes there at once, and the cells there miss about ${Number((100 * share).toPrecision(1))}% of what drives the current. ${words}, and see that check(r) passes` };
 }
 function warningOf(model, estimate, definition, { trust, off, size, peak = null }) {
   // (the first of those within a thousandth of the worst: one current read at two ends, or a supply and the current it is, name one end as a slider moves)

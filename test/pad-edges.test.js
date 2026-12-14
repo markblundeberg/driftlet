@@ -40,7 +40,7 @@ const t = 10e-9, C = 1e-3, Z0 = 0.3, mu = 1e-2; // a transistor: m, F/m², V, m�
 const gate = (V, window) => ({ region: 'film', V, area: 1 / t, capacitance: { C, zeroCharge: Z0 }, ...(window && { window: window.map(um) }) });
 const tft = ([a, b], Vg, Vd, o = {}) => film({ D: mu * VT, donors: o.donors ?? 0, ports: { source: pad(10, a, 0), drain: pad(b, 90, Vd), gate: gate(Vg, o.window) } });
 // σ where the electrons' level is V: F·N_c·e^((φ − V)/V_T)·t = C(V_G − Z0 − φ), by bisection
-const sheet = (Vg, V) => { let lo = -5, hi = 5; for (let k = 0; k < 200; k++) { const p = (lo + hi) / 2; if (F * 46 * Math.exp((p - V) / VT) * t > C * (Vg - Z0 - p)) hi = p; else lo = p; } return C * (Vg - Z0 - (lo + hi) / 2); };
+const sheet = (Vg, V, donors = 0) => { let lo = -5, hi = 5; for (let k = 0; k < 200; k++) { const p = (lo + hi) / 2; if (F * 46 * Math.exp((p - V) / VT) * t > C * (Vg - Z0 - p) + F * donors * t) hi = p; else lo = p; } return C * (Vg - Z0 - (lo + hi) / 2) + F * donors * t; };
 
 test('pads on a gated film, no grid given: the charge-sheet transistor, linear and saturated, and where it is over 1% off it says so', () => {
   for (const ends of [[45, 55], [47.3, 51.1], [49.75, 50.25]]) for (const [Vg, Vd, most] of [[0.2, 0.5, 0.006], [1, 0.05, 2e-4], [1, 0.5, 0.021], [1, -0.5, 0.021], [1, 3, 0.1], [2, 3, 0.13]]) {
@@ -65,22 +65,45 @@ test('pads on a doped film with ε > 0, the corner a Debye length wide, against 
   assert.ok(judged >= 8, `${judged} judged`);
 });
 
-test('a gate that stops along a film: as fine there as at the film\'s ends; on cells too long for it the current is said to be off, by about what it is, and the warning\'s own grid mends it', () => {
-  const ends = { left: 0, right: 0.1 }, contacts = Object.fromEntries(Object.entries(ends).map(([k, V]) => [k, { V, terminal: 'e-', phi: 'uncharged', species: { 'e-': 'equilibrium' } }]));
-  const half = (grid, window) => film({ contacts, ports: { gate: gate(1.5, window) }, grid }), fine = { hmin: 1e-8, hmax: 1e-7, ratio: 1.1 };
-  for (const window of [[20, 60], [33, 71], [0, 50]]) {
-    const want = solved(half(fine, window)).terminals.right.current, off = (r) => r.terminals.right.current / want - 1, r = solved(half(undefined, window));
-    assert.ok(Math.abs(off(r)) < 4e-3 && !said(r).length, `${window}: ${off(r)}`);
-    for (const minCells of [10, 37]) {
-      const dev = compile(half({ minCells }, window)), coarse = dev.solve(), [w] = said(coarse), what = `${window}, ${minCells} cells: ${off(coarse)}`;
-      assert.ok(Math.abs(off(coarse)) > 0.015 && w, what);
-      assert.ok(Math.abs(w.severity / off(coarse) - 1) < 0.05 && /where a gate stops\. \(grid\.error\)$/.test(w.message), `${what}, said ${w.severity}: ${w.message}`);
-      assert.ok(Math.abs(off(dev.regrid(w.regrid).solve())) < 0.02, what);
+const ends = (Vd) => ({ left: { V: 0, terminal: 'e-', phi: 'uncharged', species: { 'e-': 'equilibrium' } }, right: { V: Vd, terminal: 'e-', phi: 'uncharged', species: { 'e-': 'equilibrium' } } });
+const loud = (r) => r.warnings.filter((w) => !w.note);
+
+test('a gate that stops along a neutral film: two resistors end to end, exact on any grid to what each is alone (a node a hair either side of the end)', () => {
+  // in its linear range each stretch is a resistance ∫dx/(D·n), n = σ/(F·t) under the gate and the doping past it; with one node at the end the current was 31% off on ten cells, 7% on 37
+  const donors = 0.01, Vd = 1e-5, under = sheet(1, 0, donors) / (F * t), g = (n, l) => (F * n * mu) / um(l);
+  for (const grid of [undefined, { minCells: 10 }, { minCells: 37 }, { hmin: 1e-6, hmax: 1e-5 }]) for (const [a, b] of [[20, 60], [33.3, 71.1], [0, 50], [47, 47.2]]) {
+    const r = solved(film({ D: mu * VT, donors, contacts: ends(Vd), ports: { gate: gate(1, [a, b]) }, grid })), want = Vd / (1 / g(under, b - a) + 1 / g(donors, 100 - b + a));
+    assert.ok(Math.abs(r.terminals.right.current / want - 1) < 1e-4 && !loud(r).length, `${JSON.stringify(grid)}, gate ${a} to ${b}: ${r.terminals.right.current} for ${want}; ${loud(r).map((w) => w.code)}`);
+  }
+});
+
+test('a gate\'s ends, beside pads or between contacts, ε 0 and over it, doped and not, on no grid and on a page\'s own: right within 2%, or said, and nothing said of one that is right', () => {
+  const layouts = { short: { s: [10, 45], d: [55, 90], g: [46, 54] }, 'one side': { s: [10, 45], d: [55, 90], g: [40, 51.3] }, aligned: { s: [10, 45], d: [55, 90], g: [45, 55] }, over: { s: [10, 45], d: [55, 90], g: [43.1, 57.7] }, half: { g: [0, 53] }, middle: { g: [21.3, 64.7] } };
+  let n = 0, quiet = 0;
+  for (const [epsr, donors] of [[0, 1e-3], [0, 4.6], [3.9, 0], [3.9, 0.1], [3.9, 4.6]]) for (const [name, { s, d, g }] of Object.entries(layouts)) for (const [Vg, Vd] of [[1, 0.1], [2, -0.3]]) {
+    const at = (grid) => solved(film({ D: mu * VT, donors, epsr, ...(!s && { contacts: ends(Vd) }), ports: { ...(s && { source: pad(...s, 0), drain: pad(...d, Vd) }), gate: gate(Vg, g) }, grid })), I = (r) => (r.terminals.drain ?? r.terminals.right).current;
+    const want = I(at({ hmin: 2.5e-9, hmax: 2.5e-7, ratio: 1.05 }));
+    for (const grid of [undefined, { hmin: 1e-6, hmax: 1e-5 }, { hmin: 1e-7, hmax: 1e-6, ratio: 1.15 }]) {
+      const r = at(grid), off = I(r) / want - 1, [w] = said(r), what = `ε ${epsr}, ${donors} mol/m³, ${name}, ${Vg} V, ${Vd} V, ${JSON.stringify(grid)}: ${100 * off}% off, said ${100 * w?.relative}%`;
+      n++;
+      if (Math.abs(off) > 0.02) assert.ok(w, what);
+      if (w && Math.abs(off) > 0.01) assert.ok(Math.abs(w.relative) < 2 * Math.abs(off), what);
+      if (Math.abs(off) < 0.005) { quiet++; assert.equal(loud(r).length, 0, `${what}: ${loud(r).map((q) => q.message)}`); }
+      if (!grid) assert.ok(Math.abs(off) < 0.015, what);
     }
   }
-  // and short of the pads, the film between bare: the current was 67 times what it should be
-  const short = tft([45, 55], 1, 0.05, { donors: 1e-3, window: [47.3, 52.9] }), r = solved(short), off = r.terminals.drain.current / solved({ ...short, grid: fine }).terminals.drain.current - 1;
-  assert.ok(Math.abs(off) < 0.035 && said(r).length === 1, `${off}`);
+  assert.ok(n === 180 && quiet > 120, `${quiet} of ${n} right`);
+});
+
+test('a voltage step where a plate\'s window ends at a box\'s edge: no plate of rounding\'s width on the box beside it, which left the step singular', () => {
+  // (a blocking face between two neutral salts, each with a double layer through a window of its own; the window's ends midway between nodes of 40 nm)
+  const salt = { 'Na+': 100, 'Cl-': 100 }, side = (name) => ({ name, material: 'w', length: 1e-6, c0: salt, grid: { hmin: 4e-8, hmax: 4e-8 } }), plate = (region, x0, V) => ({ region, window: [x0 + 3e-7, x0 + 7e-7], V, terminal: 'Na+', species: { 'Na+': { type: 'conductance', G: 1e3, offset: -0.06 } }, area: 1e6, capacitance: { C: 0.1, zeroCharge: 0 } });
+  const end = (V) => ({ V, bath: { c: salt, reference: 'phi' } });
+  const dev = compile({ T: 298.15, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }], materials: { w: { epsr: 0, species: { 'Na+': { D: 1.3e-9, mu0: 0 }, 'Cl-': { D: 2e-9, mu0: 0 } } } }, regions: [side('a'), side('b')],
+    interfaces: { 'a|b': { capacitance: { C: 0.02 }, diffuse: { epsr: 78 } } }, contacts: { left: end(0), right: end(0.1) }, ports: { pa: plate('a', 0, 0), pb: plate('b', 1e-6, 0.1) } });
+  const r = dev.solve();
+  assert.ok(r.ok, r.detail);
+  for (const pb of [0.12, -0.1]) { const next = dev.advance({ from: r, by: 1e-6, V: { pb } }); assert.ok(next.ok, `${pb} V: ${next.detail}`); }
 });
 
 test('the nodes: none but at the edges, the user\'s own kept; none for a membrane; pads of any width, at any distance; two that touch refused', () => {
