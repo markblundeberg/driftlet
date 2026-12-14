@@ -1529,7 +1529,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `advance.runaway` | a held current past what an electrode can be supplied with: the species, the limiting current (`limitUnread: 'budget'` where not read), V's rate | |
 | `advance.unstable-rest` | a call ends at a steady state a growing mode leaves, stepped over | |
 | `advance.budget` | `budgetMs` stopped it short of its end | where its promise holds there |
-| `advance.behind` | 10 frames in a row stopped by `budgetMs`, each asking for a new end, at under half the speed asked (`state.behind`) | |
+| `advance.behind` | 10 frames in a row stopped by `budgetMs`, each asking for a new end, at under half the speed asked (`state.behind`); past that, a clock stopped at the run's end goes on being counted | |
 | `advance.state-error` | the returned state's carried error over 3× its scale; `floored` where `concentrationAtol` held its level, so that a lower floor is the cure, not rtol | under 1% (0.01 RT) |
 | `advance.accuracy` | a current or a floating V over 3× its scale by what earlier calls left | under 1% (of the current, or of V_T) |
 | `advance.current-resolution` | a current within the promise only through the resolution its scale adds | under 1% |

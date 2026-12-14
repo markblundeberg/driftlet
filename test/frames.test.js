@@ -101,6 +101,13 @@ test('a run that falls behind its page says so, by either clock, and a long call
   }
   assert.deepEqual(said(() => t0 + 100, 0).at, [], 'one end, in slices');
   assert.deepEqual(said((k, t) => t + 1e-5, 1e5).at, [], 'frames that reach their ends');
+  // (a page's clock stops at the run's end, Math.min(end, …), with the run still far behind: it goes on saying so, at the
+  // share it had, until the run is there; and a run that then goes on at the pace asked says nothing)
+  const capped = said((k) => Math.min(t0 + 120, t0 + 10 * (k + 1)), 0, 30), shares = capped.r.warnings.find((w) => w.code === 'advance.behind');
+  assert.deepEqual(capped.at, Array.from({ length: 20 }, (_, k) => 10 + k));
+  assert.ok(shares.frames === 29 && shares.speed < 0.1, JSON.stringify(shares));
+  // (an end asked again before the count is full is a call in slices, whatever came before)
+  assert.deepEqual(said((k) => t0 + 10 * (k < 6 ? k + 1 : 7), 0, 30).at, []);
   // (one frame that gets there begins the count again; another clock goes on with it)
   const caught = dev.advance({ from: counted.r, by: 1e-6, promise: false, ...num });
   assert.equal(said((k, t) => t + 10, 0, 1, caught).at.length, 0);

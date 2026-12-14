@@ -140,7 +140,7 @@ import { solve as solve2, newton as newton2, SOLVE_KEYS, ACCEPTED } from './stea
 import { evaluateState, workspace } from './assemble.js';
 import { gridError } from './grid-error.js';
 import { gridVerdict, FLOW_ERROR } from './grid-voice.js';
-import { aside, crowded } from './conditions.js';
+import { aside, cautions, crowded } from './conditions.js';
 import { advance as advance2, ADVANCE_KEYS, clockSpanProblem, clockResolution } from './advance.js';
 import { impedance as impedance2, IMPEDANCE_KEYS } from './impedance.js';
 import { stability as stability2, STABILITY_KEYS } from './stability.js';
@@ -375,23 +375,25 @@ function corners(w) {
 }
 // Whether a page's clock is leaving the run behind. A frame its budget stopped, after which the next asks for another
 // end, is time of the device's never shown; one that asks for the same end again is only a long call in slices, and
-// begins the count afresh, as a frame that reaches its end does. past: the count the state carries, { to, frames, ran,
-// spans, moved } (s of the device's time, the last frames' weighing most: what was run, the frames' own spans, and what
-// the ends moved on by) → { state, said }, the warning after BEHIND such frames in a row that ran under half of what was
+// begins the count afresh, as a frame that reaches its end does. But once BEHIND it, a clock stopped at the run's end is
+// still the clock the run is behind, and is taken to go on as it went. past: the count the state carries, { to, frames, ran,
+// spans, moved, weight } (s of the device's time, the last frames' weighing most: what was run, the frames' own spans, what
+// the ends moved on by, and the weights' sum) → { state, said }, the warning after BEHIND such frames in a row that ran under half of what was
 // asked; null where this frame reached its end. A page whose ends follow a clock asks what they move on by, one that counts
 // each from the state it reached asks the span (its ends move on by what was run alone).
 const BEHIND = 10;
 function behind(past, raw, t0, t1) {
   if (!raw.diagnostics?.budget?.stopped) return null;
-  const went = raw.state.time - t0;
-  if (!past || past.to === t1) return { state: { to: t1, frames: 0, ran: 0, spans: 0, moved: 0 } };
-  const state = { to: t1, frames: past.frames + 1, ran: 0.9 * past.ran + went, spans: 0.9 * past.spans + t1 - t0, moved: 0.9 * past.moved + t1 - past.to }, { frames } = state;
+  const went = raw.state.time - t0, stopped = past?.to === t1;
+  if (!past || (stopped && past.frames < BEHIND)) return { state: { to: t1, frames: 0, ran: 0, spans: 0, moved: 0, weight: 0 } };
+  const [span, move] = stopped ? [past.spans / past.weight, past.moved / past.weight] : [t1 - t0, t1 - past.to];
+  const state = { to: t1, frames: past.frames + 1, ran: 0.9 * past.ran + went, spans: 0.9 * past.spans + span, moved: 0.9 * past.moved + move, weight: 0.9 * past.weight + 1 }, { frames } = state;
   const speed = state.ran < 0.5 * state.moved ? state.ran / state.moved : state.ran / state.spans;
   if (frames < BEHIND || !(speed < 0.5)) return { state };
   const by = Number(went.toPrecision(2)), share = speed < 1e-3 ? 'under 0.1%' : `about ${fig(100 * speed, 2)}%`;
   return { state, said: { code: 'advance.behind', speed, frames, ...(by > 0 && { by }), message: `This computer can't keep up: the run is going at ${share} of the speed asked for. What it shows is right, only later than it should be.`,
     fix: `Ask each frame for less of the device's time, no more than it reaches: ${by > 0 ? `by: ${fig(by, 2)} here` : 'this one took no step'}. Or lighten the steps: promise: false, a larger rtol, a coarser grid.`,
-    detail: `${frames} frames in a row were stopped by their budgetMs and the next asked for a new end: of the device's time asked for, ${share} was run (this frame ${went} s of ${t1 - t0} s)` } };
+    detail: `${frames} frames in a row were stopped by their budgetMs short of the end they asked for, which moved on: of the device's time asked for, ${share} was run (this frame ${went} s of ${t1 - t0} s)` } };
 }
 // whether t is one of w's knots, to the bit
 const onKnot = (w, t) => { const P = periodOf(w), q = P > 0 ? Math.max(0, Math.floor((t - w.t[0]) / P)) : 0; return [q - 1, q, q + 1].some((qq) => qq >= 0 && (P > 0 || qq === 0) && w.t.some((_, k) => knotAt(w, P, qq, k) === t)); };
@@ -1283,8 +1285,10 @@ export class CompiledDevice {
       need(lineages.get(from) === this.#lineage, "carry: the state is of a device from another compile(), and carry maps a state between the devices one compile() and its regrids and edits made, keeping its physical quantities: compile this device's definition and solve it cold");
       raw = calling('carry', this.#meta, () => carry2(this.#model, s, { from }));
     }
-    // (and what a chain of calls keeps on its state: its waveforms, and what it watched: until.js)
-    if (raw.ok && raw.state !== s) for (const k of ['waves', 'watched']) if (s[k] && !raw.state[k]) raw.state[k] = s[k];
+    // (and what a chain of calls keeps on its state: its waveforms, what it watched (until.js), and how far behind its page it is)
+    if (raw.ok && raw.state !== s) for (const k of ['waves', 'watched', 'behind']) if (s[k] && !raw.state[k]) raw.state[k] = s[k];
+    // (a page paints a frame it carried before the next one runs: what the model can't describe there is said of it, as of a frame's)
+    if (raw.ok && s.status !== 'steady') { const { u, uLo, driveSample, controls, time = 0 } = raw.state, model = own ?? this.#model; raw = { ...raw, warnings: [...(raw.warnings ?? []), ...cautions(model, u, uLo, driveSample ?? model.driveSample(controls ?? {}), time)] }; }
     const r = this.#result('carry', raw, raw.ok ? { state: raw.state, ...(raw.carried && { carried: raw.carried }) } : {});
     if (raw.ok) Object.defineProperty(r, 'restarted', { value: (raw.warnings ?? []).some((w) => w.code === 'carry.restart'), enumerable: true });
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);

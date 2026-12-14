@@ -258,3 +258,12 @@ export function startInWorker(def, worker) {
   });
   return { device, close: () => link.close() };
 }
+
+/**
+ * (internal, for live() given a Worker itself: one definition after another compiled in it, a refused one leaving it running)
+ * @param {any} worker
+ */
+export function oneWorker(worker) {
+  const link = new Link(worker);
+  return { compile: async (/** @type {any} */ def) => new WorkerDevice(link, await link.request('compile', 0, def)), close: () => link.close() };
+}

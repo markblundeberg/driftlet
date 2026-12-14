@@ -329,7 +329,8 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   so a chain `dev = dev.edit(…)` keeps one model. A spread copy (`{ ...r.state, uLo }`) shares the
   state's arrays and carries as it does; a clone or a posted copy keeps no device, and carries only
   onto its own. It returns a result whose `state` has status `'carried'`: a start, to solve or
-  advance from, not yet a solution (its readouts show the mapped state). What's carried is
+  advance from, not yet a solution (its readouts show the mapped state, and for a transient's its warnings say what the model
+  can't describe there, since a page paints it before the next frame). What's carried is
   physical, each value by what it means: a region by its name, a species by its name, a face by
   the regions on its two sides, a gate or a surface species by its name, a terminal by its name;
   every amount stays where it is, box by box, whatever the edit and however the device is driven: no ion has had time to
