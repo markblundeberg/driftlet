@@ -27,6 +27,8 @@
 // rounding, so that a battery at rest came back a tenth of a volt off, or not at all. Where the reactions conduct more they
 // cancel in their turn (the species' level follows the electrons'), and the link reads better. Behind a resistance a third is
 // least of all: the inserted species' balances summed too, and the resistance alone is left, at a steady state no current to pass it.
+// A time step, where a step as it is has failed, takes the second or the third (step-equation.js hostEquation): with the species'
+// balances in it, the row says that the current is what the host stores.
 //
 // Where neither terminal is at a voltage, one behind a resistance alone ties the whole device's level, all its potentials
 // together, by 1/R: past the far end that one's row takes the other terminal's too (whole), and what is left is
@@ -39,7 +41,7 @@
 //   channels, whole }]: each terminal's cut (between nodes at and at + 1), its border row index rowBase + k,
 //   the stencils' row weights (a Map), each row's weight in the residual, and each channel with a net
 //   weight W (the charge per unit rate the summed row carries, F's sign: Σ −ν·w);
-// cutTransform(cuts) → a stencil scatter's transform; cutStencils(L, cuts) → every J stencil's scatter transformed; cutPins(cuts) → the pins (x_V − s = 0).
+// cutTransform(cuts) → a stencil scatter's transform; cutStencils(L, cuts, J, srcJ) → every J stencil's scatter transformed (the layout's, or a list of them); cutPins(cuts) → the pins (x_V − s = 0).
 import { form } from './forms.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
@@ -145,7 +147,7 @@ function hostCuts(L, stretches) {
 // layout's, flattened once (each channel's from start[c] to start[c + 1]: its slope's index and w), so a
 // choice reads the slopes alone; the same products summed in the same order.
 const conductanceTerms = new WeakMap();
-function conductances(L, ws) {
+export function conductances(L, ws) {
   let T = conductanceTerms.get(L);
   if (!T) {
     const start = new Int32Array(L.channels.length + 1), slope = [], weight = [];
@@ -274,8 +276,7 @@ export function cutTransform(cuts) {
 // Every J stencil's scatter on the transformed rows. A particle's cut takes each channel input's net weight once, with the first stencil that reads it, not
 // from the copies layout made for the fold and the supplies: the metal's links are then absent, where a link's two copies
 // on either side of the reaction's small term in one entry would round it away.
-export function cutStencils(L, cuts) {
-  const { J, srcJ } = L.stencils;
+export function cutStencils(L, cuts, J = L.stencils.J, srcJ = L.stencils.srcJ) {
   if (!cuts[0]?.net) { const transform = cutTransform(cuts); return J.map(({ scatter }) => transform(scatter)); }
   const seen = new Set(), pinned = new Set(cuts.map(({ ts }) => ts));
   return J.map(({ scatter }, j) => {

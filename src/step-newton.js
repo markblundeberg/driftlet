@@ -126,7 +126,8 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
     return eqn.check(x, delta);
   }
 
-  const run = function run(eqn, x, floorTol = 0) {
+  // (most: the iterations a run still on its way past maxIterations may take, a jump's: advance.js JUMP_ITERATIONS)
+  const run = function run(eqn, x, floorTol = 0, most = opts.maxIterations) {
     run.op = null;
     run.nearRoundoff = false;
     trial.V.set(x.V);
@@ -138,7 +139,7 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
     if (previous === Infinity) return overflowReason(model, x.u, x.uLo, x.V, 'the starting assembly overflows');
     // (the last iteration's factor, still live (nothing has bound the plan since), and its correction's size)
     let chord = null, chordFrom = Infinity;
-    for (let it = 0; it < opts.maxIterations; it++) {
+    for (let it = 0; it < most; it++) {
       // A point that passes its rows is confirmed by its correction alone. A third of all
       // factorizations were taken for that, at the point a full step had just reached: the chord
       // correction, the last factor's, measures it there instead, where it is below 1e-3 of
@@ -274,7 +275,7 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
       }
       if (!accepted) return `Newton stalled at ${rowName(eqn)}`;
     }
-    return `Newton exceeded ${opts.maxIterations} iterations at ${rowName(eqn)}`;
+    return `Newton exceeded ${most} iterations at ${rowName(eqn)}`;
   };
   return run;
 }

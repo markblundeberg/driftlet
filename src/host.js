@@ -101,6 +101,16 @@ export const tableStore = Object.freeze({
   },
 });
 
+// What a lattice's thermodynamics makes of its diffusion between two fillings, ∫ D_chem/D dθ = ∫ θ(1 − θ)·ζ′(θ) dθ, for a store's law and params: θ₂ − θ₁
+// where it is ideal, much less where its ions attract (g < 0, or a flat stretch of its curve).
+export function spreadOver(law, p, from, to) {
+  if (law.name === 'coverage') { const at = (x) => x + p[1] * x * x * (0.5 - x / 3); return at(to) - at(from); }
+  const N = 4000, h = (to - from) / N, z = new Float64Array(2);
+  let sum = 0;
+  for (let k = 0; k < N; k++) { const x = from + (k + 0.5) * h; tableZeta(p, 1, x, z); sum += x * (1 - x) * z[1]; }
+  return sum * h;
+}
+
 const vacantLaws = new WeakMap();
 export function vacant(base, nb, m, np) {
   const id = `${nb}/${m}/${np}`;

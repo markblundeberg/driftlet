@@ -53,7 +53,7 @@ import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { levelFloor, pairResolution, rowFloor } from './row-floor.js';
 import { tieReader } from './ties.js';
-import { terminalCuts, chooseCuts, cutTransform, cutPins } from './terminal-cuts.js';
+import { terminalCuts, chooseCuts, conductances, cutStencils, cutTransform, cutPins } from './terminal-cuts.js';
 import { closedClusters, floatingPlateSlots } from './clusters.js';
 
 const EPS = Number.EPSILON, SPLIT = 134217729; // (Dekker's split, kernels/sum.js)
@@ -578,7 +578,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     // (the whole device's row, Kirchhoff's law (terminal-cuts.js), holds no storage and no flux, so it is read without h, its coefficients
     // each resistance's own: times h, a step short beside R × the rounding of the rows' ε/Δx would lose the device's level)
     const closed = new Set(cuts.filter(({ whole }) => whole).map(({ row }) => row)), open = (st) => { const { slots, weights } = st.scatter, at = [...slots.keys()].filter((k) => !closed.has(slots[k])); return at.length === slots.length ? st : { ...st, scatter: form(at.map((k) => slots[k]), at.map((k) => weights[k])) }; };
-    const { src: srcJ } = active, lifted = (list) => (closed.size ? lift(list).map(open) : lift(list)), J = lifted(active.list), M = lifted(S.M), nb = islands.length + cuts.length;
+    const { src: srcJ } = active, lifted = (list) => (closed.size ? lift(list).map(open) : lift(list)), read = cuts[0]?.net ? cutStencils(L, cuts, active.list, active.list.map((_, j) => S.srcJ[srcJ(j)])) : null, J = read ? active.list.map((st, j) => ({ ...st, scatter: read[j] })) : lifted(active.list), M = lifted(S.M), nb = islands.length + cuts.length;
     const bordered = compileOperator({ sizes: L.sizes, border: L.border + nb, J, M, fixed: [...islandPins, ...cutPins(cuts), ...cuts.filter(({ whole }) => whole).map(({ row }) => ({ scatter: form([row], [1]), form: grounds }))] });
     const terms = Array.from({ length: nb }, () => ({ channels: [], stores: [], J: [], M: [] }));
     const member = new Int32Array(n).fill(-1);
@@ -611,14 +611,14 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     collect(M, 'M', j => M[j].form.weights.reduce((sum, w) => sum + Math.abs(w), 0));
     return { bordered, terms };
   }
-  function rowEquation(ws, withIslands) {
+  function rowEquation(ws, withIslands, own = null) {
     const islands = withIslands ? islandsOf(L, ws, new Set(), 1e-8) : [];
-    const cuts = chooseCuts(model, cutTerminals, ws, n + islands.length);
+    const cuts = own ?? chooseCuts(model, cutTerminals, ws, n + islands.length);
     if (!islands.length && !cuts.length) return null;
     let shape;
     if (withIslands) shape = rowShape(islands, cuts);
     else {
-      const key = `${active === gaussForm ? 'gauss' : 'continuity'} ${cuts.map((cut) => `${cut.t}@${cut.at}`).join(';')}`;
+      const key = `${active === gaussForm ? 'gauss' : 'continuity'} ${own ? 'host ' : ''}${cuts.map((cut) => `${cut.t}@${cut.at}`).join(';')}`;
       shape = rowShapes.get(key);
       if (!shape) rowShapes.set(key, (shape = rowShape(islands, cuts)));
     }
@@ -725,6 +725,22 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   }
   // a stalled fixed step's retry: island rows (with the cuts), where there are islands
   const islandEquation = (ws) => (islandsOf(L, ws, new Set(), 1e-8).length ? rowEquation(ws, true) : null);
+  // a battery's particle, its terminal's row read whole (terminal-cuts.js hostCuts), the retry of a step that failed: at its reactions, h times their conductance;
+  // or with its lithium's balances summed too, the current then what the lithium stores, a times their stores' slopes; whichever is less, since the
+  // other's terms cancel to rounding in it. (null: no such terminal)
+  const hosts = L.terminalEnd.some((end) => end) ? terminalCuts(model, new Set(), { hosts: true }) : [], hostEqs = new Map();
+  const hostEquation = (ws) => {
+    if (!hosts.length) return null;
+    const g = conductances(L, ws), cuts = hosts.map(({ t, ts, reads }, k) => {
+      const stored = (st) => st.inputs.reduce((sum, _, i) => sum + Math.abs(ws.slopes[st.offset + i]), 0);
+      const size = ({ channels, weight }) => h * channels.reduce((sum, [c, w]) => sum + Math.abs(w) * g[c.index], 0) + a * L.stores.reduce((sum, st) => sum + (st.row === ts || !weight.has(st.row) ? 0 : Math.abs(weight.get(st.row)) * stored(st)), 0);
+      const best = reads.reduce((x, y) => (size(y) < size(x) ? y : x));
+      return { t, ts, terminal: model.terminals[t].name, at: best.at, row: n + k, weights: best.weight, residualWeight: (r) => best.weight.get(r) ?? 0, channels: best.channels, net: best.net, whole: false };
+    });
+    const key = `${active === gaussForm ? 'gauss' : 'continuity'} ${cuts.map(({ at }) => at).join()}`;
+    if (!hostEqs.has(key)) hostEqs.set(key, rowEquation(ws, false, cuts));
+    return hostEqs.get(key);
+  };
   // the step's rows where a terminal's row is read at a cut: made once, at the first step's state
   // (the terminals' cut candidates are the model's: in the symbolic part)
   // (one per form of the step's J)
@@ -1018,7 +1034,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     get currentFloor() { return currentFloor; },
     get chargeNoise() { return chargeNoise; },
     get currentResolution() { return currentResolution; },
-    residual, check, islandEquation, cutEquation, rates, storageRows,
+    residual, check, islandEquation, hostEquation, cutEquation, rates, storageRows,
     // a blocking floating gate's window (blockingGates, above) at the last step's start: its terminals'
     // names and the window's charging time C/g (the gate's capacitance over the window's transport
     // sensitivity), the longest; null where there is none
