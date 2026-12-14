@@ -217,3 +217,44 @@ test('record times inside a step (promise: false) read it where they are, late o
   assert.equal(there.trace.t.at(-1), there.time);
   assert.ok(Math.abs(last(there) / last(here) - 1) < 1e-9 && Math.abs(last(there) / level - 1) < 1e-3, `${last(there)}, ${last(here)} for ${level}`);
 });
+
+test('record rows under the promise are read where they are, and none is lost to a knot near it, late on the clock', (t) => {
+  counter(t);
+  const dev = diode(), rest = dev.solve(), near = (a, b, within) => Math.abs(a - b) <= within * Math.abs(b);
+  // (the jump's current falls by 15% in half a tick of 1e4 s: a row is the run's when it has come to it, not when the clock reads it)
+  for (const T of [1e3, 1e4]) {
+    const times = [0.5, 1, 1.5, 2, 2.5, 3].map((k) => T + k * tau), V = { right: 0.3 };
+    const zero = dev.advance({ from: retime(rest, 0), to: times.at(-1) - T, V, record: { times: times.map((x) => x - T) } });
+    assert.ok(zero.ok, zero.detail);
+    const I = zero.trace.terminals.right.current;
+    const late = dev.advance({ from: retime(rest, T), to: times.at(-1), V, record: { times } });
+    assert.ok(late.ok, late.detail);
+    assert.deepEqual(late.trace.t.slice(1), times);
+    late.trace.terminals.right.current.forEach((x, k) => assert.ok(near(x, I[k], 1e-6), `from ${T} s, row ${k}: ${x} for ${I[k]} A/m²`));
+    assert.equal(late.trace.terminals.right.current.at(-1), current(late));
+    // (and in slices, to a page that drops each one's row 0)
+    const sliced = (at) => {
+      const t = [], I = [];
+      let r = retime(rest, at);
+      do {
+        r = dev.advance({ from: r, to: times.at(-1) - (T - at), V, record: { times: times.map((x) => x - (T - at)) }, budgetMs: 3 });
+        assert.ok(r.ok, r.detail);
+        r.trace.t.forEach((x, k) => { if (k > 0 && times.includes(x + (T - at))) { t.push(x + (T - at)); I.push(r.trace.terminals.right.current[k]); } });
+      } while (!r.done);
+      return { t, I };
+    };
+    const a = sliced(T), b = sliced(0);
+    assert.deepEqual([a.t, b.t], [times, times]);
+    // (within a half of rtol: a slice goes on while the clock reads a row it hasn't come to, so the two are cut at other steps)
+    a.I.forEach((x, k) => assert.ok(near(x, b.I[k], 5e-4), `slices from ${T} s, row ${k + 1}: ${x} for ${b.I[k]} A/m²`));
+  }
+  // (a wave's knots within 64 ticks of the rows: two routes to one time part by that in a long call, and in one of 30 ticks they are two times)
+  for (const promise of [true, false]) for (const T of [1e3, 1e4]) {
+    const times = [0.1, 0.35, 0.7, 0.95, 1.4, 2.1, 2.5, 3].map((k) => T + k * tau), wave = (d) => ({ right: { t: [0, 0.7, 2.1, 2.9].map((k) => T + k * tau - d), values: [0, 0.3, 0, 0] } });
+    const late = dev.advance({ from: retime(rest, T), to: times.at(-1), V: wave(0), promise, record: { times } }), zero = dev.advance({ from: retime(rest, 0), to: times.at(-1) - T, V: wave(T), promise, record: { times: times.map((x) => x - T) } });
+    assert.ok(late.ok && zero.ok, late.detail ?? zero.detail);
+    assert.deepEqual(late.trace.t.slice(1), times);
+    const a = late.trace.terminals.right.current, b = zero.trace.terminals.right.current, most = Math.max(...b.map(Math.abs));
+    a.forEach((x, k) => assert.ok(Math.abs(x - b[k]) <= 1e-5 * Math.max(Math.abs(b[k]), 1e-3 * most), `from ${T} s, row ${k}: ${x} for ${b[k]} A/m²`));
+  }
+});
