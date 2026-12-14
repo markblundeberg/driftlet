@@ -182,7 +182,8 @@ true). `'at least'`: a floor, where a wall's cell is one to three Debye lengths 
 graded material or a table of fixed charge, or an ion that doesn't move). Past that, or where a species runs out
 within a cell (a limiting current's or a fast reaction's thin layer), `gridErrors` is `null`, and the
 grid item says so in words; it is `null` too, with the reason there, for a device with a term it has no
-estimate for (a port, a statistics model, a varying cross-section, a flow, a host).
+estimate for (an insertion host, eddy mixing, Maxwell–Stefan transport), or where carriers recombine on a few cells of a
+depletion layer, which puts numbers off in size and sign.
 
 A signed error can be carried through arithmetic, as a percentage can't. Say you want a photoconductor's
 gain: the extra current under light, per photon absorbed. Each current below is right to

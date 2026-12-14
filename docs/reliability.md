@@ -221,7 +221,8 @@ layer whose cells are longer than its Debye length is warned of (`grid.debye`) f
 instants, but the size of its error isn't: a 1 mm cell of 0.1 M salt on the default grid reads its charge 50% high at one
 charging time. A front still inside a surface's first cell, just after a concentration step, is warned of (`grid.front`) while
 it's there, again without a size: at 0.1 ms, on a 1 mm cell's default grid, the current reads 47% low.
-Devices with a port, a statistics model, a varying cross-section, a flow or a host get no estimate, and `check(r)`'s finer solve is the test there.
+A device with an insertion host, eddy mixing or Maxwell–Stefan transport gets no estimate, nor one with a cross-section that bends inside a region, a grade that
+isn't a straight line, or a current past the edge of a port's held window inside a region with ε > 0. `check(r)`'s finer solve is the test there.
 
 ## Robust: random devices
 

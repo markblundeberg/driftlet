@@ -53,6 +53,19 @@ assert.match(w.detail, /^this grid is too coarse for the answer: it makes the (l
   near(warm.error, cold.error, 1e-6, 'its size');
 });
 
+// (the estimate waits for a reader: a hundred points read for their currents make none)
+test('r.warnings is the state\'s own whenever it is read: at once, or after the device has solved, stepped and answered for others', () => {
+  const dev = compile(noGrid(perovskiteCell())), at = (V) => ok(dev.solve({ V: { right: V } })), now = at(1.15).warnings, late = at(1.15), other = ok(dev.solve({ from: late, V: { right: 0.2 } }));
+  ok(dev.advance({ from: other, by: 1e-9 })); dev.impedance({ from: late, f: [1e3], terminal: 'right' });
+  assert.deepEqual(late.warnings.map(({ message, code }) => [code, message]), now.map(({ message, code }) => [code, message]));
+  assert.ok(said(late));
+  near(said(late).error, now.find((w) => w.code === 'grid.error').error, 1e-6, 'its size');
+  // a list like any other: one list, that keeps what is put in it, and goes with the result
+  late.warnings.push({ code: 'mine' });
+  assert.equal(late.warnings.at(-1).code, 'mine');
+  assert.ok(Object.keys(late).includes('warnings') && { ...late }.warnings === late.warnings);
+});
+
 // (a junction's salt, right where the page opens; ten times as fast an ion, at its slider's end, and a supply reads 56% too large)
 test('a grid that was right where the page opened is heard of at the slider\'s end: an edit carried and solved, and live\'s, as from cold', async () => {
   const base = compile(families.junction(rng(hash('junction') + 532018)).def), D = base.definition.materials.water.species['NO3-'].D;
@@ -189,10 +202,10 @@ test('the same errors by two routes: gridErrors beside the finer solve\'s change
 
 test('no estimate, no number: a device with a term it has none for, and a transient', () => {
   const gated = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'ch', material: 'Si', length: 1e-6, donors: N }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0.1 }) },
-    ports: { tap: { region: 'ch', window: [0.4e-6, 0.6e-6], terminal: 'e-', species: { 'e-': { type: 'conductance', G: 1e3 } }, I: 0 } }, grid: { hmin: 1e-8, hmax: 5e-8 } });
+    ports: { tap: { region: 'ch', window: [0.4e-6, 0.6e-6], terminal: 'e-', species: { 'e-': 'equilibrium' }, V: 0 } }, grid: { hmin: 1e-8, hmax: 5e-8 } });
   const report = check(ok(gated.solve()));
   assert.equal(report.gridErrors, null);
-  assert.match(item(report).summary, /This grid's own error isn't estimated \(a port \('tap'\)\)/);
+  assert.match(item(report).summary, /This grid's own error isn't estimated \(e- passing the edge of a port's window inside 'ch', where ε > 0\)/);
   const t = ok(bar(0).advance({ by: 1e-9 }));
   assert.equal(check(t).gridErrors, null);
 });

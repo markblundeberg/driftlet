@@ -1118,6 +1118,22 @@ grid misses, both true minus grid: b per channel and a per store.
   $`\sum z_i c_i + \rho = 0`$ held at every point, with $`c_i' = -N_i/D_i - c_i\psi_i'`$.
 - A displacement misses $`-h^2 q'/24`$. A law at a point (a face's, a contact's, a plate's) misses
   nothing.
+- **What else bends the drift** adds to $`P`$ and $`\psi''`$. A statistics model's excess,
+  $`\mathrm{ex} = \zeta - \ln(c/c_{\mathrm{ref}})`$, is straight across a segment on the grid, and its $`\mathrm{ex}''`$ is
+  the nodes'. A graded $`c_{\mathrm{ref}}`$ adds $`(c_{\mathrm{ref}}'/c_{\mathrm{ref}})^2`$. A flow adds $`-vh/D`$ to $`P`$ alone.
+- **Through a cross-section** (`shellDefect`), with $`a_1 = A'/A`$ and $`a_2 = A''/A`$, the flux misses a further
+  $`N\,[h a_1 \lambda - h^2 (a_1^2 - a_2/2)(\tfrac16 - 2W)] + h^2 a_1 s\,(\tfrac18 - W - \lambda^2)`$, the displacement
+  $`+h^2 a_1 q/24`$, $`\hat\varphi''`$ gains $`-a_1\hat\varphi'`$, and a box's moments are $`A`$'s. A graded $`\varepsilon`$ or
+  $`D`$ is a cross-section to what it carries, but that the grid takes it at the middle: $`-h^2 a_1^2/12`$ more.
+- **A port** spreads its rates and its plate's charge over a window: a source and a charge like a
+  bulk reaction's, each share's moment over its box's part of the window, and integrated (`sourceDefect`)
+  in the segment where the window starts or stops. A plate's charge answers $`\hat\varphi`$ as an ion's, so in a
+  strictly neutral region it joins $`\sum z_i^2 c_i`$. Where a port holds a level nothing is missed: its
+  supply meets what is made. At the edge of such a window, inside a segment, $`\hat\varphi`$ turns a corner in a strictly
+  neutral region. The grid has it straight, so the level at the edge is off by the corner's height, first order in h,
+  and each other ion's flux by its mean. Where ε > 0 the charge fills the corner in over a Debye
+  length. **Rejected: either limit there** (a corner, or a smooth $`\hat\varphi''`$): between them the estimate was a third of the error or
+  of the wrong sign, so a device where something passes such an edge has none.
 
 A channel's end adds $`+\nu b`$ to its row and a charge $`+z a`$ to its Gauss row, held boxes
 included; the rows are packed as Newton packs its residual (`makeRowPlan`'s `pack`), so an island's
@@ -1160,11 +1176,25 @@ battery's electrolyte. A refusal's limiting current is the grid's less that shar
 else is off by less. Not judged: a Maxwell–Stefan region ([roadmap](../ROADMAP.md)). Said only where the salt halves or more within a cell: where it thins more gently the same sum
 is no size for a reading, and a current can be off the other way.
 
-A device with a term this has no defect for declines whole and names it: a varying cross-section, a
-statistics model, Maxwell–Stefan, a flow, eddy mixing, a host, a port, a curved μ° grade, or a
-graded D, ε or c_ref.
+<a id="a-reactions-peak-on-few-cells"></a>**A reaction's peak on few cells** (`peakOf`). Across a depletion layer a recombination rate goes as
+$`e^{\hat\varphi}`$, up and down again, and where that is two or three nodes wide its total depends on where they fall: the
+linear estimate can say 3% low of one 32% high. The sum of its boxes' corrections, each taken positive, over its total tells:
+past 2%, of the 37 random devices (of 784, mostly junctions) whose estimate put a flow over 1% off, 27 had the size wrong by over a quarter, 10 of them the sign too. So there,
+if the estimate puts any flow over 1% off, and past 10% in any case, the warning is in words alone and `gridErrors` is null. **Rejected:
+speaking from 5% on:** a diode's page in reverse is at 5 to 7%, its current right to 0.6%. Only charged species where ε > 0 count:
+a reaction layer at a neutral wall keeps its size far further. What a port spreads counts from 15%, where a flow is put off (an axon on
+cells as long as its length constant).
 
-Tests: grid-error.test.js, grid-voice.test.js; how well it does,
+A device with a term this has no defect for declines whole and names it: Maxwell–Stefan, eddy
+mixing, a host, a port on a conductor, a cross-section that bends inside a region, a grade that isn't one straight
+line, a table of fixed charge or a light through a varying cross-section; and, by the state, a held window's edge that
+something passes where ε > 0, and a plate that stops inside a region whose ions it outweighs.
+
+**When it's made.** The facade makes it when `r.warnings` is first read (api.js `warnedLater`): it is a quarter of a short warm
+solve, and a curve's points are read for their currents. It uses the factor Newton left if the device still has it, else one
+more Newton step from the state.
+
+Tests: grid-error.test.js, grid-kinds.test.js, grid-voice.test.js; how well it does,
 [reliability](reliability.md#accurate-in-space).
 
 #### A layer inside one cell

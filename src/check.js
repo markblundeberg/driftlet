@@ -96,7 +96,7 @@ import { newton, ACCEPTED } from './steady.js';
 import { gridError } from './grid-error.js';
 import { stability } from './stability.js';
 import { fig, written } from './plain-words.js';
-import { gridReadings, trustOf, said, unsaid } from './grid-voice.js';
+import { gridReadings, peakOf, trustOf, said, unsaid } from './grid-voice.js';
 import { KitError, need, isObj, options } from './kit-error.js';
 
 const sig = (v, p = 3) => (v === 0 || !Number.isFinite(v) ? String(v) : Math.abs(v) >= 1e4 || Math.abs(v) < 1e-2 ? v.toExponential(p - 1) : String(+v.toPrecision(p)));
@@ -596,8 +596,8 @@ function gridEstimate(owner, model, state) {
   try {
     const n = newton(model, state, state.controls, { [ACCEPTED]: (a) => { est = gridError(a); } });
     if (!n.ok || !est?.ok) return { reason: est?.reason ?? `no estimate: ${n.reason}` };
-    const trust = trustOf(est), readings = gridReadings(model, state, est);
-    return { est, trust, readings, ...(trust === 'none' && { words: unsaid(model, est).words }), errors: trust === 'none' ? null : shapedErrors(model, readings, trust) };
+    const readings = gridReadings(model, state, est), peak = peakOf(est, readings), trust = trustOf(est, peak);
+    return { est, trust, readings, ...(trust === 'none' && { words: unsaid(model, est, peak).words }), errors: trust === 'none' ? null : shapedErrors(model, readings, trust) };
   } catch (error) {
     return { reason: `no estimate: ${error.message}` };
   }

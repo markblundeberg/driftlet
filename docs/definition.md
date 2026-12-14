@@ -473,8 +473,8 @@ twice as fine, and says how far off each reading is on this one
   double layer lies inside one cell, that grid gives it the `hmin` it needs. A blocking contact's charge is warned of
   too, since in a steady state it has nothing else to read. Any other
   stored charge isn't (`gridErrors` has it). Every solve is judged, a slider's too: a grid right where the page opens can be
-  too coarse at the slider's end. That takes about half a millisecond a solve, 4 at most on
-  the devices in these docs.
+  too coarse at the slider's end. It's worked out when `r.warnings` is first read, in about half a millisecond,
+  4 at most on the devices in these docs, so a curve read for its currents alone doesn't wait for it.
 - **A double layer or junction the grid doesn't resolve is warned of**, code `grid.debye`, where
   its cell against its local Debye length passes the point at which that kind of layer was
   measured to be 1% off; `r.gridLayers` lists every charged layer with its cell, Debye length

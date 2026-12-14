@@ -28,7 +28,7 @@ import { FARADAY, EPS0 } from './constants.js';
 import { evaluateForm } from './forms.js';
 import { powi } from './pow.js';
 import { affine } from './assemble.js';
-import { linear, constant } from './constitutive.js';
+import { linear, constant, ideal } from './constitutive.js';
 import { solveDense } from './kernels/dense.js';
 
 const FROM = 0.5, MOST = 2;
@@ -137,11 +137,12 @@ export function solveCell({ h, eps, z, D, fixed }, cL, cR, drop, kept = {}) {
 
 export function layeredCells(model, ws, M) {
   const { spec, layout: L, RT } = model, { grid, species, regions, materials } = spec, { ns } = M, cells = [], kept = [];
+  if (spec.geometry && spec.geometry.type !== 'planar') return Object.assign(cells, { kept });
   regions.forEach((reg, r) => {
     const mat = materials[reg.material], g0 = grid.regionStart[r], g1 = grid.regionEnd[r], most = Math.min(MOST, (g1 - g0 - 2) >> 1);
     if (mat.conductor || !(mat.epsr > 0) || reg.fixedProfile || reg.grade?.some(Boolean) || most < 1) return;
     const here = species.map((_, i) => i).filter((i) => M.store[g0 * ns + i] >= 0);
-    if (!here.length || here.some((i) => M.flux[g0 * ns + i] < 0)) return;
+    if (!here.length || reg.velocity || M.ports.some((p) => p.region === r) || here.some((i) => M.flux[g0 * ns + i] < 0 || L.stores[M.store[g0 * ns + i]].law !== ideal)) return;
     const eps = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY), fixed = reg.fixedCharge / FARADAY, z = here.map((i) => species[i].z), D = here.map((i) => mat.D[i]);
     // (there is charge: past 1e-3 of what is there, or, at a weakly charged wall, past a hundredth of the field's)
     const size = (g, h, seg) => {
