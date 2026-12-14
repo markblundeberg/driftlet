@@ -134,7 +134,7 @@ function hostCuts(L, stretches) {
       const others = c.ends.filter(({ row }) => row < L.n && !whole.weight.has(row) && L.rowKind[row] === 'balance');
       if (others.length === 1) for (const r of stretches.lists[stretches.id[others[0].row]]) if (r < L.n) beside.set(r, w / others[0].nu);
     }
-    out.push({ t, ts, short: read(-1, L.terminalFold[t]).channels, reads: [whole, ...(beside.size ? [read(Math.max(...L.node), [...L.terminalFold[t], end, ...beside])] : [])] });
+    out.push({ t, ts, short: read(-1, L.terminalFold[t]).channels, reads: [whole, ...(beside.size ? [read(L.node.reduce((last, g) => Math.max(last, g), 0), [...L.terminalFold[t], end, ...beside])] : [])] });
   });
   kept.set(L, out);
   return out;
