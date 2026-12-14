@@ -110,8 +110,10 @@ export class Tally {
         const ways = new Map();
         for (const c of g.cuts.filter((q) => q.after).sort((a, b) => a.moves - b.moves)) { const w = ways.get(c.cause) ?? ways.set(c.cause, { n: 0, kinds: {}, c }).get(c.cause); w.n++; count(w.kinds, c.kind); }
         const easy = easiest(g);
+        if (title === 'SLOW') { out.push(`${String(g.n).padStart(5)} × ${line(g)}: ${most(g.kinds, 3)} [${g.worst.k}]`); continue; }
         out.push(`${String(g.n).padStart(5)} × ${line(g)}`, `          on ${most(g.kinds)}; replay ${[...new Set([...(easy ? [easy.k] : []), g.worst.k, ...g.ks])].slice(0, 5).join(', ')}`);
         if (g.worst.text) out.push(`          ${g.worst.k}: ${g.worst.text.replace(/\s+/g, ' ').slice(0, 280)}`);
+        if (title.startsWith('A LIMIT')) continue;
         for (const w of [...ways.values()].sort((a, b) => b.n - a.n).slice(0, 4)) out.push(`          - ${w.c.cause} (${w.c.k}: ${w.c.after.slice(0, 240)})`);
         if (ways.size > 4) out.push(`          - and ${ways.size - 4} other ways`);
         if (g.gone) out.push(`          - ${g.gone} didn't come twice, or took too long to cut down`);

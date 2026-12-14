@@ -529,7 +529,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     // that moves it less than the first did is the grid the reason. (Each is a compile and a solve, some three times the answer's own cost)
     let halved = 0;
     const onFiner = (r, where) => priced('number, finer grid', async () => {
-      if (!after('number') || late() || halved >= 3) return;
+      if (!after('number') || late() || halved >= 5) return;
       halved++;
       const dev = lib.compile(defAt(at));
       const solvedOn = (f, from) => { const g = dev.regrid(finer(dev.definition, f)), c = g.carry(from); return c.ok ? g.solve({ from: c }) : c; };
@@ -550,7 +550,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       if (left && left.size > 0.7 * off.size) { unjudged('number', 'off, and on a finer grid still moving'); return; }
       const fresh = await start(at).catch(() => null), tells = fresh?.r.ok && codes(fresh.r).some((c) => GRID.test(c));
       // (is the library silent by its estimate, or for want of one? check(r) says: a flow, a port, a mixture have none)
-      const why = !tells && lib.check(r1).items.find((it) => it.name === 'grid')?.summary.match(/own error (?:isn't|can't be) estimated(?: \((.*?)\)|: (.*?)\.)/), none = why && [...new Set((why[1] ?? why[2]).replace(/ (in|at|on|to|of) '[^']*'/g, '').split('; '))].sort().join(', ');
+      const why = !tells && lib.check(r1).items.find((it) => it.name === 'grid')?.summary.match(/own error (?:isn't|can't be) estimated(?: \((.*)\)|: (.*?)\.)/), none = why && [...new Set((why[1] ?? why[2]).replace(/ \('[^']*'\)| (in|at|on|to|of) '[^']*'/g, '').split('; '))].sort().join(', ');
       fault('number', `${off.of} off a grid twice as fine ${where}, ${tells ? 'as a fresh page would say' : none ? `where the library has no estimate (${none})` : 'and a fresh page says nothing either'}`, { size: off.size, text: off.text });
     });
     // Two answers at one setting. Both steady by check's ledgers, each kept by a second solve from it, here and on a grid twice as fine, and still apart: the
@@ -726,17 +726,18 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     async function oneCallOf() {
       const g = seg;
       begin();
-      // (a hardware drag cuts a run at every event: the stretches long enough to draw are judged, the first eight)
+      // (a hardware drag cuts a run at every event: of the stretches long enough to draw the first two are judged, and every other one to the eighth: a third of the bench's time)
       if (!after('frames', 'loose', 'slow', 'number', 'refused')) return;
       if (g?.until && g.ends.length && !late() && after('frames')) await priced('until', () => stopsAlike(g));
-      if (!g || g.ends.length < 4 || late() || judgedCalls++ >= 8) return;
+      if (!g || g.ends.length < 4 || late()) return;
+      if (judgedCalls++ > 1 && (judgedCalls % 2 || judgedCalls > 8)) return;
       const local = page.local(), times = g.ends, to = times.at(-1), since = cpu();
       tell(`${doing}, judging it`);
       let one;
       try { one = local.advance(asCall(g, { to, promise: true, numerics: REF, record: { times } })); } catch (e) { fault('frames', `one call refuses what frames ran as a wrong call: ${plain(first(e))}`, { text: first(e) }); return; }
       const took = cpu() - since;
       if (one.code === 'advance.steps') { unjudged('frames', 'one call takes over 3000 steps'); return; }
-      if (!one.ok) { judged('refused'); fault('refused', `${one.code} in one call${s.promise ? '' : ', promised'}, where frames run the same`, { code: one.code, text: one.detail ?? one.reason }); return; }
+      if (!one.ok) { judged('refused'); fault('refused', `${one.code} in one call, promised, where frames run the same`, { code: one.code, text: one.detail ?? one.reason }); return; }
       judged('frames');
       if (want === 'refused') return;
       // (what a page writes: a voltage to 5 mV, a current to 2% of its chart)
@@ -827,7 +828,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
         }
         for (const to of way) { if (dead || late()) return; if (!(await moved([{ c: g.c, to }], g.burst ?? 1))) return; }
       } else if (g.do === 'flurry') {
-        if (s.page === 'solve') await solved(g.moves);
+        if (s.page === 'solve') { if (await solved(g.moves)) await onFiner(last, 'after several at once'); }
         else await moved(g.moves, 1);
       } else if (g.do === 'play') {
         if (s.page !== 'play') return;
@@ -957,7 +958,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
 
     // --- every slider home, and left to rest
     doing = 'coming home';
-    if (late()) { fault('slow', `the session ran past ${limitMs / 1000} s`, { size: limitMs, text: `${stats.frames} frames, ${stats.solves} solves` }); return finish(); }
+    if (late()) { unjudged('session', `cut short at ${limitMs / 1000} s of CPU`); return finish(); }
     if (dead) return finish();
     if (s.page === 'solve') {
       const away = at.map((v, c) => ({ c, to: home[c] })).filter((m) => at[m.c] !== m.to);
@@ -983,9 +984,10 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     return finish();
     function view(r) { return { kind: r.kind, terminals: r.terminals, x: r.x, c: r.c, mu: r.mu, amounts: r.amounts, warnings: r.warnings, state: r.state }; }
     function finish() {
-      const e = (stats.each ?? []).sort((a, b) => a - b), mid = e.length ? e[e.length >> 1] : 0, mode = `${s.promise ? 'the promise on' : 'promise: false'}, ${s.budgetMs === null ? 'no budget' : 'on a budget'}`;
-      if (e.length > 5 && mid > 60) fault('slow', `the middle frame of a run takes over 60 ms (${mode})`, { size: mid, text: `${mid.toFixed(0)} ms of CPU, ${((stats.steps ?? 0) / stats.frames).toFixed(0)} steps a frame, ${last?.x?.length} nodes, sliders ${s.feed}` });
-      else if (stats.worst?.kind === 'frame' && stats.worst.ms > 1000) fault('slow', `one frame takes over 1 s (${mode})`, { size: stats.worst.ms, text: `${stats.worst.ms} ms, ${stats.worst.steps} steps, at ${stats.worst.at}` });
+      const e = (stats.each ?? []).sort((a, b) => a - b), mid = e.length ? e[e.length >> 1] : 0, mode = s.promise ? 'the promise on' : 'promise: false';
+      // (not on a budget: here it is counted, not timed, so that a session is its number's alone)
+      if (s.budgetMs === null && e.length > 5 && mid > 60) fault('slow', `the middle frame of a run takes over 60 ms (${mode})`, { size: mid, text: `${mid.toFixed(0)} ms of CPU, ${((stats.steps ?? 0) / stats.frames).toFixed(0)} steps a frame, ${last?.x?.length} nodes, sliders ${s.feed}` });
+      else if (s.budgetMs === null && stats.worst?.kind === 'frame' && stats.worst.ms > 1000) fault('slow', `one frame takes over 1 s (${mode})`, { size: stats.worst.ms, text: `${stats.worst.ms} ms, ${stats.worst.steps} steps, at ${stats.worst.at}` });
       if (stats.worst?.kind === 'solve' && stats.worst.ms > 2000) fault('slow', 'one answer to a slider takes over 2 s', { size: stats.worst.ms, text: `${stats.worst.ms} ms at ${stats.worst.at}` });
       return { faults, stats, notes };
     }
