@@ -35,8 +35,10 @@ let ticks = 0;
 export async function library(root) {
   Object.defineProperty(globalThis.performance, 'now', { value: () => (ticks += 0.5), configurable: true, writable: true });
   const at = (n) => import(new URL(`src/${n}.js`, root).href);
-  const [index, kit, plot] = await Promise.all([at('index'), at('kit'), at('plot')]);
-  return { ...index, ...kit, ...plot, root };
+  const [index, kit, plot, { internalsOf }] = await Promise.all([at('index'), at('kit'), at('plot'), at('api')]);
+  // whether a held current keeps a charge there (a battery's filling, a plate's): the state's own history, which a fresh page hasn't got
+  const keepsCharge = (dev, controls) => { const { model } = internalsOf(dev); return model.drive(controls ?? {}).conserved.some((w) => w.some(([s]) => s >= model.facts.ns)); };
+  return { ...index, ...kit, ...plot, keepsCharge, root };
 }
 const { Worker } = await import('node:worker_threads');
 function workerOf(lib) {
@@ -510,6 +512,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
         }
         return;
       }
+      if (!against && lib.keepsCharge(lib.compile(defAt(at)), r.state.controls)) { unjudged('back', 'the charge a held current keeps is its own'); return; }
       if (told.length) { notes.push(`${where}: ${far.text}, said (${told.join(', ')})`); unjudged('back', `apart, and said: ${told.join(', ')}`); return; }
       if (moved) { fault('back', `${moved.of} isn't what it was ${where}`, { size: moved.size, text: `${moved.text}${far !== moved ? `; ${far.text}` : ''}` }); return; }
       const two = await rests(r, b);
