@@ -107,10 +107,10 @@ A band carrier may say so, `band: 'conduction'` (z = −1) or `'valence'` (z = +
 band's effective density of states, as `semiconductor()` marks e⁻ and h⁺: the degeneracy warning
 reads it ([statistics](statistics.md)). Species not listed are absent.
 
-A material may say what temperature its numbers are for, `T` (K); the kit's data stamp it. A
+A material may say what temperature its numbers are for, `T` (K). A
 device at another temperature is then refused, naming how to make the material at the device's
 (`semiconductor('Si', { T: 350 })`): a gap, a density of states and a D at another temperature are
-another material. A material without `T` is taken as written. `mu0T` (K) says its μ° are for
+another material. The kit's `semiconductor()` and `aqueous()` made without a `T` follow the device's ([data](data.md)). A material without `T` is taken as written. `mu0T` (K) says its μ° are for
 a stated temperature. `aqueous(names, { T })` supplies all its data at T. When `mu0T` differs
 from the device's temperature, the device warns (`definition.mu0T`; a note within 2 K) only where
 something reads those μ°: a reaction's net μ°, or a face passing a species to another material.

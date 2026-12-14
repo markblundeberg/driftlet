@@ -68,7 +68,6 @@ test('aqueous keeps 1.x\'s transport data and uses μ° at T; metal keeps 1.x\'s
   }
   assert.deepEqual(kit.metal('Pt'), V1.metalPt);
   assert.equal(kit.semiconductor('Si').materials.Si.T, 300);
-  kitError(() => kit.aqueous(['H+', 'Cl-'], { T: 310.15 }), /^aqueous: H\+ at 310\.15 K: it moves by proton hopping/);
 });
 
 test('hodgkinHuxley({ T }): their gates and channels, fitted bath-to-bath, Q₁₀ 3; the baths it took in 1.x refused, naming gating.inside', () => {

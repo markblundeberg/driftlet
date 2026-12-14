@@ -142,8 +142,8 @@ strength). A conductor is given once.
 
 - **`semiconductor(name, { T, material })`**, **`aqueous(names, { epsr, T, material, D })`** and
   **`metal(name, { material })`** write pieces from the [data library](data.md), whose tables are
-  `SEMICONDUCTORS`, `IONS`, `METALS`, `H2O` and `WATER_EPSR`. A piece is stamped with the
-  temperature its data are for, and `compile` refuses it in a device at another. Use
+  `SEMICONDUCTORS`, `IONS`, `METALS`, `H2O` and `WATER_EPSR`. A piece made without a
+  `T` follows the device's; one made at a `T` is refused in a device at another. Use
   `fixed: { H2O: waterMu0(T) }` for liquid water's μ° in J/mol at T (273.15 to 323.15 K).
 - **A piece is plain data.** To add a species the tables lack, edit the piece:
   `lib.species.push({ name: 'H2', z: 0, cRef: 1000 })` and
@@ -340,7 +340,9 @@ which is the transport the full solve accounts for.
 **`hodgkinHuxley({ T, g, leak, names })`** writes Hodgkin and Huxley's squid-axon membrane for a
 [membrane face](faces.md#voltage-gated-channels): `{ gates, gating, species }`.
 
-- `gates` are m, h and n, their 1952 rates at 6.3 °C scaled to `T` by Q₁₀ = 3.
+- `gates` are m, h and n, their 1952 rates at 6.3 °C scaled to `T` by Q₁₀ = 3. It's a squid's
+  membrane: the gates outrun the capacitance as it warms, so its spike shrinks past about 298 K and at 37 °C
+  a kick barely fires it (integrating their equations alone gives the same). For a nerve page keep `T` from 280 to 298.
 - `species` are their linear conductances, `{ type: 'conductance', G, gates }`: Na⁺ (120 mS/cm²,
   gated m³h), K⁺ (36, n⁴) and a leak (0.3). Each current is g(V − E), E the ion's Nernst level
   between the two sides. `g: { Na, K, leak }` overrides them (S/m²), `leak` names the leak's ion

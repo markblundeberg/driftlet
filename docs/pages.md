@@ -206,7 +206,7 @@ level diagram:
 - **`lineChart(series, opts)`** in `driftlet/plot` draws y against x: an I–V curve, a voltammogram, a
   transient, a concentration along the device. It's an SVG string in the
   same style and colours, light and dark, and cheap enough to redraw every frame. A series is `{ x, y, label, dash, dots, color }` (or
-  `role` and `slot`, a species' colour as `themeColor` gives it; else the theme's colours in turn),
+  `role` and `slot`, a species' colour as `themeColor` gives it; else the theme's colours in turn, past any the others have),
   and `series` is one or a list: `dash: true` for a closed form beside the simulation, `dots: true`
   for points in place of a line.
   - **Both axes are titled, with their units**: `xlabel` and `ylabel`, or the titles the series
@@ -222,8 +222,8 @@ level diagram:
     frame. `lines: [{ x, label, color }]`, or `{ y, label, color }`, draws a dashed line across the chart at one x
     or one y (a threshold, a textbook value, the moment an animation shows), named beside it. Both are in the
     axes' units, as everything here is: x in nm takes its bands in nm.
-  - `xlim` and `ylim` are in the data's units, and a curve that leaves them is cut at the frame; without them the axes fit
-    what's drawn. `title`, `width`, `height`, and `xtick`/`ytick` (a tick's label from its value)
+  - `xlim` and `ylim` are in the data's units, and a curve that leaves them is cut at the frame; without them, or at an end
+    left `null` (`[0, null]`), the axes fit what's drawn. `title`, `width`, `height`, and `xtick`/`ytick` (a tick's label from its value)
     are as `levelChart`'s. On a linear axis the zero line is darker, so a current's change of sign
     shows.
 - **`terminalCurve(source, terminal, opts)`** in `driftlet/plot` reads one terminal's curve for it,

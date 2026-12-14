@@ -180,8 +180,8 @@ test('light keyed by name; a waveform on a terminal refused as a control of adva
   assert.deepEqual(g.regions[0].grade, { 'e-': { mu0: prof }, epsr: { x: [0, 2e-6], values: [11, 12] } });
 });
 
-test('data carry their temperature: silicon at 350 K from 300 K data is refused, naming the call that makes it at T', () => {
-  refused(() => compile(pn({ T: 350 })), /materials\.Si: its data are for 300 K and the device is at 350 K: make the material at 350 K \(semiconductor\('Si', \{ T: 350/);
+test('data carry their temperature: silicon at 350 K from data asked for at 300 K is refused, naming the call that makes it at T', () => {
+  refused(() => compile(pn({ T: 350, library: [semiconductor('Si', { T: 300 })] })), /materials\.Si: its data are for 300 K and the device is at 350 K: make the material at 350 K \(semiconductor\('Si', \{ T: 350/);
   assert.equal(compile(pn({ T: 350, library: [semiconductor('Si', { T: 350 })] })).terminals.length, 2);
 });
 

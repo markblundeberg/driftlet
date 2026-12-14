@@ -35,7 +35,10 @@ console.log(['Li+', 'Na+', 'K+', 'Ag+', 'Cu2+', 'Zn2+'].map((i) => (mu(i) / (ION
 So $`K_w`$ = 1.011e-14 at 25 °C (pK_w 13.995): neutral water holds 1.0055e-4 mol/m³ of each ion,
 which a bath with that reaction should hold too.
 
-The table is at 25 °C. `aqueous(names, { T })` adjusts its data from 273.15 to 323.15 K (0 to 50 °C).
+The table is at 25 °C, and its data follow the temperature from 273.15 to 323.15 K (0 to 50 °C): `aqueous(names, { T })`
+gives them at T, and a piece made without a `T` takes the device's when it's compiled, each number still the table's
+moving and each you changed or added staying as written. Liquid water's own μ°, `fixed: { H2O }`, goes with them.
+Read a piece's numbers in a formula of your own only from one made at that `T`.
 - each D by Stokes–Einstein, $`D\eta/T`$ held at its 25 °C value. Water's viscosity comes from
   Korson, Drost-Hansen and Millero's fit (J. Phys. Chem. 73, 34, 1969), within 0.1% of IAPWS 2008
   from 0 to 45 °C. Against Boudreau's fits to the measured D (*Diagenetic Models*, 1997, from data
@@ -46,9 +49,10 @@ The table is at 25 °C. `aqueous(names, { T })` adjusts its data from 273.15 to 
   when cold (the Walden product λ°η of simple ions rises as water cools), and probably a few per
   cent high above 25 °C, where the fits stop. KCl's conductivity standards suggest about 9% high at
   50 °C ([against experiment](experiments.md)). For better, give your own `D` at T.
-  H⁺ and OH⁻ move by proton hopping, which viscosity doesn't scale, so with either of them a `T`
-  needs their D at T from you, `D: { 'H+': … }` (m²/s); without it the call is refused, naming
-  25 °C's value. `D` replaces any ion's D, at any `T` (from a limiting conductivity λ° at T,
+  H⁺ and OH⁻ move by proton hopping, which viscosity doesn't scale: theirs follow Boudreau's straight lines, 1.67% and
+  2.05% of 25 °C's value per kelvin (read from the marelac package's table of them). PHREEQC's law for the two
+  (phreeqc.dat, 2024) is within 1% of H⁺'s from 0 to 50 °C, and within 3% of OH⁻'s from 10 °C, 8% at 0 °C.
+  `D` replaces any ion's D, at any `T` (from a limiting conductivity λ° at T,
   $`D = RT\lambda^\circ/(z^2F^2)`$ with λ° per mole of the ion, or $`D = RT\lambda^\circ/(|z|F^2)`$ with λ°
   per equivalent, as a table of ½Cu²⁺ gives it; S·m²/mol, 10⁻⁴ times S·cm²/mol).
 - ε by Malmberg and Maryott's fit, scaled to 78.30 at 25 °C: 74.15 at 37 °C, 87.74 at 0 °C. A
@@ -81,8 +85,8 @@ Use `fixed: { H2O: waterMu0(T) }` for water's μ° in a reaction, or `agAgCl(T).
 Ag/AgCl solids. The kit electrode `AgAgCl` used as a reference reads at the device's temperature
 in this range. Its fields, `IONS` and the number `H2O` give the 25 °C values.
 
-The aqueous material carries both `T` and `mu0T: T`. A device at a different temperature refuses
-the material because of its `T` stamp. Custom data with `mu0T` different from the device's T still
+The aqueous material carries both `T` and `mu0T: T`. A device at a different temperature moves them to
+its own where the piece was made without a `T`, and refuses the material where it was given one. Custom data with `mu0T` different from the device's T still
 warn (`definition.mu0T`) where a reaction reads the material's net μ° or a species crosses to a
 different material with a different μ°. Where the μ° cancel, as for channels and pumps transferring
 ions between compartments of the same water, there is no warning.
@@ -142,24 +146,23 @@ source's units (cm⁻³, cm²/(V·s), eV), each entry with its `source`. In the 
 $`N_c`$ and $`N_v`$ are the `cRef` of e⁻ and h⁺ in mol/m³, at `materials.Si.species['e-'].cRef` and
 `['h+'].cRef` (the `species` list carries only names and charges).
 
-**Give the device the same `T`.** The material's gap, $`N_c`$, $`N_v`$ and D are for the
-temperature it was made at, and it carries that temperature as `materials.Si.T`. A device at
-another temperature refuses it, naming the call that makes the material at the device's:
+**The data follow the device's `T`.** A piece made without a `T` takes the device's when it's compiled (150 to
+500 K): its gap, $`N_c`$, $`N_v`$ and D are then that temperature's, but for any you changed. One made at a `T` keeps
+it, as `materials.Si.T`, and a device at another temperature refuses it, naming the call that makes the material at the device's:
 `DefinitionError: materials.Si: its data are for 300 K and the device is at 350 K: make the material
-at 350 K (semiconductor('Si', { T: 350 }) …`. A device has no default `T`, so a silicon device says
-`T: 300`, or makes its silicon at its own `T` (`semiconductor('Si', { T: 298.15 })` beside the ions'
-25 °C). A material written by hand has no `T` and is taken as written.
+at 350 K (semiconductor('Si', { T: 350 }) …`. A formula of yours that reads a piece's numbers wants one made at the
+device's `T`. A material written by hand has no `T` and is taken as written.
 
-To move a device to another temperature, edit it with the material for the new T, and carry a state
-over as a warm start:
+To move a device to another temperature, edit its `T`, and carry a state over as a warm start:
 
 ```js nocheck
-const hot = dev.edit({ T: 350, materials: semiconductor('Si', { T: 350 }).materials });
+const hot = dev.edit({ T: 350 }); // its silicon made without a T: semiconductor('Si')
 const r350 = hot.solve({ from: hot.carry(r300) });
 ```
 
-An edit of `T` alone is refused, as compile refuses it. (A material with a `trap()` in it: remake
-it with `trap(semiconductor('Si', { T }), …)` the same way. The trap takes its material's T.)
+A material made at a `T` is edited with it: `{ T: 350, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si }`.
+So is one with a `trap()` in it, remade by `trap(semiconductor('Si', { T }), …)`: the trap's level is its material's `T`'s,
+and it keeps it.
 
 | | $`\varepsilon_r`$ | $`E_g`$ (eV) | $`\chi`$ (eV) | $`N_c`$ (cm⁻³) | $`N_v`$ (cm⁻³) | $`\mu_n`$ (cm²/(V·s)) | $`\mu_p`$ (cm²/(V·s)) |
 |---|---|---|---|---|---|---|---|

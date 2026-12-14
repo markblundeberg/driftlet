@@ -130,12 +130,14 @@ test('trapC0(t, doping): each layer of a pn junction starts with its traps at th
 test("trap() writes plain data, 1.x's library and reactions, and refuses what isn't a trap", () => {
   const opts = { density: units.perCm3(1e15), tauN: 1e-6, tauP: 2e-6, n1: units.perCm3(1e10), charge: 'donor', name: 'Y' };
   const t = trap(Si, opts), t1 = V1.trapDonor; // (1.x's trap(Si, opts), on 2.0's silicon)
-  assert.deepEqual([t1.Si, t1.opts], [Si, opts]);
+  assert.deepEqual([t1.Si, t1.opts], [semiconductor('Si', { T: 300 }), opts]);
   assert.deepEqual(JSON.parse(JSON.stringify(t)), t);
   assert.deepEqual(t.library, t1.library);
   assert.deepEqual(t.bulkReactions, t1.bulkReactions);
   assert.deepEqual(t.c0, t1.c0);
   assert.deepEqual(t.trap, { name: 'Y', material: 'Si', empty: 'Y+', full: 'Y0', density: opts.density, n1: opts.n1, ni: Math.sqrt(ni2) });
+  // (its level is 300 K's, so its silicon doesn't follow a device elsewhere)
+  assert.throws(() => compile({ T: 350, library: [t.library], regions: [{ name: 's', material: 'Si', length: 1e-6, c0: t.c0 }], contacts: {} }), /materials\.Si: its data are for 300 K and the device is at 350 K/);
   kitError(() => t.c0For({ donors: 1 }), /c0For\(doping\) became the kit's trapC0\(t, \{ donors, acceptors \}\)/);
   kitError(() => trap(Si, { density: 1, tauN: 1e-6 }), /tauP must be the hole lifetime/);
   kitError(() => trap(Si, { density: 1, tauN: 1e-6, tauP: 1e-6, T: 350 }), /material 'Si' is for 300 K/);

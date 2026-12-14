@@ -57,3 +57,29 @@ export function referenceAt(ref, T) {
   }
   return ref;
 }
+
+// --- the ions at 25 °C (1.x's table: D at infinite dilution, CRC; μ°, Wagman et al.), and water holding them at T
+const freeze = (table) => Object.freeze(Object.fromEntries(Object.entries(table).map(([k, v]) => [k, Object.freeze(v)])));
+export const IONS = freeze({
+  'H+': { z: 1, D: 9.311e-9, mu0: 0 }, 'Li+': { z: 1, D: 1.029e-9, mu0: -293.31e3 }, 'Na+': { z: 1, D: 1.334e-9, mu0: -261.905e3 },
+  'K+': { z: 1, D: 1.957e-9, mu0: -283.27e3 }, 'Ag+': { z: 1, D: 1.648e-9, mu0: 77.107e3 }, 'Cu2+': { z: 2, D: 0.714e-9, mu0: 65.49e3 },
+  'Zn2+': { z: 2, D: 0.703e-9, mu0: -147.06e3 }, 'Fe2+': { z: 2, D: 0.719e-9, mu0: -78.9e3 }, 'Fe3+': { z: 3, D: 0.604e-9, mu0: -4.7e3 },
+  'OH-': { z: -1, D: 5.273e-9, mu0: -157.244e3 }, 'Cl-': { z: -1, D: 2.032e-9, mu0: -131.228e3 }, 'NO3-': { z: -1, D: 1.902e-9, mu0: -111.25e3 },
+  'SO42-': { z: -2, D: 1.065e-9, mu0: -744.53e3 }, 'ClO4-': { z: -1, D: 1.792e-9, mu0: -8.52e3 },
+});
+export const WATER_EPSR = 78.3;
+// (water's viscosity, Korson, Drost-Hansen and Millero 1969 eq. 5; its ε, Malmberg and Maryott 1956: 1.x's)
+const viscosity = (T) => { const t = T - 273.15; return 1.002e-3 * Math.exp(Math.LN10 * ((1.1709 * (20 - t) - 0.001827 * (t - 20) * (t - 20)) / (t + 89.93))); };
+const permittivity = (T) => { const t = T - 273.15; return 87.74 - 0.40008 * t + 9.398e-4 * t * t - 1.41e-6 * t * t * t; };
+// H⁺ and OH⁻ hop, which viscosity doesn't scale: D per kelvin as a share of 25 °C's, from Boudreau's straight
+// lines (Diagenetic Models, 1997, as the marelac package tabulates them), (54.4 + 1.555 t) and (25.9 + 1.094 t)·1e-6 cm²/s
+const HOPS = { 'H+': 1.555 / (54.4 + 1.555 * 25), 'OH-': 1.094 / (25.9 + 1.094 * 25) };
+/** Water holding these ions at T, every number the table's there: a material, stamped with T. */
+export function waterAt(names, T) {
+  const moved = Math.abs(T - T25) > 0.01, scale = (T / T25) * (viscosity(T25) / viscosity(T));
+  const species = Object.fromEntries(names.map((name) => {
+    const { D, mu0 } = IONS[name];
+    return [name, { D: !moved ? D : D * (HOPS[name] ? 1 + HOPS[name] * (T - T25) : scale), mu0: aqueousIonMu0(name, T, mu0) }];
+  }));
+  return { epsr: moved ? (WATER_EPSR * permittivity(T)) / permittivity(T25) : WATER_EPSR, species, T, mu0T: T };
+}

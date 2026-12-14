@@ -211,6 +211,29 @@ test('terminalCurve: what it refuses, naming the fix', () => {
   refused(() => terminalCurve(run.trace, 'right'), /pass the advance's result, run, not run\.trace/);
 });
 
+test('lineChart: an axis end left open is the data\'s, [0, null] a floor alone', () => {
+  const s = { x: [1, 2, 3], y: [5, 8, 20] }, t = { xlabel: 'x (m)', ylabel: 'y (V)' };
+  const ticks = (svg) => [...svg.matchAll(/text-anchor="end" fill="[^"]*">([^<]+)<\/text>/g)].map((m) => Number(m[1]));
+  const floor = ticks(lineChart(s, { ...t, ylim: [0, null] })), roof = ticks(lineChart(s, { ...t, ylim: [undefined, 10] }));
+  assert.equal(floor[0], 0);
+  assert.ok(Math.max(...floor) >= 20, `${floor}`);
+  assert.ok(Math.max(...roof) === 10 && Math.min(...roof) > 0, `${roof}`);
+  assert.equal(lineChart(s, { ...t, ylim: null, xlim: [null, null] }).replace(/plot-\w+-\d+/g, ''), lineChart(s, t).replace(/plot-\w+-\d+/g, ''), 'both open: the fitted axes');
+  assert.doesNotMatch(lineChart(s, { ...t, ylim: [30, null] }), /NaN|Infinity/, 'an end past the data still draws');
+  refused(() => lineChart(s, { ...t, ylim: [0, 'auto'] }), /ylim must be \[lo, hi\]/);
+  refused(() => lineChart(s, { ...t, ylog: true, ylim: [0, null] }), /ylim on a log axis is > 0; got \[0, null\]/);
+});
+
+test('lineChart: a series that names no colour isn\'t drawn in one the others have', () => {
+  const s = { x: [0, 1], y: [0, 1] }, t = { xlabel: 'x', ylabel: 'y' };
+  const strokes = (list) => [...lineChart(list, t).matchAll(/<path d="[^"]*" stroke="([^"]*)"/g)].map((m) => m[1]);
+  const two = strokes([{ ...s, label: 'microphone' }, { ...s, label: 'output', role: 'electron' }]);
+  assert.equal(two[1], 'var(--driftlet-electron)');
+  assert.notEqual(two[0], two[1]);
+  assert.equal(new Set(strokes([s, s, { ...s, role: 'electron' }, { ...s, role: 'cation' }, s])).size, 5);
+  assert.deepEqual(strokes([s, s]), ['var(--driftlet-electron)', 'var(--driftlet-cation-1)'], 'and in the palette\'s order where none does');
+});
+
 test('lineChart: axis titles are required, carried by the series or given; mismatched ones refused', () => {
   const a = { x: [0, 1], y: [0, 1] };
   refused(() => lineChart(a), /give xlabel, the x axis's title with its unit/);

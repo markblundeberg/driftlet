@@ -64,7 +64,7 @@ export function semiconductor(name, options = {}) {
   // option would come back as the 300 K piece, and T: '350' as a material whose T is a string)
   const problem = optionsProblem('semiconductor', options, SEMICONDUCTOR_OPTIONS);
   if (problem) throw new RangeError(problem);
-  const { material = name, T = 300 } = options ?? {};
+  const { material = name, T = 300 } = options ?? {}, follows = options?.T === undefined;
   if (typeof T !== 'number') throw new RangeError(`semiconductor: T is a number of kelvin, got the ${typeof T}${typeof T === 'string' ? ` '${T}'` : ''}`);
   const sc = SEMICONDUCTORS[name];
   if (!sc) throw new RangeError(`semiconductor: no data for '${name}' (${Object.keys(SEMICONDUCTORS).join(', ')})`);
@@ -77,7 +77,7 @@ export function semiconductor(name, options = {}) {
       [material]: {
         epsr: sc.epsr,
         T,
-        data: { semiconductor: name },
+        data: { semiconductor: name, ...(follows && { T: 'device' }) },
         species: {
           'e-': { D: sc.mun * powr(t, -gn) * 1e-4 * VT, mu0: 0, cRef: perCm3(sc.Nc * powr(t, nc)), band: 'conduction' },
           'h+': { D: sc.mup * powr(t, -gp) * 1e-4 * VT, mu0: Eg * FARADAY, cRef: perCm3(sc.Nv * powr(t, nv)), band: 'valence' },

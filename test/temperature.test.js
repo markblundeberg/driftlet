@@ -45,6 +45,52 @@ test('the fix names the data\'s own name, not the definition\'s key: materials.s
   assert.throws(() => semiconductor('silicon'), /no data for 'silicon'/, 'the old suggestion threw');
 });
 
+test('a piece made without a T holds its table\'s numbers at the device\'s; one its writer gave stays', async () => {
+  const { compile: compile2 } = await import('../src/index.js');
+  const { aqueous, bath, ohmic, H2O, waterMu0 } = await import('../src/kit.js');
+  const c = { 'H+': 10, 'K+': 1, 'Cl-': 11 }, T = 310.15;
+  const cell = (water, at = T, sealed) => compile2({ T: at, library: [water], regions: [{ name: 's', material: 'water', length: 1e-5, c0: c }],
+    contacts: { left: bath(c, { reference: 'phi', sealed }), right: bath({ 'H+': 20, 'K+': 1, 'Cl-': 21 }, { reference: 'phi', sealed }) } });
+  const water = (dev) => { const { data: _, ...m } = dev.definition.materials.water; return m; };
+  const ions = Object.keys(c), stated = aqueous(ions, { epsr: 0, T });
+  assert.deepEqual(water(cell(aqueous(ions, { epsr: 0 }))), water(cell(stated)));
+  const current = (dev) => dev.solve({ V: { right: 0.1 } }).terminals.right.current;
+  assert.equal(current(cell(aqueous(ions, { epsr: 0 }))), current(cell(stated)));
+  // the writer's own numbers stay, beside the table's that move
+  const own = aqueous(ions, { D: { 'K+': 1e-9 } });
+  own.species.push({ name: 'X', z: 0, cRef: 1000 });
+  own.materials.water.species.X = { D: 1e-9, mu0: 0 };
+  const m = water(cell(own, T, ['X']));
+  assert.deepEqual([m.species['K+'].D, m.species.X.D, m.species['Cl-'].D], [1e-9, 1e-9, stated.materials.water.species['Cl-'].D]);
+  assert.equal(m.epsr, aqueous(ions, { T }).materials.water.epsr);
+  // a T that is given is meant, and one past the tables is refused
+  assert.throws(() => cell(aqueous(ions, { T: 298.15 })), /its data are for 298\.15 K and the device is at 310\.15 K/);
+  assert.throws(() => cell(aqueous(ions), 400), /its data are for 298\.15 K and the device is at 400 K/);
+  // an edit of T moves them again, and a semiconductor's follow too
+  assert.deepEqual(water(cell(aqueous(ions)).edit({ T: 320 })), water(cell(aqueous(ions, { T: 320 }), 320)));
+  const pn = (Si) => compile2({ T: 350, library: [Si], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: 0.01 }, { name: 'p', material: 'Si', length: 1e-6, acceptors: 0.01 }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) } });
+  const forward = (dev) => dev.solve({ V: { right: 0.4 } }).terminals.right.current;
+  assert.equal(forward(pn(semiconductor('Si'))), forward(pn(semiconductor('Si', { T: 350 }))));
+  // liquid water's own μ° goes with its ions': K_w at the device's T
+  const split = (lib, mu) => compile2({ T, library: [lib], regions: [{ name: 's', material: 'water', length: 1e-6, c0: { 'H+': 1e-4, 'OH-': 1e-4 } }], bulkReactions: [{ equation: 'H+ + OH- = H2O', fixed: { H2O: mu }, kf: { water: 1.4e8 } }],
+    contacts: { left: bath({ 'H+': 1e-4, 'OH-': 1e-4 }, { reference: 'phi' }) } });
+  const of = (dev) => dev.definition.bulkReactions[0].fixed.H2O;
+  assert.equal(of(split(aqueous(['H+', 'OH-'], { epsr: 0 }), H2O)), waterMu0(T));
+  assert.equal(of(split(aqueous(['H+', 'OH-'], { epsr: 0, T }), H2O)), H2O, 'a piece given its T: nothing moves');
+});
+
+test('H⁺ and OH⁻ move with temperature by their own measured slopes, not by viscosity', async () => {
+  const { aqueous } = await import('../src/kit.js');
+  const D = (T, ion) => aqueous([ion], { T }).materials.water.species[ion].D, cold = 273.15;
+  // PHREEQC's own law for them (phreeqc.dat, 2024: D·e^{d/T − d/298.15}·η₂₅/η, d 838 and 487; its T/298.15 as the other ions have it)
+  const eta = (T) => { const t = T - 273.15; return 10 ** ((1.1709 * (20 - t) - 0.001827 * (t - 20) ** 2) / (t + 89.93)); };
+  for (const [ion, D25, d, within] of [['H+', 9.311e-9, 838, 0.01], ['OH-', 5.273e-9, 487, 0.09]])
+    for (const t of [0, 10, 20, 25, 37, 50]) {
+      const T = cold + t, theirs = D25 * Math.exp(d / T - d / 298.15) * (eta(298.15) / eta(T)) * (T / 298.15);
+      assert.ok(Math.abs(D(T, ion) / theirs - 1) < within, `${ion} at ${t} °C: ${D(T, ion)} against ${theirs}`);
+    }
+});
+
 // A material's μ° stamped at another temperature than the device's (mu0T) warn
 // where they are read (definition.js mu0Warnings, 1.x's warning; docs/data.md): the Fe cell's
 // electrode reactions, at each face, in src and on every result of the facade; not where they cancel

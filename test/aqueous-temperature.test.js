@@ -19,7 +19,8 @@ function solved(def) {
 test('aqueous at 25 °C keeps every shipped number bit for bit', () => {
   const names = Object.keys(kit.IONS);
   const data = kit.aqueous(names, { T: T25 });
-  assert.deepEqual(kit.aqueous(names), data);
+  const { data: made, ...water } = kit.aqueous(names).materials.water;
+  assert.deepEqual([water, made], [data.materials.water, { solvent: 'water', T: 'device' }], 'and says it was given no T');
   assert.equal(createHash('sha256').update(JSON.stringify(data)).digest('hex'),
     '601bdfeac3718314414919a2caf8766ac391206471cf0bc217022ca1125c8059');
   assert.equal(kit.waterMu0?.(T25) ?? kit.H2O, kit.H2O);

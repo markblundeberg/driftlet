@@ -73,10 +73,10 @@
 // A regrid's top-level options replace the definition's grid and every region's own; regions: {
 // name: options } replaces those regions' own.
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
-import { semiconductor } from './data.js';
+import { semiconductor, SEMICONDUCTORS } from './data.js';
 import { nearest } from './options.js';
 import { bathExcesses, electrodeDisagrees } from './definition.js';
-import { referenceAt } from './aqueous-data.js';
+import { IONS, referenceAt, T_MAX, T_MIN, waterAt, waterMu0At } from './aqueous-data.js';
 import { fig } from './plain-words.js';
 
 /** compile()'s refusal of a definition: its message starts with the path of the offending field and names the fix. */
@@ -248,6 +248,7 @@ function mergeMaterial(base, add, { name, at, first, species }) {
     if (key === 'species' || v === undefined) continue;
     if (base[key] === undefined) { out[key] = v; continue; }
     if (key === 'maxwellStefan' || key === 'statistics') continue;
+    if (key === 'data' && sameValue({ ...base.data, T: 0 }, { ...v, T: 0 })) continue; // (whether one was made without a T)
     need(sameValue(base[key], v), `${at}: ${whole} that differ in ${key} (${canon(base[key])} in ${first}, ${canon(v)} here): one material has one ${key}, so give them equal, or leave it out of the add-on (it is then the base's)`);
   }
   // Maxwell–Stefan: every pair of the mixture's species has its Đ, so new species need theirs
@@ -330,7 +331,35 @@ function balanced(c, zOf, fixed = 0) {
 
 // the library's pieces merged into species and materials, by name, and the electron and the hole known
 // wherever a material names them
-export const mergeLibrary = (def) => withCarriers(merged(def));
+export const mergeLibrary = (def) => withCarriers(merged(atDeviceT(def)));
+// A piece made without a T (data: { …, T: 'device' }) holds its table's numbers at the device's: each number
+// still the table's at the T it is stamped with moves there, and one its writer changed or added stays.
+const follow = (v, was, now) => (isObj(v) && isObj(was) && isObj(now) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k in was && k in now ? follow(x, was[k], now[k]) : x])) : v === was ? now : v);
+function followed(m, name, T) {
+  if (!isObj(m) || m.data?.T !== 'device' || typeof m.T !== 'number' || Math.abs(m.T - T) <= 0.01) return m;
+  const { semiconductor: kind, solvent } = m.data, inRange = (lo, hi) => [m.T, T].every((t) => t >= lo && t <= hi);
+  const at = SEMICONDUCTORS[kind] && inRange(150, 500) ? (t) => ({ ...semiconductor(kind, { T: t, material: name }).materials[name], data: m.data })
+    : solvent === 'water' && inRange(T_MIN, T_MAX) ? (t) => waterAt(Object.keys(m.species ?? {}).filter((ion) => IONS[ion]), t)
+    : null;
+  return at ? follow(m, at(m.T), at(T)) : m;
+}
+function atDeviceT(def) {
+  if (typeof def.T !== 'number') return def;
+  let from = null; // (the T water's numbers came from, where they moved: liquid water's own μ°, fixed: { H2O }, goes with them)
+  const all = (materials) => (isObj(materials) ? Object.fromEntries(Object.entries(materials).map(([name, m]) => {
+    const at = followed(m, name, def.T);
+    if (at !== m && m.data.solvent) from = m.T;
+    return [name, at];
+  })) : materials);
+  const out = { ...def, ...(def.materials !== undefined && { materials: all(def.materials) }),
+    ...(Array.isArray(def.library) && { library: def.library.map((piece) => (isObj(piece) && isObj(piece.materials) ? { ...piece, materials: all(piece.materials) } : piece)) }) };
+  if (from === null) return out;
+  const was = waterMu0At(from), now = waterMu0At(def.T);
+  const water = (v) => (Array.isArray(v) ? v.map(water) : !isObj(v) ? v
+    : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'fixed' && isObj(x) && x.H2O === was ? { ...x, H2O: now } : water(x)])));
+  for (const key of ['interfaces', 'contacts', 'ports', 'bulkReactions']) if (out[key] !== undefined) out[key] = water(out[key]);
+  return out;
+}
 const CARRIERS = { 'e-': -1, 'h+': 1 };
 function withCarriers(def) {
   if (!isObj(def.materials) || (def.species !== undefined && !Array.isArray(def.species))) return def;

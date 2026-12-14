@@ -77,7 +77,7 @@ test('1.x\'s definition keys meet their 2.0 forms (each row in test/api-definiti
   says(() => compile({ ...salt, ports: [{ name: 'p', region: 'cell' }] }), /^ports: in 2\.0 ports are an object keyed by name, like contacts/, 'DefinitionError');
   says(() => compile({ ...salt, ports: { p: { region: 'cell', from: 0, to: 1e-7 } } }), /^ports\.p\.from: a port's window is window: \[x0, x1\] in device x in 2\.0/, 'DefinitionError');
   says(() => compile({ ...def(), regions: [{ name: 'n', material: 'Si', length: 1e-6, grade: { 'e-': {} } }] }), /^regions\[0\]\.grade\.e-: grade's species moved under grade\.species in 2\.0/, 'DefinitionError');
-  says(() => compile({ ...def(), T: 350 }), /^materials\.Si: its data are for 300 K and the device is at 350 K/, 'DefinitionError');
+  says(() => compile({ ...def(), T: 350, library: [semiconductor('Si', { T: 300 })] }), /^materials\.Si: its data are for 300 K and the device is at 350 K/, 'DefinitionError');
 });
 
 // Every 1.x rename on every verb, the advice followed: a renamed key names an option its own verb
@@ -184,7 +184,7 @@ const SPELLINGS = [
   ['no T', () => { const { T, ...noT } = def(); compile(noT); }],
   ['a region with no name', () => compile({ ...def(), regions: [{ material: 'Si', length: 1e-6 }] })],
   ['version: 1', () => compile({ ...def(), version: 1 })],
-  ["a material's data at another T", () => compile({ ...def(), T: 350 })],
+  ["a material's data at another T", () => compile({ ...def(), T: 350, library: [semiconductor('Si', { T: 300 })] })],
   ['grade by species', () => compile({ ...def(), regions: [{ name: 'n', material: 'Si', length: 1e-6, grade: { 'e-': {} } }] })],
   ["phi: { type: 'capacitive', C }", () => compile(salt({ contacts: { left: { phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0 }, right: { phi: 'uncharged' } } }))],
   ["a contact's phi: 'neutral'", () => compile(salt({ contacts: { left: { phi: 'neutral' } } }))],

@@ -23,7 +23,7 @@ import { lineChart, terminalCurve } from 'driftlet/plot';
 
 const lib = semiconductor('Si'), ND = units.perCm3(1e17), NA = units.perCm3(1e16), tau = 1e-7; // s, chosen
 const dev = compile({
-  T: 300, // the library's semiconductor data are for 300 K
+  T: 300, // K; the library's data follow it
   library: [lib],
   regions: [
     { name: 'n', material: 'Si', length: units.um(1), donors: ND },

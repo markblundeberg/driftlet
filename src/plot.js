@@ -188,6 +188,9 @@ function fit(tr, xs, xe) {
   if (hi - lo <= 1e-12 * Math.max(Math.abs(lo), Math.abs(hi)) && validRange(tr.range) && tr.range[0] < lo && hi < tr.range[1]) return tr.range;
   return fitted;
 }
+// (an end left open, [0, null], is the data's)
+const openEnd = (v) => v === null || v === undefined;
+const isOpen = (r) => Array.isArray(r) && r.length === 2 && r.some(openEnd) && r.every((v) => openEnd(v) || Number.isFinite(v));
 const validRange = (r) => Array.isArray(r) && r.length === 2 && Number.isFinite(r[0]) && Number.isFinite(r[1]) && r[1] > r[0];
 
 // Length unit for the x axis, from the device's extent.
@@ -524,11 +527,11 @@ const dashOf = (dash, own) => {
  * I–V curve, a voltammogram, a discharge curve, a transient.
  * @param {ChartSeries | ChartSeries[]} series one series or a list; `terminalCurve(…)` makes one
  *   from a sweep, a branch or a trace, with its axes' titles
- * @param {{ xlabel?: string, ylabel?: string, xlim?: [number, number], ylim?: [number, number], xlog?: boolean, ylog?: boolean, points?: ChartPoint[], bands?: ChartBand[], lines?: ChartLine[], title?: string, width?: number, height?: number, xtick?: (v: number) => string, ytick?: (v: number) => string }} [opts]
+ * @param {{ xlabel?: string, ylabel?: string, xlim?: [number | null, number | null], ylim?: [number | null, number | null], xlog?: boolean, ylog?: boolean, points?: ChartPoint[], bands?: ChartBand[], lines?: ChartLine[], title?: string, width?: number, height?: number, xtick?: (v: number) => string, ytick?: (v: number) => string }} [opts]
  *   `xlabel` and `ylabel` title the axes, with their units ('voltage (V)'); the series' own are used
  *   where these aren't given, and a chart with neither is refused. `xlog`/`ylog` draw an axis
  *   logarithmic, ticked in decades; values ≤ 0 aren't drawn there, and the chart says how many it
- *   left off. Without `xlim`/`ylim` the axes fit what's drawn (y padded). `points` marks points, `bands` shades stretches of x
+ *   left off. Without `xlim`/`ylim`, or at an end given as null ([0, null]), the axes fit what's drawn (y padded). `points` marks points, `bands` shades stretches of x
  *   and `lines` draws a dashed line at an x or a y, each named by its `label`.
  *   `xtick`/`ytick` write the tick labels from their values (on a log axis, the value itself).
  * @returns {string}
@@ -592,10 +595,10 @@ export function lineChart(series, opts) {
     return carried[0];
   };
   const xlabel = title1('xlabel'), ylabel = title1('ylabel');
-  const asText = (r) => (Array.isArray(r) ? `[${r.join(', ')}]` : String(r));
+  const asText = (r) => (Array.isArray(r) ? `[${r.map(String).join(', ')}]` : String(r));
   for (const [key, lim, log] of [['xlim', xlim, xlog], ['ylim', ylim, ylog]]) {
-    need(lim === undefined || validRange(lim), `lineChart: ${key} must be [lo, hi], finite, with lo < hi; got ${asText(lim)}`);
-    need(lim === undefined || !log || lim[0] > 0, `lineChart: ${key} on a log axis is > 0; got ${asText(lim)}`);
+    need(openEnd(lim) || validRange(lim) || isOpen(lim), `lineChart: ${key} must be [lo, hi], finite, with lo < hi; got ${asText(lim)}`);
+    need(openEnd(lim) || !log || lim.every((v) => openEnd(v) || v > 0), `lineChart: ${key} on a log axis is > 0; got ${asText(lim)}`);
   }
 
   // The values as drawn: log₁₀ on a log axis, where values ≤ 0 are left off (and counted).
@@ -628,8 +631,14 @@ export function lineChart(series, opts) {
   };
   const [xa, xb] = extent(false), [ya, yb] = extent(true);
   const flat = (a, b) => !(b - a > 1e-12 * Math.max(Math.abs(a), Math.abs(b)));
-  const [x0, x1] = xlim ? xlim.map(fx) : !Number.isFinite(xa) ? [0, 1] : flat(xa, xb) ? padded(xa, xb) : [xa, xb];
-  const [y0, y1] = ylim ? ylim.map(fy) : padded(ya, yb) ?? [-1, 1];
+  // (an open end is the data's; where that isn't past the end given, one unit past it)
+  const ends = (lim, f, fitted) => {
+    if (!lim) return fitted;
+    const [lo, hi] = lim.map((v, k) => (openEnd(v) ? fitted[k] : f(v)));
+    return hi > lo ? [lo, hi] : openEnd(lim[1]) ? [lo, lo + 1] : [hi - 1, hi];
+  };
+  const [x0, x1] = ends(xlim, fx, !Number.isFinite(xa) ? [0, 1] : flat(xa, xb) ? padded(xa, xb) : [xa, xb]);
+  const [y0, y1] = ends(ylim, fy, padded(ya, yb) ?? [-1, 1]);
 
   const id = `driftlet-plot-${instance}-${++counter}`;
   const font = 12, charW = 0.6 * font;
@@ -698,13 +707,17 @@ export function lineChart(series, opts) {
   out.push(`<text transform="translate(14 ${r2(pad.t + ph / 2)}) rotate(-90)" text-anchor="middle" fill="${ink}">${rich(ylabel, font)}</text>`);
 
   // The series, clipped to the frame, each broken where a value is undefined.
-  const colour = (s, k) =>
-    s.color !== undefined ? esc(s.color)
+  // (one that names no colour takes the palette's in turn, past any the others have while one is left)
+  const inks = lines.map(({ s }) => (s.color !== undefined ? esc(s.color)
     : s.role === 'phi' || s.role === 'neutral' ? muted
     : s.role === 'electron' ? 'var(--driftlet-electron)'
-    : s.role ? `var(--driftlet-${s.role}-${((s.slot ?? 0) % THEME.light[s.role].length) + 1})`
-    : `var(--driftlet-${PALETTE[k % PALETTE.length]})`;
-  const pen = (s, k) => { const dash = dashOf(s.dash, '7 5'); return `stroke="${colour(s, k)}" stroke-width="${dash ? 2 : 2.4}"${dash ? ` stroke-dasharray="${dash}"` : ''}`; };
+    : s.role ? `var(--driftlet-${s.role}-${((s.slot ?? 0) % THEME.light[s.role].length) + 1})` : null));
+  lines.forEach((_, k) => {
+    if (inks[k] !== null) return;
+    const turn = PALETTE.map((_, j) => `var(--driftlet-${PALETTE[(k + j) % PALETTE.length]})`);
+    inks[k] = turn.find((c) => !inks.includes(c)) ?? turn[0];
+  });
+  const pen = (s, k) => { const dash = dashOf(s.dash, '7 5'); return `stroke="${inks[k]}" stroke-width="${dash ? 2 : 2.4}"${dash ? ` stroke-dasharray="${dash}"` : ''}`; };
   out.push(`<clipPath id="${id}-clip"><rect x="${pad.l}" y="${pad.t}" width="${pw}" height="${ph}"/></clipPath>`);
   out.push(`<g clip-path="url(#${id}-clip)" fill="none" stroke-linejoin="round">`);
   lines.forEach(({ s, x, y }, k) => {
@@ -712,7 +725,7 @@ export function lineChart(series, opts) {
     if (s.dots) {
       let d = '';
       for (let i = 0; i < x.length; i++) if (Number.isFinite(x[i]) && Number.isFinite(y[i])) d += `M${r2(px(x[i]))} ${r2(py(y[i]))}h0`;
-      if (d) out.push(`<path d="${d}" stroke="${colour(s, k)}" stroke-width="5.5" stroke-linecap="round">${tip}</path>`);
+      if (d) out.push(`<path d="${d}" stroke="${inks[k]}" stroke-width="5.5" stroke-linecap="round">${tip}</path>`);
       return;
     }
     let d = '', down = false;
@@ -757,7 +770,7 @@ export function lineChart(series, opts) {
     const yy = (title ? 22 : 0) + 14 + r * 18;
     for (const { l, x: xx } of row) {
       const k = lines.indexOf(l);
-      out.push(l.s.dots ? `<circle cx="${xx + 11}" cy="${yy - 4}" r="2.75" fill="${colour(l.s, k)}"/>` : `<line x1="${xx}" x2="${xx + 22}" y1="${yy - 4}" y2="${yy - 4}" ${pen(l.s, k)}/>`);
+      out.push(l.s.dots ? `<circle cx="${xx + 11}" cy="${yy - 4}" r="2.75" fill="${inks[k]}"/>` : `<line x1="${xx}" x2="${xx + 22}" y1="${yy - 4}" y2="${yy - 4}" ${pen(l.s, k)}/>`);
       out.push(`<text x="${xx + 28}" y="${yy}" fill="${ink}">${rich(l.s.label, font)}</text>`);
     }
   });

@@ -44,13 +44,15 @@
 //   the clock there would move a segment's length by more than 1e-3 of it (advance's bound on a by).
 // - tabulate(f, { x0, x1, n = 201 }) → { x, values }: f at n evenly spaced x from x0 to x1, the
 //   table a definition takes in place of a function (c0, a grade, a fixed-charge profile).
-// - semiconductor(name, { T = 300, material }) (src/data.js: Green's silicon, Sze's Ge and GaAs,
-//   stamped with the T its data are for); aqueous(names, { epsr, T = 298.15, material, D }) (1.x's
-//   table: CRC D at infinite dilution, Wagman et al.'s μ°, c_ref 1 M; T moves D by water's viscosity,
+// - semiconductor(name, { T, material }) (src/data.js: Green's silicon, Sze's Ge and GaAs, at 300 K,
+//   stamped with the T its data are for); aqueous(names, { epsr, T, material, D }) (1.x's table at 25 °C:
+//   CRC D at infinite dilution, Wagman et al.'s μ°, c_ref 1 M; T moves D by water's viscosity, H⁺'s and
+//   OH⁻'s by their own slopes,
 //   ε by Malmberg and Maryott's fit and μ° by formation thermochemistry); metal(name, { material }) (a
 //   conductor, its carrier e⁻, 1.x's resistivities at 293 K); IONS, METALS, H2O, WATER_EPSR. Each data
 //   piece is { species: [{ name, z, cRef }], materials: { [material]: { epsr, T, species: { name: { D
-//   (m²/s), mu0 (J/mol), cRef (mol/m³) } } } } } (a metal's material { conductor: { species, conductivity
+//   (m²/s), mu0 (J/mol), cRef (mol/m³) } } } } } (a piece made without a T says so, data: {
+//   T: 'device' }, and compile moves it to the device's: api-definition.js atDeviceT; a metal's material { conductor: { species, conductivity
 //   } }), for a definition's library: aqueous(['K+', 'Cl-']).materials.water.species['K+'].D.
 // - solarPhotonFlux(Eg) gives AM1.5G photons above a gap in eV (mol/(m²·s)); siliconSunlight(opts)
 //   gives five AM1.5G beams for a silicon material's light; SILICON_SUNLIGHT_POWER gives their irradiance.
@@ -130,7 +132,7 @@
 // - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired:
 //   each throws its 2.0 form.
 import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';
-import { aqueousIonMu0, H2O as WATER_MU25, silverChlorideAt, T25, T_MIN, T_MAX, waterMu0At } from './aqueous-data.js';
+import { H2O as WATER_MU25, IONS as ION_TABLE, silverChlorideAt, T25, T_MIN, T_MAX, WATER_EPSR as EPSR25, waterAt, waterMu0At } from './aqueous-data.js';
 import { bernoulli } from './kernels/bernoulli.js';
 import { equationTerms, levelOf } from './level.js';
 import { ownerOf } from './api.js';
@@ -213,8 +215,8 @@ function drive(fn, { V, I, R }) {
 
 // (src/data.js's, its refusals a KitError as the rest of the kit's, not a RangeError)
 /**
- * A semiconductor's library piece (Green's silicon, Sze's Ge and GaAs) at T (K, 150 to 500; 300 by
- * default), stamped with the T its data are for: e⁻ and h⁺ and the material (named name, or material).
+ * A semiconductor's library piece (Green's silicon, Sze's Ge and GaAs) at T (K, 150 to 500; without it
+ * 300 K's, which compile moves to the device's T), stamped with the T its data are for: e⁻ and h⁺ and the material (named name, or material).
  * @overload
  * @param {'Si' | 'Ge' | 'GaAs'} name
  * @param {{ T?: number, material?: string }} [opts]
@@ -417,13 +419,7 @@ export function tabulate(f, opts) {
 // --- data: aqueous ions and metals, 1.x's table (src/data.js, every entry's source there and in docs/data.md)
 const freeze = (table) => Object.freeze(Object.fromEntries(Object.entries(table).map(([k, v]) => [k, Object.freeze(v)])));
 /** Aqueous ions at 25 °C: z, D (m²/s, infinite dilution, CRC), μ° (J/mol, Wagman et al.). @type {Readonly<Record<string, Readonly<{ z: number, D: number, mu0: number }>>>} */
-export const IONS = freeze({
-  'H+': { z: 1, D: 9.311e-9, mu0: 0 }, 'Li+': { z: 1, D: 1.029e-9, mu0: -293.31e3 }, 'Na+': { z: 1, D: 1.334e-9, mu0: -261.905e3 },
-  'K+': { z: 1, D: 1.957e-9, mu0: -283.27e3 }, 'Ag+': { z: 1, D: 1.648e-9, mu0: 77.107e3 }, 'Cu2+': { z: 2, D: 0.714e-9, mu0: 65.49e3 },
-  'Zn2+': { z: 2, D: 0.703e-9, mu0: -147.06e3 }, 'Fe2+': { z: 2, D: 0.719e-9, mu0: -78.9e3 }, 'Fe3+': { z: 3, D: 0.604e-9, mu0: -4.7e3 },
-  'OH-': { z: -1, D: 5.273e-9, mu0: -157.244e3 }, 'Cl-': { z: -1, D: 2.032e-9, mu0: -131.228e3 }, 'NO3-': { z: -1, D: 1.902e-9, mu0: -111.25e3 },
-  'SO42-': { z: -2, D: 1.065e-9, mu0: -744.53e3 }, 'ClO4-': { z: -1, D: 1.792e-9, mu0: -8.52e3 },
-});
+export const IONS = ION_TABLE;
 /** Liquid water's μ° at 25 °C (J/mol). */
 export const H2O = WATER_MU25;
 /**
@@ -435,19 +431,15 @@ export function waterMu0(T) {
   requireAqueousT('waterMu0', T);
   return waterMu0At(T);
 }
-export const WATER_EPSR = 78.3;
+export const WATER_EPSR = EPSR25;
 /** Metals' resistivities (µΩ·cm, 293 K) and conductivities (S/m). @type {Readonly<Record<string, Readonly<{ rho: number, conductivity: number }>>>} */
 export const METALS = freeze(Object.fromEntries(Object.entries({ Ag: 1.587, Cu: 1.678, Au: 2.214, Al: 2.65, Zn: 5.9, Li: 9.28, Pt: 10.5 }).map(([name, rho]) => [name, { rho, conductivity: 1e8 / rho }])));
-const HOPPING = ['H+', 'OH-'];
 function requireAqueousT(fn, T) {
   need(num(T) && T >= T_MIN && T <= T_MAX, `${fn}: T is ${T}; its data move with temperature from ${T_MIN} to ${T_MAX} K (0 to 50 °C), and T is in K (37 °C is 310.15)`);
 }
-// (water's viscosity, Korson, Drost-Hansen and Millero 1969 eq. 5; its ε, Malmberg and Maryott 1956: 1.x's)
-const waterViscosity = (T) => { const t = T - 273.15; return 1.002e-3 * Math.exp(Math.LN10 * ((1.1709 * (20 - t) - 0.001827 * (t - 20) * (t - 20)) / (t + 89.93))); };
-const waterEpsr = (T) => { const t = T - 273.15; return 87.74 - 0.40008 * t + 9.398e-4 * t * t - 1.41e-6 * t * t * t; };
 
 /**
- * Aqueous ions' library piece at T (K, 273.15 to 323.15; 298.15 by default): species (cRef 1 M) and
+ * Aqueous ions' library piece at T (K, 273.15 to 323.15; without it 25 °C's, which compile moves to the device's T): species (cRef 1 M) and
  * the water material (epsr 78.3 at 25 °C; 0 for a strictly neutral electrolyte).
  * @param {string[]} names
  * @param {{ epsr?: number, material?: string, T?: number, D?: Record<string, number> }} [opts]
@@ -455,26 +447,22 @@ const waterEpsr = (T) => { const t = T - 273.15; return 87.74 - 0.40008 * t + 9.
  */
 export function aqueous(names, opts) {
   options('aqueous', opts, ['epsr', 'material', 'T', 'D']);
-  const { epsr, material = 'water', T = T25, D = {} } = opts ?? {};
+  const { epsr, material = 'water', T, D = {} } = opts ?? {}, at = T === undefined ? T25 : T;
   need(Array.isArray(names) && names.length > 0, "aqueous: give a list of ions, e.g. aqueous(['Na+', 'Cl-'])");
-  requireAqueousT('aqueous', T);
+  requireAqueousT('aqueous', at);
   need(isObj(D), "aqueous: D maps ion names to diffusivities at T, m²/s, e.g. { 'H+': 1.1e-8 }");
   for (const [name, d] of Object.entries(D)) {
     need(names.includes(name), `aqueous: D.${name}: not one of the ions asked for (${names.join(', ')})`);
     need(num(d) && d >= 0, `aqueous: D.${name} is ${d}; give a diffusivity in m²/s`);
   }
   need(epsr === undefined || (num(epsr) && epsr >= 0), `aqueous: epsr is ${epsr}; give a relative permittivity ≥ 0 (0: strictly neutral, its double layers a face's diffuse: { epsr })`);
-  const moved = Math.abs(T - T25) > 0.01, scale = (T / T25) * (waterViscosity(T25) / waterViscosity(T));
-  const species = [], entries = {};
-  for (const name of names) {
-    const ion = IONS[name];
-    need(ion, `aqueous: no data for '${name}' (the library has ${Object.keys(IONS).join(', ')})`);
-    need(!(moved && HOPPING.includes(name) && D[name] === undefined), `aqueous: ${name} at ${T} K: it moves by proton hopping, which water's viscosity doesn't scale, so give its D at T (D: { '${name}': … }, m²/s; ${ion.D} is 25 °C's)`);
-    species.push({ name, z: ion.z, cRef: 1000 });
-    entries[name] = { D: D[name] ?? (moved ? ion.D * scale : ion.D), mu0: aqueousIonMu0(name, T, ion.mu0) };
-  }
-  const eps = epsr ?? (moved ? (WATER_EPSR * waterEpsr(T)) / waterEpsr(T25) : WATER_EPSR);
-  return { species, materials: { [material]: { epsr: eps, species: entries, T, mu0T: T } } };
+  for (const name of names) need(IONS[name], `aqueous: no data for '${name}' (the library has ${Object.keys(IONS).join(', ')})`);
+  const water = waterAt(names, at);
+  for (const [name, d] of Object.entries(D)) water.species[name].D = d;
+  return {
+    species: names.map((name) => ({ name, z: IONS[name].z, cRef: 1000 })),
+    materials: { [material]: { ...water, ...(epsr !== undefined && { epsr }), ...(T === undefined && { data: { solvent: 'water', T: 'device' } }) } },
+  };
 }
 
 /**
@@ -754,8 +742,10 @@ export function trap(lib, opts) {
   const added = [empty, full].filter((s) => !lib.species.some((sp) => sp.name === s)).map((s) => ({ name: s, z: zOf[s] }));
   // the filled state's μ° an electron's μ at n₁ above the empty one's: half full at n = n₁
   const states = { [empty]: { D: 0, mu0: 0, cRef: density }, [full]: { D: 0, mu0: el.mu0 + RT * Math.log(level1 / cRefE), cRef: density } };
+  // (its level and n_i are this T's, so the material stays there: it no longer follows the device's)
+  const { T: _, ...data } = mat.data ?? {};
   const out = {
-    library: { species: [...lib.species, ...added], materials: { ...lib.materials, [m]: { ...mat, species: { ...mat.species, ...states } } } },
+    library: { species: [...lib.species, ...added], materials: { ...lib.materials, [m]: { ...mat, ...(mat.data && { data }), species: { ...mat.species, ...states } } } },
     bulkReactions: [
       { equation: `e- + ${empty} = ${full}`, kf: { [m]: 1 / (tauN * density) } },
       { equation: `${full} + h+ = ${empty}`, kf: { [m]: 1 / (tauP * density) } },

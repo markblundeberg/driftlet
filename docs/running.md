@@ -358,8 +358,8 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   the new device at the state's own drive, as `solve({ from })` does on its own device.
   ([Internals](internals.md#carry-regrid-and-edit) has the rules.)
 
-A change of temperature comes with its materials, as one edit:
-`dev.edit({ T: 350, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si })`.
+A change of temperature is `dev.edit({ T: 350 })`, where the library's pieces were made without a `T`. One made at a `T`
+comes with it, in the same edit: `'materials/Si': semiconductor('Si', { T: 350 }).materials.Si`.
 
 ## Results
 

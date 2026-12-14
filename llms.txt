@@ -173,9 +173,9 @@ dev = next;
   potential.
 - **A double layer at a face** (`diffuse`) wants its edge cell wider than the layer, several nm at 10 mM, or
   it's refused; one resolved on the grid (ε > 0) wants cells inside its Debye length.
-- **Temperature.** The library's data are for 25 °C (its semiconductors for `T: 300`); at another T, make the
-  material there: `semiconductor('Si', { T })`, 150–500 K; `aqueous(names, { T })`, 0–50 °C. A live change is
-  one edit: `dev.edit({ T: 350, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si })`.
+- **Temperature.** The library's numbers follow the device's `T` (silicon 150–500 K, water 0–50 °C);
+  a live change is an edit: `dev.edit({ T: 350 })`. A formula that reads a piece's numbers wants it made
+  there: `semiconductor('Si', { T })`, `aqueous(names, { T })`.
 - **A closed cell's steady state is the dead one:** salts mixed, a battery flat, a nerve run down. To watch it
   get there, or to start from what's written, `advance()` cold, from the `c0` (a species one side holds none of
   at a trace, 1e-6).
@@ -262,10 +262,10 @@ A definition is one plain object, JSON-able:
   capacitance: { C: 10, zeroCharge } }` (`zeroCharge` sets its flat band), its contact `ohmic({ carriers: ['e-'], V })`,
   its charge `r.electrodes['oxide|gate'].charge`. The electrons it gathers come from the source, a port at the surface: `ports: { source: { region: 'Si', window:
   [L - 1e-9, L], terminal: 'e-', V: 0, species: { 'e-': 'equilibrium' } } }`.
-- **A nerve's membrane** is the face between its two solutions. With `hh = hodgkinHuxley({ T })`, `'out|in': {
-  capacitance: { C: 0.01 }, diffuse: { epsr: 85 }, gates: hh.gates, gating: { ...hh.gating, inside: 'in' },
-  species: { ...hh.species, 'A-': 'blocked' } }` (A⁻ the cell's own anions), the solutions `{ epsr: 0 }`, a bath at
-  each end; a pulse of `I` at the inside's fires it.
+- **A nerve's membrane** is the face between its two solutions. With `hh = hodgkinHuxley({ T })` (a squid's: at
+  `T: 280` to 298 it fires, at 310 barely), `'out|in': { capacitance: { C: 0.01 }, diffuse: { epsr: 85 },
+  gates: hh.gates, gating: { ...hh.gating, inside: 'in' }, species: { ...hh.species, 'A-': 'blocked' } }` (A⁻ the
+  cell's anions), the solutions `{ epsr: 0 }`, a bath at each end; a pulse of `I` at the inside's fires it.
 - **Drives are controls of the call, not part of the device.** A terminal is held at `V`, driven by a current
   `I` (open circuit is `I: 0`), or held behind a resistance (`V` with `R`, Ω·m²; `r.terminals[name].V` is then
   the device's side of it). The definition's contact gives the default; a call's `V: { right: 0.4 }`,
