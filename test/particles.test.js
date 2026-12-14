@@ -371,3 +371,20 @@ test('a dot in a flat potential diffuses at its material\'s D: the mean-square h
     within(msd, want, `${graded ? 'graded' : "the material's"} D ${D}: mean-square displacement`, sd);
   }
 });
+
+// A battery host: lithium put in at one end and taken out at the other, through two electrolytes held 60 mV apart.
+test('in a battery host, the dots fill its lithium\'s profile, cross it at its flux, and come and go at each end at the reaction\'s rates', () => {
+  const L = 2e-6, cMax = 3e4, skin = L / 40, port = (window, V) => ({ region: 'host', window, terminal: 'Li+', area: 1 / skin, V, reactions: [{ equation: 'Li+ + e- = Li', k0: 1e-2 }] });
+  const def = { T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'Li', z: 0 }, { name: 'e-', z: -1 }], materials: { host: { conductor: { species: 'e-', conductivity: 100 }, inserted: { Li: { D: 1e-14, mu0: 0, cMax, g: -1 } } } },
+    regions: [{ name: 'host', material: 'host', length: L, c0: { Li: 0.5 * cMax } }], contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, V: 0 } }, ports: { one: port([0, skin], 0.03), other: port([L - skin, L], -0.03) }, grid: { hmin: L / 80, hmax: L / 80 } };
+  const r = solved(def), mid = r.x.length >> 1, J = r.flux.Li[mid];
+  assert.ok(r.c.Li[0] > 1.5 * r.c.Li.at(-1) && J > 0, `${r.c.Li[0]}, ${r.c.Li.at(-1)}, ${J}`);
+  const sw = particles(r, { species: ['Li'], dots: 400, cells: 10, random: seeded(11) }), h = L / 10, { mean, T: time, events } = run(sw, 'Li', (h * h) / 4e-14, 4000);
+  sw.expected('Li').forEach((n, k) => assert.ok(Math.abs(mean[k] / n - 1) < 0.06, `cell ${k}: ${mean[k]} dots, expected ${n}`));
+  const n = (J * time) / sw.weight.Li, { up, down } = sw.crossed.Li;
+  for (const k of [2, 5, 8]) within(up[k] - down[k], n, `net across boundary ${k}`, Math.sqrt(up[k] + down[k]));
+  assert.ok(events.made >= n && events.unmade >= n, JSON.stringify([events, n]));
+  // (and how fast they jitter: a host's one-way rate across a boundary is D·c_max·√(θ(1 − θ)·θ′(1 − θ′))/h at rest, the geometric mean of the two counted)
+  const k = 5, th = [4, 5].map((q) => sw.expected('Li')[q] * sw.weight.Li / h / cMax), oneWay = (1e-14 * cMax * Math.sqrt(th[0] * (1 - th[0]) * th[1] * (1 - th[1]))) / h;
+  assert.ok(Math.abs(Math.sqrt(up[k] * down[k]) / ((oneWay * time) / sw.weight.Li) - 1) < 0.1, `${Math.sqrt(up[k] * down[k])} one way, ${(oneWay * time) / sw.weight.Li}`);
+});
