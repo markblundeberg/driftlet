@@ -3653,8 +3653,8 @@ function advanceRun(model, state, drive = {}, options = {}) {
 // (own: E less what came in carried on alone, where over 1× came in; else what the sum grew by)
 const isSmall = (p) => p.beside !== undefined || (p.after !== undefined && Math.abs(p.error) <= 0.1 * Math.abs(p.current));
 const chainsOwn = (model, p, what) => p.ratio > 3 && (isSmall(p) || ((p.own ?? p.ratio - p.carriedIn) <= 3 && Math.abs(p.error) <= (what === 'voltage' ? model.VT : 0.1 * Math.abs(p.current))));
-// (and a rerun that has its own share inside the promise has nothing left for another to do)
-const broughtOnly = (p) => p.ratio > 3 && p.own <= 3;
+// (and where what came in is over the promise by itself, another rerun has nothing to do)
+const broughtOnly = (p) => p.ratio - p.own > 3;
 function broughtIn(model, r, options) {
   const p = r.ok && r.diagnostics?.currentPromise, over = !p ? [] : [[p, 'current'], [p.voltage, 'voltage']].filter(([q, what]) => q && chainsOwn(model, q, what));
   if (!over.length) return r;
