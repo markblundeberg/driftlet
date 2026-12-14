@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, retime } from '../src/index.js';
-import { aqueous, ohmic, statusLine } from '../src/kit.js';
+import { aqueous, ohmic, semiconductor, statusLine } from '../src/kit.js';
 
 // an oxide film of slow vacancies and quick electrons, as a memristor's page has it
 const T = 300, L = 20e-9, film = () => compile({ T, species: [{ name: 'e-', z: -1, cRef: 1000 }, { name: 'Vo', z: 2, cRef: 1000 }],
@@ -112,4 +112,56 @@ test('a run that falls behind its page says so, by either clock, and a long call
   const caught = dev.advance({ from: counted.r, by: 1e-6, promise: false, ...num });
   assert.equal(said((k, t) => t + 10, 0, 1, caught).at.length, 0);
   assert.equal(said((k, t) => t + 10, 0, 1, retime(counted.r, 0)).at.length, 1);
+});
+
+// (a budget that runs out just after a step was turned back ends the frame on the step before it: that step's currents, not the turned-back one's.
+// The clock a budget reads is a counter here, so that it stops among the same steps on any machine)
+test('a frame says the current that flows at its end, wherever its budget stopped it', (t) => {
+  let reads = 0;
+  t.mock.method(performance, 'now', () => (reads += 0.5));
+  const diode = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: 0.166 }, { name: 'p', material: 'Si', length: 1e-6, acceptors: 0.0166 }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ I: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }], grid: { hmin: 2e-9, hmax: 4e-8 } });
+  const frame = 1e-8, P = 3 * frame, hi = 100, given = (at) => { const x = at % P; return x < P / 4 ? (4 * hi * x) / P : x < (3 * P) / 4 ? hi - (2 * hi * (x - P / 4)) / P : 0; };
+  let s = diode.solve(), turned = 0;
+  for (let n = 0; n < 60; n++) {
+    const r = diode.advance({ from: s, to: (Math.floor(s.time / frame + 1e-6) + 1) * frame, I: { right: { t: [0, P / 4, (3 * P) / 4, P], values: [0, hi, 0, 0], repeat: true } }, promise: false, budgetMs: 1 });
+    assert.ok(r.ok, r.reason);
+    if (!r.done && r.diagnostics.rejected) turned++;
+    assert.ok(Math.abs(r.terminals.right.current - given(r.time)) < 1e-6 * hi, `frame ${n}, t = ${r.time} s: ${r.terminals.right.current} A/m², given ${given(r.time)}`);
+    s = r;
+  }
+  assert.ok(turned > 3, `${turned} frames ended after a step turned back`);
+});
+
+test('a load alone keeps the source, on a terminal held at its voltage or behind another load', () => {
+  const R = 1e-2, dev = compile({ T: 298.15, library: [aqueous(['Na+', 'Cl-'], { epsr: 0 })], regions: [{ name: 'w', material: 'water', length: 1e-5, c0: { 'Cl-': 100 } }],
+    contacts: Object.fromEntries(['left', 'right'].map((side) => [side, ohmic({ carriers: ['Na+'], V: 0, phi: 'bulk' })])) });
+  const loaded = dev.solve({ V: { right: 0.05 }, R: { right: R } }), held = dev.solve({ V: { right: 0.05 } });
+  assert.ok(loaded.ok && held.ok, loaded.reason ?? held.reason);
+  for (const next of [10 * R, R / 10]) {
+    const both = dev.solve({ from: loaded, V: { right: 0.05 }, R: { right: next } });
+    for (const alone of [dev.solve({ from: loaded, R: { right: next } }), dev.advance({ from: loaded, by: 10, R: { right: next }, promise: false })]) {
+      assert.ok(Math.abs(alone.terminals.right.current / both.terminals.right.current - 1) < 1e-3, `${alone.kind}: ${alone.terminals.right.current}, ${both.terminals.right.current} with V named`);
+      assert.equal(alone.state.controls.V.right, 0.05);
+    }
+  }
+  // (taken away, the terminal is at the source; put before a terminal held at 0.05 V, that is its source)
+  assert.equal(dev.solve({ from: loaded, R: { right: 0 } }).terminals.right.V, 0.05);
+  const put = dev.solve({ from: held, R: { right: R } });
+  assert.ok(Math.abs(put.terminals.right.current / loaded.terminals.right.current - 1) < 1e-9 && put.state.controls.V.right === 0.05, `${put.terminals.right.current}`);
+});
+
+// (a frame that ends where a step is a few of the clock's grains long starts the next on a whole one, its history that far out of step: under the
+// promise, 55 times rtol off at 300 s, and nothing said)
+test('a jump late on the clock, read soon after in budgeted frames, keeps the promise one call keeps', (t) => {
+  t.mock.method(performance, 'now', ((reads) => () => reads++)(0));
+  const diode = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: 0.166 }, { name: 'p', material: 'Si', length: 1e-6, acceptors: 0.0166 }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }], grid: { hmin: 2e-9, hmax: 4e-8 } });
+  const rest = diode.solve(), drive = { V: { right: 0.6 } }, want = diode.advance({ from: rest, by: 1e-10, ...drive, rtol: 1e-5 }).terminals.right.current;
+  for (const clock of [30, 300]) {
+    let s = retime(rest, clock), n = 0, r;
+    const to = clock + 1e-10;
+    do { r = diode.advance({ from: s, to, ...drive, budgetMs: 0 }); assert.ok(r.ok, r.detail); s = r; n++; } while (!r.done && n < 5000);
+    assert.ok(Math.abs(r.terminals.right.current / want - 1) < 1.5e-3, `at ${clock} s: ${r.terminals.right.current} for ${want} A/m², in ${n} frames`);
+  }
 });

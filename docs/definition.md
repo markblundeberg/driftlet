@@ -465,16 +465,16 @@ twice as fine, and says how far off each reading is on this one
 ([`gridErrors`](checking.md#how-far-off-the-grid-is)). For a transient,
 [check the whole run](checking.md#checking-a-result) on a finer grid.
 
-- **A cold solve says where its grid makes a reading wrong**, code `grid.error`: a current, a
+- **A solve says where its grid makes a reading wrong**, code `grid.error`: a current, a
   voltage, a supply or a reaction's total off by more than 1%, with which way and about how much
   ("the right contact's current reads about 8% too small"), estimated from the solution itself
   ([how](internals.md#the-grids-error)). The warning carries `error` (signed, in the reading's unit)
   and `regrid`, a grid that should bring it under 1%, ready for `dev.regrid(warning.regrid)`. Where a
   double layer lies inside one cell, that grid gives it the `hmin` it needs. A blocking contact's charge is warned of
   too, since in a steady state it has nothing else to read. Any other
-  stored charge isn't (`gridErrors` has it). A solve from a state, a
-  slider's, isn't judged so (but for a salt running out, `grid.depleted`, below, and wherever `grid.debye` or `grid.drift` speaks), so read
-  the warnings of the page's first solve.
+  stored charge isn't (`gridErrors` has it). Every solve is judged, a slider's too: a grid right where the page opens can be
+  too coarse at the slider's end. That takes about half a millisecond a solve, 4 at most on
+  the devices in these docs.
 - **A double layer or junction the grid doesn't resolve is warned of**, code `grid.debye`, where
   its cell against its local Debye length passes the point at which that kind of layer was
   measured to be 1% off; `r.gridLayers` lists every charged layer with its cell, Debye length

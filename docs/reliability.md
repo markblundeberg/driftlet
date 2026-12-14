@@ -179,8 +179,8 @@ What's been measured:
 
 The laws hold on any grid, so nothing in a result's books says the grid is too coarse
 ([why](numerics.md#grid-error)). For a steady state, driftlet estimates it from the answer itself:
-[`check(r).gridErrors`](checking.md#how-far-off-the-grid-is) is each reading's signed error, and a cold solve
-warns, `grid.error`, where a current, voltage, supply or reaction total is off by over 1%, or a blocking contact's charge. What's been measured (12
+[`check(r).gridErrors`](checking.md#how-far-off-the-grid-is) is each reading's signed error, and a solve
+warns, the page's first or a slider's, `grid.error`, where a current, voltage, supply or reaction total is off by over 1%, or a blocking contact's charge. What's been measured (12
 December 2026, each estimate against the same device on cells 8 and 16 times finer, extrapolated, or 16 and 32 where those hadn't settled):
 
 - **Random devices.** 591 cold solves: 90 devices from each of five stress families (electrodes, cells, junctions,

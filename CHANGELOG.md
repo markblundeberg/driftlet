@@ -3,209 +3,99 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
-## Unreleased
+## 2.8.0 (2026-12-14)
 
-- **A page that hands each frame a waveform of its own keeps up.** With `promise: false`, a ramp a frame from the last value to the slider's, or
-  a sine cut into pieces, restarted from the smallest steps every time: a memristor's film at 25 ms a frame ran 10 ms of its time in 60 frames
-  on a free computer, and now runs 1.9 s. Frames cost about what the same drive costs as one call. Points a waveform goes straight through no longer count as
-  corners there.
-- **Ramps frame after frame no longer slow to a stop under the promise** (the default). Once one frame had rerun for its accuracy, each swing of
-  the drive made the next frames' steps shorter; and a frame whose waveform ended a rounding short of `to` could be refused inside that
-  rounding. A supercapacitor under a slider's ramps was, on its thirteenth frame, and now runs on.
-- **A frame whose budget ends among steps too short for the clock goes on past them.** Just after a jump, or as a battery fills up, steps are far
-  shorter than the clock can tell apart late in a run (a Daniell cell stepped at 570 s), and a frame stopped there was refused as `advance.clock`, or
-  the next as `invalid transient history`. It now takes those few steps, as one call does, and a full battery says it is full.
-- **A battery run to full or empty can be let go.** Filled or emptied in frames until it refused, a battery couldn't go on from its last state
-  with the current back at 0: `advance.stopped`, and the page's run was over. It now rests, or charges back, from there. At high currents the refusal names the
-  limit (`limit.full`) where it said "couldn't get this run started", and the current it says the battery takes no longer comes out above the
-  one that had just filled it: it counts how the host's own curve slows its diffusion.
-- **A run that falls behind its page says so,** `advance.behind`: ten frames in a row stopped by `budgetMs`, each asking for a new end, at under
-  half the speed asked for. `statusLine` shows the learner "This computer can't keep up", with the speed, and the author's `fix` says how much of
-  the device's time a frame does reach.
-- **`live()` tells `onresult` of a change refused among others.** Where several `set()`s and `edit()`s were taken together and one was wrong, only that
-  call's promise said so. `onresult` now hears of it too, after the answer to the rest, so a page that listens only there shows it.
-- **A slider moved on a paused run no longer clears the page's warnings.** The carried frame came back without them. `carry()` of a transient now says
-  what the model can't describe at that state, and `live().edit()` keeps what was said of the run.
-- **`live(def, { worker })` given a Worker itself,** not `true` or a function, stopped answering after `define()`: it closed the Worker its new device was in.
-- **A run that an edit has thrown says what helps.** Where `advance()` can't start from a carried state, its `fix` was to change the drive more gently; it's now to
-  solve on the edited device first, or to edit in smaller steps.
-- **`live().edit()` answers sooner.** Carrying the state onto the edited device also worked out what a page would show of it, currents and all, which the solve
-  then replaced. It's now left out: over the shipped devices the carry takes about 60% of the time it did, an eighth to a third in a neutral electrolyte,
-  to the same answers. `carry()` itself is as it was.
-- **A spectrum at open circuit.** `impedance()` about a terminal held at `I: 0` was refused below a hertz or so for a diode, an LED and a solar cell,
-  where the same device held at its voltage answered. It now reads those points so: at a held current the response is the same one.
-- **A large step of a voltage is taken,** where one was refused as `advance.jump` with "ramp it over a short time": the thin-film transistor's gate from 0 to
-  1 V or more.
-- **A transistor's mobility can be changed past pinch-off.** The edit was refused as charging the film, over an end with next to no electrons in it.
-- **A `lineChart` of one curve shows its `label`.** It was left out, so a page that marked its only curve `label: 'formula'` said so nowhere on the plot.
-- **Letting go of a drive mid-decay, and running on to rest, takes a half to a seventh of the steps** where the call before had been read
-  mid-decay and had to rerun: its careful steps went on for a current long gone by the time it was read. Frames through a decay take the
-  same steps as before, and every current keeps its promise.
-- **`solve()` finds its way where it used to say "couldn't find a steady state here".** A semiconductor in water with no supply, a catalyst or
-  a carrier lifetime at the top of its slider, a photoanode in the dark, a cell at open circuit, a current past a switch's turning point: a fresh solve could refuse a setting
-  that small steps from a nearby one reached. It now takes those steps itself, and better ones first. On a page that met 611 refusals over 253
-  settings of its sliders there are none. A setting with no answer is still refused, after a little more work.
-- **A probe can sit on a face between two regions.** `record: { probes: [{ x, quantity: 'phi' }] }` refused a point that fell exactly on one, so an
-  axon cut into regions and read every millimetre showed nothing. The left side is read unless `region` names the other, and where the
-  two sides differ the warning `record.face` says what each has. A last probe a rounding past the device's end reads the end.
-- **A kick to an axon cut into regions** (`advance`, a current or voltage that jumps) was refused at some lengths of its pieces ("ramp it over a short
-  time instead"). The jump had been found; it was asked for more digits than it has.
-- **A cold `advance()` at no current starts though its rest can't be found.** A glucose strip with little glucose and little enzyme refused before its first
-  step, looking for the steady state of a fuel that burns away for good. It starts at the voltage its `c0` gives the open electrode.
-- **Behind a large resistance that no steady current can pass,** a solve loaded to a voltage far from open circuit gives the device at its source's voltage.
-- **A membrane between double layers (`diffuse`) rests quickly.** Once a pulse was over and its layers uncharged, an `advance()` through the
-  rest ran itself again in tiny steps (36,000 where 180 do), or stopped for want of steps: an ion's excess in the layer was held to a
-  thousandth of itself as it went to zero. It's now held as tightly as the voltages that set it. Currents are as accurate as before.
-- **`dissipation(r)` answers while the device moves.** An `advance()`'s result was refused; now a battery charging or a nerve firing shows where
-  its power goes on every frame: what each layer, reaction and contact burns, as before, and beside it `stored`, what each species, field and
-  capacitor takes up or gives back. `run` is the same book in joules since the run began, along a chain of calls: into the wires, into each
-  layer, and left in the device. A drive that jumps onto a capacitor loses half the source's work at once, and says so, and `stepError` is what
-  the time steps themselves leave, the run's error bar. Every `advance()` takes about 3% longer for it. See
-  [while it moves](docs/checking.md#while-it-moves).
-- **`stability()` can say `stable` behind a resistor,** and at a held current. It found every mode it looked for dying away there and
-  answered `undecided`, unable to show there was no other. Where the device would settle with that terminal held at its voltage, it now
-  counts what the drive lets grow, from the terminal's response at every frequency, and decides either way, `branch()`'s marks with it;
-  the result's `code` is then `stability.counted`. The bistable page's solid lines are now stable ones. See
-  [stability](docs/impedance.md#stability).
-- **What a warning says is now for the learner, and what to do about it has moved.** `message` (and a refusal's `reason`) told the page's
-  reader to write `dev.regrid(warning.regrid)`. It now says what on the screen can't be trusted and by how much, in plain words, and
-  ends in its code, `(grid.error)`; the remedy, with its numbers, is in a new field, **`fix`**. The wording of every `message` and `reason`
-  has changed, and `message`, `fix`, `detail` and `reason` may be reworded again: they are prose. `code` and the named fields are stable, and a
-  number a warning's `fix` works out is now one of those: a grid as `regrid`, for `dev.regrid(w.regrid)`, else under its option's name (`offset`, `mu0`,
-  `maxStep`, `rtol`, …). `unitWarnings`' paths are in `fix` and `where`. docs/codes.md lists what each code asks for.
-- **Every point of `branch()` has `I`,** the terminal's current, as every event has: `br.points.map((p) => [p.V, p.I])` is the curve whatever is held.
-- **`statusLine(r)`** (driftlet/kit) is the line of text a page owes its reader: why there's no answer, or what can't be trusted in the one
-  shown, `''` where nothing is wrong. It takes a result, `live()`'s `info` or a caught error, and logs each `fix` to the console.
-- **Fewer false alarms about the grid.** `grid.debye` and `grid.drift` are rules of thumb; at a steady state, warm solves too, the grid's
-  own error estimate now judges what they doubt. Where it finds every current, voltage and reaction within 1%, they are notes: 29 of 109 on random
-  devices, each confirmed on a finer grid. Where a reading is off, `grid.error` says by how much, beside `grid.drift` too, and after a
-  slider's move. A plate's charge still speaks, and a layer that something reacts in.
-- **A note where no plot would show it:** Boltzmann statistics 5 mV off or less, standard potentials for a temperature within 2 K, a
-  held charge an edit moved by 1% or less, a split of the current that can't be read.
-- **A film behind a high barrier no longer keeps the level it started at.** Two films joined through a barrier some 50 RT high or more, with
-  only a very slow reaction to set what is in one of them, came back from `solve()` as steady with that film where the cold start had put it,
-  its levels up to 0.6 V off: 106 of 1,600 random stacks of films, 19 of them under an `errorBound`. `solve()` now finds such a part and
-  solves for it; where it can't, it refuses (`solve.slow`), saying which species, where, and how long they would take to settle. No other
-  answer has changed, and some refusals have become answers: a device whose flows "don't balance closely enough to trust" because of such a part
-  is solved for it too, four in five of those among the same stacks. An `errorBound` now holds for such a part's level as well. And the result says how long
-  the device would need to get there (`solve.slow`, a warning): often longer than anyone has.
-- **`lineChart` takes `bands` and `lines`:** shaded, named stretches of x (a layer, a light's on time), and a dashed, named line at one x or one y
-  (a threshold, a textbook value, the moment shown).
-- **The long reference pages are split, each read whole in one call,** and llms.txt is shorter; docs/device.md and docs/templates.md are now maps of them.
-- **A limiting current that creeps past its limit says so.** In a strictly neutral salt with nothing else to carry the current (a lone
-  AgNO₃, the water beside an ion-exchange membrane, a battery's electrolyte), coarse cells let more through than the solution could: on
-  cells a tenth of the layer the "plateau" read 11% high at 1 V and went on climbing, with no word from a sweep or a run (only a first, cold solve
-  was judged). Every verb now warns, `grid.depleted`, with how much too large the flow reads and the `hmin` that mends it. No result has
-  changed; the default grid is 0.3% off there, and quiet. A refusal's limiting current (`limit.depleted`) is now the solution's, where it was the
-  grid's: 159 A/m² on any cells, not 193 on the coarsest.
-- **A double layer (`diffuse`) whose salt has run out says that,** `limit.depleted`, with the current that can reach it. It was refused as
-  `grid.layer`, asking for a longer cell, whose sweep then passed 18% over the limit.
-- **`SHE` in a bath is a hydrogen electrode at the bath's own pH, an RHE,** and now warns so off 1 M H⁺ (`definition.she`): iron's 0.751 V read 1.165
-  at pH 7. The warning gives the `offset` that reads SHE; `RHE` is the same electrode under its own name, and quiet. For E against SHE at a place,
-  `level(r, SHE, { standard: true })`: kit.md said `level(r, SHE)`.
-- **Two more slips are named:** an adsorbate's `mu0` written as an adsorption energy alone, so that nothing adsorbs
-  (`definition.adsorbate-mu0`, with the number meant), and a `diffuse` layer drawing more ions to the surface than a solution holds
-  (`statistics.concentrated`).
-- **device.md's squid axon fired by itself:** its axoplasm held 450 mM Cl⁻, and has 40. If you copied its compositions, take kit.md's. The page's
-  "membrane potential" is now what electrodes in the two baths read, and its Tafel slopes are by the direction a reaction is written.
-- **An electrode driven far past what its double layer lets through** (an analytic `diffuse` layer repelling the reactant) could stall: there
-  the rate sits at the layer's limit, and its slopes were rounding, or `NaN` from some 16 decades past it. Both are right now, at any drive.
-- **A membrane that holds a charge starts from its solutions.** With a `sheetCharge`, or an ion adsorbed on it (`inner`), between strictly
-  neutral solutions, a cold `advance()` (how a cell without a pump is started) was refused, calling a neutral `c0` charged. It now starts with
-  the charge's counter-ions in its diffuse layer, drawn from the cell beside it.
-- **A current set at a sluggish electrode starts.** A battery nearly empty, or with a small `k0`, set charging from rest was refused at once
-  ("the voltage jump at t=0: Newton stalled"): its voltage moves by half a volt in that instant, and now does.
-- **A battery holds exactly the lithium its current brought, and no longer stalls on a steep curve.** Where a host's `ocv` table has a corner at a
-  point, a sharp drop or a nearly flat stretch, each time step stored a little more or less lithium than had passed: 10⁻⁹ to 10⁻⁶ of the sites a leg
-  for one random battery in ten, 6·10⁻⁴ at worst; and one in a hundred was refused partway, or took thousands of steps. The charge now closes to
-  rounding and they run. The same for Frumkin's isotherm near g = −4 (a host's `g`, an adsorbed ion's), a sharp `redlich-kister`
-  and `debye-huckel` near its limit. A current switched on at a filling where the reaction is very slow (above such a drop) starts too.
-- **A battery at rest is on its own curve, however slow or fast its reaction there.** Above a steep drop of its `ocv` curve, where the reaction
-  can be 10⁻¹⁵ of its usual, the open-circuit voltage came back up to 0.26 V off (with `solve.unbounded`) or was refused, and `impedance()`
-  gave no point; behind a large resistance a fast reaction left it up to 0.7 V from its source, with no warning. All are exact now.
-- **Vapours through a stagnant gas solve** (`maxwellStefan`, three gases or more, two held at one end and the third blocked there): the
-  textbook's acetone and methanol rising through air was refused, asking for a smaller `c0` whatever it was.
-- **`debye-huckel` starts nearer its limit.** A 2:1 or 3:1 salt past some 50 mM by the limiting law (`a` 0), or less in a solvent of lower
-  permittivity, could find no first guess between two baths, even two alike.
-- **An electrode port with something on its surface** (`surface`) takes an edit: nudging its `capacitance` or `area` threw "Cannot read
-  properties of undefined", and lengthening its region past a `window` that stays put changed the coverage in the window's last cell, to as
-  much as twice what it was, or refused. The coverage now stays as it is, on an electrode a film has passivated too.
-- **Ferri/ferrocyanide solves cold.** An electrode under an analytic `diffuse` layer whose couple is a multivalent anion refused a cold
-  `solve()` at a voltage, in 10 or 100 mM of salt, more often than not; it's now started once more with its double layer balanced.
-- **A cold `advance()` that finds no rest says so.** At a held current or behind a resistance, where the device's rest couldn't be found, it
-  threw "Cannot access 'time' before initialization" (since 2.6.0) in place of a refusal.
-- **A diode at a held current, or behind a resistance, solves cold** where its current is nothing until most of a volt: a gallium arsenide
-  one with a surface velocity at a contact was refused at any current it passes, though it solved at the voltage.
-- **A floating base with traps solves.** A p–n–p or n–p–n of a wide-gap semiconductor whose middle layer has no contact, with a `trap()` in
-  it, had no steady state found in half of the cases tried, even at zero bias.
-- **A voltage clamp holds at any voltage.** Hodgkin and Huxley's gates at +80 mV and up, or −135 mV and down, had no steady state found at
-  one voltage in two there: an open gate's balance was asked for more digits than a number has.
-- **`particles()` draws a Hodgkin–Huxley membrane.** Ions crossing by a `conductance` hopped across as if the membrane weren't there
-  (or, with both sides drawn as seas, never crossed). They now cross each way at the channels' own one-way fluxes, Ussing's ratio, as a
-  permeability's do. So do a contact's `velocity`, `conductance` and `exchange`, which were drawn as an open end, and a port's links.
-- **The templates' constants are measured ones, with their source, or say what they were chosen to show.** Fe³⁺/Fe²⁺ on platinum has one `k0`
-  everywhere, 0.05 mol/(m²·s), where three templates had 1e-3, 1e-2 and 10, and its solutions are acid, as Fe³⁺ needs. The voltammogram shows the
-  reversible limit and real platinum beside it (peaks 58 and 100 mV apart). The battery particle is NMC811's: at 1C its
-  reaction costs more voltage than its diffusion, and 5C delivers half the charge. Silver reacts at its measured rate.
-- **The lamp-off template no longer lights silicon past what it can do.** 10¹⁸ cm⁻³ of pairs gave 0.95 V, with Auger recombination left out. It
-  now makes 10¹⁷, Auger in, and the lifetimes read off the curve are the ones put in. (Its 0.400 V after 160 µs was wrong: the line printed 0.374.)
-- **Silicon's sunlight on another semiconductor warns** (`light.silicon`): `siliconSunlight({ material: 'GaAs' })` gave GaAs 40 mA/cm² of pairs, and
-  the most it can have is 31.9.
-- **`describe()`'s dielectric relaxation time** is ε/σ. A p-type layer's was too short, 3 times in silicon and 21 in GaAs.
-- **One beam through several materials is one light source:** `light: { blue: { flux: 1e-3, alpha: { AlGaAs: 2e7, GaAs: 1e6 } } }`, each
-  material's α and no `material`. It is absorbed along its path, so what a window layer takes doesn't reach the layer behind it, and a
-  thickness slider on either moves both. Written as the documentation had it, one source for each material, each took the whole beam,
-  and a photon made up to two pairs with nothing said. That spelling means two beams, as it did, and now asks whether you meant one
-  (`definition.beam-twice`, in `describe()` and on the result). A beam's result also says where its photons went: `r.light.blue.absorbed`,
-  by region, and `transmitted`.
-- **Light works under Fermi–Dirac statistics,** and every other statistics model. A lit, heavily doped cell warned that its carriers were too
-  dense for Boltzmann statistics and said to use Fermi–Dirac, which any light in that material then refused.
-- **A contact's barrier written with the wrong sign, or from the wrong band's edge, says so** (`definition.barrier`): `zeroCharge: -0.85` put
-  10¹⁴ times what silicon's band holds at the plate, and two warnings blamed the statistics and the grid. The documentation now says what
-  a barrier is on p-type silicon: `zeroCharge: E_g − φ_B`. There the n-type φ_B makes a barrier 0.8 V high out of one of 0.3, unwarned still:
-  that is a device too.
-- **Six more templates** (docs/templates.md): a light-emitting diode, an ion-exchange membrane between two salts, a lit semiconductor in water, an
-  electrochromic film, a nerve given two kicks, and one axon with a stretch of its sodium channels blocked.
-- **A cutoff stops a run however the run is called.** With `until`, a frame that happened to end within `rtol` of its level (26 µV)
-  forgot which side it came from, and the loop ran on past the cutoff without a word: a battery charged past its limit. A lamp switched
-  on just short of the level did the same inside one call. The state now carries what was watched, through frames, calls to times of
-  your own, clones, a Worker and a `carry`.
-- **A current limit already passed as a source is switched on** behind an `R` stops the run at that instant; it was found a
-  step late, or with a fixed `step` not at all.
-- **Two conditions met in one long step** stop at the first, also where its reading had come back by the step's end.
-- **A pulse that ends where the call does is over for the next call,** whether that names it or not (`solve` too). Left out, a lamp
-  pulsed to `to` stayed on.
-- **`live`: `set()` of one control leaves the others as the last frame left them.** It put back what the last `set()` had named: after
-  `advance({ V: { right: 0.7 } })`, moving the left slider sent the right one back to its old value.
-- **The warning for a waveform dropped half way** (`advance.waveform-dropped`) reaches a page from a Worker and from a cloned state too,
-  and `advance.past-waveform` is said once there.
-- **Square waves over several periods.** On a plate at a held voltage, a square of 1 ms refused at 10 ms ("its time steps stopped working"),
-  where the end of one period and the start of the next differ in their last digit.
-- **A short frame of a fast wave with a far `to`** took seconds listing the wave's edges; it takes a step's time. A wave too fast for a
-  late clock hung, and is refused (`advance.clock`).
-- **`check(r)`** called a run at a held current that stopped at a cutoff or a budget one where "matter or charge was made or lost": it
-  counted the current to the end asked for.
-- **The demo pages say what they show.** Every sentence was read against its own simulation, and some two dozen were mended: the voltammetry page
-  opens on a voltammogram's peaks, bistability on its three crossings, and each mended sentence is quoted in a test that checks it.
-- **An impedance says where its grid is too coarse, and how far off it is.** A plate at its zero of charge holds no double
-  layer, so nothing warned of one, yet its capacitance is all in the response: on the default grid a blocking cell of 0.1 M salt,
-  1 mm long, read its capacitance 450 times too large in silence, and a Stern electrode lost the minimum of its C–V curve.
-  `impedance()` now reads the layers its own signal charges and warns (`grid.debye`, `signal: true`) where they put Z off by over 2%:
-  "the impedance reads 400 times too small at 1 Hz, and is over 2% off up to 10000 Hz", with the `regrid` that mends it. The size
-  is Macdonald's closed form's to 1%. `stability()` says the same of a mode such a layer slows.
-- **`check(r).ok` is now `false` for a steady state the device would leave,** however exactly it solves the equations (a new item, `stability`).
-  An axon held at a current it fires at solves to a smooth steady curve, every other item right, and no axon would sit there; nor would a
-  folded curve's middle leg be kept. It fails with how soon it would leave. Undecided is `?`
-  and fails nothing. It adds about a fifth to a check's time; `refine: false` leaves it out, as does `stability: false`.
-- **`check(r)` compares each terminal's charge,** and fails where the grid's own estimate puts a reading off by over twice `tol`, also where the
-  finer solve agrees. A plate's charge 560 times too large passed, with both saying so. A check that passed may now fail: the reading was off.
-- **`stability({ contour: true })` counts the growing modes of strictly neutral (ε = 0) devices** open to a bath, the squid axon's membrane among them:
-  a page can show where it is stable before it fires, not only where it isn't.
-- **A weakly charged plate's charge has its error sized** (`grid.error`), at a millivolt and below too.
-- A branch's folds, Hopf points and end have the terminal's `I` beside its `V`. A charge far off is said to be so many times too large or small, whatever its sign.
-  `grid.drift` on a steady state speaks of the current, not of a moving packet.
-- **Two demo pages rebuilt:** a Daniell cell with real beakers, which holds its voltage until the copper runs out, and a double layer behind
-  its compact layer, so the slider is the electrode's own potential. Bistability gained an oscillator.
+Fewer pages that say "no answer", silent errors that now speak, and warnings written for the person reading the page. If you use a battery's
+voltage table, `until` in a frame loop, or a square wave, update.
+
+**What may look different on a page that works**
+
+- **Every `message` and `reason` is reworded.** They told a page's reader to write `dev.regrid(warning.regrid)`; they now say, in plain words, what
+  on the screen can't be trusted and by how much, ending in their code, `(grid.error)`. What the page's author can do is in a new field, **`fix`**,
+  and docs/codes.md lists it by code. All of these are prose and may be reworded again; `code` and the named fields are stable, and a number
+  a `fix` works out is one of them (`regrid`, `offset`, `maxStep`, …).
+- **`check(r).ok` is false for a steady state the device would leave** (a new item, `stability`): an axon held at a current it fires at, a folded
+  curve's middle leg. `stability: false` leaves the item out. It's also false where a terminal's charge is off by over twice `tol`: a plate's, 560 times
+  too large, used to pass.
+- **Small errors are notes, and false alarms are fewer.** The grid's two rules of thumb, `grid.debye` and `grid.drift`, now ask the grid's own error
+  estimate first.
+
+**Wrong, and silent**
+
+- **A slider hears that its grid is too coarse.** Only a page's first solve was judged by the grid's own estimate (`grid.error`), so a page that opened well and was
+  dragged to a slider's end showed a wrong number in silence: a junction's supply, 56% too large. Every `solve` is judged now. It costs about half a
+  millisecond, and a curve of 100 points takes 12 to 31% longer.
+- **A battery holds exactly the lithium its current brought.** At a corner of its `ocv` table each time step stored a little more or less than had
+  passed, up to 6·10⁻⁴ of the sites, and one battery in a hundred stopped partway. The same for Frumkin's isotherm near g = −4 and a sharp `redlich-kister`.
+- **A battery at rest is on its own curve.** Above a steep drop of its `ocv`, where the reaction is very slow, the open-circuit voltage could be 0.26 V off (with
+  a warning), and behind a large resistance a very fast reaction left it up to 0.7 V off, with none.
+- **A cutoff stops a run however the run is called.** With `until`, a frame that ended within 26 µV of its level forgot which side it came from, and
+  the loop charged past it. Under `promise: false` the last rows of its record could come out of order, and a cutoff close to a battery's limit could be looked for
+  for minutes.
+- **A frame stopped by its budget could report a current that wasn't flowing,** under `promise: false`: that of a time step it had just turned back, 15 A/m²
+  where 11 was given. Its voltages and its state were right.
+- **`R` named alone changes the load and keeps the source.** The source moved instead, to hold the current as it was, so a page's load slider did nothing.
+- **A film behind a high barrier no longer keeps the level it started at.** Two films joined through some 50 RT or more, one fed only by a very slow
+  reaction, came back as steady with that film where the cold start put it, up to 0.6 V off. `solve()` now solves for it and says how
+  long the device would take to get there (`solve.slow`), or refuses.
+- **A limiting current that creeps past its limit says so** (`grid.depleted`). In a salt with nothing else to carry the current, cells a tenth of
+  the layer let 11% too much through, and a sweep never said it. The warning sizes it and gives the grid that mends it.
+- **An impedance says where its grid is too coarse, and by how much.** A blocking cell at 0 V read its capacitance up to 500 times too large on the
+  default grid: the layer holds nothing at rest, so nothing warned.
+- **One beam through two materials was absorbed twice** as the documentation had it written. It is now one light,
+  `light: { blue: { flux: 1e-3, alpha: { AlGaAs: 2e7, GaAs: 1e6 } } }`, absorbed along its path; the old spelling asks whether you meant one beam.
+- **`live`: `set()` of one control put another back** to an older value, after a frame had moved it. And a pulse that ended where a call did left
+  the lamp on in the next.
+- **`live`: an edit on a paused run cleared its warnings,** and a change refused among others taken with it never reached `onresult`: it has a call of its own
+  now. Given a Worker itself, `live` no longer falls silent after `define()`.
+- **`particles()` drew a Hodgkin–Huxley membrane as open water.** Ions now cross at the channels' own rates.
+- **`SHE` in a bath is a hydrogen electrode at the bath's own pH:** off 1 M H⁺ it warns, and gives the `offset` that reads SHE. `RHE` is the same electrode by
+  its own name.
+- Also named now: a contact's barrier with the wrong sign or from the wrong band (`definition.barrier`), an adsorbate's `mu0` on the wrong scale, silicon's
+  sunlight on another semiconductor, and a double layer denser than a solution can be.
+
+**Refused, and answered now**
+
+- **`solve()` finds its way where it said "couldn't find a steady state here":** a semiconductor in water with no supply, a cell at open circuit, a diode at
+  a held current or behind a resistance, a floating base with traps, ferri/ferrocyanide under `diffuse`, a voltage clamp past +80 mV, three vapours. One
+  page met 611 refusals over its sliders' 253 settings; now none.
+  A setting with no answer is refused later than before, typically in 0.7 s on a page's device and 3 at worst, where it took up to 0.5.
+- **A light whose product has nowhere to go is told at once,** `steady.filling`: "the light 'sun' keeps making holes, and nothing in the device takes them
+  back". And a current past a limiting one is named, with the current that can be held, in devices with slow parts too.
+- **A probe can sit on the face between two regions,** and an axon cut into regions takes a kick. Where the two sides differ, `record.face` says what each has.
+- **A square wave of 1 ms no longer stops at 10 ms,** and a fast wave with a far `to` no longer takes seconds to start.
+- **Runs start** from a rest that can't be found, at a nearly empty battery, and beside a charged membrane.
+- **Frames that each bring their own waveform keep up.** A memristor's page reached 10 ms of its time in 60 frames, and now 1.9 s: frames cost about what
+  one call does. Ramps frame after frame under the promise no longer slow to a stop.
+- **A battery run past full or empty in a live page** says which limit it met and can be let go or turned round; it blamed the clock, and the run was over.
+  A cell stepped late in a run goes on too.
+- **A square wave no longer stops a run played in frames** where one of its jumps falls within the clock's rounding of a frame's end.
+- **A transistor's gate can be stepped by volts,** any large step of a voltage being taken in parts where it was refused (`advance.jump`), and its mobility changed
+  past pinch-off. **A spectrum at open circuit** answers below 1 Hz for a diode or a solar cell.
+- **Runs come to rest quickly:** a membrane between double layers takes 180 steps where it took 36,000.
+- **A hardware slider under `live` answers sooner,** by up to two thirds in a neutral electrolyte.
+- **Light works under Fermi–Dirac** and every other statistics model.
+
+**New**
+
+- **A page that can't keep up says so,** `advance.behind`: after ten frames in a row stopped by `budgetMs`, `statusLine` shows "This computer can't keep up",
+  and the author's `fix` says how much of the device's time a frame does reach.
+- **`dissipation(r)` answers while a device moves:** what each layer and reaction burns, what each store takes up (`stored`), and the same in joules since
+  the run began (`run`). A source switched onto a capacitor loses half its work, and the book says so. See [while it moves](docs/checking.md#while-it-moves).
+- **`stability()` can say `stable` behind a resistor** and at a held current, by counting what the drive lets grow at every frequency, and `contour: true`
+  decides the squid axon's rest.
+- **`statusLine(r)`** (driftlet/kit) is the line of text a page owes its reader: why there's no answer, or what can't be trusted, `''` where nothing is wrong.
+- **`lineChart` takes `bands` and `lines`** (a layer, a threshold), and one curve alone shows its `label`.
+- **Every point of `branch()` has `I`.** A beam says where its photons went, `r.light[name].absorbed` and `transmitted`.
+
+**The documentation**
+
+- **Each page is read whole in one call:** the long ones are split (docs/device.md and docs/templates.md are maps now), and llms.txt is a fifth shorter.
+- **Six templates:** a light-emitting diode, an ion-exchange membrane, a lit semiconductor in water, an electrochromic film, a nerve kicked twice, an axon with a
+  stretch numbed.
+- **The templates' constants are measured, with their source, or say what they were chosen to show.** If you copied the electrode, the lamp or the battery particle, or
+  device.md's squid axon (it fired by itself), take them again. Silicon recombines at traps, so a diode shows its ideality of 2.
+- **The demo pages say what they show,** every sentence read against its simulation. The Daniell cell has real beakers, and the double layer its compact layer.
 
 ## 2.7.0 (2026-12-13)
 

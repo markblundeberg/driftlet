@@ -734,6 +734,8 @@ const COLD_STEPS = 100;
 // What a jump's projection may take, where the caller names no maxIterations: a current let go from far past its reaction's exchange current, a battery's at its
 // limit, brings an overpotential of 80 RT down an exponential, 1/α RT an iteration.
 const JUMP_ITERATIONS = 120;
+// The grains of the clock a step is long where a frame may end on it (the budget's stop, in the steps' loop).
+const GRAINS = 128;
 // each terminal whose V is an unknown at the voltage the c0 written gives it with no current (Map terminal → V̂), or null
 // where the start's chain finds none
 function seedVoltages(model, controls) {
@@ -994,6 +996,13 @@ function attemptRun(model, state, drive, options, control, leases) {
   let changes, eqn, energy, dtLast = 0, lastStep = 0, switched = false, relit = false, lastTried = Infinity;
   let open = null, opening = null; // (the opening, and the last one's once a step was accepted below where it began: openingNext, below)
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
+  // The last accepted step's ledger, kept where an attempt that may be turned back would write over it, and put back where the call ends on that step.
+  const ledgerKept = [coarseI, coarseD, coarseSupply, coarseTies].map((v) => [v, new Float64Array(v.length)]);
+  let resolutionKept = 0;
+  function lastLedger(keep) {
+    for (const [v, kept] of ledgerKept) if (keep) kept.set(v); else v.set(kept);
+    if (keep) resolutionKept = currentResolution; else currentResolution = resolutionKept;
+  }
   // Each carried Gauss row's allowance (state.gaussAllowance, per row, 0 elsewhere): the largest floor,
   // rowTol·gross + levelTol·sensitivity, the row has had at a state of this trajectory since its residual was
   // last set absolutely. A step carries that residual unrepaired (step-equation.js, its head), so it is a
@@ -2806,7 +2815,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // ---- until (src/until.js): each condition's reading, at a state the steps reached ----
   // (a V: its unknown, or the drive's where held. A current: the drive's where held; under the promise the state's
   // reading, as the result's; else the step's ledger's)
-  let met = null, sought = 0;
+  let met = null, sought = 0, overrun = 0;
   const watch = opts.until ? watcher(opts.until.map((c) => ({ ...c, terminal: model.terminals[c.terminal].name, anew: c.of === 'current' && kinds[c.terminal] !== 'I' })), opts.until.map((c) => (c.of === 'V' ? (opts.rtol + opts.atol) * model.VT : opts.rtol * Math.abs(c.level) + currentAtol[c.terminal]))) : null;
   const watched = new Float64Array(opts.until?.length ?? 0), untilI = new Float64Array(nT);
   const currents = watch && opts.until.some((c) => c.of === 'current' && kinds[c.terminal] !== 'I');
@@ -2871,7 +2880,16 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (fixed && diagnostics.accepted > 0 && !apart) {
           return underflowFail(`step size underflows at t=${time}: the accepted step of ${dtLast.toPrecision(3)} s leaves the clock unchanged (resolution ${clockResolution(time).toPrecision(3)} s)${lastRejection()}. Shift the state and drive to a clock near zero with retime`, { kind: 'clock' });
         }
-        if (apart && !(rejecting && time + step === time)) {
+        // (nor, for a while, among steps the clock tells apart only coarsely: the next call starts on a whole grain of it, and where a step is a few
+        // of them long its history is that far out of step, a current by percents. The steps after a jump grow past that in a few dozen. A run
+        // whose steps stay so short is cut all the same, but for a promise no frame could keep)
+        const fine = !(dtLast > 0) || Math.min(dtLast, depth >= 2 && hOldest > 0 ? hOldest : Infinity) >= (promised ? GRAINS : GRAINS / 4) * clockResolution(time);
+        const coarse = apart && !fine && overrun++ < 2000;
+        if (apart && !fine && !coarse && promised && dtLast < (GRAINS / 8) * clockResolution(time)) {
+          return underflowFail(`step size underflows at t=${time}: steps of ${dtLast.toPrecision(3)} s are too few of the clock's grains (${clockResolution(time).toPrecision(3)} s) for a frame to end among them and keep its promise${lastRejection()}. Shift the state and drive to a clock near zero with retime`, { kind: 'clock' });
+        }
+        if (apart && !coarse && !(rejecting && time + step === time)) {
+          if (rejecting && diagnostics.accepted > 0) lastLedger(false);
           budgetStop = { elapsed, time };
           break;
         }
@@ -3021,6 +3039,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const stalled = recordStall(attempts, false, h);
     if (stalled) return stalled;
     diagnostics.accepted++;
+    if (control.budget) lastLedger(true);
     const cut = sought > 0 || nearly;
     if (watch) { const k = watch.commit(h, watched); if (k >= 0 && !met) met = { k }; sought = 0; }
     rejecting = 0;
@@ -3148,8 +3167,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     // step end where this one did)
     if (!(fixed && landed && Math.abs(endTau - proposal) > rounding)) stepIndex++;
     if (stepWatch.ends) stepWatch.ends.push(end);
-    // (a record ends on the moment)
-    if (met && recorded && recorded[trace.next] !== end) recorded.splice(trace.next, 0, end);
+    // (a record ends on the moment, after the times this step passed on its way there, read from its interpolant)
+    if (met && recorded) {
+      let last = trace.next;
+      while (last < recorded.length && recorded[last] < end) last++;
+      if (recorded[last] !== end) recorded.splice(last, 0, end);
+    }
     const readsBefore = diagnostics.landingReadings ?? 0;
     if (recorded) record(h, qStep, denseTrace, hBefore);
     if (denseState) { tiesBefore.set(coarseTies); tiesBeforeOk = true; }
@@ -3534,7 +3557,9 @@ function attemptRun(model, state, drive, options, control, leases) {
       // solve's state, no history, keeps none: its next call's steps begin in the form by the start's own
       // rule, "A start no step produced")
       ...(dtLast === 0 && preferAnchor && (budgetStop || jumpedOnly || state?.history?.gaussFirst === true) && { history: { gaussFirst: true } }),
-      ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
+      // (none where a condition was met, or the call ended, among steps shorter than the clock tells apart: times that don't say the
+      // step are no history to go on from, and the next call starts afresh)
+      ...(dtLast > 0 && older.time < time && Math.abs(time - older.time - dtLast) <= 4 * Number.EPSILON * Math.max(Math.abs(time), Math.abs(older.time)) && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
         // (a budget stop or a completed per-step frame carries the proposal separately from the
         // accepted step. A completed frame ending on a breakpoint leaves a fresh start.)
         ...(!fixed && (budgetStop || (!promised && accepted && !atBreakpoint)) && { next: step }),
@@ -3544,7 +3569,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         ...((passL.some((x) => x > 0) || postUntil.some((x) => x >= time)) && { passage: { L: Array.from(passL), post: Array.from(postL), until: Array.from(postUntil) } }),
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
         // the last two steps and their floors)
-        ...(milne && depth > 0 && { milne: { depth, step: hOldest, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor],
+        ...(milne && depth > 0 && (depth < 2 || tOldest < older.time) && { milne: { depth, step: hOldest, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor],
           stores: stored.map((v) => Float64Array.from(v)), plates: plated.map((v) => Float64Array.from(v)), committed: [...committed] } }) } }),
     },
   };

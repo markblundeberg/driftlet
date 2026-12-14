@@ -64,6 +64,16 @@ test('the current let go, or turned round, from any state a page is left holding
   }
 });
 
+// (the steps there are shorter than the clock tells apart, and the last three times were handed on as a history that contradicts itself)
+test('a cutoff met in the last moments before a limit leaves a state to go on from', () => {
+  const dev = film(0.03), rest = retime(dev.solve({ I: { right: 0 } }), 1e3);
+  for (const above of [4, 4.6, 4.9, 5.1]) {
+    const r = dev.advance({ from: rest, by: 30, I: { right: 2 }, until: { V: { right: { above } } }, promise: false });
+    assert.ok(r.ok && r.stopped, r.detail);
+    for (const I of [0, 2]) { const on = dev.advance({ from: r, by: 1, I: { right: I }, promise: false }); assert.ok(I ? on.code === 'limit.full' : on.ok, `past ${above} V at ${I} A/m²: ${on.detail}`); }
+  }
+});
+
 // (read through the metal's link, or at the reactions, whose two ways cancel there, the row for its V is rounding, and every step fails)
 test('a battery fills through the cliffs of a measured curve, to its cutoff', () => {
   for (const k of [31284, 37331]) {

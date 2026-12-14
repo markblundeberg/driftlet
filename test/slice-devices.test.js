@@ -116,11 +116,11 @@ test('isomers A ⇌ B, closed: the equilibrium ratio from μ°, the total held, 
   }
 });
 
-test('a floating base held only by leaks 1e-24 of its own conductance refuses, saying why, never converges wrong', () => {
+test('a floating base held only by leaks 1e-24 of its own conductance is solved at their balance, and Newton alone, which would stop elsewhere, is seen to be wrong', () => {
   // 1.x's newton.test.js device: n/p⁺/n GaAs without recombination, the base's holes reaching the
   // contacts only through the n layers (n_i²/N ~ 1e-5 per cm³). Every row passes its own test with
-  // the base at the emitter's level; where its leaks balance is 0.24 V below at −0.3 V (that test's
-  // Slotboom check). Solving it needs the islands round, not in the slice: Kirchhoff says so.
+  // the base at the emitter's level; where its leaks balance is 0.24 V below at −0.3 V. The walk from its
+  // open circuit finds it, the base's stretch on a row of its own.
   const GaAs = { T: 300, epsr: 13.1, species: { 'e-': { D: 0.021974199818470205, mu0: 0, cRef: 0.7804533615717079 }, 'h+': { D: 0.0010340799914574212, mu0: 137395.11294359344, cRef: 11.623773470216928 } } };
   const contact = (V) => ({ V, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' });
   const def = {
@@ -129,11 +129,13 @@ test('a floating base held only by leaks 1e-24 of its own conductance refuses, s
     contacts: { left: contact(0), right: contact(-0.3) },
   };
   const model = compile(def), r = solve(model, null, {});
-  assert.equal(r.ok, false);
-  // (the base's hole stretch: its two exchanges, read back at the held boxes, don't balance;
-  // Kirchhoff sees the same island in the currents, and refused first while each contact's supply
-  // was a multiplier slot)
-  assert.match(r.reason, /Kirchhoff fails|doesn't balance/);
+  assert.ok(r.ok, r.reason);
+  // (by the leaks: each n layer passes holes as 1/∫n dx, from e^(V_h/V_T) at the base to its contact's own)
+  const s = solution(model, r.state), base = s.x.findIndex((x) => x > 5e-7), n = s.c['e-'], VT = model.VT, leak = [0, 0];
+  for (let k = 0; k < s.x.length - 1; k++) leak[k < base ? 0 : 1] += ((s.x[k + 1] - s.x[k]) * (n[k] + n[k + 1])) / 2;
+  const [gl, gr] = leak.map((x) => 1 / x), level = VT * Math.log((gl + gr) / (gl + gr * Math.exp(0.3 / VT)));
+  assert.ok(Math.abs(s.V['h+'][base] - level) < 1e-3, `${s.V['h+'][base]} V, its leaks balance at ${level}`);
+  assert.ok(Math.abs(s.terminals.left.current + s.terminals.right.current) < 1e-9 * Math.abs(s.terminals.left.current));
   // without the correction and Kirchhoff tests, the same Newton "converges" there, wrongly; its
   // first factor's probe says the matrix is singular to working precision for a generic forcing
   const blind = solve(model, null, {}, { stepTol: 1e300, kirchhoffTol: 1e300 });

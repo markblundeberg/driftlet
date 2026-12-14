@@ -815,9 +815,9 @@
     "pn diode (258 nodes): a slider step, 0.3 → 0.31 V warm, its profiles read": {
       "ms": 7.21,
       "factorizations": 6,
-      "solves": 10,
+      "solves": 11,
       "refinementSteps": 0,
-      "applies": 7,
+      "applies": 8,
       "work": 41322,
       "iterations": 5
     }

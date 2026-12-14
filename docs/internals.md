@@ -833,6 +833,11 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
 - `concentrationAtol`, the excursion weight past 40 RT, and the zero-crossing scale Z are in
   advance.js's head. Excursions are kept by class of reference, not by terminal: rows × classes a
   step, where a myelinated axon has 162 ports at one voltage.
+- **Where a budget may stop a run:** on an accepted step, its own ledger returned (a turned-back attempt writes over it), and not among
+  steps under 128 of the clock's grains (32 under `promise: false`): the next call starts on a whole grain, and a history of steps a few
+  grains long was 55 times `rtol` off at 300 s. It steps on, up to 2,000 steps; a promise no frame can keep there is refused (`advance.clock`).
+- **A wave's knot within 16ε of a call's end or start is that end, or that start** (api.js `ends`): a frame's clock counts one way and
+  the wave's another, and the few ticks between were no segment to step in.
 - **A frame that begins on a knot** (`promise: false`) restarts with BE at the step its state proposes
   (`history.next`), as a knot inside a call does. **Rejected: from `startingStep`:** the smallest box's crossing
   time, 1e-12 s on a 0.1 nm grid, and 26 doublings a frame. A knot the drive goes straight through is none:
@@ -1002,21 +1007,45 @@ each stretch's balance, slow processes, one flux along each stretch, no slow par
   one first:** linear levels mix concentrations geometrically, and a trace's level starts far enough
   off to stall Newton. The refusal then names the staged route (edit and carry from a larger trace).
 
-**The last retries** run after a refusal alone, so nothing that solves moves by a bit, and within
-1,500 iterations, or what the policy had spent.
+**Nothing to look for.** A combination of species that every reaction, exchange and free current keeps, and that a
+held current or a light feeds at a net rate, changes for ever whatever the state (`noSteadyState`, from facts.js's
+conserved combinations, the dark device's for a light: `fedCombinations`). It's exact, so it's asked first, in a few
+milliseconds: `steady.charging`, `steady.filling`.
+
+**The last retries** run after a refusal alone, so nothing that solves moves by a bit, each within a share of work
+(`TRY`). Work is the factors' Σ m³/30 and a pass over the rows for each solve, refinement and iteration, which a Newton
+run's time follows within about a factor of two where iterations alone are 36 apart between devices; a thousand passes
+are some 0.35 ms. Some 220 answers they had found on 18,000 solves (bench's families to 2 V either way and at currents
+and loads, a page's sliders, random film stacks), and what each had needed, in thousands of passes:
+
+| try | answers | half by | 9 in 10 by | the most | its share |
+| --- | --- | --- | --- | --- | --- |
+| at its source | 8 | 400 | 2,300 | 2,300 | 2,500, its walk 2,000 since its last step |
+| from the state given | 25 | 200 | 1,300 | 2,900 | 1,200 since its last step |
+| in densities | 122 | 30 | 700 | 24,000 | 700 |
+| from its other end | 17 | 16 | 20 | 460 | 500 |
+| from elsewhere | 38 | 170 | 450 | 670 | 1,200 since its last step |
+| the march | 10 | 600 | 990 | 990 | 400, or 2,000 after a ramp |
+
+**Rejected: one cap on them all,** 1,500 iterations: densities spent 5,000 to 20,000 of these before a walk that needed
+200 had its turn, and a true refusal took seconds. **Rejected: going on to the others where a walk from the state given
+stalled:** twice in 18,000 that found an answer, off the state's branch and at 2,600 and 24,000.
 - *Densities* (`densityStep`). A minority carrier's level climbs an exponential: an injected flux is
   constant while the conductance that carries it off grows as the density, so Newton's δ is the flux
   over a conductance 1e20 times too small, and scaled to the cap it freezes φ̂ with θ at 1. Each level
-  takes ln of what its density would grow by past one e-fold, and at most one e-fold down; φ̂ takes
+  takes ln of what its density would change by: past one e-fold up, and down, where a level tens of RT too high would
+  come down one an iteration. φ̂ takes
   λδ. **Rejected: a walk in V alone,** what a person does by hand: it needs a drive that solves, and at
-  some settings none near does. **Rejected: a fall of up to 10 RT:** where φ̂'s part of δ is long, the
-  linear row asks for a density below zero, and the level runs away from its root.
+  some settings none near does. **Rejected: a fall of up to 10 RT where a density below zero is asked:** that is φ̂'s part of
+  δ overshooting, and the level runs away from its root; it falls one e-fold.
 - *At its source* (`atItsSource`). Behind a resistance that no steady current can pass, V is in no row
   to better than Kirchhoff's resolution times R, a tenth of a volt at 1e9 Ω·m² with every check
   passing, so those are solved held, and no other retry is for them.
 - *The walk* starts at the state given (`fromState`), so the answer stays on its branch; cold (`fromElsewhere`), at
   the open circuit, which a device finds by itself, then at shares of the way from equal voltages, then half a
-  volt to a side.
+  volt to a side. A step that passes takes Newton 7 iterations, and 97 in 100 no more than 12, so it has 12 before it's
+  taken in densities. **Rejected: 50,** on stiff cells the whole share, with densities' 11 behind it. One whose rows pass
+  and whose stretches don't balance goes on from where it is (`lastParts`), before the same step is tried from elsewhere.
 
 **The march** runs where the ramp stalled before a hundredth of a held current, and at any fraction
 behind a resistance: a wide gap's junction is 0.3 V from its rest at 1e-4 of its current. Where
@@ -1101,7 +1130,7 @@ light-homotopy.test.js, hbt.test.js, solve-work.test.js.
 
 `grid-error.js` estimates how far each reading of a steady solution is from the continuum's, sign
 and all, from the solution and the factor Newton left (its head has the method). `grid-voice.js`
-says it: a cold solve's warning `grid.error` (api.js `withGridError`) and `check(r)`'s `gridErrors`.
+says it: a solve's warning `grid.error`, cold or from a state (api.js `withGridError`), and `check(r)`'s `gridErrors`.
 A caller passes an observer under the symbol `ACCEPTED` (steady.js); Newton calls it at each state
 it accepts, with the live factor, and the solve returns the same bits with one as without.
 
@@ -1126,7 +1155,8 @@ row or a terminal's cut sums the transfers that cross it. A law's row takes $`-\
 readings too, and the whole answer can be there (a cubic potential over its fixed charge is exact at
 every node, with both plates' charges off).
 
-**Conserved amounts.** The target is the solved state's own amount (`'kept'`). With `cold: true` the
+**Conserved amounts.** The target is the solved state's own amount (`'kept'`). With `cold: true`, or where the
+state still holds what a cold start takes from c0 (`holdsSeeds`: a slider's solve from one), the
 estimate also counts what the seeds miss of the definition's c0, which no reading of the final state
 shows, nor a carry to a finer grid. An amount kept within one box (a trap's states, fixed sites) is
 the definition's at every point, so its defect is the integral over the box against the node's
@@ -1143,7 +1173,7 @@ reading that is the small difference of two parts' errors can have the wrong sig
 these.
 
 <a id="a-neutral-salt-running-out"></a>**A neutral salt running out** (`grid.depleted`, conditions.js `thinned`). The estimate is linear, and
-where a current empties a wall node its level is many RT off: no number, and a solve from a state or a step isn't
+where a current empties a wall node its level is many RT off: no number, and a step isn't
 judged by it at all. There the field goes as 1/c, and Scharfetter–Gummel's constant one passes too much: for a
 binary salt's blocked co-ion, $`N h/D = (c_0 + c_1)\ln(c_1/c_0)`$ where the solution has
 $`2(c_1 - c_0)`$, unbounded as $`c_0 \to 0`$ (first order in h at a limiting current). How much is exact
@@ -1469,6 +1499,7 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 | `limit.depleted` | a held current past what a species can carry. `solve`: the ramp up to it closed to within 1% on a stall whose last state had an electrode's reactant under 1% of its most, or had lost (1000-fold) ions that carry at least half the current there. `advance`: the state it stopped at has run out, and that ramp from it runs out of the same thing in the same place, or the contact's only carrier is gone. What was as scarce at the start doesn't count, nor a semiconductor's carriers. Either's current is the grid's less what its cells passed over the solution's (`gridPasses`). Held at either: an analytic layer past its form where all its ions are under 1% of their most in the region (`drained`), the current the one at the face |
 | `limit.full` | a host's surface within 1e-4 of full or empty, where this call drove it |
 | `steady.charging` | a held current with no way out of the device: no steady state |
+| `steady.filling` | a light that makes (or uses up) what no reaction, contact or free current takes back: no steady state, whatever its rate |
 | `solve.not-found`, `solve.unverified`, `solve.slow`, `solve.start`, `solve.budget` | no answer found (how far the ramp got, where it moved); an answer whose flows don't balance; a part of the device that only very slow flows set, and Newton on its balance didn't find where it ends; no first guess; `budgetMs` spent (`done: false`) |
 | `advance.stopped`, `advance.runaway`, `advance.drifted` | the steps stop converging (with what had gone by then, where something had); the same with a held current's voltage running away, and nothing more known; the steps reach the end with more carried rounding than a state may have |
 | `advance.start`, `advance.jump`, `advance.steps`, `advance.clock`, `advance.accuracy` | the cold start, or a jump, not taken in one solve; `numerics.maxAttempts` spent on steps that pass; a clock too late for steps so short; a reading past its promise |
@@ -1521,7 +1552,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 
 | Code | Said where | note |
 | --- | --- | --- |
-| `grid.error` | a cold `solve()`: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); and any steady solve where `grid.debye` or `grid.drift` speaks; silent beside those and `grid.depleted` where it has no number | crowded |
+| `grid.error` | a `solve()`, cold or from a state: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); silent beside `grid.debye`, `grid.drift` and `grid.depleted` where it has no number | crowded |
 | `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box); from `impedance()` and `stability()`, one [only the signal charges](#a-layer-only-the-signal-charges) | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate); crowded |
 | `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate) |
 | `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the concentration its fluxes should use up, Σ\|N\|h/D, and the cells don't, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
@@ -1575,13 +1606,13 @@ in conditions.js, beside each constant.
 ##### A rule of thumb and the estimate
 
 `grid.debye` and `grid.drift` read a cell against a layer's thickness or a drift: rules that know no answer, worst cases measured on
-other devices. At a steady state [the grid's estimate](#the-grids-error) knows this one's, so the facade asks it wherever one speaks, warm
-too (api.js `withGridError`). Where it has judged what they doubt, every flow within 1% (or the one that isn't named by `grid.error`),
+other devices. At a steady state [the grid's estimate](#the-grids-error) knows this one's, and judges them too (api.js
+`withGridError`). Where it has judged what they doubt, every flow within 1% (or the one that isn't named by `grid.error`),
 and for a plate every charge too, the rule becomes a note, if what is drawn wrong, half a cell of a layer or the
 scheme's shift of a swept profile, is under 1% of its region: a line's width. Elsewhere it speaks as it did: an estimate past its
 own range, a plate's charge, a layer that fills the plot, a transient; and a layer where a bulk reaction passes over 1% of a
 species' ledger, whose peak on few cells the estimate can miss (a depletion layer's recombination: a current 3 to 7% off, called right).
-It costs a warm solve some 2 ms on 110 nodes, where a rule speaks and nowhere else. rules-overruled.test.js holds all this on random
+rules-overruled.test.js holds all this on random
 devices against finer grids.
 
 Tests: warnings.test.js, warning-words.test.js, rules-overruled.test.js, status-line.test.js, definition-cautions.test.js.

@@ -90,6 +90,8 @@ first two.
   cells of a 100 µm cell it read 33% high at 2 V, on twenty 15%. `grid.depleted` reads the ideal ions' own sum, and here
   the solvent's friction stands in D's place: the ions' friction with one another cancels in the sum, so the same
   accounting should hold with c_S/(c_T·Đ_iS). `check(r)`'s finer solve shows it.
+- **Some refusals are still slow.** A ramp that closes on a limiting current walks a species toward nothing at each trial, a
+  few thousand iterations (1 to 4 s on 200 nodes), and a membrane clamped where its gates have no rest takes tens of seconds.
 - **A held current past what a junction saturates at** is told slowly: the march in its voltage goes
   its whole 120 steps, 6 V, before it says so (a lit GaAs stack asked for three times what it gives:
   3 minutes). A plateau isn't proof of a limit, since a cell's photocurrent is one until it turns on.

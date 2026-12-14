@@ -26,7 +26,8 @@ dev.solve({ from, V: { wire: 0 }, R: { wire: 1e-3 } });    // a source V behind 
   the voltage floats and is solved for.
 - **`V` and `R`**: a source behind a resistance, $`I = (V - V_{\mathrm{terminal}})/R`$. A call's `R: { name: 0 }`
   takes a state's resistance away, the terminal held at `V` itself (a definition leaves `R` out for
-  that: there an `R` is > 0).
+  that: there an `R` is > 0). An `R` alone
+  changes the load and keeps the source.
 
 A terminal the call doesn't name keeps the drive of the state it starts from; cold, the
 definition's (a contact's or a port's own `V`, `I` or `R`, else `V: 0`). Naming `I` on a terminal

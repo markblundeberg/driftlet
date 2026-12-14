@@ -291,6 +291,14 @@ test('a record ends on the moment, probes and all, under the promise and without
   }
 });
 
+// (promise: false takes no step for a row: the last step, to the moment, passes several, read from its interpolant)
+test('the rows a last long step passed on its way to the moment come before the moment', () => {
+  const r = ran(plate.advance({ from: bare, by: 100 * tau, ...behindR(0.5), until: { V: { right: 0.49 } }, promise: false, record: { every: tau / 100 } })), { t, terminals } = r.trace;
+  assert.ok(r.diagnostics.accepted < t.length / 2 && t.length === 1 + Math.ceil((100 * r.time) / tau), `${t.length} rows in ${r.diagnostics.accepted} steps`);
+  t.forEach((at, k) => { assert.ok(!k || at > t[k - 1], `row ${k}: ${at} after ${t[k - 1]} s`); near(terminals.right.V[k], 0.5 * (1 - Math.exp(-at / tau)), 2e-3, `V at ${at} s`); });
+  assert.equal(t.at(-1), r.time);
+});
+
 test('it is data: cloned to a Worker and back, and in live()', async () => {
   const until = { V: { right: { above: 0.25 } } };
   const r = ran(plate.advance(structuredClone({ from: bare.state, by: 100 * tau, ...behindR(0.5), until })));
