@@ -11,7 +11,7 @@ import { compile, units, FARADAY as F, GAS_CONSTANT, EPS0, AVOGADRO } from '../s
 import { ohmic, bath, aqueous, semiconductor, metal } from '../src/kit.js';
 import { compile as compileCore } from '../src/compile.js';
 import { solve, ACCEPTED, makeRowPlan } from '../src/steady.js';
-import { gridError, primitives, assembleDefect, solveDefect, moments, boxMoment, derivatives, fluxDefect, sourceDefect } from '../src/grid-error.js';
+import { gridError, primitives, assembleDefect, solveDefect, moments, boxMoment, derivatives, fluxDefect, sourceDefect, beamDefect } from '../src/grid-error.js';
 import { form } from '../src/forms.js';
 import { families, rng, hash } from '../bench/families.js';
 import { terminalCuts, chooseCuts } from '../src/terminal-cuts.js';
@@ -50,6 +50,14 @@ test('a segment\'s defect: what a source, its slope and a bowed potential leave 
     const edge = -0.37, lit = (a, b) => 3 * Math.max(0, Math.min(b, 8 + edge) - a);
     near(sourceDefect(7, h, P, lit, [8 + edge]), -fitted(P, (x) => (x < edge ? 3 * (x - edge) : 0), 0), 2e-3 * 3 * h, `a source that stops inside the segment at P ${P}`);
   }
+  // a beam that fills the segment, in closed form: the same number as its integral, from either side, thin cells and thick, its
+  // decay against the drift (where a light passes as much as P carries, 0)
+  for (const down of [1, -1]) for (const q of [0.049, 0.051, 0.3, 2, 9, 60]) for (const P of [0, 1e-7, 0.3, -0.3, 2, -2, 18, -18, 300, -300]) {
+    const alpha = q / h, from = down > 0 ? 7 : 7 + h, fall = (x) => Math.exp(-alpha * Math.abs(x - from)), size = -Math.expm1(-q);
+    const total = (a, b) => (down > 0 ? fall(a) : fall(b)) * -Math.expm1(-alpha * (b - a));
+    const beam = { from: 0, to: 20, alpha, runs: [[5, 15]], total, at: (x) => ({ value: alpha * fall(x), slope: -down * alpha * alpha * fall(x) }) };
+    near(beamDefect(beam, 7, h, P), sourceDefect(7, h, P, total), 1e-4 * size, `a beam at αh ${q}, P ${P}, ${down}`);
+  }
   // the series below |P| = 1/2 meets the closed form there
   near(moments(0.5 - 1e-12).W, moments(0.5 + 1e-12).W, 1e-12);
 });
@@ -83,7 +91,8 @@ test('B. a c0 that peaks between the nodes: the dose a cold start misses is an e
   near(cold.r.c.X[0], 1, 1e-12);
   cold.est.correction.forEach((e) => near(e, 0.25, 1e-10));
   assert.equal(cold.est.target, 'c0');
-  const kept = estimated(dev);
+  assert.equal(estimated(dev).est.target, 'c0', 'found from the amounts the state holds');
+  const kept = estimated(dev, {}, { cold: false });
   assert.equal(kept.est.target, 'kept');
   kept.est.correction.forEach((e) => near(e, 0, 1e-12));
 });

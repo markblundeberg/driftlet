@@ -1101,7 +1101,7 @@ light-homotopy.test.js, hbt.test.js, solve-work.test.js.
 
 `grid-error.js` estimates how far each reading of a steady solution is from the continuum's, sign
 and all, from the solution and the factor Newton left (its head has the method). `grid-voice.js`
-says it: a cold solve's warning `grid.error` (api.js `withGridError`) and `check(r)`'s `gridErrors`.
+says it: a solve's warning `grid.error`, cold or from a state (api.js `withGridError`), and `check(r)`'s `gridErrors`.
 A caller passes an observer under the symbol `ACCEPTED` (steady.js); Newton calls it at each state
 it accepts, with the live factor, and the solve returns the same bits with one as without.
 
@@ -1126,7 +1126,8 @@ row or a terminal's cut sums the transfers that cross it. A law's row takes $`-\
 readings too, and the whole answer can be there (a cubic potential over its fixed charge is exact at
 every node, with both plates' charges off).
 
-**Conserved amounts.** The target is the solved state's own amount (`'kept'`). With `cold: true` the
+**Conserved amounts.** The target is the solved state's own amount (`'kept'`). With `cold: true`, or where the
+state still holds what a cold start takes from c0 (`holdsSeeds`: a slider's solve from one), the
 estimate also counts what the seeds miss of the definition's c0, which no reading of the final state
 shows, nor a carry to a finer grid. An amount kept within one box (a trap's states, fixed sites) is
 the definition's at every point, so its defect is the integral over the box against the node's
@@ -1143,7 +1144,7 @@ reading that is the small difference of two parts' errors can have the wrong sig
 these.
 
 <a id="a-neutral-salt-running-out"></a>**A neutral salt running out** (`grid.depleted`, conditions.js `thinned`). The estimate is linear, and
-where a current empties a wall node its level is many RT off: no number, and a solve from a state or a step isn't
+where a current empties a wall node its level is many RT off: no number, and a step isn't
 judged by it at all. There the field goes as 1/c, and Scharfetter–Gummel's constant one passes too much: for a
 binary salt's blocked co-ion, $`N h/D = (c_0 + c_1)\ln(c_1/c_0)`$ where the solution has
 $`2(c_1 - c_0)`$, unbounded as $`c_0 \to 0`$ (first order in h at a limiting current). How much is exact
@@ -1521,7 +1522,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 
 | Code | Said where | note |
 | --- | --- | --- |
-| `grid.error` | a cold `solve()`: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); and any steady solve where `grid.debye` or `grid.drift` speaks; silent beside those and `grid.depleted` where it has no number | crowded |
+| `grid.error` | a `solve()`, cold or from a state: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); silent beside `grid.debye`, `grid.drift` and `grid.depleted` where it has no number | crowded |
 | `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box); from `impedance()` and `stability()`, one [only the signal charges](#a-layer-only-the-signal-charges) | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate); crowded |
 | `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate) |
 | `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the concentration its fluxes should use up, Σ\|N\|h/D, and the cells don't, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
@@ -1575,13 +1576,13 @@ in conditions.js, beside each constant.
 ##### A rule of thumb and the estimate
 
 `grid.debye` and `grid.drift` read a cell against a layer's thickness or a drift: rules that know no answer, worst cases measured on
-other devices. At a steady state [the grid's estimate](#the-grids-error) knows this one's, so the facade asks it wherever one speaks, warm
-too (api.js `withGridError`). Where it has judged what they doubt, every flow within 1% (or the one that isn't named by `grid.error`),
+other devices. At a steady state [the grid's estimate](#the-grids-error) knows this one's, and judges them too (api.js
+`withGridError`). Where it has judged what they doubt, every flow within 1% (or the one that isn't named by `grid.error`),
 and for a plate every charge too, the rule becomes a note, if what is drawn wrong, half a cell of a layer or the
 scheme's shift of a swept profile, is under 1% of its region: a line's width. Elsewhere it speaks as it did: an estimate past its
 own range, a plate's charge, a layer that fills the plot, a transient; and a layer where a bulk reaction passes over 1% of a
 species' ledger, whose peak on few cells the estimate can miss (a depletion layer's recombination: a current 3 to 7% off, called right).
-It costs a warm solve some 2 ms on 110 nodes, where a rule speaks and nowhere else. rules-overruled.test.js holds all this on random
+rules-overruled.test.js holds all this on random
 devices against finer grids.
 
 Tests: warnings.test.js, warning-words.test.js, rules-overruled.test.js, status-line.test.js, definition-cautions.test.js.

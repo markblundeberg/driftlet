@@ -1,10 +1,10 @@
-// The grid's own error where a page hears it (src/grid-voice.js): a cold solve's warning grid.error, and check(r)'s
+// The grid's own error where a page hears it (src/grid-voice.js): a solve's warning grid.error, and check(r)'s
 // gridErrors, signed, in the result's own shape. Truth by other routes: refined solves, a continuum integrated
 // here, Gouy–Chapman with its salt conserved, and the photoconductor's gain on Astra's grid of h_max L/9600.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, units, FARADAY, GAS_CONSTANT, EPS0 } from '../src/index.js';
-import { aqueous, ohmic, semiconductor, perovskiteCell, check } from '../src/kit.js';
+import { aqueous, ohmic, semiconductor, perovskiteCell, check, live } from '../src/kit.js';
 import { compile as compileCore } from '../src/compile.js';
 import { solve as solveCore } from '../src/steady.js';
 import { ownerOf } from '../src/api.js';
@@ -47,8 +47,26 @@ assert.match(w.detail, /^this grid is too coarse for the answer: it makes the (l
   const mended = ok(dev.regrid(w.regrid).solve());
   near(mended.terminals.right.current, fine, 0.01, 'regridded as it says');
   assert.equal(said(mended), undefined);
-  // (warm, as a slider moves, nothing: a cold solve says it once)
-  assert.equal(said(ok(dev.solve({ from: r, V: { right: 1.15 } }))), undefined);
+  // and as a slider moves, what a page opened there would say
+  const [warm, cold] = [r, undefined].map((from) => said(ok(dev.solve({ ...(from && { from }), V: { right: 1.15 } }))));
+  assert.deepEqual([warm.reading, warm.trust, warm.message, warm.regrid], [cold.reading, cold.trust, cold.message, cold.regrid]);
+  near(warm.error, cold.error, 1e-6, 'its size');
+});
+
+// (a junction's salt, right where the page opens; ten times as fast an ion, at its slider's end, and a supply reads 56% too large)
+test('a grid that was right where the page opened is heard of at the slider\'s end: an edit carried and solved, and live\'s, as from cold', async () => {
+  const base = compile(families.junction(rng(hash('junction') + 532018)).def), D = base.definition.materials.water.species['NO3-'].D;
+  let dev = base, r = ok(base.solve());
+  assert.equal(said(r), undefined);
+  for (const f of [2, 5, 10]) { dev = dev.edit({ 'materials/water/species/NO3-/D': f * D }); r = ok(dev.solve({ from: dev.carry(r) })); }
+  assert.match(said(r)?.message ?? 'nothing', /^The left contact's supply of SO42- reads about 5\d% too large/);
+  assert.equal(said(r).message, said(ok(dev.solve())).message);
+  const page = live(base.definition);
+  try {
+    assert.equal(said((await page.edit({ 'materials/water/species/NO3-/D': D })).result), undefined);
+    const { result, info } = await page.edit({ 'materials/water/species/NO3-/D': 10 * D });
+    assert.deepEqual([info.start, said(result)?.message], ['carried', said(r).message]);
+  } finally { page.close(); }
 });
 
 test('a grid that is right says nothing, one a drift\'s warning has spoken for says nothing twice, and one with a layer in a cell says what that does to its readings', () => {
@@ -136,9 +154,11 @@ function supplied(height) {
 }
 test('a peak of sites between the nodes, which a carry to any finer grid can\'t show: a cold solve knows the c0 it sampled, warns, and check() fails what it passed', () => {
   for (const [height, tol] of [[2, 0.1], [20, 0.1], [200, 0.2]]) {
-    const r = ok(film(height, 20).solve()), report = check(r), off = r.terminals.right.supply.A - supplied(height);
+    const dev = film(height, 20), r = ok(dev.solve()), report = check(r), off = r.terminals.right.supply.A - supplied(height);
     near(report.gridErrors.terminals.right.supply.A, off, tol, `height ${height}`);
     assert.ok(said(r) && said(r).error * Math.sign(said(r).value) < 0, JSON.stringify(r.warnings));
+    // (and a solve from it, which keeps those sites, says it too)
+    near(said(ok(dev.solve({ from: r })))?.error, said(r).error, 1e-6, 'from a state');
     assert.equal(item(report).ok, false);
     assert.ok(item(report).details.diffs.every((d) => d.rel < 1e-3), 'the finer grid, carried to, sees nothing');
     assert.match(item(report).summary, /Believe the estimate: the finer solve was given this grid's own sample of the definition's c0/);
@@ -147,6 +167,7 @@ test('a peak of sites between the nodes, which a carry to any finer grid can\'t 
   assert.deepEqual(ok(film(0.5, 20).solve()).warnings, []);
   // and sites a history brought, carried from a finer grid, aren't the definition's sample: nothing is missed of them
   const fine = film(200, 160), coarse = fine.regrid({ minCells: 20 }), r = ok(coarse.solve({ from: coarse.carry(ok(fine.solve())) }));
+  assert.deepEqual(r.warnings, []);
   assert.ok(Math.abs(check(r, { refine: false }).gridErrors.terminals.right.supply.A) < 0.02 * supplied(200));
 });
 

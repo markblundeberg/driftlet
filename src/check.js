@@ -594,10 +594,7 @@ function refusedFine(o, tol) {
 function gridEstimate(owner, model, state) {
   let est = null;
   try {
-    // (a profile c0 is sampled at the nodes: where the state holds a cold start's amounts, what they miss of the
-    // definition's is the grid's error too)
-    const cold = model.spec.regions.some((q) => q.c0Profile?.some(Boolean)) && coldHolds(owner.local ?? owner.device, state, model);
-    const n = newton(model, state, state.controls, { [ACCEPTED]: (a) => { est = gridError(a, { cold }); } });
+    const n = newton(model, state, state.controls, { [ACCEPTED]: (a) => { est = gridError(a); } });
     if (!n.ok || !est?.ok) return { reason: est?.reason ?? `no estimate: ${n.reason}` };
     const trust = trustOf(est), readings = gridReadings(model, state, est);
     return { est, trust, readings, ...(trust === 'none' && { words: unsaid(model, est).words }), errors: trust === 'none' ? null : shapedErrors(model, readings, trust) };

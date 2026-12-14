@@ -1,5 +1,5 @@
 // The grid's error in words and numbers a page can use: grid-error.js's estimate, each reading beside its value
-// and the scale it is judged on, for a cold solve's warning (api.js) and for check(r) (check.js).
+// and the scale it is judged on, for a solve's warning (api.js) and for check(r) (check.js).
 //
 // CONTRACT
 //
@@ -50,20 +50,21 @@ export function trustOf({ bow, largest }) {
 
 // Each species' ledger over the whole device: its terms by process, the largest (size), and whether they are
 // more than round-off: above 1e-10 of what its channels carry one way, or smaller and closed.
+const carriers = new WeakMap();
 function ledgers(model, state, ws) {
-  const { layout: L, spec } = model, n = L.n, species = (row) => (row < n ? L.species[row] : L.readbacks[row - n].species);
-  const out = spec.species.map(() => ({ terms: new Map(), gross: 0 }));
+  const { layout: L, spec } = model, n = L.n;
+  let all = carriers.get(L); // (each species' channels, their processes and their ends' species: found once a layout)
+  if (!all) carriers.set(L, (all = L.channels.filter((c) => c.carries === 'species').map((c) => ({ index: c.index, slot: c.slot, from: c.offset, to: c.offset + c.inputs.length, what: processOf(c), ends: c.ends.map(({ row, nu }) => [row < n ? L.species[row] : L.readbacks[row - n].species, nu]) }))));
+  const { slopes } = ws, out = spec.species.map(() => ({ terms: new Map(), gross: 0 }));
   const add = (i, what, v) => { if (out[i]) out[i].terms.set(what, (out[i].terms.get(what) ?? 0) + v); };
-  for (const c of L.channels) {
-    if (c.carries !== 'species') continue;
-    const rate = c.slot >= 0 ? state.u[c.slot] + state.uLo[c.slot] : ws.rate[c.index], what = processOf(c);
+  for (const { index, slot, from, to, what, ends } of all) {
+    const rate = slot >= 0 ? state.u[slot] + state.uLo[slot] : ws.rate[index];
     let gross = Math.abs(rate);
-    for (let k = 0; k < c.inputs.length; k++) gross = Math.max(gross, Math.abs(ws.slopes[c.offset + k]));
-    for (const e of c.ends) {
-      const i = species(e.row);
+    for (let k = from; k < to; k++) gross = Math.max(gross, Math.abs(slopes[k]));
+    for (const [i, nu] of ends) {
       if (!out[i]) continue;
-      out[i].gross += Math.abs(e.nu) * gross;
-      if (what !== null) add(i, what, e.nu * rate);
+      out[i].gross += Math.abs(nu) * gross;
+      if (what !== null) add(i, what, nu * rate);
     }
   }
   for (const rb of L.readbacks) if (rb.kind === 'supply') add(rb.species, `supply ${rb.terminal}`, ws.R[rb.index - n]);
@@ -184,7 +185,8 @@ export function gridVerdict(model, state, estimate, definition) {
   return { warning: off.length ? warningOf(model, estimate, definition, { trust, off, size }) : null, flows, charges, reacting };
 }
 function warningOf(model, estimate, definition, { trust, off, size }) {
-  const worst = off.reduce((a, b) => (Math.min(size(b), Math.abs(b.relative)) > Math.min(size(a), Math.abs(a.relative)) * (1 + 1e-9) ? b : a)), { layers = [] } = estimate;
+  // (the first of those within a thousandth of the worst: one current read at two ends, or a supply and the current it is, name one end as a slider moves)
+  const how = (r) => Math.min(size(r), Math.abs(r.relative)), most = off.reduce((m, r) => Math.max(m, how(r)), 0), worst = off.find((r) => how(r) >= 0.999 * most), { layers = [] } = estimate;
   const where = worst.name, more = off.length - 1, severity = Math.abs(worst.relative);
   if (trust === 'none') {
     const { node, words } = unsaid(model, estimate), { grid } = model.spec, cell = node < 0 ? NaN : Math.max(grid.regionStart[grid.nodeRegion[node]] < node ? grid.segLength[node - 1] : 0, grid.regionEnd[grid.nodeRegion[node]] > node ? grid.segLength[node] : 0), cut = node < 0 ? null : cutCells(definition, model.spec, node, cell / 4);

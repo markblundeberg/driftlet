@@ -5,6 +5,10 @@ major version.
 
 ## Unreleased
 
+- **A slider hears that its grid is too coarse.** Only a page's first solve was judged by the grid's own estimate (`grid.error`), so one that opened
+  well and was dragged to a slider's end showed a wrong number in silence: a junction's supply, 56% too large. Every `solve` is judged now, `live`'s `set` and
+  `edit` too, in the words a fresh page would use. None of the docs' devices or demos gains a warning at its sliders' ends. A solve takes about half a
+  millisecond longer, 4 at most on those devices (a quarter of a short warm one).
 - **A page that hands each frame a waveform of its own keeps up.** With `promise: false`, a ramp a frame from the last value to the slider's, or
   a sine cut into pieces, restarted from the smallest steps every time: a memristor's film at 25 ms a frame ran 10 ms of its time in 60 frames
   on a free computer, and now runs 1.9 s. Frames cost about what the same drive costs as one call. Points a waveform goes straight through no longer count as
