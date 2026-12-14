@@ -185,7 +185,10 @@ test('messages the docs ports found, each saying what its user can do: \'bulk\' 
   assert.ok(fe({ phi: 'uncharged', reactions: rx }).solve().ok);
   assert.ok(fe({ capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, reactions: rx }).solve().ok);
   // a temperature edit: the refusal names the edit that works (it named only the kit call), and it does
-  const si = compile({ T: 300, library: [semiconductor('Si', { T: 300 })], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) } });
+  // (silicon with a μ° of the writer's own, worked out at the old T: without one an edit of T moves it)
+  const doped = semiconductor('Si');
+  doped.materials.Si.species['h+'].mu0 -= 2e3; // the gap narrowed 21 meV
+  const si = compile({ T: 300, library: [doped], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) } });
   assert.throws(() => si.edit({ T: 350 }), defError(/in an edit, dev\.edit\(\{ T: 350, 'materials\/Si': semiconductor\('Si', \{ T: 350 \}\)\.materials\.Si \}\)/));
   assert.throws(() => si.edit({ T: 350, library: [semiconductor('Si', { T: 350 })] }), (e) => e.name === 'CallError' && /'materials\/Si': semiconductor\('Si', \{ T: 350 \}\)\.materials\.Si/.test(e.message));
   const hot = si.edit({ T: 350, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si });

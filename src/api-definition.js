@@ -332,22 +332,26 @@ function balanced(c, zOf, fixed = 0) {
 // the library's pieces merged into species and materials, by name, and the electron and the hole known
 // wherever a material names them
 export const mergeLibrary = (def) => withCarriers(merged(atDeviceT(def)));
-// A piece made without a T (data: { …, T: 'device' }) holds its table's numbers at the device's: each number
-// still the table's at the T it is stamped with moves there, and one its writer changed or added stays.
+// A piece made without a T (data: { …, T: 'device' }) holds its table's numbers at the device's, and an edit of T moves
+// every piece that was at the device's: each number still the table's at the T it is stamped with moves, and one its
+// writer changed or added stays. A μ° of theirs that isn't 0 was worked out at that T (a trap's level, a gas's
+// solubility), so then the piece moves by 2 K at most, its mu0T left (a note where it's read), and past that stays, to be refused by its T.
 const follow = (v, was, now) => (isObj(v) && isObj(was) && isObj(now) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k in was && k in now ? follow(x, was[k], now[k]) : x])) : v === was ? now : v);
 function followed(m, name, T) {
-  if (!isObj(m) || m.data?.T !== 'device' || typeof m.T !== 'number' || Math.abs(m.T - T) <= 0.01) return m;
+  if (!isObj(m) || !isObj(m.data) || typeof m.T !== 'number' || Math.abs(m.T - T) <= 0.01) return m;
   const { semiconductor: kind, solvent } = m.data, inRange = (lo, hi) => [m.T, T].every((t) => t >= lo && t <= hi);
   const at = SEMICONDUCTORS[kind] && inRange(150, 500) ? (t) => ({ ...semiconductor(kind, { T: t, material: name }).materials[name], data: m.data })
     : solvent === 'water' && inRange(T_MIN, T_MAX) ? (t) => waterAt(Object.keys(m.species ?? {}).filter((ion) => IONS[ion]), t)
     : null;
-  return at ? follow(m, at(m.T), at(T)) : m;
+  if (!at) return m;
+  const was = at(m.T), own = Object.entries(m.species ?? {}).some(([n, p]) => p?.mu0 !== 0 && p?.mu0 !== was.species[n]?.mu0);
+  return !own ? follow(m, was, at(T)) : Math.abs(m.T - T) <= 2 ? { ...follow(m, was, at(T)), mu0T: m.mu0T ?? m.T } : m;
 }
-function atDeviceT(def) {
+function toDeviceT(def, follows) {
   if (typeof def.T !== 'number') return def;
   let from = null; // (the T water's numbers came from, where they moved: liquid water's own μ°, fixed: { H2O }, goes with them)
   const all = (materials) => (isObj(materials) ? Object.fromEntries(Object.entries(materials).map(([name, m]) => {
-    const at = followed(m, name, def.T);
+    const at = isObj(m) && follows(m) ? followed(m, name, def.T) : m;
     if (at !== m && m.data.solvent) from = m.T;
     return [name, at];
   })) : materials);
@@ -360,6 +364,7 @@ function atDeviceT(def) {
   for (const key of ['interfaces', 'contacts', 'ports', 'bulkReactions']) if (out[key] !== undefined) out[key] = water(out[key]);
   return out;
 }
+const atDeviceT = (def) => toDeviceT(def, (m) => m.data?.T === 'device');
 const CARRIERS = { 'e-': -1, 'h+': 1 };
 function withCarriers(def) {
   if (!isObj(def.materials) || (def.species !== undefined && !Array.isArray(def.species))) return def;
@@ -1013,5 +1018,5 @@ export function editDefinition(def, patch) {
       }
     }
   }
-  return out;
+  return out.T === def.T ? out : toDeviceT(out, (m) => Math.abs(m.T - def.T) <= 0.01);
 }

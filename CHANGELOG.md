@@ -6,8 +6,9 @@ major version.
 ## Unreleased
 
 - **The library's numbers follow the device's temperature.** `aqueous([...])` and `semiconductor('Si')` made without a `T` now take the device's `T` when it's compiled, where a nerve
-  at 310 K, or salt water beside silicon at 300 K, was refused until each piece was given it too; a temperature slider is `dev.edit({ T })`. A number you changed in the piece stays yours, and a
+  at 310 K, or salt water beside silicon at 300 K, was refused until each piece was given it too; a temperature slider is `dev.edit({ T })`, however the piece was made. A number you changed in the piece stays yours, and a
   piece given a `T` is still refused at another. H⁺ and OH⁻ have their own temperature slopes, so water holding them no longer asks for their D away from 25 °C.
+- **A bath may seal a species it lists at a trace:** `bath({ …, 'A-': 1e-6 }, { sealed: ['A-'] })` was refused as saying both.
 - **A chart's axis may be open at one end:** `ylim: [0, null]` starts it at 0 and fits the rest. And a series that names no colour is no longer drawn in one another series has by its role.
 - **Two contact pads on a film conduct as Ohm's law has it.** Where the edge of a port's window that holds a level (`'equilibrium'`: a source, a drain, a tap) fell between
   two grid nodes, the potential's corner there was smoothed away, and with a pad's edge in each of two neighbouring cells a plain

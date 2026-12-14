@@ -38,6 +38,8 @@ which a bath with that reaction should hold too.
 The table is at 25 °C, and its data follow the temperature from 273.15 to 323.15 K (0 to 50 °C): `aqueous(names, { T })`
 gives them at T, and a piece made without a `T` takes the device's when it's compiled, each number still the table's
 moving and each you changed or added staying as written. Liquid water's own μ°, `fixed: { H2O }`, goes with them.
+`dev.edit({ T })` moves every piece that was at the device's `T`, made with one or not. A μ° of your own that isn't 0 (a dissolved
+gas's) was worked out at one temperature: with one in it a piece moves by 2 K at most, and further on it's refused until you remake it.
 Read a piece's numbers in a formula of your own only from one made at that `T`.
 - each D by Stokes–Einstein, $`D\eta/T`$ held at its 25 °C value. Water's viscosity comes from
   Korson, Drost-Hansen and Millero's fit (J. Phys. Chem. 73, 34, 1969), within 0.1% of IAPWS 2008
@@ -156,13 +158,12 @@ device's `T`. A material written by hand has no `T` and is taken as written.
 To move a device to another temperature, edit its `T`, and carry a state over as a warm start:
 
 ```js nocheck
-const hot = dev.edit({ T: 350 }); // its silicon made without a T: semiconductor('Si')
+const hot = dev.edit({ T: 350 });
 const r350 = hot.solve({ from: hot.carry(r300) });
 ```
 
-A material made at a `T` is edited with it: `{ T: 350, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si }`.
-So is one with a `trap()` in it, remade by `trap(semiconductor('Si', { T }), …)`: the trap's level is its material's `T`'s,
-and it keeps it.
+A material with a `trap()` in it is remade in the same edit, `'materials/Si'` from `trap(semiconductor('Si', { T }), …)`: the
+trap's level was worked out at its material's `T`. One holding any other μ° of your own is too.
 
 | | $`\varepsilon_r`$ | $`E_g`$ (eV) | $`\chi`$ (eV) | $`N_c`$ (cm⁻³) | $`N_v`$ (cm⁻³) | $`\mu_n`$ (cm²/(V·s)) | $`\mu_p`$ (cm²/(V·s)) |
 |---|---|---|---|---|---|---|---|

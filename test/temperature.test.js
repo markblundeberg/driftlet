@@ -66,8 +66,13 @@ test('a piece made without a T holds its table\'s numbers at the device\'s; one 
   // a T that is given is meant, and one past the tables is refused
   assert.throws(() => cell(aqueous(ions, { T: 298.15 })), /its data are for 298\.15 K and the device is at 310\.15 K/);
   assert.throws(() => cell(aqueous(ions), 400), /its data are for 298\.15 K and the device is at 400 K/);
-  // an edit of T moves them again, and a semiconductor's follow too
-  assert.deepEqual(water(cell(aqueous(ions)).edit({ T: 320 })), water(cell(aqueous(ions, { T: 320 }), 320)));
+  // an edit of T moves them again, one given the device's T too, and a semiconductor's follow
+  for (const piece of [aqueous(ions), aqueous(ions, { T })]) assert.deepEqual(water(cell(piece).edit({ T: 320 })), water(cell(aqueous(ions, { T: 320 }), 320)));
+  // a μ° of the writer's own was worked out at one T: 2 K on it is noted where it's read, and further the piece is refused as it was
+  const gas = (t) => { const w = aqueous(ions, t && { T: t }); w.species.push({ name: 'H2', z: 0, cRef: 1000 }); w.materials.water.species.H2 = { D: 5e-9, mu0: 17.6e3 }; return w; };
+  assert.equal(cell(gas(), 300, ['H2']).definition.materials.water.mu0T, 298.15);
+  assert.throws(() => cell(gas(), T, ['H2']), /its data are for 298\.15 K and the device is at 310\.15 K/);
+  assert.throws(() => cell(gas(T), T, ['H2']).edit({ T: 320 }), /its data are for 310\.15 K and the device is at 320 K/);
   const pn = (Si) => compile2({ T: 350, library: [Si], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: 0.01 }, { name: 'p', material: 'Si', length: 1e-6, acceptors: 0.01 }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) } });
   const forward = (dev) => dev.solve({ V: { right: 0.4 } }).terminals.right.current;
   assert.equal(forward(pn(semiconductor('Si'))), forward(pn(semiconductor('Si', { T: 350 }))));

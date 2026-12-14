@@ -27,6 +27,8 @@ test('ohmic and bath take options objects; 1.x\'s positional forms meet their 2.
   assert.deepEqual(kit.ohmic({ carriers: ['e-'], I: 1 }).species, { 'e-': { type: 'equilibrium', offset: 0 } });
   kitError(() => kit.ohmic(0.2, ['e-']), /^ohmic takes an options object in 2\.0: ohmic\(\{ carriers: \['e-'\], V \}\) \(1\.x's ohmic\(V, species\) was positional\)/);
   kitError(() => kit.ohmic({ V: kit.triangle({ from: 0, to: 1, period: 1 }) }), /^ohmic: V must be a voltage \(V\); a waveform is a control of advance\(\)/);
+  assert.deepEqual(kit.bath({ 'K+': 5, 'Cl-': 5, 'A-': 1e-6 }, { reference: 'phi', sealed: ['A-'] }), kit.bath({ 'K+': 5, 'Cl-': 5 }, { reference: 'phi', sealed: ['A-'] }), 'a sealed trace stood for none');
+  kitError(() => kit.bath({ 'K+': 5, 'Cl-': 4, 'A-': 1 }, { reference: 'phi', sealed: ['A-'] }), /^bath: sealed is a list of the species the bath holds back/);
   const b = kit.bath({ 'Na+': 1, 'Cl-': 1 }, { reference: kit.AgAgCl, I: 0 });
   plain(b);
   assert.deepEqual(b.bath.reference, { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: -109.789e3, Ag: 0 }, ion: 'Cl-', offset: 109.789e3 / FARADAY });
@@ -52,7 +54,9 @@ test('aqueous keeps 1.x\'s transport data and uses μ° at T; metal keeps 1.x\'s
   for (const { T, a: b } of V1.aqueous) {
     const a = kit.aqueous(['Na+', 'Cl-', 'K+'], { T });
     plain(a);
-    if (T === 298.15) assert.deepEqual(a, b);
+    const { data, ...water } = a.materials.water;
+    assert.deepEqual(data, { solvent: 'water' });
+    if (T === 298.15) assert.deepEqual({ ...a, materials: { water } }, b);
     else {
       const actual = a.materials.water, legacy = b.materials.water;
       assert.equal(actual.mu0T, T);

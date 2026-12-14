@@ -281,8 +281,10 @@ export function bath(c, opts) {
   need(material === undefined || typeof material === 'string', "bath: material names the bath's own material, a solution outside the end region (its levels set there through a Donnan step), e.g. material: 'water'");
   need(reference !== undefined, "bath: give its reference, bath(c, { reference, V }): a species of the bath ('Cl-'), a kit electrode (AgAgCl, SHE), or 'phi' (the bath's φ: exact only between ideal solutions of one material)");
   for (const [k, v] of Object.entries(c)) need(num(v) && v > 0, `bath: c.${k} must be a concentration > 0 (mol/m³), got ${v}: a bath holds each species it lists at its level, so one it holds none of is a trace (1e-6 of the rest or so, with its counter-ions' share: it stands for none)${v === 0 ? `, or, where the bath holds it back, sealed: ['${k}']` : ''}`);
-  need(sealed === undefined || (Array.isArray(sealed) && sealed.every((n) => typeof n === 'string' && c[n] === undefined)), "bath: sealed is a list of the species the bath holds back (a wall to them), none of them in c, e.g. sealed: ['K+']");
-  return { bath: { c: { ...c }, reference: isObj(reference) ? { ...reference } : reference, ...(offset !== undefined && { offset }), ...(sealed !== undefined && { sealed: [...sealed] }), ...(material !== undefined && { material }) }, ...drive('bath', opts ?? {}) };
+  // (one sealed and held at a trace besides is sealed: the trace stood for none)
+  const all = Object.values(c).reduce((sum, v) => sum + v, 0), held = Object.fromEntries(Object.entries(c).filter(([n, v]) => !(Array.isArray(sealed) && sealed.includes(n) && v <= 1e-5 * all)));
+  need(sealed === undefined || (Array.isArray(sealed) && sealed.every((n) => typeof n === 'string' && held[n] === undefined)), "bath: sealed is a list of the species the bath holds back (a wall to them), none of them in c, e.g. sealed: ['K+']");
+  return { bath: { c: held, reference: isObj(reference) ? { ...reference } : reference, ...(offset !== undefined && { offset }), ...(sealed !== undefined && { sealed: [...sealed] }), ...(material !== undefined && { material }) }, ...drive('bath', opts ?? {}) };
 }
 
 /** AgCl + e⁻ = Ag + Cl⁻, nominally at 25 °C. Reference readers use the device's T. @type {Electrode} */
@@ -461,7 +463,7 @@ export function aqueous(names, opts) {
   for (const [name, d] of Object.entries(D)) water.species[name].D = d;
   return {
     species: names.map((name) => ({ name, z: IONS[name].z, cRef: 1000 })),
-    materials: { [material]: { ...water, ...(epsr !== undefined && { epsr }), ...(T === undefined && { data: { solvent: 'water', T: 'device' } }) } },
+    materials: { [material]: { ...water, ...(epsr !== undefined && { epsr }), data: { solvent: 'water', ...(T === undefined && { T: 'device' }) } } },
   };
 }
 
