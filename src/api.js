@@ -566,15 +566,16 @@ const ownerOfState = (s) => {
  * (internal, for worker-thread.js: a state posted to a Worker is a copy, which no device returned) The
  * state is taken as returned by the first of candidates (devices) in dev's lineage whose model, or a
  * drive variant of it compiled already, has the state's key: so dev.carry takes it while that device
- * is held.
- * @param {CompiledDevice} dev @param {any} state @param {Iterable<CompiledDevice>} candidates
+ * is held. compiling: a candidate's variants for the state's own drive are compiled to look (a device
+ * compiled again has none yet).
+ * @param {CompiledDevice} dev @param {any} state @param {Iterable<CompiledDevice>} candidates @param {boolean} [compiling]
  */
-export function claimState(dev, state, candidates) {
+export function claimState(dev, state, candidates, compiling = false) {
   const mine = lineages.get(internalsOf(dev)?.model);
   if (!isObj(state) || state.modelKey === undefined || stateOwners.has(state) || !mine) return;
   for (const c of candidates) {
     const m = internalsOf(c)?.model;
-    if (m && lineages.get(m) === mine && familyHas(m, state.modelKey)) return void stateOwners.set(state, m);
+    if (m && lineages.get(m) === mine && (familyHas(m, state.modelKey) || (compiling && stateModel(m, state)))) return void stateOwners.set(state, m);
   }
 }
 /**

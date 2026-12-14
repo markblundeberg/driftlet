@@ -269,6 +269,10 @@ test("a released worker device's states still carry, as they do on the page's ow
       assert.ok(c.ok, c.reason);
       assert.deepEqual(c.state.u, same.state.u);
     }
+    // (and at a held current, whose model isn't the definition's own drive's)
+    const d4 = await d3.edit(edit), open = await d4.solve({ I: { right: 0 } }), d5 = await d4.edit({ 'regions/n/length': units.um(3) });
+    d4.release();
+    for (const c of [await d5.carry(open), await d5.carry(await d5.solve({ I: { right: 0 }, R: { right: 1e-3 } }))]) assert.ok(c.ok, c.reason);
     const c2 = await d3.carry(r2), on = await d3.solve({ from: c2 });
     assert.ok(c2.ok && on.ok, c2.reason ?? on.reason);
     // (another compile()'s state is still refused, released or not)

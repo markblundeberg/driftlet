@@ -235,6 +235,8 @@ test("lineChart: a look spelled another library's way draws, and never costs the
   same({ ...a, role: 'cation', color: 'red' }, { ...a, color: 'red' });
   same({ ...a, role: 'cathode' }, a);
   same({ ...a, slot: 2 }, a);
+  same({ ...a, color: 2 }, a);
+  same([{ ...a, role: 'hole' }, { ...a, role: 'e-' }], [{ ...a, role: 'cation' }, { ...a, role: 'electron' }]);
   same(a, a, { ...t, legend: true, grid: true });
   lineChart(a, { ...t, points: [{ x: 1, y: 1, label: 2, size: 6 }], bands: [{ x0: 0, x1: 1, name: 'n', opacity: 0.2 }], lines: [{ y: 1, dash: '4 2', width: 1 }] });
 });

@@ -476,6 +476,7 @@ const LINECHART_OPTIONS = ['xlabel', 'ylabel', 'xlim', 'ylim', 'xlog', 'ylog', '
 // what the data say (an axis of its own, error bars) is refused, as is any other.
 const LINECHART_ALIASES = { name: 'label', text: 'label', stroke: 'color', colour: 'color', dashed: 'dash', dashArray: 'dash', dasharray: 'dash', strokeDasharray: 'dash', strokeDashArray: 'dash', 'stroke-dasharray': 'dash', lineDash: 'dash', dashPattern: 'dash', markers: 'dots', marker: 'dots', scatter: 'dots', dash: 'dash', dots: 'dots', role: 'role', slot: 'slot' };
 const LINECHART_STYLING = new Set(['width', 'strokeWidth', 'stroke-width', 'lineWidth', 'linewidth', 'weight', 'thickness', 'opacity', 'alpha', 'strokeOpacity', 'fillOpacity', 'size', 'r', 'radius', 'id', 'key', 'class', 'className', 'legend', 'grid', 'margin', 'padding', 'fontSize', 'font', 'background', 'theme', 'dark', 'animate', 'responsive']);
+const ROLE_NAMES = { 'e-': 'electron', electrons: 'electron', hole: 'cation', holes: 'cation', 'h+': 'cation' };
 // One series, point, band or line of them in this chart's own fields.
 function plainFields(item, known) {
   if (!isObj(item)) return item;
@@ -483,7 +484,7 @@ function plainFields(item, known) {
   for (const [k, v] of Object.entries(item)) {
     const own = known.includes(k) ? k : LINECHART_ALIASES[k];
     if (own === undefined ? LINECHART_STYLING.has(k) : !known.includes(own) || (own !== k && item[own] !== undefined)) continue;
-    if (v !== undefined && v !== null) out[own ?? k] = (own === 'label' || own === 'color') && typeof v === 'number' ? String(v) : v;
+    if (v !== undefined && v !== null) out[own ?? k] = own === 'label' && typeof v === 'number' ? String(v) : v;
   }
   return out;
 }
@@ -544,8 +545,10 @@ export function lineChart(series, opts) {
     need(isList(s.x) && isList(s.y), `lineChart: ${at}.x and .y are lists of numbers`);
     need(s.x.length === s.y.length, `lineChart: ${at} has ${s.x.length} x and ${s.y.length} y; they pair up, one of each per point`);
     for (const a of [s.x, s.y]) for (let i = 0; i < a.length; i++) need(typeof a[i] === 'number', `lineChart: ${at}'s ${a === s.x ? 'x' : 'y'}[${i}] is ${typeof a[i] === 'string' ? `'${a[i]}'` : a[i]}, not a number (NaN breaks a line)`);
+    if (typeof s.color === 'number') delete s.color; // (a number is no colour: the chart's next one)
     for (const key of ['label', 'color', 'xlabel', 'ylabel']) need(s[key] === undefined || typeof s[key] === 'string', `lineChart: ${at}.${key} is a string`);
     // (a role or a slot it hasn't, or a role beside a colour, only picks a colour: the chart's next one, or the colour given)
+    s.role = ROLE_NAMES[s.role] ?? s.role;
     if (![...ROLES, 'phi', 'neutral'].includes(s.role)) delete s.role;
     if (!(Number.isInteger(s.slot) && s.slot >= 0)) delete s.slot;
   });

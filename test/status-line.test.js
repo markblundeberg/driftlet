@@ -70,6 +70,8 @@ test('what isn\'t a result is refused by name', () => {
   assert.equal(statusLine(r), '');
   // (a result's warnings kept without it, as a sweep posted from a Worker keeps them)
   assert.equal(statusLine({ warnings: r.warnings }), '');
+  assert.equal(statusLine({ reason: undefined, warnings: [] }), '');
+  assert.equal(heard(() => statusLine({ reason: 'The H+ runs out. (limit.depleted)', warnings: [] })).value, 'The H+ runs out. (limit.depleted)');
   assert.equal(heard(() => statusLine({ warnings: [{ code: 'a.b', severity: 2, message: 'It reads low.' }] })).value, 'It reads low. (a.b)');
 });
 

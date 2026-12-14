@@ -3,7 +3,7 @@
 // CONTRACT
 //
 // statusLine(...of) → the line, '' where there is nothing to say. Each of `of` is a verb's result, a live device's info (what
-// onresult and each promise give beside the result), an object with a result's warnings kept for it ({ warnings }), or an error caught; null and undefined are passed over. From each, in
+// onresult and each promise give beside the result), an object with a result's warnings, and its reason where it failed, kept for it ({ warnings, reason? }), or an error caught; null and undefined are passed over. From each, in
 // order: a failure's reason; an answer's warnings that aren't notes, one of each code, the most severe, and how many more
 // like it; an error's message, said to be the page's mistake unless it carries a refusal's code (a reason thrown on).
 // What they say twice is said once. Anything else is refused by name (a check report, which has ok and a text of its own). Text, for textContent: a message may hold < or & from a name.
@@ -28,12 +28,12 @@ function linesOf(it) {
     if (text !== it.message && typeof console !== 'undefined') console.error(it);
     return [text];
   }
-  const failed = isObj(it) && (it.ok === false || it.failed === true);
+  const failed = isObj(it) && (it.ok === false || it.failed === true || (it.ok === undefined && Array.isArray(it.warnings) && typeof it.reason === 'string' && it.reason !== ''));
   if (isObj(it) && Array.isArray(it.items) && typeof it.text === 'string') throw new KitError('statusLine: this is a check report, not a result: show its text, check(r).text, and statusLine(r) for the result itself');
   const kept = isObj(it) && it.ok === undefined && Array.isArray(it.warnings) && it.warnings.every((w) => isObj(w) && typeof w.message === 'string');
   if (!isObj(it) || !(kept || typeof it.failed === 'boolean' || (typeof it.ok === 'boolean' && (it.kind !== undefined || it.reason !== undefined || Array.isArray(it.warnings))))) throw new KitError("statusLine takes results, a live device's info, or errors: status.textContent = statusLine(r)");
   if (failed) {
-    const text = it.code ? it.reason : mistake(it.reason);
+    const text = it.code || kept ? it.reason : mistake(it.reason); // (one kept beside its warnings may be in the page's own words)
     tell(it.code ?? text, text, it);
     return [text];
   }
@@ -50,7 +50,7 @@ function linesOf(it) {
  * One line for a page's status: why there is no answer, or what can't be trusted in the one shown, '' where there is
  * nothing to say. Give it a result, a live device's info, or a caught error (several, where the page shows several). What
  * the page's author can do about each goes to the console, once.
- * @param {...any} of results, live infos, caught errors, or { warnings } kept from a result; null and undefined are passed over
+ * @param {...any} of results, live infos, caught errors, or { warnings, reason? } kept from a result; null and undefined are passed over
  * @returns {string}
  */
 export function statusLine(...of) {

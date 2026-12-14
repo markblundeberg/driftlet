@@ -41,11 +41,11 @@ export function serve(port) {
     if (op === 'release') return void devices.delete(device);
     if (!dev) throw new Error(`driftlet/worker: no device ${device} in the worker (released or never compiled)`);
     if (op === 'regrid' || op === 'edit') return describe(dev[op](arg));
-    if (op === 'start') { claimState(dev, arg, held(dev, of)); return posted(starts.get(dev)(arg)); }
+    if (op === 'start') { claimState(dev, arg, held(dev, of), !!of); return posted(starts.get(dev)(arg)); }
     if (!VERBS.has(op)) throw new Error(`driftlet/worker: no such request '${op}'`);
     // (a state posted here is a copy, which keeps no device: carry finds its device among those held here,
     // by its key, in dev's lineage, or the released one it's of, compiled again)
-    if (op === 'carry') claimState(dev, arg, held(dev, of));
+    if (op === 'carry') claimState(dev, arg, held(dev, of), !!of);
     const r = op === 'carry' ? dev.carry(arg) : arg === undefined ? dev[op]() : dev[op](arg);
     return posted(r);
   };
