@@ -473,12 +473,13 @@ twice as fine, and says how far off each reading is on this one
 [check the whole run](checking.md#checking-a-result) on a finer grid.
 
 - **A solve says where its grid makes a reading wrong**, code `grid.error`: a current, a
-  voltage, a supply or a reaction's total off by more than 1%, with which way and about how much
-  ("the right contact's current reads about 8% too small"), estimated from the solution itself
-  ([how](internals.md#the-grids-error)). The warning carries `error` (signed, in the reading's unit)
+  voltage, a supply or a reaction's total off by more than 1% of its [scale](checking.md#how-far-off-the-grid-is),
+  with which way and about how much ("the right contact's current reads about 8% too small"),
+  estimated from the solution itself ([how](internals.md#the-grids-error)). The warning carries `error` (signed, in the reading's unit)
   and `regrid`, a grid that should bring it under 1%, ready for `dev.regrid(warning.regrid)`. Where a
-  double layer lies inside one cell, that grid gives it the `hmin` it needs. A blocking contact's charge is warned of
-  too, since in a steady state it has nothing else to read. Any other
+  double layer lies inside one cell, that grid gives it the `hmin` it needs. With more than two
+  terminals it refines the other regions too, since each current can depend on a different part of
+  the device. A blocking contact's charge is warned of too, since in a steady state it has nothing else to read. Any other
   stored charge isn't (`gridErrors` has it). Every solve is judged, a slider's too: a grid right where the page opens can be
   too coarse at the slider's end. It's worked out when `r.warnings` is first read, in about half a millisecond,
   4 at most on the devices in these docs, so a curve read for its currents alone doesn't wait for it.

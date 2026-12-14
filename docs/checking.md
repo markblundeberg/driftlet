@@ -184,6 +184,13 @@ grid item says so in words; it is `null` too, with the reason there, for a devic
 estimate for (an insertion host, eddy mixing, Maxwell–Stefan transport), or where a trap's states fill and empty on a few cells of a
 depletion layer, which puts numbers off in size and sign.
 
+The 1% warning compares a supply with the largest term in that species' balance, and a reaction with
+the smallest such scale among its species. The current between two terminals goes by the largest of the
+charged species' scales in current units. With more terminals, each goes by its own carriers. At a base
+that passes only holes, the collector's much larger electron current doesn't count. A reaction carrying a
+small share of a current can be well off without a warning. For a [light yield](templates-semiconductors.md#a-light-emitting-diode),
+compare the error in the radiative total with that total itself, or use `check(r)` to compare grids.
+
 A signed error can be carried through arithmetic, as a percentage can't. Say you want a photoconductor's
 gain: the extra current under light, per photon absorbed. Each current below is right to
 5 parts in a million on this grid. But the extra is only a ten-thousandth of them, and it's 4% off:

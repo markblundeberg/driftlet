@@ -308,7 +308,7 @@ const led = (Eg) => compile({
   materials: { layer: nitride(Eg), cladding: nitride(Eg + 0.5) },
   regions: [
     { name: 'n', material: 'cladding', length: units.nm(100), donors: units.perCm3(3e18) },
-    { name: 'layer', material: 'layer', length: d },
+    { name: 'layer', material: 'layer', length: d, grid: { hmin: units.nm(0.125), hmax: units.nm(1) } }, // resolve the narrow SRH peak at low current
     { name: 'p', material: 'cladding', length: units.nm(100), acceptors: units.perCm3(3e18) },
   ],
   // half of the extra gap is a step in the conduction band (right minus left), the rest in the valence band
@@ -330,13 +330,18 @@ for (const [colour, Eg] of [['red', 1.9], ['blue', 2.7]]) {
   const s = led(Eg).solve({ I: { right: 1e5 } }); // 10 A/cm²
   console.log(`${colour}, ${(1240 / Eg).toFixed(0)} nm: ${s.terminals.right.V.toFixed(3)} V for a gap of ${Eg} eV`); // => 653 nm, 1.809 V, 459 nm, 2.609 V
 }
-let s;
-const blue = led(2.7);
+const blue = led(2.7), low = 1; // A/m²
+let s = blue.solve({ I: { right: low } });
+console.log(`At ${low} A/m², ${((100 * FARADAY * s.bulkReactions[0].total) / low).toFixed(4)}% of the pairs make light`); // => 0.2755%
 for (const J of [1e4, 1e5, 1e6, 1e7]) { // 1 to 1000 A/cm²
-  s = blue.solve({ ...(s && { from: s }), I: { right: J } });
+  s = blue.solve({ from: s, I: { right: J } });
   console.log(`${J / 1e4} A/cm²: ${((100 * FARADAY * s.bulkReactions[0].total) / J).toFixed(1)}% of the pairs make light, ABC ${(100 * shining(J)).toFixed(1)}%`); // => 47.2%, 30.1%, 65.7%, 62.9%, 68.6%, 69.8%, 53.8%, 54.4%
 }
 ```
+
+At low current the defects catch most pairs in a narrow strip where the electron and hole concentrations
+cross. Missing that peak raises the voltage needed for the same current, and with it the light. The layer's
+own grid costs ten extra nodes here. With the claddings' grid throughout, 0.2755% would read 0.3189%.
 
 Below some 10 A/cm² the n side leaves more electrons in the layer than ABC counts, and more of the holes
 find one. The barriers matter: with one gap throughout (no steps), 0.3% of the pairs meet in the layer at 10

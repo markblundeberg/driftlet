@@ -59,8 +59,12 @@ export function ratesWithin(model, state, ws, M, bend, b, e) {
     }
     return out;
   };
-  // (each input of a law but the last, the affinity, is one species' ζ: whose, as a node that holds none of their levels has it)
-  const inputsOf = ({ c: { inputs } }) => inputs.slice(0, -1).map(({ form }) => { const s = form.slots.find((k) => L.kind[k] === 'level'); return s === undefined ? -1 : L.species[s]; });
+  // A held level has no slot. Read the inputs in reaction order (features.js kineticsOf), each model's ζ together.
+  const inputsOf = ({ k, g }) => {
+    const { carriers, nu } = spec.reactions[k], mat = materials[regions[grid.nodeRegion[g]].material];
+    const taking = carriers ? [carriers.n, carriers.p] : nu.filter((p) => p.nu < 0).map((p) => p.i);
+    return taking.flatMap((i) => mat.models[mat.modelOf[i]]?.species ?? [i]);
+  };
   let any = false;
   for (const at of reactions.values()) {
     let whole = 0;
@@ -70,8 +74,7 @@ export function ratesWithin(model, state, ws, M, bend, b, e) {
       const sides = [-1, 1].map((side) => [side, at.get(g + side)]).filter(([, o]) => o && grid.nodeRegion[o.g] === grid.nodeRegion[g]), x0 = read(q), there = sides.map(([, o]) => read(o));
       if (!there.some((x1) => x1.some((x, k) => Math.abs(x - x0[k]) > VARIES))) continue;
       const { law, params, inputs } = q.c, last = inputs.length - 1, x = new Float64Array(inputs.length), slope = new Float64Array(inputs.length);
-      const whose = [q, ...sides.map(([, o]) => o)].map(inputsOf).find((list) => !list.includes(-1)), mid = law.value(params, Float64Array.from(x0), slope);
-      if (!whose) continue;
+      const whose = inputsOf(q), mid = law.value(params, Float64Array.from(x0), slope);
       let sum = 0;
       sides.forEach(([side], n) => {
         const seg = side < 0 ? g - 1 : g, h = grid.segLength[seg], x1 = there[n], own = new Map(q.ends.map(([i]) => [i, profile(seg, i)]));
