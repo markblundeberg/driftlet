@@ -441,7 +441,7 @@ const STAGNATION_RUN = 56, STAGNATION_DAMPING = 1 / 16, STAGNATION_FALL = 2;
 // while steps that fail at the cap or by an overflow for other reasons (a switch held past its fold, its runs
 // at a stretch's law) fall by less than tenfold. It names what Newton did, not that there is no root: the
 // ramp's bisection below it is what looks for one.
-const RAMP_FLOOR = 1e-4, ISLAND_COLD = 150, ISLAND_TRIAL = 60, ISLAND_FLOOR = 4e-3;
+const RAMP_FLOOR = 1e-4, ISLAND_TRIAL = 60, ISLAND_FLOOR = 4e-3;
 const floorWords = ({ from, correction, rounding }, dipped, stopTol) => `the correction stalled from iteration ${from} at up to ${correction.toExponential(2)} RT with every row passing, its steps undoing each other, within what the rows' rounding alone asks for (${rounding.toExponential(2)} RT, from ${FLOOR_ULPS} ulps of each row's terms): ` +
   (dipped ? `its last correction, under ${stopTol.toExponential(0)}, is that rounding's too and bounds nothing; ` : '') + `the state is resolved to that, not to ${stopTol.toExponential(0)}`;
 
@@ -2417,7 +2417,6 @@ function matchingVoltages(model, start, V) {
 // with the staged start where that stalls too: solveSteady)
 const MIXED_FIRST = 3;
 function solveSteady(model, state, controls, options, probeIslands = false) {
-  if (probeIslands) options = { ...options, maxIterations: Math.min(ISLAND_COLD, options.maxIterations ?? Infinity) };
   if (state && state.modelKey !== model.key) throw new RangeError(`solve: the state is another model's (${state.modelKey}, not ${model.key})`);
   const charging = noSteadyState(model, model.drive(controls), model.driveSample(controls));
   if (charging) return { ok: false, ...charging, diagnostics: {} };
@@ -2627,8 +2626,8 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   const leftAt = (st) => (model.layers?.length ? outside(model, st.u, st.uLo, st.driveSample) : null);
   let past = null;
   let previous = null, ceiling = Infinity, named = null, firstNamed = null, retry = null;
-  // (on the island rows' pass, a second look after a refusal, a trial gets ISLAND_TRIAL iterations, and the cold starts before
-  // it ISLAND_COLD; one that ran a species away isn't made again from the last point, and the bracket closes to ISLAND_FLOOR
+  // (on the island rows' pass, a second look after a refusal, a trial gets ISLAND_TRIAL iterations (the cold starts before it
+  // theirs in full: a film's takes 167); one that ran a species away isn't made again from the last point, and the bracket closes to ISLAND_FLOOR
   // of where it is: enough to name a limit)
   const trial = probeIslands ? { ...options, maxIterations: Math.min(ISLAND_TRIAL, options.maxIterations) } : options;
   const floorAt = () => (probeIslands ? Math.max(RAMP_FLOOR, ISLAND_FLOOR * f) : RAMP_FLOOR);
