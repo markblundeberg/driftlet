@@ -18,6 +18,10 @@ major version.
   (`grid.error`, in words alone). A gate that stops along a film on cells too long for it is said too.
 - **The grid's estimate is right for four more devices:** a pad on a film with ε > 0 (it had none), a flow or a light where a layer's D is graded (it read a third of the error, none, or the wrong
   way), and a sealed ion's `c0` table through a sphere's shell, which raised a false alarm.
+- **A transistor's base current is judged by its own size.** It read 7.5% high on a page's grid beside a collector current 30 times larger, with an
+  estimate of −0.6% and nothing said of it; it's now said as at least 7% too large, with a grid that mends it.
+- **The docs' LED is right at low current too.** At 1 A/m² its light read 16% high: a thin sheet of recombination fell between two nodes. If your page copied
+  the template, give its emitting layer `grid: { hmin: units.nm(0.125), hmax: units.nm(1) }`, ten nodes more.
 - **Five more kinds of device hear that their grid is too coarse.** The grid's own estimate (`grid.error`, `check(r).gridErrors`) had nothing for a device with a port, a
   statistics model, a varying cross-section, a flow or a graded layer: a transistor, an LED, a microelectrode, an axon. It has now, and 56 of the docs' 60 devices
   are judged, where 43 were. An insertion host, eddy mixing and Maxwell–Stefan transport still aren't.
