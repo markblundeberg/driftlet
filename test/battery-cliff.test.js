@@ -69,6 +69,18 @@ test('a battery rests on its own curve at every filling, up a cliff and down it,
   }
 });
 
+// (the collector's reading of it is under the metal's rounding: "couldn't work out the impedance" at every frequency. The exchange current the other way: a
+// switched current's overpotential, η = 2·(RT/F)·ln(I/i₀))
+test('a battery\'s impedance up a cliff is its reaction\'s resistance, (RT/F)/i₀, its exchange current as Tafel\'s law reads it', () => {
+  for (const drop of [1, 1.8, 2.6, 3.6]) {
+    const dev = particle({ drop, theta: 0.2, k0: 1e-6 }), rest = dev.solve({ I: { right: 0 } }), V0 = rest.terminals.right.V, held = dev.solve({ from: rest, V: { right: V0 } });
+    const eta = dev.advance({ from: rest, by: 1e-9, I: { right: 1 }, promise: false }).terminals.right.V - V0, i0 = Math.exp(-eta / (2 * VT_));
+    const Z = dev.impedance({ from: held, terminal: 'right', f: [1e3, 1e5] });
+    assert.ok(Z.ok, `a drop of ${drop} V: ${Z.detail}`);
+    for (const re of Z.Z.re) assert.ok(Math.abs(re / (VT_ / i0) - 1) < 1e-4, `a drop of ${drop} V: ${re} Ω·m², Tafel's ${VT_ / i0}`);
+  }
+});
+
 // (a correction no double reaches, so that every start is tried: one of them looses each terminal but the first, and is no device here)
 test('a battery no start solves is refused, not thrown at: the starts it tries are its own', () => {
   const s = particle({ drop: 2.6, theta: 0.2, k0: 1e-6 }).solve({ I: { right: 0 }, numerics: { stepTol: 1e-30 } });

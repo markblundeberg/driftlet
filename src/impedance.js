@@ -82,7 +82,7 @@
 // component), plus its rounding: an estimate, not a bound. The reading of least round-off is
 // reported (points[q].readAt), and every other must agree with it within ten times their two
 // round-offs plus 1e-2·currentTol of the current. With more terminals each is read at its readback
-// alone. (Every reading is a functional of one δx with one set of slopes, so the agreement sees an
+// alone, or, where that is under its rounding and only one other passes anything, at that one's. (Every reading is a functional of one δx with one set of slopes, so the agreement sees an
 // error in one family, not one they share.)
 //
 // The solve refines a (hi, lo) pair against the operator's exact action, each row to its own floor
@@ -471,6 +471,9 @@ function impedanceRun(model, state, options = {}) {
   const span = terminalNodes.map((list) => { let lo = Infinity, hi = -Infinity; for (const g of list) { lo = Math.min(lo, g); hi = Math.max(hi, g); } return [lo, hi]; });
   const ends = nt === 2 && span[0][1] < span[1][0] ? [0, 1] : nt === 2 && span[1][1] < span[0][0] ? [1, 0] : null;
   const unitConst = Float64Array.of(1);
+  // (where only two of three terminals or more pass anything, a battery's particle, its far end a contact on nothing, each's current is minus the other's at
+  // every ω: read at its collector, a reaction 1e-15 of the metal's conductance is under the rounding, and at the electrolyte's port it isn't)
+  const passing = model.terminals.flatMap((t, a) => (t.passes === false ? [] : [a])), partners = model.terminals.map((_, a) => (!ends && passing.length === 2 && passing.includes(a) ? passing.find((b) => b !== a) : -1));
   if (ends) {
     // (the left terminal's current is minus the right one's readback: a reading of the same current)
     readings[ends[1]].sign = -1;
@@ -801,7 +804,10 @@ function impedanceRun(model, state, options = {}) {
           if (!(R.terminal === a || (ends && R.of === a))) continue;
           if (best < 0 || resolution[r] < resolution[best]) best = r;
         }
-        const sb = readings[best].sign, res = resolution[best];
+        // (its own reading under its rounding: the current its partner passes, the other way)
+        const own = best, partner = partners[a] >= 0 && !(resolution[best] <= opts.currentTol * Math.hypot(value[4 * best], value[4 * best + 2])) ? readings.findIndex((R) => R.terminal === partners[a]) : -1;
+        if (partner >= 0 && resolution[partner] < resolution[best]) best = partner;
+        const sb = (best === own ? 1 : -1) * readings[best].sign, res = resolution[best];
         let re = sb * value[4 * best], im = sb * value[4 * best + 2];
         const size = Math.hypot(re, im);
         // At DC a terminal alone in its dc components (dcReach) carries exactly 0, in any state: what
