@@ -994,7 +994,10 @@ export class CompiledDevice {
     // (read as values: a failed result's state is a getter that throws its reason)
     for (const key of ['state', 'points', 'events']) {
       const v = Object.getOwnPropertyDescriptor(r, key)?.value;
-      if (key === 'state') own(v, this.#model); else if (Array.isArray(v)) for (const p of v) own(p?.state, this.#model);
+      for (const s of key === 'state' ? [v] : Array.isArray(v) ? v.map((p) => p?.state) : []) {
+        own(s, this.#model);
+        if (isObj(s) && s.time === undefined) s.time = 0; // (a steady state's clock, as r.time reads it)
+      }
     }
     return r;
   }

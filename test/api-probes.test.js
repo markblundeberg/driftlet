@@ -171,3 +171,16 @@ test('probes given beside the record are the record\'s; with no record, refused,
   assert.deepEqual(beside.trace.probes, inside.trace.probes);
   assert.throws(() => dev.advance({ to: tau, probes }), /probes moved into record/);
 });
+
+test("a solved state's clock is 0, as its result's: a waveform may start at state.time", () => {
+  const dev = compile({
+    T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: units.um(1), donors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, grid: { hmin: units.nm(5), hmax: units.nm(100) },
+  });
+  const r = dev.solve(), by = 1e-9, at = r.state.time;
+  assert.deepEqual([r.time, at], [0, 0]);
+  const go = (t) => { const a = dev.advance({ from: r, to: by, V: { right: { t, values: [0, 0.01] } } }); assert.ok(a.ok, a.reason); return a; };
+  const on = go([at, at + by]);
+  assert.equal(on.terminals.right.current, go([0, by]).terminals.right.current);
+  assert.equal(dev.solve({ from: on }).state.time, on.time);
+});

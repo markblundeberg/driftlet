@@ -259,8 +259,8 @@
 /**
  * A device's state: a plain value, structured-cloneable, safe to keep or post to a Worker, and
  * opaque past these fields. status: 'steady' (a solve's or a branch's point), 'stepped' (an
- * advance's), 'carried' (a carry's, not yet solved) or 'initial'. time is its clock (s; a steady
- * state's may be absent, read as 0). controls is the drive it holds (light
+ * advance's), 'carried' (a carry's, not yet solved) or 'initial'. time is its clock (s; 0 for a
+ * steady state none of whose starts had one). controls is the drive it holds (light
  * each source's multiple, left out where every one is 1). A state of one device is
  * another's only through carry().
  * @typedef {{ modelKey: string, status: 'steady' | 'stepped' | 'carried' | 'initial', time?: number, controls: Controls & { light?: Record<string, number> },
