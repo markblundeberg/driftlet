@@ -708,19 +708,23 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     }
     // a stretch begun at a steady state, on a grid twice as fine: the state solved there, the same drive as one call
     let grids = 0;
-    const onFinerRun = (g, worstOf, drawn, longer) => priced('number, finer grid in time', async () => {
+    const onFinerRun = (g, worstOf, drawn, traced, longer) => priced('number, finer grid in time', async () => {
       if (!after('number') || late() || g.r0.state?.status !== 'steady' || grids++ > 1) return;
       const dev = lib.compile(page.device().definition);
-      let f, r0;
-      try { f = dev.regrid(finer(dev.definition)); const c = f.carry(dev.solve({ from: clone(g.r0.state) })); r0 = c.ok ? f.solve({ from: c }) : c; } catch (e) { unjudged('number', `the finer grid refused a run: ${plain(first(e))}`); return; }
-      if (!r0.ok) { unjudged('number', `the finer grid refuses a run's start: ${r0.code}`); return; }
-      const q = f.advance(asCall({ ...g, r0, tracks: longer.tracks }, { to: longer.to, promise: true, numerics: REF, record: { times: longer.times } }));
+      const ranOn = (n) => { const f = dev.regrid(finer(dev.definition, n)), c = f.carry(dev.solve({ from: clone(g.r0.state) })), r0 = c.ok ? f.solve({ from: c }) : c; return r0.ok ? f.advance(asCall({ ...g, r0, tracks: longer.tracks }, { to: longer.to, promise: true, numerics: REF, record: { times: longer.times } })) : r0; };
+      let q;
+      try { q = ranOn(2); } catch (e) { unjudged('number', `the finer grid refused a run: ${plain(first(e))}`); return; }
       if (!q.ok) { unjudged('number', `the finer grid refuses a run: ${q.code}`); return; }
       judged('number');
       const off = worstOf(plant === 'coarse' ? (n, of) => drawn(n, of).map((v) => (of === 'current' ? 1.1 * v : v)) : drawn, q, longer.near);
       if (!off) return;
       const said = [...new Set(g.rows.flatMap(codes))].filter((c) => GRID.test(c) || /^(statistics|advance)\./.test(c) && !['advance.budget', 'advance.behind'].includes(c));
-      if (said.length) unjudged('number', `a run off, and said: ${said.join(', ')}`);
+      if (said.length) { unjudged('number', `a run off, and said: ${said.join(', ')}`); return; }
+      let four = null;
+      try { four = ranOn(4); } catch { /* as a refusal */ }
+      if (!four?.ok) { unjudged('number', 'a run off, and no grid four times as fine to say why'); return; }
+      const left = worstOf(traced(q), four, longer.near);
+      if (left && left.size > 0.7 * off.size) unjudged('number', 'a run off, and on a finer grid still moving');
       else fault('number', `${off.of === 'V' ? 'a voltage' : 'a current'} off in a run, against a grid twice as fine`, { size: off.size, text: off.text });
     });
     async function oneCallOf() {
@@ -776,7 +780,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
         if (q.ok) { ref = q; worst = worstOf(drawn, q, near) ?? amountsApart(g.rows.at(-1), one, 0.01); const own = worstOf(traced(one), q, near); if (own) fault('frames', 'one call breaks its own promise', { size: own.size, text: own.text }); if (!worst) unjudged('frames', 'the reference was off, or only its moment'); }
         else { unjudged('frames', `off, and a tighter reference refuses: ${q.code}`); worst = null; }
       }
-      if (!worst) await onFinerRun(g, worstOf, drawn, longer);
+      if (!worst) await onFinerRun(g, worstOf, drawn, traced, longer);
       if (worst) {
         const what = worst.of === 'V' ? 'a voltage' : worst.of === 'current' ? 'a current' : worst.of, by = codes(g.rows[worst.j ?? g.rows.length - 1]).concat(codes(g.rows.at(-1))).filter((c) => /^advance\./.test(c) && !['advance.budget', 'advance.behind'].includes(c));
         if (by.length) { unjudged('frames', `off, and said: ${[...new Set(by)].join(', ')}`); notes.push(worst.text); }
