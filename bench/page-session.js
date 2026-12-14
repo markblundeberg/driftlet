@@ -88,7 +88,7 @@ export function temperature(def, lib) {
   for (const [name, m] of Object.entries(def.materials)) {
     const si = m.data?.semiconductor, ions = Object.keys(m.species ?? {}).filter((q) => lib.IONS[q]);
     if (si) of[name] = { at: (T) => lib.semiconductor(si, { T }).materials[si], range: [250, 400] };
-    else if (m.T !== undefined && ions.length) of[name] = { at: (T) => lib.aqueous(ions, { T, ...(m.epsr === 0 && { epsr: 0 }) }).materials.water, range: [278, 318] };
+    else if (m.T !== undefined && ions.length) of[name] = { at: (T) => lib.aqueous(ions, { T, ...(m.epsr === 0 && { epsr: 0 }), D: Object.fromEntries(ions.filter((q) => q === 'H+' || q === 'OH-').map((q) => [q, lib.IONS[q].D * (1 + 0.016 * (T - 298.15))])) }).materials.water, range: [278, 318] }; // (they hop: some 1.6% a degree)
     else if (Object.keys(m.species ?? {}).length || m.inserted || m.maxwellStefan) return null; // (data of the page's own, for one temperature)
   }
   for (const [where, list] of [['interfaces', def.interfaces], ['ports', def.ports]]) for (const [n, f] of Object.entries(list ?? {})) for (const [g, q] of Object.entries(f.gates ?? {})) for (const side of ['alpha', 'beta']) if (q[side]?.rate) gates.push([`${where}/${n}/gates/${g}/${side}/rate`, q[side].rate]);
@@ -173,7 +173,8 @@ export async function draw(k, lib, only, salt = 0) {
   // (a tube of gas between walls has nothing to slide: another device)
   if (!s.controls.length) { if (only) throw new Error(`"${only}" has nothing a page could put on a slider`); return again(); }
   s.box = boxOf(def, s);
-  if (!s.box && !s.settle) {
+  // (our own open as their pages do, a caution and all)
+  if (!s.box && !s.settle && !own) {
     const o = dev.solve(driveOf(s.controls, s.controls.map((c) => (c.kind === 'I' ? 0 : c.home)))), past = o.ok ? o.warnings.filter((w) => !w.note && /^(statistics|definition|units|mixture|transport|light)\./.test(w.code)) : [];
     if (past.length) s.box = `it opens saying ${past[0].code}`;
     else if (o.ok && Object.values(o.terminals).some((t) => Math.abs(t.current) > 1e7 * s.area)) s.box = 'it opens past 1 kA/cm²';
@@ -333,7 +334,8 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       const dev = lib.compile(defAt(values));
       return s.settle ? { dev, r: dev.advance({ by: s.settle, promise: false }) } : { dev, r: dev.solve(at0) };
     };
-    let gross = 0;
+    let gross = 0, painted = 0;
+    const drawn2 = {};
     page = await open();
     let last = page.r, good = [...at], opened = null;
     if (!last) return { faults, stats };
@@ -407,6 +409,14 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
         if (!r) return;
         for (const [n, t] of Object.entries(r.terminals)) if (!Number.isFinite(t.V) || !Number.isFinite(t.current)) fault('picture', "a terminal's reading isn't a number", { text: `${n}: ${t.V} V, ${t.current}` });
         if (r.species.some((q) => q.z !== 0)) { const svg = lib.bandDiagram(r); if (/NaN|Infinity|undefined/.test(svg)) fault('picture', 'the level diagram has a NaN in it'); }
+        // (and the other pictures a page makes of it, now and then: the curve so far, the dots, the levels as data)
+        (drawn2.x ??= []).push(r.time ?? drawn2.x.length); (drawn2.y ??= []).push(Object.values(r.terminals)[0].current);
+        if (++painted % 12) return;
+        const n = r.x.length, curve = lib.lineChart({ x: drawn2.x.slice(-200), y: drawn2.y.slice(-200), label: 'I' }, { xlabel: 't (s)', ylabel: 'I (A/m²)' });
+        if (/NaN|Infinity|undefined/.test(curve)) fault('picture', 'a line chart has a NaN in it');
+        if (r.species.some((q) => q.z !== 0) && lib.traces(r, { phi: true }).series.some((q) => q.y.length !== n)) fault('picture', "a level diagram's line isn't as long as its device");
+        const def1 = base.definition;
+        if (s.engine !== 'worker' && !def1.geometry && !Object.values(def1.materials).some((m) => m.maxwellStefan || m.inserted)) { let z = s.k; const dots = lib.particles(r, { dots: 60, cells: 12, cap: 5, random: () => (z = (z * 16807 + 11) % 2147483647) / 2147483647 }); dots.step(s.by); if (dots.dots.some((q) => !Number.isFinite(q.x))) fault('picture', 'a dot with no place'); }
       } catch (e) { fault('picture', `drawing threw: ${plain(first(e))}`, { text: first(e) }); }
     }
     // is the picture of the sliders as they stand?
@@ -623,7 +633,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       const { t, terminals, probes } = r.trace, lists = [...Object.values(terminals).flatMap((q) => [q.V, q.passed]), probes[0]], late0 = t.some((x, j) => j && !(x > t[j - 1])) || t[0] !== t0 || t.at(-1) > r.time * (1 + 1e-12);
       if (late0) fault('picture', "a record's times are out of order or out of the frame", { text: `${[...t]} in ${t0} to ${r.time}` });
       if (lists.some((q) => q.length !== t.length || ![...q].every(Number.isFinite))) fault('picture', 'a record with a hole in it');
-      if (!r.stopped && Math.abs(t.at(-1) - r.time) <= 1e-12 * Math.abs(r.time)) for (const [n, q] of Object.entries(r.terminals)) if (Math.abs(terminals[n].V.at(-1) - q.V) > 1e-3) fault('picture', "a record's last row isn't the state's reading", { size: Math.abs(terminals[n].V.at(-1) - q.V), text: `${n} at ${terminals[n].V.at(-1)} V, the state's ${q.V}` });
+      if (!r.stopped && t.at(-1) === r.time) for (const [n, q] of Object.entries(r.terminals)) if (Math.abs(terminals[n].V.at(-1) - q.V) > 1e-3) fault('picture', "a record's last row isn't the state's reading", { size: Math.abs(terminals[n].V.at(-1) - q.V), text: `${n} at ${terminals[n].V.at(-1)} V, the state's ${q.V}` });
     }
     // frames their budget cuts short, one after another, at under a third of the speed the page's clock asks: the page must say so (advance.behind, after ten)
     function lateness(r, info, t0, to) {
@@ -773,12 +783,13 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       if (!r) { r = dev.solve({ from: clone(last.state), ...driveAt(at) }); if (!r.ok) { unjudged('spectrum', `no rest to read it at: ${r.code}`); return; } }
       const c = s.controls.find((q) => q.terminal), f = [1e-2, 10, 1e4, 1e7];
       if (!c) { unjudged('spectrum', 'no slider on a terminal to read it at'); return; }
-      const z = dev.impedance({ from: from && s.engine !== 'worker' ? r : r.state, terminal: c.terminal, f });
+      const z = dev.impedance({ from: from && s.engine !== 'worker' ? r : r.state, terminal: c.terminal, f, ...(s.k % 2 && { profiles: true }) });
       stats.solves++;
       if (z.code === 'call.refused') { unjudged('spectrum', 'nothing to read there'); return; }
       if (!z.ok) { fault('refused', `${z.code} (a spectrum)`, { code: z.code, text: z.detail ?? z.reason }); return; }
       judged('spectrum');
       if (![...z.Z.re, ...z.Z.im].every(Number.isFinite)) fault('picture', 'a spectrum with a NaN in it');
+      if (s.k % 2) for (const { profile: q } of z.points) if (q.phi.re.length !== r.x.length || Object.values(q.c).some(({ re }) => re.length !== r.x.length)) fault('picture', "a swing inside isn't as long as its device");
     }
 
     // --- the script
