@@ -23,8 +23,10 @@ import { ladders, countFactor } from './ladders.js';
 // holds as strongly as ratio·(its weakest internal channel) is an island. Its pin is its row of
 // strongest channels. A channel's strength is its conductance |∂rate/∂affinity| (an ideal link's
 // is infinite, and a piece joined by ideal links alone is no island: nothing large cancels in it).
-// fed: a whole group too, where a supply feeds it (as weakly as the rest of the rule asks): a battery's lithium at a held
-// voltage, its one way in a reaction 1e-15 of its own hops. (Unfed, a whole group is closed, and a law has it.)
+// fed: a whole group of an uncharged species too, where a supply feeds it (as weakly as the rest of the rule asks): a
+// battery's lithium at a held voltage, its one way in a reaction 1e-15 of its own hops. (Unfed, a whole group is closed,
+// and a law has it. A charged species' is held by its neighbours' charge besides, and where its supply is as small it has
+// mostly run out: no row makes that a state.)
 // (its four row arrays are the layout's scratch, made once: islandsOf runs at each evaluation of
 // branch's corrector and each island-mode Newton iteration)
 const islandScratch = new WeakMap();
@@ -70,7 +72,7 @@ export function islandsOf(L, ws, lawRows, ratio, { fed = false } = {}) {
   const out = [];
   for (const [p, rows] of members) {
     if (rows.length < 2 || rows.some((r) => lawRows.has(r))) continue;
-    if (rows.length === groupSize.get(find(group, rows[0])) && !(fed && L.channels.some((c) => c.carries === 'species' && c.readback.length && c.rows.some((r) => find(piece, r) === p) && conductance(c) > 0))) continue;
+    if (rows.length === groupSize.get(find(group, rows[0])) && !(fed && rows.every((r) => L.gauge[r] === 0) && L.channels.some((c) => c.carries === 'species' && c.readback.length && c.rows.some((r) => find(piece, r) === p) && conductance(c) > 0))) continue;
     // (a piece joined only by ideal links, a face's two edge rows in a weak region, holds no large
     // conductance to cancel: not an island)
     if (!weakest.has(p)) continue;
