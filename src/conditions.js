@@ -375,7 +375,7 @@ function brokenDown(model, u, uLo) {
     for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
       const h = grid.x[g + 1] - grid.x[g], drop = Math.abs(phi(g + 1) - phi(g)), E = drop / h;
       if (!(E > BREAKDOWN_FIELD * 0.1)) { run = null; continue; }
-      const m = gradedAt(base, reg, grid.x[g]), gap = model.VT * (2 * Math.log(BAND_DENSITY * (spec.T / 300) ** 1.5) - Math.log(m.cRef[n] * m.cRef[p]) + (m.mu0[n] + m.mu0[p]) / model.RT);
+      const m = gradedAt(base, reg, grid.x[g]), gap = model.VT * (2 * Math.log(BAND_DENSITY) + 3 * Math.log(spec.T / 300) - Math.log(m.cRef[n] * m.cRef[p]) + (m.mu0[n] + m.mu0[p]) / model.RT);
       const stands = BREAKDOWN_FIELD * (gap / 1.12) * (gap / 1.12);
       if (!(gap > 0 && E > stands)) { run = null; continue; }
       run ??= { volts: 0, from: grid.x[g], most: 0 };

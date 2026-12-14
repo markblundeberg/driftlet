@@ -1677,7 +1677,7 @@ function saturates(model, t, V0, I0, asked, full, options) {
   const [I1, I2, I3] = [0.25, 0.5, 1].map(passes);
   const grew = I3 - I2, short = sign * asked - I3;
   if (!(short > 0 && grew < SATURATED_BEND * (I3 - sign * I0) / 2)) return null;
-  const root = grew < FALLS_OFF * 2 * (I2 - I1), needs = !(grew > 0) ? Infinity : root ? (Math.sqrt(d) + short * (Math.sqrt(d) - Math.sqrt(d / 2)) / grew) ** 2 : d + (short * d) / 2 / grew;
+  const root = grew < FALLS_OFF * 2 * (I2 - I1), along = Math.sqrt(d) + (short * (Math.sqrt(d) - Math.sqrt(d / 2))) / grew, needs = !(grew > 0) ? Infinity : root ? along * along : d + (short * d) / 2 / grew;
   return needs > OUT_OF_REACH ? { volts: far, current: sign * I3, needs } : null;
 }
 // (what a terminal held at a voltage passes, A/m² into the device)

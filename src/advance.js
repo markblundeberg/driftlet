@@ -2245,9 +2245,10 @@ function attemptRun(model, state, drive, options, control, leases) {
     largestI[k] = Math.max(largestI[k], sure(r.current[k], r.error[k]));
     return { terminal: model.terminals[k].name, k, ratio, error: r.error[k], current: r.current[k], scale, time: at, ...ownOf(k, scale) };
   };
-  // (beside: the current its error is within 3·rtol of; after: the one that passed unreported)
+  // (beside: the current its error is within 3·rtol of; after: the one that passed unreported. Under 'global' alone, whose reruns come first: fixed steps
+  // and 'local' return the estimate)
   const besides = ({ k, ...p }) => {
-    const small = (I) => p.ratio > 3 && Math.abs(p.error) <= 3 * opts.rtol * I;
+    const small = (I) => !fixed && opts.errorControl === 'global' && p.ratio > 3 && Math.abs(p.error) <= 3 * opts.rtol * I;
     return { ...p, ...(small(largestI[k]) ? { beside: largestI[k] } : small(passedI[k]) && { after: passedI[k] }) };
   };
   // (one over 3× that isn't small beside anything comes before any that is)
