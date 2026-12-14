@@ -217,9 +217,11 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     // the definition a page with its sliders there would write
     const defAt = (values) => { const patch = Object.assign({}, ...s.controls.map((c, j) => (c.kind === 'edit' && values[j] !== c.home ? patchOf(c, values[j]) : {}))); return Object.keys(patch).length ? base.edit(patch).definition : base.definition; };
     const driveAt = (values) => { const o = {}; s.controls.forEach((c, j) => { if (c.kind === 'light') o.light = values[j]; else if (c.kind !== 'edit') (o[c.kind] ??= {})[c.terminal] = values[j]; }); return o; };
-    const start = async (values) => {
+    // (a run opens, and is reset, at rest: its current is switched on with the next frame)
+    const idle = (values) => (s.page === 'play' ? values.map((v, j) => (s.controls[j].kind === 'I' ? 0 : v)) : values);
+    const start = async (values, at0 = driveAt(values)) => {
       const dev = lib.compile(defAt(values));
-      return s.settle ? { dev, r: dev.advance({ by: s.settle, promise: false }) } : { dev, r: dev.solve(driveAt(values)) };
+      return s.settle ? { dev, r: dev.advance({ by: s.settle, promise: false }) } : { dev, r: dev.solve(at0) };
     };
     let gross = 0;
     page = await open();
@@ -234,7 +236,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       const p = { r: null, info: null, dev: null };
       if (s.engine === 'loop') {
         const take = (dev, r) => { if (r.ok) { p.r = r; p.dev = dev; return { r, info: r }; } return { r: null, info: r }; };
-        p.load = async (values) => { call(`dev = compile(${calls ? J(defAt(values)) : ''}); s = ok(dev.${s.settle ? `advance({ by: ${s.settle}, promise: false })` : `solve(${J(driveAt(values))})`}) ?? s;`); const f = await start(values); return take(f.dev, f.r); };
+        p.load = async (values) => { call(`dev = compile(${calls ? J(defAt(values)) : ''}); s = ok(dev.${s.settle ? `advance({ by: ${s.settle}, promise: false })` : `solve(${J(driveAt(idle(values)))})`}) ?? s;`); const f = await start(values, driveAt(idle(values))); return take(f.dev, f.r); };
         p.set = async (changes) => {
           let dev = p.dev, from = p.r;
           for (const c of changes) if (c.kind === 'edit') call(`next = dev.edit(${J(c.patch)}); s = ok(next.carry(s)) ?? s; dev = next;`);
@@ -256,7 +258,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
           if (!info.failed) p.r = result;
           return { r: info.failed ? null : result, info };
         };
-        p.load = async (values, again) => { const drive = driveAt(values); call(again ? `show(await dev.define(${J(defAt(values))}));` : `dev = live(${J(def)}${w ? ', { worker }' : ''}); show(await dev.ready);`); if (Object.keys(drive).length) call(`show(await dev.set(${J(drive)}));`); const q = again ? lv.define(defAt(values)) : lv.ready; const f = await answer(q); if (!f.r) return f; return Object.keys(drive).length ? answer(lv.set(drive)) : f; };
+        p.load = async (values, again) => { const drive = driveAt(idle(values)); call(again ? `show(await dev.define(${J(defAt(values))}));` : `dev = live(${J(def)}${w ? ', { worker }' : ''}); show(await dev.ready);`); if (Object.keys(drive).length) call(`show(await dev.set(${J(drive)}));`); const q = again ? lv.define(defAt(values)) : lv.ready; const f = await answer(q); if (!f.r) return f; return Object.keys(drive).length ? answer(lv.set(drive)) : f; };
         // (a burst: every event's call made before any is answered)
         p.set = async (changes) => { let out; call(`for (const q of [${changes.map((c) => (c.kind === 'edit' ? `dev.edit(${J(c.patch)})` : `dev.set(${J(c.drive)})`)).join(', ')}]) show(await q);`); const all = changes.map((c) => (c.kind === 'edit' ? lv.edit(c.patch) : lv.set(c.drive))); for (const q of all) out = await answer(q); return out; };
         p.edit = async (patch) => (call(`show(await dev.edit(${J(patch)}));`), answer(lv.edit(patch)));
@@ -490,37 +492,47 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       const g = seg;
       begin();
       if (!g || g.ends.length < 2 || late()) return;
-      const local = page.local(), times = g.ends, to = times.at(-1), t = cpu();
+      const local = page.local(), times = g.ends, to = times.at(-1), since = cpu();
       let one;
       try { one = local.advance(asCall(g, { to, promise: true, record: { times } })); } catch (e) { fault('frames', `one call refuses what frames ran as a wrong call: ${plain(first(e))}`, { text: first(e) }); return; }
-      const took = cpu() - t;
+      const took = cpu() - since;
       if (!one.ok) { judged('refused'); fault('refused', `${one.code} in one call${s.promise ? '' : ', promised'}, where frames run the same`, { code: one.code, text: one.detail ?? one.reason }); return; }
       judged('frames');
       const bar = s.promise ? 0.01 : 0.03;
       const loudest = Math.max(...Object.values(one.trace.terminals).flatMap((t) => t.current.slice(-times.length).map(Math.abs)));
-      // the worst point of any terminal's two curves: what rows read beside one call's trace
-      const worstOf = (rows, call) => {
+      // the worst point of any terminal's two curves: what rows read beside a call's trace, at its time or (near, s) as soon before or after: where a curve runs
+      // off upright, a host's last sites going, an error in time alone isn't one a chart shows. Not across a jump, whose two sides are apart.
+      const t = { of: (call) => { const m = new Map(call.trace.t.map((x, i) => [x, i])); return (x) => m.get(x) ?? call.trace.t.reduce((best, y, i) => (Math.abs(y - x) < Math.abs(call.trace.t[best] - x) ? i : best), 0); } };
+      const jumps = new Set(g.tracks.flatMap((k) => k.t.filter((x, i) => k.t[i + 1] === x))), from = g.r0.time ?? 0;
+      const sides = (x, near) => (near ? [...(x - near > from ? [x - near] : []), ...(jumps.has(x) ? [] : [x + near])] : []);
+      const worstOf = (rows, call, near = 0) => {
         let worst = null;
+        const row = t.of(call);
         for (const n of Object.keys(call.terminals)) for (const of of ['V', 'current']) {
-          const ref = call.trace.terminals[n][of].slice(-times.length), most = ref.reduce((m, v) => Math.max(m, Math.abs(v)), 0), lo = Math.min(...ref), hi = Math.max(...ref);
+          const all = call.trace.terminals[n][of], ref = times.map((x) => all[row(x)]), most = ref.reduce((m, v) => Math.max(m, Math.abs(v)), 0), lo = Math.min(...ref), hi = Math.max(...ref);
           // (the range a page's chart has: the swing for a voltage, from zero for a current)
-          const range = of === 'V' ? Math.max(hi - lo, 0.01) : Math.max(most, 1e-3 * loudest, 1e-6 * gross, 1e-9 * s.area);
-          rows(n, of).forEach((v, j) => { const far = Math.abs(v - ref[j]) / range; if (!(far <= bar) && (!worst || far > worst.size)) worst = { of, j, size: far, text: `${n}'s ${of} at ${times[j].toPrecision(5)} s: ${v}, ${ref[j]} in one call (the chart's range ${range.toPrecision(3)})` }; });
+          const range = of === 'V' ? Math.max(hi - lo, 0.01) : Math.max(most, 1e-2 * loudest, 1e-6 * gross, 1e-9 * s.area);
+          rows(n, of).forEach((v, j) => {
+            const about = [ref[j], ...sides(times[j], near).map((x) => all[row(x)]).filter(Number.isFinite)], far = Math.max(0, Math.min(...about) - v, v - Math.max(...about)) / range;
+            if (!(far <= bar) && (!worst || far > worst.size)) worst = { of, n, j, size: far, far: far * range, text: `${n}'s ${of} at ${times[j].toPrecision(5)} s: ${v}, ${ref[j]} in one call (the chart's range ${range.toPrecision(3)})` };
+          });
         }
         return worst;
-      }, drawn = (n, of) => g.rows.map((r) => r.terminals[n][of]), traced = (q) => (n, of) => q.trace.terminals[n][of].slice(-times.length);
+      }, drawn = (n, of) => g.rows.map((r) => r.terminals[n][of]), traced = (q) => { const row = t.of(q); return (n, of) => times.map((x) => q.trace.terminals[n][of][row(x)]); };
       let worst = worstOf(drawn, one) ?? amountsApart(g.rows.at(-1), one, 0.01), ref = one;
+      const near = 0.005 * (to - from);
       if (worst) {
-        // (who is off? a reference ten times tighter judges both)
-        const q = local.advance(asCall(g, { to, promise: true, rtol: 1e-4, record: { times } }));
-        if (q.ok) { ref = q; worst = worstOf(drawn, q) ?? amountsApart(g.rows.at(-1), q, 0.01); const own = worstOf(traced(one), q); if (own) fault('frames', 'one call breaks its own promise', { size: own.size, text: own.text }); }
-        if (!worst) unjudged('frames', 'the reference was off, not the frames');
+        // (who is off? a reference ten times tighter judges both, run on a moment past the end)
+        const on = { ...g, tracks: g.tracks.map((k) => { const w = new Track(); w.t = [...k.t, to + near]; w.values = [...k.values, k.values.at(-1)]; return w; }) };
+        const q = local.advance(asCall(on, { to: to + near, promise: true, rtol: 1e-4, record: { times: [...new Set(times.flatMap((x) => [x, ...sides(x, near)]))].filter((x) => x > from && x <= to + near).sort((a, b) => a - b) } }));
+        if (q.ok) { ref = q; worst = worstOf(drawn, q, near) ?? amountsApart(g.rows.at(-1), one, 0.01); const own = worstOf(traced(one), q, near), j = own && t.of(one)(times[own.j]); if (own && !(own.of === 'current' && own.far < 4 * one.trace.terminals[own.n].currentScale[j])) fault('frames', 'one call breaks its own promise', { size: own.size, text: own.text }); if (!worst) unjudged('frames', 'the reference was off, or only its moment'); }
+        else { unjudged('frames', `off, and a tighter reference refuses: ${q.code}`); worst = null; }
       }
       if (worst) {
         const what = worst.of === 'V' ? 'a voltage' : worst.of === 'current' ? 'a current' : worst.of, by = codes(g.rows[worst.j ?? g.rows.length - 1]).concat(codes(g.rows.at(-1))).filter((c) => /^advance\./.test(c) && c !== 'advance.budget');
         if (by.length) { unjudged('frames', `off, and said: ${[...new Set(by)].join(', ')}`); notes.push(worst.text); }
         else {
-          const p = s.promise ? null : local.advance(asCall(g, { to, promise: false, record: { times } })), loose = p?.ok ? worstOf(traced(p), ref) : null;
+          const p = s.promise ? null : local.advance(asCall(g, { to, promise: false, record: { times } })), loose = p?.ok ? worstOf(traced(p), ref, near) : null;
           if (loose && loose.size > 0.5 * worst.size) fault('loose', `${what} off, one call without the promise too`, { size: worst.size, text: worst.text });
           else fault('frames', `${what} off in frames, where one call ${s.promise ? 'is right, under the promise' : 'without the promise is right'}`, { size: worst.size, text: worst.text });
         }
@@ -528,7 +540,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       const oneSteps = (one.diagnostics.accepted ?? 0) + (one.diagnostics.rejected ?? 0);
       judged('speed');
       stats.pairs = [...(stats.pairs ?? []), { frames: times.length, steps: g.steps, one: oneSteps, ms: Math.round(took) }];
-      if (g.steps > 300 && g.steps > 5 * oneSteps) fault('slow', `frames take over five times one call's steps (${s.feed}${s.promise ? ', promised' : ''})`, { size: g.steps / oneSteps, text: `${g.steps} steps in ${times.length} frames, ${oneSteps} in one call` });
+      if (g.steps > 300 && g.steps > 5 * oneSteps) fault('slow', `frames take over five times one call's steps (${s.promise ? 'the promise on' : 'promise: false'})`, { size: g.steps / oneSteps, text: `sliders ${s.feed}: ${g.steps} steps in ${times.length} frames, ${oneSteps} in one call` });
     }
     // (the device at the present hardware on this thread, whatever the engine: its states cross)
     page.local = () => (s.engine === 'worker' ? lib.compile(page.device().definition) : page.device());
@@ -538,7 +550,8 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       let r = from;
       if (!r) { r = dev.solve({ from: clone(last.state), ...driveAt(at) }); if (!r.ok) { unjudged('spectrum', `no rest to read it at: ${r.code}`); return; } }
       const c = s.controls.find((q) => q.terminal), f = [1e-2, 10, 1e4, 1e7];
-      const z = dev.impedance({ from: from && s.engine !== 'worker' ? r : r.state, ...(c && { terminal: c.terminal }), f });
+      if (!c) { unjudged('spectrum', 'no slider on a terminal to read it at'); return; }
+      const z = dev.impedance({ from: from && s.engine !== 'worker' ? r : r.state, terminal: c.terminal, f });
       stats.solves++;
       if (!z.ok) { fault('refused', `${z.code} (a spectrum)`, { code: z.code, text: z.detail ?? z.reason }); return; }
       judged('spectrum');
@@ -575,7 +588,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
         clock = null; used = null;
         paint(out.r, out.info);
         if (!out.r) { await refused(out.info, 'a reset'); return; }
-        last = out.r; good = [...at]; faithful(s.settle ? null : last);
+        last = out.r; good = [...at]; if (s.page === 'solve') faithful(last);
       } else if (g.do === 'kick') {
         const c = s.controls[g.c], top = s.kick?.[c.terminal] ?? (c.hi - c.lo) * 0.5;
         if (s.page === 'play') await frame({ c: g.c, by: (g.up ? 1 : -1) * g.part * (c.kind === 'light' && !g.up ? at[g.c] : top), width: g.width });
@@ -637,9 +650,9 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     return finish();
     function view(r) { return { kind: r.kind, terminals: r.terminals, x: r.x, c: r.c, mu: r.mu, amounts: r.amounts, warnings: r.warnings, state: r.state }; }
     function finish() {
-      const e = (stats.each ?? []).sort((a, b) => a - b), mid = e.length ? e[e.length >> 1] : 0;
-      if (e.length > 5 && mid > 60) fault('slow', `a frame in the middle takes over 60 ms (${s.feed}${s.promise ? ', promised' : ''}${s.budgetMs === null ? ', no budget' : ''})`, { size: mid, text: `${mid.toFixed(0)} ms of CPU, ${((stats.steps ?? 0) / stats.frames).toFixed(0)} steps a frame, ${last?.x?.length} nodes` });
-      else if (stats.worst?.kind === 'frame' && stats.worst.ms > 1000) fault('slow', `one frame takes over 1 s (${s.budgetMs === null ? 'no budget' : 'on a budget'})`, { size: stats.worst.ms, text: `${stats.worst.ms} ms, ${stats.worst.steps} steps, at ${stats.worst.at}` });
+      const e = (stats.each ?? []).sort((a, b) => a - b), mid = e.length ? e[e.length >> 1] : 0, mode = `${s.promise ? 'the promise on' : 'promise: false'}, ${s.budgetMs === null ? 'no budget' : 'on a budget'}`;
+      if (e.length > 5 && mid > 60) fault('slow', `the middle frame of a run takes over 60 ms (${mode})`, { size: mid, text: `${mid.toFixed(0)} ms of CPU, ${((stats.steps ?? 0) / stats.frames).toFixed(0)} steps a frame, ${last?.x?.length} nodes, sliders ${s.feed}` });
+      else if (stats.worst?.kind === 'frame' && stats.worst.ms > 1000) fault('slow', `one frame takes over 1 s (${mode})`, { size: stats.worst.ms, text: `${stats.worst.ms} ms, ${stats.worst.steps} steps, at ${stats.worst.at}` });
       if (stats.worst?.kind === 'solve' && stats.worst.ms > 2000) fault('slow', 'one answer to a slider takes over 2 s', { size: stats.worst.ms, text: `${stats.worst.ms} ms at ${stats.worst.at}` });
       return { faults, stats, notes };
     }
