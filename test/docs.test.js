@@ -47,6 +47,12 @@ test('the agent guide pins the CDN version being released', () => {
   assert.deepEqual(new Set([...text('README.md').matchAll(/driftlet@([^/]+)\//g)].map((m) => m[1])), pinned, 'the README too');
 });
 
+test('llms.txt fits in one read: under 38,000 bytes', () => {
+  // (Codex shows an agent 10,000 tokens of a command's output and cuts the middle out of the rest: at 39,964 bytes ten of ten lost part of the baths and ports)
+  const bytes = Buffer.byteLength(text('llms.txt'));
+  assert.ok(bytes < 38000, `${bytes} bytes: what a page needs later goes in docs/`);
+});
+
 test("the starter page is the agent guide's slider template", () => {
   const block = /## Template: a live page with a slider[\s\S]*?```html\n([\s\S]*?)```/.exec(text('llms.txt'))?.[1];
   assert.ok(block, 'llms.txt has a "## Template: a live page with a slider" with an ```html page');

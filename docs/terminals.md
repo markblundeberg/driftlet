@@ -107,7 +107,8 @@ species and no plate, is a sealed end: nothing passes it, and it takes no drive.
   equilibrium with the outside level. It lies between `'blocked'` (v → 0) and `'equilibrium'`
   (v → ∞): a contact's surface recombination velocity, or thermionic emission over a Schottky
   barrier (below).
-- `'blocked'`: no flux.
+- `'blocked'`: no flux. A carrier both contacts block, as holes in an undoped film between two contacts of electrons alone, comes
+  only from the pairs made inside: give the region a `c0` near its dark densities (e⁻ and h⁺ at n_i), where the cold start begins.
 
 At a conductor's contact the carrier is held in equilibrium, and a contact resistance is a series
 resistance behind the terminal, the drive's `R` (a conductance link there is refused, saying so).

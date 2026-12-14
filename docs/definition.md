@@ -134,7 +134,8 @@ A conductor has one mobile carrier, and its only unknown is that carrier's $`\ba
 the Fermi level. There's no $`\varepsilon`$, no `mu0` or `cRef`, and $`\phi`$ is undefined inside. Its
 bulk is neutral and incompressible, conduction is ohmic ($`J = -\sigma\nabla V`$), and any charge it
 holds sits as a sheet at a charged face. Since nothing is stored inside, the carrier's level is
-exactly linear across a conductor region, so the region is a single grid cell, whatever its length.
+exactly linear across a conductor region, so the region is a single grid cell, whatever its length
+(two where a wire is the whole device).
 A conductor region takes no `fixedCharge`, `c0`, `grid`, `velocity` or `mixing`. A port on a
 conductor attaches to all of it ([ports](terminals.md#internal-ports)). See
 [faces next to a conductor](faces.md#faces-next-to-a-conductor).
@@ -457,7 +458,7 @@ length; given any, those defaults are off, so `ratio` or `minCells` alone give u
 length/`minCells`. Cells grow geometrically from `hmin` at both ends of each region up to `hmax`,
 scaled to fit exactly (`hLeft` and `hRight` set one end's size instead, for a region fine at one
 end only). Each region boundary becomes a pair of nodes at the same x, one per side; `dev.x` is
-the nodes' positions. A conductor region is one cell.
+the nodes' positions. A conductor region is one cell, a wire alone two.
 
 The grid is never refined automatically. `dev.regrid(grid)` makes the same device on another
 grid. For a steady state, the kit's `check(r)` compares the result with the device regridded

@@ -17,7 +17,7 @@ import { families as six, wider, rng, hash } from './families.js';
 const SEMI = 'docs/templates-semiconductors.md', ELECTRO = 'docs/templates-electrochemistry.md', PHYS = 'docs/templates-physiology.md', LLMS = 'llms.txt', rest = 'rest';
 // [page, heading (a demo has none), what its sliders do]
 export const SHIPPED = [
-  [LLMS, 'a semiconductor junction', { drives: { right: [-0.5, 0.7] }, t: 1e-8 }],
+  [SEMI, 'a pn junction, swept', { drives: { right: [-0.5, 0.7] }, t: 1e-8 }],
   [LLMS, 'a solar cell, swept in a Worker', { drives: { right: [0, 0.6] }, light: true, t: 1e-5 }],
   [LLMS, 'an electrode in a stirred solution', { drives: { left: [-0.3, 0.5] }, about: rest, currents: { left: [-20, 40] }, t: 0.03 }],
   [SEMI, 'a Schottky diode', { drives: { left: [-0.5, 0.4] }, t: 1e-9 }],

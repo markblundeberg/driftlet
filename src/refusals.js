@@ -128,7 +128,7 @@ const SAYS = {
     ? { code: 'advance.start', reason: `driftlet couldn't set this device going at these settings.`, fix: `${f.shaped ? SHAPED : SOLVED}.` }
     : { code: 'solve.start', ...(f.how === 'c0' ? { reason: `Nothing reaches the ${c.names([f.species])} in ${c.region(f.node)}, so how much is there to start with has to be given.`, fix: `Add ${c.names([f.species])} to the c0 of ${c.region(f.node)}.` }
       : f.how === 'crowded' ? { reason: `The amounts given in ${c.region(f.node)} already take up more room than it has.`, fix: `Give ${c.region(f.node)} a smaller c0.` }
-      : f.how === 'level' ? { reason: `The settings ask for more ${c.names([f.species])} ${c.at(f)} than any amount of matter.`, fix: 'Check mu0 and the voltages for a wrong unit or sign.' }
+      : f.how === 'level' ? { reason: `The settings ask for more ${c.names([f.species])} ${c.at(f)} than any amount of matter.`, fix: 'Check mu0 and the voltages for a wrong unit or sign. A carrier that no contact feeds starts from its region\'s c0: give it one.' }
       : f.how === 'statistics' ? { reason: "driftlet couldn't make a first guess for a device as crowded as this one.", fix: "Solve it with statistics left out of its materials, then put them in with dev.edit and go on from that state: next.solve({ from: next.carry(r) })." }
       : { reason: "driftlet couldn't make a first guess for this device: no starting level fits the amounts sealed in it.", fix: 'Check its c0 and mu0 for a wrong unit.' }) }),
   rest: () => ({ code: 'advance.start', reason: `driftlet couldn't find this device at rest, with no current, where a run at a set current starts.`, fix: 'Give it a start: dev.advance({ from: dev.solve({ V: … }), … }).' }),

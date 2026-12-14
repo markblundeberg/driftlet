@@ -1771,7 +1771,7 @@ export function normalize(def, cells = null) {
     if (mat.conductor) {
       // (nothing is stored inside, so its carrier's level is linear across it: one cell, as 1.x)
       for (const k of ['fixedCharge', 'c0', 'grid', 'velocity', 'mixing']) need(reg[k] === undefined, `${path}.${k}: a conductor region takes none (its carrier's level is linear across it, one cell)`);
-      return { name: reg.name ?? `region ${r}`, material: m, length, fixedCharge: 0, c0: new Float64Array(n).fill(NaN), cells: [length], conductor: true };
+      return { name: reg.name ?? `region ${r}`, material: m, length, fixedCharge: 0, c0: new Float64Array(n).fill(NaN), cells: def.regions.length === 1 ? [length / 2, length / 2] : [length], conductor: true }; // (a wire alone: a node in its middle, or two held voltages would leave nothing to solve)
     }
     need(!mat.phiFree || !reg.fixedCharge, `${path}.fixedCharge: '${mat.name}' holds no charged species to balance it (strictly neutral, φ-free)`);
     // (a number, C/m³, or a profile { x, values } against the device's x, read at each node)

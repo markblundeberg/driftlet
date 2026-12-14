@@ -127,7 +127,7 @@ test('terminalCurve on a sweep: the current into the terminal, as the result say
   assert.equal(terminalCurve(sweep, 'right', { current: '\u03bcA/cm²' }).ylabel, 'current into right (µA/cm²)');
   assert.equal(terminalCurve(sweep, 'right', { x: 'current', y: 'V', voltage: 'mV' }).ylabel, 'voltage at right (mV)');
 
-  // End to end: the chart read at 0.5 V against Shockley's short diode (llms.txt's junction template:
+  // End to end: the chart read at 0.5 V against Shockley's short diode (templates-semiconductors.md's junction:
   // each side's quasi-neutral width in place of a diffusion length, n_i from the same band data).
   const svg = lineChart(c);
   assert.equal(ylabel(svg), 'current into right (A/m²)');
