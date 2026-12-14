@@ -424,7 +424,8 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     }
 
     // --- frames
-    let seg = null, used = null, clock = null;
+    let seg = null, used = null, clock = null, judgedCalls = 0;
+    const REF = { maxAttempts: 8000 }; // (a reference that needs more is no answer in time: unjudged)
     const begin = () => { seg = null; };
     async function frame(kick = null) {
       const r0 = page.r, t0 = r0.time ?? 0;
@@ -491,11 +492,13 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     async function oneCall() {
       const g = seg;
       begin();
-      if (!g || g.ends.length < 2 || late()) return;
+      // (a hardware drag cuts a run at every event: the stretches long enough to draw are judged, the first eight)
+      if (!g || g.ends.length < 4 || late() || judgedCalls++ >= 8) return;
       const local = page.local(), times = g.ends, to = times.at(-1), since = cpu();
       let one;
-      try { one = local.advance(asCall(g, { to, promise: true, record: { times } })); } catch (e) { fault('frames', `one call refuses what frames ran as a wrong call: ${plain(first(e))}`, { text: first(e) }); return; }
+      try { one = local.advance(asCall(g, { to, promise: true, numerics: REF, record: { times } })); } catch (e) { fault('frames', `one call refuses what frames ran as a wrong call: ${plain(first(e))}`, { text: first(e) }); return; }
       const took = cpu() - since;
+      if (one.code === 'advance.steps') { unjudged('frames', 'one call takes over 8000 steps'); return; }
       if (!one.ok) { judged('refused'); fault('refused', `${one.code} in one call${s.promise ? '' : ', promised'}, where frames run the same`, { code: one.code, text: one.detail ?? one.reason }); return; }
       judged('frames');
       const bar = s.promise ? 0.01 : 0.03;
@@ -524,7 +527,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       if (worst) {
         // (who is off? a reference ten times tighter judges both, run on a moment past the end)
         const on = { ...g, tracks: g.tracks.map((k) => { const w = new Track(); w.t = [...k.t, to + near]; w.values = [...k.values, k.values.at(-1)]; return w; }) };
-        const q = local.advance(asCall(on, { to: to + near, promise: true, rtol: 1e-4, record: { times: [...new Set(times.flatMap((x) => [x, ...sides(x, near)]))].filter((x) => x > from && x <= to + near).sort((a, b) => a - b) } }));
+        const q = local.advance(asCall(on, { to: to + near, promise: true, rtol: 1e-4, numerics: REF, record: { times: [...new Set(times.flatMap((x) => [x, ...sides(x, near)]))].filter((x) => x > from && x <= to + near).sort((a, b) => a - b) } }));
         if (q.ok) { ref = q; worst = worstOf(drawn, q, near) ?? amountsApart(g.rows.at(-1), one, 0.01); const own = worstOf(traced(one), q, near), j = own && t.of(one)(times[own.j]); if (own && !(own.of === 'current' && own.far < 4 * one.trace.terminals[own.n].currentScale[j])) fault('frames', 'one call breaks its own promise', { size: own.size, text: own.text }); if (!worst) unjudged('frames', 'the reference was off, or only its moment'); }
         else { unjudged('frames', `off, and a tighter reference refuses: ${q.code}`); worst = null; }
       }

@@ -50,7 +50,7 @@ test('each check finds the fault planted for it', async () => {
     ['coarse', page(), /^warning: a terminal's current over 3% off a grid twice as fine/],
     ['mute', past, 'error: a refusal without its code (a solve)'],
     ['stuck', past, "refused: the page doesn't come back once the slider does (a solve)"],
-    ['slow', running({ script: [{ do: 'play', frames: 7 }] }), /^slow: a frame in the middle takes over/],
+    ['slow', running({ script: [{ do: 'play', frames: 7 }] }), /^slow: the middle frame of a run takes over/],
   ]) {
     const { faults } = await play(s, lib, { plant }), found = faults.map(idOf);
     assert.ok(found.some((f) => (typeof id === 'string' ? f === id : id.test(f))), `${plant}: ${JSON.stringify(found)}`);
