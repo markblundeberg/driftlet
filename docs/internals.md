@@ -1908,7 +1908,14 @@ committed.
 latency and shots, and `DELAY_MS` adds the round trip localhost hides. CI runs it with `--quick`,
 without the demos' tests; the release runs it whole.
 
-Tests: copies.test.js, test/bundle/dist.test.js.
+**The website** is the repository's files with its demos on dist/. In the repository a demo imports `../src/`, so it
+runs with no build. `npm run site` (tools/site.js, after `npm run build`) copies the repository to `_site/`, points those
+imports at dist/ and names each page's modules in its head (`modulepreload`): a first visit loads 16 files and 0.66 MB
+where it loaded 108 and 1.2 MB, and on a slow connection (1.6 Mbit/s, 150 ms) the pn demo draws after 3.9 s where it took 7.2.
+.github/workflows/pages.yml publishes it when master moves, and only while the repository's Pages source is "GitHub
+Actions". CI runs every demo on it (`SITE=1 npm run smoke`).
+
+Tests: copies.test.js, test/bundle/dist.test.js, site.test.js.
 
 ## Reviewing one module
 

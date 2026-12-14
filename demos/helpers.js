@@ -10,8 +10,8 @@ export function showCode() {
   const script = document.querySelector('script[type="module"]');
   const code = script.textContent
     .replace(/^\n/, '')
-    .replace(/'\.\.\/src\/index\.js'/g, "'driftlet'")
-    .replace(/'\.\.\/src\/(kit|plot|worker)\.js'/g, "'driftlet/$1'");
+    .replace(/'\.\.\/(?:src|dist)\/index\.js'/g, "'driftlet'") // (dist/ on the site: tools/site.js)
+    .replace(/'\.\.\/(?:src|dist)\/(kit|plot|worker)\.js'/g, "'driftlet/$1'");
   const details = document.createElement('details');
   details.className = 'code';
   details.innerHTML = '<summary>The code (the whole page script; <code>chart</code> and <code>common.js</code> are this site’s small helpers)</summary><pre><code></code></pre>';
