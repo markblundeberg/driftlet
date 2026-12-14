@@ -97,13 +97,19 @@ export function fluxDefect(h, flux, P, bow, s, s1) {
   return bow * h * h * W * flux - lambda * h * s - (1 / 8 - W) * h * h * s1;
 }
 
-// What a cross-section A adds to it (a1 = A′/A, a2 = A″/A at the middle; the grid takes 1/A's mean for it): the flux's
-// −⟨1/A⟩ under e^{Pt} over that mean, and the share of what the source makes that a widening shell shifts.
-export function shellDefect(h, flux, P, a1, a2, s) {
+// What a cross-section A adds to it (a1 = A′/A at the middle; the grid takes 1/A's mean for it): the flux's −⟨1/A⟩ under e^{Pt}
+// over that mean, and the share of what the source makes that a widening shell shifts. (A's curvature enters at P²h², as ψ's next terms do: with none
+// of them an ion in a chargeless shell's field, whose flux the grid has exactly, stays so.)
+export function shellDefect(h, flux, P, a1, s) {
   const { lambda, W } = moments(P);
-  return flux * (h * a1 * lambda - h * h * (a1 * a1 - a2 / 2) * (1 / 6 - 2 * W)) + h * h * a1 * s * (1 / 8 - W - lambda * lambda);
+  return flux * h * a1 * lambda + h * h * a1 * s * (1 / 8 - W - lambda * lambda);
 }
-const curving = (A, a, b) => { const m = (a + b) / 2, h = b - a; return (4 * (A.at(a) - 2 * A.at(m) + A.at(b))) / (h * h * A.at(m)); };
+// What a conductance D (or ε) that changes by d1 of itself per metre adds: a cross-section's flux, but that the grid takes it at the middle, not 1/D's
+// mean, and the source is none of its own (a shell's grows with A).
+export function gradeDefect(h, flux, P, d1, s) {
+  const { lambda, W } = moments(P);
+  return flux * (h * d1 * lambda - (h * h * d1 * d1) / 12) + h * h * d1 * s * (1 / 4 - 2 * W - lambda * lambda);
+}
 
 // −⟨∫_mid^x g⟩ under the weight e^{Pt}, for a source given by its integral(a, b): the same term, where g
 // starts or stops inside the segment or falls across it. Two-sided Gauss panels, finer toward the end
@@ -377,7 +383,7 @@ export function primitives(model, state, ws, sites = null, cut = null) {
         }
         // the fixed charge's share of the displacement, its table's kinks and all
         const doped = table ? (tableMoment(table, mid, x1, 1, x1) + tableMoment(table, x0, mid, 1, x0)) / (hk * FARADAY) : 0;
-        b[M.disp[g]] = (-hk * (qR - qL)) / 24 + doped + (a1 + e1 ? (hk * hk * (a1 + e1) * (net[k] + net[k + 1])) / 48 : 0) - (e1 ? (ws.rate[M.disp[g]] * hk * hk * e1 * e1) / 12 : 0);
+        b[M.disp[g]] = (-hk * (qR - qL)) / 24 + doped + (a1 ? (hk * hk * a1 * (net[k] + net[k + 1])) / 48 : 0) + (e1 ? gradeDefect(hk, ws.rate[M.disp[g]], 0, e1, (net[k] + net[k + 1]) / 2) : 0);
       } else if (ions.length && !(epsHat > 0)) {
         // Σ z_i c_i + held = 0 at every point and c_i′ = −N_i/D_i − c_i·ψ_i′ give φ̂′, and once more φ̂″
         let S = (stiff[g] + stiff[g + 1]) / 2, G = 0, G1 = 0, Mu = 0; // (a plate's charge answers φ̂ as an ion's does)
@@ -428,9 +434,8 @@ export function primitives(model, state, ws, sites = null, cut = null) {
           const at = (q) => values[Math.max(0, Math.min(values.length - 1, g + q - q0))], mean = (at(0) + at(1)) / 2, covered = Math.min(1, (Math.min(x1, to) - Math.max(x0, from)) / hk);
           b[ci] += nu * (sourceDefect(x0, hk, P, (p, q) => mean * Math.max(0, Math.min(q, to) - Math.max(p, from)), [from, to]) - fluxDefect(hk, 0, P, 0, mean * covered, ((at(1) - at(0)) * covered) / hk));
         }
-        if (a1) b[ci] += shellDefect(hk, ws.rate[ci], P, a1, curving(A, x0, x1), (sL + sR) / 2);
-        // (D as a cross-section, but that the grid takes it at the middle, not 1/D's mean)
-        if (d1(i)) b[ci] += shellDefect(hk, ws.rate[ci], P, d1(i), 0, (sL + sR) / 2) - (ws.rate[ci] * hk * hk * d1(i) * d1(i)) / 12;
+        if (a1) b[ci] += shellDefect(hk, ws.rate[ci], P, a1, (sL + sR) / 2);
+        if (d1(i)) b[ci] += gradeDefect(hk, ws.rate[ci], P, d1(i), (sL + sR) / 2);
         for (const { lt, beam, multiple } of lights) {
           const nu = lt.makes.reduce((t, q) => (q.i === i ? t + q.nu : t), 0);
           if (nu) b[ci] += nu * multiple * beamDefect(beam, x0, hk, P);

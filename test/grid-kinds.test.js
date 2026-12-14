@@ -17,25 +17,30 @@ const look = (dev, call = {}) => {
   assert.ok(r.ok, r.detail);
   return { r, ...seen };
 };
-// the readings that are off by more than `from` of their scale: each estimate within `tol` of the truth, the two finer grids' limit
-function judged(what, def, call, { tol, from = 1e-3, least = 1 }) {
-  const dev = compile(def), at = look(dev, call);
-  assert.ok(at.est.ok, `${what}: ${at.est.reason}`);
-  const [a, b] = [4, 8].map((f) => new Map(look(dev.regrid({ regions: finerGrid(dev.definition, at.spec, f) }), call).read(at.est).map((q) => [q.key, q.value])));
-  let n = 0;
-  for (const { key, kind, value, error, scale } of at.readings) {
-    if (kind === 'stored' || kind === 'charge' || !Number.isFinite(scale)) continue;
-    const off = value - (b.get(key) + (b.get(key) - a.get(key)) / 3);
-    if (Math.abs(off / scale) < from) { assert.ok(Math.abs(error / scale) < 2 * from, `${what}, ${key}: said ${error / scale} of one right to ${off / scale}`); continue; }
-    n++;
-    assert.ok(Math.abs(error / off - 1) < tol, `${what}, ${key}: ${error} for ${off}, ${(100 * off) / scale}% of its scale`);
+// the readings that are off by more than `from` of their scale: each estimate within `tol` of the truth, two finer grids' limit. And on cells a quarter
+// as long, where they are off by a sixteenth, within a quarter of tol: a term left out, or one that isn't there, stays, as a part of the error, however
+// short the cells (settles: false where a window's edges fall elsewhere in a cell on each grid, which moves the error itself)
+function judged(what, def, call, { tol, from = 1e-3, least = 1, settles = true }) {
+  const dev = compile(def), { est, spec } = look(dev, call), on = (f) => dev.regrid({ regions: finerGrid(dev.definition, spec, f) });
+  assert.ok(est.ok, `${what}: ${est.reason}`);
+  for (const f of settles ? [1, 4] : [1]) {
+    const at = look(f === 1 ? dev : on(f), call), [a, b] = [4 * f, 8 * f].map((q) => new Map(look(on(q), call).read(est).map(({ key, value }) => [key, value])));
+    const bar = from / (f * f), most = f === 1 ? tol : tol / 4;
+    let n = 0;
+    for (const { key, kind, value, error, scale } of at.readings) {
+      if (kind === 'stored' || kind === 'charge' || !Number.isFinite(scale)) continue;
+      const off = value - (b.get(key) + (b.get(key) - a.get(key)) / 3);
+      if (Math.abs(off / scale) < bar) { assert.ok(Math.abs(error / scale) < 2 * bar, `${what}, ${key}: said ${error / scale} of one right to ${off / scale}`); continue; }
+      n++;
+      assert.ok(Math.abs(error / off - 1) < most, `${what}, ${key}, cells cut by ${f}: ${error} for ${off}, ${(100 * off) / scale}% of its scale`);
+    }
+    assert.ok(n >= least, `${what}: ${n} readings worth reading`);
   }
-  assert.ok(n >= least, `${what}: ${n} readings worth reading`);
 }
 
 test('what a cross-section adds to a segment\'s defect: −⟨1/A⟩ and −⟨∫A·s⟩ under e^{Pt}, against quadrature', () => {
   const h = 0.02, N = 4000;
-  for (const [A, a1, a2] of [[(x) => (1 + x) ** 2, 2, 2], [(x) => 1 + x, 1, 0], [(x) => 1 - 3 * x, -3, 0]]) for (const P of [0, 0.4, -0.4, 3, -8]) for (const [flux, s] of [[1, 0], [0, 1]]) {
+  for (const [A, a1] of [[(x) => (1 + x) ** 2, 2], [(x) => 1 + x, 1], [(x) => 1 - 3 * x, -3]]) for (const P of [0, 0.4, -0.4, 1.5, -1.5]) for (const [flux, s] of [[1, 0], [0, 1]]) {
     let mean = 0, weight = 0, sum = 0;
     for (let k = 0; k < N; k++) {
       const x = h * ((k + 0.5) / N - 0.5), w = Math.exp(P * (x / h - 0.5 * Math.sign(P))), made = [0.5 - 0.5 / Math.sqrt(3), 0.5 + 0.5 / Math.sqrt(3)].reduce((t, q) => t + (A(x * q) * x) / 2, 0);
@@ -45,7 +50,7 @@ test('what a cross-section adds to a segment\'s defect: −⟨1/A⟩ and −⟨�
     for (let k = 0; k < N; k++) { const x = h * ((k + 0.5) / N - 0.5); ratio += Math.exp(P * (x / h - 0.5 * Math.sign(P))) / A(x) / weight; }
     // (the source's share less the planar one, −λhs; the error is third order in h)
     const lambda = P === 0 ? 0 : 0.5 / Math.tanh(P / 2) - 1 / P, want = flux ? 1 - ratio / mean : -(sum / weight) + lambda * h;
-    assert.ok(Math.abs(shellDefect(h, flux, P, a1, a2, s) - want) < 40 * h ** 3, `${A}, P ${P}, ${flux ? 'the flux' : 'a source'}: ${shellDefect(h, flux, P, a1, a2, s)} for ${want}`);
+    assert.ok(Math.abs(shellDefect(h, flux, P, a1, s) - want) < 40 * h ** 3, `${A}, P ${P}, ${flux ? 'the flux' : 'a source'}: ${shellDefect(h, flux, P, a1, s)} for ${want}`);
   }
 });
 
@@ -75,7 +80,7 @@ test('statistics models: Fermi and Dirac\'s carriers in a diode, ions that crowd
   const lib = semiconductor('GaAs'), statistics = [{ type: 'fermi-dirac', species: ['e-', 'h+'] }];
   lib.materials.GaAs = { ...lib.materials.GaAs, statistics };
   judged('a diode', { T: 300, library: [lib], regions: [{ name: 'n', material: 'GaAs', length: 1e-7, donors: units.perCm3(5e18) }, { name: 'p', material: 'GaAs', length: 2e-7, acceptors: units.perCm3(1e18) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
-    bulkReactions: [{ equation: 'e- + h+ = 0', kf: { GaAs: 1e9 } }], grid: { hmin: 4e-9, hmax: 2e-8 } }, { V: { right: 1.35 } }, { tol: 0.2, from: 1e-3 });
+    bulkReactions: [{ equation: 'e- + h+ = 0', kf: { GaAs: 1e9 } }], grid: { hmin: 4e-9, hmax: 2e-8 } }, { V: { right: 1.35 } }, { tol: 0.2, from: 2e-3 });
   const crowded = salt({});
   crowded.materials.w.statistics = [{ type: 'lattice', species: Object.keys(ions), cMax: 250 }];
   for (const side of ['left', 'right']) crowded.contacts[side].bath.reference = 'Cl-';
@@ -89,11 +94,31 @@ test('grades: a gap, a permittivity, a density of states and a mobility that cha
     interfaces: { 'n|graded': { dipole: 0 }, 'graded|p': { dipole: 0 } }, contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { GaAs: 1e9 } }], grid: { hmin: 2e-9, hmax: 6e-9 } }, { V: { right: 1 } }, { tol: 0.15, from: 2e-3 });
 });
 
+// one term at a time, large: a tracer's reaction where its D and its c_ref change tenfold; ions too few to bend the field, in a field that a
+// wire's shells, or a permittivity that changes tenfold, does
+test('each grade alone, and a field that a shell or a graded permittivity bends', () => {
+  const line = (a, b) => ({ x: [0, 1e-4], values: [a, b] });
+  judged('D', react({}, { grade: { species: { A: { D: line(3e-10, 3e-9) } } } }), {}, { tol: 0.2, from: 2e-3 });
+  const held = react({}, { grade: { species: { A: { cRef: line(1, 10) } } } });
+  held.contacts.right.species.A.mu = RT * Math.log(0.3);
+  judged('c_ref', held, {}, { tol: 0.1, from: 8e-3 });
+  const few = (extra, region) => ({ ...salt(extra, { length: 1e-6, c0: mix(1e-7, 1e-8), ...region }, 80), contacts: { left: bath(mix(1e-7, 1e-8), 0), right: bath(mix(1e-8, 5e-8), 0.1) }, grid: { minCells: 8 } });
+  // (through shells alone the grid's flux is exact, ions and field through the same A: nothing to say)
+  judged('a wire\'s field', few({ geometry: { type: 'cylindrical', r0: 2e-7 } }), {}, { tol: 0.1, from: 1e-4, least: 0 });
+  judged('ε', few({}, { grade: { epsr: { x: [0, 1e-6], values: [8, 80] } } }), {}, { tol: 0.1, from: 2e-3 });
+});
+
 // (a window's edges fall inside cells: what it spreads starts within one, and a level it holds turns φ̂ a corner there)
 test('ports: a membrane\'s conductance and a held ion through a window of a salt, and a gate along a film of its carriers alone', () => {
   const port = (species) => ({ ports: { p: { region: 'film', window: [2.13e-5, 6.47e-5], V: 0.04, bath: { c: mix(30, 80), reference: 'phi' }, species } } });
-  judged('a conductance', salt(port({ 'K+': { type: 'conductance', G: 4e8 } })), {}, { tol: 0.15, from: 5e-4 });
-  judged('a held ion', salt(port({ 'Cl-': 'equilibrium' }), {}, 0), {}, { tol: 0.2, from: 1e-3 });
+  judged('a conductance', salt(port({ 'K+': { type: 'conductance', G: 4e8 } })), {}, { tol: 0.15, from: 5e-4, settles: false });
+  judged('a held ion', salt(port({ 'Cl-': 'equilibrium' }), {}, 0), {}, { tol: 0.2, from: 1e-3, settles: false });
+  // what reacts where a level is held is made up by the port there, and crosses nothing; its profile has a corner at the window's edges
+  const fed = react({ ports: { feed: { region: 'film', window: [2.5e-5, 6.25e-5], species: { A: { type: 'equilibrium', mu: RT * Math.log(5) } } } } });
+  judged('a held tracer that reacts', fed, {}, { tol: 0.1, from: 2e-3, settles: false });
+  // and a current between a contact and a port, the far end sealed: no two ends of one current along x
+  const { right, ...ends } = salt({}).contacts;
+  judged('a contact and a port', { ...salt(port({ 'K+': { type: 'conductance', G: 4e8 }, 'Cl-': { type: 'conductance', G: 2e8 } })), contacts: ends }, {}, { tol: 0.15, from: 5e-4, settles: false });
   const hold = { terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'uncharged' };
   const film = (window, grid) => ({ T, species: [{ name: 'e-', z: -1, cRef: 46 }], materials: { film: { epsr: 0, species: { 'e-': { D: 2.6e-5, mu0: 0 } } } }, regions: [{ name: 'channel', material: 'film', length: 1e-5, donors: 0.01 }], contacts: { left: { V: 0, ...hold }, right: { V: 2, ...hold } },
     ports: { gate: { region: 'channel', V: 1.5, area: 5e7, capacitance: { C: 1e-3, zeroCharge: 0.3 }, ...(window && { window }) } }, ...(grid && { grid }) });

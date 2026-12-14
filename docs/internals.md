@@ -1121,10 +1121,11 @@ grid misses, both true minus grid: b per channel and a per store.
 - **What else bends the drift** adds to $`P`$ and $`\psi''`$. A statistics model's excess,
   $`\mathrm{ex} = \zeta - \ln(c/c_{\mathrm{ref}})`$, is straight across a segment on the grid, and its $`\mathrm{ex}''`$ is
   the nodes'. A graded $`c_{\mathrm{ref}}`$ adds $`(c_{\mathrm{ref}}'/c_{\mathrm{ref}})^2`$. A flow adds $`-vh/D`$ to $`P`$ alone.
-- **Through a cross-section** (`shellDefect`), with $`a_1 = A'/A`$ and $`a_2 = A''/A`$, the flux misses a further
-  $`N\,[h a_1 \lambda - h^2 (a_1^2 - a_2/2)(\tfrac16 - 2W)] + h^2 a_1 s\,(\tfrac18 - W - \lambda^2)`$, the displacement
+- **Through a cross-section** (`shellDefect`), with $`a_1 = A'/A`$, the flux misses a further
+  $`N h a_1 \lambda + h^2 a_1 s\,(\tfrac18 - W - \lambda^2)`$, the displacement
   $`+h^2 a_1 q/24`$, $`\hat\varphi''`$ gains $`-a_1\hat\varphi'`$, and a box's moments are $`A`$'s. A graded $`\varepsilon`$ or
-  $`D`$ is a cross-section to what it carries, but that the grid takes it at the middle: $`-h^2 a_1^2/12`$ more.
+  $`D`$ (`gradeDefect`, $`d_1 = D'/D`$) is taken at the middle, and what is made does not grow with it:
+  $`N\,[h d_1 \lambda - h^2 d_1^2/12] + h^2 d_1 s\,(\tfrac14 - 2W - \lambda^2)`$.
 - **A port** spreads its rates and its plate's charge over a window: a source and a charge like a
   bulk reaction's, each share's moment over its box's part of the window, and integrated (`sourceDefect`)
   in the segment where the window starts or stops. A plate's charge answers $`\hat\varphi`$ as an ion's, so in a
