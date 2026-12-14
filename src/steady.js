@@ -1293,7 +1293,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
         diagnostics: { ...diagnostics, stagnated: { from: it - window, at: it, ratio: [before, m.worst.ratio], largestStep: dampedMost } } };
     }
     if (useIslands || slow.parts.length) {
-      const found = useIslands ? islandsOf(L, ws, replaced, ISLAND_RATIO) : [], islands = slow.parts.length ? withCutIslands(slow.parts, found, strength) : found;
+      const found = useIslands ? islandsOf(L, ws, replaced, ISLAND_RATIO, { fed: true }) : [], islands = slow.parts.length ? withCutIslands(slow.parts, found, strength) : found;
       islandRows = islands;
       const key = islandsKey(islands);
       if (key !== shape) {
@@ -1322,7 +1322,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     // exchanges on pivots at rounding, a pivot ratio of 1e-38 losing every digit, and another budget's factor
     // solves. Each refactor a fresh binding)
     // (only where the island rows below won't take it: a state with islands goes to those first)
-    if (typeof solved === 'string' && solved.startsWith('the linear solve did not converge') && (useIslands || !islandsOf(L, ws, replaced, ISLAND_RATIO).length)) {
+    if (typeof solved === 'string' && solved.startsWith('the linear solve did not converge') && (useIslands || !islandsOf(L, ws, replaced, ISLAND_RATIO, { fed: true }).length)) {
       for (const budget of [1, 8, 16]) {
         diagnostics.factorizations += op.diagnostics.factorizations;
         opts.budget?.refactored?.();
@@ -1334,10 +1334,10 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     const probeFailed = it === 0 && op.diagnostics.probed === 'failed';
     if (it === 0) diagnostics.matrix = probeFailed ? FAILED_PROBE : 'regular';
     const directionRefused = typeof solved === 'string';
-    // Repack this iteration with summed island balances, cancelling the
-    // internal exchange before multiplying it. A failed probe alone can
+    // Repack this iteration with summed island balances (a whole stretch fed by a tiny supply alone among them:
+    // linear-analysis.js, fed), cancelling the internal exchange before multiplying it. A failed probe alone can
     // select this basis only on a retry of the ordinary solve policy.
-    if ((directionRefused || probeIslands && probeFailed) && !useIslands && islandsOf(L, ws, replaced, ISLAND_RATIO).length) {
+    if ((directionRefused || probeIslands && probeFailed) && !useIslands && islandsOf(L, ws, replaced, ISLAND_RATIO, { fed: true }).length) {
       useIslands = true;
       previousSize = undefined;
       ladders.newtonIsland++;

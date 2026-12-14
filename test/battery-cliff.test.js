@@ -94,6 +94,22 @@ test('a battery\'s impedance up a cliff is its reaction\'s resistance, (RT/F)/iâ
   }
 });
 
+// (lithium's whole stretch is held there by that reaction alone: every row passes wherever it sits, and Newton's walk along it ended by luck, 11 of 69 such
+// sweeps refused by an ulp of where they began)
+test('a slider takes a battery over its cliff at a held voltage, wherever to the last digit it starts', () => {
+  for (const [drop, k0] of [[1.8, 1e-6], [3.9, 1e-6], [3.9, 1e-8]]) {
+    const dev = particle({ drop, theta: 0.3, k0 }), V0 = dev.solve({ I: { right: 0 } }).terminals.right.V, { x, E } = curve(drop);
+    const p = ocvTable({ x, E }, -3 * F, 8.31446261815324 * 298.15, 'ocv', (m) => assert.fail(m));
+    for (let u = -4; u <= 4; u++) {
+      let s = dev.solve({ V: { right: V0 * (1 + u * Number.EPSILON) } });
+      for (let k = 1; k <= 20 && s.ok; k++) s = dev.solve({ from: s, V: { right: V0 - 0.0953 * k } });
+      assert.ok(s.ok, `a drop of ${drop} V, from ${u} ulps off: ${s.detail}`);
+      const at = 3 - VT_ * tableZeta(p, 0, s.c.Li[0] / cMax)[0];
+      assert.ok(Math.abs(at - s.terminals.right.V) < 1e-9, `a drop of ${drop} V, from ${u} ulps off: filled to ${at} V at ${s.terminals.right.V}`);
+    }
+  }
+});
+
 // (a correction no double reaches, so that every start is tried: one of them looses each terminal but the first, and is no device here)
 test('a battery no start solves is refused, not thrown at: the starts it tries are its own', () => {
   const s = particle({ drop: 2.6, theta: 0.2, k0: 1e-6 }).solve({ I: { right: 0 }, numerics: { stepTol: 1e-30 } });

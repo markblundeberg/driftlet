@@ -277,7 +277,9 @@ form at compile. With an adsorbate it isn't flat: the conversion solves the face
   resistance alone. Each is wrong for some battery: read through the link a slow reaction is rounding
   (a rest 0.26 V off its curve), at the reactions a very fast one cancels (behind 1e9 Ω·m², 0.7 V off
   its source). Every channel's net weight goes into the row once: left to cancel from copies, the
-  metal's terms round away the reaction between them.
+  metal's terms round away the reaction between them. At a held voltage it is lithium's whole stretch
+  that the slow reaction alone holds: where Newton fails there, the stretch is an island, fed though
+  its group is whole (linear-analysis.js `islandsOf`, `fed`).
 
 **The grid.** A charged face's current goes as a Frumkin factor of its diffuse drop, so its grid
 error is far larger than its charge's, and `errorBound`, Newton's distance, doesn't see it.
