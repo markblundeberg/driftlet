@@ -23,6 +23,8 @@ major version.
 - **A slider moved on a paused run no longer clears the page's warnings.** The carried frame came back without them. `carry()` of a transient now says
   what the model can't describe at that state, and `live().edit()` keeps what was said of the run.
 - **`live(def, { worker })` given a Worker itself,** not `true` or a function, stopped answering after `define()`: it closed the Worker its new device was in.
+- **A run that an edit has thrown says what helps.** Where `advance()` can't start from a carried state, its `fix` was to change the drive more gently; it's now to
+  solve on the edited device first, or to edit in smaller steps.
 - **`live().edit()` answers sooner.** Carrying the state onto the edited device also worked out what a page would show of it, currents and all, which the solve
   then replaced. It's now left out: over the shipped devices the carry takes about 60% of the time it did, an eighth to a third in a neutral electrolyte,
   to the same answers. `carry()` itself is as it was.

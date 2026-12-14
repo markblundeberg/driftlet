@@ -133,3 +133,17 @@ test('a cold call whose device finds no rest refuses, in words', () => {
   assert.ok(!r.ok, 'this device has a rest now: this test needs one that has none');
   assert.match(r.reason, /couldn't find this device at rest, with no current, where a run at a set current starts/);
 });
+
+// A double layer's capacitance cut to a third at once keeps its charge, so puts 2 V more across a zinc face: a rate of 1e25
+// mol/(m²·s), whose steps are lost to rounding. "Change the drive more gently" was no help to whoever moved a hardware slider.
+test('a run an edit threw is told what does work, and it does: a solve on the edited device, or the edit in smaller ones', () => {
+  const dev = compile(families.echem(rng(hash('echem') + 1)).def), face = 'cell|counter', C = dev.definition.interfaces[face].capacitance.C;
+  const edited = (from, f) => { const next = dev.edit({ [`interfaces/${face}/capacitance/C`]: f * C }), c = next.carry(from); assert.ok(c.ok, c.reason); return { next, c }; };
+  const rest = dev.solve(), { next, c } = edited(rest, 0.3), by = 1e-3, promise = false, run = next.advance({ from: c, by, promise });
+  assert.equal(run.code, 'advance.stopped', 'should it run one day, this test has done its work');
+  assert.match(run.fix, /solve on the edited device before running on, from: dev\.solve\(\{ from \}\), or make the edit in smaller ones/);
+  const settled = next.solve({ from: c });
+  assert.ok(settled.ok && next.advance({ from: settled, by, promise }).ok);
+  let s = rest;
+  for (const f of [0.7, 0.5, 0.4, 0.3]) { const { next: n, c: from } = edited(s, f); s = n.advance({ from, by, promise }); assert.ok(s.ok, `×${f}: ${s.reason}`); }
+});
