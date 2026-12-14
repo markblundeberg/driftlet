@@ -45,10 +45,9 @@ test('a well held through a window: the salt\'s line into it and its current aga
   assert.ok(Math.abs(p.nodeCurrent[0] / wellClosed().I - 1) < 2e-4 && p.nodeCurrent.slice(1).every((v) => Math.abs(v) < 1e-9 * Math.abs(p.nodeCurrent[0])), JSON.stringify(p.nodeCurrent.slice(0, 3)));
 });
 
-test('a held window\'s edge between nodes: the held species\' link runs to the edge, its level there, so the current is second order wherever the edge falls; ideal, under a model, graded, with a flow', () => {
-  // (Snapped to the next node, the window started there: −1.6% at 61 µm on 2 µm cells, −2.9% at
-  // 60.2, −1.3% at 60.2 on 1 µm, first order in h: the review's finding 6.) The closed form at the
-  // stated edge, within the on-node grid error's envelope (1.5e-4 at 2 µm, 3.7e-5 at 1 µm)
+test('a held window\'s edge wherever it falls in the cells: a node there, so the current is second order; ideal, under a model, graded, with a flow', () => {
+  // (Started at the next node: −1.6% at 61 µm on 2 µm cells, −2.9% at 60.2, first order in h.) The closed
+  // form at the stated edge, within the grid error's envelope with it on a node (1.5e-4 at 2 µm, 3.7e-5 at 1 µm)
   for (const a of [6.1e-5, 6.02e-5, 5.9e-5, 6.19e-5]) for (const h of [2e-6, 1e-6]) {
     const I = solved(well({ a, h })).sol.terminals.well.current, e = I / wellClosed({ a }).I - 1;
     assert.ok(Math.abs(e) < 50e-6 * (h / 1e-6) ** 2, `a ${a}, h ${h}: ${e}`);
@@ -66,7 +65,7 @@ test('a held window\'s edge between nodes: the held species\' link runs to the e
   for (const [name, edit] of Object.entries(variants)) {
     const I = (h) => { const d = well({ a: 6.1e-5, h }); edit(d); return solved(d).sol.terminals.well.current; };
     const e = I(2e-6) / I(2.5e-7) - 1;
-    assert.ok(Math.abs(e) < 2e-4, `${name}: the cut at 2 µm against 0.25 µm: ${e}`);
+    assert.ok(Math.abs(e) < 2e-4, `${name}: 2 µm cells against 0.25 µm: ${e}`);
   }
 });
 
@@ -218,7 +217,6 @@ test('links: their spelling, and what is refused by name', () => {
   refuses(p({ species: { 'Na+': { type: 'exchange', k: 1, mu: 0 } } }), /a charged species passes by \{ type: 'conductance', G \}/);
   refuses(p({ species: { 'Na+': { type: 'conductance', G: 1, offset: 0, gates: { m: 1 } } } }), /the port has no gate 'm'/);
   refuses(p({ species: { Mg: 'equilibrium' } }), /ports\[0\]\.species\.Mg: unknown species 'Mg'/);
-  refuses(p({ from: 9.95e-5, to: 9.99e-5 }), /holds no grid node for its level; widen it or refine the grid/);
   refuses(p({ area: 1e5 }), /ports\[0\]\.area: only an electrode/);
   refuses(p({ species: undefined }), /ports\[0\]: it does nothing \(give a capacitance, reactions or species links\)/);
   const b = exchange(); b.ports[0].bath = { c: { X: 5 } }; delete b.ports[0].species.X.mu;

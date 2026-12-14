@@ -2,7 +2,7 @@
 // Butler–Volmer across that face, aimed at 1.x's Fe³⁺/Fe²⁺ thin-layer cell and its fold.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compile, SliceError, CompileError } from '../src/compile.js';
+import { compile, SliceError } from '../src/compile.js';
 import { solve, newton, bounded } from '../src/steady.js';
 import { operatorWork, resetOperatorWork } from '../src/operator.js';
 import { solution } from '../src/readout.js';
@@ -17,11 +17,10 @@ export { feSpec };
 const wire = (right, { L = 1e-6, sigma } = {}) => ({ T: 300, species: [{ name: 'e-', z: -1 }], materials: { Pt: metal(sigma) }, regions: [{ material: 'Pt', length: L }],
   contacts: { left: held(), right: held(right) } });
 
-test('a conductor: one carrier at a conductivity, one cell, ohmic: V = I·L/σ at a held current, I = V/(R + L/σ) behind R', () => {
+test('a conductor: one carrier at a conductivity, ohmic: V = I·L/σ at a held current, I = V/(R + L/σ) behind R', () => {
   const L = 1e-6, sigma = 9.523809523809524e6;
   const m = compile(wire({ I: 5e9 }));
-  assert.equal(m.spec.grid.nNodes, 2, 'one cell, whatever its length');
-  assert.deepEqual(m.layout.keys, ['V@right'], 'both nodes held: the terminal\'s V alone');
+  assert.equal(m.spec.grid.nNodes, 3, 'a wire alone: one node between its ends, whatever its length');
   for (const I of [5e9, -2e8]) {
     const mm = compile(wire({ I })), s = solve(mm, null);
     assert.ok(s.ok, s.reason);
@@ -434,7 +433,7 @@ test('Cottrell\'s transient on a 100 µm cell: a step to 0.6 V across two fast F
   }
 });
 
-test('refusals beside conductors say what\'s so: a floating electrode starts uncharged, a wire held at both ends has nothing to solve, Y at a held voltage against a held current is 0', () => {
+test('refusals beside conductors say what\'s so: a floating electrode starts uncharged, a wire held at both ends carries its ohmic current, Y at a held voltage against a held current is 0', () => {
   // a floating middle electrode, Pt | water | Pt | water | Pt (before: "surface@1 is sealed in … its
   // starting amount must be given (c0)", which a conductor refuses): it starts uncharged. Blocking,
   // each compartment keeps its ions, so the middle stays uncharged and the series of two cells at V
@@ -456,7 +455,10 @@ test('refusals beside conductors say what\'s so: a floating electrode starts unc
     near(q2[1], q1[1], 1e-6, 'the middle\'s left face, the half cell\'s right one');
   }
   // a wire held at a voltage at both ends (before: every driver threw "operator: invalid layout")
-  assert.throws(() => compile(wire({ V: 1e-3 })), (e) => e instanceof CompileError && /nothing to solve: every unknown is held by a contact \(a conductor between two contacts held at a voltage carries its ohmic current/.test(e.message));
+  // (and until 2.8.1 compile refused it: nothing to solve)
+  const w = compile(wire({ V: 1e-3 }, { L: 1e-6, sigma: 1e7 })), sw = solve(w, null);
+  assert.ok(sw.ok, sw.reason);
+  near(solution(w, sw.state).terminals.right.current, 1e7 * 1e-3 / 1e-6, 1e-12, 'σ·ΔV/L');
   // Y at the held voltage of a cell whose other terminal holds its current is 0 by Kirchhoff (before:
   // each point refused as "isn't resolved" or "reads exactly 0")
   const m = compile(feSpec({ I: 0 })), s = solve(m, null), z = impedance(m, s.state, { terminals: ['left'], omegas: [0, 1] });

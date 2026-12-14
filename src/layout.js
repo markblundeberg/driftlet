@@ -431,7 +431,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       for (let q = 0; q < solved.length; q++) { rows[q] = solved[q][0]; nus[q] = solved[q][1]; stoich[q] = solved[q][2]; }
       channels.push({
         id: c.id, record: rec.id, carries: c.carries, join, secondLaw: second, bounds, passive: c.carries === 'species' && !c.work, work: c.work ?? null, isotherm: c.isotherm ?? null,
-        group: c.group ?? null, cut: c.cut ?? null, fixed: c.fixed ?? null, generation: c.generation === true, lamp: lampOf(rec.id),
+        group: c.group ?? null, fixed: c.fixed ?? null, generation: c.generation === true, lamp: lampOf(rec.id),
         rows, nu: nus,
         readback: back.map(([r, v, v0]) => ({ h: r - n, nu: v, stoich: v0 })), ends: ends.map(([r, v, v0]) => ({ row: r, nu: v, stoich: v0 })),
         // (its declared stoichiometry, unscaled and so integer where declared so: facts.js's conserved

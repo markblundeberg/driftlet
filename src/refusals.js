@@ -16,6 +16,7 @@
 //
 //   limit.depleted     a current used up a species where it takes it (with the current the steady ramp reached, or the one at an
 //                      analytic layer whose salt has gone)
+//   limit.saturated    a held current past what electrons and holes supply, however hard it is pulled: a lit cell past its photocurrent
 //   limit.full         a held current filled, or emptied, a lattice's surface faster than it spreads
 //   steady.charging    the held current charges what has no way out: no steady state
 //   steady.filling     a light makes, or uses up, what nothing takes back: no steady state
@@ -90,6 +91,8 @@ const SAYS = {
     const hold = f.limit && !f.slow && rooms === 1 ? `Hold I: { ${key(f.terminal)}: ${fig(within(f.limit, 0.9))} }` : 'Hold a smaller current';
     return { code: 'limit.depleted', reason: `The run stopped at t = ${fig(f.time, 3)} s: the ${c.names(f.species)} ${c.at(f)} had run out. ${f.limit ? `About ${c.current(f.limit)} at '${f.terminal}' can be kept up steadily, not ${c.current(f.current)}` : `${c.current(f.current)} at '${f.terminal}' can't be kept up for long`}.`, fix: `${hold}${sooner(f)}.` };
   },
+  saturated: (f, c) => ({ code: 'limit.saturated', reason: `The current at '${f.terminal}' levels off this way: about ${c.current(f.current)} at ${fig(f.volts, 3)} V, and hardly more beyond. ${f.needs < 1000 ? `${c.current(f.asked)} would take some ${fig(f.needs)} V or more` : `No voltage a real device stands would give ${c.current(f.asked)}`}, so no steady state is shown.`,
+    fix: `Hold the voltage instead, V: { ${key(f.terminal)}: … }, and read the current, or hold less, such as I: { ${key(f.terminal)}: ${fig(within(f.current, 0.9))} }.` }),
   full(f, c) {
     const what = c.names(f.species), where = spots(c.w.at(f.node));
     return { code: 'limit.full', reason: `The ${what} sites at ${where} are ${f.full ? 'full' : 'empty'} at t = ${fig(f.time, 3)} s: ${c.current(f.current)} at '${f.terminal}' ${f.full ? 'puts' : 'takes'} ${what} ${f.full ? 'in' : 'out'} faster than it spreads${f.most ? ` (this ${f.full ? 'full, it takes' : 'empty, it gives'} about ${c.current(Math.sign(f.current) * f.most)})` : ''}.`, fix: `Hold a smaller current${sooner(f)}.` };
@@ -114,7 +117,7 @@ const SAYS = {
     const now = one ? `${one.k === 'I' ? c.current(one.to) : `${fig(one.to, 3)} V`} at '${one.name}'` : 'these settings', from = one ? fig(one.from, 3) : 'rest';
     const reached = one ? (one.k === 'I' ? c.current(one.at) : figVolts(one.at, 3)) : `${fig(100 * f.fraction)}% of the way`;
     const most = one?.k === 'I' ? one.at * (1 - f.over) : NaN; // (what the solution could carry, where coarse cells pass more)
-    if (gone && f.limited && one?.k === 'I') return { code: 'limit.depleted', reason: `No steady state found for ${now}: as the current grows from ${from}, the ${c.names(gone.species)} ${c.at(gone)} ${gone.species.length > 1 ? 'run' : 'runs'} out at about ${c.current(most)}.`, fix: `Hold less, such as I: { ${key(one.name)}: ${fig(within(most, 0.9))} }, or use advance to watch it run out.` };
+    if (gone && f.limited && one?.k === 'I') return { code: 'limit.depleted', reason: `No steady state found for ${now}: as the current grows from ${from}, the ${c.names(gone.species)} ${c.at(gone)} ${gone.species.length > 1 || /s$/.test(c.names(gone.species)) ? 'run' : 'runs'} out at about ${c.current(most)}.`, fix: `Hold less, such as I: { ${key(one.name)}: ${fig(within(most, 0.9))} }, or use advance to watch it run out.` };
     // (a held current that a junction or a limit stops short of still has its voltage to hold)
     const other = one?.k === 'I' ? `Hold the voltage instead, V: { ${key(one.name)}: … }, and read the current` : 'Go there in small steps, each from the last result, dev.solve({ from: s, … })';
     if (!(Math.abs(f.fraction) >= 1e-3)) return notFound(`for ${now}: moving there from ${from} failed at once. There may still be one.`, `${other}, or try a finer grid.`);
@@ -128,7 +131,7 @@ const SAYS = {
     ? { code: 'advance.start', reason: `driftlet couldn't set this device going at these settings.`, fix: `${f.shaped ? SHAPED : SOLVED}.` }
     : { code: 'solve.start', ...(f.how === 'c0' ? { reason: `Nothing reaches the ${c.names([f.species])} in ${c.region(f.node)}, so how much is there to start with has to be given.`, fix: `Add ${c.names([f.species])} to the c0 of ${c.region(f.node)}.` }
       : f.how === 'crowded' ? { reason: `The amounts given in ${c.region(f.node)} already take up more room than it has.`, fix: `Give ${c.region(f.node)} a smaller c0.` }
-      : f.how === 'level' ? { reason: `The settings ask for more ${c.names([f.species])} ${c.at(f)} than any amount of matter.`, fix: 'Check mu0 and the voltages for a wrong unit or sign.' }
+      : f.how === 'level' ? { reason: `The settings ask for more ${c.names([f.species])} ${c.at(f)} than any amount of matter.`, fix: 'Check mu0 and the voltages for a wrong unit or sign. A carrier that no contact feeds starts from its region\'s c0: give it one.' }
       : f.how === 'statistics' ? { reason: "driftlet couldn't make a first guess for a device as crowded as this one.", fix: "Solve it with statistics left out of its materials, then put them in with dev.edit and go on from that state: next.solve({ from: next.carry(r) })." }
       : { reason: "driftlet couldn't make a first guess for this device: no starting level fits the amounts sealed in it.", fix: 'Check its c0 and mu0 for a wrong unit.' }) }),
   rest: () => ({ code: 'advance.start', reason: `driftlet couldn't find this device at rest, with no current, where a run at a set current starts.`, fix: 'Give it a start: dev.advance({ from: dev.solve({ V: … }), … }).' }),

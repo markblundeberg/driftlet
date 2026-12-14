@@ -1223,6 +1223,33 @@ function driveOf(cdef, path) {
   };
 }
 
+// What region r's ports ask of its grid (grid.js regionCells; portsOf checks the ports after), in m from its left end. edges: where the windows that hold a level start and
+// stop inside it. fine: where a current changes abruptly, those edges that face another level of the same species across a gap (another window's, or a device end's contact's), and
+// where a plate stops whose charge per volt is over a hundredth of the ions c0 writes (a transistor's gate; a membrane's isn't). tol: how near is the same place, in device x.
+function portPlaces(def, regions, r, species) {
+  const { length, name, c0 } = regions[r], tol = roundOff(length, regions.slice(0, r + 1).reduce((x, reg) => x + reg.length, 0)), windows = new Map(), edges = [], fine = [];
+  const put = (list, places) => { for (const x of places) if (x > tol && x < length - tol) list.push(x); };
+  const holds = (p) => (isObject(p?.species) ? Object.keys(p.species).filter((i) => (p.species[i]?.type ?? p.species[i]) === 'equilibrium') : []), add = (i, w) => windows.set(i, [...(windows.get(i) ?? []), w]);
+  const ions = species.reduce((t, { z }, i) => t + (c0?.[i] > 0 ? Math.abs(z) * c0[i] : 0), 0);
+  for (const p of Array.isArray(def.ports) ? def.ports : []) if (isObject(p) && (p.region === r || p.region === name)) {
+    const w = [p.from ?? 0, p.to ?? length];
+    if (!w.every(Number.isFinite)) continue;
+    for (const i of holds(p)) { add(i, w); put(edges, w); }
+    if ((p.area * p.capacitance?.C) / FARADAY > 1e-2 * ions) put(fine, w);
+  }
+  if (edges.length) {
+    if (r === 0) for (const i of holds(def.contacts?.left)) add(i, [0, 0]);
+    if (r === regions.length - 1) for (const i of holds(def.contacts?.right)) add(i, [length, length]);
+    for (const list of windows.values()) {
+      list.sort((a, b) => a[0] - b[0] || a[1] - b[1]).forEach(([from], k) => { if (k && from > list[k - 1][1] + tol) put(fine, [list[k - 1][1], from]); });
+    }
+  }
+  const apart = (list) => list.sort((a, b) => a - b).filter((x, k) => !k || x - list[k - 1] > tol);
+  return edges.length || fine.length ? { edges: apart(edges), fine: apart(fine), tol } : null;
+}
+// A place written in device x meets a region start summed from lengths some ulps of x apart: 1e-12 of the region's length or of its far end's x, whichever is larger.
+const roundOff = (length, end) => 1e-12 * Math.max(length, Math.abs(end));
+
 // Internal ports (1.x's): an outside phase at the port's terminal
 // voltage, acting through a window [from, to] (m from its region's left end; the whole region by
 // default) of one region. Per volume, each node's share of the window is the overlap of its box with
@@ -1231,7 +1258,7 @@ function driveOf(cdef, path) {
 // of:
 // - species links: 'equilibrium' holds the species' level at each node inside the
 //   window (its x in [from, to]) at the outside's, its supply the held boxes' completed balances
-//   (an edge between two nodes cuts that segment's link to the edge: features.js cutLink); a
+//   (the grid has a node at each edge: portPlaces); a
 //   conductance { G } (S/m³; charged) or an exchange { k } (mol/(m³·s); neutral) passes
 //   G·RT/(z²F²)·(η_out − η) or k·(η_out − η) per volume, dissipative. The outside's level: z·(V +
 //   offset) for a charged species (offset 0 by default for the terminal species alone, the port's
@@ -1266,7 +1293,7 @@ function driveOf(cdef, path) {
 function portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry, faces, RT) {
   const Acs = geometry.type !== 'planar' ? crossSection(geometry) : null, VT = RT / FARADAY;
   need(def.ports === undefined || Array.isArray(def.ports), 'ports must be an array');
-  const names = new Set(['left', 'right']);
+  const names = new Set(['left', 'right']), claimed = new Set();
   const ports = (def.ports ?? []).map((pdef, k) => {
     const path = `ports[${k}]`;
     need(isObject(pdef), `${path} must be an object`);
@@ -1283,10 +1310,8 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     need(!wire || (pdef.from === undefined && pdef.to === undefined), `${path}: '${reg.name}' is a conductor, and a port on a conductor is a wire to the whole of it: give no window (from, to)`);
     const from0 = pdef.from === undefined ? 0 : finite(pdef.from, `${path}.from (m from the region's left end)`);
     const to0 = pdef.to === undefined ? reg.length : finite(pdef.to, `${path}.to (m from the region's left end)`);
-    // (either end past the region by round-off, 1e-12 of its length or of its far end's x, whichever
-    // is larger, is at the end: a window written in device x, k·P, meets a region start summed from
-    // lengths some ulps of x apart)
-    const slack = 1e-12 * Math.max(reg.length, Math.abs(grid.x[grid.regionEnd[r]]));
+    // (either end past the region by round-off is at the end)
+    const slack = roundOff(reg.length, grid.x[grid.regionEnd[r]]);
     // (a message's window in device x, as the definition's window: [x0, x1] writes it; from and to are metres
     // into the region, its internal spelling)
     const X = (v) => Number((grid.x[grid.regionStart[r]] + v).toPrecision(12));
@@ -1303,19 +1328,15 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       const a = Math.max(lo, x0 + from), b = Math.min(hi, x0 + to), w = b - a;
       if (w > 0) nodes.push({ g, w: Acs ? Acs.integral(a, b) : w });
     }
-    // A held level's window: its edges, each on a node (within a hundredth of its cell) or between
-    // two, where the held side's link for the species runs to the edge, not to the node past it
-    // (features.js segments: a cut). The nodes held are those inside the edges.
-    const edge = (e, side) => {
-      for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
-        const xl = grid.x[g], xr = grid.x[g + 1], near = 1e-2 * (xr - xl);
-        if (e > xr && g < grid.regionEnd[r] - 1) continue;
-        return e - xl <= near ? { x: xl } : xr - e <= near ? { x: xr } : { x: e, cut: { seg: g, side: side === 'from' ? 'R' : 'L', at: e } };
-      }
-      return { x: e };
-    };
-    const lower = edge(x0 + from, 'from'), upper = edge(x0 + to, 'to'), tol = 1e-12 * reg.length;
-    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) if (grid.x[g] >= lower.x - tol && grid.x[g] <= upper.x + tol) inside.push(g);
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) if (grid.x[g] >= x0 + from - slack && grid.x[g] <= x0 + to + slack) inside.push(g);
+    // (on another device's nodes, a carry's, which need not be at its edges, a thin window may have none inside: it takes the nearest no port before it has)
+    if (!inside.length) {
+      const off = (g) => (claimed.has(g) ? Infinity : Math.abs(grid.x[g] - x0 - (from + to) / 2));
+      let near = grid.regionStart[r];
+      for (let g = near + 1; g <= grid.regionEnd[r]; g++) if (off(g) < off(near)) near = g;
+      inside.push(near);
+    }
+    if (Object.values(pdef.species ?? {}).some((l) => (l?.type ?? l) === 'equilibrium')) inside.forEach((g) => claimed.add(g));
     const { drive, V, I, R } = driveOf(pdef, path);
     let terminal = null;
     if (pdef.terminal !== undefined) {
@@ -1427,8 +1448,6 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
           need(false, `${lpath}: the window [${X(from)}, ${X(to)}] reaches the ${side} contact, which holds '${sname}' at its own level: the two levels would meet one cell apart, so the current between them would be the grid's, growing as 1/h; end the window short of the contact (window: [x0, x1] with ${side === 'left' ? `x0 > ${X(0)}` : `x1 < ${X(reg.length)}`}, the distance its drop then sits across), or block '${sname}' at the contact`);
         }
         out.held = inside;
-        need(out.held.length > 0, `${lpath}: the window [${from}, ${to}] holds no grid node for its level; widen it or refine the grid`);
-        out.cuts = [lower.cut, upper.cut].filter(Boolean);
       }
       links[i] = out;
     }
@@ -1771,7 +1790,7 @@ export function normalize(def, cells = null) {
     if (mat.conductor) {
       // (nothing is stored inside, so its carrier's level is linear across it: one cell, as 1.x)
       for (const k of ['fixedCharge', 'c0', 'grid', 'velocity', 'mixing']) need(reg[k] === undefined, `${path}.${k}: a conductor region takes none (its carrier's level is linear across it, one cell)`);
-      return { name: reg.name ?? `region ${r}`, material: m, length, fixedCharge: 0, c0: new Float64Array(n).fill(NaN), cells: [length], conductor: true };
+      return { name: reg.name ?? `region ${r}`, material: m, length, fixedCharge: 0, c0: new Float64Array(n).fill(NaN), cells: def.regions.length === 1 && !Object.keys(def.ports ?? {}).length ? [length / 2, length / 2] : [length], conductor: true }; // (a wire with nothing on it: a node in its middle, or two held voltages would leave nothing to solve)
     }
     need(!mat.phiFree || !reg.fixedCharge, `${path}.fixedCharge: '${mat.name}' holds no charged species to balance it (strictly neutral, φ-free)`);
     // (a number, C/m³, or a profile { x, values } against the device's x, read at each node)
@@ -1817,7 +1836,7 @@ export function normalize(def, cells = null) {
   }
   let grid;
   try {
-    grid = applyGeometry(buildGrid(cells ? regions.map((reg, r) => ({ ...reg, cells: cells[r] })) : regions, def.grid ?? {}), geometry);
+    grid = applyGeometry(buildGrid(regions.map((reg, r) => (cells ? { ...reg, cells: cells[r] } : { ...reg, places: portPlaces(def, regions, r, species) })), def.grid ?? {}), geometry);
   } catch (error) {
     throw new SliceError(`grid: ${error.message}`);
   }

@@ -46,7 +46,7 @@ test('a lost estimate refuses by name under the promise, and is a named warning 
 // 82× its scale, said and kept), a round trip V → I → V by carry (rule 5: nothing but the terminals
 // changes), or the next call naming a series resistance, came back ok 78× and 32× its scale off,
 // saying 1.5×. The carried error now survives both routes (carry's rule 6), and the call refuses on it.
-test('a drive-kind switch keeps the carried error: carried V → I → V, or R named at the call, the next call refuses on what it carries in', () => {
+test('a drive-kind switch keeps the carried error: carried V → I → V, or R named at the call, the next call says what it carries in, or refuses on it', () => {
   const m = compile(diode({ Va: -1 })), s = ran(solve(m, null, { V: { left: -1 } }), 'steady'), c = { V: { left: -1.1 } }, t1 = 1e-7 / 1024;
   const coarse = ran(advance(m, { ...s.state, time: 0 }, c, { t1: 5e-11, step: 1e-12 }), 'the coarse first call');
   assert.ok(coarse.diagnostics.currentPromise.ratio > 50, 'the coarse call\'s estimate');
@@ -56,8 +56,10 @@ test('a drive-kind switch keeps the carried error: carried V → I → V, or R n
   assert.ok(coarse.state.carried.excursion?.from instanceof Float64Array, 'advance carries where the promise began');
   assert.deepEqual(back.state.carried.excursion, coarse.state.carried.excursion, 'carry keeps each potential\'s excursion');
   const r = advance(m, back.state, c, { t1, rtol: 1e-3 });
-  assert.equal(r.ok, false, `carried V → I → V: ${r.ok ? r.state.terminals.left.current : ''}`);
-  assert.match(r.reason, /× its scale was carried in from before this call/);
+  // (said, its size beside the larger current the coarse call reported, or refused: never passed over)
+  const told = r.ok && r.warnings.find((w) => w.code === 'advance.accuracy');
+  assert.ok(r.ok ? told?.ratio > 3 && told.carriedIn > 3 && told.largest > 100 : /× its scale was carried in from before this call/.test(r.reason), `carried V → I → V: ${r.reason ?? JSON.stringify(told)}`);
+  assert.deepEqual(back.state.carried.largest, coarse.state.carried.largest, 'carry keeps the largest current reported');
   // Behind R the switch holds V at the state's own, so the current (V_src − V)/R carries no error at the
   // start, and Kirchhoff gives the other terminal's: the carried error reaches it over the next steps, and
   // the call's estimate must read it. The true current at t1, −0.0991637 A/m², is the same two legs at
@@ -72,7 +74,7 @@ test('a drive-kind switch keeps the carried error: carried V → I → V, or R n
     const y = R.state.terminals.left, wrong = y.current - -0.0991637;
     assert.ok(Math.abs(wrong) > 3e-3, `the coarse start's error is in the current: ${wrong}`);
     assert.ok(y.currentError / wrong > 0.8 && y.currentError / wrong < 1.25, `R named at the call: estimate ${y.currentError} A/m² against the true error ${wrong}`);
-    assert.ok(R.diagnostics.currentPromise.ratio <= 3, 'ok within its 3×');
+    if (R.diagnostics.currentPromise.ratio > 3) return void assert.ok(R.warnings.some((x) => x.code === 'advance.accuracy' && x.ratio > 3), 'past its 3×, and said');
     // (within it only through the resolution, 27× rtol·|I|, and the error over that resolution: said,
     // advance.current-resolution, the current good to about its error: 2.0/advance-edges)
     const w = R.warnings.find((x) => x.code === 'advance.current-resolution');

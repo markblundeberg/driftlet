@@ -134,7 +134,8 @@ A conductor has one mobile carrier, and its only unknown is that carrier's $`\ba
 the Fermi level. There's no $`\varepsilon`$, no `mu0` or `cRef`, and $`\phi`$ is undefined inside. Its
 bulk is neutral and incompressible, conduction is ohmic ($`J = -\sigma\nabla V`$), and any charge it
 holds sits as a sheet at a charged face. Since nothing is stored inside, the carrier's level is
-exactly linear across a conductor region, so the region is a single grid cell, whatever its length.
+exactly linear across a conductor region, so the region is a single grid cell, whatever its length
+(two where a wire is the whole device, with no port on it).
 A conductor region takes no `fixedCharge`, `c0`, `grid`, `velocity` or `mixing`. A port on a
 conductor attaches to all of it ([ports](terminals.md#internal-ports)). See
 [faces next to a conductor](faces.md#faces-next-to-a-conductor).
@@ -457,7 +458,13 @@ length; given any, those defaults are off, so `ratio` or `minCells` alone give u
 length/`minCells`. Cells grow geometrically from `hmin` at both ends of each region up to `hmax`,
 scaled to fit exactly (`hLeft` and `hRight` set one end's size instead, for a region fine at one
 end only). Each region boundary becomes a pair of nodes at the same x, one per side; `dev.x` is
-the nodes' positions. A conductor region is one cell.
+the nodes' positions. A conductor region is one cell, a wire with nothing else in the device two.
+
+A [port](terminals.md#internal-ports) can change a current at once inside a region, and the grid has a node where one does: at each edge of a window
+that holds a level (`'equilibrium'`, a contact pad). On a graded grid (`hmin` under `hmax`, or no options) the edges a current crosses between, two pads'
+or a pad's and a contact's, are also as fine as the region's ends, and so is a place where a plate stops that outweighs the film's
+own ions (a transistor's gate; a membrane's doesn't). Two pads on one film take some 110 nodes by default, for 55 without them.
+On a uniform grid an edge only cuts its cell in two: give such a grid an `hmin` if the current between the pads doesn't follow Ohm's law.
 
 The grid is never refined automatically. `dev.regrid(grid)` makes the same device on another
 grid. For a steady state, the kit's `check(r)` compares the result with the device regridded

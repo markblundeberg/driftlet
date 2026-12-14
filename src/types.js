@@ -84,7 +84,8 @@
  */
 
 /**
- * Grid options (m): each left out keeps its default. hmin the finest cell, at a region's ends;
+ * Grid options (m): each left out keeps its default. hmin the finest cell, at a region's ends and
+ * at the facing edges of two contact pads in it;
  * hmax the coarsest; ratio the growth from cell to cell; minCells a region's least; hLeft, hRight
  * a region's end cells.
  * @typedef {{ hmin?: number, hmax?: number, ratio?: number, minCells?: number, hLeft?: number, hRight?: number }} GridOptions
@@ -306,7 +307,8 @@
  * amount within rtol of itself (+
  * numerics.concentrationAtol's floor, where set), each potential within (rtol + atol) RT (past 40 RT of
  * motion since the promise began, rtol/40 of its largest excursion, which stays until a solve), within
- * 3× (a current or a floating V over it refuses; the state over it warns, advance.state-error).
+ * 3× (a current or a floating V over it refuses, or, its error from earlier calls or small beside the largest current the run
+ * has reported there, warns, advance.accuracy; the state over it warns, advance.state-error).
  * numerics.concentrationAtol (none by default: every amount relative to itself) is a floor in mol/m³, or a
  * map of them by bulk species name, times each bulk box: an amount under floor/rtol is held to the floor, on
  * its amount and on its level alike, so its level (its μ̄) only to about the floor over the amount; set it

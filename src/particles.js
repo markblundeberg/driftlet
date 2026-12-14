@@ -9,7 +9,7 @@
 // CONTRACT
 //
 // - r is a 2.0 result with a state (a solve's, an advance's, a branch's), the one its call returned:
-//   a copy no longer knows its device, whose D (per node, a graded region's at the node), T and
+//   a copy no longer knows its device, whose D (per node, a graded region's at the node, a host's times its free sites' share), T and
 //   reactions' channels the dots need, and is refused, as is a device off a plane (its fluxes are
 //   totals through a cross-section, its amounts per area) and a species in a Maxwell–Stefan
 //   mixture (no one D). 1.x's particles(sol) took a solution; the options are 1.x's.
@@ -64,6 +64,9 @@ function view(r, what) {
   const nn = grid.nNodes;
   const D = Object.fromEntries(species.map((sp, i) => [sp.name, Float64Array.from({ length: nn }, (_, g) => {
     const reg = spec.regions[grid.nodeRegion[g]], mat = spec.materials[reg.material];
+    // (an inserted species hops onto free sites: its one-way rate at rest, host.js hopRate's ∂r/∂a, is D·(1 − θ)·c/h)
+    const site = mat.inserted?.get(i);
+    if (site) return mat.D[i] * (1 - r.c[sp.name][g] / site.cMax);
     if (mat.conductor || !mat.present?.[i]) return NaN;
     return mat.ms ? NaN : gradedAt(mat, reg, grid.x[g]).D[i];
   })]));

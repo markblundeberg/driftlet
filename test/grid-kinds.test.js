@@ -108,11 +108,32 @@ test('each grade alone, and a field that a shell or a graded permittivity bends'
   judged('ε', few({}, { grade: { epsr: { x: [0, 1e-6], values: [8, 80] } } }), {}, { tol: 0.1, from: 2e-3 });
 });
 
-// (a window's edges fall inside cells: what it spreads starts within one, and a level it holds turns φ̂ a corner there)
+// K⁺ alone in a membrane of fixed charge that sets its amount: J = (∫v/D dx − ΔV/V_T)/∫dx/(D·c), to rounding
+test('a flow, and a light, where D is graded; a table of c0 through shells: each against its closed form', () => {
+  const L = 1e-4, D = 1e-9, c = 100, VT = RT / 96485.33212331001, F = 96485.33212331001, a = 0.1, end = (o) => ({ ...o, terminal: 'K+', phi: 'uncharged', species: { 'K+': 'equilibrium' } });
+  const membrane = (velocity, right) => ({ T, species: [{ name: 'K+', z: 1, cRef: 1000 }], materials: { m: { epsr: 0, species: { 'K+': { D, mu0: 0 } } } }, regions: [{ name: 'film', material: 'm', length: L, fixedCharge: -F * c, velocity, grade: { species: { 'K+': { D: { x: [0, L], values: [a * D, D] } } } } }], contacts: { left: end({ V: 0 }), right: end(right) }, grid: { minCells: 16 } });
+  const stop = ((0.05 / VT) * D * (1 - a)) / (-Math.log(a) * L), reads = (def, key, want, least) => {
+    const { r, readings } = look(compile(def)), q = readings.find((x) => x.key === key), off = q.value - want;
+    assert.ok(Math.abs(off / want) > least && Math.abs(q.error / off - 1) < 0.05, `${key}: ${q.error} said for ${off}, of ${want}`);
+    return r;
+  };
+  for (const v of [0.8, 1.2]) assert.ok(reads(membrane(v * stop, { V: 0.05 }), 'left current', F * c * (v - 1) * stop, 0.02).warnings.some((w) => w.code === 'grid.error'), `${v}`);
+  reads(membrane(1e-5, { I: 0 }), 'right V', (VT * 1e-5 * L * -Math.log(a)) / (D * (1 - a)), 5e-3);
+  // a film lit all through, its two contacts at one level: each carrier's J from its own ∫x/D ÷ ∫1/D, where there is light enough to read and too little to matter
+  const G = 1e-2, l = 1e-6, De = 1e-5, film = { T, species: [{ name: 'e-', z: -1, cRef: 1e-3 }, { name: 'h+', z: 1, cRef: 1e-3 }], materials: { m: { epsr: 0, species: { 'e-': { D: De, mu0: 0 }, 'h+': { D: De, mu0: 0 } } } }, regions: [{ name: 'film', material: 'm', length: l, grade: { species: { 'e-': { D: { x: [0, l], values: [a * De, De] } } } } }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, light: { sun: { material: 'm', rate: G } }, grid: { minCells: 8 } };
+  reads(film, 'left current', F * G * l * (1 / -Math.log(a) - a / (1 - a) - 0.5), 0.02);
+  // a sealed ion's amount in a sphere's shell, by a table that says what a number would: the same estimate (it was 10¹² times the current)
+  const wall = (V) => ({ V, terminal: 'K+', phi: 'bulk', species: { 'K+': 'equilibrium', 'Cl-': 'blocked' } });
+  const shell = (cl) => look(compile({ T, geometry: { type: 'spherical', r0: L }, species: [{ name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }], materials: { w: { epsr: 0, species: { 'K+': { D, mu0: 0 }, 'Cl-': { D, mu0: 0 } } } }, regions: [{ name: 'shell', material: 'w', length: L, c0: { 'Cl-': cl } }], contacts: { left: wall(0), right: wall(0.05) }, grid: { minCells: 16 } })).readings.find((x) => x.key === 'left current').error;
+  const [number, table] = [shell(100), shell({ x: [0, L], values: [100, 100] })];
+  assert.ok(Math.abs(table / number - 1) < 1e-6, `${table} for ${number}`);
+});
+
+// (a window's edges fall inside cells, and what it spreads starts within one; where it holds a level there is a node, at which φ̂ turns a corner)
 test('ports: a membrane\'s conductance and a held ion through a window of a salt, and a gate along a film of its carriers alone', () => {
   const port = (species) => ({ ports: { p: { region: 'film', window: [2.13e-5, 6.47e-5], V: 0.04, bath: { c: mix(30, 80), reference: 'phi' }, species } } });
   judged('a conductance', salt(port({ 'K+': { type: 'conductance', G: 4e8 } })), {}, { tol: 0.15, from: 5e-4, settles: false });
-  judged('a held ion', salt(port({ 'Cl-': 'equilibrium' }), {}, 0), {}, { tol: 0.2, from: 1e-3, settles: false });
+  judged('a held ion', salt(port({ 'Cl-': 'equilibrium' }), {}, 0), {}, { tol: 0.15, from: 1e-3 });
   // and with its edges on nodes, of every grid: a conductance; a held ion that reacts there with another, whose own making, met by the port, bends no field
   const even = (species) => ({ ...port(species), grid: { minCells: 20 } });
   const whole = (species, extra) => { const def = { ...salt(even(species)), ...extra }; def.ports.p.window = [2e-5, 8e-5]; return def; };
@@ -120,7 +141,7 @@ test('ports: a membrane\'s conductance and a held ion through a window of a salt
   judged('a held ion that reacts', whole({ 'Cl-': 'equilibrium' }, { bulkReactions: [{ equation: 'K+ + Cl- = S', fixed: { S: -1e5 }, kf: { w: 3e-2 } }] }), {}, { tol: 0.15, from: 1e-4 });
   // what reacts where a level is held is made up by the port there, and crosses nothing; its profile has a corner at the window's edges
   const fed = react({ ports: { feed: { region: 'film', window: [2.5e-5, 6.25e-5], species: { A: { type: 'equilibrium', mu: RT * Math.log(5) } } } } });
-  judged('a held tracer that reacts', fed, {}, { tol: 0.1, from: 2e-3, settles: false });
+  judged('a held tracer that reacts', fed, {}, { tol: 0.1, from: 2e-3 });
   // and a current between a contact and a port, the far end sealed: no two ends of one current along x
   const { right, ...ends } = salt({}).contacts;
   judged('a contact and a port', { ...salt(port({ 'K+': { type: 'conductance', G: 4e8 }, 'Cl-': { type: 'conductance', G: 2e8 } })), contacts: ends }, {}, { tol: 0.15, from: 5e-4, settles: false });
@@ -134,10 +155,10 @@ test('ports: a membrane\'s conductance and a held ion through a window of a salt
   assert.match(look(compile(film([2e-6, 6e-6]))).est.reason, /^no estimate: a plate that stops inside 'channel' \('gate'\)$/);
 });
 
-test('a held window inside a region that stores charge: an estimate at rest, none of a species that passes its edge', () => {
-  const layer = (V) => ({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 4e-7, donors: units.perCm3(1e17) }], contacts: { left: ohmic({ V: 0 }) }, ports: { tap: { region: 'n', window: [2e-7, 3e-7], terminal: 'e-', species: { 'e-': 'equilibrium' }, V } }, grid: { hmin: 2e-9, hmax: 2e-8 } });
-  assert.ok(look(compile(layer(0))).est.ok);
-  assert.match(look(compile(layer(0.1))).est.reason, /^no estimate: e- passing the edge of a port's window inside 'n', where ε > 0$/);
+test('a held window inside a region that stores charge: a species that passes its edge, whose corner the region fills in over a Debye length', () => {
+  const layer = (V, donors) => ({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 4e-7, donors: units.perCm3(donors) }], contacts: { left: ohmic({ V: 0 }) }, ports: { tap: { region: 'n', window: [2.13e-7, 3.1e-7], terminal: 'e-', species: { 'e-': 'equilibrium' }, V } }, grid: { hmin: 5e-9, hmax: 4e-8, ratio: 1.5 } });
+  assert.ok(look(compile(layer(0, 1e16))).est.ok);
+  for (const [donors, V] of [[1e16, 0.3], [1e16, -0.3], [1e15, 0.3]]) judged(`a tap at ${V} V in ${donors} cm⁻³`, layer(V, donors), {}, { tol: 0.15, from: 1e-3, settles: false });
 });
 
 // wave 29's silicon junction, its depletion layer on five cells and fewer: at −0.5 V its current was 4% low in silence, at 0.1 V the total 13.4% low and said 1.8%

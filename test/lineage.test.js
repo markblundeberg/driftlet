@@ -29,6 +29,18 @@ const settle = async () => {
   const m = process.memoryUsage();
   return m.heapUsed + m.arrayBuffers;
 };
+// which of them are still alive, by place, once they are as many as expected or two seconds have gone (node's background compiler can hold the odd
+// one for some tenths of a second; what driftlet held would stay)
+const living = async (refs, expected) => {
+  let alive;
+  for (let k = 0; k < 20; k++) {
+    alive = refs.flatMap((r, at) => (r.deref() !== undefined ? [at] : []));
+    if (alive.length <= expected) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await settle();
+  }
+  return alive;
+};
 const len = (k) => ({ 'regions/n/length': 1e-6 * (1 + (k + 11) / 200) });
 const mib = (b) => `${(b / MiB).toFixed(2)} MiB`;
 const near = (a, b, tol, what) => assert.ok(Math.abs(a / b - 1) < tol, `${what}: ${a} against ${b}`);
@@ -65,7 +77,7 @@ test('a chain of edits and regrids holds no model it came from, and a state stil
   const h1 = await settle();
   assert.ok(h1 - h0 < BOUND, `40 chained edits and regrids retained ${mib(h1 - h0)}`);
   // every model but the last one's is gone (a WeakRef reads undefined once its target is collected)
-  assert.deepEqual(refs.map((r) => r.deref() !== undefined).flatMap((alive, k) => (alive ? [k] : [])), [40], 'the models still alive, by place in the chain');
+  assert.deepEqual(await living(refs, 1), [40], 'the models still alive, by place in the chain');
   // the state keeps its own device's model, so it carries, onto a device 41 edits and regrids from it
   const moved = d.carry(s0);
   assert.equal(moved.ok, true, moved.reason);
@@ -93,7 +105,7 @@ test("a live device's slider of edits holds one device's model, on this thread a
   const h1 = await settle();
   assert.ok(h1 - h0 < BOUND, `30 live edits retained ${mib(h1 - h0)} on this thread`);
   // (and the first device's, which ready's answer holds: one, not one a tick)
-  assert.deepEqual(refs.map((r) => r.deref() !== undefined).flatMap((alive, k) => (alive ? [k] : [])), [0, 31], 'the models still alive, by tick');
+  assert.deepEqual(await living(refs, 2), [0, 31], 'the models still alive, by tick');
   here.close();
 
   // in a worker: its own heap, read there (this thread's collections are left alone, so the worker's
@@ -167,7 +179,7 @@ test("src's own edit (carry.js) chains no model either: each holds its parent we
   const refs = [];
   for (let k = 0; k < 12; k++) { m = editModel(m, len(k)); refs.push(new WeakRef(m)); }
   await settle();
-  assert.deepEqual(refs.map((r) => r.deref() !== undefined).flatMap((alive, k) => (alive ? [k] : [])), [11], 'the models still alive, by place in the chain');
+  assert.deepEqual(await living(refs, 1), [11], 'the models still alive, by place in the chain');
   // (a state of the base, held here, carries onto an edit of it: the weak link holds while the base is held)
   const child = editModel(base, len(3)), moved = carryModel(child, start.state);
   assert.equal(moved.ok, true, moved.reason);

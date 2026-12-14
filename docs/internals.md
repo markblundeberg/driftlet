@@ -230,7 +230,7 @@ terminal-cuts-work.test.js.
 ### Electrodes
 
 A conductor is a material `{ conductor: { species, conductivity } }`: one charged carrier, no ε, μ°
-or cRef, φ undefined inside. Its region is one cell that stores nothing, its segments ohmic
+or cRef, φ undefined inside. Its region is one cell (two where it's the whole device and has no port, so that a wire held at two voltages has a level to solve for) that stores nothing, its segments ohmic
 channels, and its contact holds its carrier with no φ law. A face beside it is capacitive, with a
 `zeroCharge`, or uncharged (`phi: 'neutral'`). In [the face's terms](#faces) k = 2: the metal's
 plane carries the carrier's level and no φ of its own, and the middle gap holds C and the dipole
@@ -452,14 +452,19 @@ Tests: ports.test.js, advance-porous-pot.test.js.
 A port's other parts, on the same window.
 
 - **A held level** (`'equilibrium'`) holds η at each node inside the window; it is no unknown, and
-  the held box's balance is the port's supply. The segment an edge of the window crosses has its
-  link cut there (features.js `cutLink`): Scharfetter–Gummel from the free node to the edge, at the
-  held level, so a steady current into the window is second order on any grid. A node within 1e-2 of
-  a cell of the edge is on it.
+  the held box's balance is the port's supply. The grid has a node at each edge of the window
+  (definition.js `portPlaces`, grid.js `regionCells`), since $`\hat\varphi`$ has a corner there. A node within 1e-2 of a cell of the edge
+  is moved to it.
+  - On a graded grid the edges that face another held level, and a plate's where it outweighs c0's ions, are laid out as a region's
+    ends. Pads 10 µm apart on a gated film: with nodes at the edges alone the current is 14% off at 0.5 V and 32% in saturation, so laid out
+    0.4% and 1.2%, for 114 nodes in place of 59.
   - **Rejected: snapping the edge to the next node:** first order in the grid (−1.6% to −2.9% on 2
     µm cells).
-  - Still first order: storage in the edge's boxes, a source in that cell, and a coupled group's
-    link (Maxwell–Stefan, eddy mixing), which keep the node.
+  - **Rejected: cutting the segment's link at the edge, $`\hat\varphi`$ there off the line between its nodes** (to 2.8). With an edge in each of two
+    neighbouring cells, a uniform resistor's current was $`2\tanh(U/2)/U`$ of Ohm's at a narrow gap (U the bias in kT/e), whatever the cells.
+  - On a carry's way, the old device sits on the new one's nodes, where its edges may have none: it holds the nodes
+    inside, or the nearest.
+  - Still first order: storage in the edge's boxes, half of each past it.
   - A window reaching an end node whose contact holds the species is refused: two levels one cell
     apart pass the grid's current. One short of the contact has a limit, the drop across the gap.
   - Where a held node is tied onward by an equilibrium link, the port holds every node the link
@@ -815,6 +820,16 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
   over by what came in, this call's own share within 3×, it warns (`advance.accuracy`) up to a tenth of the
   current or V_T, past which the linearized estimate isn't taken at its word and it refuses. **Rejected:
   refusing there always:** a page stepping a decay in forty frames was refused at the 34th, 16 µV off.
+  (What came in can reach a current only later in the call, from slow parts of the state, so a rerun carries it alone
+  whatever it reads at the start.)
+- **A small current after a large one.** What was made of its error while a current was large outlasts the current, and no rerun
+  cuts it: on the double-layer template under a square wave, 2·10⁻⁷ A/m² in a record that reaches 37, refused at 3.4× the scale. So after the reruns a
+  current over its promise is returned all the same, with `advance.accuracy`, where the error is within 3·rtol of the largest current
+  reported at that terminal: this call's record, and the calls' before (`state.carried.largest`, a peak hold like a potential's excursion); or of one that passed
+  between two reports, up to a tenth of the reading. On twelve calls the page fuzzer found refused, the estimate was within 15% of the error a run at rtol 10⁻⁶ shows on nine, 1.6 times it on one, and
+  far over it on two, read a rounding after a jump, which refuse still. **Rejected: that largest as the promise's own scale,** which would loosen runs that keep it now.
+- **A rerun that fails** (its steps follow a current's e-folds, or are cut by a share) leaves the run before it, where that one
+  stands: within 3×, or with an error that can be said. And a cap a rerun left for the next call is dropped where that call fails under it.
 - **After a kink** the BE step carries its halves' Richardson, and the first BDF2 step takes its F̈
   inside the step. **Rejected: the Taylor defect, or one through the breakpoint's rate:** each
   counts a relaxation the step damps as truncation, hundreds of times the truth. **Rejected for that
@@ -1163,21 +1178,24 @@ grid misses, both true minus grid: b per channel and a per store.
   nothing.
 - **What else bends the drift** adds to $`P`$ and $`\psi''`$. A statistics model's excess,
   $`\mathrm{ex} = \zeta - \ln(c/c_{\mathrm{ref}})`$, is straight across a segment on the grid, and its $`\mathrm{ex}''`$ is
-  the nodes'. A graded $`c_{\mathrm{ref}}`$ adds $`(c_{\mathrm{ref}}'/c_{\mathrm{ref}})^2`$. A flow adds $`-vh/D`$ to $`P`$ alone.
+  the nodes'. A graded $`c_{\mathrm{ref}}`$ adds $`(c_{\mathrm{ref}}'/c_{\mathrm{ref}})^2`$. A flow adds $`-vh/D`$ to $`P`$, and $`v D'/D^2`$ to $`\psi''`$.
 - **Through a cross-section** (`shellDefect`), with $`a_1 = A'/A`$, the flux misses a further
   $`N h a_1 \lambda + h^2 a_1 s\,(\tfrac18 - W - \lambda^2)`$, the displacement
   $`+h^2 a_1 q/24`$, $`\hat\varphi''`$ gains $`-a_1\hat\varphi'`$, and a box's moments are $`A`$'s. A graded $`\varepsilon`$ or
   $`D`$ (`gradeDefect`, $`d_1 = D'/D`$) is taken at the middle, and what is made does not grow with it:
-  $`N\,[h d_1 \lambda - h^2 d_1^2/12] + h^2 d_1 s\,(\tfrac14 - 2W - \lambda^2)`$.
+  $`N\,[h d_1 \lambda - h^2 d_1^2/12] + h^2 d_1 s\,(\tfrac14 - 2W - \lambda^2)`$, a light's $`s`$ included. A flow's Péclet number
+  over a graded $`D`$ is $`v\int dx/D`$, not the middle's $`vh/D`$, which moves $`P`$ and the flux's driving force alike.
 - **A port** spreads its rates and its plate's charge over a window: a source and a charge like a
   bulk reaction's, each share's moment over its box's part of the window, and integrated (`sourceDefect`)
   in the segment where the window starts or stops. A plate's charge answers $`\hat\varphi`$ as an ion's, so in a
   strictly neutral region it joins $`\sum z_i^2 c_i`$. Where a port holds a level nothing is missed: its
-  supply meets what is made. At the edge of such a window, inside a segment, $`\hat\varphi`$ turns a corner in a strictly
-  neutral region. The grid has it straight, so the level at the edge is off by the corner's height, first order in h,
-  and each other ion's flux by its mean. Where ε > 0 the charge fills the corner in over a Debye
-  length. **Rejected: either limit there** (a corner, or a smooth $`\hat\varphi''`$): between them the estimate was a third of the error or
-  of the wrong sign, so a device where something passes such an edge has none.
+  supply meets what is made. The corner $`\hat\varphi`$ turns at the edge of such a window is at a node, so no segment has it inside.
+- **Where a plate stops inside a strictly neutral region** (`crossed`) the ions that answer it jump, and the device has no estimate. But what the
+  cells there miss is known: from the last node the edge doesn't reach to the first past it, $`J = -Dc\,\eta'`$ spends $`J\int dx/(Dc)`$, c
+  each side its node's, and the grid something else. The difference, over all that drives the ion, is the current's error where the film answers in proportion
+  (31.1% said of 31.07%, 7.06% of 7.04%), so past 1% `grid.error` speaks, in words. Not where c isn't level beyond those nodes: a channel
+  pinched off, whose current doesn't ask. **Rejected: the same as a defect b of those segments:** across a jump of 60 times the answer isn't linear in it,
+  and 31% was said as 8%.
 
 A channel's end adds $`+\nu b`$ to its row and a charge $`+z a`$ to its Gauss row, held boxes
 included; the rows are packed as Newton packs its residual (`makeRowPlan`'s `pack`), so an island's
@@ -1206,7 +1224,7 @@ that carry charge: `bow.end`, h²|ρ|/ε, how far a node's charge bends φ acros
 `bow.debye`, h over the node's Debye length. Over the pages' and stress devices' cold solves, where
 both are under 1 nine readings in ten are within a fifth of the error. So: a number under 1, "at
 least" it to 3, words past that, or where `largest` (the largest level or φ̂ correction) passes 1
-RT, but for a carrier's level in a depletion layer (`starved`), which bends no field. In words alone `grid.error` speaks only past 5%. **Rejected: `bow.end` alone:** it shrinks with
+RT, but for a carrier's level in a depletion layer (`starved`), which bends no field. In words alone `grid.error` speaks past 1% where `largest` is under 3 RT and nothing else is amiss (a transistor in saturation, a diode in reverse: its sign, and its size to within a half, held in all 17 tried), and else only past 5%: in electrolyte cells with corrections of tens of RT, six of six put 1 to 5% off were right to 1%. **Rejected: `bow.end` alone:** it shrinks with
 the drive and a layer's relative error doesn't. A depletion region's `bow.inside` does no harm. A
 reading that is the small difference of two parts' errors can have the wrong sign before any of
 these.
@@ -1237,8 +1255,10 @@ cells as long as its length constant).
 
 A device with a term this has no defect for declines whole and names it: Maxwell–Stefan, eddy
 mixing, a host, a port on a conductor, a cross-section that bends inside a region, a grade that isn't one straight
-line, a table of fixed charge or a light through a varying cross-section; and, by the state, a held window's edge that
-something passes where ε > 0, and a plate that stops inside a region whose ions it outweighs.
+line, a table of fixed charge or a light through a varying cross-section; and, by the state, a plate that stops inside a region whose ions it outweighs.
+
+**Known to read low:** a corner of a fixed-charge table inside a cell of a strictly neutral region is taken as spread over the whole cell. A membrane whose charge falls
+twelvefold to a point and back is 2.6% off on the default grid and said 1.0%. With a region that ends at the corner, and so a node there, it is 0.07% off and said so.
 
 **When it's made.** The facade makes it when `r.warnings` is first read (api.js `warnedLater`): it is a quarter of a short warm
 solve, and a curve's points are read for their currents. It uses the factor Newton left if the device still has it, else one
@@ -1547,6 +1567,7 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 | Code | Said where |
 | --- | --- |
 | `limit.depleted` | a held current past what a species can carry. `solve`: the ramp up to it closed to within 1% on a stall whose last state had an electrode's reactant under 1% of its most, or had lost (1000-fold) ions that carry at least half the current there. `advance`: the state it stopped at has run out, and that ramp from it runs out of the same thing in the same place, or the contact's only carrier is gone. What was as scarce at the start doesn't count, nor a semiconductor's carriers. Either's current is the grid's less what its cells passed over the solution's (`gridPasses`). Held at either: an analytic layer past its form where all its ions are under 1% of their most in the region (`drained`), the current the one at the face |
+| `limit.saturated` | a steady held current that electrons and holes don't supply ([how](#a-current-that-levels-off)) |
 | `limit.full` | a host's surface within 1e-4 of full or empty, where this call drove it |
 | `steady.charging` | a held current with no way out of the device: no steady state |
 | `steady.filling` | a light that makes (or uses up) what no reaction, contact or free current takes back: no steady state, whatever its rate |
@@ -1557,6 +1578,22 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 | `impedance.no-dc`, `impedance.not-found`, `stability.undecided`, `stability.modes`, `stability.counted`, `stability.failed` | Z without limit at 0 Hz; a frequency lost; a verdict not reached (`ok` can be true), reached beside an incomplete list of modes, or counted at a driven terminal |
 | `branch.start`, `branch.stopped`, `branch.steps`, `branch.mismatch` | the trace can't start, is lost, spends its steps, or its marks don't add up |
 | `from.unsteady`, `carry.not-found`, `drive.unsupported`, `call.refused` | a state that isn't steady enough; a carry that found no state; a current held at a kind of contact not yet solved; the call itself |
+
+#### A current that levels off
+
+A lit cell passes its photocurrent whatever the reverse voltage, and a junction what leaks through it. A held current past that
+has a steady state at best at thousands of volts (the solar demo, photocurrent 250 A/m², at −262: −1671 V), and the ramp towards one
+took up to a minute to lose it. So where a ramp's step in a held current first fails, on a device with electrons and holes,
+`saturates` (steady.js) holds that terminal at a voltage instead: 10 V the way the current pulls, 5 and 2.5. Where the last 5 V
+add under 0.75 of a straight line's share the current levels off, and the voltage the one asked needs is read off those
+three points: along √V where the growth falls off (a depletion layer's generation, which grows with its width), else along the last chord.
+Past 50 V it's refused, with the current at 10 V and that voltage. √V is the fastest such a leak grows once it is across
+its region, so the true voltage is further: 67 V said for −260 A/m², 185 found. A bar's current never levels off, and a diode's forward
+current bends the other way. An answer found all the same (from a near state, or no step failed) stands, and says `transport.breakdown`.
+
+The field that warning asks about is a rule, for light doping: silicon 3·10⁵ V/cm, germanium 1·10⁵, gallium arsenide 5·10⁵, gallium nitride
+2.8·10⁶, each within a third or so of the usual values (from memory). On Sze's one-sided junctions in silicon (300 V at 10¹⁵ cm⁻³, 60 V at 10¹⁶) it
+speaks from between a third of the breakdown voltage and 1.4 times it (saturation.test.js).
 
 refusal-words.test.js makes the kinds happen, holds each reason to its length and words, does what its `fix`
 says on the same device, and holds `limit.depleted` to closed-form limiting currents: add a new kind there.
@@ -1608,6 +1645,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the concentration its fluxes should use up, Σ\|N\|h/D, and the cells don't, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
 | `grid.front` | a transient: a surface's first cell keeps over half the flux that crosses it | |
 | `statistics.debye-huckel` | \|ln γ\| or κa past 1 | |
+| `transport.breakdown` | a region with e⁻ and h⁺: over 10 V across contiguous cells past the field its gap stands, 3·10⁷ V/m·(E_g/1.12 eV)² (conditions.js `brokenDown`) | |
 | `statistics.degenerate` | an ideal band carrier past a quarter of its c_ref | its voltage off by 5 mV or less |
 | `statistics.concentrated` | an ideal solution's solutes past 10 mol/L at a node, or past 20 at an analytic layer's plane | |
 | `mixture.compression` | a Maxwell–Stefan region's ε past 1e-6 (a liquid), 1e-2 (a gas) | |
@@ -1620,7 +1658,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `advance.budget` | `budgetMs` stopped it short of its end | where its promise holds there |
 | `advance.behind` | 10 frames in a row stopped by `budgetMs`, each asking for a new end, at under half the speed asked (`state.behind`); past that, a clock stopped at the run's end goes on being counted | |
 | `advance.state-error` | the returned state's carried error over 3× its scale; `floored` where `concentrationAtol` held its level, so that a lower floor is the cure, not rtol | under 1% (0.01 RT) |
-| `advance.accuracy` | a current or a floating V over 3× its scale by what earlier calls left | under 1% (of the current, or of V_T) |
+| `advance.accuracy` | a current or a floating V over 3× its scale by what earlier calls left, or a current by what is small beside its largest | under 1% (of the current, or of V_T) |
 | `advance.current-resolution` | a current within the promise only through the resolution its scale adds | under 1% |
 | `advance.current-unestimated`, `advance.estimate-lost` | a current with no error estimate, or one lost, where no promise refuses it | |
 | `advance.split-unread` | a source's terminal whose conduction and displacement couldn't be told apart: NaN, and the current stands | always |

@@ -159,9 +159,7 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
     ...spec.ports.map((p) => ({ name: p.name, drive: p.drive, V: p.V, I: p.I, R: p.R, port: true, passes: p.passes }))];
   const lights = (spec.light ?? []).map(({ name }) => name);
   const L = layout(recs, blockOrder, terminals, { checkGauge, straddling, lights });
-  // (a conductor alone between two voltage-held contacts: both its nodes held, nothing to solve;
-  // before, every driver threw a bare 'operator: invalid layout')
-  if (L.n === 0) throw new CompileError(`nothing to solve: every unknown is held by a contact (${spec.regions.length === 1 && spec.materials[spec.regions[0].material].conductor ? 'a conductor between two contacts held at a voltage carries its ohmic current, σ·ΔV/L' : 'every node is a contact\'s'}): drive one contact by a current, or through a resistance`);
+  if (L.n === 0) throw new CompileError("nothing to solve: every node is a contact's, its level held: drive one contact by a current, or through a resistance");
   const facts = definitionFacts(L);
   for (const c of facts.clusters) {
     if (!c.anchored) {

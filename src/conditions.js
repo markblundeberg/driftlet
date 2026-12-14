@@ -92,6 +92,8 @@
 // error = severity; drifting, below), and, in a transient (elapsed finite), each contact or reacting face
 // whose supply or reaction a first cell keeps ('grid.front': species, side, node, x, cell, share =
 // severity; trapped, below).
+// each device with a region of electrons and holes that has over BREAKDOWN_VOLTS across cells past the field its gap stands
+// ('transport.breakdown': field (V/m), volts, gap (eV); severity volts/BREAKDOWN_VOLTS; brokenDown, below).
 // The drivers return them as warnings (solve and newton at their state, advance at its end, branch
 // the worst over its points, impedance and stability at the state they read) and solution() as
 // warnings: never a refusal.
@@ -343,6 +345,57 @@ const CROWDED = 2;
 export const crowded = (warnings) => new Set(warnings.filter((w) => w.code === 'statistics.concentrated' && w.severity > CROWDED).map((w) => w.record));
 export const aside = (w, why = "a finer grid can't mend that while the concentration there is past what a solution holds") => ({ ...w, note: true, fix: `Nothing here: ${why}.` });
 
+// A region of electrons and holes whose field is past what its gap stands before carriers multiply, over enough of it for one
+// to have the energy: the model has no avalanche, so a voltage or a current it gives there is no real device's. Said of the worst region. The
+// field a gap of E_g (eV) stands: 3e7·(E_g/1.12)² V/m, which puts silicon at 3e5 V/cm, germanium at 1e5, gallium arsenide at
+// 5e5 and gallium nitride at 2.8e6, each within a third or so of the values given for light doping (from memory). Over BREAKDOWN_VOLTS
+// of it together: a heavily doped junction at rest, and a gate's inversion layer, have the field and not the volts.
+// E_g is from n_i² and silicon's band densities, scaled by T^1.5, so that μ° and c_ref may be on any scale. Each cell's drop is φ's.
+const BREAKDOWN_FIELD = 3e7, BREAKDOWN_VOLTS = 10, BAND_DENSITY = 35; // (√(N_c·N_v), mol/m³, 300 K)
+const gapCache = new WeakMap();
+// the regions of a gap: [{ r, n, p }], n and p the species of its two bands
+export function gapped(model) {
+  if (!gapCache.has(model)) {
+    const { regions, materials, species } = model.spec;
+    gapCache.set(model, regions.flatMap((reg, r) => {
+      const mat = materials[reg.material], of = (kind, name) => species.findIndex((sp, i) => mat.present?.[i] && (mat.band?.[i] === kind || sp.name === name));
+      if (mat.conductor || !(mat.epsr > 0)) return [];
+      const n = of('conduction', 'e-'), p = of('valence', 'h+');
+      return n >= 0 && p >= 0 ? [{ r, n, p }] : [];
+    }));
+  }
+  return gapCache.get(model);
+}
+function brokenDown(model, u, uLo) {
+  const { spec, layout: L } = model, { grid, regions, materials } = spec;
+  let found = null;
+  for (const { r, n, p } of gapped(model)) {
+    const reg = regions[r], base = materials[reg.material], phi = (g) => { const s = L.slotOf.get(`phi@${g}`); return s === undefined ? NaN : (u[s] + uLo[s]) * model.VT; };
+    let run = null, worst = null;
+    for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
+      const h = grid.x[g + 1] - grid.x[g], drop = Math.abs(phi(g + 1) - phi(g)), E = drop / h;
+      if (!(E > BREAKDOWN_FIELD * 0.1)) { run = null; continue; }
+      const m = gradedAt(base, reg, grid.x[g]), gap = model.VT * (2 * Math.log(BAND_DENSITY) + 3 * Math.log(spec.T / 300) - Math.log(m.cRef[n] * m.cRef[p]) + (m.mu0[n] + m.mu0[p]) / model.RT);
+      const stands = BREAKDOWN_FIELD * (gap / 1.12) * (gap / 1.12);
+      if (!(gap > 0 && E > stands)) { run = null; continue; }
+      run ??= { volts: 0, from: grid.x[g], most: 0 };
+      run.volts += drop;
+      run.to = grid.x[g + 1];
+      if (E > run.most) Object.assign(run, { most: E, node: g, gap, stands });
+      if (!worst || run.volts > worst.volts) worst = run;
+    }
+    if (worst?.volts > BREAKDOWN_VOLTS && !(found?.volts >= worst.volts)) found = { ...worst, r };
+  }
+  if (!found) return [];
+  const { r, volts, node, most, gap, stands } = found, where = nodeWords(spec, node), across = found.to - found.from;
+  return [{
+    code: 'transport.breakdown', where, record: `region:${r}`, node, x: grid.x[node], field: most, volts, gap, severity: volts / BREAKDOWN_VOLTS,
+    message: `A real device would have broken down at ${where}: ${figVolts(volts)} lies across ${figLength(across)} there, up to ${fig(most / 1e6)} V/µm, and a band gap of ${fig(gap)} eV stands about ${fig(stands / 1e6)}. driftlet leaves breakdown out, so these voltages and currents aren't a real device's.`,
+    fix: "Keep the reverse voltage lower. Where a current is held (I), hold the voltage instead (V) and read the current: past what the light or the junction supplies, only breakdown would carry more.",
+    detail: `region:${r}: ${volts.toPrecision(4)} V dropped over ${across.toExponential(3)} m of contiguous cells past ${stands.toExponential(2)} V/m, the field a gap of ${gap.toPrecision(3)} eV stands at light doping (3e7 V/m · (E_g/1.12 eV)²), ${most.toExponential(3)} V/m at most: impact ionization isn't in the model`,
+  }];
+}
+
 export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   const out = [], acc = new Float64Array(2), worst = new Map(); // record → its worst node's
   const { grid, regions, species } = model.spec, deg = new Map();
@@ -382,6 +435,7 @@ export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   for (const w of concentrated(model, u, uLo, Vhat)) out.push(w);
   for (const w of packedPlanes(model, u, uLo, Vhat)) out.push(w);
   for (const w of compressed(model, u, uLo)) out.push(w);
+  for (const w of brokenDown(model, u, uLo)) out.push(w);
   const packed = crowded(out);
   for (const w of unresolved(model, u, uLo, Vhat, elapsed)) out.push(packed.has(`region:${grid.nodeRegion[w.node]}`) ? aside(w) : w);
   // (what a contact's barrier far inside a band makes of its plate's node is the contact's to mend: definition.barrier)
@@ -743,7 +797,7 @@ function drifting(model, u, uLo, Vhat, elapsed) {
 // What also drives an ion in a cell (a graded μ° or c_ref, an activity, a flow), and a ρ that varies, are taken by the
 // trapezoid, its uncertainty (half the product of the two changes) allowed: at equilibrium, where the flux law is
 // exact, lost is 0. Eddy mixing D_m carries in parallel: each term is over D + D_m. Not judged: a Maxwell–Stefan region (its
-// coupled flux creeps alike), and a cell a held port's edge cuts. (code 'grid.depleted': species, the ions that fall there by over half,
+// coupled flux creeps alike). (code 'grid.depleted': species, the ions that fall there by over half,
 // cell, severity the share made, below, error what passes over what could, less 1)
 const DEPLETED_AIM = VISIBLE / 2, CONTENT_FLOOR = 1e-6, IMMOBILE = 1e-9;
 const neutralCache = new WeakMap();
@@ -764,7 +818,7 @@ function neutralCells(model) {
       const mix = reg.mixing > 0 ? reg.mixing : 0;
       for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
         const flux = moving.map((i) => channels.get(`sg@${g}:${i}`)), at = (i) => [stores.get(`${g}:${i}`), stores.get(`${g + 1}:${i}`)];
-        if (flux.some((c) => !c || c.cut) || moving.some((i) => at(i).some((st) => !st))) continue;
+        if (flux.some((c) => !c) || moving.some((i) => at(i).some((st) => !st))) continue;
         const mL = gradedAt(mat, reg, grid.x[g]), mR = gradedAt(mat, reg, grid.x[g + 1]), D = gradedAt(mat, reg, 0.5 * (grid.x[g] + grid.x[g + 1])).D, first = moving[0];
         cells.push({
           g, h: grid.segLength[g],

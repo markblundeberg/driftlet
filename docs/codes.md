@@ -22,6 +22,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `definition.beam-twice` | one beam, `alpha: { material: α, … }`, for two that are one |
 | `units.…` | the number the fix names, through the kit's `units` |
 | `light.silicon` | a beam of the material's own: `flux: solarPhotonFlux(gap)`, `alpha` |
+| `transport.breakdown` | a smaller reverse voltage: a real device breaks down, which driftlet leaves out. Where `I` is held, hold `V` |
 | `transport.doping-mobility` | the region's `D` at its doping, in `grade` (said by `describe`, not on a result) |
 | `cold.sealed` | `from`: a result that holds the charge meant |
 | `solve.frozen`, `solve.unbounded` | a start nearer the rest: solve at the voltage named, then let go; a second solve to compare |
@@ -29,6 +30,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `solve.not-found`, `solve.unverified`, `solve.start` | nearer settings first, then `from` each in turn; `dev.edit` and `carry` for new hardware, never a new `compile`; a `c0` for what nothing supplies |
 | `solve.budget`, `advance.budget`, `branch.budget` | nothing is wrong: call again `from` what came back, or a larger `budgetMs` |
 | `limit.depleted`, `limit.full`, `steady.charging` | the device can't: an answer to show. Ask for less current, or run it with `advance` |
+| `limit.saturated` | the same, for a solar cell past its photocurrent or a diode past its leakage: hold `V` there and read the current |
 | `steady.filling` | the same: a light makes what nothing takes back. A reaction or a contact that does, or `advance` |
 | `advance.behind` | less of the device's time a frame (`by`), or lighter steps: `promise: false`, a larger `rtol`, a coarser grid |
 | `advance.runaway` | a smaller current, or `until` a voltage |

@@ -168,7 +168,8 @@ Notes:
   voltage over it by the call's own steps makes the call refuse (`ok: false`, with the terminal and the
   ratio), and a state over it is returned with the warning `advance.state-error`. Along a chain of calls
   the errors add up: a reading that is over by what the calls before left is returned too, its error's
-  size in the warning `advance.accuracy` (up to a tenth of a current, or kT/q of a voltage; past that it refuses). The promise begins at a
+  size in the warning `advance.accuracy` (up to a tenth of a current, or kT/q of a voltage; past that it refuses). So is a current that has
+  fallen to little, its error small beside (3 × `rtol` of) the largest the run has reported there (`largest`). The promise begins at a
   solve's state or a cold start, and is carried through a chain of calls. A trace amount that
   stands in for zero can make it expensive: `numerics: { concentrationAtol }` (mol/m³) floors it.
   ([Internals](internals.md#transients) has what the estimate measures, and what was
