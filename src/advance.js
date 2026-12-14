@@ -3712,9 +3712,10 @@ function promisedRuns(model, state, drive, options, budget) {
     if (!last.ok || stopped(last)) break;
     runs.push(last);
   }
-  // (a rerun that fails where the run before it stood leaves that one: its V within the promise or said, its state said)
-  const failed = !last.ok && last.reason;
-  if (failed) last = runs.findLast((r) => { const q = r.diagnostics.currentPromise.voltage; return !(q?.ratio > 3) || chainsOwn(model, q, 'voltage'); }) ?? last;
+  // (a rerun that fails where the run before it stood leaves that one: its V within the promise or said, its state said; one out of attempts, only a run
+  // within it, as in currentRun)
+  const failed = !last.ok && last.reason, spent = last.fault?.kind === 'attempts';
+  if (failed) last = runs.findLast((r) => { const { voltage: q, state } = r.diagnostics.currentPromise; return spent ? !(q?.ratio > 3 || state?.ratio > 3) : !(q?.ratio > 3) || chainsOwn(model, q, 'voltage'); }) ?? last;
   const d = last.diagnostics;
   // (diagnostics.voltageRerun where a floating V over 2× set it off, stateRerun where the state alone did)
   const byV = v0 && v0.ratio > 2 && !(v0.carriedIn > 3) ? { ...v0, what: 'voltage' } : null;
@@ -3848,8 +3849,9 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
   };
   for (const r of runs) { d.factorizations += r.diagnostics.factorizations; d.iterations += r.diagnostics.iterations; }
   if (!second.ok) {
-    // (a rerun aims lower, and its short steps can fail where the run before it stood: within the promise, or with an error it can say)
-    const stands = runs.findLast((r) => { const q = r.diagnostics.currentPromise; return !(q.ratio > 3) || chainsOwn(model, q, 'current'); });
+    // (a rerun aims lower, and its short steps can fail where the run before it stood: within the promise, or with an error it can say. One that ran out of
+    // numerics.maxAttempts was on its way to the promise, and more of them get there: only a run within it stands for that)
+    const stands = runs.findLast((r) => { const q = r.diagnostics.currentPromise; return !(q.ratio > 3) || (second.fault?.kind !== 'attempts' && chainsOwn(model, q, 'current')); });
     if (!stands) return second;
     return said({ ...stands, diagnostics: { ...stands.diagnostics, factorizations: d.factorizations, iterations: d.iterations, rerun: { why: d.rerun.why, failed: second.reason } } });
   }
