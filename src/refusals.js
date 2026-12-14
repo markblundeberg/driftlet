@@ -16,6 +16,7 @@
 //
 //   limit.depleted     a current used up a species where it takes it (with the current the steady ramp reached, or the one at an
 //                      analytic layer whose salt has gone)
+//   limit.saturated    a held current past what electrons and holes supply, however hard it is pulled: a lit cell past its photocurrent
 //   limit.full         a held current filled, or emptied, a lattice's surface faster than it spreads
 //   steady.charging    the held current charges what has no way out: no steady state
 //   steady.filling     a light makes, or uses up, what nothing takes back: no steady state
@@ -90,6 +91,8 @@ const SAYS = {
     const hold = f.limit && !f.slow && rooms === 1 ? `Hold I: { ${key(f.terminal)}: ${fig(within(f.limit, 0.9))} }` : 'Hold a smaller current';
     return { code: 'limit.depleted', reason: `The run stopped at t = ${fig(f.time, 3)} s: the ${c.names(f.species)} ${c.at(f)} had run out. ${f.limit ? `About ${c.current(f.limit)} at '${f.terminal}' can be kept up steadily, not ${c.current(f.current)}` : `${c.current(f.current)} at '${f.terminal}' can't be kept up for long`}.`, fix: `${hold}${sooner(f)}.` };
   },
+  saturated: (f, c) => ({ code: 'limit.saturated', reason: `The current at '${f.terminal}' levels off this way: about ${c.current(f.current)} at ${fig(f.volts, 3)} V, and hardly more beyond. ${f.needs < 1000 ? `${c.current(f.asked)} would take some ${fig(f.needs)} V or more` : `No voltage a real device stands would give ${c.current(f.asked)}`}, so no steady state is shown.`,
+    fix: `Hold the voltage instead, V: { ${key(f.terminal)}: … }, and read the current, or hold less, such as I: { ${key(f.terminal)}: ${fig(within(f.current, 0.9))} }.` }),
   full(f, c) {
     const what = c.names(f.species), where = spots(c.w.at(f.node));
     return { code: 'limit.full', reason: `The ${what} sites at ${where} are ${f.full ? 'full' : 'empty'} at t = ${fig(f.time, 3)} s: ${c.current(f.current)} at '${f.terminal}' ${f.full ? 'puts' : 'takes'} ${what} ${f.full ? 'in' : 'out'} faster than it spreads${f.most ? ` (this ${f.full ? 'full, it takes' : 'empty, it gives'} about ${c.current(Math.sign(f.current) * f.most)})` : ''}.`, fix: `Hold a smaller current${sooner(f)}.` };

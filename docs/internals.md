@@ -1497,6 +1497,7 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 | Code | Said where |
 | --- | --- |
 | `limit.depleted` | a held current past what a species can carry. `solve`: the ramp up to it closed to within 1% on a stall whose last state had an electrode's reactant under 1% of its most, or had lost (1000-fold) ions that carry at least half the current there. `advance`: the state it stopped at has run out, and that ramp from it runs out of the same thing in the same place, or the contact's only carrier is gone. What was as scarce at the start doesn't count, nor a semiconductor's carriers. Either's current is the grid's less what its cells passed over the solution's (`gridPasses`). Held at either: an analytic layer past its form where all its ions are under 1% of their most in the region (`drained`), the current the one at the face |
+| `limit.saturated` | a steady held current that electrons and holes don't supply ([how](#a-current-that-levels-off)) |
 | `limit.full` | a host's surface within 1e-4 of full or empty, where this call drove it |
 | `steady.charging` | a held current with no way out of the device: no steady state |
 | `steady.filling` | a light that makes (or uses up) what no reaction, contact or free current takes back: no steady state, whatever its rate |
@@ -1507,6 +1508,22 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 | `impedance.no-dc`, `impedance.not-found`, `stability.undecided`, `stability.modes`, `stability.counted`, `stability.failed` | Z without limit at 0 Hz; a frequency lost; a verdict not reached (`ok` can be true), reached beside an incomplete list of modes, or counted at a driven terminal |
 | `branch.start`, `branch.stopped`, `branch.steps`, `branch.mismatch` | the trace can't start, is lost, spends its steps, or its marks don't add up |
 | `from.unsteady`, `carry.not-found`, `drive.unsupported`, `call.refused` | a state that isn't steady enough; a carry that found no state; a current held at a kind of contact not yet solved; the call itself |
+
+#### A current that levels off
+
+A lit cell passes its photocurrent whatever the reverse voltage, and a junction what leaks through it. A held current past that
+has a steady state at best at thousands of volts (the solar demo, photocurrent 250 A/m², at −262: −1671 V), and the ramp towards one
+took up to a minute to lose it. So where a ramp's step in a held current first fails, on a device with electrons and holes,
+`saturates` (steady.js) holds that terminal at a voltage instead: 10 V the way the current pulls, 5 and 2.5. Where the last 5 V
+add under 0.75 of a straight line's share the current levels off, and the voltage the one asked needs is read off those
+three points: along √V where the growth falls off (a depletion layer's generation, which grows with its width), else along the last chord.
+Past 50 V it's refused, with the current at 10 V and that voltage. √V is the fastest such a leak grows once it is across
+its region, so the true voltage is further: 67 V said for −260 A/m², 185 found. A bar's current never levels off, and a diode's forward
+current bends the other way. An answer found all the same (from a near state, or no step failed) stands, and says `transport.breakdown`.
+
+The field that warning asks about is a rule, for light doping: silicon 3·10⁵ V/cm, germanium 1·10⁵, gallium arsenide 5·10⁵, gallium nitride
+2.8·10⁶, each within a third or so of the usual values (from memory). On Sze's one-sided junctions in silicon (300 V at 10¹⁵ cm⁻³, 60 V at 10¹⁶) it
+speaks from between a third of the breakdown voltage and 1.4 times it (saturation.test.js).
 
 refusal-words.test.js makes the kinds happen, holds each reason to its length and words, does what its `fix`
 says on the same device, and holds `limit.depleted` to closed-form limiting currents: add a new kind there.
@@ -1558,6 +1575,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the concentration its fluxes should use up, Σ\|N\|h/D, and the cells don't, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
 | `grid.front` | a transient: a surface's first cell keeps over half the flux that crosses it | |
 | `statistics.debye-huckel` | \|ln γ\| or κa past 1 | |
+| `transport.breakdown` | a region with e⁻ and h⁺: over 10 V across contiguous cells past the field its gap stands, 3·10⁷ V/m·(E_g/1.12 eV)² (conditions.js `brokenDown`) | |
 | `statistics.degenerate` | an ideal band carrier past a quarter of its c_ref | its voltage off by 5 mV or less |
 | `statistics.concentrated` | an ideal solution's solutes past 10 mol/L at a node, or past 20 at an analytic layer's plane | |
 | `mixture.compression` | a Maxwell–Stefan region's ε past 1e-6 (a liquid), 1e-2 (a gas) | |
