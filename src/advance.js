@@ -2237,11 +2237,12 @@ function attemptRun(model, state, drive, options, control, leases) {
   }
   // Each terminal's largest current of those reported since the promise began (state.carried.largest, by name), this call's whole record
   // among them: what a small current's error is small beside, once the reruns are spent (chainsOwn). A peak hold, as a potential's
-  // excursion is. passedI: the largest any step of this call passed, reported or not (just after a jump, a spike between two readings).
-  const largestI = Float64Array.from(model.terminals, ({ name }) => Math.max(state?.carried?.largest?.[name] ?? 0, Math.abs(state?.terminals?.[name]?.current) || 0));
+  // excursion is. Each counts for what is sure of it, less its own error. passedI: the largest any step of this call passed, reported or not (just after a jump, a spike between two readings).
+  const sure = (I, error) => Math.max(0, Math.abs(I) - Math.abs(error || 0)) || 0;
+  const largestI = Float64Array.from(model.terminals, ({ name }) => Math.max(state?.carried?.largest?.[name] ?? 0, sure(state?.terminals?.[name]?.current, state?.terminals?.[name]?.currentError)));
   const passedI = new Float64Array(nT);
   const judged = (k, r, scale, ratio, at) => {
-    largestI[k] = Math.max(largestI[k], Math.abs(r.current[k]));
+    largestI[k] = Math.max(largestI[k], sure(r.current[k], r.error[k]));
     return { terminal: model.terminals[k].name, k, ratio, error: r.error[k], current: r.current[k], scale, time: at, ...ownOf(k, scale) };
   };
   // (beside: the current its error is within 3·rtol of; after: the one that passed unreported)
@@ -3660,11 +3661,11 @@ function broughtIn(model, r, options) {
   if (!over.length) return r;
   const rtol = Number(fig((options.rtol ?? OPTIONS.rtol) / 10));
   return { ...r, warnings: [...(r.warnings ?? []), ...over.map(([q, what]) => {
-    const { words, visible } = offBy(model, { ...q, what }), amps = model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²', came = q.own !== undefined ? q.own <= 3 : q.ratio - q.carriedIn <= 3, unit = what === 'voltage' ? `${(q.error * 1e3).toPrecision(3)} mV` : `${q.error.toPrecision(3)} ${amps}`;
+    const { words, visible } = offBy(model, { ...q, what }), amps = model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²', came = q.own !== undefined ? q.own <= 3 : q.carriedIn > 3, unit = what === 'voltage' ? `${(q.error * 1e3).toPrecision(3)} mV` : `${q.error.toPrecision(3)} ${amps}`;
     return { code: 'advance.accuracy', what, terminal: q.terminal, error: q.error, ratio: q.ratio, rtol, carriedIn: q.carriedIn, ...(q.own !== undefined && { own: q.own }), ...(isSmall(q) && { largest: q.beside ?? q.after }), time: q.time, ...(!visible && { note: true }),
       message: `At t = ${fig(q.time, 4)} s ${words}, ${isSmall(q) ? `small beside the ${fig(q.beside ?? q.after)} ${amps} that has passed there` : 'built up over the run that led here'}${visible ? '' : ', less than a plot shows'}.`,
       fix: `For a closer run, give each call rtol: ${fig(rtol)}${came ? ', or make it one call' : ''}.`,
-      detail: `${q.terminal}'s ${what === 'voltage' ? 'V' : 'current'}: its estimated error ${unit} at t=${q.time} is ${q.ratio.toPrecision(3)}× its scale, over the promised 3×, ${came ? `${q.carriedIn.toPrecision(3)}× of it carried in from before this call (state.carried)${q.own !== undefined ? ` (this call's own: ${q.own.toPrecision(2)}×)` : ''}, which no rerun of this call removes${CARRIED_REMEDY}` : `made while the current was larger${isSmall(q) ? `, and within 3·rtol of the ${(q.beside ?? q.after).toPrecision(3)} ${amps} that has passed` : ''}: its reruns didn't bring it within`}` };
+      detail: `${q.terminal}'s ${what === 'voltage' ? 'V' : 'current'}: its estimated error ${unit} at t=${q.time} is ${q.ratio.toPrecision(3)}× its scale, over the promised 3×, ${came ? `${q.carriedIn.toPrecision(3)}× of it carried in from before this call (state.carried)${q.own !== undefined ? ` (this call's own: ${q.own.toPrecision(2)}×)` : ''}, which no rerun of this call removes${CARRIED_REMEDY}` : `and its reruns didn't bring it within${isSmall(q) ? `; it is within 3·rtol of the ${(q.beside ?? q.after).toPrecision(3)} ${amps} that has passed` : ''}`}` };
   })] };
 }
 function advanceRuns(model, state, drive, options, budget) {
@@ -3860,7 +3861,7 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
   const stuck = runs.length > 1 && !(p.ratio < 0.7 * promise.ratio);
   // (the rerun not run: what it would take, and what reaches the promise instead)
   const unrun = unreached ? `; the next rerun, every step at most ${unreached.maxStep.toPrecision(3)} s (√(1/ratio) of the largest), would take at least ${unreached.steps.toPrecision(3)} steps over the call's ${unreached.span.toPrecision(3)} s, past numerics.maxAttempts (${unreached.allowed}), so it wasn't run${!stuck && !(p.carriedIn > 0.3) ? `: a numerics.currentAtol over ${(Math.abs(p.error) / 2).toPrecision(2)} A/m² holds it where a current that small is noise, a looser rtol, or a numerics.maxAttempts over ${Math.ceil(unreached.steps)} runs it` : ''}` : '';
-  const carried = stuck ? `; the reruns didn't bring it down: it ${p.own <= 3 ? 'came in with the state' : 'was made while the current was larger'}, and is judged here against a smaller current's scale${p.own <= 3 ? ` (${p.carriedIn.toPrecision(3)}× its scale at the call's start, before any jump there)` : ''}: a numerics.currentAtol of about ${(Math.abs(p.error) / 2).toPrecision(2)} A/m² holds it, or the calls before at a tighter rtol`
+  const carried = stuck ? `; the reruns didn't bring it down${p.own <= 3 ? `: it came in with the state, and is judged here against a smaller current's scale (${p.carriedIn.toPrecision(3)}× its scale at the call's start, before any jump there)` : ''}: a numerics.currentAtol of about ${(Math.abs(p.error) / 2).toPrecision(2)} A/m² holds it, or the calls before at a tighter rtol`
     : p.carriedIn > 0.3 ? `; ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${CARRIED_REMEDY}` : '';
   return {
     ok: false, fault: accuracy(p, 'current', options), diagnostics: d,

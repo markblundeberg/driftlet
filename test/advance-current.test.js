@@ -61,17 +61,20 @@ for (const d of DECAYS) {
 // The refusal, by name: an error the rerun can't remove. A first call in coarse fixed steps (fixed
 // steps return the estimate and never rerun) leaves the reverse diode's state ~8% off down its decay;
 // the next call, adaptive, carries that in, over 3× its scale already: no rerun of this call removes
-// it, so it refuses at once, naming the current, the estimate and what was carried in.
+// it, so it refuses at once, naming the current, the estimate and what was carried in. That is at rtol 1e-6. At 1e-3 the
+// error is small beside what the jump passed (some 300 A/m²), and the call is returned, the error's size said.
 test('an error carried in from a coarse first call: the next call refuses by name, saying it was carried in', () => {
   const { m, s0, c } = stepped(diode({ Va: -1 }), 'left', -1, -1.1);
   const coarse = ran(advance(m, s0, c, { t1: 5e-11, step: 1e-12 }), 'the coarse fixed-step call');
   const e = coarse.state.terminals.left;
   assert.ok(Math.abs(e.currentError) > 0.02 * Math.abs(e.current), `the coarse call's estimate ${e.currentError} on ${e.current}`);
   assert.ok(coarse.diagnostics.currentPromise.ratio > 3 && !coarse.diagnostics.rerun, 'fixed steps: the estimate said, no rerun');
-  const r = advance(m, coarse.state, c, { t1: 1e-7 / 1024, rtol: 1e-3 });
+  const r = advance(m, coarse.state, c, { t1: 1e-7 / 1024, rtol: 1e-6 });
   assert.equal(r.ok, false);
   assert.match(r.reason, /^(left|right)'s current: its estimated error .* A\/m² at t=9\.765625e-11 is .*× its scale .*, and .*× its scale was carried in from before this call \(state\.carried\), which no rerun of this call removes/);
   assert.ok(!r.diagnostics.rerun && r.diagnostics.currentPromise.carriedIn > 3, 'refused without a rerun, on what it carried in');
+  const said = ran(advance(m, coarse.state, c, { t1: 1e-7 / 1024, rtol: 1e-3 }), 'beside the larger current on record'), w = said.warnings.find((x) => x.code === 'advance.accuracy'), off = said.state.terminals.left.current - -0.0991485;
+  assert.ok(w && w.largest > 100 && Math.abs(Math.abs(w.error / off) - 1) < 0.25, `${JSON.stringify(w)}, off by ${off}`);
 });
 
 // Across calls: the state carries its error (state.carried), so a chain of two calls ends where one
