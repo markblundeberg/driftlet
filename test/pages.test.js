@@ -51,7 +51,7 @@ test('each check finds the fault planted for it', async () => {
   assert.deepEqual(told(await play(past, lib)).map((f) => f.split(' | ')[0]), ['refused: limit.depleted (a solve), a fresh page too: a limit']);
   for (const [plant, s, id] of [
     ['drift', page(), "back: a terminal's voltage back at its first settings"],
-    ['slip', running(), /^frames: a current off in frames/],
+    ['slip', running(), /^frames: a (voltage|current) off in frames/],
     ['late', page(), "picture: the answer isn't at the slider's voltage"],
     ['stale', page(), /^warning: still says grid\.error/],
     ['coarse', page(), /^number: a current off a grid twice as fine/],

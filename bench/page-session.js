@@ -745,8 +745,8 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       const t = { of: (call) => { const m = new Map(call.trace.t.map((x, i) => [x, i])); return (x) => m.get(x) ?? call.trace.t.reduce((best, y, i) => (Math.abs(y - x) < Math.abs(call.trace.t[best] - x) ? i : best), 0); } };
       const jumps = new Set(g.tracks.flatMap((k) => k.t.filter((x, i) => k.t[i + 1] === x))), from = g.r0.time ?? 0;
       const eps = 1e-6 * (to - from), onJump = (x) => [...jumps].some((y) => Math.abs(y - x) < 0.1 * eps);
-      // (a frame's end on a jump reads the curve just before it, and a wave's own corner either side)
-      const sides = (x, near) => (near ? [x - near, ...(onJump(x) ? [x - eps] : [x + near])].filter((y) => y > from) : []);
+      // (a frame that ends on a jump, but for a rounding, reads either side of it)
+      const sides = (x, near) => (near ? [x - near, ...(onJump(x) ? [x - eps, x + eps] : [x + near])].filter((y) => y > from) : []);
       const worstOf = (rows, call, near = 0) => {
         let worst = null;
         const row = t.of(call);
