@@ -11,7 +11,7 @@ A device is plain data, and `compile(def)` makes an immutable device from it, ho
 pass as `from`, and returns one result, `{ ok, reason?, warnings, …readouts }`.
 
 Read this page whole, then the template nearest your device, then the reference page your question belongs to. Every code block is run by the tests, and a number after `// =>` is what its line
-prints. Each is at `https://cdn.jsdelivr.net/npm/driftlet@2.7.0/docs/<file>`.
+prints. Each is at `https://cdn.jsdelivr.net/npm/driftlet@2.8.0/docs/<file>`.
 
 | in docs/ | what's there |
 |---|---|
@@ -34,9 +34,9 @@ prints. Each is at `https://cdn.jsdelivr.net/npm/driftlet@2.7.0/docs/<file>`.
 Pin the version:
 
 ```js nocheck
-import { compile, units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/index.js';
-import { ohmic, bath, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
-import { bandDiagram, lineChart } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/plot.js';
+import { compile, units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/index.js';
+import { ohmic, bath, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/kit.js';
+import { bandDiagram, lineChart } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/plot.js';
 ```
 
 Take every entry from `dist/`, not from jsDelivr's `+esm`, which bundles each alone: one copy's result is
@@ -61,9 +61,9 @@ good one, null before any).
 <div id="figure"></div>
 <small id="status"></small>
 <script type="module">
-import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/index.js';
-import { ohmic, semiconductor, live, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/kit.js';
-import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.7.0/dist/plot.js';
+import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/index.js';
+import { ohmic, semiconductor, live, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/kit.js';
+import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/plot.js';
 
 const def = {
   T: 300,
