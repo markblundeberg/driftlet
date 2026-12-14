@@ -20,23 +20,32 @@
 // it. Rows layout already folds into the terminal's row (a conductor behind its contact:
 // terminalRows) keep their fold weight in the residual and add nothing to the stencils' transform.
 //
+// A battery's particle fed through a port is the exception to all of that (hostCuts). Its conductor runs to an end no contact is
+// on, and its terminal's row is folded short of that end (layout.js terminalEnd): it reads the current through the metal's last
+// link. Its one cut is the fold made whole, the current read at the reactions, and is taken where those conduct less than the
+// link: above a steep drop of a host's voltage curve a reaction is 1e15 times slower, and read through the metal its share is
+// rounding, so that a battery at rest came back a tenth of a volt off, or not at all. Where the reactions conduct more they
+// cancel in their turn (the species' level follows the electrons'), and the link reads better.
+//
 // Where neither terminal is at a voltage, one behind a resistance alone ties the whole device's level, all its potentials
 // together, by 1/R: past the far end that one's row takes the other terminal's too (whole), and what is left is
 // Kirchhoff's law, I + (V_s − V)/R = 0, with no flux and, the device's charge being Gauss's, no storage. (Read at the
 // contact or a cut, h/R stands against the rounding of every charge stored, and a step too short for it walks the level at random.)
 //
-// terminalCuts(model, replaced) → the terminals that take a cut (replaced: the rows laws take);
+// terminalCuts(model, replaced, { hosts }) → the terminals that take a cut (replaced: the rows laws take; hosts: a particle's too,
+//   for a caller whose stencils go through cutStencils);
 // chooseCuts(model, terminals, ws, rowBase) → [{ t, ts, terminal, at, row, weights, residualWeight,
 //   channels, whole }]: each terminal's cut (between nodes at and at + 1), its border row index rowBase + k,
 //   the stencils' row weights (a Map), each row's weight in the residual, and each channel with a net
 //   weight W (the charge per unit rate the summed row carries, F's sign: Σ −ν·w);
-// cutTransform(cuts) → a stencil scatter's transform; cutPins(cuts) → the pins (x_V − s = 0).
+// cutTransform(cuts) → a stencil scatter's transform; cutStencils(L, cuts) → every J stencil's scatter transformed; cutPins(cuts) → the pins (x_V − s = 0).
 import { form } from './forms.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 
-export function terminalCuts(model, replaced = new Set()) {
+export function terminalCuts(model, replaced = new Set(), { hosts = false } = {}) {
   const L = model.layout, n = L.n, nt = model.terminals.length;
+  if (hosts && L.terminalEnd.some((end) => end)) return hostCuts(L).filter(({ rows }) => !rows.some((r) => replaced.has(r)));
   if (nt !== 2 || !L.terminalSlot.some((s) => s >= 0)) return [];
   const nodeOf = (row) => (row < n ? L.node[row] : L.readbacks[row - n].node);
   const span = model.terminals.map(() => [Infinity, -Infinity]);
@@ -103,6 +112,27 @@ export function terminalCuts(model, replaced = new Set()) {
   }
 }
 const layoutCuts = new WeakMap();
+
+// A particle's cut, per terminal that has one: { t, ts, rows (what it folds), channels (each with the weight its rate has in the whole fold's row), short (in
+// the row as it is), net (each channel input's weight there, by its slope's index) }
+const kept = new WeakMap();
+function hostCuts(L) {
+  if (kept.has(L)) return kept.get(L);
+  const out = [];
+  L.terminalEnd.forEach((end, t) => {
+    const ts = L.terminalSlot[t];
+    if (!end || ts < 0) return;
+    const read = (fold) => {
+      const weight = new Map([[ts, 1], ...fold]);
+      for (const rb of L.readbacks) if (rb.kind === 'supply' && rb.terminal === t) weight.set(rb.index, rb.gauge);
+      return L.channels.map((c) => [c, c.ends.reduce((sum, { row, nu }) => sum - nu * (weight.get(row) ?? 0), 0)]).filter(([, w]) => w !== 0);
+    };
+    const fold = [...L.terminalFold[t], end], channels = read(fold);
+    out.push({ t, ts, rows: [ts, ...fold.map(([r]) => r)], channels, short: read(L.terminalFold[t]), net: new Map(channels.flatMap(([c, w]) => c.inputs.map((_, k) => [c.offset + k, w]))) });
+  });
+  kept.set(L, out);
+  return out;
+}
 
 // The conductance of each channel to the levels and φ̂ it reads (its rate's rounding scale per RT):
 // Σ |slope·w| over its inputs' terms on a level, φ̂ or V slot, in the inputs' order. The terms are the
@@ -172,6 +202,11 @@ export function chooseCuts(model, terminals, ws, rowBase) {
   const L = model.layout, n = L.n;
   if (!terminals.length) return [];
   const g = conductances(L, ws);
+  if (terminals[0].net) {
+    const scale = (read) => read.reduce((sum, [c, w]) => sum + Math.abs(w) * g[c.index], 0);
+    return terminals.filter(({ channels, short }) => scale(channels) < scale(short))
+      .map(({ t, ts, channels, net }, k) => ({ t, ts, terminal: model.terminals[t].name, at: -1, row: rowBase + k, channels, net, whole: false }));
+  }
   return terminals.map((info, k) => {
     // (each candidate's list, made over every candidate the terminal has, once per layout, and read at
     // this call's)
@@ -224,6 +259,21 @@ export function cutTransform(cuts) {
     cuts.forEach((cut, i) => { if (sums[i] !== 0) { rows.push(cut.row); weights.push(sums[i]); } });
     return form(rows, weights);
   };
+}
+
+// Every J stencil's scatter on the transformed rows. A particle's cut takes each channel input's net weight once, with the first stencil that reads it, not
+// from the copies layout made for the fold and the supplies: the metal's links are then absent, where a link's two copies
+// on either side of the reaction's small term in one entry would round it away.
+export function cutStencils(L, cuts) {
+  const { J, srcJ } = L.stencils;
+  if (!cuts[0]?.net) { const transform = cutTransform(cuts); return J.map(({ scatter }) => transform(scatter)); }
+  const seen = new Set(), pinned = new Set(cuts.map(({ ts }) => ts));
+  return J.map(({ scatter }, j) => {
+    const rows = [], weights = [], src = srcJ[j];
+    scatter.slots.forEach((r, k) => { if (!pinned.has(r)) { rows.push(r); weights.push(scatter.weights[k]); } });
+    if (src >= 0 && !seen.has(src)) { seen.add(src); for (const { row, net } of cuts) if (net.has(src)) { rows.push(row); weights.push(net.get(src)); } }
+    return form(rows, weights);
+  });
 }
 
 export const cutPins = (cuts) => cuts.map((cut) => ({ scatter: form([cut.ts], [1]), form: form([cut.ts, cut.row], [1, -1]) }));
