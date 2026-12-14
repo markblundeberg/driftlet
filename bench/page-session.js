@@ -308,7 +308,9 @@ export function knotsOf(w, a, b) {
 }
 
 /** Plays a session: { faults, stats }. plant: a fault put in on purpose, to see its check find it. */
-export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60000, calls = null } = {}) {
+export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60000, calls = null, want = null } = {}) {
+  // (want: the check a session is being cut down for, the others' own runs left out)
+  const after = (...checks) => !want || checks.includes(want);
   const began = cpu(), faults = [], notes = [], stats = { frames: 0, solves: 0, ms: 0, worst: null, refusals: 0, judged: {}, unjudged: {}, price: {} };
   const fault = (check, what, extra = {}) => { if (!faults.some((f) => f.check === check && f.what === what)) faults.push({ check, what, ...extra, step: doing }); };
   const judged = (c) => { stats.judged[c] = (stats.judged[c] ?? 0) + 1; }, unjudged = (c, why) => { (stats.unjudged[c] ??= {})[why] = (stats.unjudged[c][why] ?? 0) + 1; };
@@ -521,7 +523,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     // that moves it less than the first did is the grid the reason. (Each is a compile and a solve, some three times the answer's own cost)
     let halved = 0;
     const onFiner = (r, where) => priced('number, finer grid', async () => {
-      if (late() || halved >= 3) return;
+      if (!after('number') || late() || halved >= 3) return;
       halved++;
       const dev = lib.compile(defAt(at));
       const solvedOn = (f, from) => { const g = dev.regrid(finer(dev.definition, f)), c = g.carry(from); return c.ok ? g.solve({ from: c }) : c; };
@@ -591,7 +593,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       if (!(to > t0)) return true;
       const o = { to, promise: s.promise, ...(s.budgetMs !== null && { budgetMs: s.budgetMs }), ...(s.rtol && { rtol: s.rtol }), ...(until && { until: until.ask }) }, given = [];
       // (a chart's points and a probe in the middle, on one grid for the whole run, as running.md says to)
-      if (s.record) o.record = { times: Array.from({ length: 4 }, (_, j) => t0 + ((j + 1) * (to - t0)) / 4), probes: [{ x: 0.37 * r0.x.at(-1), quantity: 'phi' }] };
+      if (s.record) o.record = { times: Array.from({ length: 4 }, (_, j) => t0 + ((j + 1) * (to - t0)) / 4), probes: [probeOf(r0)] };
       s.controls.forEach((c, j) => {
         if (c.kind === 'edit') return;
         if (c.kind === 'R') { (o.R ??= {})[c.terminal] = at[j]; return; } // (a load is a number, the same all through a stretch: moved() cuts there)
@@ -627,10 +629,12 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       if (r.stopped) seg.stopped = r.stopped;
       return true;
     }
+    // (a probe about a third of the way in: φ, or where there is none, a battery's host or a metal, what moves there)
+    const probeOf = (r) => { const g = r.x.findIndex((x) => x >= 0.37 * r.x.at(-1)), n = Object.keys(r.c).find((q) => Number.isFinite(r.c[q][g])); return Number.isFinite(r.phi[g]) || !n ? { x: r.x[g], quantity: 'phi', region: base.definition.regions[r.region[g]].name } : { x: r.x[g], species: n, region: base.definition.regions[r.region[g]].name }; };
     // what a record holds: the times asked for, in order and to this frame's end, each a number; and its last row the state's own reading
     function recorded(r, o, t0) {
       judged('picture');
-      const { t, terminals, probes } = r.trace, lists = [...Object.values(terminals).flatMap((q) => [q.V, q.passed]), probes[0]], late0 = t.some((x, j) => j && !(x > t[j - 1])) || t[0] !== t0 || t.at(-1) > r.time * (1 + 1e-12);
+      const { t, terminals, probes } = r.trace, lists = [...Object.values(terminals).flatMap((q) => [q.V, q.passed]), ...(Number.isFinite(probes[0][0]) ? [probes[0]] : [])], late0 = t.some((x, j) => j && !(x > t[j - 1])) || t[0] !== t0 || t.at(-1) > r.time * (1 + 1e-12);
       if (late0) fault('picture', "a record's times are out of order or out of the frame", { text: `${[...t]} in ${t0} to ${r.time}` });
       if (lists.some((q) => q.length !== t.length || ![...q].every(Number.isFinite))) fault('picture', 'a record with a hole in it');
       if (!r.stopped && t.at(-1) === r.time) for (const [n, q] of Object.entries(r.terminals)) if (Math.abs(terminals[n].V.at(-1) - q.V) > 1e-3) fault('picture', "a record's last row isn't the state's reading", { size: Math.abs(terminals[n].V.at(-1) - q.V), text: `${n} at ${terminals[n].V.at(-1)} V, the state's ${q.V}` });
@@ -696,7 +700,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     // a stretch begun at a steady state, on a grid twice as fine: the state solved there, the same drive as one call
     let grids = 0;
     const onFinerRun = (g, worstOf, drawn) => priced('number, finer grid in time', async () => {
-      if (grids++ || late() || g.r0.state?.status !== 'steady') return;
+      if (!after('number') || grids++ || late() || g.r0.state?.status !== 'steady') return;
       const dev = lib.compile(page.device().definition), to = g.ends.at(-1);
       let f, r0;
       try { f = dev.regrid(finer(dev.definition)); const c = f.carry(dev.solve({ from: clone(g.r0.state) })); r0 = c.ok ? f.solve({ from: c }) : c; } catch (e) { unjudged('number', `the finer grid refused a run: ${plain(first(e))}`); return; }
@@ -714,7 +718,8 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       const g = seg;
       begin();
       // (a hardware drag cuts a run at every event: the stretches long enough to draw are judged, the first eight)
-      if (g?.until && g.ends.length && !late()) await priced('until', () => stopsAlike(g));
+      if (!after('frames', 'loose', 'slow', 'number', 'refused')) return;
+      if (g?.until && g.ends.length && !late() && after('frames')) await priced('until', () => stopsAlike(g));
       if (!g || g.ends.length < 4 || late() || judgedCalls++ >= 8) return;
       const local = page.local(), times = g.ends, to = times.at(-1), since = cpu();
       tell(`${doing}, judging it`);
@@ -724,6 +729,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       if (one.code === 'advance.steps') { unjudged('frames', 'one call takes over 3000 steps'); return; }
       if (!one.ok) { judged('refused'); fault('refused', `${one.code} in one call${s.promise ? '' : ', promised'}, where frames run the same`, { code: one.code, text: one.detail ?? one.reason }); return; }
       judged('frames');
+      if (want === 'refused') return;
       // (what a page writes: a voltage to 5 mV, a current to 2% of its chart)
       const bar = 0.02, barV = 5e-3;
       const loudest = Math.max(...Object.values(one.trace.terminals).flatMap((t) => t.current.slice(-times.length).map(Math.abs)));
@@ -996,11 +1002,13 @@ export const tellOf = (s, g) => {
 export const sort = (s, g) => { const w = (j) => s.controls[j].what; return g.do === 'flurry' ? `several at once` : g.do === 'pause' ? (g.then ? `${w(g.then.c)} while paused` : 'pause') : g.c !== undefined ? `${g.do === 'jump' ? 'drag' : g.do === 'wave' ? `a ${g.shape} on` : g.do} ${w(g.c)}` : g.do; };
 
 /** The shortest session that still has the fault: gestures and frames taken out while it stays. */
-export async function shrink(s, id, lib, options = {}, { tries = 30, ms = 60000 } = {}) {
-  let best = s, left = tries;
-  const began = cpu(), has = async (t) => { if (left-- <= 0 || cpu() - began > ms) return false; const { faults } = await play(t, lib, { ...options, limitMs: 20000 }); return faults.some((f) => idOf(f) === id); };
+export async function shrink(s, id, lib, options = {}, { tries = 30, ms = 90000 } = {}) {
+  let best = s, left = tries, most = 60000;
+  const began = cpu(), has = async (t) => { if (left-- <= 0 || cpu() - began > ms) return false; const { faults } = await play(t, lib, { ...options, limitMs: most, want: id.slice(0, id.indexOf(':')) }); return faults.some((f) => idOf(f) === id); };
   const cut = async (t) => { if (await has(t)) { best = t; return true; } return false; };
   if (!(await has(s))) return { s, again: false };
+  // (a shorter one takes no longer than the whole did)
+  most = Math.max(5000, 1.5 * (cpu() - began));
   if (best.script.length > 1) await cut({ ...best, script: [] });
   for (let size = best.script.length >> 1; size >= 1; size >>= 1) for (let j = best.script.length - size; j >= 0; j -= size) if (best.script.length) await cut({ ...best, script: best.script.filter((_, q) => q < j || q >= j + size) });
   for (const [j, g] of best.script.entries()) {
