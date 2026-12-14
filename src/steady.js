@@ -109,9 +109,11 @@
 // last resort (lastParts): Newton on from that state, each part of the device that doesn't balance on a row of its own
 // (diagnostics.mended).
 // Last, where no start was found at all, or a held current's ramp stalled with nothing used up, lastly()'s retries,
-// within RETRY_WORK iterations: at its source's voltage behind a resistance no steady current passes;
-// a walk in the drive from the state given; the cold start with Newton's steps in densities, from the other end, a walk
-// from where it does solve cold, and the march from any start that solves (diagnostics.atSource, densities, otherEnd, walk, march).
+// each within its share of work (TRY): a walk in the drive from the state given; the cold start with Newton's steps in densities, from the other end, a walk
+// from where it does solve cold, and the march from any start that solves (diagnostics.densities, otherEnd, walk, march).
+// A device behind a resistance no steady current passes has one retry instead: held at its source's voltage (atItsSource; diagnostics.atSource).
+// (Before any of it: where an amount is fed for ever, by a held current with no way out or by a light whose product nothing
+// takes back, noSteadyState says so at once.)
 // After this policy certifies the requested drive, a result whose finish doesn't bound its state
 // is refined (bounded()): Newton again from the certified state, on island rows wherever it has
 // islands, to a correction RESOLVED·stepTol, the damped step and every check applying again. Its
@@ -129,12 +131,12 @@ import { told, namedError, speciesLabel, named, nodeWords, wording } from './nam
 import { optionsProblem } from './options.js';
 import { atCall, variant } from './carry.js';
 import { outside, overflowReason, cautions, gridPasses } from './conditions.js';
-import { compileOperator } from './operator.js';
+import { compileOperator, operatorWork } from './operator.js';
 import { evaluate, evaluateState, workspace, EVALUATED, affine, forgetEvaluations, rememberEvaluation, inputConstantsChanged } from './assemble.js';
 import { isDrawn, drawReport } from './draw.js';
 import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
-import { lawRows, stateFacts, weightOf, forcedCurrent, describeCombination } from './facts.js';
+import { lawRows, stateFacts, weightOf, forcedCurrent, describeCombination, fedCombinations } from './facts.js';
 import { coldStart } from './start.js';
 import { floors, rowFloor, velocityResolution } from './row-floor.js';
 import { islandBorder, islandsOf, withCutIslands } from './linear-analysis.js';
@@ -439,7 +441,7 @@ const STAGNATION_RUN = 56, STAGNATION_DAMPING = 1 / 16, STAGNATION_FALL = 2;
 // while steps that fail at the cap or by an overflow for other reasons (a switch held past its fold, its runs
 // at a stretch's law) fall by less than tenfold. It names what Newton did, not that there is no root: the
 // ramp's bisection below it is what looks for one.
-const RAMP_FLOOR = 1e-4;
+const RAMP_FLOOR = 1e-4, ISLAND_TRIAL = 60, ISLAND_FLOOR = 4e-3;
 const floorWords = ({ from, correction, rounding }, dipped, stopTol) => `the correction stalled from iteration ${from} at up to ${correction.toExponential(2)} RT with every row passing, its steps undoing each other, within what the rows' rounding alone asks for (${rounding.toExponential(2)} RT, from ${FLOOR_ULPS} ulps of each row's terms): ` +
   (dipped ? `its last correction, under ${stopTol.toExponential(0)}, is that rounding's too and bounds nothing; ` : '') + `the state is resolved to that, not to ${stopTol.toExponential(0)}`;
 
@@ -1180,11 +1182,13 @@ function runNewton(model, start, controls, options, flags) {
 // carried off by a conductance that grows as the carrier's own density, 1e20 times too small at the start, so δ asks
 // the level for 1e20 RT, the cap on the step freezes φ̂ with everything else, and θ stays at 1 however short the step.
 // In its density the same row is linear. So each level takes what δ asks of its density's logarithm, y = δη − z·δφ̂,
-// as that density would grow under a linear row, by ln y past e-fold (1 + ln y, slope 1 at y = 1), and by no more than
-// one e-fold down, a density asked below zero being φ̂'s share of δ overshooting; φ̂, the voltages and every other
+// as that density would change under a linear row: by 1 + ln y past an e-fold up (slope 1 at y = 1), by ln(1 + y) down,
+// its row's own root, where a level tens of RT too high would come down an e-fold an iteration, FALL at most; and one
+// e-fold where the density is asked below zero, φ̂'s share of δ overshooting. φ̂, the voltages and every other
 // unknown take λδ. Within one e-fold it is Newton's own step, so the finish is Newton's. potential(δ): the largest
 // change in φ̂ and the voltages, which the cap on a step is for; size(δ): the natural norm of the step it makes;
 // step(δ, λ): that step; bent: whether the last one made wasn't λδ.
+const FALL = 10; // RT
 function densityStep(model) {
   const L = model.layout, n = L.n, out = new Float64Array(n), phi = new Int32Array(n).fill(-1), z = new Float64Array(n);
   for (let k = 0; k < n; k++) {
@@ -1195,9 +1199,9 @@ function densityStep(model) {
   function potential(d) { let big = 0; for (let k = 0; k < n; k++) if (L.kind[k] === 'phi' || L.kind[k] === 'V') big = Math.max(big, Math.abs(d[k])); return big; }
   function level(d, k, lambda) {
     const moved = phi[k] >= 0 ? lambda * z[k] * d[phi[k]] : 0, y = lambda * d[k] - moved;
-    if (y >= -1 && y <= 1) return lambda * d[k];
+    if (y >= -0.5 && y <= 1) return lambda * d[k];
     made.bent = true;
-    return moved + (y > 1 ? 1 + Math.log(y) : -1);
+    return moved + (y > 1 ? 1 + Math.log(y) : y < -1 - 1e-9 ? -1 : Math.max(-FALL, Math.log1p(Math.max(y, -1))));
   }
   function step(d, lambda) {
     made.bent = false;
@@ -1325,7 +1329,6 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     if (typeof solved === 'string' && solved.startsWith('the linear solve did not converge') && (useIslands || !islandsOf(L, ws, replaced, ISLAND_RATIO, { fed: true }).length)) {
       for (const budget of [1, 8, 16]) {
         diagnostics.factorizations += op.diagnostics.factorizations;
-        opts.budget?.refactored?.();
         const again = bind(), retried = direction(again, rhs, delta, atol, opts, it === 0 ? 'report' : false, [budget]);
         op = again;
         if (typeof retried !== 'string') { solved = retried; diagnostics.solveRetries = (diagnostics.solveRetries ?? 0) + 1; break; }
@@ -1346,7 +1349,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       continue;
     }
     if (directionRefused) {
-      return { ok: false, fault: NOT_FOUND, reason: `the Newton system could not be solved at iteration ${it}: ${borderWords(model, laws, op, solved, cold && it === 0)}`, diagnostics: { ...diagnostics, operator: op.diagnostics } };
+      return { ok: false, fault: NOT_FOUND, reason: `the Newton system could not be solved at iteration ${it}: ${borderWords(model, laws, op, solved, cold && it === 0)}`, diagnostics: { ...diagnostics, operator: op.diagnostics, ...(probeIslands && runaway()) } };
     }
     diagnostics.loosestSolve = Math.max(diagnostics.loosestSolve ?? 0, solved);
     const exact = solved === opts.solveTolerances[0] && op.diagnostics.refinementSteps === 0;
@@ -1583,7 +1586,10 @@ function solveRun(model, state, controls = {}, options = {}) {
 function islandRetry(first, again, options) {
   if (first.ok || first.diagnostics.matrix !== FAILED_PROBE || options.identities === false) return first;
   const retry = again(true);
-  return retry.ok ? { ...retry, diagnostics: { ...retry.diagnostics, probeIslandRetry: true } } : first;
+  if (retry.ok) return { ...retry, diagnostics: { ...retry.diagnostics, probeIslandRetry: true } };
+  // (which found the rest, and a limit on the way from it, has said more than a first that found neither. One that got
+  // further and met a cause of its own, a double layer past its form, keeps it)
+  return ['newton', 'unverified', 'slow'].includes(first.fault?.kind) && retry.fault?.kind === 'ramp' && retry.fault.limited ? retry : first;
 }
 const steadyOrIslands = (model, state, controls, options) =>
   islandRetry(solveSteady(model, state, controls, options), (p) => solveSteady(model, state, controls, options, p), options);
@@ -1603,9 +1609,13 @@ function warmStage(model, state, controls, options, islands) {
 function policy(model, state, controls, options) {
   // (where a terminal's V is the unknown and the drive's ramp stalled, so that no homotopy below applies, the march goes before the island rows' retry: that is the whole
   // policy again, its ramp with it)
+  // (nothing to look for where an amount is fed for ever)
+  const never = noSteadyState(model, model.drive(controls), vhat(model, controls));
+  if (never) return { ok: false, fault: never.fault, reason: `${never.reason}${atSource(model, controls)}`, diagnostics: {}, warnings: [] };
   const states = [], watched = { ...options, unsettled: { controls, states } }; // (those an identity refuses at these controls: lastParts)
   let result = solveSteady(model, state, controls, watched), marched = null;
-  if (!result.ok && !result.diagnostics.identities && options.identities !== false && result.diagnostics.rampStalled !== undefined && marchable(model, result)) { marched = voltageMarch(model, state, controls, options); if (marched?.ok) result = marched; }
+  const met = {}; // (the refusal a march's own start met: what its last retry goes on from)
+  if (!result.ok && !result.diagnostics.identities && options.identities !== false && result.diagnostics.rampStalled !== undefined && marchable(model, result)) { marched = voltageMarch(model, state, controls, options, met); if (marched?.ok) result = marched; }
   if (!result.ok) result = islandRetry(result, (p) => solveSteady(model, state, controls, watched, p), options);
   // (only where the policy found no state at rest: a ramp that stalls on its way from one, as at a
   // held current past a fold, is no start's to mend)
@@ -1620,24 +1630,27 @@ function policy(model, state, controls, options) {
     else if (h) result = { ...result, reason: `${result.reason}; and a homotopy in the faces' zero-charge offsets: ${h.reason}`, diagnostics: { ...result.diagnostics, homotopy: h.diagnostics.homotopy } };
   }
   if (!result.ok && options.identities !== false && marchable(model, result)) {
-    const m = marched ?? voltageMarch(model, state, controls, options);
+    const m = marched ?? voltageMarch(model, state, controls, options, met);
     if (m?.ok) result = m;
     else if (m) result = { ...result, reason: `${result.reason}; and ${m.reason}` };
   }
   if (!result.ok) result = lastParts(model, states, controls, options) ?? result;
-  if (!result.ok && options.identities !== false && (startless(result) || stalledCurrent(result))) {
-    const g = lastly(model, state, controls, options, !startless(result));
+  // (a terminal no steady current passes sits at its source: where its row, which at 1e9 Ω·m² sees a current no better than Kirchhoff's, left it elsewhere with
+  // every check passed, or no state was found, it is solved held there, and no other retry is for it)
+  const sourced = options.identities === false ? [] : unsupplied(model, controls);
+  if (sourced.length) {
+    if (!result.ok || sourced.some((t) => Math.abs(vhat(model, controls)[t] - result.state.u[model.layout.terminalSlot[t]]) * model.VT > OFF_SOURCE)) {
+      const g = atItsSource(model, state, controls, options, sharesOf(model, options));
+      if (g.ok) result = g;
+      else result = result.ok ? { ok: false, reason: g.reason, fault: { kind: 'newton' }, diagnostics: result.diagnostics } : { ...result, reason: `${result.reason}; and ${g.reason}` };
+    }
+  } else if (!result.ok && options.identities !== false && (startless(result) || stalledCurrent(result))) {
+    const g = lastly(model, state, controls, options, met, !startless(result));
     if (g?.ok) result = g;
     else if (g) result = { ...result, reason: `${result.reason}; and ${g.reason}` };
   }
-  // (a terminal no steady current passes sits at its source: where its row, which at 1e9 Ω·m² sees a current no better than Kirchhoff's, left it elsewhere with
-  // every check passed, or the ramp stalled on its way there, it is solved held there)
-  if (options.identities !== false && unsupplied(model, controls).some((t) => !result.ok || Math.abs(vhat(model, controls)[t] - result.state.u[model.layout.terminalSlot[t]]) * model.VT > OFF_SOURCE)) {
-    const g = atItsSource(model, state, controls, options);
-    if (g.ok) result = g;
-    else if (result.ok) result = { ok: false, reason: g.reason, fault: { kind: 'newton' }, diagnostics: result.diagnostics };
-  }
-  if (!result.ok) result = { ...result, reason: `${result.reason}${atSource(model, controls)}` };
+  // (ownCold: the cold start tried after the state's was the device's own, no amount of the state's kept in it: live.js)
+  if (!result.ok) result = { ...result, reason: `${result.reason}${atSource(model, controls)}`, diagnostics: { ...result.diagnostics, ...(state && !model.drive(controls).conserved.length && { ownCold: true }) } };
   const out = options.identities === false ? result : bounded(model, result, controls, options);
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
   const left = out.ok && outside(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
@@ -1659,6 +1672,21 @@ function lastParts(model, states, controls, options) {
   }
   return null;
 }
+// Newton, and where its rows pass and a part doesn't balance, on from there the same way, and once more where that leaves
+// another part so: a retry's every run.
+function newtonOn(model, start, controls, options, rest = options) {
+  let from = start, first;
+  for (let round = 0; round < 2; round++) {
+    const states = [], left = [], r = runNewton(model, from, controls, { ...options, unsettled: { controls, states } });
+    first ??= r;
+    if (r.ok) return r;
+    const mended = states.length ? lastParts(model, states, controls, { ...rest, unsettled: { controls, states: left } }) : null;
+    if (mended) return mended;
+    if (!left.length) break;
+    from = left.at(-1);
+  }
+  return first;
+}
 
 // Whether a refusal is a start's and not the drive's, which the retries below are for: Newton's (no limit of the model's
 // own forms met: a Debye–Hückel fold, a start that can't be made), no state at rest found or a ramp that never got off
@@ -1669,26 +1697,37 @@ function lastParts(model, states, controls, options) {
 const startless = ({ fault, diagnostics }) => (fault?.kind === 'newton' || fault?.kind === 'unverified' || (fault?.kind === 'ramp' && !fault.passed)) && !(diagnostics.rampStalled > 1e-2);
 const stalledCurrent = ({ fault, diagnostics }) => fault?.kind === 'ramp' && !fault.passed && !fault.limited && !diagnostics.runaway && Object.entries(fault.to.I ?? {}).some(([name, I]) => I !== (fault.from.I?.[name] ?? 0));
 
-// What is tried then, within a share of work (iterations, and each factor an iteration makes again because its solve
-// failed, so the same on every machine): RETRY_WORK, or as many as the policy's iterations when it refuses, so that a
-// slider at a setting with no answer still hears it. (marching: the march alone, after a current's ramp)
-const RETRY_WORK = 1500, RETRY_SPENT = Symbol('the retries\' work is spent');
-function lastly(model, state, controls, options, marching) {
-  const { budget, tally } = options, spent = tally?.iterations ?? 0, most = marching ? spent : Math.max(RETRY_WORK, spent);
-  let left = most;
-  const spend = () => { if (left-- <= 0) throw RETRY_SPENT; };
-  const capped = { ...options, budget: { ms: budget?.ms, rounds: 0, check() { budget?.check(); spend(); }, refactored: spend } };
-  try {
-    if (marching) { const m = voltageMarch(model, state, controls, capped, true); return m?.ok ? m : null; }
-    const source = atItsSource(model, state, controls, capped);
-    if (source) return source;
-    const on = fromState(model, state, controls, capped);
-    if (on?.ok) return on;
-    return fromDensities(model, state, controls, capped) ?? fromItsOtherEnd(model, state, controls, capped) ?? (on ? null : fromElsewhere(model, state, controls, capped)) ?? voltageMarch(model, state, controls, capped, true) ?? on; // (a walk that stalled would stall again from elsewhere)
-  } catch (error) {
-    if (error !== RETRY_SPENT) throw error;
-    return marching ? null : { ok: false, reason: `the starts tried after that (in densities, and from where it does solve) spent their ${most} iterations` };
-  }
+// What is tried then, each try within a share of work of its own (TRY), so that a slider at a setting with no answer hears
+// it soon. Work is what time goes as, and the same on every machine: the factors' Σ m³, and a pass over the rows for each
+// solve, refinement and iteration, in thousands of passes (1,000 are about 0.35 s). Each share is what its try has needed
+// where it found an answer (docs/internals.md, the last retries). A walk's starts afresh at each step it takes: going
+// forward is the one sign that more of it will serve. In order: from the state given, whose branch ends where that walk
+// stalls; in densities; from the other end; from elsewhere; the march. (marching: the march alone, after a current's ramp)
+const TRY = { source: 2500, sourceWalk: 2000, state: 1200, densities: 700, otherEnd: 500, elsewhere: 1200, lit: 2000, march: 400, marching: 2000 }, SHARE_SPENT = Symbol('a try\'s share is spent');
+const lit = (model, controls) => { const at = model.driveSample(controls); return model.layout.channels.some((c) => c.lamp >= 0 && at[c.lamp] !== 0); };
+// (share, find) → find(options), stopped where its work passes share: null then, or the reason where a walk had got going.
+function sharesOf(model, options) {
+  const { budget } = options, n = model.layout.n;
+  let passes = 0;
+  const work = () => (operatorWork.work / 30 + n * (operatorWork.solves + operatorWork.refinementSteps + passes)) / 1000;
+  return (share, find) => {
+    let from = work(), moved = false;
+    const own = { ms: budget?.ms, rounds: 0, check() { budget?.check(); passes++; if (work() - from > share) throw SHARE_SPENT; }, progress() { moved = true; from = work(); } };
+    try {
+      return find({ ...options, budget: own });
+    } catch (error) {
+      if (error !== SHARE_SPENT) throw error;
+      return moved ? { ok: false, reason: 'a walk in the drive towards the controls stopped short of them, its share of work spent' } : null;
+    }
+  };
+}
+function lastly(model, state, controls, options, met, marching) {
+  const within = sharesOf(model, options);
+  if (marching) { const m = within(TRY.marching, (o) => voltageMarch(model, state, controls, o, met, true)); return m?.ok ? m : null; }
+  const on = within(TRY.state, (o) => fromState(model, state, controls, o));
+  if (on) return on; // (stalled, it has shown where its branch ends, and a start elsewhere isn't on it)
+  return within(TRY.densities, (o) => fromDensities(model, state, controls, o)) ?? within(TRY.otherEnd, (o) => fromItsOtherEnd(model, state, controls, o))
+    ?? within(lit(model, controls) ? TRY.lit : TRY.elsewhere, (o) => fromElsewhere(model, state, controls, o)) ?? within(TRY.march, (o) => voltageMarch(model, state, controls, o, met, true));
 }
 
 // Terminals behind a resistance that no steady current can pass (facts.js forcedCurrent): nothing drops across it, so
@@ -1701,17 +1740,16 @@ function unsupplied(model, controls) {
   const kinds = model.drive(controls).terminalKinds, passing = kinds.map((k) => (k === 'I' ? 'I' : 'V'));
   return kinds.flatMap((kind, k) => (kind === 'R' && forcedCurrent(model.layout, model.facts, passing, k) ? [k] : []));
 }
-function atItsSource(model, state, controls, options) {
+function atItsSource(model, state, controls, options, within) {
   const names = unsupplied(model, controls).map((k) => model.terminals[k].name);
   if (!names.length) return null;
   const full = model.controlsOf(model.driveSample(controls)), at = startCall(model, state, { ...full, R: { ...full.R, ...Object.fromEntries(names.map((n) => [n, 0])) } }, null);
   if (at.reason) return { ok: false, reason: at.reason };
-  let r = solveSteady(at.model, at.state, at.controls, options);
-  if (!r.ok) r = fromDensities(at.model, at.state, at.controls, options) ?? fromElsewhere(at.model, at.state, at.controls, options) ?? r;
-  if (!r.ok) return { ok: false, reason: `held at ${names.length > 1 ? 'their sources\' voltages' : 'its source\'s voltage'} instead: ${r.reason}` };
-  const back = startCall(at.model, r.state, full, null);
+  const r = within(TRY.source, (o) => solveSteady(at.model, at.state, at.controls, o)), found = r?.ok ? r : within(2 * TRY.densities, (o) => fromDensities(at.model, at.state, at.controls, o)) ?? within(TRY.sourceWalk, (o) => fromElsewhere(at.model, at.state, at.controls, o));
+  if (!found?.ok) return { ok: false, reason: `held at ${names.length > 1 ? 'their sources\' voltages' : 'its source\'s voltage'} instead: ${(found ?? r)?.reason ?? 'no state found in its share of work'}` };
+  const back = startCall(at.model, found.state, full, null);
   if (back.reason) return { ok: false, reason: back.reason };
-  const landed = runNewton(model, back.state, controls, options);
+  const landed = newtonOn(model, back.state, controls, options);
   return landed.ok ? { ...landed, diagnostics: { ...landed.diagnostics, atSource: names } } : landed;
 }
 
@@ -1724,10 +1762,21 @@ function fromDensities(model, state, controls, options) {
 }
 
 // A cold state by any of the starts there are, for a drive a retry may begin at: the ramp and its retries, then in
-// densities, then from the dark.
-function anyStart(model, state, controls, options) {
-  const r = steadyOrIslands(model, state, controls, options);
-  return r.ok || !startless(r) ? r : fromDensities(model, state, controls, options) ?? lightHomotopy(model, state, controls, options) ?? r;
+// densities, then from the dark. (first: the ramp's refusal, where it has been run)
+function anyStart(model, state, controls, options, first = solveSteady(model, state, controls, options)) {
+  const r = islandRetry(first, (p) => solveSteady(model, state, controls, options, p), options);
+  return r.ok || !startless(r) ? r : inDensities(model, state, controls, options, r) ?? lightHomotopy(model, state, controls, options) ?? r;
+}
+// (the same start, its first system already refused: no step was taken to take differently)
+const inDensities = (model, state, controls, options, refused) => (/^the Newton system could not be solved at iteration 0:/.test(refused.reason) ? null : fromDensities(model, state, controls, options));
+// One look at a drive a walk may begin at: the cold start there alone (still: no ramp, which would go by the same place
+// each time), from the dark up where there is light, else as it is and in densities.
+const LOOK_ITERATIONS = 100;
+function look(model, state, controls, options) {
+  const still = { ...options, still: true, maxIterations: Math.min(LOOK_ITERATIONS, options.maxIterations ?? Infinity) }, fromDark = lightHomotopy(model, state, controls, still);
+  if (fromDark) return fromDark;
+  const r = solveSteady(model, state, controls, still);
+  return r.ok || !startless(r) ? r : inDensities(model, state, controls, still, r) ?? r;
 }
 
 // A device of two terminals, one held at a current, from its other end: the same steady state with that current drawn
@@ -1748,7 +1797,7 @@ function fromItsOtherEnd(model, state, controls, options) {
   if (back.reason) return null;
   const { gauge, n } = model.layout, u = Float64Array.from(back.state.u), uLo = Float64Array.from(back.state.uLo), shift = new Float64Array(n).map((_, k) => gauge[k] * ((V - there) / model.VT));
   addToState(u, uLo, shift);
-  const landed = runNewton(model, { ...back.state, u, uLo }, controls, options);
+  const landed = newtonOn(model, { ...back.state, u, uLo }, controls, options);
   return landed.ok ? { ...landed, diagnostics: { ...landed.diagnostics, otherEnd: held } } : null;
 }
 
@@ -1758,12 +1807,13 @@ function fromItsOtherEnd(model, state, controls, options) {
 // which puts those voltages where the device has them by itself: where it has several steady states at the voltages
 // asked, that leads to the one its open circuit does as the supply is turned up, the one a bench would show. Else from
 // a share (WALK_FROM) of the way from the first's voltage to the ones asked, or WALK_OFF volts to a side of them,
-// whichever solves first. (Behind a resistance it is the source's voltage that moves.) Each a result, or a reason
+// whichever solves first (shares only where the two are further apart than that). (Behind a resistance it is the source's voltage that moves.)
+// Each a result, or a reason
 // saying how far the walk got, or null where there is nothing to move or nowhere to start.
 // A terminal nothing passes (an end with no contact on it, a particle's) is no supply: neither loosed nor the one that holds. And a
 // drive variant a retry makes up may be no device, all its levels floating: then it is no start, and the first refusal stands.
 const startCall = (...args) => { try { return atCall(...args); } catch (error) { if (error.name !== 'CompileError') throw error; return { reason: error.message }; } };
-const WALK_STEP = 0.2, WALK_FAILS = 5, WALK_RUNS = 60, WALK_ITERATIONS = 50, WALK_FROM = [0.5, 0.75, 0.25], WALK_OFF = [0.5, -0.5];
+const WALK_STEP = 0.2, WALK_FAILS = 5, WALK_RUNS = 60, WALK_ITERATIONS = 12, WALK_LAST = 50, WALK_FROM = [0.5, 0.75, 0.25], WALK_OFF = [0.5, -0.5];
 function fromState(model, state, controls, options) {
   const from = state?.driveSample, to = model.driveSample(controls);
   if (!(from instanceof Float64Array) || from.length !== to.length || from.every((v, k) => v === to[k])) return null;
@@ -1773,26 +1823,30 @@ function fromState(model, state, controls, options) {
 function fromElsewhere(model, state, controls, options) {
   const kinds = model.drive(controls).terminalKinds, passes = (t) => model.terminals[t].passes !== false, first = kinds.findIndex((k, t) => k === 'V' && passes(t));
   const loose = kinds.flatMap((k, t) => (k !== 'I' && t !== first && passes(t) ? [t] : []));
-  if (first < 0 || !loose.length) return null;
+  if (first < 0 || !loose.length || !model.layout.kind.some((k, s) => k === 'level' && model.layout.gauge[s] !== 0)) return null; // (no voltage moves a device without a charge in it)
   const to = model.driveSample(controls), full = model.controlsOf(to), names = loose.map((t) => model.terminals[t].name);
   const moved = (V) => { const hat = Float64Array.from(to); loose.forEach((t) => { hat[t] = V(t); }); return hat; };
   const open = startCall(model, state, { ...full, V: Object.fromEntries(Object.entries(full.V).filter(([n]) => !names.includes(n))), R: undefined, I: { ...full.I, ...Object.fromEntries(names.map((n) => [n, 0])) } }, null);
-  const rest = open.reason ? null : anyStart(open.model, open.state, open.controls, options);
+  const rest = open.reason ? null : look(open.model, open.state, open.controls, options);
   if (rest?.ok) {
+    options.budget?.progress?.();
     const from = moved((t) => { const s = open.model.layout.terminalSlot[t]; return rest.state.u[s] + rest.state.uLo[s]; }), back = startCall(open.model, rest.state, model.controlsOf(from), null);
     if (!back.reason) return walk(model, back.state, from, controls, options, 'its open circuit');
   }
-  const shares = loose.some((t) => to[t] !== to[first]) ? WALK_FROM.map((f) => moved((t) => to[first] + f * (to[t] - to[first]))) : [];
+  const shares = loose.some((t) => model.VT * Math.abs(to[t] - to[first]) > WALK_OFF[0]) ? WALK_FROM.map((f) => moved((t) => to[first] + f * (to[t] - to[first]))) : [];
   for (const from of [...shares, ...WALK_OFF.map((d) => moved((t) => to[t] + d / model.VT))]) {
-    const r = anyStart(model, state, model.controlsOf(from), options);
-    if (r.ok) return walk(model, r.state, from, controls, options, 'a nearby drive');
+    const r = look(model, state, model.controlsOf(from), options);
+    if (!r.ok) continue;
+    options.budget?.progress?.();
+    return walk(model, r.state, from, controls, options, 'a nearby drive');
   }
   return null;
 }
 // The walk: the whole drive (held voltages, currents, lights) in a line from the sample from, where state is steady, to
 // the controls, by at most WALK_STEP volts at a time, or a quarter of the way in a current or a light; a step halved where
-// Newton fails, doubled where it doesn't, each from the line through the last two, and none of more than WALK_ITERATIONS. It stops at WALK_FAILS failed steps
-// or WALK_RUNS runs, so that a refusal is told in time.
+// Newton fails, doubled where it doesn't, each from the line through the last two. Newton has WALK_ITERATIONS there (nearly
+// every step that passes takes fewer), then WALK_LAST in densities; a state whose rows pass and whose parts don't balance
+// goes on from where it is (lastParts). It stops at WALK_FAILS failed steps or WALK_RUNS runs, so that a refusal is told in time.
 function walk(model, state, from, controls, options, where) {
   const to = model.driveSample(controls), kinds = model.drive(controls).terminalKinds, moves = from.map((v, k) => to[k] - v);
   const volts = model.VT * moves.reduce((most, d, k) => (k < kinds.length && kinds[k] !== 'I' ? Math.max(most, Math.abs(d)) : most), 0);
@@ -1802,7 +1856,7 @@ function walk(model, state, from, controls, options, where) {
   const quick = { ...options, maxIterations: Math.min(WALK_ITERATIONS, options.maxIterations ?? OPTIONS.maxIterations) };
   let here = { f: 0, state }, before = null, step = longest, runs = 0, fails = 0, last;
   while (here.f < 1 && runs < WALK_RUNS && fails < WALK_FAILS) {
-    const f = Math.min(1, here.f + step), c = at(f), go = (start, o = quick) => { runs++; return runNewton(model, start, c, o); };
+    const f = Math.min(1, here.f + step), c = at(f), go = (start, o = quick) => { runs++; return newtonOn(model, start, c, o, options); };
     let r = null;
     if (before) {
       const u = Float64Array.from(here.state.u), uLo = Float64Array.from(here.state.uLo), lean = u.map((x, k) => x - before.state.u[k] + (uLo[k] - before.state.uLo[k]));
@@ -1810,10 +1864,11 @@ function walk(model, state, from, controls, options, where) {
       r = go({ ...here.state, u, uLo });
     }
     if (!r?.ok) r = go(here.state);
-    if (!r.ok) r = go(here.state, { ...quick, densities: true });
+    if (!r.ok) r = go(here.state, { ...quick, maxIterations: Math.min(WALK_LAST, options.maxIterations ?? OPTIONS.maxIterations), densities: true });
     if (!r.ok) { last = r; step = (f - here.f) / 2; fails++; continue; }
     before = here;
     here = { f, state: r.state, r };
+    options.budget?.progress?.();
     step = Math.min(2 * step, longest);
   }
   if (here.f < 1) return { ok: false, reason: `a walk in the drive from ${where} (${said(0)}) stalled with ${said(here.f)}: ${last ? last.reason : `${runs} runs spent`}` };
@@ -1839,7 +1894,7 @@ const MARCH_STEPS = 120, MARCH_RUNS = 200;
 // where a march may mend a refusal: at no rest found, or a held current's ramp that never got off it (there a junction's current is e^V of its least step, where a march in
 // the voltage goes evenly), and behind a resistance at any fraction, whose load line a march crosses
 const marchable = (model, { diagnostics }) => !(diagnostics.rampStalled > (model.drive().terminalKinds.includes('R') ? 1 : 1e-2));
-function voltageMarch(model, state, controls, options, last = false) {
+function voltageMarch(model, state, controls, options, met, last = false) {
   const kinds = model.drive().terminalKinds, held = kinds.flatMap((k, j) => (k === 'V' ? [] : [j]));
   const v0 = kinds.findIndex((k) => k === 'V');
   if (held.length !== 1 || v0 < 0) return null;
@@ -1854,8 +1909,12 @@ function voltageMarch(model, state, controls, options, last = false) {
   const V0 = full.V[model.terminals[v0].name];
   // (the state's held amounts carried over, where one was given: carry.js's V ← I switch)
   const from = state ? atCall(model, state, { ...strip(at(V0)), ...(behind && { R: { [name]: 0 } }) }, null) : null;
-  let r = (last ? anyStart : solveSteady)(Vm, from?.state ?? null, strip(at(V0)), options); // (last: in the policy's last retries, from any start that solves)
-  if (!r.ok) return null;
+  // (last: in the policy's last retries, from any start that solves, the one refused before not run again)
+  let r = last ? anyStart(Vm, from?.state ?? null, strip(at(V0)), options, met.refused) : solveSteady(Vm, from?.state ?? null, strip(at(V0)), options);
+  if (!r.ok) {
+    met.refused = r;
+    return null;
+  }
   const current = (st) => {
     const ws = evaluate(Vm, st.u, st.uLo, st.driveSample, workspace(Vm));
     let I = 0;
@@ -2112,6 +2171,16 @@ function noSteadyState(model, drive, Vhat) {
     const rate = list.reduce((a, [t, w]) => a + w * Vhat[t], 0);
     if (rate !== 0) return { fault: { kind: 'charging', terminals: list.map(([t]) => model.terminals[t].name) }, reason: `the held current${list.length > 1 ? 's' : ''} at ${list.map(([t]) => model.terminals[t].name).join(' and ')} change${list.length > 1 ? '' : 's'} a conserved amount at ${(rate * FARADAY).toExponential(3)} ${U(model).current} of charge (what passes in has no way out: a plate or a sealed store charging): there is no steady state (advance it)` };
   }
+  // (and what the lights make that nothing takes back, or out: facts.js fedCombinations. To a part in 1e9, two lights'
+  // rates written to cancel)
+  const lit = new Set(model.layout.channels.filter((c) => c.lamp >= 0 && c.law && c.work?.by === 'light' && Vhat[c.lamp] !== 0).map((c) => c.lamp));
+  if (lit.size) for (const { w, by, currents } of fedCombinations(model.layout, model.facts, drive.kinds, lit)) {
+    const parts = [...by.map(([c, a]) => a * c.params[0] * Vhat[c.lamp] * c.scale), ...currents.map(([t, x]) => x * Vhat[t])], rate = parts.reduce((t, x) => t + x, 0);
+    if (!(Math.abs(rate) > 1e-9 * parts.reduce((t, x) => t + Math.abs(x), 0))) continue;
+    const D = model.facts, L = model.layout, names = [...new Set(by.map(([c]) => L.lights[c.lamp - model.terminals.length]))];
+    const species = [...new Set(w.filter(([s, x]) => s < D.ns && x * rate > 0).map(([s]) => L.species[D.stretches.lists[s][0]]))];
+    return { fault: { kind: 'filling', species, lights: names, more: rate > 0 }, reason: `${names.map((n) => `light '${n}'`).join(' and ')} change${names.length > 1 ? '' : 's'} an amount nothing else does, ${describeCombination(model, w)}, at ${rate.toExponential(3)} ${U(model).flux}: no reaction or contact takes it back, so there is no steady state (advance it)` };
+  }
   return null;
 }
 
@@ -2230,7 +2299,7 @@ function lightHomotopy(model, state, controls, options) {
   try {
     set(scale);
     let at = steadyOrIslands(model, state, controls, options);
-    if (!at.ok && at.diagnostics.rampStalled === undefined) {
+    if (!at.ok && !options.still && at.diagnostics.rampStalled === undefined) {
       const h = chargeHomotopy(model, state, controls, options);
       if (h?.ok) at = h;
     }
@@ -2495,7 +2564,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     return r;
   };
   let result = attempt(Vhat, controls, options);
-  if (result.ok) return result;
+  if (result.ok || options.still) return result;
   if (warm) result = { ...result, reason: `from the state: ${warm.reason}; cold: ${result.reason}` };
   // a ramp from equilibrium: every voltage at the first's (a held current at zero), then toward
   // the controls
@@ -2557,22 +2626,28 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   const leftAt = (st) => (model.layers?.length ? outside(model, st.u, st.uLo, st.driveSample) : null);
   let past = null;
   let previous = null, ceiling = Infinity, named = null, firstNamed = null, retry = null;
+  // (on the island rows' pass, a second look after a refusal, a trial gets ISLAND_TRIAL iterations (the cold starts before it
+  // theirs in full: a film's takes 167); one that ran a species away isn't made again from the last point, and the bracket closes to ISLAND_FLOOR
+  // of where it is: enough to name a limit)
+  const trial = probeIslands ? { ...options, maxIterations: Math.min(ISLAND_TRIAL, options.maxIterations ?? Infinity) } : options;
+  const floorAt = () => (probeIslands ? Math.max(RAMP_FLOOR, ISLAND_FLOOR * f) : RAMP_FLOOR);
   while (f < 1) {
     let next = Math.min(1, f + step), r;
     if (next >= ceiling) {
       next = f + (ceiling - f) / 2;
       // (the bracket below it as fine as the bisection goes: the ceiling's own target once more, from
       // its top, then the stall)
-      if (next - f < RAMP_FLOOR) { if (retry) r = named; else { retry = { from: f }; next = ceiling; } }
+      if (next - f < floorAt()) { if (retry) r = named; else { retry = { from: f }; next = ceiling; } }
     }
     if (r) { /* no run */ } else if (previous) {
       const u = Float64Array.from(base.state.u), uLo = Float64Array.from(base.state.uLo), lean = new Float64Array(u.length);
       for (let k = 0; k < u.length; k++) lean[k] = (base.state.u[k] - previous.state.u[k]) + (base.state.uLo[k] - previous.state.uLo[k]);
       addToState(u, uLo, lean, (next - f) / (f - previous.f));
-      r = runNewton(model, { ...base.state, u, uLo }, at(next), options, { useIslands: !!firstRefusal, probeIslands });
+      r = runNewton(model, { ...base.state, u, uLo }, at(next), trial, { useIslands: !!firstRefusal, probeIslands });
+      if (probeIslands && !r.ok && r.diagnostics.runaway && next < ceiling) { ceiling = next; named = r; firstNamed ??= { r, f, next }; }
     }
     if (!r?.ok && r !== named) {
-      r = runNewton(model, base.state, at(next), options, { useIslands: !!firstRefusal, probeIslands });
+      r = runNewton(model, base.state, at(next), trial, { useIslands: !!firstRefusal, probeIslands });
       if (!r.ok && r.diagnostics.runaway && next < ceiling) { ceiling = next; named = r; firstNamed ??= { r, f, next }; }
     }
     if (r !== named || next < ceiling) steps++;
@@ -2595,7 +2670,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       return islandsOf(model.layout, ws, new Set(laws.map(law => law.row)), ISLAND_RATIO).length > 0;
     };
     const early = !firstRefusal && !r.diagnostics.identities && islandsHere();
-    if (!early && step >= RAMP_FLOOR && steps - retryAt <= 200) continue;
+    if (!early && step >= floorAt() && steps - retryAt <= 200) continue;
     // (what the ramp's last state shows, for a page: a species down to a thousandth of what it was at the ramp's start,
     // where it is least, and an electrode's reactant under a hundredth of its most. Named as what stopped the ramp
     // (limited) only where the ramp closed on the stall, its nearest failed target within a hundredth of the last

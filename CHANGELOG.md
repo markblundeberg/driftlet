@@ -9,6 +9,11 @@ major version.
   well and was dragged to a slider's end showed a wrong number in silence: a junction's supply, 56% too large. Every `solve` is judged now, `live`'s `set` and
   `edit` too, in the words a fresh page would use. None of the docs' devices or demos gains a warning at its sliders' ends. A solve takes about half a
   millisecond longer, 4 at most on those devices (a quarter of a short warm one).
+- **A light with nowhere for its product to go is told at once,** `steady.filling`: "the light 'sun' keeps making holes, and nothing in the device
+  takes them back". A lit cell whose contacts block a carrier, or a lamp making a species in a sealed film, took seconds to say only that no
+  steady state was found. It's exact, so it doesn't depend on how bright the light is.
+- **A current past a limiting one is named in devices with slow parts too:** `limit.depleted` with the current that can be held, where films behind
+  a barrier had it say "couldn't find a steady state".
 - **A page that hands each frame a waveform of its own keeps up.** With `promise: false`, a ramp a frame from the last value to the slider's, or
   a sine cut into pieces, restarted from the smallest steps every time: a memristor's film at 25 ms a frame ran 10 ms of its time in 60 frames
   on a free computer, and now runs 1.9 s. Frames cost about what the same drive costs as one call. Points a waveform goes straight through no longer count as
@@ -51,7 +56,8 @@ major version.
 - **`solve()` finds its way where it used to say "couldn't find a steady state here".** A semiconductor in water with no supply, a catalyst or
   a carrier lifetime at the top of its slider, a photoanode in the dark, a cell at open circuit, a current past a switch's turning point: a fresh solve could refuse a setting
   that small steps from a nearby one reached. It now takes those steps itself, and better ones first. On a page that met 611 refusals over 253
-  settings of its sliders there are none. A setting with no answer is still refused, after a little more work.
+  settings of its sliders there are none. A setting with no answer is still refused, later than in 2.7: on a
+  page's device typically in 0.7 s and at the worst 2 or 3, where it took up to 0.5.
 - **A probe can sit on a face between two regions.** `record: { probes: [{ x, quantity: 'phi' }] }` refused a point that fell exactly on one, so an
   axon cut into regions and read every millimetre showed nothing. The left side is read unless `region` names the other, and where the
   two sides differ the warning `record.face` says what each has. A last probe a rounding past the device's end reads the end.
