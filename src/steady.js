@@ -2629,7 +2629,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   // (on the island rows' pass, a second look after a refusal, a trial gets ISLAND_TRIAL iterations (the cold starts before it
   // theirs in full: a film's takes 167); one that ran a species away isn't made again from the last point, and the bracket closes to ISLAND_FLOOR
   // of where it is: enough to name a limit)
-  const trial = probeIslands ? { ...options, maxIterations: Math.min(ISLAND_TRIAL, options.maxIterations) } : options;
+  const trial = probeIslands ? { ...options, maxIterations: Math.min(ISLAND_TRIAL, options.maxIterations ?? Infinity) } : options;
   const floorAt = () => (probeIslands ? Math.max(RAMP_FLOOR, ISLAND_FLOOR * f) : RAMP_FLOOR);
   while (f < 1) {
     let next = Math.min(1, f + step), r;
