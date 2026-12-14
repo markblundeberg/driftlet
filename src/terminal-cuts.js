@@ -22,10 +22,11 @@
 //
 // A battery's particle fed through a port is the exception to all of that (hostCuts). Its conductor runs to an end no contact is
 // on, and its terminal's row is folded short of that end (layout.js terminalEnd): it reads the current through the metal's last
-// link. Its one cut is the fold made whole, the current read at the reactions, and is taken where those conduct less than the
+// link. Its first cut is the fold made whole, the current read at the reactions, and is taken where those conduct less than the
 // link: above a steep drop of a host's voltage curve a reaction is 1e15 times slower, and read through the metal its share is
 // rounding, so that a battery at rest came back a tenth of a volt off, or not at all. Where the reactions conduct more they
-// cancel in their turn (the species' level follows the electrons'), and the link reads better.
+// cancel in their turn (the species' level follows the electrons'), and the link reads better. Behind a resistance a third is
+// least of all: the inserted species' balances summed too, and the resistance alone is left, at a steady state no current to pass it.
 //
 // Where neither terminal is at a voltage, one behind a resistance alone ties the whole device's level, all its potentials
 // together, by 1/R: past the far end that one's row takes the other terminal's too (whole), and what is left is
@@ -45,7 +46,7 @@ import { FARADAY } from './constants.js';
 
 export function terminalCuts(model, replaced = new Set(), { hosts = false } = {}) {
   const L = model.layout, n = L.n, nt = model.terminals.length;
-  if (hosts && L.terminalEnd.some((end) => end)) return hostCuts(L).filter(({ rows }) => !rows.some((r) => replaced.has(r)));
+  if (hosts && L.terminalEnd.some((end) => end)) return hostCuts(L, model.facts.stretches).map((host) => ({ ...host, reads: host.reads.filter(({ rows }) => !rows.some((r) => replaced.has(r))) }));
   if (nt !== 2 || !L.terminalSlot.some((s) => s >= 0)) return [];
   const nodeOf = (row) => (row < n ? L.node[row] : L.readbacks[row - n].node);
   const span = model.terminals.map(() => [Infinity, -Infinity]);
@@ -113,22 +114,27 @@ export function terminalCuts(model, replaced = new Set(), { hosts = false } = {}
 }
 const layoutCuts = new WeakMap();
 
-// A particle's cut, per terminal that has one: { t, ts, rows (what it folds), channels (each with the weight its rate has in the whole fold's row), short (in
-// the row as it is), net (each channel input's weight there, by its slope's index) }
+// A particle's cuts, per terminal that has any: { t, ts, short (the row as it is), reads: [{ at, rows (those it sums), channels, net }, …] }, channels each with the
+// weight its rate has in the sum, net each channel input's by its slope's index. at: −1, the fold made whole; or past the last node, its reactions' other
+// species' balances in it too, every reaction gone: what is left is the terminal's supply.
 const kept = new WeakMap();
-function hostCuts(L) {
+function hostCuts(L, stretches) {
   if (kept.has(L)) return kept.get(L);
   const out = [];
   L.terminalEnd.forEach((end, t) => {
     const ts = L.terminalSlot[t];
     if (!end || ts < 0) return;
-    const read = (fold) => {
-      const weight = new Map([[ts, 1], ...fold]);
-      for (const rb of L.readbacks) if (rb.kind === 'supply' && rb.terminal === t) weight.set(rb.index, rb.gauge);
-      return L.channels.map((c) => [c, c.ends.reduce((sum, { row, nu }) => sum - nu * (weight.get(row) ?? 0), 0)]).filter(([, w]) => w !== 0);
+    const supplies = L.readbacks.filter((rb) => rb.kind === 'supply' && rb.terminal === t).map((rb) => [rb.index, rb.gauge]), net = (c, weight) => c.ends.reduce((sum, { row, nu }) => sum - nu * (weight.get(row) ?? 0), 0);
+    const read = (at, rows) => {
+      const weight = new Map([[ts, 1], ...rows, ...supplies]), channels = L.channels.map((c) => [c, net(c, weight)]).filter(([, w]) => w !== 0);
+      return { at, rows: [ts, ...rows.map(([r]) => r)], weight, channels, net: new Map(channels.flatMap(([c, w]) => c.inputs.map((_, k) => [c.offset + k, w]))) };
     };
-    const fold = [...L.terminalFold[t], end], channels = read(fold);
-    out.push({ t, ts, rows: [ts, ...fold.map(([r]) => r)], channels, short: read(L.terminalFold[t]), net: new Map(channels.flatMap(([c, w]) => c.inputs.map((_, k) => [c.offset + k, w]))) });
+    const whole = read(-1, [...L.terminalFold[t], end]), beside = new Map();
+    for (const [c, w] of whole.channels) {
+      const others = c.ends.filter(({ row }) => row < L.n && !whole.weight.has(row) && L.rowKind[row] === 'balance');
+      if (others.length === 1) for (const r of stretches.lists[stretches.id[others[0].row]]) if (r < L.n) beside.set(r, w / others[0].nu);
+    }
+    out.push({ t, ts, short: read(-1, L.terminalFold[t]).channels, reads: [whole, ...(beside.size ? [read(Math.max(...L.node), [...L.terminalFold[t], end, ...beside])] : [])] });
   });
   kept.set(L, out);
   return out;
@@ -202,10 +208,14 @@ export function chooseCuts(model, terminals, ws, rowBase) {
   const L = model.layout, n = L.n;
   if (!terminals.length) return [];
   const g = conductances(L, ws);
-  if (terminals[0].net) {
-    const scale = (read) => read.reduce((sum, [c, w]) => sum + Math.abs(w) * g[c.index], 0);
-    return terminals.filter(({ channels, short }) => scale(channels) < scale(short))
-      .map(({ t, ts, channels, net }, k) => ({ t, ts, terminal: model.terminals[t].name, at: -1, row: rowBase + k, channels, net, whole: false }));
+  if (terminals[0].reads) {
+    const scale = (channels) => channels.reduce((sum, [c, w]) => sum + Math.abs(w) * g[c.index], 0), out = [];
+    for (const { t, ts, short, reads } of terminals) {
+      let best = null, least = scale(short);
+      for (const read of reads) if (scale(read.channels) < least) { best = read; least = scale(read.channels); }
+      if (best) out.push({ t, ts, terminal: model.terminals[t].name, at: best.at, row: rowBase + out.length, channels: best.channels, net: best.net, whole: false });
+    }
+    return out;
   }
   return terminals.map((info, k) => {
     // (each candidate's list, made over every candidate the terminal has, once per layout, and read at

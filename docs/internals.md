@@ -271,9 +271,13 @@ form at compile. With an adsorbate it isn't flat: the conversion solves the face
   weight z), so its row reads the current at the face. Anything that pairs rows with slots (the
   storage form) must unfold it. A conductor that runs to an end with no contact on it, a battery's
   particle fed through a port, is folded short of that end (`terminalEnd`): a jump folds it whole, so
-  that a reaction 1e15 times slower than the metal's conductance is still read. **Rejected: folding it
-  whole everywhere.** Behind a resistance, at rest, a very fast reaction's terms then cancel to rounding
-  in the row, and the matrix is singular; through the last link they don't.
+  that a reaction 1e15 times slower than the metal's conductance is still read. A steady state chooses
+  (terminal-cuts.js `hostCuts`), by the least conductance: the fold short, through the last link; the
+  fold whole, at the reactions; or, behind a resistance, the inserted species' balances in it too, the
+  resistance alone. Each is wrong for some battery: read through the link a slow reaction is rounding
+  (a rest 0.26 V off its curve), at the reactions a very fast one cancels (behind 1e9 Ω·m², 0.7 V off
+  its source). Every channel's net weight goes into the row once: left to cancel from copies, the
+  metal's terms round away the reaction between them.
 
 **The grid.** A charged face's current goes as a Frumkin factor of its diffuse drop, so its grid
 error is far larger than its charge's, and `errorBound`, Newton's distance, doesn't see it.

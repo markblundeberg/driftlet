@@ -69,6 +69,19 @@ test('a battery rests on its own curve at every filling, up a cliff and down it,
   }
 });
 
+// (no steady current can pass a battery, so whatever the resistance its voltage is the source's. A reaction this fast cancelled to rounding in its terminal's
+// row and 1/R with it: up to 0.7 V off, ok and unwarned)
+test('a battery behind a resistance, however large, rests at its source\'s voltage, its reaction fast or slow', () => {
+  for (const k0 of [1e-6, 1e6]) for (const [drop, theta, by] of [[2.6, 0.8, -0.3], [2.6, 0.8, 0.7], [1, 0.64, -0.3], [2.6, 0.2, 0.02]]) {
+    const V = particle({ drop, theta, k0 }).solve({ I: { right: 0 } }).terminals.right.V + by;
+    for (const R of [1e3, 1e9, 1e13]) {
+      const s = particle({ drop, theta, k0 }).solve({ V: { right: V }, R: { right: R } });
+      assert.ok(s.ok, `k0 ${k0}, ${theta} full, ${R} Ω·m²: ${s.detail}`);
+      assert.ok(Math.abs(s.terminals.right.V - V) < 1e-9 && Math.abs(s.terminals.right.current) < 1e-12, `k0 ${k0}, ${theta} full, ${R} Ω·m²: ${s.terminals.right.V - V} V from its source, ${s.terminals.right.current} A/m²`);
+    }
+  }
+});
+
 // (the collector's reading of it is under the metal's rounding: "couldn't work out the impedance" at every frequency. The exchange current the other way: a
 // switched current's overpotential, η = 2·(RT/F)·ln(I/i₀))
 test('a battery\'s impedance up a cliff is its reaction\'s resistance, (RT/F)/i₀, its exchange current as Tafel\'s law reads it', () => {

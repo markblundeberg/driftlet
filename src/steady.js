@@ -1630,6 +1630,13 @@ function policy(model, state, controls, options) {
     if (g?.ok) result = g;
     else if (g) result = { ...result, reason: `${result.reason}; and ${g.reason}` };
   }
+  // (a terminal no steady current passes sits at its source: where its row, which at 1e9 Ω·m² sees a current no better than Kirchhoff's, left it elsewhere with
+  // every check passed, or the ramp stalled on its way there, it is solved held there)
+  if (options.identities !== false && unsupplied(model, controls).some((t) => !result.ok || Math.abs(vhat(model, controls)[t] - result.state.u[model.layout.terminalSlot[t]]) * model.VT > OFF_SOURCE)) {
+    const g = atItsSource(model, state, controls, options);
+    if (g.ok) result = g;
+    else if (result.ok) result = { ok: false, reason: g.reason, fault: { kind: 'newton' }, diagnostics: result.diagnostics };
+  }
   if (!result.ok) result = { ...result, reason: `${result.reason}${atSource(model, controls)}` };
   const out = options.identities === false ? result : bounded(model, result, controls, options);
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
@@ -1689,9 +1696,13 @@ function lastly(model, state, controls, options, marching) {
 // solve of it), then read behind the resistance. Solved behind it instead, the terminal's V is in no row to better than
 // the current Kirchhoff can resolve times R: at 1e9 Ω·m², a tenth of a volt off with every check passing, so no other
 // retry is for these. A result, a reason, or null where there is no such terminal.
-function atItsSource(model, state, controls, options) {
+const OFF_SOURCE = 1e-6; // (V)
+function unsupplied(model, controls) {
   const kinds = model.drive(controls).terminalKinds, passing = kinds.map((k) => (k === 'I' ? 'I' : 'V'));
-  const names = model.terminals.flatMap((t, k) => (kinds[k] === 'R' && forcedCurrent(model.layout, model.facts, passing, k) ? [t.name] : []));
+  return kinds.flatMap((kind, k) => (kind === 'R' && forcedCurrent(model.layout, model.facts, passing, k) ? [k] : []));
+}
+function atItsSource(model, state, controls, options) {
+  const names = unsupplied(model, controls).map((k) => model.terminals[k].name);
   if (!names.length) return null;
   const full = model.controlsOf(model.driveSample(controls)), at = startCall(model, state, { ...full, R: { ...full.R, ...Object.fromEntries(names.map((n) => [n, 0])) } }, null);
   if (at.reason) return { ok: false, reason: at.reason };
