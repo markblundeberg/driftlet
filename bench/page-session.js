@@ -105,6 +105,8 @@ export async function draw(k, lib, only) {
   // two to four sliders, its drives first
   const many = r.pick([2, 3, 3, 4]), take = (from) => { const [c] = from.splice(Math.floor(u() * from.length), 1); s.controls.push(c); };
   while (s.controls.length < many && (drives.length || edits.length)) take(drives.length && (s.controls.length === 0 || r.chance(0.5) || !edits.length) ? drives : edits);
+  // (a tube of gas between walls has nothing to slide: another device)
+  if (!s.controls.length) { if (only) throw new Error(`"${only}" has nothing a page could put on a slider`); return { ...(await draw(k + 1e8, lib)), k }; }
   s.page = s.settle || d.particle ? 'play' : r.pick(['solve', 'solve', 'play']);
   s.engine = s.settle ? 'loop' : r.pick(['live', 'live', 'live', 'loop', 'worker']);
   s.promise = s.page === 'play' && r.chance(0.35);
