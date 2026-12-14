@@ -23,12 +23,12 @@ you drag a slider.
 | **A pn junction**: bands and quasi-Fermi levels under bias, against Shockley | **A Daniell cell** discharging through a load, its salt bridge leaking ion by ion | **An action potential**: Hodgkin and Huxley's channels and the ions they let through |
 
 **Ask your AI.** It can build you a page like these: paste this, with your own question, into one that
-can write a web page. Check what it tells you, as you would anyone.
+can write a web page. If it can't open links, [save the guide](https://marklundeberg.com/driftlet/demos/#ask) and attach it. Check what it tells you, as you would anyone.
 
 ```text
 Explain this with a live simulation I can play with: why does a solar cell's voltage barely change when the light dims, while its current drops?
 
-Write it as one HTML file, using the driftlet library. First open https://marklundeberg.com/driftlet/llms.txt and read all of it. If you can't, tell me, and I'll paste it here.
+Write it as one HTML file, using the driftlet library. First open https://marklundeberg.com/driftlet/llms.txt and read all of it, then the template it names that's nearest my question. If you can't open them, tell me, and I'll attach the guide as a file.
 
 Let driftlet compute the curve my question is about, with any formula beside it as a check. Say next to the picture what is simulated and what is left out. I'm curious, but not an expert.
 ```

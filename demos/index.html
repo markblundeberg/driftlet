@@ -39,10 +39,10 @@
       <input id="question" type="text" autocomplete="off" aria-label="your own question, for the prompt" placeholder="type your own question here">
       <pre id="prompt">Explain this with a live simulation I can play with: <span id="asked">why does a solar cell&#x27;s voltage barely change when the light dims, while its current drops?</span>
 
-Write it as one HTML file, using the driftlet library. First open https://marklundeberg.com/driftlet/llms.txt and read all of it. If you can&#x27;t, tell me, and I&#x27;ll paste it here.
+Write it as one HTML file, using the driftlet library. First open https://marklundeberg.com/driftlet/llms.txt and read all of it, then the template it names that&#x27;s nearest my question. If you can&#x27;t open them, tell me, and I&#x27;ll attach the guide as a file.
 
 Let driftlet compute the curve my question is about, with any formula beside it as a check. Say next to the picture what is simulated and what is left out. I&#x27;m curious, but not an expert.</pre>
-      <p><button type="button" id="copy" data-copy="prompt">Copy the prompt</button></p>
+      <p><button type="button" id="copy" data-copy="prompt">Copy the prompt</button> If it can't open links: <button type="button" id="save">Save the guide</button> and attach it.</p>
     </section>
   </div>
 
@@ -111,6 +111,27 @@ Let driftlet compute the curve my question is about, with any formula beside it 
 // The prompt asks the reader's own question (or the one it came with).
 const question = document.getElementById('question'), asked = document.getElementById('asked'), example = asked.textContent;
 question.addEventListener('input', () => (asked.textContent = question.value.trim() || example));
+
+// The guide as one file, its whole devices with it, for an AI that can't open links: what the prompt says to read.
+const save = document.getElementById('save'), saves = save.textContent;
+save.addEventListener('click', async () => {
+  try {
+    const parts = await Promise.all(['llms.txt', ...['semiconductors', 'electrochemistry', 'physiology'].map((name) => `docs/templates-${name}.md`)].map(async (path) => {
+      const reply = await fetch(`../${path}`);
+      if (!reply.ok) throw new Error(`${path}: ${reply.status}`);
+      return `===== ${path} =====\n\n${await reply.text()}`;
+    }));
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([parts.join('\n\n')], { type: 'text/plain' }));
+    link.download = 'driftlet-guide.txt';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    save.textContent = 'Saved';
+  } catch (e) {
+    save.textContent = `Not saved (${e.message})`;
+  }
+  setTimeout(() => (save.textContent = saves), 2500);
+});
 
 // The rails: charges drifting along a sloped potential φ(x), cations down it and anions and
 // electrons up, each faster where the field (the slope) is steeper, as drift is.
