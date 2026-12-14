@@ -644,9 +644,10 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       if (s.budgetMs === null || r.time >= to - 1e-9 * Math.abs(to) || r.stopped) { behind = null; return; }
       const q = (behind ??= { n: 0, ran: 0, asked: 0, capped: 0 });
       q.n++; q.ran = 0.9 * q.ran + r.time - t0; q.asked = 0.9 * q.asked + s.by;
-      if (to === end) q.capped++;
-      // (an end asked again before the tenth late frame is a long call in slices, by advance.behind's own rule)
-      if (q.n < 14 || q.n - q.capped < 12 || q.ran > 0.33 * q.asked) return;
+      // (an end asked again before the tenth late frame is a long call in slices, by advance.behind's own rule, and begins the count afresh)
+      if (to === q.to && ++q.capped && q.n - q.capped < 12) { behind = null; return; }
+      q.to = to;
+      if (q.n < 14 || q.ran > 0.33 * q.asked) return;
       judged('lateness');
       if (!codes(info).includes('advance.behind')) fault('warning', `the run falls behind its page and nothing says so${q.capped ? ", the page's clock stopped at its end" : ''}`, { size: 1 - q.ran / q.asked, text: `${q.n} frames in a row cut by budgetMs, at ${(100 * q.ran / q.asked).toFixed(1)}% of the speed asked` });
     }
@@ -667,7 +668,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       stuck++;
       // the sliders back to where the last frame ran, and on
       at.splice(0, at.length, ...good);
-      clock = null; used = null; until = null; for (const j in wave) delete wave[j]; begin();
+      clock = null; used = null; until = null; behind = null; for (const j in wave) delete wave[j]; begin();
       const r0 = page.r, again = await timed('frame', () => page.advance({ by: s.by, promise: s.promise, ...driveAt(at) }));
       judged('recovers');
       if (again.r) { last = again.r; stuck = 0; return; }
