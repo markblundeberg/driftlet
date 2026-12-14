@@ -7,7 +7,8 @@
 //
 //   ?embed=levels,iv   only these figures, by the ids they have in the page's source
 //   &V=0.5             a slider's value at the start, by its id (as on the page itself)
-//   &theme=light       light, or dark, whatever the reader's system is: for a page that has only one
+//   &theme=light       light, or dark, whatever the reader's system is: for a page that has only one (a dark page
+//                      declares color-scheme: dark, or the browser puts a backdrop behind the frame)
 //
 // The frame tells the page around it how tall it is, as { driftlet: 'height', height } in CSS pixels, when
 // it loads and whenever that changes. One listener serves every frame on a page:

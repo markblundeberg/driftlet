@@ -7,9 +7,13 @@
 <meta name="description" content="A complete single-file web page to copy: an electrode in salt water stepped to a new potential, with both ions' Poisson–Nernst–Planck transport followed in time by driftlet as the double layer charges, checked against the RC time λL/D and Gouy–Chapman.">
 <meta property="og:title" content="A double layer charging, in one file · driftlet">
 <meta property="og:description" content="A complete single-file web page to copy: an electrode in salt water stepped to a new potential, with both ions' Poisson–Nernst–Planck transport followed in time by driftlet as the double layer charges, checked against the RC time λL/D and Gouy–Chapman.">
+<meta property="og:image" content="https://marklundeberg.com/driftlet/demos/screenshots/charging-starter.png">
+<meta property="og:image:width" content="1000">
+<meta property="og:image:height" content="640">
 <meta property="og:url" content="https://marklundeberg.com/driftlet/demos/charging-starter.html">
 <link rel="canonical" href="https://marklundeberg.com/driftlet/demos/charging-starter.html">
 <meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <script src="embed.js"></script>
@@ -52,6 +56,7 @@
     instant carries a small jump, the whole cell's capacitance ε/L in series with the layer's, and φ halfway
     across is still 0.49 ψ at 0.01 τ.</p>
   <h2>The whole page</h2>
+  <p><button type="button" id="copy" data-copy="recipe">Copy the page</button> Save it as a file ending in <code>.html</code>, and open that in your browser.</p>
   <pre class="recipe" id="recipe"><code>&lt;!doctype html&gt;
 &lt;meta charset="utf-8"&gt;
 &lt;title&gt;double layer charging&lt;/title&gt;
@@ -142,6 +147,7 @@ play();
     stops; and <a href="https://marklundeberg.com/driftlet/llms.txt">the guide for coding
     agents</a> has templates for the rest.</p>
 </main>
+<script src="copy.js"></script>
 <script type="module">
 import { compile, EPS0, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { bath, aqueous, WATER_EPSR, statusLine } from '../src/kit.js';

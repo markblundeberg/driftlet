@@ -111,3 +111,16 @@ test('the sitemap lists every demo page', () => {
   const listed = [...map.matchAll(/<loc>https:\/\/marklundeberg\.com\/driftlet\/demos\/([^<]*)<\/loc>/g)].map((m) => m[1] || 'index.html');
   assert.deepEqual(listed.sort(), readdirSync(demos).filter((f) => f.endsWith('.html')).sort());
 });
+
+// A link to any page of the site shows its title, a line and a picture that exists, at the size it says; and every demo takes ?embed.
+test('every page has its link preview, and every demo embed.js', () => {
+  for (const f of ['index.html', ...readdirSync(demos).filter((d) => d.endsWith('.html')).map((d) => `demos/${d}`)]) {
+    const html = readFileSync(join(root, f), 'utf8'), meta = (name) => new RegExp(`<meta (?:property|name)="${name}" content="([^"]+)">`).exec(html)?.[1];
+    for (const name of ['og:title', 'og:description', 'og:url', 'description', 'twitter:card']) assert.ok(meta(name), `${f}: no ${name}`);
+    const image = /^https:\/\/marklundeberg\.com\/driftlet\/(demos\/screenshots\/[\w-]+\.png)$/.exec(meta('og:image'))?.[1];
+    assert.ok(image, `${f}: its picture is ${meta('og:image')}`);
+    const png = readFileSync(join(root, image));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [+meta('og:image:width'), +meta('og:image:height')], `${f}: ${image}`);
+    if (!f.endsWith('index.html')) assert.ok(html.includes('<script src="embed.js"></script>'), `${f}: no embed.js`);
+  }
+});
