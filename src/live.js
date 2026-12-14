@@ -35,16 +35,17 @@
 // one an edit replaced is released in its worker, so its own calls then reject).
 // onresult(result, info) is called after every step: with each new result, and on a failure with the
 // last good one (null before any) and info { failed: true, reason }, so a page that listens only there
-// sees the failure (one that ignores info.failed redraws what it had). A throw in it is reported
+// sees the failure (one that ignores info.failed redraws what it had). A change refused alone among others that were
+// solved has a call of its own, as a failure's, after their answer. A throw in it is reported
 // (reportError, or console.error) without stopping the device. close() stops the worker; every
 // promise owed, and every call after, resolves failed.
 // Without a worker, each step waits a macrotask first (setTimeout 0), so the page paints and takes
 // input between solves. With worker: true, where the page's policy or the browser refuses the Worker, the
 // device runs so instead, and info.worker is false. budgetMs bounds an advance frame; a solve runs to its answer (in a worker it
 // never blocks the page).
-import { compile, CallError, controlsAfter, lightOf, lightSources } from './api.js';
+import { compile, CallError, controlsAfter, lightOf, lightSources, starts } from './api.js';
 import { isWave } from './api-definition.js';
-import { startInWorker } from './worker-device.js';
+import { startInWorker, oneWorker } from './worker-device.js';
 import { need, isObj, options } from './kit-error.js';
 import { coded } from './plain-words.js';
 
@@ -169,6 +170,7 @@ export function live(def, opts) {
       closed = true;
       if (device && !local) device.close();
       starting?.close();
+      link?.close();
       const owed = queue;
       queue = [];
       for (const j of owed) j.resolve({ result: last, info: CLOSED() });
@@ -191,8 +193,14 @@ export function live(def, opts) {
   }
   // (a worker's compile under way, stopped by close() before it answers)
   let starting = null;
+  // (a Worker given as itself, not as what starts one: there is no other, so every definition is compiled in it, and the
+  // device one replaces is released there, where one with a Worker of its own is closed with it)
+  const shared = worker && worker !== true && typeof worker !== 'function';
+  let link = null;
+  const retire = (d) => (shared ? d.release() : d.close());
   const make = async (d) => {
     if (local) return compile(d);
+    if (shared) return (link ??= oneWorker(worker)).compile(d);
     let start = null;
     try {
       start = starting = startInWorker(d, worker === true ? undefined : worker);
@@ -241,16 +249,20 @@ export function live(def, opts) {
           if (out.detail) Object.assign(info, { ...(out.code && { code: out.code }), ...(out.fix && { fix: out.fix }), detail: out.detail });
           if (out.error) info.error = out.error;
         }
+        const { code, fix, detail, ...plain } = info, alone = (own) => ({ ...plain, failed: true, reason: own, error: own });
         batch.forEach((j, k) => {
           const own = out.errors?.[k];
-          j.resolve({ result: last, info: own ? { ...info, failed: true, reason: own, error: own } : info });
+          j.resolve({ result: last, info: own ? alone(own) : info });
         });
         // (on a failure too, with the last good result: a page that listens only here sees it, and one
         // that ignores info.failed redraws what it had. Skipped on a failure, a slider page reading only
         // onresult showed nothing, not even in the console: the live port's report, 5 Dec 2026)
-        if (onresult) {
+        // (and the changes refused alone among others that were solved, each once, after the answer: a status line
+        // written from each call keeps what was refused)
+        const refusals = out.errors && !out.errors.every(Boolean) ? [...new Set(out.errors.filter(Boolean))].map(alone) : [];
+        for (const said of onresult ? [info, ...refusals] : []) {
           try {
-            onresult(out.result ?? last, info);
+            onresult(last, said);
           } catch (error) {
             // (the page's own error: reported as an uncaught one would be, without stopping the device)
             if (typeof globalThis.reportError === 'function') globalThis.reportError(error);
@@ -282,10 +294,10 @@ export function live(def, opts) {
     const r = await next.solve();
     if (!r.ok) {
       if (!device) { device = next; drive = undriven(); asked = undriven(); }
-      else if (!local) next.close();
+      else if (!local) retire(next);
       return refused(r);
     }
-    if (device && device !== next && !local) device.close();
+    if (device && device !== next && !local) retire(device);
     device = next;
     drive = undriven(); asked = undriven();
     return { result: r, info: infoOf(r, 'cold') };
@@ -331,11 +343,14 @@ export function live(def, opts) {
     try {
       // warm: from the last good state (carried to an edited device; a steady state carry can't map is cold)
       if (good) {
+        // (with nothing but the edit, between frames, what's carried is the answer; else a solve is, from a start that needs less:
+        // a carry's currents and the φ they set, most of its time in a strictly neutral electrolyte, the solve replaces)
+        const shown = edited && nextDrive === drive && sameDrive(nextAsked, asked) && transient(good);
         let from = good;
         if (edited) {
           let why = null, refusal = null;
           try {
-            const carried = await next.carry(good);
+            const carried = await (shown ? next.carry(good) : starts.get(next)(good));
             from = carried.ok ? carried : null;
             if (!carried.ok) { refusal = carried; why = carried.reason; }
           } catch (error) {
@@ -354,15 +369,21 @@ export function live(def, opts) {
         // no steady state at its held current, and the cold fallback would send its filling back to c0's).
         // And one an edit carried before (kind 'carry', which only this
         // branch returns), so a second edit of a paused transient carries as the first did)
-        if (from && edited && from !== good && nextDrive === drive && sameDrive(nextAsked, asked) && transient(good)) {
+        if (from && shown) {
           r = from;
           start = 'carried';
+          // (no time has passed: what was said of the run still holds, and the carry says what there is to say of the state)
+          for (const w of good.warnings) if (/^advance\./.test(w.code) && !w.note) r.warnings.push(w);
         } else if (from !== good && from?.warnings.some((w) => w.amounts) && (r = await next.solve(ctl)).ok) {
           // (an amount the carry couldn't keep: at a steady state the device's own start has the right one)
           start = 'cold';
         } else if (from) {
           r = await next.solve({ from, ...ctl });
           start = edited ? 'carried' : 'from';
+          if (!r.ok && edited) {
+            const whole = await next.carry(good);
+            if (whole.ok) r = await next.solve({ from: whole, ...ctl });
+          }
           // (an amount the carry couldn't keep, the solve from it keeps as it is, and can't know: said here)
           if (r.ok && edited) for (const w of from.warnings ?? []) if (w.amounts) r.warnings.push(w);
         }

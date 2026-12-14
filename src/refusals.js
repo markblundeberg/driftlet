@@ -133,7 +133,8 @@ const SAYS = {
   // --- steps in time
   lost(f, c) {
     if (f.species) return { code: 'advance.stopped', reason: `driftlet couldn't take this run past t = ${fig(f.time, 4)} s: its time steps stopped working there. By then the ${c.names(f.species)} ${c.at(f)} ${f.species.length > 1 ? 'were' : 'was'} nearly gone, which may be why.`, fix: `Hold a smaller current${sooner(f)}.` };
-    const next = f.cold ? (f.shaped ? SHAPED : SOLVED) : `Change the drive more gently, by ramp({ … }) from driftlet/kit${sooner(f)}, or try a finer grid`;
+    // (a state just carried: what threw it was an edit, more likely than a drive)
+    const next = f.cold ? (f.shaped ? SHAPED : SOLVED) : f.carried && !started(f) ? 'After an edit, solve on the edited device before running on, from: dev.solve({ from }), or make the edit in smaller ones; after a change of drive, ramp({ … }) from driftlet/kit' : `Change the drive more gently, by ramp({ … }) from driftlet/kit${sooner(f)}, or try a finer grid`;
     return { code: 'advance.stopped', reason: `driftlet couldn't ${started(f) ? `take this run past t = ${fig(f.time, 4)} s: its time steps stopped working there` : 'get this run started: its time steps stopped working at once'}, which isn't a finding about the device.`, fix: `${next}.` };
   },
   drifted: (f) => ({ code: 'advance.drifted', reason: `The run reached t = ${fig(f.time, 4)} s, but its rounding errors had grown past what can be trusted, so it isn't shown.`, fix: 'Run a shorter time, or with promise: false, whose steps fall elsewhere.' }),

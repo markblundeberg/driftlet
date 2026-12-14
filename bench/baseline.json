@@ -649,11 +649,11 @@
     },
     "diode held at its −1 V current: impedance, 1 … 1e9 rad/s": {
       "ms": 9.32,
-      "factorizations": 11,
-      "solves": 10,
+      "factorizations": 12,
+      "solves": 11,
       "refinementSteps": 60,
-      "applies": 81,
-      "work": 31985
+      "applies": 84,
+      "work": 34884
     },
     "diode held at its −1 V current: stability": {
       "ms": 94.32,

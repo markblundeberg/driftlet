@@ -1,7 +1,7 @@
 // driftlet/worker's implementation (src/worker.js is the entry, and states the contract): the link to
 // a Worker and its requests owed, the WorkerDevice, and live()'s own start (startInWorker, internal:
 // its compile with a way to stop the worker before it answers).
-import { CallError, ResultError, DefinitionError, compile, internalsOf, adoptResult, failedFrom, isResultValue, fromAnotherCopy, anotherCopy, devicePrototype } from './api.js';
+import { CallError, ResultError, DefinitionError, compile, internalsOf, starts, adoptResult, failedFrom, isResultValue, fromAnotherCopy, anotherCopy, devicePrototype } from './api.js';
 import { copyPlain } from './api-definition.js';
 
 const ERRORS = { CallError, ResultError, DefinitionError };
@@ -109,6 +109,7 @@ export class WorkerDevice {
     this.#link = link;
     this.#info = info;
     registry?.register(this, { link, device: info.device }, this);
+    starts.set(this, (state) => this.#verb('carry', [state], 'start'));
     Object.freeze(this);
   }
   /** A copy of the definition, its library merged into species and materials. @type {import('./types.js').Definition} */
@@ -122,13 +123,13 @@ export class WorkerDevice {
   // (the same device compiled on this thread, for the helpers that read the compiled model: once)
   #here() { return (this.#local ??= compile(this.#info.definition)); }
 
-  async #verb(verb, args) {
+  async #verb(verb, args, op = verb) {
     if (this.#released) throw new CallError(RELEASED(verb));
     if (args.length === 0) return this.#adopt(await this.#link.request(verb, this.#info.device, undefined), null);
     const { arg, from } = verb === 'carry' ? posted('carry', { from: args[0] }) : posted(verb, args[0]);
     // (a first argument that isn't an options object is a 1.x form, which the device refuses in its own words)
     if (args.length > 1 && typeof args[0] === 'object' && args[0] !== null) throw new CallError(`${verb} takes one options object, with every option in it: dev.${verb}({ from: r, … }) (a second argument would be ignored)`);
-    const value = await this.#link.request(verb, this.#info.device, verb === 'carry' ? arg.from : arg);
+    const value = await this.#link.request(op, this.#info.device, verb === 'carry' ? arg.from : arg);
     return this.#adopt(value, verb === 'carry' ? null : from);
   }
   #adopt({ result, armor, call }, from) {
@@ -257,4 +258,13 @@ export function startInWorker(def, worker) {
     throw error;
   });
   return { device, close: () => link.close() };
+}
+
+/**
+ * (internal, for live() given a Worker itself: one definition after another compiled in it, a refused one leaving it running)
+ * @param {any} worker
+ */
+export function oneWorker(worker) {
+  const link = new Link(worker);
+  return { compile: async (/** @type {any} */ def) => new WorkerDevice(link, await link.request('compile', 0, def)), close: () => link.close() };
 }

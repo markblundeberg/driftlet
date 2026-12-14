@@ -22,6 +22,21 @@ major version.
 - **A run that falls behind its page says so,** `advance.behind`: ten frames in a row stopped by `budgetMs`, each asking for a new end, at under
   half the speed asked for. `statusLine` shows the learner "This computer can't keep up", with the speed, and the author's `fix` says how much of
   the device's time a frame does reach.
+- **`live()` tells `onresult` of a change refused among others.** Where several `set()`s and `edit()`s were taken together and one was wrong, only that
+  call's promise said so. `onresult` now hears of it too, after the answer to the rest, so a page that listens only there shows it.
+- **A slider moved on a paused run no longer clears the page's warnings.** The carried frame came back without them. `carry()` of a transient now says
+  what the model can't describe at that state, and `live().edit()` keeps what was said of the run.
+- **`live(def, { worker })` given a Worker itself,** not `true` or a function, stopped answering after `define()`: it closed the Worker its new device was in.
+- **A run that an edit has thrown says what helps.** Where `advance()` can't start from a carried state, its `fix` was to change the drive more gently; it's now to
+  solve on the edited device first, or to edit in smaller steps.
+- **`live().edit()` answers sooner.** Carrying the state onto the edited device also worked out what a page would show of it, currents and all, which the solve
+  then replaced. It's now left out: over the shipped devices the carry takes about 60% of the time it did, an eighth to a third in a neutral electrolyte,
+  to the same answers. `carry()` itself is as it was.
+- **A spectrum at open circuit.** `impedance()` about a terminal held at `I: 0` was refused below a hertz or so for a diode, an LED and a solar cell,
+  where the same device held at its voltage answered. It now reads those points so: at a held current the response is the same one.
+- **A large step of a voltage is taken,** where one was refused as `advance.jump` with "ramp it over a short time": the thin-film transistor's gate from 0 to
+  1 V or more.
+- **A transistor's mobility can be changed past pinch-off.** The edit was refused as charging the film, over an end with next to no electrons in it.
 - **A `lineChart` of one curve shows its `label`.** It was left out, so a page that marked its only curve `label: 'formula'` said so nowhere on the plot.
 - **Letting go of a drive mid-decay, and running on to rest, takes a half to a seventh of the steps** where the call before had been read
   mid-decay and had to rerun: its careful steps went on for a current long gone by the time it was read. Frames through a decay take the

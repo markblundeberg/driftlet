@@ -465,7 +465,10 @@ const PROJECT = { rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, maxIterations: 
 // charge on its walls alone, against the rounding of the ions' sums. It speaks only where every row already passes.
 const FLOOR = 1e-6;
 
-export function carry(model, state, { from } = {}) {
+// start: the state is for a solve alone (live()'s slider, api.js starts): what shows it or steps on from it, its terminals'
+// currents and the φ they set in a strictly neutral region (rule 3a), is left out, as the solve replaces both. Its amounts,
+// its refusals and its words are the carry's whole.
+export function carry(model, state, { from, start = false } = {}) {
   try {
     if (!model || !model.layout) return told(undefined, { ok: false, reason: 'carry: a compiled model is required' });
     if (!state || typeof state !== 'object' || !state.u) return told(model.spec, { ok: false, reason: `carry: a state is required (a solve's, an advance's or a branch's), got ${state === null ? 'null' : typeof state}` });
@@ -476,7 +479,7 @@ export function carry(model, state, { from } = {}) {
     const old = from ? stateModel(from, state) : origin(model, state);
     if (!old) return told(model.spec, { ok: false, reason: `carry: the state's device (its key ${state.modelKey}) is not one this device was made from by regrid, edit or a drive's variant (or is one no longer held): pass it, carry(model, state, { from: itsModel })` });
     const shaped = inSection(old, model).at(state.controls);
-    return said(carryBetween(keptDrive(model, old, shaped), old, state, shaped));
+    return said(carryBetween(keptDrive(model, old, shaped), old, state, shaped, start));
   } catch (error) {
     if (error instanceof CarryError) return told(model?.spec, { ok: false, reason: `carry: ${error.message}`, ...(error.fault && { fault: error.fault }) });
     throw namedError(model?.spec, error);
@@ -502,9 +505,9 @@ function keptDrive(model, old, shaped = old) {
 
 // A state of old onto model (the contract's rules). Kinds alone (old and model one family's, the
 // same definition otherwise): rule 5, exact. shaped: old in model's cross-section (inSection).
-function carryBetween(model, old, state, shaped = old) {
+function carryBetween(model, old, state, shaped = old, start = false) {
   try {
-    return carryRun(model, old, state, shaped);
+    return carryRun(model, old, state, shaped, start);
   } catch (error) {
     if (error instanceof CarryError) return { ok: false, reason: error.message, ...(error.fault && { fault: error.fault }), warnings: [] };
     throw error;
@@ -545,7 +548,7 @@ function mapOnto(model, to, old, from, src, driveOf, u, uLo, seen = null) {
   return { exact, invented };
 }
 
-function carryRun(model, old, state, shaped = old) {
+function carryRun(model, old, state, shaped = old, start = false) {
   const L = model.layout, OL = old.layout, warnings = [];
   need(state.u instanceof Float64Array && state.uLo instanceof Float64Array && state.u.length === OL.n && state.uLo.length === OL.n, 'the state\'s unknowns don\'t match its own device');
   const switchOnly = familyOf(model) === familyOf(old);
@@ -664,7 +667,7 @@ function carryRun(model, old, state, shaped = old) {
   let terminals;
   if (switchOnly) {
     if (state.terminals) terminals = Object.fromEntries(model.terminals.filter((t) => state.terminals[t.name]).map((t) => [t.name, { ...state.terminals[t.name] }]));
-  } else {
+  } else if (!start) {
     const read = currentsAt(model, out.u, out.uLo, drive);
     if (read.why) warnings.push(currentUnread(read.why));
     terminals = read.terminals;
@@ -754,7 +757,7 @@ function carryRun(model, old, state, shaped = old) {
   };
   // Rule 3a: nothing stores a charge there, so φ and V̂ answer to the currents. They are one step's, of no length to speak of, and they alone: every
   // amount stays, its level with the φ beside it, and the state goes on the rows again
-  if (stepped && out.again) {
+  if (stepped && out.again && !start) {
     const t1 = instant(model), step = (from) => advance(model, { ...from, time: 0, carried: undefined }, {}, { t0: 0, t1, initialStep: t1, promise: false, rtol: 0.1, atol: 10, maxAttempts: 4 }), on = step(next);
     if (on.ok) {
       const by = new Float64Array(model.spec.grid.nNodes), x = { u: Float64Array.from(on.state.u), uLo: Float64Array.from(on.state.uLo) };
@@ -1865,14 +1868,15 @@ function project(model, u, uLo, drive, levels, amounts, charges, pins) {
   const why = projectStart(model, x, (equation, at) => newton(equation, at, FLOOR), before, storagePlan(model), pins.size ? pins : null, levels, false, implied, gain);
   need(!why, `putting the carried state on the new device's algebraic rows (Gauss, its faces, its terminals) at its amounts: ${why}`, { kind: 'unplaced' });
   // (a strictly neutral box holds no charge: where every ion in it keeps its amount, one the edit made can't be matched there.
-  // Measured in the box's own ions: a face near its zero of charge leaves the row itself no scale)
+  // Measured in the box's own ions: a face near its zero of charge leaves the row itself no scale. And what φ̂ is held to can't
+  // show is no charge of the edit's: a channel's pinched-off end has e^-100 of its ions, beside a gate's charge read to its rounding)
   const { grid, regions, materials } = model.spec, ions = new Float64Array(grid.nNodes);
   for (const st of L.stores) if (st.charge) ions[st.box] += Math.abs(st.charge * x.ws.amount[st.index]);
   for (let r = 0; r < L.n; r++) {
     const g = L.node[r], reg = L.kind[r] === 'phi' && g >= 0 ? regions[grid.nodeRegion[g]] : null;
     if (!reg || materials[reg.material].conductor || materials[reg.material].epsr !== 0) continue;
     const off = Math.abs(x.ws.F[r]), all = Math.max(ions[g], x.ws.scale[r]);
-    need(off <= 1e-8 * all, `the edit charges the strictly neutral region '${reg.name}' (ε = 0, at x = ${grid.x[g]} m by ${(off / all).toPrecision(2)} of its ions), whose ions are sealed and can't have moved to match it: solve the new device afresh, or give the region its ε`);
+    need(off <= Math.max(1e-8 * all, PROJECT.levelTol * x.ws.rowJ[r]), `the edit charges the strictly neutral region '${reg.name}' (ε = 0, at x = ${grid.x[g]} m by ${(off / all).toPrecision(2)} of its ions), whose ions are sealed and can't have moved to match it: solve the new device afresh, or give the region its ε`);
   }
   return { u: Float64Array.from(x.u), uLo: Float64Array.from(x.uLo), implied };
 }

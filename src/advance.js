@@ -840,7 +840,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const RAW = /^(stalled at|step size underflows|half step underflows|step budget exhausted|the step ending at|the step from)/;
   // (how: what stopped the steps, 'lost' (they no longer converge), 'attempts' or 'clock'; the held current's account,
   // where its state shows one, goes before it)
-  const stepFail = (reason0, how = { kind: 'lost' }) => { const reason = RAW.test(reason0) ? underflow(reason0, /^(step size|half step) underflows/.test(reason0) ? 'underflowed' : 'failed') : reason0, held = how.kind === 'lost' ? heldFault() : null; return fail(`${((said) => (said ? `${said} (where it stopped: ${reason})` : reason))(openingSaid())}${gateHint(reason)}${cold && diagnostics.accepted < COLD_STEPS && !/ V diverges under its held current/.test(reason) ? (shaped ? C0_HINT : STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold']) : ''}${aside(held)}`, held ?? { ...how, ...(cold && diagnostics.accepted < COLD_STEPS && { cold, shaped }) }); };
+  const stepFail = (reason0, how = { kind: 'lost' }) => { const reason = RAW.test(reason0) ? underflow(reason0, /^(step size|half step) underflows/.test(reason0) ? 'underflowed' : 'failed') : reason0, held = how.kind === 'lost' ? heldFault() : null; return fail(`${((said) => (said ? `${said} (where it stopped: ${reason})` : reason))(openingSaid())}${gateHint(reason)}${cold && diagnostics.accepted < COLD_STEPS && !/ V diverges under its held current/.test(reason) ? (shaped ? C0_HINT : STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold']) : ''}${aside(held)}`, held ?? { ...how, ...(cold && diagnostics.accepted < COLD_STEPS && { cold, shaped }), ...(state?.status === 'carried' && { carried: true }) }); };
   // (under a rerun's e-fold cap, an underflow says the cap set the steps, and what the caller can change)
   const underflowFail = (reason, how) => stepFail(`${reason}${cappedLast ? ' (the steps were set by the rerun\'s e-fold cap, which follows each current\'s scale rtol·|I| + currentAtol: a larger currentAtol, or rtol, loosens it)' : ''}${jumpHint(time)}`, how);
   const invalid = optionsProblem(opts);
@@ -1437,7 +1437,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (the projection writes probeB and reads probeA: neither stands for an evaluation after it)
       evaluatedProbes.delete(probeA); evaluatedProbes.delete(probeB);
       probeB.V.set(after.V);
-      const why = projectStart(model, probeB, projectFloored, probeA, changes, null, null, preferAnchor);
+      const why = across(probeB, probeA);
       if (!why) for (let k = 0; k < L.n; k++) v[k] = ((probeB.u[k] - after.u[k]) + (probeB.uLo[k] - after.uLo[k])) / s;
       return why;
     };
@@ -1542,11 +1542,33 @@ function attemptRun(model, state, drive, options, control, leases) {
   const passageReset = () => { passL.fill(0); postL.fill(0); postUntil.fill(-Infinity); };
   // ---- end of the reading's setup ----
 
+  // The state just after a jump of the drive: to's, its drive set, from's amounts kept. It is a function of the drive and the
+  // amounts alone, not of the way there, so where one Newton can't reach it (a depleted channel's contact node under a gate
+  // raised 1 V: φ̂ overshoots to where the electrons would be e^30 too many, and comes down 1 RT an iteration) the drive is
+  // taken there in parts, each projected from the one before.
+  function across(to, from, implied = null) {
+    const put = (x, start) => projectStart(model, x, projectFloored, start, changes, null, null, preferAnchor, implied?.fill(0) ?? null), why = put(to, from);
+    if (!why || !/^Newton (exceeded|stalled)/.test(why)) return why;
+    const end = Float64Array.from(to.V);
+    let here = from, spare = sample(model), other = sample(model), done = 0, part = 0.5;
+    while (done < 1) {
+      const next = Math.min(1, done + part);
+      for (let k = 0; k < end.length; k++) spare.V[k] = next === 1 ? end[k] : from.V[k] + next * (end[k] - from.V[k]);
+      if (put(spare, here)) { part /= 2; if (part < 1 / 1024) { to.V.set(end); return why; } continue; }
+      done = next; part = Math.min(2 * part, 1 - done);
+      [here, spare, other] = [spare, other, here === from ? sample(model) : here];
+    }
+    to.V.set(end); to.u.set(here.u); to.uLo.set(here.uLo);
+    evaluate(model, to.u, to.uLo, to.V, to.ws);
+    diagnostics.jumpParts = (diagnostics.jumpParts ?? 0) + 1;
+    return null;
+  }
+
   function projectJump() {
     candidate.V.set(nextV);
     // (the jump takes Gauss's stable form, and the steps after it keep it: the head, "At a voltage jump")
     if (!preferAnchor && eqn.anchorGauss()) preferAnchor = true;
-    const why = projectStart(model, candidate, projectFloored, old, changes, null, null, preferAnchor, implied.fill(0));
+    const why = across(candidate, old, implied);
     if (why) return why;
     changes(old, candidate, dStore, dPlate);
     const held = new Float64Array(nT);

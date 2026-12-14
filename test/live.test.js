@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/index.js';
 import { CompiledDevice } from '../src/api.js';
-import { live, aqueous, bath, AgAgCl, units, KitError, semiconductor, metal, ohmic } from '../src/kit.js';
+import { live, aqueous, bath, AgAgCl, units, KitError, semiconductor, metal, ohmic, statusLine } from '../src/kit.js';
 import { nodeWorker, diode } from './worker-fixtures.js';
 import { saltDef, saltTau } from './api-fixtures.js';
 import { batteryParticle } from './host-fixtures.js';
@@ -184,6 +184,75 @@ test('a change the device refuses is refused alone, and the device carries on', 
   dev.close();
 });
 
+test('a change refused among others that are solved is told to onresult too, after their answer: once each, and the status line keeps it', async () => {
+  for (const worker of [false, nodeWorker]) {
+    const seen = [], dev = live(diode(), { worker, onresult: (r, info) => seen.push({ V: r.terminals.right.V, info, line: statusLine(info) }) });
+    try {
+      await within(dev.ready);
+      const busy = dev.set({ V: { right: 0.05 } }); // (the rest wait for it, and are one batch on either thread)
+      const all = await within(Promise.all([dev.set({ V: { top: 0.1 } }), dev.edit({ 'regions/n/length': -1 }), dev.set({ V: { right: 0.3 } }), dev.set({ V: { top: 0.1 } })]));
+      await within(busy);
+      assert.deepEqual(all.map(({ info }) => info.failed), [true, true, false, true]);
+      const told = seen.slice(-3);
+      assert.deepEqual(told.map(({ V, info }) => [V, info.failed]), [[0.3, false], [0.3, true], [0.3, true]], JSON.stringify(seen.map((q) => q.info)));
+      assert.match(told[1].info.error, /no terminal "top"/);
+      assert.match(told[2].info.error, /length/);
+      assert.ok(told.slice(1).every(({ info, line }) => info.reason === info.error && info.code === undefined && line.startsWith('A mistake in this page')), JSON.stringify(told));
+      // (and the next good answer clears it)
+      await within(dev.set({ V: { right: 0.2 } }));
+      assert.equal(seen.at(-1).line, '');
+    } finally { dev.close(); }
+  }
+});
+
+// live() closed the old device's Worker when a definition replaced it: given a Worker itself, not what starts one, that was
+// the new device's too, and every call after waited for good.
+test('a Worker given as itself runs one definition after another, a refused one too, and ends with close()', async () => {
+  const w = nodeWorker(), ended = [], dev = live({ ...diode(), regions: [] }, { worker: { addEventListener: w.addEventListener, postMessage: w.postMessage, terminate: () => { ended.push(1); return w.terminate(); } } });
+  try {
+    assert.ok((await within(dev.ready)).info.failed);
+    for (const V of [0.1, 0.2]) {
+      const defined = await within(dev.define(diode(V)), 10000);
+      assert.ok(!defined.info.failed && defined.info.worker, JSON.stringify(defined.info));
+      const old = dev.device, set = await within(dev.set({ V: { right: 0.3 } }), 10000), edited = await within(dev.edit({ 'regions/n/length': 2e-6 }), 10000);
+      assert.equal(set.result.terminals.right.current, compile(diode(V)).solve({ from: compile(diode(V)).solve(), V: { right: 0.3 } }).terminals.right.current);
+      assert.equal(edited.info.start, 'carried', JSON.stringify(edited.info));
+      await assert.rejects(old.solve(), /released/, "a replaced device is the Worker's no more");
+    }
+    const bad = await within(dev.define({ ...diode(), regions: [] }), 10000), after = await within(dev.set({ V: { right: 0.1 } }), 10000);
+    assert.ok(bad.info.failed && !after.info.failed && after.result.terminals.right.V === 0.1, JSON.stringify(after.info));
+    assert.equal(ended.length, 0);
+  } finally { dev.close(); }
+  assert.equal(ended.length, 1);
+});
+
+// A frame carried onto an edited device is what the page shows until the next one runs: its warnings went with it, so that
+// a slider moved on a paused run cleared the status line.
+test('a paused run edited keeps its warnings: what the model misses at its state, now of the edited device, and what was said of the run', async () => {
+  // (cells of 50 nm in a junction of 13 nm Debye length: grid.debye. A budget of one attempt a frame, each asking 1 µs more: advance.behind)
+  const coarse = { ...diode(), grid: { hmin: 5e-8, hmax: 1e-7 } }, said = (r) => r.warnings.filter((w) => !w.note).map((w) => w.code);
+  for (const worker of [false, nodeWorker]) {
+    const dev = live(coarse, { worker, promise: false, budgetMs: 0 });
+    try {
+      await within(dev.ready);
+      let r;
+      for (let k = 0; k < 14; k++) ({ result: r } = await within(dev.advance({ to: 1e-6 * (k + 1), V: { right: 0.4 } })));
+      assert.ok(['grid.debye', 'advance.behind'].every((c) => said(r).includes(c)), said(r).join());
+      for (const L of [1.1e-6, 1.2e-6]) {
+        const { result, info } = await within(dev.edit({ 'regions/n/length': L }));
+        assert.equal(info.start, 'carried', JSON.stringify(info));
+        assert.ok(said(r).every((c) => said(result).includes(c)), `${said(result)}, where the frame said ${said(r)}`);
+        for (const line of statusLine(r).split(' · ').filter((q) => !/grid\.debye/.test(q))) assert.ok(statusLine(info).includes(line), statusLine(info));
+      }
+      // (an edit that takes the cause away takes the warning: a thousandth of the doping, its Debye length 400 nm)
+      const { result } = await within(dev.edit({ 'regions/n/donors': units.perCm3(1e14), 'regions/p/acceptors': units.perCm3(1e13) }));
+      assert.ok(!said(result).includes('grid.debye') && said(result).includes('advance.behind'), said(result).join());
+      // (and the count goes on: the next late frame says so at once)
+      assert.ok(said((await within(dev.advance({ to: 2e-5 }))).result).includes('advance.behind'));
+    } finally { dev.close(); }
+  }
+});
+
 test('a failed change of drive is rolled back exactly: no leftover I', async () => {
   const dev = live(diode());
   await within(dev.ready);
@@ -326,6 +395,34 @@ test('an edit between transient frames carries the frame\'s state and continues 
       dev.close();
     }
   }
+});
+
+// A carry reads its terminals' currents and steps φ into place in a strictly neutral region for whoever shows it or steps on
+// from it: most of its time there, and nothing to a solve. An edit that is solved at once starts without, and gets the same answer.
+test("an edit solved at once starts from a carry without what only a page would show, to the answer of the whole one; and where that start fails, from the whole one", async (t) => {
+  const half = (z) => bath({ 'K+': z, 'Cl-': z }, { reference: 'phi', V: 0 });
+  const film = { T: 298.15, library: [aqueous(['K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 'film', material: 'water', length: 1e-4, c0: { 'K+': 10, 'Cl-': 10 } }], contacts: { left: half(10), right: half(100) }, grid: { hmin: 1e-7, hmax: 2e-6 } };
+  const cases = [[diode(), { 'regions/n/length': 2e-6 }, { right: 0.4 }], [film, { 'materials/water/species/K+/D': 5e-10 }, { right: 0.05 }], [film, { 'contacts/right/bath/c': { 'K+': 20, 'Cl-': 20 }, 'regions/film/length': 2e-4 }, { right: -0.05 }]];
+  for (const worker of [false, nodeWorker]) for (const [def, patch, V] of cases) {
+    const dev = live(def, { worker });
+    try {
+      await within(dev.ready);
+      await within(dev.set({ V }));
+      const whole = t.mock.method(CompiledDevice.prototype, 'carry'), { result, info } = await within(dev.edit(patch)), used = whole.mock.callCount();
+      t.mock.restoreAll();
+      assert.equal(info.start, 'carried', JSON.stringify(info));
+      if (!worker) assert.equal(used, 0, 'the whole carry was not made');
+      const one = compile(def), next = one.edit(patch), by = next.solve({ from: next.carry(one.solve({ V })) });
+      for (const [n, p] of Object.entries(by.terminals)) assert.ok(Math.abs(result.terminals[n].V - p.V) < 1e-12 && Math.abs(result.terminals[n].current - p.current) <= 1e-9 * Math.abs(p.current) + 1e-12, `${n}: ${result.terminals[n].current} against ${p.current}`);
+      for (const [n, mu] of Object.entries(by.mu)) mu.forEach((v, g) => assert.ok(!(Math.abs(result.mu[n][g] - v) > 1e-6), `${n} at node ${g}`)); // J/mol
+    } finally { dev.close(); }
+  }
+  const dev = live(film);
+  await within(dev.ready);
+  failing(t, 1, (o) => o.from !== undefined);
+  const { info } = await within(dev.edit(cases[1][1]));
+  assert.ok(!info.failed && info.start === 'carried', JSON.stringify(info));
+  dev.close();
 });
 
 // A second edit on the same paused transient is a transient's too: the first edit's result is the carry,
