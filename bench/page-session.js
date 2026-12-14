@@ -279,7 +279,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       let out;
       try { out = await fn(); } catch (e) {
         // (a wrong call throws a CallError: from a page that asked for nothing wrong, a fault)
-        out = { r: null, info: { failed: true, reason: first(e), error: first(e), thrown: !(e?.name === 'CallError') } };
+        out = { r: null, info: { failed: true, reason: first(e), error: first(e), thrown: !['CallError', 'DefinitionError', 'KitError'].includes(e?.name) } };
       }
       if (plant === 'throw' && kind !== 'load') Promise.reject(new Error('planted'));
       if (plant === 'slow' && kind === 'frame') { const until = cpu() + 400; while (cpu() < until); }
