@@ -342,7 +342,8 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       await limitTrue(info);
       const code = info?.code ?? 'no code', held = s.controls.every((c, j) => c.kind !== 'I' || at[j] === 0);
       let f = null;
-      try { f = late() ? null : await start(at); } catch { /* its own refusal, told above */ }
+      if (late()) { unjudged('refused', `${code}: out of time for a fresh page`); return; }
+      try { f = await start(at); } catch { /* its own refusal, told above */ }
       judged('refused');
       const text = `${info.reason} | ${info.detail ?? ''}`.slice(0, 500);
       if (f?.r.ok) fault('refused', `${code} (${where}), where a fresh page answers`, { code, text });
@@ -474,8 +475,11 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       judged('refused');
       const code = info?.code ?? 'no code', text = `${info.reason} | ${info.detail ?? ''}`.slice(0, 500);
       let one = null;
-      try { if (page.local && !late()) one = page.local().advance(asCall({ ...tried, given }, { to, promise: s.promise })); } catch (e) { one = { ok: false, code: first(e) }; }
-      if (one?.ok) fault('refused', `${code} (a frame), where one call runs the same`, { code, text });
+      tell(`${doing}, judging it`);
+      try { if (!late()) one = page.local().advance(asCall({ ...tried, given }, { to, promise: s.promise })); } catch (e) { one = { ok: false, code: first(e) }; }
+      tell(doing);
+      if (!one) unjudged('refused', `${code}: out of time for one call`);
+      else if (one.ok) fault('refused', `${code} (a frame), where one call runs the same`, { code, text });
       else fault('refused', `${code} (a frame), one call too${/^limit|steady/.test(code) ? ': a limit' : ''}`, { code, text });
       stuck++;
       // the sliders back to where the last frame ran, and on
@@ -540,7 +544,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
         else { unjudged('frames', `off, and a tighter reference refuses: ${q.code}`); worst = null; }
       }
       if (worst) {
-        const what = worst.of === 'V' ? 'a voltage' : worst.of === 'current' ? 'a current' : worst.of, by = codes(g.rows[worst.j ?? g.rows.length - 1]).concat(codes(g.rows.at(-1))).filter((c) => /^advance\./.test(c) && c !== 'advance.budget');
+        const what = worst.of === 'V' ? 'a voltage' : worst.of === 'current' ? 'a current' : worst.of, by = codes(g.rows[worst.j ?? g.rows.length - 1]).concat(codes(g.rows.at(-1))).filter((c) => /^advance\./.test(c) && !['advance.budget', 'advance.behind'].includes(c));
         if (by.length) { unjudged('frames', `off, and said: ${[...new Set(by)].join(', ')}`); notes.push(worst.text); }
         else {
           const p = s.promise ? null : local.advance(asCall(g, { to, promise: false, record: { times } })), loose = p?.ok ? worstOf(traced(p), ref, near) : null;
