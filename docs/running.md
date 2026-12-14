@@ -179,9 +179,14 @@ Notes:
   state (its unknowns on BDF2's quadratic through the last three states, a BE step's line; the drive
   at the time; a face tie's flux, a rate as the current is, on the line between the step before's and
   the step's own).
+- **A waveform a frame** (from the last value to a slider's, say) costs what the same drive costs as one
+  call, under `promise: false`: each frame goes on at the steps the last one had. A new constant each frame is
+  a jump, which takes its own small steps (tens of them, hundreds where a double layer charges), so for a
+  dragged slider a short `ramp` to the new value is the cheaper way.
 - **`budgetMs`, for a frame.** A finite budget is checked between attempts, including rejected
   steps. The first attempt runs whole, even at `budgetMs: 0`. When the budget is spent, the call
-  returns `ok: true, done: false`, the state and trace to there, and warning `advance.budget`.
+  returns `ok: true, done: false`, the state and trace to there, and warning `advance.budget`. Ten frames in a
+  row stopped so, each asking for a new end, at under half the speed asked, add `advance.behind`.
   If no step passed, the clock stays put and the next trial travels with the state. Resume with
   the same call, its drive named again (`advance({ from: r, to, V: { right: wave }, budgetMs })`): a
   waveform the next call doesn't name is held at its value where the frame stopped, as after any

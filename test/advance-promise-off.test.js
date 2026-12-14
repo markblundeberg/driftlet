@@ -422,9 +422,9 @@ test('promise: false: a call that starts on a knot of its waveform restarts its 
   // twentieth of its mean step. Inside a call a knot is a breakpoint, and the step after it is BE, no
   // BDF2 history straddling the corner; a frame that starts on the knot from the last frame's state had
   // that history across it, and its steps were rejected and shrunk: 24 rejections in the 40 frames, 220
-  // steps, 134 of them in the first frame (2.0/frame-speed). Restarted there, 1 and 217 (131: the corner
-  // itself takes them, one call across the vertex taking 142 steps past it, its first 5e-15 s). The
-  // promised call keeps its history (unchanged).
+  // steps, 134 of them in the first frame (2.0/frame-speed). Restarted there, 6 and 171: the corner itself
+  // takes them, one call across the vertex taking 142 steps past it, its first 5e-15 s, which the frame finds
+  // from the length the last one's had (frames.test.js). The promised call keeps its history (unchanged).
   const dev = compileFacade({ T: 300, library: [semiconductor('Si')],
     regions: [{ name: 'n', material: 'Si', length: units.um(1), donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) }],
     contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: units.nm(1), hmax: units.nm(20) } });
@@ -439,7 +439,7 @@ test('promise: false: a call that starts on a knot of its waveform restarts its 
     if (k === 0) assert.ok(r.diagnostics.be >= 1, `the first frame starts with BE: ${r.diagnostics.be} BE steps`);
     rejected += r.diagnostics.rejected; steps += r.diagnostics.accepted;
   }
-  assert.ok(rejected <= 3, `${rejected} rejections in 40 frames (${steps} steps)`);
+  assert.ok(rejected <= 10 && steps + rejected < 200, `${rejected} rejections in 40 frames (${steps} steps)`);
   // where it ends, against one call from rest to the same time at rtol 1e-6
   const ref = dev.advance({ from: dev.solve(), to: r.time, V, promise: false, rtol: 1e-6 });
   assert.ok(ref.ok, ref.reason);

@@ -68,6 +68,7 @@
 // past an electrode's limiting current: its exhausted species, the limit, V's rate), 'advance.unstable-rest'
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
 // 'advance.budget' (a call budgetMs stopped short of to: the time reached, and a promise over 3× there),
+// 'advance.behind' (frame after frame so stopped, each asking for a new end: the share of the speed asked),
 // 'advance.state-error' (a returned state's carried error over 3× its scale after its reruns, or carried in:
 // where, its ratio, error and scale; floored where concentrationAtol held its level), 'advance.accuracy' (a current or a
 // floating V over 3× its scale by what earlier calls left: what, its error, ratio and carriedIn), 'advance.gauss-fallback'
@@ -356,6 +357,41 @@ export function knots(w, t0, t1) {
   const out = [];
   for (let t = nextKnot(w, t0); t < t1; t = nextKnot(w, t)) out.push(t);
   return out;
+}
+// a waveform's corners: w without the points it runs straight through, its slope the same on both sides to 1e-9 (its
+// first and last points beside a hold: the hold's slope is 0). Where nothing is left, w holds one value: its first point
+const bent = new WeakMap();
+function corners(w) {
+  if (bent.has(w)) return bent.get(w);
+  const { t, values: v } = w, n = t.length, slope = (k) => (k <= 0 || k >= n ? 0 : (v[k] - v[k - 1]) / (t[k] - t[k - 1]));
+  const at = t.map((_, k) => k).filter((k) => {
+    if (w.repeat && (k === 0 || k === n - 1)) return true;
+    const a = slope(k), b = slope(k + 1);
+    return !(Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b))); // (a step's slope is infinite)
+  });
+  const out = { t: at.map((k) => t[k]), values: at.map((k) => v[k]), ...(w.repeat && { repeat: true }) };
+  bent.set(w, out);
+  return out;
+}
+// Whether a page's clock is leaving the run behind. A frame its budget stopped, after which the next asks for another
+// end, is time of the device's never shown; one that asks for the same end again is only a long call in slices, and
+// begins the count afresh, as a frame that reaches its end does. past: the count the state carries, { to, frames, ran,
+// spans, moved } (s of the device's time, the last frames' weighing most: what was run, the frames' own spans, and what
+// the ends moved on by) → { state, said }, the warning after BEHIND such frames in a row that ran under half of what was
+// asked; null where this frame reached its end. A page whose ends follow a clock asks what they move on by, one that counts
+// each from the state it reached asks the span (its ends move on by what was run alone).
+const BEHIND = 10;
+function behind(past, raw, t0, t1) {
+  if (!raw.diagnostics?.budget?.stopped) return null;
+  const went = raw.state.time - t0;
+  if (!past || past.to === t1) return { state: { to: t1, frames: 0, ran: 0, spans: 0, moved: 0 } };
+  const state = { to: t1, frames: past.frames + 1, ran: 0.9 * past.ran + went, spans: 0.9 * past.spans + t1 - t0, moved: 0.9 * past.moved + t1 - past.to }, { frames } = state;
+  const speed = state.ran < 0.5 * state.moved ? state.ran / state.moved : state.ran / state.spans;
+  if (frames < BEHIND || !(speed < 0.5)) return { state };
+  const by = Number(went.toPrecision(2)), share = speed < 1e-3 ? 'under 0.1%' : `about ${fig(100 * speed, 2)}%`;
+  return { state, said: { code: 'advance.behind', speed, frames, ...(by > 0 && { by }), message: `This computer can't keep up: the run is going at ${share} of the speed asked for. What it shows is right, only later than it should be.`,
+    fix: `Ask each frame for less of the device's time, no more than it reaches: ${by > 0 ? `by: ${fig(by, 2)} here` : 'this one took no step'}. Or lighten the steps: promise: false, a larger rtol, a coarser grid.`,
+    detail: `${frames} frames in a row were stopped by their budgetMs and the next asked for a new end: of the device's time asked for, ${share} was run (this frame ${went} s of ${t1 - t0} s)` } };
 }
 // whether t is one of w's knots, to the bit
 const onKnot = (w, t) => { const P = periodOf(w), q = P > 0 ? Math.max(0, Math.floor((t - w.t[0]) / P)) : 0; return [q - 1, q, q + 1].some((qq) => qq >= 0 && (P > 0 || qq === 0) && w.t.some((_, k) => knotAt(w, P, qq, k) === t)); };
@@ -757,6 +793,7 @@ export function retime(from, t) {
   }
   if (s.waves?.on) out.waves = { ...s.waves, on: s.waves.on.map((w) => ({ ...w, to: w.to === null ? null : by(w.to) })) };
   if (s.stepRetry?.open) out.stepRetry = { ...s.stepRetry, open: { ...s.stepRetry.open, from: t } };
+  if (Number.isFinite(s.behind?.to)) out.behind = { ...s.behind, to: by(s.behind.to) };
   if (Number.isFinite(s.energy?.from)) out.energy = { ...s.energy, from: by(s.energy.from) };
   if (Array.isArray(s.impulses)) out.impulses = s.impulses.map((p) => ({ ...p, time: p.time === was ? t : by(p.time) }));
   // (the same state on another clock: its device's, for carry)
@@ -1023,9 +1060,17 @@ export class CompiledDevice {
       // (each knot is asked for as the steps come to it. And t0 is one, under promise: false, where the call starts on a
       // knot from a state with a step history: the history is of the other side of the corner, and the steps restart there
       // with BE, as at a knot inside a call, so a chain of frames meets the corner as the straight call does, rather than
-      // rejecting steps whose BDF2 history spans it. A promised call keeps its history there: the same change would move
-      // its results)
-      options.breakpoints = { start: options.promise === false && from?.history?.step !== undefined && waves.some(({ w }) => onKnot(w, t0)), after: (t) => waves.reduce((least, { w }) => Math.min(least, nextKnot(w, t)), Infinity) };
+      // rejecting steps whose BDF2 history spans it. A point it runs straight through is none, there or inside the call.
+      // A promised call keeps its history at t0, and every point as a knot: either change would move its results)
+      options.breakpoints = { start: options.promise === false && from?.history?.step !== undefined && waves.some(({ w }) => onKnot(w, t0)), after: (t) => {
+        for (let at = t; ;) {
+          const e = waves.reduce((least, { w }) => Math.min(least, nextKnot(options.promise === false ? corners(w) : w, at)), Infinity);
+          // (a corner a rounding short of the call's end, as a table counted from r.time ends beside a to counted from 0, is the
+          // end: a segment of one tick of the clock is no time to step in. A jump there is still a jump)
+          if (!(e < t1 && t1 - e <= 4 * Number.EPSILON * Math.abs(t1)) || waves.some(({ w }) => waveAt(w, e, 'left') !== waveAt(w, e, 'right'))) return e;
+          at = e;
+        }
+      } };
       // (linear between its knots, each a breakpoint: no step cap to sample it by, advance's linearDrive)
       options.linearDrive = true;
     }
@@ -1055,6 +1100,8 @@ export class CompiledDevice {
       const dropped = (from?.waves?.on ?? []).filter(({ k, name }) => !(k === 'light' ? ['light'] : ['V', 'I', 'R']).some((kind) => ctl[kind]?.[name] !== undefined));
       if (dropped.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...dropped.map(({ k, name, to }) => ({ code: 'advance.waveform-dropped', message: `${k === 'light' ? `Light '${name}'` : `'${name}'`} was following a waveform and has stopped: it just stays at ${amount(k, held(k, name))}.`, fix: `This call doesn't name it: pass the wave again, ${k}: { ${name}: wave }, or name the value to hold.`, detail: `${k}.${name}: the call this state came from drove it by a waveform that goes on ${to === null ? '(it repeats)' : `to t=${to} s`} past where that call stopped, t=${t0} s, and this call doesn't name ${name}, so it holds the wave's value there, ${held(k, name)}, throughout: to continue the wave, pass it again (advance({ from: r, to, ${k}: { ${name}: wave }, budgetMs }), as each frame of a loop does); to hold it, name the value (${k}: { ${name}: ${held(k, name)} })`, where: `${k}.${name}` }))] };
     }
+    const late = raw.ok && behind(from?.behind, raw, t0, t1);
+    if (late) { raw.state.behind = late.state; if (late.said) raw = { ...raw, warnings: [...(raw.warnings ?? []), late.said] }; }
     const extra = { start: from ? 'from' : 'cold', ...(raw.trace && { trace: traceOf(raw.trace, opts.record?.probes?.length) }) };
     if (raw.ok) extra.state = raw.state;
     const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to').replace(/\brecord\.at\b/g, 'record.times'), this.#meta) }, extra, { from, controls: ctl, waves, t0, t1: raw.ok ? raw.state.time : t1 });
