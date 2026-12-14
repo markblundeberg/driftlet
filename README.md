@@ -15,23 +15,34 @@ you drag a slider.
 
 [Live demos](https://marklundeberg.com/driftlet/demos/) · [one-file starter](https://marklundeberg.com/driftlet/demos/starter.html) · [npm](https://www.npmjs.com/package/driftlet) ·
 [reading level diagrams](docs/visualization.md) · [device reference](docs/device.md) ·
-[agent guide](llms.txt) · [from 1.x](docs/migration.md) · [changelog](CHANGELOG.md)
+[guide for AIs](https://marklundeberg.com/driftlet/llms.txt) · [from 1.x](docs/migration.md) · [changelog](CHANGELOG.md)
 
 | | | |
 |---|---|---|
 | [![pn junction](demos/screenshots/pn.png)](https://marklundeberg.com/driftlet/demos/pn.html) | [![Daniell cell](demos/screenshots/daniell.png)](https://marklundeberg.com/driftlet/demos/daniell.html) | [![action potential](demos/screenshots/axon.png)](https://marklundeberg.com/driftlet/demos/axon.html) |
 | **A pn junction**: bands and quasi-Fermi levels under bias, against Shockley | **A Daniell cell** discharging through a load, its salt bridge leaking ion by ion | **An action potential**: Hodgkin and Huxley's channels and the ions they let through |
 
-**One kind of physics.** Those look like different subjects, but underneath they're the same one.
-Each is a cast of species (electrons, holes, ions, neutral molecules) that drift and diffuse, each
-down its own electrochemical potential; their charge sets the electric field, reactions turn one
-into another, and at interfaces they pass from one material to the next or are stopped. A pn
-junction is electrons and holes in silicon. A silver electrode is Ag⁺ and NO₃⁻ in water, with Ag⁺
-trading places with the metal's electrons at its surface. A nerve is Na⁺ and K⁺ on either side of a
-membrane, crossing it through channels that open with voltage. Even the levels each field draws are
-one quantity: a quasi-Fermi level, an electrode potential and a Nernst potential are each a
-species' electrochemical potential. driftlet solves that one problem, in steady state, in time, as
-small-signal impedance and as linear stability, so a new field is mostly a new cast, and the work
+**Ask your AI.** It can build you a page like these: paste this, with your own question, into one that
+can write a web page. Check what it tells you, as you would anyone.
+
+```text
+Explain this with a live simulation I can play with: why does a solar cell's voltage barely change when the light dims, while its current drops?
+
+Write it as one HTML file, using the driftlet library. First open https://marklundeberg.com/driftlet/llms.txt and read all of it. If you can't, tell me, and I'll paste it here.
+
+Let driftlet compute the curve my question is about, with any formula beside it as a check. Say next to the picture what is simulated and what is left out. I'm curious, but not an expert.
+```
+
+**One kind of physics.** A junction, a battery and a nerve look like different subjects, but
+underneath they're the same one. Each is a cast of species (electrons, holes, ions, neutral molecules)
+that drift and diffuse, each down its own electrochemical potential; their charge sets the electric
+field, reactions turn one into another, and at interfaces they pass from one material to the next or
+are stopped. A pn junction is electrons and holes in silicon. A silver electrode is Ag⁺ and NO₃⁻ in
+water, with Ag⁺ trading places with the metal's electrons at its surface. A nerve is Na⁺ and K⁺ on
+either side of a membrane, crossing it through channels that open with voltage. Even the levels each
+field draws are one quantity: a quasi-Fermi level, an electrode potential and a Nernst potential are
+each a species' electrochemical potential. driftlet solves that one problem, in steady state, in time,
+as small-signal impedance and as linear stability, so a new field is mostly a new cast, and the work
 that makes it reliable in one field makes it reliable in the others.
 
 **Built to be relied on.** In real devices concentrations span 30 orders of magnitude and double
@@ -42,11 +53,6 @@ wrong number never reaches a plot unannounced. Every physics feature is tested a
 result or an independent code, and random devices are put through solves, transients and impedance
 with every result checked. [How far to trust it](docs/reliability.md) has the details, the numbers
 and the known limits.
-
-**Status: 2.x.** A new API: a device is plain data, `compile()` makes it immutable, and each call
-starts from a state you pass. A 1.x script fails on first use with a message naming its 2.0 form,
-and [the migration page](docs/migration.md) maps every 1.x spelling and the few answers that
-moved.
 
 ## Install
 
@@ -64,12 +70,8 @@ Or straight from a CDN in a page, pinned to a version:
 `https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/index.js` (and `dist/kit.js`, `dist/plot.js`,
 `dist/worker.js`): a bundle the entries share, a few files to fetch where `src/`, the same code
 unbundled, is about ninety. Take every entry from one place. TypeScript declarations ship in the
-package. Whole pages to copy, each in one file: [a pn junction with a bias slider](https://marklundeberg.com/driftlet/demos/starter.html),
-[an electrode's double layer, with ions that take space](https://marklundeberg.com/driftlet/demos/double-layer-starter.html),
-[that double layer charging after a voltage step](https://marklundeberg.com/driftlet/demos/charging-starter.html), and
-[a solar cell's I–V curve](https://marklundeberg.com/driftlet/demos/solar-starter.html). Writing a
-page with an AI agent? Give it the guide written for agents, as plain
-text: <https://marklundeberg.com/driftlet/llms.txt>.
+package. Whole pages to copy, each in one file:
+[the starters](https://marklundeberg.com/driftlet/demos/#starters).
 
 ## A semiconductor junction
 
