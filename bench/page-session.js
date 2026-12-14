@@ -296,6 +296,8 @@ export function knotsOf(w, a, b) {
   const n = w.t.length, P = w.t[n - 1] - w.t[0], all = [];
   if (w.repeat) for (let q = Math.floor((a - w.t[0]) / P) - 1; q <= Math.ceil((b - w.t[0]) / P) + 1; q++) w.t.forEach((t, j) => all.push([t + q * P, w.values[j]]));
   else w.t.forEach((t, j) => all.push([t, w.values[j]]));
+  // (one cycle's end and the next one's start are one time, but for their rounding)
+  for (let j = 1; j < all.length; j++) if (all[j][0] - all[j - 1][0] < 1e-9 * (P || 1)) all[j][0] = all[j - 1][0];
   const at = (x, right) => {
     if (x < all[0][0]) return all[0][1];
     let j = right ? all.findLastIndex(([t]) => t <= x) : all.findLastIndex(([t]) => t < x);
@@ -428,6 +430,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       const u = r.state.controls;
       s.controls.forEach((c, j) => {
         const behind = c.kind === 'V' ? s.controls.findIndex((q) => q.kind === 'R' && q.terminal === c.terminal) : -1;
+        if (behind >= 0 && wave?.[j]) return; // (its source at the wave's value)
         if (behind >= 0) { const { V, current } = r.terminals[c.terminal]; if (!(Math.abs(at[j] - V - current * at[behind]) < 1e-6 * Math.max(1, Math.abs(at[j])) + 1e-3 * Math.abs(current * at[behind]))) fault('picture', "the load's volts aren't Ohm's", { text: `${c.terminal} at ${V} V passing ${current} behind ${at[behind]} from ${at[j]} V` }); } else
         if (c.kind === 'V' && !wave?.[j] && !(Math.abs(r.terminals[c.terminal].V - at[j]) < 1e-6 * Math.max(1, Math.abs(at[j])))) fault('picture', "the answer isn't at the slider's voltage", { text: `${c.terminal} at ${r.terminals[c.terminal].V}, the slider at ${at[j]} V` });
         if (c.kind === 'I' && !wave?.[j] && !(Math.abs(r.terminals[c.terminal].current - at[j]) <= 1e-2 * Math.abs(at[j]) + 1e-9 * s.area + 1e-6 * gross)) fault('picture', "the answer isn't at the slider's current", { text: `${c.terminal} passes ${r.terminals[c.terminal].current}, the slider at ${at[j]}` });
@@ -747,6 +750,8 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
           // (the range a page's chart has: the swing for a voltage, from zero for a current)
           const range = of === 'V' ? Math.max(hi - lo, 0.01) : Math.max(most, 1e-2 * loudest, 1e-6 * gross, 1e-9 * s.area);
           rows(n, of).forEach((v, j) => {
+            // (on a jump, either side's reading is the curve's)
+            if (near && [...jumps].some((x) => Math.abs(x - times[j]) < 1e-7 * (to - from))) return;
             const about = [ref[j], ...sides(times[j], near).map((x) => all[row(x)]).filter(Number.isFinite)], far = Math.max(0, Math.min(...about) - v, v - Math.max(...about)) / range;
             // (a current as small as the reference's own scale, rtol·|I| + currentAtol, is nobody's reading)
             if (of === 'current' && far * range < 4 * (call.trace.terminals[n].currentScale?.[row(times[j])] ?? 0)) return;
