@@ -450,6 +450,8 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       const why = info?.reason ?? info?.error;
       if (plant === 'mute' && info) info = { ...info, code: undefined };
       if (!info || !why) fault('error', `a failure with no reason (${where})`);
+      // (more of one species than its statistics' sites hold: the slider's end, and the library says which)
+      else if (info.error && /no composition of/.test(why)) fault('refused', `no such composition (${where}): a limit`, { text: why });
       else if (info.error || info.thrown) fault('error', `${info.thrown ? 'threw' : 'refused as a wrong call'} (${where}): ${plain(why)}`, { text: why });
       else if (!info.code || !why.includes(info.code)) fault('error', `a refusal without its code (${where})`, { text: why });
     }
@@ -620,7 +622,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       paint(out.r, out.info);
       if (out.r && s.record) recorded(out.r, o, t0);
       if (out.r) lateness(out.r, out.info, t0, to);
-      seg ??= { until: until && { ...until }, r0, R: [...at], tracks: given.map(() => new Track(1e-9 * s.by)), ends: [], rows: [], steps: 0, cpu: 0 };
+      seg ??= { until: until && { ...until }, r0, R: [...at], tracks: given.map(() => new Track(1e-9 * s.by)), ends: [], rows: [], either: new Set(), steps: 0, cpu: 0 };
       if (!out.r) {
         const tried = { ...seg, tracks: given.map((g, i) => { const t = new Track(1e-9 * s.by); t.t = [...seg.tracks[i].t]; t.values = [...seg.tracks[i].values]; t.add(g.knots, to); return t; }) };
         await frameRefused(out.info, tried, given, to);
@@ -631,7 +633,11 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       given.forEach((g, i) => seg.tracks[i].add(g.knots, r.time));
       const done = r.time >= to - 1e-9 * Math.abs(to);
       used = given.reduce((all, g) => { if (g.whole) { all[g.j] = knotsOf(g.knots.length ? { t: g.knots.map((q) => q[0]), values: g.knots.map((q) => q[1]) } : at[g.j], t0, r.time).at(-1)[1]; return all; } const k = g.knots.at(-1), p = g.knots[0]; all[g.j] = done || g.knots.length === 1 ? k[1] : g.knots.length === 2 ? p[1] + ((k[1] - p[1]) * (r.time - t0)) / (to - t0) : r.time - t0 > kick.width * (to - t0) ? at[g.j] : at[g.j] + kick.by; return all; }, {});
-      seg.ends.push(r.time); seg.rows.push(r); seg.steps += (d.accepted ?? 0) + (d.rejected ?? 0); seg.given = given;
+      // (a frame its budget ended before its clock moved, on a drive's jump: a chart has no width to draw it in. And one ending on a jump of the wave it was given, but for a
+      // rounding, may read either side: no row of it is held to a call's)
+      const tick = 1e-9 * s.by, moved = r.time - (seg.ends.at(-1) ?? seg.r0.time ?? 0) > tick, corner = given.some((g) => { const v = g.knots.filter(([t]) => Math.abs(t - r.time) < tick).map(([, q]) => q); return v.some((q) => q !== v[0]); });
+      if (moved || r.stopped) { if (corner) seg.either.add(seg.ends.length); seg.ends.push(r.time); seg.rows.push(r); }
+      seg.steps += (d.accepted ?? 0) + (d.rejected ?? 0); seg.given = given;
       seen(r); good = [...at]; last = r;
       if (done && !r.stopped) faithful(r);
       if (r.stopped) seg.stopped = r.stopped;
@@ -703,7 +709,10 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       if (g.stopped) {
         const V = g.rows.at(-1).terminals[terminal][of];
         if (Math.abs(V - level) > 2e-3 && Math.abs(V - last2[0].terminals[terminal][of]) < 0.5 * Math.abs(level - last2[0].terminals[terminal][of])) fault('frames', 'a run stopped short of the level it was watched for', { size: Math.abs(V - level) / 0.25, text: `${terminal} at ${V} V, the level ${level}` });
-        if (!one.stopped) { if (more > slack) fault('frames', 'frames stopped at a level one call goes past', { text: `${terminal} at ${level} V: stopped at ${at1} s; one call ran to ${one.time}` }); } else if (Math.abs(one.time - at1) > slack) fault('frames', "frames stop at another moment than one call's", { size: Math.abs(one.time - at1) / (at1 - from), text: `at ${level} V after ${at1 - from} s, one call after ${one.time - from} s` });
+        if (!one.stopped) { if (more > slack) fault('frames', 'frames stopped at a level one call goes past', { text: `${terminal} at ${level} V: stopped at ${at1} s; one call ran to ${one.time}` }); } else if (Math.abs(one.time - at1) > slack) {
+          // (without the promise, one call may stop as far off)
+          const own = s.promise ? null : page.local().advance(asCall(on(more), { to: at1 + more, promise: false, numerics: REF, until: g.until.ask }));
+          fault(own?.ok && own.stopped && Math.abs(own.time - at1) < 0.5 * Math.abs(one.time - at1) ? 'loose' : 'frames', "frames stop at another moment than one call's", { size: Math.abs(one.time - at1) / (at1 - from), text: `at ${level} V after ${at1 - from} s, one call after ${one.time - from} s` }); }
       } else if (one.stopped && at1 - one.time > slack) fault('frames', "frames ran past a level one call stops at", { size: (at1 - one.time) / (at1 - from), text: `${level} V on ${terminal}: one call stops at ${one.time} s, the frames are at ${at1}` });
     }
     // a stretch begun at a steady state, on a grid twice as fine: the state solved there, the same drive as one call
@@ -762,6 +771,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
           // (the range a page's chart has: the swing for a voltage, from zero for a current)
           const range = of === 'V' ? Math.max(hi - lo, 0.01) : Math.max(most, 1e-2 * loudest, 1e-6 * gross, 1e-9 * s.area);
           rows(n, of).forEach((v, j) => {
+            if (g.either.has(j)) return;
             const about = [ref[j], ...(near ? all.filter((y, i) => Math.abs(call.trace.t[i] - times[j]) <= 1.001 * near && Number.isFinite(y)) : [])], far = Math.max(0, Math.min(...about) - v, v - Math.max(...about)) / range;
             // (a current as small as the reference's own scale, rtol·|I| + currentAtol, is nobody's reading)
             if (of === 'current' && far * range < 4 * (call.trace.terminals[n].currentScale?.[row(times[j])] ?? 0)) return;
