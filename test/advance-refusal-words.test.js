@@ -100,30 +100,30 @@ test('a budget spent in a current\'s rerun says it was the rerun, what set it of
   // time; the rerun, its steps capped to that current's e-fold time, spent 99,986 steps to a fifth of the way.
   // currentAtol 1e-8 A/m² runs with no rerun (2.0/refusal-audit's B1). Here a budget of 20,000.
   const c = chain('mos 49', { maxAttempts: 20000 });
-  assert.equal(c.ok, false);
-  assert.match(c.r.detail, /^step budget exhausted at t=.*, in the call's rerun: its first run reached to in \d+ steps with (left|right)'s current .*× its scale .* and the rerun's steps were capped to that current's e-fold time, which follows its scale: the steps were being accepted, .*: a larger currentAtol, or rtol, loosens the cap; or a larger numerics\.maxAttempts reaches further/);
+  // (the first run stands: its error is small beside the 3·10⁸ A/m² the switch passed. The failed rerun's words are kept beside it)
+  assert.ok(c.ok, c.r?.reason);
+  assert.match(c.last.diagnostics.rerun.failed, /^step budget exhausted at t=.*, in the call's rerun: its first run reached to in \d+ steps with (left|right)'s current .*× its scale .* and the rerun's steps were capped to that current's e-fold time, which follows its scale: the steps were being accepted, .*: a larger currentAtol, or rtol, loosens the cap; or a larger numerics\.maxAttempts reaches further/);
   const fixed = chain('mos 49', { maxAttempts: 20000, currentAtol: 1e-8 });
   assert.ok(fixed.ok, fixed.r?.reason);
   // and a chain's call after a rerun, its state carrying the cap on (cell 42's fifth call reruns): the sixth at
-  // a budget of 20 says its steps were capped and why (mos 138's third call of 13 spent its budget so, unsaid)
+  // a budget of 4, too few without the cap as well, says its steps were capped and why (mos 138's third call of 13 spent its budget so, unsaid)
   const five = chain('cell 42', {}, 5);
   assert.ok(five.ok && five.results[4].diagnostics.rerun && five.last.state.carried.capped, 'cell 42\'s fifth call reruns and carries its cap on');
   const rec = drawn['cell 42'], call = rec.scenario.calls[5];
-  const r = compile(rec.def).advance({ from: five.last, to: call.to, ...call.controls, rtol: rec.rtol, numerics: { maxAttempts: 20 } });
+  const r = compile(rec.def).advance({ from: five.last, to: call.to, ...call.controls, rtol: rec.rtol, numerics: { maxAttempts: 4 } });
   assert.equal(r.ok, false);
   assert.match(r.detail, /, its steps capped to a current's e-fold time, a rerun's cap the state carried on from an earlier call \(state\.carried\.capped\), which follows the current's scale: .*a larger currentAtol, or rtol, loosens the cap/);
 });
 
-test('a current over its promise that no rerun brings down names what holds it: currentAtol, as its error and its scale both go as rtol', () => {
-  // react 65: a jump takes its current from 121 to −3.4 A/m²; the error carried in, 0.25× the scale before it,
-  // is 9× the scale after (against a run at rtol/100, 8.5–8.9×: true), and the three reruns leave it there
-  const c = chain('react 65');
-  assert.equal(c.ok, false);
-  assert.equal(c.n, 22);
-  assert.match(c.r.detail, /after 3 reruns, .* \(9\.\d\d× before, 9\.\d\d× capped\); the reruns didn't bring it down, so it is no error of this call's steps but what came in with the state, judged here against a smaller current's scale \(.*\): a numerics\.currentAtol of about (\S+) A\/m² holds it, or the calls before at a tighter rtol$/);
-  const atol = +c.r.detail.match(/a numerics\.currentAtol of about (\S+) A\/m²/)[1];
-  const fixed = chain('react 65', { currentAtol: atol });
-  assert.ok(fixed.ok, `call ${fixed.n}: ${fixed.r?.reason}`);
+test('a jump that takes a current from large to small doesn\'t end the chain on the error the large one left: it is said, and currentAtol takes the warning away', () => {
+  // react 65: at its 22nd call a jump takes its current from 121 to −3.4 A/m²; the error carried in, 0.25× the scale before it,
+  // is 9× the scale after (against a run at rtol/100, 8.5–8.9×: true), and the three reruns leave it there. 2.8.0 refused
+  const c = chain('react 65'), said = (q) => q.results.flatMap((r, k) => r.warnings.filter((w) => w.code === 'advance.accuracy').map((w) => ({ ...w, call: k + 1 })));
+  assert.ok(c.ok && c.n === 33, `call ${c.n}: ${c.r?.reason}`);
+  const all = said(c), [w] = all;
+  assert.ok(w.call === 22 && w.ratio > 8 && w.ratio < 10 && w.largest > 120 && w.note, JSON.stringify(w));
+  const fixed = chain('react 65', { currentAtol: Math.abs(w.error) / 2 });
+  assert.ok(fixed.ok && said(fixed).length < all.length && !said(fixed).some((x) => x.call === 22), `call ${fixed.n}: ${fixed.r?.reason}`);
 });
 
 // A cold call at a held current starts from the device at rest; where no rest is found (stress's react 3: solutions that complex in three regions, an electrode in one at no

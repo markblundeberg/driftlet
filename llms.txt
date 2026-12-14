@@ -189,7 +189,7 @@ Say so to the person before building.
   its gate stack or its channel, never both (pinch-off is 2D); a BJT along its emitter–base–collector axis; one
   particle of a porous electrode.
 - **No tunnelling, impact ionisation or high-field mobility.** A Zener, avalanche or tunnel diode's reverse
-  branch stays flat, and a short channel's carriers outrun their saturation velocity (~1e5 m/s), every check
+  branch stays flat (past breakdown, warning `transport.breakdown`), and a short channel's carriers outrun their saturation velocity (~1e5 m/s), every check
   passing.
 - **No memory in a film of moving vacancies.** What a pulse wrote diffuses back at `I: 0`, D being constant: a
   volatile memristor. (A uniform film reads the same pushed either way: give its `c0` a slope.)

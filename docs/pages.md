@@ -356,7 +356,7 @@ Maxwell–Stefan mixtures, which have no one D.
 
 - Across a boundary the one-way fluxes have the result's flux as their difference and
   Scharfetter–Gummel's exchange as their product, which gives a dot in a flat potential the
-  diffusivity D. Where a link passes the species at a rate (a membrane's permeability or
+  diffusivity D (in a battery's host D·(1 − θ): a hop needs a free site). Where a link passes the species at a rate (a membrane's permeability or
   conductance; a contact's conductance, exchange or velocity), the dots cross at the link's own
   one-way fluxes, Ussing's unidirectional fluxes, as a tracer experiment counts them
   ([what that assumes](visualization.md#dots-and-what-their-traffic-assumes)).

@@ -230,7 +230,7 @@ terminal-cuts-work.test.js.
 ### Electrodes
 
 A conductor is a material `{ conductor: { species, conductivity } }`: one charged carrier, no ε, μ°
-or cRef, φ undefined inside. Its region is one cell (two where it's the whole device, so that a wire held at two voltages has a level to solve for) that stores nothing, its segments ohmic
+or cRef, φ undefined inside. Its region is one cell (two where it's the whole device and has no port, so that a wire held at two voltages has a level to solve for) that stores nothing, its segments ohmic
 channels, and its contact holds its carrier with no φ law. A face beside it is capacitive, with a
 `zeroCharge`, or uncharged (`phi: 'neutral'`). In [the face's terms](#faces) k = 2: the metal's
 plane carries the carrier's level and no φ of its own, and the middle gap holds C and the dipole
@@ -815,6 +815,16 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
   over by what came in, this call's own share within 3×, it warns (`advance.accuracy`) up to a tenth of the
   current or V_T, past which the linearized estimate isn't taken at its word and it refuses. **Rejected:
   refusing there always:** a page stepping a decay in forty frames was refused at the 34th, 16 µV off.
+  (What came in can reach a current only later in the call, from slow parts of the state, so a rerun carries it alone
+  whatever it reads at the start.)
+- **A small current after a large one.** What was made of its error while a current was large outlasts the current, and no rerun
+  cuts it: on the double-layer template under a square wave, 2·10⁻⁷ A/m² in a record that reaches 37, refused at 3.4× the scale. So after the reruns a
+  current over its promise is returned all the same, with `advance.accuracy`, where the error is within 3·rtol of the largest current
+  reported at that terminal: this call's record, and the calls' before (`state.carried.largest`, a peak hold like a potential's excursion); or of one that passed
+  between two reports, up to a tenth of the reading. On twelve calls the page fuzzer found refused, the estimate was within 15% of the error a run at rtol 10⁻⁶ shows on nine, 1.6 times it on one, and
+  far over it on two, read a rounding after a jump, which refuse still. **Rejected: that largest as the promise's own scale,** which would loosen runs that keep it now.
+- **A rerun that fails** (its steps follow a current's e-folds, or are cut by a share) leaves the run before it, where that one
+  stands: within 3×, or with an error that can be said. And a cap a rerun left for the next call is dropped where that call fails under it.
 - **After a kink** the BE step carries its halves' Richardson, and the first BDF2 step takes its F̈
   inside the step. **Rejected: the Taylor defect, or one through the breakpoint's rate:** each
   counts a relaxation the step damps as truncation, hundreds of times the truth. **Rejected for that
@@ -1533,6 +1543,7 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 | Code | Said where |
 | --- | --- |
 | `limit.depleted` | a held current past what a species can carry. `solve`: the ramp up to it closed to within 1% on a stall whose last state had an electrode's reactant under 1% of its most, or had lost (1000-fold) ions that carry at least half the current there. `advance`: the state it stopped at has run out, and that ramp from it runs out of the same thing in the same place, or the contact's only carrier is gone. What was as scarce at the start doesn't count, nor a semiconductor's carriers. Either's current is the grid's less what its cells passed over the solution's (`gridPasses`). Held at either: an analytic layer past its form where all its ions are under 1% of their most in the region (`drained`), the current the one at the face |
+| `limit.saturated` | a steady held current that electrons and holes don't supply ([how](#a-current-that-levels-off)) |
 | `limit.full` | a host's surface within 1e-4 of full or empty, where this call drove it |
 | `steady.charging` | a held current with no way out of the device: no steady state |
 | `steady.filling` | a light that makes (or uses up) what no reaction, contact or free current takes back: no steady state, whatever its rate |
@@ -1543,6 +1554,22 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 | `impedance.no-dc`, `impedance.not-found`, `stability.undecided`, `stability.modes`, `stability.counted`, `stability.failed` | Z without limit at 0 Hz; a frequency lost; a verdict not reached (`ok` can be true), reached beside an incomplete list of modes, or counted at a driven terminal |
 | `branch.start`, `branch.stopped`, `branch.steps`, `branch.mismatch` | the trace can't start, is lost, spends its steps, or its marks don't add up |
 | `from.unsteady`, `carry.not-found`, `drive.unsupported`, `call.refused` | a state that isn't steady enough; a carry that found no state; a current held at a kind of contact not yet solved; the call itself |
+
+#### A current that levels off
+
+A lit cell passes its photocurrent whatever the reverse voltage, and a junction what leaks through it. A held current past that
+has a steady state at best at thousands of volts (the solar demo, photocurrent 250 A/m², at −262: −1671 V), and the ramp towards one
+took up to a minute to lose it. So where a ramp's step in a held current first fails, on a device with electrons and holes,
+`saturates` (steady.js) holds that terminal at a voltage instead: 10 V the way the current pulls, 5 and 2.5. Where the last 5 V
+add under 0.75 of a straight line's share the current levels off, and the voltage the one asked needs is read off those
+three points: along √V where the growth falls off (a depletion layer's generation, which grows with its width), else along the last chord.
+Past 50 V it's refused, with the current at 10 V and that voltage. √V is the fastest such a leak grows once it is across
+its region, so the true voltage is further: 67 V said for −260 A/m², 185 found. A bar's current never levels off, and a diode's forward
+current bends the other way. An answer found all the same (from a near state, or no step failed) stands, and says `transport.breakdown`.
+
+The field that warning asks about is a rule, for light doping: silicon 3·10⁵ V/cm, germanium 1·10⁵, gallium arsenide 5·10⁵, gallium nitride
+2.8·10⁶, each within a third or so of the usual values (from memory). On Sze's one-sided junctions in silicon (300 V at 10¹⁵ cm⁻³, 60 V at 10¹⁶) it
+speaks from between a third of the breakdown voltage and 1.4 times it (saturation.test.js).
 
 refusal-words.test.js makes the kinds happen, holds each reason to its length and words, does what its `fix`
 says on the same device, and holds `limit.depleted` to closed-form limiting currents: add a new kind there.
@@ -1594,6 +1621,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the concentration its fluxes should use up, Σ\|N\|h/D, and the cells don't, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
 | `grid.front` | a transient: a surface's first cell keeps over half the flux that crosses it | |
 | `statistics.debye-huckel` | \|ln γ\| or κa past 1 | |
+| `transport.breakdown` | a region with e⁻ and h⁺: over 10 V across contiguous cells past the field its gap stands, 3·10⁷ V/m·(E_g/1.12 eV)² (conditions.js `brokenDown`) | |
 | `statistics.degenerate` | an ideal band carrier past a quarter of its c_ref | its voltage off by 5 mV or less |
 | `statistics.concentrated` | an ideal solution's solutes past 10 mol/L at a node, or past 20 at an analytic layer's plane | |
 | `mixture.compression` | a Maxwell–Stefan region's ε past 1e-6 (a liquid), 1e-2 (a gas) | |
@@ -1606,7 +1634,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `advance.budget` | `budgetMs` stopped it short of its end | where its promise holds there |
 | `advance.behind` | 10 frames in a row stopped by `budgetMs`, each asking for a new end, at under half the speed asked (`state.behind`); past that, a clock stopped at the run's end goes on being counted | |
 | `advance.state-error` | the returned state's carried error over 3× its scale; `floored` where `concentrationAtol` held its level, so that a lower floor is the cure, not rtol | under 1% (0.01 RT) |
-| `advance.accuracy` | a current or a floating V over 3× its scale by what earlier calls left | under 1% (of the current, or of V_T) |
+| `advance.accuracy` | a current or a floating V over 3× its scale by what earlier calls left, or a current by what is small beside its largest | under 1% (of the current, or of V_T) |
 | `advance.current-resolution` | a current within the promise only through the resolution its scale adds | under 1% |
 | `advance.current-unestimated`, `advance.estimate-lost` | a current with no error estimate, or one lost, where no promise refuses it | |
 | `advance.split-unread` | a source's terminal whose conduction and displacement couldn't be told apart: NaN, and the current stands | always |

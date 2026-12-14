@@ -753,7 +753,7 @@ function carryRun(model, old, state, shaped = old, start = false) {
     ...(gaussAllowance && { gaussAllowance }),
     // (a switch of a terminal's drive is the same device, so its run goes on; an edit's or a regrid's begins one)
     ...(switchOnly && state.energy && { energy: energyOnto(model, old, state.energy) }),
-    ...(E ? { carried: { E, efolds: was.efolds ?? 0, ...(was2 && !colOf.includes(-1) && { excursion: { from: exFrom, refs: exRefs, most: exMost } }), ...(was.capped && { capped: true }) } } : was?.lost ? { carried: { lost: was.lost } } : was?.unpromised && { carried: { unpromised: true } }),
+    ...(E ? { carried: { E, efolds: was.efolds ?? 0, ...(was2 && !colOf.includes(-1) && { excursion: { from: exFrom, refs: exRefs, most: exMost } }), ...(was.largest && { largest: was.largest }), ...(was.capped && { capped: true }) } } : was?.lost ? { carried: { lost: was.lost } } : was?.unpromised && { carried: { unpromised: true } }),
   };
   // Rule 3a: nothing stores a charge there, so φ and V̂ answer to the currents. They are one step's, of no length to speak of, and they alone: every
   // amount stays, its level with the φ beside it, and the state goes on the rows again
