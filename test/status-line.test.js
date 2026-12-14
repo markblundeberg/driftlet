@@ -41,10 +41,10 @@ test('one line for several of a code: the most severe, and how many more', () =>
 
 test('a failure\'s reason, by its result, by live\'s info and by the error a page threw of it; any other error is the page\'s own', async () => {
   const dev = compile(diode()), bad = dev.solve({ from: dev.solve(), I: { right: -1 } });
-  assert.equal(bad.ok, false); assert.equal(bad.code, 'solve.not-found');
+  assert.equal(bad.ok, false); assert.equal(bad.code, 'limit.saturated');
   const { value, said } = heard(() => [bad, new Error(bad.reason)].map((x) => statusLine(x)));
   assert.deepEqual(value, [bad.reason, bad.reason]);
-  assert.match(bad.reason, / \(solve\.not-found\)$/);
+  assert.match(bad.reason, / \(limit\.saturated\)$/);
   assert.deepEqual(said.map(([how, text]) => [how, text.includes(bad.fix)]), [['warn', true]]);
   const seen = [], lv = live(diode(), { onresult: (r, info) => seen.push(heard(() => statusLine(info)).value) });
   await lv.ready; await lv.set({ I: { right: -1 } }); await lv.set({ V: { top: 1 } }); const back = await lv.set({ V: { right: 0.3 } });

@@ -112,7 +112,8 @@
 // each within its share of work (TRY): a walk in the drive from the state given; the cold start with Newton's steps in densities, from the other end, a walk
 // from where it does solve cold, and the march from any start that solves (diagnostics.densities, otherEnd, walk, march).
 // A device behind a resistance no steady current passes has one retry instead: held at its source's voltage (atItsSource; diagnostics.atSource).
-// (Inside a held current's ramp, at its first failed step: whether electrons and holes supply that current at all, saturates.)
+// (A held current on electrons and holes that all of it refused: the march in the voltage once more, in long strides, for whether the device passes it at all;
+// where a light's own current is the limit, already at the ramp's first failed step. saturated)
 // (Before any of it: where an amount is fed for ever, by a held current with no way out or by a light whose product nothing
 // takes back, noSteadyState says so at once.)
 // After this policy certifies the requested drive, a result whose finish doesn't bound its state
@@ -131,7 +132,8 @@ import { leastOfMost, ranDown, emptied, rampDepletion } from './depletion.js';
 import { told, namedError, speciesLabel, named, nodeWords, wording } from './names.js';
 import { optionsProblem } from './options.js';
 import { atCall, variant } from './carry.js';
-import { outside, overflowReason, cautions, gapped, gridPasses } from './conditions.js';
+import { outside, overflowReason, cautions, gapped, brokenDown, gridPasses } from './conditions.js';
+import { profileAt } from './definition.js';
 import { compileOperator, operatorWork } from './operator.js';
 import { evaluate, evaluateState, workspace, EVALUATED, affine, forgetEvaluations, rememberEvaluation, inputConstantsChanged } from './assemble.js';
 import { isDrawn, drawReport } from './draw.js';
@@ -1608,12 +1610,27 @@ function warmStage(model, state, controls, options, islands) {
 }
 
 function policy(model, state, controls, options) {
+  if (options.identities === false || !exceeds(model, controls)) return policyOf(model, state, controls, options);
+  // (a held current electrons and holes may not supply: FAR_AFTER into a ramp that fails, the march in the voltage says whether the device passes it. Where it doesn't, or a third
+  // junction may have another answer, the rest of the policy has FAR_SHARE of work left to find one)
+  const { budget: own } = options, count = { passes: 0 }, work = workOf(model, count), far = { march: undefined, from: undefined, until: Infinity, work };
+  const budget = { ms: own?.ms, get rounds() { return own?.rounds ?? 0; }, set rounds(n) { if (own) own.rounds = n; }, check() { own?.check(); count.passes++; if (work() > far.until) throw FAR_SPENT; } };
+  try {
+    return policyOf(model, state, controls, { ...options, budget }, far);
+  } catch (error) {
+    if (error !== FAR_SPENT) throw error;
+    far.until = Infinity;
+    const { march } = far;
+    return finished(model, march.ok ? march : saturated(model, { ok: false, reason: 'the ramp towards it, and what is tried after it, had found no state in their share of work', diagnostics: {} }, march.seen), state, controls, options);
+  }
+}
+function policyOf(model, state, controls, options, far = null) {
   // (where a terminal's V is the unknown and the drive's ramp stalled, so that no homotopy below applies, the march goes before the island rows' retry: that is the whole
   // policy again, its ramp with it)
   // (nothing to look for where an amount is fed for ever)
   const never = noSteadyState(model, model.drive(controls), vhat(model, controls));
   if (never) return { ok: false, fault: never.fault, reason: `${never.reason}${atSource(model, controls)}`, diagnostics: {}, warnings: [] };
-  const states = [], watched = { ...options, unsettled: { controls, states } }; // (those an identity refuses at these controls: lastParts)
+  const states = [], watched = { ...options, far, unsettled: { controls, states } }; // (those an identity refuses at these controls: lastParts)
   let result = solveSteady(model, state, controls, watched), marched = null;
   const met = {}; // (the refusal a march's own start met: what its last retry goes on from)
   if (!result.ok && !result.diagnostics.identities && options.identities !== false && result.diagnostics.rampStalled !== undefined && marchable(model, result)) { marched = voltageMarch(model, state, controls, options, met); if (marched?.ok) result = marched; }
@@ -1650,8 +1667,18 @@ function policy(model, state, controls, options) {
     if (g?.ok) result = g;
     else if (g) result = { ...result, reason: `${result.reason}; and ${g.reason}` };
   }
+  // (nothing found, and nothing the current uses up: is it one the device passes at all? The march that asks answers it where it does)
+  if (far && !result.ok && result.fault?.kind === 'ramp' && !result.fault.passed && !(result.fault.limited && !carriersAlone(model, result.fault))) {
+    far.until = Infinity;
+    const m = marchFar(model, state, controls, options, far);
+    if (m.ok) result = m;
+    else if (m.seen && !m.seen.spent) result = saturated(model, result, m.seen);
+  }
   // (ownCold: the cold start tried after the state's was the device's own, no amount of the state's kept in it: live.js)
   if (!result.ok) result = { ...result, reason: `${result.reason}${atSource(model, controls)}`, diagnostics: { ...result.diagnostics, ...(state && !model.drive(controls).conserved.length && { ownCold: true }) } };
+  return finished(model, result, state, controls, options);
+}
+function finished(model, result, state, controls, options) {
   const out = options.identities === false ? result : bounded(model, result, controls, options);
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
   const left = out.ok && outside(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
@@ -1660,26 +1687,33 @@ function policy(model, state, controls, options) {
 }
 
 // A held current that electrons and holes don't supply: a lit cell's past its photocurrent, a junction's past what leaks
-// backwards through it. The voltage runs off there, and the ramp with it, thousands of volts for nothing, so this is asked
-// once, where a ramp's step first fails: the terminal held at a voltage instead, SATURATED_AT volts the way the current
-// pulls from the ramp's rest, at half that and at a quarter. The current levels off where the last half adds less than
-// SATURATED_BEND of what a straight line from the rest would. The voltage the current asked needs is then read off those
-// points: along the square root where the growth falls off (a depletion layer's leakage goes so while it widens, and slower once
-// it is across its region), else along the last half's line. Past OUT_OF_REACH volts the current is refused.
-// { volts, current, needs } (needs, V: Infinity where it doesn't grow), or null.
-const SATURATED_AT = 10, SATURATED_BEND = 0.75, FALLS_OFF = 0.85, OUT_OF_REACH = 50;
-function saturates(model, t, V0, I0, asked, full, options) {
-  if (!gapped(model).length) return null;
-  const { name } = model.terminals[t], sign = Math.sign(asked - I0), Vm = variant(model, { [name]: 'V' }), far = Math.round(V0 + sign * SATURATED_AT), d = Math.abs(far - V0);
-  const { I, R: _, ...rest } = full, { [name]: _own, ...others } = I ?? {};
-  let at = null;
-  const passes = (share) => { const r = policy(Vm, at, { ...rest, V: { ...full.V, [name]: V0 + share * (far - V0) }, ...(Object.keys(others).length && { I: others }) }, { ...options, unsettled: undefined }); at = r.ok ? r.state : at; return r.ok ? sign * passing(Vm, r.state, t) : NaN; };
-  const [I1, I2, I3] = [0.25, 0.5, 1].map(passes);
-  const grew = I3 - I2, short = sign * asked - I3;
-  if (!(short > 0 && grew < SATURATED_BEND * (I3 - sign * I0) / 2)) return null;
-  const root = grew < FALLS_OFF * 2 * (I2 - I1), along = Math.sqrt(d) + (short * (Math.sqrt(d) - Math.sqrt(d / 2))) / grew, needs = !(grew > 0) ? Infinity : root ? along * along : d + (short * d) / 2 / grew;
-  return needs > OUT_OF_REACH ? { volts: far, current: sign * I3, needs } : null;
+// backwards through it. Never from the shape of the curve: one flat for 30 V can rise a millionfold at 40, where a junction's depletion reaches
+// the next. The march goes out in long strides (far) until the current is the one asked, which answers it, or FAR_BROKEN volts lie past the field the gap
+// stands, where a real device has long broken down, or FAR_VOLTS. Only the last two are a limit, and they say what was seen.
+// It is for a refusal, after the other tries, or a share of them. At once (lightsOwn) only where the current out there is the light's own: between half of a pair a
+// photon and a little over one, on a device of two junctions at most (a third can latch, and pass any current at a volt), no reactant used up.
+const FAR_BROKEN = 3, FAR_VOLTS = 1000, FAR_ITERATIONS = 60, FAR_RUNS = 80, FAR_AFTER = 1500, FAR_SHARE = 12000, LIGHTS_OWN = [0.5, 1.05], FAR_SPENT = Symbol('the share of work left beside what the march saw');
+const marchFar = (model, state, controls, options, far) => (far.march ??= voltageMarch(model, state, controls, options, {}, false, true) ?? { ok: false });
+const exceeds = (model, controls) => {
+  const kinds = model.drive(controls).terminalKinds, { I = {} } = model.controlsOf(model.driveSample(controls));
+  return gapped(model).length > 0 && kinds.filter((k) => k !== 'V').length === 1 && kinds.includes('I') && Object.values(I).some((x) => x !== 0);
+};
+function junctions(model) {
+  const { regions, grid } = model.spec;
+  let last = 0, n = 0;
+  for (let g = 0; g < grid.nNodes; g++) { const reg = regions[grid.nodeRegion[g]], now = Math.sign(reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[g]) : reg.fixedCharge ?? 0); if (now && now !== last) { if (last) n++; last = now; } }
+  return n;
 }
+function lightsOwn(model, seen) {
+  if (seen.spent) return false;
+  const { state } = seen, ws = evaluate(seen.model, state.u, state.uLo, state.driveSample, workspace(seen.model));
+  let pairs = 0;
+  for (const c of seen.model.layout.channels) if (c.lamp >= 0 && c.law) pairs += Math.abs(ws.rate[c.index] * c.scale);
+  const share = Math.abs(seen.current) / (FARADAY * pairs);
+  return share > LIGHTS_OWN[0] && share < LIGHTS_OWN[1];
+}
+const saturated = (model, refusal, { name, given, volts, current, half, broken }) => ({ ...refusal, fault: { kind: 'saturated', terminal: name, asked: given, volts, current, broken, flat: Math.abs(current) < 1.25 * Math.abs(half) },
+  reason: `the held current is past what electrons and holes supply: held at voltages instead, ${name} passes ${current.toPrecision(4)} of the ${given.toPrecision(4)} ${U(model).current} asked at ${volts.toPrecision(4)} V, ${broken ? 'well past the field its gap stands' : 'as far as it was followed'}; ${refusal.reason}` });
 // (what a terminal held at a voltage passes, A/m² into the device)
 function passing(model, st, t) {
   const ws = evaluate(model, st.u, st.uLo, st.driveSample, workspace(model));
@@ -1736,13 +1770,12 @@ const stalledCurrent = ({ fault, diagnostics }) => fault?.kind === 'ramp' && !fa
 const TRY = { source: 2500, sourceWalk: 2000, state: 1200, densities: 700, otherEnd: 500, elsewhere: 1200, lit: 2000, march: 400, marching: 2000 }, SHARE_SPENT = Symbol('a try\'s share is spent');
 const lit = (model, controls) => { const at = model.driveSample(controls); return model.layout.channels.some((c) => c.lamp >= 0 && at[c.lamp] !== 0); };
 // (share, find) → find(options), stopped where its work passes share: null then, or the reason where a walk had got going.
+const workOf = ({ layout: { n } }, count = { passes: 0 }) => () => (operatorWork.work / 30 + n * (operatorWork.solves + operatorWork.refinementSteps + count.passes)) / 1000;
 function sharesOf(model, options) {
-  const { budget } = options, n = model.layout.n;
-  let passes = 0;
-  const work = () => (operatorWork.work / 30 + n * (operatorWork.solves + operatorWork.refinementSteps + passes)) / 1000;
+  const { budget } = options, count = { passes: 0 }, work = workOf(model, count);
   return (share, find) => {
     let from = work(), moved = false;
-    const own = { ms: budget?.ms, rounds: 0, check() { budget?.check(); passes++; if (work() - from > share) throw SHARE_SPENT; }, progress() { moved = true; from = work(); } };
+    const own = { ms: budget?.ms, rounds: 0, check() { budget?.check(); count.passes++; if (work() - from > share) throw SHARE_SPENT; }, progress() { moved = true; from = work(); } };
     try {
       return find({ ...options, budget: own });
     } catch (error) {
@@ -1919,12 +1952,14 @@ function walk(model, state, from, controls, options, where) {
 // Behind a resistance the same, its current crossing the load line's, (V_s − V)/R, in place of the held one.
 // Only one terminal held at a current or behind a resistance, beside one held at a voltage, and one a steady current can pass
 // (facts.js forcedCurrent: a plate's V is its charge's, not a rest's). null where it doesn't apply; else the
-// result, or a reason saying how far it got.
+// result, or a reason saying how far it got. far: in strides of up to half the way come, each from the line through the last two states, until a real device has
+// long broken down (conditions.js brokenDown) or FAR_VOLTS, then seen: { model (the terminal at a voltage), state, name, given, volts, current, half (the current at about
+// half those volts), broken, spent (a reactant used up on the way) }.
 const MARCH_STEPS = 120, MARCH_RUNS = 200;
 // where a march may mend a refusal: at no rest found, or a held current's ramp that never got off it (there a junction's current is e^V of its least step, where a march in
 // the voltage goes evenly), and behind a resistance at any fraction, whose load line a march crosses
 const marchable = (model, { diagnostics }) => !(diagnostics.rampStalled > (model.drive().terminalKinds.includes('R') ? 1 : 1e-2));
-function voltageMarch(model, state, controls, options, met, last = false) {
+function voltageMarch(model, state, controls, options, met, last = false, far = false) {
   const kinds = model.drive().terminalKinds, held = kinds.flatMap((k, j) => (k === 'V' ? [] : [j]));
   const v0 = kinds.findIndex((k) => k === 'V');
   if (held.length !== 1 || v0 < 0) return null;
@@ -1940,7 +1975,7 @@ function voltageMarch(model, state, controls, options, met, last = false) {
   // (the state's held amounts carried over, where one was given: carry.js's V ← I switch)
   const from = state ? atCall(model, state, { ...strip(at(V0)), ...(behind && { R: { [name]: 0 } }) }, null) : null;
   // (last: in the policy's last retries, from any start that solves, the one refused before not run again)
-  let r = last ? anyStart(Vm, from?.state ?? null, strip(at(V0)), options, met.refused) : solveSteady(Vm, from?.state ?? null, strip(at(V0)), options);
+  let r = last || far ? anyStart(Vm, from?.state ?? null, strip(at(V0)), options, last ? met.refused : undefined) : solveSteady(Vm, from?.state ?? null, strip(at(V0)), options);
   if (!r.ok) {
     met.refused = r;
     return null;
@@ -1956,19 +1991,37 @@ function voltageMarch(model, state, controls, options, met, last = false) {
   if (load(V0) === I0) return null;
   const sign = Math.sign(load(V0) - I0), what = behind ? `load line from ${given} V behind ${R}` : `held ${given} A/m²`;
   let V = V0, I = I0, Vp = V0, Ip = I0, prev = null, step = 2, steps = 0, runs = 0;
-  while (steps < MARCH_STEPS && runs < MARCH_RUNS) {
+  const start = r, passed = [[V0, I0]], quick = far ? { ...options, maxIterations: Math.min(FAR_ITERATIONS, options.maxIterations ?? Infinity) } : options;
+  // (from the line through the last two states, then from the last)
+  const onward = (next) => {
+    if (far && prev) {
+      const u = Float64Array.from(r.state.u), uLo = Float64Array.from(r.state.uLo), k = (next - V) / (V - Vp);
+      addToState(u, uLo, u.map((v, q) => k * ((v - prev.state.u[q]) + (uLo[q] - prev.state.uLo[q]))));
+      const n = runNewton(Vm, { ...r.state, u, uLo }, strip(at(next)), quick);
+      if (n.ok) return n;
+    }
+    return runNewton(Vm, r.state, strip(at(next)), quick);
+  };
+  const seenAt = (broken) => ({ ok: false, reason: `a march in ${name}'s voltage, held there instead, reached ${V.toPrecision(4)} V (${I.toPrecision(4)} A/m²) without crossing the ${what}`,
+    seen: { model: Vm, state: r.state, name, given, volts: V, current: I, half: passed.findLast(([v]) => Math.abs(v - V0) <= 0.55 * Math.abs(V - V0))[1], broken, spent: usesUp(Vm, start.state, r.state) } });
+  while (steps < MARCH_STEPS && runs < (far ? FAR_RUNS : MARCH_RUNS)) {
     const next = V + sign * step * model.VT;
-    const n = runNewton(Vm, r.state, strip(at(next)), options);
+    const n = onward(next);
     runs++;
     if (!n.ok) {
       step /= 2;
-      if (step < 1 / 64) return { ok: false, reason: `a march in ${name}'s voltage, held there instead, stalled at ${V.toPrecision(4)} V (${I.toExponential(3)} A/m² there): ${n.reason}` };
+      if (step < (far ? 0.25 : 1 / 64)) return { ok: false, reason: `a march in ${name}'s voltage, held there instead, stalled at ${V.toPrecision(4)} V (${I.toExponential(3)} A/m² there): ${n.reason}` };
       continue;
     }
     // (no test that the current grows each step: near the rest it is rounding, 1e-26 A/m² up and
     // down at 150 K; the cap bounds a march that never crosses)
-    prev = r; Vp = V; Ip = I; r = n; V = next; I = current(n.state); steps++; step = Math.min(2, step * 2);
-    if ((I - load(V)) * sign < 0) continue;
+    prev = r; Vp = V; Ip = I; r = n; V = next; I = current(n.state); steps++; step = Math.min(far ? Math.max(2, Math.abs(V - V0) / (2 * model.VT)) : 2, step * 2);
+    if (far) passed.push([V, I]);
+    if ((I - load(V)) * sign < 0) {
+      if (far && brokenDown(Vm, n.state.u, n.state.uLo).some((w) => w.severity >= FAR_BROKEN)) return seenAt(true);
+      if (far && Math.abs(V - V0) >= FAR_VOLTS) return seenAt(false);
+      continue;
+    }
     const land = (st) => {
       const a = back(st.state);
       if (a.reason) return null;
@@ -1981,7 +2034,7 @@ function voltageMarch(model, state, controls, options, met, last = false) {
     // voltage's rows see it. So on at held voltages, by false position (Illinois's), to where the current is the drive's, and from there)
     let ends = [{ V: Vp, g: Ip - load(Vp), r: prev }, { V, g: I - load(V), r }], side = 0, near = null;
     for (let k = 0; k < 24 && runs < MARCH_RUNS; k++) {
-      const [p, q] = ends, at0 = p.V - (p.g * (q.V - p.V)) / (q.g - p.g), mid = at0 > Math.min(p.V, q.V) && at0 < Math.max(p.V, q.V) ? at0 : (p.V + q.V) / 2;
+      const [p, q] = ends, log = far && !behind && (p.g + given) / given > 0 && (q.g + given) / given > 0, [gp, gq] = log ? [p, q].map((e) => Math.log((e.g + given) / given)) : [p.g, q.g], at0 = p.V - (gp * (q.V - p.V)) / (gq - gp), mid = at0 > Math.min(p.V, q.V) && at0 < Math.max(p.V, q.V) ? at0 : (p.V + q.V) / 2;
       const n = runNewton(Vm, (Math.abs(p.g) < Math.abs(q.g) ? p : q).r.state, strip(at(mid)), options);
       runs++;
       if (!n.ok) break;
@@ -2277,6 +2330,15 @@ export function usedUp(model, before, after) {
   const now = exhaustedReactants(model, after), was = now.length ? exhaustedReactants(model, before) : [];
   const went = now.filter((x) => !was.some((y) => y.i === x.i && y.where === x.where && x.ratio > 0.1 * y.ratio));
   return went.length ? { ...went[0], all: went.filter((x) => x.where === went[0].where).map((x) => x.i) } : null;
+}
+
+// whether what went between two states is matter a current uses: an electrode's reactant, or ions that carried it. Electrons and holes that go, with what ions drift there beside
+// them, are a depletion layer
+const carriersAlone = (model, { electrode, ranOut }) => { const of = new Set(gapped(model).flatMap(({ n, p }) => [n, p])); return !electrode && !!ranOut && ranOut.species.some((i) => of.has(i)); };
+function usesUp(model, before, after) {
+  const ws = workspace(model), at0 = leastOfMost(model, evaluate(model, before.u, before.uLo, before.driveSample, ws)), there = evaluate(model, after.u, after.uLo, after.driveSample, ws);
+  const electrode = usedUp(model, before, after), ranOut = emptied(model, at0, leastOfMost(model, there), there);
+  return !!electrode || (!!ranOut?.carries && !carriersAlone(model, { electrode, ranOut }));
 }
 
 // (a runaway's refusal: an electrode's exhausted reactant where there is one, never the fold)
@@ -2651,7 +2713,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   // of them is what stopped it, if it stalls: no current past it is one to hold, whatever runs out further on)
   const leftAt = (st) => (model.layers?.length ? outside(model, st.u, st.uLo, st.driveSample) : null);
   let past = null;
-  let asks, previous = null, ceiling = Infinity, named = null, firstNamed = null, retry = null;
+  let previous = null, ceiling = Infinity, named = null, firstNamed = null, retry = null;
   // (on the island rows' pass, a second look after a refusal, a trial gets ISLAND_TRIAL iterations (the cold starts before it
   // theirs in full: a film's takes 167); one that ran a species away isn't made again from the last point, and the bracket closes to ISLAND_FLOOR
   // of where it is: enough to name a limit)
@@ -2683,14 +2745,12 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     if (r.ok && next >= ceiling) { ceiling = Infinity; named = firstNamed = retry = null; step = Math.max(next - f, RAMP_FLOOR); }
     if (r.ok) { previous = { f, state: base.state }; base = r; f = next; track(f, r.state); past ??= leftAt(r.state); step = Math.min(0.5, step * 2); continue; }
     if (retry && next >= ceiling) retry.r = r;
-    if (ramped >= 0 && asks === undefined) {
-      const V0 = trail[0][1];
-      asks = saturates(model, ramped, V0, eq[ramped], value[ramped], at(1), options);
-      if (asks) {
-        const { name } = model.terminals[ramped];
-        return { ...r, fault: { kind: 'saturated', terminal: name, asked: value[ramped], ...asks }, reason: `the held current is past what electrons and holes supply: held at ${asks.volts} V instead, ${name} passes ${asks.current.toPrecision(4)} of the ${value[ramped].toPrecision(4)} ${U(model).current} asked, and at the rate it still grows there it would take ${Number.isFinite(asks.needs) ? `${asks.needs.toPrecision(3)} V or more` : 'no voltage'} (the ramp's first failed step, from ${(100 * f).toFixed(2)}% of the way: ${r.reason})`,
-          diagnostics: { ...r.diagnostics, rampStalled: f } };
-      }
+    const { far } = options;
+    if (far && ramped >= 0 && !far.march && far.work() - (far.from ??= far.work()) > FAR_AFTER) {
+      const m = marchFar(model, state, controls, { ...options, far: null, unsettled: undefined }, far), one = junctions(model) <= 2;
+      if (m.ok && one) return m;
+      if (m.seen && one && lightsOwn(model, m.seen)) return saturated(model, { ...r, diagnostics: { ...r.diagnostics, rampStalled: f } }, m.seen);
+      if (m.ok || (m.seen && !m.seen.spent)) far.until = far.work() + FAR_SHARE;
     }
     // (half the step taken, not the step asked for: clipped at the controls, a halved step that still reaches
     // past them is the same trial again, the same start and target, failing the same way)

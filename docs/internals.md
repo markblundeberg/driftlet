@@ -1584,14 +1584,22 @@ reason may claim is the point of it: a learner believes a wrong cause that reads
 #### A current that levels off
 
 A lit cell passes its photocurrent whatever the reverse voltage, and a junction what leaks through it. A held current past that
-has a steady state at best at thousands of volts (the solar demo, photocurrent 250 A/m², at −262: −1671 V), and the ramp towards one
-took up to a minute to lose it. So where a ramp's step in a held current first fails, on a device with electrons and holes,
-`saturates` (steady.js) holds that terminal at a voltage instead: 10 V the way the current pulls, 5 and 2.5. Where the last 5 V
-add under 0.75 of a straight line's share the current levels off, and the voltage the one asked needs is read off those
-three points: along √V where the growth falls off (a depletion layer's generation, which grows with its width), else along the last chord.
-Past 50 V it's refused, with the current at 10 V and that voltage. √V is the fastest such a leak grows once it is across
-its region, so the true voltage is further: 67 V said for −260 A/m², 185 found. A bar's current never levels off, and a diode's forward
-current bends the other way. An answer found all the same (from a near state, or no step failed) stands, and says `transport.breakdown`.
+has a steady state at best at thousands of volts (the solar demo, photocurrent 250 A/m², at −262: −1671 V), and the search for one
+ran up to three minutes. Whether the device passes it is asked by the march in the voltage (steady.js `voltageMarch`, `far`): the terminal
+held at voltages instead, each up to half as far again as the last, until the current is the one asked, and Newton lands on it; or until 30 V lie
+past the field its gap stands (`brokenDown`, three times where `transport.breakdown` speaks), or 1000 V from the start. Only those two are
+`limit.saturated`, and its words are what was seen there. **Rejected: the curve's shape.** Read at 2.5, 5 and 10 V and drawn on along √V, it
+refused what a floating base passes at 40 V, where its depletion reaches through (0.28 A/m² at 10 V, 28.7 at 40, 4·10⁶ at 50), and
+what the docs' Schottky diode passes at 30.
+
+It's asked where the ramp has failed for some half a second of work (`FAR_AFTER`), or last of all. An answer found so is returned at once on a device of two junctions at most. A third can
+latch, and pass at under a volt what it blocks at ten, so there it waits for the rest of the policy. A limit seen waits too, for `FAR_SHARE` of work (some
+4 s), as another way may still find a state, past breakdown as it is. It's said at once only where the current seen is the light's own, between
+half a pair a photon and 1.05 (the perovskite demo: 0.999). Where an electrode's reactant or the ions that carry the current ran out on the way, that is the limit (`limit.depleted`), and nothing is
+said of electrons and holes: a lit photocathode's protons.
+
+On 23 devices, 294 currents read off their own curves by held voltages and asked cold: 2.8.0 answers 255, this 284, and every one of those 255. The ten left are
+an organic cell's and a photocathode's, flat to a few parts in 10⁸, where the current fixes no voltage.
 
 The field that warning asks about is a rule, for light doping: silicon 3·10⁵ V/cm, germanium 1·10⁵, gallium arsenide 5·10⁵, gallium nitride
 2.8·10⁶, each within a third or so of the usual values (from memory). On Sze's one-sided junctions in silicon (300 V at 10¹⁵ cm⁻³, 60 V at 10¹⁶) it
