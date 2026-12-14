@@ -192,7 +192,7 @@ December 2026, each estimate against the same device on cells 8 and 16 times fin
   again none called wrong.
 - **Kinds made to fool it.** Ions that bind each other inside a double layer (90 devices): 49 of 51 to within a tenth, and one device of the 90
   had a supply called 1% off that was right. Schottky diodes, lit and dark, with the depletion layer on few cells (90 devices): 59 of 79
-  to within a tenth, the rest missing recombination inside the layer. That is now read through the cells: on 530 random diodes (ideal and Fermi–Dirac, on their
+  to within a tenth, the rest missing recombination inside the layer. That is now read through the cells: on 520 random diodes (ideal and Fermi–Dirac, on their
   own grids and on cells two and three times longer, 14 December 2026) 60 have a reading off by over 1%, and 53 of those are said to within a
   tenth. Where a trap's own states are modelled it can't be read so, and a number that would be no size is left out.
 - **Every page and docs example, solved cold**, at its sliders' ends, on its own grid and with the grid taken away: 730 solves.
