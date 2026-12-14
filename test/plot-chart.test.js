@@ -257,8 +257,9 @@ test('lineChart: legend, colours, dots, marked points, zero lines, and an access
   const empty = lineChart([{ x: [], y: [], label: 'seen' }, { x, y: x, label: 'theory', dash: true }], { xlabel: 'x', ylabel: 'y' });
   assert.equal(paths(empty).length, 1);
   assert.match(empty, />seen<\/text>/);
-  // A lone series: no legend.
-  assert.doesNotMatch(lineChart({ x, y: x, label: 'one' }, { xlabel: 'x', ylabel: 'y' }), /<line x1="8"/);
+  // A lone series has its label in a legend too (a formula has to say it is one on the plot); without one, none.
+  assert.match(lineChart({ x, y: x, label: 'formula' }, { xlabel: 'x', ylabel: 'y' }), /<line x1="8"[\s\S]*>formula<\/text>/);
+  assert.doesNotMatch(lineChart({ x, y: x }, { xlabel: 'x', ylabel: 'y' }), /<line x1="8"/);
 });
 
 test('lineChart: bands and lines sit, read back through the tick labels, at the values given, on linear and log axes', () => {

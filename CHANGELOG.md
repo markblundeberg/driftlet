@@ -10,6 +10,17 @@ major version.
   steady state was found. It's exact, so it doesn't depend on how bright the light is.
 - **A current past a limiting one is named in devices with slow parts too:** `limit.depleted` with the current that can be held, where films behind
   a barrier had it say "couldn't find a steady state".
+- **A page that hands each frame a waveform of its own keeps up.** With `promise: false`, a ramp a frame from the last value to the slider's, or
+  a sine cut into pieces, restarted from the smallest steps every time: a memristor's film at 25 ms a frame ran 10 ms of its time in 60 frames
+  on a free computer, and now runs 1.9 s. Frames cost about what the same drive costs as one call. Points a waveform goes straight through no longer count as
+  corners there.
+- **Ramps frame after frame no longer slow to a stop under the promise** (the default). Once one frame had rerun for its accuracy, each swing of
+  the drive made the next frames' steps shorter; and a frame whose waveform ended a rounding short of `to` could be refused inside that
+  rounding. A supercapacitor under a slider's ramps was, on its thirteenth frame, and now runs on.
+- **A run that falls behind its page says so,** `advance.behind`: ten frames in a row stopped by `budgetMs`, each asking for a new end, at under
+  half the speed asked for. `statusLine` shows the learner "This computer can't keep up", with the speed, and the author's `fix` says how much of
+  the device's time a frame does reach.
+- **A `lineChart` of one curve shows its `label`.** It was left out, so a page that marked its only curve `label: 'formula'` said so nowhere on the plot.
 - **Letting go of a drive mid-decay, and running on to rest, takes a half to a seventh of the steps** where the call before had been read
   mid-decay and had to rerun: its careful steps went on for a current long gone by the time it was read. Frames through a decay take the
   same steps as before, and every current keeps its promise.
@@ -92,6 +103,9 @@ major version.
   for one random battery in ten, 6·10⁻⁴ at worst; and one in a hundred was refused partway, or took thousands of steps. The charge now closes to
   rounding and they run. The same for Frumkin's isotherm near g = −4 (a host's `g`, an adsorbed ion's), a sharp `redlich-kister`
   and `debye-huckel` near its limit. A current switched on at a filling where the reaction is very slow (above such a drop) starts too.
+- **A battery at rest is on its own curve, however slow or fast its reaction there.** Above a steep drop of its `ocv` curve, where the reaction
+  can be 10⁻¹⁵ of its usual, the open-circuit voltage came back up to 0.26 V off (with `solve.unbounded`) or was refused, and `impedance()`
+  gave no point; behind a large resistance a fast reaction left it up to 0.7 V from its source, with no warning. All are exact now.
 - **Vapours through a stagnant gas solve** (`maxwellStefan`, three gases or more, two held at one end and the third blocked there): the
   textbook's acetone and methanol rising through air was refused, asking for a smaller `c0` whatever it was.
 - **`debye-huckel` starts nearer its limit.** A 2:1 or 3:1 salt past some 50 mM by the limiting law (`a` 0), or less in a solvent of lower

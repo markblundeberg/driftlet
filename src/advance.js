@@ -279,7 +279,7 @@
 //   last step's equation (Σ|μ_r|·ε·scale_r, Jᵀμ = ∇I), with what its Newton left. It is where the promise
 //   stops: readings of runs whose steps differ scatter within it.
 // - the rerun: above twice the scale (a margin for the estimate's own error), the call again from its start
-//   with the cap z ≤ f·√(72·ρ)/(E + 8), E the e-folds the current has changed by since the last jump, ρ =
+//   with the cap z ≤ f·√(72·ρ)/(E + 8), E the e-folds the current has changed by since the last jump, less as it grows, ρ =
 //   rtol + currentAtol/|I| its scale relative to itself (the sum of z²/3 over them stays under 3·ρ·f²),
 //   counted only where the current moves as an exponential mode (I·Ï/İ² over 0.5: on its way to a zero, or
 //   through one, its e-folds are infinite and the cap would stall at the clock's resolution), f² = (3 − the
@@ -851,7 +851,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (the breakpoints: whether t0 is one, and the first after a time, Infinity past the last. A list, or { start, after }, from
   // which each is asked as the steps come to it: a fast wave has millions before a far to)
   const edges = listed ? [...new Set(asked ?? [])].filter((t) => t >= t0 && t <= t1).sort((a, b) => a - b) : [];
-  const onStart = listed ? edges[0] === t0 : asked.start === true;
+  let onStart = listed ? edges[0] === t0 : asked.start === true;
   const after = listed ? (t) => edges.find((e) => e > t) ?? Infinity : (t) => { const e = asked.after(t); return e < t1 ? e : Infinity; };
   // the times a trace lands on (recordTimes): each step ending past the next is cut to end on it
   const recorded = recordTimes(opts.record, t0, t1, after);
@@ -927,6 +927,17 @@ function attemptRun(model, state, drive, options, control, leases) {
     for (const { k, terminal, volts, scaled } of roundedVoltages) {
       if ((controls.V?.[terminal.name] ?? terminal.V) === volts) V[k] = scaled;
     }
+  }
+  // Whether the drive, linear between its knots, leaves t0 as the state's last step (h, from V) came to it: every
+  // entry's slope the same, to 1e-9 of it and the rounding of V over h.
+  function straightThrough(V, h) {
+    const d = (Math.min(after(t0), t1) - t0) / 2, at = new Float64Array(L.drives);
+    if (!(d > 0)) return false;
+    sampleDrive(at, t0 + d, 'right');
+    return at.every((v, k) => {
+      const came = (nextV[k] - V[k]) / h, goes = (v - nextV[k]) / d;
+      return Math.abs(goes - came) <= 1e-9 * Math.max(Math.abs(goes), Math.abs(came)) + (8 * Number.EPSILON * Math.max(Math.abs(nextV[k]), Math.abs(v))) / Math.min(h, d);
+    });
   }
   // Where a drive function jumps: sampled at t, t ± δ and t ± 2δ (δ ~1e-9 of the span, at least the clock's
   // resolution), a change across the first δ beyond 1e-9 of the values and 1e3 times the next δ's is a jump,
@@ -1071,6 +1082,8 @@ function attemptRun(model, state, drive, options, control, leases) {
           Math.abs(t0 - previous.time - step) > 4 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(previous.time)))) {
           return fail('the previous sample time does not match the transient history');
         }
+        // (a knot at t0 the drive goes straight through is no corner: its history is this side's too)
+        if (!switched && onStart && !listed && opts.linearDrive === true && straightThrough(previous.V, step)) onStart = false;
         if (!switched && !onStart && !state.atBreakpoint) {
           dtLast = step;
           older.u.set(previous.u); older.uLo.set(previous.uLo); older.V.set(previous.V);
@@ -2213,11 +2226,13 @@ function attemptRun(model, state, drive, options, control, leases) {
   const capIn = !fixed && typeof drive === 'function' && carriedCap > 0 && Number.isFinite(carriedCap) ? carriedCap : 0;
   // (none for a drive linear between its breakpoints, options.linearDrive: no sample can miss a feature)
   const maxStep = !fixed && typeof drive === 'function' && opts.linearDrive !== true ? Math.min(opts.maxStep, Math.max(opts.minStep, span / 32, capIn)) : opts.maxStep;
-  // (history.next is the controller's proposal. At a newly encountered knot start afresh. A budget stop on an
-  // already processed edge keeps the straight run's proposal. At a jump the projection below limits the
-  // proposal by a starting step on the new drive.)
+  // (history.next is the controller's proposal, kept through a knot, as a knot inside a call keeps it: the first
+  // step after it is BE's, judged on its halves, and shortened where the corner asks. Started afresh, from the
+  // smallest box's crossing time, each frame of a page that hands every call a ramp of its own climbed 26
+  // doublings to the step the last one had. A promised call newly at a knot does start afresh. At a jump the
+  // projection below limits the proposal by a starting step on the new drive.)
   const next = state?.history?.next;
-  const nextIn = (!onStart || state?.atBreakpoint) && next > 0 && Number.isFinite(next) ? next : null;
+  const nextIn = (!promised || !onStart || state?.atBreakpoint) && next > 0 && Number.isFinite(next) ? next : null;
   let step = Math.min(opts.step ?? retry?.next ?? opts.initialStep ?? nextIn ?? (dtLast && !switched ? dtLast : startingStep(L, old, span, noScale)), maxStep);
   if (!fixed) step = Math.max(opts.minStep, step);
   const lastRejection = () => diagnostics.lastRejection ? `: ${diagnostics.lastRejection}` : '';
@@ -2403,6 +2418,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     const run = [];
     for (const p of trail) if (!run.length || p.time - run.at(-1).time > 1e-12 * Math.abs(p.time)) run.push(p);
     if (!heldI.some(Boolean) || run.length < 8) return reason;
+    const full = how === 'underflowed' ? fullSaid(reason) : null;
+    if (full) return full;
     for (let t = 0; t < heldI.length; t++) {
       if (!heldI[t]) continue;
       const d = run.slice(1).map((p, k) => (p.V[t] - run[k].V[t]) / (p.time - run[k].time));
@@ -2525,8 +2542,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     probeC = sample(model); probeD = sample(model);
   }
   // (the cap's E: the e-folds each current's scale, |I| + σ, has travelled since the jump, summed step by
-  // step: BDF2's error accumulates with every e-fold travelled, up or down. The net count would let a current
-  // that swings out and back be capped as if it had barely moved. The floor σ bounds what a zero crossing
+  // step: BDF2's error accumulates with every e-fold travelled, up or down. But what has accumulated is small
+  // beside a current grown many times over, so the sum shrinks as the current grows, by as much. The floor σ bounds what a zero crossing
   // adds, ~2·ln(|I|/σ).)
   const readOlder = new Float64Array(nT);
   let olderValid = false, hOlder = 0;
@@ -2592,6 +2609,16 @@ function attemptRun(model, state, drive, options, control, leases) {
   const stallTime = fixed ? null : new Float64Array(STALL_WINDOW);
   const stallDt = fixed ? null : new Float64Array(STALL_WINDOW);
   let stallWhy = 0, lastWhy = '';
+  // (a held current into a lattice at its limit, however its steps ended: the physics first, the steps after; null elsewhere)
+  const fullSaid = (steps) => {
+    const held = heldI.findIndex(Boolean), full = held >= 0 ? fullSurface(old) : null;
+    if (!full) return null;
+    const I = model.controlsOf(old.V).I?.[model.terminals[held].name], u = model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²';
+    told = true;
+    return `the held current has ${full.full ? 'filled' : 'emptied'} ${full.id} (θ = ${full.theta.toPrecision(6)}) where it enters, faster than transport carries it ${full.full ? 'away' : 'in'}: a host's lattice ${full.full ? 'full at its surface takes no more' : 'empty at its surface gives no more'}, so past t=${time.toPrecision(4)} this current has no continuation (its V runs away). ` +
+      (full.qMax !== undefined ? `At the host's mean fill now, θ̄ = ${full.mean.toPrecision(3)}, the most its surface carries ${full.full ? 'in' : 'out'} steadily ${full.full ? 'full' : 'empty'} is (d + 2)·D·c_max·(${full.full ? '1 − θ̄' : 'θ̄'})/R = ${full.qMax.toPrecision(3)} mol/(m²·s) (a ${full.shape}'s quasi-steady profile, an ideal host's D)${Number.isFinite(I) ? `, a current of ${full.IMax.toPrecision(3)} ${u} against the ${Math.abs(I).toPrecision(3)} held` : ''}. ` : '') +
+      `A smaller current, or a cutoff voltage before the surface ${full.full ? 'fills' : 'empties'} (advance in short calls, testing V) (the steps: ${steps})`;
+  };
   const median = (arr) => { arr.sort((a, b) => a - b); return arr[arr.length >> 1]; };
   const recordStall = (attempts, isWhy, dtVal) => {
     if (fixed) return null;
@@ -2620,15 +2647,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     const stalled = okDts.length
       ? `stalled at t=${time}: steps of dt ≈ ${median(okDts).toPrecision(3)} s converge, dt ≈ ${dtBad} s don't (${lastWhy})`
       : `stalled at t=${time}: steps down to dt ≈ ${dtBad} s don't converge (${lastWhy})`;
-    // (a held current into a lattice at its limit: the physics first, the steps after)
-    const held = heldI.findIndex(Boolean), full = held >= 0 ? fullSurface(old) : null;
-    if (full) {
-      const I = model.controlsOf(old.V).I?.[model.terminals[held].name], u = model.spec.geometry && model.spec.geometry.type !== 'planar' ? 'A' : 'A/m²';
-      told = true;
-      return stepFail(`the held current has ${full.full ? 'filled' : 'emptied'} ${full.id} (θ = ${full.theta.toPrecision(6)}) where it enters, faster than transport carries it ${full.full ? 'away' : 'in'}: a host's lattice ${full.full ? 'full at its surface takes no more' : 'empty at its surface gives no more'}, so past t=${time.toPrecision(4)} this current has no continuation (its V runs away). ` +
-        (full.qMax !== undefined ? `At the host's mean fill now, θ̄ = ${full.mean.toPrecision(3)}, the most its surface carries ${full.full ? 'in' : 'out'} steadily ${full.full ? 'full' : 'empty'} is (d + 2)·D·c_max·(${full.full ? '1 − θ̄' : 'θ̄'})/R = ${full.qMax.toPrecision(3)} mol/(m²·s) (a ${full.shape}'s quasi-steady profile, an ideal host's D)${Number.isFinite(I) ? `, a current of ${full.IMax.toPrecision(3)} ${u} against the ${Math.abs(I).toPrecision(3)} held` : ''}. ` : '') +
-        `A smaller current, or a cutoff voltage before the surface ${full.full ? 'fills' : 'empties'} (advance in short calls, testing V) (the steps: ${stalled})`);
-    }
+    const full = fullSaid(stalled);
+    if (full) return stepFail(full);
     return stepFail(stalled);
   };
   // The jump at the call's start (switched): projected at fixed inventories (projectJump), the carried
@@ -2925,7 +2945,9 @@ function attemptRun(model, state, drive, options, control, leases) {
         const res = clockResolution(limitAbs);
         return stepFail(`the step from t=${time} to t=${limitAbs} (${h.toPrecision(3)} s, ${(h / res).toPrecision(3)} of the clock's resolution there, ${res} s) was rejected (${problem}) and can't be shortened: a step ending within 4ε·|t| (${rounding.toPrecision(3)} s) of a breakpoint or the call's end ends on it, so where the clock reads ${limitAbs} s a segment that short is taken whole. Shift the clock so the segment begins near zero (retime(state, t) moves a state's clock, its history with it; shift the drive's breakpoints and record times by the same amount), where the steps resolve it`);
       }
-      step = h / 2;
+      // (a frame's first step past a corner starts at the length the last frame's had: BE's error goes as its square,
+      // so what it reads says how much shorter, at most 64 times at once)
+      step = onStart && !promised && !why && diagnostics.accepted === 0 ? h * Math.min(0.5, Math.max(1 / 64, 0.7 / Math.sqrt(error))) : h / 2;
       continue;
     }
     // (a condition met inside the step: the step over again, to end there. Before the step's end is judged: it may lie
@@ -3006,6 +3028,12 @@ function attemptRun(model, state, drive, options, control, leases) {
         }
         if (!check || Math.abs(readNow[t] - readFine[t]) < 0.1 * z * size) { zetaOf[t] = z; rhoOf[t] = opts.rtol + currentAtol[t] / size; zeta = Math.max(zeta, z); }
       }
+      // (E's budget is spent as the currents decay. One that grows by e^g leaves what its error was e^−g of its new
+      // scale, so a swing of the drive that isn't a jump, a ramp's or a sine's, begins the count again by itself; the
+      // least growth over the currents above their floor, and none where one falls)
+      let grown = Infinity;
+      for (let t = 0; t < nT; t++) if (Math.abs(readNow[t]) > currentAtol[t]) grown = Math.min(grown, Math.log(Math.abs(readNow[t]) / Math.max(Math.abs(readLast[t]), currentAtol[t])));
+      if (grown > 0 && grown < Infinity) efolds *= Math.exp(-grown);
       efolds += zeta;
       readOlder.set(readLast); olderValid = true; hOlder = h;
       readLast.set(readNow);

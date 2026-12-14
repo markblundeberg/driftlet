@@ -271,9 +271,15 @@ form at compile. With an adsorbate it isn't flat: the conversion solves the face
   weight z), so its row reads the current at the face. Anything that pairs rows with slots (the
   storage form) must unfold it. A conductor that runs to an end with no contact on it, a battery's
   particle fed through a port, is folded short of that end (`terminalEnd`): a jump folds it whole, so
-  that a reaction 1e15 times slower than the metal's conductance is still read. **Rejected: folding it
-  whole everywhere.** Behind a resistance, at rest, a very fast reaction's terms then cancel to rounding
-  in the row, and the matrix is singular; through the last link they don't.
+  that a reaction 1e15 times slower than the metal's conductance is still read. A steady state chooses
+  (terminal-cuts.js `hostCuts`), by the least conductance: the fold short, through the last link; the
+  fold whole, at the reactions; or, behind a resistance, the inserted species' balances in it too, the
+  resistance alone. Each is wrong for some battery: read through the link a slow reaction is rounding
+  (a rest 0.26 V off its curve), at the reactions a very fast one cancels (behind 1e9 Ω·m², 0.7 V off
+  its source). Every channel's net weight goes into the row once: left to cancel from copies, the
+  metal's terms round away the reaction between them. At a held voltage it is lithium's whole stretch
+  that the slow reaction alone holds: where Newton fails there, the stretch is an island, fed though
+  its group is whole (linear-analysis.js `islandsOf`, `fed`).
 
 **The grid.** A charged face's current goes as a Frumkin factor of its diffuse drop, so its grid
 error is far larger than its charge's, and `errorBound`, Newton's distance, doesn't see it.
@@ -819,11 +825,20 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
 - `concentrationAtol`, the excursion weight past 40 RT, and the zero-crossing scale Z are in
   advance.js's head. Excursions are kept by class of reference, not by terminal: rows × classes a
   step, where a myelinated axon has 162 ports at one voltage.
+- **A frame that begins on a knot** (`promise: false`) restarts with BE at the step its state proposes
+  (`history.next`), as a knot inside a call does. **Rejected: from `startingStep`:** the smallest box's crossing
+  time, 1e-12 s on a 0.1 nm grid, and 26 doublings a frame. A knot the drive goes straight through is none:
+  inside a wave (api.js `corners`), or between two frames (`straightThrough`, against the last step's slope).
+  **Rejected: a jump's first step at that length too,** falling back where its halves refuse it: at a
+  voltage's jump they nearly always do.
 - **A rerun's cap goes on with its state** through later calls, jumps and all. What it saves is reruns:
   the carried estimate judges every call, so a chain without it still keeps its promise, at 2× and a
   rerun every few frames. **Rejected: ending it at a jump,** where the next decay begins: frames after a
   let-go then reran up to 34 times in 150. It holds no current whose decay is over by its next reading
   (`overBy`): held there too, a call on to rest took 2 to 7 times the steps.
+- **Its count of e-folds, E, shrinks as the currents grow,** by the factor they grow by: what the error was is
+  that much smaller beside them. **Rejected: a sum since the last jump alone.** A slider's ramps are no jumps,
+  so under the promise every swing added to it: a supercapacitor's frames went from 317 steps to 5,000.
 - A rerun that caps every step, and would need more than `numerics.maxAttempts`, isn't run without a
   `budgetMs`: the refusal says what it would take.
 - **`promise: false`** (a demo's) is per-step control alone: currents from each step's ledger,
@@ -1537,6 +1552,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `advance.runaway` | a held current past what an electrode can be supplied with: the species, the limiting current (`limitUnread: 'budget'` where not read), V's rate | |
 | `advance.unstable-rest` | a call ends at a steady state a growing mode leaves, stepped over | |
 | `advance.budget` | `budgetMs` stopped it short of its end | where its promise holds there |
+| `advance.behind` | 10 frames in a row stopped by `budgetMs`, each asking for a new end, at under half the speed asked (`state.behind`) | |
 | `advance.state-error` | the returned state's carried error over 3× its scale; `floored` where `concentrationAtol` held its level, so that a lower floor is the cure, not rtol | under 1% (0.01 RT) |
 | `advance.accuracy` | a current or a floating V over 3× its scale by what earlier calls left | under 1% (of the current, or of V_T) |
 | `advance.current-resolution` | a current within the promise only through the resolution its scale adds | under 1% |
