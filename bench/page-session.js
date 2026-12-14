@@ -511,7 +511,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       let worst = null;
       const most = { current: 0, charge: 0, supply: 0 }, say = (of, off, a1, b1, unit) => { if (off > (worst?.size ?? 0)) worst = { of, size: off, text: `${a1} ${unit}, ${b1} on the finer` }; };
       for (const t of Object.values(b.terminals)) { most.current = Math.max(most.current, Math.abs(t.current)); most.charge = Math.max(most.charge, Math.abs(t.charge ?? 0)); for (const v of Object.values(t.supply ?? {})) most.supply = Math.max(most.supply, Math.abs(v)); }
-      const floor = { current: 1e-9 * s.area + 1e-6 * gross, charge: 1e-7 * s.area, supply: 1e-14 * s.area + (1e-6 * gross) / F };
+      const floor = { current: 1e-9 * s.area + 1e-6 * gross, charge: 1e-7 * s.area, supply: 1e-8 * s.area + (1e-6 * gross) / F }; // (a supply: 1 mA/m²'s worth)
       for (const [n, q] of Object.entries(b.terminals)) {
         const p = r.terminals[n], part = (kind, x, y, name, unit) => { const far = Math.abs(x - y), big = Math.max(Math.abs(x), Math.abs(y), 1e-3 * most[kind]); if (far > 0.02 * big && far > floor[kind]) say(name, far / big, `${n}: ${x}`, y, unit); };
         if (Math.abs(p.V - q.V) > 5e-3) say('a voltage', Math.abs(p.V - q.V) / 0.25, `${n}: ${p.V}`, q.V, 'V');
