@@ -1692,7 +1692,7 @@ function finished(model, result, state, controls, options) {
 // stands, where a real device has long broken down, or FAR_VOLTS. Only the last two are a limit, and they say what was seen.
 // It is for a refusal, after the other tries, or a share of them. At once (lightsOwn) only where the current out there is the light's own: between half of a pair a
 // photon and a little over one, on a device of two junctions at most (a third can latch, and pass any current at a volt), no reactant used up.
-const FAR_BROKEN = 3, FAR_VOLTS = 1000, FAR_ITERATIONS = 60, FAR_RUNS = 80, FAR_AFTER = 1500, FAR_SHARE = 12000, LIGHTS_OWN = [0.5, 1.05], FAR_SPENT = Symbol('the share of work left beside what the march saw');
+const FAR_BROKEN = 3, FAR_VOLTS = 1000, FAR_ITERATIONS = 60, FAR_AFTER = 1500, FAR_SHARE = 12000, LIGHTS_OWN = [0.5, 1.05], FAR_SPENT = Symbol('the share of work left beside what the march saw');
 const marchFar = (model, state, controls, options, far) => (far.march ??= voltageMarch(model, state, controls, options, {}, false, true) ?? { ok: false });
 const exceeds = (model, controls) => {
   const kinds = model.drive(controls).terminalKinds, { I = {} } = model.controlsOf(model.driveSample(controls));
@@ -2004,7 +2004,7 @@ function voltageMarch(model, state, controls, options, met, last = false, far = 
   };
   const seenAt = (broken) => ({ ok: false, reason: `a march in ${name}'s voltage, held there instead, reached ${V.toPrecision(4)} V (${I.toPrecision(4)} A/m²) without crossing the ${what}`,
     seen: { model: Vm, state: r.state, name, given, volts: V, current: I, half: passed.findLast(([v]) => Math.abs(v - V0) <= 0.55 * Math.abs(V - V0))[1], broken, spent: usesUp(Vm, start.state, r.state) } });
-  while (steps < MARCH_STEPS && runs < (far ? FAR_RUNS : MARCH_RUNS)) {
+  while (steps < MARCH_STEPS && runs < MARCH_RUNS) {
     const next = V + sign * step * model.VT;
     const n = onward(next);
     runs++;
