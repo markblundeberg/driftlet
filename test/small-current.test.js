@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { compile, units } from '../src/index.js';
 import { ohmic, semiconductor, square } from '../src/kit.js';
 import { deviceOf } from '../bench/page-devices.js';
+import { families, rng, hash } from '../bench/families.js';
 
 const root = new URL('../', import.meta.url).href, ok = (r, what = '') => { assert.ok(r.ok, `${what} ${r.reason} | ${r.detail}`); return r; };
 const said = (r) => r.warnings.filter((w) => w.code === 'advance.accuracy');
@@ -49,4 +50,14 @@ test('an error the reader would see is still refused: a run held to steps too lo
   const s = ok(dev.solve()), coarse = dev.advance({ from: s, by: 1e-9, V: { right: 0.7 }, rtol: 1e-7, numerics: { maxAttempts: 400 } });
   assert.ok(!coarse.ok, 'four hundred steps aren\'t enough for 1e-7');
   assert.match(coarse.code, /^advance\.(accuracy|steps)$/);
+});
+
+// (bench/promise.js's semi 12 and 15. The first run of each ends 150 to 170 times over its scale, small beside the spike at its jump; the rerun that keeps the
+// promise takes ten times the steps. Returned for want of those, the first run handed its error to the next call, which refused on it)
+test('a rerun out of attempts asks for more of them: the run before it, past the promise, isn\'t returned in its place', () => {
+  for (const [k, start, right, to, rtol, few] of [[12, 0.148937, 0.148785, 1.0914666666666666e-12, 2.913040617347882e-7, 3000], [15, 0, 0.000572711, 7.238144444444443e-14, 1.19e-7, 4000]]) {
+    const dev = compile(families.semi(rng(hash('semi') + k)).def), from = ok(dev.solve({ V: { right: start } })), r = dev.advance({ from, to, V: { right }, rtol, numerics: { maxAttempts: few } });
+    assert.equal(r.code, 'advance.steps', `semi ${k}: ${r.reason ?? r.warnings.map((w) => w.message)}`);
+    assert.match(r.detail, /in the call's rerun: its first run reached to in \d+ steps with \w+'s current \d{3}× its scale/);
+  }
 });

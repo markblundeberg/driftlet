@@ -100,9 +100,8 @@ test('a budget spent in a current\'s rerun says it was the rerun, what set it of
   // time; the rerun, its steps capped to that current's e-fold time, spent 99,986 steps to a fifth of the way.
   // currentAtol 1e-8 A/m² runs with no rerun (2.0/refusal-audit's B1). Here a budget of 20,000.
   const c = chain('mos 49', { maxAttempts: 20000 });
-  // (the first run stands: its error is small beside the 3·10⁸ A/m² the switch passed. The failed rerun's words are kept beside it)
-  assert.ok(c.ok, c.r?.reason);
-  assert.match(c.last.diagnostics.rerun.failed, /^step budget exhausted at t=.*, in the call's rerun: its first run reached to in \d+ steps with (left|right)'s current .*× its scale .* and the rerun's steps were capped to that current's e-fold time, which follows its scale: the steps were being accepted, .*: a larger currentAtol, or rtol, loosens the cap; or a larger numerics\.maxAttempts reaches further/);
+  assert.equal(c.ok, false);
+  assert.match(c.r.detail, /^step budget exhausted at t=.*, in the call's rerun: its first run reached to in \d+ steps with (left|right)'s current .*× its scale .* and the rerun's steps were capped to that current's e-fold time, which follows its scale: the steps were being accepted, .*: a larger currentAtol, or rtol, loosens the cap; or a larger numerics\.maxAttempts reaches further/);
   const fixed = chain('mos 49', { maxAttempts: 20000, currentAtol: 1e-8 });
   assert.ok(fixed.ok, fixed.r?.reason);
   // and a chain's call after a rerun, its state carrying the cap on (cell 42's fifth call reruns): the sixth at
