@@ -24,6 +24,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `definition.beam-twice` | one beam, `alpha: { material: α, … }`, for two that are one |
 | `units.…` | the number the fix names, through the kit's `units` |
 | `light.silicon` | a beam of the material's own: `flux: solarPhotonFlux(gap)`, `alpha` |
+| `transport.outrun` | a longer region or a smaller voltage: real carriers stop speeding up at some 1e5 m/s, which driftlet leaves out |
 | `transport.breakdown` | a smaller reverse voltage: a real device breaks down, which driftlet leaves out. Where `I` is held, hold `V` |
 | `transport.doping-mobility` | the region's `D` at its doping, in `grade` (said by `describe`, not on a result) |
 | `cold.sealed` | `from`: a result that holds the charge meant |

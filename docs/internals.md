@@ -1700,6 +1700,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `grid.salt-end` | [a sealed salt at a held current](#a-neutral-salt-running-out) in a transient, its estimated voltage loss over 5 mV and 2%, silent beside `grid.depleted` or `grid.drift` | |
 | `grid.front` | a transient: less than half the flow across a surface's first cell crosses the next. The warning names the time of that reading | |
 | `statistics.debye-huckel` | \|ln γ\| or κa past 1 | |
+| `transport.outrun` | e⁻ or h⁺ past 3·10⁵ m/s (by their level's slope and by the field's) over 0.1 V or more, where they carry most of the current and keep the stretch neutral themselves: ε\|φ″\| under half their charge, which a depletion layer's few aren't (conditions.js `outrun`) | |
 | `transport.breakdown` | a region with e⁻ and h⁺: over 10 V across contiguous cells past the field its gap stands, 3·10⁷ V/m·(E_g/1.12 eV)² (conditions.js `brokenDown`) | |
 | `statistics.degenerate` | an ideal band carrier past a quarter of its c_ref | its voltage off by 5 mV or less |
 | `statistics.concentrated` | an ideal solution's solutes past 10 mol/L at a node, or past 20 at an analytic layer's plane | |

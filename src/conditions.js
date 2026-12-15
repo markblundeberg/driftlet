@@ -94,7 +94,8 @@
 // whose supply or reaction a first cell keeps ('grid.front': species, side, node, x, cell, share =
 // severity; trapped, below).
 // each device with a region of electrons and holes that has over BREAKDOWN_VOLTS across cells past the field its gap stands
-// ('transport.breakdown': field (V/m), volts, gap (eV); severity volts/BREAKDOWN_VOLTS; brokenDown, below).
+// ('transport.breakdown': field (V/m), volts, gap (eV); severity volts/BREAKDOWN_VOLTS; brokenDown, below; 'transport.outrun': species, speed (m/s),
+// volts, and the region's length that slows them; outrun, below).
 // The drivers return them as warnings (solve and newton at their state, advance at its end, branch
 // the worst over its points, impedance and stability at the state they read) and solution() as
 // warnings: never a refusal.
@@ -402,6 +403,50 @@ export function brokenDown(model, u, uLo) {
   }];
 }
 
+// Electrons or holes drifting faster than a crystal lets them (some 1e5 m/s in silicon, two or three times that in the fastest), where that
+// sets the current: in a stretch they keep neutral themselves, a channel or a short bar, the current is their number times their speed, so it
+// reads high by as much. A depletion layer's few outrun it too, and change nothing: what they carry is what reaches them. There φ bends
+// as the fixed charge has it, ε|φ''| over the carriers' own charge. Said where the fast stretch takes OUTRUN_VOLTS or more.
+const etaSlots = new WeakMap(); // (a layout's slots of the carriers' levels, node by node)
+const OUTRUN = 3e5, SATURATED = 1e5, OUTRUN_VOLTS = 0.1; // m/s, m/s, V
+export function outrun(model, u, uLo, Vhat) {
+  const { spec, layout: L, VT } = model, { grid, regions, materials, species } = spec;
+  const carriers = species.flatMap((sp, i) => (sp.name === 'e-' || sp.name === 'h+' ? [i] : []));
+  if (!carriers.length) return [];
+  if (!etaSlots.has(L)) etaSlots.set(L, ['phi', ...carriers].map((i) => Int32Array.from({ length: grid.nNodes }, (_, g) => L.slotOf.get(i === 'phi' ? `phi@${g}` : `eta@${g}:${i}`) ?? -1)));
+  const [phis, ...slots] = etaSlots.get(L), phi = (g) => (phis[g] < 0 ? NaN : u[phis[g]] + uLo[phis[g]]), step = (j, g) => { const a = slots[j][g], b = slots[j][g + 1]; return a < 0 || b < 0 ? NaN : Math.abs(u[b] - u[a] + (uLo[b] - uLo[a])); };
+  let amounts = null, worst = null, run = null;
+  const density = (g, i) => {
+    if (!amounts) { const { amount } = evaluateState(model, u, uLo, Vhat, workspace(model)); amounts = new Map(); for (const st of L.stores) if (st.of === 'species' && !st.isotherm && carriers.includes(st.species) && /^region:/.test(st.record)) amounts.set(`${st.box}:${st.species}`, amount[st.index] / st.measure); }
+    return amounts.get(`${g}:${i}`) ?? 0;
+  };
+  regions.forEach((reg, r) => {
+    run = null;
+    if (materials[reg.material].conductor) return;
+    for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
+      const h = grid.x[g + 1] - grid.x[g], m = gradedAt(materials[reg.material], reg, grid.x[g]);
+      const push = Math.abs(phi(g + 1) - phi(g)); // (by the field: where few are left, at a contact, they diffuse as fast and it sets nothing)
+      const speeds = carriers.map((i, j) => (m.present[i] ? (m.D[i] * Math.min(step(j, g), push)) / h : 0));
+      if (!speeds.some((v) => v > OUTRUN)) { run = null; continue; }
+      const c = (j) => Math.min(density(g, carriers[j]), density(g + 1, carriers[j])), flows = speeds.map((v, j) => (v > 0 ? v * c(j) : 0)), k = flows.indexOf(flows.reduce((a, b) => Math.max(a, b), 0)), bend = (q) => (q > grid.regionStart[r] && q < grid.regionEnd[r] ? Math.abs((phi(q + 1) - phi(q)) / (grid.x[q + 1] - grid.x[q]) - (phi(q) - phi(q - 1)) / (grid.x[q] - grid.x[q - 1])) / ((grid.x[q + 1] - grid.x[q - 1]) / 2) : 0);
+      const neutral = !(m.epsr > 0) || m.epsr * EPS0 * VT * Math.max(bend(g), bend(g + 1)) < 0.5 * FARADAY * c(k);
+      if (!neutral || !(speeds[k] > OUTRUN)) { run = null; continue; }
+      run ??= { r, i: carriers[k], from: grid.x[g], volts: 0, speed: 0 };
+      run.volts += step(k, g) * VT; run.to = grid.x[g + 1];
+      if (speeds[k] > run.speed) Object.assign(run, { speed: speeds[k], node: g });
+      if (!worst || run.volts > worst.volts) worst = run;
+    }
+  });
+  if (!(worst?.volts >= OUTRUN_VOLTS)) return [];
+  const { r, i, node, speed, volts, from, to } = worst, length = Number(((1.2 * regions[r].length * speed) / OUTRUN).toPrecision(2)), what = species[i].name === 'h+' ? 'holes' : 'electrons';
+  return [{
+    code: 'transport.outrun', where: nodeWords(spec, node), record: `region:${r}`, node, x: grid.x[node], species: species[i].name, speed, volts, region: regions[r].name, length, severity: speed / OUTRUN,
+    message: `The current here may read several times too large: the ${what} at ${nodeWords(spec, node)} move at ${fig(speed / 1000, 2)} km/s, and in a real semiconductor they reach about 100 to 300 and go no faster.`,
+    fix: `Make region '${regions[r].name}' longer, length: ${fig(length, 2)} or more at this voltage, or lower the voltage.`,
+    detail: `region:${r}: ${species[i].name} at up to ${speed.toExponential(2)} m/s (the lesser of D·|∇μ̄|/RT and μE) over ${(to - from).toExponential(2)} m that takes ${volts.toPrecision(3)} V, in a stretch neutral but for the carriers' own charge: mobility is a constant here, with no saturation velocity (some ${SATURATED.toExponential(0)} m/s in silicon), so the current grows with the field without end`,
+  }];
+}
+
 export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   const out = [], acc = new Float64Array(2), worst = new Map(); // record → its worst node's
   const { grid, regions, species } = model.spec, deg = new Map();
@@ -442,6 +487,7 @@ export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   for (const w of packedPlanes(model, u, uLo, Vhat)) out.push(w);
   for (const w of compressed(model, u, uLo)) out.push(w);
   for (const w of brokenDown(model, u, uLo)) out.push(w);
+  for (const w of outrun(model, u, uLo, Vhat)) out.push(w);
   const packed = crowded(out);
   for (const w of unresolved(model, u, uLo, Vhat, elapsed)) out.push(packed.has(`region:${grid.nodeRegion[w.node]}`) ? aside(w) : w);
   // (what a contact's barrier far inside a band makes of its plate's node is the contact's to mend: definition.barrier)

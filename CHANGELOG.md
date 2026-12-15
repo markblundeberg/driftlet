@@ -28,6 +28,8 @@ major version.
 - **`I: 0` is taken at a terminal that can pass nothing,** such as the one bath of a closed living cell: it's what it passes.
 - **A grid's `ratio` given alone keeps the default sizes.** `grid: { ratio: 1.1 }`, and `dev.regrid({ ratio: 1.1 })`, turned the grading off: 8 equal cells for the default's 54, with nothing said. With `minCells`, or at
   a ratio of 1, the cells are equal as before.
+- **A channel too short for its voltage says so** (`transport.outrun`). Real electrons and holes stop speeding up at some 1e5 m/s, and driftlet's don't: 1 V on 100 nm of silicon read a current some ten times too large with
+  nothing said. A reverse-biased junction's empty layer, where speed doesn't set the current, stays quiet.
 - **0 of an ion is a trace of it.** "Pure water: 0 salt" in a bath or a `c0` was refused; it's now a millionth of the most held there, and a note (`definition.trace`) says so, since a
   voltage can depend on how little is there.
 - **A chart isn't drawn empty.** Where a fixed `xlim` or `ylim` would leave every curve and point outside the frame (a size guessed a thousand times off), that end fits the data instead.
