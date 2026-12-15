@@ -417,9 +417,12 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   // species in a reaction on both sides has no default, 'blocked' if it crosses by the reaction alone.
   {
     const nothing = "nothing crosses a conductor's face but by a reaction";
-    if (idef.species !== undefined) {
-      need(both && isObject(idef.species) && Object.keys(idef.species).length === 1 && idef.species[cname] === 'blocked', `${path}.species: ${nothing}${both ? ` (species: { '${cname}': 'blocked' } says this face blocks the ${cname} of '${metalMat.name}'); ${contact}` : ''}`);
-    } else {
+    const said = idef.species;
+    if (said !== undefined) {
+      // (the solution's ions said blocked too is what the face does)
+      need(isObject(said) && Object.entries(said).every(([name, link]) => speciesIndex.has(name) && (link === 'blocked' || link?.type === 'blocked')), `${path}.species: ${nothing}${both ? ` (species: { '${cname}': 'blocked' } says this face blocks the ${cname} of '${metalMat.name}'); ${contact}` : ', so a species here is \'blocked\' or left out'}`);
+    }
+    if (said?.[cname] === undefined) {
       need(!both, `${path}.species: '${metalMat.name}' is a conductor whose carrier ${cname} is also a species of '${other.name}', and ${nothing}, so this face blocks it: say so, species: { '${cname}': 'blocked' } (a gate, an insulator's capacitance); ${contact}`);
     }
   }

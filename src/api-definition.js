@@ -402,8 +402,10 @@ function merged(def) {
     need(isObj(piece), `library[${k}] must be a piece, { species, materials } (as the kit's semiconductor('Si') or aqueous([...]) return)`);
     keysOf(piece, `library[${k}]`, ['species', 'materials']);
     for (const sp of piece.species ?? []) {
-      const had = species.find((s) => s.name === sp.name);
-      if (had) need(had.z === sp.z && (had.cRef ?? null) === (sp.cRef ?? null), `library[${k}]: species '${sp.name}' is given twice, differently (z ${had.z}, cRef ${had.cRef} and z ${sp.z}, cRef ${sp.cRef}): give it once`);
+      const i = species.findIndex((s) => s.name === sp.name), had = species[i];
+      // (a metal's e⁻ has no cRef and may meet one that does: the one given is the species')
+      if (had && had.z === sp.z && had.cRef === undefined && sp.cRef !== undefined) species[i] = { ...had, cRef: sp.cRef };
+      else if (had) need(had.z === sp.z && (sp.cRef === undefined || had.cRef === sp.cRef), `library[${k}]: species '${sp.name}' is given twice, differently (z ${had.z}, cRef ${had.cRef} and z ${sp.z}, cRef ${sp.cRef}): give it once`);
       else species.push(sp);
     }
     for (const [name, m] of Object.entries(piece.materials ?? {})) {

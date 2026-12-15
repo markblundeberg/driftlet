@@ -8,6 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { aqueous, bath, half, metal, ohmic } from '../src/kit.js';
 
 const T = 300, VT = (GAS_CONSTANT * T) / FARADAY, n = 1e22 / 6.02214076e23, De = 0.0038777999679653298;
 const Si = { epsr: 11.9, species: { 'e-': { D: De, mu0: 0, cRef: 46.495093880867714 }, 'h+': { D: 0.001163339990389599, mu0: 108063.57197810723, cRef: 17.269606298608004 } } };
@@ -45,4 +46,21 @@ test('the contact the refusal names: ohmic() on the n-Si passes its resistance\'
   // positive; uniform n-type, its densities held at both ends, carries it by drift alone)
   const want = (dV * sigma) / L;
   assert.ok(Math.abs(r.terminals.left.current - want) <= 1e-6 * want, `${r.terminals.left.current} against ΔV·σ/L = ${want}`);
+});
+
+test('an electrode\'s face may say its solution\'s ions are blocked, which they are: the same device to the bit, and any other link is refused', () => {
+  const salt = { 'Ag+': 10, 'NO3-': 10 };
+  const cell = (species) => compile({
+    T: 298.15, library: [aqueous(['Ag+', 'NO3-'], { epsr: 0 }), metal('Ag')],
+    regions: [{ name: 'Ag', material: 'Ag', length: 1e-6 }, { name: 'water', material: 'water', length: 20e-6, c0: salt }],
+    interfaces: { 'Ag|water': { phi: 'uncharged', ...(species && { species }), reactions: [{ ...half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 }), k0: 0.01 }] } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0.02 }), right: bath(salt, { reference: 'Ag+', V: -0.8 }) },
+  });
+  const current = (species) => cell(species).solve({ V: { left: 0.02 } }).terminals.left.current;
+  const plain = current();
+  assert.ok(Math.abs(plain) > 1);
+  assert.equal(current({ 'Ag+': 'blocked', 'NO3-': 'blocked' }), plain);
+  assert.equal(current({ 'NO3-': 'blocked', 'e-': 'blocked' }), plain);
+  assert.throws(() => cell({ 'Ag+': 'equilibrium' }), /nothing crosses a conductor's face but by a reaction, so a species here is 'blocked' or left out/);
+  assert.throws(() => cell({ 'Na+': 'blocked' }), /nothing crosses a conductor's face/);
 });

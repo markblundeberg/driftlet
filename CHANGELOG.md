@@ -32,6 +32,8 @@ major version.
   nothing said. A reverse-biased junction's empty layer, where speed doesn't set the current, stays quiet.
 - **`aqueous` takes an ion however its charge is written:** `SO4--`, `SO4^2-`, `Zn++`, `SO₄²⁻`, where a page with any but the table's own spelling stopped. And a species added to a material but not to the
   species list (dissolved oxygen, say) is refused with the line that adds it.
+- **A species two library pieces list may have its `cRef` from either one:** an electron written with a `cRef` beside `metal('Pt')`'s without was refused as given differently.
+- **An electrode's face may say its ions are `'blocked'`,** which they are but for its reactions; it was refused.
 - **0 of an ion is a trace of it.** "Pure water: 0 salt" in a bath or a `c0` was refused; it's now a millionth of the most held there, and a note (`definition.trace`) says so, since a
   voltage can depend on how little is there.
 - **A chart isn't drawn empty.** Where a fixed `xlim` or `ylim` would leave every curve and point outside the frame (a size guessed a thousand times off), that end fits the data instead.

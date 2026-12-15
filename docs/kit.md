@@ -131,7 +131,7 @@ console.log(mV(walled)); // => 0.00 mV
 ## Library pieces and tables
 
 A definition's `library` is a list of pieces, each `{ species, materials }`, merged by name. A
-species given twice must be given identically. A material given by two pieces is merged where
+species given twice must agree (one may leave out its `cRef`). A material given by two pieces is merged where
 their species are disjoint: `[aqueous(['H+', 'Cl-']), { species: [{ name: 'H2', z: 0, cRef: 1000 }],
 materials: { water: { species: { H2: { D: 5e-9, mu0: 17.6e3 } } } } }]` is one water. A field
 both pieces give (`epsr`, `T`, `mu0T`, `statistics`, …) must be equal, and one the add-on leaves out

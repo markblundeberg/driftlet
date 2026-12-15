@@ -59,6 +59,14 @@ test('plain data: a function is refused, naming the kit\'s tabulate(), and tabul
 });
 
 // (a material given by two pieces merges where their species are disjoint: api-decisions' K6)
+test('a species two pieces list takes its cRef from the one that gives it, in either order; two that differ are refused', () => {
+  const metal = { species: [{ name: 'e-', z: -1 }], materials: { Pt: { conductor: { species: 'e-', conductivity: 1e7 } } } };
+  const film = (cRef) => ({ species: [{ name: 'e-', z: -1, cRef }], materials: { film: { epsr: 0, species: { 'e-': { D: 1e-9, mu0: 0 } } } } });
+  const current = (library) => compile({ T: 298.15, library, regions: [{ name: 'Pt', material: 'Pt', length: 1e-8 }], contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 1e-6 }) } }).solve().terminals.right.current;
+  assert.equal(current([metal, film(1000)]), current([film(1000), metal]));
+  assert.throws(() => compile({ T: 298.15, library: [film(1000), film(2000)], regions: [{ name: 'a', material: 'film', length: 1e-8 }] }), /given twice, differently/);
+});
+
 test('library: pieces merged by name; a species twice differently, or a material twice with the same species, refused', () => {
   refused(() => compile(pn({ library: [semiconductor('Si'), semiconductor('Si')] })), /^library\[1\]: material 'Si' is given by two pieces \(first in library\[0\]\) that both give 'e-', 'h\+': merged pieces give disjoint species .*for two different materials, rename one/);
   refused(() => compile(pn({ library: [semiconductor('Si'), { species: [{ name: 'e-', z: 1 }] }] })), /^library\[1\]: species 'e-' is given twice, differently/);
