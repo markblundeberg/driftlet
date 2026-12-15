@@ -87,11 +87,12 @@ const globalsIn = (c) => {
   const unguarded = c.replace(/typeof (\w+) !== '' (?:\?|&&) \1\b/g, '');
   return GLOBALS.filter((name) => new RegExp(`(^|[^.\\w$])${name}(\\s*[.(]|\\[)`, 'm').test(unguarded));
 };
-// Locals that share a global's name, read and checked (each must still be flagged, or it's stale).
+// Locals that share a global's name, and one module whose work is the page, read and checked (each must still be flagged, or it's stale).
 const LOCALS = {
   'stability.js': ['window', 'const window = { disks'],
   'api-definition.js': ['window', "a port's window, destructured"],
   'layout.js': ['global', 'an option, { global = new Set() }'],
+  'uncaught.js': ['document', "the page it writes on, past ours()'s typeof guard: in Node or a Worker it returns first (test/uncaught.test.js, and every other test here)"],
 };
 
 test('no Node or DOM globals in the library', () => {
