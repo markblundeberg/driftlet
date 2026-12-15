@@ -34,6 +34,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `limit.depleted`, `limit.full`, `steady.charging` | the device can't: an answer to show. Ask for less current, or run it with `advance` |
 | `limit.saturated` | the same, for a solar cell past its photocurrent or a diode past its leakage: hold `V` there and read the current |
 | `steady.filling` | the same: a light makes what nothing takes back. A reaction or a contact that does, or `advance` |
+| `steady.run-flat` | the cell delivering, which is `advance` from rest: its steady state is after it ran down |
 | `advance.behind` | less of the device's time a frame (`by`), or lighter steps: `promise: false`, a larger `rtol`, a coarser grid |
 | `advance.runaway` | a smaller current, or `until` a voltage |
 | `advance.start`, `advance.jump`, `advance.stopped`, `advance.drifted` | `from: dev.solve()`; a `ramp` for a step |

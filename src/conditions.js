@@ -107,6 +107,7 @@ import { fermiHalf, fermiHalfInverse } from './fermi.js';
 import { named, nodeWords, wording } from './names.js';
 import { fig, figLength, figTime, figVolts, spots, VISIBLE, VISIBLE_VOLTS } from './plain-words.js';
 import { gradedAt, profileAt } from './definition.js';
+import { leftNullSpace, rank } from './integer.js';
 
 // the worst of each kind and record over several states' cautions (branch's points)
 export function worstCautions(lists) {
@@ -1088,4 +1089,25 @@ export function outside(model, u, uLo, Vhat) {
       `(its edge's ions at ${(c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2).toPrecision(3)} mol/m³ of charge each way: a held current can thin them, the layers taking the bulk's ions)` };
   }
   return null;
+}
+
+// A closed cell's steady state at held voltages: run flat. Each conserved total ties the charges its terminals have passed to amounts, which
+// rest in a steady state, so where those ties say every terminal's is 0, it is at any voltage (a zinc and a copper plate in juice: nothing
+// brings the zinc back). Of a cell whose electrodes react (a capacitor's 0 is no surprise), that no bath feeds, and with
+// no insertion host (which a held voltage fills on purpose: its OCV).
+const flats = new WeakMap();
+function closed(model) {
+  if (!flats.has(model)) {
+    const { spec, facts: { ns, nt, columns }, terminals } = model, reacting = [...spec.faces, ...spec.ports].some((at) => at.reactions?.length), on = terminals.map((t, k) => (t.passes === false ? -1 : k)).filter((k) => k >= 0);
+    const tied = () => leftNullSpace({ rows: ns + nt, columns: columns.map(({ col }) => col) }, { pairs: true }).map((w) => { const row = on.map(() => 0); for (const [s, x] of w) if (s >= ns && on.includes(s - ns)) row[on.indexOf(s - ns)] = x; return row; }).filter((row) => row.some(Boolean));
+    const fed = [spec.contacts.left, spec.contacts.right, ...spec.ports].some((at) => at.links?.some((l, i) => l && !['e-', 'h+'].includes(spec.species[i].name) && (l.type ?? l) !== 'blocked'));
+    const host = Object.values(model.definition.materials ?? {}).some((m) => m?.inserted);
+    flats.set(model, reacting && !fed && !host && on.length > 1 && rank(tied()) === on.length);
+  }
+  return flats.get(model);
+}
+export function runFlat(model, controls) {
+  const held = model.terminals.filter((t) => t.passes !== false && controls?.I?.[t.name] === undefined);
+  if (held.length < 2 || !closed(model)) return [];
+  return [{ code: 'steady.run-flat', message: 'No current flows here, at any voltage: this is the cell run flat. Its electrodes use up what nothing brings back, and a steady state is where that ends.', fix: `To see it deliver, run it in time from rest: dev.advance({ from: dev.solve({ I: { ${/^\w+$/.test(held.at(-1).name) ? held.at(-1).name : `'${held.at(-1).name}'`}: 0 } }), V: { … }, by: … }).`, detail: `a conserved total ties each terminal's charge passed to amounts inside, so every steady current is 0 (held: ${held.map((t) => t.name).join(', ')})` }];
 }

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { compile, units, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import * as kit from '../src/kit.js';
+import { lemon } from './run-flat-fixture.js';
 import { internalsOf, ownerOf } from '../src/api.js';
 import { compile as compileCore } from '../src/compile.js';
 import { solve as solveCore, steadyWarnings } from '../src/steady.js';
@@ -168,6 +169,7 @@ const CASES = {
   'mixture.compression': { make: () => ({ r: tube({ left: {}, right: {} }).solve(), heed: () => tube({ left: {}, right: { species: { A: mu(20), B: mu(20) } } }).solve() }) },
   'mixture.compression, a liquid': { make: () => ({ r: solveCore(exchanging(), null), heed: () => solveCore(exchanging(true), null) }) },
   'definition.profile': { make: () => { const table = (a) => diode((d) => { d.regions[1].acceptors = { x: [a, a + 1e-6], values: [units.perCm3(1e16), units.perCm3(5e15)] }; return d; }).solve(); return { r: table(0), heed: (w) => table(Number(/add ([\d.e-]+) to each x/.exec(w.fix)[1])) }; } },
+  'steady.run-flat': { make: () => { const dev = compile(lemon()); return { r: dev.solve({ V: { right: 0.3 } }), heed: () => dev.advance({ from: dev.solve({ I: { right: 0 } }), V: { right: 0.3 }, by: 1 }) }; } },
   'definition.trace': { note: true, make: () => { const at = (k) => { const c = { 'K+': k, 'Na+': 100, 'Cl-': 100 + k }; return compile({ T: 298.15, library: [aqueous(['K+', 'Na+', 'Cl-'], { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-6, c0: { 'K+': 1, 'Na+': 100, 'Cl-': 101 } }], contacts: { left: bath(c, { reference: 'phi', V: 0 }) } }).solve(); }; return { r: at(0), heed: () => at(1e-6) }; } },
   'definition.mu0T': { make: () => { const water = aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }); water.materials.water.T = 310.15; const run = (w) => iron(310.15, w).solve({ V: { left: 0.4 } }); return { r: run(water), heed: (w) => run(aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0, T: numberAfter(w.fix, 'mu0T') })) }; } },
   'definition.host-mu0': { make: () => ({ r: particle(0).solve(), heed: (w) => particle(numberAfter(w.fix, 'mu0')).solve() }) },
@@ -225,7 +227,7 @@ function exchanging(open = false) {
   return liquid({ V: 0, terminal: 'X-', phi: 'bulk', species: { 'X-': { type: 'equilibrium', offset: 0 }, ...(open && { 'Li+': { type: 'equilibrium', offset: 0 } }), S: { type: 'equilibrium', mu: GAS_CONSTANT * m.spec.T * (s.state.u[j] + s.state.uLo[j]) } } });
 }
 
-const UNSIZED = new Set(['cold.sealed', 'advance.current-unestimated', 'advance.estimate-lost', 'carry.current', 'carry.c0', 'stability.compression']); // (nothing there has a size)
+const UNSIZED = new Set(['cold.sealed', 'advance.current-unestimated', 'advance.estimate-lost', 'carry.current', 'carry.c0', 'steady.run-flat', 'stability.compression']); // (nothing there has a size)
 // (no device here makes a mode whose left is null: the words alone)
 test('stability.left: a note, whichever of its causes', () => {
   for (const w of [leftMissing(['compress@0'], 3), leftMissing([], 2)]) assert.deepEqual([problems({ ...w, message: coded(w.message, w.code) }), w.note], [[], true]);

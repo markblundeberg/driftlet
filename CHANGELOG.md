@@ -19,6 +19,9 @@ major version.
   stopped the page.
 - **`dev.edit` takes a region's new `c0`** (`'regions/film/c0'`), where a slider of concentrations was refused. The edited device starts cold from it; a state carried there keeps the
   concentrations it had and says so (`carry.c0`), and is refused where nothing feeds the species, so `live()` solves afresh.
+- **A cell solved for a steady state at a voltage says when that state is the cell run flat** (`steady.run-flat`): a zinc and a copper plate in juice, where a page drew a current of 0 at every voltage with
+  nothing said. To see it deliver, `advance` from rest.
+- **`I: 0` is taken at a terminal that can pass nothing,** such as the one bath of a closed living cell: it's what it passes.
 - **0 of an ion is a trace of it.** "Pure water: 0 salt" in a bath or a `c0` was refused; it's now a millionth of the most held there, and a note (`definition.trace`) says so, since a
   voltage can depend on how little is there.
 - **A chart isn't drawn empty.** Where a fixed `xlim` or `ylim` would leave every curve and point outside the frame (a size guessed a thousand times off), that end fits the data instead.
