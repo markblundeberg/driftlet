@@ -50,7 +50,7 @@ function maxOf(xs, f = (x) => x, from = -Infinity) {
 function drive(c, planar) {
   const v = (x) => (isObj(x) ? 'a waveform' : num(x));
   if (c?.I !== undefined && c.I !== null) return `driven at I = ${v(c.I)} ${planar ? 'A/m²' : 'A'}`;
-  if (c?.R !== undefined && c.R !== null) return `a source of ${v(c.V ?? 0)} V behind R = ${num(c.R)} ${planar ? 'Ω·m²' : 'Ω'}`;
+  if (c?.R) return `a source of ${v(c.V ?? 0)} V behind R = ${num(c.R)} ${planar ? 'Ω·m²' : 'Ω'}`;
   return `held at ${v(c?.V ?? 0)} V`;
 }
 

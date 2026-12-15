@@ -1222,7 +1222,8 @@ export function bathExcesses(mat, name, species, cRefOf, c, RT, path) {
 
 // A terminal's drive (a contact's or a port's): held at V (the default), driven by a current I
 // (A/m², positive into the device), or a source V behind a series resistance R (Ω·m²).
-function driveOf(cdef, path) {
+function driveOf(given, path) {
+  const cdef = given.R === 0 ? { ...given, R: undefined } : given; // (no resistance: V itself, as a call's R: 0 is)
   need(cdef.V === undefined || typeof cdef.V === 'number', `${path}.V: a waveform is a control of advance(), not part of the device: give a number here, and the waveform to advance({ V: { name: wave } })`);
   need(cdef.I === undefined || typeof cdef.I === 'number', `${path}.I: a waveform is a control of advance(), not part of the device: give a number here, and the waveform to advance({ I: { name: wave } })`);
   need(cdef.V === undefined || cdef.I === undefined, `${path}: give V (held, or behind R) or I (a held current), not both`);
@@ -1983,14 +1984,7 @@ export function normalize(def, cells = null) {
     const reg = regions[side === 'left' ? 0 : regions.length - 1], mat = materials[reg.material];
     // its drive: held at V (the default), driven by a current I (A/m², positive into the device),
     // or a source V behind a series resistance R (Ω·m²)
-    need(cdef.V === undefined || typeof cdef.V === 'number', `${path}.V: a waveform is a control of advance(), not part of the device: give a number here, and the waveform to advance({ V: { name: wave } })`);
-    need(cdef.I === undefined || typeof cdef.I === 'number', `${path}.I: a waveform is a control of advance(), not part of the device: give a number here, and the waveform to advance({ I: { name: wave } })`);
-    need(cdef.V === undefined || cdef.I === undefined, `${path}: give V (held, or behind R) or I (a held current), not both`);
-    need(cdef.R === undefined || cdef.I === undefined, `${path}.R: a series resistance is behind a voltage source (V and R); with a held current it changes nothing`);
-    const drive = cdef.I !== undefined ? 'I' : cdef.R !== undefined ? 'R' : 'V';
-    const V = cdef.V === undefined ? 0 : finite(cdef.V, `${path}.V`);
-    const I = drive === 'I' ? finite(cdef.I, `${path}.I`) : null;
-    const R = drive === 'R' ? positive(cdef.R, `${path}.R (Ω·m²)`) : null;
+    const { drive, V, I, R } = driveOf(cdef, path);
     let terminal = null;
     if (cdef.terminal !== undefined) {
       need(speciesIndex.has(cdef.terminal), `${path}.terminal: unknown species ${shown(cdef.terminal)}`);

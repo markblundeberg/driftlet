@@ -47,8 +47,8 @@ test('a conductor: one carrier at a conductivity, ohmic: V = I·L/σ at a held c
   }
 });
 
-test('a conductor takes no ε, μ°, c0, fixed charge or grid, and its contact holds its carrier with no φ law', () => {
-  refuses({ ...wire({ I: 1 }), materials: { Pt: { conductor: { species: 'e-', conductivity: 1e7 }, epsr: 1 } } }, /materials\.Pt\.epsr: not a field here \(conductor, T\)/);
+test('a conductor takes no μ°, c0, fixed charge or grid, and its contact holds its carrier with no φ law', () => {
+  refuses({ ...wire({ I: 1 }), materials: { Pt: { conductor: { species: 'e-', conductivity: 1e7 }, mu0: 1 } } }, /materials\.Pt\.mu0: not a field here \(conductor, T, epsr\)/); // (an epsr it takes, and reads none: metal-semiconductor-face.test.js)
   refuses({ ...wire({ I: 1 }), materials: { Pt: metal(0) } }, /materials\.Pt\.conductor\.conductivity \(S\/m\) must be a positive number/);
   refuses({ ...wire({ I: 1 }), regions: [{ material: 'Pt', length: 1e-6, c0: { 'e-': 1 } }] }, /regions\[0\]\.c0: a conductor region takes none/);
   refuses({ ...wire({ I: 1 }), regions: [{ material: 'Pt', length: 1e-6, grid: { hmin: 1e-9 } }] }, /regions\[0\]\.grid: a conductor region takes none/);

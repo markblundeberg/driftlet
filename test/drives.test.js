@@ -26,7 +26,7 @@ test('drives: a contact holds V, I (A/m², into the device) or V behind R (Ω·m
   const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
   refuses(drive(r, 'left', { V: 0, I: 1 }), /contacts\.left: give V \(held, or behind R\) or I \(a held current\), not both/);
   refuses(drive(r, 'left', { I: 1, R: 1 }), /contacts\.left\.R: a series resistance is behind a voltage source/);
-  refuses(drive(r, 'left', { V: 0, R: 0 }), /contacts\.left\.R \(Ω·m²\) must be a positive number/);
+  refuses(drive(r, 'left', { V: 0, R: -1 }), /contacts\.left\.R \(Ω·m²\) must be a positive number/);
   refuses(drive(drive(r, 'left', { I: 1 }), 'right', { I: -1 }), /both terminals are driven by a current, so nothing sets the device's level/);
   const salt = fx.salt();
   // (a held current at a pinned contact charges its plate: compiled, no steady state but at I = 0)
@@ -567,4 +567,15 @@ test('mirror and permutation at held current: the mirrored diode driven at its p
     for (let q = 0; q < omegas.length; q++) cnear([z.Z.re[q], z.Z.im[q]], [base.z.Z.re[q], base.z.Z.im[q]], 1e-8, `${name}, ω ${omegas[q]}: Z`);
     st.modes.forEach((mode, j) => near(mode.lambda.re, base.st.modes[j].lambda.re, 1e-6, `${name}: mode ${j}`));
   }
+});
+
+test('a definition\'s R: 0 is no resistance: the terminal is held at V, as by a call\'s', async () => {
+  const { compile: build } = await import('../src/index.js'), { ohmic } = await import('../src/kit.js');
+  const bar = (right) => build({ T: 300, species: [{ name: 'e-', z: -1 }], materials: { Cu: { conductor: { species: 'e-', conductivity: 5.96e7 } } },
+    regions: [{ name: 'bar', material: 'Cu', length: 0.01 }], contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right } });
+  const end = (o) => ohmic({ carriers: ['e-'], V: 1e-3, ...o }), I = (dev, o) => dev.solve(o).terminals.right.current, plain = I(bar(end()));
+  assert.deepEqual([I(bar(end({ R: 0 }))), I(bar({ ...end(), R: 0 })), I(bar(end({ R: 1e-9 })), { R: { right: 0 } })], [plain, plain, plain]);
+  // (and a slider of R starting there: I = V/(R + L/σ))
+  assert.ok(Math.abs(I(bar(end({ R: 0 })), { V: { right: 1e-3 }, R: { right: 1e-9 } }) / (1e-3 / (1e-9 + 0.01 / 5.96e7)) - 1) < 1e-9);
+  assert.throws(() => ohmic({ V: 0, R: -1 }), /R must be a series resistance ≥ 0/);
 });

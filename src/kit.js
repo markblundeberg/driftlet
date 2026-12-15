@@ -207,10 +207,10 @@ export { KitError };
 function drive(fn, { V, I, R }) {
   need(V === undefined || num(V), `${fn}: V must be a voltage (V); a waveform is a control of advance(), not part of the device`);
   need(I === undefined || num(I), `${fn}: I must be a current (A/m², into the device); a waveform is a control of advance(), not part of the device`);
-  need(R === undefined || (num(R) && R > 0), `${fn}: R must be a series resistance > 0 (Ω·m²)`);
+  need(R === undefined || (num(R) && R >= 0), `${fn}: R must be a series resistance ≥ 0 (Ω·m²; 0 is none)`);
   need(V === undefined || I === undefined, `${fn}: give V (held, or behind R) or I (a held current), not both`);
   need(R === undefined || I === undefined, `${fn}: R is behind a voltage source (V and R); with a held current it changes nothing`);
-  return { ...(V !== undefined && { V }), ...(I !== undefined && { I }), ...(R !== undefined && { R }) };
+  return { ...(V !== undefined && { V }), ...(I !== undefined && { I }), ...(R !== undefined && R !== 0 && { R }) };
 }
 
 // (src/data.js's, its refusals a KitError as the rest of the kit's, not a RangeError)

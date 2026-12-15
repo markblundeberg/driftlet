@@ -44,7 +44,7 @@ major version.
 - **A line with one point so far is drawn, as a dot:** a live chart's first frame, or a curve that grows as a slider moves, showed its legend and nothing else.
 - **A chart of nearly equal values can be read.** Its ticks could all carry one label (3.96×10⁰, four times over); each has the digits that tell it from the next. And a value steady to a millionth is drawn flat, where the solver's last
   digits filled the frame as a curve.
-- **A conductor takes an `epsr`,** and reads none: there's no field in a metal.
+- **A conductor takes an `epsr`,** and reads none: there's no field in a metal. And a contact's or a port's `R: 0` is no resistance in a definition, as it is in a call.
 - **A chart isn't drawn empty.** Where a fixed `xlim` or `ylim` would leave every curve and point outside the frame (a size guessed a thousand times off), that end fits the data instead.
 - **Two baths read as φ may sit in two materials with one set of data** (a layer named apart from its twin); they were refused for the names.
 - **A bath may hold molecules alone:** `bath({ urea: 15 }, { reference: 'phi', V: 0 })`, in water with no ions in the model, was refused for want of a charged species.
