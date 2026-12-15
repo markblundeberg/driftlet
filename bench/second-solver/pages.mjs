@@ -71,7 +71,7 @@ for(const light of [0.1,0.3,1,3]) dev.solve({from:eq,light});
 `;
 const cases={
   dark,solar,supported,electrolyte,
-  "electrolyte-fine":electrolyte.replace("hmin: 0.3e-6, hmax: 3e-6","hmin: 0.075e-6, hmax: 0.75e-6, ratio: 1.05").replace("promise: false });","promise: false, rtol: 1e-6, ...(J===300 ? {maxStep:0.01}: {}) });"),cv,'cv-fast':cv.replace('nu = 0.1','nu = 0.5'),corrosion,
+  "electrolyte-fine":electrolyte.replace("hmin: 0.1e-6, hmax: 1e-6","hmin: 0.075e-6, hmax: 0.75e-6, ratio: 1.05").replace("promise: false });","promise: false, rtol: 1e-6, ...(J===300 ? {maxStep:0.01}: {}) });"),cv,'cv-fast':cv.replace('nu = 0.1','nu = 0.5'),corrosion,
   ghk,lamp,resting,'resting-low':resting.replace('vmax: 1.4e-7','vmax: 0.9e-7'),
   'resting-high':resting.replace('vmax: 1.4e-7','vmax: 2e-7'),
   dember,capacitor:standaloneCap,

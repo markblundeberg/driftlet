@@ -8,6 +8,11 @@ major version.
 - **The library's numbers follow the device's temperature.** `aqueous([...])` and `semiconductor('Si')` made without a `T` now take the device's `T` when it's compiled, where a nerve
   at 310 K, or salt water beside silicon at 300 K, was refused until each piece was given it too; a temperature slider is `dev.edit({ T })`, however the piece was made. A number you changed in the piece stays yours, and a
   piece given a `T` is still refused at another. H⁺ and OH⁻ have their own temperature slopes, so water holding them no longer asks for their D away from 25 °C.
+- **A battery's electrolyte says when its voltage reads low.** At a held current, a little too much salt left at the end that is running dry is a lot of voltage: on the docs' template
+  the last tenth of a second before Sand's time read 34 mV low of 360, with nothing said. It's `grid.salt-end` now, with about how much and a grid that mends it. The template's own grid
+  is three times finer: if your page copied it, give its cell `grid: { hmin: 0.1e-6, hmax: 1e-6 }`, as quick to run.
+- **A concentrated (Maxwell–Stefan) electrolyte at its limiting current says how far off it is** (`grid.depleted`): on ten cells it read 33% high, unwarned.
+- **`grid.front` names the moment it judged**, and no longer says which way a reading is off: just after a voltage step, the current can read low and the charge passed high.
 - **A bath may seal a species it lists at a trace:** `bath({ …, 'A-': 1e-6 }, { sealed: ['A-'] })` was refused as saying both.
 - **A chart's axis may be open at one end:** `ylim: [0, null]` starts it at 0 and fits the rest. And a series that names no colour is no longer drawn in one another series has by its role.
 - **Two contact pads on a film conduct as Ohm's law has it.** Where the edge of a port's window that holds a level (`'equilibrium'`: a source, a drain, a tap) fell between

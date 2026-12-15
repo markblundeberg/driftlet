@@ -106,6 +106,39 @@ test('a run is judged too: a current past the limit held on coarse cells meets n
   assert.equal(x.code, 'limit.depleted', x.reason);
 });
 
+test('a sealed salt approaching Sand time warns of the voltage lost before the first cell halves', () => {
+  const L = 1e-4, D = 4e-11, J = 300, g = J / (2 * FARADAY * D), el = { V: 0, terminal: 'P', phi: 'bulk', species: { P: 'equilibrium', X: 'blocked' } };
+  const dev = compile({ T, species: [{ name: 'P', z: 1, cRef: 1000 }, { name: 'X', z: -1, cRef: 1000 }],
+    materials: { m: { epsr: 0, species: { P: { D, mu0: 0 }, X: { D: 2 * D, mu0: 0 } } } },
+    regions: [{ name: 'cell', material: 'm', length: L, c0: { X: 1000 } }], contacts: { left: el, right: el }, grid: { hmin: 3e-7, hmax: 3e-6 } });
+  // Fixed end slopes g. Odd cosine modes cancel the steady line at rest. Integrate dx/c on x = L s².
+  const exact = (t) => {
+    const modes = Array.from({ length: 8 }, (_, i) => (2 * i + 1) * Math.PI);
+    const c = (x) => 1000 + g * L * (x - 0.5) + modes.reduce((a, k) => a + 4 * g * L * Math.exp(-k * k * (4 * D / 3) * t / (L * L)) / (k * k) * Math.cos(k * x), 0);
+    let sum = 0;
+    for (let i = 0; i < 1024; i++) { const s = (i + 0.5) / 1024; sum += 2 * s / c(s * s); }
+    return VT * (4 * Math.log(c(1) / c(0)) + 2 * g * L * sum / 1024) / 3;
+  };
+  const warning = (r) => r.warnings.find((w) => w.code === 'grid.salt-end'), volts = (r) => Math.abs(r.terminals.right.V - r.terminals.left.V);
+  let r = ok(dev.solve());
+  for (let i = 1; i <= 97; i++) {
+    r = ok(dev.advance({ from: r, by: 0.1, I: { right: J }, promise: false }));
+    const w = warning(r);
+    if (i < 94) { assert.equal(w, undefined); continue; }
+    const off = exact(i / 10) - volts(r);
+    assert.ok(w && w.node === 0 && off > 0.005, `${i / 10} s, ${off} V`);
+    near(w.voltageError, off, 0.2 * off, w.message);
+    if (i === 96) assert.ok(2 * r.c.P[0] > r.c.P[1]);
+  }
+  const fine = dev.regrid(warning(r).regrid), run = (d, I) => ok(d.advance({ from: ok(d.solve()), by: 9.6, I, promise: false }));
+  const fixed = run(fine, { right: J }), reversed = run(dev, { left: J });
+  assert.equal(warning(fixed), undefined);
+  near(volts(fixed), exact(9.6), 0.002, 'replayed on the recommended grid');
+  assert.equal(warning(reversed).node, reversed.x.length - 1);
+  assert.equal(warning(ok(dev.advance({ from: reversed, by: 1e-5, I: { left: 0 }, promise: false }))), undefined);
+});
+
+
 test('a refusal\'s limiting current is the solution\'s on any grid', () => {
   for (const grid of [{ hmin: 2e-6, hmax: 2e-6 }, { minCells: 8 }, undefined]) {
     const { dev, rest, limit } = salt({ grid }), I = { left: -2 * limit };
