@@ -218,7 +218,7 @@ export function describe(def) {
       // (read off the link of the ion it holds the most of, which compile made: its electrode at the device's T, and what a trace changed, in it)
       const level = (k) => (mat.mu0[k] + RT * Math.log(bath.c[species[k].name] / mat.cRef[k])) / (species[k].z * FARADAY), most = (k) => bath.c[species[k].name] ?? 0;
       const k = species.map((_, g) => g).filter((g) => species[g].z && most(g) > 0 && typeof ct.links[g]?.offset === 'number').sort((a, b) => most(b) - most(a))[0];
-      const plainly = k !== undefined && !bath.material && !full.materials?.[mat.name]?.statistics && full.regions[side === 'left' ? 0 : regions.length - 1].grade === undefined;
+      const plainly = k !== undefined && !bath.material && !full.materials?.[mat.name]?.statistics && !full.materials?.[mat.name]?.maxwellStefan && full.regions[side === 'left' ? 0 : regions.length - 1].grade === undefined;
       const base = plainly ? level(k) - ct.links[k].offset : NaN;
       const h = species.findIndex((sp) => sp.name === 'H+');
       const at = (d) => (Math.abs(d) < 5e-4 ? 'V' : `V ${d < 0 ? '−' : '+'} ${Math.abs(d).toFixed(3)} V`);

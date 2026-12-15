@@ -800,40 +800,49 @@ function faceOf(face0, path, def, f, left, right, renamed = []) {
   return { face: out, info };
 }
 
-// 0 of an ion or a molecule in a bath or a c0 that holds others ("pure water: 0 salt") is a trace, TRACE of the most it holds, with its
-// counter-ion's share: a level has no end at 0. What a bath seals it leaves out. Electrons and holes are left to be refused (their
-// trace is n_i²/p, not a share), and a mixture that fills its volume. (The definition keeps the 0 as written.)
+// 0 of an ion or a molecule in a bath or a c0 ("pure water: 0 salt", "clean dialysate: 0 urea") is a trace, since a level has no end at 0: TRACE
+// of the most there is of that same one anywhere in the device, so that it's small beside any amount written, whichever side that is on; of one
+// there is none of at all, the same everywhere, TRACE of the most of any ion, so that none of it flows. A c0's is by the c0s where they say, so
+// that a bath's slider doesn't move what a region seals. What a bath seals it leaves out. Electrons and holes are left to be refused (their trace
+// is n_i²/p, not a share), and a mixture that fills its volume. (The definition keeps the 0 as written.)
 const TRACE = 1e-6;
-// (a note, but where the bath's voltage is read by what is only a trace there: then the trace sets it)
-const note = (where, what, names, t, reference, elsewhere = false) => ({ code: 'definition.trace', ...(!names.includes(reference) && { note: true }), where, species: names, concentration: t, message: `A trace of ${names.join(' and ')}, ${fig(t, 2)} mol/m³, stands for none in ${what}. A voltage set by how little is there depends on that choice.`, fix: `Give ${where}.${names[0]} the trace you mean.`, detail: `${where}: 0 is taken as ${TRACE} of the most ${elsewhere ? 'another place' : 'it'} holds: at 0 a species' level is −∞` });
+// (a note, but said aloud where a voltage is likely read by it: the bath's reference, a bath of nothing else, an ion a membrane's or a port's link passes)
+const note = (where, what, names, t, aloud) => ({ code: 'definition.trace', ...(!aloud && { note: true }), where, species: names, concentration: t, message: `A trace of ${names.join(' and ')}, ${fig(t, 2)} mol/m³, stands for none in ${what}. A voltage set by how little is there depends on that choice.`, fix: `Give ${where}.${names[0]} the trace you mean.`, detail: `${where}: 0 is taken as ${TRACE} of the most of it anywhere in the device, or, where there is none, of the most of any ion: at 0 a species' level is −∞` });
 function traced(def, notes) {
   const z = new Map((Array.isArray(def.species) ? def.species : []).map((s) => [s?.name, s?.z])), larger = (a, b) => (b > a ? b : a), most = (v) => (typeof v === 'number' ? v : isTable(v) && Array.isArray(v.values) ? v.values.reduce(larger, 0) : 0);
-  // (an ion's share is of the ions: a solvent's 55000 mol/m³ would make a trace the salt)
-  const held = (c, ions) => Object.keys(c).filter((n) => !ions || z.get(n)).map((n) => most(c[n])).reduce(larger, 0);
   const starts = (Array.isArray(def.regions) ? def.regions : []).map((r) => r?.c0).filter(isObj), baths = [def.contacts, def.ports].flatMap((o) => (isObj(o) ? Object.values(o) : [])).map((c) => c?.bath?.c).filter(isObj);
+  const top = (places, want) => places.flatMap((p) => Object.keys(p).filter(want).map((n) => most(p[n]))).reduce(larger, 0), ion = (n) => Boolean(z.get(n)) && !CARRIERS[n], any = () => true;
+  const sizeOf = (n, start) => (start ? top(starts, (k) => k === n) || top(baths, (k) => k === n) : top([...starts, ...baths], (k) => k === n))
+    || (ion(n) ? top(starts, ion) || top(baths, ion) : 0) || top(starts, any) || top(baths, any);
+  const linked = [...Object.values(isObj(def.interfaces) ? def.interfaces : {}), ...Object.values(isObj(def.ports) ? def.ports : {})].flatMap((f) => Object.entries(isObj(f?.species) ? f.species : {})).filter(([, l]) => l !== 'blocked' && l?.type !== 'blocked').map(([n]) => n);
   const fill = (c, where, what, sealed = [], reference = null) => {
     if (!isObj(c)) return c;
-    const back = (n) => Array.isArray(sealed) && sealed.includes(n), zero = Object.keys(c).filter((n) => !CARRIERS[n] && z.has(n) && (c[n] === 0 || (isTable(c[n]) && Array.isArray(c[n].values) && c[n].values.includes(0))));
-    const out = { ...c }, kept = zero.filter((n) => c[n] !== 0 || !back(n));
-    // Where there is none of its kind here ("clean dialysate: 0 urea"), it is of what another place holds, its own kind first: a bath by the
-    // other bath, whose answer no start then changes. What neither has is at one trace in both, so that none of it flows.
-    const others = where.includes('.bath.') ? [...baths, ...starts] : [...starts, ...baths], bare = !held(c, true) && others.find((p) => held(p, true) > 0);
-    const size = (n) => {
-      if (z.get(n) && held(c, true) > 0) return held(c, true);
-      if (z.get(n) && bare) return most(bare[n]) || held(bare, true);
-      return held(c, false) || most(others.find((p) => most(p[n]) > 0)?.[n]);
-    };
-    const of = new Map(kept.map((n) => [n, TRACE * size(n)]).filter(([, t]) => t > 0));
-    if (!of.size && kept.length === zero.length) return c;
+    const has0 = (v) => v === 0 || (isTable(v) && Array.isArray(v.values) && v.values.includes(0)), back = (n) => Array.isArray(sealed) && sealed.includes(n);
+    const zero = Object.keys(c).filter((n) => !CARRIERS[n] && z.has(n) && has0(c[n])), start = !where.includes('.bath.');
+    const of = new Map(zero.filter((n) => !back(n)).map((n) => [n, TRACE * sizeOf(n, start)]).filter(([, t]) => t > 0)), dropped = zero.filter((n) => back(n) && c[n] === 0);
+    if (!of.size && !dropped.length) return c;
     changed = true;
-    for (const n of zero) if (!kept.includes(n) && held(c, false) > 0) delete out[n];
-    for (const [n, t] of of) out[n] = isTable(c[n]) ? { ...c[n], values: c[n].values.map((v) => v || t) } : t;
-    // (each with its counter-ion's share)
-    const add = (v, dv) => (isTable(v) ? { ...v, values: v.values.map((y) => y + dv) } : v + dv), ions = [...of.keys()].filter((n) => z.get(n) && c[n] === 0);
-    const net = ions.reduce((q, n) => q + z.get(n) * of.get(n), 0), partner = Object.keys(out).filter((n) => z.get(n) * net < 0 && most(out[n]) > 0).sort((a, b) => most(out[b]) - most(out[a]))[0];
-    if (partner && Math.abs(net) > 1e-9 * held(Object.fromEntries(ions.map((n) => [n, out[n]])), false)) out[partner] = add(out[partner], Math.abs(net / z.get(partner)));
-    const here = (n) => held(c, Boolean(z.get(n))) > 0;
-    for (const t of new Set(of.values())) { const names = [...of.keys()].filter((n) => of.get(n) === t); notes.push(note(where, what, names, t, z.get(reference) ? reference : null, !here(names[0]))); }
+    const out = { ...c };
+    for (const n of dropped) delete out[n];
+    // (each with its counter-ions' share, at each knot: on the most abundant ion there, taken from one of its own sign)
+    const knots = Object.values(c).filter(isTable).map((v) => v.x), xs = knots.length && knots.every((x) => deepSame(x, knots[0])) ? knots[0] : null;
+    const at = (v, k) => (isTable(v) ? v.values[k] : v), whole = xs || !knots.length, count = xs ? xs.length : 1;
+    const rows = whole ? Array.from({ length: count }, (_, k) => {
+      const row = Object.fromEntries(Object.keys(out).map((n) => [n, at(out[n], k)])); let net = 0;
+      for (const [n, t] of of) if (row[n] === 0) { row[n] = t; net += (z.get(n) ?? 0) * t; }
+      const ions = Object.keys(row).filter((n) => ion(n) && row[n] > 0).sort((a, b) => row[b] - row[a]), first = ions[0];
+      const on = net && first && z.get(first) * net > 0 && Math.abs(net / z.get(first)) > 1e-2 * row[first] ? ions.find((n) => z.get(n) * net < 0) : first;
+      if (net && on) row[on] -= net / z.get(on);
+      return row;
+    }) : null;
+    for (const n of Object.keys(out)) {
+      if (!rows) { if (of.has(n)) out[n] = isTable(c[n]) ? { ...c[n], values: c[n].values.map((v) => v || of.get(n)) } : of.get(n); continue; }
+      const values = rows.map((row) => row[n]);
+      if (isTable(out[n])) out[n] = { ...out[n], values }; else if (values.some((v) => v !== out[n])) out[n] = values.every((v) => v === values[0]) ? values[0] : { x: xs, values };
+    }
+    const bare = !start && !Object.keys(c).some((n) => ion(n) && most(c[n]) > 0);
+    const by = new Map(); for (const n of of.keys()) { const t = c[n] === 0 && typeof out[n] === 'number' ? out[n] : of.get(n); by.set(t, [...(by.get(t) ?? []), n]); }
+    for (const [t, names] of by) notes.push(note(where, what, names, t, names.some((n) => ion(n) && (n === reference || bare || (!start && linked.includes(n))))));
     return out;
   };
   let changed = false;
@@ -844,23 +853,6 @@ function traced(def, notes) {
   if (isObj(def.contacts)) out.contacts = Object.fromEntries(Object.entries(def.contacts).map(([side, c]) => [side, bathed(c, `contacts.${side}`, def.regions?.at?.(side === 'left' ? 0 : -1)?.material)]));
   if (isObj(def.ports)) out.ports = Object.fromEntries(Object.entries(def.ports).map(([name, p]) => [name, bathed(p, `ports.${name}`, def.regions?.find?.((r) => r?.name === p?.region)?.material)]));
   return changed ? out : def;
-}
-// A doped bar between contacts for one carrier alone (ohmic({ carriers: ['e-'], phi: 'uncharged' }) at both ends of n-type silicon) is refused
-// for want of the amount of the other, which nothing passes or makes. In the one uniform piece, neutral throughout, its contacts pass that one
-// too, as a metal does: n·p = n_i² with nothing applied, at any doping and T and however it came there, where an amount sealed in would keep the
-// one it started with. Nowhere else: which carrier a junction's or a gate's contact passes is the device. The contacts, or null.
-function leftAlone(def) {
-  const { contacts = {}, ports = [], interfaces, bulkReactions = [], light = [], materials = {}, species = [], regions: [reg, ...more] } = def, mat = materials[reg.material];
-  const ends = Object.values(contacts).filter(Boolean), N = reg.fixedCharge ?? 0, law = (c) => c.phi?.type ?? c.phi;
-  if (more.length || ports.length || light.length || Object.keys(interfaces ?? {}).length || reg.grade !== undefined || typeof N !== 'number' || (reg.c0 !== undefined && !isObj(reg.c0)) || mat?.statistics?.length || ends.some((c) => law(c) !== 'neutral')) return null;
-  const held = Object.entries(mat?.species ?? {}).map(([name, p]) => ({ ...species.find((s) => s?.name === name), ...p, name })).filter((s) => s.z !== 0);
-  const n = held.find((s) => s.z === -1 && (s.band === 'conduction' || s.name === 'e-')), p = held.find((s) => s.z === 1 && (s.band === 'valence' || s.name === 'h+'));
-  if (!n || !p || held.length !== 2) return null;
-  const free = (c, { name }) => (c.species?.[name]?.type ?? c.species?.[name]) === 'equilibrium', shut = (c, { name }) => (c.species?.[name]?.type ?? c.species?.[name] ?? 'blocked') === 'blocked';
-  const left = [n, p].find((s) => ends.every((c) => shut(c, s))), fed = left === n ? p : n, takes = (r) => typeof r?.equation !== 'string' || r.equation.split(/[\s=]+/).some((t) => t === left.name);
-  // (the fed one the doping's own, or the two alike; one a c0 names or a reaction makes is the writer's, and the reaction's)
-  if (!left || fed.z * N > 0 || reg.c0?.[left.name] !== undefined || bulkReactions.some(takes) || !ends.some((c) => free(c, fed))) return null;
-  return Object.fromEntries(Object.entries(contacts).map(([side, c]) => [side, c && free(c, fed) && c.terminal === fed.name ? { ...c, species: { ...c.species, [left.name]: { type: 'equilibrium', offset: c.species[fed.name]?.offset ?? 0 } } } : c]));
 }
 export function translate(input) {
   need(isObj(input), 'a device definition is a plain object ({ T, species, materials, regions, contacts, … })');
@@ -977,7 +969,6 @@ export function translate(input) {
       return { name, ...l };
     });
   }
-  out.contacts = leftAlone(out) ?? out.contacts;
   return { def1: out, merged, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), inner: [...graded, ...innerNames], warnings: [...traces, ...profileWarnings(def), ...(hydrogenOnly(def) ? [] : cautions)] };
 }
 

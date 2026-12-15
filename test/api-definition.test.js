@@ -308,3 +308,15 @@ test('cold.sealed is for a charge the definition leaves unsaid: a plate let go o
   assert.ok(Math.abs(r.terminals.right.V - r.terminals.electrolyte.V - E) < 1e-6);
   assert.deepEqual(r.warnings.map((w) => w.code), []);
 });
+
+test('two pieces of one material may give a species twice with the same numbers', () => {
+  const lib = aqueous(['Na+', 'Cl-'], { epsr: 0 }), water = lib.materials.water;
+  const build = (extra) => compile({
+    T: 298.15, library: [lib], species: [{ name: 'S', z: 0, cRef: 1 }], materials: { water: { ...water, species: { ...water.species, S: { D: 1e-9, mu0: 0 }, ...extra } } },
+    regions: [{ name: 'w', material: 'water', length: 1e-6, c0: { 'Na+': 1, 'Cl-': 1, S: 1 } }], contacts: { left: ohmic({ carriers: ['Na+'], V: 0 }) },
+  });
+  assert.equal(build().definition.regions.length, 1);
+  const fermi = semiconductor('Si'); fermi.materials.Si.statistics = [{ type: 'fermi-dirac', species: ['e-', 'h+'] }];
+  assert.equal(compile({ T: 300, library: [fermi, fermi], regions: [{ name: 'p', material: 'Si', length: 1e-7, acceptors: 1 }], contacts: { left: ohmic({ V: 0 }) } }).definition.materials.Si.statistics[0].species.length, 2);
+  assert.throws(() => build({ 'Na+': { D: 5e-9, mu0: 0 } }), /that both give 'Na\+', differently/);
+});

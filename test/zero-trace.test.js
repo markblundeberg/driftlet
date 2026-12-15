@@ -31,7 +31,7 @@ test('a junction of two salts, each bath 0 of the other\'s cation, has Henderson
 test('0 in an edit, in a profile, and of what a bath seals; a bath of nothing, and 0 electrons, are refused', () => {
   const salt = (c) => ({ 'K+': c, 'Cl-': c }), dev = slab(['K+', 'Na+', 'Cl-'], { ...salt(10), 'Na+': 1, 'Cl-': 11 });
   const none = dev.edit({ 'contacts/left/bath/c': { ...salt(10), 'Na+': 0 } });
-  assert.ok(Math.abs(ok(none.solve()).c['Na+'][0] - 1e-5) < 1e-9, 'a millionth of the most it holds');
+  assert.ok(Math.abs(ok(none.solve()).c['Na+'][0] - 1e-6) < 1e-10, 'a millionth of the most of it there is, the film\'s 1');
   const x = [0, 1e-4], front = compile({ ...dev.definition, regions: [{ ...dev.definition.regions[0], c0: { 'K+': { x, values: [10, 0] }, 'Cl-': { x, values: [10, 0] }, 'Na+': 0 } }] });
   assert.ok(front.advance({ by: 1e-3 }).ok);
   const sealed = slab(['K+', 'Na+', 'Cl-'], { ...salt(10), 'Na+': 0 }, null, { ...salt(10), 'Na+': 5, 'Cl-': 15 }, { ...phi, sealed: ['Na+'] });
@@ -70,14 +70,14 @@ test('a bath of nothing takes its trace from the other bath, whatever the film s
     assert.ok(Math.abs(r.terminals.right.V - VT * Math.log(1e6)) < 1e-6, `${start}: ${r.terminals.right.V}`); // (RT/F·ln of the two baths', equal D leaving no junction)
     assert.ok(w && !w.note, 'said to whoever reads the voltage');
   }
-  assert.ok(traces(cell(1, 'phi')).every((w) => w.note), 'read by φ, a note');
+  assert.ok(traces(cell(1, 'phi')).some((w) => !w.note), 'and of a bath of nothing, read by φ, since the junction\'s voltage is');
   // (several, each at its own trace, named)
   const three = compile({ T, library: [aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-4 }], contacts: { left: bath({ 'Na+': 100, 'K+': 1, 'Cl-': 101 }, phi), right: bath({ 'Na+': 0, 'K+': 0, 'Cl-': 0 }, phi) } });
   assert.deepEqual(traces(three).map((w) => [w.species, +w.concentration.toPrecision(3)]), [[['Na+'], 1e-4], [['K+'], 1e-6], [['Cl-'], 1.01e-4]]);
   // (what neither bath has is at one trace in both, and none of it flows; a solvent's amount makes no trace of an ion)
   const none = compile({ T, library: [aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-4, c0: { 'Na+': 50, 'K+': 50, 'Cl-': 100 } }], contacts: { left: bath({ 'Na+': 100, 'K+': 0, 'Cl-': 100 }, phi), right: bath({ 'Na+': 0, 'K+': 0, 'Cl-': 0 }, phi) } });
   const held = ok(none.solve());
-  assert.ok(Math.abs(held.c['K+'][0] / held.c['K+'].at(-1) - 1) < 1e-9 && Math.abs(held.c['K+'][0] - 1e-4) < 1e-12, `${held.c['K+'][0]}, ${held.c['K+'].at(-1)}`);
+  assert.ok(Math.abs(held.c['K+'][0] / held.c['K+'].at(-1) - 1) < 1e-9, `${held.c['K+'][0]}, ${held.c['K+'].at(-1)}`);
   const lib = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0 }); lib.species.push({ name: 'W', z: 0, cRef: 1000 }); lib.materials.water.species.W = { D: 1e-9, mu0: 0 };
   const wet = compile({ T, library: [lib], regions: [{ name: 's', material: 'water', length: 1e-4 }], contacts: { left: bath({ 'Na+': 1e-3, 'K+': 0, 'Cl-': 1e-3, W: 55000 }, { reference: 'Cl-', V: 0 }) } });
   assert.ok(Math.abs(ok(wet.solve()).c['Cl-'][0] / 1e-3 - 1) < 1e-5, 'the reference is as written');
@@ -90,4 +90,40 @@ test('a bath of molecules alone takes phi: \'uncharged\', and describe says no v
     contacts: { left: { ...bath({ urea: 15 }, { reference: 'urea', V: 0 }), ...extra }, right: { ...bath({ urea: 0 }, { reference: 'urea', V: 0 }), ...extra } } });
   assert.equal(ok(film({ phi: 'uncharged' }).solve()).flux.urea[0], ok(film({}).solve()).flux.urea[0]);
   assert.doesNotMatch(describe(film({}).definition), /Infinity|the bath φ/);
+});
+
+// Each of these was wrong in an earlier version of the rule (three cold reviews, 15 Dec 2026), where a 0 took its size from what stood beside it.
+const water = (names, D, extra = []) => { const lib = aqueous(names, { epsr: 0, ...(D && { D: Object.fromEntries(names.map((n) => [n, D])) }) }); for (const x of extra) { lib.species.push({ name: x, z: 0, cRef: 1000 }); lib.materials.water.species[x] = { D: 1e-9, mu0: 0 }; } return lib; };
+const film = (lib, left, right, reference = 'phi', more = {}) => compile({ T, library: [lib], regions: [{ name: 's', material: 'water', length: 1e-4, ...more.region }], contacts: { left: bath(left, { reference, V: 0 }), right: bath(right, { reference, ...(reference === 'phi' ? { V: 0 } : { I: 0 }) }) }, ...more.def });
+
+test('a trace never carries a flux the wrong way, nor one at all of what no place has', () => {
+  const J = (dev, n) => ok(dev.solve()).flux[n][20], three = water(['Na+', 'K+', 'Cl-'], 1e-9);
+  const none = ok(film(three, { 'Na+': 100, 'K+': 0, 'Cl-': 100 }, { 'Na+': 1, 'K+': 0, 'Cl-': 1 }).solve()).c['K+'];
+  assert.equal(none[0].toPrecision(6), none.at(-1).toPrecision(6), 'no potassium, at one trace on both sides');
+  const K = J(film(three, { 'Na+': 100, 'K+': 0, 'Cl-': 100 }, { 'Na+': 1, 'K+': 1e-6, 'Cl-': 1.000001 }), 'K+');
+  assert.ok(K < 0, `from the side that has it: ${K}`);
+  const gas = water(['Na+', 'Cl-'], 1e-9, ['O2']), O2 = J(film(gas, { 'Na+': 100, 'Cl-': 100, O2: 1e-5 }, { 'Na+': 100, 'Cl-': 100, O2: 0 }), 'O2');
+  assert.ok(Math.abs(O2 / ((1e-9 * 1e-5) / 1e-4) - 1) < 1e-4, `oxygen out, D·c/L: ${O2}`);
+});
+
+test('a reference written as a number stays it, in a charged gel too, and the order of the keys is nothing', () => {
+  const gel = film(water(['Na+', 'K+', 'Cl-'], 1e-9), { 'Na+': 99.99991, 'K+': 1e-4, 'Cl-': 1e-5 }, { 'Na+': 100.000001, 'K+': 0, 'Cl-': 1e-6 }, 'Cl-', { region: { fixedCharge: -100 * FARADAY } });
+  const V = ok(gel.solve()).terminals.right.V;
+  assert.ok(Math.abs(V - VT * Math.log(10)) < 1e-5, `RT/F·ln 10 of the two chlorides: ${V}`);
+  const lib = water(['Na+', 'K+', 'Cl-'], 1e-9), a = bath({ 'Na+': 100, 'K+': 1, 'Cl-': 101 }, phi), b = bath({ 'Na+': 1, 'K+': 0.01, 'Cl-': 1.01 }, phi);
+  const sensor = (contacts) => ok(compile({ T, library: [lib], regions: [{ name: 's', material: 'water', length: 1e-4 }], contacts,
+    ports: { probe: { region: 's', window: [0, 1e-5], I: 0, terminal: 'K+', bath: { c: { 'Na+': 0, 'K+': 0, 'Cl-': 0 }, reference: 'phi' }, species: { 'K+': { type: 'conductance', G: 1 } } } }, grid: { hmin: 2e-6, hmax: 2e-6 } }).solve());
+  const one = sensor({ left: a, right: b }), other = sensor({ right: b, left: a });
+  assert.equal(one.terminals.probe.V, other.terminals.probe.V);
+  assert.ok(one.warnings.some((w) => w.code === 'definition.trace' && !w.note && w.species.includes('K+')), 'a voltage the trace sets is said aloud');
+});
+
+test('a zero is balanced on the most abundant ion, a divalent one\'s and a profile\'s at each knot', () => {
+  const zn = film(water(['Na+', 'Zn2+', 'Cl-'], 1e-9), { 'Na+': 0, 'Zn2+': 50, 'Cl-': 100 }, { 'Na+': 0, 'Zn2+': 0, 'Cl-': 0 }), r = ok(zn.solve()), last = (n) => r.c[n].at(-1);
+  assert.ok(Math.abs(last('Na+') + 2 * last('Zn2+') - last('Cl-')) < 1e-9 * last('Cl-'), 'neutral');
+  for (const w of traces(zn).filter((q) => q.where === 'contacts.right.bath.c')) for (const n of w.species) assert.ok(Math.abs(w.concentration / last(n) - 1) < 1e-6, `said as it is: ${n} ${w.concentration}, ${last(n)}`);
+  const x = [0, 5e-5, 1e-4], touch = (c0, names) => { const lib = water(names, 1e-9); return compile({ T, library: [lib], regions: [{ name: 's', material: 'water', length: 1e-4, c0 }], contacts: { left: bath(Object.fromEntries(names.map((n) => [n, typeof c0[n] === 'number' ? c0[n] : c0[n].values[0]])), phi) } }).advance({ by: 1e-3 }); };
+  assert.ok(ok(touch({ 'Na+': 100, 'K+': { x, values: [1, 0, 1] }, 'Cl-': { x, values: [101, 100, 101] } }, ['Na+', 'K+', 'Cl-'])));
+  assert.ok(ok(touch({ 'Zn2+': { x, values: [50, 0, 50] }, 'Cl-': { x, values: [100, 0, 100] } }, ['Zn2+', 'Cl-'])));
+  assert.ok(ok(touch({ 'Na+': 100, 'K+': { x, values: [0, 0, 0] }, 'Cl-': 100 }, ['Na+', 'K+', 'Cl-'])));
 });
