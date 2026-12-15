@@ -28,7 +28,7 @@ import { isObj, KitError } from './kit-error.js';
 import { written } from './plain-words.js';
 
 // a two-state law's parameters in words (constitutive.js saturating)
-const saturatingText = (s) => `two-state, saturating at ${num(s.vmax)} forward and ${num(s.vmaxReverse ?? s.vmax)} backward mol/(m²·s)${isObj(s.K) ? `, K ${Object.entries(s.K).map(([k, v]) => `${k} ${num(v)}`).join(', ')} mol/m³` : ''}`;
+const saturatingText = (s) => s.vmax === 0 ? 'two-state, switched off (vmax 0)' : `two-state, saturating at ${num(s.vmax)} forward and ${num(s.vmaxReverse ?? s.vmax)} backward mol/(m²·s)${isObj(s.K) ? `, K ${Object.entries(s.K).map(([k, v]) => `${k} ${num(v)}`).join(', ')} mol/m³` : ''}`;
 
 function si(v, unit) {
   if (v === 0 || !Number.isFinite(v)) return `${v} ${unit}`;
@@ -38,7 +38,7 @@ function si(v, unit) {
 }
 const num = (v) => (Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(2) : String(+v.toPrecision(3)));
 const perCm3 = (c) => `${(c * AVOGADRO * 1e-6).toExponential(2)} cm⁻³`;
-const linkType = (l) => (typeof l === 'string' ? l : l?.type);
+const linkType = (l) => (typeof l === 'string' ? l : l?.G === 0 || l?.P === 0 ? 'blocked' : l?.type);
 // the largest of f over a list, as a loop (a spread of a list the grid sets into Math.max overflows the
 // stack past ~1e5: test/guards.test.js)
 function maxOf(xs, f = (x) => x, from = -Infinity) {
@@ -192,7 +192,7 @@ export function describe(def) {
         if (rx.alpha === undefined) warnings.push(`interfaces['${left}|${right}'], ${rx.equation}: its ${num(n)} electrons pass in one step at the default alpha, 0.5, so the current climbs a decade every ${num((1000 * decade) / (0.5 * n))} mV. A measured Tafel slope b, in V per decade, gives alpha = ${num(decade / n)}/b for the direction as written: ${num(decade / (0.12 * n))} for 120 mV`);
         return `, ${num(n)} electrons in one step: ${slope(alpha)} as written, ${slope(1 - alpha)} back`;
       };
-      const kinetics = (rx, k) => (rx.srh ? ' (SRH)' : isObj(rx.saturating) ? ` (${saturatingText(rx.saturating)})` : rx.lambda !== undefined ? ` (Marcus–Hush–Chidsey, λ ${num(rx.lambda / FARADAY)} eV)` : rx.k0 !== undefined ? ` (Butler–Volmer, k0 ${num(rx.k0)} mol/(m²·s), α ${rx.alpha ?? 0.5}${steep(rx, fc.reactions?.[k])})` : '');
+      const kinetics = (rx, k) => (rx.k0 === 0 ? ' (switched off, k0 0)' : rx.srh ? ' (SRH)' : isObj(rx.saturating) ? ` (${saturatingText(rx.saturating)})` : rx.lambda !== undefined ? ` (Marcus–Hush–Chidsey, λ ${num(rx.lambda / FARADAY)} eV)` : rx.k0 !== undefined ? ` (Butler–Volmer, k0 ${num(rx.k0)} mol/(m²·s), α ${rx.alpha ?? 0.5}${steep(rx, fc.reactions?.[k])})` : '');
       const rx = (given.reactions ?? []).map((x, k) => (x.equation ?? '?') + kinetics(x, k));
       const gates = Object.keys(given.gates ?? {});
       lines.push(`  ${label}: ${law}${align}${diffuse}${lawsOf.length ? `; crossing by a law: ${lawsOf.join(', ')}` : ''}${blocked.length ? `; blocked: ${blocked.join(', ')}` : ''}${rx.length ? `; reactions: ${rx.join('; ')}` : ''}${gates.length ? `; gates: ${gates.join(', ')}` : ''}`);
@@ -241,12 +241,12 @@ export function describe(def) {
     if (!isObj(p)) continue;
     lines.push(`  port ${name}: ${drive(p, planar)}, in ${p.region}${Array.isArray(p.window) ? ` from ${si(p.window[0], 'm')} to ${si(p.window[1], 'm')}` : ''}`);
     if ((p.reactions ?? []).length) lines.push(`    an electrode spread through the window, ${typeof p.area === 'number' ? `${num(p.area)} m²` : 'a profile of m²'} of it per m³, reacting:`);
-    for (const rx of p.reactions ?? []) lines.push(`      ${rx.equation}: ${isObj(rx.saturating) ? saturatingText(rx.saturating) : `k0 ${num(rx.k0)} mol/(m²·s), ${rx.lambda !== undefined ? `Marcus–Hush–Chidsey, λ ${num(rx.lambda / FARADAY)} eV` : `α ${rx.alpha ?? 0.5}`}`}`);
+    for (const rx of p.reactions ?? []) lines.push(`      ${rx.equation}: ${rx.k0 === 0 ? 'switched off (k0 0)' : isObj(rx.saturating) ? saturatingText(rx.saturating) : `k0 ${num(rx.k0)} mol/(m²·s), ${rx.lambda !== undefined ? `Marcus–Hush–Chidsey, λ ${num(rx.lambda / FARADAY)} eV` : `α ${rx.alpha ?? 0.5}`}`}`);
     if (isObj(p.capacitance)) lines.push(`    a capacitance of ${num(p.capacitance.C)} F/m² through the window${p.capacitance.zeroCharge !== undefined ? ` (zero charge at ${num(p.capacitance.zeroCharge)} V)` : ''}`);
   }
   if (spec.reactions.length) {
     lines.push('bulk reactions:');
-    full.bulkReactions?.forEach((rx) => lines.push(`  ${rx.equation}${rx.srh ? ' (SRH)' : rx.auger ? ' (Auger)' : ''} in ${Object.keys(rx.kf ?? rx.srh ?? rx.auger ?? {}).join(', ')}`));
+    full.bulkReactions?.forEach((rx) => lines.push(`  ${rx.equation}${rx.srh ? ' (SRH)' : rx.auger ? ' (Auger)' : ''} in ${Object.keys(rx.kf ?? rx.srh ?? rx.auger ?? {}).map((m) => rx.kf?.[m] === 0 ? `${m} (switched off)` : m).join(', ')}`));
   }
   if (isObj(full.light) && Object.keys(full.light).length) {
     lines.push('light:');

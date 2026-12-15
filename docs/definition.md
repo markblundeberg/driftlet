@@ -366,7 +366,9 @@ the rate up from the dark device's ([numerics](numerics.md)).
 
 Each result reports `bulkReactions[k]`: `{ path, equation, rate, total, regions }`, the net
 forward rate at every node (mol/(m³·s)), its total through the cross-section (mol/(m²·s)), and the
-regions it runs in.
+regions named for it.
+
+Set a material's `kf`, a reaction's `k0` or `saturating.vmax`, or a link's `P` or `G` to 0 to switch it off both ways. Its rate still reads 0 in place. With positive `vmax`, `vmaxReverse` must stay positive.
 
 ## Light
 

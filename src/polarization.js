@@ -140,7 +140,7 @@ export function polarization(r, where, V, opts) {
     const x = pt.ch.inputs.map((a) => affine(a, u, uLo, Vh, acc)), slope = new Float64Array(x.length);
     const a = x[pt.ch.affinity.input] * pt.ch.affinity.sign;
     if (aOverride !== null) x[pt.ch.affinity.input] = aOverride * pt.ch.affinity.sign;
-    const rate = pt.ch.law.value(pt.ch.params, x, slope) / site.perArea;
+    const rate = pt.ch.off ? 0 : pt.ch.law.value(pt.ch.params, x, slope) / site.perArea;
     return { rate, a, dRate: (slope[pt.ch.affinity.input] * pt.ch.affinity.sign) / site.perArea };
   };
   // (an exchange rate: ∂rate/∂a at a = 0, how fast the step passes what's asked of it near equilibrium)
@@ -157,7 +157,7 @@ export function polarization(r, where, V, opts) {
   let eq = null; // (the surface's equilibrium: its rows and Gram matrix, for the equilibrated steps' rates below)
   if (site.surface && surfaceMode === 'equilibrium') {
     // each reaction with surface species: its affinity less its surface part, a_k(V) + Σν ζ_held, at V
-    const sparts = parts.filter((pt) => pt.surf.length > 0).map((pt) => {
+    const sparts = parts.filter((pt) => !pt.ch.off && pt.surf.length > 0).map((pt) => {
       const a0 = evalAt(pt, 0, null).a, base = pt.surf.reduce((b, u) => b + u.nu * held.zeta[u.s], a0);
       return { ...pt, b: (dV) => base + pt.s * dV };
     });
@@ -193,7 +193,7 @@ export function polarization(r, where, V, opts) {
     });
   }
   const reactions = out.map((o, k) => ({
-    equation: o.equation, level: o.level, rate: o.rate, current: o.rate.map((x) => o.q * FARADAY * x), ...(equilibrated.has(k) && { equilibrated: true }),
+    equation: o.equation, level: o.level, rate: o.rate, current: o.rate.map((x) => parts[k].ch.off ? 0 : o.q * FARADAY * x), ...(equilibrated.has(k) && { equilibrated: true }),
   }));
   const current = Vs.map((_, j) => reactions.reduce((t, rx) => t + rx.current[j], 0));
   const result = { V: Vs, current, reactions };
@@ -206,7 +206,7 @@ export function polarization(r, where, V, opts) {
   return result;
 }
 
-const channel = (L, id) => L.channels.find((c) => c.id === id) ?? null;
+const channel = (L, id) => L.readChannels.find((c) => c.id === id) ?? null;
 // ln(1 + Σ e^l), kept from overflowing
 function lse(l) {
   let m = 0;

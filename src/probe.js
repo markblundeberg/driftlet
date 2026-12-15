@@ -711,9 +711,9 @@ export function channelBook(model, state, visit) {
   const input = new Map();
   let dissipation = 0, ties = 0, scale = 0;
   const x = new Float64Array(L.channels.reduce((m, c) => Math.max(m, c.inputs?.length ?? 0), 1));
-  for (const c of L.channels) {
+  for (const c of L.readChannels) {
     if (c.carries !== 'species') continue;
-    const r = (c.slot >= 0 ? u[c.slot] + uLo[c.slot] : ws.rate[c.index]) * c.scale, A = affine(c.A, u, uLo, Vhat, acc), p = r * A * RT;
+    const r = c.off ? 0 : (c.slot >= 0 ? u[c.slot] + uLo[c.slot] : ws.rate[c.index]) * c.scale, A = affine(c.A, u, uLo, Vhat, acc), p = r * A * RT;
     scale += Math.abs(p);
     let dissipated = 0, power = 0, key = null, tie = 0;
     if (c.secondLaw === 'driven') {

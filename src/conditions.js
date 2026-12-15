@@ -106,8 +106,8 @@ import { dhMargin, dhState, DH_MARGIN, KIND } from './statistics.js';
 import { fermiHalf, fermiHalfInverse } from './fermi.js';
 import { named, nodeWords, wording } from './names.js';
 import { fig, figLength, figTime, figVolts, spots, VISIBLE, VISIBLE_VOLTS } from './plain-words.js';
-import { gradedAt, profileAt } from './definition.js';
 import { leftNullSpace, rank } from './integer.js';
+import { gradedAt, profileAt, switchedOff } from './definition.js';
 
 // the worst of each kind and record over several states' cautions (branch's points)
 export function worstCautions(lists) {
@@ -527,7 +527,7 @@ function layerNodes(model) {
       const r = grid.nodeRegion[g], start = grid.regionStart[r], end = grid.regionEnd[r], dir = g === start ? 1 : -1;
       const side = dir > 0 ? contacts.left : contacts.right, face = faces[dir > 0 ? r - 1 : r];
       const blocked = face
-        ? !face.reactions?.length && !face.surface?.length && !face.inner?.some(Boolean) && face.links.every((l) => l === 'blocked')
+        ? (face.reactions ?? []).every(switchedOff) && !face.surface?.length && !face.inner?.some(Boolean) && face.links.every((l) => l === 'blocked' || switchedOff(l))
         : side.links.every((l) => l.type === 'blocked');
       const b = Math.floor((start + end) / 2), first = disp.get(Math.min(g, g + dir));
       if (first) edges.set(g, { dir, first, blocked, b, inner: end - start > 1 ? disp.get(Math.min(b, b - dir)) : null });
@@ -580,7 +580,7 @@ function wallCharge(grid, n, edge, net, ws) {
 function pressureRatio(model, n, edge, q, ws) {
   const { grid, regions, materials, geometry, ports, reactions, light } = model.spec;
   const { b, bulk, dir, inner } = edge, reg = regions[grid.nodeRegion[n.g]], mat = materials[reg.material];
-  if (!edge.blocked || !inner || !bulk || geometry.type !== 'planar' || ports.length || reactions.length || light.length ||
+  if (!edge.blocked || !inner || !bulk || geometry.type !== 'planar' || ports.length || reactions.some((rx) => rx.runs.some(Boolean)) || light.length ||
       reg.fixedCharge || reg.fixedProfile || reg.gradeEpsr || reg.grade.some(Boolean) || reg.velocity || reg.mixing ||
       mat.ms || mat.models?.length || n.stores.some((st) => st.law.name !== 'ideal' || !(mat.D[st.species] > 0))) return;
   // c_w = c_b exp(z t). Sum the linear terms together: the salt pressure difference can
@@ -849,7 +849,7 @@ function neutralCells(model) {
 function liquidLoss(model, mat, ws) {
   const { spec, layout: L } = model, { grid, regions: [reg], species } = spec, { list, w, closure: { solvent } } = mat.ms;
   const ions = list.filter((i) => species[i].z).map((i) => ({ i })), u = w[list.indexOf(solvent)], last = grid.nNodes - 1;
-  if (!u || ions.length !== list.length - 1 || reg.fixedCharge !== 0 || spec.geometry.type !== 'planar' || spec.ports.length || spec.reactions.length || spec.light.length) return [];
+  if (!u || ions.length !== list.length - 1 || reg.fixedCharge !== 0 || spec.geometry.type !== 'planar' || spec.ports.length || spec.reactions.some((rx) => rx.runs.some(Boolean)) || spec.light.length) return [];
   const [el, far] = [0, last].map((g) => L.readbacks.filter((b) => b.kind === 'supply' && b.node === g)).sort((a, b) => a.length - b.length);
   const sealed = far.length === 1;
   if (el.length !== 1 || !el[0].gauge || (!sealed && far.length !== list.length) || !far.some((b) => b.species === el[0].species)) return [];
@@ -941,7 +941,7 @@ function depleted(model, u, uLo, Vhat, elapsed) {
 // poor end by its share of the length beyond it. A transient's fluxes can change, so only a scale.
 function saltVoltage(model, u, uLo, Vhat, time, { cells, endLoss }) {
   const { spec, terminals, VT } = model, { regions, grid, contacts: { left, right } } = spec, k = terminals.findIndex((t) => t.drive === 'I');
-  if (spec.ports.length || k < 0 || !Vhat[k] || terminals[1 - k].drive !== 'V' || regions.length !== 1 || spec.geometry.type !== 'planar' || spec.reactions.length || spec.light.length) return;
+  if (spec.ports.length || k < 0 || !Vhat[k] || terminals[1 - k].drive !== 'V' || regions.length !== 1 || spec.geometry.type !== 'planar' || spec.reactions.some((rx) => rx.runs.some(Boolean)) || spec.light.length) return;
   if (left.phi.type !== 'bulk' || right.phi.type !== 'bulk') return;
   const { ions, even } = cells[0];
   if (!even || regions[0].fixedCharge !== 0 || spec.species.length !== 2 || ions.length !== 2 || ions[0].z !== -ions[1].z || ions.some((p) => p.mix || p.Pe)) return;
@@ -1098,9 +1098,9 @@ export function outside(model, u, uLo, Vhat) {
 const flats = new WeakMap();
 function closed(model) {
   if (!flats.has(model)) {
-    const { spec, facts: { ns, nt, columns }, terminals } = model, reacting = [...spec.faces, ...spec.ports].some((at) => at.reactions?.length), on = terminals.map((t, k) => (t.passes === false ? -1 : k)).filter((k) => k >= 0);
+    const { spec, facts: { ns, nt, columns }, terminals } = model, reacting = [...spec.faces, ...spec.ports].some((at) => at.reactions?.some((rx) => !switchedOff(rx))), on = terminals.map((t, k) => (t.passes === false ? -1 : k)).filter((k) => k >= 0);
     const tied = () => leftNullSpace({ rows: ns + nt, columns: columns.map(({ col }) => col) }, { pairs: true }).map((w) => { const row = on.map(() => 0); for (const [s, x] of w) if (s >= ns && on.includes(s - ns)) row[on.indexOf(s - ns)] = x; return row; }).filter((row) => row.some(Boolean));
-    const fed = [spec.contacts.left, spec.contacts.right, ...spec.ports].some((at) => at.links?.some((l, i) => l && !['e-', 'h+'].includes(spec.species[i].name) && (l.type ?? l) !== 'blocked'));
+    const fed = [spec.contacts.left, spec.contacts.right, ...spec.ports].some((at) => at.links?.some((l, i) => l && !['e-', 'h+'].includes(spec.species[i].name) && (l.type ?? l) !== 'blocked' && !switchedOff(l)));
     const host = Object.values(model.definition.materials ?? {}).some((m) => m?.inserted);
     flats.set(model, reacting && !fed && !host && on.length > 1 && rank(tied()) === on.length);
   }
