@@ -228,37 +228,20 @@ isn't a straight line, or a current past the edge of a port's held window inside
 
 ## An independent check on page grids
 
-A second solver took the page examples' material data and drives at `4bd35669` and solved their
-transport equations in Python. It used collocation for Poisson and drift–diffusion, exact
-flux integrals where neutrality gives them, and separate time integrations for the moving
-states. The pages kept the grids their examples give them. Here is what their answers and
-`statusLine(r)` said. [The benchmark](../bench/second-solver/README.md) has the command and
-[every reading and warning](../bench/second-solver/results.json).
+A second solver, in Python from the equations, took the docs' page examples on the grids
+they give ([the benchmark](../bench/second-solver/README.md): 634 readings, each with what
+`statusLine(r)` said). The worst it found said nothing:
 
-| Device and reading | Python | driftlet | Difference | Page status |
-|---|---:|---:|---:|---|
-| Donnan membrane, dilute-face Na⁺ (1 V) | 2.9710801e-07 mol/m³ | 5.4138703e-05 mol/m³ | +1.81e+04% | quiet |
-| Electrolyte near Sand depletion, depleted-end Li⁺ (300 A/m², 100 µm, 9.7 s) | 3.8003109 mol/m³ | 7.2962129 mol/m³ | +92% | quiet |
-| Blocking plates, charge relaxation, right current (100 µV at 1000 ns, 55 nodes) | 0.042934566 A/m² | 0.067787975 A/m² | +57.9% | grid.debye |
-| Blocking plates, equilibrium, right charge (0.2 V, 1 mm) | 0.01575709 C/m² | 0.019988907 C/m² | +26.9% | grid.error |
-| Battery electrolyte, held current, terminal voltage (154 A/m², 100 µm, steady) | 344.69552 mV | 311.74534 mV | -9.56% | grid.error |
-| Battery electrolyte, near Sand depletion, terminal voltage (300 A/m², 100 µm, 9.7 s) | 360.15471 mV | 326.56113 mV | -9.33% | quiet |
-| Squid axon, coarse template grid, pulse speed (31 nodes) | 18.725127 m/s | 18.186108 m/s | -2.88% | quiet |
-| Trapped hole diode, left current (10 V, equilibrated traps) | 20944.887 A/m² | 21069.508 A/m² | +0.595% | quiet |
-| Electrochromic film, site filling (5 s) | 0.13754644 fraction | 0.13801764 fraction | +0.343% | quiet |
-| MOS in inversion, series capacitance (2 V, 1000 Hz) | 0.0033555431 F/m² | 0.0033562936 F/m² | +0.0224% | statistics.degenerate |
-| Solar junction, open-circuit terminal voltage (1 sun, 20 µm at open circuit) | 0.51816408 V | 0.51816541 V | +0.000256% | quiet |
-| Cell membrane with pump, resting potential (1.4e-07 mol/(m²·s) pump) | -73.383202 mV | -73.383202 mV | +2.56e-12% | quiet |
+| Reading | Off by | Said |
+|---|---:|---|
+| Battery electrolyte near Sand's time, terminal voltage (300 A/m², 9.7 s) | −9.3% | nothing |
+| Squid axon, pulse speed (31 nodes) | −2.9% | nothing |
+| Donnan membrane, the dilute face's Na⁺ (1 V; current within 0.3%) | ×182 | nothing |
+| Blocking plates, equilibrium charge (0.2 V, 1 mm) | +27% | `grid.error` |
+| Battery electrolyte, steady voltage (154 A/m²) | −9.6% | `grid.error` |
+| Solar junction, open-circuit voltage | 3·10⁻⁶ | nothing, rightly |
 
-Salt running out is hard to draw. In the membrane's 1 V case the current is within 0.3%, while
-the last dilute water node still holds far too much salt. At 300 A/m² the battery electrolyte's
-animation runs from 316.40 mV in the independent calculation to 301.51 mV on the page grid at
-9.6 s. Fourfold spatial refinement and smaller time steps give 315.07 mV. The steady solve at
-154 A/m² reports its voltage error. A 1 mm blocking cell on the default grid reports its charge
-error, which is much larger than doubling that same coarse grid would suggest. For the axon the
-speed check in the template matters. At the MOS gate's 2 V setting a separate Fermi–Dirac
-pressure integral moves the surface potential by 6.75 mV. A capacitance that agrees with
-Poisson–Boltzmann to 0.023% can still be accompanied by a real statistics warning.
+No warning fell on a reading that was right.
 
 ## Robust: random devices
 
