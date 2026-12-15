@@ -80,6 +80,7 @@
 // 'advance.split-unread' (a source's terminal whose conduction and displacement are NaN beside its current: its
 // charge's Ramo weight not found, its conduction not its supplies' rates alone),
 // 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
+// 'advance.settled' (a run from a steady state with nothing changed, the c0 written somewhere else),
 // 'advance.past-waveform' (a waveform that ends no later than the call's start, held at its last value),
 // 'record.face' (a probe on a face that named no region, its two sides apart: the left one read, probe its index),
 // 'advance.waveform-dropped' (a state whose call drove a terminal by a waveform that goes on past where it
@@ -152,7 +153,7 @@ import { solutionParts as solutionParts2 } from './readout.js';
 import { carry as carry2, stateModel, familyHas } from './carry.js';
 import { named, wording, observed } from './names.js';
 import { nearest, RENAMES } from './options.js';
-import { translate, respell, DefinitionError, isObj, isWave, editDefinition, restarted, regridDefinition, copyPlain } from './api-definition.js';
+import { translate, respell, DefinitionError, isObj, isWave, editDefinition, restarted, regridDefinition, copyPlain, valueAt } from './api-definition.js';
 import { extremeDiffusivityWarnings, siliconLightWarnings } from './unit-warnings.js';
 import { c0OffNeutral } from './definition.js';
 import { probeReader } from './probes.js';
@@ -523,6 +524,26 @@ function lastOf(from, ctl) {
   // rule 5, which keeps the device as it is, the source would move to V + I·R: 630 V for a diode at 0.65 V given 1 mΩ·m²)
   for (const name of Object.keys(ctl.R ?? {})) if (from?.controls?.V?.[name] !== undefined && ctl.V?.[name] === undefined && ctl.I?.[name] === undefined) (ctl.V ??= {})[name] = from.controls.V[name];
   return ctl;
+}
+// Whether a call from this state leaves every drive and light as the state has it.
+function unmoved(from, ctl) {
+  return ['V', 'I', 'R', 'light'].every((k) => Object.entries(ctl[k] ?? {}).every(([name, v]) => v === (from.controls?.[k]?.[name] ?? (k === 'light' ? 1 : k === 'R' ? 0 : undefined))));
+}
+// Whether a steady state's concentrations are somewhere else than the c0 a definition writes: off by a tenth of the larger, over a
+// tenth of a region. (A page that writes "clean water" and starts its run from solve() starts where the salt has long spread through.)
+// Where it is furthest off, { region, species, concentration, start } (mol/m³), or null.
+function leftStart(def, { x, region, c }) {
+  let worst = null;
+  def.regions.forEach((reg, r) => {
+    const nodes = Array.from(region.keys()).filter((g) => region[g] === r);
+    for (const [species, v] of Object.entries(isObj(reg.c0) ? reg.c0 : {})) {
+      const was = nodes.map((g) => valueAt(v, x[g])), is = nodes.map((g) => c[species]?.[g]), size = [...was, ...is].reduce((m, y) => (y > m ? y : m), 0), off = is.map((y, k) => Math.abs(y - was[k]));
+      let width = 0, at = 0;
+      for (let k = 1; k < nodes.length; k++) { if (off[k] > off[at]) at = k; if (off[k] > 0.1 * size && off[k - 1] > 0.1 * size) width += x[nodes[k]] - x[nodes[k - 1]]; }
+      if (width > 0.1 * reg.length && !(off[at] <= worst?.off)) worst = { off: off[at], region: reg.name, species, concentration: is[at], start: was[at] };
+    }
+  });
+  return worst && { region: worst.region, species: worst.species, concentration: worst.concentration, start: worst.start };
 }
 /** (internal, for live()) the controls a state's next call starts from, by number: { V, I, R, light } @param {any} state */
 export function controlsAfter(state) {
@@ -1152,6 +1173,12 @@ export class CompiledDevice {
       if (on.length || ended.length || all.length) raw.state.waves = { ...(on.length && { on }), ...(ended.length && { ended }), ...(all.length && { said: all }) };
       const dropped = (from?.waves?.on ?? []).filter(({ k, name }) => !(k === 'light' ? ['light'] : ['V', 'I', 'R']).some((kind) => ctl[kind]?.[name] !== undefined));
       if (dropped.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...dropped.map(({ k, name, to }) => ({ code: 'advance.waveform-dropped', message: `${k === 'light' ? `Light '${name}'` : `'${name}'`} was following a waveform and has stopped: it just stays at ${amount(k, held(k, name))}.`, fix: `This call doesn't name it: pass the wave again, ${k}: { ${name}: wave }, or name the value to hold.`, detail: `${k}.${name}: the call this state came from drove it by a waveform that goes on ${to === null ? '(it repeats)' : `to t=${to} s`} past where that call stopped, t=${t0} s, and this call doesn't name ${name}, so it holds the wave's value there, ${held(k, name)}, throughout: to continue the wave, pass it again (advance({ from: r, to, ${k}: { ${name}: wave }, budgetMs }), as each frame of a loop does); to hold it, name the value (${k}: { ${name}: ${held(k, name)} })`, where: `${k}.${name}` }))] };
+    }
+    // (a run from the end: kept on the state, for the calls that go on from it)
+    const settled = raw.ok && from && t1 > t0 && !waves.length && unmoved(from, ctl) ? (from.status === 'steady' ? leftStart(this.#def, solutionParts2(this.#model, from)) : from.settled) : null;
+    if (settled) {
+      raw.state.settled = settled;
+      raw = { ...raw, warnings: [...(raw.warnings ?? []), { code: 'advance.settled', ...settled, message: `Nothing changes in this run: it began at the steady state, where everything has already settled. Part of region '${settled.region}' holds ${fig(settled.concentration, 3)} mol/m³ of ${settled.species} by then, and is given ${fig(settled.start, 3)} to start with.`, fix: 'To watch it get there, leave from out of the first advance, which then starts at the c0: dev.advance({ by: … }). To see it respond, change a drive in the call.', detail: "from is a solve's state, a steady one, and this call names no drive or light that differs from it; the definition's c0 is somewhere else" }] };
     }
     const late = raw.ok && behind(from?.behind, raw, t0, t1);
     if (late) { raw.state.behind = late.state; if (late.said) raw = { ...raw, warnings: [...(raw.warnings ?? []), late.said] }; }

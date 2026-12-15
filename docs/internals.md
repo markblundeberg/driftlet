@@ -1722,6 +1722,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `advance.gauss-fallback` | steps back on Gauss's ordinary rows, whose rounding the promise can't see | always |
 | `advance.change-floor` | steps on `errorScale: 'change'`'s floor | always |
 | `record.face` | a probe on a face, with no `region`, where the two sides were read apart (1e-6 of a concentration, 1 µV) | |
+| `advance.settled` | a run from a solve's steady state, no drive or light changed, and a `c0` in the definition off from that state by a tenth of the larger over a tenth of its region; said on every call that goes on so (`state.settled`) | |
 | `advance.past-waveform` | a waveform that ends no later than its call's start | |
 | `advance.waveform-dropped` | a state left inside a waveform, continued without naming its terminal (`state.waves.on`) | |
 | `branch.budget` | `budgetMs` stopped it: the V reached, how to continue | always |

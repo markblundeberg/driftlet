@@ -121,7 +121,7 @@ function checkTable(v, path, what, ok) {
   v.x.forEach((x, k) => need(typeof x === 'number' && Number.isFinite(x) && (k === 0 || x > v.x[k - 1]), `${path}.x must be finite and strictly increasing, but x[${k}] is ${shown(x)}`));
   v.values.forEach((y, k) => need(typeof y === 'number' && Number.isFinite(y) && ok(y), `${path}.values[${k}] must be one of ${what}, got ${shown(y)}`));
 }
-function valueAt(v, at) {
+export function valueAt(v, at) {
   if (v === undefined) return 0;
   if (!isTable(v)) return v;
   const { x, values } = v, n = x.length;

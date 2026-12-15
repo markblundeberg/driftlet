@@ -176,9 +176,8 @@ dev = next;
 - **Temperature.** The library's numbers follow the device's `T` (silicon 150–500 K, water 0–50 °C);
   a live change is an edit: `dev.edit({ T: 350 })`. A formula that reads a piece's numbers wants it made
   there: `semiconductor('Si', { T })`, `aqueous(names, { T })`.
-- **A closed cell's steady state is the dead one:** salts mixed, a battery flat, a nerve run down. To watch it
-  get there, or to start from what's written, `advance()` cold, from the `c0` (a species one side holds none of
-  at a trace, 1e-6).
+- **A steady state is the end:** salt spread right through, a battery flat, a nerve run down. To watch it get
+  there, or to start from what's written, `advance()` cold, from the `c0`, not from `solve()`.
 
 ## What it won't do
 

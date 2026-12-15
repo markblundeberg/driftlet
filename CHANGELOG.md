@@ -25,6 +25,8 @@ major version.
   concentrations it had and says so (`carry.c0`), and is refused where nothing feeds the species, so `live()` solves afresh.
 - **A cell solved for a steady state at a voltage says when that state is the cell run flat** (`steady.run-flat`): a zinc and a copper plate in juice, where a page drew a current of 0 at every voltage with
   nothing said. To see it deliver, `advance` from rest.
+- **A run that starts where everything has already settled says so** (`advance.settled`). A page of salt soaking into concrete took `dev.solve()` for its start, which is the end, and drew 100 days in which nothing moved: the
+  salt right through on day one. It starts at the `c0` with no `from`: `dev.advance({ by })`.
 - **`I: 0` is taken at a terminal that can pass nothing,** such as the one bath of a closed living cell: it's what it passes.
 - **A grid's `ratio` given alone keeps the default sizes.** `grid: { ratio: 1.1 }`, and `dev.regrid({ ratio: 1.1 })`, turned the grading off: 8 equal cells for the default's 54, with nothing said. With `minCells`, or at
   a ratio of 1, the cells are equal as before.
