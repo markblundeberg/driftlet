@@ -332,7 +332,7 @@ let dev = compile({
   materials: { liquid: { epsr: 0, species: { 'Li+': { D: D['Li+'], mu0: 0 }, 'PF6-': { D: D['PF6-'], mu0: 0 } } } }, // neutral
   regions: [{ name: 'cell', material: 'liquid', length: L, c0: { 'PF6-': c0 } }],
   contacts: { left: electrode, right: electrode },
-  grid: { hmin: 0.3e-6, hmax: 3e-6 },
+  grid: { hmin: 0.1e-6, hmax: 1e-6 }, // fine throughout: the last salt at an end sets the voltage
 });
 
 // On a page: one frame per requestAnimationFrame. The current goes in each call, since live().set() solves for the
@@ -352,13 +352,13 @@ console.log(`100 µm: ${ends()} M, ${mV()} mV; expected ${steady(30, L)}`); // =
 change({ 'regions/cell/length': 3 * L }); // the electrodes pulled apart mid-run: the same concentrations, over three times the length
 console.log(`at once at 300 µm: ${ends()} M`); // => 0.806 and 1.194 M
 run(3000, 30);
-console.log(`later: ${ends()} M, ${mV()} mV; expected ${steady(30, 3 * L)}`); // => 0.417 and 1.583 M, 68.54 mV; expected 0.417 and 1.583 M, 68.55 mV
+console.log(`later: ${ends()} M, ${mV()} mV; expected ${steady(30, 3 * L)}`); // => 0.417 and 1.583 M, 68.55 mV; expected 0.417 and 1.583 M, 68.55 mV
 
 // Too fast: 30 mA/cm² through 100 µm, twice the limit, from rest, in frames of 0.1 s until the salt is gone.
 change({ 'regions/cell/length': L });
 s = dev.solve();
 const start = s.time ?? 0;
-while (s.c['Li+'][0] > 0.01 * c0 && run(0.1, 300).ok);
+while (s.c['Li+'][0] > 0.005 * c0 && run(0.1, 300).ok);
 const tPlus = D['Li+'] / (D['Li+'] + D['PF6-']), Dsalt = 2 * tPlus * D['PF6-'];
 const sand = Math.PI * Dsalt * ((FARADAY * c0) / (2 * 300 * (1 - tPlus))) ** 2;
 console.log(`the salt runs out at ${(s.time - start).toFixed(1)} s; Sand's time ${sand.toFixed(1)} s`); // => 9.7 s; Sand's time 9.7 s

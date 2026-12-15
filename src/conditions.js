@@ -85,7 +85,8 @@
 // { name: c } at that node; severity total/CONCENTRATED), each face side whose
 // layer the grid doesn't resolve ('grid.debye': face, side, edgeCell, debye, resolution = severity),
 // each analytic layer's plane past the same ceiling (the same code, record its layer's), each strictly neutral region
-// whose ions run out inside a cell ('grid.depleted'; depleted, below),
+// whose ions run out inside a cell ('grid.depleted'; depleted, below), a sealed salt's end under current
+// ('grid.salt-end': voltageError in V where sized, severity the scale relative to the voltage; saltVoltage),
 // each Maxwell–Stefan region whose compression has moved ('mixture.compression': compression =
 // ε, severity |ε|; compressed, below), and each region and species whose varying flux drifts through
 // cells longer than kT/(qE) ('grid.drift': species, node, x, cell, drift (Pe), field, hmax, diffusion,
@@ -100,7 +101,7 @@
 import { affine, evaluateState, workspace } from './assemble.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { FARADAY, EPS0 } from './constants.js';
-import { crossSection, cutCells, growSlower } from './grid.js';
+import { crossSection, cutCells, finerGrid, growSlower } from './grid.js';
 import { dhMargin, dhState, DH_MARGIN, KIND } from './statistics.js';
 import { fermiHalf, fermiHalfInverse } from './fermi.js';
 import { named, nodeWords, wording } from './names.js';
@@ -885,7 +886,7 @@ function thinned(model, u, uLo, Vhat, elapsed = Infinity) {
   const ws = evaluateState(model, u, uLo, Vhat, at.ws), acc = new Float64Array(2), value = (f) => affine(f, u, uLo, Vhat, acc), conc = (st) => ws.amount[st.index] / st.measure;
   if (mat?.ms) return elapsed === Infinity ? liquidLoss(model, mat, ws) : [];
   return at.regions.map(({ r, cells, sealed }) => {
-    let asked = 0, lost = 0, content = 0, held = 0, length = 0, worst = null;
+    let asked = 0, lost = 0, signed = 0, moment = 0, content = 0, held = 0, length = 0, worst = null;
     for (const cell of cells) {
       const { h, own, even, ions } = cell, dPhi = (value(ions[0].c.inputs.at(-1)) - own) / ions[0].z;
       let netL = 0, netR = 0, share = 1, moved = 0, unsure = 0;
@@ -898,10 +899,12 @@ function thinned(model, u, uLo, Vhat, elapsed = Infinity) {
       }
       moved += ((netL + netR) / 2) * dPhi; unsure += Math.abs((netR - netL) * dPhi) / 2;
       const here = Math.max(0, Math.abs(moved) - unsure) * share;
+      // For a sealed binary, −moved is the missing rise in total ions. Its moment fixes the two ends at fixed mean.
+      signed += moved; moment += (length + h / 2) * moved;
       lost += here; length += h;
       if (!(worst?.here >= here)) worst = { ...cell, here, ends: [0, 1].map((e) => ions.map((q) => conc(q.at[e]))) };
     }
-    return { r, cells, asked, content, worst, made: asked > CONTENT_FLOOR * content ? 1 - (1 - lost / asked) / (1 + (sealed ? (lost * length) / (2 * held) : 0)) : 0 };
+    return { r, cells, asked, content, worst, endLoss: [moment / length - signed, moment / length], made: asked > CONTENT_FLOOR * content ? 1 - (1 - lost / asked) / (1 + (sealed ? (lost * length) / (2 * held) : 0)) : 0 };
   });
 }
 // the share of what passes that the grid has made, where a state's ions run out: what passes less this share of it is what
@@ -909,7 +912,8 @@ function thinned(model, u, uLo, Vhat, elapsed = Infinity) {
 export const gridPasses = (model, { u, uLo, driveSample, controls }) => thinned(model, u, uLo, driveSample ?? model.driveSample(controls ?? {})).reduce((m, { made }) => (made > m && made < 1 ? made : m), 0);
 function depleted(model, u, uLo, Vhat, elapsed) {
   const { spec } = model, out = [];
-  for (const { r, made, worst, liquid } of thinned(model, u, uLo, Vhat, elapsed)) {
+  const rows = thinned(model, u, uLo, Vhat, elapsed);
+  for (const { r, made, worst, liquid } of rows) {
     if (!(made > VISIBLE)) continue;
     const { ions, ends, h } = worst, totals = ends.map((v) => v.reduce((a, b) => a + b, 0)), low = totals[0] < totals[1] ? 0 : 1;
     // (salt that thins by less within a cell: the share is no size for a reading there, nor says which way it is off)
@@ -925,7 +929,38 @@ function depleted(model, u, uLo, Vhat, elapsed) {
       detail: liquid ? `At ${where} the ions thin out faster than the grid resolves. Their friction with the solvent calls for a steeper concentration change than the grid shows. Compare the current on a finer grid.` : `region:${r}: its ions thin out within single cells, worst at ${where}, where the field steepens inside the cell and Scharfetter–Gummel, which holds it constant, passes more than the solution could: of the fall in concentration its fluxes ask for along the region (Σ|N|h/D), part is missing. So a limiting current reads about ${(100 * error).toPrecision(3)}% too large, and goes on climbing with the voltage where it should level off; and at a held current the surface empties late, by three or four times that share (Sand's time, 10 mM AgNO₃ over 20 µm: 46% late where the flow reads 12% too large). Cells of ${finer.toPrecision(2)} m there should bring that to ${100 * DEPLETED_AIM}%`,
     });
   }
+  if (!out.length && elapsed < Infinity && rows.length) {
+    const w = saltVoltage(model, u, uLo, Vhat, elapsed, rows[0]);
+    if (w) out.push(w);
+  }
   return out;
+}
+
+// A sealed z:z salt under current. Restore the missing drops at fixed flux and mean: each moves the
+// poor end by its share of the length beyond it. A transient's fluxes can change, so only a scale.
+function saltVoltage(model, u, uLo, Vhat, time, { cells, endLoss }) {
+  const { spec, terminals, VT } = model, { regions, grid, contacts: { left, right } } = spec, k = terminals.findIndex((t) => t.drive === 'I');
+  if (spec.ports.length || k < 0 || !Vhat[k] || terminals[1 - k].drive !== 'V' || regions.length !== 1 || spec.geometry.type !== 'planar' || spec.reactions.length || spec.light.length) return;
+  if (left.phi.type !== 'bulk' || right.phi.type !== 'bulk') return;
+  const { ions, even } = cells[0];
+  if (!even || regions[0].fixedCharge !== 0 || spec.species.length !== 2 || ions.length !== 2 || ions[0].z !== -ions[1].z || ions.some((p) => p.mix || p.Pe)) return;
+  const pass = ions.find(({ i }) => left.links[i].type === 'equilibrium'), block = ions.find(({ i }) => left.links[i].type === 'blocked');
+  if (!pass || !block || right.links[pass.i].type !== 'equilibrium' || right.links[block.i].type !== 'blocked' || left.links[pass.i].offset !== right.links[pass.i].offset) return;
+  const side = Vhat[k] * pass.z > 0 ? 1 - k : k, cell = side ? cells.at(-1) : cells[0], node = cell.g + side;
+  const { ws } = neutralCells(model), end = (j) => (j ? cells.at(-1) : cells[0]).ions.reduce((v, p) => v + ws.amount[p.at[j].index] / p.at[j].measure, 0);
+  // Just after a change of current even the first segment can carry appreciable blocked ion flux.
+  if (Math.abs(ws.rate[cell.ions.find((p) => p.i === block.i).c.index] * pass.z) > 0.1 * Math.abs(Vhat[k])) return;
+  const salt = end(side), shift = endLoss[side] / salt, slot = model.layout.terminalSlot[k], span = (u[slot] + uLo[slot] - Vhat[1 - k]) * VT;
+  // Near a blocking wall the potential and the chemical term each contribute V_T Δln(c)/|z|.
+  const volts = (2 * VT * shift) / Math.abs(pass.z), severity = volts / Math.abs(span);
+  if (!(salt > 0 && 2 * salt < end(1 - side) && span * Vhat[k] > 0 && volts > VISIBLE_VOLTS && severity > 2 * VISIBLE)) return;
+  const where = nodeWords(spec, node), sized = shift < 0.6;
+  return {
+    code: 'grid.salt-end', where, record: 'segments:0', species: ions.map(({ i }) => spec.species[i].name), node, x: grid.x[node], cell: cell.h, severity, ...(sized && { voltageError: volts }),
+    message: `At ${figTime(time)}, the voltage across the electrolyte may be ${sized ? 'about ' + figVolts(volts) : 'far'} too small. The grid can leave too much salt at ${where} and make it seem to last too long.`,
+    finer: 4, regrid: { regions: finerGrid(model.definition, spec, 4) }, fix: 'Repeat from the start on a finer grid with dev.regrid(warning.regrid) and compare the voltages at the same time.',
+    detail: `The missing concentration changes across the grid, weighted by the fraction of the length beyond each, add up to ${fig(100 * shift)}% of the salt at ${where}. Twice that fraction times the thermal voltage divided by the magnitude of the ion charge number estimates the voltage lost. This exceeds both 5 mV and 2% of the voltage. From 60% of the salt up, the logarithm is too steep to give a size.`,
+  };
 }
 
 // Where a front is still inside a surface's first cell. Just after a step at a surface (a concentration, a

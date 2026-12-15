@@ -1274,6 +1274,24 @@ composition ratios. Then $`(\sum d+R)D/(|N|L)`$ estimates the grid's share, negl
 the depleted end's shift near the limit. A transient, a moving solvent or several passing
 species need other accounting.
 
+**A sealed salt under current** (`grid.salt-end`, `saltVoltage`). In a transient, even where the
+flow test is quiet, the missing drops can be large beside what is left at the poor end. For an
+ideal z:z salt let q be total ion concentration and d the signed missing rise in q across a cell,
+from poor to rich. With the fluxes frozen, restoring those rises at fixed mean takes
+$`a=\sum (1-x_{mid}/L)d`$ off the poor end, x measured from there. The weight follows by
+integrating the linear correction through the cell and its full height beyond. Near the wall
+the blocked ion has little flux, so the potential contributes a second log of the salt to the
+passing ion's level. The voltage loss is roughly $`2 V_T a/(|z|q_{end})`$. Fluxes and storage
+change too. This is a scale for that frame, and from $`a/q_{end}=0.6`$ up even the logarithm
+is too nonlinear to quote a size.
+
+One homogeneous planar neutral layer without fixed charge, flow, mixing or sources, with the same
+one ion reversible at both ends. Judge the end being drained when it has under half the salt of
+the other end and the blocked ion carries at most a tenth of the current in the adjoining cell.
+Warn above both 5 mV and 2% of the voltage magnitude. At 9.6 s on the battery template's 300 A/m²
+run the scale is 14 mV and the diffusion modes give 15 mV missing. Refine throughout the layer
+and replay the drive, since errors from many cells and earlier frames reach the end.
+
 <a id="a-reactions-peak-on-few-cells"></a>**A reaction's peak on few cells** (`peakOf`). Across a depletion layer a recombination rate goes as
 $`e^{\hat\varphi}`$, up and down again, and [the rate inside its cells](#a-rate-inside-its-cells) is read for all but a trap's. For a trap's the
 sum of its boxes' corrections, each taken positive, over its total tells where the number is no size: past 2%, of 37 random devices
@@ -1679,6 +1697,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box); from `impedance()` and `stability()`, one [only the signal charges](#a-layer-only-the-signal-charges) | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate); crowded |
 | `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate) |
 | `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the share of the flow its grid has made, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
+| `grid.salt-end` | [a sealed salt at a held current](#a-neutral-salt-running-out) in a transient, its estimated voltage loss over 5 mV and 2%, silent beside `grid.depleted` or `grid.drift` | |
 | `grid.front` | a transient: less than half the flow across a surface's first cell crosses the next. The warning names the time of that reading | |
 | `statistics.debye-huckel` | \|ln γ\| or κa past 1 | |
 | `transport.breakdown` | a region with e⁻ and h⁺: over 10 V across contiguous cells past the field its gap stands, 3·10⁷ V/m·(E_g/1.12 eV)² (conditions.js `brokenDown`) | |

@@ -518,6 +518,11 @@ twice as fine, and says how far off each reading is on this one
   For a Maxwell–Stefan liquid the estimate covers one steady, strictly neutral, planar region
   with one solvent, no fixed charge or sources and one ion passing between reversible electrodes
   or from a bath. Check other mixtures and transients on a finer grid.
+  In a transient at a held current a small error in the amount of salt left at an electrode can move
+  the voltage a long way. `grid.salt-end` checks that voltage for [a battery's electrolyte](templates-electrochemistry.md#a-batterys-electrolyte-at-a-current-changed-while-it-runs)
+  and other ideal salts of two opposite, equal-magnitude charges between like reversible electrodes.
+  Its size is approximate. Repeat the run from the start on `dev.regrid(warning.regrid)` and compare
+  at the same time. Shorten the cells throughout the layer, including the larger ones inside.
 - **Lower `ratio` where a rate changes sharply across graded cells** (SRH generation across a
   depletion layer): the error then follows the grading, not `hmin`.
 - **A homogeneous reaction feeding an electrode** (a CE mechanism) works within its reaction

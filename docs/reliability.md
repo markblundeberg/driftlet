@@ -230,11 +230,11 @@ isn't a straight line, or a current past the edge of a port's held window inside
 
 A second solver, in Python from the equations, took the docs' page examples on the grids
 they give ([the benchmark](../bench/second-solver/README.md): 634 readings, each with what
-`statusLine(r)` said). The worst it found said nothing:
+`statusLine(r)` said):
 
 | Reading | Off by | Said |
 |---|---:|---|
-| Battery electrolyte near Sand's time, terminal voltage (300 A/m², 9.7 s) | −9.3% | nothing |
+| Battery electrolyte near Sand's time, voltage (300 A/m², 9.7 s) | −9.3% | nothing; now `grid.salt-end` |
 | Squid axon, pulse speed (31 nodes) | −2.9% | nothing |
 | Donnan membrane, the dilute face's Na⁺ (1 V; current within 0.3%) | ×182 | nothing |
 | Blocking plates, equilibrium charge (0.2 V, 1 mm) | +27% | `grid.error` |

@@ -10,6 +10,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `grid.error`, `grid.drift`, `grid.debye` | a finer grid where the message says: `dev.regrid(w.regrid)` where the warning has a `regrid`, else that region's `grid: { hmin, hmax }`, at first a quarter of what they were |
 | `grid.depleted`, `grid.front` | the same, at the end it names: a smaller `hmin` there (a front also passes by itself) |
 | `grid.layer` | the other way: a longer first cell (`hLeft` or `hRight`, `hmin`) beside a face with `diffuse`, or an `epsr` and no `diffuse` |
+| `grid.salt-end` | repeat the current history on `dev.regrid(warning.regrid)` and compare voltages at the same time |
 | `statistics.degenerate` | `statistics: [{ type: 'fermi-dirac', species: ['e-'] }]` on the material, or a lower doping |
 | `statistics.concentrated` | a smaller voltage or current, or less salt; in a solid, `statistics: [{ type: 'lattice', species, cMax }]` |
 | `statistics.debye-huckel`, `statistics.fold` | less salt, or a narrower voltage range |
