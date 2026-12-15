@@ -160,7 +160,7 @@ test('kidney cell with its pump off: each leak at Nernst, the impermeant anion c
   const def = { T, library: [w], grid: { hmin: 50e-9, hmax: 200e-9 }, regions: [{ ...region('a'), c0: out }, { ...region('b'), length: 5e-6, c0: inside }], interfaces: { 'a|b': face }, contacts: { left: bath(out, { reference: 'Cl-' }) } };
   const dev = compile(def);
   const r = ok(dev.solve());
-  assert.throws(() => dev.solve({ I: { left: 0 } }), /only terminal/);
+  assert.deepEqual(ok(dev.solve({ I: { left: 0 } })).c, r.c);
   const running = dev.edit({ [vmaxPath]: 1.4e-7 });
   const warm = ok(running.solve({ from: ok(running.carry(r)) }));
   const back = running.edit({ [vmaxPath]: 0 });
