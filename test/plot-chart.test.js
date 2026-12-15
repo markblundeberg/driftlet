@@ -220,6 +220,11 @@ test('lineChart: an axis end left open is the data\'s, [0, null] a floor alone',
   assert.ok(Math.max(...roof) === 10 && Math.min(...roof) > 0, `${roof}`);
   assert.equal(lineChart(s, { ...t, ylim: null, xlim: [null, null] }).replace(/plot-\w+-\d+/g, ''), lineChart(s, t).replace(/plot-\w+-\d+/g, ''), 'both open: the fitted axes');
   assert.doesNotMatch(lineChart(s, { ...t, ylim: [30, null] }), /NaN|Infinity/, 'an end past the data still draws');
+  // a limit guessed a thousand times too small would leave the frame empty: that end is the data's, the other stays
+  const big = { x: [1, 2, 3], y: [570, 800, 1100] }, tall = ticks(lineChart(big, { ...t, ylim: [0, 1.25] })), under = ticks(lineChart(big, { ...t, ylim: [2000, 3000] }));
+  assert.ok(tall[0] === 0 && Math.max(...tall) >= 1000, `${tall}`);
+  assert.ok(Math.min(...under) < 1100 && Math.max(...under) === 3000, `${under}`);
+  assert.equal(Math.max(...ticks(lineChart([big, s], { ...t, ylim: [0, 10] }))), 10, 'one curve inside: the limit stands');
   refused(() => lineChart(s, { ...t, ylim: [0, 'auto'] }), /ylim must be \[lo, hi\]/);
   refused(() => lineChart(s, { ...t, ylog: true, ylim: [0, null] }), /ylim on a log axis is > 0; got \[0, null\]/);
 });

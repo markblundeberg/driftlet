@@ -531,7 +531,7 @@ const dashOf = (dash, own) => {
  *   `xlabel` and `ylabel` title the axes, with their units ('voltage (V)'); the series' own are used
  *   where these aren't given, and a chart with neither is refused. `xlog`/`ylog` draw an axis
  *   logarithmic, ticked in decades; values ≤ 0 aren't drawn there, and the chart says how many it
- *   left off. Without `xlim`/`ylim`, or at an end given as null ([0, null]), the axes fit what's drawn (y padded). `points` marks points, `bands` shades stretches of x
+ *   left off. Without `xlim`/`ylim`, or at an end given as null ([0, null]), the axes fit what's drawn (y padded), and so does an end past which every curve lies. `points` marks points, `bands` shades stretches of x
  *   and `lines` draws a dashed line at an x or a y, each named by its `label`.
  *   `xtick`/`ytick` write the tick labels from their values (on a log axis, the value itself).
  * @returns {string}
@@ -631,14 +631,26 @@ export function lineChart(series, opts) {
   };
   const [xa, xb] = extent(false), [ya, yb] = extent(true);
   const flat = (a, b) => !(b - a > 1e-12 * Math.max(Math.abs(a), Math.abs(b)));
-  // (an open end is the data's; where that isn't past the end given, one unit past it)
-  const ends = (lim, f, fitted) => {
+  // (an open end is the data's; where that isn't past the end given, one unit past it. An end that cuts off every
+  // curve and point, a guess at their size, is the data's too: an empty chart says nothing)
+  const ends = (lim, f, fitted, seen) => {
     if (!lim) return fitted;
-    const [lo, hi] = lim.map((v, k) => (openEnd(v) ? fitted[k] : f(v)));
+    let [lo, hi] = lim.map((v, k) => (openEnd(v) ? fitted[k] : f(v)));
+    if (seen[0] > hi) hi = fitted[1];
+    else if (seen[1] < lo) lo = fitted[0];
     return hi > lo ? [lo, hi] : openEnd(lim[1]) ? [lo, lo + 1] : [hi - 1, hi];
   };
-  const [x0, x1] = ends(xlim, fx, !Number.isFinite(xa) ? [0, 1] : flat(xa, xb) ? padded(xa, xb) : [xa, xb]);
-  const [y0, y1] = ends(ylim, fy, padded(ya, yb) ?? [-1, 1]);
+  const shown = (pick, inside = () => true) => {
+    let lo = Infinity, hi = -Infinity;
+    for (const { x, y } of [...lines, ...marks.map((m) => ({ x: [m.x], y: [m.y] }))]) for (let i = 0; i < x.length; i++) {
+      if (!Number.isFinite(x[i]) || !Number.isFinite(y[i]) || !inside(x[i])) continue;
+      const v = pick ? y[i] : x[i];
+      lo = Math.min(lo, v); hi = Math.max(hi, v);
+    }
+    return hi >= lo ? [lo, hi] : [NaN, NaN];
+  };
+  const [x0, x1] = ends(xlim, fx, !Number.isFinite(xa) ? [0, 1] : flat(xa, xb) ? padded(xa, xb) : [xa, xb], shown(false));
+  const [y0, y1] = ends(ylim, fy, padded(ya, yb) ?? [-1, 1], shown(true, (x) => x >= x0 && x <= x1));
 
   const id = `driftlet-plot-${instance}-${++counter}`;
   const font = 12, charW = 0.6 * font;

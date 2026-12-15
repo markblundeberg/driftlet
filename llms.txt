@@ -152,14 +152,14 @@ dev = next;
 
 - **`ohmic({ V })` pins both carriers** at their dark densities. In an LED or a thin diode the minority carriers
   that reach it recombine there, nearly the whole current. In a lit bar it holds the **majority** down too: most
-  of the voltage then drops within a few µm of the ends, and a photoconductor reads many times too resistive.
-  Give a lit bar `ohmic({ carriers: ['e-'], phi: 'uncharged', V })` at both ends (its majority carrier), and a
+  of the voltage drops near the ends, and it reads many times too resistive.
+  Give a lit bar `ohmic({ carriers: ['e-'], phi: 'uncharged', V })` at both ends (its majority carrier; the holes can't
+  leave, so a thin bar conducts as q·µₙ·n alone), and a
   diode or a cell the electrons at its n side and `['h+']` at its p.
 - **One carrier at a contact needs `phi: 'uncharged'`,** the material continuing past it. The kit's default,
   `'bulk'`, is refused where a charged species there isn't held in equilibrium: `ohmic({ carriers: ['e-'] })` on
   a semiconductor with holes, a trap's states, a spectator ion.
-- **A cold start far from rest** (a metal held 0.8 V off its couple) can refuse, `solve.not-found`: not found,
-  not "there is none". Solve near rest, or at `I: 0`, and move on from there.
+- **A cold start far from rest** (a metal held 0.8 V off its couple) can refuse, `solve.not-found`. Solve near rest, or at `I: 0`, and move on from there.
 - **A current past what the device can pass** refuses (`limit.depleted`), naming what ran out and a current that
   holds: for one reactant the limit is F·D·c/L. A real electrode goes on, making something else: to show that,
   add that reaction to the face (`2 H+ + 2 e- = H2`), its gas a dissolved species the bath holds a trace of.

@@ -673,7 +673,8 @@ function bathVolume(bath, sealed, bm, bmName, byName, path) {
 }
 
 // the baths read as φ, the contacts' and the ports': exact only between ideal solutions of one material, so
-// every bath of the device is read so, all in one material with no statistics model
+// every bath of the device is read so, all in one material with no statistics model (or in two whose
+// data are equal but for how fast things move: one zero of φ)
 function phiReadBaths(def) {
   const baths = [];
   for (const s of ['left', 'right']) if (isObj(def.contacts?.[s]?.bath)) baths.push({ path: `contacts.${s}`, reference: def.contacts[s].bath.reference, material: def.contacts[s].bath.material ?? def.regions[s === 'left' ? 0 : def.regions.length - 1].material });
@@ -687,7 +688,9 @@ function phiReadBaths(def) {
   }
   const phi = baths.filter((b) => b.reference === 'phi');
   if (!phi.length) return;
-  const mats = new Set(phi.map((b) => b.material)), other = baths.find((b) => b.reference !== 'phi');
+  const levels = (name) => { const { data, ...m } = def.materials?.[name] ?? {}; return isObj(m.species) ? { ...m, species: Object.fromEntries(Object.entries(m.species).map(([n, v]) => [n, isObj(v) ? { ...v, D: 0 } : v])) } : name; };
+  const named = new Set(phi.map((b) => b.material)), [first] = named, one = [...named].every((m) => m === first || sameValue(levels(m), levels(first)));
+  const mats = one ? new Set([first]) : named, other = baths.find((b) => b.reference !== 'phi');
   if (other || mats.size > 1) need(false, `${phi[0].path}.bath.reference: a bath read as its φ ('phi') is a voltage only against another bath read as φ in the same material${mats.size > 1 ? ` (here ${[...mats].map((m) => `'${m}'`).join(' and ')})` : ` (${other.path}'s bath has a reference electrode)`}: give every bath reference: 'phi' in one material, or each a reference electrode (a species, AgAgCl)`);
   const [mat] = mats;
   need(!def.materials?.[mat]?.statistics?.length, `${phi[0].path}.bath.reference: 'phi' is exact only between ideal solutions, and '${mat}' has a statistics model: give each bath a reference electrode (a species, AgAgCl)`);

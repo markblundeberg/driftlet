@@ -222,8 +222,8 @@ level diagram:
     frame. `lines: [{ x, label, color }]`, or `{ y, label, color }`, draws a dashed line across the chart at one x
     or one y (a threshold, a textbook value, the moment an animation shows), named beside it. Both are in the
     axes' units, as everything here is: x in nm takes its bands in nm.
-  - `xlim` and `ylim` are in the data's units, and a curve that leaves them is cut at the frame; without them, or at an end
-    left `null` (`[0, null]`), the axes fit what's drawn. `title`, `width`, `height`, and `xtick`/`ytick` (a tick's label from its value)
+  - `xlim` and `ylim` are in the data's units, and a curve that leaves them is cut at the frame; without them, at an end
+    left `null` (`[0, null]`), or at one that would leave every curve outside, the axes fit what's drawn. `title`, `width`, `height`, and `xtick`/`ytick` (a tick's label from its value)
     are as `levelChart`'s. On a linear axis the zero line is darker, so a current's change of sign
     shows.
 - **`terminalCurve(source, terminal, opts)`** in `driftlet/plot` reads one terminal's curve for it,
