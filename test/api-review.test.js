@@ -89,8 +89,8 @@ test('F1: a bath that leaves out a species moving beside it is refused, naming a
   // (the sealed cell's own steady state: H⁺ = K⁺ = 100/√2, Cl⁻ = 100√2, by hand)
   assert.ok(Math.abs(sealedCell.c['K+'][0] - 100 / Math.SQRT2) < 1e-6 * 100);
   throwsAs('DefinitionError', () => compile(cell({ 'H+': 100, 'Cl-': 100 }, { 'K+': 100, 'Cl-': 100 }, { sealed: ['Na+'] }, { sealed: ['H+'] })), /^contacts\.left\.bath\.sealed: 'Na\+' is no species of the end material 'water'/);
-  // the kit's refusal of a bath of nothing carries the trace too (0 of one beside others is a trace: zero-trace.test.js)
-  throwsAs('KitError', () => bath({ 'K+': 0, 'Cl-': 0 }, { reference: 'phi', V: 0 }), /^bath: c\.K\+ must be a concentration > 0 \(mol\/m³\), got 0: .*a trace \(1e-6 of the rest or so.*sealed: \['K\+'\]/);
+  // the kit's refusal of a concentration that is none carries the trace too (0 is a trace: zero-trace.test.js)
+  throwsAs('KitError', () => bath({ 'K+': -1, 'Cl-': 0 }, { reference: 'phi', V: 0 }), /^bath: c\.K\+ must be a concentration > 0 \(mol\/m³\), got -1: .*a trace \(1e-6 of the rest or so/);
   throwsAs('KitError', () => bath({ 'H+': 100, 'Cl-': 100 }, { reference: 'phi', V: 0, sealed: ['H+'] }), /^bath: sealed is a list of the species the bath holds back/);
 });
 

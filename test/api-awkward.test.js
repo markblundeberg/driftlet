@@ -87,7 +87,7 @@ test('a material given by two library pieces that disagree is refused by name, w
     return true;
   });
   // (the definition's own materials named as the first)
-  assert.throws(() => compile(def([extra], { water: extra.materials.water })), /material 'water' is given by two pieces \(first in materials\) that both give 'H2'/);
+  assert.throws(() => compile(def([extra], { water: { epsr: 0, species: { H2: { D: 4e-9, mu0: 17.6e3 } } } })), /material 'water' is given by two pieces \(first in materials\) that both give 'H2'/);
   // and the fix it names runs
   const lib = aqueous(['H+', 'Cl-']);
   lib.materials.water.species.H2 = { D: 5e-9, mu0: 17.6e3 };

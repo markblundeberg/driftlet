@@ -67,8 +67,11 @@ test('a species two pieces list takes its cRef from the one that gives it, in ei
   assert.throws(() => compile({ T: 298.15, library: [film(1000), film(2000)], regions: [{ name: 'a', material: 'film', length: 1e-8 }] }), /given twice, differently/);
 });
 
-test('library: pieces merged by name; a species twice differently, or a material twice with the same species, refused', () => {
-  refused(() => compile(pn({ library: [semiconductor('Si'), semiconductor('Si')] })), /^library\[1\]: material 'Si' is given by two pieces \(first in library\[0\]\) that both give 'e-', 'h\+': merged pieces give disjoint species .*for two different materials, rename one/);
+test('library: pieces merged by name; a species twice differently, or a material twice with a species differently, refused', () => {
+  const slow = semiconductor('Si');
+  slow.materials.Si.species['e-'].D /= 2;
+  assert.ok(compile(pn({ library: [semiconductor('Si'), semiconductor('Si')] })), 'the same one twice is one');
+  refused(() => compile(pn({ library: [semiconductor('Si'), slow] })), /^library\[1\]: material 'Si' is given by two pieces \(first in library\[0\]\) that both give 'e-', differently: merged pieces give disjoint species, or the same numbers .*for two different materials, rename one/);
   refused(() => compile(pn({ library: [semiconductor('Si'), { species: [{ name: 'e-', z: 1 }] }] })), /^library\[1\]: species 'e-' is given twice, differently/);
   const dev = compile(pn());
   assert.equal(dev.definition.library, undefined);

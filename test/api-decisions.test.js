@@ -244,7 +244,7 @@ test('K6: library merges two pieces of one material when their species are disjo
   assert.throws(() => compile(def([aqueous(['H+', 'Cl-'], { epsr: 0 }), at({ epsr: 78.4 })])), (e) => e.name === 'DefinitionError' &&
     /^library\[1\]: material 'water' is given by two pieces \(first in library\[0\]\) that differ in epsr \(0 in library\[0\], 78\.4 here\)/.test(e.message));
   // species given by both pieces
-  assert.throws(() => compile(def([aqueous(['H+', 'Cl-'], { epsr: 0 }), aqueous(['Cl-'], { epsr: 0 })])), (e) => /^library\[1\]: material 'water' is given by two pieces \(first in library\[0\]\) that both give 'Cl-': merged pieces give disjoint species/.test(e.message));
+  assert.throws(() => compile(def([aqueous(['H+', 'Cl-'], { epsr: 0 }), aqueous(['Cl-'], { epsr: 0, D: { 'Cl-': 1e-9 } })])), (e) => /^library\[1\]: material 'water' is given by two pieces \(first in library\[0\]\) that both give 'Cl-', differently: merged pieces give disjoint species/.test(e.message));
   // into Maxwell–Stefan: refused without the new pairs
   const ms = { species: [{ name: 'A', z: 0, cRef: 1 }, { name: 'B', z: 0, cRef: 1 }], materials: { gas: { epsr: 0, species: { A: { mu0: 0 }, B: { mu0: 0 } }, maxwellStefan: { closure: { total: 40 }, D: { 'A|B': 2e-5 } } } } };
   const msDef = (library) => ({ T: 300, library, regions: [{ name: 'g', material: 'gas', length: 1e-3, c0: { A: 20, C: 1e-6 } }] });

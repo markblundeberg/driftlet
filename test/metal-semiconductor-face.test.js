@@ -64,3 +64,10 @@ test('an electrode\'s face may say its solution\'s ions are blocked, which they 
   assert.throws(() => cell({ 'Ag+': 'equilibrium' }), /nothing crosses a conductor's face but by a reaction, so a species here is 'blocked' or left out/);
   assert.throws(() => cell({ 'Na+': 'blocked' }), /nothing crosses a conductor's face/);
 });
+
+test('a conductor takes any epsr, and reads none: there is no field in a metal', () => {
+  const copper = (more) => compile({ T: 300, species: [{ name: 'e-', z: -1 }], materials: { Cu: { conductor: { species: 'e-', conductivity: 5.96e7 }, ...more } },
+    regions: [{ name: 'bar', material: 'Cu', length: 0.01 }], contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 1e-3 }) } }).solve().terminals.right.current;
+  assert.ok(Math.abs(copper() / 5.96e6 - 1) < 1e-9);
+  assert.deepEqual([copper({ epsr: 0 }), copper({ epsr: 1 })], [copper(), copper()]);
+});

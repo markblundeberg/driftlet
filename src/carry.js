@@ -759,7 +759,9 @@ function carryRun(model, old, state, shaped = old, start = false, restarted = []
     const by = ({ before, after }) => { const p = 100 * Math.abs((after - before) / before); return p >= 1e-4 && p < 1e4 ? ` (${Number(p.toPrecision(2))}% ${Math.abs(after) > Math.abs(before) ? 'more' : 'less'})` : ''; };
     const many = amountsMoved.length > 1, message = `${amountsMoved.map((m) => `${m.what} went from ${at(m.before)} to ${at(m.after)} ${unit}${by(m)}`).join('; ')}. No process in the device can do that: the carry made or lost the difference, and a solve or an advance from this state keeps the new amount${many ? 's' : ''}. To have the right one${many ? 's' : ''}, solve the new device afresh, from no state`;
     const [worst] = amountsMoved;
-    warnings.push({ code: 'carry.amount', amounts: amountsMoved, message: `This edit changed the amount of ${worst.what} from ${at(worst.before)} to ${at(worst.after)} ${unit}${by(worst)}${many ? `, and ${amountsMoved.length - 1} more` : ''}, though nothing in the device could.`, fix: `Solve the new device cold (no from) for the right amount${many ? 's' : ''}.`, detail: `the carry changed what the device conserves: ${message}` });
+    // (a doped bar's minority carrier, sealed in at its equilibrium: too few to pass a thousandth of the current)
+    const few = [...madeOrLost].every((name) => name === 'e-' || name === 'h+') && amountsMoved.every(({ before, after }) => Math.max(Math.abs(before), Math.abs(after)) <= 1e-3 * ions);
+    warnings.push({ code: 'carry.amount', amounts: amountsMoved, ...(few && { note: true }), message: `This edit changed the amount of ${worst.what} from ${at(worst.before)} to ${at(worst.after)} ${unit}${by(worst)}${many ? `, and ${amountsMoved.length - 1} more` : ''}, though nothing in the device could.`, fix: `Solve the new device cold (no from) for the right amount${many ? 's' : ''}.`, detail: `the carry changed what the device conserves: ${message}` });
   }
   const next = {
     modelKey: model.key, u: out.u, uLo: out.uLo, targets, driveSample: drive, controls: model.controlsOf(drive),

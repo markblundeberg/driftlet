@@ -36,7 +36,27 @@ test('0 in an edit, in a profile, and of what a bath seals; a bath of nothing, a
   assert.ok(front.advance({ by: 1e-3 }).ok);
   const sealed = slab(['K+', 'Na+', 'Cl-'], { ...salt(10), 'Na+': 0 }, null, { ...salt(10), 'Na+': 5, 'Cl-': 15 }, { ...phi, sealed: ['Na+'] });
   assert.deepEqual(traces(sealed), []);
-  assert.throws(() => bath(salt(0), phi), /must be a concentration > 0/);
-  assert.throws(() => dev.edit({ 'contacts/left/bath/c': { ...salt(0), 'Na+': 0 } }), /give a concentration > 0/);
+  const empty = { ...salt(0), 'Na+': 0 };
+  assert.deepEqual(traces(dev.edit({ 'contacts/left/bath/c': empty })).map((w) => w.where), ['contacts.left.bath.c'], 'distilled water beside the other bath: a trace of what that holds');
+  assert.throws(() => compile({ ...dev.definition, regions: [{ ...dev.definition.regions[0], c0: undefined }], contacts: { left: { ...dev.definition.contacts.left, bath: { ...dev.definition.contacts.left.bath, c: empty } } } }), /give a concentration > 0/, 'no other place');
   assert.throws(() => compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'p', material: 'Si', length: 1e-6, acceptors: 0.01, c0: { 'e-': 0, 'h+': 0.01 } }], contacts: { left: ohmic({ V: 0 }) } }), /c0\.e-/);
+});
+
+test('a place that holds nothing at all, clean dialysate beside blood, starts with a trace of what the other holds', () => {
+  const P = 4e-7, L = 1e-5, c = 15;
+  const build = (urea) => compile({
+    T: 310, species: [{ name: 'urea', z: 0, cRef: 1000 }], materials: { water: { epsr: 0, species: { urea: { D: 1.5e-9, mu0: 0 } } } },
+    regions: [{ name: 'blood', material: 'water', length: L, c0: { urea: c } }, { name: 'dialysate', material: 'water', length: L, c0: { urea } }],
+    interfaces: { 'blood|dialysate': { species: { urea: { type: 'permeability', P } } } }, grid: { hmin: 2e-7, hmax: 1e-6 },
+  });
+  const dev = build(0), [w] = traces(dev);
+  assert.deepEqual([w.where, w.species, +w.concentration.toPrecision(6)], ['regions[1].c0', ['urea'], 1.5e-5]);
+  // two well-mixed layers level off as exp(−2Pt/L), the membrane being the slow step
+  const t = 10, r = ok(dev.advance({ by: t })), left = c / 2 * (1 + Math.exp((-2 * P * t) / L));
+  assert.ok(Math.abs(r.c.urea[0] / left - 1) < 2e-3, `${r.c.urea[0]} against ${left}`);
+  assert.throws(() => compile({ ...dev.definition, regions: dev.definition.regions.map((g) => ({ ...g, c0: { urea: 0 } })) }), /c0\.urea/, 'none anywhere');
+  // and as a bath that flows past: J = P·c from the blood's well-fed side
+  const flow = compile({ T: 310, species: [{ name: 'urea', z: 0, cRef: 1000 }], materials: dev.definition.materials, regions: [{ name: 'film', material: 'water', length: L }],
+    contacts: { left: bath({ urea: c }, phi), right: bath({ urea: 0 }, phi) } }), s = ok(flow.solve());
+  assert.ok(Math.abs(s.flux.urea[0] / ((1.5e-9 * c) / L) - 1) < 1e-5, `${s.flux.urea[0]}`);
 });

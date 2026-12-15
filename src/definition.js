@@ -1687,7 +1687,7 @@ export function normalize(def, cells = null) {
       // each on a lattice of cMax sites per volume, Frumkin's g (> −4; 0 a lattice gas), or in place
       // of g its measured OCV, ocv: { x, E, muRef, z } (ocv.js), hopping at D (host.js), φ-free as
       // its carrier
-      fields(mat, path, ['conductor', 'T', ...(mat.inserted !== undefined ? ['inserted'] : [])], ['statistics']);
+      fields(mat, path, ['conductor', 'T', 'epsr', ...(mat.inserted !== undefined ? ['inserted'] : [])], ['statistics']); // (epsr: any, unread, there being no field in a metal)
       if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
       dataTemperature(mat, name, path, T, def.T === undefined);
       need(isObject(mat.conductor), `${path}.conductor must be { species, conductivity }`);
