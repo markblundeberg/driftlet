@@ -461,9 +461,10 @@ export function aqueous(names, opts) {
   for (const name of names) need(IONS[name], `aqueous: no data for '${name}' (the library has ${Object.keys(IONS).join(', ')})`);
   const water = waterAt(names, at);
   for (const [name, d] of Object.entries(D)) water.species[name].D = d;
+  const own = [...Object.keys(D).map((name) => `species/${name}/D`), ...(epsr !== undefined ? ['epsr'] : [])].sort().join(', '); // (these stay: api-definition.js)
   return {
     species: names.map((name) => ({ name, z: IONS[name].z, cRef: 1000 })),
-    materials: { [material]: { ...water, ...(epsr !== undefined && { epsr }), data: { solvent: 'water', ...(T === undefined && { T: 'device' }) } } },
+    materials: { [material]: { ...water, ...(epsr !== undefined && { epsr }), data: { solvent: 'water', ...(T === undefined && { T: 'device' }), ...(own && { own }) } } },
   };
 }
 

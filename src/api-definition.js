@@ -248,7 +248,10 @@ function mergeMaterial(base, add, { name, at, first, species }) {
     if (key === 'species' || v === undefined) continue;
     if (base[key] === undefined) { out[key] = v; continue; }
     if (key === 'maxwellStefan' || key === 'statistics') continue;
-    if (key === 'data' && sameValue({ ...base.data, T: 0 }, { ...v, T: 0 })) continue; // (whether one was made without a T)
+    if (key === 'data' && sameValue({ ...base.data, T: 0, own: 0 }, { ...v, T: 0, own: 0 })) { // (whether one was made without a T, and which numbers were given)
+      out.data = withOwn(out, ownOf({ data: v })).data;
+      continue;
+    }
     need(sameValue(base[key], v), `${at}: ${whole} that differ in ${key} (${canon(base[key])} in ${first}, ${canon(v)} here): one material has one ${key}, so give them equal, or leave it out of the add-on (it is then the base's)`);
   }
   // Maxwell–Stefan: every pair of the mixture's species has its Đ, so new species need theirs
@@ -334,9 +337,19 @@ function balanced(c, zOf, fixed = 0) {
 export const mergeLibrary = (def) => withCarriers(merged(atDeviceT(def)));
 // A piece made without a T (data: { …, T: 'device' }) holds its table's numbers at the device's, and an edit of T moves
 // every piece that was at the device's: each number still the table's at the T it is stamped with moves, and one its
-// writer changed or added stays. A μ° of theirs that isn't 0 was worked out at that T (a trap's level, a gas's
-// solubility), so then the piece moves by 2 K at most, its mu0T left (a note where it's read), and past that stays, to be refused by its T.
-const follow = (v, was, now) => (isObj(v) && isObj(was) && isObj(now) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k in was && k in now ? follow(x, was[k], now[k]) : x])) : v === was ? now : v);
+// writer gave, changed or added stays. data.own lists those by path, so that one which happens to equal the table's at
+// some T (a slider's D at its 25 °C default) isn't taken for it. A μ° of theirs that isn't 0 was worked out at that T (a trap's level, a gas's
+// solubility), so then the piece moves by 2 K at most from its mu0T, which is left (a note where it's read), and past that stays, to be refused by its T.
+const ownOf = (m) => new Set(typeof m.data?.own === 'string' && m.data.own ? m.data.own.split(', ') : []);
+const withOwn = (m, paths) => { const own = new Set([...ownOf(m), ...paths]); return own.size ? { ...m, data: { ...m.data, own: [...own].sort().join(', ') } } : m; };
+const STAMPS = ['T', 'mu0T', 'data'];
+function follow(v, was, now, own, at = '') {
+  if (own.has(at)) return v;
+  if (isObj(v) && isObj(was) && isObj(now)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k in was && k in now ? follow(x, was[k], now[k], own, at ? `${at}/${k}` : k) : x]));
+  if (v === was) return now;
+  if (typeof v === 'number' && !STAMPS.includes(at)) own.add(at);
+  return v;
+}
 function followed(m, name, T) {
   if (!isObj(m) || !isObj(m.data) || typeof m.T !== 'number' || Math.abs(m.T - T) <= 0.01) return m;
   const { semiconductor: kind, solvent } = m.data, inRange = (lo, hi) => [m.T, T].every((t) => t >= lo && t <= hi);
@@ -345,7 +358,8 @@ function followed(m, name, T) {
     : null;
   if (!at) return m;
   const was = at(m.T), own = Object.entries(m.species ?? {}).some(([n, p]) => p?.mu0 !== 0 && p?.mu0 !== was.species[n]?.mu0);
-  return !own ? follow(m, was, at(T)) : Math.abs(m.T - T) <= 2 ? { ...follow(m, was, at(T)), mu0T: m.mu0T ?? m.T } : m;
+  const mu0T = m.mu0T ?? m.T, given = ownOf(m), move = () => withOwn(follow(m, was, at(T), given), given);
+  return !own ? move() : Math.abs(mu0T - T) <= 2 ? { ...move(), mu0T } : m;
 }
 function toDeviceT(def, follows) {
   if (typeof def.T !== 'number') return def;
@@ -1020,6 +1034,11 @@ export function editDefinition(def, patch) {
         need(container !== null && typeof container === 'object', `${at}: ${segs.slice(0, k + 1).join('/')} is not an object (${JSON.stringify(container)})`);
       }
     }
+  }
+  // (a library material's number given by an edit is the page's from then on, whatever it equals)
+  for (const path of Object.keys(patch)) {
+    const [head, name, ...rest] = path.split('/'), m = head === 'materials' && rest.length && !STAMPS.includes(rest[0]) && patch[path] !== undefined ? out.materials?.[name] : null;
+    if (m?.data?.solvent || m?.data?.semiconductor) out.materials[name] = withOwn(m, [rest.join('/')]);
   }
   return out.T === def.T ? out : toDeviceT(out, (m) => Math.abs(m.T - def.T) <= 0.01);
 }

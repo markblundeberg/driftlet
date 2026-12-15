@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, SliceError } from '../src/compile.js';
 import { semiconductor } from '../src/data.js';
-import { GAS_CONSTANT } from '../src/constants.js';
+import { FARADAY, GAS_CONSTANT } from '../src/constants.js';
 
 const hold = { terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk', V: 0 };
 const slab = (lib, T) => ({ ...(T !== undefined && { T }), species: lib.species, materials: lib.materials,
@@ -82,6 +82,31 @@ test('a piece made without a T holds its table\'s numbers at the device\'s; one 
   const of = (dev) => dev.definition.bulkReactions[0].fixed.H2O;
   assert.equal(of(split(aqueous(['H+', 'OH-'], { epsr: 0 }), H2O)), waterMu0(T));
   assert.equal(of(split(aqueous(['H+', 'OH-'], { epsr: 0, T }), H2O)), H2O, 'a piece given its T: nothing moves');
+});
+
+test('a number the writer gave stays through edits of T, though it equals the table\'s at some T on the way', async () => {
+  const { aqueous, bath, trap, ohmic } = await import('../src/kit.js');
+  const { compile } = await import('../src/index.js');
+  const c = { 'K+': 10, 'Cl-': 10 }, D = 1.957e-9; // K⁺'s in the table, at 25 °C
+  const cell = (at, opts) => compile({ T: at, library: [aqueous(['K+', 'Cl-'], { epsr: 0, ...opts })], regions: [{ name: 's', material: 'water', length: 1e-5, c0: c }], contacts: { left: bath(c, { reference: 'phi' }), right: bath(c, { reference: 'phi' }) } });
+  const ion = (dev, n = 'K+') => dev.definition.materials.water.species[n].D, siemens = (dev) => dev.solve({ V: { right: 0.1 } }).terminals.right.current / 0.1;
+  const asked = cell(320, { T: 320, D: { 'K+': D } }), round = asked.edit({ T: 298.15 }).edit({ T: 320 });
+  assert.equal(ion(round), D, 'a D held fixed, by way of 25 °C');
+  assert.ok(Math.abs(siemens(round) / siemens(asked) - 1) < 1e-9);
+  assert.ok(Math.abs(siemens(round) / ((FARADAY ** 2 * 10 * (D + ion(round, 'Cl-'))) / (GAS_CONSTANT * 320 * 1e-5)) - 1) < 1e-6, 'Ohm\'s law with that D');
+  // two sliders in one edit, D's at its default; and a changed spread of the piece
+  for (const at of [310, 315, 298.15, 300]) assert.equal(ion(cell(298.15).edit({ 'materials/water/species/K+/D': D, T: at })), D, `${at} K`);
+  const lib = aqueous(['K+', 'Cl-'], { epsr: 0 }), held = { ...lib.materials.water, species: { ...lib.materials.water.species, 'K+': { D: 1e-9, mu0: lib.materials.water.species['K+'].mu0 } } };
+  assert.equal(ion(compile({ ...cell(298.15).definition, materials: { water: held } }).edit({ T: 310 }).edit({ T: 298.15 })), 1e-9);
+  // a number nobody gave moves as it does in a device made there
+  const moved = cell(300).edit({ T: 315 }).edit({ T: 280 }).edit({ T: 310 });
+  assert.deepEqual(moved.definition, cell(310).definition);
+  // a trap's level, worked out at 300 K, isn't walked away from by steps of 2 K
+  const t = trap(semiconductor('Si', { T: 300 }), { density: 1e-5, tauN: 1e-6, tauP: 1e-6 }), end = ohmic({ V: 0, phi: 'uncharged' });
+  const slab = compile({ T: 300, library: [t.library], bulkReactions: t.bulkReactions, regions: [{ name: 's', material: 'Si', length: 1e-6, c0: t.c0 }], contacts: { left: end, right: end } });
+  const warm = slab.edit({ T: 302 });
+  assert.throws(() => warm.edit({ T: 304 }), /its data are for 302 K and the device is at 304 K/);
+  assert.equal(warm.edit({ T: 300 }).definition.T, 300);
 });
 
 test('H⁺ and OH⁻ move with temperature by their own measured slopes, not by viscosity', async () => {
