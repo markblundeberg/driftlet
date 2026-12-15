@@ -515,6 +515,9 @@ twice as fine, and says how far off each reading is on this one
   one cell the grid passes more than the solution could: a limiting current that goes on climbing
   with the voltage, 11% over on cells a tenth of the layer. Every verb's state is judged, and warns,
   `grid.depleted`, where what flows may read over 1% too large, by how much and with the `hmin` that mends it.
+  For a Maxwell–Stefan liquid the estimate covers one steady, strictly neutral, planar region
+  with one solvent, no fixed charge or sources and one ion passing between reversible electrodes
+  or from a bath. Check other mixtures and transients on a finer grid.
 - **Lower `ratio` where a rate changes sharply across graded cells** (SRH generation across a
   depletion layer): the error then follows the grading, not `hmin`.
 - **A homogeneous reaction feeding an electrode** (a CE mechanism) works within its reaction

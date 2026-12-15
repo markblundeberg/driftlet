@@ -268,7 +268,7 @@ test('the grid check compares what each species brings in', () => {
 
 // Past the continuum's limiting current a grid can hold a steady state the continuum doesn't: stefan.test.js's
 // Li⁺ X⁻ cell (t⁰₊ 0.3 in a solvent, Maxwell–Stefan) on 20 cells at 1.19 of its limit (i_lim 1308.105 A/m², that
-// file's closed form) converges, its end box at 1.4e-55 of the bulk, 6.56 V across 100 µm, no warning. The
+// file's closed form) converges, its end box at 1.4e-55 of the bulk, 6.56 V across 100 µm, warned by grid.depleted. The
 // grid item was unjudged ("?") and check(r).ok true: the carry onto 40 cells stalled at that depleted end,
 // and the cell's closed salt read as a history a cold solve wouldn't hold, though it is the definition's.
 // Solved cold, 40 cells reach no state past 92.15% of the drive (1.097 of the limit), X⁻ or Li⁺ run toward
@@ -281,7 +281,9 @@ test('check(): a state past the continuum\'s limiting current fails the grid ite
     materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { 'Li+': 0, 'X-': 0, S: 1 / cS } }, D: { 'Li+|S': 3e-10, 'X-|S': 7e-10, 'Li+|X-': 1e-10 } } } },
     regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': c0, 'X-': c0 } }], contacts: { left: { V: 0, ...li }, right: { I: 0, ...li } }, grid: { hmin: L / 20, hmax: L / 20 } });
   const r = dev.solve({ I: { right: 1.19 * ilim } });
-  assert.ok(r.ok && r.warnings.length === 0, r.reason);
+  assert.ok(r.ok, r.reason);
+  assert.deepEqual(r.warnings.map((w) => w.code), ['grid.depleted']);
+  assert.ok(Math.abs(r.warnings[0].error - 0.19) < 0.01, r.warnings[0].message);
   const report = check(r, { order: false }), grid = item(report, 'grid');
   assert.equal(grid.ok, false, grid.summary);
   assert.equal(report.ok, false);

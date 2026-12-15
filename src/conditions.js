@@ -450,7 +450,7 @@ export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   const drifts = drifting(model, u, uLo, Vhat, elapsed);
   for (const w of drifts) out.push(w);
   // (beside grid.drift in its region, a profile on the move that the grid has in the wrong place: no size to give of what passes)
-  for (const w of depleted(model, u, uLo, Vhat)) if (!drifts.some((d) => d.record === w.record)) out.push(w);
+  for (const w of depleted(model, u, uLo, Vhat, elapsed)) if (!drifts.some((d) => d.record === w.record)) out.push(w);
   if (elapsed < Infinity) for (const w of trapped(model, u, uLo, Vhat, elapsed)) out.push(w);
   // (in the definition's names, as every verb's are: names.js)
   for (const w of out) { w.message = spots(named(model.spec, w.message)); if (w.fix !== undefined) w.fix = spots(named(model.spec, w.fix)); w.detail = named(model.spec, w.detail); w.where = named(model.spec, w.where); if (w.record !== undefined) w.record = named(model.spec, w.record); }
@@ -805,8 +805,8 @@ function drifting(model, u, uLo, Vhat, elapsed) {
 // where the region is what limits the current. Where something else does (a slow reaction, a resistance) the flow is off by less.
 // What also drives an ion in a cell (a graded μ° or c_ref, an activity, a flow), and a ρ that varies, are taken by the
 // trapezoid, its uncertainty (half the product of the two changes) allowed: at equilibrium, where the flux law is
-// exact, lost is 0. Eddy mixing D_m carries in parallel: each term is over D + D_m. Not judged: a Maxwell–Stefan region (its
-// coupled flux creeps alike). (code 'grid.depleted': species, the ions that fall there by over half,
+// exact, lost is 0. Eddy mixing D_m carries in parallel: each term is over D + D_m. A liquid with one ion passing has its own
+// sum below (liquidLoss). (code 'grid.depleted': species, the ions that fall there by over half,
 // cell, severity the share made, below, error what passes over what could, less 1)
 const DEPLETED_AIM = VISIBLE / 2, CONTENT_FLOOR = 1e-6, IMMOBILE = 1e-9;
 const neutralCache = new WeakMap();
@@ -842,15 +842,48 @@ function neutralCells(model) {
   }
   return neutralCache.get(model);
 }
+// A steady liquid between reversible electrodes, or one against a bath. Only one ion passes, so the
+// electrode's supply is its lab flux and the solvent is stagnant even where the volume moves.
+function liquidLoss(model, mat, ws) {
+  const { spec, layout: L } = model, { grid, regions: [reg], species } = spec, { list, w, closure: { solvent } } = mat.ms;
+  const ions = list.filter((i) => species[i].z).map((i) => ({ i })), u = w[list.indexOf(solvent)], last = grid.nNodes - 1;
+  if (!u || ions.length !== list.length - 1 || reg.fixedCharge !== 0 || spec.geometry.type !== 'planar' || spec.ports.length || spec.reactions.length || spec.light.length) return [];
+  const [el, far] = [0, last].map((g) => L.readbacks.filter((b) => b.kind === 'supply' && b.node === g)).sort((a, b) => a.length - b.length);
+  const sealed = far.length === 1;
+  if (el.length !== 1 || !el[0].gauge || (!sealed && far.length !== list.length) || !far.some((b) => b.species === el[0].species)) return [];
+  const flux = ws.R[el[0].index - L.n] / mat.D[el[0].species], low = flux < 0 ? el[0].node : last - el[0].node, high = last - low, sign = low === 0 ? 1 : -1;
+  const c = Array.from({ length: grid.nNodes }, () => []);
+  for (const st of L.stores) if (st.of === 'species' && st.measure > 0) c[st.box][st.species] = ws.amount[st.index] / st.measure;
+  const q = c.map((v) => ions.reduce((sum, { i }) => sum + v[i], 0)), s = c.map((v) => v[solvent]);
+  const asked = Math.abs(flux) * reg.length;
+  if ((!sealed && flux >= 0) || !(asked > CONTENT_FLOOR * q[high] && 2 * q[low] < q[low + sign])) return [];
+  // Integrate −t dη_S along the chord in (q, s), exact for a binary salt. The shortfalls add with their signs.
+  let lost = 0, moment = 0, held = 0, worst = null;
+  for (let g = 0; g < last; g++) {
+    const h = grid.segLength[g], m = (q[g] + q[g + 1]) / 2, dq = q[g + 1] - q[g], ds = s[g + 1] - s[g];
+    const dG = (u * (m + (s[g] + s[g + 1]) / 2) - 1) * (dq + ds) + (ds ? ((dq * s[g]) / ds - q[g]) * Math.log1p(ds / s[g]) : dq);
+    const here = Math.abs(flux) * h - sign * dG;
+    held += m * h; lost += here; moment += here * m;
+    if (!worst || here > worst.here) worst = { g, h, here, ions };
+  }
+  // Restore the sealed mean by trimming R off the rich end of G. There q changes at 1/G′.
+  const mean = held / reg.length, b = q[high] - mean, K = mean * lost - moment, x = u * (q[high] + s[high]) - 1;
+  const slope = 1 / (u * s[high]) + (x * x) / (u * q[high]), R = sealed ? (2 * K) / (b + Math.sqrt(b * b - (2 * K) / slope)) : 0;
+  const made = (lost + R) / asked;
+  if (!(made > 0 && made < 1)) return [];
+  worst.ends = [worst.g, worst.g + 1].map((g) => ions.map(({ i }) => c[g][i]));
+  return [{ r: 0, cells: [], asked, made, worst, liquid: true }];
+}
 // each such region: { r, cells, asked, content (its ions' largest concentration), worst: its cell that has lost most, made: the
 // share of what passes that the grid has made }. made is E beside a bath, which holds one end's concentration. Salt sealed in (no terminal
 // supplies its anions, a battery's, or its cations) has its mean held instead, and what one end has lost the other has gained: with the
 // profile's line moved by d = Σ|lost|, I_grid/I = (1 + d/2c̄)/(1 − E), c̄ the ions' mean (twice the error, at the limit).
-function thinned(model, u, uLo, Vhat) {
-  const at = neutralCells(model);
-  if (!at.regions.length) return [];
+function thinned(model, u, uLo, Vhat, elapsed = Infinity) {
+  const at = neutralCells(model), { regions, materials } = model.spec, mat = regions.length === 1 ? materials[regions[0].material] : null;
+  if (!at.regions.length && !(mat?.ms?.pressure && elapsed === Infinity)) return [];
   at.ws ??= workspace(model);
   const ws = evaluateState(model, u, uLo, Vhat, at.ws), acc = new Float64Array(2), value = (f) => affine(f, u, uLo, Vhat, acc), conc = (st) => ws.amount[st.index] / st.measure;
+  if (mat?.ms) return elapsed === Infinity ? liquidLoss(model, mat, ws) : [];
   return at.regions.map(({ r, cells, sealed }) => {
     let asked = 0, lost = 0, content = 0, held = 0, length = 0, worst = null;
     for (const cell of cells) {
@@ -874,9 +907,9 @@ function thinned(model, u, uLo, Vhat) {
 // the share of what passes that the grid has made, where a state's ions run out: what passes less this share of it is what
 // the solution could carry (0 where it isn't judged)
 export const gridPasses = (model, { u, uLo, driveSample, controls }) => thinned(model, u, uLo, driveSample ?? model.driveSample(controls ?? {})).reduce((m, { made }) => (made > m && made < 1 ? made : m), 0);
-function depleted(model, u, uLo, Vhat) {
+function depleted(model, u, uLo, Vhat, elapsed) {
   const { spec } = model, out = [];
-  for (const { r, made, worst } of thinned(model, u, uLo, Vhat)) {
+  for (const { r, made, worst, liquid } of thinned(model, u, uLo, Vhat, elapsed)) {
     if (!(made > VISIBLE)) continue;
     const { ions, ends, h } = worst, totals = ends.map((v) => v.reduce((a, b) => a + b, 0)), low = totals[0] < totals[1] ? 0 : 1;
     // (salt that thins by less within a cell: the share is no size for a reading there, nor says which way it is off)
@@ -887,9 +920,9 @@ function depleted(model, u, uLo, Vhat) {
     const cut = cutCells(model.definition, spec, node, finer);
     out.push({
       code: 'grid.depleted', where, record: `segments:${r}`, species: names, node, x: spec.grid.x[node], cell: h, error, severity: made,
-      message: `The flow at ${where} may read about ${size} (with the current held: the voltage too small, the time to run out too long, by more): ${list} ${names.length > 1 ? 'run' : 'runs'} out there faster than this grid can follow.`,
+      message: liquid ? `The limiting current may read about ${size} because the salt runs out within a grid cell at ${where}.` : `The flow at ${where} may read about ${size} (with the current held: the voltage too small, the time to run out too long, by more): ${list} ${names.length > 1 ? 'run' : 'runs'} out there faster than this grid can follow.`,
       regrid: cut.regrid, fix: `${cut.words} (its cells are ${figLength(h)} long there now).`,
-      detail: `region:${r}: its ions thin out within single cells, worst at ${where}, where the field steepens inside the cell and Scharfetter–Gummel, which holds it constant, passes more than the solution could: of the fall in concentration its fluxes ask for along the region (Σ|N|h/D), part is missing. So a limiting current reads about ${(100 * error).toPrecision(3)}% too large, and goes on climbing with the voltage where it should level off; and at a held current the surface empties late, by three or four times that share (Sand's time, 10 mM AgNO₃ over 20 µm: 46% late where the flow reads 12% too large). Cells of ${finer.toPrecision(2)} m there should bring that to ${100 * DEPLETED_AIM}%`,
+      detail: liquid ? `At ${where} the ions thin out faster than the grid resolves. Their friction with the solvent calls for a steeper concentration change than the grid shows. Compare the current on a finer grid.` : `region:${r}: its ions thin out within single cells, worst at ${where}, where the field steepens inside the cell and Scharfetter–Gummel, which holds it constant, passes more than the solution could: of the fall in concentration its fluxes ask for along the region (Σ|N|h/D), part is missing. So a limiting current reads about ${(100 * error).toPrecision(3)}% too large, and goes on climbing with the voltage where it should level off; and at a held current the surface empties late, by three or four times that share (Sand's time, 10 mM AgNO₃ over 20 µm: 46% late where the flow reads 12% too large). Cells of ${finer.toPrecision(2)} m there should bring that to ${100 * DEPLETED_AIM}%`,
     });
   }
   return out;
