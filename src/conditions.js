@@ -104,7 +104,7 @@ import { crossSection, cutCells, growSlower } from './grid.js';
 import { dhMargin, dhState, DH_MARGIN, KIND } from './statistics.js';
 import { fermiHalf, fermiHalfInverse } from './fermi.js';
 import { named, nodeWords, wording } from './names.js';
-import { fig, figLength, figVolts, spots, VISIBLE, VISIBLE_VOLTS } from './plain-words.js';
+import { fig, figLength, figTime, figVolts, spots, VISIBLE, VISIBLE_VOLTS } from './plain-words.js';
 import { gradedAt, profileAt } from './definition.js';
 
 // the worst of each kind and record over several states' cautions (branch's points)
@@ -451,7 +451,7 @@ export function cautions(model, u, uLo, Vhat, elapsed = Infinity) {
   for (const w of drifts) out.push(w);
   // (beside grid.drift in its region, a profile on the move that the grid has in the wrong place: no size to give of what passes)
   for (const w of depleted(model, u, uLo, Vhat)) if (!drifts.some((d) => d.record === w.record)) out.push(w);
-  if (elapsed < Infinity) for (const w of trapped(model, u, uLo, Vhat)) out.push(w);
+  if (elapsed < Infinity) for (const w of trapped(model, u, uLo, Vhat, elapsed)) out.push(w);
   // (in the definition's names, as every verb's are: names.js)
   for (const w of out) { w.message = spots(named(model.spec, w.message)); if (w.fix !== undefined) w.fix = spots(named(model.spec, w.fix)); w.detail = named(model.spec, w.detail); w.where = named(model.spec, w.where); if (w.record !== undefined) w.record = named(model.spec, w.record); }
   return out;
@@ -920,7 +920,7 @@ function surfacesOf(model) {
   }
   return surfaceCache.get(model);
 }
-function trapped(model, u, uLo, Vhat) {
+function trapped(model, u, uLo, Vhat, time) {
   const at = driftCells(model), surfaces = surfacesOf(model);
   if (!at.groups.length || !surfaces.size) return [];
   at.ws ??= workspace(model);
@@ -947,9 +947,9 @@ function trapped(model, u, uLo, Vhat) {
     const cut = cutCells(model.definition, model.spec, node, cell / 4);
     out.push({
       code: 'grid.front', where: nodeWords(model.spec, node), record: `segments:${r}`, species: name, side, node, x: grid.x[node], cell, share, severity: share,
-      message: `For now the flow of ${name} at ${nodeWords(model.spec, node)}, or its change in concentration, reads too small, by up to all of it: the change there is still thinner than ${figLength(cell)}, too thin for the grid. It passes as it spreads.`,
+      message: `At ${figTime(time)}, the grid can't follow the sharp change in ${name} at ${nodeWords(model.spec, node)}. The flow or concentration there, and any current or voltage that depends on it, may be far off.`,
       regrid: cut.regrid, fix: `${cut.words} if this moment matters (its first cell is ${figLength(cell)} now).`,
-      detail: `region:${r}: at this moment ${name}'s front is still inside the first cell at ${nodeWords(model.spec, node)}, ${m(cell)} m long, so the grid can't show how steep it is: the flux there reads too small (a current just after a concentration step, by anything up to all of it), or, where the current is set, the concentration there has moved too little. It passes once the front is a few cells deep. If this moment matters, give the region a finer hmin (a quarter of this one to start with) and compare`,
+      detail: `region:${r}: ${name}'s front is still inside the first cell at ${nodeWords(model.spec, node)}, ${m(cell)} m long. Less than half as much crosses the next cell. The end itself can store charge or take part in a reaction, so this ratio can't say how far off a terminal reading is. If this moment matters, give the region a finer hmin (a quarter of this one to start with) and compare`,
     });
   }
   return out;

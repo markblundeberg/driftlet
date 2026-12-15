@@ -1659,7 +1659,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box); from `impedance()` and `stability()`, one [only the signal charges](#a-layer-only-the-signal-charges) | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate); crowded |
 | `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate) |
 | `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the concentration its fluxes should use up, Σ\|N\|h/D, and the cells don't, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
-| `grid.front` | a transient: a surface's first cell keeps over half the flux that crosses it | |
+| `grid.front` | a transient: less than half the flow across a surface's first cell crosses the next. The warning names the time of that reading | |
 | `statistics.debye-huckel` | \|ln γ\| or κa past 1 | |
 | `transport.breakdown` | a region with e⁻ and h⁺: over 10 V across contiguous cells past the field its gap stands, 3·10⁷ V/m·(E_g/1.12 eV)² (conditions.js `brokenDown`) | |
 | `statistics.degenerate` | an ideal band carrier past a quarter of its c_ref | its voltage off by 5 mV or less |
