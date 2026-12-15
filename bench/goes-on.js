@@ -40,7 +40,8 @@ async function devices() {
     console.log = () => {}; // (what it prints on its way)
     try { await import(module64(local(code).replaceAll(`'${entry('index')}'`, `'${shim}'`))); } catch (error) { if (!error.def) throw new Error(`${page}:${line}: ${error.message}`); def = error.def; } finally { console.log = log; }
     if (!def) throw new Error(`${page}:${line}: its example compiles no device`);
-    const id = hash(JSON.stringify(def, (_, v) => (typeof v === 'function' ? String(v) : v))).toString(16).padStart(8, '0');
+    // (by its numbers, not by which of them its writer gave: data.own)
+    const id = hash(JSON.stringify(def, (k, v) => (typeof v === 'function' ? String(v) : k === 'own' ? undefined : v))).toString(16).padStart(8, '0');
     if (!seen.has(id)) { seen.add(id); out.push([`${page} ${id}`, def]); }
   }
   for (const name of Object.keys(families)) for (const k of [...Array(EACH).keys(), ...(MORE[name] ?? [])]) out.push([`${name} ${k}`, families[name](rng(hash(name) + k)).def]);
