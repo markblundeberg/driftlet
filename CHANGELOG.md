@@ -13,6 +13,9 @@ major version.
   is three times finer: if your page copied it, give its cell `grid: { hmin: 0.1e-6, hmax: 1e-6 }`, as quick to run.
 - **A concentrated (Maxwell–Stefan) electrolyte at its limiting current says how far off it is** (`grid.depleted`): on ten cells it read 33% high, unwarned.
 - **`grid.front` names the moment it judged**, and no longer says which way a reading is off: just after a voltage step, the current can read low and the charge passed high.
+- **Three more plain meanings are taken.** `phi: 'uncharged'` on a metal's contact; `{ dipole: 0 }` between two strictly neutral solutions (no double layer: the face it has by default);
+  and `dissipation(r)` of a frame whose `budgetMs` ran out just after the drive jumped, before any step: its `run` has the energies so far, and only what the stores take up at that instant is NaN, where it threw and
+  stopped the page.
 - **A chart isn't drawn empty.** Where a fixed `xlim` or `ylim` would leave every curve and point outside the frame (a size guessed a thousand times off), that end fits the data instead.
 - **Two baths read as φ may sit in two materials with one set of data** (a layer named apart from its twin); they were refused for the names.
 - **A bath may seal a species it lists at a trace:** `bath({ …, 'A-': 1e-6 }, { sealed: ['A-'] })` was refused as saying both.

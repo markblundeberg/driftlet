@@ -5,11 +5,10 @@
 // CONTRACT
 //
 // - r: a result a device's call returned, with a steady state (a solve's, a branch's, a carry's) or a
-//   stepped one (an advance's). Refused: a start (carried, initial); the state just after a jump, no step
-//   behind it; a failed result, a copy (spread, cloned or posted: it no longer knows its device), an
+//   stepped one (an advance's). Refused: a start (carried, initial); a failed result, a copy (spread, cloned or posted: it no longer knows its device), an
 //   impedance's or a stability's (they hold no state).
 // - A stepped state's book: total, parts and profile are the channels' at that state, as a steady one's;
-//   stored, what each store takes up (energy.js (1): Ξ_j·D_h X_j, the step's own derivative); out by the
+//   stored, what each store takes up (energy.js (1): Ξ_j·D_h X_j, the step's own derivative; NaN, with out and residual, just after a jump of the drive, no step behind it: its run counts the jump); out by the
 //   same step's supplies and displacements, its electrical −I·V at the step's ledger current. input = total
 //   + ties + Σ out + stored.total + residual, the residual rounding and Newton's. A steady state's stored
 //   is { total: 0, parts: [] }.
@@ -137,7 +136,6 @@ export function dissipation(r) {
   need(owner, `dissipation: this ${r.kind} result is a copy (spread, cloned or posted), which no longer knows its device: pass the result the call returned`);
   const state = r.state, model = stateModel(owner.model, state) ?? owner.model, status = state?.status;
   need(status === 'steady' || status === 'stepped', `dissipation: a${status === 'initial' ? 'n' : ''} ${status} state is a start, not a solution: solve from it (dev.solve({ from: r })) or step on from it (dev.advance({ from: r, by: dt })), then read that`);
-  need(status === 'steady' || state.energy?.power, 'dissipation: this is the state just after a jump of the drive, with no time step behind it, so how fast its stores take up energy isn\'t known yet: advance on from it (dev.advance({ from: r, by: dt })) and read that; its run counts the jump');
   return split(model, state);
 }
 
@@ -377,7 +375,7 @@ function energyBook(model, state, partOf, names, unit) {
     return { terminal: name, [k]: el + ch, electrical: el, chemical: ch };
   });
   const time = state.time ?? 0, joules = { 'W/m²': 'J/m²', 'W/m': 'J/m', W: 'J' }[unit];
-  const v = e?.run ?? new Float64Array(entries.length), kept = e?.stored ?? v, jump = e?.jump ?? 0;
+  const power = e?.power ?? new Float64Array(entries.length).fill(NaN), v = e?.run ?? new Float64Array(entries.length), kept = e?.stored ?? v, jump = e?.jump ?? 0;
   const parts = new Map(), byMechanism = new Map(), byPlace = new Map();
   const into = (map, key, fields, energy) => { const q = map.get(key); if (q) q.energy += energy; else map.set(key, { ...fields, energy }); };
   for (const [x, j] of of('loss')) {
@@ -400,7 +398,7 @@ function energyBook(model, state, partOf, names, unit) {
   return {
     run: { ...run, residual: sum(run.input, 'energy') - run.total - run.ties - sum(run.out, 'energy') - run.stored.total - run.stepError, scale: e?.scale ?? 0,
       parts: [...parts.values()], byMechanism: [...byMechanism.values()], byPlace: [...byPlace.values()] },
-    ...(state.status === 'stepped' ? { out: outOf(e.power, 'power'), stored: storedOf(e.power, 'power') } : { stored: { total: 0, parts: [] } }),
+    ...(state.status === 'stepped' ? { out: outOf(power, 'power'), stored: storedOf(power, 'power') } : { stored: { total: 0, parts: [] } }),
   };
 }
 const speciesAt = ({ layout: L }, row) => (row < L.n ? L.species[row] : L.readbacks[row - L.n].species);

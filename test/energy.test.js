@@ -13,7 +13,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, retime, FARADAY as F, GAS_CONSTANT } from '../src/index.js';
-import { aqueous, bath, dissipation, KitError } from '../src/kit.js';
+import { aqueous, bath, dissipation } from '../src/kit.js';
 import { compile as compileModel } from '../src/compile.js';
 import { ownerOf } from '../src/api.js';
 import { stateModel } from '../src/carry.js';
@@ -330,7 +330,14 @@ test("a Worker's frames answer as the page's own do", async () => {
   } finally { there.close(); }
 });
 
-test('refused: the state just after a jump, which has no step behind it', () => {
-  const dev = membrane(), r = dev.advance({ from: dev.solve(), by: 0, V: { right: 0.04 } });
-  assert.throws(() => dissipation(r), (e) => e instanceof KitError && /just after a jump of the drive, with no time step behind it/.test(e.message));
+test('just after a jump, with no step behind it (a frame whose budget ran out there): the run counts the jump, what the stores take up is NaN', () => {
+  const plate = { V: 0, phi: { type: 'pinned', zeroCharge: 0 }, species: { X: 'blocked' } };
+  const dev = compile({ T, species: [{ name: 'X', z: 0, cRef: 1 }], materials: { oxide: { epsr: 3.9, species: { X: { D: 1e-12, mu0: 0 } } } }, regions: [{ name: 'oxide', material: 'oxide', length: 1e-8, c0: { X: 1 } }], contacts: { left: plate, right: plate }, grid: { hmin: 1e-9, hmax: 1e-9 } });
+  const r = dev.advance({ from: dev.solve(), by: 0, V: { right: 0.7 } }), d = dissipation(r);
+  assert.ok(d.total >= 0 && Number.isFinite(d.run.total), `${d.total}`);
+  for (const v of [d.stored.total, d.residual, d.out[0].power]) assert.ok(Number.isNaN(v), `${v}`);
+  // the plates' charge crosses at once from a source at 0.7 V: half of what it gives is lost in the circuit
+  const given = -d.run.out.reduce((a, x) => a + x.energy, 0), lost = d.run.parts.find((x) => x.mechanism === 'jump').energy;
+  assert.ok(given > 0 && Math.abs(lost / given - 0.5) < 1e-9, `${lost} of ${given}`);
+  assert.ok(Math.abs(d.run.residual) < 1e-9 * given);
 });
