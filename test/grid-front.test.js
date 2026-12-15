@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/index.js';
-import { check, ohmic } from '../src/kit.js';
+import { bath, check, ohmic } from '../src/kit.js';
 import { FARADAY as F, GAS_CONSTANT as R } from '../src/constants.js';
 import { feSpecies, metal } from './electrode-fixtures.js';
 
@@ -77,4 +77,21 @@ test('not said: at a steady state, at a flux\'s turning point, for a step of 3%,
   // and with its right end sealed, two thirds of the left's flux is made in the next box: at rest that is the steady
   // estimate's to judge (grid.error)
   assert.deepEqual(fronts(lit(false).solve()), []);
+});
+
+test('a pore just after a voltage step reads current low and passed charge high. The warning names the instant and leaves the sign open', () => {
+  const h = 1e-6, salt = 1000, C = 4e7, ion = { D: 5e-11, mu0: 0 }, ions = { 'Na+': salt, 'Cl-': salt };
+  const dev = compile({ T, species: [{ name: 'Na+', z: 1, cRef: salt }, { name: 'Cl-', z: -1, cRef: salt }],
+    materials: { w: { epsr: 0, species: { 'Na+': ion, 'Cl-': ion } } }, regions: [{ name: 'pore', material: 'w', length: 32 * h, c0: ions }],
+    ports: { wall: { region: 'pore', V: 0, area: 4e8, capacitance: { C: 0.1, zeroCharge: 0 } } },
+    contacts: { left: bath(ions, { reference: 'phi', V: 0 }) }, grid: { hmin: h, hmax: h } });
+  // The long pore's linear response, with the ions' chemical drop in series. The mouth's half-box charges instantly.
+  const t = 2.5e-5, U = 0.05, k = 2 * F ** 2 * ion.D * salt / (R * T), Ceff = C / (1 + ion.D * C / k);
+  const I = U * Math.sqrt(k * Ceff / (Math.PI * t));
+  const r = dev.advance({ from: dev.solve(), by: t, V: { wall: U }, record: { times: [t] } }), [w] = fronts(r);
+  assert.ok(r.terminals.wall.current < 0.8 * I);
+  assert.ok(r.trace.total.wall > 1.2 * (2 * t * I));
+  assert.ok(w && !w.note);
+  assert.match(w.message, /2\.5e-5 s/);
+  assert.doesNotMatch(w.message, /too small|too large|all of it/);
 });
