@@ -1,11 +1,14 @@
 // The kit's refusal and its argument checks, shared by src/kit.js and the modules it re-exports
 // (junction.js, unit-warnings.js): every kit refusal is a KitError naming the fix.
+import { ours } from './uncaught.js';
+
 /** A kit helper's refusal of its arguments: the message names the fix. */
 export class KitError extends Error {
   /** @param {string} message */
   constructor(message) {
     super(message);
     this.name = 'KitError';
+    ours(this);
   }
 }
 export const need = (ok, message) => { if (!ok) throw new KitError(message); };

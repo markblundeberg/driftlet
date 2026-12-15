@@ -158,6 +158,7 @@ import { c0OffNeutral } from './definition.js';
 import { probeReader } from './probes.js';
 import { VISIBLE, fig, spots, coded } from './plain-words.js';
 import { plainly } from './refusals.js';
+import { ours } from './uncaught.js';
 
 /** @typedef {import('./types.js').Definition} Definition */
 /** @typedef {import('./types.js').GridOptions} GridOptions */
@@ -182,6 +183,7 @@ export class CallError extends Error {
   constructor(message) {
     super(message);
     this.name = 'CallError';
+    ours(this);
   }
 }
 /** A read of what a failed result lacks (its state, a readout), or of a 1.x readout: its message says why. */
@@ -190,6 +192,7 @@ export class ResultError extends Error {
   constructor(message) {
     super(message);
     this.name = 'ResultError';
+    ours(this);
   }
 }
 

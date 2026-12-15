@@ -104,6 +104,10 @@ the line to whoever made the page has said which it is ([what each asks for](cod
 of what it says is a reading a few percent off. An error thrown is said to be the page's mistake, unless its message is a
 refusal's reason thrown on.
 
+An error of driftlet's that nothing catches, such as a definition refused as the page loads, is shown in a bar along the
+window's foot, with its message to paste to whoever made the page; it was a blank page and a line in the console. Catch it, or
+call `preventDefault()` on the window's `error` or `unhandledrejection` event, and there's no bar.
+
 ## A device in a Worker: `driftlet/worker`
 
 `compileInWorker(def)` (from `driftlet/worker`, or the CDN's `…/dist/worker.js`) compiles the

@@ -78,6 +78,7 @@ import { nearest } from './options.js';
 import { bathExcesses, electrodeDisagrees, listToo } from './definition.js';
 import { ionNamed, referenceAt, T25, T_MAX, T_MIN, waterAt, waterMu0At } from './aqueous-data.js';
 import { fig } from './plain-words.js';
+import { ours } from './uncaught.js';
 
 /** compile()'s refusal of a definition: its message starts with the path of the offending field and names the fix. */
 export class DefinitionError extends Error {
@@ -85,6 +86,7 @@ export class DefinitionError extends Error {
   constructor(message) {
     super(message);
     this.name = 'DefinitionError';
+    ours(this);
   }
 }
 const need = (ok, message) => { if (!ok) throw new DefinitionError(message); };

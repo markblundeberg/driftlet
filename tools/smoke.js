@@ -112,7 +112,9 @@ const DARK_PAGE = 'test/fixtures/plain-dark.html';
 const CANVAS_PAGE = 'test/fixtures/canvas-worker.html';
 // and two demos in frames with ?embed, each frame as tall as its content (demos/embed.js)
 const EMBED_PAGE = 'test/fixtures/embed-host.html';
-async function workerCheck(cdp, base, page = WORKER_PAGE, { dark = false } = {}) {
+// and what a page shows of a driftlet error nothing catches (src/uncaught.js)
+const UNCAUGHT_PAGE = 'test/fixtures/uncaught.html';
+async function workerCheck(cdp, base, page = WORKER_PAGE, { dark = false, meant = null } = {}) {
   const problems = [];
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
@@ -139,6 +141,7 @@ async function workerCheck(cdp, base, page = WORKER_PAGE, { dark = false } = {})
     const r = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
     const v = r.result?.value ?? { ok: false, problem: `the check threw: ${r.exceptionDetails?.exception?.description ?? JSON.stringify(r)}` };
     if (!v.ok) problems.push(v.problem);
+    if (meant) return { problems: problems.filter((p) => !meant.test(p)) };
     return { problems, ms: v.ms, current: v.current };
   } finally {
     cdp.off(listen);
@@ -233,6 +236,13 @@ try {
       console.log(`FAIL demos with ?embed in another page's frames (${EMBED_PAGE})`);
       for (const p of [...new Set(embedded.problems)]) console.log(`       ${p}`);
     }
+    const uncaught = await workerCheck(cdp, base, UNCAUGHT_PAGE, { meant: /^exception: .*(a mistake on purpose|regions\[0\]|'lengthh')/ });
+    if (uncaught.problems.length === 0) console.log(`ok   a driftlet error nothing catches is shown on the page (${UNCAUGHT_PAGE}: one caught, or a page's own, isn't)`);
+    else {
+      failed++;
+      console.log(`FAIL a driftlet error nothing catches is shown on the page (${UNCAUGHT_PAGE})`);
+      for (const p of [...new Set(uncaught.problems)]) console.log(`       ${p}`);
+    }
   }
   cdp.close();
 } finally {
@@ -244,9 +254,9 @@ try {
 }
 // (the count beside what it covers, and a shortfall fails: "every page passed" once rested on output
 // piped through tail, which hid 26 pages)
-const workerFailed = failed - (pages.length - passed); // (of the five page-independent checks)
-console.log(`ok ${passed} of ${pages.length} pages${worker ? `; the Worker, theme and embed checks: ${5 - workerFailed} of 5 passed` : ''}`);
+const workerFailed = failed - (pages.length - passed); // (of the six page-independent checks)
+console.log(`ok ${passed} of ${pages.length} pages${worker ? `; the Worker, theme, embed and error checks: ${6 - workerFailed} of 6 passed` : ''}`);
 if (failed > 0 || passed !== pages.length) {
-  console.log(`${failed - workerFailed} of ${pages.length} pages failed${workerFailed ? `, and ${workerFailed} of the 5 Worker, theme and embed checks` : ''}`);
+  console.log(`${failed - workerFailed} of ${pages.length} pages failed${workerFailed ? `, and ${workerFailed} of the 6 Worker, theme, embed and error checks` : ''}`);
   process.exit(1);
 }

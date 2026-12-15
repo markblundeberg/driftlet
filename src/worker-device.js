@@ -3,6 +3,7 @@
 // its compile with a way to stop the worker before it answers).
 import { CallError, ResultError, DefinitionError, compile, internalsOf, starts, adoptResult, failedFrom, isResultValue, fromAnotherCopy, anotherCopy, devicePrototype } from './api.js';
 import { copyPlain } from './api-definition.js';
+import { quiet } from './uncaught.js';
 
 const ERRORS = { CallError, ResultError, DefinitionError };
 const asError = ({ name, message }) => {
@@ -35,12 +36,12 @@ class Link {
   #failAll(message) {
     const owed = [...this.#owed.values()];
     this.#owed.clear();
-    for (const o of owed) o.reject(new CallError(message));
+    for (const o of owed) { const e = new CallError(message); o.reject(this.#closed ? quiet(e) : e); }
   }
   get closed() { return this.#closed; }
   request(op, device, arg, of) {
     return new Promise((resolve, reject) => {
-      if (this.#closed) return reject(new CallError(`${op}: the worker was closed (dev.close()): compile again, compileInWorker(def)`));
+      if (this.#closed) return reject(quiet(new CallError(`${op}: the worker was closed (dev.close()): compile again, compileInWorker(def)`)));
       const id = this.#next++;
       this.#owed.set(id, { resolve, reject });
       try {

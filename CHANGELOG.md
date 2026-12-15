@@ -34,6 +34,8 @@ major version.
   species list (dissolved oxygen, say) is refused with the line that adds it.
 - **A species two library pieces list may have its `cRef` from either one:** an electron written with a `cRef` beside `metal('Pt')`'s without was refused as given differently.
 - **An electrode's face may say its ions are `'blocked'`,** which they are but for its reactions; it was refused.
+- **A page that stops on a driftlet error says so.** An error nothing catches (a definition refused as the page loads) left a blank figure and a line in a console nobody opens: 8 of 122 test pages. It's now a bar along the window's
+  foot, with the message to paste to whoever made the page, or to the AI that did. Catching the error, or `preventDefault()` on the window's `error` event, keeps it off.
 - **0 of an ion is a trace of it.** "Pure water: 0 salt" in a bath or a `c0` was refused; it's now a millionth of the most held there, and a note (`definition.trace`) says so, since a
   voltage can depend on how little is there.
 - **A chart isn't drawn empty.** Where a fixed `xlim` or `ylim` would leave every curve and point outside the frame (a size guessed a thousand times off), that end fits the data instead.

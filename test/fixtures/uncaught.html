@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>a driftlet error nothing catches</title>
+<link rel="icon" href="data:,">
+<!-- tools/smoke.js: a page whose script stops at a refused definition shows the refusal (src/uncaught.js); a driftlet
+     error the page catches, and an error of the page's own, show nothing. Sets window.__workerCheck to { ok, problem }. -->
+<body>
+<p>Preparing the model…</p>
+<script type="module">
+import { compile } from '../../src/index.js';
+const bar = () => document.querySelector('[data-driftlet="error"]'), soon = () => new Promise((r) => setTimeout(r, 100));
+let done;
+window.__workerCheck = new Promise((r) => { done = r; });
+try { compile({ T: 300 }); } catch { /* (caught) */ }
+setTimeout(() => { throw new Error('a mistake on purpose'); });
+await soon();
+const early = bar()?.textContent;
+setTimeout(async () => {
+  const shown = bar(), text = shown?.textContent ?? '', box = shown?.getBoundingClientRect();
+  shown?.querySelector('button').click();
+  await soon();
+  const problem = early !== undefined ? `shown for a caught error or the page's own: ${early}`
+    : !/DefinitionError: .*lengthh/.test(text) ? `the refusal isn't on the page: ${JSON.stringify(text)}`
+    : !(box.height > 20 && Math.abs(box.bottom - innerHeight) < 1) ? `it isn't in view: ${JSON.stringify(box)}`
+    : bar() ? 'its button does not close it' : '';
+  done({ ok: problem === '', problem });
+}, 100);
+compile({ T: 300, species: [{ name: 'X', z: 0, cRef: 1 }], materials: { m: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } }, regions: [{ name: 'm', material: 'm', lengthh: 1e-6 }] });
+</script>
