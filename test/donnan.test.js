@@ -71,7 +71,10 @@ test('an explicit Donnan face (phi: \'uncharged\') at ε > 0: the same jump, and
   refused({ 'wL|M': { phi: 'pinned', planes: [] }, 'M|wR': faces['M|wR'] }, /^interfaces\["wL\|M"\]\.phi: a face with no plane \(planes: \[\]\) is a Donnan face, phi: 'uncharged'/);
   refused({ 'wL|M': { phi: 'neutral' }, 'M|wR': faces['M|wR'] }, /^interfaces\["wL\|M"\]\.phi: 'neutral' became 'uncharged' in 2\.0 \(a Donnan face/);
   // beside a strictly neutral side a pinned face is refused, naming the Donnan face
-  assert.throws(() => compile(exchanger(0, { 'wL|M': { dipole: 0 }, 'M|wR': {} })), /interfaces\["wL\|M"\]: a pinned face beside a strictly neutral \(ε = 0\) side has nothing to hold its charge.*give it phi: 'uncharged' \(a Donnan face/);
+  assert.throws(() => compile(exchanger(0, { 'wL|M': { dipole: 0.1 }, 'M|wR': {} })), /interfaces\["wL\|M"\]: a pinned face beside a strictly neutral \(ε = 0\) side has nothing to hold its charge.*give it phi: 'uncharged' \(a Donnan face/);
+  // ('no dipole' said between two neutral sides is that face)
+  const read = (faces) => compile(exchanger(0, faces)).solve().phi;
+  assert.deepEqual(read({ 'wL|M': { dipole: 0 }, 'M|wR': {} }), read({ 'wL|M': {}, 'M|wR': {} }));
 });
 
 test('the Donnan face through the probes: its ties conjugate, both gauges, the second law per kind', () => {

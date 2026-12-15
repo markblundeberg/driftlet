@@ -1915,11 +1915,14 @@ export function normalize(def, cells = null) {
     // a Donnan face (k = 0, 'neutral'): no plane, no charge, φ̂ free across it, each side's set by
     // its own charge (donnanFace). The default between two strictly neutral (ε = 0) sides, and
     // beside a φ-free one, as 1.x's; elsewhere it is asked for, phi: 'neutral' or planes: [].
-    const donnanDefault = !phiFree && idef.planes === undefined && idef.gaps === undefined && ['dipole', 'step', 'sheetCharge'].every((k) => idef[k] === undefined)
-      && ((neutralSide(matL) && neutralSide(matR)) || matL.phiFree || matR.phiFree);
+    // (dipole: 0 between two neutral sides says no more: beside it the layers in ε > 0 would hold the same jump, at any small ε)
+    const bothNeutral = neutralSide(matL) && neutralSide(matR);
+    const donnanDefault = !phiFree && idef.planes === undefined && idef.gaps === undefined && ['dipole', 'step', 'sheetCharge'].every((k) => idef[k] === undefined || (k === 'dipole' && idef[k] === 0 && bothNeutral))
+      && (bothNeutral || matL.phiFree || matR.phiFree);
     const phiType = idef.phi === undefined ? undefined : typeof idef.phi === 'string' ? idef.phi : isObject(idef.phi) ? idef.phi.type : undefined;
     if (phiType === 'neutral' || (Array.isArray(idef.planes) && idef.planes.length === 0) || (idef.phi === undefined && donnanDefault)) {
-      faces.push(donnanFace(idef, path, f, matL, matR, regions, species, speciesIndex));
+      const { dipole, ...rest } = idef;
+      faces.push(donnanFace(idef.phi === undefined && donnanDefault ? rest : idef, path, f, matL, matR, regions, species, speciesIndex));
       continue;
     }
     need(phiFree || (!neutralSide(matL) && !neutralSide(matR)), `${path}: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face doesn't hold, and ε = 0 has no field to put it in a layer): give it phi: 'neutral' (a Donnan face: no charge, a free jump), or a capacitive φ law with a diffuse layer ({ phi: { type: 'capacitive', C }, diffuse: { epsr } }, zeroCharge only where a side is a conductor). (Between two sides of neutral species alone at ε = 0 it is a face of links)`);
@@ -2015,7 +2018,7 @@ export function normalize(def, cells = null) {
     if (mat.conductor) {
       // a conductor has no φ: its contact holds its carrier's level alone ('bulk', 1.x's spelling, or none)
       const p = typeof cdef.phi === 'string' ? cdef.phi : cdef.phi?.type;
-      need(cdef.phi === undefined || p === 'bulk', `${path}.phi: a conductor has no φ to hold; give 'bulk' (1.x's spelling) or none`);
+      need(cdef.phi === undefined || p === 'bulk' || p === 'neutral', `${path}.phi: a conductor has no φ to hold; give 'bulk' (1.x's spelling) or none`); // ('neutral', the public 'uncharged', is what it is)
       need(cdef.zeroCharge === undefined, `${path}.zeroCharge: a conductor's contact has no φ law to align`);
       // (a host's end a contact connects nothing at, its insulated end, is no terminal of current;
       // a wire's must hold its carrier)

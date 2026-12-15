@@ -357,6 +357,7 @@ A run has two entries of its own:
 - **A jump** (`mechanism: 'jump'`, its place `'the circuit'`) is what was lost at the instant the drive
   stepped. A source that charges a capacitor at once does twice the work the capacitor keeps. The other
   half goes in whatever the charge crossed, however small its resistance.
+  At that instant, before any step (a frame whose `budgetMs` ran out there), only `run` is known: `out` and `stored` as powers are NaN.
 - **`stepError`** is what the time steps leave between the joules they passed and the change in what is
   stored, of either sign: the run's honest error bar. At the default `rtol` it's mostly about a thousandth
   of what is lost. Where little is lost beside what moves (a battery charged gently), or the steps

@@ -53,6 +53,8 @@ test('a conductor takes no ε, μ°, c0, fixed charge or grid, and its contact h
   refuses({ ...wire({ I: 1 }), regions: [{ material: 'Pt', length: 1e-6, c0: { 'e-': 1 } }] }, /regions\[0\]\.c0: a conductor region takes none/);
   refuses({ ...wire({ I: 1 }), regions: [{ material: 'Pt', length: 1e-6, grid: { hmin: 1e-9 } }] }, /regions\[0\]\.grid: a conductor region takes none/);
   refuses({ ...wire({ I: 1 }), contacts: { left: held({ V: 0, phi: 'pinned', zeroCharge: 0 }), right: held({ I: 1 }) } }, /contacts\.left\.phi: a conductor has no φ to hold/);
+  // ('neutral', the public 'uncharged', is what a metal is)
+  compile({ ...wire({ I: 1 }), contacts: { left: held({ V: 0, phi: 'neutral' }), right: held({ I: 1, phi: 'neutral' }) } });
   refuses({ ...wire({ I: 1 }), contacts: { left: { V: 0 }, right: held({ I: 1 }) } }, /contacts\.left\.species: a conductor's contact holds its carrier, 'e-', in equilibrium/);
 });
 

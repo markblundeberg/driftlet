@@ -100,3 +100,10 @@ test('1.x\'s retired kit pieces are stubs that throw their 2.0 form (D10)', () =
   kitError(() => kit.photogeneration(), /^photogeneration\(\) became light/);
   kitError(() => kit.recombination(), /^recombination\(\) became bulkReactions/);
 });
+
+test('a metal\'s contact written uncharged is the metal\'s contact', async () => {
+  const { compile } = await import('../src/index.js'), { ohmic } = await import('../src/kit.js');
+  const R = (phi) => { const end = (V) => ohmic({ carriers: ['e-'], V, ...phi }); return compile({ T: 300, species: [{ name: 'e-', z: -1 }], materials: { m: { conductor: { species: 'e-', conductivity: 1e5 } } }, regions: [{ name: 'a', material: 'm', length: 1e-6 }], contacts: { left: end(0), right: end(1e-3) } }).solve().terminals.right.current; };
+  assert.equal(R({ phi: 'uncharged' }), R({}));
+  assert.ok(Math.abs(R({}) / 1e8 - 1) < 1e-9, 'σV/L');
+});
