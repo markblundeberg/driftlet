@@ -38,7 +38,7 @@
 import { FARADAY } from './constants.js';
 import { evaluateState, workspace } from './assemble.js';
 import { solutionParts } from './readout.js';
-import { DEFAULTS, cutCells, defaultSpacing, finerGrid, gridGiven } from './grid.js';
+import { DEFAULTS, cutCells, defaultSpacing, finerGrid, gridGiven, unsized } from './grid.js';
 import { wording } from './names.js';
 import { spots } from './plain-words.js';
 
@@ -166,9 +166,9 @@ function advice(def, f, plain) {
   const regrid = plain ? '' : 'dev.regrid(warning.regrid), or ';
   // (the cells' growth cut with them: from finer walls at the same ratio, a steep profile a little way in meets cells as long as before)
   if (own) return `${regrid}each hmin and hmax in the definition divided by ${f}, with ratio: ${def.regions.reduce((least, r) => Math.min(least, ratio(r.grid?.ratio ?? def.grid?.ratio)), Infinity)}`;
-  if (gridGiven(def.grid)) return `${regrid}grid: { ${[...['hmin', 'hmax', 'hLeft', 'hRight'].filter((k) => def.grid[k] !== undefined).map((k) => `${k}: ${m(def.grid[k])}`), ...(def.grid.minCells !== undefined ? [`minCells: ${f * def.grid.minCells}`] : []), `ratio: ${ratio(def.grid.ratio)}`].join(', ')} }`;
+  if (gridGiven(def.grid) && !unsized(def.grid)) return `${regrid}grid: { ${[...['hmin', 'hmax', 'hLeft', 'hRight'].filter((k) => def.grid[k] !== undefined).map((k) => `${k}: ${m(def.grid[k])}`), ...(def.grid.minCells !== undefined ? [`minCells: ${f * def.grid.minCells}`] : []), `ratio: ${ratio(def.grid.ratio)}`].join(', ')} }`;
   const d = defaultSpacing(1), by = (v) => Math.round(f / v);
-  return `${regrid}in each region grid: { hmin: length/${by(d.hmin)}, hmax: length/${by(d.hmax)}, ratio: ${ratio()} }${plain ? '' : ` (no grid was given, and the default is hmin: length/${by(d.hmin) / f}, hmax: length/${by(d.hmax) / f})`}`;
+  return `${regrid}in each region grid: { hmin: length/${by(d.hmin)}, hmax: length/${by(d.hmax)}, ratio: ${ratio(def.grid?.ratio)} }${plain ? '' : ` (no ${def.grid?.ratio === undefined ? 'grid' : 'hmin or hmax'} was given, and the default is hmin: length/${by(d.hmin) / f}, hmax: length/${by(d.hmax) / f})`}`;
 }
 
 // The grid a layer inside a cell needs: its region's own options, from hmin at the walls.

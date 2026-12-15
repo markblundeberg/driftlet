@@ -28,10 +28,6 @@ below adds to it.
 - **A frozen species as a named switch.** demos/perovskite.html freezes its vacancies with D 1e-40.
   A switch would say what it means, and let `stability` and advance's promise leave the frozen modes
   out.
-- **A warning where grid options turn the grading off.** Given any one option, the graded defaults
-  are all off: `{ ratio: 1.2 }` alone makes 8 equal cells of a region that gets 54 graded ones by
-  default, unwarned. Filling each default per field would move every such device's results, so the
-  warning is what 2.x can add.
 - **A warning where a terminal's current is a small difference of large ones.** A lit symmetric bar
   that should pass nothing can carry its two junctions' grid errors, 6e-6 of what the light makes:
   far under `grid.error`'s scale, and a page would plot it. `check(r)` catches it.

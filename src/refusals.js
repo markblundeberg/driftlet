@@ -38,7 +38,7 @@
 //   call.refused       the call itself, a mistake in the page's code: in its own words, which are the author's, in all three
 import { wording } from './names.js';
 import { fig, figLength, figTime, figVolts, spots } from './plain-words.js';
-import { DEFAULTS, defaultSpacing } from './grid.js';
+import { DEFAULTS, defaultSpacing, unsized } from './grid.js';
 
 const NAMES = { 'e-': 'electrons', 'h+': 'holes' };
 const list = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0]);
@@ -205,7 +205,7 @@ const SAYS = {
 // minCells cap that cell
 function cellOf(f, c) {
   const own = { ...c.def?.grid, ...c.def?.regions?.[f.region]?.grid }, { length } = c.spec.regions[f.region], h = 1.2 * f.want;
-  const hmax = own.hmax ?? (Object.keys(own).length ? Infinity : defaultSpacing(length).hmax), cells = own.minCells ?? DEFAULTS.minCells;
+  const hmax = own.hmax ?? (Object.keys(own).length && !unsized(own) ? Infinity : defaultSpacing(length).hmax), cells = own.minCells ?? DEFAULTS.minCells;
   return list([`${f.key}: ${fig(h)}`, ...(hmax < h ? [`hmax: ${fig(h)}`] : []), ...(length / cells < h ? [`minCells: ${Math.max(1, Math.floor(length / h))}`] : [])]);
 }
 const branchAt = (f, c) => `${fig(f.reached, 3)} ${f.unit === 'V' ? 'V' : c.amps} at '${f.terminal}'`;

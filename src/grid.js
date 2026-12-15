@@ -21,6 +21,9 @@ export const defaultSpacing = (length) => ({ hmin: length / 1000, hmax: length /
 // Whether grid options give any (a field given as undefined is not given): `grid: {}` turned the
 // default grading off, 8 uniform cells for 54 graded ones, unwarned (Astra's third pass).
 export const gridGiven = (o) => o !== null && typeof o === 'object' && Object.values(o).some((v) => v !== undefined);
+// Whether they give a ratio over 1 and nothing it could grow from: the default sizes then, at that ratio. (With minCells, or a ratio of 1,
+// equal cells are what's asked for.)
+export const unsized = (o) => o?.ratio > 1 && ['hmin', 'hmax', 'hLeft', 'hRight', 'minCells'].every((k) => o[k] === undefined);
 // The regions argument of a regrid that cuts every cell f-fold: each region that isn't a wire (one cell; a
 // host's inserted species diffuse on its grid, so it has one) at its own options' hmin, hmax, hLeft and hRight
 // over f, the f-th root of its ratio and f times its minCells, or the default spacing's where no grid is given.
@@ -32,7 +35,7 @@ export function finerGrid(def, spec, f) {
     const mat = spec.materials[spec.regions[r].material];
     if (mat?.conductor && !mat.inserted) return;
     const g = { ...defined(def.grid), ...defined(reg.grid) };
-    if (!gridGiven(def.grid) && !gridGiven(reg.grid)) Object.assign(g, defaultSpacing(reg.length));
+    if ((!gridGiven(def.grid) && !gridGiven(reg.grid)) || unsized(g)) Object.assign(g, defaultSpacing(reg.length));
     const o = { ratio: f === 2 ? Math.sqrt(g.ratio ?? DEFAULTS.ratio) : Math.exp(Math.log(g.ratio ?? DEFAULTS.ratio) / f), minCells: f * (g.minCells ?? DEFAULTS.minCells) };
     for (const k of ['hmin', 'hmax', 'hLeft', 'hRight']) if (g[k] !== undefined) o[k] = g[k] / f;
     out[reg.name] = o;
@@ -130,10 +133,10 @@ export function cutCells(def, { grid }, node, to, whole = false) {
   // (inside, but beside an end: a layer there, which cells that grow from the end cut without cutting the whole region)
   const near = ends.reduce((m, x) => Math.min(m, Math.abs(x - grid.x[node])), Infinity);
   if (middle && !whole && near < 0.05 * def.regions[r].length && value < least) {
-    const d = defaultSpacing(reg.length), hmin = Number((to / 2).toPrecision(2)), hmax = Number(d.hmax.toPrecision(2)), ratio = Number((1 + Math.min(0.3, Math.max(0.03, to / (2 * near)))).toPrecision(3)), given = gridGiven(own);
+    const d = defaultSpacing(reg.length), hmin = Number((to / 2).toPrecision(2)), hmax = Number(d.hmax.toPrecision(2)), ratio = Number((1 + Math.min(0.3, Math.max(0.03, to / (2 * near)))).toPrecision(3)), given = gridGiven(own) && !unsized(own);
     return { words: given ? `Set hmin: ${hmin}, ratio: ${ratio} in the grid of ${region}` : `Give ${region} grid: { hmin: ${hmin}, hmax: ${hmax}, ratio: ${ratio} }`, regrid: asRegrid(reg, { hmin, ...(!given && { hmax }), ratio }) };
   }
-  if (!gridGiven(own)) {
+  if (!gridGiven(own) || unsized(own)) {
     const d = defaultSpacing(reg.length), few = (v) => Number(v.toPrecision(2)), hmin = middle ? few(Math.min(d.hmin, value)) : value, hmax = middle ? value : few(d.hmax);
     return { words: `Give ${region} grid: { hmin: ${hmin}, hmax: ${hmax} }`, regrid: asRegrid(reg, { hmin, hmax }) };
   }

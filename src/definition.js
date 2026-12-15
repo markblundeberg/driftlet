@@ -47,7 +47,7 @@ import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
 import { referenceAt } from './aqueous-data.js';
 import { KIND, rkConvex, excessAt, dhCompositionAdmissible } from './statistics.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
-import { buildGrid, applyGeometry, crossSection, defaultSpacing, gridGiven } from './grid.js';
+import { buildGrid, applyGeometry, crossSection, defaultSpacing, gridGiven, unsized } from './grid.js';
 import { ocvTable, tableZeta } from './ocv.js';
 import { mhcIntegral } from './kernels/marcus.js';
 import { VISIBLE_VOLTS, fig } from './plain-words.js';
@@ -98,6 +98,8 @@ const nonNegative = (v, path) => {
   return v;
 };
 
+// a region's grid options where they aren't the definition's: its own, or the default sizes where neither gives one
+const ownGrid = (own, all, length) => (unsized({ ...all, ...own }) ? { ...own, ...defaultSpacing(length) } : gridGiven(own) ? own : gridGiven(all) ? undefined : defaultSpacing(length));
 // A normalised reaction or link at zero is shut in both directions, whatever its reverse limit.
 export const switchedOff = (r) => r.k0 === 0 || r.vf === 0 || r.G === 0 || r.P === 0;
 
@@ -1794,7 +1796,7 @@ export function normalize(def, cells = null) {
         need(isObject(reg.grid), `${path}.grid must be an object`);
         fields(reg.grid, `${path}.grid`, ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight']);
       }
-      return { name: reg.name ?? `region ${r}`, material: m, length, fixedCharge: 0, c0, grid: gridGiven(reg.grid) ? reg.grid : gridGiven(def.grid) ? undefined : defaultSpacing(length) };
+      return { name: reg.name ?? `region ${r}`, material: m, length, fixedCharge: 0, c0, grid: ownGrid(reg.grid, def.grid, length) };
     }
     if (mat.conductor) {
       // (nothing is stored inside, so its carrier's level is linear across it: one cell, as 1.x)
@@ -1836,7 +1838,7 @@ export function normalize(def, cells = null) {
     need(velocity === 0 || geometry.type === 'planar', `${path}.velocity: flow is for a planar device (a uniform velocity through a varying cross-section wouldn't conserve the liquid)`);
     return {
       name: reg.name ?? `region ${r}`, material: m, length, fixedCharge, fixedProfile, c0, c0Profile, grade, gradeEpsr, velocity, mixing,
-      grid: gridGiven(reg.grid) ? reg.grid : gridGiven(def.grid) ? undefined : defaultSpacing(length),
+      grid: ownGrid(reg.grid, def.grid, length),
     };
   });
   if (def.grid !== undefined) {

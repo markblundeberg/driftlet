@@ -457,7 +457,7 @@ the light brings in, and its reciprocity with the dark device's response.)
 
 `{ hmin, hmax, ratio = 1.2, minCells = 8, hLeft, hRight }`, per device, overridable per region.
 With no grid options at all, each region is graded from `hmin` = 1/1000 to `hmax` = 1/20 of its
-length; given any, those defaults are off, so `ratio` or `minCells` alone give uniform cells of
+length, as with a `ratio` alone; given any other, those defaults are off, so `minCells` alone gives uniform cells of
 length/`minCells`. Cells grow geometrically from `hmin` at both ends of each region up to `hmax`,
 scaled to fit exactly (`hLeft` and `hRight` set one end's size instead, for a region fine at one
 end only). Each region boundary becomes a pair of nodes at the same x, one per side; `dev.x` is
