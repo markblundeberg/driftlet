@@ -635,7 +635,7 @@ export function usage({ driftlet, kit, plot }) {
   const editedFrame = moved; // (an edit between transient frames answers with the carried state: test/live.test.js)
   need(editedFrame.kind === 'carry', 'a carry result');
   const lv = kit.live(diodeDef, { budgetMs: 12, promise: false, onresult: (r, info) => { told(info); need(info.failed || (r !== null && r.ok), 'onresult gets a result, or on a failure the last good one (null before any)'); } });
-  keys(lv, { set: 1, edit: 1, define: 1, advance: 1, ready: 1, result: 1, device: 1, close: 1 }, 'live');
+  keys(lv, { set: 1, edit: 1, define: 1, advance: 1, solve: 1, impedance: 1, ready: 1, result: 1, device: 1, close: 1 }, 'live');
   need(lv.ready instanceof Promise && lv.result === null, 'live: ready a promise, no result yet');
   // (result and device read-only: a page that wrote lv.result would have been warmed from its own value)
   throws(() => { /** @type {any} */ (lv).result = on; }, 'TypeError', 'live: result is read-only');

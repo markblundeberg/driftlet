@@ -581,3 +581,13 @@ test('a gate disconnected on a live page keeps its charge through edits, and its
   const back = (await dev.set({ V: { right: 1 } })).result; assert.equal(back.terminals.right.V, 1); assert.ok(q(back) > q(held), 'connected again, at its voltage');
   dev.close();
 });
+
+test('solve() and impedance() on a live device are its device\'s, on the side: the live result stays, before the first one they say so', async () => {
+  const curve = [], dev = live(diode(), { onresult(r, info) { if (!info.failed) curve.push([0.1, 0.2, 0.3].map((v) => dev.solve({ from: r, V: { right: v } }).terminals.right.current)); } });
+  assert.throws(() => dev.solve(), /^KitError: live: solve\(\) is the device's, and there is none before the first result/);
+  const { result } = await dev.ready, alone = compile(diode());
+  for (const [k, v] of [0.1, 0.2, 0.3].entries()) assert.ok(Math.abs(curve[0][k] / alone.solve({ V: { right: v } }).terminals.right.current - 1) < 1e-6, `${v} V`);
+  assert.equal(dev.result, result);
+  assert.ok(dev.impedance({ from: result, terminal: 'right', f: 1e3 }).Z.re[0] > 0);
+  dev.close();
+});

@@ -38,7 +38,9 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   `done: false`, and the next frame continues from there. Frame after frame stopped so is a page asking for
   more than the computer can run: past ten, at under half the speed asked, it says so (warning
   `advance.behind`, in `statusLine(info)`), with the device's time a frame does reach (`by`).
-- Each returns a promise of `{ result, info }`. `result` is always the last good one (`null`
+- **`solve(opts)`** and `impedance(opts)` are the device's own, on the side: a curve beside the picture,
+  `dev.solve({ from: r, V: { right: v } })` in `onresult`. The live result stays (with `worker: true` each is a promise).
+- The others each return a promise of `{ result, info }`. `result` is always the last good one (`null`
   before any), so a failure leaves the page showing what it showed. `info` is
   `{ ms, failed, start, worker, reason?, fix?, error?, warnings? }`: how long it took, where it started
   (`'from'` warm, `'carried'`, `'cold'`, `'stepped'`), the reason whenever it failed, and

@@ -27,6 +27,7 @@ major version.
   nothing said. To see it deliver, `advance` from rest.
 - **A run that starts where everything has already settled says so** (`advance.settled`). A page of salt soaking into concrete took `dev.solve()` for its start, which is the end, and drew 100 days in which nothing moved: the
   salt right through on day one. It starts at the `c0` with no `from`: `dev.advance({ by })`.
+- **A `live()` device has `solve()` and `impedance()`,** its device's own, for a curve drawn beside the live picture; it was `live().device.solve()`.
 - **`I: 0` is taken at a terminal that can pass nothing,** such as the one bath of a closed living cell: it's what it passes.
 - **A grid's `ratio` given alone keeps the default sizes.** `grid: { ratio: 1.1 }`, and `dev.regrid({ ratio: 1.1 })`, turned the grading off: 8 equal cells for the default's 54, with nothing said. With `minCells`, or at
   a ratio of 1, the cells are equal as before.

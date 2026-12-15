@@ -126,6 +126,8 @@ const callControls = (drive) => Object.fromEntries(DRIVES.filter((k) => Object.k
  * @property {(patch: Record<string, unknown>) => Promise<LiveAnswer>} edit a hardware change (dev.edit's patch), the last state carried
  * @property {(def: import('./types.js').Definition) => Promise<LiveAnswer>} define a new definition, solved cold
  * @property {(opts: Omit<import('./types.js').AdvanceOptions, 'from'>) => Promise<LiveAnswer>} advance one frame of a transient from the last result
+ * @property {(opts?: import('./types.js').SolveOptions) => any} solve device.solve(opts), for a curve beside the picture: the live result stays (a Worker's: a promise)
+ * @property {(opts: any) => any} impedance device.impedance(opts), as solve
  * @property {Promise<LiveAnswer>} ready the first solve
  * @property {LiveResult | null} result the last good result (null before any; read-only)
  * @property {import('./api.js').CompiledDevice | import('./worker.js').WorkerDevice | null} device the device (null until compiled; read-only)
@@ -158,6 +160,7 @@ export function live(def, opts) {
   let drive = undriven(), asked = undriven();
   let queue = [], busy = false;
   // (result and device read-only: a page that wrote lv.result would have been warmed from its own value)
+  const aside = (verb) => { need(device !== null, `live: ${verb}() is the device's, and there is none ${compileError ? `(${compileError.message})` : 'before the first result: call it in onresult, or after await dev.ready'}`); return /** @type {any} */ (device); };
   const api = /** @type {Live} */ ({
     get result() { return last; },
     get device() { return device; },
@@ -166,6 +169,9 @@ export function live(def, opts) {
     edit: (...a) => (one('edit', a, "{ 'regions/n/length': 2e-6 }"), enqueue('edit', a[0])),
     define: (...a) => (one('define', a, 'def'), enqueue('define', a[0])),
     advance: (...a) => (one('advance', a, '{ by: 1e-3, budgetMs: 10 }'), enqueue('advance', copy(a[0]))),
+    // (a curve beside the picture: the device's own verbs, on the side of what's live)
+    solve: (...a) => aside('solve').solve(...a),
+    impedance: (...a) => aside('impedance').impedance(...a),
     close() {
       closed = true;
       if (device && !local) device.close();
