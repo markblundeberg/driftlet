@@ -81,8 +81,8 @@ console.log(`I = ${r.terminals.right.current.toFixed(1)} A/m²`); // => I = 2206
   (RT/F) ln a (−0.414 V at pH 7): without it `SHE` in a bath off 1 M H⁺ is an RHE, and the result
   warns, `definition.she`, giving the number. With kit aqueous data `'phi'` is the SHE scale too.
 - **Every species that moves in the end region is in `c` or in `sealed`.** A bath is a reservoir,
-  so a species it holds none of is given as a trace (1e-6 of the rest or so, with its
-  counter-ions' share), which holds it near zero there. `sealed: ['K+']` says instead that the bath
+  so a species it holds none of is given as 0 or a trace (0 is read as a trace, 1e-6 of the most it holds),
+  which holds it near zero there. `sealed: ['K+']` says instead that the bath
   holds the species back, a wall to it. Leaving a species out of both is refused, because the two
   are different physics, as the example below shows.
 - **A bath of its own material**: `material: 'water'` is a solution outside the end region (an ion

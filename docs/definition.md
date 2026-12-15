@@ -178,7 +178,8 @@ regions: [
   and a step between two nodes too, but a step at a node puts that node's side on the whole box:
   the total is off by half the jump times the box. Put an abrupt junction at a region boundary
   (two regions of one material need no face), where it falls between the boundary's two nodes.
-- `c0`: starting concentrations, mol/m³, by species: each a positive number or a profile.
+- `c0`: starting concentrations, mol/m³, by species: each a positive number or a profile. 0 of an ion or a molecule beside others
+  is read as a trace of it (1e-6 of the most there), as in a bath: a level has no end at 0 (the note `definition.trace`).
   - **Who needs one.** A species a contact or a port feeds doesn't: it starts from that contact's
     level. A species sealed in (blocked everywhere, or only made and consumed by reactions) does:
     its `c0` fixes the amount it conserves, and a call that starts cold without it returns

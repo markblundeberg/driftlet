@@ -790,6 +790,37 @@ function faceOf(face0, path, def, f, left, right, renamed = []) {
   return { face: out, info };
 }
 
+// 0 of an ion or a molecule in a bath or a c0 that holds others ("pure water: 0 salt") is a trace, TRACE of the most it holds, with its
+// counter-ion's share: a level has no end at 0. What a bath seals it leaves out. Electrons and holes are left to be refused (their
+// trace is n_i²/p, not a share), and a mixture that fills its volume. (The definition keeps the 0 as written.)
+const TRACE = 1e-6;
+function traced(def, notes) {
+  const z = new Map((Array.isArray(def.species) ? def.species : []).map((s) => [s?.name, s?.z])), most = (v) => (typeof v === 'number' ? v : isTable(v) && Array.isArray(v.values) ? Math.max(...v.values) : NaN);
+  const fill = (c, where, what, sealed = []) => {
+    if (!isObj(c)) return c;
+    const zero = Object.keys(c).filter((n) => !CARRIERS[n] && z.has(n) && (c[n] === 0 || (isTable(c[n]) && Array.isArray(c[n].values) && c[n].values.includes(0)))), top = Math.max(...Object.values(c).map(most).filter((v) => v > 0));
+    if (!zero.length || !(top > 0)) return c;
+    const t = TRACE * top, out = { ...c };
+    changed = true;
+    const dropped = zero.filter((n) => c[n] === 0 && Array.isArray(sealed) && sealed.includes(n)), kept = zero.filter((n) => !dropped.includes(n)), add = (v, dv) => (isTable(v) ? { ...v, values: v.values.map((y) => y + dv) } : v + dv);
+    for (const n of dropped) delete out[n];
+    for (const n of kept) out[n] = isTable(c[n]) ? { ...c[n], values: c[n].values.map((v) => v || t) } : t;
+    for (const n of kept) if (c[n] === 0) {
+      const partner = Object.keys(c).filter((k) => z.get(k) * z.get(n) < 0 && most(c[k]) > 0).sort((a, b) => most(c[b]) - most(c[a]))[0];
+      if (partner) out[partner] = add(out[partner], Math.abs(z.get(n) / z.get(partner)) * t);
+    }
+    if (kept.length) notes.push({ code: 'definition.trace', note: true, where, species: kept, concentration: t, message: `A trace of ${kept.join(' and ')}, ${fig(t, 2)} mol/m³, stands for none in ${what}. A voltage set by how little is there depends on that choice.`, fix: `Give ${where}.${kept[0]} the trace you mean.`, detail: `${where}: 0 is taken as ${TRACE} of the most it holds: at 0 a species' level is −∞` });
+    return out;
+  };
+  let changed = false;
+  const filled = (name) => def.materials?.[name]?.maxwellStefan !== undefined;
+  const bathed = (c, path, material) => (isObj(c) && isObj(c.bath) && !filled(material) ? { ...c, bath: { ...c.bath, c: fill(c.bath.c, `${path}.bath.c`, `the bath at '${path.split('.').at(-1)}'`, c.bath.sealed) } } : c);
+  const out = { ...def };
+  if (Array.isArray(def.regions)) out.regions = def.regions.map((r, k) => (isObj(r) && isObj(r.c0) && !filled(r.material) ? { ...r, c0: fill(r.c0, `regions[${k}].c0`, `region '${r.name}' at the start`) } : r));
+  if (isObj(def.contacts)) out.contacts = Object.fromEntries(Object.entries(def.contacts).map(([side, c]) => [side, bathed(c, `contacts.${side}`, def.regions?.at?.(side === 'left' ? 0 : -1)?.material)]));
+  if (isObj(def.ports)) out.ports = Object.fromEntries(Object.entries(def.ports).map(([name, p]) => [name, bathed(p, `ports.${name}`, def.regions?.find?.((r) => r?.name === p?.region)?.material)]));
+  return changed ? out : def;
+}
 export function translate(input) {
   need(isObj(input), 'a device definition is a plain object ({ T, species, materials, regions, contacts, … })');
   plainData(input, '');
@@ -799,7 +830,7 @@ export function translate(input) {
     need(input.version === 2, `version: 2 (this is driftlet 2) or none, got ${shown(input.version)}`);
   }
   need(typeof input.T === 'number' && input.T > 0 && Number.isFinite(input.T), 'T: give the device\'s temperature in K (2.0 has no default: 298.15 K beside 300 K semiconductor data was a silent 0.6% in kT)');
-  const def = mergeLibrary(input);
+  const merged = mergeLibrary(input), traces = [], def = traced(merged, traces);
   const { version, ...out } = def;
   need(Array.isArray(def.regions) && def.regions.length > 0, 'regions must be a non-empty array, left to right: [{ name, material, length }, …]');
   const names = new Set(), graded = [];
@@ -905,7 +936,7 @@ export function translate(input) {
       return { name, ...l };
     });
   }
-  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), inner: [...graded, ...innerNames], warnings: [...profileWarnings(def), ...(hydrogenOnly(def) ? [] : cautions)] };
+  return { def1: out, merged, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), inner: [...graded, ...innerNames], warnings: [...traces, ...profileWarnings(def), ...(hydrogenOnly(def) ? [] : cautions)] };
 }
 
 // the paths whose capacitance src reads as phi.C and zeroCharge (for respell)

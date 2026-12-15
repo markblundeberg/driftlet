@@ -19,6 +19,8 @@ major version.
   stopped the page.
 - **`dev.edit` takes a region's new `c0`** (`'regions/film/c0'`), where a slider of concentrations was refused. The edited device starts cold from it; a state carried there keeps the
   concentrations it had and says so (`carry.c0`), and is refused where nothing feeds the species, so `live()` solves afresh.
+- **0 of an ion is a trace of it.** "Pure water: 0 salt" in a bath or a `c0` was refused; it's now a millionth of the most held there, and a note (`definition.trace`) says so, since a
+  voltage can depend on how little is there.
 - **A chart isn't drawn empty.** Where a fixed `xlim` or `ylim` would leave every curve and point outside the frame (a size guessed a thousand times off), that end fits the data instead.
 - **Two baths read as φ may sit in two materials with one set of data** (a layer named apart from its twin); they were refused for the names.
 - **A bath may seal a species it lists at a trace:** `bath({ …, 'A-': 1e-6 }, { sealed: ['A-'] })` was refused as saying both, and so was an edit of its `c`.

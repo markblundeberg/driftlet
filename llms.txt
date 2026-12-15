@@ -251,7 +251,7 @@ A definition is one plain object, JSON-able:
   named `reference`: a species of the bath (`'Cl-'`: that ion's own level, which cancels between two alike), a
   kit electrode (`AgAgCl`, `RHE`: that wire in the bath's own Cl⁻ or pH), or `'phi'` (an ideal salt bridge, and
   every bath must then use it; with the library's μ°, the SHE scale). Every species that moves in the end region
-  is in `c` (a trace, 1e-6 or so, for one the bath holds none of) or in `sealed`; `material` is the bath's own
+  is in `c` (0 for one the bath holds none of) or in `sealed`; `material` is the bath's own
   where the end is another (water on a glass). A contact may be a plain object: a Schottky barrier of 0.85 V on
   n-Si is `{ V: 0, terminal: 'e-', species: { 'e-': { type: 'velocity', v: 2.2e4 }, 'h+': { type: 'velocity', v:
   2.2e4, offset: 0 } }, phi: { type: 'pinned', zeroCharge: 0.85 } }`.
