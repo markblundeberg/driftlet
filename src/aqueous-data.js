@@ -67,6 +67,14 @@ export const IONS = freeze({
   'OH-': { z: -1, D: 5.273e-9, mu0: -157.244e3 }, 'Cl-': { z: -1, D: 2.032e-9, mu0: -131.228e3 }, 'NO3-': { z: -1, D: 1.902e-9, mu0: -111.25e3 },
   'SO42-': { z: -2, D: 1.065e-9, mu0: -744.53e3 }, 'ClO4-': { z: -1, D: 1.792e-9, mu0: -8.52e3 },
 });
+// Each ion under the other ways its charge is written: SO4--, SO4-2, SO4^2-, SO4^{2-}, SO₄²⁻.
+const PLAIN = { '⁺': '+', '⁻': '-', '−': '-', '¹': '1', '²': '2', '³': '3', '₃': '3', '₄': '4' };
+const SPELLED = new Map(Object.entries(IONS).flatMap(([name, { z }]) => {
+  const n = Math.abs(z), sign = z > 0 ? '+' : '-', mark = `${n > 1 ? n : ''}${sign}`, base = name.slice(0, -mark.length);
+  return [mark, sign.repeat(n), `${sign}${n}`, `^${mark}`, `^${sign}${n}`, `^{${mark}}`].map((charge) => [base + charge, name]);
+}));
+/** The table's name for an ion however its charge is written, or undefined. @param {string} name */
+export const ionNamed = (name) => SPELLED.get(String(name).replace(/[⁺⁻−¹²³₃₄]/g, (c) => PLAIN[c]));
 export const WATER_EPSR = 78.3;
 // (water's viscosity, Korson, Drost-Hansen and Millero 1969 eq. 5; its ε, Malmberg and Maryott 1956: 1.x's)
 const viscosity = (T) => { const t = T - 273.15; return 1.002e-3 * Math.exp(Math.LN10 * ((1.1709 * (20 - t) - 0.001827 * (t - 20) * (t - 20)) / (t + 89.93))); };
@@ -78,8 +86,8 @@ const HOPS = { 'H+': 1.555 / (54.4 + 1.555 * 25), 'OH-': 1.094 / (25.9 + 1.094 *
 export function waterAt(names, T) {
   const moved = Math.abs(T - T25) > 0.01, scale = (T / T25) * (viscosity(T25) / viscosity(T));
   const species = Object.fromEntries(names.map((name) => {
-    const { D, mu0 } = IONS[name];
-    return [name, { D: !moved ? D : D * (HOPS[name] ? 1 + HOPS[name] * (T - T25) : scale), mu0: aqueousIonMu0(name, T, mu0) }];
+    const ion = ionNamed(name), { D, mu0 } = IONS[ion];
+    return [name, { D: !moved ? D : D * (HOPS[ion] ? 1 + HOPS[ion] * (T - T25) : scale), mu0: aqueousIonMu0(ion, T, mu0) }];
   }));
   return { epsr: moved ? (WATER_EPSR * permittivity(T)) / permittivity(T25) : WATER_EPSR, species, T, mu0T: T };
 }

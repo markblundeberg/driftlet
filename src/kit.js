@@ -132,7 +132,7 @@
 // - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired:
 //   each throws its 2.0 form.
 import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';
-import { H2O as WATER_MU25, IONS as ION_TABLE, silverChlorideAt, T25, T_MIN, T_MAX, WATER_EPSR as EPSR25, waterAt, waterMu0At } from './aqueous-data.js';
+import { H2O as WATER_MU25, IONS as ION_TABLE, ionNamed, silverChlorideAt, T25, T_MIN, T_MAX, WATER_EPSR as EPSR25, waterAt, waterMu0At } from './aqueous-data.js';
 import { bernoulli } from './kernels/bernoulli.js';
 import { equationTerms, levelOf } from './level.js';
 import { ownerOf } from './api.js';
@@ -458,12 +458,12 @@ export function aqueous(names, opts) {
     need(num(d) && d >= 0, `aqueous: D.${name} is ${d}; give a diffusivity in m²/s`);
   }
   need(epsr === undefined || (num(epsr) && epsr >= 0), `aqueous: epsr is ${epsr}; give a relative permittivity ≥ 0 (0: strictly neutral, its double layers a face's diffuse: { epsr })`);
-  for (const name of names) need(IONS[name], `aqueous: no data for '${name}' (the library has ${Object.keys(IONS).join(', ')})`);
+  for (const name of names) need(ionNamed(name), `aqueous: no data for '${name}' (the library has ${Object.keys(IONS).join(', ')})`);
   const water = waterAt(names, at);
   for (const [name, d] of Object.entries(D)) water.species[name].D = d;
   const own = [...Object.keys(D).map((name) => `species/${name}/D`), ...(epsr !== undefined ? ['epsr'] : [])].sort().join(', '); // (these stay: api-definition.js)
   return {
-    species: names.map((name) => ({ name, z: IONS[name].z, cRef: 1000 })),
+    species: names.map((name) => ({ name, z: IONS[ionNamed(name)].z, cRef: 1000 })),
     materials: { [material]: { ...water, ...(epsr !== undefined && { epsr }), data: { solvent: 'water', ...(T === undefined && { T: 'device' }), ...(own && { own }) } } },
   };
 }

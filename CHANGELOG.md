@@ -30,6 +30,8 @@ major version.
   a ratio of 1, the cells are equal as before.
 - **A channel too short for its voltage says so** (`transport.outrun`). Real electrons and holes stop speeding up at some 1e5 m/s, and driftlet's don't: 1 V on 100 nm of silicon read a current some ten times too large with
   nothing said. A reverse-biased junction's empty layer, where speed doesn't set the current, stays quiet.
+- **`aqueous` takes an ion however its charge is written:** `SO4--`, `SO4^2-`, `Zn++`, `SO₄²⁻`, where a page with any but the table's own spelling stopped. And a species added to a material but not to the
+  species list (dissolved oxygen, say) is refused with the line that adds it.
 - **0 of an ion is a trace of it.** "Pure water: 0 salt" in a bath or a `c0` was refused; it's now a millionth of the most held there, and a note (`definition.trace`) says so, since a
   voltage can depend on how little is there.
 - **A chart isn't drawn empty.** Where a fixed `xlim` or `ylim` would leave every curve and point outside the frame (a size guessed a thousand times off), that end fits the data instead.

@@ -112,6 +112,8 @@ ions between compartments of the same water, there is no warning.
 | SO42- | −2 | 1.065 | −744.53 |
 | ClO4- | −1 | 1.792 | −8.52 |
 
+`aqueous` takes an ion however its charge is written (`SO4--`, `SO4^2-`, `Zn++`), and names it as you did.
+
 - **D**: diffusivities at infinite dilution, from the CRC Handbook of Chemistry and Physics
   (97th ed., 2016), "Ionic Conductivity and Diffusion at Infinite Dilution" (P. Vanýsek, pp.
   5-75–5-76), whose conductivities are per equivalent (½Cu²⁺); by Nernst–Einstein the table

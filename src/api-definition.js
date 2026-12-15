@@ -75,8 +75,8 @@
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
 import { semiconductor, SEMICONDUCTORS } from './data.js';
 import { nearest } from './options.js';
-import { bathExcesses, electrodeDisagrees } from './definition.js';
-import { IONS, referenceAt, T25, T_MAX, T_MIN, waterAt, waterMu0At } from './aqueous-data.js';
+import { bathExcesses, electrodeDisagrees, listToo } from './definition.js';
+import { ionNamed, referenceAt, T25, T_MAX, T_MIN, waterAt, waterMu0At } from './aqueous-data.js';
 import { fig } from './plain-words.js';
 
 /** compile()'s refusal of a definition: its message starts with the path of the offending field and names the fix. */
@@ -354,7 +354,7 @@ function followed(m, name, T) {
   if (!isObj(m) || !isObj(m.data) || typeof m.T !== 'number' || Math.abs(m.T - T) <= 0.01) return m;
   const { semiconductor: kind, solvent } = m.data, inRange = (lo, hi) => [m.T, T].every((t) => t >= lo && t <= hi);
   const at = SEMICONDUCTORS[kind] && inRange(150, 500) ? (t) => ({ ...semiconductor(kind, { T: t, material: name }).materials[name], data: m.data })
-    : solvent === 'water' && inRange(T_MIN, T_MAX) ? (t) => waterAt(Object.keys(m.species ?? {}).filter((ion) => IONS[ion]), t)
+    : solvent === 'water' && inRange(T_MIN, T_MAX) ? (t) => waterAt(Object.keys(m.species ?? {}).filter(ionNamed), t)
     : null;
   if (!at) return m;
   const was = at(m.T), given = ownOf(m), own = Object.entries(m.species ?? {}).some(([n, p]) => p?.mu0 !== 0 && (given.has(`species/${n}/mu0`) || p?.mu0 !== was.species[n]?.mu0));
@@ -580,7 +580,7 @@ function bathContact(c, path, def, side, cautions = []) {
   // (a Maxwell–Stefan bath: its composition fills the material's volume, and in a strictly neutral liquid
   // its levels carry the closure's pressure at the ambient one: bathVolume, after each species is known)
   for (const [name, v] of Object.entries(bath.c)) {
-    need(byName.get(name), `${path}.bath.c.${name}: no species '${name}' (the device has ${[...byName.keys()].join(', ')})`);
+    need(byName.get(name), `${path}.bath.c.${name}: no species '${name}' (the device has ${[...byName.keys()].join(', ')})${isObj(bm.species) && bm.species[name] ? listToo(name) : ''}`);
     need(bm.species[name], `${path}.bath.c.${name}: '${name}' is absent from ${own ? 'the bath\'s' : 'the end'} material '${bmName}'`);
     need(typeof v === 'number' && v > 0 && Number.isFinite(v), `${path}.bath.c.${name}: a bath holds each species it lists at its level, so give a concentration > 0 (mol/m³; a species the bath barely holds is a trace, 1e-6 of the rest or so), got ${shown(v)}`);
     const cRef = cRefOf(name);

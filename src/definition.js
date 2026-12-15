@@ -100,6 +100,8 @@ const nonNegative = (v, path) => {
 
 // a region's grid options where they aren't the definition's: its own, or the default sizes where neither gives one
 const ownGrid = (own, all, length) => (unsized({ ...all, ...own }) ? { ...own, ...defaultSpacing(length) } : gridGiven(own) ? own : gridGiven(all) ? undefined : defaultSpacing(length));
+/** How to mend a species that a material holds and the species list lacks. @param {string} name */
+export const listToo = (name) => `. A material's species is listed in species too, with its charge: { name: '${name}', z: 0 } if it's neutral (beside aqueous()'s: lib.species.push(…))`;
 // A normalised reaction or link at zero is shut in both directions, whatever its reverse limit.
 export const switchedOff = (r) => r.k0 === 0 || r.vf === 0 || r.G === 0 || r.P === 0;
 
@@ -1730,7 +1732,7 @@ export function normalize(def, cells = null) {
     const present = new Uint8Array(n), D = new Float64Array(n), mu0 = new Float64Array(n), cRef = new Float64Array(n), band = new Array(n).fill(null);
     for (const [sname, p] of Object.entries(mat.species)) {
       const spath = `${path}.species.${sname}`;
-      need(speciesIndex.has(sname), `${spath}: unknown species '${sname}'`);
+      need(speciesIndex.has(sname), `${spath}: unknown species '${sname}'${listToo(sname)}`);
       need(isObject(p), `${spath} must be an object`);
       fields(p, spath, ['D', 'mu0', 'cRef', 'band']);
       const i = speciesIndex.get(sname);
@@ -2021,7 +2023,7 @@ export function normalize(def, cells = null) {
       }
     }
     const connected = links.some((l) => l.type !== 'blocked');
-    need(terminal === null || links[terminal].type !== 'blocked', `${path}.terminal: '${species[terminal]?.name}' is blocked at this contact; a terminal is a species it connects`);
+    need(terminal === null || links[terminal].type !== 'blocked', `${path}.terminal: '${species[terminal]?.name}' is blocked at this contact; a terminal is a species it connects (an end that passes nothing needs no terminal and no V)`);
     need(cdef.zeroCharge === undefined || cdef.phi !== undefined, `${path}.zeroCharge: only a capacitive or pinned φ law takes an alignment`);
     if (mat.conductor) {
       // a conductor has no φ: its contact holds its carrier's level alone ('bulk', 1.x's spelling, or none)
