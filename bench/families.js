@@ -507,7 +507,7 @@ export const wider = {
     const def = {
       T, library: [sol], species: [{ name: 'e-', z: -1 }], regions: [{ name: 'film', material: 'water', length: L, c0: { ...c } }],
       ports: { metal: { region: 'film', window: r.chance(0.5) ? [0, L] : [0, L / 3], terminal: 'e-', V: 0, area, ...C, ...port } },
-      contacts: { right: bath(c, { reference: anion, V: 0 }) }, ...(iron && { bulkReactions: [{ equation: 'H+ + OH- = H2O', fixed: { H2O: H2Omu }, kf: { water: 1e8 * r.log(-3, 0) } }] }),
+      contacts: { right: bath(c, { reference: anion, V: 0 }) }, ...(iron && { bulkReactions: [{ equation: 'H+ + OH- = H2O(l)', fixed: { 'H2O(l)': H2Omu }, kf: { water: 1e8 * r.log(-3, 0) } }] }),
       grid: { hmin: L / r.u(60, 200), hmax: L / r.u(15, 30) },
     };
     return { def, params: { iron, pH, salt, L, dG, sites, layer: !!C.capacitance }, plan: { side: 'metal', V: r.u(-0.3, 0.3), equilibrium: false, relative: true, step: r.u(0.005, 0.1), t: r.log(-3, 1) } };
@@ -527,7 +527,7 @@ export const wider = {
     return { def, params: { v, Pe: (v * L) / 1e-9, stirred, split, epsr, L, a, b }, plan: { side: 'right', V: r.u(-0.1, 0.1), equilibrium: false, step: r.u(0.005, 0.05), t: ((L * L) / 1e-9) * r.log(-3, 0) } };
   },
 };
-const H2Omu = -237140;
+const H2Omu = -237140; // (25 °C's, at 300 K: named apart, so that it isn't moved to the device's T and the saved cases stay what they were)
 // a table the definition takes (bench/curves.js: one with a flat stretch is refused, and is given some of the ideal solution's slope, as the refusal says)
 function hostTable(r) {
   for (;;) {
