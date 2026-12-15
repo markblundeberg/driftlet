@@ -4,8 +4,8 @@ Run from the repository root with `bash bench/second-solver/run.sh`. It needs No
 NumPy, SciPy, and mpmath. The command runs the README, `llms.txt`, and documentation templates on
 their stated grids, solves the reference problems, writes [results.json](results.json), and prints
 the table. An optional path sets the JSON destination. Use `bash bench/second-solver/run.sh --table`
-to regenerate the table from the saved JSON alone. In the maintainer's environment the runner
-uses the shared slot wrapper.
+to regenerate the table from the saved JSON alone. To run each step under a memory cap,
+set `DRIFTLET_SLOT` to a wrapper command.
 
 The JavaScript driver imports the public device and kit entry points and captures `r.warnings` and
 `statusLine(r)` after each result. Python takes the material constants and drives. It independently

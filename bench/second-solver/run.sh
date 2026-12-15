@@ -5,10 +5,9 @@ root=$(cd ../.. && pwd)
 export DRIFTLET_ROOT="${DRIFTLET_ROOT:-$root}"
 export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
 export PYTHONDONTWRITEBYTECODE=1
-default_slot="$HOME/.cache/driftlet-claude/tools/slot.sh"
-slot="${DRIFTLET_SLOT:-$default_slot}"
+slot="${DRIFTLET_SLOT:-}"
 limited() {
-  if [[ -x "$slot" ]]; then
+  if [[ -n "$slot" && -x "$slot" ]]; then
     "$slot" "$@"
   else
     "$@"
