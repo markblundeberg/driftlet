@@ -8,6 +8,7 @@ major version.
 - **The library's numbers follow the device's temperature.** `aqueous([...])` and `semiconductor('Si')` made without a `T` now take the device's `T` when it's compiled, where a nerve
   at 310 K, or salt water beside silicon at 300 K, was refused until each piece was given it too; a temperature slider is `dev.edit({ T })`, however the piece was made. A number you gave or changed stays yours, whatever it equals, and a
   piece given a `T` is still refused at another. H⁺ and OH⁻ have their own temperature slopes, so water holding them no longer asks for their D away from 25 °C.
+  Liquid water's `fixed: { H2O }` goes with them: its 25 °C value beside ions at 310 K, taken as written until now, made neutral water's H⁺ 31% low.
 - **A battery's electrolyte says when its voltage reads low.** At a held current, a little too much salt left at the end that is running dry is a lot of voltage: on the docs' template
   the last tenth of a second before Sand's time read 34 mV low of 360, with nothing said. It's `grid.salt-end` now, with about how much and a grid that mends it. The template's own grid
   is three times finer: if your page copied it, give its cell `grid: { hmin: 0.1e-6, hmax: 1e-6 }`, as quick to run.

@@ -81,7 +81,16 @@ test('a piece made without a T holds its table\'s numbers at the device\'s; one 
     contacts: { left: bath({ 'H+': 1e-4, 'OH-': 1e-4 }, { reference: 'phi' }) } });
   const of = (dev) => dev.definition.bulkReactions[0].fixed.H2O;
   assert.equal(of(split(aqueous(['H+', 'OH-'], { epsr: 0 }), H2O)), waterMu0(T));
-  assert.equal(of(split(aqueous(['H+', 'OH-'], { epsr: 0, T }), H2O)), H2O, 'a piece given its T: nothing moves');
+  const made = (t) => aqueous(['H+', 'OH-'], { epsr: 0, T: t }), near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} against ${b}`);
+  assert.equal(of(split(made(T), H2O)), waterMu0(T), 'a piece given its T too: its ions are at that T');
+  near(of(split(made(T), -237.18e3)), waterMu0(T) - 51); // another table's, typed by hand
+  assert.equal(of(split(made(T), waterMu0(T))), waterMu0(T));
+  assert.equal(of(split(made(T), -200e3)), -200e3, 'a μ that is no liquid water\'s');
+  for (const mu of [H2O, -237.13e3, -237.18e3, -200e3]) for (const by of [[320], [298.15, 320], [299, 280, 320]]) {
+    let dev = split(made(T), mu);
+    for (const t of by) dev = dev.edit({ T: t });
+    assert.deepEqual(dev.definition, split(made(T), mu).edit({ T: 320 }).definition, 'one device by any way there');
+  }
 });
 
 test('a number the writer gave stays through edits of T, though it equals the table\'s at some T on the way', async () => {
@@ -107,6 +116,9 @@ test('a number the writer gave stays through edits of T, though it equals the ta
   const warm = slab.edit({ T: 302 });
   assert.throws(() => warm.edit({ T: 304 }), /its data are for 302 K and the device is at 304 K/);
   assert.equal(warm.edit({ T: 300 }).definition.T, 300);
+  // nor a level the writer set, though it equals the table's at the T it's set at, or at one on the way
+  const gap = (t) => semiconductor('Si', { T: t }).materials.Si.species['h+'].mu0, plain = compile({ T: 300, library: [semiconductor('Si', { T: 300 })], regions: [{ name: 's', material: 'Si', length: 1e-6, donors: 0.01 }], contacts: { left: end, right: end } });
+  for (const t of [300, 301]) assert.throws(() => plain.edit({ 'materials/Si/species/h+/mu0': gap(t) }).edit({ T: 301 }).edit({ T: 350 }), /its data are for 301 K and the device is at 350 K/);
 });
 
 test('H⁺ and OH⁻ move with temperature by their own measured slopes, not by viscosity', async () => {

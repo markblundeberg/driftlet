@@ -76,7 +76,7 @@ import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
 import { semiconductor, SEMICONDUCTORS } from './data.js';
 import { nearest } from './options.js';
 import { bathExcesses, electrodeDisagrees } from './definition.js';
-import { IONS, referenceAt, T_MAX, T_MIN, waterAt, waterMu0At } from './aqueous-data.js';
+import { IONS, referenceAt, T25, T_MAX, T_MIN, waterAt, waterMu0At } from './aqueous-data.js';
 import { fig } from './plain-words.js';
 
 /** compile()'s refusal of a definition: its message starts with the path of the offending field and names the fix. */
@@ -357,24 +357,31 @@ function followed(m, name, T) {
     : solvent === 'water' && inRange(T_MIN, T_MAX) ? (t) => waterAt(Object.keys(m.species ?? {}).filter((ion) => IONS[ion]), t)
     : null;
   if (!at) return m;
-  const was = at(m.T), own = Object.entries(m.species ?? {}).some(([n, p]) => p?.mu0 !== 0 && p?.mu0 !== was.species[n]?.mu0);
-  const mu0T = m.mu0T ?? m.T, given = ownOf(m), move = () => withOwn(follow(m, was, at(T), given), given);
+  const was = at(m.T), given = ownOf(m), own = Object.entries(m.species ?? {}).some(([n, p]) => p?.mu0 !== 0 && (given.has(`species/${n}/mu0`) || p?.mu0 !== was.species[n]?.mu0));
+  const mu0T = m.mu0T ?? m.T, move = () => withOwn(follow(m, was, at(T), given), given);
   return !own ? move() : Math.abs(mu0T - T) <= 2 ? { ...move(), mu0T } : m;
+}
+// Liquid water's own μ°, fixed: { H2O }, is at its ions' T: the table's at 25 °C (the kit's H2O, or one typed by hand, within
+// 100 J/mol) or at the T the ions were at moves to the device's, its difference from the table's kept; any other stays.
+function liquidWater(mu, from, T) {
+  if (typeof mu !== 'number' || !(T >= T_MIN && T <= T_MAX && from >= T_MIN && from <= T_MAX)) return mu;
+  const off = (t) => mu - waterMu0At(t), at = Math.abs(off(T25)) < Math.abs(off(from)) ? T25 : from;
+  return at === T || Math.abs(off(at)) > 100 ? mu : waterMu0At(T) + Math.round(1e3 * off(at)) / 1e3; // (rounded, so that every way to a T gives the same number)
 }
 function toDeviceT(def, follows) {
   if (typeof def.T !== 'number') return def;
-  let from = null; // (the T water's numbers came from, where they moved: liquid water's own μ°, fixed: { H2O }, goes with them)
+  let from = null; // (the T water's numbers were at, where they are the table's at the device's now)
   const all = (materials) => (isObj(materials) ? Object.fromEntries(Object.entries(materials).map(([name, m]) => {
     const at = isObj(m) && follows(m) ? followed(m, name, def.T) : m;
-    if (at !== m && m.data.solvent) from = m.T;
+    if (at?.data?.solvent === 'water' && Math.abs(at.T - def.T) <= 0.01 && (at !== m || Math.abs((at.mu0T ?? at.T) - def.T) <= 0.01)) from = at !== m ? m.T : from ?? m.T;
     return [name, at];
   })) : materials);
   const out = { ...def, ...(def.materials !== undefined && { materials: all(def.materials) }),
     ...(Array.isArray(def.library) && { library: def.library.map((piece) => (isObj(piece) && isObj(piece.materials) ? { ...piece, materials: all(piece.materials) } : piece)) }) };
   if (from === null) return out;
-  const was = waterMu0At(from), now = waterMu0At(def.T);
+  // (an electrode with its offset written beside its couple keeps both: definition.js electrodeDisagrees)
   const water = (v) => (Array.isArray(v) ? v.map(water) : !isObj(v) ? v
-    : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'fixed' && isObj(x) && x.H2O === was ? { ...x, H2O: now } : water(x)])));
+    : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'fixed' && isObj(x) && x.H2O !== undefined && v.offset === undefined ? { ...x, H2O: liquidWater(x.H2O, from, def.T) } : water(x)])));
   for (const key of ['interfaces', 'contacts', 'ports', 'bulkReactions']) if (out[key] !== undefined) out[key] = water(out[key]);
   return out;
 }

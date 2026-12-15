@@ -213,7 +213,8 @@ Notes:
   last `passed`. Joining traces into one
   curve, drop each later call's row 0 (or keep it where the joint jumps, a vertical step).
 - **A row at a jump inside the call is its left side,** so the line to the next row is a ramp as long as the spacing. To draw it
-  upright, ask for a time a hair after the jump too: `record: { times: [0.005, 0.005 + 1e-9, 0.009] }`.
+  upright, ask for a time a hair after the jump too: `record: { times: [0.005, 0.005 + 1e-9, 0.009] }`. Within the clock's rounding
+  of the jump ($`64\varepsilon\lvert t\rvert`$, 1.4e-11 s at 1000 s) a time is its left side still.
 - **A trace's charge is `passed`, not a sum of its currents.** Each `passed` is a running total
   of what the terminal has passed into the device since the call began, integrated as the steps
   integrate a stored charge; the difference between two times is what passed between them. A
