@@ -360,7 +360,7 @@ test('lineChart: a line of one point, a live chart\'s first, is drawn as a dot, 
 });
 
 test('lineChart: over a narrow range of large values each tick\'s label is its own, and a constant is drawn flat', () => {
-  const labels = (y) => [...lineChart({ x: [0, 1], y }, { xlabel: 'x', ylabel: 'y' }).matchAll(/text-anchor="end"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  const labels = (y, opts) => [...lineChart({ x: [0, 1], y }, { xlabel: 'x', ylabel: 'y', ...opts }).matchAll(/text-anchor="end"[^>]*>([^<]*)</g)].map((m) => m[1]);
   for (const y of [[3.9641, 3.9642], [1e6, 1e6 + 3], [0.0012341, 0.0012342], [5.4321e-7, 5.4323e-7], [4.00001e12, 4.00003e12]]) {
     const at = labels(y);
     assert.ok(at.length >= 3 && new Set(at).size === at.length, `${y}: ${at}`);
@@ -369,5 +369,7 @@ test('lineChart: over a narrow range of large values each tick\'s label is its o
   assert.deepEqual(labels([0, 3e-6]), ['0', '10⁻⁶', '2×10⁻⁶', '3×10⁻⁶'], 'as they were');
   // (a solver's last digits about 300 aren't a curve; and a small constant isn't drawn as 0)
   assert.deepEqual(labels([300, 300 + 1e-7]), ['280', '300', '320']);
+  assert.ok(new Set(labels([1, 1 + 4e-7])).size > 2, 'under a millionth, but a curve');
+  assert.ok(new Set(labels([1.1e-22, 1.5e-22], { ylog: true })).size > 2, 'and on a short log axis');
   assert.deepEqual(labels([3e-6, 3e-6]), ['2.8×10⁻⁶', '3×10⁻⁶', '3.2×10⁻⁶']);
 });

@@ -67,14 +67,22 @@ export const IONS = freeze({
   'OH-': { z: -1, D: 5.273e-9, mu0: -157.244e3 }, 'Cl-': { z: -1, D: 2.032e-9, mu0: -131.228e3 }, 'NO3-': { z: -1, D: 1.902e-9, mu0: -111.25e3 },
   'SO42-': { z: -2, D: 1.065e-9, mu0: -744.53e3 }, 'ClO4-': { z: -1, D: 1.792e-9, mu0: -8.52e3 },
 });
-// Each ion under the other ways its charge is written: SO4--, SO4-2, SO4^2-, SO4^{2-}, SO₄²⁻.
+// Each ion of more than one charge under the other ways that is written: SO4--, SO4-2, SO4^2-, SO4^{2-}, SO₄²⁻, a superscript a charge
+// and a subscript a formula's. (Of one charge, 'Cl-' is how everyone writes it, and the kit's electrodes name theirs so.)
 const PLAIN = { '⁺': '+', '⁻': '-', '−': '-', '¹': '1', '²': '2', '³': '3', '₃': '3', '₄': '4' };
-const SPELLED = new Map(Object.entries(IONS).flatMap(([name, { z }]) => {
+const plain = (name) => String(name).replace(/[¹²³⁺⁻]+/g, (run) => `^${run}`).replace(/[⁺⁻−¹²³₃₄]/g, (c) => PLAIN[c]);
+const spelled = (least) => new Map(Object.entries(IONS).flatMap(([name, { z }]) => {
   const n = Math.abs(z), sign = z > 0 ? '+' : '-', mark = `${n > 1 ? n : ''}${sign}`, base = name.slice(0, -mark.length);
-  return [mark, sign.repeat(n), `${sign}${n}`, `^${mark}`, `^${sign}${n}`, `^{${mark}}`].map((charge) => [base + charge, name]);
+  return [[name, name], ...(n < least ? [] : [sign.repeat(n), `${sign}${n}`, `^${n}${sign}`, `^${sign}${n}`, `^${sign.repeat(n)}`, `^{${n}${sign}}`].map((charge) => [base + charge, name]))];
 }));
+const SPELLED = spelled(2), MEANT = spelled(1);
 /** The table's name for an ion however its charge is written, or undefined. @param {string} name */
-export const ionNamed = (name) => SPELLED.get(String(name).replace(/[⁺⁻−¹²³₃₄]/g, (c) => PLAIN[c]));
+export const ionNamed = (name) => {
+  const ion = SPELLED.get(name) ?? SPELLED.get(plain(name));
+  return ion === name || Math.abs(IONS[ion]?.z) > 1 ? ion : undefined;
+};
+/** The table's name an ion's is likely meant for, or undefined. @param {string} name */
+export const ionMeant = (name) => MEANT.get(plain(name));
 export const WATER_EPSR = 78.3;
 // (water's viscosity, Korson, Drost-Hansen and Millero 1969 eq. 5; its ε, Malmberg and Maryott 1956: 1.x's)
 const viscosity = (T) => { const t = T - 273.15; return 1.002e-3 * Math.exp(Math.LN10 * ((1.1709 * (20 - t) - 0.001827 * (t - 20) * (t - 20)) / (t + 89.93))); };

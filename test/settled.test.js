@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compile } from '../src/index.js';
-import { aqueous, bath, pulse, statusLine } from '../src/kit.js';
+import { aqueous, bath, live, pulse, statusLine } from '../src/kit.js';
 
 const L = 0.05, D = 1e-12, c = 500, day = 86400, salt = (x) => ({ 'Na+': x, 'Cl-': x }), phi = { reference: 'phi', V: 0 };
 const lib = aqueous(['Na+', 'Cl-'], { epsr: 0, D: { 'Na+': D, 'Cl-': D } });
@@ -39,4 +39,14 @@ test('a drive that changes, a wave, an edit, a c0 left out or one at the steady 
   assert.equal(said(bare.advance({ from: bare.solve(), by: day })), false);
   const line = { x: [0, L], values: [c, 1e-3] }, there = cover({ 'Na+': line, 'Cl-': line });
   assert.equal(said(there.advance({ from: there.solve(), by: day })), false);
+});
+
+test('a live run edited says nothing of having settled: it moves', async () => {
+  const lv = live(cover().definition), has = (info) => info.warnings?.some((w) => w.code === 'advance.settled') ?? false;
+  await lv.ready;
+  assert.equal(has((await lv.advance({ by: day })).info), true);
+  assert.equal(has((await lv.edit({ 'contacts/left/bath/c': salt(100) })).info), false);
+  assert.equal(has((await lv.advance({ by: day })).info), false);
+  lv.close();
+  assert.throws(() => lv.solve(), /after close\(\)/);
 });

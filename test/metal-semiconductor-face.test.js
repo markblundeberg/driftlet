@@ -62,6 +62,7 @@ test('an electrode\'s face may say its solution\'s ions are blocked, which they 
   assert.equal(current({ 'Ag+': 'blocked', 'NO3-': 'blocked' }), plain);
   assert.equal(current({ 'NO3-': 'blocked', 'e-': 'blocked' }), plain);
   assert.throws(() => cell({ 'Ag+': 'equilibrium' }), /nothing crosses a conductor's face but by a reaction, so a species here is 'blocked' or left out/);
+  assert.throws(() => cell({ 'Ag+': { type: 'blocked', G: 10 } }), /nothing crosses a conductor's face/);
   assert.throws(() => cell({ 'Na+': 'blocked' }), /nothing crosses a conductor's face/);
 });
 

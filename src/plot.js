@@ -465,8 +465,8 @@ function axis(lo, hi, log, n) {
   const values = [[1, 2, 5], [1, 2, 3, 4, 5, 6, 7, 8, 9]].map(each).find((v) => v.length >= 3);
   if (values) return { values, label: (t) => plainNumber(+powr(10, t).toPrecision(6)) };
   // Within a decade or so: the linear axis's round values, each at its place on the log scale.
-  const { values: vs, step } = ticks(powr(10, lo), powr(10, hi), n), write = tickFormat(step);
-  return { values: vs.filter((v) => v > 0).map(Math.log10), label: (t) => write(powr(10, t)) };
+  const { values: vs, label } = axis(powr(10, lo), powr(10, hi), false, n);
+  return { values: vs.filter((v) => v > 0).map(Math.log10), label: (t) => label(powr(10, t)) };
 }
 
 const isList = (a) => Array.isArray(a) || ArrayBuffer.isView(a);
@@ -632,11 +632,11 @@ export function lineChart(series, opts) {
   };
   const [xa, xb] = extent(false), [ya, yb] = extent(true);
   const flat = (a, b) => !(b - a > 1e-12 * Math.max(Math.abs(a), Math.abs(b)));
-  // (values that differ by under a millionth of their size are one value, with the solver's last digits: drawn to fill the
+  // (values that differ by under 1e-8 of their size are one value, with the solver's last digits: drawn to fill the
   // frame, they read as a curve. A tenth of it either side, or 0.5 about 0: ±0.5 about 3e-6 would read as 0)
   const steady = (a, b) => {
     const size = Math.max(Math.abs(a), Math.abs(b));
-    return !ylog && size > 0 && b - a < 1e-6 * size ? [a - 0.1 * size, b + 0.1 * size] : padded(a, b);
+    return !ylog && !ylim && size > 0 && b - a < 1e-8 * size ? [a - 0.1 * size, b + 0.1 * size] : padded(a, b);
   };
   // (an open end is the data's; where that isn't past the end given, one unit past it. An end that cuts off every
   // curve and point, a guess at their size, is the data's too: an empty chart says nothing)

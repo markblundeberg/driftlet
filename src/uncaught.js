@@ -8,7 +8,8 @@
 // nothing to a page). One that is ours is shown in a bar along the window's foot: one bar, the latest error's, with a
 // button that closes it, and closed it stays for that message. A page's own handler that calls preventDefault() keeps it off. In a Worker, or Node, nothing.
 const OURS = new WeakSet();
-let watching = false, bar = null, closed = '';
+const closed = new Set();
+let watching = false, bar = null;
 
 function show(error) {
   if (!bar) {
@@ -21,11 +22,11 @@ function show(error) {
     close.textContent = '×';
     close.style.cssText = 'all:revert;flex:none'; // (the page's own button styles off)
     close.setAttribute('aria-label', 'close');
-    close.addEventListener('click', () => { closed = bar.firstChild.textContent; bar.remove(); });
+    close.addEventListener('click', () => { closed.add(bar.firstChild.textContent); bar.remove(); });
     bar.append(document.createElement('span'), close);
   }
   const text = `A mistake in this page stopped part of it. To have it mended, paste this to whoever made the page, or to the AI that did: ${error.name}: ${error.message}`;
-  if (text === closed) return; // (a frame that fails at every turn)
+  if (closed.has(text) || (bar.isConnected && bar.firstChild.textContent === text)) return; // (a frame that fails at every turn)
   bar.firstChild.textContent = text;
   (document.body ?? document.documentElement).append(bar);
 }

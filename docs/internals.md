@@ -1734,7 +1734,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `carry.charge`, `carry.amount` | a held voltage's stored charge, or a conserved total, the carry moved past 1e-9 | `carry.charge` on a regrid, or by 1% or less (a conserved amount never: edits add up) |
 | `carry.c0` | an edit gave a region another `c0`, which a carried state doesn't read | |
 | `carry.current` | the carried state's current couldn't be read | |
-| `definition.trace` | 0 of an ion in a bath or a `c0` that holds others, taken as 1e-6 of the most it holds | always |
+| `definition.trace` | 0 of an ion in a bath or a `c0` that holds others, taken as 1e-6 of the most it holds; alone, of what another bath, then a `c0`, holds (a `c0` the other way round) | but where the bath is read by an ion that is the trace |
 | `definition.profile` | a table covering under half its region | |
 | `definition.mu0T` | μ° for another temperature, where something reads them | within 2 K (some 5 mV) |
 | `definition.adsorbate-mu0` | an inner plane's adsorbate 20 RT or more above its dissolved ion's μ°: an adsorption energy written alone | |

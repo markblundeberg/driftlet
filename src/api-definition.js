@@ -305,7 +305,7 @@ function mergeMaterial(base, add, { name, at, first, species }) {
     const stated = new Set((Array.isArray(add.statistics) ? add.statistics : []).flatMap((m) => (isObj(m) && Array.isArray(m.species) ? m.species : [])));
     const left = ions.filter((n) => !stated.has(n));
     need(!nonIdeal.length || !left.length, `${at}: ${whole}, and '${name}' carries ${nonIdeal.map((m) => `${m.type} statistics`).join(' and ')}, which would leave the ion${left.length > 1 ? 's' : ''} ${left.map((n) => `'${n}'`).join(', ')} out (${nonIdeal.some((m) => m.type === 'debye-huckel') ? 'out of Debye–Hückel\'s κ, ' : ''}treated as ideal beside them): give the add-on statistics for ${left.length > 1 ? 'them' : 'it'}, a model like the base's with species: [${left.map((n) => `'${n}'`).join(', ')}] (it joins that model), or { type: 'ideal', species: [${left.map((n) => `'${n}'`).join(', ')}] } where ideal is meant`);
-    if (add.statistics !== undefined) {
+    if (add.statistics !== undefined && !sameValue(add.statistics, base.statistics)) {
       need(Array.isArray(base.statistics) && Array.isArray(add.statistics), `${at}.materials.${name}.statistics must be a list of models ({ type, species, … })`);
       const models = base.statistics.map((m) => (isObj(m) ? { ...m, ...(Array.isArray(m.species) && { species: [...m.species] }) } : m));
       for (const m of add.statistics) {
@@ -619,8 +619,8 @@ function bathContact(c, path, def, side, cautions = []) {
   // (molecules alone, urea or sugar in water: each held at its level, and no φ for a reference to read)
   if (!charged.length && !fixed && !own && Object.keys(mat.species).every((n) => byName.get(n)?.z === 0)) {
     need(bath.reference === 'phi' || level[bath.reference] !== undefined, `${path}.bath.reference: this bath holds no ions, so it has nothing to read a voltage by: write reference: 'phi'`);
-    const { bath: _, ...rest } = c;
-    return { ...rest, species: Object.fromEntries(Object.entries(level).map(([name, { mu }]) => [name, { type: 'equilibrium', mu }])) };
+    const { bath: _, phi, ...rest } = c;
+    return { ...rest, ...(phi !== undefined && { phi: phi === 'uncharged' ? 'neutral' : phi }), species: Object.fromEntries(Object.entries(level).map(([name, { mu }]) => [name, { type: 'equilibrium', mu }])) };
   }
   need(charged.length > 0, `${path}.bath: a bath beside ions needs a charged species`);
   // (the terminal, a placeholder where V is read by φ or by a reference the end lacks, is a charged
@@ -804,18 +804,20 @@ function faceOf(face0, path, def, f, left, right, renamed = []) {
 // counter-ion's share: a level has no end at 0. What a bath seals it leaves out. Electrons and holes are left to be refused (their
 // trace is n_i²/p, not a share), and a mixture that fills its volume. (The definition keeps the 0 as written.)
 const TRACE = 1e-6;
-const note = (where, what, names, t, elsewhere = false) => ({ code: 'definition.trace', note: true, where, species: names, concentration: t, message: `A trace of ${names.join(' and ')}, ${fig(t, 2)} mol/m³, stands for none in ${what}. A voltage set by how little is there depends on that choice.`, fix: `Give ${where}.${names[0]} the trace you mean.`, detail: `${where}: 0 is taken as ${TRACE} of the most ${elsewhere ? 'another place' : 'it'} holds: at 0 a species' level is −∞` });
+// (a note, but where the bath's voltage is read by what is only a trace there: then the trace sets it)
+const note = (where, what, names, t, reference, elsewhere = false) => ({ code: 'definition.trace', ...(!names.includes(reference) && { note: true }), where, species: names, concentration: t, message: `A trace of ${names.join(' and ')}, ${fig(t, 2)} mol/m³, stands for none in ${what}. A voltage set by how little is there depends on that choice.`, fix: `Give ${where}.${names[0]} the trace you mean.`, detail: `${where}: 0 is taken as ${TRACE} of the most ${elsewhere ? 'another place' : 'it'} holds: at 0 a species' level is −∞` });
 function traced(def, notes) {
   const z = new Map((Array.isArray(def.species) ? def.species : []).map((s) => [s?.name, s?.z])), larger = (a, b) => (b > a ? b : a), most = (v) => (typeof v === 'number' ? v : isTable(v) && Array.isArray(v.values) ? v.values.reduce(larger, 0) : 0);
   // (a place that holds nothing at all, "clean dialysate: 0 urea": a trace of another place's, the first that holds all it names)
-  const places = [...(Array.isArray(def.regions) ? def.regions : []).map((r) => r?.c0), ...[def.contacts, def.ports].flatMap((o) => (isObj(o) ? Object.values(o) : [])).map((c) => c?.bath?.c)].filter(isObj);
-  const fill = (c, where, what, sealed = []) => {
+  // (its own kind first: a reservoir's trace by another reservoir, whose answer no start then changes)
+  const starts = (Array.isArray(def.regions) ? def.regions : []).map((r) => r?.c0).filter(isObj), baths = [def.contacts, def.ports].flatMap((o) => (isObj(o) ? Object.values(o) : [])).map((c) => c?.bath?.c).filter(isObj);
+  const fill = (c, where, what, sealed = [], reference = null) => {
     if (!isObj(c)) return c;
-    const all = Object.keys(c), other = all.length && all.every((n) => c[n] === 0 && !CARRIERS[n] && z.has(n) && !(Array.isArray(sealed) && sealed.includes(n))) ? places.find((p) => all.every((n) => most(p[n]) > 0)) : undefined;
+    const all = Object.keys(c), other = all.length && all.every((n) => c[n] === 0 && !CARRIERS[n] && z.has(n) && !(Array.isArray(sealed) && sealed.includes(n))) ? (where.includes('.bath.') ? [...baths, ...starts] : [...starts, ...baths]).find((p) => all.every((n) => most(p[n]) > 0)) : undefined;
     if (other) {
-      const out = Object.fromEntries(all.map((n) => [n, TRACE * most(other[n])])), t = Object.values(out).reduce(larger, 0);
+      const out = Object.fromEntries(all.map((n) => [n, TRACE * most(other[n])]));
       changed = true;
-      notes.push(note(where, what, all, t, true));
+      for (const t of new Set(Object.values(out))) notes.push(note(where, what, all.filter((n) => out[n] === t), t, reference, true));
       return out;
     }
     const zero = Object.keys(c).filter((n) => !CARRIERS[n] && z.has(n) && (c[n] === 0 || (isTable(c[n]) && Array.isArray(c[n].values) && c[n].values.includes(0)))), top = Object.values(c).map(most).reduce(larger, 0);
@@ -829,37 +831,34 @@ function traced(def, notes) {
       const partner = Object.keys(c).filter((k) => z.get(k) * z.get(n) < 0 && most(c[k]) > 0).sort((a, b) => most(c[b]) - most(c[a]))[0];
       if (partner) out[partner] = add(out[partner], Math.abs(z.get(n) / z.get(partner)) * t);
     }
-    if (kept.length) notes.push(note(where, what, kept, t));
+    if (kept.length) notes.push(note(where, what, kept, t, reference));
     return out;
   };
   let changed = false;
   const filled = (name) => def.materials?.[name]?.maxwellStefan !== undefined;
-  const bathed = (c, path, material) => (isObj(c) && isObj(c.bath) && !filled(material) ? { ...c, bath: { ...c.bath, c: fill(c.bath.c, `${path}.bath.c`, `the bath at '${path.split('.').at(-1)}'`, c.bath.sealed) } } : c);
+  const bathed = (c, path, material) => (isObj(c) && isObj(c.bath) && !filled(material) ? { ...c, bath: { ...c.bath, c: fill(c.bath.c, `${path}.bath.c`, `the bath at '${path.split('.').at(-1)}'`, c.bath.sealed, isObj(c.bath.reference) ? c.bath.reference.ion : c.bath.reference) } } : c);
   const out = { ...def };
   if (Array.isArray(def.regions)) out.regions = def.regions.map((r, k) => (isObj(r) && isObj(r.c0) && !filled(r.material) ? { ...r, c0: fill(r.c0, `regions[${k}].c0`, `region '${r.name}' at the start`) } : r));
   if (isObj(def.contacts)) out.contacts = Object.fromEntries(Object.entries(def.contacts).map(([side, c]) => [side, bathed(c, `contacts.${side}`, def.regions?.at?.(side === 'left' ? 0 : -1)?.material)]));
   if (isObj(def.ports)) out.ports = Object.fromEntries(Object.entries(def.ports).map(([name, p]) => [name, bathed(p, `ports.${name}`, def.regions?.find?.((r) => r?.name === p?.region)?.material)]));
   return changed ? out : def;
 }
-// A crystal holds both its carriers, its electrons and holes at equilibrium where they're left alone: n·p = K, and n − p its doping.
-// So a carrier that nothing in the device passes or makes (an n-type bar between contacts for electrons alone: its holes), which would be
-// refused for want of an amount to start with, has that for its c0. (Beside a mobile ion, or on a grade, it is still asked for.)
+// A doped bar between contacts for one carrier alone (ohmic({ carriers: ['e-'], phi: 'uncharged' }) at both ends of n-type silicon) is refused
+// for want of the amount of the other, which nothing passes or makes. In the one uniform piece, neutral throughout, that has an answer: n·p =
+// n_i², with the doping. Nowhere else is it given: what a junction or a gate leaves of it depends on the field there, and a piece's own
+// equilibrium, kept sealed, would split the two Fermi levels with nothing applied (a pn junction by 0.6 V). { region: { species: mol/m³ } }, or null.
 function leftAlone(def) {
-  const { contacts = {}, ports = [], interfaces = {}, bulkReactions = [], light, materials = {}, species = [] } = def;
-  const links = Object.values(contacts).map((c) => c?.species ?? {}), rest = JSON.stringify([ports, interfaces, bulkReactions]);
-  const passed = (name) => light !== undefined || rest.includes(name) || links.some((l) => l[name] !== undefined && l[name] !== 'blocked' && l[name]?.type !== 'blocked');
-  return def.regions.map((reg) => {
-    const mat = materials[reg.material], held = Object.keys(mat?.species ?? {}).map((name) => ({ ...species.find((s) => s?.name === name), ...mat.species[name], name })).filter((s) => s.z !== 0);
-    const n = held.find((s) => s.z === -1 && (s.band === 'conduction' || s.name === 'e-')), p = held.find((s) => s.z === 1 && (s.band === 'valence' || s.name === 'h+'));
-    if (!n || !p || held.length !== 2 || reg.grade !== undefined || (reg.c0 !== undefined && !isObj(reg.c0))) return reg;
-    const alone = [n, p].filter(({ name }) => reg.c0?.[name] === undefined && !passed(name)), K = n.cRef * p.cRef * Math.exp(-(n.mu0 + p.mu0) / (GAS_CONSTANT * def.T));
-    if (!alone.length || !(K > 0 && K < Infinity)) return reg;
-    const at = (z) => (q) => { const N = (-z * q) / FARADAY / 2, s = Math.hypot(N, Math.sqrt(K)); return N > 0 ? N + s : K / (s - N); }; // (of charge z beside a fixed charge q)
-    // (a profile's on 16 points to each of its stretches: K/N bends where N is straight)
-    const given = reg.fixedCharge, xs = isTable(given) ? given.x.flatMap((x, k) => (k ? Array.from({ length: 16 }, (_, i) => given.x[k - 1] + ((x - given.x[k - 1]) * (i + 1)) / 16) : [x])) : null;
-    const of = (z) => (xs ? { x: xs, values: xs.map((x) => at(z)(valueAt(given, x))) } : at(z)(given ?? 0));
-    return { ...reg, c0: { ...reg.c0, ...Object.fromEntries(alone.map(({ name, z }) => [name, of(z)])) } };
-  });
+  const { contacts = {}, ports = [], interfaces, bulkReactions = [], light = [], materials = {}, species = [], regions: [reg, ...more] } = def, mat = materials[reg.material];
+  const ends = Object.values(contacts).filter(Boolean), N = reg.fixedCharge ?? 0;
+  if (more.length || ports.length || light.length || Object.keys(interfaces ?? {}).length || reg.grade !== undefined || typeof N !== 'number' || (reg.c0 !== undefined && !isObj(reg.c0)) || mat?.statistics?.length || ends.some((c) => c.phi !== 'neutral')) return null;
+  const held = Object.entries(mat?.species ?? {}).map(([name, p]) => ({ ...species.find((s) => s?.name === name), ...p, name })).filter((s) => s.z !== 0);
+  const n = held.find((s) => s.z === -1 && (s.band === 'conduction' || s.name === 'e-')), p = held.find((s) => s.z === 1 && (s.band === 'valence' || s.name === 'h+'));
+  if (!n || !p || held.length !== 2) return null;
+  const passed = ({ name }) => ends.some((c) => { const l = c.species?.[name]; return l !== undefined && l !== 'blocked' && l.type !== 'blocked'; });
+  const sealed = [n, p].find((s) => !passed(s)), fed = sealed === n ? p : n, K = n.cRef * p.cRef * Math.exp(-(n.mu0 + p.mu0) / (GAS_CONSTANT * def.T)), half = (-fed.z * N) / FARADAY / 2;
+  // (the fed one the doping's own, or the two alike; one a c0 names or a reaction makes is the writer's, and the reaction's)
+  if (!sealed || !passed(fed) || half < 0 || reg.c0?.[sealed.name] !== undefined || JSON.stringify(bulkReactions.map((r) => [r?.equation, r?.fixed])).includes(sealed.name) || !(K > 0 && K < Infinity)) return null;
+  return { [reg.name]: { [sealed.name]: K / (half + Math.hypot(half, Math.sqrt(K))) } };
 }
 export function translate(input) {
   need(isObj(input), 'a device definition is a plain object ({ T, species, materials, regions, contacts, … })');
@@ -976,7 +975,8 @@ export function translate(input) {
       return { name, ...l };
     });
   }
-  out.regions = leftAlone(out);
+  const alone = leftAlone(out);
+  if (alone) out.regions = out.regions.map((r) => ({ ...r, c0: { ...r.c0, ...alone[r.name] } }));
   return { def1: out, merged, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), inner: [...graded, ...innerNames], warnings: [...traces, ...profileWarnings(def), ...(hydrogenOnly(def) ? [] : cautions)] };
 }
 

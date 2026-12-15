@@ -160,7 +160,7 @@ export function live(def, opts) {
   let drive = undriven(), asked = undriven();
   let queue = [], busy = false;
   // (result and device read-only: a page that wrote lv.result would have been warmed from its own value)
-  const aside = (verb) => { need(device !== null, `live: ${verb}() is the device's, and there is none ${compileError ? `(${compileError.message})` : 'before the first result: call it in onresult, or after await dev.ready'}`); return /** @type {any} */ (device); };
+  const aside = (verb) => { need(!closed, `live: ${verb}() after close()`); need(device !== null, `live: ${verb}() is the device's, and there is none ${compileError ? `(${compileError.message})` : 'before the first result: call it in onresult, or after await dev.ready'}`); return /** @type {any} */ (device); };
   const api = /** @type {Live} */ ({
     get result() { return last; },
     get device() { return device; },
@@ -379,7 +379,7 @@ export function live(def, opts) {
           r = from;
           start = 'carried';
           // (no time has passed: what was said of the run still holds, and the carry says what there is to say of the state)
-          for (const w of good.warnings) if (/^advance\./.test(w.code) && !w.note) r.warnings.push(w);
+          for (const w of good.warnings) if (/^advance\./.test(w.code) && w.code !== 'advance.settled' && !w.note) r.warnings.push(w);
         } else if (from !== good && from?.warnings.some((w) => w.amounts) && (r = await next.solve(ctl)).ok) {
           // (an amount the carry couldn't keep: at a steady state the device's own start has the right one)
           start = 'cold';

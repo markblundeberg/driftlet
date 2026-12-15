@@ -132,7 +132,7 @@
 // - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired:
 //   each throws its 2.0 form.
 import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';
-import { H2O as WATER_MU25, IONS as ION_TABLE, ionNamed, silverChlorideAt, T25, T_MIN, T_MAX, WATER_EPSR as EPSR25, waterAt, waterMu0At } from './aqueous-data.js';
+import { H2O as WATER_MU25, IONS as ION_TABLE, ionMeant, ionNamed, silverChlorideAt, T25, T_MIN, T_MAX, WATER_EPSR as EPSR25, waterAt, waterMu0At } from './aqueous-data.js';
 import { bernoulli } from './kernels/bernoulli.js';
 import { equationTerms, levelOf } from './level.js';
 import { ownerOf } from './api.js';
@@ -209,7 +209,7 @@ function drive(fn, { V, I, R }) {
   need(I === undefined || num(I), `${fn}: I must be a current (A/m², into the device); a waveform is a control of advance(), not part of the device`);
   need(R === undefined || (num(R) && R >= 0), `${fn}: R must be a series resistance ≥ 0 (Ω·m²; 0 is none)`);
   need(V === undefined || I === undefined, `${fn}: give V (held, or behind R) or I (a held current), not both`);
-  need(R === undefined || I === undefined, `${fn}: R is behind a voltage source (V and R); with a held current it changes nothing`);
+  need(!R || I === undefined, `${fn}: R is behind a voltage source (V and R); with a held current it changes nothing`);
   return { ...(V !== undefined && { V }), ...(I !== undefined && { I }), ...(R !== undefined && R !== 0 && { R }) };
 }
 
@@ -458,7 +458,7 @@ export function aqueous(names, opts) {
     need(num(d) && d >= 0, `aqueous: D.${name} is ${d}; give a diffusivity in m²/s`);
   }
   need(epsr === undefined || (num(epsr) && epsr >= 0), `aqueous: epsr is ${epsr}; give a relative permittivity ≥ 0 (0: strictly neutral, its double layers a face's diffuse: { epsr })`);
-  for (const name of names) need(ionNamed(name), `aqueous: no data for '${name}' (the library has ${Object.keys(IONS).join(', ')})`);
+  for (const name of names) need(ionNamed(name), `aqueous: no data for '${name}'${ionMeant(name) ? `: write '${ionMeant(name)}'` : ''} (the library has ${Object.keys(IONS).join(', ')})`);
   const water = waterAt(names, at);
   for (const [name, d] of Object.entries(D)) water.species[name].D = d;
   const own = [...Object.keys(D).map((name) => `species/${name}/D`), ...(epsr !== undefined ? ['epsr'] : [])].sort().join(', '); // (these stay: api-definition.js)

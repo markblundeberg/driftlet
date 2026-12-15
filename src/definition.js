@@ -420,7 +420,7 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
     const said = idef.species;
     if (said !== undefined) {
       // (the solution's ions said blocked too is what the face does)
-      need(isObject(said) && Object.entries(said).every(([name, link]) => speciesIndex.has(name) && (link === 'blocked' || link?.type === 'blocked')), `${path}.species: ${nothing}${both ? ` (species: { '${cname}': 'blocked' } says this face blocks the ${cname} of '${metalMat.name}'); ${contact}` : ', so a species here is \'blocked\' or left out'}`);
+      need(isObject(said) && Object.entries(said).every(([name, link]) => speciesIndex.has(name) && (link === 'blocked' || (link?.type === 'blocked' && Object.keys(link).length === 1))), `${path}.species: ${nothing}${both ? ` (species: { '${cname}': 'blocked' } says this face blocks the ${cname} of '${metalMat.name}'); ${contact}` : ', so a species here is \'blocked\' or left out'}`);
     }
     if (said?.[cname] === undefined) {
       need(!both, `${path}.species: '${metalMat.name}' is a conductor whose carrier ${cname} is also a species of '${other.name}', and ${nothing}, so this face blocks it: say so, species: { '${cname}': 'blocked' } (a gate, an insulator's capacitance); ${contact}`);

@@ -36,4 +36,7 @@ test('an uncaught driftlet error is shown on the page, once, and a caught one, a
   assert.equal(body.children.length, 0, 'closed, it stays so for that message');
   await fire('error', refused);
   assert.equal(body.children.length, 1);
+  bar.children[1].listeners.click();
+  await fire('error', kit);
+  assert.equal(body.children.length, 0, 'and for each message closed');
 });

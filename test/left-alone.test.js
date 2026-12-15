@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compile, FARADAY as F, GAS_CONSTANT as R } from '../src/index.js';
-import { aqueous, ohmic, semiconductor, statusLine, units } from '../src/kit.js';
+import { aqueous, live, ohmic, semiconductor, statusLine, units } from '../src/kit.js';
 
 const T = 300, VT = (R * T) / F, L = 10e-6, Si = semiconductor('Si').materials.Si.species;
 const K = Si['e-'].cRef * Si['h+'].cRef * Math.exp(-(Si['e-'].mu0 + Si['h+'].mu0) / (R * T));
@@ -26,16 +26,32 @@ test('a doped bar between contacts for its majority alone solves, at Ohm\'s curr
   }
 });
 
-test('its doping is a slider, and a graded one a profile; undoped, it holds n_i of each', () => {
+test('its doping is a slider; undoped, it holds n_i of each', async () => {
   const dev = bar({ donors: units.perCm3(1e13) }, 'e-'), from = dev.solve({ V: { right: 0.1 } });
-  const next = dev.edit({ 'regions/bar/donors': units.perCm3(1e15) }), s = next.solve({ from: next.carry(from.state) });
+  const next = dev.edit({ 'regions/bar/donors': units.perCm3(1e15) }), carried = next.carry(from.state), s = next.solve({ from: carried });
   assert.ok(s.ok, s.reason);
-  assert.equal(statusLine(next.carry(from.state)), '', 'a few holes more or less are a note');
   near(s.terminals.right.current, ((F * Si['e-'].D * units.perCm3(1e15)) / VT) * (0.1 / L), 1e-3, 'the edited current');
-  const profile = { x: [0, L], values: [units.perCm3(1e16), units.perCm3(1e17)] }, g = bar({ donors: profile }, 'e-').solve();
-  assert.ok(g.ok, g.reason);
-  near(mean(g, 'h+'), (K / L) * (L / (profile.values[1] - profile.values[0])) * Math.log(10), 0.02, 'the profile\'s holes'); // ∫K/N dx
+  // (carried, the old doping's holes are kept, sealed in: their level is off by RT/F·ln 100, and the carry says it)
+  assert.match(statusLine(carried), /amount of h\+ .*\(carry\.amount\)/);
+  const lv = live(dev.definition); await lv.ready;
+  const { result } = await lv.edit({ 'regions/bar/donors': units.perCm3(1e15) });
+  near(mean(result, 'h+'), K / units.perCm3(1e15), 2e-3, 'live() starts each doping at its own');
+  lv.close();
   near(mean(bar({}, 'e-').solve(), 'h+'), Math.sqrt(K), 2e-3, 'undoped');
+});
+
+// Where a field or another piece takes part, the answer hangs on how the device was put together, and no default is right: a pn junction
+// given each side's own equilibrium holds its Fermi levels 0.6 V apart at 0 V (a review of 15 Dec 2026).
+test('a junction, a gate, a graded, a degenerate or a reversed bar still asks for the sealed carrier', () => {
+  const N = units.perCm3(1e16), asks = (dev, what) => { const r = dev.solve(); assert.equal(r.code, 'solve.start', `${what}: ${r.ok ? 'solved' : r.code}`); };
+  const two = (a, b) => bar({}, 'e-', { regions: [{ name: 'a', material: 'Si', length: 1e-6, ...a }, { name: 'b', material: 'Si', length: 1e-6, ...b }] });
+  asks(two({ donors: N }, { acceptors: N }), 'pn');
+  asks(two({ donors: N }, { donors: N }), 'two pieces');
+  asks(bar({ donors: { x: [0, L], values: [N, 10 * N] } }, 'e-'), 'graded');
+  asks(bar({ acceptors: N }, 'e-'), 'p-type between electron contacts');
+  const fd = semiconductor('Si'); fd.materials.Si.statistics = [{ type: 'fermi-dirac', species: ['e-', 'h+'] }];
+  asks(bar({ donors: units.perCm3(1e20) }, 'e-', { library: [fd] }), 'Fermi–Dirac');
+  asks(bar({ donors: N }, 'e-', { contacts: { left: { V: 0, capacitance: { C: 0.00345, zeroCharge: 0.4 } }, right: ohmic({ carriers: ['e-'], phi: 'uncharged', V: 0 }) } }), 'a gate');
 });
 
 test('a c0 given stays, and where a carrier is made, passed or beside a mobile ion nothing is assumed', () => {
@@ -57,5 +73,7 @@ test('two pieces of one material may give a species twice with the same numbers'
     regions: [{ name: 'w', material: 'water', length: 1e-6, c0: { 'Na+': 1, 'Cl-': 1, S: 1 } }], contacts: { left: ohmic({ carriers: ['Na+'], V: 0 }) },
   });
   assert.equal(build().definition.regions.length, 1);
+  const fermi = semiconductor('Si'); fermi.materials.Si.statistics = [{ type: 'fermi-dirac', species: ['e-', 'h+'] }];
+  assert.equal(compile({ T, library: [fermi, fermi], regions: [{ name: 'p', material: 'Si', length: 1e-7, acceptors: 1 }], contacts: { left: ohmic({ V: 0 }) } }).definition.materials.Si.statistics[0].species.length, 2);
   assert.throws(() => build({ 'Na+': { D: 5e-9, mu0: 0 } }), /that both give 'Na\+', differently/);
 });

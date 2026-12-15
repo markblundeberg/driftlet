@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { aqueous, bath, ohmic, semiconductor } from '../src/kit.js';
+import { aqueous, bath, describe, ohmic, semiconductor } from '../src/kit.js';
 
 const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY, phi = { reference: 'phi', V: 0 };
 const ok = (r) => (assert.equal(r.ok, true, r.reason), r);
@@ -37,7 +37,7 @@ test('0 in an edit, in a profile, and of what a bath seals; a bath of nothing, a
   const sealed = slab(['K+', 'Na+', 'Cl-'], { ...salt(10), 'Na+': 0 }, null, { ...salt(10), 'Na+': 5, 'Cl-': 15 }, { ...phi, sealed: ['Na+'] });
   assert.deepEqual(traces(sealed), []);
   const empty = { ...salt(0), 'Na+': 0 };
-  assert.deepEqual(traces(dev.edit({ 'contacts/left/bath/c': empty })).map((w) => w.where), ['contacts.left.bath.c'], 'distilled water beside the other bath: a trace of what that holds');
+  assert.deepEqual([...new Set(traces(dev.edit({ 'contacts/left/bath/c': empty })).map((w) => w.where))], ['contacts.left.bath.c'], 'distilled water beside the other bath: a trace of what that holds');
   assert.throws(() => compile({ ...dev.definition, regions: [{ ...dev.definition.regions[0], c0: undefined }], contacts: { left: { ...dev.definition.contacts.left, bath: { ...dev.definition.contacts.left.bath, c: empty } } } }), /give a concentration > 0/, 'no other place');
   assert.throws(() => compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'p', material: 'Si', length: 1e-6, acceptors: 0.01, c0: { 'e-': 0, 'h+': 0.01 } }], contacts: { left: ohmic({ V: 0 }) } }), /c0\.e-/);
 });
@@ -59,4 +59,28 @@ test('a place that holds nothing at all, clean dialysate beside blood, starts wi
   const flow = compile({ T: 310, species: [{ name: 'urea', z: 0, cRef: 1000 }], materials: dev.definition.materials, regions: [{ name: 'film', material: 'water', length: L }],
     contacts: { left: bath({ urea: c }, phi), right: bath({ urea: 0 }, phi) } }), s = ok(flow.solve());
   assert.ok(Math.abs(s.flux.urea[0] / ((1.5e-9 * c) / L) - 1) < 1e-5, `${s.flux.urea[0]}`);
+});
+
+test('a bath of nothing takes its trace from the other bath, whatever the film starts with, and says so where its own voltage is read by it', () => {
+  const salt = (x) => ({ 'Na+': x, 'Cl-': x }), cell = (start, reference, empty = salt(0)) => compile({
+    T, library: [aqueous(['Na+', 'Cl-'], { epsr: 0, D: salt(1e-9) })], regions: [{ name: 's', material: 'water', length: 1e-4, c0: salt(start) }],
+    contacts: { left: bath(salt(100), { reference, V: 0 }), right: bath(empty, { reference, I: 0 }) } });
+  for (const start of [0.01, 1, 100]) {
+    const r = ok(cell(start, 'Cl-').solve()), [w] = r.warnings.filter((x) => x.code === 'definition.trace');
+    assert.ok(Math.abs(r.terminals.right.V - VT * Math.log(1e6)) < 1e-6, `${start}: ${r.terminals.right.V}`); // (RT/F·ln of the two baths', equal D leaving no junction)
+    assert.ok(w && !w.note, 'said to whoever reads the voltage');
+  }
+  assert.ok(traces(cell(1, 'phi')).every((w) => w.note), 'read by φ, a note');
+  // (several, each at its own trace, named)
+  const three = compile({ T, library: [aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-4 }], contacts: { left: bath({ 'Na+': 100, 'K+': 1, 'Cl-': 101 }, phi), right: bath({ 'Na+': 0, 'K+': 0, 'Cl-': 0 }, phi) } });
+  assert.deepEqual(traces(three).map((w) => [w.species, +w.concentration.toPrecision(3)]), [[['Na+'], 1e-4], [['K+'], 1e-6], [['Cl-'], 1.01e-4]]);
+  assert.doesNotMatch(describe(three.definition), /Infinity|NaN/);
+  assert.doesNotMatch(describe(cell(1, 'Cl-').definition), /Infinity|NaN/);
+});
+
+test('a bath of molecules alone takes phi: \'uncharged\', and describe says no voltage of it', () => {
+  const film = (extra) => compile({ T: 310, species: [{ name: 'urea', z: 0, cRef: 1000 }], materials: { water: { epsr: 0, species: { urea: { D: 1.5e-9, mu0: 0 } } } }, regions: [{ name: 'f', material: 'water', length: 1e-5 }],
+    contacts: { left: { ...bath({ urea: 15 }, { reference: 'urea', V: 0 }), ...extra }, right: { ...bath({ urea: 0 }, { reference: 'urea', V: 0 }), ...extra } } });
+  assert.equal(ok(film({ phi: 'uncharged' }).solve()).flux.urea[0], ok(film({}).solve()).flux.urea[0]);
+  assert.doesNotMatch(describe(film({}).definition), /Infinity|the bath φ/);
 });

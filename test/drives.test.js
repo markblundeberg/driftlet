@@ -577,5 +577,6 @@ test('a definition\'s R: 0 is no resistance: the terminal is held at V, as by a 
   assert.deepEqual([I(bar(end({ R: 0 }))), I(bar({ ...end(), R: 0 })), I(bar(end({ R: 1e-9 })), { R: { right: 0 } })], [plain, plain, plain]);
   // (and a slider of R starting there: I = V/(R + L/σ))
   assert.ok(Math.abs(I(bar(end({ R: 0 })), { V: { right: 1e-3 }, R: { right: 1e-9 } }) / (1e-3 / (1e-9 + 0.01 / 5.96e7)) - 1) < 1e-9);
+  assert.deepEqual(ohmic({ I: 1, R: 0 }), ohmic({ I: 1 }));
   assert.throws(() => ohmic({ V: 0, R: -1 }), /R must be a series resistance ≥ 0/);
 });

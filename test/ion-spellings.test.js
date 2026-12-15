@@ -9,8 +9,6 @@ const SPELLINGS = {
   'SO42-': ['SO4--', 'SO4-2', 'SO4^2-', 'SO4^-2', 'SO4^{2-}', 'SO₄²⁻'],
   'Zn2+': ['Zn++', 'Zn+2', 'Zn^2+', 'Zn²⁺'],
   'Fe3+': ['Fe+++', 'Fe+3', 'Fe³⁺'],
-  'Cl-': ['Cl⁻', 'Cl−', 'Cl^-', 'Cl-1'],
-  'NO3-': ['NO₃⁻', 'NO3^-'],
 };
 
 test('aqueous takes an ion however its charge is written, under the name given', () => {
@@ -22,7 +20,9 @@ test('aqueous takes an ion however its charge is written, under the name given',
 });
 
 test('a name that is no spelling of an ion it has is still refused', () => {
-  for (const name of ['SO4', 'SO4-', 'Fe+', 'Zn', 'toString', 'NO2-', 'Ca2+', 'NO33-']) assert.throws(() => aqueous([name]), /no data for/, name);
+  for (const name of ['SO4', 'SO4-', 'Fe+', 'Zn', 'toString', 'NO2-', 'Ca2+', 'NO33-', 'Fe₃⁺', 'NO³⁻']) assert.throws(() => aqueous([name]), /no data for/, name);
+  // (of one charge, the kit's electrodes name theirs 'Cl-' and 'H+': another spelling is told that one)
+  for (const [name, meant] of [['Cl⁻', 'Cl-'], ['Cl−', 'Cl-'], ['H⁺', 'H+'], ['NO₃⁻', 'NO3-'], ['Na+1', 'Na+']]) assert.throws(() => aqueous([name]), (e) => e.message.startsWith(`aqueous: no data for '${name}': write '${meant}' (`), name);
 });
 
 test('a device of other spellings follows its temperature and solves to the same numbers', () => {

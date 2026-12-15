@@ -208,19 +208,22 @@ export function describe(def) {
     }
     const linked = species.filter((_, i) => linkType(ct.links[i]) !== 'blocked').map((sp) => sp.name);
     const bath = given.bath;
-    const term = bath?.reference === 'phi' ? ' (terminal: the bath φ)' : Number.isInteger(ct.terminal) ? ` (terminal ${species[ct.terminal].name})` : ''; // (null, no terminal: null >= 0 is true)
+    const ions = bath && Object.keys(bath.c).some((name) => species.find((sp) => sp.name === name)?.z); // (one of molecules alone reads no voltage)
+    const term = !bath || ions ? (bath?.reference === 'phi' ? ' (terminal: the bath φ)' : Number.isInteger(ct.terminal) ? ` (terminal ${species[ct.terminal].name})` : '') : ''; // (null, no terminal: null >= 0 is true)
     let she = '';
-    if (bath && bath.reference !== 'phi') {
+    if (ions && bath.reference !== 'phi') {
       // the bath's φ against its terminal: V − base, base its reference ion's level at φ = 0 less the
       // electrode's and the bath's offsets (as api-definition.js bathContact reads it)
       const end = regions[side === 'left' ? 0 : regions.length - 1], mat = materials[end.material];
       const ion = isObj(bath.reference) ? bath.reference.ion : bath.reference, electrode = isObj(bath.reference) ? bath.reference.offset : 0;
       const i = species.findIndex((sp) => sp.name === ion);
       const level = (k, c) => (mat.mu0[k] + RT * Math.log(c / mat.cRef[k])) / (species[k].z * FARADAY);
-      const base = level(i, bath.c[ion]) - electrode - (bath.offset ?? 0);
+      // (an ion it holds none of is at a trace compile chose: the base is then read off another's link)
+      const k = bath.c[ion] > 0 ? -1 : species.findIndex((sp, g) => sp.z && bath.c[sp.name] > 0 && typeof ct.links[g]?.offset === 'number');
+      const base = bath.c[ion] > 0 ? level(i, bath.c[ion]) - electrode - (bath.offset ?? 0) : k >= 0 ? level(k, bath.c[species[k].name]) - ct.links[k].offset : NaN;
       const h = species.findIndex((sp) => sp.name === 'H+');
       const at = (d) => (Math.abs(d) < 5e-4 ? 'V' : `V ${d < 0 ? '−' : '+'} ${Math.abs(d).toFixed(3)} V`);
-      she = h >= 0 && bath.c['H+'] !== undefined ? `; the bath's SHE level is at ${at(-base + mat.mu0[h] / FARADAY)}` : `; the bath's φ is at ${at(-base)} (on the usual tables' μ°, where μ°_H⁺ = 0, that's its SHE level)`;
+      if (Number.isFinite(base)) she = h >= 0 && bath.c['H+'] !== undefined ? `; the bath's SHE level is at ${at(-base + mat.mu0[h] / FARADAY)}` : `; the bath's φ is at ${at(-base)} (on the usual tables' μ°, where μ°_H⁺ = 0, that's its SHE level)`;
     }
     lines.push(`  ${side}: ${drive(ct, planar)}${term}; ${linked.length ? `exchanges ${linked.join(', ')}` : 'exchanges nothing'}; φ ${ct.phi?.type === 'none' ? (materials[regions[side === 'left' ? 0 : regions.length - 1].material].conductor ? 'of its metal' : 'none (nothing charged there)') : ct.phi?.type}${ct.phi?.type === 'pinned' ? ` at zeroCharge ${ct.phi.zeroCharge.toFixed(4)} V${ct.phi.plan ? " (the end's neutral alignment, computed)" : ''}` : ''}${she}`);
     // An outside out of equilibrium with a reaction that runs at the contact runs there for ever.

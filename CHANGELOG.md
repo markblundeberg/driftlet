@@ -33,20 +33,20 @@ major version.
   a ratio of 1, the cells are equal as before.
 - **A channel too short for its voltage says so** (`transport.outrun`). Real electrons and holes stop speeding up at some 1e5 m/s, and driftlet's don't: 1 V on 100 nm of silicon read a current some ten times too large with
   nothing said. A reverse-biased junction's empty layer, where speed doesn't set the current, stays quiet.
-- **`aqueous` takes an ion however its charge is written:** `SO4--`, `SO4^2-`, `Zn++`, `SO₄²⁻`, where a page with any but the table's own spelling stopped. And a species added to a material but not to the
+- **`aqueous` takes an ion of two or three charges however that is written:** `SO4--`, `SO4^2-`, `Zn++`, `SO₄²⁻`, where a page with any but the table's own spelling stopped. And a species added to a material but not to the
   species list (dissolved oxygen, say) is refused with the line that adds it.
 - **A species two library pieces list may have its `cRef` from either one:** an electron written with a `cRef` beside `metal('Pt')`'s without was refused as given differently.
 - **An electrode's face may say its ions are `'blocked'`,** which they are but for its reactions; it was refused.
 - **A page that stops on a driftlet error says so.** An error nothing catches (a definition refused as the page loads) left a blank figure and a line in a console nobody opens: 8 of 122 test pages. It's now a bar along the window's
   foot, with the message to paste to whoever made the page, or to the AI that did. Catching the error, or `preventDefault()` on the window's `error` event, keeps it off.
-- **A doped bar between contacts for one carrier solves.** With `ohmic({ carriers: ['e-'] })` at both ends of n-type silicon and no recombination, nothing reaches the holes, and the simplest semiconductor page there is was refused for want
-  of their `c0`. They're now what the doping leaves at equilibrium, n·p = n_i², here and wherever nothing in a device passes or makes one of the two.
+- **A doped bar between contacts for one carrier solves.** With `ohmic({ carriers: ['e-'], phi: 'uncharged' })` at both ends of n-type silicon and no recombination, nothing reaches the holes, and the simplest semiconductor page there is was
+  refused for want of their `c0`. In that one uniform piece they're now what the doping leaves at equilibrium, n·p = n_i². A junction, a gate or a graded bar still asks: there it depends on the field.
 - **Two pieces of one material may give a species twice** where the numbers are the same: a page that spread `aqueous()`'s water into `materials` and kept it in `library` too was refused.
 - **0 of an ion is a trace of it.** "Pure water: 0 salt" in a bath or a `c0` was refused; it's now a millionth of the most held there, and a note (`definition.trace`) says so, since a
   voltage can depend on how little is there. Where a place holds nothing at all (clean dialysate beside blood, `{ urea: 0 }`), it's a millionth of what another place of the device holds.
 - **A line with one point so far is drawn, as a dot:** a live chart's first frame, or a curve that grows as a slider moves, showed its legend and nothing else.
-- **A chart of nearly equal values can be read.** Its ticks could all carry one label (3.96×10⁰, four times over); each has the digits that tell it from the next. And a value steady to a millionth is drawn flat, where the solver's last
-  digits filled the frame as a curve.
+- **A chart of nearly equal values can be read.** Its ticks could all carry one label (3.96×10⁰, four times over); each has the digits that tell it from the next. And a value steady to a hundred-millionth is drawn flat, where the
+  solver's last digits filled the frame as a curve.
 - **A conductor takes an `epsr`,** and reads none: there's no field in a metal. And a contact's or a port's `R: 0` is no resistance in a definition, as it is in a call.
 - **A chart isn't drawn empty.** Where a fixed `xlim` or `ylim` would leave every curve and point outside the frame (a size guessed a thousand times off), that end fits the data instead.
 - **Two baths read as φ may sit in two materials with one set of data** (a layer named apart from its twin); they were refused for the names.
