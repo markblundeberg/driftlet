@@ -795,10 +795,10 @@ function faceOf(face0, path, def, f, left, right, renamed = []) {
 // trace is n_i²/p, not a share), and a mixture that fills its volume. (The definition keeps the 0 as written.)
 const TRACE = 1e-6;
 function traced(def, notes) {
-  const z = new Map((Array.isArray(def.species) ? def.species : []).map((s) => [s?.name, s?.z])), most = (v) => (typeof v === 'number' ? v : isTable(v) && Array.isArray(v.values) ? Math.max(...v.values) : NaN);
+  const z = new Map((Array.isArray(def.species) ? def.species : []).map((s) => [s?.name, s?.z])), larger = (a, b) => (b > a ? b : a), most = (v) => (typeof v === 'number' ? v : isTable(v) && Array.isArray(v.values) ? v.values.reduce(larger, 0) : 0);
   const fill = (c, where, what, sealed = []) => {
     if (!isObj(c)) return c;
-    const zero = Object.keys(c).filter((n) => !CARRIERS[n] && z.has(n) && (c[n] === 0 || (isTable(c[n]) && Array.isArray(c[n].values) && c[n].values.includes(0)))), top = Math.max(...Object.values(c).map(most).filter((v) => v > 0));
+    const zero = Object.keys(c).filter((n) => !CARRIERS[n] && z.has(n) && (c[n] === 0 || (isTable(c[n]) && Array.isArray(c[n].values) && c[n].values.includes(0)))), top = Object.values(c).map(most).reduce(larger, 0);
     if (!zero.length || !(top > 0)) return c;
     const t = TRACE * top, out = { ...c };
     changed = true;
