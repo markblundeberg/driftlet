@@ -5,6 +5,10 @@ major version.
 
 ## Unreleased
 
+- **A pump, catalyst or leak slider can go all the way to zero.** A zero `k0`, `saturating.vmax`,
+  `P`, `G` or material's `kf` closes that path in both directions. Its reading stays in place at
+  zero, and the device conserves what the remaining paths leave sealed.
+
 - **The library's numbers follow the device's temperature.** `aqueous([...])` and `semiconductor('Si')` made without a `T` now take the device's `T` when it's compiled, where a nerve
   at 310 K, or salt water beside silicon at 300 K, was refused until each piece was given it too; a temperature slider is `dev.edit({ T })`, however the piece was made. A number you gave or changed stays yours, whatever it equals, and a
   piece given a `T` is still refused at another. H⁺ and OH⁻ have their own temperature slopes, so water holding them no longer asks for their D away from 25 °C.

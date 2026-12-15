@@ -109,7 +109,7 @@ export function shareTies(records, spec) {
     for (const c of rec.channels) {
       if (c.slot !== undefined && drop.has(c.slot)) continue;
       // the sides' bookkeeping, before the endpoints merge
-      for (const [k, v] of c.nu) {
+      if (!c.off) for (const [k, v] of c.nu) {
         if (tieOf.has(k)) tieOf.get(k).sides.R.channels.push([c.id, v]);
         else if (tieOfKeep.has(k)) tieOfKeep.get(k).sides.L.channels.push([c.id, v]);
       }

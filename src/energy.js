@@ -110,14 +110,14 @@ export function energyPlan(model) {
     if (!index.has(k)) { index.set(k, entries.length); entries.push({ kind, key: k, record }); }
     return index.get(k);
   };
-  // the species channels: what each dissipates, and the work a driven one or a fixed participant brings
-  const channels = L.channels.filter((c) => c.carries === 'species').map((c) => {
+  // Book a place for each loss and input, including a zero. Only active channels enter the step.
+  const channels = L.readChannels.filter((c) => c.carries === 'species').map((c) => {
     const work = c.secondLaw === 'driven' ? `${c.work.by}: ${c.work.name}` : c.fixed && c.secondLaw !== 'tie' ? `fixed: ${c.fixed.name}` : null;
     const splits = c.secondLaw === 'driven' && c.work.by === 'flow' && !!c.law?.carriedPower;
     return { c, splits,
       loss: c.secondLaw === 'tie' ? entry('tie', '', c) : c.secondLaw !== 'driven' || splits ? entry('loss', `${c.record}|${head(c.id)}|${c.ends.length ? speciesOf(c.ends[0].row) : -1}`, c) : -1,
       work: work === null ? -1 : entry('input', work, c) };
-  });
+  }).filter(({ c }) => !c.off);
   // the stores: X_j's change is dS[index] (a species', a plate's) or a displacement's own (from nS on)
   const nS = L.stores.length, stores = [], charges = [];
   for (const st of L.stores) {

@@ -133,7 +133,7 @@ import { told, namedError, speciesLabel, named, nodeWords, wording } from './nam
 import { optionsProblem } from './options.js';
 import { atCall, variant } from './carry.js';
 import { outside, overflowReason, cautions, gapped, brokenDown, gridPasses } from './conditions.js';
-import { profileAt } from './definition.js';
+import { profileAt, switchedOff } from './definition.js';
 import { compileOperator, operatorWork } from './operator.js';
 import { evaluate, evaluateState, workspace, EVALUATED, affine, forgetEvaluations, rememberEvaluation, inputConstantsChanged } from './assemble.js';
 import { isDrawn, drawReport } from './draw.js';
@@ -2304,9 +2304,9 @@ function exhaustedReactants(model, state) {
   faces.forEach((fc, f) => {
     if (fc.structure !== 'conductor' || !fc.reactions?.length) return;
     const E = fc.planes[0].name === 'metal' ? grid.regionStart[f + 1] : grid.regionEnd[f];
-    for (const rx of fc.reactions) for (const t of rx.nu) if (t.plane === 'edge') sites.push({ g: E, i: t.i, where: `face '${fc.name}'`, face: f });
+    for (const rx of fc.reactions) if (!switchedOff(rx)) for (const t of rx.nu) if (t.plane === 'edge') sites.push({ g: E, i: t.i, where: `face '${fc.name}'`, face: f });
   });
-  for (const p of ports) for (const rx of p.reactions ?? []) for (const t of rx.nu ?? []) if (t.at === 'node') for (const { g } of p.nodes) sites.push({ g, i: t.i, where: `port '${p.name}'`, face: -1 });
+  for (const p of ports) for (const rx of p.reactions ?? []) if (!switchedOff(rx)) for (const t of rx.nu ?? []) if (t.at === 'node') for (const { g } of p.nodes) sites.push({ g, i: t.i, where: `port '${p.name}'`, face: -1 });
   if (!sites.length) return [];
   const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {}), out = [];
   const ws = evaluate(model, state.u, state.uLo, Vhat, workspace(model)), c = new Map();

@@ -118,7 +118,8 @@ export function solution(model, state) {
 // into terminal t's row), and its reactions and lights ({ c, kind, of, at }: rx<of>@<at node>, bv<of>@<at face>, light@<of>:<at node>).
 const once = (make) => { const made = new WeakMap(); return (L) => { let v = made.get(L); if (!v) made.set(L, (v = make(L))); return v; }; };
 export const sourcesOf = once((L) => L.channels.flatMap((c) => (c.readback.length ? [] : c.ends.map(({ row, nu }) => ({ c, t: L.terminalSlot.indexOf(row), nu })).filter(({ t }) => t >= 0))));
-export const processesOf = once((L) => L.channels.flatMap((c) => {
+export const processesOf = (L) => processes(L.channels);
+const processes = once((channels) => channels.flatMap((c) => {
   const m = /^(light)@(.*):(\d+)$/.exec(c.id) ?? /^(rx|bv)(\d+)@(\d+)$/.exec(c.id);
   return m ? [{ c, kind: m[1], of: m[1] === 'light' ? m[2] : +m[2], at: +m[3] }] : [];
 }));
@@ -284,13 +285,13 @@ export function solutionParts(model, state) {
         // (on an analytic layer each reaction's draw: draw.js drawReport, per electrolyte participant)
         const draw = [];
         if (layer) {
-          for (const c of L.channels) {
+          for (const c of L.readChannels) {
             if (!isDrawn(c.law) || !c.id.endsWith(`@${f}`)) continue;
             const k = +c.id.slice(2, c.id.indexOf('@')), x = c.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), rx = fc.reactions[k];
             const free = rx.nu.filter((t) => t.plane === 'edge');
             // (a surface species, a participant after the electrolyte's, is undrawn: not listed. The reaction
             // by its index on the face and its equation, as faceReactions name it, not by the solver's key)
-            for (const e of drawReport(c.params, x, ws.rate[c.index], c.law)) if (e.k < free.length) draw.push({ reaction: k, equation: rx.equation ?? null, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
+            for (const e of drawReport(c.params, x, c.off ? 0 : ws.rate[c.index], c.law)) if (e.k < free.length) draw.push({ reaction: k, equation: rx.equation ?? null, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
           }
         }
         electrodes.push({ face: f, name: fc.name, charge, ...r, ...(layer && { resolution: 0, diffuse: true, draw }) });
@@ -521,11 +522,16 @@ function faceReadouts(model, ws, state, Vhat, phi, c, faces) {
     if (e.kind === 'flux') out[e.face].flux[e.species] = e.value / A;
     else if (e.kind === 'D') out[e.face].displacement = e.value / A;
   }
-  for (const ch of L.channels) {
+  for (const ch of L.readChannels) {
     let m = /^link@(\d+):(\d+)$/.exec(ch.id);
     if (m) {
       // a link's rate (per area: its scale the face's cross-section), toward +x
       const f = +m[1], i = +m[2], o = out[f], name = species[i].name;
+      if (ch.off) {
+        o.flux[name] = 0;
+        if (spec.faces[f].links[i].type === 'permeability') o.oneWay[name] = [0, 0];
+        continue;
+      }
       o.flux[name] = (o.flux[name] ?? 0) + ws.rate[ch.index];
       if (spec.faces[f].links[i]?.type === 'permeability' && ch.affinity) {
         // its law is F·(−expm1(e)) with F, the one-way flux toward +x, not reading e = η_R − η_L (sg
@@ -544,7 +550,7 @@ function faceReadouts(model, ws, state, Vhat, phi, c, faces) {
     m = /^bv(\d+)@(\d+)$/.exec(ch.id);
     if (m) {
       // what it makes on each side: Σ ν·rate, each participant on the side its level's node is on
-      const o = out[+m[2]], rate = ws.rate[ch.index];
+      const o = out[+m[2]], rate = ch.off ? 0 : ws.rate[ch.index];
       for (const e of ch.ends) {
         // (a face's own surface species, past the device's, in made.surface by its name; a participant on
         // neither edge node is on no side, and a readout never fails a solution)
@@ -634,7 +640,7 @@ function fluxAlongX(model, ws, faceOut) {
 
 // Each reaction's rate at the state, toward its products (as written), from the channels that carry it:
 // bulkReactions[k] = { path, equation (as the definition wrote it, or null), rate (per node, mol/(m³·s): its
-// box's rate over its volume; NaN where it doesn't run), total (Σ over its boxes: mol/(m²·s), or mol/s
+// box's rate over its volume; 0 where switched off, NaN outside its materials), total (Σ over its boxes: mol/(m²·s), or mol/s
 // through a cross-section), regions (their names) }; faceReactions, each face's: { face, name, reaction (its
 // index on the face), equation, rate (mol/(m²·s), per area of face), total (rate × the face's cross-section)
 // }; light, each source's by name (read as bulkReactions are): { rate (per node, mol/(m³·s): the events its
@@ -656,16 +662,17 @@ function reactionRates(model, ws, Vhat) {
     });
     return [lt.name, { rate, total: 0, multiple, ...(lt.kind === 'beer' && { absorbed, transmitted: multiple * transmitted(spec, lt) }) }];
   }));
-  for (const { c, kind, of, at } of processesOf(L)) {
+  for (const { c, kind, of, at } of processes(L.readChannels)) {
+    const rate = c.off ? 0 : ws.rate[c.index];
     if (kind === 'light' && light[of]) {
-      const out = light[of], g = at, r = ws.rate[c.index] * c.scale;
+      const out = light[of], g = at, r = rate * c.scale;
       out.rate[g] += r / grid.vol[g];
       out.total += r;
       if (out.absorbed) out.absorbed[spec.regions[grid.nodeRegion[g]].name] += r;
       continue;
     }
     if (kind === 'rx' && c.record.startsWith('reaction:')) {
-      const out = bulkReactions[of], g = at, r = ws.rate[c.index] * c.scale;
+      const out = bulkReactions[of], g = at, r = rate * c.scale;
       out.rate[g] = r / grid.vol[g];
       out.total += r;
       const name = spec.regions[grid.nodeRegion[g]].name;
@@ -674,7 +681,7 @@ function reactionRates(model, ws, Vhat) {
     }
     if (kind === 'bv' && c.record.startsWith('face:')) {
       const f = at, k = of, fc = spec.faces[f];
-      faceReactions.push({ face: f, name: fc.name, reaction: k, equation: fc.reactions[k]?.equation ?? null, rate: ws.rate[c.index], total: ws.rate[c.index] * c.scale });
+      faceReactions.push({ face: f, name: fc.name, reaction: k, equation: fc.reactions[k]?.equation ?? null, rate, total: rate * c.scale });
     }
   }
   return { bulkReactions, faceReactions, light };

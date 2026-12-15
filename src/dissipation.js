@@ -250,7 +250,7 @@ export function split(model, state) {
   };
 
   const moving = state.status === 'stepped', visit = (c, terms) => {
-    if (!terms.dissipated) return;
+    if (!terms.dissipated && !c.off) return;
     const p = terms.dissipated, info = partOf(c);
     let part = parts.get(info.key);
     if (!part) parts.set(info.key, (part = { info, power: 0, members: info.group ? new Map() : null }));

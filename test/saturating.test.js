@@ -227,7 +227,7 @@ test('saturating kinetics: what is refused, by name (1.x\'s one-sided vmax and K
   refuses(face({ equation: eq, saturating: { vmax: 1e-6, K: { S: 1 } }, k0: 1 }), /give k0 \(Butler–Volmer\), saturating \(a two-state law\) or srh \(SRH\), one of them/);
   refuses(face({ equation: eq, saturating: { vmax: 1e-6, K: {} } }), /saturating\.K\.S\(left\): give a half-saturation concentration \(mol\/m³\) for each reactant with a concentration \(S\(left\)\)/);
   refuses(face({ equation: eq, saturating: { vmax: 1e-6, K: { 'S(left)': 1, 'S(right)': 1 } } }), /saturating\.K\.S\(right\): not a reactant with a concentration \(S\(left\)\): 'S\(right\)' is a product/);
-  refuses(face({ equation: eq, saturating: { vmax: 0, K: { S: 1 } } }), /saturating\.vmax \(mol\/\(m²·s\), the forward limit\) must be a positive number/);
+  refuses(face({ equation: eq, saturating: { vmax: -1, K: { S: 1 } } }), /saturating\.vmax \(mol\/\(m²·s\), the forward limit\) must be a number ≥ 0/);
   refuses(face({ equation: eq, saturating: { vmax: 1e-6, K: { S: 1 }, vmaxReverse: -1 } }), /saturating\.vmaxReverse/);
   refuses(face({ equation: eq, saturating: { vmax: 1e-6, K: { S: 1 }, Km: 1 } }), /saturating\.Km: not a field here/);
   refuses(face({ equation: eq, saturating: { vmax: 1e-6, K: { S: 1, 'S(left)': 1 } } }), /is given twice/);

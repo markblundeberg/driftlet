@@ -323,6 +323,8 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
 
   // --- channels and stores, with their slope offsets
   let slopeCount = 0;
+  // Only readouts keep a switched-off path, in definition order. It has no rate index or stencil.
+  let readChannels;
   const channels = [], stores = [], holds = [], ties = [], closures = [];
   const rowOwner = new Map(); // algebraic or neutrality row → its owner's description
   const claim = (s, who) => {
@@ -383,7 +385,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
         const inputs = (c.inputs ?? []).map((a, k) => input(a, `${where} input ${k}`));
         need(c.law.arity < 0 ? inputs.length > 0 : inputs.length === c.law.arity, () => `${where}: law ${c.law.name} takes ${c.law.arity} inputs, got ${inputs.length}`);
         compiled = { law: c.law, params: Float64Array.from(c.params ?? []), inputs, offset: slopeCount };
-        slopeCount += inputs.length;
+        if (!c.off) slopeCount += inputs.length;
         if (rateSlot >= 0) claim(rateSlot, `${where} (its rate law)`);
         const declaredAff = c.affinity ?? c.law.affinity;
         need(c.carries !== 'species' || declaredAff || c.work || c.secondLaw === 'modulating', () => `${where}: a passive species channel's law names its affinity input (law.affinity or the channel's affinity: { input, sign })`);
@@ -429,7 +431,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       const solved = ends.filter(([r]) => r < n), back = ends.filter(([r]) => r >= n);
       const rows = new Int32Array(solved.length), nus = new Float64Array(solved.length), stoich = new Float64Array(solved.length);
       for (let q = 0; q < solved.length; q++) { rows[q] = solved[q][0]; nus[q] = solved[q][1]; stoich[q] = solved[q][2]; }
-      channels.push({
+      const channel = {
         id: c.id, record: rec.id, carries: c.carries, join, secondLaw: second, bounds, passive: c.carries === 'species' && !c.work, work: c.work ?? null, isotherm: c.isotherm ?? null,
         group: c.group ?? null, fixed: c.fixed ?? null, generation: c.generation === true, lamp: lampOf(rec.id),
         rows, nu: nus,
@@ -437,8 +439,14 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
         // (its declared stoichiometry, unscaled and so integer where declared so: facts.js's conserved
         // combinations; nu is it times scale, what it scatters)
         stoich,
-        slot: rateSlot, A, affinity: aff, scale, support: c.support ?? [], ...(compiled ?? { law: null }), index: channels.length,
-      });
+        slot: rateSlot, A, affinity: aff, scale, support: c.support ?? [], ...(compiled ?? { law: null }), index: c.off ? -1 : channels.length,
+      };
+      if (c.off) {
+        need(second === 'dissipative' && c.carries === 'species' && rateSlot < 0, () => `${where}: only a dissipative species rate with no slot can be switched off`);
+        channel.off = true;
+        readChannels ??= channels.slice();
+      } else channels.push(channel);
+      readChannels?.push(channel);
     }
     for (const st of rec.stores) {
       const where = `${rec.id} › ${st.id}`;
@@ -799,7 +807,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   }
   return {
     n, nRows, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder: kept.map((k) => blockOrder[k]), terminals, lights, drives: terminals.length + lights.length, border: n - sizes.reduce((a, b) => a + b, 0),
-    channels, stores, holds, ties, closures, faces, readbacks, chargeReadbacks, terminalSlot, terminalFold: foldOf, terminalEnd: foldEnd, held: new Set(held.keys()), chargeBox, slopeCount,
+    channels, readChannels: readChannels ?? channels, stores, holds, ties, closures, faces, readbacks, chargeReadbacks, terminalSlot, terminalFold: foldOf, terminalEnd: foldEnd, held: new Set(held.keys()), chargeBox, slopeCount,
     arity: Math.max(channels.reduce((m, c) => Math.max(m, c.inputs?.length ?? 0), 1), stores.reduce((m, st) => Math.max(m, st.inputs.length), 1)),
     stencils: {
       J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ: potentialWeight(J), foldJ: Int32Array.from(foldJ), M, srcM: Int32Array.from(srcM), multM: Float64Array.from(multM),
