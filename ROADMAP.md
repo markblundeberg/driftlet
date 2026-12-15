@@ -145,10 +145,9 @@ measured whether it shares them.
 
 ## Later
 
-- **Water at other temperatures.** `aqueous(list, { T })` moves D and ε_r. Still to come: μ°(T) from
-  the standard entropies, checked against K_w(T), and H⁺'s and OH⁻'s D(T), which proton hopping
-  keeps off Stokes–Einstein (22% at 0 °C). Until then μ° are 25 °C's, and a warning says where a
-  reaction reads them.
+- **Water past 50 °C.** A page's fuel cell at 60 °C is refused, its way out an `aqueous()` of its own D. T over viscosity, which moves
+  each ion's D now, is 9% high for KCl at 50 °C ([experiments](docs/experiments.md)) and more beyond, so it wants each ion's
+  own measured λ°(T), 0 to 100 °C, from the tables themselves.
 - **Cross-species transport coefficients together with cross chemical capacitances:** the two halves
   of one Onsager, Jamnik–Maier network, so not one without the other. The general mixed conductor
   with more than two mobile species.
