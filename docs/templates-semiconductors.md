@@ -135,7 +135,7 @@ const LD = Math.sqrt((11.9 * EPS0 * GAS_CONSTANT * 300) / (FARADAY * FARADAY * N
 console.log(`flat band, theory: ${(1 / (1 + (Cox * LD) / (11.9 * EPS0))).toFixed(3)}`); // => 0.701
 ```
 
-The gate metal's charge is `r.electrodes['oxide|gate'].charge` (C/m²). Draw it with
+The gate metal's charge is `r.electrodes['oxide|gate'].charge` (C/m²); `r.terminals.right.charge`, its wire's, is 0. Draw it with
 `bandDiagram(r, { energy: true, phi: ['oxide'] })`: across an insulator φ is the line to draw.
 
 ## a thin-film transistor (a capacitance along a channel)
