@@ -19,6 +19,7 @@ function show(error) {
     const close = document.createElement('button');
     close.type = 'button';
     close.textContent = '×';
+    close.style.cssText = 'all:revert;flex:none'; // (the page's own button styles off)
     close.setAttribute('aria-label', 'close');
     close.addEventListener('click', () => { closed = bar.firstChild.textContent; bar.remove(); });
     bar.append(document.createElement('span'), close);

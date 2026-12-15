@@ -350,3 +350,24 @@ test('lineChart: what bands and lines refuse, naming the fix', () => {
   no({ bands: [{ x0: -1, x1: 0 }], xlog: true }, /bands\[0\] ends at 0, off a log axis/);
   no({ vlines: [1] }, /"vlines" is not an option/);
 });
+
+test('lineChart: a line of one point, a live chart\'s first, is drawn as a dot, as is one alone between gaps', () => {
+  const t = { xlabel: 'x', ylabel: 'y' }, lone = (svg) => [...svg.matchAll(/<path d="((?:M[\d. ]+h0)+)"[^>]*stroke-linecap="round"/g)].map((m) => m[1].split('M').length - 1);
+  assert.deepEqual(lone(lineChart([{ x: [0.5], y: [1], label: 'so far' }, { x: [0, 1], y: [0, 2], label: 'formula', dash: true }], t)), [1]);
+  const gaps = lineChart({ x: [0, 1, 2, 3, 4], y: [1, NaN, 2, NaN, 3] }, t);
+  assert.deepEqual(lone(gaps), [3]);
+  assert.deepEqual(lone(lineChart({ x: [0, 1, 2, 3], y: [1, 2, NaN, 3] }, t)), [1]);
+});
+
+test('lineChart: over a narrow range of large values each tick\'s label is its own, and a constant is drawn flat', () => {
+  const labels = (y) => [...lineChart({ x: [0, 1], y }, { xlabel: 'x', ylabel: 'y' }).matchAll(/text-anchor="end"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  for (const y of [[3.9641, 3.9642], [1e6, 1e6 + 3], [0.0012341, 0.0012342], [5.4321e-7, 5.4323e-7], [4.00001e12, 4.00003e12]]) {
+    const at = labels(y);
+    assert.ok(at.length >= 3 && new Set(at).size === at.length, `${y}: ${at}`);
+    assert.ok(at.every((s) => [...s].length <= 14), `${y}: ${at}`);
+  }
+  assert.deepEqual(labels([0, 3e-6]), ['0', '10⁻⁶', '2×10⁻⁶', '3×10⁻⁶'], 'as they were');
+  // (a solver's last digits about 300 aren't a curve; and a small constant isn't drawn as 0)
+  assert.deepEqual(labels([300, 300 + 1e-7]), ['280', '300', '320']);
+  assert.deepEqual(labels([3e-6, 3e-6]), ['2.8×10⁻⁶', '3×10⁻⁶', '3.2×10⁻⁶']);
+});

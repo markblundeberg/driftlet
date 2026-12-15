@@ -428,9 +428,9 @@ const PALETTE = ['electron', 'cation-1', 'anion-1', 'redox-1', 'cation-2', 'anio
 const SUP = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
 const pow10 = (n) => `10${[...String(n)].map((c) => SUP[c]).join('')}`;
 // A tick's number, plain where it reads plainly (0.002, 5000), else a mantissa times a power of ten.
-const sci = (v) => {
+const sci = (v, digits = 3) => {
   if (v === 0) return '0';
-  const n = Math.floor(Math.log10(Math.abs(v)) + 1e-9), m = +(v / powi(10, n)).toPrecision(3);
+  const n = Math.floor(Math.log10(Math.abs(v)) + 1e-9), m = +(v / powi(10, n)).toPrecision(digits);
   return Math.abs(m) === 1 ? `${m < 0 ? '-' : ''}${pow10(n)}` : `${m}×${pow10(n)}`;
 };
 const plainNumber = (v) => (v === 0 || (Math.abs(v) >= 1e-3 && Math.abs(v) < 1e5) ? String(+v.toPrecision(3)) : sci(v));
@@ -444,8 +444,9 @@ const plainNumber = (v) => (v === 0 || (Math.abs(v) >= 1e-3 && Math.abs(v) < 1e5
 function axis(lo, hi, log, n) {
   if (!log) {
     const { values, step } = ticks(lo, hi, n);
-    const big = values.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
-    return { values, label: step < 1e-4 || big >= 1e6 ? sci : tickFormat(step) };
+    const big = values.reduce((m, v) => Math.max(m, Math.abs(v)), 0), place = (v) => Math.floor(Math.log10(v) + 1e-9), digits = place(big) - place(step) + 1;
+    // (a mantissa of as many digits as tell one tick from the next; past four, 3.96412 and 1000002 read better plain)
+    return { values, label: !(step < 1e-4 || big >= 1e6) || (digits > 4 && big >= 1e-3 && big < 1e9) ? tickFormat(step) : (v) => sci(v, Math.max(3, digits)) };
   }
   // (two more than a linear axis: a decade's tick is narrow, and 14 decades would otherwise step by 5)
   const whole = hi - lo >= 2 ? ticks(Math.ceil(lo - 1e-9), Math.floor(hi + 1e-9), n + 2).values.filter(Number.isInteger) : [];
@@ -631,6 +632,12 @@ export function lineChart(series, opts) {
   };
   const [xa, xb] = extent(false), [ya, yb] = extent(true);
   const flat = (a, b) => !(b - a > 1e-12 * Math.max(Math.abs(a), Math.abs(b)));
+  // (values that differ by under a millionth of their size are one value, with the solver's last digits: drawn to fill the
+  // frame, they read as a curve. A tenth of it either side, or 0.5 about 0: ±0.5 about 3e-6 would read as 0)
+  const steady = (a, b) => {
+    const size = Math.max(Math.abs(a), Math.abs(b));
+    return !ylog && size > 0 && b - a < 1e-6 * size ? [a - 0.1 * size, b + 0.1 * size] : padded(a, b);
+  };
   // (an open end is the data's; where that isn't past the end given, one unit past it. An end that cuts off every
   // curve and point, a guess at their size, is the data's too: an empty chart says nothing)
   const ends = (lim, f, fitted, seen) => {
@@ -650,7 +657,7 @@ export function lineChart(series, opts) {
     return hi >= lo ? [lo, hi] : [NaN, NaN];
   };
   const [x0, x1] = ends(xlim, fx, !Number.isFinite(xa) ? [0, 1] : flat(xa, xb) ? padded(xa, xb) : [xa, xb], shown(false));
-  const [y0, y1] = ends(ylim, fy, padded(ya, yb) ?? [-1, 1], shown(true, (x) => x >= x0 && x <= x1));
+  const [y0, y1] = ends(ylim, fy, steady(ya, yb) ?? [-1, 1], shown(true, (x) => x >= x0 && x <= x1));
 
   const id = `driftlet-plot-${instance}-${++counter}`;
   const font = 12, charW = 0.6 * font;
@@ -740,15 +747,19 @@ export function lineChart(series, opts) {
       if (d) out.push(`<path d="${d}" stroke="${inks[k]}" stroke-width="5.5" stroke-linecap="round">${tip}</path>`);
       return;
     }
-    let d = '', down = false;
+    let d = '', lone = '', down = false;
+    const there = (i) => Number.isFinite(x[i]) && Number.isFinite(y[i]);
     for (let i = 0; i < x.length; i++) {
-      if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) {
+      if (!there(i)) {
         down = false;
         continue;
       }
-      d += `${down ? 'L' : 'M'}${r2(px(x[i]))} ${r2(py(y[i]))}`;
+      // (a line of one point, a run's first frame, would draw nothing: a dot)
+      if (!down && !there(i + 1)) lone += `M${r2(px(x[i]))} ${r2(py(y[i]))}h0`;
+      else d += `${down ? 'L' : 'M'}${r2(px(x[i]))} ${r2(py(y[i]))}`;
       down = true;
     }
+    if (lone) out.push(`<path d="${lone}" stroke="${inks[k]}" stroke-width="5.5" stroke-linecap="round">${tip}</path>`);
     if (d) out.push(`<path d="${d}" ${pen(s, k)}>${tip}</path>`);
   });
   out.push(`</g>`);
