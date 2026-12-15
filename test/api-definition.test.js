@@ -119,6 +119,11 @@ test('a bath read as φ (D6): allowed where exact (every bath so, one ideal mate
   assert.equal(compile(salt({ left: b('phi'), right: b('phi') })).terminals.length, 2);
   refused(() => compile(salt({ left: b('phi'), right: b('Cl-') })), /^contacts\.left\.bath\.reference: a bath read as its φ \('phi'\) is a voltage only against another bath read as φ in the same material \(contacts\.right's bath has a reference electrode\)/);
   const two = salt({ left: b('phi'), right: b('phi') }, { library: [aqueous(['Na+', 'Cl-']), aqueous(['Na+', 'Cl-'], { material: 'gel' })], regions: [{ name: 'a', material: 'water', length: 1e-6 }, { name: 'b', material: 'gel', length: 1e-6 }] });
+  // one water under two names has one zero of φ: with no dipole between it reads as the one material does
+  const slow = compile({ ...two, interfaces: { 'a|b': { dipole: 0 } }, contacts: { ...two.contacts, right: { ...b('phi'), V: 0.1 } } }), joined = compile(salt({ left: b('phi'), right: { ...b('phi'), V: 0.1 } }, { regions: [{ name: 'a', material: 'water', length: 2e-6 }] }));
+  const [split, whole] = [slow, joined].map((d) => d.solve().terminals.right.current);
+  assert.ok(whole > 0 && Math.abs(split / whole - 1) < 1e-9, `${split} ${whole}`);
+  two.library[1].materials.gel.species['Na+'].mu0 = -1000;
   refused(() => compile(two), /a bath read as its φ \('phi'\) is a voltage only against another bath read as φ in the same material \(here 'water' and 'gel'\)/);
   const water = aqueous(['Na+', 'Cl-']);
   const dh = salt({ left: b('phi'), right: b('phi') }, { library: undefined, species: water.species, materials: { water: { ...water.materials.water, statistics: [{ type: 'debye-huckel', species: ['Na+', 'Cl-'] }] } } });

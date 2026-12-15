@@ -13,6 +13,8 @@ major version.
   is three times finer: if your page copied it, give its cell `grid: { hmin: 0.1e-6, hmax: 1e-6 }`, as quick to run.
 - **A concentrated (Maxwell–Stefan) electrolyte at its limiting current says how far off it is** (`grid.depleted`): on ten cells it read 33% high, unwarned.
 - **`grid.front` names the moment it judged**, and no longer says which way a reading is off: just after a voltage step, the current can read low and the charge passed high.
+- **A chart isn't drawn empty.** Where a fixed `xlim` or `ylim` would leave every curve and point outside the frame (a size guessed a thousand times off), that end fits the data instead.
+- **Two baths read as φ may sit in two materials with one set of data** (a layer named apart from its twin); they were refused for the names.
 - **A bath may seal a species it lists at a trace:** `bath({ …, 'A-': 1e-6 }, { sealed: ['A-'] })` was refused as saying both.
 - **A chart's axis may be open at one end:** `ylim: [0, null]` starts it at 0 and fits the rest. And a series that names no colour is no longer drawn in one another series has by its role.
 - **Two contact pads on a film conduct as Ohm's law has it.** Where the edge of a port's window that holds a level (`'equilibrium'`: a source, a drain, a tap) fell between
