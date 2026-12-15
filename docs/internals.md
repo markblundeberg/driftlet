@@ -1729,6 +1729,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `stability.left` | a mode's `left` null | always |
 | `carry.restart` | the BDF2 history isn't carried | always |
 | `carry.charge`, `carry.amount` | a held voltage's stored charge, or a conserved total, the carry moved past 1e-9 | `carry.charge` on a regrid, or by 1% or less (a conserved amount never: edits add up) |
+| `carry.c0` | an edit gave a region another `c0`, which a carried state doesn't read | |
 | `carry.current` | the carried state's current couldn't be read | |
 | `definition.profile` | a table covering under half its region | |
 | `definition.mu0T` | μ° for another temperature, where something reads them | within 2 K (some 5 mV) |

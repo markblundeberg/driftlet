@@ -150,11 +150,11 @@ test("a set 2.0 refuses leaves the rest of the scenario not run; a set 1.x itsel
   assert.equal(own.status, 'refused');
   assert.match(own.message, /no port named 'gate'/);
   assert.equal(call(device, 'solve', []).status, 'ok', '1.x refused that set too: the device is as it was in both');
-  // a new c0 after a solve is a cold start's in 2.0, which edit refuses by name
+  // a region of another name after a solve drops the one it was: 2.0 refuses that by name
   const d1 = diode1x();
-  const theirs = call(device, 'set', [{ regions: [{ ...d1.regions[0], c0: { 'e-': 1e4 } }, d1.regions[1]] }]);
+  const theirs = call(device, 'set', [{ regions: [{ ...d1.regions[0], name: 'other' }, d1.regions[1]] }]);
   assert.equal(theirs.status, 'refused');
-  assert.match(theirs.message, /c0/);
+  assert.match(theirs.message, /drops 'region0'/);
   const after = call(device, 'solve', []);
   assert.equal(after.status, 'refused');
   assert.match(after.message, /^not run: an earlier set\(\) was refused/);

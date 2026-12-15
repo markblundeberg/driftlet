@@ -89,7 +89,7 @@
 // Si mobility at 10¹⁷ cm⁻³ of dopants or more), 'units.D' (a definition's D over 1 m²/s), 'light.silicon' (silicon's sunlight on another semiconductor),
 // 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after, and amounts as carry.amount's), 'carry.amount' (a conserved total the
-// carry didn't keep: amounts, each what, before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
+// carry didn't keep: amounts, each what, before and after), 'carry.c0' (a region's c0 changed, which a carried state doesn't read), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
 // warnings"); none where nothing is past its threshold.
 // Controls: { V: { terminal: volts }, I: { terminal: A/m² into the device }, R: { terminal: Ω·m² }, light }, light
 // the definition's times a multiple, one for every source (0.5) or { source: multiple }: 1 the definition, 0 dark
@@ -152,7 +152,7 @@ import { solutionParts as solutionParts2 } from './readout.js';
 import { carry as carry2, stateModel, familyHas } from './carry.js';
 import { named, wording, observed } from './names.js';
 import { nearest, RENAMES } from './options.js';
-import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
+import { translate, respell, DefinitionError, isObj, isWave, editDefinition, restarted, regridDefinition, copyPlain } from './api-definition.js';
 import { extremeDiffusivityWarnings, siliconLightWarnings } from './unit-warnings.js';
 import { c0OffNeutral } from './definition.js';
 import { probeReader } from './probes.js';
@@ -549,6 +549,8 @@ export const starts = new WeakMap();
 // hold every model until it returned.)
 const stateOwners = new WeakMap();
 const lineages = new WeakMap();
+// (and its definition as merged: a region's c0 as the page wrote it, api-definition.js restarted)
+const written = new WeakMap();
 // (its arrays too: a copy made by spreading it, { ...r.state, uLo }, shares its u or its uLo, so it
 // is the state still held, as advance-gauss-floor's twins are; a structured clone shares neither)
 const own = (state, model) => {
@@ -948,6 +950,7 @@ export class CompiledDevice {
     this.#meta = meta;
     this.#lineage = lineage;
     lineages.set(this.#model, lineage);
+    written.set(this.#model, this.#def);
     internals.set(this, { model: this.#model, meta });
     starts.set(this, (state) => this.#carried(state, true));
     Object.freeze(this);
@@ -1329,7 +1332,7 @@ export class CompiledDevice {
       }
       need(from, "carry: the state is a copy (cloned, posted from a Worker, or built from new arrays) of another device's, and only a state a device returned, or one sharing its arrays, keeps its device: pass that state itself (r.state, or the result r); a Worker's device carries onto its own regrids and edits");
       need(lineages.get(from) === this.#lineage, "carry: the state is of a device from another compile(), and carry maps a state between the devices one compile() and its regrids and edits made, keeping its physical quantities: compile this device's definition and solve it cold");
-      raw = calling('carry', this.#meta, () => carry2(this.#model, s, { from, start }));
+      raw = calling('carry', this.#meta, () => carry2(this.#model, s, { from, start, restarted: restarted(written.get(from), this.#def) }));
     }
     // (and what a chain of calls keeps on its state: its waveforms, what it watched (until.js), and how far behind its page it is)
     if (raw.ok && raw.state !== s) for (const k of ['waves', 'watched', 'behind']) if (s[k] && !raw.state[k]) raw.state[k] = s[k];

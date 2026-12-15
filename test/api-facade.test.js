@@ -208,7 +208,6 @@ test('regrid, edit and carry (D8, D9): a new device each, its paths by name, oth
   assert.ok(Math.abs(s.terminals.right.current / thick.solve({ V: { right: 0.3 } }).terminals.right.current - 1) < 1e-9);
   callError(() => dev.edit({ 'grid/hmin': 1e-9 }), /^edit: 'grid\/hmin': that is a regrid, which keeps every physical quantity: dev\.regrid\(grid\)/);
   callError(() => dev.edit({ 'contacts/right/V': 1 }), /^edit: 'contacts\/right\/V': a terminal's drive is a control of the call \(dev\.solve\(\{ from, V: \{ right: … \} \}\)\), not hardware/);
-  callError(() => dev.edit({ 'regions/n/c0': {} }), /^edit: 'regions\/n\/c0': a new c0 is a cold start's/);
   callError(() => dev.edit({ 'regions/q/length': 1 }), /^edit: 'regions\/q\/length': no regions named "q" \("n", "p"\)/);
   callError(() => dev.regrid({ V: 1 }), /^regrid: "V" is no grid option .*a drive is a control of the call/);
   callError(() => dev.set({ V: 1 }), /^set\(\) became three verbs in 2\.0/);

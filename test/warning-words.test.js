@@ -209,6 +209,7 @@ const CASES = {
   'carry.charge': { make: () => { const dev = gated({ g1: [0, 6e-7] }); return { r: dev.edit({ 'ports/g1/window': [0, 3e-7] }).carry(ok(dev.solve())), heed: () => { const split = gated({ ga: [0, 3e-7], gb: [3e-7, 6e-7] }), s = ok(split.advance({ from: ok(split.solve()), by: 0.1, V: { gb: 0 } })); assert.ok(Math.abs(s.terminals.ga.charge - 0.0899) < 1e-3); return s; } }; } },
   'carry.charge, its doping': { make: () => { const ND = units.perCm3(1e16), dev = (N, c) => compile({ T: 300, species: [{ name: 'e-', z: -1 }], materials: { Si: { epsr: 11.7, species: { 'e-': { D: 3.6e-3, mu0: 0, cRef: 48 } } } }, regions: [{ name: 'n', material: 'Si', length: 1e-6, fixedCharge: N * FARADAY, c0: { 'e-': c } }], contacts: { left: plate({ V: 0 }), right: plate({ V: 0 }) } }), d = dev(ND, ND); return { r: d.edit({ 'regions/n/fixedCharge': 2 * ND * FARADAY }).carry(ok(d.solve())), heed: () => dev(2 * ND, 2 * ND).solve() }; } },
   'carry.charge, a new grid': { note: true, make: () => { const dev = cell({ V: 0.1 }); return { r: dev.regrid({ hmin: 5e-10, hmax: 2e-8 }).carry(ok(dev.solve())) }; } },
+  'carry.c0': { make: () => { const dev = diode(), next = dev.edit({ 'regions/n/c0': { 'e-': 2e-2 } }); return { r: next.carry(ok(dev.solve())), heed: () => next.solve() }; } },
   'carry.amount': { make: () => { const dev = compile({ ...ironDef, contacts: { ...ironDef.contacts, [ironPlan.side]: { ...ironDef.contacts[ironPlan.side], V: ironPlan.V } } }), next = dev.edit({ 'regions/cell/length': 0.8 * ironDef.regions.find((r) => r.name === 'cell').length }); return { r: next.carry(ok(dev.solve())), heed: () => next.solve() }; } },
   'impedance.neutral-bulk': { make: () => { const run = (dev, top) => dev.impedance({ from: ok(dev.solve()), terminal: 'left', f: [1e3, top] }), dev = halfCell(0); return { r: run(dev, 1e8), heed: (w) => run(dev, Number(/Above about ([\d.e]+) Hz/.exec(w.message)[1])) }; } },
   'impedance.neutral-bulk, resolved': { make: () => { const run = (dev) => dev.impedance({ from: ok(dev.solve()), terminal: 'left', f: [1e3, 1e8] }); return { r: run(halfCell(0)), heed: () => run(halfCell(78.4)) }; } },
@@ -223,7 +224,7 @@ function exchanging(open = false) {
   return liquid({ V: 0, terminal: 'X-', phi: 'bulk', species: { 'X-': { type: 'equilibrium', offset: 0 }, ...(open && { 'Li+': { type: 'equilibrium', offset: 0 } }), S: { type: 'equilibrium', mu: GAS_CONSTANT * m.spec.T * (s.state.u[j] + s.state.uLo[j]) } } });
 }
 
-const UNSIZED = new Set(['cold.sealed', 'advance.current-unestimated', 'advance.estimate-lost', 'carry.current', 'stability.compression']); // (nothing there has a size)
+const UNSIZED = new Set(['cold.sealed', 'advance.current-unestimated', 'advance.estimate-lost', 'carry.current', 'carry.c0', 'stability.compression']); // (nothing there has a size)
 // (no device here makes a mode whose left is null: the words alone)
 test('stability.left: a note, whichever of its causes', () => {
   for (const w of [leftMissing(['compress@0'], 3), leftMissing([], 2)]) assert.deepEqual([problems({ ...w, message: coded(w.message, w.code) }), w.note], [[], true]);

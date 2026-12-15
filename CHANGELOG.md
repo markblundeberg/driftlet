@@ -17,9 +17,11 @@ major version.
 - **Three more plain meanings are taken.** `phi: 'uncharged'` on a metal's contact; `{ dipole: 0 }` between two strictly neutral solutions (no double layer: the face it has by default);
   and `dissipation(r)` of a frame whose `budgetMs` ran out just after the drive jumped, before any step: its `run` has the energies so far, and only what the stores take up at that instant is NaN, where it threw and
   stopped the page.
+- **`dev.edit` takes a region's new `c0`** (`'regions/film/c0'`), where a slider of concentrations was refused. The edited device starts cold from it; a state carried there keeps the
+  concentrations it had and says so (`carry.c0`), and is refused where nothing feeds the species, so `live()` solves afresh.
 - **A chart isn't drawn empty.** Where a fixed `xlim` or `ylim` would leave every curve and point outside the frame (a size guessed a thousand times off), that end fits the data instead.
 - **Two baths read as φ may sit in two materials with one set of data** (a layer named apart from its twin); they were refused for the names.
-- **A bath may seal a species it lists at a trace:** `bath({ …, 'A-': 1e-6 }, { sealed: ['A-'] })` was refused as saying both.
+- **A bath may seal a species it lists at a trace:** `bath({ …, 'A-': 1e-6 }, { sealed: ['A-'] })` was refused as saying both, and so was an edit of its `c`.
 - **A chart's axis may be open at one end:** `ylim: [0, null]` starts it at 0 and fits the rest. And a series that names no colour is no longer drawn in one another series has by its role.
 - **Two contact pads on a film conduct as Ohm's law has it.** Where the edge of a port's window that holds a level (`'equilibrium'`: a source, a drain, a tap) fell between
   two grid nodes, the potential's corner there was smoothed away, and with a pad's edge in each of two neighbouring cells a plain

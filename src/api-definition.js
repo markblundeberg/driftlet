@@ -535,6 +535,9 @@ function bathContact(c, path, def, side, cautions = []) {
   // listed (a trace for none) or sealed by name
   const sealed = bath.sealed ?? [];
   need(Array.isArray(sealed) && sealed.every((n) => typeof n === 'string'), `${path}.bath.sealed is a list of species names the bath holds back (a wall to them), e.g. sealed: ['K+']`);
+  // (one sealed and held at a trace besides is sealed, as the kit's bath() has it: an edit writes c alone)
+  const all = Object.values(bath.c).reduce((sum, v) => sum + v, 0);
+  if (sealed.some((n) => bath.c[n] <= 1e-5 * all)) bath = { ...bath, c: Object.fromEntries(Object.entries(bath.c).filter(([n, v]) => !(sealed.includes(n) && v <= 1e-5 * all))) };
   for (const n of sealed) {
     need(mat.species[n], `${path}.bath.sealed: '${n}' is no species of the end material '${reg.material}' (it has ${Object.keys(mat.species).join(', ')})`);
     need(bath.c[n] === undefined, `${path}.bath.sealed: '${n}' is in c too: a bath holds a species at its level or holds it back, not both`);
@@ -999,6 +1002,8 @@ function droppedNames(def, patch) {
     need(false, `edit: '${path}': replaces ${path} whole (each value replaces what is there, D8), and drops ${lost.map((n) => `'${n}'`).join(', ')}, which it had: to change ${kept.length ? kept.map((n) => `'${n}'`).join(', ') : 'part of it'} alone, write ${kept.length ? kept.map((n) => `'${path}/${n}'`).join(', ') : `'${path}/<name>'`} as the path; to drop ${lost.length > 1 ? 'them' : 'it'} too, say so: ${lost.map((n) => `'${path}/${n}': undefined`).join(', ')}`);
   }
 }
+// The regions whose written c0 two definitions of one lineage give differently: where a cold start begins, which a carried state doesn't read (carry.js)
+export const restarted = (was, now) => (was === now ? [] : (now.regions ?? []).filter((reg) => { const old = was.regions?.find((q) => q.name === reg.name); return old && !deepSame(old.c0, reg.c0); }).map((reg) => reg.name));
 export function editDefinition(def, patch) {
   need(isObj(patch), "edit: the patch is an object of '/'-paths by name, each value replacing what is there whole ({ 'regions/n/length': 2e-6, 'contacts/left': bath(…) })");
   droppedNames(def, patch);
@@ -1009,7 +1014,6 @@ export function editDefinition(def, patch) {
     plainData(value, path);
     need(segs[0] !== 'grid' && !(segs[0] === 'regions' && segs[2] === 'grid'), `${at}: that is a regrid, which keeps every physical quantity: dev.regrid(grid)`);
     need(!((segs[0] === 'contacts' || segs[0] === 'ports') && segs.length === 3 && ['V', 'I', 'R'].includes(segs[2])), `${at}: a terminal's drive is a control of the call (dev.solve({ from, ${segs[2]}: { ${segs[1]}: … } })), not hardware`);
-    need(!(segs[0] === 'regions' && segs[2] === 'c0'), `${at}: a new c0 is a cold start's (a carried state keeps its own composition): compile the edited definition and solve it cold (compile(def).solve())`);
     need(segs[0] !== 'library', `${at}: the library is merged into species and materials: edit those ('materials/Si/epsr', or a piece's material whole, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si)`);
     if (segs[0] === 'interfaces' && segs.length > 1 && out.interfaces === undefined) out.interfaces = {};
     let container = out;
@@ -1034,7 +1038,6 @@ export function editDefinition(def, patch) {
         need(container[key] !== undefined || last, `${at}: ${segs.slice(0, k + 1).join('/')} is not there (an element is added by replacing what holds it whole)`);
       }
       if (last) {
-        if (segs[0] === 'regions' && segs.length === 2 && isObj(value)) need(deepSame(value.c0, container[key]?.c0), `${at}: the region's c0 changes, which is a cold start's (a carried state keeps its own composition): compile the edited definition and solve it cold`);
         if (value === undefined) { if (Array.isArray(container)) container.splice(key, 1); else delete container[key]; } else container[key] = copy(value);
       } else {
         container = container[key];

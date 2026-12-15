@@ -42,7 +42,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `advance.unstable-rest` | the `maxStep` named, to see it swing |
 | `record.face` | `region` in the probe, the side it is to read |
 | `advance.past-waveform`, `advance.waveform-dropped` | `shift(wave, r)`; the wave again in every call |
-| `carry.charge`, `carry.amount`, `carry.current`, `carry.not-found`, `from.unsteady` | a solve before going on, or a cold one on the new device |
+| `carry.charge`, `carry.amount`, `carry.c0`, `carry.current`, `carry.not-found`, `from.unsteady` | a solve before going on, or a cold one on the new device |
 | `layer.drop`, `layer.reach`, `layer.curved` | an `epsr` on that side in place of `diffuse`, so that the grid holds the layer; or more salt, less voltage |
 | `impedance.neutral-bulk`, `impedance.no-dc`, `impedance.not-found` | the frequencies it can read, or an `epsr` |
 | `branch.start`, `branch.steps`, `branch.stopped`, `branch.mismatch`, `branch.unlocated` | a start to one side; a smaller `numerics: { step }`; `stability: false` for the curve alone |

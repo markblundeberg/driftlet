@@ -16,7 +16,7 @@
 // undefined removes it. Refused by name: a path through nothing ("no region 'x'"), the grid (a
 // regrid's job: regrid(model, grid)), a terminal's drive (V, I or R of a contact or port: a control of
 // the call), and a region's c0 (a carried state keeps its own composition; a new c0 is a cold start's:
-// compile the edited definition and solve it from null).
+// compile the edited definition and solve it from null; the API's edit takes one, and its carry names the regions: keepsItsOwn).
 //
 // carry(model, state, { from }?) → { ok, state, warnings, carried } or { ok: false, reason, warnings }:
 // the state of another device (from, or found among the devices model was made from by regrid, edit
@@ -465,10 +465,26 @@ const PROJECT = { rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, maxIterations: 
 // charge on its walls alone, against the rounding of the ions' sums. It speaks only where every row already passes.
 const FLOOR = 1e-6;
 
+// The regions given another c0 (restarted, by name): where a cold start begins, which a carried state doesn't read. What nothing feeds would
+// keep the old one's amount through every solve after, unsaid: refused. What baths and contacts feed is said, and a solve brings it there.
+function keepsItsOwn(old, from, now, to, restarted) {
+  const at = (model, name) => model.spec.regions.find((reg) => reg.name === name), same = (a, b) => Object.is(a, b) || Math.abs(a - b) <= 1e-9 * Math.abs(a), shape = (p) => JSON.stringify(p && [p.x, p.values], (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v));
+  const sealed = new Set();
+  for (const [model, means] of [[old, from], [now, to]]) for (const w of keptOf(model).conserved) for (const part of writtenLaw(model, means, w).parts.keys()) {
+    const cut = part.lastIndexOf('@'), name = part.slice(0, cut), region = part.slice(cut + 1);
+    if (!restarted.includes(region)) continue;
+    const [a, b] = [old, now].map((m) => at(m, region)), i = old.spec.species.findIndex((q, k) => speciesName(old.spec, k) === name), j = now.spec.species.findIndex((q, k) => speciesName(now.spec, k) === name);
+    if (i < 0 || j < 0 || !same(a.c0[i], b.c0[j]) || shape(a.c0Profile?.[i]) !== shape(b.c0Profile?.[j])) sealed.add(part);
+  }
+  const places = restarted.map((n) => `'${n}'`).join(', ');
+  need(!sealed.size, `the c0 of region ${places} is another, and a carried state keeps what it holds: nothing feeds ${[...sealed].map((s) => s.replace('@', ' in ')).join(', ')}, so every solve from it would hold the old amount. Solve the new device cold (no from)`);
+  return { code: 'carry.c0', message: `The concentrations shown in ${places} are still those from before this change: a new starting concentration is read only where a run starts afresh.`, fix: 'Start from the new c0: solve or advance without from.', detail: `the c0 of ${places} changed, and a carried state keeps its composition at every node` };
+}
+
 // start: the state is for a solve alone (live()'s slider, api.js starts): what shows it or steps on from it, its terminals'
 // currents and the φ they set in a strictly neutral region (rule 3a), is left out, as the solve replaces both. Its amounts,
 // its refusals and its words are the carry's whole.
-export function carry(model, state, { from, start = false } = {}) {
+export function carry(model, state, { from, start = false, restarted = [] } = {}) {
   try {
     if (!model || !model.layout) return told(undefined, { ok: false, reason: 'carry: a compiled model is required' });
     if (!state || typeof state !== 'object' || !state.u) return told(model.spec, { ok: false, reason: `carry: a state is required (a solve's, an advance's or a branch's), got ${state === null ? 'null' : typeof state}` });
@@ -479,7 +495,7 @@ export function carry(model, state, { from, start = false } = {}) {
     const old = from ? stateModel(from, state) : origin(model, state);
     if (!old) return told(model.spec, { ok: false, reason: `carry: the state's device (its key ${state.modelKey}) is not one this device was made from by regrid, edit or a drive's variant (or is one no longer held): pass it, carry(model, state, { from: itsModel })` });
     const shaped = inSection(old, model).at(state.controls);
-    return said(carryBetween(keptDrive(model, old, shaped), old, state, shaped, start));
+    return said(carryBetween(keptDrive(model, old, shaped), old, state, shaped, start, restarted));
   } catch (error) {
     if (error instanceof CarryError) return told(model?.spec, { ok: false, reason: `carry: ${error.message}`, ...(error.fault && { fault: error.fault }) });
     throw namedError(model?.spec, error);
@@ -505,9 +521,9 @@ function keptDrive(model, old, shaped = old) {
 
 // A state of old onto model (the contract's rules). Kinds alone (old and model one family's, the
 // same definition otherwise): rule 5, exact. shaped: old in model's cross-section (inSection).
-function carryBetween(model, old, state, shaped = old, start = false) {
+function carryBetween(model, old, state, shaped = old, start = false, restarted = []) {
   try {
-    return carryRun(model, old, state, shaped, start);
+    return carryRun(model, old, state, shaped, start, restarted);
   } catch (error) {
     if (error instanceof CarryError) return { ok: false, reason: error.message, ...(error.fault && { fault: error.fault }), warnings: [] };
     throw error;
@@ -548,7 +564,7 @@ function mapOnto(model, to, old, from, src, driveOf, u, uLo, seen = null) {
   return { exact, invented };
 }
 
-function carryRun(model, old, state, shaped = old, start = false) {
+function carryRun(model, old, state, shaped = old, start = false, restarted = []) {
   const L = model.layout, OL = old.layout, warnings = [];
   need(state.u instanceof Float64Array && state.uLo instanceof Float64Array && state.u.length === OL.n && state.uLo.length === OL.n, 'the state\'s unknowns don\'t match its own device');
   const switchOnly = familyOf(model) === familyOf(old);
@@ -558,6 +574,7 @@ function carryRun(model, old, state, shaped = old, start = false) {
   const lights = model.layout.lights.map((name) => { const k = old.layout.lights.indexOf(name); return k < 0 ? 1 : oldDrive[old.terminals.length + k]; });
   model = model.at({ light: Object.fromEntries(model.layout.lights.map((name, k) => [name, lights[k]])) });
   const from = meanings(old), to = meanings(model);
+  if (!switchOnly && restarted.length) warnings.push(keepsItsOwn(old, from, model, to, restarted));
   // (across a temperature change, the old state in the new T's units: inUnitsOf, above; its
   // carried error, a measure in the old units, is dropped, as a lost estimate. The old device's own
   // readings below (its amounts, its charges) read the state as it was)
