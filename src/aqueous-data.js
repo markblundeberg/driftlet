@@ -69,11 +69,12 @@ export const IONS = freeze({
 });
 // Each ion of more than one charge under the other ways that is written: SO4--, SO4-2, SO4^2-, SO4^{2-}, SO₄²⁻, a superscript a charge
 // and a subscript a formula's. (Of one charge, 'Cl-' is how everyone writes it, and the kit's electrodes name theirs so.)
-const PLAIN = { '⁺': '+', '⁻': '-', '−': '-', '¹': '1', '²': '2', '³': '3', '₃': '3', '₄': '4' };
+const PLAIN = { '⁺': '+', '⁻': '-', '−': '-', '¹': '1', '²': '2', '³': '3', '₃': '3_', '₄': '4_' };
 const plain = (name) => String(name).replace(/[¹²³⁺⁻]+/g, (run) => `^${run}`).replace(/[⁺⁻−¹²³₃₄]/g, (c) => PLAIN[c]);
 const spelled = (least) => new Map(Object.entries(IONS).flatMap(([name, { z }]) => {
   const n = Math.abs(z), sign = z > 0 ? '+' : '-', mark = `${n > 1 ? n : ''}${sign}`, base = name.slice(0, -mark.length);
-  return [[name, name], ...(n < least ? [] : [sign.repeat(n), `${sign}${n}`, `^${n}${sign}`, `^${sign}${n}`, `^${sign.repeat(n)}`, `^{${n}${sign}}`].map((charge) => [base + charge, name]))];
+  const formulas = /\d$/.test(base) ? [base, `${base}_`] : [base];
+  return [[name, name], ...(n < least ? [] : [mark, sign.repeat(n), `${sign}${n}`, `^${n}${sign}`, `^${sign}${n}`, `^${sign.repeat(n)}`, `^{${n}${sign}}`].flatMap((charge) => formulas.map((b) => [b + charge, name])))];
 }));
 const SPELLED = spelled(2), MEANT = spelled(1);
 /** The table's name for an ion however its charge is written, or undefined. @param {string} name */

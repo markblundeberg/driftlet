@@ -74,6 +74,13 @@ test('a bath of nothing takes its trace from the other bath, whatever the film s
   // (several, each at its own trace, named)
   const three = compile({ T, library: [aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-4 }], contacts: { left: bath({ 'Na+': 100, 'K+': 1, 'Cl-': 101 }, phi), right: bath({ 'Na+': 0, 'K+': 0, 'Cl-': 0 }, phi) } });
   assert.deepEqual(traces(three).map((w) => [w.species, +w.concentration.toPrecision(3)]), [[['Na+'], 1e-4], [['K+'], 1e-6], [['Cl-'], 1.01e-4]]);
+  // (what neither bath has is at one trace in both, and none of it flows; a solvent's amount makes no trace of an ion)
+  const none = compile({ T, library: [aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-4, c0: { 'Na+': 50, 'K+': 50, 'Cl-': 100 } }], contacts: { left: bath({ 'Na+': 100, 'K+': 0, 'Cl-': 100 }, phi), right: bath({ 'Na+': 0, 'K+': 0, 'Cl-': 0 }, phi) } });
+  const held = ok(none.solve());
+  assert.ok(Math.abs(held.c['K+'][0] / held.c['K+'].at(-1) - 1) < 1e-9 && Math.abs(held.c['K+'][0] - 1e-4) < 1e-12, `${held.c['K+'][0]}, ${held.c['K+'].at(-1)}`);
+  const lib = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0 }); lib.species.push({ name: 'W', z: 0, cRef: 1000 }); lib.materials.water.species.W = { D: 1e-9, mu0: 0 };
+  const wet = compile({ T, library: [lib], regions: [{ name: 's', material: 'water', length: 1e-4 }], contacts: { left: bath({ 'Na+': 1e-3, 'K+': 0, 'Cl-': 1e-3, W: 55000 }, { reference: 'Cl-', V: 0 }) } });
+  assert.ok(Math.abs(ok(wet.solve()).c['Cl-'][0] / 1e-3 - 1) < 1e-5, 'the reference is as written');
   assert.doesNotMatch(describe(three.definition), /Infinity|NaN/);
   assert.doesNotMatch(describe(cell(1, 'Cl-').definition), /Infinity|NaN/);
 });

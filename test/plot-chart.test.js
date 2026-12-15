@@ -369,6 +369,11 @@ test('lineChart: over a narrow range of large values each tick\'s label is its o
   assert.deepEqual(labels([0, 3e-6]), ['0', '10⁻⁶', '2×10⁻⁶', '3×10⁻⁶'], 'as they were');
   // (a solver's last digits about 300 aren't a curve; and a small constant isn't drawn as 0)
   assert.deepEqual(labels([300, 300 + 1e-7]), ['280', '300', '320']);
+  for (const [y, ylim] of [[3e-6, [0, null]], [1e23, [1e23, null]], [-1e23, [null, null]], [1e23, [null, null]]]) {
+    const svg = lineChart({ x: [0, 1], y: [y, y] }, { xlabel: 'x', ylabel: 'y', ylim });
+    assert.doesNotMatch(svg, /NaN/); assert.ok(labels([y, y], { ylim }).length >= 2, `${y} with ${ylim}`);
+  }
+  assert.equal(labels([3e-6, 3e-6], { ylim: [0, null] }).at(-1), '3×10⁻⁶');
   assert.ok(new Set(labels([1, 1 + 4e-7])).size > 2, 'under a millionth, but a curve');
   assert.ok(new Set(labels([1.1e-22, 1.5e-22], { ylog: true })).size > 2, 'and on a short log axis');
   assert.deepEqual(labels([3e-6, 3e-6]), ['2.8×10⁻⁶', '3×10⁻⁶', '3.2×10⁻⁶']);

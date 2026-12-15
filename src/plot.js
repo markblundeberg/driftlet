@@ -636,7 +636,7 @@ export function lineChart(series, opts) {
   // frame, they read as a curve. A tenth of it either side, or 0.5 about 0: ±0.5 about 3e-6 would read as 0)
   const steady = (a, b) => {
     const size = Math.max(Math.abs(a), Math.abs(b));
-    return !ylog && !ylim && size > 0 && b - a < 1e-8 * size ? [a - 0.1 * size, b + 0.1 * size] : padded(a, b);
+    return !ylog && size > 0 && b - a <= (ylim?.some((v) => !openEnd(v)) ? 1e-12 : 1e-8) * size ? [a - 0.1 * size, b + 0.1 * size] : padded(a, b);
   };
   // (an open end is the data's; where that isn't past the end given, one unit past it. An end that cuts off every
   // curve and point, a guess at their size, is the data's too: an empty chart says nothing)

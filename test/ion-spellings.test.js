@@ -20,7 +20,7 @@ test('aqueous takes an ion however its charge is written, under the name given',
 });
 
 test('a name that is no spelling of an ion it has is still refused', () => {
-  for (const name of ['SO4', 'SO4-', 'Fe+', 'Zn', 'toString', 'NO2-', 'Ca2+', 'NO33-', 'Fe₃⁺', 'NO³⁻']) assert.throws(() => aqueous([name]), /no data for/, name);
+  for (const name of ['SO4', 'SO4-', 'Fe+', 'Zn', 'toString', 'NO2-', 'Ca2+', 'NO33-', 'Fe₃⁺', 'Fe₃+', 'NO³⁻']) assert.throws(() => aqueous([name]), /no data for/, name);
   // (of one charge, the kit's electrodes name theirs 'Cl-' and 'H+': another spelling is told that one)
   for (const [name, meant] of [['Cl⁻', 'Cl-'], ['Cl−', 'Cl-'], ['H⁺', 'H+'], ['NO₃⁻', 'NO3-'], ['Na+1', 'Na+']]) assert.throws(() => aqueous([name]), (e) => e.message.startsWith(`aqueous: no data for '${name}': write '${meant}' (`), name);
 });

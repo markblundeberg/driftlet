@@ -18,7 +18,7 @@ test('salt into concrete: from solve() it is already through, and each call of t
   let r = s;
   for (const t of [day, 10 * day, 100 * day]) { r = dev.advance({ from: r, to: t }); assert.equal(said(r), true, `${t}`); }
   assert.ok(Math.abs(at(r, L / 2) / (c / 2) - 1) < 0.05, 'halfway up in the middle, on day one and on day 100');
-  assert.match(statusLine(r), /^Nothing changes in this run: .*\(advance\.settled\)$/);
+  assert.match(statusLine(r), /^Nothing changes in this part of the run: .*\(advance\.settled\)$/);
   let a = dev.advance({ by: 10 * day });
   a = dev.advance({ from: a, to: 100 * day });
   assert.equal(said(a), false);
@@ -49,4 +49,12 @@ test('a live run edited says nothing of having settled: it moves', async () => {
   assert.equal(has((await lv.advance({ by: day })).info), false);
   lv.close();
   assert.throws(() => lv.solve(), /after close\(\)/);
+});
+
+test('a start at the baths\' own composition, its zero a trace as theirs is, is no other start', () => {
+  const c = { 'Na+': 100, 'K+': 0, 'Cl-': 100 }, dev = compile({ T: 298.15, library: [aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-4, c0: c }], contacts: { left: bath(c, phi), right: bath(c, phi) } });
+  assert.equal(said(dev.advance({ from: dev.solve(), by: 1 })), false);
+  // (and a call that takes no time keeps what the chain is)
+  const slab = cover(), none = slab.advance({ from: slab.solve(), by: 0 });
+  assert.deepEqual([said(none), said(slab.advance({ from: none, by: day }))], [false, true]);
 });

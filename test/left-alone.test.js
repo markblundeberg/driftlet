@@ -1,5 +1,5 @@
-// A semiconductor's carrier that nothing in the device passes or makes (the holes of an n-type bar between contacts for
-// electrons alone) starts at its equilibrium with the doping, n·p = K, where it was refused for want of a c0.
+// A uniform bar between contacts for its majority carrier alone (the electrons of n-type silicon) was refused for want of the amount of the
+// other, which nothing passes. Its contacts pass that one too: n·p = K at rest, whatever doping or temperature it came from.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compile, FARADAY as F, GAS_CONSTANT as R } from '../src/index.js';
@@ -26,17 +26,25 @@ test('a doped bar between contacts for its majority alone solves, at Ohm\'s curr
   }
 });
 
-test('its doping is a slider; undoped, it holds n_i of each', async () => {
-  const dev = bar({ donors: units.perCm3(1e13) }, 'e-'), from = dev.solve({ V: { right: 0.1 } });
-  const next = dev.edit({ 'regions/bar/donors': units.perCm3(1e15) }), carried = next.carry(from.state), s = next.solve({ from: carried });
-  assert.ok(s.ok, s.reason);
-  near(s.terminals.right.current, ((F * Si['e-'].D * units.perCm3(1e15)) / VT) * (0.1 / L), 1e-3, 'the edited current');
-  // (carried, the old doping's holes are kept, sealed in: their level is off by RT/F·ln 100, and the carry says it)
-  assert.match(statusLine(carried), /amount of h\+ .*\(carry\.amount\)/);
-  const lv = live(dev.definition); await lv.ready;
-  const { result } = await lv.edit({ 'regions/bar/donors': units.perCm3(1e15) });
-  near(mean(result, 'h+'), K / units.perCm3(1e15), 2e-3, 'live() starts each doping at its own');
-  lv.close();
+test('its doping and T are sliders: the same end by any way there, its Fermi levels together at 0 V; undoped, it holds n_i of each', async () => {
+  const split = (r) => r.V['e-'][20] - r.V['h+'][20], at = (N) => ({ 'regions/bar/donors': units.perCm3(N) }), N = 1e17;
+  let direct = null;
+  for (const way of [[1e17], [1e16, 1e17], [1e14, 1e17], [1e18, 1e13, 1e17]]) {
+    let dev = bar({ donors: units.perCm3(1e15) }, 'e-'), r = dev.solve();
+    const lv = live(dev.definition); await lv.ready;
+    let shown = null;
+    for (const doping of way) {
+      const next = dev.edit(at(doping)), carried = next.carry(r.state);
+      r = next.solve({ from: carried }); dev = next; shown = await lv.edit(at(doping));
+      assert.deepEqual([statusLine(carried), statusLine(r)], ['', '']);
+    }
+    for (const x of [r, shown.result]) { assert.ok(Math.abs(split(x)) < 1e-7, `${way}: ${split(x)} V`); near(mean(x, 'h+'), K / units.perCm3(N), 2e-3, `${way}`); }
+    lv.close();
+    const hot = dev.edit({ T: 350 }), h = hot.solve({ from: hot.carry(r.state) });
+    assert.ok(Math.abs(split(h)) < 1e-7);
+    direct ??= mean(h, 'h+');
+    near(mean(h, 'h+'), direct, 1e-4, 'and at 350 K');
+  }
   near(mean(bar({}, 'e-').solve(), 'h+'), Math.sqrt(K), 2e-3, 'undoped');
 });
 

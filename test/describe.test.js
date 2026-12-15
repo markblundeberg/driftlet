@@ -151,3 +151,13 @@ test('the dielectric relaxation time is ε/σ, σ by the carriers there and thei
     near(t.salt, (lib.materials.water.epsr * EPS0) / kappa, 'KCl');
   }
 });
+
+test('a bath\'s φ is where the solve puts it: a kit electrode away from 25 °C, a reference that is a trace; nothing is said of one with statistics', async () => {
+  const { compile } = await import('../src/index.js'), { aqueous, bath, AgAgCl } = await import('../src/kit.js');
+  const film = (T, c, reference, more) => { const lib = aqueous(['Na+', 'Cl-'], { epsr: 0 }); Object.assign(lib.materials.water, more); return compile({ T, library: [lib], regions: [{ name: 's', material: 'water', length: 1e-4 }], contacts: { left: bath(c, { reference, V: 0 }) } }); };
+  for (const [T, c, reference] of [[323.15, 100, AgAgCl], [298.15, 100, 'Cl-'], [310, 1, 'Na+']]) {
+    const dev = film(T, { 'Na+': c, 'Cl-': c }, reference), said = /the bath's φ is at V ([+−]) ([\d.]+) V/.exec(describe(dev.definition)), r = dev.solve();
+    assert.ok(Math.abs((said[1] === '−' ? -1 : 1) * said[2] - r.phi[0]) < 6e-4, `${T} K: ${said[0]} against ${r.phi[0]}`);
+  }
+  assert.doesNotMatch(describe(film(298.15, { 'Na+': 100, 'Cl-': 100 }, 'Cl-', { statistics: [{ type: 'debye-huckel', species: ['Na+', 'Cl-'], epsr: 78.3 }] }).definition), /the bath's φ is at/);
+});

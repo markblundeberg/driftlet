@@ -183,8 +183,8 @@ regions: [
   - **Who needs one.** A species a contact or a port feeds doesn't: it starts from that contact's
     level. A species sealed in (blocked everywhere, or only made and consumed by reactions) does:
     its `c0` fixes the amount it conserves, and a call that starts cold without it returns
-    `ok: false` naming both. A uniform n-type bar's holes, its contacts for electrons only, have theirs from
-    the doping: $`n\,p = n_i^2`$.
+    `ok: false` naming both. (A uniform n-type bar's contacts, given for electrons only, pass its holes
+    too: $`n\,p = n_i^2`$ at rest.)
   - **Concentrations are positive** ($`\bar\mu`$ is logarithmic in them). To have none of a
     species in a region, leave it out of that region's material.
   - **What a cold start makes of it.** A cold `solve()` goes to the steady state, keeping each
