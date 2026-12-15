@@ -830,7 +830,7 @@ function traced(def, notes) {
     const rows = whole ? Array.from({ length: count }, (_, k) => {
       const row = Object.fromEntries(Object.keys(out).map((n) => [n, at(out[n], k)])); let net = 0;
       for (const [n, t] of of) if (row[n] === 0) { row[n] = t; net += (z.get(n) ?? 0) * t; }
-      const ions = Object.keys(row).filter((n) => ion(n) && row[n] > 0).sort((a, b) => row[b] - row[a]), first = ions[0];
+      const ions = Object.keys(row).filter((n) => ion(n) && row[n] > 0).sort((a, b) => row[b] - row[a] || (a < b ? -1 : 1)), first = ions[0];
       const on = net && first && z.get(first) * net > 0 && Math.abs(net / z.get(first)) > 1e-2 * row[first] ? ions.find((n) => z.get(n) * net < 0) : first;
       if (net && on) row[on] -= net / z.get(on);
       return row;

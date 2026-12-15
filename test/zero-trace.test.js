@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { aqueous, bath, describe, ohmic, semiconductor } from '../src/kit.js';
+import { rng } from '../bench/families.js';
 
 const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY, phi = { reference: 'phi', V: 0 };
 const ok = (r) => (assert.equal(r.ok, true, r.reason), r);
@@ -126,4 +127,28 @@ test('a zero is balanced on the most abundant ion, a divalent one\'s and a profi
   assert.ok(ok(touch({ 'Na+': 100, 'K+': { x, values: [1, 0, 1] }, 'Cl-': { x, values: [101, 100, 101] } }, ['Na+', 'K+', 'Cl-'])));
   assert.ok(ok(touch({ 'Zn2+': { x, values: [50, 0, 50] }, 'Cl-': { x, values: [100, 0, 100] } }, ['Zn2+', 'Cl-'])));
   assert.ok(ok(touch({ 'Na+': 100, 'K+': { x, values: [0, 0, 0] }, 'Cl-': 100 }, ['Na+', 'K+', 'Cl-'])));
+});
+
+test('random films with zeros: the same with its keys in another order, and nothing a trace decides goes unsaid', () => {
+  const Z = { 'Na+': 1, 'K+': 1, 'Zn2+': 2, 'H+': 1, 'Cl-': -1, 'SO42-': -2 }, { pick, chance, log } = rng(20261215), back = (o) => Object.fromEntries(Object.entries(o).reverse());
+  const mix = (names) => { // (neutral, some of it none, now and then all)
+    const c = Object.fromEntries(names.map((n) => [n, chance(0.4) ? 0 : log(-2, 2)])), q = names.reduce((s, n) => s + Z[n] * c[n], 0), on = names.find((n) => Z[n] * q < 0);
+    if (q) c[on] += Math.abs(q / Z[on]);
+    return c;
+  };
+  const read = (names, l, r) => { const s = ok(compile({ T, library: [aqueous(names, { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-5 }], contacts: { left: bath(l, phi), right: bath(r, { reference: 'phi', I: 0 }) } }).solve()); return { V: s.terminals.right.V, aloud: s.warnings.some((w) => w.code === 'definition.trace' && !w.note), c: s.c }; };
+  let quiet = 0;
+  for (let k = 0; k < 60; k++) {
+    const names = [...new Set(['Cl-', 'Na+', pick(Object.keys(Z)), pick(Object.keys(Z))])], l = mix(names), r = mix(names);
+    if (![...Object.values(l), ...Object.values(r)].includes(0) || ![l, r].some((c) => Object.values(c).some(Boolean))) continue;
+    const a = read(names, l, r), b = read([...names].reverse(), back(l), back(r));
+    assert.ok(Math.abs(a.V - b.V) < 1e-8, `${JSON.stringify([l, r])}: ${a.V}, ${b.V}`);
+    if (a.aloud) continue;
+    quiet++;
+    // (each trace a tenth of itself, written out, its charge on the most abundant ion)
+    const tenth = (c, end) => { const out = { ...c }; let q = 0; for (const n of names) if (!c[n]) { out[n] = 0.1 * a.c[n].at(end); q += Z[n] * out[n]; } const on = names.reduce((m, n) => (c[n] > c[m] ? n : m)); out[on] -= q / Z[on]; return out; };
+    const s = read(names, tenth(l, 0), tenth(r, -1));
+    assert.ok(Math.abs(a.V - s.V) < 1e-4, `${JSON.stringify([l, r])}: ${a.V}, with traces a tenth ${s.V}`);
+  }
+  assert.ok(quiet > 10, `${quiet} judged`);
 });
