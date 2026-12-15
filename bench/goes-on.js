@@ -74,7 +74,9 @@ function* casesOf(compile, name, def, only = null, aside = []) {
   try { dev = compile(def); rest = dev.solve(); } catch { return; }
   if (!rest.ok) return;
   const names = Object.keys(rest.terminals), states = { rest: () => rest }, from = (o) => () => dev.advance({ from: rest, ...STEPS, ...o });
-  states[`${names[0]} open`] = from({ by: 1e-6, I: { [names[0]]: 0 } });
+  // (a terminal that can pass nothing takes I: 0 and no other: at rest is where it is)
+  const passes = (t) => { try { dev.solve({ from: rest, I: { [t]: 1 }, budgetMs: 0 }); return true; } catch { return false; } };
+  if (passes(names[0])) states[`${names[0]} open`] = from({ by: 1e-6, I: { [names[0]]: 0 } });
   // (a lit cell at rest is at its short circuit, the most its carriers deliver: 1 A/m² past that no edit that flattens them by
   // 1e-5 leaves an answer, so it's held at nine tenths, under load)
   const I = rest.terminals[names.at(-1)].current || 0;
