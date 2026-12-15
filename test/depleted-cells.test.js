@@ -163,3 +163,49 @@ test('an adsorbate\'s mu0 written as an adsorption energy alone is named, with t
   assert.ok(theta(right) > 0.5);
   for (const e of [-60e3, -10e3, 0, 20e3]) assert.ok(!run(ion + e).warnings.some((x) => x.code === 'definition.adsorbate-mu0'), `${e}`);
 });
+
+test('a concentrated salt at its limit, sealed and against a bath, reads high by the share grid.depleted reports', () => {
+  // 1:1, only M passes. Write q = c_M + c_X, u = v_S, v the volume per ion. G′ = (u − v)² q/u + 1/(1 − v q).
+  // The current in units F Đ_MS/L is ΔG. A bath fixes q at the rich end. A closed cell fixes ∫q dG / ∫dG.
+  const u = 18e-6, v = 10e-6, L = 1e-4, D = 1e-9, m = 2000, a = ((u - v) * (u - v)) / u;
+  const G = (q) => (a * q * q) / 2 - Math.log1p(-v * q) / v;
+  const H = (q) => (a * q * q * q) / 3 - (Math.log1p(-v * q) + v * q) / (v * v);
+  let lo = m, hi = 2 * m;
+  for (let k = 0; k < 60; k++) { const q = (lo + hi) / 2; if (H(q) < m * G(q)) lo = q; else hi = q; }
+  const el = { V: 0, terminal: 'M', species: { M: 'equilibrium', X: 'blocked', S: 'blocked' }, phi: 'bulk' };
+  for (const [n, open] of [[10, false], [20, false], [10, true]]) {
+    const dev = compile({ T, species: [{ name: 'M', z: 1, cRef: 1000 }, { name: 'X', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+      materials: { el: { epsr: 0, species: { M: { mu0: 0 }, X: { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { M: v, X: v, S: u } }, D: { 'M|S': D, 'X|S': 7e-10, 'M|X': 3e-10 } } } },
+      regions: [{ name: 'cell', material: 'el', length: L, c0: { M: 1000, X: 1000 } }], grid: { minCells: n },
+      contacts: { left: open ? bath({ M: 1000, X: 1000, S: (1 - v * m) / u }, { reference: 'M', V: 0 }) : el, right: el } });
+    let r = ok(dev.solve());
+    for (let k = 1; k <= 20; k++) {
+      r = ok(dev.solve({ from: r, V: { left: k / 10 } }));
+      if (k === 1) assert.equal(said(r), undefined);
+    }
+    const limit = (FARADAY * D * G(open ? m : lo)) / L, off = r.terminals.left.current / limit - 1, w = said(r);
+    assert.ok(off > 0.1 && w, `${n} cells, open ${open}, ${off} over`);
+    assert.equal(w.node, n);
+    assert.deepEqual(w.species, ['M', 'X']);
+    near(w.error, off, 0.05 * off, 'limiting current');
+  }
+});
+
+test('the same 60% drop in one Maxwell–Stefan cell can put the current either way', () => {
+  // Đ_MS/Đ_MX = v_X/u makes the blocked X equation independent of the grid's flux after subtracting
+  // (v_X/u) times the solvent's. Both grids therefore have the exact endpoints at this voltage.
+  const u = 1e-3, v = 1e-4, D = 1e-10, L = 1e-4;
+  for (const b of [1000, 4000]) {
+    const a = 0.4 * b, s = (c) => (1 - 2 * v * c) / u, dt = 2 * (b - a) + s(b) - s(a);
+    const V = VT * (2 * Math.log(b / a) - 2 * v * dt + (v / u) * (u * dt - Math.log(s(b) / s(a))));
+    const exact = (FARADAY * D / L) * ((2 * (u - v) * (u - v) * (b * b - a * a)) / u - Math.log(s(b) / s(a)) / v);
+    const dev = compile({ T, species: [{ name: 'M', z: 1, cRef: 1000 }, { name: 'X', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+      materials: { el: { epsr: 0, species: { M: { mu0: 0 }, X: { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { M: v, X: v, S: u } }, D: { 'M|S': D, 'X|S': 7e-10, 'M|X': 1e-9 } } } },
+      regions: [{ name: 'cell', material: 'el', length: L, c0: { M: b, X: b } }], grid: { minCells: 1 },
+      contacts: { left: { V: 0, terminal: 'M', species: { M: 'equilibrium' }, phi: 'bulk' }, right: bath({ M: b, X: b, S: s(b) }, { reference: 'M', V: 0 }) } });
+    const r = ok(dev.solve({ from: ok(dev.solve()), V: { right: V } })), off = r.terminals.right.current / exact - 1;
+    near(r.c.M[0] / b, 0.4, 1e-10, 'the end ratio');
+    if (b === 1000) { assert.ok(off > 0.06); near(said(r).error, off, 1e-10, 'high'); }
+    else { assert.ok(off < -0.03); assert.equal(said(r), undefined); }
+  }
+});

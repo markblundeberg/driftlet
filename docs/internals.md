@@ -1251,8 +1251,28 @@ Salt sealed in has its mean held where a bath
 holds an end: what is lost at one end moves the whole profile, and the current is off by a further
 $`1 + d/2\bar c`$ (d the lost concentration, $`\bar c`$ the mean), up to twice the error: to a tenth of itself on a
 battery's electrolyte. A refusal's limiting current is the grid's less that share (`gridPasses`). A terminal limited by something
-else is off by less. Not judged: a Maxwell–Stefan region ([roadmap](../ROADMAP.md)). Said only where the salt halves or more within a cell: where it thins more gently the same sum
+else is off by less. Said only where the salt halves or more within a cell: where it thins more gently the same sum
 is no size for a reading, and a current can be off the other way.
+
+**A concentrated salt** (`liquidLoss`). In one strictly neutral, planar Maxwell–Stefan liquid with no
+fixed charge or sources, let the electrodes pass the same one ion, or put a bath at the rich end.
+At steady state only that ion passes. Its supply is its lab flux N, and the sole solvent S is
+stagnant even when volume moves. Write q for total ions, s for solvent concentration, t = q + s,
+u for the solvent's partial molar volume and D for the passing ion's pair diffusivity with S.
+Interionic friction cancels in the sum. Equivalently, use the solvent's own equation with its
+pressure term. From poor to rich,
+$`dG=-t\,d\eta_S=(ut-1)\,dt+dq-q\,d\ln s=|N|\,dx/D`$.
+Integrate along the line joining each cell's (q, s) endpoints. This is exact for a binary salt,
+where s is affine in q. For several ions the path can bend. The cell's shortfall d is what
+the flux asks for less this integral. Keep its sign, since even the same 60% drop can give
+either sign (depleted-cells.test.js).
+
+A bath holds the rich end. For sealed salt, restore the mean by taking R off the rich end of G.
+The excess of $`\int(q-\bar q)\,dG`$ is about $`\sum (\bar q-q_{mid})d`$ by the trapezoid.
+Equate it to $`(q_{rich}-\bar q)R-R^2/(2G'_{rich})`$, taking q linear in G there at fixed
+composition ratios. Then $`(\sum d+R)D/(|N|L)`$ estimates the grid's share, neglecting
+the depleted end's shift near the limit. A transient, a moving solvent or several passing
+species need other accounting.
 
 <a id="a-reactions-peak-on-few-cells"></a>**A reaction's peak on few cells** (`peakOf`). Across a depletion layer a recombination rate goes as
 $`e^{\hat\varphi}`$, up and down again, and [the rate inside its cells](#a-rate-inside-its-cells) is read for all but a trap's. For a trap's the
@@ -1658,7 +1678,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `grid.error` | a `solve()`, cold or from a state: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); silent beside `grid.debye`, `grid.drift` and `grid.depleted` where it has no number | crowded |
 | `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box); from `impedance()` and `stability()`, one [only the signal charges](#a-layer-only-the-signal-charges) | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate); crowded |
 | `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate) |
-| `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the concentration its fluxes should use up, Σ\|N\|h/D, and the cells don't, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
+| `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the share of the flow its grid has made, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
 | `grid.front` | a transient: less than half the flow across a surface's first cell crosses the next. The warning names the time of that reading | |
 | `statistics.debye-huckel` | \|ln γ\| or κa past 1 | |
 | `transport.breakdown` | a region with e⁻ and h⁺: over 10 V across contiguous cells past the field its gap stands, 3·10⁷ V/m·(E_g/1.12 eV)² (conditions.js `brokenDown`) | |
