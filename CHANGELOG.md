@@ -5,115 +5,93 @@ major version.
 
 ## Unreleased
 
-- **A pump, catalyst or leak slider can go all the way to zero.** A zero `k0`, `saturating.vmax`,
-  `P`, `G` or material's `kf` closes that path in both directions. Its reading stays in place at
-  zero, and the device conserves what the remaining paths leave sealed.
+2.8.1 is about pages written by an AI in one go: some 170 were, for questions like "why does a statue turn green?", and what stopped them, or misled them in silence, is mended. First, what may change
+on a page that already runs.
 
+**Numbers that can change, and are right now**
+
+- **Two contact pads on a film conduct as Ohm's law has it.** Where the edge of a port's window that holds a level (`'equilibrium'`: a source, a drain, a tap) fell between
+  two grid nodes, the potential's corner there was smoothed away. With a pad's edge in each of two neighbouring cells a plain
+  resistor came out 46% low at 0.1 V and conducted 18% better one way than the other, with no warning and no estimate of it; with ε > 0 it could be 91%
+  low. There's a node at each such edge now, and a neutral film is exact on any grid. With ε > 0 the corner is a Debye length wide, so the grid still matters, and it's said where a layer isn't resolved.
+- **A gate may stop anywhere along a film.** One that stopped short of its pads read 70 to 100 times too much current on a coarse grid; one over part of a film between two contacts, 2 to 12% off, and up to 31% for a neutral film on ten cells.
+  The grid has a node a hair either side of the gate's end, and where ε > 0 the cells there start at the charge's own Debye length. A right one is no longer said to have its charge off
+  under the gate (`grid.debye`), and a voltage step no longer fails ("singular Schur complement") where a window ends midway between two nodes. (A gate too weak to matter, under 1% of the film's charge, adds no nodes.)
+- **What those two change in `dev.x`.** Two pads where no grid is given take 110 nodes for 55, the gap between them being as fine as the region's ends; a slider that
+  moves a pad takes 1.5 to 4 times as long a frame. On a uniform grid (`minCells` alone, or a `ratio` of 1) there's a node more at each edge that had none, and where every edge has one the grid is the same to the bit. A membrane's windows, a conductance or a
+  reaction along one don't change it; of the docs' devices only the MOS capacitor's has changed, from 107 nodes to 115. A window narrower than a cell, refused until now, works.
 - **The library's numbers follow the device's temperature.** `aqueous([...])` and `semiconductor('Si')` made without a `T` now take the device's `T` when it's compiled, where a nerve
-  at 310 K, or salt water beside silicon at 300 K, was refused until each piece was given it too; a temperature slider is `dev.edit({ T })`, however the piece was made. A number you gave or changed stays yours, whatever it equals, and a
+  at 310 K, or salt water beside silicon at 300 K, was refused until each piece was given it too. A silicon cell whose `T` was set on the device alone has its gap, mobility and nᵢ at that temperature: at 360 K one page's open-circuit voltage goes from 0.62 to 0.48 V.
+  A temperature slider is `dev.edit({ T })`, however the piece was made. A number you gave or changed stays yours, whatever it equals, and a
   piece given a `T` is still refused at another. H⁺ and OH⁻ have their own temperature slopes, so water holding them no longer asks for their D away from 25 °C.
-  Liquid water's `fixed: { H2O }` goes with them: its 25 °C value beside ions at 310 K, taken as written until now, made neutral water's H⁺ 31% low.
-- **A battery's electrolyte says when its voltage reads low.** At a held current, a little too much salt left at the end that is running dry is a lot of voltage: on the docs' template
-  the last tenth of a second before Sand's time read 34 mV low of 360, with nothing said. It's `grid.salt-end` now, with about how much and a grid that mends it. The template's own grid
-  is three times finer: if your page copied it, give its cell `grid: { hmin: 0.1e-6, hmax: 1e-6 }`, as quick to run.
-- **A concentrated (Maxwell–Stefan) electrolyte at its limiting current says how far off it is** (`grid.depleted`): on ten cells it read 33% high, unwarned.
-- **`grid.front` names the moment it judged**, and no longer says which way a reading is off: just after a voltage step, the current can read low and the charge passed high.
-- **Three more plain meanings are taken.** `phi: 'uncharged'` on a metal's contact; `{ dipole: 0 }` between two strictly neutral solutions (no double layer: the face it has by default);
-  and `dissipation(r)` of a frame whose `budgetMs` ran out just after the drive jumped, before any step: its `run` has the energies so far, and only what the stores take up at that instant is NaN, where it threw and
-  stopped the page.
-- **`dev.edit` takes a region's new `c0`** (`'regions/film/c0'`), where a slider of concentrations was refused. The edited device starts cold from it; a state carried there keeps the
-  concentrations it had and says so (`carry.c0`), and is refused where nothing feeds the species, so `live()` solves afresh.
-- **A cell solved for a steady state at a voltage says when that state is the cell run flat** (`steady.run-flat`): a zinc and a copper plate in juice, where a page drew a current of 0 at every voltage with
-  nothing said. To see it deliver, `advance` from rest.
-- **A run that starts where everything has already settled says so** (`advance.settled`). A page of salt soaking into concrete took `dev.solve()` for its start, which is the end, and drew 100 days in which nothing moved: the
-  salt right through on day one. It starts at the `c0` with no `from`: `dev.advance({ by })`.
-- **A `live()` device has `solve()` and `impedance()`,** its device's own, for a curve drawn beside the live picture; it was `live().device.solve()`.
-- **`I: 0` is taken at a terminal that can pass nothing,** such as the one bath of a closed living cell: it's what it passes.
+  Liquid water's `fixed: { H2O }` goes with them, where it's the 25 °C value to within 100 J/mol: taken as written until now, beside ions at 310 K, it made neutral water's H⁺ 31% low.
 - **A grid's `ratio` given alone keeps the default sizes.** `grid: { ratio: 1.1 }`, and `dev.regrid({ ratio: 1.1 })`, turned the grading off: 8 equal cells for the default's 54, with nothing said. With `minCells`, or at
   a ratio of 1, the cells are equal as before.
-- **A channel too short for its voltage says so** (`transport.outrun`). Real electrons and holes stop speeding up at some 1e5 m/s, and driftlet's don't: 1 V on 100 nm of silicon read a current some ten times too large with
-  nothing said. A reverse-biased junction's empty layer, where speed doesn't set the current, stays quiet.
+- **A late clock no longer moves a run.** A time is one number, and at 100 s two of them closer than about 1.4e-14 s are
+  the same one. An LED played in frames of 0.17 ns took 792 steps from 0 s, and from 100 s was refused; a triangle wave on a fast junction was refused from 1 s; 20 ps of voltage at 1e4 s, at the start or the end of a frame of 0.1 ms, never happened, and
+  nothing was said. Steps, waveforms and the frames a budget cuts short now keep the run's own time, and the steps and currents are those from 0 s, at any clock tried to
+  1e6 s. A trace's rows that late were read up to half a tick of the clock off, 13 to 16% of a fast current, and those within 64 ticks of a waveform's knot were merged with it: each is read at its own time now, and only one within a millionth of the frame (or a tick) of a knot is the knot's.
+  What is still said in clock time is only as good as that number: a `to`, a knot, and a `by` the clock would round by over 0.1%,
+  which is refused as before (`advance.clock`; `retime(r, 0)`, which no longer throws where a state's last steps are finer than the clock it is moved to).
+- **Two of the docs' templates have a finer grid.** If your page copied one, give it the new one. The battery's electrolyte near its limit (`grid: { hmin: 0.1e-6, hmax: 1e-6 }`, about twice the time a run, still some 2 ms a frame): its
+  voltage read 34 mV low of 360 in the last tenth of a second before Sand's time. The LED's emitting layer (`grid: { hmin: units.nm(0.125), hmax: units.nm(1) }`, ten nodes more): at 1 A/m² its light read 16% high, a thin sheet of recombination having fallen between two nodes.
+
+**What a page means plainly no longer stops it**
+
+- **A pump, catalyst or leak slider can go all the way to zero.** A zero `k0`, `saturating.vmax`,
+  `P`, `G` or material's `kf` closes that path in both directions. Its reading stays in place at
+  zero, and the device conserves what the remaining paths leave sealed. Where it was the only path at an electrode, no current passes at any voltage held (a current can't be held there, and it says so).
+- **0 of an ion or a molecule is a trace of it.** "Pure water: 0 salt" or "clean dialysate: 0 urea", in a bath or a `c0`, was refused. It's now a millionth of the most of that one anywhere in the device (a `c0`'s, of the most in any `c0`). Of one there is none
+  of, it's the same trace everywhere, so none diffuses. A note (`definition.trace`) says so, and says it aloud where a voltage is read by it: a bath's reference, a bath of nothing, an ion a membrane's or a port's link passes. (Baths that all hold 0 of everything are refused still.)
 - **`aqueous` takes an ion of two or three charges written `SO4--`, `SO4-2`, `SO4^2-` or `SO₄²⁻` too,** where a page with any but the table's own spelling stopped. And a species added to a material but not to the
   species list (dissolved oxygen, say) is refused with the line that adds it.
-- **A species two library pieces list may have its `cRef` from either one:** an electron written with a `cRef` beside `metal('Pt')`'s without was refused as given differently.
-- **An electrode's face may say its ions are `'blocked'`,** which they are but for its reactions; it was refused.
-- **A page that stops on a driftlet error says so.** An error nothing catches (a definition refused as the page loads) left a blank figure and a line in a console nobody opens: 8 of 122 test pages. It's now a bar along the window's
-  foot, with the message to paste to whoever made the page, or to the AI that did. Catching the error, or `preventDefault()` on the window's `error` event, keeps it off.
-- **Two pieces of one material may give a species twice** where the numbers are the same: a page that spread `aqueous()`'s water into `materials` and kept it in `library` too was refused.
-- **0 of an ion or a molecule is a trace of it.** "Pure water: 0 salt" or "clean dialysate: 0 urea", in a bath or a `c0`, was refused; it's now a millionth of the most of that one anywhere in the device (of one there is none
-  of, the same trace everywhere, so that none flows). A note (`definition.trace`) says so, and says it aloud where a voltage is read by it: a bath's reference, a bath of nothing, an ion a membrane's or a port's link passes.
-- **A line with one point so far is drawn, as a dot:** a live chart's first frame, or a curve that grows as a slider moves, showed its legend and nothing else.
-- **A chart of nearly equal values can be read.** Its ticks could all carry one label (3.96×10⁰, four times over); each has the digits that tell it from the next. And a value steady to a hundred-millionth is drawn flat, where the
-  solver's last digits filled the frame as a curve.
-- **A conductor takes an `epsr`,** and reads none: there's no field in a metal. And a contact's or a port's `R: 0` is no resistance in a definition, as it is in a call.
-- **A chart isn't drawn empty.** Where a fixed `xlim` or `ylim` would leave every curve and point outside the frame (a size guessed a thousand times off), that end fits the data instead.
-- **Two baths read as φ may sit in two materials with one set of data** (a layer named apart from its twin); they were refused for the names.
-- **A bath may hold molecules alone:** `bath({ urea: 15 }, { reference: 'phi', V: 0 })`, in water with no ions in the model, was refused for want of a charged species.
-- **A bath may seal a species it lists at a trace:** `bath({ …, 'A-': 1e-6 }, { sealed: ['A-'] })` was refused as saying both, and so was an edit of its `c`.
-- **A chart's axis may be open at one end:** `ylim: [0, null]` starts it at 0 and fits the rest. And a series that names no colour is no longer drawn in one another series has by its role.
-- **Two contact pads on a film conduct as Ohm's law has it.** Where the edge of a port's window that holds a level (`'equilibrium'`: a source, a drain, a tap) fell between
-  two grid nodes, the potential's corner there was smoothed away, and with a pad's edge in each of two neighbouring cells a plain
-  resistor came out 46% low at 0.1 V and conducted 18% better one way than the other, with no warning and an error estimate of 0. With ε > 0 it could be 91%
-  low. If your page has pads, or a tap, on a film or a channel, its current may move, and the new one is right. A gate that stopped short of its pads was worse, up to 70 times too large;
-  one over part of a film between two contacts, 2 to 12% off.
-- **What that changes in `dev.x`.** There's now a node at each edge of such a window. Unless your grid is uniform, the grid is also as fine where two held levels of one species face each
-  other across a gap as at the region's ends: 110 nodes for two pads where there were 55, and a slider that
-  moves a pad takes two to four times as long a frame (35 to 45 ms where it was 10 to 18). Where every edge is already on a node of a uniform grid, the grid is the same to the bit. A membrane's windows, a conductance or a
-  reaction along one don't change it; of the docs' devices only the MOS capacitor's has changed, from 107 nodes to 115. A window narrower than a cell, refused until now, works.
-- **A gate may stop anywhere along a film.** The grid has a node a hair either side of its end, and where ε > 0 the cells there start at the charge's own Debye length, on
-  your own grid too: some 20 to 60 nodes more an end. A neutral film half under a gate has its current right on ten cells, where it was 31% off, and a right one is no longer said to have its charge off
-  under the gate (`grid.debye`). And a voltage step no longer fails ("singular Schur complement") where a port's window ends midway between two nodes.
-- **A transistor says how far off it is** where it's over 1%: past pinch-off its current could read 2% high and say nothing. So could a diode in reverse
-  (`grid.error`, in words alone).
-- **The grid's estimate is right for four more devices:** a pad on a film with ε > 0 (it had none), a flow or a light where a layer's D is graded (it read a third of the error, none, or the wrong
-  way), and a sealed ion's `c0` table through a sphere's shell, which raised a false alarm.
-- **A transistor's base current is judged by its own size.** It read 7.5% high on a page's grid beside a collector current 30 times larger, with an
-  estimate of −0.6% and nothing said of it; it's now said as at least 7% too large, with a grid that mends it.
-- **The docs' LED is right at low current too.** At 1 A/m² its light read 16% high: a thin sheet of recombination fell between two nodes. If your page copied
-  the template, give its emitting layer `grid: { hmin: units.nm(0.125), hmax: units.nm(1) }`, ten nodes more.
-- **Five more kinds of device hear that their grid is too coarse.** The grid's own estimate (`grid.error`, `check(r).gridErrors`) had nothing for a device with a port, a
-  statistics model, a varying cross-section, a flow or a graded layer: a transistor, an LED, a microelectrode, an axon. It has now, and 56 of the docs' 60 devices
-  are judged, where 43 were. An insertion host, eddy mixing and Maxwell–Stefan transport still aren't.
-- **A diode on a coarse grid says how far off it is.** Electrons and holes recombine in a thin sheet of the depletion layer, thinner than a page's cells, and
-  the estimate read the rate at the nodes alone: a silicon junction on cells of 20 to 200 nm was 4% low in reverse with nothing said, and 13% low near 0 V where it
-  said 1.8%. The rate is now read through the cells, and both are said to within a tenth of the error. Where a trap's own states are
-  modelled it can't be, and the warning says only that the reading may be well off, and where; `gridErrors` is then null. The pn demo's
-  grid, 1.6% off at a few settings near 0 V, is a little finer.
-- **What a page means plainly no longer stops it.** Of eight pages written by AIs given the guide alone, six opened on nothing, and five of those over this:
-  `lineChart` takes a dash as a pattern (`dash: '5 4'`, `[2, 3]`) and passes over a look another library would have (`strokeWidth`, `opacity`, `legend`), where a field that would change what the data say (an
-  axis of its own) is still refused; `statusLine` takes a sweep's kept `{ warnings }`; `e-` and `h+` needn't be listed in `species` where a material names them; `dipole: 0` at a metal's face is none; a solved state's
-  `time` is 0, where it was missing, so a sweep may start there;
-  a bath or a `c0` off neutral by a trace with no counter-ion's share (1e-5 of its charge at most) is balanced by its most abundant ion.
-- **A battery started at rest is no longer said to start uncharged** (`cold.sealed`): its charge is what its electrodes hold, the `c0` it was given. A plate let go of
-  before it was ever held at a voltage still says so.
-- **In a Worker, a released device's states still carry,** as they do on the page's own thread. A page that swept a temperature, releasing each
-  device behind it and keeping the states, was refused at its first point and showed nothing.
-- **A fast device runs the same however long the page has been open.** A time is one number, and at 100 s two of them closer than 1.4e-14 s are
-  the same one. An LED played in frames of 0.17 ns took 792 steps from 0 s, and from 100 s was refused; a triangle wave on a fast junction was refused from 1 s.
-  Steps, waveforms and the frames a budget cuts short now keep the run's own time, and the steps and currents are those from 0 s, at any clock tried to
-  1e6 s. What is still said in clock time is only as good as that number: a `to`, a knot, and a `by` the clock would round by over 0.1%,
-  which is refused as before (`advance.clock`; `retime(r, 0)`).
-- **A short pulse late on the clock is no longer lost.** 20 ps of voltage at 1e4 s, at the start or the end of a frame of 0.1 ms, never happened, and
-  nothing was said. A trace's rows that late were read up to half a tick of the clock off, 13 to 16% of a fast current, and those within 64 ticks of a
-  waveform's knot were moved onto it and merged: each is there now, read at its own time.
-- **`retime` no longer throws** where a state's last steps are finer than the clock it is moved to.
+- **`dev.edit` takes a region's new `c0`** (`'regions/film/c0'`), where a slider of concentrations was refused. The edited device starts cold from it; a state carried there keeps the
+  concentrations it had and says so (`carry.c0`), and is refused where nothing feeds the species, so `live()` solves afresh.
+- **A `live()` device has `solve()` and `impedance()`,** its device's own, for a curve drawn beside the live picture; it was `live().device.solve()`.
+- **Library pieces fit together more easily.** A species two pieces list may have its `cRef` from either one (an electron written with a `cRef` beside `metal('Pt')`'s without), and two pieces of one material may give a species twice
+  where the numbers are the same. `e-` and `h+` needn't be listed in `species` where a material names them.
+- **Contacts and faces take the obvious:** ions `'blocked'` at an electrode's face, `phi: 'uncharged'` on a metal's contact, `dipole: 0` at a metal's face or between two strictly neutral solutions, an `epsr` on a conductor (read by nothing: there's no field in a metal), a contact's or a port's `R: 0`,
+  and `I: 0` at a terminal that can pass nothing, such as the one bath of a closed living cell.
+- **Baths too.** One may hold molecules alone (`bath({ urea: 15 }, { reference: 'phi', V: 0 })`, in water with no ions in the model); seal a species it lists at a trace; be read as φ in a material that is another's twin under a new name; and be off neutral by a trace (1e-5 of its charge at most), as a `c0` may, which the ion that carries the most charge there balances.
 - **A wire held at two voltages answers,** with its ohmic current. `compile` refused it, "nothing to solve", and a page that drove one end by a current
   after that never opened.
+- **More held currents are answered.** A current that only a high voltage passes, a floating base's once its depletion reaches through, say, was often "not found". It's looked for along the voltage now.
+- **A run isn't lost** on a current that has fallen to nearly nothing (under the promise, `advance` refused a current of 10⁻⁷ A/m² for an
+  error of 10⁻⁷, in a record that reaches 40; it returns now, with the error's size in the warning `advance.accuracy`), nor on a rerun that fails after a good one ("step size underflows").
+- **`dissipation(r)` answers for a frame whose `budgetMs` ran out** before any step after a jump of the drive, where it threw: its `run` has the energies so far, and the powers at that instant, which take in what the stores are filling by, are NaN.
+- **In a Worker, a released device's states still carry,** as they do on the page's own thread. A page that swept a temperature, releasing each
+  device behind it and keeping the states, was refused at its first point and showed nothing.
+- **`particles(r)` draws a battery's lithium** in a flat insertion host. It was refused as a Maxwell–Stefan mixture's.
+- **`lineChart` takes what other libraries have:** a dash as a pattern (`dash: '5 4'`, `[2, 3]`), an axis open at one end (`ylim: [0, null]` starts it at 0 and fits the rest), and looks it passes over (`strokeWidth`, `opacity`, `legend`); a field that would change what the data say (an
+  axis of its own) is still refused. `statusLine` takes a sweep's kept `{ warnings }`, and a solved state's `state.time` is 0, where it was missing, so a sweep may start there.
+- **A chart isn't drawn empty or unreadable.** Limits that leave every curve and point outside the frame (a size guessed a thousand times off) fit the data instead. A line with one point so far is a dot, where a live chart's first frame showed its legend and nothing else. Ticks on nearly equal values each have the digits
+  that tell them apart (3.96×10⁰, four times over, it was), and a value steady to a hundred-millionth is drawn flat, where the solver's last digits filled the frame as a curve. A series that names no colour is no longer drawn in one another series has by its role.
+
+**What was silent, or wrongly said, speaks up**
+
+- **A page that stops on a driftlet error says so.** An error nothing catches (a definition refused as the page loads) left a blank figure and a line in a console nobody opens: 8 of 122 test pages. It's now a bar along the window's
+  foot, with the message to paste to whoever made the page, or to the AI that did. Catching the error, or `preventDefault()` on the window's `error` event, keeps it off.
+- **A cell solved for a steady state at a voltage says when that state is the cell run flat** (`steady.run-flat`): a zinc and a copper plate in juice, where a page drew a current of 0 at every voltage. To see it deliver, `advance` from rest.
+- **A run that starts where everything has already settled says so** (`advance.settled`). A page of salt soaking into concrete took `dev.solve()` for its start, which is the end, and drew 100 days in which nothing moved: the
+  salt right through on day one. It starts at the `c0` with no `from`: `dev.advance({ by })`.
+- **A channel too short for its voltage says so** (`transport.outrun`). Real electrons and holes stop speeding up at some 1e5 m/s, and driftlet's don't: 1 V on 100 nm of silicon reads a current some ten times too large. A reverse-biased junction's empty layer, where speed doesn't set the current, stays quiet.
+- **A voltage past breakdown says so** (`transport.breakdown`): over 10 V across a field the gap wouldn't stand, by a rule of thumb. driftlet has no avalanche, so a diode held at −100 V or −10,000 V answers as if it
+  would stand it.
+- **A solar cell asked for more than its photocurrent says so** (`limit.saturated`). It was answered by thousands of volts (the solar
+  demo at −262 A/m²: −1671 V), or after up to a minute by "there may still be one". It's refused in a second or two now, with the current it levels off at, the voltage where that was read (the search stops where a real device has long broken down), and what to hold instead.
+- **A battery's electrolyte says when its voltage reads low** (`grid.salt-end`): at a held current, a little too much salt left at the end that is running dry is a lot of voltage. It says about how much, and a grid that mends it. And a concentrated (Maxwell–Stefan) one at its limiting current says how far off it is (`grid.depleted`).
+- **The grid judges itself on more devices.** Its own estimate (`grid.error`, `check(r).gridErrors`) had nothing for a device with a port, a
+  statistics model, a varying cross-section, a flow or a graded layer: a transistor, an LED, a microelectrode, an axon. It has now, and 56 of the docs' 60 devices
+  are judged, where 43 were. An insertion host, eddy mixing and Maxwell–Stefan transport still aren't. On a grid that leaves a charge layer unresolved it's a rough number, which can have the wrong sign.
+- **And it misses less.** Electrons and holes recombine in a thin sheet of the depletion layer, thinner than a page's cells: a silicon junction on cells of 20 to 200 nm was 4% low in reverse with nothing said, and 13% low near 0 V where it
+  said 1.8%; both are said to within a tenth of the error. A transistor's base current is judged by its own size, where one 7.5% high was lost beside a collector current 30 times larger. A transistor past pinch-off, a diode in reverse, and traps whose own states are modelled say that a reading may be off, and where, in words alone (`gridErrors` is then null).
+- **Two warnings no longer speak out of turn.** A battery started at rest isn't said to start uncharged (`cold.sealed`): its charge is what its electrodes hold, the `c0` it was given. And `grid.front` names the moment it judged, and no longer says which way a reading is off.
+
+**Faster, and shorter**
+
+- **A curve's points no longer wait for the grid to be judged.** It's done when `r.warnings` is first read, so a sweep read for its currents is 13 to 19% faster. One that reads the warnings at every point takes up to 30% longer than it did, since there's more to judge.
 - **llms.txt is shorter and shows a page's limits in its template:** a line under the figure says what's solved, what's by hand and what's left out. Its
   pn junction, swept, is in docs/templates-semiconductors.md.
-- **A curve's points no longer wait for the grid to be judged.** It's done when `r.warnings` is first read, so a sweep read for its currents is 14 to 19% faster.
-- **A solar cell asked for more than its photocurrent says so.** A held current past what the light gives was answered by thousands of volts (the solar
-  demo at −262 A/m²: −1671 V), or after up to a minute by "there may still be one". It's refused in a second or two now, with the new code
-  `limit.saturated`: the current it levels off at, the voltage where that was read, and what to hold instead. Any junction past its leak hears the same, once nothing else has found a
-  state.
-- **More held currents are answered.** A current that only a high voltage passes, a floating base's once its depletion reaches through, say, was often "not found". It's looked for along the voltage now.
-- **A voltage past breakdown says so.** driftlet has no avalanche, so a diode held at −100 V or −10,000 V answered as if it
-  would stand it. The new warning `transport.breakdown` speaks where over 10 V lie across a field the gap wouldn't stand.
-- **A run isn't lost on a current that has fallen to nearly nothing.** Under the promise, `advance` refused a current of 10⁻⁷ A/m² for an
-  error of 10⁻⁷, in a record that reaches 40; and a frame loop, where the current went through zero. It returns now, with
-  the error's size in the warning `advance.accuracy` (`largest`, what it is small beside). What kept its promise is as it was.
-- **A rerun that fails no longer costs the run before it.** A lamp switched on after a long dark was refused ("step size underflows").
-- **`particles(r)` draws a battery's lithium.** It was refused as a Maxwell–Stefan mixture's.
 
 ## 2.8.0 (2026-12-14)
 
