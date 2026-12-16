@@ -156,3 +156,22 @@ test('a null start\'s step failure names the cold guess only in its first steps'
   assert.ok(late.diagnostics.accepted >= 100, `${late.diagnostics.accepted} accepted`);
   assert.doesNotMatch(late.reason, /cold guess/);
 });
+
+// A plate that starts uncharged on a terminal whose V is free holds no charge to size the first step by: sized by its rounding
+// it was 1e-32 s, and every such run was refused.
+test('an uncharged electrode left at no current drifts to its couple\'s voltage as its double layer charges', () => {
+  const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY, C = 0.2, k0 = 1e-6, c = { 'Na+': 500, 'Cl-': 1000, 'Fe2+': 100, 'Fe3+': 100 };
+  const dev = compile({ T, library: [aqueous(Object.keys(c), { epsr: 0 })], species: [{ name: 'e-', z: -1 }], regions: [{ name: 'film', material: 'water', length: 1e-4, c0: c }],
+    ports: { metal: { region: 'film', window: [0, 3e-5], terminal: 'e-', I: 0, area: 1e6, capacitance: { C, zeroCharge: 0 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0, alpha: 0.5 }] } },
+    contacts: { right: bath(c, { reference: 'phi', V: 0 }) } });
+  const E = ran(dev.solve(), 'rest').terminals.metal.V, i0 = FARADAY * k0 * 0.1;
+  assert.ok(Math.abs(E - 0.769) < 0.003);
+  // C dV/dt = 2 i₀ sinh((E − V)/2V_T): tanh((E − V)/4V_T) falls as e^(−i₀t/(C V_T))
+  for (const by of [1e-4, 1e-2, 1]) {
+    const r = ran(dev.advance({ by }), `${by} s`), V = E - 4 * VT * Math.atanh(Math.tanh(E / (4 * VT)) * Math.exp((-i0 * by) / (C * VT)));
+    assert.ok(Math.abs(r.terminals.metal.V - V) < 1e-3, `${by} s: ${r.terminals.metal.V} V, for ${V}`);
+  }
+  // and charged at a current from the start
+  const on = ran(dev.advance({ by: 1e-3, I: { metal: 100 } }), 'charging');
+  assert.ok(Math.abs(on.terminals.metal.current - 100) < 1e-9);
+});

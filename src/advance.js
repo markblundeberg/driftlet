@@ -619,9 +619,12 @@ function startingStep(L, x, span, skip) {
     for (const [r, w] of L.terminalFold[t]) if (capacity[r] >= 0) { c += Math.abs(w) * capacity[r]; any = true; }
     if (any) capacity[ts] = c;
   });
+  // (and a plate's on a terminal whose V is free: uncharged, its charge is rounding)
+  const plate = new Float64Array(L.n);
+  for (const st of L.stores) if (st.terminal >= 0 && L.terminalSlot[st.terminal] >= 0) for (let k = 0; k < st.inputs.length; k++) plate[L.terminalSlot[st.terminal]] += Math.abs(x.ws.slopes[st.offset + k]);
   for (let r = 0; r < L.n; r++) {
     if (skip[r]) continue;
-    const amount = capacity[r] >= 0 ? capacity[r] : Math.abs(x.ws.S[r]), response = x.ws.rowJ[r];
+    const amount = capacity[r] >= 0 ? capacity[r] : Math.max(Math.abs(x.ws.S[r]), plate[r]), response = x.ws.rowJ[r];
     if (amount > 0 && response > 0) step = Math.min(step, 0.25 * (amount / response));
   }
   return step;
