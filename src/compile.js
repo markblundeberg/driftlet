@@ -93,6 +93,8 @@ export { SliceError, CompileError };
 // moved and the version didn't. A law without one, a user's, counts by its source as before.)
 const lawTag = (v) => v !== null && typeof v === 'object' && typeof v.value === 'function' && typeof v.name === 'string' && v.version !== undefined ? `law ${v.name}@${v.version}` : null;
 const plain = (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : typeof v === 'function' ? `function ${v.toString()}` : (lawTag(v) ?? v));
+// (where a material's numbers came from, and which of them were given by hand, changes no state: a slider put back to the number it had)
+const numbers = (k, v) => (k === 'data' && v !== null && typeof v === 'object' ? { ...v, own: undefined, T: undefined } : plain(k, v));
 function hash(text) {
   let h = 0x811c9dc5;
   for (let k = 0; k < text.length; k++) h = Math.imul(h ^ text.charCodeAt(k), 0x01000193) >>> 0;
@@ -194,7 +196,7 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
   const model = {
     // (the records too: two models of one definition whose records differ are two models. Made when first asked: a device a carry
     // passes through has no state anyone keeps, and the words are a quarter of a compile)
-    get key() { return (key ??= hash(JSON.stringify(def, plain) + JSON.stringify(recs, plain) + L.keys.join())); },
+    get key() { return (key ??= hash(JSON.stringify(def, numbers) + JSON.stringify(recs, plain) + L.keys.join())); },
     // (the definition it was compiled from, its own copy, and the options: regrid, edit and a drive
     // kind's variant compile from them, carry.js)
     definition: def, options: Object.freeze({ records: rewrite, checkGauge, ties }),

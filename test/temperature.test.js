@@ -121,6 +121,15 @@ test('a number the writer gave stays through edits of T, though it equals the ta
   for (const t of [300, 301]) assert.throws(() => plain.edit({ 'materials/Si/species/h+/mu0': gap(t) }).edit({ T: 301 }).edit({ T: 350 }), /its data are for 301 K and the device is at 350 K/);
 });
 
+test('a material\'s number put back to what it was is the same device: a state of one is the other\'s', async () => {
+  const { compile: compile2 } = await import('../src/index.js'), { aqueous, bath } = await import('../src/kit.js');
+  const c = { 'Na+': 10, 'Cl-': 10 }, dev = compile2({ T: 300, library: [aqueous(['Na+', 'Cl-'], { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-5, c0: c }], contacts: { left: bath(c, { reference: 'phi' }) } });
+  const path = 'materials/water/species/Na+/D', D = dev.definition.materials.water.species['Na+'].D, back = dev.edit({ [path]: 2 * D }).edit({ [path]: D });
+  assert.ok(back.solve({ from: dev.solve() }).ok);
+  assert.ok(dev.solve({ from: structuredClone(back.solve().state) }).ok);
+  assert.throws(() => dev.edit({ [path]: 2 * D }).solve({ from: dev.solve() }), /another device/);
+});
+
 test('H⁺ and OH⁻ move with temperature by their own measured slopes, not by viscosity', async () => {
   const { aqueous } = await import('../src/kit.js');
   const D = (T, ion) => aqueous([ion], { T }).materials.water.species[ion].D, cold = 273.15;
