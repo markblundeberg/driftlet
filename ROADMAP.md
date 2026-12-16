@@ -117,6 +117,8 @@ first two.
 - **A current in a bipolar electrode** (a field floating between two metals, with another terminal
   that stores charge) comes without an error estimate (`advance.current-unestimated`): its cluster's
   continuity couples the device's two ends. A law in the border would read it.
+- **An electrode left at no current from the moment it's made, an adsorbate 100 kJ/mol from its balance,** is refused at
+  its first step (`advance` with no `from`). At a few tens of kJ/mol it runs. `solve()` first finds where it ends.
 - **A surface nearly full whose sites nothing fills or frees** solves only to a bare fraction of
   2e-8, and two couples on one to about 1e-14: the law sums amounts that hold the bare sites in
   their last digits. A law written on the bare sites themselves would lift both.
@@ -130,18 +132,6 @@ first two.
   plain rtol), so its test uses that. Which current sets them isn't measured.
 - **An error carried in from earlier calls** can't be rerun away, so a chain says so instead. A
   rerun from where the estimate first passed would cost less than one from the chain's start.
-
-### From 1.x, not yet rerun on 2.0
-
-Each was open on 1.26 (`v1.26.0`'s ROADMAP.md has the case). 2.0's code is new and nobody has
-measured whether it shares them.
-
-- a floating double layer on a thin polar skin, its φ̂ and levels rattling at short steps;
-- a capacitive electrode with adsorbates at no current, from an uncharged start 1.65 V from its
-  balance;
-- an open base whose end piece has a port, or with holes listed first below 300 K;
-- branch on a degenerate GaAs p⁺n⁺ diode (points off by 5e-4), and an electrode with k₀ ≤ 1e-9 m/s
-  under a current.
 
 ## Later
 
