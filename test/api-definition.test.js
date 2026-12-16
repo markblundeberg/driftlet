@@ -327,10 +327,19 @@ test("an add-on's note on where its numbers came from stands beside the kit's ow
   const def = (library) => ({ T: 310, library, regions: [{ name: 'w', material: 'water', length: 1e-5, c0: { ...c, X: 1 } }], contacts: { left: end, right: end } });
   for (const library of [[water, add({ source: 'measured' })], [add({ source: 'measured' }), water]]) {
     const dev = compile(def(library)), { data, T } = dev.definition.materials.water;
-    assert.deepEqual(data, { source: 'measured', solvent: 'water', T: 'device', own: 'epsr' });
+    assert.deepEqual(data, { source: 'measured', solvent: 'water', T: 'device', own: 'epsr, species/X/D' });
     assert.equal(T, 310);
     assert.equal(dev.edit({ T: 300 }).definition.materials.water.T, 300, 'it still follows the device');
   }
+  // a number written by hand stays, though it equals the table's; a T given to one piece is the material's, in either order
+  const K = water.materials.water.species['K+'], chloride = aqueous(['Cl-'], { epsr: 0 }), byHand = { species: [{ name: 'K+', z: 1, cRef: 1000 }], materials: { water: { data: { source: 'measured' }, species: { 'K+': { ...K } } } } };
+  for (const library of [[chloride, byHand, add()], [add(), byHand, chloride]]) {
+    const { species } = compile({ ...def(library), T: 298.15 }).edit({ T: 310 }).definition.materials.water;
+    assert.equal(species['K+'].D, K.D);
+    assert.ok(species['Cl-'].D > 1.2 * chloride.materials.water.species['Cl-'].D);
+  }
+  const fixed = semiconductor('Si', { T: 300 }), free = semiconductor('Si');
+  for (const library of [[fixed, free], [free, fixed]]) assert.deepEqual(compile({ T: 300, library, regions: [{ name: 'n', material: 'Si', length: 1e-7, donors: 1 }], contacts: { left: ohmic({ V: 0 }) } }).definition.materials.Si.data, { semiconductor: 'Si' });
   assert.throws(() => compile(def([add({ source: 'a' }), water, add({ source: 'b' })])), /that differ in data/);
   const plain = compile(def([water, add(undefined)])), { library: _, ...bare } = plain.definition;
   delete bare.materials.water.data;

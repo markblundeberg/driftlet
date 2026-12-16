@@ -33,7 +33,7 @@ on a page that already runs.
   piece given a `T` is still refused at another. H⁺ and OH⁻ have their own temperature slopes, so water holding them no longer asks for their D away from 25 °C.
   Liquid water's `fixed: { H2O }` goes with them, where it's the 25 °C value to within 100 J/mol: taken as written until now, beside ions at 310 K, it made neutral water's H⁺ 31% low.
 - **`particles` keeps up with a transient.** Where a frame was long beside what it showed, the dots fell behind: after one lifetime of a decay in a single frame 94 were left for 187, and in ten frames still 5% too few. They now stand for each result they are
-  stepped to, however long the frame, and a restart to an earlier time draws them afresh. (So a `seed` gives other dots than it did.)
+  stepped to, however long the frame, and a restart to an earlier time draws them afresh. (So a seeded `random` gives other dots than it did.)
 - **A probe at a face reads the side it says.** One written as `5e-6`, where the lengths before it sum to 4.9999999999999996e-6, read the far side of the boundary and said nothing. It's the near side, as documented, and `record.face` says so.
 - **A run stopped on a current where a ramp turns** (`until`) could end on 1.9 times the current a capacitor can pass, at the corner itself, or in its first instant where V starts from 1 V. It ends on the current just after the corner.
 - **A grid's `ratio` given alone keeps the default sizes.** `grid: { ratio: 1.1 }`, and `dev.regrid({ ratio: 1.1 })`, turned the grading off: 8 equal cells for the default's 54, with nothing said. With `minCells`, or at

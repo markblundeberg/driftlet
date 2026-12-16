@@ -240,10 +240,12 @@ test('lineChart: an axis end left open is the data\'s, [0, null] a floor alone',
   refused(() => lineChart(s, { ...t, ylog: true, ylim: [0, null] }), /ylim on a log axis is > 0; got \[0, null\]/);
 });
 
-test("lineChart: a series may be an object of a class, its fields getters", () => {
+test("lineChart: a series or the options may be an object of a class, the fields getters", () => {
   class Sweep { get x() { return [1, 2]; } get y() { return [3, 4]; } get label() { return 'a sweep'; } }
   const t = { xlabel: 'x', ylabel: 'y' }, bare = (svg) => svg.replace(/plot-\w+-\d+/g, '');
   assert.equal(bare(lineChart(new Sweep(), t)), bare(lineChart({ x: [1, 2], y: [3, 4], label: 'a sweep' }, t)));
+  class Axes { get xlabel() { return 'x'; } get ylabel() { return 'y'; } get xlog() { return true; } get ylim() { return [0, 20]; } }
+  assert.equal(bare(lineChart(new Sweep(), new Axes())), bare(lineChart(new Sweep(), { ...t, xlog: true, ylim: [0, 20] })));
 });
 
 test('lineChart: a series that names no colour isn\'t drawn in one the others have', () => {

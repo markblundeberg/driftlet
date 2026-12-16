@@ -136,7 +136,7 @@ export class WorkerDevice {
   }
   // (the released device of this one's lineage a state is of, for the worker to compile again)
   #releasedOf(state) {
-    const source = state && typeof state === 'object' ? stateDevices.get(state) : undefined;
+    const source = state && typeof state === 'object' ? [state, state.u, state.uLo].map((a) => stateDevices.get(a)).find(Boolean) : undefined;
     return source && source !== this && source.#released && source.#lineage === this.#lineage ? { device: source.#info.device, definition: source.#info.definition } : undefined;
   }
   #adopt({ result, armor, call }, from) {
@@ -148,7 +148,10 @@ export class WorkerDevice {
       get meta() { return internalsOf(here()).meta; },
     };
     const r = adoptResult(result, armor, owner);
-    if (r.ok) { try { for (const { state } of [r, ...(r.points ?? [])]) if (state) stateDevices.set(state, this); } catch { /* (a kind with no state: its getter says so when read) */ } }
+    // (its arrays too, so that a copy that shares them is known; a failed branch's points are states as well)
+    const known = (from) => { try { const { state } = from; for (const a of [state, state?.u, state?.uLo]) if (a && typeof a === 'object') stateDevices.set(a, this); } catch { /* (a kind with no state, or a failed one: its getter says so when read) */ } };
+    known(r);
+    if (Array.isArray(r.points)) r.points.forEach(known);
     return r;
   }
   async #derived(op, arg) {

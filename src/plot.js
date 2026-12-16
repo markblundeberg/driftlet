@@ -539,7 +539,10 @@ const dashOf = (dash, own) => {
  * @returns {string}
  */
 export function lineChart(series, opts) {
-  if (isObj(opts)) opts = Object.fromEntries(Object.entries(opts).filter(([k]) => LINECHART_OPTIONS.includes(k) || !LINECHART_STYLING.has(k)));
+  if (isObj(opts)) {
+    const given = opts;
+    opts = Object.fromEntries([...Object.entries(given).filter(([k]) => LINECHART_OPTIONS.includes(k) || !LINECHART_STYLING.has(k)), ...LINECHART_OPTIONS.filter((k) => given[k] !== undefined).map((k) => [k, given[k]])]);
+  }
   options('lineChart', opts, LINECHART_OPTIONS);
   const list = (isList(series) ? [...series] : [series]).map((s) => plainFields(s, LINECHART_SERIES));
   need(list.length > 0, 'lineChart(series): series is a series { x, y, label } or a list of them; the list is empty');

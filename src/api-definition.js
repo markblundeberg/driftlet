@@ -237,6 +237,7 @@ function plainData(v, path, seen = new Set()) {
 // conductor's material is given whole.
 const canon = (v) => JSON.stringify(v, (_, x) => (isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
 const sameValue = (a, b) => canon(a) === canon(b);
+const ofKit = (m) => Boolean(m.data?.solvent || m.data?.semiconductor);
 function mergeMaterial(base, add, { name, at, first, species }) {
   const whole = `material '${name}' is given by two pieces (first in ${first})`;
   need(isObj(base) && isObj(add), `${at}: ${whole}; each must be an object`);
@@ -251,12 +252,17 @@ function mergeMaterial(base, add, { name, at, first, species }) {
     if (base[key] === undefined) { out[key] = v; continue; }
     if (key === 'maxwellStefan' || key === 'statistics') continue;
     if (key === 'data' && isObj(v) && isObj(base.data) && Object.keys(v).every((k) => k === 'T' || k === 'own' || !(k in base.data) || sameValue(v[k], base.data[k]))) {
-      // (two notes on where the numbers came from stand together; whether the piece was made without a T is the kit's piece's to say)
-      const { T, ...rest } = { ...v, ...base.data, T: base.data.solvent || base.data.semiconductor ? base.data.T : v.T ?? base.data.T };
+      // (two notes on where the numbers came from stand together; the material follows the device's T where every piece the kit made does)
+      const { T, ...rest } = { ...v, ...base.data, T: !ofKit(base) ? v.T ?? base.data.T : !ofKit(add) || base.data.T === v.T ? base.data.T : undefined };
       out.data = withOwn({ data: { ...rest, ...(T !== undefined && { T }) } }, ownOf({ data: v })).data;
       continue;
     }
     need(sameValue(base[key], v), `${at}: ${whole} that differ in ${key} (${canon(base[key])} in ${first}, ${canon(v)} here): one material has one ${key}, so give them equal, or leave it out of the add-on (it is then the base's)`);
+  }
+  // (a species written by hand beside the kit's is its writer's, whatever its numbers equal: followed, below)
+  if (ofKit(base) !== ofKit(add)) {
+    const [hand, kit] = ofKit(base) ? [b, a] : [a, b];
+    out.data = withOwn(out, Object.entries(hand).flatMap(([n, p]) => (n in kit || !isObj(p) ? [] : Object.keys(p).filter((k) => k !== 'mu0' && typeof p[k] === 'number').map((k) => `species/${n}/${k}`)))).data;
   }
   // Maxwell–Stefan: every pair of the mixture's species has its Đ, so new species need theirs
   if (base.maxwellStefan !== undefined && (added.length || add.maxwellStefan !== undefined)) {
@@ -1116,7 +1122,7 @@ export function editDefinition(def, patch) {
   // (a library material's number given by an edit is the page's from then on, whatever it equals)
   for (const path of Object.keys(patch)) {
     const [head, name, ...rest] = path.split('/'), m = head === 'materials' && rest.length && !STAMPS.includes(rest[0]) && patch[path] !== undefined ? out.materials?.[name] : null;
-    if (m?.data?.solvent || m?.data?.semiconductor) out.materials[name] = withOwn(m, [rest.join('/')]);
+    if (m && ofKit(m)) out.materials[name] = withOwn(m, [rest.join('/')]);
   }
   return out.T === def.T ? out : toDeviceT(out, (m) => Math.abs(m.T - def.T) <= 0.01);
 }

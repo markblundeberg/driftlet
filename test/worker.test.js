@@ -260,7 +260,8 @@ test("a released worker device's states still carry, as they do on the page's ow
   try {
     const V = { right: 0.3 }, edit = { 'regions/n/length': units.um(2) }, r1 = await d1.solve({ V });
     const d2 = await d1.edit(edit), d3 = await d2.edit({ 'regions/p/length': units.um(2) }), before = await d2.carry(r1), r2 = await d2.solve({ from: before });
-    const branch = await d1.branch({ from: await d1.solve(), terminal: 'right', to: 0.1 });
+    const branch = await d1.branch({ from: await d1.solve(), terminal: 'right', to: 0.1 }), cut = await d1.branch({ from: await d1.solve(), terminal: 'right', to: 0.5, stability: false, numerics: { maxSteps: 2 } });
+    assert.ok(!cut.ok && cut.points.length > 0, 'stopped short, with points');
     d1.release(); d2.release();
     assert.ok(Number.isFinite(r1.terminals.right.current), "its readouts are the page's");
     await assert.rejects(d1.solve(), /this device was released/);
@@ -270,7 +271,7 @@ test("a released worker device's states still carry, as they do on the page's ow
       assert.ok(c.ok, c.reason);
       assert.deepEqual(c.state.u, same.state.u);
     }
-    for (const p of [branch.points[0], branch.points.at(-1)]) assert.ok((await d3.carry(p.state)).ok, "a branch's points' too");
+    for (const p of [branch.points[0], branch.points.at(-1), cut.points[0], { state: { ...branch.points[0].state } }]) assert.ok((await d3.carry(p.state)).ok, "a branch's points' too");
     // (and at a held current, whose model isn't the definition's own drive's)
     const d4 = await d3.edit(edit), open = await d4.solve({ I: { right: 0 } }), d5 = await d4.edit({ 'regions/n/length': units.um(3) });
     d4.release();
