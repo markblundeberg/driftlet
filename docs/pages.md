@@ -135,6 +135,9 @@ Node first. A whole sweep, edited as a light slider moves, ends
 [llms.txt's solar template](../llms.txt). `live(def, { worker: true })` does all of this for one
 solve a move.
 
+Name the whole version in a CDN's address (`driftlet@x.y.z`, never `@2`): the page and its Worker
+are two files, and a cache can hand a range's from two releases, whose states differ.
+
 Loaded from a CDN, the Worker is a classic `blob:` script of the page's own that imports driftlet
 with a dynamic `import()`. The browser fetches that as a script, under the page's `script-src`, which
 a page allowed to load driftlet from the CDN already permits; a static import would be fetched as a

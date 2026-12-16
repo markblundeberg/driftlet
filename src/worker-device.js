@@ -148,7 +148,7 @@ export class WorkerDevice {
       get meta() { return internalsOf(here()).meta; },
     };
     const r = adoptResult(result, armor, owner);
-    if (r.ok) { try { if (r.state) stateDevices.set(r.state, this); } catch { /* (a kind with no state: its getter says so when read) */ } }
+    if (r.ok) { try { for (const { state } of [r, ...(r.points ?? [])]) if (state) stateDevices.set(state, this); } catch { /* (a kind with no state: its getter says so when read) */ } }
     return r;
   }
   async #derived(op, arg) {

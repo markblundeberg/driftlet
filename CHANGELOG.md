@@ -22,17 +22,18 @@ on a page that already runs.
   under the gate (`grid.debye`), and a voltage step no longer fails ("singular Schur complement") where a window ends midway between two nodes. (A gate too weak to matter, under 1% of the film's charge, adds no nodes.)
 - **What those three change in `dev.x`.** Switching a terminal between V, I and a source behind R keeps every node. On a uniform grid a held pad adds at most one node per edge.
   A stiff rate pad can add a group of cells there (two pads on seven cells, 64 nodes in one example). Matching windows along a passive cable need only a node at each join. A gated membrane and a weak leak leave the grid alone.
-  Against 2.8.0 the examples' transistor with held pads goes from 55 nodes to 114, the MOS capacitor from 107 to 115 and the coarse axon with its pipette from 31 to 36. A window narrower than a cell, refused until now, works.
+  Against 2.8.0 the examples' transistor with held pads goes from 55 nodes to 114, the MOS capacitor from 107 to 115 and the coarse axon with its pipette from 31 to 36. A bare wire has three nodes, where it had two. A window narrower than a cell, refused until now, works.
 - **The charge a run passes, and the heat it makes, are right under a ramp.** Each current was right, but a resistor's says nothing of how long a step may be, and a step up or down a ramp could be booked whole at its last current:
   a triangle of current that delivers +5 mC/m² read −10.8 (`trace.total`, `passed`), a triangle of voltage on a wire or salt water 17% low in charge, and its heat up to three times too large (`dissipation(r).run`), with nothing said.
-  The steps are now short enough for both, to about 0.1% and 1%. A device that stores charge (a battery, a cell with double layers) takes nearly the steps it did.
+  The steps are now short enough for both, to about 0.1% and 1% (a `step` you fix yourself is taken as given). A device that stores charge (a battery, a cell with double layers) takes nearly the steps it did.
+  One that stores none takes more, some 70 a cycle on a wire: 1,600 cycles in one `advance` reach its limit of 100,000 and stop, saying so (`advance.steps`). Run it in shorter stretches, or raise `numerics.maxAttempts`.
 - **The library's numbers follow the device's temperature.** `aqueous([...])` and `semiconductor('Si')` made without a `T` now take the device's `T` when it's compiled, where a nerve
   at 310 K, or salt water beside silicon at 300 K, was refused until each piece was given it too. A silicon cell whose `T` was set on the device alone has its gap, mobility and nᵢ at that temperature: at 360 K one page's open-circuit voltage goes from 0.62 to 0.48 V.
   A temperature slider is `dev.edit({ T })`, however the piece was made. A number you gave or changed stays yours, whatever it equals, and a
   piece given a `T` is still refused at another. H⁺ and OH⁻ have their own temperature slopes, so water holding them no longer asks for their D away from 25 °C.
   Liquid water's `fixed: { H2O }` goes with them, where it's the 25 °C value to within 100 J/mol: taken as written until now, beside ions at 310 K, it made neutral water's H⁺ 31% low.
 - **`particles` keeps up with a transient.** Where a frame was long beside what it showed, the dots fell behind: after one lifetime of a decay in a single frame 94 were left for 187, and in ten frames still 5% too few. They now stand for each result they are
-  stepped to, however long the frame, and a restart to an earlier time draws them afresh.
+  stepped to, however long the frame, and a restart to an earlier time draws them afresh. (So a `seed` gives other dots than it did.)
 - **A probe at a face reads the side it says.** One written as `5e-6`, where the lengths before it sum to 4.9999999999999996e-6, read the far side of the boundary and said nothing. It's the near side, as documented, and `record.face` says so.
 - **A run stopped on a current where a ramp turns** (`until`) could end on 1.9 times the current a capacitor can pass, at the corner itself, or in its first instant where V starts from 1 V. It ends on the current just after the corner.
 - **A grid's `ratio` given alone keeps the default sizes.** `grid: { ratio: 1.1 }`, and `dev.regrid({ ratio: 1.1 })`, turned the grading off: 8 equal cells for the default's 54, with nothing said. With `minCells`, or at

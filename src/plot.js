@@ -490,6 +490,7 @@ function plainFields(item, known) {
     if (own === undefined ? LINECHART_STYLING.has(k) : !known.includes(own) || (own !== k && item[own] !== undefined)) continue;
     if (v !== undefined && v !== null) out[own ?? k] = own === 'label' && typeof v === 'number' ? String(v) : v;
   }
+  for (const k of known) if (!(k in out) && item[k] !== undefined && item[k] !== null) out[k] = item[k]; // (a class's getters)
   return out;
 }
 // A dash as drawn: true the chart's own, a pattern in px ('2 3', '2,3' or [2, 3]) as given; '' where the line is solid.
@@ -661,15 +662,16 @@ export function lineChart(series, opts) {
     return hi >= lo ? [lo, hi] : [NaN, NaN];
   };
   const across0 = !Number.isFinite(xa) ? [0, 1] : flat(xa, xb) ? padded(xa, xb) : [xa, xb], up0 = steady(ya, yb) ?? [-1, 1];
-  let [x0, x1] = ends(xlim, fx, across0, shown(false));
-  let [y0, y1] = ends(ylim, fy, up0, shown(true, (x) => x >= x0 && x <= x1));
+  const asGiven = (lim, f, fitted) => (lim ? lim.map((v, k) => (openEnd(v) ? fitted[k] : f(v))) : fitted);
+  let [x0, x1] = asGiven(xlim, fx, across0), [y0, y1] = asGiven(ylim, fy, up0);
   // Whether anything drawn passes through the frame: a point in it, or a line between two outside it. Where nothing does (one
   // curve above it, one below), y is fitted, then x.
   const through = () => {
     const inside = (a, b) => a >= x0 && a <= x1 && b >= y0 && b <= y1;
     if (marks.some((m) => inside(m.x, m.y))) return true;
-    return lines.some(({ x, y }) => x.some((a, i) => {
+    return lines.some(({ s, x, y }) => x.some((a, i) => {
       if (inside(a, y[i])) return true;
+      if (s.dots) return false;
       const da = x[i + 1] - a, db = y[i + 1] - y[i];
       if (!Number.isFinite(da) || !Number.isFinite(db)) return false;
       let from = 0, to = 1;
@@ -681,6 +683,10 @@ export function lineChart(series, opts) {
       return from <= to;
     }));
   };
+  if (!(x1 > x0 && y1 > y0 && through())) {
+    [x0, x1] = ends(xlim, fx, across0, shown(false));
+    [y0, y1] = ends(ylim, fy, up0, shown(true, (x) => x >= x0 && x <= x1));
+  }
   if (Number.isFinite(xa) && Number.isFinite(ya) && (xlim || ylim) && !through()) {
     if (ylim) [y0, y1] = up0;
     if (!through()) [x0, x1] = across0;

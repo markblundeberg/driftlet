@@ -250,8 +250,10 @@ function mergeMaterial(base, add, { name, at, first, species }) {
     if (key === 'species' || v === undefined) continue;
     if (base[key] === undefined) { out[key] = v; continue; }
     if (key === 'maxwellStefan' || key === 'statistics') continue;
-    if (key === 'data' && sameValue({ ...base.data, T: 0, own: 0 }, { ...v, T: 0, own: 0 })) { // (whether one was made without a T, and which numbers were given)
-      out.data = withOwn(out, ownOf({ data: v })).data;
+    if (key === 'data' && isObj(v) && isObj(base.data) && Object.keys(v).every((k) => k === 'T' || k === 'own' || !(k in base.data) || sameValue(v[k], base.data[k]))) {
+      // (two notes on where the numbers came from stand together; whether the piece was made without a T is the kit's piece's to say)
+      const { T, ...rest } = { ...v, ...base.data, T: base.data.solvent || base.data.semiconductor ? base.data.T : v.T ?? base.data.T };
+      out.data = withOwn({ data: { ...rest, ...(T !== undefined && { T }) } }, ownOf({ data: v })).data;
       continue;
     }
     need(sameValue(base[key], v), `${at}: ${whole} that differ in ${key} (${canon(base[key])} in ${first}, ${canon(v)} here): one material has one ${key}, so give them equal, or leave it out of the add-on (it is then the base's)`);

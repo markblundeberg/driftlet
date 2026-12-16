@@ -320,3 +320,19 @@ test('two pieces of one material may give a species twice with the same numbers'
   assert.equal(compile({ T: 300, library: [fermi, fermi], regions: [{ name: 'p', material: 'Si', length: 1e-7, acceptors: 1 }], contacts: { left: ohmic({ V: 0 }) } }).definition.materials.Si.statistics[0].species.length, 2);
   assert.throws(() => build({ 'Na+': { D: 5e-9, mu0: 0 } }), /that both give 'Na\+', differently/);
 });
+
+test("an add-on's note on where its numbers came from stands beside the kit's own, and the kit's changes no model", () => {
+  const c = { 'K+': 1, 'Cl-': 1 }, end = bath({ ...c, X: 1 }, { reference: 'phi', V: 0 }), water = aqueous(Object.keys(c), { epsr: 0 });
+  const add = (data) => ({ species: [{ name: 'X', z: 0, cRef: 1 }], materials: { water: { data, epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } } });
+  const def = (library) => ({ T: 310, library, regions: [{ name: 'w', material: 'water', length: 1e-5, c0: { ...c, X: 1 } }], contacts: { left: end, right: end } });
+  for (const library of [[water, add({ source: 'measured' })], [add({ source: 'measured' }), water]]) {
+    const dev = compile(def(library)), { data, T } = dev.definition.materials.water;
+    assert.deepEqual(data, { source: 'measured', solvent: 'water', T: 'device', own: 'epsr' });
+    assert.equal(T, 310);
+    assert.equal(dev.edit({ T: 300 }).definition.materials.water.T, 300, 'it still follows the device');
+  }
+  assert.throws(() => compile(def([add({ source: 'a' }), water, add({ source: 'b' })])), /that differ in data/);
+  const plain = compile(def([water, add(undefined)])), { library: _, ...bare } = plain.definition;
+  delete bare.materials.water.data;
+  assert.equal(compile(bare).solve().state.modelKey, plain.solve().state.modelKey);
+});

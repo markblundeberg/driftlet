@@ -230,10 +230,20 @@ test('lineChart: an axis end left open is the data\'s, [0, null] a floor alone',
   assert.ok(Math.min(...between) <= 100 && Math.max(...between) >= 1000, `${between}`);
   assert.ok(Math.min(...past) === 0 && Math.max(...past) === 10, `${past}`);
   assert.ok(Math.min(...through) === 2 && Math.max(...through) === 3, `${through}`);
+  // a line that crosses a frame it has no point in is zoomed on as asked; dots that miss it are no line, so they're fitted
+  const steep = { x: [0, 1, 2], y: [-1, 1, 2] }, zoomed = ticks(lineChart(steep, { ...t, xlim: [0.4, 1.5], ylim: [-0.1, 0.1] })), dots = ticks(lineChart({ x: [1, 2], y: [-1, 1], dots: true }, { ...t, ylim: [-0.1, 0.1] }));
+  assert.ok(Math.min(...zoomed) === -0.1 && Math.max(...zoomed) === 0.1, `${zoomed}`);
+  assert.ok(Math.min(...dots) === -1 && Math.max(...dots) === 1, `${dots}`);
   // far below a frame with no 0 in it, both ends are guesses
   assert.ok(Math.max(...ticks(lineChart(s, { ...t, ylim: [5000, 7000] }))) <= 25);
   refused(() => lineChart(s, { ...t, ylim: [0, 'auto'] }), /ylim must be \[lo, hi\]/);
   refused(() => lineChart(s, { ...t, ylog: true, ylim: [0, null] }), /ylim on a log axis is > 0; got \[0, null\]/);
+});
+
+test("lineChart: a series may be an object of a class, its fields getters", () => {
+  class Sweep { get x() { return [1, 2]; } get y() { return [3, 4]; } get label() { return 'a sweep'; } }
+  const t = { xlabel: 'x', ylabel: 'y' }, bare = (svg) => svg.replace(/plot-\w+-\d+/g, '');
+  assert.equal(bare(lineChart(new Sweep(), t)), bare(lineChart({ x: [1, 2], y: [3, 4], label: 'a sweep' }, t)));
 });
 
 test('lineChart: a series that names no colour isn\'t drawn in one the others have', () => {
