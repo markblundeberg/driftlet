@@ -29,9 +29,10 @@
 //   F⁺/F⁻ = e^a (its affinity), so in equilibrium both go on, in balance (∂r/∂a each at a = 0, the
 //   exchange rate). Exact for a single step (mass action, Butler–Volmer, Marcus–Hush–Chidsey); for
 //   a composite law (SRH's two captures, a rate drawn across a diffuse layer) the step's effective
-//   pair. Whatever else the fluxes don't account for, ∂N/∂t − (J_in − J_out) less the reactions'
-//   net, is made or unmade in the cell (a light, a port's held level), with ∂N/∂t from the last result
-//   given if time has passed since.
+//   pair; a light's events at its rate. Whatever else the fluxes don't account for, ∂N/∂t − (J_in − J_out) less the reactions'
+//   net, is made or unmade in the cell (a port's held level).
+// - Through a transient's frames the dots hop, react and arrive at the new result's rates. Those are the time's end's, so
+//   what the dots then stand for on average (carried with them, "stands") is a little off its N: that is made or unmade as they get there.
 // - Where a species is dense, dots would crowd: a cell that would hold more than `cap` of them is
 //   drawn as a sea instead (its concentration, shaded), which holds no dots but exchanges them with
 //   its neighbours as a contact's reservoir does. So a junction shows its majority carriers as seas
@@ -40,6 +41,7 @@ import { GAS_CONSTANT } from './constants.js';
 import { ownerOf, fromAnotherCopy, anotherCopy } from './api.js';
 import { stateModel } from './carry.js';
 import { affine } from './assemble.js';
+import { levelAt } from './layout.js';
 import { gradedAt } from './definition.js';
 import { KitError, need, isObj, options } from './kit-error.js';
 
@@ -82,6 +84,15 @@ function view(r, what) {
   const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {}), acc = new Float64Array(2);
   for (const ch of L.channels) {
     const link = /^(c?link)@(\w+):(\d+)$/.exec(ch.id);
+    if (ch.lamp >= 0 && ch.law) {
+      // (a light only makes, and unmakes what it bleaches)
+      const rate = ch.law.value(ch.params, ch.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), new Float64Array(ch.inputs.length)) * ch.scale * Vhat[ch.lamp];
+      for (const e of ch.ends) {
+        const p = levelAt(L, e.row);
+        if (p && p.species < species.length && e.stoich !== 0) (e.stoich > 0 ? made : unmade)[species[p.species].name][p.node] += Math.abs(e.stoich) * rate;
+      }
+      continue;
+    }
     if (!(link || /^((rx|bv|pbv)\d+|plink)@/.test(ch.id)) || !ch.law || !ch.affinity) continue;
     const x = ch.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), slope = new Float64Array(x.length);
     const k = ch.affinity.input, a = x[k] * ch.affinity.sign, rate = ch.law.value(ch.params, x, slope) * ch.scale;
@@ -105,15 +116,10 @@ function view(r, what) {
   return {
     x: r.x, region: r.region, regions: spec.regions, species, c: r.c, mu: r.mu, D, flux: r.flux, T: model.RT / GAS_CONSTANT, time: r.time ?? 0,
     interfaces, contacts, made, unmade,
+    // the nodes where a port holds each species' level, at whatever rate that takes
+    held: Object.fromEntries(species.map((sp, i) => [sp.name, new Set(spec.ports.flatMap((p) => (p.links[i]?.type === 'equilibrium' ? p.nodes.map((n) => n.g) : [])))])),
   };
 }
-// a row's level: { node, species } of a solved level's row or a held one's readback (readout.js's)
-function levelAt(L, row) {
-  if (row < L.n) return L.kind[row] === 'level' && L.species[row] >= 0 ? { node: L.node[row], species: L.species[row] } : null;
-  const rb = L.readbacks[row - L.n];
-  return rb.kind === 'supply' && rb.species >= 0 ? { node: rb.node, species: rb.species } : null;
-}
-
 // (d/2)/sinh(d/2) = √(B(d)B(−d)).
 const shape = (d) => {
   const a = Math.abs(d) / 2;
@@ -259,7 +265,7 @@ export function particles(r, opts) {
     });
   }
 
-  function fields(sol, nm, prev) {
+  function fields(sol, nm, prev, resample) {
     const c = sol.c[nm], mu = sol.mu[nm], D = sol.D[nm], J = sol.flux[nm], RT = GAS_CONSTANT * sol.T;
     const N = amounts(sol, nm), w = swarm.weight[nm];
     const on = Uint8Array.from(lattice, (cl) => (c[cl.mid] >= 0 ? 1 : 0));
@@ -314,8 +320,9 @@ export function particles(r, opts) {
     }
     // Made and unmade in each cell (mol/(m²·s)): by the reactions' one-way rates (view: so in
     // equilibrium both go on, in balance), and whatever else the fluxes don't account for,
-    // ∂N/∂t − (J_in − J_out) less the reactions' net (a light, a port's links), with ∂N/∂t from the
-    // last result if time has passed since.
+    // ∂N/∂t − (J_in − J_out) less the reactions' net. Over a time passed since the last result, ∂N/∂t is
+    // their difference's, which the rates at its end don't balance: only what a port holding the level
+    // makes there is taken so, and the rest is made up at that time's end (settle).
     const made = new Float64Array(nc), unmade = new Float64Array(nc);
     lattice.forEach((cl, K) => {
       for (let g = cl.a; g <= cl.b; g++) {
@@ -326,13 +333,20 @@ export function particles(r, opts) {
     const dt = prev && sol.time > prev.time ? sol.time - prev.time : Infinity;
     for (let K = 0; K < nc; K++) {
       if (!on[K]) continue;
+      if (Number.isFinite(dt)) {
+        let held = false;
+        for (let g = lattice[K].a; g <= lattice[K].b; g++) held ||= sol.held[nm].has(g);
+        if (!held) continue;
+      }
       const rest = (Number.isFinite(dt) ? (N[K] - prev.N[K]) / dt : 0) + up[K + 1] - down[K + 1] - (up[K] - down[K]) - (made[K] - unmade[K]);
       if (rest > 0) made[K] += rest;
       else unmade[K] -= rest;
     }
     // Where in a cell a dot sits: in a node's box, chosen by its share of the cell's amount.
     const share = Float64Array.from(x, (_, g) => (c[g] > 0 ? c[g] * box[g] : 0));
-    return { N, on, sea, left, right, face, up, down, made, unmade, share, time: sol.time };
+    // what the dots there are stand for on average (mol/m²; mean, below, carries it through a step), and how long until they should stand for N
+    const stands = N.map((n, K) => (!prev || resample || prev.sea[K] || !prev.on[K] ? n : prev.stands[K]));
+    return { N, on, sea, left, right, face, up, down, made, unmade, share, time: sol.time, stands, due: resample ? Infinity : dt };
   }
 
   /**
@@ -358,10 +372,10 @@ export function particles(r, opts) {
     need(!(total > MAX), `particles: this would draw ${total.toPrecision(2)} dots; give a larger weight, or a cap (dense cells as seas)`);
     for (const nm of names) {
       const was = S[nm];
-      S[nm] = fields(sol, nm, was);
+      S[nm] = fields(sol, nm, was, resample);
       const F = S[nm], w = swarm.weight[nm];
       swarm.sea[nm] = F.sea;
-      const before = (K) => (!was || was.sea[K] || !was.on[K] ? 0 : was.N[K] / w);
+      const before = (K) => (!was || was.sea[K] || !was.on[K] ? 0 : was.stands[K] / w);
       swarm.dots = swarm.dots.filter((d) => {
         if (d.species !== nm) return true;
         if (!F.on[d.cell] || F.sea[d.cell]) return false;
@@ -420,6 +434,63 @@ export function particles(r, opts) {
     swarm.events = [];
     need(dt !== Infinity, 'particles: step(dt) takes a finite time (s), got Infinity');
     if (!(dt > 0)) return swarm;
+    const { due } = S[names[0]], first = due <= dt * (1 + 1e-9) ? Math.min(due, dt) : dt;
+    move(first, maxHops);
+    for (const nm of names) S[nm].due -= first;
+    if (first === due || S[names[0]].due <= 0) settle();
+    if (dt - first > 1e-9 * dt) move(dt - first, maxHops);
+    return swarm;
+  }
+  // The time to the result is up: the dots are a sample of its N. Its rates are those at the time's end, so what they left the dots
+  // short of N, or over it, on average, is made or unmade now.
+  function settle() {
+    for (const nm of names) {
+      const F = S[nm], w = swarm.weight[nm];
+      F.due = Infinity;
+      swarm.dots = swarm.dots.filter((d) => {
+        if (d.species !== nm || !(random() * F.stands[d.cell] > F.N[d.cell])) return true;
+        swarm.events.push({ species: nm, kind: 'unmade', x: d.x });
+        return false;
+      });
+      F.N.forEach((n, K) => {
+        if (F.on[K] && !F.sea[K]) for (let j = poisson(Math.max(0, n - F.stands[K]) / w); j > 0; j--) {
+          const d = dot(nm, K);
+          swarm.dots.push(d);
+          swarm.events.push({ species: nm, kind: 'made', x: d.x });
+        }
+      });
+      F.stands = Float64Array.from(F.N);
+    }
+  }
+  // What the dots of a species stand for on average, after dt at the rates in F: dm/dt = A m + b over the cells, A tridiagonal
+  // (a dot's hops and its end), b what is made and walks in. L-stable, second order (SDIRK2), in 24 equal steps.
+  function mean(F, dt) {
+    const h = dt / 24, gamma = 1 - Math.SQRT1_2, free = (K) => K >= 0 && K < nc && F.on[K] && !F.sea[K] && F.N[K] > 0;
+    const lo = new Float64Array(nc), di = new Float64Array(nc), hi = new Float64Array(nc), b = new Float64Array(nc), m = Float64Array.from(F.stands);
+    for (let K = 0; K < nc; K++) {
+      if (!free(K)) { if (F.sea[K] || !F.on[K]) m[K] = F.N[K]; continue; }
+      di[K] = -((F.right[K + 1] ? F.up[K + 1] : 0) + (F.left[K] ? F.down[K] : 0) + F.unmade[K]) / F.N[K];
+      b[K] = F.made[K];
+      if (F.left[K] === OUTSIDE) b[K] += F.up[K]; else if (F.left[K] && free(K - 1)) lo[K] = F.up[K] / F.N[K - 1];
+      if (F.right[K + 1] === OUTSIDE) b[K] += F.down[K + 1]; else if (F.right[K + 1] && free(K + 1)) hi[K] = F.down[K + 1] / F.N[K + 1];
+    }
+    // (Thomas, its factors kept)
+    const c = new Float64Array(nc), p = new Float64Array(nc), g = gamma * h;
+    for (let K = 0; K < nc; K++) { p[K] = 1 - g * di[K] + (K ? g * lo[K] * c[K - 1] : 0); c[K] = (-g * hi[K]) / p[K]; }
+    const slope = (y) => {
+      const k = new Float64Array(nc);
+      for (let K = 0; K < nc; K++) k[K] = (b[K] + di[K] * y[K] + (lo[K] ? lo[K] * y[K - 1] : 0) + (hi[K] ? hi[K] * y[K + 1] : 0) + (K ? g * lo[K] * k[K - 1] : 0)) / p[K];
+      for (let K = nc - 2; K >= 0; K--) k[K] -= c[K] * k[K + 1];
+      return k;
+    };
+    for (let j = 0; j < 24; j++) {
+      const k1 = slope(m), k2 = slope(m.map((v, K) => v + h * (1 - gamma) * k1[K]));
+      for (let K = 0; K < nc; K++) m[K] = Math.max(0, m[K] + h * ((1 - gamma) * k1[K] + gamma * k2[K]));
+    }
+    return m;
+  }
+  // a time dt at the rates in S
+  function move(dt, maxHops) {
     const fast = {}, saved = {};
     for (const nm of names) {
       const F = S[nm];
@@ -472,6 +543,7 @@ export function particles(r, opts) {
         }
       }
     }
+    for (const nm of names) S[nm].stands = mean(S[nm], dt);
     const keep = [];
     for (const d of swarm.dots) if (!fast[d.species][d.cell] && walk(d, dt, maxHops, fast[d.species])) keep.push(d);
     for (const [d, t] of born) if (walk(d, dt - t, maxHops, fast[d.species])) keep.push(d);
@@ -485,7 +557,6 @@ export function particles(r, opts) {
       });
     }
     swarm.time += dt;
-    return swarm;
   }
 
   // A dot's hops for a time dt (Gillespie's: exact for rates held fixed): whether it's still in.

@@ -859,3 +859,10 @@ function proportional(x, y, constantFree) {
   const scaled = { form: { slots: y.form.slots, weights: y.form.weights.map((w) => w * ratio) }, drive: y.drive.map(([t, w]) => [t, w * ratio]), constant: constantFree ? x.constant : y.constant * ratio };
   return differ(x, scaled, 1);
 }
+
+// a row's level: { node, species } of a solved level's row or a held one's readback (readout.js's)
+export function levelAt(L, row) {
+  if (row < L.n) return L.kind[row] === 'level' && L.species[row] >= 0 ? { node: L.node[row], species: L.species[row] } : null;
+  const rb = L.readbacks[row - L.n];
+  return rb.kind === 'supply' && rb.species >= 0 ? { node: rb.node, species: rb.species } : null;
+}

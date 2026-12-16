@@ -379,7 +379,8 @@ Maxwell–Stefan mixtures, which have no one D.
   step and is then drawn afresh, so a step far longer than the hop time costs little and is still
   a sample (only its dots' paths are lost). A NaN or negative dt (a first frame, a clock that
   stepped back) moves nothing.
-- `update(r)` takes a new result. On a transient's frames, the dots move on at the new rates.
+- `update(r)` takes a new result. On a transient's frames, the dots move on at the new rates,
+  and once stepped as long as the results are apart (`step(by)`) they stand for the new one, however long the frame.
   With `{ resample: true }`, for a jump between steady states only (never a transient's frames,
   whose path it would lose), each cell's dots are thinned or added to by the change in what it
   should hold, which keeps them a Poisson sample while moving as few as can be. A result on

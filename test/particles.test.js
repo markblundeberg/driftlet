@@ -83,6 +83,47 @@ test('where a species decays, the dots are unmade at its rate, and they fill the
   assert.ok(events.made < 3, `${events.made} dots made`);
 });
 
+// (dots of 400 seeded swarms followed over a transient's frames: the mean in each cell, and the dots made and unmade on the way)
+const followed = (from, frames, opts) => {
+  const M = 400, hist = new Float64Array(opts.cells), events = { made: 0, unmade: 0 };
+  let want;
+  for (let j = 0; j < M; j++) {
+    const sw = particles(from, { ...opts, random: seeded(7919 * (j + 1)) });
+    let t = from.time;
+    for (const r of frames) {
+      sw.update(r).step(r.time - t);
+      t = r.time;
+      for (const ev of sw.events) if (ev.kind in events) events[ev.kind] += 1 / M;
+    }
+    for (const d of sw.dots) hist[d.cell] += 1 / M;
+    want = sw.expected('X');
+  }
+  hist.forEach((n, K) => within(n, want[K], `${frames.length} frames, cell ${K}`, Math.sqrt(want[K] / M)));
+  return events;
+};
+const framesOf = (dev, by, n) => { const from = dev.advance({ by: by * 1e-6 }), out = [from]; for (let k = 0; k < n; k++) { const r = dev.advance({ from: out.at(-1), by }); assert.ok(r.ok, r.reason); out.push(r); } return [from, out.slice(1)]; };
+
+test('through a transient the dots are its concentration however long a frame is: a decay, X = 0, c = 1 + 99 e^(−t)', () => {
+  const dev = compile({ T, species: [{ name: 'X', z: 0, cRef: 1 }], materials: { gel: { epsr: 0, species: { X: { D: 1e-10, mu0: 0 } } } },
+    regions: [{ name: 'gel', material: 'gel', length: 1e-3, c0: { X: 100 } }], bulkReactions: [{ equation: 'X = 0', kf: { gel: 1 } }],
+    contacts: { left: { phi: 'uncharged' }, right: { phi: 'uncharged' } } });
+  for (const [by, n] of [[1, 1], [0.2, 5], [3, 1]]) {
+    const [from, frames] = framesOf(dev, by, n);
+    assert.ok(Math.abs(frames.at(-1).c.X[0] / (1 + 99 * Math.exp(-by * n)) - 1) < 2e-3);
+    const { made, unmade } = followed(from, frames, { dots: 300, cells: 3 });
+    // (each dot decays at 1/s, so ∫c dt decay; and 1 mol/(m³·s) is made)
+    if (by < 2) assert.ok(made < 0.06 * 300 && Math.abs(unmade / (300 * (0.01 + 0.99 * (1 - Math.exp(-1)))) - 1) < 0.1, `${by} s a frame: ${made} made, ${unmade} unmade`);
+  }
+});
+
+test('through a transient of diffusion alone, the dots fill each cell as it does, and all but none are made or unmade', () => {
+  const L = 1e-4, dev = compile({ ...gel(L), regions: [{ name: 'gel', material: 'gel', length: L, c0: { X: 0.1 } }] });
+  for (const [by, n] of [[1, 1], [1, 4], [0.2, 5]]) { // (L²/D = 10 s)
+    const [from, frames] = framesOf(dev, by, n), { made, unmade } = followed(from, frames, { weight: L / 400, cells: 10 });
+    assert.ok(made + unmade < 4, `${n} frames of ${by} s: ${made} made, ${unmade} unmade`);
+  }
+});
+
 test('across a membrane, the dots crossing each way are its one-way fluxes, in Ussing\'s ratio', () => {
   const OUT = { 'K+': 5, 'Cl-': 5 }, IN = { 'K+': 140, 'Cl-': 140 }, VT = RT / FARADAY;
   for (const V of [-0.05, 0.03]) {
