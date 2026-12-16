@@ -137,3 +137,15 @@ test('a little silver plated from 10 µM: 1 mV or 100, its first 10 µs are said
     assert.ok(rounds > 0 && rounds < 4, `${rounds} grids`);
   }
 });
+
+test('an insertion film 1 mV off its voltage: the Li⁺ that enters its first cell, five times too much at 10 µs, is said', () => {
+  const cMax = 25000, E0 = 2.8, start = 0.01 * cMax;
+  const film = (grid) => compile({ T, species: [{ name: 'e-', z: -1, cRef: cMax }, { name: 'Li+', z: 1, cRef: cMax }],
+    materials: { WO3: { epsr: 0, species: { 'e-': { D: 1e-11, mu0: 0 }, 'Li+': { D: 1e-16, mu0: -E0 * F } }, statistics: [{ type: 'redlich-kister', species: ['Li+'], cMax, A: [-F / 2] }, { type: 'lattice', species: ['e-'], cMax }] } },
+    regions: [{ name: 'film', material: 'WO3', length: 3e-7, c0: { 'Li+': start, 'e-': start } }],
+    contacts: { left: ohmic({ carriers: ['e-'], V: 3, phi: 'uncharged' }), right: { V: 0, terminal: 'Li+', species: { 'Li+': 'equilibrium', 'e-': 'blocked' }, phi: 'uncharged' } }, grid });
+  const run = (dev) => dev.advance({ from: dev.solve(), by: 1e-5, V: { left: 3.001 } }), coarse = run(film({ hmin: 1e-9, hmax: 6e-9 })), fine = run(film({ hmin: 1e-11, hmax: 6e-9 }));
+  assert.ok(coarse.terminals.left.current / fine.terminals.left.current > 3, `${coarse.terminals.left.current} for ${fine.terminals.left.current}`);
+  assert.deepEqual(fronts(coarse).map((w) => [w.species, w.side]), [['Li+', 'right']]);
+  assert.deepEqual(fronts(fine), []);
+});

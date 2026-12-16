@@ -1429,7 +1429,7 @@ A small step's front can be the entire reading: 1 mV on a silver electrode, or t
 So its size isn't asked (`trapped`). Compare the first flow with those of the same species along the region
 and with the others at that surface. Keep it above 5% of both and clear of round-off. An ion's has to be a part of the current the ions carry.
 A resistance in series hides a front, as in a thin salt film or a car battery at 260 A. So what the first cell dissipates, or half of it would at the rate the surface
-takes the species, has to be a tenth of the device's. On the docs' devices the fronts that mattered had over a fifth, and those that didn't (under 0.3% off) at most 1.3%.
+takes the species, has to be 3% of the device's. On the docs' devices the fronts that mattered had 6.6% and more (a WO₃ film 1 mV off its voltage, its current 5 times too large), and those that didn't (under 0.3% off) at most 1.3%.
 Where a plate covers the end and its neighbour, what the ions carry together must fall too: two cations changing places in a full pore charge nothing.
 The flow is the whole one, so a small step on top of a standing current through that end can go unsaid.
 At early times the share reaching the next cell grows as $`Dt/h^2`$, so its square root gives the scale for a finer grid.

@@ -1026,7 +1026,7 @@ function saltVoltage(model, u, uLo, Vhat, time, { cells, endLoss }) {
 // Measured: Cottrell's step reads its flux at 0.95 of exact at a share of 0.44, 0.78 at 0.78, 0.53 at 0.92
 // and 0.18 at 0.99, so FRONT_SHARE is about 6% low. It judges the moment: the error goes as the front leaves
 // the cell, and so does this. A steady state's (a reaction layer thinner than the cell) is grid-voice.js's.
-const FRONT_SHARE = 0.5, FRONT_STEP = 0.05, FRONT_MAIN = 0.05, FRONT_LEAST = 1e-9, FRONT_LOSS = 0.1;
+const FRONT_SHARE = 0.5, FRONT_STEP = 0.05, FRONT_MAIN = 0.05, FRONT_LEAST = 1e-9, FRONT_LOSS = 0.03;
 const surfaceCache = new WeakMap();
 // the (node, species) pairs a reading at a surface takes
 function surfacesOf(model) {
