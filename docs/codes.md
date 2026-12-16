@@ -8,7 +8,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | Code | What to write |
 | --- | --- |
 | `grid.error`, `grid.drift`, `grid.debye` | a finer grid where the message says: `dev.regrid(w.regrid)` where the warning has a `regrid`, else that region's `grid: { hmin, hmax }`, at first a quarter of what they were |
-| `grid.depleted`, `grid.front` | the same, at the end it names: a smaller `hmin` there (a front also passes by itself) |
+| `grid.depleted`, `grid.front` | a smaller `hmin` at the end it names. For `grid.front`, compare at the same time or frequency on `dev.regrid(w.regrid)` |
 | `grid.layer` | the other way: a longer first cell (`hLeft` or `hRight`, `hmin`) beside a face with `diffuse`, or an `epsr` and no `diffuse` |
 | `grid.salt-end` | repeat the current history on `dev.regrid(warning.regrid)` and compare voltages at the same time |
 | `statistics.degenerate` | `statistics: [{ type: 'fermi-dirac', species: ['e-'] }]` on the material, or a lower doping |

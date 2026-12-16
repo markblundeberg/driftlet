@@ -38,9 +38,13 @@ Notes:
   how far off it is**, code `grid.debye`: "the impedance reads 400 times too small at 1 Hz, and is over 2% off up
   to 10000 Hz", with a `regrid` that mends it. A plate at its zero of charge holds no layer for a `solve` to warn of,
   and all of one in its response, so read this call's own `warnings`. `stability()` says the same of a mode such a layer slows.
-- **The grid must also resolve how far the signal reaches, and nothing warns of that.** In a porous
+- **The grid must also resolve how far the signal reaches.** In a porous
   electrode, $`\sqrt{\kappa/(\omega C a)}`$; at an electrode, the diffusion length
-  $`\sqrt{2D/\omega}`$ at the highest frequency.
+  $`\sqrt{2D/\omega}`$ at the highest frequency. When a substantial part of the oscillating flow dies
+  away and lags within the first two cells at a surface, `grid.front` with `signal: true` gives an approximate
+  frequency limit (`f`, Hz). A porous electrode can look like a single capacitor above it, with a phase near
+  −90° where it should be −45°. Repeat on `dev.regrid(warning.regrid)` and compare. This check is for
+  `f` and `omega`, and can miss a small branch of the current or a front inside the device.
 - **A strictly neutral bulk has no displacement current of its own.** Above the frequency where
   it would set in (`r.neutralBulk` reads it), a warning says so, code `impedance.neutral-bulk`.
 - **The response inside, `profiles: true`.** Each point's `profile` holds the complex small

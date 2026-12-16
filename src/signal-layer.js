@@ -21,6 +21,10 @@
 // signalWarning(model, layers, error, told, words) → a warning, grid.debye with signal: true, sized, with a regrid, of the
 // layers no grid.debye in told speaks of, or null where they leave the reading within SIGNAL_ERROR.
 //
+// signalFront(fronts, pairs, ws, x, xLo, pins, omega, power) keeps the least resolved charging front per region
+// in fronts (Map). pairs: conditions.js frontCells. power: |δV̂ δI/F| at the driven terminal.
+// frontWarning(model, front) → grid.front with signal: true and a regrid for the highest unresolved frequency.
+//
 // Linear and quasi-static (the levels flat across the layer), so it is right where the state's own layer is weak; where
 // one is strong the state's caution speaks.
 import { FARADAY, EPS0 } from './constants.js';
@@ -28,6 +32,7 @@ import { addTerm } from './kernels/sum.js';
 import { gradedAt } from './definition.js';
 import { wording, named } from './names.js';
 import { fig, figLength, spots } from './plain-words.js';
+import { cutCells } from './grid.js';
 import { layeredGrid } from './grid-voice.js';
 import { layerKind } from './conditions.js';
 
@@ -100,17 +105,50 @@ export function signalLayers(model, ws) {
 }
 
 const acc = new Float64Array(2);
-export function layerCharge(layer, ws, x, xLo, pins, out = [0, 0]) {
+function response(terms, ws, x, xLo, pins, out) {
   for (const [k, part] of [[0, 're'], [1, 'im']]) {
     acc[0] = acc[1] = 0;
-    for (const st of layer.stores) for (let q = 0; q < st.inputs.length; q++) {
-      const { form, drive } = st.inputs[q], slope = st.charge * ws.slopes[st.offset + q];
+    for (const st of terms) for (let q = 0; q < st.inputs.length; q++) {
+      const { form, drive } = st.inputs[q], slope = (st.charge ?? st.scale) * ws.slopes[st.offset + q];
       for (let j = 0; j < form.slots.length; j++) addTerm(acc, form.weights[j] * slope, x[part][form.slots[j]], xLo[part][form.slots[j]]);
       if (pins >= 0) for (const [t, w] of drive) addTerm(acc, w * slope, x[part][pins + t], xLo[part][pins + t]);
     }
     out[k] = acc[0] + acc[1];
   }
   return out;
+}
+export function layerCharge(layer, ws, x, xLo, pins, out = [0, 0]) {
+  return response(layer.stores, ws, x, xLo, pins, out);
+}
+
+// On a uniform line the successive fluxes have ratio r with (1−r)²/r = iωh²/D.
+// At |ωh²/D| = 0.65 the complex impedance is about 8% off. A real decay alone can be a steady leak.
+const FRONT_LIMIT = 0.65;
+export function signalFront(fronts, pairs, ws, x, xLo, pins, omega, power) {
+  for (const { r, i, node, g, side, c, next, charging } of pairs) {
+    const [a, b] = response([c], ws, x, xLo, pins, [0, 0]), [u, v] = response([next], ws, x, xLo, pins, [0, 0]);
+    const first = Math.hypot(a, b), past = Math.hypot(u, v);
+    if (!(past < 0.6 * first && b * u - a * v > 0.4 * first * past)) continue;
+    const depth = ((a - u) * (a - u) + (b - v) * (b - v)) / (first * past);
+    if (!(depth > FRONT_LIMIT && Number.isFinite(depth))) continue;
+    // Count a substantial part of the response, including a distributed plate's end half-box in parallel.
+    const q = c.affinity.input, conductance = Math.abs(c.scale * ws.slopes[c.offset + (q < 0 ? c.inputs.length + q : q)]);
+    if (!(first * first * (charging ? Math.max(1, depth / 2) : 1) > 0.1 * power * conductance)) continue;
+    const old = fronts.get(r), f = Math.min(old?.f ?? Infinity, omega * FRONT_LIMIT / (2 * Math.PI * depth));
+    if (old && old.depth >= depth) old.f = f;
+    else fronts.set(r, { i, node, g, side, f, depth, omega, share: 1 - past / first });
+  }
+}
+
+export function frontWarning(model, { i, node, g, side, f, depth, omega, share }) {
+  const { spec, definition } = model, where = wording(spec).at(node), species = spec.species[i].name, cell = spec.grid.segLength[g];
+  const cut = cutCells(definition, spec, node, cell * Math.max(1e-4, 0.2 / Math.sqrt(depth)));
+  return {
+    code: 'grid.front', signal: true, where, species, node, x: spec.grid.x[node], side, cell, f, share, severity: share,
+    message: `Above about ${fig(f)} Hz the grid is too coarse to show how far the signal reaches at ${where}. The impedance can look too much like a capacitor, with a phase too close to −90°.`,
+    fix: `${cut.words} and compare the impedance again.`, regrid: cut.regrid,
+    detail: `At ${fig(omega / (2 * Math.PI))} Hz the oscillating flow of ${species} loses ${fig(100 * share)}% of its amplitude from the first cell to the next. The first cell is ${figLength(cell)} long. The frequency limit is an estimate for a signal spreading by diffusion.`,
+  };
 }
 
 export function signalError(layers, charges, over) {

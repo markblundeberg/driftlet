@@ -163,7 +163,7 @@
 import { told, namedError } from './names.js';
 import { optionsProblem } from './options.js';
 import { atCall } from './carry.js';
-import { outside, cautions } from './conditions.js';
+import { outside, cautions, frontCells } from './conditions.js';
 import { solution } from './readout.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
@@ -175,7 +175,7 @@ import { pairResolution, lendFlow } from './row-floor.js';
 import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './linear-analysis.js';
 import { slotReadouts, impedanceShapes } from './mode-shapes.js';
 import { fig } from './plain-words.js';
-import { signalLayers, layerCharge, signalError, signalWarning, SIGNAL_ERROR } from './signal-layer.js';
+import { signalLayers, layerCharge, signalError, signalWarning, signalFront, frontWarning, SIGNAL_ERROR } from './signal-layer.js';
 
 const OPTIONS = {
   terminals: ['right'], profiles: false, laws: true, probe: true, rtol: 1e-13, xtol: 1e-12, maxSteps: 8, currentTol: 1e-6,
@@ -295,6 +295,7 @@ function impedanceWarnings(model, state, out, signal) {
     const layered = signalWarning(model, layers, worst, warnings, { what: 'The impedance reads', reads: ['small', 'large'], at: laplace ? '' : ` at ${hertz(worst.omega)}`, more: laplace || !(upTo > worst.omega) ? '' : `, and is over ${100 * SIGNAL_ERROR}% off up to ${hertz(upTo)}` });
     if (layered) warnings.push(layered);
   }
+  for (const front of signal?.fronts.values() ?? []) warnings.push(frontWarning(model, front));
   return warnings;
 }
 
@@ -339,7 +340,9 @@ function heldToo(model, state, options, out) {
   });
   for (const key of ['factorizations', 'refinementSteps']) out.diagnostics[key] += held.diagnostics[key];
   const { fault, reason, ...rest } = out, a = out.signal, b = held.signal;
-  return { ...rest, signal: { ...(b.worst && !(b.worst.size <= a.worst?.size) ? b : a), upTo: Math.max(a.upTo, b.upTo) }, ...verdict(out.points, out.causes) };
+  const fronts = new Map(a.fronts);
+  for (const [r, front] of b.fronts) if (!(front.depth <= fronts.get(r)?.depth)) fronts.set(r, front);
+  return { ...rest, signal: { ...(b.worst && !(b.worst.size <= a.worst?.size) ? b : a), fronts, upTo: Math.max(a.upTo, b.upTo) }, ...verdict(out.points, out.causes) };
 }
 
 // whether every point is ok, and where one isn't, the first's reason, and how many (without it the public result said only
@@ -743,7 +746,8 @@ function impedanceRun(model, state, options = {}) {
   // How far the layers of charge the response drives put Z off where the grid is too coarse for them (signal-layer.js):
   // its worst frequency's, and the highest it passes SIGNAL_ERROR at. (At a rate left of the axis Z can be at a pole, its
   // share of anything there no error: not judged.)
-  const layers = k === 1 ? signalLayers(model, ws) : [], signal = { layers, worst: null, upTo: 0 }, held0 = held[0];
+  const layers = k === 1 ? signalLayers(model, ws) : [], signal = { layers, worst: null, upTo: 0, fronts: new Map() }, held0 = held[0];
+  const pairs = k === 1 && !rateRe ? frontCells(model) : [];
   const judgeLayers = (q, sr, w) => {
     const over = [sr, w], dr = held0 >= 0 ? x.re[held0] + xLo.re[held0] : 1, di = held0 >= 0 ? x.im[held0] + xLo.im[held0] : 0;
     cdiv(1, 0, dr, di, zq);
@@ -958,6 +962,10 @@ function impedanceRun(model, state, options = {}) {
       }
     }
     if (layers.length && sAbs > 0 && sr >= 0) judgeLayers(q, sr, w);
+    if (pairs.length && w > 0) {
+      const voltage = held0 < 0 ? 1 : Math.hypot(x.re[held0] + xLo.re[held0], x.im[held0] + xLo.im[held0]);
+      signalFront(signal.fronts, pairs, ws, x, xLo, n, w, voltage * voltage * Math.hypot(Y.re[q], Y.im[q]) * model.VT / FARADAY);
+    }
     if (Z && held[0] >= 0) { Z.re[q] = Zdirect[0]; Z.im[q] = Zdirect[1]; } // (δV/δI itself)
     else if (Z) {
       const yr = Y.re[q], yi = Y.im[q];

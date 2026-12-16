@@ -2,6 +2,7 @@
 // is in series with the wall. At early times the sealed end is many diffusion lengths away.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { problems } from './page-words.js';
 import { compile, FARADAY as F, GAS_CONSTANT as R } from '../src/index.js';
 
 const T = 300, VT = R * T / F, D = 1e-9, c = 100, area = 1e8, C = 0.2;
@@ -42,4 +43,35 @@ test('the first 100 fs of the transistor gate ramp, both contacts charging the g
   assert.ok(r.terminals.left.current / fine.terminals.left.current > 1.4);
   assert.deepEqual(fronts(r).map((w) => w.side), ['left', 'right']);
   assert.deepEqual(fronts(ramp(dev, 1e-10)), []);
+});
+
+test('a distributed line at high frequency, phase and magnitude are mended by the warning’s grid', () => {
+  // Z = coth(kL)/(σk), k² = iω/spread. Even at 1 Hz Re(kL) > 12, so coth is 1 to ten places.
+  const off = (z, j, f) => {
+    const a = Math.sqrt(spread / (4 * Math.PI * f)) / sigma;
+    return Math.hypot(z.Z.re[j] / a - 1, z.Z.im[j] / a + 1) / Math.SQRT2;
+  };
+  for (const side of ['left', 'right']) {
+    const dev = pore(side), s = dev.solve(), high = [1e5, 1, 3e3, 1e4, 1e3];
+    const read = (f, d = dev) => d.impedance({ from: d === dev ? s : d.solve(), terminal: 'wall', f });
+    for (const f of [1, 100, 1e3, 2e3, 3e3, 1e4, 1e5, 1e6]) {
+      const z = read(f), [w] = fronts(z);
+      assert.equal(!!w, off(z, 0, f) > 0.06, `${side} at ${f} Hz: ${off(z, 0, f)}`);
+    }
+    const z = read(high), [w, another] = fronts(z);
+    assert.equal(another, undefined);
+    assert.deepEqual(problems(w), []);
+    assert.ok(w.signal && w.side === side && w.share > 0.95);
+    assert.match(w.message, /Hz.*phase.*−90°/);
+    const behind = dev.solve({ from: s, R: { wall: 1e-3 } });
+    const hidden = dev.impedance({ from: behind, terminal: 'wall', f: 1e5 });
+    assert.deepEqual(fronts(hidden), []);
+    assert.ok(Math.abs(hidden.Z.re[0] / 1e-3 - 1) < 1e-3);
+    const onset = off(read(w.f), 0, w.f);
+    assert.ok(onset > 0.05 && onset < 0.1, `${w.f} Hz, off ${onset}`);
+    assert.ok(Math.atan2(z.Z.im[0], z.Z.re[0]) * 180 / Math.PI < -85);
+    const fine = read(high, dev.regrid(w.regrid));
+    assert.deepEqual(fronts(fine), []);
+    high.forEach((f, j) => assert.ok(off(fine, j, f) < 0.015, `${side}, ${f} Hz, off ${off(fine, j, f)}`));
+  }
 });
