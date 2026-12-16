@@ -470,6 +470,7 @@ import { stateCurrent } from './state-current.js';
 import { energyMeter } from './energy.js';
 import { solution } from './readout.js';
 import { c0At, c0Given, c0Shaped } from './definition.js';
+import { stepSums } from './step-sums.js';
 import { spreadOver } from './host.js';
 import { VISIBLE, fig, figVolts } from './plain-words.js';
 import { fellTowardZero, leastOfMost, ranDown, alike, rampDepletion } from './depletion.js';
@@ -1830,7 +1831,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     return into;
   }
-  function estimate() {
+  function estimate(h, q, q1, rest) {
     currentLimited = false;
     let error = statesError(candidate, fine, fine);
     for (let k = 0; k < coarseI.length; k++) {
@@ -1858,7 +1859,27 @@ function attemptRun(model, state, drive, options, control, leases) {
     // For equal half steps the BE endpoint difference is half the coarse local
     // error. The smooth BDF2 cubic defect gives a smaller multiplier for ratios
     // up to two. Use the conservative factor for both methods and for readouts.
-    return 2 * error;
+    return 2 * overSums(error, sums.halves(h, q, q1, ratesOf(candidate, coarseI, coarseX), middleX, ratesOf(fine, eqn.current, fineX), rest, sumFloors(h, fine)));
+  }
+  // The sums a run adds up, its terminals' charges and their work, judged with the step (step-sums.js): the rates at a solved
+  // point (each terminal's current, and ΣV·I), and what a sum can resolve (the currents' atol, the charges' round-off)
+  const sums = stepSums(nT, stepRtol, state?.history?.milne?.sums), coarseX = new Float64Array(nT + 1), middleX = new Float64Array(nT + 1), fineX = new Float64Array(nT + 1), floorX = new Float64Array(nT + 1);
+  const voltsAt = (point, t) => (L.terminalSlot[t] >= 0 ? point.u[L.terminalSlot[t]] + point.uLo[L.terminalSlot[t]] : point.V[t]) * model.VT;
+  function ratesOf(point, current, into) {
+    into[nT] = 0;
+    for (let t = 0; t < nT; t++) { into[t] = current[t]; into[nT] += voltsAt(point, t) * current[t]; }
+    return into;
+  }
+  function sumFloors(h, point) {
+    floorX[nT] = 0;
+    for (let t = 0; t < nT; t++) { floorX[t] = h * currentAtol[t] + 2 * FARADAY * coarseNoise; floorX[nT] += Math.abs(voltsAt(point, t)) * floorX[t]; }
+    return floorX;
+  }
+  // (a step the sums refuse is sized as one a current does)
+  function overSums(error, ratio) {
+    if (!(ratio > error)) return error;
+    currentLimited = true; floorLimited = false; errorWhere = model.terminals[0].name;
+    return ratio;
   }
 
   // errorEstimate 'milne' (the default): the step's solution (the corrector) against a quadratic predictor
@@ -1997,7 +2018,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     for (let k = 0; k < L.n; k++) lean[k] = l1 * ((older.u[k] - old.u[k]) + (older.uLo[k] - old.uLo[k])) + l0 * ((oldest.u[k] - old.u[k]) + (oldest.uLo[k] - old.uLo[k]));
     addToState(u, uLo, lean, 1);
   }
-  function milneEstimate(h, h1, h2) {
+  function milneEstimate(h, h1, h2, rest) {
     const H = h + h1, HH = H + h2;
     const l2 = (H * HH) / (h1 * (h1 + h2)), l1 = -(h * HH) / (h1 * h2), l0 = (h * H) / ((h1 + h2) * h2);
     const q = h / h1, a = 1 + q / (1 + q), b = q * (q / (1 + q));
@@ -2042,6 +2063,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         floorLimited = false;
       }
     }
+    error = overSums(error, sums.smooth(h, h1, h2, ratesOf(candidate, coarseI, coarseX), rest, sumFloors(h, candidate)));
     diagnostics.milne++;
     return factor * error;
   }
@@ -2810,6 +2832,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : hostHint(model) || JUMP_HINT}`, { kind: 'jump', terminals: model.terminals.flatMap((term, t) => (old.V[t] !== nextV[t] ? [{ name: term.name, from: driveOf(t, old.V[t]), to: driveOf(t, nextV[t]), kind: kinds[t] === 'I' ? 'I' : 'V' }] : [])) });
       // (the carried error through it, and the reading after it; the cap counts e-folds from here)
       if (promised && !still) carryJump(candidate, old);
+      sums.corner();
       efolds = 0; depth = 0; turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0; checked = null;
       if (promised && refreshReading(old)) { sc.read(old, readLast, rateAfter(time)); rebase(); }
       // (a jump is no passage: the current's sign across it says nothing of a zero's timing)
@@ -3014,7 +3037,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     lastTried = h;
     if (!(h > 0)) return underflowFail(`step size underflows at t=${time}${lastRejection()}`);
     const haveHistory = method === 'bdf2' && !atBreakpoint && dtLast > 0;
-    const useOlder = haveHistory && bdf2Ratio(h, dtLast, endTau, tau) ? older : null, qStep = useOlder ? h / dtLast : 0;
+    const useOlder = haveHistory && bdf2Ratio(h, dtLast, endTau, tau) ? older : null, qStep = useOlder ? h / dtLast : 0, rest = Math.max(0, edgeAbs - origin - endTau);
     let why, error = 0, milned = false;
     stepTaken = false;
     try {
@@ -3038,7 +3061,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (promised && !inStep) carry(useOlder, h);
         if (milne && useOlder && depth >= 3) {
           const h2 = hOldest;
-          if (h2 > 0) { error = milneEstimate(h, dtLast, h2); milned = Number.isFinite(error); }
+          if (h2 > 0) { error = milneEstimate(h, dtLast, h2, rest); milned = Number.isFinite(error); }
           if (!milned) diagnostics.milneFallbacks = (diagnostics.milneFallbacks ?? 0) + 1;
         }
         if (!fixed && !milned) {
@@ -3047,9 +3070,10 @@ function attemptRun(model, state, drive, options, control, leases) {
           const h1 = mid - tau, h2 = endTau - mid;
           if (linear) along(middle.V, mid); else sampleDrive(middle.V, origin + mid, 'right');
           fine.V.set(candidate.V);
-          why = solveStep(middle, old, useOlder, h1, dtLast)
-            ?? solveStep(fine, middle, useOlder ? old : null, h2, h1);
-          if (!why) error = estimate();
+          why = solveStep(middle, old, useOlder, h1, dtLast);
+          if (!why) ratesOf(middle, eqn.current, middleX);
+          why ??= solveStep(fine, middle, useOlder ? old : null, h2, h1);
+          if (!why) error = estimate(h, qStep, useOlder ? h1 / dtLast : 0, rest);
           if (!why && promised && !useOlder) estimateBE();
           if (!why && inStep && error <= 1) { inStep.h1 = h1; carry(useOlder, h, inStep); }
         }
@@ -3200,6 +3224,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       predictorCloser = dp < dl;
     } else predictorCloser = false;
     if (!fixed) wobble(h, end);
+    sums.took(h, qStep, ratesOf(candidate, coarseI, coarseX));
     if (milne) {
       oldest.u.set(older.u); oldest.uLo.set(older.uLo); tOldest = older.time; hOldest = dtLast;
       // (this step's ΔP, by its own formula: BDF2's, or BE's h·I)
@@ -3273,6 +3298,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       }
     }
     if (hitEdge) {
+      sums.corner();
       nextEdge = after(time);
       turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0; checked = null;
       stepIndex = 1;
@@ -3640,7 +3666,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
         // the last two steps and their floors)
         ...(milne && depth > 0 && { milne: { depth, step: hOldest, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor],
-          stores: stored.map((v) => Float64Array.from(v)), plates: plated.map((v) => Float64Array.from(v)), committed: [...committed] } }) } }),
+          stores: stored.map((v) => Float64Array.from(v)), plates: plated.map((v) => Float64Array.from(v)), committed: [...committed], sums: sums.out() } }) } }),
     },
   };
 }

@@ -55,7 +55,7 @@ reference.
 | arithmetic | `constants.js` (physical constants, SI), `forms.js`, `dual.js`, `storage.js`, `row-floor.js`, `pow.js`, `kernels/sum.js`, `kernels/state.js`, `kernels/path.js`, `kernels/dense.js` |
 | the operator | `assemble.js` (one assembler for every channel, store, hold and tie), `operator.js`, `border.js`, `kernels/blockTridiagonal.js`, `linear-analysis.js` (island rows), `slow-cut.js` (a part only slow flows reach), `terminal-cuts.js`, `clusters.js` |
 | steady | `steady.js`, `start.js` (the cold start), `conditions.js`, `depletion.js`, `grid-error.js` (the grid's error in each reading), `wall-cell.js` (a layer inside one cell), `cell-rate.js` (a reaction's rate inside its cells), `grid-voice.js` (it in words: `grid.error`, `check(r).gridErrors`), `refusals.js` (a refusal's plain reason and its code, from the facts the solver hands up), `plain-words.js` (a warning's numbers and places as a reader takes them) |
-| time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `state-current.js`, `excursion.js`, `until.js` (where a step met a condition), `energy.js` (what the stores take up, and the run's energies) |
+| time | `advance.js`, `step-equation.js`, `step-newton.js`, `step-start.js`, `step-sums.js` (the charge and the work a step books, judged with it), `state-current.js`, `excursion.js`, `until.js` (where a step met a condition), `energy.js` (what the stores take up, and the run's energies) |
 | small signal and stability | `impedance.js`, `signal-layer.js` (the layers a response charges, and the grid's error in them), `stability.js`, `stability-error.js`, `stability-contour.js`, `stability-nyquist.js`, `storage-inertia.js`, `mode-shapes.js`, `kernels/arnoldi.js`, `kernels/hessenberg.js`, `kernels/contour-factor.js` |
 | continuation | `branch.js` |
 | reading a state | `readout.js` (`solution()`), `probes.js` (`record.probes`), `unscale.js` |
@@ -1698,7 +1698,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate) |
 | `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the share of the flow its grid has made, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |
 | `grid.salt-end` | [a sealed salt at a held current](#a-neutral-salt-running-out) in a transient, its estimated voltage loss over 5 mV and 2%, silent beside `grid.depleted` or `grid.drift` | |
-| `grid.front` | a transient: less than half the flow across a surface's first cell crosses the next. The warning names the time of that reading | |
+| `grid.front` | a transient: less than half the flow across the first cell at a surface, or at a join of two neutral layers, crosses the next. The warning names the time of that reading | |
 | `statistics.debye-huckel` | \|ln γ\| or κa past 1 | |
 | `transport.outrun` | e⁻ or h⁺ past 3·10⁵ m/s (by their level's slope and by the field's) over 0.1 V or more, where they carry most of the current and keep the stretch neutral themselves: ε\|φ″\| under half their charge, which a depletion layer's few aren't (conditions.js `outrun`) | |
 | `transport.breakdown` | a region with e⁻ and h⁺: over 10 V across contiguous cells past the field its gap stands, 3·10⁷ V/m·(E_g/1.12 eV)² (conditions.js `brokenDown`) | |

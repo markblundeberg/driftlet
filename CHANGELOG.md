@@ -20,6 +20,9 @@ on a page that already runs.
 - **What those two change in `dev.x`.** Two pads where no grid is given take 110 nodes for 55, the gap between them being as fine as the region's ends; a slider that
   moves a pad takes 1.5 to 4 times as long a frame. On a uniform grid (`minCells` alone, or a `ratio` of 1) there's a node more at each edge that had none, and where every edge has one the grid is the same to the bit. A membrane's windows, a conductance or a
   reaction along one don't change it; of the docs' devices only the MOS capacitor's has changed, from 107 nodes to 115. A window narrower than a cell, refused until now, works.
+- **The charge a run passes, and the heat it makes, are right under a ramp.** Each current was right, but a resistor's says nothing of how long a step may be, and a step up or down a ramp could be booked whole at its last current:
+  a triangle of current that delivers +5 mC/m² read −10.8 (`trace.total`, `passed`), a triangle of voltage on a wire or salt water 17% low in charge, and its heat up to three times too large (`dissipation(r).run`), with nothing said.
+  The steps are now short enough for both, to about 0.1% and 1%. A device that stores charge (a battery, a cell with double layers) takes nearly the steps it did.
 - **The library's numbers follow the device's temperature.** `aqueous([...])` and `semiconductor('Si')` made without a `T` now take the device's `T` when it's compiled, where a nerve
   at 310 K, or salt water beside silicon at 300 K, was refused until each piece was given it too. A silicon cell whose `T` was set on the device alone has its gap, mobility and nᵢ at that temperature: at 360 K one page's open-circuit voltage goes from 0.62 to 0.48 V.
   A temperature slider is `dev.edit({ T })`, however the piece was made. A number you gave or changed stays yours, whatever it equals, and a
@@ -85,6 +88,7 @@ on a page that already runs.
   are judged, where 43 were. An insertion host, eddy mixing and Maxwell–Stefan transport still aren't. On a grid that leaves a charge layer unresolved it's a rough number, which can have the wrong sign.
 - **And it misses less.** Electrons and holes recombine in a thin sheet of the depletion layer, thinner than a page's cells: a silicon junction on cells of 20 to 200 nm was 4% low in reverse with nothing said, and 13% low near 0 V where it
   said 1.8%; both are said to within a tenth of the error. A transistor's base current is judged by its own size, where one 7.5% high was lost beside a collector current 30 times larger. A transistor past pinch-off, a diode in reverse, and traps whose own states are modelled say that a reading may be off, and where, in words alone (`gridErrors` is then null).
+- **Two liquids just joined** say while the grid can't follow them (`grid.front`, until now said at contacts and reacting faces alone): in the first moments the flux through the join of two layers read half of what it is.
 - **Two warnings no longer speak out of turn.** A battery started at rest isn't said to start uncharged (`cold.sealed`): its charge is what its electrodes hold, the `c0` it was given. And `grid.front` names the moment it judged, and no longer says which way a reading is off.
 
 **Faster, and shorter**

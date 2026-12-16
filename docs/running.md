@@ -218,7 +218,7 @@ Notes:
   clock at least) a time is its left side still.
 - **A trace's charge is `passed`, not a sum of its currents.** Each `passed` is a running total
   of what the terminal has passed into the device since the call began, integrated as the steps
-  integrate a stored charge; the difference between two times is what passed between them. A
+  integrate a stored charge, the steps short enough for that too (a resistor's under a ramp, to about 0.1%); the difference between two times is what passed between them. A
   point's `current` is the rate at that time, not a step's mean. A jump's charge is in `passed`
   from row 0 on (`passed[0]` holds it whole) and itemised in `impulses`: don't add the two. Across a
   chain of calls, `total[name]` is what each call passed over its whole span, to wherever a budget

@@ -362,6 +362,7 @@ A run has two entries of its own:
   stored, of either sign: the run's honest error bar. At the default `rtol` it's mostly about a thousandth
   of what is lost. Where little is lost beside what moves (a battery charged gently), or the steps
   are loose, it can be a tenth of it or more: draw it beside the rest, and tighten `rtol` to shrink it.
+  It counts what is stored: where nothing is (a wire's heat under a changing voltage) it's 0, and the total is right to about 1%.
 
 ```js
 import { compile, units } from 'driftlet';
