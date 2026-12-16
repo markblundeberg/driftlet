@@ -2924,19 +2924,39 @@ function attemptRun(model, state, drive, options, control, leases) {
   // reading, as the result's; else the step's ledger's)
   let met = null, sought = 0, overrun = 0;
   const watch = opts.until ? watcher(opts.until.map((c) => ({ ...c, terminal: model.terminals[c.terminal].name, anew: c.of === 'current' && kinds[c.terminal] !== 'I' })), opts.until.map((c) => (c.of === 'V' ? (opts.rtol + opts.atol) * model.VT : opts.rtol * Math.abs(c.level) + currentAtol[c.terminal]))) : null;
-  const watched = new Float64Array(opts.until?.length ?? 0), untilI = new Float64Array(nT), seenI = new Float64Array(nT);
-  // A step in which a ramped V moves by only a few of its last digits, or none, reads C·dV/dt from their rounding: how long it takes each
-  // to move by a number of them, the longest. (A linear drive's move is its segment's slope's.)
-  function driveBlur(Va, Vb, h, digits) {
-    let most = 0;
-    const span = linear ? segment() : 0;
-    for (let k = 0; k < nT; k++) {
-      const move = span > 0 ? ((line.to[k] - line.from[k]) / span) * h : Vb[k] - Va[k];
-      if (move !== 0) most = Math.max(most, (digits * Number.EPSILON * Math.max(Math.abs(Va[k]), Math.abs(Vb[k])) * h) / Math.abs(move));
-    }
-    return most;
-  }
+  const watched = new Float64Array(opts.until?.length ?? 0), untilI = new Float64Array(nT), readI = new Float64Array(nT);
   const currents = watch && opts.until.some((c) => c.of === 'current' && kinds[c.terminal] !== 'I');
+  // Under a ramp V is rounded at each step's ends, so a step of h reads a held terminal's current off by C·(V's last digit)/h, the whole of it in
+  // the femtoseconds after a corner. Read it over a stretch long enough for that to be a thousandth of it (blurOf), the steps since the last
+  // such reading taken together; until then it stands as last read, seen. (C: more than any flat plate's, and the porous ones' own. Too large by a
+  // million, the stretch is still under a millionth of the ramp.)
+  const ramped = currents && kinds.some((kind) => kind === 'V'), seen = new Float64Array(nT), now = new Float64Array(nT), since = { time: 0, charge: new Float64Array(nT) };
+  const plates = ramped ? model.spec.ports.reduce((m, p) => m + (p.capacitance ? p.area * p.capacitance.C * p.nodes.reduce((w, n) => w + model.spec.grid.vol[n.g], 0) : 0), 10) : 0;
+  function blurOf(t) {
+    if (!ramped || !linear || kinds[t] !== 'V' || !(segment() > 0)) return 0;
+    let most = 0;
+    for (let k = 0; k < nT; k++) if (line.to[k] !== line.from[k]) most = Math.max(most, Math.abs(line.from[k]), Math.abs(line.to[k]));
+    const level = opts.until.reduce((m, c) => (c.terminal === t && c.of === 'current' ? Math.min(m, Math.abs(c.level)) : m), Infinity), size = Math.max(level, Math.abs(seen[t]), now[t]);
+    return size > 0 && size < Infinity ? (1e3 * plates * Number.EPSILON * most * model.VT) / size : 0;
+  }
+  // the currents as a step of h from old reads them, into untilI; → for each condition, the shortest step that reads its current
+  function readOver(h) {
+    const floors = new Float64Array(opts.until.length);
+    if (!ramped) return floors;
+    // (the size the run's own step reads it at over the stretch, kept through a search inside that step)
+    if (!(sought > 0)) for (let t = 0; t < nT; t++) now[t] = Math.abs(since.charge[t] + readI[t] * h) / (since.time + h);
+    opts.until.forEach((c, k) => { if (c.of === 'current') floors[k] = Math.max(0, blurOf(c.terminal) - since.time); });
+    for (let t = 0; t < nT; t++) {
+      const blur = (1 - 1e-9) * blurOf(t), all = since.time + h;
+      if (h < blur) untilI[t] = all < blur ? seen[t] : (since.charge[t] + untilI[t] * h) / all;
+    }
+    return floors;
+  }
+  function counted(h) {
+    let read = true;
+    for (let t = 0; t < nT; t++) if (since.time + h < (1 - 1e-9) * blurOf(t)) read = false;
+    if (read) { since.time = 0; since.charge.fill(0); seen.set(untilI); } else { since.time += h; for (let t = 0; t < nT; t++) since.charge[t] += readI[t] * h; }
+  }
   function watching(point, current) {
     opts.until.forEach(({ of, terminal: t }, k) => {
       const ts = L.terminalSlot[t];
@@ -2950,13 +2970,19 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (promised && readable) untilI.set(readLast);
     else if (promised || !(refreshReading(old, apart()) && (apart().read(old, untilI, rateAfter(time)), true))) untilI.fill(NaN);
   }
+  // (a jump no larger than a ramp makes in the clock's rounding, as where a frame's end was read at a knot a tick away, is none to a current)
+  let slight = false;
   function watchFrom() {
+    if (currents && switched && linear && segment() > 0) {
+      const tick = 32 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1)) / segment();
+      slight = old.V.every((v, k) => Math.abs(nextV[k] - v) <= tick * Math.max(Math.abs(line.to[k] - line.from[k]), Math.abs(v - (older.V[k] || v))) + 8 * Number.EPSILON * Math.abs(v));
+    }
     if (currents) {
       const stored = promised ? null : lastReading();
-      if (stored) untilI.set(stored); else if (switched && !promised) untilI.fill(NaN); else readHere();
+      if (stored) untilI.set(stored); else if (switched && !slight && !promised) untilI.fill(NaN); else readHere();
     }
     const k = watch.begin(watching(old, untilI), state?.watched);
-    seenI.set(untilI);
+    seen.set(untilI);
     if (!(dtLast > 0) || atBreakpoint) watch.corner();
     if (k >= 0 && !switched) met = { k };
   }
@@ -2964,6 +2990,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // source − its V)/R, and Kirchhoff gives one more; one behind none passes an impulse there, and its reading at that
   // instant may be a metal's own femtoseconds: it is watched from the end of the step after)
   function watchJump() {
+    if (slight) { slight = false; watch.corner(); return; }
     if (currents && !jumpStill) {
       let sum = 0, rest = -1, open = 0;
       model.terminals.forEach((term, t) => {
@@ -2974,7 +3001,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (open === 1) untilI[rest] = -sum;
     } else if (currents && untilI.some(Number.isNaN)) readHere();
     const k = watch.jumped(watching(old, untilI));
-    seenI.set(untilI);
+    seen.set(untilI); since.time = 0; since.charge.fill(0);
     if (k >= 0) met = { k };
   }
   if (watch) watchFrom();
@@ -3125,17 +3152,18 @@ function attemptRun(model, state, drive, options, control, leases) {
     // (a condition met inside the step: the step over again, to end there. Before the step's end is judged: it may lie
     // past where the device can go, a cutoff's whole point)
     if (watch) {
-      // (the run's own step, not one sought, too short to read: the currents stand as last read)
-      if (currents) { if (linear && !sought && driveBlur(old.V, candidate.V, h, 64) > h) untilI.set(seenI); else if (promised && readable) sc.read(candidate, untilI, linear && segment() > 0 ? driveRate(line.from, line.to, segment()) : driveRate(old.V, candidate.V, h)); else untilI.set(coarseI); }
-      const seen = watch.judge(h, watching(candidate, untilI), 4 * Number.EPSILON * tau + 1e-12 * h, currents ? Math.min(driveBlur(old.V, candidate.V, h, 256), (linear ? 0.5 : 1e-3) * h) : 0);
-      if (seen?.again) {
-        sought = seen.again;
+      if (currents) { if (promised && readable) sc.read(candidate, untilI, linear && segment() > 0 ? driveRate(line.from, line.to, segment()) : driveRate(old.V, candidate.V, h)); else untilI.set(coarseI); }
+      readI.set(untilI);
+      const floors = currents ? readOver(h) : null;
+      const found = watch.judge(h, watching(candidate, untilI), 4 * Number.EPSILON * tau + 1e-12 * h, floors);
+      if (found?.again) {
+        sought = found.again;
         diagnostics.sought = (diagnostics.sought ?? 0) + 1;
         const stalled = recordStall(attempts, false, 0);
         if (stalled) return stalled;
         continue;
       }
-      if (seen) met = { k: seen.stop, rate: seen.rate };
+      if (found) met = { k: found.stop, rate: found.rate };
     }
     // every accepted state meets the conditions no row says (a diffuse layer's mesh condition,
     // conditions.js): a path that leaves the admissible region is refused where it leaves, by name, never
@@ -3150,7 +3178,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (control.budget) lastLedger(true);
     for (let k = 0; k < nT; k++) passedI[k] = Math.max(passedI[k], Math.abs(coarseI[k]));
     const cut = sought > 0 || nearly;
-    if (watch) { const k = watch.commit(h, watched); if (k >= 0 && !met) met = { k }; seenI.set(untilI); sought = 0; }
+    if (watch) { const k = watch.commit(h, watched); if (k >= 0 && !met) met = { k }; if (ramped) counted(h); sought = 0; }
     rejecting = 0;
     jumpedOnly = false;
     if (open?.trigger) diagnostics.opening = { from: open.from, tried: open.tried.length, step: h, grown: h > open.trigger[0].h };

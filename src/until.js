@@ -12,8 +12,8 @@
 //                       condition begins at the next step's end
 //   jumped(now)         the readings just after a jump of the drive → as begin
 //   ahead(step)         how far on, within 2.2 steps, the past readings say a condition will be met, or Infinity
-//   judge(h, values, grain, blur)  a step of h from the last commit that passed its own checks, the readings at its end, the
-//                       clock's grain, and the step under which a reading is the drive's rounding (the longest a trial gave) →
+//   judge(h, values, grain, floors)  a step of h from the last commit that passed its own checks, the readings at its end, the
+//                       clock's grain, and for each condition the shortest step its reading can be told from the drive's rounding in (null: any) →
 //                       null: nothing met in it, commit it; { stop: k, rate }: condition k is met at its end, commit it
 //                       and stop (rate: the reading's slope there); { again: s }: take the step over, s long
 //   foreseen()          how far on the last steps' mean rate meets a condition, or Infinity
@@ -54,11 +54,11 @@ export function watcher(conditions, scales) {
   const side = new Float64Array(n), slack = new Float64Array(n);
   let past = [];   // the readings at the last commits, newest first: { s (from the newest, ≤ 0), v }
   let tried = [];  // this step's trials, by s
-  let rounds = 0, width = Infinity, looked = new Uint8Array(n), full = 0, back = false, blurred = 0, clear = false;
+  let rounds = 0, width = Infinity, looked = new Uint8Array(n), full = 0, back = false;
   // (how far condition k is from being met: 0 or less is met)
   const left = (k, v) => (side[k] === 0 ? Infinity : side[k] * (v[k] - conditions[k].level) + slack[k]), unknown = new Uint8Array(n);
   const fit = (k, points) => polynomial(points.map(({ s, v }) => ({ s, y: left(k, v) })));
-  const restart = () => { tried = []; rounds = 0; width = Infinity; looked.fill(0); full = 0; back = false; blurred = 0; clear = false; };
+  const restart = () => { tried = []; rounds = 0; width = Infinity; looked.fill(0); full = 0; back = false; };
 
   // condition k stands at its level, at most room from it
   function stand(k, d, room) {
@@ -154,8 +154,7 @@ export function watcher(conditions, scales) {
     return at;
   }
 
-  function judge(h, values, grain, blur = 0) {
-    blurred = Math.max(blurred, blur);
+  function judge(h, values, grain, floors = null) {
     const trial = { s: h, v: Float64Array.from(values) };
     tried.push(trial);
     tried.sort((a, b) => a.s - b.s);
@@ -163,6 +162,7 @@ export function watcher(conditions, scales) {
     // (the shortest trial a condition was met in, and the longest before it)
     const meets = ({ v }) => conditions.findIndex((_, k) => left(k, v) <= 0), first = tried.findIndex((t) => meets(t) >= 0);
     const hi = first < 0 ? null : tried[first], lo = first < 0 ? null : first > 0 ? tried[first - 1].s : 0;
+    const floor = (k) => floors?.[k] ?? 0;
     const rate = (k) => { const f = polynomial([...tried, ...past].slice(0, 4).map(({ s, v }) => ({ s, y: v[k] }))), d = 1e-4 * h; return (f(h + d) - f(h - d)) / (2 * d); };
     if (back && meets(trial) < 0) return null;
     if (hi) {
@@ -177,13 +177,13 @@ export function watcher(conditions, scales) {
       // (another that turned past its level before that, and is back: looked into first)
       const s = look(best, grain, (k) => !(left(k, hi.v) <= 0));
       if (s) return { again: s };
-      const close = Math.abs(left(which, trial.v)) <= near * scales[which], narrow = h === hi.s && hi.s - lo <= 2 * grain;
-      // (about to end in a step too short to read: read where it is long enough, the shorter trials forgotten)
-      if ((close || narrow) && !clear && h < blurred) { clear = true; tried = tried.filter(({ s }) => s > blurred); width = Infinity; return { again: blurred }; }
-      if (close || (clear && left(which, trial.v) <= 0) || narrow) return { stop: which, rate: rate(which) };
-      // (halved where the polynomial isn't closing in: a reading that jumps with the step's length)
-      if (rounds > 3 && hi.s - lo > 0.5 * width) best = lo + (hi.s - lo) / 2;
+      // (nothing shorter than the floor can be read: met there, it is as near as can be said)
+      const least = floor(which), close = Math.abs(left(which, trial.v)) <= near * scales[which], narrow = h === hi.s && (hi.s - lo <= 2 * grain || h <= (1 + 1e-6) * least);
+      if (close || narrow) return { stop: which, rate: rate(which) };
+      // (halved where the polynomial isn't closing in: a reading that jumps with the step's length. One at the floor says whether it is there already)
+      if (rounds > 3 && hi.s - lo > 0.5 * width) best = lo < (1 - 1e-6) * least ? least : lo + (hi.s - lo) / 2;
       width = hi.s - lo;
+      if (best <= least && lo < (1 - 1e-6) * least) return { again: Math.min(least, hi.s) };
       return { again: hi.s - lo <= 2 * grain ? hi.s : Math.min(hi.s - grain / 2, Math.max(lo + grain / 2, best)) };
     }
     // (looked into a turn and found it short of the level: the step as it was)

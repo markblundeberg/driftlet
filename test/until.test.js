@@ -313,8 +313,8 @@ test('a current that jumps past its level where a ramp turns stops on the plate\
   // With no R the current steps from C to −C (1 V/s each way) in some 1e-17 s: V = 1 V moves by its last digit there.
   for (const level of [0, { below: -C / 2 }, { below: -0.9 * C }]) {
     const r = ran(plate.advance({ from: bare, by: 2, V: { right: triangle({ from: 0, to: 1, period: 2 }) }, record: { every: 1 }, until: { current: { right: level } } }));
-    near(r.time, 1, 1e-12, 'the corner');
-    near(r.terminals.right.current, -C, 0.01 * C, 'the current after it');
+    near(r.time, 1, 1e-6, 'the corner');
+    near(r.terminals.right.current, -C, 1e-3 * C, 'the current after it');
   }
 });
 
@@ -323,10 +323,31 @@ test('behind a metal at 1 V, a current no ramp reaches is never met, and one it 
   const of = (q) => ran(plate.advance({ from: plate.solve({ V: { right: 1 } }), by: 2, V: { right: { t: [0, 1, 2], values: [1, 1.01, 1] } }, record: { every: 1 }, until: { current: { right: { below: -q * 0.01 * C } } } }));
   for (const q of [0.5, 0.95]) {
     const r = of(q);
-    near(r.time, 1, 1e-10, 'the corner');
-    near(r.terminals.right.current, -0.01 * C, 0.01 * 0.01 * C, 'the current after it');
+    near(r.time, 1, 1e-6, 'the corner');
+    near(r.terminals.right.current, -0.01 * C, 1e-3 * 0.01 * C, 'the current after it');
   }
-  assert.equal(of(1.5).stopped, null);
+  for (const q of [1.01, 1.5]) assert.equal(of(q).stopped, null);
+  // (and in frames, at any clock: a frame ends at the corner, its drive read there or a tick of the clock away)
+  for (const start of [0, 1000]) {
+    const V = { right: { t: [start, start + 0.1, start + 0.2], values: [1, 1.01, 1] } };
+    let r = start ? plate.advance({ from: plate.solve({ V: { right: 1 } }), by: start }) : plate.solve({ V: { right: 1 } });
+    for (let k = 0; k < 12 && !r.stopped; k++) r = ran(plate.advance({ from: r, by: 0.0125, V, until: { current: { right: -0.05 * C } } }));
+    near(r.time - start, 0.1, 1e-6, `frames from ${start} s: the corner`);
+    near(r.terminals.right.current, -0.1 * C, 1e-3 * 0.1 * C, 'the current after it');
+  }
+});
+
+test('a plate\'s discharge on a hold is met, however the hold is written: its two values a last digit apart', () => {
+  // 0.3 V reached in 1 s, RC = 34 ms: the current falls to half in RC·ln 2.
+  const R = 10, start = 0.3 * C * (1 - Math.exp(-1 / (R * C)));
+  for (const end of [0.3, 0.1 + 0.2]) {
+    const V = { right: { t: [0, 1, 2], values: [0, 0.3, end] } }, from = ran(plate.advance({ from: plate.solve({ R: { right: R } }), by: 1, V }));
+    for (const until of [{ current: { right: start / 2 } }, { current: { right: start / 2 }, V: { right: 0.2999 } }]) {
+      const r = ran(plate.advance({ from, by: 1, V, until }));
+      near(r.terminals.right.current, start / 2, 1e-3 * start, 'the current asked for');
+      near(r.time - 1, R * C * Math.LN2, 1e-3 * R * C, 'after RC ln 2');
+    }
+  }
 });
 
 test('what can\'t be a condition is refused, saying what is', () => {
