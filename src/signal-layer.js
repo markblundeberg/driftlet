@@ -123,10 +123,12 @@ export function layerCharge(layer, ws, x, xLo, pins, out = [0, 0]) {
 
 // On a uniform line the successive fluxes have ratio r with (1−r)²/r = iωh²/D.
 // At |ωh²/D| = 0.65 the complex impedance is about 8% off. A real decay alone can be a steady leak.
-const FRONT_LIMIT = 0.65;
+const FRONT_LIMIT = 0.65, FRONT_PART = 0.08;
 export function signalFront(fronts, pairs, ws, x, xLo, pins, omega, power) {
   const passes = (c) => { const q = c.affinity.input; return Math.abs(c.scale * ws.slopes[c.offset + (q < 0 ? c.inputs.length + q : q)]); };
   const total = (terms) => terms.reduce(([a, b], { z, c }) => { const [p, q] = response([c], ws, x, xLo, pins, [0, 0]); return [a + z * p, b + z * q]; }, [0, 0]);
+  // (each end's part of the response, the largest of what is read there: the ends' together say whether it matters)
+  const parts = new Map(), found = [];
   // (a plate's end is read twice: each ion's own flow, and the current they carry together, which charges the plate)
   for (const { r, i, node, g, side, c, next, charging, carried } of pairs) for (const line of charging ? [false, true] : [false]) {
     const [a, b] = line ? total(carried.map((q) => ({ z: q.z, c: q.here }))) : response([c], ws, x, xLo, pins, [0, 0]);
@@ -137,12 +139,19 @@ export function signalFront(fronts, pairs, ws, x, xLo, pins, omega, power) {
     if (!(depth > FRONT_LIMIT && Number.isFinite(depth))) continue;
     // Count a substantial part of the response.
     const conductance = line ? carried.reduce((t, q) => t + q.z * q.z * passes(q.here), 0) : passes(c);
-    if (!(first * first * (line ? missing(depth) : 1) > 0.1 * power * conductance)) continue;
-    const old = fronts.get(r), f = Math.min(old?.f ?? Infinity, omega * FRONT_LIMIT / (2 * Math.PI * depth));
-    if (old && old.depth >= depth) old.f = f;
-    else fronts.set(r, { i, node, g, side, f, depth, omega, share: 1 - past / first });
+    const part = (first * first * (line ? missing(depth) : 1)) / (power * conductance);
+    parts.set(node, Math.max(parts.get(node) ?? 0, part));
+    found.push({ r, i, node, g, side, f: omega * FRONT_LIMIT / (2 * Math.PI * depth), depth, omega, share: 1 - past / first, part });
+  }
+  if (!([...parts.values()].reduce((a, b) => a + b, 0) > FRONT_PART)) return;
+  for (const { r, part, f, ...front } of found) {
+    const old = fronts.get(r), least = Math.min(old?.f ?? Infinity, f);
+    if (!(part > 0.1 * FRONT_PART)) continue;
+    if (old && old.depth >= front.depth) old.f = least;
+    else fronts.set(r, { ...front, f: least });
   }
 }
+
 
 // What the grid leaves out of a line's impedance at its end, over I²/G of the first cell, at s = iωh²/D: the line is 1/√s, the
 // grid's, its end half-box charging in parallel with the cell, 1/√(s + s²/4), and that box takes all but √(s + s²/4) − s/2 of the current.

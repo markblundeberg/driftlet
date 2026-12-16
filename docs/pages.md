@@ -380,8 +380,9 @@ Maxwell–Stefan mixtures, which have no one D.
   a sample (only its dots' paths are lost). A NaN or negative dt (a first frame, a clock that
   stepped back) moves nothing.
 - `update(r)` takes a new result. On a transient's frames, the dots move on at the new rates,
-  and once stepped as long as the results are apart (`step(by)`) they stand for the new one, however long the frame. What a reaction or a
-  light makes and unmakes is spread over the frame, so `events` counts it; the few dots a frame's end adds or takes to stay a sample aren't events.
+  and once stepped as long as the results are apart (`step(by)`) they stand for the new one, however long the frame. What reacts in a frame is
+  paced to bring the dots to its end, one species at a time: `events` show the change, and not what went both ways inside a long frame
+  (a flash of light made and gone again). To count those, take frames shorter than the reaction and the light's changes. The few dots a frame's end adds or takes to stay a sample aren't events.
   The same result again changes nothing, and one from an earlier time (a restart) is drawn afresh.
   With `{ resample: true }`, for a jump between steady states only (never a transient's frames,
   whose path it would lose), each cell's dots are thinned or added to by the change in what it

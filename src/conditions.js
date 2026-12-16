@@ -1054,9 +1054,10 @@ export function frontCells(model) {
       const carried = species[i].z ? at.groups.filter((q) => q.r === r && species[q.i].z !== 0).map((q) => ({ z: species[q.i].z, here: q.cells[k].c, next: q.cells[next].c })) : null;
       // (what a reaction or a link at the surface takes of it: the end's own box holds that back from the first cell)
       const taken = model.layout.channels.flatMap((c) => (/^((bv|pbv)\d+|link|clink)@/.test(c.id) && c.law ? (c.ends ?? []).flatMap((e) => { const p = levelAt(model.layout, e.row); return p?.node === node && p.species === i && e.stoich ? [{ c, stoich: e.stoich }] : []; }) : []));
-      // (what a light, and what a reaction, makes in the box past the first cell: it leaves through the cell, and no front holds it)
-      const making = (of) => model.layout.channels.flatMap((c) => (of(c) && c.law ? (c.ends ?? []).flatMap((e) => { const p = levelAt(model.layout, e.row); return p?.node === node + (side === 'left' ? 1 : -1) && p.species === i && e.stoich ? [{ c, stoich: e.stoich }] : []; }) : []));
-      at.fronts.push({ r, i, side, node, ...cells[k], next: cells[next].c, charging, carried, taken, lit: making((c) => c.lamp >= 0), reacts: making((c) => /^rx\d+@/.test(c.id)), through: charging ? throughOf(model, at, r, side, node) : null, cells });
+      // (what a light, and what a reaction, makes in the box past the first cell, and in the end's own)
+      const making = (of, g) => model.layout.channels.flatMap((c) => (of(c) && c.law ? (c.ends ?? []).flatMap((e) => { const p = levelAt(model.layout, e.row); return p?.node === g && p.species === i && e.stoich ? [{ c, stoich: e.stoich }] : []; }) : []));
+      const lamp = (c) => c.lamp >= 0, rx = (c) => /^rx\d+@/.test(c.id), past = node + (side === 'left' ? 1 : -1);
+      at.fronts.push({ r, i, side, node, ...cells[k], next: cells[next].c, charging, carried, taken, lit: making(lamp, past), reacts: making(rx, past), here: [...making(lamp, node), ...making(rx, node)], through: charging ? throughOf(model, at, r, side, node) : null, cells });
     }
   }
   return at.fronts;
@@ -1083,39 +1084,44 @@ function trapped(model, u, uLo, Vhat, time) {
   evaluateState(model, u, uLo, Vhat, at.ws);
   const { grid, species } = model.spec, acc = new Float64Array(2), ends = new Map();
   const flow = (c) => at.ws.rate[c.index] * c.scale;
-  // (what a channel dissipates, in RT; the device's, read once where it is asked for)
+  // (what a channel dissipates, in RT; the device's, read once where it is asked for: what is in series with the end, not what reacts in its bulk)
   const lost = (c) => { const form = c.inputs[c.affinity.input < 0 ? c.inputs.length + c.affinity.input : c.affinity.input]; return Math.abs(flow(c) * affine(form, u, uLo, Vhat, acc)); };
   let total = null;
-  const all = () => (total ??= model.layout.channels.reduce((t, q) => (q.law && q.affinity && q.inputs?.length ? t + lost(q) : t), 0));
-  for (const { r, i, side, node, c, g, next, charging, carried, taken, lit, reacts, through, cells } of pairs) {
+  const all = () => (total ??= model.layout.channels.reduce((t, q) => (q.law && q.affinity && q.inputs?.length && !/^rx\d+@/.test(q.id) ? t + lost(q) : t), 0));
+  for (const { r, i, side, node, c, g, next, charging, carried, taken, lit, reacts, here, through, cells } of pairs) {
     const x = c.inputs.map((q) => affine(q, u, uLo, Vhat, acc)), a = c.affinity.input < 0 ? x.length + c.affinity.input : c.affinity.input;
-    const inward = side === 'left' ? 1 : -1, N = flow(c), made = (list) => inward * list.reduce((t, q) => t + q.stoich * flow(q.c), 0), past = flow(next) - made(lit);
+    const inward = side === 'left' ? 1 : -1, N = flow(c), past = flow(next), made = (list) => inward * list.reduce((t, q) => t + q.stoich * flow(q.c), 0);
     c.law.value(c.params, x, at.slope);
     const key = `${r + (side === 'right' ? 1 : 0)}`, end = ends.get(key) ?? { most: 0, fronts: [] };
     ends.set(key, end);
     end.most = Math.max(end.most, Math.abs(N));
     const share = 1 - past / N, oneWay = Math.abs(at.slope[a] * c.scale);
     if (!(share > FRONT_SHARE && share <= 1)) continue;
+    // (what the box past the cell keeps: none where a steady light's, or a reaction's, leaves through the cell as it is made)
+    const kept = N - past + made(lit);
+    if (!(Math.abs(kept) > FRONT_SHARE * Math.abs(N))) continue;
+    let loss = Infinity;
     if (!(Math.abs(N) > FRONT_STEP * oneWay)) {
-      // (water whose ions aren't quite a bath's goes on making or taking them)
-      if (reacts.length && !(1 - (past - made(reacts)) / N > FRONT_SHARE)) continue;
+      // (a small one is weighed below, with the other ends'; water whose ions aren't quite a bath's goes on making or taking them)
+      if (!(Math.abs(kept + made(reacts)) > FRONT_SHARE * Math.abs(N))) continue;
       if (!(Math.abs(N) > FRONT_LEAST * oneWay) || cells.some(({ c }) => FRONT_MAIN * Math.abs(flow(c)) > Math.abs(N))) continue;
       const I = carried?.reduce((t, q) => t + q.z * flow(q.here), 0), on = charging ? carried.reduce((t, q) => t + q.z * flow(q.next), 0) : 0;
       if (charging && !(Math.abs(I) > FRONT_MAIN * Math.abs(N) && 1 - on / I > FRONT_SHARE)) continue;
-      const J = taken.reduce((t, q) => t + q.stoich * flow(q.c), 0);
-      let loss = Math.max(lost(c), (J * J) / (2 * oneWay));
+      const J = [...taken, ...here].reduce((t, q) => t + q.stoich * flow(q.c), 0);
+      loss = Math.max(lost(c), (J * J) / (2 * oneWay));
       if (charging) {
-        // (a line's end at a steady current: I²·2√(Dt/π)/σ, and Dt/h² twice what the next cell passes of it; half of that, as it is no underestimate)
+        // (a line's end at a steady current I loses I²·2√(Dt/π)/σ, this grid's less: by this much of I²/G, at what its second cell passes of the first's)
+        const x = on / I, missing = (1.3 * Math.sqrt(x)) / (1 + 19 * x + 28 * x * x);
         const most = through.reduce((m, q) => Math.max(m, q.share * Math.abs(q.terms ? q.terms.reduce((t, { z, c: e }) => t + z * flow(e), 0) : Vhat[q.drive])), 0);
         const conductance = carried.reduce((t, q) => { const v = q.here.inputs.map((f) => affine(f, u, uLo, Vhat, acc)); q.here.law.value(q.here.params, v, at.slope); return t + q.z * q.z * Math.abs(at.slope[q.here.affinity.input < 0 ? v.length + q.here.affinity.input : q.here.affinity.input] * q.here.scale); }, 0);
-        loss = Math.max(loss, (0.8 * most * most * Math.sqrt(1 - share)) / conductance);
+        if (most > 0) loss = (missing * most * most) / conductance;
       }
-      if (!(loss > FRONT_LOSS * all())) continue;
     }
-    end.fronts.push({ r, i, side, node, N: Math.abs(N), share, cell: grid.segLength[g] });
+    end.fronts.push({ loss, r, i, side, node, N: Math.abs(N), share, cell: grid.segLength[g] });
   }
-  const out = [];
-  for (const { most, fronts } of ends.values()) {
+  const out = [], small = [...ends.values()].reduce((t, { fronts }) => t + fronts.reduce((m, f) => (f.loss < Infinity ? Math.max(m, f.loss) : m), 0), 0), enough = small > 0 && small > FRONT_LOSS * all();
+  for (const { most, fronts: found } of ends.values()) {
+    const fronts = found.filter((f) => f.loss === Infinity || enough);
     const worst = fronts.filter((f) => f.N > FRONT_MAIN * most).reduce((m, f) => (m?.share >= f.share ? m : f), null);
     if (!worst) continue;
     const { r, i, side, node, share, cell } = worst, name = species[i].name, m = (v) => Number(v.toPrecision(2)).toExponential();

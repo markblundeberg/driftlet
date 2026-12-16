@@ -962,7 +962,10 @@ most steps.
   A start no call watched stands at a level within a hundredth of its scale.
 - **A current on a ramp is read with the ramp's slope, and only where the step moves V enough.** C·dV/dt of a step in which V
   moves by its last digit, or not at all, is rounding: 1 V ramped at 10 mV/s moves by one in some 2e-14 s, and a run told to stop
-  at −C·dV/dt/2 stopped in its first step. Under 64 of them the reading stands as it was, and before a stop within 256 the step is taken again that long (`driveBlur`).
+  at −C·dV/dt/2 stopped in its first step. A held terminal's current is read over a stretch in which C times V's last digit is a thousandth of it (`blurOf`, C taken
+  as 10 F/m² and the porous plates' own), and stands as last read until then: at 1 V and 1 V/s, 1 ns. **Rejected: judging the step by how far V moved:** a hold written
+  `0.1 + 0.2` after 0.3 has a slope too, of one digit a second, and the discharge on it was never read. And the capacitance read from the step's own equations: a metal's end passes it
+  through the state, and it reads as none. A frame that begins a tick of the clock past the corner makes a jump of that tick's rise, and is read on as no jump.
 - **A current's side is read at the end of the step after a jump,** where its terminal is held at a voltage: at the jump itself it
   can read 0 or anything, a metal charging in 1e-19 s. Behind a resistance it is (source − V)/R there, and Kirchhoff gives
   one terminal more. A light's jump moves none.
@@ -1448,9 +1451,10 @@ A resistance in series hides a front, as in a thin salt film or a car battery at
 takes the species, has to be 3% of the device's. On the docs' devices the fronts that mattered had 6.6% and more (a WO₃ film 1 mV off its voltage, its current 5 times too large), and those that didn't (under 0.3% off) at most 1.3%.
 Where a plate covers the end and its neighbour, what the ions carry together must fall too: two cations changing places in a full pore charge nothing.
 There the end's own half-box charges first, and the first cell can look idle just where the grid is worst. With a resistance in series or a layer beside it, what comes through the end is known from them
-(`throughOf`): the line beyond would dissipate $`I^2\cdot 2\sqrt{Dt/\pi}/\sigma`$, and half of that is what the 3% is asked of. In `impedance()` the grid's line has the closed form $`1/\sqrt{s+s^2/4}`$ for $`1/\sqrt{s}`$,
+(`throughOf`): the line beyond would dissipate $`I^2\cdot 2\sqrt{Dt/\pi}/\sigma`$, and what this grid's leaves out of it is what the 3% is asked of, the ends of one device together. In `impedance()` the grid's line has the closed form $`1/\sqrt{s+s^2/4}`$ for $`1/\sqrt{s}`$,
 $`s=i\omega h^2/D`$, and the difference is weighed against the whole reading (signal-layer.js `missing`): a pore read 2 times too large behind 0.3 µΩ·m² said nothing.
-What a light makes beside the end and lets out through it is taken off first, for a steady one isn't a front. So is what a reaction makes, for a small step: a bath whose H⁺ and OH⁻ are written a little off water's own product draws them for ever.
+What a light makes beside the end and lets out through it is taken off first, for a steady one isn't a front. So is what a reaction makes, for a small step: a bath whose H⁺ and OH⁻ are written a little off water's own product draws them for ever. What says so is the storage:
+a box that fills with what is made in it is a front all the same. What reacts in the bulk isn't counted in the device's dissipation either, being in series with nothing.
 The flow is the whole one, so a small step on top of a standing current through that end can go unsaid.
 At early times the share reaching the next cell grows as $`Dt/h^2`$, so its square root gives the scale for a finer grid.
 

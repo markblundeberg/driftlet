@@ -76,6 +76,20 @@ test('a distributed line at high frequency, phase and magnitude are mended by th
   }
 });
 
+test('two ends that feed one pore are judged together: each alone hides half of a 10% error', () => {
+  const h = 2e-6, unit = h / sigma, tau = (h * h) / spread;
+  const dev = compile({ ...pore('left').definition, grid: { hmin: h, hmax: h }, regions: [{ name: 'pore', length: 1.28e-4, material: 'm', fixedCharge: -F * c }],
+    contacts: Object.fromEntries(['left', 'right'].map((side) => [side, { terminal: 'K+', species: { 'K+': 'equilibrium' }, phi: 'bulk', V: 0 }])) });
+  for (const [r, depth] of [[1, 10], [0.3, 300], [30, 10]]) {
+    const z = dev.impedance({ from: dev.solve({ R: { wall: (r * unit) / 2 } }), terminal: 'wall', omega: depth / tau }), a = 1 / Math.sqrt(2 * depth);
+    const off = Math.hypot((2 * z.Z.re[0]) / unit - r - a, (2 * z.Z.im[0]) / unit + a) / Math.hypot(r + a, a);
+    assert.equal(fronts(z).length, off > 0.08 ? 1 : 0, `${r}, ${depth}: off ${off}`);
+  }
+  const r = dev.advance({ from: dev.solve({ R: { wall: unit / 2 } }), by: 0.01 * tau, V: { wall: 1e-4 } });
+  assert.ok(Math.abs((r.terminals.wall.current * unit) / 2e-4 / 0.89646 - 1) > 0.09); // (e^(t/τ)·erfc(√(t/τ)))
+  assert.ok(fronts(r).length > 0);
+});
+
 test('behind a resistance that takes a tenth of the voltage or most of it, said while the reading is off', () => {
   // The line's end 1/√(iωσE) in series with R; a step's current (V/R)·erfcx(√(t/(σE))/R).
   const dev = pore('left'), rest = (R) => dev.solve({ R: { wall: R } }), line = sigma * effective;

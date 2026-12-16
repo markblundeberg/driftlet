@@ -34,7 +34,8 @@
 // - Through a transient's frames the dots hop and arrive at the new result's rates, which are those at the time's end. Where a reaction,
 //   a light or a port makes or unmakes the species, its rates through the frame are those that bring what the dots stand for on
 //   average (carried with them, "stands") to the result's N at its end (paced). What is then left is the sampling's, not chemistry:
-//   dots added or taken away without an event (settle).
+//   dots added or taken away without an event (settle). Two results can't say what went both ways between them: the events are the
+//   least change, each species' own.
 // - Where a species is dense, dots would crowd: a cell that would hold more than `cap` of them is
 //   drawn as a sea instead (its concentration, shaded), which holds no dots but exchanges them with
 //   its neighbours as a contact's reservoir does. So a junction shows its majority carriers as seas
