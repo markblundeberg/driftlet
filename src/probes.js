@@ -115,6 +115,8 @@ export function probeReader(model, probes, fail) {
       if (at < lo && at >= lo - ROUNDING * last) at = lo; else if (at > hi && at <= hi + ROUNDING * last) at = hi;
       need(inside(r), `${path}.x (${p.x} m) is outside region ${JSON.stringify(p.region)}`);
     } else {
+      // (a face written as its own number, an ulp off the sum of the lengths before it, is the face)
+      for (const g of grid.regionStart) if (Math.abs(x[g] - at) <= ROUNDING * last) at = x[g];
       const sides = regions.flatMap((_, q) => (inside(q) ? [q] : [])), has = sides.filter(present), read = has.filter(reads), able = read.length ? read : has.slice(0, 1);
       r = able[0] ?? sides[0];
       other = able[1] ?? -1;

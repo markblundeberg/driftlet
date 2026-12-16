@@ -309,6 +309,15 @@ test('it is data: cloned to a Worker and back, and in live()', async () => {
   assert.equal(result.stopped.time, r.stopped.time);
 });
 
+test('a current that jumps past its level where a ramp turns stops on the plate\'s C·dV/dt, never past it', () => {
+  // With no R the current steps from C to −C (1 V/s each way) in some 1e-17 s: V = 1 V moves by its last digit there.
+  for (const level of [0, { below: -C / 2 }, { below: -0.9 * C }]) {
+    const r = ran(plate.advance({ from: bare, by: 2, V: { right: triangle({ from: 0, to: 1, period: 2 }) }, record: { every: 1 }, until: { current: { right: level } } }));
+    near(r.time, 1, 1e-12, 'the corner');
+    near(r.terminals.right.current, -C, 0.01 * C, 'the current after it');
+  }
+});
+
 test('what can\'t be a condition is refused, saying what is', () => {
   const refused = (until, match, extra = {}) => assert.throws(() => plate.advance({ from: bare, by: tau, ...behindR(0.5), until, ...extra }), (e) => e.name === 'CallError' && match.test(e.message) || assert.fail(e.message));
   refused(() => true, /data, not a function/);

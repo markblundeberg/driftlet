@@ -12,7 +12,8 @@
 //                       condition begins at the next step's end
 //   jumped(now)         the readings just after a jump of the drive → as begin
 //   ahead(step)         how far on, within 2.2 steps, the past readings say a condition will be met, or Infinity
-//   judge(h, values, grain)  a step of h from the last commit that passed its own checks, the readings at its end →
+//   judge(h, values, grain, blur)  a step of h from the last commit that passed its own checks, the readings at its end, the
+//                       clock's grain, and the step under which a reading is the drive's rounding (the longest a trial gave) →
 //                       null: nothing met in it, commit it; { stop: k, rate }: condition k is met at its end, commit it
 //                       and stop (rate: the reading's slope there); { again: s }: take the step over, s long
 //   foreseen()          how far on the last steps' mean rate meets a condition, or Infinity
@@ -53,11 +54,11 @@ export function watcher(conditions, scales) {
   const side = new Float64Array(n), slack = new Float64Array(n);
   let past = [];   // the readings at the last commits, newest first: { s (from the newest, ≤ 0), v }
   let tried = [];  // this step's trials, by s
-  let rounds = 0, width = Infinity, looked = new Uint8Array(n), full = 0, back = false;
+  let rounds = 0, width = Infinity, looked = new Uint8Array(n), full = 0, back = false, blurred = 0, clear = false;
   // (how far condition k is from being met: 0 or less is met)
   const left = (k, v) => (side[k] === 0 ? Infinity : side[k] * (v[k] - conditions[k].level) + slack[k]), unknown = new Uint8Array(n);
   const fit = (k, points) => polynomial(points.map(({ s, v }) => ({ s, y: left(k, v) })));
-  const restart = () => { tried = []; rounds = 0; width = Infinity; looked.fill(0); full = 0; back = false; };
+  const restart = () => { tried = []; rounds = 0; width = Infinity; looked.fill(0); full = 0; back = false; blurred = 0; clear = false; };
 
   // condition k stands at its level, at most room from it
   function stand(k, d, room) {
@@ -153,7 +154,8 @@ export function watcher(conditions, scales) {
     return at;
   }
 
-  function judge(h, values, grain) {
+  function judge(h, values, grain, blur = 0) {
+    blurred = Math.max(blurred, blur);
     const trial = { s: h, v: Float64Array.from(values) };
     tried.push(trial);
     tried.sort((a, b) => a.s - b.s);
@@ -175,8 +177,10 @@ export function watcher(conditions, scales) {
       // (another that turned past its level before that, and is back: looked into first)
       const s = look(best, grain, (k) => !(left(k, hi.v) <= 0));
       if (s) return { again: s };
-      const off = Math.abs(left(which, trial.v));
-      if (off <= near * scales[which] || (h === hi.s && hi.s - lo <= 2 * grain)) return { stop: which, rate: rate(which) };
+      const off = Math.abs(left(which, trial.v)), close = off <= near * scales[which];
+      // (a reading that jumps past its level, its two sides a grain apart: read where the step is long enough to read it)
+      if (off > 0.1 * left(which, past[0].v) && !close && !clear && h === hi.s && hi.s - lo <= 2 * grain && h < blurred) { clear = true; return { again: blurred }; }
+      if (close || (clear && left(which, trial.v) <= 0) || (h === hi.s && hi.s - lo <= 2 * grain)) return { stop: which, rate: rate(which) };
       // (halved where the polynomial isn't closing in: a reading that jumps with the step's length)
       if (rounds > 3 && hi.s - lo > 0.5 * width) best = lo + (hi.s - lo) / 2;
       width = hi.s - lo;

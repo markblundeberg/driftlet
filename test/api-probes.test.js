@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/index.js';
 import { pulse, units, semiconductor, ohmic, aqueous, metal, bath, half } from '../src/kit.js';
-import { FARADAY } from '../src/constants.js';
+import { FARADAY, GAS_CONSTANT } from '../src/constants.js';
 import { axonDef, hhOde, saltDef, saltL as L, saltBar as cbar, saltAmp as amp, saltMode as mode, saltTau as tau } from './api-fixtures.js';
 
 // the linear interpolation of a node profile at x, inside the region whose nodes are [g0, g1]
@@ -127,6 +127,17 @@ test('record.probes on a face between two regions: the side region names, or els
   assert.match(said[0].message, /^K\+ is read at 1 µm, right on the boundary of 'out' and 'in', where its two sides differ: [\d.]+ mol\/m³ in 'out', the side shown, and 400 mol\/m³ in 'in'/);
   // (named as it says, nothing is left to say)
   assert.deepEqual(run([{ x: 1e-6, species: 'K+', region: 'in' }]).warnings.filter((w) => w.code === 'record.face'), []);
+});
+
+test('a face written as its own number is the face, where the lengths before it sum an ulp short', () => {
+  const wall = { phi: 'uncharged', species: { X: { type: 'equilibrium', mu: 0 } } }, gel = (mu0) => ({ epsr: 0, species: { X: { D: 1e-9, mu0 } } });
+  const dev = compile({ T: 300, species: [{ name: 'X', z: 0, cRef: 1 }], materials: { water: gel(0), oil: gel(-300 * GAS_CONSTANT * Math.log(100)) },
+    regions: [{ name: 'water', material: 'water', length: 5 * 1e-6 }, { name: 'oil', material: 'oil', length: 1e-6 }], contacts: { left: wall, right: wall } });
+  const rest = dev.solve();
+  assert.notEqual(rest.x[rest.region.indexOf(1)], 5e-6);
+  const r = dev.advance({ from: rest, by: 1, record: { every: 1, probes: [{ x: 5e-6, species: 'X' }] } });
+  assert.ok(Math.abs(r.trace.probes[0].at(-1) - 1) < 1e-9, `${r.trace.probes[0].at(-1)} mol/m³, the water's being 1`);
+  assert.deepEqual(r.warnings.map((w) => w.code), ['record.face']);
 });
 
 // A metal has no φ, and its electrons no concentration: at its face the point is the other side's, whichever side the metal is on.

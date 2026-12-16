@@ -1342,6 +1342,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!usable && reader.state.lost) readingLost ??= reader.state.why;
     return usable;
   };
+  // A step in which a driven V moves by only a few of its last digits reads C·dV/dt from their rounding: how long it takes
+  // each to move by 256 of them, the longest, up to a thousandth of the step.
+  const driveBlur = (Va, Vb, h) => Va.reduce((m, v, k) => (Vb[k] === v ? m : Math.max(m, Math.min(1e-3 * h, (256 * Number.EPSILON * Math.max(Math.abs(v), Math.abs(Vb[k])) * h) / Math.abs(Vb[k] - v)))), 0);
   // the drive's rate per second between two samples, in each terminal's drive units (V̂ at a held
   // voltage and behind R, I/F at a held current; null: none moves). A terminal whose V is an unknown
   // moves the reading only through the rows read as rates at h = 0 (state-current.js)
@@ -3113,7 +3116,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     // past where the device can go, a cutoff's whole point)
     if (watch) {
       if (currents) { if (promised && readable) sc.read(candidate, untilI, driveRate(old.V, candidate.V, h)); else untilI.set(coarseI); }
-      const seen = watch.judge(h, watching(candidate, untilI), 4 * Number.EPSILON * tau + 1e-12 * h);
+      const seen = watch.judge(h, watching(candidate, untilI), 4 * Number.EPSILON * tau + 1e-12 * h, currents ? driveBlur(old.V, candidate.V, h) : 0);
       if (seen?.again) {
         sought = seen.again;
         diagnostics.sought = (diagnostics.sought ?? 0) + 1;
