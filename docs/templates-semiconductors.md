@@ -13,8 +13,8 @@ On a page, keep a line for what can't be trusted: `status.textContent = statusLi
 
 ## a pn junction, swept
 
-The device of [llms.txt](../llms.txt)'s live page, swept and checked against the textbook. With a [`light`](definition.md#light) it's a
-photodiode, or a solar cell.
+The device of [llms.txt](../llms.txt)'s live page, swept and checked against the textbook. Lit, it's a
+[photodiode](#a-photodiode), or a solar cell, and wants other contacts.
 
 ```js
 import { compile, units, FARADAY, GAS_CONSTANT, EPS0 } from 'driftlet';
@@ -48,6 +48,55 @@ const svg = lineChart([iv, ideal], { ylog: true }); // on a page: element.innerH
 console.log(iv.ylabel, iv.y.map((I, k) => `${(I / ideal.y[k]).toFixed(2)}`).join(', ')); // => current into right (A/m²), 4.11, 1.54, 1.08, 1.00, 0.98
 // (at low bias pairs recombine at the traps in the depletion layer, a current that goes as e^(V/2V_T) and that Shockley leaves out)
 console.log(check(s).text); // where each carrier went, and the same device on a grid twice as fine
+```
+
+## a photodiode
+
+Red light on a reverse-biased junction, and the share of the photons it takes that comes out as current. **The
+contacts decide it.** An `ohmic({ V })` pins both carriers, so a pair made near it recombines there, and the photocurrent
+climbs with the bias as the depletion layer widens: a bare metal does that. A real photodiode keeps the minority
+carriers off its metal with a heavily doped layer before each contact. Write that as a contact that takes one
+carrier, the electrons at the n side and the holes at the p, with `phi: 'uncharged'`.
+
+```js
+import { compile, units, EPS0, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { ohmic, semiconductor } from 'driftlet/kit';
+
+const lib = semiconductor('Si'), T = 300, NA = units.perCm3(1e17), ND = units.perCm3(1e15), alpha = 3.3e5, tau = 1e-6; // 1/m at some 640 nm; s, chosen
+const flux = 10 / units.eV(1240 / 640); // 10 W/m² (1 mW/cm²) of 640 nm, in mol of photons/(m²·s)
+const diode = (p, n) => compile({
+  T,
+  library: [lib],
+  regions: [ // lit from the left, through the p side
+    { name: 'p', material: 'Si', length: units.um(1), acceptors: NA },
+    { name: 'n', material: 'Si', length: units.um(4), donors: ND },
+  ],
+  contacts: { left: p, right: n },
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }],
+  light: { beam: { material: 'Si', flux, alpha } },
+  grid: { hmin: units.nm(1), hmax: units.nm(40) },
+});
+const uncharged = (carrier) => ohmic({ V: 0, carriers: [carrier], phi: 'uncharged' });
+const one = diode(uncharged('h+'), uncharged('e-')), both = diode(ohmic({ V: 0 }), ohmic({ V: 0 }));
+// Electrons out per photon taken, the dark current less: 1 is every pair collected.
+const collected = (dev, reverse, light = 1) => {
+  const dark = dev.solve({ light: 0, V: { right: reverse } }), lit = dev.solve({ from: dark, light }); // the n side raised: reverse
+  return (lit.terminals.right.current - dark.terminals.right.current) / (FARADAY * lit.light.beam.total);
+};
+const shares = (dev) => [0, 1, 5].map((V) => collected(dev, V).toFixed(3)).join(', '); // at 0, 1 and 5 V of reverse bias
+console.log(`one carrier at each: ${shares(one)}; at 1 V in half the light ${collected(one, 1, 0.5).toFixed(3)}`); // => 0.999, 0.999, 1.000; at 1 V in half the light 0.999
+console.log(`both at each: ${shares(both)}`); // => 0.642, 0.684, 0.761
+// By hand, for contacts that take both: a pair in the depletion layer (a to b) is collected, and one outside it
+// with the chance it diffuses there before it meets the contact, x/a or (L - x)/(L - b).
+const { epsr, species: { 'e-': e, 'h+': h } } = lib.materials.Si, VT = (GAS_CONSTANT * T) / FARADAY, L = 5e-6;
+const Vbi = VT * Math.log((NA * ND) / (e.cRef * h.cRef * Math.exp(-h.mu0 / (GAS_CONSTANT * T))));
+const byHand = (reverse) => {
+  const w = Math.sqrt(((2 * epsr * EPS0 * (Vbi + reverse)) / FARADAY) * (1 / NA + 1 / ND)), a = 1e-6 - (w * ND) / (NA + ND), b = a + w;
+  let out = 0, all = 0;
+  for (let x = 0.5e-9; x < L; x += 1e-9) { const made = Math.exp(-alpha * x); all += made; out += made * Math.min(x / a, 1, (L - x) / (L - b)); }
+  return out / all;
+};
+console.log(`by hand ${[0, 1, 5].map((V) => byHand(V).toFixed(3)).join(', ')}`); // => by hand 0.647, 0.687, 0.763
 ```
 
 ## a Schottky diode

@@ -108,6 +108,8 @@ on a page that already runs.
 - **A curve's points no longer wait for the grid to be judged.** It's done when `r.warnings` is first read, so a sweep read for its currents is 13 to 19% faster. One that reads the warnings at every point takes up to 30% longer than it did, since there's more to judge.
 - **llms.txt is shorter and shows a page's limits in its template:** a line under the figure says what's solved, what's by hand and what's left out. Its
   pn junction, swept, is in docs/templates-semiconductors.md.
+- **A template for a photodiode** (docs/templates-semiconductors.md), whose contacts take one carrier each. Two pages lit the pn template as it stood, with contacts that take both, and lost
+  a third of their photocurrent there without a word.
 
 ## 2.8.0 (2026-12-14)
 

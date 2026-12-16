@@ -4,6 +4,7 @@ Whole devices beyond [llms.txt](../llms.txt)'s, on three pages, each short enoug
 runs in the test suite and prints its closed-form check beside what it computes.
 
 - **[Semiconductors](templates-semiconductors.md)**:
+  [a photodiode](templates-semiconductors.md#a-photodiode),
   [a Schottky diode](templates-semiconductors.md#a-schottky-diode),
   [a MOS capacitor](templates-semiconductors.md#a-mos-capacitor),
   [a thin-film transistor](templates-semiconductors.md#a-thin-film-transistor-a-capacitance-along-a-channel),

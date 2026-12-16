@@ -15,7 +15,7 @@ code block is run by the tests, and a number after `// =>` is what its line prin
 
 | in docs/ | what's there |
 |---|---|
-| templates-semiconductors.md | whole devices: the pn diode below swept against Shockley's law (lit, it's a photodiode), a Schottky diode, a MOS capacitor, a thin-film transistor, traps, a lamp switched off, a light-emitting diode, a semiconductor in water (lit; its Mott–Schottky plot) |
+| templates-semiconductors.md | whole devices: the pn diode below swept against Shockley's law, a photodiode, a Schottky diode, a MOS capacitor, a thin-film transistor, traps, a lamp switched off, a light-emitting diode, a semiconductor in water (lit; its Mott–Schottky plot) |
 | templates-electrochemistry.md | silver electrodes, a cyclic voltammogram, a double layer's capacitance, corrosion under a drop, a concentration cell, an ion-exchange membrane (a fuel cell's: oxygen reduced at a metal face beyond it), a battery's electrolyte and its particle, an electrochromic film |
 | templates-physiology.md | a cell's resting potential, a voltage clamp, a nerve kicked twice, spikes, an axon, one with a stretch blocked |
 | definition.md | materials, regions (graded ones too), recombination, light, grid, spheres and cylinders |
