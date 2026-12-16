@@ -436,7 +436,7 @@ export function lightOf(where, light, sources, { waves = false } = {}) {
 }
 export const lightSources = (light) => Object.entries(light ?? {}).map(([name, l]) => { const kind = l.rate !== undefined ? 'rate' : 'flux'; return { name, kind, dark: l[kind] === 0 }; });
 
-function controlsOf(verb, opts, terminals, { waves = false, dead = [], lone = null, sources = [] } = {}) {
+function controlsOf(verb, opts, terminals, { waves = false, dead = [], shut = [], lone = null, sources = [] } = {}) {
   const ctl = {}, list = [];
   if (opts.light !== undefined) {
     ctl.light = lightOf(verb, opts.light, sources, { waves });
@@ -448,7 +448,7 @@ function controlsOf(verb, opts, terminals, { waves = false, dead = [], lone = nu
     need(isObj(part), `${verb}: ${k} is { terminal: value } by name, e.g. ${k}: { right: ${k === 'R' ? 50 : 0.4} }`);
     for (const [name, v] of Object.entries(part)) {
       need(terminals.includes(name), `${verb}: ${k}.${name}: no terminal ${JSON.stringify(name)} (this device has ${terminals.join(', ')})`);
-      need(!dead.includes(name) || (k === 'I' && v === 0), `${verb}: ${k}.${name}: ${DEAD}, so its current is 0 at any drive. A contact that conducts holds its species (the kit's ohmic()); a gate is a plate (capacitance: { C, zeroCharge }, or phi: { type: 'pinned', zeroCharge })`);
+      need(!dead.includes(name) || (k === 'I' && v === 0) || (k === 'V' && shut.includes(name)), `${verb}: ${k}.${name}: ${DEAD}, so its current is 0 at any drive. A contact that conducts holds its species (the kit's ohmic()); a gate is a plate (capacitance: { C, zeroCharge }, or phi: { type: 'pinned', zeroCharge })`);
       if (k === 'I' && v === 0 && (name === lone || dead.includes(name))) continue; // (0 is what it passes)
       need(name !== lone || (k === 'V' && v === 0), `${verb}: ${k}.${name}: ${LONE}`);
       if (isWave(v)) {
@@ -988,6 +988,7 @@ export class CompiledDevice {
   get x() { return Float64Array.from(this.#model.x); }
   /** Each gated face's calibration: k (the membrane's share of the bath-to-bath voltage), inside, voltage. @type {Record<string, { k: number, inside: string, voltage: 'membrane' | 'bath-to-bath' }>} */
   get gating() { return copyPlain(this.#meta.gating); }
+  get #shut() { return this.#model.terminals.filter((t) => t.shut).map((t) => t.name); }
   get #dead() { return this.#model.terminals.filter((t) => t.passes === false).map((t) => t.name); }
   get #lone() { const p = this.#model.terminals.filter((t) => t.passes !== false); return p.length === 1 ? p[0].name : null; }
 
@@ -1042,7 +1043,7 @@ export class CompiledDevice {
     need(arguments.length <= 1, 'solve takes one options object, with every option in it: dev.solve({ from: r, V: { right: 0.4 } }) (a second argument would be ignored)');
     const budget = budgetOf('solve', opts);
     need(opts.newtonOnly === undefined || typeof opts.newtonOnly === 'boolean', 'solve: newtonOnly is true or false');
-    const from = this.#from(opts, 'solve'), { ctl: named } = controlsOf('solve', opts, this.terminals, { dead: this.#dead, lone: this.#lone, sources: lightSources(this.#def.light) }), ctl = lastOf(from, named), numerics = { ...numericsOf('solve', opts.numerics), ...budget };
+    const from = this.#from(opts, 'solve'), { ctl: named } = controlsOf('solve', opts, this.terminals, { dead: this.#dead, shut: this.#shut, lone: this.#lone, sources: lightSources(this.#def.light) }), ctl = lastOf(from, named), numerics = { ...numericsOf('solve', opts.numerics), ...budget };
     need(!opts.newtonOnly || from, 'solve: newtonOnly converges from a state or says why: give from (a cold start is the full policy, solve() without newtonOnly)');
     // (its last accepted state, the factor still held: what the grid's estimate is read from)
     const own = numerics[ACCEPTED];
@@ -1075,7 +1076,7 @@ export class CompiledDevice {
     // (a cold start begins at the c0 written: one off neutrality in a strictly neutral region can't be
     // started from, so it's refused by name here, where a cold solve, which keeps only sealed totals, is not)
     if (!from) { const off = c0OffNeutral(this.#model.spec); if (off) need(false, `advance: a cold start begins at each region's c0, and ${off}`); }
-    const { ctl: named, waves } = controlsOf('advance', opts, this.terminals, { waves: true, dead: this.#dead, lone: this.#lone, sources: lightSources(this.#def.light) });
+    const { ctl: named, waves } = controlsOf('advance', opts, this.terminals, { waves: true, dead: this.#dead, shut: this.#shut, lone: this.#lone, sources: lightSources(this.#def.light) });
     const ctl = lastOf(from, named), t0 = from?.time ?? 0;
     need((opts.by === undefined) !== (opts.to === undefined), "advance: give by (a duration, s) or to (a time on the state's clock, s), one of them");
     const t1 = opts.to ?? t0 + opts.by;

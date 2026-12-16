@@ -475,7 +475,8 @@ Its reactions are its only law: what they take from the metal they give the solu
 instant, so there is no charging current, its impedance has no $`C_{dl}`$ arc (Randles' circuit
 with $`C_{dl} = 0`$), it reads the edge's concentrations with no Frumkin correction, and at rest it
 sits at each couple's Nernst level exactly. It needs at least one reaction (with none its metal
-would be disconnected from the solution: a blocking electrode is a double layer's), and takes no
+would be disconnected from the solution: a blocking electrode is a double layer's; with each at a
+rate of 0, a slider's end, no current passes at any voltage), and takes no
 `zeroCharge`, `diffuse`, `inner` or `surface`. It's the textbook simulation's electrode, the one
 voltammetry and the Levich line are worked out for. Beside a resolved electrolyte (ε > 0) carrying a
 current, the zero field at the wall where the bulk has one leaves a Debye-thin space charge there,

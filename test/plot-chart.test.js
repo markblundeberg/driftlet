@@ -225,6 +225,13 @@ test('lineChart: an axis end left open is the data\'s, [0, null] a floor alone',
   assert.ok(tall[0] === 0 && Math.max(...tall) >= 1000, `${tall}`);
   assert.ok(Math.min(...under) < 1100 && Math.max(...under) === 3000, `${under}`);
   assert.equal(Math.max(...ticks(lineChart([big, s], { ...t, ylim: [0, 10] }))), 10, 'one curve inside: the limit stands');
+  // one curve above the frame and one below it, or a line that passes its corner by: fitted, not empty; one that crosses with no point inside stands
+  const between = ticks(lineChart([big, s], { ...t, ylim: [100, 200] })), corner = { x: [0, 10], y: [0, 10] }, past = ticks(lineChart(corner, { ...t, xlim: [2, 3], ylim: [7, 8] })), through = ticks(lineChart(corner, { ...t, xlim: [2, 3], ylim: [2, 3] }));
+  assert.ok(Math.min(...between) <= 100 && Math.max(...between) >= 1000, `${between}`);
+  assert.ok(Math.min(...past) === 0 && Math.max(...past) === 10, `${past}`);
+  assert.ok(Math.min(...through) === 2 && Math.max(...through) === 3, `${through}`);
+  // far below a frame with no 0 in it, both ends are guesses
+  assert.ok(Math.max(...ticks(lineChart(s, { ...t, ylim: [5000, 7000] }))) <= 25);
   refused(() => lineChart(s, { ...t, ylim: [0, 'auto'] }), /ylim must be \[lo, hi\]/);
   refused(() => lineChart(s, { ...t, ylog: true, ylim: [0, null] }), /ylim on a log axis is > 0; got \[0, null\]/);
 });

@@ -363,7 +363,7 @@ function donnanFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
 // every instant. No capacitive free energy, no zeroCharge (so no reference to shift: gauge-free),
 // its only dissipation its reactions' r·A ≥ 0, and at rest each reaction's affinity 0: Nernst exact,
 // the edge's concentrations unscreened. Planes metal and edge, three gaps, the middle one's step free
-// ({ dipole: null, C: null }, as a Donnan face's one gap). It needs a reaction: with none it passes
+// ({ dipole: null, C: null }, as a Donnan face's one gap). It needs a reaction (at a rate of 0, say): with none it passes
 // nothing and holds nothing, its metal disconnected from the solution, and is refused saying so (a
 // blocking electrode is a double layer's). Refused beside it, each by name: zeroCharge, diffuse,
 // phi.C, an inner plane (its adsorbate's charge needs the metal's countercharge) and a surface
@@ -395,7 +395,7 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
     need(idef.diffuse === undefined, `${path}.diffuse: ${none}, so there is no countercharge for a diffuse layer to hold: give none (${dl}${neutralSide ? ', and diffuse: { epsr }' : ''})`);
     need(idef.inner === undefined, `${path}.inner: ${none}, and an inner plane's adsorbate holds charge whose countercharge is the metal's, a double layer's (${dl})`);
     need(idef.surface === undefined, `${path}.surface: an electrode's surface on an uncharged face (phi: 'neutral') is planned, not built; on a double layer it is (${dl})`);
-    need(idef.reactions !== undefined && !(Array.isArray(idef.reactions) && idef.reactions.every((rx) => rx?.k0 === 0 || rx?.saturating?.vmax === 0)), `${path}: ${none} and, with no reaction, passes nothing, so its metal is disconnected from the solution (V_F − φ free, no current at any V): give it a reaction, or make it a blocking electrode with a double layer (${dl})`);
+    need(idef.reactions !== undefined && !(Array.isArray(idef.reactions) && !idef.reactions.length), `${path}: ${none} and, with no reaction, passes nothing, so its metal is disconnected from the solution (V_F − φ free, no current at any V): give it a reaction, or make it a blocking electrode with a double layer (${dl})`);
   } else fields(phi, `${path}.phi`, ['type', 'C']);
   const metal = matL.conductor ? 'left' : 'right', side = metal === 'left' ? 'right' : 'left';
   // an inner plane on the electrolyte's side (an IHP between the metal and the outer plane), its
@@ -1522,12 +1522,12 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     need(surface.length === 0 || reactions.length, `${path}.surface: only an electrode (a port with reactions) has a surface`);
     if (reactions.length) {
       need(!wire, `${path}.reactions: '${reg.name}' is a conductor, and a port on it is a wire: reactions belong on a face, or on a port in the solution`);
-      need(reactions.some((rx) => !switchedOff(rx) && !rx.chemical) || capacitance, `${path}.reactions: each is a chemical step or switched off (nothing crosses from the outside phase), so the port passes no current: give it an electrochemical step (one its terminal species takes part in) or a capacitance`);
+      need(reactions.some((rx) => !rx.chemical) || capacitance, `${path}.reactions: each is a chemical step (nothing crosses from the outside phase), so the port passes no current: give it an electrochemical step (one its terminal species takes part in) or a capacitance`);
       need(terminal !== null || reactions.every((rx) => rx.chemical), `${path}: its reactions cross from its outside phase, so give its terminal (the species whose level its V is)`);
       need(!mat.present[terminal], `${path}.terminal: '${species[terminal].name}' is in '${reg.name}' too, so a reaction's '${species[terminal].name}' would be two species; the port's terminal is its outside phase's (an electrode's carrier)`);
       need(mat.epsr === 0 || mat.phiFree, `${path}.reactions: '${reg.name}' has ε > 0: an electrode spread through a window takes its double layers below the grid, in a strictly neutral (ε = 0) region (or a φ-free host)`);
     }
-    const electrode = Boolean(capacitance || reactions.length), linked = links.some((l) => l && !switchedOff(l));
+    const electrode = Boolean(capacitance || reactions.length), linked = links.some(Boolean);
     need(electrode || linked, `${path}: it does nothing (give a capacitance, reactions or species links)`);
     let area = null;
     // (an area varying along the window is 2.x's: docs/migration.md)
@@ -1535,7 +1535,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     if (electrode) area = positive(pdef.area, `${path}.area (m² of electrode per m³ of the window)`);
     else need(pdef.area === undefined, `${path}.area: only an electrode (a port with a capacitance or reactions) has an area`);
     // one that exchanges only neutral species passes no current, so its voltage means nothing
-    const passes = electrode || links.some((l, i) => l && !switchedOff(l) && species[i].z !== 0);
+    const passes = electrode || links.some((l, i) => l && species[i].z !== 0);
     for (const f of ['I', 'R', 'terminal']) need(passes || pdef[f] === undefined, `${path}.${f}: this port passes no current (it exchanges only neutral species), so it has no voltage: give it no ${f === 'terminal' ? 'terminal' : 'drive'}`);
     need(passes || V === 0, `${path}.V: this port passes no current (it exchanges only neutral species), so it has no voltage: give it none`);
     return { name: pdef.name, region: r, from, to, area, nodes, drive, V, I, R, terminal, offset, capacitance, reactions, links, gates, surface, bath: Boolean(bath), passes, wire };
@@ -2083,8 +2083,10 @@ export function normalize(def, cells = null) {
     // device would "solve" at a V it never feels; a gate is a plate, which passes its displacement)
     const passes = links.some((l, i) => l.type !== 'blocked' && species[i].z !== 0) || phi.type === 'capacitive' || phi.type === 'pinned';
     need(drive === 'V' || passes, `${path}: driven by ${drive === 'I' ? 'a current' : 'a series resistance'}, but nothing passes it (no connected species, no capacitive plate)`);
-    need(passes || V === 0, deadV(path, connected ? 'it holds only neutral species' : 'no connected species, no capacitive or pinned plate'));
-    contacts[side] = { side, drive, V, I, R, terminal, links, phi, passes };
+    // (one whose only link is at G 0, a slider's end, takes its voltage still)
+    const shut = !passes && links.some((l, i) => switchedOff(l) && species[i].z !== 0);
+    need(passes || shut || V === 0, deadV(path, connected ? 'it holds only neutral species' : 'no connected species, no capacitive or pinned plate'));
+    contacts[side] = { side, drive, V, I, R, terminal, links, phi, passes, shut };
   }
   // An end of no cross-section (a sphere's centre, a cylinder's axis) is a point that nothing passes: a level
   // or φ held there would pass whatever the end box made of it, a mesh artefact

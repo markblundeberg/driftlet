@@ -548,6 +548,8 @@ function bathContact(c, path, def, side, cautions = []) {
   }
   const moves = (n) => mat.maxwellStefan !== undefined || !(mat.species[n].D === 0);
   const left = Object.keys(mat.species).filter((n) => bath.c[n] === undefined && !sealed.includes(n) && moves(n));
+  // (one its species list lacks is asked for there first)
+  for (const n of left) need(byName.has(n), `materials.${reg.material}.species.${n}: unknown species '${n}'${listToo(n)}`);
   need(!left.length, `${path}.bath.c leaves out ${left.map((n) => `'${n}'`).join(', ')}, which ${left.length > 1 ? 'move' : 'moves'} in '${reg.material}' beside it: a bath is a reservoir, so a species it holds none of is held at ~0 there, not walled in. ` +
     `Give ${left.length > 1 ? 'each' : 'it'} a trace (${left.map((n) => `'${n}': 1e-6`).join(', ')} or so, with its counter-ions' share to keep the bath neutral: it stands for none), or, where the bath truly holds ${left.length > 1 ? 'them' : 'it'} back, say so: bath(c, { sealed: [${left.map((n) => `'${n}'`).join(', ')}], … })`);
   // A 'bulk' bath holds its end box neutral in place of its Gauss law, which at ε > 0 stays passive only
@@ -802,7 +804,7 @@ function faceOf(face0, path, def, f, left, right, renamed = []) {
 
 // 0 of an ion or a molecule in a bath or a c0 ("pure water: 0 salt", "clean dialysate: 0 urea") is a trace, since a level has no end at 0: TRACE
 // of the most there is of that same one anywhere in the device, so that it's small beside any amount written, whichever side that is on; of one
-// there is none of at all, the same everywhere, TRACE of the most of any ion, so that none of it flows. A c0's is by the c0s where they say, so
+// there is none of at all, the same everywhere, TRACE of the most of any ion, so that none of it diffuses. A c0's is by the c0s where they say, so
 // that a bath's slider doesn't move what a region seals. What a bath seals it leaves out. Electrons and holes are left to be refused (their trace
 // is n_i²/p, not a share), and a mixture that fills its volume. (The definition keeps the 0 as written.)
 const TRACE = 1e-6;

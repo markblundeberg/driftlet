@@ -216,14 +216,28 @@ for (const port of [false, true]) test(`a zero conductance supplies nothing at a
   assert.equal(r.terminals[port ? 'p' : 'right'].supply['H+'], 0);
   assert.equal(dissipation(r).parts.find((p) => p.species === 'H+' && (port ? p.port : p.contact)).power, 0);
   end.species['Cl-'].G = 0;
-  assert.throws(() => compile(def), port ? /does nothing/ : /nothing passes/);
+  for (const V of [0.01, 0.1]) assert.equal(ok(compile(def).solve({ V: { [port ? 'p' : 'right']: V } })).terminals[port ? 'p' : 'right'].current, 0);
 });
 
-test('the last reaction at an uncharged metal, a port or a site leaves it disconnected', () => {
-  const def = electrode(false, [{ ...redox, k0: 0 }]);
-  def.interfaces['m|w'] = { phi: 'uncharged', reactions: [{ ...redox, k0: 0 }] };
-  assert.throws(() => compile(def), /disconnected/);
-  assert.throws(() => compile(electrode(true, [{ ...redox, k0: 0 }])), /passes no current/);
+for (const port of [false, true]) test(`the only path at ${port ? 'a port' : 'an uncharged metal'} switched off passes no current at any voltage, and opens again`, () => {
+  // (a page's slider of a catalyst's one rate, at its end)
+  const def = electrode(port, [{ ...redox, k0: 0 }]), at = port ? 'p' : 'left', path = port ? 'ports/p/reactions/0/k0' : 'interfaces/m|w/reactions/0/k0';
+  if (!port) def.interfaces['m|w'] = { phi: 'uncharged', reactions: [{ ...redox, k0: 0 }] };
+  const dev = compile(def), on = dev.edit({ [path]: 1e-6 });
+  for (const V of [-0.2, 0, 0.02]) {
+    const r = ok(dev.solve({ V: { [at]: V } }));
+    assert.equal(r.terminals[at].current, 0);
+    assert.equal(r.terminals[at].V, V);
+    near(ok(on.solve({ from: ok(on.carry(r)), V: { [at]: V } })), ok(on.solve({ V: { [at]: V } })));
+    assert.deepEqual(r.warnings.filter((w) => !w.note).map((w) => w.code), []);
+  }
+  const r = ok(dev.solve()), shut = ok(dev.advance({ from: ok(dev.carry(ok(on.solve()))), by: 1e-3 }));
+  assert.ok(Math.abs(shut.terminals[at].current) < 1e-9 && check(r).ok);
+  // (a current has nowhere to go, and its voltage nothing to set it)
+  assert.throws(() => dev.solve({ I: { [at]: 0 } }), port ? /./ : /nothing sets the voltage across 'm\|w': every reaction there has a rate of 0/);
+});
+
+test('a surface that nothing makes or uses is refused still', () => {
   assert.throws(() => compile(electrode(false, [{ equation: 'H+ + e- = H', k0: 0 }, redox], { H: { capacity: 1e-5, mu0: 0 } })), /no reaction/);
 });
 

@@ -643,8 +643,12 @@ export function lineChart(series, opts) {
   const ends = (lim, f, fitted, seen) => {
     if (!lim) return fitted;
     let [lo, hi] = lim.map((v, k) => (openEnd(v) ? fitted[k] : f(v)));
-    if (seen[0] > hi) hi = fitted[1];
-    else if (seen[1] < lo) lo = fitted[0];
+    if (seen[0] > hi || seen[1] < lo) {
+      if (seen[0] > hi) hi = fitted[1];
+      else lo = fitted[0];
+      // (the other end a guess too, but for 0, where the curve would lie flat along the frame's edge)
+      if ((lo === fitted[0] ? hi : lo) !== 0 && seen[1] - seen[0] < 0.02 * (hi - lo)) [lo, hi] = fitted;
+    }
     return hi > lo ? [lo, hi] : openEnd(lim[1]) ? [lo, lo + 1] : [hi - 1, hi];
   };
   const shown = (pick, inside = () => true) => {
@@ -656,8 +660,31 @@ export function lineChart(series, opts) {
     }
     return hi >= lo ? [lo, hi] : [NaN, NaN];
   };
-  const [x0, x1] = ends(xlim, fx, !Number.isFinite(xa) ? [0, 1] : flat(xa, xb) ? padded(xa, xb) : [xa, xb], shown(false));
-  const [y0, y1] = ends(ylim, fy, steady(ya, yb) ?? [-1, 1], shown(true, (x) => x >= x0 && x <= x1));
+  const across0 = !Number.isFinite(xa) ? [0, 1] : flat(xa, xb) ? padded(xa, xb) : [xa, xb], up0 = steady(ya, yb) ?? [-1, 1];
+  let [x0, x1] = ends(xlim, fx, across0, shown(false));
+  let [y0, y1] = ends(ylim, fy, up0, shown(true, (x) => x >= x0 && x <= x1));
+  // Whether anything drawn passes through the frame: a point in it, or a line between two outside it. Where nothing does (one
+  // curve above it, one below), y is fitted, then x.
+  const through = () => {
+    const inside = (a, b) => a >= x0 && a <= x1 && b >= y0 && b <= y1;
+    if (marks.some((m) => inside(m.x, m.y))) return true;
+    return lines.some(({ x, y }) => x.some((a, i) => {
+      if (inside(a, y[i])) return true;
+      const da = x[i + 1] - a, db = y[i + 1] - y[i];
+      if (!Number.isFinite(da) || !Number.isFinite(db)) return false;
+      let from = 0, to = 1;
+      for (const [p, d, lo, hi] of [[a, da, x0, x1], [y[i], db, y0, y1]]) {
+        if (d === 0) { if (p < lo || p > hi) return false; continue; }
+        const s = (lo - p) / d, t = (hi - p) / d;
+        from = Math.max(from, Math.min(s, t)); to = Math.min(to, Math.max(s, t));
+      }
+      return from <= to;
+    }));
+  };
+  if (Number.isFinite(xa) && Number.isFinite(ya) && (xlim || ylim) && !through()) {
+    if (ylim) [y0, y1] = up0;
+    if (!through()) [x0, x1] = across0;
+  }
 
   const id = `driftlet-plot-${instance}-${++counter}`;
   const font = 12, charW = 0.6 * font;

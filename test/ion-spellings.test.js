@@ -46,6 +46,9 @@ test('a species given only to a material is told where else it goes', () => {
     return true;
   });
   assert.throws(() => compile({ library: [lib], T: 298.15, regions: [{ name: 'sea', material: 'water', length: 1e-4 }] }), /species\.O2: unknown species 'O2'.*lib\.species\.push/);
+  // (the bath beside it, which leaves it out too, is the second thing to mend)
+  const bare = { 'Na+': 500, 'Cl-': 500 };
+  assert.throws(() => compile({ library: [lib], T: 298.15, regions: [{ name: 'sea', material: 'water', length: 1e-4 }], contacts: { left: bath(bare, { reference: 'Cl-', V: 0 }) } }), /species\.O2: unknown species 'O2'.*lib\.species\.push/);
   lib.species.push({ name: 'O2', z: 0 }); // (as it says)
   const r = build().solve();
   assert.ok(r.ok && Math.abs(r.c.O2[0] - 0.26) < 1e-9, r.reason);

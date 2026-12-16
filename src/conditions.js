@@ -1144,7 +1144,7 @@ export function outside(model, u, uLo, Vhat) {
 const flats = new WeakMap();
 function closed(model) {
   if (!flats.has(model)) {
-    const { spec, facts: { ns, nt, columns }, terminals } = model, reacting = [...spec.faces, ...spec.ports].some((at) => at.reactions?.some((rx) => !switchedOff(rx))), on = terminals.map((t, k) => (t.passes === false ? -1 : k)).filter((k) => k >= 0);
+    const { spec, facts: { ns, nt, columns }, terminals } = model, reactions = [...spec.faces, ...spec.ports].map((at) => at.reactions ?? []).filter((list) => list.length), reacting = reactions.length > 0 && !reactions.some((list) => list.every(switchedOff)), on = terminals.map((t, k) => (t.passes === false ? -1 : k)).filter((k) => k >= 0);
     const tied = () => leftNullSpace({ rows: ns + nt, columns: columns.map(({ col }) => col) }, { pairs: true }).map((w) => { const row = on.map(() => 0); for (const [s, x] of w) if (s >= ns && on.includes(s - ns)) row[on.indexOf(s - ns)] = x; return row; }).filter((row) => row.some(Boolean));
     const fed = [spec.contacts.left, spec.contacts.right, ...spec.ports].some((at) => at.links?.some((l, i) => l && !['e-', 'h+'].includes(spec.species[i].name) && (l.type ?? l) !== 'blocked' && !switchedOff(l)));
     const host = Object.values(model.definition.materials ?? {}).some((m) => m?.inserted);

@@ -90,7 +90,8 @@ export function taperedCells(length, { hmin, hmax, ratio = DEFAULTS.ratio, minCe
 const STEP = 1e-4;
 function regionCells({ length, places }, options) {
   if (!places) return taperedCells(length, options);
-  const { hmin, hLeft, hRight, minCells = DEFAULTS.minCells } = options, ratio = options.ratio > 1.001 ? options.ratio : DEFAULTS.ratio, cap = Math.min(options.hmax ?? length, length / minCells), graded = hmin < cap;
+  // (at a ratio of 1 nothing grows from hmin: the region's cells are all that size, and stay so)
+  const { hmin, hLeft, hRight, minCells = DEFAULTS.minCells } = options, grows = !(options.ratio <= 1.001), ratio = grows ? options.ratio ?? DEFAULTS.ratio : DEFAULTS.ratio, cap = Math.min(options.hmax ?? length, length / minCells, grows ? Infinity : hmin ?? Infinity), graded = hmin < cap;
   const on = (list, e) => list.some((v) => Math.abs(v - e) <= places.tol), thin = places.layer > 0 ? 5 * (ratio - 1) * places.layer : Infinity;
   const ends = [0, ...[...places.steps, ...(graded ? places.fine.filter((e) => !on(places.steps, e)) : [])].sort((a, b) => a - b), length], x = [0], size = (e) => (on(places.steps, e) ? Math.min(thin, hmin ?? cap) : hmin);
   for (let p = 1; p < ends.length; p++) {

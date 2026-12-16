@@ -113,6 +113,8 @@ test('the nodes: none but at the edges, the user\'s own kept; none for a membran
   assert.deepEqual(xs(film({ ports: { source: pad(10, 45, 0), drain: pad(55, 90, 1) }, grid: even })), bare);
   assert.equal(off.length, bare.length + 1);
   assert.ok(holds(off, 41) && bare.every((v) => off.some((q) => Math.abs(q - v) < 1e-16)));
+  // a ratio of 1 is a uniform grid too, with hmin or without
+  for (const same of [{ hmin: um(5), hmax: um(10), ratio: 1 }, { hmin: um(5), ratio: 1 }, { minCells: 20, ratio: 1 }]) for (const epsr of [0, 12]) assert.deepEqual(xs(film({ epsr, ports: { source: pad(10, 45, 0), drain: pad(55, 90, 1) }, grid: same })), xs(film({ epsr, ports: { source: leak(10, 41) }, grid: same })));
   // a node a hundredth of a cell off goes to the edge
   const near = xs(film({ ports: { source: pad(10, 45.04, 0), drain: pad(55, 90, 1) }, grid: even }));
   assert.ok(near.length === bare.length && holds(near, 45.04));

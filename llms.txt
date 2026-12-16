@@ -168,7 +168,7 @@ dev = next;
   a cell's contents are lost, and no warning says so.
 - **A concentration lives in two places:** a region's `c0` (where a cold start begins, and what a sealed species
   conserves) and a bath's `c`. `edit` changes a bath, `'contacts/right/bath/c'`, its ions neutral together; the
-  film keeps the old solution until `advance` shows the new one diffusing in. A new `c0` is a new definition.
+  film keeps the old solution until `advance` shows the new one diffusing in. A new `c0` (`edit` takes it) starts cold.
 - **A couple's μ° with the wrong sign** (μ°_red − μ°_ox = −F·E°) solves happily at −E°: check the rest
   potential.
 - **A double layer at a face** (`diffuse`) wants its edge cell wider than the layer, several nm at 10 mM, or

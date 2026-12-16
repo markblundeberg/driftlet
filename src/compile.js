@@ -40,7 +40,7 @@
 // at(controls) is the model as the drive leaves it: this one, or, where a light at 0 is all that made a
 // species, a view of it whose facts conserve that species (facts.js darkFacts), as the device without the
 // light does. A view shares the layout and the key, so a state is of both, read at its own controls.
-import { normalize, SliceError } from './definition.js';
+import { normalize, SliceError, switchedOff } from './definition.js';
 import { records as featureRecords } from './features.js';
 import { alignNeutral } from './alignment.js';
 import { layout, CompileError } from './layout.js';
@@ -155,7 +155,7 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
   let shared = [], kept = [];
   if (ties === 'shared') ({ records: recs, ties: shared, kept } = shareTies(recs, spec));
   if (ties !== 'multipliers') ({ records: recs, blockOrder } = interfaceBlocks(spec, recs, blockOrder));
-  const terminals = [...['left', 'right'].map((name) => spec.contacts[name]).map((c) => ({ name: c.side, drive: c.drive, V: c.V, I: c.I, R: c.R, passes: c.passes })),
+  const terminals = [...['left', 'right'].map((name) => spec.contacts[name]).map((c) => ({ name: c.side, drive: c.drive, V: c.V, I: c.I, R: c.R, passes: c.passes, shut: c.shut })),
     ...spec.ports.map((p) => ({ name: p.name, drive: p.drive, V: p.V, I: p.I, R: p.R, port: true, passes: p.passes }))];
   const lights = (spec.light ?? []).map(({ name }) => name);
   const L = layout(recs, blockOrder, terminals, { checkGauge, straddling, lights });
@@ -167,7 +167,9 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
       const nodes = new Set(c.members.map((s) => /^phi@(\d+)$/.exec(L.keys[s])?.[1]).filter(Boolean).map(Number));
       const free = spec.faces.filter((fc, f) => fc.structure === 'donnan' && (nodes.has(grid.regionEnd[f]) || nodes.has(grid.regionStart[f + 1]))).map((fc) => `'${fc.name}'`);
       const why = free.length ? `; a Donnan face (${free.join(', ')}) ties no φ across it, so a side holding no charged species is set by nothing there: give the face an alignment (a pinned face, its dipole)` : '';
-      throw new CompileError(`the electrostatic potential floats over ${L.keys[c.members[0]]} … ${L.keys[c.members.at(-1)]}: nothing there is held against a terminal (hold a charged species' level, or give a contact a bulk, pinned or capacitive φ law; for a closed beaker, one end reading an ion it holds, the kit's ohmic({ carriers: ['Na+'], V: 0 }): alone, it passes no current)${why}`);
+      const off = spec.faces.filter((fc) => fc.reactions?.length && fc.reactions.every(switchedOff)).map((fc) => `'${fc.name}'`), over = `the electrostatic potential floats over ${L.keys[c.members[0]]} … ${L.keys[c.members.at(-1)]}`;
+      if (off.length) throw new CompileError(`nothing sets the voltage across ${off.join(' and ')}: every reaction there has a rate of 0, so no current passes. Hold its V, or give a reaction a rate (${over})`);
+      throw new CompileError(`${over}: nothing there is held against a terminal (hold a charged species' level, or give a contact a bulk, pinned or capacitive φ law; for a closed beaker, one end reading an ion it holds, the kit's ohmic({ carriers: ['Na+'], V: 0 }): alone, it passes no current)${why}`);
     }
   }
   // the drive's facts, from the definition's (D: a view's, at below): each terminal's kind is the definition's
