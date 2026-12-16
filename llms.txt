@@ -59,7 +59,7 @@ good one, null before any).
 <label>bias <input id="V" type="range" min="-0.5" max="0.7" step="0.01" value="0"></label>
 <span id="readout"></span>
 <div id="figure"></div>
-<p>Solved: the junction, in one dimension. By hand: nothing. Left out: its edges, and its heating.</p>
+<p>Solved: the junction, in one dimension. Assumed: a lifetime of 0.1 µs. By hand: nothing. Left out: its edges, and its heating.</p>
 <small id="status"></small>
 <script type="module">
 import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/index.js';
@@ -139,7 +139,7 @@ dev = next;
   device, not in a formula with one number solved. What the page adds by hand is dashed, and named on the plot
   itself: a closed form beside the simulation, and anything the solver doesn't do (a breakdown current from the
   field, a tint from the charge).
-- **Keep the line under the figure, as above, in sight:** what's solved, what's by hand, what's left out. In a
+- **Keep the line under the figure, as above, in sight:** what's solved, assumed (numbers you chose), by hand and left out. In a
   fold or at the foot it isn't read, and the rest is taken for the simulation's.
 - **Let the learner check it.** Draw the closed-form answer wherever a textbook limit exists. `check(r).text` (kit) behind a button prints each species' ledger, the power's book, the same device on a
   grid twice as fine, and whether the state is stable. `describe(def)` flags unit slips.
