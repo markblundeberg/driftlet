@@ -113,6 +113,21 @@ test('two liquids just joined: the flux through the join, half of exact while th
   assert.deepEqual(fronts(joined(2).advance({ by: 1e-5 })), [], 'the same liquid twice');
 });
 
+test('a little more salt beside a film, carrying no current, is said; what a steady light makes and lets out is not', () => {
+  const D = 1e-9, names = ['K+', 'Cl-'], salt = (c) => Object.fromEntries(names.map((n) => [n, c]));
+  const film = compile({ T: 300, species: names.map((name) => ({ name, z: name === 'K+' ? 1 : -1, cRef: 100 })), materials: { w: { epsr: 0, species: Object.fromEntries(names.map((n) => [n, { D, mu0: 0 }])) } },
+    regions: [{ name: 'w', material: 'w', length: 1e-3, c0: salt(100) }], contacts: { left: bath(salt(101), { reference: 'phi', V: 0 }) } });
+  for (const by of [1e-5, 10]) {
+    const r = film.advance({ by }), off = r.terminals.left.supply['K+'] / Math.sqrt(D / (Math.PI * by)) - 1;
+    assert.equal(r.warnings.some((w) => w.code === 'grid.front'), Math.abs(off) > 0.08, `${by} s: off ${off}`);
+  }
+  for (const light of [{ rate: 1e-5 }, { flux: 1e-6, alpha: 1e6 }]) {
+    const lit = compile({ T: 300, species: [{ name: 'X', z: 0, cRef: 1 }], materials: { w: { epsr: 0, species: { X: { D, mu0: 0 } } } }, regions: [{ name: 'w', material: 'w', length: 1e-3, c0: { X: 1 } }],
+      contacts: { left: { species: { X: { type: 'equilibrium', mu: 0 } } } }, light: { lamp: { material: 'w', makes: 'X', ...light } } });
+    assert.deepEqual(lit.advance({ from: lit.solve(), by: 1 }).warnings.map((w) => w.code), []);
+  }
+});
+
 test('a little silver plated from 10 µM: 1 mV or 100, its first 10 µs are said, and the warning\'s grids come to the closed form', () => {
   const T0 = 298.15, U = R * T0 / F, c = 0.01, ions = { 'Ag+': c, 'K+': 1000, 'NO3-': 1000 + c }, E0 = 0.7992, rest = E0 + U * Math.log(c / 1000), t = 1e-5;
   const dev = compile({ T: T0, library: [silver('Ag'), aqueous(Object.keys(ions), { epsr: 0, T: T0 })],

@@ -957,6 +957,9 @@ most steps.
   level and has to leave it. **Rejected: telling a stop by its distance:** within a scale of the level, as a stop is, a
   frame loop's cutoff was disarmed whenever a frame happened to end there, and so was one call's by a lamp switched on.
   A start no call watched stands at a level within a hundredth of its scale.
+- **A current on a ramp is read with the ramp's slope, and only where the step moves V enough.** C·dV/dt of a step in which V
+  moves by its last digit, or not at all, is rounding: 1 V ramped at 10 mV/s moves by one in some 2e-14 s, and a run told to stop
+  at −C·dV/dt/2 stopped in its first step. Under 64 of them the reading stands as it was, and before a stop within 256 the step is taken again that long (`driveBlur`).
 - **A current's side is read at the end of the step after a jump,** where its terminal is held at a voltage: at the jump itself it
   can read 0 or anything, a metal charging in 1e-19 s. Behind a resistance it is (source − V)/R there, and Kirchhoff gives
   one terminal more. A light's jump moves none.
@@ -1427,10 +1430,14 @@ differences. The warning's `error` stays the empirical cell law.
 
 A small step's front can be the entire reading: 1 mV on a silver electrode, or the current that charges a pore.
 So its size isn't asked (`trapped`). Compare the first flow with those of the same species along the region
-and with the others at that surface. Keep it above 5% of both and clear of round-off. An ion's has to be a part of the current the ions carry.
+and with the others at that surface. Keep it above 5% of both and clear of round-off. Salt that carries no current counts, being what a contact supplies.
 A resistance in series hides a front, as in a thin salt film or a car battery at 260 A. So what the first cell dissipates, or half of it would at the rate the surface
 takes the species, has to be 3% of the device's. On the docs' devices the fronts that mattered had 6.6% and more (a WO₃ film 1 mV off its voltage, its current 5 times too large), and those that didn't (under 0.3% off) at most 1.3%.
 Where a plate covers the end and its neighbour, what the ions carry together must fall too: two cations changing places in a full pore charge nothing.
+There the end's own half-box charges first, and the first cell can look idle just where the grid is worst. With a resistance in series or a layer beside it, what comes through the end is known from them
+(`throughOf`): the line beyond would dissipate $`I^2\cdot 2\sqrt{Dt/\pi}/\sigma`$, and half of that is what the 3% is asked of. In `impedance()` the grid's line has the closed form $`1/\sqrt{s+s^2/4}`$ for $`1/\sqrt{s}`$,
+$`s=i\omega h^2/D`$, and the difference is weighed against the whole reading (signal-layer.js `missing`): a pore read 2 times too large behind 0.3 µΩ·m² said nothing.
+What a light makes beside the end and lets out through it is taken off first, for a steady one isn't a front.
 The flow is the whole one, so a small step on top of a standing current through that end can go unsaid.
 At early times the share reaching the next cell grows as $`Dt/h^2`$, so its square root gives the scale for a finer grid.
 

@@ -1020,8 +1020,8 @@ function saltVoltage(model, u, uLo, Vhat, time, { cells, endLoss }) {
 // transient, at a region's ends where something is read (what a contact supplies, what a face's reaction or
 // adsorption takes, what crosses from one neutral layer into the next: two liquids just joined), past FRONT_SHARE; where N₁ runs against N₀ it is a flux's turning point, not a front. Left
 // alone: a small step (N₀ under FRONT_STEP of what the cell carries one way) that isn't the reading: past the flow elsewhere in the region (FRONT_MAIN of it),
-// past rounding (FRONT_LEAST), an ion's a part of the current the ions carry, and at a distributed plate's end that current falling too,
-// and losing FRONT_LOSS of what the whole device dissipates, in that cell or, at what the surface takes, in its half (a resistance in series hides it);
+// past rounding (FRONT_LEAST), at a distributed plate's end the ions carrying a current that falls too, and losing FRONT_LOSS of what the
+// whole device dissipates, in that cell or, at what the surface or the plate takes, in what lies past it (a resistance in series hides it);
 // and a species whose flux is under FRONT_MAIN of the largest at that surface (a trace's).
 // Measured: Cottrell's step reads its flux at 0.95 of exact at a share of 0.44, 0.78 at 0.78, 0.53 at 0.92
 // and 0.18 at 0.99, so FRONT_SHARE is about 6% low. It judges the moment: the error goes as the front leaves
@@ -1054,10 +1054,27 @@ export function frontCells(model) {
       const carried = species[i].z ? at.groups.filter((q) => q.r === r && species[q.i].z !== 0).map((q) => ({ z: species[q.i].z, here: q.cells[k].c, next: q.cells[next].c })) : null;
       // (what a reaction or a link at the surface takes of it: the end's own box holds that back from the first cell)
       const taken = model.layout.channels.flatMap((c) => (/^((bv|pbv)\d+|link|clink)@/.test(c.id) && c.law ? (c.ends ?? []).flatMap((e) => { const p = levelAt(model.layout, e.row); return p?.node === node && p.species === i && e.stoich ? [{ c, stoich: e.stoich }] : []; }) : []));
-      at.fronts.push({ r, i, side, node, ...cells[k], next: cells[next].c, charging, carried, taken, cells });
+      // (what a light makes in the box past the first cell: it leaves through the cell, and no front holds it)
+      const lit = model.layout.channels.flatMap((c) => (c.lamp >= 0 && c.law ? (c.ends ?? []).flatMap((e) => { const p = levelAt(model.layout, e.row); return p?.node === node + (side === 'left' ? 1 : -1) && p.species === i && e.stoich ? [{ c, stoich: e.stoich }] : []; }) : []));
+      at.fronts.push({ r, i, side, node, ...cells[k], next: cells[next].c, charging, carried, taken, lit, through: charging ? throughOf(model, at, r, side, node) : null, cells });
     }
   }
   return at.fronts;
+}
+// What says the current a charging plate's end passes: the terminals driven at a current or behind R on it (a port's, shared by the
+// plate's ends; a contact's), and the ions' next the join in the layer beside it. The end's own box charges first, so the first cell's doesn't.
+function throughOf(model, at, r, side, node) {
+  const { ports, contacts, regions } = model.spec, out = [], ends = new Set(ports.filter((p) => p.region === r && p.capacitance).flatMap((p) => [p.nodes[0].g, p.nodes.at(-1).g]));
+  const open = [...ends].filter((g) => (g === 0 ? Object.values(contacts.left.links).some((l) => l.type !== 'blocked') : g === model.spec.grid.nNodes - 1 ? Object.values(contacts.right.links).some((l) => l.type !== 'blocked') : true)).length;
+  const own = node === 0 ? 'left' : node === model.spec.grid.nNodes - 1 ? 'right' : null;
+  model.terminals.forEach((t, k) => {
+    const share = t.name === own ? 1 : ports.some((p) => p.region === r && p.capacitance && p.name === t.name) ? 1 / Math.max(1, open) : 0;
+    if (share && t.drive === 'I') out.push({ share, drive: k });
+    if (share && t.drive === 'R') out.push({ share, terms: [{ z: 1, c: model.layout.channels.find((c) => c.id === `series@${t.name}`) }] });
+  });
+  const beside = own ? null : side === 'left' ? r - 1 : r + 1;
+  if (beside !== null && regions[beside]) out.push({ share: 1, terms: at.groups.filter((q) => q.r === beside && model.spec.species[q.i].z).map((q) => ({ z: model.spec.species[q.i].z, c: q.cells.at(side === 'left' ? -1 : 0).c })) });
+  return out;
 }
 function trapped(model, u, uLo, Vhat, time) {
   const at = driftCells(model), pairs = frontCells(model);
@@ -1070,9 +1087,9 @@ function trapped(model, u, uLo, Vhat, time) {
   const lost = (c) => { const form = c.inputs[c.affinity.input < 0 ? c.inputs.length + c.affinity.input : c.affinity.input]; return Math.abs(flow(c) * affine(form, u, uLo, Vhat, acc)); };
   let total = null;
   const all = () => (total ??= model.layout.channels.reduce((t, q) => (q.law && q.affinity && q.inputs?.length ? t + lost(q) : t), 0));
-  for (const { r, i, side, node, c, g, next, charging, carried, taken, cells } of pairs) {
+  for (const { r, i, side, node, c, g, next, charging, carried, taken, lit, through, cells } of pairs) {
     const x = c.inputs.map((q) => affine(q, u, uLo, Vhat, acc)), a = c.affinity.input < 0 ? x.length + c.affinity.input : c.affinity.input;
-    const N = flow(c), past = flow(next);
+    const inward = side === 'left' ? 1 : -1, N = flow(c), past = flow(next) - inward * lit.reduce((t, q) => t + q.stoich * flow(q.c), 0);
     c.law.value(c.params, x, at.slope);
     const key = `${r + (side === 'right' ? 1 : 0)}`, end = ends.get(key) ?? { most: 0, fronts: [] };
     ends.set(key, end);
@@ -1082,8 +1099,15 @@ function trapped(model, u, uLo, Vhat, time) {
     if (!(Math.abs(N) > FRONT_STEP * oneWay)) {
       if (!(Math.abs(N) > FRONT_LEAST * oneWay) || cells.some(({ c }) => FRONT_MAIN * Math.abs(flow(c)) > Math.abs(N))) continue;
       const I = carried?.reduce((t, q) => t + q.z * flow(q.here), 0), on = charging ? carried.reduce((t, q) => t + q.z * flow(q.next), 0) : 0;
-      if (carried && !(Math.abs(I) > FRONT_MAIN * Math.abs(N) && 1 - on / I > FRONT_SHARE)) continue;
-      const J = taken.reduce((t, q) => t + q.stoich * flow(q.c), 0), loss = Math.max(lost(c), (J * J) / (2 * oneWay));
+      if (charging && !(Math.abs(I) > FRONT_MAIN * Math.abs(N) && 1 - on / I > FRONT_SHARE)) continue;
+      const J = taken.reduce((t, q) => t + q.stoich * flow(q.c), 0);
+      let loss = Math.max(lost(c), (J * J) / (2 * oneWay));
+      if (charging) {
+        // (a line's end at a steady current: I²·2√(Dt/π)/σ, and Dt/h² twice what the next cell passes of it; half of that, as it is no underestimate)
+        const most = through.reduce((m, q) => Math.max(m, q.share * Math.abs(q.terms ? q.terms.reduce((t, { z, c: e }) => t + z * flow(e), 0) : Vhat[q.drive])), 0);
+        const conductance = carried.reduce((t, q) => { const v = q.here.inputs.map((f) => affine(f, u, uLo, Vhat, acc)); q.here.law.value(q.here.params, v, at.slope); return t + q.z * q.z * Math.abs(at.slope[q.here.affinity.input < 0 ? v.length + q.here.affinity.input : q.here.affinity.input] * q.here.scale); }, 0);
+        loss = Math.max(loss, (0.8 * most * most * Math.sqrt(1 - share)) / conductance);
+      }
       if (!(loss > FRONT_LOSS * all())) continue;
     }
     end.fronts.push({ r, i, side, node, N: Math.abs(N), share, cell: grid.segLength[g] });

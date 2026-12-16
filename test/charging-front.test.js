@@ -76,6 +76,23 @@ test('a distributed line at high frequency, phase and magnitude are mended by th
   }
 });
 
+test('behind a resistance that takes a tenth of the voltage or most of it, said while the reading is off', () => {
+  // The line's end 1/√(iωσE) in series with R; a step's current (V/R)·erfcx(√(t/(σE))/R).
+  const dev = pore('left'), rest = (R) => dev.solve({ R: { wall: R } }), line = sigma * effective;
+  for (const [f, R] of [[1e4, 1e-7], [1e5, 1e-6], [1e5, 3e-6], [1e6, 3e-7], [1e6, 1e-4], [100, 1e-7]]) {
+    const z = dev.impedance({ from: rest(R), terminal: 'wall', f }), a = 1 / Math.sqrt(4 * Math.PI * f * line);
+    const off = Math.hypot(z.Z.re[0] - a - R, z.Z.im[0] + a) / Math.hypot(a + R, a);
+    assert.equal(fronts(z).length, off > 0.08 ? 1 : 0, `${f} Hz behind ${R}: off ${off}`);
+  }
+  for (const [by, R] of [[1e-7, 3e-7], [1e-6, 3e-7], [1e-6, 2e-6], [1e-6, 1e-4]]) {
+    const u = Math.sqrt(by / line) / R;
+    let erfcx = 0;
+    for (let k = 0; k < 20000; k++) { const t = (k + 0.5) * 5e-4; erfcx += (Math.exp(-t * t - 2 * u * t) * 1e-3) / Math.sqrt(Math.PI); }
+    const r = dev.advance({ from: rest(R), by, V: { wall: 1e-3 } }), off = r.terminals.wall.current / ((1e-3 / R) * erfcx) - 1;
+    assert.equal(fronts(r).length, off > 0.08 ? 1 : 0, `${by} s behind ${R}: off ${off}`);
+  }
+});
+
 test('a charged pore with two cations changing places is left alone', () => {
   // 0.1 ms after a 50 mV step the plate is full. Na+ still diffuses in as H+ leaves, carrying no charge between them.
   const c = { 'Na+': 317, 'ClO4-': 397, 'H+': 80 }, Ds = { 'Na+': 1.4e-9, 'ClO4-': 1.88e-9, 'H+': 9.31e-9 };
