@@ -1428,6 +1428,8 @@ differences. The warning's `error` stays the empirical cell law.
 Where a plate covers the end and its neighbour, even a small change can be the entire charging current.
 For a front there (`trapped`), compare the first flow with those of the same species along the region
 and with the others at that surface. Keep it above 5% of both and clear of round-off.
+What the ions carry together must fall too: two cations changing places in a full pore charge nothing.
+The flow is the whole one, so a small step on top of a standing current through that end can go unsaid.
 At early times the share reaching the next cell grows as $`Dt/h^2`$, so its square root gives the scale for a finer grid.
 
 Tests: grid-layers.test.js, drift-grid.test.js, grid-front.test.js, charging-front.test.js.

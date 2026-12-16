@@ -1048,7 +1048,9 @@ export function frontCells(model) {
     for (const [side, k, next, node] of [['left', 0, 1, cells[0].g], ['right', cells.length - 1, cells.length - 2, cells[cells.length - 1].g + 1]]) {
       if (!surfaces.has(`${node}:${i}`)) continue;
       const charging = species[i].z !== 0 && ports.some((p) => p.region === r && p.capacitance && p.nodes.length > 1 && p.nodes.at(side === 'left' ? 0 : -1).g === node);
-      at.fronts.push({ r, i, side, node, ...cells[k], next: cells[next].c, charging, cells });
+      // (what charges the plate is the charge the region's ions carry together)
+      const carried = charging ? at.groups.filter((q) => q.r === r && species[q.i].z !== 0).map((q) => ({ z: species[q.i].z, here: q.cells[k].c, next: q.cells[next].c })) : null;
+      at.fronts.push({ r, i, side, node, ...cells[k], next: cells[next].c, charging, carried, cells });
     }
   }
   return at.fronts;
@@ -1059,9 +1061,10 @@ function trapped(model, u, uLo, Vhat, time) {
   at.ws ??= workspace(model);
   evaluateState(model, u, uLo, Vhat, at.ws);
   const { grid, species } = model.spec, acc = new Float64Array(2), ends = new Map();
-  for (const { r, i, side, node, c, g, next, charging, cells } of pairs) {
+  const flow = (c) => at.ws.rate[c.index] * c.scale;
+  for (const { r, i, side, node, c, g, next, charging, carried, cells } of pairs) {
     const x = c.inputs.map((q) => affine(q, u, uLo, Vhat, acc)), a = c.affinity.input < 0 ? x.length + c.affinity.input : c.affinity.input;
-    const N = at.ws.rate[c.index] * c.scale, past = at.ws.rate[next.index] * next.scale;
+    const N = flow(c), past = flow(next);
     c.law.value(c.params, x, at.slope);
     const key = `${r + (side === 'right' ? 1 : 0)}`, end = ends.get(key) ?? { most: 0, fronts: [] };
     ends.set(key, end);
@@ -1070,7 +1073,9 @@ function trapped(model, u, uLo, Vhat, time) {
     if (!(share > FRONT_SHARE && share <= 1)) continue;
     if (!(Math.abs(N) > FRONT_STEP * oneWay)) {
       if (!charging || !(Math.abs(N) > 1e-11 * oneWay)) continue;
-      if (cells.some(({ c }) => FRONT_MAIN * Math.abs(at.ws.rate[c.index] * c.scale) > Math.abs(N))) continue;
+      if (cells.some(({ c }) => FRONT_MAIN * Math.abs(flow(c)) > Math.abs(N))) continue;
+      const I = carried.reduce((t, q) => t + q.z * flow(q.here), 0), on = carried.reduce((t, q) => t + q.z * flow(q.next), 0);
+      if (!(Math.abs(I) > FRONT_MAIN * Math.abs(N) && 1 - on / I > FRONT_SHARE)) continue;
     }
     end.fronts.push({ r, i, side, node, N: Math.abs(N), share, cell: grid.segLength[g], charging });
   }

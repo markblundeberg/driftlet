@@ -75,3 +75,18 @@ test('a distributed line at high frequency, phase and magnitude are mended by th
     high.forEach((f, j) => assert.ok(off(fine, j, f) < 0.015, `${side}, ${f} Hz, off ${off(fine, j, f)}`));
   }
 });
+
+test('a charged pore with two cations changing places is left alone', () => {
+  // 0.1 ms after a 50 mV step the plate is full. Na+ still diffuses in as H+ leaves, carrying no charge between them.
+  const c = { 'Na+': 317, 'ClO4-': 397, 'H+': 80 }, Ds = { 'Na+': 1.4e-9, 'ClO4-': 1.88e-9, 'H+': 9.31e-9 };
+  const dev = compile({ T, species: Object.keys(c).map((name) => ({ name, z: name.endsWith('+') ? 1 : -1, cRef: 1000 })),
+    materials: { w: { epsr: 0, species: Object.fromEntries(Object.entries(Ds).map(([k, D]) => [k, { D, mu0: 0 }])) } },
+    regions: [{ name: 'film', material: 'w', length: 2.5e-4, c0: c }],
+    ports: { metal: { region: 'film', V: 0, area: 4e3, capacitance: { C: 0.22, zeroCharge: 0 } } },
+    contacts: { right: { V: 0, bath: { c, reference: 'phi' } } }, grid: { hmin: 4e-6, hmax: 1.4e-5 } });
+  for (const by of [1e-4, 5e-4, 2e-3]) {
+    const r = dev.advance({ from: dev.solve(), by, V: { right: 0.05 }, promise: false });
+    assert.ok(Math.abs(r.terminals.right.current) < 1e-4);
+    assert.deepEqual(fronts(r), []);
+  }
+});
