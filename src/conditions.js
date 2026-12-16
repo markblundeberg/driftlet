@@ -1016,7 +1016,7 @@ function saltVoltage(model, u, uLo, Vhat, time, { cells, endLoss }) {
 // sets, the concentration beside it moves too little. Its books close, so only the fluxes show it: of what
 // crosses the first cell, N₀, the box past it keeps the share 1 − N₁/N₀ and passes N₁ on. Judged in a
 // transient, at a region's ends where something is read (what a contact supplies, what a face's reaction or
-// adsorption takes), past FRONT_SHARE; where N₁ runs against N₀ it is a flux's turning point, not a front. Left
+// adsorption takes, what crosses from one neutral layer into the next: two liquids just joined), past FRONT_SHARE; where N₁ runs against N₀ it is a flux's turning point, not a front. Left
 // alone: a step that moves the concentration by little (N₀ below FRONT_STEP of what the cell carries one way: 5%
 // of c is 1.3 mV),
 // and a species whose flux is under FRONT_MAIN of the largest at that surface (a trace's).
@@ -1031,6 +1031,9 @@ function surfacesOf(model) {
     const { layout: L } = model, out = new Set();
     for (const rb of L.readbacks) if (rb.kind === 'supply' && rb.node >= 0) out.add(`${rb.node}:${rb.species}`);
     for (const c of L.channels) if (/^(bv\d+|adsorb|clink)@/.test(c.id)) for (const { row } of c.ends) if (row < L.n && L.node[row] >= 0) out.add(`${L.node[row]}:${L.species[row]}`);
+    // (a layer with a field of its own, a junction's, isn't a step of concentration spreading)
+    const { grid, species, regions, materials } = model.spec, neutral = (r, i) => { const m = materials[regions[r].material]; return m.present[i] && !m.conductor && (m.epsr === 0 || species[i].z === 0); };
+    for (let f = 0; f + 1 < regions.length; f++) for (let i = 0; i < species.length; i++) if (neutral(f, i) && neutral(f + 1, i)) out.add(`${grid.regionEnd[f]}:${i}`).add(`${grid.regionStart[f + 1]}:${i}`);
     surfaceCache.set(model, out);
   }
   return surfaceCache.get(model);
@@ -1047,7 +1050,7 @@ function trapped(model, u, uLo, Vhat, time) {
       const { c, g } = cells[k], x = c.inputs.map((q) => affine(q, u, uLo, Vhat, acc)), a = c.affinity.input < 0 ? x.length + c.affinity.input : c.affinity.input;
       const N = at.ws.rate[c.index] * c.scale, past = at.ws.rate[cells[next].c.index] * cells[next].c.scale;
       c.law.value(c.params, x, at.slope);
-      const key = `${r}:${side}`, end = ends.get(key) ?? { most: 0, fronts: [] };
+      const key = `${r + (side === 'right' ? 1 : 0)}`, end = ends.get(key) ?? { most: 0, fronts: [] };
       ends.set(key, end);
       end.most = Math.max(end.most, Math.abs(N));
       const share = 1 - past / N;
@@ -1059,7 +1062,9 @@ function trapped(model, u, uLo, Vhat, time) {
     const worst = fronts.filter((f) => f.N > FRONT_MAIN * most).reduce((m, f) => (m?.share >= f.share ? m : f), null);
     if (!worst) continue;
     const { r, i, side, node, share, cell } = worst, name = species[i].name, m = (v) => Number(v.toPrecision(2)).toExponential();
-    const cut = cutCells(model.definition, model.spec, node, cell / 4);
+    // (and the layer on the other side of a join, where its front is as sharp)
+    const cuts = [worst, ...fronts.filter((f) => f.r !== r && f.i === i && f.N > FRONT_MAIN * most)].map((f) => cutCells(model.definition, model.spec, f.node, f.cell / 4));
+    const cut = { words: cuts.map((q, k) => (k ? q.words[0].toLowerCase() + q.words.slice(1) : q.words)).join(' and '), regrid: { ...cuts[0].regrid, regions: Object.assign({}, ...cuts.map((q) => q.regrid.regions)) } };
     out.push({
       code: 'grid.front', where: nodeWords(model.spec, node), record: `segments:${r}`, species: name, side, node, x: grid.x[node], cell, share, severity: share,
       message: `At ${figTime(time)}, the grid can't follow the sharp change in ${name} at ${nodeWords(model.spec, node)}. The flow or concentration there, and any current or voltage that depends on it, may be far off.`,

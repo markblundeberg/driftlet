@@ -95,3 +95,17 @@ test('a pore just after a voltage step reads current low and passed charge high.
   assert.match(w.message, /2\.5e-5 s/);
   assert.doesNotMatch(w.message, /too small|too large|all of it/);
 });
+
+test('two liquids just joined: the flux through the join, half of exact while the front is in the first cells, is said; right, it isn\'t', () => {
+  const joined = (b, grid) => compile({ T, species: [{ name: 'X', z: 0, cRef: 1 }], materials: { w: { epsr: 0, species: { X: { D, mu0: 0 } } } }, grid, regions: ['a', 'b'].map((name, k) => ({ name, material: 'w', length: L, c0: { X: k ? b : 2 } })) });
+  const off = (r, by) => r.interfaces['a|b'].flux.X / (0.5 * Math.sqrt(D / (Math.PI * by))) - 1;
+  for (const by of [1e-5, 1e-4]) {
+    const dev = joined(1), r = dev.advance({ by }), [w, more] = fronts(r);
+    assert.ok(off(r, by) < -0.4 && w && !more, `${by} s`);
+    assert.deepEqual(Object.keys(w.regrid.regions), ['a', 'b']);
+    const mended = dev.regrid(w.regrid).advance({ by });
+    assert.ok(Math.abs(off(mended, by)) < 0.05 || fronts(mended).length, `${off(mended, by)}`);
+  }
+  for (const by of [1e-3, 1, 1000]) assert.deepEqual(fronts(joined(1).advance({ by })), [], `${by} s`);
+  assert.deepEqual(fronts(joined(2).advance({ by: 1e-5 })), [], 'the same liquid twice');
+});
