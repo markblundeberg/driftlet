@@ -14,11 +14,14 @@ on a page that already runs.
   two grid nodes, the potential's corner there was smoothed away. With a pad's edge in each of two neighbouring cells a plain
   resistor came out 46% low at 0.1 V and conducted 18% better one way than the other, with no warning and no estimate of it; with ε > 0 it could be 91%
   low. There's a node at each such edge now, and a neutral film is exact on any grid. With ε > 0 the corner is a Debye length wide, so the grid still matters, and it's said where a layer isn't resolved.
+- **So do pads that pass their carriers at a finite rate** (a `conductance` or an `exchange` through a window). Where the current enters in a thin strip at the pad's edge, two such pads 4 µm apart read
+  80% too much, and the check passed. The cells there now start at a tenth of that strip, √(σ/G) wide: within 2% on every grid tried, from weak pads to stiff ones. A uniform grid with nodes at the edges already stays as written,
+  and `grid.error` says when it's too coarse for the strip.
 - **A gate may stop anywhere along a film.** One that stopped short of its pads read 70 to 100 times too much current on a coarse grid; one over part of a film between two contacts, 2 to 12% off, and up to 31% for a neutral film on ten cells.
   The grid has a node a hair either side of the gate's end, and where ε > 0 the cells there start at the charge's own Debye length. A right one is no longer said to have its charge off
   under the gate (`grid.debye`), and a voltage step no longer fails ("singular Schur complement") where a window ends midway between two nodes. (A gate too weak to matter, under 1% of the film's charge, adds no nodes.)
-- **What those two change in `dev.x`.** Two pads where no grid is given take 110 nodes for 55, the gap between them being as fine as the region's ends; a slider that
-  moves a pad takes 1.5 to 4 times as long a frame. On a uniform grid (`minCells` alone, or a `ratio` of 1) there's a node more at each edge that had none, and where every edge has one the grid is the same to the bit. A membrane's windows, a conductance or a
+- **What those three change in `dev.x`.** Two pads where no grid is given take 110 nodes for 55, the gap between them being as fine as the region's ends; a slider that
+  moves a pad takes 1.5 to 4 times as long a frame. On a uniform grid (`minCells` alone, or a `ratio` of 1) there's a node more at each edge that had none, and where every edge has one the grid is the same to the bit. A membrane's windows, a weak leak or a
   reaction along one don't change it; of the docs' devices only the MOS capacitor's has changed, from 107 nodes to 115. A window narrower than a cell, refused until now, works.
 - **The charge a run passes, and the heat it makes, are right under a ramp.** Each current was right, but a resistor's says nothing of how long a step may be, and a step up or down a ramp could be booked whole at its last current:
   a triangle of current that delivers +5 mC/m² read −10.8 (`trace.total`, `passed`), a triangle of voltage on a wire or salt water 17% low in charge, and its heat up to three times too large (`dissipation(r).run`), with nothing said.
@@ -89,6 +92,8 @@ on a page that already runs.
 - **And it misses less.** Electrons and holes recombine in a thin sheet of the depletion layer, thinner than a page's cells: a silicon junction on cells of 20 to 200 nm was 4% low in reverse with nothing said, and 13% low near 0 V where it
   said 1.8%; both are said to within a tenth of the error. A transistor's base current is judged by its own size, where one 7.5% high was lost beside a collector current 30 times larger. A transistor past pinch-off, a diode in reverse, and traps whose own states are modelled say that a reading may be off, and where, in words alone (`gridErrors` is then null).
 - **Two liquids just joined** say while the grid can't follow them (`grid.front`, until now said at contacts and reacting faces alone): in the first moments the flux through the join of two layers read half of what it is.
+- **A signal too fast for the grid is said** (`grid.front`). At a high frequency it dies away inside the first cell, and a porous electrode's impedance read a phase of −86° where it's −45°. `impedance()` now gives the frequency above which that
+  happens, and a `regrid` that mends it. So does `advance` in the first moments after a small step on a porous electrode, or of a ramp on a transistor's gate, whose charging current read up to four times too small or half too large.
 - **Two warnings no longer speak out of turn.** A battery started at rest isn't said to start uncharged (`cold.sealed`): its charge is what its electrodes hold, the `c0` it was given. And `grid.front` names the moment it judged, and no longer says which way a reading is off.
 
 **Faster, and shorter**
