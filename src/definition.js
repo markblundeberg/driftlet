@@ -1256,8 +1256,6 @@ function portPlaces(def, regions, r, species, { epsr, D, cRef }, RT) {
       const rate = z ? (link.G * RT) / (z * z * FARADAY * FARADAY) : link.k;
       const c = c0[i] > 0 ? c0[i] : z && -fixedCharge / z > 0 ? -fixedCharge / (z * FARADAY) : cRef[i];
       const ell = Math.sqrt(D[i] * c / rate);
-      // A current source shorter than its transfer length spreads the prescribed supply across its window.
-      if (p.I !== undefined && ell >= w[1] - w[0]) continue;
       if (ell > 0 && ell < length) for (const x of w) if (x > tol && x < length - tol) rates.push({ x, ell, width: w[1] - w[0] });
     }
     const held = (p.area * p.capacitance?.C) / FARADAY;

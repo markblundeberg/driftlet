@@ -94,7 +94,9 @@ function regionCells({ length, places }, options) {
   const { hmin, hLeft, hRight, minCells = DEFAULTS.minCells } = options, grows = !(options.ratio <= 1.001), ratio = grows ? options.ratio ?? DEFAULTS.ratio : DEFAULTS.ratio, cap = Math.min(options.hmax ?? length, length / minCells, grows ? Infinity : hmin ?? Infinity), graded = hmin < cap;
   const on = (list, e) => list.some((v) => Math.abs(v - e) <= places.tol), thin = places.layer > 0 ? 5 * (ratio - 1) * places.layer : Infinity;
   // A stiff pad draws through a strip of width ell. Keep an already aligned uniform grid exactly as written.
-  const rates = places.rates.filter(({ ell, width }) => ell < Math.max(width, 4 * cap));
+  // The end cells grow by h(x) ≤ h(0) + (ratio − 1)x. A short injector there may already be resolved.
+  const spacing = (x) => Math.min(cap, (hLeft ?? hmin ?? cap) + (ratio - 1) * x, (hRight ?? hmin ?? cap) + (ratio - 1) * (length - x));
+  const rates = places.rates.filter(({ x, ell, width }) => ell < Math.max(width, 4 * spacing(x)));
   if (!places.steps.length && !rates.length && !places.edges.length) return taperedCells(length, options);
   if (!places.steps.length && rates.length && !graded) {
     const cells = taperedCells(length, options), h = length / cells.length, aligned = (x) => Math.abs(x - h * Math.round(x / h)) <= places.tol;
