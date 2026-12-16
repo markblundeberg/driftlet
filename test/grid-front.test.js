@@ -126,6 +126,11 @@ test('a little more salt beside a film, carrying no current, is said; what a ste
       contacts: { left: { species: { X: { type: 'equilibrium', mu: 0 } } } }, light: { lamp: { material: 'w', makes: 'X', ...light } } });
     assert.deepEqual(lit.advance({ from: lit.solve(), by: 1 }).warnings.map((w) => w.code), []);
   }
+  // water whose H⁺ and OH⁻ are written a little off its own product: it makes them, and they leave in pairs
+  const c = { 'Na+': 100, 'Cl-': 100, 'H+': 1e-4, 'OH-': 1.02e-4 };
+  const water = compile({ T: 298.15, grid: { hmin: 1e-6, hmax: 5e-6 }, library: [aqueous(Object.keys(c))], regions: [{ name: 'w', material: 'water', length: 1e-4, c0: c }], contacts: { left: bath(c, { reference: 'phi', V: 0 }) },
+    bulkReactions: [{ equation: 'H+ + OH- = H2O(l)', kf: { water: 1.4e8 }, fixed: { 'H2O(l)': -237140 } }] });
+  for (const by of [1e-3, 1]) assert.deepEqual(water.advance({ from: water.solve(), by }).warnings.map((w) => w.code), []);
 });
 
 test('a little silver plated from 10 µM: 1 mV or 100, its first 10 µs are said, and the warning\'s grids come to the closed form', () => {

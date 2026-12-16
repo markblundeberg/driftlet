@@ -1450,7 +1450,7 @@ Where a plate covers the end and its neighbour, what the ions carry together mus
 There the end's own half-box charges first, and the first cell can look idle just where the grid is worst. With a resistance in series or a layer beside it, what comes through the end is known from them
 (`throughOf`): the line beyond would dissipate $`I^2\cdot 2\sqrt{Dt/\pi}/\sigma`$, and half of that is what the 3% is asked of. In `impedance()` the grid's line has the closed form $`1/\sqrt{s+s^2/4}`$ for $`1/\sqrt{s}`$,
 $`s=i\omega h^2/D`$, and the difference is weighed against the whole reading (signal-layer.js `missing`): a pore read 2 times too large behind 0.3 µΩ·m² said nothing.
-What a light makes beside the end and lets out through it is taken off first, for a steady one isn't a front.
+What a light makes beside the end and lets out through it is taken off first, for a steady one isn't a front. So is what a reaction makes, for a small step: a bath whose H⁺ and OH⁻ are written a little off water's own product draws them for ever.
 The flow is the whole one, so a small step on top of a standing current through that end can go unsaid.
 At early times the share reaching the next cell grows as $`Dt/h^2`$, so its square root gives the scale for a finer grid.
 

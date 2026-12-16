@@ -1054,9 +1054,9 @@ export function frontCells(model) {
       const carried = species[i].z ? at.groups.filter((q) => q.r === r && species[q.i].z !== 0).map((q) => ({ z: species[q.i].z, here: q.cells[k].c, next: q.cells[next].c })) : null;
       // (what a reaction or a link at the surface takes of it: the end's own box holds that back from the first cell)
       const taken = model.layout.channels.flatMap((c) => (/^((bv|pbv)\d+|link|clink)@/.test(c.id) && c.law ? (c.ends ?? []).flatMap((e) => { const p = levelAt(model.layout, e.row); return p?.node === node && p.species === i && e.stoich ? [{ c, stoich: e.stoich }] : []; }) : []));
-      // (what a light makes in the box past the first cell: it leaves through the cell, and no front holds it)
-      const lit = model.layout.channels.flatMap((c) => (c.lamp >= 0 && c.law ? (c.ends ?? []).flatMap((e) => { const p = levelAt(model.layout, e.row); return p?.node === node + (side === 'left' ? 1 : -1) && p.species === i && e.stoich ? [{ c, stoich: e.stoich }] : []; }) : []));
-      at.fronts.push({ r, i, side, node, ...cells[k], next: cells[next].c, charging, carried, taken, lit, through: charging ? throughOf(model, at, r, side, node) : null, cells });
+      // (what a light, and what a reaction, makes in the box past the first cell: it leaves through the cell, and no front holds it)
+      const making = (of) => model.layout.channels.flatMap((c) => (of(c) && c.law ? (c.ends ?? []).flatMap((e) => { const p = levelAt(model.layout, e.row); return p?.node === node + (side === 'left' ? 1 : -1) && p.species === i && e.stoich ? [{ c, stoich: e.stoich }] : []; }) : []));
+      at.fronts.push({ r, i, side, node, ...cells[k], next: cells[next].c, charging, carried, taken, lit: making((c) => c.lamp >= 0), reacts: making((c) => /^rx\d+@/.test(c.id)), through: charging ? throughOf(model, at, r, side, node) : null, cells });
     }
   }
   return at.fronts;
@@ -1087,9 +1087,9 @@ function trapped(model, u, uLo, Vhat, time) {
   const lost = (c) => { const form = c.inputs[c.affinity.input < 0 ? c.inputs.length + c.affinity.input : c.affinity.input]; return Math.abs(flow(c) * affine(form, u, uLo, Vhat, acc)); };
   let total = null;
   const all = () => (total ??= model.layout.channels.reduce((t, q) => (q.law && q.affinity && q.inputs?.length ? t + lost(q) : t), 0));
-  for (const { r, i, side, node, c, g, next, charging, carried, taken, lit, through, cells } of pairs) {
+  for (const { r, i, side, node, c, g, next, charging, carried, taken, lit, reacts, through, cells } of pairs) {
     const x = c.inputs.map((q) => affine(q, u, uLo, Vhat, acc)), a = c.affinity.input < 0 ? x.length + c.affinity.input : c.affinity.input;
-    const inward = side === 'left' ? 1 : -1, N = flow(c), past = flow(next) - inward * lit.reduce((t, q) => t + q.stoich * flow(q.c), 0);
+    const inward = side === 'left' ? 1 : -1, N = flow(c), made = (list) => inward * list.reduce((t, q) => t + q.stoich * flow(q.c), 0), past = flow(next) - made(lit);
     c.law.value(c.params, x, at.slope);
     const key = `${r + (side === 'right' ? 1 : 0)}`, end = ends.get(key) ?? { most: 0, fronts: [] };
     ends.set(key, end);
@@ -1097,6 +1097,8 @@ function trapped(model, u, uLo, Vhat, time) {
     const share = 1 - past / N, oneWay = Math.abs(at.slope[a] * c.scale);
     if (!(share > FRONT_SHARE && share <= 1)) continue;
     if (!(Math.abs(N) > FRONT_STEP * oneWay)) {
+      // (water whose ions aren't quite a bath's goes on making or taking them)
+      if (reacts.length && !(1 - (past - made(reacts)) / N > FRONT_SHARE)) continue;
       if (!(Math.abs(N) > FRONT_LEAST * oneWay) || cells.some(({ c }) => FRONT_MAIN * Math.abs(flow(c)) > Math.abs(N))) continue;
       const I = carried?.reduce((t, q) => t + q.z * flow(q.here), 0), on = charging ? carried.reduce((t, q) => t + q.z * flow(q.next), 0) : 0;
       if (charging && !(Math.abs(I) > FRONT_MAIN * Math.abs(N) && 1 - on / I > FRONT_SHARE)) continue;
