@@ -461,7 +461,7 @@ A port's other parts, on the same window.
   - **A rate link** through a window without gates draws through a strip of width $`\ell = \sqrt{Dc/k}`$, with k per RT of affinity
     ($`G RT/(zF)^2`$ for a conductance). Take c from c0, the fixed charge it balances, or cRef. Where the strip is narrower than the window
     or four coarse cells and shorter than the region, start at half (ratio − 1) of it, at most a tenth, at both edges inside the region.
-    Keep a uniform grid already aligned. See pad-rates.test.js for the cosh solution and the warning on coarse aligned grids.
+    Keep an aligned uniform grid, and leave a current source narrower than its transfer length alone. See pad-rates.test.js for the cosh solution and the warning on coarse aligned grids.
   - **A gate's end** (`steps`: a plate whose charge per volt is over a hundredth of what c0 and the doping write) lies between two nodes a hair apart (1e-4 of the next cell),
     so no box is half under it. A neutral film's current is then exact there on any cells. With ε > 0 the film's charge follows the step over a Debye length, known
     before any solve from the plate's own C and area, and the cells start at 5(ratio − 1) of it: one Debye length at 1 V, at the default ratio.
@@ -1301,7 +1301,9 @@ $`e^{\hat\varphi}`$, up and down again, and [the rate inside its cells](#a-rate-
 sum of its boxes' corrections, each taken positive, over its total tells where the number is no size: past 2%, of 37 random devices
 whose estimate put a flow over 1% off, 27 had the size wrong by over a quarter, 10 of them the sign too. So there,
 if the estimate puts any flow over 1% off, and past 10% in any case, the warning is in words alone and `gridErrors` is null. What a port spreads counts from 15%, where a flow is put off (an axon on
-cells as long as its length constant), and from 25% even without that estimate (a pad drawing through less than one cell).
+cells as long as its length constant), and a rate pad from 25% even without that estimate. On just two nodes a pad has no second
+difference to measure the curvature. There 3.5% suffices (with two single-cell pads a cell apart, each transfer length 1.5 cells,
+the box corrections are 5% of the supply and the current is 3.3% high).
 
 A device with a term this has no defect for declines whole and names it: Maxwell–Stefan, eddy
 mixing, a host, a port on a conductor, a cross-section that bends inside a region, a grade that isn't one straight

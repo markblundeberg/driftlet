@@ -95,9 +95,10 @@ function regionCells({ length, places }, options) {
   const on = (list, e) => list.some((v) => Math.abs(v - e) <= places.tol), thin = places.layer > 0 ? 5 * (ratio - 1) * places.layer : Infinity;
   // A stiff pad draws through a strip of width ell. Keep an already aligned uniform grid exactly as written.
   const rates = places.rates.filter(({ ell, width }) => ell < Math.max(width, 4 * cap));
-  if (!places.edges.length && !places.steps.length) {
-    const cells = taperedCells(length, options), h = length / cells.length;
-    if (!rates.length || (cells.every((v) => Math.abs(v - h) <= places.tol) && rates.every(({ x }) => Math.abs(x - h * Math.round(x / h)) <= places.tol))) return cells;
+  if (!places.steps.length && !rates.length && !places.edges.length) return taperedCells(length, options);
+  if (!places.steps.length && rates.length && !graded) {
+    const cells = taperedCells(length, options), h = length / cells.length, aligned = (x) => Math.abs(x - h * Math.round(x / h)) <= places.tol;
+    if (cells.every((v) => Math.abs(v - h) <= places.tol) && places.edges.every(aligned) && rates.every(({ x }) => aligned(x))) return cells;
   }
   const ends = [0, ...places.steps, ...(graded ? places.fine.filter((e) => !on(places.steps, e)) : []), length];
   for (const { x } of rates) if (!on(ends, x)) ends.push(x);

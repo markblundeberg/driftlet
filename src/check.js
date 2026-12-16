@@ -596,7 +596,7 @@ function gridEstimate(owner, model, state) {
   try {
     const n = newton(model, state, state.controls, { [ACCEPTED]: (a) => { est = gridError(a); } });
     if (!n.ok || !est?.ok) return { reason: est?.reason ?? `no estimate: ${n.reason}` };
-    const readings = gridReadings(model, state, est), peak = peakOf(est, readings), trust = trustOf(est, peak);
+    const readings = gridReadings(model, state, est), peak = peakOf(est, readings, model.spec), trust = trustOf(est, peak);
     return { est, trust, readings, ...(trust === 'none' && { words: unsaid(model, est, peak).words }), errors: trust === 'none' ? null : shapedErrors(model, readings, trust) };
   } catch (error) {
     return { reason: `no estimate: ${error.message}` };

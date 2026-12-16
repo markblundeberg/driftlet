@@ -28,11 +28,11 @@
 // reaction is within FLOW_ERROR but for what warning says; charges, that every charge is too. reacting([from, to]) → the largest
 // share of a species' ledger that a bulk reaction passes at those nodes: what peaks inside a layer on few cells is where the estimate
 // misses most (a depletion layer's recombination), and says 'about' all the same.
-// peakOf(estimate, readings) → the reaction the grid can't follow, { key, name, share, node }, or null: one whose boxes' corrections are over PEAKED.unsized
+// peakOf(estimate, readings, spec) → the reaction the grid can't follow, { key, name, share, node }, or null: one whose boxes' corrections are over PEAKED.unsized
 // of its species' ledger where the estimate puts a flow off by FLOW_ERROR, or over PEAKED.coarse whatever it puts: recombination peaking on a few cells of a
 // depletion layer. Its numbers are then no size, often no sign (trustOf: 'none'), and what is said is in words alone (docs/internals.md, "A reaction's
 // peak on few cells"). Between the two bars, with nothing put off by that much, a page hears nothing: a diode in reverse is there, its current right. What a port
-// spreads counts the same way past PEAKED.port, where a flow is put off, or past PEAKED.pad even if its estimated error is small.
+// spreads counts the same way past PEAKED.port, where a flow is put off, or for rate pads past PEAKED.pad (PEAKED.single on two nodes) even if the estimated error is small.
 // said(reading, trust) → its error in a sentence's words ('560 times too large', of either sign, where it is most of the reading); unsaid(model, estimate) → why there is no number, where
 // trust is 'none'. They read the state and write nothing.
 import { FARADAY } from './constants.js';
@@ -42,7 +42,7 @@ import { DEFAULTS, cutCells, defaultSpacing, finerGrid, gridGiven, unsized } fro
 import { wording } from './names.js';
 import { spots } from './plain-words.js';
 
-export const WORTH = Object.freeze({ about: 1, least: 3 }), FLOW_ERROR = 1e-2, UNSURE = 5e-2, PEAKED = Object.freeze({ unsized: 2e-2, coarse: 1e-1, port: 1.5e-1, pad: 0.25 });
+export const WORTH = Object.freeze({ about: 1, least: 3 }), FLOW_ERROR = 1e-2, UNSURE = 5e-2, PEAKED = Object.freeze({ unsized: 2e-2, coarse: 1e-1, port: 1.5e-1, pad: 0.25, single: 0.035 });
 // (the error a suggested grid aims at, half the bar, the estimate reading low as a wall's cells lengthen; and the
 // finest one it suggests in one go)
 const AIM = 5e-3, FINEST = 8;
@@ -55,10 +55,18 @@ export function trustOf({ bow, largest }, peak = null) {
   return peak || !(size < WORTH.least) || !((bow.past ?? 0) < WORTH.least) || !(largest < 1) ? 'none' : size < WORTH.about ? 'about' : 'at least';
 }
 
-export function peakOf({ peaks = [] }, readings) {
+export function peakOf({ peaks = [] }, readings, spec) {
   const off = readings.some((r) => FLOWS.has(r.kind) && Math.abs(r.relative) > FLOW_ERROR), bar = off ? PEAKED.unsized : PEAKED.coarse;
-  const all = peaks.map((p) => { const r = readings.find((q) => q.key === p.key); return { ...p, name: r?.name, share: p.share * Math.abs(r?.value / r?.scale) }; }).filter((p) => (p.port === undefined ? p.share > bar : p.share > (off ? PEAKED.port : PEAKED.pad)));
-  return all.length ? all.reduce((a, b) => (b.share > a.share ? b : a)) : null;
+  let worst = null;
+  for (const p of peaks) {
+    const r = readings.find((q) => q.key === p.key), share = p.share * Math.abs(r?.value / r?.scale);
+    const port = p.port === undefined ? null : spec?.ports.find((t) => t.name === p.port);
+    // With only two samples the correction sees a slope but no curvature, even when the pad drops most of the voltage.
+    const pad = port && port.links.some((l) => l?.G || l?.k) && share > (port.nodes.length === 2 ? PEAKED.single : PEAKED.pad);
+    if (!(p.port === undefined ? share > bar : pad || (off && share > PEAKED.port))) continue;
+    if (!worst || share > worst.share) worst = { ...p, name: r?.name, share, pad };
+  }
+  return worst;
 }
 
 // Each species' ledger over the whole device: its terms by process, the largest (size), and whether they are
@@ -184,7 +192,7 @@ export function layeredGrid(def, spec, layers) {
 export const gridWarning = (model, state, estimate, definition) => gridVerdict(model, state, estimate, definition).warning;
 export function gridVerdict(model, state, estimate, definition) {
   if (!estimate?.ok) return { warning: null, flows: false, charges: false, reacting: () => Infinity };
-  const all = gridReadings(model, state, estimate), peak = peakOf(estimate, all), trust = trustOf(estimate, peak), near = estimate.largest < WORTH.least && trustOf({ ...estimate, largest: 0 }) !== 'none', bar = trust === 'none' && !peak && !near ? UNSURE : FLOW_ERROR;
+  const all = gridReadings(model, state, estimate), peak = peakOf(estimate, all, model.spec), trust = trustOf(estimate, peak), near = estimate.largest < WORTH.least && trustOf({ ...estimate, largest: 0 }) !== 'none', bar = trust === 'none' && !peak && !near ? UNSURE : FLOW_ERROR;
   // (a contact that passes nothing has its charge to read, on the scale of the largest a terminal holds: one near its zero of charge
   // is 100% off itself and no matter)
   const held = all.reduce((m, r) => (r.kind === 'charge' ? Math.max(m, Math.abs(r.value)) : m), 0), size = (r) => (r.kind === 'charge' ? Math.abs(r.error) / held : Math.abs(r.relative));
@@ -204,7 +212,7 @@ export function gridVerdict(model, state, estimate, definition) {
     }
     return most;
   };
-  if (peak && peak.share > (peak.port === undefined ? PEAKED.coarse : PEAKED.pad)) { off.length = 0; off.push({ ...all.find((r) => r.key === peak.key), relative: peak.share }); }
+  if (peak && (peak.pad || (peak.port === undefined && peak.share > PEAKED.coarse))) { off.length = 0; off.push({ ...all.find((r) => r.key === peak.key), relative: peak.share }); }
   return { warning: off.length ? warningOf(model, estimate, definition, { trust, off, size, peak }) : null, flows, charges, reacting };
 }
 function warningOf(model, estimate, definition, { trust, off, size, peak = null }) {
