@@ -103,16 +103,27 @@ function regionCells({ length, places }, options) {
     if (cells.every((v) => Math.abs(v - h) <= places.tol) && places.edges.every(aligned) && rates.every(({ x }) => aligned(x))) return cells;
   }
   const ends = [0, ...places.steps, ...(graded ? places.fine.filter((e) => !on(places.steps, e)) : []), length];
-  for (const { x } of rates) if (!on(ends, x)) ends.push(x);
+  // A seam in one continuous leak needs a node for separate drives, but no new layer.
+  const seams = [], layers = rates.filter((a) => {
+    if (!rates.some((b) => a.end !== b.end && Math.abs(a.x - b.x) <= places.tol && a.i === b.i && a.ell === b.ell && a.level === b.level)) return true;
+    seams.push(a.x);
+    return false;
+  });
+  for (const { x } of layers) if (!on(ends, x)) ends.push(x);
   ends.sort((a, b) => a - b);
-  const x = [0], growth = rates.length ? Math.min(ratio, DEFAULTS.ratio) : ratio;
-  const size = (e) => {
-    let h = on(places.steps, e) ? Math.min(thin, hmin ?? cap) : hmin ?? cap;
-    for (const { x, ell } of rates) if (Math.abs(x - e) <= places.tol) h = Math.min(h, Math.max(10 * places.tol, 0.5 * (growth - 1) * ell));
+  // With only a cell count given, let the strip open out faster into the coarse interior.
+  const x = [0], growth = layers.length ? Math.min(ratio, DEFAULTS.ratio) : ratio;
+  const strip = layers.length && !hmin && !hLeft && !hRight && (!options.ratio || !grows) ? 1.35 : growth;
+  const corner = (e) => on(places.fine, e) || on(places.steps, e);
+  const size = (e, side) => {
+    let h = on(places.steps, e) ? Math.min(thin, hmin ?? cap) : on(places.fine, e) ? hmin ?? cap : spacing(e);
+    for (const { x, ell, end } of layers) if (end === side && Math.abs(x - e) <= places.tol) h = Math.min(h, Math.max(10 * places.tol, 0.5 * (growth - 1) * ell));
     return h;
   };
   for (let p = 1; p < ends.length; p++) {
-    const own = { hmin, hmax: cap, ratio: growth, minCells: graded ? minCells : 2, hLeft: p === 1 ? hLeft : size(ends[p - 1]), hRight: p === ends.length - 1 ? hRight : size(ends[p]) };
+    // cap enforces minCells region-wide. A short gap between held levels still needs its own cells.
+    const few = graded ? Math.min(minCells, DEFAULTS.minCells) : 2;
+    const own = { hmin, hmax: cap, ratio: strip, minCells: corner(ends[p - 1]) || corner(ends[p]) ? few : 1, hLeft: p === 1 ? hLeft : size(ends[p - 1], 0), hRight: p === ends.length - 1 ? hRight : size(ends[p], 1) };
     for (const h of taperedCells(ends[p] - ends[p - 1], own)) x.push(x[x.length - 1] + h);
     x[x.length - 1] = ends[p];
   }
@@ -128,6 +139,7 @@ function regionCells({ length, places }, options) {
     return k + 1;
   };
   for (const e of places.edges) at(e);
+  for (const e of seams) at(e);
   for (const e of places.steps) {
     const k = at(e), d = Math.max(10 * places.tol, STEP * Math.min(x[k] - x[k - 1], x[k + 1] - x[k]));
     x.splice(k, 1, x[k] - d, ...(on(places.edges, e) ? [x[k]] : []), x[k] + d);

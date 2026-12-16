@@ -460,7 +460,10 @@ A port's other parts, on the same window.
     0.4% and 1.2%, for 114 nodes in place of 59.
   - **A rate link** through a window without gates draws through a strip of width $`\ell = \sqrt{Dc/k}`$, with k per RT of affinity
     ($`G RT/(zF)^2`$ for a conductance). Take c from c0, the fixed charge it balances, or cRef. Where the strip is narrower than the window
-    or four local cells and shorter than the region, start at half (ratio − 1) of it, at most a tenth, at each such edge inside the region.
+    or four local cells and shorter than the region, start at half (ratio − 1) of it, at most a tenth, inside the pad at that edge.
+    With only a cell count, cells inside the pad can grow by 1.35 each step.
+    Where the same species continues at the same rate and offset, split the cell at the join for separate drives without starting a layer.
+    The region's length over `minCells` caps every cell. At a gate or facing a held level keep up to eight cells as a local minimum on a graded grid.
     Keep an aligned uniform grid. The same cells serve every drive, so a switch keeps every box's contents. See pad-rates.test.js for the cosh solution and the warning on coarse aligned grids.
   - **A gate's end** (`steps`: a plate whose charge per volt is over a hundredth of what c0 and the doping write) lies between two nodes a hair apart (1e-4 of the next cell),
     so no box is half under it. A neutral film's current is then exact there on any cells. With ε > 0 the film's charge follows the step over a Debye length, known

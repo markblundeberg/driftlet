@@ -52,3 +52,28 @@ test('short pads have one mesh and one resistance across cold solves and a warm 
     }
   }
 });
+
+test('twenty separately readable windows along a cable keep its input conductance with at most one extra node per seam', () => {
+  const length = 0.01, c = 100, D = 2e-9, s = F ** 2 * D * c / (R * T), ell = 0.00035;
+  const wall = (a, b) => ({ region: 'axon', window: [a, b], terminal: 'K+', V: 0, area: 4000, capacitance: { C: 0.01, zeroCharge: 0 }, species: { 'K+': { type: 'conductance', G: s / ell ** 2 } } });
+  const windows = (count, grid) => compile({ T, grid, species: [{ name: 'K+', z: 1, cRef: c }], materials: { m: { epsr: 0, species: { 'K+': { D, mu0: 0 } } } },
+    regions: [{ name: 'axon', material: 'm', length, fixedCharge: -F * c }], contacts: { left: { terminal: 'K+', V: 0.001, species: { 'K+': 'equilibrium' }, phi: 'bulk' } },
+    ports: Object.fromEntries(Array.from({ length: count }, (_, j) => ['wall' + j, wall(length * j / count, length * (j + 1) / count)])) });
+  for (const grid of [undefined, { hmin: 1e-6, hmax: 2e-4, minCells: 50 }]) {
+    const dev = windows(20, grid), want = 0.001 * s / ell * Math.tanh(length / ell);
+    assert.ok(dev.x.length <= windows(1, grid).x.length + 19, dev.x.length);
+    const r = ok(dev.solve());
+    assert.ok(Math.abs(r.terminals.left.current / want - 1) < 0.005);
+    const split = ok(dev.solve({ from: r, V: { wall10: 0.001 } }));
+    assert.ok(split.terminals.wall10.current > 0 && split.terminals.wall11.current < 0);
+  }
+});
+
+test('a finite pad refines its own side of the edge and spends minCells once per region', () => {
+  for (const [grid, budget] of [[{ minCells: 7 }, 70], [{ minCells: 100, hmin: 1e-8, hmax: um(1) }, 200]]) {
+    const dev = compile({ ...film, grid, ports: { source: pad(2, 48, 1, { V: 0 }), tap: pad(52, 98, 1, { V: 0.01 }) } });
+    const want = 0.01 * sigma / um(4 + 2 / Math.tanh(46));
+    assert.ok(dev.x.length <= budget, dev.x.length);
+    assert.ok(Math.abs(ok(dev.solve()).terminals.tap.current / want - 1) < 0.02);
+  }
+});
