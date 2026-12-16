@@ -171,6 +171,14 @@ test('an uncharged electrode left at no current drifts to its couple\'s voltage 
     const r = ran(dev.advance({ by }), `${by} s`), V = E - 4 * VT * Math.atanh(Math.tanh(E / (4 * VT)) * Math.exp((-i0 * by) / (C * VT)));
     assert.ok(Math.abs(r.terminals.metal.V - V) < 1e-3, `${by} s: ${r.terminals.metal.V} V, for ${V}`);
   }
+  // from 0 V at the first instant, its currents balanced, so a cutoff is met when it's reached and not at the start
+  const first = ran(dev.advance({ by: 0 }), 'the start').terminals;
+  assert.ok(Math.abs(first.metal.V) < 1e-6 && Math.abs(first.right.current) < 1e-6, `at t = 0: ${first.metal.V} V, ${first.right.current} A/m²`);
+  const at = ((C * VT) / i0) * Math.log(Math.tanh(E / (4 * VT)) / Math.tanh((E - 0.3) / (4 * VT)));
+  for (const level of [0.3, { above: 0.3 }]) {
+    const { stopped } = ran(dev.advance({ by: 1e-3, until: { V: { metal: level } } }), 'to 0.3 V');
+    assert.ok(Math.abs(stopped.time / at - 1) < 0.01, `0.3 V at ${stopped.time} s, for ${at}`);
+  }
   // and charged at a current from the start
   const on = ran(dev.advance({ by: 1e-3, I: { metal: 100 } }), 'charging');
   assert.ok(Math.abs(on.terminals.metal.current - 100) < 1e-9);

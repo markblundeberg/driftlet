@@ -1056,8 +1056,8 @@ export function frontCells(model) {
       const taken = model.layout.channels.flatMap((c) => (/^((bv|pbv)\d+|link|clink)@/.test(c.id) && c.law ? (c.ends ?? []).flatMap((e) => { const p = levelAt(model.layout, e.row); return p?.node === node && p.species === i && e.stoich ? [{ c, stoich: e.stoich }] : []; }) : []));
       // (what a light, and what a reaction, makes in the box past the first cell, and in the end's own)
       const making = (of, g) => model.layout.channels.flatMap((c) => (of(c) && c.law ? (c.ends ?? []).flatMap((e) => { const p = levelAt(model.layout, e.row); return p?.node === g && p.species === i && e.stoich ? [{ c, stoich: e.stoich }] : []; }) : []));
-      const lamp = (c) => c.lamp >= 0, rx = (c) => /^rx\d+@/.test(c.id), past = node + (side === 'left' ? 1 : -1);
-      at.fronts.push({ r, i, side, node, ...cells[k], next: cells[next].c, charging, carried, taken, lit: making(lamp, past), reacts: making(rx, past), here: [...making(lamp, node), ...making(rx, node)], through: charging ? throughOf(model, at, r, side, node) : null, cells });
+      const lamp = (c) => c.lamp >= 0, rx = (c) => /^rx\d+@/.test(c.id), past = node + (side === 'left' ? 1 : -1), third = cells[2 * next - k];
+      at.fronts.push({ r, i, side, node, ...cells[k], next: cells[next].c, charging, carried, taken, lit: making(lamp, past), reacts: making(rx, past), third: third?.c ?? null, madeThere: third ? [...making(lamp, 2 * past - node), ...making(rx, 2 * past - node)] : [], here: [...making(lamp, node), ...making(rx, node)], through: charging ? throughOf(model, at, r, side, node) : null, cells });
     }
   }
   return at.fronts;
@@ -1088,7 +1088,7 @@ function trapped(model, u, uLo, Vhat, time) {
   const lost = (c) => { const form = c.inputs[c.affinity.input < 0 ? c.inputs.length + c.affinity.input : c.affinity.input]; return Math.abs(flow(c) * affine(form, u, uLo, Vhat, acc)); };
   let total = null;
   const all = () => (total ??= model.layout.channels.reduce((t, q) => (q.law && q.affinity && q.inputs?.length && !/^rx\d+@/.test(q.id) ? t + lost(q) : t), 0));
-  for (const { r, i, side, node, c, g, next, charging, carried, taken, lit, reacts, here, through, cells } of pairs) {
+  for (const { r, i, side, node, c, g, next, charging, carried, taken, lit, reacts, third, madeThere, here, through, cells } of pairs) {
     const x = c.inputs.map((q) => affine(q, u, uLo, Vhat, acc)), a = c.affinity.input < 0 ? x.length + c.affinity.input : c.affinity.input;
     const inward = side === 'left' ? 1 : -1, N = flow(c), past = flow(next), made = (list) => inward * list.reduce((t, q) => t + q.stoich * flow(q.c), 0);
     c.law.value(c.params, x, at.slope);
@@ -1097,13 +1097,14 @@ function trapped(model, u, uLo, Vhat, time) {
     end.most = Math.max(end.most, Math.abs(N));
     const share = 1 - past / N, oneWay = Math.abs(at.slope[a] * c.scale);
     if (!(share > FRONT_SHARE && share <= 1)) continue;
-    // (what the box past the cell keeps: none where a steady light's, or a reaction's, leaves through the cell as it is made)
-    const kept = N - past + made(lit);
-    if (!(Math.abs(kept) > FRONT_SHARE * Math.abs(N))) continue;
+    // (what the box past the cell keeps: none where a steady light's, or a reaction's, leaves through the cell as it is made. A step and a light
+    // just on can leave it none by chance, as the box after it, which they haven't reached, keeps the whole of its light)
+    const enoughKept = (of) => Math.abs(of) > FRONT_SHARE * Math.abs(N), kept = N - past + made(lit), next2 = lit.length && third ? past - flow(third) + made(madeThere) : 0;
+    if (!enoughKept(kept) && !enoughKept(next2)) continue;
     let loss = Infinity;
     if (!(Math.abs(N) > FRONT_STEP * oneWay)) {
       // (a small one is weighed below, with the other ends'; water whose ions aren't quite a bath's goes on making or taking them)
-      if (!(Math.abs(kept + made(reacts)) > FRONT_SHARE * Math.abs(N))) continue;
+      if (!enoughKept(kept + made(reacts)) && !enoughKept(next2)) continue;
       if (!(Math.abs(N) > FRONT_LEAST * oneWay) || cells.some(({ c }) => FRONT_MAIN * Math.abs(flow(c)) > Math.abs(N))) continue;
       const I = carried?.reduce((t, q) => t + q.z * flow(q.here), 0), on = charging ? carried.reduce((t, q) => t + q.z * flow(q.next), 0) : 0;
       if (charging && !(Math.abs(I) > FRONT_MAIN * Math.abs(N) && 1 - on / I > FRONT_SHARE)) continue;

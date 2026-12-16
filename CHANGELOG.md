@@ -52,7 +52,8 @@ on a page that already runs.
   `P`, `G` or material's `kf` closes that path in both directions. Its reading stays in place at
   zero, and the device conserves what the remaining paths leave sealed. Where it was the only path at an electrode, no current passes at any voltage held (a current can't be held there, and it says so).
 - **An electrode can start uncharged at no current, or at a set one.** A porous electrode with a double layer and a reaction, followed from the moment it's made (`advance` with no `from`, its terminal at
-  `I: 0`), was often refused at its first step. Its voltage now drifts to its couple's as the double layer charges.
+  `I: 0`), was often refused at its first step. Its voltage now drifts to its couple's as the double layer charges. Where such a run did start, its first point read the couple's voltage
+  (a spike on the plot, and an `until` met before anything had moved): it's the uncharged plate's now.
 - **0 of an ion or a molecule is a trace of it.** "Pure water: 0 salt" or "clean dialysate: 0 urea", in a bath or a `c0`, was refused. It's now a millionth of the most of that one anywhere in the device (a `c0`'s, of the most in any `c0`). Of one there is none
   of, it's the same trace everywhere, so none diffuses. A note (`definition.trace`) says so, and says it aloud where a voltage is read by it: a bath's reference, a bath of nothing, an ion a membrane's or a port's link passes. (Baths that all hold 0 of everything are refused still.)
 - **`aqueous` takes an ion of two or three charges written `SO4--`, `SO4-2`, `SO4^2-` or `SO₄²⁻` too,** where a page with any but the table's own spelling stopped. And a species added to a material but not to the

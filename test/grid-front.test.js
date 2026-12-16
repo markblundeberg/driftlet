@@ -127,7 +127,8 @@ test('a little more salt beside a film, carrying no current, is said; what a ste
     assert.deepEqual(lit.advance({ from: lit.solve(), by: 1 }).warnings.map((w) => w.code), []);
   }
   // just switched on, it fills the box past the end while little of it leaves: 2G√(Dt/π), for nine times that on the default cells
-  for (const c0 of [1, 1.1]) {
+  // (at 1.4 what the step drives out is just what the light makes in the box past the end)
+  for (const c0 of [1, 1.1, 1.4]) {
     const lit = compile({ T: 300, species: [{ name: 'X', z: 0, cRef: 1 }], materials: { w: { epsr: 0, species: { X: { D, mu0: 0 } } } }, regions: [{ name: 'w', material: 'w', length: 1e-4, c0: { X: c0 } }], grid: { hmin: 2e-6, hmax: 2e-6 },
       contacts: { left: { species: { X: { type: 'equilibrium', mu: 0 } } } }, light: { lamp: { material: 'w', makes: 'X', rate: 100 } } });
     const r = lit.advance({ by: 1e-5 }), exact = (c0 - 1) * Math.sqrt(D / (Math.PI * 1e-5)) + 200 * Math.sqrt((D * 1e-5) / Math.PI);

@@ -184,7 +184,9 @@ export function watcher(conditions, scales) {
       if (rounds > 3 && hi.s - lo > 0.5 * width) best = lo < (1 - 1e-6) * least ? least : lo + (hi.s - lo) / 2;
       width = hi.s - lo;
       if (best <= least && lo < (1 - 1e-6) * least) return { again: Math.min(least, hi.s) };
-      return { again: hi.s - lo <= 2 * grain ? hi.s : Math.min(hi.s - grain / 2, Math.max(lo + grain / 2, best)) };
+      const next = hi.s - lo <= 2 * grain ? hi.s : Math.min(hi.s - grain / 2, Math.max(lo + grain / 2, best));
+      // (a reading that jumps within the clock's own resolution of the start: no step is shorter)
+      return next > 0 ? { again: next } : h === hi.s ? { stop: which, rate: rate(which) } : { again: hi.s };
     }
     // (looked into a turn and found it short of the level: the step as it was)
     full = Math.max(full, h);

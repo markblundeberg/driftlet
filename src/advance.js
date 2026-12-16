@@ -455,6 +455,7 @@ import { inversePower } from './border.js';
 import { sharedEntries } from './ties.js';
 import { evaluate, evaluateState, rememberEvaluation } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
+import { floatingPlateSlots } from './clusters.js';
 import { projectStart, conductorLink, chargelessTerminal } from './step-start.js';
 import { coldStart } from './start.js';
 import { storagePlan } from './storage.js';
@@ -1100,6 +1101,13 @@ function attemptRun(model, state, drive, options, control, leases) {
       const coldInadmissible = outside(model, old.u, old.uLo, old.V);
       if (coldInadmissible) return fail(`the Gauss-consistent start: ${coldInadmissible.why}`, coldInadmissible.fault);
       evaluateState(model, old.u, old.uLo, old.V, old.ws);
+      // (a floating plate's V isn't its pin: the charge written leaves it where the currents balance, as just after a jump)
+      const plates = pins && floatingPlateSlots(L);
+      if (plates && [...pins.keys()].some((t) => plates.has(t))) {
+        candidate.V.set(old.V);
+        if (!projectStart(model, candidate, projectFloored, old, storagePlan(model), null, null, false, implied.fill(0)) && !outside(model, candidate.u, candidate.uLo, candidate.V)) [old, candidate] = [candidate, old];
+        evaluateState(model, old.u, old.uLo, old.V, old.ws);
+      }
       allow(old.ws, true);
     } else {
       if (state.driveSample !== undefined) {
