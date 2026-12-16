@@ -117,6 +117,9 @@
 // and readbacks are NaN: never a silent number. The call is then not ok, its reason the first refused
 // point's, with how many were.
 //
+// For one driven terminal, grid.error with signal: true flags current crowding under a finite pad
+// where the cell losses put the response in doubt (judgePads). It gives no numerical correction.
+//
 // What ok doesn't promise. It is the current to currentTol (1e-6) of |I|, in |I|'s scale: a part of
 // Z far smaller than |Z| (the loss of a nearly ideal capacitor, Re Z at 1e-13 of |Z|) carries no
 // promise of its own, though it is usually right far below that. And roundoff is the round-off of
@@ -166,7 +169,9 @@ import { atCall } from './carry.js';
 import { outside, cautions, frontCells } from './conditions.js';
 import { solution } from './readout.js';
 import { compileOperator } from './operator.js';
-import { form } from './forms.js';
+import { form, evaluateForm } from './forms.js';
+import { FLOW_ERROR } from './grid-voice.js';
+import { cutCells } from './grid.js';
 import { lawsOf } from './steady.js';
 import { stateFacts, weightOf } from './facts.js';
 import { addTerm } from './kernels/sum.js';
@@ -271,6 +276,49 @@ function refuse(reason, fault) {
   return { ok: false, reason, ...(fault && { fault }) };
 }
 
+// The excess loss of a cell under a pad, to leading order in h/ell. Read the signal's drop
+// across each link, in RT, so a steady state with no drop still has a test.
+function padCells({ spec, layout, VT }, ws, input) {
+  const { ports, materials, regions, species, grid } = spec;
+  const pads = ports.filter((p) => !p.wire && !p.gates.length && p.nodes.length > 1 && p.links.some((l) => l?.G));
+  if (!pads.length) return [];
+  const links = new Map(), concentrations = new Map(), cells = [];
+  for (const c of layout.channels) if (c.id.startsWith('plink@')) links.set(c.id, c.inputs[0]);
+  for (const s of layout.stores) if (s.id.startsWith('amount@')) concentrations.set(s.id, ws.amount[s.index] / s.measure);
+  for (const p of pads) for (const [i, link] of p.links.entries()) {
+    if (!link?.G) continue;
+    const D = materials[regions[p.region].material].D[i], z = species[i].z, rate = link.G * VT / (z * z * FARADAY);
+    let last;
+    for (const { g } of p.nodes) {
+      const drop = input(links.get(`plink@${p.name}:${i}:${g}`)), c = concentrations.get(`amount@${g}:${i}`);
+      if (last) {
+        const h = grid.segLength[g - 1], ell = Math.sqrt(D * (c + last.c) / (2 * rate));
+        if (ell > 0) cells.push({ left: last.drop, right: drop, node: g - 1, name: p.name, h, ell, weight: rate * h * grid.segArea[g - 1] });
+      }
+      last = { c, drop };
+    }
+  }
+  return cells;
+}
+
+function judgePads(signal, cells, x, lo, power, acc) {
+  if (!(power > 0)) return;
+  const square = (v) => v * v;
+  let sum = 0, largest = 0, worst;
+  for (const cell of cells) {
+    const { left, right, weight, h, ell } = cell;
+    let loss = 0;
+    for (const part of ['re', 'im']) {
+      const a = evaluateForm(left, x[part], lo[part], acc), b = evaluateForm(right, x[part], lo[part], acc);
+      loss += square(a - b) / 6 + square((h / ell) * (a + b)) / 48;
+    }
+    sum += weight * loss;
+    if (weight * loss > largest) { largest = weight * loss; worst = cell; }
+  }
+  const severity = sum / power;
+  if (worst && severity > (signal.pad?.severity ?? FLOW_ERROR)) signal.pad = { ...worst, severity };
+}
+
 // Its warnings (names.js names them): what the model can't describe at the state it reads (conditions.js
 // cautions), and frequencies near or past where a strictly neutral (ε = 0) bulk's own displacement would set
 // in (readout.js neutralBulk: κ/ε at its least conductive node), which the model leaves out: there an
@@ -289,6 +337,14 @@ function impedanceWarnings(model, state, out, signal) {
         fix: `Stop below that frequency, or give the material of region:${b.region} an epsr, 0 now (its faces then take no diffuse, and hmin must resolve their layers).`,
         detail: `region:${b.region} is strictly neutral (ε = 0), and its own displacement, which the model leaves out, sets in near κ/ε = ${b.onset.toPrecision(3)} rad/s; the highest rate asked, ${top.toPrecision(3)} rad/s, is past a tenth of that, where the admittance isn't a resolved bulk's (9% off at a tenth, 68% at the onset, in the case measured): resolve the region (ε > 0) for those frequencies` });
     }
+  }
+  if (signal?.pad) {
+    const { name, node, h, ell, severity } = signal.pad, where = `port '${name}'`;
+    const cut = cutCells(model.definition, model.spec, node, Math.max(h / 32, Math.min(h / 2, ell / 5)), true);
+    warnings.push({ code: 'grid.error', signal: true, trust: 'none', where, node, severity, regrid: cut.regrid,
+      message: `The impedance may be off. The grid is too coarse to show where the current enters through ${where}.`,
+      fix: `${cut.words} and compare the impedance again.`,
+      detail: `The current can crowd into a strip about ${fig(ell)} m wide at ${where}. A cell there is ${fig(h)} m long.` });
   }
   if (signal?.worst) {
     const { worst, upTo, layers } = signal, hertz = (w) => `${fig(w / (2 * Math.PI))} Hz`, laplace = !!out.s;
@@ -342,7 +398,8 @@ function heldToo(model, state, options, out) {
   const { fault, reason, ...rest } = out, a = out.signal, b = held.signal;
   const fronts = new Map(a.fronts);
   for (const [r, front] of b.fronts) if (!(front.depth <= fronts.get(r)?.depth)) fronts.set(r, front);
-  return { ...rest, signal: { ...(b.worst && !(b.worst.size <= a.worst?.size) ? b : a), fronts, upTo: Math.max(a.upTo, b.upTo) }, ...verdict(out.points, out.causes) };
+  const pad = b.pad && !(b.pad.severity <= a.pad?.severity) ? b.pad : a.pad;
+  return { ...rest, signal: { ...(b.worst && !(b.worst.size <= a.worst?.size) ? b : a), pad, fronts, upTo: Math.max(a.upTo, b.upTo) }, ...verdict(out.points, out.causes) };
 }
 
 // whether every point is ok, and where one isn't, the first's reason, and how many (without it the public result said only
@@ -747,6 +804,7 @@ function impedanceRun(model, state, options = {}) {
   // its worst frequency's, and the highest it passes SIGNAL_ERROR at. (At a rate left of the axis Z can be at a pole, its
   // share of anything there no error: not judged.)
   const layers = k === 1 ? signalLayers(model, ws) : [], signal = { layers, worst: null, upTo: 0, fronts: new Map() }, held0 = held[0];
+  const pads = k === 1 ? padCells(model, ws, (v) => withDrive(v.form, driveForm(v))) : [];
   const pairs = k === 1 && !rateRe ? frontCells(model) : [];
   const judgeLayers = (q, sr, w) => {
     const over = [sr, w], dr = held0 >= 0 ? x.re[held0] + xLo.re[held0] : 1, di = held0 >= 0 ? x.im[held0] + xLo.im[held0] : 0;
@@ -962,9 +1020,11 @@ function impedanceRun(model, state, options = {}) {
       }
     }
     if (layers.length && sAbs > 0 && sr >= 0) judgeLayers(q, sr, w);
-    if (pairs.length && w > 0) {
+    if ((pairs.length && w > 0) || (pads.length && sr >= 0)) {
       const voltage = held0 < 0 ? 1 : Math.hypot(x.re[held0] + xLo.re[held0], x.im[held0] + xLo.im[held0]);
-      signalFront(signal.fronts, pairs, ws, x, xLo, n, w, voltage * voltage * Math.hypot(Y.re[q], Y.im[q]) * model.VT / FARADAY);
+      const power = voltage * voltage * Math.hypot(Y.re[q], Y.im[q]) * model.VT / FARADAY;
+      if (pads.length && sr >= 0) judgePads(signal, pads, x, xLo, power, accRe);
+      if (pairs.length && w > 0) signalFront(signal.fronts, pairs, ws, x, xLo, n, w, power);
     }
     if (Z && held[0] >= 0) { Z.re[q] = Zdirect[0]; Z.im[q] = Zdirect[1]; } // (δV/δI itself)
     else if (Z) {

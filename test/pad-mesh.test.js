@@ -77,3 +77,26 @@ test('a finite pad refines its own side of the edge and spends minCells once per
     assert.ok(Math.abs(ok(dev.solve()).terminals.tap.current / want - 1) < 0.02);
   }
 });
+
+test('aligned pads at zero bias warn once in impedance and the suggested cells recover the cosh resistance', () => {
+  const measure = (dev, f) => ok(dev.impedance({ from: ok(dev.solve()), terminal: 'tap', f }));
+  const make = (ell, drive = { V: 0 }) => compile({ ...film, grid: { minCells: 50 }, ports: { source: pad(0, 50, ell, { V: 0 }), tap: pad(52, 100, ell, drive) } });
+  const errors = (r) => r.warnings.filter((w) => w.code === 'grid.error');
+  for (const ell of [0.4, 1, 2, 4]) {
+    const dev = make(ell), exact = um(2 + ell / Math.tanh(50 / ell) + ell / Math.tanh(48 / ell)) / sigma;
+    assert.equal(dev.x.length, 51);
+    assert.equal(errors(ok(dev.solve())).length, 0);
+    assert.equal(errors(ok(dev.solve({ V: { tap: 0.01 } }))).length, 1);
+    for (const f of [[0], [1000], [0, 1, 1000]]) {
+      const coarse = measure(dev, f), warnings = errors(coarse);
+      assert.ok(coarse.Z.re[0] / exact < 0.98);
+      assert.equal(warnings.length, 1);
+      assert.equal(warnings[0].signal, true);
+      const fine = measure(dev.regrid(warnings[0].regrid), f);
+      assert.ok(fine.Z.re.every((v) => Math.abs(v / exact - 1) < 0.01));
+      assert.equal(errors(fine).length, 0);
+    }
+  }
+  const held = make(1).edit({ 'ports/source/species/e-': 'equilibrium', 'ports/tap/species/e-': 'equilibrium' });
+  for (const dev of [make(1000), held, make(0.4, { V: 0, R: 0.01 })]) assert.equal(errors(measure(dev, [0, 1, 1000])).length, 0);
+});

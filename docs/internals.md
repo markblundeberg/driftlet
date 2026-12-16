@@ -1394,6 +1394,16 @@ worst, and no layer is named twice: one the state's own caution speaks of is lef
 layer at the state is weak. **Rejected: judging the end cell's length alone,** as `describe()` does: it would speak at every
 frequency, of a layer behind a small capacitance or a reaction that shorts it, and say no size.
 
+**Where the signal enters a pad.** With one terminal excited, impedance.js reads the response's drop across
+each ungated conductance, in RT. For a cell of length $`h`$ with end drops $`a,b`$, the grid's excess
+loss in units of RT is, to leading order,
+$`k A h (|a-b|^2/6 + (h/\ell)^2 |a+b|^2/48)`$.
+The first term is the trapezoid's excess over a linear drop squared. The second is what the drop saves
+by bending between its ends, from $`u''=u/\ell^2`$ with $`\ell^2=Dc/k`$ (the two nodes' mean concentration).
+Over 1% of the drive's apparent power, one `grid.error` names the largest contributor. This is a scale for
+a resistive line, not a correction to the complex impedance. Storage, competing paths and large changes in
+concentration can all upset it. See pad-mesh.test.js.
+
 **How far a signal penetrates.** `signalFront` reads the complex changes in flow through the first two cells at a surface.
 For a uniform diffusion line their ratio $`r = \delta N_1/\delta N_0`$ satisfies
 $`(1-r)^2/r = i\omega h^2/D`$. At magnitude 0.65 the grid's impedance, the exact one divided by
@@ -1721,7 +1731,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 
 | Code | Said where | note |
 | --- | --- | --- |
-| `grid.error` | a `solve()`, cold or from a state: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); silent beside `grid.debye`, `grid.drift` and `grid.depleted` where it has no number | crowded |
+| `grid.error` | an impedance with current crowding under a pad, or a `solve()`, cold or from a state: a flow, a voltage or a blocking contact's charge the grid puts off by over 1% of its scale ([how](#the-grids-error)); silent beside `grid.debye`, `grid.drift` and `grid.depleted` where it has no number | crowded |
 | `grid.debye` | a layer the grid doesn't resolve: A·(cell/λ_D)² past 1%, A 0.42 at an electrode, 0.13 at a plate, 0.0012 at a junction, or [the pressure test](#screening-charge-in-a-wall-box); from `impedance()` and `stability()`, one [only the signal charges](#a-layer-only-the-signal-charges) | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate); crowded |
 | `grid.drift` | a varying flux in cells of drift over 1 kT, its error carried to over 1% of the species' amount | where `grid.error` sizes it; [overruled](#a-rule-of-thumb-and-the-estimate) |
 | `grid.depleted` | a strictly neutral region whose ions run out inside its cells: the share of the flow its grid has made, past 1% ([how](#a-neutral-salt-running-out)); silent beside `grid.drift` in its region | where `grid.error` sizes it |

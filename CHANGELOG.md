@@ -16,7 +16,7 @@ on a page that already runs.
   low. There's a node at each such edge now, and a neutral film is exact on any grid. With ε > 0 the corner is a Debye length wide, so the grid still matters, and it's said where a layer isn't resolved.
 - **So do pads that pass their carriers at a finite rate** (a `conductance` or an `exchange` through a window). Where the current enters in a thin strip at the pad's edge, two such pads 4 µm apart read
   80% too much, and the check passed. The cells under the pad now start at a tenth of that strip, √(σ/G) wide, or less. On the default grid the error fell to 0.16%.
-  An aligned uniform grid stays as written. A solve under load can warn `grid.error` when it misses the strip.
+  An aligned uniform grid stays as written. A solve under load and a pad's impedance even at zero bias can warn `grid.error` when it misses the strip.
 - **A gate may stop anywhere along a film.** One that stopped short of its pads read 70 to 100 times too much current on a coarse grid; one over part of a film between two contacts, 2 to 12% off, and up to 31% for a neutral film on ten cells.
   The grid has a node a hair either side of the gate's end, and where ε > 0 the cells there start at the charge's own Debye length. A right one is no longer said to have its charge off
   under the gate (`grid.debye`), and a voltage step no longer fails ("singular Schur complement") where a window ends midway between two nodes. (A gate too weak to matter, under 1% of the film's charge, adds no nodes.)

@@ -38,6 +38,9 @@ Notes:
   how far off it is**, code `grid.debye`: "the impedance reads 400 times too small at 1 Hz, and is over 2% off up
   to 10000 Hz", with a `regrid` that mends it. A plate at its zero of charge holds no layer for a `solve` to warn of,
   and all of one in its response, so read this call's own `warnings`. `stability()` says the same of a mode such a layer slows.
+- **Current can crowd at a pad's edge even at zero bias.** With one terminal excited, `grid.error` with
+  `signal: true` warns when the grid looks too coarse for the current through a port's ungated
+  `conductance`. Compare on `dev.regrid(warning.regrid)`. The check estimates no signed error.
 - **The grid must also resolve how far the signal reaches.** In a porous
   electrode, $`\sqrt{\kappa/(\omega C a)}`$; at an electrode, the diffusion length
   $`\sqrt{2D/\omega}`$ at the highest frequency. When a substantial part of the oscillating flow dies
